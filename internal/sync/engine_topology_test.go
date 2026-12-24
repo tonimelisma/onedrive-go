@@ -53,7 +53,7 @@ func TestApplyShortcutObservationBatch_PersistsParentStateBeforeHandler(t *testi
 		assert.Equal(t, "binding-1", roots[0].BindingItemID)
 		assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
 		require.Len(t, publication.RunCommands, 1)
-		assert.Equal(t, "personal:owner@example.com|binding:binding-1", publication.RunCommands[0].ChildMountID)
+		assert.Equal(t, "personal:owner-example-com|binding:binding-1", publication.RunCommands[0].ChildMountID)
 		return nil
 	}
 	refreshTestFlowInputs(eng)

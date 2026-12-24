@@ -11,7 +11,7 @@ import (
 )
 
 func startupTestDrive(name string) MountIdentity {
-	canonicalID := driveid.MustCanonicalID("personal:" + name + "@example.com")
+	canonicalID := driveid.MustCanonicalID("personal:" + name + "-example-com")
 
 	return MountIdentity{
 		MountID:        canonicalID.String(),

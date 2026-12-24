@@ -26,9 +26,9 @@ func TestConfigFailuresAreTaggedInvalidConfig(t *testing.T) {
 	_, loadValueErr := LoadOrDefault(badValue, logger)
 	_, _, lenientErr := LoadOrDefaultLenient(badSyntax, logger)
 	oneDrive := &Config{Drives: map[driveid.CanonicalID]Drive{
-		driveid.MustCanonicalID("personal:user@example.com"): {},
+		driveid.MustCanonicalID("personal:user-example-com"): {},
 	}}
-	_, _, matchErr := MatchDrive(oneDrive, "no-such-drive", logger)
+	_, _, matchErr := MatchDrive(oneDrive, catalogForTest(oneDrive), "no-such-drive", logger)
 	_, resolveErr := ResolveDrives(oneDrive, []string{"no-such-drive"}, true, logger)
 
 	for name, err := range map[string]error{

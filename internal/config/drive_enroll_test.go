@@ -23,11 +23,11 @@ import (
 )
 
 const (
-	enrollTestOwnedDrive   = "business:enroll@example.com"
-	enrollTestSharedOwner  = "personal:enroll@example.com"
-	enrollTestSharedDrive  = "shared:enroll@example.com:driveX:itemY"
-	enrollTestLoginAccount = "personal:login@example.com"
-	enrollTestOtherDrive   = "business:other@contoso.com"
+	enrollTestOwnedDrive   = "business:enroll-example-com"
+	enrollTestSharedOwner  = "personal:enroll-example-com"
+	enrollTestSharedDrive  = "shared:enroll-example-com:driveX:itemY"
+	enrollTestLoginAccount = "personal:login-example-com"
+	enrollTestOtherDrive   = "business:other-contoso-com"
 	enrollTestOrgName      = "Contoso"
 	enrollTestSharedName   = "Shared Folder"
 	enrollTestUserID       = "user-123"
@@ -72,7 +72,7 @@ func newEnrollFixture(t *testing.T, withFiles bool) enrollFixture {
 				cid := driveid.MustCanonicalID(raw)
 				catalog.UpsertAccount(&CatalogAccount{
 					CanonicalID: cid.String(),
-					Email:       cid.Email(),
+					Email:       emailForTest(cid),
 					DriveType:   cid.DriveType(),
 					OrgName:     enrollTestOrgName,
 				})
@@ -103,7 +103,6 @@ func (f enrollFixture) request(drive string) AddDriveRequest {
 
 func (f enrollFixture) sharedRequest() AddDriveRequest {
 	req := f.request(enrollTestSharedDrive)
-	req.Owner = driveid.MustCanonicalID(enrollTestSharedOwner)
 	req.DisplayName = enrollTestSharedName
 
 	return req
@@ -112,6 +111,7 @@ func (f enrollFixture) sharedRequest() AddDriveRequest {
 func (f enrollFixture) loginRequest() AddDriveRequest {
 	req := f.request(enrollTestLoginAccount)
 	req.Login = &AccountLogin{
+		Email:          emailForTest(req.Drive),
 		UserID:         enrollTestUserID,
 		DisplayName:    enrollTestUserName,
 		OrgName:        "",
@@ -220,6 +220,9 @@ func TestAddDrive_FailureAtEachStepLeavesConfigAndCatalogUnchanged(t *testing.T)
 
 	for _, withFiles := range []bool{true, false} {
 		for _, kind := range enrollKinds() {
+			if !withFiles && kind.name == "shared drive" {
+				continue // a shared folder is added under an account the catalog has
+			}
 			for _, step := range steps {
 				name := kind.name + "/" + step.name
 				if !withFiles {
@@ -651,7 +654,7 @@ func TestAddDrive_ChoosesTheSyncDirFromTheLockedSnapshot(t *testing.T) {
 		},
 		{
 			name:    "a business drive whose account the catalog does not know",
-			drive:   "business:noorg@example.com",
+			drive:   "business:noorg-example-com",
 			wantDir: "~/OneDrive - Business",
 		},
 		{
@@ -661,7 +664,7 @@ func TestAddDrive_ChoosesTheSyncDirFromTheLockedSnapshot(t *testing.T) {
 				t.Helper()
 				require.NoError(t, AppendDriveSectionForTest(t.Context(), f.configPath, driveid.MustCanonicalID(enrollTestSharedOwner), "~/OneDrive"))
 			},
-			wantDir: "~/OneDrive - login@example.com",
+			wantDir: "~/OneDrive - login-example-com",
 		},
 	}
 
@@ -687,7 +690,7 @@ func TestAddDrive_ChoosesTheSyncDirFromTheLockedSnapshot(t *testing.T) {
 func TestAddDrive_RefusesAConfigThatWouldNotLoad(t *testing.T) {
 	f := newEnrollFixture(t, true)
 	// A drive the user pointed inside the folder a personal drive defaults to.
-	other := driveid.MustCanonicalID("personal:inside@example.com")
+	other := driveid.MustCanonicalID("personal:inside-example-com")
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), f.configPath, other, "~/OneDrive/Inside"))
 	configBefore := readFileState(t, f.configPath)
 	catalogBefore := readFileState(t, f.catalogPath)
@@ -709,14 +712,11 @@ func TestAddDrive_RefusesAnIncoherentRequest(t *testing.T) {
 		"no config path":       func(req *AddDriveRequest) { req.ConfigPath = "" },
 		"no data directory":    func(req *AddDriveRequest) { req.DataDir = "" },
 		"no sync dir function": func(req *AddDriveRequest) { req.MakeSyncDir = nil },
-		"an owner for an owned drive": func(req *AddDriveRequest) {
-			req.Owner = driveid.MustCanonicalID(enrollTestSharedOwner)
-		},
-		"a shared drive without its owner": func(req *AddDriveRequest) {
+		"a shared drive of an account that is not signed in": func(req *AddDriveRequest) {
 			req.Drive = driveid.MustCanonicalID(enrollTestSharedDrive)
 		},
 		"a login for a SharePoint library": func(req *AddDriveRequest) {
-			req.Drive = driveid.MustCanonicalID("sharepoint:enroll@example.com:site:Docs")
+			req.Drive = driveid.MustCanonicalID("sharepoint:enroll-example-com:site:Docs")
 			req.Login = &AccountLogin{UserID: enrollTestUserID}
 		},
 	}
@@ -816,11 +816,10 @@ func TestAddDrive_LoginRecordsAccountAndPrimaryDrive(t *testing.T) {
 
 	drive, found := catalog.DriveByCanonicalID(req.Drive)
 	require.True(t, found)
-	assert.Equal(t, req.Drive.String(), drive.OwnerAccountCanonical)
+	assert.Equal(t, emailForTest(req.Drive), account.Email)
 	assert.Equal(t, driveid.DriveTypePersonal, drive.DriveType)
 	assert.True(t, drive.PrimaryForAccount)
 	assert.Equal(t, driveid.New(enrollTestPrimaryID).String(), drive.RemoteDriveID)
-	assert.NotEmpty(t, drive.DisplayName)
 	assert.NotEmpty(t, drive.CachedAt)
 }
 
@@ -837,11 +836,11 @@ func TestAddDrive_RecordsTheDrivesOwner(t *testing.T) {
 		{
 			name: "a SharePoint library of the signed-in account",
 			request: func(f enrollFixture) AddDriveRequest {
-				return f.request("sharepoint:enroll@example.com:site-123:Docs")
+				return f.request("sharepoint:enroll-example-com:site-123:Docs")
 			},
 			wantOwner:   enrollTestOwnedDrive,
 			wantType:    driveid.DriveTypeSharePoint,
-			wantName:    DefaultDisplayName,
+			wantName:    func(driveid.CanonicalID) string { return "site-123 / Docs" },
 			wantSyncDir: "~/SharePoint - site-123 - Docs",
 		},
 		{
@@ -868,9 +867,8 @@ func TestAddDrive_RecordsTheDrivesOwner(t *testing.T) {
 			require.NoError(t, err)
 			drive, found := catalog.DriveByCanonicalID(req.Drive)
 			require.True(t, found)
-			assert.Equal(t, tc.wantOwner, drive.OwnerAccountCanonical)
+			assert.Equal(t, tc.wantOwner, catalog.OwnerOf(req.Drive).String())
 			assert.Equal(t, tc.wantType, drive.DriveType)
-			assert.Equal(t, result.DisplayName, drive.DisplayName)
 			assert.False(t, drive.PrimaryForAccount)
 		})
 	}

@@ -149,13 +149,13 @@ func TestSessionRuntime_NotLoggedIn(t *testing.T) {
 		return nil, graph.ErrNotLoggedIn
 	}
 
-	cid, err := driveid.NewCanonicalID("personal:nobody@example.com")
+	cid, err := driveid.NewCanonicalID("personal:nobody-example-com")
 	require.NoError(t, err)
 
 	mount := &MountSessionConfig{
 		TokenOwnerCanonical: cid,
 		DriveID:             driveid.New("abc123"),
-		AccountEmail:        cid.Email(),
+		AccountEmail:        testAccountEmail,
 	}
 
 	_, err = p.InteractiveSession(mount)
@@ -168,19 +168,19 @@ func TestSessionRuntime_ZeroDriveID(t *testing.T) {
 		return &stubTokenSource{}, nil
 	}
 
-	cid, err := driveid.NewCanonicalID("personal:test@example.com")
+	cid, err := driveid.NewCanonicalID("personal:test-example-com")
 	require.NoError(t, err)
 
 	mount := &MountSessionConfig{
 		TokenOwnerCanonical: cid,
-		AccountEmail:        cid.Email(),
+		AccountEmail:        testAccountEmail,
 		// DriveID intentionally zero.
 	}
 
 	_, err = p.InteractiveSession(mount)
 	var unknown *UnknownDriveError
 	require.ErrorAs(t, err, &unknown)
-	assert.Equal(t, "test@example.com", unknown.AccountEmail)
+	assert.Equal(t, testAccountEmail, unknown.AccountEmail)
 }
 
 // --- Token caching ---
@@ -195,13 +195,13 @@ func TestSessionRuntime_TokenCaching(t *testing.T) {
 		return ts, nil
 	}
 
-	cid, err := driveid.NewCanonicalID("personal:cache@example.com")
+	cid, err := driveid.NewCanonicalID("personal:cache-example-com")
 	require.NoError(t, err)
 
 	mount := &MountSessionConfig{
 		TokenOwnerCanonical: cid,
 		DriveID:             driveid.New("d1"),
-		AccountEmail:        cid.Email(),
+		AccountEmail:        testAccountEmail,
 	}
 
 	s1, err := p.InteractiveSession(mount)
@@ -219,33 +219,33 @@ func TestSessionRuntime_TokenCaching(t *testing.T) {
 func TestSessionRuntime_InteractiveClientsReuseThrottleGatePerMountTarget(t *testing.T) {
 	runtime := NewSessionRuntime("test/1.0", discardLogger())
 
-	ownerCID := driveid.MustCanonicalID("personal:user@example.com")
+	ownerCID := driveid.MustCanonicalID("personal:user-example-com")
 	driveA := runtime.interactiveClientsForMount(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
 		DriveID:             driveid.New("drive-a"),
-		AccountEmail:        ownerCID.Email(),
+		AccountEmail:        testAccountEmail,
 	})
 	driveAAgain := runtime.interactiveClientsForMount(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
 		DriveID:             driveid.New("drive-a"),
-		AccountEmail:        ownerCID.Email(),
+		AccountEmail:        testAccountEmail,
 	})
 	driveB := runtime.interactiveClientsForMount(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
 		DriveID:             driveid.New("drive-b"),
-		AccountEmail:        ownerCID.Email(),
+		AccountEmail:        testAccountEmail,
 	})
 	rooted := runtime.interactiveClientsForMount(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
 		DriveID:             driveid.New("drive-a"),
 		RemoteRootItemID:    "remote-root",
-		AccountEmail:        ownerCID.Email(),
+		AccountEmail:        testAccountEmail,
 	})
 	rootedAgain := runtime.interactiveClientsForMount(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
 		DriveID:             driveid.New("drive-a"),
 		RemoteRootItemID:    "remote-root",
-		AccountEmail:        ownerCID.Email(),
+		AccountEmail:        testAccountEmail,
 	})
 	rootedWithFallbackEmail := runtime.interactiveClientsForMount(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
@@ -351,16 +351,16 @@ func metaOf(clients graphtransport.ClientSet) *http.Client { return clients.Meta
 func TestSessionRuntime_RetryingClientsShareOneRetryNotices(t *testing.T) {
 	runtime := NewSessionRuntime("test/1.0", discardLogger())
 
-	ownerCID := driveid.MustCanonicalID("personal:user@example.com")
+	ownerCID := driveid.MustCanonicalID("personal:user-example-com")
 	driveA := runtime.interactiveClientsForMount(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
 		DriveID:             driveid.New("drive-a"),
-		AccountEmail:        ownerCID.Email(),
+		AccountEmail:        testAccountEmail,
 	})
 	driveB := runtime.interactiveClientsForMount(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
 		DriveID:             driveid.New("drive-b"),
-		AccountEmail:        ownerCID.Email(),
+		AccountEmail:        testAccountEmail,
 	})
 
 	transports := make([]*retry.RetryTransport, 0, 5)
@@ -390,13 +390,13 @@ func TestSessionRuntime_FlushTokenCache(t *testing.T) {
 		return &stubTokenSource{}, nil
 	}
 
-	cid, err := driveid.NewCanonicalID("personal:flush@example.com")
+	cid, err := driveid.NewCanonicalID("personal:flush-example-com")
 	require.NoError(t, err)
 
 	mount := &MountSessionConfig{
 		TokenOwnerCanonical: cid,
 		DriveID:             driveid.New("d-flush"),
-		AccountEmail:        cid.Email(),
+		AccountEmail:        testAccountEmail,
 	}
 
 	// First call creates the cached entry.
@@ -427,7 +427,7 @@ func TestSessionRuntime_SyncSession_UsesMountSessionConfig(t *testing.T) {
 		return &stubTokenSource{}, nil
 	}
 
-	ownerCID := driveid.MustCanonicalID("business:owner@example.com")
+	ownerCID := driveid.MustCanonicalID("business:owner-example-com")
 
 	session, err := p.SyncSession(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
@@ -496,13 +496,13 @@ func TestSessionRuntime_ThreadSafety(t *testing.T) {
 		return &stubTokenSource{}, nil
 	}
 
-	cid, err := driveid.NewCanonicalID("personal:race@example.com")
+	cid, err := driveid.NewCanonicalID("personal:race-example-com")
 	require.NoError(t, err)
 
 	mount := &MountSessionConfig{
 		TokenOwnerCanonical: cid,
 		DriveID:             driveid.New("d-race"),
-		AccountEmail:        cid.Email(),
+		AccountEmail:        testAccountEmail,
 	}
 
 	var wg sync.WaitGroup
@@ -542,13 +542,13 @@ func TestSessionRuntime_TokenSourceError(t *testing.T) {
 		return nil, errors.New("disk read failed")
 	}
 
-	cid, err := driveid.NewCanonicalID("personal:err@example.com")
+	cid, err := driveid.NewCanonicalID("personal:err-example-com")
 	require.NoError(t, err)
 
 	mount := &MountSessionConfig{
 		TokenOwnerCanonical: cid,
 		DriveID:             driveid.New("d-err"),
-		AccountEmail:        cid.Email(),
+		AccountEmail:        testAccountEmail,
 	}
 
 	_, err = p.InteractiveSession(mount)
@@ -573,7 +573,7 @@ func TestSessionRuntime_BootstrapClientReusesOneTokenSourcePerPath(t *testing.T)
 		return &stubTokenSource{}, nil
 	}
 
-	cid := driveid.MustCanonicalID("personal:bootstrap@example.com")
+	cid := driveid.MustCanonicalID("personal:bootstrap-example-com")
 	tokenPath := config.DriveTokenPath(cid)
 
 	const concurrentCallers = 8
@@ -596,7 +596,7 @@ func TestSessionRuntime_BootstrapClientReusesOneTokenSourcePerPath(t *testing.T)
 	_, err := runtime.InteractiveSession(&MountSessionConfig{
 		TokenOwnerCanonical: cid,
 		DriveID:             driveid.New("d-bootstrap"),
-		AccountEmail:        cid.Email(),
+		AccountEmail:        testAccountEmail,
 	})
 	require.NoError(t, err)
 
@@ -613,7 +613,7 @@ func TestSessionRuntime_BootstrapClientKeepsNotLoggedIn(t *testing.T) {
 		return nil, graph.ErrNotLoggedIn
 	}
 
-	tokenPath := config.DriveTokenPath(driveid.MustCanonicalID("personal:signed-out@example.com"))
+	tokenPath := config.DriveTokenPath(driveid.MustCanonicalID("personal:signed-out-example-com"))
 
 	client, err := runtime.BootstrapClient(tokenPath)
 	require.ErrorIs(t, err, graph.ErrNotLoggedIn, "callers classify a missing sign-in from the error")
@@ -655,7 +655,7 @@ func TestSessionRuntime_BootstrapClientUsesTheRuntimeBaseURL(t *testing.T) {
 		return &stubTokenSource{}, nil
 	}
 
-	client, err := runtime.BootstrapClient(config.DriveTokenPath(driveid.MustCanonicalID("personal:bootstrap@example.com")))
+	client, err := runtime.BootstrapClient(config.DriveTokenPath(driveid.MustCanonicalID("personal:bootstrap-example-com")))
 	require.NoError(t, err)
 
 	user, err := client.Me(t.Context())
@@ -1253,6 +1253,8 @@ func TestEnsureFolder_Created(t *testing.T) {
 }
 
 // ensureFolderParent is the folder the EnsureFolder tests create in.
+const testAccountEmail = "user@example.com"
+
 const ensureFolderParent = "parent-id"
 
 // nameLongerThanAPathRoute is the length of a name OneDrive takes (up to 400

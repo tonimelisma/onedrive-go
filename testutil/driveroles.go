@@ -12,13 +12,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 )
 
 // DriveRoles names the live test accounts and fixtures by role: drive-1 for
 // the primary drive, drive-2 for the secondary one, drive-1-account for its
-// address, and the role each IdentityRole gives a value the suite holds about
+// account ID, and the role each IdentityRole gives a value the suite holds about
 // an account or a fixture. What the live suites record, the timing and quirk
 // summaries, the per-test debug logs and the failure messages, goes into the
 // logs and artifacts of a public repository's CI, where log masking does not
@@ -77,7 +77,7 @@ func NewDriveRoles(driveIDs ...string) DriveRoles {
 
 // NewSuiteRoles names driveIDs as NewDriveRoles does and every value of
 // identities by its role. A value keeps the first role it is given, so a
-// fixture's value that is a configured drive or its address keeps the drive's
+// fixture's value that is a configured drive or its account keeps the drive's
 // role. A name shorter than minLearnedNameLength characters is not learned;
 // UnlearnedNameRoles lists its role.
 func NewSuiteRoles(driveIDs []string, identities []IdentityRole) DriveRoles {
@@ -89,8 +89,8 @@ func NewSuiteRoles(driveIDs []string, identities []IdentityRole) DriveRoles {
 		role := driveRolePrefix + strconv.Itoa(i+1)
 		built.roles[driveID] = role
 		built.addValue(driveSpellings(driveID), role)
-		if address := driveEmailFromCanonicalID(driveID); address != "" {
-			built.addValue(driveSpellings(address), role+driveAccountSuffix)
+		if accountID := accountIDOfDrive(driveID); accountID != "" {
+			built.addValue(driveSpellings(accountID), role+driveAccountSuffix)
 		}
 	}
 	for _, identity := range identities {
@@ -140,8 +140,8 @@ func (b *roleBuilder) driveRoles() DriveRoles {
 		}
 	}
 
-	// Longest first: an identifier is replaced whole before the account
-	// address or the drive inside it.
+	// Longest first: an identifier is replaced whole before the account or
+	// the drive inside it.
 	olds := longestFirst(b.replacements)
 	pairs := make([]string, 0, 2*len(olds))
 	for _, old := range olds {
@@ -281,7 +281,7 @@ func (r DriveRoles) Role(driveID string) string {
 }
 
 // Redact replaces every spelling of a configured drive in text with its role,
-// every spelling of its account address with the role followed by -account,
+// every spelling of its account ID with the role followed by -account,
 // and every value of an IdentityRole with its role. Then it masks, to the
 // word "masked", every identifier left where the product's output puts one
 // and every one of an item or Business drive ID's shape or an address's
@@ -382,7 +382,7 @@ func FixtureIdentities(fixtures *LiveFixtures) []IdentityRole {
 		}
 		identities = append(identities,
 			IdentityRole{Value: shortcut.parentDrive, Role: shortcut.role + "-parent"},
-			IdentityRole{Value: driveEmailFromCanonicalID(shortcut.parentDrive), Role: shortcut.role + "-parent" + driveAccountSuffix},
+			IdentityRole{Value: accountIDOfDrive(shortcut.parentDrive), Role: shortcut.role + "-parent" + driveAccountSuffix},
 			IdentityRole{Value: shortcut.sharerEmail, Role: shortcut.role + "-sharer"},
 			IdentityRole{Value: shortcut.name, Role: shortcut.role, IsName: true},
 			IdentityRole{Value: shortcut.sentinelPath, Role: sentinelRole, IsName: true},
@@ -397,15 +397,15 @@ func FixtureIdentities(fixtures *LiveFixtures) []IdentityRole {
 // remote item and recipient role-drive, role-item and role-account.
 func selectorIdentities(selector, role string) []IdentityRole {
 	identities := []IdentityRole{{Value: selector, Role: role}}
-	ref, err := sharedref.Parse(selector)
-	if err != nil {
+	item, err := driveid.NewCanonicalID(selector)
+	if err != nil || !item.IsShared() {
 		return identities
 	}
 
 	return append(identities,
-		IdentityRole{Value: ref.RemoteDriveID, Role: role + "-drive"},
-		IdentityRole{Value: ref.RemoteItemID, Role: role + "-item"},
-		IdentityRole{Value: ref.AccountEmail, Role: role + driveAccountSuffix},
+		IdentityRole{Value: item.SourceDriveID(), Role: role + "-drive"},
+		IdentityRole{Value: item.SourceItemID(), Role: role + "-item"},
+		IdentityRole{Value: item.AccountID(), Role: role + driveAccountSuffix},
 	)
 }
 
@@ -433,7 +433,7 @@ type AccountFinding struct {
 	File string
 	Line int
 	// Account is the account's role, such as drive-1-account: a finding
-	// never carries the address.
+	// never carries the address or the ID.
 	Account string
 }
 
@@ -443,37 +443,23 @@ func (f AccountFinding) String() string {
 }
 
 // FindTestAccounts lists every line of the files, relative to root, that
-// holds the account address of one of driveIDs (the configured drives and
-// the allowlist entries) as written, in any case, or percent-encoded. Each
-// account is named by its role in driveIDs' order. A binary file is read like
-// any other, its line being the count of newlines before the address; a
-// tracked file the checkout lacks is skipped.
-func FindTestAccounts(root string, files []string, driveIDs []string) ([]AccountFinding, error) {
-	unique := []string{}
-	seen := map[string]bool{}
-	for _, driveID := range driveIDs {
-		driveID = strings.TrimSpace(driveID)
-		if driveID == "" || seen[driveID] {
-			continue
-		}
-		seen[driveID] = true
-		unique = append(unique, driveID)
-	}
-	roles := NewDriveRoles(unique...)
-
+// holds the ID or the address of one of accounts (LiveTestConfig.TestAccounts)
+// as written, in any case, or percent-encoded. A binary file is read like any
+// other, its line being the count of newlines before the value; a tracked file
+// the checkout lacks is skipped.
+func FindTestAccounts(root string, files []string, accounts []IdentityRole) ([]AccountFinding, error) {
 	type account struct {
 		role      string
 		spellings []string
 	}
-	var accounts []account
-	for _, driveID := range unique {
-		// A shared selector's address is its second field only.
-		address, _, _ := strings.Cut(strings.ToLower(driveEmailFromCanonicalID(driveID)), ":")
-		if address == "" {
+	var sought []account
+	for _, identity := range accounts {
+		value := strings.ToLower(strings.TrimSpace(identity.Value))
+		if value == "" {
 			continue
 		}
-		encoded := strings.NewReplacer("@", strings.ToLower(percentEncodedAt), ":", strings.ToLower(percentEncodedColon)).Replace(address)
-		accounts = append(accounts, account{role: roles.Redact(address), spellings: []string{address, encoded}})
+		encoded := strings.ReplaceAll(value, "@", strings.ToLower(percentEncodedAt))
+		sought = append(sought, account{role: identity.Role, spellings: []string{value, encoded}})
 	}
 
 	var findings []AccountFinding
@@ -486,7 +472,7 @@ func FindTestAccounts(root string, files []string, driveIDs []string) ([]Account
 			return nil, fmt.Errorf("read %s: %w", file, err)
 		}
 		for number, line := range strings.Split(strings.ToLower(string(data)), "\n") {
-			for _, candidate := range accounts {
+			for _, candidate := range sought {
 				for _, spelling := range candidate.spellings {
 					if strings.Contains(line, spelling) {
 						findings = append(findings, AccountFinding{File: file, Line: number + 1, Account: candidate.role})

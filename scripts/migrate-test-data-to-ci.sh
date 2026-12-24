@@ -17,7 +17,8 @@
 # CI logs are public): onedrive-test-drive-integration,
 # onedrive-test-drive-e2e, onedrive-test-drive-e2e-2 and
 # onedrive-test-allowed-accounts, each a drive identifier
-# (personal:<address>) or, for the allowlist, a comma-separated list of them.
+# (personal:<account ID>, as 'onedrive-go drive list' and the section of
+# config.toml show it) or, for the allowlist, a comma-separated list of them.
 # Set one without echoing it:
 #   printf '%s' "$VALUE" | az keyvault secret set --vault-name kv-onedrivego-ci \
 #     --name onedrive-test-drive-e2e --file /dev/stdin --output none
@@ -41,12 +42,10 @@ for token_file in "$TESTDATA"/token_*.json; do
     [ -f "$token_file" ] || continue
 
     filename=$(basename "$token_file")
-    # Derive secret name: token_personal_user@outlook.com.json
-    #                   → onedrive-cache-personal-user-outlook-com
-    # The character class includes _ so that the underscore between type and
-    # email (from the filename) becomes a hyphen, matching the CI derivation
-    # which starts from the canonical drive ID (personal:user@outlook.com).
-    sanitized=$(echo "$filename" | sed 's/^token_//; s/\.json$//; s/[:@._]/-/g')
+    # Derive secret name: token_personal_4x4liijxfons.json
+    #                   → onedrive-cache-personal-4x4liijxfons
+    # which is the name CI derives from the drive (personal:4x4liijxfons).
+    sanitized=$(echo "$filename" | sed 's/^token_//; s/\.json$//; s/_/-/g')
     secret_name="onedrive-cache-${sanitized}"
 
     echo "Uploading: $filename → $secret_name"

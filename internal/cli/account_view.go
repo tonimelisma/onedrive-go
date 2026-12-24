@@ -30,12 +30,9 @@ type accountView struct {
 }
 
 // buildAccountViews projects config and catalog into one view per catalog
-// account, named by its canonical ID. A personal and a work or school account
-// can share an address, so the address does not name an account: each of the
-// two gets its own view, with its own saved login, sign-in requirement,
-// configured drives (grouped by the owner their catalog record names) and
-// state databases. Views are ordered by address, then canonical ID. It fails
-// when the data directory cannot be listed: the state-database counts and
+// account, with its saved login, sign-in requirement, configured drives and
+// state databases. Two accounts at one address are two views. Views are ordered
+// by address, then canonical ID. It fails when the data directory cannot be listed: the state-database counts and
 // saved-login checks below would otherwise describe a directory nobody read
 // as one with nothing in it.
 func buildAccountViews(
@@ -47,7 +44,7 @@ func buildAccountViews(
 		stored = config.DefaultCatalog()
 	}
 	byKey := populateStoredAccounts(stored)
-	populateConfiguredAccountViews(byKey, cfg, stored)
+	populateConfiguredAccountViews(byKey, cfg)
 
 	views := make([]*accountView, 0, len(byKey))
 	for _, view := range byKey {
@@ -56,17 +53,13 @@ func buildAccountViews(
 	slices.SortFunc(views, func(a, b *accountView) int {
 		return cmp.Or(cmp.Compare(a.Email, b.Email), compareCanonicalID(a.AccountCanonicalID, b.AccountCanonicalID))
 	})
-	accountsAtAddress := make(map[string]int, len(views))
-	for _, view := range views {
-		accountsAtAddress[view.Email]++
-	}
 
 	result := make([]accountView, 0, len(views))
 	for _, view := range views {
 		slices.SortFunc(view.ConfiguredDriveIDs, compareCanonicalID)
-		statePaths, err := accountStateDBs(view, accountsAtAddress[view.Email] > 1, stored, logger)
+		statePaths, err := config.DiscoverAccountStateDBs(view.AccountCanonicalID, logger)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("discover state databases for %s: %w", view.Email, err)
 		}
 		view.StateDBCount = len(statePaths)
 		view.SavedLoginReason = inspectSavedLogin(view.AccountCanonicalID, logger)
@@ -85,10 +78,6 @@ func populateStoredAccounts(stored *config.Catalog) map[string]*accountView {
 	byKey := make(map[string]*accountView, len(stored.Accounts))
 	for _, key := range stored.SortedAccountKeys() {
 		account := stored.Accounts[key]
-		if account.Email == "" {
-			continue
-		}
-
 		// The catalog's keys are its accounts' canonical IDs, checked as it
 		// is read (config.Catalog).
 		accountCID, hasID := account.ID()
@@ -98,7 +87,7 @@ func populateStoredAccounts(stored *config.Catalog) map[string]*accountView {
 
 		byKey[accountCID.String()] = &accountView{
 			AccountCanonicalID:    accountCID,
-			Email:                 account.Email,
+			Email:                 stored.AccountLabel(accountCID),
 			DriveType:             cmp.Or(account.DriveType, accountCID.DriveType()),
 			DisplayName:           account.DisplayName,
 			OrgName:               account.OrgName,
@@ -110,61 +99,20 @@ func populateStoredAccounts(stored *config.Catalog) map[string]*accountView {
 }
 
 // populateConfiguredAccountViews files each configured drive under the
-// account its catalog record names as owner. A drive without a record or an
-// owner the catalog holds is in no account's view.
-func populateConfiguredAccountViews(byKey map[string]*accountView, cfg *config.Config, stored *config.Catalog) {
+// account its ID names. A drive of an account the catalog does not have is in
+// no account's view.
+func populateConfiguredAccountViews(byKey map[string]*accountView, cfg *config.Config) {
 	if cfg == nil {
 		return
 	}
-	for cid := range cfg.Drives {
-		driveRecord, found := stored.DriveByCanonicalID(cid)
-		if !found {
-			continue
-		}
-
-		accountCID, hasOwner := driveRecord.Owner()
-		if !hasOwner {
-			continue
-		}
-
-		view, ok := byKey[accountCID.String()]
-		if !ok {
-			continue
-		}
-
-		view.Configured = true
-		view.ConfiguredDriveIDs = append(view.ConfiguredDriveIDs, cid)
-	}
-}
-
-// accountStateDBs lists the state databases of the account. Stores are named
-// by drive ID, which carries the address, so when the address has one
-// account every store under it is that account's. When it has two, config
-// says whose each is (Catalog.StateDBBelongsToAccount). A shared folder's
-// store with no owner on record is neither's, so neither counts it and
-// neither account's purge deletes it.
-func accountStateDBs(
-	view *accountView,
-	sharedAddress bool,
-	stored *config.Catalog,
-	logger *slog.Logger,
-) ([]string, error) {
-	paths, err := config.DiscoverStateDBsForEmail(view.Email, logger)
-	if err != nil {
-		return nil, fmt.Errorf("discover state databases for %s: %w", view.Email, err)
-	}
-	if !sharedAddress {
-		return paths, nil
-	}
-
-	owned := make([]string, 0, len(paths))
-	for _, path := range paths {
-		if stored.StateDBBelongsToAccount(path, view.AccountCanonicalID) {
-			owned = append(owned, path)
+	for _, view := range byKey {
+		for cid := range cfg.Drives {
+			if cid.AccountID() == view.AccountCanonicalID.AccountID() {
+				view.Configured = true
+				view.ConfiguredDriveIDs = append(view.ConfiguredDriveIDs, cid)
+			}
 		}
 	}
-
-	return owned, nil
 }
 
 // accountViewAuthByDrive is each configured drive's account sign-in health,
@@ -238,54 +186,44 @@ func evaluateAccountViewAuth(savedLoginReason, authRequirementReason authstate.R
 
 // accountTarget is the account an --account selector names.
 type accountTarget struct {
-	// Selector is what --account names it by, as the user gave it or as
-	// accountViewSelector chose it; logout's purge rerun command repeats it.
-	Selector string
-	Email    string
-	// Account is the catalog account, zero when the catalog holds none at
-	// Email (a purge of what an account left behind).
+	// Label is what a person knows the account by: its address, or its ID
+	// when the catalog has no address for it.
+	Label string
+	// Account is zero for an address no account in the catalog has.
 	Account driveid.CanonicalID
-	// SharedAddress means another catalog account has the same email, so
-	// a drive or a state database under the address belongs to only one of
-	// them.
-	SharedAddress bool
 }
 
-// resolveAccountSelector reads an --account selector: an email, or the
-// canonical ID of a personal or work or school account. An email that two
-// catalog accounts share is refused, naming the canonical IDs that tell them
-// apart, so every command that takes --account names one account: logout
-// deletes a saved login and drive sections, and guessing which account was
-// meant could delete the other one's; status would otherwise mix the two.
-// action completes "name the account to ..." in that refusal.
+// resolveAccountSelector reads an --account selector: an address, or the ID
+// of a personal or work or school account. An address that two catalog
+// accounts share is refused, naming the IDs that tell them apart, so every
+// command that takes --account names one account: logout deletes a saved
+// login and drive sections, and guessing which account was meant could delete
+// the other one's; status would otherwise mix the two. An ID need not be in
+// the catalog: it still names what the account left on disk. action completes
+// "name the account to ..." in the refusal.
 func resolveAccountSelector(stored *config.Catalog, selector, action string) (accountTarget, error) {
 	if strings.Contains(selector, ":") {
 		cid, err := driveid.NewCanonicalID(selector)
 		if err != nil || (!cid.IsPersonal() && !cid.IsBusiness()) {
 			return accountTarget{}, fmt.Errorf(
-				"--account %q is neither an email nor an account ID such as personal:<email> or business:<email>",
-				selector)
+				"--account %q is neither an address nor an account ID, such as personal:4x4liijxfons; "+
+					"'onedrive-go drive list' shows the IDs", selector)
 		}
 
-		// The named account need not be in the catalog itself: one other account
-		// at the address is enough for the address not to mean this one.
-		sharedAddress := slices.ContainsFunc(catalogAccountsAtEmail(stored, cid.Email()),
-			func(account driveid.CanonicalID) bool { return !account.Equal(cid) })
+		label := cid.String()
+		if email := stored.AccountEmail(cid); email != "" {
+			label = email
+		}
 
-		return accountTarget{
-			Selector:      selector,
-			Email:         cid.Email(),
-			Account:       cid,
-			SharedAddress: sharedAddress,
-		}, nil
+		return accountTarget{Label: label, Account: cid}, nil
 	}
 
-	accounts := catalogAccountsAtEmail(stored, selector)
+	accounts := stored.AccountsWithEmail(selector)
 	switch len(accounts) {
 	case 0:
-		return accountTarget{Selector: selector, Email: selector}, nil
+		return accountTarget{Label: selector}, nil
 	case 1:
-		return accountTarget{Selector: selector, Email: selector, Account: accounts[0]}, nil
+		return accountTarget{Label: stored.AccountEmail(accounts[0]), Account: accounts[0]}, nil
 	default:
 		names := make([]string, 0, len(accounts))
 		for _, cid := range accounts {
@@ -298,45 +236,16 @@ func resolveAccountSelector(stored *config.Catalog, selector, action string) (ac
 	}
 }
 
-// catalogAccountsAtEmail lists the canonical IDs of the catalog accounts
-// with email, sorted.
-func catalogAccountsAtEmail(stored *config.Catalog, email string) []driveid.CanonicalID {
-	if stored == nil || email == "" {
-		return nil
-	}
-
-	var accounts []driveid.CanonicalID
-	for _, key := range stored.SortedAccountKeys() {
-		account := stored.Accounts[key]
-		if account.Email != email {
-			continue
-		}
-		if cid, hasID := account.ID(); hasID {
-			accounts = append(accounts, cid)
-		}
-	}
-
-	return accounts
-}
-
-// drives is the configured drives of the named account (the ones a logout
-// removes): every drive under the address, or, when a second account shares
-// it, those of the named account alone. A drive goes with the owner its catalog record names; without one
-// a personal drive is the personal account's and a work or SharePoint
-// drive the work or school account's, and a shared folder is neither's, so
-// its section stays.
-func (t *accountTarget) drives(cfg *config.Config, stored *config.Catalog) []driveid.CanonicalID {
-	all := drivesForAccount(cfg, t.Email)
-	if !t.SharedAddress || t.Account.IsZero() {
-		return all
-	}
-
-	owned := make([]driveid.CanonicalID, 0, len(all))
-	for _, cid := range all {
-		if t.includesDrive(cid, stored) {
+// drives is the configured drives of the named account, the ones a logout
+// removes, sorted.
+func (t *accountTarget) drives(cfg *config.Config) []driveid.CanonicalID {
+	var owned []driveid.CanonicalID
+	for cid := range cfg.Drives {
+		if t.includesDrive(cid) {
 			owned = append(owned, cid)
 		}
 	}
+	slices.SortFunc(owned, compareCanonicalID)
 
 	return owned
 }
@@ -366,23 +275,12 @@ func (t *accountTarget) orNone(selected bool) *accountTarget {
 	return t
 }
 
-// includesDrive reports whether the configured drive cid is one of the named
-// account's drives (the rule of drives).
-func (t *accountTarget) includesDrive(cid driveid.CanonicalID, stored *config.Catalog) bool {
-	if cid.Email() != t.Email {
-		return false
-	}
-
-	return !t.SharedAddress || t.Account.IsZero() || stored.DriveBelongsToAccount(cid, t.Account)
+// includesDrive reports whether the drive cid is one of the named account's.
+func (t *accountTarget) includesDrive(cid driveid.CanonicalID) bool {
+	return !t.Account.IsZero() && cid.AccountID() == t.Account.AccountID()
 }
 
-// includesView reports whether the account view is the named account's: at
-// its address, and, when a second account shares the address, the named
-// one's.
+// includesView reports whether the account view is the named account's.
 func (t *accountTarget) includesView(view *accountView) bool {
-	if view.Email != t.Email {
-		return false
-	}
-
-	return !t.SharedAddress || t.Account.IsZero() || view.AccountCanonicalID.Equal(t.Account)
+	return !t.Account.IsZero() && view.AccountCanonicalID.Equal(t.Account)
 }

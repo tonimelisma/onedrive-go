@@ -24,11 +24,14 @@ func TestDegradedDiscoveryHelpers(t *testing.T) {
 
 	merged := mergeDegradedNotices(
 		[]accountDegradedNotice{
-			degradedNotice(&accountView{Email: "b@example.com", DriveType: "business"}, driveCatalogUnavailableReason),
+			degradedNotice(&accountView{
+				AccountCanonicalID: driveid.MustCanonicalID("business:b-example-com"), Email: "b@example.com", DriveType: "business",
+			}, driveCatalogUnavailableReason),
 			{Email: "", Reason: driveCatalogUnavailableReason},
 		},
 		[]accountDegradedNotice{
 			{
+				Account:     driveid.MustCanonicalID("personal:a-example-com"),
 				Email:       "a@example.com",
 				DisplayName: "Alice",
 				DriveType:   "personal",
@@ -36,6 +39,7 @@ func TestDegradedDiscoveryHelpers(t *testing.T) {
 				Action:      degradedAction(sharedDiscoveryUnavailableReason),
 			},
 			{
+				Account:     driveid.MustCanonicalID("business:b-example-com"),
 				Email:       "b@example.com",
 				DisplayName: "Bob",
 				DriveType:   "business",
@@ -72,9 +76,15 @@ func TestMergeDegradedNotices_KeepsBothAccountsAtOneAddress(t *testing.T) {
 	t.Parallel()
 
 	merged := mergeDegradedNotices(
-		[]accountDegradedNotice{degradedNotice(&accountView{Email: "user@example.com", DriveType: driveid.DriveTypePersonal}, driveCatalogUnavailableReason)},
-		[]accountDegradedNotice{degradedNotice(&accountView{Email: "user@example.com", DriveType: driveid.DriveTypeBusiness}, driveCatalogUnavailableReason)},
-		[]accountDegradedNotice{degradedNotice(&accountView{Email: "user@example.com", DriveType: driveid.DriveTypeSharePoint}, driveCatalogUnavailableReason)},
+		[]accountDegradedNotice{degradedNotice(&accountView{
+			AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"), Email: "user@example.com", DriveType: driveid.DriveTypePersonal,
+		}, driveCatalogUnavailableReason)},
+		[]accountDegradedNotice{degradedNotice(&accountView{
+			AccountCanonicalID: driveid.MustCanonicalID("business:work-user-example-com"), Email: "user@example.com", DriveType: driveid.DriveTypeBusiness,
+		}, driveCatalogUnavailableReason)},
+		[]accountDegradedNotice{degradedNotice(&accountView{
+			AccountCanonicalID: driveid.MustCanonicalID("business:work-user-example-com"), Email: "user@example.com", DriveType: driveid.DriveTypeSharePoint,
+		}, driveCatalogUnavailableReason)},
 	)
 
 	require.Len(t, merged, 2)

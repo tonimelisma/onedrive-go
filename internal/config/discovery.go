@@ -13,14 +13,14 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-// A token file is named token_{type}_{email}.json for the account it signs in.
+// A token file is named token_{type}_{account ID}.json for the account it signs in.
 const (
 	tokenFilePrefix = "token_"
 	tokenFileSuffix = ".json"
 )
 
 // discoverCIDFiles scans dir for token files matching
-// "token_{type}_{email}.json" and returns the canonical IDs extracted from
+// "token_{type}_{account ID}.json" and returns the canonical IDs extracted from
 // filenames. A data directory that does not exist holds no files; one that
 // cannot be listed is an error, never "no files".
 func discoverCIDFiles(dir string, logger *slog.Logger) ([]driveid.CanonicalID, error) {
@@ -49,22 +49,12 @@ func discoverCIDFilesWithIO(dir string, logger *slog.Logger, io configIO) ([]dri
 			continue
 		}
 
-		// Strip prefix and suffix, then split on first "_" to recover
-		// {type} and {email}. Emails may contain underscores, so only the
-		// first underscore separates type from email.
 		inner := strings.TrimPrefix(name, tokenFilePrefix)
-		inner = strings.TrimSuffix(inner, tokenFileSuffix)
+		driveType, accountID, _ := strings.Cut(strings.TrimSuffix(inner, tokenFileSuffix), "_")
 
-		parts := strings.SplitN(inner, "_", 2)
-		if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-			logger.Debug("skipping malformed filename", "name", name)
-
-			continue
-		}
-
-		cid, err := driveid.Construct(parts[0], parts[1])
+		cid, err := driveid.Construct(driveType, accountID)
 		if err != nil {
-			logger.Debug("skipping file with invalid drive type", "name", name, "error", err)
+			logger.Debug("skipping a file that names no account", "name", name, "error", err)
 
 			continue
 		}
@@ -104,12 +94,14 @@ func readDataDirForDiscovery(dir string, logger *slog.Logger, io configIO, kind 
 	return nil, fmt.Errorf("cannot read the data directory %s: %w", dir, err)
 }
 
-// discoverStateDBsForEmailWithIO is DiscoverStateDBsForEmail over io: each
-// file whose state DB (stateDBOfFamilyFile) is named for email, one path per
-// store, in name order. An unreadable data directory is an error, not an
-// empty result (see readDataDirForDiscovery).
-func discoverStateDBsForEmailWithIO(dir, email string, logger *slog.Logger, io configIO) ([]string, error) {
-	if dir == "" || email == "" {
+// discoverAccountStateDBs is DiscoverAccountStateDBs over io and dir.
+func discoverAccountStateDBs(
+	dir string,
+	account driveid.CanonicalID,
+	logger *slog.Logger,
+	io configIO,
+) ([]string, error) {
+	if dir == "" || account.IsZero() {
 		return nil, nil
 	}
 
@@ -118,50 +110,38 @@ func discoverStateDBsForEmailWithIO(dir, email string, logger *slog.Logger, io c
 		return nil, err
 	}
 
-	needle := "_" + email
-
 	var paths []string
-	seen := make(map[string]struct{})
-
 	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-
 		name := stateDBOfFamilyFile(e.Name())
-		if !strings.HasPrefix(name, stateDBPrefix) || !strings.HasSuffix(name, stateDBSuffix) {
+		if e.IsDir() || stateDBAccountID(name) != account.AccountID() {
 			continue
 		}
-
-		if !containsEmailBoundary(name, needle) {
-			continue
+		if path := filepath.Join(dir, name); !slices.Contains(paths, path) {
+			paths = append(paths, path)
 		}
-
-		if _, found := seen[name]; found {
-			continue
-		}
-		seen[name] = struct{}{}
-		paths = append(paths, filepath.Join(dir, name))
 	}
 
 	return paths, nil
 }
 
-// containsEmailBoundary checks if name contains needle ("_email") at an
-// underscore boundary. The character after email must be ".", "_", or end-of-string
-// to prevent substring collisions (e.g. "a@b.com" matching "ba@b.com").
-func containsEmailBoundary(name, needle string) bool {
-	idx := strings.Index(name, needle)
-	if idx < 0 {
-		return false
+// stateDBAccountID is the account ID in the file name of a drive's state DB
+// (DriveStatePath), or "" for a name that is not one. An account ID holds no
+// "_", so it is the whole second field, and a SharePoint site or library that
+// looks like one is never taken for it.
+func stateDBAccountID(name string) string {
+	inner, isState := strings.CutPrefix(name, stateDBPrefix)
+	inner, isDB := strings.CutSuffix(inner, stateDBSuffix)
+	if !isState || !isDB {
+		return ""
 	}
 
-	afterEmail := idx + len(needle)
-	if afterEmail >= len(name) {
-		return true
+	driveType, rest, _ := strings.Cut(inner, "_")
+	switch driveType {
+	case driveTypePersonal, driveTypeBusiness, driveTypeSharePoint, driveTypeShared:
+		accountID, _, _ := strings.Cut(rest, "_")
+
+		return accountID
+	default:
+		return ""
 	}
-
-	c := name[afterEmail]
-
-	return c == '.' || c == '_'
 }

@@ -7,18 +7,23 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 	"github.com/tonimelisma/onedrive-go/testutil/liveenv"
 )
 
 const metadataDirPerms = 0o755
 
 const (
+	testBundleDir         = ".testdata"
 	testBundleConfigFile  = "config.toml"
 	testBundleCatalogFile = "catalog.json"
 	testConfigFilePerms   = 0o644
@@ -75,6 +80,9 @@ type LiveTestConfig struct {
 	PrimaryDrive   string
 	SecondaryDrive string
 	Fixtures       LiveFixtures
+	// accountEmails is the address of each account of the credential bundle,
+	// by its account ID.
+	accountEmails map[string]string
 	// DefaultedFixtureVariables names, in a fixed order, each fixture
 	// variable the run left unset and whose fallback applied: only a
 	// shortcut's sharer has one.
@@ -134,6 +142,12 @@ func LoadLiveTestConfig(moduleRoot string) (LiveTestConfig, error) {
 		return LiveTestConfig{}, errors.New("load live test config: ONEDRIVE_TEST_DRIVE not set")
 	}
 
+	accountEmails, err := bundleAccountEmails(filepath.Join(moduleRoot, testBundleDir))
+	if err != nil {
+		return LiveTestConfig{}, fmt.Errorf("load live test config: %w", err)
+	}
+	cfg.accountEmails = accountEmails
+
 	applyShortcutFixtureDefaults(&cfg)
 
 	for _, selector := range []struct {
@@ -153,10 +167,10 @@ func LoadLiveTestConfig(moduleRoot string) (LiveTestConfig, error) {
 			continue
 		}
 
-		// The parse error quotes the whole selector, its address and IDs, and
+		// The parse error quotes the whole selector, its IDs included, and
 		// TestMain prints this error before any role exists: name the
 		// variable only.
-		if _, err := sharedref.Parse(selector.value); err != nil {
+		if item, err := driveid.NewCanonicalID(selector.value); err != nil || !item.IsShared() {
 			return LiveTestConfig{}, fmt.Errorf("load live test config: %s is not a shared folder selector", selector.name)
 		}
 	}
@@ -178,11 +192,11 @@ func applyShortcutFixtureDefaults(cfg *LiveTestConfig) {
 	}{
 		{
 			variable: writableShortcutSharerEmailEnvVar, value: &fixtures.WritableShortcutSharerEmail,
-			fallback: driveEmailFromCanonicalID(fixtures.ReadOnlyShortcutParentDrive),
+			fallback: cfg.AccountEmail(fixtures.ReadOnlyShortcutParentDrive),
 		},
 		{
 			variable: readOnlyShortcutSharerEmailEnvVar, value: &fixtures.ReadOnlyShortcutSharerEmail,
-			fallback: driveEmailFromCanonicalID(fixtures.WritableShortcutParentDrive),
+			fallback: cfg.AccountEmail(fixtures.WritableShortcutParentDrive),
 		},
 	} {
 		if *fixture.value == "" && fixture.fallback != "" {
@@ -212,11 +226,11 @@ func (cfg *LiveTestConfig) CandidateDriveIDs() []string {
 	return candidates
 }
 
-// DriveIDForEmail returns the configured drive whose canonical ID embeds the
-// given recipient email.
-func (cfg *LiveTestConfig) DriveIDForEmail(email string) (string, bool) {
+// DriveIDOfAccount returns the configured drive of the account with the given
+// ID.
+func (cfg *LiveTestConfig) DriveIDOfAccount(accountID string) (string, bool) {
 	for _, driveID := range cfg.CandidateDriveIDs() {
-		if driveEmailFromCanonicalID(driveID) == email {
+		if accountIDOfDrive(driveID) == accountID {
 			return driveID, true
 		}
 	}
@@ -224,13 +238,89 @@ func (cfg *LiveTestConfig) DriveIDForEmail(email string) (string, bool) {
 	return "", false
 }
 
-func driveEmailFromCanonicalID(driveID string) string {
-	parts := strings.SplitN(driveID, ":", 2)
-	if len(parts) != 2 {
+// AccountEmail is the address of driveID's account, or "" when the credential
+// bundle's catalog does not have it.
+func (cfg *LiveTestConfig) AccountEmail(driveID string) string {
+	return cfg.accountEmails[accountIDOfDrive(driveID)]
+}
+
+// AccountIdentities names the address of each configured drive's account by
+// the drive's role, which NewSuiteRoles also gives its account ID.
+func (cfg *LiveTestConfig) AccountIdentities() []IdentityRole {
+	var identities []IdentityRole
+	for i, driveID := range []string{cfg.PrimaryDrive, cfg.SecondaryDrive} {
+		if address := cfg.AccountEmail(driveID); address != "" {
+			identities = append(identities, IdentityRole{Value: address, Role: accountRole(i)})
+		}
+	}
+
+	return identities
+}
+
+// TestAccounts lists the ID and the address of every account a live run
+// knows: those of the configured drives, then of allowlist's comma-separated
+// drives, then the bundle's other accounts, each by its role in that order.
+func (cfg *LiveTestConfig) TestAccounts(allowlist string) []IdentityRole {
+	accountIDs := []string{accountIDOfDrive(cfg.PrimaryDrive), accountIDOfDrive(cfg.SecondaryDrive)}
+	for _, entry := range strings.Split(allowlist, ",") {
+		accountIDs = append(accountIDs, accountIDOfDrive(strings.TrimSpace(entry)))
+	}
+	accountIDs = append(accountIDs, slices.Sorted(maps.Keys(cfg.accountEmails))...)
+
+	var accounts []IdentityRole
+	seen := map[string]bool{"": true}
+	for _, accountID := range accountIDs {
+		if seen[accountID] {
+			continue
+		}
+		role := accountRole(len(seen) - 1)
+		seen[accountID] = true
+		accounts = append(accounts, IdentityRole{Value: accountID, Role: role})
+		if address := cfg.accountEmails[accountID]; address != "" {
+			accounts = append(accounts, IdentityRole{Value: address, Role: role})
+		}
+	}
+
+	return accounts
+}
+
+// accountRole is the role of the account of the drive at index.
+func accountRole(index int) string {
+	return driveRolePrefix + strconv.Itoa(index+1) + driveAccountSuffix
+}
+
+// accountIDOfDrive is the ID of the account a canonical drive ID names, or ""
+// for text that is none. It never fails: a live run's own values reach it
+// before the suite has a role to name a bad one by.
+func accountIDOfDrive(driveID string) string {
+	cid, err := driveid.NewCanonicalID(driveID)
+	if err != nil {
 		return ""
 	}
 
-	return parts[1]
+	return cid.AccountID()
+}
+
+// bundleAccountEmails reads the address of each account from the catalog in
+// the credential bundle at dir; a missing catalog has none. The error of an
+// unreadable one can quote what the catalog holds, and TestMain prints it to a
+// public log, so it is not passed on.
+func bundleAccountEmails(dir string) (map[string]string, error) {
+	catalog, err := config.LoadCatalogForDataDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("the credential bundle's %s cannot be read by this version of onedrive-go; "+
+			"run scripts/bootstrap-test-credentials.sh to make a new bundle", testBundleCatalogFile)
+	}
+
+	emails := map[string]string{}
+	for key := range catalog.Accounts {
+		account := catalog.Accounts[key]
+		if accountID := accountIDOfDrive(account.CanonicalID); accountID != "" && account.Email != "" {
+			emails[accountID] = account.Email
+		}
+	}
+
+	return emails, nil
 }
 
 // ValidateAllowlist crashes the process if ONEDRIVE_ALLOWED_TEST_ACCOUNTS
@@ -268,7 +358,7 @@ func FindModuleRoot(fallback string) string {
 // to the module root. The durable bundle contract is config.toml,
 // catalog.json, token_*.json, and optional fixtures.env.
 func FindTestCredentialDir(moduleRoot string) string {
-	dir := filepath.Join(moduleRoot, ".testdata")
+	dir := filepath.Join(moduleRoot, testBundleDir)
 
 	if _, err := localpath.Stat(dir); err != nil {
 		fmt.Fprintln(os.Stderr, "FATAL: .testdata/ directory not found under the module root")
@@ -280,7 +370,7 @@ func FindTestCredentialDir(moduleRoot string) string {
 }
 
 // TokenFileName returns the token filename for the given canonical drive ID.
-// Format: token_<type>_<email>.json (e.g., token_personal_user@outlook.com.json).
+// Format: token_<type>_<account ID>.json (e.g., token_personal_4x4liijxfons.json).
 func TokenFileName(driveID string) string {
 	parts := strings.SplitN(driveID, ":", 2)
 	if len(parts) < 2 {
@@ -386,7 +476,7 @@ func CopyFile(src, dst string, perm os.FileMode) {
 
 // The prints of this file go to a live job's stderr, which is public CI
 // output, from TestMain, before the suite's masks exist. A credential path
-// holds an account's address in its file name (TokenFileName), so a print
+// holds an account's ID in its file name (TokenFileName), so a print
 // names a file by its role (credentialFileRole), a drive by its role
 // (DriveRoles.Role) and an error by its text without its path
 // (pathlessError); a source test holds every print of the file to that.

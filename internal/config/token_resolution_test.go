@@ -16,7 +16,7 @@ import (
 // business account's, and a shared folder uses the account its catalog record
 // names. A drive whose account is unknown has no token file.
 func TestTokenAccount_OfEveryDriveKind(t *testing.T) {
-	const shared = "shared:alice@outlook.com:b!abc123:01DEFGH"
+	const shared = "shared:alice-outlook-com:b!abc123:01DEFGH"
 
 	for _, tc := range []struct {
 		name  string
@@ -26,28 +26,31 @@ func TestTokenAccount_OfEveryDriveKind(t *testing.T) {
 		want  string // the account; empty for none
 		file  string
 	}{
-		{name: "personal", drive: "personal:user@example.com", want: "personal:user@example.com", file: "token_personal_user@example.com.json"},
-		{name: "business", drive: "business:alice@contoso.com", want: "business:alice@contoso.com", file: "token_business_alice@contoso.com.json"},
+		{name: "personal", drive: "personal:user-example-com", want: "personal:user-example-com", file: "token_personal_user-example-com.json"},
+		{name: "business", drive: "business:alice-contoso-com", want: "business:alice-contoso-com", file: "token_business_alice-contoso-com.json"},
 		{
-			name: "SharePoint library", drive: "sharepoint:alice@contoso.com:marketing:Docs",
-			want: "business:alice@contoso.com", file: "token_business_alice@contoso.com.json",
+			name: "SharePoint library", drive: "sharepoint:alice-contoso-com:marketing:Docs",
+			want: "business:alice-contoso-com", file: "token_business_alice-contoso-com.json",
 		},
 		{
-			name: "folder shared with a personal account", drive: shared, seed: true, owner: "personal:alice@outlook.com",
-			want: "personal:alice@outlook.com", file: "token_personal_alice@outlook.com.json",
+			name: "folder shared with a personal account", drive: shared, seed: true, owner: "personal:alice-outlook-com",
+			want: "personal:alice-outlook-com", file: "token_personal_alice-outlook-com.json",
 		},
 		{
-			name: "folder shared with a business account", drive: "shared:alice@contoso.com:b!TG9yZW0:01ABCDEF", seed: true,
-			owner: "business:alice@contoso.com", want: "business:alice@contoso.com", file: "token_business_alice@contoso.com.json",
+			name: "folder shared with a business account", drive: "shared:alice-contoso-com:b!TG9yZW0:01ABCDEF", seed: true,
+			owner: "business:alice-contoso-com", want: "business:alice-contoso-com", file: "token_business_alice-contoso-com.json",
 		},
 		{name: "shared folder without a catalog record", drive: shared},
-		{name: "shared folder whose record names no account", drive: shared, seed: true},
+		{name: "shared folder of an account the catalog does not have", drive: shared, seed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dataDir := setTestDataDir(t)
 			cid := driveid.MustCanonicalID(tc.drive)
 			if tc.seed {
-				seedCatalogDrive(t, cid, func(drive *CatalogDrive) { drive.OwnerAccountCanonical = tc.owner })
+				seedCatalogDrive(t, cid, nil)
+				if tc.owner != "" {
+					seedCatalogAccount(t, driveid.MustCanonicalID(tc.owner), nil)
+				}
 			}
 
 			account, err := TokenAccountCanonicalID(cid)

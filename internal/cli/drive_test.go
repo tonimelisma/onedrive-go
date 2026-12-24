@@ -23,7 +23,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 
@@ -67,22 +66,23 @@ func TestNewDriveSearchCmd_HasRunE(t *testing.T) {
 // Validates: R-3.3.2
 func TestBuildConfiguredDriveEntries_Empty(t *testing.T) {
 	cfg := config.DefaultConfig()
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	assert.Nil(t, entries)
 }
 
 // Validates: R-3.3.2, R-6.6.25
 func TestBuildConfiguredDriveEntries_OneDrive_WithSyncDir(t *testing.T) {
 	setTestDriveHome(t)
+	seedCatalogAccount(t, driveid.MustCanonicalID("personal:user-example-com"), nil)
 
 	cfg := config.DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:user@example.com")] = config.Drive{
+	cfg.Drives[driveid.MustCanonicalID("personal:user-example-com")] = config.Drive{
 		SyncDir: "~/OneDrive",
 	}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
-	assert.Equal(t, "personal:user@example.com", entries[0].CanonicalID)
+	assert.Equal(t, "personal:user-example-com", entries[0].CanonicalID)
 	assert.Equal(t, "user@example.com", entries[0].DisplayName)
 	assert.Equal(t, "~/OneDrive", entries[0].SyncDir)
 	assert.Equal(t, driveStateNotSynced, entries[0].State, "no state database means the drive never synced here")
@@ -93,7 +93,7 @@ func TestBuildConfiguredDriveEntries_OneDrive_WithSyncDir(t *testing.T) {
 func TestBuildConfiguredDriveEntries_WithStateDB_IsUpToDate(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	statePath := config.DriveStatePath(cid)
 	require.NotEmpty(t, statePath)
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
@@ -102,7 +102,7 @@ func TestBuildConfiguredDriveEntries_WithStateDB_IsUpToDate(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Drives[cid] = config.Drive{SyncDir: "~/OneDrive"}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
 	assert.Equal(t, driveStateReady, entries[0].State)
 }
@@ -115,7 +115,7 @@ func TestBuildConfiguredDriveEntries_WithStateDB_IsUpToDate(t *testing.T) {
 func TestBuildConfiguredDriveEntries_StateMatchesStatus(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	statePath := config.DriveStatePath(cid)
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
 	require.NoError(t, os.WriteFile(statePath, nil, 0o600))
@@ -130,14 +130,14 @@ func TestBuildConfiguredDriveEntries_StateMatchesStatus(t *testing.T) {
 		"up to date": {},
 	} {
 		syncQ := &mockSyncStateQuerier{state: syncState}
-		entries := buildConfiguredDriveEntries(t.Context(), cfg, syncQ, testDriveLogger(t))
+		entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), syncQ, testDriveLogger(t))
 		require.Len(t, entries, 1)
 
 		status := buildConfiguredStatusDrive(t.Context(), cfg, cid, &drive, &statusAccount{}, syncQ)
 		assert.Equal(t, status.State, entries[0].State, name)
 	}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, &mockSyncStateQuerier{state: &syncStateInfo{ConditionCount: 9}}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{state: &syncStateInfo{ConditionCount: 9}}, testDriveLogger(t))
 	assert.Equal(t, driveStateIssues, entries[0].State)
 	assert.Equal(t, "issues", driveStateLabel(entries[0].State))
 }
@@ -154,12 +154,12 @@ func TestDriveStateLabel_RendersWords(t *testing.T) {
 func TestBuildConfiguredDriveEntries_PausedDrive(t *testing.T) {
 	cfg := config.DefaultConfig()
 	paused := true
-	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = config.Drive{
+	cfg.Drives[driveid.MustCanonicalID("business:alice-contoso-com")] = config.Drive{
 		SyncDir: "~/OneDrive - Contoso",
 		Paused:  &paused,
 	}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
 	assert.Equal(t, driveStatePaused, entries[0].State)
 }
@@ -167,14 +167,14 @@ func TestBuildConfiguredDriveEntries_PausedDrive(t *testing.T) {
 // Validates: R-3.3.2
 func TestBuildConfiguredDriveEntries_MultipleDrives_Sorted(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:zack@example.com")] = config.Drive{SyncDir: "~/OneDrive-Z"}
-	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = config.Drive{SyncDir: "~/OneDrive-A"}
+	cfg.Drives[driveid.MustCanonicalID("personal:zack-example-com")] = config.Drive{SyncDir: "~/OneDrive-Z"}
+	cfg.Drives[driveid.MustCanonicalID("business:alice-contoso-com")] = config.Drive{SyncDir: "~/OneDrive-A"}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 2)
 	// Should be sorted by canonical ID.
-	assert.Equal(t, "business:alice@contoso.com", entries[0].CanonicalID)
-	assert.Equal(t, "personal:zack@example.com", entries[1].CanonicalID)
+	assert.Equal(t, "business:alice-contoso-com", entries[0].CanonicalID)
+	assert.Equal(t, "personal:zack-example-com", entries[1].CanonicalID)
 }
 
 func TestBuildConfiguredDriveEntries_NoSyncDir_ComputesDefault(t *testing.T) {
@@ -182,9 +182,9 @@ func TestBuildConfiguredDriveEntries_NoSyncDir_ComputesDefault(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfg := config.DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:user@example.com")] = config.Drive{}
+	cfg.Drives[driveid.MustCanonicalID("personal:user-example-com")] = config.Drive{}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
 	// Without a catalog account entry, personal defaults to "~/OneDrive".
 	assert.Equal(t, config.ExpandTilde("~/OneDrive"), entries[0].SyncDir)
@@ -196,11 +196,11 @@ func TestBuildConfiguredDriveEntries_NoSyncDir_ComputesDefault(t *testing.T) {
 // Validates: R-3.3.2, R-4.1.5
 func TestBuildConfiguredDriveEntries_NoSyncDir_SharedDrive(t *testing.T) {
 	setTestDriveHome(t)
-	cid := driveid.MustCanonicalID("shared:user@example.com:b!drive1234567890:item")
+	cid := driveid.MustCanonicalID("shared:user-example-com:b!drive1234567890:item")
 	cfg := config.DefaultConfig()
 	cfg.Drives[cid] = config.Drive{DisplayName: "Team Plans"}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
 	assert.Equal(t, config.EffectiveSyncDir(cfg, cid, "", testDriveLogger(t)), entries[0].SyncDir)
 	assert.Contains(t, entries[0].SyncDir, "Team Plans")
@@ -212,8 +212,8 @@ func TestBuildConfiguredDriveEntries_NoSyncDir_WithCatalogAccount(t *testing.T) 
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
 	// Create a token file and a catalog account with org_name.
-	bizCID := driveid.MustCanonicalID("business:alice@contoso.com")
-	writeTestTokenFile(t, dataDir, "token_business_alice@contoso.com.json")
+	bizCID := driveid.MustCanonicalID("business:alice-contoso-com")
+	writeTestTokenFile(t, dataDir, "token_business_alice-contoso-com.json")
 	seedCatalogAccount(t, bizCID, func(account *config.CatalogAccount) {
 		account.OrgName = workflowTestOrgContoso
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
@@ -222,7 +222,7 @@ func TestBuildConfiguredDriveEntries_NoSyncDir_WithCatalogAccount(t *testing.T) 
 	cfg := config.DefaultConfig()
 	cfg.Drives[bizCID] = config.Drive{}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
 	assert.Equal(t, config.ExpandTilde("~/OneDrive - Contoso"), entries[0].SyncDir)
 }
@@ -250,34 +250,34 @@ func TestPrintDriveListText_EmptyBothSections(t *testing.T) {
 // Validates: R-3.3.2
 func TestPrintDriveListText_ConfiguredOnly(t *testing.T) {
 	configured := []driveListEntry{
-		{CanonicalID: "personal:user@example.com", SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
+		{CanonicalID: "personal:user-example-com", SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, configured, nil, nil, nil))
 	output := buf.String()
 	assert.Contains(t, output, "Configured drives:")
-	assert.Contains(t, output, "personal:user@example.com")
+	assert.Contains(t, output, "personal:user-example-com")
 }
 
 // Validates: R-3.6.1
 func TestPrintDriveListText_AvailableOnly(t *testing.T) {
 	available := []driveListEntry{
-		{CanonicalID: "business:user@contoso.com", State: "", Source: "available", SiteName: "Marketing"},
+		{CanonicalID: "business:user-contoso-com", State: "", Source: "available", SiteName: "Marketing"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, nil, available, nil, nil))
 	output := buf.String()
 	assert.Contains(t, output, "Available drives")
-	assert.Contains(t, output, "business:user@contoso.com")
+	assert.Contains(t, output, "business:user-contoso-com")
 }
 
 // Validates: R-3.3.2, R-3.6.1
 func TestPrintDriveListText_BothSections(t *testing.T) {
 	configured := []driveListEntry{
-		{CanonicalID: "personal:user@example.com", SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
+		{CanonicalID: "personal:user-example-com", SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
 	}
 	available := []driveListEntry{
-		{CanonicalID: "business:user@contoso.com", Source: "available"},
+		{CanonicalID: "business:user-contoso-com", Source: "available"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, configured, available, nil, nil))
@@ -289,12 +289,12 @@ func TestPrintDriveListText_BothSections(t *testing.T) {
 // Validates: R-3.5.1
 func TestBuildConfiguredDriveEntries_ExplicitDisplayName(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:user@example.com")] = config.Drive{
+	cfg.Drives[driveid.MustCanonicalID("personal:user-example-com")] = config.Drive{
 		SyncDir:     "~/OneDrive",
 		DisplayName: "My Personal Drive",
 	}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
 	assert.Equal(t, "My Personal Drive", entries[0].DisplayName)
 }
@@ -330,7 +330,7 @@ func (f fakeAccessibleDriveClient) PrimaryDrive(context.Context) (*graph.Drive, 
 func testAccountView(canonicalID string) *accountView {
 	cid := driveid.MustCanonicalID(canonicalID)
 
-	return &accountView{AccountCanonicalID: cid, Email: cid.Email(), DriveType: cid.DriveType()}
+	return &accountView{AccountCanonicalID: cid, Email: emailForTest(cid), DriveType: cid.DriveType()}
 }
 
 func TestDiscoverAccessibleDrives_DegradesToPrimaryDrive(t *testing.T) {
@@ -346,12 +346,12 @@ func TestDiscoverAccessibleDrives_DegradesToPrimaryDrive(t *testing.T) {
 			},
 		},
 		cfg,
-		testAccountView("personal:user@example.com"),
+		testAccountView("personal:user-example-com"),
 		testDriveLogger(t),
 	)
 	require.Empty(t, authRequired)
 	require.Len(t, entries, 1)
-	assert.Equal(t, "personal:user@example.com", entries[0].CanonicalID)
+	assert.Equal(t, "personal:user-example-com", entries[0].CanonicalID)
 	require.Len(t, degraded, 1)
 	assert.Equal(t, driveCatalogUnavailableReason, degraded[0].Reason)
 }
@@ -370,7 +370,7 @@ func TestDiscoverAccessibleDrives_DegradesWithoutPrimaryDrive(t *testing.T) {
 			primaryErr: graph.ErrForbidden,
 		},
 		config.DefaultConfig(),
-		testAccountView("personal:user@example.com"),
+		testAccountView("personal:user-example-com"),
 		testDriveLogger(t),
 	)
 	require.Empty(t, authRequired)
@@ -392,7 +392,7 @@ func TestDiscoverAccessibleDrives_AnExpiredLoginIsReportedAsExpired(t *testing.T
 			drivesErr: fmt.Errorf("refreshing access token: %w: %w", graph.ErrLoginExpired, graph.ErrUnauthorized),
 		},
 		config.DefaultConfig(),
-		testAccountView("personal:user@example.com"),
+		testAccountView("personal:user-example-com"),
 		testDriveLogger(t),
 	)
 
@@ -407,7 +407,7 @@ func TestDiscoverAccessibleDrives_UnauthorizedReturnsAuthRequired(t *testing.T) 
 			drivesErr: graph.ErrUnauthorized,
 		},
 		config.DefaultConfig(),
-		testAccountView("business:user@contoso.com"),
+		testAccountView("business:user-contoso-com"),
 		testDriveLogger(t),
 	)
 	assert.Empty(t, entries)
@@ -421,7 +421,7 @@ func TestDiscoverAccessibleDrives_UnauthorizedReturnsAuthRequired(t *testing.T) 
 func TestPrintDriveListText_ShowsDisplayName(t *testing.T) {
 	configured := []driveListEntry{
 		{
-			CanonicalID: "personal:user@example.com",
+			CanonicalID: "personal:user-example-com",
 			DisplayName: "user@example.com",
 			SyncDir:     "~/OneDrive",
 			State:       driveStateReady,
@@ -432,33 +432,33 @@ func TestPrintDriveListText_ShowsDisplayName(t *testing.T) {
 	require.NoError(t, printDriveListText(&buf, configured, nil, nil, nil))
 	output := buf.String()
 	assert.Contains(t, output, "user@example.com")
-	assert.Contains(t, output, "personal:user@example.com")
+	assert.Contains(t, output, "personal:user-example-com")
 }
 
 func TestDriveLabel_WithDisplayName(t *testing.T) {
 	e := &driveListEntry{
-		CanonicalID: "personal:user@example.com",
+		CanonicalID: "personal:user-example-com",
 		DisplayName: "user@example.com",
 	}
-	assert.Equal(t, "user@example.com (personal:user@example.com)", driveLabel(e))
+	assert.Equal(t, "user@example.com (personal:user-example-com)", driveLabel(e))
 }
 
 func TestDriveLabel_WithoutDisplayName(t *testing.T) {
-	e := &driveListEntry{CanonicalID: "personal:user@example.com"}
-	assert.Equal(t, "personal:user@example.com", driveLabel(e))
+	e := &driveListEntry{CanonicalID: "personal:user-example-com"}
+	assert.Equal(t, "personal:user-example-com", driveLabel(e))
 }
 
 func TestDriveLabel_DisplayNameSameAsCanonicalID(t *testing.T) {
 	e := &driveListEntry{
-		CanonicalID: "personal:user@example.com",
-		DisplayName: "personal:user@example.com",
+		CanonicalID: "personal:user-example-com",
+		DisplayName: "personal:user-example-com",
 	}
-	assert.Equal(t, "personal:user@example.com", driveLabel(e))
+	assert.Equal(t, "personal:user-example-com", driveLabel(e))
 }
 
 func TestPrintDriveListText_EmptySyncDir_ShowsNotSet(t *testing.T) {
 	configured := []driveListEntry{
-		{CanonicalID: "personal:user@example.com", SyncDir: "", State: driveStateReady, Source: "configured"},
+		{CanonicalID: "personal:user-example-com", SyncDir: "", State: driveStateReady, Source: "configured"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, configured, nil, nil, nil))
@@ -483,10 +483,10 @@ func TestPrintDriveListJSON_Empty(t *testing.T) {
 // Validates: R-3.3.10
 func TestPrintDriveListJSON_VerifyOutput(t *testing.T) {
 	configured := []driveListEntry{
-		{CanonicalID: "personal:user@example.com", SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
+		{CanonicalID: "personal:user-example-com", SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
 	}
 	available := []driveListEntry{
-		{CanonicalID: "business:user@contoso.com", Source: "available", SiteName: "Marketing"},
+		{CanonicalID: "business:user-contoso-com", Source: "available", SiteName: "Marketing"},
 	}
 	authRequired := []accountAuthRequirement{
 		{
@@ -505,9 +505,9 @@ func TestPrintDriveListJSON_VerifyOutput(t *testing.T) {
 	require.Len(t, output.Configured, 1)
 	require.Len(t, output.Available, 1)
 	require.Len(t, output.AccountsRequiringAuth, 1)
-	assert.Equal(t, "personal:user@example.com", output.Configured[0].CanonicalID)
+	assert.Equal(t, "personal:user-example-com", output.Configured[0].CanonicalID)
 	assert.Equal(t, "configured", output.Configured[0].Source)
-	assert.Equal(t, "business:user@contoso.com", output.Available[0].CanonicalID)
+	assert.Equal(t, "business:user-contoso-com", output.Available[0].CanonicalID)
 	assert.Equal(t, "available", output.Available[0].Source)
 	assert.Equal(t, authstate.ReasonSyncAuthRejected, output.AccountsRequiringAuth[0].Reason)
 }
@@ -533,7 +533,7 @@ func TestPrintDriveListJSON_NilSlicesRenderAsEmptyArrays(t *testing.T) {
 
 func TestDriveListEntry_JSONOmitsEmpty(t *testing.T) {
 	data, err := json.Marshal(driveListEntry{
-		CanonicalID: "personal:user@example.com",
+		CanonicalID: "personal:user-example-com",
 		State:       driveStateReady,
 		Source:      "available",
 	})
@@ -552,7 +552,7 @@ func TestDriveListEntry_JSONOmitsEmpty(t *testing.T) {
 func TestPrintDriveListText_MarksADriveWithSyncData(t *testing.T) {
 	for _, hasStateDB := range []bool{true, false} {
 		available := []driveListEntry{
-			{CanonicalID: "personal:user@example.com", State: "available", Source: "available", HasStateDB: hasStateDB},
+			{CanonicalID: "personal:user-example-com", State: "available", Source: "available", HasStateDB: hasStateDB},
 		}
 		var buf bytes.Buffer
 		require.NoError(t, printDriveListText(&buf, nil, available, nil, nil))
@@ -563,7 +563,7 @@ func TestPrintDriveListText_MarksADriveWithSyncData(t *testing.T) {
 // Validates: R-3.3.3
 func TestDriveListEntry_HasStateDB_JSON(t *testing.T) {
 	entry := driveListEntry{
-		CanonicalID: "personal:user@example.com",
+		CanonicalID: "personal:user-example-com",
 		State:       "available",
 		Source:      "available",
 		HasStateDB:  true,
@@ -576,7 +576,7 @@ func TestDriveListEntry_HasStateDB_JSON(t *testing.T) {
 // Validates: R-3.3.3
 func TestDriveListEntry_HasStateDB_OmittedWhenFalse(t *testing.T) {
 	entry := driveListEntry{
-		CanonicalID: "personal:user@example.com",
+		CanonicalID: "personal:user-example-com",
 		State:       "available",
 		Source:      "available",
 		HasStateDB:  false,
@@ -617,8 +617,8 @@ func TestPrintDriveSearchText_AuthRequiredWithoutResultsStillExplainsNoMatches(t
 // Validates: R-3.3.9
 func TestPrintDriveSearchText_WithResults(t *testing.T) {
 	results := []driveSearchResult{
-		{CanonicalID: "sharepoint:user@contoso.com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs", WebURL: "https://contoso.sharepoint.com/sites/marketing"},
-		{CanonicalID: "sharepoint:user@contoso.com:marketing:Wiki", SiteName: "Marketing", LibraryName: "Wiki"},
+		{CanonicalID: "sharepoint:user-contoso-com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs", WebURL: "https://contoso.sharepoint.com/sites/marketing"},
+		{CanonicalID: "sharepoint:user-contoso-com:marketing:Wiki", SiteName: "Marketing", LibraryName: "Wiki"},
 	}
 	var buf bytes.Buffer
 	assert.NotPanics(t, func() { require.NoError(t, printDriveSearchText(&buf, results, "marketing", nil, nil)) })
@@ -627,8 +627,8 @@ func TestPrintDriveSearchText_WithResults(t *testing.T) {
 // Validates: R-3.3.9
 func TestPrintDriveSearchText_MultipleSites(t *testing.T) {
 	results := []driveSearchResult{
-		{CanonicalID: "sharepoint:user@contoso.com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs"},
-		{CanonicalID: "sharepoint:user@contoso.com:hr:Docs", SiteName: "HR", LibraryName: "Docs"},
+		{CanonicalID: "sharepoint:user-contoso-com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs"},
+		{CanonicalID: "sharepoint:user-contoso-com:hr:Docs", SiteName: "HR", LibraryName: "Docs"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveSearchText(&buf, results, "docs", nil, nil))
@@ -643,8 +643,8 @@ func TestPrintDriveSearchText_MultipleSites(t *testing.T) {
 
 func TestPrintDriveSearchText_DoesNotMutateInput(t *testing.T) {
 	results := []driveSearchResult{
-		{CanonicalID: "sharepoint:user@contoso.com:marketing:Docs", SiteName: "Marketing"},
-		{CanonicalID: "sharepoint:user@contoso.com:hr:Docs", SiteName: "HR"},
+		{CanonicalID: "sharepoint:user-contoso-com:marketing:Docs", SiteName: "Marketing"},
+		{CanonicalID: "sharepoint:user-contoso-com:hr:Docs", SiteName: "HR"},
 	}
 	// Copy original order.
 	orig0 := results[0].SiteName
@@ -661,7 +661,7 @@ func TestPrintDriveSearchText_DoesNotMutateInput(t *testing.T) {
 
 func TestPrintDriveSearchJSON_NoError(t *testing.T) {
 	results := []driveSearchResult{
-		{CanonicalID: "sharepoint:user@contoso.com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs"},
+		{CanonicalID: "sharepoint:user-contoso-com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveSearchJSON(&buf, results, nil, sharePointGaps{}))
@@ -676,7 +676,7 @@ func TestPrintDriveSearchJSON_NoError(t *testing.T) {
 // Validates: R-3.3.11
 func TestPrintDriveSearchJSON_IncludesAuthRequiredAccounts(t *testing.T) {
 	results := []driveSearchResult{
-		{CanonicalID: "sharepoint:user@contoso.com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs"},
+		{CanonicalID: "sharepoint:user-contoso-com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs"},
 	}
 	authRequired := []accountAuthRequirement{
 		{
@@ -727,13 +727,13 @@ func TestSearchableBusinessAccounts_HasBusinessToken(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
 	// Create business and personal token files.
-	writeTestTokenFile(t, dataDir, "token_business_alice@contoso.com.json")
-	writeTestTokenFile(t, dataDir, "token_personal_user@example.com.json")
+	writeTestTokenFile(t, dataDir, "token_business_alice-contoso-com.json")
+	writeTestTokenFile(t, dataDir, "token_personal_user-example-com.json")
 
 	views := loadDefaultAccountViews(t)
 	accounts := searchableBusinessAccounts(views, nil)
 	require.Len(t, accounts, 1)
-	assert.Equal(t, "business:alice@contoso.com", accounts[0].AccountCanonicalID.String())
+	assert.Equal(t, "business:alice-contoso-com", accounts[0].AccountCanonicalID.String())
 }
 
 // Validates: R-3.3.9
@@ -743,13 +743,15 @@ func TestSearchableBusinessAccounts_FilterSelectsOne(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
 	// Two business accounts for different accounts.
-	writeTestTokenFile(t, dataDir, "token_business_alice@contoso.com.json")
-	writeTestTokenFile(t, dataDir, "token_business_bob@fabrikam.com.json")
+	writeTestTokenFile(t, dataDir, "token_business_alice-contoso-com.json")
+	writeTestTokenFile(t, dataDir, "token_business_bob-fabrikam-com.json")
 
 	views := loadDefaultAccountViews(t)
-	accounts := searchableBusinessAccounts(views, &accountTarget{Selector: "alice@contoso.com", Email: "alice@contoso.com"})
+	accounts := searchableBusinessAccounts(views, &accountTarget{
+		Label: "alice@contoso.com", Account: driveid.MustCanonicalID("business:alice-contoso-com"),
+	})
 	require.Len(t, accounts, 1)
-	assert.Equal(t, "business:alice@contoso.com", accounts[0].AccountCanonicalID.String())
+	assert.Equal(t, "business:alice-contoso-com", accounts[0].AccountCanonicalID.String())
 }
 
 // Validates: R-3.3.9
@@ -758,7 +760,7 @@ func TestSearchableBusinessAccounts_SkipsPersonal(t *testing.T) {
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	writeTestTokenFile(t, dataDir, "token_personal_user@example.com.json")
+	writeTestTokenFile(t, dataDir, "token_personal_user-example-com.json")
 
 	views := loadDefaultAccountViews(t)
 	accounts := searchableBusinessAccounts(views, nil)
@@ -785,18 +787,18 @@ func TestRemoveDrive_DeletesConfigSection(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.toml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(`
-["personal:user@example.com"]
+["personal:user-example-com"]
 sync_dir = "~/OneDrive"
 `), 0o600))
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	err := removeDrive(t.Context(), io.Discard, cfgPath, cid, "~/OneDrive", testDriveLogger(t))
 	require.NoError(t, err)
 
 	// Verify the drive section was deleted.
 	data, readErr := localpath.ReadFile(cfgPath)
 	require.NoError(t, readErr)
-	assert.NotContains(t, string(data), "personal:user@example.com")
+	assert.NotContains(t, string(data), "personal:user-example-com")
 }
 
 // Validates: R-3.3.7
@@ -805,11 +807,11 @@ func TestRemoveDrive_DriveNotInConfig(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.toml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(`
-["personal:user@example.com"]
+["personal:user-example-com"]
 sync_dir = "~/OneDrive"
 `), 0o600))
 
-	cid := driveid.MustCanonicalID("business:alice@contoso.com")
+	cid := driveid.MustCanonicalID("business:alice-contoso-com")
 	err := removeDrive(t.Context(), io.Discard, cfgPath, cid, "~/Work", testDriveLogger(t))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "removing drive")
@@ -824,7 +826,7 @@ func TestPurgeConfiguredDrive_DeletesDriveStateButPreservesCatalogAccount(t *tes
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 
 	// Create a fake state DB file at the platform default path.
 	statePath := config.DriveStatePath(cid)
@@ -838,7 +840,7 @@ func TestPurgeConfiguredDrive_DeletesDriveStateButPreservesCatalogAccount(t *tes
 	cfgDir := t.TempDir()
 	cfgPath := filepath.Join(cfgDir, "config.toml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(`
-["personal:user@example.com"]
+["personal:user-example-com"]
 sync_dir = "~/OneDrive"
 `), 0o600))
 
@@ -846,7 +848,7 @@ sync_dir = "~/OneDrive"
 	var out bytes.Buffer
 	err := purgeConfiguredDrive(t.Context(), newCommandContext(&out, cfgPath), cid, t.TempDir())
 	require.NoError(t, err)
-	assert.Contains(t, out.String(), "Purged config and state for personal:user@example.com.")
+	assert.Contains(t, out.String(), "Purged config and state for personal:user-example-com.")
 
 	// State DB file should be gone.
 	_, statErr := os.Stat(statePath)
@@ -859,7 +861,7 @@ sync_dir = "~/OneDrive"
 	// Config section should be gone.
 	data, readErr := localpath.ReadFile(cfgPath)
 	require.NoError(t, readErr)
-	assert.NotContains(t, string(data), "personal:user@example.com")
+	assert.NotContains(t, string(data), "personal:user-example-com")
 }
 
 // --- removeAccountDriveConfigs ---
@@ -870,16 +872,16 @@ func TestRemoveAccountDriveConfigs_RemovesMultiple(t *testing.T) {
 
 	// Create config with 2 drives for the same account.
 	require.NoError(t, os.WriteFile(cfgPath, []byte(`
-["business:alice@contoso.com"]
+["business:alice-contoso-com"]
 sync_dir = "~/Work"
 
-["sharepoint:alice@contoso.com:marketing:Documents"]
+["sharepoint:alice-contoso-com:marketing:Documents"]
 sync_dir = "~/Marketing"
 `), 0o600))
 
 	affected := []driveid.CanonicalID{
-		driveid.MustCanonicalID("business:alice@contoso.com"),
-		driveid.MustCanonicalID("sharepoint:alice@contoso.com:marketing:Documents"),
+		driveid.MustCanonicalID("business:alice-contoso-com"),
+		driveid.MustCanonicalID("sharepoint:alice-contoso-com:marketing:Documents"),
 	}
 
 	removed, err := removeAccountDriveConfigs(t.Context(), cfgPath, affected, testDriveLogger(t))
@@ -899,13 +901,13 @@ func TestRemoveAccountDriveConfigs_ContinuesOnError(t *testing.T) {
 
 	// Config has one drive but we pass a non-existent CID too.
 	require.NoError(t, os.WriteFile(cfgPath, []byte(`
-["personal:user@example.com"]
+["personal:user-example-com"]
 sync_dir = "~/OneDrive"
 `), 0o600))
 
 	affected := []driveid.CanonicalID{
-		driveid.MustCanonicalID("business:nobody@example.com"), // doesn't exist
-		driveid.MustCanonicalID("personal:user@example.com"),   // exists
+		driveid.MustCanonicalID("business:nobody-example-com"), // doesn't exist
+		driveid.MustCanonicalID("personal:user-example-com"),   // exists
 	}
 
 	// Continues past the missing one, returns error for it, and names only
@@ -913,8 +915,8 @@ sync_dir = "~/OneDrive"
 	// the config.
 	removed, err := removeAccountDriveConfigs(t.Context(), cfgPath, affected, testDriveLogger(t))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "business:nobody@example.com")
-	assert.Equal(t, []driveid.CanonicalID{driveid.MustCanonicalID("personal:user@example.com")}, removed)
+	assert.Contains(t, err.Error(), "business:nobody-example-com")
+	assert.Equal(t, []driveid.CanonicalID{driveid.MustCanonicalID("personal:user-example-com")}, removed)
 
 	// The existing drive should still have been removed from the file.
 	require.FileExists(t, cfgPath)
@@ -931,7 +933,7 @@ func TestAddOwnDrive_NoToken(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("personal:nobody@example.com")
+	cid := driveid.MustCanonicalID("personal:nobody-example-com")
 
 	_, err := addOwnDrive(t.Context(), io.Discard, cfgPath, cid, testDriveLogger(t))
 	require.Error(t, err)
@@ -944,12 +946,12 @@ func TestAddOwnDrive_WithToken(t *testing.T) {
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	writeTestTokenFile(t, dataDir, "token_personal_user@example.com.json")
+	writeTestTokenFile(t, dataDir, "token_personal_user-example-com.json")
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 
 	_, err := addOwnDrive(t.Context(), io.Discard, cfgPath, cid, testDriveLogger(t))
 	require.NoError(t, err)
@@ -957,7 +959,7 @@ func TestAddOwnDrive_WithToken(t *testing.T) {
 	// Verify config was updated with canonical ID and sync_dir.
 	data, readErr := localpath.ReadFile(cfgPath)
 	require.NoError(t, readErr)
-	assert.Contains(t, string(data), "personal:user@example.com")
+	assert.Contains(t, string(data), "personal:user-example-com")
 	assert.Contains(t, string(data), "sync_dir")
 	assert.Contains(t, string(data), "OneDrive")
 
@@ -973,14 +975,14 @@ func TestAddOwnDrive_SyncDirCreateFailureLeavesConfigAndCatalogUnchanged(t *test
 	setTestDriveHome(t)
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
-	writeTestTokenFile(t, dataDir, "token_personal_user@example.com.json")
+	writeTestTokenFile(t, dataDir, "token_personal_user-example-com.json")
 
 	home, homeErr := os.UserHomeDir()
 	require.NoError(t, homeErr)
 	require.NoError(t, os.WriteFile(filepath.Join(home, "OneDrive"), []byte("not a directory"), 0o600))
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	_, err := addOwnDrive(t.Context(), io.Discard, cfgPath, cid, testDriveLogger(t))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "creating sync directory")
@@ -995,15 +997,15 @@ func TestAddOwnDrive_SyncDirCreateFailureLeavesASectionWithoutSyncDirAsItWas(t *
 	setTestDriveHome(t)
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
-	writeTestTokenFile(t, dataDir, "token_personal_user@example.com.json")
+	writeTestTokenFile(t, dataDir, "token_personal_user-example-com.json")
 
 	home, homeErr := os.UserHomeDir()
 	require.NoError(t, homeErr)
 	require.NoError(t, os.WriteFile(filepath.Join(home, "OneDrive"), []byte("not a directory"), 0o600))
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@example.com")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(`["personal:user@example.com"]
+	cid := driveid.MustCanonicalID("personal:user-example-com")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`["personal:user-example-com"]
 `), 0o600))
 
 	_, err := addOwnDrive(t.Context(), io.Discard, cfgPath, cid, testDriveLogger(t))
@@ -1096,7 +1098,7 @@ func TestDeriveSharedDisplayName_NoIdentityFallsBackToRemoteIdentity(t *testing.
 func TestPrintDriveListText_SharedDrive(t *testing.T) {
 	available := []driveListEntry{
 		{
-			CanonicalID:         "shared:user@example.com:drive1:item1",
+			CanonicalID:         "shared:user-example-com:drive1:item1",
 			State:               "available",
 			Source:              "available",
 			OwnerEmail:          "alice@example.com",
@@ -1111,8 +1113,8 @@ func TestPrintDriveListText_SharedDrive(t *testing.T) {
 
 func TestPrintDriveListText_SharedAndSharePoint(t *testing.T) {
 	available := []driveListEntry{
-		{CanonicalID: "sharepoint:u@c.com:site:lib", State: "available", Source: "available", SiteName: "Marketing"},
-		{CanonicalID: "shared:u@c.com:d:i", State: "available", Source: "available", OwnerEmail: "bob@example.com", OwnerIdentityStatus: sharedOwnerIdentityStatusAvailable},
+		{CanonicalID: "sharepoint:u-c-com:site:lib", State: "available", Source: "available", SiteName: "Marketing"},
+		{CanonicalID: "shared:u-c-com:d:i", State: "available", Source: "available", OwnerEmail: "bob@example.com", OwnerIdentityStatus: sharedOwnerIdentityStatusAvailable},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, nil, available, nil, nil))
@@ -1124,7 +1126,7 @@ func TestPrintDriveListText_SharedAndSharePoint(t *testing.T) {
 func TestPrintDriveListText_SharedDriveExplainsRetryableOwnerIdentityGap(t *testing.T) {
 	available := []driveListEntry{
 		{
-			CanonicalID:         "shared:user@example.com:drive1:item1",
+			CanonicalID:         "shared:user-example-com:drive1:item1",
 			DisplayName:         "Folder (shared drive1:item1)",
 			State:               "available",
 			Source:              "available",
@@ -1141,7 +1143,7 @@ func TestPrintDriveListText_SharedDriveExplainsRetryableOwnerIdentityGap(t *test
 
 func TestDriveListEntry_SharedFieldsJSON(t *testing.T) {
 	entry := driveListEntry{
-		CanonicalID:         "shared:user@example.com:driveX:itemY",
+		CanonicalID:         "shared:user-example-com:driveX:itemY",
 		State:               "available",
 		Source:              "available",
 		OwnerName:           "Alice",
@@ -1157,7 +1159,7 @@ func TestDriveListEntry_SharedFieldsJSON(t *testing.T) {
 
 func TestDriveListEntry_SharedRetryableOwnerIdentityJSON(t *testing.T) {
 	entry := driveListEntry{
-		CanonicalID:         "shared:user@example.com:driveX:itemY",
+		CanonicalID:         "shared:user-example-com:driveX:itemY",
 		State:               "available",
 		Source:              "available",
 		OwnerIdentityStatus: sharedOwnerIdentityStatusUnavailableRetryable,
@@ -1173,11 +1175,10 @@ func TestDriveListEntry_SharedRetryableOwnerIdentityJSON(t *testing.T) {
 func TestAddSharedDrive_AlreadyConfigured(t *testing.T) {
 	setTestDriveHome(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("shared:user@example.com:driveX:itemY")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
-	runtime := driveops.NewSessionRuntime("test-agent", testDriveLogger(t))
+	cid := driveid.MustCanonicalID("shared:user-example-com:driveX:itemY")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
-	_, err := addSharedDrive(t.Context(), cfgPath, io.Discard, cid, driveid.MustCanonicalID("personal:user@example.com"), "Test", testDriveLogger(t), runtime)
+	_, err := addSharedDriveForTest(t, cfgPath, io.Discard, cid, driveid.MustCanonicalID("personal:user-example-com"), "Test")
 	require.NoError(t, err)
 	originalData, err := localpath.ReadFile(cfgPath)
 	require.NoError(t, err)
@@ -1185,7 +1186,7 @@ func TestAddSharedDrive_AlreadyConfigured(t *testing.T) {
 	// No name is passed and no Graph client exists: the configured name is
 	// used without asking Graph.
 	var out bytes.Buffer
-	result, err := addSharedDrive(t.Context(), cfgPath, &out, cid, driveid.MustCanonicalID("personal:user@example.com"), "", testDriveLogger(t), runtime)
+	result, err := addSharedDriveForTest(t, cfgPath, &out, cid, driveid.MustCanonicalID("personal:user-example-com"), "")
 	require.NoError(t, err)
 	assert.False(t, result.Added)
 	assert.False(t, result.Completed)
@@ -1195,7 +1196,7 @@ func TestAddSharedDrive_AlreadyConfigured(t *testing.T) {
 	updatedData, err := localpath.ReadFile(cfgPath)
 	require.NoError(t, err)
 	assert.Equal(t, string(originalData), string(updatedData))
-	assert.Equal(t, 1, strings.Count(string(updatedData), `["shared:user@example.com:driveX:itemY"]`))
+	assert.Equal(t, 1, strings.Count(string(updatedData), `["shared:user-example-com:driveX:itemY"]`))
 }
 
 func TestAddSharedDrive_NoToken(t *testing.T) {
@@ -1203,12 +1204,12 @@ func TestAddSharedDrive_NoToken(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("shared:nobody@example.com:driveX:itemY")
+	cid := driveid.MustCanonicalID("shared:nobody-example-com:driveX:itemY")
 
 	// Empty config — no primary drive to resolve token from.
 	require.NoError(t, os.WriteFile(cfgPath, []byte(""), 0o600))
 
-	_, err := addSharedDrive(t.Context(), cfgPath, io.Discard, cid, driveid.MustCanonicalID("personal:nobody@example.com"), "", testDriveLogger(t), driveops.NewSessionRuntime("test-agent", testDriveLogger(t)))
+	_, err := addSharedDriveForTest(t, cfgPath, io.Discard, cid, driveid.MustCanonicalID("personal:nobody-example-com"), "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no token file")
 }
@@ -1220,17 +1221,21 @@ func TestAddSharedDrive_NoToken(t *testing.T) {
 func TestSharedDriveDisplayName_FallbackNamesDiffer(t *testing.T) {
 	setTestDriveHome(t)
 
-	first := driveid.MustCanonicalID("shared:user@example.com:drive1:item1")
-	second := driveid.MustCanonicalID("shared:user@example.com:drive2:item2")
+	first := driveid.MustCanonicalID("shared:user-example-com:drive1:item1")
+	second := driveid.MustCanonicalID("shared:user-example-com:drive2:item2")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	runtime := driveops.NewSessionRuntime("test-agent", testDriveLogger(t))
-	noToken := filepath.Join(t.TempDir(), "no-token.json")
+	account := driveid.MustCanonicalID("personal:user-example-com")
+	nameOf := func(shared driveid.CanonicalID) (string, error) {
+		cc, target := sharedDriveContextForTest(t, cfgPath, io.Discard, shared, account)
 
-	firstName, err := sharedDriveDisplayName(t.Context(), cfgPath, first, "", noToken, testDriveLogger(t), runtime)
+		return sharedDriveDisplayName(t.Context(), cc, target, "")
+	}
+
+	firstName, err := nameOf(first)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(cfgPath,
 		[]byte("[\""+first.String()+"\"]\ndisplay_name = \""+firstName+"\"\n"), 0o600))
-	secondName, err := sharedDriveDisplayName(t.Context(), cfgPath, second, "", noToken, testDriveLogger(t), runtime)
+	secondName, err := nameOf(second)
 	require.NoError(t, err)
 
 	assert.NotEmpty(t, firstName)
@@ -1242,21 +1247,12 @@ func TestAddSharedDrive_CreatesSyncDir(t *testing.T) {
 	setTestDriveHome(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 
-	ownerCID := driveid.MustCanonicalID("personal:owner@example.com")
-	sharedCID := driveid.MustCanonicalID("shared:owner@example.com:driveX:itemY")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_owner@example.com.json")
+	ownerCID := driveid.MustCanonicalID("personal:owner-example-com")
+	sharedCID := driveid.MustCanonicalID("shared:owner-example-com:driveX:itemY")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_owner-example-com.json")
 	seedCatalogAccount(t, ownerCID, nil)
 
-	_, err := addSharedDrive(
-		t.Context(),
-		cfgPath,
-		io.Discard,
-		sharedCID,
-		ownerCID,
-		"Shared Folder",
-		testDriveLogger(t),
-		driveops.NewSessionRuntime("test-agent", testDriveLogger(t)),
-	)
+	_, err := addSharedDriveForTest(t, cfgPath, io.Discard, sharedCID, ownerCID, "Shared Folder")
 	require.NoError(t, err)
 
 	home, homeErr := os.UserHomeDir()
@@ -1274,9 +1270,9 @@ func TestAddSharedDrive_ConfigWriteFailureLeavesNoCatalogRecord(t *testing.T) {
 	require.NoError(t, os.MkdirAll(cfgDir, 0o700))
 	cfgPath := filepath.Join(cfgDir, "config.toml")
 
-	ownerCID := driveid.MustCanonicalID("personal:owner@example.com")
-	sharedCID := driveid.MustCanonicalID("shared:owner@example.com:driveX:itemY")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_owner@example.com.json")
+	ownerCID := driveid.MustCanonicalID("personal:owner-example-com")
+	sharedCID := driveid.MustCanonicalID("shared:owner-example-com:driveX:itemY")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_owner-example-com.json")
 
 	//nolint:gosec // Test fixture directory must be non-writable to fail the config write.
 	require.NoError(t, os.Chmod(cfgDir, 0o500))
@@ -1285,16 +1281,7 @@ func TestAddSharedDrive_ConfigWriteFailureLeavesNoCatalogRecord(t *testing.T) {
 		require.NoError(t, os.Chmod(cfgDir, 0o700))
 	})
 
-	_, err := addSharedDrive(
-		t.Context(),
-		cfgPath,
-		io.Discard,
-		sharedCID,
-		ownerCID,
-		"Shared Folder",
-		testDriveLogger(t),
-		driveops.NewSessionRuntime("test-agent", testDriveLogger(t)),
-	)
+	_, err := addSharedDriveForTest(t, cfgPath, io.Discard, sharedCID, ownerCID, "Shared Folder")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "writing config")
 
@@ -1314,17 +1301,15 @@ func TestAddSharedDrive_ConfigWriteFailurePreservesPreExistingCatalogDrive(t *te
 	require.NoError(t, os.MkdirAll(cfgDir, 0o700))
 	cfgPath := filepath.Join(cfgDir, "config.toml")
 
-	ownerCID := driveid.MustCanonicalID("personal:owner@example.com")
-	sharedCID := driveid.MustCanonicalID("shared:owner@example.com:driveX:itemY")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_owner@example.com.json")
+	ownerCID := driveid.MustCanonicalID("personal:owner-example-com")
+	sharedCID := driveid.MustCanonicalID("shared:owner-example-com:driveX:itemY")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_owner-example-com.json")
 
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 		catalog.UpsertDrive(&config.CatalogDrive{
-			CanonicalID:           sharedCID.String(),
-			OwnerAccountCanonical: ownerCID.String(),
-			DriveType:             sharedCID.DriveType(),
-			DisplayName:           "Existing Shared Folder",
-			RemoteDriveID:         "shared-remote-id",
+			CanonicalID:   sharedCID.String(),
+			DriveType:     sharedCID.DriveType(),
+			RemoteDriveID: "shared-remote-id",
 		})
 		return nil
 	}))
@@ -1336,23 +1321,12 @@ func TestAddSharedDrive_ConfigWriteFailurePreservesPreExistingCatalogDrive(t *te
 		require.NoError(t, os.Chmod(cfgDir, 0o700))
 	})
 
-	_, err := addSharedDrive(
-		t.Context(),
-		cfgPath,
-		io.Discard,
-		sharedCID,
-		ownerCID,
-		"New Shared Folder",
-		testDriveLogger(t),
-		driveops.NewSessionRuntime("test-agent", testDriveLogger(t)),
-	)
+	_, err := addSharedDriveForTest(t, cfgPath, io.Discard, sharedCID, ownerCID, "New Shared Folder")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "writing config")
 
 	drive, found := loadCatalogDrive(t, sharedCID)
 	require.True(t, found, "a pre-existing shared drive catalog entry must survive a failed add")
-	assert.Equal(t, "Existing Shared Folder", drive.DisplayName)
-	assert.Equal(t, ownerCID.String(), drive.OwnerAccountCanonical)
 	assert.Equal(t, "shared-remote-id", drive.RemoteDriveID)
 }
 
@@ -1360,15 +1334,17 @@ func TestAddSharedDrive_ConfigWriteFailurePreservesPreExistingCatalogDrive(t *te
 
 func TestCollectExistingDisplayNames(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:user@example.com")] = config.Drive{
+	cfg.Drives[driveid.MustCanonicalID("personal:user-example-com")] = config.Drive{
 		SyncDir:     "~/OneDrive",
 		DisplayName: "My Drive",
 	}
-	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = config.Drive{
+	cfg.Drives[driveid.MustCanonicalID("business:alice-contoso-com")] = config.Drive{
 		SyncDir: "~/Work",
 	}
 
-	names := collectExistingDisplayNames(cfg)
+	stored := config.DefaultCatalog()
+	stored.UpsertAccount(&config.CatalogAccount{CanonicalID: "business:alice-contoso-com", Email: "alice@contoso.com"})
+	names := collectExistingDisplayNames(cfg, stored)
 	assert.True(t, names["My Drive"])
 	assert.True(t, names["alice@contoso.com"]) // DefaultDisplayName fallback
 }
@@ -1434,7 +1410,7 @@ func writeTestTokenFile(t *testing.T, dir, name string) {
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 		account := config.CatalogAccount{
 			CanonicalID: cid.String(),
-			Email:       cid.Email(),
+			Email:       emailForTest(cid),
 			DriveType:   cid.DriveType(),
 		}
 		if existing, found := catalog.AccountByCanonicalID(cid); found {
@@ -1615,12 +1591,12 @@ func TestSearchSharedTargets_SearchSucceeds(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestGraphClient(t, srv.URL)
-	items, err := searchSharedTargets(t.Context(), client, driveid.MustCanonicalID("personal:test@example.com"), slog.Default())
+	items, err := searchSharedTargets(t.Context(), client, testAccountView("personal:test-example-com"), slog.Default())
 
 	require.NoError(t, err)
 	require.Len(t, items, 1)
 	assert.Equal(t, "SearchResult", items[0].Name)
-	assert.Equal(t, "shared:test@example.com:00000b!remote123:remote-1", items[0].Selector)
+	assert.Equal(t, "shared:test-example-com:00000b!remote123:remote-1", items[0].Selector)
 }
 
 // Validates: R-3.6.2
@@ -1650,7 +1626,7 @@ func TestSearchSharedTargets_RemoteFolderPlaceholderIsFolder(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestGraphClient(t, srv.URL)
-	items, err := searchSharedTargets(t.Context(), client, driveid.MustCanonicalID("personal:test@example.com"), slog.Default())
+	items, err := searchSharedTargets(t.Context(), client, testAccountView("personal:test-example-com"), slog.Default())
 
 	require.NoError(t, err)
 	require.Len(t, items, 1)
@@ -1668,7 +1644,7 @@ func TestSearchSharedTargets_SearchFails(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestGraphClient(t, srv.URL)
-	items, err := searchSharedTargets(t.Context(), client, driveid.MustCanonicalID("personal:test@example.com"), slog.Default())
+	items, err := searchSharedTargets(t.Context(), client, testAccountView("personal:test-example-com"), slog.Default())
 	require.Error(t, err)
 	assert.Nil(t, items)
 }
@@ -1703,7 +1679,7 @@ func TestSearchSharedTargets_SearchReturnsNoActionableResults_DoesNotFail(t *tes
 			defer srv.Close()
 
 			client := newTestGraphClient(t, srv.URL)
-			items, err := searchSharedTargets(t.Context(), client, driveid.MustCanonicalID("personal:test@example.com"), slog.Default())
+			items, err := searchSharedTargets(t.Context(), client, testAccountView("personal:test-example-com"), slog.Default())
 
 			require.NoError(t, err)
 			assert.Empty(t, items)
@@ -1726,7 +1702,7 @@ func TestSharedDiscoveryNoMatchesError_IncludesExternalGuidance(t *testing.T) {
 // Validates: R-3.3.13
 func TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	var out bytes.Buffer
@@ -1763,7 +1739,7 @@ func TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive(t *testing.T) {
 		StatusWriter: &out,
 		CfgPath:      cfgPath,
 		GraphBaseURL: srv.URL,
-		SharedTarget: sharedTargetForTest(t, "shared:user@example.com:b!drive1234567890:source-item-folder"),
+		SharedTarget: sharedTargetForTest(t, "shared:user-example-com:b!drive1234567890:source-item-folder"),
 	}
 
 	err := runDriveAddWithContext(context.Background(), cc, []string{"https://1drv.ms/f/c/example"})
@@ -1772,7 +1748,7 @@ func TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive(t *testing.T) {
 	require.FileExists(t, cfgPath)
 	cfg, err := config.LoadOrDefault(cfgPath, testDriveLogger(t))
 	require.NoError(t, err)
-	_, exists := cfg.Drives[driveid.MustCanonicalID("shared:user@example.com:b!drive1234567890:source-item-folder")]
+	_, exists := cfg.Drives[driveid.MustCanonicalID("shared:user-example-com:b!drive1234567890:source-item-folder")]
 	assert.True(t, exists)
 	assert.Contains(t, out.String(), "Added drive")
 }
@@ -1780,7 +1756,7 @@ func TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive(t *testing.T) {
 // Validates: R-3.3.12
 func TestDriveAdd_SharedTargetFileRejectsDirectFileGuidance(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1814,7 +1790,7 @@ func TestDriveAdd_SharedTargetFileRejectsDirectFileGuidance(t *testing.T) {
 		StatusWriter: &bytes.Buffer{},
 		CfgPath:      filepath.Join(t.TempDir(), "config.toml"),
 		GraphBaseURL: srv.URL,
-		SharedTarget: sharedTargetForTest(t, "shared:user@example.com:b!drive1234567891:source-item-file"),
+		SharedTarget: sharedTargetForTest(t, "shared:user-example-com:b!drive1234567891:source-item-file"),
 	}
 
 	err := runDriveAddWithContext(context.Background(), cc, []string{"https://1drv.ms/t/c/example"})
@@ -1825,7 +1801,7 @@ func TestDriveAdd_SharedTargetFileRejectsDirectFileGuidance(t *testing.T) {
 // Validates: R-3.6.1, R-3.6.4
 func TestDriveList_JSONKeepsSharedEntryWithoutOwnerIdentity(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1889,7 +1865,7 @@ func TestDriveList_JSONKeepsSharedEntryWithoutOwnerIdentity(t *testing.T) {
 // Validates: R-3.6.5, R-3.6.7
 func TestDriveList_JSONIncludesSharedDiscoveryDegradedAccount(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1932,7 +1908,7 @@ func TestDriveList_JSONIncludesSharedDiscoveryDegradedAccount(t *testing.T) {
 // Validates: R-3.6.5, R-3.3.10
 func TestDriveList_JSONIncludesSharedDiscoveryAuthRequiredAccount(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1982,8 +1958,8 @@ func TestDriveList_JSONIncludesSharedDiscoveryAuthRequiredAccount(t *testing.T) 
 // Validates: R-3.3.6
 func TestDriveAdd_SharedNameHonorsAccountFilter(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_other@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_other-example-com.json")
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	var out bytes.Buffer
@@ -2034,16 +2010,16 @@ func TestDriveAdd_SharedNameHonorsAccountFilter(t *testing.T) {
 	require.FileExists(t, cfgPath)
 	cfg, err := config.LoadOrDefault(cfgPath, testDriveLogger(t))
 	require.NoError(t, err)
-	_, exists := cfg.Drives[driveid.MustCanonicalID("shared:user@example.com:0000b!drive-user:source-item-user")]
+	_, exists := cfg.Drives[driveid.MustCanonicalID("shared:user-example-com:0000b!drive-user:source-item-user")]
 	assert.True(t, exists)
-	_, otherExists := cfg.Drives[driveid.MustCanonicalID("shared:other@example.com:0000b!drive-user:source-item-user")]
+	_, otherExists := cfg.Drives[driveid.MustCanonicalID("shared:other-example-com:0000b!drive-user:source-item-user")]
 	assert.False(t, otherExists)
 }
 
 // Validates: R-6.6.28
 func TestDriveAdd_AmbiguousSharedNameFailsWithoutAdding(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	var out, status bytes.Buffer
@@ -2093,7 +2069,7 @@ func TestDriveAdd_AmbiguousSharedNameFailsWithoutAdding(t *testing.T) {
 func TestDriveAdd_SharedNameNoMatchesIncludesBlockedAccounts(t *testing.T) {
 	setTestDriveHome(t)
 
-	profileCID := driveid.MustCanonicalID("personal:user@example.com")
+	profileCID := driveid.MustCanonicalID("personal:user-example-com")
 	seedCatalogAccount(t, profileCID, func(account *config.CatalogAccount) {
 		account.DisplayName = driveTestUserExample
 	})
@@ -2121,7 +2097,7 @@ func TestAnnotateStateDB_DetectsExistingDB(t *testing.T) {
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 
 	// Create a state DB file on disk.
 	statePath := config.DriveStatePath(cid)
@@ -2142,7 +2118,7 @@ func TestAnnotateStateDB_NoDBFile(t *testing.T) {
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 
 	entries := []driveListEntry{
 		{CanonicalID: cid.String(), parsedCID: cid, State: "available", Source: "available"},
@@ -2158,8 +2134,8 @@ func TestAnnotateStateDB_MixedEntries(t *testing.T) {
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	cidWithDB := driveid.MustCanonicalID("personal:user@example.com")
-	cidWithoutDB := driveid.MustCanonicalID("business:alice@contoso.com")
+	cidWithDB := driveid.MustCanonicalID("personal:user-example-com")
+	cidWithoutDB := driveid.MustCanonicalID("business:alice-contoso-com")
 
 	// Create state DB only for the first drive.
 	statePath := config.DriveStatePath(cidWithDB)
@@ -2183,7 +2159,7 @@ func TestPurgeOrphanedDriveState_DeletesStateDB(t *testing.T) {
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 
 	// Create a fake state DB file.
 	statePath := config.DriveStatePath(cid)
@@ -2204,13 +2180,13 @@ func TestPurgeOrphanedDriveState_NoStateDB(t *testing.T) {
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	statePath := config.DriveStatePath(cid)
 	var out bytes.Buffer
 
 	// No state DB on disk — should succeed with "no orphaned state" message.
 	require.NoError(t, purgeOrphanedDriveState(t.Context(), &out, cid, testDriveLogger(t)))
-	assert.Equal(t, "No orphaned state found for personal:user@example.com.\n", out.String())
+	assert.Equal(t, "No orphaned state found for personal:user-example-com.\n", out.String())
 
 	_, stateErr := os.Stat(statePath)
 	assert.True(t, os.IsNotExist(stateErr), "state DB should remain absent")
@@ -2243,8 +2219,8 @@ func TestSortedDriveSearchResults_ReturnsSortedClone(t *testing.T) {
 func TestAnnotateConfiguredDriveAuth_AndPrintSections(t *testing.T) {
 	t.Parallel()
 
-	blockedCID := driveid.MustCanonicalID("business:blocked@example.com")
-	readyCID := driveid.MustCanonicalID("personal:ready@example.com")
+	blockedCID := driveid.MustCanonicalID("business:blocked-example-com")
+	readyCID := driveid.MustCanonicalID("personal:ready-example-com")
 	configured := []driveListEntry{
 		{CanonicalID: blockedCID.String(), parsedCID: blockedCID, State: "ready", Source: "configured"},
 	}
@@ -2278,8 +2254,8 @@ func TestAnnotateConfiguredDriveAuth_AndPrintSections(t *testing.T) {
 func TestDriveList_ClearsPersistedAuthScopeAfterSuccessfulDiscovery(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	seedAuthScope(t, cid)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

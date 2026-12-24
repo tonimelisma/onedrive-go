@@ -23,7 +23,7 @@ import (
 // processes do: the second waits until its context ends and says another
 // process is refreshing; once the first releases, the second takes it.
 func TestAcquireLock_ExcludesAnotherHandleUntilReleased(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "tokens", "token_personal_x@example.com.json")
+	path := filepath.Join(t.TempDir(), "tokens", "token_personal_x-example-com.json")
 
 	release, err := AcquireLock(t.Context(), path)
 	require.NoError(t, err)
@@ -47,7 +47,7 @@ func TestAcquireLock_ExcludesAnotherHandleUntilReleased(t *testing.T) {
 //
 // A purge removes the lock file; a missing one is no error.
 func TestRemoveLock_RemovesTheLockFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "token_personal_x@example.com.json")
+	path := filepath.Join(t.TempDir(), "token_personal_x-example-com.json")
 	release, err := AcquireLock(t.Context(), path)
 	require.NoError(t, err)
 	require.NoError(t, release())
@@ -64,7 +64,7 @@ func TestRemoveLock_RemovesTheLockFile(t *testing.T) {
 // holding the lock and then puts back the sign-in the install replaced.
 func TestInstall_UndoAfterTheLoginEndedWaitsForTheLock(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "token_personal_x@example.com.json")
+	path := filepath.Join(dir, "token_personal_x-example-com.json")
 	pending := filepath.Join(dir, "pending.json")
 	previous := &oauth2.Token{AccessToken: "previous-access", RefreshToken: "previous-refresh"}
 	require.NoError(t, Save(path, previous))
@@ -99,7 +99,7 @@ func TestInstall_AFailureAfterTheNewSignInIsWrittenPutsTheOldOneBack(t *testing.
 	for _, hadPrevious := range []bool{true, false} {
 		t.Run(fmt.Sprintf("previous sign-in %t", hadPrevious), func(t *testing.T) {
 			dir := t.TempDir()
-			path := filepath.Join(dir, "token_personal_x@example.com.json")
+			path := filepath.Join(dir, "token_personal_x-example-com.json")
 			if hadPrevious {
 				require.NoError(t, Save(path, &oauth2.Token{AccessToken: "previous-access", RefreshToken: "previous-refresh"}))
 			}
@@ -140,7 +140,7 @@ func TestAcquireLock_ExcludesAnotherProcess(t *testing.T) {
 		return
 	}
 
-	path := filepath.Join(t.TempDir(), "token_personal_x@example.com.json")
+	path := filepath.Join(t.TempDir(), "token_personal_x-example-com.json")
 	//nolint:gosec // the test binary re-runs itself with a fixed test name
 	holder := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestAcquireLock_ExcludesAnotherProcess$")
 	holder.Env = append(os.Environ(), lockHolderEnv+"="+path)

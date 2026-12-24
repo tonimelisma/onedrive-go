@@ -21,7 +21,7 @@ const (
 func TestClearAccountAuthRequirement_ClearsAuthRequirementAndPreservesInventory(t *testing.T) {
 	setConfigTestHome(t)
 
-	accountCID := driveid.MustCanonicalID("personal:user@example.com")
+	accountCID := driveid.MustCanonicalID("personal:user-example-com")
 	seedCatalogAccount(t, accountCID, func(account *CatalogAccount) {
 		account.UserID = catalogLifecycleUserID
 		account.DisplayName = catalogLifecycleDisplayName
@@ -46,10 +46,11 @@ func TestClearAccountAuthRequirement_ClearsAuthRequirementAndPreservesInventory(
 func TestApplyPurgeLogout_LeavesTheOtherAccountAtTheSameAddress(t *testing.T) {
 	setConfigTestHome(t)
 
-	personal := driveid.MustCanonicalID("personal:shared-address@example.com")
-	business := driveid.MustCanonicalID("business:shared-address@example.com")
-	seedCatalogAccount(t, personal, nil)
-	seedCatalogAccount(t, business, nil)
+	personal := driveid.MustCanonicalID("personal:first-example-com")
+	business := driveid.MustCanonicalID("business:second-example-com")
+	atOneAddress := func(account *CatalogAccount) { account.Email = "one@example.com" }
+	seedCatalogAccount(t, personal, atOneAddress)
+	seedCatalogAccount(t, business, atOneAddress)
 	seedCatalogDrive(t, personal, func(drive *CatalogDrive) { drive.PrimaryForAccount = true })
 	seedCatalogDrive(t, business, func(drive *CatalogDrive) { drive.PrimaryForAccount = true })
 
@@ -69,22 +70,18 @@ func TestApplyPurgeLogout_LeavesTheOtherAccountAtTheSameAddress(t *testing.T) {
 func TestApplyPurgeLogout_RemovesAccountAndOwnedDrives(t *testing.T) {
 	setConfigTestHome(t)
 
-	accountCID := driveid.MustCanonicalID("business:user@example.com")
-	otherCID := driveid.MustCanonicalID("business:other@example.com")
-	ownedDriveCID := driveid.MustCanonicalID("sharepoint:user@example.com:site-123:Docs")
-	otherDriveCID := driveid.MustCanonicalID("sharepoint:other@example.com:site-456:Docs")
+	accountCID := driveid.MustCanonicalID("business:user-example-com")
+	otherCID := driveid.MustCanonicalID("business:other-example-com")
+	ownedDriveCID := driveid.MustCanonicalID("sharepoint:user-example-com:site-123:Docs")
+	otherDriveCID := driveid.MustCanonicalID("sharepoint:other-example-com:site-456:Docs")
 
 	seedCatalogAccount(t, accountCID, nil)
 	seedCatalogAccount(t, otherCID, nil)
 	seedCatalogDrive(t, accountCID, func(drive *CatalogDrive) {
 		drive.PrimaryForAccount = true
 	})
-	seedCatalogDrive(t, ownedDriveCID, func(drive *CatalogDrive) {
-		drive.OwnerAccountCanonical = accountCID.String()
-	})
-	seedCatalogDrive(t, otherDriveCID, func(drive *CatalogDrive) {
-		drive.OwnerAccountCanonical = otherCID.String()
-	})
+	seedCatalogDrive(t, ownedDriveCID, nil)
+	seedCatalogDrive(t, otherDriveCID, nil)
 
 	require.NoError(t, ApplyPurgeLogout(t.Context(), DefaultDataDir(), accountCID))
 
@@ -97,30 +94,26 @@ func TestApplyPurgeLogout_RemovesAccountAndOwnedDrives(t *testing.T) {
 
 	otherAccount, found := loadCatalogAccount(t, otherCID)
 	require.True(t, found)
-	assert.Equal(t, otherCID.Email(), otherAccount.Email)
-	otherDrive, found := loadCatalogDrive(t, otherDriveCID)
-	require.True(t, found)
-	assert.Equal(t, otherCID.String(), otherDrive.OwnerAccountCanonical)
+	assert.Equal(t, emailForTest(otherCID), otherAccount.Email)
+	_, found = loadCatalogDrive(t, otherDriveCID)
+	assert.True(t, found)
 }
 
 // Validates: R-3.1.5
 func TestPruneDriveAfterPurge_KeepsPrimaryDriveButDeletesNonPrimaryDrive(t *testing.T) {
 	setConfigTestHome(t)
 
-	accountCID := driveid.MustCanonicalID("business:user@example.com")
-	primaryCID := driveid.MustCanonicalID("business:user@example.com")
-	secondaryCID := driveid.MustCanonicalID("sharepoint:user@example.com:site-123:Docs")
+	accountCID := driveid.MustCanonicalID("business:user-example-com")
+	primaryCID := driveid.MustCanonicalID("business:user-example-com")
+	secondaryCID := driveid.MustCanonicalID("sharepoint:user-example-com:site-123:Docs")
 
 	seedCatalogAccount(t, accountCID, func(account *CatalogAccount) {
 		account.PrimaryDriveCanonical = primaryCID.String()
 	})
 	seedCatalogDrive(t, primaryCID, func(drive *CatalogDrive) {
-		drive.OwnerAccountCanonical = accountCID.String()
 		drive.PrimaryForAccount = true
 	})
-	seedCatalogDrive(t, secondaryCID, func(drive *CatalogDrive) {
-		drive.OwnerAccountCanonical = accountCID.String()
-	})
+	seedCatalogDrive(t, secondaryCID, nil)
 
 	require.NoError(t, PruneDriveAfterPurge(t.Context(), DefaultDataDir(), primaryCID))
 	require.NoError(t, PruneDriveAfterPurge(t.Context(), DefaultDataDir(), secondaryCID))
@@ -136,8 +129,8 @@ func TestPruneDriveAfterPurge_KeepsPrimaryDriveButDeletesNonPrimaryDrive(t *test
 func TestAuthenticatedAccounts_AreThoseWithATokenFile(t *testing.T) {
 	setConfigTestHome(t)
 
-	firstCID := driveid.MustCanonicalID("business:duplicate@example.com")
-	secondCID := driveid.MustCanonicalID("personal:duplicate@example.com")
+	firstCID := driveid.MustCanonicalID("business:duplicate-example-com")
+	secondCID := driveid.MustCanonicalID("personal:duplicate-example-com")
 	seedCatalogAccount(t, firstCID, nil)
 	seedCatalogAccount(t, secondCID, nil)
 

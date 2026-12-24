@@ -18,7 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/testutil"
@@ -116,7 +115,7 @@ func requireShortcutFixtureWithSharedDiscovery(
 		"shortcut fixture missing: set ONEDRIVE_TEST_SHORTCUT_%s_SENTINEL_PATH in exported env, root .env, or .testdata/fixtures.env",
 		shortcutFixtureEnvStem(kind))
 
-	parentEmail, err := recipientEmailFromCanonicalDriveID(fixture.ParentDrive)
+	parentEmail, err := accountEmailOfDrive(fixture.ParentDrive)
 	require.NoError(t, err)
 	fixture.ParentEmail = parentEmail
 
@@ -683,7 +682,7 @@ func probeSharedFileCandidate(candidateDriveID, rawLink string) (sharedFileCandi
 	}
 	defer cleanup()
 
-	recipientEmail, err := recipientEmailFromCanonicalDriveID(candidateDriveID)
+	recipientEmail, err := accountEmailOfDrive(candidateDriveID)
 	if err != nil {
 		return sharedFileCandidate{}, false, err
 	}
@@ -770,18 +769,23 @@ func resolveSharedFolderFixture(t *testing.T, selector string) resolvedSharedFol
 }
 
 func discoverSharedFolderFixture(_ *testing.T, selector string) (resolvedSharedFolderFixture, error) {
-	ref, err := sharedref.Parse(selector)
+	folder, err := driveid.NewCanonicalID(selector)
 	if err != nil {
 		return resolvedSharedFolderFixture{}, fmt.Errorf("parse shared-folder selector: %w", err)
 	}
 
-	recipientDriveID, ok := liveConfig.DriveIDForEmail(ref.AccountEmail)
+	recipientDriveID, ok := liveConfig.DriveIDOfAccount(folder.AccountID())
 	if !ok {
 		return resolvedSharedFolderFixture{}, fmt.Errorf(
 			"shared fixture recipient %s does not match any configured drive (%s)",
-			suiteDriveRoles.Redact(ref.AccountEmail),
+			suiteDriveRoles.Redact(folder.AccountID()),
 			suiteDriveRoles.Redact(fmt.Sprint(liveConfig.CandidateDriveIDs())),
 		)
+	}
+
+	recipientEmail, err := accountEmailOfDrive(recipientDriveID)
+	if err != nil {
+		return resolvedSharedFolderFixture{}, err
 	}
 
 	cfgPath, env, cleanup, err := writeFixtureConfigForDriveID(recipientDriveID)
@@ -793,16 +797,16 @@ func discoverSharedFolderFixture(_ *testing.T, selector string) (resolvedSharedF
 	item := sharedItemE2E{
 		Selector:      selector,
 		Type:          sharedItemTypeFolder,
-		AccountEmail:  ref.AccountEmail,
-		RemoteDriveID: ref.RemoteDriveID,
-		RemoteItemID:  ref.RemoteItemID,
+		AccountEmail:  recipientEmail,
+		RemoteDriveID: folder.SourceDriveID(),
+		RemoteItemID:  folder.SourceItemID(),
 	}
 
-	listing, err := sharedListForRecipientRaw(cfgPath, env, ref.AccountEmail)
+	listing, err := sharedListForRecipientRaw(cfgPath, env, recipientEmail)
 	if err == nil {
 		for i := range listing.Items {
-			if listing.Items[i].RemoteDriveID == ref.RemoteDriveID &&
-				listing.Items[i].RemoteItemID == ref.RemoteItemID &&
+			if listing.Items[i].RemoteDriveID == folder.SourceDriveID() &&
+				listing.Items[i].RemoteItemID == folder.SourceItemID() &&
 				listing.Items[i].Type == sharedItemTypeFolder {
 				item = listing.Items[i]
 				break
@@ -812,7 +816,7 @@ func discoverSharedFolderFixture(_ *testing.T, selector string) (resolvedSharedF
 
 	return resolvedSharedFolderFixture{
 		RecipientDriveID: recipientDriveID,
-		RecipientEmail:   ref.AccountEmail,
+		RecipientEmail:   recipientEmail,
 		FolderItem:       item,
 	}, nil
 }

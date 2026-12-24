@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,12 +18,35 @@ import (
 
 const driveAddTestSharedName = "Shared Folder"
 
+// sharedDriveContextForTest is a command with the config at cfgPath that
+// prints to out, and shared as the target of account.
+func sharedDriveContextForTest(
+	t *testing.T, cfgPath string, out io.Writer, shared, account driveid.CanonicalID,
+) (*CLIContext, *sharedTarget) {
+	t.Helper()
+
+	return &CLIContext{
+		Logger: testDriveLogger(t), CfgPath: cfgPath, OutputWriter: out, StatusWriter: io.Discard,
+		Runtime: driveops.NewSessionRuntime("test-agent", testDriveLogger(t)),
+	}, &sharedTarget{ID: shared, Account: account, Email: emailForTest(account)}
+}
+
+func addSharedDriveForTest(
+	t *testing.T, cfgPath string, out io.Writer, shared, account driveid.CanonicalID, name string,
+) (driveAddResult, error) {
+	t.Helper()
+
+	cc, target := sharedDriveContextForTest(t, cfgPath, out, shared, account)
+
+	return addSharedDrive(t.Context(), cc, target, name)
+}
+
 // Validates: R-3.3.5
 func TestDriveAdd_RerunCompletesASectionWithoutItsCatalogRecord(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("business:add@example.com")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_add@example.com.json")
+	cid := driveid.MustCanonicalID("business:add-example-com")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_add-example-com.json")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	syncDir := filepath.Join(t.TempDir(), "Business")
 	// A section with no catalog record: written by hand, or by an earlier
@@ -45,7 +69,7 @@ func TestDriveAdd_RerunCompletesASectionWithoutItsCatalogRecord(t *testing.T) {
 
 	drive, found := loadCatalogDrive(t, cid)
 	require.True(t, found, "the rerun must record the drive in the catalog")
-	assert.Equal(t, cid.String(), drive.OwnerAccountCanonical)
+	assert.Equal(t, cid.String(), drive.CanonicalID)
 
 	info, err := os.Stat(syncDir)
 	require.NoError(t, err)
@@ -56,29 +80,17 @@ func TestDriveAdd_RerunCompletesASectionWithoutItsCatalogRecord(t *testing.T) {
 func TestDriveAdd_SharedRerunWritesTheMissingDisplayName(t *testing.T) {
 	setTestDriveHome(t)
 
-	ownerCID := driveid.MustCanonicalID("personal:owner@example.com")
-	sharedCID := driveid.MustCanonicalID("shared:owner@example.com:driveX:itemY")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_owner@example.com.json")
+	ownerCID := driveid.MustCanonicalID("personal:owner-example-com")
+	sharedCID := driveid.MustCanonicalID("shared:owner-example-com:driveX:itemY")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_owner-example-com.json")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	// A shared section without display_name: written by hand, or by an
 	// earlier version of the client that wrote the name in a second step.
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, sharedCID, "~/OneDrive-Shared/"+driveAddTestSharedName))
-	seedCatalogDrive(t, sharedCID, func(drive *config.CatalogDrive) {
-		drive.OwnerAccountCanonical = ownerCID.String()
-		drive.DisplayName = driveAddTestSharedName
-	})
+	seedCatalogDrive(t, sharedCID, nil)
 
 	var out bytes.Buffer
-	result, err := addSharedDrive(
-		t.Context(),
-		cfgPath,
-		&out,
-		sharedCID,
-		ownerCID,
-		driveAddTestSharedName,
-		testDriveLogger(t),
-		driveops.NewSessionRuntime("test-agent", testDriveLogger(t)),
-	)
+	result, err := addSharedDriveForTest(t, cfgPath, &out, sharedCID, ownerCID, driveAddTestSharedName)
 	require.NoError(t, err)
 	assert.False(t, result.Added)
 	assert.Contains(t, out.String(), "Completed")

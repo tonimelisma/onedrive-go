@@ -79,6 +79,7 @@ func TestBenchWorkflowHoldsItsContract(t *testing.T) {
 		benchWorkflowJob: {
 			"ONEDRIVE_TEST_DRIVE":            "onedrive-test-drive-e2e",
 			"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": "onedrive-test-allowed-accounts",
+			"ONEDRIVE_TEST_CATALOG":          "onedrive-test-catalog",
 		},
 	})
 	assert.Empty(t, exposures)

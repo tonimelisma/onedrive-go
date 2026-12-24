@@ -45,18 +45,18 @@ func TestAppendDriveSection_AppendsToExistingFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user@outlook.com"), "~/OneDrive")
+	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user-outlook-com"), "~/OneDrive")
 	require.NoError(t, err)
 
-	err = AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("business:alice@contoso.com"), "~/OneDrive - Contoso")
+	err = AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("business:alice-contoso-com"), "~/OneDrive - Contoso")
 	require.NoError(t, err)
 
 	data, err := localpath.ReadFile(path)
 	require.NoError(t, err)
 	content := string(data)
 
-	assert.Contains(t, content, `["personal:user@outlook.com"]`)
-	assert.Contains(t, content, `["business:alice@contoso.com"]`)
+	assert.Contains(t, content, `["personal:user-outlook-com"]`)
+	assert.Contains(t, content, `["business:alice-contoso-com"]`)
 	assert.Contains(t, content, `sync_dir = "~/OneDrive - Contoso"`)
 }
 
@@ -64,19 +64,19 @@ func TestAppendDriveSection_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user@outlook.com"), "~/OneDrive")
+	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user-outlook-com"), "~/OneDrive")
 	require.NoError(t, err)
 
-	err = AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("business:alice@contoso.com"), "~/OneDrive - Contoso")
+	err = AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("business:alice-contoso-com"), "~/OneDrive - Contoso")
 	require.NoError(t, err)
 
 	cfg := loadWrittenConfig(t, path)
 	require.Len(t, cfg.Drives, 2)
 
-	personal := cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")]
+	personal := cfg.Drives[driveid.MustCanonicalID("personal:user-outlook-com")]
 	assert.Equal(t, "~/OneDrive", personal.SyncDir)
 
-	business := cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")]
+	business := cfg.Drives[driveid.MustCanonicalID("business:alice-contoso-com")]
 	assert.Equal(t, "~/OneDrive - Contoso", business.SyncDir)
 }
 
@@ -85,15 +85,15 @@ func TestAppendDriveSection_FileWithoutTrailingNewline(t *testing.T) {
 	path := filepath.Join(dir, "config.toml")
 
 	// Write file without trailing newline
-	writeConfigFixture(t, path, []byte(`["personal:user@outlook.com"]
+	writeConfigFixture(t, path, []byte(`["personal:user-outlook-com"]
 sync_dir = "~/OneDrive"`))
 
-	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("business:alice@contoso.com"), "~/Work")
+	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("business:alice-contoso-com"), "~/Work")
 	require.NoError(t, err)
 
 	cfg := loadWrittenConfig(t, path)
 	require.Len(t, cfg.Drives, 2)
-	assert.Equal(t, "~/Work", cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")].SyncDir)
+	assert.Equal(t, "~/Work", cfg.Drives[driveid.MustCanonicalID("business:alice-contoso-com")].SyncDir)
 }
 
 // Validates: R-4.2.1
@@ -101,7 +101,7 @@ func TestAppendDriveSection_CreatesFileWhenMissing(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user@outlook.com"), "~/OneDrive")
+	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user-outlook-com"), "~/OneDrive")
 	require.NoError(t, err)
 
 	data, err := localpath.ReadFile(path)
@@ -114,20 +114,20 @@ func TestAppendDriveSection_CreatesFileWhenMissing(t *testing.T) {
 	assert.Contains(t, content, "# poll_interval = \"5m\"")
 
 	// Drive section present.
-	assert.Contains(t, content, `["personal:user@outlook.com"]`)
+	assert.Contains(t, content, `["personal:user-outlook-com"]`)
 	assert.Contains(t, content, `sync_dir = "~/OneDrive"`)
 
 	// Round-trip: verify the config loads correctly.
 	cfg := loadWrittenConfig(t, path)
 	require.Len(t, cfg.Drives, 1)
-	assert.Equal(t, "~/OneDrive", cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")].SyncDir)
+	assert.Equal(t, "~/OneDrive", cfg.Drives[driveid.MustCanonicalID("personal:user-outlook-com")].SyncDir)
 }
 
 func TestAppendDriveSection_ConcurrentCreatesPreserveAllSections(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	cids := []driveid.CanonicalID{
-		driveid.MustCanonicalID("personal:user@outlook.com"),
-		driveid.MustCanonicalID("business:alice@contoso.com"),
+		driveid.MustCanonicalID("personal:user-outlook-com"),
+		driveid.MustCanonicalID("business:alice-contoso-com"),
 	}
 
 	start := make(chan struct{})
@@ -138,7 +138,7 @@ func TestAppendDriveSection_ConcurrentCreatesPreserveAllSections(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			errs <- AppendDriveSectionForTest(t.Context(), path, cid, "~/"+cid.Email())
+			errs <- AppendDriveSectionForTest(t.Context(), path, cid, "~/"+cid.AccountID())
 		}()
 	}
 
@@ -158,12 +158,12 @@ func TestAppendDriveSection_ConcurrentCreatesPreserveAllSections(t *testing.T) {
 func TestAppendDriveSection_CrossProcessCreatesPreserveAllSections(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	cids := []driveid.CanonicalID{
-		driveid.MustCanonicalID("personal:user@outlook.com"),
-		driveid.MustCanonicalID("business:alice@contoso.com"),
-		driveid.MustCanonicalID("business:bob@contoso.com"),
-		driveid.MustCanonicalID("personal:chris@example.com"),
-		driveid.MustCanonicalID("business:dana@contoso.com"),
-		driveid.MustCanonicalID("personal:erin@example.com"),
+		driveid.MustCanonicalID("personal:user-outlook-com"),
+		driveid.MustCanonicalID("business:alice-contoso-com"),
+		driveid.MustCanonicalID("business:bob-contoso-com"),
+		driveid.MustCanonicalID("personal:chris-example-com"),
+		driveid.MustCanonicalID("business:dana-contoso-com"),
+		driveid.MustCanonicalID("personal:erin-example-com"),
 	}
 
 	type worker struct {
@@ -180,7 +180,7 @@ func TestAppendDriveSection_CrossProcessCreatesPreserveAllSections(t *testing.T)
 			"ONEDRIVE_GO_CONFIG_WRITE_WORKER=1",
 			"ONEDRIVE_GO_CONFIG_WRITE_PATH="+path,
 			"ONEDRIVE_GO_CONFIG_WRITE_CID="+cid.String(),
-			"ONEDRIVE_GO_CONFIG_WRITE_SYNC_DIR=~/"+cid.Email(),
+			"ONEDRIVE_GO_CONFIG_WRITE_SYNC_DIR=~/"+cid.AccountID(),
 		)
 		output := &bytes.Buffer{}
 		cmd.Stdout = output
@@ -205,7 +205,7 @@ func TestAppendDriveSection_CrossProcessCreatesPreserveAllSections(t *testing.T)
 	for _, cid := range cids {
 		drive, found := cfg.Drives[cid]
 		require.True(t, found, "missing drive section %s", cid.String())
-		assert.Equal(t, "~/"+cid.Email(), drive.SyncDir)
+		assert.Equal(t, "~/"+cid.AccountID(), drive.SyncDir)
 	}
 }
 
@@ -228,7 +228,7 @@ func TestAppendDriveSection_CrossProcessWorker(t *testing.T) {
 // Validates: R-4.2.1
 func TestAppendDriveSection_RefusesASectionThatIsThere(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:refuse@example.com")
+	cid := driveid.MustCanonicalID("personal:refuse-example-com")
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 	before, err := localpath.ReadFile(path)
 	require.NoError(t, err)
@@ -272,7 +272,7 @@ func TestConfigWrites_DoNotUseAmbientLogger(t *testing.T) {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 	require.NoError(t, SetDriveKeyForTest(t.Context(), path, cid, "sync_dir", "~/OneDrive Local"))
@@ -298,7 +298,7 @@ func TestAppendDriveSection_CreatesParentDirectoryWhenMissing(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sub", "deep", "config.toml")
 
-	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("business:alice@contoso.com"), "~/OneDrive - Contoso")
+	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("business:alice-contoso-com"), "~/OneDrive - Contoso")
 	require.NoError(t, err)
 
 	_, err = os.Stat(path)
@@ -312,7 +312,7 @@ func TestAppendDriveSection_FileNotFoundUnwritablePath(t *testing.T) {
 	require.NoError(t, os.WriteFile(blocker, []byte("I'm a file"), 0o600))
 
 	err := AppendDriveSectionForTest(t.Context(), filepath.Join(blocker, "sub", "config.toml"),
-		driveid.MustCanonicalID("personal:test@test.com"), "~/OneDrive")
+		driveid.MustCanonicalID("personal:test-test-com"), "~/OneDrive")
 	require.Error(t, err)
 }
 
@@ -322,7 +322,7 @@ func TestSetDriveKey_InsertNewKey(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive")
 	require.NoError(t, err)
@@ -337,7 +337,7 @@ func TestSetDriveKey_InsertNewKey(t *testing.T) {
 // Validates: R-4.2.2
 func TestSetDriveKey_StringKeyGivenTrueLoadsBackAsAString(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:typed@example.com")
+	cid := driveid.MustCanonicalID("personal:typed-example-com")
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 
 	require.NoError(t, SetDriveKeyForTest(t.Context(), path, cid, "display_name", "true"))
@@ -361,7 +361,7 @@ func TestSetDriveKey_RefusesAValueItsKeyCannotHold(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
-			cid := driveid.MustCanonicalID("personal:typed@example.com")
+			cid := driveid.MustCanonicalID("personal:typed-example-com")
 			require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 			before, err := localpath.ReadFile(path)
 			require.NoError(t, err)
@@ -380,8 +380,8 @@ func TestSetDriveKey_RefusesAValueItsKeyCannotHold(t *testing.T) {
 // Validates: R-4.1.1, R-4.2.2
 func TestDriveSection_NameWithQuoteAndBackslashRoundTrips(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	other := driveid.MustCanonicalID("personal:other@example.com")
-	cid := driveid.MustCanonicalID(`sharepoint:alice@contoso.com:site:Docs "Q1" \ Archive`)
+	other := driveid.MustCanonicalID("personal:other-example-com")
+	cid := driveid.MustCanonicalID(`sharepoint:alice-contoso-com:site:Docs "Q1" \ Archive`)
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, other, "~/Other"))
 
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/Archive"))
@@ -410,14 +410,14 @@ func TestParseSectionHeader_ReadsEveryHeaderForm(t *testing.T) {
 		wantName string
 		wantOK   bool
 	}{
-		{line: `["personal:a@example.com"]`, wantName: "personal:a@example.com", wantOK: true},
-		{line: `[ "personal:a@example.com" ]`, wantName: "personal:a@example.com", wantOK: true},
-		{line: `["sharepoint:a@example.com:site:Docs \"Q1\" \\ Archive"]`, wantName: `sharepoint:a@example.com:site:Docs "Q1" \ Archive`, wantOK: true},
-		{line: `['personal:a@example.com']`, wantName: "personal:a@example.com", wantOK: true},
-		{line: `["personal:a@example.com"] # my drive`, wantName: "personal:a@example.com", wantOK: true},
+		{line: `["personal:a-example-com"]`, wantName: "personal:a-example-com", wantOK: true},
+		{line: `[ "personal:a-example-com" ]`, wantName: "personal:a-example-com", wantOK: true},
+		{line: `["sharepoint:a-example-com:site:Docs \"Q1\" \\ Archive"]`, wantName: `sharepoint:a-example-com:site:Docs "Q1" \ Archive`, wantOK: true},
+		{line: `['personal:a-example-com']`, wantName: "personal:a-example-com", wantOK: true},
+		{line: `["personal:a-example-com"] # my drive`, wantName: "personal:a-example-com", wantOK: true},
 		{line: `[filter]`, wantName: "filter", wantOK: true},
-		{line: `[["personal:a@example.com"]]`, wantOK: false},
-		{line: `["personal:a@example.com"] trailing`, wantOK: false},
+		{line: `[["personal:a-example-com"]]`, wantOK: false},
+		{line: `["personal:a-example-com"] trailing`, wantOK: false},
 		{line: `sync_dir = "~/OneDrive"`, wantOK: false},
 	}
 
@@ -434,7 +434,7 @@ func TestSetDriveKey_UpdateExistingKey(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive")
 	require.NoError(t, err)
@@ -455,7 +455,7 @@ func TestSetDriveKey_BooleanFormatting(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive")
 	require.NoError(t, err)
@@ -479,7 +479,7 @@ func TestSetDriveKey_StringFormatting(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive")
 	require.NoError(t, err)
@@ -496,7 +496,7 @@ func TestSetDriveKey_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive")
 	require.NoError(t, err)
@@ -514,16 +514,16 @@ func TestSetDriveKey_SectionNotFound(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user@outlook.com"), "~/OneDrive")
+	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user-outlook-com"), "~/OneDrive")
 	require.NoError(t, err)
 
-	err = SetDriveKeyForTest(t.Context(), path, driveid.MustCanonicalID("business:nobody@example.com"), "paused", "true")
+	err = SetDriveKeyForTest(t.Context(), path, driveid.MustCanonicalID("business:nobody-example-com"), "paused", "true")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
 }
 
 func TestSetDriveKey_FileNotFound(t *testing.T) {
-	err := SetDriveKeyForTest(t.Context(), "/nonexistent/config.toml", driveid.MustCanonicalID("personal:test@test.com"), "paused", "true")
+	err := SetDriveKeyForTest(t.Context(), "/nonexistent/config.toml", driveid.MustCanonicalID("personal:test-test-com"), "paused", "true")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "reading config file")
 }
@@ -532,8 +532,8 @@ func TestSetDriveKey_MultipleSections(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	personalCID := driveid.MustCanonicalID("personal:user@outlook.com")
-	businessCID := driveid.MustCanonicalID("business:alice@contoso.com")
+	personalCID := driveid.MustCanonicalID("personal:user-outlook-com")
+	businessCID := driveid.MustCanonicalID("business:alice-contoso-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, personalCID, "~/OneDrive")
 	require.NoError(t, err)
@@ -562,7 +562,7 @@ func TestSetDriveKey_MultipleSections(t *testing.T) {
 func TestDeleteDriveKeys_KeyExists(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 	require.NoError(t, SetDriveKeyForTest(t.Context(), path, cid, "paused", "true"))
@@ -588,7 +588,7 @@ func TestDeleteDriveKeys_KeyExists(t *testing.T) {
 func TestDeleteDriveKeys_KeyAbsent(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 
@@ -603,8 +603,8 @@ func TestDeleteDriveKeys_KeyAbsent(t *testing.T) {
 func TestDeleteDriveKeys_SectionNotFound(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
-	otherCID := driveid.MustCanonicalID("personal:other@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
+	otherCID := driveid.MustCanonicalID("personal:other-outlook-com")
 
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 
@@ -616,7 +616,7 @@ func TestDeleteDriveKeys_SectionNotFound(t *testing.T) {
 func TestDeleteDriveKeys_IdempotentDoubleDelete(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 	require.NoError(t, SetDriveKeyForTest(t.Context(), path, cid, "paused", "true"))
@@ -633,7 +633,7 @@ func TestDeleteDriveKeys_IdempotentDoubleDelete(t *testing.T) {
 func TestDeleteDriveKeys_PausedUntilRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 	require.NoError(t, SetDriveKeyForTest(t.Context(), path, cid, "paused", "true"))
@@ -663,9 +663,9 @@ func TestDeleteDriveKeys_PausedUntilRoundTrip(t *testing.T) {
 // Validates: R-4.2.2
 func TestSetDrivePause_AQuotedKeyIsReplacedNotRepeated(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 	require.NoError(t, os.WriteFile(path, []byte(
-		"[\"personal:user@outlook.com\"]\nsync_dir = \"~/OneDrive\"\n\"paused\" = false\n'paused_until' = \"2026-03-01T00:00:00Z\"\n"), 0o600))
+		"[\"personal:user-outlook-com\"]\nsync_dir = \"~/OneDrive\"\n\"paused\" = false\n'paused_until' = \"2026-03-01T00:00:00Z\"\n"), 0o600))
 
 	require.NoError(t, SetDrivePause(t.Context(), path, cid, time.Time{}))
 
@@ -684,9 +684,9 @@ func TestDeleteDriveSection_DeleteFromMiddle(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	personalCID := driveid.MustCanonicalID("personal:user@outlook.com")
-	businessCID := driveid.MustCanonicalID("business:alice@contoso.com")
-	spCID := driveid.MustCanonicalID("sharepoint:alice@contoso.com:marketing:Documents")
+	personalCID := driveid.MustCanonicalID("personal:user-outlook-com")
+	businessCID := driveid.MustCanonicalID("business:alice-contoso-com")
+	spCID := driveid.MustCanonicalID("sharepoint:alice-contoso-com:marketing:Documents")
 
 	err := AppendDriveSectionForTest(t.Context(), path, personalCID, "~/OneDrive")
 	require.NoError(t, err)
@@ -712,8 +712,8 @@ func TestDeleteDriveSection_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	personalCID := driveid.MustCanonicalID("personal:user@outlook.com")
-	businessCID := driveid.MustCanonicalID("business:alice@contoso.com")
+	personalCID := driveid.MustCanonicalID("personal:user-outlook-com")
+	businessCID := driveid.MustCanonicalID("business:alice-contoso-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, personalCID, "~/OneDrive")
 	require.NoError(t, err)
@@ -733,16 +733,16 @@ func TestDeleteDriveSection_SectionNotFound(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user@outlook.com"), "~/OneDrive")
+	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user-outlook-com"), "~/OneDrive")
 	require.NoError(t, err)
 
-	err = DeleteDriveSection(t.Context(), path, driveid.MustCanonicalID("business:nobody@example.com"))
+	err = DeleteDriveSection(t.Context(), path, driveid.MustCanonicalID("business:nobody-example-com"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
 }
 
 func TestDeleteDriveSection_FileNotFound(t *testing.T) {
-	err := DeleteDriveSection(t.Context(), "/nonexistent/config.toml", driveid.MustCanonicalID("personal:test@test.com"))
+	err := DeleteDriveSection(t.Context(), "/nonexistent/config.toml", driveid.MustCanonicalID("personal:test-test-com"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "reading config file")
 }
@@ -750,61 +750,61 @@ func TestDeleteDriveSection_FileNotFound(t *testing.T) {
 // --- chooseDefaultSyncDir tests ---
 
 func TestDefaultSyncDir_Personal_NoCollision(t *testing.T) {
-	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "", nil)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user-example-com"), "", "", nil)
 	assert.Equal(t, "~/OneDrive", result)
 }
 
 func TestDefaultSyncDir_Personal_WithCollision_DisplayName(t *testing.T) {
 	existing := []string{"~/OneDrive"}
-	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "Alice Smith", existing)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user-example-com"), "", "Alice Smith", existing)
 	assert.Equal(t, "~/OneDrive - Alice Smith", result)
 }
 
 func TestDefaultSyncDir_Personal_WithCollision_NoDisplayName(t *testing.T) {
-	// Without display name, falls back to email.
+	// Without a display name, the account ID tells the folder apart.
 	existing := []string{"~/OneDrive"}
-	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "", existing)
-	assert.Equal(t, "~/OneDrive - user@example.com", result)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user-example-com"), "", "", existing)
+	assert.Equal(t, "~/OneDrive - user-example-com", result)
 }
 
 func TestDefaultSyncDir_Personal_WithCollision_DisplayNameAlsoCollides(t *testing.T) {
 	// Both base and displayName collide — falls back to email.
 	existing := []string{"~/OneDrive", "~/OneDrive - Alice Smith"}
-	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "Alice Smith", existing)
-	assert.Equal(t, "~/OneDrive - user@example.com", result)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user-example-com"), "", "Alice Smith", existing)
+	assert.Equal(t, "~/OneDrive - user-example-com", result)
 }
 
 func TestDefaultSyncDir_Business(t *testing.T) {
-	result := chooseDefaultSyncDir(driveid.MustCanonicalID("business:alice@contoso.com"), "Contoso", "", nil)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("business:alice-contoso-com"), "Contoso", "", nil)
 	assert.Equal(t, "~/OneDrive - Contoso", result)
 }
 
 func TestDefaultSyncDir_Business_NoOrgName(t *testing.T) {
-	result := chooseDefaultSyncDir(driveid.MustCanonicalID("business:alice@contoso.com"), "", "", nil)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("business:alice-contoso-com"), "", "", nil)
 	assert.Equal(t, "~/OneDrive - Business", result)
 }
 
 func TestDefaultSyncDir_Business_SameOrg_Collision(t *testing.T) {
 	existing := []string{"~/OneDrive - Contoso"}
-	result := chooseDefaultSyncDir(driveid.MustCanonicalID("business:bob@contoso.com"), "Contoso", "Bob Smith", existing)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("business:bob-contoso-com"), "Contoso", "Bob Smith", existing)
 	assert.Equal(t, "~/OneDrive - Contoso - Bob Smith", result)
 }
 
 func TestDefaultSyncDir_SharePoint(t *testing.T) {
-	result := chooseDefaultSyncDir(driveid.MustCanonicalID("sharepoint:alice@contoso.com:marketing:Documents"), "", "", nil)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("sharepoint:alice-contoso-com:marketing:Documents"), "", "", nil)
 	assert.Equal(t, "~/SharePoint - marketing - Documents", result)
 }
 
 func TestDefaultSyncDir_SharePoint_MinimalID(t *testing.T) {
 	// SharePoint canonical ID with only email (no site/library) falls back to ~/SharePoint.
-	result := chooseDefaultSyncDir(driveid.MustCanonicalID("sharepoint:alice@contoso.com"), "", "", nil)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("sharepoint:alice-contoso-com"), "", "", nil)
 	assert.Equal(t, "~/SharePoint", result)
 }
 
 func TestDefaultSyncDir_SharePoint_Collision(t *testing.T) {
 	existing := []string{"~/SharePoint - marketing - Documents"}
 	result := chooseDefaultSyncDir(
-		driveid.MustCanonicalID("sharepoint:bob@contoso.com:marketing:Documents"),
+		driveid.MustCanonicalID("sharepoint:bob-contoso-com:marketing:Documents"),
 		"", "Bob Smith", existing,
 	)
 	assert.Equal(t, "~/SharePoint - marketing - Documents - Bob Smith", result)
@@ -831,44 +831,44 @@ func TestSanitizePathComponent_Empty(t *testing.T) {
 // --- baseSyncDir tests ---
 
 func TestBaseSyncDir_Personal(t *testing.T) {
-	result := baseSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "")
+	result := baseSyncDir(driveid.MustCanonicalID("personal:user-example-com"), "", "")
 	assert.Equal(t, "~/OneDrive", result)
 }
 
 func TestBaseSyncDir_Business_WithOrg(t *testing.T) {
-	result := baseSyncDir(driveid.MustCanonicalID("business:alice@contoso.com"), "Contoso", "")
+	result := baseSyncDir(driveid.MustCanonicalID("business:alice-contoso-com"), "Contoso", "")
 	assert.Equal(t, "~/OneDrive - Contoso", result)
 }
 
 func TestBaseSyncDir_Business_NoOrg(t *testing.T) {
-	result := baseSyncDir(driveid.MustCanonicalID("business:alice@contoso.com"), "", "")
+	result := baseSyncDir(driveid.MustCanonicalID("business:alice-contoso-com"), "", "")
 	assert.Equal(t, "~/OneDrive - Business", result)
 }
 
 func TestBaseSyncDir_SharePoint(t *testing.T) {
-	result := baseSyncDir(driveid.MustCanonicalID("sharepoint:alice@contoso.com:marketing:Documents"), "", "")
+	result := baseSyncDir(driveid.MustCanonicalID("sharepoint:alice-contoso-com:marketing:Documents"), "", "")
 	assert.Equal(t, "~/SharePoint - marketing - Documents", result)
 }
 
 func TestBaseSyncDir_SharePoint_NoSiteOrLib(t *testing.T) {
-	result := baseSyncDir(driveid.MustCanonicalID("sharepoint:alice@contoso.com"), "", "")
+	result := baseSyncDir(driveid.MustCanonicalID("sharepoint:alice-contoso-com"), "", "")
 	assert.Equal(t, "~/SharePoint", result)
 }
 
 func TestBaseSyncDir_Shared_WithDisplayName(t *testing.T) {
-	result := baseSyncDir(driveid.MustCanonicalID("shared:alice@contoso.com:drv123:item456"), "", "Project Alpha")
+	result := baseSyncDir(driveid.MustCanonicalID("shared:alice-contoso-com:drv123:item456"), "", "Project Alpha")
 	assert.Equal(t, "~/OneDrive-Shared/Project Alpha", result)
 }
 
 func TestBaseSyncDir_Shared_NoDisplayName(t *testing.T) {
-	result := baseSyncDir(driveid.MustCanonicalID("shared:alice@contoso.com:drv123:item456"), "", "")
+	result := baseSyncDir(driveid.MustCanonicalID("shared:alice-contoso-com:drv123:item456"), "", "")
 	assert.Equal(t, "~/OneDrive-Shared", result)
 }
 
 func TestBaseSyncDir_Shared_UnsafeCharsInDisplayName(t *testing.T) {
 	// sanitizePathComponent replaces filesystem-unsafe chars (/ \ : < > " | ? *)
 	// but not ampersand (filesystem-safe).
-	result := baseSyncDir(driveid.MustCanonicalID("shared:alice@contoso.com:drv123:item456"), "", "Sales & Marketing/Q1")
+	result := baseSyncDir(driveid.MustCanonicalID("shared:alice-contoso-com:drv123:item456"), "", "Sales & Marketing/Q1")
 	assert.Equal(t, "~/OneDrive-Shared/Sales & Marketing-Q1", result)
 }
 
@@ -879,7 +879,7 @@ func TestCommentPreservation_AppendDriveSection(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user@outlook.com"), "~/OneDrive")
+	err := AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user-outlook-com"), "~/OneDrive")
 	require.NoError(t, err)
 
 	// Add a user comment by directly modifying the file
@@ -887,13 +887,13 @@ func TestCommentPreservation_AppendDriveSection(t *testing.T) {
 	require.NoError(t, err)
 
 	content := string(data)
-	content = strings.Replace(content, `["personal:user@outlook.com"]`,
-		"# My personal drive\n"+`["personal:user@outlook.com"]`, 1)
+	content = strings.Replace(content, `["personal:user-outlook-com"]`,
+		"# My personal drive\n"+`["personal:user-outlook-com"]`, 1)
 
 	writeConfigFixture(t, path, []byte(content))
 
 	// Now append a new section
-	err = AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("business:alice@contoso.com"), "~/Work")
+	err = AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("business:alice-contoso-com"), "~/Work")
 	require.NoError(t, err)
 
 	result, err := localpath.ReadFile(path)
@@ -906,8 +906,8 @@ func TestCommentPreservation_AppendDriveSection(t *testing.T) {
 	assert.Contains(t, resultStr, "# onedrive-go configuration")
 	assert.Contains(t, resultStr, "# log_level = \"debug\"")
 	// Both sections present
-	assert.Contains(t, resultStr, `["personal:user@outlook.com"]`)
-	assert.Contains(t, resultStr, `["business:alice@contoso.com"]`)
+	assert.Contains(t, resultStr, `["personal:user-outlook-com"]`)
+	assert.Contains(t, resultStr, `["business:alice-contoso-com"]`)
 }
 
 // Validates: R-4.2.2
@@ -920,12 +920,12 @@ func TestCommentPreservation_SetDriveKey(t *testing.T) {
 log_level = "debug"
 
 # Work drive for office stuff
-["business:alice@contoso.com"]
+["business:alice-contoso-com"]
 sync_dir = "~/Work"
 `
 	writeConfigFixture(t, path, []byte(content))
 
-	err := SetDriveKeyForTest(t.Context(), path, driveid.MustCanonicalID("business:alice@contoso.com"), "paused", "true")
+	err := SetDriveKeyForTest(t.Context(), path, driveid.MustCanonicalID("business:alice-contoso-com"), "paused", "true")
 	require.NoError(t, err)
 
 	result, err := localpath.ReadFile(path)
@@ -946,16 +946,16 @@ func TestCommentPreservation_DeleteDriveSection(t *testing.T) {
 log_level = "debug"
 
 # First drive comment
-["personal:user@outlook.com"]
+["personal:user-outlook-com"]
 sync_dir = "~/OneDrive"
 
 # Second drive comment
-["business:alice@contoso.com"]
+["business:alice-contoso-com"]
 sync_dir = "~/Work"
 `
 	writeConfigFixture(t, path, []byte(content))
 
-	err := DeleteDriveSection(t.Context(), path, driveid.MustCanonicalID("personal:user@outlook.com"))
+	err := DeleteDriveSection(t.Context(), path, driveid.MustCanonicalID("personal:user-outlook-com"))
 	require.NoError(t, err)
 
 	result, err := localpath.ReadFile(path)
@@ -967,10 +967,10 @@ sync_dir = "~/Work"
 	// Second drive comment preserved
 	assert.Contains(t, resultStr, "# Second drive comment")
 	// First drive and its comment removed
-	assert.NotContains(t, resultStr, `["personal:user@outlook.com"]`)
+	assert.NotContains(t, resultStr, `["personal:user-outlook-com"]`)
 	// But only the blank lines before the section, not the comment that's part
 	// of the remaining content
-	assert.Contains(t, resultStr, `["business:alice@contoso.com"]`)
+	assert.Contains(t, resultStr, `["business:alice-contoso-com"]`)
 }
 
 // --- atomicWriteFile tests ---
@@ -1001,8 +1001,8 @@ func TestAtomicWriteFile_CreatesParentDirectory(t *testing.T) {
 
 // Validates: R-6.8.23
 //
-// The config file names accounts in its `personal:<email>` section keys, so
-// it is owner-only. The literal mode is asserted, not the constant, so a
+// The config file names each account by its address, in the comment a new
+// section gets, so it is owner-only. The literal mode is asserted, not the constant, so a
 // loosened constant fails here.
 func TestAtomicWriteFile_SetsPermissions(t *testing.T) {
 	dir := t.TempDir()
@@ -1044,7 +1044,7 @@ func TestAtomicWriteFile_CreatesItsFoldersOwnerOnly(t *testing.T) {
 
 		dir := filepath.Join(t.TempDir(), "onedrive-go")
 		path := filepath.Join(dir, "config.toml")
-		require.NoError(t, AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user@example.com"), "~/OneDrive"))
+		require.NoError(t, AppendDriveSectionForTest(t.Context(), path, driveid.MustCanonicalID("personal:user-example-com"), "~/OneDrive"))
 
 		info, err := os.Stat(dir)
 		require.NoError(t, err)
@@ -1105,21 +1105,26 @@ func TestNewDriveKey_RendersEachKindItsWay(t *testing.T) {
 // --- driveSection tests ---
 
 func TestDriveSection_Format(t *testing.T) {
-	result := driveSection("personal:user@outlook.com", []driveKey{{name: syncDirKey, formattedValue: `"~/OneDrive"`}})
-	assert.Equal(t, "\n[\"personal:user@outlook.com\"]\nsync_dir = \"~/OneDrive\"\n", result)
+	keys := []driveKey{{name: syncDirKey, formattedValue: `"~/OneDrive"`}}
+	assert.Equal(t, "\n[\"personal:4x4liijxfons\"] # user@outlook.com\nsync_dir = \"~/OneDrive\"\n",
+		driveSection("personal:4x4liijxfons", "user@outlook.com", keys), "the address tells the reader whose drive it is")
+	assert.Equal(t, "\n[\"personal:4x4liijxfons\"]\nsync_dir = \"~/OneDrive\"\n",
+		driveSection("personal:4x4liijxfons", "", keys))
+	assert.Equal(t, "\n[\"personal:4x4liijxfons\"] # a@example.compaused = true\nsync_dir = \"~/OneDrive\"\n",
+		driveSection("personal:4x4liijxfons", "a@example.com\npaused = true", keys), "an address never adds a line of config")
 }
 
 func TestSetDriveKey_InlineCommentPreserved(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	content := `["personal:user@outlook.com"]
+	content := `["personal:user-outlook-com"]
 sync_dir = "~/OneDrive"
 paused = true # temporarily paused
 `
 	writeConfigFixture(t, path, []byte(content))
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 	require.NoError(t, SetDriveKeyForTest(t.Context(), path, cid, "paused", "false"))
 
 	data, err := localpath.ReadFile(path)
@@ -1133,14 +1138,14 @@ func TestDeleteDriveKeys_PausedDoesNotMatchPausedUntil(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	content := `["personal:user@outlook.com"]
+	content := `["personal:user-outlook-com"]
 sync_dir = "~/OneDrive"
 paused_until = "2026-03-01T00:00:00Z"
 paused = true
 `
 	writeConfigFixture(t, path, []byte(content))
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	// Deleting "paused" must NOT delete "paused_until".
 	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "paused"))
@@ -1164,12 +1169,12 @@ func TestSetDriveKey_NoSpacesAroundEquals(t *testing.T) {
 	path := filepath.Join(dir, "config.toml")
 
 	// Write config with key=value (no spaces around =).
-	content := `["personal:user@outlook.com"]
+	content := `["personal:user-outlook-com"]
 sync_dir="~/OneDrive"
 `
 	writeConfigFixture(t, path, []byte(content))
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 	require.NoError(t, SetDriveKeyForTest(t.Context(), path, cid, "sync_dir", "~/NewPath"))
 
 	cfg := loadWrittenConfig(t, path)
@@ -1180,13 +1185,13 @@ func TestDeleteDriveKeys_NoSpacesAroundEquals(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	content := `["personal:user@outlook.com"]
+	content := `["personal:user-outlook-com"]
 sync_dir = "~/OneDrive"
 paused=true
 `
 	writeConfigFixture(t, path, []byte(content))
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "paused"))
 
 	data, err := localpath.ReadFile(path)
@@ -1198,12 +1203,12 @@ func TestSetDriveKey_ValueWithHash(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	content := `["personal:user@outlook.com"]
+	content := `["personal:user-outlook-com"]
 sync_dir = "~/path#with#hash"
 `
 	writeConfigFixture(t, path, []byte(content))
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 	require.NoError(t, SetDriveKeyForTest(t.Context(), path, cid, "display_name", "my drive"))
 
 	cfg := loadWrittenConfig(t, path)
@@ -1219,8 +1224,8 @@ func TestScenario_FirstLoginThenSecondLogin(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	personalCID := driveid.MustCanonicalID("personal:user@outlook.com")
-	businessCID := driveid.MustCanonicalID("business:alice@contoso.com")
+	personalCID := driveid.MustCanonicalID("personal:user-outlook-com")
+	businessCID := driveid.MustCanonicalID("business:alice-contoso-com")
 
 	// First login
 	err := AppendDriveSectionForTest(t.Context(), path, personalCID, "~/OneDrive")
@@ -1242,8 +1247,8 @@ func TestScenario_DriveRemove(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	personalCID := driveid.MustCanonicalID("personal:user@outlook.com")
-	businessCID := driveid.MustCanonicalID("business:alice@contoso.com")
+	personalCID := driveid.MustCanonicalID("personal:user-outlook-com")
+	businessCID := driveid.MustCanonicalID("business:alice-contoso-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, personalCID, "~/OneDrive")
 	require.NoError(t, err)
@@ -1265,9 +1270,9 @@ func TestScenario_LogoutPurge_AllDrives(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	personalCID := driveid.MustCanonicalID("personal:user@outlook.com")
-	businessCID := driveid.MustCanonicalID("business:alice@contoso.com")
-	spCID := driveid.MustCanonicalID("sharepoint:alice@contoso.com:marketing:Documents")
+	personalCID := driveid.MustCanonicalID("personal:user-outlook-com")
+	businessCID := driveid.MustCanonicalID("business:alice-contoso-com")
+	spCID := driveid.MustCanonicalID("sharepoint:alice-contoso-com:marketing:Documents")
 
 	err := AppendDriveSectionForTest(t.Context(), path, personalCID, "~/OneDrive")
 	require.NoError(t, err)
@@ -1295,7 +1300,7 @@ func TestScenario_SetKeyThenDeleteSection(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive")
 	require.NoError(t, err)
@@ -1315,7 +1320,7 @@ func TestSetDriveKey_UpdateSyncDir(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive")
 	require.NoError(t, err)
@@ -1333,8 +1338,8 @@ func TestScenario_LogoutRegular(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	personalCID := driveid.MustCanonicalID("personal:user@outlook.com")
-	businessCID := driveid.MustCanonicalID("business:alice@contoso.com")
+	personalCID := driveid.MustCanonicalID("personal:user-outlook-com")
+	businessCID := driveid.MustCanonicalID("business:alice-contoso-com")
 
 	err := AppendDriveSectionForTest(t.Context(), path, personalCID, "~/OneDrive")
 	require.NoError(t, err)
@@ -1343,8 +1348,8 @@ func TestScenario_LogoutRegular(t *testing.T) {
 	require.NoError(t, err)
 
 	// Simulate state DB files that would exist on disk.
-	stateDB1 := filepath.Join(dir, "state_personal_user@outlook.com.db")
-	stateDB2 := filepath.Join(dir, "state_business_alice@contoso.com.db")
+	stateDB1 := filepath.Join(dir, "state_personal_user-outlook-com.db")
+	stateDB2 := filepath.Join(dir, "state_business_alice-contoso-com.db")
 	require.NoError(t, os.WriteFile(stateDB1, []byte("fake-state-1"), 0o600))
 	require.NoError(t, os.WriteFile(stateDB2, []byte("fake-state-2"), 0o600))
 
@@ -1371,7 +1376,7 @@ func TestScenario_DriveRemoveThenReAdd(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	// Create config with drive and customize it.
 	err := AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive")
@@ -1403,86 +1408,4 @@ func TestScenario_DriveRemoveThenReAdd(t *testing.T) {
 	d := cfg.Drives[cid]
 	assert.Nil(t, d.Paused, "re-added drive should have nil Paused (fresh default)")
 	assert.Equal(t, "~/OneDrive-Fresh", d.SyncDir)
-}
-
-// --- RenameDriveSections tests ---
-
-func TestRenameDriveSections_PreservesCommentsAndKeyOrder(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.toml")
-
-	writeConfigFixture(t, path, []byte(`# preamble
-["business:user@example.com"]
-# keep me
-sync_dir = "~/Business"
-display_name = "Work"
-`))
-
-	err := RenameDriveSections(t.Context(), path, map[driveid.CanonicalID]driveid.CanonicalID{
-		driveid.MustCanonicalID("business:user@example.com"): driveid.MustCanonicalID("business:renamed@example.com"),
-	})
-	require.NoError(t, err)
-
-	data, err := localpath.ReadFile(path)
-	require.NoError(t, err)
-
-	assert.Equal(t, `# preamble
-["business:renamed@example.com"]
-# keep me
-sync_dir = "~/Business"
-display_name = "Work"
-`, string(data))
-}
-
-// A section under the new name beside the one under the old name is a
-// collision that names both, and the file is left as it was.
-//
-// Validates: R-3.7.2
-func TestRenameDriveSections_Collision(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.toml")
-
-	original := []byte(`["business:user@example.com"]
-sync_dir = "~/Business"
-
-["business:renamed@example.com"]
-sync_dir = "~/Renamed"
-`)
-	writeConfigFixture(t, path, original)
-
-	err := RenameDriveSections(t.Context(), path, map[driveid.CanonicalID]driveid.CanonicalID{
-		driveid.MustCanonicalID("business:user@example.com"): driveid.MustCanonicalID("business:renamed@example.com"),
-	})
-	var collision *driveSectionCollisionError
-	require.ErrorAs(t, err, &collision)
-	assert.Equal(t, "business:user@example.com", collision.from)
-	assert.Equal(t, "business:renamed@example.com", collision.to)
-	require.ErrorContains(t, err, "already exists")
-
-	data, readErr := localpath.ReadFile(path)
-	require.NoError(t, readErr)
-	assert.Equal(t, string(original), string(data))
-}
-
-// A rename whose source section is gone is done already, so the file is not
-// rewritten: a resumed email change finds its sections renamed and leaves
-// the file as it is.
-//
-// Validates: R-3.7.3
-func TestRenameDriveSections_NothingToRenameLeavesTheFileAlone(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.toml")
-	writeConfigFixture(t, path, []byte(`["business:renamed@example.com"]
-sync_dir = "~/Business"
-`))
-	before, err := os.Stat(path)
-	require.NoError(t, err)
-
-	require.NoError(t, RenameDriveSections(t.Context(), path, map[driveid.CanonicalID]driveid.CanonicalID{
-		driveid.MustCanonicalID("business:user@example.com"): driveid.MustCanonicalID("business:renamed@example.com"),
-	}))
-
-	after, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.True(t, os.SameFile(before, after), "the config file was not replaced")
 }

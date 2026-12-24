@@ -5,6 +5,7 @@ import (
 	"io"
 	"sort"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 )
 
@@ -15,11 +16,13 @@ const (
 )
 
 type accountDegradedNotice struct {
-	Email       string `json:"email"`
-	DisplayName string `json:"display_name,omitempty"`
-	DriveType   string `json:"drive_type,omitempty"`
-	Reason      string `json:"reason"`
-	Action      string `json:"action,omitempty"`
+	// Account is what merges the reports of one account; Email is its label.
+	Account     driveid.CanonicalID `json:"-"`
+	Email       string              `json:"email"`
+	DisplayName string              `json:"display_name,omitempty"`
+	DriveType   string              `json:"drive_type,omitempty"`
+	Reason      string              `json:"reason"`
+	Action      string              `json:"action,omitempty"`
 }
 
 func degradedReasonText(reason string) string {
@@ -50,6 +53,7 @@ func degradedAction(reason string) string {
 
 func degradedNotice(account *accountView, reason string) accountDegradedNotice {
 	return accountDegradedNotice{
+		Account:     account.AccountCanonicalID,
 		Email:       account.Email,
 		DisplayName: account.DisplayName,
 		DriveType:   account.DriveType,
@@ -59,10 +63,10 @@ func degradedNotice(account *accountView, reason string) accountDegradedNotice {
 }
 
 // mergeDegradedNotices merges the reports of one account's failure from several
-// sources into one notice, by accountMergeKey.
+// sources into one notice.
 func mergeDegradedNotices(groups ...[]accountDegradedNotice) []accountDegradedNotice {
 	type degradedKey struct {
-		account string
+		account driveid.CanonicalID
 		reason  string
 	}
 
@@ -70,11 +74,11 @@ func mergeDegradedNotices(groups ...[]accountDegradedNotice) []accountDegradedNo
 
 	for _, group := range groups {
 		for i := range group {
-			if group[i].Email == "" {
+			if group[i].Account.IsZero() {
 				continue
 			}
 
-			key := degradedKey{account: accountMergeKey(group[i].Email, group[i].DriveType), reason: group[i].Reason}
+			key := degradedKey{account: group[i].Account, reason: group[i].Reason}
 
 			if existing, ok := merged[key]; ok {
 				if existing.DisplayName == "" {
@@ -89,16 +93,16 @@ func mergeDegradedNotices(groups ...[]accountDegradedNotice) []accountDegradedNo
 	}
 
 	result := make([]accountDegradedNotice, 0, len(merged))
-	for _, item := range merged {
-		result = append(result, item)
+	for key := range merged {
+		result = append(result, merged[key])
 	}
 
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].Email != result[j].Email {
 			return result[i].Email < result[j].Email
 		}
-		if result[i].DriveType != result[j].DriveType {
-			return result[i].DriveType < result[j].DriveType
+		if result[i].Account != result[j].Account {
+			return result[i].Account.String() < result[j].Account.String()
 		}
 
 		return result[i].Reason < result[j].Reason
@@ -116,7 +120,8 @@ func printAccountDegradedText(w io.Writer, header string, items []accountDegrade
 		return err
 	}
 
-	for _, acct := range items {
+	for i := range items {
+		acct := &items[i]
 		nameLabel := acct.Email
 		if acct.DisplayName != "" {
 			nameLabel = fmt.Sprintf("%s (%s)", acct.DisplayName, acct.Email)

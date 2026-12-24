@@ -20,7 +20,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
@@ -48,7 +47,7 @@ func newPresentedError(message string, err error) error {
 // failed, so main can say "/docs/a.txt was not found on OneDrive" instead of
 // printing the whole wrapped chain. Error() keeps the familiar
 // `<action> "<path>": <cause>` text for --verbose details and logs. The path
-// is a OneDrive path or a shared item's selector (sharedref.Prefix).
+// is a OneDrive path or a shared item's ID (sharedTargetPrefix).
 type remoteOpError struct {
 	action string
 	path   string
@@ -201,7 +200,7 @@ func remoteFailureSubject(err error) (*remoteOpError, string, string) {
 	}
 
 	hint := ""
-	if parent := path.Dir(op.path); parent != op.path && !strings.HasPrefix(op.path, sharedref.Prefix) {
+	if parent := path.Dir(op.path); parent != op.path && !strings.HasPrefix(op.path, sharedTargetPrefix) {
 		hint = " Run 'onedrive-go ls " + parent + "' to see what is there."
 	}
 

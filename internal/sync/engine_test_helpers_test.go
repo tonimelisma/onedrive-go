@@ -64,7 +64,8 @@ var (
 )
 
 const (
-	engineTestEmail = "sync-user@example.com"
+	engineTestAccountID = "enginetestid"
+	engineTestEmail     = "sync-user@example.com"
 )
 
 func testThrottleDriveID() driveid.ID {
@@ -218,9 +219,9 @@ func newTestEngineInDirWith(
 }
 
 // testEngineAccountCanonicalID is the personal account a test engine syncs
-// with, at engineTestEmail.
+// with, whose address is engineTestEmail.
 func testEngineAccountCanonicalID() driveid.CanonicalID {
-	return driveid.MustCanonicalID(driveid.DriveTypePersonal + ":" + engineTestEmail)
+	return driveid.MustCanonicalID(driveid.DriveTypePersonal + ":" + engineTestAccountID)
 }
 
 // seedTestEngineAccount records the test engine's account in the catalog of
@@ -235,7 +236,7 @@ func seedTestEngineAccount(t *testing.T, ctx context.Context, dataDir string, ac
 	require.NoError(t, config.UpdateCatalogForDataDir(ctx, dataDir, func(catalog *config.Catalog) error {
 		record := config.CatalogAccount{
 			CanonicalID: account.String(),
-			Email:       account.Email(),
+			Email:       engineTestEmail,
 			DriveType:   account.DriveType(),
 		}
 		catalog.UpsertAccount(&record)

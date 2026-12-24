@@ -194,7 +194,12 @@ func discoverAccount(
 		}
 	}
 
-	cid, err := driveid.Construct(driveType, user.Email)
+	accountID, err := driveid.AccountID(driveType, user.ID)
+	if err != nil {
+		return driveid.CanonicalID{}, nil, "", driveid.ID{}, fmt.Errorf("naming the account: %w", err)
+	}
+
+	cid, err := driveid.Construct(driveType, accountID)
 	if err != nil {
 		return driveid.CanonicalID{}, nil, "", driveid.ID{}, fmt.Errorf("constructing canonical ID: %w", err)
 	}

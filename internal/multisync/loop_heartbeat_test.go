@@ -57,7 +57,7 @@ func TestLoopHeartbeat_DeclaredStepExtendsTheLimit(t *testing.T) {
 }
 
 func TestRunWatch_BeatsOnEveryIterationAndWhileIdle(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:heartbeat@example.com", "Heartbeat")
+	rd := testStandaloneMount(t, "personal:heartbeat-example-com", "Heartbeat")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
@@ -233,7 +233,7 @@ func requireDeclaredStepWhileBlocked(t *testing.T, orch *Orchestrator, clock *te
 func heartbeatWatch(t *testing.T, logger *slog.Logger, runWatch func(ctx context.Context) error) (*Orchestrator, *OrchestratorConfig, *testClock) {
 	t.Helper()
 
-	rd := testStandaloneMount(t, "personal:heartbeat-step@example.com", "HeartbeatStep")
+	rd := testStandaloneMount(t, "personal:heartbeat-step-example-com", "HeartbeatStep")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn

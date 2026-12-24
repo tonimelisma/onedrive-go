@@ -22,12 +22,12 @@ func testParentMountSpec() *mountSpec {
 	return &mountSpec{
 		parent: &parentMountRuntime{
 			common: mountRuntimeCommon{
-				mountID:             mountID("personal:owner@example.com"),
-				tokenOwnerCanonical: driveid.MustCanonicalID("personal:owner@example.com"),
+				mountID:             mountID("personal:owner-example-com"),
+				tokenOwnerCanonical: driveid.MustCanonicalID("personal:owner-example-com"),
 				remoteDriveID:       driveid.New("parent-drive"),
 				syncRoot:            "/tmp/parent",
 			},
-			canonicalID: driveid.MustCanonicalID("personal:owner@example.com"),
+			canonicalID: driveid.MustCanonicalID("personal:owner-example-com"),
 			driveType:   "personal",
 		},
 	}
@@ -381,7 +381,7 @@ func TestBuildRuntimeWorkFromParentChildWorkSnapshot_StandaloneContentRootRunsBe
 	standalone := &mountSpec{
 		parent: &parentMountRuntime{
 			common: mountRuntimeCommon{
-				mountID:             mountID("shared:owner@example.com:remote-drive:remote-root"),
+				mountID:             mountID("shared:owner-example-com:remote-drive:remote-root"),
 				tokenOwnerCanonical: parent.tokenOwnerCanonical(),
 				remoteDriveID:       driveid.New("remote-drive"),
 				remoteRootItemID:    "remote-root",

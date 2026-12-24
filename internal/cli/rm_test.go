@@ -120,7 +120,7 @@ func TestRunRm_DefaultUsesRecycleBinDelete(t *testing.T) {
 	counts := &rmRequestCounts{}
 	cmd, out := newRmTestCommand(
 		t,
-		driveid.MustCanonicalID("business:user@example.com"),
+		driveid.MustCanonicalID("business:user-example-com"),
 		newRmTestHandler(t, counts),
 	)
 
@@ -137,11 +137,11 @@ func TestRunRm_PermanentUsesPermanentDelete(t *testing.T) {
 	}{
 		{
 			name: "business",
-			cid:  driveid.MustCanonicalID("business:user@example.com"),
+			cid:  driveid.MustCanonicalID("business:user-example-com"),
 		},
 		{
 			name: "personal",
-			cid:  driveid.MustCanonicalID("personal:user@example.com"),
+			cid:  driveid.MustCanonicalID("personal:user-example-com"),
 		},
 	}
 
@@ -165,7 +165,7 @@ func TestRunRm_WaitsForParentVisibilityAfterDelete(t *testing.T) {
 	var exactParentLookups int
 	var parentListingLookups int
 
-	cmd, _ := newRmTestCommand(t, driveid.MustCanonicalID("business:user@example.com"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cmd, _ := newRmTestCommand(t, driveid.MustCanonicalID("business:user-example-com"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == rmNestedResolve:
 			w.Header().Set("Content-Type", "application/json")
@@ -222,7 +222,7 @@ func TestRunRm_ReconcilesTransientDeleteNotFoundAgainstPath(t *testing.T) {
 	counts := &rmRequestCounts{}
 	var resolveCalls int
 
-	cmd, _ := newRmTestCommand(t, driveid.MustCanonicalID("business:user@example.com"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cmd, _ := newRmTestCommand(t, driveid.MustCanonicalID("business:user-example-com"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == rmTestResolvePath && resolveCalls == 0:
 			resolveCalls++
@@ -269,7 +269,7 @@ func TestRunRm_ResolveDeleteTargetFallsBackToParentListing(t *testing.T) {
 	counts := &rmRequestCounts{}
 	var resolveCalls int
 
-	cmd, _ := newRmTestCommand(t, driveid.MustCanonicalID("business:user@example.com"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cmd, _ := newRmTestCommand(t, driveid.MustCanonicalID("business:user-example-com"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == rmTestResolvePath:
 			resolveCalls++
@@ -345,7 +345,7 @@ func TestRunRm_RefusesDriveRootEvenWithRecursive(t *testing.T) {
 	deleteCalls := 0
 	cmd, _ := newRmTestCommand(
 		t,
-		driveid.MustCanonicalID("personal:user@example.com"),
+		driveid.MustCanonicalID("personal:user-example-com"),
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodGet:

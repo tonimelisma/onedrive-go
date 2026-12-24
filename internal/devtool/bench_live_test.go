@@ -398,7 +398,7 @@ func TestCopyBenchCredentials_ErrorsNameNoDrive(t *testing.T) {
 	assert.NotContains(t, err.Error(), unparsable)
 	assert.Contains(t, err.Error(), benchPrimaryDriveEnvVar)
 
-	const drive = "personal:planted-bench@example.com"
+	const drive = "personal:planted-bench-example-com"
 	err = copyBenchCredentials(t.TempDir(), t.TempDir(), drive)
 	require.Error(t, err)
 	require.ErrorIs(t, err, os.ErrNotExist, "the cause is kept")

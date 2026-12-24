@@ -114,7 +114,7 @@ func resumeTestConfig(t *testing.T) (cfgPath, logPath string) {
 	logPath = filepath.Join(dir, "onedrive-go.log")
 	cfgPath = filepath.Join(dir, "config.toml")
 	content := fmt.Sprintf("log_file = %q\n\n", logPath) +
-		`["personal:user@example.com"]` + "\n" +
+		`["personal:user-example-com"]` + "\n" +
 		fmt.Sprintf("sync_dir = %q\n", filepath.Join(dir, "OneDrive"))
 	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
 
@@ -174,7 +174,7 @@ func TestMainWithWriters_ARefusedFinalErrorIsRecordedInTheLogFile(t *testing.T) 
 	logPath := filepath.Join(dir, "onedrive-go.log")
 	cfgPath := filepath.Join(dir, "config.toml")
 	content := fmt.Sprintf("log_file = %q\n\n", logPath) +
-		`["personal:user@example.com"]` + "\n" +
+		`["personal:user-example-com"]` + "\n" +
 		fmt.Sprintf("sync_dir = %q\n", filepath.Join(dir, "OneDrive"))
 	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
 
@@ -199,7 +199,7 @@ func TestRunSyncDaemon_AStartWarningThatCannotBeWrittenIsRecorded(t *testing.T) 
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:watch@example.com")
+	cid := driveid.MustCanonicalID("personal:watch-example-com")
 	syncDir := t.TempDir()
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 	holder := loadSyncTestHolder(t, cfgPath)

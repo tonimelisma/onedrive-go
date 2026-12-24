@@ -100,13 +100,11 @@ func TestRemoveStateDBFiles_AFileThatCannotBeRemovedIsNamedOnce(t *testing.T) {
 
 // SQLite pairs a write-ahead log with a database by file name alone, and the
 // rules for a store's file family rest on what it then does
-// (config.StateDBFamily, MoveStateDBFamily). A log left without its database
+// (config.StateDBFamily). A log left without its database
 // is deleted when a database is created at that name, so a store created
 // where an older delete left sidecars starts empty. A log beside a database
-// that did not write it is replayed into that database, which is why a new
-// account email change clears the sidecars at each target before it is
-// recorded (MoveStateDBs), and why a resumed one keeps the log it already
-// moved. The control shows that the copied log is one SQLite replays when it
+// that did not write it is replayed into that database, which is why a store
+// is deleted with its whole family. The control shows that the copied log is one SQLite replays when it
 // can.
 //
 // Validates: R-2.1.3
@@ -149,29 +147,4 @@ func TestStateDBFamily_SQLitePairsALogWithADatabaseByNameAlone(t *testing.T) {
 		assert.True(t, syncfixture.SqliteHasTable(t, db, syncfixture.StaleMarkerTable))
 		assert.False(t, syncfixture.SqliteHasTable(t, db, "baseline"))
 	})
-}
-
-// A family move cut short after the log moved and before the database did
-// leaves the log at the new name and the database at the old one. The rerun
-// finds no log at the source; it must finish the move with the log it already
-// moved, not delete it as a stranger's: the log holds committed sync state the
-// database does not have yet.
-//
-// Validates: R-3.7.3, R-2.1.3
-func TestMoveStateDBFamily_ResumeAfterSidecarsMovedKeepsTheLog(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	donorPath := walDonor(t, dir)
-	from := filepath.Join(dir, "old.db")
-	to := filepath.Join(dir, "new.db")
-	// What the interrupted move left: the log renamed, the database not yet.
-	syncfixture.CopyStateFile(t, donorPath, from)
-	syncfixture.CopyStateFile(t, donorPath+"-wal", to+"-wal")
-
-	require.NoError(t, MoveStateDBFamily(from, to))
-
-	assert.NoFileExists(t, from)
-	assert.True(t, syncfixture.SqliteHasTable(t, openPlainSQLite(t, to), syncfixture.StaleMarkerTable),
-		"the state committed to the log must survive the resumed move")
 }

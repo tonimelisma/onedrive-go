@@ -439,7 +439,7 @@ func TestSyncConsole_SingleDriveErrorIsLeftToTheReturnedError(t *testing.T) {
 	t.Parallel()
 
 	c, out, errOut := testSyncConsole()
-	loginErr := fmt.Errorf("session error for mount personal:user@example.com: %w", graph.ErrNotLoggedIn)
+	loginErr := fmt.Errorf("session error for mount personal:user-example-com: %w", graph.ErrNotLoggedIn)
 	result := multisync.RunOnceResult{
 		Startup: multisync.StartupSelectionSummary{Results: []multisync.MountStartupResult{{
 			DisplayName: "Personal",
@@ -856,7 +856,7 @@ func syncOutputTestConfig(t *testing.T) string {
 	t.Helper()
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	configBody := fmt.Sprintf("dry_run = true\n\n[\"personal:test@example.com\"]\nsync_dir = %q\n", t.TempDir())
+	configBody := fmt.Sprintf("dry_run = true\n\n[\"personal:test-example-com\"]\nsync_dir = %q\n", t.TempDir())
 	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
 
 	return cfgPath
@@ -933,7 +933,7 @@ func TestRunSyncDaemon_AStdoutThatRefusesALineFailsAWatchThatStopsCleanly(t *tes
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:watch@example.com")
+	cid := driveid.MustCanonicalID("personal:watch-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 	holder := loadSyncTestHolder(t, cfgPath)
 

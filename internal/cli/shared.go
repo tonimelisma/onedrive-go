@@ -70,7 +70,7 @@ func sharedListItemsFromTargets(targets []sharedDiscoveryTarget) []sharedListIte
 			Selector:            targets[i].Selector,
 			Type:                folderOrFile(targets[i].IsFolder),
 			Name:                targets[i].Name,
-			AccountEmail:        targets[i].Account.Email(),
+			AccountEmail:        targets[i].AccountEmail,
 			SharedByName:        targets[i].SharedByName,
 			SharedByEmail:       targets[i].SharedByEmail,
 			OwnerIdentityStatus: targets[i].OwnerIdentityStatus,

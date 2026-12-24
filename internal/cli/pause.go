@@ -24,9 +24,9 @@ Without a duration, the drive stays paused until manually resumed.
 A running sync --watch picks up the change immediately.
 
 Examples:
-  onedrive-go pause --drive personal:user@example.com
-  onedrive-go pause --drive personal:user@example.com 2h
-  onedrive-go pause --drive personal:user@example.com 1d`,
+  onedrive-go pause --drive user@example.com
+  onedrive-go pause --drive user@example.com 2h
+  onedrive-go pause --drive user@example.com 1d`,
 		Annotations: map[string]string{skipConfigAnnotation: skipConfigValue},
 		RunE:        runPause,
 		Args:        cobra.MaximumNArgs(1),

@@ -109,7 +109,7 @@ func TestCLIContextSession_WrapsProviderError(t *testing.T) {
 	cc := &CLIContext{
 		Logger: logger,
 		Cfg: &config.ResolvedDrive{
-			CanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+			CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 			DriveID:     driveid.New("0000000000000001"),
 		},
 		Runtime: provider,
@@ -132,7 +132,7 @@ func TestCLIContextSession_Success(t *testing.T) {
 	cc := &CLIContext{
 		Logger: logger,
 		Cfg: &config.ResolvedDrive{
-			CanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+			CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 			DriveID:     driveid.New("0000000000000001"),
 		},
 		Runtime: provider,
@@ -153,11 +153,10 @@ func TestCLIContextSession_ConfiguredRootItemReachesInteractiveSession(t *testin
 		return staticTokenSource{}, nil
 	}
 
-	ownerCID := driveid.MustCanonicalID("personal:user@example.com")
-	sharedCID := driveid.MustCanonicalID("shared:user@example.com:remote-drive:root-item")
+	seedCatalogAccount(t, driveid.MustCanonicalID("personal:user-example-com"), nil)
+	sharedCID := driveid.MustCanonicalID("shared:user-example-com:remote-drive:root-item")
 	seedCatalogDrive(t, sharedCID, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = "remote-drive"
-		drive.OwnerAccountCanonical = ownerCID.String()
 	})
 
 	cc := &CLIContext{
@@ -186,7 +185,7 @@ func TestCLIContextSession_ConfiguredRootItemReachesInteractiveSession(t *testin
 func TestCLIContextSession_ProbeAndSessionShareOneTokenSource(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("business:user@example.com")
+	cid := driveid.MustCanonicalID("business:user-example-com")
 	configPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), configPath, cid, "~/Business"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
@@ -239,23 +238,23 @@ func TestCLIContextSession_ProbeAndSessionShareOneTokenSource(t *testing.T) {
 	assert.Equal(t, srv.URL, provider.GraphBaseURL, "the command's Graph base URL reaches the runtime")
 }
 
-func TestCLIContextSession_ReconcilesEmailChangeAndReloadsDrive(t *testing.T) {
+// Validates: R-3.7.2, R-6.8.27
+func TestCLIContextSession_ANewAddressLeavesTheDriveAndItsSignInAsTheyAre(t *testing.T) {
 	setTestDriveHome(t)
 
-	oldCID := driveid.MustCanonicalID("business:user@example.com")
-	newCID := driveid.MustCanonicalID("business:renamed@example.com")
+	cid := canonicalIDOfUser(t, driveid.DriveTypeBusiness, snapshotTestUserID123)
 	configPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), configPath, oldCID, "~/Business"))
-	seedCatalogAccount(t, oldCID, func(account *config.CatalogAccount) {
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), configPath, cid, "~/Business"))
+	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
 		account.DisplayName = "Business User"
 		account.PrimaryDriveID = rootTestDrive123
-		account.PrimaryDriveCanonical = oldCID.String()
+		account.PrimaryDriveCanonical = cid.String()
 	})
-	seedCatalogDrive(t, oldCID, func(drive *config.CatalogDrive) {
+	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = rootTestDrive123
 	})
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), filepath.Base(config.DriveTokenPath(cid)))
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/me", r.URL.Path)
@@ -282,7 +281,7 @@ func TestCLIContextSession_ReconcilesEmailChangeAndReloadsDrive(t *testing.T) {
 	cc := &CLIContext{
 		Flags: CLIFlags{
 			ConfigPath: configPath,
-			Drive:      []string{oldCID.String()},
+			Drive:      []string{cid.String()},
 		},
 		Logger:       slog.New(slog.DiscardHandler),
 		StatusWriter: &status,
@@ -290,7 +289,7 @@ func TestCLIContextSession_ReconcilesEmailChangeAndReloadsDrive(t *testing.T) {
 		Env:          config.EnvOverrides{},
 		GraphBaseURL: srv.URL,
 		Cfg: &config.ResolvedDrive{
-			CanonicalID: oldCID,
+			CanonicalID: cid,
 			DriveID:     driveid.New(rootTestDrive123),
 			SyncDir:     "~/Business",
 		},
@@ -301,16 +300,14 @@ func TestCLIContextSession_ReconcilesEmailChangeAndReloadsDrive(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, session)
 
-	assert.Equal(t, newCID, cc.Cfg.CanonicalID)
-	assert.Equal(t, []string{newCID.String()}, cc.Flags.Drive)
-	// The identity probe takes its token source from the runtime too
-	// (R-6.8.27); the rename moves the sign-in file and flushes the cache, so
-	// the drive session loads the renamed file once.
-	assert.Equal(t, []string{config.DriveTokenPath(oldCID), config.DriveTokenPath(newCID)}, tokenPaths)
-	assert.Contains(t, status.String(), "Account email changed from user@example.com to renamed@example.com")
-	_, oldTokenErr := os.Stat(config.DriveTokenPath(oldCID))
-	require.ErrorIs(t, oldTokenErr, os.ErrNotExist)
-	assert.FileExists(t, config.DriveTokenPath(newCID))
+	assert.Equal(t, cid, cc.Cfg.CanonicalID)
+	assert.Equal(t, []string{cid.String()}, cc.Flags.Drive)
+	assert.Equal(t, []string{config.DriveTokenPath(cid)}, tokenPaths,
+		"the identity probe and the drive session share the one sign-in (R-6.8.27)")
+	assert.FileExists(t, config.DriveTokenPath(cid))
+	account, found := loadCatalogAccount(t, cid)
+	require.True(t, found)
+	assert.Equal(t, "renamed@example.com", account.Email)
 }
 
 func TestCLIContextReplaceCommandLogger_ClosesReplacedCloserAndTopLevelCloseClosesActiveCloser(t *testing.T) {
@@ -567,7 +564,7 @@ func TestLoadAndResolve_ValidTOML(t *testing.T) {
 	cfgFile := filepath.Join(tmpDir, "config.toml")
 
 	// Drive sections use top-level TOML keys with canonical IDs (containing ":").
-	tomlContent := `["personal:test@example.com"]
+	tomlContent := `["personal:test-example-com"]
 display_name = "test"
 sync_dir = "` + tmpDir + `/OneDrive"
 `
@@ -583,7 +580,7 @@ sync_dir = "` + tmpDir + `/OneDrive"
 	resolved, err := loadAndResolve(cmd, flags, config.EnvOverrides{}, logger)
 	require.NoError(t, err)
 	assert.NotNil(t, resolved)
-	assert.Equal(t, "personal:test@example.com", resolved.CanonicalID.String())
+	assert.Equal(t, "personal:test-example-com", resolved.CanonicalID.String())
 }
 
 func TestLoadAndResolve_MissingFile_NoDrives_Error(t *testing.T) {
@@ -595,7 +592,7 @@ func TestLoadAndResolve_MissingFile_NoDrives_Error(t *testing.T) {
 	// No config file and no tokens: matchNoDrives returns "no accounts
 	// configured" because no tokens exist on disk.
 	cmd := newRootCmdWithWriters(nil, nil)
-	cmd.SetArgs([]string{"--drive", "personal:zeroconfig@example.com", "--config", cfgPath, "ls"})
+	cmd.SetArgs([]string{"--drive", "personal:zeroconfig-example-com", "--config", cfgPath, "ls"})
 
 	err := cmd.Execute()
 	require.Error(t, err)
@@ -632,7 +629,7 @@ func TestMustCLIContext_Returns(t *testing.T) {
 func TestPersistentPreRunE_ACommandHasOneSessionRuntime(t *testing.T) {
 	setTestDriveHome(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:one-runtime@example.com")
+	cid := driveid.MustCanonicalID("personal:one-runtime-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 
 	cmd := newRootCmdWithWriters(io.Discard, io.Discard)
@@ -705,10 +702,10 @@ func TestLoadAndResolve_AmbiguousDrive(t *testing.T) {
 	cfgFile := filepath.Join(tmpDir, "config.toml")
 
 	// Two drives — no --drive flag → ambiguous.
-	tomlContent := `["personal:alice@example.com"]
+	tomlContent := `["personal:alice-example-com"]
 sync_dir = "` + tmpDir + `/one"
 
-["personal:bob@example.com"]
+["personal:bob-example-com"]
 sync_dir = "` + tmpDir + `/two"
 `
 	err := os.WriteFile(cfgFile, []byte(tomlContent), 0o600)
@@ -984,10 +981,10 @@ func TestSingleDrive_Empty(t *testing.T) {
 }
 
 func TestSingleDrive_One(t *testing.T) {
-	flags := CLIFlags{Drive: []string{"personal:user@example.com"}}
+	flags := CLIFlags{Drive: []string{"personal:user-example-com"}}
 	got, err := flags.SingleDrive()
 	require.NoError(t, err)
-	assert.Equal(t, "personal:user@example.com", got)
+	assert.Equal(t, "personal:user-example-com", got)
 }
 
 func TestSingleDrive_Multiple_ReturnsError(t *testing.T) {

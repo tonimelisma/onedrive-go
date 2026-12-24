@@ -129,7 +129,7 @@ func CheckDriveAllowed(driveVar string, driveID string) error {
 	allowlist := os.Getenv(AllowedTestAccountsEnvVar)
 	switch {
 	case strings.TrimSpace(allowlist) == "":
-		return fmt.Errorf("%s is not set; set it in .env or the environment, e.g. %s=personal:user@outlook.com",
+		return fmt.Errorf("%s is not set; set it in .env or the environment, e.g. %s=personal:4x4liijxfons",
 			AllowedTestAccountsEnvVar, AllowedTestAccountsEnvVar)
 	case driveID == "":
 		return fmt.Errorf("%s is not set", driveVar)

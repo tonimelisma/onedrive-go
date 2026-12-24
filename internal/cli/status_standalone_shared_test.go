@@ -13,7 +13,7 @@ import (
 func sharedFolderCID(t *testing.T) driveid.CanonicalID {
 	t.Helper()
 
-	cid, err := driveid.ConstructShared("alice@example.com", "srcdrive", "srcitem")
+	cid, err := driveid.ConstructShared("alice-example-com", "srcdrive", "srcitem")
 	require.NoError(t, err)
 
 	return cid

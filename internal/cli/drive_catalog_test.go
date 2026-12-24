@@ -31,7 +31,7 @@ func discoveryTestAccounts(count int) []accountView {
 		accounts = append(accounts, accountView{
 			Email:              email,
 			DriveType:          driveid.DriveTypePersonal,
-			AccountCanonicalID: driveid.MustCanonicalID(driveid.DriveTypePersonal + ":" + email),
+			AccountCanonicalID: personalAccountAt(email),
 		})
 	}
 
@@ -104,13 +104,13 @@ func TestDiscoverAvailableDrives_ReadsAtMostTheDiscoveryBoundOfAccountsAtOnce(t 
 // Validates: R-3.3.2
 func TestDiscoverAvailableDrives_ASignInNoticeCountsItsOwnAccountsDatabases(t *testing.T) {
 	setTestDriveHome(t)
-	other := config.DriveStatePath(driveid.MustCanonicalID("business:user0@example.com"))
+	other := config.DriveStatePath(driveid.MustCanonicalID("business:work-user0-example-com"))
 	require.NoError(t, os.MkdirAll(filepath.Dir(other), 0o700))
 	require.NoError(t, os.WriteFile(other, nil, 0o600))
 	logger := slog.New(slog.DiscardHandler)
 	runtime := discoveryTestRuntime(func(string) (graph.TokenSource, error) { return nil, graph.ErrNotLoggedIn })
 
-	account := *testAccountView("personal:user0@example.com")
+	account := *testAccountView("personal:user0-example-com")
 	available, required, _, _ := discoverAvailableDrives(t.Context(), config.DefaultConfig(), []accountView{account},
 		sharePointSiteLimit, logger, newAuthProofRecorder(logger), runtime)
 
@@ -134,7 +134,7 @@ func TestDiscoverAvailableDrives_APanicIsThatAccountsDegradedNotice(t *testing.T
 	accounts := discoveryTestAccounts(discoveryConcurrency + 1)
 	panicking := accounts[1]
 	runtime := discoveryTestRuntime(func(tokenPath string) (graph.TokenSource, error) {
-		if strings.Contains(tokenPath, panicking.Email) {
+		if strings.Contains(tokenPath, panicking.AccountCanonicalID.AccountID()) {
 			panic("token load exploded")
 		}
 

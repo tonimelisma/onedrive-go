@@ -205,14 +205,14 @@ Every command has `--help`. Global flags: `--drive`, `--account`, `--config`,
 ```bash
 onedrive-go drive list                   # configured drives, and drives you could add
 onedrive-go drive search marketing       # find SharePoint sites and libraries
-onedrive-go drive add sharepoint:user@contoso.com:marketing:Documents
+onedrive-go drive add sharepoint:7qk2m5vxj3wd:marketing:Documents
 onedrive-go drive add "Shared Folder"    # a folder shared with you, by name or share link
 ```
 
 Run `login` once per account. With several drives configured, `sync` syncs
-every drive that is not paused, and other commands need `--drive` (a
-canonical ID such as `personal:user@example.com`, a display name, or part of
-one). Shared folders you added to your own OneDrive as shortcuts are synced
+every drive that is not paused, and other commands need `--drive` (the
+account's address, a canonical ID such as `personal:4x4liijxfons` from
+`drive list`, a display name, or part of one). Shared folders you added to your own OneDrive as shortcuts are synced
 automatically with the drive that holds the shortcut.
 
 ## Configuration
@@ -229,7 +229,7 @@ Use `--config` or `ONEDRIVE_GO_CONFIG` to point elsewhere.
 # min_free_space = "1GB"
 # poll_interval = "5m"
 
-["personal:user@example.com"]
+["personal:4x4liijxfons"] # user@example.com
 sync_dir = "~/OneDrive"
 ignore_junk_files = true
 ignored_dirs = ["node_modules"]

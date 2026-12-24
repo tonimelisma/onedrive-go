@@ -23,7 +23,7 @@ const (
 
 func TestCatalogAccountFields_RoundTrip(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:alice@outlook.com")
+	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
 
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = catalogAccountTestUser123
@@ -42,7 +42,7 @@ func TestCatalogAccountFields_RoundTrip(t *testing.T) {
 
 func TestCatalogAccount_NotFound(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:nobody@example.com")
+	cid := driveid.MustCanonicalID("personal:nobody-example-com")
 
 	account, found := loadCatalogAccount(t, cid)
 	assert.False(t, found)
@@ -51,7 +51,7 @@ func TestCatalogAccount_NotFound(t *testing.T) {
 
 func TestCatalogAccount_BusinessFields(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("business:bob@contoso.com")
+	cid := driveid.MustCanonicalID("business:bob-contoso-com")
 
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = "u456"
@@ -67,7 +67,7 @@ func TestCatalogAccount_BusinessFields(t *testing.T) {
 
 func TestCatalogAccount_Overwrites(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:alice@outlook.com")
+	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
 
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = catalogAccountTestOld
@@ -88,7 +88,7 @@ func TestCatalogAccount_Overwrites(t *testing.T) {
 
 func TestCatalogAccount_CreatesDirectory(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:alice@outlook.com")
+	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
 
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = catalogAccountTestUser123
@@ -104,20 +104,20 @@ func TestCatalogAccount_CreatesDirectory(t *testing.T) {
 	assert.Equal(t, catalogAccountTestAlice, account.DisplayName)
 }
 
-func TestAccountCIDForDrive_PersonalReturnsSelf(t *testing.T) {
-	cid := driveid.MustCanonicalID("personal:alice@outlook.com")
-	got := accountCIDForDrive(cid)
+func TestCatalogOwnerOf_PersonalReturnsSelf(t *testing.T) {
+	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
+	got := DefaultCatalog().OwnerOf(cid)
 	assert.Equal(t, cid, got)
 }
 
-func TestAccountCIDForDrive_BusinessReturnsSelf(t *testing.T) {
-	cid := driveid.MustCanonicalID("business:bob@contoso.com")
-	got := accountCIDForDrive(cid)
+func TestCatalogOwnerOf_BusinessReturnsSelf(t *testing.T) {
+	cid := driveid.MustCanonicalID("business:bob-contoso-com")
+	got := DefaultCatalog().OwnerOf(cid)
 	assert.Equal(t, cid, got)
 }
 
-func TestAccountCIDForDrive_SharePointReturnsBusiness(t *testing.T) {
-	cid := driveid.MustCanonicalID("sharepoint:bob@contoso.com:site:lib")
-	got := accountCIDForDrive(cid)
-	assert.Equal(t, "business:bob@contoso.com", got.String())
+func TestCatalogOwnerOf_SharePointReturnsBusiness(t *testing.T) {
+	cid := driveid.MustCanonicalID("sharepoint:bob-contoso-com:site:lib")
+	got := DefaultCatalog().OwnerOf(cid)
+	assert.Equal(t, "business:bob-contoso-com", got.String())
 }

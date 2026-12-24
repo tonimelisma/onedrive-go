@@ -38,6 +38,7 @@ import (
 const (
 	testChildRemoteDriveID = "remote-child-drive"
 	testChildRemoteRootID  = "remote-child-root"
+	testAccountEmail       = "user@example.com"
 )
 
 // --- helpers ---
@@ -54,10 +55,9 @@ func setupXDGIsolation(t *testing.T, cids ...driveid.CanonicalID) {
 	for _, cid := range cids {
 		require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 			catalog.UpsertDrive(&config.CatalogDrive{
-				CanonicalID:           cid.String(),
-				OwnerAccountCanonical: cid.String(),
-				DriveType:             cid.DriveType(),
-				RemoteDriveID:         "test-drive-id",
+				CanonicalID:   cid.String(),
+				DriveType:     cid.DriveType(),
+				RemoteDriveID: "test-drive-id",
 			})
 			return nil
 		}))
@@ -196,13 +196,9 @@ func testStandaloneMountsFromConfig(cfg *config.Config) (StandaloneMountSelectio
 
 		displayName := drive.DisplayName
 		if displayName == "" {
-			displayName = config.DefaultDisplayName(cid)
+			displayName = config.DefaultDisplayName(cid, catalog.AccountLabel(cid))
 		}
 
-		accountEmail := tokenOwner.Email()
-		if accountEmail == "" {
-			accountEmail = cid.Email()
-		}
 		minFreeSpace, err := config.ParseSize(cfg.MinFreeSpace)
 		if err != nil {
 			return StandaloneMountSelection{}, fmt.Errorf("parse min_free_space for %s: %w", cid, err)
@@ -217,7 +213,7 @@ func testStandaloneMountsFromConfig(cfg *config.Config) (StandaloneMountSelectio
 			RemoteDriveID:          remoteDriveID,
 			RemoteRootItemID:       cid.SourceItemID(),
 			TokenOwnerCanonical:    tokenOwner,
-			AccountEmail:           accountEmail,
+			AccountEmail:           testAccountEmail,
 			Paused:                 drive.IsPaused(time.Now()),
 			EnableWebsocket:        cfg.Websocket,
 			RemoteRootDeltaCapable: config.RemoteRootDeltaCapableForTokenOwner(tokenOwner),
@@ -378,7 +374,16 @@ func TestControlSocketServer_PermissionsStaleCleanupAndRuntimeDirRemoval(t *test
 func testUnnamedMount(t *testing.T, cidStr string) StandaloneMountConfig {
 	t.Helper()
 
-	return testStandaloneMount(t, cidStr, config.DefaultDisplayName(driveid.MustCanonicalID(cidStr)))
+	return testStandaloneMount(t, cidStr, defaultDisplayNameForTest(t, driveid.MustCanonicalID(cidStr)))
+}
+
+func defaultDisplayNameForTest(t *testing.T, cid driveid.CanonicalID) string {
+	t.Helper()
+
+	catalog, err := config.LoadCatalog()
+	require.NoError(t, err)
+
+	return config.DefaultDisplayName(cid, catalog.AccountLabel(cid))
 }
 
 func testStandaloneMount(t *testing.T, cidStr, displayName string) StandaloneMountConfig {
@@ -388,11 +393,6 @@ func testStandaloneMount(t *testing.T, cidStr, displayName string) StandaloneMou
 	tokenOwner, err := config.TokenAccountCanonicalID(cid)
 	require.NoError(t, err)
 
-	accountEmail := cid.Email()
-	if accountEmail == "" {
-		accountEmail = tokenOwner.Email()
-	}
-
 	return StandaloneMountConfig{
 		CanonicalID:            cid,
 		DisplayName:            displayName,
@@ -400,7 +400,7 @@ func testStandaloneMount(t *testing.T, cidStr, displayName string) StandaloneMou
 		StatePath:              config.DriveStatePath(cid),
 		RemoteDriveID:          driveid.New("test-drive-id"),
 		TokenOwnerCanonical:    tokenOwner,
-		AccountEmail:           accountEmail,
+		AccountEmail:           testAccountEmail,
 		RemoteRootDeltaCapable: config.RemoteRootDeltaCapableForTokenOwner(tokenOwner),
 		// Matches the config default (ignore_junk_files on), so a reload of
 		// an unchanged config does not read as a filter change.
@@ -494,7 +494,7 @@ func TestBuildRuntimeMountSet_DoesNotInspectParentShortcutAliasRoot(t *testing.T
 	xdgHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", xdgHome)
 
-	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 	parent.RemoteDriveID = driveid.ID{}
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-a", "Shortcuts/A")
 	childID := child.ChildMountID
@@ -531,7 +531,7 @@ func TestRunOnce_ZeroMounts(t *testing.T) {
 
 // Validates: R-2.4
 func TestRunOnce_OneMount_Success(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:test@example.com", "Test")
+	rd := testStandaloneMount(t, "personal:test-example-com", "Test")
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
@@ -595,8 +595,8 @@ func occupyControlSocket(t *testing.T, path string) (release func()) {
 
 // Validates: R-2.4
 func TestRunOnce_TwoMounts_OneFailsOneSucceeds(t *testing.T) {
-	rd1 := testStandaloneMount(t, "personal:fail@example.com", "Failing")
-	rd2 := testStandaloneMount(t, "personal:ok@example.com", "Working")
+	rd1 := testStandaloneMount(t, "personal:fail-example-com", "Failing")
+	rd2 := testStandaloneMount(t, "personal:ok-example-com", "Working")
 	cfg := testOrchestratorConfig(t, rd1, rd2)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
@@ -641,7 +641,7 @@ func TestRunOnce_TwoMounts_OneFailsOneSucceeds(t *testing.T) {
 func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSuccess(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:final-drain@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:final-drain-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-drain", "Shortcuts/Docs")
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 	childID := child.ChildMountID
@@ -788,7 +788,7 @@ func TestBuildEngineWork_FinalDrainChildPreservesDryRunOption(t *testing.T) {
 func TestRunOnce_FinalDrainChildFailureKeepsProjectionReserved(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:final-drain-fail@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:final-drain-fail-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-drain", "Shortcuts/Docs")
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 	childID := child.ChildMountID
@@ -835,7 +835,7 @@ func TestRunOnce_FinalDrainChildFailureKeepsProjectionReserved(t *testing.T) {
 func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:manual-discard@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:manual-discard-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-discard", "Shortcuts/Docs")
 	child.Engine.LocalRoot = filepath.Join(parent.SyncRoot, "Shortcuts", "Docs")
 
@@ -879,7 +879,7 @@ func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testin
 func TestRunOnce_DropsStaleChildSkipAfterParentPublishesRunnableChild(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:stale-child-skip@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:stale-child-skip-example-com", "Parent")
 	runnableChild := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-stale", "Shortcuts/Docs")
 	childID := runnableChild.ChildMountID
 
@@ -931,7 +931,7 @@ func TestRunOnce_DropsStaleChildSkipAfterParentPublishesRunnableChild(t *testing
 func TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:intermediate-child-skip@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:intermediate-child-skip-example-com", "Parent")
 	runnableChild := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-final", "Shortcuts/Docs")
 	childID := runnableChild.ChildMountID
 
@@ -977,7 +977,7 @@ func TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip(t *testing.T) 
 
 // Validates: R-2.4
 func TestRunOnce_InitialStartupFailureDoesNotBlockRunnableMount(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:healthy@example.com", "Healthy")
+	rd := testStandaloneMount(t, "personal:healthy-example-com", "Healthy")
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.InitialStartupResults = []MountStartupResult{{
@@ -1006,8 +1006,8 @@ func TestRunOnce_InitialStartupFailureDoesNotBlockRunnableMount(t *testing.T) {
 
 // Validates: R-2.4, R-6.8
 func TestRunOnce_PanicRecovery(t *testing.T) {
-	rd1 := testStandaloneMount(t, "personal:panic@example.com", "Panicking")
-	rd2 := testStandaloneMount(t, "personal:stable@example.com", "Stable")
+	rd1 := testStandaloneMount(t, "personal:panic-example-com", "Panicking")
+	rd2 := testStandaloneMount(t, "personal:stable-example-com", "Stable")
 	cfg := testOrchestratorConfig(t, rd1, rd2)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
@@ -1047,7 +1047,7 @@ func TestRunOnce_PanicRecovery(t *testing.T) {
 
 // Validates: R-2.8.5
 func TestPrepareMountWork_ThreadsWebsocketConfig(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:websocket@example.com", "Websocket")
+	rd := testStandaloneMount(t, "personal:websocket-example-com", "Websocket")
 	rd.EnableWebsocket = true
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
@@ -1085,7 +1085,7 @@ func TestPrepareMountWork_ThreadsWebsocketConfig(t *testing.T) {
 
 // Validates: R-2.8.5
 func TestStartWatchRunner_ThreadsWebsocketConfig(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:watch-websocket@example.com", "WatchWebsocket")
+	rd := testStandaloneMount(t, "personal:watch-websocket-example-com", "WatchWebsocket")
 	rd.EnableWebsocket = true
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
@@ -1120,7 +1120,7 @@ func TestStartWatchRunner_ThreadsWebsocketConfig(t *testing.T) {
 	assert.NotNil(t, captured.Session)
 	assert.NotNil(t, captured.Session.Meta)
 	assert.Equal(t, rd.RemoteRootItemID, captured.Mount.remoteRootItemID())
-	assert.Equal(t, rd.CanonicalID.Email(), captured.Mount.accountEmail())
+	assert.Equal(t, testAccountEmail, captured.Mount.accountEmail())
 
 	synctest.ReceiveWithin(t, started, "the watch runner to start")
 
@@ -1130,14 +1130,13 @@ func TestStartWatchRunner_ThreadsWebsocketConfig(t *testing.T) {
 }
 
 // A watch runner starts no engine for an account the catalog no longer
-// holds: after another command changed the account's email (or logged it
-// out), the mount still carries the old ID until the watch reloads, and an
-// engine started under it would open a fresh store under the old name. A
-// catalog that cannot be read starts nothing either.
+// holds: after another command signed it out, the mount stays until the watch
+// reloads, and an engine started for it would open a store the sign-out may
+// just have deleted. A catalog that cannot be read starts nothing either.
 //
-// Validates: R-3.7.3, R-3.7.5
+// Validates: R-3.7.5
 func TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:watch-renamed@example.com", "Renamed")
+	rd := testStandaloneMount(t, "personal:watch-signed-out-example-com", "Signed out")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{rd})
 	require.NoError(t, err)
@@ -1149,7 +1148,7 @@ func TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds(t *testi
 	}{
 		{
 			name: "not in the catalog", answer: func(driveid.CanonicalID) (bool, error) { return false, nil },
-			wantErr: "no longer signed in under this name",
+			wantErr: "its account is no longer signed in",
 		},
 		{name: "catalog unreadable", answer: func(driveid.CanonicalID) (bool, error) {
 			return false, errors.New("catalog damaged")
@@ -1184,7 +1183,7 @@ func TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds(t *testi
 func TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:watch-final-drain@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:watch-final-drain-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-drain", "Shortcuts/Docs")
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 	childID := child.ChildMountID
@@ -1250,7 +1249,7 @@ func TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile(t *testin
 func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:watch-final-drain-error@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:watch-final-drain-error-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-drain", "Shortcuts/Docs")
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 	childID := child.ChildMountID
@@ -1315,7 +1314,7 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 func TestHandleFinalDrainWatchRunnerEvent_SaysNothingOfADrainStillRunning(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:watch-two-drains@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:watch-two-drains-example-com", "Parent")
 	parentID := mountID(parent.CanonicalID.String())
 	ended := testChildRecord(t, parentID, "binding-ended", "Shortcuts/Ended")
 	ended.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
@@ -1350,7 +1349,7 @@ func TestHandleFinalDrainWatchRunnerEvent_SaysNothingOfADrainStillRunning(t *tes
 
 // Validates: R-2.4
 func TestRunOnce_ContextCanceled(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:cancel@example.com", "Cancel")
+	rd := testStandaloneMount(t, "personal:cancel-example-com", "Cancel")
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
@@ -1369,7 +1368,7 @@ func TestRunOnce_ContextCanceled(t *testing.T) {
 
 // Validates: R-2.4
 func TestRunOnce_EngineFactoryError(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:factory-err@example.com", "FactoryErr")
+	rd := testStandaloneMount(t, "personal:factory-err-example-com", "FactoryErr")
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
@@ -1387,8 +1386,8 @@ func TestRunOnce_EngineFactoryError(t *testing.T) {
 
 // Validates: R-6.10.7
 func TestRunOnce_EngineFactoryError_IsolatesAffectedMount(t *testing.T) {
-	rd1 := testStandaloneMount(t, "personal:storefail@example.com", "StoreFail")
-	rd2 := testStandaloneMount(t, "personal:healthy@example.com", "Healthy")
+	rd1 := testStandaloneMount(t, "personal:storefail-example-com", "StoreFail")
+	rd2 := testStandaloneMount(t, "personal:healthy-example-com", "Healthy")
 	cfg := testOrchestratorConfig(t, rd1, rd2)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
@@ -1433,7 +1432,7 @@ func TestRunOnce_EngineFactoryError_IsolatesAffectedMount(t *testing.T) {
 
 // Validates: R-2.4
 func TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:bootstrap@example.com", "Bootstrap")
+	parent := testStandaloneMount(t, "personal:bootstrap-example-com", "Bootstrap")
 	setupXDGIsolation(t, parent.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, parent)
@@ -1499,8 +1498,8 @@ func TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *testi
 
 // Validates: R-2.4.8
 func TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents(t *testing.T) {
-	parentA := testStandaloneMount(t, "personal:parent-a@example.com", "ParentA")
-	parentB := testStandaloneMount(t, "personal:parent-b@example.com", "ParentB")
+	parentA := testStandaloneMount(t, "personal:parent-a-example-com", "ParentA")
+	parentB := testStandaloneMount(t, "personal:parent-b-example-com", "ParentB")
 	setupXDGIsolation(t, parentA.CanonicalID, parentB.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, parentA, parentB)
@@ -1565,7 +1564,7 @@ func TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents(t *testing.T)
 
 // Validates: R-2.4.8
 func TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:parent-publishing@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:parent-publishing-example-com", "Parent")
 	setupXDGIsolation(t, parent.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, parent)
@@ -1627,7 +1626,7 @@ func TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint(t *testing.T
 
 // Validates: R-2.4.8
 func TestRunOnce_EmptySnapshotDoesNotConsumeOneShotChildStart(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:empty-then-child@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:empty-then-child-example-com", "Parent")
 	setupXDGIsolation(t, parent.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, parent)
@@ -1683,7 +1682,7 @@ func TestRunOnce_EmptySnapshotDoesNotConsumeOneShotChildStart(t *testing.T) {
 func TestRunOnce_DelaysFinalDrainAckUntilPublishingParentSafePoint(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:final-drain-safe-point@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:final-drain-safe-point-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-drain-safe", "Shortcuts/Docs")
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 	childID := child.ChildMountID
@@ -1756,7 +1755,7 @@ func TestRunOnce_DelaysFinalDrainAckUntilPublishingParentSafePoint(t *testing.T)
 func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:cancel-before-safe-point@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:cancel-before-safe-point-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-cancel", "Shortcuts/Docs")
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 	childID := child.ChildMountID
@@ -1818,7 +1817,7 @@ func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.
 
 // Validates: R-2.4
 func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:watch-bootstrap@example.com", "WatchBootstrap")
+	parent := testStandaloneMount(t, "personal:watch-bootstrap-example-com", "WatchBootstrap")
 	cfgPath := writeTestConfig(t, parent.CanonicalID)
 	setupXDGIsolation(t, parent.CanonicalID)
 
@@ -1881,7 +1880,7 @@ func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *test
 
 // Validates: R-2.4
 func TestRunWatch_ReconcilesChildRunnersFromLiveParentSnapshot(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:watch-live-pub@example.com", "WatchLivePub")
+	parent := testStandaloneMount(t, "personal:watch-live-pub-example-com", "WatchLivePub")
 	cfgPath := writeTestConfig(t, parent.CanonicalID)
 	setupXDGIsolation(t, parent.CanonicalID)
 
@@ -2038,8 +2037,8 @@ func shortcutSnapshot(
 
 // Validates: R-2.4
 func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
-	firstParent := testStandaloneMount(t, "personal:watch-scope-a@example.com", "ScopeA")
-	secondParent := testStandaloneMount(t, "personal:watch-scope-b@example.com", "ScopeB")
+	firstParent := testStandaloneMount(t, "personal:watch-scope-a-example-com", "ScopeA")
+	secondParent := testStandaloneMount(t, "personal:watch-scope-b-example-com", "ScopeB")
 	setupXDGIsolation(t, firstParent.CanonicalID, secondParent.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, firstParent, secondParent)
@@ -2132,7 +2131,7 @@ func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
 
 // Validates: R-2.4
 func TestHandleWatchRunnerEvent_IgnoresStaleParentSnapshotEvents(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:watch-stale-event@example.com", "WatchStaleEvent")
+	parent := testStandaloneMount(t, "personal:watch-stale-event-example-com", "WatchStaleEvent")
 	setupXDGIsolation(t, parent.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, parent)
@@ -2226,7 +2225,7 @@ func TestHandleWatchRunnerEvent_IgnoresStaleParentSnapshotEvents(t *testing.T) {
 
 // Validates: R-2.4
 func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:watch-replace@example.com", "WatchReplace")
+	parent := testStandaloneMount(t, "personal:watch-replace-example-com", "WatchReplace")
 	setupXDGIsolation(t, parent.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, parent)
@@ -2305,7 +2304,7 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 
 // Validates: R-2.4.8
 func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:watch-parent-restart@example.com", "WatchRestart")
+	parent := testStandaloneMount(t, "personal:watch-parent-restart-example-com", "WatchRestart")
 	setupXDGIsolation(t, parent.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, parent)
@@ -2399,7 +2398,7 @@ func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t 
 
 // Validates: R-2.4
 func TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:parent-exit@example.com", "ParentExit")
+	parent := testStandaloneMount(t, "personal:parent-exit-example-com", "ParentExit")
 	setupXDGIsolation(t, parent.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, parent)
@@ -2497,7 +2496,7 @@ func TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot(
 
 // Validates: R-2.4
 func TestRunOnce_TokenError_ReportsPerMount(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:notoken@example.com", "NoToken")
+	rd := testStandaloneMount(t, "personal:notoken-example-com", "NoToken")
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
 		return nil, errors.New("token file not found")
@@ -2516,7 +2515,7 @@ func TestRunOnce_TokenError_ReportsPerMount(t *testing.T) {
 
 // Validates: R-2.4
 func TestRunOnce_ZeroDriveID_ReportsError(t *testing.T) {
-	cid := testCanonicalID(t, "personal:zero-id@example.com")
+	cid := testCanonicalID(t, "personal:zero-id-example-com")
 
 	tokenOwner, err := config.TokenAccountCanonicalID(cid)
 	require.NoError(t, err)
@@ -2526,7 +2525,7 @@ func TestRunOnce_ZeroDriveID_ReportsError(t *testing.T) {
 		SyncRoot:            t.TempDir(),
 		StatePath:           config.DriveStatePath(cid),
 		TokenOwnerCanonical: tokenOwner,
-		AccountEmail:        cid.Email(),
+		AccountEmail:        testAccountEmail,
 		// RemoteDriveID intentionally zero — should produce an error, not trigger discovery.
 	}
 	require.True(t, rd.RemoteDriveID.IsZero())
@@ -2542,12 +2541,12 @@ func TestRunOnce_ZeroDriveID_ReportsError(t *testing.T) {
 	require.Error(t, result.Startup.SkippedResults()[0].Err)
 	var unknown *driveops.UnknownDriveError
 	require.ErrorAs(t, result.Startup.SkippedResults()[0].Err, &unknown)
-	assert.Equal(t, cid.Email(), unknown.AccountEmail)
+	assert.Equal(t, testAccountEmail, unknown.AccountEmail)
 }
 
 // Validates: R-2.9.1
 func TestRunOnce_ControlSocketBlocksWatchOwner(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:owner-lock@example.com", "OwnerLock")
+	rd := testStandaloneMount(t, "personal:owner-lock-example-com", "OwnerLock")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -2595,7 +2594,7 @@ func TestRunOnce_ControlSocketBlocksWatchOwner(t *testing.T) {
 func TestRunOnce_BindsControlSocketBeforeEngineStartup(t *testing.T) {
 	for name, opts := range map[string]syncengine.RunOptions{"a pass": {}, "a dry run": {DryRun: true}} {
 		t.Run(name, func(t *testing.T) {
-			rd := testStandaloneMount(t, "personal:owner-lock-first@example.com", "OwnerLockFirst")
+			rd := testStandaloneMount(t, "personal:owner-lock-first-example-com", "OwnerLockFirst")
 			setupXDGIsolation(t, rd.CanonicalID)
 
 			cfg := testOrchestratorConfig(t, rd)
@@ -2624,7 +2623,7 @@ func TestRunOnce_BindsControlSocketBeforeEngineStartup(t *testing.T) {
 
 // Validates: R-2.9.1
 func TestRunWatch_BindsControlSocketBeforeEngineStartup(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:watch-owner-lock-first@example.com", "WatchOwnerLockFirst")
+	rd := testStandaloneMount(t, "personal:watch-owner-lock-first-example-com", "WatchOwnerLockFirst")
 	setupXDGIsolation(t, rd.CanonicalID)
 
 	socketPath := filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -2747,7 +2746,7 @@ func (h mockShortcutChildAckHandle) AcknowledgeChildArtifactsPurged(
 
 // Validates: R-2.4
 func TestOrchestrator_RunWatch_SingleMount(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:watch1@example.com", "Watch1")
+	rd := testStandaloneMount(t, "personal:watch1-example-com", "Watch1")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
@@ -2776,8 +2775,8 @@ func TestOrchestrator_RunWatch_SingleMount(t *testing.T) {
 
 // Validates: R-2.4
 func TestOrchestrator_RunWatch_MultiMount(t *testing.T) {
-	rd1 := testStandaloneMount(t, "personal:multi1@example.com", "Multi1")
-	rd2 := testStandaloneMount(t, "personal:multi2@example.com", "Multi2")
+	rd1 := testStandaloneMount(t, "personal:multi1-example-com", "Multi1")
+	rd2 := testStandaloneMount(t, "personal:multi2-example-com", "Multi2")
 	cfgPath := writeTestConfig(t, rd1.CanonicalID, rd2.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd1, rd2)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
@@ -2807,8 +2806,8 @@ func TestOrchestrator_RunWatch_MultiMount(t *testing.T) {
 }
 
 func TestOrchestrator_RunWatch_SkipsIncompatibleStoreMountWhenAnotherMountStarts(t *testing.T) {
-	rd1 := testStandaloneMount(t, "personal:healthy@example.com", "Healthy")
-	rd2 := testStandaloneMount(t, "personal:reset@example.com", "Reset")
+	rd1 := testStandaloneMount(t, "personal:healthy-example-com", "Healthy")
+	rd2 := testStandaloneMount(t, "personal:reset-example-com", "Reset")
 	cfgPath := writeTestConfig(t, rd1.CanonicalID, rd2.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd1, rd2)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
@@ -2848,7 +2847,7 @@ func TestOrchestrator_RunWatch_SkipsIncompatibleStoreMountWhenAnotherMountStarts
 }
 
 func TestOrchestrator_RunWatch_ReturnsStartupFailureWhenNoMountStarts(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:reset@example.com", "Reset")
+	rd := testStandaloneMount(t, "personal:reset-example-com", "Reset")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
@@ -2875,7 +2874,7 @@ func TestOrchestrator_RunWatch_ReturnsStartupFailureWhenNoMountStarts(t *testing
 // the paused state as ready, idle, and start the drive when a reload finds
 // it resumed.
 func TestOrchestrator_RunWatch_IdlesWhenAllMountsPausedUntilOneIsResumed(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:paused@example.com", "Paused")
+	rd := testStandaloneMount(t, "personal:paused-example-com", "Paused")
 	rd.Paused = true
 	// XDG isolation so the reload's mount compilation finds the catalog
 	// drive identity.
@@ -2923,7 +2922,7 @@ func TestOrchestrator_RunWatch_IdlesWhenAllMountsPausedUntilOneIsResumed(t *test
 
 // Validates: R-2.9.1
 func TestOrchestrator_RunWatch_ClosesControlSocketWhenStartupValidationFails(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:reset-close@example.com", "ResetClose")
+	rd := testStandaloneMount(t, "personal:reset-close-example-com", "ResetClose")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -2941,7 +2940,7 @@ func TestOrchestrator_RunWatch_ClosesControlSocketWhenStartupValidationFails(t *
 
 // Validates: R-2.9.1, R-2.9.2
 func TestOrchestrator_ControlSocket_StatusAndStop(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:control@example.com", "Control")
+	rd := testStandaloneMount(t, "personal:control-example-com", "Control")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -2991,7 +2990,7 @@ func TestOrchestrator_ControlSocket_StatusAndStop(t *testing.T) {
 func TestOrchestrator_ControlStatus_AWatchWithEveryDrivePausedHoldsNone(t *testing.T) {
 	t.Parallel()
 
-	mount := testStandaloneMount(t, "personal:paused@example.com", "Paused")
+	mount := testStandaloneMount(t, "personal:paused-example-com", "Paused")
 	orch := NewOrchestrator(testOrchestratorConfigWithPath(t, "", mount))
 
 	assert.Equal(t, []string{mount.CanonicalID.String()}, orch.controlStatus(synccontrol.OwnerModeWatch).Mounts,
@@ -3031,7 +3030,7 @@ func postControlConfirmDeletes(t *testing.T, socketPath string, body string) (in
 //
 // Validates: R-6.2.17, R-2.9.2, R-2.9.3
 func TestOrchestrator_ControlSocket_ConfirmDeletesReachesTheDrivesEngine(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:confirm@example.com", "Confirm")
+	rd := testStandaloneMount(t, "personal:confirm-example-com", "Confirm")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -3078,7 +3077,7 @@ func TestOrchestrator_ControlSocket_ConfirmDeletesReachesTheDrivesEngine(t *test
 	assert.Contains(t, answer.Message, "214 were shown, 215 are held now")
 
 	status, answer = postControlConfirmDeletes(t, cfg.ControlSocketPath,
-		`{"drive":"personal:other@example.com","count":215,"token":"3fa9c1d2e4b5a6f7"}`)
+		`{"drive":"personal:other-example-com","count":215,"token":"3fa9c1d2e4b5a6f7"}`)
 	assert.Equal(t, http.StatusNotFound, status)
 	assert.Equal(t, synccontrol.ErrorUnknownDrive, answer.Code)
 
@@ -3102,7 +3101,7 @@ func TestOrchestrator_ControlSocket_ConfirmDeletesReachesTheDrivesEngine(t *test
 // reload or query it. The watch ends with the error instead, so the CLI
 // exits 1 and a service manager restarts it.
 func TestRunWatch_ControlServerExitEndsTheWatch(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:control-exit@example.com", "ControlExit")
+	rd := testStandaloneMount(t, "personal:control-exit-example-com", "ControlExit")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -3144,7 +3143,7 @@ func TestRunWatch_ControlServerExitEndsTheWatch(t *testing.T) {
 
 // Validates: R-2.9.1
 func TestOrchestrator_OneShotControlSocket_StatusAndRejectsNonStatus(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:oneshot@example.com", "OneShot")
+	rd := testStandaloneMount(t, "personal:oneshot-example-com", "OneShot")
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	orch := NewOrchestrator(cfg)
@@ -3181,8 +3180,8 @@ func TestOrchestrator_OneShotControlSocket_StatusAndRejectsNonStatus(t *testing.
 
 // Validates: R-2.4
 func TestOrchestrator_Reload_AddDrive(t *testing.T) {
-	rd1 := testStandaloneMount(t, "personal:existing@example.com", "Existing")
-	rd2CID := driveid.MustCanonicalID("personal:added@example.com")
+	rd1 := testStandaloneMount(t, "personal:existing-example-com", "Existing")
+	rd2CID := driveid.MustCanonicalID("personal:added-example-com")
 
 	// XDG isolation so reload mount compilation finds catalog drive identity.
 	setupXDGIsolation(t, rd1.CanonicalID, rd2CID)
@@ -3227,8 +3226,8 @@ func TestOrchestrator_Reload_AddDrive(t *testing.T) {
 
 // Validates: R-2.4.1, R-2.4.2
 func TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount(t *testing.T) {
-	rd1 := testUnnamedMount(t, "personal:filter-reload-a@example.com")
-	rd2 := testUnnamedMount(t, "personal:filter-reload-b@example.com")
+	rd1 := testUnnamedMount(t, "personal:filter-reload-a-example-com")
+	rd2 := testUnnamedMount(t, "personal:filter-reload-b-example-com")
 	setupXDGIsolation(t, rd1.CanonicalID, rd2.CanonicalID)
 
 	cfgPath := writeTestConfig(t, rd1.CanonicalID, rd2.CanonicalID)
@@ -3294,8 +3293,8 @@ func TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount(t *tes
 
 // Validates: R-2.4
 func TestOrchestrator_Reload_RemoveMount(t *testing.T) {
-	rd1 := testStandaloneMount(t, "personal:keep@example.com", "Keep")
-	rd2 := testStandaloneMount(t, "personal:remove@example.com", "Remove")
+	rd1 := testStandaloneMount(t, "personal:keep-example-com", "Keep")
+	rd2 := testStandaloneMount(t, "personal:remove-example-com", "Remove")
 	cfgPath := writeTestConfig(t, rd1.CanonicalID, rd2.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd1, rd2)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -3338,7 +3337,7 @@ func TestOrchestrator_Reload_RemoveMount(t *testing.T) {
 
 // Validates: R-2.4
 func TestOrchestrator_Reload_PausedMount(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:pausetest@example.com", "PauseTest")
+	rd := testStandaloneMount(t, "personal:pausetest-example-com", "PauseTest")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -3381,7 +3380,7 @@ func TestOrchestrator_Reload_PausedMount(t *testing.T) {
 
 // Validates: R-2.4, R-2.9.3
 func TestOrchestrator_Reload_InvalidConfig(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:invalidcfg@example.com", "InvalidCfg")
+	rd := testStandaloneMount(t, "personal:invalidcfg-example-com", "InvalidCfg")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -3430,7 +3429,7 @@ func TestOrchestrator_Reload_InvalidConfig(t *testing.T) {
 
 // Validates: R-2.4
 func TestOrchestrator_Reload_EmitsMountLocalCompilationFailures(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:reload-healthy@example.com", "ReloadHealthy")
+	rd := testStandaloneMount(t, "personal:reload-healthy-example-com", "ReloadHealthy")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -3490,7 +3489,7 @@ func TestOrchestrator_Reload_EmitsMountLocalCompilationFailures(t *testing.T) {
 
 // Validates: R-2.4
 func TestOrchestrator_Reload_TimedPauseExpiry(t *testing.T) {
-	rd := testUnnamedMount(t, "personal:timedpause@example.com")
+	rd := testUnnamedMount(t, "personal:timedpause-example-com")
 
 	// XDG isolation — defensive, so reload mount compilation can find metadata
 	// if needed.
@@ -3622,7 +3621,7 @@ func writeTestConfigMulti(t *testing.T, cfgPath string, cid1 driveid.CanonicalID
 // own and the setup failure; it is still one selected drive, so a sentence
 // that counts what the user selected says one drive.
 func TestRunOnce_DriveWhoseSharedFoldersCannotBeSetUpIsOneSelectedDrive(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:setup-failure@example.com", "SetupFailure")
+	parent := testStandaloneMount(t, "personal:setup-failure-example-com", "SetupFailure")
 	setupXDGIsolation(t, parent.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, parent)

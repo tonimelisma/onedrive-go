@@ -87,13 +87,9 @@ func validateConfiguredDrivesInCatalog(cfgPath string, cfg *Config, stored *Cata
 
 func validateCatalogDriveOwners(stored *Catalog) error {
 	for _, key := range stored.SortedDriveKeys() {
-		drive := stored.Drives[key]
-		ownerCID, hasOwner := drive.Owner()
-		if !hasOwner {
-			return fmt.Errorf("catalog invariant: drive %s has no owning account", drive.CanonicalID)
-		}
-		if _, found := stored.AccountByCanonicalID(ownerCID); !found {
-			return fmt.Errorf("catalog invariant: drive %s owner %s is missing from the catalog", drive.CanonicalID, ownerCID)
+		cid, hasID := parseCatalogID(key)
+		if _, found := stored.AccountByCanonicalID(stored.OwnerOf(cid)); !hasID || !found {
+			return fmt.Errorf("catalog invariant: the account of drive %s is missing from the catalog", key)
 		}
 	}
 
@@ -107,17 +103,12 @@ func validatePrimaryDriveOwnership(stored *Catalog) error {
 		if !hasPrimary {
 			continue
 		}
-		drive, found := stored.DriveByCanonicalID(primaryCID)
-		if !found {
+		if _, found := stored.DriveByCanonicalID(primaryCID); !found {
 			return fmt.Errorf("catalog invariant: account %s primary drive %s is missing from the catalog", account.CanonicalID, primaryCID)
 		}
-		if drive.OwnerAccountCanonical != account.CanonicalID {
-			return fmt.Errorf(
-				"catalog invariant: account %s primary drive %s is owned by %s",
-				account.CanonicalID,
-				primaryCID,
-				drive.OwnerAccountCanonical,
-			)
+		if stored.OwnerOf(primaryCID).String() != account.CanonicalID {
+			return fmt.Errorf("catalog invariant: account %s primary drive %s is another account's",
+				account.CanonicalID, primaryCID)
 		}
 	}
 
@@ -126,11 +117,6 @@ func validatePrimaryDriveOwnership(stored *Catalog) error {
 
 // MarkAccountAuthRequired records that the account must sign in again, for
 // the reason given. An account the catalog does not know is left alone.
-//
-// The account is named by its canonical ID, never its email: a personal and a
-// work or school account can share an address, and the requirement belongs to
-// the one whose sign-in was refused. The same holds for every reader and
-// clear of it.
 func MarkAccountAuthRequired(ctx context.Context, dataDir string, account driveid.CanonicalID, reason authstate.Reason) error {
 	if account.IsZero() {
 		return nil

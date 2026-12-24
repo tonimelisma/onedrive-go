@@ -335,7 +335,7 @@ able to scan this table and place every top-level code area.
 | `internal/multisync` | Multi-mount sync control plane and watch reload | You are changing `sync` orchestration across mounts |
 | `internal/perf` | Production-visible perf sessions, counters, live snapshots, and capture bundles | You are changing performance instrumentation or capture behavior |
 | `internal/retry` | Retry policies and stateful backoff | You are changing retry semantics |
-| `internal/sharedref` | Shared item selector parsing/formatting | You are working on shared links or shared item targeting |
+| `internal/sharelink` | Redaction of sharing links | You are logging text that may quote a link |
 | `internal/sync` | Single mounted content-root sync engine, observation, planning, execution, store, and raw status facts | You are changing sync behavior |
 | `internal/synccontrol` | JSON-over-HTTP Unix-socket protocol shared by CLI and multisync owner | You are changing daemon/control-socket communication |
 | `internal/synctest` | Shared sync-package test helpers | You are writing sync-adjacent tests |
@@ -358,9 +358,8 @@ Live-test note: `.testdata/` exists only where the maintainer setup ran and in C
 which writes it from Key Vault; no session or container ever holds it, a
 `.env`, or a token file. It should contain `token_*.json`, `catalog.json`,
 `config.toml`, and any expected state DB fixtures from
-`bootstrap-test-credentials.sh`. The E2E isolation harness copies that
-catalog-era fixture layout directly; it does not reconstruct legacy account or
-drive JSON artifacts.
+`bootstrap-test-credentials.sh`. The E2E isolation harness copies those
+files as they are.
 
 ### FAQ
 
@@ -377,7 +376,7 @@ organized by file families.
 | File family | Role |
 | --- | --- |
 | `root.go`, `logging_setup.go`, `doc.go`, `format.go`, `signal.go`, `cleanup.go`, `failure_class.go` | CLI bootstrap, process wiring, logger construction, shared output boundaries, signal handling, error classification |
-| `auth*.go`, `account_view.go`, `account_view_snapshot.go`, `email_reconcile.go` | Login/logout, account view projection, auth-health, email reconciliation |
+| `auth*.go`, `account_view.go`, `account_view_snapshot.go`, `identity_check.go` | Login/logout, account view projection, auth-health, the check of an account's address |
 | `drive.go`, `drive_add.go`, `drive_catalog.go`, `drive_cleanup.go`, `drive_list.go`, `drive_list_render.go`, `drive_remove.go`, `drive_search.go` | Drive add/list/search/remove, catalog projection, and drive selection flows |
 | `get.go`, `get_shared.go`, `put.go`, `put_shared.go`, `folder_transfer.go`, `ls.go`, `rm.go`, `mkdir.go`, `mv.go`, `cp.go`, `stat.go`, `purge.go` | User-facing file commands including shared-item get/put; `folder_transfer.go` renders a folder get or put from the events of `driveops.DownloadTree`/`UploadTree` |
 | `shared.go`, `shared_discovery.go`, `shared_target.go` | Shared item discovery, selection, and shared-target bootstrap |

@@ -47,13 +47,10 @@ var errFlockUnsupported = errors.New("filesystem does not support flock")
 // opens the directory afresh, so a function that holds a lock must never take
 // the same directory's lock again: the inner call would wait on the outer one
 // and fail after the timeout. Locked callbacks only read and rewrite their
-// own file, with two exceptions. Drive enrollment holds the config lock and
+// own file, with one exception: drive enrollment holds the config lock and
 // then the catalog lock (withConfigAndCatalogLocks), always in that order and
-// as one lock when both files live in one directory. An account email change
-// holds the lock on its own folder (emailChanger.withLock), a directory no
-// other lock names, around steps that take the config lock or the catalog
-// lock one after the other. Nothing takes the catalog lock and then the
-// config lock, and nothing that holds either takes the email change lock.
+// as one lock when both files live in one directory. Nothing takes the
+// catalog lock and then the config lock.
 type configLocker struct {
 	flock filelock.Flock
 	// lockFile names this process in a lock file and judges whether a

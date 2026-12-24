@@ -90,7 +90,7 @@ func standaloneMountConfigFromResolvedDrive(
 		RemoteDriveID:          rd.DriveID,
 		RemoteRootItemID:       rd.RemoteRootItemID,
 		TokenOwnerCanonical:    tokenOwnerCanonical,
-		AccountEmail:           tokenOwnerCanonical.Email(),
+		AccountEmail:           rd.AccountEmail,
 		Paused:                 rd.Paused,
 		EnableWebsocket:        rd.Websocket,
 		RemoteRootDeltaCapable: rd.RemoteRootDeltaCapable,

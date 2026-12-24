@@ -87,7 +87,7 @@ The system shall resolve settings with a four-layer override chain: defaults →
 - R-4.9.1: All global settings shall be optional with documented defaults. No
   global settings are required for any command to function. [verified]
 - R-4.9.2: For file operation commands, a drive section header
-  (`["type:email"]`) must exist in config. No fields inside the section are
+  (`["type:accountID"]`) must exist in config. No fields inside the section are
   required. [verified]
 - R-4.9.3: For the `sync` command, each resolved drive must have an effective
   `sync_dir` before sync starts. An explicit per-drive `sync_dir` is optional:

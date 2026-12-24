@@ -47,7 +47,7 @@ func TestRunDriveResetSyncStateWithInput_RequiresInteractiveConfirmationWithoutY
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:reset@example.com")
+	cid := driveid.MustCanonicalID("personal:reset-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 
 	cc := &CLIContext{
@@ -67,7 +67,7 @@ func TestRunDriveResetSyncStateWithInput_ResetsAndRecreatesStateDB(t *testing.T)
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:reset@example.com")
+	cid := driveid.MustCanonicalID("personal:reset-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 
 	statePath := config.DriveStatePath(cid)
@@ -156,7 +156,7 @@ func TestOfflineStateChanges_RefuseWhileAnEngineHoldsTheDrive(t *testing.T) {
 				setTestDriveHome(t)
 
 				cfgPath := filepath.Join(t.TempDir(), "config.toml")
-				cid := driveid.MustCanonicalID("personal:offline-change@example.com")
+				cid := driveid.MustCanonicalID("personal:offline-change-example-com")
 				syncDir := t.TempDir()
 				require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 
@@ -186,7 +186,7 @@ func TestOfflineStateChanges_RefuseWhileAnEngineHoldsTheDrive(t *testing.T) {
 }
 
 func TestRunDriveResetSyncStateWithInput_RefusesLiveSyncOwner(t *testing.T) {
-	cc := liveSyncOwnerContext(t, "personal:reset@example.com")
+	cc := liveSyncOwnerContext(t, "personal:reset-example-com")
 
 	err := runDriveResetSyncStateWithInput(t.Context(), cc, bytes.NewBufferString(""), true)
 	require.Error(t, err)
@@ -215,7 +215,7 @@ func TestRunDriveResetSyncStateWithInput_RejectsUnknownConfiguredDrive(t *testin
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:reset@example.com")
+	cid := driveid.MustCanonicalID("personal:reset-example-com")
 
 	cc := &CLIContext{
 		Flags:        CLIFlags{Drive: []string{cid.String()}},
@@ -235,12 +235,12 @@ func TestEnsureNoLiveStateResetOwner_AllowsUnmanagedActiveOwner(t *testing.T) {
 
 	startCLIControlSocket(t, synccontrol.StatusResponse{
 		OwnerMode: synccontrol.OwnerModeWatch,
-		Mounts:    []string{"personal:someone-else@example.com"},
+		Mounts:    []string{"personal:someone-else-example-com"},
 	}, func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "unexpected mutation", http.StatusInternalServerError)
 	})
 
-	err := ensureNoLiveSyncOwner(t.Context(), driveid.MustCanonicalID("personal:reset@example.com"), "reset sync state", slog.New(slog.DiscardHandler))
+	err := ensureNoLiveSyncOwner(t.Context(), driveid.MustCanonicalID("personal:reset-example-com"), "reset sync state", slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 }
 
@@ -253,7 +253,7 @@ func TestEnsureNoLiveStateResetOwner_ProbeFailureReturnsError(t *testing.T) {
 		http.Error(w, "unexpected mutation", http.StatusInternalServerError)
 	})
 
-	err := ensureNoLiveSyncOwner(t.Context(), driveid.MustCanonicalID("personal:reset@example.com"), "reset sync state", slog.New(slog.DiscardHandler))
+	err := ensureNoLiveSyncOwner(t.Context(), driveid.MustCanonicalID("personal:reset-example-com"), "reset sync state", slog.New(slog.DiscardHandler))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "probe control owner")
 }
@@ -261,7 +261,7 @@ func TestEnsureNoLiveStateResetOwner_ProbeFailureReturnsError(t *testing.T) {
 func TestConfirmDriveStateResetIntent_YesSkipsPrompt(t *testing.T) {
 	var output bytes.Buffer
 
-	err := confirmDriveStateResetIntent(bytes.NewBufferString("wrong\n"), &output, driveid.MustCanonicalID("personal:reset@example.com"), true)
+	err := confirmDriveStateResetIntent(bytes.NewBufferString("wrong\n"), &output, driveid.MustCanonicalID("personal:reset-example-com"), true)
 	require.NoError(t, err)
 	assert.Empty(t, output.String())
 }
@@ -276,7 +276,7 @@ func TestNewDriveResetSyncStateCmd_RunE_UsesYesFlag(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:reset@example.com")
+	cid := driveid.MustCanonicalID("personal:reset-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 
 	var output bytes.Buffer

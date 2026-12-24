@@ -25,7 +25,7 @@ import (
 //
 // Validates: R-6.3.9
 func TestRunOnce_AnEngineThatDoesNotCloseFailsTheRun(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:close-stuck@example.com", "CloseStuck")
+	rd := testStandaloneMount(t, "personal:close-stuck-example-com", "CloseStuck")
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
@@ -77,7 +77,7 @@ func TestRunOnce_AnEngineThatDoesNotCloseFailsTheRun(t *testing.T) {
 func TestRunOnce_AShortcutEngineThatDoesNotCloseIsNotAcknowledged(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:child-close-stuck@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:child-close-stuck-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-close-stuck", "Shortcuts/Stuck")
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 	capture, logger := synctest.NewLogCapture()

@@ -23,7 +23,7 @@ func AppendDriveSectionForTest(ctx context.Context, path string, canonicalID dri
 			return fmt.Errorf("reading config file: %w", err)
 		}
 
-		content, err := withDriveSectionAppended(data, exists, canonicalID, []driveKey{syncDirValue})
+		content, err := withDriveSectionAppended(data, exists, canonicalID, "", []driveKey{syncDirValue})
 		if err != nil {
 			return err
 		}

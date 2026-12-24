@@ -44,10 +44,6 @@ func completeLogin(ctx context.Context, cc *CLIContext, ts graph.TokenSource, te
 		return withPendingTokenRemoved(fmt.Errorf("discovering account: %w", err), tempPath, logger)
 	}
 
-	if _, reconcileErr := cc.reconcileGraphUser(ctx, canonicalID, user); reconcileErr != nil {
-		return withPendingTokenRemoved(reconcileErr, tempPath, logger)
-	}
-
 	finalTokenPath := config.DriveTokenPath(canonicalID)
 	if finalTokenPath == "" {
 		return withPendingTokenRemoved(fmt.Errorf("cannot determine token path for drive %q", canonicalID.String()), tempPath, logger)
@@ -64,6 +60,7 @@ func completeLogin(ctx context.Context, cc *CLIContext, ts graph.TokenSource, te
 		DataDir:    config.DefaultDataDir(),
 		Drive:      canonicalID,
 		Login: &config.AccountLogin{
+			Email:          user.Email,
 			UserID:         user.ID,
 			DisplayName:    user.DisplayName,
 			OrgName:        orgName,
@@ -94,15 +91,14 @@ func completeLogin(ctx context.Context, cc *CLIContext, ts graph.TokenSource, te
 		slog.Bool("completed", enrolled.Completed),
 	)
 
-	email := canonicalID.Email()
-	if err := printLoginResult(cc.resultWriter(), canonicalID, orgName, &enrolled, logger); err != nil {
+	if err := printLoginResult(cc.resultWriter(), canonicalID, user.Email, orgName, &enrolled, logger); err != nil {
 		return err
 	}
 	notifyDaemonIfRunning(ctx, cc)
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), loginJSONOutput{
-			Account:      email,
+			Account:      user.Email,
 			Drive:        canonicalID.String(),
 			DriveType:    canonicalID.DriveType(),
 			Organization: orgName,
@@ -152,12 +148,11 @@ func installLoginToken(ctx context.Context, pendingPath, tokenPath string) (func
 func printLoginResult(
 	w io.Writer,
 	canonicalID driveid.CanonicalID,
+	email string,
 	orgName string,
 	enrolled *config.AddDriveResult,
 	logger *slog.Logger,
 ) error {
-	email := canonicalID.Email()
-
 	switch {
 	case enrolled.Added:
 		return printLoginSuccess(w, canonicalID.DriveType(), email, orgName, enrolled.SyncDir)

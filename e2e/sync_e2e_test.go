@@ -75,11 +75,10 @@ func writeIsolatedSharedRootSyncConfigWithOptions(
 }
 
 // isolatedSharedRoot is a fresh remote folder synced as a shared root: its
-// canonical drive ID, owning remote drive and folder name.
+// canonical drive ID and owning remote drive.
 type isolatedSharedRoot struct {
 	canonicalID   string
 	remoteDriveID string
-	folder        string
 }
 
 // writeIsolatedSharedRootWriterConfig writes a per-writer config (its own
@@ -103,11 +102,9 @@ func writeIsolatedSharedRootWriterConfig(
 
 	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), dataDir, func(catalog *config.Catalog) error {
 		catalog.UpsertDrive(&config.CatalogDrive{
-			CanonicalID:           root.canonicalID,
-			OwnerAccountCanonical: drive,
-			DriveType:             driveid.DriveTypeShared,
-			DisplayName:           root.folder,
-			RemoteDriveID:         root.remoteDriveID,
+			CanonicalID:   root.canonicalID,
+			DriveType:     driveid.DriveTypeShared,
+			RemoteDriveID: root.remoteDriveID,
 		})
 		return nil
 	}))
@@ -152,13 +149,12 @@ func createIsolatedSharedRoot(t *testing.T, dataDir string) *isolatedSharedRoot 
 	require.Truef(t, found, "missing catalog drive record for %s", suiteDriveRoles.Role(drive))
 	require.NotEmpty(t, ownerDrive.RemoteDriveID, "catalog drive record for %s should include remote drive ID", suiteDriveRoles.Role(drive))
 
-	sharedCID, err := driveid.ConstructShared(ownerCID.Email(), ownerDrive.RemoteDriveID, stat.ID)
+	sharedCID, err := driveid.ConstructShared(ownerCID.AccountID(), ownerDrive.RemoteDriveID, stat.ID)
 	require.NoError(t, err)
 
 	return &isolatedSharedRoot{
 		canonicalID:   sharedCID.String(),
 		remoteDriveID: ownerDrive.RemoteDriveID,
-		folder:        rootFolder,
 	}
 }
 
@@ -169,7 +165,10 @@ func verifyBaselineReport(t *testing.T, cfgPath string, env map[string]string) (
 	cfg, err := config.LoadOrDefault(cfgPath, logger)
 	require.NoError(t, err)
 
-	canonicalID, driveCfg, err := config.MatchDrive(cfg, resolveDriveSelection(env, ""), logger)
+	catalog, err := config.LoadCatalogForDataDir(filepath.Join(env["XDG_DATA_HOME"], "onedrive-go"))
+	require.NoError(t, err)
+
+	canonicalID, driveCfg, err := config.MatchDrive(cfg, catalog, resolveDriveSelection(env, ""), logger)
 	require.NoError(t, err)
 
 	dbPath := stateDBPathForEnv(canonicalID, env)

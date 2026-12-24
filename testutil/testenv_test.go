@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
@@ -77,19 +78,19 @@ func TestLoadLiveTestConfig(t *testing.T) {
 	fixturesDir := filepath.Join(moduleRoot, ".testdata")
 	require.NoError(t, os.MkdirAll(fixturesDir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(moduleRoot, ".env"), []byte(
-		"ONEDRIVE_TEST_DRIVE=personal:primary@example.com\n"+
-			"ONEDRIVE_TEST_DRIVE_2=personal:secondary@example.com\n",
+		"ONEDRIVE_TEST_DRIVE=personal:primaryaccta\n"+
+			"ONEDRIVE_TEST_DRIVE_2=personal:secondarycct\n",
 	), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(fixturesDir, "fixtures.env"), []byte(strings.Join([]string{
 		"ONEDRIVE_TEST_SHARED_LINK=https://1drv.ms/example",
 		"ONEDRIVE_TEST_SHARED_FOLDER_LINK=https://1drv.ms/shared-folder",
-		"ONEDRIVE_TEST_WRITABLE_SHARED_FOLDER=shared:secondary@example.com:drive123:item123",
-		"ONEDRIVE_TEST_READONLY_SHARED_FOLDER=shared:primary@example.com:drive456:item456",
-		"ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE=personal:secondary@example.com",
+		"ONEDRIVE_TEST_WRITABLE_SHARED_FOLDER=shared:secondarycct:drive123:item123",
+		"ONEDRIVE_TEST_READONLY_SHARED_FOLDER=shared:primaryaccta:drive456:item456",
+		"ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE=personal:secondarycct",
 		"ONEDRIVE_TEST_SHORTCUT_WRITABLE_NAME=Owner Shortcut",
 		"ONEDRIVE_TEST_SHORTCUT_WRITABLE_SHARER_EMAIL=primary@example.com",
 		"ONEDRIVE_TEST_SHORTCUT_WRITABLE_SENTINEL_PATH=sentinel.txt",
-		"ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE=personal:primary@example.com",
+		"ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE=personal:primaryaccta",
 		"ONEDRIVE_TEST_SHORTCUT_READONLY_NAME=Read-only Shortcut",
 		"ONEDRIVE_TEST_SHORTCUT_READONLY_SHARER_EMAIL=secondary@example.com",
 		"ONEDRIVE_TEST_SHORTCUT_READONLY_SENTINEL_PATH=readonly.txt",
@@ -99,17 +100,17 @@ func TestLoadLiveTestConfig(t *testing.T) {
 	cfg, err := LoadLiveTestConfig(moduleRoot)
 	require.NoError(t, err)
 
-	assert.Equal(t, "personal:primary@example.com", cfg.PrimaryDrive)
-	assert.Equal(t, "personal:secondary@example.com", cfg.SecondaryDrive)
+	assert.Equal(t, "personal:primaryaccta", cfg.PrimaryDrive)
+	assert.Equal(t, "personal:secondarycct", cfg.SecondaryDrive)
 	assert.Equal(t, "https://1drv.ms/example", cfg.Fixtures.SharedFileLink)
 	assert.Equal(t, "https://1drv.ms/shared-folder", cfg.Fixtures.SharedFolderLink)
-	assert.Equal(t, "shared:secondary@example.com:drive123:item123", cfg.Fixtures.WritableSharedFolderSelector)
-	assert.Equal(t, "shared:primary@example.com:drive456:item456", cfg.Fixtures.ReadOnlySharedFolderSelector)
-	assert.Equal(t, "personal:secondary@example.com", cfg.Fixtures.WritableShortcutParentDrive)
+	assert.Equal(t, "shared:secondarycct:drive123:item123", cfg.Fixtures.WritableSharedFolderSelector)
+	assert.Equal(t, "shared:primaryaccta:drive456:item456", cfg.Fixtures.ReadOnlySharedFolderSelector)
+	assert.Equal(t, "personal:secondarycct", cfg.Fixtures.WritableShortcutParentDrive)
 	assert.Equal(t, "Owner Shortcut", cfg.Fixtures.WritableShortcutName)
 	assert.Equal(t, "primary@example.com", cfg.Fixtures.WritableShortcutSharerEmail)
 	assert.Equal(t, "sentinel.txt", cfg.Fixtures.WritableShortcutSentinelPath)
-	assert.Equal(t, "personal:primary@example.com", cfg.Fixtures.ReadOnlyShortcutParentDrive)
+	assert.Equal(t, "personal:primaryaccta", cfg.Fixtures.ReadOnlyShortcutParentDrive)
 	assert.Equal(t, "Read-only Shortcut", cfg.Fixtures.ReadOnlyShortcutName)
 	assert.Equal(t, "secondary@example.com", cfg.Fixtures.ReadOnlyShortcutSharerEmail)
 	assert.Equal(t, "readonly.txt", cfg.Fixtures.ReadOnlyShortcutSentinelPath)
@@ -141,21 +142,21 @@ func TestLoadLiveTestConfig_Precedence(t *testing.T) {
 	fixturesDir := filepath.Join(moduleRoot, ".testdata")
 	require.NoError(t, os.MkdirAll(fixturesDir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(moduleRoot, ".env"), []byte(
-		"ONEDRIVE_TEST_DRIVE=personal:env@example.com\n"+
+		"ONEDRIVE_TEST_DRIVE=personal:envaccountaa\n"+
 			"ONEDRIVE_TEST_SHARED_LINK=https://1drv.ms/env\n"+
 			"ONEDRIVE_TEST_SHARED_FOLDER_LINK=https://1drv.ms/f/env\n",
 	), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(fixturesDir, "fixtures.env"), []byte(
-		"ONEDRIVE_TEST_DRIVE=personal:fixture@example.com\n"+
+		"ONEDRIVE_TEST_DRIVE=personal:fixtureaccta\n"+
 			"ONEDRIVE_TEST_SHARED_LINK=https://1drv.ms/fixture\n"+
 			"ONEDRIVE_TEST_SHARED_FOLDER_LINK=https://1drv.ms/f/fixture\n",
 	), 0o600))
-	t.Setenv("ONEDRIVE_TEST_DRIVE", "personal:exported@example.com")
+	t.Setenv("ONEDRIVE_TEST_DRIVE", "personal:exportedacct")
 
 	cfg, err := LoadLiveTestConfig(moduleRoot)
 	require.NoError(t, err)
 
-	assert.Equal(t, "personal:exported@example.com", cfg.PrimaryDrive)
+	assert.Equal(t, "personal:exportedacct", cfg.PrimaryDrive)
 	assert.Equal(t, "https://1drv.ms/env", cfg.Fixtures.SharedFileLink)
 	assert.Equal(t, "https://1drv.ms/f/env", cfg.Fixtures.SharedFolderLink)
 }
@@ -186,8 +187,8 @@ func TestLoadLiveTestConfig_ShortcutFixturesHaveNoDefaultName(t *testing.T) {
 
 	moduleRoot := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(moduleRoot, ".env"), []byte(
-		"ONEDRIVE_TEST_DRIVE=personal:first@example.com\n"+
-			"ONEDRIVE_TEST_DRIVE_2=personal:second@example.com\n",
+		"ONEDRIVE_TEST_DRIVE=personal:firstaccount\n"+
+			"ONEDRIVE_TEST_DRIVE_2=personal:secondaccout\n",
 	), 0o600))
 
 	cfg, err := LoadLiveTestConfig(moduleRoot)
@@ -202,8 +203,11 @@ func TestLoadLiveTestConfig_ShortcutFixturesHaveNoDefaultName(t *testing.T) {
 	assert.Empty(t, cfg.Fixtures.WritableShortcutParentDrive, "no configured drive is guessed as a shortcut's parent")
 	assert.Empty(t, cfg.Fixtures.ReadOnlyShortcutParentDrive)
 
-	t.Setenv(ReadOnlyShortcutParentDriveEnvVar, "personal:first@example.com")
-	t.Setenv(WritableShortcutParentDriveEnvVar, "personal:second@example.com")
+	writeBundleCatalog(t, moduleRoot, map[string]string{
+		"personal:firstaccount": "first@example.com", "personal:secondaccout": "second@example.com",
+	})
+	t.Setenv(ReadOnlyShortcutParentDriveEnvVar, "personal:firstaccount")
+	t.Setenv(WritableShortcutParentDriveEnvVar, "personal:secondaccout")
 	t.Setenv(writableShortcutNameEnvVar, "Invented Writable Shortcut")
 	cfg, err = LoadLiveTestConfig(moduleRoot)
 	require.NoError(t, err)
@@ -275,9 +279,9 @@ func TestLoadLiveTestConfig_InvalidSharedSelector(t *testing.T) {
 	fixturesDir := filepath.Join(moduleRoot, ".testdata")
 	require.NoError(t, os.MkdirAll(fixturesDir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(moduleRoot, ".env"), []byte(
-		"ONEDRIVE_TEST_DRIVE=personal:primary@example.com\n",
+		"ONEDRIVE_TEST_DRIVE=personal:primaryaccta\n",
 	), 0o600))
-	malformed := "shared:planted.one@example.test:0e1f2a3b4c5d6978"
+	malformed := "shared:plantedoneaa:0e1f2a3b4c5d6978"
 	selectorVariables := []string{"ONEDRIVE_TEST_WRITABLE_SHARED_FOLDER", "ONEDRIVE_TEST_READONLY_SHARED_FOLDER"}
 	for _, variable := range selectorVariables {
 		for _, key := range selectorVariables {
@@ -288,29 +292,85 @@ func TestLoadLiveTestConfig_InvalidSharedSelector(t *testing.T) {
 		_, err := LoadLiveTestConfig(moduleRoot)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), variable)
-		for _, part := range []string{"planted.one@example.test", "0e1f2a3b4c5d6978"} {
+		for _, part := range []string{"plantedoneaa", "0e1f2a3b4c5d6978"} {
 			assert.NotContains(t, err.Error(), part, "the error quotes no part of the selector")
 		}
 	}
 }
 
-func TestLiveTestConfig_DriveIDForEmail(t *testing.T) {
-	cfg := LiveTestConfig{
-		PrimaryDrive:   "personal:primary@example.com",
-		SecondaryDrive: "personal:secondary@example.com",
-	}
+// writeBundleCatalog writes the catalog of a credential bundle under
+// moduleRoot, with the address of each account.
+func writeBundleCatalog(t *testing.T, moduleRoot string, emails map[string]string) {
+	t.Helper()
 
-	assert.Equal(t, []string{
-		"personal:primary@example.com",
-		"personal:secondary@example.com",
-	}, cfg.CandidateDriveIDs())
+	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), filepath.Join(moduleRoot, testBundleDir),
+		func(catalog *config.Catalog) error {
+			for account, email := range emails {
+				catalog.UpsertAccount(&config.CatalogAccount{CanonicalID: account, Email: email})
+			}
 
-	driveID, ok := cfg.DriveIDForEmail("secondary@example.com")
+			return nil
+		}))
+}
+
+// Validates: R-6.10.27
+//
+// A drive's ID names its account and not the address, so what a live test
+// compares with the CLI's output, and what must never be printed or committed,
+// comes from the credential bundle's catalog.
+func TestLiveTestConfig_AccountsOfTheBundle(t *testing.T) {
+	t.Setenv("ONEDRIVE_TEST_DRIVE", "personal:primaryaccta")
+	t.Setenv("ONEDRIVE_TEST_DRIVE_2", "business:secondarycct")
+	moduleRoot := t.TempDir()
+	writeBundleCatalog(t, moduleRoot, map[string]string{
+		"personal:primaryaccta": "primary@example.com",
+		"business:secondarycct": "secondary@example.com",
+		"business:thirdaccount": "third@example.com",
+	})
+	cfg, err := LoadLiveTestConfig(moduleRoot)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"personal:primaryaccta", "business:secondarycct"}, cfg.CandidateDriveIDs())
+	driveID, ok := cfg.DriveIDOfAccount("secondarycct")
 	require.True(t, ok)
-	assert.Equal(t, "personal:secondary@example.com", driveID)
-
-	_, ok = cfg.DriveIDForEmail("missing@example.com")
+	assert.Equal(t, "business:secondarycct", driveID)
+	_, ok = cfg.DriveIDOfAccount("missingaccta")
 	assert.False(t, ok)
+
+	assert.Equal(t, "secondary@example.com", cfg.AccountEmail("business:secondarycct"))
+	assert.Empty(t, cfg.AccountEmail("personal:missingaccta"))
+	assert.Empty(t, cfg.AccountEmail("not a drive"))
+	assert.Equal(t, []IdentityRole{
+		{Value: "primary@example.com", Role: "drive-1-account"},
+		{Value: "secondary@example.com", Role: "drive-2-account"},
+	}, cfg.AccountIdentities())
+	assert.Equal(t, []IdentityRole{
+		{Value: "primaryaccta", Role: "drive-1-account"},
+		{Value: "primary@example.com", Role: "drive-1-account"},
+		{Value: "secondarycct", Role: "drive-2-account"},
+		{Value: "secondary@example.com", Role: "drive-2-account"},
+		{Value: "allowedaccta", Role: "drive-3-account"},
+		{Value: "thirdaccount", Role: "drive-4-account"},
+		{Value: "third@example.com", Role: "drive-4-account"},
+	}, cfg.TestAccounts("personal:primaryaccta, personal:allowedaccta"))
+}
+
+// Validates: R-6.10.27
+//
+// The error of a bundle whose catalog cannot be read says what to do and
+// quotes nothing the catalog holds: TestMain prints it to a public log.
+func TestLoadLiveTestConfig_AnUnreadableBundleCatalogIsNotQuoted(t *testing.T) {
+	t.Setenv("ONEDRIVE_TEST_DRIVE", "personal:primaryaccta")
+	moduleRoot := t.TempDir()
+	dir := filepath.Join(moduleRoot, testBundleDir)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, testBundleCatalogFile),
+		[]byte(`{"schema_version":2,"accounts":{"planted.one@example.test":{}}}`), 0o600))
+
+	_, err := LoadLiveTestConfig(moduleRoot)
+	require.ErrorContains(t, err, "scripts/bootstrap-test-credentials.sh")
+	assert.NotContains(t, err.Error(), "planted.one")
+	assert.NotContains(t, err.Error(), moduleRoot)
 }
 
 func TestFindModuleRoot(t *testing.T) {
@@ -367,8 +427,8 @@ func TestFindTestCredentialDir_Symlink(t *testing.T) {
 }
 
 func TestValidateAllowlist(t *testing.T) {
-	t.Setenv("ONEDRIVE_ALLOWED_TEST_ACCOUNTS", "personal:user@example.com,business:user@contoso.com")
-	t.Setenv("ONEDRIVE_TEST_DRIVE", "business:user@contoso.com")
+	t.Setenv("ONEDRIVE_ALLOWED_TEST_ACCOUNTS", "personal:4x4liijxfons,business:7qk2vtr5m3zd")
+	t.Setenv("ONEDRIVE_TEST_DRIVE", "business:7qk2vtr5m3zd")
 
 	ValidateAllowlist("ONEDRIVE_TEST_DRIVE")
 }
@@ -383,10 +443,13 @@ func TestDriveRoles_RecordedLinesHoldNoConfiguredDrive(t *testing.T) {
 	t.Parallel()
 
 	const (
-		first  = "personal:Alice.A@example.test"
-		second = "business:bob_b@example.test"
+		first  = "personal:aliceaccount"
+		second = "business:bobbaccounta"
 	)
-	roles := NewDriveRoles(first, second)
+	roles := NewSuiteRoles([]string{first, second}, []IdentityRole{
+		{Value: "Alice.A@example.test", Role: "drive-1-account"},
+		{Value: "bob_b@example.test", Role: "drive-2-account"},
+	})
 
 	assert.Equal(t, "drive-1", roles.Role(first))
 	assert.Equal(t, "drive-2", roles.Role(second))
@@ -395,15 +458,15 @@ func TestDriveRoles_RecordedLinesHoldNoConfiguredDrive(t *testing.T) {
 
 	recorded := []string{
 		"stat --drive " + first + " /e2e-file.txt",
-		"TestE2E_AuthPreflight_Fast/personal_Alice.A@example.test",
+		"TestE2E_AuthPreflight_Fast/personal_aliceaccount",
 		"GET /me/drive drive=" + second,
-		`{"account":"alice.a@example.test","drive":"personal:alice.a@example.test"}`,
-		"https://graph.microsoft.com/v1.0/users/Alice.A%40example.test/drive and personal%3AAlice.A%40example.test",
-		"token_business_bob_b@example.test.json",
+		`{"account":"alice.a@example.test","drive":"personal:aliceaccount"}`,
+		"https://graph.microsoft.com/v1.0/users/Alice.A%40example.test/drive and personal%3Aaliceaccount",
+		"token_business_bobbaccounta.json",
 	}
 	for _, line := range recorded {
 		redacted := strings.ToLower(roles.Redact(line))
-		for _, value := range []string{"alice.a@example.test", "alice.a%40example.test", "bob_b@example.test"} {
+		for _, value := range []string{"alice.a@example.test", "alice.a%40example.test", "aliceaccount", "bob_b@example.test", "bobbaccounta"} {
 			assert.NotContains(t, redacted, value, "line %q", line)
 		}
 	}
@@ -415,7 +478,7 @@ func TestDriveRoles_RecordedLinesHoldNoConfiguredDrive(t *testing.T) {
 }
 
 func TestTokenFileName(t *testing.T) {
-	assert.Equal(t, "token_personal_user@example.com.json", TokenFileName("personal:user@example.com"))
+	assert.Equal(t, "token_personal_4x4liijxfons.json", TokenFileName("personal:4x4liijxfons"))
 }
 
 func TestCopyFile(t *testing.T) {
@@ -459,17 +522,17 @@ func TestCopyCatalogFile_CopiesManagedCatalog(t *testing.T) {
 	dstDir := t.TempDir()
 
 	catalog := `{
+  "schema_version": 2,
   "accounts": {
-    "personal:alice@example.com": {
-      "canonical_id": "personal:alice@example.com",
+    "personal:aliceaccount": {
+      "canonical_id": "personal:aliceaccount",
       "display_name": "Alice Example",
       "primary_drive_id": "drive-alice"
     }
   },
   "drives": {
-    "personal:alice@example.com": {
-      "canonical_id": "personal:alice@example.com",
-      "owner_account_canonical_id": "personal:alice@example.com",
+    "personal:aliceaccount": {
+      "canonical_id": "personal:aliceaccount",
       "remote_drive_id": "drive-alice"
     }
 	}
@@ -498,6 +561,7 @@ func TestFindTestAccounts_NamesFileLineAndRoleNeverTheAddress(t *testing.T) {
 		"c.txt":       "bob_b@example.test and alice.a@example.test\n",
 		"clean.txt":   "user@example.com\n",
 		"binary.bin":  "alice.a@example.test\x00\x01",
+		"id.txt":      "personal:aliceaccount\n",
 		"deleted.txt": "",
 	}
 	for name, content := range files {
@@ -509,8 +573,13 @@ func TestFindTestAccounts_NamesFileLineAndRoleNeverTheAddress(t *testing.T) {
 	}
 
 	findings, err := FindTestAccounts(root,
-		[]string{"docs/a.md", "code/b.go", "c.txt", "clean.txt", "binary.bin", "deleted.txt"},
-		[]string{"personal:Alice.A@example.test", "", "business:bob_b@example.test", " personal:Alice.A@example.test "})
+		[]string{"docs/a.md", "code/b.go", "c.txt", "clean.txt", "binary.bin", "id.txt", "deleted.txt"},
+		[]IdentityRole{
+			{Value: "aliceaccount", Role: "drive-1-account"},
+			{Value: "Alice.A@example.test", Role: "drive-1-account"},
+			{Value: "", Role: "drive-2-account"},
+			{Value: "bob_b@example.test", Role: "drive-2-account"},
+		})
 	require.NoError(t, err)
 
 	assert.Equal(t, []AccountFinding{
@@ -519,6 +588,7 @@ func TestFindTestAccounts_NamesFileLineAndRoleNeverTheAddress(t *testing.T) {
 		{File: "c.txt", Line: 1, Account: "drive-1-account"},
 		{File: "c.txt", Line: 1, Account: "drive-2-account"},
 		{File: "binary.bin", Line: 1, Account: "drive-1-account"},
+		{File: "id.txt", Line: 1, Account: "drive-1-account"},
 	}, findings)
 	for _, finding := range findings {
 		assert.NotContains(t, strings.ToLower(finding.String()), "example.test")

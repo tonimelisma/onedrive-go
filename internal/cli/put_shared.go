@@ -28,7 +28,7 @@ func runSharedPut(cmd *cobra.Command, args []string, cc *CLIContext, fi os.FileI
 	if item.IsFolder {
 		return fmt.Errorf(
 			"shared folder targets are not direct upload destinations — run 'onedrive-go drive add %s' first, then use normal drive/path commands",
-			cc.SharedTarget.Selector(),
+			cc.SharedTarget.ID.String(),
 		)
 	}
 
@@ -37,8 +37,8 @@ func runSharedPut(cmd *cobra.Command, args []string, cc *CLIContext, fi os.FileI
 
 	result, err := tm.UploadFileToItem(
 		ctx,
-		driveid.New(cc.SharedTarget.Ref.RemoteDriveID),
-		cc.SharedTarget.Ref.RemoteItemID,
+		driveid.New(cc.SharedTarget.ID.SourceDriveID()),
+		cc.SharedTarget.ID.SourceItemID(),
 		args[0],
 		driveops.UploadOpts{
 			Mtime:    fi.ModTime(),
@@ -46,20 +46,20 @@ func runSharedPut(cmd *cobra.Command, args []string, cc *CLIContext, fi os.FileI
 		},
 	)
 	if err != nil {
-		return newRemoteOpError("uploading", cc.SharedTarget.Selector(), err)
+		return newRemoteOpError("uploading", cc.SharedTarget.ID.String(), err)
 	}
 
 	cc.Logger.Debug("shared file replaced", "local_path", args[0], "item_id", result.Item.ID, "size", fi.Size())
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), putJSONOutput{
-			Path: cc.SharedTarget.Selector(),
+			Path: cc.SharedTarget.ID.String(),
 			ID:   result.Item.ID,
 			Size: fi.Size(),
 		})
 	}
 
-	cc.Statusf("Uploaded %s (%s)\n", cc.SharedTarget.Selector(), humanunit.Size(fi.Size()))
+	cc.Statusf("Uploaded %s (%s)\n", cc.SharedTarget.ID.String(), humanunit.Size(fi.Size()))
 
 	return nil
 }

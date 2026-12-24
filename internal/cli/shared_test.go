@@ -25,7 +25,7 @@ import (
 // Validates: R-3.6.4, R-3.6.6, R-3.6.7
 func TestSharedList_JSON(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -108,12 +108,12 @@ func TestSharedList_JSON(t *testing.T) {
 	assert.Empty(t, parsed.AccountsRequiringAuth)
 	assert.Empty(t, parsed.AccountsDegraded)
 
-	assert.Equal(t, "shared:user@example.com:b!drive1234567891:source-item-file", parsed.Items[0].Selector)
+	assert.Equal(t, "shared:user-example-com:b!drive1234567891:source-item-file", parsed.Items[0].Selector)
 	assert.Equal(t, "file", parsed.Items[0].Type)
 	assert.Equal(t, "bob@example.com", parsed.Items[0].SharedByEmail)
 	assert.Equal(t, sharedOwnerIdentityStatusAvailable, parsed.Items[0].OwnerIdentityStatus)
 
-	assert.Equal(t, "shared:user@example.com:b!drive1234567890:source-item-folder", parsed.Items[1].Selector)
+	assert.Equal(t, "shared:user-example-com:b!drive1234567890:source-item-folder", parsed.Items[1].Selector)
 	assert.Equal(t, "folder", parsed.Items[1].Type)
 	assert.Equal(t, "alice@example.com", parsed.Items[1].SharedByEmail)
 	assert.Equal(t, sharedOwnerIdentityStatusAvailable, parsed.Items[1].OwnerIdentityStatus)
@@ -122,7 +122,7 @@ func TestSharedList_JSON(t *testing.T) {
 // Validates: R-3.6.4, R-3.6.6, R-3.6.7
 func TestSharedList_JSONIncludesRetryableOwnerIdentityStatusWhenEnrichmentFails(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -175,8 +175,8 @@ func TestSharedList_JSONIncludesRetryableOwnerIdentityStatusWhenEnrichmentFails(
 // Validates: R-3.6.6, R-3.6.7
 func TestSharedList_JSONHonorsAccountFilter(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_other@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_other-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -224,7 +224,7 @@ func TestSharedList_JSONHonorsAccountFilter(t *testing.T) {
 	var parsed sharedListJSONOutput
 	require.NoError(t, json.Unmarshal(out.Bytes(), &parsed))
 	require.Len(t, parsed.Items, 1)
-	assert.Equal(t, "shared:user@example.com:b!drive1234567890:source-item-folder", parsed.Items[0].Selector)
+	assert.Equal(t, "shared:user-example-com:b!drive1234567890:source-item-folder", parsed.Items[0].Selector)
 	assert.Empty(t, parsed.AccountsRequiringAuth)
 	assert.Empty(t, parsed.AccountsDegraded)
 }
@@ -232,7 +232,7 @@ func TestSharedList_JSONHonorsAccountFilter(t *testing.T) {
 // Validates: R-3.6.5, R-3.6.7
 func TestSharedList_JSONIncludesDegradedAccountWhenSearchFails(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -271,7 +271,7 @@ func TestPrintSharedText_ExplainsRetryableOwnerIdentityGapAndShowsDegradedSectio
 	var out bytes.Buffer
 
 	err := printSharedText(&out, []sharedListItem{{
-		Selector:            "shared:user@example.com:drive:item",
+		Selector:            "shared:user-example-com:drive:item",
 		Type:                "folder",
 		Name:                "Shared Folder",
 		AccountEmail:        "user@example.com",
@@ -292,7 +292,7 @@ func TestPrintSharedText_ExplainsRetryableOwnerIdentityGapAndShowsDegradedSectio
 // Validates: R-3.3.12
 func TestDriveAdd_RejectsSharedFileSelector(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/drives/b!drive1234567891/items/source-item-file", r.URL.Path)
@@ -317,7 +317,7 @@ func TestDriveAdd_RejectsSharedFileSelector(t *testing.T) {
 		GraphBaseURL: srv.URL,
 	}
 
-	err := runDriveAddWithContext(context.Background(), cc, []string{"shared:user@example.com:b!drive1234567891:source-item-file"})
+	err := runDriveAddWithContext(context.Background(), cc, []string{"shared:user-example-com:b!drive1234567891:source-item-file"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "shared files are direct stat/get/put targets")
 }
@@ -325,7 +325,7 @@ func TestDriveAdd_RejectsSharedFileSelector(t *testing.T) {
 // Validates: R-1.6.2
 func TestRunStat_SharedSelector_JSON(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/drives/b!drive1234567891/items/source-item-file", r.URL.Path)
@@ -351,18 +351,18 @@ func TestRunStat_SharedSelector_JSON(t *testing.T) {
 		StatusWriter: &out,
 		CfgPath:      config.DefaultConfigPath(),
 		GraphBaseURL: srv.URL,
-		SharedTarget: sharedTargetForTest(t, "shared:user@example.com:b!drive1234567891:source-item-file"),
+		SharedTarget: sharedTargetForTest(t, "shared:user-example-com:b!drive1234567891:source-item-file"),
 	}
 
 	cmd := newStatCmd()
 	cmd.SetContext(context.WithValue(t.Context(), cliContextKey{}, cc))
-	cmd.SetArgs([]string{"shared:user@example.com:b!drive1234567891:source-item-file"})
+	cmd.SetArgs([]string{"shared:user-example-com:b!drive1234567891:source-item-file"})
 
 	require.NoError(t, cmd.Execute())
 
 	var parsed statJSONOutput
 	require.NoError(t, json.Unmarshal(out.Bytes(), &parsed))
-	assert.Equal(t, "shared:user@example.com:b!drive1234567891:source-item-file", parsed.SharedSelector)
+	assert.Equal(t, "shared:user-example-com:b!drive1234567891:source-item-file", parsed.SharedSelector)
 	assert.Equal(t, "user@example.com", parsed.AccountEmail)
 	assert.Equal(t, "b!drive1234567891", parsed.RemoteDriveID)
 	assert.Equal(t, "source-item-file", parsed.RemoteItemID)
@@ -371,7 +371,7 @@ func TestRunStat_SharedSelector_JSON(t *testing.T) {
 // Validates: R-1.3.5
 func TestRunPut_SharedFolderTargetRejected(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	localFile := createTempFile(t, "upload.txt", "hello")
 
@@ -396,14 +396,14 @@ func TestRunPut_SharedFolderTargetRejected(t *testing.T) {
 		StatusWriter: &bytes.Buffer{},
 		CfgPath:      config.DefaultConfigPath(),
 		GraphBaseURL: srv.URL,
-		SharedTarget: sharedTargetForTest(t, "shared:user@example.com:b!drive1234567890:source-item-folder"),
+		SharedTarget: sharedTargetForTest(t, "shared:user-example-com:b!drive1234567890:source-item-folder"),
 	}
 
 	cmd := newPutCmd()
 	cmd.SetContext(context.WithValue(t.Context(), cliContextKey{}, cc))
-	err := runPut(cmd, []string{localFile, "shared:user@example.com:b!drive1234567890:source-item-folder"})
+	err := runPut(cmd, []string{localFile, "shared:user-example-com:b!drive1234567890:source-item-folder"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "run 'onedrive-go drive add shared:user@example.com:b!drive1234567890:source-item-folder' first")
+	assert.Contains(t, err.Error(), "run 'onedrive-go drive add shared:user-example-com:b!drive1234567890:source-item-folder' first")
 }
 
 // A shared folder downloads through the tree download every folder get uses,
@@ -413,9 +413,9 @@ func TestRunPut_SharedFolderTargetRejected(t *testing.T) {
 // Validates: R-1.2.5
 func TestRunGet_SharedFolderDownloadsItsTree(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
-	const selector = "shared:user@example.com:b!drive1234567890:source-item-folder"
+	const selector = "shared:user-example-com:b!drive1234567890:source-item-folder"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -463,11 +463,11 @@ func TestRunGet_SharedFolderDownloadsItsTree(t *testing.T) {
 // Validates: R-1.2.7, R-1.2.5
 func TestRunGet_SharedFolderWithAnUnsafeNameIsRefused(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	workDir := t.TempDir()
 	t.Chdir(workDir)
 
-	const selector = "shared:user@example.com:b!drive1234567890:source-item-folder"
+	const selector = "shared:user-example-com:b!drive1234567890:source-item-folder"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != testSharedFolderGetItemPath {
 			assert.Fail(t, "unexpected request", r.URL.Path)
@@ -511,9 +511,9 @@ func TestRunGet_SharedFolderWithAnUnsafeNameIsRefused(t *testing.T) {
 // Validates: R-1.2.5, R-1.2.6
 func TestRunGet_SharedFileDownloadsIntoTheGivenFolder(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
-	const selector = "shared:user@example.com:b!drive1234567891:source-item-file"
+	const selector = "shared:user-example-com:b!drive1234567891:source-item-file"
 	const content = "shared bytes"
 	const contentPath = "/content/report"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -563,9 +563,9 @@ func TestRunGet_SharedFileDownloadsIntoTheGivenFolder(t *testing.T) {
 // Validates: R-1.2.7, R-1.2.5
 func TestRunGet_SharedFileWithAnUnsafeNameIsRefused(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
-	const selector = "shared:user@example.com:b!drive1234567891:source-item-file"
+	const selector = "shared:user-example-com:b!drive1234567891:source-item-file"
 	for _, name := range []string{"", ".", ".."} {
 		workDir := t.TempDir()
 		t.Chdir(workDir)
@@ -608,9 +608,9 @@ func TestRunGet_ASharedFileThatFailsNamesTheSelectorOnce(t *testing.T) {
 		t.Skip("the superuser ignores folder modes")
 	}
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
-	const selector = "shared:user@example.com:b!drive1234567891:source-item-file"
+	const selector = "shared:user-example-com:b!drive1234567891:source-item-file"
 	workDir := t.TempDir()
 	readOnlyFolder(t, workDir, "ro")
 	t.Chdir(workDir)
@@ -653,9 +653,9 @@ func TestRunGet_ASharedFileThatFailsNamesTheSelectorOnce(t *testing.T) {
 // Validates: R-6.6.26
 func TestRunGet_ASharedFileNotFoundSuggestsNoFolderToList(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
-	const selector = "shared:user@example.com:b!drive1234567891:source-item-file"
+	const selector = "shared:user-example-com:b!drive1234567891:source-item-file"
 	const contentPath = "/content/report"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -718,7 +718,7 @@ func sharedNotFoundServer(t *testing.T, itemPath, item string) *httptest.Server 
 // Validates: R-6.6.26
 func TestSharedPutAndFolderGet_NotFoundSuggestsNoFolderToList(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	newContext := func(graphURL, selector string) *CLIContext {
 		return &CLIContext{
@@ -732,7 +732,7 @@ func TestSharedPutAndFolderGet_NotFoundSuggestsNoFolderToList(t *testing.T) {
 	}
 
 	t.Run("put to a shared file", func(t *testing.T) {
-		const selector = "shared:user@example.com:b!drive1234567891:source-item-file"
+		const selector = "shared:user-example-com:b!drive1234567891:source-item-file"
 		srv := sharedNotFoundServer(t, testSharedFileGetItemPath, `{"id": "source-item-file", "name": "report.txt",
 			"size": 1, "eTag": "etag-1", "file": {"mimeType": "text/plain"},
 			"parentReference": {"id": "parent", "driveId": "b!drive1234567891"}}`)
@@ -746,7 +746,7 @@ func TestSharedPutAndFolderGet_NotFoundSuggestsNoFolderToList(t *testing.T) {
 	})
 
 	t.Run("get of a shared folder", func(t *testing.T) {
-		const selector = "shared:user@example.com:b!drive1234567890:source-item-folder"
+		const selector = "shared:user-example-com:b!drive1234567890:source-item-folder"
 		srv := sharedNotFoundServer(t, testSharedFolderGetItemPath, `{"id": "source-item-folder", "name": "Shared Folder",
 			"folder": {"childCount": 1}, "parentReference": {"id": "parent", "driveId": "b!drive1234567890"}}`)
 		cmd := newGetCmd()

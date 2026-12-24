@@ -4,7 +4,7 @@
 //
 // Two types cover the codebase's identity needs:
 //   - ID: normalized Graph API drive identifier (lowercase, zero-padded)
-//   - CanonicalID: config-level "type:email" identifier
+//   - CanonicalID: config-level "type:account" identifier
 //
 // This is a leaf package with zero external dependencies beyond stdlib.
 package driveid

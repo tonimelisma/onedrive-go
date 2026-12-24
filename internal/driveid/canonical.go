@@ -16,8 +16,8 @@ const (
 )
 
 // canonicalIDMaxParts is the maximum number of colon-separated segments in any
-// canonical ID format. Both SharePoint (type:email:site:library) and shared
-// (type:email:sourceDriveID:sourceItemID) use 4 parts.
+// canonical ID format. Both SharePoint (type:account:site:library) and shared
+// (type:account:sourceDriveID:sourceItemID) use 4 parts.
 const canonicalIDMaxParts = 4
 
 // isValidDriveType reports whether the given string is a valid drive type prefix.
@@ -43,10 +43,13 @@ func validTypeList() string {
 
 // CanonicalID is a config-level drive identifier with one of four formats:
 //
-//   - "personal:email"
-//   - "business:email"
-//   - "sharepoint:email:site:library"
-//   - "shared:email:sourceDriveID:sourceItemID"
+//   - "personal:account"
+//   - "business:account"
+//   - "sharepoint:account:site:library"
+//   - "shared:account:sourceDriveID:sourceItemID"
+//
+// account is the permanent ID of the account the drive is reached through
+// (AccountID).
 //
 // The zero value (CanonicalID{}) represents an absent canonical ID.
 //
@@ -55,7 +58,7 @@ func validTypeList() string {
 // SharePoint and shared types use different field sets for parts 3-4.
 type CanonicalID struct {
 	driveType     string // "personal", "business", "sharepoint", "shared"
-	email         string // account email (all types)
+	accountID     string // permanent account ID (all types)
 	site          string // SharePoint only: site name
 	library       string // SharePoint only: document library name
 	sourceDriveID string // Shared only: source drive ID (e.g., "b!TG9yZW0")
@@ -63,12 +66,12 @@ type CanonicalID struct {
 }
 
 // NewCanonicalID parses and validates a raw canonical ID string. Returns
-// an error if the format is invalid (unknown type, empty email, or wrong
+// an error if the format is invalid (unknown type, no account ID, or wrong
 // number of parts for the given type).
 //
 // Validation matrix — allowed part counts and populated fields:
 //
-//	Type        Parts  email  site  library  srcDriveID  srcItemID
+//	Type        Parts  acct   site  library  srcDriveID  srcItemID
 //	──────────  ─────  ─────  ────  ───────  ──────────  ─────────
 //	personal    2      ✓      ·     ·        ·           ·
 //	business    2      ✓      ·     ·        ·           ·
@@ -81,7 +84,7 @@ type CanonicalID struct {
 func NewCanonicalID(raw string) (CanonicalID, error) {
 	parts := strings.SplitN(raw, ":", canonicalIDMaxParts)
 	if len(parts) < 2 || parts[1] == "" {
-		return CanonicalID{}, fmt.Errorf("driveid: canonical ID %q must be \"type:email\" format", raw)
+		return CanonicalID{}, fmt.Errorf("driveid: canonical ID %q must be \"type:account\" format", raw)
 	}
 
 	driveType := parts[0]
@@ -90,9 +93,13 @@ func NewCanonicalID(raw string) (CanonicalID, error) {
 			"driveid: canonical ID %q has unknown type %q (valid: %s)", raw, driveType, validTypeList())
 	}
 
+	if err := checkAccountID(parts[1]); err != nil {
+		return CanonicalID{}, fmt.Errorf("driveid: canonical ID %q: %w", raw, err)
+	}
+
 	cid := CanonicalID{
 		driveType: driveType,
-		email:     parts[1],
+		accountID: parts[1],
 	}
 
 	// Route remaining parts to type-specific fields.
@@ -100,36 +107,20 @@ func NewCanonicalID(raw string) (CanonicalID, error) {
 	case DriveTypePersonal, DriveTypeBusiness:
 		if len(parts) > 2 {
 			return CanonicalID{}, fmt.Errorf(
-				"driveid: %s canonical ID %q must have exactly 2 parts (type:email), got %d",
+				"driveid: %s canonical ID %q must have exactly 2 parts (type:account), got %d",
 				driveType, raw, len(parts))
 		}
 
 	case DriveTypeSharePoint:
-		// An empty site or library would not render back to raw: String
-		// leaves an empty part out, so "sharepoint:a@x::Docs" would come
-		// back as a different ID whose site is "Docs". Refusing them keeps
-		// parse-then-render the identity for every accepted string.
-		if len(parts) >= 3 {
-			if parts[2] == "" {
-				return CanonicalID{}, fmt.Errorf(
-					"driveid: SharePoint canonical ID %q has an empty site (type:email[:site[:library]])", raw)
-			}
-			cid.site = parts[2]
-		}
-
-		if len(parts) >= canonicalIDMaxParts {
-			if parts[3] == "" {
-				return CanonicalID{}, fmt.Errorf(
-					"driveid: SharePoint canonical ID %q has an empty library (type:email[:site[:library]])", raw)
-			}
-			cid.library = parts[3]
+		if err := cid.setSharePointParts(raw, parts); err != nil {
+			return CanonicalID{}, err
 		}
 
 	case DriveTypeShared:
 		if len(parts) != canonicalIDMaxParts {
 			return CanonicalID{}, fmt.Errorf(
 				"driveid: shared drive canonical ID %q must have exactly 4 parts "+
-					"(shared:email:sourceDriveID:sourceItemID), got %d", raw, len(parts))
+					"(shared:account:sourceDriveID:sourceItemID), got %d", raw, len(parts))
 		}
 
 		cid.sourceDriveID = parts[2]
@@ -144,8 +135,33 @@ func NewCanonicalID(raw string) (CanonicalID, error) {
 	return cid, nil
 }
 
+// setSharePointParts sets the site and library of a SharePoint ID's parts.
+// An empty one would not render back to raw: String leaves an empty part out,
+// so "sharepoint:a::Docs" would come back as a different ID whose site is
+// "Docs". Refusing them keeps parse-then-render the identity for every
+// accepted string.
+func (c *CanonicalID) setSharePointParts(raw string, parts []string) error {
+	if len(parts) >= 3 {
+		if parts[2] == "" {
+			return fmt.Errorf(
+				"driveid: SharePoint canonical ID %q has an empty site (type:account[:site[:library]])", raw)
+		}
+		c.site = parts[2]
+	}
+
+	if len(parts) >= canonicalIDMaxParts {
+		if parts[3] == "" {
+			return fmt.Errorf(
+				"driveid: SharePoint canonical ID %q has an empty library (type:account[:site[:library]])", raw)
+		}
+		c.library = parts[3]
+	}
+
+	return nil
+}
+
 // MustCanonicalID is like NewCanonicalID but panics on invalid input.
-// It panics if the format is invalid (no colon, unknown type, or empty email).
+// It panics if the format is invalid (no colon, unknown type, or no account ID).
 // Use only in tests and initialization code where the value is known-good.
 func MustCanonicalID(raw string) CanonicalID {
 	cid, err := NewCanonicalID(raw)
@@ -156,12 +172,12 @@ func MustCanonicalID(raw string) CanonicalID {
 	return cid
 }
 
-// Construct builds a canonical ID from separate drive type and email parts.
+// Construct builds a canonical ID from separate drive type and account ID parts.
 // Returns an error if the resulting ID is invalid.
 //
 // For SharePoint drives, use ConstructSharePoint() instead — it enforces
 // required site and library fields. For shared drives, use ConstructShared().
-func Construct(driveType, email string) (CanonicalID, error) {
+func Construct(driveType, accountID string) (CanonicalID, error) {
 	if driveType == DriveTypeSharePoint {
 		return CanonicalID{}, errors.New("driveid: use ConstructSharePoint() for SharePoint drives")
 	}
@@ -170,14 +186,14 @@ func Construct(driveType, email string) (CanonicalID, error) {
 		return CanonicalID{}, errors.New("driveid: use ConstructShared() for shared drives")
 	}
 
-	return NewCanonicalID(driveType + ":" + email)
+	return NewCanonicalID(driveType + ":" + accountID)
 }
 
 // ConstructSharePoint builds a SharePoint canonical ID from separate parts.
 // Returns an error if any required field is empty or the type is invalid.
-func ConstructSharePoint(email, site, library string) (CanonicalID, error) {
-	if email == "" {
-		return CanonicalID{}, errors.New("driveid: SharePoint canonical ID requires non-empty email")
+func ConstructSharePoint(accountID, site, library string) (CanonicalID, error) {
+	if err := checkAccountID(accountID); err != nil {
+		return CanonicalID{}, fmt.Errorf("driveid: SharePoint canonical ID: %w", err)
 	}
 
 	if site == "" || library == "" {
@@ -186,7 +202,7 @@ func ConstructSharePoint(email, site, library string) (CanonicalID, error) {
 
 	return CanonicalID{
 		driveType: DriveTypeSharePoint,
-		email:     email,
+		accountID: accountID,
 		site:      site,
 		library:   library,
 	}, nil
@@ -194,9 +210,9 @@ func ConstructSharePoint(email, site, library string) (CanonicalID, error) {
 
 // ConstructShared builds a shared drive canonical ID from separate parts.
 // Returns an error if any required field is empty.
-func ConstructShared(email, sourceDriveID, sourceItemID string) (CanonicalID, error) {
-	if email == "" {
-		return CanonicalID{}, errors.New("driveid: shared drive canonical ID requires non-empty email")
+func ConstructShared(accountID, sourceDriveID, sourceItemID string) (CanonicalID, error) {
+	if err := checkAccountID(accountID); err != nil {
+		return CanonicalID{}, fmt.Errorf("driveid: shared drive canonical ID: %w", err)
 	}
 
 	if sourceDriveID == "" || sourceItemID == "" {
@@ -205,7 +221,7 @@ func ConstructShared(email, sourceDriveID, sourceItemID string) (CanonicalID, er
 
 	return CanonicalID{
 		driveType:     DriveTypeShared,
-		email:         email,
+		accountID:     accountID,
 		sourceDriveID: sourceDriveID,
 		sourceItemID:  sourceItemID,
 	}, nil
@@ -213,9 +229,9 @@ func ConstructShared(email, sourceDriveID, sourceItemID string) (CanonicalID, er
 
 // String returns the canonical ID string. The format depends on drive type:
 //
-//   - personal/business: "type:email"
-//   - sharepoint: "type:email[:site[:library]]"
-//   - shared: "type:email:sourceDriveID:sourceItemID"
+//   - personal/business: "type:account"
+//   - sharepoint: "type:account[:site[:library]]"
+//   - shared: "type:account:sourceDriveID:sourceItemID"
 func (c CanonicalID) String() string {
 	if c.driveType == "" {
 		return ""
@@ -223,10 +239,10 @@ func (c CanonicalID) String() string {
 
 	switch c.driveType {
 	case DriveTypePersonal, DriveTypeBusiness:
-		return c.driveType + ":" + c.email
+		return c.driveType + ":" + c.accountID
 
 	case DriveTypeSharePoint:
-		s := c.driveType + ":" + c.email
+		s := c.driveType + ":" + c.accountID
 		if c.site != "" {
 			s += ":" + c.site
 		}
@@ -238,12 +254,12 @@ func (c CanonicalID) String() string {
 		return s
 
 	case DriveTypeShared:
-		return c.driveType + ":" + c.email + ":" + c.sourceDriveID + ":" + c.sourceItemID
+		return c.driveType + ":" + c.accountID + ":" + c.sourceDriveID + ":" + c.sourceItemID
 
 	default:
 		// Unreachable: NewCanonicalID and the Construct functions accept
 		// only the four types above.
-		return c.driveType + ":" + c.email
+		return c.driveType + ":" + c.accountID
 	}
 }
 
@@ -255,7 +271,7 @@ func (c CanonicalID) IsZero() bool {
 // Equal reports whether two CanonicalIDs are identical.
 func (c CanonicalID) Equal(other CanonicalID) bool {
 	return c.driveType == other.driveType &&
-		c.email == other.email &&
+		c.accountID == other.accountID &&
 		c.site == other.site &&
 		c.library == other.library &&
 		c.sourceDriveID == other.sourceDriveID &&
@@ -268,10 +284,10 @@ func (c CanonicalID) DriveType() string {
 	return c.driveType
 }
 
-// Email returns the email portion of the canonical ID.
+// AccountID returns the ID of the account the drive is reached through.
 // Returns empty string for zero-value CanonicalID.
-func (c CanonicalID) Email() string {
-	return c.email
+func (c CanonicalID) AccountID() string {
+	return c.accountID
 }
 
 // IsPersonal reports whether this is a personal drive.
@@ -315,7 +331,7 @@ func (c CanonicalID) Library() string {
 }
 
 // SourceDriveID returns the source drive ID for shared drives.
-// For "shared:me@outlook.com:b!TG9yZW0:01ABCDEF" returns "b!TG9yZW0".
+// For "shared:4x4liijxfons:b!TG9yZW0:01ABCDEF" returns "b!TG9yZW0".
 // Returns empty string for non-shared drives or zero-value CanonicalID.
 func (c CanonicalID) SourceDriveID() string {
 	if !c.IsShared() {
@@ -326,7 +342,7 @@ func (c CanonicalID) SourceDriveID() string {
 }
 
 // SourceItemID returns the source item ID for shared drives.
-// For "shared:me@outlook.com:b!TG9yZW0:01ABCDEF" returns "01ABCDEF".
+// For "shared:4x4liijxfons:b!TG9yZW0:01ABCDEF" returns "01ABCDEF".
 // Returns empty string for non-shared drives or zero-value CanonicalID.
 func (c CanonicalID) SourceItemID() string {
 	if !c.IsShared() {
@@ -334,25 +350,6 @@ func (c CanonicalID) SourceItemID() string {
 	}
 
 	return c.sourceItemID
-}
-
-// WithEmail returns a copy of the canonical ID with the account email replaced.
-// Type-specific fields (site/library or shared source IDs) are preserved.
-func (c CanonicalID) WithEmail(email string) (CanonicalID, error) {
-	if c.IsZero() {
-		return CanonicalID{}, errors.New("driveid: cannot rewrite email on zero canonical ID")
-	}
-
-	switch {
-	case c.IsPersonal(), c.IsBusiness():
-		return Construct(c.driveType, email)
-	case c.IsSharePoint():
-		return ConstructSharePoint(email, c.site, c.library)
-	case c.IsShared():
-		return ConstructShared(email, c.sourceDriveID, c.sourceItemID)
-	default:
-		return CanonicalID{}, fmt.Errorf("driveid: unknown canonical ID type %q", c.driveType)
-	}
 }
 
 // MarshalText implements encoding.TextMarshaler.

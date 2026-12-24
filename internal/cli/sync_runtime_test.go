@@ -50,10 +50,11 @@ func TestStandaloneMountSelectionFromResolvedDrives_PreservesMountBoundaryFields
 	t.Parallel()
 
 	first := &config.ResolvedDrive{
-		CanonicalID:            driveid.MustCanonicalID("personal:first@example.com"),
+		CanonicalID:            driveid.MustCanonicalID("personal:first-example-com"),
 		DisplayName:            "First",
 		SyncDir:                filepath.Join(t.TempDir(), "first"),
 		DriveID:                driveid.New("first-drive"),
+		AccountEmail:           "first@example.com",
 		RemoteRootItemID:       "first-root",
 		RemoteRootDeltaCapable: true,
 		TransfersConfig: config.TransfersConfig{
@@ -64,7 +65,7 @@ func TestStandaloneMountSelectionFromResolvedDrives_PreservesMountBoundaryFields
 		SyncConfig:   config.SyncConfig{Websocket: true},
 	}
 	second := &config.ResolvedDrive{
-		CanonicalID:  driveid.MustCanonicalID("business:second@example.com"),
+		CanonicalID:  driveid.MustCanonicalID("business:second-example-com"),
 		DisplayName:  "Second",
 		SyncDir:      filepath.Join(t.TempDir(), "second"),
 		DriveID:      driveid.New("second-drive"),
@@ -85,7 +86,7 @@ func TestStandaloneMountSelectionFromResolvedDrives_PreservesMountBoundaryFields
 	assert.Equal(t, first.DriveID, mounts[0].RemoteDriveID)
 	assert.Equal(t, first.RemoteRootItemID, mounts[0].RemoteRootItemID)
 	assert.Equal(t, first.CanonicalID, mounts[0].TokenOwnerCanonical)
-	assert.Equal(t, first.CanonicalID.Email(), mounts[0].AccountEmail)
+	assert.Equal(t, first.AccountEmail, mounts[0].AccountEmail)
 	assert.True(t, mounts[0].EnableWebsocket)
 	assert.True(t, mounts[0].RemoteRootDeltaCapable)
 	assert.Equal(t, 7, mounts[0].TransferWorkers)
@@ -102,7 +103,7 @@ func TestStandaloneMountSelectionFromResolvedDrives_PausedDriveSkipsSyncDirValid
 	t.Parallel()
 
 	paused := &config.ResolvedDrive{
-		CanonicalID:  driveid.MustCanonicalID("personal:paused@example.com"),
+		CanonicalID:  driveid.MustCanonicalID("personal:paused-example-com"),
 		DisplayName:  "Paused",
 		SyncDir:      "relative-sync",
 		DriveID:      driveid.New("paused-drive"),
@@ -110,7 +111,7 @@ func TestStandaloneMountSelectionFromResolvedDrives_PausedDriveSkipsSyncDirValid
 		SafetyConfig: config.SafetyConfig{MinFreeSpace: "0"},
 	}
 	runnable := &config.ResolvedDrive{
-		CanonicalID:  driveid.MustCanonicalID("personal:runnable@example.com"),
+		CanonicalID:  driveid.MustCanonicalID("personal:runnable-example-com"),
 		DisplayName:  "Runnable",
 		SyncDir:      t.TempDir(),
 		DriveID:      driveid.New("runnable-drive"),
@@ -130,22 +131,16 @@ func TestStandaloneMountSelectionFromResolvedDrives_PausedDriveSkipsSyncDirValid
 }
 
 // Validates: R-2.8.1
-func TestStandaloneMountSelectionFromResolvedDrives_PrefersTokenOwnerAccountEmail(t *testing.T) {
+func TestStandaloneMountSelectionFromResolvedDrives_ASharedFolderUsesItsAccountsSignIn(t *testing.T) {
 	setTestDriveHome(t)
 
-	sharedCID := driveid.MustCanonicalID("shared:shared@example.com:remote-drive:remote-root")
-	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
-		catalog.UpsertDrive(&config.CatalogDrive{
-			CanonicalID:           sharedCID.String(),
-			OwnerAccountCanonical: "personal:owner@example.com",
-			DriveType:             sharedCID.DriveType(),
-			RemoteDriveID:         "remote-drive",
-		})
-		return nil
-	}))
+	owner := driveid.MustCanonicalID("business:owner-example-com")
+	seedCatalogAccount(t, owner, nil)
+	sharedCID := driveid.MustCanonicalID("shared:owner-example-com:remote-drive:remote-root")
 
 	drive := &config.ResolvedDrive{
 		CanonicalID:      sharedCID,
+		AccountEmail:     "owner@example.com",
 		DisplayName:      "Shared",
 		SyncDir:          t.TempDir(),
 		DriveID:          driveid.New("remote-drive"),
@@ -155,6 +150,7 @@ func TestStandaloneMountSelectionFromResolvedDrives_PrefersTokenOwnerAccountEmai
 	selection := standaloneMountSelectionFromResolvedDrives([]*config.ResolvedDrive{drive})
 	require.Len(t, selection.Mounts, 1)
 	assert.Empty(t, selection.StartupResults)
+	assert.Equal(t, owner, selection.Mounts[0].TokenOwnerCanonical)
 	assert.Equal(t, "owner@example.com", selection.Mounts[0].AccountEmail)
 	assert.Equal(t, "remote-root", selection.Mounts[0].RemoteRootItemID)
 }
@@ -164,7 +160,7 @@ func TestStandaloneMountSelectionFromResolvedDrives_InvalidMinFreeSpaceIsMountLo
 	t.Parallel()
 
 	drive := &config.ResolvedDrive{
-		CanonicalID:  driveid.MustCanonicalID("personal:bad-size@example.com"),
+		CanonicalID:  driveid.MustCanonicalID("personal:bad-size-example-com"),
 		SyncDir:      t.TempDir(),
 		DriveID:      driveid.New("bad-size-drive"),
 		SafetyConfig: config.SafetyConfig{MinFreeSpace: "not-a-size"},
@@ -185,16 +181,11 @@ func TestStandaloneMountSelectionFromResolvedDrives_InvalidMinFreeSpaceIsMountLo
 func TestStandaloneMountSelectionFromResolvedDrives_TokenOwnerFailureIsMountLocal(t *testing.T) {
 	setTestDriveHome(t)
 
-	sharedCID := driveid.MustCanonicalID("shared:missing@example.com:remote-drive:remote-root")
-	// A catalog edited by hand so that the decoder refuses it (an owner that
-	// is not a drive ID): the token owner cannot be read.
+	sharedCID := driveid.MustCanonicalID("shared:missing-example-com:remote-drive:remote-root")
+	// A catalog edited by hand so that the decoder refuses it (an account
+	// whose key is no account ID): the token owner cannot be read.
 	catalog := config.DefaultCatalog()
-	catalog.UpsertDrive(&config.CatalogDrive{
-		CanonicalID:           sharedCID.String(),
-		OwnerAccountCanonical: "not-a-canonical-id",
-		DriveType:             sharedCID.DriveType(),
-		RemoteDriveID:         "remote-drive",
-	})
+	catalog.UpsertAccount(&config.CatalogAccount{CanonicalID: "not-a-canonical-id"})
 	writeCatalogFileForTest(t, catalog)
 
 	drive := &config.ResolvedDrive{
@@ -217,8 +208,8 @@ func TestStandaloneMountSelectionFromResolvedDrives_TokenOwnerFailureIsMountLoca
 func TestReloadStandaloneMountsFunc_UsesWatchSelectors(t *testing.T) {
 	t.Parallel()
 
-	firstCID := driveid.MustCanonicalID("personal:first-reload@example.com")
-	secondCID := driveid.MustCanonicalID("personal:second-reload@example.com")
+	firstCID := driveid.MustCanonicalID("personal:first-reload-example-com")
+	secondCID := driveid.MustCanonicalID("personal:second-reload-example-com")
 	firstDir := t.TempDir()
 	secondDir := t.TempDir()
 	cfg := config.DefaultConfig()
@@ -244,7 +235,7 @@ func TestReloadStandaloneMountsFunc_UsesWatchSelectors(t *testing.T) {
 func TestReloadStandaloneMountsFunc_AllowsMissingSyncDirForEngineStartup(t *testing.T) {
 	t.Parallel()
 
-	cid := driveid.MustCanonicalID("personal:missing-reload@example.com")
+	cid := driveid.MustCanonicalID("personal:missing-reload-example-com")
 	syncDir := filepath.Join(t.TempDir(), "missing")
 	cfg := config.DefaultConfig()
 	cfg.Drives[cid] = config.Drive{
@@ -296,7 +287,7 @@ func TestRunSyncDaemon_NoDrivesConfigured(t *testing.T) {
 
 // Validates: R-2.1, R-2.10.3
 func TestRunSyncDaemon_ReportsInvalidSyncDirThroughStartupResults(t *testing.T) {
-	cid := driveid.MustCanonicalID("personal:missing-sync-dir@example.com")
+	cid := driveid.MustCanonicalID("personal:missing-sync-dir-example-com")
 	holder := config.NewHolder(&config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{
 			cid: {SyncDir: "relative-sync"},
@@ -325,7 +316,7 @@ func TestRunSyncDaemon_CallsOrchestrator(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:watch@example.com")
+	cid := driveid.MustCanonicalID("personal:watch-example-com")
 	syncDir := t.TempDir()
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
@@ -361,7 +352,7 @@ func TestRunSyncDaemon_PassesMissingSyncDirToOrchestrator(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:watch@example.com")
+	cid := driveid.MustCanonicalID("personal:watch-example-com")
 	syncDir := filepath.Join(t.TempDir(), "missing", "watch-sync-root")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
@@ -387,7 +378,7 @@ func TestRunSyncDaemon_FormatsResetGuidanceWhenNoMountStarts(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:watch@example.com")
+	cid := driveid.MustCanonicalID("personal:watch-example-com")
 	syncDir := t.TempDir()
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
@@ -417,7 +408,7 @@ func TestRunSyncDaemon_WarnsWhenSomeDrivesAreSkipped(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:watch@example.com")
+	cid := driveid.MustCanonicalID("personal:watch-example-com")
 	syncDir := t.TempDir()
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
@@ -458,7 +449,7 @@ func TestRunSyncDaemon_StopErrorReachesTheLogFileAndTheTerminalOnce(t *testing.T
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:watch-stop@example.com")
+	cid := driveid.MustCanonicalID("personal:watch-stop-example-com")
 	syncDir := t.TempDir()
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
@@ -490,7 +481,7 @@ func TestRunSync_ProbeAndEngineShareOneSessionRuntime(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:one-runtime@example.com")
+	cid := driveid.MustCanonicalID("personal:one-runtime-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 
 	cc := &CLIContext{

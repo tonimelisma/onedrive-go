@@ -4,19 +4,31 @@ package e2e
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func recipientEmailFromCanonicalDriveID(driveID string) (string, error) {
-	parts := strings.SplitN(driveID, ":", 2)
-	if len(parts) != 2 || parts[1] == "" {
-		return "", fmt.Errorf("parse recipient email from drive ID %s", suiteDriveRoles.Redact(driveID))
+// accountEmailOfDrive is the address of driveID's account in the credential
+// bundle.
+func accountEmailOfDrive(driveID string) (string, error) {
+	email := liveConfig.AccountEmail(driveID)
+	if email == "" {
+		return "", fmt.Errorf("the credential bundle's catalog has no address for the account of %s", suiteDriveRoles.Role(driveID))
 	}
 
-	return parts[1], nil
+	return email, nil
+}
+
+// requireAccountEmail is accountEmailOfDrive for a test that needs it.
+func requireAccountEmail(t *testing.T, driveID string) string {
+	t.Helper()
+
+	email, err := accountEmailOfDrive(driveID)
+	require.NoError(t, err)
+
+	return email
 }
 
 // writeSyncConfigForDriveID creates a per-test config pointing to the given

@@ -18,6 +18,7 @@ import (
 // is the final product consumed by the CLI and sync engine.
 type ResolvedDrive struct {
 	CanonicalID            driveid.CanonicalID
+	AccountEmail           string // the account's address, a label; empty when the catalog has none
 	DisplayName            string
 	Paused                 bool
 	PausedUntil            string // RFC3339 timestamp; empty when not timed
@@ -39,12 +40,13 @@ func (rd *ResolvedDrive) StatePath() string {
 }
 
 // MatchDrive selects a drive from the config by selector string. The matching
-// precedence is: exact canonical ID > display_name > partial canonical ID substring.
+// precedence is: exact canonical ID > display name (the section's, or the
+// default, which for an account's own drive is its address) > a part of either.
 // If selector is empty, auto-selects when exactly one drive is configured.
 //
 // When no drives are configured, provides smart error messages: checks for
 // existing tokens on disk and suggests "drive add" or "login" accordingly.
-func MatchDrive(cfg *Config, selector string, logger *slog.Logger) (driveid.CanonicalID, Drive, error) {
+func MatchDrive(cfg *Config, catalog *Catalog, selector string, logger *slog.Logger) (driveid.CanonicalID, Drive, error) {
 	var (
 		canonicalID driveid.CanonicalID
 		drive       Drive
@@ -55,9 +57,9 @@ func MatchDrive(cfg *Config, selector string, logger *slog.Logger) (driveid.Cano
 	case len(cfg.Drives) == 0:
 		err = matchNoDrives(logger)
 	case selector == "":
-		canonicalID, drive, err = matchSingleDrive(cfg, logger)
+		canonicalID, drive, err = matchSingleDrive(cfg, catalog, logger)
 	default:
-		canonicalID, drive, err = matchBySelector(cfg, selector, logger)
+		canonicalID, drive, err = matchBySelector(cfg, catalog, selector, logger)
 	}
 
 	return canonicalID, drive, markInvalidConfig(err)
@@ -82,7 +84,7 @@ func matchNoDrives(logger *slog.Logger) error {
 }
 
 // matchSingleDrive auto-selects when exactly one drive is configured.
-func matchSingleDrive(cfg *Config, logger *slog.Logger) (driveid.CanonicalID, Drive, error) {
+func matchSingleDrive(cfg *Config, catalog *Catalog, logger *slog.Logger) (driveid.CanonicalID, Drive, error) {
 	if len(cfg.Drives) == 1 {
 		for id := range cfg.Drives {
 			logger.Debug("auto-selected single drive", "canonical_id", id.String())
@@ -92,11 +94,16 @@ func matchSingleDrive(cfg *Config, logger *slog.Logger) (driveid.CanonicalID, Dr
 	}
 
 	return driveid.CanonicalID{}, Drive{}, fmt.Errorf("several drives are configured; choose one with --drive (%s)",
-		strings.Join(configuredDriveNames(cfg), ", "))
+		strings.Join(configuredDriveNames(cfg, catalog), ", "))
 }
 
-// matchBySelector finds a drive by exact ID, display_name, or partial substring match.
-func matchBySelector(cfg *Config, selector string, logger *slog.Logger) (driveid.CanonicalID, Drive, error) {
+// matchBySelector finds a drive by exact ID, display name, or a part of either.
+func matchBySelector(
+	cfg *Config,
+	catalog *Catalog,
+	selector string,
+	logger *slog.Logger,
+) (driveid.CanonicalID, Drive, error) {
 	// Exact canonical ID match — try parsing the selector as a CanonicalID
 	// and looking it up directly in the typed map.
 	if selectorCID, err := driveid.NewCanonicalID(selector); err == nil {
@@ -108,26 +115,28 @@ func matchBySelector(cfg *Config, selector string, logger *slog.Logger) (driveid
 	}
 
 	// Display name match.
-	named, found, err := MatchDisplayName(cfg, selector)
+	named, found, err := MatchDisplayName(cfg, catalog, selector)
 	if err != nil {
 		return driveid.CanonicalID{}, Drive{}, err
 	}
 	if found {
-		logger.Debug("drive matched by display_name", "display_name", selector, "canonical_id", named.String())
+		logger.Debug("drive matched by display name", "display_name", selector, "canonical_id", named.String())
 
 		return named, cfg.Drives[named], nil
 	}
 
-	return matchPartial(cfg, selector, logger)
+	return matchPartial(cfg, catalog, selector, logger)
 }
 
 // MatchDisplayName finds the one configured drive with display name name, in
-// any case. Nothing keeps two drives from one name, and a name two drives have
-// selects neither: the error lists the IDs that do.
-func MatchDisplayName(cfg *Config, name string) (id driveid.CanonicalID, found bool, err error) {
+// any case. Nothing keeps two drives from one name, such as the address two
+// accounts share, and a name two drives have selects neither: the error lists
+// the IDs that do.
+func MatchDisplayName(cfg *Config, catalog *Catalog, name string) (id driveid.CanonicalID, found bool, err error) {
 	var matches []driveid.CanonicalID
 	for id := range cfg.Drives {
-		if strings.EqualFold(cfg.Drives[id].DisplayName, name) {
+		drive := cfg.Drives[id]
+		if strings.EqualFold(catalog.driveDisplayName(id, &drive), name) {
 			matches = append(matches, id)
 		}
 	}
@@ -152,12 +161,21 @@ func ambiguousSelectorError(selector string, matches []driveid.CanonicalID) erro
 	return fmt.Errorf("ambiguous drive selector %q matches: %s", selector, strings.Join(ids, ", "))
 }
 
-// matchPartial finds drives whose canonical ID contains the selector as a substring.
-func matchPartial(cfg *Config, selector string, logger *slog.Logger) (driveid.CanonicalID, Drive, error) {
+// matchPartial finds drives whose canonical ID, display name or account's
+// address contains the selector.
+func matchPartial(
+	cfg *Config,
+	catalog *Catalog,
+	selector string,
+	logger *slog.Logger,
+) (driveid.CanonicalID, Drive, error) {
 	var matches []driveid.CanonicalID
 
 	for id := range cfg.Drives {
-		if strings.Contains(id.String(), selector) {
+		drive := cfg.Drives[id]
+		if strings.Contains(id.String(), selector) ||
+			strings.Contains(catalog.driveDisplayName(id, &drive), selector) ||
+			strings.Contains(catalog.AccountEmail(id), selector) {
 			matches = append(matches, id)
 		}
 	}
@@ -173,19 +191,16 @@ func matchPartial(cfg *Config, selector string, logger *slog.Logger) (driveid.Ca
 	}
 
 	return driveid.CanonicalID{}, Drive{}, fmt.Errorf("no drive matching %q; configured drives: %s",
-		selector, strings.Join(configuredDriveNames(cfg), ", "))
+		selector, strings.Join(configuredDriveNames(cfg, catalog), ", "))
 }
 
-// configuredDriveNames lists drives for selector errors, display name first
-// when there is one, sorted so the message is stable.
-func configuredDriveNames(cfg *Config) []string {
+// configuredDriveNames lists drives for selector errors, display name first,
+// sorted so the message is stable.
+func configuredDriveNames(cfg *Config, catalog *Catalog) []string {
 	names := make([]string, 0, len(cfg.Drives))
 	for cid := range cfg.Drives {
-		name := cid.String()
-		if display := cfg.Drives[cid].DisplayName; display != "" {
-			name = display + " (" + name + ")"
-		}
-		names = append(names, name)
+		drive := cfg.Drives[cid]
+		names = append(names, catalog.driveDisplayName(cid, &drive)+" ("+cid.String()+")")
 	}
 	slices.Sort(names)
 
@@ -194,7 +209,13 @@ func configuredDriveNames(cfg *Config) []string {
 
 // buildResolvedDrive creates a ResolvedDrive by starting with global config
 // values and applying per-drive overrides for fields that the drive specifies.
-func buildResolvedDrive(cfg *Config, canonicalID driveid.CanonicalID, drive *Drive, logger *slog.Logger) *ResolvedDrive {
+func buildResolvedDrive(
+	cfg *Config,
+	catalog *Catalog,
+	canonicalID driveid.CanonicalID,
+	drive *Drive,
+	logger *slog.Logger,
+) *ResolvedDrive {
 	var pausedUntil string
 	if drive.PausedUntil != nil {
 		pausedUntil = *drive.PausedUntil
@@ -202,7 +223,8 @@ func buildResolvedDrive(cfg *Config, canonicalID driveid.CanonicalID, drive *Dri
 
 	resolved := &ResolvedDrive{
 		CanonicalID:     canonicalID,
-		DisplayName:     drive.DisplayName,
+		AccountEmail:    catalog.AccountEmail(canonicalID),
+		DisplayName:     catalog.driveDisplayName(canonicalID, drive),
 		Paused:          drive.IsPaused(time.Now()),
 		PausedUntil:     pausedUntil,
 		SyncDir:         ExpandTilde(drive.SyncDir),
@@ -225,17 +247,10 @@ func buildResolvedDrive(cfg *Config, canonicalID driveid.CanonicalID, drive *Dri
 		resolved.RemoteRootItemID = canonicalID.SourceItemID()
 	}
 
-	var catalog *Catalog
 	// Two-source drive ID resolution: prefer the catalog-backed drive record
 	// (per-drive, accurate for SharePoint libraries and shared drives), then
 	// the explicit shared-drive canonical ID payload. Otherwise DriveID
 	// stays zero.
-	if loadedCatalog, err := LoadCatalog(); err != nil {
-		logger.Debug("could not load catalog drive record", "canonical_id", canonicalID.String(), "error", err)
-	} else {
-		catalog = loadedCatalog
-	}
-
 	if drive, found := catalog.DriveByCanonicalID(canonicalID); found && drive.RemoteDriveID != "" {
 		resolved.DriveID = driveid.New(drive.RemoteDriveID)
 		logger.Debug("resolved drive ID from catalog drive record",
@@ -258,14 +273,6 @@ func buildResolvedDrive(cfg *Config, canonicalID driveid.CanonicalID, drive *Dri
 	// Compute runtime default sync_dir when the drive has none configured.
 	resolved.SyncDir = EffectiveSyncDir(cfg, canonicalID, resolved.SyncDir, logger)
 
-	// Auto-derive display_name when the user hasn't configured one explicitly.
-	if resolved.DisplayName == "" {
-		resolved.DisplayName = DefaultDisplayName(canonicalID)
-		logger.Debug("using default display_name",
-			"display_name", resolved.DisplayName,
-			"canonical_id", canonicalID.String(),
-		)
-	}
 	logResolvedDrive(resolved, logger)
 
 	return resolved
@@ -295,21 +302,11 @@ func logResolvedDrive(rd *ResolvedDrive, logger *slog.Logger) {
 }
 
 // remoteRootDeltaCapable reports whether a shared drive's mount root can use
-// folder delta, from the owner its catalog record names. A drive with no
-// record (catalog nil when it could not be read) or no owner defaults to
-// capable, and the runtime's fallback proves otherwise.
+// folder delta, from the type of its account. One whose account the catalog
+// does not have defaults to capable, and the runtime's fallback proves
+// otherwise.
 func remoteRootDeltaCapable(canonicalID driveid.CanonicalID, catalog *Catalog) bool {
-	drive, found := catalog.DriveByCanonicalID(canonicalID)
-	if !found {
-		return true
-	}
-
-	ownerCID, hasOwner := drive.Owner()
-	if !hasOwner {
-		return true
-	}
-
-	return RemoteRootDeltaCapableForTokenOwner(ownerCID)
+	return RemoteRootDeltaCapableForTokenOwner(catalog.OwnerOf(canonicalID))
 }
 
 // RemoteRootDeltaCapableForTokenOwner reports whether a mount-root
@@ -417,7 +414,7 @@ func syncDirNames(cfg *Config, catalog *Catalog, cid driveid.CanonicalID) (orgNa
 // catalog record of a drive's account, "" for what it does not hold. catalog
 // is nil for none.
 func accountNames(catalog *Catalog, cid driveid.CanonicalID) (orgName, displayName string) {
-	account, found := catalog.AccountByCanonicalID(accountCIDForDrive(cid))
+	account, found := catalog.AccountByCanonicalID(catalog.OwnerOf(cid))
 	if !found {
 		return "", ""
 	}
@@ -443,7 +440,7 @@ func ExpandTilde(path string) string {
 
 // DiscoverTokens lists token files in the default data directory and returns
 // canonical drive IDs extracted from filenames. Token files follow the naming
-// convention: token_{type}_{email}.json (e.g., token_personal_user@example.com.json).
+// convention: token_{type}_{account ID}.json (e.g., token_personal_4x4liijxfons.json).
 // Used for smart error messages and drive list. A missing data directory
 // has no tokens; a data directory that cannot be listed is an error.
 func DiscoverTokens(logger *slog.Logger) ([]driveid.CanonicalID, error) {
@@ -454,8 +451,8 @@ func DiscoverTokens(logger *slog.Logger) ([]driveid.CanonicalID, error) {
 // Each drive gets its own state database. The ":" separator in canonical
 // IDs is replaced with "_" for filesystem safety.
 //
-//	"personal:user@outlook.com" -> "{dataDir}/state_personal_user@outlook.com.db"
-//	"sharepoint:alice@contoso.com:marketing:Docs" -> "{dataDir}/state_sharepoint_alice@contoso.com_marketing_Docs.db"
+//	"personal:4x4liijxfons" -> "{dataDir}/state_personal_4x4liijxfons.db"
+//	"sharepoint:7qk2m5vxj3wd:marketing:Docs" -> "{dataDir}/state_sharepoint_7qk2m5vxj3wd_marketing_Docs.db"
 func DriveStatePath(canonicalID driveid.CanonicalID) string {
 	return DriveStatePathForDataDir(DefaultDataDir(), canonicalID)
 }
@@ -517,22 +514,14 @@ func stateDBOfFamilyFile(name string) string {
 	return name
 }
 
-// DiscoverStateDBsForEmail scans the data directory for the state DBs
-// belonging to the given email address: every store with any file of its
-// family on disk, returned once by its database path, whether or not the
-// database file itself is there. A log or journal left without its database
-// (by an earlier version's purge, or a database deleted by hand) is still
-// retained state to purge. The email match
-// uses an underscore boundary ("_email") to prevent substring collisions
-// (e.g. "a@b.com" won't match "ba@b.com"). A data directory that cannot be
+// DiscoverAccountStateDBs scans the data directory for the state DBs of the
+// account's drives: every store with any file of its family on disk, returned
+// once by its database path, whether or not the database file itself is
+// there. A log or journal left without its database (a database deleted by
+// hand) is still retained state to purge. A data directory that cannot be
 // listed is an error, not "no state databases".
-func DiscoverStateDBsForEmail(email string, logger *slog.Logger) ([]string, error) {
-	return discoverStateDBsForEmailIn(DefaultDataDir(), email, logger)
-}
-
-// discoverStateDBsForEmailIn scans dir for state DBs belonging to email.
-func discoverStateDBsForEmailIn(dir, email string, logger *slog.Logger) ([]string, error) {
-	return discoverStateDBsForEmailWithIO(dir, email, logger, defaultConfigIO())
+func DiscoverAccountStateDBs(account driveid.CanonicalID, logger *slog.Logger) ([]string, error) {
+	return discoverAccountStateDBs(DefaultDataDir(), account, logger, defaultConfigIO())
 }
 
 func cloneBoolPointer(value *bool) *bool {

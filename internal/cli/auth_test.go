@@ -63,66 +63,29 @@ func TestAccountView_SelectableForLogout(t *testing.T) {
 	}
 }
 
-func TestCanonicalIDForToken(t *testing.T) {
-	tests := []struct {
-		name     string
-		account  string
-		driveIDs []driveid.CanonicalID
-		want     string
-	}{
-		{
-			"personal drive",
-			"alice@example.com",
-			[]driveid.CanonicalID{driveid.MustCanonicalID("personal:alice@example.com")},
-			"personal:alice@example.com",
-		},
-		{
-			"business preferred over sharepoint",
-			"alice@contoso.com",
-			[]driveid.CanonicalID{
-				driveid.MustCanonicalID("sharepoint:alice@contoso.com:site:lib"),
-				driveid.MustCanonicalID("business:alice@contoso.com"),
-			},
-			"business:alice@contoso.com",
-		},
-		{
-			"all sharepoint falls back to business prefix",
-			"alice@contoso.com",
-			[]driveid.CanonicalID{driveid.MustCanonicalID("sharepoint:alice@contoso.com:site:lib")},
-			"business:alice@contoso.com",
-		},
-		{
-			"empty returns zero",
-			"nobody@example.com",
-			nil,
-			"",
-		},
-	}
+// The configured drives of an account are those whose ID names it: its own
+// and its SharePoint libraries and shared folders, never those of another
+// account at the same address.
+//
+// Validates: R-3.1.3, R-3.2.7
+func TestAccountTarget_DrivesAreTheNamedAccountsAlone(t *testing.T) {
+	t.Parallel()
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := canonicalIDForToken(tt.account, tt.driveIDs)
-			assert.Equal(t, tt.want, got.String())
-		})
-	}
-}
-
-func TestDrivesForAccount(t *testing.T) {
+	business := driveid.MustCanonicalID("business:work-alice-example-com")
+	site := driveid.MustCanonicalID("sharepoint:work-alice-example-com:marketing:Docs")
+	shared := driveid.MustCanonicalID("shared:work-alice-example-com:b!drive:01ITEM")
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{
-			driveid.MustCanonicalID("personal:alice@example.com"):                  {},
-			driveid.MustCanonicalID("business:alice@example.com"):                  {},
-			driveid.MustCanonicalID("sharepoint:alice@example.com:marketing:Docs"): {},
-			driveid.MustCanonicalID("personal:bob@example.com"):                    {},
+			business: {}, site: {}, shared: {},
+			driveid.MustCanonicalID("personal:alice-example-com"): {},
+			driveid.MustCanonicalID("personal:bob-example-com"):   {},
 		},
 	}
 
-	drives := drivesForAccount(cfg, "alice@example.com")
-
-	assert.Len(t, drives, 3)
-	assert.Contains(t, drives, driveid.MustCanonicalID("personal:alice@example.com"))
-	assert.Contains(t, drives, driveid.MustCanonicalID("business:alice@example.com"))
-	assert.Contains(t, drives, driveid.MustCanonicalID("sharepoint:alice@example.com:marketing:Docs"))
+	target := accountTarget{Label: "alice@example.com", Account: business}
+	assert.Equal(t, []driveid.CanonicalID{business, shared, site}, target.drives(cfg))
+	unknown := accountTarget{Label: "nobody@example.com"}
+	assert.Empty(t, unknown.drives(cfg), "an address no account has names no drive")
 }
 
 // Validates: R-6.6.24
@@ -136,7 +99,7 @@ func TestPrintLoginSuccess_SaysWhereFilesGoAndWhatToRunNext(t *testing.T) {
 	assert.Contains(t, out, "Signed in as user@example.com (personal account).")
 	assert.Contains(t, out, "Your files will sync to ~/OneDrive.")
 	assert.Contains(t, out, "onedrive-go sync")
-	assert.NotContains(t, out, "personal:user@example.com", "canonical IDs are internal identifiers")
+	assert.NotContains(t, out, "personal:user-example-com", "canonical IDs are internal identifiers")
 }
 
 // Validates: R-6.6.24
@@ -185,7 +148,7 @@ func TestDeviceLoginInstructions_TheWaitIsSaidToTheMinute(t *testing.T) {
 func TestLogin_InstallsTokenUnderLock(t *testing.T) {
 	dir := t.TempDir()
 	pending := filepath.Join(dir, "pending.json")
-	final := filepath.Join(dir, "nested", "token_personal_installed@example.com.json")
+	final := filepath.Join(dir, "nested", "token_personal_installed-example-com.json")
 	require.NoError(t, tokenfile.Save(pending, &oauth2.Token{AccessToken: "made-up-access", RefreshToken: "made-up-refresh"}))
 
 	release, err := tokenfile.AcquireLock(t.Context(), final)
@@ -220,7 +183,7 @@ func TestLogin_InstallsTokenUnderLock(t *testing.T) {
 func TestLogin_UndoRestoresTheSignInTheInstallReplaced(t *testing.T) {
 	dir := t.TempDir()
 	pending := filepath.Join(dir, "pending.json")
-	final := filepath.Join(dir, "token_personal_relogin@example.com.json")
+	final := filepath.Join(dir, "token_personal_relogin-example-com.json")
 	require.NoError(t, tokenfile.Save(final, madeUpSignIn("old")))
 	require.NoError(t, tokenfile.Save(pending, madeUpSignIn("new")))
 
@@ -442,7 +405,7 @@ func TestResolveLogoutAccount_PurgeAutoSelectsSingleKnownAccountWithoutSavedLogi
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice@outlook.com"), func(account *config.CatalogAccount) {
+	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice-outlook-com"), func(account *config.CatalogAccount) {
 		account.UserID = authTestUserID1
 		account.DisplayName = authTestDisplayNameAlice
 	})
@@ -462,7 +425,7 @@ func TestResolveLogoutAccount_PlainLogoutRequiresUsableSavedLogin(t *testing.T) 
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice@outlook.com"), func(account *config.CatalogAccount) {
+	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice-outlook-com"), func(account *config.CatalogAccount) {
 		account.UserID = authTestUserID1
 	})
 
@@ -479,7 +442,7 @@ func TestResolveLogoutAccount_PlainLogoutRequiresUsableSavedLogin(t *testing.T) 
 func TestResolveLogoutAccount_AutoSelectsSingleKnownAccountWithUsableSavedLogin(t *testing.T) {
 	setTestDriveHome(t)
 
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_alice@outlook.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_alice-outlook-com.json")
 
 	cfg := config.DefaultConfig()
 	logger := slog.Default()
@@ -493,8 +456,8 @@ func TestResolveLogoutAccount_AutoSelectsSingleKnownAccountWithUsableSavedLogin(
 func TestResolveLogoutAccount_MultipleUsableSavedLoginsRequireAccount(t *testing.T) {
 	setTestDriveHome(t)
 
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_alice@outlook.com.json")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_bob@contoso.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_alice-outlook-com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_bob-contoso-com.json")
 
 	cfg := config.DefaultConfig()
 	logger := slog.Default()
@@ -514,21 +477,21 @@ func TestCatalogAuthRequirements_FindsOfflineAuthRequiredAccounts(t *testing.T) 
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
 	// Catalog account without token -> auth required.
-	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice@outlook.com"), func(account *config.CatalogAccount) {
+	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice-outlook-com"), func(account *config.CatalogAccount) {
 		account.UserID = authTestUserID1
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
 	})
 
 	// Catalog account WITH token -> still authenticated.
-	seedCatalogAccount(t, driveid.MustCanonicalID("business:bob@contoso.com"), func(account *config.CatalogAccount) {
+	seedCatalogAccount(t, driveid.MustCanonicalID("business:bob-contoso-com"), func(account *config.CatalogAccount) {
 		account.UserID = "u2"
 		account.DisplayName = "Bob Jones"
 	})
-	writeTestTokenFile(t, dataDir, "token_business_bob@contoso.com.json")
+	writeTestTokenFile(t, dataDir, "token_business_bob-contoso-com.json")
 
 	// Also create a state DB for alice to verify the count.
 	require.NoError(t, os.WriteFile(
-		filepath.Join(dataDir, "state_personal_alice@outlook.com.db"),
+		filepath.Join(dataDir, "state_personal_alice-outlook-com.db"),
 		[]byte{}, 0o600,
 	))
 
@@ -559,17 +522,17 @@ func TestPurgeOrphanedFiles(t *testing.T) {
 
 	// Create an orphaned state DB for alice. Catalog-backed metadata is not a
 	// filesystem artifact anymore, so purge cleanup only removes retained state.
-	aliceState := "state_personal_alice@outlook.com.db"
+	aliceState := "state_personal_alice-outlook-com.db"
 	require.NoError(t, os.WriteFile(filepath.Join(dataDir, aliceState), []byte(`{}`), 0o600))
 
 	// Also create a file for bob — should NOT be removed.
 	require.NoError(t, os.WriteFile(
-		filepath.Join(dataDir, "state_personal_bob@outlook.com.db"),
+		filepath.Join(dataDir, "state_personal_bob-outlook-com.db"),
 		[]byte{}, 0o600,
 	))
 
 	logger := slog.Default()
-	err := purgeOrphanedFiles(t.Context(), io.Discard, purgeScope{email: "alice@outlook.com"}, nil, logger)
+	err := purgeOrphanedFiles(t.Context(), io.Discard, driveid.MustCanonicalID("personal:alice-outlook-com"), nil, logger)
 	require.NoError(t, err)
 
 	// Alice's retained state should be gone.
@@ -577,7 +540,7 @@ func TestPurgeOrphanedFiles(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr), "expected %s to be deleted", aliceState)
 
 	// Bob's file should remain.
-	_, statErr = os.Stat(filepath.Join(dataDir, "state_personal_bob@outlook.com.db"))
+	_, statErr = os.Stat(filepath.Join(dataDir, "state_personal_bob-outlook-com.db"))
 	assert.NoError(t, statErr, "bob's state DB should remain")
 }
 
@@ -588,9 +551,9 @@ func TestRunStatusCommand_ClearsPersistedAuthScopeAfterSuccessfulAuthenticatedPr
 	const primaryDrivePath = "/me/drive"
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	seedAuthScope(t, cid)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

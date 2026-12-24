@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
+	"github.com/tonimelisma/onedrive-go/internal/sharelink"
 )
 
 // ResolveDrive loads configuration and applies the four-layer override chain:
@@ -59,17 +59,22 @@ func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*Resolv
 	}
 
 	r.logger.Debug("drive selector resolved",
-		"selector", sharedref.RedactLinks(selector),
-		"source_env", sharedref.RedactLinks(env.Drive),
-		"source_cli", sharedref.RedactLinks(cli.Drive),
+		"selector", sharelink.Redact(selector),
+		"source_env", sharelink.Redact(env.Drive),
+		"source_cli", sharelink.Redact(cli.Drive),
 	)
 
-	canonicalID, drive, err := MatchDrive(cfg, selector, r.logger)
+	catalog, err := LoadCatalog()
+	if err != nil {
+		return nil, fmt.Errorf("loading catalog: %w", err)
+	}
+
+	canonicalID, drive, err := MatchDrive(cfg, catalog, selector, r.logger)
 	if err != nil {
 		return nil, err
 	}
 
-	resolved := buildResolvedDrive(cfg, canonicalID, &drive, r.logger)
+	resolved := buildResolvedDrive(cfg, catalog, canonicalID, &drive, r.logger)
 
 	if err := ValidateResolved(resolved); err != nil {
 		return nil, fmt.Errorf("config validation: %w", err)
@@ -83,6 +88,11 @@ func (r driveResolver) resolveDrives(cfg *Config, selectors []string, includePau
 		return nil, nil
 	}
 
+	catalog, err := LoadCatalog()
+	if err != nil {
+		return nil, fmt.Errorf("loading catalog: %w", err)
+	}
+
 	type candidate struct {
 		cid   driveid.CanonicalID
 		drive Drive
@@ -92,7 +102,7 @@ func (r driveResolver) resolveDrives(cfg *Config, selectors []string, includePau
 
 	if len(selectors) > 0 {
 		for _, selector := range selectors {
-			canonicalID, drive, err := MatchDrive(cfg, selector, r.logger)
+			canonicalID, drive, err := MatchDrive(cfg, catalog, selector, r.logger)
 			if err != nil {
 				return nil, fmt.Errorf("resolving selector %q: %w", selector, err)
 			}
@@ -114,7 +124,7 @@ func (r driveResolver) resolveDrives(cfg *Config, selectors []string, includePau
 	var resolved []*ResolvedDrive
 
 	for i := range candidates {
-		rd := buildResolvedDrive(cfg, candidates[i].cid, &candidates[i].drive, r.logger)
+		rd := buildResolvedDrive(cfg, catalog, candidates[i].cid, &candidates[i].drive, r.logger)
 		if !includePaused && rd.Paused {
 			r.logger.Debug("skipping paused drive", "canonical_id", candidates[i].cid.String())
 

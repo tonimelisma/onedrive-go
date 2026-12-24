@@ -1,6 +1,6 @@
 # Drive Identity
 
-GOVERNS: internal/cli/drive.go, internal/cli/drive_*.go, internal/cli/purge.go, internal/driveid/canonical.go, internal/driveid/id.go
+GOVERNS: internal/cli/drive.go, internal/cli/drive_*.go, internal/cli/purge.go, internal/driveid/account_id.go, internal/driveid/canonical.go, internal/driveid/id.go
 
 Implements: R-3.2, R-3.5, R-3.7, R-3.3.12, R-3.3.13, R-6.7.2, R-3.6.4, R-3.6.5, R-6.10.6
 
@@ -23,20 +23,22 @@ Implements: R-3.2, R-3.5, R-3.7, R-3.3.12, R-3.3.13, R-6.7.2, R-3.6.4, R-3.6.5, 
 | --- | --- |
 | Canonical drive IDs remain the single typed identity format for personal, business, SharePoint, and shared drives. | `internal/driveid/canonical_test.go`, `internal/driveid/id_test.go` |
 | Parse then render is the identity for every accepted drive ID; a SharePoint ID with an empty site or library is refused at parse (R-3.2.5). | `TestNewCanonicalID_RendersEveryAcceptedStringUnchanged`, `TestNewCanonicalID_RefusesAnEmptySharePointPart` |
+| An account's ID is the same for every sign-in to it, tells accounts apart, fits a file name and gives nothing away (R-3.2.6). | `TestAccountID_IsTheSameForEverySignInToOneAccount`, `TestAccountID_TellsAccountsApart`, `TestAccountID_FitsNamesAndGivesNothingAway`, `TestAccountID_RefusesWhatNamesNoAccount` |
 | CLI drive rendering and matching continue to derive display/match behavior from canonical identity rather than ad hoc strings. | `TestBuildConfiguredDriveEntries_OneDrive_WithSyncDir`, `TestPrintDriveListText_SharedDrive`, `TestDriveListEntry_SharedFieldsJSON` |
 
 ## Canonical Drive ID
 
-Format: `type:email[:site[:library]]` or `shared:email:sourceDriveID:sourceItemID`. A SharePoint site or library, when present, is never empty: `NewCanonicalID` refuses an empty one, because `String` leaves an empty part out and would render a different ID (`sharepoint:a@example.com::Docs` would come back with site `Docs`). Every string the parse accepts therefore renders back unchanged, and the catalog's check of a record key is the parse alone (R-3.2.5).
+Format: `type:accountID[:site[:library]]` or `shared:accountID:sourceDriveID:sourceItemID`. The account is named by its permanent ID (below). A SharePoint site or library, when present, is never empty: `NewCanonicalID` refuses an empty one, because `String` leaves an empty part out and would render a different ID (`sharepoint:7qk2m5vxj3wd::Docs` would come back with site `Docs`). Every string the parse accepts therefore renders back unchanged, and the catalog's check of a record key is the parse alone (R-3.2.5).
 
 Four drive types:
-- `personal:email` — one per personal Microsoft account
-- `business:email` — one per business/work account
-- `sharepoint:email:site:library` — many per business account (same token)
-- `shared:email:sourceDriveID:sourceItemID` — explicit standalone shared-folder drives
+- `personal:accountID` — one per personal Microsoft account
+- `business:accountID` — one per business/work account
+- `sharepoint:accountID:site:library` — many per business account (same token)
+- `shared:accountID:sourceDriveID:sourceItemID` — explicit standalone shared-folder drives
 
 Rules:
-- Constructed from real data (drive type from API, email from `mail` field with `userPrincipalName` fallback)
+- Constructed from real data: the drive type from the API, the account ID from Graph's user ID
+- The account's address comes from the `mail` field with `userPrincipalName` fallback; it is an attribute of the account's catalog record (config.md, Account Addresses) and shown beside the ID, never part of one
 - `:` is the separator in display/config form, replaced with `_` in filenames
 - Drive type auto-detected from auth endpoint + `driveType` field
 
@@ -47,64 +49,76 @@ parent sync store. Child mounts inherit token ownership from the selected
 standalone parent and report through mount identity instead of a synthesized
 `shared:` canonical ID.
 
+## Account ID (`driveid.AccountID`)
+
+The permanent ID of an account (R-3.2.6): the first 12 characters of the
+lower-case base32 of a SHA-256 over a fixed label, the type of the account's
+primary drive and Graph's user ID, normalized like a drive ID because Graph
+spells both the same loose way.
+
+- Derived, not random: a sign-in on another computer, after a purge or after a
+  lost `catalog.json` gives the same ID, so nothing has to recognize the
+  account first.
+- A digest, not Graph's ID: file names and log lines get pasted into issues,
+  and a personal account's user ID opens its public profile.
+- The type is hashed in, so an ID alone names one account, and a
+  `shared:accountID:...` ID says whose sign-in reaches the folder.
+- It holds only lower-case letters, digits and single inner hyphens
+  (`checkAccountID`), so it needs no escaping in a file name, where `_`
+  separates it from its neighbors, or in a config section name. An address
+  never fits, so none can become part of an ID
+  (`TestCanonicalID_RefusesAnAccountThatIsNoID`).
+
 ## ID Type (`driveid.ID`)
 
 Normalized API drive identifier. Lowercase, zero-padded to 16 chars (handles Personal driveId truncation where leading zero is dropped). Pure value type — no business logic.
 
 ## CanonicalID Type (`driveid.CanonicalID`)
 
-Config-level identifier. Parsed from/to string form. Provides `DriveType()`, `Email()`, accessors, and `WithEmail()` for exact email substitution while preserving the type-specific identity payload (SharePoint site/library or shared source IDs). Pure identity — no config or business logic imports.
-
-## Email Rewrite Contract
-
-Email change detection is a config/CLI workflow, but `driveid.CanonicalID`
-owns the canonical rewrite rule itself: replacing the account email must keep
-the rest of the identity stable.
-
-- `personal` / `business`: rewrite only `type:email`
-- `sharepoint`: rewrite only the account email; keep `site` and `library`
-- `shared`: rewrite only the account email; keep `sourceDriveID` and `sourceItemID`
-
-That keeps email migration deterministic and prevents CLI/config code from
-hand-assembling canonical-ID strings in multiple places.
+Config-level identifier. Parsed from/to string form. Provides `DriveType()`, `AccountID()` and accessors for the SharePoint site and library and the shared source IDs. Pure identity — no config or business logic imports.
 
 ## Shared Item Selectors
 
-The CLI now also uses `shared:<recipientEmail>:<remoteDriveID>:<remoteItemID>`
-as a user-facing selector for shared files and shared folders discovered by the
-`shared` command. That wire format intentionally matches the canonical shared
-drive ID shape, but it is not the same concept:
-
-- `driveid.CanonicalID` still means "configured drive identity"
-- `internal/sharedref.Ref` means "one shared item target for one recipient account"
-- automatic child shortcut mounts use `MountID`, not `shared:` drive IDs
+The CLI also takes `shared:<account ID>:<remoteDriveID>:<remoteItemID>` as a
+selector for shared files and shared folders discovered by the `shared`
+command. It is a `driveid.CanonicalID`, and for a folder the very ID the
+folder has once it is a drive. Automatic child shortcut mounts use `MountID`,
+not `shared:` drive IDs.
 
 Shared folders may flow into `drive add` from either selector form or the
-original raw share URL. Both inputs are normalized immediately to the canonical
-`shared:<recipientEmail>:<remoteDriveID>:<remoteItemID>` drive ID before any
+original raw share URL. A URL is resolved to its `shared:` ID before any
 config mutation happens. Shared files never become drives and are rejected by
 `drive add`.
 
-The selector names its recipient by email only, which a personal and a work
-account can share. `sharedTarget` therefore carries the account's canonical ID
-beside the selector. `sharedItemAccount` and `sharedLinkAccount`
-(`shared_target.go`) settle it once, through `resolveAccountSelector` like every
-other `--account`, when the target is read; the Graph clients, `drive add`'s
-owner record and the email-change handling use that ID and never look the
-account up by its email again.
+The selector says which account the item is shared with. `newSharedTarget`
+(`shared_target.go`) finds that signed-in account once, when the target is
+read, and refuses an `--account` that names another; a link says nothing of an
+account, so `sharedLinkAccount` takes `--account` or the only saved login. The
+Graph clients and `drive add` use the account the target carries
+(`TestSharedTarget_TwoAccountsAtOneAddress`,
+`TestSharedTarget_AnUnknownAccountAsksForASignIn`).
 
 ## Display Names
 
-Every drive gets a `display_name` auto-generated at add time:
-- Personal/business: email address
+A drive is shown by its section's `display_name`, or by a default computed
+each time it is shown (`DefaultDisplayName`):
+- Personal/business: the account's address
 - SharePoint: "site / library"
-- Shared: "{Name}'s {Folder}"
+- Shared: "Shared from {address}"; `drive add` writes the shared folder's own
+  name into the section as its `display_name`
 
-User-editable. Used in CLI output, `--drive` matching, error messages, and logs.
+Used in CLI output, `--drive` matching, error messages, and logs. Because the
+default is never stored, it always shows the present address (R-3.7.2).
 
 ## Drive Matching (`--drive`)
 
-Resolution order: exact canonical ID → exact display_name (case-insensitive) → substring on canonical ID. Ambiguous match → error with suggestions.
+Resolution order (`config.MatchDrive`): exact canonical ID → exact display
+name, the default one included (case-insensitive) → a part of the ID or of the
+display name. So an account's address selects its own drive. An address two
+accounts share, like any selector more than one drive matches, selects none
+and the error lists their IDs (R-3.2.7,
+`TestTwoAccountsAtOneAddress_ShareNothingAndTheAddressNamesNeither`,
+`TestMatchDrive_ADisplayNameTwoDrivesHaveSelectsNeither`).
 
 ## CLI Drive Command (`drive.go`, `drive_*.go`)
 
@@ -182,7 +196,7 @@ the shared-folder portion of `drive list`, and name-based `drive add` all
 consume the same normalized actionable-target set plus the same
 account-warning projection. Saved-login/auth-required accounts are reported
 from the offline account view before any live search is attempted. The
-owning account-view snapshot load is also where best-effort `/me` reconciliation runs for
+owning account-view snapshot load is also where the best-effort `/me` identity check runs for
 this slice, so shared discovery itself only consumes the refreshed catalog and
 does not issue a second account-identity probe. Caller-owned account filtering
 stays outside the shared-discovery core: `shared` and name-based `drive add`
@@ -198,15 +212,14 @@ cross-organization share, the CLI reports that as a platform limitation
 instead of claiming the share is categorically undiscoverable.
 
 Exact shared selectors do not rediscover themselves through search. `drive add
-shared:<recipient>:<driveId>:<itemId>` resolves display naming from the
+shared:<account ID>:<driveId>:<itemId>` resolves display naming from the
 authoritative `GET /drives/{driveId}/items/{itemId}` response so shared-target
 bootstrap stays independent of live discovery quality.
 
 Shared-drive add resolves the signed-in account the folder is shared with and
 its display name (from search results, the section's own `display_name`, or
 one Graph request, in that order) before it calls `config.AddDrive`, which
-records the owner in the catalog and writes the section in the same
-transaction. A config write that fails puts back the catalog bytes the
+writes the catalog record and the section in the same transaction. A config write that fails puts back the catalog bytes the
 transaction read, so a pre-existing catalog record from an earlier session
 survives a failed add (`TestAddSharedDrive_ConfigWriteFailurePreservesPreExistingCatalogDrive`).
 
@@ -224,10 +237,10 @@ next sync delete the disk's content on OneDrive or cross the disk unseen
 
 ## Logging
 
-`driveid` and `sharedref` are deterministic and log nothing; the drive commands
+`driveid` and `sharelink` are deterministic and log nothing; the drive commands
 log how a selector was read, how many shared folders a name matched, what the
 listing and the searches found, and the outcome of each add, remove, rebind,
-reset and forgotten mount. `sharedref.RedactLinks` owns how a sharing link is
+reset and forgotten mount. `sharelink.Redact` owns how a sharing link is
 written to a log: its host, never its path or query, which grant access.
 
 ## Design Constraints
@@ -240,9 +253,9 @@ written to a log: its host, never its path or query, which grant access.
 
 ### Rationale
 
-Decision records: [ADR 0018](../adr/0018-driveid-leaf-and-config-owned-resolution.md).
+Decision records: [ADR 0018](../adr/0018-driveid-leaf-and-config-owned-resolution.md), [ADR 0026](../adr/0026-accounts-have-a-permanent-id.md).
 
 - **`driveid` is a leaf package** (stdlib only): parsing, construction, formatting. No business logic, no config imports.
-- **Token resolution in `config`**, not `driveid`: determining which token file a shared drive uses requires scanning all configured drives — that's business logic.
-- **Display names replace aliases**: one field, one purpose. Email is already unique and human-readable for personal/business.
+- **Token resolution in `config`**, not `driveid`: the type of the account a shared drive is reached through, and so its token file, is in the catalog — that's business logic.
+- **Display names replace aliases**: one field, one purpose. The account's address is the default for personal/business.
 - **Per-drive filter scoping** (DP-8): different drives have fundamentally different content. Global defaults create confusing inheritance.

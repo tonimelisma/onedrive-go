@@ -69,14 +69,14 @@ func TestRunOnceResultError_DriveFailures(t *testing.T) {
 			reports: []*multisync.MountReport{
 				{
 					Identity: testStandaloneMountIdentity(
-						driveid.MustCanonicalID("personal:reset@example.com"),
+						driveid.MustCanonicalID("personal:reset-example-com"),
 					),
 					Err: &syncstore.StateStoreIncompatibleError{
 						Reason: syncstore.StateStoreIncompatibleReasonIncompatibleSchema,
 					},
 				},
 			},
-			wantMsg: "drive reset-sync-state --drive 'personal:reset@example.com'",
+			wantMsg: "drive reset-sync-state --drive 'personal:reset-example-com'",
 		},
 		{
 			name: "multi-mount mixed",
@@ -105,7 +105,7 @@ func TestRunOnceResultError_DriveFailures(t *testing.T) {
 				tt.reports[i].SelectionIndex = i
 				if tt.reports[i].Identity.MountID == "" {
 					tt.reports[i].Identity = testStandaloneMountIdentity(
-						driveid.MustCanonicalID(fmt.Sprintf("personal:drive-%d@example.com", i)))
+						driveid.MustCanonicalID(fmt.Sprintf("personal:drive-%d-example-com", i)))
 				}
 				result.Startup.Results = append(result.Startup.Results, multisync.MountStartupResult{
 					SelectionIndex: i,
@@ -358,7 +358,7 @@ func TestRunSync_LoadConfigError(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(`["personal:test@example.com"`), 0o600))
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`["personal:test-example-com"`), 0o600))
 
 	parent, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -393,7 +393,7 @@ func TestRunSync_AllDrivesPaused(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	syncDir := t.TempDir()
 	configBody := fmt.Sprintf(`
-["personal:test@example.com"]
+["personal:test-example-com"]
 sync_dir = %q
 paused = true
 `, syncDir)
@@ -443,7 +443,7 @@ func TestRunSyncCommand_UsesConfigDryRunWhenFlagUnset(t *testing.T) {
 	configBody := fmt.Sprintf(`
 dry_run = true
 
-["personal:test@example.com"]
+["personal:test-example-com"]
 sync_dir = %q
 `, syncDir)
 	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
@@ -508,7 +508,7 @@ func TestRunSyncCommand_DryRunOpensLogFileAndWarnsOnFailure(t *testing.T) {
 dry_run = true
 log_file = %q
 
-["personal:test@example.com"]
+["personal:test-example-com"]
 sync_dir = %q
 `, filepath.Join(parentDir, "sync.log"), syncDir)
 	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
@@ -534,7 +534,7 @@ func TestRunSyncCommand_PassesMissingSyncDirToRunOnce(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	syncDir := filepath.Join(t.TempDir(), "missing", "sync-root")
 	configBody := fmt.Sprintf(`
-["personal:test@example.com"]
+["personal:test-example-com"]
 sync_dir = %q
 `, syncDir)
 	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
@@ -589,7 +589,7 @@ func TestRunSyncCommand_DryRunPassesMissingSyncDirWithoutCreatingIt(t *testing.T
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	syncDir := filepath.Join(t.TempDir(), "missing", "sync-root")
 	configBody := fmt.Sprintf(`
-["personal:test@example.com"]
+["personal:test-example-com"]
 sync_dir = %q
 `, syncDir)
 	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
@@ -637,7 +637,7 @@ func TestRunSyncCommand_CLIFalseOverridesConfigDryRun(t *testing.T) {
 	configBody := fmt.Sprintf(`
 dry_run = true
 
-["personal:test@example.com"]
+["personal:test-example-com"]
 sync_dir = %q
 `, syncDir)
 	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
@@ -685,7 +685,7 @@ func TestRunSyncCommand_WatchRejectsEffectiveDryRun(t *testing.T) {
 	configBody := fmt.Sprintf(`
 dry_run = true
 
-["personal:test@example.com"]
+["personal:test-example-com"]
 sync_dir = %q
 `, syncDir)
 	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
@@ -733,7 +733,7 @@ func TestRunSyncCommand_FailsLoudlyWhenControlSocketPathCannotBeDerived(t *testi
 			setTestDriveHome(t)
 
 			cfgPath := filepath.Join(t.TempDir(), "config.toml")
-			configBody := fmt.Sprintf("%s[\"personal:test@example.com\"]\nsync_dir = %q\n", tt.config, t.TempDir())
+			configBody := fmt.Sprintf("%s[\"personal:test-example-com\"]\nsync_dir = %q\n", tt.config, t.TempDir())
 			require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
 
 			t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), strings.Repeat("very-long-control-root-", 8)))
@@ -786,10 +786,10 @@ func TestRunSyncCommand_PassesPausedInvalidDriveToRunnerAsPaused(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	runnableSyncDir := t.TempDir()
 	configBody := fmt.Sprintf(`
-["personal:runnable@example.com"]
+["personal:runnable-example-com"]
 sync_dir = %q
 
-["personal:paused@example.com"]
+["personal:paused-example-com"]
 sync_dir = "./relative-path"
 paused = true
 `, runnableSyncDir)
@@ -859,10 +859,10 @@ paused = true
 // oneShotDrive is one configured drive of a one-shot sync test and what the
 // runner seam hands back for it: a report, a drive error, or a paused drive.
 type oneShotDrive struct {
-	email  string
-	paused bool
-	report *syncengine.Report
-	err    error
+	account string
+	paused  bool
+	report  *syncengine.Report
+	err     error
 }
 
 // runOneShotWithReports runs `sync` once over the drives through the runner
@@ -874,10 +874,10 @@ func runOneShotWithReports(t *testing.T, drives ...oneShotDrive) (string, error)
 	setTestDriveHome(t)
 
 	var configBody strings.Builder
-	byEmail := make(map[string]oneShotDrive, len(drives))
+	byAccount := make(map[string]oneShotDrive, len(drives))
 	for _, drive := range drives {
-		fmt.Fprintf(&configBody, "[%q]\nsync_dir = %q\npaused = %t\n\n", "personal:"+drive.email, t.TempDir(), drive.paused)
-		byEmail[drive.email] = drive
+		fmt.Fprintf(&configBody, "[%q]\nsync_dir = %q\npaused = %t\n\n", "personal:"+drive.account, t.TempDir(), drive.paused)
+		byAccount[drive.account] = drive
 	}
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody.String()), 0o600))
@@ -901,7 +901,7 @@ func runOneShotWithReports(t *testing.T, drives ...oneShotDrive) (string, error)
 		require.Len(t, resolved, len(drives))
 		var result multisync.RunOnceResult
 		for i, rd := range resolved {
-			drive := byEmail[rd.CanonicalID.Email()]
+			drive := byAccount[rd.CanonicalID.AccountID()]
 			startup := multisync.MountStartupResult{
 				SelectionIndex: i,
 				Identity:       testStandaloneMountIdentity(rd.CanonicalID),
@@ -943,7 +943,7 @@ func requireSyncLeftWork(t *testing.T, err error, message string) {
 
 // Validates: R-6.6.28, R-6.6.31
 func TestRunSyncCommand_FailedActionsExitNonZero(t *testing.T) {
-	out, err := runOneShotWithReports(t, oneShotDrive{email: "test@example.com", report: &syncengine.Report{
+	out, err := runOneShotWithReports(t, oneShotDrive{account: "test-example-com", report: &syncengine.Report{
 		Uploads: 2, Succeeded: 1, Failed: 1, LastPassFailed: 1,
 	}})
 
@@ -953,7 +953,7 @@ func TestRunSyncCommand_FailedActionsExitNonZero(t *testing.T) {
 
 // Validates: R-6.6.28, R-6.6.31
 func TestRunSyncCommand_WorkLeftForNextSyncExitsNonZero(t *testing.T) {
-	out, err := runOneShotWithReports(t, oneShotDrive{email: "test@example.com", report: &syncengine.Report{
+	out, err := runOneShotWithReports(t, oneShotDrive{account: "test-example-com", report: &syncengine.Report{
 		Uploads: 3, Succeeded: 1, LeftForNextSync: 2,
 	}})
 
@@ -967,7 +967,7 @@ func TestRunSyncCommand_WorkLeftForNextSyncExitsNonZero(t *testing.T) {
 // that keep a file unsynced (names OneDrive refuses): no plan acts on such a
 // path, and `status` lists it, so the exit status says so on every run.
 func TestRunSyncCommand_StillOpenConditionsExitNonZero(t *testing.T) {
-	out, err := runOneShotWithReports(t, oneShotDrive{email: "test@example.com", report: &syncengine.Report{
+	out, err := runOneShotWithReports(t, oneShotDrive{account: "test-example-com", report: &syncengine.Report{
 		UnsyncedIssues: 3,
 	}})
 
@@ -981,7 +981,7 @@ func TestRunSyncCommand_StillOpenConditionsExitNonZero(t *testing.T) {
 // A plan whose actions and dependencies disagree runs none of it and
 // reports every action failed with no activity; the run exits 1.
 func TestRunSyncCommand_PlanInvariantViolationExitsNonZero(t *testing.T) {
-	_, err := runOneShotWithReports(t, oneShotDrive{email: "test@example.com", report: &syncengine.Report{
+	_, err := runOneShotWithReports(t, oneShotDrive{account: "test-example-com", report: &syncengine.Report{
 		Uploads:        2,
 		Failed:         2,
 		LastPassFailed: 2,
@@ -993,7 +993,7 @@ func TestRunSyncCommand_PlanInvariantViolationExitsNonZero(t *testing.T) {
 
 // Validates: R-6.6.28
 func TestRunSyncCommand_DeferredByModeExitsZero(t *testing.T) {
-	out, err := runOneShotWithReports(t, oneShotDrive{email: "test@example.com", report: &syncengine.Report{
+	out, err := runOneShotWithReports(t, oneShotDrive{account: "test-example-com", report: &syncengine.Report{
 		Mode:           syncdomain.SyncDownloadOnly,
 		DeferredByMode: syncdomain.DeferredCounts{Uploads: 3},
 	}})
@@ -1004,7 +1004,7 @@ func TestRunSyncCommand_DeferredByModeExitsZero(t *testing.T) {
 
 // Validates: R-6.6.28
 func TestRunSyncCommand_HeldDeletesExitZero(t *testing.T) {
-	_, err := runOneShotWithReports(t, oneShotDrive{email: "test@example.com", report: &syncengine.Report{
+	_, err := runOneShotWithReports(t, oneShotDrive{account: "test-example-com", report: &syncengine.Report{
 		HeldRemoteDeletes: 60,
 	}})
 
@@ -1013,7 +1013,7 @@ func TestRunSyncCommand_HeldDeletesExitZero(t *testing.T) {
 
 // Validates: R-6.6.28
 func TestRunSyncCommand_ConflictCopiesExitZero(t *testing.T) {
-	_, err := runOneShotWithReports(t, oneShotDrive{email: "test@example.com", report: &syncengine.Report{
+	_, err := runOneShotWithReports(t, oneShotDrive{account: "test-example-com", report: &syncengine.Report{
 		ConflictCopies: 1, Succeeded: 1,
 	}})
 
@@ -1022,7 +1022,7 @@ func TestRunSyncCommand_ConflictCopiesExitZero(t *testing.T) {
 
 // Validates: R-6.6.28
 func TestRunSyncCommand_DryRunExitsZero(t *testing.T) {
-	out, err := runOneShotWithReports(t, oneShotDrive{email: "test@example.com", report: &syncengine.Report{
+	out, err := runOneShotWithReports(t, oneShotDrive{account: "test-example-com", report: &syncengine.Report{
 		DryRun:         true,
 		UnsyncedIssues: 1,
 	}})
@@ -1034,8 +1034,8 @@ func TestRunSyncCommand_DryRunExitsZero(t *testing.T) {
 // Validates: R-6.6.28
 func TestRunSyncCommand_PausedDriveBesideASyncedDriveExitsZero(t *testing.T) {
 	out, err := runOneShotWithReports(t,
-		oneShotDrive{email: "paused@example.com", paused: true},
-		oneShotDrive{email: "synced@example.com", report: &syncengine.Report{}},
+		oneShotDrive{account: "paused-example-com", paused: true},
+		oneShotDrive{account: "synced-example-com", report: &syncengine.Report{}},
 	)
 
 	require.NoError(t, err)
@@ -1045,8 +1045,8 @@ func TestRunSyncCommand_PausedDriveBesideASyncedDriveExitsZero(t *testing.T) {
 // Validates: R-6.6.28, R-6.6.22
 func TestRunSyncCommand_MultiDriveCountsTheDrivesThatLeftWork(t *testing.T) {
 	out, err := runOneShotWithReports(t,
-		oneShotDrive{email: "clean@example.com", report: &syncengine.Report{}},
-		oneShotDrive{email: "left@example.com", report: &syncengine.Report{Uploads: 1, Failed: 1, LastPassFailed: 1}},
+		oneShotDrive{account: "clean-example-com", report: &syncengine.Report{}},
+		oneShotDrive{account: "left-example-com", report: &syncengine.Report{Uploads: 1, Failed: 1, LastPassFailed: 1}},
 	)
 
 	requireSyncLeftWork(t, err, "1 of 2 selected drives left files unsynced (see above)")
@@ -1074,16 +1074,16 @@ func TestRunSyncCommand_StandingConditionOutputSettlesToTheRunWithoutIt(t *testi
 		t.Run(tc.name, func(t *testing.T) {
 			without := tc.work
 			wantOut, err := runOneShotWithReports(t,
-				oneShotDrive{email: "clean@example.com", report: &syncengine.Report{}},
-				oneShotDrive{email: "standing@example.com", report: &without},
+				oneShotDrive{account: "clean-example-com", report: &syncengine.Report{}},
+				oneShotDrive{account: "standing-example-com", report: &without},
 			)
 			require.NoError(t, err)
 
 			with := tc.work
 			with.UnsyncedIssues = 1
 			out, err := runOneShotWithReports(t,
-				oneShotDrive{email: "clean@example.com", report: &syncengine.Report{}},
-				oneShotDrive{email: "standing@example.com", report: &with},
+				oneShotDrive{account: "clean-example-com", report: &syncengine.Report{}},
+				oneShotDrive{account: "standing-example-com", report: &with},
 			)
 			requireSyncLeftWork(t, err, "1 of 2 selected drives left files unsynced (see above)")
 
@@ -1121,8 +1121,8 @@ func withoutSyncingLines(out string) string {
 // when another drive left work: running again unchanged cannot fix it.
 func TestRunSyncCommand_ADriveErrorWinsOverLeftWork(t *testing.T) {
 	_, err := runOneShotWithReports(t,
-		oneShotDrive{email: "left@example.com", report: &syncengine.Report{Uploads: 1, Failed: 1, LastPassFailed: 1}},
-		oneShotDrive{email: "signin@example.com", err: fmt.Errorf("session: %w", graph.ErrNotLoggedIn)},
+		oneShotDrive{account: "left-example-com", report: &syncengine.Report{Uploads: 1, Failed: 1, LastPassFailed: 1}},
+		oneShotDrive{account: "signin-example-com", err: fmt.Errorf("session: %w", graph.ErrNotLoggedIn)},
 	)
 
 	require.Error(t, err)
@@ -1152,7 +1152,7 @@ func TestRunSyncCommand_UnresponsiveOwnerRefusesBeforeTheBanner(t *testing.T) {
 
 			cfgPath := filepath.Join(t.TempDir(), "config.toml")
 			configBody := fmt.Sprintf(`
-["personal:test@example.com"]
+["personal:test-example-com"]
 sync_dir = %q
 `, t.TempDir())
 			require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))

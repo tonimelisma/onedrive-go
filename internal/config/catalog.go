@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
@@ -18,7 +17,7 @@ import (
 
 const (
 	catalogFileName = "catalog.json"
-	catalogSchemaV1 = 1
+	catalogSchema   = 2
 )
 
 // Catalog is the managed inventory authority for accounts and drives.
@@ -30,6 +29,8 @@ type Catalog struct {
 	Drives        map[string]CatalogDrive   `json:"drives"`
 }
 
+// CatalogAccount is one account. Its key, CanonicalID, holds its permanent ID
+// and never changes; Email is the address Graph last reported for it.
 type CatalogAccount struct {
 	CanonicalID           string           `json:"canonical_id"`
 	Email                 string           `json:"email"`
@@ -44,35 +45,16 @@ type CatalogAccount struct {
 	// reports for it) is next asked for, RFC 3339 in UTC. Empty means due.
 	// See RecordAccountIdentityCheck.
 	IdentityCheckDueAt string `json:"identity_check_due_at,omitempty"`
-	// FormerEmails are the addresses an account email change renamed the
-	// account from, so a config file the change did not run with is caught
-	// up from them (CatchUpConfigFromFormerEmails). A sign-in that brings
-	// one of them takes it off every list (recordLogin).
-	FormerEmails []string `json:"former_emails,omitempty"`
 }
 
-// withFormerEmail returns a's former emails with email added and current, the
-// address a has now, left out.
-func (a *CatalogAccount) withFormerEmail(email string, current string) []string {
-	former := make([]string, 0, len(a.FormerEmails)+1)
-	for _, known := range append(slices.Clone(a.FormerEmails), email) {
-		if known != "" && known != current && !slices.Contains(former, known) {
-			former = append(former, known)
-		}
-	}
-	slices.Sort(former)
-
-	return former
-}
-
+// CatalogDrive is one drive. The account it is reached through follows from
+// its ID (Catalog.OwnerOf).
 type CatalogDrive struct {
-	CanonicalID           string `json:"canonical_id"`
-	OwnerAccountCanonical string `json:"owner_account_canonical_id,omitempty"`
-	DriveType             string `json:"drive_type"`
-	DisplayName           string `json:"display_name,omitempty"`
-	CachedAt              string `json:"cached_at,omitempty"`
-	PrimaryForAccount     bool   `json:"primary_for_account,omitempty"`
-	RemoteDriveID         string `json:"remote_drive_id,omitempty"`
+	CanonicalID       string `json:"canonical_id"`
+	DriveType         string `json:"drive_type"`
+	CachedAt          string `json:"cached_at,omitempty"`
+	PrimaryForAccount bool   `json:"primary_for_account,omitempty"`
+	RemoteDriveID     string `json:"remote_drive_id,omitempty"`
 }
 
 // ID returns the account's own canonical ID, and whether the record holds one.
@@ -84,12 +66,6 @@ func (a *CatalogAccount) ID() (driveid.CanonicalID, bool) {
 // whether the record names one.
 func (a *CatalogAccount) PrimaryDrive() (driveid.CanonicalID, bool) {
 	return parseCatalogID(a.PrimaryDriveCanonical)
-}
-
-// Owner returns the canonical ID of the account the drive's record names as
-// its owner, and whether it names one.
-func (d *CatalogDrive) Owner() (driveid.CanonicalID, bool) {
-	return parseCatalogID(d.OwnerAccountCanonical)
 }
 
 // parseCatalogID is the one place a catalog record's ID or reference is
@@ -112,7 +88,7 @@ func parseCatalogID(value string) (driveid.CanonicalID, bool) {
 
 func DefaultCatalog() *Catalog {
 	return &Catalog{
-		SchemaVersion: catalogSchemaV1,
+		SchemaVersion: catalogSchema,
 		Accounts:      make(map[string]CatalogAccount),
 		Drives:        make(map[string]CatalogDrive),
 	}
@@ -153,6 +129,17 @@ func loadCatalogFromPath(path string) (*Catalog, error) {
 // decodeCatalog strictly decodes one catalog file's bytes (see "Catalog JSON
 // Policy" in config.md); path only names the file in errors.
 func decodeCatalog(path string, data []byte) (*Catalog, error) {
+	var schema struct {
+		Version int `json:"schema_version"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&schema); err != nil {
+		return nil, fmt.Errorf("decoding catalog: %w", err)
+	}
+	if schema.Version != catalogSchema {
+		return nil, fmt.Errorf("catalog %s has schema version %d, and this onedrive-go reads version %d; "+
+			"remove the file and run 'onedrive-go login' for each account", path, schema.Version, catalogSchema)
+	}
+
 	var catalog Catalog
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -164,9 +151,6 @@ func decodeCatalog(path string, data []byte) (*Catalog, error) {
 			return nil, errors.New("decoding catalog: trailing data after top-level object")
 		}
 		return nil, fmt.Errorf("decoding catalog trailing data: %w", err)
-	}
-	if catalog.SchemaVersion != catalogSchemaV1 {
-		return nil, fmt.Errorf("decoding catalog: unsupported schema version %d", catalog.SchemaVersion)
 	}
 
 	catalog.normalize()
@@ -185,11 +169,11 @@ func decodeCatalog(path string, data []byte) (*Catalog, error) {
 const catalogRepairHint = "correct or remove that entry, or remove the file and run 'onedrive-go login' for each account"
 
 // checkCanonicalIDs refuses the whole catalog when a record key, a record's
-// own canonical_id, a drive's owner_account_canonical_id or an account's
-// primary_drive_canonical_id is not a canonical drive ID as CanonicalID.String
-// renders it, or a canonical_id differs from its key. Every lookup goes
-// through String, so a spelling that parses but renders differently (an
-// empty SharePoint site or library, a trailing colon) would never be found.
+// own canonical_id or an account's primary_drive_canonical_id is not a
+// canonical drive ID as CanonicalID.String renders it, or a canonical_id
+// differs from its key. Every lookup goes through String, so a spelling that
+// parses but renders differently (an empty SharePoint site or library, a
+// trailing colon) would never be found.
 // Both reading and writing the catalog run it: a write that would store such
 // a value fails, so a catalog on disk never holds one and no reader needs to
 // guess around it.
@@ -207,9 +191,6 @@ func (c *Catalog) checkCanonicalIDs(path string) error {
 	for _, key := range c.SortedDriveKeys() {
 		drive := c.Drives[key]
 		if err := checkCatalogRecordID(path, "drives", key, drive.CanonicalID); err != nil {
-			return err
-		}
-		if err := checkCatalogReference(path, "drives", key, "owner_account_canonical_id", drive.OwnerAccountCanonical); err != nil {
 			return err
 		}
 	}
@@ -310,7 +291,7 @@ func UpdateCatalogForDataDir(ctx context.Context, dataDir string, update func(*C
 
 func (c *Catalog) normalize() {
 	if c.SchemaVersion == 0 {
-		c.SchemaVersion = catalogSchemaV1
+		c.SchemaVersion = catalogSchema
 	}
 	if c.Accounts == nil {
 		c.Accounts = make(map[string]CatalogAccount)
@@ -381,6 +362,7 @@ func (c *Catalog) DeleteDrive(cid driveid.CanonicalID) {
 	delete(c.Drives, cid.String())
 }
 
+// DrivesForAccount lists the records of the account's drives.
 func (c *Catalog) DrivesForAccount(accountCID driveid.CanonicalID) []CatalogDrive {
 	if accountCID.IsZero() {
 		return nil
@@ -388,7 +370,7 @@ func (c *Catalog) DrivesForAccount(accountCID driveid.CanonicalID) []CatalogDriv
 	var out []CatalogDrive
 	for _, key := range c.SortedDriveKeys() {
 		drive := c.Drives[key]
-		if drive.OwnerAccountCanonical == accountCID.String() {
+		if cid, hasID := parseCatalogID(drive.CanonicalID); hasID && cid.AccountID() == accountCID.AccountID() {
 			out = append(out, drive)
 		}
 	}

@@ -447,15 +447,15 @@ func watchParentAckers(runners map[mountID]*watchRunner) map[mountID]shortcutChi
 
 // errAccountNotInCatalog is a runner start refused because the catalog no
 // longer holds the mount's account (OrchestratorConfig.AccountInCatalog).
-var errAccountNotInCatalog = errors.New("its account is no longer signed in under this name; " +
+var errAccountNotInCatalog = errors.New("its account is no longer signed in; " +
 	"waiting for the configuration to reload")
 
 // requireAccountInCatalog refuses to start an engine for a mount whose
 // account the catalog no longer holds, and refuses on a catalog it cannot
 // read: starting is what the check guards, so an unknown answer starts
 // nothing. The start failure goes the way of every other (retried with the
-// drive's backoff), and the reload that follows an email change or a logout
-// replaces the mount.
+// drive's backoff), and the reload that follows a logout removes
+// the mount.
 func (o *Orchestrator) requireAccountInCatalog(mount *mountSpec) error {
 	if o.cfg.AccountInCatalog == nil {
 		return nil

@@ -76,7 +76,7 @@ func TestChildMountID_UsesParentAndBinding(t *testing.T) {
 func TestMountRef_MatchesStateFileDigest(t *testing.T) {
 	t.Parallel()
 
-	const mountID = "personal:user@example.com|binding:ABC!s123"
+	const mountID = "personal:user-example-com|binding:ABC!s123"
 
 	ref := MountRef(mountID)
 	require.NotEmpty(t, ref)
@@ -90,7 +90,7 @@ func TestMountRef_MatchesStateFileDigest(t *testing.T) {
 func TestMountRef_IsStableUniqueAndOpaque(t *testing.T) {
 	t.Parallel()
 
-	const mountID = "personal:user@example.com|binding:ABC!s123"
+	const mountID = "personal:user-example-com|binding:ABC!s123"
 
 	ref := MountRef(mountID)
 	assert.Equal(t, ref, MountRef(mountID), "ref must be stable across calls")

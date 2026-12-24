@@ -448,7 +448,7 @@ func TestE2EQuirkRecorderWritesSummaryAndLoadsExistingEventsAcrossProcesses(t *t
 	require.NoError(t, second.record(&e2eQuirkEvent{
 		Phase:         quirkPhaseAuthPreflight,
 		TestName:      "TestTwo",
-		Operation:     "GET /me/drives drive=personal:test@example.com",
+		Operation:     "GET /me/drives drive=personal:test-example-com",
 		Source:        quirkSourceAuthPreflight,
 		QuirkOrReason: "drive_catalog_projection_lag",
 		AttemptCount:  3,
@@ -499,7 +499,7 @@ func TestRecordAuthPreflightDecisionEventSummarizesRetryReasons(t *testing.T) {
 	recorder, err := newE2EQuirkRecorder(dir, plantedRecorderRoles())
 	require.NoError(t, err)
 
-	recorder.recordAuthPreflightDecision(t, "personal:test@example.com", "/me/drives", []authPreflightAttempt{
+	recorder.recordAuthPreflightDecision(t, "personal:test-example-com", "/me/drives", []authPreflightAttempt{
 		{StatusCode: 403, Code: "accessDenied", RequestID: "req-1", Err: "forbidden"},
 		{StatusCode: 200},
 	}, nil)

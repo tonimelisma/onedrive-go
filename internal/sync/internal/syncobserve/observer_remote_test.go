@@ -1230,7 +1230,7 @@ func TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent(t 
 		Baseline:            syncfixture.EmptyBaseline(),
 		DriveID:             driveID,
 		Logger:              synctest.TestLogger(t),
-		ShortcutNamespaceID: "personal:owner@example.com",
+		ShortcutNamespaceID: "personal:owner-example-com",
 		ProtectedRoots:      nil,
 	})
 	events, token, topology, err := obs.FullDeltaWithShortcutTopology(t.Context(), "")
@@ -1238,7 +1238,7 @@ func TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent(t 
 	assert.Equal(t, "delta-link", token)
 	require.Len(t, events, 1)
 	assert.Equal(t, "Shortcuts", events[0].Path)
-	assert.Equal(t, "personal:owner@example.com", topology.NamespaceID)
+	assert.Equal(t, "personal:owner-example-com", topology.NamespaceID)
 	assert.Equal(t, syncshortcut.ShortcutTopologyObservationComplete, topology.Kind)
 	require.Len(t, topology.Upserts, 1)
 	assert.Equal(t, syncshortcut.ShortcutBindingUpsert{
@@ -1295,7 +1295,7 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 		DriveID:             driveID,
 		Logger:              synctest.TestLogger(t),
 		Items:               itemClient,
-		ShortcutNamespaceID: "personal:owner@example.com",
+		ShortcutNamespaceID: "personal:owner-example-com",
 		ProtectedRoots: []syncshortcut.ProtectedRoot{{
 			Path:           "Docs",
 			BindingID:      "binding-1",
@@ -1353,7 +1353,7 @@ func TestWatch_TopologyApplyFailureDoesNotAdvanceCursor(t *testing.T) {
 		Baseline:            syncfixture.EmptyBaseline(),
 		DriveID:             driveID,
 		Logger:              synctest.TestLogger(t),
-		ShortcutNamespaceID: "personal:owner@example.com",
+		ShortcutNamespaceID: "personal:owner-example-com",
 		ProtectedRoots:      nil,
 	})
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1399,7 +1399,7 @@ func TestWatch_EmptyCompleteTopologyApplyFailureDoesNotAdvanceCursor(t *testing.
 		Baseline:            syncfixture.EmptyBaseline(),
 		DriveID:             driveID,
 		Logger:              synctest.TestLogger(t),
-		ShortcutNamespaceID: "personal:owner@example.com",
+		ShortcutNamespaceID: "personal:owner-example-com",
 		ProtectedRoots:      nil,
 	})
 	ctx, cancel := context.WithCancel(t.Context())
