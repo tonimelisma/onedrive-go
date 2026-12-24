@@ -120,3 +120,13 @@ func TestModel_Seed15003428_AMoveTakenBackStaysSo(t *testing.T) {
 
 	playSeed(t, "links", 15003428)
 }
+
+// Validates: R-2.17.1
+//
+// On a disk without file identities two files of equal content, each just where
+// and as it was, stay the items they were.
+func TestModel_Seed15004279_EqualFilesInTheirPlacesStayTheItemsTheyWere(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "no identity", 15004279)
+}

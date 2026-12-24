@@ -68,7 +68,10 @@ out.
    the identity must be proven (R-2.17.1): a birth time both know, or else equal
    size and hash, or size and time where a hash is missing, or the place itself,
    where it is the one OneDrive has the item at (R-2.17.7). Before that, a file
-   where OneDrive has one, with that content, is that one, whoever wrote it.
+   where OneDrive has one, with that content, is that one, whoever wrote it,
+   unless it is another item just as it was, which on a disk without file
+   identities its name and content say
+   (`TestModel_Seed15004279_EqualFilesInTheirPlacesStayTheItemsTheyWere`).
    Then by name. On a disk without file identities, one missing file and one new
    file with its content are one item. An identity at two names stays with the name it had
    (R-2.17.8). Another file or folder put at the name of an item after a look

@@ -31,7 +31,7 @@ type pair struct {
 // with that content, is that one, whoever wrote it.
 func (r *reading) matchFileIdentity(nodes []*node) {
 	items := r.byIdentity()
-	pairs := r.asOnOneDrive(nodes)
+	pairs := r.byContent(nodes)
 	for _, n := range nodes {
 		identity, _ := inodeOf(&n.Facts)
 		for _, x := range items[identity] {
@@ -54,17 +54,22 @@ func (r *reading) matchFileIdentity(nodes []*node) {
 	}
 }
 
-// asOnOneDrive are the files here that stand where OneDrive has one that this
-// side had too, with that content.
-func (r *reading) asOnOneDrive(nodes []*node) (pairs []pair) {
+// byContent are the files here that stand where OneDrive has one that this side
+// had too, with that content, and, where a disk tells no file identities, those
+// that stand with their content where they were.
+func (r *reading) byContent(nodes []*node) (pairs []pair) {
 	at := make(map[slot]*node, len(nodes))
 	for _, n := range nodes {
 		place, _ := n.place()
 		at[slotOf(place)] = n
 	}
 	for _, x := range r.rows {
-		there := &x.Sides[OneDrive]
-		if n := at[slotOf(there.Place)]; n != nil && x.isFile() && x.Sides[Here].Presence == Has && there.Presence == Has &&
+		held, there := &x.Sides[Here], &x.Sides[OneDrive]
+		if n := at[slotOf(held.On())]; n != nil && x.isFile() && held.Presence == Has && !held.Facts.HasIdentity &&
+			sameKnownContent(&held.Facts, &n.Facts) {
+			pairs = append(pairs, pair{x: x, n: n, rank: atItsName})
+		}
+		if n := at[slotOf(there.Place)]; n != nil && x.isFile() && held.Presence == Has && there.Presence == Has &&
 			sameKnownContent(&there.Facts, &n.Facts) {
 			pairs = append(pairs, pair{x: x, n: n, rank: asOnOneDrive})
 		}
