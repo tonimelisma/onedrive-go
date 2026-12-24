@@ -243,6 +243,8 @@ func (o *Orchestrator) startWatchRuntime(
 		slog.String("mode", mode.String()),
 	)
 
+	o.removeUnreferencedChildState(ctx)
+
 	startResults := o.startInitialWatchRunners(
 		ctx,
 		mode,

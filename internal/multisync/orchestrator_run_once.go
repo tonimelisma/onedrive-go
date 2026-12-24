@@ -74,6 +74,10 @@ func (o *Orchestrator) RunOnce(
 		slog.String("mode", mode.String()),
 	)
 
+	if !opts.DryRun {
+		o.removeUnreferencedChildState(ctx)
+	}
+
 	childCoordinator := newOneShotChildRuns(o, mode, opts, parentMounts)
 	parentWork, parentStartup, parentReports := o.prepareRunOnceWork(
 		ctx,

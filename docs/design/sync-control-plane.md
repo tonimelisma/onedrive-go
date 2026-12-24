@@ -326,6 +326,26 @@ source's old diagnostic. An empty cleanup work set only clears old published
 cleanup diagnostics when it covers every configured parent; parent-scoped watch
 reconciliation must not clear another parent's active cleanup failure.
 
+State whose record is gone has no parent to ask for its cleanup: the drive's
+own store was purged or reset, or the record of a removed shared folder went
+without the state. Every live one-shot sync and every watch start therefore
+removes the `state_mount_*.db` families no drive records, before any engine
+opens a store (`unreferenced_child_state.go`, R-2.4.25). A child's database
+name is a digest that names no drive, so the proof runs the other way: the
+children's databases are listed first, then every drive's store in the data
+directory, configured or not, says which children it records
+(`syncstore.ShortcutChildMountIDsAt`). Nothing is removed unless every store
+can say so: a configured drive without a store, a store no observation has
+completed in, one that cannot be read (damaged, or not yet rebuilt by this
+version) and an unfinished account email change each keep them all. Each
+database goes under its store lock, so one an engine has open stays, and so
+does one that names an empty file it left with others (R-2.4.24), since no
+record says which account could remove it. What stays is logged at Debug and
+looked at again at the next start; it never fails the sync
+(`TestSyncStart_RemovesTheStateOfASharedFolderNoDriveHas`,
+`TestSyncStart_KeepsStateWhoseSharedFolderADriveMayStillHave`). Upload
+sessions of such a child expire by themselves (`driveops.StaleSessionAge`).
+
 Local alias deletion is explicit and local-only. If the user deletes the local
 shortcut alias while the parent root is active, the parent deletes only the
 shortcut placeholder. This does not delete
