@@ -110,6 +110,16 @@ func tokenSourceVia(t *testing.T, held *heldSignIn, signInTimeout time.Duration)
 	ts, err := TokenSourceFromPath(path, authHTTP, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
+	// A refresh outlives the caller that started it. The source answers this
+	// one only when none is under way, so none writes the sign-in file while
+	// the test's folder is removed.
+	t.Cleanup(func() {
+		held.answer()
+		if _, tokenErr := ts.Token(context.WithoutCancel(t.Context())); tokenErr != nil {
+			t.Logf("the refresh under way at the test's end: %v", tokenErr)
+		}
+	})
+
 	return ts, path
 }
 
