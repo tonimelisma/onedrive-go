@@ -2238,7 +2238,7 @@ func TestFullDelta_VaultChildBeforeParent(t *testing.T) {
 // Validates: R-2.4.2
 // TestClassifyItem_RemoteDoesNotApplyProductJunkFiltering validates that raw
 // remote observation keeps manageable provider rows; sync visibility filtering
-// happens later at the planner view boundary.
+// happens later when the store is read.
 func TestClassifyItem_RemoteDoesNotApplyProductJunkFiltering(t *testing.T) {
 	t.Parallel()
 
@@ -2811,7 +2811,7 @@ func TestWatch_OrphanWithUnreachableParent_AdvancesToken(t *testing.T) {
 	assert.Equal(t, "kept.txt", emitted[0].Path)
 }
 
-// A transient failure reading the missing parent keeps today's safe
+// A transient failure reading the missing parent keeps the safe
 // behavior: the window is incomplete and is retried, never committed with
 // the orphan's create silently dropped.
 //

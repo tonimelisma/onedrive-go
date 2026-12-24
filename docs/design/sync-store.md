@@ -1012,7 +1012,7 @@ moment the observer commits it until its upload lands, and the drive is
 `syncing` or `pending` rather than `up_to_date` while the engine still owes a
 plan or a transfer for it (R-2.10.50). Without it, 300 committed edits whose
 plan a livelocked watch loop never dispatched would read as "Up to date" for an hour
-(`TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest`).
+(`TestReadDriveStatusSnapshot_LocalDriftUsesTheDecisionsContentTest`).
 
 `ReadDriveStatusSnapshot` reads the whole snapshot in one read
 transaction, so a writer that commits between two of its queries is seen in
@@ -1283,11 +1283,11 @@ reset guidance (R-2.5.5). An empty database gets all of it in one transaction.
 - **A disk with another device number** (`renumberDeviceTx`). A scan that changed
   rows, finds one device the items do not name and misses the one they do changes
   the number on the items: the sync folder itself has been proven the same
-  (`TestByItem_ANewDeviceNumberDeletesNothing`).
+  (`TestSteps_ANewDeviceNumberDeletesNothing`).
 - **What is remembered about an item** is keyed by it, so that it goes where the
   item goes. `retry_work` has one row for an item and a kind of action
   (`RetryWorkKey.ID`): a file whose folder gets another name keeps its attempts
-  and its backoff (`TestByItem_ARetryFollowsItsItem`). Its paths say where the
+  and its backoff (`TestSteps_ARetryFollowsItsItem`). Its paths say where the
   work was last, for `status`, and the prune against a plan gives back those
   that changed, so that an upload session opened for the old path ends.
   `held_deletes` has the item with what the user was shown and confirms.
@@ -1311,8 +1311,8 @@ reset guidance (R-2.5.5). An empty database gets all of it in one transaction.
   OneDrive alone has it, because other rows may name it as their folder;
   `PutItem` puts it back when its file could not be deleted here. A run that
   dies in between ends in the next one
-  (`TestByItem_AReleaseCutByACrashEndsInTheNextRun`).
+  (`TestSteps_AReleaseCutByACrashEndsInTheNextRun`).
 
-`TestStoreByItem_APartOfTheDriveDecidesAsTheWholeDoes` changes both sides at
+`TestStoreItems_APartOfTheDriveDecidesAsTheWholeDoes` changes both sides at
 random and checks on every look that the part gives the decision of the whole,
 and after every step that the store and the work hold the same item.

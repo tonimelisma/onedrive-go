@@ -388,8 +388,7 @@ func chaosEntryAt(entries []string, i int) string {
 //
 // A failing seed shows one command that reruns it, its `seed-replay:` line:
 // the failure context of a model run, with the chaos layer or without it,
-// names the seed and carries no second rerun hint. The planner model's run
-// is held to the same (TestPlannerModelRun_FailureContextCarriesNoSecondRerunHint).
+// names the seed and carries no second rerun hint.
 func TestModelRun_FailureContextCarriesNoSecondRerunHint(t *testing.T) {
 	t.Parallel()
 

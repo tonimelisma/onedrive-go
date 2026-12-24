@@ -594,7 +594,7 @@ func newPollWatchTestWith(t *testing.T, placeholder string) *pollWatchTest {
 		Path: "doc.txt", ParentID: "root", ItemID: placeholder, IntendedAt: syncdomain.StoredTimeNano(clock.Now()),
 	}))
 
-	judgeCreatesByItem(t, rt, bl) // sees that the file is gone here
+	judgeCreates(t, rt, bl) // sees that the file is gone here
 
 	return &pollWatchTest{remote: remote, eng: eng, rt: rt, bl: bl, clock: clock, root: root}
 }
@@ -628,7 +628,7 @@ func (w *pollWatchTest) poll(t *testing.T, startedAt time.Time, withEvents bool)
 func (w *pollWatchTest) intentKept(t *testing.T) bool {
 	t.Helper()
 
-	judgeCreatesByItem(t, w.rt, w.bl)
+	judgeCreates(t, w.rt, w.bl)
 
 	pending, found, err := pendingCreateAt(t.Context(), w.eng.baseline, "doc.txt")
 	require.NoError(t, err)
@@ -637,10 +637,10 @@ func (w *pollWatchTest) intentKept(t *testing.T) bool {
 	return found
 }
 
-// judgeCreatesByItem has a watch by item judge the creates it is not sure of,
+// judgeCreates has a watch judge the creates it is not sure of,
 // which it does with the replan after a poll: the poll alone, which the
-// planner has judge them, says only what it saw.
-func judgeCreatesByItem(t *testing.T, rt *watchRuntime, bl syncdomain.BaselineView) {
+// plan has judge them, says only what it saw.
+func judgeCreates(t *testing.T, rt *watchRuntime, bl syncdomain.BaselineView) {
 	t.Helper()
 
 	rt.queuePendingReplan()
@@ -702,7 +702,7 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 
 	w := newPollWatchTest(t)
 	syncfixture.WriteLocalFile(t, w.root, "doc.txt", "my words\n")
-	judgeCreatesByItem(t, w.rt, w.bl)
+	judgeCreates(t, w.rt, w.bl)
 	require.NoError(t, w.eng.baseline.ApplyLocalStatePatch(t.Context(), []syncdomain.LocalStateRow{{
 		Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: "my-hash", Size: 9,
 	}}, nil))
@@ -712,7 +712,7 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 	assert.True(t, w.intentKept(t), "the intent is kept: the file is still there")
 
 	require.NoError(t, os.Remove(filepath.Join(w.root, "doc.txt")))
-	judgeCreatesByItem(t, w.rt, w.bl)
+	judgeCreates(t, w.rt, w.bl)
 	require.NoError(t, w.eng.baseline.ApplyLocalStatePatch(t.Context(), nil, []string{"doc.txt"}))
 	w.poll(t, endedAt.Add(2*time.Second), false)
 	assert.False(t, w.intentKept(t), "a later poll drops it once the file is gone")
@@ -762,7 +762,7 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 			require.NoError(t, w.rt.handleRemoteObservationBatch(t.Context(), &batch))
 			synctest.StopWatch(t, cancel, done)
 
-			judgeCreatesByItem(t, w.rt, w.bl)
+			judgeCreates(t, w.rt, w.bl)
 			_, found, err := pendingCreateAt(t.Context(), w.eng.baseline, "doc.txt")
 			require.NoError(t, err)
 			assert.False(t, found, "dropped once the poll that began after the attempt was applied")
@@ -784,7 +784,7 @@ func TestWatch_AnEmptyFileAnotherDeviceMakesAfterALostCreateIsKept(t *testing.T)
 	w := newPollWatchTest(t)
 	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
 	w.poll(t, endedAt.Add(time.Second), false)
-	judgeCreatesByItem(t, w.rt, w.bl)
+	judgeCreates(t, w.rt, w.bl)
 	w.clock.Advance(time.Minute)
 	w.remote.putFileAt(t, "doc.txt", "")
 
@@ -846,7 +846,7 @@ func newMountRootWatchTest(t *testing.T, withEvents bool) *mountRootWatchTest {
 		Path: "doc.txt", ParentID: mountRoot, IntendedAt: syncdomain.StoredTimeNano(clock.Now()),
 	}))
 
-	judgeCreatesByItem(t, rt, bl) // sees that the file is gone here
+	judgeCreates(t, rt, bl) // sees that the file is gone here
 
 	return &mountRootWatchTest{eng: eng, rt: rt, bl: bl, clock: clock}
 }

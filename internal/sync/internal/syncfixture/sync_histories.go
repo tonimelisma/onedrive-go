@@ -11,7 +11,7 @@ import (
 // of Keep and Want is on a side at every moment, and on both at the end, and
 // the syncs settle with equal sides. A product choice, named in Choices
 // (SyncHistoryChoices): where Want puts the content, and which items Same and
-// Different say it is. An accident of today's planner, named in Accidents
+// Different say it is. An accident of the decision, named in Accidents
 // (SyncHistoryAccidents), is written down and not checked.
 type SyncHistory struct {
 	Name string `json:"name"`
@@ -64,11 +64,9 @@ func SyncHistoryChoices() map[string]string {
 		"delete-stays":              "a file deleted below a folder both sides moved stays deleted",
 		"used-folder-stays":         "a folder one side deleted stays when the other put something in it",
 		"deleted-folder-only-new":   "such a folder holds only what the other side put in it",
-		"deleted-folder-kept-whole": "such a folder keeps its old files too, in a conflict copy",
 		"follow-folder":             "what is made in a folder goes where that folder goes, not to the folder at its old path",
 		"folders-merge":             "two folders that end at one path become one",
 		"empty-folder-gives-way":    "a new folder with nothing left in it goes when a synced folder comes to its path",
-		"empty-folder-kept-aside":   "a new folder with nothing left in it is kept as a conflict copy",
 		"folder-with-content-aside": "a new folder with something in it becomes a conflict copy when a synced folder comes to its path",
 		"remade-is-same":            "a folder made again under its old name, in any case, is the folder it was",
 		"birth-time-proof":          "a file moved and edited here is the item it was only when its birth time proves it",
@@ -89,7 +87,6 @@ func SyncHistoryAccidents() map[string]string {
 		"no-onedrive-moves":     "nothing is moved on OneDrive",
 		"one-conflict-copy":     "the conflict copy's name carries one conflict mark",
 		"new-item-allowed":      "the item may be uploaded anew instead of moved",
-		"empty-folder-left":     "an empty folder is made again at a path both sides left",
 		"upload-session-closed": "the cut upload's session on OneDrive is closed",
 	}
 }

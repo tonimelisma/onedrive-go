@@ -2,7 +2,7 @@ package syncdomain
 
 import "github.com/tonimelisma/onedrive-go/internal/driveid"
 
-// DeferredCounts summarizes action classes observed by the planner but
+// DeferredCounts summarizes action classes the decision has but
 // suppressed by the selected sync direction. Permission-driven suppression is
 // intentionally excluded; this structure is only for user-visible directional
 // deferral reporting.
@@ -22,7 +22,7 @@ func (c DeferredCounts) Total() int {
 		c.LocalDeletes + c.RemoteDeletes
 }
 
-// Action is an instruction for the executor, produced by the planner.
+// Action is an instruction for the executor, made from a step of the decision.
 type Action struct {
 	Type                      ActionType
 	Item                      int64 // the item it is about

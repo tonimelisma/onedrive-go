@@ -44,7 +44,7 @@ func moveHere(t *testing.T, root, from, to string) {
 //
 // What the user moved into a folder that cannot be read was not deleted, and
 // is followed once the folder can be read.
-func TestByItem_WhatMovedIntoAFolderThatCannotBeReadIsNotDeleted(t *testing.T) {
+func TestSteps_WhatMovedIntoAFolderThatCannotBeReadIsNotDeleted(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("needs a user permissions apply to")
@@ -137,7 +137,7 @@ func TestByItem_ANameOneDriveRefusesKeepsNoLaterDeleteBack(t *testing.T) {
 //
 // What moved between two folders while the scan was between them was seen in
 // neither.
-func TestByItem_WhatMovedDuringTheScanIsNotDeleted(t *testing.T) {
+func TestSteps_WhatMovedDuringTheScanIsNotDeleted(t *testing.T) {
 	t.Parallel()
 
 	for from, open := range map[string]string{"m": "m", "z/d.txt": "z"} {
@@ -170,7 +170,7 @@ func TestByItem_WhatMovedDuringTheScanIsNotDeleted(t *testing.T) {
 //
 // What moved into a folder sync ignores left the synced tree. OneDrive's copy
 // goes to its recycle bin, like that of a file moved out of the sync folder.
-func TestByItem_WhatMovedIntoAnIgnoredFolderStaysHere(t *testing.T) {
+func TestSteps_WhatMovedIntoAnIgnoredFolderStaysHere(t *testing.T) {
 	t.Parallel()
 
 	remote := sightRemote(t)
@@ -190,7 +190,7 @@ func TestByItem_WhatMovedIntoAnIgnoredFolderStaysHere(t *testing.T) {
 // Validates: R-2.17.1
 //
 // The user puts a copy of a whole folder in its place, a restore from a backup.
-func TestByItem_AFolderReplacedByACopyDeletesNothing(t *testing.T) {
+func TestSteps_AFolderReplacedByACopyDeletesNothing(t *testing.T) {
 	t.Parallel()
 
 	remote := sightRemote(t)
@@ -212,7 +212,7 @@ func TestByItem_AFolderReplacedByACopyDeletesNothing(t *testing.T) {
 //
 // The disk of the sync folder has another device number after a restart, and
 // the user moved things meanwhile.
-func TestByItem_ANewDeviceNumberDeletesNothing(t *testing.T) {
+func TestSteps_ANewDeviceNumberDeletesNothing(t *testing.T) {
 	t.Parallel()
 
 	remote := sightRemote(t)
@@ -236,7 +236,7 @@ func TestByItem_ANewDeviceNumberDeletesNothing(t *testing.T) {
 //
 // The sync dies after it moved a file and a folder here and before it recorded
 // that, on a filesystem without birth times.
-func TestByItem_AMoveCutOffWithoutBirthTimesIsFinished(t *testing.T) {
+func TestSteps_AMoveCutOffWithoutBirthTimesIsFinished(t *testing.T) {
 	t.Parallel()
 
 	remote := sightRemote(t)
@@ -258,7 +258,7 @@ func TestByItem_AMoveCutOffWithoutBirthTimesIsFinished(t *testing.T) {
 //
 // A run in one direction first misses what moved into a folder that cannot be
 // read; a run in both follows it once the folder can be read.
-func TestByItem_AOneWayRunDeletesNothingItDidNotSee(t *testing.T) {
+func TestSteps_AOneWayRunDeletesNothingItDidNotSee(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("needs a user permissions apply to")

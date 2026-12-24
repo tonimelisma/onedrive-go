@@ -91,20 +91,17 @@ type LocalState struct {
 
 // PathTruthStatus says which side of a path cannot be known now: Local and
 // Remote are the observation issue that hides the side, empty when its truth
-// is known. The planner attaches it after SQLite computes the structural
-// diff, so a missing entry stays distinct from an unknown one.
+// is known, so a missing entry stays distinct from an unknown one.
 type PathTruthStatus struct {
 	Local  IssueType
 	Remote IssueType
 }
 
-// PathView is a unified three-way view of a single path built from the
-// authoritative snapshots plus baseline. It is the in-memory planning view the
-// current actionable-set builder reasons over after SQLite computes structural
-// diff and reconciliation outcomes.
+// PathView is what an action knows of its item: what each side it names held
+// when it was decided, for the checks before the change.
 type PathView struct {
 	Path     string
-	Remote   *RemoteState   // nil = absent from current remote snapshot
-	Local    *LocalState    // nil = absent from current local snapshot
-	Baseline *BaselineEntry // nil = never synced
+	Remote   *RemoteState   // what OneDrive has
+	Local    *LocalState    // what stands here
+	Baseline *BaselineEntry // what the entry a move or delete here changes must be
 }

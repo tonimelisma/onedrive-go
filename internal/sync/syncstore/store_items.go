@@ -296,7 +296,7 @@ func collectRows[T any](
 func forEachRow(ctx context.Context, tx sqlTxRunner, query string, args []any, take func(*sql.Rows) error) error {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return fmt.Errorf("syncstore: querying the store by item: %w", err)
+		return fmt.Errorf("syncstore: querying the items: %w", err)
 	}
 	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
 	for rows.Next() {
@@ -305,7 +305,7 @@ func forEachRow(ctx context.Context, tx sqlTxRunner, query string, args []any, t
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("syncstore: iterating the store by item: %w", err)
+		return fmt.Errorf("syncstore: iterating the items: %w", err)
 	}
 
 	return nil

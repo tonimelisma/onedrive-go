@@ -401,7 +401,7 @@ func (e *Executor) createLocalFolder(action *syncdomain.Action) syncdomain.Actio
 // observing it would have. A sibling spelled differently that OneDrive treats
 // as the same name is a durable name collision; anything else under the name
 // (a file, a sibling of another name that only shares the stored form, or
-// nothing listed yet) is a stale precondition for the planner to resolve.
+// nothing listed yet) is a stale precondition for the decision to resolve.
 // Retried as it is, the create would meet the same 409 every time.
 //
 // A read or listing that fails is that request's failure, classified by its

@@ -363,7 +363,7 @@ func TestWatchLoop_TransientFileCreateDelete(t *testing.T) {
 // The move produces fsnotify Rename (delete at old path) + Create (at new
 // path). If events arrive out of order (Create before Rename), both should
 // still produce independent patches — a row for the new path and the removal
-// of the old one, which the planner handles on independent paths.
+// of the old one, which the decision handles on independent paths.
 //
 //stress:repeat
 func TestWatchLoop_MoveOutOfOrderRenameCreate(t *testing.T) {

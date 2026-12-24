@@ -138,7 +138,7 @@ func (b *BaselineEntry) FileIdentity() (synctree.FileIdentity, bool) {
 	return localFileIdentity(b.LocalDevice, b.LocalInode, b.LocalBirthTime, b.LocalHasIdentity)
 }
 
-// FileIdentity is the identity the planner saw for the local entry.
+// FileIdentity is the identity the decision saw for the local entry.
 func (l *LocalState) FileIdentity() (synctree.FileIdentity, bool) {
 	return localFileIdentity(l.LocalDevice, l.LocalInode, l.LocalBirthTime, l.LocalHasIdentity)
 }

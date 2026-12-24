@@ -119,7 +119,7 @@ func applySnapshot(t *testing.T, rt *watchRuntime, snapshot *syncobserve.LocalOb
 	require.NoError(t, rt.handleWatchLocalObservationBatch(t.Context(), snapshot))
 }
 
-// A full scan's skipped findings are planner input, so a finding that appears
+// A full scan's skipped findings are input of a decision, so a finding that appears
 // or clears replans; the re-report every safety scan makes of a persistent
 // finding does not.
 //

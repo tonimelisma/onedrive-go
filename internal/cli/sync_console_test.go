@@ -776,10 +776,10 @@ func TestSyncConsole_SummaryDoesNotPromiseARetryOfWorkTheRunFinished(t *testing.
 
 // A pass whose only planned action was held as
 // retry work did nothing, and its summary says so instead of taking the
-// planner's counts ("uploaded 1 file").
+// plan's counts ("uploaded 1 file").
 //
 // Validates: R-6.6.19
-func TestSyncConsole_SummaryWithNoActivityDoesNotUsePlannerCounts(t *testing.T) {
+func TestSyncConsole_SummaryWithNoActivityDoesNotUsePlannedCounts(t *testing.T) {
 	t.Parallel()
 
 	c, out, _ := testSyncConsole()
@@ -953,7 +953,7 @@ func TestRunSyncDaemon_AStdoutThatRefusesALineFailsAWatchThatStopsCleanly(t *tes
 
 // A summary counts what each delete removed: files and folders apart, on
 // each side, in a live run from the activity feed and in a dry run from the
-// planner's counts, so a deleted empty folder is never "1 file".
+// plan's counts, so a deleted empty folder is never "1 file".
 //
 // Validates: R-6.6.19
 func TestSyncConsole_SummaryCountsDeletedFoldersAsFolders(t *testing.T) {

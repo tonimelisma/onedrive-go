@@ -355,7 +355,7 @@ func (e *Engine) runOneShotLivePass(
 		return oneShotPass{}, publishErr
 	}
 
-	// SQLite-derived plan approved — commit the deferred observation progress now.
+	// The decision is made: the deferred observation progress is committed.
 	if _, err = runner.commitPendingRemoteObservation(ctx, runtime.PendingRemoteObservation); err != nil {
 		return oneShotPass{}, err
 	}
@@ -519,7 +519,7 @@ func (r *oneShotRunner) dispatchInitialReadyActions(
 }
 
 // buildReportFromCounts populates a Report with plan counts and directionally
-// deferred work observed by the planner.
+// work left to the other direction.
 func buildReportFromCounts(
 	counts map[syncdomain.ActionType]int,
 	deferred syncdomain.DeferredCounts,
@@ -541,7 +541,7 @@ func buildReportFromCounts(
 }
 
 // commitPendingRemoteObservation advances the deferred primary observation
-// cursor after the planner approves the changes. Full remote refreshes also
+// cursor after the decision is made. Full remote refreshes also
 // persist the restart-safe full-remote cadence timestamp here.
 func (flow *engineFlow) commitPendingRemoteObservation(
 	ctx context.Context,

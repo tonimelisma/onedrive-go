@@ -704,12 +704,9 @@ func (e *Executor) validateLocalDeleteFolderPrecondition(ctx context.Context, ac
 		return e.validateLocalSourceAgainstBaseline(ctx, "local delete", relPath, info, action.View.Baseline)
 	}
 
-	// A folder is checked against the folder the plan saw, not the
-	// baseline's identity: the planner already decided, by content, that
-	// a folder with a new inode (rebuilt, restored, its disk renumbered)
-	// is the synced one with nothing changed below it. Checking
-	// the baseline identity refused that decision on every pass. What
-	// R-2.8.10 guards against, a different folder swapped in after
+	// A folder is checked against the folder the look saw: a folder with a
+	// new inode (rebuilt, restored, its disk renumbered) can be the synced
+	// one with nothing changed below it. What R-2.8.10 guards against, a different folder swapped in after
 	// planning, still fails here.
 	planned, known := action.View.Local.FileIdentity()
 

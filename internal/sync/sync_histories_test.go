@@ -35,7 +35,7 @@ import (
 const historyResultsEnv = "ONEDRIVE_GO_HISTORY_RESULTS"
 
 // historyResult is what one run of a history ended with. Its failures are by
-// kind: a planner that chooses otherwise fails place or item alone.
+// kind: a decision that chooses otherwise fails place or item alone.
 type historyResult struct {
 	Refused  string            `json:"refused,omitempty"`
 	Tree     map[string]string `json:"tree,omitempty"`
@@ -48,15 +48,15 @@ const (
 	historyUnsettled = "settles"
 	historyPlace     = "place"
 	historyItem      = "item"
-	// historyNoFault says a fault of the history never came about: this
-	// planner's syncs do not pass the point it needs, so the history proves
+	// historyNoFault says a fault of the history never came about: the
+	// syncs do not pass the point it needs, so the history proves
 	// nothing about it.
 	historyNoFault = "fault"
 )
 
 // Validates: R-2.3.1, R-2.17.1, R-2.17.6, R-2.17.10, R-2.17.13
 //
-// Every past planner bug, replayed as the history that showed it.
+// Every past sync bug, replayed as the history that showed it.
 func TestSyncHistories_EndAsTheirFixesPromised(t *testing.T) {
 	t.Parallel()
 
@@ -82,7 +82,6 @@ func TestSyncHistories_EndAsTheirFixesPromised(t *testing.T) {
 		t.Run(h.Name, func(t *testing.T) {
 			t.Parallel()
 
-			h = historyByItem(h)
 			if strings.Contains(strings.Join(h.Steps, "\n"), historyUnrecorded) {
 				playUnrecorded(t, h)
 

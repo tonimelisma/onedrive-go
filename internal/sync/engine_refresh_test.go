@@ -599,7 +599,7 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 	testWatchRuntime(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
 
 	// Full reconciliation always hands observed changes back through the watch
-	// dirty scheduler, even when the later planner pass reduces them to a no-op. The
+	// dirty scheduler, even when the later pass reduces them to a no-op. The
 	// important boundary here is "no direct dispatch from the goroutine."
 	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
 	waitForRefreshDone(t, t.Context(), e)

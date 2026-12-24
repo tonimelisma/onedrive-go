@@ -445,11 +445,8 @@ func (r *moveScenarioRemote) deleteAt(t *testing.T, remotePath string) {
 // folderInTheWay is an empty folder OneDrive has at a name that a move made
 // here needs.
 type folderInTheWay struct {
-	remote   *moveScenarioRemote
-	path, id string
-	// givesWay is set where the folder goes for the move, which waits for
-	// nothing then. The planner keeps the folder, and the move waits.
-	givesWay bool
+	remote *moveScenarioRemote
+	id     string
 }
 
 func (r *moveScenarioRemote) emptyFolderInTheWay(t *testing.T, remotePath string) *folderInTheWay {
@@ -461,38 +458,15 @@ func (r *moveScenarioRemote) emptyFolderInTheWay(t *testing.T, remotePath string
 	item, ok := r.itemAt(remotePath)
 	require.True(t, ok)
 
-	return &folderInTheWay{remote: r, path: remotePath, id: item.ID, givesWay: true}
-}
-
-// whileItWaits runs what holds while the move waits, and then deletes the
-// folder. Where the folder gives way the test goes on at once: its next sync
-// is the first one, and has to finish.
-func (f *folderInTheWay) whileItWaits(t *testing.T, check func()) {
-	t.Helper()
-
-	if !f.givesWay {
-		check()
-		f.clear(t)
-	}
-}
-
-// clear deletes the folder, if it is still there.
-func (f *folderInTheWay) clear(t *testing.T) {
-	t.Helper()
-
-	if !f.givesWay {
-		f.remote.deleteAt(t, f.path)
-	}
+	return &folderInTheWay{remote: r, id: item.ID}
 }
 
 // assertDeletesAre asserts that sync deleted these items on OneDrive, in this
-// order, and before them the folder where it gives way.
+// order, and before them the folder, which gives way.
 func (f *folderInTheWay) assertDeletesAre(t *testing.T, items ...string) {
 	t.Helper()
 
-	if f.givesWay {
-		items = append([]string{f.id}, items...)
-	}
+	items = append([]string{f.id}, items...)
 	assert.Equal(t, items, append([]string(nil), f.remote.deletes...), "what is deleted on OneDrive")
 }
 

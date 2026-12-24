@@ -222,7 +222,7 @@ func TestFullScan_ModifiedFile(t *testing.T) {
 // Validates: R-2.1.1
 //
 // A scan is the whole of local truth: a synced file that is gone is the
-// absence of its row, which the planner reads as a local delete.
+// absence of its row, which the decision reads as a local delete.
 func TestFullScan_DeletedSyncedFileHasNoRow(t *testing.T) {
 	t.Parallel()
 

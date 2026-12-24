@@ -1,9 +1,9 @@
 package syncfixture
 
-// SyncHistories is every past planner bug as a history: the synced start, what
+// SyncHistories is every past sync bug as a history: the synced start, what
 // each side and each failure did after it, and what must hold once the syncs
-// settle. It names no planner step, no number of syncs and no internal name,
-// so it judges any planner (internal/sync's sync_histories_test.go
+// settle. It names no step of a sync, no number of syncs and no internal name,
+// so it judges any decision (internal/sync's sync_histories_test.go
 // runs it on the engine, syncdecide's model on the decision alone).
 //
 // A tree is a list of entries parted by spaces: "docs/" is a folder,
@@ -249,9 +249,9 @@ func SyncHistories() []SyncHistory {
 				"here: mv x Q/renamed-x; put Q/renamed-x/new.txt =new; mkdir x; mv Q x/Q",
 				"onedrive: mv Q x/Q",
 			},
-			Want:      "x/xf.txt x/new.txt=new x/Q/qf.txt=Q/qf.txt x.conflict-*/",
+			Want:      "x/xf.txt x/new.txt=new x/Q/qf.txt=Q/qf.txt",
 			Same:      "x/>x/ Q/>x/Q/",
-			Choices:   []string{"onedrive-nesting", "empty-folder-kept-aside", "follow-folder"},
+			Choices:   []string{"onedrive-nesting", "empty-folder-gives-way", "follow-folder"},
 			Accidents: []string{"one-sync"},
 		},
 		{
@@ -314,7 +314,7 @@ func SyncHistories() []SyncHistory {
 			Want:    "q.txt=p.txt p.txt=q.txt keep.txt",
 			Same:    "p.txt>q.txt",
 			Choices: []string{"onedrive-place", "move-over-delete"},
-			Note:    "the test states q.txt and r.txt only; that the file deleted here comes back at p.txt is what today's planner does",
+			Note:    "the test states q.txt and r.txt only; that the file deleted here comes back at p.txt is this decision's choice",
 		},
 		{
 			Name:    "a folder replaced by a folder moved onto its path, on OneDrive",
@@ -362,9 +362,9 @@ func SyncHistories() []SyncHistory {
 				"here: put archive/new.txt =new",
 				"onedrive: rm archive; mv notes.txt archive",
 			},
-			Want:    "archive=notes.txt archive.conflict-*/new.txt=new archive.conflict-*/old.txt=archive/old.txt",
+			Want:    "archive=notes.txt archive.conflict-*/new.txt=new",
 			Same:    "notes.txt>archive",
-			Choices: []string{"onedrive-keeps-name", "deleted-folder-kept-whole", "same-item"},
+			Choices: []string{"onedrive-keeps-name", "deleted-folder-only-new", "same-item"},
 		},
 		{
 			Name:    "a file moved onto the path its folder's new neighbor left",
@@ -400,9 +400,9 @@ func SyncHistories() []SyncHistory {
 				"sync",
 				"onedrive: mv X2 r1",
 			},
-			Want:    "x2/keep.txt=x/keep.txt x/ r1/f=P/f z",
-			Same:    "P/f>r1/f",
-			Choices: []string{"clash-waits", "onedrive-place", "same-item"},
+			Want:    "x2.conflict-*/keep.txt=x/keep.txt x/ r1/f=P/f z",
+			Same:    "P/f>r1/f x/>x2.conflict-*/",
+			Choices: []string{"onedrive-keeps-name", "onedrive-place", "same-item"},
 		},
 		{
 			Name:    "name clash: a file of a held move leaves its folder, another takes its path on OneDrive",
@@ -414,9 +414,9 @@ func SyncHistories() []SyncHistory {
 				"sync",
 				"onedrive: mv X2 r1",
 			},
-			Want:    "x2/keep.txt=x/keep.txt x/ r1/f=P/f P/f=z",
+			Want:    "x2.conflict-*/keep.txt=x/keep.txt x/ r1/f=P/f P/f=z",
 			Same:    "P/f>r1/f z>P/f",
-			Choices: []string{"clash-waits", "onedrive-place", "same-item"},
+			Choices: []string{"onedrive-keeps-name", "onedrive-place", "same-item"},
 		},
 		{
 			Name:    "name clash: another file takes the path here and moves into the held folder on OneDrive",
@@ -426,11 +426,10 @@ func SyncHistories() []SyncHistory {
 				"here: mv x x2; mkdir x; mv P/f x/f; mv z P/f",
 				"onedrive: mkdir X2; mv z x/z",
 				"sync",
-				"onedrive: mv X2 r1",
 			},
-			Want:    "x2/keep.txt=x/keep.txt x2/z=z x/f=P/f P/ r1/",
+			Want:    "x2/keep.txt=x/keep.txt x2/z=z x/f=P/f P/",
 			Same:    "P/f>x/f z>x2/z",
-			Choices: []string{"clash-waits", "onedrive-place", "same-item", "follow-folder"},
+			Choices: []string{"empty-folder-gives-way", "onedrive-place", "same-item", "follow-folder"},
 		},
 		{
 			Name:    "name clash: a file made on OneDrive in the held folder, one of the same name here in the new one",
@@ -441,11 +440,10 @@ func SyncHistories() []SyncHistory {
 				"onedrive: mkdir X2; put x/g =online",
 				"sync",
 				"sync",
-				"onedrive: rm X2",
 			},
 			Want:    "x2/keep.txt=x/keep.txt x2/g=online x/g=here x/f/c.txt=f/c.txt",
 			Same:    "x/>x2/",
-			Choices: []string{"clash-waits", "follow-folder", "same-item"},
+			Choices: []string{"empty-folder-gives-way", "follow-folder", "same-item"},
 		},
 		{
 			Name:    "a file moved up onto the path of its deleted folder, here",
@@ -663,11 +661,10 @@ func SyncHistories() []SyncHistory {
 				"here: put x/f =edited",
 				"onedrive: mv P/f x/f",
 				"sync",
-				"onedrive: mv X2 r1",
 			},
-			Want:      "P/ r1/ x/ x2/f=edited z",
+			Want:      "P/ x/ x2/f=edited z",
 			Same:      "P/f>x2/f",
-			Choices:   []string{"clash-waits", "onedrive-place", "compose", "follow-folder", "same-item"},
+			Choices:   []string{"empty-folder-gives-way", "onedrive-place", "compose", "follow-folder", "same-item"},
 			Accidents: []string{"one-upload"},
 		},
 		{
@@ -681,11 +678,10 @@ func SyncHistories() []SyncHistory {
 				"here: put x/f =edited",
 				"onedrive: mv P/f x/f",
 				"sync",
-				"onedrive: mv X2 r1",
 			},
-			Want:    "P/ r1/ x/ x2/f=edited z",
+			Want:    "P/ x/ x2/f=edited z",
 			Same:    "P/f>x2/f",
-			Choices: []string{"clash-waits", "onedrive-place", "compose", "follow-folder", "same-item"},
+			Choices: []string{"empty-folder-gives-way", "onedrive-place", "compose", "follow-folder", "same-item"},
 		},
 		{
 			Name:    "name clash on a volume that folds case: a file of a held move leaves its folder, which is deleted here",
@@ -698,9 +694,9 @@ func SyncHistories() []SyncHistory {
 				"sync",
 				"onedrive: mv X2 r1",
 			},
-			Want:    "x2/keep.txt=x/keep.txt x/ r1/f=P/f z",
-			Same:    "P/f>r1/f",
-			Choices: []string{"clash-waits", "onedrive-place", "same-item"},
+			Want:    "x2.conflict-*/keep.txt=x/keep.txt x/ r1/f=P/f z",
+			Same:    "P/f>r1/f x/>x2.conflict-*/",
+			Choices: []string{"onedrive-keeps-name", "onedrive-place", "same-item"},
 		},
 		{
 			Name:    "a file moved alike on both sides and edited here",
@@ -875,7 +871,7 @@ func SyncHistories() []SyncHistory {
 			Want:    "a.txt moved.txt=a.txt",
 			Same:    "a.txt>a.txt",
 			Choices: []string{"hard-links-separate", "move-over-delete"},
-			Note:    "the test states a.txt only; that the name deleted here comes back at moved.txt is what today's planner does",
+			Note:    "the test states a.txt only; that the name deleted here comes back at moved.txt is this decision's choice",
 		},
 		{
 			Name:    "a swap of two files with one content and an edit on OneDrive, already written here, its record lost",
@@ -1531,11 +1527,9 @@ func SyncHistories() []SyncHistory {
 				"here: put d/b.txt =new-b; rm e; put e =file-e",
 				"onedrive: rm e/c.txt; rm e; mv d/a.txt moved-a.txt; mv d e",
 			},
-			Want:      "d/ moved-a.txt=d/a.txt e/b.txt=new-b e.conflict-*=file-e",
-			Same:      "d/>e/",
-			Choices:   []string{"onedrive-keeps-name", "follow-folder", "same-item"},
-			Accidents: []string{"empty-folder-left"},
-			Note:      "the test states the contents and e only; the empty folder d comes back on both sides although OneDrive moved it away",
+			Want:    "moved-a.txt=d/a.txt e/b.txt=new-b e.conflict-*=file-e",
+			Same:    "d/>e/",
+			Choices: []string{"onedrive-keeps-name", "follow-folder", "same-item"},
 		},
 		{
 			Name:    "a file replaced by a folder here, another with the same content moved onto its path on OneDrive",

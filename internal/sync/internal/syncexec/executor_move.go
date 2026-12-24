@@ -199,8 +199,7 @@ func (e *Executor) renameLocal(oldPath, newPath string, spellingOnly bool) (oldN
 // for it, on a context detached from the action's and bounded like an
 // outcome's commit: the rename already happened, or did not, whatever became
 // of the action. Best effort: an intent left behind is settled at the next
-// start, and while its old path still has a baseline row the planner sees
-// that path as always.
+// start.
 func (e *Executor) clearLocalMoveIntent(ctx context.Context, oldPath string) {
 	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(clearCtx context.Context) error {
 		return e.notes.ClearLocalMoveIntent(clearCtx, oldPath)

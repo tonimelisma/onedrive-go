@@ -454,7 +454,7 @@ func TestE2E_Sync_DeletePropagation(t *testing.T) {
 	// remote deletions. The retry loop uses normal sync so
 	// delete safety is exercised through the engine boundary.
 	// Check both del-remote.txt and sub/ since folder deletions may propagate
-	// later than file deletions. Planner-visible pruning makes descendants
+	// later than file deletions. Pruning makes descendants
 	// reconcile as ordinary delete rows once delta reports the folder deletion.
 	requireSyncEventuallyConverges(
 		t,

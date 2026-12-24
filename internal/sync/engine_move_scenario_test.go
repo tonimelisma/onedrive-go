@@ -1289,10 +1289,7 @@ func TestRunOnce_RemoteDeleteOfALocallyRecreatedEmptyFolderIsApplied(t *testing.
 // the same bytes, new inodes and new mtimes. Identity is a pairing hint,
 // never a change signal, so nothing under X changed locally and
 // OneDrive's delete is accepted: the restored copies are deleted.
-// The planner and the executor must agree on that. The planner read the
-// files as unchanged but the re-created folder as a new entry, re-created it
-// online and left it empty; with the folder read as unchanged too, the
-// executor's folder delete refused it for its new inode, every pass.
+// The decision and the executor must agree on that.
 func TestRunOnce_RemoteFolderDeleteAcceptsAContentIdenticalLocalRestore(t *testing.T) {
 	t.Parallel()
 

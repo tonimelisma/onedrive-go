@@ -23,7 +23,7 @@ import (
 
 const itemTestDrive = "0123456789abcdef"
 
-// itemDrive is a store by item whose rows of the two sides are the sides:
+// itemDrive is a store whose rows of the two sides are the sides:
 // a user changes them, and a step's commit is all that carries it out.
 type itemDrive struct {
 	*SyncStore
@@ -419,7 +419,7 @@ func (d *itemDrive) requireSame() {
 // The decision from the part of the drive the store reads is the decision
 // from all of it, the store holds of every item what the work does, and both
 // sides end equal.
-func TestStoreByItem_APartOfTheDriveDecidesAsTheWholeDoes(t *testing.T) {
+func TestStoreItems_APartOfTheDriveDecidesAsTheWholeDoes(t *testing.T) {
 	t.Parallel()
 	parts := 0
 	for seed := range uint64(40) {
@@ -461,7 +461,7 @@ func (d *itemDrive) pathsThere() []string {
 //
 // The tree holds what a window says whatever order it says it in, and what
 // moved out of a deleted folder stays.
-func TestStoreByItem_AWindowAppliesInAnyOrder(t *testing.T) {
+func TestStoreItems_AWindowAppliesInAnyOrder(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
 	d.observe(fileThere("f", "in", "out/in/f"), folderThere("in", "out", "out/in"), folderThere("out", "", "out"), fileThere("g", "out", "out/g"))
@@ -500,7 +500,7 @@ func alone(l *syncdecide.Listing) []string {
 // What sync does not touch still has its name in a look: what the filter
 // hides, what could not be read, OneDrive's two items of one name, and a
 // folder another engine syncs. A synced item there is not one that is gone.
-func TestStoreByItem_WhatSyncLeavesAloneKeepsItsName(t *testing.T) {
+func TestStoreItems_WhatSyncLeavesAloneKeepsItsName(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
 	ctx := t.Context()
@@ -531,7 +531,7 @@ func TestStoreByItem_WhatSyncLeavesAloneKeepsItsName(t *testing.T) {
 //
 // What a rebuilt OneDrive list lacks goes up again, folder and content. A
 // folder that stayed here for what sync ignores in it does not.
-func TestStoreByItem_WhatGoesUpAgainAndWhatDoesNot(t *testing.T) {
+func TestStoreItems_WhatGoesUpAgainAndWhatDoesNot(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
 	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"))
@@ -554,7 +554,7 @@ func TestStoreByItem_WhatGoesUpAgainAndWhatDoesNot(t *testing.T) {
 
 // A step whose record is lost at a crash is still noted as begun, and a store
 // of another generation is refused.
-func TestStoreByItem_ACrashLosesTheRecordNotTheNote(t *testing.T) {
+func TestStoreItems_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "items.db")
 	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{
@@ -587,7 +587,7 @@ func TestStoreByItem_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 // error that names what it read, and nothing is decided from the rest.
 //
 // Validates: R-2.2, R-2.5.8
-func TestStoreByItem_ARowThatCannotBeReadEndsTheLook(t *testing.T) {
+func TestStoreItems_ARowThatCannotBeReadEndsTheLook(t *testing.T) {
 	t.Parallel()
 	for _, damage := range []string{
 		`UPDATE remote_tree SET size = 'five' WHERE item_id = 'f'`,
@@ -611,7 +611,7 @@ func TestStoreByItem_ARowThatCannotBeReadEndsTheLook(t *testing.T) {
 // it at the next Load, and a value read before is not rewritten.
 //
 // Validates: R-2.17.2, R-6.3.4
-func TestStoreByItem_AHeldViewFollowsAFolderThatMoves(t *testing.T) {
+func TestStoreItems_AHeldViewFollowsAFolderThatMoves(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
 	settle := func() {
@@ -645,7 +645,7 @@ func TestStoreByItem_AHeldViewFollowsAFolderThatMoves(t *testing.T) {
 // or read back as another, shows.
 //
 // Validates: R-2.2, R-2.5.2, R-6.7.17
-func TestStoreByItem_AnItemReadsBackAsItWasSaved(t *testing.T) {
+func TestStoreItems_AnItemReadsBackAsItWasSaved(t *testing.T) {
 	t.Parallel()
 
 	path := filepath.Join(t.TempDir(), "items.db")
@@ -713,7 +713,7 @@ func TestStoreByItem_AnItemReadsBackAsItWasSaved(t *testing.T) {
 // is made once the fault is gone.
 //
 // Validates: R-6.5.1, R-6.5.2
-func TestStoreByItem_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testing.T) {
+func TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testing.T) {
 	t.Parallel()
 
 	registerFaultDriver(t)
@@ -805,7 +805,7 @@ func (d *itemDrive) allItems() (items []syncdecide.Item) {
 //
 // A read by name that finds nothing says nothing of any other item, and one
 // that finds a second item of a name reports the two.
-func TestStoreByItem_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
+func TestStoreItems_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 	t.Parallel()
 
 	store := openItemStoreForTest(t, filepath.Join(t.TempDir(), "state.db"))
@@ -832,7 +832,7 @@ func TestStoreByItem_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 //
 // The retry of an item goes where the item goes. The prune gives back the key
 // as it was, so that an upload session opened for the old path ends.
-func TestStoreByItem_ARetryRowFollowsItsItem(t *testing.T) {
+func TestStoreItems_ARetryRowFollowsItsItem(t *testing.T) {
 	t.Parallel()
 
 	d, ctx := newItemDrive(t, 1), t.Context()
@@ -864,7 +864,7 @@ func TestStoreByItem_ARetryRowFollowsItsItem(t *testing.T) {
 //
 // A store stays new until a listing shows OneDrive as it was after the store
 // began, and lacks nothing that is remembered to be there.
-func TestStoreByItem_IsNewUntilAListingShowsWhatItRemembers(t *testing.T) {
+func TestStoreItems_IsNewUntilAListingShowsWhatItRemembers(t *testing.T) {
 	t.Parallel()
 
 	d, ctx := newItemDrive(t, 1), t.Context()
@@ -891,7 +891,7 @@ func TestStoreByItem_IsNewUntilAListingShowsWhatItRemembers(t *testing.T) {
 }
 
 // Validates: R-6.2.17
-func TestStoreByItem_AHeldDeleteNamesItsItem(t *testing.T) {
+func TestStoreItems_AHeldDeleteNamesItsItem(t *testing.T) {
 	t.Parallel()
 
 	d, ctx := newItemDrive(t, 1), t.Context()

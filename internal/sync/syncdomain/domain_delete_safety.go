@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// Delete-safety vocabulary shared by the planner, which decides the hold
-// (planner_delete_safety.go), the store, which records it for status, and the
-// engine report. The policy itself lives with the planner.
+// Delete-safety vocabulary shared by the decision, which holds
+// (syncdecide), the store, which records it for status, and the
+// engine report. The policy itself lives with the decision.
 
 // DeleteSafetySide names the side a held delete would remove content from.
 type DeleteSafetySide string

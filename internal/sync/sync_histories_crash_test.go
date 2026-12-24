@@ -15,26 +15,9 @@ import (
 )
 
 // historyUnrecorded starts a step that makes by hand what a sync left whose
-// record a crash lost. By item, a sync dies instead: what it was doing is
+// record a crash lost. The sync before it dies instead: what it was doing is
 // written down, and is part of what a crash leaves.
 const historyUnrecorded = "unrecorded: "
-
-// historyByItem is the history with the end the decision by item gives it.
-func historyByItem(h *syncfixture.SyncHistory) *syncfixture.SyncHistory {
-	end, listed := syncfixture.SyncHistoryEndsByItem()[h.Name]
-	if !listed {
-		return h
-	}
-	other := *h
-	other.Want, other.Same, other.Steps = end.Want, end.Same, nil
-	for _, step := range h.Steps {
-		if step != end.Moot {
-			other.Steps = append(other.Steps, step)
-		}
-	}
-
-	return &other
-}
 
 // playUnrecorded plays a history whose sync dies after each of the changes it
 // makes here in turn.

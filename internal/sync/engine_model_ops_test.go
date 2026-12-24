@@ -419,7 +419,7 @@ func (r *modelRun) caseVariantCreate(label string) []syncfixture.ModelEdit {
 // asks to "rename one of them". A folder above it that the engine kept apart
 // as a conflict copy (a new folder here at the path of a synced folder whose
 // move OneDrive's won) carries the file out of the collision: it is then
-// found inside that copy and needs no rename. By item, a file made at the name
+// found inside that copy and needs no rename. A file made at the name
 // the synced file still had here is that file, edited: where OneDrive moved it,
 // it goes with the new content. synced is that file's ID on OneDrive, "" when
 // nothing synced had the name.
@@ -430,7 +430,7 @@ func (r *modelRun) resolveCaseVariant(label, name, synced, localContent string) 
 	}
 	// Once uploaded, the copy kept apart takes another client's edits.
 	for _, version := range r.versionsSince(localContent) {
-		if keptApart := modelKeptApartCopy(r.localTree(), name, version, true); keptApart != "" {
+		if keptApart := modelKeptApartCopy(r.localTree(), name, version); keptApart != "" {
 			r.logf("the local case variant %s is kept apart at %s", name, keptApart)
 			return nil
 		}
@@ -471,11 +471,11 @@ func (r *modelRun) syncedFileID(name string) string {
 
 // modelKeptApartCopy is the path in tree, if any, of the file name with
 // content inside a conflict copy of a folder above it: name with that
-// folder's conflict stamp added. The decision
-// by item gives the file itself a conflict name, wherever its folder went.
-func modelKeptApartCopy(tree map[string]string, name, content string, byItem bool) string {
+// folder's conflict stamp added, or the file itself under a conflict name,
+// wherever its folder went.
+func modelKeptApartCopy(tree map[string]string, name, content string) string {
 	for p, held := range tree {
-		if byItem && held == content && strings.Contains(path.Base(p), modelConflictMarker) &&
+		if held == content && strings.Contains(path.Base(p), modelConflictMarker) &&
 			modelConflictStamp.ReplaceAllString(path.Base(p), "") == path.Base(name) {
 			return p
 		}

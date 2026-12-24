@@ -116,7 +116,7 @@ func (s *shortcutRoots) acknowledgeChildArtifactsPurged(
 
 // confirmShortcutCompleteOmissions checks, before a complete observation is
 // applied, every active shortcut binding the observation did not return.
-// The planner turns a complete omission into a final drain, and the release
+// The decision turns a complete omission into a final drain, and the release
 // that ends it takes every synced file of the local projection out of the
 // sync folder, so one enumeration that dropped a placeholder (a known
 // transient Graph omission) removed every file under it. Here each

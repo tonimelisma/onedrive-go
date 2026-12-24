@@ -128,7 +128,7 @@ func (e *Executor) moveOutcome(action *syncdomain.Action) syncdomain.ActionOutco
 	}
 }
 
-// plannedRemoteItemType is the remote item type the planner saw for action.
+// plannedRemoteItemType is the remote item type the decision saw for action.
 func plannedRemoteItemType(action *syncdomain.Action) syncdomain.ItemType {
 	if planned := plannedRemoteStateForPrecondition(action); planned != nil {
 		return planned.ItemType

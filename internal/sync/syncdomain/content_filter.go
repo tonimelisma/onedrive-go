@@ -58,7 +58,7 @@ func ContentFilterConfigsEqual(a ContentFilterConfig, b ContentFilterConfig) boo
 		a.CrossFilesystems == b.CrossFilesystems
 }
 
-// Visible reports whether path should be present in planner-visible current
+// Visible reports whether path should be present in visible current
 // sync truth for the given item type.
 func (f ContentFilter) Visible(path string, itemType ItemType) bool {
 	normalized := NormalizeContentFilterPath(path)

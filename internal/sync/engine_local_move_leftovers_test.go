@@ -51,7 +51,7 @@ func requireMovedOnce(t *testing.T, h *syncHarness) {
 }
 
 // A local move whose old name cannot be removed (a link where the system
-// refuses the no-replace flag) leaves that name hidden from the planner, so
+// refuses the no-replace flag) leaves that name hidden from the decision, so
 // none of the run's passes uploads it as a new file, and the next start
 // removes it: it is a second name of the moved file, so nothing goes with it.
 //

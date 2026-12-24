@@ -152,7 +152,7 @@ func truthVerdictForIssueType(issueType IssueType) observationIssueTruthVerdict 
 }
 
 // ObservationIssueBlocksLocalTruth reports whether an observation issue at a
-// path makes that path's local truth unavailable, so the planner reads the
+// path makes that path's local truth unavailable, so the decision reads the
 // path as unknown rather than absent (truthVerdictForIssueType).
 func ObservationIssueBlocksLocalTruth(issueType IssueType) bool {
 	return truthVerdictForIssueType(issueType).blocksLocal

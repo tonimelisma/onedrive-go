@@ -919,7 +919,7 @@ production never sets it.
 A step names a place in a folder its side no longer has by the path the other
 side has the folder at.
 
-Every engine test runs this way too (`TestByItem_RunOnceScenariosPass` for the
+Every engine test runs this way too (`TestSteps_RunOnceScenariosPass` for the
 one-shot scenarios). Where the two ways differ by a choice, the test says what
 each does (`byPlanner`); tests of parts only the planner has are listed with
 the tests that keep their promises

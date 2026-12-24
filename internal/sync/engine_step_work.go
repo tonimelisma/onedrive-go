@@ -17,7 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-// itemLook is what a decision by item is made from: what is remembered, and
+// itemLook is what a decision is made from: what is remembered, and
 // what both sides hold.
 type itemLook struct {
 	// unread says that OneDrive did not answer about every item.

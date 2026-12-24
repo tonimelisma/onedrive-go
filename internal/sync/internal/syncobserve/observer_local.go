@@ -467,9 +467,6 @@ type LocalObserver struct {
 	// hooks are the observer's test seams; the zero value is production.
 	hooks Hooks
 
-	// debugEvents is the engine's debug event sink; nil reports nothing.
-	debugEvents func(syncdomain.EngineDebugEvent)
-
 	// descriptorBudget caps the open descriptors watch setup may commit to
 	// watches (kqueue); 0 means the backend uses none per watch (inotify).
 	descriptorBudget int
@@ -573,8 +570,6 @@ type LocalObserverInputs struct {
 	// StartupSafetyScan runs one safety scan when Watch starts, closing the
 	// gap between the bootstrap scan and the first watch event.
 	StartupSafetyScan bool
-	// DebugEvents is the engine's debug event sink; nil reports nothing.
-	DebugEvents func(syncdomain.EngineDebugEvent)
 }
 
 // NewLocalObserver creates a LocalObserver from everything it works with.
@@ -602,7 +597,6 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		observationRules:    in.ObservationRules,
 		expectedRoot:        in.RootIdentity,
 		hooks:               in.Hooks,
-		debugEvents:         in.DebugEvents,
 		descriptorBudget:    watchDescriptorBudget(),
 		filesystemKind:      localFilesystemKind,
 		safetyScanInterval:  in.SafetyScanInterval,

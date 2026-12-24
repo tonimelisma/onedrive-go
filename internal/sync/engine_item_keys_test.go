@@ -25,7 +25,7 @@ import (
 //
 // A retry belongs to the item, not to its path: the folder above it gets another
 // name between two attempts, and the second one counts as the second.
-func TestByItem_ARetryFollowsItsItem(t *testing.T) {
+func TestSteps_ARetryFollowsItsItem(t *testing.T) {
 	t.Parallel()
 
 	remote := newEvidenceRemote()
@@ -69,7 +69,7 @@ func TestByItem_ARetryFollowsItsItem(t *testing.T) {
 // A folder that OneDrive deleted stays here for what sync ignores in it. When
 // the folder above it gets another name it is still that folder, and nothing
 // tries to delete it again.
-func TestByItem_AFolderKeptHereIsKeptWhereItsParentGoes(t *testing.T) {
+func TestSteps_AFolderKeptHereIsKeptWhereItsParentGoes(t *testing.T) {
 	t.Parallel()
 
 	remote := newEvidenceRemote()
@@ -109,7 +109,7 @@ func TestByItem_AFolderKeptHereIsKeptWhereItsParentGoes(t *testing.T) {
 //
 // What becomes of an item moved on both sides, or here onto a name that
 // something else got on OneDrive, is a choice the user may wonder about.
-func TestByItem_AMoveHereThatGivesWayIsSaid(t *testing.T) {
+func TestSteps_AMoveHereThatGivesWayIsSaid(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {

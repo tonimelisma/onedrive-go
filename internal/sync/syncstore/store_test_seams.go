@@ -20,7 +20,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-// The store's test seams: what the tests of the engine, the planner and the
+// The store's test seams: what the tests of the engine, the decision and the
 // observers reach in a store they built. A ...ForTest function is used only by
 // tests and the sync test-helper packages (devtool's test-conventions check).
 

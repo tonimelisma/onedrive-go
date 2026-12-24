@@ -13,7 +13,6 @@ type keptSeeds struct {
 }
 
 // engineKeptSeeds holds every engine model seed kept as a regression test.
-// The planner model's are in planner_model_test.go.
 //
 // A course that runs through names differing in case only is another one where
 // the filesystem folds case, and one that passes on macOS can fail on Linux: a

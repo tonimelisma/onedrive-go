@@ -221,7 +221,7 @@ func (rt *watchRuntime) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObserv
 		return
 	}
 
-	replans := rt.remoteBatchHasPlannerVisibleEffects(batch)
+	replans := rt.remoteBatchNeedsReplan(batch)
 	if replans {
 		rt.resources.dirtyBuf.MarkDirty()
 	}
@@ -254,24 +254,24 @@ func (rt *watchRuntime) logRemoteBatchApplied(batch *syncobserve.RemoteObservati
 	}
 }
 
-func (rt *watchRuntime) remoteBatchHasPlannerVisibleEffects(batch *syncobserve.RemoteObservationBatch) bool {
+func (rt *watchRuntime) remoteBatchNeedsReplan(batch *syncobserve.RemoteObservationBatch) bool {
 	if len(batch.Changes) == 0 {
 		return false
 	}
 
-	return remoteChangesHavePlannerVisibleEffects(rt.cfg.contentFilter, batch.Changes)
+	return remoteChangesNeedReplan(rt.cfg.contentFilter, batch.Changes)
 }
 
-func remoteChangesHavePlannerVisibleEffects(filter syncdomain.ContentFilterConfig, changes []syncobserve.RemoteChange) bool {
+func remoteChangesNeedReplan(filter syncdomain.ContentFilterConfig, changes []syncobserve.RemoteChange) bool {
 	for i := range changes {
-		if remoteChangeHasPlannerVisibleEffect(filter, &changes[i]) {
+		if remoteChangeNeedsReplan(filter, &changes[i]) {
 			return true
 		}
 	}
 	return false
 }
 
-func remoteChangeHasPlannerVisibleEffect(filter syncdomain.ContentFilterConfig, change *syncobserve.RemoteChange) bool {
+func remoteChangeNeedsReplan(filter syncdomain.ContentFilterConfig, change *syncobserve.RemoteChange) bool {
 	visibility := syncdomain.NewContentFilter(filter)
 	if visibility.Visible(change.Path, change.ItemType) {
 		return true

@@ -82,7 +82,7 @@ func TestHandleCreate_MovedChangedFileRowIsNotHeldBackByHashing(t *testing.T) {
 	ev := rows[0]
 	assert.Equal(t, "new.txt", ev.Path)
 	assert.Empty(t, ev.Hash, "the moved file's row goes out before its content is read")
-	assert.True(t, ev.LocalHasIdentity, "identity lets the planner pair the move")
+	assert.True(t, ev.LocalHasIdentity, "identity lets the decision pair the move")
 	assert.Equal(t, info.ModTime().UnixNano(), ev.Mtime)
 	assert.Zero(t, hashCalls.Load(), "no synchronous read on the create path")
 	require.Contains(t, obs.writeChurn, "new.txt")

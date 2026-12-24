@@ -138,7 +138,7 @@ func TestHandleRemoteObservationBatch_FilteredPrimaryWatchDoesNotMarkDirty(t *te
 }
 
 // Validates: R-2.4.2
-func TestRemoteChangeHasPlannerVisibleEffect_TransitionMatrix(t *testing.T) {
+func TestRemoteChangeNeedsReplan_TransitionMatrix(t *testing.T) {
 	t.Parallel()
 
 	filter := syncdomain.ContentFilterConfig{IgnoredDirs: []string{"hidden"}}
@@ -189,7 +189,7 @@ func TestRemoteChangeHasPlannerVisibleEffect_TransitionMatrix(t *testing.T) {
 			t.Parallel()
 
 			change := syncobserve.RemoteChange{Path: tt.path, OldPath: tt.old, ItemType: syncdomain.ItemTypeFile}
-			assert.Equal(t, tt.want, remoteChangeHasPlannerVisibleEffect(filter, &change))
+			assert.Equal(t, tt.want, remoteChangeNeedsReplan(filter, &change))
 		})
 	}
 }

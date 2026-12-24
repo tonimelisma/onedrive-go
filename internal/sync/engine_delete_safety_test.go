@@ -55,7 +55,7 @@ func readHeldDeletes(t *testing.T, eng *testEngine) []syncstore.HeldDeleteRow {
 }
 
 // Validates: R-6.2.5, R-6.4.2
-func TestPlanner_MassRemoteDeleteIsHeldForConfirmation(t *testing.T) {
+func TestDeleteSafety_MassRemoteDeleteIsHeldForConfirmation(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 100)
@@ -103,7 +103,7 @@ func TestPlanner_MassRemoteDeleteIsHeldForConfirmation(t *testing.T) {
 }
 
 // Validates: R-6.2.5, R-6.4.2
-func TestPlanner_MassLocalDeleteAfterAnomalousFullRefreshIsHeld(t *testing.T) {
+func TestDeleteSafety_MassLocalDeleteAfterAnomalousFullRefreshIsHeld(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 3)
@@ -135,7 +135,7 @@ func TestPlanner_MassLocalDeleteAfterAnomalousFullRefreshIsHeld(t *testing.T) {
 }
 
 // Validates: R-6.2.5, R-6.4.2
-func TestPlanner_DeleteGuardBelowThresholdProceeds(t *testing.T) {
+func TestDeleteSafety_DeleteGuardBelowThresholdProceeds(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 100)
@@ -154,7 +154,7 @@ func TestPlanner_DeleteGuardBelowThresholdProceeds(t *testing.T) {
 }
 
 // Validates: R-6.2.5, R-6.4.2
-func TestPlanner_DeleteGuardIgnoresMoves(t *testing.T) {
+func TestDeleteSafety_DeleteGuardIgnoresMoves(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 100)
@@ -172,7 +172,7 @@ func TestPlanner_DeleteGuardIgnoresMoves(t *testing.T) {
 }
 
 // Validates: R-6.2.5, R-6.4.2
-func TestPlanner_EmptiedLocalSideHoldsEvenFewDeletes(t *testing.T) {
+func TestDeleteSafety_EmptiedLocalSideHoldsEvenFewDeletes(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 3)

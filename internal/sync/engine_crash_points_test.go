@@ -272,7 +272,7 @@ func (c *crashCapture) reopen(t *testing.T) *syncHarness {
 	return &syncHarness{eng: eng, remote: c.remoteCopy, syncRoot: syncRoot, placeholdersWithoutIntent: placeholders}
 }
 
-// rebindSyncRoot is syncstore.RebindSyncRoot, for a store by item too.
+// rebindSyncRoot is syncstore.RebindSyncRoot.
 func rebindSyncRoot(t *testing.T, dbPath string) {
 	t.Helper()
 

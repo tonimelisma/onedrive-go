@@ -500,7 +500,7 @@ func (c *itemConverter) ClassifyItem(item *graph.Item, inflight map[string]infli
 	}
 
 	// Malformed delta items without a stable ID cannot be materialized safely.
-	// Emitting them would create buffer/planner entries the rest of the
+	// Emitting them would create entries the rest of the
 	// pipeline cannot reconcile back to durable remote state.
 	if item.ID == "" {
 		c.Logger.Debug("skipping remote item with empty id",

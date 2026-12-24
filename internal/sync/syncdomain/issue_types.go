@@ -66,7 +66,7 @@ const (
 	IssueLocalNameTooLong     IssueType = "local_name_too_long"
 	IssueLocalReadOnly        IssueType = "local_read_only"
 	// IssueDeletesHeld marks deletes the delete-safety hold kept for
-	// confirmation (planner_delete_safety.go).
+	// confirmation (syncdecide).
 	IssueDeletesHeld IssueType = "deletes_held"
 	// IssueLocalUnsyncableReplacement marks a synced path whose item is now
 	// something sync cannot represent: replaced by a symlink or special file,

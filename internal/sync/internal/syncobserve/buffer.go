@@ -1,6 +1,6 @@
 // The debounced dirty scheduler of the mounted content-root runtime: it turns
 // local and remote observations into "refresh/replan now" signals. It does not
-// buffer planner semantics or preserve event history.
+// buffer what a decision makes of them or preserve event history.
 
 package syncobserve
 

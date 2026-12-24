@@ -98,7 +98,7 @@ import (
 // waits in virtual time, and the model's dispatch shuffle permutes a
 // canonical order of each frontier. What stays outside the seed is the real
 // filesystem: the kernel reuses a deleted file's inode for a new file, which
-// the planner then reads as carrying the deleted file's content (an ordering
+// the decision then reads as carrying the deleted file's content (an ordering
 // edge that comes and goes), and the scan reads the kernel's timestamps. So
 // a seed usually replays its run, which TestModel_ChaosSameSeedReplaysIdentically
 // holds over twenty runs of each seed the chaos tests use; the first entry
@@ -810,7 +810,7 @@ func (r *modelRun) takeConcurrentEdits() []syncfixture.ModelEdit {
 // create whose own answer was lost and a session that timed out once the
 // empty item existed. The run asserts that the seed still draws both, so a
 // change that renumbers what a seed does cannot quietly drop them. It is the
-// first seed that draws both whether the engine plans by path or by item.
+// first seed that draws both.
 const chaosRaceSeed = 81
 
 // The draws are those of a byte-exact volume, as Linux's are: the model's

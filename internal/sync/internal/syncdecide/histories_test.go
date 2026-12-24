@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -17,43 +16,32 @@ const historySeeds = 5
 
 // Validates: R-2.3.1, R-2.17.1, R-2.17.6, R-2.17.10, R-2.17.13
 //
-// Every past planner bug, played with the decision alone in several step
-// orders. Content is never lost and the syncs settle; the end is the one the
-// fix promised or, for the histories syncfixture.SyncHistoryEndsByItem names, the one a general
-// rule of this design gives.
-func TestHistories_EndAsPromisedOrByAListedChoice(t *testing.T) {
+// Every past sync bug, played with the decision alone in several step orders.
+// Content is never lost, the syncs settle, and the end is the one the history
+// states.
+func TestHistories_EndAsTheyState(t *testing.T) {
 	t.Parallel()
 
-	otherwise := syncfixture.SyncHistoryEndsByItem()
-	used := map[string]bool{}
 	histories := syncfixture.SyncHistories()
 	for i := range histories {
 		h := &histories[i]
-		end := syncfixture.SyncHistoryEnd{Want: h.Want, Same: h.Same}
-		if other, listed := otherwise[h.Name]; listed {
-			used[h.Name] = true
-			require.NotEmpty(t, other.Choice)
-			end = other
-		}
 		t.Run(h.Name, func(t *testing.T) {
 			t.Parallel()
 
 			for seed := range int64(historySeeds) {
-				playHistory(t, h, seed, &end)
+				playHistory(t, h, seed)
 			}
 		})
 	}
-	assert.Len(t, used, len(otherwise), "every listed choice is some history's")
 }
 
-func playHistory(t *testing.T, h *syncfixture.SyncHistory, seed int64, end *syncfixture.SyncHistoryEnd) {
+func playHistory(t *testing.T, h *syncfixture.SyncHistory, seed int64) {
 	t.Helper()
 
 	p := newPlay(t, seed, h.Start)
 	p.w.noBirthTimes = slices.Contains(h.Needs, "no-birth-times")
 	for i, step := range h.Steps {
 		switch {
-		case step == end.Moot:
 		case i+1 < len(h.Steps) && strings.HasPrefix(h.Steps[i+1], "unrecorded: ") && strings.HasPrefix(step, "here: "):
 			p.whileSyncing(step)
 		default:
@@ -67,11 +55,11 @@ func playHistory(t *testing.T, h *syncfixture.SyncHistory, seed int64, end *sync
 
 		return
 	}
-	want := end.Want
+	want := h.Want
 	if want == "" {
 		want = entriesOf(there) // the history names contents alone
 	}
-	p.requireEnd(want, end.Same)
+	p.requireEnd(want, h.Same)
 	for _, content := range h.Keep {
 		require.Contains(t, slicesOf(there), content)
 	}

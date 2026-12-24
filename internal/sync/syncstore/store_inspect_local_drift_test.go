@@ -15,7 +15,7 @@ import (
 // because it counted only remote drift.
 //
 // Validates: R-2.10.50
-func TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest(t *testing.T) {
+func TestReadDriveStatusSnapshot_LocalDriftUsesTheDecisionsContentTest(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -60,7 +60,7 @@ func TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest(t *testing.T) 
 	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	// edited.txt, gone.txt and new.txt: the folder's mtime and same.txt's
-	// mtime are not changes when the planner would not act on them.
+	// mtime are not changes when the decision would not act on them.
 	assert.Equal(t, 3, snapshot.LocalDriftItems)
 
 	// Once everything is uploaded and local_state matches, nothing drifts.

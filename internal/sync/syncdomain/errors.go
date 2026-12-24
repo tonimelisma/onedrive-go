@@ -14,7 +14,7 @@ import (
 // ---------------------------------------------------------------------------
 
 // ErrActionPreconditionChanged is returned when executor-time revalidation
-// proves the planner's item-level preconditions no longer hold.
+// proves an action's preconditions no longer hold.
 var ErrActionPreconditionChanged = errors.New("file changed while it was being synced")
 
 // ---------------------------------------------------------------------------

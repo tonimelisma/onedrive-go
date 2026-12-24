@@ -198,7 +198,7 @@ type socketIOWakeSourceRunner interface {
 //   - Workers exit only via ctx.Done(); the watch runtime owns settle/draintime
 //     instead of relying on every action to complete
 //   - Retrier and trials are handled by the watch control flow itself
-//   - DirtyBuffer, not buffered planner input, decides when snapshots are refreshed
+//   - DirtyBuffer, not buffered events, decides when snapshots are refreshed
 //     and the current actionable set is rebuilt.
 func (rt *watchRuntime) initWatchInfra(
 	ctx context.Context,
@@ -459,7 +459,6 @@ func (rt *watchRuntime) buildWatchLocalObserver(
 		Batches:            localBatches,
 		SafetyScanInterval: syncobserve.LocalWatchHealthySafetyScanInterval,
 		StartupSafetyScan:  true,
-		DebugEvents:        rt.deps.emit,
 	}), nil
 }
 

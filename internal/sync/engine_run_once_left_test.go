@@ -198,7 +198,7 @@ func TestRunOnce_FollowUpWorkTheRunEndsOnIsLeftForTheNextSync(t *testing.T) {
 		limit    int
 		wantLeft bool
 	}{
-		// One pass by item finishes the swap.
+		// One pass finishes the swap.
 		{name: "stopped at the pass bound", limit: 1, wantLeft: false},
 		{name: "finished in its own passes", wantLeft: false},
 	} {

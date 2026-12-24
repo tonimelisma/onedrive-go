@@ -488,7 +488,7 @@ The console prints:
   run too: a mount the feed told nothing of summarizes as nothing done, never
   from the planner's counts
   (`TestSyncConsole_SummaryDoesNotPromiseARetryOfWorkTheRunFinished`,
-  `TestSyncConsole_SummaryWithNoActivityDoesNotUsePlannerCounts`,
+  `TestSyncConsole_SummaryWithNoActivityDoesNotUsePlannedCounts`,
   `TestSyncConsole_ADryRunCountsTheActionsItListed`).
   The tally is display only. What the drive left (R-6.6.28) is the report's
   `Report.LeftWork` (`internal/sync`), the one source of the text line, the

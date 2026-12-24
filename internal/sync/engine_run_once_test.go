@@ -386,7 +386,7 @@ func TestRunOnce_PersistsLocalSnapshotAndConverges(t *testing.T) {
 
 	localRows, err := eng.baseline.ListLocalState(t.Context())
 	require.NoError(t, err)
-	// By item a step records what it left here, so a download is known too.
+	// A step records what it left here, so a download is known too.
 	require.Len(t, localRows, 2)
 	assert.Equal(t, "local.txt", localRows[0].Path)
 	assert.NotEmpty(t, localRows[0].Hash)
@@ -1148,7 +1148,7 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 
 	// Seed a baseline entry that matches the delta response exactly.
-	// The planner will see no diff, so reconciliation emits an empty action plan.
+	// The decision has nothing to do, so the plan is empty.
 	mock := &syncfixture.EngineMockClient{
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
 			return syncfixture.DeltaPageWithItems([]graph.Item{

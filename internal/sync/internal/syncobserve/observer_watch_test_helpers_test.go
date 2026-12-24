@@ -20,9 +20,6 @@ type watchObserverTestOptions struct {
 	AfterFunc             func(time.Duration, func()) syncdomain.SyncTimer
 	AfterSafetyScan       func()
 	TickCh                <-chan time.Time
-	// DebugEvents is the observer's debug event sink, the one the watch
-	// runtime installs (a DebugEventRecorder's record in tests).
-	DebugEvents func(syncdomain.EngineDebugEvent)
 }
 
 func newWatchTestObserver(t *testing.T, watcher FsWatcher, opts watchObserverTestOptions) *LocalObserver {
@@ -62,7 +59,6 @@ func newWatchTestObserver(t *testing.T, watcher FsWatcher, opts watchObserverTes
 	if opts.TickCh != nil {
 		clock.tickCh = opts.TickCh
 	}
-	obs.debugEvents = opts.DebugEvents
 
 	return obs
 }

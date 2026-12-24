@@ -53,13 +53,10 @@ type recreatedFolderMoveCase struct {
 // docs is moved into its own former child, before one sync, here or on
 // OneDrive: docs moved to tmp, a new docs made, tmp/sub moved into it and tmp
 // moved to docs/sub/docs2. No order of plain moves exists: the new docs takes
-// docs's path only once docs has left it, and docs lands below sub, which
-// lands in the new docs. Both moves waited for each other's decision and were
-// deferred on every pass. docs now moves aside first, carrying sub, and the
-// next pass makes the new docs and moves sub into it and docs below sub. One
-// sync finishes it: both sides hold the tree made, docs and sub are still the
-// items they were, nothing is uploaded or downloaded again, and no plan drops
-// an action as a dependency cycle.
+// docs's path only once docs has left it, and docs lands below sub, which lands
+// in the new docs. docs moves aside first. One sync finishes it: both sides
+// hold the tree made, docs and sub are still the items they were, and nothing
+// is uploaded or downloaded again.
 func TestRunOnce_FolderMovedIntoItsOwnFormerChildConverges(t *testing.T) {
 	t.Parallel()
 
@@ -106,15 +103,9 @@ func TestRunOnce_FolderMovedIntoItsOwnFormerChildConverges(t *testing.T) {
 //
 // docs is moved to archive, a new docs made, archive/sub/inner.txt moved into
 // it and the emptied archive/sub removed, all before one sync, here or on
-// OneDrive. Made here, SQLite deletes sub online at docs/sub: the delete
-// waits for inner.txt to leave it, docs's move for the delete below its
-// source, inner.txt's move for the new docs and the new docs for docs's move,
-// a cycle the planner dropped on every pass, so nothing moved on OneDrive and
-// every sync left work. The delete now waits a pass: docs's move carries sub
-// with inner.txt in it, and the next pass moves inner.txt and then deletes
-// sub. One sync finishes it on either side: both hold the tree made, inner.txt
-// is still the item it was, nothing is uploaded again, and no content is lost
-// to OneDrive's recycle bin.
+// OneDrive. One sync finishes it on either side: both hold the tree made,
+// inner.txt is still the item it was, nothing is uploaded again, and no content
+// is lost to OneDrive's recycle bin.
 func TestRunOnce_FileMovedOutOfASubfolderIntoTheRemadeFolderWithTheSubfolderRemovedConverges(t *testing.T) {
 	t.Parallel()
 
@@ -297,10 +288,7 @@ func runMoveThroughRecreatedFolder(t *testing.T, tc *recreatedFolderMoveCase) {
 // replaced notes.txt with a folder of that name and moved archive into it.
 // OneDrive's nesting is kept (R-2.17.6): docs leaves archive here, and the new
 // folder is made in docs where docs sits here at first, archive/docs/notes.txt.
-// Its baseline row follows docs out of archive. Left at
-// archive/docs/notes.txt, it put the folder below archive in the baseline, so
-// archive's move into it read as a move into archive's own subtree and waited
-// on every pass. The moves finish with nothing moved on OneDrive.
+// The moves finish with nothing moved on OneDrive.
 func TestRunOnce_AFolderMadeInAFolderMovingBackFollowsIt(t *testing.T) {
 	t.Parallel()
 
@@ -333,14 +321,11 @@ func TestRunOnce_AFolderMadeInAFolderMovingBackFollowsIt(t *testing.T) {
 
 // Validates: R-2.17.6
 //
-// docs moved into archive here, while OneDrive made archive/docs, moved
-// archive into docs and made docs/new.txt. OneDrive's nesting is kept
-// (R-2.17.6): docs leaves archive here, archive moves into docs, and OneDrive's
-// new folder and file are made in them. new.txt lands in docs where docs sits
-// here at first, before it leaves archive; read as a file of the new folder
-// OneDrive made at that path, it waited for that folder, the folder for docs
-// to leave, and docs's move for new.txt: a cycle dropped on every pass. One
-// sync converges with nothing moved on OneDrive and no cycle.
+// docs moved into archive here, while OneDrive made archive/docs, moved archive
+// into docs and made docs/new.txt. OneDrive's nesting is kept (R-2.17.6): docs
+// leaves archive here, archive moves into docs, and OneDrive's new folder and
+// file are made in them. One sync converges with nothing moved on OneDrive and
+// no cycle.
 func TestRunOnce_AFileOneDriveMadeInAFolderMovingBackLandsInIt(t *testing.T) {
 	t.Parallel()
 
@@ -373,10 +358,7 @@ func TestRunOnce_AFileOneDriveMadeInAFolderMovingBackLandsInIt(t *testing.T) {
 // Validates: R-2.17.6
 //
 // The file b moved here into the folder p, a new folder b was made at its old
-// path, and p moved into it. On OneDrive the file still holds the path the new
-// folder needs, and the folder it goes to moves only once that folder is
-// there: each waited for the other on every pass, while the new folder's own
-// files were refused for want of it. The file steps aside on OneDrive first.
+// path, and p moved into it. The file steps aside on OneDrive first.
 func TestRunOnce_AFileMovedIntoAFolderThatMovedIntoTheNewFolderAtItsPathConverges(t *testing.T) {
 	t.Parallel()
 
@@ -495,12 +477,9 @@ type nestingRotationCase struct {
 //
 // On OneDrive docs is moved into archive and archive then to docs, or
 // docs/a.txt into archive and archive onto docs/a.txt, or notes.txt into docs
-// and docs onto notes.txt, before one sync. Here the entry still holds the
-// path the folder's move lands on and was held for good with the folder's
-// move. One sync moves the entry into the folder at the folder's path here
-// and then the folder: both sides end with the same tree, nothing is moved
-// back on OneDrive, uploaded or downloaded again, and no plan drops an
-// action as a dependency cycle.
+// and docs onto notes.txt, before one sync. One sync converges: both sides end
+// with the same tree, and nothing is moved back on OneDrive, uploaded or
+// downloaded again.
 func TestRunOnce_ARotationThroughNestingMadeOnOneDriveConverges(t *testing.T) {
 	t.Parallel()
 
@@ -556,15 +535,12 @@ func runNestingRotationMadeOnOneDrive(t *testing.T, tc *nestingRotationCase) {
 // Validates: R-2.17.6, R-2.17.1
 //
 // docs is moved into archive here while OneDrive moves archive into docs and
-// notes.txt onto the path archive left: a rotation through nesting split
-// across the two sides. OneDrive's moves are kept and this computer's undone
-// (R-2.17.6), so here docs leaves archive first, archive then moves into
-// docs, and notes.txt onto archive's old path, all in one plan. Without it, the
-// move of docs out of archive would wait for the move onto archive's path, the
-// path's own move for archive to leave, and archive's move for docs: a cycle
-// dropped on every pass. One sync converges: both sides end
-// with OneDrive's tree, nothing moved on OneDrive, uploaded or downloaded
-// again, and no plan drops a cycle.
+// notes.txt onto the path archive left: a rotation through nesting split across
+// the two sides. OneDrive's moves are kept and this computer's undone
+// (R-2.17.6), so here docs leaves archive first, archive then moves into docs,
+// and notes.txt onto archive's old path, all in one plan. One sync converges:
+// both sides end with OneDrive's tree, with nothing moved on OneDrive, uploaded
+// or downloaded again.
 func TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesKeepsOneDrivesNesting(t *testing.T) {
 	t.Parallel()
 
@@ -600,11 +576,9 @@ func TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesKeepsOneDrivesNesting
 // An earlier sync parked d/c.md at d/c.swap-1.md for a swap on OneDrive, and
 // OneDrive has since put that file at c.md, moved the file at c.md into d as
 // d/c.md and moved d into e. Here the parked file leaves d for c.md, the file
-// at c.md moves into d at d's path here, and d's move carries it into e, all
-// in one plan. Without it, the file at c.md would wait for d's move, d for the parked
-// file to leave, and the parked file for c.md: a cycle dropped on every pass
-// (chaos seeds 189 and 232). One sync converges with nothing moved on
-// OneDrive, uploaded or downloaded.
+// at c.md moves into d at d's path here, and d's move carries it into e, all in
+// one plan. One sync converges with nothing moved on OneDrive, uploaded or
+// downloaded.
 func TestRunOnce_AParkedFileLeavesItsFolderBeforeTheFolderMovesOnOneDrive(t *testing.T) {
 	t.Parallel()
 
@@ -637,16 +611,11 @@ func TestRunOnce_AParkedFileLeavesItsFolderBeforeTheFolderMovesOnOneDrive(t *tes
 
 // Validates: R-2.17.6, R-2.17.2
 //
-// Here x moved into Q as Q/renamed-x, with a file written into it, a new x
-// was made and Q moved into it, while OneDrive moved Q into the old x.
-// OneDrive's move wins, so the old x goes back onto x, which the new folder
-// holds while holding the old x's source too. The new folder is renamed to
-// a conflict copy and kept; the next pass moves the old x and Q out of it
-// into place and uploads the new file into the old x. Without it, the old x
-// would wait for good and every pass would fail the create of the new file,
-// whose parent the baseline does not have (chaos seed 275). One sync converges:
-// every file once, at OneDrive's place, and the conflict copy, empty now,
-// on both sides.
+// Here x moved into Q as Q/renamed-x, with a file written into it, a new x was
+// made and Q moved into it, while OneDrive moved Q into the old x. OneDrive's
+// move wins, so the old x goes back onto x, which the new folder holds while
+// holding the old x's source too. The new folder, with nothing left in it,
+// gives way. One sync converges, with every file once, at OneDrive's place.
 func TestRunOnce_AFolderMovedBackOutOfANewFolderAtItsPathKeepsTheNewFolderAsAConflictCopy(t *testing.T) {
 	t.Parallel()
 
@@ -687,13 +656,10 @@ func TestRunOnce_AFolderMovedBackOutOfANewFolderAtItsPathKeepsTheNewFolderAsACon
 // Validates: R-2.17.9, R-2.17.2
 //
 // OneDrive deleted the folder archive, which held a synced file, and moved
-// notes.txt onto its path. The folder is unchanged here, so the plan deletes
-// it here too, and the move of notes.txt onto archive waits for that delete
-// and then runs here. Without it, a folder at a move's destination would make the move
-// wait, while notes.txt was downloaded at archive and its copy here uploaded
-// again: the file twice on both sides. One sync converges with notes.txt
-// once, at archive, the folder's file in the recycle bin as OneDrive left it,
-// and nothing uploaded or downloaded.
+// notes.txt onto its path. The folder is unchanged here, so it is deleted here
+// too, and then notes.txt moves onto its path. One sync converges with
+// notes.txt once, at archive, the folder's file in the recycle bin as OneDrive
+// left it, and nothing uploaded or downloaded.
 func TestRunOnce_AFileMovedOnOneDriveOntoAFolderItDeletedReplacesTheFolderHere(t *testing.T) {
 	t.Parallel()
 
@@ -723,14 +689,9 @@ func TestRunOnce_AFileMovedOnOneDriveOntoAFolderItDeletedReplacesTheFolderHere(t
 
 // Validates: R-2.17.9, R-2.17.2
 //
-// OneDrive deleted the folder archive, which held a synced file, and moved
-// the folder notes onto its path. SQLite reconciles archive as one folder
-// replaced by another, so the plan deletes the old folder here (it is as
-// synced) and the move of notes waits for that delete, and the delete of
-// archive/old.txt stays at archive here, where the file is, rather than
-// going into notes. Without it, the delete would be addressed at notes/old.txt and
-// the move would wait for good. One sync converges with notes at archive,
-// nothing uploaded or downloaded.
+// OneDrive deleted the folder archive, which held a synced file, and moved the
+// folder notes onto its path. One sync converges with notes at archive, nothing
+// uploaded or downloaded.
 func TestRunOnce_AFolderMovedOnOneDriveOntoAFolderItDeletedReplacesTheFolderHere(t *testing.T) {
 	t.Parallel()
 
@@ -762,14 +723,10 @@ func TestRunOnce_AFolderMovedOnOneDriveOntoAFolderItDeletedReplacesTheFolderHere
 // Validates: R-2.17.9, R-2.17.6
 //
 // The folder docs was renamed docs2 here, carrying a.txt, while OneDrive
-// deleted the folder archive and moved docs/a.txt onto its path. The row of
-// a.txt is a local move, which names no OneDrive target, so the item ID
-// places a.txt at archive on OneDrive: the moves compose, OneDrive's place
-// wins, archive is deleted here and a.txt moved onto it, and docs is renamed
-// docs2 on OneDrive. Without it, a.txt would have no OneDrive position: it would be
-// downloaded at archive while its copy in docs2 went back to OneDrive as a
-// new file. One sync converges with a.txt once on each side, nothing
-// uploaded or downloaded.
+// deleted the folder archive and moved docs/a.txt onto its path. OneDrive's
+// place wins: archive is deleted here and a.txt moved onto it, and docs is
+// renamed docs2 on OneDrive. One sync converges with a.txt once on each side,
+// nothing uploaded or downloaded.
 func TestRunOnce_AFileOfAFolderRenamedHereMovedOnOneDriveOntoAFolderItDeletedEndsOnce(t *testing.T) {
 	t.Parallel()
 
@@ -803,14 +760,10 @@ func TestRunOnce_AFileOfAFolderRenamedHereMovedOnOneDriveOntoAFolderItDeletedEnd
 // Validates: R-2.17.6
 //
 // Here the folder docs was renamed shared, while OneDrive renamed the folder
-// archive to shared and moved docs/a.txt onto archive's old path. The two
-// shared folders merge as one made on both sides, so SQLite never read
-// archive's move, and a.txt, which OneDrive moved onto a path another synced
-// item had, read as a new file there: it was downloaded at archive while its
-// copy here went up again at shared/a.txt. The item ID places it at archive
-// on OneDrive, so its moves compose: OneDrive's place wins and a.txt moves
-// there here. One sync converges with a.txt once, nothing uploaded or
-// downloaded.
+// archive to shared and moved docs/a.txt onto archive's old path. The item ID
+// places it at archive on OneDrive, so its moves compose: OneDrive's place wins
+// and a.txt moves there here. One sync converges with a.txt once, nothing
+// uploaded or downloaded.
 func TestRunOnce_AFileOneDriveMovedOntoAPathItsFolderLeftWhileTheFolderMergedHereEndsOnce(t *testing.T) {
 	t.Parallel()
 
@@ -842,16 +795,13 @@ func TestRunOnce_AFileOneDriveMovedOntoAPathItsFolderLeftWhileTheFolderMergedHer
 
 // Validates: R-2.17.6, R-2.17.1
 //
-// Here the folder archive was moved into docs, and docs then renamed to
-// archive (a rotation through nesting), while OneDrive moved docs/a.txt into
-// archive. SQLite pairs a local move only onto a path no synced item had, so
-// it read docs as gone, deleted it on OneDrive, and a.txt, which this
-// computer carried along in docs, went up again as a new file beside
-// OneDrive's copy. The folder's identity places docs at archive here, and
-// the rotation is replayed on OneDrive: archive moves into docs at the path
-// docs has there, docs's move to archive then carries it, and a.txt moves
-// here into archive/archive, where OneDrive keeps it. One sync converges
-// with a.txt once, nothing uploaded or downloaded.
+// Here the folder archive was moved into docs, and docs then renamed to archive
+// (a rotation through nesting), while OneDrive moved docs/a.txt into archive.
+// The folder's identity places docs at archive here, and the rotation is
+// replayed on OneDrive: archive moves into docs at the path docs has there,
+// docs's move to archive then carries it, and a.txt moves here into
+// archive/archive, where OneDrive keeps it. One sync converges with a.txt once,
+// nothing uploaded or downloaded.
 func TestRunOnce_AFolderRotatedThroughNestingHereIsRotatedOnOneDrive(t *testing.T) {
 	t.Parallel()
 
@@ -886,15 +836,10 @@ func TestRunOnce_AFolderRotatedThroughNestingHereIsRotatedOnOneDrive(t *testing.
 
 // Validates: R-2.17.6, R-2.17.8
 //
-// Here the folder archive was deleted and notes.txt moved onto its path,
-// while OneDrive renamed notes.txt to final.txt. SQLite pairs a local move
-// only onto a path no synced item had, so it read notes.txt at archive as
-// new content and final.txt as a new file on OneDrive; the file's identity
-// places it at archive here, so its moves compose: OneDrive's name wins,
-// notes.txt is moved to final.txt here, and archive is deleted on OneDrive.
-// Without it, final.txt would be downloaded and archive uploaded as a new file:
-// the content twice on both sides. One sync converges with the file once,
-// nothing uploaded or downloaded.
+// Here the folder archive was deleted and notes.txt moved onto its path, while
+// OneDrive renamed notes.txt to final.txt. One sync converges with the file
+// once, nothing uploaded or downloaded. OneDrive's name wins: notes.txt is
+// moved to final.txt here, and archive is deleted on OneDrive.
 func TestRunOnce_AFileMovedHereOntoAFolderDeletedHereAndRenamedOnOneDriveEndsOnce(t *testing.T) {
 	t.Parallel()
 
@@ -925,14 +870,12 @@ func TestRunOnce_AFileMovedHereOntoAFolderDeletedHereAndRenamedOnOneDriveEndsOnc
 
 // Validates: R-2.17.9, R-2.17.10
 //
-// OneDrive deleted the folder archive and moved notes.txt onto its path,
-// while a new file was saved in archive here. The folder holds more than was
-// synced, so it is renamed to a conflict copy with everything in it, the
-// move of notes.txt lands at archive here, and the conflict copy goes to
-// OneDrive as a new folder. Without it, notes.txt would be downloaded at archive
-// while its copy here went back to OneDrive as a new file: the file twice on
-// both sides. One sync converges with notes.txt once, at archive, and the
-// new file kept in the conflict copy on both sides.
+// OneDrive deleted the folder archive and moved notes.txt onto its path, while
+// a new file was saved in archive here. The folder holds more than was synced,
+// so it is renamed to a conflict copy with everything in it, the move of
+// notes.txt lands at archive here, and the conflict copy goes to OneDrive as a
+// new folder. One sync converges with notes.txt once, at archive, and the new
+// file kept in the conflict copy on both sides.
 func TestRunOnce_AFolderWrittenIntoHereThatOneDriveReplacedByAMovedFileIsKeptAsAConflictCopy(t *testing.T) {
 	t.Parallel()
 
@@ -966,7 +909,7 @@ func TestRunOnce_AFolderWrittenIntoHereThatOneDriveReplacedByAMovedFileIsKeptAsA
 		}
 	}
 	assert.Empty(t, copies, "notes.txt is once on each side")
-	// By item the folder comes back with only what OneDrive never had.
+	// The folder comes back with only what OneDrive never had.
 	assert.Len(t, tree, 3, "notes.txt and the conflict copy with its files: %v", tree)
 	assert.Contains(t, slices.Collect(maps.Values(tree)), "new\n", "the new file is kept")
 	assert.Equal(t, "archive", remote.pathOf("item-notes"), "notes.txt is the item OneDrive moved")
@@ -977,19 +920,12 @@ func TestRunOnce_AFolderWrittenIntoHereThatOneDriveReplacedByAMovedFileIsKeptAsA
 
 // Validates: R-2.17.6, R-2.1.7
 //
-// Three folders moved into each other's new folders here: H moved aside,
-// Y/f moved into a new Y/f/a/f, Y moved into a new folder H as H/Y, and the
-// old H into H/Y/f/a/H, while OneDrive kept all three. Y's move on OneDrive
-// lands in the new H, at the path OneDrive still gives the old H, whose own
-// target lies below Y: the old H moves aside on OneDrive first, the new H is
-// made there and Y moved into it, and later passes do the same for f below
-// Y and then move f and the old H into the new f/a. Without it, Y's move would wait
-// while the old H held the path and the old H wait for Y, so every sync
-// would leave the moves for the next one (or move Y into the old H on
-// OneDrive). One sync converges: both sides hold the tree made here, each
-// folder is the item that was moved there, so nothing was moved into or made
-// inside an old folder on OneDrive, and nothing is uploaded or downloaded
-// again.
+// Three folders moved into each other's new folders here: H moved aside, Y/f
+// moved into a new Y/f/a/f, Y moved into a new folder H as H/Y, and the old H
+// into H/Y/f/a/H, while OneDrive kept all three. One sync converges: both sides
+// hold the tree made here, each folder is the item that was moved there, so
+// nothing was moved into or made inside an old folder on OneDrive, and nothing
+// is uploaded or downloaded again.
 func TestRunOnce_ThreeFoldersMovedIntoEachOthersNewFoldersConverge(t *testing.T) {
 	t.Parallel()
 
@@ -1030,13 +966,11 @@ func TestRunOnce_ThreeFoldersMovedIntoEachOthersNewFoldersConverge(t *testing.T)
 
 // Validates: R-2.17.6, R-2.1.7
 //
-// f is moved into a new folder at its own path on each side: here into
-// f/a/f, on OneDrive into f/b/f. OneDrive's place wins (R-2.17.6), so f moves
-// to f/b/f here, and the new f made here and the one made on OneDrive are
-// one folder by path: the create of the one made here adopts OneDrive's,
-// f/a is made on OneDrive and f/b here. Planned without OneDrive's view of the path, which
-// OneDrive's new f holds, that create would be superseded on every pass by the
-// worker's freshness check, and f's move, waiting for f/b, would never come. One sync converges: both sides hold both new folders
+// f is moved into a new folder at its own path on each side: here into f/a/f,
+// on OneDrive into f/b/f. OneDrive's place wins (R-2.17.6), so f moves to f/b/f
+// here, and the new f made here and the one made on OneDrive are one folder by
+// path: the create of the one made here adopts OneDrive's, f/a is made on
+// OneDrive and f/b here. One sync converges: both sides hold both new folders
 // and f inside f/b, nothing is moved on OneDrive, and nothing is uploaded or
 // downloaded again.
 func TestRunOnce_AFolderMovedIntoDifferentNewFoldersAtItsOwnPathOnEachSideConverges(t *testing.T) {
@@ -1073,13 +1007,11 @@ func TestRunOnce_AFolderMovedIntoDifferentNewFoldersAtItsOwnPathOnEachSideConver
 
 // Validates: R-2.17.6, R-2.17.9
 //
-// notes.txt is moved into docs here and renamed g.txt on OneDrive, while a
-// new g.txt is made here: two different files given one name, one on each
-// side. OneDrive's name wins for the moved file, and the new file is kept
-// under a conflict name and uploaded: both sides end with the same tree,
-// each content exactly once, and the moved file is still the item OneDrive
-// renamed. Without it, the moved file would be downloaded at g.txt beside its copy in
-// docs, and every later sync would plan the same again.
+// notes.txt is moved into docs here and renamed g.txt on OneDrive, while a new
+// g.txt is made here: two different files given one name, one on each side.
+// OneDrive's name wins for the moved file, and the new file is kept under a
+// conflict name and uploaded: both sides end with the same tree, each content
+// exactly once, and the moved file is still the item OneDrive renamed.
 func TestRunOnce_AFileMadeHereUnderTheNameOneDriveGaveAMovedFileIsKeptAsAConflictCopy(t *testing.T) {
 	t.Parallel()
 
@@ -1129,15 +1061,10 @@ type folderMadeHereCase struct {
 //
 // On OneDrive docs is moved away and its a.txt moved to the path docs left,
 // into a new docs made there or onto that path itself, while on this computer
-// a.txt was moved into a new folder docs/new before the sync. One sync
-// finishes it, and no move is superseded: both sides end with the same tree,
-// a.txt once, where OneDrive put it, and docs/new inside the folder it was
-// made in, made on OneDrive; nothing is moved, deleted, uploaded or
-// downloaded again, and no plan drops an action as a dependency cycle. The
-// into case holds that the moves converge, with or without the wait that
-// orders a.txt's move after docs's; the onto case holds that wait too
-// (TestComposeMoves_FileMovedOnOneDriveOutOfAFolderMadeHereWaitsForItsFolder):
-// without it, every pass drops a cycle.
+// a.txt was moved into a new folder docs/new before the sync. One sync finishes
+// it: both sides end with the same tree, a.txt once, where OneDrive put it, and
+// docs/new inside the folder it was made in; nothing is moved, deleted,
+// uploaded or downloaded again.
 func TestRunOnce_FileMovedOnOneDriveOutOfAFolderMadeHereConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1257,11 +1184,10 @@ type vacatedPathCase struct {
 // Validates: R-2.17.6, R-2.17.1
 //
 // docs/sub is renamed docs/sub2, docs is moved to archive, and
-// archive/sub2/inner.txt is moved onto the path docs left, on this computer
-// or on OneDrive, before one sync. inner.txt must leave docs before its new
-// place, the path docs itself holds, is free, so by path alone each of the
-// two moves waits for the other. One sync finishes it on either side (assertOneSyncLeavesTree), each move made here
-// is one move on OneDrive, and inner.txt is moved, not downloaded again.
+// archive/sub2/inner.txt is moved onto the path docs left, on this computer or
+// on OneDrive, before one sync. One sync finishes it on either side
+// (assertOneSyncLeavesTree), each move made here is one move on OneDrive, and
+// inner.txt is moved, not downloaded again.
 func TestRunOnce_FileMovedOutOfARenamedSubfolderOntoTheMovedFoldersPathConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1300,12 +1226,10 @@ func TestRunOnce_FileMovedOutOfARenamedSubfolderOntoTheMovedFoldersPathConverges
 // Validates: R-2.17.6, R-2.17.1
 //
 // On OneDrive docs/sub is renamed docs/sub2, docs is moved to archive, photos
-// is moved onto the path docs left, and archive/sub2/inner.txt is moved into
-// it as docs/inner.txt, before one sync. By path alone the moves wait for one
-// another in a circle: docs for inner.txt to leave it, inner.txt for photos
-// to be at docs, and photos for docs to leave its path. One sync finishes it
-// (assertOneSyncLeavesTree), nothing is
-// downloaded again, and OneDrive receives no move.
+// is moved onto the path docs left, and archive/sub2/inner.txt is moved into it
+// as docs/inner.txt, before one sync. One sync finishes it
+// (assertOneSyncLeavesTree), nothing is downloaded again, and OneDrive receives
+// no move.
 func TestRunOnce_FileMovedOutOfARenamedSubfolderIntoAFolderMovedOntoTheMovedFoldersPathConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1327,13 +1251,10 @@ func TestRunOnce_FileMovedOutOfARenamedSubfolderIntoAFolderMovedOntoTheMovedFold
 
 // Validates: R-2.17.6, R-2.17.1
 //
-// docs is moved to archive, a new docs is made, archive/sub is moved out of
-// the moved folder to photos/sub, and photos/sub/inner.txt is moved into the
-// new docs, on this computer or on OneDrive, before one sync. By path alone
-// the work waits in a circle: sub for inner.txt to leave it, inner.txt for
-// the new docs, the new docs for the old one to leave its path, and the old
-// docs for sub to leave it. One sync finishes it on
-// either side (assertOneSyncLeavesTree), each move made here is one move on
+// docs is moved to archive, a new docs is made, archive/sub is moved out of the
+// moved folder to photos/sub, and photos/sub/inner.txt is moved into the new
+// docs, on this computer or on OneDrive, before one sync. One sync finishes it
+// on either side (assertOneSyncLeavesTree), each move made here is one move on
 // OneDrive, and inner.txt is moved, not uploaded or downloaded again.
 func TestRunOnce_FileMovedOutOfASubfolderThatLeftTheMovedFolderIntoTheRemadeFolderConverges(t *testing.T) {
 	t.Parallel()
@@ -1430,14 +1351,9 @@ func TestRunOnce_FolderMovedOnOneDriveIntoAFolderMadeWhereAFileLeftConverges(t *
 // Validates: R-2.17.6, R-2.17.1
 //
 // On OneDrive x is moved to x2, folders x and x/sub are made at the path it
-// left, and folder f is moved into x/sub, before one sync. On this computer
-// the new x is made only once x has left (SQLite plans no create at a path
-// the baseline still gives x), so f's move waits for the next pass rather
-// than run after x's and find no x/sub. The new x/sub is made in the first
-// pass inside the old x, whose move waits for the work below it, so x carries
-// it to x2/sub and the next pass moves it to x/sub. One sync finishes it with
-// no action superseded (assertChainOfNewFoldersConverges): both sides hold
-// the tree OneDrive has, and nothing is moved or uploaded on OneDrive.
+// left, and folder f is moved into x/sub, before one sync. One sync finishes it
+// (assertChainOfNewFoldersConverges): both sides hold the tree OneDrive has,
+// and nothing is moved or uploaded on OneDrive.
 func TestRunOnce_FolderMovedOnOneDriveIntoAChainOfNewFoldersConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1449,12 +1365,9 @@ func TestRunOnce_FolderMovedOnOneDriveIntoAChainOfNewFoldersConverges(t *testing
 // Validates: R-2.17.6, R-2.17.1
 //
 // On OneDrive x is moved deeper, to zz/a/x2, folders x and x/sub are made at
-// the path it left, and folder f is moved into x/sub, before one sync. On
-// this computer f, decided before x, moves into the x/sub made inside the old
-// x, and x waits for that move; x then moves, carrying x/sub and f, and the
-// next pass moves x/sub, with f in it, to the new x. One sync finishes it with
-// no action superseded (assertChainOfNewFoldersConverges): both sides hold
-// the tree OneDrive has, and nothing is moved or uploaded on OneDrive.
+// the path it left, and folder f is moved into x/sub, before one sync. One sync
+// finishes it (assertChainOfNewFoldersConverges): both sides hold the tree
+// OneDrive has, and nothing is moved or uploaded on OneDrive.
 func TestRunOnce_FolderMovedOnOneDriveIntoNewFoldersWhereAFolderMovedDeeperLeftConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1488,15 +1401,11 @@ func assertChainOfNewFoldersConverges(t *testing.T, remote *moveScenarioRemote, 
 
 // Validates: R-2.17.6, R-2.17.1
 //
-// Here x is renamed x2, a new x is made and f is moved into it, while X2,
-// which OneDrive takes for the same name as x2, is made on OneDrive. The
-// rename collides with X2, so x stays where OneDrive has it and waits, its
-// way back held by the new x; f's move, which would land in the old x on
-// OneDrive, waits with it: the sync moves and makes nothing on OneDrive. Once
-// X2 is gone, one sync finishes it with no action superseded: both sides hold
-// the tree made here, x and f are each moved once on OneDrive and the new x
-// is made there, and no plan drops an action as a dependency cycle.
-func TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileOneDriveKeepsTheOldFolderThere(t *testing.T) {
+// Here x is renamed x2, a new x is made and f is moved into it, while an empty
+// X2, the same name to OneDrive, is made there. X2 gives way, and one sync
+// finishes it: both sides hold the tree made here, x and f are each moved once
+// on OneDrive and the new x is made there.
+func TestRunOnce_MoveIntoAFolderMadeHereConvergesWithAnEmptyFolderAtTheNewName(t *testing.T) {
 	t.Parallel()
 
 	remote := newFolderPairScenarioRemote(t)
@@ -1504,7 +1413,7 @@ func TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileOneDriveKeepsTheOldFolderThere
 	moveFIntoANewXHere(t, syncRoot)
 	inTheWay := remote.emptyFolderInTheWay(t, "X2")
 
-	assertHeldUntilTheCollisionClears(t, eng, remote, syncRoot, logs, &collisionHold{
+	assertMovedPastTheFolderInTheWay(t, eng, remote, syncRoot, logs, &collisionHold{
 		inTheWay: inTheWay,
 		want:     map[string]string{"x2": "/", "x2/keep.txt": "keep\n", "x": "/", "x/f": "/", "x/f/c.txt": "c\n"},
 		moves:    []string{"item-x->x2", "item-f->f"},
@@ -1514,14 +1423,10 @@ func TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileOneDriveKeepsTheOldFolderThere
 
 // Validates: R-2.17.6, R-2.17.1
 //
-// Here x is renamed x2, a new x is made and f is moved into it, while a
-// folder named exactly x2 is made on OneDrive, before one sync. The two x2
-// are one path, and the sync makes them one folder: keep.txt, which x held,
-// moves into the x2 OneDrive made, and x stays where OneDrive has it, holding
-// f. One sync finishes it with no action superseded: both sides hold the same
-// tree, x is still the item at x on OneDrive, and keep.txt and f are each
-// moved once there. By item the empty x2 OneDrive made gives way, and x moves
-// there as it did here.
+// Here x is renamed x2, a new x is made and f is moved into it, while a folder
+// named exactly x2 is made on OneDrive, before one sync. The empty x2 OneDrive
+// made gives way, and x moves there as it did here: one sync finishes it, with
+// the same tree on both sides.
 func TestRunOnce_MoveIntoAFolderMadeHereWhileOneDriveMakesTheRenamedPathConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1544,19 +1449,11 @@ func TestRunOnce_MoveIntoAFolderMadeHereWhileOneDriveMakesTheRenamedPathConverge
 // Validates: R-2.17.6, R-2.17.1
 //
 // Here x is renamed x2, a new x is made and the folder f is moved into it,
-// while X2, which OneDrive takes for x2's name, and a file g.txt in f are made
-// on OneDrive. f's move waits for x's, and so does g.txt's download, rebased
-// to where f sits here: the plan holds every write rebased through a folder
-// whose OneDrive move waits, and does not tell this one, a new file under a
-// free name, from those the hold is for, such as a download that applies a
-// move OneDrive made into the folder
-// (TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce).
-// This test pins the wait, which is the hold's cost, and its end: while X2
-// lasts, the sync moves and makes nothing on OneDrive and g.txt waits there.
-// Once X2 is gone, one sync finishes it: both sides hold the tree made here
-// with g.txt in f, and f and g.txt are the items they were. The download may
-// be superseded once, as a download below a folder that the same pass moves
-// on OneDrive is without any collision, and is planned again in that sync.
+// while an empty X2, which gives way, and a file g.txt in f are made on
+// OneDrive. One sync finishes it: both sides hold the tree made here with g.txt
+// in f, and f and g.txt are the items they were. The download may be superseded
+// once, as a download below a folder that the same sync moves on OneDrive is,
+// and is planned again in that sync.
 func TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMoves(t *testing.T) {
 	t.Parallel()
 
@@ -1566,15 +1463,8 @@ func TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMov
 	inTheWay := remote.emptyFolderInTheWay(t, "X2")
 	remote.addFile(t, "item-g", "item-f", "g.txt", "g\n")
 
-	inTheWay.whileItWaits(t, func() {
-		report := runScenarioPass(t, eng)
-		assert.Zero(t, report.Superseded)
-		assert.Empty(t, remote.moves)
-		assert.Empty(t, remote.folderCreates)
-		assert.NotContains(t, harnessLocalTree(t, syncRoot), "x/f/g.txt", "g.txt waits with f's move")
-	})
 	runs, superseded := runScenarioUntilDone(t, eng)
-	assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
+	assert.Equal(t, 1, runs, "one sync finishes it")
 	assert.LessOrEqual(t, superseded, 1, "at most the download, planned again")
 	want := map[string]string{
 		"x2": "/", "x2/keep.txt": "keep\n", "x": "/", "x/f": "/", "x/f/c.txt": "c\n", "x/f/g.txt": "g\n",
@@ -1593,15 +1483,10 @@ func TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMov
 // Validates: R-2.17.6, R-2.17.1
 //
 // Here x is renamed x2, a new x is made, the file pf.txt is moved out of the
-// folder P into it and P too, while X2, which OneDrive takes for x2's name, is
-// made on OneDrive, pf.txt is deleted there and z.txt is moved into P under
-// pf.txt's name. P's move waits for x's, and so does z.txt's move here into
-// x/P: the download OneDrive's move would otherwise be applied as waits with
-// it. Run, it wrote a second copy of z.txt into x/P while z.txt stayed here,
-// and z.txt went back to OneDrive as a new file. While X2 lasts, z.txt stays
-// where it is here. Once X2 is gone, one sync finishes it with no action
-// superseded: both sides hold the tree made here with z.txt's content once,
-// at x/P/pf.txt, the item OneDrive moved.
+// folder P into it and P too, while an empty X2, which gives way, is made on
+// OneDrive, pf.txt is deleted there and z.txt is moved into P under pf.txt's
+// name. One sync finishes it: both sides hold the tree made here with z.txt's
+// content once, at x/P/pf.txt, the item OneDrive moved.
 func TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce(t *testing.T) {
 	t.Parallel()
 
@@ -1619,15 +1504,8 @@ func TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce(t 
 	remote.deleteAt(t, "P/pf.txt")
 	remote.moveAt(t, "z.txt", "P/pf.txt")
 
-	inTheWay.whileItWaits(t, func() {
-		report := runScenarioPass(t, eng)
-		assert.Zero(t, report.Superseded)
-		here := harnessLocalTree(t, syncRoot)
-		assert.Equal(t, "z\n", here["z.txt"], "z.txt stays here while its move waits")
-		assert.NotContains(t, here, "x/P/pf.txt", "no second copy of z.txt")
-	})
 	runs, superseded := runScenarioUntilDone(t, eng)
-	assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
+	assert.Equal(t, 1, runs, "one sync finishes it")
 	assert.Zero(t, superseded)
 	want := map[string]string{
 		"x2": "/", "x2/keep.txt": "keep\n", "f": "/", "f/c.txt": "c\n",
@@ -1679,20 +1557,16 @@ func TestRunOnce_MoveIntoAFolderMadeHereAfterARenameOntoADeletedFileConverges(t 
 		moves:   []string{"item-x->x2", "item-f->f"},
 		creates: []string{"x"},
 	})
-	assert.Equal(t, "x2", remote.pathOf("item-x"), "the planner lets x stay; by item it moves as the user moved it")
+	assert.Equal(t, "x2", remote.pathOf("item-x"), "it moves as the user moved it")
 }
 
 // Validates: R-2.17.6, R-2.17.1
 //
 // Here the synced file a/x is deleted, x is moved into a in its place, a is
-// renamed b, a new x is made and f is moved into it, before one sync. On
-// OneDrive x's move to b/x, which is a/x until a's move runs, waits for the
-// file the plan deletes there, so x stays at x on OneDrive this pass, and f's
-// move into the new x, decided while x waits, is taken back when x is
-// deferred: run, it would land in the old x and be carried to b/x/f. One sync
-// finishes it with no action superseded: both sides hold the tree made here,
-// the file is deleted and the new x made on OneDrive, and a, x and f are each
-// moved once there, f straight into the new x.
+// renamed b, a new x is made and f is moved into it, before one sync. One sync
+// finishes it: both sides hold the tree made here, the file is deleted and the
+// new x made on OneDrive, and a, x and f are each moved once there, f straight
+// into the new x.
 func TestRunOnce_MoveIntoAFolderMadeHereWhileTheOldFolderWaitsForADeleteConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1718,9 +1592,9 @@ func TestRunOnce_MoveIntoAFolderMadeHereWhileTheOldFolderWaitsForADeleteConverge
 	assert.Equal(t, "b/x", remote.pathOf("item-x"), "x is still the item it was")
 }
 
-// heldMoveOutOfADeletedFolderCase is a folder P deleted here after f, which
-// it held, was moved into a new x, while a rename made here collides with an
-// entry made on OneDrive, so f's move waits.
+// heldMoveOutOfADeletedFolderCase is a folder P deleted here after f, which it
+// held, was moved into a new x, while a rename made here meets an empty folder
+// of that name made on OneDrive.
 type heldMoveOutOfADeletedFolderCase struct {
 	name string
 	// setup adds to OneDrive what the steps need beside P.
@@ -1737,16 +1611,11 @@ type heldMoveOutOfADeletedFolderCase struct {
 // Validates: R-2.17.2, R-2.17.6
 //
 // Here f, which the folder P holds, is moved into a new x and P is deleted,
-// while f's move waits: x is renamed x2 and the rename collides with X2, made
-// on OneDrive, or x is moved into a new y whose rename collides with Y2, which
-// takes f's move back. On OneDrive P still holds f, so P's delete waits with
-// f's move, and so does the delete of every folder above f: run, it deleted f
-// with P, and once the collision was gone f was made and its content uploaded
-// again as new items. The sync deletes, moves and makes nothing on OneDrive.
-// Once the collision is gone, one sync finishes it with no action superseded:
-// both sides hold the tree made here, f is moved once on OneDrive and is
-// still the item it was, P is deleted after it, and nothing reaches the
-// recycle bin.
+// while x is renamed x2, a name an empty X2 made on OneDrive takes, or x is
+// moved into a new y whose renamed old folder meets an empty Y2. The empty
+// folder gives way and P goes only once f has left it: one sync finishes it,
+// both sides hold the tree made here, f is moved once on OneDrive and is still
+// the item it was, and nothing reaches the recycle bin.
 func TestRunOnce_AFolderDeletedHereStaysOnOneDriveWhileAMoveOutOfItWaits(t *testing.T) {
 	t.Parallel()
 
@@ -1823,22 +1692,16 @@ func moveFOutOfPIntoANewX(t *testing.T, local func(string) string, source string
 
 // Validates: R-2.17.6
 //
-// Here the file f, which the folder P holds, is moved into a new x while x's
-// rename to x2 collides with X2, made on OneDrive, so f's move here waits;
-// meanwhile OneDrive moves f out of P into X2, and:
-//   - P is deleted here: its delete runs, and the store removes only P's row,
-//     so the next pass still knows f;
-//   - OneDrive moves z onto P/f, f's synced path: z's move here waits for
-//     f's, as its commit would record z's row at that path and take f's,
-//     and the next pass, no longer knowing f, downloaded it into X2 and
-//     uploaded it again from x;
-//   - z is moved onto P/f here while OneDrive moves it into x: its download
-//     into x, where x sits here, waits with its move, as it wrote a second
-//     copy of z beside the one here.
+// Here the file f, which the folder P holds, is moved into a new x and x
+// renamed x2, while an empty X2 is made on OneDrive and f moved out of P into
+// it there, and:
+//   - P is deleted here;
+//   - OneDrive moves z onto P/f, f's synced path;
+//   - z is moved onto P/f here while OneDrive moves it into x.
 //
-// While the collision lasts nothing is uploaded. Once X2 is renamed away,
-// the syncs finish with each file once on each side, where OneDrive put it,
-// still the item it was, and nothing uploaded.
+// Nothing is uploaded, and the syncs finish with each file once on each side,
+// where OneDrive put it, still the item it was. Where X2 holds f, the two
+// names clash and the x2 made here gets a conflict name.
 func TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied(t *testing.T) {
 	t.Parallel()
 
@@ -1910,14 +1773,12 @@ func TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied(t *testing
 
 			want := map[string]string{"x": "/", "x2": "/", "x2/keep.txt": "keep\n"}
 			deletes := tc.deletes
-			if _, holdsF := remote.tree()["X2/f"]; inTheWay.givesWay && !holdsF {
+			if _, holdsF := remote.tree()["X2/f"]; !holdsF {
 				// Nothing was in X2, so x2 has the name already.
 				deletes = append([]string{inTheWay.id}, deletes...)
 			} else {
-				if inTheWay.givesWay {
-					// x2 and X2 are one name on OneDrive, and each side made one.
-					want = map[string]string{"x": "/", "x2.conflict": "/", "x2.conflict/keep.txt": "keep\n"}
-				}
+				// x2 and X2 are one name on OneDrive, and each side made one.
+				want = map[string]string{"x": "/", "x2.conflict": "/", "x2.conflict/keep.txt": "keep\n"}
 				remote.moveAt(t, "X2", "r1")
 				want["r1"] = "/"
 			}
@@ -1944,14 +1805,13 @@ func TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied(t *testing
 
 // Validates: R-2.17.13
 //
-// Here x is renamed x2, a new x is made and f is moved into it out of P,
-// which is left empty, while OneDrive deletes x and moves P onto its path.
-// The new x here and P, which OneDrive moved there, are one folder by path:
-// the new x takes P's item and the empty P here is deleted; x2, the synced x
-// renamed here that OneDrive deleted, is kept, as a move is over a delete,
-// and made again on OneDrive. One sync finishes it, with nothing moved or
-// uploaded on OneDrive, and P and f still the items they were. Without it, P's
-// move here would wait for good for the new x to leave the path.
+// Here x is renamed x2, a new x is made and f is moved into it out of P, which
+// is left empty, while OneDrive deletes x and moves P onto its path. The new x
+// here and P, which OneDrive moved there, are one folder by path: the new x
+// takes P's item and the empty P here is deleted; x2, the synced x renamed here
+// that OneDrive deleted, is kept, as a move is over a delete, and made again on
+// OneDrive. One sync finishes it, with nothing moved or uploaded on OneDrive,
+// and P and f still the items they were.
 func TestRunOnce_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath(t *testing.T) {
 	t.Parallel()
 
@@ -2043,14 +1903,11 @@ func TestRunOnce_WhatOneDriveAddedToAMergedFolderLandsInTheNewFolderHere(t *test
 
 // Validates: R-2.17.10, R-2.17.6
 //
-// Here x is renamed x2, a new x is made and f is moved into it, while X2,
-// which OneDrive takes for x2's name, is made on OneDrive, so x's move
-// waits; a file g is made in the new x here and one in the old x on
-// OneDrive. The two are in different folders: OneDrive's g is downloaded
-// into x2, where the old x sits here, and nothing is renamed to a conflict
-// copy. The copy, rebased to x2/g with the download, found nothing to keep
-// the first sync and renamed the downloaded g every sync after. Once X2 is
-// gone, the syncs finish with both files on both sides and no conflict copy.
+// Here x is renamed x2, a new x is made and f is moved into it, while an empty
+// X2, which gives way, is made on OneDrive; a file g is made in the new x here
+// and one in the old x on OneDrive. The two are in different folders:
+// OneDrive's g is downloaded into x2, where the old x sits here, and nothing is
+// renamed to a conflict copy.
 func TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutAConflictCopy(t *testing.T) {
 	t.Parallel()
 
@@ -2058,7 +1915,7 @@ func TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutACon
 	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
 	moveFIntoANewXHere(t, syncRoot)
 	syncfixture.WriteLocalFile(t, syncRoot, "x/g", "here\n")
-	inTheWay := remote.emptyFolderInTheWay(t, "X2")
+	remote.emptyFolderInTheWay(t, "X2")
 	remote.addFile(t, "item-g", "item-x", "g", "online\n")
 
 	for range 2 {
@@ -2071,7 +1928,6 @@ func TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutACon
 		}
 	}
 
-	inTheWay.clear(t)
 	_, superseded := runScenarioUntilDone(t, eng)
 	assert.Zero(t, superseded)
 	want := map[string]string{
@@ -2085,13 +1941,10 @@ func TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutACon
 	requireScenarioQuietPlan(t, eng)
 }
 
-// runHeldMoveOutOfADeletedFolder syncs once while OneDrive holds
-// tc.collision and asserts that nothing is deleted, moved or made there and
-// that f stays in P. It then deletes the collision and asserts that one sync
-// finishes it with no action superseded, both sides holding tc.want, exactly
+// runHeldMoveOutOfADeletedFolder makes tc.collision on OneDrive and asserts
+// that one sync finishes the case, both sides holding tc.want, exactly
 // tc.moves, tc.creates and tc.deletes sent to OneDrive, f still the item it
-// was, nothing uploaded or recycled, no plan dropping an action as a
-// dependency cycle, and a quiet next plan.
+// was, nothing uploaded or recycled, and a quiet next plan.
 func runHeldMoveOutOfADeletedFolder(t *testing.T, tc *heldMoveOutOfADeletedFolderCase) {
 	t.Helper()
 
@@ -2102,21 +1955,11 @@ func runHeldMoveOutOfADeletedFolder(t *testing.T, tc *heldMoveOutOfADeletedFolde
 		tc.setup(t, remote)
 	}
 	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
-	heldAt := remote.pathOf("item-f")
 	tc.steps(t, scenarioLocalPath(syncRoot))
 	inTheWay := remote.emptyFolderInTheWay(t, tc.collision)
 
-	inTheWay.whileItWaits(t, func() {
-		report := runScenarioPass(t, eng)
-		assert.Zero(t, report.Superseded)
-		assert.Empty(t, remote.deletes, "P is not deleted on OneDrive while it holds f")
-		assert.Empty(t, remote.retainedContents(), "nothing reaches the recycle bin")
-		assert.Equal(t, heldAt, remote.pathOf("item-f"), "f stays where OneDrive has it")
-		assert.Empty(t, remote.moves)
-		assert.Empty(t, remote.folderCreates)
-	})
 	runs, superseded := runScenarioUntilDone(t, eng)
-	assert.Equal(t, 1, runs, "one sync finishes it once %s is gone", tc.collision)
+	assert.Equal(t, 1, runs, "one sync finishes it")
 	assert.Zero(t, superseded)
 	assert.Equal(t, tc.want, remote.tree(), "OneDrive")
 	assert.Equal(t, tc.want, harnessLocalTree(t, syncRoot), "this computer")
@@ -2133,12 +1976,9 @@ func runHeldMoveOutOfADeletedFolder(t *testing.T, tc *heldMoveOutOfADeletedFolde
 // Validates: R-2.17.2, R-2.17.6
 //
 // On OneDrive x is renamed x2, a new x is made, f is moved out of the folder P
-// into it and P is deleted, before one sync. On this computer f's move into
-// the new x waits for the next pass, which sees x moved away and the new x
-// made, so P, which still holds f here, waits with it: run, its delete failed
-// on every pass of the sync, as the folder is not empty. One sync finishes it
-// with no action superseded or failed: both sides hold OneDrive's tree, f is
-// moved here and not downloaded again, and nothing is sent to OneDrive.
+// into it and P is deleted, before one sync. One sync finishes it: both sides
+// hold OneDrive's tree, f is moved here and not downloaded again, and nothing
+// is sent to OneDrive.
 func TestRunOnce_AFolderDeletedOnOneDriveStaysHereWhileAMoveOutOfItWaits(t *testing.T) {
 	t.Parallel()
 
@@ -2171,20 +2011,12 @@ func TestRunOnce_AFolderDeletedOnOneDriveStaysHereWhileAMoveOutOfItWaits(t *test
 //
 // Here the folder A is renamed B, the file a1.txt in it is edited and new.txt
 // made, and f, which B/P holds, is moved into a new x while B/P is deleted; x
-// is renamed x2 and the rename collides with X2, made on OneDrive, so f's
-// move waits and so does P's delete. SQLite plans the edited a1.txt as a
-// delete of A/a1.txt, which runs before A's rename, and an upload of
-// B/a1.txt after it. The rename carries P, and f, along, so it does not wait
-// with P's delete: every sync while the collision lasts leaves A renamed B on
-// OneDrive with the edited a1.txt and new.txt in it and f still in P. Held
-// with P's delete, the rename and both uploads waited for as long as the
-// collision lasted, while the delete of a1.txt ran, so OneDrive held no
-// a1.txt at all. Once X2 is gone, one sync finishes it with no action
-// superseded: both sides hold the tree made here, f is moved once and is
-// still the item it was, P is deleted after it, and only a1.txt's old version
-// reaches the recycle bin. The filesystem records no birth times, which is
-// what makes the edited a1.txt new content (R-2.17.1): with a birth time it
-// is the item, its edit uploaded to it, and nothing of it is deleted.
+// is renamed x2 while OneDrive makes an empty X2, which gives way. One sync
+// finishes it: both sides hold the tree made here, f is moved once and is still
+// the item it was, and only a1.txt's old version reaches the recycle bin. The
+// filesystem records no birth times, which is what makes the edited a1.txt new
+// content (R-2.17.1): with a birth time it is the item, its edit uploaded to
+// it, and nothing of it is deleted.
 func TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDeletedInItWaits(t *testing.T) {
 	t.Parallel()
 
@@ -2202,21 +2034,8 @@ func TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDele
 	require.NoError(t, os.Remove(local("B/P")))
 	inTheWay := remote.emptyFolderInTheWay(t, "X2")
 
-	inTheWay.whileItWaits(t, func() {
-		for sync := 1; sync <= 2; sync++ {
-			report := runScenarioPass(t, eng)
-			assert.Zero(t, report.Superseded, "sync %d", sync)
-			assert.Equal(t, "B", remote.pathOf("item-A"), "sync %d renames A on OneDrive", sync)
-			tree := remote.tree()
-			assert.Equal(t, "a1 edited\n", tree["B/a1.txt"], "sync %d leaves the edited a1.txt on OneDrive", sync)
-			assert.Equal(t, "new\n", tree["B/new.txt"], "sync %d", sync)
-			assert.Equal(t, "B/P/f", remote.pathOf("item-f"), "sync %d keeps f in P on OneDrive", sync)
-			assert.Equal(t, []string{"item-a1"}, remote.deletes, "sync %d deletes only a1.txt's old copy", sync)
-			assert.Equal(t, []string{"a1\n"}, remote.recycled, "sync %d recycles only a1.txt's old copy", sync)
-		}
-	})
 	runs, superseded := runScenarioUntilDone(t, eng)
-	assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
+	assert.Equal(t, 1, runs, "one sync finishes it")
 	assert.Zero(t, superseded)
 	want := map[string]string{
 		"B": "/", "B/a1.txt": "a1 edited\n", "B/new.txt": "new\n",
@@ -2240,11 +2059,8 @@ func TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDele
 
 // Validates: R-2.17.2, R-2.17.6
 //
-// The same on OneDrive before one sync: A renamed B, B/a1.txt edited, x
-// renamed x2, a new x made, B/P/f moved into it and B/P deleted. On this
-// computer f's move into the new x waits a pass, and so does the delete of P,
-// which holds f here, but A's rename here carries P and f along and does not
-// wait with it. One sync finishes it with no action superseded or failed:
+// The same on OneDrive before one sync: A renamed B, B/a1.txt edited, x renamed
+// x2, a new x made, B/P/f moved into it and B/P deleted. One sync finishes it:
 // both sides hold OneDrive's tree, only the edited a1.txt is downloaded, and
 // nothing is sent to OneDrive.
 func TestRunOnce_AFolderRenamedOnOneDriveIsRenamedHereWhileAMoveOutOfAFolderDeletedInItWaits(t *testing.T) {
@@ -2284,14 +2100,11 @@ func TestRunOnce_AFolderRenamedOnOneDriveIsRenamedHereWhileAMoveOutOfAFolderDele
 // Validates: R-2.17.2, R-2.17.6
 //
 // Here the file K is replaced by a folder K, f is moved out of the folder P
-// into it and P is deleted, while K is edited on OneDrive. The plan keeps both
-// K: the folder made here is renamed to a conflict copy, and the work below K
-// waits for the next pass, f's move into it included, so P, which still holds
-// f on OneDrive, waits with it: run, P's delete took f into the recycle bin
-// and f and its file were made again as new items. One sync finishes it with
-// no action superseded: f is moved once into the conflict copy and is still
-// the item it was, P is deleted after it, OneDrive keeps its edited K with
-// its old version in its history, and nothing reaches the recycle bin.
+// into it and P is deleted, while K is edited on OneDrive. Both K are kept: the
+// folder made here is renamed to a conflict copy. One sync finishes it: f is
+// moved once into the conflict copy and is still the item it was, P is deleted
+// after it, OneDrive keeps its edited K with its old version in its history,
+// and nothing reaches the recycle bin.
 func TestRunOnce_AFolderDeletedHereStaysOnOneDriveWhileAMoveOutOfItWaitsBelowAKeptConflict(t *testing.T) {
 	t.Parallel()
 
@@ -2331,18 +2144,12 @@ func TestRunOnce_AFolderDeletedHereStaysOnOneDriveWhileAMoveOutOfItWaitsBelowAKe
 
 // Validates: R-2.17.2, R-2.17.6
 //
-// Here f, which the folder P holds, is moved into a new x whose rename
-// collides with X2, made on OneDrive, so f's move waits, and the file z.txt is
-// renamed onto a path that OneDrive keeps for f until f's move runs: P itself,
-// once P is deleted here, or f's own old path in P. SQLite cannot pair the
-// rename while OneDrive holds another item at that path, so it plans an upload
-// there and z.txt's delete on OneDrive, and the upload waits with f's move. The
-// delete waits with the upload: run, it left OneDrive without z.txt's content
-// for as long as the collision lasted. While it lasts, the sync deletes,
-// moves, makes and uploads nothing on OneDrive, and z.txt is still there. Once
-// the collision is gone, one sync finishes it with no action superseded: both
-// sides hold the tree made here, and f is moved once on OneDrive and is still
-// the item it was.
+// Here f, which the folder P holds, is moved into a new x, x is renamed x2
+// while OneDrive makes an empty X2, and the file z.txt is renamed onto a path
+// that OneDrive keeps for f until f's move runs: P itself, once P is deleted
+// here, or f's own old path in P. No sync leaves OneDrive without z.txt's
+// content, and one finishes it: both sides hold the tree made here, and f is
+// moved once on OneDrive and is still the item it was.
 func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveUntilItsUploadRuns(t *testing.T) {
 	t.Parallel()
 
@@ -2355,17 +2162,8 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveUntil
 			tc.makeChangesHere(t, scenarioLocalPath(syncRoot))
 			inTheWay := remote.emptyFolderInTheWay(t, "X2")
 
-			inTheWay.whileItWaits(t, func() {
-				report := runScenarioPass(t, eng)
-				assert.Zero(t, report.Superseded)
-				assert.Equal(t, "z.txt", remote.pathOf("item-z"), "z.txt stays on OneDrive while its upload waits")
-				assert.Empty(t, remote.deletes)
-				assert.Empty(t, remote.moves)
-				assert.Empty(t, remote.folderCreates)
-				assert.Zero(t, remote.uploads)
-			})
 			runs, superseded := runScenarioUntilDone(t, eng)
-			assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
+			assert.Equal(t, 1, runs, "one sync finishes it")
 			assert.Zero(t, superseded)
 			want := tc.wantTree()
 			assert.Equal(t, want, remote.tree(), "OneDrive")
@@ -2385,14 +2183,10 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveUntil
 
 // Validates: R-2.17.2, R-2.17.6
 //
-// The same two renames of z.txt, with X2 gone and OneDrive refusing, once,
-// the create of the new x in the sync that plans f's move into it and the
-// upload at the path f leaves. The move waits for the create, the upload for
-// the move, and z.txt's delete for the upload, which carries its content, so
-// none of them runs while the create fails: run before the upload, the
-// delete left OneDrive with no copy of z.txt's content after that sync. After
-// every sync z.txt's content is on OneDrive, and once the refused create's
-// retry is due the syncs finish with both sides holding the tree made here.
+// The same two renames of z.txt, with OneDrive refusing, once, the create of
+// the new x that f moves into. After every sync z.txt's content is on OneDrive,
+// and once the refused create's retry is due the syncs finish with both sides
+// holding the tree made here.
 func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveWhileACreateBeforeItsUploadFails(t *testing.T) {
 	t.Parallel()
 
@@ -2408,11 +2202,7 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveWhile
 			installManualClockForTestEngine(eng, clock)
 			runScenarioPass(t, eng)
 			tc.makeChangesHere(t, scenarioLocalPath(syncRoot))
-			inTheWay := remote.emptyFolderInTheWay(t, "X2")
-			inTheWay.whileItWaits(t, func() {
-				runScenarioPass(t, eng)
-				assertOneDriveHolds(t, remote, "z\n", "while the collision lasts")
-			})
+			remote.emptyFolderInTheWay(t, "X2")
 			dropping := countDeletesDropping(remote, "z\n")
 			var creates atomic.Int32
 			remote.mu.Lock()
@@ -2448,14 +2238,9 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveWhile
 // Validates: R-2.17.2, R-2.17.6
 //
 // Here the file f in P is deleted and z.txt renamed onto its path, while
-// OneDrive renames P to q or moves it into x. SQLite cannot pair the rename,
-// as OneDrive keeps f at that path, so it plans an upload there, which goes
-// to where OneDrive has P, and z.txt's delete on OneDrive. The upload would
-// land on f, which OneDrive keeps until f's delete runs, so it waits a pass,
-// and z.txt's delete waits with it: run in the first pass, it left OneDrive
-// without z.txt's content until the second. No delete the sync sends leaves
-// OneDrive without z.txt's content, and one sync finishes it: both sides hold
-// P where OneDrive put it, with z.txt's content at f.
+// OneDrive renames P to q or moves it into x. No delete the sync sends leaves
+// OneDrive without z.txt's content, and one sync finishes it: both sides hold P
+// where OneDrive put it, with z.txt's content at f.
 func TestRunOnce_AFileRenamedHereOntoADeletedFileInAFolderMovedOnOneDriveStaysThereUntilItsUploadRuns(t *testing.T) {
 	t.Parallel()
 
@@ -2491,17 +2276,12 @@ func TestRunOnce_AFileRenamedHereOntoADeletedFileInAFolderMovedOnOneDriveStaysTh
 
 // Validates: R-2.17.6, R-2.17.1
 //
-// An item is moved into a new folder made at its own path, before one sync:
-// the file g.txt into a new folder g.txt, or the folder f, with c.txt in it,
-// into a new folder f, each here or on OneDrive. The side that has the item at
-// that path keeps it there until it moves, and the item moves into the
-// folder, so it first moves aside there to a free name beside its path, and
-// a later pass makes the folder at the path it left and moves the item into
-// it. Waiting for itself, the file stayed where it was on every sync, and the
-// folder's move and the create of the folder it lands in waited for each
-// other, a cycle dropped on every pass. One sync finishes it: both sides hold
+// An item is moved into a new folder made at its own path, before one sync: the
+// file g.txt into a new folder g.txt, or the folder f, with c.txt in it, into a
+// new folder f, each here or on OneDrive. One sync finishes it: both sides hold
 // the tree the user made, the item is still the item it was, and nothing is
-// uploaded or downloaded again.
+// uploaded or downloaded again. It moves aside first, as the folder is made at
+// the path it leaves.
 func TestRunOnce_AnItemMovedIntoANewFolderAtItsOwnPathMovesAsideFirst(t *testing.T) {
 	t.Parallel()
 
@@ -2561,15 +2341,10 @@ func TestRunOnce_AnItemMovedIntoANewFolderAtItsOwnPathMovesAsideFirst(t *testing
 
 // Validates: R-2.17.6, R-2.17.1
 //
-// Here the folder P is moved into x, x is renamed P, so the old P sits at
-// P/P, and the file f in it is edited. SQLite cannot pair x's rename while
-// OneDrive keeps the old P at P, so it plans x's delete and a new folder P,
-// and the old P's move lands in that folder at its own path: the old P moves
-// aside on OneDrive first, and the upload of the edited f, below where the
-// old P is going, waits with it. Run, the upload found no folder there and
-// failed on every pass, and the delete of f's old copy and the old P's move
-// waited for it. One sync finishes it: both sides hold the tree made here,
-// the old P is still the folder it was, and f's edit is on OneDrive.
+// Here the folder P is moved into x, x is renamed P, so the old P sits at P/P,
+// and the file f in it is edited. One sync finishes it: both sides hold the
+// tree made here, the old P is still the folder it was, and f's edit is on
+// OneDrive.
 func TestRunOnce_AFolderMovedIntoTheFolderThatTakesItsPathConvergesWithAnEditInIt(t *testing.T) {
 	t.Parallel()
 
@@ -2599,26 +2374,17 @@ func TestRunOnce_AFolderMovedIntoTheFolderThatTakesItsPathConvergesWithAnEditInI
 //
 // Here the folder f, with c.txt in it, is moved into a new folder at its own
 // path: deeper (f/a/f, with the new folder f/a between), beside a new file
-// (f/f, with f/new.txt), or deeper below a folder Y renamed Z in the same
-// sync (Z/f/a/f, or Z/P/f/a/f with P between), and OneDrive refuses, once or
-// not at all, the move that takes the old f aside. Nothing is made at or
-// below f's path, where the new folder goes, until the old f has left it: run
-// with the move aside, the create of f/a or the upload of new.txt went into
-// the old f while that move failed, and after f/a was made there the old f
-// could never move into its own subfolder, so the syncs stalled with nothing
-// above Debug; below the renamed Z, the create of the new f also collided with
-// the old f that Z's move carried there. OneDrive gets nothing made inside the
-// old f and holds nothing new in it after the refused sync, and one sync, the
-// next one when the move was refused, finishes it with no action superseded:
-// both sides hold the tree made here, and the old f, still the folder it was,
-// is moved aside and into place. Below the renamed Z, Z's move comes first:
-// the old f waits for it, and the next pass finds it in Z. The same rename
-// and move made on OneDrive is held the same way on this computer: the create
-// of Z/f/a, addressed here at Y/f/a until Y has moved, went into the old f,
-// which could then never move into its own subfolder, and every later sync
-// waited with only Debug lines. Nothing is sent to OneDrive then, the old f
-// here is still the folder it was, and c.txt is not downloaded again. A move
-// here cannot be refused by OneDrive, so that case runs without the refusal.
+// (f/f, with f/new.txt), or deeper below a folder Y renamed Z in the same sync
+// (Z/f/a/f, or Z/P/f/a/f with P between), and OneDrive refuses, once or not at
+// all, the move that takes the old f aside. Nothing is made at or below f's
+// path, where the new folder goes, until the old f has left it, so OneDrive
+// holds nothing new in the old f after the refused sync. One sync, the next one
+// when the move was refused, finishes it: both sides hold the tree made here,
+// and the old f, still the folder it was, is moved aside and into place. The
+// same rename and move made on OneDrive is held the same way on this computer:
+// nothing is sent to OneDrive then, the old f here is still the folder it was,
+// and c.txt is not downloaded again. A move here cannot be refused by OneDrive,
+// so that case runs without the refusal.
 func TestRunOnce_NothingIsMadeInAFolderMovingAsideForTheNewFolderAtItsPath(t *testing.T) {
 	t.Parallel()
 
@@ -2850,17 +2616,10 @@ func watchCreatesIn(remote *moveScenarioRemote, parentID string) func() []string
 // Validates: R-2.17.2, R-2.17.6
 //
 // Here the folder P is renamed Q and the file f in it moved up to P, the path
-// the folder left. SQLite cannot pair f's rename while OneDrive keeps the
-// folder at P; f's identity and synced content prove it is the item, moved
-// onto the path of a synced folder this computer moved away, so the moves
-// compose: P moves to Q on OneDrive, carrying f, and f moves from Q/f to P.
-// SQLite's upload at P and delete of P/f must not run: the delete, which
-// P's move waits for as children leave first, could not also wait for the
-// upload, and run first it would leave OneDrive without f's content until the
-// upload ran, and for as long as the upload failed. No delete the sync sends leaves
-// OneDrive without f's content, whether every create succeeds or OneDrive
-// refuses one once, nothing is deleted at all, and the syncs finish with
-// both sides holding the tree made here and f still the item it was.
+// the folder left. No delete the sync sends leaves OneDrive without f's
+// content, whether every create succeeds or OneDrive refuses one once, nothing
+// is deleted at all, and the syncs finish with both sides holding the tree made
+// here and f still the item it was.
 func TestRunOnce_AFileMovedUpOntoItsRenamedFoldersPathStaysOnOneDriveUntilItsUploadRuns(t *testing.T) {
 	t.Parallel()
 
@@ -2916,15 +2675,8 @@ func TestRunOnce_AFileMovedUpOntoItsRenamedFoldersPathStaysOnOneDriveUntilItsUpl
 // Validates: R-2.17.12, R-2.17.2
 //
 // Here the file f is moved up out of its folder P, P deleted and f moved onto
-// P's path. SQLite plans the delete of P/f, the delete of P, and the upload of
-// f at P, which waits for P's delete, which waits for P/f's: the delete of
-// P/f cannot also wait for the upload. Run first, it left OneDrive without f's
-// content for as long as the upload failed. The planner moves P/f aside on
-// OneDrive instead, to a free temporary name above the deleted folder, and
-// the next pass deletes it once the upload holds the content, or, with the
-// upload refused once, moves it back to P, still the item it was. No delete
-// the sync sends leaves OneDrive without f's content, and the syncs finish
-// with both sides holding f at P.
+// P's path. No delete the sync sends leaves OneDrive without f's content, and
+// the syncs finish with both sides holding f at P.
 func TestRunOnce_AFileMovedUpOntoItsDeletedFoldersPathStaysOnOneDriveUntilItsUploadRuns(t *testing.T) {
 	t.Parallel()
 
@@ -2989,18 +2741,10 @@ func TestRunOnce_AFileMovedUpOntoItsDeletedFoldersPathStaysOnOneDriveUntilItsUpl
 // Validates: R-2.17.2, R-2.17.6
 //
 // Here the folder P is renamed Q, its subfolder S is renamed Q/T or moved out
-// to R/S, and the file f in S is edited. SQLite plans the upload of the edit
-// at f's new path and the delete of P/S/f, which P's move, or S's, waits for,
-// as children leave first: the upload waits for the moves, so the delete
-// cannot also wait for it. The delete keeps the old order, as the moves would
-// carry the old copy to the very path the upload writes: followed through
-// both moves, S's renamed below Q after P's, or S's leaving P first, the old
-// copy lands at f's new path. Held instead, the upload landed on that copy
-// and was superseded, and a second pass wrote it. One sync finishes it with no
-// action superseded: both sides hold the tree made here, with the edit on
-// OneDrive. That is on a filesystem that records no birth times; where the
-// filesystem records one, f is the item (R-2.17.1): it moves with S, its
-// edit is uploaded to it, and nothing is deleted.
+// to R/S, and the file f in S is edited. One sync finishes it: both sides hold
+// the tree made here, with the edit on OneDrive. Where the filesystem records
+// birth times, f is the item (R-2.17.1): it moves with S, its edit is uploaded
+// to it, and nothing is deleted.
 func TestRunOnce_AFileEditedInASubfolderMovedWithItsRenamedFolderIsUploadedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -3052,7 +2796,7 @@ func TestRunOnce_AFileEditedInASubfolderMovedWithItsRenamedFolderIsUploadedOnce(
 				assert.Equal(t, tc.want, harnessLocalTree(t, syncRoot), "this computer")
 				assert.ElementsMatch(t, tc.moves, remote.moves)
 
-				// By item, the folder f is in says which item it is.
+				// The folder f is in says which item it is.
 				assert.Empty(t, remote.deletes, "f is the item, moved with S")
 				assert.Equal(t, tc.at+"/f", remote.pathOf("item-f"), "the edit is uploaded to the item")
 
@@ -3250,16 +2994,11 @@ func assertOneSyncSends(
 // Validates: R-2.17.6, R-2.17.1
 //
 // Here y is renamed y2 and made again, x is moved into the new y and made
-// again, and f is moved into the new x, while Y2, which OneDrive takes for the
-// same name as y2, is made on OneDrive. The rename collides with Y2, so y
-// stays where OneDrive has it and waits, x's move into the new y waits with
-// it, and so does f's move, which would land in the old x on OneDrive and stay
-// there for as long as the collision lasts, although f is decided before x:
-// the sync moves and makes nothing on OneDrive. Once Y2 is gone, one sync
-// finishes it with no action superseded: both sides hold the tree made here,
-// y, x and f are each moved once on OneDrive, f straight into the new x, and
-// the new y and x are made there.
-func TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileTheOldFolderWaitsInANewFolder(t *testing.T) {
+// again, and f is moved into the new x, while an empty Y2, the same name to
+// OneDrive as y2, is made there and gives way. One sync finishes it: both sides
+// hold the tree made here, y, x and f are each moved once on OneDrive, f
+// straight into the new x, and the new y and x are made there.
+func TestRunOnce_MovesThroughTwoNewFoldersConvergeWithAnEmptyFolderAtTheNewName(t *testing.T) {
 	t.Parallel()
 
 	remote := newFolderPairScenarioRemote(t)
@@ -3274,7 +3013,7 @@ func TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileTheOldFolderWaitsInANewFolder(
 	require.NoError(t, os.Rename(local("f"), local("x/f")))
 	inTheWay := remote.emptyFolderInTheWay(t, "Y2")
 
-	assertHeldUntilTheCollisionClears(t, eng, remote, syncRoot, logs, &collisionHold{
+	assertMovedPastTheFolderInTheWay(t, eng, remote, syncRoot, logs, &collisionHold{
 		inTheWay: inTheWay,
 		want: map[string]string{
 			"y2": "/", "y2/y.txt": "y\n", "y": "/", "y/x": "/", "y/x/keep.txt": "keep\n",
@@ -3285,10 +3024,9 @@ func TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileTheOldFolderWaitsInANewFolder(
 	})
 }
 
-// collisionHold is a scenario whose moves made here wait while OneDrive
-// holds inTheWay, a folder a rename made here collides with: want is the
-// tree both sides hold once it is gone, moves and creates what OneDrive is
-// then sent.
+// collisionHold is a scenario whose rename here meets inTheWay, an empty folder
+// of that name on OneDrive: want is the tree both sides end with, moves and
+// creates what OneDrive is sent.
 type collisionHold struct {
 	inTheWay *folderInTheWay
 	want     map[string]string
@@ -3296,28 +3034,18 @@ type collisionHold struct {
 	creates  []string
 }
 
-// assertHeldUntilTheCollisionClears syncs once while OneDrive holds
-// hold.inTheWay and asserts that nothing is moved or made there and that x
-// and f stay where OneDrive has them, f out of the old x. It then deletes the
-// collision and asserts that one sync finishes it with no action superseded,
-// both sides holding hold.want, exactly hold.moves and hold.creates sent to
-// OneDrive, nothing uploaded, no plan dropping an action as a dependency
-// cycle, and a quiet next plan.
-func assertHeldUntilTheCollisionClears(
+// assertMovedPastTheFolderInTheWay asserts that one sync finishes hold's
+// scenario with no action superseded, both sides holding hold.want, exactly
+// hold.moves and hold.creates sent to OneDrive beside the delete of the folder
+// in the way, nothing uploaded, and a quiet next plan.
+func assertMovedPastTheFolderInTheWay(
 	t *testing.T, eng *testEngine, remote *moveScenarioRemote, syncRoot string, logs *syncfixture.SyncLockedBuffer,
 	hold *collisionHold,
 ) {
 	t.Helper()
 
-	hold.inTheWay.whileItWaits(t, func() {
-		runScenarioPass(t, eng)
-		assert.Equal(t, "f", remote.pathOf("item-f"), "f is not moved into the old x on OneDrive")
-		assert.Equal(t, "x", remote.pathOf("item-x"))
-		assert.Empty(t, remote.moves)
-		assert.Empty(t, remote.folderCreates)
-	})
 	runs, superseded := runScenarioUntilDone(t, eng)
-	assert.Equal(t, 1, runs, "one sync finishes the moves once %s is gone", hold.inTheWay.path)
+	assert.Equal(t, 1, runs, "one sync finishes the moves")
 	assert.Zero(t, superseded)
 	assert.Equal(t, hold.want, remote.tree(), "OneDrive")
 	assert.Equal(t, hold.want, harnessLocalTree(t, syncRoot), "this computer")
@@ -3332,14 +3060,9 @@ func assertHeldUntilTheCollisionClears(
 // Validates: R-2.17.6, R-2.17.1
 //
 // Here x is moved into a new folder made at f's path and f into a new folder
-// made at x's, before one sync. On OneDrive each move lands in a folder made
-// at the path the other folder leaves, so planned together they wait for each
-// other, a cycle dropped on every pass. x, decided first, moves into the old
-// f and f waits; f then moves, carrying x, and x moves into the new f. One sync
-// finishes it (assertOneSyncLeavesTree) with no action superseded: both sides
-// hold the tree made here, x and f are still the items they were, x is moved
-// twice and f once on OneDrive, both new folders are made there, and nothing
-// is downloaded again.
+// made at x's, before one sync. One of them moves aside first, and one sync
+// finishes it (assertOneSyncLeavesTree): both sides hold the tree made here, x
+// and f are still the items they were, and nothing is downloaded again.
 func TestRunOnce_TwoFoldersMovedHereIntoNewFoldersAtEachOthersPathsConverge(t *testing.T) {
 	t.Parallel()
 
@@ -3353,7 +3076,7 @@ func TestRunOnce_TwoFoldersMovedHereIntoNewFoldersAtEachOthersPathsConverge(t *t
 	})
 	assert.Zero(t, superseded, "each move is planned by the pass that runs it, never retried")
 	assert.ElementsMatch(t, []string{"item-f->" + asideName(t, "f"), "item-x->x", "item-f->f"}, remote.moves,
-		"x into the old f, f carrying x into the new x, then x into the new f; by item f moves aside for x")
+		"x into the old f, f carrying x into the new x, then x into the new f, f moving aside for x")
 	assert.Equal(t, "f/x", remote.pathOf("item-x"), "x is still the item it was")
 	assert.Equal(t, "x/f", remote.pathOf("item-f"), "f is still the item it was")
 	assert.ElementsMatch(t, []string{"x", "f"}, remote.folderCreates, "the two new folders are made on OneDrive")
@@ -3363,13 +3086,9 @@ func TestRunOnce_TwoFoldersMovedHereIntoNewFoldersAtEachOthersPathsConverge(t *t
 // Validates: R-2.17.6, R-2.17.1
 //
 // Here the file a is moved into a new folder made at f's path and f into a new
-// folder made at a's, before one sync. On OneDrive f, decided first, waits for
-// a, a file still to be decided; a then moves into the old f, which the next
-// pass moves into the new a, carrying a, and a moves into the new f. Taken back
-// instead, a's move would wait with f, and neither would ever move. One sync
-// finishes it with no action superseded: both sides hold the tree made here,
-// a is moved twice and f once on OneDrive, and both new folders are made
-// there.
+// folder made at a's, before one sync. One of them moves aside first, and one
+// sync finishes it: both sides hold the tree made here, and both new folders
+// are made on OneDrive.
 func TestRunOnce_FileAndFolderMovedHereIntoNewFoldersAtEachOthersPathsConverge(t *testing.T) {
 	t.Parallel()
 
@@ -3392,13 +3111,9 @@ func TestRunOnce_FileAndFolderMovedHereIntoNewFoldersAtEachOthersPathsConverge(t
 // Here the file a is moved into a new folder made at b's path and the file b
 // into a new folder made at a's, before one sync. On OneDrive neither new
 // folder can be made while the file at its path stays, and neither file can
-// leave its path before the other's folder is made, so both moves wait, and
-// every sync says so. Planned anyway, a move into the file OneDrive still has
-// at the other's path was refused on every pass. Each of two syncs supersedes
-// nothing and sends nothing to OneDrive, which keeps both files where they
-// were, and this computer keeps the tree made here. By item one of them moves
-// aside, and one sync finishes both moves.
-func TestRunOnce_TwoFilesMovedHereIntoNewFoldersAtEachOthersPathsWait(t *testing.T) {
+// leave its path before the other's folder is made: one of them moves aside,
+// and one sync finishes both moves.
+func TestRunOnce_TwoFilesMovedHereIntoNewFoldersAtEachOthersPathsConverge(t *testing.T) {
 	t.Parallel()
 
 	remote := newFolderPairScenarioRemote(t)
@@ -3435,12 +3150,9 @@ func moveEachIntoANewFolderAtTheOthersPath(t *testing.T, syncRoot, first, second
 //
 // Here three folders are moved in a ring, each into a new folder made at the
 // path the next one leaves: a into a new b, b into a new c and c into a new a,
-// before one sync. On OneDrive c moves into the new a and a into the old b,
-// while b, decided last, waits: its move lands where the moves of c and a
-// leave. b then moves into the new c, carrying a, and a moves into the new b.
-// One sync finishes it with no action superseded: both sides hold the tree
-// made here, the three new folders are made on OneDrive, and a is moved twice
-// there, b and c once.
+// before one sync. One of them moves aside first, and one sync finishes it:
+// both sides hold the tree made here, and the three new folders are made on
+// OneDrive.
 func TestRunOnce_ThreeFoldersMovedHereInARingOfNewFoldersConverge(t *testing.T) {
 	t.Parallel()
 
@@ -3790,7 +3502,7 @@ func TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves(t *testing
 	assert.Equal(t, 1, second.Moves, "the next pass finishes the move")
 	assert.Equal(t, 1, second.ConflictCopies, "the saved file is kept as a conflict copy")
 	assert.Zero(t, second.Downloads, "the moved item is not downloaded beside its old copy")
-	assert.Equal(t, 1, second.Uploads, "by item the sync that makes the conflict copy uploads it")
+	assert.Equal(t, 1, second.Uploads, "the sync that makes the conflict copy uploads it")
 	assert.Zero(t, second.RemoteDeletes)
 	local := harnessLocalTree(t, h.syncRoot)
 	assert.NotContains(t, local, "a.txt", "the moved item left its old path")
@@ -3811,9 +3523,9 @@ func TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves(t *testing
 	requireScenarioQuietPlan(t, h.eng)
 }
 
-// newHeldFolderScenario syncs x (empty), P holding f and z, then renames x
-// to x2 here, makes a new x and moves f into it out of P, while OneDrive
-// makes X2, which it takes for x2's name, so x's move waits.
+// newHeldFolderScenario syncs x (empty), P holding f and z, then renames x to
+// x2 here, makes a new x and moves f into it out of P, while OneDrive makes an
+// empty X2, which it takes for x2's name.
 func newHeldFolderScenario(
 	t *testing.T,
 ) (*moveScenarioRemote, *testEngine, string, *syncfixture.SyncLockedBuffer, *folderInTheWay) {
@@ -3833,14 +3545,10 @@ func newHeldFolderScenario(
 
 // Validates: R-2.17.6
 //
-// Here x is renamed x2 while OneDrive makes X2, a new x is made and f moved
-// into it out of P; then P is moved into the new x and the old x into P,
-// as x/P/x2, or as x/P/f once f has left. OneDrive still holds the old x at
-// the new x's path, so the new x is made there only once the old x has left
-// it, and P's move lands in the new x: the old x moves first, into P where P
-// is on OneDrive, which P's move then carries, or, with P/f still f's,
-// aside to a free name, from where the next sync moves it. The syncs finish
-// with the tree made here on both sides, every item still the item it was.
+// Here x is renamed x2 while OneDrive makes an empty X2, a new x is made and f
+// moved into it out of P; then P is moved into the new x and the old x into P,
+// as x/P/x2, or as x/P/f once f has left. The syncs finish with the tree made
+// here on both sides, every item still the item it was.
 func TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathConverges(t *testing.T) {
 	t.Parallel()
 
@@ -3877,11 +3585,9 @@ func TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathCo
 // Validates: R-2.17.6
 //
 // Here x is renamed x2 while OneDrive makes X2, a new x is made and f moved
-// into it out of P, while OneDrive moves f into X2 and X2 onto P/f, the path
-// f left. OneDrive's place for f wins, and the folder it put at P/f, at a
-// path SQLite reads only as the source of f's move here, is made here, so
-// f's move into it has its parent: one sync finishes it, with every item
-// still the item it was and nothing uploaded.
+// into it out of P, while OneDrive moves f into X2 and X2 onto P/f, the path f
+// left. One sync finishes it, with every item still the item it was and nothing
+// uploaded.
 func TestRunOnce_AFolderOneDriveMovedOntoThePathAFileLeftHereIsMadeHere(t *testing.T) {
 	t.Parallel()
 
@@ -3983,13 +3689,12 @@ func TestRunOnce_AFolderWhoseMoveHereIsUndoneMergesWithANewFolderAtItsPlace(t *t
 
 // Validates: R-2.17.13, R-2.17.6
 //
-// Here P is moved into x and a new, empty P made, while OneDrive moves x
-// into P: a cycle, in which OneDrive's nesting wins and P goes back to its
-// path, where the new P is. The new P holds nothing, so it gives way: it is
-// deleted here and P lands in its place, then x moves into P. One sync
-// finishes it, with every item still the item it was and nothing uploaded
-// or made on OneDrive. Without it, P's move would wait for good for the new P to
-// leave.
+// Here P is moved into x and a new, empty P made, while OneDrive moves x into
+// P: a cycle, in which OneDrive's nesting wins and P goes back to its path,
+// where the new P is. The new P holds nothing, so it gives way: it is deleted
+// here and P lands in its place, then x moves into P. One sync finishes it,
+// with every item still the item it was and nothing uploaded or made on
+// OneDrive.
 func TestRunOnce_AnEmptyNewFolderGivesWayToTheFolderWhoseMoveHereIsUndone(t *testing.T) {
 	t.Parallel()
 
@@ -4230,13 +3935,11 @@ func TestRunOnce_NewFoldersAtOnePathInTwoFoldersStayTwo(t *testing.T) {
 
 // Validates: R-2.17.6, R-2.17.9
 //
-// Here the folder x is renamed q, while OneDrive deletes the synced file
-// P/f, or the folder P with it, and moves x onto that path. The two moves of
-// x compose: OneDrive's place wins, and the folder here moves there, onto
-// the synced file or folder OneDrive deleted, which gives way, and nothing
-// is made or uploaded on OneDrive. Without it, the path would be reconciled as a type
-// change, a folder made here at P/f while q went back to OneDrive as a new
-// folder, so x would end twice.
+// Here the folder x is renamed q, while OneDrive deletes the synced file P/f,
+// or the folder P with it, and moves x onto that path. The two moves of x
+// compose: OneDrive's place wins, and the folder here moves there, onto the
+// synced file or folder OneDrive deleted, which gives way, and nothing is made
+// or uploaded on OneDrive.
 func TestRunOnce_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce(t *testing.T) {
 	t.Parallel()
 
@@ -4330,15 +4033,12 @@ func TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges(t *testing.
 
 // Validates: R-2.17.7, R-2.17.6
 //
-// Here x is renamed x2 while OneDrive makes X2, a new x is made and f moved
-// into it out of P and edited, while OneDrive moves f into the old x, so
-// both sides hold f at x/f, in different folders. The local file there has
-// f's identity, and OneDrive's move of f to the same path corroborates it: f
-// is the same item, not a file made on both sides. While X2 holds the old x's
-// move, nothing is downloaded or uploaded. Once X2 is renamed away, OneDrive's
-// place wins: f moves here into the old x, now x2, carrying the edit, which
-// is uploaded as the same item. Without it, OneDrive's version would be downloaded into
-// x2 and the edit go up as a new file, splitting f into two items.
+// Here x is renamed x2 while OneDrive makes an empty X2, a new x is made and f
+// moved into it out of P and edited, while OneDrive moves f into the old x, so
+// both sides hold f at x/f, in different folders. The local file there has f's
+// identity, so f is the same item, not a file made on both sides. OneDrive's
+// place wins: f moves here into the old x, now x2, carrying the edit, which is
+// uploaded as the same item.
 func TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem(t *testing.T) {
 	t.Parallel()
 
@@ -4347,14 +4047,7 @@ func TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem(t *testing.T) {
 	remote.moveAt(t, "P/f", "x/f")
 
 	want := map[string]string{"P": "/", "x": "/", "x2": "/", "x2/f": "edited\n", "z": "z\n"}
-	if !inTheWay.givesWay {
-		runScenarioPass(t, eng)
-		assert.Zero(t, remote.uploads, "nothing is uploaded while the old x's move waits")
-		assert.NotContains(t, harnessLocalTree(t, syncRoot), "x2/f", "OneDrive's f is not downloaded beside the edit")
 
-		remote.moveAt(t, "X2", "r1")
-		want["r1"] = "/"
-	}
 	_, superseded := runScenarioUntilDone(t, eng)
 	assert.Zero(t, superseded)
 	assert.Equal(t, want, remote.tree(), "OneDrive")
@@ -4520,9 +4213,7 @@ func TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive(t *testing.
 // The folder x was made again here at its own path, with the synced files put
 // back into it, as after a restore from a copy, while OneDrive renamed x to X.
 // The folder at the path is the item whatever its identity, so OneDrive's
-// rename applies to it. Read as a new X to make and an x to delete, the plan
-// had no way to run on a disk that takes the two names for one: x held the
-// name X, and every pass ended superseded.
+// rename applies to it.
 func TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling(t *testing.T) {
 	t.Parallel()
 
@@ -4592,11 +4283,8 @@ func TestRunOnce_AFileMovedIntoTheFolderThatReplacesItsOwnEndsInOneSync(t *testi
 // Here photos moved out of archive and archive into photos, while OneDrive
 // renamed archive to docs. The divergent rename keeps OneDrive's name, so
 // archive moves here to docs, out of photos, and photos moves on OneDrive out
-// of docs: each folder leaves the other on its own side, and neither move
-// needs the other. The local move's source, below photos's path here, was read
-// as below the path photos's OneDrive move lands on, and that move's source,
-// below docs on OneDrive, as below the local move's destination: each waited
-// for the other, a cycle dropped on every pass. One sync converges.
+// of docs: each folder leaves the other on its own side, and neither move needs
+// the other. One sync converges.
 func TestRunOnce_FoldersNestedTheOtherWayOnEachSideConverge(t *testing.T) {
 	t.Parallel()
 
@@ -4626,14 +4314,9 @@ func TestRunOnce_FoldersNestedTheOtherWayOnEachSideConverge(t *testing.T) {
 
 // Validates: R-2.17.6
 //
-// Here archive moved into docs as docs/docs, docs's a.txt into it and docs
-// to archive: a rotation through nesting made on this computer, replayed on
-// OneDrive. a.txt's move there runs after docs's, from the path docs's move
-// carries it to, archive/a.txt, which also reads as below archive's old path,
-// work that leaves archive before archive moves: archive's move waited for
-// a.txt's, a.txt's for docs's, and docs's for archive to leave its path, a
-// cycle dropped on every pass. a.txt now waits for the pass that sees the
-// folders moved, and one sync converges with nothing downloaded or uploaded.
+// Here archive moved into docs as docs/docs, docs's a.txt into it and docs to
+// archive: a rotation through nesting made on this computer, replayed on
+// OneDrive. One sync converges with nothing downloaded or uploaded.
 func TestRunOnce_ARotationThroughNestingHereWithAFileMovedInsideConverges(t *testing.T) {
 	t.Parallel()
 
@@ -4700,10 +4383,7 @@ func TestRunOnce_AFileOneDriveMadeWhereOneMovedAwayHereIsKept(t *testing.T) {
 // Validates: R-2.17.6
 //
 // OneDrive renamed q to r inside photos, moved d into r/x as docs, moved
-// photos/c.md into docs and photos/q/x/f to photos/c.md. Here f's move left q
-// before q's (children leave first), but it lands where c.md stands, which
-// waits for q's move to make r/x: a cycle dropped on every pass (model test
-// seed 4110213). f now waits a pass and moves from r/x.
+// photos/c.md into docs and photos/q/x/f to photos/c.md.
 func TestRunOnce_AFileLeavingForThePathOfAFileFollowingItsFolderWaitsAPass(t *testing.T) {
 	t.Parallel()
 
@@ -4732,11 +4412,7 @@ func TestRunOnce_AFileLeavingForThePathOfAFileFollowingItsFolderWaitsAPass(t *te
 // Validates: R-2.17.6
 //
 // Here a.txt left d for c.txt, d moved into e and e was renamed d, while
-// OneDrive deleted b.txt and made a folder in d (planner model seed 4601849).
-// a.txt's move on OneDrive, from where OneDrive has it now, waited for e's
-// move onto d, as if its source were in what that move brings, while d's move
-// waited for a.txt to leave and e's for d to leave: the three were dropped as
-// a cycle on every pass.
+// OneDrive deleted b.txt and made a folder in d.
 func TestRunOnce_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere(t *testing.T) {
 	t.Parallel()
 
@@ -4768,10 +4444,7 @@ func TestRunOnce_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere(t *test
 // Validates: R-2.17.6
 //
 // Here a.txt was renamed and edited in d and e deleted; OneDrive moved d into
-// e, made a new d and moved b.txt into it as d/a.txt (planner model seed
-// 4644119). b.txt's move lands in the old d here, but waits for a.txt, whose
-// synced row is at d/a.txt and which follows d. Held in place for that move,
-// d never moved, and the delete of e waited for d on every pass.
+// e, made a new d and moved b.txt into it as d/a.txt.
 func TestRunOnce_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt(t *testing.T) {
 	t.Parallel()
 
@@ -4836,8 +4509,7 @@ func TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt(t 
 //
 // OneDrive moved a.txt into docs, made a folder at a.txt's path and moved docs
 // into it. Here a.txt holds the path of the new folder that docs lands in, and
-// lands in docs itself. Each waited for the other on every pass (model test
-// seed 5340185).
+// lands in docs itself.
 func TestRunOnce_AFileWhosePathTakesTheFolderItMovedIntoMovesAsideFirst(t *testing.T) {
 	t.Parallel()
 
@@ -4927,12 +4599,8 @@ func TestRunOnce_AFolderMovedBelowNewFoldersAtItsOwnAndItsChildsPathMovesOnOneDr
 // Validates: R-2.17.1, R-2.17.6
 //
 // Here docs/notes.txt moved out of docs/q to docs/kept.txt, and q was made
-// again with a new notes.txt in it, while OneDrive renamed docs to papers. q
-// is at its path under the folder it was in on both sides, so it follows
-// docs. Read as a q to delete and another to make at papers/q, the delete
-// was refused on every pass for the new notes.txt, whose upload waited for
-// the move of docs, which waited for the delete (model test seeds 3830025 and
-// 4210213).
+// again with a new notes.txt in it, while OneDrive renamed docs to papers. q is
+// at its path under the folder it was in on both sides, so it follows docs.
 func TestRunOnce_AFolderMadeAgainHereFollowsTheFolderOneDriveMoved(t *testing.T) {
 	t.Parallel()
 
@@ -4966,10 +4634,9 @@ func TestRunOnce_AFolderMadeAgainHereFollowsTheFolderOneDriveMoved(t *testing.T)
 // Validates: R-2.17.6, R-2.17.2
 //
 // Here archive moved into docs and a file was saved under its name, while
-// OneDrive moved docs into archive. OneDrive's move wins, so archive goes
-// back to its place, which the new file holds: the file is renamed to a
-// conflict copy and kept. Without it archive, docs and the file's own upload
-// waited for each other on every pass (model test seed 4800014).
+// OneDrive moved docs into archive. OneDrive's move wins, so archive goes back
+// to its place, which the new file holds: the file is renamed to a conflict
+// copy and kept.
 func TestRunOnce_AFolderMovedBackOntoANewFileKeepsTheFileAsAConflictCopy(t *testing.T) {
 	t.Parallel()
 
@@ -5009,11 +4676,7 @@ func TestRunOnce_AFolderMovedBackOntoANewFileKeepsTheFileAsAConflictCopy(t *test
 // Validates: R-2.17.1, R-2.17.6
 //
 // Here docs moves into x/photos, a new docs is made and photos moves into it,
-// while OneDrive respells photos as Photos. docs makes way for the new docs by
-// landing in photos where OneDrive has it, x/Photos, but the synced row that
-// names the folder is still at x/photos: the move was refused on every pass,
-// "parent folder x/Photos has not been synced yet", and the new docs and
-// photos waited for it (model test seed 4730074).
+// while OneDrive respells photos as Photos.
 func TestRunOnce_AFolderMakesWayBesideTheFolderOneDriveRespelled(t *testing.T) {
 	t.Parallel()
 
@@ -5048,10 +4711,7 @@ func TestRunOnce_AFolderMakesWayBesideTheFolderOneDriveRespelled(t *testing.T) {
 //
 // Here docs moves into photos as photos/docs, a new docs is made and photos
 // moves into it as docs/x, and a new photos is made. On OneDrive docs moves
-// into photos before photos leaves, as it did here. Its parent was found by
-// path, the new photos, which waits for photos to leave, photos for the new
-// docs, and the new docs for docs to leave: a cycle dropped on every pass
-// (model test seed 4820004).
+// into photos before photos leaves, as it did here.
 func TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive(t *testing.T) {
 	t.Parallel()
 
@@ -5085,10 +4745,10 @@ func TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive(t *test
 // Validates: R-2.17.1, R-2.17.6
 //
 // Here folder c is respelled C, a file c is saved beside it and d is deleted,
-// while OneDrive moves c's in.txt into d and puts the same file at c. The two names are one to OneDrive, so
-// the clash is reported and in.txt moves nowhere until the user renames one of
-// them. The delete of d on OneDrive waits for it: planned, it was refused on
-// every pass for the in.txt that d holds (model test seed 5850149).
+// while OneDrive moves c's in.txt into d and puts the same file at c. The two
+// names are one to OneDrive, so the clash is reported and in.txt moves nowhere
+// until the user renames one of them. d, which holds in.txt on OneDrive, is not
+// deleted there before.
 func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
 	t.Parallel()
 	skipUnlessNamesCoexist(t, "C", "c")

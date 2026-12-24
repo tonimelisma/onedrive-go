@@ -27,7 +27,7 @@ import (
 //
 // A watch whose last look lacks what OneDrive did not answer looks again by
 // itself: with nothing more changing on either side, no event would ask for it.
-func TestByItem_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
+func TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	t.Parallel()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
@@ -59,7 +59,7 @@ func TestByItem_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 // Steps of every kind run at once: files made, edited, moved and deleted on
 // both sides in the same folders. Under the race detector, with repeats, this
 // is the test of the work and the store being shared by the workers.
-func TestByItem_ManyStepsAtOnceConverge(t *testing.T) {
+func TestSteps_ManyStepsAtOnceConverge(t *testing.T) {
 	t.Parallel()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
@@ -99,7 +99,7 @@ func TestByItem_ManyStepsAtOnceConverge(t *testing.T) {
 // The store cannot write one time, at each place a sync writes to it: a commit
 // or an item. The sync may fail; the ones after it end with both sides equal
 // and every content kept once.
-func TestByItem_AStoreThatCannotWriteOnceLosesNothing(t *testing.T) {
+func TestSteps_AStoreThatCannotWriteOnceLosesNothing(t *testing.T) {
 	t.Parallel()
 
 	for _, statement := range []string{syncfixture.FaultCommit, "INTO items"} {
@@ -165,7 +165,7 @@ func aStoreFaultLosesNothing(t *testing.T, statement string, skip int) bool {
 // it, so q lives and the other file in it goes. That one was named by its
 // place in a folder this side no longer has, which came out as the path of an
 // other file beside q: the delete was refused on every pass (chaos seed 5069).
-func TestByItem_ADeleteInAFolderThisSideLostNamesItsOwnPath(t *testing.T) {
+func TestSteps_ADeleteInAFolderThisSideLostNamesItsOwnPath(t *testing.T) {
 	t.Parallel()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
@@ -192,7 +192,7 @@ func TestByItem_ADeleteInAFolderThisSideLostNamesItsOwnPath(t *testing.T) {
 //
 // Most programs save a file as a new one put in the place of the old. The user
 // did that while OneDrive moved the file: it is one file, edited and moved.
-func TestByItem_AFileSavedAnewWhileOneDriveMovedItIsOneFile(t *testing.T) {
+func TestSteps_AFileSavedAnewWhileOneDriveMovedItIsOneFile(t *testing.T) {
 	t.Parallel()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
@@ -218,7 +218,7 @@ func TestByItem_AFileSavedAnewWhileOneDriveMovedItIsOneFile(t *testing.T) {
 //
 // A decision is made from the store as it is when it looks, not from the
 // copy of the synced items a run loaded before.
-func TestByItem_ADecisionReadsTheStoreNotTheRunsCache(t *testing.T) {
+func TestSteps_ADecisionReadsTheStoreNotTheRunsCache(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{GetItemFn: itemsAreGone})
@@ -239,7 +239,7 @@ func TestByItem_ADecisionReadsTheStoreNotTheRunsCache(t *testing.T) {
 // What sync remembers of a file names a folder it knows nothing of, so no
 // decision can be made. The run, and the replan of a watch, end with the error
 // that says so before any step: nothing is uploaded, downloaded or deleted.
-func TestByItem_ADecisionThatCannotBeMadeEndsTheRun(t *testing.T) {
+func TestSteps_ADecisionThatCannotBeMadeEndsTheRun(t *testing.T) {
 	t.Parallel()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))

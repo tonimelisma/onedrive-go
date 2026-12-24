@@ -119,7 +119,7 @@ func (e *Executor) DeleteLocalSymlink(action *syncdomain.Action, relPath string)
 }
 
 // DeleteLocalFolder removes an empty local directory. ReadDir is only the
-// planner-facing blocker check: the final rooted RemoveEmptyDirNoFollow call
+// blocker check: the final rooted RemoveEmptyDirNoFollow call
 // rechecks emptiness, and the underlying rmdir fails closed if a child appears
 // after that recheck.
 func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Action, relPath string) syncdomain.ActionOutcome {
@@ -158,7 +158,7 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Act
 				// here retried forever. The folder's synced identity
 				// is gone on OneDrive, so drop it from the baseline and keep
 				// the folder with what it still holds. The outcome names the
-				// kept folder, so the planner does not read it as new local
+				// kept folder, so the decision does not read it as new local
 				// content and re-create it online (R-2.17.2) while it stays
 				// the same folder and holds nothing sync sees.
 				e.logger.Debug("local delete: folder holds only ignored content, keeping it and forgetting the synced folder",
@@ -572,7 +572,7 @@ func (e *Executor) exactLocalPathExists(relPath string) bool {
 const RemoteFolderDeleteListLimit = 10000
 
 // validateRemoteFolderDeleteChildren refuses a recursive folder delete that
-// would take content the planner never saw. A DELETE of a folder
+// would take content the decision never saw. A DELETE of a folder
 // removes everything beneath it, and the folder precondition deliberately
 // skips the folder's eTag (it churns with every descendant change). A child
 // created on OneDrive after observation, or hidden by delta lag, was deleted

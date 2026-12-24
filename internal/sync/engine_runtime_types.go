@@ -94,7 +94,6 @@ type runConfig struct {
 	driveID          driveid.ID
 	remoteRootItemID string
 	dataDir          string
-	syncRoot         string
 	syncTree         *synctree.Root
 	transferWorkers  int
 	// poolSize is how many workers the run's pools run (workerPoolSize).
@@ -140,7 +139,6 @@ func (e *Engine) flowInputs() *flowInputs {
 			driveID:             e.driveID,
 			remoteRootItemID:    e.remoteRootItemID,
 			dataDir:             e.dataDir,
-			syncRoot:            e.syncRoot,
 			syncTree:            e.syncTree,
 			transferWorkers:     e.transferWorkers,
 			poolSize:            hooks.workerPoolSize(e.transferWorkers),

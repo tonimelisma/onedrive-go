@@ -154,7 +154,7 @@ func TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart(t *testing.T
 
 	paths := remoteStatePathsByID(t, mgr)
 	// Neither was ever synced, so either may stand for the name: the one that
-	// had it, or by item the one OneDrive told of first.
+	// had it, or the one OneDrive told of first.
 	holder, held, twin, twins := "dst", "d1", "src", "s1"
 
 	holder, held, twin, twins = twin, twins, holder, held

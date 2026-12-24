@@ -30,7 +30,7 @@ func newEvidenceRemote() *moveScenarioRemote {
 //
 // A move here was cut between giving the file its new name and taking the old
 // one away, and then both sides edited the file.
-func TestByItem_AHalfDoneMoveOfAFileBothSidesEditedKeepsBoth(t *testing.T) {
+func TestSteps_AHalfDoneMoveOfAFileBothSidesEditedKeepsBoth(t *testing.T) {
 	t.Parallel()
 
 	remote := newEvidenceRemote()
@@ -55,7 +55,7 @@ func TestByItem_AHalfDoneMoveOfAFileBothSidesEditedKeepsBoth(t *testing.T) {
 // Validates: R-6.2.5
 //
 // Deletes the user confirmed do not count towards the hold of the next one.
-func TestByItem_ConfirmedDeletesDoNotCountAgainstTheNext(t *testing.T) {
+func TestSteps_ConfirmedDeletesDoNotCountAgainstTheNext(t *testing.T) {
 	t.Parallel()
 
 	remote := newEvidenceRemote()
@@ -85,7 +85,7 @@ func TestByItem_ConfirmedDeletesDoNotCountAgainstTheNext(t *testing.T) {
 //
 // Both sides had the files before the first sync, so what is missing after it
 // was deleted by the user.
-func TestByItem_TheFirstDeleteAfterAFirstSyncOverAnExistingTreeRuns(t *testing.T) {
+func TestSteps_TheFirstDeleteAfterAFirstSyncOverAnExistingTreeRuns(t *testing.T) {
 	t.Parallel()
 
 	remote := newEvidenceRemote()
@@ -105,7 +105,7 @@ func TestByItem_TheFirstDeleteAfterAFirstSyncOverAnExistingTreeRuns(t *testing.T
 // Validates: R-2.12.9
 //
 // A file of the user's whose name is made as sync's temporary ones are.
-func TestByItem_AUsersFileNamedLikeATemporaryOneKeepsItsName(t *testing.T) {
+func TestSteps_AUsersFileNamedLikeATemporaryOneKeepsItsName(t *testing.T) {
 	t.Parallel()
 
 	remote := newEvidenceRemote()
@@ -122,7 +122,7 @@ func TestByItem_AUsersFileNamedLikeATemporaryOneKeepsItsName(t *testing.T) {
 //
 // Deleted here; on OneDrive deleted too and made anew with the same content.
 // Nobody deleted the new item.
-func TestByItem_AnItemMadeAnewOnOneDriveIsNotTheOneDeletedHere(t *testing.T) {
+func TestSteps_AnItemMadeAnewOnOneDriveIsNotTheOneDeletedHere(t *testing.T) {
 	t.Parallel()
 
 	remote := newEvidenceRemote()
@@ -142,7 +142,7 @@ func TestByItem_AnItemMadeAnewOnOneDriveIsNotTheOneDeletedHere(t *testing.T) {
 // Validates: R-2.17.1
 //
 // A move the delete had not seen survives it (ADR 0002).
-func TestByItem_AFileMovedHereAndDeletedOnOneDriveIsKept(t *testing.T) {
+func TestSteps_AFileMovedHereAndDeletedOnOneDriveIsKept(t *testing.T) {
 	t.Parallel()
 
 	remote := newEvidenceRemote()
@@ -163,7 +163,7 @@ func TestByItem_AFileMovedHereAndDeletedOnOneDriveIsKept(t *testing.T) {
 //
 // What sync wrote is known, so a watch does not ask OneDrive about it again
 // at every later change.
-func TestByItem_AWatchDoesNotAskAboutEverythingItWrote(t *testing.T) {
+func TestSteps_AWatchDoesNotAskAboutEverythingItWrote(t *testing.T) {
 	t.Parallel()
 
 	remote := newEvidenceRemote()
@@ -203,7 +203,7 @@ func TestByItem_AWatchDoesNotAskAboutEverythingItWrote(t *testing.T) {
 //
 // The process dies while a removed shared folder is released, with an item in
 // one of its folders that only OneDrive has.
-func TestByItem_AReleaseCutByACrashEndsInTheNextRun(t *testing.T) {
+func TestSteps_AReleaseCutByACrashEndsInTheNextRun(t *testing.T) {
 	t.Parallel()
 
 	remote := newReleaseRemote(t)
@@ -233,7 +233,7 @@ func TestByItem_AReleaseCutByACrashEndsInTheNextRun(t *testing.T) {
 // shows a file that was deleted before the store began, and the next shows it
 // gone. The file here is the user's and goes up again. Once a listing has shown
 // OneDrive as it was after the store began, a missing file was deleted.
-func TestByItem_ANewStoreTakesNoDeleteFromBeforeIt(t *testing.T) {
+func TestSteps_ANewStoreTakesNoDeleteFromBeforeIt(t *testing.T) {
 	t.Parallel()
 
 	remote := newEvidenceRemote()
@@ -266,7 +266,7 @@ func TestByItem_ANewStoreTakesNoDeleteFromBeforeIt(t *testing.T) {
 //
 // In a watch the polls that bring nothing are what shows that OneDrive still
 // has everything.
-func TestByItem_APollThatBringsNothingEndsANewStore(t *testing.T) {
+func TestSteps_APollThatBringsNothingEndsANewStore(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)

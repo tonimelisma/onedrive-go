@@ -149,7 +149,7 @@ type DriveConditions struct {
 // ReadDriveStatusSnapshot opens a read-only inspector for one per-mount status
 // snapshot and closes it before returning so callers do not own inspector
 // lifecycle. filter is the drive's content filter (included_dirs, ignores):
-// the remote-changes count skips items outside the scope, which the planner
+// the remote-changes count skips items outside the scope, which the decision
 // never acts on and which a drive limited to one folder would otherwise report
 // forever as pending (R-2.10.48).
 func ReadDriveStatusSnapshot(
@@ -343,7 +343,7 @@ func (i *storeInspector) Close() error {
 }
 
 // ReadDriveStatusSnapshot reads the status command's snapshot for a drive whose
-// sync scope is filter: remote drift counts only items the planner would see.
+// sync scope is filter: remote drift counts only items the decision would see.
 // Every part is read in one transaction, so the snapshot is one moment of a
 // store a live engine writes: a write committed while it reads is seen whole
 // or not at all.

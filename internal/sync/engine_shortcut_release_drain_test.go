@@ -400,8 +400,7 @@ func TestReleaseLocalTree_ARestoreThatFailsStillPutsBackTheRestOfTheBatch(t *tes
 	runScenarioPass(t, eng)
 	rewriteBaselineLocalHash(t, eng, releaseFileA)
 	// The first row written after the five are forgotten restores the refused
-	// Docs/a.txt (Docs/sub/b.txt left before it). By path forgetting deletes a
-	// row; by item it writes the item down as one that this side never had.
+	// Docs/a.txt (Docs/sub/b.txt left before it). Forgetting writes the item down as one that this side never had.
 	errRestore := errors.New("restore refused")
 	fault.ArmAfter("INTO items", 5, errRestore)
 

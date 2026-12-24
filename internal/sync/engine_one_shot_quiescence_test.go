@@ -69,8 +69,8 @@ func TestRunOnce_OneShotDryRunPlansOnePass(t *testing.T) {
 	report, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{DryRun: true})
 	require.NoError(t, err)
 	assert.Equal(t, 1, report.Moves)
-	// A decision by item covers a file's place and content at once.
-	assert.Equal(t, 1, report.Uploads, "the planner plans the edit only after the rename, which a dry run never makes")
+	// A decision covers a file's place and content at once.
+	assert.Equal(t, 1, report.Uploads, "one step for the edit, whatever the rename")
 	assert.Empty(t, remote.moves)
 	assert.Zero(t, remote.uploads)
 	_, err = os.Stat(filepath.Join(h.syncRoot, "doc", "plan.txt"))

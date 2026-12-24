@@ -116,7 +116,7 @@ func TestReadDriveStatusSnapshot(t *testing.T) {
 }
 
 // Validates: R-2.10.48
-func TestReadDriveStatusSnapshot_RemoteDriftUsesPlannerContentTest(t *testing.T) {
+func TestReadDriveStatusSnapshot_RemoteDriftUsesTheDecisionsContentTest(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -162,7 +162,7 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesPlannerContentTest(t *testing.T)
 	require.NoError(t, err)
 	// Only changed.txt differs: the folder's mtime, same.txt's mtime and the
 	// hash OneDrive no longer gives for lost-hash.txt are not changes when the
-	// planner would not act on them.
+	// decision would not act on them.
 	assert.Equal(t, 1, snapshot.RemoteDriftItems)
 }
 

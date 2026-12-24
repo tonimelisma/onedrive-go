@@ -34,7 +34,7 @@ import (
 // ScanResult is the return type of FullScan. Rows are the whole current local
 // snapshot that local_state persists: a path with no row is absent. Events
 // list the entries that are new or changed against the baseline, by path and
-// kind, with case collisions removed; they are not planner input. Skipped are
+// kind, with case collisions removed; no decision reads them. Skipped are
 // user-actionable rejections (invalid names, path too long, file too large)
 // that the engine should record.
 type ScanResult struct {

@@ -101,14 +101,14 @@ out.
    A file moved into an ignored folder is not out of sight: it has left
    what is synced, so OneDrive's copy goes to the recycle bin and the file stays
    here
-   (`TestByItem_WhatMovedIntoAnIgnoredFolderStaysHere`).
+   (`TestSteps_WhatMovedIntoAnIgnoredFolderStaysHere`).
 4. **An old answer does not count.** A listing is asked about where it is no
    evidence: an item it lacks, one it shows otherwise than sync left it since the
    listing began, one with a begun step, two items at one name, where OneDrive
    holds one, and everything when the store is newer than the listing
    (`Known.Since`, `TestDecide_ARebuiltStoreThatReadAnOldListingDeletesNothing`).
    What the listing shows as sync wrote it is not asked about, so the reads grow
-   with what changed (`TestByItem_AWatchDoesNotAskAboutEverythingItWrote`). A
+   with what changed (`TestSteps_AWatchDoesNotAskAboutEverythingItWrote`). A
    folder's answer comes before the questions about what is in it: of a deleted
    folder only the top is read (`TestRecognize_ADeletedFolderCostsOneRead`).
    A direct answer that an item is gone is believed at once, also shortly after
@@ -130,11 +130,11 @@ out.
 5. **A temporary name is one that sync wrote down** (`Held.Aside`, a begun
    `SetAside`), and never a place. The name itself proves nothing: a file of the
    user's named like one is an ordinary file. After a lost store, so is one that
-   sync left (`TestByItem_AUsersFileNamedLikeATemporaryOneKeepsItsName`).
+   sync left (`TestSteps_AUsersFileNamedLikeATemporaryOneKeepsItsName`).
 6. **A new ID is a new item.** What OneDrive has under another ID at an item's
    name is the item only while this side still has the old one just there: the
    same file put back. When this side deleted or moved it, that was the one that
-   is gone (`TestByItem_AnItemMadeAnewOnOneDriveIsNotTheOneDeletedHere`).
+   is gone (`TestSteps_AnItemMadeAnewOnOneDriveIsNotTheOneDeletedHere`).
 
 ### Decide
 
@@ -281,7 +281,7 @@ behind.
   items, a case or more per rule. `TestRecognize_BegunSteps`,
   `TestRecognize_LeftAlone`, `TestRecognize_DirectReads` and
   `TestCheck_RefusesABrokenDecision` cover what a tree alone does not show.
-- `TestHistories_EndAsPromisedOrByAListedChoice`: every past planner bug
+- `TestHistories_EndAsTheyState`: every past planner bug
   (`syncfixture.SyncHistories`), in several step orders. Each ends as its fix
   promised, or by a choice listed in the test with its exact end.
 - `TestModel_RandomHistories`: a fake disk and a fake OneDrive that know items
