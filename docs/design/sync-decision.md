@@ -191,7 +191,9 @@ Every step but a plain move is written down before it runs
 user's work. Both sides agree after a plain move. A local move done as a link and
 an unlink needs a note, for the time the file has two names; when the old name
 stays, the result says so (`Result.NameLeft`), and that item waits for the next
-look.
+look. Until the second name is gone, that note alone tells it from a file of the
+user's, so a later step takes the name away before it writes its own note
+(`TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote`).
 
 A one-way run runs no step on the side it does not change. An upload-only run
 therefore leaves a conflict as it found it: the copy cannot be renamed here, and

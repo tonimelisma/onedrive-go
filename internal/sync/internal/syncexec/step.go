@@ -239,11 +239,6 @@ func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAct
 	run := &firstTry{stepRun: &stepRun{StepWork: work, records: wp.steps.records, clock: wp.clock}}
 	run.earlier = run.begunMake()
 	work.Result, work.Kept = nil, false
-	if work.Step.Kind.NeedsNote() {
-		if err := run.note(ctx, work.Step.Kind, run.known()); err != nil {
-			return actionResult{err: err, stage: "write the step down"}
-		}
-	}
 	cfg := *wp.cfg
 	cfg.pendingCreates, cfg.moveIntents = run, run
 	exec := NewExecution(&cfg, stepFolders(work.Folders))
@@ -254,7 +249,15 @@ func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAct
 
 		return run.note(ctx, work.Step.Kind, known)
 	}
-	outcome := wp.runStep(ctx, exec, ta, run)
+	outcome, ended := exec.takeSecondNameAway(ctx, run.stepRun)
+	if !ended {
+		if work.Step.Kind.NeedsNote() {
+			if err := run.note(ctx, work.Step.Kind, run.known()); err != nil {
+				return actionResult{err: err, stage: "write the step down"}
+			}
+		}
+		outcome = wp.runStep(ctx, exec, ta, run)
+	}
 	if !outcome.Success {
 		return actionResult{outcome: &outcome, err: outcome.Error}
 	}
@@ -278,22 +281,29 @@ func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAct
 	return actionResult{outcome: &outcome}
 }
 
+// takeSecondNameAway comes before the step's own note: until that name is gone,
+// only the note of the move that left it tells it from a file of the user's. It
+// reports whether the step has ended with that.
+func (e *Executor) takeSecondNameAway(ctx context.Context, run *stepRun) (outcome syncdomain.ActionOutcome, ended bool) {
+	if run.SecondName == "" {
+		return outcome, false
+	}
+	finished, err := e.finishHalfMove(ctx, run.StepWork)
+	if err != nil {
+		return e.failedOutcomeWithFailure(&run.Action, run.Action.Type, err, run.Action.Path, syncdomain.PermissionCapabilityLocalWrite), true
+	}
+	if finished {
+		run.moved = true
+		outcome = e.moveOutcome(&run.Action)
+		e.observeMovedLocalChangeTime(&outcome, e.syncTree.Spelling(run.Action.Path))
+	}
+
+	return outcome, finished
+}
+
 func (wp *WorkerPool) runStep(
 	ctx context.Context, exec *Executor, ta *syncdomain.TrackedAction, run *firstTry,
 ) syncdomain.ActionOutcome {
-	if run.SecondName != "" {
-		finished, err := exec.finishHalfMove(ctx, run.StepWork)
-		if err != nil {
-			return exec.failedOutcomeWithFailure(&run.Action, run.Action.Type, err, run.Action.Path, syncdomain.PermissionCapabilityLocalWrite)
-		}
-		if finished {
-			run.moved = true
-			outcome := exec.moveOutcome(&run.Action)
-			exec.observeMovedLocalChangeTime(&outcome, exec.syncTree.Spelling(run.Action.Path))
-
-			return outcome
-		}
-	}
 	outcome := wp.dispatchAction(ctx, exec, ta)
 	if !outcome.Success && run.moved {
 		if err := RunDetachedStoreAccess(ctx, wp.outcomeCommitBound(), run.forget); err != nil {

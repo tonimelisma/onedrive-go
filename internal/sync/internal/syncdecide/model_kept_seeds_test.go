@@ -39,3 +39,14 @@ func TestModel_Seed7001183_AFolderWithSettledThingsInItDoesNotGiveWay(t *testing
 
 	playSeed(t, "no birth times", 7001183)
 }
+
+// Validates: R-2.12.9
+//
+// The last of a ring of moves gave the file its new name and could not take the
+// temporary one away. The step that was to do so was cut off as well.
+func TestModel_Seeds5003774And5005939_ATemporaryNameIsNotTakenForAFile(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "everything", 5003774)
+	playSeed(t, "everything", 5005939)
+}

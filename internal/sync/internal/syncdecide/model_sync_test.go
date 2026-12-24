@@ -440,6 +440,12 @@ func (m *modelSync) begin(step *runningStep) {
 		}
 	}
 	m.trace("begin %v %d %v to %v", step.Kind, step.Item, step.Side, step.To)
+	if second, has := step.Before.SecondName(); has && second != step.To {
+		// As an executor, before the step's own note replaces the one that names it.
+		if id, known := m.idOf(step.Item, step.Side); known && m.w.sides[step.Side].things[id] != nil {
+			m.removeOtherHalf(step, m.w.sides[step.Side].things[id])
+		}
+	}
 	halves := step.Kind == Move && step.Side == Here && step.Type == syncdomain.ItemTypeFile && !m.w.noIdentity && m.w.rnd.Intn(4) == 0
 	if !step.Kind.NeedsNote() && !halves {
 		return

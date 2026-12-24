@@ -29,12 +29,16 @@ type stepLog struct {
 	mu       sync.Mutex
 	noted    []string
 	recorded map[string]*syncdecide.Result
+	onNote   func()
 }
 
 func (l *stepLog) NoteStep(ctx context.Context, step *syncdecide.Step, _ *syncdecide.Facts, _ int64) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.noted = append(l.noted, step.To.Name)
+	if l.onNote != nil {
+		l.onNote()
+	}
 
 	return refusedBy(ctx)
 }
@@ -202,4 +206,55 @@ func TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled(t *testing.T) {
 	require.Error(t, runCtx.Err(), "the run is canceled before the record")
 	require.Contains(t, log.recorded, "Projects")
 	assert.Equal(t, "created-Projects", log.recorded["Projects"].Facts.ID)
+}
+
+// Validates: R-2.12.9
+//
+// A move that was cut left the file a second name, which only the note of that
+// move tells from a file of the user's. A step writes its own note over it once
+// the name is gone.
+func TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote(t *testing.T) {
+	t.Parallel()
+
+	for _, kind := range []syncdecide.StepKind{syncdecide.SetAside, syncdecide.Move, syncdecide.Delete} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+
+			cfg, mgr, syncRoot := newWorkerTestSetup(t)
+			const content = "content\n"
+			here, second := filepath.Join(syncRoot, "a.txt"), filepath.Join(syncRoot, "left.txt")
+			require.NoError(t, os.WriteFile(here, []byte(content), 0o600))
+			require.NoError(t, os.Link(here, second))
+			info, err := os.Stat(here)
+			require.NoError(t, err)
+			action := syncdomain.Action{Type: syncdomain.ActionLocalMove, OldPath: "a.txt", Path: "b.txt"}
+			if kind == syncdecide.Delete {
+				action = syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "a.txt"}
+			}
+			identity := syncfixture.EntryIdentity(t, here)
+			action.View = &syncdomain.PathView{Path: action.Path, Baseline: &syncdomain.BaselineEntry{
+				Path: "a.txt", ItemType: syncdomain.ItemTypeFile, LocalHash: syncfixture.TestQuickXor(content),
+				LocalSize: info.Size(), LocalSizeKnown: true, LocalMtime: info.ModTime().UnixNano(),
+				LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
+			}}
+			work := makeStep(&action, syncdecide.Here, nil)
+			work.Step.Kind, work.SecondName = kind, "left.txt"
+			work.Step.Before = syncdecide.Held{
+				Presence: syncdecide.Has, Place: syncdecide.Place{Name: "a.txt"},
+				Begun: &syncdecide.Begun{Kind: syncdecide.Move, To: syncdecide.Place{Name: "left.txt"}},
+			}
+			log := &stepLog{recorded: map[string]*syncdecide.Result{}}
+			log.onNote = func() { assert.NoFileExists(t, second) }
+			book := NewStepBook(log)
+			book.Put(1, work)
+			pool := NewWorkerPool(WorkerPoolInputs{
+				Config: cfg, Store: mgr, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book,
+			})
+			pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: action})
+			assert.NotEmpty(t, log.noted)
+			assert.NotNil(t, work.Result)
+			assert.NoFileExists(t, second)
+			assert.NoFileExists(t, here)
+		})
+	}
 }
