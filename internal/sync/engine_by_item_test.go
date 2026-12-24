@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"fmt"
 	"os"
 	slashpath "path"
 	"path/filepath"
@@ -193,6 +194,71 @@ func TestByItem_ManyStepsAtOnceConverge(t *testing.T) {
 	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
 	files := slices.DeleteFunc(modelContents(remote.tree()), func(c string) bool { return c == syncfixture.ModelFolderSentinel })
 	assert.ElementsMatch(t, wanted, files, "each content once, and nothing else")
+}
+
+// Validates: R-2.5.8, R-2.17.1, R-6.10.31
+//
+// The store cannot write one time, at each place a sync writes to it: a commit
+// or an item. The sync may fail; the ones after it end with both sides equal
+// and every content kept once.
+func TestByItem_AStoreThatCannotWriteOnceLosesNothing(t *testing.T) {
+	t.Parallel()
+
+	for _, statement := range []string{syncfixture.FaultCommit, "INTO items"} {
+		reached := false
+		for skip := 0; skip == 0 || reached; skip++ {
+			ok := t.Run(fmt.Sprintf("%s %d", statement, skip+1), func(t *testing.T) {
+				reached = aStoreFaultLosesNothing(t, statement, skip)
+			})
+			require.True(t, ok)
+		}
+	}
+}
+
+// aStoreFaultLosesNothing reports whether the statement was reached.
+func aStoreFaultLosesNothing(t *testing.T, statement string, skip int) bool {
+	t.Helper()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	for _, folder := range []string{"a", "b"} {
+		remote.addFolder("item-"+folder, "root", folder)
+	}
+	for _, file := range []string{"edited-here", "edited-online", "gone-here", "gone-online", "moved-here", "moved-online"} {
+		remote.addFile(t, "item-"+file, "item-a", file, file+"\n")
+	}
+	eng, fault := newTestEngineOnFaultStore(t, remote.client(t), nil)
+	syncRoot := eng.syncRoot
+	runScenarioPass(t, eng)
+
+	syncfixture.WriteLocalFile(t, syncRoot, "a/edited-here", "by the user\n")
+	syncfixture.WriteLocalFile(t, syncRoot, "b/deep/new-here", "new here\n")
+	require.NoError(t, os.Remove(filepath.Join(syncRoot, "a", "gone-here")))
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "a", "moved-here"), filepath.Join(syncRoot, "b", "moved-here")))
+	remote.setContent(t, "item-edited-online", "online\n")
+	remote.addFile(t, "item-new", "item-b", "new-online", "new online\n")
+	remote.moveAt(t, "a/moved-online", "b/moved-online")
+	remote.deleteAt(t, "a/gone-online")
+
+	before := fault.Fired()
+	fault.ArmAfter(statement, skip, syncfixture.ErrInjectedFault)
+	if _, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{}); err != nil {
+		t.Logf("the sync ended with: %v", err)
+	}
+	reached := fault.Fired() > before
+	fault.Arm("", nil)
+	for range 3 {
+		expireRetryWork(t, eng)
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
+	files := slices.DeleteFunc(modelContents(remote.tree()), func(c string) bool { return c == syncfixture.ModelFolderSentinel })
+	assert.ElementsMatch(t, []string{
+		"by the user\n", "new here\n", "moved-here\n", "online\n", "new online\n", "moved-online\n",
+	}, files, "each content once, and nothing else")
+
+	return reached
 }
 
 // Validates: R-2.17.10
