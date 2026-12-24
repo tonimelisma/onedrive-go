@@ -81,7 +81,6 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 	}
 
 	released, refused, err := e.releaseBaselineRows(ctx, bl, !unreachable)
-	report.Released = released
 	if err != nil {
 		return err
 	}

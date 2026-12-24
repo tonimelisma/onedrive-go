@@ -223,7 +223,6 @@ func TestRunOnce_FinalDrainReleasesASyncedTree(t *testing.T) {
 
 	report := runReleaseDrain(t, eng)
 
-	assert.Equal(t, releaseSyncedRows, report.Released, "three files and two folders")
 	assert.False(t, report.LocalTreeHolds().Any(), "nothing holds a released tree: %+v", report.LocalTreeHolds())
 	assert.Empty(t, releaseRootEntries(t, syncRoot), "the root is empty and stays for the parent")
 	assert.Empty(t, releaseBaselinePaths(t, eng), "no baseline row outlives its file")
@@ -309,7 +308,7 @@ func TestRunOnce_FinalDrainKeepsTheWholeTreeForWhatTheDeleteRuleDoesNotRemove(t 
 			for pass := range 2 {
 				report := runReleaseDrain(t, eng)
 
-				assert.Zero(t, report.Released, "pass %d removes nothing", pass)
+				assert.Len(t, releaseBaselinePaths(t, eng), releaseSyncedRows, "pass %d removes nothing", pass)
 				assert.Zero(t, report.Downloads+report.Uploads, "pass %d transfers nothing", pass)
 				holds := report.LocalTreeHolds()
 				require.True(t, holds.Any(), "pass %d: the tree is kept", pass)
@@ -323,7 +322,6 @@ func TestRunOnce_FinalDrainKeepsTheWholeTreeForWhatTheDeleteRuleDoesNotRemove(t 
 					assert.Empty(t, releaseKeptIssuePaths(t, eng))
 				}
 			}
-			assert.Len(t, releaseBaselinePaths(t, eng), releaseSyncedRows, "every row stays")
 			for _, synced := range []string{releaseFileA, releaseFileB, releaseFileTop} {
 				assert.FileExists(t, filepath.Join(syncRoot, filepath.FromSlash(synced)))
 			}
@@ -392,12 +390,11 @@ func TestReleaseLocalTree_ANewOrChangedFileIsLeftForTheNextDrain(t *testing.T) {
 			report := &Report{Mode: syncdomain.SyncBidirectional}
 			require.NoError(t, eng.releaseLocalTree(t.Context(), report))
 
-			assert.Zero(t, report.Released, "the survey sees the change: nothing leaves")
 			assert.Equal(t, 1, report.LeftWork().WillRetry, "the file is work for the next drain")
 			assert.Zero(t, report.KeptNotOnOneDrive.Count)
 			assert.Empty(t, releaseKeptIssuePaths(t, eng), "left work is not kept")
 			assert.Equal(t, tc.wantFiles, releaseLocalFiles(t, syncRoot))
-			assert.Equal(t, allSynced, releaseBaselinePaths(t, eng), "every entry keeps its row")
+			assert.Equal(t, allSynced, releaseBaselinePaths(t, eng), "the survey sees the change: nothing leaves")
 			assert.Empty(t, remote.deletes)
 
 			next := runReleaseDrain(t, eng)
@@ -502,7 +499,6 @@ func TestReleaseLocalTree_AReadableFolderStopsAtTheFirstRefusal(t *testing.T) {
 	report := &Report{Mode: syncdomain.SyncBidirectional}
 	require.NoError(t, eng.releaseLocalTree(t.Context(), report))
 
-	assert.Equal(t, refused, report.Released, "what sorts before the refusal leaves")
 	assert.Equal(t, 1, report.LeftWork().WillRetry, "the refused file is work for the next drain")
 	rows := releaseBaselinePaths(t, eng)
 	assert.Contains(t, rows, releaseSyncedFolder)

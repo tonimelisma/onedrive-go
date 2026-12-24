@@ -37,7 +37,7 @@ type (
 	// last pass ended in: DeferredByMode, the held deletes, LeftForNextSync,
 	// LastPassFailed, LastPassKeptForRetry, LastPassAwaitingUser, the counts
 	// read from the store after it (UnsyncedIssues, InterruptedRemovals), and
-	// what a release of the local tree did after it (Released, KeptNotOnOneDrive,
+	// what a release of the local tree kept after it (KeptNotOnOneDrive,
 	// KeptNotUploaded, KeptNotWritable, KeptNotRemoved). What the run left
 	// (LeftWork) and whether its local tree may be removed (LocalTreeHolds)
 	// are read from that state alone.
@@ -84,11 +84,8 @@ type (
 		// unsynced, so it is not work left, but it keeps the local tree from
 		// being removed (LocalTreeHolds). Read with UnsyncedIssues.
 		InterruptedRemovals int
-		// Released is how many synced files and folders the release of the
-		// local tree (RunOptions.ReleaseLocalTree) took out of the sync
-		// folder, each by the local delete rule.
-		Released int
-		// KeptNotOnOneDrive is what the release found in the tree that sync
+		// KeptNotOnOneDrive is what the release of the local tree
+		// (RunOptions.ReleaseLocalTree) found in the tree that sync
 		// does not sync (a symbolic link, a special file, an entry the
 		// content filter hides or a name sync reserves) and so kept,
 		// KeptNotUploaded the new or changed files it kept because the shared

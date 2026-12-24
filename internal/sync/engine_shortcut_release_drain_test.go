@@ -108,7 +108,7 @@ func TestRunOnce_FinalDrainCreatesNothingNewLocally(t *testing.T) {
 			assert.Equal(t, synced, drain.downloads.snapshot(), "nothing is downloaded")
 			assert.Equal(t, 1, drain.passes()-passes, "it is no follow-up work")
 			assert.False(t, report.LocalTreeHolds().Any(), "nor work left: %+v", report.LocalTreeHolds())
-			assert.Equal(t, releaseSyncedRows, report.Released, "the release runs")
+			assert.Empty(t, releaseBaselinePaths(t, drain.eng), "the release takes every synced entry")
 			assert.Empty(t, releaseRootEntries(t, drain.syncRoot), "no entry is made for it")
 			assert.Equal(t, before, drain.remote.tree())
 			assert.Empty(t, drain.remote.deletes)
@@ -162,7 +162,6 @@ func TestRunOnce_FinalDrainMovesASyncedFileIntoANewFolderAndReleasesBoth(t *test
 	assert.Equal(t, 1, report.FolderCreates, "into the folder the move needs")
 	assert.Equal(t, synced, drain.downloads.snapshot(), "the new file beside it is not downloaded")
 	assert.False(t, report.LocalTreeHolds().Any(), "%+v", report.LocalTreeHolds())
-	assert.Equal(t, releaseSyncedRows+1, report.Released, "the moved file, its new folder and the rest of the tree")
 	assert.Empty(t, releaseRootEntries(t, drain.syncRoot))
 	assert.Empty(t, releaseBaselinePaths(t, drain.eng))
 	assert.Empty(t, drain.remote.deletes)
@@ -214,8 +213,7 @@ func TestRunOnce_ARefusalThatPersistsNeverDownloadsWhatTheReleaseTook(t *testing
 
 			first := runReleaseDrain(t, drain.eng)
 
-			assert.Equal(t, 2, first.Released, "the first two files leave")
-			assert.Equal(t, int32(2), removed.Load())
+			assert.Equal(t, int32(2), removed.Load(), "the first two files leave")
 			assertReleaseKeptTheThird(t, drain, first, tc.changeUnseen)
 			assert.Equal(t, []string{"Docs/c.txt"}, releaseLocalFiles(t, drain.syncRoot))
 			assert.Equal(t, []string{"Docs", "Docs/c.txt"}, releaseBaselinePaths(t, drain.eng),
@@ -236,7 +234,6 @@ func TestRunOnce_ARefusalThatPersistsNeverDownloadsWhatTheReleaseTook(t *testing
 				assert.Empty(t, releaseBaselinePaths(t, drain.eng))
 			} else {
 				assert.Equal(t, int32(2), removed.Load(), "the second drain removes nothing")
-				assert.Zero(t, second.Released)
 				assertReleaseKeptTheThird(t, drain, second, false)
 				assert.Equal(t, []string{"Docs/c.txt"}, releaseLocalFiles(t, drain.syncRoot))
 				assert.Equal(t, []string{"Docs", "Docs/c.txt"}, releaseBaselinePaths(t, drain.eng))
@@ -344,14 +341,13 @@ func TestRunOnce_FinalDrainKeepsATreeWithAFolderThatCannotBeWrittenTo(t *testing
 			for pass := range 2 {
 				report := runReleaseDrain(t, drain.eng)
 
-				assert.Zero(t, report.Released, "pass %d removes nothing", pass)
+				assert.Len(t, releaseBaselinePaths(t, drain.eng), releaseSyncedRows, "pass %d removes nothing", pass)
 				holds := report.LocalTreeHolds()
 				assert.Equal(t, KeptEntries{Count: 1, Examples: []string{tc.folder}}, holds.KeptNotWritable)
 				assert.Contains(t, holds.Reasons(), "1 folder cannot be written to "+tc.named+"; make it writable to finish")
 				assert.Equal(t, tc.issues, releaseKeptIssuePaths(t, drain.eng), "pass %d", pass)
 			}
 			assert.Equal(t, []string{releaseFileA, releaseFileB, releaseFileTop}, releaseLocalFiles(t, drain.syncRoot))
-			assert.Len(t, releaseBaselinePaths(t, drain.eng), releaseSyncedRows, "every row stays")
 			assert.Equal(t, synced, drain.downloads.snapshot(), "nothing is downloaded")
 			assert.Empty(t, drain.remote.deletes)
 		})
@@ -374,7 +370,7 @@ func TestReleaseLocalTree_ARowWithoutAModificationTimeWaitsForTheNextDrain(t *te
 	report := &Report{Mode: syncdomain.SyncBidirectional}
 	require.NoError(t, eng.releaseLocalTree(t.Context(), report))
 
-	assert.Zero(t, report.Released, "nothing leaves")
+	assert.Len(t, releaseBaselinePaths(t, eng), releaseSyncedRows, "nothing leaves")
 	assert.Equal(t, 1, report.LeftWork().WillRetry, "the file is work for the next drain")
 	assert.Equal(t, []string{releaseFileA, releaseFileB, releaseFileTop}, releaseLocalFiles(t, syncRoot))
 
@@ -409,7 +405,6 @@ func TestReleaseLocalTree_ARestoreThatFailsStillPutsBackTheRestOfTheBatch(t *tes
 
 	require.ErrorIs(t, err, errRestore)
 	assert.Contains(t, err.Error(), "restoring the baseline row of "+releaseFileA)
-	assert.Equal(t, 1, report.Released, "Docs/sub/b.txt left before the refusal")
 	assert.Equal(t, []string{releaseSyncedFolder, "Docs/sub", releaseFileTop}, releaseBaselinePaths(t, eng),
 		"the rest of the batch has its rows back")
 	assert.Equal(t, []string{releaseFileA, releaseFileTop}, releaseLocalFiles(t, syncRoot))
