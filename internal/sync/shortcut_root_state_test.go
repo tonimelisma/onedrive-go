@@ -189,6 +189,8 @@ func TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain(
 	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
 	require.NoError(t, os.MkdirAll(filepath.Join(aliasRoot, "sub"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(aliasRoot, "sub", "arrived-late.txt"), []byte("mine"), 0o600))
+	identity, err := eng.syncTree.IdentityNoFollow("Shared/Docs")
+	require.NoError(t, err)
 	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
@@ -199,6 +201,7 @@ func TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain(
 		RemoteIsFolder:    true,
 		State:             syncshortcut.ShortcutRootStateRemovedFinalDrain,
 		ProtectedPaths:    []string{"Shared/Docs"},
+		LocalRootIdentity: &identity,
 	}}))
 
 	snapshot, err := eng.ShortcutChildAckHandle().AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{

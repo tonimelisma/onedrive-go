@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // A complete enumeration returned the item, but the converter dropped it (it
@@ -202,6 +203,7 @@ func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *te
 				RemoteIsFolder:    true,
 				State:             syncshortcut.ShortcutRootStateActive,
 				ProtectedPaths:    []string{"Shared/Docs"},
+				LocalRootIdentity: &synctree.FileIdentity{Device: 7, Inode: 9},
 			}}))
 
 			// A complete enumeration that omitted the placeholder.

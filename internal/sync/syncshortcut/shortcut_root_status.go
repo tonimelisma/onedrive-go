@@ -182,9 +182,9 @@ func shortcutRootLifecycleMetadataFor(state ShortcutRootState) (shortcutRootLife
 func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLifecycleMetadata {
 	baseRecovery := map[shortcutRootLifecycleEvent][]ShortcutRootState{
 		shortcutRootEventRemoteUpsert:      {ShortcutRootStateActive},
-		shortcutRootEventRemoteDelete:      {ShortcutRootStateRemovedFinalDrain},
+		shortcutRootEventRemoteDelete:      {ShortcutRootStateRemovedFinalDrain, ShortcutRootStateRemovedChildCleanupPending},
 		shortcutRootEventRemoteUnavailable: {ShortcutRootStateTargetUnavailable},
-		shortcutRootEventCompleteOmission:  {ShortcutRootStateRemovedFinalDrain},
+		shortcutRootEventCompleteOmission:  {ShortcutRootStateRemovedFinalDrain, ShortcutRootStateRemovedChildCleanupPending},
 		shortcutRootEventPathHeldByAnother: {ShortcutRootStateOtherFolderLeaving},
 		shortcutRootEventLocalRootReady:    {ShortcutRootStateActive},
 		shortcutRootEventLocalPathBlocked: {
@@ -407,9 +407,9 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			protectsPath: true,
 			transitions: map[shortcutRootLifecycleEvent][]ShortcutRootState{
 				shortcutRootEventRemoteUpsert:            {ShortcutRootStateActive},
-				shortcutRootEventRemoteDelete:            {ShortcutRootStateRemovedFinalDrain},
+				shortcutRootEventRemoteDelete:            {ShortcutRootStateRemovedFinalDrain, ShortcutRootStateRemovedChildCleanupPending},
 				shortcutRootEventRemoteUnavailable:       {ShortcutRootStateTargetUnavailable},
-				shortcutRootEventCompleteOmission:        {ShortcutRootStateRemovedFinalDrain},
+				shortcutRootEventCompleteOmission:        {ShortcutRootStateRemovedFinalDrain, ShortcutRootStateRemovedChildCleanupPending},
 				shortcutRootEventDuplicateTargetDetected: {ShortcutRootStateDuplicateTarget},
 				shortcutRootEventDuplicateTargetResolved: {ShortcutRootStateActive},
 				shortcutRootEventPathHeldByAnother:       {ShortcutRootStateOtherFolderLeaving},

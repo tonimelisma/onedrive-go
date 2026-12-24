@@ -358,6 +358,15 @@ func (s *shortcutRoots) reconcileShortcutRootLocalStateRecord(
 	}
 	if normalized.State == syncshortcut.ShortcutRootStateRemovedFinalDrain {
 		observation := s.observeShortcutRootLocalState(&normalized)
+		if normalized.LocalRootIdentity != nil && observation.RelativePathOK &&
+			!syncshortcut.ShortcutRootFolderAtItsPath(&normalized, &observation) {
+			observation.Candidates, observation.CandidateErr = s.shortcutRootIdentityCandidates(
+				&normalized, observation.RelativePath, localRows)
+			if observation.CandidateErr != nil {
+				s.logger.Warn("could not look for a removed shared folder's local folder; it waits for the next pass",
+					slog.String("path", normalized.RelativeLocalPath), slog.Any("error", observation.CandidateErr))
+			}
+		}
 		next, changed := syncshortcut.PlanRetiringShortcutRoot(&normalized, &observation)
 		return shortcutRootLocalReconcileStep{record: next, changed: changed}, nil
 	}
