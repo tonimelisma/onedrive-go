@@ -51,3 +51,24 @@ func sharedFolderRecord(t *testing.T, eng *testEngine, binding string) syncshort
 
 	return syncshortcut.ShortcutRootRecord{}
 }
+
+// A shortcut moved into another folder on OneDrive takes its local folder
+// along: the folder is looked for where it was, not only beside its new place,
+// where its absence would read as the user's delete of the shortcut.
+//
+// Validates: R-2.4.19
+func TestEngine_AShortcutMovedToAnotherFolderOnlineTakesItsLocalFolderAlong(t *testing.T) {
+	t.Parallel()
+
+	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+	bindTwoSharedFolders(t, eng, syncRoot)
+
+	renameSharedFoldersOnline(t, eng, [2]string{"a", "Team/Alpha"})
+	_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+	require.NoError(t, err)
+
+	assert.FileExists(t, filepath.Join(syncRoot, "Team", "Alpha", "of-a"))
+	root := sharedFolderRecord(t, eng, "a")
+	assert.Equal(t, syncshortcut.ShortcutRootStateActive, root.State)
+	assert.Equal(t, "Team/Alpha", root.RelativeLocalPath)
+}

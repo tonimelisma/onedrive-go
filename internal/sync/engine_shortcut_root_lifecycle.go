@@ -476,7 +476,7 @@ func (s *shortcutRoots) reconcileMissingMaterializedShortcutRoot(
 	relativePath string,
 	localRows []syncdomain.LocalStateRow,
 ) (syncshortcut.ShortcutRootRecord, bool, error) {
-	candidates, candidateErr := s.shortcutRootIdentityCandidates(relativePath, *record.LocalRootIdentity, localRows)
+	candidates, candidateErr := s.shortcutRootIdentityCandidates(record, relativePath, localRows)
 	observation := syncshortcut.ShortcutRootLocalObservation{
 		RelativePath: relativePath,
 		Candidates:   candidates,
@@ -528,12 +528,28 @@ func (s *shortcutRoots) logAliasMutationFailure(record *syncshortcut.ShortcutRoo
 		slog.String("path", record.RelativeLocalPath), slog.Any("error", err))
 }
 
+// shortcutRootIdentityCandidates is where record's own folder, missing from
+// relativePath, is now: at a path the last scan saw it, at one the record
+// remembers, which may be in another folder, or beside relativePath.
 func (s *shortcutRoots) shortcutRootIdentityCandidates(
+	record *syncshortcut.ShortcutRootRecord,
 	relativePath string,
-	identity synctree.FileIdentity,
 	localRows []syncdomain.LocalStateRow,
 ) ([]string, error) {
+	identity := *record.LocalRootIdentity
 	candidates := syncshortcut.ShortcutRootIdentityCandidatesFromLocalState(relativePath, identity, localRows)
+	for _, remembered := range record.ProtectedPaths {
+		if remembered == syncshortcut.NormalizedProtectedRootPath(relativePath) {
+			continue
+		}
+		found, err := s.isFolderAt(s.shortcutRootOnDisk(remembered), identity)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			candidates = append(candidates, remembered)
+		}
+	}
 	liveCandidates, err := s.shortcutRootIdentityCandidatesFromFilesystem(relativePath, identity)
 	if err != nil {
 		return nil, err
@@ -607,27 +623,32 @@ func (s *shortcutRoots) shortcutRootIdentityCandidateFromFilesystemEntry(
 	if parentOnDisk != "" {
 		onDisk = filepath.Join(parentOnDisk, entryName)
 	}
+	found, err := s.isFolderAt(onDisk, identity)
+
+	return candidate, found, err
+}
+
+// isFolderAt reports whether the entry at onDisk is the folder identity names.
+func (s *shortcutRoots) isFolderAt(onDisk string, identity synctree.FileIdentity) (bool, error) {
 	state, err := s.syncTree.PathStateNoFollow(onDisk)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("stat shortcut alias rename candidate: %w", err)
+		return false, fmt.Errorf("stat shared folder candidate: %w", err)
 	}
 	if !state.Exists || !state.IsDir {
-		return "", false, nil
+		return false, nil
 	}
-	candidateIdentity, err := s.syncTree.IdentityNoFollow(onDisk)
+	found, err := s.syncTree.IdentityNoFollow(onDisk)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("read shortcut alias rename candidate identity: %w", err)
+		return false, fmt.Errorf("read shared folder candidate identity: %w", err)
 	}
-	if !synctree.SameIdentity(identity, candidateIdentity) {
-		return "", false, nil
-	}
-	return candidate, true, nil
+
+	return synctree.SameIdentity(identity, found), nil
 }
 
 func (s *shortcutRoots) moveRemoteRenamedShortcutProjection(
