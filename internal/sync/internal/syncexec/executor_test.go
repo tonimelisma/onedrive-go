@@ -19,7 +19,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -111,16 +110,13 @@ func newTestExecutorConfigWithPathConvergence(
 const testMountRootID = "mount-root-id"
 
 // mustNewExecutorConfig builds a configuration from in, filling what it
-// leaves zero of the clock (the wall clock), the trash (a fresh one in a temp directory) and the
+// leaves zero of the clock (the wall clock) and the
 // pending-create and move-intent records (in memory, on the clock).
 func mustNewExecutorConfig(t *testing.T, in *ExecutorInputs) *ExecutorConfig {
 	t.Helper()
 
 	if in.Now == nil {
 		in.Now = time.Now
-	}
-	if in.Trash == nil {
-		in.Trash = localtrash.Open(filepath.Join(t.TempDir(), "trash"), nil)
 	}
 	if in.PendingCreates == nil || in.MoveIntents == nil {
 		records := syncfixture.NewMemoryExecutorRecords(in.Now)
@@ -4013,8 +4009,7 @@ func TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving(t *te
 // A local move that replaces its destination (OneDrive moved an item over a
 // file it deleted) replaces only the version the plan saw; a destination that
 // changed since planning is stale and stays untouched. The version replaced
-// leaves the sync folder once, by the local delete rule: into the trash,
-// where it is the destination's own file and is there exactly once. The
+// is deleted by the local delete rule. The
 // rename then replaces nothing: the destination name holds the moved file
 // itself.
 func TestExecutor_LocalMove_ReplacesOnlyTheVerifiedDestination(t *testing.T) {
@@ -4025,14 +4020,13 @@ func TestExecutor_LocalMove_ReplacesOnlyTheVerifiedDestination(t *testing.T) {
 		destination string
 		wantReplace bool
 	}{
-		{name: "unchanged destination goes to the trash", destination: "bravo\n", wantReplace: true},
+		{name: "unchanged destination is replaced", destination: "bravo\n", wantReplace: true},
 		{name: "changed destination is stale", destination: "edited after planning\n", wantReplace: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			trash := cfg.trash
 			e := NewExecution(cfg, syncfixture.EmptyBaseline())
 			syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "alpha\n")
 			syncfixture.WriteExecTestFile(t, syncRoot, "b.txt", "bravo\n")
@@ -4040,7 +4034,7 @@ func TestExecutor_LocalMove_ReplacesOnlyTheVerifiedDestination(t *testing.T) {
 			if tc.destination != "bravo\n" {
 				syncfixture.WriteExecTestFile(t, syncRoot, "b.txt", tc.destination)
 			}
-			moved, displaced := syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt")), syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "b.txt"))
+			moved := syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt"))
 
 			action := &syncdomain.Action{
 				Type:               syncdomain.ActionLocalMove,
@@ -4062,9 +4056,6 @@ func TestExecutor_LocalMove_ReplacesOnlyTheVerifiedDestination(t *testing.T) {
 				require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 				assert.Equal(t, tc.destination, string(data), "a changed destination is never replaced")
 				assert.FileExists(t, filepath.Join(syncRoot, "a.txt"))
-				entries, err := trash.List()
-				require.NoError(t, err)
-				assert.Empty(t, entries, "a destination that is not replaced does not go to the trash")
 				return
 			}
 			syncfixture.RequireOutcomeSuccess(t, &o)
@@ -4072,8 +4063,6 @@ func TestExecutor_LocalMove_ReplacesOnlyTheVerifiedDestination(t *testing.T) {
 			assert.NoFileExists(t, filepath.Join(syncRoot, "a.txt"))
 			assert.Equal(t, moved, syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "b.txt")), "b.txt is the moved file itself")
 			assert.Equal(t, []string{"b.txt"}, syncfixture.LocalNames(t, syncRoot), "nothing is left beside it")
-			kept := syncfixture.RequireTrashHoldsOnce(t, trash, "b.txt", "bravo\n")
-			assert.Equal(t, displaced, syncfixture.EntryIdentity(t, kept.ItemPath), "the trash holds the destination's own file, not a copy")
 		})
 	}
 }

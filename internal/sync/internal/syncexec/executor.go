@@ -12,7 +12,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -77,10 +76,6 @@ type ExecutorConfig struct {
 	// isSharedFolder is ExecutorInputs.IsSharedFolder; nil for none.
 	isSharedFolder func(relPath string, info fs.FileInfo) bool
 
-	// trash keeps what local deletes remove and what downloads replace
-	// (R-6.4.9).
-	trash *localtrash.Trash
-
 	// pendingCreates records new files whose empty item exists before their
 	// content is sent (R-5.6.15).
 	pendingCreates PendingCreateStore
@@ -105,7 +100,7 @@ type Executor struct {
 
 // ExecutorInputs is everything NewExecutorConfig builds an executor
 // configuration from. Items, Transfers, SyncTree, DriveID,
-// Logger, Trash, PendingCreates, MoveIntents and Now are required;
+// Logger, PendingCreates, MoveIntents and Now are required;
 // the rest may be zero.
 type ExecutorInputs struct {
 	Items ItemClient
@@ -126,9 +121,6 @@ type ExecutorInputs struct {
 	// binding made after startup is seen here too.
 	SyncRootIdentity *syncdomain.SyncRootIdentity
 	PathConvergence  driveops.PathConvergence
-	// Trash keeps what local deletes remove and what downloads replace
-	// (R-6.4.9).
-	Trash *localtrash.Trash
 	// PendingCreates records new files whose empty item exists before their
 	// content is sent (R-5.6.15).
 	PendingCreates PendingCreateStore
@@ -167,7 +159,6 @@ func NewExecutorConfig(in *ExecutorInputs) (*ExecutorConfig, error) {
 		contentFilter:    syncdomain.NewContentFilter(syncdomain.CloneContentFilterConfig(in.ContentFilter)),
 		syncRootIdentity: in.SyncRootIdentity,
 		pathConvergence:  in.PathConvergence,
-		trash:            in.Trash,
 		pendingCreates:   in.PendingCreates,
 		moveIntents:      in.MoveIntents,
 		nowFunc:          in.Now,
@@ -190,7 +181,6 @@ func (in *ExecutorInputs) missingRequiredField() string {
 		{name: "SyncTree", missing: in.SyncTree == nil},
 		{name: "DriveID", missing: in.DriveID.IsZero()},
 		{name: "Logger", missing: in.Logger == nil},
-		{name: "Trash", missing: in.Trash == nil},
 		{name: "PendingCreates", missing: in.PendingCreates == nil},
 		{name: "MoveIntents", missing: in.MoveIntents == nil},
 		{name: "Now", missing: in.Now == nil},

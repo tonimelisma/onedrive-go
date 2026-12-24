@@ -2,7 +2,7 @@
 
 GOVERNS: internal/sync/internal/syncexec/action_freshness.go, internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_conflict.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_parent_checks.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
 
-Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.9, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.4.12, R-6.4.13, R-6.10.30, R-6.7.37, R-2.12.9, R-2.12.10
+Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.9, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.10.30, R-6.7.37, R-2.12.9, R-2.12.10
 
 ## Overview
 
@@ -56,16 +56,15 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | Folder eTag churn from descendant changes neither supersedes a folder move nor conditions it, while a file's eTag mismatch still supersedes. | `TestExecutor_RemoteMove_FolderETagChurnFromChildrenDoesNotSupersede`, `TestExecutor_RemoteMove_FileETagMismatchStillSupersedes`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
 | Move outcomes publish observed or proven local facts, keep a pending remote edit visible, and folder creates record local filesystem identity. | `TestExecutor_LocalMove_PublishesSourceBaselineLocalHalf`, `TestExecutor_LocalMove_RemoteEditKeepsBaselineRemoteContent`, `TestExecutor_RemoteMove_PublishesObservedDestinationLocalTruth`, `TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity`, `TestExecutor_CreateRemoteFolder_RecordsObservedLocalIdentity` |
 | Edit/edit and create/create conflicts are handled immediately by preserving both versions with a local conflict copy and downloading the canonical remote version. | `TestExecutor_Conflict_EditEdit_KeepBoth`, `TestExecutor_Conflict_EditEdit_KeepBoth_ConflictCopyCollisionGetsSuffix`, `TestExecutor_ConflictDownloadFails_LeavesConflictCopy`, `TestConflictCopyPath_Normal`, `TestExecutor_DirectoryConflictCopy_VanishedSourceIsTheVanishedFileOutcome` |
-| Planner-generated edit/delete uploads remain concrete execution work, while stale local deletes return a superseded precondition outcome so the engine replans instead of inventing new sync intent inside the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_ConflictCopy_SameSecondCopiesTakeTheirOwnNames`, `TestExecutor_ConflictCopy_FailedRenameLeavesNoConflictCopyName`, `TestExecutor_ConflictCopy_LeavesExactlyOneCopyHoldingTheOriginal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoBaselineHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_NoBaselineHashAndUnchangedFile_Deletes`, `TestExecutor_LocalDelete_NoBaselineEvidence_PreservesLocalContent`, `TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOrSuccess` |
+| Planner-generated edit/delete uploads remain concrete execution work, while stale local deletes return a superseded precondition outcome so the engine replans instead of inventing new sync intent inside the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_ConflictCopy_SameSecondCopiesTakeTheirOwnNames`, `TestExecutor_ConflictCopy_FailedRenameLeavesNoConflictCopyName`, `TestExecutor_ConflictCopy_LeavesExactlyOneCopyHoldingTheOriginal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoBaselineHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_NoLocalHashIsJudgedByTheRemoteHash`, `TestExecutor_LocalDelete_NoBaselineEvidence_PreservesLocalContent`, `TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOrSuccess` |
 | Worker-start validation rejects already-submitted stale actions before executor side effects, while suspect local truth disables local-state-based rejection. Dependent uploads and downloads after planned remote moves tolerate move-produced eTag churn but still reject proven remote content drift. A download onto the copy a local move of the same plan puts at its path (`MovedLocalPath`) reads its planned local truth at the move's source, where local_state still records it, and its overwrite check proves the target by the planned hash alone, since the rename moved its inode change time. Executable actions without planner truth fail closed. | `TestWorkerStartFreshness_LocalUploadMismatchIsSupersededBeforeExecution`, `TestWorkerStartFreshness_SuspectLocalTruthDoesNotSupersedeFromLocalState`, `TestActionFreshness_PostRemoteMoveUploadAllowsMoveProducedETagChange`, `TestActionFreshness_PostRemoteMoveUploadRejectsRemoteContentChange`, `TestActionFreshness_PostRemoteMoveDownloadAllowsOnlyTheMoveProducedETagChange`, `TestActionFreshness_MovedIntoPlaceDownloadReadsTheMoveSource`, `TestExecutor_Download_MovedIntoPlaceTargetIsProvenByItsHash`, `TestActionFreshness_MissingPlannerViewFailsClosedForExecutableAction` |
 | Local mutation is refused beneath a symlinked ancestor, at every mutating action, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_ConflictCopy_SymlinkedAncestorIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
 | Uploads read through a followed alias: a file beneath a directory symlink whose target is outside the sync root uploads with the target content, its followed facts are still checked against the plan, the same path still refuses a download, and a path that lexically leaves the root is refused. | `TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot`, `TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds`, `TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget`, `TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused`, `TestExecutor_Upload_PathLeavingSyncRootIsRefused`, `TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition` |
-| Local deletes and download overwrites act only on the inode they verified, keep a file replaced mid-check, and put what they remove or replace in the drive's local trash. | `TestDeleteLocalFile_MovesTheFileToTheTrash`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestDetachRegularFile_FileReplacedDuringVerifyIsKept`, `TestRunOnce_RemoteDeleteMovesLocalFileToTrash`, `TestRunOnce_DownloadOverwriteKeepsPreviousVersionInTrash`, `TestDetachRegularFile_InPlaceWriteAfterVerifyIsKept`, `TestCopyVerified_WriteDuringCopyDiscardsTheCopy`, `TestTrash_CrashBetweenMoveAndCommitIsRecoverable`, `TestTrash_FailedCommitLeavesARecoverablePendingEntry`, `TestTrash_OrphanItemIsListedAndKept`, `TestTrash_RestoreAcrossFilesystemsCopies`, `TestTrash_RestoreRefusesSymlinkedAncestor`, `TestRefuseSymlinkedAncestors_RefusesATargetItCannotPlaceInTheSyncFolder`, `TestTrash_RestoreRefusesAMissingSyncFolder`, `TestTrash_RestoreCreatesMissingFoldersThatFollowTheUmask`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted`, `TestTrash_CrossFilesystemRestoreKeepsModeAndTime`, `TestTrash_UncheckableItemIsNeverPurged`, `TestTrash_RestoreThroughASwappedFolderStaysInside`, `TestTrash_CrossFilesystemRestoreThroughASwappedFolderStaysInside`, `TestTrash_PutBackMakesNoFolderThroughASwappedFolder`, `TestRoot_MoveInNoReplace_CopyKeepsModeAndTime`, `TestRoot_RenameNoReplace_SourceThatCannotBeRemovedIsReportedAfterSuccess`, `TestTrash_RestoreThatLeavesItsTemporaryCopyFinishesAndNamesIt`, `TestTrash_RestoreThatLeavesItsTemporaryCopyAndThenFailsNamesBoth`, `TestTrash_RestoreThatFailsAfterPlacingTheFileReturnsWhereItIs` |
-| A cross-filesystem trash placement or restore is durable before the source goes: the destination folder is fsynced after the rename, a sync failure discards the copy (only while its name still holds the copy's inode), and an entry left with only an interrupted `.copy-*` file is listed, never purged, and not restored as the file. | `TestCopyVerified_SyncsTheDestinationFolder`, `TestCopyVerified_DirectorySyncFailureLeavesNothingAtTheDestination`, `TestCopyVerified_DiscardLeavesAFileThatReplacedTheCopy`, `TestCopyVerified_ToleratesUnsupportedDirectorySync`, `TestTrash_CrossFilesystemRestoreSyncsTheTargetFolder`, `TestTrash_IncompleteCrossFilesystemCopyIsNeverPurged` |
+| Local deletes and download overwrites act only on the inode they verified, keep a file replaced or written mid-check and one whose synced content is unknown, and leave no copy behind. | `TestDeleteLocalFile_RemovesTheVerifiedFile`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`, `TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded`, `TestRemoveVerifiedRegularFile_RemovesTheVerifiedFile`, `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`, `TestVerifiedOperations_InPlaceWriteAfterVerifyIsKept`, `TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`, `TestRunOnce_RemoteDeleteLeavesNoCopyBehind`, `TestRunOnce_DownloadOverwriteLeavesNoCopyBehind`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted` |
 | A recursive remote folder delete refuses to take descendants sync never saw or that changed online; a remote delete re-checks local absence and the sync folder identity; a local folder delete over only ignored children converges and the folder stays deleted online until it holds something sync sees. | `TestExecuteRemoteDelete_FolderWithUnobservedChildIsStale`, `TestExecuteRemoteDelete_FolderWithOnlySyncedUnchangedChildrenRuns`, `TestExecuteRemoteDelete_FolderChildChangedOnlyInETagOrSizeIsStale`, `TestExecuteRemoteDelete_FolderOverListingCapIsDurableIssueNotStale`, `TestRunOnce_LocalFolderDeleteKeepsRemoteChildAddedAfterObservation`, `TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded`, `TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsThePath`, `TestDeleteLocalFolder_OnlyIgnoredChildrenConverges`, `TestRunOnce_RemoteFolderDeleteWithIgnoredLocalFileConverges`, `TestRunOnce_FolderRecreatedWhereAKeptFolderWasIsCreatedOnline` |
 | Through the engine, a folder whose live listing exceeds the cap is left on OneDrive, its delete recorded as a backed-off durable issue that the next pass neither relists nor retries; a child edited online after observation stops the folder delete and the edit comes back down; a folder back locally before its delete runs stays on both sides; and local absence still holds below a regular file and across a type change, so those remote deletes run. | `TestRunOnce_RemoteFolderDeleteOverListingCapIsADurableIssueNotRelistedEveryPass`, `TestRunOnce_RemoteFolderDeleteRefusesAChildEditedOnlineAfterObservation`, `TestRunOnce_RemoteFolderDeleteRefusedWhenTheFolderIsBackLocally`, `TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange` |
-| A crash right after a local delete moved the file into the trash (its entry still pending) or right after OneDrive deleted an item, before either outcome commits, recovers: the trash entry is listed once and restores, nothing is deleted twice, re-uploaded or downloaded again (crash points `delete.local_trashed` and `delete.remote_done`). | `TestCrashRecovery_DeleteBoundariesDeleteOnceAndKeepTheTrashEntry`, `TestCrashRecovery_EveryCrashPointConverges` |
-| A crash between the two steps of a local move that replaces its destination, after the destination's file went to the trash and before the rename, recovers: the next plan finishes the move with no delete on OneDrive, no conflict copy and no upload, and the displaced file stays in the trash once (crash point `exec.local_move_destination_trashed`, R-2.17.9). | `TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove` |
+| A crash right after a local delete removed the file or right after OneDrive deleted an item, before either outcome commits, recovers: nothing is deleted twice, re-uploaded or downloaded again (crash points `delete.local_done` and `delete.remote_done`). | `TestCrashRecovery_DeleteBoundariesDeleteOnce`, `TestCrashRecovery_EveryCrashPointConverges` |
+| A crash between the two steps of a local move that replaces its destination, after the destination's file was deleted and before the rename, recovers: the next plan finishes the move with no delete on OneDrive, no conflict copy and no upload (crash point `exec.local_move_destination_removed`, R-2.17.9). | `TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove` |
 | Executor live preconditions reject stale work at the side-effect boundary without mutating local or remote state. | `TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure`, `TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition`, `TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_CreateRemoteFolder_MissingParentPreflightReturnsStalePrecondition`, `TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition`, `TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition`, `TestExecutor_ConflictDownload_TargetReappearsAfterConflictCopyReturnsStalePrecondition`, `TestExecutor_Download_MountRootAllowsGraphDriveRootPath`, `TestExecutor_LocalMove_MissingDestinationParentIsStale`, `TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending`, `TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition` |
 | On a byte-exact filesystem every local operation addresses an existing entry by its spelling on disk: an NFD-named file uploads in one pass, a remote edit replaces it in place, a remote delete, rename or move removes or moves it, a conflict copy preserves it, an NFD-named folder receives remote additions inside itself and is deleted, a remote delete is superseded when the NFD-named file is back, and the permission probe reports the stored boundary (R-2.13.2). | `TestRunOnce_LocalNFDNamedFileUploadsInOnePass`, `TestRunOnce_RemoteEditReplacesTheNFDNamedLocalFile`, `TestRunOnce_RemoteDeleteRemovesTheNFDNamedLocalFile`, `TestRunOnce_RemoteMoveMovesTheNFDNamedLocalFile`, `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_NFDNamedLocalFolderReceivesAdditionsAndIsDeleted`, `TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded`, `TestPermHandler_HandleLocalPermission_ProbesTheNFDNamedFolder` |
 | Workers preserve executor failure capability on completions and record worker-start/live-precondition superseded counters by local-vs-remote source. | `TestWorkerStartFreshness_LocalUploadMismatchIsSupersededBeforeExecution`, `TestWorkerStartFreshness_RemoteDownloadMismatchRecordsRemoteTruthCounter`, `TestWorkerPool_SendResultCountsLivePreconditionSupersededByCapability`, `TestWorkerPool_SendResultDoesNotGuessLivePreconditionSourceWithoutCapability` |
@@ -78,14 +77,13 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 The executor configuration and each worker pool are built in one call:
 `NewExecutorConfig(ExecutorInputs)` and `NewWorkerPool(WorkerPoolInputs)`.
 The configuration's required inputs (item client, downloader, uploader,
-transfer manager, sync tree, drive, logger, trash, pending-create record,
+transfer manager, sync tree, drive, logger, pending-create record,
 local-move-intent record, clock) are refused when zero, naming the field
 (R-6.10.30, `TestNewExecutorConfig_RejectsEachMissingRequiredField`);
 nothing changes either after it is built, so no worker can see a
-configuration half set up. The trash and the two records are required
-because production always has them: an executor without one ran code
-production never runs (a permanent local delete, a create or move with no
-record), and executor tests now get a temp-directory trash and in-memory
+configuration half set up. The two records are required
+because production always has them: an executor without one would run code
+production never runs (a create or move with no record). Executor tests get in-memory
 records (`syncfixture.MemoryExecutorRecords`) by default. The engine builds the configuration once in
 `newEngine`, and a pool per pass (one-shot) or per watch session, passing its
 perf collector and its serialize test seam into the pool's inputs.
@@ -442,23 +440,18 @@ nothing; a removal that fails keeps the intent for the next start (R-2.12.9,
 
 A move that replaces its destination (OneDrive moved an item over a
 file it deleted, whose local copy is the synced version) makes way first by
-the local delete rule: the file at the destination leaves the sync folder
+the local delete rule: the file at the destination is deleted
 only while it is the version the plan saw, verified through the descriptor
-of the inode that leaves, into the trash. The rename then finds the name free and replaces nothing, and the
-displaced file is moved once, or copied through its verified descriptor
-when the trash is on another filesystem
+of the inode that goes. The rename then finds the name free and replaces
+nothing
 (`TestExecutor_LocalMove_ReplacesOnlyTheVerifiedDestination`). A file that
-takes the freed name between the two steps is kept: the rename refuses, the
-move is superseded, and the displaced file stays in the trash
+takes the freed name between the two steps is kept: the rename refuses, and the
+move is superseded
 (`TestExecutor_LocalMove_ReplacingMoveKeepsAFileThatTakesTheFreedName`); the
 next plan renames that file to a conflict copy and finishes the move
 (`TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves`). A
-trash that fails fails the move, with both files where they were, and never
-reads as a destination that left on its own
-(`TestExecutor_LocalMove_ATrashThatFailsFailsTheReplacingMove`). A
-crash between the two steps (crash point `exec.local_move_destination_trashed`)
-leaves the destination absent, its old content in the trash under a pending
-entry and the source at its old path, with nothing recorded; the next plan
+crash between the two steps (crash point `exec.local_move_destination_removed`)
+leaves the destination absent and the source at its old path, with nothing recorded; the next plan
 finishes the move as an ordinary one, with no delete on OneDrive and no
 conflict copy (`TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove`).
 
@@ -883,22 +876,22 @@ Local delete keeps the ordinary per-item safety rule:
   instead of trusting the row (R-2.2.4) and plans the local edit it is, a
   re-upload beside a remote delete, rather than the same delete until it is
   parked (`TestRunOnce_ALocalDeleteRefusedForAnUnseenChangePlansTheLocalEditNext`).
-  A refusal for a row with no hash, verified by size and mtime only, proves
+  A refusal for a row with no hash of either side proves
   nothing about content and records nothing
 
 Verification and removal are bound to one inode. `DeleteLocalFile`
-hands `synctree.DetachRegularFile` a verify function that hashes through the
+hands `synctree.RemoveVerifiedRegularFile` a verify function that hashes through the
 descriptor the tree opened without following links. The tree stamps the file
 (size, mtime, ctime) before the check, compares the stamp again just before
 setting the file aside under a hidden `.onedrive-go.<random>.detach` sibling,
 proves the sibling is the verified inode with the same size and mtime (the
-rename itself changes ctime), and only then moves it out. A file replaced or
+rename itself changes ctime), and only then unlinks it. A file replaced or
 written in place while it was being checked is put back with a no-replace link
 and the delete is superseded, so the new content survives; on a filesystem
 that cannot make the link (`localpath.IsLinkUnsupported`) the put-back is a
 rename that replaces nothing, with the system's no-replace flag or a check that
 the name is free and a plain rename, instead of leaving the file under its
-hidden name (`TestDetachRegularFile_PutsTheFileBackWithoutHardLinks`).
+hidden name (`TestRemoveVerifiedRegularFile_PutsBackAFileWrittenOnceSetAside`).
 
 Known limit: on a filesystem that offers neither hard links nor the
 no-replace flag (FAT-family: FAT32, exFAT), the put-back's check and plain
@@ -927,175 +920,34 @@ inside it left in the sync folder, reading the folder in bounded batches and
 leaving any entry that is not a regular file
 (`TestRoot_ProbeNoReplaceSupport_RemovesWhatAnEarlierProbeLeft`).
 
-The trash side of a take-out is reached the way the sync folder is: through
-one descriptor. Before the file is opened, the folder of the trash entry's
-`item` is opened once, as a folder and without following a symbolic link in
-its own name (`openDestination`), and whether it lies outside the sync folder
-is decided on that descriptor, by the device and inode of the folder and of
-each folder above it reached by `..` (`refuseFolderWithinRoot`, R-6.4.8),
-never by a path's text. The move out, a preserve's link, a copy's create and
-rename, and the removal of a stale or torn copy are all made on that
-descriptor and the base name `item`, and none replaces an entry there: the
-move and the copy's rename take the system's no-replace flag, or where the
-filesystem refuses it a check that the name is free and a plain rename, and a
-link fails on a taken name. A folder swapped for a link into the sync folder
-after the check is therefore never followed: the step is made in the folder
-that was opened, which is gone, the take-out fails as a destination that
-failed, and the file is at its name with its content
-(`TestDetachRegularFile_ADestinationFolderSwappedForALinkIsNotFollowed`,
-`TestDetachRegularFile_ADestinationFolderThatIsALinkIsNotFollowed`,
-`TestDetachRegularFile_ANameTakenAtTheDestinationIsNotReplaced`). A
-cross-filesystem move copies through the verified descriptor and re-checks
-the stamp after the copy, discarding a copy a concurrent write may have torn
-(`TestDetachRegularFile_CopiesAcrossFilesystems`). The copy has the file's
-permissions and modification time, so a file put back by hand is the one it was
-(`TestDetachRegularFile_ACopyKeepsTheFilesModeAndTime`). That copy is made durable
-before the set-aside original is unlinked: the temporary `.copy-*` sibling is
-created exclusively, fsynced, renamed to `item`, and the entry directory is
-fsynced too (`copyThroughDescriptor`, through the `rootOps.syncDirFile` seam),
-because the rename is a directory update that is not durable until the
-directory is; unlinking the original first left a power cut with a trash entry
-holding only a `.copy-*` file and no original anywhere. A directory sync the
-filesystem cannot do (`localpath.IsDirSyncUnsupported`) is tolerated; any
-other failure discards the copy and is reported, and the original is linked
-back. A trash that fails, its entry's folder gone (the trash emptied
-meanwhile) or a link, or the move or copy into it refused or finding `item`
-taken, is `synctree.ErrDestinationFailed`, its cause named as text, and never
-reads as a file already gone: the delete fails and the file stays, instead of
-the delete being superseded as one whose file is already absent
-(`TestDeleteLocalFile_ATrashThatFailsIsAFailureNotAFileAlreadyGone`,
-`TestDetachRegularFile_ADestinationThatFailsIsNotAFileThatIsGone`). A trash
-entry that cannot be reserved is named as text the same way, so a reservation
-whose folder went missing never reads as a file already gone in a delete, as
-a destination that left on its own in a replacing local move, or as a
-download target already gone, whose old version then stays at its name
-(`TestDeleteLocalFile_AReservationThatFailsIsAFailureNotAFileAlreadyGone`,
-`TestExecutor_LocalMove_AReservationThatFailsFailsTheReplacingMove`,
-`TestExecutor_Download_AReservationThatFailsKeepsTheReplacedFile`). The walk
-that checks a trash entry's folder lies outside the sync folder names its own
-stat failures as text too, so a sync folder or a `..` it cannot stat never
-reads as the entry being absent. The
-in-place check
-after the set-aside rests on size and mtime alone (the rename changes ctime):
+A file the system refuses to unlink once it is set aside (an immutable file)
+is renamed back under its own name and the delete fails
+(`TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`). The in-place
+check after the set-aside rests on size and mtime alone (the rename changes ctime):
 a writer that keeps both, such as `rsync --inplace -t` or a write through an
 mmap that does not update mtime, can still slip a change past it.
 
-The file does not vanish: it moves into the drive's local trash
-(`internal/localtrash`, R-6.4.9), a directory under the data directory named after
-the drive's state DB (`DirForStatePath`). Each entry is recorded as pending before anything is
-moved and as committed after, so a crash in between leaves a pending entry
-that `trash list` shows and `trash restore` puts back; an entry holding a file
-but no readable record, or one without a state, is listed as an orphan with the file's location. An
-entry directory holds a file when it has `item` or, failing that, any regular
-file other than `entry.json` (`heldFileIn`), and an entry directory that is
-gone holds nothing, so abandoning a reservation whose folder was removed
-succeeds (`TestPlacement_AbandonOfAnEntryWhoseFolderIsGoneSucceeds`). An abandon checks and removes through descriptors of the trash folder and the
-entry folder opened once, removes the record and then the folder only while it
-is empty, so a folder swapped in at the entry's path is never checked or
-emptied, and nothing the reservation did not write is removed
-(`TestPlacement_AbandonRemovesOnlyWhatTheReservationWrote`). A
-`.copy-*` left by a
-cross-filesystem placement an earlier build or a crash interrupted is listed
-at its own path, is never purged or expired, blocks `Placement.Abandon`, and
-is refused by `trash restore`, because it may be torn and the original was
-left set aside in the sync folder. Purge expires committed entries after 30
-days and only removes reservations whose directory holds no file at all; it
-never deletes an uncommitted file. The crash point `delete.local_trashed`
-sits exactly between the move and the commit, and `delete.remote_done` right
-after a Graph DELETE succeeds (`docs/design/sync-engine.md`). Restore
-changes the sync folder only through its rooted capability (`putBack`,
-R-6.4.8): the trash lives under the data directory, outside every sync
-folder, and is reached by path, while the target's missing folders, the move
-and any copy go through `synctree`. It never overwrites (the sync tree's
-no-replace rename, `docs/design/system.md`: renameat2 `RENAME_NOREPLACE` on
-Linux, `renameatx_np RENAME_EXCL` on macOS, link and unlink elsewhere, and on
-filesystems without hard links an `O_EXCL` create plus copy, which is not
-atomic but never replaces, all on folder descriptors: the target's folder
-opened through the root, the trash entry's folder, outside every sync folder,
-by path; a copy's final rename where the sync folder offers neither the flag
-nor hard links is R-6.4.8's one exception), refuses a symbolic link between
-the sync folder and the target up
-front with a message that names it (a link swapped in after that check fails
-the rooted move instead of redirecting it), refuses a sync folder that is
-gone (making it again would give the drive a new folder its sync refuses as
-not the one its state belongs to), creates the file's missing folders without
-following a symbolic link, even one that stays inside the sync folder
-(`MkdirAllNoFollow`), as folders in the user's tree
-(`localpath.UserTreeDirPerm`, 0777 minus the umask, R-5.10.2), and copies,
-keeping mode and mtime, through a `.onedrive-go-restore-*` sibling created
-exclusively through the root when the trash is on another filesystem, with
-the times set through the root on the copy's name (`Chtimes`, to the
-nanosecond) and the final name taken by the no-replace rename; observation
-never sees such a sibling. Once the file is at its target, `Restore` returns
-the target with whatever fails after, and ends the entry in one order, each
-failure stopping it there: a copy's folder is fsynced after the rename that
-named the copy (`finishCopiedRestore`, through the trash's `syncDir` seam),
-then the trashed file is removed, then the entry's record and directory. A
-folder that cannot be synced keeps the entry whole (`ErrRestoreNotDurable`),
-and a trashed file that cannot be removed keeps its record, so the entry
-stays listed; restoring either again finds the file in the way
-(`ErrRestoreTargetExists`). A sibling that cannot be removed is named
-(`ErrRestoreLeftover`). `trash restore` prints a restore that put the file
-back and then failed as restored, with what failed on stderr and in the
-`warning` field of its `--json` document, and exits 1
-(`reportTrashRestore`). A file that
-cannot be checked in the trash is never purged as empty. A
-`.detach` sibling left by an interrupted run is never cleaned up: every full
-scan reports it as `local_interrupted_removal`, and the first full scan that
-no longer finds it clears the report.
+No copy of the file is kept on this computer (R-6.4.9, ADR 0025): the way back
+is OneDrive's recycle bin, or the sharer's folder for a released shared folder.
+That makes the content check the whole protection, so it never rests on size
+and modification time: the synced content is the baseline's local hash, else
+the hash OneDrive gave for that version (`syncedContentHash`), and a file whose
+row has neither is kept and the delete superseded
+(`TestExecutor_LocalDelete_NoLocalHashIsJudgedByTheRemoteHash`). The crash
+point `delete.local_done` sits right after the unlink, before the outcome
+commits, and `delete.remote_done` right after a Graph DELETE succeeds
+(`docs/design/sync-engine.md`). A `.detach` sibling left by an interrupted run
+is never cleaned up: every full scan reports it as `local_interrupted_removal`,
+and the first full scan that no longer finds it clears the report.
 
-The previous version of a file a download replaces is kept the same way: just
-before the finished download is renamed over its target,
-`validateDownloadTargetBeforeReplace` verifies the target through the
-descriptor it hard-links (or copies) into the trash, made on the entry
-folder's one descriptor as a take-out is. The link is by name, so the
-preserve then proves it names the verified inode, and removes only its own
-link: an entry another program put at `item` meanwhile is left as it is, and
-the preserve reports the race
-(`TestPreserveRegularFile_LeavesAnEntryThatReplacedItsLink`). One-shot
-housekeeping and
-the watch maintenance tick (at most hourly) purge, and `onedrive-go trash
-list/restore/empty` exposes the trash. Every executor has one
-(`ExecutorInputs.Trash` is required), so a local delete never removes a
-synced file outright.
-
-An entry says why its file left the sync folder (`Reason`): `deleted` for a
-local delete of an item deleted on OneDrive, `replaced` for the version a
-download replaced, and `released` for a synced file the release of a removed
-shared folder took out (`Action.ReleasesSharedFolder`, set by
-`engine_shortcut_release.go`'s `releaseAction`; `localDeleteTrashReason`
-picks the reason): that file was not deleted on OneDrive, the sharer's copy
-still exists
-(`TestDeleteLocalFile_ReleaseOfASharedFolderTrashesTheFileAsReleased`,
-`TestRunOnce_FinalDrainReleasesASyncedTreeToTheTrash`).
-
-A shortcut child mount's trash belongs to its parent drive (R-6.4.12). Its
-engine writes to the parent's child trash (`ChildDir`:
-`<data>/trash/children/<parent trash name>/<child state name>`, outside the
-parent's own entries; `EngineMountConfig.TrashDir`, which multisync's
-`shortcutChildTrashDirs` derives from the child mount ID, whose parent is the
-configured drive it names), so the parent's `Trash.Children` finds every child
-trash whether or not the child still runs: the parent's `trash list`,
-`restore` and `empty` cover them (each entry names its own sync folder), and
-the parent engine's housekeeping purges them with its own
-(`purgeTrashAndChildren`,
-`TestPurgeExpiredTrash_ExpiresTheEntriesOfTheDrivesShortcutChildren`). When
-the child's state is removed, its artifact purge first hands its trash over
-(`Trash.HandOverTo`): each entry directory, committed, pending, orphan or a
-reservation without a file, moves into the parent's trash by one rename inside
-the data directory, keeping its ID, record and state, so it is in exactly one
-trash at every moment; both directories are flushed, then the child's trash
-directory is removed. An entry it cannot move, or whose ID the parent already
-holds, stays where it was, and so does the child's directory; the purge then
-removes nothing of the child and fails as a remaining state artifact, which the
-parent publishes again (`TestHandOverTo_MovesEveryEntryAsItIs`,
-`TestHandOverTo_StoppedPartWayAndRunAgainHoldsEachEntryOnce`,
-`TestHandOverTo_KeepsAnEntryWhoseIDIsTaken`,
-`TestShortcutChildArtifactCleanupExecutor_HandsTheChildsTrashToItsDrive`,
-`TestShortcutChildArtifactCleanupExecutor_KeepsTheChildWhenItsTrashCannotBeHandedOver`).
-A restore of an entry whose sync folder is gone, such as a released shared
-folder's, does not make the folder again and names where the file is in the
-trash (`TestTrashRestore_IntoASyncFolderThatIsGoneNamesWhereTheFileIs`).
+A download replaces a file by the same rule. Just before the finished download
+is renamed over its target, `synctree.VerifyRegularFile` checks the target
+through one descriptor and then proves the name still holds that inode,
+unwritten since (`TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`,
+`TestVerifiedOperations_FileReplacedDuringVerifyIsKept`). Known limit: a save
+that lands between that proof and the rename, microseconds later, is replaced;
+a rename that both replaces and checks does not exist. The replaced version is
+in OneDrive's version history.
 
 Both download-target checks hash the existing file and compare it with
 `expectedDownloadTargetHash`: the hash of the version the plan observed, or,
@@ -1258,9 +1110,7 @@ executor's own `action failed` record; the finish record carries it, with the
 stage, only when the executor never saw it: the baseline could not be loaded or
 the outcome could not be committed
 (`TestWorkerLogsHowAnUnfinishedActionEnded`). Between the two, the executor logs
-each branch it takes and each change it makes to a local or remote item. A file
-kept in the trash is logged with the place it went and why, since that record
-is how it is found again.
+each branch it takes and each change it makes to a local or remote item.
 
 ## Transfer Progress
 

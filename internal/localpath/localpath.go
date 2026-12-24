@@ -190,8 +190,7 @@ func IsMissingName(err error) bool {
 // a user's tree: below the sync folder (a synced folder, a shared folder's
 // shortcut folder and the parents a moved one needs; the sync tree applies
 // it to every folder it creates and takes no mode from its callers), a
-// folder `get` downloads into, a missing parent of a `get` target, and a
-// missing parent of a file restored from the trash. The kernel applies the
+// folder `get` downloads into, and a missing parent of a `get` target. The kernel applies the
 // umask, as for any other program, so these folders get what the files in
 // them get (0666 minus the umask). The sync folder the client creates and
 // the client's own state are private and keep their own modes; an existing

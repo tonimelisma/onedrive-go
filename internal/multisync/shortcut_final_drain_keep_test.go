@@ -94,7 +94,7 @@ func TestClassifyShortcutChildDrainReport_CleanOnlyWhenTheLocalTreeMayGo(t *test
 			report: syncengine.Report{KeptNotRemoved: syncengine.KeptEntries{
 				Count: 1, Examples: []string{"Docs/locked.txt"},
 			}},
-			detail: "1 synced item could not be moved to the trash or deleted (Docs/locked.txt); " +
+			detail: "1 synced item could not be deleted (Docs/locked.txt); " +
 				"remove it by hand or fix what keeps it, then sync again",
 		},
 	} {

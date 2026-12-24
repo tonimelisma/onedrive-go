@@ -65,32 +65,47 @@ func TestExecutor_LocalDelete_NoBaselineHashAndChangedFile_PreservesLocalContent
 		"an unverifiable local delete must keep the local file")
 }
 
-// Validates: R-6.2.4
+// Validates: R-6.2.4, R-6.4.9
 //
-// The guard must not strand deletions. When the baseline records size and
-// mtime and the file still matches both, there is positive evidence the file
-// is untouched and the delete proceeds.
-func TestExecutor_LocalDelete_NoBaselineHashAndUnchangedFile_Deletes(t *testing.T) {
+// A row without a local hash is judged by the hash OneDrive gave for the
+// synced version: the file is deleted when it holds that content and kept when
+// it does not. Size and modification time that still match prove nothing: an
+// edit can keep both.
+func TestExecutor_LocalDelete_NoLocalHashIsJudgedByTheRemoteHash(t *testing.T) {
 	t.Parallel()
 
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	for _, tc := range []struct {
+		name       string
+		remoteHash string
+		deleted    bool
+	}{
+		{name: "same content", remoteHash: syncfixture.HashContentQuickXor(t, "same"), deleted: true},
+		{name: "other content", remoteHash: syncfixture.HashContentQuickXor(t, "sync")},
+		{name: "no hash at all"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	syncfixture.WriteExecTestFile(t, syncRoot, "exec-unhashed-clean.txt", "same")
-	absPath := filepath.Join(syncRoot, "exec-unhashed-clean.txt")
+			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+			absPath := syncfixture.WriteExecTestFile(t, syncRoot, "unhashed.txt", "same")
+			action := localDeleteAction("unhashed.txt", &syncdomain.BaselineEntry{
+				RemoteHash:     tc.remoteHash,
+				LocalSize:      int64(len("same")),
+				LocalSizeKnown: true,
+				LocalMtime:     statMtime(t, absPath),
+			})
 
-	action := localDeleteAction("exec-unhashed-clean.txt", &syncdomain.BaselineEntry{
-		LocalHash:      "",
-		LocalSize:      int64(len("same")),
-		LocalSizeKnown: true,
-		LocalMtime:     statMtime(t, absPath),
-	})
+			o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteLocalDelete(t.Context(), action)
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
-	syncfixture.RequireOutcomeSuccess(t, &o)
-
-	_, statErr := os.Stat(absPath)
-	assert.True(t, os.IsNotExist(statErr), "an unchanged file should still be deleted")
+			if tc.deleted {
+				syncfixture.RequireOutcomeSuccess(t, &o)
+				assert.NoFileExists(t, absPath)
+				return
+			}
+			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+			requireExecFileContent(t, syncRoot, "unhashed.txt", "same")
+		})
+	}
 }
 
 // Validates: R-6.2.4

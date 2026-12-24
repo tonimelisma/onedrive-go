@@ -59,21 +59,11 @@ func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Actio
 		)
 	}
 
-	// The replaced version goes to the trash once per action; a retried
-	// rename re-checks the target the ordinary way.
-	preserved := false
 	opts := driveops.DownloadOpts{
 		Target:   syncDownloadTarget{Root: e.syncTree},
 		Progress: e.transferBytes(action),
 		ValidateTargetBeforeRename: func() error {
-			if preserved {
-				return e.validateDownloadTargetPrecondition(ctx, action, target)
-			}
-			if err := e.validateDownloadTargetBeforeReplace(ctx, action, target); err != nil {
-				return err
-			}
-			preserved = true
-			return nil
+			return e.validateDownloadTargetPrecondition(ctx, action, target)
 		},
 	}
 

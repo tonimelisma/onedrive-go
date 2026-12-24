@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	stdsync "sync"
 	"sync/atomic"
@@ -20,7 +21,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -215,14 +215,14 @@ func releaseRootEntries(t *testing.T, syncRoot string) []string {
 	return names
 }
 
-// Validates: R-2.4.8, R-6.4.9, R-6.4.13
+// Validates: R-2.4.8, R-6.4.9
 //
 // A clean final drain releases the tree by the rule of a folder deleted on
-// OneDrive: every synced file leaves for the trash, verified, every synced
+// OneDrive: every synced file is deleted here, verified, every synced
 // folder once empty, every baseline row in the commit of its delete. The
 // alias root stays, empty, for the parent to remove; nothing is deleted on
-// OneDrive, so every trash entry says released, not deleted.
-func TestRunOnce_FinalDrainReleasesASyncedTreeToTheTrash(t *testing.T) {
+// OneDrive.
+func TestRunOnce_FinalDrainReleasesASyncedTree(t *testing.T) {
 	t.Parallel()
 
 	remote, eng, syncRoot := newReleaseScenario(t, nil)
@@ -237,15 +237,6 @@ func TestRunOnce_FinalDrainReleasesASyncedTreeToTheTrash(t *testing.T) {
 	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
 	assert.Equal(t, before, remote.tree())
 	assert.Empty(t, releaseKeptIssuePaths(t, eng))
-
-	entries := listEngineTrash(t, eng)
-	paths := make([]string, 0, len(entries))
-	for i := range entries {
-		assert.Equal(t, localtrash.ReasonReleased, entries[i].Reason, "a released file was not deleted on OneDrive")
-		paths = append(paths, entries[i].Path)
-	}
-	sort.Strings(paths)
-	assert.Equal(t, []string{releaseFileA, releaseFileB, releaseFileTop}, paths, "every released file is in the trash")
 }
 
 // releaseKeptCase is one kind of entry under a released folder that is not
@@ -290,14 +281,6 @@ func releaseKeptCases() []releaseKeptCase {
 				require.NoError(t, syscall.Mkfifo(filepath.Join(syncRoot, "Docs", "sub", "pipe"), 0o600))
 			},
 			path: "Docs/sub/pipe", keptNotOnOneDrive: true,
-		},
-		{
-			name: "a restore copy, a name sync reserves",
-			place: func(t *testing.T, syncRoot string) {
-				t.Helper()
-				syncfixture.WriteLocalFile(t, syncRoot, ".onedrive-go-restore-1234", "half a restore\n")
-			},
-			path: ".onedrive-go-restore-1234", keptNotOnOneDrive: true,
 		},
 		{
 			name: "a file an interrupted removal set aside",
@@ -350,7 +333,6 @@ func TestRunOnce_FinalDrainKeepsTheWholeTreeForWhatTheDeleteRuleDoesNotRemove(t 
 				assert.FileExists(t, filepath.Join(syncRoot, filepath.FromSlash(synced)))
 			}
 			assert.Empty(t, remote.deletes)
-			assert.Empty(t, listEngineTrash(t, eng))
 		})
 	}
 }
@@ -893,8 +875,8 @@ func TestRunOnce_ACrashDuringTheReleaseResumesWithNoRemoteDelete(t *testing.T) {
 	}{
 		{point: syncdomain.CrashPointCommitOutcome, occurrence: 1},
 		{point: syncdomain.CrashPointCommitOutcome, occurrence: 3},
-		{point: syncdomain.CrashPointLocalDeleteTrashed, occurrence: 1},
-		{point: syncdomain.CrashPointLocalDeleteTrashed, occurrence: 2},
+		{point: syncdomain.CrashPointLocalDeleteDone, occurrence: 1},
+		{point: syncdomain.CrashPointLocalDeleteDone, occurrence: 2},
 	} {
 		for _, lostWAL := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%d", crashCaseName(tc.point, lostWAL), tc.occurrence), func(t *testing.T) {
@@ -910,7 +892,7 @@ func TestRunOnce_ACrashDuringTheReleaseResumesWithNoRemoteDelete(t *testing.T) {
 				assert.Empty(t, releaseRootEntries(t, recovered.syncRoot))
 				assert.Empty(t, releaseBaselinePaths(t, recovered.eng))
 				for _, content := range []string{releaseContentA, "b\n", "top\n"} {
-					assert.Contains(t, harnessTrashContents(t, recovered.eng), content, "nothing is lost")
+					assert.Contains(t, slices.Collect(maps.Values(recovered.remote.tree())), content, "nothing is lost")
 				}
 			})
 		}

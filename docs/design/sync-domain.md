@@ -120,7 +120,7 @@ observation issue leaves a file unsynced, which fails a one-shot sync
 about a leftover at an internal name sync never syncs, and
 `removed_folder_kept`, what a removed shared folder's release kept: content
 sync does not sync, a synced folder that cannot be written to or a synced
-entry the local delete could not move to the trash or delete, both already
+entry the local delete could not delete, both already
 synced, or a change that can no longer be sent to the shared folder, each
 of which holds the folder's local copy through the release's own report.
 The change that could not be sent still fails the run, counted from that

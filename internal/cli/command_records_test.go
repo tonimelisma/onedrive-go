@@ -130,17 +130,6 @@ func TestDriveAndAccountCommands_LogWhatTheyDid(t *testing.T) {
 				"account": "user@example.com", "token_removed": "true", "purged": "false",
 			}}},
 		},
-		{
-			name: "trash empty",
-			run: func(t *testing.T, cc *CLIContext) error {
-				t.Helper()
-				return runTrashEmpty(t.Context(), cc, true)
-			},
-			want: []commandRecord{
-				{"local trash opened", map[string]string{"drive": drive, "shared_folder_trashes": "0"}},
-				{"local trash empty finished", map[string]string{"drive": drive, "files": "0"}},
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

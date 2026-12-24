@@ -62,14 +62,3 @@ func ChildMountID(parentMountID, bindingItemID string) string {
 func IsChildMountID(mountID string) bool {
 	return strings.Contains(strings.TrimSpace(mountID), childBindingSeparator)
 }
-
-// ChildMountParentID returns the parent mount ID that ChildMountID built
-// childMountID from, or "" when childMountID is not a child mount's.
-func ChildMountParentID(childMountID string) string {
-	parent, _, found := strings.Cut(strings.TrimSpace(childMountID), childBindingSeparator)
-	if !found {
-		return ""
-	}
-
-	return strings.TrimSpace(parent)
-}

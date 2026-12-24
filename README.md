@@ -13,7 +13,7 @@ A OneDrive command-line client and two-way sync client for Linux and macOS.
 > [release](https://github.com/tonimelisma/onedrive-go/releases) automatically,
 > so a release is the newest work in progress, not a stable version, and it
 > has not been used outside its own testing. The data-safety model (delete
-> hold, local trash, sync-folder identity, verified transfers) is implemented
+> hold, sync-folder identity, verified transfers) is implemented
 > and tested, with the remaining limits listed in
 > [docs/safety.md](docs/safety.md#known-gaps). Try it first with
 > `sync --dry-run` or a test account, and keep a backup of anything you cannot
@@ -154,10 +154,9 @@ on either side on the first sync just because it is missing from the other.
 - **Deletes are only propagated for files that were synced before.** A file
   missing on one side is deleted on the other only if onedrive-go recorded it
   as synced; otherwise it is copied over.
-- **Deletes go to a recycle bin on both sides.** Deletes on OneDrive go to the
-  OneDrive recycle bin; files sync deletes or replaces on your computer go to
-  onedrive-go's own per-drive trash for 30 days (`trash list`,
-  `trash restore`).
+- **Deletes go to OneDrive's recycle bin.** A file deleted on either side can be
+  restored there, and a replaced one from its version history. No second copy
+  is kept on your computer.
 - **Local deletes are checked first.** Before deleting a local file because it
   was deleted on OneDrive, onedrive-go checks that it is still what it last
   synced. If you changed it, your version is kept and uploaded again.
@@ -195,7 +194,6 @@ limits.
 | `drive list`, `add`, `remove`, `search` | Choose which drives are configured; find SharePoint libraries (`drive list --all` lifts the SharePoint site cap) |
 | `drive reset-sync-state`, `drive rebind-root` | Start a drive's sync state over (your files are not touched) / accept a moved or restored sync folder, keeping the state |
 | `drive forget-mount` | Forget that a folder was another disk's mount point once its content is back as a plain folder, so sync compares it instead of reporting the disk not mounted (nothing is deleted) |
-| `trash list`, `restore`, `empty` | Files sync deleted or replaced on this computer, kept for 30 days per drive |
 | `recycle-bin list`, `restore`, `empty` | Work or school and SharePoint drives only |
 | `perf capture` | Save CPU, heap and goroutine profiles from a running sync |
 

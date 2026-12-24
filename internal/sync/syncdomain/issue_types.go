@@ -94,8 +94,7 @@ const (
 	// IssueRemovedFolderKept marks an entry of a removed shared folder's
 	// local copy that its release did not take (engine_shortcut_release.go):
 	// content sync does not manage, a synced folder that cannot be written
-	// to, a synced entry the local delete could not move to the trash or
-	// delete, or a change that can no longer be sent to the shared folder.
+	// to, a synced entry the local delete could not delete, or a change that can no longer be sent to the shared folder.
 	// It is the user's, so it is reported and kept.
 	IssueRemovedFolderKept IssueType = "removed_folder_kept"
 	IssueLocalFileTooLarge IssueType = "local_file_too_large"

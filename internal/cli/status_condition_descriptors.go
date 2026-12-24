@@ -209,9 +209,9 @@ func statusConditionTexts() map[syncdomain.ConditionKey]statusConditionDescripto
 				"they are not on OneDrive because sync does not sync them (a symbolic link, a special file, " +
 				"something your filters exclude) or the folder can no longer be reached to upload them; or they " +
 				"are folders that cannot be written to, so nothing in them could be removed; or they are synced " +
-				"items that could not be moved to the trash or deleted.",
-			Action: "Move them somewhere else or delete them, or fix what keeps them (make a folder writable, free the " +
-				"trash); the next sync then removes the folder.",
+				"items that could not be deleted.",
+			Action: "Move them somewhere else or delete them, or fix what keeps them (make a folder writable, unlock a " +
+				"file); the next sync then removes the folder.",
 		},
 		syncdomain.ConditionLocalMountBoundary: {
 			Title: "Another filesystem inside the sync folder",

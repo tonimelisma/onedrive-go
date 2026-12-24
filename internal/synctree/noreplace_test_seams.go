@@ -42,6 +42,23 @@ func (r *Root) WithoutNoReplaceFlagAndUnremovableNameForTest(name string) *Root 
 	return &Root{dir: r.dir, ops: ops}
 }
 
+// WithImmutableFileForTest returns a Root over the same folder in which the
+// file called name, in any folder, cannot be set aside or removed: EPERM, as
+// for a file the system marks immutable.
+func (r *Root) WithImmutableFileForTest(name string) *Root {
+	ops := r.ops
+	renameAt := ops.renameAt
+	ops.renameAt = func(fromDir *os.File, from string, toDir *os.File, to string) error {
+		if from == name {
+			return unix.EPERM
+		}
+
+		return renameAt(fromDir, from, toDir, to)
+	}
+
+	return &Root{dir: r.dir, ops: ops}
+}
+
 // refuseNoReplaceFlag is renameExclusive on a system that refuses the flag.
 func refuseNoReplaceFlag(*os.File, string, *os.File, string) (bool, error) {
 	return true, unix.EINVAL

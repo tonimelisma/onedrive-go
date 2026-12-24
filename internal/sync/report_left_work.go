@@ -198,11 +198,11 @@ func notWritableReason(count int, examples []string) string {
 }
 
 // notRemovedReason is the sentence for synced entries the release's local
-// delete could not move to the trash or delete.
+// delete could not delete.
 func notRemovedReason(count int, examples []string) string {
 	pronoun := itOrThem(count)
 
-	return fmt.Sprintf("%s could not be moved to the trash or deleted (%s); "+
+	return fmt.Sprintf("%s could not be deleted (%s); "+
 		"remove %s by hand or fix what keeps %s, then sync again",
 		humanunit.Count(count, "synced item"), syncexec.NamedWithMore(count, examples), pronoun, pronoun)
 }

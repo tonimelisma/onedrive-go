@@ -111,8 +111,7 @@ type Action struct {
 	// ReplaceLocalTarget lets a remote-origin local move replace the entry
 	// planned at its destination (View.Local): a synced file OneDrive no
 	// longer has, which the move verifies against that plan and takes out of
-	// the sync folder by the local delete rule (into the trash when the drive
-	// has one) before it renames onto the freed name.
+	// the sync folder by the local delete rule before it renames onto the freed name.
 	ReplaceLocalTarget bool
 	// DeleteConfirmed marks a delete the user approved with
 	// `sync --confirm-deletes`. The store leaves it out of the delete ledger
@@ -129,11 +128,6 @@ type Action struct {
 	// has run. The entry here is not the deleted file coming back: the delete
 	// runs while that entry has the identity planned in View.Local.
 	DeletesReplacedHere bool
-	// ReleasesSharedFolder marks a local delete that releases a synced
-	// entry of a shared folder removed from this account
-	// (engine_shortcut_release.go): nothing was deleted on OneDrive, so the
-	// trash records the file as released, not deleted.
-	ReleasesSharedFolder bool
 }
 
 // ThrottleTargetKey returns the narrowest remote boundary that can be blocked

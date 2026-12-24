@@ -266,7 +266,7 @@ func managedFolders() []managedFolder {
 	if dataDir != "" && dataDir == configDir {
 		return []managedFolder{{
 			path:  dataDir,
-			holds: "the folder onedrive-go keeps its own data and configuration in (sign-ins, sync state, trash, config.toml)",
+			holds: "the folder onedrive-go keeps its own data and configuration in (sign-ins, sync state, config.toml)",
 		}}
 	}
 
@@ -274,7 +274,7 @@ func managedFolders() []managedFolder {
 	if dataDir != "" {
 		folders = append(folders, managedFolder{
 			path:  dataDir,
-			holds: "the folder onedrive-go keeps its own data in (sign-ins, sync state, trash)",
+			holds: "the folder onedrive-go keeps its own data in (sign-ins, sync state)",
 		})
 	}
 	if configDir != "" {
@@ -337,12 +337,8 @@ func sortedDriveIDs(cfg *Config) []driveid.CanonicalID {
 // (canonicalSyncDirPath) of driveID's sync folder, when it and a folder
 // onedrive-go manages for itself, resolved the same way, are the same folder
 // or either holds the other (R-4.8.3). A sync folder holding one would upload
-// the client's state databases, sign-ins and trash, the files sync moves to
-// the trash would come back as new files, and a trashed file could not be
-// restored, since a restore moves a file into the sync folder from outside
-// it. A sync folder inside one is synced where the client writes its own
-// files, and inside the data folder it holds the trash's files or lies beside
-// them. Each refusal names both paths, which holds which, and what to change.
+// the client's state databases and sign-ins. A sync folder inside one is
+// synced where the client writes its own files. Each refusal names both paths, which holds which, and what to change.
 func checkSyncDirMeetsNoManagedFolder(driveID, syncDir string) []error {
 	var errs []error
 

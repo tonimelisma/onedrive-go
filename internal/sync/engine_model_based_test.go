@@ -839,13 +839,10 @@ func (r *modelRun) requireWrittenContentSurvives(label string, edits []syncfixtu
 }
 
 // retainedContents is every content kept outside both trees: OneDrive's
-// recycle bin and version history, and the local trash.
+// recycle bin and version history.
 func (r *modelRun) retainedContents() map[string]bool {
 	retained := map[string]bool{}
 	for _, content := range r.remote.retainedContents() {
-		retained[content] = true
-	}
-	for _, content := range harnessTrashContents(r.t, r.eng) {
 		retained[content] = true
 	}
 

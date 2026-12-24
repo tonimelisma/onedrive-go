@@ -50,8 +50,8 @@ do.
 | Changed | Deleted | Your version is kept and uploaded again |
 | Deleted | Deleted | Forgotten |
 
-Deletes in the last three rows are subject to the delete hold and, on your
-computer, go to the local trash (see Deletes below).
+Deletes in the last three rows are subject to the delete hold (see Deletes
+below).
 
 A rename or move on one side is applied as a move on the other side when
 onedrive-go can prove it is the same item; otherwise it is handled as a delete
@@ -83,22 +83,21 @@ still kept as two files rather than resolved in the direction of the mode.
 - **On OneDrive, deletes go to the recycle bin.** Sync, `rm` and folder deletes
   all use OneDrive's recycle bin, where you can restore them from the OneDrive
   website (or with `recycle-bin restore` on work, school and SharePoint
-  drives). Only `rm --permanent` and `recycle-bin empty` bypass it;
-  `trash empty --confirm` is the local equivalent.
-- **On your computer, deletes go to onedrive-go's own trash.** Every file sync
-  deletes on your computer, and the previous version of every file a download
-  replaces, is moved to a per-drive trash in the data directory and kept for
-  30 days. `onedrive-go trash list --drive <drive>` shows it, together with
-  what sync removed from the shared folders added to that drive as shortcuts
-  (a file whose shared folder was removed from your account is listed as
-  released: the sharer's copy still exists),
-  `trash restore <id>` puts a file back where it was (never overwriting
-  anything; the next sync uploads it again), and `trash empty --confirm`
-  empties it. Before deleting a local file because it was deleted on OneDrive,
-  onedrive-go checks the file against the baseline (by hash, or by size and
-  modification time when no hash was recorded) and acts on exactly the file it
-  checked. If it does not match, or the file is replaced while being checked,
-  your file is kept and uploaded again instead.
+  drives). Only `rm --permanent` and `recycle-bin empty` bypass it.
+- **On your computer, a delete that came from OneDrive removes the file.** No
+  second copy is kept here; the file is in OneDrive's recycle bin, and the
+  older versions of a file that was replaced are in its version history. Before
+  it deletes or replaces a local file, onedrive-go checks the file's content
+  against what it last synced and acts on exactly the file it checked. If the
+  content differs, was never recorded, or the file changes while it is being
+  checked, your file is kept and synced as your change instead.
+- **To get a file back**, restore it on the OneDrive website (Recycle bin, or
+  Version history on the file), and the next sync downloads it again. Microsoft
+  keeps deleted items for 30 days on a personal account and 93 days by default
+  on a work or school account. What was deleted from a folder somebody shared
+  with you can be restored only by its owner. When you remove a shared folder
+  from your OneDrive, its synced files leave this computer, and the owner still
+  has them.
 - **Many deletes at once are held for your confirmation.** If one side has no
   files at all while the last sync recorded some, or if more than 50 files and
   folders, and more than 30 % of what is synced, would be deleted toward one
@@ -161,7 +160,8 @@ still kept as two files rather than resolved in the direction of the mode.
   same folder (a namespaced `.partial` file that onedrive-go never uploads),
   checked against the hash OneDrive reports (or its size when OneDrive has no
   hash), written to disk (`fsync`), and only then renamed over the real name;
-  the file it replaces goes to the local trash. A download whose content
+  but only while the file it replaces is still the version last synced;
+  OneDrive's version history keeps that version. A download whose content
   cannot be verified fails after three attempts and leaves your file
   untouched. An interrupted download never leaves a half-written file at the
   real name, and large downloads resume where they stopped, but only while
@@ -247,7 +247,7 @@ limits of the protection **today**.
 | Today | What to do meanwhile |
 | --- | --- |
 | **A folder re-created at the sync path can pass the identity check on a few filesystems.** onedrive-go marks the sync folder with an extended attribute and, where the filesystem has none, falls back to its inode, filesystem ID and creation time. On a filesystem that records neither user extended attributes nor creation times, a folder deleted and re-created at the same path that happens to get the same inode is accepted; the delete hold is then the only guard. | Keep `sync_dir` on a local disk filesystem, or `pause` the drive (or stop the service) before unmounting or restoring it. |
-| **Fewer than 50 deletes (or under 30 % of your files) within a day are not held.** The delete hold is for mass loss, not for individual mistakes. | Local deletes can be undone from `trash list` / `trash restore` for 30 days; OneDrive deletes from the recycle bin. |
+| **Fewer than 50 deletes (or under 30 % of your files) within a day are not held.** The delete hold is for mass loss, not for individual mistakes. | Deletes on either side can be undone from OneDrive's recycle bin. |
 | **Moving a synced file into a folder you excluded with a filter deletes it on OneDrive** (to the recycle bin). The file is kept on your computer. | Move the file out of the excluded folder, or restore it from the recycle bin. |
 | **An edit that keeps a file's size, modification time *and* change time is not seen.** Normal tools cannot do this (even `cp -p` and `touch -r` move the change time); it needs root or a changed clock. | Rare in practice. |
 | **A second sync client on the same folder is only partly detected.** A second onedrive-go using the same data directory is refused, and the markers of Dropbox, Syncthing, Nextcloud and ownCloud (or a folder under `~/Library/CloudStorage`) trigger a warning; a second onedrive-go under another user or data directory, or a tool without a marker (rclone, abraunegg/onedrive), is not detected. | Do not point two sync clients at the same folder. |

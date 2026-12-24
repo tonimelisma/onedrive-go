@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -137,8 +136,7 @@ func (f ContentFilter) isIgnored(path string, isDir bool) bool {
 	parts := strings.Split(path, "/")
 	for _, part := range parts {
 		if synctree.IsOwnedTransferArtifactName(part) || isSpellingRenameArtifactName(part) ||
-			synctree.IsDetachArtifactName(part) || synctree.IsProbeArtifactName(part) ||
-			localtrash.IsRestoreArtifactName(part) {
+			synctree.IsDetachArtifactName(part) || synctree.IsProbeArtifactName(part) {
 			return true
 		}
 	}

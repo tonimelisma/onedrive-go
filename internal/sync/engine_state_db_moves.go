@@ -1,5 +1,5 @@
 // MoveStateDBs: an account email change's move of every state DB family,
-// with its trash folders and upload sessions, under the store locks
+// with its upload sessions, under the store locks
 // engine_locks.go takes.
 
 package sync
@@ -9,15 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
-	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
@@ -79,8 +74,7 @@ func MoveStateDBs(
 	if err != nil {
 		return err
 	}
-	trashMoves, err := beginStateDBMoves(dataDir, all, pending, begin)
-	if err != nil {
+	if err := beginStateDBMoves(pending, begin); err != nil {
 		return err
 	}
 	logger.Debug("moving sync state for an account email change",
@@ -88,7 +82,6 @@ func MoveStateDBs(
 		slog.Int("shared_folders", len(children)),
 		slog.Int("to_move", len(pending)),
 		slog.Int("already_moved", len(leftovers)),
-		slog.Int("trash_folders", len(trashMoves)),
 		slog.Bool("resumed", begin == nil),
 	)
 
@@ -101,7 +94,7 @@ func MoveStateDBs(
 			slog.String("from", move.From), slog.String("to", move.To))
 	}
 
-	if companionErr := moveStoreCompanions(ctx, dataDir, moves, all, trashMoves, logger); companionErr != nil {
+	if companionErr := moveStoreCompanions(ctx, dataDir, moves, all, logger); companionErr != nil {
 		return companionErr
 	}
 
@@ -114,34 +107,26 @@ func MoveStateDBs(
 	return nil
 }
 
-// beginStateDBMoves checks every target of pending and of the trash folders
-// of all and, for a new change (begin not nil), deletes the stranger's
+// beginStateDBMoves checks every target of pending and, for a new change (begin not nil), deletes the stranger's
 // sidecars at the new names and records the change, before the first
-// rename. It returns the trash folder moves.
-func beginStateDBMoves(dataDir string, all, pending []config.StateDBMove, begin func() error) ([]trashDirMove, error) {
-	trashMoves, err := trashDirMoves(dataDir, all)
-	if err != nil {
-		return nil, err
-	}
-	if checkErr := checkTrashDirMoveTargets(trashMoves, begin == nil); checkErr != nil {
-		return nil, checkErr
-	}
+// rename.
+func beginStateDBMoves(pending []config.StateDBMove, begin func() error) error {
 	if checkErr := checkStateDBMoveTargets(pending, begin == nil); checkErr != nil {
-		return nil, checkErr
+		return checkErr
 	}
 	if begin == nil {
-		return trashMoves, nil
+		return nil
 	}
 	for _, move := range pending {
 		if removeErr := syncstore.RemoveStateDBSidecars(move.To); removeErr != nil {
-			return nil, removeErr
+			return removeErr
 		}
 	}
 	if beginErr := begin(); beginErr != nil {
-		return nil, fmt.Errorf("record the account email change: %w", beginErr)
+		return fmt.Errorf("record the account email change: %w", beginErr)
 	}
 
-	return trashMoves, nil
+	return nil
 }
 
 // childStateDBMoves are the moves of the stores of the shortcut children of
@@ -373,143 +358,15 @@ func lockStateDBMoves(
 }
 
 // moveStoreCompanions moves what is named after the stores once the stores
-// moved: the moved drives' shortcut records take their new mount IDs, every
-// store's trash folder its new name, and every moved mount's upload sessions
-// its new ID. Each step is idempotent, so a resumed change runs them all.
+// moved: the moved drives' shortcut records take their new mount IDs, and
+// every moved mount's upload sessions its new ID. Each step is idempotent, so a resumed change runs them all.
 func moveStoreCompanions(
-	ctx context.Context, dataDir string, drives, all []config.StateDBMove, trashMoves []trashDirMove, logger *slog.Logger,
+	ctx context.Context, dataDir string, drives, all []config.StateDBMove, logger *slog.Logger,
 ) error {
 	if err := renameMovedShortcutNamespaces(ctx, drives, logger); err != nil {
 		return err
 	}
-	if err := moveTrashDirs(trashMoves, logger); err != nil {
-		return err
-	}
-	removeEmptyChildTrashContainers(drives, logger)
-
 	return renameUploadSessionMounts(dataDir, all, logger)
-}
-
-// trashDirMove is the move of one store's trash folder for an account email
-// change: a store's trash is named by the store, and a shortcut child's lies
-// under its drive's name (localtrash.ChildDir), so both move with the store.
-type trashDirMove struct {
-	from string
-	to   string
-}
-
-// trashDirMoves are the trash folder moves of every store move.
-func trashDirMoves(dataDir string, moves []config.StateDBMove) ([]trashDirMove, error) {
-	trash := make([]trashDirMove, 0, len(moves))
-	for _, move := range moves {
-		from, err := storeTrashDir(dataDir, move.From, move.FromMountID)
-		if err != nil {
-			return nil, err
-		}
-		to, err := storeTrashDir(dataDir, move.To, move.ToMountID)
-		if err != nil {
-			return nil, err
-		}
-		if from != "" && to != "" && from != to {
-			trash = append(trash, trashDirMove{from: from, to: to})
-		}
-	}
-
-	return trash, nil
-}
-
-// storeTrashDir is the trash folder of the store at statePath that mountID
-// runs on: a shortcut child's under its drive's trash, any other store's
-// beside it (localtrash.DirForStatePath), as the engine's mount config has it.
-func storeTrashDir(dataDir, statePath, mountID string) (string, error) {
-	if !config.IsChildMountID(mountID) {
-		return localtrash.DirForStatePath(statePath), nil
-	}
-	parent, err := driveid.NewCanonicalID(config.ChildMountParentID(mountID))
-	if err != nil {
-		return "", fmt.Errorf("find the drive of shortcut mount %s to move its trash: %w", mountID, err)
-	}
-
-	return localtrash.ChildDir(localtrash.DirForStatePath(config.DriveStatePathForDataDir(dataDir, parent)), statePath), nil
-}
-
-// checkTrashDirMoveTargets refuses, before anything moves, a trash folder
-// that exists at both names: for a new change the new one was there before
-// the email changed, and for a resumed one the old one was made after the
-// change moved it; merging the two would mix two folders' entries.
-func checkTrashDirMoveTargets(moves []trashDirMove, isResumed bool) error {
-	for _, move := range moves {
-		fromExists, err := pathExists(move.from)
-		if err != nil || !fromExists {
-			if err != nil {
-				return fmt.Errorf("check trash folder %s: %w", move.from, err)
-			}
-			continue
-		}
-		toExists, err := pathExists(move.to)
-		switch {
-		case err != nil:
-			return fmt.Errorf("check trash folder %s: %w", move.to, err)
-		case !toExists:
-			continue
-		case isResumed:
-			return fmt.Errorf("finish moving trash folder %s: %s exists too; the account email change already moved "+
-				"the trash to %s, so %s was made after the account's email changed: restore or move what you need "+
-				"out of %s, remove it, and run the command again", move.from, move.to, move.to, move.from, move.from)
-		default:
-			return fmt.Errorf("move trash folder %s: %s already exists; it was there before the account's email "+
-				"changed: restore or move what you need out of %s, remove it, and run the command again",
-				move.from, move.to, move.to)
-		}
-	}
-
-	return nil
-}
-
-// moveTrashDirs renames each trash folder whose old name still exists to its
-// new one; a folder already moved, or never made, needs nothing. The targets
-// were checked before the change began, and engines are refused while it is
-// unfinished, so nothing makes a new name meanwhile.
-func moveTrashDirs(moves []trashDirMove, logger *slog.Logger) error {
-	for _, move := range moves {
-		exists, err := pathExists(move.from)
-		if err != nil {
-			return fmt.Errorf("check trash folder %s: %w", move.from, err)
-		}
-		if !exists {
-			continue
-		}
-		if mkdirErr := localpath.MkdirAll(filepath.Dir(move.to), trashFolderPerm); mkdirErr != nil {
-			return fmt.Errorf("make the folder of trash %s: %w", move.to, mkdirErr)
-		}
-		if renameErr := localpath.Rename(move.from, move.to); renameErr != nil {
-			return fmt.Errorf("move trash folder %s to %s: %w", move.from, move.to, renameErr)
-		}
-		logger.Info("moved a trash folder for an account email change",
-			slog.String("from", move.from), slog.String("to", move.to))
-	}
-
-	return nil
-}
-
-// trashFolderPerm is the mode of a trash folder's parent the move makes,
-// that of every trash folder (localtrash).
-const trashFolderPerm = 0o700
-
-// removeEmptyChildTrashContainers removes the folder that held a moved
-// drive's shortcut trash under the drive's old name, once its children moved
-// out. Only an empty folder goes: whatever is still in it is left, said at
-// Debug, since a folder that keeps something is no harm and nothing is lost.
-func removeEmptyChildTrashContainers(moves []config.StateDBMove, logger *slog.Logger) {
-	for _, move := range moves {
-		if move.FromMountID == "" || config.IsChildMountID(move.FromMountID) {
-			continue
-		}
-		container := localtrash.ChildrenDir(localtrash.DirForStatePath(move.From))
-		if err := localpath.Remove(container); err != nil && !errors.Is(err, os.ErrNotExist) {
-			logger.Debug("left the old folder of a drive's shortcut trash", slog.String("path", container), slog.Any("error", err))
-		}
-	}
 }
 
 // renameUploadSessionMounts gives the upload session records of every moved
@@ -526,17 +383,4 @@ func renameUploadSessionMounts(dataDir string, moves []config.StateDBMove, logge
 	}
 
 	return nil
-}
-
-// pathExists reports whether anything is at path, without following it.
-func pathExists(path string) (bool, error) {
-	_, err := localpath.Lstat(path)
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, os.ErrNotExist):
-		return false, nil
-	default:
-		return false, err //nolint:wrapcheck // the caller names the path
-	}
 }

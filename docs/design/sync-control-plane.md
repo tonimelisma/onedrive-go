@@ -307,12 +307,7 @@ later parent refresh. When release cleanup
 succeeds, the old binding stays in the parent store as
 `removed_child_cleanup_pending`: the alias path is no longer protected and no
 child runner is published, but the parent explicitly publishes a child artifact
-cleanup request. Multisync first hands the child's local trash over to the
-parent drive's trash (`handOverShortcutChildTrash`, R-6.4.12,
-`docs/design/sync-execution.md`): a hand-over that fails keeps the child's
-trash and everything else of the child and fails the cleanup as
-`state_artifact`, so it is published again and no trash entry is ever
-deleted or left unreachable. Next it removes the empty files that the child's
+cleanup request. Multisync first removes the empty files that the child's
 unfinished uploads left with the people who share the folder
 (`syncengine.RemoveUnfinishedCreates`, R-2.4.24), signed in as the parent
 drive's account to the drive that holds the shared folder: only the child's
@@ -334,7 +329,7 @@ shortcut placeholder. This does not delete
 the shared-folder target and does not mutate configured standalone shared-drive
 catalog records. With its folder gone there is nothing for the child to drain:
 the root becomes `removed_child_cleanup_pending` (`local_copy_deleted`), so the
-child's trash is handed over and its state purged as after any other removal. A
+child's state is purged as after any other removal. A
 root that was waiting for its final drain when the user deleted its folder goes
 the same way, and a replacement that waited behind it starts
 (`TestPlanRetiringShortcutRoot_ADeletedLocalCopyIsCleanedUpAndItsReplacementStarts`).

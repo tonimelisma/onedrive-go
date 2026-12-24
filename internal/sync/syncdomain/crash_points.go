@@ -14,11 +14,10 @@ const (
 	// CrashPointLocalMoveDone: the local rename happened; the outcome is not
 	// committed.
 	CrashPointLocalMoveDone = "exec.local_move_done"
-	// CrashPointLocalMoveDestinationTrashed: a local move that replaces its
-	// destination took the destination's file out of the sync folder into
-	// the local trash, whose entry is still pending; the rename has not
-	// happened and neither the trash entry nor the outcome is committed.
-	CrashPointLocalMoveDestinationTrashed = "exec.local_move_destination_trashed"
+	// CrashPointLocalMoveDestinationRemoved: a local move that replaces its
+	// destination deleted the destination's file; the rename has not
+	// happened and the outcome is not committed.
+	CrashPointLocalMoveDestinationRemoved = "exec.local_move_destination_removed"
 	// CrashPointUploadCreatedUnrecorded: OneDrive holds the new file's empty
 	// item; the pending-create record naming it is not written (the creating
 	// request was in flight when the process died). Only the intent row,
@@ -30,10 +29,9 @@ const (
 	// CrashPointDownloadRenamed: the download is renamed into place; the
 	// outcome is not committed.
 	CrashPointDownloadRenamed = "download.renamed"
-	// CrashPointLocalDeleteTrashed: the file left the sync folder for the
-	// local trash, whose entry is still pending; neither the trash entry nor
-	// the outcome is committed.
-	CrashPointLocalDeleteTrashed = "delete.local_trashed"
+	// CrashPointLocalDeleteDone: the local file is deleted; the outcome is
+	// not committed.
+	CrashPointLocalDeleteDone = "delete.local_done"
 	// CrashPointRemoteDeleteDone: OneDrive deleted the item; the outcome is
 	// not committed.
 	CrashPointRemoteDeleteDone = "delete.remote_done"

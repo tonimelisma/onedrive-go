@@ -9,7 +9,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
@@ -231,7 +230,7 @@ func TestEngineMountConfigForMount_ASharedFolderHasItsAccountsNameRules(t *testi
 	}
 }
 
-// Validates: R-2.8.1, R-6.4.12
+// Validates: R-2.8.1
 func TestBuildRuntimeWork_AddsChildProjectionAfterParent(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
@@ -270,9 +269,6 @@ func TestBuildRuntimeWork_AddsChildProjectionAfterParent(t *testing.T) {
 	engineDataDir := t.TempDir()
 	engineCfg, err := engineMountConfigForMount(childMount, engineDataDir)
 	require.NoError(t, err)
-	parentTrash := localtrash.DirForStatePath(config.DriveStatePathForDataDir(engineDataDir, parent.CanonicalID))
-	assert.Equal(t, localtrash.ChildDir(parentTrash, config.MountStatePathForDataDir(engineDataDir, childMount.id().String())),
-		engineCfg.TrashDir, "a shortcut child's trash is its parent drive's child trash")
 	assert.Equal(t, driveid.New("remote-drive"), engineCfg.DriveID)
 	assert.Equal(t, "remote-root", engineCfg.RemoteRootItemID)
 	assert.Equal(t, driveid.MustCanonicalID("personal:owner@example.com"), engineCfg.AccountCanonicalID,

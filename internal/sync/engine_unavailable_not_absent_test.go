@@ -457,11 +457,10 @@ func TestClearSyncRootIdentity_KeepsRecordedMountPoints(t *testing.T) {
 }
 
 // Validates: R-6.4.9
-func TestContentFilter_RestoreCopiesAreNeverObserved(t *testing.T) {
+func TestContentFilter_SetAsideFilesAreNeverObserved(t *testing.T) {
 	t.Parallel()
 
 	filter := syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{})
-	assert.False(t, filter.Visible("Docs/.onedrive-go-restore-123", syncdomain.ItemTypeFile))
 	assert.False(t, filter.Visible("Docs/.onedrive-go.0123456789abcdef.detach", syncdomain.ItemTypeFile))
 }
 

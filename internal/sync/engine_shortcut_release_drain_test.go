@@ -140,8 +140,8 @@ func TestRunOnce_AnOrdinaryRunStillDownloadsANewRemoteFile(t *testing.T) {
 // A synced file OneDrive moved into a folder the drain never synced moves
 // there: the folder is created because the admitted move needs it, the new
 // file beside it is still left out, and the release then takes the moved file
-// and its folder with the rest of the tree. Nothing is downloaded, nothing
-// holds the tree, and the moved file is in the trash.
+// and its folder with the rest of the tree. Nothing is downloaded and
+// nothing holds the tree.
 func TestRunOnce_FinalDrainMovesASyncedFileIntoANewFolderAndReleasesBoth(t *testing.T) {
 	t.Parallel()
 
@@ -161,7 +161,6 @@ func TestRunOnce_FinalDrainMovesASyncedFileIntoANewFolderAndReleasesBoth(t *test
 	assert.Empty(t, releaseRootEntries(t, drain.syncRoot))
 	assert.Empty(t, releaseBaselinePaths(t, drain.eng))
 	assert.Empty(t, drain.remote.deletes)
-	assert.Contains(t, harnessTrashContents(t, drain.eng), releaseContentA, "the moved file is in the trash")
 }
 
 // Validates: R-2.4.8
@@ -169,45 +168,40 @@ func TestRunOnce_FinalDrainMovesASyncedFileIntoANewFolderAndReleasesBoth(t *test
 // A refusal that persists does not loop. The release takes the first two of
 // three synced files and the local delete refuses the third, so the drain is
 // kept and reports it, and every row from the refused entry on stays. The
-// next drain downloads nothing back. A trash that no longer takes files
-// refuses the third again: that drain makes no trash move either, and both
+// next drain downloads nothing back. A file the system refuses to
+// remove refuses again: that drain removes nothing either, and both
 // drains keep the third as an item the release could not remove, named in
 // the report and in status, its cause warned once. A content change no stat
 // fact shows is not that kind of refusal: the refusal proves it, the file is
 // work for the next drain, which uploads it and releases it.
 func TestRunOnce_ARefusalThatPersistsNeverDownloadsWhatTheReleaseTook(t *testing.T) {
 	t.Parallel()
-	if os.Geteuid() == 0 {
-		t.Skip("root writes to a read-only trash")
-	}
 
 	for _, tc := range []struct {
 		name string
-		// trashFailsAfter makes the trash refuse every file after that many
-		// moves; zero leaves it working.
-		trashFailsAfter int32
+		// immutable makes the system refuse to remove the third file.
+		immutable bool
 		// changeUnseen changes the third file's content as no stat fact
 		// shows.
 		changeUnseen bool
 	}{
-		{name: "a trash that no longer takes files", trashFailsAfter: 2},
+		{name: "a file the system refuses to remove", immutable: true},
 		{name: "content changed under equal size and times", changeUnseen: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			drain := newThreeFileRelease(t)
-			var trashed atomic.Int32
-			trashDir := drain.eng.upkeep.trash.Dir()
+			var removed atomic.Int32
 			drain.eng.armExecCrash(func(point string) error {
-				if point == syncdomain.CrashPointLocalDeleteTrashed && trashed.Add(1) == tc.trashFailsAfter {
-					return os.Chmod(trashDir, 0o500) //nolint:gosec // the test makes the trash refuse new entries
+				if point == syncdomain.CrashPointLocalDeleteDone {
+					removed.Add(1)
 				}
 				return nil
 			})
-			t.Cleanup(func() {
-				assert.NoError(t, os.Chmod(trashDir, 0o700)) //nolint:gosec // and gives the trash back
-			})
+			if tc.immutable {
+				*drain.eng.syncTree = *drain.eng.syncTree.WithImmutableFileForTest("c.txt")
+			}
 			if tc.changeUnseen {
 				changeContentUnseen(t, drain.eng, drain.syncRoot, "Docs/c.txt", "C\n")
 			}
@@ -216,7 +210,7 @@ func TestRunOnce_ARefusalThatPersistsNeverDownloadsWhatTheReleaseTook(t *testing
 			first := runReleaseDrain(t, drain.eng)
 
 			assert.Equal(t, 2, first.Released, "the first two files leave")
-			assert.Equal(t, int32(2), trashed.Load())
+			assert.Equal(t, int32(2), removed.Load())
 			assertReleaseKeptTheThird(t, drain, first, tc.changeUnseen)
 			assert.Equal(t, []string{"Docs/c.txt"}, releaseLocalFiles(t, drain.syncRoot))
 			assert.Equal(t, []string{"Docs", "Docs/c.txt"}, releaseBaselinePaths(t, drain.eng),
@@ -231,12 +225,12 @@ func TestRunOnce_ARefusalThatPersistsNeverDownloadsWhatTheReleaseTook(t *testing
 			}
 			if tc.changeUnseen {
 				assert.Equal(t, 1, second.Uploads, "the proven change is uploaded")
-				assert.Equal(t, int32(3), trashed.Load(), "and the file released")
+				assert.Equal(t, int32(3), removed.Load(), "and the file released")
 				assert.False(t, second.LocalTreeHolds().Any(), "%+v", second.LocalTreeHolds())
 				assert.Empty(t, releaseRootEntries(t, drain.syncRoot))
 				assert.Empty(t, releaseBaselinePaths(t, drain.eng))
 			} else {
-				assert.Equal(t, int32(2), trashed.Load(), "the second drain moves nothing to the trash")
+				assert.Equal(t, int32(2), removed.Load(), "the second drain removes nothing")
 				assert.Zero(t, second.Released)
 				assertReleaseKeptTheThird(t, drain, second, false)
 				assert.Equal(t, []string{"Docs/c.txt"}, releaseLocalFiles(t, drain.syncRoot))
@@ -254,7 +248,7 @@ func TestRunOnce_ARefusalThatPersistsNeverDownloadsWhatTheReleaseTook(t *testing
 
 // refusalMessage starts the Warn a release gives when its local delete could
 // not remove a synced entry.
-const refusalMessage = "Could not move a synced entry of a removed shared folder to the trash or delete it"
+const refusalMessage = "Could not delete a synced entry of a removed shared folder"
 
 // refusalWarnings is the Warn lines saying the release could not remove a
 // synced entry.
@@ -285,7 +279,7 @@ func assertReleaseKeptTheThird(t *testing.T, drain *countedRelease, report *Repo
 	}
 	assert.Zero(t, holds.Left.WillRetry, "a refusal no drain cures is not work to retry")
 	assert.Equal(t, KeptEntries{Count: 1, Examples: []string{"Docs/c.txt"}}, holds.KeptNotRemoved)
-	assert.Contains(t, holds.Reasons(), "1 synced item could not be moved to the trash or deleted (Docs/c.txt); "+
+	assert.Contains(t, holds.Reasons(), "1 synced item could not be deleted (Docs/c.txt); "+
 		"remove it by hand or fix what keeps it, then sync again")
 	assert.Equal(t, []string{"Docs/c.txt"}, releaseKeptIssuePaths(t, drain.eng), "status shows it")
 }
@@ -352,7 +346,6 @@ func TestRunOnce_FinalDrainKeepsATreeWithAFolderThatCannotBeWrittenTo(t *testing
 			assert.Equal(t, []string{releaseFileA, releaseFileB, releaseFileTop}, releaseLocalFiles(t, drain.syncRoot))
 			assert.Len(t, releaseBaselinePaths(t, drain.eng), releaseSyncedRows, "every row stays")
 			assert.Equal(t, synced, drain.downloads.snapshot(), "nothing is downloaded")
-			assert.Empty(t, listEngineTrash(t, drain.eng))
 			assert.Empty(t, drain.remote.deletes)
 		})
 	}

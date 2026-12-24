@@ -43,11 +43,11 @@ func allCrashPoints() []string {
 		CrashPointUploadCreatedUnrecorded,
 		CrashPointUploadRemoteDone,
 		CrashPointDownloadRenamed,
-		CrashPointLocalDeleteTrashed,
+		CrashPointLocalDeleteDone,
 		CrashPointRemoteDeleteDone,
 		CrashPointCommitObservation,
 		CrashPointCommitOutcome,
-		CrashPointLocalMoveDestinationTrashed,
+		CrashPointLocalMoveDestinationRemoved,
 	}
 }
 

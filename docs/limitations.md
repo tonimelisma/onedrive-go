@@ -39,13 +39,10 @@ of its data-safety protections are listed separately in
   work or school and SharePoint drives only. Microsoft's API does not offer
   the recycle bin for personal accounts; use the OneDrive website there.
 - **`cp` is a server-side copy** within OneDrive.
-- **Local deletes use onedrive-go's own trash, not the desktop trash.** Files
-  sync deletes or replaces on your computer are kept for 30 days under
-  onedrive-go's data directory, not in the FreeDesktop or Finder trash; use
-  `onedrive-go trash list` and `trash restore <id>`. The trash has no size
-  cap or location setting, so trashing a large file writes a full copy into
-  the data directory, often on another filesystem; when that copy fails, the
-  delete is not made.
+- **There is no local trash.** A file deleted or replaced because of a change on
+  OneDrive is not kept on your computer or put in the desktop trash: restore it
+  from OneDrive's recycle bin or version history. In a folder somebody shared
+  with you, only its owner can.
 - **Hard links, ACLs and extended attributes** are not preserved; OneDrive
   has no equivalent. Each hard-linked name is synced as a separate file.
 

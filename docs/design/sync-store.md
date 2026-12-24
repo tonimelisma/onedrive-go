@@ -1223,7 +1223,7 @@ disk were most of what a test's commit cost. A store opened with zero hooks,
 which is every production store, keeps `synchronous(FULL)`
 (`TestHooks_ZeroValueIsProduction`, `TestEngineHooks_ZeroValueIsProduction`),
 and the delete-boundary crash test runs on it
-(`TestCrashRecovery_DeleteBoundariesDeleteOnceAndKeepTheTrashEntry`,
+(`TestCrashRecovery_DeleteBoundariesDeleteOnce`,
 `TestTestEngines_SkipFsyncUnlessTheTestKeepsIt`). The store hands its
 `*sql.DB` to no importer: a test that seeds or reads tables below the typed
 API gets the database through `Hooks.OnOpen`, which the store calls once as

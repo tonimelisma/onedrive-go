@@ -26,12 +26,10 @@ func requireBaselineItemAt(t *testing.T, bl syncdomain.BaselineView, path, itemI
 // Validates: R-6.5.2, R-2.17.9
 //
 // A crash between the two steps of a replacing local move: OneDrive moved
-// a.txt over b.txt, and the move here took the old b.txt into the trash but
-// did not rename a.txt. The crash leaves b.txt absent, its old content in
-// the trash, a.txt at its old path and the state database as it was before
+// a.txt over b.txt, and the move here deleted the old b.txt but
+// did not rename a.txt. The crash leaves b.txt absent, a.txt at its old path and the state database as it was before
 // the pass. The next plan finishes the move, deletes nothing on OneDrive,
-// makes no conflict copy and uploads nothing, and the old b.txt stays in the
-// trash, once.
+// makes no conflict copy and uploads nothing.
 func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing.T) {
 	t.Parallel()
 
@@ -51,7 +49,7 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	remote.deleteRemotely("item-b")
 	remote.move("item-a", "root", "b.txt")
 	capture := &crashCapture{
-		point:  syncdomain.CrashPointLocalMoveDestinationTrashed,
+		point:  syncdomain.CrashPointLocalMoveDestinationRemoved,
 		srcDir: filepath.Dir(h.syncRoot), dstDir: t.TempDir(), remote: remote,
 	}
 	h.eng.armExecCrash(capture.hook)
@@ -60,7 +58,6 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	recovered := capture.reopen(t)
 
 	assert.Equal(t, map[string]string{"a.txt": "alpha\n", "keep.txt": "keep\n"}, harnessLocalTree(t, recovered.syncRoot))
-	syncfixture.RequireTrashHoldsOnce(t, recovered.eng.upkeep.trash, "b.txt", "bravo\n")
 	crashed, err := recovered.eng.baseline.Load(t.Context())
 	require.NoError(t, err)
 	requireBaselineItemAt(t, crashed, "a.txt", aRow.ItemID, aRow.LocalHash)
@@ -78,7 +75,6 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	assert.NotContains(t, recovered.remote.deletes, "item-a")
 	assert.Equal(t, map[string]string{"b.txt": "alpha\n", "keep.txt": "keep\n"}, recovered.remote.tree())
 	assert.Equal(t, map[string]string{"b.txt": "alpha\n", "keep.txt": "keep\n"}, harnessLocalTree(t, recovered.syncRoot))
-	syncfixture.RequireTrashHoldsOnce(t, recovered.eng.upkeep.trash, "b.txt", "bravo\n")
 	after, err := recovered.eng.baseline.Load(t.Context())
 	require.NoError(t, err)
 	requireBaselineItemAt(t, after, "b.txt", aRow.ItemID, aRow.LocalHash)

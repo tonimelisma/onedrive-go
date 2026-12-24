@@ -234,9 +234,9 @@ const (
 // Validates: R-4.8.3
 //
 // A sync_dir and a folder onedrive-go keeps for itself (its data folder, with
-// the sync state, the sign-ins and the trash, and its configuration folder)
+// the sync state and the sign-ins, and its configuration folder)
 // may not be the same folder or hold one another: the client would sync its
-// own state, or move the files it trashes into a tree it syncs. The refusal
+// own state. The refusal
 // names both paths, which holds which, and what to change. A folder beside
 // them is accepted.
 func TestValidateDrives_SyncDirAndManagedFolderHoldingOneAnotherAreRefused(t *testing.T) {
@@ -255,7 +255,7 @@ func TestValidateDrives_SyncDirAndManagedFolderHoldingOneAnotherAreRefused(t *te
 		{name: "the filesystem root", syncDir: "/", refused: []string{refusalSyncDirHolds + dataDir, refusalSyncDirHolds + configDir}},
 		{name: "the data folder itself", syncDir: DefaultDataDir(), refused: []string{refusalSyncDirIs + dataDir}},
 		{name: "above the configuration folder only", syncDir: filepath.Join(home, "config"), refused: []string{refusalSyncDirHolds + configDir}},
-		{name: "the trash inside the data folder", syncDir: filepath.Join(DefaultDataDir(), "trash"), refused: []string{refusalSyncDirInside + dataDir}},
+		{name: "inside the data folder", syncDir: filepath.Join(DefaultDataDir(), "sync"), refused: []string{refusalSyncDirInside + dataDir}},
 		{name: "inside the configuration folder", syncDir: filepath.Join(DefaultConfigDir(), "drives"), refused: []string{refusalSyncDirInside + configDir}},
 		{name: "beside them", syncDir: filepath.Join(home, "OneDrive")},
 	} {

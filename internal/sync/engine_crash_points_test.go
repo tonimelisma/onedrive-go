@@ -16,8 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -261,7 +259,7 @@ func placeholdersWithoutIntentIn(t *testing.T, db *sql.DB, remote *moveScenarioR
 // crashRecoveryScenario is a synced tree and one round of edits that passes
 // every crash point: a local rename (remote move), a remote rename (local
 // move), a local create (upload), a remote create (download), a remote edit
-// (an observation window), a remote delete (local delete into the trash),
+// (an observation window), a remote delete (local delete),
 // a local delete (remote delete) and a remote rename onto a synced file
 // OneDrive deleted (a local move that replaces its destination).
 func crashRecoveryScenario(t *testing.T) (*moveScenarioRemote, *syncHarness) {
@@ -300,10 +298,10 @@ func crashRecoveryScenario(t *testing.T) (*moveScenarioRemote, *syncHarness) {
 
 // The create, delete and replace edits of crashRecoveryScenario: c.txt is
 // created locally and so uploaded as a new file, the one create of the round;
-// f.txt is deleted on OneDrive and so leaves the local tree for the trash;
+// f.txt is deleted on OneDrive and so is deleted here;
 // g.txt is deleted locally and so is deleted on OneDrive; docs/s.txt is
 // deleted on OneDrive and docs/r.txt renamed onto its name there, so the local
-// move takes the synced docs/s.txt into the trash before it renames. That
+// move deletes the synced docs/s.txt here before it renames. That
 // move is dispatched last, after the plain local move of docs/b2.txt, so a
 // crash at exec.local_move_done cuts the plain one.
 const (
@@ -355,25 +353,6 @@ func syncHarnessUntilQuiet(t *testing.T, h *syncHarness) {
 	require.Fail(t, "recovery did not converge", "state:%s", syncStateDump(t, h.eng))
 }
 
-// assertTrashHoldsReplacedOnce asserts that the trash holds one entry of the
-// file replaced at p, holding content.
-func assertTrashHoldsReplacedOnce(t *testing.T, trash *localtrash.Trash, p, content string) {
-	t.Helper()
-
-	entries, err := trash.List()
-	require.NoError(t, err)
-	var replaced []localtrash.Entry
-	for i := range entries {
-		if entries[i].Reason == localtrash.ReasonReplaced && entries[i].Path == p {
-			replaced = append(replaced, entries[i])
-		}
-	}
-	require.Len(t, replaced, 1, "the file replaced at %s is in the trash exactly once: %+v", p, entries)
-	data, err := localpath.ReadFile(replaced[0].ItemPath)
-	require.NoError(t, err)
-	assert.Equal(t, content, string(data))
-}
-
 func crashCaseName(point string, lostWAL bool) string {
 	if lostWAL {
 		return point + "/lost-wal"
@@ -400,9 +379,6 @@ func TestCrashRecovery_EveryCrashPointConverges(t *testing.T) {
 						harnessLocalTree(t, recovered.syncRoot)[crashCreatedLocallyPath],
 						"the cut create's file holds its content at its own name")
 				}
-				// Whether the crash came before the replacing move or between
-				// its two steps, the file it displaced leaves for the trash once.
-				assertTrashHoldsReplacedOnce(t, recovered.eng.upkeep.trash, crashReplacedPath, crashReplacedContent)
 			})
 		}
 	}
@@ -410,20 +386,20 @@ func TestCrashRecovery_EveryCrashPointConverges(t *testing.T) {
 
 // A delete is the one action that destroys content, so a crash at either of
 // its boundaries is checked beyond the shared invariants: the file deleted
-// on OneDrive is in the local trash exactly once and restores from there;
+// on OneDrive is gone here and in OneDrive's recycle bin;
 // the file deleted locally is deleted on OneDrive exactly once and the
-// recovered engine does not delete it again, re-upload it from the trash
-// or bring it back down; and both baseline rows are gone.
+// recovered engine does not delete it again, re-upload it or bring
+// it back down; and both baseline rows are gone.
 //
 // It runs on the production store setting, synchronous=FULL, where every
 // other engine test skips the waits for the disk.
 //
 // Validates: R-6.5.2, R-6.4.9
-func TestCrashRecovery_DeleteBoundariesDeleteOnceAndKeepTheTrashEntry(t *testing.T) {
+func TestCrashRecovery_DeleteBoundariesDeleteOnce(t *testing.T) {
 	keepRealFsync(t)
 	t.Parallel()
 
-	for _, point := range []string{syncdomain.CrashPointLocalDeleteTrashed, syncdomain.CrashPointRemoteDeleteDone} {
+	for _, point := range []string{syncdomain.CrashPointLocalDeleteDone, syncdomain.CrashPointRemoteDeleteDone} {
 		for _, lostWAL := range []bool{false, true} {
 			t.Run(crashCaseName(point, lostWAL), func(t *testing.T) {
 				t.Parallel()
@@ -454,26 +430,8 @@ func TestCrashRecovery_DeleteBoundariesDeleteOnceAndKeepTheTrashEntry(t *testing
 					assert.False(t, found, "baseline row for %s is gone", p)
 				}
 
-				entries, err := recovered.eng.upkeep.trash.List()
-				require.NoError(t, err)
-				var deleted []localtrash.Entry
-				for _, entry := range entries {
-					if entry.Reason == localtrash.ReasonDeleted {
-						deleted = append(deleted, entry)
-					}
-				}
-				require.Len(t, deleted, 1, "the file deleted on OneDrive is in the trash exactly once: %+v", entries)
-				entry := deleted[0]
-				assert.Equal(t, crashDeletedRemotelyPath, entry.Path)
-				assert.Contains(t, []localtrash.State{localtrash.StatePending, localtrash.StateCommitted}, entry.State)
-				// The entry names the sync folder it came from; the snapshot is a
-				// copy of that tree, so the restore goes back to the original.
-				restoredTo, err := recovered.eng.upkeep.trash.Restore(entry.ID)
-				require.NoError(t, err, "a trash entry left by a crash restores")
-				assert.Equal(t, filepath.Join(entry.SyncRoot, crashDeletedRemotelyPath), restoredTo)
-				data, err := os.ReadFile(restoredTo) //nolint:gosec // test reads its own temp tree
-				require.NoError(t, err)
-				assert.Equal(t, crashDeletedRemotelyContent, string(data))
+				assert.Contains(t, recovered.remote.retainedContents(), crashDeletedRemotelyContent,
+					"the file deleted on OneDrive is in its recycle bin")
 			})
 		}
 	}

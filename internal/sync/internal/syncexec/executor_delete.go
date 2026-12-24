@@ -13,7 +13,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -196,7 +195,8 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Act
 }
 
 // DeleteLocalFile takes a file out of the sync folder after verifying that it
-// still holds the synced content, and puts it in the drive's trash (R-6.4.9).
+// still holds the synced content (R-6.4.9). OneDrive's recycle bin holds the
+// deleted item; no copy is kept here.
 //
 // Verification and removal are bound to one inode: the file is
 // opened once, its content checked through that descriptor, and only that
@@ -210,7 +210,7 @@ func (e *Executor) DeleteLocalFile(ctx context.Context, action *syncdomain.Actio
 		return e.verifyLocalDeleteContent(ctx, action, f, info)
 	}
 
-	if err := e.removeVerifiedLocalFile(local, verify, localDeleteTrashReason(action)); err != nil {
+	if err := e.removeVerifiedLocalFile(local, verify, syncdomain.CrashPointLocalDeleteDone); err != nil {
 		if errors.Is(err, syncdomain.ErrActionPreconditionChanged) || errors.Is(err, synctree.ErrDetachRaced) {
 			// Debug: the returned precondition error supersedes the action
 			// and the engine replans; nothing is asked of the user.
@@ -241,49 +241,28 @@ func (e *Executor) DeleteLocalFile(ctx context.Context, action *syncdomain.Actio
 }
 
 // verifyLocalDeleteContent is S4, read through the descriptor that will be
-// removed. A baseline row can carry no local hash -- the scanner records an
-// empty hash when hashing a file fails -- and skipping the check there would
-// delete local content without ever asking whether the user changed it.
-// Without a hash the baseline's size and mtime are the only evidence left.
-// They are too weak to prove two files equal, but sound as a guard: any
-// difference is proof the file changed, and a destructive action may not run
-// on no evidence at all.
+// removed: the file must hash to the content its baseline row records
+// (syncedContentHash). A row that records no hash proves nothing, however well
+// size and mtime agree, since an in-place edit can keep both: the file is kept.
 func (e *Executor) verifyLocalDeleteContent(ctx context.Context, action *syncdomain.Action, f *os.File, info os.FileInfo) error {
-	var baselineEntry *syncdomain.BaselineEntry
+	var baseline *syncdomain.BaselineEntry
 	if action.View != nil {
-		baselineEntry = action.View.Baseline
+		baseline = action.View.Baseline
 	}
-	baselineHash := ""
-	baselineRemoteHash := ""
-	if baselineEntry != nil {
-		baselineHash = baselineEntry.LocalHash
-		baselineRemoteHash = baselineEntry.RemoteHash
-	}
-
-	if baselineHash == "" {
-		if localDeleteUnchangedWithoutHash(baselineEntry, info) {
-			e.logger.Debug("local delete: no synced hash, size and modification time still match",
-				slog.String("path", action.Path), slog.Int64("size", info.Size()))
-			return nil
-		}
-		return fmt.Errorf("%w: local delete unverifiable for %s (no baseline hash; remote=%s size=%d mtime=%d)",
-			syncdomain.ErrActionPreconditionChanged,
-			action.Path,
-			baselineRemoteHash,
-			info.Size(),
-			info.ModTime().UnixNano(),
-		)
+	expected := syncedContentHash(baseline)
+	if expected == "" {
+		return fmt.Errorf("%w: local delete unverifiable for %s (no synced hash; size=%d mtime=%d)",
+			syncdomain.ErrActionPreconditionChanged, action.Path, info.Size(), info.ModTime().UnixNano())
 	}
 
 	currentHash, err := e.hashOpenFile(ctx, f)
 	if err != nil {
 		return fmt.Errorf("hashing %s before delete: %w", action.Path, err)
 	}
-	if currentHash != baselineHash {
+	if currentHash != expected {
 		return &LocalContentChangedError{
-			Path: action.Path,
-			detail: fmt.Sprintf("baseline=%s current=%s remote=%s mtime=%d",
-				baselineHash, currentHash, baselineRemoteHash, info.ModTime().UnixNano()),
+			Path:   action.Path,
+			detail: fmt.Sprintf("synced=%s current=%s mtime=%d", expected, currentHash, info.ModTime().UnixNano()),
 		}
 	}
 
@@ -307,73 +286,29 @@ func (e *LocalContentChangedError) Error() string {
 
 func (e *LocalContentChangedError) Unwrap() error { return syncdomain.ErrActionPreconditionChanged }
 
-// removeVerifiedLocalFile takes the verified file at rel out of the sync
-// folder for a local delete: into the trash, recorded for reason.
-func (e *Executor) removeVerifiedLocalFile(rel string, verify synctree.VerifyFunc, reason localtrash.Reason) error {
-	return e.takeOutVerifiedLocalFile(rel, verify, reason, syncdomain.CrashPointLocalDeleteTrashed)
+// syncedContentHash is the hash of the content baseline records as synced: the
+// local file's or, for a row that lacks it, the one OneDrive gave. It is empty
+// when the row records neither.
+func syncedContentHash(baseline *syncdomain.BaselineEntry) string {
+	if baseline == nil {
+		return ""
+	}
+	if baseline.LocalHash != "" {
+		return baseline.LocalHash
+	}
+
+	return baseline.RemoteHash
 }
 
-// localDeleteTrashReason is why the trash says a local delete's file left the
-// sync folder: released for the release of a removed shared folder, whose
-// files still exist on OneDrive, deleted for every other local delete.
-func localDeleteTrashReason(action *syncdomain.Action) localtrash.Reason {
-	if action.ReleasesSharedFolder {
-		return localtrash.ReasonReleased
+// removeVerifiedLocalFile deletes the file at rel, only the inode verify
+// approved. A local delete and a local move that replaces its destination both
+// delete a file this way. removedPoint is the crash point right after it.
+func (e *Executor) removeVerifiedLocalFile(rel string, verify synctree.VerifyFunc, removedPoint string) error {
+	if err := e.syncTree.RemoveVerifiedRegularFile(rel, verify); err != nil {
+		return fmt.Errorf("deleting the local file: %w", err)
 	}
-	return localtrash.ReasonDeleted
-}
 
-// takeOutVerifiedLocalFile takes the verified file at rel out of the sync
-// folder, only the inode verify approved: into the trash, recorded for
-// reason. A local delete and a local move that replaces its destination both
-// take a file out this way.
-// trashedPoint is the crash point between the file reaching the trash and
-// its entry being committed.
-func (e *Executor) takeOutVerifiedLocalFile(
-	rel string, verify synctree.VerifyFunc, reason localtrash.Reason, trashedPoint string,
-) error {
-	placement, err := e.trash.Reserve(e.syncTree.Path(), rel, reason)
-	if err != nil {
-		// Named as text, as synctree.ErrDestinationFailed names its cause: a
-		// reservation whose entry folder went missing is the trash failing,
-		// never the file at rel already gone or left on its own.
-		return fmt.Errorf("reserving a trash entry: %s", err.Error())
-	}
-	if err := e.syncTree.DetachRegularFile(rel, verify, placement.ItemPath); err != nil {
-		if abandonErr := placement.Abandon(); abandonErr != nil {
-			e.logger.Debug("could not remove unused trash entry",
-				slog.String("path", rel), slog.Any("error", abandonErr))
-		}
-		return fmt.Errorf("moving to the trash: %w", err)
-	}
-	// The file is in the trash under a pending entry: a crash here must
-	// leave it listed and restorable (crash_points.go).
-	if err := e.reachCrashPoint(trashedPoint); err != nil {
-		return err
-	}
-	e.commitTrashPlacement(rel, reason, placement)
-
-	return nil
-}
-
-// commitTrashPlacement records a placement whose file already left the sync
-// folder. The file is out of the folder already, so a failure here does not
-// fail the action; the entry keeps its pending record, which lists and
-// restores and is never purged automatically.
-func (e *Executor) commitTrashPlacement(rel string, reason localtrash.Reason, placement *localtrash.Placement) {
-	if _, err := placement.Commit(); err != nil {
-		e.logger.Warn("could not finish recording a trashed file; it stays listed as interrupted and can be restored",
-			slog.String("path", rel),
-			slog.String("trash_path", placement.ItemPath),
-			slog.Any("error", err),
-		)
-		return
-	}
-	e.logger.Debug("kept local file in the trash",
-		slog.String("path", rel),
-		slog.String("trash_path", placement.ItemPath),
-		slog.String("reason", string(reason)),
-	)
+	return e.reachCrashPoint(removedPoint)
 }
 
 // ExecuteRemoteDelete removes an item from OneDrive after checking the planned
@@ -494,18 +429,6 @@ func (e *Executor) allBlockersIgnored(relPath string, blockers []string) bool {
 	}
 
 	return true
-}
-
-// localDeleteUnchangedWithoutHash reports whether the baseline holds positive
-// evidence that the file on disk is still the one that was synced, for rows
-// that carry no local hash. Absence of evidence is not evidence of sameness,
-// so an unknown size answers false rather than defaulting to deletable.
-func localDeleteUnchangedWithoutHash(entry *syncdomain.BaselineEntry, info os.FileInfo) bool {
-	if entry == nil || info == nil || !entry.LocalSizeKnown {
-		return false
-	}
-
-	return entry.LocalSize == info.Size() && entry.LocalMtime == info.ModTime().UnixNano()
 }
 
 // folderNotEmptyError is the user-facing reason a folder deleted on OneDrive

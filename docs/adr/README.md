@@ -26,3 +26,4 @@ One ADR per decision that shapes the code, in MADR 4 form (template: [0000-templ
 - [0022. Shutdown cancels at the first signal and never drains](0022-shutdown-cancels-never-drains.md)
 - [0023. The syncing process owns live state, and every viewer is a client of it](0023-service-owns-live-state-viewers-are-clients.md)
 - [0024. A debug log and an activity log are kept on disk by default](0024-logs-on-disk-by-default.md)
+- [0025. OneDrive's recycle bin is the trash: no local copy of what sync removes](0025-onedrives-recycle-bin-is-the-trash.md)

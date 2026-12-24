@@ -34,8 +34,7 @@ command-line mistake (exit 2); none ignores it.
   files failed) still prints its document, and exits non-zero.
 - Mutating commands print their result too: `login`, `logout`, `pause`,
   `resume`, `drive add`, `drive remove`, `drive reset-sync-state`,
-  `drive rebind-root`, `recycle-bin empty`, `trash restore` and
-  `trash empty` (`trash list` prints the entries).
+  `drive rebind-root` and `recycle-bin empty`.
 - `sync` is the exception to "one document": it **streams JSON lines**, one
   object per event (below).
 - Every document and every `sync --json` line prints `&`, `<` and `>` as

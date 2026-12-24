@@ -24,7 +24,7 @@ import (
 // R-2.4.8). The release obeys the rule of a folder deleted on OneDrive and
 // nothing else: a synced file leaves only through the executor's local delete,
 // which verifies its content against the baseline through the descriptor it
-// removes and puts it in the trash; a synced folder leaves only once empty,
+// removes; a synced folder leaves only once empty,
 // with bundled junk disposable under the configured rule. What the rule does
 // not or cannot remove stays, is counted and named in the report, and is
 // recorded as a removed_folder_kept issue that `status` shows. The release
@@ -96,8 +96,7 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 		return err
 	}
 	// An entry the delete refused for a reason the survey cannot see (content
-	// that changed where no stat fact shows it, a trash that took nothing, an
-	// immutable file) holds the tree too. A folder the delete refused only
+	// that changed where no stat fact shows it, an immutable file) holds the tree too. A folder the delete refused only
 	// because it still holds a kept entry is accounted for by that entry, so
 	// it is neither filed nor warned about.
 	e.reportReleaseRefusals(survey.addRefused(refused))
@@ -164,8 +163,8 @@ func sharedFolderUnreadable(issues []syncdomain.ObservationIssueRow) bool {
 // is a new or changed file or folder the drain did not see, notWritable is a
 // synced folder, or the sync folder itself (""), that cannot be written to,
 // so nothing in it can leave, and notRemoved is a synced entry the local
-// delete refused for a reason no drain cures by itself (the trash took
-// nothing, the file is immutable).
+// delete refused for a reason no drain cures by itself (the file is
+// immutable).
 type releaseSurvey struct {
 	notOnOneDrive []string
 	unsynced      []string
@@ -180,7 +179,7 @@ func (s *releaseSurvey) holdsAnything() bool {
 // addRefused files the synced entries the release's delete refused that the
 // survey does not account for: a file whose content the refusal proved
 // changed is work for the next drain (unsynced), which uploads it; any other
-// refusal (a trash that took nothing, an immutable file, a folder that would
+// refusal (an immutable file, a folder that would
 // not go for a reason the survey cannot see) is an entry the release could
 // not remove (notRemoved). It returns the refusals it filed as notRemoved.
 func (s *releaseSurvey) addRefused(refused []releaseRefusal) []releaseRefusal {
@@ -543,7 +542,7 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.BaselineEntry
 			// Already gone: nothing to remove, and the row stays forgotten.
 			continue
 		}
-		// Refused (the content changed, the trash did not take the file, the
+		// Refused (the content changed, the file is immutable, the
 		// folder is not empty) or kept as a folder of ignored content: the
 		// entry stays, and so does its row.
 		e.logger.Debug("release kept a synced entry", slog.String("path", row.Path), slog.Any("error", outcome.Error))
@@ -582,8 +581,7 @@ func releaseRowToRestore(row *syncdomain.BaselineEntry, contentChanged bool) *sy
 }
 
 // reportReleaseRefusals says why the release could not remove the synced
-// entries the survey filed as notRemoved (addRefused): the trash took
-// nothing, the file is immutable, a folder would not go. Every later drain
+// entries the survey filed as notRemoved (addRefused): the file is immutable, a folder would not go. Every later drain
 // meets the same refusal, so it is one Warn per streak with the first cause
 // and how many entries, repeats at Debug, and Info once a release removes
 // what it meets again (R-6.6.30); the report and status name every entry.
@@ -597,7 +595,7 @@ func (e *Engine) reportReleaseRefusals(notRemoved []releaseRefusal) {
 	}
 	reportStreakOutcome(e.logger, streakReport{
 		failing: &e.releaseRefusalFailing,
-		warn: "Could not move a synced entry of a removed shared folder to the trash or delete it; " +
+		warn: "Could not delete a synced entry of a removed shared folder; " +
 			"the folder stays until it can be removed",
 		repeat:    "synced entries of a removed shared folder still cannot be removed",
 		recovered: "synced entries of a removed shared folder can be removed again",
@@ -635,7 +633,6 @@ func releaseAction(row *syncdomain.BaselineEntry, local *syncdomain.LocalState) 
 			Baseline: row,
 			Local:    local,
 		},
-		ReleasesSharedFolder: true,
 	}
 }
 
