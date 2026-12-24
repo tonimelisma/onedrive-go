@@ -123,8 +123,8 @@ func TestCaseInsensitiveVolume_RunOnceScenariosPass(t *testing.T) {
 		if i%stride != 0 {
 			continue
 		}
-		t.Run(testFuncName(scenario), func(t *testing.T) {
-			runOnCaseInsensitiveVolume(t, scenario)
+		t.Run(scenario.Name, func(t *testing.T) {
+			runOnCaseInsensitiveVolume(t, scenario.F)
 		})
 	}
 }
