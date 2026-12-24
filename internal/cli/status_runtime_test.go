@@ -22,7 +22,7 @@ func TestStatusRuntime_SummaryJSONWithActiveOwner(t *testing.T) {
 	setTestDriveHome(t)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:runtime@example.com")
+	cid := driveid.MustCanonicalID("personal:runtime-example-com")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
@@ -63,7 +63,7 @@ func busyRuntimeStatusCommand(t *testing.T) (*CLIContext, *bytes.Buffer, *bytes.
 	setTestDriveHome(t)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:busy-runtime@example.com")
+	cid := driveid.MustCanonicalID("personal:busy-runtime-example-com")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
@@ -153,7 +153,7 @@ func TestPrintDriveStatus_ShowsRuntimeState(t *testing.T) {
 
 	var out bytes.Buffer
 	err := printDriveStatus(&out, asBuiltStatusDrive(&statusDrive{
-		InternalID:   "personal:user@example.com",
+		InternalID:   "personal:user-example-com",
 		Kind:         statusDriveKindPersonalOneDrive,
 		Name:         "user@example.com",
 		Folder:       "~/OneDrive",
@@ -175,7 +175,7 @@ func TestRunStatusCommand_PerfProbesTheSocketOnce(t *testing.T) {
 	setTestDriveHome(t)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:probe-once@example.com")
+	cid := driveid.MustCanonicalID("personal:probe-once-example-com")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {

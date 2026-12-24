@@ -14,8 +14,8 @@ const maskedIdentifier = "masked"
 const graphShareTokenPrefix = "u!"
 
 // An identifier is masked in two ways. By its position, wherever the
-// product's output puts one, whatever its shape: a shared selector
-// (internal/sharedref) in text and with its colons as underscores in a state
+// product's output puts one, whatever its shape: a shared item's ID
+// (internal/driveid) in text and with its colons as underscores in a state
 // database's file name (internal/config), the path segments of a Graph URL
 // and of a route printed without a scheme, as a request's debug record and a
 // transport error name one (internal/graph's routes), a JSON field and a log
@@ -37,7 +37,7 @@ const graphShareTokenPrefix = "u!"
 var (
 	selectorPattern         = regexp.MustCompile(`shared:([^:\s"'=,;()\[\]{}<>]+):([A-Za-z0-9!%_~+-]+):([A-Za-z0-9!%_~+-]+)`)
 	fileNameSelectorPattern = regexp.MustCompile(
-		`shared_([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-account|[^@\s/"']+@[^_\s/"']+)_([A-Za-z0-9!%~+_-]+)`)
+		`state_shared_([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-account|[a-z0-9]{12})_([A-Za-z0-9!%~+_-]+)`)
 	statIDLinePattern    = regexp.MustCompile(`(?m)^(ID:[ \t]+)(\S+)`)
 	sharedByPattern      = regexp.MustCompile(`shared by ([^()\n]+)`)
 	throttleDrivePattern = regexp.MustCompile(`(?:^|[\s="':])drive:([A-Za-z0-9!%_~+-]+)`)
@@ -96,10 +96,10 @@ func maskIdentifierPositions(text string, keep func(string) bool, longestRole in
 			return "shared:" + mask(parts[1]) + ":" + mask(parts[2]) + ":" + mask(parts[3])
 		})
 	}
-	if strings.Contains(text, "shared_") {
+	if strings.Contains(text, "state_shared_") {
 		text = fileNameSelectorPattern.ReplaceAllStringFunc(text, func(match string) string {
 			parts := fileNameSelectorPattern.FindStringSubmatch(match)
-			return "shared_" + mask(parts[1]) + "_" + maskedIdentifier
+			return "state_shared_" + mask(parts[1]) + "_" + maskedIdentifier
 		})
 	}
 	text = maskURLs(text, mask)

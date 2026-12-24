@@ -2,21 +2,19 @@ package config
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/fsroot"
 )
 
 // configFilePermissions is the mode for config files: owner read/write only.
-// The config names accounts in its `personal:<email>` section keys, and other
-// local users reading it is an actor in the threat model.
+// The config names accounts in the comments of its sections, and other local
+// users reading it is an actor in the threat model.
 const configFilePermissions = 0o600
 
 // configDirPermissions is the mode of a folder the config writers create: the
@@ -75,7 +73,8 @@ func defaultConfigTemplate() string {
 
 # ── Drives ──
 # Added automatically by 'login' and 'drive add'.
-# Each section name is the canonical drive identifier.
+# Each section is named by the drive's ID, as 'onedrive-go drive list' shows it.
+# The address after a section name is a note for you; onedrive-go never reads it.
 #
 # Per-drive options go in a drive's section, for example:
 #   ignore_junk_files = false     # sync junk too; by default editor/OS temp files
@@ -101,17 +100,33 @@ func defaultConfigTemplate() string {
 }
 
 // driveSection generates the TOML text for a new drive section holding keys,
-// in the order given. The blank line before the header is intentional — it
-// visually separates drive sections from each other and from the global
-// settings.
-func driveSection(canonicalID string, keys []driveKey) string {
+// in the order given. The account's address follows the header as a comment,
+// for the person who edits the file. The blank line before the header is
+// intentional: it visually separates drive sections from each other and from
+// the global settings.
+func driveSection(canonicalID, accountEmail string, keys []driveKey) string {
 	var b strings.Builder
-	b.WriteString("\n" + renderSectionHeaderLine(canonicalID) + "\n")
+	b.WriteString("\n" + renderSectionHeaderLine(canonicalID))
+	if comment := oneLine(accountEmail); comment != "" {
+		b.WriteString(" # " + comment)
+	}
+	b.WriteString("\n")
 	for _, key := range keys {
 		b.WriteString(renderKeyValueLine(key.name, key.formattedValue, "") + "\n")
 	}
 
 	return b.String()
+}
+
+// oneLine drops the control characters of s, which a TOML comment cannot hold.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+
+		return r
+	}, s)
 }
 
 // withDriveSectionAppended returns config text with a new drive section
@@ -123,9 +138,10 @@ func withDriveSectionAppended(
 	data []byte,
 	fileExists bool,
 	canonicalID driveid.CanonicalID,
+	accountEmail string,
 	keys []driveKey,
 ) ([]byte, error) {
-	section := driveSection(canonicalID.String(), keys)
+	section := driveSection(canonicalID.String(), accountEmail, keys)
 	if !fileExists {
 		return []byte(defaultConfigTemplate() + section), nil
 	}
@@ -305,127 +321,17 @@ func deleteDriveSectionSnapshot(path string, canonicalID driveid.CanonicalID) er
 	return atomicWriteFile(path, []byte(renderLines(lines)))
 }
 
-// driveSectionCollisionError is a section rename refused because a section
-// under the new name exists beside the one under the old name. The account
-// email change reads both names from it to say which section to remove.
-type driveSectionCollisionError struct {
-	from string
-	to   string
-}
-
-func (e *driveSectionCollisionError) Error() string {
-	return fmt.Sprintf("config section rename collision: %q already exists beside %q", e.to, e.from)
-}
-
-// RenameDriveSections renames one or more drive section headers in place while
-// preserving their contents, comments, and relative order. A target section
-// that already exists is treated as a collision when the source section also
-// exists (*driveSectionCollisionError), because the config would otherwise
-// end up with two owners for the same canonical ID; the file is then left as
-// it is. A source section that does not exist is skipped, so a rename that
-// already happened is done. A renamed section's display_name that is exactly
-// the default derived from the old ID becomes the new ID's default
-// (followedDisplayName); this also runs on a section a resumed change renamed
-// earlier, so it is idempotent too.
-func RenameDriveSections(ctx context.Context, path string, renames map[driveid.CanonicalID]driveid.CanonicalID) error {
-	if len(renames) == 0 {
-		return nil
-	}
-
-	return withConfigMutationLock(ctx, path, false, func() error {
-		return renameDriveSectionsSnapshot(path, renames)
-	})
-}
-
-func renameDriveSectionsSnapshot(path string, renames map[driveid.CanonicalID]driveid.CanonicalID) error {
-	data, err := readManagedFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-
-		return fmt.Errorf("reading config file: %w", err)
-	}
-
-	lines := parseLines(string(data))
-	headerIndex := make(map[string]int)
-	for i := range lines {
-		if lines[i].kind == lineSection {
-			headerIndex[lines[i].sectionName] = i
-		}
-	}
-
-	renamed := false
-	for from, to := range renames {
-		if from.Equal(to) {
-			continue
-		}
-
-		fromName := from.String()
-		toName := to.String()
-
-		fromIdx, fromFound := headerIndex[fromName]
-		_, toFound := headerIndex[toName]
-
-		switch {
-		case !fromFound:
-			continue
-		case toFound:
-			return &driveSectionCollisionError{from: fromName, to: toName}
-		default:
-			lines[fromIdx].sectionName = toName
-			lines[fromIdx].raw = renderSectionHeaderLine(toName)
-			delete(headerIndex, fromName)
-			headerIndex[toName] = fromIdx
-			renamed = true
-		}
-	}
-	for from, to := range renames {
-		if toIdx, found := headerIndex[to.String()]; found && followSectionDisplayName(lines, toIdx, from, to) {
-			renamed = true
-		}
-	}
-	if !renamed {
-		return nil
-	}
-
-	return atomicWriteFile(path, []byte(renderLines(lines)))
-}
-
-// followSectionDisplayName rewrites the display_name of the section at
-// headerIdx when it is exactly the default derived from from, to that of to,
-// keeping the line's inline comment. It reports whether it changed a line.
-func followSectionDisplayName(lines []parsedLine, headerIdx int, from, to driveid.CanonicalID) bool {
-	contentStart, contentEnd := sectionContentRange(lines, headerIdx)
-	idx, found := findKeyInRange(lines, contentStart, contentEnd, displayNameKey)
-	if !found {
-		return false
-	}
-	stored, err := strconv.Unquote(lines[idx].value)
-	if err != nil {
-		// Not a basic string onedrive-go wrote: the user's own spelling.
-		return false
-	}
-	followed := followedDisplayName(stored, from, to)
-	if followed == stored {
-		return false
-	}
-	lines[idx].raw = renderKeyValueLine(displayNameKey, tomlString(followed), lines[idx].inlineComment)
-
-	return true
-}
-
 // chooseDefaultSyncDir computes a default sync directory for a drive. Uses a two-level
-// scheme: base name first, disambiguated with display name then email on collision.
+// scheme: base name first, disambiguated with display name then account ID on collision.
 // All callers must pass existingDirs (tilde-expanded or unexpanded) for accurate
 // collision detection.
 //
-// Personal:   ~/OneDrive → ~/OneDrive - {displayName} → ~/OneDrive - {email}
-// Business:   ~/OneDrive - {OrgName} → ~/OneDrive - {OrgName} - {displayName} → + {email}
+// Personal:   ~/OneDrive → ~/OneDrive - {displayName} → ~/OneDrive - {account ID}
+// Business:   ~/OneDrive - {OrgName} → ~/OneDrive - {OrgName} - {displayName} → + {account ID}
 //
 //	(~/OneDrive - Business if no org name)
 //
-// SharePoint: ~/SharePoint - {site} - {library} → + {displayName} → + {email}
+// SharePoint: ~/SharePoint - {site} - {library} → + {displayName} → + {account ID}
 func chooseDefaultSyncDir(cid driveid.CanonicalID, orgName, displayName string, existingDirs []string) string {
 	base := baseSyncDir(cid, orgName, displayName)
 	if base == "" {
@@ -444,8 +350,8 @@ func chooseDefaultSyncDir(cid driveid.CanonicalID, orgName, displayName string, 
 		}
 	}
 
-	// Level 2: disambiguate with email (guaranteed unique).
-	return base + " - " + cid.Email()
+	// Level 2: disambiguate with the account ID (guaranteed unique).
+	return base + " - " + cid.AccountID()
 }
 
 // baseSyncDir returns the base sync directory name for a drive type, without

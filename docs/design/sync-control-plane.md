@@ -335,8 +335,8 @@ children's databases are listed first, then every drive's store in the data
 directory, configured or not, says which children it records
 (`syncstore.ShortcutChildMountIDsAt`). Nothing is removed unless every store
 can say so: a configured drive without a store, a store no observation has
-completed in, one that cannot be read (damaged, or not yet rebuilt by this
-version) and an unfinished account email change each keep them all. Each
+completed in, and one that cannot be read (damaged, or not yet rebuilt by this
+version) each keep them all. Each
 database goes under its store lock, so one an engine has open stays, and so
 does one that names an empty file it left with others (R-2.4.24), since no
 record says which account could remove it. What stays is logged at Debug and
@@ -495,12 +495,12 @@ counts the drives and the shared folders below them apart, each once
 A watch runner checks, each time it starts an engine, that the catalog
 still holds the account the mount syncs with
 (`OrchestratorConfig.AccountInCatalog`, which the CLI fills with a catalog
-read; nil asks nothing). An account the catalog no longer has (an email
-change another command made, a logout), or a catalog that cannot be read,
+read; nil asks nothing). An account the catalog no longer has (a
+logout another command made), or a catalog that cannot be read,
 starts no engine: the start fails like any other and is retried with the
 drive's backoff, and the reload that follows the change replaces the mount.
-An engine started under the old ID opened a fresh store under the old name
-and planned against an empty baseline (R-3.7.5,
+An engine started for a purged account would open a fresh store and plan
+against an empty baseline (R-3.7.5,
 `TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds`).
 
 Every reconcile tick, reload, and runner event re-runs the start logic, and

@@ -67,7 +67,7 @@ func TestHandleRemoteObservationBatch_EmptyCompleteTopologyApplyFailureDoesNotCo
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	eng.shortcutNamespaceID = "personal:owner@example.com"
+	eng.shortcutNamespaceID = "personal:owner-example-com"
 	// The watch runtime takes the sink when it is built.
 	applyErr := errors.New("persist topology")
 	eng.shortcutChildWorkSink = func(_ context.Context, _ syncshortcut.ShortcutChildWorkSnapshot) error {

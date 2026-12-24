@@ -34,7 +34,8 @@ import (
 // projects into its account row.
 func statusAccountView(displayName string, cid driveid.CanonicalID) accountView {
 	return accountView{
-		Email:              cid.Email(),
+		AccountCanonicalID: cid,
+		Email:              emailForTest(cid),
 		DriveType:          cid.DriveType(),
 		DisplayName:        displayName,
 		Configured:         true,
@@ -59,14 +60,14 @@ func statusAccountsThroughViews(t *testing.T, cfg *config.Config) []statusAccoun
 
 // seedConfiguredStatusDrives records every configured drive and the account
 // that owns it in the catalog, as login and drive add do. A SharePoint
-// library's owner is the business account of its email.
+// library's owner is the work or school account it names.
 func seedConfiguredStatusDrives(t *testing.T, cfg *config.Config) {
 	t.Helper()
 
 	for cid := range cfg.Drives {
 		owner := cid
 		if cid.IsSharePoint() {
-			owner = driveid.MustCanonicalID(driveid.DriveTypeBusiness + ":" + cid.Email())
+			owner = driveid.MustCanonicalID(driveid.DriveTypeBusiness + ":" + cid.AccountID())
 		}
 		seedCatalogAccount(t, owner, nil)
 		seedCatalogDrive(t, cid, nil)
@@ -180,7 +181,7 @@ func testShortcutStatusChildFromRecord(
 // Validates: R-2.10.1
 func TestLoadShortcutRootStatusSnapshots_NamesTheFolderUnderTheDefaultSyncDir(t *testing.T) {
 	setTestDriveHome(t)
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	store, err := syncstore.NewSyncStore(t.Context(), config.DriveStatePath(cid), testDriveLogger(t))
 	require.NoError(t, err)
 	record := testShortcutStatusRecord(cid, syncshortcut.ShortcutRootStateActive)
@@ -209,7 +210,7 @@ func TestDriveState_Paused(t *testing.T) {
 
 // Validates: R-2.10.1
 func TestBuildChildStatusDrive_InheritsParentPause(t *testing.T) {
-	parentCID := driveid.MustCanonicalID("personal:alice@example.com")
+	parentCID := driveid.MustCanonicalID("personal:alice-example-com")
 	child := testShortcutStatusChild(parentCID, syncshortcut.ShortcutRootStateActive)
 	paused := true
 	mount := buildChildStatusDrive(
@@ -229,7 +230,7 @@ func TestBuildChildStatusDrive_InheritsParentPause(t *testing.T) {
 func TestBuildChildStatusDrive_WithoutSyncStateIsNotSyncedYet(t *testing.T) {
 	setTestDriveHome(t)
 
-	parentCID := driveid.MustCanonicalID("personal:alice@example.com")
+	parentCID := driveid.MustCanonicalID("personal:alice-example-com")
 	state := func(root syncshortcut.ShortcutRootState) string {
 		child := testShortcutStatusChild(parentCID, root)
 		drive := buildChildStatusDrive(t.Context(), &config.Drive{SyncDir: "/tmp/sync-root"}, &child,
@@ -378,7 +379,7 @@ func shortcutStatusRemovalLifecycleCases() []shortcutStatusLifecycleCase {
 
 // Validates: R-2.10.1
 func TestBuildChildStatusDrive_RendersLifecycleState(t *testing.T) {
-	parentCID := driveid.MustCanonicalID("personal:alice@example.com")
+	parentCID := driveid.MustCanonicalID("personal:alice-example-com")
 	tests := shortcutStatusLifecycleCases()
 	for i := range tests {
 		t.Run(tests[i].name, func(t *testing.T) {
@@ -475,7 +476,7 @@ func boolPtr(value bool) *bool {
 
 // Validates: R-2.3.3, R-2.4.8, R-2.10.4
 func TestBuildChildStatusDrive_SurfacesProtectedPaths(t *testing.T) {
-	parentCID := driveid.MustCanonicalID("personal:alice@example.com")
+	parentCID := driveid.MustCanonicalID("personal:alice-example-com")
 	record := testShortcutStatusRecord(parentCID, syncshortcut.ShortcutRootStateRemovedFinalDrain)
 	record.ProtectedPaths = []string{"Shortcuts/Docs", "Shortcuts/Old Docs"}
 	child := testShortcutStatusChildFromRecord(parentCID, &record)
@@ -496,7 +497,7 @@ func TestBuildChildStatusDrive_SurfacesProtectedPaths(t *testing.T) {
 func TestBuildStatusAccountsFromViews_NestsChildMountsUnderParent(t *testing.T) {
 	setTestDriveHome(t)
 
-	parentCID := driveid.MustCanonicalID("personal:alice@example.com")
+	parentCID := driveid.MustCanonicalID("personal:alice-example-com")
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{
 			parentCID: {SyncDir: "/tmp/sync-root"},
@@ -528,7 +529,7 @@ func TestPrintMountStatus_RendersChildLifecycleReasonAndNextAction(t *testing.T)
 	var buf bytes.Buffer
 	err := printDriveStatus(&buf, asBuiltStatusDrive(&statusDrive{
 		InternalID:  "child-docs",
-		NamespaceID: "personal:alice@example.com",
+		NamespaceID: "personal:alice-example-com",
 		Kind:        statusDriveKindSharedFolder,
 		Name:        "Docs",
 		Folder:      "/tmp/sync-root/Shortcuts/Docs",
@@ -554,7 +555,7 @@ func TestPrintMountStatus_RendersGuidedShortcutRecovery(t *testing.T) {
 	var buf bytes.Buffer
 	err := printDriveStatus(&buf, asBuiltStatusDrive(&statusDrive{
 		InternalID:             "child-docs",
-		NamespaceID:            "personal:alice@example.com",
+		NamespaceID:            "personal:alice-example-com",
 		Kind:                   statusDriveKindSharedFolder,
 		Name:                   "Docs",
 		Folder:                 "/tmp/sync-root/Shortcuts/Docs",
@@ -576,7 +577,7 @@ func TestPrintMountStatus_RendersGuidedShortcutRecovery(t *testing.T) {
 
 // Validates: R-2.10.1
 func TestBuildChildStatusDrive_UsesMountIDWithoutSyntheticSharedCanonical(t *testing.T) {
-	parentCID := driveid.MustCanonicalID("personal:alice@example.com")
+	parentCID := driveid.MustCanonicalID("personal:alice-example-com")
 	record := testShortcutStatusRecord(parentCID, syncshortcut.ShortcutRootStateBlockedPath)
 	record.BlockedDetail = "shortcut alias path is blocked by a local file"
 	child := testShortcutStatusChildFromRecord(parentCID, &record)
@@ -615,7 +616,7 @@ func TestBuildChildStatusDrive_UsesMountIDWithoutSyntheticSharedCanonical(t *tes
 func TestBuildChildStatusDrive_FinalDrainGuidesAccessRestore(t *testing.T) {
 	t.Parallel()
 
-	parentCID := driveid.MustCanonicalID("personal:alice@example.com")
+	parentCID := driveid.MustCanonicalID("personal:alice-example-com")
 	child := testShortcutStatusChild(parentCID, syncshortcut.ShortcutRootStateRemovedFinalDrain)
 
 	mount := buildChildStatusDrive(
@@ -638,7 +639,7 @@ func TestBuildChildStatusDrive_FinalDrainGuidesAccessRestore(t *testing.T) {
 func TestBuildStatusAccountsFromViews_NeverSyncedDriveIsNotUpToDate(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	cfg := &config.Config{Drives: map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "~/OneDrive"}}}
 	views := []accountView{statusAccountView(authTestDisplayNameAlice, cid)}
 	build := func() string {
@@ -674,7 +675,7 @@ func TestNewStatusCmd_Structure(t *testing.T) {
 func TestBuildStatusAccountsFromViews_SingleAccount(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "~/OneDrive"}},
 	}
@@ -682,7 +683,7 @@ func TestBuildStatusAccountsFromViews_SingleAccount(t *testing.T) {
 		account.DisplayName = authTestDisplayNameAlice
 	})
 	seedConfiguredStatusDrives(t, cfg)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_alice@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_alice-example-com.json")
 
 	accounts := statusAccountsThroughViews(t, cfg)
 
@@ -708,10 +709,10 @@ func TestBuildStatusAccountsFromViews_MultiAccountGrouping(t *testing.T) {
 	paused := true
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{
-			driveid.MustCanonicalID("personal:alice@example.com"):   {SyncDir: "~/OneDrive"},
-			driveid.MustCanonicalID("business:alice@example.com"):   {SyncDir: "~/Work"},
-			driveid.MustCanonicalID("personal:bob@example.com"):     {SyncDir: "~/Bob", Paused: &paused},
-			driveid.MustCanonicalID("business:charlie@example.com"): {SyncDir: "~/Charlie"},
+			driveid.MustCanonicalID("personal:alice-example-com"):      {SyncDir: "~/OneDrive"},
+			driveid.MustCanonicalID("business:work-alice-example-com"): {SyncDir: "~/Work"},
+			driveid.MustCanonicalID("personal:bob-example-com"):        {SyncDir: "~/Bob", Paused: &paused},
+			driveid.MustCanonicalID("business:charlie-example-com"):    {SyncDir: "~/Charlie"},
 		},
 	}
 	seedConfiguredStatusDrives(t, cfg)
@@ -760,7 +761,7 @@ func TestBuildStatusAccountsFromViews_AuthenticationRequiredStates(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			setTestDriveHome(t)
 
-			cid := driveid.MustCanonicalID("personal:alice@example.com")
+			cid := driveid.MustCanonicalID("personal:alice-example-com")
 			cfg := &config.Config{
 				Drives: map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "~/OneDrive"}},
 			}
@@ -784,7 +785,7 @@ func TestBuildStatusAccountsFromViews_AuthenticationRequiredStates(t *testing.T)
 func TestBuildStatusAccountsFromViews_EmptySyncDir(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{cid: {SyncDir: ""}},
 	}
@@ -802,12 +803,12 @@ func TestBuildStatusAccountsFromViews_EmptySyncDir(t *testing.T) {
 func TestBuildStatusAccountsFromViews_SharePointGrouping(t *testing.T) {
 	setTestDriveHome(t)
 
-	accountCID := driveid.MustCanonicalID("business:alice@contoso.com")
+	accountCID := driveid.MustCanonicalID("business:alice-contoso-com")
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{
 			accountCID: {SyncDir: "~/Work"},
-			driveid.MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"):   {SyncDir: "~/Marketing"},
-			driveid.MustCanonicalID("sharepoint:alice@contoso.com:engineering:Wiki"): {SyncDir: "~/Eng"},
+			driveid.MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"):   {SyncDir: "~/Marketing"},
+			driveid.MustCanonicalID("sharepoint:alice-contoso-com:engineering:Wiki"): {SyncDir: "~/Eng"},
 		},
 	}
 	seedCatalogAccount(t, accountCID, func(account *config.CatalogAccount) {
@@ -829,14 +830,14 @@ func TestBuildStatusAccountsFromViews_SharePointGrouping(t *testing.T) {
 func TestInspectSavedLogin_NoTokenFileIsAMissingLogin(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	state := inspectSavedLogin(driveid.MustCanonicalID("personal:missing@example.com"), slog.New(slog.DiscardHandler))
+	state := inspectSavedLogin(driveid.MustCanonicalID("personal:missing-example-com"), slog.New(slog.DiscardHandler))
 	assert.Equal(t, authstate.ReasonMissingLogin, state)
 }
 
 func TestInspectSavedLogin_ValidToken(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	tokenPath := config.DriveTokenPath(cid)
 	require.NoError(t, os.MkdirAll(filepath.Dir(tokenPath), 0o700))
 	require.NoError(t, tokenfile.Save(tokenPath, &oauth2.Token{
@@ -853,7 +854,7 @@ func TestInspectSavedLogin_ValidToken(t *testing.T) {
 func TestInspectSavedLogin_InvalidTokenFileReturnsInvalidSavedLogin(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	tokenPath := config.DriveTokenPath(cid)
 	require.NoError(t, os.MkdirAll(filepath.Dir(tokenPath), 0o700))
 	require.NoError(t, os.WriteFile(tokenPath, []byte("{invalid-json"), 0o600))
@@ -865,7 +866,7 @@ func TestInspectSavedLogin_InvalidTokenFileReturnsInvalidSavedLogin(t *testing.T
 func TestBuildStatusAccountsFromViews_PersonalDriveUsesAccountFacingName(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{
 			cid: {SyncDir: "~/OneDrive", DisplayName: "My Home Drive"},
@@ -887,7 +888,7 @@ func TestBuildStatusAccountsFromViews_PausedOverridesNoToken(t *testing.T) {
 	paused := true
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{
-			driveid.MustCanonicalID("personal:alice@example.com"): {SyncDir: "~/OneDrive", Paused: &paused},
+			driveid.MustCanonicalID("personal:alice-example-com"): {SyncDir: "~/OneDrive", Paused: &paused},
 		},
 	}
 	seedConfiguredStatusDrives(t, cfg)
@@ -913,7 +914,7 @@ func TestBuildStatusAccountsFromViews_EmptyConfig(t *testing.T) {
 func TestBuildStatusAccountsFromViews_SyncStatePopulated(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "~/OneDrive"}},
 	}
@@ -939,7 +940,7 @@ func TestBuildStatusAccountsFromViews_SyncStatePopulated(t *testing.T) {
 func TestBuildStatusAccountsFromViews_NilSyncState(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "~/OneDrive"}},
 	}
@@ -1276,7 +1277,7 @@ func TestPrintStatusJSON_KeepsSameSummaryGroupsSeparatedByScope(t *testing.T) {
 			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
-					InternalID: "business:alice@example.com",
+					InternalID: "business:alice-example-com",
 					Folder:     "~/Work",
 					State:      driveStateReady,
 					SyncState: &syncStateInfo{
@@ -1455,7 +1456,7 @@ func TestPrintStatusJSON_WithAccounts(t *testing.T) {
 			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
-					InternalID: "personal:alice@example.com",
+					InternalID: "personal:alice-example-com",
 					Folder:     "~/OneDrive",
 					State:      driveStateReady,
 					SyncState:  &syncStateInfo{FileCount: 10, ConditionCount: 1},
@@ -1489,7 +1490,7 @@ func TestPrintStatusJSON_WithConditions(t *testing.T) {
 			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
-					InternalID: "personal:alice@example.com",
+					InternalID: "personal:alice-example-com",
 					Folder:     "~/OneDrive",
 					State:      driveStateReady,
 					SyncState: &syncStateInfo{
@@ -1553,7 +1554,7 @@ func TestPrintStatusText_WithDisplayNameAndOrg(t *testing.T) {
 			AuthState:   authStateReady,
 			Drives: []statusDrive{
 				{
-					InternalID: "business:alice@contoso.com",
+					InternalID: "business:alice-contoso-com",
 					Folder:     "~/Work",
 					State:      driveStateReady,
 				},
@@ -1623,7 +1624,7 @@ func TestPrintStatusText_WithAuthRequiredReasonAndAction(t *testing.T) {
 			AuthAction: authReasonTextFor(authstate.ReasonSyncAuthRejected).Action,
 			Drives: []statusDrive{
 				{
-					InternalID: "personal:alice@example.com",
+					InternalID: "personal:alice-example-com",
 					Folder:     "~/OneDrive",
 					State:      driveStateReady,
 				},
@@ -1650,7 +1651,7 @@ func TestPrintStatusText_SyncStateNever(t *testing.T) {
 			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
-					InternalID: "personal:bob@example.com",
+					InternalID: "personal:bob-example-com",
 					Folder:     "~/OneDrive",
 					State:      driveStateReady,
 					SyncState:  &syncStateInfo{},
@@ -1677,7 +1678,7 @@ func TestPrintStatusText_EmptySyncDir(t *testing.T) {
 			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
-					InternalID: "personal:bob@example.com",
+					InternalID: "personal:bob-example-com",
 					Folder:     "",
 					State:      driveStateReady,
 				},
@@ -1897,7 +1898,7 @@ func seedDamagedStatusDrive(t *testing.T) (driveid.CanonicalID, string) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:damaged@example.com")
+	cid := driveid.MustCanonicalID("personal:damaged-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Damaged User"
@@ -2030,7 +2031,7 @@ func TestStatusCommand_UnreadableDataDirIsReported(t *testing.T) {
 func TestInspectSavedLogin_UnreadableTokenIsNotMissingLogin(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	tokenPath := config.DriveTokenPath(cid)
 	require.NoError(t, os.MkdirAll(filepath.Dir(tokenPath), 0o700))
 	require.NoError(t, os.Symlink(filepath.Base(tokenPath), tokenPath))
@@ -2082,7 +2083,7 @@ func createTestStateDB(t *testing.T, dbPath string) {
 func TestBuildConfiguredStatusDrive_ReportsDefaultSyncDirWhenUnset(t *testing.T) {
 	t.Parallel()
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	cfg := config.DefaultConfig()
 	cfg.Drives = map[driveid.CanonicalID]config.Drive{cid: {}}
 
@@ -2100,7 +2101,7 @@ func TestBuildConfiguredStatusDrive_ReportsDefaultSyncDirWhenUnset(t *testing.T)
 func TestBuildConfiguredStatusDrive_PrefersConfiguredSyncDir(t *testing.T) {
 	t.Parallel()
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	cfg := config.DefaultConfig()
 	cfg.Drives = map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "/explicit/path"}}
 
@@ -2129,7 +2130,7 @@ func TestStatusCommand_WarnsOnceAboutASyncDirHoldingTheDataFolder(t *testing.T) 
 			home, err := os.UserHomeDir()
 			require.NoError(t, err)
 			t.Setenv("XDG_DATA_HOME", filepath.Join(home, "OneDrive", "data"))
-			cid := driveid.MustCanonicalID("personal:status-warning@example.com")
+			cid := driveid.MustCanonicalID("personal:status-warning-example-com")
 			seedCatalogAccount(t, cid, nil)
 			seedCatalogDrive(t, cid, nil)
 			cfgPath := filepath.Join(t.TempDir(), "config.toml")
@@ -2162,7 +2163,7 @@ func TestStatusJSON_MountRefIsOpaqueAndDoesNotLeakIdentifiers(t *testing.T) {
 
 	const (
 		email        = "alice@example.com"
-		parentMount  = "personal:" + email
+		parentMount  = "personal:4x4liijxfons"
 		remoteItemID = "F1DA660E69BDEC82!s7407aa71fc804d818f125b99de2ab146"
 	)
 
@@ -2204,7 +2205,7 @@ func TestStatusJSON_MountRefIsOpaqueAndDoesNotLeakIdentifiers(t *testing.T) {
 func TestStatusJSON_MountRefDistinguishesSiblingChildren(t *testing.T) {
 	t.Parallel()
 
-	parent := "personal:alice@example.com"
+	parent := "personal:alice-example-com"
 	first := config.ChildMountID(parent, "DRIVE!s1")
 	second := config.ChildMountID(parent, "DRIVE!s2")
 

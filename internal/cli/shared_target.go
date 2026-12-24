@@ -13,20 +13,20 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 )
 
-// sharedTarget is a shared item named on the command line, and the signed-in
-// account it is reached with. A selector names that account by its email only,
-// which two accounts can share, so the account is settled once, when the
-// target is read, and never looked up by its email again.
-type sharedTarget struct {
-	Ref     sharedref.Ref
-	Account driveid.CanonicalID
-}
+// sharedTargetPrefix starts the ID of a shared item.
+const sharedTargetPrefix = driveid.DriveTypeShared + ":"
 
-func (t *sharedTarget) Selector() string {
-	return t.Ref.String()
+// sharedTarget is a shared item named on the command line, and the signed-in
+// account it is reached with.
+type sharedTarget struct {
+	// ID is the item's shared:<account>:<drive>:<item> ID, which is also the
+	// ID a shared folder has as a drive.
+	ID      driveid.CanonicalID
+	Account driveid.CanonicalID
+	// Email is the account's address, for what the command prints.
+	Email string
 }
 
 func resolveSharedTargetBootstrap(
@@ -40,24 +40,21 @@ func resolveSharedTargetBootstrap(
 		return nil, false, nil
 	}
 
-	if strings.HasPrefix(input, sharedref.Prefix) {
-		ref, err := sharedref.Parse(input)
+	if strings.HasPrefix(input, sharedTargetPrefix) {
+		id, err := driveid.NewCanonicalID(input)
 		if err != nil {
-			return nil, false, fmt.Errorf("parse shared target selector: %w", err)
+			return nil, false, fmt.Errorf("parse shared item ID: %w", err)
 		}
 
-		account, err := sharedItemAccount(cc.Flags.Account, ref.AccountEmail)
+		target, err := newSharedTarget(cc.Flags.Account, id)
 		if err != nil {
 			return nil, false, err
 		}
 
-		cc.Logger.Debug("shared target read from its selector", "account", account.String(),
-			"remote_drive_id", ref.RemoteDriveID, "remote_item_id", ref.RemoteItemID)
+		cc.Logger.Debug("shared target read from its ID", "account", target.Account.String(),
+			"remote_drive_id", id.SourceDriveID(), "remote_item_id", id.SourceItemID())
 
-		return &sharedTarget{
-			Ref:     ref,
-			Account: account,
-		}, true, nil
+		return target, true, nil
 	}
 
 	account, err := sharedLinkAccount(cc.Flags.Account)
@@ -65,7 +62,7 @@ func resolveSharedTargetBootstrap(
 		return nil, false, err
 	}
 
-	client, account, err := cc.sharedBootstrapMetaClient(ctx, account)
+	client, err := cc.sharedBootstrapMetaClient(ctx, account)
 	if err != nil {
 		return nil, false, err
 	}
@@ -79,14 +76,17 @@ func resolveSharedTargetBootstrap(
 		"account_from_flag", cc.Flags.Account != "",
 		"remote_drive_id", item.RemoteDriveID, "remote_item_id", item.RemoteItemID)
 
-	return &sharedTarget{
-		Ref: sharedref.Ref{
-			AccountEmail:  account.Email(),
-			RemoteDriveID: item.RemoteDriveID,
-			RemoteItemID:  item.RemoteItemID,
-		},
-		Account: account,
-	}, true, nil
+	id, err := driveid.ConstructShared(account.AccountID(), item.RemoteDriveID, item.RemoteItemID)
+	if err != nil {
+		return nil, false, fmt.Errorf("resolving share URL: %w", err)
+	}
+
+	target, err := newSharedTarget("", id)
+	if err != nil {
+		return nil, false, err
+	}
+
+	return target, true, nil
 }
 
 func sharedTargetInput(cmd *cobra.Command, args []string) (string, bool) {
@@ -116,7 +116,7 @@ func sharedTargetInput(cmd *cobra.Command, args []string) (string, bool) {
 }
 
 func isSharedTargetInput(raw string) bool {
-	if strings.HasPrefix(raw, sharedref.Prefix) {
+	if strings.HasPrefix(raw, sharedTargetPrefix) {
 		return true
 	}
 
@@ -128,27 +128,32 @@ func isSharedTargetInput(raw string) bool {
 	return parsed.Scheme == "http" || parsed.Scheme == "https"
 }
 
-// sharedItemAction completes "name the account to ..." when an email belongs
+// sharedItemAction completes "name the account to ..." when an address belongs
 // to two accounts.
 const sharedItemAction = "open the shared item with"
 
-// sharedItemAccount is the account at email that a shared item is reached
-// with: the one selector (--account) names, which must have that email, or
-// else the only one there.
-func sharedItemAccount(selector, email string) (driveid.CanonicalID, error) {
-	named := selector != ""
-	if !named {
-		selector = email
-	}
-	account, err := signedInAccount(selector)
+// newSharedTarget is the shared item id with the signed-in account its ID
+// names. selector (--account), when given, must name that account.
+func newSharedTarget(selector string, id driveid.CanonicalID) (*sharedTarget, error) {
+	stored, err := config.LoadCatalog()
 	if err != nil {
-		return driveid.CanonicalID{}, err
+		return nil, fmt.Errorf("loading catalog: %w", err)
 	}
-	if named && account.Email() != email {
-		return driveid.CanonicalID{}, fmt.Errorf("--account %q does not match shared target account %q", selector, email)
+	account := stored.OwnerOf(id)
+	if account.IsZero() {
+		return nil, fmt.Errorf("no account %s is signed in — run 'onedrive-go login' first", id.AccountID())
+	}
+	if selector != "" {
+		named, err := resolveAccountSelector(stored, selector, sharedItemAction)
+		if err != nil {
+			return nil, err
+		}
+		if !named.Account.Equal(account) {
+			return nil, fmt.Errorf("--account %q is not the account of the shared item, %s", selector, account)
+		}
 	}
 
-	return account, nil
+	return &sharedTarget{ID: id, Account: account, Email: stored.AccountEmail(account)}, nil
 }
 
 // sharedLinkAccount is the account a sharing link is opened with: the one
@@ -193,47 +198,44 @@ func signedInAccount(selector string) (driveid.CanonicalID, error) {
 func (cc *CLIContext) sharedBootstrapMetaClient(
 	ctx context.Context,
 	accountCID driveid.CanonicalID,
-) (*graph.Client, driveid.CanonicalID, error) {
-	result, err := cc.probeAccountIdentity(ctx, accountCID, "shared-account")
-	if err != nil {
-		return nil, driveid.CanonicalID{}, fmt.Errorf("probe account identity: %w", err)
+) (*graph.Client, error) {
+	if _, err := cc.probeAccountIdentity(ctx, accountCID, "shared-account"); err != nil {
+		return nil, fmt.Errorf("probe account identity: %w", err)
 	}
 
-	accountCID = remapCanonicalIDWithResult(accountCID, &result)
 	tokenPath := config.DriveTokenPath(accountCID)
 	if tokenPath == "" {
-		return nil, driveid.CanonicalID{}, fmt.Errorf("cannot determine token path for account %q", accountCID)
+		return nil, fmt.Errorf("cannot determine token path for account %q", accountCID)
 	}
 
-	// The same runtime token source the identity probe above used, unless the
-	// probe moved the sign-in file to a renamed account's path.
 	client, err := cc.runtime().BootstrapClient(tokenPath)
 	if err != nil {
-		return nil, driveid.CanonicalID{}, fmt.Errorf("load sign-in for shared target: %w", err)
+		return nil, fmt.Errorf("load sign-in for shared target: %w", err)
 	}
 
 	recorder := newAuthProofRecorder(cc.Logger)
 	attachAccountAuthProof(client, recorder, accountCID, "shared-bootstrap")
 
-	return client, accountCID, nil
+	return client, nil
 }
 
 func (cc *CLIContext) sharedTargetClients(ctx context.Context, target *sharedTarget) (*driveops.AccountClients, error) {
-	result, err := cc.probeAccountIdentity(ctx, target.Account, "shared-account")
+	newEmail, err := cc.probeAccountIdentity(ctx, target.Account, "shared-account")
 	if err != nil {
 		return nil, fmt.Errorf("probe account identity: %w", err)
 	}
+	if newEmail != "" {
+		target.Email = newEmail
+	}
 
-	accountCID := remapCanonicalIDWithResult(target.Account, &result)
-
-	clients, err := cc.runtime().SharedTargetClients(accountCID, target.Ref.RemoteDriveID, target.Ref.RemoteItemID)
+	clients, err := cc.runtime().SharedTargetClients(target.Account, target.ID.SourceDriveID(), target.ID.SourceItemID())
 	if err != nil {
 		return nil, fmt.Errorf("create account clients: %w", err)
 	}
 
 	recorder := newAuthProofRecorder(cc.Logger)
-	attachAccountAuthProof(clients.Meta, recorder, accountCID, "shared-meta")
-	attachAccountAuthProof(clients.Transfer, recorder, accountCID, "shared-transfer")
+	attachAccountAuthProof(clients.Meta, recorder, target.Account, "shared-meta")
+	attachAccountAuthProof(clients.Transfer, recorder, target.Account, "shared-transfer")
 
 	return clients, nil
 }
@@ -248,16 +250,16 @@ func (cc *CLIContext) resolveSharedItem(ctx context.Context) (*graph.Item, *driv
 		return nil, nil, err
 	}
 
-	item, err := clients.Meta.GetItem(ctx, driveid.New(cc.SharedTarget.Ref.RemoteDriveID), cc.SharedTarget.Ref.RemoteItemID)
+	item, err := clients.Meta.GetItem(ctx, driveid.New(cc.SharedTarget.ID.SourceDriveID()), cc.SharedTarget.ID.SourceItemID())
 	if err != nil {
 		return nil, nil, fmt.Errorf("loading shared item: %w", err)
 	}
 
 	if item.RemoteDriveID == "" {
-		item.RemoteDriveID = cc.SharedTarget.Ref.RemoteDriveID
+		item.RemoteDriveID = cc.SharedTarget.ID.SourceDriveID()
 	}
 	if item.RemoteItemID == "" {
-		item.RemoteItemID = cc.SharedTarget.Ref.RemoteItemID
+		item.RemoteItemID = cc.SharedTarget.ID.SourceItemID()
 	}
 
 	return item, clients, nil

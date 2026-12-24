@@ -23,7 +23,7 @@ func TestStatusPerf_SummaryJSON_WithLivePerf(t *testing.T) {
 	setTestDriveHome(t)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:perf-live@example.com")
+	cid := driveid.MustCanonicalID("personal:perf-live-example-com")
 	cfgPath := writeStatusPerfConfig(t, cid)
 
 	startCLIControlSocket(t, synccontrol.StatusResponse{
@@ -79,7 +79,7 @@ func TestStatusPerf_SummaryText_WithPerfAndNoActiveOwner(t *testing.T) {
 	setTestDriveHome(t)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:perf-no-owner@example.com")
+	cid := driveid.MustCanonicalID("personal:perf-no-owner-example-com")
 	cfgPath := writeStatusPerfConfig(t, cid)
 
 	var out bytes.Buffer
@@ -96,7 +96,7 @@ func TestStatusPerf_FilteredJSON_WithPerfUnavailableFromActiveOwner(t *testing.T
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:perf-unavailable@example.com")
+	cid := driveid.MustCanonicalID("personal:perf-unavailable-example-com")
 	cfgPath := writeStatusPerfConfig(t, cid)
 	startCLIControlSocket(t, synccontrol.StatusResponse{
 		OwnerMode: synccontrol.OwnerModeWatch,

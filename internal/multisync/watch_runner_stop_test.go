@@ -82,7 +82,7 @@ func finalDrainMount(t *testing.T, parent *StandaloneMountConfig, bindingID stri
 //
 // Validates: R-6.3.9
 func TestHandleWatchRunnerEvent_EventFromReplacedRunnerIsIgnored(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:replaced-runner@example.com", "Replaced")
+	rd := testStandaloneMount(t, "personal:replaced-runner-example-com", "Replaced")
 	setupXDGIsolation(t, rd.CanonicalID)
 
 	capture, logger := synctest.NewLogCapture()
@@ -119,7 +119,7 @@ func TestHandleWatchRunnerEvent_EventFromReplacedRunnerIsIgnored(t *testing.T) {
 func TestHandleWatchRunnerEvent_EventFromReplacedFinalDrainChildIsIgnored(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:replaced-drain@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:replaced-drain-example-com", "Parent")
 	drainMount := finalDrainMount(t, &parent, "binding-replaced")
 
 	capture, logger := synctest.NewLogCapture()
@@ -152,7 +152,7 @@ func TestHandleWatchRunnerEvent_EventFromReplacedFinalDrainChildIsIgnored(t *tes
 //
 // Validates: R-6.3.9, R-2.4.8
 func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:normal-to-drain@example.com", "NormalToDrain")
+	parent := testStandaloneMount(t, "personal:normal-to-drain-example-com", "NormalToDrain")
 	setupXDGIsolation(t, parent.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, parent)
@@ -331,7 +331,7 @@ type stuckStopFixture struct {
 func newStuckStopFixture(t *testing.T, paused bool) *stuckStopFixture {
 	t.Helper()
 
-	parent := testStandaloneMount(t, "personal:stuck-paths@example.com", "StuckPaths")
+	parent := testStandaloneMount(t, "personal:stuck-paths-example-com", "StuckPaths")
 	setupXDGIsolation(t, parent.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, parent)
@@ -590,7 +590,7 @@ func (w *stuckWatch) result(t *testing.T) error {
 //
 // Validates: R-6.3.9
 func TestRunWatch_StuckRunnerOnReloadEndsTheWatchWithAnError(t *testing.T) {
-	w := startStuckWatch(t, "personal:stuck-reload@example.com", "StuckReload")
+	w := startStuckWatch(t, "personal:stuck-reload-example-com", "StuckReload")
 
 	// A filter change is not restart-equivalent: the reload stops the runner
 	// before it would start a new one.
@@ -611,7 +611,7 @@ func TestRunWatch_StuckRunnerOnReloadEndsTheWatchWithAnError(t *testing.T) {
 //
 // Validates: R-6.3.9, R-6.6.27
 func TestRunWatch_StuckRunnerOnShutdownEndsTheWatchWithAnError(t *testing.T) {
-	w := startStuckWatch(t, "personal:stuck-shutdown@example.com", "StuckShutdown")
+	w := startStuckWatch(t, "personal:stuck-shutdown-example-com", "StuckShutdown")
 
 	w.cancel()
 	err := w.result(t)
@@ -630,7 +630,7 @@ func TestRunWatch_StuckRunnerOnShutdownEndsTheWatchWithAnError(t *testing.T) {
 func TestStartWatchRunner_CancelledRunnerDoesNotBlockOnAFullEventChannel(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:full-channel@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:full-channel-example-com", "Parent")
 	drainMount := finalDrainMount(t, &parent, "binding-full-channel")
 
 	cfg := testOrchestratorConfig(t, parent)
@@ -749,8 +749,8 @@ func receiveBeforeReturn[T any](t *testing.T, ch <-chan T, returned <-chan error
 //
 // Validates: R-6.3.9, R-2.9.4, R-6.10.10
 func TestRunWatch_OwnerLockHeldUntilRunnersDrain(t *testing.T) {
-	first := testStandaloneMount(t, "personal:lock-drain@example.com", "LockDrain")
-	second := testStandaloneMount(t, "personal:lock-drain-second@example.com", "LockDrainSecond")
+	first := testStandaloneMount(t, "personal:lock-drain-example-com", "LockDrain")
+	second := testStandaloneMount(t, "personal:lock-drain-second-example-com", "LockDrainSecond")
 	setupXDGIsolation(t, first.CanonicalID, second.CanonicalID)
 	cfgPath := writeTestConfig(t, first.CanonicalID, second.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, first, second)

@@ -44,8 +44,8 @@ func TestAccountViewSnapshot_LoadWithBestEffortIdentityRefresh_ProbesEachTokenOn
 	setTestDriveHome(t)
 
 	configPath := filepath.Join(t.TempDir(), "config.toml")
-	oldCID := driveid.MustCanonicalID("personal:old@example.com")
-	businessCID := driveid.MustCanonicalID("business:alice@contoso.com")
+	oldCID := canonicalIDOfUser(t, driveid.DriveTypePersonal, "user-old")
+	businessCID := canonicalIDOfUser(t, driveid.DriveTypeBusiness, "user-business")
 
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), configPath, oldCID, "~/OneDrive"))
 	seedCatalogAccount(t, oldCID, func(account *config.CatalogAccount) {
@@ -124,7 +124,7 @@ func TestAccountViewSnapshot_LoadWithBestEffortIdentityRefresh_ProbesEachTokenOn
 func TestAccountViewSnapshot_LoadWithBestEffortIdentityRefresh_ProbeFailureKeepsOfflineIdentity(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:offline@example.com")
+	cid := driveid.MustCanonicalID("personal:offline-example-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = "user-offline"
 		account.DisplayName = "Offline User"
@@ -169,7 +169,7 @@ func TestAccountViewSnapshot_Load_RejectsConfiguredDriveMissingCatalogEntry(t *t
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
@@ -211,11 +211,9 @@ func TestAccountViewSnapshot_Load_RejectsDriveOwnerMissingCatalogAccount(t *test
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("shared:user@example.com:drv123:item456")
+	cid := driveid.MustCanonicalID("shared:user-example-com:drv123:item456")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/Shared"))
-	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {
-		drive.OwnerAccountCanonical = "business:owner@example.com"
-	})
+	seedCatalogDrive(t, cid, nil)
 
 	_, err := loadAccountViewSnapshot(&CLIContext{
 		Logger:       testDriveLogger(t),
@@ -224,7 +222,7 @@ func TestAccountViewSnapshot_Load_RejectsDriveOwnerMissingCatalogAccount(t *test
 		CfgPath:      cfgPath,
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "owner")
+	assert.Contains(t, err.Error(), cid.String())
 	assert.Contains(t, err.Error(), "missing from the catalog")
 }
 
@@ -232,8 +230,8 @@ func TestAccountViewSnapshot_Load_RejectsDriveOwnerMissingCatalogAccount(t *test
 func TestAccountViewSnapshot_Load_RejectsPrimaryDriveOwnedByDifferentAccount(t *testing.T) {
 	setTestDriveHome(t)
 
-	accountCID := driveid.MustCanonicalID("personal:user@example.com")
-	otherCID := driveid.MustCanonicalID("personal:other@example.com")
+	accountCID := driveid.MustCanonicalID("personal:user-example-com")
+	otherCID := driveid.MustCanonicalID("personal:other-example-com")
 	seedCatalogAccount(t, accountCID, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
 		account.DisplayName = "User"
@@ -246,12 +244,11 @@ func TestAccountViewSnapshot_Load_RejectsPrimaryDriveOwnedByDifferentAccount(t *
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 		account, found := catalog.AccountByCanonicalID(accountCID)
 		require.True(t, found)
-		account.PrimaryDriveCanonical = accountCID.String()
+		account.PrimaryDriveCanonical = otherCID.String()
 		catalog.UpsertAccount(&account)
 		return nil
 	}))
-	seedCatalogDrive(t, accountCID, func(drive *config.CatalogDrive) {
-		drive.OwnerAccountCanonical = otherCID.String()
+	seedCatalogDrive(t, otherCID, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = snapshotTestPrimaryDriveUser
 	})
 
@@ -263,5 +260,5 @@ func TestAccountViewSnapshot_Load_RejectsPrimaryDriveOwnedByDifferentAccount(t *
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "primary drive")
-	assert.Contains(t, err.Error(), "owned by")
+	assert.Contains(t, err.Error(), "another account's")
 }

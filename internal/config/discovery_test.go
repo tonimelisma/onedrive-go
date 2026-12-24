@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
 
@@ -32,14 +33,14 @@ func TestDiscoverCIDFiles_SortedOutput(t *testing.T) {
 	dir := t.TempDir()
 
 	// Write files in reverse alphabetical order — output should be sorted.
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "token_personal_z@example.com.json"), []byte(`{}`), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "token_personal_a@example.com.json"), []byte(`{}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "token_personal_z-example-com.json"), []byte(`{}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "token_personal_a-example-com.json"), []byte(`{}`), 0o600))
 
 	ids, err := discoverCIDFiles(dir, slog.Default())
 	require.NoError(t, err)
 	require.Len(t, ids, 2)
-	assert.Equal(t, "personal:a@example.com", ids[0].String())
-	assert.Equal(t, "personal:z@example.com", ids[1].String())
+	assert.Equal(t, "personal:a-example-com", ids[0].String())
+	assert.Equal(t, "personal:z-example-com", ids[1].String())
 }
 
 // Validates: R-6.8.30
@@ -47,23 +48,23 @@ func TestDiscoverCIDFiles_SortedOutput(t *testing.T) {
 // The lock file beside a sign-in file is never read as a sign-in.
 func TestDiscoverCIDFiles_SkipsTheSignInLockFile(t *testing.T) {
 	dir := t.TempDir()
-	signIn := filepath.Join(dir, "token_personal_locked@example.com.json")
+	signIn := filepath.Join(dir, "token_personal_locked-example-com.json")
 	require.NoError(t, os.WriteFile(signIn, []byte(`{}`), 0o600))
 	require.NoError(t, os.WriteFile(signIn+tokenfile.LockSuffix, nil, 0o600))
 
 	ids, err := discoverCIDFiles(dir, slog.Default())
 	require.NoError(t, err)
 	require.Len(t, ids, 1)
-	assert.Equal(t, "personal:locked@example.com", ids[0].String())
+	assert.Equal(t, "personal:locked-example-com", ids[0].String())
 }
 
-func TestDiscoverStateDBsForEmail_EmptyInputs(t *testing.T) {
+func TestDiscoverAccountStateDBs_EmptyInputs(t *testing.T) {
 	dir := t.TempDir()
 
-	paths, err := discoverStateDBsForEmailIn("", "a@b.com", slog.Default())
+	paths, err := discoverAccountStateDBs("", driveid.MustCanonicalID("personal:abc"), slog.Default(), defaultConfigIO())
 	require.NoError(t, err)
 	assert.Nil(t, paths)
-	paths, err = discoverStateDBsForEmailIn(dir, "", slog.Default())
+	paths, err = discoverAccountStateDBs(dir, driveid.CanonicalID{}, slog.Default(), defaultConfigIO())
 	require.NoError(t, err)
 	assert.Nil(t, paths)
 }
@@ -90,7 +91,7 @@ func TestDiscoverCIDFiles_ReadDirError(t *testing.T) {
 	assert.Contains(t, logBuf.String(), "cannot read the data directory")
 
 	logBuf.Reset()
-	paths, err := discoverStateDBsForEmailWithIO("/data", "a@b.com", logger, configIO{
+	paths, err := discoverAccountStateDBs("/data", driveid.MustCanonicalID("personal:abc"), logger, configIO{
 		readManagedDir: func(path string) ([]os.DirEntry, error) {
 			return nil, fmt.Errorf("reading managed directory %s: %w", path, fs.ErrPermission)
 		},
@@ -116,23 +117,21 @@ func TestDiscoverCIDFiles_MissingDataDirIsNotAnError(t *testing.T) {
 	assert.NotContains(t, logBuf.String(), "level=WARN")
 }
 
-func TestContainsEmailBoundary_EdgeCases(t *testing.T) {
-	tests := []struct {
-		name   string
-		fname  string
-		needle string
-		want   bool
-	}{
-		{"exact match at end", "state_personal_a@b.com.db", "_a@b.com", true},
-		{"followed by underscore", "state_sharepoint_a@b.com_site_lib.db", "_a@b.com", true},
-		{"substring collision", "state_personal_ba@b.com.db", "_a@b.com", false},
-		{"no match at all", "state_personal_x@y.com.db", "_a@b.com", false},
-		{"needle at very end (no suffix)", "account_personal_a@b.com", "_a@b.com", true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, containsEmailBoundary(tt.fname, tt.needle))
-		})
+// An account's state DB is found by the account ID its name holds, which is
+// the whole second field: never by part of another account's ID, and never by
+// a SharePoint site or library, or a shared item, that is spelled like one.
+//
+// Validates: R-3.1.4
+func TestStateDBAccountID(t *testing.T) {
+	for name, want := range map[string]string{
+		"state_personal_4x4liijxfons.db":                     "4x4liijxfons",
+		"state_sharepoint_4x4liijxfons_site_lib.db":          "4x4liijxfons",
+		"state_sharepoint_aaaabbbbcccc_4x4liijxfons_Docs.db": "aaaabbbbcccc",
+		"state_shared_4x4liijxfons_b!drive_item.db":          "4x4liijxfons",
+		"state_mount_4x4liijxfons.db":                        "",
+		"state_personal_4x4liijxfons.json":                   "",
+		"token_personal_4x4liijxfons.db":                     "",
+	} {
+		assert.Equal(t, want, stateDBAccountID(name), name)
 	}
 }

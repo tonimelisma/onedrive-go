@@ -62,7 +62,7 @@ are inserted, updated, pruned, and validated.
 | Every byte of `--json` output is encoded in `json_output.go`, with HTML escaping off, and an encoding failure and a write failure are told apart; a list prints `[]`, never `null`, and `accounts_requiring_auth` is always present; a `sync --json` line that cannot be written is reported once on stderr and the sync goes on (R-6.6.33, R-6.6.28, R-3.3.10, R-3.3.11). | `TestWriteJSONDocument_Format`, `TestWriteJSONLine_Format`, `TestWriteJSONOutput_WriteFailureIsNamed`, `TestJSONOutputTypes_NoListPrintsNull`, `TestListDepth_FindsTheDeepestList`, `TestJSONOutputCalls_PrintDeclaredTypesWithTheirListsFilled`, `TestCommandTree_EveryLeafHonorsJSON`, `TestGetFolderJSONOutput_EmptyErrors`, `TestGetFolderJSONOutput_Golden`, `TestPutFolderJSONOutput_Golden`, `TestPrintDriveListJSON_NilSlicesRenderAsEmptyArrays`, `TestPrintDriveSearchJSON_EmptySlice`, `TestSyncConsole_EmitJSONFailureIsReported` |
 | Command-level side-effect contracts are tested at the CLI boundary: read-only commands do not mutate managed state, and mutating commands fail selector/path validation before remote mutation. | `TestRunLs_DoesNotMutateManagedState`, `TestRunRm_RequiresExplicitPathBeforeGraphMutation` |
 | `status` asks for the accounts' live details, at most five accounts at the same time (`runBounded`), under one budget (`statusLiveBudget`, 10 s, for all accounts together); an account whose answers did not arrive, or whose profile request failed for a reason other than sign-in, shows its local state with one stderr note naming the reason, `--json` stdout stays one document, and the command exits 0; a 401 still marks the account as needing sign-in, and a stopped command adds no note; the budget covers each request's token refresh and retry waits, so the note names the answer OneDrive gave when it gave one; one account's throttle never reaches another account, and a failure of Microsoft sign-in is named as that (R-6.8.28). | `TestStatus_PrintsLocalStateWhenOneDriveDoesNotAnswerInTheBudget`, `TestStatus_AsksAccountsAtTheSameTime`, `TestStatus_StorageCutShortByTheBudgetIsNoted`, `TestStatus_SaysWhyOneDriveGaveNoDetails`, `TestStatus_AStorageServerErrorIsNoted`, `TestStatus_ASlowTokenRefreshIsCutByTheBudget`, `TestStatus_OneAccountsThrottleLeavesTheOtherAlone`, `TestStatus_ASignInConnectionFailureIsNamedInTheNote`, `TestStatus_ASignInFailureStillMarksTheAccount`, `TestStatus_AStoppedCommandAddsNoNote` |
-| The account identity check never fails or stalls a command: a failure other than sign-in leaves the stored identity and the command goes on, the check ends at its 5 s budget, it is asked only when due (24 hours after an answer or a sign-in, 15 minutes after a failure, at once for a record without the time or one a clock that went back left), a check the command's own stop cut short records nothing, an email change it learns of is still applied, and several accounts are checked at the same time with each record kept; `drive list` runs its drive discovery and shared search side by side (R-6.8.31). | `TestSession_AFailedIdentityCheckDoesNotFailTheCommand`, `TestSession_AnIdentityCheckThatDoesNotAnswerEndsAtItsBudget`, `TestSession_ASignInFailureFromTheIdentityCheckStillFailsTheCommand`, `TestProbeAccountIdentity_SkipsWhileNotDue`, `TestProbeAccountIdentity_AsksWhenDue`, `TestProbeAccountIdentity_AFailureIsRetriedAfterFifteenMinutes`, `TestProbeAccountIdentity_AnEmailChangeIsStillAppliedWhenDue`, `TestProbeAccountIdentity_AnInterruptedCheckRecordsNothing`, `TestAccountViewSnapshot_AsksEveryAccountAtOnceAndKeepsEachRecord`, `TestSharedTarget_AFailedIdentityCheckDoesNotFailTheCommand`, `TestDriveList_ASlowIdentityAnswerDoesNotDelayTheListing`, `TestLogin_RecordsTheIdentityCheck` |
+| The account identity check never fails or stalls a command: a failure other than sign-in leaves the stored identity and the command goes on, the check ends at its 5 s budget, it is asked only when due (24 hours after an answer or a sign-in, 15 minutes after a failure, at once for a record without the time or one a clock that went back left), a check the command's own stop cut short records nothing, a new address it learns of is recorded, and several accounts are checked at the same time with each record kept; `drive list` runs its drive discovery and shared search side by side (R-6.8.31). | `TestSession_AFailedIdentityCheckDoesNotFailTheCommand`, `TestSession_AnIdentityCheckThatDoesNotAnswerEndsAtItsBudget`, `TestSession_ASignInFailureFromTheIdentityCheckStillFailsTheCommand`, `TestProbeAccountIdentity_SkipsWhileNotDue`, `TestProbeAccountIdentity_AsksWhenDue`, `TestProbeAccountIdentity_AFailureIsRetriedAfterFifteenMinutes`, `TestProbeAccountIdentity_ANewAddressIsRecordedForTheSameAccount`, `TestProbeAccountIdentity_AnInterruptedCheckRecordsNothing`, `TestAccountViewSnapshot_AsksEveryAccountAtOnceAndKeepsEachRecord`, `TestSharedTarget_AFailedIdentityCheckDoesNotFailTheCommand`, `TestDriveList_ASlowIdentityAnswerDoesNotDelayTheListing`, `TestLogin_RecordsTheIdentityCheck` |
 | Every account-level Graph client a command builds (identity probe, `drive list` and `drive search` discovery, shared discovery, the `status` live overlay, shared-drive naming, share-URL bootstrap) comes from the command's session runtime, which also picks the Graph base URL in one place (`CLIContext.runtime`); only login holds a token source of its own, the one the sign-in produced, until it installs the sign-in and hands that source, moved to the final path, to the runtime (R-6.8.27). The command's setup builds no runtime of its own: the runtime is built when the command first needs it, and a data command's is built over its resolved config (a runtime built before the resolution is handed that config's holder, `SessionRuntime.UseHolder`), so a command holds one runtime. | `TestCLIBootstrapClientsUseTheSessionRuntime`, `TestCLIContextSession_ProbeAndSessionShareOneTokenSource`, `TestPersistentPreRunE_ACommandHasOneSessionRuntime` |
 
 ## Log Files Are Owner-Only
@@ -118,7 +118,7 @@ The log file alone must say what a command did (R-6.6.42):
   client each other request with its duration; the notifier logs each message
   systemd accepted, except the watchdog keepalive.
 - **Secrets.** Flags, arguments, drive selectors and the final error pass
-  through `sharedref.RedactLinks`, which keeps only the host of a sharing
+  through `sharelink.Redact`, which keeps only the host of a sharing
   link. A copy's monitor address, sign-in addresses and codes are never
   logged. The terminal screen and the renderers only display, and log nothing.
 
@@ -596,42 +596,20 @@ while the config file is still being found go to a `bootstrapLogBuffer` and
 are replayed through the command logger once it exists, so they follow the
 same console rules and `log_format`, and reach the log file too.
 
-Right after the logger is attached, and before the shared-target bootstrap
-or any config resolution, `initializeCLIContext` finishes an account email
-change an earlier command was cut short in (`finishInterruptedEmailChange`,
-`config.CompleteEmailChange` with the `syncengine.MoveStateDBs` mover; R-3.7.3,
-config.md): with no journal that is one stat. A finished change, like one
-`reconcileGraphUser` makes, remaps this invocation's exact old IDs in
-`--account`, `--drive` and `ONEDRIVE_GO_DRIVE` (which used to keep the old ID)
-and prints the "Account email changed" line once, so a command run with a
-drive's old name resolves it under the new one
-(`TestInitializeCLIContext_FinishesAnInterruptedEmailChangeBeforeTheCommandResolvesItsDrive`,
-`TestApplyEmailReconcileResult_RemapsEveryExactSelectorOfTheInvocation`).
-Right after, the command's config file is caught up from the former emails
-the catalog accounts keep (`catchUpConfigFromFormerEmails`,
-`config.CatchUpConfigFromFormerEmails`): a section another config file's
-change left under an old address is renamed, said in one line, and the
-selectors remapped (R-3.7.5,
-`TestInitializeCLIContext_ASecondConfigFileIsCaughtUpFromAFormerEmail`). A
-change applied or finished, or a file caught up, asks a running `sync
---watch` to reload (`tellRunningWatchOfEmailChange`), except from the watch
-itself (`isWatchCommand`).
-An email change the identity probe applies (`applyAccountIdentity`, under
-every caller of `probeAccountIdentity` and `probeAccountIdentities`) also
-flushes the command's session runtime's token cache, since the sign-in file
-moved: a drive session, the shared-target clients and the shared bootstrap
-client built after the probe load the moved file, and no source cached under
-the old name lives on (`TestSharedTargetClients_FlushTheTokenCacheAfterARename`,
-`TestCLIContextSession_ReconcilesEmailChangeAndReloadsDrive`).
-A change that cannot be finished fails the command with the reason, because
-every name it would resolve may be half renamed. The commands cobra adds
-itself need no account and skip the whole CLI context
+A new address the identity check records (`recordAccountIdentity`, under every
+caller of `probeAccountIdentity` and `probeAccountIdentities`) is one catalog
+write (config.md, Account Addresses): the drive a command resolved, its
+sign-in file and its state stay as they are
+(`TestCLIContextSession_ANewAddressLeavesTheDriveAndItsSignInAsTheyAre`). The
+user gets one line with both addresses, and a running `sync --watch` is asked
+to reload, except by itself (`isWatchCommand`).
+
+The commands cobra adds itself need no account and skip the whole CLI context
 (`commandNeedsNoAccount`): `help`, `completion <shell>` and the hidden
 completion requests a shell makes read and write nothing of onedrive-go's, so
-they work whatever state the data is in, an unfinishable change included;
-`--help` and `--version` never reach the hook. They used to go through the
-strict config load and failed without a configured account
-(`TestInitializeCLIContext_AChangeThatCannotBeFinishedFailsOnlyCommandsThatUseAnAccount`).
+they work whatever state the data is in, a damaged catalog included;
+`--help` and `--version` never reach the hook
+(`TestCommandsThatUseNoAccount_WorkWithADamagedCatalog`).
 
 `login` (R-6.6.24) shows the code, its expiry, the account to use, a passkey
 hint, and that it is waiting; success says where files will sync and what to
@@ -1344,8 +1322,8 @@ time, another configuration's engine), the store is kept and the command
 fails, through the error path main prints, with what was done, what was
 kept and why, and the command that finishes once that sync has stopped:
 `onedrive-go drive remove --purge --drive <id>` (which purges the drive's
-orphaned state) or `onedrive-go logout --purge --account <email>` (which
-finds the account's remaining stores by email). The other drives of a
+orphaned state) or `onedrive-go logout --purge --account <account ID>` (which
+finds the account's remaining stores by the ID in their names). The other drives of a
 logout are purged anyway, and the logout still removes the account and its
 drives from the catalog; `drive remove` keeps a kept drive's catalog record
 until the finishing purge prunes it. Deleting first, as before, removed a
@@ -1511,8 +1489,8 @@ mode can reject an effective dry-run before doing work. `sync --dry-run` is the
 only command-line dry-run flag surface; config `dry_run=true` is still honored
 for one-shot sync and rejected for watch unless the user explicitly passes
 `sync --watch --dry-run=false`. Valid dry-run one-shot sync then follows the
-same bootstrap as a live one-shot run: sync-bootstrap email/config
-reconciliation, normal OAuth token sources with refresh persistence, `log_file`
+same bootstrap as a live one-shot run: the account identity check, normal
+OAuth token sources with refresh persistence, `log_file`
 open/create, and control-socket ownership all remain active. The command
 resolves selected drives and delegates preview reporting to multisync/engine
 with `DryRun=true`; lower layers use that flag to suppress plan execution and

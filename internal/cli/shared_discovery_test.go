@@ -25,7 +25,7 @@ const testSharedDiscoveryRemoteFolderPath = "/drives/00000b!remote123/items/remo
 // Validates: R-3.6.2, R-3.6.4, R-3.6.6, R-3.6.7
 func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -80,12 +80,12 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 		Email:              "user@example.com",
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
-		AccountCanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
 	require.Len(t, result.Targets, 1)
-	assert.Equal(t, "shared:user@example.com:00000b!remote123:remote-folder-1", result.Targets[0].Selector)
+	assert.Equal(t, "shared:user-example-com:00000b!remote123:remote-folder-1", result.Targets[0].Selector)
 	assert.Equal(t, "alice@example.com", result.Targets[0].SharedByEmail)
 	assert.Equal(t, sharedOwnerIdentityStatusAvailable, result.Targets[0].OwnerIdentityStatus)
 	assert.Empty(t, result.AccountsRequiringAuth)
@@ -95,8 +95,8 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 // Validates: R-3.6.6, R-3.6.7, R-3.7
 func TestSharedList_RefreshesIdentityOnceBeforeSharedDiscovery(t *testing.T) {
 	setTestDriveHome(t)
-	cid := driveid.MustCanonicalID("personal:user@example.com")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = "user-123"
 		account.DisplayName = "User Example"
@@ -164,7 +164,7 @@ func TestSharedList_RefreshesIdentityOnceBeforeSharedDiscovery(t *testing.T) {
 // Validates: R-3.6.5, R-3.6.6, R-3.6.7
 func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -196,7 +196,7 @@ func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 		Email:              "user@example.com",
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
-		AccountCanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
@@ -209,6 +209,9 @@ func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 
 // Validates: R-3.6.5, R-3.6.7
 func TestSharedDiscovery_NoTokenPathReturnsDegraded(t *testing.T) {
+	// No home and no data directory: no token file has a path.
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
 	cc := &CLIContext{
 		Logger:       testDriveLogger(t),
 		OutputWriter: &bytes.Buffer{},
@@ -217,10 +220,11 @@ func TestSharedDiscovery_NoTokenPathReturnsDegraded(t *testing.T) {
 	}
 
 	result := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
-		Email:       "user@example.com",
-		DisplayName: "User Example",
-		DriveType:   driveid.DriveTypePersonal,
-		AuthHealth:  authHealth{State: authStateReady},
+		Email:              "user@example.com",
+		DisplayName:        "User Example",
+		DriveType:          driveid.DriveTypePersonal,
+		AuthHealth:         authHealth{State: authStateReady},
+		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 	}})
 
 	assert.Empty(t, result.Targets)
@@ -233,7 +237,7 @@ func TestSharedDiscovery_NoTokenPathReturnsDegraded(t *testing.T) {
 // Validates: R-3.6.2, R-3.6.6, R-3.6.7
 func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_other@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_other-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -273,12 +277,12 @@ func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 		Email:              "other@example.com",
 		DisplayName:        "Other Example",
 		DriveType:          driveid.DriveTypePersonal,
-		AccountCanonicalID: driveid.MustCanonicalID("personal:other@example.com"),
+		AccountCanonicalID: driveid.MustCanonicalID("personal:other-example-com"),
 		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
 	require.Len(t, result.Targets, 1)
-	assert.Equal(t, "other@example.com", result.Targets[0].Account.Email())
+	assert.Equal(t, "other@example.com", result.Targets[0].AccountEmail)
 	assert.Empty(t, result.AccountsRequiringAuth)
 	assert.Empty(t, result.AccountsDegraded)
 }
@@ -286,7 +290,7 @@ func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 // Validates: R-3.6.7
 func TestSharedList_JSONIncludesAuthRequiredWhenSearchUnauthorized(t *testing.T) {
 	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -340,7 +344,7 @@ func TestSharedSearch_AStopEndsWithTheCancellation(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			setTestDriveHome(t)
-			writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+			writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

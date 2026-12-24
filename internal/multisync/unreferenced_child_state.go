@@ -86,19 +86,11 @@ func (e shortcutChildArtifactCleanupExecutor) purgeUnreferenced(ctx context.Cont
 // referencedChildStatePaths are the state databases of the shortcut children
 // that the drives' stores record. It fails unless every store that can record
 // one says so: a configured drive without a store, a store no observation has
-// completed in, one of another version or a damaged one, and an unfinished
-// account email change, which renames stores, all leave a child's state
-// without its record for a while.
+// completed in, and one of another version or a damaged one all leave a child's
+// state without its record for a while.
 func (e shortcutChildArtifactCleanupExecutor) referencedChildStatePaths(
 	ctx context.Context, drives, configured []string,
 ) (map[string]bool, error) {
-	moves, err := config.UnfinishedEmailChangeStateDBs(e.dataDir)
-	if err != nil {
-		return nil, fmt.Errorf("check for an unfinished account email change: %w", err)
-	}
-	if len(moves) > 0 {
-		return nil, errors.New("an account email change is unfinished")
-	}
 	for _, statePath := range configured {
 		if !slices.Contains(drives, statePath) {
 			return nil, fmt.Errorf("a configured drive has no sync state yet: %s", statePath)

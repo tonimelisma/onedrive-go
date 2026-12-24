@@ -59,7 +59,7 @@ func TestDiscoverAccount_PersonalSkipsOrganizationEndpoint(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	assert.Equal(t, driveid.MustCanonicalID("personal:user@example.com"), cid)
+	assert.Equal(t, canonicalIDOfUser(t, driveid.DriveTypePersonal, "user-123"), cid)
 	assert.Equal(t, "user@example.com", user.Email)
 	assert.Empty(t, orgName)
 	assert.Equal(t, driveid.New("drive-123"), primaryDriveID)
@@ -112,7 +112,7 @@ func TestDiscoverAccount_BusinessFetchesOrganizationName(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	assert.Equal(t, driveid.MustCanonicalID("business:user@contoso.com"), cid)
+	assert.Equal(t, canonicalIDOfUser(t, driveid.DriveTypeBusiness, "user-456"), cid)
 	assert.Equal(t, "user@contoso.com", user.Email)
 	assert.Equal(t, "Contoso Ltd", orgName)
 	assert.Equal(t, driveid.New("drive-456"), primaryDriveID)

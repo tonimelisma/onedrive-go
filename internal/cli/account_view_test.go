@@ -41,10 +41,10 @@ func requireAccountViewByEmail(t *testing.T, views []accountView, email string) 
 func TestBuildAccountViews_ConfiguredAccountWithUsableSavedLoginIsReady(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:ready@example.com")
+	cid := driveid.MustCanonicalID("personal:ready-example-com")
 	cfg := config.DefaultConfig()
 	cfg.Drives[cid] = config.Drive{SyncDir: "~/OneDrive"}
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_ready@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_ready-example-com.json")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = accountViewTestReadyUser
 	})
@@ -70,7 +70,7 @@ func TestBuildAccountViews_ConfiguredAccountWithUsableSavedLoginIsReady(t *testi
 func TestBuildAccountViews_OrphanedProfileWithoutTokenRequiresAuthentication(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:orphan@example.com")
+	cid := driveid.MustCanonicalID("personal:orphan-example-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = accountViewTestOrphanUser
 	})
@@ -94,7 +94,7 @@ func TestBuildAccountViews_OrphanedProfileWithoutTokenRequiresAuthentication(t *
 func TestBuildAccountViews_TokenBackedCatalogAccountIsIncluded(t *testing.T) {
 	setTestDriveHome(t)
 
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_discovered@contoso.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_discovered-contoso-com.json")
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
 
@@ -112,7 +112,7 @@ func TestBuildAccountViews_TokenBackedCatalogAccountIsIncluded(t *testing.T) {
 func TestBuildAccountViews_StateDBWithoutCatalogIsExcluded(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:orphan@example.com")
+	cid := driveid.MustCanonicalID("personal:orphan-example-com")
 	require.NoError(t, touchStateDBForAccount(t, cid))
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
@@ -126,11 +126,11 @@ func TestBuildAccountViews_StateDBWithoutCatalogIsExcluded(t *testing.T) {
 func TestBuildAccountViews_PersistedAuthScopeWinsOnlyWhenSavedLoginIsOtherwiseUsable(t *testing.T) {
 	setTestDriveHome(t)
 
-	usableCID := driveid.MustCanonicalID("personal:usable@example.com")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_usable@example.com.json")
+	usableCID := driveid.MustCanonicalID("personal:usable-example-com")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_usable-example-com.json")
 	seedAuthScope(t, usableCID)
 
-	missingCID := driveid.MustCanonicalID("personal:missing@example.com")
+	missingCID := driveid.MustCanonicalID("personal:missing-example-com")
 	seedCatalogAccount(t, missingCID, func(account *config.CatalogAccount) {
 		account.DisplayName = "Missing User"
 	})
@@ -158,14 +158,14 @@ func TestBuildAccountViews_PersistedAuthScopeWinsOnlyWhenSavedLoginIsOtherwiseUs
 //
 // Validates: R-2.10.45, R-2.10.47, R-3.5.2
 func TestBuildAccountViews_TwoAccountsAtOneAddressHaveAViewEach(t *testing.T) {
-	business := driveid.MustCanonicalID("business:twin@example.com")
-	personal := driveid.MustCanonicalID("personal:twin@example.com")
+	business := driveid.MustCanonicalID("business:work-twin-example-com")
+	personal := driveid.MustCanonicalID("personal:twin-example-com")
 
 	for _, marked := range []driveid.CanonicalID{business, personal} {
 		t.Run(marked.DriveType(), func(t *testing.T) {
 			setTestDriveHome(t)
 			for _, account := range []driveid.CanonicalID{business, personal} {
-				writeTestTokenFile(t, config.DefaultDataDir(), "token_"+account.DriveType()+"_"+account.Email()+".json")
+				writeTestTokenFile(t, config.DefaultDataDir(), "token_"+account.DriveType()+"_"+account.AccountID()+".json")
 				seedCatalogAccount(t, account, func(record *config.CatalogAccount) {
 					record.DisplayName = account.DriveType() + " user"
 				})
@@ -182,8 +182,7 @@ func TestBuildAccountViews_TwoAccountsAtOneAddressHaveAViewEach(t *testing.T) {
 			for i := range views {
 				entry := views[i]
 				account := []driveid.CanonicalID{business, personal}[i]
-				assert.Equal(t, account, entry.AccountCanonicalID, "views sort by address, then canonical ID")
-				assert.Equal(t, account, entry.AccountCanonicalID, "each view signs in as its own account")
+				assert.Equal(t, account, entry.AccountCanonicalID, "views sort by address, then ID, and sign in as their own account")
 				assert.Equal(t, account.DriveType(), entry.DriveType)
 				assert.Equal(t, account.DriveType()+" user", entry.DisplayName)
 				if account == marked {
@@ -206,10 +205,10 @@ func TestBuildAccountViews_TwoAccountsAtOneAddressHaveAViewEach(t *testing.T) {
 // Validates: R-3.5.2, R-2.10.47, R-3.1.6
 func TestStatus_TwoAccountsAtOneAddressAreTwoRowsAndTwoAuthEntries(t *testing.T) {
 	setTestDriveHome(t)
-	business := driveid.MustCanonicalID("business:twin-rows@example.com")
-	personal := driveid.MustCanonicalID("personal:twin-rows@example.com")
+	business := driveid.MustCanonicalID("business:work-twin-rows-example-com")
+	personal := driveid.MustCanonicalID("personal:twin-rows-example-com")
 	for _, account := range []driveid.CanonicalID{business, personal} {
-		writeTestTokenFile(t, config.DefaultDataDir(), "token_"+account.DriveType()+"_"+account.Email()+".json")
+		writeTestTokenFile(t, config.DefaultDataDir(), "token_"+account.DriveType()+"_"+account.AccountID()+".json")
 		seedCatalogAccount(t, account, nil)
 		require.NoError(t, config.MarkAccountAuthRequired(t.Context(), config.DefaultDataDir(), account,
 			authstate.ReasonSyncAuthRejected))
@@ -226,7 +225,7 @@ func TestStatus_TwoAccountsAtOneAddressAreTwoRowsAndTwoAuthEntries(t *testing.T)
 	require.NoError(t, json.Unmarshal(jsonOut.Bytes(), &document))
 	require.Len(t, document.Accounts, 2, "one row per account")
 	for i := range document.Accounts {
-		assert.Equal(t, business.Email(), document.Accounts[i].Email)
+		assert.Equal(t, emailForTest(business), document.Accounts[i].Email)
 		assert.NotNil(t, document.Accounts[i].SignInRequired, "each row shows its own sign-in requirement")
 	}
 	assert.Equal(t, 2, document.Summary.AccountsRequiringAuth)

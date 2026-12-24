@@ -60,14 +60,14 @@ func stopTestRunners(t *testing.T, runners map[mountID]*watchRunner) {
 //
 // Validates: R-2.8.11
 func TestReconcileWatchRunners_AnnouncesEachStartFailureOnceUntilItChanges(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:start-fail@example.com", "StartFail")
+	rd := testStandaloneMount(t, "personal:start-fail-example-com", "StartFail")
 	setupXDGIsolation(t, rd.CanonicalID)
 
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.InitialStartupResults = []MountStartupResult{{
 		SelectionIndex: 0,
-		Identity:       testStandaloneMountIdentity(testCanonicalID(t, "personal:bad-config@example.com")),
+		Identity:       testStandaloneMountIdentity(testCanonicalID(t, "personal:bad-config-example-com")),
 		DisplayName:    "BadConfig",
 		Status:         MountStartupFatal,
 		Err:            errors.New("validate sync config: min_free_space is not a size"),
@@ -142,7 +142,7 @@ type backoffHarness struct {
 func newBackoffHarness(t *testing.T) *backoffHarness {
 	t.Helper()
 
-	rd := testStandaloneMount(t, "personal:backoff@example.com", "Backoff")
+	rd := testStandaloneMount(t, "personal:backoff-example-com", "Backoff")
 	setupXDGIsolation(t, rd.CanonicalID)
 
 	capture, logger := synctest.NewLogCapture()
@@ -287,7 +287,7 @@ func TestHandleWatchRunnerEvent_ADriveRemovedWhileItWaitsStartsClean(t *testing.
 //
 // Validates: R-2.8.11
 func TestRunWatch_RestartsFailedRunnerWhenBackoffTimerFires(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:backoff-loop@example.com", "BackoffLoop")
+	rd := testStandaloneMount(t, "personal:backoff-loop-example-com", "BackoffLoop")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
@@ -354,7 +354,7 @@ func TestRunWatch_RestartsFailedRunnerWhenBackoffTimerFires(t *testing.T) {
 //
 // Validates: R-2.8.11
 func TestHandleWatchRunnerEvent_IgnoresEventFromAlreadyStoppedRunner(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:stale-event@example.com", "StaleEvent")
+	rd := testStandaloneMount(t, "personal:stale-event-example-com", "StaleEvent")
 	setupXDGIsolation(t, rd.CanonicalID)
 
 	capture, logger := synctest.NewLogCapture()
@@ -388,7 +388,7 @@ func TestHandleWatchRunnerEvent_IgnoresEventFromAlreadyStoppedRunner(t *testing.
 func TestStartWatchRunner_CanceledFinalDrainSendsNoEvent(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:drain-cancel@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:drain-cancel-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-drain-cancel", "Shortcuts/Docs")
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 	decisions, err := buildRuntimeWork([]StandaloneMountConfig{parent}, testParentSnapshots(&parent, child), t.TempDir())
@@ -435,8 +435,8 @@ func TestStartWatchRunner_CanceledFinalDrainSendsNoEvent(t *testing.T) {
 //
 // Validates: R-2.9.1, R-2.8.2
 func TestRunOnce_ControlSocketInUseIsReportedOnceForAllDrives(t *testing.T) {
-	rd1 := testStandaloneMount(t, "personal:in-use-1@example.com", "InUse1")
-	rd2 := testStandaloneMount(t, "personal:in-use-2@example.com", "InUse2")
+	rd1 := testStandaloneMount(t, "personal:in-use-1-example-com", "InUse1")
+	rd2 := testStandaloneMount(t, "personal:in-use-2-example-com", "InUse2")
 	setupXDGIsolation(t, rd1.CanonicalID, rd2.CanonicalID)
 
 	socketPath := filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -529,8 +529,8 @@ func TestRunWatch_ARunEndingInAPanicErrorFailsOnlyThatMountAndRestartsIt(t *test
 func runFailingFirstWatchBesideASibling(t *testing.T, firstRun func(*slog.Logger) error) *synctest.LogCapture {
 	t.Helper()
 
-	panicky := testStandaloneMount(t, "personal:panicky@example.com", "Panicky")
-	sibling := testStandaloneMount(t, "personal:sibling@example.com", "Sibling")
+	panicky := testStandaloneMount(t, "personal:panicky-example-com", "Panicky")
+	sibling := testStandaloneMount(t, "personal:sibling-example-com", "Sibling")
 	cfgPath := writeTestConfig(t, panicky.CanonicalID, sibling.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, panicky, sibling)
@@ -666,7 +666,7 @@ func unsavedSignInErrors(t *testing.T, capture *synctest.LogCapture) []string {
 // lifecycle hook hears when the set of unsaved files changes (the service
 // status names them while it is set), and the drives keep syncing.
 func TestRunWatch_UnsavedSignInIsLoggedOncePerDistinctFailure(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:unsaved-sign-in@example.com", "UnsavedSignIn")
+	rd := testStandaloneMount(t, "personal:unsaved-sign-in-example-com", "UnsavedSignIn")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)

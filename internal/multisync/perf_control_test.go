@@ -110,7 +110,7 @@ func assertContextPerfMetricsAtEveryLevel(
 //
 // Validates: R-6.6.15
 func TestOrchestrator_MountPerfIncludesContextRecordedMetrics(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:perf-watch-context@example.com", "PerfWatchContext")
+	rd := testStandaloneMount(t, "personal:perf-watch-context-example-com", "PerfWatchContext")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
@@ -148,7 +148,7 @@ func TestOrchestrator_MountPerfIncludesContextRecordedMetrics(t *testing.T) {
 //
 // Validates: R-6.6.15
 func TestOrchestrator_OneShotMountPerfIncludesContextRecordedMetrics(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:perf-oneshot-context@example.com", "PerfOneShotContext")
+	rd := testStandaloneMount(t, "personal:perf-oneshot-context-example-com", "PerfOneShotContext")
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	commandCollector := perf.NewCollector(nil)
@@ -189,7 +189,7 @@ func TestOrchestrator_OneShotMountPerfIncludesContextRecordedMetrics(t *testing.
 
 // Validates: R-6.6.15, R-6.6.16
 func TestOrchestrator_OneShotControlSocket_PerfStatusAndCapture(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:perf-control@example.com", "PerfControl")
+	rd := testStandaloneMount(t, "personal:perf-control-example-com", "PerfControl")
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	orch := NewOrchestrator(cfg)
@@ -263,7 +263,7 @@ func TestOrchestrator_OneShotControlSocket_PerfStatusAndCapture(t *testing.T) {
 
 // Validates: R-6.6.16
 func TestOrchestrator_OneShotControlSocket_PerfCaptureRejectsInvalidDuration(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:perf-invalid@example.com", "PerfInvalid")
+	rd := testStandaloneMount(t, "personal:perf-invalid-example-com", "PerfInvalid")
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	orch := NewOrchestrator(cfg)

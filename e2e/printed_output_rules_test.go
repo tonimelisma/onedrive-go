@@ -129,10 +129,10 @@ func debugEventSummary(roles testutil.DriveRoles, event *syncdomain.EngineDebugE
 
 // catalogIdentities lists what the suite's catalog holds about each
 // configured drive and its account, by the drive's role: the drive's Graph
-// ID as drive-N-id (the drive's record and the account's primary drive), and
-// the account's user ID, display name, the first name shared discovery labels
-// its folders with, and organization as drive-N-account-id, -name,
-// -first-name and -org. The catalog comes with the test credentials, so learning
+// ID as drive-N-id (the drive's record and the account's primary drive), the
+// account's address as drive-N-account, and its user ID, display name, the
+// first name shared discovery labels its folders with, and organization as
+// drive-N-account-id, -name, -first-name and -org. The catalog comes with the test credentials, so learning
 // them takes no request to OneDrive. It also lists the roles of the drives
 // the catalog holds no record of, neither of the drive nor of its account.
 func catalogIdentities(
@@ -151,7 +151,7 @@ func catalogIdentities(
 		drive, driveFound := catalog.DriveByCanonicalID(cid)
 		if driveFound {
 			identities = append(identities, testutil.IdentityRole{Value: drive.RemoteDriveID, Role: role + "-id"})
-			if owner, ownerErr := driveid.NewCanonicalID(drive.OwnerAccountCanonical); ownerErr == nil {
+			if owner := catalog.OwnerOf(cid); !owner.IsZero() {
 				accountCID = owner
 			}
 		}
@@ -163,6 +163,7 @@ func catalogIdentities(
 			identities = append(identities,
 				testutil.IdentityRole{Value: account.PrimaryDriveID, Role: role + "-id"},
 				testutil.IdentityRole{Value: account.UserID, Role: role + "-account-id"},
+				testutil.IdentityRole{Value: account.Email, Role: role + "-account"},
 			)
 			identities = append(identities, testutil.AccountNameIdentities(account.DisplayName, role+"-account")...)
 			identities = append(identities,
@@ -203,12 +204,12 @@ func newSuiteDriveRoles(cfg *testutil.LiveTestConfig, catalog *config.Catalog) (
 
 // Invented values in the shapes the suite meets.
 const (
-	printedFirstDrive      = "personal:printed.one@example.test"
-	printedSecondDrive     = "business:printed_two@example.test"
+	printedFirstDrive      = "personal:printedoneaa"
+	printedSecondDrive     = "business:printedtwoaa"
 	printedFirstGraphDrive = "00c1d2e3f4a5b607"
 	printedUserID          = "printed-user-0001"
 	printedDisplayName     = "Printed Person"
-	printedFolderSelector  = "shared:printed.one@example.test:0e1f2a3b4c5d6978:0E1F2A3B4C5D6978!321"
+	printedFolderSelector  = "shared:printedoneaa:0e1f2a3b4c5d6978:0E1F2A3B4C5D6978!321"
 )
 
 func printedCatalog(t *testing.T) *config.Catalog {
@@ -217,7 +218,7 @@ func printedCatalog(t *testing.T) *config.Catalog {
 	catalog := &config.Catalog{}
 	catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: printedFirstDrive, RemoteDriveID: printedFirstGraphDrive})
 	catalog.UpsertAccount(&config.CatalogAccount{
-		CanonicalID: printedFirstDrive, UserID: printedUserID, DisplayName: printedDisplayName,
+		CanonicalID: printedFirstDrive, Email: "printed.one@example.test", UserID: printedUserID, DisplayName: printedDisplayName,
 		OrgName: "Printed Org", PrimaryDriveID: printedFirstGraphDrive,
 	})
 	cid, err := driveid.NewCanonicalID(printedFirstDrive)
@@ -256,7 +257,9 @@ func TestNewSuiteDriveRolesNamesCatalogAndFixtureValuesByRole(t *testing.T) {
 		"Printed Org":              "drive-1-account-org",
 		printedFolderSelector:      "writable-shared-folder",
 		"0E1F2A3B4C5D6978!321":     "writable-shared-folder-item",
-		"printed_two@example.test": "drive-2-account",
+		"printed.one@example.test": "drive-1-account",
+		"printedoneaa":             "drive-1-account",
+		"printedtwoaa":             "drive-2-account",
 	} {
 		assert.Equal(t, role, roles.Redact(value), "the role of a planted %s", role)
 	}
@@ -272,6 +275,13 @@ func TestNewSuiteDriveRolesNamesCatalogAndFixtureValuesByRole(t *testing.T) {
 	}, notes, "the suite says what it did not learn by role and variable, never by value")
 }
 
+// printedFirstRoles is the role of the first planted drive and of its
+// account's address.
+func printedFirstRoles() testutil.DriveRoles {
+	return testutil.NewSuiteRoles([]string{printedFirstDrive},
+		[]testutil.IdentityRole{{Value: "printed.one@example.test", Role: "drive-1-account"}})
+}
+
 // Validates: R-6.10.27
 //
 // A command's output in a failure message is masked and bounded: its last
@@ -280,7 +290,7 @@ func TestNewSuiteDriveRolesNamesCatalogAndFixtureValuesByRole(t *testing.T) {
 func TestPrintableWithMasksThenBoundsOutput(t *testing.T) {
 	t.Parallel()
 
-	roles := testutil.NewDriveRoles(printedFirstDrive)
+	roles := printedFirstRoles()
 
 	assert.Equal(t, "listing of drive-1 failed", printableWith(roles, "listing of "+printedFirstDrive+" failed"))
 	assert.Empty(t, printableWith(roles, ""), "an empty output stays empty, so Empty and NotEmpty still hold")
@@ -301,7 +311,7 @@ func TestPrintableWithMasksThenBoundsOutput(t *testing.T) {
 func TestDebugLogDumpNamesTheFileAndBoundsTheLog(t *testing.T) {
 	t.Parallel()
 
-	roles := testutil.NewDriveRoles(printedFirstDrive)
+	roles := printedFirstRoles()
 	logPath := "/logs/TestPlanted.log"
 
 	assert.Equal(t, "=== DEBUG LOG DUMP (/logs/TestPlanted.log) ===\nCMD: ls --drive drive-1\n",
@@ -319,7 +329,7 @@ func TestDebugLogDumpNamesTheFileAndBoundsTheLog(t *testing.T) {
 func TestOutputAssertionFailureMasksBoth(t *testing.T) {
 	t.Parallel()
 
-	roles := testutil.NewDriveRoles(printedFirstDrive)
+	roles := printedFirstRoles()
 
 	assert.Equal(t, "the output does not contain \"drive-1\"\noutput: Up to date: drive-1-account",
 		outputAssertionFailure(roles, "Up to date: printed.one@example.test", printedFirstDrive, true))

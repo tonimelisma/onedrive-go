@@ -29,7 +29,7 @@ func TestResetRemoteSlotForBaselineCopiesGoldenEverySample(t *testing.T) {
 	}
 	runtime := &benchBidirectionalRuntime{
 		benchLiveCommandRuntime: benchLiveCommandRuntime{
-			configPath: "config.toml", driveID: "personal:user@example.com",
+			configPath: "config.toml", driveID: "personal:user-example-com",
 		},
 		remoteScopePath: "/onedrive-go-e2e-bench/work/test/slot-00",
 	}
@@ -127,14 +127,14 @@ func TestCreateBenchBidirectionalRuntimeWritesScopedIncludedDirs(t *testing.T) {
 	workRoot := t.TempDir()
 	credentialDir := t.TempDir()
 	require.NoError(t, writeFile(
-		filepath.Join(credentialDir, "token_personal_user@example.com.json"),
+		filepath.Join(credentialDir, "token_personal_user-example-com.json"),
 		[]byte(`{"token":"x"}`),
 	))
 
 	runtime, err := createBenchBidirectionalRuntime(
 		workRoot,
 		credentialDir,
-		"personal:user@example.com",
+		"personal:user-example-com",
 		"onedrive-go-e2e-bench/work/sync-bidirectional-catchup-100m-v1/slot-00",
 		"/onedrive-go-e2e-bench/work/sync-bidirectional-catchup-100m-v1/slot-00",
 	)
@@ -142,10 +142,10 @@ func TestCreateBenchBidirectionalRuntimeWritesScopedIncludedDirs(t *testing.T) {
 
 	configBody, err := readFile(runtime.configPath)
 	require.NoError(t, err)
-	assert.Contains(t, string(configBody), `["personal:user@example.com"]`)
+	assert.Contains(t, string(configBody), `["personal:user-example-com"]`)
 	assert.Contains(t, string(configBody), `included_dirs = ["onedrive-go-e2e-bench/work/sync-bidirectional-catchup-100m-v1/slot-00"]`)
 	dataDir := filepath.Join(benchRuntimeEnvValue(runtime.env, "XDG_DATA_HOME"), "onedrive-go")
-	copiedToken, err := readFile(filepath.Join(dataDir, "token_personal_user@example.com.json"))
+	copiedToken, err := readFile(filepath.Join(dataDir, "token_personal_user-example-com.json"))
 	require.NoError(t, err, "the sign-in file is copied into the runtime's data dir")
 	assert.JSONEq(t, `{"token":"x"}`, string(copiedToken))
 	assert.NoFileExists(t, filepath.Join(dataDir, benchCatalogFileName), "a bundle without a catalog copies none")
@@ -153,7 +153,7 @@ func TestCreateBenchBidirectionalRuntimeWritesScopedIncludedDirs(t *testing.T) {
 	// A bundle with the inventory catalog copies it beside the token, as the
 	// live suites do.
 	require.NoError(t, writeFile(filepath.Join(credentialDir, benchCatalogFileName), []byte(`{"schema_version":1}`)))
-	withCatalog, err := createBenchBidirectionalRuntime(workRoot, credentialDir, "personal:user@example.com",
+	withCatalog, err := createBenchBidirectionalRuntime(workRoot, credentialDir, "personal:user-example-com",
 		"onedrive-go-e2e-bench/work/x/slot-00", "/onedrive-go-e2e-bench/work/x/slot-00")
 	require.NoError(t, err)
 	copiedCatalog, err := readFile(filepath.Join(benchRuntimeEnvValue(withCatalog.env, "XDG_DATA_HOME"), "onedrive-go", benchCatalogFileName))
@@ -307,11 +307,11 @@ func newScriptedBidirectionalSampleState(t *testing.T) (*benchBidirectionalScena
 	credentialDir := filepath.Join(workRoot, ".testdata")
 	require.NoError(t, mkdirAll(credentialDir))
 	require.NoError(t, writeFile(
-		filepath.Join(credentialDir, "token_personal_user@example.com.json"),
+		filepath.Join(credentialDir, "token_personal_user-example-com.json"),
 		[]byte(`{"token":"x"}`),
 	))
-	t.Setenv("ONEDRIVE_TEST_DRIVE", "personal:user@example.com")
-	t.Setenv("ONEDRIVE_ALLOWED_TEST_ACCOUNTS", "personal:user@example.com")
+	t.Setenv("ONEDRIVE_TEST_DRIVE", "personal:user-example-com")
+	t.Setenv("ONEDRIVE_ALLOWED_TEST_ACCOUNTS", "personal:user-example-com")
 	t.Setenv("ONEDRIVE_TEST_DRIVE_2", "")
 
 	fixture := benchBidirectionalFixturePlan{

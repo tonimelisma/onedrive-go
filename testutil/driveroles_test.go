@@ -12,14 +12,14 @@ import (
 // with leading zeros (Graph also sends it upper-cased and without them), a
 // Business drive ID, item IDs of both kinds, selectors, links and names.
 const (
-	plantedFirstDrive       = "personal:planted.one@example.test"
-	plantedSecondDrive      = "business:planted_two@example.test"
+	plantedFirstDrive       = "personal:plantedoneaa"
+	plantedSecondDrive      = "business:plantedtwoaa"
 	plantedFirstGraphDrive  = "00a1b2c3d4e5f607"
 	plantedSecondGraphDrive = "b!PlantedBusinessDrive_2-x"
 	plantedUserID           = "planted-user-0001"
 	plantedDisplayName      = "Planted Person"
-	plantedWritableFolder   = "shared:planted.one@example.test:b!PlantedSharerDrive_1-y:01PLANTEDWRITABLEITEM0000000000000"
-	plantedReadOnlyFolder   = "shared:planted.one@example.test:0f1e2d3c4b5a6978:0F1E2D3C4B5A6978!123"
+	plantedWritableFolder   = "shared:plantedoneaa:b!PlantedSharerDrive_1-y:01PLANTEDWRITABLEITEM0000000000000"
+	plantedReadOnlyFolder   = "shared:plantedoneaa:0f1e2d3c4b5a6978:0F1E2D3C4B5A6978!123"
 	plantedFolderLink       = "https://1drv.ms/f/s!PlantedFolderLink"
 	plantedFileLink         = "https://1drv.ms/t/s!PlantedFileLink"
 	plantedOutsideSharer    = "outside.sharer@example.test"
@@ -47,6 +47,15 @@ func plantedFixtures() LiveFixtures {
 	}
 }
 
+// plantedAccountIdentities are the addresses of the planted drives' accounts,
+// as LiveTestConfig.AccountIdentities lists them.
+func plantedAccountIdentities() []IdentityRole {
+	return []IdentityRole{
+		{Value: "planted.one@example.test", Role: "drive-1-account"},
+		{Value: "planted_two@example.test", Role: "drive-2-account"},
+	}
+}
+
 func plantedSuiteRoles() DriveRoles {
 	fixtures := plantedFixtures()
 	identities := FixtureIdentities(&fixtures)
@@ -57,7 +66,7 @@ func plantedSuiteRoles() DriveRoles {
 		IdentityRole{Value: plantedDisplayName, Role: "drive-1-account-name", IsName: true},
 	)
 
-	return NewSuiteRoles([]string{plantedFirstDrive, plantedSecondDrive}, identities)
+	return NewSuiteRoles([]string{plantedFirstDrive, plantedSecondDrive}, append(plantedAccountIdentities(), identities...))
 }
 
 // plantedValues are every planted identifier, address and name: none of them
@@ -70,7 +79,7 @@ func plantedValues() []string {
 		"PlantedFolderLink", "PlantedFileLink", plantedShortcutName, "Planted Read-only Shortcut",
 		"Planted Standalone Folder", "planted-sentinel", "OutsideDrive99", "01OUTSIDEITEM", "Outside Person",
 		"outside.person@example.test", "!555", "!987", "s0f1e2d3c4b5a6978", "Planted Org",
-		"outside_person@example.test",
+		"outsideracct", "plantedoneaa", "plantedtwoaa",
 	}
 }
 
@@ -131,7 +140,7 @@ func redactListingShapeCases() []redactShapeCase {
 		},
 		{
 			name: "debug log command line",
-			input: "CMD: --config /tmp/onedrive-e2e-1/config.toml --drive shared:planted.one@example.test:" +
+			input: "CMD: --config /tmp/onedrive-e2e-1/config.toml --drive shared:plantedoneaa:" +
 				plantedFirstGraphDrive + ":00A1B2C3D4E5F607!555 --debug stat /" + plantedTestFolder + "/file.txt\n" +
 				"CMD: --drive " + plantedWritableFolder + " ls /\n",
 			keeps: []string{
@@ -141,7 +150,7 @@ func redactListingShapeCases() []redactShapeCase {
 		},
 		{
 			name: "shared --json",
-			input: `{"items":[{"selector":"shared:planted.one@example.test:b!OutsideDrive99:01OUTSIDEITEM0000000000000000000",` +
+			input: `{"items":[{"selector":"shared:plantedoneaa:b!OutsideDrive99:01OUTSIDEITEM0000000000000000000",` +
 				`"type":"file","name":"holiday.txt","account_email":"planted.one@example.test",` +
 				`"shared_by_name":"Outside Person","shared_by_email":"outside.person@example.test",` +
 				`"remote_drive_id":"b!OutsideDrive99","remote_item_id":"01OUTSIDEITEM0000000000000000000"},` +
@@ -156,7 +165,7 @@ func redactListingShapeCases() []redactShapeCase {
 		},
 		{
 			name: "drive list --json and text",
-			input: `{"configured":[{"canonical_id":"shared:planted.one@example.test:` + plantedFirstGraphDrive +
+			input: `{"configured":[{"canonical_id":"shared:plantedoneaa:` + plantedFirstGraphDrive +
 				`:00A1B2C3D4E5F607!555","display_name":"` + plantedTestFolder + `","sync_dir":"/tmp/e2e-sync-1",` +
 				`"owner_name":"` + plantedDisplayName + `","owner_email":"planted.one@example.test"}]}` + "\n" +
 				"  holiday folder (shared by Outside Person)\n  Docs (shared by planted_two@example.test)\n",
@@ -169,7 +178,7 @@ func redactListingShapeCases() []redactShapeCase {
 		},
 		{
 			name: "state database file name",
-			input: "open /tmp/x/onedrive-go/state_shared_planted.one@example.test_" + plantedFirstGraphDrive +
+			input: "open /tmp/x/onedrive-go/state_shared_plantedoneaa_" + plantedFirstGraphDrive +
 				"_00A1B2C3D4E5F607!555.db: database is locked",
 			keeps: []string{"/state_shared_drive-1-account_masked.db: database is locked"},
 		},
@@ -181,8 +190,8 @@ func redactListingShapeCases() []redactShapeCase {
 func redactPositionShapeCases() []redactShapeCase {
 	return []redactShapeCase{
 		{
-			name: "state database file name of an address with an underscore",
-			input: "open /tmp/x/onedrive-go/state_shared_outside_person@example.test_b!OutsideDrive99_" +
+			name: "state database file name of an account no role names",
+			input: "open /tmp/x/onedrive-go/state_shared_outsideracct_b!OutsideDrive99_" +
 				outsideItemID + ".db: database is locked",
 			keeps: []string{"/state_shared_masked_masked.db: database is locked"},
 		},
@@ -264,9 +273,9 @@ func TestDriveRoles_RedactMasksTestAccountIdentitiesInEveryShape(t *testing.T) {
 func TestDriveRoles_RedactKeepsTestNamesAndPaths(t *testing.T) {
 	t.Parallel()
 
-	roles := NewSuiteRoles([]string{plantedFirstDrive}, []IdentityRole{
-		{Value: "Test", Role: "drive-1-account-name", IsName: true},
-	})
+	roles := NewSuiteRoles([]string{plantedFirstDrive}, append(plantedAccountIdentities(),
+		IdentityRole{Value: "Test", Role: "drive-1-account-name", IsName: true},
+	))
 
 	for _, text := range []string{
 		"TestE2E_Sync_DirectionalModes/download_only",
@@ -293,6 +302,7 @@ func TestFixtureIdentities_ConfiguredDrivesWinAndFirstRoleHolds(t *testing.T) {
 	roles := plantedSuiteRoles()
 
 	assert.Equal(t, "drive-2-account", roles.Redact("planted_two@example.test"))
+	assert.Equal(t, "drive-2-account", roles.Redact("plantedtwoaa"))
 	assert.Equal(t, "drive-1", roles.Redact(plantedFirstDrive))
 	assert.Equal(t, "read-only-shortcut-sharer", roles.Redact(plantedOutsideSharer))
 	assert.Equal(t, "shortcut-sentinel", roles.Redact("planted-sentinel.txt"), "the sentinel both shortcuts share")

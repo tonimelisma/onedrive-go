@@ -348,7 +348,7 @@ const benchCatalogFileName = "catalog.json"
 func benchTokenFileName(driveID string) (string, error) {
 	parts := strings.SplitN(driveID, ":", 2)
 	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
-		return "", fmt.Errorf("parse the drive %s names for its token file name: want <type>:<email>",
+		return "", fmt.Errorf("parse the drive %s names for its token file name: want <type>:<account ID>",
 			benchPrimaryDriveEnvVar)
 	}
 

@@ -244,7 +244,7 @@ func TestE2E_Status_LiveOverlay_ConfigTolerance(t *testing.T) {
 	}
 	for i := range result.Accounts {
 		account := &result.Accounts[i]
-		if account.Email == strings.SplitN(drive, ":", 2)[1] && account.SignInRequired == nil {
+		if account.Email == requireAccountEmail(t, drive) && account.SignInRequired == nil {
 			configuredAccount = account
 			break
 		}
@@ -290,7 +290,7 @@ func TestE2E_Status_PersonalAccountShowsSinglePersonalLiveDrive(t *testing.T) {
 	personalCount := 0
 	readyPersonalAccountFound := false
 	for _, account := range result.Accounts {
-		if account.SignInRequired == nil && account.Email == strings.SplitN(drive, ":", 2)[1] {
+		if account.SignInRequired == nil && account.Email == requireAccountEmail(t, drive) {
 			readyPersonalAccountFound = true
 		}
 		for _, driveInfo := range account.Drives {

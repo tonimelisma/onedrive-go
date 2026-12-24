@@ -35,7 +35,7 @@ func TestRunDriveRebindRoot_KeepsStateAndReportsRebind(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:rebind@example.com")
+	cid := driveid.MustCanonicalID("personal:rebind-example-com")
 	syncDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(syncDir, "a.txt"), []byte("a"), 0o600))
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
@@ -67,16 +67,16 @@ func TestConfirmRebindRootIntent_CountsOneFileInTheSingular(t *testing.T) {
 	t.Parallel()
 
 	var out bytes.Buffer
-	require.NoError(t, confirmRebindRootIntent(bytes.NewBufferString(""), &out, "personal:rebind@example.com",
+	require.NoError(t, confirmRebindRootIntent(bytes.NewBufferString(""), &out, "personal:rebind-example-com",
 		"/home/user/OneDrive", 1, 1, true))
 
-	assert.Equal(t, "Sync state for personal:rebind@example.com remembers 1 file; /home/user/OneDrive holds 1 file now.\n",
+	assert.Equal(t, "Sync state for personal:rebind-example-com remembers 1 file; /home/user/OneDrive holds 1 file now.\n",
 		out.String())
 }
 
 // Validates: R-6.2.12
 func TestRunDriveRebindRoot_RefusesLiveSyncOwner(t *testing.T) {
-	cc := liveSyncOwnerContext(t, "personal:rebind@example.com")
+	cc := liveSyncOwnerContext(t, "personal:rebind-example-com")
 
 	err := runDriveRebindRootWithInput(t.Context(), cc, bytes.NewBufferString(""), true)
 	require.Error(t, err)
@@ -88,7 +88,7 @@ func TestRunDriveRebindRoot_RequiresConfirmationWithoutYes(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:rebind@example.com")
+	cid := driveid.MustCanonicalID("personal:rebind-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 	statePath := config.DriveStatePath(cid)
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
@@ -116,7 +116,7 @@ func TestRunDriveRebindRoot_UnreadableStateStillRebindsWithYes(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:rebind@example.com")
+	cid := driveid.MustCanonicalID("personal:rebind-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 	statePath := config.DriveStatePath(cid)
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
@@ -148,7 +148,7 @@ func TestRunDriveRebindRoot_CountsFilesInATildeSyncDir(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:tilde@example.com")
+	cid := driveid.MustCanonicalID("personal:tilde-example-com")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, "sync", "sub"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(home, "sync", "a.txt"), []byte("a"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(home, "sync", "sub", "b.txt"), []byte("b"), 0o600))

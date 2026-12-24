@@ -113,7 +113,7 @@ func TestDriveSearch_NoBusinessAccounts(t *testing.T) {
 func TestDriveSearch_RefreshesIdentityOnceBeforeSharePointSearch(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("business:alice@contoso.com")
+	cid := driveid.MustCanonicalID("business:alice-contoso-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
@@ -157,7 +157,7 @@ const testGraphSitesPath = "/sites"
 func TestDriveSearch_FailedSearchFailsInsteadOfReportingNoSites(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("business:alice@contoso.com")
+	cid := driveid.MustCanonicalID("business:alice-contoso-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
@@ -204,14 +204,14 @@ func TestLogoutCommand_NoAccountsConfigured(t *testing.T) {
 func TestLogoutCommand_AutoSelectsSingleKnownAccountWithoutConfiguredDrives(t *testing.T) {
 	setTestDriveHome(t)
 
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_alice@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_alice-example-com.json")
 
 	var out bytes.Buffer
 	cc := newCommandContext(&out, t.TempDir()+"/config.toml")
 
 	require.NoError(t, runLogoutWithContext(t.Context(), cc, false))
 
-	_, tokenErr := os.Stat(filepath.Join(config.DefaultDataDir(), "token_personal_alice@example.com.json"))
+	_, tokenErr := os.Stat(filepath.Join(config.DefaultDataDir(), "token_personal_alice-example-com.json"))
 	assert.True(t, os.IsNotExist(tokenErr), "plain logout should remove the lone saved login even without configured drives")
 	assert.Contains(t, out.String(), "Token removed for alice@example.com.")
 }
@@ -221,13 +221,13 @@ func TestLogoutCommand_PurgeRemovesCatalogAccountAndDrive(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("business:alice@contoso.com")
+	cid := driveid.MustCanonicalID("business:alice-contoso-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
 		account.OrgName = workflowTestOrgContoso
 	})
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice@contoso.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice-contoso-com.json")
 	require.NoError(t, os.WriteFile(config.DriveStatePath(cid), []byte("fake-db"), 0o600))
 	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = workflowTestDriveID
@@ -267,10 +267,10 @@ func TestLogoutCommand_ListsTheFolderOfADriveOnItsDefaultFolder(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:default-folder@example.com")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(`["personal:default-folder@example.com"]
+	cid := driveid.MustCanonicalID("personal:default-folder-example-com")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`["personal:default-folder-example-com"]
 `), 0o600))
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_default-folder@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_default-folder-example-com.json")
 	seedCatalogDrive(t, cid, nil)
 
 	var out bytes.Buffer
@@ -287,19 +287,19 @@ func TestLogoutCommand_PurgeFallsBackWhenValidatedStateIsBroken(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("business:alice@contoso.com")
+	cid := driveid.MustCanonicalID("business:alice-contoso-com")
 	syncDir := filepath.Join(t.TempDir(), "sync")
 	require.NoError(t, os.MkdirAll(syncDir, 0o700))
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice@contoso.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice-contoso-com.json")
 	require.NoError(t, os.WriteFile(config.DriveStatePath(cid), []byte("fake-db"), 0o600))
 
 	var out bytes.Buffer
 	var logs bytes.Buffer
 	cc := newCommandContext(&out, cfgPath)
 	cc.Logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	cc.Flags.Account = cid.Email()
+	cc.Flags.Account = emailForTest(cid)
 
 	require.NoError(t, runLogoutWithContext(t.Context(), cc, true))
 
@@ -325,13 +325,13 @@ func TestDriveRemove_PurgePreservesCatalogAccount(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("business:alice@contoso.com")
+	cid := driveid.MustCanonicalID("business:alice-contoso-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
 		account.OrgName = workflowTestOrgContoso
 	})
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice@contoso.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice-contoso-com.json")
 	require.NoError(t, os.WriteFile(config.DriveStatePath(cid), []byte("fake-db"), 0o600))
 	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = workflowTestDriveID
@@ -378,7 +378,8 @@ func TestPauseCommand_PersistsTimedPause(t *testing.T) {
 
 	var out bytes.Buffer
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:pause@example.com")
+	cid := driveid.MustCanonicalID("personal:pause-example-com")
+	seedCatalogAccount(t, cid, nil)
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
 	cc := newCommandContext(&out, cfgPath)
@@ -395,7 +396,7 @@ func TestPauseCommand_PersistsTimedPause(t *testing.T) {
 	assert.True(t, *drive.Paused)
 	require.NotNil(t, drive.PausedUntil)
 	assert.Equal(t, now.Add(2*time.Hour).Format(time.RFC3339), *drive.PausedUntil)
-	assert.Contains(t, out.String(), "Paused personal:pause@example.com until ")
+	assert.Contains(t, out.String(), "Paused personal:pause-example-com until ")
 }
 
 // Validates: R-2.6.5
@@ -404,7 +405,8 @@ func TestPauseCommand_BadDurationLeavesDriveUnpaused(t *testing.T) {
 
 	var out bytes.Buffer
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:pause@example.com")
+	cid := driveid.MustCanonicalID("personal:pause-example-com")
+	seedCatalogAccount(t, cid, nil)
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
 	cc := newCommandContext(&out, cfgPath)
@@ -424,7 +426,8 @@ func TestPauseCommand_SelectsTheOnlyDriveAndAcceptsDisplayNames(t *testing.T) {
 
 	var out bytes.Buffer
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:pause@example.com")
+	cid := driveid.MustCanonicalID("personal:pause-example-com")
+	seedCatalogAccount(t, cid, nil)
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
 	cc := newCommandContext(&out, cfgPath)
@@ -445,7 +448,7 @@ func TestResumeCommand_ClearsPausedKeys(t *testing.T) {
 
 	var out bytes.Buffer
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:resume@example.com")
+	cid := driveid.MustCanonicalID("personal:resume-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "paused", "true"))
 
@@ -470,7 +473,7 @@ func TestResumeCommand_NamesDriveByDisplayName(t *testing.T) {
 
 	var out bytes.Buffer
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:resume@example.com")
+	cid := driveid.MustCanonicalID("personal:resume-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "display_name", "Home"))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "paused", "true"))
@@ -564,8 +567,8 @@ func TestRecycleBinEmpty_QuietStillNamesTheItemsThatFailed(t *testing.T) {
 func twinAddressAccounts(t *testing.T) (cfgPath string, personal, business driveid.CanonicalID) {
 	t.Helper()
 
-	personal = driveid.MustCanonicalID("personal:twin-select@example.com")
-	business = driveid.MustCanonicalID("business:twin-select@example.com")
+	personal = driveid.MustCanonicalID("personal:twin-select-example-com")
+	business = driveid.MustCanonicalID("business:work-twin-select-example-com")
 	cfgPath = filepath.Join(t.TempDir(), "config.toml")
 	for _, account := range []driveid.CanonicalID{personal, business} {
 		require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, account, "~/"+account.DriveType()))
@@ -606,7 +609,7 @@ func TestStatus_AccountSelectorPicksOneOfTwoAccountsAtOneAddress(t *testing.T) {
 
 	out.Reset()
 	cc = newCommandContext(&out, cfgPath)
-	cc.Flags.Account = business.Email()
+	cc.Flags.Account = emailForTest(business)
 	err := runStatusCommand(t.Context(), cc, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "more than one account")
@@ -629,7 +632,7 @@ func TestDriveSearch_AccountSelectorPicksOneOfTwoAccountsAtOneAddress(t *testing
 		switch r.URL.Path {
 		case testGraphMePath:
 			kind := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer token-")
-			writeTestResponse(t, w, `{"id":"user-`+kind+`","displayName":"`+kind+` user","mail":"`+business.Email()+`"}`)
+			writeTestResponse(t, w, `{"id":"user-`+kind+`","displayName":"`+kind+` user","mail":"`+emailForTest(business)+`"}`)
 		case testGraphSitesPath:
 			siteSearches.Add(1)
 			assert.Equal(t, "Bearer token-business", r.Header.Get("Authorization"), "only the work account searches")
@@ -651,7 +654,7 @@ func TestDriveSearch_AccountSelectorPicksOneOfTwoAccountsAtOneAddress(t *testing
 		return out.String(), err
 	}
 
-	_, err := run(business.Email())
+	_, err := run(emailForTest(business))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "more than one account")
 	assert.Contains(t, err.Error(), "--account "+business.String())
@@ -684,7 +687,7 @@ func TestSharedList_AccountSelectorPicksOneOfTwoAccountsAtOneAddress(t *testing.
 		kind := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer token-")
 		switch r.URL.Path {
 		case testGraphMePath:
-			writeTestResponse(t, w, `{"id":"user-`+kind+`","displayName":"`+kind+` user","mail":"`+business.Email()+`"}`)
+			writeTestResponse(t, w, `{"id":"user-`+kind+`","displayName":"`+kind+` user","mail":"`+emailForTest(business)+`"}`)
 		case testDriveSearchAllPath:
 			searches.Store(kind, true)
 			writeTestResponse(t, w, `{"value":[]}`)
@@ -708,7 +711,7 @@ func TestSharedList_AccountSelectorPicksOneOfTwoAccountsAtOneAddress(t *testing.
 		return found
 	}
 
-	err := run(business.Email())
+	err := run(emailForTest(business))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "more than one account")
 	assert.Contains(t, err.Error(), "--account "+business.String())

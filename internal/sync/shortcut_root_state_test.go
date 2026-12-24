@@ -167,7 +167,7 @@ func TestEngine_AcknowledgeChildFinalDrainReleasesParentShortcutRoot(t *testing.
 
 	assert.Empty(t, snapshot.RunCommands)
 	require.Len(t, snapshot.CleanupCommands, 1)
-	assert.Equal(t, "personal:owner@example.com|binding:binding-1", snapshot.CleanupCommands[0].ChildMountID)
+	assert.Equal(t, "personal:owner-example-com|binding:binding-1", snapshot.CleanupCommands[0].ChildMountID)
 	assert.NoDirExists(t, aliasRoot)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)

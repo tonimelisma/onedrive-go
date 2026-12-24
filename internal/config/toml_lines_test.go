@@ -65,9 +65,9 @@ func TestParseLine_Section(t *testing.T) {
 		sectionName string
 	}{
 		{"simple", `[global]`, "global"},
-		{"quoted", `["personal:user@outlook.com"]`, "personal:user@outlook.com"},
-		{"whitespace around", `  ["business:alice@contoso.com"]  `, "business:alice@contoso.com"},
-		{"inner spaces", `[ "personal:user@example.com" ]`, "personal:user@example.com"},
+		{"quoted", `["personal:user-outlook-com"]`, "personal:user-outlook-com"},
+		{"whitespace around", `  ["business:alice-contoso-com"]  `, "business:alice-contoso-com"},
+		{"inner spaces", `[ "personal:user-example-com" ]`, "personal:user-example-com"},
 	}
 
 	for _, tt := range tests {
@@ -139,11 +139,11 @@ func TestParseAndRenderLines_RoundTrip(t *testing.T) {
 log_level = "info"
 
 # My drive
-["personal:user@outlook.com"]
+["personal:user-outlook-com"]
 sync_dir = "~/OneDrive"
 paused = true # temporarily
 
-["business:alice@contoso.com"]
+["business:alice-contoso-com"]
 sync_dir = "~/Work"
 `
 
@@ -182,11 +182,11 @@ func TestFindSectionByName_Found(t *testing.T) {
 	t.Parallel()
 
 	lines := parseLines(`# header
-["personal:user@outlook.com"]
+["personal:user-outlook-com"]
 sync_dir = "~/OneDrive"
 `)
 
-	idx, found := findSectionByName(lines, "personal:user@outlook.com")
+	idx, found := findSectionByName(lines, "personal:user-outlook-com")
 	assert.True(t, found)
 	assert.Equal(t, 1, idx)
 }
@@ -194,11 +194,11 @@ sync_dir = "~/OneDrive"
 func TestFindSectionByName_NotFound(t *testing.T) {
 	t.Parallel()
 
-	lines := parseLines(`["personal:user@outlook.com"]
+	lines := parseLines(`["personal:user-outlook-com"]
 sync_dir = "~/OneDrive"
 `)
 
-	_, found := findSectionByName(lines, "business:alice@contoso.com")
+	_, found := findSectionByName(lines, "business:alice-contoso-com")
 	assert.False(t, found)
 }
 
@@ -207,11 +207,11 @@ sync_dir = "~/OneDrive"
 func TestSectionContentRange_WithNextSection(t *testing.T) {
 	t.Parallel()
 
-	lines := parseLines(`["personal:user@outlook.com"]
+	lines := parseLines(`["personal:user-outlook-com"]
 sync_dir = "~/OneDrive"
 
 # Next section
-["business:alice@contoso.com"]
+["business:alice-contoso-com"]
 sync_dir = "~/Work"`)
 
 	start, end := sectionContentRange(lines, 0)
@@ -222,7 +222,7 @@ sync_dir = "~/Work"`)
 func TestSectionContentRange_AtEOF(t *testing.T) {
 	t.Parallel()
 
-	lines := parseLines(`["personal:user@outlook.com"]
+	lines := parseLines(`["personal:user-outlook-com"]
 sync_dir = "~/OneDrive"
 paused = true`)
 
@@ -234,9 +234,9 @@ paused = true`)
 func TestSectionContentRange_EmptySection(t *testing.T) {
 	t.Parallel()
 
-	lines := parseLines(`["personal:user@outlook.com"]
+	lines := parseLines(`["personal:user-outlook-com"]
 
-["business:alice@contoso.com"]`)
+["business:alice-contoso-com"]`)
 
 	start, end := sectionContentRange(lines, 0)
 	assert.Equal(t, 1, start)
@@ -336,9 +336,9 @@ func TestParseSectionHeader_Simple(t *testing.T) {
 func TestParseSectionHeader_Quoted(t *testing.T) {
 	t.Parallel()
 
-	name, ok := parseSectionHeader(`["personal:user@outlook.com"]`)
+	name, ok := parseSectionHeader(`["personal:user-outlook-com"]`)
 	require.True(t, ok)
-	assert.Equal(t, "personal:user@outlook.com", name)
+	assert.Equal(t, "personal:user-outlook-com", name)
 }
 
 func TestParseSectionHeader_NotSection(t *testing.T) {

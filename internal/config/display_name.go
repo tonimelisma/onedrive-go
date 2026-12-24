@@ -4,39 +4,37 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-// followedDisplayName is the name a drive goes by after its ID is renamed
-// from from to to: a stored name that is exactly the default derived from the
-// old ID becomes the default of the new one, and any other name, one Graph or
-// the user supplied, stays. The comparison is exact, so a name that merely
-// contains the old address is left alone. The account email change applies
-// it to catalog records and to config sections alike.
-func followedDisplayName(name string, from, to driveid.CanonicalID) string {
-	if name != "" && name == DefaultDisplayName(from) {
-		return DefaultDisplayName(to)
-	}
-
-	return name
-}
-
-// DefaultDisplayName computes a human-readable display name for a drive when
-// the user has not configured an explicit display_name. The format varies by
-// drive type:
+// DefaultDisplayName is the name of a drive whose section has no
+// display_name. account is what a person knows the drive's account by
+// (AccountLabel):
 //
-//   - personal/business: email address (e.g., "me@outlook.com")
+//   - personal/business: the account (e.g., "me@outlook.com")
 //   - sharepoint with site+library: "site / library" (e.g., "marketing / Docs")
-//   - sharepoint without site+library: email address (fallback)
-//   - shared: placeholder with source drive ID (CLI overrides with API data)
-func DefaultDisplayName(cid driveid.CanonicalID) string {
+//   - sharepoint without site+library: the account
+//   - shared: a placeholder with the account (drive add writes the
+//     folder's own name into the section)
+//
+// It is computed when it is shown and never stored, so it always has the
+// address the catalog has.
+func DefaultDisplayName(cid driveid.CanonicalID, account string) string {
 	switch {
 	case cid.IsSharePoint() && cid.Site() != "" && cid.Library() != "":
 		return cid.Site() + " / " + cid.Library()
 
 	case cid.IsShared():
-		// Best effort when no display_name is stored in config. The real
-		// display name should be set at drive-add time via the API response.
-		return "Shared from " + cid.Email()
+		return "Shared from " + account
 
 	default:
-		return cid.Email()
+		return account
 	}
+}
+
+// driveDisplayName is the name a configured drive goes by: its section's
+// display_name, or the default.
+func (c *Catalog) driveDisplayName(cid driveid.CanonicalID, drive *Drive) string {
+	if drive.DisplayName != "" {
+		return drive.DisplayName
+	}
+
+	return DefaultDisplayName(cid, c.AccountLabel(cid))
 }

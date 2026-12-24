@@ -91,6 +91,7 @@ jobs:
         env:
           ONEDRIVE_TEST_DRIVE_FROM_VAULT: onedrive-test-drive-e2e
           ONEDRIVE_ALLOWED_TEST_ACCOUNTS_FROM_VAULT: onedrive-test-allowed-accounts
+          ONEDRIVE_TEST_CATALOG_FROM_VAULT: onedrive-test-catalog
         run: ./scripts/ci-mask-test-drives.sh
 
       # Live jobs disable setup-go cache restore because toolchain tar extraction
@@ -117,6 +118,13 @@ jobs:
           bash scripts/ci-keyvault.sh download "${ONEDRIVE_TEST_DRIVE_VAULT_SECRET}" ".testdata/${ONEDRIVE_TEST_DRIVE_TOKEN_FILE}"
 
           echo "=== .testdata/ holds $(find .testdata -type f | wc -l) files ==="
+
+      # The vault's bundle was made when accounts were named by their address;
+      # this names them by their ID and hands the later steps the new names. A
+      # bundle made since is left alone. Delete this step and
+      # testutil/carrysignins once the vault holds one.
+      - name: Name the test accounts by their ID
+        run: go run ./testutil/carrysignins
 
       # The inputs reach the script through env, never spliced into it.
       # The result bundle goes into the one directory this job redacts and

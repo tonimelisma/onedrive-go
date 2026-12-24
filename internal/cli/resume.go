@@ -16,7 +16,7 @@ Without --drive, resumes ALL paused drives.
 A running sync --watch picks up the change immediately.
 
 Examples:
-  onedrive-go resume --drive personal:user@example.com
+  onedrive-go resume --drive user@example.com
   onedrive-go resume`,
 		Annotations: map[string]string{skipConfigAnnotation: skipConfigValue},
 		RunE:        runResume,

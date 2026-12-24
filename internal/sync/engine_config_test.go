@@ -35,9 +35,9 @@ func testEngineMountConfig(syncDir string) *EngineMountConfig {
 		SyncRoot:               syncDir,
 		DataDir:                config.DefaultDataDir(),
 		DriveID:                driveid.New("mount-drive-id"),
-		DriveType:              driveid.MustCanonicalID("sharepoint:test@example.com:site:Documents").DriveType(),
+		DriveType:              driveid.MustCanonicalID("sharepoint:test-example-com:site:Documents").DriveType(),
 		AccountEmail:           "mount-user@example.com",
-		AccountCanonicalID:     driveid.MustCanonicalID("business:mount-user@example.com"),
+		AccountCanonicalID:     driveid.MustCanonicalID("business:mount-user-example-com"),
 		RemoteRootItemID:       "mount-root-id",
 		RemoteRootDeltaCapable: false,
 		EnableWebsocket:        true,
@@ -79,7 +79,7 @@ func TestNewMountEngine_PropagatesOrdinaryMountConfig(t *testing.T) {
 	require.NoError(t, os.MkdirAll(syncDir, 0o700))
 
 	mountCfg := testEngineMountConfig(syncDir)
-	mountCfg.DriveType = driveid.MustCanonicalID("personal:test@example.com").DriveType()
+	mountCfg.DriveType = driveid.MustCanonicalID("personal:test-example-com").DriveType()
 	mountCfg.RemoteRootItemID = ""
 	mountCfg.EnableWebsocket = false
 	mountCfg.LocalRules = syncdomain.LocalObservationRules{}
@@ -248,7 +248,7 @@ func TestNewMountEngine_UsesMountConfigNotSessionResolvedFields(t *testing.T) {
 	session := testEngineSession()
 	mountCfg := testEngineMountConfig(syncDir)
 	mountCfg.DriveID = driveid.New("mount-owned-drive-id")
-	mountCfg.DriveType = driveid.MustCanonicalID("business:mount@example.com").DriveType()
+	mountCfg.DriveType = driveid.MustCanonicalID("business:mount-example-com").DriveType()
 	mountCfg.AccountEmail = "mount-owner@example.com"
 	mountCfg.RemoteRootItemID = "mount-owned-root-id"
 	mountCfg.EnableWebsocket = false

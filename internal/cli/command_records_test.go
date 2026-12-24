@@ -46,10 +46,10 @@ func driveCommandContext(t *testing.T) (*CLIContext, *synctest.LogCapture, drive
 	t.Helper()
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	var out bytes.Buffer
 	capture, logger := synctest.NewLogCapture()
@@ -62,7 +62,7 @@ func driveCommandContext(t *testing.T) (*CLIContext, *synctest.LogCapture, drive
 
 // Validates: R-6.6.42
 func TestDriveAndAccountCommands_LogWhatTheyDid(t *testing.T) {
-	drive := "personal:user@example.com"
+	drive := "personal:user-example-com"
 	tests := []struct {
 		name string
 		run  func(t *testing.T, cc *CLIContext) error
@@ -224,7 +224,7 @@ func TestDriveRebindRoot_LogsTheConfirmationAndTheOutcome(t *testing.T) {
 func TestControlClient_LogsTheOwnerAndEachRequest(t *testing.T) {
 	setTestDriveHome(t)
 	startCLIControlSocket(t, synccontrol.StatusResponse{
-		OwnerMode: synccontrol.OwnerModeWatch, Mounts: []string{"personal:user@example.com"},
+		OwnerMode: synccontrol.OwnerModeWatch, Mounts: []string{"personal:user-example-com"},
 	}, func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "no", http.StatusInternalServerError)
 	})
@@ -237,7 +237,7 @@ func TestControlClient_LogsTheOwnerAndEachRequest(t *testing.T) {
 
 	assertCommandRecords(t, capture, []commandRecord{
 		{"looked for a running sync", map[string]string{
-			"state": string(controlOwnerStateWatchOwner), "mounts": "[personal:user@example.com]",
+			"state": string(controlOwnerStateWatchOwner), "mounts": "[personal:user-example-com]",
 		}},
 		{"control request done", map[string]string{
 			"method": http.MethodPost, "path": synccontrol.PathReload, "error": err.Error(),

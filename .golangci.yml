@@ -328,7 +328,7 @@ linters:
             - "**/internal/namekey/*.go"
             - "**/internal/panicguard/*.go"
             - "**/internal/sdnotify/*.go"
-            - "**/internal/sharedref/*.go"
+            - "**/internal/sharelink/*.go"
             - "!$test"
           deny:
             - pkg: github.com/tonimelisma/onedrive-go/internal/

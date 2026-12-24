@@ -191,7 +191,7 @@ func TestPlanMissingMaterializedShortcutRootChoosesAliasEffect(t *testing.T) {
 	t.Parallel()
 
 	record := ShortcutRootRecord{
-		NamespaceID:       "personal:owner@example.com",
+		NamespaceID:       "personal:owner-example-com",
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: "Shared/Docs",
 		LocalAlias:        "Docs",
@@ -263,7 +263,7 @@ func TestPlanMissingMaterializedShortcutRootPrefersHistoricalProjectionMove(t *t
 	t.Parallel()
 
 	record := ShortcutRootRecord{
-		NamespaceID:       "personal:owner@example.com",
+		NamespaceID:       "personal:owner-example-com",
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: "Shared/Docs",
 		State:             ShortcutRootStateActive,
@@ -589,7 +589,7 @@ func TestShortcutRootStatusView_SeparatesReasonFromRawDetail(t *testing.T) {
 
 	rawChain := "sync: rename shortcut alias: graph: PATCH /drives/x/items/y: 403 accessDenied"
 	view := shortcutRootStatusViewFromRecord(&ShortcutRootRecord{
-		NamespaceID:       "personal:user@example.com",
+		NamespaceID:       "personal:user-example-com",
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: "Shared/Docs",
 		LocalAlias:        "Docs",
@@ -622,7 +622,7 @@ func TestPlanRetiringShortcutRoot_ADeletedLocalCopyIsCleanedUp(t *testing.T) {
 	t.Parallel()
 
 	record := ShortcutRootRecord{
-		NamespaceID: "personal:owner@example.com", BindingItemID: "old", RelativeLocalPath: "Docs", LocalAlias: "Docs",
+		NamespaceID: "personal:owner-example-com", BindingItemID: "old", RelativeLocalPath: "Docs", LocalAlias: "Docs",
 		State: ShortcutRootStateRemovedFinalDrain, ProtectedPaths: []string{"Docs"},
 	}
 
@@ -646,7 +646,7 @@ func TestPlanShortcutRootTopology_TheEchoOfADeleteChangesNoRemovedSharedFolder(t
 			continue
 		}
 		record := NormalizeShortcutRootRecord(&ShortcutRootRecord{
-			NamespaceID: "personal:owner@example.com", BindingItemID: "gone", RelativeLocalPath: "Docs", State: state,
+			NamespaceID: "personal:owner-example-com", BindingItemID: "gone", RelativeLocalPath: "Docs", State: state,
 		})
 		byBinding := map[string]ShortcutRootRecord{"gone": record}
 

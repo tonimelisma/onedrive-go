@@ -52,7 +52,7 @@ func TestMain(m *testing.M) {
 	drive = cfg.PrimaryDrive
 	drive2 = cfg.SecondaryDrive
 	// The drives' roles until the catalog is read (learnSuiteRoles).
-	suiteDriveRoles = testutil.NewDriveRoles(drive, drive2)
+	suiteDriveRoles = testutil.NewSuiteRoles([]string{drive, drive2}, cfg.AccountIdentities())
 
 	testutil.ValidateAllowlist("ONEDRIVE_TEST_DRIVE")
 

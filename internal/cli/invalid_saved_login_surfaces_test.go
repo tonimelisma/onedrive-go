@@ -21,7 +21,7 @@ func setupConfiguredInvalidSavedLogin(t *testing.T) (string, driveid.CanonicalID
 	t.Helper()
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("business:blocked@example.com")
+	cid := driveid.MustCanonicalID("business:blocked-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Blocked User"
@@ -40,7 +40,7 @@ func setupUnconfiguredInvalidSavedLogin(t *testing.T) driveid.CanonicalID {
 
 	return setupUnconfiguredInvalidSavedLoginCID(
 		t,
-		driveid.MustCanonicalID("business:blocked@example.com"),
+		driveid.MustCanonicalID("business:blocked-example-com"),
 		"Blocked User",
 	)
 }
@@ -75,7 +75,7 @@ func TestLogoutCommand_PreservesOfflineState(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("business:alice@contoso.com")
+	cid := driveid.MustCanonicalID("business:alice-contoso-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Alice Smith"
@@ -85,7 +85,7 @@ func TestLogoutCommand_PreservesOfflineState(t *testing.T) {
 		drive.RemoteDriveID = "drive-123"
 		drive.CachedAt = time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
 	})
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice@contoso.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice-contoso-com.json")
 	seedAuthScope(t, cid)
 
 	syncDir := filepath.Join(t.TempDir(), "sync")
@@ -128,7 +128,7 @@ func TestLogoutCommand_PreservesOfflineState(t *testing.T) {
 func TestRunStatusCommand_AuthRequiredOnlyJSON(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:orphan@example.com")
+	cid := driveid.MustCanonicalID("personal:orphan-example-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = accountViewTestOrphanUser
 	})
@@ -181,7 +181,7 @@ func TestRunStatusCommand_InvalidDriveSelectorReturnsMatchError(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:ready@example.com")
+	cid := driveid.MustCanonicalID("personal:ready-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Ready User"
@@ -189,7 +189,7 @@ func TestRunStatusCommand_InvalidDriveSelectorReturnsMatchError(t *testing.T) {
 	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = "drive-ready"
 	})
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_ready@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_ready-example-com.json")
 
 	var out bytes.Buffer
 	cc := &CLIContext{
@@ -204,7 +204,7 @@ func TestRunStatusCommand_InvalidDriveSelectorReturnsMatchError(t *testing.T) {
 
 	err := runStatusCommand(t.Context(), cc, false)
 	require.Error(t, err)
-	assert.EqualError(t, err, `resolving status drive selectors: resolving selector "missing": no drive matching "missing"; configured drives: personal:ready@example.com`)
+	assert.EqualError(t, err, `resolving status drive selectors: resolving selector "missing": no drive matching "missing"; configured drives: ready@example.com (personal:ready-example-com)`)
 }
 
 // Validates: R-3.3.2
@@ -264,7 +264,7 @@ func TestDriveList_JSONSurfacesConfiguredAuthRequirement(t *testing.T) {
 func TestDriveList_JSONSurfacesOrphanedMissingLogin(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:orphan@example.com")
+	cid := driveid.MustCanonicalID("personal:orphan-example-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Orphan User"
 	})
@@ -281,7 +281,7 @@ func TestDriveList_JSONSurfacesOrphanedMissingLogin(t *testing.T) {
 	assert.Empty(t, decoded.Configured)
 	assert.Empty(t, decoded.Available)
 	require.Len(t, decoded.AccountsRequiringAuth, 1)
-	assert.Equal(t, cid.Email(), decoded.AccountsRequiringAuth[0].Email)
+	assert.Equal(t, emailForTest(cid), decoded.AccountsRequiringAuth[0].Email)
 	assert.Equal(t, driveid.DriveTypePersonal, decoded.AccountsRequiringAuth[0].DriveType)
 	assert.Equal(t, authstate.ReasonMissingLogin, decoded.AccountsRequiringAuth[0].Reason)
 	assert.Equal(t, 1, decoded.AccountsRequiringAuth[0].StateDBs)
@@ -298,7 +298,7 @@ func TestDriveSearch_TextSurfacesUnconfiguredAuthRequirement(t *testing.T) {
 
 	require.NoError(t, runDriveSearchWithContext(t.Context(), cc, "marketing"))
 	assert.Contains(t, out.String(), "Authentication required:")
-	assert.Contains(t, out.String(), cid.Email())
+	assert.Contains(t, out.String(), emailForTest(cid))
 	assert.Contains(t, out.String(), "invalid or unreadable")
 	assert.Contains(t, out.String(), `No SharePoint sites found matching "marketing" in searchable business accounts.`)
 	assert.NotContains(t, out.String(), "no business accounts found")
@@ -313,7 +313,7 @@ func TestDriveSearch_JSONSurfacesUnconfiguredAuthRequirementForAccountFilter(t *
 	var out bytes.Buffer
 	cc := newCommandContext(&out, filepath.Join(t.TempDir(), "missing-config.toml"))
 	cc.Flags = CLIFlags{
-		Account: cid.Email(),
+		Account: emailForTest(cid),
 		JSON:    true,
 	}
 
@@ -323,7 +323,7 @@ func TestDriveSearch_JSONSurfacesUnconfiguredAuthRequirementForAccountFilter(t *
 	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
 	assert.Empty(t, decoded.Results)
 	require.Len(t, decoded.AccountsRequiringAuth, 1)
-	assert.Equal(t, cid.Email(), decoded.AccountsRequiringAuth[0].Email)
+	assert.Equal(t, emailForTest(cid), decoded.AccountsRequiringAuth[0].Email)
 	assert.Equal(t, driveid.DriveTypeBusiness, decoded.AccountsRequiringAuth[0].DriveType)
 	assert.Equal(t, authstate.ReasonInvalidSavedLogin, decoded.AccountsRequiringAuth[0].Reason)
 	assert.Equal(t, 1, decoded.AccountsRequiringAuth[0].StateDBs)
@@ -335,7 +335,7 @@ func TestSharedList_TextSurfacesUnconfiguredAuthRequirement(t *testing.T) {
 
 	cid := setupUnconfiguredInvalidSavedLoginCID(
 		t,
-		driveid.MustCanonicalID("personal:blocked@example.com"),
+		driveid.MustCanonicalID("personal:blocked-example-com"),
 		"Blocked Personal User",
 	)
 
@@ -344,7 +344,7 @@ func TestSharedList_TextSurfacesUnconfiguredAuthRequirement(t *testing.T) {
 
 	require.NoError(t, runSharedList(t.Context(), cc))
 	assert.Contains(t, out.String(), "Authentication required:")
-	assert.Contains(t, out.String(), cid.Email())
+	assert.Contains(t, out.String(), emailForTest(cid))
 	assert.Contains(t, out.String(), "invalid or unreadable")
 	assert.NotContains(t, out.String(), "No shared items found.")
 }
@@ -355,14 +355,14 @@ func TestSharedList_JSONSurfacesUnconfiguredAuthRequirementForAccountFilter(t *t
 
 	cid := setupUnconfiguredInvalidSavedLoginCID(
 		t,
-		driveid.MustCanonicalID("personal:blocked@example.com"),
+		driveid.MustCanonicalID("personal:blocked-example-com"),
 		"Blocked Personal User",
 	)
 
 	var out bytes.Buffer
 	cc := newCommandContext(&out, filepath.Join(t.TempDir(), "missing-config.toml"))
 	cc.Flags = CLIFlags{
-		Account: cid.Email(),
+		Account: emailForTest(cid),
 		JSON:    true,
 	}
 
@@ -372,7 +372,7 @@ func TestSharedList_JSONSurfacesUnconfiguredAuthRequirementForAccountFilter(t *t
 	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
 	assert.Empty(t, decoded.Items)
 	require.Len(t, decoded.AccountsRequiringAuth, 1)
-	assert.Equal(t, cid.Email(), decoded.AccountsRequiringAuth[0].Email)
+	assert.Equal(t, emailForTest(cid), decoded.AccountsRequiringAuth[0].Email)
 	assert.Equal(t, driveid.DriveTypePersonal, decoded.AccountsRequiringAuth[0].DriveType)
 	assert.Equal(t, authstate.ReasonInvalidSavedLogin, decoded.AccountsRequiringAuth[0].Reason)
 	assert.Equal(t, 1, decoded.AccountsRequiringAuth[0].StateDBs)

@@ -63,7 +63,7 @@ func panicErrorLogs(capture *synctest.LogCapture) []synctest.CapturedRecord {
 //
 // Validates: R-6.3.10
 func TestRunWatch_LoopPanicIsLoggedWithStackAndReturnsAnError(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:loop-panic@example.com", "LoopPanic")
+	rd := testStandaloneMount(t, "personal:loop-panic-example-com", "LoopPanic")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
@@ -113,8 +113,8 @@ func TestRunWatch_LoopPanicIsLoggedWithStackAndReturnsAnError(t *testing.T) {
 //
 // Validates: R-6.3.10, R-6.3.9
 func TestRunWatch_APanicDuringStartupStopsTheDrivesThatStarted(t *testing.T) {
-	first := testStandaloneMount(t, "personal:startup-first@example.com", "StartupFirst")
-	second := testStandaloneMount(t, "personal:startup-second@example.com", "StartupSecond")
+	first := testStandaloneMount(t, "personal:startup-first-example-com", "StartupFirst")
+	second := testStandaloneMount(t, "personal:startup-second-example-com", "StartupSecond")
 	cfgPath := writeTestConfig(t, first.CanonicalID, second.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, first, second)
@@ -182,7 +182,7 @@ func TestRunWatch_ControlServerPanicEndsTheWatch(t *testing.T) {
 		return
 	}
 
-	rd := testStandaloneMount(t, "personal:control-panic@example.com", "ControlPanic")
+	rd := testStandaloneMount(t, "personal:control-panic-example-com", "ControlPanic")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
@@ -225,7 +225,7 @@ func TestRunOnce_ControlServerPanicIsLoggedAndThePassFinishes(t *testing.T) {
 		return
 	}
 
-	rd := testStandaloneMount(t, "personal:oneshot-control-panic@example.com", "OneShotControlPanic")
+	rd := testStandaloneMount(t, "personal:oneshot-control-panic-example-com", "OneShotControlPanic")
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -352,7 +352,7 @@ func TestRunOnce_APanickingEngineCloseFailsTheRun(t *testing.T) {
 		return
 	}
 
-	rd := testStandaloneMount(t, "personal:close-panic@example.com", "ClosePanic")
+	rd := testStandaloneMount(t, "personal:close-panic-example-com", "ClosePanic")
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
@@ -392,7 +392,7 @@ func TestRunOnce_AShortcutPanicIsThatShortcutsErrorAndThePassFinishes(t *testing
 		return
 	}
 
-	parent := testStandaloneMount(t, "personal:child-panic@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:child-panic-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-panic", "Shortcuts/Panicky")
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, parent)
@@ -497,7 +497,7 @@ func oneDriveWork(t *testing.T, cfg *OrchestratorConfig, logger *slog.Logger) ([
 func TestRunIndexedMountWork_APanicWhileStartingShortcutsIsThatDrivesReport(t *testing.T) {
 	t.Parallel()
 
-	parent := testStandaloneMount(t, "personal:start-panic@example.com", "StartPanic")
+	parent := testStandaloneMount(t, "personal:start-panic-example-com", "StartPanic")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-start-panic", "Shortcuts/StartPanic")
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, parent)
@@ -539,7 +539,7 @@ func TestRunIndexedMountWork_APanicBeforeTheRunFillsTheDrivesReport(t *testing.T
 		return
 	}
 
-	parent := testStandaloneMount(t, "personal:runner-panic@example.com", "RunnerPanic")
+	parent := testStandaloneMount(t, "personal:runner-panic-example-com", "RunnerPanic")
 	cfg := testOrchestratorConfig(t, parent)
 	_, work := oneDriveWork(t, cfg, slog.New(slog.DiscardHandler))
 	// Without a runner the run panics before its own recover is registered,
@@ -569,8 +569,8 @@ func TestRunOnce_APanicAroundADrivesShortcutsIsThatDrivesReport(t *testing.T) {
 		return
 	}
 
-	withShortcuts := testStandaloneMount(t, "personal:shortcut-setup-panic@example.com", "WithShortcuts")
-	plain := testStandaloneMount(t, "personal:plain-drive@example.com", "Plain")
+	withShortcuts := testStandaloneMount(t, "personal:shortcut-setup-panic-example-com", "WithShortcuts")
+	plain := testStandaloneMount(t, "personal:plain-drive-example-com", "Plain")
 	child := testChildRecord(t, mountID(withShortcuts.CanonicalID.String()), "binding-setup-panic", "Shortcuts/Setup")
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, withShortcuts, plain)

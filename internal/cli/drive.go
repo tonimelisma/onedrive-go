@@ -75,15 +75,15 @@ and the drive inventory as they were; a sync folder it already created stays,
 empty.
 
 For shared drives, you can use:
-- a shared selector (shared:<recipient>:<drive>:<item>)
+- a shared selector (shared:<account>:<drive>:<item>)
 - the original raw share URL for a shared folder
 - a search term matched against shared folder names (case-insensitive substring)
 
 Without arguments, lists available drives that can be added.
 
 Examples:
-  onedrive-go drive add personal:user@example.com
-  onedrive-go drive add sharepoint:user@contoso.com:marketing:Documents
+  onedrive-go drive add personal:4x4liijxfons
+  onedrive-go drive add sharepoint:7qk2vtr5m3zd:marketing:Documents
   onedrive-go drive add https://1drv.ms/f/c/example
   onedrive-go drive add "Shared Folder"`,
 		Annotations: map[string]string{skipConfigAnnotation: skipConfigValue},

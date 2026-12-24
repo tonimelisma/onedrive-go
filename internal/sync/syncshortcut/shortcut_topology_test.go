@@ -50,7 +50,7 @@ func TestShortcutChildWorkSnapshotIncludesExplicitCleanupScope(t *testing.T) {
 	require.Empty(t, publication.RunCommands)
 	require.Len(t, publication.CleanupCommands, 1)
 	cleanup := publication.CleanupCommands[0]
-	assert.Equal(t, "personal:owner@example.com|binding:binding-cleanup", cleanup.ChildMountID)
+	assert.Equal(t, "personal:owner-example-com|binding:binding-cleanup", cleanup.ChildMountID)
 	assert.Equal(t, filepath.Join(parentRoot, "Shortcuts", "Old"), cleanup.LocalRoot)
 	assert.False(t, cleanup.AckRef.IsZero())
 }
@@ -77,7 +77,7 @@ func TestShortcutChildWorkSnapshotIncludesExplicitRunnerScope(t *testing.T) {
 
 	require.Len(t, publication.RunCommands, 1)
 	child := publication.RunCommands[0]
-	assert.Equal(t, "personal:owner@example.com|binding:binding-run", child.ChildMountID)
+	assert.Equal(t, "personal:owner-example-com|binding:binding-run", child.ChildMountID)
 	assert.Equal(t, filepath.Join(parentRoot, "Shortcuts", "Run"), child.Engine.LocalRoot)
 	assert.Equal(t, ShortcutChildRunModeNormal, child.Mode)
 	assert.False(t, child.AckRef.IsZero())
@@ -151,7 +151,7 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 	identity := &ShortcutRootIdentity{Device: 1, Inode: 2}
 	first := NormalizeShortcutChildWorkSnapshot(syncfixture.ShortcutNamespaceTestID, ShortcutChildWorkSnapshot{
 		RunCommands: []ShortcutChildRunCommand{{
-			ChildMountID: "personal:owner@example.com|binding:binding-b",
+			ChildMountID: "personal:owner-example-com|binding:binding-b",
 			DisplayName:  "B",
 			Engine: ShortcutChildEngineSpec{
 				LocalRootIdentity: identity,
@@ -159,13 +159,13 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 			Mode:   ShortcutChildRunModeNormal,
 			AckRef: NewShortcutChildAckRefForTest("binding-b"),
 		}, {
-			ChildMountID: "personal:owner@example.com|binding:binding-a",
+			ChildMountID: "personal:owner-example-com|binding:binding-a",
 			DisplayName:  "A",
 			Mode:         ShortcutChildRunModeFinalDrain,
 			AckRef:       NewShortcutChildAckRefForTest("binding-a"),
 		}},
 		CleanupCommands: []ShortcutChildCleanupCommand{{
-			ChildMountID: "personal:owner@example.com|binding:cleanup-b",
+			ChildMountID: "personal:owner-example-com|binding:cleanup-b",
 			LocalRoot:    filepath.Join("parent", "B"),
 			AckRef:       NewShortcutChildAckRefForTest("cleanup-b"),
 		}},
@@ -174,12 +174,12 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 	second := NormalizeShortcutChildWorkSnapshot(syncfixture.ShortcutNamespaceTestID, ShortcutChildWorkSnapshot{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		RunCommands: []ShortcutChildRunCommand{{
-			ChildMountID: "personal:owner@example.com|binding:binding-a",
+			ChildMountID: "personal:owner-example-com|binding:binding-a",
 			DisplayName:  "A",
 			Mode:         ShortcutChildRunModeFinalDrain,
 			AckRef:       NewShortcutChildAckRefForTest("binding-a"),
 		}, {
-			ChildMountID: "personal:owner@example.com|binding:binding-b",
+			ChildMountID: "personal:owner-example-com|binding:binding-b",
 			DisplayName:  "B",
 			Engine: ShortcutChildEngineSpec{
 				LocalRootIdentity: &ShortcutRootIdentity{Device: 1, Inode: 2},
@@ -188,7 +188,7 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 			AckRef: NewShortcutChildAckRefForTest("binding-b"),
 		}},
 		CleanupCommands: []ShortcutChildCleanupCommand{{
-			ChildMountID: "personal:owner@example.com|binding:cleanup-b",
+			ChildMountID: "personal:owner-example-com|binding:cleanup-b",
 			LocalRoot:    filepath.Join("parent", "B"),
 			AckRef:       NewShortcutChildAckRefForTest("cleanup-b"),
 		}},

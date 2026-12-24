@@ -65,36 +65,36 @@ func constructorErrorCase(name string, call func() (CanonicalID, error)) constru
 
 func sharePointConstructorCases() []constructorCase {
 	return []constructorCase{
-		constructorSuccessCase("valid sharepoint", "sharepoint:alice@contoso.com:marketing:Documents",
+		constructorSuccessCase("valid sharepoint", "sharepoint:alice-contoso-com:marketing:Documents",
 			func() (CanonicalID, error) {
-				return ConstructSharePoint("alice@contoso.com", "marketing", "Documents")
+				return ConstructSharePoint("alice-contoso-com", "marketing", "Documents")
 			}),
-		constructorErrorCase("empty email", func() (CanonicalID, error) {
+		constructorErrorCase("empty account", func() (CanonicalID, error) {
 			return ConstructSharePoint("", "marketing", "Documents")
 		}),
 		constructorErrorCase("empty site", func() (CanonicalID, error) {
-			return ConstructSharePoint("alice@contoso.com", "", "Documents")
+			return ConstructSharePoint("alice-contoso-com", "", "Documents")
 		}),
 		constructorErrorCase("empty library", func() (CanonicalID, error) {
-			return ConstructSharePoint("alice@contoso.com", "marketing", "")
+			return ConstructSharePoint("alice-contoso-com", "marketing", "")
 		}),
 	}
 }
 
 func sharedConstructorCases() []constructorCase {
 	return []constructorCase{
-		constructorSuccessCase("valid shared", "shared:me@outlook.com:b!TG9yZW0:01ABCDEF",
+		constructorSuccessCase("valid shared", "shared:me-outlook-com:b!TG9yZW0:01ABCDEF",
 			func() (CanonicalID, error) {
-				return ConstructShared("me@outlook.com", "b!TG9yZW0", "01ABCDEF")
+				return ConstructShared("me-outlook-com", "b!TG9yZW0", "01ABCDEF")
 			}),
-		constructorErrorCase("empty email", func() (CanonicalID, error) {
+		constructorErrorCase("empty account", func() (CanonicalID, error) {
 			return ConstructShared("", "b!TG9yZW0", "01ABCDEF")
 		}),
 		constructorErrorCase("empty source drive ID", func() (CanonicalID, error) {
-			return ConstructShared("me@outlook.com", "", "01ABCDEF")
+			return ConstructShared("me-outlook-com", "", "01ABCDEF")
 		}),
 		constructorErrorCase("empty source item ID", func() (CanonicalID, error) {
-			return ConstructShared("me@outlook.com", "b!TG9yZW0", "")
+			return ConstructShared("me-outlook-com", "b!TG9yZW0", "")
 		}),
 	}
 }

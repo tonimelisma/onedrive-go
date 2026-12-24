@@ -31,7 +31,7 @@ func newForgetMountFixture(t *testing.T, mounts ...string) *forgetMountFixture {
 
 	setTestDriveHome(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:forget@example.com")
+	cid := driveid.MustCanonicalID("personal:forget-example-com")
 	syncDir := t.TempDir()
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 
@@ -125,7 +125,7 @@ func TestRunDriveForgetMount_RefusesWhatCouldLoseContent(t *testing.T) {
 			name:   "not recorded",
 			folder: "music",
 			yes:    true,
-			want:   "music is not a recorded mount point of personal:forget@example.com (recorded: nas); nothing was changed",
+			want:   "music is not a recorded mount point of personal:forget-example-com (recorded: nas); nothing was changed",
 		},
 		{
 			name:   "missing",
@@ -179,7 +179,7 @@ func TestRunDriveForgetMount_RefusesWhatCouldLoseContent(t *testing.T) {
 
 // Validates: R-6.2.18
 func TestRunDriveForgetMount_RefusesLiveSyncOwner(t *testing.T) {
-	cc := liveSyncOwnerContext(t, "personal:forget@example.com")
+	cc := liveSyncOwnerContext(t, "personal:forget-example-com")
 
 	err := runDriveForgetMountWithInput(t.Context(), cc, bytes.NewBufferString(""), "nas", true)
 	require.Error(t, err)

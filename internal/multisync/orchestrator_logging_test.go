@@ -75,7 +75,7 @@ func assertLogged(t *testing.T, capture *synctest.LogCapture, wants []logWant) {
 func TestRunWatch_LogsRunnersRequestsAndReloads(t *testing.T) {
 	const token = "3fa9c1d2e4b5a6f7" //nolint:gosec // a held-set token, not a credential
 
-	rd := testStandaloneMount(t, "personal:logged-watch@example.com", "Logged")
+	rd := testStandaloneMount(t, "personal:logged-watch-example-com", "Logged")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -154,7 +154,7 @@ func TestRunOnce_LogsEveryDrivesOutcome(t *testing.T) {
 	drives := map[string]StandaloneMountConfig{}
 	mounts := make([]StandaloneMountConfig, 0, 4)
 	for _, name := range []string{"good", "bad", "refused", "paused"} {
-		mount := testStandaloneMount(t, "personal:"+name+"@example.com", name)
+		mount := testStandaloneMount(t, "personal:"+name+"-example-com", name)
 		mount.Paused = name == "paused"
 		mount.SelectionIndex = len(mounts)
 		drives[name] = mount
@@ -237,7 +237,7 @@ func TestWatchRestart_LogsTheBackoff(t *testing.T) {
 func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 	t.Parallel()
 
-	const parent = "personal:parent@example.com"
+	const parent = "personal:parent-example-com"
 	acknowledge := func(
 		context.Context, syncshortcut.ShortcutChildArtifactCleanupAck,
 	) (syncshortcut.ShortcutChildWorkSnapshot, error) {

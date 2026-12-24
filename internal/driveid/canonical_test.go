@@ -12,23 +12,23 @@ func TestNewCanonicalID(t *testing.T) {
 	assertNewCanonicalIDCases(t, []parseCanonicalCase{
 		{
 			name: "personal account",
-			raw:  "personal:user@example.com",
-			want: "personal:user@example.com",
+			raw:  "personal:user-example-com",
+			want: "personal:user-example-com",
 		},
 		{
 			name: "business account",
-			raw:  "business:alice@contoso.com",
-			want: "business:alice@contoso.com",
+			raw:  "business:alice-contoso-com",
+			want: "business:alice-contoso-com",
 		},
 		{
 			name: "sharepoint with site and library",
-			raw:  "sharepoint:alice@contoso.com:marketing:Docs",
-			want: "sharepoint:alice@contoso.com:marketing:Docs",
+			raw:  "sharepoint:alice-contoso-com:marketing:Docs",
+			want: "sharepoint:alice-contoso-com:marketing:Docs",
 		},
 		{
 			name: "sharepoint with only site",
-			raw:  "sharepoint:alice@contoso.com:marketing",
-			want: "sharepoint:alice@contoso.com:marketing",
+			raw:  "sharepoint:alice-contoso-com:marketing",
+			want: "sharepoint:alice-contoso-com:marketing",
 		},
 		{
 			name:    "no colon separator",
@@ -36,13 +36,13 @@ func TestNewCanonicalID(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "empty email",
+			name:    "empty account",
 			raw:     "personal:",
 			wantErr: true,
 		},
 		{
 			name:    "unknown type",
-			raw:     "onprem:user@example.com",
+			raw:     "onprem:user-example-com",
 			wantErr: true,
 		},
 		{
@@ -58,14 +58,14 @@ func TestNewCanonicalID_RendersEveryAcceptedStringUnchanged(t *testing.T) {
 	t.Parallel()
 
 	accepted := []string{
-		"personal:user@example.com",
-		"business:alice@contoso.com",
-		"sharepoint:alice@contoso.com",
-		"sharepoint:alice@contoso.com:marketing",
-		"sharepoint:alice@contoso.com:marketing:Docs",
-		"sharepoint:alice@contoso.com:marketing:Docs:Archive",
-		"shared:alice@contoso.com:b!drive:item-1",
-		"shared:alice@contoso.com:b!drive:item:with:colons",
+		"personal:user-example-com",
+		"business:alice-contoso-com",
+		"sharepoint:alice-contoso-com",
+		"sharepoint:alice-contoso-com:marketing",
+		"sharepoint:alice-contoso-com:marketing:Docs",
+		"sharepoint:alice-contoso-com:marketing:Docs:Archive",
+		"shared:alice-contoso-com:b!drive:item-1",
+		"shared:alice-contoso-com:b!drive:item:with:colons",
 	}
 	for _, raw := range accepted {
 		cid, err := NewCanonicalID(raw)
@@ -73,7 +73,7 @@ func TestNewCanonicalID_RendersEveryAcceptedStringUnchanged(t *testing.T) {
 		assert.Equal(t, raw, cid.String(), "parse then render is the identity")
 	}
 
-	// Every placement of colons after a SharePoint address: whatever the
+	// Every placement of colons after a SharePoint account: whatever the
 	// parse accepts renders back to the same string.
 	const parts = 3
 	pieces := []string{"", "s", "d"}
@@ -88,7 +88,7 @@ func TestNewCanonicalID_RendersEveryAcceptedStringUnchanged(t *testing.T) {
 			build(prefix+":"+piece, left-1)
 		}
 	}
-	build("sharepoint:a@example.com", parts)
+	build("sharepoint:a-example-com", parts)
 	for _, raw := range spellings {
 		cid, err := NewCanonicalID(raw)
 		if err != nil {
@@ -103,10 +103,10 @@ func TestNewCanonicalID_RefusesAnEmptySharePointPart(t *testing.T) {
 	t.Parallel()
 
 	for _, raw := range []string{
-		"sharepoint:a@example.com:",
-		"sharepoint:a@example.com::Docs",
-		"sharepoint:a@example.com:site:",
-		"sharepoint:a@example.com::",
+		"sharepoint:a-example-com:",
+		"sharepoint:a-example-com::Docs",
+		"sharepoint:a-example-com:site:",
+		"sharepoint:a-example-com::",
 	} {
 		_, err := NewCanonicalID(raw)
 		require.Error(t, err, raw)
@@ -115,19 +115,19 @@ func TestNewCanonicalID_RefusesAnEmptySharePointPart(t *testing.T) {
 }
 
 func TestNewCanonicalID_ParseOnceFields(t *testing.T) {
-	cid, err := NewCanonicalID("sharepoint:alice@contoso.com:marketing:Docs")
+	cid, err := NewCanonicalID("sharepoint:alice-contoso-com:marketing:Docs")
 	require.NoError(t, err)
 
 	assert.Equal(t, "sharepoint", cid.driveType)
-	assert.Equal(t, "alice@contoso.com", cid.email)
+	assert.Equal(t, "alice-contoso-com", cid.accountID)
 	assert.Equal(t, "marketing", cid.site)
 	assert.Equal(t, "Docs", cid.library)
 }
 
 func TestMustCanonicalID(t *testing.T) {
 	t.Run("valid input", func(t *testing.T) {
-		cid := MustCanonicalID("personal:user@example.com")
-		assert.Equal(t, "personal:user@example.com", cid.String())
+		cid := MustCanonicalID("personal:user-example-com")
+		assert.Equal(t, "personal:user-example-com", cid.String())
 	})
 
 	t.Run("invalid input panics", func(t *testing.T) {
@@ -142,51 +142,51 @@ func TestConstruct(t *testing.T) {
 	tests := []struct {
 		name      string
 		driveType string
-		email     string
+		accountID string
 		want      string
 		wantErr   bool
 	}{
 		{
 			name:      "personal",
 			driveType: "personal",
-			email:     "user@example.com",
-			want:      "personal:user@example.com",
+			accountID: "user-example-com",
+			want:      "personal:user-example-com",
 		},
 		{
 			name:      "business",
 			driveType: "business",
-			email:     "alice@contoso.com",
-			want:      "business:alice@contoso.com",
+			accountID: "alice-contoso-com",
+			want:      "business:alice-contoso-com",
 		},
 		{
 			name:      "unknown type",
 			driveType: "onprem",
-			email:     "user@example.com",
+			accountID: "user-example-com",
 			wantErr:   true,
 		},
 		{
-			name:      "empty email",
+			name:      "empty account",
 			driveType: "personal",
-			email:     "",
+			accountID: "",
 			wantErr:   true,
 		},
 		{
 			name:      "sharepoint rejected with helpful message",
 			driveType: "sharepoint",
-			email:     "alice@contoso.com",
+			accountID: "alice-contoso-com",
 			wantErr:   true,
 		},
 		{
 			name:      "shared rejected with helpful message",
 			driveType: "shared",
-			email:     "bob@example.com",
+			accountID: "bob-example-com",
 			wantErr:   true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cid, err := Construct(tt.driveType, tt.email)
+			cid, err := Construct(tt.driveType, tt.accountID)
 			if tt.wantErr {
 				require.Error(t, err)
 				return
@@ -210,9 +210,9 @@ func TestCanonicalID_DriveType(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"personal", MustCanonicalID("personal:user@example.com"), "personal"},
-		{"business", MustCanonicalID("business:alice@contoso.com"), "business"},
-		{"sharepoint", MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"), "sharepoint"},
+		{"personal", MustCanonicalID("personal:user-example-com"), "personal"},
+		{"business", MustCanonicalID("business:alice-contoso-com"), "business"},
+		{"sharepoint", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "sharepoint"},
 		{"zero value", CanonicalID{}, ""},
 	}
 
@@ -223,25 +223,25 @@ func TestCanonicalID_DriveType(t *testing.T) {
 	}
 }
 
-func TestCanonicalID_Email(t *testing.T) {
+func TestCanonicalID_AccountID(t *testing.T) {
 	tests := []struct {
 		name string
 		cid  CanonicalID
 		want string
 	}{
-		{"personal", MustCanonicalID("personal:user@example.com"), "user@example.com"},
-		{"business", MustCanonicalID("business:alice@contoso.com"), "alice@contoso.com"},
+		{"personal", MustCanonicalID("personal:user-example-com"), "user-example-com"},
+		{"business", MustCanonicalID("business:alice-contoso-com"), "alice-contoso-com"},
 		{
-			"sharepoint extracts email cleanly",
-			MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"),
-			"alice@contoso.com",
+			"sharepoint extracts the account ID cleanly",
+			MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"),
+			"alice-contoso-com",
 		},
 		{"zero value", CanonicalID{}, ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, tt.cid.Email())
+			assert.Equal(t, tt.want, tt.cid.AccountID())
 		})
 	}
 }
@@ -252,9 +252,9 @@ func TestCanonicalID_IsSharePoint(t *testing.T) {
 		cid  CanonicalID
 		want bool
 	}{
-		{"personal is not sharepoint", MustCanonicalID("personal:user@example.com"), false},
-		{"business is not sharepoint", MustCanonicalID("business:alice@contoso.com"), false},
-		{"sharepoint", MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"), true},
+		{"personal is not sharepoint", MustCanonicalID("personal:user-example-com"), false},
+		{"business is not sharepoint", MustCanonicalID("business:alice-contoso-com"), false},
+		{"sharepoint", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), true},
 	}
 
 	for _, tt := range tests {
@@ -266,14 +266,14 @@ func TestCanonicalID_IsSharePoint(t *testing.T) {
 
 func TestCanonicalID_IsZero(t *testing.T) {
 	assert.True(t, CanonicalID{}.IsZero())
-	assert.False(t, MustCanonicalID("personal:user@example.com").IsZero())
+	assert.False(t, MustCanonicalID("personal:user-example-com").IsZero())
 }
 
 func TestCanonicalID_MarshalText(t *testing.T) {
-	cid := MustCanonicalID("personal:user@example.com")
+	cid := MustCanonicalID("personal:user-example-com")
 	data, err := cid.MarshalText()
 	require.NoError(t, err)
-	assert.Equal(t, "personal:user@example.com", string(data))
+	assert.Equal(t, "personal:user-example-com", string(data))
 }
 
 func TestCanonicalID_MarshalText_Zero(t *testing.T) {
@@ -285,61 +285,14 @@ func TestCanonicalID_MarshalText_Zero(t *testing.T) {
 
 func TestCanonicalID_UnmarshalText(t *testing.T) {
 	var cid CanonicalID
-	err := cid.UnmarshalText([]byte("business:alice@contoso.com"))
+	err := cid.UnmarshalText([]byte("business:alice-contoso-com"))
 	require.NoError(t, err)
-	assert.Equal(t, "business:alice@contoso.com", cid.String())
+	assert.Equal(t, "business:alice-contoso-com", cid.String())
 }
 
 func TestCanonicalID_UnmarshalText_Invalid(t *testing.T) {
 	var cid CanonicalID
 	err := cid.UnmarshalText([]byte("invalid"))
-	require.Error(t, err)
-}
-
-func TestCanonicalID_WithEmail(t *testing.T) {
-	tests := []struct {
-		name  string
-		raw   string
-		email string
-		want  string
-	}{
-		{
-			name:  "personal",
-			raw:   "personal:user@example.com",
-			email: "renamed@example.com",
-			want:  "personal:renamed@example.com",
-		},
-		{
-			name:  "business",
-			raw:   "business:user@example.com",
-			email: "renamed@example.com",
-			want:  "business:renamed@example.com",
-		},
-		{
-			name:  "sharepoint",
-			raw:   "sharepoint:user@example.com:marketing:Docs",
-			email: "renamed@example.com",
-			want:  "sharepoint:renamed@example.com:marketing:Docs",
-		},
-		{
-			name:  "shared",
-			raw:   "shared:user@example.com:drive123:item456",
-			email: "renamed@example.com",
-			want:  "shared:renamed@example.com:drive123:item456",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := MustCanonicalID(tt.raw).WithEmail(tt.email)
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got.String())
-		})
-	}
-}
-
-func TestCanonicalID_WithEmail_ZeroValue(t *testing.T) {
-	_, err := (CanonicalID{}).WithEmail("renamed@example.com")
 	require.Error(t, err)
 }
 
@@ -349,10 +302,10 @@ func TestCanonicalID_Site(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"personal returns empty", MustCanonicalID("personal:user@example.com"), ""},
-		{"business returns empty", MustCanonicalID("business:alice@contoso.com"), ""},
-		{"sharepoint returns site", MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"), "marketing"},
-		{"sharepoint without site returns empty", MustCanonicalID("sharepoint:alice@contoso.com"), ""},
+		{"personal returns empty", MustCanonicalID("personal:user-example-com"), ""},
+		{"business returns empty", MustCanonicalID("business:alice-contoso-com"), ""},
+		{"sharepoint returns site", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "marketing"},
+		{"sharepoint without site returns empty", MustCanonicalID("sharepoint:alice-contoso-com"), ""},
 		{"zero value returns empty", CanonicalID{}, ""},
 	}
 
@@ -369,11 +322,11 @@ func TestCanonicalID_Library(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"personal returns empty", MustCanonicalID("personal:user@example.com"), ""},
-		{"business returns empty", MustCanonicalID("business:alice@contoso.com"), ""},
-		{"sharepoint returns library", MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"), "Docs"},
-		{"sharepoint without site returns empty", MustCanonicalID("sharepoint:alice@contoso.com"), ""},
-		{"sharepoint multi-word library", MustCanonicalID("sharepoint:alice@contoso.com:hr:Shared Documents"), "Shared Documents"},
+		{"personal returns empty", MustCanonicalID("personal:user-example-com"), ""},
+		{"business returns empty", MustCanonicalID("business:alice-contoso-com"), ""},
+		{"sharepoint returns library", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "Docs"},
+		{"sharepoint without site returns empty", MustCanonicalID("sharepoint:alice-contoso-com"), ""},
+		{"sharepoint multi-word library", MustCanonicalID("sharepoint:alice-contoso-com:hr:Shared Documents"), "Shared Documents"},
 		{"zero value returns empty", CanonicalID{}, ""},
 	}
 
@@ -390,11 +343,11 @@ func TestCanonicalID_TextRoundTrip(t *testing.T) {
 		name string
 		raw  string
 	}{
-		{"personal", "personal:user@example.com"},
-		{"business", "business:alice@contoso.com"},
-		{"sharepoint", "sharepoint:alice@contoso.com:marketing:Docs"},
-		{"sharepoint multi-word library", "sharepoint:alice@contoso.com:hr:Shared Documents"},
-		{"shared", "shared:bob@example.com:d!abc123:item456"},
+		{"personal", "personal:user-example-com"},
+		{"business", "business:alice-contoso-com"},
+		{"sharepoint", "sharepoint:alice-contoso-com:marketing:Docs"},
+		{"sharepoint multi-word library", "sharepoint:alice-contoso-com:hr:Shared Documents"},
+		{"shared", "shared:bob-example-com:d!abc123:item456"},
 	}
 
 	for _, tt := range tests {
@@ -409,7 +362,7 @@ func TestCanonicalID_TextRoundTrip(t *testing.T) {
 
 			assert.Equal(t, original.String(), restored.String())
 			assert.Equal(t, original.DriveType(), restored.DriveType())
-			assert.Equal(t, original.Email(), restored.Email())
+			assert.Equal(t, original.AccountID(), restored.AccountID())
 			assert.Equal(t, original.Site(), restored.Site())
 			assert.Equal(t, original.Library(), restored.Library())
 		})

@@ -69,7 +69,7 @@ func TestBidirectionalScenarioPreparesAndRemovesItsRemoteFixture(t *testing.T) {
 // failure that says why, and cleanup removes only the local work root.
 func TestBidirectionalScenarioOffTheAllowlistTouchesNothingRemote(t *testing.T) {
 	state, _ := newScriptedBidirectionalSampleState(t)
-	t.Setenv("ONEDRIVE_ALLOWED_TEST_ACCOUNTS", "personal:someone-else@example.com")
+	t.Setenv("ONEDRIVE_ALLOWED_TEST_ACCOUNTS", "personal:someone-else-example-com")
 
 	commands := 0
 	subject := preparedBenchSubject{

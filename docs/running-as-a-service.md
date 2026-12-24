@@ -82,8 +82,8 @@ journalctl --user -u onedrive-go -f               # follow the log
 journalctl --user -u onedrive-go -p warning       # warnings and errors only
 systemctl --user reload onedrive-go               # apply config edits now
 onedrive-go status                                # drives, issues, what needs you
-onedrive-go pause --drive personal:user@example.com 2h   # pause one drive for 2 hours
-onedrive-go resume --drive personal:user@example.com
+onedrive-go pause --drive user@example.com 2h   # pause one drive for 2 hours
+onedrive-go resume --drive user@example.com
 ```
 
 The service also keeps its own [log files](configuration.md#global-settings),

@@ -23,7 +23,7 @@ import (
 func TestReportKeptFinalDrains_NoticesOnceUntilReasonChanges(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:kept-drain@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:kept-drain-example-com", "Parent")
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-kept", "Shortcuts/Docs")
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 	decisions, err := buildRuntimeWork([]StandaloneMountConfig{parent}, testParentSnapshots(&parent, child), t.TempDir())
@@ -81,7 +81,7 @@ func TestReportKeptFinalDrains_NoticesOnceUntilReasonChanges(t *testing.T) {
 func TestFinalizeFinalDrains_AFinishedFolderDoesNotHideAKeptOne(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parent := testStandaloneMount(t, "personal:kept-drain@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:kept-drain-example-com", "Parent")
 	parentID := mountID(parent.CanonicalID.String())
 	done := testChildRecord(t, parentID, "binding-done", "Shortcuts/Done")
 	done.Mode = syncshortcut.ShortcutChildRunModeFinalDrain

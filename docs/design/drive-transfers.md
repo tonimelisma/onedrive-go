@@ -437,7 +437,7 @@ same mount-owned identity from `mountSpec`:
 - token owner canonical ID
 - mounted remote drive ID
 - mounted remote root item ID
-- account email for auth-proof attribution
+- account address, the label a message names the account by
 
 That keeps auth ownership aligned with runtime mounts, including managed child
 projections, instead of carrying `ResolvedDrive` through transfer/runtime
@@ -905,7 +905,7 @@ user typed, whatever the cause (`TestDownloadOneFile_AFailureThatIsNotLocalNames
 parent folder, so a single `get` of a shared file, a `get` of a shared folder
 and a `put` to a shared file that OneDrive does not find suggest no folder to
 list: the sentence gives the `ls` hint only for a path that does not start
-with `sharedref.Prefix` (`TestRunGet_ASharedFileNotFoundSuggestsNoFolderToList`,
+with `shared:` (`TestRunGet_ASharedFileNotFoundSuggestsNoFolderToList`,
 `TestSharedPutAndFolderGet_NotFoundSuggestsNoFolderToList`).
 A tree event names its file or
 folder by `LocalPath`, and its error names no local path of its own. A line

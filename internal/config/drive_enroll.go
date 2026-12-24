@@ -20,9 +20,6 @@ type AddDriveRequest struct {
 	ConfigPath string
 	DataDir    string
 	Drive      driveid.CanonicalID
-	// Owner is the signed-in account a shared drive is shared with. It is
-	// zero for every other drive, whose owner follows from its canonical ID.
-	Owner driveid.CanonicalID
 	// DisplayName names a shared drive whose section has no display_name
 	// yet. The caller resolves it (a network lookup) before the transaction;
 	// "" means the default name. Other drives ignore it.
@@ -117,21 +114,7 @@ func (req *AddDriveRequest) validate() error {
 		return errors.New("no data directory")
 	case req.MakeSyncDir == nil:
 		return errors.New("no way to create the sync directory")
-	case req.Drive.IsShared():
-		if req.Owner.IsZero() {
-			return errors.New("a shared drive needs the account it is shared with")
-		}
-		if req.Login != nil {
-			return errors.New("login enrolls an account's primary drive, not a shared drive")
-		}
-	case !req.Owner.IsZero():
-		return errors.New("only a shared drive names its owner; this drive's owner follows from its ID")
-	case accountCIDForDrive(req.Drive).IsZero():
-		// Personal and business drives own themselves and a SharePoint
-		// library belongs to the business account of its email; an ID that
-		// yields neither has no account to record as its owner.
-		return fmt.Errorf("drive %s: its ID names no account that could own it", req.Drive)
-	case req.Login != nil && !accountCIDForDrive(req.Drive).Equal(req.Drive):
+	case req.Login != nil && !req.Drive.IsPersonal() && !req.Drive.IsBusiness():
 		return errors.New("login enrolls an account's primary drive")
 	}
 
@@ -242,18 +225,22 @@ func readEnrollmentSnapshot(req *AddDriveRequest, io configIO) (enrollmentSnapsh
 // directory, say) fails here, before anything is written.
 func planEnrollment(req *AddDriveRequest, snapshot *enrollmentSnapshot, io configIO, now time.Time) (enrollmentPlan, error) {
 	section, sectionExists := snapshot.config.Drives[req.Drive]
-	plan := enrollmentPlan{
-		sectionExists: sectionExists,
-		displayName:   enrolledDisplayName(req, &section),
+	catalogAfter := cloneCatalog(snapshot.catalog)
+	applyEnrollmentToCatalog(catalogAfter, req, now)
+	if catalogAfter.OwnerOf(req.Drive).IsZero() {
+		return enrollmentPlan{}, fmt.Errorf("account %s is not signed in; run 'onedrive-go login' first", req.Drive.AccountID())
 	}
 
-	catalogAfter := cloneCatalog(snapshot.catalog)
+	plan := enrollmentPlan{
+		sectionExists: sectionExists,
+		displayName:   enrolledDisplayName(req, &section, catalogAfter),
+	}
+
 	plan.recordLacked = catalogLacksRecords(snapshot.catalog, req)
 	if req.Login != nil {
 		account, found := snapshot.catalog.AccountByCanonicalID(req.Drive)
 		plan.endsSignInRequirement = found && account.AuthRequirementReason != ""
 	}
-	applyEnrollmentToCatalog(catalogAfter, req, plan.displayName, now)
 
 	plan.syncDir = section.SyncDir
 	if plan.syncDir == "" {
@@ -268,7 +255,8 @@ func planEnrollment(req *AddDriveRequest, snapshot *enrollmentSnapshot, io confi
 	}
 
 	var err error
-	plan.newConfig, plan.sectionLacked, err = plannedConfigText(req, snapshot, sectionExists, &section, plan.syncDir, plan.displayName)
+	plan.newConfig, plan.sectionLacked, err = plannedConfigText(
+		req, snapshot, sectionExists, &section, plan.syncDir, plan.displayName, catalogAfter.AccountEmail(req.Drive))
 	if err != nil {
 		return enrollmentPlan{}, err
 	}
@@ -289,14 +277,14 @@ func planEnrollment(req *AddDriveRequest, snapshot *enrollmentSnapshot, io confi
 // enrolledDisplayName is the name the drive goes by after enrollment: the
 // section's own display_name, else (shared drives) the name the caller
 // resolved, else the default.
-func enrolledDisplayName(req *AddDriveRequest, section *Drive) string {
+func enrolledDisplayName(req *AddDriveRequest, section *Drive, catalog *Catalog) string {
 	switch {
 	case section.DisplayName != "":
 		return section.DisplayName
 	case req.Drive.IsShared() && req.DisplayName != "":
 		return req.DisplayName
 	default:
-		return DefaultDisplayName(req.Drive)
+		return DefaultDisplayName(req.Drive, catalog.AccountLabel(req.Drive))
 	}
 }
 
@@ -315,21 +303,20 @@ func catalogLacksRecords(catalog *Catalog, req *AddDriveRequest) bool {
 	return false
 }
 
-func applyEnrollmentToCatalog(catalog *Catalog, req *AddDriveRequest, displayName string, now time.Time) {
-	switch {
-	case req.Login != nil:
+func applyEnrollmentToCatalog(catalog *Catalog, req *AddDriveRequest, now time.Time) {
+	if req.Login != nil {
 		catalog.recordLogin(req.Drive, req.Login, now)
-	case req.Drive.IsShared():
-		catalog.registerSharedDrive(req.Drive, req.Owner, displayName)
-	default:
-		catalog.registerOwnedDrive(req.Drive, accountCIDForDrive(req.Drive))
+		return
 	}
+
+	catalog.registerDrive(req.Drive)
 }
 
 // plannedConfigText is the config text after this enrollment, or nil when the
-// section is already complete. A new section carries sync_dir, and a shared
-// drive's display_name, in one append; an existing section gets only the
-// keys it lacks, and the second result says it lacked any.
+// section is already complete. A new section carries the account's address as
+// its comment, sync_dir, and a shared drive's display_name, in one append; an
+// existing section gets only the keys it lacks, and the second result says it
+// lacked any.
 func plannedConfigText(
 	req *AddDriveRequest,
 	snapshot *enrollmentSnapshot,
@@ -337,6 +324,7 @@ func plannedConfigText(
 	section *Drive,
 	syncDir string,
 	displayName string,
+	accountEmail string,
 ) ([]byte, bool, error) {
 	writeSyncDir := !sectionExists || section.SyncDir == ""
 	writeDisplayName := req.Drive.IsShared() && (!sectionExists || section.DisplayName == "")
@@ -358,7 +346,7 @@ func plannedConfigText(
 	}
 
 	if !sectionExists {
-		text, err := withDriveSectionAppended(snapshot.configData, snapshot.configExists, req.Drive, keys)
+		text, err := withDriveSectionAppended(snapshot.configData, snapshot.configExists, req.Drive, accountEmail, keys)
 		return text, false, err
 	}
 	if len(keys) == 0 {

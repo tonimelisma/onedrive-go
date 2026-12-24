@@ -15,7 +15,7 @@ import (
 func TestResolveDrive_LogsTheSettingsItResolvedAndNoSharingLink(t *testing.T) {
 	setTestDataDir(t)
 	path := writeTestConfig(t, `
-["personal:user@example.com"]
+["personal:user-example-com"]
 sync_dir = "/sync"
 ignore_dotfiles = true
 included_dirs = ["Documents"]
@@ -27,7 +27,7 @@ included_dirs = ["Documents"]
 
 	settings := capture.With("drive settings resolved")
 	require.Len(t, settings, 1)
-	assert.Equal(t, "personal:user@example.com", settings[0].Attrs["canonical_id"])
+	assert.Equal(t, "personal:user-example-com", settings[0].Attrs["canonical_id"])
 	assert.Equal(t, "/sync", settings[0].Attrs["sync_dir"])
 	assert.Equal(t, "false", settings[0].Attrs["paused"])
 	assert.Equal(t, "true", settings[0].Attrs["ignore_dotfiles"])
@@ -53,36 +53,6 @@ included_dirs = ["Documents"]
 			}
 		}
 	}
-}
-
-// The log says what an account email change set out to rename, and each step
-// it reached, so a change cut short can be told from one that never began.
-//
-// Validates: R-6.6.42
-func TestReconcileAccountEmail_LogsThePlanEachStepAndTheEnd(t *testing.T) {
-	setTestDataDir(t)
-	fixture := seedEmailReconcileFixture(t)
-
-	var moved []StateDBMove
-	capture, logger := synctest.NewLogCapture()
-	_, err := ReconcileAccountEmail(t.Context(), fixture.configPath, fixture.newBusiness,
-		emailReconcileTestUser123, emailChangeTestNewEmail, stateDBMoverForTest(t, &moved), logger)
-	require.NoError(t, err)
-
-	started := capture.With("account email change started")
-	require.Len(t, started, 1)
-	assert.Equal(t, "3", started[0].Attrs["state_dbs"])
-	assert.Equal(t, fixture.configPath, started[0].Attrs["config_path"])
-
-	var steps []string
-	for _, record := range capture.With("account email change step done") {
-		steps = append(steps, record.Attrs["step"])
-	}
-	assert.Equal(t, []string{
-		emailChangeStepRecorded.String(), emailChangeStepStateDBs.String(), emailChangeStepTokens.String(),
-		emailChangeStepConfigSections.String(), emailChangeStepCatalog.String(),
-	}, steps)
-	assert.Len(t, capture.With("account email change finished"), 1)
 }
 
 // Validates: R-6.6.42

@@ -28,7 +28,7 @@ import (
 //
 // Validates: R-2.4.24
 func TestShortcutCleanupRemovesTheEmptyFileOfAnUnfinishedUpload(t *testing.T) {
-	const parent = "personal:user@example.com"
+	const parent = "personal:user-example-com"
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	down := true
 	var requests, deleted []string

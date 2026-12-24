@@ -55,6 +55,7 @@ type driveListEntry struct {
 func buildConfiguredDriveEntries(
 	ctx context.Context,
 	cfg *config.Config,
+	stored *config.Catalog,
 	syncQ syncStateQuerier,
 	logger *slog.Logger,
 ) []driveListEntry {
@@ -71,7 +72,7 @@ func buildConfiguredDriveEntries(
 		// Use explicit display_name from config, falling back to auto-derived.
 		displayName := d.DisplayName
 		if displayName == "" {
-			displayName = config.DefaultDisplayName(id)
+			displayName = config.DefaultDisplayName(id, stored.AccountLabel(id))
 		}
 
 		entries = append(entries, driveListEntry{
@@ -207,7 +208,7 @@ func discoverDrivesForAccount(
 	var gaps sharePointGaps
 	if tokenCID.DriveType() == driveid.DriveTypeBusiness {
 		var spEntries []driveListEntry
-		spEntries, gaps = discoverSharePointDrives(ctx, client, cfg, tokenCID.Email(), spSiteLimit, logger)
+		spEntries, gaps = discoverSharePointDrives(ctx, client, cfg, account, spSiteLimit, logger)
 		entries = append(entries, spEntries...)
 	}
 
@@ -235,16 +236,16 @@ func discoverAccessibleDrives(
 			return nil, []accountAuthRequirement{tokenAuthRequirement(account, err)}, nil
 		}
 		logger.Warn("degrading drive-list live discovery after /me/drives failure",
-			degradedDiscoveryLogAttrs(tokenCID.Email(), graphMeDrivesEndpoint, err)...,
+			degradedDiscoveryLogAttrs(tokenCID.String(), graphMeDrivesEndpoint, err)...,
 		)
 
-		entries := appendPrimaryDriveFallbackEntry(ctx, nil, client, cfg, tokenCID.Email(), logger)
+		entries := appendPrimaryDriveFallbackEntry(ctx, nil, client, cfg, tokenCID, logger)
 		return entries, nil, []accountDegradedNotice{degradedNotice(account, driveCatalogUnavailableReason)}
 	}
 
 	var entries []driveListEntry
 	for _, d := range drives {
-		entries = appendAvailableCatalogDrive(entries, cfg, tokenCID.Email(), d, logger)
+		entries = appendAvailableCatalogDrive(entries, cfg, tokenCID, d, logger)
 	}
 
 	return entries, nil, nil
@@ -256,14 +257,14 @@ func discoverAccessibleDrives(
 func appendAvailableCatalogDrive(
 	entries []driveListEntry,
 	cfg *config.Config,
-	email string,
+	account driveid.CanonicalID,
 	drive graph.Drive,
 	logger *slog.Logger,
 ) []driveListEntry {
-	cid, cidErr := driveid.Construct(drive.DriveType, email)
+	cid, cidErr := driveid.Construct(drive.DriveType, account.AccountID())
 	if cidErr != nil {
 		logger.Debug("skipping drive with no account drive ID",
-			"account", email, "drive_type", drive.DriveType, "error", cidErr)
+			"account", account.String(), "drive_type", drive.DriveType, "error", cidErr)
 
 		return entries
 	}
@@ -286,19 +287,19 @@ func appendPrimaryDriveFallbackEntry(
 	entries []driveListEntry,
 	client accessibleDriveCatalogClient,
 	cfg *config.Config,
-	email string,
+	account driveid.CanonicalID,
 	logger *slog.Logger,
 ) []driveListEntry {
 	primary, err := client.PrimaryDrive(ctx)
 	if err != nil {
 		logger.Warn("primary drive fallback unavailable during drive-list degradation",
-			"account", email,
+			"account", account.String(),
 			"error", err,
 		)
 		return entries
 	}
 
-	return appendAvailableCatalogDrive(entries, cfg, email, *primary, logger)
+	return appendAvailableCatalogDrive(entries, cfg, account, *primary, logger)
 }
 
 // tokenAuthRequirement is the sign-in requirement of an account whose token
@@ -441,7 +442,7 @@ func discoverSharePointDrives(
 	ctx context.Context,
 	client *graph.Client,
 	cfg *config.Config,
-	email string,
+	account *accountView,
 	spSiteLimit int,
 	logger *slog.Logger,
 ) ([]driveListEntry, sharePointGaps) {
@@ -454,15 +455,15 @@ func discoverSharePointDrives(
 		// text carries the request id and the answer's body, which only a
 		// debug log is for.
 		reason := sharePointGapReason(err)
-		logger.Warn("SharePoint site search failed", "account", email, "reason", reason)
-		logger.Debug("SharePoint site search failed", "account", email, "error", err)
+		logger.Warn("SharePoint site search failed", "account", account.AccountCanonicalID.String(), "reason", reason)
+		logger.Debug("SharePoint site search failed", "account", account.AccountCanonicalID.String(), "error", err)
 
-		return nil, sharePointGaps{FailedSiteSearches: []failedSiteSearch{{Account: email, Reason: reason}}}
+		return nil, sharePointGaps{FailedSiteSearches: []failedSiteSearch{{Account: account.Email, Reason: reason}}}
 	}
 
-	libraries, unlisted, err := listSiteLibraries(ctx, client, email, sites, logger)
+	libraries, unlisted, err := listSiteLibraries(ctx, client, account, sites, logger)
 	if err != nil {
-		logger.Debug("SharePoint listing stopped", "account", email, "error", err)
+		logger.Debug("SharePoint listing stopped", "account", account.AccountCanonicalID.String(), "error", err)
 	}
 
 	entries := make([]driveListEntry, 0, len(libraries))
@@ -493,14 +494,14 @@ type siteLibrary struct {
 	name string
 }
 
-// listSiteLibraries lists the document libraries of sites for the account at
-// email. A site whose libraries could not be listed is returned as unlisted,
+// listSiteLibraries lists the document libraries of sites for account. A
+// site whose libraries could not be listed is returned as unlisted,
 // and the others are still listed. Only a stop is an error: it ends the
 // listing, with what was found until then.
 func listSiteLibraries(
 	ctx context.Context,
 	client *graph.Client,
-	email string,
+	account *accountView,
 	sites []graph.Site,
 	logger *slog.Logger,
 ) (libraries []siteLibrary, unlisted []unlistedSite, err error) {
@@ -509,15 +510,15 @@ func listSiteLibraries(
 		if driveErr != nil {
 			logger.Debug("failed to list drives for site", "site", site.Name, "error", driveErr)
 			if ctx.Err() != nil {
-				return libraries, unlisted, fmt.Errorf("listing SharePoint libraries for %s: %w", email, driveErr)
+				return libraries, unlisted, fmt.Errorf("listing SharePoint libraries for %s: %w", account.Email, driveErr)
 			}
-			unlisted = append(unlisted, newUnlistedSite(email, site, driveErr))
+			unlisted = append(unlisted, newUnlistedSite(account.Email, site, driveErr))
 
 			continue
 		}
 
 		for _, d := range siteDrives {
-			cid, cidErr := driveid.ConstructSharePoint(email, site.Name, d.Name)
+			cid, cidErr := driveid.ConstructSharePoint(account.AccountCanonicalID.AccountID(), site.Name, d.Name)
 			if cidErr != nil {
 				logger.Debug("skipping SharePoint drive with invalid ID",
 					"site", site.Name, "library", d.Name, "error", cidErr)
@@ -618,7 +619,11 @@ func resolveExactDriveSelector(cfg *config.Config, selector string) (driveid.Can
 		return cid, inConfig, nil
 	}
 
-	named, found, err := config.MatchDisplayName(cfg, selector)
+	stored, err := config.LoadCatalog()
+	if err != nil {
+		return driveid.CanonicalID{}, false, fmt.Errorf("loading catalog: %w", err)
+	}
+	named, found, err := config.MatchDisplayName(cfg, stored, selector)
 	if err != nil || found {
 		//nolint:wrapcheck // The refusal names the selector and every drive it matches.
 		return named, found, err

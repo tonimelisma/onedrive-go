@@ -33,7 +33,8 @@ func decodeDriveSections(data []byte, cfg *Config) []error {
 
 		canonicalID, err := driveid.NewCanonicalID(key)
 		if err != nil {
-			problems = append(problems, fmt.Errorf("drive section [%q]: invalid canonical ID: %w", key, err))
+			problems = append(problems, fmt.Errorf("drive section [%q]: %w; "+
+				"a section is named by its drive's ID, which 'onedrive-go drive list' shows", key, err))
 			continue
 		}
 		if md.Type(key) != "Hash" {

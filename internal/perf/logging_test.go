@@ -204,7 +204,7 @@ func TestSession_PeriodicUpdatesEndWithTheCommandContext(t *testing.T) {
 func TestRuntimeCapture_DefaultManifestOmitsDriveSnapshots(t *testing.T) {
 	runtime := NewRuntime(nil)
 	runtime.Collector().RecordHTTPRequest(200, time.Millisecond, nil)
-	runtime.RegisterMount("personal:alice@example.com").RecordTransfer(TransferKindUpload, 1, time.Millisecond)
+	runtime.RegisterMount("personal:alice-example-com").RecordTransfer(TransferKindUpload, 1, time.Millisecond)
 	outputDir := filepath.Join(t.TempDir(), "bundle")
 
 	result, err := runtime.Capture(t.Context(), CaptureOptions{
@@ -259,7 +259,7 @@ func TestRuntimeCapture_ManifestCountsWhatHappenedDuringTheCapture(t *testing.T)
 func TestRuntimeCapture_FullDetailManifestIncludesDriveSnapshots(t *testing.T) {
 	runtime := NewRuntime(nil)
 	runtime.Collector().RecordDBTransaction(time.Millisecond)
-	runtime.RegisterMount("personal:bob@example.com").RecordTransfer(TransferKindDownload, 2, time.Millisecond)
+	runtime.RegisterMount("personal:bob-example-com").RecordTransfer(TransferKindDownload, 2, time.Millisecond)
 	outputDir := filepath.Join(t.TempDir(), "bundle")
 
 	result, err := runtime.Capture(t.Context(), CaptureOptions{
@@ -274,9 +274,9 @@ func TestRuntimeCapture_FullDetailManifestIncludesDriveSnapshots(t *testing.T) {
 
 	manifest := readCaptureManifest(t, result.ManifestPath)
 	require.NotNil(t, manifest.DriveSnapshots)
-	require.Contains(t, manifest.DriveSnapshots, "personal:bob@example.com")
-	assert.Equal(t, 1, manifest.DriveSnapshots["personal:bob@example.com"].DownloadCount)
-	assert.Equal(t, int64(2), manifest.DriveSnapshots["personal:bob@example.com"].DownloadBytes)
+	require.Contains(t, manifest.DriveSnapshots, "personal:bob-example-com")
+	assert.Equal(t, 1, manifest.DriveSnapshots["personal:bob-example-com"].DownloadCount)
+	assert.Equal(t, int64(2), manifest.DriveSnapshots["personal:bob-example-com"].DownloadBytes)
 }
 
 // Validates: R-6.6.14

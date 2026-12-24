@@ -14,9 +14,9 @@ import (
 
 func TestLoadCatalog_RejectsAFileItDoesNotKnow(t *testing.T) {
 	tests := []struct{ name, content, want string }{
-		{"no version", `{"accounts":{},"drives":{}}`, "unsupported schema version 0"},
-		{"another version", `{"schema_version":2,"accounts":{},"drives":{}}`, "unsupported schema version 2"},
-		{"an unknown field", `{"schema_version":1,"accounts":{},"drives":{},"unexpected":true}`, "unknown field"},
+		{"no version", `{"accounts":{},"drives":{}}`, "has schema version 0"},
+		{"another version", `{"schema_version":1,"accounts":{"other shape":{}},"former":[]}`, "has schema version 1, and this onedrive-go reads version 2; remove the file and run 'onedrive-go login'"},
+		{"an unknown field", `{"schema_version":2,"accounts":{},"drives":{},"unexpected":true}`, "unknown field"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -39,7 +39,7 @@ func TestSaveCatalog_WritesSchemaVersion(t *testing.T) {
 	require.NoError(t, saveCatalogForDataDir(dataDir, &Catalog{}))
 	loaded, err := LoadCatalogForDataDir(dataDir)
 	require.NoError(t, err)
-	assert.Equal(t, catalogSchemaV1, loaded.SchemaVersion)
+	assert.Equal(t, catalogSchema, loaded.SchemaVersion)
 }
 
 func TestLoadCatalog_RejectsTrailingJSON(t *testing.T) {
@@ -47,7 +47,7 @@ func TestLoadCatalog_RejectsTrailingJSON(t *testing.T) {
 
 	path := CatalogPathForDataDir(DefaultDataDir())
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-	require.NoError(t, os.WriteFile(path, []byte("{\"schema_version\":1,\"accounts\":{},\"drives\":{}}\n{}"), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte("{\"schema_version\":2,\"accounts\":{},\"drives\":{}}\n{}"), 0o600))
 
 	_, err := LoadCatalog()
 	require.Error(t, err)
@@ -55,8 +55,8 @@ func TestLoadCatalog_RejectsTrailingJSON(t *testing.T) {
 }
 
 const (
-	catalogTestAccount = "personal:a@example.com"
-	catalogTestLibrary = "sharepoint:a@example.com:site:Docs"
+	catalogTestAccount = "personal:a-example-com"
+	catalogTestLibrary = "sharepoint:a-example-com:site:Docs"
 )
 
 // wellFormedCatalogForTest is a catalog every reader accepts: one account,
@@ -70,14 +70,12 @@ func wellFormedCatalogForTest() *Catalog {
 		PrimaryDriveCanonical: catalogTestAccount,
 	})
 	catalog.UpsertDrive(&CatalogDrive{
-		CanonicalID:           catalogTestAccount,
-		OwnerAccountCanonical: catalogTestAccount,
-		DriveType:             driveTypePersonal,
+		CanonicalID: catalogTestAccount,
+		DriveType:   driveTypePersonal,
 	})
 	catalog.UpsertDrive(&CatalogDrive{
-		CanonicalID:           catalogTestLibrary,
-		OwnerAccountCanonical: catalogTestAccount,
-		DriveType:             driveTypeSharePoint,
+		CanonicalID: catalogTestLibrary,
+		DriveType:   driveTypeSharePoint,
 	})
 
 	return catalog
@@ -91,21 +89,15 @@ type malformedCatalogCase struct {
 	wantField string
 }
 
-// addDriveRecord adds a drive record under key, owned by the test account.
+// addDriveRecord adds a drive record under key.
 func addDriveRecord(catalog *Catalog, key string) {
-	catalog.Drives[key] = CatalogDrive{CanonicalID: key, OwnerAccountCanonical: catalogTestAccount}
+	catalog.Drives[key] = CatalogDrive{CanonicalID: key}
 }
 
 func setAccountPrimary(catalog *Catalog, primary string) {
 	account := catalog.Accounts[catalogTestAccount]
 	account.PrimaryDriveCanonical = primary
 	catalog.Accounts[catalogTestAccount] = account
-}
-
-func setLibraryOwner(catalog *Catalog, owner string) {
-	drive := catalog.Drives[catalogTestLibrary]
-	drive.OwnerAccountCanonical = owner
-	catalog.Drives[catalogTestLibrary] = drive
 }
 
 // malformedCatalogCases is one case per ID field the catalog check reads, and
@@ -148,45 +140,33 @@ func malformedCatalogCases() []malformedCatalogCase {
 			name: "a drive's canonical_id",
 			spoil: func(catalog *Catalog) {
 				drive := catalog.Drives[catalogTestLibrary]
-				drive.CanonicalID = "shared:a@example.com:only-three"
+				drive.CanonicalID = "shared:a-example-com:only-three"
 				catalog.Drives[catalogTestLibrary] = drive
 			},
 			wantKey:   catalogTestLibrary,
 			wantField: "canonical_id",
 		},
 		{
-			name:      "a drive's owner",
-			spoil:     func(catalog *Catalog) { setLibraryOwner(catalog, "a@example.com") },
-			wantKey:   catalogTestLibrary,
-			wantField: "owner_account_canonical_id",
-		},
-		{
 			name:      "a drive key with a trailing colon",
-			spoil:     func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a@example.com:") },
-			wantKey:   "sharepoint:a@example.com:",
+			spoil:     func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com:") },
+			wantKey:   "sharepoint:a-example-com:",
 			wantField: "key",
 		},
 		{
 			name:      "a drive key with an empty site",
-			spoil:     func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a@example.com::Docs") },
-			wantKey:   "sharepoint:a@example.com::Docs",
+			spoil:     func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com::Docs") },
+			wantKey:   "sharepoint:a-example-com::Docs",
 			wantField: "key",
 		},
 		{
 			name:      "a drive key with an empty library",
-			spoil:     func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a@example.com:site:") },
-			wantKey:   "sharepoint:a@example.com:site:",
+			spoil:     func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com:site:") },
+			wantKey:   "sharepoint:a-example-com:site:",
 			wantField: "key",
 		},
 		{
-			name:      "an owner with a trailing colon",
-			spoil:     func(catalog *Catalog) { setLibraryOwner(catalog, "sharepoint:a@example.com:") },
-			wantKey:   catalogTestLibrary,
-			wantField: "owner_account_canonical_id",
-		},
-		{
 			name:      "a primary drive with an empty site",
-			spoil:     func(catalog *Catalog) { setAccountPrimary(catalog, "sharepoint:a@example.com::Docs") },
+			spoil:     func(catalog *Catalog) { setAccountPrimary(catalog, "sharepoint:a-example-com::Docs") },
 			wantKey:   catalogTestAccount,
 			wantField: "primary_drive_canonical_id",
 		},

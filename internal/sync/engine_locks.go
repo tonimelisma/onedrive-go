@@ -12,7 +12,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/filelock"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
@@ -28,16 +27,6 @@ var ErrSyncRootInUse = errors.New("another onedrive-go sync is already syncing t
 // The sync-root lock cannot see this case: two configurations sharing a data
 // directory can give one drive two different sync folders, and so one store.
 var ErrSyncStoreInUse = errors.New("another onedrive-go sync is already using this sync state")
-
-// ErrEmailChangeUnfinished means the drive's state store is named by the
-// journal of an account email change that was cut short: the store may be at
-// its old name, at its new one, or split between them. An engine never
-// finishes the change and never waits for it; it refuses to start, and the
-// next onedrive-go command that uses an account finishes the change at its
-// entry (only help and the completion scripts skip that).
-var ErrEmailChangeUnfinished = errors.New(
-	"an account email change is not finished yet; run any onedrive-go command, such as " +
-		"'onedrive-go status', to finish it")
 
 // engineLocksDir is the data-directory subfolder that holds the lock files.
 const engineLocksDir = "locks"
@@ -101,11 +90,6 @@ func engineLockDataDir(cfg *engineInputs) string {
 // contends, whatever folder it syncs). It must run before the store opens:
 // a refused engine never touches the store. A store lock refused after the
 // folder lock was taken lets the folder go again.
-//
-// Holding both, it refuses a store an unfinished account email change moves
-// (ErrEmailChangeUnfinished): such a store may be at either name or split
-// between them, and the engine neither waits for the change nor finishes
-// it. The refusal lets both locks go.
 func acquireEngineLocks(cfg *engineInputs) (engineLocks, error) {
 	dataDir := engineLockDataDir(cfg)
 	root, err := acquireSyncRootLock(dataDir, cfg.SyncRoot, cfg.Logger, cfg.hooks.lockFlock)
@@ -116,15 +100,11 @@ func acquireEngineLocks(cfg *engineInputs) (engineLocks, error) {
 	if err != nil {
 		return engineLocks{}, errors.Join(err, root.release())
 	}
-	locks := engineLocks{root: root, store: store}
-	if refuseErr := refuseStoreOfUnfinishedEmailChange(dataDir, cfg.DBPath); refuseErr != nil {
-		return engineLocks{}, errors.Join(refuseErr, locks.release())
-	}
 
 	cfg.Logger.Debug("locked the sync folder and its state",
 		slog.String("sync_root", cfg.SyncRoot), slog.String("db_path", cfg.DBPath))
 
-	return locks, nil
+	return engineLocks{root: root, store: store}, nil
 }
 
 // release drops the store lock, then the folder lock.
@@ -262,8 +242,8 @@ func lockDataDirFile(
 // LockDriveForOfflineChange takes, outside any engine and in the engine's
 // order, the locks an engine using the state store at dbPath holds, for an
 // offline change to that store: drive reset-sync-state, drive rebind-root,
-// the purge of a drive's state, a shortcut child's cleanup, a rename for an
-// email change. dataDir must be the data directory the engines use.
+// the purge of a drive's state, a shortcut child's cleanup. dataDir must be
+// the data directory the engines use.
 //
 // It returns ErrSyncStoreInUse while an engine in any process has the store
 // open: one still draining or closing after its owner stopped answering on
@@ -308,41 +288,6 @@ func LockDriveForOfflineChange(
 	locks.store = store
 
 	return locks.release, nil
-}
-
-// refuseStoreOfUnfinishedEmailChange returns ErrEmailChangeUnfinished when
-// an unfinished account email change in dataDir moves the store at dbPath,
-// from or to that name, compared by store lock identity. The caller holds
-// the store's lock: the mover records a change while it holds the locks of
-// every store the change moves, so either the mover saw this engine's lock
-// and refused, or this check sees the journal. A journal that cannot be read
-// may name any store and refuses too.
-func refuseStoreOfUnfinishedEmailChange(dataDir, dbPath string) error {
-	moves, err := config.UnfinishedEmailChangeStateDBs(dataDir)
-	if err != nil {
-		return fmt.Errorf("check for an unfinished account email change: %w", err)
-	}
-	if len(moves) == 0 {
-		return nil
-	}
-
-	own, err := syncStoreLockPath(dataDir, dbPath)
-	if err != nil {
-		return err
-	}
-	for _, move := range moves {
-		for _, path := range []string{move.From, move.To} {
-			named, lockErr := syncStoreLockPath(dataDir, path)
-			if lockErr != nil {
-				return lockErr
-			}
-			if named == own {
-				return fmt.Errorf("%w: it moves %s", ErrEmailChangeUnfinished, dbPath)
-			}
-		}
-	}
-
-	return nil
 }
 
 // foreignSyncClientMarkers are files other sync clients keep at the top of

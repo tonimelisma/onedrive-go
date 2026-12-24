@@ -88,9 +88,9 @@ func TestE2E_Orchestrator_Status(t *testing.T) {
 
 	stdout, _ := runCLIWithoutDrive(t, cfgPath, env, "status")
 
-	// Both drive IDs (which contain the email) should appear in status output.
-	email1 := strings.SplitN(drive, ":", 2)[1]
-	email2 := strings.SplitN(drive2, ":", 2)[1]
+	// Both accounts' addresses should appear in status output.
+	email1 := requireAccountEmail(t, drive)
+	email2 := requireAccountEmail(t, drive2)
 	assertOutputContains(t, stdout, email1, "status should show drive1 email")
 	assertOutputContains(t, stdout, email2, "status should show drive2 email")
 }

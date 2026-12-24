@@ -175,7 +175,7 @@ func TestSetDriveKey_CrossProcessHolderIsNotWaitedForForever(t *testing.T) {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:lock-holder@example.com")
+	cid := driveid.MustCanonicalID("personal:lock-holder-example-com")
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 	before, err := localpath.ReadFile(path)
 	require.NoError(t, err)
@@ -206,12 +206,12 @@ func TestUpdateCatalog_CrossProcessUpdatesAreNotLost(t *testing.T) {
 
 	dataDir := t.TempDir()
 	holderAccount := CatalogAccount{
-		CanonicalID: "personal:holder@example.com",
+		CanonicalID: "personal:holder-example-com",
 		Email:       "holder@example.com",
 		DriveType:   driveTypePersonal,
 	}
 	waiterAccount := CatalogAccount{
-		CanonicalID: "personal:waiter@example.com",
+		CanonicalID: "personal:waiter-example-com",
 		Email:       "waiter@example.com",
 		DriveType:   driveTypePersonal,
 	}
@@ -285,7 +285,7 @@ func TestWithConfigMutationLock_AFilesystemWithoutFlockChangesUnderTheLockFile(t
 			dir := t.TempDir()
 			cfgPath := filepath.Join(dir, "config.toml")
 			lockPath := filepath.Join(dir, configLockFileName)
-			cid := driveid.MustCanonicalID("personal:nolock@example.com")
+			cid := driveid.MustCanonicalID("personal:nolock-example-com")
 			// Seeded before the fake flock: the temp filesystem can flock.
 			require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
@@ -380,7 +380,7 @@ func TestWithConfigMutationLock_AHeldLockFileIsWaitedForAndNamesItsHolder(t *tes
 			require.NoError(t, os.WriteFile(lockPath, []byte(tc.record), 0o600))
 
 			locker := heldLockFileLocker(tc.host, tc.alive)
-			cid := driveid.MustCanonicalID("personal:held@example.com")
+			cid := driveid.MustCanonicalID("personal:held-example-com")
 			err := locker.setDriveKey(t.Context(), cfgPath, cid, "paused", "true")
 			require.ErrorIs(t, err, ErrConfigLocked)
 			for _, want := range tc.wantIn {

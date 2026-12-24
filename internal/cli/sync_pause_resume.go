@@ -34,7 +34,12 @@ func runPauseCommand(ctx context.Context, cc *CLIContext, now func() time.Time, 
 		return fmt.Errorf("loading config: %w", err)
 	}
 
-	cid, drive, err := config.MatchDrive(cfg, driveSelector, cc.Logger)
+	stored, err := config.LoadCatalog()
+	if err != nil {
+		return fmt.Errorf("loading catalog: %w", err)
+	}
+
+	cid, drive, err := config.MatchDrive(cfg, stored, driveSelector, cc.Logger)
 	if err != nil {
 		return fmt.Errorf("choosing the drive to pause: %w", err)
 	}
@@ -127,7 +132,12 @@ func runResumeCommand(ctx context.Context, cc *CLIContext, now func() time.Time)
 }
 
 func resumeSingleDriveWithNow(ctx context.Context, cc *CLIContext, now func() time.Time, cfg *config.Config, selector string) error {
-	cid, d, err := config.MatchDrive(cfg, selector, cc.Logger)
+	stored, err := config.LoadCatalog()
+	if err != nil {
+		return fmt.Errorf("loading catalog: %w", err)
+	}
+
+	cid, d, err := config.MatchDrive(cfg, stored, selector, cc.Logger)
 	if err != nil {
 		return fmt.Errorf("choosing the drive to resume: %w", err)
 	}

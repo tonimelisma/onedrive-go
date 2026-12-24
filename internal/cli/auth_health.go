@@ -17,19 +17,19 @@ import (
 )
 
 type accountAuthRequirement struct {
-	Email       string           `json:"email"`
-	DisplayName string           `json:"display_name,omitempty"`
-	DriveType   string           `json:"drive_type,omitempty"`
-	Reason      authstate.Reason `json:"reason"`
-	Action      string           `json:"action,omitempty"`
-	StateDBs    int              `json:"state_dbs,omitempty"`
+	// Account is what merges the reports of one account; Email is its label.
+	Account     driveid.CanonicalID `json:"-"`
+	Email       string              `json:"email"`
+	DisplayName string              `json:"display_name,omitempty"`
+	DriveType   string              `json:"drive_type,omitempty"`
+	Reason      authstate.Reason    `json:"reason"`
+	Action      string              `json:"action,omitempty"`
+	StateDBs    int                 `json:"state_dbs,omitempty"`
 }
 
 // authProofRecorder ends an account's sign-in requirement once a request made
-// with its saved login succeeded. Accounts are named by canonical ID, the
-// owner of the token the request used: a personal and a work or school
-// account can share an address, and a proof of one says nothing about the
-// other.
+// with its saved login succeeded, naming the account by the owner of the token
+// the request used.
 type authProofRecorder struct {
 	logger  *slog.Logger
 	mu      sync.Mutex // guards cleared so one successful proof clears scopes once per account
@@ -131,8 +131,8 @@ func inspectSavedLogin(account driveid.CanonicalID, logger *slog.Logger) authsta
 	return answer(signInFailureReason(err), err)
 }
 
-// clearAccountAuthRequirement ends the sign-in requirement of account, named
-// by canonical ID, if one stands. It reads the catalog first so a proof that
+// clearAccountAuthRequirement ends the sign-in requirement of account, if
+// one stands. It reads the catalog first so a proof that
 // finds nothing to end writes nothing.
 func clearAccountAuthRequirement(
 	ctx context.Context,
@@ -166,6 +166,7 @@ func clearAccountAuthRequirement(
 
 func authRequirement(account *accountView, health authHealth) accountAuthRequirement {
 	return accountAuthRequirement{
+		Account:     account.AccountCanonicalID,
 		Email:       account.Email,
 		DisplayName: account.DisplayName,
 		DriveType:   account.DriveType,
@@ -176,18 +177,17 @@ func authRequirement(account *accountView, health authHealth) accountAuthRequire
 }
 
 // mergeAuthRequirements merges the reports of one account from several
-// sources into one entry. An account is its address and its drive type: a
-// personal and a work or school account at one address are two entries.
+// sources into one entry.
 func mergeAuthRequirements(groups ...[]accountAuthRequirement) []accountAuthRequirement {
-	merged := make(map[string]accountAuthRequirement)
+	merged := make(map[driveid.CanonicalID]accountAuthRequirement)
 
 	for _, group := range groups {
 		for i := range group {
-			if group[i].Email == "" {
+			if group[i].Account.IsZero() {
 				continue
 			}
 
-			key := accountMergeKey(group[i].Email, group[i].DriveType)
+			key := group[i].Account
 			if existing, ok := merged[key]; ok {
 				if existing.DisplayName == "" {
 					existing.DisplayName = group[i].DisplayName
@@ -210,24 +210,13 @@ func mergeAuthRequirements(groups ...[]accountAuthRequirement) []accountAuthRequ
 	}
 
 	result := make([]accountAuthRequirement, 0, len(merged))
-	for _, item := range merged {
-		result = append(result, item)
+	for key := range merged {
+		result = append(result, merged[key])
 	}
 
 	sortAccountAuthRequirements(result)
 
 	return result
-}
-
-// accountMergeKey names the account a report is for: a personal and a work or
-// school account at one address are two accounts, and a work or school
-// account's SharePoint report is that account's.
-func accountMergeKey(email, driveType string) string {
-	if driveType == driveid.DriveTypeSharePoint {
-		driveType = driveid.DriveTypeBusiness
-	}
-
-	return email + "|" + driveType
 }
 
 func sortAccountAuthRequirements(items []accountAuthRequirement) {
@@ -236,7 +225,7 @@ func sortAccountAuthRequirements(items []accountAuthRequirement) {
 			return items[i].Email < items[j].Email
 		}
 
-		return items[i].DriveType < items[j].DriveType
+		return items[i].Account.String() < items[j].Account.String()
 	})
 }
 
@@ -249,7 +238,8 @@ func printAccountAuthRequirementsText(w io.Writer, items []accountAuthRequiremen
 		return err
 	}
 
-	for _, acct := range items {
+	for i := range items {
+		acct := &items[i]
 		nameLabel := acct.Email
 		if acct.DisplayName != "" {
 			nameLabel = fmt.Sprintf("%s (%s)", acct.DisplayName, acct.Email)

@@ -24,7 +24,7 @@ func testPublishedShortcutChild(t *testing.T) syncshortcut.ShortcutChildRunComma
 		remoteItemID  = "remote-root"
 	)
 	return syncshortcut.ShortcutChildRunCommand{
-		ChildMountID: config.ChildMountID("personal:owner@example.com", "binding-child-docs"),
+		ChildMountID: config.ChildMountID("personal:owner-example-com", "binding-child-docs"),
 		DisplayName:  filepath.Base(relativePath),
 		Engine: syncshortcut.ShortcutChildEngineSpec{
 			LocalRoot:     filepath.Join(testParentProcessRoot(), filepath.FromSlash(relativePath)),
@@ -52,8 +52,8 @@ func testParentSnapshots(
 func TestBuildStandaloneMountSpecs_PreservesOrderAndReportingFields(t *testing.T) {
 	t.Parallel()
 
-	first := testStandaloneMount(t, "personal:first@example.com", "First")
-	second := testStandaloneMount(t, "business:second@example.com", "Second")
+	first := testStandaloneMount(t, "personal:first-example-com", "First")
+	second := testStandaloneMount(t, "business:second-example-com", "Second")
 	second.Paused = true
 	first.SelectionIndex = 4
 	first.ContentFilter = syncdomain.ContentFilterConfig{
@@ -98,7 +98,7 @@ func TestMountSpecsEquivalentForWatchRestart_AChangedSettingIsNotEquivalent(t *t
 
 	syncRoot := t.TempDir()
 	spec := func(change func(*StandaloneMountConfig)) *mountSpec {
-		cfg := testStandaloneMount(t, "personal:filter-reload@example.com", "Filtered")
+		cfg := testStandaloneMount(t, "personal:filter-reload-example-com", "Filtered")
 		cfg.SyncRoot = syncRoot
 		if change != nil {
 			change(&cfg)
@@ -122,7 +122,7 @@ func TestMountSpecsEquivalentForWatchRestart_AChangedSettingIsNotEquivalent(t *t
 func TestBuildStandaloneMountSpecs_PreservesRootedMountFields(t *testing.T) {
 	t.Parallel()
 
-	shared := testStandaloneMount(t, "business:owner@example.com", "Shared")
+	shared := testStandaloneMount(t, "business:owner-example-com", "Shared")
 	shared.RemoteRootItemID = testMountRemoteRootItemID
 	shared.RemoteRootDeltaCapable = true
 	shared.EnableWebsocket = true
@@ -143,7 +143,7 @@ func TestBuildStandaloneMountSpecs_PreservesRootedMountFields(t *testing.T) {
 func TestBuildStandaloneMountSpec_CarriesNoChildState(t *testing.T) {
 	t.Parallel()
 
-	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 
 	mount, err := buildStandaloneMountSpec(&parent)
 	require.NoError(t, err)
@@ -167,7 +167,7 @@ func TestBuildStandaloneMountSpecs_ZeroCanonicalIDFails(t *testing.T) {
 func TestEngineMountConfigForMount_UsesMountOwnedFields(t *testing.T) {
 	t.Parallel()
 
-	shared := testStandaloneMount(t, "sharepoint:owner@example.com:site:Documents", "Shared")
+	shared := testStandaloneMount(t, "sharepoint:owner-example-com:site:Documents", "Shared")
 	shared.RemoteRootItemID = testMountRemoteRootItemID
 	shared.RemoteRootDeltaCapable = true
 	shared.EnableWebsocket = true
@@ -191,7 +191,7 @@ func TestEngineMountConfigForMount_UsesMountOwnedFields(t *testing.T) {
 	assert.Equal(t, mounts[0].remoteDriveID(), cfg.DriveID)
 	assert.Equal(t, mounts[0].parentDriveType(), cfg.DriveType)
 	assert.Equal(t, mounts[0].accountEmail(), cfg.AccountEmail)
-	assert.Equal(t, driveid.MustCanonicalID("business:owner@example.com"), cfg.AccountCanonicalID,
+	assert.Equal(t, driveid.MustCanonicalID("business:owner-example-com"), cfg.AccountCanonicalID,
 		"the engine marks and clears the sign-in requirement of the token's owner")
 	assert.Equal(t, mounts[0].remoteRootItemID(), cfg.RemoteRootItemID)
 	assert.Equal(t, mounts[0].remoteRootDeltaCapable(), cfg.RemoteRootDeltaCapable)
@@ -213,8 +213,8 @@ func TestEngineMountConfigForMount_ASharedFolderHasItsAccountsNameRules(t *testi
 		drive    string
 		personal bool
 	}{
-		{drive: "personal:owner@example.com", personal: true},
-		{drive: "business:owner@example.com", personal: false},
+		{drive: "personal:owner-example-com", personal: true},
+		{drive: "business:owner-example-com", personal: false},
 	} {
 		parent := testStandaloneMount(t, tc.drive, "Parent")
 		work, err := buildRuntimeWork([]StandaloneMountConfig{parent},
@@ -233,7 +233,7 @@ func TestEngineMountConfigForMount_ASharedFolderHasItsAccountsNameRules(t *testi
 // Validates: R-2.8.1
 func TestBuildRuntimeWork_AddsChildProjectionAfterParent(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 	parent.TransferWorkers = 7
 	parent.CheckWorkers = 8
 	parent.MinFreeSpaceBytes = 5 * 1024 * 1024
@@ -260,8 +260,8 @@ func TestBuildRuntimeWork_AddsChildProjectionAfterParent(t *testing.T) {
 	assert.False(t, childMount.rejectSharePointRootForms())
 	assert.Equal(t, filepath.Join(parent.SyncRoot, "Shortcuts", "Docs"), childMount.syncRoot())
 	assert.Equal(t, config.MountStatePathForDataDir(dataDir, config.ChildMountID(parent.CanonicalID.String(), "binding-child-docs")), childMount.statePath())
-	assert.Equal(t, driveid.MustCanonicalID("personal:owner@example.com"), childMount.tokenOwnerCanonical())
-	assert.Equal(t, "owner@example.com", childMount.accountEmail())
+	assert.Equal(t, driveid.MustCanonicalID("personal:owner-example-com"), childMount.tokenOwnerCanonical())
+	assert.Equal(t, testAccountEmail, childMount.accountEmail())
 	assert.Equal(t, 7, childMount.transferWorkers())
 	assert.Equal(t, 8, childMount.checkWorkers())
 	assert.Equal(t, int64(5*1024*1024), childMount.minFreeSpace())
@@ -271,7 +271,7 @@ func TestBuildRuntimeWork_AddsChildProjectionAfterParent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, driveid.New("remote-drive"), engineCfg.DriveID)
 	assert.Equal(t, "remote-root", engineCfg.RemoteRootItemID)
-	assert.Equal(t, driveid.MustCanonicalID("personal:owner@example.com"), engineCfg.AccountCanonicalID,
+	assert.Equal(t, driveid.MustCanonicalID("personal:owner-example-com"), engineCfg.AccountCanonicalID,
 		"a shortcut child syncs with its parent's account")
 	assert.Empty(t, engineCfg.DriveType)
 	assert.False(t, engineCfg.LocalRules.RejectSharePointRootForms)
@@ -281,7 +281,7 @@ func TestBuildRuntimeWork_AddsChildProjectionAfterParent(t *testing.T) {
 func TestBuildChildMountFromCommand_CarriesTheChildsState(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	parentCfg := testStandaloneMount(t, "personal:owner@example.com", "Parent")
+	parentCfg := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 	parentCfg.EnableWebsocket = true
 	parentCfg.TransferWorkers = 3
 	parentCfg.CheckWorkers = 4
@@ -311,7 +311,7 @@ func TestBuildChildMountFromCommand_CarriesTheChildsState(t *testing.T) {
 // Validates: R-2.8.1
 func TestBuildRuntimeWork_ParentPausePausesChildWithoutParentReservationSynthesis(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 	parent.Paused = true
 
 	decisions, err := buildRuntimeWork(
@@ -330,7 +330,7 @@ func TestBuildRuntimeWork_ParentPausePausesChildWithoutParentReservationSynthesi
 // Validates: R-2.8.1
 func TestBuildRuntimeWork_ParentBlockedSnapshotHasNoChildWork(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 
 	decisions, err := buildRuntimeWork(
 		[]StandaloneMountConfig{parent},
@@ -345,7 +345,7 @@ func TestBuildRuntimeWork_ParentBlockedSnapshotHasNoChildWork(t *testing.T) {
 // Validates: R-2.8.1
 func TestBuildRuntimeWork_FinalDrainChildDoesNotSynthesizeParentReservation(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 	child := testPublishedShortcutChild(t)
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 
@@ -363,7 +363,7 @@ func TestBuildRuntimeWork_FinalDrainChildDoesNotSynthesizeParentReservation(t *t
 // Validates: R-2.8.1
 func TestBuildRuntimeWork_UsesParentPublishedChildLocalRoot(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 	child := testPublishedShortcutChild(t)
 	child.Engine.LocalRoot = filepath.Join(parent.SyncRoot, "Shortcuts", "New Docs")
 
@@ -380,7 +380,7 @@ func TestBuildRuntimeWork_UsesParentPublishedChildLocalRoot(t *testing.T) {
 // Validates: R-2.8.1
 func TestBuildRuntimeWork_MalformedChildDoesNotSynthesizeParentReservation(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
+	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 	child := testPublishedShortcutChild(t)
 	child.Engine.RemoteDriveID = ""
 	child.Engine.RemoteItemID = ""
@@ -398,7 +398,7 @@ func TestBuildRuntimeWork_MalformedChildDoesNotSynthesizeParentReservation(t *te
 // Validates: R-2.8.1
 func TestBuildRuntimeWork_ChildDeltaCapabilityComesFromMountTokenOwner(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	parent := testStandaloneMount(t, "business:owner@example.com", "Parent")
+	parent := testStandaloneMount(t, "business:owner-example-com", "Parent")
 	parent.RemoteRootDeltaCapable = false
 	child := testPublishedShortcutChild(t)
 	decisions, err := buildRuntimeWork(
@@ -441,8 +441,8 @@ func (m *mountSpec) expectedChildRootIdentity() *syncshortcut.ShortcutRootIdenti
 //
 // Validates: R-2.4.8
 func TestBuildRuntimeWorkForParentSnapshot_ASharedFolderHasItsDrivesPosition(t *testing.T) {
-	first := testStandaloneMount(t, "personal:first@example.com", "First")
-	second := testStandaloneMount(t, "personal:second@example.com", "Second")
+	first := testStandaloneMount(t, "personal:first-example-com", "First")
+	second := testStandaloneMount(t, "personal:second-example-com", "Second")
 	second.SelectionIndex = 1
 	orch := NewOrchestrator(testOrchestratorConfig(t, first, second))
 	parents, err := buildStandaloneMountSpecs([]StandaloneMountConfig{first, second})

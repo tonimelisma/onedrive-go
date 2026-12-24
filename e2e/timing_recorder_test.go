@@ -319,7 +319,7 @@ func findTimingKindSummary(t *testing.T, summary e2eTimingSummary, kind string) 
 }
 
 // plantedRecorderDrive is an invented drive the recorder tests name by role.
-const plantedRecorderDrive = "personal:recorder.one@example.test"
+const plantedRecorderDrive = "personal:recorder-one-example-test"
 
 func plantedRecorderRoles() testutil.DriveRoles {
 	return testutil.NewDriveRoles(plantedRecorderDrive)

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -105,7 +104,7 @@ func TestE2E_FileOps_RoundTrip(t *testing.T) {
 			t, cfgPath, nil, drive, "status",
 		)
 
-		email := strings.SplitN(drive, ":", 2)[1]
+		email := requireAccountEmail(t, drive)
 		assertOutputContains(t, stdout, email, "status text output should contain the account email")
 	})
 

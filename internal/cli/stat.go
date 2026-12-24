@@ -29,10 +29,10 @@ func runStat(cmd *cobra.Command, args []string) error {
 		}
 
 		opts := statPrintOptions{
-			SharedSelector: cc.SharedTarget.Selector(),
-			AccountEmail:   cc.SharedTarget.Ref.AccountEmail,
-			RemoteDriveID:  cc.SharedTarget.Ref.RemoteDriveID,
-			RemoteItemID:   cc.SharedTarget.Ref.RemoteItemID,
+			SharedSelector: cc.SharedTarget.ID.String(),
+			AccountEmail:   cc.SharedTarget.Email,
+			RemoteDriveID:  cc.SharedTarget.ID.SourceDriveID(),
+			RemoteItemID:   cc.SharedTarget.ID.SourceItemID(),
 		}
 
 		if cc.Flags.JSON {

@@ -82,7 +82,7 @@ func TestClassifyAuthPreflightAttempt_MeDrivesKeepsPolling(t *testing.T) {
 func TestFormatAuthPreflightFailure_IncludesRetryDecisionReason(t *testing.T) {
 	t.Parallel()
 
-	message := formatAuthPreflightFailure("personal:user@example.com", "/me/drives", 3*time.Second, []authPreflightAttempt{
+	message := formatAuthPreflightFailure("personal:user-example-com", "/me/drives", 3*time.Second, []authPreflightAttempt{
 		{
 			StatusCode: http.StatusForbidden,
 			Code:       "accessDenied",

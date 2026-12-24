@@ -74,12 +74,12 @@ func TestLoadEnvFilesReadsThroughTheCallersOpener(t *testing.T) {
 func TestAllowlistIncludes(t *testing.T) {
 	t.Parallel()
 
-	const allowlist = " personal:user@example.com ,business:user@contoso.com"
-	assert.True(t, AllowlistIncludes(allowlist, "personal:user@example.com"))
-	assert.True(t, AllowlistIncludes(allowlist, "business:user@contoso.com"))
-	assert.False(t, AllowlistIncludes(allowlist, "personal:user@contoso.com"))
-	assert.False(t, AllowlistIncludes(allowlist, "user@example.com"), "an entry is a whole drive, not a part of one")
-	assert.False(t, AllowlistIncludes("", "personal:user@example.com"))
+	const allowlist = " personal:userpersonal ,business:userbusiness"
+	assert.True(t, AllowlistIncludes(allowlist, "personal:userpersonal"))
+	assert.True(t, AllowlistIncludes(allowlist, "business:userbusiness"))
+	assert.False(t, AllowlistIncludes(allowlist, "personal:userbusiness"))
+	assert.False(t, AllowlistIncludes(allowlist, "userpersonal"), "an entry is a whole drive, not a part of one")
+	assert.False(t, AllowlistIncludes("", "personal:userpersonal"))
 	assert.False(t, AllowlistIncludes(allowlist, ""))
 }
 
@@ -89,8 +89,8 @@ func TestAllowlistIncludes(t *testing.T) {
 // to check and never their values.
 func TestCheckDriveAllowed_NamesTheVariablesAndNoValue(t *testing.T) {
 	const (
-		drive     = "personal:someone@example.test"
-		allowlist = "business:other@example.test"
+		drive     = "personal:someoneaccta"
+		allowlist = "business:otheraccount"
 	)
 
 	t.Setenv(AllowedTestAccountsEnvVar, allowlist)
@@ -98,7 +98,7 @@ func TestCheckDriveAllowed_NamesTheVariablesAndNoValue(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ONEDRIVE_TEST_DRIVE_2")
 	assert.Contains(t, err.Error(), AllowedTestAccountsEnvVar)
-	for _, value := range []string{drive, allowlist, "someone", "other@example.test"} {
+	for _, value := range []string{drive, allowlist, "someoneaccta", "otheraccount"} {
 		assert.NotContains(t, err.Error(), value)
 	}
 

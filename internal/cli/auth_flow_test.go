@@ -27,6 +27,7 @@ import (
 
 const (
 	loginTestUserID         = "user-123"
+	loginTestEmail          = "user@example.com"
 	loginTestDisplayName    = "Login User"
 	loginTestOldOrg         = "Old Org"
 	loginTestNewDriveID     = "drive-new"
@@ -69,7 +70,7 @@ type loginFixture struct {
 func newLoginFixture(t *testing.T, withPreviousToken bool) *loginFixture {
 	t.Helper()
 
-	return newLoginFixtureFor(t, driveid.MustCanonicalID("personal:user@example.com"), withPreviousToken)
+	return newLoginFixtureFor(t, canonicalIDOfUser(t, driveid.DriveTypePersonal, loginTestUserID), withPreviousToken)
 }
 
 // newLoginFixtureFor is newLoginFixture for account, a personal or a work or
@@ -86,10 +87,11 @@ func newLoginFixtureFor(t *testing.T, account driveid.CanonicalID, withPreviousT
 	}
 	fixture.tokenPath = config.DriveTokenPath(fixture.cid)
 
-	other := driveid.MustCanonicalID("business:other@contoso.com")
+	other := driveid.MustCanonicalID("business:other-contoso-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), fixture.cfgPath, other, filepath.Join(t.TempDir(), "Other")))
 	seedCatalogAccount(t, fixture.cid, func(account *config.CatalogAccount) {
 		account.UserID = loginTestUserID
+		account.Email = loginTestEmail
 		account.DisplayName = loginTestDisplayName
 		account.OrgName = loginTestOldOrg
 	})
@@ -112,7 +114,7 @@ func (f *loginFixture) runLogin(t *testing.T) error {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case testGraphMePath:
-			writeTestResponse(t, w, `{"id":"`+loginTestUserID+`","displayName":"`+loginTestDisplayName+`","mail":"`+f.cid.Email()+`"}`)
+			writeTestResponse(t, w, `{"id":"`+loginTestUserID+`","displayName":"`+loginTestDisplayName+`","mail":"`+loginTestEmail+`"}`)
 		case primaryDrivePath:
 			writeTestResponse(t, w, `{"id":"`+loginTestNewDriveID+`","name":"OneDrive","driveType":"`+f.cid.DriveType()+`"}`)
 		default:
@@ -169,8 +171,8 @@ func offlineStatusAccounts(t *testing.T, cfgPath string) []statusAccount {
 //
 // Validates: R-3.3.1, R-2.10.45, R-2.10.47, R-3.5.2
 func TestLogin_EndsTheSignInRequirementOfTheAccountItSignedIn(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:user@example.com")
-	business := driveid.MustCanonicalID("business:user@example.com")
+	personal := canonicalIDOfUser(t, driveid.DriveTypePersonal, loginTestUserID)
+	business := canonicalIDOfUser(t, driveid.DriveTypeBusiness, loginTestUserID)
 	cases := []struct {
 		name             string
 		marked, signedIn driveid.CanonicalID
@@ -191,14 +193,14 @@ func TestLogin_EndsTheSignInRequirementOfTheAccountItSignedIn(t *testing.T) {
 			}))
 			// status refuses a configured drive the inventory lacks, so the
 			// fixture's other drive gets its record.
-			unrelated := driveid.MustCanonicalID("business:other@contoso.com")
+			unrelated := driveid.MustCanonicalID("business:other-contoso-com")
 			seedCatalogAccount(t, unrelated, nil)
 			seedCatalogDrive(t, unrelated, nil)
 			other := personal
 			if tc.signedIn == personal {
 				other = business
 			}
-			seedCatalogAccount(t, other, nil)
+			seedCatalogAccount(t, other, func(account *config.CatalogAccount) { account.Email = loginTestEmail })
 			writeAccessTokenFile(t, other, "other-token")
 			require.NoError(t, config.MarkAccountAuthRequired(t.Context(), config.DefaultDataDir(), tc.marked, authstate.ReasonSyncAuthRejected))
 
@@ -211,7 +213,7 @@ func TestLogin_EndsTheSignInRequirementOfTheAccountItSignedIn(t *testing.T) {
 			accounts := offlineStatusAccounts(t, f.cfgPath)
 			var listed []statusAccount
 			for i := range accounts {
-				if accounts[i].Email == business.Email() {
+				if accounts[i].Email == loginTestEmail {
 					listed = append(listed, accounts[i])
 				}
 			}
@@ -329,7 +331,7 @@ func TestCompleteLogin_TheRuntimeHoldsTheSignInAtItsFinalPath(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case testGraphMePath:
-			writeTestResponse(t, w, `{"id":"`+loginTestUserID+`","displayName":"`+loginTestDisplayName+`","mail":"`+f.cid.Email()+`"}`)
+			writeTestResponse(t, w, `{"id":"`+loginTestUserID+`","displayName":"`+loginTestDisplayName+`","mail":"`+loginTestEmail+`"}`)
 		case primaryDrivePath:
 			writeTestResponse(t, w, `{"id":"`+loginTestNewDriveID+`","name":"OneDrive","driveType":"`+f.cid.DriveType()+`"}`)
 		default:

@@ -24,7 +24,7 @@ them on later passes, and `sync --watch` keeps trying in the background.
 
 | Shown as | What it means | What to do |
 | --- | --- | --- |
-| Sign-in required | The saved login is missing, unreadable, expired or was revoked, or OneDrive rejected the last sync. | Run `onedrive-go login` (with `--account` if you have several). A personal and a work or school account at the same email are named `personal:<email>` and `business:<email>`, for example `onedrive-go logout --account business:user@example.com`. |
+| Sign-in required | The saved login is missing, unreadable, expired or was revoked, or OneDrive rejected the last sync. | Run `onedrive-go login` (with `--account` if you have several). Two accounts at the same address are told apart by their IDs, which `onedrive-go drive list` shows, for example `onedrive-go logout --account business:7qk2m5vxj3wd`. |
 | Storage full | The OneDrive storage quota for this drive (or the owner's, for a shared folder) is full. | Free up space on OneDrive, or ask the shared folder's owner to. |
 | Service outage | OneDrive is temporarily unavailable. | Nothing; onedrive-go retries automatically. |
 | Rate limited | OneDrive asked onedrive-go to slow down. | Nothing; it waits for the time OneDrive asked for, then retries. |
@@ -170,7 +170,7 @@ If a drive's state database is from an incompatible version or cannot be
 opened, sync stops for that drive and prints the command to reset it:
 
 ```bash
-onedrive-go drive reset-sync-state --drive personal:user@example.com
+onedrive-go drive reset-sync-state --drive user@example.com
 ```
 
 This deletes only onedrive-go's record of what was synced. Your files on both

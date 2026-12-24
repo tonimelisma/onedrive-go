@@ -37,8 +37,8 @@ func TestResumeAllDrives_ContinuesPastAFailingDrive(t *testing.T) {
 
 	// Named so the failing drive sorts first: the point is that the loop
 	// continues past it, which map order would otherwise decide at random.
-	present := driveid.MustCanonicalID("personal:zzz-present@example.com")
-	missing := driveid.MustCanonicalID("personal:aaa-missing@example.com")
+	present := driveid.MustCanonicalID("personal:zzz-present-example-com")
+	missing := driveid.MustCanonicalID("personal:aaa-missing-example-com")
 
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, present, "~/OneDrive"))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, present, "paused", "true"))
@@ -55,7 +55,7 @@ func TestResumeAllDrives_ContinuesPastAFailingDrive(t *testing.T) {
 	err := resumeAllDrivesWithNow(t.Context(), cc, time.Now, cfg)
 
 	require.Error(t, err, "the failing drive is still reported")
-	assert.Contains(t, err.Error(), missing.Email())
+	assert.Contains(t, err.Error(), missing.String())
 
 	data, readErr := localpath.ReadFile(cfgPath)
 	require.NoError(t, readErr)

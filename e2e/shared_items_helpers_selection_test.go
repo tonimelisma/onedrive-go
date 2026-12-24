@@ -75,7 +75,7 @@ func TestSelectSharedFileFixture_PrefersUniqueListingMatch(t *testing.T) {
 	fixture, err := selectSharedFileFixture([]sharedFileCandidate{
 		{
 			fixture: resolvedSharedFileFixture{
-				RecipientDriveID: "personal:first@example.com",
+				RecipientDriveID: "personal:first-example-com",
 				RecipientEmail:   "first@example.com",
 				RawStat: sharedStatE2EOutput{
 					RemoteDriveID: "drive-1",
@@ -86,7 +86,7 @@ func TestSelectSharedFileFixture_PrefersUniqueListingMatch(t *testing.T) {
 		},
 		{
 			fixture: resolvedSharedFileFixture{
-				RecipientDriveID: "personal:second@example.com",
+				RecipientDriveID: "personal:second-example-com",
 				RecipientEmail:   "second@example.com",
 				RawStat: sharedStatE2EOutput{
 					RemoteDriveID: "drive-2",
@@ -106,7 +106,7 @@ func TestSelectSharedFileFixture_AcceptsMultipleRecipientsForSameRemoteIdentity(
 	fixture, err := selectSharedFileFixture([]sharedFileCandidate{
 		{
 			fixture: resolvedSharedFileFixture{
-				RecipientDriveID: "personal:first@example.com",
+				RecipientDriveID: "personal:first-example-com",
 				RecipientEmail:   "first@example.com",
 				RawStat: sharedStatE2EOutput{
 					RemoteDriveID: "shared-drive",
@@ -117,7 +117,7 @@ func TestSelectSharedFileFixture_AcceptsMultipleRecipientsForSameRemoteIdentity(
 		},
 		{
 			fixture: resolvedSharedFileFixture{
-				RecipientDriveID: "personal:second@example.com",
+				RecipientDriveID: "personal:second-example-com",
 				RecipientEmail:   "second@example.com",
 				RawStat: sharedStatE2EOutput{
 					RemoteDriveID: "shared-drive",
@@ -137,7 +137,7 @@ func TestSelectSharedFileFixture_RejectsDistinctRemoteIdentities(t *testing.T) {
 	_, err := selectSharedFileFixture([]sharedFileCandidate{
 		{
 			fixture: resolvedSharedFileFixture{
-				RecipientDriveID: "personal:first@example.com",
+				RecipientDriveID: "personal:first-example-com",
 				RecipientEmail:   "first@example.com",
 				RawStat: sharedStatE2EOutput{
 					RemoteDriveID: "drive-1",
@@ -148,7 +148,7 @@ func TestSelectSharedFileFixture_RejectsDistinctRemoteIdentities(t *testing.T) {
 		},
 		{
 			fixture: resolvedSharedFileFixture{
-				RecipientDriveID: "personal:second@example.com",
+				RecipientDriveID: "personal:second-example-com",
 				RecipientEmail:   "second@example.com",
 				RawStat: sharedStatE2EOutput{
 					RemoteDriveID: "drive-2",

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -70,7 +69,7 @@ func TestE2E_Logout_PreservesOfflineAccountCatalog(t *testing.T) {
 
 	syncDir := t.TempDir()
 	cfgPath, env := writeSyncConfig(t, syncDir)
-	email := strings.SplitN(drive, ":", 2)[1]
+	email := requireAccountEmail(t, drive)
 	dataHome := env["XDG_DATA_HOME"]
 	tokenPath := filepath.Join(dataHome, "onedrive-go", testutil.TokenFileName(drive))
 	catalogPath := catalogPathForDataHome(dataHome)
