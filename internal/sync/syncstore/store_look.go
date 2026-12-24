@@ -158,11 +158,11 @@ func (l *lookReader) read(ctx context.Context) error {
 		return err
 	}
 	here := &l.look[syncdecide.Here]
-	hidden, newly, _, err := outOfSightTx(ctx, l.tx)
+	hidden, more, _, err := outOfSightTx(ctx, l.tx)
 	if err != nil {
 		return err
 	}
-	here.Hides, here.HidesMore = l.options.Raced || len(hidden) > 0, l.options.JustRaced || newly
+	here.Hides, here.HidesMore = l.options.Raced || len(hidden) > 0, l.options.JustRaced || more
 	l.known.Items = slices.Concat(unsettled, near)
 	for i := range l.known.Items {
 		l.byKey[l.known.Items[i].Key] = &l.known.Items[i]

@@ -77,17 +77,25 @@ out.
    sync leaves alone, it keeps its old facts. No step touches the item or what
    is in it, and it still has its name. The other side is recorded as seen. An
    item left alone on both sides is forgotten and nothing is deleted.
-   While any part of the side could not be read (`Listing.Hides`), an item that
-   goes missing is only `Missed` in that look, neither there nor gone. If that
-   part had just gone out of sight, or a folder changed while it was read
-   (`Listing.HidesMore`), the item may have been moved there, and is `Hidden`
-   until it is found or a look sees everything. Otherwise the next look takes it
-   for deleted, so that one folder that stays unreadable does not keep every
-   delete back (`TestRecognize_WhatWentOutOfSightIsNotGone`). Hence what the
-   user moves into a folder that was unreadable already goes to OneDrive's
-   recycle bin one look later, and stays here: the scan cannot tell it from a
-   deleted file, OneDrive's copy can be restored, and an ignored folder does the
-   same. A file moved into an ignored folder is not out of sight: it has left
+   While the listing lacks a part of the side (`Listing.Hides`), an item that
+   goes missing is only `Missed` in that look, neither there nor gone. It is
+   `Hidden` until it is found or a look sees everything when it may be in that
+   part (`Listing.HidesMore`): the part could not be read (a folder or file
+   without permission or with an I/O error, a disk that is not mounted), a
+   folder changed while it was read, or the part was not lacking at the look
+   before. A look that could not see into a folder is no evidence that something
+   is not in it, however long the folder has been unreadable and whoever made
+   the item. So one unreadable folder keeps every delete here back until it can
+   be read or leaves the synced tree; `status` names the folder
+   (`TestRecognize_WhatWentOutOfSightIsNotGone`,
+   `TestByItem_WhatMovedIntoAFolderLongUnreadableIsNotDeleted`). What the scan
+   did see and sync does not take, as a name OneDrive refuses, a file that is
+   too large or a mount point sync does not cross, hides only what goes missing
+   together with its appearing: it may stay for years, and the next look takes
+   what the user deletes later for deleted
+   (`TestRecognize_APartSyncDoesNotTakeHidesOnlyWhatWentWithIt`,
+   `TestByItem_ANameOneDriveRefusesKeepsNoLaterDeleteBack`).
+   A file moved into an ignored folder is not out of sight: it has left
    what is synced, so OneDrive's copy goes to the recycle bin and the file stays
    here
    (`TestByItem_WhatMovedIntoAnIgnoredFolderStaysHere`).

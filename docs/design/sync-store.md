@@ -1248,7 +1248,7 @@ unchanged.
 | `items` | one row per file or folder under its own number: the agreement, and per side (`l_`, `r_`) presence, place, version, temporary name, facts and begun step |
 | `remote_tree` | what OneDrive was last seen to hold, by OneDrive's ID and parent ID |
 | `remembering` | when the store began: a listing from before is no evidence |
-| `out_of_sight` | what could not be read here at the last look, so that the next one tells what has just gone out of sight |
+| `out_of_sight` | the paths here whose truth the last scan could not record, so that the next look tells which are new |
 | `baseline`, `remote_state` | views over the two above, by path, for what reads the synced state by path |
 
 Every other table is the one of today's schema. A begun step is JSON: nothing

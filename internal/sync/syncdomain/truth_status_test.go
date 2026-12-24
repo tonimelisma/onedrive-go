@@ -79,9 +79,13 @@ func TestObservationIssueBlocksTruth_VerdictForEveryIssueType(t *testing.T) {
 			verdict: observationIssueTruthVerdict{blocksLocal: true},
 			members: []IssueType{
 				IssueInvalidFilename, IssuePathTooLong, IssueFileTooLarge, IssueCaseCollision,
-				IssueHashError, IssueLocalReadDenied, IssueLocalUnsyncableReplacement, IssueLocalMountBoundary,
-				IssueLocalMountMissing,
+				IssueLocalUnsyncableReplacement, IssueLocalMountBoundary,
 			},
+		},
+		issueTypeVerdictGroup[observationIssueTruthVerdict]{
+			// The scan could not read what is there: it may be anything.
+			verdict: observationIssueTruthVerdict{blocksLocal: true, unreadHere: true},
+			members: []IssueType{IssueHashError, IssueLocalReadDenied, IssueLocalMountMissing},
 		},
 		issueTypeVerdictGroup[observationIssueTruthVerdict]{
 			// OneDrive's side of the path is the unknown one; a folder's subtree
@@ -113,12 +117,13 @@ func TestObservationIssueBlocksTruth_VerdictForEveryIssueType(t *testing.T) {
 	), func(member IssueType) observationIssueTruthVerdict {
 		verdict := truthVerdictForIssueType(member)
 		assert.Equal(t, verdict.blocksLocal, ObservationIssueBlocksLocalTruth(member), "local truth under %q", member)
+		assert.Equal(t, verdict.unreadHere, ObservationIssueIsUnread(member), "unread under %q", member)
 		assert.Equal(t, verdict.blocksRemote, observationIssueBlocksRemoteTruth(member), "remote truth under %q", member)
 
 		return verdict
 	})
 
-	assert.Equal(t, observationIssueTruthVerdict{blocksLocal: true, blocksRemote: true},
+	assert.Equal(t, observationIssueTruthVerdict{blocksLocal: true, unreadHere: true, blocksRemote: true},
 		truthVerdictForIssueType(issueTypeOutsideTheEnum),
 		"a value outside the enum is unknown on both sides of its path; no read scope key says what subtree it covers")
 }
@@ -156,6 +161,7 @@ func TestObservationIssueBlocksLocalTruth_ValueOutsideTheEnumIsUnavailable(t *te
 	const outsideTheEnum IssueType = issueTypeOutsideTheEnum
 	require.False(t, outsideTheEnum.IsMember())
 	assert.True(t, ObservationIssueBlocksLocalTruth(outsideTheEnum))
+	assert.True(t, ObservationIssueIsUnread(outsideTheEnum))
 
 	status := NewTruthAvailabilityIndex([]ObservationIssueRow{
 		{Path: "docs/report.txt", IssueType: outsideTheEnum},

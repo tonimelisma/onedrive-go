@@ -83,10 +83,13 @@ func observationIssueBlocksTruth(issueType IssueType) bool {
 // observationIssueTruthVerdict is what an observation issue of one type says
 // about the truth of the path it names: which side of the path is unknown
 // rather than absent, and whether OneDrive's side of everything beneath the
-// path is unknown too. A read scope key on the issue can bound a subtree as
+// path is unknown too. unreadHere says that the scan could not read what is
+// there, so that anything may be; under every other issue that blocks local
+// truth it saw what is there. A read scope key on the issue can bound a subtree as
 // well (truthReadBoundaryIssues); this verdict is what the type alone says.
 type observationIssueTruthVerdict struct {
 	blocksLocal         bool
+	unreadHere          bool
 	blocksRemote        bool
 	boundsRemoteSubtree bool
 }
@@ -115,13 +118,12 @@ func truthVerdictForIssueType(issueType IssueType) observationIssueTruthVerdict 
 		IssuePathTooLong,
 		IssueFileTooLarge,
 		IssueCaseCollision,
-		IssueHashError,
-		IssueLocalReadDenied,
 		IssueLocalUnsyncableReplacement,
-		IssueLocalMountBoundary,
-		IssueLocalMountMissing:
+		IssueLocalMountBoundary:
 		// The scan found the path but cannot represent it.
 		return observationIssueTruthVerdict{blocksLocal: true}
+	case IssueHashError, IssueLocalReadDenied, IssueLocalMountMissing:
+		return observationIssueTruthVerdict{blocksLocal: true, unreadHere: true}
 	case IssueRemoteReadDenied, IssueRemoteRootNotFound:
 		// A folder's subtree is bounded by the issue's read scope key.
 		return observationIssueTruthVerdict{blocksRemote: true}
@@ -159,7 +161,7 @@ func truthVerdictForIssueType(issueType IssueType) observationIssueTruthVerdict 
 		IssueTransferURLRejected:
 		return observationIssueTruthVerdict{}
 	default:
-		return observationIssueTruthVerdict{blocksLocal: true, blocksRemote: true}
+		return observationIssueTruthVerdict{blocksLocal: true, unreadHere: true, blocksRemote: true}
 	}
 }
 
@@ -168,6 +170,12 @@ func truthVerdictForIssueType(issueType IssueType) observationIssueTruthVerdict 
 // path as unknown rather than absent (truthVerdictForIssueType).
 func ObservationIssueBlocksLocalTruth(issueType IssueType) bool {
 	return truthVerdictForIssueType(issueType).blocksLocal
+}
+
+// ObservationIssueIsUnread reports whether the issue says that the scan could
+// not read what is at a path here (truthVerdictForIssueType).
+func ObservationIssueIsUnread(issueType IssueType) bool {
+	return truthVerdictForIssueType(issueType).unreadHere
 }
 
 // observationIssueBlocksRemoteTruth reports whether an observation issue at a

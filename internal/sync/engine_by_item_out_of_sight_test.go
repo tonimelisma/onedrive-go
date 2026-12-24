@@ -76,6 +76,63 @@ func TestByItem_WhatMovedIntoAFolderThatCannotBeReadIsNotDeleted(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.12
+//
+// The folder could not be read long before the file was moved into it.
+func TestByItem_WhatMovedIntoAFolderLongUnreadableIsNotDeleted(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("needs a user permissions apply to")
+	}
+	remote := sightRemote(t)
+	eng, root := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	before := remote.tree()
+	docs := filepath.Join(root, "docs")
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(docs, 0o700)) }) //nolint:gosec // a folder
+	unread := func() {
+		require.NoError(t, os.Chmod(docs, 0o000))
+		for range 3 {
+			_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+			assert.Equal(t, before, remote.tree())
+		}
+		require.NoError(t, os.Chmod(docs, 0o700)) //nolint:gosec // a folder
+	}
+	unread()
+	moveHere(t, root, "a.txt", "docs/a.txt")
+	unread()
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+	assert.Empty(t, remote.deletes)
+	assert.Equal(t, harnessLocalTree(t, root), remote.tree())
+	assert.Len(t, remote.tree(), len(before), "nothing is uploaded twice")
+}
+
+// Validates: R-2.4.12
+//
+// A file OneDrive cannot take the name of may stay for years. It does not keep
+// back what the user deletes meanwhile.
+func TestByItem_ANameOneDriveRefusesKeepsNoLaterDeleteBack(t *testing.T) {
+	t.Parallel()
+
+	remote := sightRemote(t)
+	eng, root := newTestEngine(t, remote.client(t))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "a:b"), []byte("mine\n"), 0o600))
+	run := func() {
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+	}
+	run()
+	run()
+	require.NoError(t, os.Remove(filepath.Join(root, "a.txt")))
+	run()
+	assert.Empty(t, remote.deletes, "one look alone says nothing")
+	run()
+	assert.Equal(t, []string{"item-a"}, remote.deletes)
+	assert.FileExists(t, filepath.Join(root, "a:b"))
+}
+
 // Validates: R-2.4.17
 //
 // What moved between two folders while the scan was between them was seen in

@@ -253,9 +253,8 @@ func TestRecognize_UnreadIsNotGone(t *testing.T) {
 
 // Validates: R-2.4.17
 //
-// What is missing since a folder went out of sight may be in it, and stays
-// until that folder is read, also when another one goes. What the user deletes
-// later was not hidden by it.
+// What goes missing while a folder cannot be read may be in it, however long
+// that has been so, and stays until every folder is read.
 func TestRecognize_WhatWentOutOfSightIsNotGone(t *testing.T) {
 	t.Parallel()
 
@@ -269,14 +268,44 @@ func TestRecognize_WhatWentOutOfSightIsNotGone(t *testing.T) {
 	require.Zero(t, p.syncOnce())
 	require.Equal(t, there, p.w.sides[OneDrive].tree())
 	p.step("here: rm x")
-	require.Zero(t, p.syncOnce(), "the first look that misses something waits for the next while any part is unread")
 	p.settle()
-	delete(there, "x")
-	require.Equal(t, there, p.w.sides[OneDrive].tree())
+	require.Equal(t, there, p.w.sides[OneDrive].tree(), "x may have been moved into d or e")
 
 	clear(disk.dark)
 	p.settle()
 	p.requireEnd("d/a=a d/m/b=m/b e/", "a>d/a m>d/m m/b>d/m/b")
+}
+
+// Validates: R-2.4.12
+//
+// A part the listing has lacked since before is one sync does not take. It can
+// hide what went missing with it, and not what the user deletes later.
+func TestRecognize_APartSyncDoesNotTakeHidesOnlyWhatWentWithIt(t *testing.T) {
+	t.Parallel()
+
+	known, look := benchDrive(2 * benchFilesPerFolder)
+	at := slices.IndexFunc(known.Items, func(x Item) bool { return x.Type == syncdomain.ItemTypeFile })
+	file := &known.Items[at]
+	look[Here].Entries = slices.Delete(look[Here].Entries, at, at+1)
+	missed := func(more bool) Held {
+		look[Here].Hides, look[Here].HidesMore = true, more
+		seen, reads, err := Recognize(known, look)
+		require.NoError(t, err)
+		require.Empty(t, reads)
+		*file = seen.by[file.Key].Item
+
+		return file.Sides[Here]
+	}
+	before := *file
+	held := missed(false)
+	require.Equal(t, []any{Has, true, false}, []any{held.Presence, held.Missed, held.Hidden}, "one look alone says nothing")
+	require.Equal(t, Gone, missed(false).Presence)
+
+	*file = before
+	for _, more := range []bool{true, false, false} {
+		held = missed(more)
+		require.Equal(t, []any{Has, true, true}, []any{held.Presence, held.Missed, held.Hidden})
+	}
 }
 
 // Validates: R-2.12.2

@@ -297,11 +297,11 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 		return fmt.Errorf("syncstore: beginning to save a decision: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback a decision") }()
-	hidden, newly, back, err := outOfSightTx(ctx, tx)
+	hidden, _, changed, err := outOfSightTx(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if len(d.Items)+len(d.Removed) == 0 && !newly && !back {
+	if len(d.Items)+len(d.Removed) == 0 && !changed {
 		return nil
 	}
 	err = keepOutOfSightTx(ctx, tx, hidden)
@@ -351,9 +351,13 @@ func (s *SyncStore) NoteListing(ctx context.Context, began int64) error {
 	return nil
 }
 
-// outOfSightTx are the paths here that the last scan could not read, and
-// whether any of them could be read at the last look.
-func outOfSightTx(ctx context.Context, tx sqlTxRunner) (hidden []string, newly, back bool, err error) {
+// outOfSightTx are the paths here whose truth the last scan could not record,
+// whether what goes missing now may be at one of them (more), and whether the
+// paths are others than at the last look. A part that could not be read may have
+// taken in anything since it was last read. What the scan did see and sync does
+// not take, as a name OneDrive refuses, can only have done so when it is new:
+// it may stay for years, and must not keep every later delete back.
+func outOfSightTx(ctx context.Context, tx sqlTxRunner) (hidden []string, more, changed bool, err error) {
 	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
 	if err != nil {
 		return nil, false, false, err
@@ -365,13 +369,13 @@ func outOfSightTx(ctx context.Context, tx sqlTxRunner) (hidden []string, newly, 
 	for i := range issues {
 		if path := issues[i].Path; syncdomain.ObservationIssueBlocksLocalTruth(issues[i].IssueType) {
 			hidden = append(hidden, path)
-			newly = newly || !slices.Contains(before, path)
+			newly := !slices.Contains(before, path)
+			more, changed = more || newly || syncdomain.ObservationIssueIsUnread(issues[i].IssueType), changed || newly
 		}
 	}
+	changed = changed || slices.ContainsFunc(before, func(path string) bool { return !slices.Contains(hidden, path) })
 
-	back = slices.ContainsFunc(before, func(path string) bool { return !slices.Contains(hidden, path) })
-
-	return hidden, newly, back, nil
+	return hidden, more, changed, nil
 }
 
 func keepOutOfSightTx(ctx context.Context, tx sqlTxRunner, hidden []string) error {

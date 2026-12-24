@@ -19,15 +19,11 @@ type modelSync struct {
 	w     *fakeWorld
 	store modelStore
 	next  Key
-	since int64           // when the store began
-	dark  map[string]bool // what could not be read at the last look
+	since int64 // when the store began
 	// lag is how far a listing can be behind OneDrive, and isNew says that no
 	// decision was made yet from one that is newer than the store all the same.
 	lag   int64
 	isNew bool
-	// darkWhenSeen are the folders that could not be read at the last look
-	// that saw an item here, or the first that missed it.
-	darkWhenSeen map[int]map[string]bool
 
 	mode     syncdomain.SyncMode
 	confirm  bool // the user confirms every held delete
@@ -134,18 +130,8 @@ func (m *modelSync) look() Look {
 	if m.gone {
 		look[Here].Entries = nil
 	}
-	look[Here].Hides = len(m.w.sides[Here].dark) > 0
-	if m.darkWhenSeen == nil {
-		m.darkWhenSeen = map[int]map[string]bool{}
-	}
-	for id, t := range m.w.sides[Here].things {
-		if !m.w.sides[Here].isDark(id) {
-			m.darkWhenSeen[t.origin] = maps.Clone(m.w.sides[Here].dark)
-		}
-	}
-	for id := range m.w.sides[Here].dark {
-		look[Here].HidesMore = look[Here].HidesMore || !m.dark[id]
-	}
+	unread := len(m.w.sides[Here].dark) > 0
+	look[Here].Hides, look[Here].HidesMore = unread, unread
 	leaveTwinsAlone(look[Here].Entries)
 	if m.stale && m.w.rnd.Intn(2) == 0 {
 		var can []int
@@ -194,7 +180,7 @@ func (m *modelSync) decide() error {
 		delete(m.store, key)
 	}
 	m.isNew = m.isNew && d.seen.began < m.since
-	m.next, m.decision, m.dark = d.nextKey(), d, maps.Clone(m.w.sides[Here].dark)
+	m.next, m.decision = d.nextKey(), d
 	m.work = openWork(d, m.mode)
 	for _, note := range d.Notes {
 		m.rules[note.Rule] = true
@@ -685,26 +671,10 @@ func (m *modelSync) checkDestroyed(step *runningStep, t *thing) {
 		m.breachf("%v of %d on %v destroys %q, which the user still wants", step.Kind, step.Item, step.Side, t.content)
 	}
 	for id, other := range m.w.sides[Here].things {
-		if step.Kind == Delete && step.Side == OneDrive && other.origin == t.origin && m.hidLater(id, t.origin) {
+		if step.Kind == Delete && step.Side == OneDrive && other.origin == t.origin && m.w.sides[Here].isDark(id) {
 			m.breachf("%v of %d deletes %q on OneDrive, which is out of sight here", step.Kind, step.Item, t.content)
 		}
 	}
-}
-
-// hidLater reports whether the thing is in a folder that went out of sight
-// after sync had last seen it.
-func (m *modelSync) hidLater(id string, origin int) bool {
-	s := m.w.sides[Here]
-	if !s.isDark(id) {
-		return false
-	}
-	for t := s.things[id]; t != nil; t = s.things[t.parent] {
-		if s.dark[t.id] && m.darkWhenSeen[origin][t.id] {
-			return false
-		}
-	}
-
-	return true
 }
 
 // Want is where an item belongs with which content, and whether it does.

@@ -32,8 +32,9 @@ type Listing struct {
 	Began   int64
 	Lag     int64
 	Entries []Entry
-	// Hides says that a part of the side could not be read, or changed while
-	// it was, and HidesMore that this was not so at the last look.
+	// Hides says that the listing lacks a part of the side, and HidesMore that
+	// what goes missing now may be in it: that part could not be read, changed
+	// while it was, or was not lacking at the last look.
 	Hides, HidesMore bool
 	// Answers are the direct reads Recognize asked for, nil where nothing was
 	// (Now).
