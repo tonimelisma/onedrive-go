@@ -360,5 +360,12 @@ behind.
   `TestDecide_StepsThatDependOnEachOther`: every state of one path and every
   change of one file against every other, and the trees whose steps need an
   order of their own.
+- `TestDecide_EveryPairOfChanges` (exhaustive): on a drive whose items share
+  names and folders, every change of one side with every change of the other: a
+  delete, a replacement, an edit, a move to every name in every folder, a swap,
+  a new item. It holds the end to the product's promises and not to the rules
+  above: the sides end alike, nothing the user wants is lost or doubled, nothing
+  they removed comes back without a cause, and what one side alone did the other
+  has exactly.
 - `BenchmarkRecognizeAndDecide`: a whole drive of 100,000 items
   ([figures](performance-benchmarking.md#the-decision)).

@@ -226,15 +226,7 @@ func (u *modelUser) act(side Side) {
 	defer s.remember()
 	switch {
 	case k >= pSwap && k < pFolder && s.at(folder, name) == nil:
-		b := u.w.newBody(k >= pNew, "")
-		if !b.folder {
-			if origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]; emptied && s.side == Here {
-				b.origin, u.anew[origin] = origin, true
-			}
-			b.content = u.content(b.origin, "")
-		}
-		s.add(folder, name, b)
-		u.log("user %v: new %q %q", side, s.pathOf(folder)+"/"+name, b.content)
+		u.makeNew(s, folder, name, k >= pNew)
 	case len(things) == 0:
 	case k < pSwap:
 		u.swap(s, things)
@@ -243,8 +235,23 @@ func (u *modelUser) act(side Side) {
 	}
 }
 
+func (u *modelUser) makeNew(s *fakeSide, folder, name string, isFolder bool) {
+	b := u.w.newBody(isFolder, "")
+	if !b.folder {
+		if origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]; emptied && s.side == Here {
+			b.origin, u.anew[origin] = origin, true
+		}
+		b.content = u.content(b.origin, "")
+	}
+	s.add(folder, name, b)
+	u.log("user %v: new %q %q", s.side, s.pathOf(folder)+"/"+name, b.content)
+}
+
 func (u *modelUser) swap(s *fakeSide, things []*thing) {
-	a, b := things[u.w.rnd.Intn(len(things))], things[u.w.rnd.Intn(len(things))]
+	u.swapThese(s, things[u.w.rnd.Intn(len(things))], things[u.w.rnd.Intn(len(things))])
+}
+
+func (u *modelUser) swapThese(s *fakeSide, a, b *thing) {
 	if s.isIn(a.id, b.id) || s.isIn(b.id, a.id) {
 		return
 	}
@@ -341,24 +348,29 @@ func noteAllIn(moved map[int]bool, s *fakeSide, t *thing) {
 	}
 }
 
+// moveTo moves an item to a name that is free.
+func (u *modelUser) moveTo(s *fakeSide, t *thing, folder, name string) {
+	u.log("user %v: mv %q %q", s.side, s.pathOf(t.id), s.pathOf(folder)+"/"+name)
+	if t.parent != folder || t.name != name {
+		u.partSavedAnew(t)
+	}
+	u.noteMove(s, t)
+	t.parent, t.name = folder, name
+	origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]
+	if emptied && s.side == Here && !t.folder && !u.isOn(OneDrive, t.origin) {
+		u.becomes(t.origin, origin)
+		u.reassign(t, origin)
+		u.anew[origin] = true
+	}
+}
+
 //nolint:gocyclo // one case per edit
 func (u *modelUser) change(s *fakeSide, t *thing, folder, name string, k float64) {
 	at := s.at(folder, name)
 	switch {
 	case k >= pFolder && k < pMove:
 		if (at == nil || at == t) && !s.isIn(folder, t.id) {
-			u.log("user %v: mv %q %q", s.side, s.pathOf(t.id), s.pathOf(folder)+"/"+name)
-			if t.parent != folder || t.name != name {
-				u.partSavedAnew(t)
-			}
-			u.noteMove(s, t)
-			t.parent, t.name = folder, name
-			origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]
-			if emptied && s.side == Here && !t.folder && !u.isOn(OneDrive, t.origin) {
-				u.becomes(t.origin, origin)
-				u.reassign(t, origin)
-				u.anew[origin] = true
-			}
+			u.moveTo(s, t, folder, name)
 		}
 	case k >= pMove && k < pEdit && !t.folder:
 		u.edit(s, t)
