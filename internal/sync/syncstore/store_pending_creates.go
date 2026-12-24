@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -727,6 +728,13 @@ func ReadUnfinishedCreates(
 }
 
 func listUnfinishedCreates(ctx context.Context, db *sql.DB) ([]syncdomain.PendingCreate, error) {
+	tables, err := listUserTables(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: listing unfinished creates: %w", err)
+	}
+	if slices.Contains(tables, "items") {
+		return listUnfinishedMakes(ctx, db)
+	}
 	rows, err := db.QueryContext(ctx, sqlListUnfinishedCreates)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: listing unfinished creates: %w", err)

@@ -1258,7 +1258,7 @@ asks for a part of it.
   observation window needs no parking and no order: where every live item is
   goes in first, then the deletes, each with what is still in it. Two items
   of one name stand in one folder; the `remote_state` view gives the second a
-  twin path (R-2.12.6).
+  twin path (R-2.12.6). A window looks for twins of what it placed only.
 - **A look** (`store_look.go`). `ReadLook` finds inside SQLite the settled
   items, which both sides hold as agreed, and returns the rest with the
   surroundings `Known` asks for and a count of what it left out. Paths the
@@ -1279,7 +1279,9 @@ asks for a part of it.
   `CommitStep` records in one transaction what it left, on the item and in
   `remote_tree` or `local_state`, with the delete ledger. A folder delete that
   left ignored content keeps the item on this side alone and records it in
-  `kept_local_folders`.
+  `kept_local_folders`. The empty files sync made and has not filled are the
+  begun makes with OneDrive's ID (`listUnfinishedMakes`, R-2.4.24), without
+  those whose ID was only found at the name (`Begun.Claimed`).
 - **A release.** `TakeItem` returns an item whole and leaves a row that says
   OneDrive alone has it, because other rows may name it as their folder;
   `PutItem` puts it back when its file could not be deleted here. A run that

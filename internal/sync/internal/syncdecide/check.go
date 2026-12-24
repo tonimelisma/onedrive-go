@@ -42,9 +42,6 @@ func (d *decider) check() error {
 // that puts an item in a folder, or takes it away, without everything that has
 // a name there, or that ends a folder without everything in it.
 func (d *decider) checkPart() error {
-	if len(d.known.SettledIn) == 0 {
-		return nil
-	}
 	for _, x := range d.rows {
 		here, there := &x.Sides[Here], &x.Sides[OneDrive]
 		if here.Presence == Has && there.Presence == Has && here.Place == x.want.Place && there.Place == x.want.Place {

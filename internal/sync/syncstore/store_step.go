@@ -1,8 +1,10 @@
 package syncstore
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	slashpath "path"
 	"strings"
 
@@ -24,16 +26,27 @@ type StepCommit struct {
 // NoteStep records that a step is about to run, or what more is known of what
 // it makes. The next look settles from it what an unrecorded step did.
 func (s *SyncStore) NoteStep(ctx context.Context, step *syncdecide.Step, known *syncdecide.Facts, at int64) error {
+	s.logStep("step noted", step, known.ID)
+	b := step.Before.Begun
+	claimed := b != nil && b.Claimed && b.Facts.ID == known.ID
+
 	return s.changeItem(ctx, step.Item, func(item *syncdecide.Item) {
-		item.Sides[step.Side].Begun = &syncdecide.Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: *known, At: at}
+		item.Sides[step.Side].Begun = &syncdecide.Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: *known, At: at, Claimed: claimed}
 	})
 }
 
 // ForgetStep takes back the note of a step that changed nothing.
 func (s *SyncStore) ForgetStep(ctx context.Context, step *syncdecide.Step) error {
+	s.logStep("note of a step taken back", step, step.Before.Facts.ID)
+
 	return s.changeItem(ctx, step.Item, func(item *syncdecide.Item) {
 		item.Sides[step.Side].Begun = step.Before.Begun
 	})
+}
+
+func (s *SyncStore) logStep(message string, step *syncdecide.Step, id string) {
+	s.logger.Debug(message, slog.Int64("item", int64(step.Item)), slog.Bool("here", step.Side == syncdecide.Here),
+		slog.String("step", string(step.Kind)), slog.String("name", step.To.Name), slog.String("item_id", id))
 }
 
 // TakeItem makes the item both sides agree on that has the given ID on
@@ -64,6 +77,7 @@ func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecid
 		return item, fmt.Errorf("syncstore: committing an item taken out: %w", err)
 	}
 	s.forgetCachedBaseline()
+	s.logger.Debug("item taken out", slog.Int64("item", int64(item.Key)), slog.String("item_id", itemID))
 
 	return item, nil
 }
@@ -71,6 +85,7 @@ func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecid
 // PutItem puts back an item as it was before TakeItem.
 func (s *SyncStore) PutItem(ctx context.Context, item *syncdecide.Item) error {
 	defer s.forgetCachedBaseline()
+	s.logger.Debug("item put back", slog.Int64("item", int64(item.Key)), slog.String("item_id", item.Sides[syncdecide.OneDrive].Facts.ID))
 
 	return saveItemTx(ctx, s.db, item)
 }
@@ -125,6 +140,15 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) (err error) {
 		return fmt.Errorf("syncstore: committing a step: %w", err)
 	}
 	s.forgetCachedBaseline()
+	message := "step recorded"
+	if c.Kept {
+		message = "folder kept here for what sync ignores in it"
+	}
+	id := c.Step.Before.Facts.ID
+	if c.Result != nil {
+		id = cmp.Or(c.Result.Facts.ID, id)
+	}
+	s.logStep(message, c.Step, id)
 
 	return nil
 }
@@ -286,4 +310,30 @@ func (s *SyncStore) SaveAnswers(ctx context.Context, driveID driveid.ID, answers
 	}
 
 	return nil
+}
+
+// listUnfinishedMakes are the empty files sync made on OneDrive and has not
+// filled, by the ID OneDrive gave them (ReadUnfinishedCreates).
+func listUnfinishedMakes(ctx context.Context, db sqlTxRunner) ([]syncdomain.PendingCreate, error) {
+	items, err := queryItemsTx(ctx, db, `r_begun IS NOT NULL AND item_type = ? AND NOT EXISTS (
+		SELECT 1 FROM remote_tree t WHERE t.item_id = r_id AND r_id <> '' AND t.size IS NOT 0) ORDER BY key`,
+		syncdomain.ItemTypeFile)
+	if err != nil {
+		return nil, err
+	}
+	var creates []syncdomain.PendingCreate
+	for i := range items {
+		here, there := &items[i].Sides[syncdecide.Here], &items[i].Sides[syncdecide.OneDrive]
+		if there.Begun.Kind != syncdecide.Make || there.Begun.Facts.ID == "" || there.Begun.Claimed ||
+			here.Presence == syncdecide.Has && !here.Facts.SizeUnknown && here.Facts.Size == 0 { // the empty file may be the whole one
+			continue
+		}
+		path, _, err := sidePathTx(ctx, db, syncdecide.Here, here.On())
+		if err != nil {
+			return nil, err
+		}
+		creates = append(creates, syncdomain.PendingCreate{Path: path, ItemID: there.Begun.Facts.ID})
+	}
+
+	return creates, nil
 }

@@ -74,6 +74,9 @@ type Begun struct {
 	Version Version
 	Facts   Facts
 	At      int64
+	// Claimed says that the ID is that of an empty file found at the name, not
+	// of one OneDrive has said it made: it may be anyone's.
+	Claimed bool
 }
 
 // moves reports whether the step gives the item another name.

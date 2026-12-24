@@ -25,6 +25,12 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 			{DriveID: drive, ItemID: "item-2", IsDeleted: true},
 		}, "delta-link", drive)
 	}
+	uploaded := storeLogRecord{message: "outcome committed to the baseline", attrs: map[string]string{
+		"path": "a.txt", "action_type": syncdomain.ActionUpload.String(), "item_id": "item-1",
+	}}
+	if newTestStore(t).ByItem() {
+		uploaded = storeLogRecord{message: "step recorded", attrs: map[string]string{"name": "a.txt", "step": "make", "item_id": "item-1"}}
+	}
 	runStoreLogCases(t, []storeLogCase{
 		{
 			name: "an observation", act: observe,
@@ -58,9 +64,7 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 				return store.ForgetBaselineLocalCtime(ctx, "a.txt")
 			},
 			want: []storeLogRecord{
-				{message: "outcome committed to the baseline", attrs: map[string]string{
-					"path": "a.txt", "action_type": syncdomain.ActionUpload.String(), "item_id": "item-1",
-				}},
+				uploaded,
 				{
 					message: "baseline row's change time forgotten; the next scan reads the file",
 					attrs:   map[string]string{"path": "a.txt"},

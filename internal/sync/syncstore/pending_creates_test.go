@@ -804,7 +804,9 @@ func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
 
 	store := newTestStore(t)
 	ctx := t.Context()
-	for key, create := range []syncdomain.PendingCreate{{Path: "named.txt", ItemID: "named"}, {Path: "lost.txt"}} {
+	for key, create := range []syncdomain.PendingCreate{
+		{Path: "named.txt", ItemID: "named"}, {Path: "lost.txt"}, {Path: "found.txt", ItemID: "found", Claimed: true},
+	} {
 		if store.ByItem() {
 			item := syncdecide.Item{Key: syncdecide.Key(key + 1), Type: syncdomain.ItemTypeFile}
 			item.Sides[syncdecide.Here] = syncdecide.Held{
@@ -814,6 +816,7 @@ func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
 			step := &syncdecide.Step{
 				Kind: syncdecide.Make, Item: item.Key, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: create.Path}, Version: 1,
 			}
+			step.Before.Begun = &syncdecide.Begun{Facts: syncdecide.Facts{ID: create.ItemID}, Claimed: create.Claimed}
 			require.NoError(t, store.NoteStep(ctx, step, &syncdecide.Facts{ID: create.ItemID, Hash: "h", Size: 5}, 1))
 		} else {
 			require.NoError(t, store.RecordPendingCreateIntent(ctx, &syncdomain.PendingCreate{Path: create.Path}))

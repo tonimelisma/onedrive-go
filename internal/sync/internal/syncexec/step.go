@@ -123,10 +123,11 @@ func (r *stepRun) note(ctx context.Context, kind syncdecide.StepKind, known *syn
 	at := syncdomain.StoredTimeNano(r.clock.Now())
 	step := r.Step
 	step.Kind = kind
+	claimed := r.begunMake() != nil && r.begunMake().Claimed
 	if err := r.records.NoteStep(ctx, &step, known, at); err != nil {
 		return fmt.Errorf("writing down %s of %s: %w", kind, r.Action.Path, err)
 	}
-	r.Step.Before.Begun = &syncdecide.Begun{Kind: kind, To: step.To, Version: step.Version, Facts: *known, At: at}
+	r.Step.Before.Begun = &syncdecide.Begun{Kind: kind, To: step.To, Version: step.Version, Facts: *known, At: at, Claimed: claimed}
 
 	return nil
 }
@@ -172,6 +173,11 @@ func (r *stepRun) RecordPendingCreateIntent(context.Context, *syncdomain.Pending
 func (r *stepRun) RecordPendingCreate(ctx context.Context, pending *syncdomain.PendingCreate) error {
 	known := r.known()
 	known.ID = pending.ItemID
+	if b := r.begunMake(); b != nil {
+		found := *b
+		found.Facts.ID, found.Claimed = pending.ItemID, pending.Claimed
+		r.Step.Before.Begun = &found
+	}
 
 	return r.note(ctx, r.Step.Kind, known)
 }
@@ -227,15 +233,15 @@ func (r *firstTry) PendingCreateAt(context.Context, string) (syncdomain.PendingC
 
 // executeStep runs a step and records what it left.
 func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAction, work *StepWork) actionResult {
+	if work.Clash != nil {
+		return actionResult{err: work.Clash, stage: "give the item its name on OneDrive"}
+	}
 	run := &firstTry{stepRun: &stepRun{StepWork: work, records: wp.steps.records, clock: wp.clock}}
 	run.earlier = run.begunMake()
 	work.Result, work.Kept = nil, false
 	if work.Step.Kind.NeedsNote() {
 		if err := run.note(ctx, work.Step.Kind, run.known()); err != nil {
 			return actionResult{err: err, stage: "write the step down"}
-	if work.Clash != nil {
-		return actionResult{err: work.Clash, stage: "give the item its name on OneDrive"}
-	}
 		}
 	}
 	cfg := *wp.cfg
