@@ -1267,8 +1267,8 @@ fresh login.
 The inner code is the only reliable signal, so classification must use the
 most specific code rather than the outer one:
 
-- `graph.MostSpecificErrorCode(body)` returns the innermost code, falling back
-  to the outer code.
+- `GraphError.MostSpecificCode()` returns the innermost code, falling back to
+  the outer code.
 - `errors.Is(err, graph.ErrProviderReadOnly)` identifies the condition on a
   returned error.
 

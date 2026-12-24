@@ -97,7 +97,7 @@ func TestBuildGraphError_RedactsSecretsInCodes(t *testing.T) {
 	assert.Equal(t, []string{"[REDACTED_URL]"}, err.InnerCodes)
 	assert.Equal(t, `graph: HTTP 400 "[REDACTED_URL]" (request-id: req-123): Invalid request`, err.Error(),
 		"the redaction mark holds brackets, so the text quotes it")
-	assert.Equal(t, "[REDACTED_URL]", MostSpecificErrorCode([]byte(body)))
+	assert.Equal(t, "[REDACTED_URL]", MostSpecificErrorCodeForTest([]byte(body)))
 
 	// The record names the codes redacted alike when the body fails to read
 	// after the whole error object arrived.

@@ -423,18 +423,6 @@ type graphErrorNode struct {
 	InnerErrorLower json.RawMessage `json:"innererror"`
 }
 
-// MostSpecificErrorCode returns the innermost Graph error code in a raw error
-// response body, falling back to the outer code, sanitized like the code on a
-// GraphError. Callers outside the client -- live test preflights in
-// particular -- need the same view of a response the client has, and the
-// distinction matters: a backend read-only window is an outer accessDenied
-// whose inner code is the only thing that identifies it.
-func MostSpecificErrorCode(body []byte) string {
-	code, _, innerCodes := parseGraphErrorBody(body)
-
-	return sanitizeGraphErrorText(mostSpecificCode(code, innerCodes))
-}
-
 func mostSpecificCode(code string, innerCodes []string) string {
 	for i := len(innerCodes) - 1; i >= 0; i-- {
 		if innerCodes[i] != "" {
@@ -443,12 +431,6 @@ func mostSpecificCode(code string, innerCodes []string) string {
 	}
 
 	return code
-}
-
-// IsProviderReadOnlyCode reports whether a Graph error code identifies a
-// backend read-only window.
-func IsProviderReadOnlyCode(code string) bool {
-	return strings.EqualFold(code, graphCodeServiceReadOnly)
 }
 
 // parseGraphErrorBody reads the error member of an answer's body. It returns
