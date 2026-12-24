@@ -175,7 +175,7 @@ func TestExecutor_Download_RecordsObservedLocalMtime(t *testing.T) {
 		Path:    "observed.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{},
+		Remote:  &syncexec.ThereForTest{},
 	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
@@ -223,7 +223,7 @@ func TestExecutor_Download_KnownEmptyItemRejectsNonEmptyBody(t *testing.T) {
 		Path:    "empty.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{Size: 0, SizeKnown: true, Mtime: 1},
+		Remote:  &syncexec.ThereForTest{Size: 0, SizeKnown: true, Mtime: 1},
 	}).Work())
 
 	// A known size of 0 is not read as "unknown", which would accept any body.

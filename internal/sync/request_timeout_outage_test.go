@@ -600,17 +600,17 @@ func TestWorkerPool_ACommitThatOutlastsItsBoundIsAStoreFailure(t *testing.T) {
 }
 
 // unansweringRecordStore keeps notes whose record of a created
-// item never answers: RecordPendingCreate waits until its context ends and
+// item never answers: NoteStep waits until its context ends and
 // returns that context's error, as database/sql does. It waits only on a
 // context that ends within bound and fails at once on any other, so a record
 // that does not take the executor's store bound fails the test quickly
 // instead of waiting out OutcomeCommitTimeout.
 type unansweringRecordStore struct {
-	syncexec.Notes
+	syncexec.NoRecordsForTest
 	bound time.Duration
 }
 
-func (s unansweringRecordStore) RecordPendingCreate(ctx context.Context, _ *syncdomain.PendingCreate) error {
+func (s unansweringRecordStore) NoteStep(ctx context.Context, _ *syncdecide.Step, _ *syncdecide.Begun) error {
 	deadline, bounded := ctx.Deadline()
 	if !bounded {
 		return errors.New("the record's context has no deadline")
@@ -645,7 +645,7 @@ func TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure(t *testing.T) 
 		in.Hooks.StoreAccessTimeout = workerTestCommitBound
 		in.Transfers = driveops.NewTransferManager(&syncfixture.WorkerMockDownloader{}, ul, nil, synctest.TestLogger(t))
 	})
-	cfg.KeepNotesForTest(unansweringRecordStore{Notes: syncfixture.NewMemoryExecutorRecords(time.Now), bound: workerTestCommitBound})
+	cfg.KeepRecordsForTest(unansweringRecordStore{bound: workerTestCommitBound})
 	e := syncexec.NewExecution(cfg)
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 

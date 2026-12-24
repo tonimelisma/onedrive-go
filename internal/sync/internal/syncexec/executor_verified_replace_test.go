@@ -33,7 +33,7 @@ func localDeleteActionFor(t *testing.T, path string) *ActionForTest {
 		Path:    path,
 		ItemID:  "item-" + path,
 		DriveID: driveid.New(synctest.TestDriveID),
-		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: hash, Size: int64(len(syncedContent))},
+		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFile, Hash: hash, Size: int64(len(syncedContent))},
 	}
 }
 
@@ -153,7 +153,7 @@ func TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded(t *testing.
 			info, err := os.Stat(target)
 			require.NoError(t, err)
 
-			planned := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Size: info.Size(), Mtime: info.ModTime().UnixNano()}
+			planned := &HereForTest{ItemType: syncdomain.ItemTypeFile, Size: info.Size(), Mtime: info.ModTime().UnixNano()}
 			if tt.plannedHash {
 				// The scan reused the stale synced hash for the edited file.
 				planned.Hash = syncfixture.TestQuickXor(synced)
@@ -164,7 +164,7 @@ func TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded(t *testing.
 				ItemID:  "item-doc",
 				DriveID: driveid.New(synctest.TestDriveID),
 				Local:   planned,
-				Remote: &syncdomain.RemoteState{
+				Remote: &ThereForTest{
 					ItemID: "item-doc", ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor(remote),
 					Size: int64(len(remote)), Mtime: 1,
 				},

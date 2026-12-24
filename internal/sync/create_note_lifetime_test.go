@@ -15,8 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
@@ -60,12 +62,9 @@ func requireNoPendingCreateAt(t *testing.T, store *syncstore.SyncStore, path, wh
 // Validates: R-5.6.15
 //
 // A zero-byte file is complete as created: graph runs no create hook for it,
-// so only its intent names the path, and the attempt clears the intent when
-// it succeeds. A shutdown landing as the create succeeded skipped that clear
-// (a canceled context keeps the intent of a create that may still land), so
-// the intent outlived a file that was already synced. The clear after a
-// success runs detached from the action's context, and the commit of the
-// outcome drops whatever record its path or item still has.
+// so only the note of its step names the path, and the record of the finished
+// step ends that note, also when a shutdown landed as the create succeeded.
+// Kept, it outlived a file that was already synced.
 func TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow(t *testing.T) {
 	t.Parallel()
 
@@ -81,22 +80,40 @@ func TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow(t *testing.T) {
 
 			actionCtx, cancelAction := context.WithCancel(t.Context())
 			defer cancelAction()
-			ul := &syncfixture.CreatingTestUploader{Create: func(context.Context, graph.CreatedFunc) (*graph.Item, error) {
+			var store *syncstore.SyncStore
+			ul := &syncfixture.CreatingTestUploader{Create: func(ctx context.Context, _ graph.CreatedFunc) (*graph.Item, error) {
+				if _, _, noted, err := store.CreateNotedForTest(ctx, "empty.txt"); err != nil || !noted {
+					return nil, fmt.Errorf("the create is not noted before it is asked for: %w", err)
+				}
 				if tc.canceled {
 					cancelAction()
 				}
 				return zeroByteCreatedItem(), nil
 			}}
-			_, logger := syncfixture.NewDebugLogBuffer()
-			e, records, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
+			cfg, store, syncRoot := newWorkerTestSetupWith(t, func(in *syncexec.ExecutorInputs) {
+				in.Transfers = driveops.NewTransferManager(&syncfixture.WorkerMockDownloader{}, ul, nil, synctest.TestLogger(t))
+			})
 			syncfixture.WriteExecTestFile(t, syncRoot, "empty.txt", "")
-			records.NoteCreate("empty.txt")
+			item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFile}
+			here := &item.Sides[syncdecide.Here]
+			here.Presence, here.Place, here.Version = syncdecide.Has, syncdecide.Place{Parent: syncdecide.Root, Name: "empty.txt"}, 1
+			require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+			work := newFileUploadAction("empty.txt").Work()
+			work.Step.Item, work.Step.To, work.DriveID = item.Key, here.Place, driveid.New(syncfixture.EngineTestDriveID)
+			steps := syncexec.NewStepBook(&stepRecords{SyncStore: store, driveID: work.DriveID})
+			steps.Put(1, work)
+			pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: steps})
 
-			outcome := e.ExecuteUpload(actionCtx, newFileUploadAction("empty.txt").Work())
-			syncfixture.RequireOutcomeSuccess(t, &outcome)
-			_, found, err := records.PendingCreateAt(t.Context(), "empty.txt")
+			pool.ExecuteActionForTest(actionCtx, &syncdomain.TrackedAction{ID: 1, Action: work.Action})
+
+			require.NotNil(t, work.Result, "the step ended")
+			_, _, noted, err := store.CreateNotedForTest(t.Context(), "empty.txt")
 			require.NoError(t, err)
-			assert.False(t, found, "the attempt that succeeded clears its intent")
+			assert.False(t, noted, "the step that ended has no note")
+			known, _, err := store.ReadLook(t.Context(), &syncstore.LookOptions{})
+			require.NoError(t, err)
+			require.Len(t, known.Items, 1)
+			assert.Nil(t, known.Items[0].Sides[syncdecide.OneDrive].Begun)
 		})
 	}
 }
@@ -173,7 +190,7 @@ func TestRunOnce_AdoptedPlaceholderWithAnEmptyLocalFileLosesItsRecord(t *testing
 	// holds the empty file and only the intent names its path.
 	require.NoError(t, os.WriteFile(filepath.Join(h.syncRoot, "empty.txt"), nil, 0o600))
 	require.NoError(t, recordCreate(t.Context(), h.eng.store, &syncdomain.PendingCreate{
-		Path: "empty.txt", ParentID: "root",
+		Path: "empty.txt",
 	}))
 	remote.mu.Lock()
 	remote.addFile(t, "orphan", "root", "empty.txt", "")
@@ -272,19 +289,17 @@ func TestUploadNewFile_RemovedPlaceholderLeavesNoRecord(t *testing.T) {
 				},
 			}
 			_, logger := syncfixture.NewDebugLogBuffer()
-			e, records, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
+			e, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
-			records.NoteCreate("doc.txt")
+			action := newFileUploadAction("doc.txt")
+			action.Begun = syncexec.NotedCreateForTest(time.Now())
 
-			_, uploadErr := e.UploadNewFileForTest(actionCtx, (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
-				driveid.New(syncfixture.TestDriveID), syncexec.GraphRootID, "doc.txt", local)
+			_, uploadErr := tryNewFile(actionCtx, e, action, driveid.New(syncfixture.TestDriveID), local)
 			require.Error(t, uploadErr)
 
-			pending, found, err := records.PendingCreateAt(t.Context(), "doc.txt")
-			require.NoError(t, err)
-			require.Equal(t, tc.wantKept, found)
+			require.Equal(t, tc.wantKept, action.Begun != nil)
 			if tc.wantKept {
-				assert.Equal(t, "new-item", pending.ItemID)
+				assert.Equal(t, "new-item", action.Begun.Facts.ID)
 			}
 		})
 	}
@@ -313,10 +328,11 @@ func TestExecuteUpload_LookupFailureAfterACreateIsNotAGoneParent(t *testing.T) {
 		GetItemFunc: func(string) (*graph.Item, error) { return nil, graph.ErrNotFound },
 	}
 	_, logger := syncfixture.NewDebugLogBuffer()
-	e, records, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
+	e, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 	syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
-	outcome := e.ExecuteUpload(t.Context(), newFileUploadAction("doc.txt").Work())
+	work := newFileUploadAction("doc.txt").Work()
+	outcome := e.ExecuteUpload(t.Context(), work)
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	var gone *syncexec.RemoteItemGoneError
@@ -324,10 +340,8 @@ func TestExecuteUpload_LookupFailureAfterACreateIsNotAGoneParent(t *testing.T) {
 	var created *graph.CreatedItemError
 	require.ErrorAs(t, outcome.Error, &created)
 	assert.Equal(t, "new-item", created.Item.ID)
-	pending, found, err := records.PendingCreateAt(t.Context(), "doc.txt")
-	require.NoError(t, err)
-	require.True(t, found, "the outcome is unknown: the created item may hold the content")
-	assert.Equal(t, "new-item", pending.ItemID)
+	require.NotNil(t, work.Step.Before.Begun, "the outcome is unknown: the created item may hold the content")
+	assert.Equal(t, "new-item", work.Step.Before.Begun.Facts.ID)
 }
 
 // Validates: R-5.6.15, R-5.5.2
@@ -453,7 +467,7 @@ func runFinishIntoPlaceholderCase(t *testing.T, tc *finishIntoPlaceholderCase) (
 		return &graph.Item{ID: testPlaceholderID}, nil
 	}
 	_, logger := syncfixture.NewDebugLogBuffer()
-	e, _, syncRoot := newPendingCreateTestExecutorWith(t, ul, logger, func(in *syncexec.ExecutorInputs) {
+	e, syncRoot := newPendingCreateTestExecutorWith(t, ul, logger, func(in *syncexec.ExecutorInputs) {
 		in.Items = &syncfixture.ExecutorMockItemClient{GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
 			item := tc.item
 			return &item, nil
@@ -488,7 +502,7 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 		t.Helper()
 
 		_, logger := syncfixture.NewDebugLogBuffer()
-		e, _, syncRoot := newPendingCreateTestExecutorWith(t, &syncfixture.CreatingTestUploader{}, logger, func(in *syncexec.ExecutorInputs) {
+		e, syncRoot := newPendingCreateTestExecutorWith(t, &syncfixture.CreatingTestUploader{}, logger, func(in *syncexec.ExecutorInputs) {
 			in.Items = &syncfixture.ExecutorMockItemClient{GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
 				return nil, readErr
 			}}
@@ -603,7 +617,7 @@ func newPollWatchTestWith(t *testing.T, placeholder string) *pollWatchTest {
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
-		Path: "doc.txt", ParentID: "root", ItemID: placeholder, IntendedAt: syncdomain.StoredTimeNano(clock.Now()),
+		Path: "doc.txt", ItemID: placeholder,
 	}))
 
 	judgeCreates(t, rt, bl) // sees that the file is gone here
@@ -690,7 +704,7 @@ func TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll(t *testing.
 
 			w := newPollWatchTest(t)
 			require.NoError(t, recordCreate(t.Context(), w.eng.store, &syncdomain.PendingCreate{
-				Path: "elsewhere.txt", ParentID: "root",
+				Path: "elsewhere.txt",
 			}))
 			endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
 
@@ -855,7 +869,7 @@ func newMountRootWatchTest(t *testing.T, withEvents bool) *mountRootWatchTest {
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
-		Path: "doc.txt", ParentID: mountRoot, IntendedAt: syncdomain.StoredTimeNano(clock.Now()),
+		Path: "doc.txt",
 	}))
 
 	judgeCreates(t, rt, bl) // sees that the file is gone here

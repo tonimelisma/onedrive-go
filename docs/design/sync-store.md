@@ -365,8 +365,8 @@ An action carries out one step of an item, and the store records it twice
 (`store_step.go`). `NoteStep` writes the step down before it runs, on the item
 (`l_begun`, `r_begun`), so that the next look tells its result from a change of
 the user, also when the process died in between
-(`TestStoreItems_ACrashLosesTheRecordNotTheNote`). `ForgetStep` takes back the
-note of a step that changed nothing. `CommitStep` records in one transaction
+(`TestStoreItems_ACrashLosesTheRecordNotTheNote`). Given no note, it takes back
+the one of a step that changed nothing. `CommitStep` records in one transaction
 what the step left: on the item, and in `remote_tree` or `local_state`, with
 the delete ledger, so that the next look finds the two agreeing before
 OneDrive's change list or a scan reports it.
@@ -550,7 +550,7 @@ attempt that was canceled, or whose create ended without an answer
 
 A retry of a lost create gets a 409. The executor claims the file of exactly
 that name when it is live and empty, the note names no ID yet, and the note is
-no older than `PendingCreateIntentTTL` (72 h, `PendingCreate.IntentIsFresh`);
+no older than `PendingCreateIntentTTL` (72 h, `CreateIsFresh`);
 it uploads into it by ID with If-Match ([sync-execution.md](sync-execution.md),
 `TestUploadNewFile_CreateWhoseAnswerWasLostIsFinishedByTheRetry`). Without such
 a note a 409 claims nothing

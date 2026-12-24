@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	stdsync "sync"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -39,6 +39,12 @@ type StepWork struct {
 	Result *syncdecide.Result
 	// Kept says that the folder to delete here stayed for what sync ignores.
 	Kept bool
+
+	// earlier is the note an earlier try to make the item left. The note this
+	// try writes is no evidence of an earlier one.
+	earlier *syncdecide.Begun
+	// oldNameLeft says that a move here could not take the old name away.
+	oldNameLeft bool
 }
 
 // Standing is an entry here as the look saw it.
@@ -88,8 +94,7 @@ func (w *StepWork) newParentID() (string, error) {
 
 // StepRecords is where steps are written down before and after they run.
 type StepRecords interface {
-	NoteStep(ctx context.Context, step *syncdecide.Step, known *syncdecide.Facts, at int64) error
-	ForgetStep(ctx context.Context, step *syncdecide.Step) error
+	NoteStep(ctx context.Context, step *syncdecide.Step, note *syncdecide.Begun) error
 	RecordStep(ctx context.Context, work *StepWork) error
 }
 
@@ -132,128 +137,58 @@ func (b *StepBook) Drop(actionID int64) {
 	delete(b.works, actionID)
 }
 
-// stepRun is one try of a step: the records the executor keeps of creates and
-// of moves here are the step's own note.
-type stepRun struct {
-	*StepWork
-
-	records StepRecords
-	clock   syncdomain.SyncClock
-	// moving says that a move here is written down, and moved that its old
-	// name is gone.
-	moving, moved bool
-}
-
-func (r *stepRun) note(ctx context.Context, kind syncdecide.StepKind, known *syncdecide.Facts) error {
-	at := syncdomain.StoredTimeNano(r.clock.Now())
-	step := r.Step
-	step.Kind = kind
-	claimed := r.begunMake() != nil && r.begunMake().Claimed
-	if err := r.records.NoteStep(ctx, &step, known, at); err != nil {
-		return fmt.Errorf("writing down %s of %s: %w", kind, r.Path, err)
+// note writes the step down on its item, before it runs and as more of what it
+// makes is known; nil takes the note back, when nothing of the step is on the
+// side.
+func (e *Executor) note(ctx context.Context, work *StepWork, note *syncdecide.Begun) error {
+	if note != nil {
+		note.To, note.Version, note.At = work.Step.To, work.Step.Version, syncdomain.StoredTimeNano(e.nowFunc())
 	}
-	r.Step.Before.Begun = &syncdecide.Begun{Kind: kind, To: step.To, Version: step.Version, Facts: *known, At: at, Claimed: claimed}
+	if err := e.records.NoteStep(ctx, &work.Step, note); err != nil {
+		return fmt.Errorf("writing down the step of %s: %w", work.Path, err)
+	}
+	work.Step.Before.Begun = note
 
 	return nil
 }
 
 // begunMake is the note of an earlier try, or of this one, to make the item.
-func (r *stepRun) begunMake() *syncdecide.Begun {
-	if b := r.Step.Before.Begun; b != nil && b.Kind == syncdecide.Make {
+func (w *StepWork) begunMake() *syncdecide.Begun {
+	if b := w.Step.Before.Begun; b != nil && b.Kind == syncdecide.Make {
 		return b
 	}
 
 	return nil
 }
 
-// known is what can be told beforehand of what the step leaves.
-func (r *stepRun) known() *syncdecide.Facts {
-	facts := &syncdecide.Facts{ID: r.Step.Before.Facts.ID}
-	if b := r.begunMake(); b != nil {
-		facts.ID = b.Facts.ID
-	}
-	if r.Step.Kind != syncdecide.Delete {
-		facts.Hash, facts.Size = r.Step.Source.Facts.Hash, r.Step.Source.Facts.Size
+// placeholder is OneDrive's ID of the file a try to make the item left there.
+func (w *StepWork) placeholder() string {
+	if b := w.begunMake(); b != nil {
+		return b.Facts.ID
 	}
 
-	return facts
+	return ""
 }
 
-// forget takes the note back: nothing of the step is on the side.
-func (r *stepRun) forget(ctx context.Context) error {
-	r.Step.Before.Begun = nil
-	if err := r.records.ForgetStep(ctx, &r.Step); err != nil {
-		return fmt.Errorf("taking back the note of %s: %w", r.Path, err)
+// lostCreate reports whether an earlier try can have left an empty file on
+// OneDrive whose ID never came: the one state in which an empty file at the
+// path is taken for this client's own (resolveCreateConflict).
+func (w *StepWork) lostCreate(now time.Time) bool {
+	return w.placeholder() == "" && w.earlier != nil && syncdomain.CreateIsFresh(w.earlier.At, now)
+}
+
+// expected is the note of the step with what can be told beforehand of what it
+// leaves.
+func (w *StepWork) expected() *syncdecide.Begun {
+	note := &syncdecide.Begun{Kind: w.Step.Kind, Facts: syncdecide.Facts{ID: w.Step.Before.Facts.ID}}
+	if b := w.begunMake(); b != nil {
+		note.Facts.ID, note.Claimed = b.Facts.ID, b.Claimed
+	}
+	if w.Step.Kind != syncdecide.Delete {
+		note.Facts.Hash, note.Facts.Size = w.Step.Source.Facts.Hash, w.Step.Source.Facts.Size
 	}
 
-	return nil
-}
-
-func (r *stepRun) RecordPendingCreate(ctx context.Context, pending *syncdomain.PendingCreate) error {
-	known := r.known()
-	known.ID = pending.ItemID
-	if b := r.begunMake(); b != nil {
-		found := *b
-		found.Facts.ID, found.Claimed = pending.ItemID, pending.Claimed
-		r.Step.Before.Begun = &found
-	}
-
-	return r.note(ctx, r.Step.Kind, known)
-}
-
-// ClearPendingCreateIntent keeps a note that names the file an earlier try made:
-// that try's file is still this client's, whatever this one came to.
-func (r *stepRun) ClearPendingCreateIntent(ctx context.Context, _ string) error {
-	if b := r.begunMake(); b != nil && b.Facts.ID != "" {
-		return nil
-	}
-
-	return r.forget(ctx)
-}
-
-func (r *stepRun) ForgetRemovedPlaceholder(ctx context.Context, _, _ string) error {
-	return r.forget(ctx)
-}
-
-// RecordLocalMoveIntent writes any move here down as one, which is what a file
-// with two names is recognized by, and a temporary name by its own kind.
-func (r *stepRun) RecordLocalMoveIntent(ctx context.Context) error {
-	r.moving = true
-
-	kind := syncdecide.Move
-	if r.Step.Kind == syncdecide.SetAside {
-		kind = r.Step.Kind
-	}
-
-	return r.note(ctx, kind, &syncdecide.Facts{})
-}
-
-// ClearLocalMoveIntent waits for the end of the step, which records the move
-// and with it that nothing of it is left to do.
-func (r *stepRun) ClearLocalMoveIntent(context.Context) error {
-	r.moved = true
-
-	return nil
-}
-
-// firstTry is the earlier try's note as the executor reads it; the note this
-// try has just written is no evidence of an earlier one.
-type firstTry struct {
-	*stepRun
-
-	earlier *syncdecide.Begun
-}
-
-func (r *firstTry) PendingCreateAt(context.Context, string) (syncdomain.PendingCreate, bool, error) {
-	b := r.begunMake()
-	switch {
-	case b != nil && b.Facts.ID != "":
-		return syncdomain.PendingCreate{ItemID: b.Facts.ID, IntendedAt: b.At}, true, nil
-	case r.earlier != nil:
-		return syncdomain.PendingCreate{IntendedAt: r.earlier.At}, true, nil
-	default:
-		return syncdomain.PendingCreate{}, false, nil
-	}
+	return note
 }
 
 // executeStep runs a step and records what it left.
@@ -261,33 +196,23 @@ func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionRes
 	if work.Clash != nil {
 		return actionResult{err: work.Clash, stage: "give the item its name on OneDrive"}
 	}
-	run := &firstTry{stepRun: &stepRun{StepWork: work, records: wp.steps.records, clock: wp.clock}}
-	run.earlier = run.begunMake()
-	work.Result, work.Kept = nil, false
-	cfg := *wp.cfg
-	cfg.notes = run
-	exec := NewExecution(&cfg)
-	exec.publishing = func(identity synctree.FileIdentity) error {
-		known := run.known()
-		known.Identity, known.HasIdentity = identity, true
-
-		return run.note(ctx, work.Step.Kind, known)
-	}
-	outcome, ended := exec.takeSecondNameAway(ctx, run.stepRun)
+	work.Result, work.Kept, work.earlier, work.oldNameLeft = nil, false, work.begunMake(), false
+	exec := NewExecution(wp.cfg)
+	outcome, ended := exec.takeSecondNameAway(ctx, work)
 	if !ended {
 		if work.Step.Kind.NeedsNote() {
-			if err := run.note(ctx, work.Step.Kind, run.known()); err != nil {
+			if err := exec.note(ctx, work, work.expected()); err != nil {
 				return actionResult{err: err, stage: "write the step down"}
 			}
 		}
-		outcome = wp.runStep(ctx, exec, run)
+		outcome = dispatchStep(ctx, exec, work)
 	}
 	if !outcome.Success {
 		return actionResult{outcome: &outcome, err: outcome.Error}
 	}
 	work.Kept = outcome.KeptLocally
-	result := work.resultOf(&outcome, syncdomain.StoredTimeNano(wp.clock.Now()))
-	if run.moving && !run.moved {
+	result := work.resultOf(&outcome, syncdomain.StoredTimeNano(exec.nowFunc()))
+	if work.oldNameLeft {
 		left := work.Step.Before.On()
 		result.NameLeft = &left
 	}
@@ -295,7 +220,7 @@ func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionRes
 		work.Result = result
 	}
 	if err := RunDetachedStoreAccess(ctx, wp.outcomeCommitBound(), func(commitCtx context.Context) error {
-		return wp.steps.records.RecordStep(commitCtx, work)
+		return exec.records.RecordStep(commitCtx, work)
 	}); err != nil {
 		work.Result = nil
 
@@ -308,35 +233,20 @@ func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionRes
 // takeSecondNameAway comes before the step's own note: until that name is gone,
 // only the note of the move that left it tells it from a file of the user's. It
 // reports whether the step has ended with that.
-func (e *Executor) takeSecondNameAway(ctx context.Context, run *stepRun) (outcome syncdomain.ActionOutcome, ended bool) {
-	if run.SecondName == "" {
+func (e *Executor) takeSecondNameAway(ctx context.Context, work *StepWork) (outcome syncdomain.ActionOutcome, ended bool) {
+	if work.SecondName == "" {
 		return outcome, false
 	}
-	finished, err := e.finishHalfMove(ctx, run.StepWork)
+	finished, err := e.finishHalfMove(ctx, work)
 	if err != nil {
-		return e.failedOutcomeWithFailure(run.StepWork, run.Type, err, run.Path, syncdomain.PermissionCapabilityLocalWrite), true
+		return e.failedOutcomeWithFailure(work, work.Type, err, work.Path, syncdomain.PermissionCapabilityLocalWrite), true
 	}
 	if finished {
-		run.moved = true
-		outcome = e.moveOutcome(run.StepWork)
-		outcome.LocalCtime = e.movedLocalChangeTime(run.StepWork, e.syncTree.Spelling(run.Path))
+		outcome = e.moveOutcome(work)
+		outcome.LocalCtime = e.movedLocalChangeTime(work, e.syncTree.Spelling(work.Path))
 	}
 
 	return outcome, finished
-}
-
-func (wp *WorkerPool) runStep(
-	ctx context.Context, exec *Executor, run *firstTry,
-) syncdomain.ActionOutcome {
-	outcome := dispatchStep(ctx, exec, run.StepWork)
-	if !outcome.Success && run.moved {
-		if err := RunDetachedStoreAccess(ctx, wp.outcomeCommitBound(), run.forget); err != nil {
-			wp.logger.Warn("Could not take back the note of a move that did not happen",
-				slog.String("path", run.Path), slog.Any("error", err))
-		}
-	}
-
-	return outcome
 }
 
 // finishHalfMove takes away the name that is one too many of a file whose

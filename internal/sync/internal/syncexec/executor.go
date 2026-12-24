@@ -74,10 +74,9 @@ type ExecutorConfig struct {
 	// isSharedFolder is ExecutorInputs.IsSharedFolder; nil for none.
 	isSharedFolder func(relPath string, info fs.FileInfo) bool
 
-	// notes is where the step that runs is written down: executeStep sets it,
-	// and an operation of no step, a release of a tree, makes and moves
-	// nothing.
-	notes Notes
+	// records is where steps are written down (NewWorkerPool). An operation of
+	// no step, a release of a tree, makes and moves nothing.
+	records StepRecords
 
 	// parentChecks remembers the remote parents already read live for the
 	// plan being executed, so sibling creates do not read them again.
@@ -90,8 +89,6 @@ type ExecutorConfig struct {
 // shared ExecutorConfig, parentChecks, guards itself.
 type Executor struct {
 	*ExecutorConfig
-	// publishing is syncDownloadTarget.publishing.
-	publishing func(synctree.FileIdentity) error
 }
 
 // ExecutorInputs is everything NewExecutorConfig builds an executor

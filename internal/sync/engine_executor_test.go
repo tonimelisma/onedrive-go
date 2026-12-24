@@ -41,7 +41,7 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 		Path:    "hash-reject.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{Hash: "remote-hash", Size: 4096, Mtime: 1},
+		Remote:  &syncexec.ThereForTest{Hash: "remote-hash", Size: 4096, Mtime: 1},
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())

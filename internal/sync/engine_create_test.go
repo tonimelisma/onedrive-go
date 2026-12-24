@@ -89,7 +89,7 @@ func TestExecutor_Upload_ListingFailureAfterACreateConflictIsClassifiedByItsOwnA
 			client.ListChildrenFn = func(context.Context, driveid.ID, string) ([]graph.Item, error) {
 				return nil, read.err
 			}
-			e, _, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
+			e, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "mine\n")
 
 			_, err := e.UploadNewFileForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}).Work(),

@@ -38,7 +38,7 @@ func TestSteps_AHalfDoneMoveOfAFileBothSidesEditedKeepsBoth(t *testing.T) {
 	remote.moveAt(t, "a", "b")
 	require.NoError(t, eng.store.NoteStep(t.Context(), &syncdecide.Step{
 		Kind: syncdecide.Move, Item: 1, Side: syncdecide.Here, To: syncdecide.Place{Name: "b"},
-	}, &syncdecide.Facts{}, 1))
+	}, &syncdecide.Begun{Kind: syncdecide.Move, To: syncdecide.Place{Name: "b"}, At: 1}))
 	require.NoError(t, os.Link(filepath.Join(root, "a"), filepath.Join(root, "b")))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "a"), []byte("mine is longer\n"), 0o600), "in place")
 	remote.setContent(t, "item-a", "theirs\n")

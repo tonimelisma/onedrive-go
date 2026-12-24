@@ -97,7 +97,7 @@ func writeKilledUploadStore(t *testing.T, statePath string) {
 	livePath := filepath.Join(t.TempDir(), "state.db")
 	store, err := syncstore.NewSyncStore(t.Context(), livePath, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
-	left := &syncdomain.PendingCreate{Path: "new.txt", ItemID: "left-empty", ParentID: "root"}
+	left := &syncdomain.PendingCreate{Path: "new.txt", ItemID: "left-empty"}
 
 	require.NoError(t, store.SeedCreateForTest(t.Context(), left))
 

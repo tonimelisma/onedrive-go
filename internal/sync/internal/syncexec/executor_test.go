@@ -118,7 +118,7 @@ func mustNewExecutorConfig(t *testing.T, in *ExecutorInputs) *ExecutorConfig {
 	}
 	cfg, err := NewExecutorConfig(in)
 	require.NoError(t, err)
-	cfg.KeepNotesForTest(syncfixture.NewMemoryExecutorRecords(in.Now))
+	cfg.KeepRecordsForTest(NoRecordsForTest{})
 
 	return cfg
 }
@@ -152,7 +152,7 @@ func TestExecutor_CreateLocalFolder(t *testing.T) {
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "docs/notes",
 		CreateSide: syncdomain.CreateLocal,
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			ItemID: "folder1",
 			Mtime:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano(),
 		},
@@ -185,7 +185,7 @@ func TestExecutor_CreatedFolderFollowsTheUmask(t *testing.T) {
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "docs/notes",
 		CreateSide: syncdomain.CreateLocal,
-		Remote:     &syncdomain.RemoteState{ItemID: "folder1"},
+		Remote:     &ThereForTest{ItemID: "folder1"},
 	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
@@ -524,7 +524,7 @@ func TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending(
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "new-name.txt",
 		OldPath: "old-name.txt",
-		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: "hash-before-the-local-edit"},
+		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFile, Hash: "hash-before-the-local-edit"},
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
@@ -554,7 +554,7 @@ func TestExecutor_LocalMove_MissingDestinationParentIsStale(t *testing.T) {
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "missing-parent/a.txt",
 		OldPath: "a.txt",
-		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile},
+		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFile},
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
@@ -581,7 +581,7 @@ func TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition(t *tes
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "new-folder",
 		OldPath: "old-folder",
-		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder, LocalDevice: currentIdentity.Device, LocalInode: currentIdentity.Inode ^ 1, LocalHasIdentity: true},
+		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFolder, LocalDevice: currentIdentity.Device, LocalInode: currentIdentity.Inode ^ 1, LocalHasIdentity: true},
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
@@ -651,7 +651,7 @@ func TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition(t *tes
 		OldPath: "original.txt",
 		ItemID:  "item1",
 		DriveID: driveID,
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
@@ -696,7 +696,7 @@ func TestExecutor_RemoteMove_UsesConditionalETagFromPreflight(t *testing.T) {
 		OldPath: "original.txt",
 		ItemID:  "item1",
 		DriveID: driveID,
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
@@ -737,7 +737,7 @@ func TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition(t *test
 		OldPath: "original.txt",
 		ItemID:  "item1",
 		DriveID: driveID,
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
@@ -828,7 +828,7 @@ func TestExecutor_Download_Success(t *testing.T) {
 		Path:    "greetings.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			ItemID: "item1",
 			ETag:   "etag1",
 			Mtime:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano(),
@@ -882,7 +882,7 @@ func TestExecutor_Download_MountRootAllowsGraphDriveRootPath(t *testing.T) {
 		Path:    "shortcut-sentinel.txt",
 		ItemID:  "item1",
 		DriveID: driveID,
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
@@ -912,7 +912,7 @@ func TestExecutor_Download_APIError(t *testing.T) {
 		Path:    "exec-forbidden.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{},
+		Remote:  &ThereForTest{},
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
@@ -943,7 +943,7 @@ func TestExecutor_Download_MissingParentIsStaleAndNotCreated(t *testing.T) {
 		Path:    "A/exec-dl.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{Mtime: 1},
+		Remote:  &ThereForTest{Mtime: 1},
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
@@ -986,7 +986,7 @@ func TestExecutor_Download_ParentSwappedForSymlinkAfterCheckStaysInRoot(t *testi
 		Path:    "A/escape.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{Mtime: 1},
+		Remote:  &ThereForTest{Mtime: 1},
 	}).Work())
 
 	// Absolute paths followed the swapped symlink, and the download was
@@ -1012,7 +1012,7 @@ func TestExecutor_Download_ZeroByte(t *testing.T) {
 		Path:    "exec-empty.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{},
+		Remote:  &ThereForTest{},
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
@@ -1055,7 +1055,7 @@ func TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition(t *
 		Path:    "appeared.txt",
 		ItemID:  "item1",
 		DriveID: driveID,
-		Remote:  &syncdomain.RemoteState{DriveID: driveID, ItemID: "item1", ItemType: syncdomain.ItemTypeFile},
+		Remote:  &ThereForTest{DriveID: driveID, ItemID: "item1", ItemType: syncdomain.ItemTypeFile},
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
@@ -1102,7 +1102,7 @@ func TestExecutor_Download_HashMismatch_Retries(t *testing.T) {
 		Path:    "hash-retry.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{Hash: correctHash, Mtime: 1},
+		Remote:  &ThereForTest{Hash: correctHash, Mtime: 1},
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
@@ -1138,7 +1138,7 @@ func TestExecutor_Download_DeterministicTransformRecordsRemoteHash(t *testing.T)
 		Path:    "transformed.docx",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{Hash: "reported-hash", Size: int64(len(served)), Mtime: 1},
+		Remote:  &ThereForTest{Hash: "reported-hash", Size: int64(len(served)), Mtime: 1},
 	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
@@ -1171,7 +1171,7 @@ func TestExecutor_Download_HashMatch_NoRetry(t *testing.T) {
 		Path:    "hash-ok.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{Hash: correctHash, Mtime: 1},
+		Remote:  &ThereForTest{Hash: correctHash, Mtime: 1},
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
@@ -1239,7 +1239,7 @@ func TestExecutor_ASizeOneDriveDoesNotReportIsRecordedAsUnknown(t *testing.T) {
 	assert.False(t, uploaded.RemoteSizeKnown, "upload")
 	assert.Zero(t, uploaded.RemoteSize, "upload")
 
-	unknown := &syncdomain.RemoteState{ItemID: "uploaded1", ItemType: syncdomain.ItemTypeFile, Hash: "abc"}
+	unknown := &ThereForTest{ItemID: "uploaded1", ItemType: syncdomain.ItemTypeFile, Hash: "abc"}
 	moved := e.moveOutcome((&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "new.bin", OldPath: "odd.bin", ItemID: "uploaded1",
 		DriveID: driveid.New(synctest.TestDriveID), Remote: unknown,
@@ -1575,7 +1575,7 @@ func TestExecutor_Upload_KnownItemUsesItemOverwrite(t *testing.T) {
 		Path:    "known.txt",
 		ItemID:  "known-item-id",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Local:   &syncdomain.LocalState{},
+		Local:   &HereForTest{},
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
@@ -1660,7 +1660,7 @@ func TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition
 	action := &ActionForTest{
 		Type: syncdomain.ActionUpload,
 		Path: "changed-before-upload.txt",
-		Local: &syncdomain.LocalState{
+		Local: &HereForTest{
 			ItemType: syncdomain.ItemTypeFile,
 			Hash:     execHelloWorldQuickXorHash,
 		},
@@ -1710,7 +1710,7 @@ func TestExecutor_Upload_AnEditWhileItIsSentShowsInTheChangeTimeAlone(t *testing
 
 	o := NewExecution(cfg).ExecuteUpload(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionUpload, Path: "a.txt", DriveID: driveid.New(synctest.TestDriveID),
-		Local: &syncdomain.LocalState{
+		Local: &HereForTest{
 			ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.HashContentQuickXor(t, "first!\n"),
 			Size: before.Size(), Mtime: before.ModTime().UnixNano(), LocalCtime: syncdomain.FileChangeTime(before),
 		},
@@ -1754,7 +1754,7 @@ func TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition(t *tes
 		Type:    syncdomain.ActionUpload,
 		Path:    "alias.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Local: &syncdomain.LocalState{
+		Local: &HereForTest{
 			ItemType:         syncdomain.ItemTypeFile,
 			Hash:             execHelloWorldQuickXorHash,
 			Size:             info.Size(),
@@ -1789,7 +1789,7 @@ func TestExecutor_LocalDelete_HashMatch(t *testing.T) {
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-delete-me.txt",
 		ItemID: "item1",
-		Local:  &syncdomain.LocalState{Hash: hash},
+		Local:  &HereForTest{Hash: hash},
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
@@ -1821,7 +1821,7 @@ func TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition(t *testing.T
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-modified.txt",
 		ItemID: "item1",
-		Local:  &syncdomain.LocalState{Hash: "old-hash-that-wont-match"},
+		Local:  &HereForTest{Hash: "old-hash-that-wont-match"},
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
@@ -1865,7 +1865,7 @@ func TestExecutor_LocalDelete_HashMismatch_DoesNotCreateConflictCopy(t *testing.
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-modified.txt",
 		ItemID: "item1",
-		Local:  &syncdomain.LocalState{Hash: "old-hash-that-wont-match"},
+		Local:  &HereForTest{Hash: "old-hash-that-wont-match"},
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
@@ -1917,7 +1917,7 @@ func TestExecutor_LocalDelete_FolderEmpty(t *testing.T) {
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-empty-dir",
 		ItemID: "item1",
-		Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
+		Local:  &HereForTest{ItemType: syncdomain.ItemTypeFolder},
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
@@ -1943,7 +1943,7 @@ func TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition(t *t
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-folder-recreated",
 		ItemID: "item1",
-		Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder, LocalDevice: currentIdentity.Device, LocalInode: currentIdentity.Inode ^ 1, LocalHasIdentity: true},
+		Local:  &HereForTest{ItemType: syncdomain.ItemTypeFolder, LocalDevice: currentIdentity.Device, LocalInode: currentIdentity.Inode ^ 1, LocalHasIdentity: true},
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
@@ -2056,7 +2056,7 @@ func TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight(t *testing.T) {
 		Path:    "exec-remote-file.txt",
 		ItemID:  "item1",
 		DriveID: driveID,
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
@@ -2095,7 +2095,7 @@ func TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition(t *te
 		Path:    "exec-remote-file.txt",
 		ItemID:  "item1",
 		DriveID: driveID,
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
@@ -2137,7 +2137,7 @@ func TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition(t *te
 		Path:    "exec-remote-file.txt",
 		ItemID:  "item1",
 		DriveID: plannedDriveID,
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			DriveID:  plannedDriveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
@@ -2184,7 +2184,7 @@ func TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition(t *tes
 		Folders: map[string]string{"Docs": "docs-id"},
 		ItemID:  "item1",
 		DriveID: driveID,
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
@@ -2306,7 +2306,7 @@ func TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal(t *testing.T) {
 		Path:    "folder/exec-ed-file.txt",
 		Folders: map[string]string{"folder": "parent-folder"},
 		DriveID: driveid.New(synctest.TestDriveID),
-		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile},
+		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFile},
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
@@ -2519,7 +2519,7 @@ func TestExecutor_Download_PartialFileCleanedOnMidStreamError(t *testing.T) {
 		Path:    "partial-cleanup.txt",
 		ItemID:  "item-partial",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{},
+		Remote:  &ThereForTest{},
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
@@ -2628,7 +2628,7 @@ func TestExecutor_Upload_ETagMismatch(t *testing.T) {
 		Path:    "conflict.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{ItemID: "item1", ETag: "etag-synced"},
+		Remote:  &ThereForTest{ItemID: "item1", ETag: "etag-synced"},
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
@@ -2664,7 +2664,7 @@ func TestExecutor_Upload_AlwaysChecksFreshnessWhenSyncedETagKnown(t *testing.T) 
 		Path:    "normal.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{ItemID: "item1", ETag: "etag-synced"},
+		Remote:  &ThereForTest{ItemID: "item1", ETag: "etag-synced"},
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
@@ -2685,7 +2685,7 @@ func TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity(t *testing.T) {
 		CreateSide: syncdomain.CreateLocal,
 		ItemID:     "item-er",
 		DriveID:    driveid.New(synctest.TestDriveID),
-		Remote:     &syncdomain.RemoteState{ItemID: "item-er", ItemType: syncdomain.ItemTypeFolder},
+		Remote:     &ThereForTest{ItemID: "item-er", ItemType: syncdomain.ItemTypeFolder},
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
@@ -2725,7 +2725,7 @@ func TestExecutor_RemoteMove_FolderETagChurnFromChildrenDoesNotSupersede(t *test
 		OldPath: "movesrc",
 		ItemID:  "item-dir",
 		DriveID: driveID,
-		Remote: &syncdomain.RemoteState{
+		Remote: &ThereForTest{
 			DriveID: driveID, ItemID: "item-dir", ItemType: syncdomain.ItemTypeFolder, ETag: `"etag-at-create"`,
 		},
 	}
@@ -2759,7 +2759,7 @@ func TestExecutor_RemoteMove_FileETagMismatchStillSupersedes(t *testing.T) {
 		OldPath: "a.txt",
 		ItemID:  "item-file",
 		DriveID: driveID,
-		Remote:  &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-file", ItemType: syncdomain.ItemTypeFile, ETag: `"etag-planned"`},
+		Remote:  &ThereForTest{DriveID: driveID, ItemID: "item-file", ItemType: syncdomain.ItemTypeFile, ETag: `"etag-planned"`},
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
@@ -2796,7 +2796,7 @@ func TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving(t *te
 		OldPath: "movesrc/inner",
 		ItemID:  "item-inner",
 		DriveID: driveID,
-		Remote:  &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-inner", ItemType: syncdomain.ItemTypeFolder, ETag: `"etag-planned"`},
+		Remote:  &ThereForTest{DriveID: driveID, ItemID: "item-inner", ItemType: syncdomain.ItemTypeFolder, ETag: `"etag-planned"`},
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())

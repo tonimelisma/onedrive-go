@@ -190,7 +190,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 		for i := range steps {
 			step := &steps[i]
 			if step.Kind.NeedsNote() {
-				require.NoError(d.t, d.NoteStep(ctx, step, &step.Source.Facts, d.tick()))
+				require.NoError(d.t, d.NoteStep(ctx, step, noteOf(step, &step.Source.Facts, d.tick())))
 			}
 			result := d.carryOut(step)
 			kept := d.keeps && step.Kind == syncdecide.Delete && step.Type == syncdomain.ItemTypeFolder
@@ -696,7 +696,7 @@ func TestStoreItems_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	item.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 1, Facts: syncdecide.Facts{ID: "f", Hash: "h"}}
 	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
 	step := &syncdecide.Step{Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: syncdecide.Here, To: syncdecide.Place{Name: "f"}, Version: 1}
-	require.NoError(t, store.NoteStep(t.Context(), step, &syncdecide.Facts{Hash: "h"}, 5))
+	require.NoError(t, store.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{Hash: "h"}, 5)))
 	require.ErrorIs(t, store.CommitStep(t.Context(), &StepCommit{Step: step, Result: &syncdecide.Result{Version: 1, At: 6}}), assert.AnError)
 	require.NoError(t, store.Close(t.Context()))
 
@@ -704,7 +704,7 @@ func TestStoreItems_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	item.Sides[syncdecide.Here].Begun = &syncdecide.Begun{Kind: syncdecide.Make, To: step.To, Version: 1, Facts: syncdecide.Facts{Hash: "h"}, At: 5}
 	assert.Equal(t, item, d.item(7))
 	assert.Empty(t, d.rowsHere())
-	require.NoError(t, d.ForgetStep(t.Context(), step))
+	require.NoError(t, d.NoteStep(t.Context(), step, nil))
 	assert.Nil(t, d.item(7).Sides[syncdecide.Here].Begun)
 }
 
@@ -906,7 +906,7 @@ func TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testing
 		{"what both sides agree on since", func() error {
 			return store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&moved}})
 		}, []string{"b"}},
-		{"the note of a step", func() error { return store.NoteStep(ctx, step, &held.Facts, 2) }, []string{"b"}},
+		{"the note of a step", func() error { return store.NoteStep(ctx, step, noteOf(step, &held.Facts, 2)) }, []string{"b"}},
 		{"a step", func() error {
 			return store.CommitStep(ctx, &StepCommit{
 				Step: step, Result: &syncdecide.Result{Facts: held.Facts, Version: 1, At: 3}, DriveID: driveid.New(itemTestDrive),
@@ -1085,7 +1085,7 @@ func TestStoreItems_APreparedStatementThatFailsLeavesNothing(t *testing.T) {
 	note := func(at int64) error {
 		step := &syncdecide.Step{Kind: syncdecide.Make, Item: 1, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: "a"}, Version: 1}
 
-		return store.NoteStep(t.Context(), step, &syncdecide.Facts{}, at)
+		return store.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{}, at))
 	}
 	require.NoError(t, note(1))
 	require.NotEmpty(t, store.stepWrites.prepared)
@@ -1121,4 +1121,10 @@ func TestStoreByItem_WhatWasMissedIsNotSettled(t *testing.T) {
 			`SELECT count(*) FROM items WHERE l_missed + r_missed > 0`).Scan(&marked))
 		assert.Zero(t, marked, mark)
 	}
+}
+
+// noteOf is the note a worker writes of step at that time, with what it knows
+// of what the step leaves.
+func noteOf(step *syncdecide.Step, known *syncdecide.Facts, at int64) *syncdecide.Begun {
+	return &syncdecide.Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: *known, At: at}
 }

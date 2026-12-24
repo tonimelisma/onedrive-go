@@ -101,9 +101,17 @@ func NewWorkerPool(in WorkerPoolInputs) *WorkerPool {
 		clock = syncdomain.RealClock{}
 	}
 
+	cfg := ExecutorConfig{}
+	if in.Config != nil {
+		cfg = *in.Config
+	}
+	if in.Steps != nil {
+		cfg.records = in.Steps.records
+	}
+
 	return &WorkerPool{
 		clock:         clock,
-		cfg:           in.Config,
+		cfg:           &cfg,
 		dispatchCh:    in.Dispatch,
 		logger:        in.Logger,
 		perfCollector: in.Perf,

@@ -73,10 +73,10 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if err := store.NoteStep(ctx, step, &syncdecide.Facts{ID: "item-1"}, 1); err != nil {
+				if err := store.NoteStep(ctx, step, noteOf(step, &syncdecide.Facts{ID: "item-1"}, 1)); err != nil {
 					return err
 				}
-				return store.ForgetStep(ctx, step)
+				return store.NoteStep(ctx, step, nil)
 			},
 			want: []storeLogRecord{
 				{message: "step noted", attrs: map[string]string{"name": "a.txt", "step": "make", "item_id": "item-1"}},

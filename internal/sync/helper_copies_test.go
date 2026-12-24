@@ -29,26 +29,24 @@ const (
 	testPlaceholderID = "placeholder"
 )
 
-// newPendingCreateTestExecutor returns an executor that uploads through ul and
-// records its pending creates in a real store, plus that store and the sync
-// root.
-func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *slog.Logger) (*syncexec.Executor, *syncfixture.MemoryExecutorRecords, string) {
+// newPendingCreateTestExecutor returns an executor that uploads through ul, and
+// the sync root.
+func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *slog.Logger) (*syncexec.Executor, string) {
 	t.Helper()
 
 	return newPendingCreateTestExecutorWith(t, ul, logger, nil)
 }
 
 // newPendingCreateTestExecutorWith is newPendingCreateTestExecutor with a last
-// word on the executor's inputs. It keeps its notes in the returned records.
+// word on the executor's inputs.
 func newPendingCreateTestExecutorWith(
 	t *testing.T, ul driveops.Uploader, logger *slog.Logger, configure func(*syncexec.ExecutorInputs),
-) (*syncexec.Executor, *syncfixture.MemoryExecutorRecords, string) {
+) (*syncexec.Executor, string) {
 	t.Helper()
 
 	syncRoot := t.TempDir()
 	syncTree, err := synctree.Open(syncRoot)
 	require.NoError(t, err)
-	records := syncfixture.NewMemoryExecutorRecords(time.Now)
 	in := syncexec.ExecutorInputs{
 		Items:     &syncfixture.ExecutorMockItemClient{},
 		Transfers: driveops.NewTransferManager(&syncfixture.ExecutorMockDownloader{}, ul, nil, logger),
@@ -61,9 +59,8 @@ func newPendingCreateTestExecutorWith(
 	}
 
 	cfg := mustNewTestExecutorConfig(t, &in)
-	cfg.KeepNotesForTest(records)
 
-	return syncexec.NewExecution(cfg), records, syncRoot
+	return syncexec.NewExecution(cfg), syncRoot
 }
 
 // mustNewTestExecutorConfig builds an executor configuration from in,
@@ -77,7 +74,7 @@ func mustNewTestExecutorConfig(t *testing.T, in *syncexec.ExecutorInputs) *synce
 	}
 	cfg, err := syncexec.NewExecutorConfig(in)
 	require.NoError(t, err)
-	cfg.KeepNotesForTest(syncfixture.NewMemoryExecutorRecords(in.Now))
+	cfg.KeepRecordsForTest(syncexec.NoRecordsForTest{})
 
 	return cfg
 }
@@ -86,6 +83,19 @@ func newTestExecutorConfig(t *testing.T, items *syncfixture.ExecutorMockItemClie
 	t.Helper()
 
 	return newTestExecutorConfigWith(t, items, dl, ul, nil)
+}
+
+// tryNewFile is one try to make action's file on OneDrive, as a worker runs it,
+// with what the earlier tries of action noted. The note this one leaves is
+// action's afterwards.
+func tryNewFile(
+	ctx context.Context, e *syncexec.Executor, action *syncexec.ActionForTest, driveID driveid.ID, local string,
+) (*driveops.UploadResult, error) {
+	work := action.Work()
+	result, err := e.UploadNewFileForTest(ctx, work, driveID, syncexec.GraphRootID, action.Path, local)
+	action.Begun = work.Step.Before.Begun
+
+	return result, err
 }
 
 // newTestExecutorConfigWith is newTestExecutorConfig with a last word on the

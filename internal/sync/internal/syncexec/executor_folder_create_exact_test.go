@@ -40,7 +40,7 @@ func localFolderCreate(path string) *ActionForTest {
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       path,
 		CreateSide: syncdomain.CreateLocal,
-		Remote:     &syncdomain.RemoteState{ItemID: "folder-" + path, ItemType: syncdomain.ItemTypeFolder, Mtime: folderCreateRemoteMtime().UnixNano()},
+		Remote:     &ThereForTest{ItemID: "folder-" + path, ItemType: syncdomain.ItemTypeFolder, Mtime: folderCreateRemoteMtime().UnixNano()},
 	}
 }
 
@@ -187,7 +187,7 @@ func TestExecutor_DownloadNewFile_ANormalizationTwinOnAByteExactVolumeIsRefused(
 		Path:    download,
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		Remote:  &syncdomain.RemoteState{ItemID: "item1", ItemType: syncdomain.ItemTypeFile, ETag: "etag1"},
+		Remote:  &ThereForTest{ItemID: "item1", ItemType: syncdomain.ItemTypeFile, ETag: "etag1"},
 	}).Work())
 
 	syncfixture.RequireOutcomeFailure(t, &o)

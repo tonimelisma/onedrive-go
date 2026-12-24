@@ -309,7 +309,7 @@ func TestSteps_ADecisionThatCannotBeMadeEndsTheRun(t *testing.T) {
 func pendingCreateAt(
 	ctx context.Context, store *syncstore.SyncStore, path string,
 ) (pending syncdomain.PendingCreate, found bool, err error) {
-	pending.ItemID, pending.IntendedAt, found, err = store.CreateNotedForTest(ctx, slashpath.Base(path))
+	pending.ItemID, _, found, err = store.CreateNotedForTest(ctx, slashpath.Base(path))
 
 	return pending, found, err
 }

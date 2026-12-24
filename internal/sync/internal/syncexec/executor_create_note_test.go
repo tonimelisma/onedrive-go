@@ -18,23 +18,22 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// newPendingCreateTestExecutor returns an executor that uploads through ul and
-// records its pending creates in memory, plus those records and the sync root.
-func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *slog.Logger) (*Executor, *syncfixture.MemoryExecutorRecords, string) {
+// newPendingCreateTestExecutor returns an executor that uploads through ul, and
+// the sync root.
+func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *slog.Logger) (*Executor, string) {
 	t.Helper()
 
 	syncRoot := t.TempDir()
 	syncTree, err := synctree.Open(syncRoot)
 	require.NoError(t, err)
 	dl := &syncfixture.ExecutorMockDownloader{}
-	store := syncfixture.NewMemoryExecutorRecords(time.Now)
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
 		Items: &syncfixture.ExecutorMockItemClient{}, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: syncTree,
 		DriveID: driveid.New(syncfixture.TestDriveID), Logger: logger,
 	})
-	cfg.KeepNotesForTest(store)
+	cfg.KeepRecordsForTest(NoRecordsForTest{})
 
-	return NewExecution(cfg), store, syncRoot
+	return NewExecution(cfg), syncRoot
 }
 
 // Validates: R-5.6.15
@@ -59,18 +58,16 @@ func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T
 		return nil, &graph.CreatedItemError{Item: created, Err: uploadCtx.Err()}
 	}}
 	_, logger := syncfixture.NewDebugLogBuffer()
-	e, store, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
+	e, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
-	store.NoteCreate("doc.txt")
-	_, uploadErr := e.UploadNewFileForTest(actionCtx, (&ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}).Work(),
+	work := (&ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
+	_, uploadErr := e.UploadNewFileForTest(actionCtx, work,
 		driveid.New(syncfixture.TestDriveID), GraphRootID, "doc.txt", local)
 	require.ErrorIs(t, uploadErr, context.Canceled)
 
-	pending, found, err := store.PendingCreateAt(t.Context(), "doc.txt")
-	require.NoError(t, err)
-	require.True(t, found)
-	assert.Equal(t, "new-item", pending.ItemID, "the item is recorded, not only the intent")
+	require.NotNil(t, work.Step.Before.Begun)
+	assert.Equal(t, "new-item", work.Step.Before.Begun.Facts.ID, "the item is recorded, not only the intent")
 }
 
 // Validates: R-5.6.15, R-6.6.21
@@ -91,17 +88,15 @@ func TestUploadNewFile_CanceledCreateKeepsItsIntentQuietly(t *testing.T) {
 		return nil, fmt.Errorf("graph: creating file: %w", uploadCtx.Err())
 	}}
 	logs, logger := syncfixture.NewDebugLogBuffer()
-	e, store, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
+	e, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
-	store.NoteCreate("doc.txt")
-	_, uploadErr := e.UploadNewFileForTest(actionCtx, (&ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}).Work(),
+	work := (&ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
+	_, uploadErr := e.UploadNewFileForTest(actionCtx, work,
 		driveid.New(syncfixture.TestDriveID), GraphRootID, "doc.txt", local)
 	require.ErrorIs(t, uploadErr, context.Canceled)
 	assert.NotContains(t, logs.String(), "level=WARN", "a clean shutdown warns about nothing")
 
-	pending, found, err := store.PendingCreateAt(t.Context(), "doc.txt")
-	require.NoError(t, err)
-	require.True(t, found, "the intent stays for a create that may still land")
-	assert.Empty(t, pending.ItemID)
+	require.NotNil(t, work.Step.Before.Begun, "the intent stays for a create that may still land")
+	assert.Empty(t, work.Step.Before.Begun.Facts.ID)
 }

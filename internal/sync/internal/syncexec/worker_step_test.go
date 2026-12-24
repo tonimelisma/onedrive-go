@@ -37,24 +37,19 @@ type stepLog struct {
 	noteErr, recordErr error
 }
 
-func (l *stepLog) NoteStep(ctx context.Context, step *syncdecide.Step, known *syncdecide.Facts, _ int64) error {
+func (l *stepLog) NoteStep(ctx context.Context, step *syncdecide.Step, note *syncdecide.Begun) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.kept = known
+	if l.kept = nil; note == nil {
+		return refusedBy(ctx)
+	}
+	l.kept = &note.Facts
 	l.noted = append(l.noted, step.To.Name)
 	if l.onNote != nil {
 		l.onNote()
 	}
 
 	return errors.Join(l.noteErr, refusedBy(ctx))
-}
-
-func (l *stepLog) ForgetStep(ctx context.Context, _ *syncdecide.Step) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.kept = nil
-
-	return refusedBy(ctx)
 }
 
 func (l *stepLog) RecordStep(ctx context.Context, work *StepWork) error {
@@ -127,7 +122,7 @@ func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Renamed"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Renamed", "doc.txt"), []byte("upload content"), 0o600))
 
-	remote := &syncdomain.RemoteState{ItemID: "folder-id", DriveID: driveID, ItemType: syncdomain.ItemTypeFolder}
+	remote := &ThereForTest{ItemID: "folder-id", DriveID: driveID, ItemType: syncdomain.ItemTypeFolder}
 	actions := []ActionForTest{
 		{
 			Type: syncdomain.ActionFolderCreate, Path: "New", DriveID: driveID, ItemID: "folder-id",
@@ -244,7 +239,7 @@ func TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote(t *testing.T) {
 				action = ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "a.txt"}
 			}
 			identity := syncfixture.EntryIdentity(t, here)
-			action.Local = &syncdomain.LocalState{
+			action.Local = &HereForTest{
 				ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor(content), Size: info.Size(), Mtime: info.ModTime().UnixNano(),
 				LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
 			}
@@ -314,7 +309,7 @@ func TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves(t *testing.T
 			}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			work := (&ActionForTest{
 				Type: syncdomain.ActionRemoteMove, Path: "new.txt", OldPath: "old.txt", ItemID: "moved-id", DriveID: driveID,
-				Remote: &syncdomain.RemoteState{
+				Remote: &ThereForTest{
 					DriveID: driveID, ItemID: "moved-id", ItemType: syncdomain.ItemTypeFile, ETag: tt.planned.ETag, Hash: tt.planned.Hash,
 				},
 			}).Work()

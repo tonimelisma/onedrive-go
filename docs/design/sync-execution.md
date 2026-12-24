@@ -75,10 +75,8 @@ The configuration's required inputs (item client, downloader, uploader,
 transfer manager, sync tree, drive, logger, clock) are refused when zero, naming the field
 (R-6.10.30, `TestNewExecutorConfig_RejectsEachMissingRequiredField`);
 nothing changes either after it is built, so no worker can see a
-configuration half set up. Where a create or a move here is written down
-(`Notes`) belongs to the step that runs: `executeStep` sets it on its own copy of
-the configuration. Executor tests that run an operation without a step give one
-in memory (`syncfixture.MemoryExecutorRecords`). The engine builds the configuration once in
+configuration half set up. A pool adds the records of its `StepBook`, where the
+steps it runs are written down; an executor no pool runs has none. The engine builds the configuration once in
 `newEngine`, and a pool per pass (one-shot) or per watch session, passing its
 perf collector and its serialize test seam into the pool's inputs.
 
@@ -99,7 +97,9 @@ instead of racing an idle worker receive.
 Each action comes with its step (`StepWork` in the `StepBook`, `step.go`):
 
 - Every step but a plain move is written down before it runs
-  (`StepRecords.NoteStep`), a move here once it starts. The note of a create on
+  (`StepRecords.NoteStep`), a move here once it starts. The note is the step's
+  own (`syncdecide.Begun` on `Step.Before`, `Executor.note`), and the executor
+  reads what an earlier try left from it. The note of a create on
   OneDrive gets the new item's ID as soon as OneDrive tells it, and the note of
   a download the identity of the downloaded temporary file before that file is
   renamed over the old one: a crash after the rename finds its own file, also
@@ -202,9 +202,8 @@ landed, have the next pass read the empty file as someone else's: the user's
 file would be renamed aside as a conflict copy and the empty one downloaded
 (`TestRunOnce_CreateWhoseAnswerWasLostFinishesIntoItsOwnEmptyFile`).
 `uploadNewFile` checks the unknown outcome before the conflict, and
-is told of the note an earlier attempt left and not of its own (`firstTry`,
-`priorCreateIntent`: no item ID, within
-`PendingCreateIntentTTL`).
+asks the note an earlier attempt left and not its own (`StepWork.lostCreate`:
+no item ID, within `PendingCreateIntentTTL`).
 
 The file is on OneDrive, empty, before its content is sent. The content goes
 under the eTag the create answered with, so what another device writes into the

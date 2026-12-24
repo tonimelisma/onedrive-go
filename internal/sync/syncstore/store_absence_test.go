@@ -110,7 +110,7 @@ func TestStoreItems_ACreateDoesNotTakeTheItemOfAnother(t *testing.T) {
 	step := &syncdecide.Step{
 		Kind: syncdecide.Make, Item: 90, Type: fresh.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: "new"}, Source: fresh.Sides[0],
 	}
-	require.NoError(t, d.NoteStep(t.Context(), step, &syncdecide.Facts{}, d.tick()))
+	require.NoError(t, d.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{}, d.tick())))
 	commit := &StepCommit{Step: step, Result: &syncdecide.Result{Facts: syncdecide.Facts{ID: "dir"}, At: d.tick()}, DriveID: driveid.New(itemTestDrive)}
 	require.ErrorIs(t, d.CommitStep(t.Context(), commit), syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, fresh, d.item(90), "and the note is taken back")

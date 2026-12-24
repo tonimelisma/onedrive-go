@@ -196,7 +196,7 @@ func TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds(t *testing.T) {
 // plannedLocalStateFor builds the local view observation would have planned
 // for a file read through the alias: the followed target's size, mtime and
 // identity.
-func plannedLocalStateFor(t *testing.T, absPath string, hash string) *syncdomain.LocalState {
+func plannedLocalStateFor(t *testing.T, absPath string, hash string) *HereForTest {
 	t.Helper()
 
 	info, err := os.Stat(absPath)
@@ -204,7 +204,7 @@ func plannedLocalStateFor(t *testing.T, absPath string, hash string) *syncdomain
 	identity, identityOK := synctree.IdentityFromFileInfo(info)
 	require.True(t, identityOK)
 
-	return &syncdomain.LocalState{
+	return &HereForTest{
 		ItemType:         syncdomain.ItemTypeFile,
 		Hash:             hash,
 		Size:             info.Size(),

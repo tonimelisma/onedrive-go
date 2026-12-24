@@ -122,8 +122,23 @@ func CompletionForTest(c *syncdomain.ActionCompletion) *syncdomain.ActionComplet
 	return c
 }
 
-// KeepNotesForTest has the executors of cfg that run no step write to notes.
-func (cfg *ExecutorConfig) KeepNotesForTest(notes Notes) { cfg.notes = notes }
+// KeepRecordsForTest has the executors of cfg that no pool runs write their
+// steps down in records.
+func (cfg *ExecutorConfig) KeepRecordsForTest(records StepRecords) { cfg.records = records }
+
+// NoRecordsForTest are step records that keep nothing and fail with the
+// context they are given: the note itself is on the step (Step.Before.Begun).
+type NoRecordsForTest struct{}
+
+// NoteStep fails when ctx has ended.
+func (NoRecordsForTest) NoteStep(ctx context.Context, _ *syncdecide.Step, _ *syncdecide.Begun) error {
+	return ctx.Err() //nolint:wrapcheck // stands in for the store
+}
+
+// RecordStep fails when ctx has ended.
+func (NoRecordsForTest) RecordStep(ctx context.Context, _ *StepWork) error {
+	return ctx.Err() //nolint:wrapcheck // stands in for the store
+}
 
 // ActionForTest is a step as a test writes it down: the operation, what the
 // look saw of the item here (Local) and on OneDrive (Remote), what else it saw
@@ -137,10 +152,41 @@ type ActionForTest struct {
 	OldPath    string
 	RemotePath string // where OneDrive has it, empty when that is Path
 	CreateSide syncdomain.FolderCreateSide
-	Local      *syncdomain.LocalState
-	Remote     *syncdomain.RemoteState
-	ReplacedBy *syncdomain.LocalState
+	Local      *HereForTest
+	Remote     *ThereForTest
+	ReplacedBy *HereForTest
 	Folders    map[string]string
+	Begun      *syncdecide.Begun // the note of an earlier try
+}
+
+// NotedCreateForTest is the note of a try at a create whose answer never came.
+func NotedCreateForTest(at time.Time) *syncdecide.Begun {
+	return &syncdecide.Begun{Kind: syncdecide.Make, At: syncdomain.StoredTimeNano(at)}
+}
+
+// HereForTest is what a look saw of an item here.
+type HereForTest struct {
+	ItemType         syncdomain.ItemType
+	Size             int64
+	Hash             string
+	Mtime            int64
+	LocalCtime       int64 // inode change time (files only); zero means unknown
+	LocalDevice      uint64
+	LocalInode       uint64
+	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
+	LocalHasIdentity bool
+}
+
+// ThereForTest is what a look saw of an item on OneDrive.
+type ThereForTest struct {
+	ItemID    string
+	DriveID   driveid.ID
+	ItemType  syncdomain.ItemType
+	Size      int64
+	SizeKnown bool // Size is what OneDrive reported, zero included
+	Hash      string
+	Mtime     int64
+	ETag      string
 }
 
 // Work is the step the engine would hand to a worker.
@@ -189,6 +235,8 @@ func (a *ActionForTest) Work() *StepWork {
 	if step.Side == syncdecide.OneDrive {
 		step.Before, step.Source = there, here
 	}
+	step.Before.Begun = a.Begun
+	work.earlier = work.begunMake()
 	work.In, work.Into = a.folder(at), a.folder(cmp.Or(a.RemotePath, a.Path))
 	if a.ReplacedBy != nil {
 		work.StandsHere = &Standing{Type: a.ReplacedBy.ItemType, Facts: localFactsForTest(a.ReplacedBy)}
@@ -209,7 +257,7 @@ func (a *ActionForTest) folder(of string) string {
 	return cmp.Or(a.Folders[""], GraphRootID)
 }
 
-func localFactsForTest(l *syncdomain.LocalState) syncdecide.Facts {
+func localFactsForTest(l *HereForTest) syncdecide.Facts {
 	if l == nil {
 		return syncdecide.Facts{}
 	}

@@ -68,7 +68,12 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) syncdoma
 		RemoteSizeKnown: !remote.SizeUnknown,
 		RemoteETag:      remote.ETag,
 
-		Target:   syncDownloadTarget{Root: e.syncTree, publishing: e.publishing},
+		Target: syncDownloadTarget{Root: e.syncTree, publishing: func(identity synctree.FileIdentity) error {
+			note := work.expected()
+			note.Facts.Identity, note.Facts.HasIdentity = identity, true
+
+			return e.note(ctx, work, note)
+		}},
 		Progress: e.transferBytes(work),
 		ValidateTargetBeforeRename: func() error {
 			return e.validateDownloadTargetPrecondition(ctx, work, target)
@@ -407,34 +412,18 @@ func ShouldOverwriteKnownRemoteItem(action *syncdomain.Action) bool {
 	return action.ItemID != ""
 }
 
-// Notes is what the executor writes down of a create and of a move here
-// before and while it runs, so a later run recognizes what a cut one left: a
-// new file whose empty item exists before its content is sent (R-5.6.15), and
-// the old name of a file moved here (R-2.12.9). It is the note of the step
-// (stepRun).
-type Notes interface {
-	RecordPendingCreate(ctx context.Context, pending *syncdomain.PendingCreate) error
-	ClearPendingCreateIntent(ctx context.Context, path string) error
-	ForgetRemovedPlaceholder(ctx context.Context, path, itemID string) error
-	PendingCreateAt(ctx context.Context, path string) (syncdomain.PendingCreate, bool, error)
-	RecordLocalMoveIntent(ctx context.Context) error
-	ClearLocalMoveIntent(ctx context.Context) error
-}
-
-// uploadNewFile creates action's file on OneDrive, with the pending-create
-// records around the request (R-5.6.15): the intent, which the step's note is
-// (executeStep) and which is written before this runs, the item once the
-// create hook has seen it (whether the attempt then succeeded or
-// failed), the intent cleared again when the attempt is known to have
-// created nothing or succeeded without the hook (a zero-byte file), and the
-// record dropped when the cleanup after a failure removed the item the
-// create made (graph.CreatedItemError.Removed). A 409 is resolved rather
-// than retried as is.
+// uploadNewFile creates the step's file on OneDrive and keeps the step's note
+// true around the request (R-5.6.15). The note is written before this runs
+// (executeStep); it gets the item's ID once the create hook has seen it, whether
+// the attempt then succeeds or fails, and is taken back when the attempt is
+// known to have created nothing, or the cleanup after a failure removed the
+// item (graph.CreatedItemError.Removed). A 409 is resolved rather than retried
+// as is.
 //
 // An attempt whose create ended without an answer (a dropped connection, a
 // 5xx, a timeout: graph.ErrCreateOutcomeUnknown) is not known to have created
-// nothing, and its intent stays. So does the intent such an earlier attempt
-// left when a later one fails short of a 409 (a 429, a request that never
+// nothing, and its note, the intent, stays. So does the one such an earlier
+// attempt left when a later one fails short of a 409 (a 429, a request that never
 // left): that attempt created nothing, but the earlier one may have. The
 // empty file such a create left is then this client's own: observation adopts it, and a retry that gets 409 on it
 // finishes the upload into it (resolveCreateConflict). When the user renames
@@ -447,13 +436,10 @@ type Notes interface {
 func (e *Executor) uploadNewFile(
 	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
 ) (*driveops.UploadResult, error) {
-	priorIntent, err := e.priorCreateIntent(ctx, work)
-	if err != nil {
-		return nil, err
-	}
+	priorIntent := work.lostCreate(e.nowFunc())
 	opts := e.uploadOpts(work, source)
 	created := false
-	opts.OnCreated = e.recordPendingCreate(ctx, work, parentID, &created)
+	opts.OnCreated = e.recordPendingCreate(ctx, work, &created)
 	result, err := e.transferMgr.UploadFile(ctx, driveID, parentID, filepath.Base(work.Path), localPath, opts)
 	keepIntent := false
 	// A 409 is judged by resolveCreateConflict, which says whether the file
@@ -472,8 +458,14 @@ func (e *Executor) uploadNewFile(
 	var createdErr *graph.CreatedItemError
 	switch {
 	case errors.As(err, &createdErr) && createdErr.Removed && createdErr.Item != nil:
-		e.forgetRemovedPlaceholder(ctx, work, createdErr.Item.ID)
-	case !created && !keepIntent && !keepsEarlierIntent(priorIntent, err, conflictJudged):
+		e.logger.Debug("the empty file of a failed upload is removed",
+			slog.String("path", work.Path), slog.String("item_id", createdErr.Item.ID))
+		e.forgetNote(ctx, work)
+	case err == nil || ctx.Err() != nil:
+		// A create that succeeded ends with the record of its step. One that was
+		// canceled may have been in flight: OneDrive can still make the item
+		// after the client stopped waiting, which is what the note is for.
+	case !created && !keepIntent && (conflictJudged || !priorIntent) && work.placeholder() == "":
 		// An attempt that made nothing clears the intent, unless an earlier
 		// attempt's create may have left its empty file there: a refusal of
 		// this attempt (a 429 or another refusal short of a 409, or a request
@@ -483,34 +475,19 @@ func (e *Executor) uploadNewFile(
 		// user's file and the empty one downloaded in its place. A 409 that
 		// resolveCreateConflict found held by another file does say, and
 		// clears it.
-		e.clearPendingCreateIntent(ctx, work, err == nil)
+		e.forgetNote(ctx, work)
 	}
 
 	return result, err
 }
 
-// keepsEarlierIntent reports whether a failed attempt must leave the intent
-// an earlier attempt left: there was one, this attempt failed, and the
-// failure was not a 409 that resolveCreateConflict judged.
-func keepsEarlierIntent(priorIntent bool, err error, conflictJudged bool) bool {
-	return priorIntent && err != nil && !conflictJudged
-}
+// noteCreated notes the item on OneDrive this step makes or, claimed, one it
+// met at the path and takes for its own.
+func (e *Executor) noteCreated(ctx context.Context, work *StepWork, itemID string, claimed bool) error {
+	note := work.expected()
+	note.Facts.ID, note.Claimed = itemID, claimed
 
-// priorCreateIntent reports whether an earlier attempt left an intent to
-// create action's file that never learned an item ID and is still within
-// PendingCreateIntentTTL: the one state in which an empty file at the path
-// can be that attempt's own (resolveCreateConflict). The store stamps intents
-// with the engine's clock, which is the executor's too.
-func (e *Executor) priorCreateIntent(ctx context.Context, work *StepWork) (bool, error) {
-	pending, found, err := e.notes.PendingCreateAt(ctx, work.Path)
-	if err != nil {
-		return false, fmt.Errorf("reading the pending create at %s: %w", work.Path, err)
-	}
-	if !found || pending.ItemID != "" {
-		return false, nil
-	}
-
-	return pending.IntentIsFresh(e.nowFunc()), nil
+	return e.note(ctx, work, note)
 }
 
 // recordPendingCreate returns the hook that records a create's empty item
@@ -526,17 +503,15 @@ func (e *Executor) priorCreateIntent(ctx context.Context, work *StepWork) (bool,
 // right after the create would fail the write and leave only the intent (e2e
 // TestE2E_SyncWatch_PauseResume).
 func (e *Executor) recordPendingCreate(
-	ctx context.Context, work *StepWork, parentID string, created *bool,
+	ctx context.Context, work *StepWork, created *bool,
 ) func(itemID string) error {
 	return func(itemID string) error {
 		*created = true
 		if crashErr := e.reachCrashPoint(syncdomain.CrashPointUploadCreatedUnrecorded); crashErr != nil {
 			return crashErr
 		}
-		pending := &syncdomain.PendingCreate{ItemID: itemID, Path: work.Path, ParentID: parentID}
-
 		return RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(recordCtx context.Context) error {
-			return e.notes.RecordPendingCreate(recordCtx, pending)
+			return e.noteCreated(recordCtx, work, itemID, false)
 		})
 	}
 }
@@ -552,55 +527,18 @@ func (cfg *ExecutorConfig) detachedStoreBound() time.Duration {
 	return syncdomain.OutcomeCommitTimeout
 }
 
-// clearPendingCreateIntent forgets the intent of an attempt that is known to
-// have created nothing, or that succeeded without the create hook (a
-// zero-byte file is complete as created); uploadNewFile keeps the intent of
-// one whose create ended without an answer. Best effort: a failure here
-// leaves an intent that observation drops when it sees the file synced or
-// with content, and that the step after planning prunes once the file is
-// gone (after a pass that observed OneDrive first) or the intent is past its
-// TTL.
-//
-// A canceled attempt that did not succeed keeps its intent, quietly. The
-// create may have been in flight when the context was canceled, and OneDrive
-// can still make the item after the client stopped waiting: that is the
-// window the intent covers. The write would also fail on the canceled context
-// and warn at a clean shutdown (R-6.6.21). An attempt that succeeded has
-// nothing left in flight, so its intent is cleared on a context detached from
-// the action's and bounded like an outcome's commit (RunDetachedStoreAccess,
-// which keeps a stopping run's one deadline when it runs inside one): kept, it
-// outlived a file that was already synced.
-func (e *Executor) clearPendingCreateIntent(ctx context.Context, work *StepWork, succeeded bool) {
-	if ctx.Err() != nil && !succeeded {
-		e.logger.Debug("kept the pending create intent of a canceled attempt",
-			slog.String("path", work.Path), slog.Any("error", ctx.Err()))
-		return
-	}
-
-	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(clearCtx context.Context) error {
-		return e.notes.ClearPendingCreateIntent(clearCtx, work.Path)
-	}); err != nil {
-		e.logger.Warn("Could not clear a pending create intent", slog.String("path", work.Path), slog.Any("error", err))
-	}
-}
-
-// forgetRemovedPlaceholder drops the record of the item action's create made
-// once the cleanup after the failure reported it removed: the item is gone,
-// so it can never receive this client's upload, and nothing of this attempt
-// is left on OneDrive to recognize. On a context detached from the action's
-// and bounded like an outcome's commit (RunDetachedStoreAccess), since the
-// removal already happened whatever became of the action. Best effort: a record left behind ends when
-// observation sees the item's delete.
-func (e *Executor) forgetRemovedPlaceholder(ctx context.Context, work *StepWork, itemID string) {
+// forgetNote takes the step's note back once nothing of the step is on the
+// side, on a context detached from the action's and bounded like an outcome's
+// commit (RunDetachedStoreAccess): that stays so whatever becomes of the
+// action. Best effort: a note left behind ends when a look sees that nothing
+// of the step is there.
+func (e *Executor) forgetNote(ctx context.Context, work *StepWork) {
 	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(forgetCtx context.Context) error {
-		return e.notes.ForgetRemovedPlaceholder(forgetCtx, work.Path, itemID)
+		return e.note(forgetCtx, work, nil)
 	}); err != nil {
-		e.logger.Warn("Could not forget the record of a removed placeholder",
-			slog.String("path", work.Path), slog.String("item_id", itemID), slog.Any("error", err))
-		return
+		e.logger.Warn("Could not take back the note of a step that changed nothing",
+			slog.String("path", work.Path), slog.Any("error", err))
 	}
-	e.logger.Debug("forgot the removed placeholder of a failed upload",
-		slog.String("path", work.Path), slog.String("item_id", itemID))
 }
 
 // resolveCreateConflict handles a create that OneDrive refused because the
@@ -636,13 +574,8 @@ func (e *Executor) resolveCreateConflict(
 	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
 	conflictErr error, priorIntent bool,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
-	pending, recorded, readErr := e.notes.PendingCreateAt(ctx, work.Path)
-	if readErr != nil {
-		return nil, priorIntent, fmt.Errorf("resolving the refused create of %s: reading its pending create: %w",
-			work.Path, readErr)
-	}
-	if recorded && pending.ItemID != "" {
-		uploaded, finished, uploadErr := e.finishIntoPlaceholder(ctx, work, driveID, parentID, pending.ItemID, source, localPath)
+	if itemID := work.placeholder(); itemID != "" {
+		uploaded, finished, uploadErr := e.finishIntoPlaceholder(ctx, work, driveID, parentID, itemID, source, localPath)
 		if finished {
 			return uploaded, false, uploadErr
 		}
@@ -792,7 +725,7 @@ func (e *Executor) finishIntoPlaceholder(
 	case errors.Is(getErr, graph.ErrNotFound):
 		e.logger.Debug("placeholder of an earlier create is gone",
 			slog.String("path", work.Path), slog.String("item_id", itemID))
-		e.forgetRemovedPlaceholder(ctx, work, itemID)
+		e.forgetNote(ctx, work)
 
 		return nil, false, nil
 	case getErr != nil:
@@ -831,8 +764,7 @@ func (e *Executor) claimLostCreate(
 	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
 	child *graph.Item, conflictErr error,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
-	pending := &syncdomain.PendingCreate{ItemID: child.ID, Path: work.Path, ParentID: parentID, Claimed: true}
-	if recordErr := e.notes.RecordPendingCreate(ctx, pending); recordErr != nil {
+	if recordErr := e.noteCreated(ctx, work, child.ID, true); recordErr != nil {
 		return nil, true, fmt.Errorf("claiming the empty file of the lost create of %s: %w", work.Path, recordErr)
 	}
 	e.logger.Debug("claimed the empty file of a create whose answer was lost",

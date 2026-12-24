@@ -1775,8 +1775,7 @@ is the stop's bound and so ends no later
 | --- | --- | --- |
 | record of a finished step | `step.go` `executeStep` | `OutcomeCommitTimeout` (30 s) |
 | record of an item a create made | `executor_transfer.go` `recordPendingCreate` | `OutcomeCommitTimeout` |
-| clearing the intent of a create that succeeded | `executor_transfer.go` `clearPendingCreateIntent` | `OutcomeCommitTimeout`, or the outer deadline inside a detached caller |
-| dropping the record of a placeholder the cleanup removed | `executor_transfer.go` `forgetRemovedPlaceholder` | `OutcomeCommitTimeout`, or the outer deadline inside a detached caller |
+| taking back the note of a step that changed nothing | `executor_transfer.go` `forgetNote` | `OutcomeCommitTimeout`, or the outer deadline inside a detached caller |
 | restoring the synced rows a failed release forgot | `engine_shortcut_release.go` `restoreForgottenRows` | one `OutcomeCommitTimeout` for every row, or the outer deadline inside a detached caller |
 | clearing a succeeded action's retry work | `engine_retry_trial.go` `clearRetryWorkOnSuccess` | `OutcomeCommitTimeout` |
 | a local snapshot observed before a shutdown | `engine_watch_local_observation.go` `applyLocalSnapshot` | the stop's one deadline (`runStoppedStoreAccess`, `stopDeadline`) |

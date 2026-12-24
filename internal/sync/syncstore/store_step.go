@@ -24,22 +24,38 @@ type StepCommit struct {
 }
 
 // NoteStep records that a step is about to run, or what more is known of what
-// it makes. The next look settles from it what an unrecorded step did.
-func (s *SyncStore) NoteStep(ctx context.Context, step *syncdecide.Step, known *syncdecide.Facts, at int64) error {
-	s.logStep("step noted", step, known.ID)
-	b := step.Before.Begun
-	claimed := b != nil && b.Claimed && b.Facts.ID == known.ID
+// it makes, and without a note that nothing of it is on the side. The next look
+// settles from it what an unrecorded step did.
+func (s *SyncStore) NoteStep(ctx context.Context, step *syncdecide.Step, note *syncdecide.Begun) error {
+	if note == nil {
+		s.logStep("note of a step taken back", step, step.Before.Facts.ID)
+	} else {
+		s.logStep("step noted", step, note.Facts.ID)
+	}
+	begun, err := begunColumn(note)
+	if err != nil {
+		return err
+	}
+	query := `UPDATE items SET r_begun = ? WHERE key = ?`
+	if step.Side == syncdecide.Here {
+		query = `UPDATE items SET l_begun = ? WHERE key = ?`
+	}
 
-	return s.saveNote(ctx, step, &syncdecide.Begun{
-		Kind: step.Kind, To: step.To, Version: step.Version, Facts: *known, At: at, Claimed: claimed,
-	})
-}
+	return s.shareTx(&stepWrite{ctx: ctx, write: func(ctx context.Context, tx sqlTxRunner) error {
+		result, err := tx.ExecContext(ctx, query, begun, step.Item)
+		if err != nil {
+			return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
+		}
+		if changed == 0 {
+			return fmt.Errorf("syncstore: noting a step: item %d is gone: %w", step.Item, sql.ErrNoRows)
+		}
 
-// ForgetStep takes back the note of a step that changed nothing.
-func (s *SyncStore) ForgetStep(ctx context.Context, step *syncdecide.Step) error {
-	s.logStep("note of a step taken back", step, step.Before.Facts.ID)
-
-	return s.saveNote(ctx, step, step.Before.Begun)
+		return nil
+	}})
 }
 
 func (s *SyncStore) logStep(message string, step *syncdecide.Step, id string) {
@@ -86,34 +102,6 @@ func (s *SyncStore) PutItem(ctx context.Context, item *syncdecide.Item) error {
 	s.logger.Debug("item put back", slog.Int64("item", int64(item.Key)), slog.String("item_id", item.Sides[syncdecide.OneDrive].Facts.ID))
 
 	return saveItemTx(ctx, s.db, item)
-}
-
-// saveNote writes the note alone: every step has one, a download two.
-func (s *SyncStore) saveNote(ctx context.Context, step *syncdecide.Step, note *syncdecide.Begun) error {
-	begun, err := begunColumn(note)
-	if err != nil {
-		return err
-	}
-	query := `UPDATE items SET r_begun = ? WHERE key = ?`
-	if step.Side == syncdecide.Here {
-		query = `UPDATE items SET l_begun = ? WHERE key = ?`
-	}
-
-	return s.shareTx(&stepWrite{ctx: ctx, write: func(ctx context.Context, tx sqlTxRunner) error {
-		result, err := tx.ExecContext(ctx, query, begun, step.Item)
-		if err != nil {
-			return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
-		}
-		changed, err := result.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
-		}
-		if changed == 0 {
-			return fmt.Errorf("syncstore: noting a step: item %d is gone: %w", step.Item, sql.ErrNoRows)
-		}
-
-		return nil
-	}})
 }
 
 // CommitStep records what a step left: on the item, and in what was last seen

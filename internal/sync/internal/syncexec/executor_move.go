@@ -12,6 +12,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -73,20 +74,24 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) syncdom
 	}
 
 	spellingOnly := isLocalSpellingOnlyMove(work.OldPath, work.Path)
-	recordsIntent := !spellingOnly && work.Step.Type == syncdomain.ItemTypeFile
-	if recordsIntent {
-		if err := e.notes.RecordLocalMoveIntent(ctx); err != nil {
+	noted := !spellingOnly && work.Step.Type == syncdomain.ItemTypeFile
+	if noted {
+		// Any move here is noted as one, which is what a file with two names is
+		// recognized by, and a temporary name by its own kind.
+		kind := syncdecide.Move
+		if work.Step.Kind == syncdecide.SetAside {
+			kind = work.Step.Kind
+		}
+		if err := e.note(ctx, work, &syncdecide.Begun{Kind: kind}); err != nil {
 			return e.failedOutcomeWithFailure(work, work.Type,
 				fmt.Errorf("recording the move of %s: %w", work.OldPath, err),
 				work.OldPath, syncdomain.PermissionCapabilityUnknown)
 		}
 	}
 	oldNameLeft, err := e.renameLocal(source, dest, spellingOnly)
-	if recordsIntent && !oldNameLeft {
-		// The old name is gone, or the rename did not happen and the file is
-		// still where it was: either way nothing is
-		// left for the intent to account for.
-		e.clearLocalMoveIntent(ctx, work.OldPath)
+	work.oldNameLeft = oldNameLeft
+	if err != nil && noted {
+		e.forgetNote(ctx, work) // the file is still where it was
 	}
 	if err != nil {
 		if errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
@@ -190,19 +195,6 @@ func (e *Executor) renameLocal(oldPath, newPath string, spellingOnly bool) (oldN
 	}
 
 	return false, e.respellLocal(newPath)
-}
-
-// clearLocalMoveIntent forgets a local move's intent once nothing is left
-// for it, on a context detached from the action's and bounded like an
-// outcome's commit: the rename already happened, or did not, whatever became
-// of the action. Best effort: an intent left behind is settled at the next
-// start.
-func (e *Executor) clearLocalMoveIntent(ctx context.Context, oldPath string) {
-	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(clearCtx context.Context) error {
-		return e.notes.ClearLocalMoveIntent(clearCtx)
-	}); err != nil {
-		e.logger.Warn("Could not clear the record of a local move", slog.String("path", oldPath), slog.Any("error", err))
-	}
 }
 
 // namesOneLocalEntry reports whether oldPath and newPath name one entry, as

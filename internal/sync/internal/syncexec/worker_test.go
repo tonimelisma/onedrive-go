@@ -312,7 +312,7 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 			Path:    "slow.txt",
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "slow-id",
-			Remote: &syncdomain.RemoteState{
+			Remote: &ThereForTest{
 				ItemID:  "slow-id",
 				DriveID: driveid.New("0000000000000001"),
 				Size:    100,
@@ -386,7 +386,7 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 			Path:    "fail-me.txt",
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "fail-id",
-			Remote: &syncdomain.RemoteState{
+			Remote: &ThereForTest{
 				ItemID:  "fail-id",
 				DriveID: driveid.New("0000000000000001"),
 				Size:    10,
@@ -444,7 +444,7 @@ func TestWorkerPool_PanicRecovery(t *testing.T) {
 			Path:    "panic-me.txt",
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "panic-id",
-			Remote: &syncdomain.RemoteState{
+			Remote: &ThereForTest{
 				ItemID:  "panic-id",
 				DriveID: driveid.New("0000000000000001"),
 				Size:    10,
@@ -544,7 +544,7 @@ func TestActionCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 			Path:    "throttled.txt",
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "throttled-id",
-			Remote: &syncdomain.RemoteState{
+			Remote: &ThereForTest{
 				ItemID:  "throttled-id",
 				DriveID: driveid.New("0000000000000001"),
 				Size:    10,

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -95,7 +96,7 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 
 			o := e.ExecuteMove(t.Context(), (&ActionForTest{
 				Type: syncdomain.ActionLocalMove, Path: entry.dst, OldPath: entry.src,
-				Local: &syncdomain.LocalState{ItemType: entry.itemType},
+				Local: &HereForTest{ItemType: entry.itemType},
 			}).Work())
 
 			syncfixture.RequireOutcomeFailure(t, &o)
@@ -130,8 +131,8 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	capture, logger := synctest.NewLogCapture()
 	e.logger = logger
 	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableNameForTest("a.txt")
-	intents := &recordingMoveIntents{}
-	e.notes = intents
+	notes := &noteCounter{}
+	e.records = notes
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")
 	moving := syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt"))
 
@@ -148,29 +149,29 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	warnings := capture.AtLeast(slog.LevelWarn)
 	require.Len(t, warnings, 1)
 	assert.Contains(t, warnings[0].Message, "Moved b.txt, but could not remove the name a.txt it was moved from")
-	assert.Equal(t, 1, intents.recorded)
-	assert.Zero(t, intents.cleared, "the move's intent outlives it, so the old name is its known leftover and never uploaded")
+	assert.Equal(t, 1, notes.written)
+	assert.Zero(t, notes.takenBack, "the move's intent outlives it, so the old name is its known leftover and never uploaded")
 }
 
-// recordingMoveIntents counts the local move intents recorded and cleared.
-type recordingMoveIntents struct {
-	Notes
+// noteCounter counts the notes written of steps and taken back.
+type noteCounter struct {
+	NoRecordsForTest
 
-	recorded, cleared int
+	written, takenBack int
 }
 
-func (r *recordingMoveIntents) RecordLocalMoveIntent(context.Context) error {
-	r.recorded++
+func (c *noteCounter) NoteStep(_ context.Context, _ *syncdecide.Step, note *syncdecide.Begun) error {
+	if note == nil {
+		c.takenBack++
+	} else {
+		c.written++
+	}
+
 	return nil
 }
 
-func (r *recordingMoveIntents) ClearLocalMoveIntent(context.Context) error {
-	r.cleared++
-	return nil
-}
-
-// A local file move records its intent before it renames and clears it once
-// the old name is gone. A move refused before its rename records none, and
+// A local file move is noted before it renames, and the note taken back when the
+// rename did not happen. A move refused before its rename has none, and
 // neither do a folder's move and a spelling-only rename: neither can leave a
 // second name.
 //
@@ -180,8 +181,8 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
-	intents := &recordingMoveIntents{}
-	e.notes = intents
+	notes := &noteCounter{}
+	e.records = notes
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")
 	syncfixture.WriteExecTestFile(t, syncRoot, "taken.txt", "in the way\n")
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Folder"), 0o700))
@@ -196,12 +197,22 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	assert.False(t, refused.Success, "the destination is taken")
 	folder := e.ExecuteMove(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "Moved", OldPath: "Folder",
-		Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
+		Local: &HereForTest{ItemType: syncdomain.ItemTypeFolder},
 	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &folder)
 
-	assert.Equal(t, 1, intents.recorded, "the file move recorded its intent; the refused move stopped before its rename, the folder recorded none")
-	assert.Equal(t, 1, intents.cleared, "and each was cleared once nothing was left for it")
+	assert.Equal(t, 1, notes.written, "the file move recorded its intent; the refused move stopped before its rename, the folder recorded none")
+	assert.Zero(t, notes.takenBack, "the record of the finished step ends its note")
+
+	syncfixture.WriteExecTestFile(t, syncRoot, "appeared.txt", "in the way\n")
+	shim := synctest.NewErrnoShim(synctest.ErrnoRule{Op: synctest.FSOpStat, Path: "appeared.txt", Errno: syscall.ENOENT})
+	e.syncTree = e.syncTree.Interpose(shim.Wrap)
+	late := e.ExecuteMove(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionLocalMove, Path: "appeared.txt", OldPath: "b.txt",
+	}).Work())
+	require.ErrorIs(t, late.Error, synctree.ErrTargetExists)
+	assert.Equal(t, 2, notes.written)
+	assert.Equal(t, 1, notes.takenBack, "the rename did not happen, so nothing is left for its note")
 }
 
 // Validates: R-6.3.6, R-6.4.8
@@ -230,7 +241,7 @@ func TestExecutor_Download_TargetHashStopsWhenTheContextEnds(t *testing.T) {
 }
 
 // plannedDestination is the local state a plan saw of the file at rel.
-func plannedDestination(t *testing.T, e *Executor, syncRoot, rel string) *syncdomain.LocalState {
+func plannedDestination(t *testing.T, e *Executor, syncRoot, rel string) *HereForTest {
 	t.Helper()
 
 	hash, err := e.hashFile(t.Context(), filepath.Join(syncRoot, rel))
@@ -238,7 +249,7 @@ func plannedDestination(t *testing.T, e *Executor, syncRoot, rel string) *syncdo
 	info, err := os.Stat(filepath.Join(syncRoot, rel))
 	require.NoError(t, err)
 
-	return &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: hash, Size: info.Size()}
+	return &HereForTest{ItemType: syncdomain.ItemTypeFile, Hash: hash, Size: info.Size()}
 }
 
 func requireExecFileContent(t *testing.T, syncRoot, rel, want string) {

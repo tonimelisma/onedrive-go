@@ -361,12 +361,12 @@ func TestEngine_StoreAndExecutorTellTheEngineClocksTime(t *testing.T) {
 	// The store dates what it records by the engine clock: a create intent
 	// recorded now carries the manual clock's time.
 	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
-		Path: "clock.txt", ParentID: "root",
+		Path: "clock.txt",
 	}))
-	intent, found, err := pendingCreateAt(t.Context(), eng.store, "clock.txt")
+	_, notedAt, noted, err := eng.store.CreateNotedForTest(t.Context(), "clock.txt")
 	require.NoError(t, err)
-	require.True(t, found)
-	assert.Equal(t, syncdomain.StoredTimeNano(clock.Now()), intent.IntendedAt, "store")
+	require.True(t, noted)
+	assert.Equal(t, syncdomain.StoredTimeNano(clock.Now()), notedAt, "store")
 	assert.Equal(t, clock.Now(), eng.execCfg.NowForTest(), "executor")
 }
 

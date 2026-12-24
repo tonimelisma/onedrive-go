@@ -52,35 +52,6 @@ func StoredPathOf(rel string) string {
 	return namekey.StoredPath(filepath.ToSlash(rel))
 }
 
-// RemoteState captures the current state of a path as observed from
-// the Graph API delta response.
-type RemoteState struct {
-	ItemID   string
-	DriveID  driveid.ID // normalized (lowercase, zero-padded to 16 chars)
-	ItemType ItemType
-	Size     int64
-	// SizeKnown is true when Size is the item's real size (zero included)
-	// rather than an absent value; downloads verify against it.
-	SizeKnown bool
-	Hash      string
-	Mtime     int64
-	ETag      string
-}
-
-// LocalState captures the current state of a path as observed from
-// the local filesystem.
-type LocalState struct {
-	ItemType         ItemType
-	Size             int64
-	Hash             string
-	Mtime            int64
-	LocalCtime       int64 // inode change time (files only); zero means unknown
-	LocalDevice      uint64
-	LocalInode       uint64
-	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
-	LocalHasIdentity bool
-}
-
 // PathTruthStatus says which side of a path cannot be known now: Local and
 // Remote are the observation issue that hides the side, empty when its truth
 // is known, so a missing entry stays distinct from an unknown one.

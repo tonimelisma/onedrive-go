@@ -15,7 +15,7 @@ import (
 
 // localDeleteAction is the delete of path here, planned for what planned says
 // of it: a file whose hashing failed has no hash.
-func localDeleteAction(path string, planned *syncdomain.LocalState) *ActionForTest {
+func localDeleteAction(path string, planned *HereForTest) *ActionForTest {
 	return &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   path,
@@ -47,7 +47,7 @@ func TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent(t
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-unhashed.txt", "content the user extended after the failed hash")
 
-	action := localDeleteAction("exec-unhashed.txt", &syncdomain.LocalState{
+	action := localDeleteAction("exec-unhashed.txt", &HereForTest{
 		Hash:  "",
 		Size:  4,
 		Mtime: 1,
@@ -86,7 +86,7 @@ func TestExecutor_LocalDelete_SizeAndTimeProveNothing(t *testing.T) {
 
 			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			absPath := syncfixture.WriteExecTestFile(t, syncRoot, "unhashed.txt", "same")
-			action := localDeleteAction("unhashed.txt", &syncdomain.LocalState{
+			action := localDeleteAction("unhashed.txt", &HereForTest{
 				Hash:  tc.hash,
 				Size:  int64(len("same")),
 				Mtime: statMtime(t, absPath),
@@ -117,7 +117,7 @@ func TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent(t *testing.
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-no-evidence.txt", "irreplaceable")
 
-	action := localDeleteAction("exec-no-evidence.txt", &syncdomain.LocalState{})
+	action := localDeleteAction("exec-no-evidence.txt", &HereForTest{})
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 

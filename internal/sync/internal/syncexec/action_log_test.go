@@ -125,7 +125,7 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 			name: "download",
 			action: ActionForTest{
 				Type: syncdomain.ActionDownload, Path: "a.txt", ItemID: "item1", DriveID: driveID,
-				Remote: &syncdomain.RemoteState{
+				Remote: &ThereForTest{
 					ItemID: "item1", ItemType: syncdomain.ItemTypeFile, Size: 10, SizeKnown: true,
 				},
 			},
@@ -147,7 +147,7 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 			name: "local delete",
 			action: ActionForTest{
 				Type: syncdomain.ActionLocalDelete, Path: "a.txt", ItemID: "item1", DriveID: driveID,
-				Local: &syncdomain.LocalState{Hash: contentHash("synced")},
+				Local: &HereForTest{Hash: contentHash("synced")},
 			},
 			prepare: localFile(t, "synced"),
 			started: map[string]string{"action": "local_delete", "planned_sides": "local"},
