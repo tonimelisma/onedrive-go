@@ -448,12 +448,10 @@ func (w *Work) breakRings() {
 // temporary name is one that sync wrote down (Held.Aside, a begun SetAside).
 const asidePrefix = ".swap-"
 
-// putAside opens the step that sets one item of the ring aside: a folder whose
-// move is taken back, so that it lands last, or else the one known longest.
+// putAside opens the step that sets one item of the ring aside, the one known
+// longest that can be.
 func (w *Work) putAside(ring []ItemSide) {
-	slices.SortFunc(ring, func(a, b ItemSide) int {
-		return cmp.Or(w.by[w.open[b].on.Item].nested-w.by[w.open[a].on.Item].nested, cmp.Compare(w.open[a].on.Item, w.open[b].on.Item))
-	})
+	slices.SortFunc(ring, func(a, b ItemSide) int { return cmp.Compare(w.open[a].on.Item, w.open[b].on.Item) })
 	for _, at := range ring {
 		if s := w.open[at]; s.forName && !w.forbids(s.on.Side) && !w.isFrozen(w.by[s.on.Item], s.on.Side) && w.refused[s.on] != SetAside {
 			w.open[s.on] = state{kind: SetAside}

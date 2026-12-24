@@ -54,8 +54,8 @@ func TestModel_Seeds5003774And5005939_ATemporaryNameIsNotTakenForAFile(t *testin
 // Validates: R-2.17.4
 //
 // Taking back a folder's move ends the ring that was the reason for it, and for
-// what goes back with it, which therefore lands first.
-func TestModel_Seed5008034_WhatGoesBackWithAFolderLandsBeforeIt(t *testing.T) {
+// what goes back with it, which may still stand under a temporary name.
+func TestModel_Seed5008034_WhatGoesBackWithAFolderGoesBackForGood(t *testing.T) {
 	t.Parallel()
 
 	playSeed(t, "no birth times", 5008034)
@@ -109,4 +109,14 @@ func TestModel_Seed11000017_WhatIsStillToBeMadeGoesBackForGood(t *testing.T) {
 	t.Parallel()
 
 	playSeed(t, "links", 11000017)
+}
+
+// Validates: R-2.17.13
+//
+// The ring that takes back a folder's move ends at once, since one of its
+// folders is brought together with another that was made here.
+func TestModel_Seed15003428_AMoveTakenBackStaysSo(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "links", 15003428)
 }

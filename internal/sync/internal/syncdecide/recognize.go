@@ -88,8 +88,6 @@ type row struct {
 	// frozen says that a side did not show the item clearly: no step touches
 	// it or anything in it.
 	frozen bool
-	// nested is 1 for a folder that goes back because it is in a ring.
-	nested int
 	// anew says that OneDrive has the item under another ID than before.
 	anew bool
 	// leftAlone says on which side the item's entry is one sync leaves alone.

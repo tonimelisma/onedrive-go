@@ -355,10 +355,7 @@ func (flow *engineFlow) itemPolicy(
 	if len(boundaries) == 0 {
 		return policy, approved, nil
 	}
-	items := make(map[syncdecide.Key]*syncdecide.Item, len(look.known.Items))
-	for i := range look.known.Items {
-		items[look.known.Items[i].Key] = &look.known.Items[i]
-	}
+	items := knownItems(&look.known)
 	for _, boundary := range boundaries {
 		for key, x := range items {
 			if pathOn(items, syncdecide.Here, x.Sides[syncdecide.Here].On()) == boundary {
@@ -382,6 +379,15 @@ func decideSide(side syncdomain.DeleteSafetySide) syncdecide.Side {
 type itemsByKey map[syncdecide.Key]*syncdecide.Item
 
 func (items itemsByKey) Item(key syncdecide.Key) *syncdecide.Item { return items[key] }
+
+func knownItems(known *syncdecide.Known) itemsByKey {
+	items := make(itemsByKey, len(known.Items))
+	for i := range known.Items {
+		items[known.Items[i].Key] = &known.Items[i]
+	}
+
+	return items
+}
 
 func pathOn(items itemsByKey, side syncdecide.Side, place syncdecide.Place) string {
 	return sidePath(items, side, place)
@@ -480,10 +486,7 @@ func (s *stepWork) nameClashes() (clashes []*syncexec.StepWork) {
 // folders that hold one it has. A tree being released gets nothing new: what
 // an earlier release took would be downloaded back.
 func newToTree(known *syncdecide.Known, d *syncdecide.Decision) map[syncdecide.Key]bool {
-	items := make(itemsByKey, len(known.Items))
-	for i := range known.Items {
-		items[known.Items[i].Key] = &known.Items[i]
-	}
+	items := knownItems(known)
 	for _, x := range d.Items {
 		items[x.Key] = x
 	}
@@ -812,7 +815,7 @@ func (flow *engineFlow) forecastPlan(
 			f.add(&clash.Action, isListed(&clash.Action))
 		}
 	}
-	s.logRules(decision.Notes)
+	s.logRules(&look.known, decision.Notes)
 	for _, held := range decision.Held {
 		x := s.Item(held.Item)
 		side := syncdomain.DeleteSafetySideRemote
@@ -890,9 +893,13 @@ const itemLogLimit = 100
 
 // logRules says at Debug which rule decided about an item, and at Info where a
 // move the user made here does not stand as they made it.
-func (s *stepWork) logRules(notes []syncdecide.Note) {
+func (s *stepWork) logRules(known *syncdecide.Known, notes []syncdecide.Note) {
+	if len(notes) == 0 {
+		return
+	}
+	before := knownItems(known)
 	for _, note := range notes {
-		s.logMoveNotice(note)
+		s.logMoveNotice(before.Item(note.Item), note)
 	}
 	const record = "a rule decided about an item"
 	for _, note := range notes[:min(len(notes), itemLogLimit)] {
@@ -902,7 +909,9 @@ func (s *stepWork) logRules(notes []syncdecide.Note) {
 	s.logRest(record, len(notes))
 }
 
-func (s *stepWork) logMoveNotice(note syncdecide.Note) {
+// logMoveNotice names the item by where both sides had it before the decision,
+// which counts a move that does not stand as answered.
+func (s *stepWork) logMoveNotice(before *syncdecide.Item, note syncdecide.Note) {
 	var notice string
 	switch note.Rule {
 	case syncdecide.RuleMovedApart:
@@ -913,10 +922,10 @@ func (s *stepWork) logMoveNotice(note syncdecide.Note) {
 		notice = "A local move collides with another item's place; giving it a conflict name"
 	}
 	x := s.Item(note.Item)
-	if notice == "" || x == nil || x.Agreed == nil { // what both sides never had was not moved: it is a conflict copy
+	if notice == "" || x == nil || before == nil || before.Agreed == nil { // what both sides never had was not moved: it is a conflict copy
 		return
 	}
-	s.flow.deps.logger.Info(notice, slog.String("path", sidePath(s, syncdecide.OneDrive, x.Agreed.Place)),
+	s.flow.deps.logger.Info(notice, slog.String("path", sidePath(s, syncdecide.OneDrive, before.Agreed.Place)),
 		slog.String("local_path", sidePath(s, syncdecide.Here, x.Sides[syncdecide.Here].Place)),
 		slog.String("remote_path", sidePath(s, syncdecide.OneDrive, x.Sides[syncdecide.OneDrive].Place)))
 }
