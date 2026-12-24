@@ -411,9 +411,9 @@ func TestRunOnce_RemoteFolderRenameWithChildRenameAndMoveInConverges(t *testing.
 
 // Validates: R-2.17.6
 //
-// The user renamed a populated folder and a file inside it: one
-// remote folder move, then the child's rename addressed through the folder's
-// new path in the same pass.
+// The user renamed a populated folder and a file inside it: one move each on
+// OneDrive in the same pass. Both name their item by its ID, so neither waits
+// for the other and either may be there first.
 func TestRunOnce_LocalFolderRenameWithChildRenameConvergesInOnePass(t *testing.T) {
 	t.Parallel()
 
@@ -431,7 +431,7 @@ func TestRunOnce_LocalFolderRenameWithChildRenameConvergesInOnePass(t *testing.T
 
 	runScenarioPass(t, eng)
 
-	assert.Equal(t, []string{"item-docs->archive", "item-old->new.txt"}, remote.moves)
+	assert.ElementsMatch(t, []string{"item-docs->archive", "item-old->new.txt"}, remote.moves)
 	assert.Equal(t, map[string]string{
 		"archive":          "/",
 		"archive/new.txt":  "old\n",
