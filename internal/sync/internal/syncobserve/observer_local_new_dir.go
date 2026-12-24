@@ -5,7 +5,6 @@ package syncobserve
 
 import (
 	"context"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -13,16 +12,16 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// handleDirectoryCreate registers and emits a created directory, then scans
-// what it already holds.
-func (o *LocalObserver) handleDirectoryCreate(
+// observeCreatedDirectory registers and emits a created directory, then scans
+// what it already holds. It reports whether an entry it skipped there hides a
+// synced item.
+func (o *LocalObserver) observeCreatedDirectory(
 	ctx context.Context, tree *synctree.Root,
 	fsPath, dbRelPath string, info os.FileInfo, watcher FsWatcher,
-) {
+) bool {
 	row := observedRow(dbRelPath, syncdomain.ItemTypeFolder, info)
 
 	// A Create for a directory already registered with the same
@@ -33,7 +32,8 @@ func (o *LocalObserver) handleDirectoryCreate(
 	if o.isRegisteredSameDirectory(fsPath, info) {
 		o.logger.Debug("watch: folder is already watched, not scanning it again", slog.String("path", dbRelPath))
 		o.sendRow(ctx, &row)
-		return
+
+		return false
 	}
 
 	// A directory created at a path that still has watched descendants
@@ -59,147 +59,36 @@ func (o *LocalObserver) handleDirectoryCreate(
 	// Scan directory contents for files created before the watch was
 	// registered. An entry fsnotify reports as well is harmless: both set
 	// the same row.
-	o.scanNewDirectory(ctx, tree, fsPath, dbRelPath, watcher)
+	return o.scanNewDirectory(ctx, tree, fsPath, dbRelPath, watcher)
 }
 
-// scanNewDirectory walks a newly-created directory and sends the rows of any
-// entries already present. This catches files created between
+// scanNewDirectory observes every entry a newly-created directory already
+// holds, each as if its own create event had arrived. This catches files created between
 // the directory's creation and the fsnotify watch registration.
 func (o *LocalObserver) scanNewDirectory(
 	ctx context.Context, tree *synctree.Root, dirPath, dirRelPath string,
 	watcher FsWatcher,
-) {
+) bool {
 	entries, err := localpath.ReadDir(dirPath)
 	if err != nil {
 		o.logger.Debug("scan new directory failed",
 			slog.String("path", dirRelPath), slog.Any("error", err))
 
-		return
+		return false
 	}
 
 	o.logger.Debug("watch: scanning a new folder",
 		slog.String("path", dirRelPath), slog.Int("entries", len(entries)))
+	hidesSynced := false
 	for _, entry := range entries {
 		if ctx.Err() != nil {
-			return
+			break
 		}
-		o.scanNewDirectoryEntry(ctx, tree, dirPath, dirRelPath, entry, watcher)
-	}
-}
-
-func (o *LocalObserver) scanNewDirectoryEntry(
-	ctx context.Context,
-	tree *synctree.Root,
-	dirPath string,
-	dirRelPath string,
-	entry os.DirEntry,
-	watcher FsWatcher,
-) {
-	entryName := namekey.Stored(entry.Name())
-	entryRelPath := dirRelPath + "/" + entryName
-	entryFsPath := filepath.Join(dirPath, entry.Name())
-
-	info, kind, ok := o.scanNewDirectoryEntryInfo(entry, entryFsPath, entryRelPath)
-	if !ok {
-		return
-	}
-
-	if skip := shouldObserveWithFilter(entryName, entryRelPath, kind, o.filterConfig, o.protectedRoots, o.observationRules); skip != nil {
-		o.logFilteredEntry(entryRelPath, skip)
-		return
-	}
-
-	if protectedRoot, ok := syncshortcut.ProtectedRootIdentityReservation(entryRelPath, info, o.protectedRoots); ok {
-		o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
-			Path:      entryRelPath,
-			BindingID: protectedRoot.BindingID,
-		})
-		o.logSkip("skipping protected root identity match", entryRelPath, slog.String("reserved_path", protectedRoot.Path))
-		return
-	}
-
-	if kind == syncdomain.ObservedKindDir {
-		o.scanNewDirectoryChildDir(ctx, tree, entryFsPath, entryRelPath, watcher)
-		return
-	}
-
-	if o.IsOversizedFile(info.Size(), entryRelPath) {
-		return
-	}
-
-	row := observedRow(entryRelPath, syncdomain.ItemTypeFile, info)
-	row.Hash = o.watchCreateHash(ctx, tree, entryFsPath, entryRelPath, info)
-
-	o.sendRow(ctx, &row)
-}
-
-func (o *LocalObserver) scanNewDirectoryEntryInfo(
-	entry os.DirEntry,
-	entryFsPath string,
-	entryRelPath string,
-) (os.FileInfo, syncdomain.ObservedKind, bool) {
-	if entry.Type()&fs.ModeSymlink != 0 {
-		info, isSymlink, err := statObservedPath(entryFsPath)
-		if err != nil {
-			o.logger.Debug("stat failed during directory scan",
-				slog.String("path", entryRelPath), slog.Any("error", err))
-			return nil, syncdomain.ObservedKindUnknown, false
+		entryRelPath := joinObservedPath(dirRelPath, namekey.Stored(entry.Name()))
+		if o.observeCreated(ctx, tree, filepath.Join(dirPath, entry.Name()), entryRelPath, watcher) {
+			hidesSynced = true
 		}
-
-		if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
-			o.rememberExcludedSymlink(entryRelPath)
-			o.logSkip("skipping symlink", entryRelPath)
-			return nil, syncdomain.ObservedKindUnknown, false
-		}
-
-		o.forgetExcludedSymlink(entryRelPath)
-		if isSpecialFile(info) {
-			o.logSkip("skipping special file", entryRelPath, slog.String("mode", info.Mode().Type().String()))
-			return nil, syncdomain.ObservedKindUnknown, false
-		}
-		return info, observedKindFromInfo(info), true
 	}
 
-	o.forgetExcludedSymlink(entryRelPath)
-
-	info, err := entry.Info()
-	if err != nil {
-		o.logger.Debug("stat failed during directory scan",
-			slog.String("path", entryRelPath), slog.Any("error", err))
-		return nil, syncdomain.ObservedKindUnknown, false
-	}
-	if isSpecialFile(info) {
-		o.logSkip("skipping special file", entryRelPath, slog.String("mode", info.Mode().Type().String()))
-		return nil, syncdomain.ObservedKindUnknown, false
-	}
-
-	// The listing is by absolute path (localpath), so the birth time that
-	// completes the entry's identity is read here, as statObservedPath does.
-	return synctree.AttachBirthTime(info, entryFsPath), dirEntryKind(entry), true
-}
-
-func (o *LocalObserver) scanNewDirectoryChildDir(
-	ctx context.Context,
-	tree *synctree.Root,
-	entryFsPath string,
-	entryRelPath string,
-	watcher FsWatcher,
-) {
-	info, _, statErr := statObservedPath(entryFsPath)
-	if addErr := watcher.Add(entryFsPath); addErr != nil {
-		o.reportWatchAddFailure("failed to add watch on nested directory", entryRelPath, addErr)
-	} else {
-		if statErr != nil {
-			info = nil
-		}
-		o.watchedDirs.add(entryFsPath, info)
-	}
-
-	row := syncdomain.LocalStateRow{Path: entryRelPath, ItemType: syncdomain.ItemTypeFolder}
-	if statErr == nil {
-		row = observedRow(entryRelPath, syncdomain.ItemTypeFolder, info)
-	}
-
-	o.sendRow(ctx, &row)
-	o.scanNewDirectory(ctx, tree, entryFsPath, entryRelPath, watcher)
+	return hidesSynced
 }

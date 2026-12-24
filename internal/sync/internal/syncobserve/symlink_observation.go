@@ -125,10 +125,6 @@ func recordUnreadableObservedBoundary(skipped *[]syncdomain.SkippedItem, dbRelPa
 	})
 }
 
-func shouldSkipObservedSymlink(isSymlink bool, filter syncdomain.ContentFilterConfig) bool {
-	return isSymlink && !syncdomain.NewContentFilter(filter).ShouldFollowSymlinks()
-}
-
 func (o *LocalObserver) rememberExcludedSymlink(path string) {
 	if path == "" || path == "." {
 		return
@@ -274,24 +270,16 @@ func (o *LocalObserver) walkObservedEntry(
 	dirStack map[string]struct{},
 	stage string,
 ) error {
-	entryName := namekey.Stored(entry.Name())
-	entryRelPath := joinObservedPath(parentRelPath, entryName)
+	entryRelPath := joinObservedPath(parentRelPath, namekey.Stored(entry.Name()))
 	entryFsPath := filepath.Join(parentFsPath, entry.Name())
 
 	if entry.Type()&fs.ModeSymlink != 0 {
-		return o.processSymlinkPath(ctx, entryFsPath, entryRelPath, entryName, scan, dirStack)
+		return o.processSymlinkPath(ctx, entryFsPath, entryRelPath, scan, dirStack)
 	}
 
 	kind := dirEntryKind(entry)
-	if skipItem := shouldObserveWithFilter(
-		entryName,
-		entryRelPath,
-		kind,
-		o.filterConfig,
-		o.protectedRoots,
-		o.observationRules,
-	); skipItem != nil {
-		o.setAsideFilteredEntry(scan, entryRelPath, skipItem, entry.Type().IsRegular(), entry.Info)
+	if named := o.admitName(entryRelPath, false, kind); named.verdict != entryAdmitted {
+		o.setAsideFilteredEntry(scan, entryRelPath, &named, entry.Type().IsRegular(), entry.Info)
 
 		return nil
 	}
@@ -365,22 +353,12 @@ func (o *LocalObserver) addObservedDirWatches(
 		return nil
 	}
 
-	if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
-		o.rememberExcludedSymlink(dbRelPath)
-		o.logger.Debug("skipping symlink in watch setup",
-			slog.String("path", fsPath))
-		return nil
-	}
-
-	o.forgetExcludedSymlink(dbRelPath)
-
 	if !info.IsDir() {
 		return nil
 	}
 
 	if dbRelPath != "." {
-		name := namekey.Stored(filepath.Base(fsPath))
-		if shouldObserveWithFilter(name, dbRelPath, syncdomain.ObservedKindDir, o.filterConfig, o.protectedRoots, o.observationRules) != nil {
+		if named := o.admitName(dbRelPath, isSymlink, syncdomain.ObservedKindDir); named.verdict != entryAdmitted {
 			counts.excluded++
 			return nil
 		}
@@ -519,33 +497,13 @@ func (o *LocalObserver) addObservedChildWatch(
 	session *watchAddSession,
 ) error {
 	childFsPath := filepath.Join(parentFsPath, entry.Name())
-	childName := namekey.Stored(entry.Name())
-	childRelPath := joinObservedPath(parentRelPath, childName)
-
-	if entry.Type()&fs.ModeSymlink != 0 {
-		if !syncdomain.NewContentFilter(o.filterConfig).ShouldFollowSymlinks() {
-			o.rememberExcludedSymlink(childRelPath)
-			counts.excluded++
-			return nil
-		}
-
-		return o.addObservedDirWatches(ctx, watcher, childFsPath, childRelPath, counts, dirStack, session)
-	}
-
-	o.forgetExcludedSymlink(childRelPath)
-
-	if !entry.IsDir() {
+	childRelPath := joinObservedPath(parentRelPath, namekey.Stored(entry.Name()))
+	isSymlink := entry.Type()&fs.ModeSymlink != 0
+	if !entry.IsDir() && !isSymlink {
+		o.forgetExcludedSymlink(childRelPath)
 		return nil
 	}
-
-	if shouldObserveWithFilter(
-		childName,
-		childRelPath,
-		syncdomain.ObservedKindDir,
-		o.filterConfig,
-		o.protectedRoots,
-		o.observationRules,
-	) != nil {
+	if named := o.admitName(childRelPath, isSymlink, syncdomain.ObservedKindDir); named.verdict != entryAdmitted {
 		counts.excluded++
 		return nil
 	}
@@ -557,7 +515,6 @@ func (o *LocalObserver) processSymlinkPath(
 	ctx context.Context,
 	fsPath string,
 	dbRelPath string,
-	name string,
 	scan *fullScan,
 	dirStack map[string]struct{},
 ) error {
@@ -572,11 +529,9 @@ func (o *LocalObserver) processSymlinkPath(
 		return nil
 	}
 
-	o.forgetExcludedSymlink(dbRelPath)
-
 	kind := observedKindFromInfo(info)
-	if skipItem := shouldObserveWithFilter(name, dbRelPath, kind, o.filterConfig, o.protectedRoots, o.observationRules); skipItem != nil {
-		o.setAsideFilteredEntry(scan, dbRelPath, skipItem, false,
+	if named := o.admitName(dbRelPath, isSymlink, kind); named.verdict != entryAdmitted {
+		o.setAsideFilteredEntry(scan, dbRelPath, &named, false,
 			func() (fs.FileInfo, error) { return info, nil })
 
 		return nil

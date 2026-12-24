@@ -26,30 +26,16 @@ import (
 // the watch loop turns that event into a fresh steady-state replan instead of
 // trying to mutate the currently running graph in place.
 func (o *LocalObserver) handleWrite(fsPath, dbRelPath string) {
-	info, isSymlink, err := statObservedPath(fsPath)
-	if err != nil {
-		o.logger.Debug("stat failed for modified path",
-			slog.String("path", dbRelPath), slog.Any("error", err))
-
+	info, admitted := o.admitWatched(fsPath, dbRelPath)
+	switch {
+	case admitted.verdict == entryIsUnreadable:
+		o.reportLeftOut(dbRelPath, &admitted, info)
 		return
-	}
-
-	if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
-		o.rememberExcludedSymlink(dbRelPath)
+	case admitted.verdict != entryAdmitted || info.IsDir():
+		// Only counted: such writes can come many times a second, and a
+		// folder's say only that its own times moved.
 		o.eventsIgnored++
 		return
-	}
-
-	o.forgetExcludedSymlink(dbRelPath)
-
-	// Ignore directory write events — folder mtime changes are noise.
-	if info.IsDir() {
-		o.eventsIgnored++
-		return
-	}
-	if isSpecialFile(info) {
-		o.eventsIgnored++
-		return // FIFOs, sockets and devices are never synced (see processObservedInfo).
 	}
 
 	o.scheduleWriteHash(fsPath, dbRelPath)
@@ -254,34 +240,13 @@ func (o *LocalObserver) pruneWriteChurn(now time.Time) {
 func (o *LocalObserver) HashAndEmit(ctx context.Context, tree *synctree.Root, req HashRequest) {
 	req = o.prepareDeferredHashRequest(req)
 
-	info, isSymlink, err := statObservedPath(req.FsPath)
-	if err != nil {
-		o.logger.Debug("stat failed for deferred hash",
-			slog.String("path", req.DbRelPath), slog.Any("error", err))
-
+	info, admitted := o.admitWatched(req.FsPath, req.DbRelPath)
+	if admitted.verdict != entryAdmitted {
+		o.reportLeftOut(req.DbRelPath, &admitted, info)
 		return
 	}
-
-	if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
-		o.rememberExcludedSymlink(req.DbRelPath)
-		o.logSkip("skipping symlink", req.DbRelPath)
-		return
-	}
-
-	o.forgetExcludedSymlink(req.DbRelPath)
-
 	if info.IsDir() {
 		o.logSkip("written file is now a folder, not hashing it", req.DbRelPath)
-		return
-	}
-
-	if isSpecialFile(info) {
-		o.logSkip("skipping special file", req.DbRelPath, slog.String("mode", info.Mode().Type().String()))
-		return // FIFOs, sockets and devices are never synced (see processObservedInfo).
-	}
-
-	// Stage 2 observation filter: file size check (requires stat).
-	if o.IsOversizedFile(info.Size(), req.DbRelPath) {
 		return
 	}
 

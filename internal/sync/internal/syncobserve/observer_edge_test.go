@@ -1,6 +1,7 @@
 package syncobserve
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -34,9 +35,19 @@ func TestValidateOneDriveName_NoLimitOnASingleName(t *testing.T) {
 	}
 }
 
-// TestIsOversizedFile validates the boundary behavior of the Stage 2
-// observation filter at the 250 GB OneDrive file size limit.
-func TestIsOversizedFile(t *testing.T) {
+// sizedFile is a regular file of any size, as a stat describes it.
+type sizedFile struct {
+	os.FileInfo
+	size int64
+}
+
+func (sizedFile) IsDir() bool       { return false }
+func (sizedFile) Mode() os.FileMode { return 0o600 }
+func (sizedFile) Sys() any          { return nil }
+func (f sizedFile) Size() int64     { return f.size }
+
+// OneDrive takes files of up to 250 GB, that size included.
+func TestAdmitInfo_FileSizeLimit(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
@@ -44,17 +55,13 @@ func TestIsOversizedFile(t *testing.T) {
 		Logger:   synctest.TestLogger(t),
 	})
 
-	// Exactly at the limit — should NOT be oversized.
-	assert.False(t, obs.IsOversizedFile(maxOneDriveFileSize, "exactly-250gb.bin"),
-		"file exactly at MaxOneDriveFileSize should not be oversized")
-
-	// One byte over the limit — should be oversized.
-	assert.True(t, obs.IsOversizedFile(maxOneDriveFileSize+1, "over-250gb.bin"),
-		"file one byte over MaxOneDriveFileSize should be oversized")
-
-	// Zero-length file — should NOT be oversized.
-	assert.False(t, obs.IsOversizedFile(0, "empty.txt"),
-		"zero-length file should not be oversized")
+	for size, want := range map[int64]admissionVerdict{
+		0:                       entryAdmitted,
+		maxOneDriveFileSize:     entryAdmitted,
+		maxOneDriveFileSize + 1: entryIsOversized,
+	} {
+		assert.Equal(t, want, obs.admitInfo("video.bin", sizedFile{size: size}).verdict, "a file of %d bytes", size)
+	}
 }
 
 // Validates: R-2.11.6

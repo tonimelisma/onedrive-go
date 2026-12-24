@@ -7,6 +7,7 @@
 //   - HandleDelete:  file/dir removal → subtree removal patch + remove watches
 //
 // Related files:
+//   - admission.go:                 which entries observation takes
 //   - observer_local.go:            LocalObserver struct, constructor, Watch() entry point
 //   - observer_local_new_dir.go:    a created directory's registration and contents scan
 //   - observer_local_write_hash.go: handleWrite's debounced hash and HashAndEmit
@@ -305,24 +306,15 @@ func (o *LocalObserver) HandleFsEvent(
 		return
 	}
 
-	// Unified observation filter (Stage 1: name + path length).
-	// Watch handlers don't collect SkippedItems — the safety scan (FullScan
-	// every 5 min) catches them for observation-issue persistence.
-	if skip := shouldObserveWithFilter(
-		name,
-		dbRelPath,
-		syncdomain.ObservedKindUnknown,
-		o.filterConfig,
-		o.protectedRoots,
-		o.observationRules,
-	); skip != nil {
+	// Only the rules for a name apply yet: a delete has nothing left to stat.
+	if skip := o.filterPath(dbRelPath, syncdomain.ObservedKindUnknown); skip != nil {
 		o.logIgnoredEvent("watch: skipping file", fsEvent, dbRelPath, string(skip.Reason))
 		return
 	}
 
 	switch {
 	case fsEvent.Has(fsnotify.Create):
-		o.handleCreate(ctx, tree, fsEvent.Name, dbRelPath, name, watcher)
+		o.handleCreate(ctx, tree, fsEvent.Name, dbRelPath, watcher)
 
 	case fsEvent.Has(fsnotify.Write):
 		o.handleWrite(fsEvent.Name, dbRelPath)
@@ -350,67 +342,53 @@ func (o *LocalObserver) logIgnoredEvent(msg string, fsEvent fsnotify.Event, dbRe
 		slog.String("reason", reason))
 }
 
-// handleCreate processes a Create event: stat, hash (files), add watch (dirs).
+// handleCreate observes a created entry and, for a folder, what it holds.
+//
+// A skipped entry can be a synced item in disguise: it occupies a synced path
+// (a symlink or special file replacing it), or it is a synced item renamed to
+// a name sync skips (recognized by filesystem identity). The rename's delete
+// half has already reached the runtime, so one safety scan runs now: it
+// records the synced path as unavailable (scanner_unavailable.go) within the
+// same debounce window, and the replan sees an unavailable path instead of a
+// deleted one (R-6.2.14).
 func (o *LocalObserver) handleCreate(
-	ctx context.Context, tree *synctree.Root,
-	fsPath, dbRelPath, name string,
-	watcher FsWatcher,
+	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, watcher FsWatcher,
 ) {
-	info, isSymlink, err := statObservedPath(fsPath)
-	if err != nil {
-		// File may have been removed immediately after creation.
-		o.logger.Debug("stat failed for created path",
-			slog.String("path", dbRelPath), slog.Any("error", err))
-
+	if !o.observeCreated(ctx, tree, fsPath, dbRelPath, watcher) || tree == nil {
 		return
 	}
 
-	if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
-		o.rememberExcludedSymlink(dbRelPath)
-		o.logSkip("skipping symlink", dbRelPath)
-		o.rescanIfSkippedEntryHidesSyncedItem(ctx, tree, dbRelPath, info)
-		return
-	}
+	o.logger.Debug("a synced item became something sync skips; rescanning",
+		slog.String("path", dbRelPath))
+	o.runSafetyScan(ctx, tree)
+}
 
-	o.forgetExcludedSymlink(dbRelPath)
+// observeCreated sends the row of the entry at fsPath, and of everything
+// below a folder, whose watch it adds. It reports whether an entry it skipped
+// hides a synced item.
+func (o *LocalObserver) observeCreated(
+	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, watcher FsWatcher,
+) bool {
+	info, admitted := o.admitWatched(fsPath, dbRelPath)
+	o.reportLeftOut(dbRelPath, &admitted, info)
 
-	if isSpecialFile(info) {
-		// FIFOs, sockets and devices are never synced (see processObservedInfo).
-		o.logSkip("skipping special file", dbRelPath, slog.String("mode", info.Mode().Type().String()))
-		o.rescanIfSkippedEntryHidesSyncedItem(ctx, tree, dbRelPath, info)
-		return
-	}
-
-	if protectedRoot, ok := syncshortcut.ProtectedRootIdentityReservation(dbRelPath, info, o.protectedRoots); ok {
-		o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
-			Path:      dbRelPath,
-			BindingID: protectedRoot.BindingID,
-		})
-		o.logSkip("skipping protected root identity match", dbRelPath, slog.String("reserved_path", protectedRoot.Path))
-		return
-	}
-
-	kind := observedKindFromInfo(info)
-	if skip := shouldObserveWithFilter(name, dbRelPath, kind, o.filterConfig, o.protectedRoots, o.observationRules); skip != nil {
-		o.logFilteredEntry(dbRelPath, skip)
-		o.rescanIfSkippedEntryHidesSyncedItem(ctx, tree, dbRelPath, info)
-		return
+	switch admitted.verdict {
+	case entryAdmitted:
+	case entryIsSymlink, entryIsFiltered, entryIsSpecialFile:
+		return o.hidesSyncedItem(dbRelPath, info)
+	case entryIsProtectedRoot, entryIsOversized, entryIsUnreadable:
+		return false
 	}
 
 	if info.IsDir() {
-		o.handleDirectoryCreate(ctx, tree, fsPath, dbRelPath, info, watcher)
-		return
-	}
-
-	// Stage 2 observation filter: file size check (requires stat).
-	if o.IsOversizedFile(info.Size(), dbRelPath) {
-		return
+		return o.observeCreatedDirectory(ctx, tree, fsPath, dbRelPath, info, watcher)
 	}
 
 	row := observedRow(dbRelPath, syncdomain.ItemTypeFile, info)
 	row.Hash = o.watchCreateHash(ctx, tree, fsPath, dbRelPath, info)
-
 	o.sendRow(ctx, &row)
+
+	return false
 }
 
 // watchCreateHash returns the content hash for a file a watch create (or a
@@ -474,10 +452,8 @@ func syncedPathGone(tree *synctree.Root, dbRelPath string) bool {
 }
 
 // stableHashOrEmpty computes a stable hash for a file, returning an empty
-// string on any failure. Extracted to deduplicate identical hash-failure
-// handling in handleCreate and scanNewDirectory. Both callers emit events
-// with empty hashes on failure because Create events and directory scans
-// have no guaranteed follow-up event.
+// string on any failure: a created entry has no guaranteed follow-up event,
+// so its row goes out without a hash.
 func (o *LocalObserver) stableHashOrEmpty(ctx context.Context, fsPath, dbRelPath string) string {
 	hash, err := computeStableHashWith(ctx, fsPath, o.hooks.HashFile)
 	if err != nil {
@@ -546,33 +522,19 @@ func (o *LocalObserver) HandleDelete(
 	o.sendRemoved(ctx, dbRelPath)
 }
 
-// rescanIfSkippedEntryHidesSyncedItem runs a safety scan now when a created
-// entry sync skips is a synced item in disguise: it occupies a synced path
-// (a symlink or special file replacing it), or it is a synced item renamed to
-// a name sync skips (recognized by filesystem identity). The rename's delete
-// half has already reached the runtime; the scan records the synced path as
-// unavailable (scanner_unavailable.go) within the same debounce window, so
-// the replan sees an unavailable path instead of a deleted one (R-6.2.14).
-func (o *LocalObserver) rescanIfSkippedEntryHidesSyncedItem(
-	ctx context.Context,
-	tree *synctree.Root,
-	dbRelPath string,
-	info os.FileInfo,
-) {
-	hides := false
+// hidesSyncedItem reports whether the skipped entry at dbRelPath stands at a
+// synced path or is itself a synced item from another one.
+func (o *LocalObserver) hidesSyncedItem(dbRelPath string, info os.FileInfo) bool {
 	if _, synced := o.baseline.GetByPath(dbRelPath); synced {
-		hides = true
-	} else if identity, ok := synctree.IdentityFromFileInfo(info); ok && !hasOtherHardLinks(info) {
-		hides = slices.ContainsFunc(o.watchIdentityIndex().withIdentity(o.baseline, identity),
-			func(entry *syncdomain.BaselineEntry) bool { return entry.Path != dbRelPath })
+		return true
 	}
-	if !hides || tree == nil {
-		return
+	identity, ok := synctree.IdentityFromFileInfo(info)
+	if !ok || hasOtherHardLinks(info) {
+		return false
 	}
 
-	o.logger.Debug("a synced item became something sync skips; rescanning",
-		slog.String("path", dbRelPath))
-	o.runSafetyScan(ctx, tree)
+	return slices.ContainsFunc(o.watchIdentityIndex().withIdentity(o.baseline, identity),
+		func(entry *syncdomain.BaselineEntry) bool { return entry.Path != dbRelPath })
 }
 
 // watchIdentityIndexMaxAge bounds how stale the watch handler's
