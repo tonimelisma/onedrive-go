@@ -54,6 +54,41 @@ func TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a look that has everything asks for none")
 }
 
+// Validates: R-2.1.7, R-6.6.28
+//
+// A one-shot run says that it left work when OneDrive did not answer about an
+// item its listing left open: the file stays here, and the next sync, which
+// gets the answer, deletes it.
+func TestSteps_ARunThatGotNoAnswerLeavesTheItemForTheNextSync(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-gone", "root", "gone.txt", "gone\n")
+	remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+	client := remote.client(t)
+	answer, silent := client.GetItemFn, false
+	client.GetItemFn = func(ctx context.Context, drive driveid.ID, id string) (*graph.Item, error) {
+		if silent && id == "item-gone" {
+			return nil, graph.ErrServerError
+		}
+
+		return answer(ctx, drive, id)
+	}
+	eng, syncRoot := newTestEngine(t, client)
+	runScenarioPass(t, eng)
+
+	remote.deleteAt(t, "gone.txt")
+	silent = true
+	report := runScenarioPass(t, eng)
+	assert.Equal(t, 1, report.LeftForNextSync)
+	assert.FileExists(t, filepath.Join(syncRoot, "gone.txt"))
+
+	silent = false
+	report = runScenarioPass(t, eng)
+	assert.Zero(t, report.LeftForNextSync)
+	assert.NoFileExists(t, filepath.Join(syncRoot, "gone.txt"))
+}
+
 // Validates: R-2.1, R-6.10.31
 //
 // Steps of every kind run at once: files made, edited, moved and deleted on
