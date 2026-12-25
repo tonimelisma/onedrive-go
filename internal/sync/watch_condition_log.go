@@ -198,20 +198,25 @@ func conditionLabelText(key syncdomain.ConditionKey) (label string, ok bool) {
 	}
 }
 
-// The nouns conditionLabel counts a condition kind in. They are console
+// The nouns conditionNoun counts a condition kind in. They are console
 // words, not the item types of the same spelling.
 const (
 	conditionNounFile   = "file"
 	conditionNounFolder = "folder"
 )
 
+// conditionNoun is what one item of a condition kind is called.
+func conditionNoun(key syncdomain.ConditionKey) string {
+	if key == syncdomain.ConditionLocalMountBoundary || key == syncdomain.ConditionLocalMountMissing {
+		return conditionNounFolder
+	}
+
+	return conditionNounFile
+}
+
 // conditionLabel names a condition kind in user words for console text.
 func conditionLabel(key syncdomain.ConditionKey, count int) string {
-	noun := conditionNounFile
-	if key == syncdomain.ConditionLocalMountBoundary || key == syncdomain.ConditionLocalMountMissing {
-		noun = conditionNounFolder
-	}
-	noun = humanunit.Noun(count, noun)
+	noun := humanunit.Noun(count, conditionNoun(key))
 	if label, ok := conditionLabelText(key); ok {
 		return noun + " " + label
 	}

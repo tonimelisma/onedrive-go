@@ -325,7 +325,7 @@ member: true
 condition: "local_mount_boundary" true
 condition under a service scope: local_mount_boundary
 label: folder on another filesystem inside the sync folder | folders on another filesystem inside the sync folder
-skipped, one detail: 2 files: why
+skipped, one detail: 2 folders: why
 skipped, two details: 2 folders on another filesystem inside the sync folder
 scope line: Paused syncing Shared/A (local mount boundary); checking again in 1m
 scope line at Info: false
@@ -348,7 +348,7 @@ member: true
 condition: "local_mount_missing" true
 condition under a service scope: local_mount_missing
 label: folder whose disk is not mounted | folders whose disk is not mounted
-skipped, one detail: 2 files: why
+skipped, one detail: 2 folders: why
 skipped, two details: 2 folders whose disk is not mounted
 scope line: Paused syncing Shared/A (local mount missing); checking again in 1m
 scope line at Info: false
