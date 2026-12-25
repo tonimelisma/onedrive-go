@@ -26,8 +26,11 @@ type modelSync struct {
 	// which sync saw a thing here or changed it.
 	dark      map[string]int64
 	knownHere map[int]int64
-	// inSight are the things the last look here showed.
-	inSight []*thing
+	// knownIn is the folder each thing here was in when sync last saw or changed it.
+	knownIn map[*thing]string
+	// notMissed are the things the last look here showed, or showed the folder of
+	// out of sight.
+	notMissed []*thing
 
 	mode     syncdomain.SyncMode
 	confirm  bool // the user confirms every held delete
@@ -107,7 +110,7 @@ func (s modelStore) change(key Key, change func(*Item)) {
 
 func newModelSync(w *fakeWorld) *modelSync {
 	return &modelSync{
-		w: w, store: modelStore{}, next: 1, rules: map[string]bool{}, knownHere: map[int]int64{},
+		w: w, store: modelStore{}, next: 1, rules: map[string]bool{}, knownHere: map[int]int64{}, knownIn: map[*thing]string{},
 		refuses: func(*Step) bool { return false }, between: func() {}, crash: func() bool { return false },
 		onStep: func(*Step) {}, onWrite: func(_, _ int) {}, onMove: func(*fakeSide, *thing) {}, onCut: func(*runningStep) {}, trace: func(string, ...any) {},
 	}
@@ -141,10 +144,13 @@ func (m *modelSync) look() Look {
 	for _, since := range m.unread() {
 		look[Here].Unread = max(look[Here].Unread, since)
 	}
-	m.inSight = nil
+	m.notMissed = nil
 	for id, t := range m.w.sides[Here].things {
 		if !m.w.sides[Here].isDark(id) {
-			m.inSight = append(m.inSight, t)
+			m.knownIn[t] = t.parent
+		}
+		if !m.isMissed(t) {
+			m.notMissed = append(m.notMissed, t)
 		}
 	}
 	leaveTwinsAlone(look[Here].Entries)
@@ -165,6 +171,22 @@ func (m *modelSync) look() Look {
 	m.lastSeen = look[OneDrive].Began - 1
 
 	return look
+}
+
+// isMissed reports whether a look here lacks the thing: neither it nor the folder
+// it was known in is where sync can see it. What is known in a folder that is
+// there and cannot be read is not missed before the folder is.
+func (m *modelSync) isMissed(t *thing) bool {
+	s := m.w.sides[Here]
+	for t != nil && s.isDark(t.id) {
+		in, known := m.knownIn[t]
+		if !known || !s.dark[in] && !s.isDark(in) {
+			return true
+		}
+		t = s.things[in]
+	}
+
+	return t == nil
 }
 
 // unread is the look at which each folder that cannot be read went out of sight.
@@ -214,7 +236,7 @@ func (m *modelSync) decide() error {
 	if m.onLook != nil {
 		m.onLook(m.shown())
 	}
-	for _, t := range m.inSight { // by the items sync takes them for
+	for _, t := range m.notMissed { // by the items sync takes them for
 		m.knownHere[t.origin] = m.looks
 	}
 	m.traceDecision()
@@ -525,6 +547,11 @@ func (m *modelSync) act(step *runningStep) {
 	m.onStep(&step.Step)
 	if step.Side == Here {
 		m.knownHere[step.origin] = m.looks
+		for _, t := range m.w.sides[Here].things {
+			if t.origin == step.origin {
+				m.knownIn[t] = t.parent
+			}
+		}
 	}
 	m.w.sides[step.Side].remember()
 	step.result = &Result{Facts: facts, Version: version, At: m.w.clock, NameLeft: step.nameLeft}
@@ -751,7 +778,8 @@ func (m *modelSync) checkDestroyed(step *runningStep, t *thing) {
 }
 
 // wentDark reports whether the thing is in a folder that went out of sight
-// after sync had last known the item here: the two may have gone together. What was
+// after the last look here that did not lack the item: the two may have gone
+// together. An item is missing from the look that first shows it so (R-2.4.12). What was
 // moved into a folder that has long been unreadable loses nothing. It is still
 // here, and goes up again once the folder can be read.
 func (m *modelSync) wentDark(id string, origin int) bool {

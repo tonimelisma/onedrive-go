@@ -89,7 +89,12 @@ out.
      I/O error, a disk that is not mounted, a name OneDrive refuses, a file that
      is too large, a mount point sync does not cross. `Listing.Unread` is the look at which the newest part that
      still is went out of sight, and `Held.Missed` the first look that lacked
-     the item. What went missing no later than the part did may have gone with
+     the item. Both count from the scan that first shows them so: an item known
+     in a folder that cannot be read is not missing while that folder is there,
+     and is missing from the scan on that finds the folder gone, or readable and
+     without it, whenever it was moved
+     (`TestSteps_WhatMovedIsMissingFromTheScanThatFirstShowsIt`).
+     What went missing no later than the part did may have gone with
      it: it is neither there nor gone. Later, the part says nothing about it, so
      one unreadable folder keeps no later delete back, however long it stays so
      (`TestRecognize_APartHidesOnlyWhatWentWithIt`,

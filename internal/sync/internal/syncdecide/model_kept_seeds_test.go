@@ -266,3 +266,14 @@ func TestModel_Seed310067386_AFileThatBecameAnotherItemGoesOnOneDrive(t *testing
 
 	playSeed(t, "one-way crashes", 310067386)
 }
+
+// Validates: R-2.4.12
+//
+// Two folders could not be read, and the user moved one into the other. The first
+// scan that shows it missing is later than the one that found the other one
+// unreadable, so it is deleted on OneDrive, and is still here.
+func TestModel_Seed310052410_AnUnreadableFolderMovedIntoAnotherIsMissingSinceThen(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "everything", 310052410)
+}

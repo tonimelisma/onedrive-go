@@ -196,6 +196,81 @@ func TestSteps_WhatMovedIntoAFolderLongUnreadableGoesUpAgain(t *testing.T) {
 
 // Validates: R-2.4.12
 //
+// A folder goes into one that cannot be read. It is missing from the scan that
+// first shows it so, which is no scan before the move, also not one that could
+// not read the folder. When the target was found unreadable by an earlier scan,
+// the folder counts as deleted and goes up again once the target can be read;
+// when the same scan finds both, it waits.
+func TestSteps_WhatMovedIsMissingFromTheScanThatFirstShowsIt(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("needs a user permissions apply to")
+	}
+	for _, tc := range []struct {
+		name string
+		// Whether a scan before the move found the folder and the target
+		// unreadable, and whether the folder can be read after it.
+		folderBefore, targetBefore, readable bool
+	}{
+		{name: "both found unreadable by the scan that misses it"},
+		{name: "the folder was unreadable before", folderBefore: true},
+		{name: "the target was unreadable before", targetBefore: true},
+		{name: "both were unreadable before", folderBefore: true, targetBefore: true},
+		{name: "a readable folder into a target found unreadable then", readable: true},
+		{name: "a readable folder into a target unreadable before", targetBefore: true, readable: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := sightRemote(t)
+			eng, root := newTestEngine(t, remote.client(t))
+			runScenarioPass(t, eng)
+			want := remote.tree()
+			folder, target := filepath.Join(root, "m"), filepath.Join(root, "docs")
+			moved := filepath.Join(target, "m")
+			mode := func(path string, unreadable bool) {
+				perm := os.FileMode(0o700)
+				if unreadable {
+					perm = 0
+				}
+				require.NoError(t, os.Chmod(path, perm))
+			}
+			scans := func() {
+				for range 3 {
+					_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+					require.NoError(t, err)
+				}
+			}
+			mode(folder, tc.folderBefore)
+			mode(target, tc.targetBefore)
+			scans()
+			require.Empty(t, remote.deletes)
+			mode(folder, false)
+			mode(target, false)
+			require.NoError(t, os.Rename(folder, moved))
+			mode(moved, !tc.readable)
+			mode(target, true)
+			scans()
+			if tc.targetBefore {
+				assert.ElementsMatch(t, []string{"item-m", "item-mb"}, remote.deletes)
+			} else {
+				assert.Empty(t, remote.deletes)
+			}
+
+			mode(target, false)
+			mode(moved, false)
+			scans()
+			delete(want, "m")
+			delete(want, "m/b.txt")
+			want["docs/m"], want["docs/m/b.txt"] = syncfixture.ModelFolderSentinel, "b\n"
+			assert.Equal(t, want, remote.tree())
+			assert.Equal(t, want, harnessLocalTree(t, root))
+		})
+	}
+}
+
+// Validates: R-2.4.12
+//
 // A file OneDrive cannot take the name of may stay for years. It does not keep
 // back what the user deletes meanwhile.
 func TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack(t *testing.T) {
