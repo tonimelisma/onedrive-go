@@ -119,11 +119,8 @@ func (flow *engineFlow) assertWatchRuntimeInvariants() error {
 	}
 
 	if flow.isDraining() {
-		if flow.hasRetryTimer() {
-			return errors.New("draining runtime still has retry timer armed")
-		}
-		if flow.hasTrialTimer() {
-			return errors.New("draining runtime still has trial timer armed")
+		if flow.hasHeldTimer() {
+			return errors.New("draining runtime still has the held work's timer armed")
 		}
 		if flow.hasAdmitTimer() {
 			return errors.New("draining runtime still has admit timer armed")

@@ -592,10 +592,8 @@ func TestRunWatch_ShutdownStopsRetryAndTrialTimers(t *testing.T) {
 		},
 	}, "local observer start, shutdown, and watch stop should occur in order")
 	for _, forbidden := range []syncdomain.EngineDebugEventType{
-		engineDebugEventRetryTimerFired,
-		engineDebugEventRetryHeldReleaseStarted,
-		engineDebugEventTrialTimerFired,
-		engineDebugEventTrialHeldReleaseStarted,
+		engineDebugEventHeldTimerFired,
+		engineDebugEventHeldReleaseStarted,
 	} {
 		recorder.RequireNoEventAfter(t, func(event syncdomain.EngineDebugEvent) bool {
 			return event.Type == engineDebugEventShutdownStarted

@@ -69,7 +69,7 @@ func (flow *engineFlow) saveScopes(ctx context.Context) error {
 		return fmt.Errorf("sync: saving the block scopes: %w", err)
 	}
 	flow.savedScopes = blocks
-	flow.armTrialTimer()
+	flow.armHeldTimer()
 	flow.mustAssertInvariants(ctx, "save scopes")
 
 	return nil
@@ -136,7 +136,7 @@ func (flow *engineFlow) rearmAfterTrial(r *syncexec.Completion) {
 		)
 	}
 	flow.sched.PutScope(&scope)
-	flow.armTrialTimer()
+	flow.armHeldTimer()
 }
 
 // closeScope makes the scope a failure closes active, or active again: the
@@ -152,7 +152,7 @@ func (flow *engineFlow) closeScope(sr *syncdomain.ScopeUpdateResult) {
 	flow.handOverColdStart(key)
 	flow.retireAdmittedWorkBlockedBy(key)
 	flow.logBlockScopeActivated(key, sr.ConditionType, interval, wasActive)
-	flow.armTrialTimer()
+	flow.armHeldTimer()
 }
 
 // logBlockScopeActivated reports a block scope once, when it starts. Every

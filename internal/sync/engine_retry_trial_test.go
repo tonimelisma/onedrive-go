@@ -27,7 +27,7 @@ func TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly(t *testing.T) {
 
 	rt.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
-	outbox, err := rt.releaseDueHeldWork(t.Context(), false)
+	outbox, err := rt.releaseDueHeldWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, outbox, 1)
 	assert.Equal(t, "retry.txt", outbox[0].Path)
@@ -49,7 +49,7 @@ func TestReleaseDueHeldRetriesNow_DoesNotConsultDurableRetryRowsWithoutHeldRunti
 		NextRetryAt:  now.Add(-time.Second).UnixNano(),
 	}))
 
-	outbox, err := rt.releaseDueHeldWork(t.Context(), false)
+	outbox, err := rt.releaseDueHeldWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
 
@@ -86,7 +86,7 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 	rt.sched.Hold(first, syncsched.HeldScope, scopeKey, time.Time{})
 	rt.sched.Hold(second, syncsched.HeldScope, scopeKey, time.Time{})
 
-	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
+	outbox, err := rt.releaseDueHeldWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, outbox, 1)
 	assert.Equal(t, "first.txt", outbox[0].Path)
@@ -96,12 +96,10 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 	require.Equal(t, 1, rt.sched.HeldCount())
 	assert.True(t, rt.sched.IsHeldForTest(second.Step.Task()))
 
-	again, err := rt.releaseDueHeldWork(t.Context(), true)
+	again, err := rt.releaseDueHeldWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, again, "one action is tried at a time")
-	next, armed := rt.earliestTrialAt()
-	require.True(t, armed)
-	assert.True(t, next.After(eng.nowFunc()), "and the next trial is not armed for now")
+	assert.True(t, rt.sched.NextDue().After(eng.nowFunc()), "and the next trial is not armed for now")
 }
 
 // Validates: R-2.10.5
@@ -118,7 +116,7 @@ func TestReleaseDueHeldTrialsNow_AScopeNothingWaitsForEndsWithItsTime(t *testing
 		TrialInterval: 10 * time.Second,
 	})
 
-	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
+	outbox, err := rt.releaseDueHeldWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
 	assert.False(t, isTestBlockScopeed(eng, scopeKey))
@@ -142,7 +140,7 @@ func TestReleaseDueHeldTrialsNow_TriesNothingForASavedRowAlone(t *testing.T) {
 	})
 	seedWaitingForTest(t, eng, testRetryWork("blocked.txt", "", "make on OneDrive"), scopeKey)
 
-	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
+	outbox, err := rt.releaseDueHeldWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
 	assert.True(t, isTestBlockScopeed(eng, scopeKey))

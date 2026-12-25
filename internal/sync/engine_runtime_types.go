@@ -200,12 +200,11 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 			lastRemoteBlocked: make(map[syncdomain.ScopeKey]string),
 		},
 		timers: loopTimers{
-			ownerCheck:   in.ownerCheck,
-			trialCh:      make(chan struct{}, 1),
-			retryTimerCh: make(chan struct{}, 1),
-			lookFor:      map[syncdecide.Read]bool{},
-			lookBackoff:  retry.NewBackoff(retry.ReconcilePolicy(), nil),
-			admitCh:      make(chan struct{}, 1),
+			ownerCheck:  in.ownerCheck,
+			heldCh:      make(chan struct{}, 1),
+			lookFor:     map[syncdecide.Read]bool{},
+			lookBackoff: retry.NewBackoff(retry.ReconcilePolicy(), nil),
+			admitCh:     make(chan struct{}, 1),
 		},
 		resources: watchResources{
 			refreshCh:          make(chan time.Time, 1),

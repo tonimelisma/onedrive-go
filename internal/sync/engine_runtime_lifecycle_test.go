@@ -418,8 +418,8 @@ func TestEngineFlow_AdmitReady_ReadsBothEndsOfTheStoredRange(t *testing.T) {
 
 			dispatched := flow.admitReady(t.Context(), []*syncexec.StepWork{ready})
 
-			nextRetry, timed := flow.sched.EarliestHeldRetryAt()
-			require.Equal(t, !tc.wantDue, timed, "what is not due has a time the retry timer arms for")
+			nextRetry := flow.sched.NextDue()
+			require.Equal(t, tc.wantDue, nextRetry.IsZero(), "what is not due has a time the timer arms for")
 			if tc.wantDue {
 				assert.Equal(t, []*syncexec.StepWork{ready}, dispatched)
 				return

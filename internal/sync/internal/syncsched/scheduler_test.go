@@ -101,9 +101,7 @@ func TestScheduler_HeldWorkReleasesInOrder(t *testing.T) {
 	assert.True(t, s.HasDueHeldWork(now))
 	assert.Equal(t, []syncdecide.Task{key(early), key(late), key(same)}, s.DueRetries(now))
 	assert.Equal(t, []syncdecide.Task{key(first)}, s.DueTrials(now))
-	earliest, ok := s.EarliestHeldRetryAt()
-	require.True(t, ok)
-	assert.True(t, earliest.Equal(now.Add(-time.Minute)))
+	assert.True(t, s.NextDue().Equal(now.Add(-time.Minute)))
 
 	assert.Same(t, first, s.Release(key(first)))
 	assert.Nil(t, s.Release(key(first)), "released once")
@@ -193,6 +191,7 @@ func TestScheduler_ARunningTrialIsTheOnlyOneForAnInterval(t *testing.T) {
 		assert.Empty(t, s.DueTrials(now))
 		assert.False(t, s.HasDueHeldWork(now))
 		assert.Equal(t, now.Add(time.Minute), s.TrialDueAt(&scope))
+		assert.Equal(t, now.Add(time.Minute), s.NextDue())
 		assert.Len(t, s.DueTrials(now.Add(time.Minute)), 1, "a trial that runs longer holds nothing up")
 	}
 
@@ -238,4 +237,31 @@ func TestScheduler_OwnerCheckRunsOnScopesAndActions(t *testing.T) {
 func (s *Scheduler) isRunning(id int64) bool {
 	_, ok := s.running[id]
 	return ok
+}
+
+// Held work is due at the soonest of the retries' times and the trials of the
+// scopes that hold work; a scope that holds none is no reason to wake.
+//
+// Validates: R-2.10.5, R-2.10.33
+func TestScheduler_NextDueIsTheSoonestRetryOrTrial(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	s := newTestScheduler(t, now)
+	assert.True(t, s.NextDue().IsZero(), "nothing is held")
+
+	s.PutScope(&syncdomain.ActiveScope{Key: syncdomain.SKService(), TrialInterval: time.Minute, NextTrialAt: now.Add(time.Minute)})
+	assert.True(t, s.NextDue().IsZero(), "the scope holds nothing")
+
+	retry, blocked := upload(1, "retry.txt"), upload(2, "blocked.txt")
+	s.Hold(retry, HeldRetry, syncdomain.ScopeKey{}, now.Add(2*time.Minute))
+	assert.Equal(t, now.Add(2*time.Minute), s.NextDue())
+	assert.False(t, s.HasDueHeldWork(now.Add(time.Minute)))
+
+	s.Hold(blocked, HeldScope, syncdomain.SKService(), time.Time{})
+	assert.Equal(t, now.Add(time.Minute), s.NextDue())
+	assert.True(t, s.HasDueHeldWork(now.Add(time.Minute)))
+
+	s.Release(blocked.Step.Task())
+	assert.Equal(t, now.Add(2*time.Minute), s.NextDue())
 }

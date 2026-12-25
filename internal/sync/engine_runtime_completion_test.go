@@ -436,7 +436,7 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionArmsRetryTimer
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Empty(t, waitingForTest(t, eng))
-	assert.True(t, rt.hasRetryTimer(), "file-level permission retry_work should arm the watch retry timer")
+	assert.True(t, rt.hasHeldTimer(), "file-level permission retry_work should arm the timer for its retry")
 }
 
 // Validates: R-2.10.5, R-2.10.33, R-2.14.1
@@ -456,7 +456,6 @@ func TestEngineFlow_ProcessNormalDecision_RemoteBoundaryPermissionDoesNotArmRetr
 	eng.remoteRootItemID = mountRemoteRootItemID
 	eng.permHandler.remoteRootItemID = mountRemoteRootItemID
 	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
 	r := syncexec.CompletionForTest(&syncexec.Completion{
@@ -472,7 +471,8 @@ func TestEngineFlow_ProcessNormalDecision_RemoteBoundaryPermissionDoesNotArmRetr
 	}, endedForTest(flow, r), syncfixture.EmptySyncedState())
 
 	require.NoError(t, err)
-	assert.False(t, rt.hasRetryTimer(), "boundary-blocked permission failures should not arm the ordinary retry timer")
+	requireNextDueIsTheTrialForTest(t, flow, syncdomain.SKPermRemoteWrite(""))
+	assert.True(t, flow.hasHeldTimer(), "the scope's trial is waited for")
 	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
 
 	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
@@ -490,7 +490,6 @@ func TestEngineFlow_ProcessNormalDecision_WorkUnderAKnownRemoteBoundaryWaitsForI
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared")
 
@@ -513,7 +512,7 @@ func TestEngineFlow_ProcessNormalDecision_WorkUnderAKnownRemoteBoundaryWaitsForI
 	}, endedForTest(flow, r), syncfixture.EmptySyncedState())
 
 	require.NoError(t, err)
-	assert.False(t, rt.hasRetryTimer())
+	requireNextDueIsTheTrialForTest(t, flow, scopeKey)
 	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
 	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 	assert.Equal(t, map[string]syncdomain.ScopeKey{"Shared/file.txt": scopeKey}, waitingForTest(t, eng))
@@ -602,7 +601,7 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
-	assert.True(t, rt.hasRetryTimer(), "generic retry fallback should arm the ordinary retry timer")
+	assert.True(t, rt.hasHeldTimer(), "generic retry fallback should arm the timer for its retry")
 
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
@@ -668,7 +667,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 		"trial retry fallback should activate the newly classified blocked scope")
 	assert.False(t, rt.sched.HasScope(trialScopeKey),
 		"the old trial scope should be discarded once its blocked work is reclassified")
-	assert.True(t, rt.hasTrialTimer(), "new blocked scope should arm the watch trial timer")
+	assert.True(t, rt.hasHeldTimer(), "new blocked scope should arm the timer for its trial")
 
 	assert.Equal(t, map[string]syncdomain.ScopeKey{"file.txt": throttleScopeKey}, waitingForTest(t, eng))
 }

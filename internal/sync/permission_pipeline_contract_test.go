@@ -164,7 +164,6 @@ func TestPermissionApply_KnownActiveBoundary_WaitsAndArmsNoRetryTimer(t *testing
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
@@ -178,7 +177,7 @@ func TestPermissionApply_KnownActiveBoundary_WaitsAndArmsNoRetryTimer(t *testing
 		Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")), Path: "Shared/Docs/file.txt",
 	}), "Shared/Docs")
 	require.NoError(t, flow.saveScopes(t.Context()))
-	assert.False(t, rt.hasRetryTimer())
+	requireNextDueIsTheTrialForTest(t, flow, scopeKey)
 	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 	assert.Equal(t, map[string]syncdomain.ScopeKey{"Shared/Docs/file.txt": scopeKey}, waitingForTest(t, eng))
 

@@ -14,7 +14,7 @@ import (
 )
 
 // startDrainLoop creates a real engine with watch-mode scope state,
-// dispatchCh, dirty scheduler, and retry/trial timers. The returned stop
+// dispatchCh, dirty scheduler, and the held work's timer. The returned stop
 // cancels the loop and waits for it to return; only the loop's goroutine
 // owns the scope ledger, so a test reads the ledger after stop. Calling stop
 // again does nothing.
@@ -31,7 +31,7 @@ func startDrainLoop(t *testing.T) (chan syncexec.Completion, func(), *testEngine
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
-		defer rt.stopTrialTimer()
+		defer rt.resetHeldTimer(nil)
 		runResultDrainLoopForTest(ctx, rt, bl, results)
 		return nil
 	})
@@ -87,12 +87,8 @@ func runResultDrainLoopIdleForTest(
 			return nil, true
 		}
 		return appendDrainOutcome(rt, ctx, bl, nil, &workerResult)
-	case <-rt.trialTimerChan():
-		released, err := rt.releaseDueHeldWork(ctx, true)
-		mustNoDrainLoopError(err)
-		return released, false
-	case <-rt.retryTimerChan():
-		released, err := rt.releaseDueHeldWork(ctx, false)
+	case <-rt.timers.heldCh:
+		released, err := rt.releaseDueHeldWork(ctx)
 		mustNoDrainLoopError(err)
 		return released, false
 	case <-ctx.Done():
@@ -115,12 +111,8 @@ func runResultDrainLoopWithOutboxForTest(
 			return outbox, true
 		}
 		return appendDrainOutcome(rt, ctx, bl, outbox, &workerResult)
-	case <-rt.trialTimerChan():
-		released, err := rt.releaseDueHeldWork(ctx, true)
-		mustNoDrainLoopError(err)
-		return append(outbox, released...), false
-	case <-rt.retryTimerChan():
-		released, err := rt.releaseDueHeldWork(ctx, false)
+	case <-rt.timers.heldCh:
+		released, err := rt.releaseDueHeldWork(ctx)
 		mustNoDrainLoopError(err)
 		return append(outbox, released...), false
 	case <-ctx.Done():

@@ -93,7 +93,7 @@ func TestEngineFlow_LogFailureSummary_GroupsFailuresWithNoConditionApart(t *test
 // Validates: R-2.10.33
 //
 //stress:repeat
-func TestLoop_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T) {
+func TestLoop_ArmHeldTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -105,19 +105,19 @@ func TestLoop_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T) {
 		Path: "due.txt",
 	}, syncsched.HeldRetry, syncdomain.ScopeKey{}, now.Add(-time.Second))
 
-	rt.armRetryTimer()
+	rt.armHeldTimer()
 
 	select {
-	case <-rt.timers.retryTimerCh:
+	case <-rt.timers.heldCh:
 	default:
-		require.FailNow(t, "retry timer should kick immediately for due retry_work")
+		require.FailNow(t, "the timer should kick immediately for due retry_work")
 	}
 }
 
 // Validates: R-2.10.33
 //
 //stress:repeat
-func TestLoop_ArmRetryTimer_FiresAfterDelay(t *testing.T) {
+func TestLoop_ArmHeldTimer_FiresAfterDelay(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -132,25 +132,25 @@ func TestLoop_ArmRetryTimer_FiresAfterDelay(t *testing.T) {
 		Path: "later.txt",
 	}, syncsched.HeldRetry, syncdomain.ScopeKey{}, now.Add(30*time.Second))
 
-	rt.armRetryTimer()
+	rt.armHeldTimer()
 
 	select {
-	case <-rt.timers.retryTimerCh:
-		require.FailNow(t, "retry timer should not fire before the scheduled delay")
+	case <-rt.timers.heldCh:
+		require.FailNow(t, "the timer should not fire before the scheduled delay")
 	default:
 	}
 
 	clock.Advance(29 * time.Second)
 	select {
-	case <-rt.timers.retryTimerCh:
-		require.FailNow(t, "retry timer should still be waiting before the deadline")
+	case <-rt.timers.heldCh:
+		require.FailNow(t, "the timer should still be waiting before the deadline")
 	default:
 	}
 
 	clock.Advance(1 * time.Second)
 	select {
-	case <-rt.timers.retryTimerCh:
+	case <-rt.timers.heldCh:
 	default:
-		require.FailNow(t, "retry timer should fire once the delay elapses")
+		require.FailNow(t, "the timer should fire once the delay elapses")
 	}
 }

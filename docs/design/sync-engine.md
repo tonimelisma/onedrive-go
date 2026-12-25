@@ -93,7 +93,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | One page of the change list is fetched through `fetchDeltaPageWithRetry` (`retry.DeltaPagePolicy`, four attempts, 2 s doubling to 8 s on the observer's clock): a 5xx, a transport failure (a request that timed out among them, R-6.8.29) or a 429 with a Retry-After within `deltaPageRetryAfterLimit` (two minutes, waited as given) is tried again before `fetchPage` returns the error; other 4xx, an expired cursor and a longer Retry-After surface at once, and the loop stops only when its run has ended (`RunEnded`). The sync client set dispatches once by design, which is right for actions the engine retries itself but made one 504 on page 2 of 32 fail a whole one-shot run (R-2.15.5). | `TestFullDelta_RetriesAServerErrorOnAPage`, `TestFullDelta_WaitsAShortRetryAfterOnAPage`, `TestFullDelta_ALongRetryAfterOnAPageIsLeftToTheCaller`, `TestFullDelta_AClientErrorOnAPageIsNotRetried`, `TestFullDelta_GivesUpAPageAfterItsAttempts`, `TestFullDelta_RetriesATimedOutPageUpToItsPolicy` |
 | The local permission probe makes a folder that can be listed but not written (mode 0555, an ACL) the boundary of a write denial into it (`isDirWritable`), so the directory gets one scope with a timed write trial instead of each file its own retry; a per-file denial is recorded with its condition, on the durable curve, and said once (R-2.10.13, R-2.10.71). | `TestPermHandler_HandleLocalPermission_UnwritableParentIsAWriteBoundary` |
 | Three things the engine does follow the issue type alone and come from its row (`issueFactsOf`, sync-domain.md): the retry curve (`retryDelayForCondition`: a name collision waits on the durable curve whatever its class, every other member keeps the reconcile curve or is made durable by `ClassActionable`, and a value outside the enum waits on the durable curve), the boundary scope permission evidence names (`PermissionBoundaryScope`: the two local permission denials, a read-only filesystem and a remote write denial; every other member and a non-member name none, which the store refuses for blocked work), and the wording a block scope starts with (`BlockScopeLine`: throttling, an outage, a full drive, a full disk and a read-only filesystem in their own words, every other condition in words after the scope). Whether a condition clears without the user is decided by its key (`ConditionClearsAutomatically`: throttling and an outage), which sets the block-scope line's level (Info, else Warn; `blockScopeActivationLine` derives it from the issue type's family) and keeps the watch condition summary below a warning (`watchConditionSummaryAddsActionable`); every condition key is labeled in user words by a switch over every key (`conditionLabelText`), and only a key outside the set is worded by its name. A failure kept as retry work with no condition is summarized under `transient_failure` (`noConditionSummaryGroup`), a log value and not an issue type (R-2.10.71, R-2.10.13, R-6.6.30, R-6.6.12). | `TestRetryDelayForCondition_EveryMemberIsDecided`, `TestPermissionBoundaryScope_EveryMemberIsDecided`, `TestBlockScopeActivationLine_EveryMemberIsDecided`, `TestBlockScopeActivationLine_AgreesWithTheFamilyVerdict`, `TestConditionClearsAutomatically_EveryKeyIsDecided`, `TestConditionLabel_EveryDeclaredKeyHasALabel`, `TestEngineFlow_LogFailureSummary_GroupsFailuresWithNoConditionApart` |
-| One-shot and watch share the same admission/runtime contract, while watch alone keeps the runtime alive for future timer release. | `TestLoop_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue`, `TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly`, `TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial`, `TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjectableWithoutExternalObservation` |
+| One-shot and watch share the same admission/runtime contract, while watch alone keeps the runtime alive for future timer release. | `TestLoop_ArmHeldTimer_KicksImmediatelyWhenRetryIsDue`, `TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly`, `TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial`, `TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjectableWithoutExternalObservation` |
 | After a throttle, re-admission ramps from a bounded batch released in held order, a further 429 re-blocks and restarts the ramp, admitted work a scope activation blocks is taken back from the outbox, and a one-shot pass that ends with such work still held reports it as left for the next sync (`Report.LeftForNextSync`, the planned work neither completed nor failed; the summary counts it as "will be retried"), the scope row is deleted once nothing waits for it, and the 429s an episode costs stay bounded by the transfers in flight (R-6.8.24). | `TestRunOnce_ThrottledBacklogRampsInsteadOfFlooding`, `TestNextReleaseAllowance_RampsFromTheWorkerCountAndDoubles`, `TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation`, `TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndResetsTheRamp`, `TestLoop_ScopeActivationRetiresAdmittedWorkItBlocks`, `TestOneShotRunner_ScopeActivationRetiresPendingOutbox`, `TestSyncStore_SaveScopes`, `TestSlowStartThresholdAfterThrottle_RemembersHalfTheBatchThatDrewThe429`, `TestSyncStore_BlockScope_Roundtrip`, `TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedWithItsTimer` |
 | A released ramp batch's members are admitted at distinct instants spread over a one-second window on the engine clock, the trial at the Retry-After deadline is not jittered, the loop wakes for a parked member by its admit timer, so a one-shot pass waits for its parked members and still completes (R-6.8.24). | `TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow`, `TestReleaseJitter_OneShotBatchUnderReverseDispatch`, `TestLoop_ParkedBatchMembersWaitForTheirAdmitInstant` |
 | A fresh plan opens into its backlog with two of a drive's actions in flight, doubling per round of successful completions up to the worker pool size; a 429 during the slow start hands the drive to the throttle scope, a plan that starts under a persisted scope is the scope's from the start, and the next fresh plan starts over (R-6.8.25). | `TestColdStart_OneShotRampsInFlightFromTwo`, `TestColdStart_OneShotHandsOverToTheThrottleScopeAndResetsPerPlan`, `TestLoop_DispatchIsGatedByTheColdStartAllowance`, `TestColdStart_AllowanceDoublesPerRoundToThePoolSize`, `TestColdStart_HandOverOpensTheTargetToTheScope` |
@@ -275,10 +275,10 @@ same boundary-path helpers the probe already owns.
 
 Permission timing follows the engine-owned runtime decision, not the probe:
 
-- file-scoped permission failures persist delayed `retry_work` and arm the
-  ordinary retry timer in watch mode
+- file-scoped permission failures persist delayed `retry_work` and are tried
+  again at its time
 - boundary-scoped permission failures activate the timed write scope they own
-  and wait for it; they arm no ordinary retry timer
+  and wait for it; they have no retry time of their own
 - a failure under a boundary that is active already waits for that scope
 - unmatched permission evidence falls back to the generic classified result
   path, for a trial too
@@ -515,7 +515,7 @@ the user. Another pass runs in four cases:
   away (`lookGaps.covered`);
 - a throttle or service pause holds work and ends within ten minutes
   (`oneShotScopeWaitLimit`): a one-shot run waits it out first (`waitOutPause`,
-  `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`); a watch's trial timer
+  `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`); a watch's timer
   does it.
 
 It stops when the context is done, or after `oneShotMaxPasses` (4) passes, after
@@ -958,7 +958,8 @@ side has the folder at.
 - snapshot refresh and decisions
 - action admission and dispatch
 - action completion drain
-- retry and trial timer scheduling
+- the timer of held work: one, set to whichever is due next, a retry or a
+  scope's trial (`armHeldTimer`, `Scheduler.NextDue`)
 - periodic maintenance ticks and full remote refresh
 
 Its stop is the loop's (One Loop, above).
@@ -1029,7 +1030,7 @@ runner stop bound (45 s), so the engine names its own slow goroutine first.
 Cancellation wins over non-draining intake, including a dirty-buffer
 `replanReady` channel that closes because its context was canceled. The watch
 loop must enter drain and emit `shutdown_started` before it accepts any
-closed-input shortcut as terminal, otherwise retry/trial timers can outlive the
+closed-input shortcut as terminal, otherwise the held work's timer can outlive the
 observable shutdown boundary. If the dirty scheduler closes without
 cancellation, the watch loop reports it as an unexpected scheduler stop rather
 than treating the closed channel as a clean watch-mode exit.
@@ -1146,7 +1147,7 @@ grows when the look it asked for lacks the same again. A plan made because
 something else changed neither postpones that look nor lengthens the delay, and
 an item missed for the first time starts it anew
 (`TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer`). What
-failed or is held has its own retry and trial timers. Consecutive self-scheduled replans are
+failed or is held has its own timer. Consecutive self-scheduled replans are
 bounded by the same `oneShotMaxPasses`; a replan from an observed change
 starts a new streak.
 

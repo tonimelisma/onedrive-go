@@ -485,8 +485,8 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 	})
 
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventTrialTimerArmed
-	}, "trial timer re-armed after trial failure")
+		return event.Type == engineDebugEventHeldTimerArmed
+	}, "timer re-armed after trial failure")
 	cancel()
 
 	block, ok := getTestBlockScope(eng, syncdomain.SKService())

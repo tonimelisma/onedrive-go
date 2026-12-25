@@ -122,7 +122,7 @@ func (flow *engineFlow) parkWedgedAction(
 		slog.Int("attempt_count", row.AttemptCount),
 		slog.Time("next_retry_at", row.Due()),
 	)
-	flow.armRetryTimer()
+	flow.armHeldTimer()
 
 	return nil
 }

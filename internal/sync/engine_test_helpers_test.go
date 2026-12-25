@@ -283,7 +283,7 @@ func setupWatchEngine(t *testing.T, eng *testEngine) <-chan *syncexec.StepWork {
 }
 
 // newTestWatchState initializes watch state on an engine for testing.
-// Creates retryTimerCh, refreshResults, and scope detection state — the
+// Creates the timers' channels, refreshResults, and scope detection state — the
 // minimum set needed for watch-mode tests.
 func newTestWatchState(t *testing.T, eng *testEngine) {
 	t.Helper()
@@ -647,4 +647,15 @@ func trialForTest(work *syncexec.StepWork, scope syncdomain.ScopeKey) *syncexec.
 	work.Trial = scope
 
 	return work
+}
+
+// requireNextDueIsTheTrialForTest checks that the trial of key is due next, and
+// no retry: what waits for a scope has no retry time of its own.
+func requireNextDueIsTheTrialForTest(t *testing.T, flow *engineFlow, key syncdomain.ScopeKey) {
+	t.Helper()
+
+	scope, active := flow.sched.Scope(key)
+	require.True(t, active)
+	require.Empty(t, flow.sched.DueRetries(flow.deps.now().AddDate(1, 0, 0)))
+	require.Equal(t, flow.sched.TrialDueAt(&scope), flow.sched.NextDue())
 }

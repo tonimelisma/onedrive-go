@@ -134,23 +134,28 @@ func (s *Scheduler) HeldUnderScope(scope syncdomain.ScopeKey) int {
 	return len(s.heldByScope[scope])
 }
 
-// EarliestHeldRetryAt is the soonest retry deadline of the work held for a
-// retry; ok is false when none is.
-func (s *Scheduler) EarliestHeldRetryAt() (time.Time, bool) {
-	var earliest time.Time
-	found := false
-
-	for _, held := range s.held {
-		if held == nil || held.Reason != HeldRetry || held.NextRetry.IsZero() {
-			continue
+// NextDue is when held work is due next: a retry at its time, and work held
+// under a scope at that scope's next trial. It is zero when nothing is held.
+func (s *Scheduler) NextDue() time.Time {
+	var next time.Time
+	sooner := func(at time.Time) {
+		if next.IsZero() || at.Before(next) {
+			next = at
 		}
-		if !found || held.NextRetry.Before(earliest) {
-			earliest = held.NextRetry
-			found = true
+	}
+	for _, held := range s.held {
+		if held.Reason == HeldRetry {
+			sooner(held.NextRetry)
+		}
+	}
+	scopes := s.Scopes()
+	for i := range scopes {
+		if s.HeldUnderScope(scopes[i].Key) > 0 {
+			sooner(s.TrialDueAt(&scopes[i]))
 		}
 	}
 
-	return earliest, found
+	return next
 }
 
 // startedTrial is a trial that was released, by its step.
@@ -182,30 +187,11 @@ func (s *Scheduler) TrialDueAt(scope *syncdomain.ActiveScope) time.Time {
 	return scope.NextTrialAt
 }
 
-// HasDueHeldWork reports whether a held retry is due at now, or an active
-// scope whose trial is due holds work.
+// HasDueHeldWork reports whether held work is due at now.
 func (s *Scheduler) HasDueHeldWork(now time.Time) bool {
-	for _, held := range s.held {
-		if held == nil {
-			continue
-		}
-		if held.Reason == HeldRetry && !held.NextRetry.After(now) {
-			return true
-		}
-	}
+	next := s.NextDue()
 
-	scopes := s.Scopes()
-	for i := range scopes {
-		scope := &scopes[i]
-		if s.TrialDueAt(scope).After(now) {
-			continue
-		}
-		if len(s.heldByScope[scope.Key]) > 0 {
-			return true
-		}
-	}
-
-	return false
+	return !next.IsZero() && !next.After(now)
 }
 
 // DueRetries is the keys of the held retries due at now, soonest deadline

@@ -16,25 +16,18 @@ const (
 )
 
 // releaseDueHeldWork releases the held work that is due and already in the
-// runtime: scope trials when the trial timer fired, retries when the retry
-// timer did. It never rebuilds plan structure or revalidates durable rows.
-func (rt *engineFlow) releaseDueHeldWork(
-	ctx context.Context,
-	trial bool,
-) ([]*syncexec.StepWork, error) {
-	started, completed := engineDebugEventRetryHeldReleaseStarted, engineDebugEventRetryHeldReleaseCompleted
-	if trial {
-		started, completed = engineDebugEventTrialHeldReleaseStarted, engineDebugEventTrialHeldReleaseCompleted
-	}
+// runtime: retries, and the trials of scopes. It never rebuilds plan structure
+// or revalidates durable rows.
+func (rt *engineFlow) releaseDueHeldWork(ctx context.Context) ([]*syncexec.StepWork, error) {
 	rt.mustAssertHeldReleaseAllowed("releaseDueHeldWork", "release due held work")
-	rt.deps.emit(syncdomain.EngineDebugEvent{Type: started})
+	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventHeldReleaseStarted})
 
 	dispatch, err := rt.reduceReadyFrontierStage(ctx, nil)
 	if err != nil {
 		return dispatch, err
 	}
-	rt.armHeldTimers()
-	rt.deps.emit(syncdomain.EngineDebugEvent{Type: completed, Count: len(dispatch)})
+	rt.armHeldTimer()
+	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventHeldReleaseCompleted, Count: len(dispatch)})
 
 	return dispatch, nil
 }
