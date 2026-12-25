@@ -243,7 +243,9 @@ Every item and side that is not as decided has one step: make, move, set aside,
 write or delete. It waits for one other item and side:
 
 1. a move or a make for its folder, and a folder that moves into its own child
-   for that child to leave;
+   for that child to leave. A folder being moved counts as being both where it
+   was and where it goes, since of two moves that run at once either can end
+   first, and each alone can be right while both put two folders into each other;
 2. for whoever has its name;
 3. a make for the other side to have the item at its final place;
 4. a file's delete for every file with the same content that is still to be made

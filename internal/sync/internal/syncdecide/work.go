@@ -64,8 +64,8 @@ type Work struct {
 
 // state is what became of one open item and side.
 type state struct {
-	kind   StepKind
-	reason Reason // empty when the step can run
+	kind   StepKind // of a step that can run or runs
+	reason Reason   // empty when the step can run
 	on     ItemSide
 	// forName says that it waits for the name the other item stands at.
 	forName bool
@@ -188,9 +188,17 @@ func (w *Work) take() (steps []Step) {
 
 				continue
 			}
+			if s.kind == Move { // others may have started since it was looked at
+				if between := w.folderBetween(w.by[at.Item], at.Side); between != nil {
+					w.open[at] = waitFor(between, at.Side)
+					w.waiters[w.open[at].on] = append(w.waiters[w.open[at].on], at)
+
+					continue
+				}
+			}
 			w.busy[step.nameHere()] = at
 			steps = append(steps, step)
-			w.open[at] = state{reason: Running}
+			w.open[at] = state{kind: s.kind, reason: Running}
 		}
 	}
 
@@ -391,20 +399,42 @@ func (w *Work) nextPlace(x *row, side Side) state {
 	return state{kind: Make}
 }
 
-// folderBetween is the folder that has to leave x before x can move into its
-// own former child, or nil.
+// folderBetween is the folder that x waits for before it can move into the
+// folder it belongs in, because that one is inside x or may come to be: of two
+// moves that run at once, each right alone, either can end first and put its
+// folder into the other's. It is nil when x can move.
 func (w *Work) folderBetween(x *row, side Side) *row {
-	var first *row
-	for up := w.by[x.want.Place.Parent]; up != nil; up = w.by[up.Sides[side].Place.Parent] {
-		if up == x {
-			return first
-		}
-		if first == nil && !samePlace(up.Sides[side].Place, up.want.Place) {
-			first = up
-		}
+	if x.isFile() || x.Sides[side].Presence != Has {
+		return nil // nothing is inside it
+	}
+	between, _ := w.wayUp(w.by[x.want.Place.Parent], x, side, map[Key]bool{})
+
+	return between
+}
+
+// wayUp reports whether x is at or above from, where a folder that is being
+// moved is both where it was and where it goes. between is the folder on the
+// way that is being moved, or else the lowest that has yet to move.
+func (w *Work) wayUp(from, x *row, side Side, seen map[Key]bool) (between *row, found bool) {
+	if from == nil || from == x || seen[from.Key] {
+		return nil, from == x
+	}
+	seen[from.Key] = true
+	between, found = w.wayUp(w.by[from.Sides[side].Place.Parent], x, side, seen)
+	if !found && w.isMoving(from, side) {
+		between, found = w.wayUp(w.by[from.want.Place.Parent], x, side, seen)
+	}
+	if found && !samePlace(from.Sides[side].Place, from.want.Place) && (between == nil || !w.isMoving(between, side)) {
+		between = from
 	}
 
-	return nil
+	return between, found
+}
+
+func (w *Work) isMoving(x *row, side Side) bool {
+	s := w.open[ItemSide{Item: x.Key, Side: side}]
+
+	return s.reason == Running && s.kind == Move
 }
 
 // step is the step of the kind for an item and side as they are now.

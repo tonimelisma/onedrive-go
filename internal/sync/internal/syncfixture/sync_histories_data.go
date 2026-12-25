@@ -61,6 +61,28 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
+			Name:  "folders turned inside out, each into the next, here",
+			Start: "a/x.txt d/y.txt d/a/z.txt",
+			Steps: []string{
+				"here: mv d/a t; mv a t/a; mv d t/a/a; mv t a",
+			},
+			Want:      "a/z.txt=d/a/z.txt a/a/x.txt=a/x.txt a/a/a/y.txt=d/y.txt",
+			Same:      "a/>a/a/ d/>a/a/a/ d/a/>a/",
+			Choices:   []string{"mirror", "same-item"},
+			Accidents: []string{"one-sync", "no-transfer"},
+		},
+		{
+			Name:  "folders turned inside out, each into the next, on OneDrive",
+			Start: "a/x.txt d/y.txt d/a/z.txt",
+			Steps: []string{
+				"onedrive: mv d/a t; mv a t/a; mv d t/a/a; mv t a",
+			},
+			Want:      "a/z.txt=d/a/z.txt a/a/x.txt=a/x.txt a/a/a/y.txt=d/y.txt",
+			Same:      "a/>a/a/ d/>a/a/a/ d/a/>a/",
+			Choices:   []string{"mirror", "same-item"},
+			Accidents: []string{"one-sync", "no-transfer"},
+		},
+		{
 			Name:  "a file moved out of a subfolder into the remade folder, the subfolder removed, here",
 			Start: "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
 			Steps: []string{
