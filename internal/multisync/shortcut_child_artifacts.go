@@ -21,7 +21,7 @@ type shortcutChildArtifactCleanup struct {
 	mountID     string
 	namespaceID string
 	ackRef      syncshortcut.ShortcutChildAckRef
-	localRoot   string
+	displayName string
 	// remoteDriveID is the drive that holds the shared folder.
 	remoteDriveID driveid.ID
 }
@@ -122,8 +122,7 @@ func classifiedShortcutChildCleanupError(
 }
 
 type shortcutChildArtifactScope struct {
-	mountID   string
-	localRoot string
+	mountID string
 	// parentID and remoteDriveID are the drive the shared folder was synced
 	// in, whose account it is reached with, and the drive that holds it.
 	parentID      mountID
@@ -134,7 +133,7 @@ type shortcutChildArtifactCleanupExecutor struct {
 	dataDir              string
 	logger               *slog.Logger
 	remove               func(string) error
-	deleteUploadSessions func(string, string) error
+	deleteUploadSessions func(string) error
 	// connect signs in to the drive that holds the shared folder.
 	connect func(parentID mountID, remoteDriveID driveid.ID) (*driveops.Session, error)
 }
@@ -148,9 +147,9 @@ func newShortcutChildArtifactCleanupExecutor(
 		logger:  logger,
 		remove:  localpath.Remove,
 		connect: connect,
-		deleteUploadSessions: func(childMountID string, localRoot string) error {
+		deleteUploadSessions: func(childMountID string) error {
 			sessionStore := driveops.NewSessionStore(dataDir, logger)
-			deleted, err := sessionStore.DeleteForScope(childMountID, localRoot)
+			deleted, err := sessionStore.DeleteForMount(childMountID)
 			if err != nil {
 				return fmt.Errorf("delete upload sessions: %w", err)
 			}
@@ -185,14 +184,11 @@ func shortcutChildArtifactCleanups(
 			if childMountID == "" {
 				return nil, errors.New("parent cleanup request is missing child mount ID")
 			}
-			if request.LocalRoot == "" {
-				return nil, fmt.Errorf("parent cleanup request for child mount %s is missing child local root", childMountID)
-			}
 			cleanups = append(cleanups, shortcutChildArtifactCleanup{
 				mountID:       childMountID,
 				namespaceID:   namespaceID,
 				ackRef:        request.AckRef,
-				localRoot:     request.LocalRoot,
+				displayName:   request.DisplayName,
 				remoteDriveID: driveid.New(request.RemoteDriveID),
 			})
 		}
@@ -235,15 +231,14 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 	purged := make([]shortcutChildArtifactCleanup, 0, len(cleanups))
 	for _, cleanup := range cleanups {
 		scope := shortcutChildArtifactScope{
-			mountID: cleanup.mountID, localRoot: cleanup.localRoot,
-			parentID: mountID(cleanup.namespaceID), remoteDriveID: cleanup.remoteDriveID,
+			mountID: cleanup.mountID, parentID: mountID(cleanup.namespaceID), remoteDriveID: cleanup.remoteDriveID,
 		}
 		o.debugArtifactCleanup("cleaning up a removed shortcut", cleanup,
 			slog.String("source", string(source)))
 		if err := o.artifactCleanup.purge(ctx, scope); err != nil {
 			o.debugArtifactCleanup("a removed shortcut was not cleaned up; the next pass tries again", cleanup,
 				slog.Any("error", err))
-			errs = append(errs, fmt.Errorf("removed shortcut %s: %w", cleanup.localRoot, err))
+			errs = append(errs, fmt.Errorf("removed shortcut %s: %w", cleanup.displayName, err))
 			continue
 		}
 		purged = append(purged, cleanup)
@@ -437,7 +432,7 @@ func (e shortcutChildArtifactCleanupExecutor) purge(
 			removeErr,
 		))
 	}
-	if sessionErr := e.deleteUploadSessions(childMountID, scope.localRoot); sessionErr != nil {
+	if sessionErr := e.deleteUploadSessions(childMountID); sessionErr != nil {
 		errs = append(errs, classifiedShortcutChildCleanupError(
 			shortcutChildArtifactCleanupUploadSessionFailure,
 			"discard its unfinished uploads",

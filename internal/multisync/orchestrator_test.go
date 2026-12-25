@@ -443,12 +443,6 @@ func seedShortcutChildStateArtifactsForTest(
 		SessionURL: "https://example.com/upload",
 		FileHash:   "queued",
 	}))
-	require.NoError(t, sessionStore.Save(child.Engine.RemoteDriveID, "/root-only-upload.bin", &driveops.SessionRecord{
-		MountID:    "another-mount-of-the-same-folder",
-		LocalRoot:  filepath.Join(childRoot, "nested"),
-		SessionURL: "https://example.com/upload-root-only",
-		FileHash:   "queued-root-only",
-	}))
 }
 
 func assertShortcutChildArtifactsPurgedForTest(
@@ -472,9 +466,6 @@ func assertShortcutChildArtifactsPurgedForTest(
 	}
 	sessionStore := driveops.NewSessionStore(dataDir, slog.New(slog.DiscardHandler))
 	_, found, err := sessionStore.Load(child.Engine.RemoteDriveID, "/queued-upload.bin")
-	require.NoError(t, err)
-	assert.False(t, found)
-	_, found, err = sessionStore.Load(child.Engine.RemoteDriveID, "/root-only-upload.bin")
 	require.NoError(t, err)
 	assert.False(t, found)
 }
@@ -682,7 +673,7 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 					parent.CanonicalID.String(),
 					syncshortcut.ShortcutChildCleanupCommand{
 						ChildMountID: childID,
-						LocalRoot:    childRoot,
+						DisplayName:  filepath.Base(childRoot),
 						AckRef:       cleanupAckRef,
 					},
 				)
@@ -855,7 +846,7 @@ func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testin
 					parent.CanonicalID.String(),
 					syncshortcut.ShortcutChildCleanupCommand{
 						ChildMountID: child.ChildMountID,
-						LocalRoot:    child.Engine.LocalRoot,
+						DisplayName:  child.DisplayName,
 						AckRef:       cleanupAckRef,
 					},
 				))

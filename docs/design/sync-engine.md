@@ -1372,8 +1372,7 @@ again (`TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDra
 a directory, or removing the empty directory fails. After parent release, the
 old binding remains in `removed_child_cleanup_pending` without protected paths
 and publishes a child artifact cleanup request carrying an opaque
-acknowledgement reference, child mount ID, child local root, and cleanup
-reason. Multisync purges the
+acknowledgement reference, child mount ID and cleanup reason. Multisync purges the
 child-owned artifacts through its injected cleanup executor and acknowledges
 cleanup; it does not derive cleanup scope from the parent namespace. Only then
 does the parent delete the cleanup-pending row. If cleanup is interrupted or

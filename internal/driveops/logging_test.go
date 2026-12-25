@@ -186,7 +186,7 @@ func TestSessionStore_PassesOverTheStoreRecordWhatTheyChangedAndSkipped(t *testi
 
 	_, err := store.RecordsForLocalPaths(map[string]struct{}{"/sync/a.bin": {}})
 	require.NoError(t, err)
-	_, err = store.DeleteForScope("removed", "")
+	_, err = store.DeleteForMount("removed")
 	require.NoError(t, err)
 
 	requireRecords(t, capture, synctest.WantRecord{Message: "deleted an upload session record of a removed mount", Attrs: map[string]string{

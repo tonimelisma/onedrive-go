@@ -28,7 +28,7 @@ func ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 			childMountID := config.ChildMountID(namespaceID, root.BindingItemID)
 			snapshot.CleanupCommands = append(snapshot.CleanupCommands, ShortcutChildCleanupCommand{
 				ChildMountID:  childMountID,
-				LocalRoot:     shortcutLocalRoot(parentSyncRoot, root.RelativeLocalPath),
+				DisplayName:   root.LocalAlias,
 				RemoteDriveID: root.RemoteDriveID.String(),
 				AckRef:        newShortcutChildAckRef(root.BindingItemID),
 			})

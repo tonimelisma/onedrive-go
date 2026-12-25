@@ -263,14 +263,14 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 				dataDir:              t.TempDir(),
 				logger:               logger,
 				remove:               func(string) error { return tc.removeErr },
-				deleteUploadSessions: func(string, string) error { return nil },
+				deleteUploadSessions: func(string) error { return nil },
 			}
 			err := orch.purgeShortcutChildArtifactsForDecisions(t.Context(), &runtimeWorkSet{
 				CleanupChildren: []shortcutChildArtifactCleanup{{
 					mountID:     child,
 					namespaceID: parent,
 					ackRef:      testShortcutChildAckRef(t, "binding-"+tc.name),
-					localRoot:   filepath.Join(t.TempDir(), "Shortcut"),
+					displayName: "Shortcut",
 				}},
 			}, map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{ackCleanupFn: acknowledge}}, newParentChildWorkSnapshots())
 			require.ErrorIs(t, err, tc.removeErr)

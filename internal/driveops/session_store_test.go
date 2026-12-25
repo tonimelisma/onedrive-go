@@ -107,14 +107,13 @@ func TestSessionStore_ReopenPreservesUploadSession(t *testing.T) {
 }
 
 // Validates: R-5.2
-func TestSessionStore_DeleteForScope_RemovesMatchingMountOrRoot(t *testing.T) {
+func TestSessionStore_DeleteForMount_LeavesTheMountThatTookItsPlace(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	store := NewSessionStore(dir, testLogger(t))
 	childMountID := "parent|binding:docs"
 	childRoot := filepath.Join(dir, "Parent", "Shortcuts", "Docs")
-	otherRoot := filepath.Join(dir, "Other")
 
 	require.NoError(t, store.Save(testSessionDriveID, "/child-a.bin", &SessionRecord{
 		MountID:    childMountID,
@@ -123,32 +122,21 @@ func TestSessionStore_DeleteForScope_RemovesMatchingMountOrRoot(t *testing.T) {
 		FileHash:   "a",
 	}))
 	require.NoError(t, store.Save(testSessionDriveID, "/child-b.bin", &SessionRecord{
-		MountID:    "other-mount",
-		LocalRoot:  filepath.Join(childRoot, "Nested"),
+		MountID:    "parent|binding:swapped",
+		LocalRoot:  childRoot,
 		SessionURL: "https://example.com/b",
 		FileHash:   "b",
 	}))
-	require.NoError(t, store.Save(testSessionDriveID, "/explicit.bin", &SessionRecord{
-		MountID:    "shared:explicit",
-		LocalRoot:  otherRoot,
-		SessionURL: "https://example.com/c",
-		FileHash:   "c",
-	}))
-
-	deleted, err := store.DeleteForScope(childMountID, childRoot)
+	deleted, err := store.DeleteForMount(childMountID)
 
 	require.NoError(t, err)
-	assert.Equal(t, 2, deleted)
+	assert.Equal(t, 1, deleted)
 	_, found, err := store.Load(testSessionDriveID, "/child-a.bin")
 	require.NoError(t, err)
 	assert.False(t, found)
 	_, found, err = store.Load(testSessionDriveID, "/child-b.bin")
 	require.NoError(t, err)
-	assert.False(t, found)
-	rec, found, err := store.Load(testSessionDriveID, "/explicit.bin")
-	require.NoError(t, err)
-	require.True(t, found)
-	assert.Equal(t, otherRoot, rec.LocalRoot)
+	assert.True(t, found, "another shared folder has the place by now; its uploads go on")
 }
 
 // Validates: R-5.2.3
@@ -332,7 +320,7 @@ func TestSessionStore_Load_ReportsAnInvalidRecordItCannotRemove(t *testing.T) {
 // Scope cleanup removes a session file it cannot read, with one warning
 // naming the file and the reason (never the upload URL), instead of failing
 // the cleanup over it on every attempt.
-func TestSessionStore_DeleteForScope_RemovesAnUnreadableRecord(t *testing.T) {
+func TestSessionStore_DeleteForMount_RemovesAnUnreadableRecord(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -352,7 +340,7 @@ func TestSessionStore_DeleteForScope_RemovesAnUnreadableRecord(t *testing.T) {
 		fmt.Appendf(nil, `{"version":1,"drive_id":"drive-1","remote_path":"/old-shape.bin","session_url":%q}`, oldURL),
 		sessionFilePerms))
 
-	deleted, err := store.DeleteForScope("mount-a", "")
+	deleted, err := store.DeleteForMount("mount-a")
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, deleted, "only the scope's own record counts as deleted")
@@ -372,7 +360,7 @@ func TestSessionStore_DeleteForScope_RemovesAnUnreadableRecord(t *testing.T) {
 // An invalid record scope cleanup cannot remove is returned with the
 // cleanup's other failures, for its caller to report once, and the store
 // does not warn about it as well.
-func TestSessionStore_DeleteForScope_ReturnsAnInvalidRecordItCannotRemove(t *testing.T) {
+func TestSessionStore_DeleteForMount_ReturnsAnInvalidRecordItCannotRemove(t *testing.T) {
 	t.Parallel()
 
 	if os.Geteuid() == 0 {
@@ -387,7 +375,7 @@ func TestSessionStore_DeleteForScope_ReturnsAnInvalidRecordItCannotRemove(t *tes
 	require.NoError(t, os.WriteFile(invalid, []byte(`{"version":1}`), sessionFilePerms))
 	makeReadOnlyForTest(t, filepath.Dir(invalid))
 
-	deleted, err := store.DeleteForScope("mount-a", "")
+	deleted, err := store.DeleteForMount("mount-a")
 
 	require.ErrorIs(t, err, os.ErrPermission)
 	assert.Contains(t, err.Error(), filepath.Base(invalid))
@@ -407,7 +395,7 @@ func unquotedLogs(logs *bytes.Buffer) string {
 // Scope cleanup reads only record files: the temporary file of a Save still
 // in progress is neither a record to decode nor one to remove, so the cleanup
 // neither fails over it nor pulls it from under the Save.
-func TestSessionStore_DeleteForScope_LeavesASaveInProgressAlone(t *testing.T) {
+func TestSessionStore_DeleteForMount_LeavesASaveInProgressAlone(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -420,7 +408,7 @@ func TestSessionStore_DeleteForScope_LeavesASaveInProgressAlone(t *testing.T) {
 	inProgress := filepath.Join(dir, sessionSubdir, strings.Replace(sessionTempPattern, "*", "123", 1))
 	require.NoError(t, os.WriteFile(inProgress, []byte(`{"version":2,"drive_id"`), sessionFilePerms))
 
-	deleted, err := store.DeleteForScope("mount-a", "")
+	deleted, err := store.DeleteForMount("mount-a")
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, deleted)
