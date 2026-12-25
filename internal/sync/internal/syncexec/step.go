@@ -43,8 +43,8 @@ type StepWork struct {
 	// earlier is the note an earlier try to make the item left. The note this
 	// try writes is no evidence of an earlier one.
 	earlier *syncdecide.Begun
-	// oldNameLeft says that a move here could not take the old name away.
-	oldNameLeft bool
+	// nameLeft is a name a move here could not take away.
+	nameLeft *syncdecide.Place
 }
 
 // Standing is an entry here as the look saw it.
@@ -141,8 +141,13 @@ func (b *StepBook) Drop(actionID int64) {
 // makes is known; nil takes the note back, when nothing of the step is on the
 // side.
 func (e *Executor) note(ctx context.Context, work *StepWork, note *syncdecide.Begun) error {
+	return e.noteAt(ctx, work, note, work.Step.To)
+}
+
+// noteAt is note for a step that takes the item to another place than its own.
+func (e *Executor) noteAt(ctx context.Context, work *StepWork, note *syncdecide.Begun, to syncdecide.Place) error {
 	if note != nil {
-		note.To, note.Version, note.At = work.Step.To, work.Step.Version, syncdomain.StoredTimeNano(e.nowFunc())
+		note.To, note.Version, note.At = to, work.Step.Version, syncdomain.StoredTimeNano(e.nowFunc())
 	}
 	if err := e.records.NoteStep(ctx, &work.Step, note); err != nil {
 		return fmt.Errorf("writing down the step of %s: %w", work.Path, err)
@@ -196,7 +201,7 @@ func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionRes
 	if work.Clash != nil {
 		return actionResult{err: work.Clash, stage: "give the item its name on OneDrive"}
 	}
-	work.Result, work.Kept, work.earlier, work.oldNameLeft = nil, false, work.begunMake(), false
+	work.Result, work.Kept, work.earlier, work.nameLeft = nil, false, work.begunMake(), nil
 	exec := NewExecution(wp.cfg)
 	outcome, ended := exec.takeSecondNameAway(ctx, work)
 	if !ended {
@@ -211,10 +216,7 @@ func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionRes
 		return actionResult{outcome: &outcome, err: outcome.Err}
 	}
 	result := work.result(outcome.Facts, syncdomain.StoredTimeNano(exec.nowFunc()))
-	if work.oldNameLeft {
-		left := work.Step.Before.On()
-		result.NameLeft = &left
-	}
+	result.NameLeft = work.nameLeft
 	if !work.Kept {
 		work.Result = result
 	}

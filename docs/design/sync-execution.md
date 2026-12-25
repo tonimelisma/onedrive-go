@@ -2,7 +2,7 @@
 
 GOVERNS: internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_parent_checks.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/step.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
 
-Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.10.30, R-6.7.37, R-2.12.9, R-2.12.10
+Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.10.30, R-6.7.37, R-2.12.8, R-2.12.9, R-2.12.10
 
 ## Overview
 
@@ -311,28 +311,23 @@ spelled as the move asks, else the only entry of that OneDrive name, by
 `namekey.Find`; two such entries and none spelled so fail the move with an
 error naming the folder, which the user sees, instead of renaming one of them
 by listing order: `TestExecutor_StoredNameSpelling_TwoKeyEqualEntriesAreAnError`), the move goes
-through a temporary sibling with two renames that never replace; the sibling
-is named `.onedrive-go.spelling.<name>` (then `<name>-1` up to `<name>-9`
-while those are taken, `syncdomain.SpellingRenameArtifactAttempts`), which
-local observation always excludes and cleanup never deletes, so a crash
-between the two renames leaves nothing that syncs (R-2.12.4,
-`TestContentFilter_SpellingRenameArtifactIsAlwaysExcluded`,
-`TestExecutor_LocalMove_SpellingOnlyRenameOntoSameInodeIsAllowed`). What it
-leaves is the user's entry, so the engine's next live start puts it back
-under its plain name before the first plan, through the no-replace rename,
-and keeps it, warning with both paths, where that name is taken or the
-temporary name does not say which it was (R-2.12.8, sync-engine.md,
-`TestRunOnce_SpellingRenameLeftoverIsPutBackBeforeThePlan`); the rename is
-then planned again from truth. A temporary name that is a second name of the
-file its plain name holds (a link whose source could not be removed) is the
-one leftover the next start removes, since no content goes with it
-(`TestRestoreSpellingRenameLeftovers_RemovesATemporaryNameTheFileWasPutBackBeside`). Accepting it
+through a temporary sibling with two renames that never replace (R-2.12.4,
+`TestExecutor_LocalMove_SpellingOnlyRenameOntoSameInodeIsAllowed`). The sibling
+has a name nothing else has, `A.swap-1.txt` for `A.txt`, with the extension kept so that
+sync ignores it no sooner than the entry. Before the first rename the step's note says
+which name that is, as for an item set aside (`Begun`, `SetAside`), so after a crash
+between the two the next look knows the entry by its note and moves it on to its name;
+nothing is read from the temporary name itself, and no walk looks for one (R-2.12.8,
+`TestSpellingRename_ACrashHalfWayIsFinishedByTheNextSync`). A state database that was
+reset in between holds no note: the entry is then an ordinary one of the user's, goes up
+under the name it has, and OneDrive's own comes down again
+(`TestSpellingRename_AfterAResetTheTemporaryNameIsAnOrdinaryOne`). Accepting the source's own inode
 is what lets a remote case-only rename apply on macOS's case-insensitive volume.
 A failure of either step through the temporary sibling, the second finding the
 new spelling taken included, is the rename's own failure, not a superseded
 move (`TestExecutor_LocalMove_SpellingRenameWhoseSecondStepFindsTheNameTakenFails`).
 A name left behind once the entry has its new spelling is a rename that
-happened, logged with that name
+happened, logged with that name, which is recorded as the move's leftover (R-2.12.9)
 (`TestExecutor_RenameLocal_SpellingRenameThatLeavesItsTemporaryNameIsDone`).
 
 A local move checks that its destination is absent and then renames with the

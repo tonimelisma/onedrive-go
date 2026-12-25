@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
@@ -69,8 +72,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 			return e.failed(work, fmt.Errorf("recording the move of %s: %w", work.OldPath, err), syncdomain.PermissionCapabilityUnknown)
 		}
 	}
-	oldNameLeft, err := e.renameLocal(source, dest, spellingOnly)
-	work.oldNameLeft = oldNameLeft
+	err := e.renameLocal(ctx, work, source, dest, spellingOnly)
 	if err != nil && noted {
 		e.forgetNote(ctx, work) // the file is still where it was
 	}
@@ -147,13 +149,12 @@ func (e *Executor) movedHere(work *StepWork, dest string) Outcome {
 // spelling-only rename, respellLocal makes sure the folder holds the new
 // spelling.
 //
-// oldNameLeft reports a move that happened but left its old name: the system
-// refused the no-replace flag, and the entry linked or copied to newPath
-// could not be unlinked from oldPath. The caller keeps the move's intent
-// then, so the old name is the move's known leftover and never uploaded as
-// a new file (R-2.12.9).
-func (e *Executor) renameLocal(oldPath, newPath string, spellingOnly bool) (oldNameLeft bool, err error) {
-	err = e.syncTree.RenameNoReplace(oldPath, newPath)
+// A move that happened but left its old name (the system refused the
+// no-replace flag, and the entry linked or copied to newPath could not be
+// unlinked from oldPath) says so in work.nameLeft, so that name is the move's
+// known leftover and never uploaded as a new file (R-2.12.9).
+func (e *Executor) renameLocal(ctx context.Context, work *StepWork, oldPath, newPath string, spellingOnly bool) error {
+	err := e.syncTree.RenameNoReplace(oldPath, newPath)
 	if spellingOnly && errors.Is(err, synctree.ErrTargetExists) && e.namesOneLocalEntry(oldPath, newPath) {
 		e.logger.Debug("both spellings name one local entry, renaming it in place",
 			slog.String("from", oldPath), slog.String("to", newPath))
@@ -165,17 +166,19 @@ func (e *Executor) renameLocal(oldPath, newPath string, spellingOnly bool) (oldN
 		e.logger.Warn("Moved "+newPath+", but could not remove the name "+oldPath+" it was moved from; "+
 			"the next sync removes that name when it still holds the same file",
 			slog.String("path", newPath), slog.String("old_path", oldPath), slog.Any("error", err))
-		return true, nil
+		left := work.Step.Before.On()
+		work.nameLeft = &left
+		return nil
 	case errors.Is(err, synctree.ErrTargetExists):
-		return false, fmt.Errorf("%w: local move destination %s was taken before the move: %w",
+		return fmt.Errorf("%w: local move destination %s was taken before the move: %w",
 			syncdomain.ErrActionPreconditionChanged, newPath, err)
 	case err != nil:
-		return false, err //nolint:wrapcheck // synctree names both paths
+		return err //nolint:wrapcheck // synctree names both paths
 	case !spellingOnly:
-		return false, nil
+		return nil
 	}
 
-	return false, e.respellLocal(newPath)
+	return e.respellLocal(ctx, work, newPath)
 }
 
 // namesOneLocalEntry reports whether oldPath and newPath name one entry, as
@@ -197,34 +200,62 @@ func (e *Executor) namesOneLocalEntry(oldPath, newPath string) bool {
 // respellLocal gives the entry at newPath the spelling newPath when its
 // folder still holds it under another one (a case-insensitive volume that
 // takes a spelling-only rename as a no-op; Linux filesystems and APFS store
-// the new spelling). It renames through a temporary sibling, both of whose
-// steps never replace, named so that local observation always excludes it
-// (isSpellingRenameArtifactName): a crash between the two renames must not
-// leave a file that syncs under the temporary name (the engine's next start
-// puts such a leftover back under its plain name). A failure of either step
-// is the rename's own failure, even when the second finds newPath taken: the
-// entry is then put back, or kept under the temporary name where it cannot
-// be, and the failure says which.
-func (e *Executor) respellLocal(newPath string) error {
+// the new spelling). It renames through a temporary name
+// (synctree.Root.RenameWithTemporarySibling). The step's note says which name that is, as for an item
+// set aside, so what a crash leaves there is known for the item at the next
+// look and moved on to its name (R-2.12.8).
+func (e *Executor) respellLocal(ctx context.Context, work *StepWork, newPath string) error {
 	stored, err := e.storedNameSpelling(newPath)
 	if err != nil || stored == filepath.Base(newPath) {
 		return err
 	}
-
+	oldPath := filepath.Join(filepath.Dir(newPath), stored)
+	aside, err := e.freeNameBeside(newPath)
+	if err != nil {
+		return err
+	}
 	e.logger.Debug("folder still holds the old spelling, renaming through a temporary name",
-		slog.String("path", newPath), slog.String("stored_name", stored))
-	err = e.syncTree.RenameWithTemporarySibling(
-		filepath.Join(filepath.Dir(newPath), stored), newPath,
-		syncdomain.SpellingRenameArtifactPrefix+filepath.Base(newPath), syncdomain.SpellingRenameArtifactAttempts,
-	)
+		slog.String("path", newPath), slog.String("stored_name", stored), slog.String("temporary", aside))
+	to := syncdecide.Place{Parent: work.Step.Before.Place.Parent, Name: filepath.Base(aside)}
+	err = e.noteAt(ctx, work, &syncdecide.Begun{Kind: syncdecide.SetAside}, to)
+	if err != nil {
+		return err
+	}
+	err = e.syncTree.RenameWithTemporarySibling(oldPath, newPath, to.Name, 1)
 	if errors.Is(err, synctree.ErrSourceNotRemoved) {
-		// The entry has its new spelling; a name left behind is reported.
-		e.logger.Warn("Renamed "+newPath+", but could not remove a name it was renamed from",
-			slog.String("path", newPath), slog.Any("error", err))
+		e.logger.Warn("Renamed "+newPath+", but could not remove a name it was renamed from; "+
+			"the next sync removes that name when it still holds the same file",
+			slog.String("path", newPath), slog.String("temporary", aside), slog.Any("error", err))
+		work.nameLeft = &to
 		return nil
 	}
 
 	return err //nolint:wrapcheck // synctree names both paths
+}
+
+// maxKeptExtension is the longest extension, in bytes, a temporary name keeps.
+const maxKeptExtension = 32
+
+// freeNameBeside is a name beside path that nothing has. It keeps the
+// extension and, but for a long name, the start, so that sync ignores it no
+// sooner than path. The name proves nothing: the step's note does.
+func (e *Executor) freeNameBeside(path string) (string, error) {
+	dir, name := filepath.Split(path)
+	ext := filepath.Ext(name)
+	if len(ext) > maxKeptExtension {
+		ext = ""
+	}
+	for n := 1; ; n++ {
+		mark := ".swap-" + strconv.Itoa(n) + ext
+		free := filepath.Join(dir, syncdomain.TruncateUTF8(strings.TrimSuffix(name, ext), syncdomain.MaxLocalNameBytes-len(mark))+mark)
+		_, err := e.syncTree.Lstat(free)
+		if errors.Is(err, os.ErrNotExist) {
+			return free, nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("looking for a free name beside %s: %w", path, normalizeSyncTreePathError(err))
+		}
+	}
 }
 
 // storedNameSpelling returns the spelling the parent directory holds for the

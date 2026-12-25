@@ -4,6 +4,7 @@ package synctree
 
 import (
 	"os"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -37,6 +38,25 @@ func (r *Root) WithoutNoReplaceFlagAndUnremovableNameForTest(name string) *Root 
 		}
 
 		return unlink(dir, base)
+	}
+
+	return &Root{dir: r.dir, ops: ops}
+}
+
+// WithRespellingIgnoredForTest returns a Root over the same folder whose
+// no-replace rename of an entry onto another case of its own name succeeds and
+// changes nothing, as on a volume that folds case and keeps the first spelling.
+// It calls beforeRename with the name each other no-replace rename starts from.
+func (r *Root) WithRespellingIgnoredForTest(beforeRename func(from string)) *Root {
+	ops := r.ops
+	rename := ops.renameExclusive
+	ops.renameExclusive = func(fromDir *os.File, from string, toDir *os.File, to string) (bool, error) {
+		if strings.EqualFold(from, to) {
+			return false, nil
+		}
+		beforeRename(from)
+
+		return rename(fromDir, from, toDir, to)
 	}
 
 	return &Root{dir: r.dir, ops: ops}
