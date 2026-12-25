@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -63,4 +64,36 @@ func TestExecuteDownload_ASaveWhileTheStepIsWrittenDownIsKept(t *testing.T) {
 			assert.Equal(t, "the user's new text\n", string(got))
 		})
 	}
+}
+
+// Validates: R-2.8.10
+//
+// The folder comes back here while OneDrive is asked about the item. The check
+// that it is gone here comes after what OneDrive is asked, so nothing is deleted.
+func TestExecuteRemoteDelete_AnEntryBackWhileOneDriveIsAskedIsSuperseded(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(synctest.TestDriveID)
+	var root string
+	deleted := false
+	cfg, root := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
+			return &graph.Item{ID: "item-d", Name: "d", ETag: "e1", IsFolder: true}, os.Mkdir(filepath.Join(root, "d"), 0o700)
+		},
+		ListChildrenFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) { return nil, nil },
+		DeleteItemIfMatchFn: func(context.Context, driveid.ID, string, string) error {
+			deleted = true
+
+			return nil
+		},
+	}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	action := &ActionForTest{
+		Type: syncdomain.ActionRemoteDelete, Path: "d", DriveID: driveID, ItemID: "item-d",
+		Remote: &ThereForTest{ItemID: "item-d", DriveID: driveID, ItemType: syncdomain.ItemTypeFolder, ETag: "e1"},
+	}
+
+	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.False(t, deleted)
 }

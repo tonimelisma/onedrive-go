@@ -290,10 +290,6 @@ func (e *Executor) removeVerifiedLocalFile(rel string, verify synctree.VerifyFun
 func (e *Executor) ExecuteRemoteDelete(ctx context.Context, work *StepWork) Outcome {
 	driveID := e.resolveDriveID(work)
 
-	if err := e.validateRemoteDeleteLocalAbsence(work); err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
-	}
-
 	live, err := e.stillThere(ctx, driveID, work, "remote delete")
 	if err != nil {
 		return e.failed(work, err, syncdomain.PermissionCapabilityRemoteRead)
@@ -305,6 +301,12 @@ func (e *Executor) ExecuteRemoteDelete(ctx context.Context, work *StepWork) Outc
 	eTag, err := heldTo(live, work.ItemID, "remote delete")
 	if err != nil {
 		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
+	}
+
+	// Last, since every request above takes time in which the item can come back
+	// here. OneDrive's side is held to the eTag read above.
+	if err = e.validateRemoteDeleteLocalAbsence(work); err != nil {
+		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
 	err = e.items.DeleteItemIfMatch(ctx, driveID, work.ItemID, eTag)

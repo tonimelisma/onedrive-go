@@ -510,7 +510,9 @@ It supersedes the delete, and the next look, which sees the child, decides
 again. The folder eTag the preflight read is the `If-Match`, so a child
 added after the listing still turns the DELETE into a 412.
 
-A remote delete is planned from local absence, so before acting it re-checks
+A remote delete is planned from local absence, so as the last thing before the
+request, after everything it asks OneDrive
+(`TestExecuteRemoteDelete_AnEntryBackWhileOneDriveIsAskedIsSuperseded`), it re-checks
 that absence (`validateRemoteDeleteLocalAbsence`): the sync folder must
 still match the identity the engine validated, and the path must hold what the
 look saw there, or nothing. The decision knows by item that the item is gone;

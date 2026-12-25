@@ -302,7 +302,11 @@ func seenHere(t *testing.T, syncRoot, at string) *HereForTest {
 func TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence(t *testing.T) {
 	t.Parallel()
 
+	driveID := driveid.New(synctest.TestDriveID)
 	items := &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+			return &graph.Item{ID: itemID, Name: "a.txt", DriveID: driveID, ETag: "etag-a", QuickXorHash: "hash-a"}, nil
+		},
 		DeleteItemIfMatchFn: func(context.Context, driveid.ID, string, string) error {
 			assert.Fail(t, "nothing is deleted while an unknown entry holds the path")
 			return nil
@@ -314,8 +318,9 @@ func TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence(t *testing
 	syncfixture.WriteExecTestFile(t, syncRoot, "X/a.txt", "written again since\n")
 
 	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionRemoteDelete, Path: "X/a.txt", ItemID: "item-a", DriveID: driveid.New(synctest.TestDriveID),
+		Type: syncdomain.ActionRemoteDelete, Path: "X/a.txt", ItemID: "item-a", DriveID: driveID,
 		ReplacedBy: seen,
+		Remote:     &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}).Work())
 
 	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
@@ -395,7 +400,11 @@ func remoteFolderDelete() *ActionForTest {
 func TestExecuteRemoteDelete_AnEntryOfAnotherTypeNoLookSawIsSuperseded(t *testing.T) {
 	t.Parallel()
 
+	driveID := driveid.New(synctest.TestDriveID)
 	items := &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+			return &graph.Item{ID: itemID, Name: "a.txt", DriveID: driveID, ETag: "etag-a", QuickXorHash: "hash-a"}, nil
+		},
 		DeleteItemIfMatchFn: func(context.Context, driveid.ID, string, string) error {
 			assert.Fail(t, "nothing is deleted while an unknown entry holds the path")
 			return nil
@@ -405,7 +414,8 @@ func TestExecuteRemoteDelete_AnEntryOfAnotherTypeNoLookSawIsSuperseded(t *testin
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "a.txt"), 0o700))
 
 	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item-a", DriveID: driveid.New(synctest.TestDriveID),
+		Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
+		Remote: &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}).Work())
 
 	require.Error(t, o.Err)
