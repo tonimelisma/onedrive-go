@@ -638,7 +638,7 @@ func isLogKeyByte(b byte) bool {
 // suffix, whose value names a drive, an item, an account or its owner: the
 // ones the CLI's --json output and the --debug log use for them.
 func identifierKeys() []string {
-	return append([]string{"id", "email", "etag", "remote_drive"}, ownerNameKeys()...)
+	return append([]string{"id", "email", "etag"}, ownerNameKeys()...)
 }
 
 // ownerNameKeys are the keys whose value is the name of whom an item, a drive
