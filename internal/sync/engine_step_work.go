@@ -272,9 +272,9 @@ func (flow *engineFlow) buildPlan(
 			}
 		}
 	}
-	flow.askAgain = anyLate(observation.items.known.Items, decision.Items)
+	flow.missedOwnWrite = anyLate(observation.items.known.Items, decision.Items)
 	gaps := lookGaps{
-		missed:  observation.items.unread || flow.askAgain,
+		missed:  observation.items.unread || flow.missedOwnWrite,
 		covered: observation.items.covered,
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)

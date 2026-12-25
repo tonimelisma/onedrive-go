@@ -150,7 +150,7 @@ func (rt *engineFlow) handleRemoteObservationBatch(
 		// A poll that returned no items: nothing to commit, and nothing to
 		// replan but what the last look had to leave open.
 		rt.notePoll(batch.PollStartedAt)
-		if rt.askAgain && rt.resources.dirtyBuf != nil {
+		if rt.missedOwnWrite && rt.resources.dirtyBuf != nil {
 			rt.resources.dirtyBuf.MarkDirty()
 		}
 		batch.FinishApplied(nil)

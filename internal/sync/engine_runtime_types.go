@@ -74,9 +74,9 @@ type engineFlow struct {
 	steps       *stepWork
 	stepBook    *syncexec.StepBook
 	remoteBegan int64
-	// askAgain says that the last look missed an item sync had only just written
+	// missedOwnWrite says that the last look missed an item sync had only just written
 	// on OneDrive, which a later one may still find.
-	askAgain bool
+	missedOwnWrite bool
 
 	// cancelRun ends the run's context, and with it everything the run started:
 	// how the run stops itself. It does nothing until the run sets it.

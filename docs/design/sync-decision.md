@@ -307,7 +307,9 @@ The shortcuts whose shared folder's folder the user deleted are deletes on
 OneDrive too, one item each (`Policy.Shortcuts`), and the shared folders with a
 folder here count as items. One that is held takes the folder it is in with it
 (`TestDecide_ShortcutsAreHeldWithTheOtherDeletes`,
-`TestDecide_TheFolderOfAHeldShortcutWaits`). The decision only judges them: the
+`TestDecide_TheFolderOfAHeldShortcutWaits`), and a folder that is made again for
+a shared folder in it is no delete
+(`TestDecide_FoldersKeptForSharedFoldersAreNotCountedAsDeletes`). The decision only judges them: the
 engine's placement of shared folders removes the shortcuts
 ([sync-shortcut.md](sync-shortcut.md)).
 

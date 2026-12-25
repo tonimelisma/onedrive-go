@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -179,6 +180,42 @@ func TestDecide_TheFolderOfAHeldShortcutWaits(t *testing.T) {
 		for _, step := range steps {
 			require.NotEqual(t, known.Items[folder].Key, step.Item, "OneDrive's folder stays for the shortcut")
 			work.Done(&step, &Result{})
+		}
+	}
+}
+
+// Validates: R-2.4.26, R-6.2.5
+//
+// A folder that is made again because a shared folder is in it is no delete: however
+// many the user deleted, nothing is held for them. Without the shared folders in them
+// they are too many.
+func TestDecide_FoldersKeptForSharedFoldersAreNotCountedAsDeletes(t *testing.T) {
+	t.Parallel()
+
+	folders := syncdomain.DeleteLimit(1) + 1
+	for _, shared := range []bool{true, false} {
+		known, look := benchDrive(benchFilesPerFolder)
+		for i := range folders {
+			ref := fmt.Sprintf("d%d", i)
+			x := Item{Key: Key(len(known.Items) + 1), Type: syncdomain.ItemTypeFolder, Agreed: &Agreement{Place: Place{Name: ref}}}
+			for side := range x.Sides {
+				x.Sides[side] = Held{Presence: Has, Place: Place{Name: ref}, Facts: Facts{ID: ref}}
+			}
+			known.Items, known.NextKey = append(known.Items, x), x.Key+1
+			look[OneDrive].Entries = append(look[OneDrive].Entries, Entry{Ref: ref, Name: ref, Type: x.Type, Facts: Facts{ID: ref}})
+			if shared {
+				look[OneDrive].Entries = append(look[OneDrive].Entries, Entry{
+					Ref: "team-" + ref, Parent: ref, Name: "Team", Type: x.Type, LeftAlone: true, Shared: true, Stays: true,
+				})
+			}
+		}
+		d, err := decideOn(t, known, look, &Policy{})
+		require.NoError(t, err)
+
+		if shared {
+			require.Empty(t, d.Held)
+		} else {
+			require.Len(t, d.Held, folders)
 		}
 	}
 }
