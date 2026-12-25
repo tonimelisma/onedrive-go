@@ -84,13 +84,6 @@ func (s *SyncStore) applyObservationToTreeTx(
 		if !item.IsDeleted {
 			continue
 		}
-		if item.ReuploadLocal {
-			if err := forgetOnOneDriveTx(ctx, tx, item.ItemID); err != nil {
-				return false, err
-			}
-		} else if _, err := takeLostItemTx(ctx, tx, item.ItemID); err != nil {
-			return false, err
-		}
 		if !item.Missing {
 			var hides bool
 			if err := tx.QueryRowContext(ctx, sqlHidesDeletes, item.ItemID, item.ItemType).Scan(&hides); err != nil {
@@ -103,6 +96,13 @@ func (s *SyncStore) applyObservationToTreeTx(
 		}
 		if _, err := tx.ExecContext(ctx, sqlDeleteRemoteSubtree, item.ItemID); err != nil {
 			return false, fmt.Errorf("syncstore: deleting remote item %s: %w", item.ItemID, err)
+		}
+		if item.ReuploadLocal {
+			if err := forgetOnOneDriveTx(ctx, tx, item.ItemID); err != nil {
+				return false, err
+			}
+		} else if _, err := takeLostItemTx(ctx, tx, item.ItemID); err != nil {
+			return false, err
 		}
 	}
 
@@ -200,13 +200,15 @@ func remoteTreeParentTx(ctx context.Context, tx sqlTxRunner, item *syncdomain.Ob
 	return parentID, nil
 }
 
-// forgetOnOneDriveTx makes OneDrive a side that never had the item and all
-// in it, so what is here goes up again (R-2.15.3).
+// forgetOnOneDriveTx makes OneDrive a side that never had the item and what was
+// in it and is nowhere else in the tree, which the item has left, so what is here
+// goes up again (R-2.15.3).
 func forgetOnOneDriveTx(ctx context.Context, tx sqlTxRunner, itemID string) error {
 	keys, err := collectRows(ctx, tx, `WITH RECURSIVE below(key) AS (
 			SELECT key FROM items WHERE r_id = ?
 			UNION
 			SELECT i.key FROM below JOIN items i ON i.r_parent = below.key AND i.r_presence <> 0
+			WHERE i.r_id NOT IN (SELECT item_id FROM remote_tree)
 		)
 		SELECT key FROM below`, []any{itemID}, scanOne[syncdecide.Key])
 	if err != nil {

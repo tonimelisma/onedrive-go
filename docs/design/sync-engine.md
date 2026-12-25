@@ -837,7 +837,9 @@ means:
   like any other;
 - `resyncChangesUploadDifferences`, or no recognized code: OneDrive asks for
   the items it did not return to be uploaded again. The orphan's remote row
-  goes and so do its synced rows (`ReuploadLocal`), so a surviving local copy
+  goes and so do its synced rows (`ReuploadLocal`), with those of what was in it and
+  is nowhere else on OneDrive
+  (`TestRunOnce_WhatWasMovedOutOfALostFolderIsNotLost`), so a surviving local copy
   plans as an upload. It is never a local delete. An item about which OneDrive did
   not answer (`Unanswered`) is noted in `lost_items`, in the transaction of the
   listing's window. Whenever OneDrive then says that it is gone, in a later listing,

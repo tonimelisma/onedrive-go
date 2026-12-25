@@ -360,14 +360,14 @@ func (s *SyncStore) SaveAnswers(
 		if e != nil || read.Ref == "" { // nothing has the name that was asked for
 			continue
 		}
+		if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref); err != nil {
+			return false, fmt.Errorf("syncstore: recording a direct read: %w", err)
+		}
 		lost, lostErr := takeLostItemTx(ctx, tx, read.Ref)
 		if lostErr != nil {
 			return false, lostErr
 		}
 		forgot = forgot || lost
-		if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref); err != nil {
-			return false, fmt.Errorf("syncstore: recording a direct read: %w", err)
-		}
 	}
 	if _, err = s.reconcileTreeTwinIssuesTx(ctx, tx, placed, nil); err != nil {
 		return false, err

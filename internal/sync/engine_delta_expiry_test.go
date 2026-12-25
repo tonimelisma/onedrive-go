@@ -228,6 +228,33 @@ func TestRunOnce_WhatOneDriveLostStaysBesideAnotherOfItsName(t *testing.T) {
 	requireScenarioQuietPlan(t, eng)
 }
 
+// OneDrive lost a folder that a friend had moved a file out of. The folder goes
+// up again with what was still in it, and the file stays where the friend put it.
+//
+// Validates: R-2.15.3
+func TestRunOnce_WhatWasMovedOutOfALostFolderIsNotLost(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-lost", "root", "d")
+	remote.addFile(t, "item-in", "item-lost", "in.txt", "in")
+	remote.addFile(t, "item-out", "item-lost", "out.txt", "out")
+	client, expired := expiringScenarioClient(t, remote, syncfixture.DeltaGone("resyncChangesUploadDifferences"))
+	eng, syncRoot := newTestEngine(t, client)
+	runScenarioPass(t, eng)
+
+	remote.moveAt(t, "d/out.txt", "out.txt")
+	remote.removeUnreported("item-lost")
+	*expired = true
+	runScenarioPass(t, eng)
+	*expired = false
+	runScenarioPass(t, eng)
+
+	assert.Equal(t, map[string]string{"d": syncfixture.ModelFolderSentinel, "d/in.txt": "in", "out.txt": "out"}, remote.tree())
+	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
+	requireScenarioQuietPlan(t, eng)
+}
+
 // Validates: R-2.15.2
 func TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated(t *testing.T) {
 	t.Parallel()
