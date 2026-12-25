@@ -69,6 +69,9 @@ func (flow *engineFlow) readItemLook(
 			return &itemLook{known: known, seen: seen, gaps: lookGaps{missed: missed, covered: covers(protected, look)}}, nil
 		}
 		for _, read := range reads {
+			if _, answered := options.Answers[read]; answered { // by a read of the item by its name
+				continue
+			}
 			if len(missed) > 0 { // OneDrive has just failed to answer
 				missed[read] = true
 				options.Answers[read] = notRead(read, known, look)
@@ -78,7 +81,7 @@ func (flow *engineFlow) readItemLook(
 			entry, err := reader.answer(ctx, read)
 			switch {
 			case err == nil:
-				options.Answers[read], learned[read] = entry, entry
+				flow.noteAnswer(read, entry, options.Answers, learned)
 			case errors.Is(err, errUnplaced): // reading it again would say no more
 				entry = notRead(read, known, look)
 				options.Answers[read], learned[read] = entry, entry
@@ -95,6 +98,21 @@ func (flow *engineFlow) readItemLook(
 		}
 		flow.deps.logger.Debug("read items the listing left open directly", slog.Int("reads", len(reads)))
 	}
+}
+
+// noteAnswer keeps what a direct read found, nil for nothing. One answer stands
+// for an item, however it was found: the last.
+func (flow *engineFlow) noteAnswer(read syncdecide.Read, found *syncdecide.Entry, into ...map[syncdecide.Read]*syncdecide.Entry) {
+	byID := read
+	if found != nil {
+		byID = syncdecide.Read{Ref: found.Ref}
+	}
+	for _, answers := range into {
+		answers[read], answers[byID] = found, found
+	}
+	flow.deps.logger.Debug("read an item on OneDrive directly", slog.String("item_id", read.Ref),
+		slog.String("parent_id", read.Parent), slog.String("name", read.Name), slog.Bool("found", found != nil),
+		slog.String("found_id", byID.Ref))
 }
 
 // saveLearned saves what direct reads found. That OneDrive did not find an item
