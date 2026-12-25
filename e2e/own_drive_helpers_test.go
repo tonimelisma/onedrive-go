@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -361,4 +362,19 @@ func (d *ownDrive) send(ctx context.Context, method, target, prefer string, body
 	}
 
 	return resp.StatusCode, answer, nil
+}
+
+// shortcutDriveSection is the config section that syncs a drive with syncDir
+// and leaves out its shortcuts but own, the path of the one a test is about, or
+// "". What another shortcut points to is another account's, and that folder may
+// be gone, which leaves work in every sync that includes it.
+func shortcutDriveSection(driveID, syncDir string, shortcuts []string, own string) string {
+	ignored := make([]string, 0, len(shortcuts))
+	for _, shortcut := range shortcuts {
+		if shortcut != own {
+			ignored = append(ignored, strconv.Quote(shortcut))
+		}
+	}
+
+	return fmt.Sprintf("[%q]\nsync_dir = %q\nignored_dirs = [%s]\n", driveID, syncDir, strings.Join(ignored, ", "))
 }

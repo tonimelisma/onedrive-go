@@ -711,9 +711,10 @@ func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 		"test",
 		"-json",
 		"-race",
+		"-gcflags=modernc.org/...=-d=checkptr=0",
 		"-count=50",
 		"-shuffle=on",
-		"-timeout=25m0s",
+		"-timeout=1h15m0s",
 		"./internal/multisync",
 	}, runner.runCommands[0].args)
 
@@ -724,6 +725,7 @@ func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 		"test",
 		"-json",
 		"-race",
+		"-gcflags=modernc.org/...=-d=checkptr=0",
 		"-count=50",
 		"-shuffle=on",
 		"-timeout=1h15m0s",
@@ -760,8 +762,8 @@ func TestRunVerifyStressSyncRaceStepTakesTheRaceDeadlineOncePerRun(t *testing.T)
 		deadline  string
 		repeating []string
 	}{
-		{cores: 2, deadline: "-timeout=6h0m0s", repeating: []string{"-timeout=56m15s", "-timeout=7h30m0s"}},
-		{cores: 4, deadline: "-timeout=1h30m0s", repeating: []string{"-timeout=25m0s", "-timeout=1h15m0s"}},
+		{cores: 2, deadline: "-timeout=6h0m0s", repeating: []string{"-timeout=5h0m0s", "-timeout=7h30m0s"}},
+		{cores: 4, deadline: "-timeout=1h30m0s", repeating: []string{"-timeout=1h15m0s", "-timeout=1h15m0s"}},
 	} {
 		t.Run(strconv.Itoa(tc.cores)+" cores", func(t *testing.T) {
 			t.Parallel()

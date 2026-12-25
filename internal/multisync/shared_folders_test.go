@@ -45,10 +45,11 @@ type sharedFolders struct {
 }
 
 // newSharedFolders is the drive before its first sync. private is a folder that the
-// user's filters exclude.
+// user's filters exclude. The test goes on in parallel with the others: all it works
+// on is its own, the data directory included, and what it takes is computing.
 func newSharedFolders(t *testing.T) *sharedFolders {
 	t.Helper()
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 
 	cloud := newFriendsCloud(t, ownDrive, redDrive, blueDrive)
 	server := httptest.NewServer(cloud)
@@ -64,12 +65,13 @@ func newSharedFolders(t *testing.T) *sharedFolders {
 	cloud.put(&friendsItem{id: "link-blue", drive: ownDrive, parent: ownRoot, name: "Blue", target: "blue"})
 
 	mount := testStandaloneMount(t, "personal:owner-example-com", "Own")
+	dataDir := t.TempDir()
+	mount.StatePath = config.DriveStatePathForDataDir(dataDir, mount.CanonicalID)
 	mount.RemoteDriveID = driveid.New(ownDrive)
 	mount.RemoteRootDeltaCapable = true
 	mount.ContentFilter.IgnoredDirs = []string{"private"}
 	cfg := testOrchestratorConfig(t, mount)
-	cfg.DataDir = config.DefaultDataDir()
-	require.NoError(t, os.MkdirAll(cfg.DataDir, 0o700))
+	cfg.DataDir = dataDir
 	cfg.Logger = slog.New(slog.DiscardHandler)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Runtime.GraphBaseURL = server.URL
@@ -85,11 +87,11 @@ func newSharedFolders(t *testing.T) *sharedFolders {
 	return &sharedFolders{t: t, cloud: cloud, cfg: cfg}
 }
 
-// newSyncedSharedFolders is the drive once it is synced.
+// newSyncedSharedFolders is the drive once it is synced, which one sync does.
 func newSyncedSharedFolders(t *testing.T) *sharedFolders {
 	t.Helper()
 	s := newSharedFolders(t)
-	s.sync()
+	s.syncOnce(syncdomain.SyncBidirectional, syncengine.RunOptions{})
 	require.Equal(t, "Blue/ Blue/blue.txt=of-blue Red/ Red/red.txt=of-red docs/ docs/a.txt=own", s.here())
 
 	return s

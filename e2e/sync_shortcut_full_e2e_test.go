@@ -31,7 +31,7 @@ func TestE2E_Shortcut_ReadOnlyDownloadOnlyProjectsChildMount(t *testing.T) {
 
 	fixture := requireShortcutFixture(t, shortcutFixtureReadOnly)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "")
 
 	record, _ := syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
 	assert.DirExists(t, filepath.Join(syncDir, fixture.ShortcutName))
@@ -72,7 +72,7 @@ func TestE2E_Shortcut_RestartIdempotentKeepsChildMountVisible(t *testing.T) {
 
 	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "")
 
 	firstRecord, _ := syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
 	// Single pass by design: one restart pass must keep the same child mount
@@ -92,7 +92,7 @@ func TestE2E_Shortcut_RenameReusesChildMountState(t *testing.T) {
 
 	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "")
 
 	firstRecord, _ := syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
 	firstStatePath := e2eMountStatePath(env, firstRecord.MountID)
@@ -122,7 +122,7 @@ func TestE2E_Shortcut_MoveReusesChildMountState(t *testing.T) {
 
 	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "")
 
 	firstRecord, _ := syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
 	firstStatePath := e2eMountStatePath(env, firstRecord.MountID)
@@ -160,7 +160,7 @@ func TestE2E_Shortcut_FolderMovedHereTakesTheShortcutAlong(t *testing.T) {
 
 	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "")
 	drive, err := openOwnDrive(fixture.ParentDrive)
 	require.NoError(t, err)
 
@@ -220,7 +220,7 @@ func TestE2E_Shortcut_WritableUploadSyncsToSharedTarget(t *testing.T) {
 
 	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "")
 
 	syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
 
@@ -247,7 +247,7 @@ func TestE2E_Shortcut_ReadOnlyBlockedUploadStatus(t *testing.T) {
 
 	fixture := requireShortcutFixture(t, shortcutFixtureReadOnly)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "")
 
 	syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
 
@@ -278,7 +278,7 @@ func TestE2E_Shortcut_LocalRootCollisionSkipsChildButParentCompletes(t *testing.
 
 	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "")
 
 	childRoot := filepath.Join(syncDir, fixture.ShortcutName)
 	require.NoError(t, os.WriteFile(childRoot, []byte("not a directory\n"), 0o600), "write a file where the shortcut goes")
@@ -308,7 +308,7 @@ func TestE2E_Shortcut_WatchLocalUploadSyncsToSharedTarget(t *testing.T) {
 
 	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "")
 
 	syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
 
@@ -338,7 +338,7 @@ func TestE2E_Shortcut_WatchRemoteWakeUpdatesChildRoot(t *testing.T) {
 
 	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "poll_interval = \"30s\"\n")
 
 	syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
 
@@ -365,7 +365,7 @@ func TestE2E_Shortcut_WatchRemoteWakeUpdatesChildRoot(t *testing.T) {
 func writeShortcutSharedDriveConfig(t *testing.T, fixture *resolvedShortcutFixture) (string, map[string]string) {
 	t.Helper()
 
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, t.TempDir())
+	cfgPath, env := writeShortcutConfig(t, fixture, t.TempDir(), "")
 	runCLIWithoutDrive(t, cfgPath, env, "drive", "add", fixture.SharedItem.Selector)
 
 	return cfgPath, env

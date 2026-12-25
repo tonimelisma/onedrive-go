@@ -2,10 +2,13 @@ package multisync
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,11 +34,15 @@ func (s *sharedFolders) recordFile() string {
 // A name of a folder here need not be Unicode, and OneDrive's have to be. The folder is
 // where its shortcut cannot follow: it waits and says so, and nobody else gets anything.
 func TestRunOnce_ANameThatIsNoUnicodeHasNoSharedFolderForgotten(t *testing.T) {
+	const notUnicode = "Cr\xe9w"
+	if err := os.Mkdir(filepath.Join(t.TempDir(), notUnicode), 0o700); errors.Is(err, syscall.EILSEQ) {
+		t.Skipf("the temporary volume takes no name that is not Unicode: %v", err)
+	}
 	s := newSyncedSharedFolders(t)
-	s.move("Red", "Cr\xe9w")
+	s.move("Red", notUnicode)
 	s.move("Blue", "Team")
 	s.write("Team/new.txt", "blue-new")
-	s.write("Cr\xe9w/new.txt", "red-new")
+	s.write(notUnicode+"/new.txt", "red-new")
 
 	s.syncOnce(syncdomain.SyncBidirectional, syncengine.RunOptions{})
 	s.sync()
@@ -44,7 +51,7 @@ func TestRunOnce_ANameThatIsNoUnicodeHasNoSharedFolderForgotten(t *testing.T) {
 	assert.Equal(t, "blue.txt=of-blue new.txt=blue-new", s.cloud.tree("blue"))
 	assert.Contains(t, s.told("Red"), "not valid UTF-8")
 
-	s.move("Cr\xe9w", "Crew")
+	s.move(notUnicode, "Crew")
 	s.sync()
 
 	assert.Equal(t, "Crew-> Team-> docs/ docs/a.txt=own", s.cloud.tree(ownRoot))

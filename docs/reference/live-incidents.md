@@ -65,6 +65,83 @@ agreed on, today the `synced` view of the store.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261225-04: Two shortcut tests waited for a clean sync of a drive with another shortcut that leads nowhere
+
+- Status: fixed; test bug; first and last seen 2026-12-25
+- Seen: `TestE2E_Shortcut_ReadOnlyDownloadOnlyProjectsChildMount` and
+  `TestE2E_Shortcut_ReadOnlyBlockedUploadStatus` in job `e2e` of run
+  51774495367 on `a77190d5`.
+- Evidence: each sync ended with `1 still not synced` and exit status 1, as it
+  should (R-2.8.1): the drive holds a second shortcut, inside a folder, and
+  OneDrive answers 404 itemNotFound for the shared folder it leads to.
+  `syncShortcutDownloadUntilProjected` accepts no run that fails.
+- Whose shortcut it is: none of our tests' as far as the code and the logs
+  show. No commit on `main` ever asked OneDrive for a shortcut, the folders a
+  test moves one into have names of their own (`shortcutFolderPrefix`), and
+  this folder has none of them. The nightlies of 2026-12-10, 2026-12-22 and
+  2026-12-24 already found one item unsynced on that drive before their first
+  test. It is left as it is; only a person can say whether it may go.
+- Cause: the shortcut tests synced every shortcut on the drive, while the tests
+  of the account's own files leave them all out. The run before had no second
+  account, so the shortcut tests were skipped in it.
+- Fix: a shortcut test leaves out every shortcut but its own
+  (`writeShortcutConfig`). Nothing on the drive is deleted.
+- Promoted docs: [system.md](../design/system.md)
+
+## LI-20261225-03: A watch test waited three minutes for a poll that came every five
+
+- Status: fixed; test bug; first and last seen 2026-12-25
+- Seen: `TestE2E_Shortcut_WatchRemoteWakeUpdatesChildRoot` in job `e2e` of run
+  51774495367 on `a77190d5`.
+- Evidence: the watch polled the shared folder once, at 11:27:36. The test's
+  upload was complete at 11:27:38. With notifications off and the default
+  `poll_interval` of 5 minutes the next poll was due at 11:32:36, and the
+  test's 3 minutes ended before it.
+- Cause: the test could pass only when its upload came before the watch's first
+  poll.
+- Fix: the test sets `poll_interval = "30s"`, as the other watch tests do.
+
+## LI-20261225-02: Fifty race passes of the multisync tests outgrew their 25 minutes
+
+- Status: fixed; test harness; first and last seen 2026-12-25; the multisync
+  form of
+  [LI-20261115-02](#li-20261115-02-the-stress-lanes-race-runs-of-the-sync-tree-ran-past-a-fixed-40-minute-deadline)
+- Seen: step `multisync-race-repeated` of job `stress`, run 51774495367 on
+  `a77190d5`.
+- Evidence: the step ended at its deadline after 5 to 6 passes, 4 to 5 minutes
+  each. The test that ran then was 3 s old. Fifty passes had taken 8m50s in
+  run 51569659682 of the day before.
+- Cause: #1373 added 56 tests of shared folders, each a series of real syncs:
+  916 a pass, one test after another, since each set `XDG_DATA_HOME` for the
+  whole process. They wait for nothing: a CPU profile shows SQLite preparing
+  statements, and about 30% of it in `checkptr`, which `-race` turns on.
+- Fix: the tests hand their data folder to the orchestrator and run in
+  parallel. A synced start takes one sync instead of three, since the second
+  and third changed nothing in any of the 89 starts of a pass: 738 syncs are
+  left. The repeated steps build SQLite without `checkptr`, which took a pass
+  from 527 to 250 core-seconds. What is left is the syncs themselves, so one
+  pass may take 60 seconds on a runner and the step 75 minutes.
+- Tried and dropped: SQLite without the race detector. It reported 13 races
+  inside `encoding/json` that are none, because the linker kept that build's
+  copy of the generic code in `sync.Map`.
+- Promoted docs: [system.md](../design/system.md)
+
+## LI-20261225-01: Two more tests asked macOS for names its volume cannot hold
+
+- Status: fixed; test bug; first and last seen 2026-12-25; the same kind as
+  [LI-20261223-01](#li-20261223-01-two-tests-seen-green-only-on-linux-failed-the-macos-nightly)
+- Seen: `verify-full (macos-latest)` of run 51774495367 on `a77190d5`.
+- Evidence: `TestRunOnce_ANameThatIsNoUnicodeHasNoSharedFolderForgotten`
+  stopped at `rename ...: illegal byte sequence`.
+  `TestRun_AFolderItCannotCleanFails/two_names_become_one` got no error.
+- Cause: the first test renames a folder to a name that is not Unicode, which
+  that volume refuses, so the case cannot come up there. The second wrote two
+  files whose names differ only in letter case. That is one file there, and
+  the filter had nothing to refuse: it neither lost nor leaked a log.
+- Fix: the first test is skipped where the volume refuses the name. The second
+  uses two spellings that are two files on every volume, and also checks that
+  both are still there after the refusal.
+
 ## LI-20261224-02: Microsoft blocked the second live test account
 
 - Status: accepted; no product fault; last seen 2026-12-24
