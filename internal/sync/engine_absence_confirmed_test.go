@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -154,15 +155,25 @@ func TestValidateMountRootListingParents_ChildUnderUnlistedFolderAbortsListing(t
 func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *testing.T) {
 	t.Parallel()
 
+	const target = "target-1"
 	cases := []struct {
-		name  string
-		live  func(itemID string) (*graph.Item, error)
-		state syncshortcut.ShortcutRootState
+		name       string
+		live       func(itemID string) (*graph.Item, error)
+		listed     []graph.Item
+		listingErr error
+		state      syncshortcut.ShortcutRootState
 	}{
 		{
 			name: "still a live shortcut to the same folder",
 			live: func(itemID string) (*graph.Item, error) {
-				return &graph.Item{ID: itemID, Name: "Docs", RemoteDriveID: "drive-1", RemoteItemID: "target-1", RemoteIsFolder: true}, nil
+				return &graph.Item{ID: itemID, Name: "Docs", RemoteDriveID: "drive-1", RemoteItemID: target, RemoteIsFolder: true}, nil
+			},
+			state: syncshortcut.ShortcutRootStateActive,
+		},
+		{
+			name: "there, with no word of the folder it leads to",
+			live: func(itemID string) (*graph.Item, error) {
+				return &graph.Item{ID: itemID, Name: "Docs"}, nil
 			},
 			state: syncshortcut.ShortcutRootStateActive,
 		},
@@ -183,6 +194,24 @@ func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *te
 			live:  func(string) (*graph.Item, error) { return nil, assert.AnError },
 			state: syncshortcut.ShortcutRootStateTargetUnavailable,
 		},
+		{
+			name:   "not found by its ID, but in its folder",
+			live:   func(string) (*graph.Item, error) { return nil, graph.ErrNotFound },
+			listed: []graph.Item{{ID: "binding-1", Name: "Docs", RemoteDriveID: "drive-1", RemoteItemID: target}},
+			state:  syncshortcut.ShortcutRootStateActive,
+		},
+		{
+			name:       "not found by its ID, and its folder cannot be listed",
+			live:       func(string) (*graph.Item, error) { return nil, graph.ErrNotFound },
+			listingErr: assert.AnError,
+			state:      syncshortcut.ShortcutRootStateTargetUnavailable,
+		},
+		{
+			name:       "not found by its ID, and its folder is gone",
+			live:       func(string) (*graph.Item, error) { return nil, graph.ErrNotFound },
+			listingErr: graph.ErrNotFound,
+			state:      syncshortcut.ShortcutRootStateRemovedFinalDrain,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -192,30 +221,23 @@ func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *te
 				GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
 					return tc.live(itemID)
 				},
+				ListChildrenFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) { return tc.listed, tc.listingErr },
 			})
-			require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-				NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-				BindingItemID:     "binding-1",
-				RelativeLocalPath: "Shared/Docs",
-				LocalAlias:        "Docs",
-				RemoteDriveID:     driveid.New("drive-1"),
-				RemoteItemID:      "target-1",
-				RemoteIsFolder:    true,
-				State:             syncshortcut.ShortcutRootStateActive,
-				ProtectedPaths:    []string{"Shared/Docs"},
-				LocalRootIdentity: &synctree.FileIdentity{Device: 7, Inode: 9},
-			}}))
+			record := sharedFolderAt("binding-1", "Docs", &synctree.RootIdentity{Device: 7, Inode: 9})
+			record.RemoteDriveID, record.RemoteItemID = driveid.New("drive-1"), target
+			recordSharedFolders(t, eng, record)
 
 			// A complete enumeration that omitted the placeholder.
 			topology := syncshortcut.ShortcutTopologyBatch{NamespaceID: syncfixture.ShortcutNamespaceTestID, Kind: syncshortcut.ShortcutTopologyObservationComplete}
-			require.NoError(t, eng.shortcutRoots().confirmShortcutCompleteOmissions(t.Context(), &topology))
+			require.NoError(t, eng.shortcutRoots().confirmUnreportedShortcuts(t.Context(), &topology, nil))
 			_, err := eng.baseline.ApplyShortcutTopology(t.Context(), topology)
 			require.NoError(t, err)
 
 			roots, err := eng.baseline.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
-			require.Len(t, roots, 1)
-			assert.Equal(t, tc.state, roots[0].State)
+			first := slices.IndexFunc(roots, func(root syncshortcut.ShortcutRootRecord) bool { return root.RemoteItemID == target })
+			require.GreaterOrEqual(t, first, 0)
+			assert.Equal(t, tc.state, roots[first].State)
 		})
 	}
 }

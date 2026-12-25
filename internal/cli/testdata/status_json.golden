@@ -57,13 +57,10 @@
               "kind": "shared_folder",
               "name": "Docs",
               "folder": "/Users/alice/OneDrive/Shared/Docs",
-              "state": "removed_cleanup_blocked",
-              "state_reason": "removed_cleanup_blocked",
-              "issue_class": "removed_cleanup_blocked",
-              "state_detail": "This shared folder was removed, but its local copy can't be removed.",
-              "protected_current_path": "/Users/alice/OneDrive/Shared/Docs",
-              "recovery_class": "clear_blocked_path",
-              "recovery_action": "Move or delete what is in the way at that path; the next sync finishes the cleanup.",
+              "state": "removed_release_pending",
+              "state_reason": "removed_release_pending",
+              "state_detail": "This shared folder was removed. Its folder here could not be removed; move or delete what is in the way.",
+              "recovery_class": "wait_for_retry",
               "auto_retry": true
             }
           ]

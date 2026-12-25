@@ -38,7 +38,7 @@ func (rt *watchRuntime) runSteadyStateReplan(
 
 	observeStart := rt.deps.now()
 	rt.emitRuntimeDebugEvent(engineDebugEventLocalTruthRefreshStarted, "", 0, replanStart)
-	localResult, err := rt.refreshAndCommitLocalCurrentState(ctx, p.bl)
+	localResult, gone, err := rt.refreshAndCommitLocalCurrentState(ctx, p.bl)
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhaseLocalRefresh, observeStart, rt.totalWorkers())
 	if err != nil {
 		return rt.handleSteadyStateLocalRefreshError(ctx, err)
@@ -49,7 +49,7 @@ func (rt *watchRuntime) runSteadyStateReplan(
 
 	planStart := rt.deps.now()
 	rt.emitRuntimeDebugEvent(engineDebugEventPlanningStarted, "", 0, replanStart)
-	runtime, err := rt.runSteadyStateCurrentPlan(ctx, p.mode)
+	runtime, err := rt.runSteadyStateCurrentPlan(ctx, p.mode, gone)
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhasePlanning, planStart, rt.totalWorkers())
 	if err != nil {
 		return false, rt.finishSteadyStateReplanStep(ctx, "build_current_plan", err)

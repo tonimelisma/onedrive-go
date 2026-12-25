@@ -1243,12 +1243,11 @@ func TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent(t 
 	assert.Equal(t, syncshortcut.ShortcutTopologyObservationComplete, topology.Kind)
 	require.Len(t, topology.Upserts, 1)
 	assert.Equal(t, syncshortcut.ShortcutBindingUpsert{
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shortcuts/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     "remote-drive",
-		RemoteItemID:      "remote-root",
-		RemoteIsFolder:    true,
+		BindingItemID:  "binding-1",
+		Online:         syncshortcut.Place{ParentItemID: "shortcuts", Name: "Docs"},
+		RemoteDriveID:  "remote-drive",
+		RemoteItemID:   "remote-root",
+		RemoteIsFolder: true,
 	}, topology.Upserts[0])
 }
 
@@ -1297,13 +1296,15 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 		Logger:              synctest.TestLogger(t),
 		Items:               itemClient,
 		ShortcutNamespaceID: "personal:owner-example-com",
-		ProtectedRoots: []syncshortcut.ProtectedRoot{{
-			Path:           "Docs",
-			BindingID:      "binding-1",
-			RemoteDriveID:  driveid.New("remote-drive"),
-			RemoteItemID:   "remote-root",
-			RemoteIsFolder: true,
-		}},
+		ProtectedRoots: func() []syncshortcut.ProtectedRoot {
+			return []syncshortcut.ProtectedRoot{{
+				Online:         syncshortcut.Place{Name: "Docs"},
+				BindingID:      "binding-1",
+				RemoteDriveID:  driveid.New("remote-drive"),
+				RemoteItemID:   "remote-root",
+				RemoteIsFolder: true,
+			}}
+		},
 	})
 	events, token, topology, err := obs.FullDeltaWithShortcutTopology(t.Context(), "saved-token")
 	require.NoError(t, err)
@@ -1312,14 +1313,45 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 	assert.Equal(t, "Moved", events[0].Path)
 	require.Len(t, topology.Upserts, 1)
 	assert.Equal(t, syncshortcut.ShortcutBindingUpsert{
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Moved/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     "remote-drive",
-		RemoteItemID:      "remote-root",
-		RemoteIsFolder:    true,
+		BindingItemID:  "binding-1",
+		Online:         syncshortcut.Place{ParentItemID: "container", Name: "Docs"},
+		RemoteDriveID:  "remote-drive",
+		RemoteItemID:   "remote-root",
+		RemoteIsFolder: true,
 	}, topology.Upserts[0])
 	assert.Empty(t, topology.Unavailable)
+}
+
+// A folder is shared with the user while a watch runs, and its shortcut is
+// deleted again: OneDrive reports that deletion without a name, a parent or
+// the folder it pointed at, so only the engine's record tells it is one.
+//
+// Validates: R-2.4.27
+func TestFullDeltaWithShortcutTopology_ReportsTheDeletionOfAShortcutAddedSinceTheStart(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(synctest.TestDriveID)
+	var roots []syncshortcut.ProtectedRoot
+	obs := NewRemoteObserver(&RemoteObserverInputs{
+		Fetcher: &mockDeltaFetcher{pages: []mockDeltaPage{{page: &graph.DeltaPage{
+			Items: []graph.Item{
+				{ID: "root", IsRoot: true, DriveID: driveID},
+				{ID: "binding-1", DriveID: driveID, IsDeleted: true},
+			},
+			DeltaLink: "delta-link",
+		}}}},
+		Baseline:            syncfixture.EmptyBaseline(),
+		DriveID:             driveID,
+		Logger:              synctest.TestLogger(t),
+		ShortcutNamespaceID: "personal:owner-example-com",
+		ProtectedRoots:      func() []syncshortcut.ProtectedRoot { return roots },
+	})
+	roots = []syncshortcut.ProtectedRoot{{Online: syncshortcut.Place{Name: "Docs"}, BindingID: "binding-1", RemoteIsFolder: true}}
+
+	_, _, topology, err := obs.FullDeltaWithShortcutTopology(t.Context(), "saved-token")
+
+	require.NoError(t, err)
+	assert.Equal(t, []syncshortcut.ShortcutBindingDelete{{BindingItemID: "binding-1"}}, topology.Deletes)
 }
 
 // Validates: R-2.4.3, R-2.4.8

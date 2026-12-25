@@ -46,7 +46,7 @@ const oneShotMaxPasses = 4
 // ends it with an error wrapping panicguard.ErrPanic, beside the report it has
 // (beginRun).
 func (e *Engine) RunOnce(ctx context.Context, mode syncdomain.SyncMode, opts RunOptions) (_ *Report, err error) {
-	runCtx, end := e.beginRun(ctx)
+	runCtx, end := e.beginRun(ctx, mode)
 	start := e.nowFunc()
 	defer func() {
 		err = end(err)
@@ -381,6 +381,12 @@ func (e *Engine) runOneShotLivePass(
 		return oneShotPass{report: report}, err
 	}
 	e.collector().RecordExecute(planned, report.Succeeded, report.Failed, e.since(executeStart))
+	// What ran may have made, moved or freed the places of shared folders.
+	if len(runner.roots.current()) > 0 {
+		if _, err = runner.placeSharedFolders(ctx, placementScan{}, true); err != nil {
+			return oneShotPass{report: report}, err
+		}
+	}
 
 	report.Duration = e.since(passStart)
 	e.logRunOnceCompletion(report)
@@ -692,7 +698,7 @@ func (flow *observation) observeRemoteFullWithShortcutTopology(
 		Baseline:            bl,
 		Logger:              flow.deps.logger,
 		ShortcutNamespaceID: flow.cfg.shortcutNamespaceID,
-		ProtectedRoots:      flow.roots.current(),
+		ProtectedRoots:      flow.roots.current,
 	})
 
 	// Full enumeration: empty token returns ALL items as create/modify

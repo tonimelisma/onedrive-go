@@ -39,7 +39,6 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 		"pending_creates",
 		"remote_state",
 		"retry_work",
-		"shortcut_roots",
 		"store_metadata",
 	}, tables)
 
@@ -216,6 +215,7 @@ func schemaFingerprintByGeneration() map[int]string {
 		32: "09cc54149d1abf3e5b84d803007c2b29974a3c664f7785160df5a9072b128a38",
 		33: "59a5c94f6738915e86f42aeceeb835cf692c969bc4f430a3e06250d32958771d",
 		34: "56f72984413a04282bdc90ff7d4fe70c858115a900de6a981bc727a0209b415e",
+		35: "1d3e3c0ff593e0a82bb59a1f3829d7e2d2569e1bbe6f7b649e589c795bbf6c61",
 	}
 }
 

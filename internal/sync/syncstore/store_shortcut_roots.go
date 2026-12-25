@@ -1,16 +1,20 @@
 package syncstore
 
 import (
+	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"slices"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/fsroot"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // ApplyShortcutTopology persists parent-owned shortcut-root state. Callers run
@@ -21,39 +25,148 @@ func (s *SyncStore) ApplyShortcutTopology(ctx context.Context, batch syncshortcu
 		return false, nil
 	}
 	return s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
-		plan := syncshortcut.PlanShortcutRootTopology(current, batch)
-
-		return plan.Records, plan.Changed
+		return syncshortcut.PlanShortcutRootTopology(current, batch)
 	})
 }
 
+// This file keeps which folder here is which shared folder's, in a file beside the
+// database (config.SharedFoldersPath). Where the user put a shared folder is nowhere
+// else, so the record outlives a database that is made anew (ADR 0027).
+//
+// A record is written before what the database says after it: before the cursor of
+// the observation that told of a shortcut, and before the scan that saw a folder. A
+// stop in between has the same said again.
+
+const (
+	sharedFoldersVersion  = 1
+	sharedFoldersFilePerm = 0o600
+	sharedFoldersTemp     = ".shared-folders-*.tmp"
+)
+
+// KeepSharedFolders has a record of the drive's shared folders be there. Without one
+// nothing knows of the shortcuts that OneDrive told of before, so it is asked for the
+// whole drive again: first, for a stop in between leaves no record that says there
+// are none.
+func (s *SyncStore) KeepSharedFolders(ctx context.Context) error {
+	if _, known, err := readSharedFolders(s.sharedFoldersPath, s.logger); err != nil || known {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE observation_state SET cursor = ''`); err != nil {
+		return fmt.Errorf("syncstore: forget how far the drive was observed: %w", err)
+	}
+
+	return s.writeSharedFolders(nil)
+}
+
+// readSharedFolders reads the record at path. known is false when there is none, or
+// none that can be understood, which is never trusted.
+func readSharedFolders(path string, logger *slog.Logger) (records []syncshortcut.ShortcutRootRecord, known bool, err error) {
+	root, name, err := fsroot.OpenPath(path)
+	if err != nil {
+		return nil, false, fmt.Errorf("syncstore: locate the record of the shared folders: %w", err)
+	}
+	data, err := root.ReadFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("syncstore: read the record of the shared folders: %w", err)
+	}
+	records, err = decodeSharedFolders(data)
+	if err != nil {
+		logger.Warn("the record of which folders are shared ones is damaged; finding them anew",
+			slog.String("path", path), slog.Any("error", err))
+
+		return nil, false, nil
+	}
+	slices.SortFunc(records, syncshortcut.CompareShortcutRoots)
+
+	return records, true, nil
+}
+
+// sharedFoldersFile is the record as it is on disk.
+type sharedFoldersFile struct {
+	Version int
+	Folders []syncshortcut.ShortcutRootRecord
+}
+
+// decodeSharedFolders is the shared folders data records. Data that this version would
+// not write byte for byte for them is no record: a field that is missing or unknown
+// would otherwise read as a fact.
+func decodeSharedFolders(data []byte) ([]syncshortcut.ShortcutRootRecord, error) {
+	var file sharedFoldersFile
+	if err := json.Unmarshal(data, &file); err != nil {
+		return nil, fmt.Errorf("syncstore: decode the record of the shared folders: %w", err)
+	}
+	written, err := encodeSharedFolders(file.Folders)
+	if err != nil {
+		return nil, err
+	}
+	malformed := slices.ContainsFunc(file.Folders, func(record syncshortcut.ShortcutRootRecord) bool { return !record.WellFormed() })
+	if malformed || !bytes.Equal(data, written) {
+		return nil, fmt.Errorf("syncstore: decode the record of the shared folders: it is not of version %d as this program writes it",
+			sharedFoldersVersion)
+	}
+
+	return file.Folders, nil
+}
+
+func encodeSharedFolders(records []syncshortcut.ShortcutRootRecord) ([]byte, error) {
+	file := sharedFoldersFile{Version: sharedFoldersVersion, Folders: make([]syncshortcut.ShortcutRootRecord, 0, len(records))}
+	for i := range records {
+		file.Folders = append(file.Folders, syncshortcut.NormalizeShortcutRootRecord(&records[i]))
+	}
+	data, err := json.Marshal(file)
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: encode the record of the shared folders: %w", err)
+	}
+
+	return data, nil
+}
+
+func (s *SyncStore) writeSharedFolders(records []syncshortcut.ShortcutRootRecord) error {
+	data, err := encodeSharedFolders(records)
+	if err != nil {
+		return err
+	}
+	root, name, err := fsroot.OpenPath(s.sharedFoldersPath)
+	if err != nil {
+		return fmt.Errorf("syncstore: locate the record of the shared folders: %w", err)
+	}
+	if err := root.AtomicWrite(name, data, sharedFoldersFilePerm, syncStoreDirPerm, sharedFoldersTemp); err != nil {
+		return fmt.Errorf("syncstore: write the record of the shared folders: %w", err)
+	}
+
+	return nil
+}
+
 // ShortcutChildMountIDsAt returns the mount IDs of the shortcut children the
-// drive's store at dbPath records, whatever their state. known is false when
-// the store cannot say which there are: no observation of the drive has
-// completed in it yet (a new or rebuilt store), or a record names no parent.
-// It reads through the read-only inspector and writes nothing.
+// drive with the store at dbPath records, whatever their state. known is false when
+// nothing can say which there are: no observation of the drive has completed in the
+// store yet (a new or rebuilt one), there is no record, or one names no parent.
+// It writes nothing.
 //
 // The observation's cursor is read first: a shortcut is recorded before the
 // cursor of the observation that found it, so every shortcut that cursor
 // covers is among the records read after it.
 func ShortcutChildMountIDsAt(ctx context.Context, dbPath string, logger *slog.Logger) (childMountIDs []string, known bool, err error) {
-	observed := false
-	records, err := readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) ([]syncshortcut.ShortcutRootRecord, error) {
-		if scanErr := inspector.db.QueryRowContext(ctx,
-			`SELECT EXISTS (SELECT 1 FROM observation_state WHERE cursor <> '')`).Scan(&observed); scanErr != nil {
-			return nil, fmt.Errorf("syncstore: reading whether the drive was observed: %w", scanErr)
+	observed, err := readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) (observed bool, err error) {
+		if err = inspector.db.QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM observation_state WHERE cursor <> '')`).Scan(&observed); err != nil {
+			return false, fmt.Errorf("syncstore: reading whether the drive was observed: %w", err)
 		}
 
-		return queryShortcutRootRecords(ctx, inspector.db, "syncstore: querying shortcut_roots", "syncstore: iterating shortcut_roots")
+		return observed, nil
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("read the shared folders in the sync state %s: %w", dbPath, err)
+		return nil, false, fmt.Errorf("read whether the drive of the sync state %s was observed: %w", dbPath, err)
 	}
-	if !observed {
-		return nil, false, nil
+	records, known, err := readSharedFolders(config.SharedFoldersPath(dbPath), logger)
+	if err != nil || !observed || !known {
+		return nil, false, err
 	}
 	for i := range records {
-		childMountID := config.ChildMountID(records[i].NamespaceID, records[i].BindingItemID)
+		childMountID := config.ChildMountID(records[i].NamespaceID, records[i].ID())
 		if childMountID == "" {
 			return nil, false, nil
 		}
@@ -71,9 +184,7 @@ func (s *SyncStore) MarkShortcutChildFinalDrainReleasePending(
 		return false, nil
 	}
 	return s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
-		plan := syncshortcut.PlanShortcutRootDrainReleasePending(current, ack)
-
-		return plan.Records, plan.Changed
+		return syncshortcut.PlanShortcutRootDrainReleasePending(current, ack)
 	})
 }
 
@@ -85,9 +196,7 @@ func (s *SyncStore) AcknowledgeShortcutChildArtifactsPurged(
 		return false, nil
 	}
 	return s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
-		plan := syncshortcut.PlanShortcutRootArtifactCleanupAck(current, ack)
-
-		return plan.Records, plan.Changed
+		return syncshortcut.PlanShortcutRootArtifactCleanupAck(current, ack)
 	})
 }
 
@@ -105,25 +214,8 @@ func (s *SyncStore) ReplaceShortcutRoot(
 	})
 }
 
-// ForgetShortcutRootFolders forgets which local folder is each shared
-// folder's, keeping everything else: the next pass takes the folder it finds
-// at the path.
-func (s *SyncStore) ForgetShortcutRootFolders(ctx context.Context) error {
-	_, err := s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
-		changed := false
-		for i := range current {
-			changed = changed || current[i].LocalRootIdentity != nil
-			current[i].LocalRootIdentity = nil
-		}
-
-		return current, changed
-	})
-
-	return err
-}
-
 // ShortcutChildWorkSnapshot is the child work the stored shortcut roots
-// declare, projected through the parent's content filter: a shortcut the
+// declare, as the parent's content filter lets them: a shortcut the
 // filter excludes has no run command, and a child's filter hides what the
 // parent's hides below the shortcut. The caller owns the filter (it is
 // configuration, not stored state); an empty one would publish work the user
@@ -148,88 +240,49 @@ func (s *SyncStore) ShortcutChildWorkSnapshot(
 
 // ListShortcutRoots returns parent-engine-owned shortcut root state.
 func (s *SyncStore) ListShortcutRoots(ctx context.Context) ([]syncshortcut.ShortcutRootRecord, error) {
-	return queryShortcutRootRecords(ctx, s.db, "syncstore: querying shortcut_roots", "syncstore: iterating shortcut_roots")
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("syncstore: read the shared folders: %w", err)
+	}
+	records, _, err := readSharedFolders(s.sharedFoldersPath, s.logger)
+
+	return records, err
 }
 
-// shortcutRootQuerier is what reads the table: the store's connection, or the
-// transaction that changes it.
-type shortcutRootQuerier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}
-
-func queryShortcutRootRecords(
-	ctx context.Context,
-	db shortcutRootQuerier,
-	queryContext string,
-	iterContext string,
-) ([]syncshortcut.ShortcutRootRecord, error) {
-	rows, err := db.QueryContext(ctx, `
-		SELECT namespace_id, binding_item_id, relative_local_path, local_alias,
-		       remote_drive_id, remote_item_id, remote_is_folder, state,
-		       protected_paths_json, blocked_detail, local_root_device,
-		       local_root_inode, local_root_birth_time, local_root_has_identity
-		FROM shortcut_roots
-		ORDER BY relative_local_path, binding_item_id`)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", queryContext, err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	records := make([]syncshortcut.ShortcutRootRecord, 0)
-	for rows.Next() {
-		record, scanErr := scanShortcutRootRecord(rows)
-		if scanErr != nil {
-			return nil, scanErr
-		}
-		records = append(records, record)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%s: %w", iterContext, err)
-	}
-	return records, nil
-}
-
-// changeShortcutRoots is the one way the recorded shortcut roots change: it
-// reads them, lets plan answer the records to keep and whether they differ,
-// and writes those, all in one transaction. The watch's loop and the
-// orchestrator's acknowledgements change the records from two goroutines; with
-// the read outside the transaction, the later write would undo the earlier.
-// plan must not use the store, whose one connection the transaction holds. It
-// begins through beginPerfTx like every other write of the sync's store, so
-// the change counts in status --perf.
+// changeShortcutRoots is the one way the recorded shortcut roots change: it reads
+// them, lets plan answer the records to keep and whether they differ, and writes
+// those, all under one lock. It refuses a change of state no shared folder can make.
 func (s *SyncStore) changeShortcutRoots(
 	ctx context.Context,
 	plan func(current []syncshortcut.ShortcutRootRecord) (next []syncshortcut.ShortcutRootRecord, changed bool),
-) (changed bool, err error) {
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return false, fmt.Errorf("syncstore: beginning shortcut_roots change: %w", err)
-	}
-	defer func() {
-		err = finalizeTxRollback(err, tx, "syncstore: rollback shortcut_roots change")
-	}()
-
-	current, err := queryShortcutRootRecords(ctx, tx, "syncstore: querying shortcut_roots", "syncstore: iterating shortcut_roots")
+) (bool, error) {
+	s.sharedFoldersMu.Lock()
+	defer s.sharedFoldersMu.Unlock()
+	current, err := s.ListShortcutRoots(ctx)
 	if err != nil {
 		return false, err
 	}
-	previous := len(current)
+	before := slices.Clone(current)
 	records, changed := plan(current)
 	if !changed {
 		return false, nil
 	}
-	if writeErr := writeShortcutRootsTx(ctx, tx, records); writeErr != nil {
-		return false, writeErr
-	}
-	if err = tx.Commit(); err != nil {
-		return false, fmt.Errorf("syncstore: committing shortcut_roots change: %w", err)
-	}
 	states := make(map[string]int)
 	for i := range records {
 		states[string(syncshortcut.NormalizeShortcutRootRecord(&records[i]).State)]++
+		for j := range before {
+			if before[j].ID() != records[i].ID() {
+				continue
+			}
+			if err := syncshortcut.ValidateShortcutRootChange(&before[j], &records[i]); err != nil {
+				return false, fmt.Errorf("syncstore: %w", err)
+			}
+		}
+	}
+	if err := s.writeSharedFolders(records); err != nil {
+		return false, err
 	}
 	s.logger.Debug("shortcut roots changed",
-		slog.Int("previous", previous),
+		slog.Int("previous", len(before)),
 		slog.Int("roots", len(records)),
 		slog.Any("states", states),
 	)
@@ -237,104 +290,38 @@ func (s *SyncStore) changeShortcutRoots(
 	return true, nil
 }
 
-// writeShortcutRootsTx makes records the whole table.
-func writeShortcutRootsTx(ctx context.Context, tx sqlTxRunner, records []syncshortcut.ShortcutRootRecord) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM shortcut_roots`); err != nil {
-		return fmt.Errorf("syncstore: clearing shortcut_roots: %w", err)
+// recordFolderSightings records what a scan says of the shared folders' folders,
+// bound being whether it is the first of this sync folder with this store.
+func (s *SyncStore) recordFolderSightings(
+	ctx context.Context, sightings []syncshortcut.FolderSighting, bound bool,
+) (outcome syncshortcut.SightingOutcome, err error) {
+	if len(sightings) == 0 {
+		return outcome, nil
 	}
-	stmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO shortcut_roots (
-			namespace_id, binding_item_id, relative_local_path, local_alias,
-			remote_drive_id, remote_item_id, remote_is_folder, state,
-			protected_paths_json, blocked_detail, local_root_device,
-			local_root_inode, local_root_birth_time, local_root_has_identity
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	_, err = s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
+		outcome = syncshortcut.PlanFolderSightings(current, sightings, bound)
+		return outcome.Records, outcome.Changed
+	})
+
+	return outcome, err
+}
+
+// moveSharedFolders has the shared folders' folders in the drive's folder that moved
+// from oldPath to newPath be there. One that is not recorded so is found by the next
+// scan.
+func (s *SyncStore) moveSharedFolders(ctx context.Context, oldPath, newPath string) {
+	_, err := s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
+		moved := false
+		for i := range current {
+			if below, in := strings.CutPrefix(current[i].LocalPath, oldPath+"/"); in {
+				current[i].LocalPath, moved = newPath+"/"+below, true
+			}
+		}
+
+		return current, moved
+	})
 	if err != nil {
-		return fmt.Errorf("syncstore: preparing shortcut_roots insert: %w", err)
+		s.logger.Warn("could not record that shared folders moved with the folder they are in; the next scan finds them",
+			slog.String("old_path", oldPath), slog.String("path", newPath), slog.Any("error", err))
 	}
-	defer stmt.Close() //nolint:errcheck // statement handle release; the write itself is checked at Exec
-
-	for i := range records {
-		record := syncshortcut.NormalizeShortcutRootRecord(&records[i])
-		protectedPaths, marshalErr := json.Marshal(record.ProtectedPaths)
-		if marshalErr != nil {
-			return fmt.Errorf("syncstore: encoding protected paths for shortcut root %s: %w", record.BindingItemID, marshalErr)
-		}
-		identity, hasIdentity := shortcutRootIdentitySQL(record.LocalRootIdentity)
-		if _, err = stmt.ExecContext(ctx,
-			record.NamespaceID,
-			record.BindingItemID,
-			record.RelativeLocalPath,
-			record.LocalAlias,
-			record.RemoteDriveID.String(),
-			record.RemoteItemID,
-			boolInt(record.RemoteIsFolder),
-			string(record.State),
-			string(protectedPaths),
-			record.BlockedDetail,
-			identity.Device,
-			identity.Inode,
-			identity.BirthTime,
-			boolInt(hasIdentity),
-		); err != nil {
-			return fmt.Errorf("syncstore: inserting shortcut root %s: %w", record.BindingItemID, err)
-		}
-	}
-	return nil
-}
-
-type shortcutRootScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanShortcutRootRecord(row shortcutRootScanner) (syncshortcut.ShortcutRootRecord, error) {
-	var (
-		remoteIsFolder       int
-		protectedPathsJSON   string
-		localRootDevice      uint64
-		localRootInode       uint64
-		localRootBirthTime   int64
-		localRootHasIdentity int
-		state                string
-		record               syncshortcut.ShortcutRootRecord
-	)
-	if err := row.Scan(
-		&record.NamespaceID,
-		&record.BindingItemID,
-		&record.RelativeLocalPath,
-		&record.LocalAlias,
-		&record.RemoteDriveID,
-		&record.RemoteItemID,
-		&remoteIsFolder,
-		&state,
-		&protectedPathsJSON,
-		&record.BlockedDetail,
-		&localRootDevice,
-		&localRootInode,
-		&localRootBirthTime,
-		&localRootHasIdentity,
-	); err != nil {
-		return syncshortcut.ShortcutRootRecord{}, fmt.Errorf("syncstore: scanning shortcut_roots row: %w", err)
-	}
-	if err := json.Unmarshal([]byte(protectedPathsJSON), &record.ProtectedPaths); err != nil {
-		return syncshortcut.ShortcutRootRecord{}, fmt.Errorf(
-			"syncstore: decoding shortcut root protected paths for %s: %w", record.BindingItemID, err)
-	}
-	record.RemoteIsFolder = remoteIsFolder != 0
-	record.State = syncshortcut.ShortcutRootState(state)
-	if localRootHasIdentity != 0 {
-		record.LocalRootIdentity = &synctree.FileIdentity{
-			Device:    localRootDevice,
-			Inode:     localRootInode,
-			BirthTime: localRootBirthTime,
-		}
-	}
-	return syncshortcut.NormalizeShortcutRootRecord(&record), nil
-}
-
-func shortcutRootIdentitySQL(identity *synctree.FileIdentity) (synctree.FileIdentity, bool) {
-	if identity == nil {
-		return synctree.FileIdentity{}, false
-	}
-	return *identity, true
 }

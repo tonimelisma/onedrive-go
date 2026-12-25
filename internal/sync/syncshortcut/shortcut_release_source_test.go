@@ -31,8 +31,8 @@ type treeRemovalCall struct {
 // called only where everything removed was found disposable all the way down
 // first, from the junk removal of the
 // ordinary folder delete. A removed shared folder's release goes through the
-// executor's local delete, and the parent removes its alias root only as an
-// empty directory.
+// executor's local delete, and the parent removes its folder only as an empty
+// directory.
 func TestProductCode_RemovesATreeOnlyByTheVerifiedLocalDelete(t *testing.T) {
 	t.Parallel()
 

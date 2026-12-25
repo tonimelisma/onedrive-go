@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -148,6 +149,70 @@ func TestE2E_Shortcut_MoveReusesChildMountState(t *testing.T) {
 	assert.Contains(t, child.Folder, filepath.FromSlash(movedRelativePath))
 }
 
+// The one live test in which the sync itself moves the shortcut: the user moves
+// the shared folder's folder into another one here. Then a folder is deleted on
+// OneDrive, for which the client looks every shortcut up, and must find this one.
+//
+// Validates: R-2.4.26
+func TestE2E_Shortcut_FolderMovedHereTakesTheShortcutAlong(t *testing.T) {
+	registerLogDump(t)
+
+	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
+	syncDir := t.TempDir()
+	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	drive, err := openOwnDrive(fixture.ParentDrive)
+	require.NoError(t, err)
+
+	first, _ := syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
+
+	// The fixture's cleanup takes the shortcut out of a folder of this name and
+	// removes the folder.
+	container := newShortcutFolderName()
+	movedPath := path.Join(container, fixture.ShortcutName)
+	deletedLater := fmt.Sprintf("e2e-deleted-later-%d", time.Now().UnixNano())
+	require.NoError(t, os.Mkdir(filepath.Join(syncDir, container), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(syncDir, deletedLater), 0o700))
+	t.Cleanup(func() {
+		runCLIBestEffort(t, cfgPath, env, fixture.ParentDrive, "rm", "/"+deletedLater)
+	})
+	require.NoError(t, os.Rename(filepath.Join(syncDir, fixture.ShortcutName), filepath.Join(syncDir, filepath.FromSlash(movedPath))))
+	runSyncThroughTransientFailuresForDrive(t, cfgPath, env, fixture.ParentDrive)
+
+	// requireShortcutThere: the client has it active there, and so has OneDrive.
+	requireShortcutThere := func(when string) {
+		t.Helper()
+		record := requireShortcutChildAtPath(t, env, fixture, movedPath)
+		require.Equal(t, syncshortcut.ShortcutRootStateActive, record.State, when)
+		require.Equal(t, first.MountID, record.MountID, "the shared folder's mount ID "+when)
+		require.FileExists(t, filepath.Join(syncDir, filepath.FromSlash(movedPath), filepath.FromSlash(fixture.SentinelPath)))
+		require.Eventually(t, func() bool {
+			paths, listErr := drive.shortcutPaths(t.Context())
+			return listErr == nil && slices.Contains(paths, movedPath)
+		}, pollTimeout, shortcutLookPause, "OneDrive has the shortcut in the folder "+when)
+	}
+	requireShortcutThere("after the move here")
+
+	// What the client takes from this answer is safe either way; the log keeps
+	// it as evidence (graph-api-quirks.md).
+	keeper := &shortcutKeeper{
+		target: shortcutTarget{driveID: fixture.SharedItem.RemoteDriveID, itemID: fixture.SharedItem.RemoteItemID},
+	}
+	items, err := drive.everything(t.Context())
+	require.NoError(t, err)
+	shortcut := keeper.pick(items)
+	require.NotNil(t, shortcut)
+	status, err := drive.itemStatus(t.Context(), shortcut.ID)
+	t.Logf("OneDrive answers a request for a shortcut by its item ID with HTTP %d (error %t)", status, err != nil)
+
+	runCLIWithConfigForDrive(t, cfgPath, env, fixture.ParentDrive, "rm", "/"+deletedLater)
+	requireSyncEventuallyConvergesForDrive(t, cfgPath, env, fixture.ParentDrive, remoteScopeTransitionTimeout,
+		"the folder deleted on OneDrive goes here", func(result syncAttemptResult) bool {
+			_, statErr := os.Lstat(filepath.Join(syncDir, deletedLater))
+			return result.Err == nil && os.IsNotExist(statErr)
+		})
+	requireShortcutThere("after another folder was deleted")
+}
+
 // Validates: R-2.8.1
 func TestE2E_Shortcut_WritableUploadSyncsToSharedTarget(t *testing.T) {
 	registerLogDump(t)
@@ -227,12 +292,12 @@ func TestE2E_Shortcut_LocalRootCollisionSkipsChildButParentCompletes(t *testing.
 	out, stderr, err := runCLICore(t, cfgPath, env, fixture.ParentDrive, "sync", "--upload-only")
 	require.Error(t, err)
 	assert.Contains(t, out, "(upload only)")
-	assert.Contains(t, stderr, string(syncshortcut.ShortcutRootStateBlockedPath))
+	assert.Contains(t, stderr, string(syncshortcut.ShortcutRootStateWaiting))
 	assert.Equal(t, 1, strings.Count(out, "Uploaded "), "exactly one upload should succeed")
 
 	record := requireShortcutChildAtPath(t, env, fixture, fixture.ShortcutName)
-	assert.Equal(t, syncshortcut.ShortcutRootStateBlockedPath, record.State)
-	assert.Equal(t, string(syncshortcut.ShortcutRootStateBlockedPath), record.StateReason)
+	assert.Equal(t, syncshortcut.ShortcutRootStateWaiting, record.State)
+	assert.Equal(t, string(syncshortcut.ShortcutRootStateWaiting), record.StateReason)
 	waitForRemoteReadContains(t, cfgPath, env, fixture.ParentDrive, parentName, pollTimeout, "stat", parentRemotePath)
 }
 

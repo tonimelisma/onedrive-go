@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // storeInspector is a read-only sync-state boundary for CLI status and other
@@ -431,18 +430,6 @@ func (i *storeInspector) readDriveConditionsTx(ctx context.Context, runner sqlTx
 	}
 
 	return conditions, nil
-}
-
-func (i *storeInspector) ReadShortcutRootStatusSnapshot(
-	ctx context.Context,
-	namespaceID string,
-	parentSyncRoot string,
-) ([]syncshortcut.ShortcutRootStatusView, error) {
-	records, err := queryShortcutRootRecords(ctx, i.db, "read shortcut root status rows", "iterate shortcut root status rows")
-	if err != nil {
-		return nil, err
-	}
-	return syncshortcut.ShortcutRootStatusViewsFromRecords(records, namespaceID, parentSyncRoot), nil
 }
 
 func readCount(ctx context.Context, runner sqlTxRunner, query string) (int, error) {

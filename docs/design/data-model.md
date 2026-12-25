@@ -26,7 +26,9 @@ The target schema is intentionally narrow. It stores only:
 - exact delayed work
 - shared blocker timing
 
-It does not store a durable executable plan or a mixed failure ledger.
+It does not store a durable executable plan or a mixed failure ledger. Nor does it store
+where the user has put their shared folders, which nothing could rebuild: that is a file
+of its own beside it ([sync-shortcut.md](sync-shortcut.md), Where that is kept).
 
 ## Intentional Omissions
 

@@ -14,7 +14,7 @@ import (
 // whether a local scan may be trusted at all, before any snapshot is produced.
 //
 // Every engine has an expected identity. A shortcut child engine gets it from
-// its parent, which owns the alias folder. A primary engine gets it from its
+// its parent, which knows where the folder is. A primary engine gets it from its
 // own store: the fingerprint recorded with the first committed local
 // snapshot. Without that, an unmounted disk, a wiped tmpfs, or a symlinked
 // root re-pointed at an empty folder scans successfully with zero entries,

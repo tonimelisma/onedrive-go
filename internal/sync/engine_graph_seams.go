@@ -49,7 +49,7 @@ type SocketIOEndpointFetcher interface {
 	SocketIOEndpoint(ctx context.Context, driveID driveid.ID) (*graph.SocketIOEndpoint, error)
 }
 
-// ItemClient is the item calls of the engine's shortcut-alias mutations
+// ItemClient is the item calls of the engine's placement of shared folders
 // (MoveItem, DeleteItem), of the executor (syncexec.ItemClient) and of the
 // remote observers' parent enrichment (syncobserve.ItemReader).
 type ItemClient interface {

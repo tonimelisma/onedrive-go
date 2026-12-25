@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -45,7 +46,7 @@ func newTestHousekeeper(
 	return &housekeeper{
 		syncTree:      syncfixture.MustOpenSyncTree(t, syncRoot),
 		contentFilter: filter,
-		roots:         newProtectedRootSet(store, namespaceID),
+		roots:         newProtectedRootSet(store, namespaceID, syncRoot, nil),
 		logger:        logger,
 		now:           time.Now,
 	}
@@ -79,17 +80,11 @@ func TestPostSyncHousekeeping_SkipsProtectedShortcutRoots(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(childRoot, testOwnedPartialName("shortcut-sentinel.txt")), []byte("child"), 0o600))
 
 	store := syncstoretest.NewTestStore(t)
-	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "shortcut-binding",
-		RelativeLocalPath: "Shared Project",
-		LocalAlias:        "Shared Project",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Shared Project"},
-	}}))
+	identity, err := syncfixture.MustOpenSyncTree(t, syncRoot).FolderIdentity("Shared Project")
+	require.NoError(t, err)
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
+		sharedFolderAt("shortcut-binding", "Shared Project", &identity),
+	}))
 	newTestHousekeeper(t, syncRoot, syncdomain.ContentFilterConfig{}, store, syncfixture.TestLogger(t)).afterSync(t.Context(), false)
 
 	assert.NoFileExists(t, filepath.Join(syncRoot, testOwnedPartialName("root.txt")))
@@ -125,6 +120,8 @@ func TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock(t *testing.T) {
 		in.ShortcutNamespaceID = syncfixture.ShortcutNamespaceTestID
 	})
 	ack := eng.ShortcutChildAckHandle()
+	seedRemovedSharedFolders(t, eng.Engine, syncRoot)
+	record := sharedFolderRecord(t, eng, "binding-1")
 
 	const rounds = 10
 	acked := make(chan error, 1)
@@ -139,7 +136,7 @@ func TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock(t *testing.T) {
 				return
 			case <-refreshed:
 				_, err := ack.AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
-					Ref: syncshortcut.NewShortcutChildAckRefForTest("binding-1"),
+					Ref: syncshortcut.NewShortcutChildAckRefForTest(&record),
 				})
 				acked <- err
 			}
@@ -190,32 +187,24 @@ func (h signalingHandler) WithGroup(string) slog.Handler { return h }
 func seedRemovedSharedFolders(t *testing.T, eng *Engine, syncRoot string) {
 	t.Helper()
 
-	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "Shared", "Docs"), 0o700))
-	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "Shared", "Notes"), 0o700))
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
-		{
-			NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-			BindingItemID:     "binding-1",
-			RelativeLocalPath: "Shared/Docs",
-			LocalAlias:        "Docs",
-			RemoteDriveID:     driveid.New("drive-1"),
-			RemoteItemID:      "target-1",
-			RemoteIsFolder:    true,
-			State:             syncshortcut.ShortcutRootStateRemovedFinalDrain,
-			ProtectedPaths:    []string{"Shared/Docs"},
-		},
-		{
-			NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-			BindingItemID:     "binding-2",
-			RelativeLocalPath: "Shared/Notes",
-			LocalAlias:        "Notes",
-			RemoteDriveID:     driveid.New("drive-1"),
-			RemoteItemID:      "target-2",
-			RemoteIsFolder:    true,
-			State:             syncshortcut.ShortcutRootStateRemovedReleasePending,
-			ProtectedPaths:    []string{"Shared/Notes"},
-		},
-	}))
+	records := make([]syncshortcut.ShortcutRootRecord, 0, 2)
+	for _, seed := range []struct {
+		binding, name string
+		state         syncshortcut.ShortcutRootState
+	}{
+		{"binding-1", "Docs", syncshortcut.ShortcutRootStateRemovedFinalDrain},
+		{"binding-2", "Notes", syncshortcut.ShortcutRootStateRemovedReleasePending},
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, seed.name), 0o700))
+		identity, err := eng.syncTree.FolderIdentity(seed.name)
+		require.NoError(t, err)
+		record := sharedFolderAt(seed.binding, seed.name, &identity)
+		record.State = seed.state
+		records = append(records, record)
+	}
+	// New ones each round: no state goes back from the last clean-up.
+	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), nil))
+	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), records))
 }
 
 // Validates: R-2.4.10
@@ -273,6 +262,7 @@ func closedTestStore(t *testing.T) *syncstore.SyncStore {
 	store, err := syncstore.OpenSyncStoreForTest(synctest.TestContext(t), dbPath, synctest.TestLogger(t), false, nil, syncstore.Hooks{})
 	require.NoError(t, err)
 	require.NoError(t, store.Close(t.Context()))
+	require.NoError(t, os.Mkdir(config.SharedFoldersPath(dbPath), 0o700))
 
 	return store
 }

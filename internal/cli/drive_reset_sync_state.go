@@ -24,7 +24,8 @@ func newDriveResetSyncStateCmd() *cobra.Command {
 		Long: `Delete and recreate the per-drive sync state database.
 
 This only resets durable sync state for the selected drive. It does not delete
-the drive config, token files, sync directory, local files, or remote files.
+the drive config, token files, sync directory, local files, or remote files, and
+keeps where the drive's shared folders are.
 
 Type RESET to confirm, or use --yes for non-interactive automation.`,
 		Annotations: map[string]string{skipConfigAnnotation: skipConfigValue},

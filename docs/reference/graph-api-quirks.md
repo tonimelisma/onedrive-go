@@ -1020,6 +1020,26 @@ Runtime policy:
   them, put them back, and fail with what a person has to do when one is missing
   (`e2e/shortcut_keeper_helpers_test.go`)
 
+#### What The Sync Takes For Granted About A Shortcut
+
+The shared-folder sync is tested against a fake OneDrive. The live tests with a
+shortcut (`e2e/sync_shortcut_full_e2e_test.go`) need the second test account and skip
+without it, so a row they ask says "not confirmed" until one has passed. This is what
+the fake answers, what shows that OneDrive does too, and what follows if it does not. The delete aside, which was observed, no case
+loses a file or gives a friend's file to anybody new: a seeded model ran with each.
+
+| The fake's answer | Evidence | If OneDrive answers otherwise |
+|---|---|---|
+| A shortcut can be renamed and moved to another folder, by a `PATCH` of its own item. | [Microsoft](https://support.microsoft.com/en-us/office/add-shortcuts-to-shared-folders-in-onedrive-d66b1347-99b7-4470-9360-ffc048d35a33) describes "Move to" and renaming on the web page. That a `PATCH` does the same is not confirmed; `TestE2E_Shortcut_FolderMovedHereTakesTheShortcutAlong` asks. | Refused: the shared folder goes on syncing where its folder is, and `status` says that OneDrive did not move the shortcut (`TestRunOnce_ASharedFolderWaitsWhileOneDriveRefusesToMoveItsShortcut`). |
+| It keeps its item ID when it moves. | True of ordinary items ([`delta`](https://learn.microsoft.com/en-us/graph/api/driveitem-delta) tells clients to track by ID). Not confirmed for a shortcut; `TestE2E_Shortcut_FolderMovedHereTakesTheShortcutAlong` asks. | It is a removed shortcut and a new one to the same folder (`TestRunOnce_AShortcutThatIsAnotherItemOnceItMovedLosesNothing`). |
+| A taken name is refused with a 409. | L-16, for ordinary items. | OneDrive's next report corrects the recorded name. |
+| A `PATCH` that answers 200 was carried out. | Probe 5, for ordinary items. | The item in the answer is compared with what was asked, but for the parent of one that is to go to the top, whose ID the client does not have there. When it is not where it was asked to go, `status` says that OneDrive did not move the shortcut (`TestRunOnce_AMoveOfAShortcutThatIsNotMadeIsSaid`). |
+| A delete by item ID removes the shortcut, not the shared folder. | Observed on April 25, 2026, above. | Deletes go to the recycle bin of the drive they are made in. No answer other than this one would be safe. |
+| A `GET` by item ID finds a shortcut. | Not confirmed. A listing needs `Prefer: Include-Feature=AddToOneDrive`, which this request does not send. `TestE2E_Shortcut_FolderMovedHereTakesTheShortcutAlong` logs the answer. | An answer without `remoteItem` is still a shortcut that is there (`TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive`). So a 404 counts only for a shortcut that is not in the listing of the folder it was last in either, and that listing sends the header (`TestRunOnce_AShortcutNoRequestByIDFindsStaysWhileItIsListed`). A listing that drops one twice takes its folder away here, after a last sync, until a later one has it. |
+| The change list tells of a deleted folder without what was in it. | A [Microsoft answer](https://learn.microsoft.com/en-us/answers/questions/1149944/what-will-be-the-graph-api-delta-response-for-the) says so of ordinary folders. | Both are taken: every shortcut is asked for when a folder is deleted (`TestRunOnce_AFolderDeletedOnOneDriveTakesTheSharedFolderInItAlong`). |
+| A share that was withdrawn answers 403 or 404, and what is here stays (`TestRunOnce_ASharedFolderThatIsSharedNoMoreKeepsWhatIsHere`). | Not confirmed. | An empty listing reads as the friend deleting everything: the delete-safety hold judges it, and unsynced files stay. |
+| An item ID differs between answers in nothing but the letter case of the drive ID at its front. | See DriveId Casing Inconsistency. The client reads that part in uppercase in every answer. | A shared folder's own item is taken for a folder in it, so its files are downloaded one folder deeper. |
+
 Shortcut target contents are a separate authority from the parent placeholder.
 The parent drive delta/list response exposes the shortcut item and its
 [`remoteItem`](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/resources/remoteitem?view=odsp-graph-online)

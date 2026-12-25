@@ -55,7 +55,7 @@ const quiescenceLogInterval = 30 * time.Second
 // A timer callback that panics ends the watch with an error wrapping
 // panicguard.ErrPanic (beginRun).
 func (e *Engine) RunWatch(ctx context.Context, mode syncdomain.SyncMode, opts WatchOptions) (err error) {
-	runCtx, end := e.beginRun(ctx)
+	runCtx, end := e.beginRun(ctx, mode)
 	start := e.nowFunc()
 	defer func() {
 		err = end(err)
@@ -444,7 +444,7 @@ func (rt *watchRuntime) buildWatchLocalObserver(
 		Logger:           logger,
 		HashCache:        hashCache,
 		ContentFilter:    rt.cfg.contentFilter,
-		ProtectedRoots:   rt.roots.current(),
+		ProtectedRoots:   rt.roots.current,
 		ObservationRules: rt.cfg.localRules,
 		ProtectedRootEvents: func(event syncshortcut.ProtectedRootEvent) {
 			select {

@@ -83,7 +83,7 @@ TOML configuration with flat global settings and per-drive sections. Drive secti
 | `buildResolvedDrive` owns defaulting and per-drive override materialization for sync callers. | `TestBuildResolvedDrive_GlobalDefaults`, `TestBuildResolvedDrive_NoPerDriveOverridesBeyondDriveFields`, `TestBuildResolvedDrive_TimedPauseExpired` |
 | Standalone shared-folder drives always preserve the canonical remote root item even when the backing drive ID comes from the catalog. | `TestBuildResolvedDrive_SharedCanonicalSetsRootItem`, `TestBuildResolvedDrive_SharedCatalogDrivePreservesRootItem` |
 | Mount-root delta capability is resolved in config from the type of the account a shared drive is reached through before sync engine construction. | `TestBuildResolvedDrive_SharedBusinessOwnerDisablesFolderDelta`, `TestBuildResolvedDrive_SharedUnknownOwnerDefaultsFolderDeltaCapable`, `TestStandaloneMountSelectionFromResolvedDrives_PreservesMountBoundaryFields` |
-| Managed shortcut children keep stable child mount IDs and retained state DB paths without becoming synthetic configured drives. Parent-owned alias lifecycle state lives in the parent sync store, while multisync owns child-artifact purge using config path/catalog primitives only. | `TestMountStatePath_UsesManagedMountPrefix`, `TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts`, `TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID`, `internal/multisync/shortcut_child_work_test.go`, `internal/sync/shortcut_root_state_test.go` |
+| Managed shortcut children keep stable child mount IDs and retained state DB paths without becoming synthetic configured drives. The lifecycle state of a shared folder lives in the parent's record beside its sync store, while multisync owns child-artifact purge using config path/catalog primitives only. | `TestMountStatePath_UsesManagedMountPrefix`, `TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts`, `TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID`, `internal/multisync/shortcut_child_work_test.go`, `internal/sync/shortcut_root_state_test.go` |
 | Token-owner resolution stays config-owned for shared and business-derived drives. | `TestTokenAccount_OfEveryDriveKind` |
 | Control-socket path derivation keeps the socket under the data dir when possible, falls back to a stable hashed runtime dir when necessary, and fails explicitly when neither path can satisfy the Unix socket length budget. | `TestControlSocketPath_UsesDataDirWhenShortEnough`, `TestControlSocketPath_UsesShortRuntimePathWhenDataDirIsTooLong`, `TestControlSocketPath_ReturnsErrorWhenFallbackStillExceedsLimit` |
 | Child mount state DB path derivation is stable, collision-resistant, and bounded by common basename limits. | `TestMountStatePath_UsesManagedMountPrefix`, `TestMountStatePath_EncodesManagedMountIDWithoutCollisions`, `TestMountStatePath_LongIDUsesBoundedFilename` |
@@ -467,13 +467,15 @@ learning of a new one up to a day late breaks nothing.
 Config owns the state DB file family, `StateDBFamily` (the `-wal`, `-shm` and
 `-journal` sidecars, then the database), beside
 `DriveStatePath`/`DriveStatePathForDataDir` and `MountStatePathForDataDir`;
-`internal/sync`, `internal/multisync` and the CLI delete stores by it.
+`internal/sync`, `internal/multisync` and the CLI delete stores by it. The record of
+a drive's shared folders (`SharedFoldersPath`) is beside the database and not of its
+family, so a reset or a rebuild keeps it and only a purge deletes it.
 `DiscoverAccountStateDBs` returns the stores of one account: those whose file
 name has the account's ID as its whole second field. An account ID holds no
 `_`, so a SharePoint site or library that reads like an ID is never taken for
 one (`TestStateDBAccountID`). It finds a store by any file of its family and
 returns it once, by its database path, whether or not the database file is
-there, so a log or journal that outlived its database is retained state
+there, so a record of shared folders, a log or a journal that outlived its database is retained state
 `logout --purge` deletes (`TestLogoutPurge_RemovesALoneSidecarOfTheAccount`).
 
 ### Catalog JSON Policy
@@ -530,11 +532,11 @@ punctuation characters.
 
 Automatic child mount IDs are stable across placeholder rename or move because
 they are derived from `(NamespaceID, BindingItemID)`, not from the local
-projection path or the content-root identity. A shortcut can therefore move
+path or the content-root identity. A shortcut can therefore move
 inside the parent namespace without losing its retained child mount state DB.
-Parent engines own the authoritative parent protected-path state in
-`shortcut_roots`; config only derives the child state DB path from the stable
-mount ID.
+Parent engines own the record of where the shared folders are
+([sync-shortcut.md](sync-shortcut.md)); config only derives its path and the child state
+DB path.
 
 When multisync releases a managed shortcut child, config provides only the
 stable state path, wired once into multisync's child artifact cleanup

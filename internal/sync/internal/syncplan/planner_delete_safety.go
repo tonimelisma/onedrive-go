@@ -2,6 +2,7 @@ package syncplan
 
 import (
 	"path"
+	"slices"
 	"sort"
 
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -67,17 +68,49 @@ type DeleteSafetyInput struct {
 	// (mount_boundaries). A delete toward OneDrive of one whose folder is not
 	// in LocalRows, or of anything below it, is held whatever the count.
 	MountBoundaries []string
+	// Shortcuts are the shortcuts whose shared folder's folder the user deleted,
+	// each a delete toward OneDrive of one item, and SharedFolders how many shared
+	// folders had a folder here. Another part of the engine removes them, but the
+	// folder that was deleted here is one more item of this side.
+	Shortcuts     []syncdomain.HeldDelete
+	SharedFolders int
 }
 
 // ApplyDeleteSafetyHold removes held deletes, and every action that depends
-// on one, from plan, rebuilding dependencies when anything was held. It is
+// on one, from plan, rebuilding dependencies when anything was held. The held
+// ones of input.Shortcuts are among the plan's held deletes. It is
 // deterministic and performs no I/O.
 func ApplyDeleteSafetyHold(plan *syncdomain.ActionPlan, input *DeleteSafetyInput) error {
+	if len(input.Shortcuts) == 0 {
+		return holdDeletes(plan, input)
+	}
+	// Judged as actions of the plan, so a folder waits with the shortcut in it.
+	shortcuts := make(map[string]bool, len(input.Shortcuts))
+	for i := range input.Shortcuts {
+		gone := &input.Shortcuts[i]
+		shortcuts[gone.ItemID] = true
+		plan.Actions = append(plan.Actions, syncdomain.Action{
+			Type: syncdomain.ActionRemoteDelete, Path: gone.Path, ItemID: gone.ItemID,
+			View: &syncdomain.PathView{Path: gone.Path, Remote: &syncdomain.RemoteState{ItemID: gone.ItemID, ItemType: gone.ItemType}},
+		})
+	}
+	if err := holdDeletes(plan, input); err != nil {
+		return err
+	}
+	plan.Actions = slices.DeleteFunc(plan.Actions, func(action syncdomain.Action) bool {
+		return action.Type == syncdomain.ActionRemoteDelete && shortcuts[action.ItemID]
+	})
+	plan.Deps = buildDependencies(plan.Actions)
+
+	return detectDependencyCycle(plan.Deps)
+}
+
+func holdDeletes(plan *syncdomain.ActionPlan, input *DeleteSafetyInput) error {
 	if len(plan.Actions) == 0 {
 		return nil
 	}
 
-	baselineItems := countBaselineItems(input.Baseline)
+	baselineItems := countBaselineItems(input.Baseline) + input.SharedFolders
 	if baselineItems == 0 {
 		return nil
 	}
@@ -89,7 +122,7 @@ func ApplyDeleteSafetyHold(plan *syncdomain.ActionPlan, input *DeleteSafetyInput
 	reasons := map[syncdomain.ActionType]syncdomain.DeleteSafetyReason{}
 	if reason, held := deleteSafetyVerdict(
 		plan.Actions, approved, syncdomain.ActionRemoteDelete, baselineItems,
-		input.RecentDeletes[syncdomain.DeleteSafetySideRemote], localSideIsEmpty(input.LocalRows),
+		input.RecentDeletes[syncdomain.DeleteSafetySideRemote], localSideIsEmpty(input.LocalRows) && len(input.Shortcuts) == input.SharedFolders,
 	); held {
 		reasons[syncdomain.ActionRemoteDelete] = reason
 	}

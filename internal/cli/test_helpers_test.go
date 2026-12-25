@@ -27,8 +27,8 @@ func writeTestResponsef(t *testing.T, w io.Writer, format string, args ...any) {
 
 func testStandaloneMountIdentity(cid driveid.CanonicalID) multisync.MountIdentity {
 	return multisync.MountIdentity{
-		MountID:        cid.String(),
-		ProjectionKind: multisync.MountProjectionStandalone,
-		CanonicalID:    cid,
+		MountID:     cid.String(),
+		Kind:        multisync.MountKindStandalone,
+		CanonicalID: cid,
 	}
 }

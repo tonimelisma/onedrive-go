@@ -217,6 +217,14 @@ func (d *ownDrive) rootID(ctx context.Context) (string, error) {
 	return root.ID, nil
 }
 
+// itemStatus is what OneDrive answers for an item asked for by its ID, as the
+// client asks: without the header that makes a listing show shortcuts.
+func (d *ownDrive) itemStatus(ctx context.Context, itemID string) (int, error) {
+	status, _, err := d.send(ctx, http.MethodGet, d.baseURL+"/me/drive/"+itemRoute(itemID), "", nil)
+
+	return status, err
+}
+
 func (d *ownDrive) list(ctx context.Context, route, prefer string) ([]ownDriveItem, error) {
 	var items []ownDriveItem
 	next := d.baseURL + "/me/drive/" + route
@@ -334,7 +342,9 @@ func (d *ownDrive) send(ctx context.Context, method, target, prefer string, body
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", "onedrive-go/e2e")
-	req.Header.Set("Prefer", prefer)
+	if prefer != "" {
+		req.Header.Set("Prefer", prefer)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

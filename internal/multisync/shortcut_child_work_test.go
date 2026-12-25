@@ -12,6 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 func testParentProcessRoot() string {
@@ -43,6 +44,8 @@ func testChildRecord(t *testing.T, parentID mountID, bindingID, relativePath str
 			LocalRoot:     filepath.Join(testParentProcessRoot(), filepath.FromSlash(relativePath)),
 			RemoteDriveID: "remote-drive",
 			RemoteItemID:  "remote-root",
+
+			LocalRootIdentity: &synctree.RootIdentity{Device: 1, Inode: 1},
 		},
 		Mode:   syncshortcut.ShortcutChildRunModeNormal,
 		AckRef: testShortcutChildAckRef(t, bindingID),
@@ -188,7 +191,7 @@ func TestParentChildWorkSnapshotCache_ClonesSnapshot(t *testing.T) {
 	parent := testParentMountSpec()
 	orch := NewOrchestrator(&OrchestratorConfig{Logger: slog.New(slog.DiscardHandler)})
 	cache := newParentChildWorkSnapshots()
-	identity := &syncshortcut.ShortcutRootIdentity{Device: 1, Inode: 2}
+	identity := &synctree.RootIdentity{Device: 1, Inode: 2}
 	child := testChildRecord(t, parent.id(), "binding-1", "Shortcuts/Docs")
 	child.Engine.LocalRootIdentity = identity
 	publication := processSnapshot(parent.id().String(), child)

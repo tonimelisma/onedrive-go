@@ -71,7 +71,7 @@ type RemoteObserver struct {
 	logger              *slog.Logger
 	driveID             driveid.ID
 	shortcutNamespaceID string
-	protectedRoots      []syncshortcut.ProtectedRoot
+	protectedRoots      func() []syncshortcut.ProtectedRoot
 	clock               syncdomain.SyncClock
 
 	// mu protects deltaToken for concurrent reads via CurrentDeltaToken().
@@ -128,7 +128,7 @@ type RemoteObserverInputs struct {
 	// ShortcutNamespaceID and ProtectedRoots are the shortcut topology the
 	// observer reports bindings against.
 	ShortcutNamespaceID string
-	ProtectedRoots      []syncshortcut.ProtectedRoot
+	ProtectedRoots      func() []syncshortcut.ProtectedRoot
 	// DeltaExpiredRecovery is the engine's full refresh, which Watch needs for
 	// a 410 (see recoverExpiredDelta).
 	DeltaExpiredRecovery DeltaExpiredRecovery
@@ -145,7 +145,7 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 	if clock == nil {
 		clock = syncdomain.RealClock{}
 	}
-	roots := append([]syncshortcut.ProtectedRoot(nil), in.ProtectedRoots...)
+	roots := protectedRootsOrNone(in.ProtectedRoots)
 	obs := &RemoteObserver{
 		fetcher:             in.Fetcher,
 		logger:              in.Logger,
@@ -159,7 +159,7 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 	}
 	obs.Converter = NewPrimaryConverter(in.Baseline, in.DriveID, in.Logger, in.Items)
 	obs.Converter.RemotePathByID = in.RemotePathLookup
-	obs.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(roots)
+	obs.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(roots())
 
 	return obs
 }
@@ -219,7 +219,7 @@ func (o *RemoteObserver) fullDelta(
 	if o.Converter != nil {
 		o.Converter.resetIncompleteObservation()
 		o.Converter.ShortcutTopology = &topology
-		o.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(o.protectedRoots)
+		o.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(o.protectedRoots())
 		defer func() {
 			o.Converter.ShortcutTopology = nil
 		}()

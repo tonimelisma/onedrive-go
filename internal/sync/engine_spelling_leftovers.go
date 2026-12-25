@@ -77,10 +77,8 @@ func findSpellingRenameLeftovers(
 ) []spellingRenameLeftover {
 	contentFilter := syncdomain.NewContentFilter(filter)
 	protected := make(map[string]struct{}, len(protectedRoots))
-	for i := range protectedRoots {
-		if protectedRoots[i].Path != "" {
-			protected[protectedRoots[i].Path] = struct{}{}
-		}
+	for _, reserved := range syncshortcut.ProtectedRootPaths(protectedRoots) {
+		protected[reserved] = struct{}{}
 	}
 
 	var leftovers []spellingRenameLeftover

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path"
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
@@ -28,27 +27,23 @@ type ShortcutTopologyBatch struct {
 	Unavailable []ShortcutBindingUnavailable
 }
 
+// ShortcutBindingUpsert is a shortcut as OneDrive has it.
 type ShortcutBindingUpsert struct {
-	BindingItemID     string
-	RelativeLocalPath string
-	LocalAlias        string
-	RemoteDriveID     string
-	RemoteItemID      string
-	RemoteIsFolder    bool
+	BindingItemID  string
+	Online         Place
+	RemoteDriveID  string
+	RemoteItemID   string
+	RemoteIsFolder bool
 }
 
 type ShortcutBindingDelete struct {
 	BindingItemID string
 }
 
+// ShortcutBindingUnavailable is a shortcut whose target cannot be used, and why.
 type ShortcutBindingUnavailable struct {
-	BindingItemID     string
-	RelativeLocalPath string
-	LocalAlias        string
-	RemoteDriveID     string
-	RemoteItemID      string
-	RemoteIsFolder    bool
-	Reason            string
+	ShortcutBindingUpsert
+	Reason string
 }
 
 type ShortcutChildWorkSink func(context.Context, ShortcutChildWorkSnapshot) error
@@ -79,11 +74,15 @@ type ShortcutChildRunCommand struct {
 }
 
 type ShortcutChildEngineSpec struct {
-	LocalRoot         string
-	RemoteDriveID     string
-	RemoteItemID      string
-	LocalRootIdentity *ShortcutRootIdentity
-	ContentFilter     syncdomain.ContentFilterConfig
+	LocalRoot     string
+	RemoteDriveID string
+	RemoteItemID  string
+	// LocalRootIdentity is the folder the parent issues for LocalRoot.
+	LocalRootIdentity *synctree.RootIdentity
+	// OtherFolders is the folders of the parent's other shared folders, which this
+	// engine leaves alone where it meets one.
+	OtherFolders  []synctree.RootIdentity
+	ContentFilter syncdomain.ContentFilterConfig
 }
 
 func ValidateShortcutChildRunCommand(command *ShortcutChildRunCommand) (string, error) {
@@ -119,15 +118,8 @@ func ShortcutChildEngineSpecsEqual(a *ShortcutChildEngineSpec, b *ShortcutChildE
 		a.RemoteDriveID == b.RemoteDriveID &&
 		a.RemoteItemID == b.RemoteItemID &&
 		syncdomain.ContentFilterConfigsEqual(a.ContentFilter, b.ContentFilter) &&
-		shortcutRootIdentityPointersEqual(a.LocalRootIdentity, b.LocalRootIdentity)
-}
-
-func CloneShortcutRootIdentity(identity *ShortcutRootIdentity) *ShortcutRootIdentity {
-	if identity == nil {
-		return nil
-	}
-	cloned := *identity
-	return &cloned
+		folderIdentitiesEqual(a.LocalRootIdentity, b.LocalRootIdentity) &&
+		slices.Equal(a.OtherFolders, b.OtherFolders)
 }
 
 type ShortcutChildCleanupCommand struct {
@@ -184,64 +176,23 @@ func (h ShortcutChildAckHandle) AcknowledgeChildArtifactsPurged(
 
 // ShortcutChildAckRef is the parent-issued opaque token for child completion
 // acknowledgements. Multisync may carry and compare the token, but only sync
-// can read the binding identity behind it.
+// can read which shared folder is behind it.
 type ShortcutChildAckRef struct {
-	bindingItemID string
+	recordID string
 }
 
-func newShortcutChildAckRef(bindingItemID string) ShortcutChildAckRef {
-	return ShortcutChildAckRef{bindingItemID: bindingItemID}
+func newShortcutChildAckRef(recordID string) ShortcutChildAckRef {
+	return ShortcutChildAckRef{recordID: recordID}
 }
 
 func (r ShortcutChildAckRef) IsZero() bool {
-	return r.bindingItemID == ""
+	return r.recordID == ""
 }
 
 // Matches reports whether record is the shortcut root this acknowledgement
 // names.
 func (r ShortcutChildAckRef) Matches(record *ShortcutRootRecord) bool {
-	return record.BindingItemID == r.bindingItemID
-}
-
-// ShortcutRootIdentity is the parent-engine-issued local directory identity
-// token for a managed shortcut root. Control-plane code carries this value as
-// child engine input, but only sync opens the filesystem and decides whether it
-// still matches.
-type ShortcutRootIdentity struct {
-	Device uint64
-	Inode  uint64
-	// BirthTime is the directory's creation time in Unix nanoseconds; zero
-	// means unknown (synctree.FileIdentity).
-	BirthTime int64
-}
-
-func sameShortcutRootIdentity(a ShortcutRootIdentity, b ShortcutRootIdentity) bool {
-	return synctree.SameIdentity(
-		synctree.FileIdentity{Device: a.Device, Inode: a.Inode, BirthTime: a.BirthTime},
-		synctree.FileIdentity{Device: b.Device, Inode: b.Inode, BirthTime: b.BirthTime},
-	)
-}
-
-func shortcutRootIdentityFromFileIdentity(identity *synctree.FileIdentity) *ShortcutRootIdentity {
-	if identity == nil {
-		return nil
-	}
-	return &ShortcutRootIdentity{
-		Device:    identity.Device,
-		Inode:     identity.Inode,
-		BirthTime: identity.BirthTime,
-	}
-}
-
-func ShortcutRootIdentityToFileIdentity(identity *ShortcutRootIdentity) *synctree.FileIdentity {
-	if identity == nil {
-		return nil
-	}
-	return &synctree.FileIdentity{
-		Device:    identity.Device,
-		Inode:     identity.Inode,
-		BirthTime: identity.BirthTime,
-	}
+	return record.ID() == r.recordID
 }
 
 type ShortcutChildDrainAck struct {
@@ -308,6 +259,7 @@ func cloneShortcutChildRunCommands(commands []ShortcutChildRunCommand) []Shortcu
 			identity := *cloned[i].Engine.LocalRootIdentity
 			cloned[i].Engine.LocalRootIdentity = &identity
 		}
+		cloned[i].Engine.OtherFolders = slices.Clone(cloned[i].Engine.OtherFolders)
 		cloned[i].Engine.ContentFilter = syncdomain.CloneContentFilterConfig(cloned[i].Engine.ContentFilter)
 	}
 	return cloned
@@ -317,7 +269,8 @@ func shortcutChildRunCommandEqual(a *ShortcutChildRunCommand, b *ShortcutChildRu
 	if shortcutChildRunCommandComparableFor(a) != shortcutChildRunCommandComparableFor(b) {
 		return false
 	}
-	return shortcutRootIdentityPointersEqual(a.Engine.LocalRootIdentity, b.Engine.LocalRootIdentity) &&
+	return folderIdentitiesEqual(a.Engine.LocalRootIdentity, b.Engine.LocalRootIdentity) &&
+		slices.Equal(a.Engine.OtherFolders, b.Engine.OtherFolders) &&
 		syncdomain.ContentFilterConfigsEqual(a.Engine.ContentFilter, b.Engine.ContentFilter)
 }
 
@@ -343,15 +296,8 @@ func shortcutChildRunCommandComparableFor(command *ShortcutChildRunCommand) shor
 	}
 }
 
-func shortcutRootIdentityPointersEqual(a *ShortcutRootIdentity, b *ShortcutRootIdentity) bool {
-	switch {
-	case a == nil && b == nil:
-		return true
-	case a == nil || b == nil:
-		return false
-	default:
-		return sameShortcutRootIdentity(*a, *b)
-	}
+func folderIdentitiesEqual(a, b *synctree.RootIdentity) bool {
+	return a == b || a != nil && b != nil && *a == *b
 }
 
 func (b ShortcutTopologyBatch) hasFacts() bool {
@@ -366,22 +312,40 @@ func (b *ShortcutTopologyBatch) AppendUpsert(fact ShortcutBindingUpsert) {
 	if fact.BindingItemID == "" {
 		return
 	}
+	b.removeUnavailable(fact.BindingItemID)
+	b.removeDelete(fact.BindingItemID)
 	for i := range b.Upserts {
 		if b.Upserts[i].BindingItemID == fact.BindingItemID {
 			b.Upserts[i] = fact
 			return
 		}
 	}
-	b.removeUnavailable(fact.BindingItemID)
-	b.removeDelete(fact.BindingItemID)
 	b.Upserts = append(b.Upserts, fact)
 }
 
+// UpsertOf is what the batch says of a shortcut that is there.
+func (b *ShortcutTopologyBatch) UpsertOf(bindingItemID string) (ShortcutBindingUpsert, bool) {
+	i := slices.IndexFunc(b.Upserts, func(fact ShortcutBindingUpsert) bool { return fact.BindingItemID == bindingItemID })
+	if i < 0 {
+		return ShortcutBindingUpsert{}, false
+	}
+
+	return b.Upserts[i], true
+}
+
+// ConfirmDelete records that the shortcut is gone, whatever else was said of it.
+func (b *ShortcutTopologyBatch) ConfirmDelete(bindingItemID string) {
+	b.removeUpsert(bindingItemID)
+	b.AppendDelete(ShortcutBindingDelete{BindingItemID: bindingItemID})
+}
+
+// AppendDelete records that OneDrive told of the shortcut as deleted. A change list
+// can tell of an earlier delete last, so what it said before that stays until
+// OneDrive was asked (ConfirmDelete).
 func (b *ShortcutTopologyBatch) AppendDelete(fact ShortcutBindingDelete) {
 	if fact.BindingItemID == "" {
 		return
 	}
-	b.removeUpsert(fact.BindingItemID)
 	b.removeUnavailable(fact.BindingItemID)
 	if slices.ContainsFunc(b.Deletes, func(existing ShortcutBindingDelete) bool {
 		return existing.BindingItemID == fact.BindingItemID
@@ -424,21 +388,16 @@ func (b *ShortcutTopologyBatch) removeUnavailable(bindingItemID string) {
 	})
 }
 
+// ProtectedRootByBinding is each shortcut's shared folder: of several, the one it leads
+// to now.
 func ProtectedRootByBinding(protectedRoots []ProtectedRoot) map[string]ProtectedRoot {
 	byBinding := make(map[string]ProtectedRoot, len(protectedRoots))
 	for i := range protectedRoots {
 		protectedRoot := protectedRoots[i]
-		if protectedRoot.BindingID == "" {
+		if _, known := byBinding[protectedRoot.BindingID]; protectedRoot.BindingID == "" || known && !protectedRoot.StaysOnline {
 			continue
 		}
 		byBinding[protectedRoot.BindingID] = protectedRoot
 	}
 	return byBinding
-}
-
-func ProtectedRootPrimaryName(relPath string) string {
-	if relPath == "" {
-		return ""
-	}
-	return path.Base(relPath)
 }

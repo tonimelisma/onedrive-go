@@ -332,15 +332,13 @@ func TestSyncStore_LogsPlanChanges(t *testing.T) {
 			name: "shortcut roots",
 			act: func(ctx context.Context, store *SyncStore) error {
 				return store.ReplaceShortcutRootsForTest(ctx, []syncshortcut.ShortcutRootRecord{{
-					NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-					BindingItemID:     "binding",
-					RelativeLocalPath: "Shared",
-					LocalAlias:        "Shared",
-					RemoteDriveID:     driveid.New("drive-1"),
-					RemoteItemID:      "target",
-					RemoteIsFolder:    true,
-					State:             syncshortcut.ShortcutRootStateActive,
-					ProtectedPaths:    []string{"Shared"},
+					NamespaceID:    syncfixture.ShortcutNamespaceTestID,
+					BindingItemID:  "binding",
+					Online:         syncshortcut.Place{Name: "Shared"},
+					RemoteDriveID:  driveid.New("drive-1"),
+					RemoteItemID:   "target",
+					RemoteIsFolder: true,
+					State:          syncshortcut.ShortcutRootStateActive,
 				}})
 			},
 			want: []storeLogRecord{{message: "shortcut roots changed", attrs: map[string]string{

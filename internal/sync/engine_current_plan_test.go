@@ -169,9 +169,9 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	require.NoError(t, err)
 	require.False(t, fullReconcile, "filter config changes must not force full remote refresh")
 
-	pending, err := eng.flow.observeAndCommitCurrentState(ctx, bl, fullReconcile)
+	pending, _, err := eng.flow.observeAndCommitCurrentState(ctx, bl, fullReconcile)
 	require.NoError(t, err)
-	observation, err := eng.flow.loadCommittedCurrentObservation(ctx, pending)
+	observation, err := eng.flow.loadCommittedCurrentObservation(ctx, pending, nil)
 	require.NoError(t, err)
 
 	assert.True(t, localRowsContainPath(observation.snapshot.Local, "visible/local.txt"))
@@ -189,9 +189,9 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 
 	eng.contentFilter = syncdomain.ContentFilterConfig{}
 	refreshTestFlowInputs(eng)
-	pending, err = eng.flow.observeAndCommitCurrentState(ctx, bl, false)
+	pending, _, err = eng.flow.observeAndCommitCurrentState(ctx, bl, false)
 	require.NoError(t, err)
-	observation, err = eng.flow.loadCommittedCurrentObservation(ctx, pending)
+	observation, err = eng.flow.loadCommittedCurrentObservation(ctx, pending, nil)
 	require.NoError(t, err)
 
 	assert.True(t, localRowsContainPath(observation.snapshot.Local, "hidden/local.txt"))
@@ -452,7 +452,7 @@ func TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState(t *testing
 
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	observed, err := rt.loadCommittedCurrentObservation(ctx, nil)
+	observed, err := rt.loadCommittedCurrentObservation(ctx, nil, nil)
 	require.NoError(t, err)
 
 	build, err := rt.buildCurrentPlanStage(ctx, syncdomain.SyncBidirectional, RunOptions{}, observed)

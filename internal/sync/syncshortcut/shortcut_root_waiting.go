@@ -1,0 +1,124 @@
+package syncshortcut
+
+import "fmt"
+
+// What a shared folder waits for, as `status` tells the user. Nothing decides
+// by these sentences.
+const (
+	WaitsForOtherSharedFolder = "Another shared folder is still at its place."
+	WaitsForOwnItem           = "Something of this drive is still at its place; it leaves with the next sync."
+	WaitsForUnreadablePath    = "Its place here cannot be read."
+	WaitsForMakeFolder        = "Its folder here could not be made."
+	WaitsForMoveFolder        = "Its folder here could not be moved to where its shortcut is."
+	WaitsForMoveShortcut      = "OneDrive did not move its shortcut to where its folder is now."
+	WaitsForNameOnOneDrive    = "Something else on OneDrive has the name its shortcut should have; rename that one."
+	WaitsForRemoveShortcut    = "Its folder here was deleted, and OneDrive could not remove the shortcut yet."
+	WaitsForDeletes           = "Its folder here was deleted; the next sync removes the shortcut on OneDrive."
+	WaitsForConfirmation      = "Its folder here was deleted along with much else, so its shortcut on OneDrive stays " +
+		"until you run 'onedrive-go sync --confirm-deletes'."
+	WaitsForRemoveFolder   = "Its folder here could not be removed; move or delete what is in the way."
+	WaitsForUploads        = "Its folder here was deleted, and a download-only sync removes no shortcut on OneDrive."
+	WaitsForDownloads      = "It has no folder here yet, and an upload-only sync makes none."
+	WaitsForTwoWaySync     = "Its folder here stays as it is until a two-way sync uploads its last changes and removes it."
+	WaitsForFolderHere     = "The folder its shortcut is in is not here yet."
+	WaitsForLeftFolder     = "Its folder here is where this drive's settings keep sync out, so it stays; delete it if you do not need it."
+	WaitsForFolderOnline   = "The folder it is in here is not on OneDrive yet."
+	WaitsForNameOfShortcut = "A sync that was cut off left its shortcut on OneDrive under a temporary name; rename the shortcut there."
+)
+
+// WaitsForOccupant names what the user has to move away.
+func WaitsForOccupant(localPath string) string {
+	return fmt.Sprintf("Another file or folder is at %s; move or rename that one.", localPath)
+}
+
+// WaitsForExcluded says where the user's settings keep sync from looking.
+func WaitsForExcluded(localPath string) string {
+	return fmt.Sprintf("Its place is %s, which this drive's settings leave out of the sync.", localPath)
+}
+
+// WaitsForName says why OneDrive does not take the name the user gave the folder.
+func WaitsForName(localPath, refusal string) string {
+	return fmt.Sprintf("Its shortcut cannot follow its folder to %s: %s. Rename the folder.", localPath, refusal)
+}
+
+// WaitsForListing says that nothing can tell yet whose the folder at localPath is.
+func WaitsForListing(localPath string) string {
+	return fmt.Sprintf("What is in it on OneDrive could not be read, so nothing tells whether %s is its folder; "+
+		"the next sync tries again.", localPath)
+}
+
+// WaitsForFolderBack asks the user which folder here is the shared folder's, which was
+// at localPath in the sync folder as sync last knew it.
+func WaitsForFolderBack(localPath string) string {
+	return fmt.Sprintf("Its folder was at %s, and sync does not find it in this sync folder. Put it there, or an empty "+
+		"folder to have it downloaded again, or remove the shortcut in OneDrive. Move anything else that is there out "+
+		"of the sync folder first. Nothing of this drive syncs until then.", localPath)
+}
+
+// WaitsForClosedFolderBack is WaitsForFolderBack for a shared folder that OneDrive does
+// not open: nothing of it can be downloaded.
+func WaitsForClosedFolderBack(localPath string) string {
+	return fmt.Sprintf("Its folder was at %s, and sync does not find it in this sync folder. Put it there, or remove "+
+		"the shortcut in OneDrive. Nothing of this drive syncs until then.", localPath)
+}
+
+// WaitsForDuplicate says that another shortcut to the same shared folder syncs it, at
+// localPath.
+func WaitsForDuplicate(localPath string) string {
+	return fmt.Sprintf("Another shortcut to the same shared folder already syncs at %s; remove one of the two in OneDrive.", localPath)
+}
+
+// WaitsForContent says that the folder at localPath, at the shared folder's place,
+// holds extra, which is not the shared folder's. A sync would send that to the
+// people the folder is shared with. Under another name here the folder would be
+// uploaded as the user's own, so it has to go out of the sync folder.
+func WaitsForContent(localPath, extra string) string {
+	return fmt.Sprintf("%s here may be its folder, but %s is not in it on OneDrive, or differs there. Move %s out of the "+
+		"sync folder: the next sync makes the folder anew from OneDrive, and you can copy your changes into that.",
+		localPath, extra, localPath)
+}
+
+// FolderUnsure is why nobody can say where a shared folder's folder is.
+type FolderUnsure int
+
+const (
+	// FolderReplaced: another entry stands where it was, which is not known for it by
+	// what is in it.
+	FolderReplaced FolderUnsure = iota
+	// FolderOutOfReach: it is where the drive's sync does not look.
+	FolderOutOfReach
+	// FolderMaybeAt: a folder has its number, which another can have got, and
+	// this disk keeps no creation times.
+	FolderMaybeAt
+	// FolderPathUnread: it may be where the scan could not look.
+	FolderPathUnread
+	// FolderPathChanging: a folder changed while it was looked for.
+	FolderPathChanging
+)
+
+// Sentence says why, at being the path it is about. A removed shared folder has
+// no shortcut left to remove.
+func (u FolderUnsure) Sentence(at string, removed bool) string {
+	var fact, remedy string
+	switch u {
+	case FolderReplaced:
+		fact = "Its folder here is gone, and what is at " + at + " now is empty or has something in it that is not in it on OneDrive"
+		remedy = "move that out of the sync folder"
+	case FolderOutOfReach:
+		fact = "Its folder here is now at " + at + ", where this drive's sync does not look"
+		remedy = "move it back"
+	case FolderMaybeAt:
+		fact = at + " may be its folder here, but this disk keeps no creation times to tell"
+		remedy = "give it its earlier name back"
+	case FolderPathUnread:
+		fact = "Its folder here was not found, and " + at + " could not be looked into"
+		remedy = "make that readable"
+	case FolderPathChanging:
+		return "Its folder here was not found, and " + at + " changed while sync looked for it; the next sync looks again."
+	}
+	if !removed {
+		remedy += ", or remove the shortcut in OneDrive"
+	}
+
+	return fact + "; " + remedy + "."
+}
