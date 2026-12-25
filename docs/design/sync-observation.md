@@ -841,8 +841,14 @@ subtree:
 - a synced item renamed to a name OneDrive refuses, a too-long path, or an
   excluded name (a dotfile under `ignore_dotfiles`, R-6.2.14):
   `local_unsyncable_replacement` at the old synced path, found by matching the
-  skipped entry's (device, inode) against baseline identities, in the main walk
-  and beneath a followed symlink alike (`setAsideFilteredEntry`); a regular file
+  skipped entry's (device, inode) and kind against baseline identities
+  (`identityIndex.syncedAs`, which the watch asks too), in the main walk
+  and beneath a followed symlink alike (`setAsideFilteredEntry`). A disk gives a
+  deleted entry's number to the next new one, so where no birth time tells, the
+  entry only may be the item. That is enough to hold a delete, which then runs once
+  the entry is gone or the user deletes the OneDrive copy, and the message says "may".
+  A file is never a synced folder, or a folder a file, so there the delete runs
+  (`TestLeftOutEntry_IsASyncedItemOnlyOfItsKind`). A regular file
   with other hard links is not evidence and is skipped, and neither is an entry
   whose synced path still leads to the same file or folder (the skipped name is
   then a followed symlink's second way to it);

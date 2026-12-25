@@ -72,21 +72,20 @@ func (o *LocalObserver) recordSyncedItemMovedOutOfReach(
 	if err != nil {
 		return
 	}
-	identity, ok := synctree.IdentityFromFileInfo(info)
-	if !ok || hasOtherHardLinks(info) {
-		// A second hard link is a second name for a file that may still be
-		// at its synced path; it is not evidence the synced name went away.
-		return
-	}
-	for _, entry := range scan.synced.withIdentity(o.baseline, identity) {
+	identity, _ := synctree.IdentityFromFileInfo(info)
+	for _, entry := range scan.synced.syncedAs(o.baseline, info) {
 		if entry.Path == dbRelPath || leadsTo(scan.root, entry.Path, identity) {
 			continue
+		}
+		is := "may now be"
+		if synced, _ := entry.FileIdentity(); synctree.IdentityProvesSameEntry(synced, identity) {
+			is = "is now"
 		}
 		scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
 			Path:   entry.Path,
 			Reason: syncdomain.IssueLocalUnsyncableReplacement,
-			Detail: fmt.Sprintf("this synced %s is now %s, which sync cannot sync; the OneDrive copy is kept",
-				itemNoun(entry.ItemType), dbRelPath),
+			Detail: fmt.Sprintf("this synced %s %s %s, which sync cannot sync; the OneDrive copy is kept",
+				itemNoun(entry.ItemType), is, dbRelPath),
 			BlocksReadBoundary: entry.ItemType == syncdomain.ItemTypeFolder,
 		})
 		o.logSkip("a synced item was renamed to something sync skips, keeping the OneDrive copy", entry.Path,

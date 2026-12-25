@@ -1,6 +1,7 @@
 package syncobserve
 
 import (
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -235,11 +236,18 @@ type identityIndex struct {
 	rows map[deviceInode][]*syncdomain.BaselineEntry
 }
 
-// withIdentity returns the synced items recorded as this file or folder: more
-// than one when a followed symlink is a second path to it.
-func (x *identityIndex) withIdentity(
-	baseline syncdomain.BaselineView, identity synctree.FileIdentity,
-) []*syncdomain.BaselineEntry {
+// syncedAs returns the synced items that info, the entry at some path, may be:
+// more than one when a followed symlink is a second path to it. It is none of
+// another kind, whatever its number: a disk gives the number of a deleted
+// entry to the next new one. Without a birth time both sides know, nothing
+// tells that from a rename when the kind is the same. A file with other hard
+// links is none either: that is a second name for one that may still be at its
+// synced path, and no evidence that the synced name went away.
+func (x *identityIndex) syncedAs(baseline syncdomain.BaselineView, info fs.FileInfo) []*syncdomain.BaselineEntry {
+	identity, known := synctree.IdentityFromFileInfo(info)
+	if !known || hasOtherHardLinks(info) {
+		return nil
+	}
 	if x.rows == nil {
 		x.rows = make(map[deviceInode][]*syncdomain.BaselineEntry)
 		baseline.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
@@ -252,8 +260,11 @@ func (x *identityIndex) withIdentity(
 	}
 	var entries []*syncdomain.BaselineEntry
 	for _, entry := range x.rows[deviceInode{device: identity.Device, inode: identity.Inode}] {
-		// The inode number may have been reused by another entry.
-		if entryIdentity, _ := entry.FileIdentity(); synctree.SameIdentity(entryIdentity, identity) {
+		isKind := info.Mode().IsRegular()
+		if entry.ItemType == syncdomain.ItemTypeFolder {
+			isKind = info.IsDir()
+		}
+		if entryIdentity, _ := entry.FileIdentity(); isKind && synctree.SameIdentity(entryIdentity, identity) {
 			entries = append(entries, entry)
 		}
 	}

@@ -453,27 +453,25 @@ func (o *LocalObserver) observeCreated(
 func (o *LocalObserver) watchCreateHash(
 	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, info os.FileInfo,
 ) string {
-	if identity, ok := synctree.IdentityFromFileInfo(info); ok && !hasOtherHardLinks(info) {
-		// An identity match is only a move when the synced path is gone.
-		// If it still exists the inode was freed and reused (the synced
-		// file was replaced and the index is stale): the new file is
-		// unrelated content and is hashed like any create.
-		for _, entry := range o.watchIdentityIndex().withIdentity(o.baseline, identity) {
-			if entry.Path == dbRelPath || entry.ItemType != syncdomain.ItemTypeFile || !syncedPathGone(tree, entry.Path) {
-				continue
-			}
-			if CanReuseBaselineHash(info, entry, o.clock.Now().UnixNano()) {
-				o.logger.Debug("watch: a synced file was moved here unchanged, keeping its hash",
-					slog.String("path", dbRelPath), slog.String("from", entry.Path))
-				return entry.LocalHash
-			}
-			o.logger.Debug("watch: a synced file was moved here with new metadata, hashing it later",
-				slog.String("path", dbRelPath), slog.String("from", entry.Path))
-
-			o.writeChurnFor(dbRelPath, o.clock.Now()).firstPendingAt = o.clock.Now()
-			o.scheduleDeferredHash(fsPath, dbRelPath, 0, o.writeCooldown())
-			return ""
+	// An identity match is only a move when the synced path is gone. If it
+	// still exists the inode was freed and reused (the synced file was replaced
+	// and the index is stale): the new file is unrelated content and is hashed
+	// like any create.
+	for _, entry := range o.watchIdentityIndex().syncedAs(o.baseline, info) {
+		if entry.Path == dbRelPath || !syncedPathGone(tree, entry.Path) {
+			continue
 		}
+		if CanReuseBaselineHash(info, entry, o.clock.Now().UnixNano()) {
+			o.logger.Debug("watch: a synced file was moved here unchanged, keeping its hash",
+				slog.String("path", dbRelPath), slog.String("from", entry.Path))
+			return entry.LocalHash
+		}
+		o.logger.Debug("watch: a synced file was moved here with new metadata, hashing it later",
+			slog.String("path", dbRelPath), slog.String("from", entry.Path))
+
+		o.writeChurnFor(dbRelPath, o.clock.Now()).firstPendingAt = o.clock.Now()
+		o.scheduleDeferredHash(fsPath, dbRelPath, 0, o.writeCooldown())
+		return ""
 	}
 
 	return o.stableHashOrEmpty(ctx, fsPath, dbRelPath)
@@ -568,12 +566,8 @@ func (o *LocalObserver) hidesSyncedItem(dbRelPath string, info os.FileInfo) bool
 	if _, synced := o.baseline.GetByPath(dbRelPath); synced {
 		return true
 	}
-	identity, ok := synctree.IdentityFromFileInfo(info)
-	if !ok || hasOtherHardLinks(info) {
-		return false
-	}
 
-	return slices.ContainsFunc(o.watchIdentityIndex().withIdentity(o.baseline, identity),
+	return slices.ContainsFunc(o.watchIdentityIndex().syncedAs(o.baseline, info),
 		func(entry *syncdomain.BaselineEntry) bool { return entry.Path != dbRelPath })
 }
 

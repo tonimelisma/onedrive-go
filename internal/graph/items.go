@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -218,10 +219,24 @@ type moveParentRef struct {
 	ID string `json:"id"`
 }
 
+// personalItemID is an item ID of a Personal drive: the drive's ID, "!" and the item's own.
+var personalItemID = regexp.MustCompile(`^[0-9A-Fa-f]{1,16}!`)
+
+// itemID is an item ID as an answer spells it, in the one spelling the client knows it
+// by. The drive ID at the front of a Personal item ID is reported to come in either
+// letter case for the same item (graph-api-quirks.md). It goes in uppercase: every item
+// ID recorded from OneDrive is spelled so, and every request known to work sent it so.
+// The rest of the ID, and an ID of another form, stays as it is.
+func itemID(answered string) string {
+	drive := personalItemID.FindString(answered)
+
+	return strings.ToUpper(drive) + answered[len(drive):]
+}
+
 // toItem normalizes a Graph API driveItem response into our Item type.
 func (d *driveItemResponse) toItem(logger *slog.Logger) Item {
 	item := Item{
-		ID:        d.ID,
+		ID:        itemID(d.ID),
 		Name:      d.Name,
 		Size:      d.Size,
 		ETag:      d.ETag,
@@ -254,7 +269,7 @@ func (d *driveItemResponse) toItem(logger *slog.Logger) Item {
 	// happens at a higher layer (sync's resolveParentDriveID).
 	if d.ParentReference != nil {
 		item.DriveID = driveid.New(d.ParentReference.DriveID)
-		item.ParentID = d.ParentReference.ID
+		item.ParentID = itemID(d.ParentReference.ID)
 		item.ParentPath, item.ParentPathKnown = parseParentReferencePath(d.ParentReference.Path, logger)
 		item.ParentDriveID = driveid.New(d.ParentReference.DriveID)
 		item.ParentDriveType = d.ParentReference.DriveType
@@ -271,7 +286,7 @@ func (d *driveItemResponse) toItem(logger *slog.Logger) Item {
 
 	// Remote item metadata for embedded shared-folder items surfaced by Graph.
 	if d.RemoteItem != nil {
-		item.RemoteItemID = d.RemoteItem.ID
+		item.RemoteItemID = itemID(d.RemoteItem.ID)
 		item.RemoteIsFolder = d.RemoteItem.Folder != nil
 		if d.RemoteItem.ParentReference != nil {
 			item.RemoteDriveID = driveid.New(d.RemoteItem.ParentReference.DriveID).String()

@@ -83,22 +83,20 @@ func TestGetChildByName_SendsTheNameAsOneEscapedSegment(t *testing.T) {
 
 // OneDrive answers a path read under its own name equivalence, so the item
 // it holds under another spelling of the name is the item asked for, and its
-// stored spelling is what the caller gets. The parent's ID may come back in
-// another letter case, as drive IDs in item ID prefixes do.
+// stored spelling is what the caller gets.
 //
 // Validates: R-2.12.3, R-6.7.22
 func TestGetChildByName_AcceptsTheStoredSpellingOfTheSameName(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct{ asked, stored, parentID string }{
-		{asked: "Report.TXT", stored: "report.txt", parentID: childReadParent},
-		{asked: "STRASSE", stored: "stra\xc3\x9fe", parentID: childReadParent},
-		{asked: "a.txt", stored: "a.txt", parentID: strings.ToUpper(childReadParent)},
+	for _, tc := range []struct{ asked, stored string }{
+		{asked: "Report.TXT", stored: "report.txt"},
+		{asked: "STRASSE", stored: "stra\xc3\x9fe"},
 	} {
 		t.Run(tc.asked, func(t *testing.T) {
 			t.Parallel()
 
-			srv, _ := childByNameServer(t, childJSON(tc.stored, `{"id":"`+tc.parentID+`"}`))
+			srv, _ := childByNameServer(t, childJSON(tc.stored, `{"id":"`+childReadParent+`"}`))
 
 			item, err := newTestClient(t, srv.URL).GetChildByName(t.Context(), driveid.New("d"), childReadParent, tc.asked)
 			require.NoError(t, err)
@@ -336,9 +334,8 @@ func requirePathReadOutcome(t *testing.T, want pathReadOutcome, item *Item, err 
 }
 
 // An answer without a parent path is placed by its parent's ID: the parent
-// path is read once (the drive root for a top-level name), and the parent's
-// ID may come back in another letter case. A top-level answer outside the
-// drive root is not the item at the path, and neither is one in another
+// path is read once (the drive root for a top-level name). A top-level answer
+// outside the drive root is not the item at the path, and neither is one in another
 // folder than the one its own parent path puts at the parent's path. An
 // answer in another folder than one held at the parent's path by its name
 // alone, or one whose parent's path holds nothing, leaves open whether the
@@ -366,7 +363,7 @@ func TestGetItemByPath_AnswerWithoutParentPathIsPlacedByItsParentsID(t *testing.
 		wantURIs             []string
 	}{
 		{
-			label: "nested, in its folder", path: "Docs/a.txt", route: nestedRoute, parent: `{"id":"DOCS-ID"}`,
+			label: "nested, in its folder", path: "Docs/a.txt", route: nestedRoute, parent: `{"id":"docs-id"}`,
 			want: pathReadFound, wantURIs: []string{nestedRoute, parentRoute},
 		},
 		{
@@ -664,7 +661,7 @@ func TestListChildrenByPath_HandsOnOnlyChildrenItsAnswersPlaceAtThePath(t *testi
 			wantErr: ErrNotFound, wantURIs: []string{firstPage},
 		},
 		{
-			label: "children of the folder by its ID", parent: `{"id":"V1-ID"}`,
+			label: "children of the folder by its ID", parent: `{"id":"v1-id"}`,
 			wantNames: []string{"a.txt", "b.txt"}, wantURIs: []string{firstPage, listedFolderRoute, secondPage},
 		},
 		{
