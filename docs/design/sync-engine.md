@@ -487,7 +487,8 @@ The loop, not its caller, owns these rules:
   left and what they finished is recorded, under the stop's one bound
   (`stopDrain`). A failure is then what the run returns;
 - when work is queued, none of it may start and nothing runs that could change
-  that, the run fails ("dispatch stalled") instead of waiting forever.
+  that, the run fails ("dispatch stalled") instead of waiting forever
+  (`TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun`).
 
 ### A One-Shot Sync Runs Another Pass When One Can Help
 

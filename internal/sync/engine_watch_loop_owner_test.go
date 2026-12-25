@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -572,4 +573,48 @@ func TestLoop_HandleProtectedRootEventOwnsLocalAliasRename(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, roots, 1)
 	assert.Equal(t, []string{"Shared/Renamed", "Shared/Docs"}, roots[0].ProtectedPaths)
+}
+
+// Validates: R-2.8.3, R-6.8.25
+//
+// Work is queued, the slow start lets none of it begin, and no worker has an
+// action whose end would make room. A watch would wait on that until somebody
+// stopped it; it ends with an error instead.
+func TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun(t *testing.T) {
+	t.Parallel()
+
+	for _, phase := range []runPhase{runPhaseSyncing, runPhaseWatching} {
+		t.Run(phase.String(), func(t *testing.T) {
+			t.Parallel()
+
+			eng := newSingleOwnerEngine(t)
+			setupWatchEngine(t, eng)
+			rt := testEngineFlow(t, eng)
+			setWatchPhase(rt, phase)
+			upload := func(id int64) *syncdomain.TrackedAction {
+				name := fmt.Sprintf("file-%d.txt", id)
+				return rt.sched.Track(&syncdomain.Action{
+					Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(name), Path: name, DriveID: eng.driveID,
+				}, id)
+			}
+
+			// The two that the slow start allows ended as another drive's, so
+			// their room was never given back.
+			rt.sched.ResetColdStart(8)
+			for id := range int64(syncsched.ColdStartInitialAllowance) {
+				ta := upload(id + 1)
+				rt.sched.Running(ta)
+				ta.Action.DriveID = driveid.New("0000000000000099")
+				require.True(t, rt.sched.Finished(ta))
+				require.True(t, rt.sched.Complete(ta.ID))
+			}
+			rt.replaceOutbox([]*syncdomain.TrackedAction{upload(3)})
+
+			err := synctest.RunWithin(t, t.Context(), "the run to end", func(ctx context.Context) error {
+				return rt.runLoopSteps(ctx, &runPipeline{}, nil, phase == runPhaseSyncing)
+			})
+			require.ErrorContains(t, err, "dispatch stalled: 1 queued actions")
+			assert.Equal(t, runPhaseStopped, rt.phase(), "the run drained before it ended")
+		})
+	}
 }
