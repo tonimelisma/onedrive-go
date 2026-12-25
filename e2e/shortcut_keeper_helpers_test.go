@@ -239,15 +239,15 @@ func (k *shortcutKeeper) tidyOnce(ctx context.Context, kept *keptShortcut) (bool
 	return isTidy, nil
 }
 
-// missingShortcutText says what a person has to do about a missing shortcut.
-// parentRole is the role of the drive it belongs in.
-func missingShortcutText(kind shortcutFixtureKind, parentRole string) string {
+// missingShortcutText says what a person has to do about a missing shortcut of
+// parentDrive.
+func missingShortcutText(kind shortcutFixtureKind, parentDrive string) string {
 	stem := shortcutFixtureEnvStem(kind)
 
 	return fmt.Sprintf("the %s shortcut is missing and only a person can add it: signed in to OneDrive's web page as "+
 		"%s's account (ONEDRIVE_TEST_SHORTCUT_%s_PARENT_DRIVE), use \"Add shortcut to My files\" on the %s shared folder "+
 		"and give the shortcut the name in ONEDRIVE_TEST_SHORTCUT_%s_NAME",
-		kind, parentRole, stem, kind, stem)
+		kind, parentDrive, stem, kind, stem)
 }
 
 func shortcutFixtureEnvStem(kind shortcutFixtureKind) string {

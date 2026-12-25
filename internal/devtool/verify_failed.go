@@ -279,7 +279,7 @@ func normalizeFailedGoTestPackage(pkg string) string {
 
 func isE2EPackage(pkg string) bool {
 	clean := path.Clean(strings.TrimPrefix(pkg, "./"))
-	return clean == "e2e" || strings.HasPrefix(clean, "e2e/")
+	return clean == e2eDirName || strings.HasPrefix(clean, e2eDirName+"/")
 }
 
 func exactGoTestRunPattern(test string) string {

@@ -52,8 +52,7 @@ func TestNewVerifyCmdLeavesTheProfileToTheVerifierByDefault(t *testing.T) {
 	assert.Zero(t, got.CoverageThreshold, "no threshold given: the gate uses the number requirement R-6.10.4 states")
 	assert.False(t, got.DOD)
 	assert.Equal(t, devtool.DefaultDODRecentMerged, got.DODRecentMerged)
-	assert.Zero(t, got.DODCITimeout, "no hard cap given: the wait derives one from the stall window")
-	assert.Equal(t, devtool.DefaultDODCIMaxReruns, got.DODCIMaxReruns)
+	assert.Equal(t, devtool.DefaultDODCITimeout, got.DODCITimeout)
 	assert.Zero(t, got.UnitTimeout, "no deadline given: the verifier scales it with the host's cores")
 	assert.Zero(t, got.ShortUnitTimeout, "no deadline given: the verifier scales it with the host's cores")
 	assert.Zero(t, got.RaceTimeout, "no deadline given: the verifier scales it with the host's cores")
@@ -84,7 +83,6 @@ func TestNewVerifyCmdPassesFlagsThrough(t *testing.T) {
 		"--e2e-log-dir", "/tmp/e2e",
 		"--summary-json", "/tmp/verify-summary.json",
 		"--verify-log-dir", "/tmp/verify-logs",
-		"--classify-live-quirks",
 		"--dod",
 		"--stage", "pre-merge",
 		"--pr", "682",
@@ -92,7 +90,6 @@ func TestNewVerifyCmdPassesFlagsThrough(t *testing.T) {
 		"--comment-manifest", "/tmp/dod-comments.json",
 		"--branch", "feat/dod",
 		"--ci-timeout", "45m",
-		"--ci-max-reruns", "1",
 		"--unit-timeout", "50m",
 		"--short-unit-timeout", "25m",
 		"--race-timeout", "70m",
@@ -110,7 +107,6 @@ func TestNewVerifyCmdPassesFlagsThrough(t *testing.T) {
 	assert.Equal(t, "/tmp/e2e", got.E2ELogDir)
 	assert.Equal(t, "/tmp/verify-summary.json", got.SummaryJSONPath)
 	assert.Equal(t, "/tmp/verify-logs", got.VerifyLogDir)
-	assert.True(t, got.ClassifyLiveQuirks)
 	assert.True(t, got.DOD)
 	assert.Equal(t, devtool.DODStagePreMerge, got.DODStage)
 	assert.Equal(t, 682, got.DODPR)
@@ -118,7 +114,6 @@ func TestNewVerifyCmdPassesFlagsThrough(t *testing.T) {
 	assert.Equal(t, "/tmp/dod-comments.json", got.DODCommentManifest)
 	assert.Equal(t, "feat/dod", got.DODBranch)
 	assert.Equal(t, 45*time.Minute, got.DODCITimeout)
-	assert.Equal(t, 1, got.DODCIMaxReruns)
 	assert.Equal(t, 50*time.Minute, got.UnitTimeout)
 	assert.Equal(t, 25*time.Minute, got.ShortUnitTimeout)
 	assert.Equal(t, 70*time.Minute, got.RaceTimeout)

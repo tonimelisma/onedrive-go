@@ -16,12 +16,11 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
-// The quirk recorder takes the roles it redacts with, and its recording
-// methods take the recorder, so its tests run without an account, in the
-// quick tier; the live suite records through suiteQuirkRecorder (TestMain).
+// The recording methods take the recorder, so its tests run without an
+// account, in the quick tier; the live suite records through
+// suiteQuirkRecorder (TestMain).
 
 const (
 	quirkEventsFileName  = "quirk-events.jsonl"
@@ -62,12 +61,10 @@ type e2eQuirkSummary struct {
 }
 
 // e2eQuirkRecorder keeps the suite's quirk events and writes them and their
-// summary through roles: what it writes is a CI artifact of a public
-// repository. A nil recorder records nothing.
+// summary. A nil recorder records nothing.
 type e2eQuirkRecorder struct {
 	mu     sync.Mutex
 	logDir string
-	roles  testutil.DriveRoles
 	events []e2eQuirkEvent
 }
 
@@ -78,7 +75,7 @@ type cliQuirkLogLine struct {
 	Error                  string                    `json:"error"`
 }
 
-func newE2EQuirkRecorder(logDir string, roles testutil.DriveRoles) (*e2eQuirkRecorder, error) {
+func newE2EQuirkRecorder(logDir string) (*e2eQuirkRecorder, error) {
 	if logDir == "" {
 		return nil, errors.New("quirk recorder log dir is required")
 	}
@@ -90,7 +87,6 @@ func newE2EQuirkRecorder(logDir string, roles testutil.DriveRoles) (*e2eQuirkRec
 
 	recorder := &e2eQuirkRecorder{
 		logDir: logDir,
-		roles:  roles,
 		events: events,
 	}
 	if err := recorder.writeSummaryLocked(); err != nil {
@@ -100,33 +96,17 @@ func newE2EQuirkRecorder(logDir string, roles testutil.DriveRoles) (*e2eQuirkRec
 	return recorder, nil
 }
 
-// record keeps one event, with every configured drive named by role
-// (redactQuirkEvent).
+// record keeps one event.
 func (r *e2eQuirkRecorder) record(event *e2eQuirkEvent) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	redacted := redactQuirkEvent(r.roles, event)
-	r.events = append(r.events, redacted)
-	if err := appendQuirkEvent(r.eventsPath(), &redacted); err != nil {
+	r.events = append(r.events, *event)
+	if err := appendQuirkEvent(r.eventsPath(), event); err != nil {
 		return err
 	}
 
 	return r.writeSummaryLocked()
-}
-
-// redactQuirkEvent names every configured drive in a quirk event by its role
-// in roles: a CLI command line carries `--drive <id>`, an auth preflight
-// subtest is named after its drive, and the summary is uploaded as a CI
-// artifact of a public repository.
-func redactQuirkEvent(roles testutil.DriveRoles, event *e2eQuirkEvent) e2eQuirkEvent {
-	redacted := *event
-	redacted.TestName = roles.Redact(event.TestName)
-	redacted.Operation = roles.Redact(event.Operation)
-	redacted.QuirkOrReason = roles.Redact(event.QuirkOrReason)
-	redacted.FinalError = roles.Redact(event.FinalError)
-
-	return redacted
 }
 
 func (r *e2eQuirkRecorder) writeSummaryLocked() error {
@@ -238,7 +218,7 @@ func (r *e2eQuirkRecorder) recordCLIEvents(t *testing.T, args []string, stderr s
 }
 
 // recordAuthPreflightDecision keeps an event for an auth preflight whose
-// attempts were retried for a reason, naming the drive by its role.
+// attempts were retried for a reason.
 func (r *e2eQuirkRecorder) recordAuthPreflightDecision(
 	t *testing.T,
 	driveID string,
@@ -290,7 +270,7 @@ func (r *e2eQuirkRecorder) recordAuthPreflightDecision(
 	r.recordFor(t, &e2eQuirkEvent{
 		Phase:         quirkPhaseAuthPreflight,
 		TestName:      t.Name(),
-		Operation:     fmt.Sprintf("GET %s drive=%s", endpoint, r.roles.Role(driveID)),
+		Operation:     fmt.Sprintf("GET %s drive=%s", endpoint, driveID),
 		Source:        quirkSourceAuthPreflight,
 		QuirkOrReason: summarizeReasons(reasons),
 		AttemptCount:  len(attempts),
@@ -427,7 +407,7 @@ func TestE2EQuirkRecorderWritesSummaryAndLoadsExistingEventsAcrossProcesses(t *t
 	t.Parallel()
 
 	dir := t.TempDir()
-	first, err := newE2EQuirkRecorder(dir, plantedRecorderRoles())
+	first, err := newE2EQuirkRecorder(dir)
 	require.NoError(t, err)
 	require.NoError(t, first.record(&e2eQuirkEvent{
 		Phase:         quirkPhaseCLICommand,
@@ -442,7 +422,7 @@ func TestE2EQuirkRecorderWritesSummaryAndLoadsExistingEventsAcrossProcesses(t *t
 		Outcome:       quirkOutcomeLogged,
 	}))
 
-	second, err := newE2EQuirkRecorder(dir, plantedRecorderRoles())
+	second, err := newE2EQuirkRecorder(dir)
 	require.NoError(t, err)
 	require.Len(t, second.events, 1)
 	require.NoError(t, second.record(&e2eQuirkEvent{
@@ -472,7 +452,7 @@ func TestRecordCLIQuirkEventsParsesStructuredJSONLogs(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	recorder, err := newE2EQuirkRecorder(dir, plantedRecorderRoles())
+	recorder, err := newE2EQuirkRecorder(dir)
 	require.NoError(t, err)
 
 	stderr := `{"time":"2026-04-10T23:56:11.987283-07:00","level":"WARN","msg":"graph quirk retry exhausted","graph_quirk":"download-metadata-transient-404","graph_quirk_attempt_count":4,"graph_quirk_attempts":[{"attempt":1,"statusCode":404,"graphCode":"itemNotFound","requestId":"req-1"},{"attempt":2,"statusCode":404,"graphCode":"itemNotFound","requestId":"req-2"}],"error":"graph: HTTP 404"}` + "\n" +
@@ -496,7 +476,7 @@ func TestRecordAuthPreflightDecisionEventSummarizesRetryReasons(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	recorder, err := newE2EQuirkRecorder(dir, plantedRecorderRoles())
+	recorder, err := newE2EQuirkRecorder(dir)
 	require.NoError(t, err)
 
 	recorder.recordAuthPreflightDecision(t, "personal:test-example-com", "/me/drives", []authPreflightAttempt{
@@ -518,7 +498,7 @@ func TestRecordLiveProviderRecurrenceEventIgnoresUnknownReasons(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	recorder, err := newE2EQuirkRecorder(dir, plantedRecorderRoles())
+	recorder, err := newE2EQuirkRecorder(dir)
 	require.NoError(t, err)
 
 	recorder.recordLiveProviderRecurrence(t, "put /file.txt", liveProviderRecurrenceDecision{
@@ -534,7 +514,7 @@ func TestRecordLiveProviderRecurrenceEventWritesKnownReasons(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	recorder, err := newE2EQuirkRecorder(dir, plantedRecorderRoles())
+	recorder, err := newE2EQuirkRecorder(dir)
 	require.NoError(t, err)
 
 	recorder.recordLiveProviderRecurrence(t, "fixture visibility /file.txt", liveProviderRecurrenceDecision{

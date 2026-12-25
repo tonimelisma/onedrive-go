@@ -31,17 +31,13 @@ func TestE2E_DriveList_HappyPath_Text(t *testing.T) {
 	cfgPath, env := writeSyncConfig(t, syncDir)
 
 	stdout, _, err := runCLICore(t, cfgPath, env, "", "drive", "list")
-	require.NoError(t, err, "drive list should succeed\nstdout: %s", printable(stdout))
+	require.NoError(t, err, "drive list should succeed\nstdout: %s", outputTail(stdout))
 
 	// Configured drives section must be present with drive info.
-	assertOutputContains(t, stdout, "Configured drives:",
-		"should show configured drives header")
-	assertOutputContains(t, stdout, drive,
-		"should show the configured drive's canonical ID")
-	assertOutputContains(t, stdout, "ready",
-		"configured drive should show ready state")
-	assertOutputContains(t, stdout, syncDir,
-		"configured drive should show sync directory")
+	assert.Contains(t, stdout, "Configured drives:", "should show configured drives header")
+	assert.Contains(t, stdout, drive, "should show the configured drive's canonical ID")
+	assert.Contains(t, stdout, "ready", "configured drive should show ready state")
+	assert.Contains(t, stdout, syncDir, "configured drive should show sync directory")
 }
 
 // Validates: R-3.3.10
@@ -55,7 +51,7 @@ func TestE2E_DriveList_JSON(t *testing.T) {
 	cfgPath, env := writeSyncConfig(t, syncDir)
 
 	stdout, _, err := runCLICore(t, cfgPath, env, "", "drive", "list", "--json")
-	require.NoError(t, err, "drive list --json should succeed\nstdout: %s", printable(stdout))
+	require.NoError(t, err, "drive list --json should succeed\nstdout: %s", outputTail(stdout))
 
 	var result struct {
 		Configured []struct {
@@ -68,7 +64,7 @@ func TestE2E_DriveList_JSON(t *testing.T) {
 	}
 
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result),
-		"drive list --json output should be valid JSON, got: %s", printable(stdout))
+		"drive list --json output should be valid JSON, got: %s", outputTail(stdout))
 
 	// At least one configured drive.
 	require.NotEmpty(t, result.Configured,
@@ -77,9 +73,9 @@ func TestE2E_DriveList_JSON(t *testing.T) {
 	entry := result.Configured[0]
 	assert.NotEmpty(t, entry.CanonicalID, "canonical_id should be set")
 	assert.Truef(t, slices.Contains([]string{"up_to_date", "not_synced"}, entry.State),
-		"a configured drive is either up to date or has never synced in this data dir, not %s", printable(entry.State))
-	assertOutputEqual(t, "configured", entry.Source, "source should be configured")
-	assertOutputEqual(t, syncDir, entry.SyncDir, "sync_dir should match")
+		"a configured drive is either up to date or has never synced in this data dir, not %s", entry.State)
+	assert.Equal(t, "configured", entry.Source, "source should be configured")
+	assert.Equal(t, syncDir, entry.SyncDir, "sync_dir should match")
 
 	// Available array must exist (may be empty).
 	assert.NotNil(t, result.Available,
@@ -100,19 +96,16 @@ func TestE2E_DriveList_AccountsNoDrives(t *testing.T) {
 	cfgPath := writeConfigFile(t, "# no drives configured\n")
 
 	stdout, _, err := runCLICore(t, cfgPath, env, "", "drive", "list")
-	require.NoError(t, err, "drive list should succeed\nstdout: %s", printable(stdout))
+	require.NoError(t, err, "drive list should succeed\nstdout: %s", outputTail(stdout))
 
 	// No configured drives section.
-	assertOutputNotContains(t, stdout, "Configured drives:",
-		"should not show configured drives header")
+	assert.NotContains(t, stdout, "Configured drives:", "should not show configured drives header")
 
 	// Available drives should be discovered from the network.
-	assertOutputContains(t, stdout, "Available drives (not configured):",
-		"should show available drives discovered from tokens")
+	assert.Contains(t, stdout, "Available drives (not configured):", "should show available drives discovered from tokens")
 
 	// Footer with add command hint.
-	assertOutputContains(t, stdout, "drive add",
-		"should show footer with add command hint")
+	assert.Contains(t, stdout, "drive add", "should show footer with add command hint")
 }
 
 // Validates: R-6.7.11
@@ -129,7 +122,7 @@ func TestE2E_DriveList_PersonalAccountDoesNotDuplicateCanonicalDrive(t *testing.
 	cfgPath := writeConfigFile(t, "# no drives configured\n")
 
 	stdout, _, err := runCLICore(t, cfgPath, env, "", "drive", "list", "--json")
-	require.NoError(t, err, "drive list --json should succeed\nstdout: %s", printable(stdout))
+	require.NoError(t, err, "drive list --json should succeed\nstdout: %s", outputTail(stdout))
 
 	var result struct {
 		Available []struct {
@@ -160,14 +153,11 @@ func TestE2E_DriveList_ConfiguredNoSyncDir(t *testing.T) {
 	cfgPath := writeMinimalConfig(t)
 
 	stdout, _, err := runCLICore(t, cfgPath, nil, "", "drive", "list")
-	require.NoError(t, err, "drive list should succeed\nstdout: %s", printable(stdout))
+	require.NoError(t, err, "drive list should succeed\nstdout: %s", outputTail(stdout))
 
-	assertOutputContains(t, stdout, "Configured drives:",
-		"should show configured drives header")
-	assertOutputContains(t, stdout, drive,
-		"should show the configured drive's canonical ID")
-	assertOutputContains(t, stdout, "ready",
-		"configured drive should show ready state")
+	assert.Contains(t, stdout, "Configured drives:", "should show configured drives header")
+	assert.Contains(t, stdout, drive, "should show the configured drive's canonical ID")
+	assert.Contains(t, stdout, "ready", "configured drive should show ready state")
 }
 
 // Validates: R-4.8.4
@@ -187,10 +177,9 @@ func TestE2E_DriveList_ConfigTolerance(t *testing.T) {
 	cfgPath := writeConfigFile(t, content)
 
 	stdout, _, err := runCLICore(t, cfgPath, env, "", "drive", "list")
-	require.NoError(t, err, "drive list should succeed despite unknown config key\nstdout: %s", printable(stdout))
+	require.NoError(t, err, "drive list should succeed despite unknown config key\nstdout: %s", outputTail(stdout))
 
-	assertOutputContains(t, stdout, "Configured drives:",
-		"should show configured drives header despite unknown config key")
+	assert.Contains(t, stdout, "Configured drives:", "should show configured drives header despite unknown config key")
 }
 
 // Validates: R-4.8.4

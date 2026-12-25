@@ -224,23 +224,6 @@ func topLevelTestName(test string) (string, bool) {
 	return name, strings.HasPrefix(name, "Test")
 }
 
-// classifiableFailures is what a classified live-quirk rerun may answer: the
-// full name of every test that failed by its own verdict. It is empty when a
-// test binary hit its deadline, because a rerun must not paper over a hang.
-func (l goTestLog) classifiableFailures() map[string]struct{} {
-	failed := map[string]struct{}{}
-	if l.deadline {
-		return failed
-	}
-	for _, failure := range l.failures {
-		if failure.test != "" {
-			failed[failure.test] = struct{}{}
-		}
-	}
-
-	return failed
-}
-
 // lastFailure is the failure the log settled last.
 func (l goTestLog) lastFailure() (goTestFailure, bool) {
 	if len(l.failures) == 0 {

@@ -43,9 +43,9 @@ func TestE2E_Status_AfterSync(t *testing.T) {
 
 	// Check status output.
 	stdout, _ := runCLIWithConfig(t, cfgPath, env, "status")
-	assertOutputContains(t, stdout, "Folder:", "status should show the configured drive folder")
-	assertOutputNotContains(t, stdout, "Auth:", "healthy status should not show auth state")
-	assertOutputNotContains(t, stdout, "No active conditions.", "healthy status should not print empty issue sections")
+	assert.Contains(t, stdout, "Folder:", "status should show the configured drive folder")
+	assert.NotContains(t, stdout, "Auth:", "healthy status should not show auth state")
+	assert.NotContains(t, stdout, "No active conditions.", "healthy status should not print empty issue sections")
 }
 
 // TestE2E_Status_PausedDrive validates that pausing a drive changes its
@@ -69,7 +69,7 @@ func TestE2E_Status_PausedDrive(t *testing.T) {
 
 	// The human surface still has to say so, so pin the rendered label too.
 	stdout, _ := runCLIWithConfig(t, cfgPath, env, "status")
-	assertOutputContains(t, stdout, "Status: Paused", "status text should show the paused state")
+	assert.Contains(t, stdout, "Status: Paused", "status text should show the paused state")
 
 	// Resume the drive.
 	runCLIWithConfig(t, cfgPath, env, "resume")
@@ -83,7 +83,7 @@ func TestE2E_Status_PausedDrive(t *testing.T) {
 // all paused drives. Requires drive2.
 func TestE2E_Resume_AllDrives(t *testing.T) {
 	t.Parallel()
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()
@@ -96,7 +96,7 @@ func TestE2E_Resume_AllDrives(t *testing.T) {
 
 	// Resume all drives (no --drive flag).
 	_, stderr := runCLIWithoutDrive(t, cfgPath, env, "resume")
-	assertOutputContains(t, stderr, "resumed", "resume all should confirm drives resumed")
+	assert.Contains(t, stderr, "resumed", "resume all should confirm drives resumed")
 }
 
 // Validates: R-2.3.3
@@ -119,7 +119,7 @@ func TestE2E_Status_PerDrive_NoIssuesOrRetries(t *testing.T) {
 
 	status := readStatusSyncState(t, cfgPath, env)
 	listedIssues := len(status.Issues)
-	assert.Zerof(t, listedIssues, "status issues: %s", printableIssues(status.Issues))
+	assert.Zerof(t, listedIssues, "status issues: %s", issuesText(status.Issues))
 	assert.Zero(t, status.IssueCount)
 	assert.Zero(t, status.Retrying)
 }
@@ -147,7 +147,7 @@ func TestE2E_Status_JSON_IssueDetails(t *testing.T) {
 	status := readStatusSyncState(t, cfgPath, env)
 	listedIssues := len(status.Issues)
 	require.Equalf(t, 1, listedIssues,
-		"status should surface one invalid-filename issue for the Windows device name: %s", printableIssues(status.Issues))
+		"status should surface one invalid-filename issue for the Windows device name: %s", issuesText(status.Issues))
 	assert.Equal(t, 1, status.IssueCount)
 
 	issue := status.Issues[0]
@@ -155,7 +155,7 @@ func TestE2E_Status_JSON_IssueDetails(t *testing.T) {
 	assert.Equal(t, 1, issue.Count)
 	assert.NotEmpty(t, issue.Reason)
 	assert.NotEmpty(t, issue.Action)
-	assertOutputContains(t, strings.Join(issue.Paths, "\n"), filepath.ToSlash(filepath.Join(testFolder, "CON.txt")))
+	assert.Contains(t, strings.Join(issue.Paths, "\n"), filepath.ToSlash(filepath.Join(testFolder, "CON.txt")))
 }
 
 // TestE2E_InternalBaselineVerification_AfterSync validates that the internal
@@ -208,7 +208,7 @@ func TestE2E_RecycleBin_Roundtrip(t *testing.T) {
 	stdout, _ := runCLIWithConfig(t, cfgPath, env, "ls", "/"+testFolder, "--json")
 	var lsItems []map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(stdout), &lsItems),
-		"ls --json should produce valid JSON, got: %s", printable(stdout))
+		"ls --json should produce valid JSON, got: %s", outputTail(stdout))
 	listedCount := len(lsItems)
 	require.Equalf(t, 1, listedCount, "ls lists the one uploaded file")
 	itemID, ok := lsItems[0]["id"].(string)
@@ -219,13 +219,13 @@ func TestE2E_RecycleBin_Roundtrip(t *testing.T) {
 
 	// List recycle bin — should contain our file.
 	stdout, _ = runCLIWithConfig(t, cfgPath, env, "recycle-bin", "list")
-	assertOutputContains(t, stdout, "recycle-test.txt", "recycle bin should contain deleted file")
+	assert.Contains(t, stdout, "recycle-test.txt", "recycle bin should contain deleted file")
 
 	// List in JSON mode.
 	stdout, _ = runCLIWithConfig(t, cfgPath, env, "recycle-bin", "list", "--json")
 	var rbItems []map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(stdout), &rbItems),
-		"recycle-bin list --json should produce valid JSON, got: %s", printable(stdout))
+		"recycle-bin list --json should produce valid JSON, got: %s", outputTail(stdout))
 
 	// Find our item in the list.
 	var foundID string
@@ -237,7 +237,7 @@ func TestE2E_RecycleBin_Roundtrip(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, foundID, "should find recycle-test.txt in recycle bin list")
-	assertSameIdentity(t, "the recycle bin item ID of the deleted file", itemID, foundID)
+	assert.Equal(t, itemID, foundID, "the recycle bin item ID of the deleted file")
 
 	// Restore the file.
 	runCLIWithConfig(t, cfgPath, env, "recycle-bin", "restore", itemID)
@@ -245,12 +245,12 @@ func TestE2E_RecycleBin_Roundtrip(t *testing.T) {
 	// Verify the file is back.
 	stdout, _ = runCLIWithConfig(t, cfgPath, env, "ls", "/"+testFolder, "--json")
 	require.NoError(t, json.Unmarshal([]byte(stdout), &lsItems),
-		"ls --json after restore should produce valid JSON, got: %s", printable(stdout))
+		"ls --json after restore should produce valid JSON, got: %s", outputTail(stdout))
 	restoredCount := len(lsItems)
 	require.Equalf(t, 1, restoredCount, "ls lists the restored file")
 	restoredName, isName := lsItems[0]["name"].(string)
 	require.True(t, isName, "the restored item has a name")
-	assertOutputEqual(t, "recycle-test.txt", restoredName, "the restored file keeps its name")
+	assert.Equal(t, "recycle-test.txt", restoredName, "the restored file keeps its name")
 }
 
 // TestE2E_RecycleBin_Empty validates that recycle-bin empty --confirm
@@ -275,7 +275,7 @@ func TestE2E_RecycleBin_Empty(t *testing.T) {
 
 	// Verify the item is in the recycle bin.
 	stdout, _ := runCLIWithConfig(t, cfgPath, env, "recycle-bin", "list")
-	assertOutputContains(t, stdout, "empty-test.txt", "file should be in recycle bin")
+	assert.Contains(t, stdout, "empty-test.txt", "file should be in recycle bin")
 
 	// Empty without --confirm should fail.
 	_, _, err := runCLIWithConfigAllowError(t, cfgPath, env, "recycle-bin", "empty")
@@ -286,8 +286,7 @@ func TestE2E_RecycleBin_Empty(t *testing.T) {
 
 	// Verify the recycle bin is empty or the file is gone.
 	stdout, _ = runCLIWithConfig(t, cfgPath, env, "recycle-bin", "list")
-	assertOutputNotContains(t, stdout, "empty-test.txt",
-		"file should no longer be in recycle bin after empty")
+	assert.NotContains(t, stdout, "empty-test.txt", "file should no longer be in recycle bin after empty")
 }
 
 // ---------------------------------------------------------------------------
@@ -312,12 +311,12 @@ func TestE2E_Mv_Rename(t *testing.T) {
 
 	// Rename.
 	_, stderr := runCLIWithConfig(t, cfgPath, nil, "mv", "/"+testFolder+"/original.txt", "/"+testFolder+"/renamed.txt")
-	assertOutputContains(t, stderr, "Moved", "mv should confirm the move")
+	assert.Contains(t, stderr, "Moved", "mv should confirm the move")
 
 	// Verify new name exists and old name is gone.
 	stdout, _ := runCLIWithConfig(t, cfgPath, nil, "ls", "/"+testFolder)
-	assertOutputContains(t, stdout, "renamed.txt", "renamed file should exist")
-	assertOutputNotContains(t, stdout, "original.txt", "original file should not exist")
+	assert.Contains(t, stdout, "renamed.txt", "renamed file should exist")
+	assert.NotContains(t, stdout, "original.txt", "original file should not exist")
 }
 
 // Validates: R-1.6
@@ -338,14 +337,14 @@ func TestE2E_Mv_MoveToFolder(t *testing.T) {
 
 	// Move file into subfolder.
 	_, stderr := runCLIWithConfig(t, cfgPath, nil, "mv", "/"+testFolder+"/moveme.txt", "/"+testFolder+"/sub")
-	assertOutputContains(t, stderr, "Moved", "mv should confirm the move")
+	assert.Contains(t, stderr, "Moved", "mv should confirm the move")
 
 	// Verify file is now in sub and not in parent.
 	stdout, _ := runCLIWithConfig(t, cfgPath, nil, "ls", "/"+testFolder+"/sub")
-	assertOutputContains(t, stdout, "moveme.txt", "file should be in subfolder")
+	assert.Contains(t, stdout, "moveme.txt", "file should be in subfolder")
 
 	stdout, _ = runCLIWithConfig(t, cfgPath, nil, "ls", "/"+testFolder)
-	assertOutputNotContains(t, stdout, "moveme.txt", "file should no longer be in parent")
+	assert.NotContains(t, stdout, "moveme.txt", "file should no longer be in parent")
 }
 
 // Validates: R-1.6
@@ -375,7 +374,7 @@ func assertMoveOrCopyJSON(t *testing.T, verb, folderPrefix, srcName, dstName, co
 
 	var result map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(stdout), &result),
-		"%s --json should produce valid JSON, got: %s", verb, printable(stdout))
+		"%s --json should produce valid JSON, got: %s", verb, outputTail(stdout))
 	for _, field := range []string{"source", "destination", "id"} {
 		_, hasField := result[field]
 		assert.Truef(t, hasField, "JSON should have a %s field", field)
@@ -391,7 +390,7 @@ func TestE2E_Mv_NotFound(t *testing.T) {
 	cfgPath := writeMinimalConfig(t)
 
 	output := runCLIWithConfigExpectError(t, cfgPath, nil, "mv", "/nonexistent-uuid-mv-12345", "/somewhere")
-	assertOutputContains(t, output, "nonexistent-uuid-mv-12345", "error should mention the source path")
+	assert.Contains(t, output, "nonexistent-uuid-mv-12345", "error should mention the source path")
 }
 
 // ---------------------------------------------------------------------------
@@ -415,12 +414,12 @@ func TestE2E_Cp_File(t *testing.T) {
 
 	// Copy to a new name.
 	_, stderr := runCLIWithConfig(t, cfgPath, nil, "cp", "/"+testFolder+"/source.txt", "/"+testFolder+"/copy.txt")
-	assertOutputContains(t, stderr, "Copied", "cp should confirm the copy")
+	assert.Contains(t, stderr, "Copied", "cp should confirm the copy")
 
 	// Verify both files exist after the remote copy settles.
 	stdout, _ := waitForRemoteReadContains(t, cfgPath, nil, "", "copy.txt", remoteWritePropagationTimeout, "ls", "/"+testFolder)
-	assertOutputContains(t, stdout, "source.txt", "source file should still exist")
-	assertOutputContains(t, stdout, "copy.txt", "copied file should exist")
+	assert.Contains(t, stdout, "source.txt", "source file should still exist")
+	assert.Contains(t, stdout, "copy.txt", "copied file should exist")
 
 	// Verify content matches.
 	content := getRemoteFile(t, cfgPath, nil, "/"+testFolder+"/copy.txt")
@@ -445,11 +444,11 @@ func TestE2E_Cp_IntoFolder(t *testing.T) {
 
 	// Copy into the dest folder.
 	_, stderr := runCLIWithConfig(t, cfgPath, nil, "cp", "/"+testFolder+"/src.txt", "/"+testFolder+"/dest")
-	assertOutputContains(t, stderr, "Copied", "cp should confirm the copy")
+	assert.Contains(t, stderr, "Copied", "cp should confirm the copy")
 
 	// Verify the copy is in the dest folder.
 	stdout, _ := waitForRemoteReadContains(t, cfgPath, nil, "", "src.txt", remoteWritePropagationTimeout, "ls", "/"+testFolder+"/dest")
-	assertOutputContains(t, stdout, "src.txt", "copied file should appear in dest folder")
+	assert.Contains(t, stdout, "src.txt", "copied file should appear in dest folder")
 }
 
 // Validates: R-1.7
@@ -470,7 +469,7 @@ func TestE2E_Cp_NotFound(t *testing.T) {
 	cfgPath := writeMinimalConfig(t)
 
 	output := runCLIWithConfigExpectError(t, cfgPath, nil, "cp", "/nonexistent-uuid-cp-12345", "/somewhere")
-	assertOutputContains(t, output, "nonexistent-uuid-cp-12345", "error should mention the source path")
+	assert.Contains(t, output, "nonexistent-uuid-cp-12345", "error should mention the source path")
 }
 
 // ---------------------------------------------------------------------------
@@ -493,7 +492,7 @@ func TestE2E_Mv_ForceOverwrite(t *testing.T) {
 	waitForRemoteFileContent(t, cfgPath, nil, "/"+testFolder+"/dst.txt", "new content")
 
 	stdout, _ := waitForRemoteDeleteDisappearance(t, cfgPath, nil, "", "src.txt", "ls", "/"+testFolder)
-	assertOutputContains(t, stdout, "dst.txt", "destination should exist")
+	assert.Contains(t, stdout, "dst.txt", "destination should exist")
 }
 
 // Validates: R-1.7
@@ -512,8 +511,8 @@ func TestE2E_Cp_ForceOverwrite(t *testing.T) {
 	waitForRemoteFileContent(t, cfgPath, nil, "/"+testFolder+"/dst.txt", "copied content")
 
 	stdout, _ := runCLIWithConfig(t, cfgPath, nil, "ls", "/"+testFolder)
-	assertOutputContains(t, stdout, "src.txt", "source should still exist after copy")
-	assertOutputContains(t, stdout, "dst.txt", "destination should exist")
+	assert.Contains(t, stdout, "src.txt", "source should still exist after copy")
+	assert.Contains(t, stdout, "dst.txt", "destination should exist")
 }
 
 // runForceOverwrite creates a remote folder holding src.txt (srcContent) and
@@ -534,11 +533,11 @@ func runForceOverwrite(t *testing.T, cfgPath, verb, folderPrefix, srcContent, co
 
 	// Without --force the command should fail (destination already exists).
 	output := runCLIWithConfigExpectError(t, cfgPath, nil, verb, "/"+testFolder+"/src.txt", "/"+testFolder+"/dst.txt")
-	assertOutputContains(t, output, "already exists", "%s without --force should report destination exists", verb)
+	assert.Contains(t, output, "already exists", "%s without --force should report destination exists", verb)
 
 	// With --force it should succeed and overwrite.
 	_, stderr := runCLIWithConfig(t, cfgPath, nil, verb, "--force", "/"+testFolder+"/src.txt", "/"+testFolder+"/dst.txt")
-	assertOutputContains(t, stderr, confirmation, "%s --force should confirm the %s", verb, noun)
+	assert.Contains(t, stderr, confirmation, "%s --force should confirm the %s", verb, noun)
 
 	return testFolder
 }
@@ -568,16 +567,16 @@ func TestE2E_Mv_Folder(t *testing.T) {
 	// Move folder into dest-parent with a new name.
 	_, stderr := runCLIWithConfig(t, cfgPath, nil, "mv",
 		"/"+testFolder+"/source-dir", "/"+testFolder+"/dest-parent/moved-dir")
-	assertOutputContains(t, stderr, "Moved", "mv folder should confirm the move")
+	assert.Contains(t, stderr, "Moved", "mv folder should confirm the move")
 
 	// Verify folder contents are at the new location.
 	stdout, _ := runCLIWithConfig(t, cfgPath, nil, "ls", "/"+testFolder+"/dest-parent/moved-dir")
-	assertOutputContains(t, stdout, "inner.txt", "inner file should be in moved folder")
+	assert.Contains(t, stdout, "inner.txt", "inner file should be in moved folder")
 
 	// Verify source directory is gone from the parent.
 	stdout, _ = runCLIWithConfig(t, cfgPath, nil, "ls", "/"+testFolder)
-	assertOutputNotContains(t, stdout, "source-dir", "source directory should no longer exist")
-	assertOutputContains(t, stdout, "dest-parent", "dest-parent should still exist")
+	assert.NotContains(t, stdout, "source-dir", "source directory should no longer exist")
+	assert.Contains(t, stdout, "dest-parent", "dest-parent should still exist")
 }
 
 // ---------------------------------------------------------------------------
@@ -633,9 +632,9 @@ func TestE2E_Status_IssueLifecycle(t *testing.T) {
 
 	status := readStatusSyncState(t, cfgPath, env)
 	listedIssues := len(status.Issues)
-	require.Equalf(t, 1, listedIssues, "status issues: %s", printableIssues(status.Issues))
+	require.Equalf(t, 1, listedIssues, "status issues: %s", issuesText(status.Issues))
 	assert.Equal(t, "Path too long", status.Issues[0].Title)
-	assertOutputContains(t, strings.Join(status.Issues[0].Paths, "\n"), testFolder)
+	assert.Contains(t, strings.Join(status.Issues[0].Paths, "\n"), testFolder)
 
 	// Fix the underlying problem by removing the long path and creating
 	// a valid replacement that can sync normally.
@@ -647,8 +646,8 @@ func TestE2E_Status_IssueLifecycle(t *testing.T) {
 
 	status = readStatusSyncState(t, cfgPath, env)
 	listedIssues = len(status.Issues)
-	assert.Zerof(t, listedIssues, "status should be clean after the next sync: %s", printableIssues(status.Issues))
+	assert.Zerof(t, listedIssues, "status should be clean after the next sync: %s", issuesText(status.Issues))
 
 	listing, _ := runCLIWithConfig(t, cfgPath, env, "ls", "/"+testFolder)
-	assertOutputContains(t, listing, "fixed.txt", "replacement file should sync after the condition clears")
+	assert.Contains(t, listing, "fixed.txt", "replacement file should sync after the condition clears")
 }

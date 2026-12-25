@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -65,7 +66,7 @@ func TestE2E_SyncWatch_BasicRoundTrip(t *testing.T) {
 		// Some platforms return exit code 1 for signal-interrupted processes.
 		// Check that the daemon at least started correctly.
 		t.Logf("daemon exited with: %v", waitErr)
-		t.Logf("daemon stderr: %s", printable(stderr.String()))
+		t.Logf("daemon stderr: %s", outputTail(stderr.String()))
 	}
 }
 
@@ -105,13 +106,7 @@ func TestE2E_SyncWatch_OwnerSocketBlocksCompetingOwners(t *testing.T) {
 		require.NotEqual(t, context.DeadlineExceeded, ctx.Err(), "%s should fail promptly instead of hanging", name)
 
 		combinedOutput := stdout.String() + stderr.String()
-		assertOutputContains(
-			t,
-			combinedOutput,
-			"another onedrive-go sync is already running",
-			"%s should report the owner-socket conflict",
-			name,
-		)
+		assert.Contains(t, combinedOutput, "another onedrive-go sync is already running", "%s should report the owner-socket conflict", name)
 	}
 
 	assertCompetingOwnerFails("second watch owner", "sync", "--watch")
@@ -173,7 +168,7 @@ func TestE2E_SyncWatch_PauseResume(t *testing.T) {
 // rewrites the config to add drive2, sends a control-socket reload, and verifies
 // that drive2 starts syncing after the reload.
 func TestE2E_SyncWatch_ControlSocketReload(t *testing.T) {
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()

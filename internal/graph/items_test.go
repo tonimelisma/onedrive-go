@@ -2162,7 +2162,7 @@ func TestCopyItem_TransientDestinationVisibilityRetry(t *testing.T) {
 	defer srv.Close()
 
 	client := newNoRetryTestClient(t, srv.URL)
-	client.policies.copyDestination = testRetryPolicy()
+	client.policies.freshParent = testRetryPolicy()
 
 	result, err := client.CopyItem(t.Context(), driveid.New("d"), "item-to-copy", "dest-folder-id", "copy-of-file.txt")
 	require.NoError(t, err)

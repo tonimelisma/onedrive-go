@@ -24,7 +24,9 @@ const periodicScanJitterDivisor = 10
 // Default watch intervals.
 const (
 	defaultPollInterval = 5 * time.Minute
-	defaultDebounce     = 5 * time.Second
+	// DefaultDebounce is the quiet time a watch waits after the last local
+	// change before it plans a pass for it.
+	DefaultDebounce     = 5 * time.Second
 	watchObservationBuf = 256
 	watchDispatchBuf    = 0
 	// watchCompletionBuf is the buffer size for the action completion channel in
@@ -741,5 +743,5 @@ func resolveDebounce(opts WatchOptions) time.Duration {
 		return opts.Debounce
 	}
 
-	return defaultDebounce
+	return DefaultDebounce
 }

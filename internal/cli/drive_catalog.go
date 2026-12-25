@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -108,7 +107,8 @@ func annotateConfiguredDriveAuth(entries []driveListEntry, authByDrive map[drive
 // existing tokens, at most discoveryConcurrency accounts at once. Filters out
 // drives already in config. spSiteLimit controls how many SharePoint sites are
 // fetched (sharePointSiteLimit for default, sharePointSiteUnlimited when --all
-// is passed). The gaps are the SharePoint sources that did not answer.
+// is passed). The findings are the accounts', at their index; the gaps are the
+// SharePoint sources that did not answer.
 func discoverAvailableDrives(
 	ctx context.Context,
 	cfg *config.Config,
@@ -117,55 +117,41 @@ func discoverAvailableDrives(
 	logger *slog.Logger,
 	recorder *authProofRecorder,
 	runtime *driveops.SessionRuntime,
-) ([]driveListEntry, []accountAuthRequirement, []accountDegradedNotice, sharePointGaps) {
-	if len(accounts) == 0 {
-		return nil, nil, nil, sharePointGaps{}
+) ([]driveListEntry, []accountFinding, sharePointGaps) {
+	type accountDrives struct {
+		entries []driveListEntry
+		gaps    sharePointGaps
 	}
-
-	var (
-		mu           sync.Mutex // guards entries/authRequired/degraded/gaps while token workers append results
-		entries      []driveListEntry
-		authRequired []accountAuthRequirement
-		degraded     []accountDegradedNotice
-		gaps         sharePointGaps
-	)
-	// record is the one holder of mu, and releases it with defer: a token
-	// worker's panic boundary records through it, and would wait forever on a
-	// lock a panic left held.
-	record := func(
-		tokenEntries []driveListEntry,
-		tokenAuthRequired []accountAuthRequirement,
-		tokenDegraded []accountDegradedNotice,
-		tokenGaps sharePointGaps,
-	) {
-		mu.Lock()
-		defer mu.Unlock()
-		entries = append(entries, tokenEntries...)
-		authRequired = append(authRequired, tokenAuthRequired...)
-		degraded = append(degraded, tokenDegraded...)
-		gaps.UnlistedSites = append(gaps.UnlistedSites, tokenGaps.UnlistedSites...)
-		gaps.FailedSiteSearches = append(gaps.FailedSiteSearches, tokenGaps.FailedSiteSearches...)
-	}
-
+	// Each account's worker writes at the account's index alone.
+	perAccount := make([]accountDrives, len(accounts))
+	findings := make([]accountFinding, len(accounts))
 	runBounded(ctx, logger, len(accounts),
 		func(i int) string { return "while listing the drives of " + accounts[i].Email },
 		func(i int) {
-			record(discoverDrivesForAccount(ctx, &accounts[i], cfg, spSiteLimit, logger, recorder, runtime))
+			found := &perAccount[i]
+			found.entries, findings[i], found.gaps = discoverDrivesForAccount(
+				ctx, &accounts[i], cfg, spSiteLimit, logger, recorder, runtime)
 		},
 		// A panic is this account's failure to load, reported the way a
 		// failed /me/drives is, while the other accounts load.
-		func(i int) {
-			record(nil, nil, []accountDegradedNotice{degradedNotice(&accounts[i], driveCatalogUnavailableReason)}, sharePointGaps{})
-		},
+		func(i int) { findings[i] = accountFinding{Degraded: driveCatalogUnavailableReason} },
 	)
 
+	var (
+		entries []driveListEntry
+		gaps    sharePointGaps
+	)
+	for i := range perAccount {
+		entries = append(entries, perAccount[i].entries...)
+		gaps.UnlistedSites = append(gaps.UnlistedSites, perAccount[i].gaps.UnlistedSites...)
+		gaps.FailedSiteSearches = append(gaps.FailedSiteSearches, perAccount[i].gaps.FailedSiteSearches...)
+	}
 	slices.SortFunc(entries, func(a, b driveListEntry) int {
 		return cmp.Compare(a.CanonicalID, b.CanonicalID)
 	})
-	// Token workers record in the order they finish.
 	sortSharePointGaps(&gaps)
 
-	return entries, mergeAuthRequirements(authRequired), mergeDegradedNotices(degraded), gaps
+	return entries, findings, gaps
 }
 
 // discoverDrivesForAccount discovers all available drives of one signed-in
@@ -178,30 +164,30 @@ func discoverDrivesForAccount(
 	logger *slog.Logger,
 	recorder *authProofRecorder,
 	runtime *driveops.SessionRuntime,
-) ([]driveListEntry, []accountAuthRequirement, []accountDegradedNotice, sharePointGaps) {
+) ([]driveListEntry, accountFinding, sharePointGaps) {
 	tokenCID := account.AccountCanonicalID
 	tokenPath := config.DriveTokenPath(tokenCID)
 	if tokenPath == "" {
-		return nil, nil, nil, sharePointGaps{}
+		return nil, accountFinding{}, sharePointGaps{}
 	}
 
 	client, err := runtime.BootstrapClient(tokenPath)
 	if err != nil {
 		logger.Debug("skipping token for drive discovery", "token", tokenCID.String(), "error", err)
 
-		return nil, []accountAuthRequirement{tokenAuthRequirement(account, err)}, nil, sharePointGaps{}
+		return nil, accountFinding{SignIn: signInFailureReason(err)}, sharePointGaps{}
 	}
 	attachAccountAuthProof(client, recorder, tokenCID, "drive-list")
 
-	entries, authRequired, degraded := discoverAccessibleDrives(
+	entries, finding := discoverAccessibleDrives(
 		ctx,
 		client,
 		cfg,
 		account,
 		logger,
 	)
-	if len(authRequired) > 0 {
-		return nil, authRequired, nil, sharePointGaps{}
+	if finding.SignIn != "" {
+		return nil, finding, sharePointGaps{}
 	}
 
 	// For business accounts, discover SharePoint sites.
@@ -212,7 +198,7 @@ func discoverDrivesForAccount(
 		entries = append(entries, spEntries...)
 	}
 
-	return entries, nil, degraded, gaps
+	return entries, finding, gaps
 }
 
 type accessibleDriveCatalogClient interface {
@@ -226,21 +212,21 @@ func discoverAccessibleDrives(
 	cfg *config.Config,
 	account *accountView,
 	logger *slog.Logger,
-) ([]driveListEntry, []accountAuthRequirement, []accountDegradedNotice) {
+) ([]driveListEntry, accountFinding) {
 	tokenCID := account.AccountCanonicalID
 	drives, err := client.Drives(ctx)
 	if err != nil {
 		logger.Debug("failed to list drives for token", "token", tokenCID.String(), "error", err)
 
 		if errors.Is(err, graph.ErrUnauthorized) {
-			return nil, []accountAuthRequirement{tokenAuthRequirement(account, err)}, nil
+			return nil, accountFinding{SignIn: signInFailureReason(err)}
 		}
 		logger.Warn("degrading drive-list live discovery after /me/drives failure",
 			degradedDiscoveryLogAttrs(tokenCID.String(), graphMeDrivesEndpoint, err)...,
 		)
 
 		entries := appendPrimaryDriveFallbackEntry(ctx, nil, client, cfg, tokenCID, logger)
-		return entries, nil, []accountDegradedNotice{degradedNotice(account, driveCatalogUnavailableReason)}
+		return entries, accountFinding{Degraded: driveCatalogUnavailableReason}
 	}
 
 	var entries []driveListEntry
@@ -248,7 +234,7 @@ func discoverAccessibleDrives(
 		entries = appendAvailableCatalogDrive(entries, cfg, tokenCID, d, logger)
 	}
 
-	return entries, nil, nil
+	return entries, accountFinding{}
 }
 
 // appendAvailableCatalogDrive appends drive to entries unless config already
@@ -300,12 +286,6 @@ func appendPrimaryDriveFallbackEntry(
 	}
 
 	return appendAvailableCatalogDrive(entries, cfg, account, *primary, logger)
-}
-
-// tokenAuthRequirement is the sign-in requirement of an account whose token
-// failed with err, on loading it or on a request.
-func tokenAuthRequirement(account *accountView, err error) accountAuthRequirement {
-	return authRequirement(account, requiredAuthHealth(signInFailureReason(err)))
 }
 
 // unlistedSite is a SharePoint site whose document libraries could not be

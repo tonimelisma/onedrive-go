@@ -112,13 +112,11 @@ func TestE2E_Edge_InvalidFilenameRejection(t *testing.T) {
 	_, stderr := runSyncUntilOnlyConditionsRemain(t, cfgPath, env, "--upload-only")
 
 	// The debug stderr should mention skipping the invalid entry.
-	assertOutputContains(t, stderr, "skipping invalid entry",
-		"should log debug message about invalid filename")
+	assert.Contains(t, stderr, "skipping invalid entry", "should log debug message about invalid filename")
 
 	// Verify only valid.txt appeared remotely (poll for eventual consistency).
 	stdout, _ := waitForRemoteReadContains(t, opsCfgPath, nil, "", "valid.txt", pollTimeout, "ls", "/"+testFolder)
-	assertOutputNotContains(t, stdout, "CON",
-		"invalid filename should not be uploaded")
+	assert.NotContains(t, stdout, "CON", "invalid filename should not be uploaded")
 }
 
 // TestE2E_Edge_RapidFileChurn validates that creating, modifying, deleting,

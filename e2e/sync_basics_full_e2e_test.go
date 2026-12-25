@@ -35,7 +35,7 @@ func TestE2E_Sync_Conflicts(t *testing.T) {
 	// it resolved; a conflict copy is not work left, and the pass may leave
 	// work a transient failure causes.
 	out, _ := runSyncPass(t, cfgPath, env)
-	assertOutputContains(t, out, "Conflict, kept both versions of")
+	assert.Contains(t, out, "Conflict, kept both versions of")
 
 	content := mustReadFile(t, conflictFile)
 	assert.Equal(t, "remote edit", string(content))
@@ -76,7 +76,7 @@ sync_dir = %q
 
 	cfgPath := writeConfig(t)
 	out, _ := runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
-	assertOutputContains(t, out, "(upload only)")
+	assert.Contains(t, out, "(upload only)")
 
 	firstRelPath := filepath.ToSlash(filepath.Join(testFolder, "file1.txt"))
 	requireBaselinePathPresent(t, env, firstRelPath)
@@ -90,7 +90,7 @@ sync_dir = %q
 		filepath.Join(localDir, "file2.txt"), []byte("second file\n"), 0o600))
 
 	out, _ = runSyncThroughTransientFailures(t, cfgPath2, env, "--upload-only")
-	assertOutputContains(t, out, "(upload only)")
+	assert.Contains(t, out, "(upload only)")
 
 	secondRelPath := filepath.ToSlash(filepath.Join(testFolder, "file2.txt"))
 	requireBaselinePathPresent(t, env, firstRelPath)

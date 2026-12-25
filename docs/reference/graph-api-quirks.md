@@ -362,8 +362,9 @@ Runtime policy:
 - only the copy start request gets the retry
 - retry remains narrow: only HTTP 404, only when the Graph message contains
   `destination location`
-- the current production retry budget is 6 total attempts with 250ms base, 2x
-  multiplier, no jitter, and 4s max
+- the budget is `retry.FreshParentPolicy()`, the one of a new file's create in a
+  new folder: 9 total attempts with 250ms base, 2x multiplier, no jitter, and
+  8s max
 - post-success listing/readback still belongs to normal path-convergence or
   caller polling; the graph boundary owns only the start-copy false negative
 
@@ -610,9 +611,7 @@ Runtime policy:
 - callers that only need those facts project them through
   `graph.ExtractQuirkEvidence`; the quirk wrapper remains the behavior-bearing
   error so retry classification does not leak into a second generic error model
-- scheduled/manual `devtool verify e2e-full --classify-live-quirks` may rerun
-  the strict auth preflight once for this exact known quirk and only downgrade
-  it when the rerun passes; required per-PR lanes stay strict
+- a preflight that still fails is red in every lane: nothing reruns it
 - required live lanes use a longer repo-owned auth-preflight endpoint budget
   than ordinary 30-second polls, and graph integration tests use a test-only
   drive-discovery policy scoped to the integration timeout, so CI can observe
@@ -930,7 +929,7 @@ Graph caught up.
 Runtime policy:
 - new files are created by body (`CreateFile`, `POST /items/{parent}/children`),
   and that create retries the exact fresh-parent `404 itemNotFound` case as
-  quirk `file-create-transient-404` with `retry.FileCreatePolicy()` (`9` total
+  quirk `file-create-transient-404` with `retry.FreshParentPolicy()` (`9` total
   attempts, `250ms` base, `8s` max, no jitter, about 32 s scheduled). It covers
   the window the old two-stage budget did (a shorter session budget, then a
   simple-upload replay of `7` attempts at up to `8s`) now that every create

@@ -29,7 +29,7 @@ func fastE2ELiveTestNames() []string {
 		"TestE2E_FixturePreflight_Fast",
 		"TestE2E_ShortcutSmoke_DownloadOnlyProjectsChildMount",
 		"TestE2E_SyncWatch_WebsocketDisabledLongPollRegression",
-		fastDownloadTestName,
+		"TestE2E_Sync_DownloadOnly",
 		"TestE2E_Sync_UploadOnly",
 		"TestE2E_TrackedFilesNameNoTestAccount",
 	}
@@ -100,7 +100,7 @@ func fakeFullE2ETests() []string {
 		"TestE2E_Sync_DeletePropagation",
 		"TestE2E_Orchestrator_WatchSimultaneous",
 		"TestE2E_SyncWatch_PauseResume",
-		websocketRestartTestName,
+		"TestE2E_SyncWatch_WebsocketRemoteWakeAndRestart",
 	}
 }
 

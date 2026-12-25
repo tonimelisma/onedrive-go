@@ -64,12 +64,12 @@ func TestInstallSuiteQuirkRecorderForTestRestoresPreviousRecorder(t *testing.T) 
 		suiteQuirkRecorder = original
 	})
 
-	previous, err := newE2EQuirkRecorder(t.TempDir(), suiteDriveRoles)
+	previous, err := newE2EQuirkRecorder(t.TempDir())
 	require.NoError(t, err)
 	suiteQuirkRecorder = previous
 
 	t.Run("override", func(t *testing.T) {
-		current, err := newE2EQuirkRecorder(t.TempDir(), suiteDriveRoles)
+		current, err := newE2EQuirkRecorder(t.TempDir())
 		require.NoError(t, err)
 
 		installSuiteQuirkRecorderForTest(t, current)

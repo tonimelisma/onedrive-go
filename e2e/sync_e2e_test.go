@@ -146,8 +146,8 @@ func createIsolatedSharedRoot(t *testing.T, dataDir string) *isolatedSharedRoot 
 	require.NoError(t, err)
 
 	ownerDrive, found := catalog.DriveByCanonicalID(ownerCID)
-	require.Truef(t, found, "missing catalog drive record for %s", suiteDriveRoles.Role(drive))
-	require.NotEmpty(t, ownerDrive.RemoteDriveID, "catalog drive record for %s should include remote drive ID", suiteDriveRoles.Role(drive))
+	require.Truef(t, found, "missing catalog drive record for %s", drive)
+	require.NotEmpty(t, ownerDrive.RemoteDriveID, "catalog drive record for %s should include remote drive ID", drive)
 
 	sharedCID, err := driveid.ConstructShared(ownerCID.AccountID(), ownerDrive.RemoteDriveID, stat.ID)
 	require.NoError(t, err)
@@ -235,7 +235,7 @@ func snapshotLocalTree(t *testing.T, root string) map[string]string {
 			".": "missing",
 		}
 	}
-	requireNoLocalError(t, err, "stat the local tree's root")
+	require.NoError(t, err, "stat the local tree's root")
 
 	snapshot := map[string]string{}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
@@ -274,7 +274,7 @@ func snapshotLocalTree(t *testing.T, root string) map[string]string {
 
 		return nil
 	})
-	requireNoLocalError(t, err, "snapshot the local tree")
+	require.NoError(t, err, "snapshot the local tree")
 
 	return snapshot
 }
@@ -371,7 +371,7 @@ func mkdirRemoteFolderForDrive(
 		decision := classifyFixtureMkdirCommandFailure(stderr)
 		if attempt >= remoteFixtureMkdirMaxAttempts-1 || !decision.Retry {
 			require.NoErrorf(t, mkdirErr, "CLI command %v failed\nstdout: %s\nstderr: %s",
-				[]string{"mkdir", remotePath}, printable(stdout), printable(stderr))
+				[]string{"mkdir", remotePath}, outputTail(stdout), outputTail(stderr))
 		}
 		recordLiveProviderRecurrenceEvent(
 			t,
@@ -435,7 +435,7 @@ func putRemoteFileForDrive(
 		decision := classifyFixturePutCommandFailure(stderr)
 		if attempt >= remoteFixturePutMaxAttempts-1 || !decision.Retry {
 			require.NoErrorf(t, putErr, "CLI command %v failed\nstdout: %s\nstderr: %s",
-				[]string{"put", tmpFile.Name(), remotePath}, printable(stdout), printable(stderr))
+				[]string{"put", tmpFile.Name(), remotePath}, outputTail(stdout), outputTail(stderr))
 		}
 		recordLiveProviderRecurrenceEvent(
 			t,
@@ -487,8 +487,8 @@ func TestE2E_Sync_UploadOnly(t *testing.T) {
 	// Single pass by design: this one pass must name each file it uploads; it
 	// may leave work a transient failure causes.
 	out, _ := runSyncPass(t, cfgPath, env, "--upload-only")
-	assertOutputContains(t, out, "(upload only)")
-	assertOutputContains(t, out, "Uploaded "+testFolder+"/upload-test.txt", "each uploaded file is named")
+	assert.Contains(t, out, "(upload only)")
+	assert.Contains(t, out, "Uploaded "+testFolder+"/upload-test.txt", "each uploaded file is named")
 
 	// Upload-only success is persisted in the durable baseline immediately even
 	// when follow-on remote path reads still lag Graph visibility convergence.
@@ -528,7 +528,7 @@ func TestE2E_Sync_DownloadOnly(t *testing.T) {
 	// Run sync --download-only.
 	localPath := filepath.Join(syncDir, testFolder, "download-test.txt")
 	var downloaded []byte
-	attempt := requireSyncEventuallyConverges(
+	syncOut := requireSyncEventuallyConverges(
 		t,
 		cfgPath,
 		env,
@@ -549,7 +549,7 @@ func TestE2E_Sync_DownloadOnly(t *testing.T) {
 		},
 		"--download-only",
 	)
-	assertOutputContains(t, attempt.Last().Stdout, "(download only)")
+	assert.Contains(t, syncOut, "(download only)")
 	assert.Equal(t, content, downloaded)
 }
 
@@ -652,9 +652,7 @@ func writeMultiDriveConfig(t *testing.T, syncDir1, syncDir2 string) (string, map
 	return cfgPath, env
 }
 
-// copyTokenFileForDrive copies the token file for a specific drive ID. The
-// file's name spells the drive's account, and so does an os error about it:
-// a failure names the drive by its role.
+// copyTokenFileForDrive copies the token file for a specific drive ID.
 func copyTokenFileForDrive(t *testing.T, srcDir, dstDir, driveID string) {
 	t.Helper()
 
@@ -662,11 +660,10 @@ func copyTokenFileForDrive(t *testing.T, srcDir, dstDir, driveID string) {
 	srcPath := filepath.Join(srcDir, name)
 
 	data, err := os.ReadFile(srcPath) //nolint:gosec // token file in the suite's isolated data dir
-	requireNoLocalError(t, err, "read the token file of "+suiteDriveRoles.Role(driveID))
+	require.NoError(t, err, "read the token file of "+driveID)
 
 	//nolint:gosec // destination is the test's own per-test data dir
-	requireNoLocalError(t, os.WriteFile(filepath.Join(dstDir, name), data, 0o600),
-		"copy the token file of "+suiteDriveRoles.Role(driveID))
+	require.NoError(t, os.WriteFile(filepath.Join(dstDir, name), data, 0o600), "copy the token file of "+driveID)
 
 	// Copy the managed inventory catalog.
 	testutil.CopyCatalogFile(srcDir, dstDir)
@@ -705,10 +702,10 @@ func cleanupRemoteFolderForDrive(t *testing.T, driveID, folder string) {
 
 	t.Logf(
 		"warning: cleanup remote folder failed after retries for drive=%s folder=%s\nstdout: %s\nstderr: %s\nerr: %v",
-		suiteDriveRoles.Role(driveID),
+		driveID,
 		folder,
-		printable(lastStdout),
-		printable(lastStderr),
+		outputTail(lastStdout),
+		outputTail(lastStderr),
 		lastErr,
 	)
 }
@@ -721,7 +718,7 @@ func openDriveStateDBForSyncTest(t *testing.T, env map[string]string) *sql.DB {
 
 	sanitizedDrive := strings.ReplaceAll(resolveDriveSelection(env, ""), ":", "_")
 	dbPath := filepath.Join(dataHome, "onedrive-go", "state_"+sanitizedDrive+".db")
-	if !assertLocalPath(t, dbPath, localFile) {
+	if !assert.FileExists(t, dbPath) {
 		t.FailNow()
 	}
 

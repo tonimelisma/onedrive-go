@@ -94,12 +94,15 @@ func nightlyRunViewOf(t *testing.T, event string, branch string, conclusions map
 	return string(view)
 }
 
+// nightlyInProgress is the status GitHub gives a run or job that is running.
+const nightlyInProgress = "in_progress"
+
 // nightlyStartedJob is a job a runner picked up, as `gh run view --json jobs`
 // lists it: with a start time and its first step, unless it was skipped.
 func nightlyStartedJob(id int64, name string, conclusion string) map[string]any {
 	status := checkStatusCompleted
 	if conclusion == "" {
-		status = checkStatusInProgress
+		status = nightlyInProgress
 	}
 	steps := []map[string]string{{"name": "Set up job"}}
 	if conclusion == checkConclusionSkipped {
@@ -1108,7 +1111,7 @@ func TestNightlyCheckListsScheduledRunsOfMainOnly(t *testing.T) {
 	flags := ghFields(remote.runListArgs[0])
 	assert.Equal(t, ciEventSchedule, flags["--event"])
 	assert.Equal(t, mainBranchName, flags["--branch"])
-	assert.Equal(t, nightlyWorkflowFile, flags["--workflow"])
+	assert.Equal(t, ciWorkflowFile, flags["--workflow"])
 }
 
 // Validates: R-6.10.16, R-6.10.23
@@ -1201,7 +1204,7 @@ func TestNightlyCheckReadsTheNewestCompletedRun(t *testing.T) {
 
 	remote := failingNightlyRemote(t)
 	remote.runs = nightlyRunList(t,
-		nightlyListedRun{id: 5000, status: checkStatusInProgress, age: time.Hour},
+		nightlyListedRun{id: 5000, status: nightlyInProgress, age: time.Hour},
 		nightlyListedRun{id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionCancelled, age: 25 * time.Hour},
 	)
 
@@ -1223,7 +1226,7 @@ func TestNightlyCheckFindsARunStillRunningPastItsBound(t *testing.T) {
 
 	remote := failingNightlyRemote(t)
 	remote.runs = nightlyRunList(t,
-		nightlyListedRun{id: 5000, status: checkStatusInProgress, age: nightlyTestBound + time.Minute},
+		nightlyListedRun{id: 5000, status: nightlyInProgress, age: nightlyTestBound + time.Minute},
 		nightlyListedRun{id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionFailure, age: 30 * time.Hour},
 	)
 
@@ -1246,7 +1249,7 @@ func TestNightlyCheckPassesOverARerunStartedWithinItsBound(t *testing.T) {
 
 	remote := failingNightlyRemote(t)
 	remote.runs = nightlyRunList(t,
-		nightlyListedRun{id: 5000, status: checkStatusInProgress, age: 30 * time.Hour, attemptAge: time.Hour},
+		nightlyListedRun{id: 5000, status: nightlyInProgress, age: 30 * time.Hour, attemptAge: time.Hour},
 		nightlyListedRun{id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionFailure, age: 34 * time.Hour},
 	)
 

@@ -221,10 +221,7 @@ transfer manager it built and the run clock (`nowFunc`), all required, and every
 `syncexec.WorkerPoolInputs`; neither has a setter. Each zero value is production
 behavior (`TestEngineHooks_ZeroValueIsProduction`, and a
 `TestHooks_ZeroValueIsProduction` in each package). Production code passes a
-hooks value through and reads its fields but never sets one: `devtool verify`'s
-test-conventions check refuses, in a non-test file, a hooks-typed composite
-literal with a field in it and an assignment to a field of a hooks value
-(R-6.10.29, `TestRunTestConventionsRefusesAProductionFileThatSetsAHook`). A
+hooks value through and reads its fields but never sets one (R-6.10.29). A
 test that arms a crash after its engine has synced arms the crash switch its
 test engine was built with. The callbacks a run reports to
 (`Listeners`: debug events, activity, progress) are not test seams and stay

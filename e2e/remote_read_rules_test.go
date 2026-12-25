@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
 // This file has no build tags, so its tests run in the untagged quick lane
@@ -111,12 +110,9 @@ func remotePollAccepts(ready func(stdout, stderr string, err error) bool, stdout
 }
 
 // remotePollTimeoutMessage is the failure message of a remote poll that timed
-// out: what it waited for, through which command, and the last attempt's
-// output masked and bounded (printableWith), every account, drive and item
-// of the test accounts named by role, because the repository's CI logs are
-// public.
+// out: what it waited for, through which command, and the end of the last
+// attempt's output.
 func remotePollTimeoutMessage(
-	roles testutil.DriveRoles,
 	timeout time.Duration,
 	description string,
 	args []string,
@@ -125,8 +121,8 @@ func remotePollTimeoutMessage(
 ) string {
 	return fmt.Sprintf(
 		"after %v waiting for %s via %s\nlast stdout: %s\nlast stderr: %s",
-		timeout, roles.Redact(description), roles.Redact(fmt.Sprint(args)),
-		printableWith(roles, stdout), printableWith(roles, stderr),
+		timeout, description, args,
+		outputTail(stdout), outputTail(stderr),
 	)
 }
 
@@ -203,36 +199,6 @@ func TestRemotePollAcceptsNoAttemptMarkedLagging(t *testing.T) {
 		"a 404 the listing recovery let through is the predicate's to judge")
 	assert.True(t, remotePollAccepts(readsNotFoundAsGone, "a.txt\n", "", nil))
 	assert.False(t, remotePollAccepts(readsNotFoundAsGone, "", "graph: HTTP 503", assert.AnError))
-}
-
-// A timed-out poll prints its last output for diagnosis, with each configured
-// drive and its account named by role in every spelling a command or a Graph
-// URL can print.
-//
-// Validates: R-6.10.27
-func TestRemotePollTimeoutMessageNamesDrivesByRole(t *testing.T) {
-	t.Parallel()
-
-	const account = "alice@example.com"
-	canonicalID := "personal:aliceaccount"
-	roles := testutil.NewSuiteRoles([]string{canonicalID}, []testutil.IdentityRole{{Value: account, Role: "drive-1-account"}})
-
-	message := remotePollTimeoutMessage(
-		roles,
-		time.Minute,
-		"status reports "+canonicalID+" no longer paused",
-		[]string{"--drive", canonicalID, "stat", "/a.txt"},
-		`{"account_email":"`+account+`"}`,
-		"GET https://graph.microsoft.com/v1.0/users/alice%40example.com/drive\nstate_personal_aliceaccount.db",
-	)
-
-	assert.NotContains(t, message, account)
-	assert.NotContains(t, strings.ToLower(message), "alice%40example.com")
-	assert.Contains(t, message, "status reports drive-1 no longer paused")
-	assert.Contains(t, message, `{"account_email":"drive-1-account"}`)
-	assert.Contains(t, message, "users/drive-1-account/drive")
-	assert.Contains(t, message, "state_drive-1.db")
-	assert.Contains(t, message, "via [--drive drive-1 stat /a.txt]")
 }
 
 // The sentence the CLI prints for an item OneDrive does not have

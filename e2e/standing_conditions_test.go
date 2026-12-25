@@ -30,9 +30,8 @@ const standingConditionSettledReason = "the pass left only conditions the accoun
 // no test can clear it. settleStandingSyncConditions then gives a test the
 // pass it would have seen without it.
 //
-// Its output names a drive by role and gives counts only: it runs from
-// TestMain, whose output reaches the public CI log. What the passes printed
-// goes to the suite's debug log.
+// Its output gives counts only; what the passes printed goes to the suite's
+// debug log.
 //
 // A drive whose baseline pass cannot be read records nothing and the suite
 // goes on: its tests then see the command's own exit code. One finding stops
@@ -44,7 +43,6 @@ func recordStandingSyncConditions(cleanupIsolation func(), tmpDir string, driveI
 			continue
 		}
 
-		role := suiteDriveRoles.Role(driveID)
 		stdout, err := runStandingBaselinePass(tmpDir, driveID)
 		if err == nil {
 			continue
@@ -53,7 +51,7 @@ func recordStandingSyncConditions(cleanupIsolation func(), tmpDir string, driveI
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) || exitErr.ExitCode() != syncExitLeftWork {
 			fmt.Fprintf(os.Stderr, "E2E standing conditions: drive=%s nothing recorded, the baseline pass did not finish: %s\n",
-				role, suiteDriveRoles.Redact(err.Error()))
+				driveID, err)
 			continue
 		}
 
@@ -64,14 +62,14 @@ func recordStandingSyncConditions(cleanupIsolation func(), tmpDir string, driveI
 			abortSuitef(cleanupIsolation, tmpDir,
 				"E2E standing conditions: drive=%s leaves %d items unsynced on a first download-only pass that names no mount; "+
 					"no test's own left work could be told from them. Clear them in the test account (%s has the pass).",
-				role, pass.Unattributed(), debugLogPath(standingBaselineLogName))
+				driveID, pass.Unattributed(), debugLogPath(standingBaselineLogName))
 		case pass.Empty():
-			fmt.Fprintf(os.Stderr, "E2E standing conditions: drive=%s nothing recorded, the baseline pass left work that is no standing condition\n", role)
+			fmt.Fprintf(os.Stderr, "E2E standing conditions: drive=%s nothing recorded, the baseline pass left work that is no standing condition\n", driveID)
 		default:
 			suiteStandingConditions.RecordBaseline(stdout)
 			fmt.Fprintf(os.Stderr,
 				"E2E standing conditions: drive=%s %d mounts leave %d items unsynced before any test; a pass that leaves only these reads as clean\n",
-				role, pass.Mounts(), pass.Items())
+				driveID, pass.Mounts(), pass.Items())
 		}
 	}
 }

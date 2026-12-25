@@ -334,7 +334,8 @@ the nightly lanes, stress membership, seeds and the live buckets are specified i
   exhaustive-tier failure can reach `main` and is caught by the nightly**, which can therefore be
   red through no change of yours: the start stage says what to do.
 - The coverage gate's number lives only in requirement R-6.10.4, which devtool reads.
-- Live tests run against live OneDrive test accounts, only in CI. Test account names are never
+- Live tests run against one live OneDrive test account, only in CI; those that need a second
+  one (two drives, anything shared) skip and the log says so. Test account names are never
   committed and never GitHub variables: CI reads the test drives and the allowlist from Azure
   Key Vault, masks them, writes `.testdata/` and exports the test-account variables;
   `TestE2E_TrackedFilesNameNoTestAccount` fails when a tracked file spells a configured account.

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +50,7 @@ func TestE2E_Status_JSONShape(t *testing.T) {
 
 func TestE2E_Status_FilteredDriveIsSubsetOfAllDrives(t *testing.T) {
 	t.Parallel()
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()
@@ -105,7 +104,7 @@ func TestE2E_SyncIsolated_QuietMode(t *testing.T) {
 // produces per-drive report headers with separator lines. Requires drive2.
 func TestE2E_Orchestrator_MultiDriveReport(t *testing.T) {
 	t.Parallel()
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()
@@ -137,5 +136,5 @@ func TestE2E_Orchestrator_MultiDriveReport(t *testing.T) {
 	out, _ := runSyncPassAllDrives(t, cfgPath, env, "--upload-only")
 
 	// Multi-drive output names the drive on each summary line.
-	assertOutputMatches(t, regexp.MustCompile(`(?m)^.+: (Done in|Up to date)`), out, "multi-drive summaries should be prefixed with the drive name")
+	assert.Regexp(t, `(?m)^.+: (Done in|Up to date)`, out, "multi-drive summaries should be prefixed with the drive name")
 }

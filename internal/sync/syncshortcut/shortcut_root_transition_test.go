@@ -492,8 +492,6 @@ func TestPlanShortcutRootReleaseCleanupBlocksOnCleanupError(t *testing.T) {
 // for a final drain is not changed.
 //
 // Validates: R-2.4.18
-//
-//stress:once a shortcut root's final-drain state, without goroutines
 func TestPlanExcludedRetiringShortcutRootSkipsTheDrainNoChildRuns(t *testing.T) {
 	t.Parallel()
 
@@ -539,8 +537,6 @@ func TestPlanExcludedRetiringShortcutRootSkipsTheDrainNoChildRuns(t *testing.T) 
 // that still holds something when the clean drain is acknowledged goes back
 // to the final drain, so the child that owns the content runs again; it is not
 // a blocked cleanup.
-//
-//stress:once a shortcut root's final-drain state, without goroutines
 func TestPlanShortcutRootReleaseCleanupSendsANonEmptyRootBackToTheFinalDrain(t *testing.T) {
 	t.Parallel()
 

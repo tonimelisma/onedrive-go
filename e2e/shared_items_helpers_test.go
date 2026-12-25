@@ -55,6 +55,7 @@ var (
 
 func requireSharedFileLink(t *testing.T) string {
 	t.Helper()
+	requireSecondAccount(t)
 
 	rawLink := liveConfig.Fixtures.SharedFileLink
 	require.NotEmpty(t, rawLink,
@@ -76,6 +77,7 @@ var missingShortcuts sync.Map
 // that. A missing shortcut fails the test with what a person has to do.
 func requireShortcutFixture(t *testing.T, kind shortcutFixtureKind) *resolvedShortcutFixture {
 	t.Helper()
+	requireSecondAccount(t)
 
 	if parentRole, isMissing := missingShortcuts.Load(kind); isMissing {
 		require.FailNow(t, missingShortcutText(kind, fmt.Sprint(parentRole)))
@@ -118,12 +120,11 @@ func requireShortcutFixture(t *testing.T, kind shortcutFixtureKind) *resolvedSho
 // put it back, and keeps a missing one in mind for the tests that follow.
 func shortcutFailureText(fixture *resolvedShortcutFixture, err error) string {
 	if !errors.Is(err, errShortcutMissing) {
-		return printable(fmt.Sprintf("the %s shortcut: %v", fixture.Kind, err))
+		return outputTail(fmt.Sprintf("the %s shortcut: %v", fixture.Kind, err))
 	}
-	parentRole := suiteDriveRoles.Role(fixture.ParentDrive)
-	missingShortcuts.Store(fixture.Kind, parentRole)
+	missingShortcuts.Store(fixture.Kind, fixture.ParentDrive)
 
-	return missingShortcutText(fixture.Kind, parentRole)
+	return missingShortcutText(fixture.Kind, fixture.ParentDrive)
 }
 
 // resolveShortcutTarget finds a shortcut fixture's shared folder and proves
@@ -211,18 +212,16 @@ func waitForShortcutSharedItem(
 		}
 
 		if time.Now().After(deadline) {
-			// The sharer is named by its variable: an address no configured
-			// drive has would reach the public log.
 			require.FailNow(t, fmt.Sprintf(
 				"%s shortcut fixture %q did not appear in shared --json for %s shared by its "+
-					"ONEDRIVE_TEST_SHORTCUT_%s_SHARER_EMAIL within %v; last_items=%d last_err=%s",
+					"ONEDRIVE_TEST_SHORTCUT_%s_SHARER_EMAIL within %v; last_items=%d last_err=%v",
 				fixture.Kind,
-				suiteDriveRoles.Redact(fixture.ShortcutName),
-				suiteDriveRoles.Role(fixture.ParentDrive),
+				fixture.ShortcutName,
+				fixture.ParentDrive,
 				shortcutFixtureEnvStem(fixture.Kind),
 				sharedTargetSearchTimeout,
 				len(lastListing.Items),
-				printable(fmt.Sprint(lastErr)),
+				lastErr,
 			))
 		}
 
@@ -246,7 +245,7 @@ func shortcutSentinelReachable(
 	stdout, stderr, err := runCLICore(t, cfgPath, env, "", "get", fixture.SharedItem.Selector, downloadRoot)
 	if err != nil {
 		return fmt.Errorf("download shortcut shared target: %w\nstdout: %s\nstderr: %s",
-			err, printable(stdout), printable(stderr))
+			err, outputTail(stdout), outputTail(stderr))
 	}
 
 	sentinelPath := filepath.Join(downloadRoot, filepath.FromSlash(strings.TrimPrefix(path.Clean(fixture.SentinelPath), "/")))
@@ -265,7 +264,7 @@ func requireActiveShortcutChild(
 	t.Helper()
 
 	record, isActive, err := findActiveShortcutChild(t, env, fixture, fixture.ShortcutName)
-	requireNoErrorByRole(t, err)
+	require.NoError(t, err)
 	if isActive {
 		return record
 	}
@@ -273,33 +272,12 @@ func requireActiveShortcutChild(
 	require.Failf(t,
 		"active shortcut child mount missing",
 		"parent=%s shortcut=%q remote=fixture.SharedItem state=%q reason=%q",
-		suiteDriveRoles.Role(fixture.ParentDrive),
-		suiteDriveRoles.Redact(fixture.ShortcutName),
+		fixture.ParentDrive,
+		fixture.ShortcutName,
 		record.State,
 		record.StateReason,
 	)
 	return shortcutChildE2ERecord{}
-}
-
-// requireNoErrorByRole stops the test when err is set, printing its text with
-// every configured drive and its account named by role: an error that names
-// a state database spells its drive in the file name.
-func requireNoErrorByRole(t *testing.T, err error) {
-	t.Helper()
-
-	if err != nil {
-		require.FailNow(t, suiteDriveRoles.Redact(err.Error()))
-	}
-}
-
-// assertSameIdentity checks that got is the identity want holds: an account
-// email, a shared selector, a remote drive or item ID. On a mismatch it names
-// what it compared, never the values: CI logs are public.
-func assertSameIdentity(t *testing.T, what, want, got string) {
-	t.Helper()
-
-	isSame := got == want
-	assert.Truef(t, isSame, "%s differs from the expected value (values not printed: CI logs are public)", what)
 }
 
 // assertSharedFileFixtureConsistent checks that the shared-file fixture's
@@ -307,8 +285,8 @@ func assertSameIdentity(t *testing.T, what, want, got string) {
 func assertSharedFileFixtureConsistent(t *testing.T, fixture *resolvedSharedFileFixture) {
 	t.Helper()
 
-	assertSameIdentity(t, "the shared file's account email", fixture.RecipientEmail, fixture.FileItem.AccountEmail)
-	assertSameIdentity(t, "the raw link stat's shared selector", fixture.FileItem.Selector, fixture.RawStat.SharedSelector)
+	assert.Equal(t, fixture.RecipientEmail, fixture.FileItem.AccountEmail, "the shared file's account email")
+	assert.Equal(t, fixture.FileItem.Selector, fixture.RawStat.SharedSelector, "the raw link stat's shared selector")
 }
 
 // assertStatNamesSharedItem checks that stat names the shared item item
@@ -316,9 +294,9 @@ func assertSharedFileFixtureConsistent(t *testing.T, fixture *resolvedSharedFile
 func assertStatNamesSharedItem(t *testing.T, item *sharedItemE2E, stat *sharedStatE2EOutput) {
 	t.Helper()
 
-	assertSameIdentity(t, "the stat's remote drive ID", item.RemoteDriveID, stat.RemoteDriveID)
-	assertSameIdentity(t, "the stat's remote item ID", item.RemoteItemID, stat.RemoteItemID)
-	assertSameIdentity(t, "the stat's shared selector", item.Selector, stat.SharedSelector)
+	assert.Equal(t, item.RemoteDriveID, stat.RemoteDriveID, "the stat's remote drive ID")
+	assert.Equal(t, item.RemoteItemID, stat.RemoteItemID, "the stat's remote item ID")
+	assert.Equal(t, item.Selector, stat.SharedSelector, "the stat's shared selector")
 }
 
 // discoveredSharedFile is the shared-file fixture found from its raw link,
@@ -395,12 +373,12 @@ func syncShortcutDownloadUntilProjected(
 	fixture *resolvedShortcutFixture,
 	syncDir string,
 	relativeLocalPath string,
-) (shortcutChildE2ERecord, syncConvergence) {
+) (shortcutChildE2ERecord, string) {
 	t.Helper()
 
 	sentinelPath := filepath.Join(syncDir, filepath.FromSlash(relativeLocalPath), filepath.FromSlash(fixture.SentinelPath))
 	var record shortcutChildE2ERecord
-	attempt := requireSyncEventuallyConvergesForDrive(
+	syncOut := requireSyncEventuallyConvergesForDrive(
 		t,
 		cfgPath,
 		env,
@@ -415,17 +393,17 @@ func syncShortcutDownloadUntilProjected(
 			found, isActive, readErr := findActiveShortcutChild(t, env, fixture, relativeLocalPath)
 			switch {
 			case readErr != nil:
-				t.Logf("waiting for the shortcut child mounts to be readable: %s", suiteDriveRoles.Redact(readErr.Error()))
+				t.Logf("waiting for the shortcut child mounts to be readable: %s", readErr)
 				return false
 			case !isActive:
 				t.Logf("waiting for an active shortcut child mount at %s (state %q, reason %q)",
-					suiteDriveRoles.Redact(relativeLocalPath), found.State, found.StateReason)
+					relativeLocalPath, found.State, found.StateReason)
 				return false
 			}
 
 			if _, err := os.Stat(sentinelPath); err != nil {
 				t.Logf("shortcut child mount is active at %s but its sentinel is not projected yet",
-					suiteDriveRoles.Redact(relativeLocalPath))
+					relativeLocalPath)
 				return false
 			}
 
@@ -437,7 +415,7 @@ func syncShortcutDownloadUntilProjected(
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, record.State)
 	assert.Empty(t, record.StateReason)
 
-	return record, attempt
+	return record, syncOut
 }
 
 // shortcutChildRecords is readShortcutChildRecords for a test that cannot go
@@ -450,7 +428,7 @@ func shortcutChildRecords(
 	t.Helper()
 
 	records, err := readShortcutChildRecords(t, env, fixture)
-	requireNoErrorByRole(t, err)
+	require.NoError(t, err)
 
 	return records
 }
@@ -469,7 +447,7 @@ func readShortcutChildRecords(
 	statePath := e2eDriveStatePath(env, parentID)
 	roots, err := syncstore.ReadShortcutRootStatusSnapshot(t.Context(), statePath, parentID.String(), "", nil)
 	if err != nil {
-		return nil, fmt.Errorf("read shortcut child mounts of %s: %w", suiteDriveRoles.Role(parentID.String()), err)
+		return nil, fmt.Errorf("read shortcut child mounts of %s: %w", parentID.String(), err)
 	}
 	records := make([]shortcutChildE2ERecord, 0, len(roots))
 	for i := range roots {
@@ -567,7 +545,7 @@ func probeSharedFileCandidate(candidateDriveID, rawLink string) (sharedFileCandi
 	if decodeErr := json.Unmarshal([]byte(stdout), &rawStat); decodeErr != nil {
 		return sharedFileCandidate{}, false, fmt.Errorf(
 			"parse raw shared-link stat output for candidate %s: %w",
-			suiteDriveRoles.Role(candidateDriveID),
+			candidateDriveID,
 			decodeErr,
 		)
 	}
@@ -613,6 +591,7 @@ func probeSharedFileCandidate(candidateDriveID, rawLink string) (sharedFileCandi
 
 func resolveSharedFolderFixture(t *testing.T, selector string) resolvedSharedFolderFixture {
 	t.Helper()
+	requireSecondAccount(t)
 
 	require.NotEmpty(t, selector,
 		"shared-folder fixture missing: store the selector in exported env, root .env, or .testdata/fixtures.env")
@@ -639,8 +618,8 @@ func discoverSharedFolderFixture(_ *testing.T, selector string) (resolvedSharedF
 	if !ok {
 		return resolvedSharedFolderFixture{}, fmt.Errorf(
 			"shared fixture recipient %s does not match any configured drive (%s)",
-			suiteDriveRoles.Redact(folder.AccountID()),
-			suiteDriveRoles.Redact(fmt.Sprint(liveConfig.CandidateDriveIDs())),
+			folder.AccountID(),
+			liveConfig.CandidateDriveIDs(),
 		)
 	}
 
@@ -769,23 +748,20 @@ func copyFixtureMetadataFiles(srcDir, dstDir string) error {
 	return nil
 }
 
-// copyFixtureFile copies src to dst. A token file's name spells its account,
-// so an error names both paths through Redact and carries the os error's
-// text, which quotes them, redacted instead of wrapped.
+// copyFixtureFile copies src to dst.
 func copyFixtureFile(src, dst string, perm os.FileMode) error {
 	data, err := os.ReadFile(src) //nolint:gosec // fixture metadata from the suite's own isolated data dir
 	if err != nil {
-		return fmt.Errorf("read fixture file %s: %s", suiteDriveRoles.Redact(src), suiteDriveRoles.Redact(err.Error()))
+		return fmt.Errorf("read fixture file: %w", err)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return fmt.Errorf("mkdir fixture destination for %s: %s",
-			suiteDriveRoles.Redact(dst), suiteDriveRoles.Redact(err.Error()))
+		return fmt.Errorf("make fixture folder: %w", err)
 	}
 
 	//nolint:gosec // destination is inside a temp dir this helper created
 	if err := os.WriteFile(dst, data, perm); err != nil {
-		return fmt.Errorf("write fixture file %s: %s", suiteDriveRoles.Redact(dst), suiteDriveRoles.Redact(err.Error()))
+		return fmt.Errorf("write fixture file: %w", err)
 	}
 
 	return nil
@@ -795,12 +771,12 @@ func sharedListForRecipientRaw(cfgPath string, env map[string]string, recipientE
 	_, stdout, stderr, err := execCLI(cfgPath, env, "", "--account", recipientEmail, "shared", "--json")
 	if err != nil {
 		return sharedListE2EOutput{}, fmt.Errorf("shared --json for %s: %w (%s)",
-			suiteDriveRoles.Redact(recipientEmail), err, printable(strings.TrimSpace(stderr)))
+			recipientEmail, err, outputTail(strings.TrimSpace(stderr)))
 	}
 
 	var parsed sharedListE2EOutput
 	if err := json.Unmarshal([]byte(stdout), &parsed); err != nil {
-		return sharedListE2EOutput{}, fmt.Errorf("parse shared --json for %s: %w", suiteDriveRoles.Redact(recipientEmail), err)
+		return sharedListE2EOutput{}, fmt.Errorf("parse shared --json for %s: %w", recipientEmail, err)
 	}
 
 	return parsed, nil
@@ -831,9 +807,8 @@ func waitForDriveListSharedSelectorVisible(
 	t.Helper()
 
 	deadline := time.Now().Add(pollTimeout)
-	// drive list names the owners of shared drives, whose accounts the suite
-	// does not configure and so cannot redact: messages say what the listing
-	// held, by count, never its text, which the test's debug log keeps.
+	// Messages say what the listing held by count; the test's debug log keeps
+	// its text.
 	lastListing := sharedListingNotDecoded
 	var lastStderr string
 
@@ -843,7 +818,7 @@ func waitForDriveListSharedSelectorVisible(
 
 		if err != nil {
 			if !isRetryableGraphGatewayFailure(stderr) {
-				require.NoErrorf(t, err, "drive list --json should succeed\nstderr: %s", printable(stderr))
+				require.NoErrorf(t, err, "drive list --json should succeed\nstderr: %s", outputTail(stderr))
 			}
 		} else {
 			var parsed driveListE2EOutput
@@ -861,7 +836,7 @@ func waitForDriveListSharedSelectorVisible(
 				liveProviderSkipDriveListSharedOmitted,
 				pollTimeout,
 				lastListing,
-				printable(lastStderr),
+				outputTail(lastStderr),
 			)
 		}
 
@@ -911,8 +886,8 @@ func waitForSharedFolderNameDriveAdd(
 			if lastSharedErr != nil {
 				require.Truef(t, isRetryableGraphGatewayFailure(lastSharedStderr),
 					"shared --json preflight should succeed when classifying drive add <shared-folder-name> no-match\nshared err: %s\nshared stderr: %s",
-					suiteDriveRoles.Redact(lastSharedErr.Error()),
-					printable(lastSharedStderr),
+					lastSharedErr,
+					outputTail(lastSharedStderr),
 				)
 			}
 			// shared --json seeing the fixture proves no fault of drive
@@ -923,7 +898,7 @@ func waitForSharedFolderNameDriveAdd(
 		} else if !isRetryableGraphGatewayFailure(stderr) {
 			require.NoErrorf(t, err,
 				"drive add <shared-folder-name> should succeed or expose known provider discovery failure\nstderr: %s",
-				printable(stderr),
+				outputTail(stderr),
 			)
 		}
 
@@ -942,11 +917,9 @@ func waitForSharedFolderNameDriveAdd(
 }
 
 // sharedFolderNameDriveAddAttempt is the last observed state of the
-// drive add <shared-folder-name> poll, kept for the timeout verdict. It holds
-// no stdout: drive add and shared --json can name the owners of shared items,
-// whose accounts the suite does not configure and so cannot redact, so the
-// verdict says what shared --json listed by count (sharedListing) and leaves
-// both outputs to the test's debug log.
+// drive add <shared-folder-name> poll, kept for the timeout verdict. It says
+// what shared --json listed by count (sharedListing) and leaves both outputs
+// to the test's debug log.
 type sharedFolderNameDriveAddAttempt struct {
 	stderr        string
 	sharedVisible bool
@@ -966,14 +939,14 @@ func endSharedFolderNameDriveAddWait(
 ) {
 	t.Helper()
 
-	account := suiteDriveRoles.Redact(fixture.RecipientEmail)
+	account := fixture.RecipientEmail
 	if decision := classifySharedFolderNameProviderSkip(last.stderr, last.sharedVisible, last.sharedErr, last.sharedStderr); decision.Skippable {
 		t.Skipf(
 			"provider_skip=%s live shared discovery omitted the shared folder fixture's name for account %s within %v; independent shared --json did not confirm the known fixture on this run\n%s",
 			decision.Reason,
 			account,
 			pollTimeout,
-			last.redactedSummary(),
+			last.summary(),
 		)
 	}
 	if isRetryableGraphGatewayFailure(last.stderr) {
@@ -981,25 +954,24 @@ func endSharedFolderNameDriveAddWait(
 			"live shared discovery could not add the shared folder fixture by name for account %s within %v because Graph kept returning retryable gateway failures\nlast stderr: %s",
 			account,
 			pollTimeout,
-			printable(last.stderr),
+			outputTail(last.stderr),
 		)
 	}
 
 	require.NoErrorf(t, err,
 		"drive add <shared-folder-name> should not time out without a provider-only omission signal\n%s",
-		last.redactedSummary(),
+		last.summary(),
 	)
 	t.FailNow()
 }
 
-// redactedSummary is the attempt for a message: drive add's stderr, what
-// shared --json listed and how it failed, each masked and bounded
-// (printable).
-func (last *sharedFolderNameDriveAddAttempt) redactedSummary() string {
+// summary is the attempt for a message: drive add's stderr, what
+// shared --json listed and how it failed.
+func (last *sharedFolderNameDriveAddAttempt) summary() string {
 	return fmt.Sprintf(
-		"last stderr: %s\nlast shared --json: %s\nlast shared err: %s\nlast shared stderr: %s",
-		printable(last.stderr), printable(last.sharedListing), printable(fmt.Sprint(last.sharedErr)),
-		printable(last.sharedStderr),
+		"last stderr: %s\nlast shared --json: %s\nlast shared err: %v\nlast shared stderr: %s",
+		outputTail(last.stderr), last.sharedListing, last.sharedErr,
+		outputTail(last.sharedStderr),
 	)
 }
 
@@ -1008,9 +980,8 @@ func (last *sharedFolderNameDriveAddAttempt) redactedSummary() string {
 const sharedListingNotDecoded = "no listing decoded"
 
 // sharedFolderNameFixtureVisible runs shared --json for the fixture's
-// recipient and reports whether it lists the fixture, what it listed by count
-// (its output names sharers the suite cannot redact), its stderr and its
-// error.
+// recipient and reports whether it lists the fixture, what it listed by count,
+// its stderr and its error.
 func sharedFolderNameFixtureVisible(
 	t *testing.T,
 	cfgPath string,

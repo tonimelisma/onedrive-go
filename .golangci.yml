@@ -1,11 +1,6 @@
 version: "2"
 
 run:
-  # The deadline of a linter started by hand. `devtool verify` passes its own
-  # --timeout over this one: this value on a host with at least 3 cores, and a
-  # longer one below, where a cold whole-repo run beside other work has taken
-  # more than 15 minutes. A devtool test keeps the two base values equal.
-  timeout: 15m
   modules-download-mode: readonly
   # Live-test code is build-tagged; without these tags lint never sees it.
   build-tags:
@@ -165,8 +160,8 @@ linters:
         # (docs/design/system.md, R-6.10.20): each rule allows the packages
         # of the tree its package may import and refuses the rest. Tests may
         # import more, so the rules leave them out; the compiler refuses a
-        # cycle. TestGolangciConfig_EverySyncTreePackageHasItsImportRule holds
-        # these rules to the tree.
+        # cycle. TestGolangciConfig_EverySyncTreePackageHasItsImportRule fails
+        # when a package of the tree has no rule.
         sync-domain-imports-nothing-of-the-tree:
           list-mode: lax
           files:

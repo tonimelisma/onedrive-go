@@ -19,23 +19,15 @@ import (
 // Multi-drive orchestrator E2E tests.
 //
 // Build tags: e2e AND e2e_full (nightly/manual, 60-min package timeout).
-// Every test skips if drive2 is empty (single-account CI, fork PRs).
+// Every test needs two accounts (requireSecondAccount).
 // ---------------------------------------------------------------------------
-
-func requireDrive2(t *testing.T) {
-	t.Helper()
-
-	if drive2 == "" {
-		t.Skip("ONEDRIVE_TEST_DRIVE_2 not set, skipping multi-drive test")
-	}
-}
 
 // TestE2E_Orchestrator_SimultaneousSync creates unique files in each drive's
 // sync dir, runs sync --upload-only (no --drive flag), and verifies both
 // drives' files were uploaded to their respective remotes.
 func TestE2E_Orchestrator_SimultaneousSync(t *testing.T) {
 	t.Parallel()
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()
@@ -79,7 +71,7 @@ func TestE2E_Orchestrator_SimultaneousSync(t *testing.T) {
 // drives when configured with a multi-drive config.
 func TestE2E_Orchestrator_Status(t *testing.T) {
 	t.Parallel()
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()
@@ -91,8 +83,8 @@ func TestE2E_Orchestrator_Status(t *testing.T) {
 	// Both accounts' addresses should appear in status output.
 	email1 := requireAccountEmail(t, drive)
 	email2 := requireAccountEmail(t, drive2)
-	assertOutputContains(t, stdout, email1, "status should show drive1 email")
-	assertOutputContains(t, stdout, email2, "status should show drive2 email")
+	assert.Contains(t, stdout, email1, "status should show drive1 email")
+	assert.Contains(t, stdout, email2, "status should show drive2 email")
 }
 
 // TestE2E_Orchestrator_DriveIsolation uploads a file to drive1 only, then
@@ -100,7 +92,7 @@ func TestE2E_Orchestrator_Status(t *testing.T) {
 // in syncDir2 (drives don't cross-pollinate).
 func TestE2E_Orchestrator_DriveIsolation(t *testing.T) {
 	t.Parallel()
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()
@@ -140,7 +132,7 @@ func TestE2E_Orchestrator_DriveIsolation(t *testing.T) {
 // overall exit is non-zero.
 func TestE2E_Orchestrator_OneDriveFails(t *testing.T) {
 	t.Parallel()
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()
@@ -176,8 +168,7 @@ func TestE2E_Orchestrator_OneDriveFails(t *testing.T) {
 		"output should mention the failing drive or token error")
 
 	// Verify the CLI reported the error explicitly in the output.
-	assertOutputContains(t, combinedOutput, "Error:",
-		"output should contain 'Error:' for the failed drive")
+	assert.Contains(t, combinedOutput, "Error:", "output should contain 'Error:' for the failed drive")
 
 	// Verify drive1 reported a finished run (not stale remote state). The
 	// per-drive summary is on stdout; combinedOutput holds both streams.
@@ -193,7 +184,7 @@ func TestE2E_Orchestrator_OneDriveFails(t *testing.T) {
 // runs sync with --drive <drive1>. Verifies only drive1's file is uploaded.
 func TestE2E_Orchestrator_SelectiveDrive(t *testing.T) {
 	t.Parallel()
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()
@@ -240,7 +231,7 @@ func TestE2E_Orchestrator_SelectiveDrive(t *testing.T) {
 // TestE2E_Orchestrator_WatchSimultaneous starts a 2-drive daemon in watch
 // mode, creates files in each sync dir, and verifies both are synced.
 func TestE2E_Orchestrator_WatchSimultaneous(t *testing.T) {
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()
@@ -290,7 +281,7 @@ func TestE2E_Orchestrator_WatchSimultaneous(t *testing.T) {
 // TestE2E_Orchestrator_WatchDriveIsolation starts a 2-drive daemon, creates
 // a file only in drive1's sync dir, and verifies it does NOT appear on drive2.
 func TestE2E_Orchestrator_WatchDriveIsolation(t *testing.T) {
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()
@@ -329,7 +320,7 @@ func TestE2E_Orchestrator_WatchDriveIsolation(t *testing.T) {
 // TestE2E_Orchestrator_WatchPausedDrive starts a 2-drive daemon with drive2
 // paused, creates files in both sync dirs, and verifies only drive1 syncs.
 func TestE2E_Orchestrator_WatchPausedDrive(t *testing.T) {
-	requireDrive2(t)
+	requireSecondAccount(t)
 	registerLogDump(t)
 
 	syncDir1 := t.TempDir()

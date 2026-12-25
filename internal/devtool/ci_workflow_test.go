@@ -2,7 +2,6 @@ package devtool
 
 import (
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -12,7 +11,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,96 +24,12 @@ const (
 	ciJobPermissionsKey     = "permissions"
 )
 
-// eventScopedWorkflowFixture has the job conditions, the timeout shape and the
-// concurrency forms of ci.yml, with timeouts chosen so that every wrong
-// reading gives its own window: counting the nightly-only job, reading the
-// e2e expression's fallback on a pull request, or taking a step's timeout for
-// its job's. The e2e job shares its concurrency group with a nightly-only job
-// whose run is longer than any of e2e's own.
-const eventScopedWorkflowFixture = `on:
-  push:
-jobs:
-  verify-lint:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
-    timeout-minutes: 15
-  verify-unit:
-    timeout-minutes: 20
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
-    steps:
-      - name: Shard
-        if: matrix.os == 'ubuntu-latest'
-        timeout-minutes: 300
-  verify-full:
-    timeout-minutes: 120
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-  # The aggregate runs on every event.
-  verify:
-    timeout-minutes: 5
-    if: always()
-  e2e:
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 40 || 180 }}
-    concurrency:
-      group: live-account-e2e
-      cancel-in-progress: false
-    if: needs.tested.outputs.tested != 'true' && github.event_name != 'push'
-  live-soak:
-    timeout-minutes: 200
-    concurrency: live-account-e2e
-    if: github.event_name == 'schedule'
-`
-
-// Validates: R-6.10.16
-//
-// A push to main runs only the PR lane's 15- and 20-minute jobs, so the
-// window must not be the longest timeout anywhere in the workflow, the
-// nightly e2e job's 180 minutes: a dead post-merge wait would take over three
-// hours to say so.
-func TestCIStallWindow_PostMergeUsesOnlyPushJobs(t *testing.T) {
-	t.Parallel()
-
-	cfg, err := newCIWaitConfig(&VerifyOptions{}, writeWorkflowFixture(t, eventScopedWorkflowFixture), ciEventPush, io.Discard)
-	require.NoError(t, err)
-	assert.Equal(t, 20*time.Minute+ciStallMargin, cfg.stallWindow)
-	assert.Empty(t, cfg.notStartedWindows, "no job of a concurrency group runs on a push")
-
-	push, err := newCIWaitConfig(&VerifyOptions{}, repoRootForTest(t), ciEventPush, io.Discard)
-	require.NoError(t, err)
-	pullRequest, err := newCIWaitConfig(&VerifyOptions{}, repoRootForTest(t), ciEventPullRequest, io.Discard)
-	require.NoError(t, err)
-	workflow, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
-	require.NoError(t, err)
-	assert.Equal(t, ciJobTimeout(t, string(workflow), ciRaceJob, ciEventPush)+ciStallMargin, push.stallWindow,
-		"the race job is the longest job a push runs")
-	assert.LessOrEqual(t, push.stallWindow, pullRequest.stallWindow, "the live jobs never run on a push to main")
-}
-
-// Validates: R-6.10.16
-//
-// A pull request runs the e2e job's fast tier under the expression's pull
-// request value, and never the nightly-only full tier. While its e2e check
-// has not started it can be waiting for a whole run of its concurrency group
-// from another event, so that check's window is the group's longest timeout
-// on any event; the default hard cap leaves room for one such wait.
-func TestCIStallWindow_PullRequestUsesOnlyPullRequestJobs(t *testing.T) {
-	t.Parallel()
-
-	opts := &VerifyOptions{DODCIMaxReruns: DefaultDODCIMaxReruns}
-	cfg, err := newCIWaitConfig(opts, writeWorkflowFixture(t, eventScopedWorkflowFixture), ciEventPullRequest, io.Discard)
-	require.NoError(t, err)
-
-	eventWindow := 40*time.Minute + ciStallMargin
-	groupWindow := 200*time.Minute + ciStallMargin
-	assert.Equal(t, eventWindow, cfg.stallWindow)
-	assert.Equal(t, map[string]time.Duration{"e2e": groupWindow}, cfg.notStartedWindows)
-	assert.Equal(t, time.Duration(DefaultDODCIMaxReruns+1)*eventWindow+groupWindow, cfg.hardCap)
-}
-
-// Validates: R-6.10.16, R-6.10.26
+// Validates: R-6.10.23, R-6.10.26
 //
 // The reader understands the shapes the workflow uses and nothing more. A
 // condition or a timeout it cannot evaluate fails loudly, naming the job,
-// instead of silently leaving a job out of the stall window or the deadline
-// check.
+// instead of silently leaving a job out of the nightly's bound or the
+// deadline check.
 func TestCIWorkflow_RejectsAnExpressionItDoesNotKnow(t *testing.T) {
 	t.Parallel()
 
@@ -156,7 +70,7 @@ func TestCIWorkflow_RejectsAnExpressionItDoesNotKnow(t *testing.T) {
 		},
 		{
 			name:    "a job that runs without a timeout",
-			job:     "    if: github.event_name == 'pull_request'\n    steps: []\n",
+			job:     "    if: github.event_name == 'schedule'\n    steps: []\n",
 			wantErr: "timeout-minutes",
 		},
 		{
@@ -180,7 +94,7 @@ func TestCIWorkflow_RejectsAnExpressionItDoesNotKnow(t *testing.T) {
 			t.Parallel()
 
 			root := writeWorkflowFixture(t, "jobs:\n  odd-job:\n"+tc.job)
-			_, err := newCIWaitConfig(&VerifyOptions{}, root, ciEventPullRequest, io.Discard)
+			_, err := readNightlyRunBound(root)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "odd-job")
 			assert.Contains(t, err.Error(), tc.wantErr)
@@ -309,25 +223,16 @@ func TestCISeedsJobRunsOnTheScheduleAndOnDispatchOnly(t *testing.T) {
 	}), "the job runs the seeds profile")
 }
 
-// ciTestMasksFile is the file, under the runner's temp directory, in which
-// the masking script lists every spelling it masked, for the step that
-// redacts a job's artifacts.
-const ciTestMasksFile = "onedrive-test-masks"
-
 // ciMaskScript is the script that masks a live job's test drives and account
 // allowlist and exports them to the job's later steps.
 const ciMaskScript = "scripts/ci-mask-test-drives.sh"
 
 // ciShortcutFixtureSources lists, per live job, which of its drive variables
 // holds each shortcut fixture, by name: the masking step states it so, and
-// the script exports the fixture variable from that drive.
+// the script exports the fixture variable from that drive. The live jobs have
+// one test account, which nobody shares anything with, so none has a shortcut.
 func ciShortcutFixtureSources() map[string]map[string]string {
-	return map[string]map[string]string{
-		"e2e": {
-			"ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE_FROM": "ONEDRIVE_TEST_DRIVE",
-			"ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE_FROM": "ONEDRIVE_TEST_DRIVE_2",
-		},
-	}
+	return map[string]map[string]string{}
 }
 
 // ciLiveJobVariables lists, per live job, the variables that carry its test
@@ -343,7 +248,6 @@ func ciLiveJobVariables() map[string]map[string]string {
 		},
 		"e2e": {
 			"ONEDRIVE_TEST_DRIVE":            "onedrive-test-drive-e2e",
-			"ONEDRIVE_TEST_DRIVE_2":          "onedrive-test-drive-e2e-2",
 			"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": "onedrive-test-allowed-accounts",
 			"ONEDRIVE_TEST_CATALOG":          "onedrive-test-catalog",
 		},
@@ -376,9 +280,9 @@ const ciLiveEnvironment = "    environment: live"
 // Vault, read by the step that runs the masking script, which nothing but
 // the checkout precedes and which names each value by its vault secret; the
 // job runs in the `live` environment, whose variables name the vault; every later step reads the masked values and the names the
-// script derives; and an artifact, which masking does not reach, is uploaded
-// only after a step redacted the masked spellings in it, and only when that
-// step succeeded.
+// script derives; every step prints through testutil/redact from the moment
+// the credentials it reads are complete; and an artifact is uploaded only
+// after testutil/redact rewrote it, and only when that step succeeded.
 func TestCIWorkflowSetsNoTestDriveInJobEnv(t *testing.T) {
 	t.Parallel()
 
@@ -414,7 +318,7 @@ func TestCIWorkflowSetsNoTestDriveInJobEnv(t *testing.T) {
 	assert.Contains(t, strings.Join(ciDriveExposures(outside), "\n"),
 		"uploads ${{ runner.temp }}/e2e-verify-summary.json, which no earlier step redacted")
 
-	elsewhere := strings.Replace(workflow, ciRedactScript+" /tmp/e2e-debug-logs", ciRedactScript+" /tmp/other-logs", 1)
+	elsewhere := strings.Replace(workflow, ciRedactFolder+" /tmp/e2e-debug-logs", ciRedactFolder+" /tmp/other-logs", 1)
 	require.NotEqual(t, workflow, elsewhere)
 	assert.Contains(t, strings.Join(ciDriveExposures(elsewhere), "\n"),
 		"uploads /tmp/e2e-debug-logs, which no earlier step redacted")
@@ -423,6 +327,15 @@ func TestCIWorkflowSetsNoTestDriveInJobEnv(t *testing.T) {
 	always := strings.Replace(workflow, "        if: failure() && steps.redact.outcome == 'success'\n", "        if: failure()\n", 1)
 	require.NotEqual(t, workflow, always)
 	assert.Contains(t, strings.Join(ciDriveExposures(always), "\n"), "uploads even when the redaction failed")
+
+	// The same workflow with a test step that prints past the filter, and with
+	// a live job whose steps never went through it.
+	const testStep = "      - name: Run integration tests\n"
+	require.Contains(t, workflow, testStep)
+	ownShell := strings.Replace(workflow, testStep, testStep+ciPlainShell+"\n", 1)
+	assert.Contains(t, strings.Join(ciDriveExposures(ownShell), "\n"), "has a shell of its own and prints past the filter")
+	assert.Contains(t, ciDriveExposures(strings.Replace(workflow, ciLiveShell+"\n", "", 1)),
+		"integration: the steps do not print through "+ciLiveShellScript)
 
 	// The same workflow handing the masking step a drive's value, as a
 	// repository variable did, and naming another vault secret.
@@ -507,6 +420,7 @@ func ciLiveJobExposures(job ciWorkflowJob, secrets map[string]string) []string {
 	}
 
 	steps := ciJobSteps(job)
+	problems = append(problems, ciUnfilteredSteps(job, steps)...)
 	masking := slices.IndexFunc(steps, func(step []string) bool { return strings.Contains(ciStepRun(step), ciMaskScript) })
 	if masking < 0 {
 		return append(problems, job.name+": no step runs "+ciMaskScript)
@@ -585,11 +499,50 @@ func ciUploadExposures(job string, step []string, number int, redacted []string)
 	return problems
 }
 
-// ciRedactScript is the script that redacts a directory before its upload.
-const ciRedactScript = "scripts/ci-redact.sh"
+// ciRedactFolder is the command that redacts a directory before its upload.
+const ciRedactFolder = "go run ./testutil/redact -dir"
 
 // ciRedactedDirPattern finds the directory a redaction step rewrites.
-var ciRedactedDirPattern = regexp.MustCompile(`\bbash ` + regexp.QuoteMeta(ciRedactScript) + ` (/\S+)`)
+var ciRedactedDirPattern = regexp.MustCompile(regexp.QuoteMeta(ciRedactFolder) + ` (/\S+)`)
+
+// ciLiveShellScript passes everything a live job's step prints through
+// testutil/redact, and ciLiveShell makes it the shell of the job's steps.
+const (
+	ciLiveShellScript = "scripts/ci-live-shell.sh"
+	ciLiveShell       = "    defaults:\n      run:\n        shell: bash " + ciLiveShellScript + " {0}"
+	// ciPlainShell is the shell of a step that runs before the filter's
+	// values are complete, and ciCarryCommand what completes them.
+	ciPlainShell   = "        shell: bash"
+	ciCarryCommand = "go run ./testutil/carrysignins"
+)
+
+// ciUnfilteredSteps lists the steps of a live job that print to the public log
+// without the filter: every step does without the job's shell, and a step with
+// a shell of its own once the credentials are complete.
+func ciUnfilteredSteps(job ciWorkflowJob, steps [][]string) []string {
+	if !strings.Contains(strings.Join(job.lines, "\n"), ciLiveShell+"\n") {
+		return []string{job.name + ": the steps do not print through " + ciLiveShellScript}
+	}
+	carry := slices.IndexFunc(steps, func(step []string) bool { return strings.Contains(ciStepRun(step), ciCarryCommand) })
+	if carry < 0 {
+		return []string{job.name + ": no step runs " + ciCarryCommand}
+	}
+
+	var problems []string
+	for i, step := range steps {
+		hasOwnShell := slices.ContainsFunc(step, func(line string) bool {
+			return strings.HasPrefix(line, "        shell:") || strings.HasPrefix(line, "      - shell:")
+		})
+		switch {
+		case i > carry && hasOwnShell:
+			problems = append(problems, fmt.Sprintf("%s: step %d has a shell of its own and prints past the filter", job.name, i+1))
+		case i <= carry && ciStepRun(step) != "" && !slices.Contains(step, ciPlainShell):
+			problems = append(problems, fmt.Sprintf("%s: step %d prints through a filter that has no values yet", job.name, i+1))
+		}
+	}
+
+	return problems
+}
 
 // ciUploadPaths returns the paths an upload-artifact step uploads, from a
 // single-line or a block `path:`, with a directory's trailing slash dropped.
@@ -665,59 +618,70 @@ func ciMaskingStepInputExposures(job string, step []string, secrets map[string]s
 
 // Validates: R-6.10.27
 //
-// The redaction script replaces every listed spelling in every file, the
-// longest first, and fails when it cannot tell what to redact or could not
-// rewrite a file: the upload steps run only when it succeeded.
-func TestCIRedactScript_RedactsEverySpellingOrFails(t *testing.T) {
+// The shell of the live jobs' steps shows only what the filter lets through,
+// the step's errors too, and ends as the step's script does: with its failure,
+// or with the filter's. A step whose filter does not build still does its
+// work and shows none of it.
+func TestCILiveShell_PrintsThroughTheFilterAndKeepsTheStepsEnd(t *testing.T) {
 	t.Parallel()
 
-	script := filepath.Join(repoRootForTest(t), ciRedactScript)
-	redact := func(runnerTemp, dir string) (string, error) {
-		cmd := exec.CommandContext(t.Context(), "bash", script, dir) //nolint:gosec // the repository's own script under a fixed interpreter
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "RUNNER_TEMP=" + runnerTemp}
-		out, err := cmd.CombinedOutput()
-		return string(out), err
+	const (
+		filterThatMasks = "#!/bin/sh\nsed 's/alice/***/'\n"
+		filterThatFails = "#!/bin/sh\ncat >/dev/null\nexit 1\n"
+	)
+	for _, tc := range []struct {
+		name, step, filter string
+		wantOutput         string
+		wantExit           int
+		wantWork           bool
+	}{
+		{
+			name: "success", step: "echo I am alice; echo alice warns >&2; touch done", filter: filterThatMasks,
+			wantOutput: "I am ***\n*** warns\n", wantWork: true,
+		},
+		{
+			name: "the step's own exit code", step: "echo alice failed; touch done; (exit 3); echo alice again", filter: filterThatMasks,
+			wantOutput: "*** failed\n", wantExit: 3, wantWork: true,
+		},
+		{name: "a failure inside a pipe", step: "false | true; touch done", filter: filterThatMasks, wantExit: 1},
+		{name: "the filter fails", step: "echo alice; touch done", filter: filterThatFails, wantExit: 1, wantWork: true},
+		{
+			name: "the filter does not build", step: "echo alice; echo alice >&2; touch done",
+			wantOutput: "::error::testutil/redact does not build: this step prints nothing\n", wantExit: 1, wantWork: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			// A stand-in for `go build -o <filter> ./testutil/redact`.
+			build := "#!/bin/sh\nexit 1\n"
+			if tc.filter != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "filter"), []byte(tc.filter), 0o700)) //nolint:gosec // an executable stand-in the test runs
+				build = "#!/bin/sh\n[ \"$1 $2 $4\" = 'build -o ./testutil/redact' ] && cp " + filepath.Join(dir, "filter") + " \"$3\"\n"
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "go"), []byte(build), 0o700)) //nolint:gosec // an executable stand-in the test runs
+			step := filepath.Join(dir, "step.sh")
+			require.NoError(t, os.WriteFile(step, []byte(tc.step+"\n"), 0o600))
+
+			//nolint:gosec // the repository's own script under a fixed interpreter
+			cmd := exec.CommandContext(t.Context(), "bash", filepath.Join(repoRootForTest(t), ciLiveShellScript), step)
+			cmd.Dir = dir
+			cmd.Env = []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"), "RUNNER_TEMP=" + t.TempDir()}
+			output, _ := cmd.CombinedOutput() //nolint:errcheck // the exit code is asserted below
+			assert.Equal(t, tc.wantOutput, string(output))
+			assert.Equal(t, tc.wantExit, cmd.ProcessState.ExitCode())
+			_, err := os.Stat(filepath.Join(dir, "done"))
+			assert.Equal(t, tc.wantWork, err == nil, "the step's work is done")
+		})
 	}
-	const line = "drive personal:aliceaccount of alice.a@example.test\n"
-
-	runnerTemp, logs := t.TempDir(), t.TempDir()
-	nested := filepath.Join(logs, "a test", "debug.log")
-	require.NoError(t, os.MkdirAll(filepath.Dir(nested), 0o750))
-	require.NoError(t, os.WriteFile(nested, []byte(line), 0o600))
-
-	out, err := redact(runnerTemp, logs)
-	require.Error(t, err, "without the list nothing may be uploaded: %s", out)
-	assert.Contains(t, out, "no list of the spellings to redact")
-
-	require.NoError(t, os.WriteFile(filepath.Join(runnerTemp, ciTestMasksFile),
-		[]byte("alice.a@example.test\n\npersonal:aliceaccount\n"), 0o600))
-	out, err = redact(runnerTemp, logs)
-	require.NoError(t, err, out)
-	got, err := readFile(nested)
-	require.NoError(t, err)
-	assert.Equal(t, "drive *** of ***\n", string(got))
-
-	// A spelling the rewrite left behind: a perl that rewrites nothing.
-	require.NoError(t, os.WriteFile(nested, []byte(line), 0o600))
-	bin := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "perl"), []byte("#!/bin/sh\nexit 0\n"), 0o700)) //nolint:gosec // an executable stand-in the test runs
-	cmd := exec.CommandContext(t.Context(), "bash", script, logs)                                      //nolint:gosec // the repository's own script under a fixed interpreter
-	cmd.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "RUNNER_TEMP=" + runnerTemp}
-	left, err := cmd.CombinedOutput()
-	require.Error(t, err, string(left))
-	assert.Contains(t, string(left), "still named")
-	assert.NotContains(t, string(left), "alice", "the public log names no account")
-
-	out, err = redact(runnerTemp, filepath.Join(logs, "missing"))
-	require.NoError(t, err, "a job that wrote no logs has nothing to redact: %s", out)
 }
 
 // Validates: R-6.10.27
 //
 // The masking script, run as a live job runs it with synthetic values in a
 // stand-in vault: it prints nothing but mask commands, masks every spelling
-// the job, its tests and Graph URLs can print, lists them for the artifact
-// redaction, and exports the values and each drive's vault secret and token
+// the job, its tests and Graph URLs can print, and exports the values and each drive's vault secret and token
 // file names.
 func TestCIMaskScript_MasksEverySpellingAndExportsTheNames(t *testing.T) {
 	t.Parallel()
@@ -758,10 +722,6 @@ func TestCIMaskScript_MasksEverySpellingAndExportsTheNames(t *testing.T) {
 	firstMasks := strings.Split(stdout, "\n")[:3]
 	assert.ElementsMatch(t, []string{"::add-mask::" + first, "::add-mask::" + second, "::add-mask::" + allowlist}, firstMasks,
 		"each value is masked the moment it is read")
-
-	list, err := readFile(filepath.Join(dir, ciTestMasksFile))
-	require.NoError(t, err)
-	assert.ElementsMatch(t, slices.Sorted(maps.Keys(masked)), strings.Split(strings.TrimSpace(string(list)), "\n"))
 
 	assert.ElementsMatch(t, []string{
 		"ONEDRIVE_TEST_DRIVE=" + first,
@@ -1116,7 +1076,7 @@ func TestCISlowJobsSkipATreeAnEarlierRunPassed(t *testing.T) {
 		}), "the tree check runs %s", want)
 	}
 
-	for _, name := range []string{"verify-lint", "verify-unit", prCheckIntegration, prCheckE2E} {
+	for _, name := range []string{"verify-lint", "verify-unit", "integration", "e2e"} {
 		job, exists := byName[name]
 		require.True(t, exists, "ci.yml has no %s job", name)
 		needs, needsErr := job.needs()

@@ -19,8 +19,6 @@ import (
 // Watch-mode re-checks look an NFD-named file up by its spelling on disk: a
 // delete event for it while it still exists (an atomic save) is not a
 // delete, and its synced path is not gone.
-//
-//stress:once a path recheck or a lookup structure, without goroutines
 func TestWatchRechecks_FindTheNFDNamedLocalFile(t *testing.T) {
 	t.Parallel()
 	syncfixture.SkipUnlessByteExactNames(t)

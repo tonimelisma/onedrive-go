@@ -25,7 +25,7 @@ const (
 
 // nightlyReportJobEntry is the report job as its own run lists it: running.
 func nightlyReportJobEntry() map[string]any {
-	return map[string]any{"databaseId": nightlyTestReportJobID, "name": nightlyReportJob, "status": checkStatusInProgress, "conclusion": ""}
+	return map[string]any{"databaseId": nightlyTestReportJobID, "name": nightlyReportJob, "status": nightlyInProgress, "conclusion": ""}
 }
 
 // redNightlyRemote is a scheduled run, its report job still running, whose
@@ -483,7 +483,7 @@ func TestNightlyReportWritesTheIssueForTheNewestScheduledRunOnly(t *testing.T) {
 			t.Parallel()
 
 			remote := tc.remote(t)
-			remote.runs = nightlyRunList(t, nightlyListedRun{id: tc.newest, status: checkStatusInProgress, age: time.Hour})
+			remote.runs = nightlyRunList(t, nightlyListedRun{id: tc.newest, status: nightlyInProgress, age: time.Hour})
 			issues := len(remote.issues)
 			dry := runNightlyReport(t, remote, true)
 			out := runNightlyReport(t, remote, false)
@@ -491,7 +491,7 @@ func TestNightlyReportWritesTheIssueForTheNewestScheduledRunOnly(t *testing.T) {
 			require.Len(t, remote.runListArgs, 2, "each report reads the run list once")
 			flags := ghFields(remote.runListArgs[1])
 			assert.Equal(t, map[string]string{
-				"--workflow": nightlyWorkflowFile, "--event": ciEventSchedule, "--branch": mainBranchName,
+				"--workflow": ciWorkflowFile, "--event": ciEventSchedule, "--branch": mainBranchName,
 				"--limit": nightlyRunListLimit, "--json": nightlyRunListFields,
 			}, flags)
 			require.Len(t, remote.statuses, 1, "every run posts its commit status")
@@ -523,7 +523,7 @@ func TestNightlyReportFindsTheNewestRunByItsCreation(t *testing.T) {
 	remote := redNightlyRemoteWithOpenIssue(t)
 	remote.runs = nightlyRunList(t,
 		nightlyListedRun{id: nightlyTestRunID - 1, status: checkStatusCompleted, conclusion: checkConclusionFailure, age: 2 * time.Hour},
-		nightlyListedRun{id: nightlyTestRunID, status: checkStatusInProgress, age: time.Hour},
+		nightlyListedRun{id: nightlyTestRunID, status: nightlyInProgress, age: time.Hour},
 	)
 	runNightlyReport(t, remote, false)
 
@@ -702,7 +702,7 @@ func TestNightlyReportNamesAJobThatDidNotRun(t *testing.T) {
 
 	both := newClaimRemote(t, "")
 	both.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure},
-		nightlyQueuedJob(prCheckIntegration), nightlyReportJobEntry())
+		nightlyQueuedJob("integration"), nightlyReportJobEntry())
 	runNightlyReport(t, both, false)
 	require.Len(t, both.statuses, 1)
 	assert.Equal(t, "1 of 7 nightly jobs failed; did not run: integration", both.statuses[0].description)
@@ -857,7 +857,7 @@ func TestCIWorkflowGroupsRunsPerEventAndLiveJobsPerAccount(t *testing.T) {
 
 	groups := map[string]string{}
 	for _, job := range ciWorkflowJobs(workflow) {
-		if job.name != prCheckIntegration && job.name != prCheckE2E {
+		if job.name != "integration" && job.name != "e2e" {
 			continue
 		}
 		group, inGroup, groupErr := job.concurrencyGroup()
@@ -868,7 +868,7 @@ func TestCIWorkflowGroupsRunsPerEventAndLiveJobsPerAccount(t *testing.T) {
 		groups[job.name] = group
 	}
 	require.Len(t, groups, 2)
-	assert.NotEqual(t, groups[prCheckIntegration], groups[prCheckE2E], "each live job has its own account")
+	assert.NotEqual(t, groups["integration"], groups["e2e"], "each live job has its own account")
 }
 
 // Validates: R-6.10.24

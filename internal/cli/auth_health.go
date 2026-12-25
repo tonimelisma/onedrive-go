@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"sort"
 	"sync"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
@@ -17,14 +16,12 @@ import (
 )
 
 type accountAuthRequirement struct {
-	// Account is what merges the reports of one account; Email is its label.
-	Account     driveid.CanonicalID `json:"-"`
-	Email       string              `json:"email"`
-	DisplayName string              `json:"display_name,omitempty"`
-	DriveType   string              `json:"drive_type,omitempty"`
-	Reason      authstate.Reason    `json:"reason"`
-	Action      string              `json:"action,omitempty"`
-	StateDBs    int                 `json:"state_dbs,omitempty"`
+	Email       string           `json:"email"`
+	DisplayName string           `json:"display_name,omitempty"`
+	DriveType   string           `json:"drive_type,omitempty"`
+	Reason      authstate.Reason `json:"reason"`
+	Action      string           `json:"action,omitempty"`
+	StateDBs    int              `json:"state_dbs,omitempty"`
 }
 
 // authProofRecorder ends an account's sign-in requirement once a request made
@@ -164,69 +161,17 @@ func clearAccountAuthRequirement(
 	return nil
 }
 
-func authRequirement(account *accountView, health authHealth) accountAuthRequirement {
+// authRequirement is the sign-in notice of an account whose sign-in is
+// required.
+func authRequirement(account *accountView) accountAuthRequirement {
 	return accountAuthRequirement{
-		Account:     account.AccountCanonicalID,
 		Email:       account.Email,
 		DisplayName: account.DisplayName,
 		DriveType:   account.DriveType,
-		Reason:      health.Reason,
-		Action:      health.Action,
+		Reason:      account.AuthHealth.Reason,
+		Action:      account.AuthHealth.Action,
 		StateDBs:    account.StateDBCount,
 	}
-}
-
-// mergeAuthRequirements merges the reports of one account from several
-// sources into one entry.
-func mergeAuthRequirements(groups ...[]accountAuthRequirement) []accountAuthRequirement {
-	merged := make(map[driveid.CanonicalID]accountAuthRequirement)
-
-	for _, group := range groups {
-		for i := range group {
-			if group[i].Account.IsZero() {
-				continue
-			}
-
-			key := group[i].Account
-			if existing, ok := merged[key]; ok {
-				if existing.DisplayName == "" {
-					existing.DisplayName = group[i].DisplayName
-				}
-				if existing.StateDBs == 0 {
-					existing.StateDBs = group[i].StateDBs
-				}
-				if existing.Reason == "" {
-					existing.Reason = group[i].Reason
-				}
-				if existing.Action == "" {
-					existing.Action = group[i].Action
-				}
-				merged[key] = existing
-				continue
-			}
-
-			merged[key] = group[i]
-		}
-	}
-
-	result := make([]accountAuthRequirement, 0, len(merged))
-	for key := range merged {
-		result = append(result, merged[key])
-	}
-
-	sortAccountAuthRequirements(result)
-
-	return result
-}
-
-func sortAccountAuthRequirements(items []accountAuthRequirement) {
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].Email != items[j].Email {
-			return items[i].Email < items[j].Email
-		}
-
-		return items[i].Account.String() < items[j].Account.String()
-	})
 }
 
 func printAccountAuthRequirementsText(w io.Writer, items []accountAuthRequirement) error {

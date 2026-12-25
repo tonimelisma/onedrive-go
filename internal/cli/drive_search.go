@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
@@ -31,13 +32,13 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 	account := target.orNone(selected)
 
 	businessAccounts := searchableBusinessAccounts(snapshot.Accounts, account)
-	businessAuthRequired := authRequirements(snapshot, func(entry accountView) bool {
+	isAsked := func(entry accountView) bool {
 		if account != nil && !account.includesView(&entry) {
 			return false
 		}
 		return entry.DriveType == driveid.DriveTypeBusiness
-	})
-	if len(businessAccounts) == 0 && len(businessAuthRequired) == 0 {
+	}
+	if len(businessAccounts) == 0 && len(accountViewAuthRequirements(snapshot.Accounts, isAsked)) == 0 {
 		if cc.Flags.Account != "" {
 			return fmt.Errorf("no business account found for %s — run 'onedrive-go login' first", cc.Flags.Account)
 		}
@@ -46,13 +47,12 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 	}
 
 	var (
-		results                []driveSearchResult
-		gaps                   sharePointGaps
-		discoveredAuthRequired []accountAuthRequirement
-		searchErrs             []error
+		results    []driveSearchResult
+		gaps       sharePointGaps
+		searchErrs []error
 	)
 	for _, businessAccount := range businessAccounts {
-		accountResults, accountUnlisted, accountAuthRequired, searchErr := searchAccountSharePoint(
+		accountResults, accountUnlisted, signInReason, searchErr := searchAccountSharePoint(
 			ctx,
 			businessAccount,
 			query,
@@ -72,7 +72,7 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 		}
 		results = append(results, accountResults...)
 		gaps.UnlistedSites = append(gaps.UnlistedSites, accountUnlisted...)
-		discoveredAuthRequired = append(discoveredAuthRequired, accountAuthRequired...)
+		businessAccount.add(accountFinding{SignIn: signInReason})
 	}
 	// With no result to show, a failed search fails the command. With several
 	// accounts the notes first name each failed search by its account and each
@@ -85,7 +85,7 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 		}
 		return searchErrs[0]
 	}
-	authRequired := mergeAuthRequirements(businessAuthRequired, discoveredAuthRequired)
+	authRequired := accountViewAuthRequirements(snapshot.Accounts, isAsked)
 	sortSharePointGaps(&gaps)
 	logger.Debug("SharePoint search finished",
 		"accounts", len(businessAccounts),
@@ -135,7 +135,8 @@ const sharePointSearchLimit = 50
 
 // searchAccountSharePoint searches SharePoint sites for a single business
 // account. A matching site whose libraries could not be listed is returned as
-// unlisted, for the command to name; a stop is returned as an error.
+// unlisted, for the command to name; the reason is why the saved login failed,
+// "" when it did not; a stop is returned as an error.
 func searchAccountSharePoint(
 	ctx context.Context,
 	account *accountView,
@@ -143,18 +144,18 @@ func searchAccountSharePoint(
 	logger *slog.Logger,
 	recorder *authProofRecorder,
 	runtime *driveops.SessionRuntime,
-) ([]driveSearchResult, []unlistedSite, []accountAuthRequirement, error) {
+) ([]driveSearchResult, []unlistedSite, authstate.Reason, error) {
 	tokenCID := account.AccountCanonicalID
 	tokenPath := config.DriveTokenPath(tokenCID)
 	if tokenPath == "" {
-		return nil, nil, nil, nil
+		return nil, nil, "", nil
 	}
 
 	client, err := runtime.BootstrapClient(tokenPath)
 	if err != nil {
 		logger.Debug("skipping token for search", "token", tokenCID.String(), "error", err)
 
-		return nil, nil, []accountAuthRequirement{tokenAuthRequirement(account, err)}, nil
+		return nil, nil, signInFailureReason(err), nil
 	}
 	attachAccountAuthProof(client, recorder, tokenCID, "drive-search")
 
@@ -162,18 +163,18 @@ func searchAccountSharePoint(
 	if err != nil {
 		if errors.Is(err, graph.ErrUnauthorized) {
 			logger.Debug("SharePoint search rejected the saved login", "account", tokenCID.String(), "error", err)
-			return nil, nil, []accountAuthRequirement{tokenAuthRequirement(account, err)}, nil
+			return nil, nil, signInFailureReason(err), nil
 		}
 
 		// A failed search is not an empty result: report it so the command
 		// fails, or names it beside other accounts' results, instead of
 		// printing "No SharePoint sites found".
-		return nil, nil, nil, fmt.Errorf("searching SharePoint for %s: %w", account.Email, err)
+		return nil, nil, "", fmt.Errorf("searching SharePoint for %s: %w", account.Email, err)
 	}
 
 	libraries, unlisted, err := listSiteLibraries(ctx, client, account, sites, logger)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, "", err
 	}
 
 	results := make([]driveSearchResult, 0, len(libraries))
@@ -187,7 +188,7 @@ func searchAccountSharePoint(
 		})
 	}
 
-	return results, unlisted, nil, nil
+	return results, unlisted, "", nil
 }
 
 func printDriveSearchJSON(w io.Writer, results []driveSearchResult, authRequired []accountAuthRequirement, gaps sharePointGaps) error {

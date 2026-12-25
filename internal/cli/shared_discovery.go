@@ -39,55 +39,41 @@ const (
 	sharedOwnerUnavailableRetryLaterText                                    = "owner unavailable from Microsoft Graph; try again later"
 )
 
+// sharedDiscoveryResult is a shared search as a command prints it.
 type sharedDiscoveryResult struct {
 	Targets               []sharedDiscoveryTarget
 	AccountsRequiringAuth []accountAuthRequirement
 	AccountsDegraded      []accountDegradedNotice
 }
 
+// discoverSharedTargets finds the items shared with each account, each item
+// once per account, and what the search learned about the accounts, at their
+// index.
 func discoverSharedTargets(
 	ctx context.Context,
 	cc *CLIContext,
 	runtime *driveops.SessionRuntime,
 	accounts []accountView,
-) sharedDiscoveryResult {
-	result := sharedDiscoveryResult{}
-	seen := make(map[string]struct{})
-
-	// Each account is searched at the same time (runBounded); its results
-	// are kept at its index and merged in account order below.
-	perAccount := make([]sharedDiscoveryResult, len(accounts))
+) ([]sharedDiscoveryTarget, []accountFinding) {
+	// Each account is searched at the same time (runBounded), and its worker
+	// writes at the account's index alone.
+	perAccount := make([][]sharedDiscoveryTarget, len(accounts))
+	findings := make([]accountFinding, len(accounts))
 	runBounded(ctx, cc.Logger, len(accounts),
 		func(i int) string { return "while searching the items shared with " + accounts[i].Email },
 		func(i int) {
-			entry := &accounts[i]
-			if entry.AuthHealth.State == authStateRequired {
-				perAccount[i].AccountsRequiringAuth = []accountAuthRequirement{authRequirement(entry, entry.AuthHealth)}
-				return
-			}
-
-			targets, authRequired, degraded := discoverSharedTargetsForAccount(ctx, cc, runtime, entry)
-			perAccount[i] = sharedDiscoveryResult{
-				Targets:               targets,
-				AccountsRequiringAuth: authRequired,
-				AccountsDegraded:      degraded,
+			if accounts[i].AuthHealth.State != authStateRequired {
+				perAccount[i], findings[i] = discoverSharedTargetsForAccount(ctx, cc, runtime, &accounts[i])
 			}
 		},
 		// A panic is this account's failed search, reported the way a
 		// failed search is, while the other accounts are searched.
-		func(i int) {
-			entry := &accounts[i]
-			perAccount[i] = sharedDiscoveryResult{AccountsDegraded: []accountDegradedNotice{
-				degradedNotice(entry, sharedDiscoveryUnavailableReason),
-			}}
-		},
+		func(i int) { findings[i] = accountFinding{Degraded: sharedDiscoveryUnavailableReason} },
 	)
 
-	for i := range perAccount {
-		result.AccountsRequiringAuth = append(result.AccountsRequiringAuth, perAccount[i].AccountsRequiringAuth...)
-		result.AccountsDegraded = append(result.AccountsDegraded, perAccount[i].AccountsDegraded...)
-
-		accountTargets := perAccount[i].Targets
+	var targets []sharedDiscoveryTarget
+	seen := make(map[string]struct{})
+	for _, accountTargets := range perAccount {
 		for j := range accountTargets {
 			key := accountTargets[j].Account.String() + "\x00" + accountTargets[j].RemoteDriveID + "\x00" + accountTargets[j].RemoteItemID
 			if _, ok := seen[key]; ok {
@@ -95,11 +81,11 @@ func discoverSharedTargets(
 			}
 
 			seen[key] = struct{}{}
-			result.Targets = append(result.Targets, accountTargets[j])
+			targets = append(targets, accountTargets[j])
 		}
 	}
 
-	slices.SortFunc(result.Targets, func(a, b sharedDiscoveryTarget) int {
+	slices.SortFunc(targets, func(a, b sharedDiscoveryTarget) int {
 		if a.IsFolder != b.IsFolder {
 			if a.IsFolder {
 				return 1
@@ -115,16 +101,9 @@ func discoverSharedTargets(
 		return strings.Compare(a.Selector, b.Selector)
 	})
 
-	result.AccountsRequiringAuth = mergeAuthRequirements(result.AccountsRequiringAuth)
-	result.AccountsDegraded = mergeDegradedNotices(result.AccountsDegraded)
-	cc.Logger.Debug("shared discovery finished",
-		"accounts", len(accounts),
-		"items", len(result.Targets),
-		"accounts_requiring_auth", len(result.AccountsRequiringAuth),
-		"accounts_degraded", len(result.AccountsDegraded),
-	)
+	cc.Logger.Debug("shared discovery finished", "accounts", len(accounts), "items", len(targets))
 
-	return result
+	return targets, findings
 }
 
 // discoverSelectedSharedTargets finds the items shared with the accounts, or
@@ -140,12 +119,21 @@ func discoverSelectedSharedTargets(ctx context.Context, cc *CLIContext, purpose 
 	if err != nil {
 		return sharedDiscoveryResult{}, err
 	}
-	discovery := discoverSharedTargets(ctx, cc, cc.runtime(), filterAccountViews(snapshot.Accounts, target.orNone(selected)))
+	accounts := filterAccountViews(snapshot.Accounts, target.orNone(selected))
+	targets, findings := discoverSharedTargets(ctx, cc, cc.runtime(), accounts)
 	if err := ctx.Err(); err != nil {
 		return sharedDiscoveryResult{}, fmt.Errorf("searching shared items: %w", err)
 	}
 
-	return discovery, nil
+	for i := range accounts {
+		accounts[i].add(findings[i])
+	}
+
+	return sharedDiscoveryResult{
+		Targets:               targets,
+		AccountsRequiringAuth: accountViewAuthRequirements(accounts, everyAccount),
+		AccountsDegraded:      accountViewDegradedNotices(accounts),
+	}, nil
 }
 
 func discoverSharedTargetsForAccount(
@@ -153,40 +141,38 @@ func discoverSharedTargetsForAccount(
 	cc *CLIContext,
 	runtime *driveops.SessionRuntime,
 	entry *accountView,
-) ([]sharedDiscoveryTarget, []accountAuthRequirement, []accountDegradedNotice) {
+) ([]sharedDiscoveryTarget, accountFinding) {
 	logger := cc.Logger
 	account := entry.AccountCanonicalID
-	unknown := []accountDegradedNotice{
-		degradedNotice(entry, sharedDiscoveryUnavailableReason),
-	}
+	unknown := accountFinding{Degraded: sharedDiscoveryUnavailableReason}
 
 	tokenPath := config.DriveTokenPath(account)
 	if tokenPath == "" {
 		logger.Debug("shared discovery missing token path", "account", account.String())
-		return nil, nil, unknown
+		return nil, unknown
 	}
 
 	client, err := runtime.BootstrapClient(tokenPath)
 	if err != nil {
 		logger.Debug("shared discovery token load failed", "account", account.String(), "error", err)
-		return nil, []accountAuthRequirement{tokenAuthRequirement(entry, err)}, nil
+		return nil, accountFinding{SignIn: signInFailureReason(err)}
 	}
 	attachAccountAuthProof(client, newAuthProofRecorder(logger), account, "shared-discovery")
 
 	targets, err := searchSharedTargets(ctx, client, entry, logger)
 	if errors.Is(err, graph.ErrUnauthorized) {
 		logger.Debug("shared discovery rejected the saved login", "account", account.String(), "error", err)
-		return nil, []accountAuthRequirement{tokenAuthRequirement(entry, err)}, nil
+		return nil, accountFinding{SignIn: signInFailureReason(err)}
 	}
 	if ctx.Err() != nil {
-		return nil, nil, unknown
+		return nil, unknown
 	}
 	if err != nil {
 		logger.Warn("degrading shared discovery after search failure", "account", account.String(), "error", err)
-		return nil, nil, unknown
+		return nil, unknown
 	}
 
-	return targets, nil, nil
+	return targets, accountFinding{}
 }
 
 func searchSharedTargets(

@@ -66,9 +66,7 @@ func TestParseGoTestLog_BraceInARawLineIsNotJSON(t *testing.T) {
 // list the nightly keyed the failure by its job and `verify failed-test`
 // reran the whole package. The list names every test still running, sorted
 // by name; only the top-level test that ran longest hung, and a test merely
-// running beside it (TestOther, started two seconds later) is no failure. A
-// test named only by the panic is not a verdict a classified rerun may
-// answer.
+// running beside it (TestOther, started two seconds later) is no failure.
 func TestParseGoTestLog_TimeoutPanicNamesTheRunningTest(t *testing.T) {
 	t.Parallel()
 
@@ -127,7 +125,6 @@ func TestParseGoTestLog_TimeoutPanicNamesTheRunningTest(t *testing.T) {
 			last, ok := log.lastFailure()
 			require.True(t, ok)
 			assert.Equal(t, goTestFailure{pkg: testSyncPackage, test: "TestHang", timedOut: true}, last)
-			assert.Empty(t, log.classifiableFailures(), "a hang is never a classified quirk")
 		})
 	}
 }
@@ -150,7 +147,6 @@ func TestParseGoTestLog_PackageFailuresAndPassingPackages(t *testing.T) {
 	}, "\n"))
 
 	assert.Equal(t, []string{"TestE2E_Status_JSONShape"}, log.failedTopLevelTests())
-	assert.Equal(t, map[string]struct{}{"TestE2E_Status_JSONShape": {}}, log.classifiableFailures())
 	last, ok := log.lastFailure()
 	require.True(t, ok)
 	assert.Equal(t, goTestFailure{pkg: testE2EPackage, test: "TestE2E_Status_JSONShape"}, last)

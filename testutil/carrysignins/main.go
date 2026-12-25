@@ -43,14 +43,13 @@ const (
 	addressSchema     = 1
 	allowlistVariable = "ONEDRIVE_ALLOWED_TEST_ACCOUNTS"
 	tokenFileSuffix   = "_TOKEN_FILE"
-	masksFile         = "onedrive-test-masks"
 	filePermissions   = 0o600
 )
 
 func main() {
 	err := carry(context.Background(), &job{
 		dir: bundleDir, getenv: os.Getenv, stdout: os.Stdout,
-		envFile: os.Getenv("GITHUB_ENV"), runnerTemp: os.Getenv("RUNNER_TEMP"),
+		envFile: os.Getenv("GITHUB_ENV"),
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "carry the test sign-ins over: %s\n", err)
@@ -61,11 +60,10 @@ func main() {
 // job is what one run reads and writes: the bundle's folder and the runner's
 // environment.
 type job struct {
-	dir        string
-	getenv     func(string) string
-	stdout     io.Writer
-	envFile    string
-	runnerTemp string
+	dir     string
+	getenv  func(string) string
+	stdout  io.Writer
+	envFile string
 }
 
 // addressCatalog is the catalog the bundle holds.
@@ -316,8 +314,7 @@ func (c *addressCatalog) write(ctx context.Context, dir string, ids accountIDs) 
 	return nil
 }
 
-// mask hides the accounts' IDs in the job's log and lists them for the step
-// that redacts its artifacts.
+// mask hides the accounts' IDs in the job's log.
 func (j *job) mask(ids accountIDs) error {
 	values := make([]string, 0, len(ids))
 	for _, id := range ids {
@@ -328,9 +325,6 @@ func (j *job) mask(ids accountIDs) error {
 		if err := j.printf("::add-mask::%s\n", value); err != nil {
 			return err
 		}
-	}
-	if err := appendLines(filepath.Join(j.runnerTemp, masksFile), values); err != nil {
-		return errors.New("the job's list of masks cannot be written")
 	}
 
 	return nil

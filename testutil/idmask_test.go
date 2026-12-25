@@ -237,7 +237,7 @@ func TestAccountNameIdentities_LearnTheFirstName(t *testing.T) {
 
 	short := NewSuiteRoles([]string{plantedFirstDrive}, AccountNameIdentities("Ann Sharer", "drive-1-account"))
 	assert.Equal(t, "Ann's Docs", short.Redact("Ann's Docs"))
-	assert.Equal(t, []string{"drive-1-account-first-name"}, short.UnlearnedNameRoles())
+	assert.Equal(t, []string{"drive-1-account-first-name"}, short.UnlearnedRoles())
 
 	assert.Equal(t, []IdentityRole{{Value: "Mononym", Role: "drive-1-account-name", IsName: true}},
 		AccountNameIdentities("Mononym", "drive-1-account"))

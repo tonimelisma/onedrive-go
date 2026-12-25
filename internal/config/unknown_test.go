@@ -1,7 +1,7 @@
 package config
 
 import (
-	"sort"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -119,25 +119,6 @@ func TestClosestMatch_NotFound(t *testing.T) {
 	assert.Empty(t, closestMatch("completely_unrelated", known))
 }
 
-func TestBuildGlobalKeyError_UnknownParent_SubField(t *testing.T) {
-	// An unknown nested key should still return an error.
-	err := buildGlobalKeyError("nonexistent_section.field")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unknown config key")
-}
-
-func TestNewKnownGlobalKeysList_Sorted(t *testing.T) {
-	// Verify the list is sorted for deterministic Levenshtein suggestions.
-	assert.True(t, sort.StringsAreSorted(newKnownGlobalKeysList()),
-		"newKnownGlobalKeysList() must be sorted")
-}
-
-func TestNewKnownDriveKeysList_Sorted(t *testing.T) {
-	// Verify the list is sorted for deterministic Levenshtein suggestions.
-	assert.True(t, sort.StringsAreSorted(newKnownDriveKeysList()),
-		"newKnownDriveKeysList() must be sorted")
-}
-
 // Validates: R-6.4.3
 func TestLoadOrDefault_UnknownKey_DeleteSafetyThresholdsAreNotConfiguration(t *testing.T) {
 	for _, key := range []string{"big_delete_threshold = 100", "delete_hold_min_files = 10", "max_delete = 50"} {
@@ -146,4 +127,30 @@ func TestLoadOrDefault_UnknownKey_DeleteSafetyThresholdsAreNotConfiguration(t *t
 		require.Error(t, err, key)
 		assert.Contains(t, err.Error(), "unknown config key", key)
 	}
+}
+
+// Validates: R-4.8.1
+func TestLoadOrDefault_UnknownTable(t *testing.T) {
+	path := writeTestConfig(t, "[nonexistent_section]\nfield = 1")
+	_, err := LoadOrDefault(path, testLogger(t))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `unknown config key "nonexistent_section"`)
+}
+
+// Validates: R-4.8.1
+func TestTOMLFields_ReadsEmbeddedStructsAndLooksThroughPointers(t *testing.T) {
+	type embedded struct {
+		Names []string `toml:"names,omitempty"`
+	}
+	type section struct {
+		embedded
+
+		Flag   *bool             `toml:"flag"`
+		Hidden map[string]string `toml:"-"`
+	}
+
+	assert.Equal(t, map[string]reflect.Type{
+		"names": reflect.TypeFor[[]string](),
+		"flag":  reflect.TypeFor[bool](),
+	}, tomlFields(reflect.TypeFor[section]()))
 }

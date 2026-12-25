@@ -54,8 +54,7 @@ func NewClient(
 			downloadMetadata:     retry.DownloadMetadataPolicy(),
 			createFolderReadback: retry.PathVisibilityPolicy(),
 			simpleUploadMtime:    retry.SimpleUploadMtimePatchPolicy(),
-			fileCreate:           retry.FileCreatePolicy(),
-			copyDestination:      retry.CopyDestinationPolicy(),
+			freshParent:          retry.FreshParentPolicy(),
 		},
 		validators: newURLValidators(baseURL),
 	}

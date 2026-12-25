@@ -394,14 +394,14 @@ func TestE2E_Sync_CreateWhoseAnswerWasLostFinishesIntoItsOwnFile(t *testing.T) {
 	// it may finish the upload itself or leave it for the next pass.
 	_, stderr, syncErr := runCLIWithConfigAllowError(t, cfgPath, proxy.env(env), "sync", "--upload-only")
 	require.Equal(t, int32(1), proxy.dropped.Load(), "the proxy dropped the create's answer once")
-	t.Logf("the pass that lost the answer ended with error %v: %s", syncErr, printable(stderr))
+	t.Logf("the pass that lost the answer ended with error %v: %s", syncErr, outputTail(stderr))
 
 	runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
 
 	remotePath := "/" + testFolder + "/" + lostCreateFileName
 	waitForRemoteStatSize(t, opsCfgPath, nil, remotePath, int64(len(content)), pollTimeout)
 	assertRemoteContentEquals(t, opsCfgPath, remotePath, content)
-	assert.Equal(t, []string{lostCreateFileName}, printableNames(remoteNames(t, opsCfgPath, nil, "/"+testFolder)),
+	assert.Equal(t, []string{lostCreateFileName}, remoteNames(t, opsCfgPath, nil, "/"+testFolder),
 		"one file of that name on OneDrive, no second copy")
 
 	conflicts, err := filepath.Glob(filepath.Join(localDir, "*conflict*"))
@@ -413,5 +413,5 @@ func TestE2E_Sync_CreateWhoseAnswerWasLostFinishesIntoItsOwnFile(t *testing.T) {
 
 	// Single pass by design: the pass after convergence must find nothing.
 	out, _ := runSyncPass(t, cfgPath, env, "--upload-only")
-	assertOutputContains(t, out, "Up to date", "the recovered create leaves nothing for the next sync")
+	assert.Contains(t, out, "Up to date", "the recovered create leaves nothing for the next sync")
 }

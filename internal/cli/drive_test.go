@@ -335,7 +335,7 @@ func testAccountView(canonicalID string) *accountView {
 
 func TestDiscoverAccessibleDrives_DegradesToPrimaryDrive(t *testing.T) {
 	cfg := config.DefaultConfig()
-	entries, authRequired, degraded := discoverAccessibleDrives(
+	entries, finding := discoverAccessibleDrives(
 		t.Context(),
 		fakeAccessibleDriveClient{
 			drivesErr: graph.ErrForbidden,
@@ -349,11 +349,9 @@ func TestDiscoverAccessibleDrives_DegradesToPrimaryDrive(t *testing.T) {
 		testAccountView("personal:user-example-com"),
 		testDriveLogger(t),
 	)
-	require.Empty(t, authRequired)
 	require.Len(t, entries, 1)
 	assert.Equal(t, "personal:user-example-com", entries[0].CanonicalID)
-	require.Len(t, degraded, 1)
-	assert.Equal(t, driveCatalogUnavailableReason, degraded[0].Reason)
+	assert.Equal(t, accountFinding{Degraded: driveCatalogUnavailableReason}, finding)
 }
 
 // Validates: R-3.5.1, R-6.9
@@ -363,7 +361,7 @@ func TestDiscoverAccessibleDrives_DegradesToPrimaryDrive(t *testing.T) {
 // than returning silently empty, which would read as "this account has no
 // drives".
 func TestDiscoverAccessibleDrives_DegradesWithoutPrimaryDrive(t *testing.T) {
-	entries, authRequired, degraded := discoverAccessibleDrives(
+	entries, finding := discoverAccessibleDrives(
 		t.Context(),
 		fakeAccessibleDriveClient{
 			drivesErr:  graph.ErrForbidden,
@@ -373,11 +371,8 @@ func TestDiscoverAccessibleDrives_DegradesWithoutPrimaryDrive(t *testing.T) {
 		testAccountView("personal:user-example-com"),
 		testDriveLogger(t),
 	)
-	require.Empty(t, authRequired)
 	assert.Empty(t, entries, "no live drive is discoverable when both endpoints fail")
-	require.Len(t, degraded, 1)
-	assert.Equal(t, driveCatalogUnavailableReason, degraded[0].Reason)
-	assert.Equal(t, "user@example.com", degraded[0].Email)
+	assert.Equal(t, accountFinding{Degraded: driveCatalogUnavailableReason}, finding)
 }
 
 // Validates: R-3.6.7
@@ -386,7 +381,7 @@ func TestDiscoverAccessibleDrives_DegradesWithoutPrimaryDrive(t *testing.T) {
 func TestDiscoverAccessibleDrives_AnExpiredLoginIsReportedAsExpired(t *testing.T) {
 	t.Parallel()
 
-	_, authRequired, _ := discoverAccessibleDrives(
+	_, finding := discoverAccessibleDrives(
 		t.Context(),
 		fakeAccessibleDriveClient{
 			drivesErr: fmt.Errorf("refreshing access token: %w: %w", graph.ErrLoginExpired, graph.ErrUnauthorized),
@@ -396,12 +391,11 @@ func TestDiscoverAccessibleDrives_AnExpiredLoginIsReportedAsExpired(t *testing.T
 		testDriveLogger(t),
 	)
 
-	require.Len(t, authRequired, 1)
-	assert.Equal(t, authstate.ReasonSavedLoginExpired, authRequired[0].Reason)
+	assert.Equal(t, accountFinding{SignIn: authstate.ReasonSavedLoginExpired}, finding)
 }
 
 func TestDiscoverAccessibleDrives_UnauthorizedReturnsAuthRequired(t *testing.T) {
-	entries, authRequired, degraded := discoverAccessibleDrives(
+	entries, finding := discoverAccessibleDrives(
 		t.Context(),
 		fakeAccessibleDriveClient{
 			drivesErr: graph.ErrUnauthorized,
@@ -411,10 +405,7 @@ func TestDiscoverAccessibleDrives_UnauthorizedReturnsAuthRequired(t *testing.T) 
 		testDriveLogger(t),
 	)
 	assert.Empty(t, entries)
-	assert.Empty(t, degraded)
-	require.Len(t, authRequired, 1)
-	assert.Equal(t, "user@contoso.com", authRequired[0].Email)
-	assert.Equal(t, authstate.ReasonSyncAuthRejected, authRequired[0].Reason)
+	assert.Equal(t, accountFinding{SignIn: authstate.ReasonSyncAuthRejected}, finding)
 }
 
 // Validates: R-3.5.1

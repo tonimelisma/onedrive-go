@@ -87,7 +87,7 @@ func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, n
 
 	resp, err := doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
 		name:   QuirkFileCreateTransient404,
-		policy: c.policies.fileCreate,
+		policy: c.policies.freshParent,
 		match:  isTransientItemNotFoundError,
 	}, func() (*http.Response, error) {
 		return c.do(retry.WithReplaySafe(ctx), http.MethodPost, path, bodyBytes)

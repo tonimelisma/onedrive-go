@@ -218,8 +218,7 @@ jobs:
     # up on hosts with fewer cores), plus the 10 minutes of setup every job's
     # timeout allows (TestCIJobTimeoutsCoverEveryGoTestDeadline), so the test
     # deadline, not the job, ends a hang. Healthy runs here took 12.2 and 15.8
-    # minutes on 2026-11-15. As the longest job of a push, it sets the
-    # post-merge stage's stall window: this number plus 10 minutes.
+    # minutes on 2026-11-15.
     timeout-minutes: 40
     if: github.event_name == 'push'
     steps:
@@ -430,10 +429,9 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     # The profile's one go test deadline, 5 minutes, plus the 10 minutes of
-    # setup every job's timeout allows (TestCIJobTimeoutsCoverEveryGoTestDeadline):
-    # exactly that need, because this number sets the pull request's DoD
-    # stall window. Recent runs take about 2 minutes (1.6 to 2.4 over twenty
-    # pull request, dispatch and nightly runs).
+    # setup every job's timeout allows (TestCIJobTimeoutsCoverEveryGoTestDeadline).
+    # Recent runs take about 2 minutes (1.6 to 2.4 over twenty pull request,
+    # dispatch and nightly runs).
     timeout-minutes: 15
     concurrency:
       group: live-account-integration
@@ -446,6 +444,12 @@ jobs:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       AZURE_KEY_VAULT: ${{ vars.AZURE_KEY_VAULT }}
+    # Everything a step prints passes through testutil/redact, the log being
+    # public. Only the steps before the credentials are complete have a plain
+    # shell: the filter reads its values from them.
+    defaults:
+      run:
+        shell: bash scripts/ci-live-shell.sh {0}
     permissions:
       contents: read
       id-token: write # OIDC federation with Azure
@@ -463,15 +467,15 @@ jobs:
       # are no repository variables: they live in Key Vault, and this step,
       # which only the checkout precedes, names each by
       # its vault secret. scripts/ci-mask-test-drives.sh reads them, masks
-      # each value and every spelling of it the job or its tests can print,
-      # lists those spellings for the artifact redaction, and exports the
-      # values and each drive's vault secret and token file names through
-      # GITHUB_ENV, whose headers then show ***.
+      # each value and every spelling of it the job or its tests can print, and
+      # exports the values and each drive's vault secret and token file names
+      # through GITHUB_ENV, whose headers then show ***.
       - name: Mask the test drive and the account allowlist
         env:
           ONEDRIVE_TEST_DRIVE_FROM_VAULT: onedrive-test-drive-integration
           ONEDRIVE_ALLOWED_TEST_ACCOUNTS_FROM_VAULT: onedrive-test-allowed-accounts
           ONEDRIVE_TEST_CATALOG_FROM_VAULT: onedrive-test-catalog
+        shell: bash
         run: ./scripts/ci-mask-test-drives.sh
 
       # Live jobs disable setup-go cache restore because toolchain tar extraction
@@ -482,9 +486,11 @@ jobs:
           cache: false
 
       - name: Build
+        shell: bash
         run: go build ./...
 
       - name: Download credentials to .testdata/
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p .testdata
@@ -493,6 +499,9 @@ jobs:
 
           # Download config.
           bash scripts/ci-keyvault.sh download "onedrive-test-config" ".testdata/config.toml"
+
+          # The names of the live fixtures, which the log filter must know.
+          bash scripts/ci-keyvault.sh download "onedrive-test-fixtures-env" ".testdata/fixtures.env"
 
           # Download the token of this job's drive, under the secret and file
           # names the masking script exported. This repository's logs are
@@ -508,6 +517,7 @@ jobs:
       # bundle made since is left alone. Delete this step and
       # testutil/carrysignins once the vault holds one.
       - name: Name the test accounts by their ID
+        shell: bash
         run: go run ./testutil/carrysignins
 
       - name: Run integration tests
@@ -533,13 +543,11 @@ jobs:
     runs-on: ubuntu-latest
     # Per event, the sum of every go test deadline the job's profile can start,
     # plus setup (TestCIJobTimeoutsCoverEveryGoTestDeadline). A pull request
-    # runs the fast tier, three 10-minute deadlines, and its 40 minutes are
-    # exactly that need, because this number sets the pull request's DoD
-    # stall window. The schedule and manual dispatch run e2e-full: every
-    # bucket runs even after one fails, so the deadlines add up, and with the
-    # three classified reruns and setup they fit inside 180. A healthy nightly
-    # takes about 40 minutes; only hangs come near it. A zero would turn the
-    # expression into its fallback.
+    # runs the fast tier, three 10-minute deadlines, so 40 minutes. The
+    # schedule and manual dispatch run e2e-full: every bucket runs even after one fails, so the deadlines add up, and with
+    # setup they fit inside 180. A healthy nightly takes about 40 minutes;
+    # only hangs come near it. A zero would turn the expression into its
+    # fallback.
     timeout-minutes: ${{ github.event_name == 'pull_request' && 40 || 180 }}
     concurrency:
       group: live-account-e2e
@@ -552,6 +560,12 @@ jobs:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       AZURE_KEY_VAULT: ${{ vars.AZURE_KEY_VAULT }}
+    # Everything a step prints passes through testutil/redact, the log being
+    # public. Only the steps before the credentials are complete have a plain
+    # shell: the filter reads its values from them.
+    defaults:
+      run:
+        shell: bash scripts/ci-live-shell.sh {0}
     permissions:
       contents: read
       id-token: write # OIDC federation with Azure
@@ -569,20 +583,15 @@ jobs:
       # are no repository variables: they live in Key Vault, and this step,
       # which only the checkout precedes, names each by
       # its vault secret. scripts/ci-mask-test-drives.sh reads them, masks
-      # each value and every spelling of it the job or its tests can print,
-      # lists those spellings for the artifact redaction, and exports the
-      # values and each drive's vault secret and token file names through
-      # GITHUB_ENV, whose headers then show ***.
+      # each value and every spelling of it the job or its tests can print, and
+      # exports the values and each drive's vault secret and token file names
+      # through GITHUB_ENV, whose headers then show ***.
       - name: Mask the test drives and the account allowlist
         env:
           ONEDRIVE_TEST_DRIVE_FROM_VAULT: onedrive-test-drive-e2e
-          ONEDRIVE_TEST_DRIVE_2_FROM_VAULT: onedrive-test-drive-e2e-2
           ONEDRIVE_ALLOWED_TEST_ACCOUNTS_FROM_VAULT: onedrive-test-allowed-accounts
           ONEDRIVE_TEST_CATALOG_FROM_VAULT: onedrive-test-catalog
-          # Which drive holds each shortcut fixture, by variable name, never
-          # by value: the script exports the fixture variables from them.
-          ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE_FROM: ONEDRIVE_TEST_DRIVE
-          ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE_FROM: ONEDRIVE_TEST_DRIVE_2
+        shell: bash
         run: ./scripts/ci-mask-test-drives.sh
 
       # Live jobs disable setup-go cache restore because toolchain tar extraction
@@ -593,6 +602,7 @@ jobs:
           cache: false
 
       - name: Download credentials to .testdata/
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p .testdata
@@ -627,6 +637,7 @@ jobs:
       # bundle made since is left alone. Delete this step and
       # testutil/carrysignins once the vault holds one.
       - name: Name the test accounts by their ID
+        shell: bash
         run: go run ./testutil/carrysignins
 
       - name: Run E2E tests
@@ -640,24 +651,16 @@ jobs:
           extra_args=(--summary-json /tmp/e2e-debug-logs/e2e-verify-summary.json)
           if [[ "${{ github.event_name }}" == "schedule" || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             profile=e2e-full
-            extra_args+=(--classify-live-quirks)
           fi
           go run ./cmd/devtool verify "$profile" --e2e-log-dir /tmp/e2e-debug-logs "${extra_args[@]}"
 
-      # Masking covers the log, not the artifacts. The e2e suite names the
-      # test accounts' drives, items and fixtures by role, and masks any
-      # other identifier where the product's output puts one and any item ID
-      # or Business drive ID by its shape wherever it stands (a bare Personal
-      # drive ID outside those positions stays readable, and, outside them
-      # too, so does a Personal item ID whose drive part has lost more than
-      # four leading zeros), in its debug logs, summaries and failure
-      # messages alike; as a second layer every spelling the masking script
-      # listed is replaced by *** in the debug log directory before it is
-      # uploaded. Every artifact this job uploads comes from that directory.
-      - name: Redact the test drives and accounts in the E2E artifacts
+      # GitHub's masks cover the log, not the artifacts. The filter that every
+      # step prints through rewrites the files too, and their names. Every
+      # artifact this job uploads comes from this directory.
+      - name: Redact the E2E artifacts
         id: redact
         if: always()
-        run: bash scripts/ci-redact.sh /tmp/e2e-debug-logs
+        run: go run ./testutil/redact -dir /tmp/e2e-debug-logs
 
       - name: Upload E2E summaries
         if: always() && steps.redact.outcome == 'success'

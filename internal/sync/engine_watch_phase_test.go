@@ -21,7 +21,6 @@ func setWatchPhase(rt *watchRuntime, phase watchPhase) {
 	rt.loop.phase = phase
 }
 
-//stress:once a pure lookup of the watch lifecycle table
 func TestWatchPhase_TransitionTableIsTotal(t *testing.T) {
 	t.Parallel()
 
@@ -44,7 +43,6 @@ func TestWatchPhase_TransitionTableIsTotal(t *testing.T) {
 	assert.Equal(t, 11, listed, "the lifecycle table lists eleven transitions")
 }
 
-//stress:once a pure lookup of the watch lifecycle table
 func TestWatchPhase_NothingLeavesDrainingExceptDrained(t *testing.T) {
 	t.Parallel()
 

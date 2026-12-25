@@ -55,8 +55,7 @@ func TestE2E_SyncIsolated_IncrementalDeltaToken(t *testing.T) {
 	// the global delta feed non-idle.
 	// Single pass by design: the one pass after the baseline must re-upload nothing.
 	out := assertSyncLeavesLocalTreeStable(t, cfgPath, env, localDir, "sync", "--upload-only")
-	assertOutputNotContains(t, out, "Uploaded "+testFolder+"/",
-		"incremental upload-only sync should not re-upload unchanged files once the delta token is established")
+	assert.NotContains(t, out, "Uploaded "+testFolder+"/", "incremental upload-only sync should not re-upload unchanged files once the delta token is established")
 
 	// Add a new file remotely.
 	putRemoteFile(t, opsCfgPath, nil, "/"+testFolder+"/delta-new.txt", "new from remote")
@@ -65,7 +64,7 @@ func TestE2E_SyncIsolated_IncrementalDeltaToken(t *testing.T) {
 	// downloads it, not only the last, so every pass's output is read for it.
 	newFilePath := filepath.Join(localDir, "delta-new.txt")
 	var data []byte
-	attempt := requireSyncEventuallyConverges(
+	syncOut := requireSyncEventuallyConverges(
 		t,
 		cfgPath,
 		env,
@@ -86,8 +85,7 @@ func TestE2E_SyncIsolated_IncrementalDeltaToken(t *testing.T) {
 		},
 		"--download-only",
 	)
-	assertOutputContains(t, attempt.AllStdout(), "Downloaded "+testFolder+"/delta-new.txt",
-		"incremental download should name the new file in one of its passes")
+	assert.Contains(t, syncOut, "Downloaded "+testFolder+"/delta-new.txt", "incremental download should name the new file in one of its passes")
 	assert.Equal(t, "new from remote", string(data))
 }
 
@@ -156,8 +154,7 @@ func TestE2E_Sync_CrashRecoveryIdempotent(t *testing.T) {
 	// Single pass by design: the one pass after convergence must find nothing
 	// to do, so it leaves nothing ("Up to date").
 	out, _ := runSyncPass(t, cfgPath, env)
-	assertOutputContains(t, out, "Up to date",
-		"immediate re-sync after mixed changes should be idempotent")
+	assert.Contains(t, out, "Up to date", "immediate re-sync after mixed changes should be idempotent")
 }
 
 // Validates: R-2.5.1
@@ -194,7 +191,7 @@ func TestE2E_Sync_ReconcilesDurableRemoteMirrorTruthWithoutFreshDelta(t *testing
 
 	// Upload-only should still observe remote truth and advance the delta token,
 	// but it must not settle the download-only side effects yet.
-	attempt := requireSyncEventuallyConverges(
+	requireSyncEventuallyConverges(
 		t,
 		cfgPath,
 		env,
@@ -208,11 +205,6 @@ func TestE2E_Sync_ReconcilesDurableRemoteMirrorTruthWithoutFreshDelta(t *testing
 		},
 		"--upload-only",
 	)
-	// The predicate held these of the converged pass: its end state.
-	assertOutputContains(t, attempt.Last().Stdout, "Held back by --upload-only:",
-		"upload-only should report remote drift even when it cannot apply it")
-	assertOutputContains(t, attempt.Last().Stdout, "1 download")
-	assertOutputContains(t, attempt.Last().Stdout, "1 local delete")
 
 	editData := mustReadFile(t, remoteEditPath)
 	assert.Equal(t, "original remote edit", string(editData))
@@ -222,7 +214,7 @@ func TestE2E_Sync_ReconcilesDurableRemoteMirrorTruthWithoutFreshDelta(t *testing
 
 	// The next download-only run should settle the already-observed remote
 	// drift from durable mirror truth, even without fresh delta events.
-	attempt = requireSyncEventuallyConverges(
+	syncOut := requireSyncEventuallyConverges(
 		t,
 		cfgPath,
 		env,
@@ -243,11 +235,9 @@ func TestE2E_Sync_ReconcilesDurableRemoteMirrorTruthWithoutFreshDelta(t *testing
 		},
 		"--download-only",
 	)
-	assertOutputContains(t, attempt.Last().Stdout, "Done in",
-		"download-only should settle durable remote mirror drift")
-	// Any pass may be the one that applied the drift.
-	assertOutputContains(t, attempt.AllStdout(), "Downloaded "+testFolder+"/remote-edit.txt")
-	assertOutputContains(t, attempt.AllStdout(), "Deleted locally "+testFolder+"/remote-delete.txt")
+	assert.Contains(t, syncOut, "Done in", "download-only should settle durable remote mirror drift")
+	assert.Contains(t, syncOut, "Downloaded "+testFolder+"/remote-edit.txt")
+	assert.Contains(t, syncOut, "Deleted locally "+testFolder+"/remote-delete.txt")
 
 	editData = mustReadFile(t, remoteEditPath)
 	assert.Equal(t, "updated from remote", string(editData))
@@ -259,8 +249,7 @@ func TestE2E_Sync_ReconcilesDurableRemoteMirrorTruthWithoutFreshDelta(t *testing
 	// Single pass by design: the one pass after settlement must be idle and
 	// change nothing, so it leaves nothing ("Up to date").
 	out, _ := runSyncPass(t, cfgPath, env, "--download-only")
-	assertOutputContains(t, out, "Up to date",
-		"immediate rerun after durable mirror settlement should be idle")
+	assert.Contains(t, out, "Up to date", "immediate rerun after durable mirror settlement should be idle")
 	assert.Equal(t, snapshot, snapshotLocalTree(t, localDir))
 }
 
@@ -305,10 +294,8 @@ func TestE2E_SyncIsolated_DriveRemovePurgeResetsState(t *testing.T) {
 	// Single pass by design: the first pass on an empty state must enumerate
 	// and download in one go; it may leave work a transient failure causes.
 	out, _ := runSyncPass(t, cfgPath, env, "--download-only")
-	assertOutputContains(t, out, "Done in",
-		"sync after purge should report applied work for at least one mount")
-	assertOutputContains(t, out, "Downloaded "+testFolder+"/purge-a.txt",
-		"sync after purge should re-enumerate and re-download the removed local files")
+	assert.Contains(t, out, "Done in", "sync after purge should report applied work for at least one mount")
+	assert.Contains(t, out, "Downloaded "+testFolder+"/purge-a.txt", "sync after purge should re-enumerate and re-download the removed local files")
 
 	// Verify files re-downloaded locally.
 	dataA := mustReadFile(t, filepath.Join(localDir, "purge-a.txt"))

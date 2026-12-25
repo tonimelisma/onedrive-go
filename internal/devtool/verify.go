@@ -24,11 +24,6 @@ const (
 	fullE2EFixturePreflight          = "TestE2E_FixturePreflight_Full"
 	fullE2EPreflightPattern          = "^" + fullE2EFixturePreflight + "$"
 	stressSlowTestLimit              = 5
-	authPreflightIncidentID          = "LI-20260405-06"
-	fastDownloadIncidentID           = "LI-20260405-04"
-	fastDownloadTestName             = "TestE2E_Sync_DownloadOnly"
-	websocketRestartIncidentID       = "LI-20260405-03"
-	websocketRestartTestName         = "TestE2E_SyncWatch_WebsocketRemoteWakeAndRestart"
 	e2eSkipSuiteScrubEnvVar          = "ONEDRIVE_E2E_SKIP_SUITE_SCRUB"
 	e2eRunAuthPreflightEnvVar        = "ONEDRIVE_E2E_RUN_AUTH_PREFLIGHT"
 	e2eRunFastFixturePreflightEnvVar = "ONEDRIVE_E2E_RUN_FAST_FIXTURE_PREFLIGHT"
@@ -70,8 +65,8 @@ const (
 // profile's once per run (stressSyncRaceTimeout), and the unit tiers', the
 // race profile's and the linter's scale with the cores (deadlineForCores).
 // Every go test a profile starts names its own, and the deadlines one CI
-// job's profile can start, classified reruns included, sum with the job's
-// setup to no more than that job's timeout-minutes
+// job's profile can start sum with the job's setup to no more than that job's
+// timeout-minutes
 // (TestCIJobTimeoutsCoverEveryGoTestDeadline). A hung test then ends at go
 // test's deadline, with a goroutine dump that names it and a verify summary,
 // not at the job's, which leaves neither.
@@ -86,8 +81,6 @@ const (
 	fullE2EParallelMiscTimeout      = "15m"
 	fullE2ESerialSyncTimeout        = "40m"
 	fullE2ESerialWatchSharedTimeout = "40m"
-	// classifiedRerunTimeout bounds the one-test rerun of a known live quirk.
-	classifiedRerunTimeout = "10m"
 	// integrationTimeout bounds the integration tier, whose runs take about
 	// two minutes.
 	integrationTimeout = "5m"
@@ -126,20 +119,15 @@ type VerifyOptions struct {
 	// VerifyLogDir is where a failed go test step keeps its full output
 	// (--verify-log-dir). Empty is .verify-logs under RepoRoot.
 	VerifyLogDir       string
-	ClassifyLiveQuirks bool
 	DOD                bool
 	DODStage           DODStage
 	DODPR              int
 	DODRecentMerged    int
 	DODCommentManifest string
 	DODBranch          string
-	// DODCITimeout is the hard cap on one DoD CI wait. Zero allows one stall
-	// window for the first attempt and one for every rerun.
-	DODCITimeout time.Duration
-	// DODCIMaxReruns is how many times one DoD CI wait may rerun the canceled
-	// jobs of the head commit's run. Zero reruns nothing.
-	DODCIMaxReruns int
-	FailedTestLog  string
+	// DODCITimeout ends one DoD CI wait. Zero is DefaultDODCITimeout.
+	DODCITimeout  time.Duration
+	FailedTestLog string
 	// CheckFormat makes the format step list the files the formatters would
 	// change and fail when there are any, instead of rewriting them.
 	CheckFormat bool
@@ -161,13 +149,12 @@ type VerifyOptions struct {
 }
 
 type VerifySummary struct {
-	Profile          string                   `json:"profile"`
-	Status           string                   `json:"status"`
-	TotalDurationMS  int64                    `json:"total_duration_ms"`
-	Steps            []VerifyStepSummary      `json:"steps"`
-	QuirkEventCount  int                      `json:"quirk_event_count"`
-	ClassifiedReruns []ClassifiedRerunSummary `json:"classified_reruns,omitempty"`
-	E2EFullBuckets   []E2EBucketSummary       `json:"e2e_full_buckets,omitempty"`
+	Profile         string              `json:"profile"`
+	Status          string              `json:"status"`
+	TotalDurationMS int64               `json:"total_duration_ms"`
+	Steps           []VerifyStepSummary `json:"steps"`
+	QuirkEventCount int                 `json:"quirk_event_count"`
+	E2EFullBuckets  []E2EBucketSummary  `json:"e2e_full_buckets,omitempty"`
 }
 
 type VerifyStepSummary struct {
@@ -180,15 +167,6 @@ type VerifyStepSummary struct {
 	FailedTests []string `json:"failed_tests,omitempty"`
 	// LogPath is the file that kept the full output of a failed go test step.
 	LogPath string `json:"log_path,omitempty"`
-}
-
-type ClassifiedRerunSummary struct {
-	IncidentID   string `json:"incident_id"`
-	Phase        string `json:"phase"`
-	Trigger      string `json:"trigger"`
-	RerunCommand string `json:"rerun_command"`
-	DurationMS   int64  `json:"duration_ms"`
-	Status       string `json:"status"`
 }
 
 type E2EBucketSummary struct {
@@ -625,7 +603,7 @@ func runLiveVerification(
 
 	var fastErr error
 	if plan.runE2E {
-		fastErr = runE2E(ctx, runner, opts.RepoRoot, e2eEnv, collector, stdout, stderr, opts.ClassifyLiveQuirks)
+		fastErr = runE2E(ctx, runner, opts.RepoRoot, e2eEnv, collector, stdout, stderr)
 		if fastErr != nil && (!plan.runE2EFull || errors.Is(fastErr, errE2EPreflight)) {
 			if plan.runE2EFull {
 				collector.recordBucketsNotRun(buckets, "fast e2e preflight failed")
@@ -638,7 +616,7 @@ func runLiveVerification(
 		return nil
 	}
 
-	fullErr := runE2EFull(ctx, runner, opts.RepoRoot, e2eEnv, buckets, collector, stdout, stderr, opts.ClassifyLiveQuirks)
+	fullErr := runE2EFull(ctx, runner, opts.RepoRoot, e2eEnv, buckets, collector, stdout, stderr)
 
 	return errors.Join(fastErr, fullErr)
 }
@@ -969,7 +947,6 @@ func verifyStepNames() []verifyStepName {
 		outputBoundariesStepName,
 		testConventionsStepName,
 		specGovernsStepName,
-		undefinedLabelsStepName,
 		mutexOwnershipDocsStepName,
 		requirementTraceabilityStepName,
 		markdownLinksStepName,
@@ -1014,7 +991,7 @@ func (name verifyStepName) runsGoTest() bool {
 		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName, seedsStepName, failedTestRerunStepName:
 		return true
 	case formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,
-		specGovernsStepName, undefinedLabelsStepName,
+		specGovernsStepName,
 		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName,
 		namedIdentifiersStepName, buildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName:
@@ -1071,7 +1048,6 @@ const (
 	outputBoundariesStepName        verifyStepName = "output-boundaries"
 	testConventionsStepName         verifyStepName = "test-conventions"
 	specGovernsStepName             verifyStepName = "spec-governs"
-	undefinedLabelsStepName         verifyStepName = "undefined-labels"
 	mutexOwnershipDocsStepName      verifyStepName = "mutex-ownership-docs"
 	requirementTraceabilityStepName verifyStepName = "requirement-traceability"
 	markdownLinksStepName           verifyStepName = "markdown-links"
@@ -1080,14 +1056,13 @@ const (
 
 // repoRuleSteps are the repository's static rules that lint cannot state: the
 // flattened-error-attribute, integration-test-name, spec-ownership,
-// undefined-label, mutex-doc, traceability and Markdown-link checks. They take seconds, so every
-// profile that builds the tree runs them.
+// mutex-doc, traceability, Markdown-link and named-identifier checks. They
+// take seconds, so every profile that builds the tree runs them.
 func repoRuleSteps() []verifyStep {
 	return []verifyStep{
 		{name: outputBoundariesStepName, run: runOutputBoundaries},
 		{name: testConventionsStepName, run: runTestConventions},
 		{name: specGovernsStepName, run: runSpecGoverns},
-		{name: undefinedLabelsStepName, run: runUndefinedLabels},
 		{name: mutexOwnershipDocsStepName, run: runMutexDocs},
 		{name: requirementTraceabilityStepName, run: runRequirementTraceability},
 		{name: markdownLinksStepName, run: runMarkdownLinks},

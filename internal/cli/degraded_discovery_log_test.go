@@ -22,7 +22,7 @@ func TestDiscoverAccessibleDrives_LogsQuirkRetryEvidenceWhenDriveDiscoveryDegrad
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	entries, authRequired, degraded := discoverAccessibleDrives(
+	entries, finding := discoverAccessibleDrives(
 		context.Background(),
 		fakeAccessibleDriveClient{
 			drivesErr: &graph.QuirkRetryError{
@@ -50,9 +50,8 @@ func TestDiscoverAccessibleDrives_LogsQuirkRetryEvidenceWhenDriveDiscoveryDegrad
 		logger,
 	)
 
-	require.Empty(t, authRequired)
 	require.Len(t, entries, 1)
-	require.Len(t, degraded, 1)
+	assert.Equal(t, accountFinding{Degraded: driveCatalogUnavailableReason}, finding)
 	assert.Contains(t, logBuf.String(), "\"graph_quirk\":\"drives-token-propagation\"")
 	assert.Contains(t, logBuf.String(), "\"graph_quirk_attempt_count\":2")
 	assert.Contains(t, logBuf.String(), "\"graphCode\":\"accessDenied\"")
@@ -91,7 +90,7 @@ func TestDriveCatalogDegradationLogging_UsesSameStructuredEvidenceAcrossCallers(
 
 	var driveListLog bytes.Buffer
 	driveListLogger := slog.New(slog.NewJSONHandler(&driveListLog, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	entries, authRequired, degraded := discoverAccessibleDrives(
+	entries, finding := discoverAccessibleDrives(
 		context.Background(),
 		fakeAccessibleDriveClient{
 			drivesErr: quirkErr,
@@ -106,8 +105,7 @@ func TestDriveCatalogDegradationLogging_UsesSameStructuredEvidenceAcrossCallers(
 		driveListLogger,
 	)
 	require.Len(t, entries, 1)
-	assert.Empty(t, authRequired)
-	require.Len(t, degraded, 1)
+	assert.Equal(t, accountFinding{Degraded: driveCatalogUnavailableReason}, finding)
 
 	driveListRecord := decodeLastCLIJSONLog(t, driveListLog.Bytes())
 

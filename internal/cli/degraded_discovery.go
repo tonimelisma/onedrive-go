@@ -3,9 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
-	"sort"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 )
 
@@ -16,13 +14,11 @@ const (
 )
 
 type accountDegradedNotice struct {
-	// Account is what merges the reports of one account; Email is its label.
-	Account     driveid.CanonicalID `json:"-"`
-	Email       string              `json:"email"`
-	DisplayName string              `json:"display_name,omitempty"`
-	DriveType   string              `json:"drive_type,omitempty"`
-	Reason      string              `json:"reason"`
-	Action      string              `json:"action,omitempty"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name,omitempty"`
+	DriveType   string `json:"drive_type,omitempty"`
+	Reason      string `json:"reason"`
+	Action      string `json:"action,omitempty"`
 }
 
 func degradedReasonText(reason string) string {
@@ -53,62 +49,12 @@ func degradedAction(reason string) string {
 
 func degradedNotice(account *accountView, reason string) accountDegradedNotice {
 	return accountDegradedNotice{
-		Account:     account.AccountCanonicalID,
 		Email:       account.Email,
 		DisplayName: account.DisplayName,
 		DriveType:   account.DriveType,
 		Reason:      reason,
 		Action:      degradedAction(reason),
 	}
-}
-
-// mergeDegradedNotices merges the reports of one account's failure from several
-// sources into one notice.
-func mergeDegradedNotices(groups ...[]accountDegradedNotice) []accountDegradedNotice {
-	type degradedKey struct {
-		account driveid.CanonicalID
-		reason  string
-	}
-
-	merged := make(map[degradedKey]accountDegradedNotice)
-
-	for _, group := range groups {
-		for i := range group {
-			if group[i].Account.IsZero() {
-				continue
-			}
-
-			key := degradedKey{account: group[i].Account, reason: group[i].Reason}
-
-			if existing, ok := merged[key]; ok {
-				if existing.DisplayName == "" {
-					existing.DisplayName = group[i].DisplayName
-				}
-				merged[key] = existing
-				continue
-			}
-
-			merged[key] = group[i]
-		}
-	}
-
-	result := make([]accountDegradedNotice, 0, len(merged))
-	for key := range merged {
-		result = append(result, merged[key])
-	}
-
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].Email != result[j].Email {
-			return result[i].Email < result[j].Email
-		}
-		if result[i].Account != result[j].Account {
-			return result[i].Account.String() < result[j].Account.String()
-		}
-
-		return result[i].Reason < result[j].Reason
-	})
-
-	return result
 }
 
 func printAccountDegradedText(w io.Writer, header string, items []accountDegradedNotice) error {

@@ -38,7 +38,7 @@ A structural change migrates its callers in the same PR. Store-generation marker
 
 ## Confirmation
 
-Review rule in CLAUDE.md (Engineering philosophy). `TestRemovedConfigAndRoadmapTermsAbsentFromRepo` keeps removed config terms from coming back.
+Review rule in CLAUDE.md (Engineering philosophy).
 
 ## Retirement proof
 

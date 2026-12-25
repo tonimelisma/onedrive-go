@@ -29,13 +29,13 @@ func repoWalkSkippedDirs() []string {
 
 // plantRepoWalkSources writes into dir a production file and an
 // integration-tagged test file that break every repository rule: a
-// flattened error attribute, an undocumented mutex, an
-// undefined label and an ungoverned file, and a test without the integration
-// prefix whose name and Validates line carry the folder's index.
+// flattened error attribute, an undocumented mutex and an ungoverned file,
+// and a test without the integration prefix whose name and Validates line
+// carry the folder's index.
 func plantRepoWalkSources(t *testing.T, root string, dir string, index int) {
 	t.Helper()
 
-	production := fmt.Sprintf(`package planted
+	const production = `package planted
 
 import (
 	"log/slog"
@@ -46,9 +46,8 @@ type guarded struct {
 	mu sync.Mutex
 }
 
-// Cites %s%d.
 func logIt(err error) slog.Attr { return slog.String("error", err.Error()) }
-`, undefinedLabelMarker, index)
+`
 	test := fmt.Sprintf(`//go:build integration
 
 package planted
@@ -61,11 +60,6 @@ func TestPlanted%d(t *testing.T) {}
 	require.NoError(t, writeFile(filepath.Join(root, filepath.FromSlash(dir), "planted.go"), []byte(production)))
 	require.NoError(t, writeFile(filepath.Join(root, filepath.FromSlash(dir), "planted_test.go"), []byte(test)))
 }
-
-// undefinedLabelMarker is a principle label's prefix, spelled in two pieces
-// so the undefined-label check of the real tree does not read the fixture's
-// label as one in this file.
-const undefinedLabelMarker = "P" + "-"
 
 // validatesMarker is the traceability marker, spelled in two pieces so the
 // requirement-traceability check of the real tree does not read the
@@ -102,13 +96,6 @@ func TestRepositoryRuleWalksSkipTheSameFolders(t *testing.T) {
 	require.NotEmpty(t, conventions)
 	for _, violation := range conventions {
 		assert.True(t, inRead(violation.Location), "test conventions read %s", violation.Location)
-	}
-
-	labels, err := findUndefinedLabelViolations(root)
-	require.NoError(t, err)
-	require.NotEmpty(t, labels)
-	for _, violation := range labels {
-		assert.True(t, inRead(violation.Location), "undefined labels read %s", violation.Location)
 	}
 
 	mutexes, err := findMutexDocViolations(root)

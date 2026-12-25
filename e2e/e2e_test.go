@@ -19,7 +19,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/graphtransport"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
@@ -35,14 +34,30 @@ var (
 	drive2              string // optional second drive for multi-drive E2E tests
 	logDir              string
 	liveConfig          testutil.LiveTestConfig
-	suiteDriveRoles     testutil.DriveRoles
 	suiteTimingRecorder *e2eTimingRecorder
 	suiteQuirkRecorder  *e2eQuirkRecorder
+	// suiteNames tells CI's log filter (testutil/redact) the names this run
+	// meets on the test accounts.
+	suiteNames *testutil.NameRecorder
 
 	// suiteStandingConditions is what a sync of the suite's drives leaves
 	// unsynced before any test has created anything.
 	suiteStandingConditions testutil.StandingSyncConditions
 )
+
+// secondAccountSkip is why a test that needs two accounts did not run.
+const secondAccountSkip = "needs a second test account, and ONEDRIVE_TEST_DRIVE_2 is not set"
+
+// requireSecondAccount skips a test that needs two accounts when the run has
+// one: a test of two drives, and every test of something shared, since only
+// another account can share it.
+func requireSecondAccount(t *testing.T) {
+	t.Helper()
+
+	if drive2 == "" {
+		t.Skip(secondAccountSkip)
+	}
+}
 
 func TestMain(m *testing.M) {
 	// Load live-test env files and validate safety guards before anything else.
@@ -55,22 +70,23 @@ func TestMain(m *testing.M) {
 	liveConfig = cfg
 	drive = cfg.PrimaryDrive
 	drive2 = cfg.SecondaryDrive
-	// The drives' roles until the catalog is read (learnSuiteRoles).
-	suiteDriveRoles = testutil.NewSuiteRoles([]string{drive, drive2}, cfg.AccountIdentities())
+	suiteNames = testutil.NewNameRecorder(root)
 
 	testutil.ValidateAllowlist("ONEDRIVE_TEST_DRIVE")
 
 	// Optional second drive for multi-drive E2E tests. Validated against
-	// allowlist when set; multi-drive tests skip gracefully when empty. The
-	// suite's output names the variable, never the drive: CI logs are public.
+	// allowlist when set; multi-drive tests skip gracefully when empty.
 	if drive2 != "" {
 		testutil.ValidateAllowlist("ONEDRIVE_TEST_DRIVE_2")
 		fmt.Fprintln(os.Stderr, "E2E multi-drive: ONEDRIVE_TEST_DRIVE_2 is set")
 	}
 
+	for _, variable := range cfg.DefaultedFixtureVariables {
+		fmt.Fprintln(os.Stderr, "E2E fixtures: "+variable+" is unset; its default applies")
+	}
+
 	// Set up directory isolation (must be after drive is set, before binary build).
 	cleanupIsolation := setupIsolation()
-	learnSuiteRoles(cleanupIsolation, &cfg)
 
 	// Build binary to temp dir.
 	tmpDir, err := os.MkdirTemp("", "onedrive-e2e-*")
@@ -86,11 +102,11 @@ func TestMain(m *testing.M) {
 	logDir = resolveSuiteLogDir()
 
 	fmt.Fprintf(os.Stderr, "E2E debug logs: %s\n", logDir)
-	suiteTimingRecorder, err = newE2ETimingRecorder(logDir, suiteDriveRoles)
+	suiteTimingRecorder, err = newE2ETimingRecorder(logDir)
 	if err != nil {
 		abortSuitef(cleanupIsolation, tmpDir, "creating E2E timing recorder: %v", err)
 	}
-	suiteQuirkRecorder, err = newE2EQuirkRecorder(logDir, suiteDriveRoles)
+	suiteQuirkRecorder, err = newE2EQuirkRecorder(logDir)
 	if err != nil {
 		abortSuitef(cleanupIsolation, tmpDir, "creating E2E quirk recorder: %v", err)
 	}
@@ -105,6 +121,9 @@ func TestMain(m *testing.M) {
 		if err := scrubRemoteSuiteArtifacts(suiteCfgPath, drive, drive2); err != nil {
 			abortSuitef(cleanupIsolation, tmpDir, "scrubbing E2E remote artifacts: %v", err)
 		}
+		if err := recordAccountNames(suiteCfgPath, drive, drive2); err != nil {
+			abortSuitef(cleanupIsolation, tmpDir, "recording the names on the test accounts, which no log may show: %v", err)
+		}
 	}
 	recordStandingSyncConditions(cleanupIsolation, tmpDir, drive, drive2)
 
@@ -114,27 +133,6 @@ func TestMain(m *testing.M) {
 	cleanupIsolation()
 	removeSuiteTempDir(tmpDir)
 	os.Exit(code)
-}
-
-// learnSuiteRoles names by role, from here on, what the suite holds about its
-// accounts and fixtures besides the drives: the fixtures of its environment
-// and the catalog the isolated data dir got from the test credentials
-// (newSuiteDriveRoles), and writes to stderr what it did not learn, by role
-// and variable. Reading the catalog takes no request to OneDrive. It exits
-// the process when the catalog cannot be read.
-func learnSuiteRoles(cleanupIsolation func(), cfg *testutil.LiveTestConfig) {
-	catalog, err := config.LoadCatalogForDataDir(testDataDir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "FATAL: reading the test credentials' catalog: %s\n", suiteDriveRoles.Redact(err.Error()))
-		cleanupIsolation()
-		os.Exit(1)
-	}
-
-	var notes []string
-	suiteDriveRoles, notes = newSuiteDriveRoles(cfg, catalog)
-	for _, note := range notes {
-		fmt.Fprintln(os.Stderr, note)
-	}
 }
 
 // buildSuiteBinary builds the CLI under test into path, exiting the process
@@ -198,36 +196,6 @@ type syncAttemptResult struct {
 	Err    error
 }
 
-// syncConvergence is every pass a converge loop ran, in order. What a sync
-// did, an action its summary names, may be in any pass: an earlier pass can
-// have done the work and ended with an error from unrelated churn, leaving a
-// later clean pass nothing to name. So an assertion on what the sync did
-// reads every pass (AllStdout), and one on the end state reads the pass that
-// converged (Last); a quick-tier source rule fails an action assertion on
-// the last pass alone (converge_action_rule_test.go).
-type syncConvergence struct {
-	attempts []syncAttemptResult
-}
-
-// Last is the pass the loop's predicate accepted.
-func (c syncConvergence) Last() syncAttemptResult {
-	if len(c.attempts) == 0 {
-		return syncAttemptResult{}
-	}
-
-	return c.attempts[len(c.attempts)-1]
-}
-
-// AllStdout is the stdout of every pass, in order, one after another.
-func (c syncConvergence) AllStdout() string {
-	outputs := make([]string, 0, len(c.attempts))
-	for _, attempt := range c.attempts {
-		outputs = append(outputs, attempt.Stdout)
-	}
-
-	return strings.Join(outputs, "\n")
-}
-
 func writeSuiteConfig(path string, drives ...string) error {
 	var builder strings.Builder
 	for _, driveID := range drives {
@@ -260,31 +228,70 @@ func scrubRemoteSuiteArtifacts(cfgPath string, drives ...string) error {
 }
 
 // scrubRemoteDriveArtifacts deletes what earlier runs left in a drive's
-// root, but nothing that holds a shortcut (ownDrive.artifacts). Its output
-// names the drive by role: it runs from TestMain, whose output reaches the
-// public CI log.
+// root, but nothing that holds a shortcut (ownDrive.artifacts).
 func scrubRemoteDriveArtifacts(cfgPath string, driveID string) error {
-	role := suiteDriveRoles.Role(driveID)
 	ownDrive, err := openOwnDrive(driveID)
 	if err != nil {
 		return err
 	}
 	deletable, kept, err := ownDrive.artifacts(context.Background())
 	if err != nil {
-		return fmt.Errorf("listing what earlier runs left on %s: %s", role, printable(err.Error()))
+		return fmt.Errorf("listing what earlier runs left on %s: %w", driveID, err)
 	}
 	for i := range kept {
-		fmt.Fprintf(os.Stderr, "E2E preflight scrub: drive=%s keeps %s, which holds a shortcut\n", role, printable("/"+kept[i].Name))
+		fmt.Fprintf(os.Stderr, "E2E preflight scrub: drive=%s keeps %s, which holds a shortcut\n", driveID, "/"+kept[i].Name)
 	}
 
 	for i := range deletable {
 		remotePath := "/" + deletable[i].Name
-		fmt.Fprintf(os.Stderr, "E2E preflight scrub: drive=%s deleting %s\n", role, printable(remotePath))
+		fmt.Fprintf(os.Stderr, "E2E preflight scrub: drive=%s deleting %s\n", driveID, remotePath)
 
 		_, delStdout, delStderr, delErr := execCLI(cfgPath, nil, driveID, "rm", "-r", remotePath)
 		if delErr != nil && !cliReportsRemoteItemMissing(delStderr) {
 			return fmt.Errorf("deleting %s during preflight scrub on %s: %w\nstdout: %s\nstderr: %s",
-				printable(remotePath), role, delErr, printable(delStdout), printable(delStderr))
+				remotePath, driveID, delErr, outputTail(delStdout), outputTail(delStderr))
+		}
+	}
+
+	return nil
+}
+
+// recordAccountNames records, before any test can print one, the names of
+// everything a person put on the suite's drives and of everything shared with
+// their accounts. The verifier starts the suite several times in one job, and
+// the start that scrubs records for all.
+func recordAccountNames(cfgPath string, drives ...string) error {
+	for _, driveID := range drives {
+		if driveID == "" {
+			continue
+		}
+		ownDrive, err := openOwnDrive(driveID)
+		if err != nil {
+			return err
+		}
+		names, err := ownDrive.foreignNames(context.Background())
+		if err != nil {
+			return err
+		}
+		if err = suiteNames.Record(names...); err != nil {
+			return fmt.Errorf("record the names on a drive: %w", err)
+		}
+
+		// Its JSON output is recorded as every command's is (execCLI).
+		email, err := accountEmailOfDrive(driveID)
+		if err != nil {
+			return err
+		}
+		deadline := time.Now().Add(transientGraphRetryTimeout)
+		for attempt := 0; ; attempt++ {
+			_, err := sharedListForRecipientRaw(cfgPath, nil, email)
+			if err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				return err
+			}
+			sleepForLiveTestPropagation(pollBackoff(attempt))
 		}
 	}
 
@@ -297,8 +304,7 @@ func openOwnDrive(driveID string) (*ownDrive, error) {
 	tokenPath := filepath.Join(testDataDir, testutil.TokenFileName(driveID))
 	ts, err := graph.TokenSourceFromPath(tokenPath, graphtransport.AuthClient(), slog.New(slog.DiscardHandler))
 	if err != nil {
-		// The error quotes the token file's path, whose name spells the account.
-		return nil, fmt.Errorf("load the token of %s: %s", suiteDriveRoles.Role(driveID), printable(err.Error()))
+		return nil, fmt.Errorf("load the token of %s: %w", driveID, err)
 	}
 
 	return &ownDrive{
@@ -306,7 +312,6 @@ func openOwnDrive(driveID string) (*ownDrive, error) {
 		client:  &http.Client{Timeout: time.Minute},
 		token:   ts.Token,
 		pause:   retry.TimeSleep,
-		roles:   suiteDriveRoles,
 	}, nil
 }
 
@@ -364,7 +369,7 @@ func registerLogDump(t *testing.T) {
 				return
 			}
 
-			t.Log(debugLogDump(suiteDriveRoles, logPath, string(data)))
+			t.Log(debugLogDump(logPath, string(data)))
 		} else {
 			t.Logf("debug log: %s", logPath)
 		}
@@ -373,18 +378,6 @@ func registerLogDump(t *testing.T) {
 
 func debugLogPath(testName string) string {
 	return filepath.Join(logDir, debugLogFileName(testName))
-}
-
-// debugLogFileName is a test's debug log file name, through the suite's
-// roles (debugLogFileNameWith).
-func debugLogFileName(testName string) string {
-	return debugLogFileNameWith(suiteDriveRoles, testName)
-}
-
-// appendDebugLogChunk appends content to a per-test debug log through the
-// suite's roles (appendDebugLogChunkWith).
-func appendDebugLogChunk(path string, content string) error {
-	return appendDebugLogChunkWith(suiteDriveRoles, path, content)
 }
 
 // writeMinimalConfig writes a config file with drive but no sync_dir (uses defaults).
@@ -536,13 +529,13 @@ func pollCLIWithConfigRetryingTransientGraphFailures(
 
 		if !isRetryableGraphGatewayFailure(stderr) {
 			require.NoErrorf(t, err, "CLI command %v failed\nstdout: %s\nstderr: %s",
-				printable(fmt.Sprint(args)), printable(stdout), printable(stderr))
+				args, outputTail(stdout), outputTail(stderr))
 		}
 
 		if time.Now().After(deadline) {
 			require.Failf(t, "pollCLIWithConfigRetryingTransientGraphFailures: timed out",
 				"after %v waiting for success of %v through transient Graph failures\nlast stdout: %s\nlast stderr: %s",
-				timeout, printable(fmt.Sprint(args)), printable(stdout), printable(stderr))
+				timeout, args, outputTail(stdout), outputTail(stderr))
 		}
 
 		sleepForLiveTestPropagation(pollBackoff(attempt))
@@ -594,6 +587,11 @@ func (r syncRunner) run(t *testing.T, args ...string) (string, string, error) {
 // until ready holds for a pass, for state that reaches the client only
 // eventually (a remote change not yet in delta). A pass's non-zero exit is
 // handed to ready, which decides.
+//
+// It returns the stdout of every pass, in order. What a sync did, an action
+// its summary names, may be in any of them: an earlier pass can have done the
+// work and ended with an error from unrelated churn, leaving a later clean
+// pass nothing to name. What must hold of the converged pass is ready's.
 func requireSyncEventuallyConverges(
 	t *testing.T,
 	cfgPath string,
@@ -602,7 +600,7 @@ func requireSyncEventuallyConverges(
 	description string,
 	ready func(syncAttemptResult) bool,
 	args ...string,
-) syncConvergence {
+) string {
 	t.Helper()
 
 	return requireSyncEventuallyConvergesWith(t, syncRunnerForDrive(cfgPath, env, ""), timeout, description, ready, args...)
@@ -619,7 +617,7 @@ func requireSyncEventuallyConvergesForDrive(
 	description string,
 	ready func(syncAttemptResult) bool,
 	args ...string,
-) syncConvergence {
+) string {
 	t.Helper()
 
 	return requireSyncEventuallyConvergesWith(t, syncRunnerForDrive(cfgPath, env, driveID), timeout, description, ready, args...)
@@ -635,7 +633,7 @@ func requireSyncEventuallyConvergesAllDrives(
 	description string,
 	ready func(syncAttemptResult) bool,
 	args ...string,
-) syncConvergence {
+) string {
 	t.Helper()
 
 	return requireSyncEventuallyConvergesWith(t, syncRunnerAllDrives(cfgPath, env), timeout, description, ready, args...)
@@ -648,10 +646,10 @@ func requireSyncEventuallyConvergesWith(
 	description string,
 	ready func(syncAttemptResult) bool,
 	args ...string,
-) syncConvergence {
+) string {
 	t.Helper()
 
-	var convergence syncConvergence
+	var stdouts []string
 	syncArgs := append([]string{"sync"}, args...)
 	startedAt := time.Now()
 	deadline := time.Now().Add(timeout)
@@ -659,12 +657,12 @@ func requireSyncEventuallyConvergesWith(
 	for attempt := 0; ; attempt++ {
 		var last syncAttemptResult
 		last.Stdout, last.Stderr, last.Err = runner.run(t, syncArgs...)
-		convergence.attempts = append(convergence.attempts, last)
+		stdouts = append(stdouts, last.Stdout)
 		requireLeftWorkExitsNonZero(t, last)
 		if ready(last) {
 			recordTimingEvent(t, timingKindSyncConvergence, description, runner.driveID, syncArgs,
 				timeout, time.Since(startedAt), attempt+1, timingOutcomeSuccess)
-			return convergence
+			return strings.Join(stdouts, "\n")
 		}
 
 		if time.Now().After(deadline) {
@@ -674,11 +672,11 @@ func requireSyncEventuallyConvergesWith(
 				t,
 				"requireSyncEventuallyConverges: timed out",
 				"%s\ntimeout: %v\nlastErr: %v\nlastStdout: %s\nlastStderr: %s",
-				suiteDriveRoles.Redact(description),
+				description,
 				timeout,
 				last.Err,
-				printable(last.Stdout),
-				printable(last.Stderr),
+				outputTail(last.Stdout),
+				outputTail(last.Stderr),
 			)
 		}
 
@@ -710,7 +708,7 @@ func requireLeftWorkExitsNonZero(t *testing.T, result syncAttemptResult) {
 
 	if syncLeftWorkPattern.MatchString(result.Stdout) {
 		require.Errorf(t, result.Err, "a one-shot sync whose summary says it left work must exit non-zero\nstdout: %s\nstderr: %s",
-			printable(result.Stdout), printable(result.Stderr))
+			outputTail(result.Stdout), outputTail(result.Stderr))
 	}
 }
 
@@ -744,7 +742,7 @@ func runSyncUntilOnlyConditionsRemain(t *testing.T, cfgPath string, env map[stri
 		if time.Now().After(deadline) {
 			require.Failf(t, "runSyncUntilOnlyConditionsRemain: timed out",
 				"%v still left retryable work after %v and %d passes\nlast stdout: %s\nlast stderr: %s",
-				printable(fmt.Sprint(syncArgs)), transientGraphRetryTimeout, attempt+1, printable(stdout), printable(stderr))
+				syncArgs, transientGraphRetryTimeout, attempt+1, outputTail(stdout), outputTail(stderr))
 		}
 
 		sleepForLiveTestPropagation(pollBackoff(attempt))
@@ -766,12 +764,11 @@ func requireSyncExitMatchesSummary(
 
 	// --quiet drops the summary; the command error still says it.
 	leftWork := syncLeftWorkPattern.MatchString(stdout) || syncLeftWorkErrorPattern.MatchString(stderr)
-	// The output is masked only for a failure: a sync's --debug log is long.
 	if leftWork != (err != nil) {
 		require.Failf(t, "a one-shot sync exits non-zero exactly when its summary says it left work",
 			"CLI command %s (drive=%s): left work %v, err: %v\nstdout: %s\nstderr: %s",
-			printable(fmt.Sprint(syncArgs)), suiteDriveRoles.Role(runner.driveID), leftWork, err,
-			printable(stdout), printable(stderr))
+			syncArgs, runner.driveID, leftWork, err,
+			outputTail(stdout), outputTail(stderr))
 	}
 
 	return leftWork
@@ -825,10 +822,10 @@ func requireSyncLeftWork(t *testing.T, stdout, stderr string, err error) {
 	t.Helper()
 
 	var exitErr *exec.ExitError
-	require.ErrorAsf(t, err, &exitErr, "a sync that left work must exit non-zero\nstdout: %s\nstderr: %s", printable(stdout), printable(stderr))
-	require.Equalf(t, syncExitLeftWork, exitErr.ExitCode(), "stderr: %s", printable(stderr))
-	requireOutputMatches(t, syncLeftWorkPattern, stdout)
-	requireOutputContains(t, stderr, "unsynced", "the command error says the run left files unsynced")
+	require.ErrorAsf(t, err, &exitErr, "a sync that left work must exit non-zero\nstdout: %s\nstderr: %s", outputTail(stdout), outputTail(stderr))
+	require.Equalf(t, syncExitLeftWork, exitErr.ExitCode(), "stderr: %s", outputTail(stderr))
+	require.Regexp(t, syncLeftWorkPattern, stdout)
+	require.Contains(t, stderr, "unsynced", "the command error says the run left files unsynced")
 }
 
 // runSyncThroughTransientFailures runs a one-shot sync on the default drive
@@ -910,7 +907,7 @@ func runSyncThroughTransientFailuresWith(t *testing.T, runner syncRunner, args .
 				transientGraphRetryTimeout, time.Since(startedAt), attempt+1, timingOutcomeTimeout)
 			require.Failf(t, "runSyncThroughTransientFailures: timed out",
 				"%v still left work after %v and %d passes\nlast stdout: %s\nlast stderr: %s",
-				printable(fmt.Sprint(syncArgs)), transientGraphRetryTimeout, attempt+1, printable(stdout), printable(stderr))
+				syncArgs, transientGraphRetryTimeout, attempt+1, outputTail(stdout), outputTail(stderr))
 		}
 
 		sleepForLiveTestPropagation(pollBackoff(attempt))

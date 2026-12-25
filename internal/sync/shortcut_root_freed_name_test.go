@@ -163,8 +163,6 @@ func TestEngine_ARemovedShortcutNeverSyncsTheFolderInItsWay(t *testing.T) {
 // be uploaded as the user's own.
 //
 // Validates: R-2.4.19
-//
-//stress:once a shortcut root's final-drain state, without goroutines
 func TestEngine_AFolderRemovedWhileItWaitsForItsNameDrainsWhereItIs(t *testing.T) {
 	t.Parallel()
 

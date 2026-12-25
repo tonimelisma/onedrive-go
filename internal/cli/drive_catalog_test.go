@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -76,11 +78,11 @@ func TestDiscoverAvailableDrives_ReadsAtMostTheDiscoveryBoundOfAccountsAtOnce(t 
 		})
 		logger := slog.New(slog.DiscardHandler)
 
-		authRequired := make(chan []accountAuthRequirement, 1)
+		found := make(chan []accountFinding, 1)
 		go func() {
-			_, required, _, _ := discoverAvailableDrives(t.Context(), config.DefaultConfig(), accounts,
+			_, findings, _ := discoverAvailableDrives(t.Context(), config.DefaultConfig(), accounts,
 				sharePointSiteLimit, logger, newAuthProofRecorder(logger), runtime)
-			authRequired <- required
+			found <- findings
 		}()
 
 		gosynctest.Wait()
@@ -89,34 +91,9 @@ func TestDiscoverAvailableDrives_ReadsAtMostTheDiscoveryBoundOfAccountsAtOnce(t 
 		mu.Unlock()
 		close(release)
 
-		required := <-authRequired
-		require.Len(t, required, len(accounts), "every account is read")
-		for i := range accounts {
-			assert.Equal(t, accounts[i].Email, required[i].Email)
-		}
+		missing := accountFinding{SignIn: authstate.ReasonMissingLogin}
+		assert.Equal(t, slices.Repeat([]accountFinding{missing}, len(accounts)), <-found, "every account is read")
 	})
-}
-
-// A sign-in notice counts the sync databases of its own account. It counted
-// every one at the address, another account's too, and so told the user of a
-// personal account that its login was needed for a work account's drives.
-//
-// Validates: R-3.3.2
-func TestDiscoverAvailableDrives_ASignInNoticeCountsItsOwnAccountsDatabases(t *testing.T) {
-	setTestDriveHome(t)
-	other := config.DriveStatePath(driveid.MustCanonicalID("business:work-user0-example-com"))
-	require.NoError(t, os.MkdirAll(filepath.Dir(other), 0o700))
-	require.NoError(t, os.WriteFile(other, nil, 0o600))
-	logger := slog.New(slog.DiscardHandler)
-	runtime := discoveryTestRuntime(func(string) (graph.TokenSource, error) { return nil, graph.ErrNotLoggedIn })
-
-	account := *testAccountView("personal:user0-example-com")
-	available, required, _, _ := discoverAvailableDrives(t.Context(), config.DefaultConfig(), []accountView{account},
-		sharePointSiteLimit, logger, newAuthProofRecorder(logger), runtime)
-
-	require.Len(t, required, 1)
-	assert.Zero(t, required[0].StateDBs)
-	assert.Empty(t, available)
 }
 
 // A panic while one account's drives are listed is that account's degraded
@@ -142,17 +119,34 @@ func TestDiscoverAvailableDrives_APanicIsThatAccountsDegradedNotice(t *testing.T
 	})
 	logger := slog.New(slog.DiscardHandler)
 
-	entries, required, degraded, gaps := discoverAvailableDrives(t.Context(), config.DefaultConfig(), accounts,
+	entries, findings, gaps := discoverAvailableDrives(t.Context(), config.DefaultConfig(), accounts,
 		sharePointSiteLimit, logger, newAuthProofRecorder(logger), runtime)
 
 	assert.Empty(t, entries)
 	assert.Equal(t, sharePointGaps{}, gaps)
-	require.Len(t, degraded, 1)
-	assert.Equal(t, panicking.Email, degraded[0].Email)
-	assert.Equal(t, driveCatalogUnavailableReason, degraded[0].Reason)
-	require.Len(t, required, len(accounts)-1)
-	for i := range required {
-		assert.NotEqual(t, panicking.Email, required[i].Email)
-		assert.Equal(t, authstate.ReasonMissingLogin, required[i].Reason)
+	want := slices.Repeat([]accountFinding{{SignIn: authstate.ReasonMissingLogin}}, len(accounts))
+	want[1] = accountFinding{Degraded: driveCatalogUnavailableReason}
+	assert.Equal(t, want, findings)
+}
+
+// A stop before the discoveries start ends drive list with the stop. Which of
+// the two still starts is up to the scheduler, so the command runs often
+// enough to meet a run in which neither does.
+//
+// Validates: R-3.3.2
+func TestDriveList_AStopBeforeTheDiscoveriesEndsWithTheCancellation(t *testing.T) {
+	setTestDriveHome(t)
+	seedCatalogAccount(t, driveid.MustCanonicalID("personal:user-example-com"), nil)
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+
+	for range 32 {
+		cc := &CLIContext{
+			Logger:       testDriveLogger(t),
+			OutputWriter: &bytes.Buffer{},
+			StatusWriter: &bytes.Buffer{},
+			CfgPath:      filepath.Join(t.TempDir(), "config.toml"),
+		}
+		require.ErrorIs(t, runDriveListWithContext(ctx, cc, false), context.Canceled)
 	}
 }

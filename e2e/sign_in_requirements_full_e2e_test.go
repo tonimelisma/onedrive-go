@@ -77,11 +77,11 @@ func TestE2E_Logout_PreservesOfflineAccountCatalog(t *testing.T) {
 	requireReadyAccountBeforeLogout(t, cfgPath, env, email)
 
 	stdout, stderr, err := runCLICore(t, cfgPath, env, "", "logout")
-	require.NoErrorf(t, err, "logout should succeed\nstdout: %s\nstderr: %s", printable(stdout), printable(stderr))
+	require.NoErrorf(t, err, "logout should succeed\nstdout: %s\nstderr: %s", outputTail(stdout), outputTail(stderr))
 	logoutOutput := stdout + stderr
-	assertOutputContains(t, logoutOutput, "Token removed")
-	assertOutputContains(t, logoutOutput, "State databases kept")
-	assertOutputContains(t, logoutOutput, "Sync directories untouched")
+	assert.Contains(t, logoutOutput, "Token removed")
+	assert.Contains(t, logoutOutput, "State databases kept")
+	assert.Contains(t, logoutOutput, "Sync directories untouched")
 
 	_, tokenErr := os.Stat(tokenPath)
 	assert.True(t, os.IsNotExist(tokenErr), "logout should remove the token file")
@@ -90,10 +90,10 @@ func TestE2E_Logout_PreservesOfflineAccountCatalog(t *testing.T) {
 	require.NoError(t, catalogErr, "logout should preserve the managed catalog")
 
 	cfgBytes := mustReadFile(t, cfgPath)
-	assertOutputNotContains(t, string(cfgBytes), drive, "logout should remove the drive config section")
+	assert.NotContains(t, string(cfgBytes), drive, "logout should remove the drive config section")
 
 	stdout, stderr, err = runCLICore(t, cfgPath, env, "", "status", "--json")
-	require.NoErrorf(t, err, "offline status should still succeed after logout\nstdout: %s\nstderr: %s", printable(stdout), printable(stderr))
+	require.NoErrorf(t, err, "offline status should still succeed after logout\nstdout: %s\nstderr: %s", outputTail(stdout), outputTail(stderr))
 
 	var statusAfterLogout liveStatusOutput
 	require.NoError(t, json.Unmarshal([]byte(stdout), &statusAfterLogout))
@@ -106,7 +106,7 @@ func TestE2E_Logout_PreservesOfflineAccountCatalog(t *testing.T) {
 
 		loggedOutAccountFound = true
 		require.NotNil(t, account.SignInRequired)
-		assertOutputContains(t, account.SignInRequired.Action, "login")
+		assert.Contains(t, account.SignInRequired.Action, "login")
 		driveCount := len(account.Drives)
 		assert.Zerof(t, driveCount, "the logged-out account lists no drives")
 	}
@@ -155,7 +155,7 @@ func assertDriveListRequiresLoginAfterLogout(t *testing.T, cfgPath string, env m
 	t.Helper()
 
 	stdout, stderr, err := runCLICore(t, cfgPath, env, "", "drive", "list", "--json")
-	require.NoErrorf(t, err, "drive list should still succeed after logout\nstdout: %s\nstderr: %s", printable(stdout), printable(stderr))
+	require.NoErrorf(t, err, "drive list should still succeed after logout\nstdout: %s\nstderr: %s", outputTail(stdout), outputTail(stderr))
 
 	var driveListAfterLogout liveDriveListOutput
 	require.NoError(t, json.Unmarshal([]byte(stdout), &driveListAfterLogout))
@@ -170,7 +170,7 @@ func assertDriveListRequiresLoginAfterLogout(t *testing.T, cfgPath string, env m
 		}
 
 		foundDriveListAccount = true
-		assertOutputEqual(t, "missing_login", driveListAfterLogout.AccountsRequiringAuth[i].Reason)
+		assert.Equal(t, "missing_login", driveListAfterLogout.AccountsRequiringAuth[i].Reason)
 	}
 	assert.True(t, foundDriveListAccount, "drive list should retain the logged-out account in accounts_requiring_auth")
 }
@@ -210,9 +210,9 @@ func TestE2E_SharedRead_JSON_RecipientListingUsesLiveAccountCatalog(t *testing.T
 		assert.NotEmpty(t, listing.Items[i].Selector)
 		assert.NotEmpty(t, listing.Items[i].RemoteDriveID)
 		assert.NotEmpty(t, listing.Items[i].RemoteItemID)
-		assertSameIdentity(t, "a shared item's account email", fixture.RecipientEmail, listing.Items[i].AccountEmail)
+		assert.Equal(t, fixture.RecipientEmail, listing.Items[i].AccountEmail, "a shared item's account email")
 		itemType := listing.Items[i].Type
 		assert.Truef(t, slices.Contains([]string{"file", "folder"}, itemType),
-			"a shared item is a file or a folder, not %s", printable(itemType))
+			"a shared item is a file or a folder, not %s", itemType)
 	}
 }

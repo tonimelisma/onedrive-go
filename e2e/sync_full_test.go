@@ -81,7 +81,7 @@ func testLargeFileUploadDownload(t *testing.T, opsCfgPath, testFolder string) {
 
 	// Upload — should trigger resumable upload (>4 MB).
 	_, stderr := runCLIWithConfig(t, opsCfgPath, nil, "put", tmpFile.Name(), remotePath)
-	assertOutputContains(t, stderr, "Uploaded")
+	assert.Contains(t, stderr, "Uploaded")
 
 	// Poll for eventual consistency — file may not be visible immediately.
 	waitForRemoteStatSize(t, opsCfgPath, nil, remotePath, int64(fileSize), pollTimeout)
@@ -91,14 +91,14 @@ func testLargeFileUploadDownload(t *testing.T, opsCfgPath, testFolder string) {
 	localPath := filepath.Join(downloadDir, "large-file.bin")
 
 	_, stderr = runCLIWithConfig(t, opsCfgPath, nil, "get", remotePath, localPath)
-	assertOutputContains(t, stderr, "Downloaded")
+	assert.Contains(t, stderr, "Downloaded")
 
 	downloaded := mustReadFile(t, localPath)
 	assert.Equal(t, data, downloaded, "downloaded file content does not match uploaded data")
 
 	// Cleanup the remote file.
 	_, stderr = runCLIWithConfig(t, opsCfgPath, nil, "rm", remotePath)
-	assertOutputContains(t, stderr, "Deleted")
+	assert.Contains(t, stderr, "Deleted")
 }
 
 // testUnicodeFilename verifies that files with non-ASCII (Japanese) characters
@@ -120,7 +120,7 @@ func testUnicodeFilename(t *testing.T, opsCfgPath, testFolder string) {
 
 	// Upload with unicode filename.
 	_, stderr := runCLIWithConfig(t, opsCfgPath, nil, "put", tmpFile.Name(), remotePath)
-	assertOutputContains(t, stderr, "Uploaded")
+	assert.Contains(t, stderr, "Uploaded")
 
 	// Poll for eventual consistency — file may not be visible immediately.
 	waitForRemoteReadContains(t, opsCfgPath, nil, "", remoteName, pollTimeout, "ls", "/"+testFolder)
@@ -130,14 +130,14 @@ func testUnicodeFilename(t *testing.T, opsCfgPath, testFolder string) {
 	localPath := filepath.Join(downloadDir, "downloaded-unicode.txt")
 
 	_, stderr = runCLIWithConfig(t, opsCfgPath, nil, "get", remotePath, localPath)
-	assertOutputContains(t, stderr, "Downloaded")
+	assert.Contains(t, stderr, "Downloaded")
 
 	downloaded := mustReadFile(t, localPath)
 	assert.Equal(t, content, downloaded)
 
 	// Cleanup.
 	_, stderr = runCLIWithConfig(t, opsCfgPath, nil, "rm", remotePath)
-	assertOutputContains(t, stderr, "Deleted")
+	assert.Contains(t, stderr, "Deleted")
 }
 
 // testSpacesInFilename verifies that filenames containing spaces are handled
@@ -159,7 +159,7 @@ func testSpacesInFilename(t *testing.T, opsCfgPath, testFolder string) {
 
 	// Upload with spaces in filename.
 	_, stderr := runCLIWithConfig(t, opsCfgPath, nil, "put", tmpFile.Name(), remotePath)
-	assertOutputContains(t, stderr, "Uploaded")
+	assert.Contains(t, stderr, "Uploaded")
 
 	// Poll for eventual consistency — file may not be visible immediately.
 	waitForRemoteReadContains(t, opsCfgPath, nil, "", remoteName, pollTimeout, "stat", remotePath)
@@ -169,14 +169,14 @@ func testSpacesInFilename(t *testing.T, opsCfgPath, testFolder string) {
 	localPath := filepath.Join(downloadDir, "downloaded-spaces.txt")
 
 	_, stderr = runCLIWithConfig(t, opsCfgPath, nil, "get", remotePath, localPath)
-	assertOutputContains(t, stderr, "Downloaded")
+	assert.Contains(t, stderr, "Downloaded")
 
 	downloaded := mustReadFile(t, localPath)
 	assert.Equal(t, content, downloaded)
 
 	// Cleanup.
 	_, stderr = runCLIWithConfig(t, opsCfgPath, nil, "rm", remotePath)
-	assertOutputContains(t, stderr, "Deleted")
+	assert.Contains(t, stderr, "Deleted")
 }
 
 // Sync direction flags the one-way mode tests switch on.
@@ -229,7 +229,7 @@ func testConcurrentUploads(t *testing.T, opsCfgPath, testFolder string) {
 
 			if runErr := cmd.Run(); runErr != nil {
 				errCh <- fmt.Errorf("uploading %s: %w\nstderr: %s",
-					f.remoteName, runErr, printable(stderr.String()))
+					f.remoteName, runErr, outputTail(stderr.String()))
 				return
 			}
 
@@ -246,15 +246,14 @@ func testConcurrentUploads(t *testing.T, opsCfgPath, testFolder string) {
 	// Wait until the last uploaded file appears in the listing.
 	stdout, _ := waitForRemoteReadContains(t, opsCfgPath, nil, "", files[len(files)-1].remoteName, pollTimeout, "ls", "/"+testFolder)
 	for _, f := range files {
-		assertOutputContains(t, stdout, f.remoteName,
-			"expected %s in folder listing", f.remoteName)
+		assert.Contains(t, stdout, f.remoteName, "expected %s in folder listing", f.remoteName)
 	}
 
 	// Cleanup all uploaded files.
 	for _, f := range files {
 		remotePath := "/" + testFolder + "/" + f.remoteName
 		_, stderr := runCLIWithConfig(t, opsCfgPath, nil, "rm", remotePath)
-		assertOutputContains(t, stderr, "Deleted")
+		assert.Contains(t, stderr, "Deleted")
 	}
 }
 
@@ -279,7 +278,7 @@ func TestE2E_Sync_BidirectionalMerge(t *testing.T) {
 
 	// Step 3: Assert files exist remotely (poll for eventual consistency).
 	stdout, _ := waitForRemoteReadContains(t, cfgPath, env, "", "readme.txt", pollTimeout, "ls", "/"+testFolder+"/docs")
-	assertOutputContains(t, stdout, "notes.txt")
+	assert.Contains(t, stdout, "notes.txt")
 
 	// Step 4: Create a new local folder and file.
 	localOnlyDir := filepath.Join(syncDir, testFolder, "local-only")
@@ -308,7 +307,7 @@ func TestE2E_Sync_BidirectionalMerge(t *testing.T) {
 	// Step 7: Assert merge results.
 	// stuff.txt uploaded remotely.
 	stdout, _ = runCLIWithConfig(t, cfgPath, env, "ls", "/"+testFolder+"/local-only")
-	assertOutputContains(t, stdout, "stuff.txt")
+	assert.Contains(t, stdout, "stuff.txt")
 
 	// info.txt downloaded locally.
 	infoData := mustReadFile(t, infoPath)
@@ -423,11 +422,11 @@ func TestE2E_Sync_DeletePropagation(t *testing.T) {
 
 	// Verify all files exist remotely (poll for eventual consistency).
 	stdout, _ := waitForRemoteReadContains(t, cfgPath, env, "", "keep.txt", pollTimeout, "ls", "/"+testFolder)
-	assertOutputContains(t, stdout, "del-local.txt")
-	assertOutputContains(t, stdout, "del-remote.txt")
-	assertOutputContains(t, stdout, "del-both.txt")
-	assertOutputContains(t, stdout, "redownload.txt")
-	assertOutputContains(t, stdout, "sub")
+	assert.Contains(t, stdout, "del-local.txt")
+	assert.Contains(t, stdout, "del-remote.txt")
+	assert.Contains(t, stdout, "del-both.txt")
+	assert.Contains(t, stdout, "redownload.txt")
+	assert.Contains(t, stdout, "sub")
 
 	// Step 3: Set up delete scenarios.
 	// Delete locally only.
@@ -528,7 +527,7 @@ func requireSyncWithModeEventuallyConverges(
 	timeout time.Duration,
 	description string,
 	ready func(syncAttemptResult) bool,
-) syncConvergence {
+) string {
 	t.Helper()
 	return requireSyncEventuallyConverges(t, cfgPath, env, timeout, description, ready, mode.flag)
 }
@@ -604,7 +603,7 @@ func TestE2E_Sync_DownloadOnlyDefersLocalOnlyChanges(t *testing.T) {
 
 	// Step 3: Download-only should apply the remote-only change but leave the
 	// local-only changes deferred rather than uploading them.
-	attempt := requireSyncEventuallyConverges(
+	syncOut := requireSyncEventuallyConverges(
 		t,
 		cfgPath,
 		env,
@@ -630,7 +629,7 @@ func TestE2E_Sync_DownloadOnlyDefersLocalOnlyChanges(t *testing.T) {
 		},
 		"--download-only",
 	)
-	assertOutputContains(t, attempt.Last().Stdout, "(download only)")
+	assert.Contains(t, syncOut, "(download only)")
 
 	// Step 4: The deferred local edit still has its old remote content.
 	assert.Equal(t, "initial local-deferred", getRemoteFile(t, cfgPath, env, "/"+testFolder+"/local-deferred.txt"))
@@ -639,7 +638,7 @@ func TestE2E_Sync_DownloadOnlyDefersLocalOnlyChanges(t *testing.T) {
 	// changes. The edited file's name was there before the edit, so the wait
 	// is for its new content.
 	out, _ := runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
-	assertOutputContains(t, out, "(upload only)")
+	assert.Contains(t, out, "(upload only)")
 	waitForRemoteReadContains(t, cfgPath, env, "", "local-new.txt", pollTimeout, "ls", "/"+testFolder)
 	waitForRemoteFileContent(t, cfgPath, env, "/"+testFolder+"/local-deferred.txt", "local deferred modification")
 
@@ -672,7 +671,7 @@ func TestE2E_Sync_UploadOnlyDefersRemoteOnlyChanges(t *testing.T) {
 
 	// Step 3: Upload-only should publish the local-only edit without
 	// overwriting or downloading the remote-only changes.
-	attempt := requireSyncEventuallyConverges(
+	syncOut := requireSyncEventuallyConverges(
 		t,
 		cfgPath,
 		env,
@@ -693,14 +692,14 @@ func TestE2E_Sync_UploadOnlyDefersRemoteOnlyChanges(t *testing.T) {
 		},
 		"--upload-only",
 	)
-	assertOutputContains(t, attempt.Last().Stdout, "(upload only)")
+	assert.Contains(t, syncOut, "(upload only)")
 	// Both files were modified, not created, so their names prove nothing:
 	// wait for the new content of each.
 	waitForRemoteFileContent(t, cfgPath, env, "/"+testFolder+"/local-owned.txt", "local modification")
 	waitForRemoteFileContent(t, cfgPath, env, "/"+testFolder+"/remote-deferred.txt", "remote deferred modification")
 
 	// Step 4: A later download-only pass should converge the deferred remote-only changes.
-	downloadAttempt := requireSyncEventuallyConverges(
+	downloadOut := requireSyncEventuallyConverges(
 		t,
 		cfgPath,
 		env,
@@ -725,7 +724,7 @@ func TestE2E_Sync_UploadOnlyDefersRemoteOnlyChanges(t *testing.T) {
 		},
 		"--download-only",
 	)
-	assertOutputContains(t, downloadAttempt.Last().Stdout, "(download only)")
+	assert.Contains(t, downloadOut, "(download only)")
 
 	report, err := verifyBaselineReport(t, cfgPath, env)
 	require.NoError(t, err)
@@ -760,13 +759,13 @@ func TestE2E_Sync_DirectionalModes_PreserveEditEditConflict(t *testing.T) {
 
 			// Single pass by design: this pass's own summary must report the conflict or the held-back download.
 			out, _ := runSyncWithMode(t, cfgPath, env, mode)
-			assertOutputContains(t, out, mode.outputMode)
+			assert.Contains(t, out, mode.outputMode)
 			if mode.flag == flagUploadOnly {
 				// Upload-only defers the remote-winner download, so the paired
 				// conflict-copy rename is suppressed too. Local truth must stay put.
-				assertOutputNotContains(t, out, "kept both versions of")
-				assertOutputContains(t, out, "Held back by --upload-only:")
-				assertOutputContains(t, out, "1 download")
+				assert.NotContains(t, out, "kept both versions of")
+				assert.Contains(t, out, "Held back by --upload-only:")
+				assert.Contains(t, out, "1 download")
 				assert.Empty(t, conflictCopiesForPath(t, conflictFile))
 
 				originalData := mustReadFile(t, conflictFile)
@@ -776,7 +775,7 @@ func TestE2E_Sync_DirectionalModes_PreserveEditEditConflict(t *testing.T) {
 				return
 			}
 
-			assertOutputContains(t, out, "Conflict, kept both versions of")
+			assert.Contains(t, out, "Conflict, kept both versions of")
 
 			matches := conflictCopiesForPath(t, conflictFile)
 			require.Len(t, matches, 1, "true directional conflicts must preserve the local version as a conflict copy")
@@ -814,7 +813,7 @@ func TestE2E_Sync_DirectionalModes_PreserveEditDeleteConflict(t *testing.T) {
 			waitForRemoteDeleteDisappearance(t, cfgPath, env, "", "fragile.txt", "ls", "/"+testFolder)
 
 			recreatedCopy := filepath.Join(t.TempDir(), "recreated")
-			attempt := requireSyncWithModeEventuallyConverges(
+			syncOut := requireSyncWithModeEventuallyConverges(
 				t,
 				cfgPath,
 				env,
@@ -842,7 +841,7 @@ func TestE2E_Sync_DirectionalModes_PreserveEditDeleteConflict(t *testing.T) {
 						// nothing about the file.
 						if err == nil || !cliReportsRemoteItemMissing(stderr) {
 							t.Logf("waiting for stat to report the remotely deleted file missing\nstdout: %s\nstderr: %s",
-								printable(stdout), printable(stderr))
+								outputTail(stdout), outputTail(stderr))
 							return false
 						}
 
@@ -851,7 +850,7 @@ func TestE2E_Sync_DirectionalModes_PreserveEditDeleteConflict(t *testing.T) {
 
 					if err != nil {
 						t.Logf("waiting for recreated remote file\nstdout: %s\nstderr: %s",
-							printable(stdout), printable(stderr))
+							outputTail(stdout), outputTail(stderr))
 						return false
 					}
 
@@ -859,15 +858,15 @@ func TestE2E_Sync_DirectionalModes_PreserveEditDeleteConflict(t *testing.T) {
 					return downloaded && remoteData == preciousLocalContent
 				},
 			)
-			assertOutputContains(t, attempt.Last().Stdout, mode.outputMode)
+			assert.Contains(t, syncOut, mode.outputMode)
 
 			data := mustReadFile(t, fragileFile)
 			assert.Equal(t, preciousLocalContent, string(data))
 
 			if mode.flag == flagDownloadOnly {
 				// Held back on every pass until an upload runs: the end state.
-				assertOutputContains(t, attempt.Last().Stdout, "Held back by --download-only:")
-				assertOutputContains(t, attempt.Last().Stdout, "1 upload")
+				assert.Contains(t, syncOut, "Held back by --download-only:")
+				assert.Contains(t, syncOut, "1 upload")
 				waitForRemoteDeleteDisappearance(t, cfgPath, env, resolveDriveSelection(env, ""), "fragile.txt", "ls", "/"+testFolder)
 				assert.Empty(t, conflictCopiesForPath(t, fragileFile), "directional edit-delete should preserve the local canonical file without a conflict copy")
 				return
@@ -906,13 +905,13 @@ func TestE2E_Sync_DirectionalModes_PreserveCreateCreateConflict(t *testing.T) {
 
 			// Single pass by design: this pass's own summary must report the conflict or the held-back download.
 			out, _ := runSyncWithMode(t, cfgPath, env, mode)
-			assertOutputContains(t, out, mode.outputMode)
+			assert.Contains(t, out, mode.outputMode)
 			if mode.flag == flagUploadOnly {
 				// Upload-only defers the remote-winner download, so the local
 				// canonical file must remain untouched instead of being renamed.
-				assertOutputNotContains(t, out, "kept both versions of")
-				assertOutputContains(t, out, "Held back by --upload-only:")
-				assertOutputContains(t, out, "1 download")
+				assert.NotContains(t, out, "kept both versions of")
+				assert.Contains(t, out, "Held back by --upload-only:")
+				assert.Contains(t, out, "1 download")
 				assert.Empty(t, conflictCopiesForPath(t, conflictFile))
 
 				originalData := mustReadFile(t, conflictFile)
@@ -922,7 +921,7 @@ func TestE2E_Sync_DirectionalModes_PreserveCreateCreateConflict(t *testing.T) {
 				return
 			}
 
-			assertOutputContains(t, out, "Conflict, kept both versions of")
+			assert.Contains(t, out, "Conflict, kept both versions of")
 
 			matches := conflictCopiesForPath(t, conflictFile)
 			require.Len(t, matches, 1, "create-create conflicts must preserve the local version instead of overwriting it")
@@ -996,11 +995,11 @@ func TestE2E_Sync_NestedFolderHierarchy(t *testing.T) {
 
 	// sibling.txt removed remotely.
 	siblingOut, _ := runCLIWithConfig(t, cfgPath, env, "ls", "/"+testFolder+"/a")
-	assertOutputNotContains(t, siblingOut, "sibling.txt")
+	assert.NotContains(t, siblingOut, "sibling.txt")
 
 	// new-leaf.txt uploaded remotely.
 	leafOut, _ := runCLIWithConfig(t, cfgPath, env, "ls", "/"+testFolder+"/x/y/z")
-	assertOutputContains(t, leafOut, "new-leaf.txt")
+	assert.Contains(t, leafOut, "new-leaf.txt")
 
 	// another.txt uploaded with modification: its name was there before the
 	// edit, so the wait is for the new content.
@@ -1047,21 +1046,21 @@ func TestE2E_Sync_DryRunNonDestructive(t *testing.T) {
 
 	// Single pass by design: a dry run changes nothing, so its own plan is what the test reads.
 	out, _ := runCLIWithConfig(t, cfgPath, env, "sync", "--dry-run")
-	assertOutputContains(t, out, "Dry run, nothing was changed.")
-	assertOutputContains(t, out, "Would upload "+testFolder+"/pending-upload.txt")
-	assertOutputContains(t, out, pendingDownloadLine)
+	assert.Contains(t, out, "Dry run, nothing was changed.")
+	assert.Contains(t, out, "Would upload "+testFolder+"/pending-upload.txt")
+	assert.Contains(t, out, pendingDownloadLine)
 
 	// Step 4: Verify NO side effects.
 	// pending-upload.txt NOT remotely uploaded.
 	lsOut, _ := waitForRemoteReadContains(t, cfgPath, env, "", "existing.txt", pollTimeout, "ls", "/"+testFolder)
-	assertOutputNotContains(t, lsOut, "pending-upload.txt", "dry-run should not upload")
+	assert.NotContains(t, lsOut, "pending-upload.txt", "dry-run should not upload")
 
 	// pending-download.txt NOT locally downloaded.
 	_, err := os.Stat(filepath.Join(localDir, "pending-download.txt"))
 	assert.True(t, os.IsNotExist(err), "dry-run should not download")
 
 	// existing.txt still present remotely (not deleted).
-	assertOutputContains(t, lsOut, "existing.txt", "dry-run should not delete remotely")
+	assert.Contains(t, lsOut, "existing.txt", "dry-run should not delete remotely")
 
 	// Step 5: Real sync, repeated until delta carries the remote create and
 	// no action is left for the next sync.
@@ -1081,7 +1080,7 @@ func TestE2E_Sync_DryRunNonDestructive(t *testing.T) {
 	// Step 6: All changes applied (poll for eventual consistency).
 	lsOut, _ = waitForRemoteReadContains(t, cfgPath, env, "", "pending-upload.txt", pollTimeout, "ls", "/"+testFolder)
 	waitForRemoteDeleteDisappearance(t, cfgPath, env, "", "existing.txt", "ls", "/"+testFolder)
-	assertOutputContains(t, lsOut, "pending-upload.txt")
+	assert.Contains(t, lsOut, "pending-upload.txt")
 
 	dlData := mustReadFile(t, pendingDownloadPath)
 	assert.Equal(t, "to download", string(dlData))
@@ -1136,8 +1135,8 @@ func TestE2E_Sync_ConvergentEdit(t *testing.T) {
 
 	// Convergent updates need no transfer: nothing user-visible happened, so
 	// the run reports up to date and no conflict.
-	assertOutputContains(t, out, "Up to date")
-	assertOutputNotContains(t, out, "kept both versions of")
+	assert.Contains(t, out, "Up to date")
+	assert.NotContains(t, out, "kept both versions of")
 
 	editData := mustReadFile(t, filepath.Join(localDir, "converge-edit.txt"))
 	assert.Equal(t, newContent, string(editData))

@@ -11,8 +11,6 @@ import (
 )
 
 // Validates: R-6.6.30
-//
-//stress:once a deterministic watch log summary
 func TestWatchConditionCountTotal_SumsRawCounts(t *testing.T) {
 	t.Parallel()
 
@@ -24,8 +22,6 @@ func TestWatchConditionCountTotal_SumsRawCounts(t *testing.T) {
 }
 
 // Validates: R-6.6.30
-//
-//stress:once a deterministic watch log summary
 func TestWatchConditionCounts_SortsAndAggregatesProjectedGroups(t *testing.T) {
 	t.Parallel()
 

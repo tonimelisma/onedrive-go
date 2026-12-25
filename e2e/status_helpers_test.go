@@ -10,13 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// printableIssues prints status issues for a failure message through
-// printable: an issue's scope and paths can name a shortcut in the drive
-// root, and a shared folder's scope reads as its local path. A test compares
-// the number of issues, never the list, whose testify Len or Empty failure
-// would print it raw.
-func printableIssues(issues []statusIssueJSON) string {
-	return printable(fmt.Sprintf("%+v", issues))
+// issuesText is status issues for a failure message.
+func issuesText(issues []statusIssueJSON) string {
+	return outputTail(fmt.Sprintf("%+v", issues))
 }
 
 func runStatusAllowError(
@@ -64,7 +60,7 @@ func readStatus(t *testing.T, cfgPath string, env map[string]string) statusJSON 
 
 	output, stdout, stderr, err := runStatusAllowError(t, cfgPath, env)
 	require.NoErrorf(t, err, "status command failed\nstdout: %s\nstderr: %s",
-		printable(stdout), printable(stderr))
+		outputTail(stdout), outputTail(stderr))
 
 	return output
 }
@@ -74,7 +70,7 @@ func readStatusAllDrives(t *testing.T, cfgPath string, env map[string]string) st
 
 	output, stdout, stderr, err := runStatusAllDrivesAllowError(t, cfgPath, env)
 	require.NoErrorf(t, err, "status command failed\nstdout: %s\nstderr: %s",
-		printable(stdout), printable(stderr))
+		outputTail(stdout), outputTail(stderr))
 
 	return output
 }
@@ -91,7 +87,7 @@ func requireStatusDrive(
 		return drive
 	}
 
-	require.FailNowf(t, "missing status drive", "drive=%s", suiteDriveRoles.Role(mountID))
+	require.FailNowf(t, "missing status drive", "drive=%s", mountID)
 	return statusDriveJSON{}
 }
 
@@ -112,7 +108,7 @@ func waitForStatusPerfRequests(t *testing.T, cfgPath string, env map[string]stri
 		canonicalID,
 		daemonPollTimeout,
 		timingKindSyncConvergence,
-		"status --perf counts Graph requests for "+suiteDriveRoles.Role(canonicalID),
+		"status --perf counts Graph requests for "+canonicalID,
 		func(stdout, stderr string, err error) bool {
 			status, _, _, decodeErr := decodeStatusJSONResult(stdout, stderr, err)
 			if decodeErr != nil {
@@ -149,7 +145,7 @@ func readStatusSyncStateForDrive(
 
 	status := readStatus(t, cfgPath, env)
 	driveStatus := requireStatusDrive(t, status, canonicalID)
-	require.NotNil(t, driveStatus.SyncState, "expected sync_state for %s", suiteDriveRoles.Role(canonicalID))
+	require.NotNil(t, driveStatus.SyncState, "expected sync_state for %s", canonicalID)
 	return *driveStatus.SyncState
 }
 
@@ -180,7 +176,7 @@ func waitForStatusDriveUnpaused(t *testing.T, cfgPath string, env map[string]str
 		canonicalID,
 		daemonPollTimeout,
 		timingKindSyncConvergence,
-		"status reports "+suiteDriveRoles.Role(canonicalID)+" no longer paused",
+		"status reports "+canonicalID+" no longer paused",
 		func(stdout, stderr string, err error) bool {
 			status, _, _, decodeErr := decodeStatusJSONResult(stdout, stderr, err)
 			if decodeErr != nil {

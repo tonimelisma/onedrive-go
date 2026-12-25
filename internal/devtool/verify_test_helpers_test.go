@@ -32,18 +32,17 @@ type fakeRunner struct {
 	combinedCommands []recordedCommand
 	// deadCodeRuns counts the runs of the dead code tool, which lists nothing
 	// unless deadCodeFunc answers for it.
-	deadCodeRuns        int
-	deadCodeFunc        func(args []string) ([]byte, error)
-	outputs             map[string][]byte
-	outputsByCWD        map[string]map[string][]byte
-	runErr              error
-	runErrByKey         map[string]error
-	runErrSequenceByKey map[string][]error
-	outputErr           error
-	outputFunc          func(cwd string, env []string, name string, args ...string) ([]byte, error)
-	combinedOutputs     map[string][]byte
-	combinedErr         error
-	combinedErrByKey    map[string]error
+	deadCodeRuns     int
+	deadCodeFunc     func(args []string) ([]byte, error)
+	outputs          map[string][]byte
+	outputsByCWD     map[string]map[string][]byte
+	runErr           error
+	runErrByKey      map[string]error
+	outputErr        error
+	outputFunc       func(cwd string, env []string, name string, args ...string) ([]byte, error)
+	combinedOutputs  map[string][]byte
+	combinedErr      error
+	combinedErrByKey map[string]error
 	// runStdoutFunc, when set, returns what a Run call writes to its stdout,
 	// so a test can show a step the output go test would have printed. When
 	// it is nil, a go command prints what passingGoTestOutput says.
@@ -85,11 +84,6 @@ func (f *fakeRunner) Run(
 
 	if err, ok := f.runErrByKey[name+" "+strings.Join(args, " ")]; ok {
 		return err
-	}
-	if seq := f.runErrSequenceByKey[name+" "+strings.Join(args, " ")]; len(seq) > 0 {
-		next := seq[0]
-		f.runErrSequenceByKey[name+" "+strings.Join(args, " ")] = seq[1:]
-		return next
 	}
 
 	return f.runErr
@@ -271,21 +265,6 @@ func rawFailLines(tests ...string) string {
 	builder.WriteString("FAIL\nFAIL\t" + testE2EPackage + "\t1.100s\n")
 
 	return builder.String()
-}
-
-// jsonFailLines is the `go test -json` output of the named live tests
-// failing, ending with the package's own fail event.
-func jsonFailLines(tests ...string) string {
-	lines := make([]string, 0, 2*len(tests)+1)
-	for _, test := range tests {
-		lines = append(lines,
-			`{"Action":"run","Package":"`+testE2EPackage+`","Test":"`+test+`"}`,
-			`{"Action":"fail","Package":"`+testE2EPackage+`","Test":"`+test+`"}`,
-		)
-	}
-	lines = append(lines, `{"Action":"fail","Package":"`+testE2EPackage+`"}`)
-
-	return strings.Join(lines, "\n") + "\n"
 }
 
 // bucketStatuses lists the summary's full-suite bucket statuses in run order.

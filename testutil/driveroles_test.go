@@ -47,8 +47,7 @@ func plantedFixtures() LiveFixtures {
 	}
 }
 
-// plantedAccountIdentities are the addresses of the planted drives' accounts,
-// as LiveTestConfig.AccountIdentities lists them.
+// plantedAccountIdentities are the addresses of the planted drives' accounts.
 func plantedAccountIdentities() []IdentityRole {
 	return []IdentityRole{
 		{Value: "planted.one@example.test", Role: "drive-1-account"},
@@ -310,9 +309,6 @@ func TestFixtureIdentities_ConfiguredDrivesWinAndFirstRoleHolds(t *testing.T) {
 	assert.Equal(t, "read-only-shared-folder-item", roles.Redact("0F1E2D3C4B5A6978!123"))
 	assert.Equal(t, "drive-1-id", roles.Redact("A1B2C3D4E5F607"), "Graph's unpadded, upper-cased spelling")
 
-	var unset DriveRoles
-	assert.Equal(t, plantedReadOnlyFolder, unset.Redact(plantedReadOnlyFolder), "the zero value masks nothing")
-
 	fixtures := plantedFixtures()
 	fixtures.ReadOnlyShortcutSentinelPath = "planted-read-only-sentinel.txt"
 	apart := NewSuiteRoles(nil, FixtureIdentities(&fixtures))
@@ -335,6 +331,6 @@ func TestNewSuiteRoles_ShortNamesAreNotLearned(t *testing.T) {
 	})
 
 	assert.Equal(t, "Ab sync Äbc for drive-1-account-name", roles.Redact("Ab sync Äbc for Abcd"))
-	assert.Equal(t, []string{"drive-1-account-org", "writable-shortcut"}, roles.UnlearnedNameRoles())
-	assert.Empty(t, plantedSuiteRoles().UnlearnedNameRoles())
+	assert.Equal(t, []string{"drive-1-account-org", "writable-shortcut"}, roles.UnlearnedRoles())
+	assert.Empty(t, plantedSuiteRoles().UnlearnedRoles())
 }

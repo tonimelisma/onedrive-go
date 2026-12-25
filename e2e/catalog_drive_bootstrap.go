@@ -7,23 +7,20 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
 type catalogDriveFetcher func(context.Context, string) (*config.CatalogDrive, error)
 
 // ensureCatalogDriveRecords makes sure the catalog has a record of every test
-// drive. A failure names the drive by role, drive-1 for the first: the
-// message reaches the public CI log.
+// drive.
 func ensureCatalogDriveRecords(
 	ctx context.Context,
 	driveIDs []string,
 	fetch catalogDriveFetcher,
 ) error {
-	roles := testutil.NewDriveRoles(driveIDs...)
 	for _, driveID := range driveIDs {
 		if err := ensureCatalogDriveRecordForDrive(ctx, driveID, fetch); err != nil {
-			return fmt.Errorf("catalog drive record of test drive %s: %w", roles.Role(driveID), err)
+			return fmt.Errorf("catalog drive record of test drive %s: %w", driveID, err)
 		}
 	}
 

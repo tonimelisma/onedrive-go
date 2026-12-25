@@ -137,7 +137,7 @@ func (s *stressRepeatedStep) command(cores int, markedTests []string) stressComm
 	shown := slices.Clone(args)
 	if s.marked {
 		args = append(args, "-run", "^("+strings.Join(markedTests, "|")+")$")
-		shown = append(shown, "-run", fmt.Sprintf("<tests marked %s%s: %d>", stressMarkPrefix, stressMarkRepeat, len(markedTests)))
+		shown = append(shown, "-run", fmt.Sprintf("<tests marked %s: %d>", stressMark, len(markedTests)))
 	}
 	args = append(args, s.target)
 	shown = append(shown, s.target)

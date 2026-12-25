@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -23,10 +22,11 @@ import (
 const metadataDirPerms = 0o755
 
 const (
-	testBundleDir         = ".testdata"
-	testBundleConfigFile  = "config.toml"
-	testBundleCatalogFile = "catalog.json"
-	testConfigFilePerms   = 0o644
+	testBundleDir          = ".testdata"
+	testBundleConfigFile   = "config.toml"
+	testBundleCatalogFile  = "catalog.json"
+	testBundleFixturesFile = "fixtures.env"
+	testConfigFilePerms    = 0o644
 )
 
 const (
@@ -245,19 +245,6 @@ func (cfg *LiveTestConfig) AccountEmail(driveID string) string {
 	return cfg.accountEmails[accountIDOfDrive(driveID)]
 }
 
-// AccountIdentities names the address of each configured drive's account by
-// the drive's role, which NewSuiteRoles also gives its account ID.
-func (cfg *LiveTestConfig) AccountIdentities() []IdentityRole {
-	var identities []IdentityRole
-	for i, driveID := range []string{cfg.PrimaryDrive, cfg.SecondaryDrive} {
-		if address := cfg.AccountEmail(driveID); address != "" {
-			identities = append(identities, IdentityRole{Value: address, Role: accountRole(i)})
-		}
-	}
-
-	return identities
-}
-
 // TestAccounts lists the ID and the address of every account a live run
 // knows: those of the configured drives, then of allowlist's comma-separated
 // drives, then the bundle's other accounts, each by its role in that order.
@@ -328,8 +315,7 @@ func bundleAccountEmails(dir string) (map[string]string, error) {
 // is not set or if the drive driveEnvVar names is not in the allowlist.
 func ValidateAllowlist(driveEnvVar string) {
 	if err := liveenv.CheckDriveAllowed(driveEnvVar, os.Getenv(driveEnvVar)); err != nil {
-		// CheckDriveAllowed's errors name variables, never a value.
-		fmt.Fprintf(os.Stderr, "FATAL: %s\n", pathlessError(err))
+		fmt.Fprintf(os.Stderr, "FATAL: %s\n", err)
 		os.Exit(1)
 	}
 }
@@ -406,17 +392,16 @@ func EnsureTestCredentialBundle(dir string, driveIDs []string) {
 	}
 	for _, path := range required {
 		if _, err := localpath.Stat(path); err != nil {
-			fmt.Fprintf(os.Stderr, "FATAL: required test credential file not found: %s\n", credentialFileRole(path))
+			fmt.Fprintf(os.Stderr, "FATAL: required test credential file not found: %s\n", path)
 			fmt.Fprintln(os.Stderr, "Run scripts/bootstrap-test-credentials.sh to create test credentials.")
 			os.Exit(1)
 		}
 	}
 
-	roles := NewDriveRoles(driveIDs...)
 	for _, driveID := range driveIDs {
 		tokenPath := filepath.Join(dir, TokenFileName(driveID))
 		if _, err := localpath.Stat(tokenPath); err != nil {
-			fmt.Fprintf(os.Stderr, "FATAL: required token file of %s not found\n", roles.Role(driveID))
+			fmt.Fprintf(os.Stderr, "FATAL: required token file of %s not found\n", driveID)
 			fmt.Fprintln(os.Stderr, "Run scripts/bootstrap-test-credentials.sh to create test credentials.")
 			os.Exit(1)
 		}
@@ -442,77 +427,38 @@ func CopyTestCredentialBundle(srcDir, dstConfigDir, dstDataDir string, driveIDs 
 func CopyFile(src, dst string, perm os.FileMode) {
 	data, err := localpath.ReadFile(src)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "FATAL: cannot read %s: %s\n", credentialFileRole(src), pathlessError(err))
+		fmt.Fprintf(os.Stderr, "FATAL: cannot read %s: %s\n", src, err)
 		fmt.Fprintln(os.Stderr, "Run scripts/bootstrap-test-credentials.sh to create test credentials.")
 		os.Exit(1)
 	}
 
 	if mkdirErr := localpath.MkdirAll(filepath.Dir(dst), metadataDirPerms); mkdirErr != nil {
-		fmt.Fprintf(os.Stderr, "FATAL: creating destination directory for %s: %s\n", credentialFileRole(dst), pathlessError(mkdirErr))
+		fmt.Fprintf(os.Stderr, "FATAL: creating destination directory for %s: %s\n", dst, mkdirErr)
 		os.Exit(1)
 	}
 
 	file, err := localpath.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "FATAL: opening destination file for %s: %s\n", credentialFileRole(dst), pathlessError(err))
+		fmt.Fprintf(os.Stderr, "FATAL: opening destination file for %s: %s\n", dst, err)
 		os.Exit(1)
 	}
 
 	if _, writeErr := file.Write(data); writeErr != nil {
 		if closeErr := file.Close(); closeErr != nil {
 			fmt.Fprintf(os.Stderr, "FATAL: writing %s: %s (close: %s)\n",
-				credentialFileRole(dst), pathlessError(writeErr), pathlessError(closeErr))
+				dst, writeErr, closeErr)
 			os.Exit(1)
 		}
 
-		fmt.Fprintf(os.Stderr, "FATAL: writing %s: %s\n", credentialFileRole(dst), pathlessError(writeErr))
+		fmt.Fprintf(os.Stderr, "FATAL: writing %s: %s\n", dst, writeErr)
 		os.Exit(1)
 	}
 
 	if closeErr := file.Close(); closeErr != nil {
-		fmt.Fprintf(os.Stderr, "FATAL: closing %s: %s\n", credentialFileRole(dst), pathlessError(closeErr))
+		fmt.Fprintf(os.Stderr, "FATAL: closing %s: %s\n", dst, closeErr)
 		os.Exit(1)
 	}
 }
 
-// The prints of this file go to a live job's stderr, which is public CI
-// output, from TestMain, before the suite's masks exist. A credential path
-// holds an account's ID in its file name (TokenFileName), so a print
-// names a file by its role (credentialFileRole), a drive by its role
-// (DriveRoles.Role) and an error by its text without its path
-// (pathlessError); a source test holds every print of the file to that.
-
 // tokenFilePrefix starts every token file's name (TokenFileName).
 const tokenFilePrefix = "token_"
-
-// credentialFileRole names a file of the credential bundle without its path:
-// the bundle's config and catalog by their fixed names, a token file as one,
-// and any other file as a test credential file.
-func credentialFileRole(path string) string {
-	switch name := filepath.Base(path); {
-	case name == testBundleConfigFile, name == testBundleCatalogFile:
-		return name
-	case strings.HasPrefix(name, tokenFilePrefix):
-		return "a token file"
-	default:
-		return "a test credential file"
-	}
-}
-
-// pathlessError is err's text without the path a filesystem error carries:
-// a *fs.PathError or *os.LinkError prints as its operation and cause.
-func pathlessError(err error) string {
-	if err == nil {
-		return "<nil>"
-	}
-	var pathErr *fs.PathError
-	if errors.As(err, &pathErr) {
-		return pathErr.Op + ": " + pathErr.Err.Error()
-	}
-	var linkErr *os.LinkError
-	if errors.As(err, &linkErr) {
-		return linkErr.Op + ": " + linkErr.Err.Error()
-	}
-
-	return err.Error()
-}

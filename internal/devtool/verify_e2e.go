@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // The full live suite's buckets, each a step of the e2e-full profile. Which
@@ -66,11 +65,6 @@ func fullE2EBucketCommandArgs(bucket fullE2EBucketSpec) []string {
 		"-timeout=" + bucket.Timeout,
 		"./e2e/...",
 	}
-}
-
-func fullE2EBucketJSONCommandArgs(bucket fullE2EBucketSpec) []string {
-	args := fullE2EBucketCommandArgs(bucket)
-	return append([]string{args[0], "-json"}, args[1:]...)
 }
 
 func fullE2EBucketRunPattern(testNames []string) string {
@@ -236,6 +230,12 @@ var errE2EPreflight = errors.New("e2e preflight failed")
 const authPreflightSkippedNotice = "verify: auth preflight skipped: Microsoft reported a read-only window " +
 	"(LI-20260823-01), so the live lane is untestable in this run"
 
+// fixturePreflightSkippedNotice is the one line printed when a fixture
+// preflight skipped: the run has one test account, and only another account
+// can share an item with it.
+const fixturePreflightSkippedNotice = "verify: fixture preflight skipped: the run has one test account, so " +
+	"no test of two accounts, or of anything shared, runs"
+
 // goTestSkipPrefix starts go test's line for a skipped test.
 const goTestSkipPrefix = "--- SKIP: "
 
@@ -274,7 +274,6 @@ func runE2E(
 	env []string,
 	collector *verifySummaryCollector,
 	stdout, stderr io.Writer,
-	classifyLiveQuirks bool,
 ) error {
 	authEnv := append([]string{}, env...)
 	authEnv = append(authEnv, e2eRunAuthPreflightEnvVar+"=1")
@@ -286,7 +285,6 @@ func runE2E(
 		collector,
 		stdout,
 		stderr,
-		classifyLiveQuirks,
 	); err != nil {
 		return err
 	}
@@ -304,7 +302,7 @@ func runE2E(
 	fastSuiteEnv := append([]string{}, env...)
 	fastSuiteEnv = append(fastSuiteEnv, e2eSkipSuiteScrubEnvVar+"=1")
 
-	return runFastE2ESuite(ctx, runner, repoRoot, fastSuiteEnv, collector, stdout, stderr, classifyLiveQuirks)
+	return runFastE2ESuite(ctx, runner, repoRoot, fastSuiteEnv, collector, stdout, stderr)
 }
 
 func runFastE2ESuite(
@@ -314,123 +312,19 @@ func runFastE2ESuite(
 	env []string,
 	collector *verifySummaryCollector,
 	stdout, stderr io.Writer,
-	classifyLiveQuirks bool,
 ) error {
 	return collector.runStep(fastE2EStepName, func() error {
-		if classifyLiveQuirks {
-			return runFastE2ESuiteWithClassification(ctx, runner, repoRoot, env, collector, stdout, stderr)
+		if err := writeStatus(stdout, "==> go test -tags=e2e\n"); err != nil {
+			return fmt.Errorf("write status: %w", err)
 		}
 
-		return runFastE2ESuiteOnce(ctx, runner, repoRoot, env, stdout, stderr)
-	})
-}
+		_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e", fastE2EArgs()...)
 
-func runFastE2ESuiteOnce(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	stdout, stderr io.Writer,
-) error {
-	if err := writeStatus(stdout, "==> go test -tags=e2e\n"); err != nil {
-		return fmt.Errorf("write status: %w", err)
-	}
-
-	_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e", fastE2EArgs()...)
-
-	return err
-}
-
-func runFastE2ESuiteWithClassification(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-) error {
-	if err := writeStatus(stdout, "==> go test -json -tags=e2e\n"); err != nil {
-		return fmt.Errorf("write status: %w", err)
-	}
-
-	output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e", fastE2EJSONArgs()...)
-	if err == nil {
-		return nil
-	}
-
-	rerunArgs, incidentID, ok := classifyFastE2EQuirk(parseGoTestLog(output).classifiableFailures())
-	if !ok {
 		return err
-	}
-
-	_, err = rerunClassifiedQuirk(ctx, runner, repoRoot, env, collector, stdout, stderr, classifiedQuirkRerun{
-		incidentID: incidentID,
-		phase:      fastE2EStepName,
-		trigger:    fastDownloadTestName,
-		args:       rerunArgs,
-		firstErr:   err,
 	})
-
-	return err
 }
 
-// classifiedQuirkRerun is one rerun of a documented live-provider quirk.
-type classifiedQuirkRerun struct {
-	incidentID string
-	// phase is the step the rerun runs inside, recorded under its name.
-	phase   verifyStepName
-	trigger string
-	args    []string
-	// firstErr is the failure the rerun answers.
-	firstErr error
-}
-
-// rerunClassifiedQuirk reruns a known quirk once, records the rerun and
-// returns its output. A passing rerun downgrades the first failure to a
-// warning; a failing one returns its own error, which carries the first
-// attempt's too. A rerun that skipped a top-level test verified nothing and
-// fails, although go test passed it.
-func rerunClassifiedQuirk(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-	rerun classifiedQuirkRerun,
-) (string, error) {
-	if err := writeStatus(stdout, "==> rerun known live quirk "+rerun.incidentID+"\n"); err != nil {
-		return "", fmt.Errorf("write status: %w", err)
-	}
-
-	startedAt := time.Now()
-	step := string(rerun.phase) + " rerun of " + rerun.incidentID
-	output, rerunErr := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, step, rerun.args...)
-	if skipped := skippedTopLevelTests(output); rerunErr == nil && len(skipped) > 0 {
-		rerunErr = fmt.Errorf("%s skipped %s, so it verified nothing", step, strings.Join(skipped, ", "))
-	}
-	status := verifySummaryStatusPass
-	if rerunErr != nil {
-		status = verifySummaryStatusFail
-	}
-	collector.recordClassifiedRerun(rerun.incidentID, string(rerun.phase), rerun.trigger, rerun.args, time.Since(startedAt), status)
-	if rerunErr != nil {
-		return output, fmt.Errorf("%w (first attempt: %w)", rerunErr, rerun.firstErr)
-	}
-
-	warning := fmt.Sprintf("warning: classified known live quirk %s after successful rerun\n", rerun.incidentID)
-	if err := writeStatus(stdout, warning); err != nil {
-		return output, fmt.Errorf("write status: %w", err)
-	}
-
-	return output, nil
-}
-
-// runE2EPreflightAuth runs the auth preflight. Under --classify-live-quirks a
-// failure is rerun once for LI-20260405-06, but only when it is that quirk's
-// shape, the preflight test itself failing by its own verdict: a build
-// failure, a pattern that matched nothing or a test killed at the deadline is
-// not rerun.
+// runE2EPreflightAuth runs the auth preflight.
 func runE2EPreflightAuth(
 	ctx context.Context,
 	runner commandRunner,
@@ -438,30 +332,17 @@ func runE2EPreflightAuth(
 	env []string,
 	collector *verifySummaryCollector,
 	stdout, stderr io.Writer,
-	classifyLiveQuirks bool,
 ) error {
 	return collector.runStepWithOutcome(authPreflightStepName, func() (stepOutcome, error) {
 		if err := writeStatus(stdout, "==> go test -tags=e2e auth preflight\n"); err != nil {
 			return stepOutcome{}, fmt.Errorf("write status: %w", err)
 		}
 
-		args := authE2EPreflightArgs()
-		output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e auth preflight", args...)
-		if err != nil && classifyLiveQuirks && isAuthPreflightQuirk(parseGoTestLog(output)) {
-			// The rerun's output decides from here on: it is the attempt whose
-			// result counts, a per-drive subtest's skip included.
-			output, err = rerunClassifiedQuirk(ctx, runner, repoRoot, env, collector, stdout, stderr, classifiedQuirkRerun{
-				incidentID: authPreflightIncidentID,
-				phase:      authPreflightStepName,
-				trigger:    authE2EPreflightPattern,
-				args:       args,
-				firstErr:   err,
-			})
-		}
+		output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e auth preflight", authE2EPreflightArgs()...)
 		if err != nil {
 			return stepOutcome{}, fmt.Errorf("%w: %w", errE2EPreflight, err)
 		}
-		if !authPreflightSkipped(output) {
+		if !preflightSkipped(output) {
 			return stepOutcome{}, nil
 		}
 
@@ -473,56 +354,12 @@ func runE2EPreflightAuth(
 	})
 }
 
-// skippedTopLevelTests names the top-level tests go test output shows
-// skipped, raw or -json, in output order. A subtest that skipped says
-// nothing about its parent.
-func skippedTopLevelTests(output string) []string {
-	skipped := []string{}
-	for line := range strings.Lines(output) {
-		text, event, isEvent := decodeGoTestLogLine(line)
-		name, isSkip := event.Test, isEvent && event.Action == goTestActionSkip
-		if !isEvent {
-			var rest string
-			rest, isSkip = strings.CutPrefix(strings.TrimSpace(text), goTestSkipPrefix)
-			name, _, _ = strings.Cut(rest, " ")
-		}
-		if top, isTest := topLevelTestName(name); isSkip && isTest && top == name {
-			skipped = append(skipped, name)
-		}
-	}
-
-	return skipped
-}
-
-// isAuthPreflightQuirk reports whether a failed auth preflight has the shape
-// LI-20260405-06 documents: the preflight test, and only it, failed by its own
-// verdict.
-func isAuthPreflightQuirk(log goTestLog) bool {
-	failed := log.classifiableFailures()
-	if len(failed) == 0 {
-		return false
-	}
-	for name := range failed {
-		if top, _, _ := strings.Cut(name, "/"); top != authPreflightTestName {
-			return false
-		}
-	}
-
-	return true
-}
-
-// authPreflightSkipped reports whether go test output shows the auth
-// preflight, or one of its per-drive subtests, skipped.
-func authPreflightSkipped(output string) bool {
+// preflightSkipped reports whether go test output of a preflight, which runs
+// one test, shows that test or one of its subtests skipped.
+func preflightSkipped(output string) bool {
 	for line := range strings.Lines(output) {
 		text, _, _ := decodeGoTestLogLine(line)
-		rest, ok := strings.CutPrefix(strings.TrimSpace(text), goTestSkipPrefix)
-		if !ok {
-			continue
-		}
-
-		name, _, _ := strings.Cut(rest, " ")
-		if top, _, _ := strings.Cut(name, "/"); top == authPreflightTestName {
+		if strings.HasPrefix(strings.TrimSpace(text), goTestSkipPrefix) {
 			return true
 		}
 	}
@@ -565,16 +402,23 @@ func runE2EPreflight(
 	stdout, stderr io.Writer,
 	spec e2ePreflightSpec,
 ) error {
-	return collector.runStep(spec.stepName, func() error {
+	return collector.runStepWithOutcome(spec.stepName, func() (stepOutcome, error) {
 		if err := writeStatus(stdout, spec.status); err != nil {
-			return fmt.Errorf("write status: %w", err)
+			return stepOutcome{}, fmt.Errorf("write status: %w", err)
 		}
 
-		if _, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, spec.description, spec.args...); err != nil {
-			return fmt.Errorf("%w: %w", errE2EPreflight, err)
+		output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, spec.description, spec.args...)
+		if err != nil {
+			return stepOutcome{}, fmt.Errorf("%w: %w", errE2EPreflight, err)
+		}
+		if !preflightSkipped(output) {
+			return stepOutcome{}, nil
+		}
+		if err := writeStatus(stdout, fixturePreflightSkippedNotice+"\n"); err != nil {
+			return stepOutcome{}, fmt.Errorf("write status: %w", err)
 		}
 
-		return nil
+		return stepOutcome{skipped: true}, nil
 	})
 }
 
@@ -588,7 +432,6 @@ func runE2EFull(
 	buckets []fullE2EBucketSpec,
 	collector *verifySummaryCollector,
 	stdout, stderr io.Writer,
-	classifyLiveQuirks bool,
 ) error {
 	if err := runE2EPreflightFull(ctx, runner, repoRoot, env, collector, stdout, stderr); err != nil {
 		collector.recordBucketsNotRun(buckets, "full fixture preflight failed")
@@ -611,10 +454,6 @@ func runE2EFull(
 		}
 
 		if err := collector.runBucket(bucket, func() error {
-			if classifyLiveQuirks && bucketSupportsClassifiedRerun(bucket) {
-				return runFullE2EBucketWithClassification(ctx, runner, repoRoot, bucketEnv, collector, bucket, stdout, stderr)
-			}
-
 			return runFullE2EBucket(ctx, runner, repoRoot, bucketEnv, bucket, stdout, stderr)
 		}); err != nil {
 			bucketErrs = append(bucketErrs, fmt.Errorf("bucket %s: %w", bucket.Name, err))
@@ -639,60 +478,6 @@ func fastE2EArgs() []string {
 	}
 }
 
-func fastE2EJSONArgs() []string {
-	args := fastE2EArgs()
-	return append([]string{args[0], "-json"}, args[1:]...)
-}
-
-func bucketSupportsClassifiedRerun(bucket fullE2EBucketSpec) bool {
-	return bucket.Kind == fullE2EBucketKindSerialWatchShared
-}
-
-func classifyFastE2EQuirk(failedTests map[string]struct{}) ([]string, string, bool) {
-	if len(failedTests) != 1 {
-		return nil, "", false
-	}
-
-	if _, ok := failedTests[fastDownloadTestName]; !ok {
-		return nil, "", false
-	}
-
-	return []string{
-		"test",
-		"-tags=e2e",
-		"-run=^" + fastDownloadTestName + "$",
-		"-count=1",
-		"-v",
-		"-timeout=" + classifiedRerunTimeout,
-		"./e2e/...",
-	}, fastDownloadIncidentID, true
-}
-
-func classifyFullE2EQuirk(bucket fullE2EBucketSpec, failedTests map[string]struct{}) ([]string, string, string, bool) {
-	if bucket.Kind != fullE2EBucketKindSerialWatchShared {
-		return nil, "", "", false
-	}
-	if len(failedTests) != 1 {
-		return nil, "", "", false
-	}
-	if _, ok := failedTests[websocketRestartTestName]; !ok {
-		return nil, "", "", false
-	}
-
-	return []string{
-		"test",
-		"-tags=e2e e2e_full",
-		"-race",
-		"-run=^" + websocketRestartTestName + "$",
-		"-count=1",
-		"-v",
-		"-parallel",
-		strconv.Itoa(fullE2ESerialParallel),
-		"-timeout=" + classifiedRerunTimeout,
-		"./e2e/...",
-	}, websocketRestartIncidentID, websocketRestartTestName, true
-}
-
 func runFullE2EBucket(
 	ctx context.Context,
 	runner commandRunner,
@@ -706,42 +491,6 @@ func runFullE2EBucket(
 	}
 
 	_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "full e2e", fullE2EBucketCommandArgs(bucket)...)
-
-	return err
-}
-
-func runFullE2EBucketWithClassification(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	bucket fullE2EBucketSpec,
-	stdout, stderr io.Writer,
-) error {
-	if err := writeStatus(stdout, fmt.Sprintf("==> go test -json -tags='e2e e2e_full' %s\n", bucket.Name)); err != nil {
-		return fmt.Errorf("write status: %w", err)
-	}
-
-	// Streamed, not captured until exit: this is the nightly's watch bucket,
-	// and a job killed during it would otherwise leave no test output at all.
-	output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "full e2e", fullE2EBucketJSONCommandArgs(bucket)...)
-	if err == nil {
-		return nil
-	}
-
-	rerunArgs, incidentID, trigger, ok := classifyFullE2EQuirk(bucket, parseGoTestLog(output).classifiableFailures())
-	if !ok {
-		return err
-	}
-
-	_, err = rerunClassifiedQuirk(ctx, runner, repoRoot, env, collector, stdout, stderr, classifiedQuirkRerun{
-		incidentID: incidentID,
-		phase:      bucket.Name,
-		trigger:    trigger,
-		args:       rerunArgs,
-		firstErr:   err,
-	})
 
 	return err
 }

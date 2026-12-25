@@ -33,22 +33,20 @@ func TestE2E_DriveList_AllFlag(t *testing.T) {
 
 	// Text mode: both default and --all should succeed and show configured drives.
 	defaultListOutput, _, err := runCLICore(t, cfgPath, env, "", "drive", "list")
-	require.NoError(t, err, "drive list (text) should succeed\nstdout: %s", printable(defaultListOutput))
-	assertOutputContains(t, defaultListOutput, "Configured drives:",
-		"text default should show configured drives header")
+	require.NoError(t, err, "drive list (text) should succeed\nstdout: %s", outputTail(defaultListOutput))
+	assert.Contains(t, defaultListOutput, "Configured drives:", "text default should show configured drives header")
 
 	allDrivesOutput, _, err := runCLICore(t, cfgPath, env, "", "drive", "list", "--all")
-	require.NoError(t, err, "drive list --all (text) should succeed\nstdout: %s", printable(allDrivesOutput))
-	assertOutputContains(t, allDrivesOutput, "Configured drives:",
-		"text --all should show configured drives header")
+	require.NoError(t, err, "drive list --all (text) should succeed\nstdout: %s", outputTail(allDrivesOutput))
+	assert.Contains(t, allDrivesOutput, "Configured drives:", "text --all should show configured drives header")
 
 	// Default listing (capped SharePoint discovery).
 	defaultOut, _, err := runCLICore(t, cfgPath, env, "", "drive", "list", "--json")
-	require.NoError(t, err, "drive list --json should succeed\nstdout: %s", printable(defaultOut))
+	require.NoError(t, err, "drive list --json should succeed\nstdout: %s", outputTail(defaultOut))
 
 	var defaultResult driveListE2EOutput
 	require.NoError(t, json.Unmarshal([]byte(defaultOut), &defaultResult),
-		"default JSON should parse, got: %s", printable(defaultOut))
+		"default JSON should parse, got: %s", outputTail(defaultOut))
 
 	expectedAvailable := make([]string, 0, len(defaultResult.Available))
 	for i := range defaultResult.Available {
@@ -69,12 +67,12 @@ func TestE2E_DriveList_AllFlag(t *testing.T) {
 		lastStderr = stderr
 		if err != nil {
 			if !isRetryableGraphGatewayFailure(stderr) {
-				require.NoError(t, err, "drive list --json --all should succeed\nstdout: %s\nstderr: %s", printable(allOut), printable(stderr))
+				require.NoError(t, err, "drive list --json --all should succeed\nstdout: %s\nstderr: %s", outputTail(allOut), outputTail(stderr))
 			}
 		} else {
 			var allResult driveListE2EOutput
 			require.NoError(t, json.Unmarshal([]byte(allOut), &allResult),
-				"--all JSON should parse, got: %s", printable(allOut))
+				"--all JSON should parse, got: %s", outputTail(allOut))
 
 			containsAll := true
 			for _, canonicalID := range expectedAvailable {
@@ -92,9 +90,9 @@ func TestE2E_DriveList_AllFlag(t *testing.T) {
 			t.Skipf(
 				"live drive list --json --all did not expose the default-visible available drives within %v; Graph search omitted them on this run\nexpected canonical ids: %v\nlast stdout: %s\nlast stderr: %s",
 				pollTimeout,
-				suiteDriveRoles.Redact(fmt.Sprint(expectedAvailable)),
-				printable(lastOut),
-				printable(lastStderr),
+				expectedAvailable,
+				outputTail(lastOut),
+				outputTail(lastStderr),
 			)
 		}
 
@@ -132,22 +130,20 @@ func TestE2E_DriveList_StaleStateDB(t *testing.T) {
 	// Step 2: Remove the drive from config (preserves state DB on disk).
 	stdout, _, err := runCLICore(t, cfgPath, env, drive, "drive", "remove")
 	require.NoError(t, err,
-		"drive remove should succeed\nstdout: %s", printable(stdout))
+		"drive remove should succeed\nstdout: %s", outputTail(stdout))
 
 	// Step 3: Verify text output shows [has sync data] for the now-available drive.
 	stdout, _, err = runCLICore(t, cfgPath, env, "", "drive", "list")
 	require.NoError(t, err,
-		"drive list should succeed after drive remove\nstdout: %s", printable(stdout))
+		"drive list should succeed after drive remove\nstdout: %s", outputTail(stdout))
 
-	assertOutputContains(t, stdout, "Available drives",
-		"removed drive should appear in available drives section")
-	assertOutputContains(t, stdout, "[has sync data]",
-		"removed drive with state DB should show [has sync data] marker")
+	assert.Contains(t, stdout, "Available drives", "removed drive should appear in available drives section")
+	assert.Contains(t, stdout, "[has sync data]", "removed drive with state DB should show [has sync data] marker")
 
 	// Step 4: Verify JSON output includes has_state_db: true.
 	jsonOut, _, err := runCLICore(t, cfgPath, env, "", "drive", "list", "--json")
 	require.NoError(t, err,
-		"drive list --json should succeed\nstdout: %s", printable(jsonOut))
+		"drive list --json should succeed\nstdout: %s", outputTail(jsonOut))
 
 	var result struct {
 		Available []struct {
@@ -157,7 +153,7 @@ func TestE2E_DriveList_StaleStateDB(t *testing.T) {
 	}
 
 	require.NoError(t, json.Unmarshal([]byte(jsonOut), &result),
-		"JSON should parse, got: %s", printable(jsonOut))
+		"JSON should parse, got: %s", outputTail(jsonOut))
 
 	// Find the drive we just removed — it should have has_state_db: true.
 	found := false
@@ -165,12 +161,12 @@ func TestE2E_DriveList_StaleStateDB(t *testing.T) {
 		if avail.CanonicalID == drive {
 			found = true
 			assert.True(t, avail.HasStateDB,
-				"removed drive %s should have has_state_db=true", suiteDriveRoles.Role(drive))
+				"removed drive %s should have has_state_db=true", drive)
 
 			break
 		}
 	}
 
 	assert.True(t, found,
-		"removed drive %s should appear in available array", suiteDriveRoles.Role(drive))
+		"removed drive %s should appear in available array", drive)
 }

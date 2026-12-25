@@ -22,10 +22,8 @@ func TestE2E_FixturePreflight_Fast(t *testing.T) {
 	writableShortcut := resolveShortcutTarget(t, shortcutFixtureWritable)
 	readOnlyShortcut := resolveShortcutTarget(t, shortcutFixtureReadOnly)
 
-	assertSameIdentity(t, "the writable shortcut's shared item account",
-		writableShortcut.ParentEmail, writableShortcut.SharedItem.AccountEmail)
-	assertSameIdentity(t, "the read-only shortcut's shared item account",
-		readOnlyShortcut.ParentEmail, readOnlyShortcut.SharedItem.AccountEmail)
+	assert.Equal(t, writableShortcut.ParentEmail, writableShortcut.SharedItem.AccountEmail, "the writable shortcut's shared item account")
+	assert.Equal(t, readOnlyShortcut.ParentEmail, readOnlyShortcut.SharedItem.AccountEmail, "the read-only shortcut's shared item account")
 	assert.NotEmpty(t, writableShortcut.SharedItem.RemoteDriveID)
 	assert.NotEmpty(t, readOnlyShortcut.SharedItem.RemoteDriveID)
 }

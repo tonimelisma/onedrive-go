@@ -173,7 +173,7 @@ func TestCreateUploadSession_RetriesTransientNotFoundOnCreate(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv.URL)
-	client.policies.fileCreate = testRetryPolicy()
+	client.policies.freshParent = testRetryPolicy()
 
 	session, err := client.CreateUploadSession(
 		t.Context(), driveid.New("d"), "parent", "retry-file.bin", 10485760, time.Time{},

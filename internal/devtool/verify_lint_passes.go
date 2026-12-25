@@ -112,29 +112,8 @@ func resolveLintPasses(name string) ([]lintPass, error) {
 	return nil, fmt.Errorf("--lint-pass %q is no lint pass: the passes are %s", name, strings.Join(names, ", "))
 }
 
-// unlintedFileException is a Go file no lint pass builds, with the reason no
-// pass can.
-type unlintedFileException struct {
-	path   string
-	reason string
-}
-
-// unlintedFileExceptions are the files no pass builds by design.
-// TestUnlintedFileExceptionsAreFilesNoPassBuilds holds each to a file of the
-// tree that no pass builds, so an exception cannot outlive its reason.
-func unlintedFileExceptions() []unlintedFileException {
-	const noSupportedBuild = "built only for a platform the module does not build on (the cross build covers " +
-		"linux, darwin and freebsd), where the type check of the module fails before it reads this file"
-
-	return []unlintedFileException{
-		{path: "internal/localpath/opendir_other.go", reason: "!unix: " + noSupportedBuild},
-		{path: "internal/synctree/birthtime_other.go", reason: "not linux, darwin, freebsd or netbsd: " + noSupportedBuild},
-	}
-}
-
 // filesNoLintPassBuilds lists, relative to repoRoot and slash-separated, the
-// Go files of the module that no lint pass builds, the declared exceptions
-// left out. It walks the tree the way `./...` does: a directory named
+// Go files of the module that no lint pass builds. It walks the tree the way `./...` does: a directory named
 // testdata or vendor, or whose name starts with `.` or `_`, holds no package
 // of the module, and neither does a directory with its own go.mod. This
 // differs from the repository rules' skip set (skipRepositoryRuleDir) on
@@ -169,7 +148,7 @@ func filesNoLintPassBuilds(repoRoot string) ([]string, error) {
 		if buildErr != nil {
 			return buildErr
 		}
-		if !built && !isUnlintedFileException(rel) {
+		if !built {
 			unread = append(unread, rel)
 		}
 
@@ -207,18 +186,8 @@ func builtByALintPass(dir string, name string) (bool, error) {
 	return false, nil
 }
 
-func isUnlintedFileException(rel string) bool {
-	for _, exception := range unlintedFileExceptions() {
-		if exception.path == rel {
-			return true
-		}
-	}
-
-	return false
-}
-
 // checkEveryFileIsLinted fails when a Go file of the tree is built by no
-// lint pass and is no declared exception.
+// lint pass.
 func checkEveryFileIsLinted(repoRoot string) error {
 	unread, err := filesNoLintPassBuilds(repoRoot)
 	if err != nil {
@@ -229,7 +198,7 @@ func checkEveryFileIsLinted(repoRoot string) error {
 	}
 
 	return fmt.Errorf("lint: no lint pass builds %s: add a pass to lintPasses that builds it, "+
-		"or declare it in unlintedFileExceptions with the reason no pass can", strings.Join(unread, ", "))
+		"or delete the file: the module supports no other platform", strings.Join(unread, ", "))
 }
 
 // lintStepRun is the lint step over passes: the check that every file is
