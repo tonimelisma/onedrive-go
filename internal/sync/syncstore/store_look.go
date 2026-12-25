@@ -404,7 +404,7 @@ func (l *lookReader) leaveAlone() {
 			}
 		}
 		refs[""] = ""
-		l.addUnseen(side, refs, alone)
+		l.addUnseen(side, byRef, refs, alone)
 	}
 	there := &l.look[syncdecide.OneDrive]
 	there.Answers = maps.Clone(there.Answers)
@@ -454,8 +454,26 @@ func (l *lookReader) layAnswers() (twins map[string]bool) {
 
 // addUnseen adds the entries of the names something is known to be at: an
 // issue, a folder of another engine, or an item at a path sync does not look
-// at.
-func (l *lookReader) addUnseen(side syncdecide.Side, refs map[string]string, alone map[string]bool) {
+// at. refs are the entries by path, alone those left alone, byRef all.
+func (l *lookReader) addUnseen(side syncdecide.Side, byRef map[string]int, refs map[string]string, alone map[string]bool) {
+	unseen := l.unseen(side, byRef)
+	for _, path := range slices.Sorted(maps.Keys(unseen)) {
+		e := unseen[path]
+		parent, placed := refs[parentPath(path)]
+		if _, seen := refs[path]; seen || !placed || alone[parent] || !l.isHidden(side, path, e.Type) {
+			continue
+		}
+		if e.Ref == "" || side == syncdecide.Here {
+			e.Ref = "unseen:" + path
+		}
+		e.Parent, e.Name, e.LeftAlone = parent, slashpath.Base(path), true
+		refs[path], alone[e.Ref] = e.Ref, true
+		l.look[side].Entries = append(l.look[side].Entries, e)
+	}
+}
+
+// unseen is what may be at a path without being listed there.
+func (l *lookReader) unseen(side syncdecide.Side, byRef map[string]int) map[string]syncdecide.Entry {
 	unseen := map[string]syncdecide.Entry{}
 	for i := range l.issues {
 		if path := l.issues[i].Path; path != "" {
@@ -467,26 +485,16 @@ func (l *lookReader) addUnseen(side syncdecide.Side, refs map[string]string, alo
 	}
 	for i := range l.known.Items {
 		x := &l.known.Items[i]
-		if x.Sides[side].Presence != syncdecide.Has {
-			continue
+		ref := x.Sides[side].Facts.ID
+		if _, listed := byRef[ref]; x.Sides[side].Presence != syncdecide.Has || listed && side == syncdecide.OneDrive {
+			continue // OneDrive lists it elsewhere, or where nobody knows (R-2.4.20)
 		}
 		if path, known := l.pathOf(side, x.Key); known {
-			unseen[path] = syncdecide.Entry{Ref: x.Sides[side].Facts.ID, Type: x.Type}
+			unseen[path] = syncdecide.Entry{Ref: ref, Type: x.Type}
 		}
 	}
-	for _, path := range slices.Sorted(maps.Keys(unseen)) {
-		e := unseen[path]
-		parent, listed := refs[parentPath(path)]
-		if _, seen := refs[path]; seen || !listed || alone[parent] || !l.isHidden(side, path, e.Type) {
-			continue
-		}
-		if e.Ref == "" || side == syncdecide.Here {
-			e.Ref = "unseen:" + path
-		}
-		e.Parent, e.Name, e.LeftAlone = parent, slashpath.Base(path), true
-		refs[path], alone[e.Ref] = e.Ref, true
-		l.look[side].Entries = append(l.look[side].Entries, e)
-	}
+
+	return unseen
 }
 
 // keepFolders shows, in each folder that stayed for what sync ignores in it,

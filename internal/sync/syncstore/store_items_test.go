@@ -630,6 +630,28 @@ func TestStoreItems_WhatSyncLeavesAloneKeepsItsName(t *testing.T) {
 	assert.Equal(t, []string{"dir", "dir/f", "dir/g", "twin", "twin"}, d.pathsThere())
 }
 
+// Validates: R-2.4.2, R-2.4.20
+//
+// An item that left a name sync does not look at is shown once, where it is: a
+// second entry at the old name would hide that it moved.
+func TestStoreItems_AnItemThatLeftAHiddenNameIsShownOnce(t *testing.T) {
+	t.Parallel()
+	d := newItemDrive(t, 1)
+	d.observe(folderThere("dir", "", "dir"), folderThere("seen", "", "seen"), fileThere("f", "dir", "dir/f"))
+	for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+	}
+	d.observe(fileThere("f", "seen", "seen/f"))
+	_, look, err := d.ReadLook(t.Context(), &LookOptions{Began: d.tick(), Protected: []string{"dir/f"}})
+	require.NoError(t, err)
+	var parents []string
+	for _, e := range look[syncdecide.OneDrive].Entries {
+		if e.Ref == "f" {
+			parents = append(parents, e.Parent)
+		}
+	}
+	assert.Equal(t, []string{"seen"}, parents)
+}
+
 // Validates: R-2.15.3, R-2.17.2
 //
 // What a rebuilt OneDrive list lacks goes up again, folder and content. A
