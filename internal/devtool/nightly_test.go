@@ -114,12 +114,12 @@ func nightlyStartedJob(id int64, name string, conclusion string) map[string]any 
 	}
 }
 
-// nightlyQueuedJob is a required job canceled while it waited for a runner or
+// nightlyQueuedE2EJob is the live job canceled while it waited for a runner or
 // for its concurrency group, as GitHub lists it: a start time, the time it
 // was queued, and no step.
-func nightlyQueuedJob(name string) map[string]any {
+func nightlyQueuedE2EJob() map[string]any {
 	return map[string]any{
-		"databaseId": nightlyTestJobIDs()[name], "name": name, "status": checkStatusCompleted, "conclusion": checkConclusionCancelled,
+		"databaseId": nightlyTestJobIDs()[nightlyTestE2EJob], "name": nightlyTestE2EJob, "status": checkStatusCompleted, "conclusion": checkConclusionCancelled,
 		"startedAt": nightlyTestNow().Add(-9 * time.Hour).Format(time.RFC3339), "steps": []map[string]string{},
 	}
 }
@@ -958,7 +958,7 @@ func TestNightlyCheckClaimsNothingForAJobThatDidNotRun(t *testing.T) {
 
 	remote := newClaimRemote(t, checkConclusionCancelled)
 	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionCancelled},
-		nightlyQueuedJob(nightlyTestE2EJob))
+		nightlyQueuedE2EJob())
 
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
@@ -969,7 +969,7 @@ func TestNightlyCheckClaimsNothingForAJobThatDidNotRun(t *testing.T) {
 	assert.Zero(t, remote.jobLogCalls[nightlyTestE2ELog], "a job that did not run has no log")
 
 	queuedOnly := newClaimRemote(t, checkConclusionCancelled)
-	queuedOnly.jobs = nightlyRunView(t, nil, nightlyQueuedJob(nightlyTestE2EJob))
+	queuedOnly.jobs = nightlyRunView(t, nil, nightlyQueuedE2EJob())
 	out, err = runNightlyCheck(t, queuedOnly)
 	require.NoError(t, err, "a night red only because a job did not run fails no start stage")
 	assert.Contains(t, out, "e2e: did not run")

@@ -9,12 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// recordQuirkEvent keeps event in the suite's quirk recorder.
-func recordQuirkEvent(t *testing.T, event *e2eQuirkEvent) {
-	t.Helper()
-	suiteQuirkRecorder.recordFor(t, event)
-}
-
 // recordCLIQuirkEvents keeps, in the suite's quirk recorder, the Graph
 // quirks a CLI run's --debug stderr logs.
 func recordCLIQuirkEvents(t *testing.T, args []string, stderr string, cmdErr error) {

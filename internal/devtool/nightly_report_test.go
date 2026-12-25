@@ -690,7 +690,7 @@ func TestNightlyReportNamesAJobThatDidNotRun(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, "")
-	remote.jobs = nightlyRunView(t, nil, nightlyQueuedJob(nightlyTestE2EJob), nightlyReportJobEntry())
+	remote.jobs = nightlyRunView(t, nil, nightlyQueuedE2EJob(), nightlyReportJobEntry())
 	runNightlyReport(t, remote, false)
 
 	require.Len(t, remote.statuses, 1)
@@ -702,7 +702,7 @@ func TestNightlyReportNamesAJobThatDidNotRun(t *testing.T) {
 
 	both := newClaimRemote(t, "")
 	both.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure},
-		nightlyQueuedJob("e2e"), nightlyReportJobEntry())
+		nightlyQueuedE2EJob(), nightlyReportJobEntry())
 	runNightlyReport(t, both, false)
 	require.Len(t, both.statuses, 1)
 	assert.Equal(t, "1 of 6 nightly jobs failed; did not run: e2e", both.statuses[0].description)
