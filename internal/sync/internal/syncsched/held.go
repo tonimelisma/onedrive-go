@@ -148,6 +148,35 @@ func (s *Scheduler) EarliestHeldRetryAt() (time.Time, bool) {
 	return earliest, found
 }
 
+// startedTrial is a trial that was released, by its action.
+type startedTrial struct {
+	id        int64
+	startedAt time.Time
+}
+
+// StartTrial records that ta is released now as the trial of scope.
+func (s *Scheduler) StartTrial(ta *syncdomain.TrackedAction, scope syncdomain.ScopeKey) {
+	s.trials[scope] = startedTrial{id: ta.ID, startedAt: s.now()}
+}
+
+// TrialDueAt is when the next trial of scope is due: at its deadline, or, while
+// a trial is queued or running, an interval after that one started. A trial
+// under way is what the passed deadline asked for (R-2.10.5), and one that runs
+// longer, such as a large upload, does not hold the scope up.
+func (s *Scheduler) TrialDueAt(scope *syncdomain.ActiveScope) time.Time {
+	trial, started := s.trials[scope.Key]
+	if !started {
+		return scope.NextTrialAt
+	}
+	_, queued := s.queued[trial.id]
+	_, running := s.running[trial.id]
+	if again := trial.startedAt.Add(scope.TrialInterval); (queued || running) && again.After(scope.NextTrialAt) {
+		return again
+	}
+
+	return scope.NextTrialAt
+}
+
 // HasDueHeldWork reports whether a held retry is due at now, or an active
 // scope whose trial is due holds work.
 func (s *Scheduler) HasDueHeldWork(now time.Time) bool {
@@ -160,8 +189,10 @@ func (s *Scheduler) HasDueHeldWork(now time.Time) bool {
 		}
 	}
 
-	for _, scope := range s.Scopes() {
-		if scope.NextTrialAt.After(now) {
+	scopes := s.Scopes()
+	for i := range scopes {
+		scope := &scopes[i]
+		if s.TrialDueAt(scope).After(now) {
 			continue
 		}
 		if len(s.heldByScope[scope.Key]) > 0 {
@@ -204,8 +235,9 @@ func (s *Scheduler) DueTrials(now time.Time) []syncdomain.RetryWorkKey {
 	})
 
 	var keys []syncdomain.RetryWorkKey
-	for _, scope := range activeScopes {
-		if scope.NextTrialAt.After(now) {
+	for i := range activeScopes {
+		scope := &activeScopes[i]
+		if s.TrialDueAt(scope).After(now) {
 			continue
 		}
 		for _, key := range s.heldByScope[scope.Key] {

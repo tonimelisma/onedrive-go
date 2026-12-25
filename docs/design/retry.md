@@ -265,6 +265,10 @@ through trial actions:
 - the engine-owned held trial release picks one deterministic held blocked
   candidate for each due scope and dispatches it as a trial without rebuilding
   plan structure
+- while a scope's trial is queued or running, its next one is due an interval
+  after that one started (`Scheduler.TrialDueAt`): one action asks whether the
+  target is back, and a trial that takes longer does not hold the scope up
+  (`TestScheduler_ARunningTrialIsTheOnlyOneForAnInterval`)
 - success releases a bounded batch of the scope's held work, not the whole
   backlog: the first batch is the transfer worker count (at least 4), each
   batch that completes without a further 429 doubles the next up to the

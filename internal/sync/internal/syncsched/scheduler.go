@@ -41,6 +41,8 @@ type Scheduler struct {
 	held          map[syncdomain.RetryWorkKey]*Held
 	heldByScope   map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey
 	nextHeldOrder uint64
+	// trials is the last trial released for each scope (StartTrial).
+	trials map[syncdomain.ScopeKey]startedTrial
 	// heldLogged counts the holds and releases of the current plan that got
 	// a record of their own (heldLogLimit).
 	heldLogged int
@@ -76,6 +78,7 @@ func (s *Scheduler) resetPlanState() {
 	s.held = make(map[syncdomain.RetryWorkKey]*Held)
 	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey)
 	s.nextHeldOrder = 0
+	s.trials = make(map[syncdomain.ScopeKey]startedTrial)
 	s.heldLogged = 0
 }
 

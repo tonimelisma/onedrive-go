@@ -436,13 +436,13 @@ func (rt *watchRuntime) earliestTrialAt() (time.Time, bool) {
 	var earliest time.Time
 	found := false
 
-	for _, scope := range rt.sched.Scopes() {
-		if rt.sched.HeldUnderScope(scope.Key) == 0 {
+	scopes := rt.sched.Scopes()
+	for i := range scopes {
+		if rt.sched.HeldUnderScope(scopes[i].Key) == 0 {
 			continue
 		}
-		if !found || scope.NextTrialAt.Before(earliest) {
-			earliest = scope.NextTrialAt
-			found = true
+		if dueAt := rt.sched.TrialDueAt(&scopes[i]); !found || dueAt.Before(earliest) {
+			earliest, found = dueAt, true
 		}
 	}
 

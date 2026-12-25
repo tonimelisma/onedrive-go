@@ -218,6 +218,38 @@ func TestScheduler_HeldWorkReleasesInOrder(t *testing.T) {
 	assert.Equal(t, 5, s.HeldCount())
 }
 
+// While a scope's trial runs, its next one is due an interval after it started,
+// not at the deadline that has passed: one action is tried, not all that is
+// held. A trial that has ended leaves the scope its own deadline.
+//
+// Validates: R-2.10.5
+func TestScheduler_ARunningTrialIsTheOnlyOneForAnInterval(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	s := newTestScheduler(t, now)
+	scope := syncdomain.ActiveScope{Key: syncdomain.SKService(), NextTrialAt: now, TrialInterval: time.Minute}
+	s.Install(8, []syncdomain.ActiveScope{scope})
+	trial, waiting := upload(1, "trial.txt"), upload(2, "waiting.txt")
+	s.Hold(trial, HeldScope, scope.Key, time.Time{})
+	s.Hold(waiting, HeldScope, scope.Key, time.Time{})
+	require.Same(t, trial, s.Release(s.DueTrials(now)[0]))
+
+	s.StartTrial(trial, scope.Key)
+	s.Queued(trial)
+	for _, step := range []func(*syncdomain.TrackedAction){func(*syncdomain.TrackedAction) {}, s.Running} {
+		step(trial)
+		assert.Empty(t, s.DueTrials(now))
+		assert.False(t, s.HasDueHeldWork(now))
+		assert.Equal(t, now.Add(time.Minute), s.TrialDueAt(&scope))
+		assert.Len(t, s.DueTrials(now.Add(time.Minute)), 1, "a trial that runs longer holds nothing up")
+	}
+
+	s.Finished(trial)
+	assert.Len(t, s.DueTrials(now), 1)
+	assert.Equal(t, now, s.TrialDueAt(&scope))
+}
+
 // An action taken up is in flight until it completes, once.
 //
 // Validates: R-2.10.5

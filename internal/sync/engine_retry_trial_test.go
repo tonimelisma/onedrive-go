@@ -98,6 +98,13 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 
 	require.Equal(t, 1, rt.sched.HeldCount())
 	assert.True(t, rt.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&second.Action).Key()))
+
+	again, err := rt.releaseDueHeldWork(t.Context(), true)
+	require.NoError(t, err)
+	assert.Empty(t, again, "one action is tried at a time")
+	next, armed := rt.earliestTrialAt()
+	require.True(t, armed)
+	assert.True(t, next.After(eng.nowFunc()), "and the next trial is not armed for now")
 }
 
 // Validates: R-2.10.5

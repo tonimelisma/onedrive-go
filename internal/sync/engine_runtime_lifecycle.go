@@ -538,6 +538,7 @@ func (flow *engineFlow) drainDueHeldWorkNow(
 		}
 		ta.IsTrial = true
 		ta.TrialScopeKey = held.ScopeKey
+		flow.sched.StartTrial(ta, held.ScopeKey)
 		// The trial is the one request the server-given Retry-After allows
 		// when it is up; it is not jittered.
 		ta.AdmitAt = time.Time{}
