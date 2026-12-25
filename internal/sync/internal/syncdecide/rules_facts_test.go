@@ -223,8 +223,8 @@ func TestRecognize_AnotherEntryWhereADeletedItemWasIsNew(t *testing.T) {
 //
 // How long a step ran is not known when its result was lost, so a listing that
 // began after the step did can lack what it left. The item is asked about, and
-// what the answer shows counts as written when it was seen: the same listing
-// does not take it back.
+// what the answer shows counts as written when it was seen: neither the same listing
+// takes it back nor one that began later, but before the answer.
 func TestRecognize_AListingFromTheMiddleOfAStepIsNoEvidence(t *testing.T) {
 	t.Parallel()
 
@@ -233,8 +233,8 @@ func TestRecognize_AListingFromTheMiddleOfAStepIsNoEvidence(t *testing.T) {
 	x, shown := &known.Items[file], look[OneDrive].Entries[file]
 	temporary := Place{Parent: x.Agreed.Place.Parent, Name: ".swap-1-x"}
 	x.Sides[OneDrive].Begun = &Begun{Kind: SetAside, To: temporary, Version: 1, Facts: x.Sides[OneDrive].Facts, At: 1}
-	for range 2 {
-		look[OneDrive].Answers = nil
+	for _, began := range []int64{10, 10, 15} {
+		look[OneDrive].Began, look[OneDrive].TakenAt, look[OneDrive].Answers = began, 20, nil
 		_, reads, err := Recognize(known, look)
 		require.NoError(t, err)
 		require.Equal(t, []Read{{Ref: shown.Ref}}, reads)

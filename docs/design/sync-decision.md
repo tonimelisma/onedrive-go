@@ -143,7 +143,8 @@ out.
    read (`TestRecognize_ADeletedFolderCostsOneRead`).
    How long a begun step ran is not known when its result was lost, so it is
    asked about whatever the listing's date, and what the answer shows counts as
-   written when it was seen
+   written when it was seen, which is after the listing began: one that began
+   between the two is no evidence either
    (`TestRecognize_AListingFromTheMiddleOfAStepIsNoEvidence`). When the file a
    begun make names is gone, its name is asked about: a later try can have made
    another one and never have heard of it

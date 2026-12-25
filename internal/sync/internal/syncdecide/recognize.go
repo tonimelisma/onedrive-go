@@ -435,7 +435,7 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 	held := &x.Sides[r.side]
 	x.anew = x.anew || r.side == OneDrive && held.Presence != None && held.Facts.ID != e.Facts.ID
 	if held.Begun != nil && !r.halfMoved[x.Key] {
-		x.settle(r.side, e, place, r.Began)
+		x.settle(r.side, e, place, max(r.Began, r.TakenAt))
 	}
 	if held.Presence == None { // back after both sides had lost it
 		held.Version = x.nextVersion()
@@ -458,7 +458,8 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 
 // settle ends a begun step whose result the side shows, so that the result
 // counts as sync's and only what differs from it as the user's. The step can
-// have ended long after it began, so it counts as written when it was seen.
+// have ended long after it began, and after the listing did when it was read by itself,
+// so it counts as written when it was seen.
 func (x *row) settle(side Side, e *Entry, at Place, seen int64) {
 	i, held := &x.Item, &x.Sides[side]
 	b := held.Begun

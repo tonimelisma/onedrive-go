@@ -204,6 +204,17 @@ func TestModel_Seed21126986_AFolderSwappedInIsNotMovedForTheOther(t *testing.T) 
 	playSeed(t, "everything", 21126986)
 }
 
+// Validates: R-2.12.9
+//
+// The answer to a move was lost. A direct read showed its result while OneDrive still
+// listed the temporary name of before, and then the user deleted the folder. Another old
+// listing does not prove that the user gave the folder the temporary name.
+func TestModel_Seed41069467_AnOldListingAfterALostAnswerIsNoEvidence(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "clock set back", 41069467)
+}
+
 // Validates: R-2.2.4
 //
 // The user swapped two files of equal content just before one was to be written. The
