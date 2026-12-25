@@ -190,7 +190,8 @@ Items with a `package` facet (`type: "oneNote"`) have no `file` or `folder`
 facet. Database schemas expecting every item to have a type will fail. Current
 product boundary: Graph normalization keeps package items as provider truth for
 direct file operations. Sync observation filters package items because they are
-not normal file/folder content.
+not normal file/folder content. Items in a package name it as their parent, so
+the listing of a shared folder counts it with the folders (`Item.HoldsItems`).
 
 ### Delta Endpoint Consistency Lag
 

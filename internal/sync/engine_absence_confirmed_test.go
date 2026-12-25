@@ -136,15 +136,17 @@ func TestConfirmMountRootOrphans_ListingThatSkippedALiveItemDeletesNothing(t *te
 		"only a 404, a deleted facet, or a provable move out of the mount is proof of absence")
 }
 
-// Validates: R-6.2.2
+// Validates: R-6.2.2, R-2.4.16
 func TestValidateMountRootListingParents_ChildUnderUnlistedFolderAbortsListing(t *testing.T) {
 	t.Parallel()
 
 	ok := []graph.Item{
 		{ID: "sub", Name: "sub", ParentID: "mount-root", IsFolder: true},
 		{ID: "a", Name: "a.txt", ParentID: "sub"},
+		{ID: "nb", Name: "Notes", ParentID: "mount-root", IsPackage: true},
+		{ID: "one", Name: "a.one", ParentID: "nb"},
 	}
-	require.NoError(t, validateMountRootListingParents(ok, "mount-root"))
+	require.NoError(t, validateMountRootListingParents(ok, "mount-root"), "a notebook holds items and has no folder facet")
 
 	bad := append(append([]graph.Item(nil), ok...), graph.Item{ID: "x", Name: "x.txt", ParentID: "some-other-folder"})
 	err := validateMountRootListingParents(bad, "mount-root")

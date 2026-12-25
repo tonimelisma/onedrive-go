@@ -2220,6 +2220,35 @@ func TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition(t *te
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
 }
 
+// A folder that became a notebook since the look is one sync leaves alone, though
+// it can hold items as a folder can.
+//
+// Validates: R-2.4.16, R-2.8.10
+func TestExecutor_RemoteDelete_AFolderThatBecameANotebookStays(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(synctest.TestDriveID)
+	items := &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
+			return &graph.Item{ID: "item1", DriveID: driveID, Name: "Notes", IsPackage: true, ETag: `"etag-current"`}, nil
+		},
+		ListChildrenFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) { return nil, nil },
+		DeleteItemIfMatchFn: func(context.Context, driveid.ID, string, string) error {
+			require.FailNow(t, "a notebook is never deleted")
+			return assert.AnError
+		},
+	}
+	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	action := &ActionForTest{
+		Type: syncdomain.ActionRemoteDelete, Path: "Notes", ItemID: "item1", DriveID: driveID,
+		Remote: &ThereForTest{DriveID: driveID, ItemID: "item1", ItemType: syncdomain.ItemTypeFolder},
+	}
+
+	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+}
+
 // Validates: R-2.8.10, R-6.2.4
 func TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition(t *testing.T) {
 	t.Parallel()
