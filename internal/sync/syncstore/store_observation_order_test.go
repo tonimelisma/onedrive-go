@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"path"
 	"sort"
 	"strings"
 	"testing"
@@ -43,15 +44,19 @@ func remoteStatePathsByID(t *testing.T, mgr *SyncStore) map[string]string {
 	return paths
 }
 
-func obsFile(id, p string) syncdomain.ObservedItem {
+// obsFile is a file at "<ID of its folder>/<name>", or at "<name>" in the synced folder.
+func obsFile(id, at string) syncdomain.ObservedItem {
+	parentID, name := path.Split(at)
 	return syncdomain.ObservedItem{
-		DriveID: driveid.New(syncfixture.TestDriveID), ItemID: id, Path: p,
+		DriveID: driveid.New(syncfixture.TestDriveID), ItemID: id, ParentID: strings.TrimSuffix(parentID, "/"), Name: name,
 		ItemType: syncdomain.ItemTypeFile, Hash: "h-" + id, Size: 1,
 	}
 }
 
-func obsFolder(id, p string) syncdomain.ObservedItem {
-	return syncdomain.ObservedItem{DriveID: driveid.New(syncfixture.TestDriveID), ItemID: id, Path: p, ItemType: syncdomain.ItemTypeFolder}
+func obsFolder(id, at string) syncdomain.ObservedItem {
+	folder := obsFile(id, at)
+	folder.ItemType, folder.Hash, folder.Size = syncdomain.ItemTypeFolder, "", 0
+	return folder
 }
 
 func obsDeleted(id string) syncdomain.ObservedItem {
@@ -118,14 +123,14 @@ func TestCommitObservation_DeleteAndRecreateSamePathAcrossPages(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 	mgr, logs := orderTestStore(t)
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-		obsFolder("photos-1", "Photos"), obsFile("p1", "Photos/a.jpg"),
+		obsFolder("photos-1", "Photos"), obsFile("p1", "photos-1/a.jpg"),
 	}, "t1", driveID))
 
 	// The recreated folder and its child arrive before the old folder's
 	// tombstone, which only comes on a later page.
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
 		obsFolder("photos-2", "Photos"),
-		{DriveID: driveID, ItemID: "p2", ParentID: "photos-2", Path: "Photos/a.jpg", ItemType: syncdomain.ItemTypeFile, Hash: "h-p2", Size: 1},
+		{DriveID: driveID, ItemID: "p2", ParentID: "photos-2", Name: "a.jpg", ItemType: syncdomain.ItemTypeFile, Hash: "h-p2", Size: 1},
 		obsDeleted("p1"),
 		obsDeleted("photos-1"),
 	}, "t2", driveID))
@@ -216,7 +221,7 @@ func describeWindow(window []syncdomain.ObservedItem) string {
 			parts = append(parts, window[i].ItemID+"=deleted")
 			continue
 		}
-		parts = append(parts, window[i].ItemID+"->"+window[i].Path)
+		parts = append(parts, window[i].ItemID+"->"+window[i].ParentID+"/"+window[i].Name)
 	}
 	sort.Strings(parts)
 
@@ -231,7 +236,7 @@ func TestCommitObservation_FolderMovedOutOfADeletedFolderKeepsItsSubtree(t *test
 	for _, tombstoneFirst := range []bool{true, false} {
 		mgr, logs := orderTestStore(t)
 		require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-			obsFolder("old", "old"), obsFolder("keep", "old/keep"), obsFile("g", "old/keep/g.txt"),
+			obsFolder("old", "old"), obsFolder("keep", "old/keep"), obsFile("g", "keep/g.txt"),
 		}, "t1", driveID))
 
 		// Delta repeats neither the moved folder's children nor, here, any

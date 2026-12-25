@@ -310,7 +310,7 @@ func TestUploadNewFile_RemovedPlaceholderLeavesNoRecord(t *testing.T) {
 // An upload that completed without returning its item is looked up by the
 // created item's ID. A lookup that answered 404 came back without the create
 // mark, and the executor read it as the create's own 404: the parent folder
-// gone (remoteCreateParentGone). The failure keeps the mark, so it is an
+// gone (remoteParentGone). The failure keeps the mark, so it is an
 // unknown outcome of this create, and the record of the created item stays.
 func TestExecuteUpload_LookupFailureAfterACreateIsNotAGoneParent(t *testing.T) {
 	t.Parallel()
@@ -638,7 +638,7 @@ func (w *pollWatchTest) poll(t *testing.T, startedAt time.Time, withEvents bool)
 		batch = syncobserve.RemoteObservationBatch{
 			Source: syncobserve.RemoteObservationBatchPrimaryWatch, PollStartedAt: startedAt,
 			Observed: []syncdomain.ObservedItem{{
-				DriveID: w.remote.driveID, ItemID: keep.ID, ParentID: "root", Path: "keep.txt",
+				DriveID: w.remote.driveID, ItemID: keep.ID, ParentID: "", Name: "keep.txt",
 				ItemType: syncdomain.ItemTypeFile, Hash: keep.QuickXorHash, Size: keep.Size,
 				Mtime: keep.ModifiedAt.UnixNano(), ETag: `"keep-touched"`,
 			}},
@@ -774,7 +774,7 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 
 			batches := make(chan syncobserve.RemoteObservationBatch)
 			cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
-				return w.rt.watchMountRootRemote(ctx, w.bl, batches, syncdomain.MinPollInterval)
+				return w.rt.watchMountRootRemote(ctx, batches, syncdomain.MinPollInterval)
 			})
 			batch := synctest.ReceiveWithin(t, batches, "the mount-root poll's batch")
 

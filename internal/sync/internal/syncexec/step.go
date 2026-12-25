@@ -1,7 +1,6 @@
 package syncexec
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -21,9 +21,6 @@ import (
 type StepWork struct {
 	Step syncdecide.Step
 	syncdomain.Action
-	// RemotePath is where OneDrive will have what Action.Path names here. The
-	// two sides can name a folder differently for a while.
-	RemotePath string
 	// In is OneDrive's ID of the folder that has the item there, and Into of
 	// the one the step puts it into. Empty is a folder OneDrive does not have.
 	In, Into string
@@ -82,9 +79,6 @@ func (w *StepWork) on(side syncdecide.Side) *syncdecide.Held {
 	return &w.Step.Source
 }
 
-// onOneDrive is the step's path as OneDrive names it.
-func (w *StepWork) onOneDrive() string { return cmp.Or(w.RemotePath, w.Path) }
-
 // creating is the context of a create in the folder Into.
 func (w *StepWork) creating(ctx context.Context) context.Context {
 	if w.IntoIsNew {
@@ -99,7 +93,7 @@ func (w *StepWork) creating(ctx context.Context) context.Context {
 // superseded and the next look decides again.
 func (w *StepWork) newParentID() (string, error) {
 	if w.Into == "" {
-		return "", stalePreconditionError("parent folder of %s has not been synced yet", w.onOneDrive())
+		return "", stalePreconditionError("parent folder of %s has not been synced yet", w.Path)
 	}
 
 	return w.Into, nil
@@ -287,8 +281,8 @@ func (e *Executor) finishHalfMove(ctx context.Context, work *StepWork) (finished
 	return finished, err
 }
 
-// RemoteEntry is an item of OneDrive as a look sees it. rootID is the synced
-// folder's own ID.
+// RemoteEntry is an item of OneDrive as a look sees it, under the name a listing
+// of it is stored by. rootID is the synced folder's own ID.
 func RemoteEntry(item *graph.Item, rootID string) *syncdecide.Entry {
 	parent := item.ParentID
 	if parent == rootID {
@@ -296,7 +290,7 @@ func RemoteEntry(item *graph.Item, rootID string) *syncdecide.Entry {
 	}
 
 	return &syncdecide.Entry{
-		Ref: item.ID, Parent: parent, Name: item.Name, Type: liveType(item), Facts: liveFacts(item),
+		Ref: item.ID, Parent: parent, Name: namekey.Stored(item.Name), Type: liveType(item), Facts: liveFacts(item),
 	}
 }
 

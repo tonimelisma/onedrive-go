@@ -6,71 +6,39 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// windowItemLogLimit bounds the per-item records of one change-list window;
-// the window's closing record counts the rest. The first read of a drive
-// reports every item it holds.
-const windowItemLogLimit = 5000
-
-// windowLog counts what became of one change-list window's items.
+// windowLog counts what one change-list window reports. Which of it changes
+// what is stored is the store's to say (SyncStore.CommitObservationWindow).
 type windowLog struct {
-	changed   int
-	unchanged int
-	deleted   int
-	logged    int
-	// enriched counts items re-read because the change list left out facts.
-	enriched int
-	// ancestorsNotRead counts parents left unread, over the window's budget
-	// or because the run was ending.
-	ancestorsNotRead int
+	live, deleted, leftAlone, incomplete int
 }
 
-// logClassified records an item that differs from what the last sync
-// recorded for it, and counts one that does not: a full enumeration reports
-// every item of the drive.
-func (c *itemConverter) logClassified(ev *syncdomain.RemoteItem, existing *syncdomain.SyncedEntry) {
+func (w *windowLog) count(logger *slog.Logger, item *syncdomain.ObservedItem) {
 	switch {
-	case ev.IsDeleted:
-		c.window.deleted++
-	case existing != nil && ev.OldPath == "" && ev.ItemType == existing.ItemType &&
-		(ev.ItemType != syncdomain.ItemTypeFile || ev.Hash == existing.RemoteHash):
-		c.window.unchanged++
-		return
+	case item.IsDeleted:
+		w.deleted++
+	case item.LeftAlone:
+		w.leftAlone++
+	case item.Name == "" || item.ParentUnknown || item.TypeUnknown:
+		w.incomplete++
+		logger.Debug("OneDrive reported an item without all of its facts",
+			slog.String("item_id", item.ItemID), slog.String("name", item.Name),
+			slog.Bool("parent_missing", item.ParentUnknown), slog.Bool("type_missing", item.TypeUnknown))
 	default:
-		c.window.changed++
+		w.live++
 	}
-	if c.window.logged >= windowItemLogLimit {
-		return
-	}
-	c.window.logged++
-	c.Logger.Debug("observed a remote change",
-		slog.String("path", ev.Path),
-		slog.String("old_path", ev.OldPath),
-		slog.String("item_id", ev.ItemID),
-		slog.String("item_type", ev.ItemType.String()),
-		slog.Bool("deleted", ev.IsDeleted),
-		slog.Bool("synced_before", existing != nil),
-		slog.Int64("size", ev.Size),
-		slog.String("hash", ev.Hash),
-		slog.String("etag", ev.ETag),
-	)
 }
 
 // logWindow closes a window with items in it.
 func (c *itemConverter) logWindow(msg string, items int) {
-	if c == nil || items == 0 {
+	if items == 0 {
 		return
 	}
-	w := &c.window
-	c.Logger.Debug(msg,
+	c.logger.Debug(msg,
 		slog.Int("items", items),
-		slog.Int("changed", w.changed),
-		slog.Int("deleted", w.deleted),
-		slog.Int("unchanged", w.unchanged),
-		slog.Int("skipped", items-w.changed-w.deleted-w.unchanged),
-		slog.Int("change_records", w.logged),
-		slog.Int("items_reread", w.enriched),
-		slog.Int("parents_read", c.ancestorFetches),
-		slog.Int("parents_not_read", w.ancestorsNotRead),
-		slog.Int("parents_unreachable", len(c.unreachableParents)),
+		slog.Int("live", c.window.live),
+		slog.Int("deleted", c.window.deleted),
+		slog.Int("left_alone", c.window.leftAlone),
+		slog.Int("incomplete", c.window.incomplete),
+		slog.Int("shortcuts", len(c.shortcuts)),
 	)
 }

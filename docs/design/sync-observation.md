@@ -1,6 +1,6 @@
 # Sync Observation
 
-GOVERNS: internal/sync/syncstore/synced_orphans.go, internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observed_items.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
+GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
 
 Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.4.20, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
 
@@ -74,14 +74,14 @@ except that the type had once been public.
 - Source of Truth: live filesystem state, Graph responses, and read-only synced-state context supplied by the engine
 - Allowed Side Effects: rooted filesystem reads, hashing, Graph observation calls, watch registration, and event emission. Hashing takes the observer's context (`computeStableHashWith`, whose hash function a test replaces through `Hooks.HashFile`, and the scan's hash workers): the full scan's hash workers start through the observer's clock (`SyncClock.Go`), at most `checkWorkers` at once, so a test that owns the clock owns them, and a cancel stops the phase starting more (`runHashWorkers`, `TestFullScan_HashWorkersStartThroughTheObserverClock`, `TestFullScan_CancelStopsTheHashWorkers`); the watch event loop hashes synchronously, so a shutdown must stop a read in progress rather than wait it out (R-6.3.6; `driveops.ComputeQuickXorHashContext`).
 - Mutable Runtime Owner: `RemoteObserver`, `LocalObserver`, `Scanner`, and `DirtyBuffer` each own only their own invocation- or run-scoped mutable state, watches, and goroutines. The engine owns lifecycle and composition across those pieces.
-- Graph Access: the observers declare the calls they make: `DeltaFetcher` (`observer_remote.go`), `SocketIOEndpointFetcher` (`socketio.go`) and `ItemReader`, the one `GetItem` of a sparse parent's enrichment (`item_converter.go`). The engine hands its own wider seams over (sync-engine.md, `engine_graph_seams.go`); the fixture clients are pinned to these interfaces in this package's tests.
+- Graph Access: the observers declare the calls they make: `DeltaFetcher` (`observer_remote.go`) and `SocketIOEndpointFetcher` (`socketio.go`). The engine hands its own wider seams over (sync-engine.md, `engine_graph_seams.go`); the fixture clients are pinned to these interfaces in this package's tests.
 - Error Boundary: observation surfaces filesystem, watch, and Graph observation failures as observation results and control signals; its own sentinels (`errSyncRootDeleted`, `errSyncRootMissing`, `errLocalWatchUnavailable`, `errFileChangedDuringHash`) are unexported, since no other family branches on them; once the engine starts durably applying an observation batch, observation-finding reconciliation is fail-closed and execution paths do not invent observation-owned durable rows.
 
 ## Verified By
 
 | Behavior | Evidence |
 | --- | --- |
-| Observers are built whole: `NewLocalObserver(LocalObserverInputs)` and `NewRemoteObserver(RemoteObserverInputs)` take every collaborator (clock, hooks, hash cache, filters, protected roots and their event sink, root identity, mount boundaries, batch channel, safety-scan cadence, debug sink; fetcher, item reader, deleted-item path lookup, shortcut topology, expired-delta recovery) and keep their own copies of the slices, so nothing is installed after construction and no goroutine can see a half-built observer. The one runtime update is `LocalObserver.ReplaceMountBoundaryFlags`, which the run calls after each committed snapshot and which swaps the set whole through an atomic pointer. An unset clock is the real clock. | `TestNewLocalObserver_KeepsItsOwnCopyOfItsInputs`, `TestNewRemoteObserver_WiresTheConverterFromItsInputs`, `TestObservation_OffLoopGoroutinesNeverHoldTheRuntime` |
+| Observers are built whole: `NewLocalObserver(LocalObserverInputs)` and `NewRemoteObserver(RemoteObserverInputs)` take every collaborator (clock, hooks, hash cache, filters, protected roots and their event sink, root identity, mount boundaries, batch channel, safety-scan cadence, debug sink; fetcher, shortcut topology, expired-delta recovery) and keep their own copies of the slices, so nothing is installed after construction and no goroutine can see a half-built observer. The one runtime update is `LocalObserver.ReplaceMountBoundaryFlags`, which the run calls after each committed snapshot and which swaps the set whole through an atomic pointer. An unset clock is the real clock. | `TestNewLocalObserver_KeepsItsOwnCopyOfItsInputs`, `TestNewRemoteObserver_KeepsItsOwnCopyOfItsInputs`, `TestObservation_OffLoopGoroutinesNeverHoldTheRuntime` |
 | The local observer's test seams are one `Hooks` value (`observer_test_seams.go`), passed in `LocalObserverInputs.Hooks` by the engine, which passes its own through; its zero value watches through fsnotify, coalesces writes over the default cooldown and hashes with QuickXorHash (R-6.10.29). | `TestHooks_ZeroValueIsProduction` |
 | A full scan refuses a sync folder that is not the one the state was built from (replaced, an emptied mount point, a re-pointed root symlink) and a sync folder that cannot be read, rather than reading either as deletions; every engine validates against an expected identity, parent-issued for shortcut children and store-recorded for primary roots. | `TestFullScan_ExpectedSyncRootIdentityMismatchReturnsMountRootUnavailable`, `TestRunOnce_EmptiedMountPointPlansNoRemoteDeletes`, `TestEngine_SymlinkedSyncDirRepointedIsRefused`, `TestRunOnce_SyncRootReplacedWhileEngineRunsIsRefused`, `TestFullScan_RootReadDirEIOReturnsError`, `TestNewEngine_RootTokenDecidesOverInode`, `TestRunOnce_RemoteDeleteAfterRebindingInTheSameEngineSucceeds`, `TestWatchObserver_SeesBindingMadeAfterItWasBuilt`, `TestCommitLocalSnapshot_ConcurrentBindsLeaveOneMarker`, `TestValidateExpectedSyncRootIdentity_NamesTheMarkerAndTheWayOut`, `TestMarkRoot_TokenThatDoesNotReadBackIsUnsupported`, `TestNewEngine_RootRecreatedAtSamePathIsRefusedEvenIfInodeIsReused`, `TestNewEngine_UnboundStateWithSyncedItemsIsRefusedUntilRebind`, `TestSameRoot_TokenDecidesWhenRecorded`, `TestSameRoot_BtrfsSubvolumeRootAlsoNeedsDevice`, `TestMarkRoot_FilesystemWithoutXattrsFallsBack`, `TestSameRoot_BirthTimeMustMatchWhenBothSidesKnowOne`, `TestRootIdentity_LinuxBirthTimeIsStatxBtime`, `TestNewEngine_RootWithoutTokenIsRefusedWhenBirthTimeDiffers` |
 | Synced paths the scan cannot represent (replaced by a skipped symlink or special file, renamed to an invalid, too-long or excluded name, unstat-able, unreadable) and mount points of other filesystems are recorded as unavailable truth on the synced path, so nothing is deleted on either side; a watch create of such an entry triggers an immediate safety scan, one for a new folder however many it holds, and so does a mount point in one. | `TestHandleCreate_SyncedFilesSkippedInsideANewFolderAreRescannedOnce`, `TestHandleCreate_DanglingLinkAtASyncedPathIsRescanned`, `TestRunOnce_SyncedItemsMadeUnrepresentableAreNotDeletedOnline`, `TestFullScan_EntryLstatEIOIsReadBoundaryNotDelete`, `TestFullScan_HashEIOProducesNoUploadAndNoDelete`, `TestJudgeMount`, `TestAdmitScannedFolder_RecordsTheMountPoint`, `TestMountPoint_IsEnteredByNoTraversal`, `TestRunOnce_UnmountedNestedDiskWithFewFilesIsNotDeleted`, `TestClearSyncRootIdentity_KeepsRecordedMountPoints`, `TestRootDeviceForScan_UnreadableRootAbortsScan` |
@@ -89,7 +89,7 @@ except that the type had once been public.
 | A watch Remove or Rename event becomes a delete only when the exact name is really gone, so a lone MOVED_FROM, an atomic save or a misattributed event never deletes a file that is still there. | `TestHandleDelete_PathThatStillExistsEmitsNoDelete`, `TestHandleFsEvent_DeletePassesFsPath` |
 | Whole-drive observation emits normalized observation facts and direct local snapshot rows for `local_state` without writing the sync DB directly, including filesystem identity for files and directories when available. | `TestFullScan_NonexistentSyncRoot_ReturnsError`, `TestFullScan_StoresFilesystemIdentityForFilesAndDirectories`, `TestFullScan_NosyncMarkerIsAnOrdinaryItem`, `TestResolveDebounce_DefaultIsFiveSeconds` |
 | Watch-mode local observation emits scoped engine-applied batches: exact file rows, subtree deletes for every removed path, full safety-scan snapshots, and suspect-local-truth recovery signals. The run applies those batches to `local_state` and `observation_state`. | `TestSendRow_ChannelAvailable_SendsThePatch`, `TestSendRemoved_RemovesTheSubtree`, `TestHandleDelete_UnwatchedNewDirectoryRemovesSubtreeRows`, `TestHandleDelete_FileDeleteKeepsSiblingsThatShareItsNamePrefix`, `TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch`, `TestLoop_LocalObservationBatchUpsertsScopedRows`, `TestLoop_LocalObservationBatchDeletesDirectoryPrefix`, `TestLoop_LocalObservationBatchFullSnapshotReplacesLocalTruth`, `TestLoop_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation` |
-| Normal drive content observation suppresses embedded shared-folder shortcut placeholders from content events, including Graph items whose local placeholder is not a folder but whose `remoteItem.folder` target is a folder. Parent drive engines convert those placeholders into parent-owned shortcut-root state before publishing child work commands to the control plane. | `TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent`, `TestClassifyItem_EmbeddedSharedPlaceholdersIgnored`, `internal/sync/remote_state_mirror_test.go` |
+| Normal drive content observation suppresses embedded shared-folder shortcut placeholders from content events, including Graph items whose local placeholder is not a folder but whose `remoteItem.folder` target is a folder. Parent drive engines convert those placeholders into parent-owned shortcut-root state before publishing child work commands to the control plane. | `TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent`, `TestFullDelta_WhereItemsAre`, `internal/sync/remote_state_mirror_test.go` |
 | Mount-root runtimes still support remote observation rooted at their configured remote root. Separately configured shared folders and managed shortcut child mounts use this path when their content root is below the backing drive root. | `internal/sync/engine_phase0_test.go` (`TestBootstrapSync_WithChanges`, `TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta`), `internal/sync/internal/syncobserve/observer_remote_test.go` |
 | A watcher that cannot be created or extended because of an operating-system limit (inotify watches or instances, open files, kernel memory) degrades to periodic full scans with one warning naming the limit and its fix; a descriptor-limit failure after startup stops watching so the watcher's descriptors are released (R-2.8.22). | `TestClassifyWatchAddError_ResourceLimitsAreWatchUnavailable`, `TestClassifyWatcherCreateError_ResourceLimits`, `TestAddWatchesRecursive_EMFILEReturnsWatchUnavailable`, `TestRunWatch_WatcherCreateEMFILEFallsBackToPeriodicScan`, `TestWatch_NewDirectoryEMFILEStopsWatchingForFallback`, `TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval`, `TestRunWatch_WatchFallbackRetriesTheWatcher` |
 | Known-missed local changes (kernel queue overflow, watcher errors, dropped batches or hash requests) arm one coalesced recovery rescan instead of waiting for the periodic safety scan. | `TestWatch_EventOverflowRunsRecoveryScan`, `TestWatch_RecoveryRequestsCoalesceIntoOneArmedScan`, `TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm`, `TestCancelRecoveryScan_StaleTimerFiringIsIgnored`, `TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan`, `TestRewatchUnwatchedDirectories_FailedAddIsRetriedAtNextScan`, `TestTrySendLocalObservationBatch_DropRequestsRecoveryScan` |
@@ -105,8 +105,8 @@ except that the type had once been public.
 | A network or FUSE sync root is identified with statfs, warned about once, and rescanned every two minutes. | `TestWatch_NetworkRootShortensSafetyScanInterval`, `TestAdaptToRootFilesystem_LocalRootKeepsInterval`, `TestAdaptToRootFilesystem_NonDefaultIntervalIsNeverOverridden`, `TestMountFilesystemType_DistinguishesFuseblkFromNetworkFuse`, `TestLocalFilesystemKind_ReadsTheRealFilesystem` |
 | The replan debounce is bounded by a max wait that later observations do not push back. | `TestDirtyBuffer_FlushDebounced_ContinuousSignalsFlushAtMaxWait`, `TestDirtyMaxWait_ScalesWithLongDebounce` |
 | A delta cursor that loops, is refused twice with a non-transient 4xx, or fails with 5xx for hours in watch mode is recovered through the full refresh; a single refusal is retried, empty pages with a nextLink continue, and a transient failure keeps the token (R-2.15.2). | `TestFullDelta_RepeatedNextLinkIsCursorUnusable`, `TestFullDelta_RepeatedPageItemsIsCursorUnusable`, `TestFullDelta_EmptyPageWithNextLinkContinues`, `TestFullDelta_SavedTokenRejectedTwiceIsCursorUnusable`, `TestFullDelta_OneRejectionOfASavedTokenIsRetried`, `TestWatch_TransientErrorRetriesAndKeepsToken`, `TestWatch_SustainedServerErrorsOnTheCursorResetIt`, `TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated` |
-| Items delta reports without a type facet keep their synced kind or are re-read once and otherwise skipped; a re-read that fails for any reason but "not found" marks the window incomplete so it is replayed rather than the item skipped behind a saved cursor; bundles and their children are skipped; a negative size is unknown (R-2.4.16). | `TestFullDelta_FacetlessUpdateOfASyncedFolderKeepsItsType`, `TestFullDelta_FacetlessNewItemIsReadOnceOrSkipped`, `TestFullDelta_FacetlessNewItemReReadFailureReplaysWindow`, `TestFullDelta_FacetlessNewItemGoneOnReReadIsSkipped`, `TestFullDelta_BundleAndItsChildrenAreSkipped`, `TestFullDelta_NegativeSizeIsUnknown`, `TestToItem_BundleAndMissingTypeFacet` |
-| Child-before-parent windows resolve from the window itself without reads, and a window needing more ancestor reads than one budget completes on replay without re-reading (R-2.15.4). | `TestFullDelta_CrossPageChildBeforeParentResolvesWithoutFetch`, `TestFullDelta_ManyOrphansCompleteAcrossReplaysWithoutRefetching` |
+| An item delta reports without a type facet keeps the kind it is stored with; a new one has no known place, so the next look reads it; bundles, packages and the vault are left alone with all that is in them; a negative size is unknown (R-2.4.16). | `TestFullDelta_WhatAReportLeavesOut`, `TestFullDelta_WhereItemsAre`, `TestToItem_BundleAndMissingTypeFacet` |
+| Items may come in any order, and one in a folder nobody reported neither stops the window nor holds the cursor: the next look reads the folder (R-2.15.4), and both of two folders reported in each other (`askForLoops`). | `TestRecognize_FoldersListedInEachOther`, `TestFullDelta_WhereItemsAre`, `TestRunOnce_AFileInAFolderNobodyReported`, `TestStoreItems_APartWithAnUnknownFolderDecidesAsTheWholeDoes` |
 | Watch re-checks address an NFD-named entry by its spelling on disk on byte-exact filesystems: a delete event for a file that still exists is not a delete, an identity match is not a move while the synced file is still there, a full scan re-adds the watch of an NFD-named folder on its own spelling (R-2.13.2). | `TestWatchRechecks_FindTheNFDNamedLocalFile`, `TestRewatchUnwatchedDirectories_WatchesTheNFDNamedFolder` |
 | Local watch prefiltering keeps unknown-kind include-root and include-ancestor events observable until stat/type-aware observation can decide the exact item kind. | `TestContentFilter_ShouldObserveUnknownKindIncludesDirectoryCapablePaths` |
 | A watch observer that drops an input by decision reports the drop as one debug event through the sink the run hands it (`debugEvents`, the engine's own hook): wake signals waiting when a poll begins, which that poll covers (`remote_wakes_coalesced`, R-2.8.5). A test waits for the report, then asserts that nothing was emitted, instead of waiting out a window (system.md, Verification Policy). Watch mode drops nothing for a case collision: the replan's scan judges it (R-2.12.2). | `TestWatch_WakeSignalsCoalesce`, `TestLocalCollisions_ScanJudgesTheNamesOnDisk` |
@@ -139,19 +139,19 @@ Important properties:
   `TestWatch_EveryPollHandsOverTheTimeItBegan`,
   `TestWatch_ZeroEvents_NoTokenAdvance`,
   `TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile`)
-- a window that carried items does advance the cursor even when every item
-  converted to no event (for example deletes of items never synced here).
-  Treating that as an empty window kept the old token, so watch mode replayed
-  the same deletes on every poll indefinitely
-  (`TestWatch_OnlyUnrecoverableDeletes_AdvancesToken`)
+- a window that carried items does advance the cursor whatever they were, for
+  example deletes of items never synced here. Treating that as an empty window
+  would replay the same deletes on every poll
+  (`TestWatch_OnlyUnrecoverableDeletes_AdvancesToken`). Only items without an ID,
+  and the root folder itself, are no items
 - an incremental window that deletes a folder the store holds makes the
   full refresh due within 15 minutes (`CommitObservationWindow`,
   `FullRefreshAfterFolderDeleteDelay`; deferred so a burst of folder deletions
   shares one enumeration and refreshes stay that far apart). Delta reports a
   deleted folder alone (R-2.17.2), and that also hides an item moved into the
   folder in the same window: its row stayed at the old path as a ghost and its
-  synced local copy was never deleted. The full refresh's orphans are confirmed
-  by ID before anything is deleted. The echo of a folder this client deleted
+  synced local copy was never deleted. OneDrive is asked about what
+  the full refresh lacks before anything is deleted. The echo of a folder this client deleted
   is already gone from the store and costs nothing. A window that puts an item at
   the path another one is recorded at, and says nothing of that one, makes the
   full refresh due as soon. The store decides it, from the window it just applied
@@ -164,23 +164,18 @@ Important properties:
   `TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshForward`,
   `TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForward`,
   `TestRunOnce_VirtualTime_FolderDeletesSpaceFullRefreshes`)
-- a full refresh whose lookup of an orphan failed keeps the item (absence is
-  not proof) and brings the next full refresh forward: the delta position
-  saved with the refresh never reports that item again, so the next refresh,
-  not a day-later one, has to judge it. The delay starts at a minute, as the
-  lookup usually failed for a moment only, and doubles per consecutive
-  undecided refresh up to the daily cadence
-  (`observation_state.undecided_refresh_streak`), so a lookup that keeps
-  failing does not re-enumerate the drive every minute forever; a refresh
-  that decides every orphan resets it. A shared-folder mount's complete
-  folder delta does the same; a mount listed in full every pass needs nothing,
-  as the next listing judges the orphan again
-  (`TestFullRefresh_UndecidedOrphanPullsTheNextRescanForward`,
-  `TestFullRefresh_PermanentlyUndecidedOrphanBacksOff`,
-  `TestRunOnce_MountRootUndecidedOrphanPullsTheNextRescanForward`)
+- a listing of everything takes the place of the stored tree, in the
+  transaction that saves its position (`ExtentWhole`,
+  `TestCommitObservationWindow_AListingOfEverythingReplacesTheTree`). It decides
+  nothing about what it lacks: the next look asks OneDrive about each such item
+  that is remembered (`sync-engine.md`, "Absence Must Be Confirmed"). When
+  OneDrive does not answer, the item stays, and every later look asks again
+  without another listing
+  (`TestFullRefresh_AnItemNobodyCouldAskAboutIsAskedAboutInTheNextPass`,
+  `TestRunOnce_AMountRootItemNobodyCouldAskAboutIsAskedAboutInTheNextPass`)
 - HTTP 410 delta expiry is surfaced as `DeltaExpiredError`, which carries the
   resync flavor from the error's inner code; recovery is the engine's full
-  refresh with orphan detection, in watch mode too (`RemoteObserverInputs.DeltaExpiredRecovery`,
+  refresh, in watch mode too (`RemoteObserverInputs.DeltaExpiredRecovery`,
   `sync-engine.md` "An Expired Token Is A Full Refresh", R-2.15.3)
 - a cursor the client cannot continue takes the same recovery, through
   `NewCursorUnusableError` (R-2.15.2): `deltaLoopGuard` stops a window whose
@@ -209,24 +204,10 @@ Important properties:
   and watch mode's `cursorServerErrorTracker` gives up on a token that has
   failed with 5xx for `cursorServerErrorResetAfter` (6 h). Every other failure
   keeps the token and backs off
-- sparse delta items recover omitted name/parent data from the synced state when
-  possible, and missing parent IDs trigger one best-effort item-by-ID enrich
-  before synced-state fallback
-- deleted-item names may also be recovered from synced-state context, and a
-  deleted item the synced state does not hold is placed by the path its
-  `remote_state` row stores (`itemConverter.RemotePathByID`, wired by the
-  engine from `GetRemoteStateByID`; R-2.4.17). The watch's observer synced state
-  is loaded at start and does not learn items observed later, and an item
-  outside the configured scope is never recorded as synced, while `remote_state` holds
-  both. OneDrive Personal reported such an item's deletion to a watch resumed
-  after an hour as a tombstone with neither name nor parent; before, the row
-  stayed and a folder created under the same name became a shadowed remote
-  twin (2026-11-04). `TestFullDelta_PlacesNamelessUntrackedDeleteByItsRemoteStatePath`
-- deleted delta items that are absent from the synced state require a surviving item
-  name plus enough path or parent-chain context before observation may emit a
-  delete; missing-name untracked deletes are skipped even when the parent is
-  known, because the child path cannot be identified safely. Such a skip is
-  logged at DEBUG: there is nothing local to remove and no user action
+- what a report leaves out is as an earlier one had it, and a delete needs the
+  item's ID alone (R-2.4.17, R-6.7.29): the store keeps the item under its ID
+  ([sync-store.md](sync-store.md)). A delete of an item it does not hold changes
+  nothing (`TestFullDelta_WhereItemsAre`)
 - explicit remote read denial discovered during observation is emitted as an
   observation-owned finding (`remote_read_denied`, or `remote_root_not_found`
   when OneDrive answered the root's read with "not found") plus
@@ -260,6 +241,15 @@ Any batch with facts applies, a complete batch applies even when it contains no
 facts, and an empty incremental batch is a non-event. This lets a full parent
 enumeration with no shortcuts have OneDrive asked for the known ones while keeping
 ordinary zero-event delta polls from advancing observation progress.
+
+A full refresh that lacked a shortcut and could not ask about it brings the next
+full refresh forward, since no later change list tells of that shortcut again
+(`RecordUndecidedRefresh`). The delay starts at a minute and doubles for each such
+refresh in a row, up to the daily cadence
+(`observation_state.undecided_refresh_streak`), so a lookup that keeps failing does
+not have the drive listed every minute; a refresh that decides every shortcut
+resets it (`TestFullRefresh_AShortcutNobodyCouldAskAboutBringsTheNextOneForward`).
+Nothing else needs that: the look asks about every other item a listing lacks.
 
 Separately configured shared folders and managed shortcut child mounts use the
 mount-root path when their content root is below the backing drive root.
@@ -307,113 +297,49 @@ results do not create these read-denied findings.
 
 It owns:
 
-- the stored (NFC) form of each name (`namekey.Stored`, R-2.13.1)
+- the stored (NFC) form of each name (`namekey.Stored`, R-2.13.1), which a direct read of an item gives too (`syncexec.RemoteEntry`,
+  `TestRunOnce_ADecomposedNameIsOneNameHoweverItIsRead`)
 - drive/item identity handling
-- best-effort item-by-ID enrich for sparse delta items missing `ParentID`
-  or known shortcut target fields
-- path reconstruction from parent chains
-- move detection against the synced state
-- sync-only suppression of Graph package/OneNote items and of bundles
-  (albums), with their descendants (R-2.4.16)
-- kind without guessing (R-2.4.16): a non-deleted item with none of the file,
-  folder, root, package, bundle or remoteItem facets
-  (`graph.Item.TypeFacetMissing`) keeps its synced kind, and for a file its
-  synced content facts, since a facetless update carries no hashes; without
-  a synced row it gets one `GetItem` re-read through the sparse-item enrich and
-  is skipped if that still does not say, or if Graph answers not found (the
-  item is gone; its deletion arrives in a later window). A re-read that fails
-  for any other reason marks the observation incomplete
-  (`ErrRemoteObservationIncomplete`), so the window is replayed and the delta
-  cursor is not saved past an item that was never classified: the same rule
-  as a parentless item whose re-read fails (`sparseEnrichFailed` records the
-  error per item). Read as a file by default, a sparse update of a synced
-  folder planned a folder-to-file type change that deleted the local folder
-- a negative size is stored as unknown (`SizeUnknown`, a NULL
-  `remote_state.size`), never as a size
-- sync-only suppression of Personal Vault content
-- malformed sparse-item rejection, including names that cannot be one local
-  path segment (`.`, `..`, `/`, NUL, invalid UTF-8): the item and its
-  descendants are skipped with a warning, never folded into another path
-  (`TestFullDelta_RejectsUnmaterializableRemoteNames`). Names are otherwise
+- the folder an item is in, as the ID it was reported with: `""` for the synced
+  folder. Nothing becomes a path here, so it does not matter whether that
+  folder was ever reported, or comes later (R-2.15.4). `parentReference.path` is
+  read only to learn which ID the drive's root has, in a window that does not
+  report the root (`TestRunOnce_AWindowWithoutTheDrivesRoot`)
+- what the report leaves out: a missing name, parent or type facet is recorded
+  as missing (`ParentUnknown`, `TypeUnknown`), never guessed (R-2.4.16). Read as a file, a sparse
+  update of a synced folder would delete the local folder. A negative size is
+  unknown (`SizeUnknown`)
+- `LeftAlone`: why sync touches neither an item nor anything in it. It is the
+  Personal Vault (R-2.4.7), a package such as a OneNote notebook, a bundle such
+  as an album (R-2.4.16), a shortcut inside a shared folder, which no engine syncs (R-2.4.3), or an item whose name
+  cannot be one local path segment (`.`, `..`, `/`, NUL, invalid UTF-8;
+  R-2.11.9). Such a name is not recorded and gets a warning. Names are otherwise
   opaque: the Graph client never URL-decodes them
-- mount-root path materialization relative to the engine's configured root
+- the shortcuts in a whole drive, by the folder and name they are reported with, for
+  the shortcut topology alone: the record of a shared folder says where its
+  shortcut is, so the drive's stored tree has none
+  (`TestFullDelta_AShortcutIsToldToItsRecordAndNotToTheTree`,
+  `TestDirectReader_AShortcutItMeetsIsNotStored`). Inside a shared folder one is
+  stored as an item left alone (`TestConvertSharedFolder_AShortcutInItIsLeftAlone`)
 
-Observation emits current truth for the mount root only. It does not carry a
-separate per-event target-root field for later planning or execution.
+The store records the items ([sync-store.md](sync-store.md)), and the look asks
+what it cannot tell from them ([sync-decision.md](sync-decision.md)): an item in
+a folder nobody reported, or that no single report has told the name, folder and
+type of, is read by its ID, and then
+the folder. A folder that turns out to be in the vault or a package leaves the
+item alone; one that is gone takes the item with it; one that cannot be read
+is asked about again by the next look. None of that holds the cursor
+(`TestRunOnce_AFileInAFolderNobodyReported`).
 
-Sparse parent recovery is intentionally layered:
+A folder renamed on OneDrive is reported alone. It is one row, so whatever is in
+it is under the new name at once (R-2.4.20;
+`TestRunOnce_ANewFileBelowAFolderRenamedOnOneDriveLandsUnderItsNewName`,
+`TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive`).
 
-- first use the delta item directly when it already carries `ParentID`
-- otherwise try one best-effort `GetItem(driveID, itemID)` enrich before
-  materializing the path
-- if enrich still leaves the parent missing, use the synced ancestry of a
-  synced item or an exact Graph `parentReference.path`; a live item with
-  neither is skipped rather than placed at the drive root, and its window is
-  replayed only when the enrich read itself failed
-  (`TestFullDelta_ItemWithoutParentReferenceIsNotPlacedAtRoot`)
-- the parent-ID chain (window, then the synced state) places an item before
-  `parentReference.path` is consulted: IDs are the authority, and the
-  client used to decode that path, which turned a folder literally named
-  `a%20b` into `a b`
-  (`TestFullDelta_ParentIDChainWinsOverParentReferencePath`)
-- a synced parent the window does not carry stands where OneDrive last had
-  it: at the path its `remote_state` row stores (`itemConverter.storedFolderPath`),
-  below the nearest folder above it that is in the window, by that folder's
-  new place (`folderInWindowAbove`; R-2.4.20). OneDrive reports a renamed
-  folder and none of what it holds, and the synced state still has the old path
-  until the rename is carried out here, so a new file two levels below the
-  renamed folder, or one added after a rename seen but not yet done, was
-  stored under the old path: it never arrived and the sync never finished
-  (`TestRunOnce_ANewFileBelowAFolderRenamedOnOneDriveLandsUnderItsNewName`,
-  `TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive`).
-  No live probe has shown whether OneDrive always reports the folders above a
-  change too; nothing here depends on it
-- if the parent chain still leaves both the window and the synced state (an
-  incremental window carries a change inside a folder this client never put
-  in its synced state, such as a suppressed OneNote package or Personal Vault
-  folder, or a folder whose own download has not succeeded yet), read each
-  missing ancestor by ID with `GetItem` and register it as path context only
-  (never as an event), bounded per window by `maxAncestorFetchesPerWindow`.
-  The whole window is collected before anything is classified, so the budget
-  is spent only on ancestors no page of the window carries: resolved page by
-  page, a child that arrived pages before its folder spent a read on it, and
-  a large window exhausted the budget and replayed identically forever.
-  Ancestors read in a window that stays incomplete are carried to its replay
-  (`carriedAncestors`, forgotten once a window completes), so a window that
-  needs more reads than one budget completes after a few replays (R-2.15.4)
-  A fetched ancestor carries its vault and package flags, so a child inside
-  the Personal Vault or a OneNote package is still skipped exactly as if that
-  ancestor had been in the window (`TestWatch_OrphanUnderFetchedVaultStaysExcluded`,
-  `TestWatch_OrphanUnderFetchedPackageStaysExcluded`)
-- if Graph answers a missing ancestor as not found or forbidden, no replay can
-  ever place the item: skip it with one warning and let the window advance,
-  so a permanently orphaned item cannot hold the cursor forever
-  (`TestWatch_OrphanWithUnreachableParent_AdvancesToken`)
-- otherwise (a transient read failure, or the fetch bound reached) fail the
-  batch as `ErrRemoteObservationIncomplete` rather than fabricating a
-  root-level path, and retry it on the next poll
-  (`TestWatch_OrphanWithReadableParent_AdvancesToken`,
-  `TestFullDelta_OrphanParentReadTransientFailure_StaysIncomplete`)
-
-Observation does not fail merely because the best-effort enrich read returns an
-error. The enrich read exists only to reduce sparse-delta blind spots before
-path materialization; durable ancestry still lives in `synced`, not in a
-second remote-observation store field. Once materialization still fails after
-those sources are exhausted, the batch is incomplete and the cursor must not
-advance.
-
-Remote observation persists raw manageable `remote_state` rows. Product content
-filters are applied when the store reads a look,
-not by deleting raw remote mirror rows. Delta/watch handling may suppress
-replans for batches whose changes are entirely outside the filtered
-view, but cursor advancement remains tied to successfully committed raw
-observation progress. The converter and the orphan finders report each item as
-its stored row (`ObservedItem`) plus, for a move, the old path (`remoteItem`);
-a batch carries the rows and one `RemoteChange` (path, old path, kind) per
-reported item, an item without an ID included: it stores no row but still
-counts as a change, so the cursor advances over it
-(`TestRemoteObservation_RowsAndChangesForEveryItemKind`,
-`TestRemoteBatch_AChangeWithoutAnItemIDStillCountsForTheCursor`).
+Product content filters are applied when the store reads a look, not by deleting
+rows. The store says whether a window changed an item sync looks at
+(`ObservedWindow.Changed`), and a watch plans again only then
+(`TestCommitObservationWindow_SaysWhetherAnItemSyncLooksAtChanged`).
 
 Known managed shortcuts also use persisted protected-root target metadata
 as a same-binding fallback when Graph returns a sparse moved/renamed shortcut
@@ -973,10 +899,11 @@ file per scan would fill the log with a large tree's silence.
   are counted in the next safety scan's record, because an application can
   write to an excluded file many times a second
   (`TestWatchHandlers_LogWhatBecameOfEachEvent`).
-- **Change list** (`item_converter_log.go`). A record per item that differs
-  from what the last sync recorded, up to `windowItemLogLimit` in one window,
-  and a closing record with the counts, the parents read by ID and those left
-  unread (`TestFullDelta_LogsChangesAndCountsUnchangedItems`).
+- **Change list** (`item_converter_log.go`). A record per item left alone or
+  reported without all of its facts, and a closing record with the counts
+  (`TestFullDelta_LogsWhatTheChangeListHolds`). The store records each item a
+  window changed, with where it now is, up to `observedLogLimit`
+  (`TestCommitObservationWindow_LogsWhatChanged`).
 - **Socket.IO.** Records name the kind of packet and the event, never the
   content: the open and connect packets carry the session ID, and the endpoint
   URL is itself a credential

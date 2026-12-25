@@ -66,7 +66,7 @@ func TestSyncStore_Close_CheckpointsWAL(t *testing.T) {
 	require.NoError(t, err)
 
 	// Write some data to ensure WAL has content.
-	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "item1", Path: "test.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
+	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "item1", Name: "test.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
 
 	// Close should checkpoint and remove the WAL file.
 	require.NoError(t, mgr.Close(t.Context()))
@@ -89,8 +89,8 @@ func TestCheckpoint_DoesNotPruneRemoteMirrorRows(t *testing.T) {
 	ctx := t.Context()
 
 	// An older and a newer item both stay: housekeeping prunes neither.
-	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "old-item", Path: "old.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
-	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "new-item", Path: "new.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
+	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "old-item", Name: "old.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
+	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "new-item", Name: "new.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
 
 	require.NoError(t, mgr.Checkpoint(ctx))
 
@@ -153,7 +153,7 @@ func TestCheckpoint_PreservesRemoteMirrorRows(t *testing.T) {
 	mgr := newTestStore(t)
 	ctx := t.Context()
 
-	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "item1", Path: "old.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
+	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "item1", Name: "old.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
 
 	require.NoError(t, mgr.Checkpoint(ctx))
 
@@ -220,12 +220,12 @@ func seedDurableRecoveryTruth(
 		LocalHasIdentity: true,
 	}}))
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID: driveID, ItemID: "remote-parent", Path: "docs", ItemType: syncdomain.ItemTypeFolder,
+		DriveID: driveID, ItemID: "remote-parent", Name: "docs", ItemType: syncdomain.ItemTypeFolder,
 	}, {
 		DriveID:  driveID,
 		ItemID:   "remote-report",
 		ParentID: "remote-parent",
-		Path:     "docs/report.txt",
+		Name:     "report.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "remote-hash",
 		Size:     12,

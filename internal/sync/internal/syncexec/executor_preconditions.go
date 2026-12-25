@@ -116,7 +116,7 @@ func (w *StepWork) movedThere(item *graph.Item) bool {
 func (w *StepWork) differsThere(item *graph.Item) string {
 	live, known := liveFacts(item), &w.there().Facts
 	switch {
-	case liveType(item) != w.Step.Type:
+	case item.IsPackage || liveType(item) != w.Step.Type: // sync leaves a package alone
 		return "type"
 	case !item.DriveID.IsZero() && !w.DriveID.IsZero() && item.DriveID != w.DriveID:
 		return "drive"
@@ -161,65 +161,12 @@ func sitsAt(item *graph.Item, name, parentID string) bool {
 	return !differ(item.ParentID, parentID)
 }
 
-func (e *Executor) validateRemoteParentPrecondition(
-	ctx context.Context,
-	driveID driveid.ID,
-	parentID string,
-	work *StepWork,
-	op string,
-) error {
-	if parentID == "" {
-		return nil
-	}
-	if parentID == GraphRootID {
-		return nil
-	}
-	if e.parentChecks.folderRead(driveID, parentID) {
-		// Read live as a folder earlier in this plan; a create into it
-		// that answers 404 is reported as the same parent-gone fact.
-		return nil
-	}
-	item, err := e.items.GetItem(ctx, driveID, parentID)
-	if err != nil {
-		if errors.Is(err, graph.ErrNotFound) {
-			return &RemoteItemGoneError{Op: op, ItemID: parentID, Role: "parent"}
-		}
-		return fmt.Errorf("checking remote %s parent precondition for %s: %w", op, work.Path, err)
-	}
-	if !item.IsFolder && !item.IsRoot {
-		return stalePreconditionError("%s remote parent %s is not a folder", op, parentID)
-	}
-	e.parentChecks.markFolderRead(driveID, parentID)
-
-	return nil
-}
-
-// readyRemoteParent waits until the folder a create goes into is visible on
-// OneDrive and checks that it is still a folder there. The wait comes first,
-// so a parent just created is not taken for one that is gone; the check's
-// answer comes before the wait's, so a parent that is gone is reported as
-// that and not as a wait that ran out. The capability is the one a failure
-// speaks about.
-func (e *Executor) readyRemoteParent(
-	ctx context.Context,
-	driveID driveid.ID,
-	parentID string,
-	work *StepWork,
-	op string,
-) (syncdomain.PermissionCapability, error) {
-	waitErr := e.waitRemoteParentVisible(ctx, work)
-	if err := e.validateRemoteParentPrecondition(ctx, driveID, parentID, work, op); err != nil {
-		return syncdomain.PermissionCapabilityRemoteRead, err
-	}
-
-	return syncdomain.PermissionCapabilityUnknown, waitErr
-}
-
-// remoteCreateParentGone turns a create's own not-found answer into the
-// parent-gone fact the live parent read would have returned: the create
-// addresses the parent by ID, so a 404 that is not about an item the create
-// already made names that parent. Nil for every other error.
-func remoteCreateParentGone(err error, op, parentID string) error {
+// remoteParentGone turns the not-found answer of a create or a move into the
+// fact that the folder the item goes into is gone: the request addresses that
+// folder by ID, so a 404 that is not about an item the create already made names
+// it. A create in a folder sync has just made was sent again for as long as such
+// a folder can answer so (StepWork.creating). Nil for every other error.
+func remoteParentGone(err error, op, parentID string) error {
 	if err == nil || parentID == "" || !errors.Is(err, graph.ErrNotFound) {
 		return nil
 	}
@@ -232,7 +179,7 @@ func remoteCreateParentGone(err error, op, parentID string) error {
 }
 
 func liveType(item *graph.Item) syncdomain.ItemType {
-	if item.IsFolder || item.IsRoot {
+	if item.HoldsItems() {
 		return syncdomain.ItemTypeFolder
 	}
 

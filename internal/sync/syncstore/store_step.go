@@ -270,7 +270,9 @@ func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error 
 		parentID = folder.Sides[syncdecide.OneDrive].Facts.ID
 	}
 
-	return upsertRemoteTreeTx(ctx, tx, c.DriveID.String(), parentID, place.Name, c.Step.Type, &c.Result.Facts)
+	return upsertRemoteTreeTx(ctx, tx, c.DriveID.String(), &syncdecide.Entry{
+		Ref: c.Result.Facts.ID, Parent: parentID, Name: place.Name, Type: c.Step.Type, Facts: c.Result.Facts,
+	})
 }
 
 func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was string) (folderMove, error) {
@@ -347,10 +349,7 @@ func (s *SyncStore) SaveAnswers(
 			continue
 		}
 		placed = append(placed, e.Ref)
-		err = upsertRemoteTreeTx(ctx, tx, driveID.String(), e.Parent, e.Name, e.Type, &e.Facts)
-		if err == nil {
-			err = foundItemTx(ctx, tx, e.Ref)
-		}
+		err = upsertRemoteTreeTx(ctx, tx, driveID.String(), e)
 		if err != nil {
 			return false, err
 		}
@@ -369,6 +368,9 @@ func (s *SyncStore) SaveAnswers(
 		}
 		forgot = forgot || lost
 	}
+	if dropErr := dropFoundItemsTx(ctx, tx); dropErr != nil {
+		return false, dropErr
+	}
 	if _, err = s.reconcileTreeTwinIssuesTx(ctx, tx, placed, nil); err != nil {
 		return false, err
 	}
@@ -377,6 +379,19 @@ func (s *SyncStore) SaveAnswers(
 	}
 
 	return forgot, nil
+}
+
+// takeLostItemTx forgets that OneDrive had an item that is gone, when it is one
+// OneDrive lost.
+func takeLostItemTx(ctx context.Context, tx sqlTxRunner, itemID string) (lost bool, err error) {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM lost_items WHERE item_id = ?)`, itemID).Scan(&lost); err != nil {
+		return false, fmt.Errorf("syncstore: looking for a lost item: %w", err)
+	}
+	if !lost {
+		return false, nil
+	}
+
+	return true, forgetOnOneDriveTx(ctx, tx, itemID)
 }
 
 // ReadUnfinishedCreates returns the creates the store at dbPath records whose

@@ -386,7 +386,7 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	require.NoError(t, testEngineFlow(t, eng).commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "item-as",
-		Path:     "already-synced.txt",
+		Name:     "already-synced.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     contentHash,
 		Size:     5,

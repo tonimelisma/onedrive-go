@@ -84,8 +84,6 @@ func NewMountEngine(
 		return nil, errors.New("sync: drive ID is required")
 	}
 
-	pathConvergence := driveops.NewMountSession(session, mountCfg.RemoteRootItemID)
-
 	cfg := &engineInputs{
 		MountID:                  mountCfg.MountID,
 		DBPath:                   mountCfg.DBPath,
@@ -105,7 +103,6 @@ func NewMountEngine(
 		Items:                    session.Meta,
 		Downloads:                session.Transfer,
 		Uploads:                  session.Transfer,
-		PathConvergence:          pathConvergence,
 		FolderDelta:              session.Meta,
 		RecursiveLister:          session.Meta,
 		PermChecker:              session.Meta,

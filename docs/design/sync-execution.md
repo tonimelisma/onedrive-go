@@ -1,6 +1,6 @@
 # Sync Execution
 
-GOVERNS: internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_parent_checks.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/step.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
+GOVERNS: internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/step.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
 
 Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.10.30, R-6.7.37, R-2.12.8, R-2.12.9, R-2.12.10
 
@@ -61,7 +61,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | Through the engine, a child edited online after observation stops the folder delete and the edit comes back down; a folder back locally before its delete runs stays on both sides; and local absence still holds below a regular file and across a type change, so those remote deletes run. | `TestRunOnce_RemoteFolderDeleteRefusesAChildEditedOnlineAfterObservation`, `TestRunOnce_RemoteFolderDeleteRefusedWhenTheFolderIsBackLocally`, `TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange` |
 | A crash right after a local delete removed the file or right after OneDrive deleted an item, before either outcome commits, recovers: nothing is deleted twice, re-uploaded or downloaded again (crash points `delete.local_done` and `delete.remote_done`). | `TestCrashRecovery_DeleteBoundariesDeleteOnce`, `TestCrashRecovery_EveryCrashPointConverges` |
 | A crash after the file at a move's destination was deleted and before the move recovers: the next look finishes the move with no delete on OneDrive, no conflict copy and no upload (R-2.17.9). | `TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove` |
-| Executor live preconditions reject stale work at the side-effect boundary without mutating local or remote state. | `TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure`, `TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition`, `TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_CreateRemoteFolder_MissingParentPreflightReturnsStalePrecondition`, `TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition`, `TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition`, `TestExecutor_Download_MountRootAllowsGraphDriveRootPath`, `TestExecutor_LocalMove_MissingDestinationParentIsStale`, `TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending`, `TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition` |
+| Executor live preconditions reject stale work at the side-effect boundary without mutating local or remote state. | `TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure`, `TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition`, `TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_IntoAFolderThatIsGone`, `TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition`, `TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition`, `TestExecutor_Download_MountRootAllowsGraphDriveRootPath`, `TestExecutor_LocalMove_MissingDestinationParentIsStale`, `TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending`, `TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition` |
 | On a byte-exact filesystem every local operation addresses an existing entry by its spelling on disk: an NFD-named file uploads in one pass, a remote edit replaces it in place, a remote delete, rename or move removes or moves it, a conflict copy preserves it, an NFD-named folder receives remote additions inside itself and is deleted, a remote delete is superseded when the NFD-named file is back, and the permission probe reports the stored boundary (R-2.13.2). | `TestRunOnce_LocalNFDNamedFileUploadsInOnePass`, `TestRunOnce_RemoteEditReplacesTheNFDNamedLocalFile`, `TestRunOnce_RemoteDeleteRemovesTheNFDNamedLocalFile`, `TestRunOnce_RemoteMoveMovesTheNFDNamedLocalFile`, `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_NFDNamedLocalFolderReceivesAdditionsAndIsDeleted`, `TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded`, `TestPermHandler_HandleLocalPermission_ProbesTheNFDNamedFolder` |
 | Workers preserve executor failure capability on completions and record live-precondition superseded counters by local-vs-remote source. | `TestWorkerPool_SendResultCountsLivePreconditionSupersededByCapability`, `TestWorkerPool_SendResultDoesNotGuessLivePreconditionSourceWithoutCapability` |
 | A worker records what a step left on a context detached from the pool's cancellation and bounded by `OutcomeCommitTimeout`, so a shutdown landing between the transfer and its commit still records the finished work, and after the cancel it still hands the engine every completion its channel has room for, so the stopping run's drain records that result too; one it has no room for is dropped and said at Debug. | `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestWorkerPool_AStoppedPoolDeliversEveryCompletionItHasRoomFor`, `TestWorkerPool_ACompletionDroppedAfterTheStopIsLogged` |
@@ -458,35 +458,23 @@ planned inode number is not the planned source, R-2.17.1). Local moves also reje
 an unexpectedly occupied destination before their rename, which itself never
 replaces one (local move, above).
 
-For remote deletes, moves, downloads, overwrite uploads, and remote folder/file
-creates, the executor performs a live `GetItem` preflight for the planned
-source item or parent. Parent-based remote creates first wait for the
-already-planned parent path to become visible through the convergence boundary,
-then run the stale parent preflight so transient post-create Graph visibility
-lag is absorbed before stale proof is evaluated. If the visibility wait times
-out because the parent is actually gone, the stale parent preflight result takes
-precedence over the visibility timeout (`readyRemoteParent`, which both
-creates use). Both parent reads are made once per
-parent per plan (`remoteParentChecks`, cleared when the engine registers a
-plan): the first create into a folder waits for its path and reads the item,
-its siblings skip both, and a create into a parent gone since then is answered
-404 by Graph, which `remoteCreateParentGone` reports as the same parent-gone
-fact, so the engine forgets the item and replans as it would after the live
-read. The graph client sends a create again on that answer (`FreshParentPolicy`,
-about 32 s in all) only when sync changed the folder within
-`syncstore.ListingLag`, as making it does (`StepWork.IntoIsNew`); into any other
-folder the first 404 is the answer (`graph.WithParentNotNew`). Once a step has
-heard that a folder is gone, the plan's other steps into it end superseded
-without asking (`stepWork.goneThere`,
-`TestRunOnce_CreatesIntoAFolderThatIsGoneEndAtOnce`,
-`TestRunOnce_CreatesIntoAFolderJustMadeWaitForIt`). A folder's own post-create visibility probe primes the memo for its
-children. A file upload does not probe its own path afterwards: the upload's
-response carries the item, and sync reads no file by path. Each of those three
-reads would cost a request per new file, together half of an upload's traffic
-(`TestExecutor_Upload_SiblingCreatesReadTheirParentOncePerPlan`,
-`TestExecutor_Upload_CreateIntoAParentGoneMidPlanIsAParentGoneFact`,
-`TestExecutor_CreateRemoteFolder_IntoAParentGoneMidPlanIsAParentGoneFact`,
-`TestExecutor_Upload_DoesNotProbeItsOwnPathAfterTheUpload`). A live `itemNotFound` result, changed item identity,
+For remote deletes, moves, downloads and overwrite uploads the executor reads
+the planned item live (`GetItem`) first. Of the folder a create or a move goes
+into it reads nothing: the request addresses that folder by ID, and its own 404
+says that the folder is gone (`remoteParentGone`), which supersedes the step and
+has the next look ask about the folder
+(`TestExecutor_IntoAFolderThatIsGone`). OneDrive's children route can also
+answer 404 for a folder just made, even when the folder can be read by path or
+by ID, so the graph client sends a create again on exactly that answer
+(`FreshParentPolicy`, about 32 s in all) when sync changed the folder within
+`syncstore.ListingLag`, as making it does (`StepWork.IntoIsNew`); into any other folder the first
+404 is the answer (`graph.WithParentNotNew`). Once a step has heard that a folder
+is gone, the plan's other steps into it end superseded without asking
+(`stepWork.goneThere`, `TestRunOnce_CreatesIntoAFolderThatIsGoneEndAtOnce`,
+`TestRunOnce_CreatesIntoAFolderJustMadeWaitForIt`). After a
+folder create, a move or an upload nothing waits for the item's path to be
+readable: the answer carries the item, and sync addresses everything on OneDrive
+by ID. A live `itemNotFound` result, changed item identity,
 drive, item type, eTag, hash, size, name, or parent folder where Graph supplies
 that fact is a stale precondition and maps to `ErrActionPreconditionChanged`.
 Folder eTags are the exception: OneDrive changes a folder's eTag whenever
@@ -867,9 +855,7 @@ mount context:
 - `ExecutorConfig.remoteRootItemID`
 - `Action.DriveID`
 
-Path convergence checks after successful remote mutation are resolved relative
-to that mounted subtree, not via per-action target-root overrides. Scope
-classification likewise uses the action completion's authoritative `DriveID`.
+Scope classification uses the action completion's authoritative `DriveID`.
 
 Direct shared-item CLI flows still keep explicit target-scoped behavior above
 sync through `driveops.SharedTargetClients(...)` and root-aware

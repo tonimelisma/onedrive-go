@@ -532,7 +532,7 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 	require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "blocked-item",
-		Path:     "blocked.txt",
+		Name:     "blocked.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "blocked-hash",
 		Size:     42,
@@ -702,14 +702,11 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-
 	ready := setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	rt.runFullRemoteRefreshAsync(ctx, bl)
+	rt.runFullRemoteRefreshAsync(ctx)
 	waitForRefreshDone(t, t.Context(), eng)
 
 	select {

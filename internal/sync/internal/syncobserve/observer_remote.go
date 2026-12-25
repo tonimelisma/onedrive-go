@@ -51,7 +51,7 @@ type watchStepResult struct {
 // state itself; it blocks until the watch loop applies the batch.
 type remoteWatchBatchHandler func(
 	ctx context.Context,
-	events []syncdomain.RemoteItem,
+	events []syncdomain.ObservedItem,
 	newToken string,
 	topology syncshortcut.ShortcutTopologyBatch,
 ) (RemoteObservationBatch, error)
@@ -61,13 +61,11 @@ type DeltaFetcher interface {
 	Delta(ctx context.Context, driveID driveid.ID, token string) (*graph.DeltaPage, error)
 }
 
-// RemoteObserver transforms Graph API delta responses into []RemoteItem.
-// It handles pagination, path materialization, change classification, and
-// normalization (NFC, driveID zero-padding). Delegates item conversion to
-// its itemConverter.
+// RemoteObserver reads OneDrive's change list and hands on what it says of
+// each item, as the store records it (itemConverter). It handles pagination,
+// expired positions and the watch's polling.
 type RemoteObserver struct {
 	fetcher             DeltaFetcher
-	Converter           *itemConverter
 	logger              *slog.Logger
 	driveID             driveid.ID
 	shortcutNamespaceID string
@@ -112,9 +110,6 @@ type observerCounters struct {
 // before any goroutine reads it.
 type RemoteObserverInputs struct {
 	Fetcher DeltaFetcher
-	// Synced state must be loaded (from SyncStore.Load); it is read-only during
-	// observation.
-	Synced syncdomain.SyncedState
 	// DriveID must be normalized.
 	DriveID driveid.ID
 	Logger  *slog.Logger
@@ -124,12 +119,6 @@ type RemoteObserverInputs struct {
 	// the run compares with what it did itself: it is the clock the run dates
 	// that by. Nil is Clock.
 	Now func() time.Time
-	// Items resolves an item the window did not carry (a parent folder);
-	// nil leaves such an item unresolved.
-	Items ItemReader
-	// RemotePathLookup places a deleted item the synced state does not hold by
-	// the path its remote_state row stores (R-2.4.17); nil skips it.
-	RemotePathLookup func(itemID string) (string, bool)
 	// ShortcutNamespaceID and ProtectedRoots are the shortcut topology the
 	// observer reports bindings against.
 	ShortcutNamespaceID string
@@ -150,24 +139,19 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 	if clock == nil {
 		clock = syncdomain.RealClock{}
 	}
-	roots := protectedRootsOrNone(in.ProtectedRoots)
-	obs := &RemoteObserver{
+
+	return &RemoteObserver{
 		fetcher:             in.Fetcher,
 		logger:              in.Logger,
 		driveID:             in.DriveID,
 		shortcutNamespaceID: in.ShortcutNamespaceID,
-		protectedRoots:      roots,
+		protectedRoots:      protectedRootsOrNone(in.ProtectedRoots),
 		clock:               clock,
 		now:                 in.Now,
 		recoverExpiredDelta: in.DeltaExpiredRecovery,
 		debugEvents:         in.DebugEvents,
 		turn:                in.Turn,
 	}
-	obs.Converter = NewPrimaryConverter(in.Synced, in.DriveID, in.Logger, in.Items)
-	obs.Converter.RemotePathByID = in.RemotePathLookup
-	obs.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(roots())
-
-	return obs
 }
 
 // pollDate is the time now by the clock that dates the polls.
@@ -182,26 +166,9 @@ func (o *RemoteObserver) pollDate() time.Time {
 func (o *RemoteObserver) FullDeltaWithShortcutTopology(
 	ctx context.Context,
 	savedToken string,
-) ([]syncdomain.RemoteItem, string, syncshortcut.ShortcutTopologyBatch, error) {
-	events, token, topology, _, err := o.fullDelta(ctx, savedToken, nil)
+) ([]syncdomain.ObservedItem, string, syncshortcut.ShortcutTopologyBatch, error) {
+	events, token, topology, _, err := o.fullDelta(ctx, savedToken)
 	return events, token, topology, err
-}
-
-// FullEnumerationWithShortcutTopology enumerates the whole drive and also
-// returns the ID of every live item the enumeration returned, whether or not
-// it converted into an event. Absence from a complete enumeration is the
-// evidence a full refresh deletes on, so it must be absence from what Graph
-// returned, not from what the converter kept: an item it skipped (an orphan
-// whose parent it could not fetch, for one) was still there.
-func (o *RemoteObserver) FullEnumerationWithShortcutTopology(
-	ctx context.Context,
-) ([]syncdomain.RemoteItem, string, syncshortcut.ShortcutTopologyBatch, map[string]struct{}, error) {
-	enumerated := make(map[string]struct{})
-	events, token, topology, _, err := o.fullDelta(ctx, "", enumerated)
-	if err != nil {
-		return nil, "", syncshortcut.ShortcutTopologyBatch{}, nil, err
-	}
-	return events, token, topology, enumerated, nil
 }
 
 // fullDelta enumerates delta pages and also reports how many non-root items
@@ -211,14 +178,15 @@ func (o *RemoteObserver) FullEnumerationWithShortcutTopology(
 func (o *RemoteObserver) fullDelta(
 	ctx context.Context,
 	savedToken string,
-	enumerated map[string]struct{},
-) ([]syncdomain.RemoteItem, string, syncshortcut.ShortcutTopologyBatch, int, error) {
+) ([]syncdomain.ObservedItem, string, syncshortcut.ShortcutTopologyBatch, int, error) {
 	o.logger.Debug("remote observer starting delta enumeration",
 		slog.String("drive_id", o.driveID.String()),
 		slog.Bool("has_token", savedToken != ""),
 	)
 
-	var events []syncdomain.RemoteItem
+	converter := itemConverter{
+		driveID: o.driveID, logger: o.logger, wholeDrive: true, bindings: syncshortcut.ProtectedRootByBinding(o.protectedRoots()),
+	}
 	windowItems := 0
 	topology := syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: o.shortcutNamespaceID,
@@ -227,27 +195,13 @@ func (o *RemoteObserver) fullDelta(
 	if savedToken == "" {
 		topology.Kind = syncshortcut.ShortcutTopologyObservationComplete
 	}
-	inflight := make(map[string]inflightParent)
 	token := savedToken
 	start := o.clock.Now()
 	lastProgressLog := start
-	if o.Converter != nil {
-		o.Converter.resetIncompleteObservation()
-		o.Converter.ShortcutTopology = &topology
-		o.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(o.protectedRoots())
-		defer func() {
-			o.Converter.ShortcutTopology = nil
-		}()
-	}
 
 	loop := newDeltaLoopGuard()
-	// The whole window is collected before anything is classified: a child
-	// can arrive pages before its parent, and resolving it page by page spent
-	// the window's GetItem budget on ancestors the window itself carried
-	// (R-2.15.4).
-	var window []graph.Item
 	for page := range maxDeltaPaginationGuard {
-		fetched, err := o.fetchPageRetryingRejection(ctx, token, page, inflight, enumerated)
+		fetched, err := o.fetchPageRetryingRejection(ctx, token, page)
 		if err != nil {
 			o.stats.errors.Add(1)
 
@@ -260,7 +214,7 @@ func (o *RemoteObserver) fullDelta(
 			loop.asked(fetched.askedKey(token))
 		}
 
-		window = append(window, pageRaw...)
+		converter.add(pageRaw)
 		windowItems += pageItems
 		o.logger.Debug("fetched a page of the change list",
 			slog.Int("page", page), slog.Int("items", pageItems), slog.Bool("last", done))
@@ -271,21 +225,16 @@ func (o *RemoteObserver) fullDelta(
 		if !done && o.clock.Now().Sub(lastProgressLog) >= 30*time.Second {
 			o.logger.Info("remote observer delta enumeration in progress",
 				slog.Int("pages_fetched", page+1),
-				slog.Int("items_so_far", len(window)),
+				slog.Int("items_so_far", windowItems),
 			)
 
 			lastProgressLog = o.clock.Now()
 		}
 
 		if done {
-			events = o.classifyWindow(ctx, window, inflight)
-			if o.Converter.observationIncomplete() {
-				o.stats.errors.Add(1)
-				o.Converter.logWindow("change list left incomplete, it will be read again", windowItems)
-
-				return nil, "", syncshortcut.ShortcutTopologyBatch{}, 0, syncdomain.ErrRemoteObservationIncomplete
-			}
-			o.Converter.forgetCarriedAncestors()
+			events := converter.finish()
+			converter.addShortcuts(&topology)
+			converter.logWindow("sorted the items of the change list", windowItems)
 			o.finishWindow(ctx, page+1, len(events), windowItems, start)
 
 			return events, newToken, topology, windowItems, nil
@@ -307,7 +256,6 @@ func (o *RemoteObserver) fullDelta(
 
 // finishWindow counts and logs a change-list window read to its end.
 func (o *RemoteObserver) finishWindow(ctx context.Context, pages, events, windowItems int, start time.Time) {
-	o.Converter.logWindow("sorted the items of the change list", windowItems)
 	o.stats.pollsCompleted.Add(1)
 
 	// Info only when the poll found changes: an empty watch poll
@@ -330,7 +278,7 @@ func (o *RemoteObserver) finishWindow(ctx context.Context, pages, events, window
 // without mutating RemoteObserver after construction. On transient errors, it
 // applies exponential backoff (starting at 5s, capped at the poll interval).
 // On ErrDeltaExpired (410), it runs the engine's full refresh through the
-// recovery of RemoteObserverInputs.DeltaExpiredRecovery (orphan detection included) and
+// recovery of RemoteObserverInputs.DeltaExpiredRecovery and
 // continues from its token; without one it resets the token and re-enumerates.
 // The delta token is tracked internally — use CurrentDeltaToken() to read the
 // latest value.
@@ -389,7 +337,7 @@ func (o *RemoteObserver) Watch(
 		// this time can be in what the poll sees, and the watch loop judges
 		// create intents by it (RemoteObservationBatch.PollStartedAt).
 		pollStartedAt := o.pollDate()
-		polledItems, newToken, topology, windowItems, err := o.fullDelta(ctx, token, nil)
+		polledItems, newToken, topology, windowItems, err := o.fullDelta(ctx, token)
 		if stuck.observe(o.clock.Now(), token, err) {
 			o.logger.Warn("OneDrive has failed every check of the saved change-list position for hours; rescanning the whole drive",
 				slog.Duration("failing_for", cursorServerErrorResetAfter),
@@ -436,7 +384,7 @@ func (o *RemoteObserver) handleWatchBatch(
 	ctx context.Context,
 	batches chan<- RemoteObservationBatch,
 	pollStartedAt time.Time,
-	polledItems []syncdomain.RemoteItem,
+	polledItems []syncdomain.ObservedItem,
 	windowItems int,
 	newToken string,
 	topology *syncshortcut.ShortcutTopologyBatch,
@@ -784,17 +732,16 @@ func (o *RemoteObserver) setDeltaToken(token string) {
 // is unusable (R-2.15.2): retrying it every poll never succeeds, so it takes
 // the expired-token recovery instead.
 func (o *RemoteObserver) fetchPageRetryingRejection(
-	ctx context.Context, token string, page int, inflight map[string]inflightParent,
-	enumerated map[string]struct{},
+	ctx context.Context, token string, page int,
 ) (windowPage, error) {
-	fetched, err := o.fetchPage(ctx, token, page, inflight, enumerated)
+	fetched, err := o.fetchPage(ctx, token, page)
 	if err == nil || token == "" || !isCursorRejection(err) {
 		return fetched, err
 	}
 
 	o.logger.Debug("OneDrive refused the change-list token; retrying it once",
 		slog.Int("page", page), slog.Any("error", err))
-	fetched, err = o.fetchPage(ctx, token, page, inflight, enumerated)
+	fetched, err = o.fetchPage(ctx, token, page)
 	if err == nil || !isCursorRejection(err) {
 		return fetched, err
 	}
@@ -910,18 +857,11 @@ func (g *deltaLoopGuard) next(nextKey string, pageItems []graph.Item) *syncdomai
 	return nil
 }
 
-// fetchPage fetches a single delta page and registers its items in inflight.
-// Returns done=true with the DeltaLink when the final page is reached, or
-// done=false with NextLink for continued pagination. Classification waits for
-// the whole window (classifyWindow).
-//
-// Registering every item before any is classified matters because the
-// Graph API does not guarantee parent-before-child ordering, within a page or
-// across pages: vault and package descendants are recognized, and paths
-// materialized, only once their ancestors are known.
+// fetchPage fetches a single delta page. Returns done=true with the DeltaLink
+// when the final page is reached, or done=false with NextLink for continued
+// pagination.
 func (o *RemoteObserver) fetchPage(
-	ctx context.Context, token string, page int, inflight map[string]inflightParent,
-	enumerated map[string]struct{},
+	ctx context.Context, token string, page int,
 ) (windowPage, error) {
 	dp, err := o.fetchDeltaPageWithRetry(ctx, token, page)
 	if err != nil {
@@ -939,15 +879,9 @@ func (o *RemoteObserver) fetchPage(
 
 	items := 0
 
-	o.Converter.enrichSparseParentRefs(ctx, dp.Items)
-
 	for i := range dp.Items {
-		o.Converter.registerInflight(&dp.Items[i], inflight)
 		if !dp.Items[i].IsRoot {
 			items++
-		}
-		if enumerated != nil && !dp.Items[i].IsDeleted && dp.Items[i].ID != "" {
-			enumerated[dp.Items[i].ID] = struct{}{}
 		}
 	}
 
@@ -960,24 +894,6 @@ func (o *RemoteObserver) fetchPage(
 	}
 
 	return windowPage{raw: dp.Items, items: items, next: dp.NextLink, path: dp.Path, nextPath: dp.NextPath}, nil
-}
-
-// classifyWindow resolves the ancestors the whole window still lacks, then
-// classifies every item. The GetItem budget is spent only on items no page of
-// the window and no synced row can place (R-2.15.4).
-func (o *RemoteObserver) classifyWindow(
-	ctx context.Context, window []graph.Item, inflight map[string]inflightParent,
-) []syncdomain.RemoteItem {
-	o.Converter.resolveMissingAncestors(ctx, window, inflight)
-
-	var events []syncdomain.RemoteItem
-	for i := range window {
-		if ev := o.Converter.ClassifyItem(&window[i], inflight); ev != nil {
-			events = append(events, *ev)
-		}
-	}
-
-	return events
 }
 
 // PollOutageLog reports a polling loop's failures once per outage instead of
@@ -1023,7 +939,7 @@ func classifyItemType(item *graph.Item) syncdomain.ItemType {
 	switch {
 	case item.IsRoot:
 		return syncdomain.ItemTypeRoot
-	case item.IsFolder:
+	case item.HoldsItems():
 		return syncdomain.ItemTypeFolder
 	default:
 		return syncdomain.ItemTypeFile

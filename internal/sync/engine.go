@@ -262,7 +262,6 @@ func newEngineExecutorConfig(
 		Logger:           cfg.Logger,
 		ContentFilter:    cfg.ContentFilter,
 		SyncRootIdentity: rootIdentity,
-		PathConvergence:  cfg.PathConvergence,
 		Now:              engine.nowFunc,
 		Progress:         engine.emitTransferProgress,
 		IsSharedFolder:   engine.protectedRoots.holdsDirectory,

@@ -296,20 +296,19 @@ func (flow *engineFlow) commitPendingRemoteObservation(
 		); err != nil {
 			return false, fmt.Errorf("sync: marking full remote refresh: %w", err)
 		}
-		// An orphan the refresh could not confirm needs another full
-		// enumeration (the saved delta position never reports it again),
-		// sooner than the normal cadence but backing off while it stays
-		// undecided.
-		deadlineChanged, err := flow.deps.store.RecordFullRefreshOrphans(
-			ctx, flow.cfg.driveID, flow.deps.now(), observation.OrphansUndecided,
+		// A shortcut the refresh could not ask about needs another full listing
+		// (the saved position never tells of it again), sooner than the normal
+		// cadence but backing off while it stays undecided.
+		deadlineChanged, err := flow.deps.store.RecordUndecidedRefresh(
+			ctx, flow.cfg.driveID, flow.deps.now(), observation.ShortcutsUndecided,
 		)
 		if err != nil {
-			return false, fmt.Errorf("sync: recording undecided orphans: %w", err)
+			return false, fmt.Errorf("sync: recording an undecided full check: %w", err)
 		}
 		flow.deps.logger.Debug("recorded a full OneDrive check",
 			slog.String("run_id", flow.runID),
 			slog.String("observation_mode", string(observation.ObservationMode)),
-			slog.Bool("orphans_undecided", observation.OrphansUndecided),
+			slog.Bool("shortcuts_undecided", observation.ShortcutsUndecided),
 			slog.Bool("deadline_changed", deadlineChanged),
 		)
 		if !observation.FullRefreshDueSoon {
@@ -351,104 +350,37 @@ func (flow *engineFlow) commitPendingRemoteObservation(
 	return false, nil
 }
 
-// fullRemoteObservation is what a full enumeration with orphan detection
-// observed.
+// fullRemoteObservation is what a full enumeration observed.
 type fullRemoteObservation struct {
-	items    []syncdomain.RemoteItem
+	items    []syncdomain.ObservedItem
 	token    string
 	topology syncshortcut.ShortcutTopologyBatch
-	// unanswered are the items missing from the enumeration whose lookup
-	// failed. They are kept, not deleted, but the delta position saved with this
-	// enumeration will never report them again: only another full enumeration
-	// can, so the next one is due soon rather than in a day.
-	unanswered *syncdomain.Unanswered
 }
 
-// observeRemoteFullWithShortcutTopology is the one full-enumeration path with
-// orphan detection: the periodic and requested full refreshes and every
-// expired-delta recovery use it (R-2.15.3). kind says what a confirmed orphan
-// means. A refresh this client chose is ResyncKindApplyDifferences: an item
-// OneDrive no longer has was deleted. A resync that asked for local items to
-// be uploaded again, or did not say, turns orphans into re-uploads instead.
-func (flow *observation) observeRemoteFullWithShortcutTopology(
-	ctx context.Context,
-	bl syncdomain.SyncedState,
-	kind syncdomain.ResyncKind,
-) (fullRemoteObservation, error) {
+// observeRemoteFullWithShortcutTopology lists the whole drive: for the
+// periodic and requested full refreshes and for every recovery of a position
+// OneDrive no longer continues (R-2.15.3).
+func (flow *observation) observeRemoteFullWithShortcutTopology(ctx context.Context) (fullRemoteObservation, error) {
 	start := flow.deps.now()
-	flow.deps.logger.Debug("full OneDrive rescan starting",
-		slog.String("drive_id", flow.cfg.driveID.String()),
-		slog.Bool("missing_items_are_deletes", kind.OrphansAreDeletes()),
-	)
+	flow.deps.logger.Debug("full OneDrive rescan starting", slog.String("drive_id", flow.cfg.driveID.String()))
 	if err := flow.roots.refresh(ctx); err != nil {
 		return fullRemoteObservation{}, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
 	}
-	obs := flow.remote.observer(ctx, &syncobserve.RemoteObserverInputs{
-		Synced:              bl,
+	obs := flow.remote.observer(&syncobserve.RemoteObserverInputs{
 		Logger:              flow.deps.logger,
 		ShortcutNamespaceID: flow.cfg.shortcutNamespaceID,
 		ProtectedRoots:      flow.roots.current,
 	})
 
-	// Full enumeration: empty token returns ALL items as create/modify
-	// events, plus the raw ID of every live item Graph returned. The seen set
-	// is the raw IDs: an item the converter dropped was still enumerated, and
-	// building seen from events synthesized a delete for it.
-	events, token, topology, seen, err := obs.FullEnumerationWithShortcutTopology(ctx)
+	// No token: OneDrive lists every item of the drive.
+	events, token, topology, err := obs.FullDeltaWithShortcutTopology(ctx, "")
 	if err != nil {
 		return fullRemoteObservation{}, fmt.Errorf("sync: full remote refresh delta: %w", err)
 	}
-	for i := range events {
-		if !events[i].IsDeleted && events[i].ItemID != "" {
-			seen[events[i].ItemID] = struct{}{}
-		}
-	}
-
-	// Detect orphans: synced entries whose ItemID is not in the seen set.
-	orphans := syncstore.FindSyncedOrphans(bl, seen, flow.cfg.driveID)
-
-	// remote_state can also hold items that were never synced (one whose name
-	// the local filesystem cannot store is never downloaded). A missed delete
-	// left such a row behind forever, keeping status at "Syncing" with a
-	// phantom remote change, and the synced-state scan above never sees it.
-	remoteRows, err := flow.deps.store.ListRemoteState(ctx)
-	if err != nil {
-		return fullRemoteObservation{}, fmt.Errorf("sync: listing remote state for full refresh: %w", err)
-	}
-	orphans = append(orphans, syncstore.FindRemoteStateOrphans(remoteRows, seen, orphans, flow.cfg.driveID)...)
-
-	// A complete enumeration that omits an item is not proof it is gone
-	// (Graph omits items transiently); only a live 404 or deleted facet is.
-	orphans, unanswered := flow.remote.confirmEnumerationOrphans(ctx, orphans, nil)
-	if !kind.OrphansAreDeletes() {
-		markOrphansForReupload(orphans)
-	}
-	if len(orphans) > 0 {
-		events = append(events, orphans...)
-	}
-
-	summary := fmt.Sprintf("Full OneDrive rescan complete: %d synced items no longer exist online", len(orphans))
-	if !kind.OrphansAreDeletes() && len(orphans) > 0 {
-		summary = fmt.Sprintf("Full OneDrive rescan complete: %d items OneDrive no longer has will be uploaded again", len(orphans))
-	}
-	flow.deps.logger.Info(summary,
+	flow.deps.logger.Info(fmt.Sprintf("Full OneDrive rescan complete: %d items", len(events)),
 		slog.Int("total_events", len(events)),
-		slog.Int("orphans", len(orphans)),
-		slog.Bool("orphans_undecided", len(unanswered) > 0),
 		slog.Duration("duration", flow.deps.since(start)),
 	)
 
-	return fullRemoteObservation{
-		items: events, token: token, topology: topology,
-		unanswered: &syncdomain.Unanswered{IDs: unanswered, Lost: !kind.OrphansAreDeletes()},
-	}, nil
-}
-
-// markOrphansForReupload turns confirmed orphans into re-uploads: their
-// remote rows go, and so does their synced agreement, so a surviving local
-// copy plans as an upload rather than a local delete (R-2.15.3).
-func markOrphansForReupload(orphans []syncdomain.RemoteItem) {
-	for i := range orphans {
-		orphans[i].ReuploadLocal = true
-	}
+	return fullRemoteObservation{items: events, token: token, topology: topology}, nil
 }

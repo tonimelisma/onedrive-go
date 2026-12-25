@@ -90,6 +90,14 @@ func engineKeptSeeds() []keptSeeds {
 				810709, 810787, 810867, 810974, 811180, 811713, 812119, 812207,
 			},
 		},
+		{
+			// What the look had seen at a deleted file's path here was taken
+			// on every pass for the deleted file back again, and the delete on
+			// OneDrive never ran.
+			why:   "a delete on OneDrive refused for what stands at its path here",
+			opts:  crashes,
+			seeds: []uint64{9000396},
+		},
 	}
 }
 

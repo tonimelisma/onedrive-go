@@ -41,18 +41,18 @@ type Left struct {
 // side that is not as decided has one step, which either can run or waits for
 // one other item and side. Work has one owner; it does no locking.
 type Work struct {
-	*Seen
+	Seen
 
 	mode syncdomain.SyncMode
 	// at are the items by where they stand, in the folders what is in one.
-	at [sides]map[slot]*row
+	at [sides]map[slot]Key
 	in [sides]map[Key]map[Key]bool
 	// deletes says that an item goes, which looks at who has its name and its
 	// content. Without one a file is forgotten once both sides are as decided:
 	// a first sync has one for every file of the drive.
 	deletes bool
 	// unwritten are the living files by content that a side has yet to get.
-	unwritten [sides]map[string][]*row
+	unwritten [sides]map[string][]Key
 	open      map[ItemSide]state
 	waiters   map[ItemSide][]ItemSide
 	// ready are the steps that could run when they were last looked at.
@@ -71,13 +71,14 @@ type state struct {
 	forName bool
 }
 
-// OpenWork starts carrying out a decision. mode names the side a one-way run
-// does not change.
+// OpenWork starts carrying out a decision, which it does not change. mode names
+// the side a one-way run does not change.
 func OpenWork(d *Decision, mode syncdomain.SyncMode) *Work {
 	w := &Work{
-		Seen: d.seen, mode: mode, open: make(map[ItemSide]state, len(d.seen.rows)), waiters: map[ItemSide][]ItemSide{},
+		Seen: *d.seen, mode: mode, open: make(map[ItemSide]state, len(d.seen.rows)), waiters: map[ItemSide][]ItemSide{},
 		refused: map[ItemSide]StepKind{}, busy: map[slot]ItemSide{},
 	}
+	w.by = maps.Clone(w.by)
 	w.index()
 	for _, x := range w.rows {
 		w.weigh(ItemSide{Item: x.Key, Side: Here})
@@ -113,11 +114,11 @@ func (x *row) isPlaced(side Side) bool {
 func (w *Work) index() {
 	w.deletes = slices.ContainsFunc(w.rows, func(x *row) bool { return !x.lives })
 	for side := range Side(sides) {
-		w.at[side], w.in[side], w.unwritten[side] = make(map[slot]*row, len(w.rows)), map[Key]map[Key]bool{}, map[string][]*row{}
+		w.at[side], w.in[side], w.unwritten[side] = make(map[slot]Key, len(w.rows)), map[Key]map[Key]bool{}, map[string][]Key{}
 		for _, x := range w.rows {
 			w.stand(x, side)
 			if source := &x.Sides[side.Other()].Facts; w.deletes && x.lives && x.isFile() && source.Hash != "" && !x.isWritten(side) {
-				w.unwritten[side][source.Hash] = append(w.unwritten[side][source.Hash], x)
+				w.unwritten[side][source.Hash] = append(w.unwritten[side][source.Hash], x.Key)
 			}
 		}
 	}
@@ -132,7 +133,7 @@ func (w *Work) stand(x *row, side Side) {
 		return
 	}
 	for _, place := range x.standsAt(side) {
-		w.at[side][slotOf(place)] = x
+		w.at[side][slotOf(place)] = x.Key
 		if w.in[side][place.Parent] == nil {
 			w.in[side][place.Parent] = map[Key]bool{}
 		}
@@ -142,7 +143,7 @@ func (w *Work) stand(x *row, side Side) {
 
 func (w *Work) leave(x *row, side Side) {
 	for _, place := range x.standsAt(side) {
-		if w.at[side][slotOf(place)] == x {
+		if w.at[side][slotOf(place)] == x.Key {
 			delete(w.at[side], slotOf(place))
 		}
 		delete(w.in[side][place.Parent], x.Key)
@@ -219,8 +220,10 @@ func (w *Work) Done(step *Step, result *Result) {
 	}
 	if result != nil {
 		w.leave(x, at.Side)
-		x.Item = x.After(step, result)
-		w.stand(x, at.Side)
+		after := *x
+		after.Item = x.After(step, result)
+		w.by[x.Key] = &after
+		w.stand(&after, at.Side)
 	}
 	freed := w.waiters[at]
 	delete(w.waiters, at)
@@ -259,7 +262,7 @@ func (w *Work) StandsHere(path string) (*Item, string) {
 	parent, end := Root, 0
 	for name := range strings.SplitSeq(path, "/") {
 		end += len(name)
-		x := w.at[Here][slotOf(Place{Parent: parent, Name: name})]
+		x := w.by[w.at[Here][slotOf(Place{Parent: parent, Name: name})]]
 		if x == nil {
 			return nil, ""
 		}
@@ -326,7 +329,7 @@ func (w *Work) next(x *row, side Side) state {
 		// A one-way run cannot give what was made here another name than one that
 		// OneDrive takes for the same: the user has to rename one of the two.
 		on := x.Sides[side].On()
-		if other := w.at[OneDrive][slotOf(on)]; x.Agreed == nil && other != nil && other.Sides[OneDrive].On().Name != on.Name {
+		if other := w.by[w.at[OneDrive][slotOf(on)]]; x.Agreed == nil && other != nil && other.Sides[OneDrive].On().Name != on.Name {
 			return state{reason: NameTaken, on: ItemSide{Item: other.Key, Side: OneDrive}}
 		}
 
@@ -351,8 +354,8 @@ func (w *Work) nextDelete(x *row, side Side) state {
 	if w.littered[side][x.Key] {
 		return state{reason: HoldsOthers}
 	}
-	for _, other := range w.unwritten[side][x.Sides[side].Facts.Hash] { // never of a folder or an unknown content
-		if !other.isWritten(side) {
+	for _, key := range w.unwritten[side][x.Sides[side].Facts.Hash] { // never of a folder or an unknown content
+		if other := w.by[key]; !other.isWritten(side) {
 			return waitFor(other, side)
 		}
 	}
@@ -372,8 +375,8 @@ func (w *Work) nextPlace(x *row, side Side) state {
 		return waitFor(between, side)
 	}
 	at := slotOf(x.want.Place)
-	if occupant := w.at[side][at]; occupant != nil && occupant != x {
-		return state{reason: Waits, on: ItemSide{Item: occupant.Key, Side: side}, forName: true}
+	if occupant := w.at[side][at]; occupant != Root && occupant != x.Key {
+		return state{reason: Waits, on: ItemSide{Item: occupant, Side: side}, forName: true}
 	}
 	if w.taken[side][at] {
 		return state{reason: NameTaken}
@@ -486,7 +489,7 @@ func (w *Work) asidePlace(x *row, side Side) Place {
 		mark := asidePrefix + strconv.Itoa(n) + "-"
 		to := x.Sides[side].Place
 		to.Name = mark + syncdomain.TruncateUTF8(to.Name, syncdomain.MaxLocalNameBytes-len(mark))
-		if at := slotOf(to); w.at[side][at] == nil && !w.taken[side][at] {
+		if at := slotOf(to); w.at[side][at] == Root && !w.taken[side][at] {
 			return to
 		}
 	}

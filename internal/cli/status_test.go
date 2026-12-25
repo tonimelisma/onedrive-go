@@ -906,7 +906,7 @@ func TestQuerySyncState_RemoteDriftAndConditions(t *testing.T) {
 	var seen []syncdomain.ObservedItem
 	for itemID, name := range map[string]string{"i1": "a.txt", "i2": "b.txt", "i3": "c.txt", "i5": "e.txt"} {
 		seen = append(seen, syncdomain.ObservedItem{
-			DriveID: testDriveID, ItemID: itemID, ParentID: "root", Path: name, ItemType: syncdomain.ItemTypeFile,
+			DriveID: testDriveID, ItemID: itemID, Name: name, ItemType: syncdomain.ItemTypeFile,
 		})
 	}
 	require.NoError(t, store.CommitObservation(ctx, seen, "", testDriveID))

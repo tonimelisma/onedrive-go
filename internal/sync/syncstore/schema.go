@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 42
+	currentSyncStoreGeneration = 43
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -49,7 +49,7 @@ CREATE TABLE mount_boundaries (
 -- Folders kept here though OneDrive's side is gone, for what sync ignores in them.
 CREATE TABLE kept_local_folders (item INTEGER PRIMARY KEY, mtime INTEGER NOT NULL);
 
--- Items OneDrive lost and has not answered about since: one that is gone goes up again.
+-- Items a full listing lacks after OneDrive lost changes: one that is gone goes up again.
 CREATE TABLE lost_items (item_id TEXT NOT NULL PRIMARY KEY);
 
 -- The deletes the last plan held, with what the user is shown of each and confirms.
@@ -155,8 +155,10 @@ CREATE TABLE remote_tree (
     hash      TEXT,
     size      INTEGER,
     mtime     INTEGER,
-    etag      TEXT
+    etag      TEXT,
+    left_alone INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX idx_remote_tree_left_alone ON remote_tree(left_alone) WHERE left_alone = 1;
 CREATE INDEX idx_remote_tree_place ON remote_tree(parent_id, name);
 
 CREATE VIEW synced AS
@@ -183,7 +185,7 @@ CREATE VIEW remote_state AS
         SELECT '', ''
         UNION ALL
         SELECT r.item_id, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || r.name
-        FROM placed p JOIN remote_tree r ON r.parent_id = p.item_id
+        FROM placed p JOIN remote_tree r ON r.parent_id = p.item_id AND r.left_alone = 0
     )
     SELECT r.drive_id AS drive_id, r.item_id AS item_id, p.path AS path, r.item_type AS item_type,
         r.hash AS hash, r.size AS size, r.mtime AS mtime, r.etag AS etag

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -46,9 +47,12 @@ type modelSync struct {
 	crash   func() bool
 	// stable says to check after each step that a new look decides the same.
 	stable bool
-	// without is what to leave out of the part of the drive that every decision
-	// is made from again.
+	// without is what to leave out of the part of the drive that a decision is
+	// made from again.
 	without omission
+	// oneIn is of how many decisions one is made again from what the store reads
+	// for it, 0 for each; decided counts them.
+	oneIn, decided int
 	// wide says that steps run side by side.
 	wide bool
 
@@ -229,7 +233,7 @@ func (m *modelSync) decide() error {
 		delete(m.store, key)
 	}
 	m.next, m.decision, m.dark = d.nextKey(), d, m.unread()
-	m.work = openWork(d, m.mode)
+	m.work = OpenWork(d, m.mode)
 	for _, note := range d.Notes {
 		m.rules[note.Rule] = true
 	}
@@ -307,7 +311,15 @@ func (m *modelSync) workOut() (*Decision, error) {
 		return nil, errors.New("a held delete names no item of OneDrive's")
 	}
 
-	return d, sameFromPart(known, &look, policy, d, m.without)
+	m.decided++
+	if m.oneIn > 0 && m.decided%m.oneIn != 0 {
+		return d, nil
+	}
+	if syncfixture.RaceDetectorEnabled && m.without == nothing && m.decided%64 != 0 {
+		return d, nil // a history is one goroutine's
+	}
+
+	return d, sameFromPart(&known, &look, policy, d, m.without)
 }
 
 // checkStable checks that a new look decides what is being carried out. Only a
@@ -394,6 +406,8 @@ func (m *modelSync) end(step *runningStep) {
 	if step.result == nil {
 		return
 	}
+	x := m.decision.seen.by[step.Item] // the work has its own copy by now, and forgets what is done
+	x.Item = x.After(&step.Step, step.result)
 	m.store.change(step.Item, func(item *Item) { *item = item.After(&step.Step, step.result) })
 	if after := m.wrong(); step.Kind != SetAside && after >= before && step.nameLeft == nil {
 		m.breachf("step %v leaves %d things wrong of %d", step.Step, after, before)
@@ -815,12 +829,3 @@ func (d *Decision) Want(key Key) (Want, bool) {
 
 // nextKey is above every key the decision used.
 func (d *Decision) nextKey() Key { return d.seen.known.NextKey }
-
-// openWork carries d out and leaves it whole for the test to look at: the work
-// forgets what is done.
-func openWork(d *Decision, mode syncdomain.SyncMode) *Work {
-	seen, own := *d.seen, *d
-	seen.by, own.seen = maps.Clone(seen.by), &seen
-
-	return OpenWork(&own, mode)
-}

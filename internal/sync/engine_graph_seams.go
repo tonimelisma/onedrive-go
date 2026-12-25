@@ -11,8 +11,7 @@ import (
 // The Graph calls the engine is configured with (EngineMountConfig). The
 // engine hands them on to the observers and the executor it starts, which
 // declare the narrower interfaces of the calls they make themselves
-// (syncobserve.DeltaFetcher, SocketIOEndpointFetcher and ItemReader;
-// syncexec.ItemClient): an engine seam holds every method its consumers
+// (syncobserve.DeltaFetcher and SocketIOEndpointFetcher; syncexec.ItemClient): an engine seam holds every method its consumers
 // together call, and no other.
 
 // DriveVerifier verifies that a content drive ID is reachable and matches
@@ -51,7 +50,7 @@ type SocketIOEndpointFetcher interface {
 
 // ItemClient is the item calls of the engine's placement of shared folders
 // (MoveItem, DeleteItem), of the executor (syncexec.ItemClient) and of the
-// remote observers' parent enrichment (syncobserve.ItemReader).
+// direct reads a look asks for (directReader).
 type ItemClient interface {
 	GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error)
 	ListChildren(ctx context.Context, driveID driveid.ID, parentID string) ([]graph.Item, error)

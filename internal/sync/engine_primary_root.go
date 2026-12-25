@@ -10,20 +10,16 @@ import (
 )
 
 func buildRemoteObservationBatch(
-	logger *slog.Logger,
 	mode syncdomain.RemoteObservationMode,
-	events []syncdomain.RemoteItem,
+	events []syncdomain.ObservedItem,
 	token string,
 	markFullRemoteRefresh bool,
 	findings syncdomain.ObservationFindingsBatch,
 ) syncobserve.RemoteObservationBatch {
-	projected := syncobserve.ProjectRemoteObservations(logger, events)
-
 	return syncobserve.RemoteObservationBatch{
 		ObservationMode:       mode,
-		Observed:              projected.Observed,
-		Changes:               projected.Changes,
-		CursorToken:           primaryObservationCursorToken(token, markFullRemoteRefresh, len(projected.Changes), mode),
+		Observed:              events,
+		CursorToken:           primaryObservationCursorToken(token, markFullRemoteRefresh, len(events), mode),
 		MarkFullRemoteRefresh: markFullRemoteRefresh,
 		Findings:              findings,
 	}
@@ -32,14 +28,14 @@ func buildRemoteObservationBatch(
 func primaryObservationCursorToken(
 	token string,
 	markFullRemoteRefresh bool,
-	changeCount int,
+	itemCount int,
 	mode syncdomain.RemoteObservationMode,
 ) string {
 	needsEnumerateClamp := mode == syncdomain.RemoteObservationModeEnumerate
 	if token == "" && !markFullRemoteRefresh && !needsEnumerateClamp {
 		return ""
 	}
-	if !markFullRemoteRefresh && changeCount == 0 && !needsEnumerateClamp {
+	if !markFullRemoteRefresh && itemCount == 0 && !needsEnumerateClamp {
 		return ""
 	}
 
@@ -47,12 +43,10 @@ func primaryObservationCursorToken(
 }
 
 func buildPrimaryWatchBatch(
-	logger *slog.Logger,
-	primaryEvents []syncdomain.RemoteItem,
+	primaryEvents []syncdomain.ObservedItem,
 	newToken string,
 ) syncobserve.RemoteObservationBatch {
 	batch := buildRemoteObservationBatch(
-		logger,
 		syncdomain.RemoteObservationModeDelta,
 		primaryEvents,
 		newToken,
@@ -67,14 +61,13 @@ func buildPrimaryWatchBatch(
 
 func (flow *observation) executePrimaryRootObservation(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (syncobserve.RemoteObservationBatch, error) {
 	if flow.hasRemoteMountRoot() {
-		return flow.executeMountRootObservation(ctx, bl, fullReconcile)
+		return flow.executeMountRootObservation(ctx, fullReconcile)
 	}
 
-	return flow.executeDriveRootObservation(ctx, bl, fullReconcile)
+	return flow.executeDriveRootObservation(ctx, fullReconcile)
 }
 
 // rootReadFailureBatch is the observation batch of a root OneDrive refused
@@ -90,7 +83,6 @@ func (flow *observation) rootReadFailureBatch(
 		slog.Any("error", err),
 	)
 	return buildRemoteObservationBatch(
-		flow.deps.logger,
 		mode,
 		nil,
 		"",
@@ -101,27 +93,24 @@ func (flow *observation) rootReadFailureBatch(
 
 func (flow *observation) executeDriveRootObservation(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (syncobserve.RemoteObservationBatch, error) {
 	if fullReconcile {
-		return flow.executeDriveRootFullObservation(ctx, bl, syncdomain.ResyncKindApplyDifferences)
+		return flow.executeDriveRootFullObservation(ctx, syncdomain.ExtentWhole)
 	}
 
-	events, token, topology, err := flow.observeRemoteWithShortcutTopology(ctx, bl)
+	events, token, topology, err := flow.observeRemoteWithShortcutTopology(ctx)
 	if errors.Is(err, syncdomain.ErrDeltaExpired) {
-		// Info: self-healing. Recovery is a full refresh with orphan
-		// detection, not a bare re-enumeration: a delete that happened while
-		// the token aged out is in no delta window (R-2.15.3).
+		// Info: self-healing. A delete that happened while the position aged
+		// out is in no window: only a full refresh lacks the item (R-2.15.3).
 		flow.deps.logger.Info("OneDrive change history expired; rescanning the whole drive (this may take a while)")
-		return flow.executeDriveRootFullObservation(ctx, bl, syncdomain.ResyncKindOf(err))
+		return flow.executeDriveRootFullObservation(ctx, syncdomain.ResyncKindOf(err).Extent())
 	}
 	if issueType, ok := rootReadFailureIssueType(err); ok {
 		return flow.rootReadFailureBatch(syncdomain.RemoteObservationModeDelta, issueType, err), nil
 	}
 
 	batch := buildRemoteObservationBatch(
-		flow.deps.logger,
 		syncdomain.RemoteObservationModeDelta,
 		events,
 		token,
@@ -132,14 +121,13 @@ func (flow *observation) executeDriveRootObservation(
 	return batch, err
 }
 
-// executeDriveRootFullObservation runs the full refresh with orphan detection
-// and marks it as one, which also restarts the full-refresh cadence.
+// executeDriveRootFullObservation runs the full refresh and marks it as one,
+// which also restarts the full-refresh cadence.
 func (flow *observation) executeDriveRootFullObservation(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
-	kind syncdomain.ResyncKind,
+	covers syncdomain.Extent,
 ) (syncobserve.RemoteObservationBatch, error) {
-	full, err := flow.observeRemoteFullWithShortcutTopology(ctx, bl, kind)
+	full, err := flow.observeRemoteFullWithShortcutTopology(ctx)
 	// A later page whose position OneDrive refused twice is an unusable
 	// position (ErrDeltaExpired) that unwraps to the refusal, which may be
 	// "not found": it says nothing about the root, so it is returned like any
@@ -149,7 +137,6 @@ func (flow *observation) executeDriveRootFullObservation(
 	}
 
 	batch := buildRemoteObservationBatch(
-		flow.deps.logger,
 		syncdomain.RemoteObservationModeDelta,
 		full.items,
 		full.token,
@@ -157,36 +144,30 @@ func (flow *observation) executeDriveRootFullObservation(
 		newRemoteObservationFindingsBatch(),
 	)
 	batch.ShortcutTopology = full.topology
-	batch.Unanswered = full.unanswered
-	batch.OrphansUndecided = full.unanswered.Any()
+	batch.Covers = covers
 	return batch, err
 }
 
 func (flow *observation) executeMountRootObservation(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (syncobserve.RemoteObservationBatch, error) {
-	observed, err := flow.observeMountRootRemote(ctx, bl, fullReconcile)
+	observed, err := flow.observeMountRootRemote(ctx, fullReconcile)
 	if issueType, ok := rootReadFailureIssueType(err); ok {
 		return flow.rootReadFailureBatch(observed.mode, issueType, err), nil
 	}
 
-	// A complete folder delta (requested, or after an expired token) is a
-	// full refresh like the drive root's: it restarts the cadence, and an
-	// orphan it could not confirm, which the saved position never reports
-	// again, brings the next one forward on the undecided-refresh backoff.
-	completeDelta := observed.mode == syncdomain.RemoteObservationModeDelta && observed.complete
+	// A complete folder delta (requested, or after an expired position) is a
+	// full refresh like the drive root's: it restarts the cadence.
+	completeDelta := observed.mode == syncdomain.RemoteObservationModeDelta && observed.covers != syncdomain.ExtentChanges
 	batch := buildRemoteObservationBatch(
-		flow.deps.logger,
 		observed.mode,
 		observed.items,
 		observed.token,
 		fullReconcile || completeDelta,
 		newRemoteObservationFindingsBatch(),
 	)
-	batch.Unanswered = observed.unanswered
-	batch.OrphansUndecided = completeDelta && observed.unanswered.Any()
+	batch.Covers = observed.covers
 
 	return batch, err
 }

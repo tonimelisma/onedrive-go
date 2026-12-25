@@ -128,20 +128,6 @@ func (te *testEngine) armStoreCrash(hook func(point string) error) {
 	te.crash.store.Store(&hook)
 }
 
-type enginePathConvergenceStub struct{}
-
-func (s *enginePathConvergenceStub) WaitPathVisible(_ context.Context, _ string) (*graph.Item, error) {
-	return &graph.Item{ID: "visible-item-id"}, nil
-}
-
-func (s *enginePathConvergenceStub) DeleteResolvedPath(_ context.Context, _, _ string) error {
-	return nil
-}
-
-func (s *enginePathConvergenceStub) PermanentDeleteResolvedPath(_ context.Context, _, _ string) error {
-	return nil
-}
-
 func newFlowBackedTestEngine(engine *Engine) *testEngine {
 	flow := newEngineFlow(engine.flowInputs())
 
@@ -407,9 +393,9 @@ func installManualClockForTestEngine(eng *testEngine, clock *syncfixture.ManualC
 	}
 }
 
-func runFullRemoteRefreshAsyncForTest(t *testing.T, eng *testEngine, ctx context.Context, bl syncdomain.SyncedState) {
+func runFullRemoteRefreshAsyncForTest(t *testing.T, eng *testEngine, ctx context.Context) {
 	t.Helper()
-	testEngineFlow(t, eng).runFullRemoteRefreshAsync(ctx, bl)
+	testEngineFlow(t, eng).runFullRemoteRefreshAsync(ctx)
 }
 
 func isTestBlockScopeed(eng *testEngine, key syncdomain.ScopeKey) bool {
@@ -537,7 +523,6 @@ func newTestEngineInputs(t *testing.T, mock *syncfixture.EngineMockClient, tmpDi
 		Items:              mock,
 		Downloads:          mock,
 		Uploads:            mock,
-		PathConvergence:    &enginePathConvergenceStub{},
 		FolderDelta:        mock,
 		RecursiveLister:    mock,
 		PermChecker:        mock,
@@ -586,10 +571,11 @@ func plannedUploads(t *testing.T, flow *engineFlow, names ...string) *runtimePla
 			Ref: name, Name: name, Type: syncdomain.ItemTypeFile, Facts: syncdecide.Facts{ID: fmt.Sprintf("1:%d", i+1), Hash: "h-" + name, Size: 1},
 		})
 	}
+	seen, _, err := syncdecide.Recognize(syncdecide.Known{NextKey: 1}, look)
+	require.NoError(t, err)
+	decision, err := syncdecide.Decide(seen, &syncdecide.Policy{})
+	require.NoError(t, err)
 	open := func() *stepWork {
-		decision, err := (&itemLook{known: syncdecide.Known{NextKey: 1}, look: look}).decide(&syncdecide.Policy{})
-		require.NoError(t, err)
-
 		return newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
 	}
 	var actions []syncdomain.Action

@@ -52,7 +52,7 @@ type loopState struct {
 	look lookState
 
 	// createAttempts is when the creates this loop ran ended, by path, for
-	// the drop of create intents after a remote poll (R-5.6.15).
+	// whether a remote poll shows what they made (R-5.6.15).
 	createAttempts watchCreateAttempts
 }
 

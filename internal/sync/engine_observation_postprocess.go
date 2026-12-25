@@ -147,12 +147,9 @@ func (rt *engineFlow) handleRemoteObservationBatch(
 	batch *syncobserve.RemoteObservationBatch,
 ) error {
 	if batch.PollOnly {
-		// A poll that returned no items: nothing to commit, and nothing to
-		// replan but what the last look had to leave open.
+		// A poll that returned no items: nothing to commit and nothing to
+		// replan. What the last look had to leave open has its timer.
 		rt.notePoll(batch.PollStartedAt)
-		if rt.missedOwnWrite && rt.resources.dirtyBuf != nil {
-			rt.resources.dirtyBuf.MarkDirty()
-		}
 		batch.FinishApplied(nil)
 		return nil
 	}
@@ -241,18 +238,17 @@ func (rt *engineFlow) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObservat
 		return
 	}
 
-	replans := rt.remoteBatchNeedsReplan(batch)
-	if replans {
+	if batch.Changed {
 		rt.resources.dirtyBuf.MarkDirty()
 	}
-	rt.logRemoteBatchApplied(batch, replans)
+	rt.logRemoteBatchApplied(batch)
 }
 
 // logRemoteBatchApplied records a saved batch and whether it asks for a new
 // plan. A batch without items or a full check, which an idle listed shared
 // folder sends on every poll, leaves no record.
-func (rt *engineFlow) logRemoteBatchApplied(batch *syncobserve.RemoteObservationBatch, replans bool) {
-	if len(batch.Observed)+len(batch.Changes) == 0 && !batch.MarkFullRemoteRefresh && !batch.HasObservationFindings() {
+func (rt *engineFlow) logRemoteBatchApplied(batch *syncobserve.RemoteObservationBatch) {
+	if len(batch.Observed) == 0 && !batch.MarkFullRemoteRefresh && !batch.HasObservationFindings() {
 		return
 	}
 	rt.deps.logger.Debug("OneDrive changes saved",
@@ -261,40 +257,7 @@ func (rt *engineFlow) logRemoteBatchApplied(batch *syncobserve.RemoteObservation
 		slog.String("observation_mode", string(batch.ObservationMode)),
 		slog.Bool("full_check", batch.MarkFullRemoteRefresh),
 		slog.Int("items", len(batch.Observed)),
-		slog.Int("changes", len(batch.Changes)),
 		slog.Int("issues", len(batch.Findings.Issues)),
-		slog.Bool("replans", replans),
+		slog.Bool("replans", batch.Changed),
 	)
-	for i := range batch.Changes {
-		rt.deps.logger.Debug("OneDrive change",
-			slog.String("path", batch.Changes[i].Path),
-			slog.String("old_path", batch.Changes[i].OldPath),
-			slog.String("item_type", batch.Changes[i].ItemType.String()),
-		)
-	}
-}
-
-func (rt *engineFlow) remoteBatchNeedsReplan(batch *syncobserve.RemoteObservationBatch) bool {
-	if len(batch.Changes) == 0 {
-		return false
-	}
-
-	return remoteChangesNeedReplan(rt.cfg.contentFilter, batch.Changes)
-}
-
-func remoteChangesNeedReplan(filter syncdomain.ContentFilterConfig, changes []syncobserve.RemoteChange) bool {
-	for i := range changes {
-		if remoteChangeNeedsReplan(filter, &changes[i]) {
-			return true
-		}
-	}
-	return false
-}
-
-func remoteChangeNeedsReplan(filter syncdomain.ContentFilterConfig, change *syncobserve.RemoteChange) bool {
-	visibility := syncdomain.NewContentFilter(filter)
-	if visibility.Visible(change.Path, change.ItemType) {
-		return true
-	}
-	return change.OldPath != "" && visibility.Visible(change.OldPath, change.ItemType)
 }

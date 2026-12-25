@@ -20,18 +20,20 @@ func TestSyncStore_ListRemoteStateAndRejectMismatchedDriveLookup(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "docs", Path: "docs", ItemType: syncdomain.ItemTypeFolder},
+		{DriveID: driveID, ItemID: "docs", Name: "docs", ItemType: syncdomain.ItemTypeFolder},
 		{
 			DriveID:  driveID,
 			ItemID:   "item-b",
-			Path:     "docs/b.txt",
+			ParentID: "docs",
+			Name:     "b.txt",
 			ItemType: syncdomain.ItemTypeFile,
 			Hash:     "hash-b",
 		},
 		{
 			DriveID:  driveID,
 			ItemID:   "item-a",
-			Path:     "docs/a.txt",
+			ParentID: "docs",
+			Name:     "a.txt",
 			ItemType: syncdomain.ItemTypeFile,
 			Hash:     "hash-a",
 		},
@@ -63,19 +65,21 @@ func TestSyncStore_ListRemoteState_PreservesPerRowDriveOwnership(t *testing.T) {
 	sharedDriveID := driveid.New("shared-drive")
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: contentDriveID, ItemID: "docs", Path: "docs", ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: sharedDriveID, ItemID: "shared", Path: "Shared", ItemType: syncdomain.ItemTypeFolder},
+		{DriveID: contentDriveID, ItemID: "docs", Name: "docs", ItemType: syncdomain.ItemTypeFolder},
+		{DriveID: sharedDriveID, ItemID: "shared", Name: "Shared", ItemType: syncdomain.ItemTypeFolder},
 		{
 			DriveID:  contentDriveID,
 			ItemID:   "item-configured",
-			Path:     "docs/configured.txt",
+			ParentID: "docs",
+			Name:     "configured.txt",
 			ItemType: syncdomain.ItemTypeFile,
 			Hash:     "hash-configured",
 		},
 		{
 			DriveID:  sharedDriveID,
 			ItemID:   "item-shared",
-			Path:     "Shared/shared.txt",
+			ParentID: "shared",
+			Name:     "shared.txt",
 			ItemType: syncdomain.ItemTypeFile,
 			Hash:     "hash-shared",
 		},
@@ -104,11 +108,12 @@ func TestSyncStore_GetRemoteStateByID_RejectsMismatchedDriveWhenStateAlreadyConf
 	attemptedDriveID := driveid.New("attempted-drive")
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID: contentDriveID, ItemID: "docs", Path: "docs", ItemType: syncdomain.ItemTypeFolder,
+		DriveID: contentDriveID, ItemID: "docs", Name: "docs", ItemType: syncdomain.ItemTypeFolder,
 	}, {
 		DriveID:  contentDriveID,
 		ItemID:   "item-a",
-		Path:     "docs/a.txt",
+		ParentID: "docs",
+		Name:     "a.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "hash-a",
 	}}, "delta-token", contentDriveID))
@@ -130,10 +135,11 @@ func TestSyncStore_CommitObservation_UpdatesPerRowDriveOwnershipWithoutOtherMeta
 	sharedDriveID := driveid.New("shared-drive")
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		ItemID: "shared", Path: "Shared", ItemType: syncdomain.ItemTypeFolder,
+		ItemID: "shared", Name: "Shared", ItemType: syncdomain.ItemTypeFolder,
 	}, {
 		ItemID:   "item-shared",
-		Path:     "Shared/shared.txt",
+		ParentID: "shared",
+		Name:     "shared.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "hash-shared",
 		Size:     42,
@@ -144,7 +150,8 @@ func TestSyncStore_CommitObservation_UpdatesPerRowDriveOwnershipWithoutOtherMeta
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
 		DriveID:  sharedDriveID,
 		ItemID:   "item-shared",
-		Path:     "Shared/shared.txt",
+		ParentID: "shared",
+		Name:     "shared.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "hash-shared",
 		Size:     42,

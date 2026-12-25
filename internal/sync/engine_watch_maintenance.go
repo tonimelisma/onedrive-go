@@ -148,11 +148,11 @@ func (rt *engineFlow) armFullRefreshIn(delay time.Duration) {
 	}))
 }
 
-// runFullRemoteRefreshAsync spawns a goroutine for full delta enumeration +
-// orphan detection. Non-blocking — the watch loop continues processing events
+// runFullRemoteRefreshAsync spawns a goroutine for a full enumeration.
+// Non-blocking — the watch loop continues processing events
 // while refresh work runs. The goroutine sends one loop-owned remote batch back
 // to the watch loop; the loop owns durable apply and dirty marking.
-func (rt *engineFlow) runFullRemoteRefreshAsync(ctx context.Context, bl syncdomain.SyncedState) {
+func (rt *engineFlow) runFullRemoteRefreshAsync(ctx context.Context) {
 	if rt.resources.refreshActive {
 		rt.deps.logger.Info("full remote refresh skipped — previous still running")
 		return
@@ -173,7 +173,7 @@ func (rt *engineFlow) runFullRemoteRefreshAsync(ctx context.Context, bl syncdoma
 		}
 		defer obs.listing.Give()
 
-		result := obs.performFullRemoteRefresh(ctx, bl)
+		result := obs.performFullRemoteRefresh(ctx)
 		result.ApplyAck = make(chan error, 1)
 		finishFullRemoteRefresh(ctx, out, &result)
 		if err := result.WaitApplied(ctx); err != nil {
@@ -206,21 +206,18 @@ func (rt *observation) recoverFullRemoteRefreshPanic(
 	finishFullRemoteRefresh(ctx, out, &result)
 }
 
-func (rt *observation) performFullRemoteRefresh(
-	ctx context.Context,
-	bl syncdomain.SyncedState,
-) syncobserve.RemoteObservationBatch {
+func (rt *observation) performFullRemoteRefresh(ctx context.Context) syncobserve.RemoteObservationBatch {
 	result := syncobserve.RemoteObservationBatch{
 		Source: syncobserve.RemoteObservationBatchFullRefresh,
 	}
 	start := rt.deps.now()
 	defer func() {
-		rt.deps.perf.RecordRefresh(len(result.Changes), rt.deps.since(start))
+		rt.deps.perf.RecordRefresh(len(result.Observed), rt.deps.since(start))
 	}()
 
 	rt.deps.logger.Info("periodic full remote refresh starting")
 
-	observationBatch, err := rt.executePrimaryRootObservation(ctx, bl, true)
+	observationBatch, err := rt.executePrimaryRootObservation(ctx, true)
 	if err != nil {
 		if ctx.Err() == nil {
 			// Warn, not Error: the loop arms the next try (retryFullRefresh).
@@ -237,15 +234,15 @@ func (rt *observation) performFullRemoteRefresh(
 	observationBatch.Source = syncobserve.RemoteObservationBatchFullRefresh
 	observationBatch.ArmFullRefreshTimer = true
 	result = observationBatch
-	if len(result.Changes) == 0 {
-		rt.deps.logger.Info("periodic full remote refresh complete: no changes",
+	if len(result.Observed) == 0 {
+		rt.deps.logger.Info("periodic full remote refresh complete: nothing reported",
 			slog.Duration("duration", rt.deps.since(start)),
 		)
 		return result
 	}
 
 	rt.deps.logger.Info("periodic full remote refresh complete",
-		slog.Int("changes", len(result.Changes)),
+		slog.Int("items", len(result.Observed)),
 		slog.Duration("duration", rt.deps.since(start)),
 	)
 

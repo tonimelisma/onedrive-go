@@ -487,7 +487,7 @@ A new developer should know where truth lives before changing any behavior.
 | Status title/reason/action rendering | `internal/cli/status_condition_descriptors.go` | Final human-facing status copy belongs to the CLI |
 | Read-only sync status snapshot | `internal/sync` store inspection helpers | Raw durable status facts stay in sync-owned read paths |
 | Per-drive sync state | `internal/sync` SQLite DB | One DB per drive |
-| Remote observation mirror | `remote_state` table | Latest observed remote truth |
+| Remote observation mirror | `remote_state` view of `remote_tree` | Latest observed remote truth |
 | Confirmed synced state | `synced` view | Shared local/remote agreement |
 | Durable sync status facts | `observation_issues`, `retry_work`, `block_scopes`, catalog account-auth state | Sync retry, restart, and user-visible status state |
 | Log files | `internal/logfile` | Durable operational history, not authoritative state |
@@ -495,7 +495,7 @@ A new developer should know where truth lives before changing any behavior.
 
 The biggest data-model idea is that sync uses a separated durable model:
 
-- `remote_state` is the latest observed remote mirror
+- `remote_state` is the latest observed remote mirror, a view of `remote_tree` by path
 - `synced` is confirmed synced agreement
 - `observation_issues`, `retry_work`, and `block_scopes` capture durable
   current-truth problems, exact delayed work, and restart-safe blocking state

@@ -158,7 +158,7 @@ func (flow *engineFlow) observeAndCommitCurrentState(
 	fullReconcile bool,
 ) (pending *syncobserve.RemoteObservationBatch, gone map[string]bool, err error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
-	pending, err = flow.observeAndCommitRemoteCurrentState(ctx, bl, fullReconcile)
+	pending, err = flow.observeAndCommitRemoteCurrentState(ctx, fullReconcile)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -176,11 +176,10 @@ func (flow *engineFlow) observeAndCommitCurrentState(
 
 func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (*syncobserve.RemoteObservationBatch, error) {
 	start := flow.deps.now()
-	observationBatch, err := flow.executePrimaryRootObservation(ctx, bl, fullReconcile)
+	observationBatch, err := flow.executePrimaryRootObservation(ctx, fullReconcile)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +208,7 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 		slog.String("observation_mode", string(observationBatch.ObservationMode)),
 		slog.Bool("full_check", observationBatch.MarkFullRemoteRefresh),
 		slog.Int("items", len(observationBatch.Observed)),
-		slog.Int("changes", len(observationBatch.Changes)),
+		slog.Bool("changed", observationBatch.Changed),
 		slog.Int("issues", len(observationBatch.Findings.Issues)),
 		slog.Duration("duration", flow.deps.since(start)),
 	)
@@ -353,8 +352,7 @@ func (flow *engineFlow) scanAndCommitLocal(
 
 func (flow *observation) observeRemoteWithShortcutTopology(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
-) ([]syncdomain.RemoteItem, string, syncshortcut.ShortcutTopologyBatch, error) {
+) ([]syncdomain.ObservedItem, string, syncshortcut.ShortcutTopologyBatch, error) {
 	state, err := flow.deps.store.ReadObservationState(ctx)
 	if err != nil {
 		return nil, "", syncshortcut.ShortcutTopologyBatch{}, fmt.Errorf("sync: reading observation state: %w", err)
@@ -364,8 +362,7 @@ func (flow *observation) observeRemoteWithShortcutTopology(
 	if refreshErr := flow.roots.refresh(ctx); refreshErr != nil {
 		return nil, "", syncshortcut.ShortcutTopologyBatch{}, fmt.Errorf("sync: refresh shortcut protected roots: %w", refreshErr)
 	}
-	obs := flow.remote.observer(ctx, &syncobserve.RemoteObserverInputs{
-		Synced:              bl,
+	obs := flow.remote.observer(&syncobserve.RemoteObserverInputs{
 		Logger:              flow.deps.logger,
 		ShortcutNamespaceID: flow.cfg.shortcutNamespaceID,
 		ProtectedRoots:      flow.roots.current,
@@ -374,8 +371,8 @@ func (flow *observation) observeRemoteWithShortcutTopology(
 	events, token, topology, err := obs.FullDeltaWithShortcutTopology(ctx, savedToken)
 	if err != nil {
 		if errors.Is(err, syncdomain.ErrDeltaExpired) {
-			// The caller recovers through the full refresh with orphan
-			// detection (R-2.15.3); keep the resync flavor in the chain.
+			// The caller recovers through the full refresh (R-2.15.3); keep
+			// the resync flavor in the chain.
 			return nil, "", syncshortcut.ShortcutTopologyBatch{}, err
 		}
 		return nil, "", syncshortcut.ShortcutTopologyBatch{}, fmt.Errorf("sync: observing remote delta: %w", err)
@@ -447,7 +444,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 ) (result *currentObservation, err error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
 	flow.noteListing(flow.deps.now())
-	observationBatch, err := flow.executePrimaryRootObservation(ctx, bl, fullReconcile)
+	observationBatch, err := flow.executePrimaryRootObservation(ctx, fullReconcile)
 	if err != nil {
 		return nil, err
 	}
@@ -471,7 +468,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 		}
 	}()
 
-	commitErr := scratchStore.CommitObservation(ctx, observationBatch.Observed, "", flow.cfg.driveID)
+	_, commitErr := scratchStore.CommitObservationWindow(ctx, flow.window(&observationBatch, ""))
 	if commitErr != nil {
 		return nil, fmt.Errorf("sync: committing dry-run remote snapshot to scratch store: %w", commitErr)
 	}
@@ -514,9 +511,6 @@ func (flow *engineFlow) readCurrentObservation(
 	items, err := flow.readItemLook(ctx, store, goneFolders)
 	if err != nil {
 		return nil, err
-	}
-	if len(items.missed) > 0 && pendingRemoteObservation != nil {
-		pendingRemoteObservation.OrphansUndecided = true
 	}
 
 	return &currentObservation{

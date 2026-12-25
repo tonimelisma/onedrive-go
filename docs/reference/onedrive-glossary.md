@@ -69,8 +69,8 @@ remote drive for the mounted content root that owns the cursor.
 
 ### Full Remote Refresh
 
-The full primary remote observation path that re-enumerates remote truth and
-detects remote orphans. Its restart-safe cadence is owned by
+The full primary remote observation path: a listing of everything that replaces
+the stored one. OneDrive is asked about what it lacks. Its restart-safe cadence is owned by
 `observation_state`.
 
 ### Scope

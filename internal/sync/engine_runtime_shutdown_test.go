@@ -55,7 +55,7 @@ func stoppingRunCompletions(t *testing.T, eng *testEngine, actions *syncsched.Sc
 	require.NoError(t, eng.store.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
 		DriveID:  eng.driveID,
 		ItemID:   goneItemID,
-		Path:     "gone.txt",
+		Name:     "gone.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "hash-gone",
 		Size:     4,

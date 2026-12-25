@@ -143,14 +143,29 @@ func (d *itemDrive) answeredLook(o *LookOptions) (part, whole syncdecide.Known, 
 		require.NoError(d.t, err)
 		_, wholeReads, err := syncdecide.Recognize(whole, wholeLook)
 		require.NoError(d.t, err)
-		require.Equal(d.t, wholeReads, reads, "the part asks something else than the whole")
-		if len(reads) == 0 {
+		// Which of two things sync leaves alone has a name is of no use to it.
+		require.ElementsMatch(d.t, slices.DeleteFunc(slices.Clone(wholeReads), func(read syncdecide.Read) bool {
+			return !slices.Contains(reads, read) && d.isLeftAlone(read.Ref)
+		}), reads, "the part asks something else than the whole")
+		if len(wholeReads) == 0 {
 			return part, whole, partLook, wholeLook
 		}
-		for _, read := range reads {
+		for _, read := range wholeReads {
 			o.Answers[read] = d.answer(read)
 		}
 	}
+}
+
+// isLeftAlone reports whether sync leaves an item, or a folder above it, alone.
+func (d *itemDrive) isLeftAlone(id string) (alone bool) {
+	d.t.Helper()
+	d.inTx(func(tx sqlTxRunner) (err error) {
+		_, alone, err = remotePathTx(d.t.Context(), tx, id)
+
+		return err
+	})
+
+	return alone
 }
 
 // syncOnce looks, decides from the part and from everything, and carries the
@@ -209,15 +224,22 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 	return ran
 }
 
-// requireDone fails when something is left that nothing holds back. The delete
-// of a folder waits for what in it could not be placed.
+// requireDone fails when something is left that nothing holds back: what waits
+// for another item waits in the end for one with a reason of its own.
 func (d *itemDrive) requireDone(left []syncdecide.Left) {
 	d.t.Helper()
 
-	raced := d.unlisted != nil && slices.ContainsFunc(left, func(l syncdecide.Left) bool { return l.Reason == syncdecide.NotSeen })
+	of := map[syncdecide.ItemSide]syncdecide.Left{}
 	for _, l := range left {
-		require.NotEqual(d.t, syncdecide.Running, l.Reason)
-		require.True(d.t, l.Reason != syncdecide.Waits || raced, "%+v waits for nothing", l)
+		of[l.ItemSide] = l
+	}
+	for _, l := range left {
+		for range left {
+			if l.Reason == syncdecide.Waits {
+				l = of[l.On]
+			}
+		}
+		require.NotContains(d.t, []syncdecide.Reason{"", syncdecide.Running, syncdecide.Waits}, l.Reason, "stuck: %+v", left)
 	}
 }
 
@@ -392,7 +414,7 @@ func (d *itemDrive) changeThere() {
 	act := d.rng.IntN(5)
 	if len(rows) == 0 || act < 2 {
 		event := syncdomain.ObservedItem{
-			ItemID: fmt.Sprintf("id%d", d.made), ParentID: folder.ItemID, Path: to, ItemType: syncdomain.ItemTypeFolder, ETag: "new",
+			ItemID: fmt.Sprintf("id%d", d.made), ParentID: folder.ItemID, Name: filepath.Base(to), ItemType: syncdomain.ItemTypeFolder, ETag: "new",
 		}
 		if act == 0 {
 			event.ItemType, event.Hash, event.Size, event.Mtime = syncdomain.ItemTypeFile, fmt.Sprintf("h%d", d.made), 1, d.tick()
@@ -405,7 +427,7 @@ func (d *itemDrive) changeThere() {
 	}
 	row := pick(d.rng, rows)
 	event := syncdomain.ObservedItem{
-		ItemID: row.ItemID, Path: row.Path, ItemType: row.ItemType, Hash: row.Hash, Size: row.Size, Mtime: row.Mtime,
+		ItemID: row.ItemID, ParentUnknown: true, ItemType: row.ItemType, Hash: row.Hash, Size: row.Size, Mtime: row.Mtime,
 		ETag: fmt.Sprintf("tag-%d", d.made),
 	}
 	switch {
@@ -418,7 +440,7 @@ func (d *itemDrive) changeThere() {
 		}
 		d.observe(event)
 	case !taken[to] && !syncdomain.PathInScope(to, row.Path):
-		event.Path, event.ParentID = to, folder.ItemID
+		event.Name, event.ParentID, event.ParentUnknown = filepath.Base(to), folder.ItemID, false
 		d.observe(event)
 	}
 }
@@ -426,6 +448,17 @@ func (d *itemDrive) changeThere() {
 func (d *itemDrive) observe(events ...syncdomain.ObservedItem) {
 	d.t.Helper()
 	require.NoError(d.t, d.CommitObservation(d.t.Context(), events, "", driveid.New(itemTestDrive)))
+}
+
+// list commits a listing of everything OneDrive holds.
+func (d *itemDrive) list(covers syncdomain.Extent, items ...syncdomain.ObservedItem) ObservedWindow {
+	d.t.Helper()
+	did, err := d.CommitObservationWindow(d.t.Context(), &ObservationWindow{
+		Items: items, Covers: covers, Cursor: "listed", DriveID: driveid.New(itemTestDrive),
+	})
+	require.NoError(d.t, err)
+
+	return did
 }
 
 func (d *itemDrive) requireSame() {
@@ -451,7 +484,7 @@ func (d *itemDrive) requireSame() {
 func TestStoreItems_APartOfTheDriveDecidesAsTheWholeDoes(t *testing.T) {
 	t.Parallel()
 	parts := 0
-	for seed := range uint64(40) {
+	for seed := range partSeeds(40) {
 		d := newItemDrive(t, seed)
 		for range 8 {
 			for range 1 + d.rng.IntN(5) {
@@ -464,28 +497,23 @@ func TestStoreItems_APartOfTheDriveDecidesAsTheWholeDoes(t *testing.T) {
 		}
 		parts += d.parts
 	}
-	assert.Greater(t, parts, 100, "too few looks left anything out")
+	assert.Greater(t, uint64(parts), 3*partSeeds(40), "too few looks left anything out")
 }
 
 // strayThere puts an item, new or known, into a folder no window reported: one
 // that is somewhere in the drive, or is gone again with what is in it.
 func (d *itemDrive) strayThere() {
 	d.t.Helper()
-	ctx, rows := d.t.Context(), d.rowsThere()
+	rows := d.rowsThere()
 	d.made++
 	lost := fmt.Sprintf("lost-%d", d.made)
 	up := ""
-	stray := syncdecide.Entry{
-		Ref: fmt.Sprintf("id%d", d.made), Name: "stray", Type: syncdomain.ItemTypeFile,
-		Facts: syncdecide.Facts{ID: fmt.Sprintf("id%d", d.made), Hash: fmt.Sprintf("h%d", d.made), Size: 1, ETag: "new"},
-	}
+	stray := fileThere(fmt.Sprintf("id%d", d.made), lost, "stray")
 	var moved string // no folder goes into itself
 	if len(rows) > 0 && d.rng.IntN(3) > 0 {
 		row := pick(d.rng, rows)
 		moved = row.Path
-		stray = syncdecide.Entry{Ref: row.ItemID, Name: "stray", Type: row.ItemType, Facts: syncdecide.Facts{
-			ID: row.ItemID, Hash: row.Hash, Size: row.Size, SizeUnknown: !row.SizeKnown, ModTime: row.Mtime, ETag: "moved",
-		}}
+		stray = syncdomain.ObservedItem{ItemID: row.ItemID, ParentID: lost, Name: "stray", ItemType: row.ItemType, TypeUnknown: true, ETag: "moved"}
 	}
 	for i := range rows {
 		if rows[i].ItemType == syncdomain.ItemTypeFolder && (moved == "" || !syncdomain.PathInScope(rows[i].Path, moved)) && d.rng.IntN(2) == 0 {
@@ -498,9 +526,53 @@ func (d *itemDrive) strayThere() {
 			Ref: lost, Parent: up, Name: lost, Type: syncdomain.ItemTypeFolder, Facts: syncdecide.Facts{ID: lost, ETag: "read", SizeUnknown: true},
 		}
 	}
-	d.inTx(func(tx sqlTxRunner) error {
-		return upsertRemoteTreeTx(ctx, tx, itemTestDrive, lost, stray.Name, stray.Type, &stray.Facts)
-	})
+	d.observe(stray)
+}
+
+// leftAloneThere reports something sync leaves alone, new or known until now,
+// with something in it: a notebook, a shortcut, a vault.
+func (d *itemDrive) leftAloneThere() {
+	d.t.Helper()
+	d.made++
+	id, in := fmt.Sprintf("alone%d", d.made), fileThere(fmt.Sprintf("in%d", d.made), "", fmt.Sprintf("in%d", d.made))
+	book := folderThere(id, "", d.name())
+	rows := d.rowsThere()
+	if len(rows) > 0 {
+		row := pick(d.rng, rows)
+		if d.rng.IntN(2) == 0 {
+			book.ItemID, book.Name, book.ParentUnknown = row.ItemID, "", true
+		} else if row.ItemType == syncdomain.ItemTypeFolder {
+			book.ParentID = row.ItemID
+		}
+	}
+	book.LeftAlone, in.ParentID = true, book.ItemID
+	d.observe(book, in)
+}
+
+// Validates: R-2.4.7, R-2.12.6, R-2.17.1
+//
+// What sync leaves alone, and all in it, costs a look nothing while the folder
+// it is in is settled, and changes nothing in what is decided.
+func TestStoreItems_APartWithWhatSyncLeavesAloneDecidesAsTheWholeDoes(t *testing.T) {
+	t.Parallel()
+	parts := 0
+	for seed := range partSeeds(60) {
+		d := newItemDrive(t, seed)
+		for range 8 {
+			for range 1 + d.rng.IntN(4) {
+				if d.rng.IntN(4) == 0 {
+					d.leftAloneThere()
+				} else {
+					d.change()
+				}
+			}
+			for passes := 0; d.syncOnce(&LookOptions{Began: d.tick()}) > 0; passes++ {
+				require.Less(t, passes, 10, "seed %d does not settle", seed)
+			}
+		}
+		parts += d.parts
+	}
+	assert.Greater(t, uint64(parts), 3*partSeeds(40), "too few looks left anything out")
 }
 
 // Validates: R-2.4.20, R-2.15.4, R-2.17.1
@@ -511,7 +583,7 @@ func (d *itemDrive) strayThere() {
 func TestStoreItems_APartWithAnUnknownFolderDecidesAsTheWholeDoes(t *testing.T) {
 	t.Parallel()
 	parts, strays := 0, 0
-	for seed := range uint64(60) {
+	for seed := range partSeeds(60) {
 		d := newItemDrive(t, seed)
 		d.unlisted = map[string]*syncdecide.Entry{}
 		for range 8 {
@@ -536,16 +608,26 @@ func TestStoreItems_APartWithAnUnknownFolderDecidesAsTheWholeDoes(t *testing.T) 
 		}
 		parts += d.parts
 	}
-	assert.Greater(t, parts, 100, "too few looks left anything out")
-	assert.Greater(t, strays, 100)
+	assert.Greater(t, uint64(parts), 3*partSeeds(40), "too few looks left anything out")
+	assert.Greater(t, uint64(strays), 3*partSeeds(40))
 }
 
-func fileThere(id, parentID, path string) syncdomain.ObservedItem {
-	return syncdomain.ObservedItem{ItemID: id, ParentID: parentID, Path: path, ItemType: syncdomain.ItemTypeFile, Hash: "h" + id, Size: 1, ETag: "1"}
+// partSeeds is a tenth of n under the race detector: these drives are one
+// goroutine's.
+func partSeeds(n uint64) uint64 {
+	if syncfixture.RaceDetectorEnabled {
+		return n / 10
+	}
+
+	return n
 }
 
-func folderThere(id, parentID, path string) syncdomain.ObservedItem {
-	return syncdomain.ObservedItem{ItemID: id, ParentID: parentID, Path: path, ItemType: syncdomain.ItemTypeFolder, ETag: "1"}
+func fileThere(id, parentID, name string) syncdomain.ObservedItem {
+	return syncdomain.ObservedItem{ItemID: id, ParentID: parentID, Name: name, ItemType: syncdomain.ItemTypeFile, Hash: "h" + id, Size: 1, ETag: "1"}
+}
+
+func folderThere(id, parentID, name string) syncdomain.ObservedItem {
+	return syncdomain.ObservedItem{ItemID: id, ParentID: parentID, Name: name, ItemType: syncdomain.ItemTypeFolder, ETag: "1"}
 }
 
 func (d *itemDrive) pathsThere() []string {
@@ -566,7 +648,7 @@ func (d *itemDrive) pathsThere() []string {
 func TestStoreItems_AWindowAppliesInAnyOrder(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
-	d.observe(fileThere("f", "in", "out/in/f"), folderThere("in", "out", "out/in"), folderThere("out", "", "out"), fileThere("g", "out", "out/g"))
+	d.observe(fileThere("f", "in", "f"), folderThere("in", "out", "in"), folderThere("out", "", "out"), fileThere("g", "out", "g"))
 	require.Equal(t, []string{"out", "out/g", "out/in", "out/in/f"}, d.pathsThere())
 
 	gone := folderThere("out", "", "out")
@@ -576,7 +658,7 @@ func TestStoreItems_AWindowAppliesInAnyOrder(t *testing.T) {
 
 	a, b := fileThere("a", "", "one"), fileThere("b", "", "two")
 	d.observe(a, b)
-	a.Path, b.Path = "two", "one"
+	a.Name, b.Name = "two", "one"
 	d.observe(a, b)
 	issues, err := d.ListObservationIssues(t.Context())
 	require.NoError(t, err)
@@ -606,7 +688,7 @@ func TestStoreItems_WhatSyncLeavesAloneKeepsItsName(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
 	ctx := t.Context()
-	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"), fileThere("g", "dir", "dir/g"))
+	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "f"), fileThere("g", "dir", "g"))
 	for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
 	}
 	d.requireSame()
@@ -633,44 +715,68 @@ func TestStoreItems_WhatSyncLeavesAloneKeepsItsName(t *testing.T) {
 // Validates: R-2.4.2, R-2.4.20
 //
 // An item that left a name sync does not look at is shown once, where it is: a
-// second entry at the old name would hide that it moved.
+// second entry at the old name would hide that it moved, or that nobody knows
+// where to.
 func TestStoreItems_AnItemThatLeftAHiddenNameIsShownOnce(t *testing.T) {
 	t.Parallel()
-	d := newItemDrive(t, 1)
-	d.observe(folderThere("dir", "", "dir"), folderThere("seen", "", "seen"), fileThere("f", "dir", "dir/f"))
-	for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+	for name, parent := range map[string]string{"to a folder sync looks at": "seen", "to a folder nobody reported": "nowhere"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newItemDrive(t, 1)
+			d.observe(folderThere("dir", "", "dir"), folderThere("seen", "", "seen"), fileThere("f", "dir", "f"))
+			for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+			}
+			d.observe(fileThere("f", parent, "f"))
+			_, look, err := d.ReadLook(t.Context(), &LookOptions{
+				Began: d.tick(), Filter: syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{IgnoredPaths: []string{"dir/f"}}),
+			})
+			require.NoError(t, err)
+			var parents []string
+			for _, e := range look[syncdecide.OneDrive].Entries {
+				if e.Ref == "f" {
+					parents = append(parents, e.Parent)
+				}
+			}
+			assert.Equal(t, []string{parent}, parents)
+		})
 	}
-	d.observe(fileThere("f", "seen", "seen/f"))
-	_, look, err := d.ReadLook(t.Context(), &LookOptions{
-		Began: d.tick(), Filter: syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{IgnoredPaths: []string{"dir/f"}}),
-	})
-	require.NoError(t, err)
-	var parents []string
-	for _, e := range look[syncdecide.OneDrive].Entries {
-		if e.Ref == "f" {
-			parents = append(parents, e.Parent)
-		}
-	}
-	assert.Equal(t, []string{"seen"}, parents)
 }
 
 // Validates: R-2.15.3, R-2.17.2
 //
-// What a rebuilt OneDrive list lacks goes up again, folder and content. A
-// folder that stayed here for what sync ignores in it does not.
-func TestStoreItems_WhatGoesUpAgainAndWhatDoesNot(t *testing.T) {
+// A listing of everything takes the place of what was stored, with the
+// position it leaves. An item in a folder the listing lacks waits for an answer
+// about the folder.
+func TestCommitObservationWindow_AListingOfEverythingReplacesTheTree(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
-	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"))
+	d.observe(folderThere("dir", "", "dir"), fileThere("in", "dir", "in"), fileThere("stays", "", "stays"), fileThere("goes", "", "goes"))
+	did := d.list(syncdomain.ExtentWhole, fileThere("in", "dir", "in"), fileThere("stays", "", "stays"))
+	assert.Equal(t, ObservedWindow{Changed: true}, did)
+	assert.Equal(t, []string{"stays"}, d.pathsThere())
+	_, _, known, err := remoteEntryTx(t.Context(), d.db, "in")
+	require.NoError(t, err)
+	assert.True(t, known)
+	state, err := d.ReadObservationState(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "listed", state.Cursor)
+
+	assert.Equal(t, ObservedWindow{}, d.list(syncdomain.ExtentWhole, fileThere("in", "dir", "in"), fileThere("stays", "", "stays")))
+	assert.Equal(t, ObservedWindow{Changed: true}, d.list(syncdomain.ExtentWhole))
+	assert.Empty(t, d.pathsThere(), "a listing of nothing is a listing")
+}
+
+// Validates: R-2.17.2
+//
+// A folder that stayed here for what sync ignores in it does not go up again.
+func TestStoreItems_AFolderKeptHereDoesNotGoUpAgain(t *testing.T) {
+	t.Parallel()
+	d := newItemDrive(t, 1)
+	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "f"))
 	for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
 	}
 	gone := folderThere("dir", "", "dir")
-	gone.IsDeleted, gone.ReuploadLocal = true, true
-	d.observe(gone)
-	assert.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}))
-	assert.Equal(t, []string{"dir", "dir/f"}, d.pathsThere())
-
-	gone.ItemID, gone.ReuploadLocal = d.rowsThere()[0].ItemID, false
+	gone.IsDeleted = true
 	d.observe(gone)
 	d.keeps = true
 	assert.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}), "the file goes and the folder stays")
@@ -681,21 +787,27 @@ func TestStoreItems_WhatGoesUpAgainAndWhatDoesNot(t *testing.T) {
 
 // Validates: R-2.15.3
 //
-// A folder OneDrive lost and did not answer about goes up again, with what is in
-// it, once OneDrive says that it is gone, however many listings lack it before.
-// One that OneDrive has shown since was not lost: that it is gone later is a delete.
-func TestStoreItems_WhatOneDriveLostGoesUpAgainWhenItAnswers(t *testing.T) {
+// What a listing lacks after OneDrive lost changes goes up again, folder and
+// content, once OneDrive says that it is gone, however many listings lack it
+// before OneDrive answers. One that OneDrive has shown since was not lost: that
+// it is gone later is a delete.
+func TestSaveAnswers_WhatOneDriveLostGoesUpAgain(t *testing.T) {
 	t.Parallel()
 	drive := driveid.New(itemTestDrive)
-	gone, asked := folderThere("dir", "", "dir"), map[syncdecide.Read]*syncdecide.Entry{{Ref: "dir"}: nil}
+	dir, in := folderThere("dir", "", "dir"), fileThere("f", "dir", "f")
+	gone := dir
 	gone.IsDeleted = true
-	list := func(lost bool, ids ...string) func(*itemDrive) {
+	list := func(covers syncdomain.Extent, items ...syncdomain.ObservedItem) func(*itemDrive) {
+		return func(d *itemDrive) { d.list(covers, items...) }
+	}
+	read := func(answer *syncdecide.Entry, forgets bool) func(*itemDrive) {
 		return func(d *itemDrive) {
-			_, err := d.CommitObservationWindow(d.t.Context(), nil, &syncdomain.Unanswered{IDs: ids, Lost: lost}, "", drive)
+			forgot, err := d.SaveAnswers(d.t.Context(), drive, map[syncdecide.Read]*syncdecide.Entry{{Ref: "dir"}: answer})
 			require.NoError(d.t, err)
+			assert.Equal(d.t, forgets, forgot)
 		}
 	}
-	loses, lacks := list(true, "dir"), list(false, "dir")
+	loses, lacks := list(syncdomain.ExtentWholeAfterLoss), list(syncdomain.ExtentWhole)
 	for name, c := range map[string]struct {
 		before []func(*itemDrive)
 		lost   bool
@@ -704,43 +816,32 @@ func TestStoreItems_WhatOneDriveLostGoesUpAgainWhenItAnswers(t *testing.T) {
 		"after no loss":             {[]func(*itemDrive){lacks}, false},
 		"after a listing since":     {[]func(*itemDrive){loses, lacks}, true},
 		"after two losses":          {[]func(*itemDrive){loses, loses}, true},
-		"after another item's loss": {[]func(*itemDrive){list(true, "other")}, false},
-		"found by a listing since":  {[]func(*itemDrive){loses, list(false)}, false},
-		"shown since":               {[]func(*itemDrive){loses, func(d *itemDrive) { d.observe(folderThere("dir", "", "dir")) }}, false},
-		"read since": {[]func(*itemDrive){loses, func(d *itemDrive) {
-			forgot, err := d.SaveAnswers(d.t.Context(), drive, map[syncdecide.Read]*syncdecide.Entry{
-				{Ref: "dir"}: {Ref: "dir", Name: "dir", Type: syncdomain.ItemTypeFolder, Facts: syncdecide.Facts{ID: "dir"}},
-			})
-			require.NoError(d.t, err)
-			assert.False(d.t, forgot)
-		}}, false},
+		"after another item's loss": {[]func(*itemDrive){list(syncdomain.ExtentWholeAfterLoss, dir), lacks}, false},
+		"found by a listing since":  {[]func(*itemDrive){loses, list(syncdomain.ExtentWhole, dir, in), lacks}, false},
+		"shown since":               {[]func(*itemDrive){loses, func(d *itemDrive) { d.observe(dir, in) }, lacks}, false},
+		"read since": {[]func(*itemDrive){loses, read(&syncdecide.Entry{
+			Ref: "dir", Name: "dir", Type: syncdomain.ItemTypeFolder, Facts: syncdecide.Facts{ID: "dir"},
+		}, false)}, false},
+		"reported gone since": {[]func(*itemDrive){loses, func(d *itemDrive) { d.observe(gone) }}, true},
+		"deleted since":       {[]func(*itemDrive){list(syncdomain.ExtentWholeAfterLoss, dir, in), func(d *itemDrive) { d.observe(gone) }}, false},
 	} {
-		for how, answer := range map[string]func(*itemDrive){
-			"told by a window": func(d *itemDrive) { d.observe(gone) },
-			"read directly": func(d *itemDrive) {
-				forgot, err := d.SaveAnswers(d.t.Context(), drive, asked)
-				require.NoError(d.t, err)
-				assert.Equal(d.t, c.lost, forgot)
-			},
-		} {
-			t.Run(name+", "+how, func(t *testing.T) {
-				t.Parallel()
-				d := newItemDrive(t, 1)
-				d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"))
-				for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
-				}
-				for _, step := range c.before {
-					step(d)
-				}
-				answer(d)
-				assert.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}))
-				if c.lost {
-					assert.Equal(t, []string{"dir", "dir/f"}, d.pathsThere())
-				} else {
-					assert.Empty(t, d.pathsThere())
-				}
-			})
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newItemDrive(t, 1)
+			d.observe(dir, in)
+			for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+			}
+			for _, step := range c.before {
+				step(d)
+			}
+			read(nil, c.lost)(d)
+			assert.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}))
+			if c.lost {
+				assert.Equal(t, []string{"dir", "dir/f"}, d.pathsThere())
+			} else {
+				assert.Empty(t, d.pathsThere())
+			}
+		})
 	}
 }
 
@@ -823,7 +924,7 @@ func TestStoreItems_ARowThatCannotBeReadEndsTheLook(t *testing.T) {
 		`UPDATE items SET l_begun = 'no note' WHERE r_id = 'f'`,
 	} {
 		d := newItemDrive(t, 1)
-		d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"))
+		d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "f"))
 		for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
 		}
 		_, err := d.db.ExecContext(t.Context(), damage)
@@ -845,7 +946,7 @@ func TestStoreItems_AHeldViewFollowsAFolderThatMoves(t *testing.T) {
 		for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
 		}
 	}
-	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"))
+	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "f"))
 	settle()
 	held, err := d.Load(t.Context())
 	require.NoError(t, err)
@@ -1038,7 +1139,7 @@ func TestStoreItems_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 	store := openStoreAt(t, filepath.Join(t.TempDir(), "state.db"))
 	ctx, drive := t.Context(), driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: drive, ItemID: "a", ParentID: "root", Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
+		{DriveID: drive, ItemID: "a", ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
 	}, "link", drive))
 
 	_, err := store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{{Name: "b.txt"}: nil})
@@ -1179,7 +1280,7 @@ func TestStoreByItem_WhatWasMissedIsNotSettled(t *testing.T) {
 		`UPDATE items SET l_missed = 1 WHERE item_type = 'file'`, `UPDATE items SET r_missed = 1 WHERE item_type = 'file'`,
 	} {
 		d := newItemDrive(t, 1)
-		d.observe(folderThere("dir", "", "dir"), fileThere("file", "dir", "dir/file"))
+		d.observe(folderThere("dir", "", "dir"), fileThere("file", "dir", "file"))
 		for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
 		}
 		_, err := d.db.ExecContext(t.Context(), mark)
@@ -1196,4 +1297,45 @@ func TestStoreByItem_WhatWasMissedIsNotSettled(t *testing.T) {
 // of what the step leaves.
 func noteOf(step *syncdecide.Step, known *syncdecide.Facts, at int64) *syncdecide.Begun {
 	return &syncdecide.Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: *known, At: at}
+}
+
+// Validates: R-2.4.12, R-6.1.1
+//
+// What the listing shows just as remembered is in the look all the same when a
+// direct read said something about it, and when the file here is another one.
+func TestReadLook_WhatElseIsNotSettled(t *testing.T) {
+	t.Parallel()
+
+	for name, unsettle := range map[string]func(d *itemDrive, o *LookOptions){
+		"a direct read found it gone": func(_ *itemDrive, o *LookOptions) {
+			o.Answers = map[syncdecide.Read]*syncdecide.Entry{{Ref: "file"}: nil}
+		},
+		"a direct read by name found it": func(_ *itemDrive, o *LookOptions) {
+			o.Answers = map[syncdecide.Read]*syncdecide.Entry{{Name: "new"}: {Ref: "file", Name: "new", Type: syncdomain.ItemTypeFile}}
+		},
+		"another file with the same content and times": func(d *itemDrive, _ *LookOptions) {
+			_, err := d.db.ExecContext(d.t.Context(), `UPDATE local_state SET local_inode = local_inode + 100 WHERE path = 'dir/file'`)
+			require.NoError(d.t, err)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d := newItemDrive(t, 1)
+			d.observe(folderThere("dir", "", "dir"), fileThere("file", "dir", "file"))
+			for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+			}
+			o := &LookOptions{Began: d.tick()}
+			known, _, err := d.ReadLook(t.Context(), o)
+			require.NoError(t, err)
+			require.Empty(t, known.Items, "all is settled")
+
+			unsettle(d, o)
+			known, _, err = d.ReadLook(t.Context(), o)
+			require.NoError(t, err)
+			assert.True(t, slices.ContainsFunc(known.Items, func(x syncdecide.Item) bool {
+				return x.Sides[syncdecide.OneDrive].Facts.ID == "file"
+			}))
+		})
+	}
 }

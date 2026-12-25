@@ -40,9 +40,17 @@ JSON: nothing asks for a part of it.
 
 ### A tree of rows
 
-`store_remote_tree.go` keeps OneDrive's side. A folder that moves is one row, so
-an observation window needs no order: where every live item is goes in first,
-then the deletes, each with what is still in it.
+`store_remote_tree.go` keeps OneDrive's side, each item under its ID with the ID
+of its folder. A folder that moves is one row, so
+an observation window (`treeWindow`) needs no order: where every live item is
+goes in first, then the deletes, each with what is still in it. What a report
+leaves out is as an earlier one had it
+(`TestCommitObservation_ASparseReportKeepsWhatItLeavesOut`). An item whose folder has no row
+is kept as reported. What sync leaves alone has a row too, so that what is in it
+is recognized whenever it comes, but a look loads neither its contents nor,
+while the folder around it is settled, the thing itself
+(`TestCommitObservation_WhatSyncLeavesAloneIsNoPartOfTheMirror`,
+`TestStoreItems_APartWithWhatSyncLeavesAloneDecidesAsTheWholeDoes`).
 
 ### A look
 
@@ -139,7 +147,7 @@ artifacts, not a multisync cache.
 | The synced-state cache stays the one object callers hold across reloads, and a decision is made from the store, not from the cache. | `TestStoreItems_AHeldViewFollowsAFolderThatMoves`, `TestSteps_ADecisionReadsTheStoreNotTheRunsCache` |
 | A look returns what is not settled, with its surroundings, in one transaction that takes no write lock; the engine holds no SQL or table name of it. | `TestStoreItems_APartOfTheDriveDecidesAsTheWholeDoes`, `TestStoreItems_ARowThatCannotBeReadEndsTheLook`, `TestReadLook_ReadsWhileAnotherConnectionHoldsTheWriteLock` |
 | A folder re-created online (new item ID, same path) stays the item it was, and uploads land in the live folder; a full rescan where every item has a new ID plans no transfers (R-2.10.49). | `TestRunOnce_FolderRecreatedOnlineRebindsAndUploadsIntoTheNewItem`, `TestRunOnce_FullRescanWithEveryFolderReboundPlansNoTransfers` |
-| One observation window converges to the same remote_state whatever its order: swaps, renames onto a freed name, create-before-move-away, delete and re-create across pages, a folder moved out of a deleted folder, and a full rescan's late orphan delete raise no remote name twin (R-2.12.7). | `TestCommitObservation_PathSwapInOneWindow`, `TestCommitObservation_CreateAtPathBeforeOccupantRenamedAway`, `TestCommitObservation_DeleteAndRecreateSamePathAcrossPages`, `TestCommitObservation_FolderMovedOutOfADeletedFolderKeepsItsSubtree`, `TestCommitObservation_RepeatedItemInOneWindowUsesItsLastObservation`, `TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart`, `TestCommitObservation_WindowResultIsOrderIndependent`, `TestStoreItems_AWindowAppliesInAnyOrder`, `TestRunOnce_FullRescanWithItemReplacedAtSamePath` |
+| One observation window converges to the same remote_state whatever its order: swaps, renames onto a freed name, create-before-move-away, delete and re-create across pages, a folder moved out of a deleted folder, and a full rescan that lists only the replacement raise no remote name twin (R-2.12.7). | `TestCommitObservation_PathSwapInOneWindow`, `TestCommitObservation_CreateAtPathBeforeOccupantRenamedAway`, `TestCommitObservation_DeleteAndRecreateSamePathAcrossPages`, `TestCommitObservation_FolderMovedOutOfADeletedFolderKeepsItsSubtree`, `TestCommitObservation_RepeatedItemInOneWindowUsesItsLastObservation`, `TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart`, `TestCommitObservation_WindowResultIsOrderIndependent`, `TestStoreItems_AWindowAppliesInAnyOrder`, `TestRunOnce_FullRescanWithItemReplacedAtSamePath` |
 | Engine startup refuses a state DB that fails `PRAGMA quick_check` with the `corrupt` reason and reset guidance, instead of planning from a damaged `remote_state`; a check that fails for any other reason is an ordinary failure (R-2.5.8). | `TestNewEngine_RequiresResetForCorruptStateDB`, `TestIntegrityCheckFailure_OnlyDamageIsCorrupt`, `TestCheckStoreIntegrity_CanceledCheckIsNotDamage` |
 | Engine startup rebuilds a store an older version wrote (its generation marker is below the current one) under the store lock, deleting nothing on either side afterwards; refuses one a newer version wrote, unmodified, with the `newer_version` reason; keeps refusing one with no readable marker or another shape at the current generation; and reports a rebuild whose delete fails as an ordinary failure that keeps the older store (R-2.5.9). | `TestRunOnce_StoreFromAnOlderGenerationIsRebuiltAndDeletesNothing`, `TestNewEngine_StoreFromANewerGenerationIsRefusedUntouched`, `TestNewEngine_RequiresResetForUnsupportedStoreGeneration`, `TestApplySchema_NewerGenerationIsNamedNewer`, `TestApplySchema_CurrentGenerationWithAnotherShapeIsNotAGenerationMismatch`, `TestApplySchema_AnOlderGenerationIsNamedOlderWhateverItsShape`, `TestOpenEngineSyncStore_RebuildThatCannotDeleteKeepsTheOlderStore`, `TestFormatStartupResultMessage_StandaloneNewerStoreSaysToRunTheNewerVersion`, `TestReadDriveStatusSnapshot_NamesAStoreAnotherVersionWrote`, `TestReadDriveStatusSnapshot_CurrentGenerationReads`, `TestCanonicalSchema_EverySchemaChangeRaisesTheGeneration` |
 | A successful upload, download, folder create or move without a remote item ID is refused, because the next observation knows the item by nothing else (R-2.5.7). | `TestSyncStore_RefusesAnOutcomeWithoutAnItemID` |
@@ -231,7 +239,7 @@ restart the trial was due at once
 | --- | --- | --- |
 | `block_scopes.last_try_at` | the clock; with `wait` after it, a server-given wait or a local 60 s, the next trial | only without `wait` |
 | `retry_work.last_try_at` | the clock; `wait` after it is a backoff of at most an hour (75 minutes with jitter), or 0 at a release | yes |
-| `observation_state.next_full_remote_refresh_at` | the clock plus the refresh cadence or the undecided-orphan backoff, or a clamp to the clock plus a fixed delay | yes |
+| `observation_state.next_full_remote_refresh_at` | the clock plus the refresh cadence or the undecided-shortcut backoff, or a clamp to the clock plus a fixed delay | yes |
 | `delete_ledger.committed_at`, and the window bounds compared to it | the clock, and the clock less the 24-hour `DeleteSafetyWindow` | yes |
 | `remote_tree.mtime`, `items.r_mtime` | the item's `lastModifiedDateTime` | no |
 
@@ -590,11 +598,11 @@ same as one OneDrive reported (R-2.12.6,
 Twins must be real: two items that still have one name in one folder once the
 whole window is applied. A window can report a newcomer before the item whose
 name it takes has left (a swap, save-as-new-then-rename, delete and re-create
-across pages, or a full rescan's orphan delete made after the replacement), and
-a folder's deletion before the move of what was in it. `applyObservationToTreeTx`
+across pages, or a full rescan that lists only the replacement), and
+a folder's deletion before the move of what was in it. `treeWindow.apply`
 (R-2.12.7) therefore:
 
-1. keeps only the last observation of each item (each is a full snapshot);
+1. believes the last report of an item about whether it is there;
 2. puts every live item where it is reported, by its ID and its parent's ID;
 3. then applies the deletes, each with what is still in the folder, so that what
    moved out of it stays.

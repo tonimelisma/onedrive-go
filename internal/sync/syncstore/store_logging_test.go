@@ -244,17 +244,12 @@ func TestSyncStore_LogsObservationChanges(t *testing.T) {
 			want: []storeLogRecord{{message: "observation cursor saved", attrs: map[string]string{"drive_id": drive.String(), "first": "true"}}},
 		},
 		{
-			name: "a full refresh with an undecided orphan",
+			name: "a full refresh",
 			act: func(ctx context.Context, store *SyncStore) error {
-				if err := store.MarkFullRemoteRefresh(ctx, drive, at, syncdomain.RemoteObservationModeDelta); err != nil {
-					return err
-				}
-				_, err := store.RecordFullRefreshOrphans(ctx, drive, at, true)
-				return err
+				return store.MarkFullRemoteRefresh(ctx, drive, at, syncdomain.RemoteObservationModeDelta)
 			},
 			want: []storeLogRecord{
 				{message: "full remote refresh recorded", attrs: map[string]string{"mode": "delta"}},
-				{message: "full remote refresh left an orphan undecided", attrs: map[string]string{"streak": "1", "deadline_moved": "true"}},
 			},
 		},
 		{

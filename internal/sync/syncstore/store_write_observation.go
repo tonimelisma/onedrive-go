@@ -16,8 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -26,66 +24,84 @@ import (
 // CommitObservation atomically persists observed remote mirror state and may
 // also advance the primary observation cursor in the same transaction.
 func (s *SyncStore) CommitObservation(ctx context.Context, events []syncdomain.ObservedItem, newToken string, driveID driveid.ID) error {
-	_, err := s.CommitObservationWindow(ctx, events, nil, newToken, driveID)
+	_, err := s.CommitObservationWindow(ctx, &ObservationWindow{Items: events, Cursor: newToken, DriveID: driveID})
 
 	return err
 }
 
-// CommitObservationWindow is CommitObservation for a caller that schedules
-// full checks. missingDelete reports that OneDrive may have deleted an item
-// the window says nothing about (applyObservationToTreeTx, windowMissesADelete).
-// unanswered comes with a listing of everything, and is nil with any other window.
-func (s *SyncStore) CommitObservationWindow(
-	ctx context.Context,
-	events []syncdomain.ObservedItem,
-	unanswered *syncdomain.Unanswered,
-	newToken string,
-	driveID driveid.ID,
-) (missingDelete bool, err error) {
+// ObservationWindow is one report of what OneDrive holds.
+type ObservationWindow struct {
+	Items []syncdomain.ObservedItem
+	// Covers says what an item the window does not name is.
+	Covers syncdomain.Extent
+	// Cursor is the change-list position after the window, "" to leave it.
+	Cursor  string
+	DriveID driveid.ID
+	// Filter says which paths sync looks at.
+	Filter syncdomain.ContentFilter
+}
+
+// ObservedWindow is what a window did to what is stored.
+type ObservedWindow struct {
+	// Changed says that an item sync looks at is another, elsewhere or gone.
+	Changed bool
+	// MissingDelete says that OneDrive may have deleted an item the window says
+	// nothing about (treeWindow.remove, windowMissesADelete).
+	MissingDelete bool
+}
+
+// CommitObservationWindow is CommitObservation for a caller that acts on what
+// the window did.
+func (s *SyncStore) CommitObservationWindow(ctx context.Context, window *ObservationWindow) (did ObservedWindow, err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
-		return false, fmt.Errorf("syncstore: beginning observation transaction: %w", err)
+		return did, fmt.Errorf("syncstore: beginning observation transaction: %w", err)
 	}
 	defer func() {
 		err = finalizeTxRollback(err, tx, "syncstore: rollback observation transaction")
 	}()
 
-	cursorMoved, deletedFolder, commitErr := s.commitObservationTx(ctx, tx, events, unanswered, newToken, driveID)
-	if commitErr != nil {
-		err = commitErr
-		return false, err
+	w := &treeWindow{SyncStore: s, tx: tx, visible: window.Filter.Visible}
+	cursorMoved, err := s.commitObservationTx(ctx, w, window)
+	if err != nil {
+		return did, err
 	}
-	placed := make([]string, len(events))
-	for i := range events {
-		placed[i] = events[i].ItemID
+	if reportErr := w.report(ctx); reportErr != nil {
+		return did, reportErr
 	}
-	if missingDelete, err = s.reconcileTreeTwinIssuesTx(ctx, tx, placed, events); err != nil {
-		return false, err
+	placed := make([]string, len(w.changed))
+	for i := range w.changed {
+		placed[i] = w.changed[i].ItemID
 	}
-	missingDelete = missingDelete || deletedFolder
+	if did.MissingDelete, err = s.reconcileTreeTwinIssuesTx(ctx, tx, placed, window.Items); err != nil {
+		return did, err
+	}
+	did.Changed, did.MissingDelete = w.seen, did.MissingDelete || w.missingDelete
 	if crashErr := s.reachCrashPoint(syncdomain.CrashPointCommitObservation); crashErr != nil {
-		err = crashErr
-		return false, err
+		return did, crashErr
 	}
 
 	if err = tx.Commit(); err != nil {
-		return false, fmt.Errorf("syncstore: committing observation transaction: %w", err)
+		return did, fmt.Errorf("syncstore: committing observation transaction: %w", err)
 	}
 	s.forgetCachedSyncedState()
 
 	// An idle poll commits no item and the cursor it already had: no record.
-	if len(events) > 0 || cursorMoved {
+	if len(window.Items) > 0 || w.lacking > 0 || cursorMoved {
 		s.logger.Debug("observations committed",
-			slog.Int("items", len(events)),
-			slog.Int("deleted", deletedItemCount(events)),
+			slog.Int("items", len(window.Items)),
+			slog.Int("deleted", deletedItemCount(window.Items)),
+			slog.Int("lacking", w.lacking),
+			slog.Int("changed", len(w.changed)),
+			slog.Bool("sync_looks_at_one", did.Changed),
 			slog.Bool("cursor_moved", cursorMoved),
-			slog.Bool("missing_delete", missingDelete),
-			slog.String("drive_id", driveID.String()),
+			slog.Bool("missing_delete", did.MissingDelete),
+			slog.String("drive_id", window.DriveID.String()),
 			slog.Duration("duration", syncdomain.WallSince(tx.startedAt)),
 		)
 	}
 
-	return missingDelete, nil
+	return did, nil
 }
 
 // deletedItemCount is how many of a window's items are reported deleted.
@@ -100,22 +116,20 @@ func deletedItemCount(events []syncdomain.ObservedItem) int {
 	return deleted
 }
 
-// commitObservationTx applies the window and saves the cursor in tx. It returns
-// whether the cursor changed, and what applyObservationToTreeTx does.
+// commitObservationTx applies the window w and saves the cursor with it. It returns
+// whether the cursor changed.
 func (s *SyncStore) commitObservationTx(
 	ctx context.Context,
-	tx sqlTxRunner,
-	events []syncdomain.ObservedItem,
-	unanswered *syncdomain.Unanswered,
-	newToken string,
-	driveID driveid.ID,
-) (cursorMoved, missingDelete bool, err error) {
+	w *treeWindow,
+	window *ObservationWindow,
+) (cursorMoved bool, err error) {
+	tx, driveID, events := w.tx, window.DriveID, window.Items
 	state, err := readObservationStateFromTx(ctx, tx)
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
 	if ensureErr := s.ensureContentDriveIDTx(ctx, tx, driveID, state); ensureErr != nil {
-		return false, false, ensureErr
+		return false, ensureErr
 	}
 	if driveID.IsZero() {
 		driveID = state.ContentDriveID
@@ -126,47 +140,18 @@ func (s *SyncStore) commitObservationTx(
 			events[i].DriveID = driveID
 		}
 	}
-	if missingDelete, err = s.applyObservationToTreeTx(ctx, tx, events, unanswered); err != nil {
-		return false, false, err
+	if err := w.apply(ctx, events, window.Covers); err != nil {
+		return false, err
 	}
 
-	if newToken != "" {
-		cursorMoved = state.Cursor != newToken
-		state.Cursor = newToken
+	if window.Cursor != "" {
+		cursorMoved = state.Cursor != window.Cursor
+		state.Cursor = window.Cursor
 		if saveErr := s.writeObservationStateTx(ctx, tx, state); saveErr != nil {
-			return false, false, saveErr
+			return false, saveErr
 		}
 	}
-	return cursorMoved, missingDelete, nil
-}
-
-// latestObservationPerItem returns the window's items with only the last
-// observation of each item ID, in the position of that last observation.
-func latestObservationPerItem(events []syncdomain.ObservedItem) []*syncdomain.ObservedItem {
-	last := make(map[string]int, len(events))
-	for i := range events {
-		last[events[i].ItemID] = i
-	}
-
-	window := make([]*syncdomain.ObservedItem, 0, len(last))
-	for i := range events {
-		if last[events[i].ItemID] == i {
-			window = append(window, &events[i])
-		}
-	}
-
-	return window
-}
-
-// parentsFirst orders the window's items by the depth of their paths, items of
-// one depth in window order, so a folder without an ID in its children's
-// reports is found by its path (remoteTreeParentTx).
-func parentsFirst(window []*syncdomain.ObservedItem) []*syncdomain.ObservedItem {
-	slices.SortStableFunc(window, func(a, b *syncdomain.ObservedItem) int {
-		return strings.Count(a.Path, "/") - strings.Count(b.Path, "/")
-	})
-
-	return window
+	return cursorMoved, nil
 }
 
 // ForgetRemoteItem removes itemID, and its subtree when it is a folder, from

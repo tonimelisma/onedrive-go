@@ -49,13 +49,13 @@ type RetryWorkFailure struct {
 	Refusals int
 }
 
-// ObservedItem represents a single item from a delta API response, ready
-// for CommitObservation to process against existing remote_state.
+// ObservedItem is what OneDrive reported of one item. Its folder is known by
+// its ID alone: whether anything is known of that folder is not asked here.
 type ObservedItem struct {
 	DriveID  driveid.ID
 	ItemID   string
-	ParentID string // the folder it is in
-	Path     string
+	ParentID string // the folder it is in, empty for the synced folder
+	Name     string // empty when the report left it out
 	ItemType ItemType
 	Hash     string
 	Size     int64
@@ -64,25 +64,12 @@ type ObservedItem struct {
 	Mtime       int64
 	ETag        string
 	IsDeleted   bool
-	// Missing says that OneDrive did not report the delete: a complete listing
-	// lacked the item, and a direct read did not find it.
-	Missing bool
-	// ReuploadLocal also forgets the deleted item's synced rows, subtree
-	// included, so its local copy plans as an upload (R-2.15.3).
-	ReuploadLocal bool
+	// LeftAlone says that sync touches neither the item nor anything in it.
+	LeftAlone bool
+	// ParentUnknown and TypeUnknown say that the report left the folder, or
+	// the kind and with it the content, out. What is left out did not change.
+	ParentUnknown, TypeUnknown bool
 }
-
-// Unanswered are the remembered items a listing of everything lacked and
-// OneDrive did not answer about when it was asked (R-2.15.3).
-type Unanswered struct {
-	IDs []string
-	// Lost says that OneDrive had lost changes before the listing, so what it
-	// lacks was not deleted.
-	Lost bool
-}
-
-// Any reports whether OneDrive left an item open.
-func (u *Unanswered) Any() bool { return u != nil && len(u.IDs) > 0 }
 
 // RemoteStateRow represents a row of the remote_state view.
 type RemoteStateRow struct {

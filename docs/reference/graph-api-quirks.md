@@ -189,9 +189,9 @@ Upgrade note: a name with a literal `%XX` sequence that an earlier build decoded
 Items with a `package` facet (`type: "oneNote"`) have no `file` or `folder`
 facet. Database schemas expecting every item to have a type will fail. Current
 product boundary: Graph normalization keeps package items as provider truth for
-direct file operations. Sync observation filters package items because they are
-not normal file/folder content. Items in a package name it as their parent, so
-the listing of a shared folder counts it with the folders (`Item.HoldsItems`).
+direct file operations. Sync records a package and what is in it, and leaves
+both alone. Items in a package name it as their parent, so `Item.HoldsItems` in
+`internal/graph` counts it with the folders.
 
 ### Delta Endpoint Consistency Lag
 
@@ -242,7 +242,7 @@ Delta deletion events are delivered **exactly once**. If the client's token wind
 
 The combination of consistency lag (above) and ephemeral deletions creates a window where: (1) a deletion is performed, (2) the client calls delta before the deletion propagates to the change log, (3) delta returns zero events + new token, (4) the client saves the new token, permanently skipping the deletion.
 
-Mitigation requires both a zero-event token guard (don't advance token on empty responses) and periodic full remote refresh (enumerate all items, detect orphans in the synced state).
+Mitigation requires both a zero-event token guard (don't advance token on empty responses) and periodic full remote refresh (list every item, then ask about each remembered one that is missing).
 
 ### Personal Phantom System Drives
 
