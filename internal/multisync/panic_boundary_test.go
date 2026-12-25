@@ -62,6 +62,8 @@ func panicErrorLogs(capture *synctest.LogCapture) []synctest.CapturedRecord {
 // no Error in the log file and no failure status for systemd.
 //
 // Validates: R-6.3.10
+//
+//stress:repeat
 func TestRunWatch_LoopPanicIsLoggedWithStackAndReturnsAnError(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:loop-panic-example-com", "LoopPanic")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -112,6 +114,8 @@ func TestRunWatch_LoopPanicIsLoggedWithStackAndReturnsAnError(t *testing.T) {
 // socket, in that order, before RunWatch returns the panic.
 //
 // Validates: R-6.3.10, R-6.3.9
+//
+//stress:repeat
 func TestRunWatch_APanicDuringStartupStopsTheDrivesThatStarted(t *testing.T) {
 	first := testStandaloneMount(t, "personal:startup-first-example-com", "StartupFirst")
 	second := testStandaloneMount(t, "personal:startup-second-example-com", "StartupSecond")
@@ -173,6 +177,8 @@ func (l panickingListener) Accept() (net.Conn, error) {
 // its drain.
 //
 // Validates: R-6.3.10, R-2.9.7
+//
+//stress:repeat
 func TestRunWatch_ControlServerPanicEndsTheWatch(t *testing.T) {
 	if !synctest.InChild(t) {
 		// The parent only reruns this test in a child process, which owns
@@ -216,6 +222,8 @@ func TestRunWatch_ControlServerPanicEndsTheWatch(t *testing.T) {
 // its own: it finishes its pass. The panic is logged once with its stack.
 //
 // Validates: R-6.3.10, R-2.9.7
+//
+//stress:repeat
 func TestRunOnce_ControlServerPanicIsLoggedAndThePassFinishes(t *testing.T) {
 	if !synctest.InChild(t) {
 		// The parent only reruns this test in a child process, which owns
@@ -268,6 +276,8 @@ func TestRunOnce_ControlServerPanicIsLoggedAndThePassFinishes(t *testing.T) {
 // its config again.
 //
 // Validates: R-6.3.10, R-4.4.3
+//
+//stress:repeat
 func TestWatchConfigReloadTriggers_PanicIsReportedOnTheFatalChannel(t *testing.T) {
 	if !synctest.InChild(t) {
 		// The parent only reruns this test in a child process, which owns
@@ -302,6 +312,8 @@ func TestWatchConfigReloadTriggers_PanicIsReportedOnTheFatalChannel(t *testing.T
 // watch ends with the panic.
 //
 // Validates: R-6.3.10, R-6.3.9
+//
+//stress:repeat
 func TestRetireWatchRunner_APanickingEngineCloseFailsClosed(t *testing.T) {
 	if !synctest.InChild(t) {
 		// The parent only reruns this test in a child process, which owns
@@ -343,6 +355,8 @@ func TestRetireWatchRunner_APanickingEngineCloseFailsClosed(t *testing.T) {
 // fails with the panic, as with a close that runs over.
 //
 // Validates: R-6.3.10, R-6.3.9
+//
+//stress:repeat
 func TestRunOnce_APanickingEngineCloseFailsTheRun(t *testing.T) {
 	if !synctest.InChild(t) {
 		// The parent only reruns this test in a child process, which owns
@@ -381,6 +395,8 @@ func TestRunOnce_APanickingEngineCloseFailsTheRun(t *testing.T) {
 // and returns, and the drive that owns it is unaffected.
 //
 // Validates: R-6.3.8, R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_AShortcutPanicIsThatShortcutsErrorAndThePassFinishes(t *testing.T) {
 	if !synctest.InChild(t) {
 		// The parent only reruns this test in a child process, which owns
@@ -438,6 +454,8 @@ func TestRunOnce_AShortcutPanicIsThatShortcutsErrorAndThePassFinishes(t *testing
 // package's default the record would bypass slog and the log file.
 //
 // Validates: R-6.3.10
+//
+//stress:repeat
 func TestControlServer_HandlerPanicIsLoggedThroughTheOwnersLogger(t *testing.T) {
 	t.Parallel()
 
@@ -494,6 +512,8 @@ func oneDriveWork(t *testing.T, cfg *OrchestratorConfig, logger *slog.Logger) ([
 // report the drive's run already made, and the pass goes on.
 //
 // Validates: R-6.3.10, R-2.4.8
+//
+//stress:repeat
 func TestRunIndexedMountWork_APanicWhileStartingShortcutsIsThatDrivesReport(t *testing.T) {
 	t.Parallel()
 
@@ -531,6 +551,8 @@ func TestRunIndexedMountWork_APanicWhileStartingShortcutsIsThatDrivesReport(t *t
 // drive of the pass goes without a report.
 //
 // Validates: R-6.3.10
+//
+//stress:repeat
 func TestRunIndexedMountWork_APanicBeforeTheRunFillsTheDrivesReport(t *testing.T) {
 	t.Parallel()
 
@@ -558,6 +580,8 @@ func TestRunIndexedMountWork_APanicBeforeTheRunFillsTheDrivesReport(t *testing.T
 // that drive. The other drive of the pass finishes, and the pass returns.
 //
 // Validates: R-6.3.10, R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_APanicAroundADrivesShortcutsIsThatDrivesReport(t *testing.T) {
 	if !synctest.InChild(t) {
 		// The parent only reruns this test in a child process, which owns

@@ -24,6 +24,8 @@ import (
 // on the run's possibly canceled context.
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestRunOnce_AnEngineThatDoesNotCloseFailsTheRun(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:close-stuck-example-com", "CloseStuck")
 	capture, logger := synctest.NewLogCapture()
@@ -74,6 +76,8 @@ func TestRunOnce_AnEngineThatDoesNotCloseFailsTheRun(t *testing.T) {
 // engine, which closed, is not reported stuck.
 //
 // Validates: R-6.3.9, R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_AShortcutEngineThatDoesNotCloseIsNotAcknowledged(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 

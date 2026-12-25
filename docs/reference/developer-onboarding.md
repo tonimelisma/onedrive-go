@@ -561,7 +561,8 @@ Every profile, as `go run ./cmd/devtool verify --help` lists them:
 - `e2e`: the fast live suite, the per-PR smoke lane
 - `e2e-full`: the full live suite
 - `integration`: the Graph integration tier
-- `stress`: race repetition of the concurrent packages
+- `stress`: race repetition of the tests marked as concurrent, and of the sync
+  tree
 - `race`: the `./internal/sync/...` tree under `-race`, which CI runs on
   every push to `main`
 - `seeds`: the nightly search of new seeds of the seeded model tests

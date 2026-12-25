@@ -191,7 +191,7 @@ func TestRunVerifyStressRunsEveryStepAfterOneFails(t *testing.T) {
 
 	runner := &fakeRunner{
 		runErrByKey: map[string]error{
-			goCommandKey(stressRepeatedSteps()[0].command(runtime.GOMAXPROCS(0), []string{plantedStressMember}).args): assert.AnError,
+			goCommandKey(stressRepeatedCommand(runtime.GOMAXPROCS(0), []string{plantedStressMember}).args): assert.AnError,
 		},
 	}
 
@@ -202,5 +202,5 @@ func TestRunVerifyStressRunsEveryStepAfterOneFails(t *testing.T) {
 		Stderr:   &bytes.Buffer{},
 	})
 	require.ErrorContains(t, err, "stress tests")
-	require.Len(t, runner.runCommands, 3, "both sync steps still run")
+	require.Len(t, runner.runCommands, 2, "the race runs of the sync tree still run")
 }

@@ -56,6 +56,7 @@ func TestLoopHeartbeat_DeclaredStepExtendsTheLimit(t *testing.T) {
 	assert.True(t, ok, "a declared step never shortens the ordinary limit")
 }
 
+//stress:repeat
 func TestRunWatch_BeatsOnEveryIterationAndWhileIdle(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:heartbeat-example-com", "Heartbeat")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -266,6 +267,8 @@ func waitUntilDrivesRun(t *testing.T, started <-chan struct{}) {
 // Each case of the watch loop that can block declares its step before it
 // does, so a slow reload, a slow drive event and a slow pass over the drive
 // set read as progress up to their limit, and as a hang past it.
+//
+//stress:repeat
 func TestRunWatch_ABlockingCaseIsADeclaredStep(t *testing.T) {
 	t.Run("a reload a client asked for", func(t *testing.T) {
 		started := make(chan struct{}, 1)

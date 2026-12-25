@@ -701,39 +701,25 @@ func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 	// TestWatchOrderingStress_, which no test in the repo has ever defined, so
 	// it reported success while running nothing. Every step streams through
 	// Run; none captures its output until it exits.
-	require.Len(t, runner.runCommands, 3)
+	require.Len(t, runner.runCommands, 2)
 	assert.Empty(t, runner.combinedCommands)
 
-	// The multisync step runs every test of its package; the sync step runs
-	// the tests marked to repeat.
+	// Both steps name the sync tree, not the one directory, so a package
+	// extracted from internal/sync stays under stress.
 	assert.Equal(t, "go", runner.runCommands[0].name)
 	assert.Equal(t, []string{
 		"test",
 		"-json",
 		"-race",
-		"-gcflags=modernc.org/...=-d=checkptr=0",
-		"-count=50",
-		"-shuffle=on",
-		"-timeout=1h15m0s",
-		"./internal/multisync",
-	}, runner.runCommands[0].args)
-
-	// Both sync steps name the tree, not the one directory, so a package
-	// extracted from internal/sync stays under stress.
-	assert.Equal(t, "go", runner.runCommands[1].name)
-	assert.Equal(t, []string{
-		"test",
-		"-json",
-		"-race",
-		"-gcflags=modernc.org/...=-d=checkptr=0",
 		"-count=50",
 		"-shuffle=on",
 		"-timeout=1h15m0s",
 		"-run", "^(" + plantedStressMember + ")$",
 		"./internal/sync/...",
-	}, runner.runCommands[1].args)
+		"./internal/multisync/...",
+	}, runner.runCommands[0].args)
 
-	assert.Equal(t, "go", runner.runCommands[2].name)
+	assert.Equal(t, "go", runner.runCommands[1].name)
 	assert.Equal(t, []string{
 		"test",
 		"-json",
@@ -742,7 +728,7 @@ func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 		"-shuffle=on",
 		"-timeout=1h30m0s",
 		"./internal/sync/...",
-	}, runner.runCommands[2].args)
+	}, runner.runCommands[1].args)
 }
 
 // Validates: R-6.10.8, R-6.10.26
@@ -751,8 +737,8 @@ func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 // step name and deadline all carry stressSyncRaceRuns: the deadline is that
 // many times the race profile's deadline for one run on the same cores, so a
 // suite that grows moves both lanes' budgets together instead of ending the
-// night at a fixed number. The two repeated steps take the deadlines of their
-// own pass budgets on the same cores. Every want is a literal: three runs at
+// night at a fixed number. The repeated step takes the deadline of its own
+// pass budget on the same cores. Every want is a literal: three runs at
 // the race profile's 30 minutes on a runner and at its 120 on 2 cores.
 func TestRunVerifyStressSyncRaceStepTakesTheRaceDeadlineOncePerRun(t *testing.T) {
 	t.Parallel()
@@ -760,10 +746,10 @@ func TestRunVerifyStressSyncRaceStepTakesTheRaceDeadlineOncePerRun(t *testing.T)
 	for _, tc := range []struct {
 		cores     int
 		deadline  string
-		repeating []string
+		repeating string
 	}{
-		{cores: 2, deadline: "-timeout=6h0m0s", repeating: []string{"-timeout=5h0m0s", "-timeout=7h30m0s"}},
-		{cores: 4, deadline: "-timeout=1h30m0s", repeating: []string{"-timeout=1h15m0s", "-timeout=1h15m0s"}},
+		{cores: 2, deadline: "-timeout=6h0m0s", repeating: "-timeout=7h30m0s"},
+		{cores: 4, deadline: "-timeout=1h30m0s", repeating: "-timeout=1h15m0s"},
 	} {
 		t.Run(strconv.Itoa(tc.cores)+" cores", func(t *testing.T) {
 			t.Parallel()
@@ -780,11 +766,10 @@ func TestRunVerifyStressSyncRaceStepTakesTheRaceDeadlineOncePerRun(t *testing.T)
 				Stderr:          &bytes.Buffer{},
 			}))
 
-			require.Len(t, runner.runCommands, 3)
-			assert.Contains(t, runner.runCommands[0].args, tc.repeating[0])
-			assert.Contains(t, runner.runCommands[1].args, tc.repeating[1])
+			require.Len(t, runner.runCommands, 2)
+			assert.Contains(t, runner.runCommands[0].args, tc.repeating)
 			assert.Equal(t, []string{"test", "-json", "-race", "-count=3", "-shuffle=on", tc.deadline, syncTestTree},
-				runner.runCommands[2].args)
+				runner.runCommands[1].args)
 			assert.Contains(t, stdout.String(),
 				"==> go test -json -race -count=3 -shuffle=on "+tc.deadline+" "+syncTestTree+"\n")
 
@@ -864,6 +849,10 @@ func TestRaceSyncTimeoutForCoresGivesSmallHostsACoreBudget(t *testing.T) {
 	assert.Equal(t, 30*time.Minute, resolveRaceSyncTimeout(0, 8))
 }
 
+// syncPackageWithoutTests is what go test prints for a sync package that lost
+// its tests.
+const syncPackageWithoutTests = "?   \tgithub.com/tonimelisma/onedrive-go/internal/sync\t[no test files]\n"
+
 // Validates: R-6.10.22, R-6.10.26
 //
 // A sync tree that lost its tests verifies nothing under the race detector
@@ -872,7 +861,7 @@ func TestRunVerifyRaceFailsWhenNoPackageRanATest(t *testing.T) {
 	t.Parallel()
 
 	runner := &fakeRunner{runStdoutFunc: func([]string) string {
-		return "?   \tgithub.com/tonimelisma/onedrive-go/internal/sync\t[no test files]\n"
+		return syncPackageWithoutTests
 	}}
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
 		RepoRoot: t.TempDir(),
@@ -892,8 +881,8 @@ func TestRunVerifyStressFailsAStepWhosePackagesHaveNoTests(t *testing.T) {
 
 	runner := &fakeRunner{
 		runStdoutFunc: func(args []string) string {
-			if slices.Contains(args, "./internal/multisync") {
-				return "?   \tgithub.com/tonimelisma/onedrive-go/internal/multisync\t[no test files]\n"
+			if !slices.Contains(args, "-run") {
+				return syncPackageWithoutTests
 			}
 
 			return passingGoTestOutput(args)
@@ -906,21 +895,21 @@ func TestRunVerifyStressFailsAStepWhosePackagesHaveNoTests(t *testing.T) {
 		Stdout:   &bytes.Buffer{},
 		Stderr:   &bytes.Buffer{},
 	})
-	require.ErrorContains(t, err, string(stressMultisyncRaceStepName)+" matched no tests")
-	assert.NotContains(t, err.Error(), string(stressSyncRaceStepName)+" matched", "the other steps ran a test")
-	require.Len(t, runner.runCommands, 3, "every step still runs")
+	require.ErrorContains(t, err, string(stressSyncRaceStepName)+" matched no tests")
+	assert.NotContains(t, err.Error(), string(stressSyncConcurrencyRaceStepName)+" matched", "the other step ran a test")
+	require.Len(t, runner.runCommands, 2, "every step still runs")
 }
 
 // Validates: R-6.10.1, R-6.10.8
 //
-// go test exits 0 when a -run pattern matches nothing, so the sync step would
-// stay green after every marked test was renamed away. Over the tree, a
+// go test exits 0 when a -run pattern matches nothing, so the repeated step
+// would stay green after every marked test was renamed away. Over the tree, a
 // package without a member is fine; no member run anywhere fails the step,
 // and the profile reports it once its other steps have run.
-func TestRunVerifyStressFailsWhenNoMemberOfTheSyncStepRan(t *testing.T) {
+func TestRunVerifyStressFailsWhenNoMemberOfTheRepeatedStepRan(t *testing.T) {
 	t.Parallel()
 
-	syncArgs := stressRepeatedSteps()[1].command(runtime.GOMAXPROCS(0), []string{plantedStressMember}).args
+	syncArgs := stressRepeatedCommand(runtime.GOMAXPROCS(0), []string{plantedStressMember}).args
 	runner := &fakeRunner{
 		runStdoutFunc: func(args []string) string {
 			if !slices.Equal(args, syncArgs) {
@@ -943,7 +932,7 @@ func TestRunVerifyStressFailsWhenNoMemberOfTheSyncStepRan(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), string(stressSyncConcurrencyRaceStepName)+" matched no tests")
-	assert.Len(t, runner.runCommands, 3, "the step after the one that verified nothing still runs")
+	assert.Len(t, runner.runCommands, 2, "the step after the one that verified nothing still runs")
 }
 
 // Validates: R-6.10.8

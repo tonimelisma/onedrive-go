@@ -72,6 +72,8 @@ func assertLogged(t *testing.T, capture *synctest.LogCapture, wants []logWant) {
 // with its answer, and never the token of a confirmation.
 //
 // Validates: R-6.6.42
+//
+//stress:repeat
 func TestRunWatch_LogsRunnersRequestsAndReloads(t *testing.T) {
 	const token = "3fa9c1d2e4b5a6f7" //nolint:gosec // a held-set token, not a credential
 
@@ -150,6 +152,8 @@ func TestRunWatch_LogsRunnersRequestsAndReloads(t *testing.T) {
 // and one that did not start included.
 //
 // Validates: R-6.6.42
+//
+//stress:repeat
 func TestRunOnce_LogsEveryDrivesOutcome(t *testing.T) {
 	drives := map[string]StandaloneMountConfig{}
 	mounts := make([]StandaloneMountConfig, 0, 4)
@@ -292,6 +296,8 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 // refused.
 //
 // Validates: R-6.6.42
+//
+//stress:repeat
 func TestPerfCapture_LogsTheRequestAndItsAnswer(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	orch := NewOrchestrator(&OrchestratorConfig{Logger: logger, ControlSocketPath: filepath.Join(synctest.ShortSocketDir(t), "control.sock")})

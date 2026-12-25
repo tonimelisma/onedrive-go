@@ -19,61 +19,37 @@ const stressSyncPackagePath = repoModulePath + "/internal/sync"
 
 // Validates: R-6.10.8
 //
-// The sync step's -run selects the tests marked to repeat and nothing else:
-// the names are anchored, so a marked test does not bring in one whose name
-// extends its own. The multisync step names no -run: it runs every test of
-// its package.
-func TestStressRepeatedStepsRunExactlyTheMarkedTests(t *testing.T) {
+// The repeated step's -run selects the tests marked to repeat and nothing
+// else, in the sync tree and the multisync package alike: the names are
+// anchored, so a marked test does not bring in one whose name extends its own.
+func TestStressRepeatedStepRunsExactlyTheMarkedTests(t *testing.T) {
 	t.Parallel()
 
-	steps := stressRepeatedSteps()
-	require.Len(t, steps, 2)
-	marked := []string{"TestGizmo_Holds", "TestGizmo_Spins"}
-	multisyncArgs := steps[0].command(unitTestReferenceCores, marked).args
-	assert.NotContains(t, multisyncArgs, "-run", "the multisync step runs every test of its package")
-	assert.Equal(t, stressMultisyncTarget, multisyncArgs[len(multisyncArgs)-1])
-
-	args := steps[1].command(unitTestReferenceCores, marked).args
-	assert.Equal(t, []string{"-run", "^(TestGizmo_Holds|TestGizmo_Spins)$", syncTestTree}, args[len(args)-3:])
+	args := stressRepeatedCommand(unitTestReferenceCores, []string{"TestGizmo_Holds", "TestGizmo_Spins"}).args
+	assert.Equal(t, []string{
+		"-run", "^(TestGizmo_Holds|TestGizmo_Spins)$", "./internal/sync/...", "./internal/multisync/...",
+	}, args[len(args)-4:])
 }
 
 // Validates: R-6.10.8, R-6.10.26
 //
-// A repeated step's go test deadline is what one pass of its members may cost
-// on the cores, times the runs, times the margin, so a deadline is never a
-// bare number: 75 minutes for each step on a CI runner, and on 2 cores the
-// small-host budgets halved, times the same runs and margin. The runs are one
-// constant in the arguments and the status line, which names the sync step's
-// marked tests by their count instead of their pattern. Every deadline
-// is a literal.
-func TestStressRepeatedStepsDeadlinesFollowFromTheirPassBudget(t *testing.T) {
+// The repeated step's go test deadline is what one pass of its members may
+// cost on the cores, times the runs, times the margin, so a deadline is never
+// a bare number: 75 minutes on a CI runner, and on 2 cores the small-host
+// budget halved, times the same runs and margin. The runs are one constant in
+// the arguments and the status line, which names the marked tests by their
+// count instead of their pattern. Every deadline is a literal.
+func TestStressRepeatedStepDeadlineFollowsFromItsPassBudget(t *testing.T) {
 	t.Parallel()
 
-	for cores, deadlines := range map[int][]string{
-		4: {"1h15m0s", "1h15m0s"},
-		2: {"5h0m0s", "7h30m0s"},
-	} {
-		steps := stressRepeatedSteps()
-		require.Len(t, steps, len(deadlines))
-		for i := range steps {
-			step := &steps[i]
-			where := string(step.name) + " on " + strconv.Itoa(cores) + " cores"
-			want := time.Duration(float64(step.passBudgetFor(cores)) * stressRepeatRuns * stressRepeatMargin)
-			assert.Equal(t, want, step.timeout(cores), where)
-
-			command := step.command(cores, []string{plantedStressMember})
-			head := []string{
-				"test", "-json", "-race", "-gcflags=modernc.org/...=-d=checkptr=0",
-				"-count=50", "-shuffle=on", "-timeout=" + deadlines[i],
-			}
-			require.GreaterOrEqual(t, len(command.args), len(head), where)
-			assert.Equal(t, head, command.args[:len(head)], where)
-			shown := "==> go " + strings.Join(head, " ")
-			if step.marked {
-				shown += " -run <tests marked //stress:repeat: 1>"
-			}
-			assert.Equal(t, shown+" "+step.target+"\n", command.statusLine, where)
-		}
+	for cores, deadline := range map[int]string{4: "1h15m0s", 2: "7h30m0s"} {
+		where := strconv.Itoa(cores) + " cores"
+		command := stressRepeatedCommand(cores, []string{plantedStressMember})
+		head := []string{"test", "-json", "-race", "-count=50", "-shuffle=on", "-timeout=" + deadline}
+		require.GreaterOrEqual(t, len(command.args), len(head), where)
+		assert.Equal(t, head, command.args[:len(head)], where)
+		assert.Equal(t, "==> go "+strings.Join(head, " ")+
+			" -run <tests marked //stress:repeat: 1> ./internal/sync/... ./internal/multisync/...\n", command.statusLine, where)
 	}
 	assert.Equal(t, 50, stressRepeatRuns)
 	assert.Equal(t, 30*time.Second, stressMemberRunBudgetFor(4))
@@ -81,26 +57,8 @@ func TestStressRepeatedStepsDeadlinesFollowFromTheirPassBudget(t *testing.T) {
 	assert.Equal(t, 180*time.Second, stressMemberRunBudgetFor(1))
 }
 
-// Validates: R-6.10.8
-//
-// The fifty-times steps alone leave out checkptr, and only for the SQLite
-// library. The race runs of the sync tree check its pointers too.
-func TestStressLeavesPointerChecksOutOfTheRepeatedStepsAlone(t *testing.T) {
-	t.Parallel()
-
-	steps := stressRepeatedSteps()
-	for i := range steps {
-		args := steps[i].command(unitTestReferenceCores, []string{plantedStressMember}).args
-		assert.Contains(t, args, "-gcflags=modernc.org/...=-d=checkptr=0", string(steps[i].name))
-		assert.Contains(t, args, "-race", string(steps[i].name))
-	}
-	for _, arg := range stressSyncRaceCommand(unitTestReferenceCores).args {
-		assert.NotContains(t, arg, "gcflags")
-	}
-}
-
 // stressMultisyncPackagePath is the import path go test reports for the
-// multisync step.
+// multisync package.
 const stressMultisyncPackagePath = repoModulePath + "/internal/multisync"
 
 // stressRunEvents are the go test -json events of one run of pkg's test.
@@ -119,25 +77,21 @@ func stressRunEvents(pkg, test string, elapsed time.Duration) string {
 // time and the budget. A parallel subtest runs after its parent's own time is
 // taken, so a parent that reports 10 ms bounds nothing: its subtest's run is
 // what counts. A test that failed in the same step stays reported beside it.
-// The multisync step needs no marks, and each of its tests is bounded
-// the same way: one over the budget fails the step that otherwise passed.
+// A multisync member is bounded as one of the sync tree is.
 func TestRunVerifyStressFailsAStepWhoseMemberRunsOverItsBudget(t *testing.T) {
 	t.Parallel()
 
-	multisyncArgs := stressRepeatedSteps()[0].command(unitTestReferenceCores, []string{plantedStressMember}).args
-	syncArgs := stressRepeatedSteps()[1].command(unitTestReferenceCores, []string{plantedStressMember}).args
+	repeatedArgs := stressRepeatedCommand(unitTestReferenceCores, []string{plantedStressMember}).args
 	over := stressMemberRunBudget + 1500*time.Millisecond
 	runner := &fakeRunner{
 		runStdoutFunc: func(args []string) string {
-			switch {
-			case slices.Equal(args, multisyncArgs):
-				return stressRunEvents(stressMultisyncPackagePath, "TestInventedRunner_Stalls", over) +
-					stressRunEvents(stressMultisyncPackagePath, "TestInventedRunner_Quick", time.Second)
-			case !slices.Equal(args, syncArgs):
+			if !slices.Equal(args, repeatedArgs) {
 				return passingGoTestOutput(args)
 			}
 
-			return stressRunEvents(stressSyncPackagePath, "TestInventedMember_Spins", time.Second) +
+			return stressRunEvents(stressMultisyncPackagePath, "TestInventedRunner_Stalls", over) +
+				stressRunEvents(stressMultisyncPackagePath, "TestInventedRunner_Quick", time.Second) +
+				stressRunEvents(stressSyncPackagePath, "TestInventedMember_Spins", time.Second) +
 				stressRunEvents(stressSyncPackagePath, "TestInventedMember_Spins/one_case", over) +
 				stressRunEvents(stressSyncPackagePath, "TestInventedMember_Spins", over) +
 				stressRunEvents(stressSyncPackagePath, "TestInventedMember_Quick", stressMemberRunBudget) +
@@ -145,7 +99,7 @@ func TestRunVerifyStressFailsAStepWhoseMemberRunsOverItsBudget(t *testing.T) {
 				stressRunEvents(stressSyncPackagePath, "TestInventedMember_Fans/other_lane", time.Second) +
 				stressRunEvents(stressSyncPackagePath, "TestInventedMember_Fans", 10*time.Millisecond)
 		},
-		runErrByKey: map[string]error{goCommandKey(syncArgs): assert.AnError},
+		runErrByKey: map[string]error{goCommandKey(repeatedArgs): assert.AnError},
 	}
 	summaryPath := filepath.Join(t.TempDir(), "stress-summary.json")
 	var stderr bytes.Buffer
@@ -161,19 +115,22 @@ func TestRunVerifyStressFailsAStepWhoseMemberRunsOverItsBudget(t *testing.T) {
 
 	require.ErrorIs(t, err, assert.AnError, "the failed go test stays reported")
 	failures := stepFailuresInLog(stderr.String())
-	require.Len(t, failures, 2)
-	assert.Equal(t, []string{"internal/multisync.TestInventedRunner_Stalls"}, failures[0].OverBudget)
-	assert.False(t, failures[0].Unnamed, "the member over its budget names the failure")
-	assert.Equal(t, []string{"internal/sync.TestInventedMember_Fans", "internal/sync.TestInventedMember_Spins"}, failures[1].OverBudget)
+	require.Len(t, failures, 1)
+	assert.Equal(t, []string{
+		"internal/multisync.TestInventedRunner_Stalls",
+		"internal/sync.TestInventedMember_Fans", "internal/sync.TestInventedMember_Spins",
+	}, failures[0].OverBudget)
+	assert.False(t, failures[0].Unnamed, "the members over their budget name the failure")
 	var budgetLines []string
 	for line := range strings.Lines(err.Error()) {
 		if strings.Contains(line, "budget") {
 			budgetLines = append(budgetLines, strings.TrimSpace(line))
 		}
 	}
-	member := string(stressSyncConcurrencyRaceStepName) + ": member " + stressSyncPackagePath
+	step := string(stressSyncConcurrencyRaceStepName) + ": member "
+	member := step + stressSyncPackagePath
 	assert.Equal(t, []string{
-		string(stressMultisyncRaceStepName) + ": member " + stressMultisyncPackagePath +
+		step + stressMultisyncPackagePath +
 			" TestInventedRunner_Stalls took 31.5s in its slowest run, over the 30s budget of one run",
 		member + " TestInventedMember_Fans took 31.5s in its slowest run, of subtest TestInventedMember_Fans/one_lane, " +
 			"over the 30s budget of one run",
@@ -182,10 +139,7 @@ func TestRunVerifyStressFailsAStepWhoseMemberRunsOverItsBudget(t *testing.T) {
 
 	var summary VerifySummary
 	readVerifySummaryFile(t, summaryPath, &summary)
-	step := requireVerifySummaryStep(t, summary, stressSyncConcurrencyRaceStepName)
-	assert.Equal(t, verifySummaryStatusFail, step.Status)
-	assert.Equal(t, verifySummaryStatusFail, requireVerifySummaryStep(t, summary, stressMultisyncRaceStepName).Status,
-		"the multisync step fails on its test's run alone")
+	assert.Equal(t, verifySummaryStatusFail, requireVerifySummaryStep(t, summary, stressSyncConcurrencyRaceStepName).Status)
 }
 
 // Validates: R-6.10.8
@@ -197,14 +151,14 @@ func TestRunVerifyStressFailsAStepWhoseMemberRunsOverItsBudget(t *testing.T) {
 func TestRunVerifyStressLogsTextAndNamesTheFailedTests(t *testing.T) {
 	t.Parallel()
 
-	syncArgs := stressRepeatedSteps()[1].command(unitTestReferenceCores, []string{plantedStressMember}).args
+	repeatedArgs := stressRepeatedCommand(unitTestReferenceCores, []string{plantedStressMember}).args
 	event := func(action, test, output string) string {
 		return goTestEvent(stressSyncPackagePath, action, test, output)
 	}
 	failLine := rawGoTestPackageFailPrefix + stressSyncPackagePath + "\t0.02s\n"
 	runner := &fakeRunner{
 		runStdoutFunc: func(args []string) string {
-			if !slices.Equal(args, syncArgs) {
+			if !slices.Equal(args, repeatedArgs) {
 				return passingGoTestOutput(args)
 			}
 
@@ -218,7 +172,7 @@ func TestRunVerifyStressLogsTextAndNamesTheFailedTests(t *testing.T) {
 				event(goTestActionOutput, "", failLine) +
 				event(goTestActionFail, "", "")
 		},
-		runErrByKey: map[string]error{goCommandKey(syncArgs): assert.AnError},
+		runErrByKey: map[string]error{goCommandKey(repeatedArgs): assert.AnError},
 	}
 	summaryPath := filepath.Join(t.TempDir(), "stress-summary.json")
 	stdout := &bytes.Buffer{}

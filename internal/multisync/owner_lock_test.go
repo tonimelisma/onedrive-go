@@ -15,6 +15,8 @@ import (
 )
 
 // Validates: R-2.9.4
+//
+//stress:repeat
 func TestStartControlSocketServer_RacingOwnersYieldExactlyOne(t *testing.T) {
 	t.Parallel()
 
@@ -69,6 +71,8 @@ func TestStartControlSocketServer_RacingOwnersYieldExactlyOne(t *testing.T) {
 }
 
 // Validates: R-2.9.4
+//
+//stress:repeat
 func TestStartControlSocketServer_LockReleasedOnCloseAndOnlyThen(t *testing.T) {
 	t.Parallel()
 
