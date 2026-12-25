@@ -267,13 +267,13 @@ func (rt *engineFlow) runLiveStep(
 		return false, nil
 	case batch, ok := <-recvIf(observe, rt.resources.remoteBatches):
 		return rt.handleWatchRemoteBatchSignal(ctx, &batch, ok)
-	case result, ok := <-rt.resources.refreshResults:
-		return rt.handleWatchRefreshResultSignal(ctx, &result, ok)
+	case result := <-rt.resources.refreshResults:
+		return false, rt.applyRemoteRefreshResult(ctx, &result)
 	case <-p.maintenanceC:
 		rt.handleMaintenanceTick(ctx)
 		return false, nil
-	case observerErr, ok := <-recvIf(runInputOn(phase, runInputObserverErrs), rt.resources.observerErrs):
-		return rt.handleWatchObserverErrorSignal(ctx, observerErr, ok)
+	case observerErr := <-recvIf(runInputOn(phase, runInputObserverErrs), rt.resources.observerErrs):
+		return false, rt.handleWatchObserverError(ctx, observerErr)
 	case <-rt.wake.ch:
 		// The next step does what is due, or waits for it again.
 		rt.wake.stop()
@@ -378,32 +378,6 @@ func (rt *engineFlow) handleWatchRemoteBatchSignal(
 	}
 
 	return false, rt.handleRemoteObservationBatch(ctx, batch)
-}
-
-func (rt *engineFlow) handleWatchRefreshResultSignal(
-	ctx context.Context,
-	result *syncobserve.RemoteObservationBatch,
-	ok bool,
-) (bool, error) {
-	if !ok {
-		rt.resources.refreshResults = nil
-		return false, nil
-	}
-
-	return false, rt.applyRemoteRefreshResult(ctx, result)
-}
-
-func (rt *engineFlow) handleWatchObserverErrorSignal(
-	ctx context.Context,
-	observerErr error,
-	ok bool,
-) (bool, error) {
-	if !ok {
-		rt.resources.observerErrs = nil
-		return false, nil
-	}
-
-	return false, rt.handleWatchObserverError(ctx, observerErr)
 }
 
 func (rt *engineFlow) appendReadyFrontier(ready []*syncexec.StepWork) {
@@ -554,14 +528,8 @@ func (rt *engineFlow) handleWatchObserverError(ctx context.Context, observerErr 
 	rt.logObserverError(ctx, observerErr)
 	// Whether the drain began is read by the loop steps; here only the drain matters.
 	_ = rt.beginDrainIfContextCanceled(ctx)
-	if err := rt.handleObserverExit(ctx.Err() != nil); err != nil {
-		return err
-	}
-	if rt.resources.activeObservers == 0 {
-		rt.resources.observerErrs = nil
-	}
 
-	return nil
+	return rt.handleObserverExit(ctx.Err() != nil)
 }
 
 // logPassWait is the periodic progress line while a pass
