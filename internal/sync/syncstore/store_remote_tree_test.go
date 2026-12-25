@@ -176,3 +176,18 @@ func TestSaveAnswers_NotFoundWhereItIsLeftAloneIsNoDelete(t *testing.T) {
 		assert.Equal(t, step.stays, known, "%s is not found", step.missing)
 	}
 }
+
+// Validates: R-2.4.20
+func TestSaveAnswers_TheNewestAnswerAboutAnItemStands(t *testing.T) {
+	t.Parallel()
+	mgr := newTestStore(t)
+	older := &syncdecide.Entry{Ref: "x", Name: "older", Type: syncdomain.ItemTypeFile}
+	newer := &syncdecide.Entry{Ref: "x", Name: "newer", Type: syncdomain.ItemTypeFile}
+	for range 20 { // a map has no order
+		_, err := mgr.SaveAnswers(t.Context(), driveid.New(syncfixture.TestDriveID), map[syncdecide.Read]*syncdecide.Entry{
+			{Name: "older"}: older, {Name: "newer"}: newer, {Ref: "x"}: newer,
+		})
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{"x": "newer"}, remoteStatePathsByID(t, mgr))
+	}
+}
