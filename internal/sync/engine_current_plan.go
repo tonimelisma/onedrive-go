@@ -572,7 +572,7 @@ func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *stepPla
 	}
 	flow.dropGivenUpUploadSessions(ctx, plan, prunedUploads)
 
-	if _, err := flow.deps.store.PruneBlockScopesWithoutBlockedWork(ctx); err != nil {
+	if _, err := flow.deps.store.PruneBlockScopesWithoutBlockedWork(ctx, flow.deps.now()); err != nil {
 		return fmt.Errorf("sync: pruning block scopes without blocked work: %w", err)
 	}
 

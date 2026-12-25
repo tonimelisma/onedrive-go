@@ -14,13 +14,13 @@ import (
 )
 
 // normalizePersistedScopes removes stale persisted scopes before any admission
-// begins. block_scopes owns only timed shared blockers for blocked work,
-// so a persisted scope with no blocked retry_work is dead state and must be
-// discarded immediately on startup.
+// begins: one whose time has passed and that blocks no work has nothing to
+// trial. One whose time is still to come is kept, whatever became of the work
+// that waited for it.
 func (flow *engineFlow) normalizePersistedScopes(
 	ctx context.Context,
 ) error {
-	pruned, err := flow.deps.store.PruneBlockScopesWithoutBlockedWork(ctx)
+	pruned, err := flow.deps.store.PruneBlockScopesWithoutBlockedWork(ctx, flow.deps.now())
 	if err != nil {
 		return fmt.Errorf("sync: dropping block scopes without blocked work: %w", err)
 	}
@@ -187,8 +187,7 @@ func (flow *engineFlow) scopeHasBlockedRetryWork(ctx context.Context, scopeKey s
 }
 
 // rearmOrDiscardScope tries the scope again an interval from now while it
-// still blocks work, and drops it otherwise: a scope that blocks nothing has
-// nothing to trial or release.
+// still blocks work, and otherwise ends it with its time (discardSpentScope).
 func (flow *engineFlow) rearmOrDiscardScope(ctx context.Context, scopeKey syncdomain.ScopeKey) error {
 	if scopeKey.IsZero() {
 		return nil
@@ -203,7 +202,7 @@ func (flow *engineFlow) rearmOrDiscardScope(ctx context.Context, scopeKey syncdo
 		return flow.rearmScopeTrial(ctx, scopeKey)
 	}
 
-	return flow.discardScope(ctx, scopeKey)
+	return flow.discardSpentScope(ctx, scopeKey)
 }
 
 // blockActivation is a block scope a failure activates, prepared before the

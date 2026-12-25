@@ -66,12 +66,11 @@ func TestBuildWatchConditionSummary_AggregatesRawAuthorities(t *testing.T) {
 		},
 	})
 
-	assert.Equal(t, 5, summary.ConditionTotal)
+	assert.Equal(t, 4, summary.ConditionTotal, "the outage holds nothing up")
 	assert.ElementsMatch(t, []watchConditionCount{
 		{Key: syncdomain.ConditionInvalidFilename, Count: 1},
 		{Key: syncdomain.ConditionRemoteReadDenied, Count: 1},
 		{Key: syncdomain.ConditionRemoteWriteDenied, Count: 2},
-		{Key: syncdomain.ConditionServiceOutage, Count: 1},
 	}, summary.Counts)
 	assert.Equal(t, []watchRemoteBlockedGroup{
 		{

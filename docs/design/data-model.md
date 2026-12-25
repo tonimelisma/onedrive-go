@@ -193,8 +193,8 @@ process:
 `block_scopes` is timing and lifecycle authority only. Concrete blocked work
 belongs in `retry_work`.
 
-- all persisted scopes require blocked `retry_work` and are discarded when
-  that blocked work disappears
+- a scope stays until its `next_trial_at`, whether or not anything is blocked
+  under it; past that time it stays only while blocked `retry_work` names it
 
 The target persisted scope families are:
 

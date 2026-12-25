@@ -45,7 +45,7 @@ func buildWatchRemoteBlockedGroups(conditions *syncstore.DriveConditions) []watc
 
 	for i := range conditions.BlockScopes {
 		block := conditions.BlockScopes[i]
-		if block == nil || !block.Key.IsPermRemoteWrite() {
+		if block == nil || !block.Key.IsPermRemoteWrite() || blockedByScope[block.Key].Count == 0 {
 			continue
 		}
 

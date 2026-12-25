@@ -161,7 +161,7 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 				if _, err := store.ClearBlockedRetryWork(ctx, work, scope); err != nil {
 					return err
 				}
-				_, err := store.PruneBlockScopesWithoutBlockedWork(ctx)
+				_, err := store.PruneBlockScopesWithoutBlockedWork(ctx, at)
 				return err
 			},
 			want: []storeLogRecord{
@@ -169,7 +169,7 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 				{message: "block scope deleted: no work is blocked under it", attrs: map[string]string{"scope_key": scope.String()}},
 			},
 			quiet: func(ctx context.Context, store *SyncStore) error {
-				_, err := store.PruneBlockScopesWithoutBlockedWork(ctx)
+				_, err := store.PruneBlockScopesWithoutBlockedWork(ctx, at)
 				return err
 			},
 		},

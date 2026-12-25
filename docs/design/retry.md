@@ -290,9 +290,9 @@ through trial actions:
   blocker row, but only while blocked `retry_work` still exists for the scope
 - a batch release makes exactly those blocked retry rows ready in store and
   admits the matching held runtime entries in one step
-- once a scope has no blocked `retry_work`, the engine discards the empty
-  `block_scopes` row immediately instead of preserving timing with no work;
-  the release of the last blocked rows deletes the row in the same transaction
+- a scope whose time has passed and that has no blocked `retry_work` is
+  discarded; until its time it stays, since a `Retry-After` is about the drive
+  and not about the work that met it; the release of the last blocked rows deletes the row in the same transaction
 
 Blocked retry rows use one engine-owned durable shape no matter which runtime
 path persisted them: the exact `scope_key` and no retry time, since the scope's
@@ -317,7 +317,8 @@ Startup normalization applies persisted-scope policy before admission begins:
 - current-plan preparation prunes stale `retry_work` against the latest
   actionable set before runtime startup
 - active `block_scopes` are reloaded and may become immediate trials when due,
-  but empty scopes are pruned during startup normalization
+  but a scope past its time that blocks nothing is pruned during startup
+  normalization
 - observation-owned read boundaries are re-derived only from current
   observation, not from persisted `block_scopes`
 - account-auth state remains catalog-owned, not a retry scope

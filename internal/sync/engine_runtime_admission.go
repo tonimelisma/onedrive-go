@@ -112,15 +112,16 @@ func (flow *engineFlow) persistHeldScopeDecision(
 
 	// The work left the scope it was blocked under: a trial of that scope
 	// that a higher-priority scope also blocks. Left with no blocked work, the
-	// old scope is dead state with nothing to trial; it is discarded, and the
-	// failure that made it is detected again if it persists.
-	return flow.discardScopeWithoutBlockedWork(ctx, row.ScopeKey)
+	// old scope has nothing to trial and ends with its time.
+	return flow.discardSpentScope(ctx, row.ScopeKey)
 }
 
-// discardScopeWithoutBlockedWork discards an active scope that no blocked
-// retry work names any more.
-func (flow *engineFlow) discardScopeWithoutBlockedWork(ctx context.Context, scopeKey syncdomain.ScopeKey) error {
-	if !flow.sched.HasScope(scopeKey) {
+// discardSpentScope discards an active scope whose trial time has passed and
+// that no blocked retry work names any more. Until that time it stays, for work
+// that is not there yet: a Retry-After is about the drive.
+func (flow *engineFlow) discardSpentScope(ctx context.Context, scopeKey syncdomain.ScopeKey) error {
+	scope, active := flow.sched.Scope(scopeKey)
+	if !active || scope.NextTrialAt.After(flow.deps.now()) {
 		return nil
 	}
 	hasBlockedWork, err := flow.scopeHasBlockedRetryWork(ctx, scopeKey)

@@ -306,7 +306,7 @@ func TestEngineFlow_NormalizePersistedScopes_DiscardsEmptyScopeWithoutBlockedWor
 	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
 		Key:           syncdomain.SKDiskLocal(),
 		TrialInterval: time.Minute,
-		NextTrialAt:   eng.nowFunc().Add(time.Minute),
+		NextTrialAt:   eng.nowFunc(),
 	}))
 
 	require.NoError(t, flow.normalizePersistedScopes(t.Context()))
@@ -352,7 +352,7 @@ func TestEngineFlow_NormalizePersistedScopes_RemovesStaleScopeAndPreservesReadyR
 	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
-		NextTrialAt:   now.Add(time.Minute),
+		NextTrialAt:   now,
 	}))
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
 		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("retry-now.txt"), "make here", "retry-now.txt", ""),
@@ -425,8 +425,8 @@ func TestEngineFlow_AdmitReady_BlocksNormalActionUnderActiveScope(t *testing.T) 
 //
 // A scope's trial that a higher-priority scope also blocks is held under that
 // scope instead, and its work moves there; the scope it left, with no blocked
-// work remaining, is discarded rather than left as dead state that fails the
-// persisted invariants (found by the chaos Graph layer).
+// work remaining and its time passed, is discarded rather than left as dead
+// state (found by the chaos Graph layer).
 func TestEngineFlow_AdmitReady_RehomedWorkDoesNotStrandItsOldScope(t *testing.T) {
 	t.Parallel()
 
@@ -434,7 +434,7 @@ func TestEngineFlow_AdmitReady_RehomedWorkDoesNotStrandItsOldScope(t *testing.T)
 	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
-	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService()})
+	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService(), NextTrialAt: eng.nowFunc()})
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: testThrottleScope()})
 	movedKey := testRetryWork("moved.txt", "", "make here")
 	moved, err := eng.store.RecordBlockedRetryWork(t.Context(), movedKey, syncdomain.SKService(), nil)

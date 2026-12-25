@@ -61,34 +61,22 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 			continue
 		}
 
+		// A scope that holds nothing up is no condition of the drive.
 		projection := blockedByScope[block.Key]
-		groupKey := storedConditionGroupKey{
-			conditionKey: syncdomain.ConditionKeyForStoredCondition(block.Key.ConditionType(), block.Key),
-			scopeKey:     block.Key.String(),
+		if projection.Count == 0 {
+			continue
 		}
-		existingCount := 0
-		if idx, ok := groupIndex[groupKey]; ok {
-			existingCount = groups[idx].Count
-		}
-
 		group := ensureStoredConditionGroup(
 			&groups,
 			groupIndex,
-			groupKey.conditionKey,
+			syncdomain.ConditionKeyForStoredCondition(block.Key.ConditionType(), block.Key),
 			block.Key.ConditionType(),
 			block.Key,
 		)
 		if group == nil {
 			continue
 		}
-		if projection.Count > 0 {
-			group.Count += projection.Count
-		} else if existingCount == 0 {
-			// A scope with no linked blocked rows still contributes one active
-			// condition, but do not double count when observation rows already
-			// carry the same scope key.
-			group.Count++
-		}
+		group.Count += projection.Count
 		if len(projection.Paths) > 0 {
 			group.Paths = append(group.Paths, projection.Paths...)
 		}

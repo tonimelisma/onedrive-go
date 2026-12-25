@@ -7,7 +7,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // invariantChecksEnabled gates expensive invariant assertions used by tests
@@ -196,53 +195,14 @@ func (flow *engineFlow) assertObserverExitPhase(
 // on a blocked row or none on a ready one, a blocked row without a scope,
 // a blocked row under a block_scopes scope whose row is missing, and a
 // duplicate or empty scope key (schema.go, generation 29); what is left is a
-// known action type, the retry cache agreeing with the store, and every
-// scope row having blocked work to trial.
+// known action type and the retry cache agreeing with the store.
 func (flow *engineFlow) assertPersistedInvariants(ctx context.Context) error {
-	blocks, err := flow.deps.store.ListBlockScopes(ctx)
-	if err != nil {
-		return fmt.Errorf("listing block scopes: %w", err)
-	}
-
 	retryWork, err := flow.deps.store.ListRetryWork(ctx)
 	if err != nil {
 		return fmt.Errorf("listing retry_work rows: %w", err)
 	}
-	if cacheErr := flow.retryWork.matchesStore(retryWork); cacheErr != nil {
-		return cacheErr
-	}
-	links := summarizePersistedScopeLinks(retryWork)
 
-	for i := range blocks {
-		if !links.hasRelatedRows(blocks[i].Key) {
-			return fmt.Errorf("persisted block scope %s has no related blocked retry_work rows", blocks[i].Key.String())
-		}
-	}
-
-	return nil
-}
-
-type persistedScopeLinks struct {
-	retryCountByScope map[syncdomain.ScopeKey]int
-}
-
-func summarizePersistedScopeLinks(retryWork []syncstore.RetryWorkRow) persistedScopeLinks {
-	links := persistedScopeLinks{
-		retryCountByScope: make(map[syncdomain.ScopeKey]int),
-	}
-
-	for i := range retryWork {
-		if !retryWork[i].Blocked() {
-			continue
-		}
-		links.retryCountByScope[retryWork[i].ScopeKey]++
-	}
-
-	return links
-}
-
-func (links persistedScopeLinks) hasRelatedRows(key syncdomain.ScopeKey) bool {
-	return links.retryCountByScope[key] > 0
+	return flow.retryWork.matchesStore(retryWork)
 }
 
 // assertScopeGone fails when anything of a scope is left once it was released

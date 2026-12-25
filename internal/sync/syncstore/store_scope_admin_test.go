@@ -351,7 +351,10 @@ func TestPruneBlockScopesWithoutBlockedWork(t *testing.T) {
 
 	require.NoError(t, store.UpsertRetryWorkForTest(ctx, testBlockedRetryWorkRow("blocked.txt", "", "make on OneDrive", syncdomain.SKService(), 1)))
 
-	pruned, err := store.PruneBlockScopesWithoutBlockedWork(ctx)
+	pruned, err := store.PruneBlockScopesWithoutBlockedWork(ctx, time.Unix(359, 0))
+	require.NoError(t, err)
+	assert.Empty(t, pruned, "a scope stays until its time, whatever waits for it")
+	pruned, err = store.PruneBlockScopesWithoutBlockedWork(ctx, time.Unix(360, 0))
 	require.NoError(t, err)
 	assert.Equal(t, []syncdomain.ScopeKey{syncdomain.SKThrottleDrive(driveid.New("0000000000000001"))}, pruned)
 

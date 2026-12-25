@@ -33,7 +33,7 @@ func seedStaleRetryAndBlockScopeForCurrentPlanTest(t *testing.T, ctx context.Con
 	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
-		NextTrialAt:   eng.nowFunc().Add(time.Minute),
+		NextTrialAt:   eng.nowFunc(),
 	}))
 }
 
@@ -163,12 +163,12 @@ func TestRunStartupStage_OneShotAndWatchShareStartupNormalization(t *testing.T) 
 	require.NoError(t, oneShotEng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
-		NextTrialAt:   oneShotEng.nowFunc().Add(time.Minute),
+		NextTrialAt:   oneShotEng.nowFunc(),
 	}))
 	require.NoError(t, watchEng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
-		NextTrialAt:   watchEng.nowFunc().Add(time.Minute),
+		NextTrialAt:   watchEng.nowFunc(),
 	}))
 
 	oneShotSyncedState, err := oneShotEng.runStartup(ctx, newEngineFlow(oneShotEng.flowInputs()))

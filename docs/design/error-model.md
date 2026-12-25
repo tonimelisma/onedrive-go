@@ -119,7 +119,7 @@ Permission recovery follows the same ownership split:
 - observation-owned read boundaries clear only when a later observation pass
   stops proving the boundary
 - execution-owned write scopes clear through normal timed trials, successful
-  writes, or cleanup that leaves no blocked work
+  writes, or with their time once nothing is blocked under them
 - block-scope timing lives in the engine/watch retry-trial loop, not in a
   separate permission-maintenance boundary
 

@@ -134,7 +134,7 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           scope,
 		TrialInterval: time.Hour,
-		NextTrialAt:   time.Now().Add(time.Hour),
+		NextTrialAt:   time.Now(),
 	}))
 	for _, row := range []*syncstore.RetryWorkRow{
 		{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("gone/retrying.txt"), "make on OneDrive", "gone/retrying.txt", ""), AttemptCount: syncfixture.UnresolvedTestRetryingAttempts, NextRetryAt: future},
@@ -153,7 +153,7 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 	assert.Empty(t, rows, "no plan action, no retry row")
 	scopes, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
-	assert.Empty(t, scopes, "a scope without blocked work goes with it")
+	assert.Empty(t, scopes, "a scope without blocked work ends with its time")
 }
 
 // Validates: R-6.6.28

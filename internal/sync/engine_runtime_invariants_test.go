@@ -5,31 +5,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
-
-// Validates: R-2.10.33
-func TestEngineFlow_AssertPersistedInvariants_RejectsOrphanBlockScope(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	flow := testEngineFlow(t, eng)
-
-	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
-		Key:           syncdomain.SKService(),
-		TrialInterval: time.Minute,
-		NextTrialAt:   eng.nowFunc().Add(time.Minute),
-	}))
-
-	err := flow.assertPersistedInvariants(t.Context())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "has no related blocked retry_work rows")
-}
 
 // Validates: R-2.10.33
 func TestEngineFlow_AssertPersistedInvariants_AllowsBlockedRetryWorkBackedBlockScope(t *testing.T) {
