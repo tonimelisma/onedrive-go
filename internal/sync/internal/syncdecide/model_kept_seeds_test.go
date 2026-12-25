@@ -173,3 +173,23 @@ func TestModel_Seed73011531_AFolderThatGaveWayGoesOnBothSides(t *testing.T) {
 
 	playSeed(t, "both sides", 73011531)
 }
+
+// Validates: R-2.8.10
+//
+// The user swapped two folders just before one was to be moved. The other one, which
+// has its name now, is not moved in its place.
+func TestModel_Seed21126986_AFolderSwappedInIsNotMovedForTheOther(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "everything", 21126986)
+}
+
+// Validates: R-2.2.4
+//
+// The user swapped two files of equal content just before one was to be written. The
+// other one, which has its name now, is not replaced: it can be the last copy.
+func TestModel_Seed41045337_AFileSwappedInIsNotReplacedForTheOther(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "crashes", 41045337)
+}

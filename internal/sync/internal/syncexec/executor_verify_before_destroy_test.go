@@ -36,6 +36,47 @@ func TestExecuteRemoteDelete_FolderWithUnobservedChildIsStale(t *testing.T) {
 	assert.Empty(t, deleted, "a folder holding content sync never saw must not be deleted recursively")
 }
 
+// Validates: R-2.8.10, R-2.2.4
+//
+// The user swapped the file that is to be written with an equal one, of the same size
+// and modification time. It is another file, and it can be the last copy of what the
+// user wants there: only its change time tells.
+func TestExecuteDownload_AnEqualFileSwappedInIsNotReplaced(t *testing.T) {
+	t.Parallel()
+
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	path := syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "equal\n")
+	other := syncfixture.WriteExecTestFile(t, syncRoot, "b.txt", "equal\n")
+	before, err := os.Stat(path)
+	require.NoError(t, err)
+	if syncdomain.FileChangeTime(before) == 0 {
+		t.Skip("this platform tells no change time")
+	}
+	require.NoError(t, os.Chtimes(other, before.ModTime(), before.ModTime()))
+	require.NoError(t, os.Rename(path, filepath.Join(syncRoot, "c.txt")))
+	for { // the filesystem's clock may not have moved since the file was written
+		require.NoError(t, os.Rename(other, path))
+		now, statErr := os.Stat(path)
+		require.NoError(t, statErr)
+		if syncdomain.FileChangeTime(now) != syncdomain.FileChangeTime(before) {
+			break
+		}
+		require.NoError(t, os.Rename(path, other))
+	}
+
+	outcome := NewExecution(cfg).ExecuteDownload(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionDownload, Path: "a.txt", DriveID: driveid.New(synctest.TestDriveID), ItemID: "item-a",
+		Local: &HereForTest{
+			ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.HashContentQuickXor(t, "equal\n"),
+			Size: before.Size(), Mtime: before.ModTime().UnixNano(), LocalCtime: syncdomain.FileChangeTime(before),
+		},
+	}).Work())
+
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorContains(t, outcome.Err, "changed since it was observed")
+	assert.FileExists(t, path)
+}
+
 // Validates: R-2.8.10
 //
 // OneDrive may answer with an empty page before the page that has the child.

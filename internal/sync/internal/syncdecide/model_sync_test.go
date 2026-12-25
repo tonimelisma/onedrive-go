@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // modelSync is the smallest engine around the decision: it looks, decides,
@@ -622,11 +623,20 @@ func (m *modelSync) removeOtherHalf(step *runningStep, t *thing) {
 	}
 }
 
-// isAsBefore is the live check: the item is where and what sync last knew.
+// isAsBefore is the live check: the item is where and what sync last knew. As the
+// executor does, it refuses another folder that was put at the name of a known one, and a
+// file here whose inode changed since, unless it is to be deleted: its content decides then.
 func (m *modelSync) isAsBefore(step *runningStep, t *thing) bool {
 	s := m.w.sides[step.Side]
 	place := step.Before.On()
 	parent, known := m.idOf(place.Parent, step.Side)
+	was, is := &step.Before.Facts, s.facts(t, t.body)
+	if t.folder && was.HasIdentity && is.HasIdentity && !synctree.SameIdentity(was.Identity, is.Identity) {
+		return false
+	}
+	if !t.folder && step.Side == Here && step.Kind != Delete && was.ChangeTime != is.ChangeTime {
+		return false
+	}
 
 	return known && t.folder == (step.Type == syncdomain.ItemTypeFolder) && t.parent == parent && t.name == place.Name && !s.isDark(t.id) &&
 		(t.folder || t.content == step.Before.Facts.Hash)
