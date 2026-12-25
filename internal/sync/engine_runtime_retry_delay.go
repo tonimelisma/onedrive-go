@@ -85,15 +85,33 @@ func durableRecheckRetryDelay(attempt int) time.Duration {
 // action shows in status as a retrying item, and the park outlives the run.
 const supersedeParkThreshold = supersedeStreakWarnThreshold
 
+// isParked reports whether the action was tried in vain as often as a parked
+// one: one more supersede is the next step of its backoff, not the first of a new
+// streak, which would hide it from status and start the backoff over.
+func (flow *engineFlow) isParked(r *syncdomain.ActionCompletion) bool {
+	row, held := flow.retryWork.row(syncdomain.RetryWorkForCompletion(r).Key())
+
+	return held && !row.Blocked && row.ConditionType == "" && row.AttemptCount >= supersedeParkThreshold
+}
+
+// parkedRetryDelay is the durable curve from the attempt an action is parked at.
+func parkedRetryDelay(attempt int) time.Duration {
+	return durableRecheckRetryDelay(attempt + 1 - supersedeParkThreshold)
+}
+
 // parkWedgedAction persists a wedged action in retry_work, the durable owner
 // of per-action retry timing. The row is keyed by the action, so a replan that
-// plans something else prunes it and a success resolves it.
-func (flow *engineFlow) parkWedgedAction(ctx context.Context, r *syncdomain.ActionCompletion, current *syncdomain.TrackedAction) error {
+// plans something else prunes it and a success resolves it. Each supersede of
+// the streak was an attempt, so status lists the action from the first park on.
+func (flow *engineFlow) parkWedgedAction(
+	ctx context.Context, r *syncdomain.ActionCompletion, current *syncdomain.TrackedAction, streak int,
+) error {
 	work := syncdomain.RetryWorkForCompletion(r)
 	if current != nil {
 		work = syncdomain.RetryWorkForAction(&current.Action)
 	}
-	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, &syncdomain.RetryWorkFailure{Work: work}, durableRecheckRetryDelay)
+	failure := &syncdomain.RetryWorkFailure{Work: work, Refusals: streak}
+	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, failure, parkedRetryDelay)
 	if err != nil {
 		return fmt.Errorf("park wedged action %s: %w", r.Path, err)
 	}

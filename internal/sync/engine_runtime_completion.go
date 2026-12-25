@@ -189,8 +189,8 @@ func (flow *engineFlow) applySupersededCompletion(
 		return err
 	}
 	flow.results.superseded++
-	if streak := flow.recordSupersede(r); streak >= supersedeParkThreshold {
-		if err := flow.parkWedgedAction(ctx, r, current); err != nil {
+	if streak := flow.recordSupersede(r); streak >= supersedeParkThreshold || flow.isParked(r) {
+		if err := flow.parkWedgedAction(ctx, r, current, streak); err != nil {
 			return err
 		}
 	} else if err := flow.clearRetryWorkOnSuperseded(ctx, r, current); err != nil {

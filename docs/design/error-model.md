@@ -98,7 +98,8 @@ The target durable projection is intentionally small:
   required
 - `superseded` -> no ordinary retry/block row; clear any exact existing
   `retry_work` row for the stale action and let the next plan decide from
-  current truth
+  current truth; the third in a row, and any of work already tried three times,
+  is parked in `retry_work` with a growing delay
 - `shutdown` and `fatal` -> returned to the caller unless a higher boundary
   intentionally converts them into one of the durable classes above
 
