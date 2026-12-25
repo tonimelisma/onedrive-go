@@ -246,3 +246,23 @@ func TestModel_Seed41045337_AFileSwappedInIsNotReplacedForTheOther(t *testing.T)
 
 	playSeed(t, "crashes", 41045337)
 }
+
+// Validates: R-2.8.10
+//
+// A second name of a file here and OneDrive's file of another spelling were one
+// item to sync, and the user deleted that name. OneDrive's file goes to the
+// recycle bin, and the user wants it no more though the first name is still here.
+func TestModel_Seed310068351_ASecondNameDeletedHereGoesOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "everything", 310068351)
+}
+
+// Validates: R-2.8.10
+//
+// As above, but the file became another item here: the user gave it that one's name.
+func TestModel_Seed310067386_AFileThatBecameAnotherItemGoesOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "one-way crashes", 310067386)
+}

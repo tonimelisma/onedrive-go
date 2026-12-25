@@ -22,6 +22,11 @@ type modelUser struct {
 	common map[int]string
 	// itemOf is the item sync has under each key.
 	itemOf map[Key]int
+	// pairs are the files here that sync had together with one of OneDrive's at
+	// the last look, both with one content.
+	pairs map[*thing]pairing
+	// parted are the items whose file here became another one or lost its name.
+	parted map[int]bool
 	// removals are the times the user deleted or overwrote a content.
 	removals []*removal
 	// moved are the items the user moved on a side, by themselves or in a
@@ -44,6 +49,12 @@ type modelUser struct {
 	log     func(string, ...any)
 }
 
+// pairing is the item two files are to sync, and their content.
+type pairing struct {
+	item    int
+	content string
+}
+
 // removal is one time the user deleted or overwrote a content.
 type removal struct {
 	content string
@@ -56,7 +67,7 @@ func newModelUser(w *fakeWorld) *modelUser {
 	return &modelUser{
 		moved: [sides]map[int]bool{{}, {}}, carried: [sides]map[int]bool{{}, {}},
 		cut: map[int]bool{}, unmatched: map[int]bool{}, unproven: map[int]bool{},
-		w: w, alive: map[string]bool{}, holders: map[string]map[int]bool{}, common: map[int]string{}, itemOf: map[Key]int{}, linked: map[string]bool{}, anew: map[int]bool{}, emptied: map[string]int{},
+		w: w, alive: map[string]bool{}, holders: map[string]map[int]bool{}, common: map[int]string{}, pairs: map[*thing]pairing{}, parted: map[int]bool{}, itemOf: map[Key]int{}, linked: map[string]bool{}, anew: map[int]bool{}, emptied: map[string]int{},
 		log: func(string, ...any) {},
 	}
 }
@@ -93,6 +104,20 @@ func (u *modelUser) letGo(s *fakeSide, t *thing) {
 	content := plain(t.content)
 	delete(u.holders[content], t.origin)
 	u.removals = append(u.removals, &removal{content: content, side: s.side, item: t.origin})
+}
+
+// partPair says that the file here is no longer what sync had together with
+// OneDrive's: the user deleted that item, though what was here is still here
+// under another name or as another item. They saw one file where OneDrive's is,
+// so that one goes to the recycle bin.
+func (u *modelUser) partPair(t *thing) {
+	p, paired := u.pairs[t]
+	delete(u.pairs, t)
+	if holders := u.holders[p.content]; paired && holders[p.item] && len(holders) > 1 {
+		delete(holders, p.item)
+		u.parted[p.item] = true
+		u.removals = append(u.removals, &removal{content: p.content, side: Here, item: p.item})
+	}
 }
 
 // isRemoved reports whether no item is to hold the content any more.
@@ -143,6 +168,7 @@ func (u *modelUser) looked(shown map[Key]*taken) {
 	for _, t := range u.w.sides[Here].things {
 		t.savedAnew = false
 	}
+	defer u.notePairs(shown)
 	known := map[int]bool{} // by the zero item too, which is nobody's
 	for key := range shown {
 		known[u.itemOf[key]] = true
@@ -170,14 +196,43 @@ func (u *modelUser) looked(shown map[Key]*taken) {
 				u.reassign(t, item)
 			}
 		}
-		if item, had := u.itemOf[key]; had && u.alive[common] {
+		if item, had := u.itemOf[key]; had {
 			u.holds(item, on, common)
 		}
 	}
 }
 
+// notePairs notes the files sync has together, and parts those of before that have
+// become another item here.
+func (u *modelUser) notePairs(shown map[Key]*taken) {
+	now, held := map[*thing]pairing{}, map[int]bool{}
+	for key, it := range shown {
+		here, there := it.on[Here], it.on[OneDrive]
+		if here == nil || !it.has[Here] || here.folder {
+			continue
+		}
+		held[u.itemOf[key]] = true
+		now[here] = pairing{item: u.itemOf[key]}
+		if there != nil && it.has[OneDrive] && plain(here.content) == plain(there.content) {
+			now[here] = pairing{item: u.itemOf[key], content: plain(here.content)}
+		}
+	}
+	for t, was := range u.pairs {
+		if is, there := now[t]; there && is.item != was.item && !held[was.item] {
+			u.partPair(t)
+		}
+	}
+	u.pairs = now
+}
+
 // holds says that sync knows common as the item's content.
 func (u *modelUser) holds(item int, on [sides]*thing, common string) {
+	if on[Here] != nil {
+		delete(u.parted, item)
+	}
+	if !u.alive[common] || u.parted[item] {
+		return
+	}
 	u.common[item] = common
 	u.holders[common][item] = true // unless a side has put another in its place
 	for _, t := range on {
@@ -201,6 +256,8 @@ func (u *modelUser) drop(s *fakeSide, t *thing) {
 	}
 	for _, other := range s.things {
 		if other != t && other.body == t.body {
+			u.partPair(t)
+
 			return
 		}
 	}
