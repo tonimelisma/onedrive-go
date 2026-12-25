@@ -39,7 +39,6 @@ func nightlyTestJobIDs() map[string]int64 {
 		"verify-full (macos-latest)":  11,
 		"verify":                      12,
 		"stress":                      13,
-		"integration":                 14,
 		nightlySeedsJob:               15,
 		nightlyTestE2EJob:             1,
 	}
@@ -94,12 +93,15 @@ func nightlyRunViewOf(t *testing.T, event string, branch string, conclusions map
 	return string(view)
 }
 
+// nightlyInProgress is the status GitHub gives a run or job that is running.
+const nightlyInProgress = "in_progress"
+
 // nightlyStartedJob is a job a runner picked up, as `gh run view --json jobs`
 // lists it: with a start time and its first step, unless it was skipped.
 func nightlyStartedJob(id int64, name string, conclusion string) map[string]any {
 	status := checkStatusCompleted
 	if conclusion == "" {
-		status = checkStatusInProgress
+		status = nightlyInProgress
 	}
 	steps := []map[string]string{{"name": "Set up job"}}
 	if conclusion == checkConclusionSkipped {
@@ -112,12 +114,12 @@ func nightlyStartedJob(id int64, name string, conclusion string) map[string]any 
 	}
 }
 
-// nightlyQueuedJob is a required job canceled while it waited for a runner or
+// nightlyQueuedE2EJob is the live job canceled while it waited for a runner or
 // for its concurrency group, as GitHub lists it: a start time, the time it
 // was queued, and no step.
-func nightlyQueuedJob(name string) map[string]any {
+func nightlyQueuedE2EJob() map[string]any {
 	return map[string]any{
-		"databaseId": nightlyTestJobIDs()[name], "name": name, "status": checkStatusCompleted, "conclusion": checkConclusionCancelled,
+		"databaseId": nightlyTestJobIDs()[nightlyTestE2EJob], "name": nightlyTestE2EJob, "status": checkStatusCompleted, "conclusion": checkConclusionCancelled,
 		"startedAt": nightlyTestNow().Add(-9 * time.Hour).Format(time.RFC3339), "steps": []map[string]string{},
 	}
 }
@@ -956,7 +958,7 @@ func TestNightlyCheckClaimsNothingForAJobThatDidNotRun(t *testing.T) {
 
 	remote := newClaimRemote(t, checkConclusionCancelled)
 	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionCancelled},
-		nightlyQueuedJob(nightlyTestE2EJob))
+		nightlyQueuedE2EJob())
 
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
@@ -967,7 +969,7 @@ func TestNightlyCheckClaimsNothingForAJobThatDidNotRun(t *testing.T) {
 	assert.Zero(t, remote.jobLogCalls[nightlyTestE2ELog], "a job that did not run has no log")
 
 	queuedOnly := newClaimRemote(t, checkConclusionCancelled)
-	queuedOnly.jobs = nightlyRunView(t, nil, nightlyQueuedJob(nightlyTestE2EJob))
+	queuedOnly.jobs = nightlyRunView(t, nil, nightlyQueuedE2EJob())
 	out, err = runNightlyCheck(t, queuedOnly)
 	require.NoError(t, err, "a night red only because a job did not run fails no start stage")
 	assert.Contains(t, out, "e2e: did not run")
@@ -1021,7 +1023,7 @@ func TestNightlyJobOutcomeNamesEveryResult(t *testing.T) {
 			missing = append(missing, report.name)
 		}
 	}
-	assert.Equal(t, []string{"verify-full", "verify", nightlySeedsJob, "integration", "e2e"}, missing,
+	assert.Equal(t, []string{"verify-full", "verify", nightlySeedsJob, "e2e"}, missing,
 		"a required job the run does not list did not run")
 }
 
@@ -1108,7 +1110,7 @@ func TestNightlyCheckListsScheduledRunsOfMainOnly(t *testing.T) {
 	flags := ghFields(remote.runListArgs[0])
 	assert.Equal(t, ciEventSchedule, flags["--event"])
 	assert.Equal(t, mainBranchName, flags["--branch"])
-	assert.Equal(t, nightlyWorkflowFile, flags["--workflow"])
+	assert.Equal(t, ciWorkflowFile, flags["--workflow"])
 }
 
 // Validates: R-6.10.16, R-6.10.23
@@ -1201,7 +1203,7 @@ func TestNightlyCheckReadsTheNewestCompletedRun(t *testing.T) {
 
 	remote := failingNightlyRemote(t)
 	remote.runs = nightlyRunList(t,
-		nightlyListedRun{id: 5000, status: checkStatusInProgress, age: time.Hour},
+		nightlyListedRun{id: 5000, status: nightlyInProgress, age: time.Hour},
 		nightlyListedRun{id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionCancelled, age: 25 * time.Hour},
 	)
 
@@ -1223,7 +1225,7 @@ func TestNightlyCheckFindsARunStillRunningPastItsBound(t *testing.T) {
 
 	remote := failingNightlyRemote(t)
 	remote.runs = nightlyRunList(t,
-		nightlyListedRun{id: 5000, status: checkStatusInProgress, age: nightlyTestBound + time.Minute},
+		nightlyListedRun{id: 5000, status: nightlyInProgress, age: nightlyTestBound + time.Minute},
 		nightlyListedRun{id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionFailure, age: 30 * time.Hour},
 	)
 
@@ -1246,7 +1248,7 @@ func TestNightlyCheckPassesOverARerunStartedWithinItsBound(t *testing.T) {
 
 	remote := failingNightlyRemote(t)
 	remote.runs = nightlyRunList(t,
-		nightlyListedRun{id: 5000, status: checkStatusInProgress, age: 30 * time.Hour, attemptAge: time.Hour},
+		nightlyListedRun{id: 5000, status: nightlyInProgress, age: 30 * time.Hour, attemptAge: time.Hour},
 		nightlyListedRun{id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionFailure, age: 34 * time.Hour},
 	)
 

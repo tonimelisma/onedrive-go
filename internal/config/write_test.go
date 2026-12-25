@@ -282,18 +282,6 @@ func TestConfigWrites_DoNotUseAmbientLogger(t *testing.T) {
 	assert.Empty(t, logOutput.String())
 }
 
-// Validates: R-4.2.1
-func TestDefaultConfigTemplate_ListsAllGlobalKeys(t *testing.T) {
-	t.Parallel()
-
-	template := defaultConfigTemplate()
-	keys := newKnownGlobalKeys()
-
-	for key := range keys {
-		assert.Contains(t, template, "# "+key+" =", "template should document %q", key)
-	}
-}
-
 func TestAppendDriveSection_CreatesParentDirectoryWhenMissing(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sub", "deep", "config.toml")

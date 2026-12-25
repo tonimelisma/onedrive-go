@@ -31,21 +31,30 @@ const graphShareTokenPrefix = "u!"
 // any hex or decimal word of that length, such as a file name a test makes.
 // So is, outside them, a Personal item ID whose drive part has lost more than
 // four leading zeros, which leaves it shorter than the shape's 12 hex digits.
-// The patterns run only on text that holds their marker, and URLs, routes,
-// JSON fields, log attributes and shapes, which a --debug log is full of, are
-// found by scans linear in the length of the text.
+// Each reads one line, or one line of a text printed quoted, whose quotes a
+// JSON document or a failed assertion escapes with backslashes. The patterns
+// run only on text that holds their marker, and URLs, routes, log attributes
+// and shapes, which a --debug log is full of, are found by scans linear in the
+// length of the text.
 var (
 	selectorPattern         = regexp.MustCompile(`shared:([^:\s"'=,;()\[\]{}<>]+):([A-Za-z0-9!%_~+-]+):([A-Za-z0-9!%_~+-]+)`)
 	fileNameSelectorPattern = regexp.MustCompile(
 		`state_shared_([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-account|[a-z0-9]{12})_([A-Za-z0-9!%~+_-]+)`)
-	statIDLinePattern    = regexp.MustCompile(`(?m)^(ID:[ \t]+)(\S+)`)
-	sharedByPattern      = regexp.MustCompile(`shared by ([^()\n]+)`)
+	statIDLinePattern    = regexp.MustCompile(`^[ \t]*ID:[ \t]+([^\s"\\]+)`)
+	sharedByPattern      = regexp.MustCompile(`shared by ([^()"\\]*[^()"\\ ])`)
 	throttleDrivePattern = regexp.MustCompile(`(?:^|[\s="':])drive:([A-Za-z0-9!%_~+-]+)`)
-	restoreArgPattern    = regexp.MustCompile(`recycle-bin restore ([^\s\]"']+)`)
+	restoreArgPattern    = regexp.MustCompile(`recycle-bin restore ([^\s\]"'\\]+)`)
 	// recycleBinHeaderPattern is the header of recycle-bin list's table,
 	// whose last column is the item ID (internal/cli's printRecycleBinTable).
-	recycleBinHeaderPattern = regexp.MustCompile(`(?m)^NAME +SIZE +TYPE +MODIFIED +ID *$`)
+	recycleBinHeaderPattern = regexp.MustCompile(`\bNAME +SIZE +TYPE +MODIFIED +ID\b`)
+	// jsonFieldPattern finds a JSON field with a string value: its key and the
+	// quote that opens the value, with the backslashes that escape it.
+	jsonFieldPattern = regexp.MustCompile(`"([^"\\]+)\\*" *: *(\\*")`)
 )
+
+// recycleBinRowFields is the fewest words a row of recycle-bin list's table
+// has.
+const recycleBinRowFields = 5
 
 // The shapes Graph gives the identifiers of both account kinds.
 const (
@@ -75,16 +84,15 @@ func graphIdentifierSegments() []string {
 	return []string{"drives", "items", "shares", "sites", "users"}
 }
 
-// maskIdentifierPositions masks every identifier at those positions to
-// maskedIdentifier unless keep reports that it is already a role; no role
-// keep reports is longer than longestRole. Names and paths are not at
+// maskSegment masks every identifier at those positions to
+// maskedIdentifier unless it is already a role. Names and paths are not at
 // them: a JSON "name", "path" or "display_name" is left as it is (a test's
 // shared root is named by its own folder) unless it starts as one of the
 // routes of graphIdentifierSegments does, and so is the path part of a
 // path-addressed Graph URL.
-func maskIdentifierPositions(text string, keep func(string) bool, longestRole int) string {
+func (l *LineRedactor) maskSegment(text string) string {
 	mask := func(value string) string {
-		if value == "" || keep(value) {
+		if value == "" || l.Roles.isRoleValue(value) {
 			return value
 		}
 		return maskedIdentifier
@@ -105,29 +113,22 @@ func maskIdentifierPositions(text string, keep func(string) bool, longestRole in
 	text = maskURLs(text, mask)
 	text = maskJSONFields(text, mask)
 	text = maskLogAttributes(text, mask)
-	if strings.Contains(text, "ID:") {
-		text = statIDLinePattern.ReplaceAllStringFunc(text, func(match string) string {
-			parts := statIDLinePattern.FindStringSubmatch(match)
-			return parts[1] + mask(parts[2])
-		})
+	for _, position := range []struct {
+		marker  string
+		pattern *regexp.Regexp
+	}{
+		{marker: "ID:", pattern: statIDLinePattern},
+		{marker: "shared by ", pattern: sharedByPattern},
+		{marker: "drive:", pattern: throttleDrivePattern},
+		{marker: "recycle-bin restore ", pattern: restoreArgPattern},
+	} {
+		if strings.Contains(text, position.marker) {
+			text = maskGroups(text, position.pattern, mask)
+		}
 	}
-	if strings.Contains(text, "shared by ") {
-		text = sharedByPattern.ReplaceAllStringFunc(text, func(match string) string {
-			owner := strings.TrimSpace(sharedByPattern.FindStringSubmatch(match)[1])
-			return "shared by " + mask(owner)
-		})
-	}
-	if strings.Contains(text, "drive:") {
-		text = maskGroups(text, throttleDrivePattern, mask)
-	}
-	if strings.Contains(text, "recycle-bin restore ") {
-		text = maskGroups(text, restoreArgPattern, mask)
-	}
-	if strings.Contains(text, "MODIFIED") {
-		text = maskRecycleBinIDs(text, mask)
-	}
+	text = l.maskRecycleBinRow(text, mask)
 
-	return maskIdentifierShapes(text, mask, longestRole)
+	return maskIdentifierShapes(text, mask, l.Roles.longestRole)
 }
 
 // maskIdentifierShapes masks every word of an ID's shape wherever it stands.
@@ -251,10 +252,10 @@ func isASCIILetter(b byte) bool {
 // after a byte that is no letter or digit, or right after a percent-encoded
 // byte (%2F, %3A), which ends the word before it.
 func startsWord(text string, start int) bool {
-	if start == 0 || !isASCIIAlnum(text[start-1]) {
-		return true
-	}
+	return start == 0 || !isASCIIAlnum(text[start-1]) || followsPercentEscape(text, start)
+}
 
+func followsPercentEscape(text string, start int) bool {
 	return start >= percentEscapeLength && text[start-percentEscapeLength] == '%' && isHex(text[start-2:start])
 }
 
@@ -406,30 +407,22 @@ func maskGroups(text string, pattern *regexp.Regexp, mask func(string) string) s
 	return applySpanEdits(text, edits)
 }
 
-// maskRecycleBinIDs masks the last field of every row of each recycle-bin
-// list table in text: the item ID. A table's rows run from its header to the
-// first empty line.
-func maskRecycleBinIDs(text string, mask func(string) string) string {
-	var edits []spanEdit
-	for _, header := range recycleBinHeaderPattern.FindAllStringIndex(text, -1) {
-		for rowStart := header[1] + 1; rowStart < len(text); {
-			rowEnd := len(text)
-			if newline := strings.IndexByte(text[rowStart:], '\n'); newline >= 0 {
-				rowEnd = rowStart + newline
-			}
-			row := strings.TrimRight(text[rowStart:rowEnd], " \t\r")
-			if row == "" {
-				break
-			}
-			idStart := rowStart + strings.LastIndexAny(row, " \t") + 1
-			if id := text[idStart : rowStart+len(row)]; mask(id) != id {
-				edits = append(edits, spanEdit{start: idStart, end: rowStart + len(row), text: maskedIdentifier})
-			}
-			rowStart = rowEnd + 1
-		}
+// maskRecycleBinRow masks the last word of a row of recycle-bin list's table:
+// the item ID. The rows run from the header to the first line with fewer
+// words than a row.
+func (l *LineRedactor) maskRecycleBinRow(text string, mask func(string) string) string {
+	if strings.Contains(text, "MODIFIED") && recycleBinHeaderPattern.MatchString(text) {
+		l.inRecycleBinTable = true
+		return text
 	}
+	l.inRecycleBinTable = l.inRecycleBinTable && len(strings.Fields(text)) >= recycleBinRowFields
+	if !l.inRecycleBinTable {
+		return text
+	}
+	row := strings.TrimRight(text, " \t\r\"\\")
+	start := strings.LastIndexAny(row, " \t") + 1
 
-	return applySpanEdits(text, edits)
+	return row[:start] + mask(row[start:]) + text[len(row):]
 }
 
 // spanEdit is a span of text a scan replaces.
@@ -474,7 +467,7 @@ func maskURLs(text string, mask func(string) string) string {
 			continue
 		}
 		end := pathStart
-		for end < len(text) && !strings.ContainsRune(" \t\r\n\"'<>", rune(text[end])) {
+		for end < len(text) && !strings.ContainsRune(" \t\r\n\"'<>\\", rune(text[end])) {
 			end++
 		}
 		searchFrom = end
@@ -547,69 +540,49 @@ func maskURL(rawURL string, pathStart int, mask func(string) string) string {
 // maskJSONFields masks the string value of every JSON field whose key names
 // an identifier (isIdentifierKey).
 func maskJSONFields(text string, mask func(string) string) string {
+	if !strings.Contains(text, `":`) && !strings.Contains(text, `" :`) {
+		return text
+	}
 	var edits []spanEdit
-	for searchFrom := 0; ; {
-		found := strings.IndexByte(text[searchFrom:], ':')
-		if found < 0 {
-			break
-		}
-		colon := searchFrom + found
-		searchFrom = colon + 1
-
-		keyEnd := colon
-		for keyEnd > 0 && text[keyEnd-1] == ' ' {
-			keyEnd--
-		}
-		if keyEnd == 0 || text[keyEnd-1] != '"' {
+	editedTo := 0
+	for _, field := range jsonFieldPattern.FindAllStringSubmatchIndex(text, -1) {
+		if field[0] < editedTo || !isIdentifierKey(text[field[2]:field[3]]) {
 			continue
 		}
-		keyStart := strings.LastIndexByte(text[:keyEnd-1], '"')
-		valueStart := colon + 1
-		for valueStart < len(text) && text[valueStart] == ' ' {
-			valueStart++
-		}
-		if keyStart < 0 || valueStart >= len(text) || text[valueStart] != '"' {
-			continue
-		}
-		valueEnd, closed := quotedEnd(text, valueStart)
-		if !closed {
-			continue
-		}
-		searchFrom = valueEnd
-		if !isIdentifierKey(text[keyStart+1 : keyEnd-1]) {
-			continue
-		}
-		if value := text[valueStart+1 : valueEnd-1]; mask(value) != value {
-			edits = append(edits, spanEdit{start: valueStart + 1, end: valueEnd - 1, text: maskedIdentifier})
+		start, end := field[5], quotedEnd(text, field[5], field[5]-field[4]-1)
+		if value := text[start:end]; mask(value) != value {
+			edits = append(edits, spanEdit{start: start, end: end, text: maskedIdentifier})
+			editedTo = end
 		}
 	}
 
 	return applySpanEdits(text, edits)
 }
 
-// quotedEnd is the index after the closing quote of the string quoted at
-// start, and whether the string is closed: neither a JSON string nor a
-// quoted log value holds a raw newline, so one that reaches the end of its
-// line is not, and the scans go on after it. A backslash escapes the byte
-// after it.
-func quotedEnd(text string, start int) (int, bool) {
-	for i := start + 1; i < len(text); i++ {
-		switch text[i] {
-		case '\\':
-			i++
-		case '"':
-			return i + 1, true
-		case '\n':
-			return i, false
+// quotedEnd is where the string whose first byte is at start ends: at the
+// quote that as many backslashes escape as the one that opened it, those
+// backslashes left out, for a quote inside the string has more, or at the end
+// of the text for a string cut off before it.
+func quotedEnd(text string, start, backslashes int) int {
+	for i := start; i < len(text); i++ {
+		if text[i] != '"' {
+			continue
+		}
+		before := i
+		for before > start && text[before-1] == '\\' {
+			before--
+		}
+		if i-before == backslashes {
+			return before
 		}
 	}
 
-	return len(text), false
+	return len(text)
 }
 
 // maskLogAttributes masks the value of every key=value attribute of a log
-// line, at the start of the text or after a space, whose key names an
-// identifier (isIdentifierKey). A quoted value runs to its closing quote.
+// line, at the start of the text or after a space, a quote or a bracket,
+// whose key names an identifier (isIdentifierKey).
 func maskLogAttributes(text string, mask func(string) string) string {
 	var edits []spanEdit
 	for searchFrom := 0; ; {
@@ -618,61 +591,70 @@ func maskLogAttributes(text string, mask func(string) string) string {
 			break
 		}
 		equals := searchFrom + found
+		searchFrom = equals + 1
 		keyStart := equals
 		for keyStart > 0 && isLogKeyByte(text[keyStart-1]) {
 			keyStart--
 		}
-		valueEnd := logValueEnd(text, equals+1)
-		searchFrom = max(valueEnd, equals+1)
-
-		atAttribute := keyStart == 0 || strings.ContainsRune(" \t\r\n", rune(text[keyStart-1]))
+		atAttribute := keyStart == 0 || strings.IndexByte(" \t\r\"'([{", text[keyStart-1]) >= 0
 		if keyStart == equals || !atAttribute || !isIdentifierKey(text[keyStart:equals]) {
 			continue
 		}
-		if value := strings.Trim(text[equals+1:valueEnd], `"`); mask(value) != value {
-			edits = append(edits, spanEdit{start: equals + 1, end: valueEnd, text: maskedIdentifier})
+
+		start, end := logValueSpan(text, equals+1)
+		if value := text[start:end]; mask(value) != value {
+			edits = append(edits, spanEdit{start: start, end: end, text: maskedIdentifier})
 		}
+		searchFrom = max(end, searchFrom)
 	}
 
 	return applySpanEdits(text, edits)
+}
+
+// logValueSpan is where the value of the attribute whose "=" ends before from
+// starts and ends: a quoted one, quotes left out, at its closing quote, any
+// other at the next space or quote.
+func logValueSpan(text string, from int) (start, end int) {
+	start = from
+	for start < len(text) && text[start] == '\\' {
+		start++
+	}
+	if start < len(text) && text[start] == '"' {
+		return start + 1, quotedEnd(text, start+1, start-from)
+	}
+	end = start
+	for end < len(text) && strings.IndexByte(" \t\r\"\\", text[end]) < 0 {
+		end++
+	}
+
+	return start, end
 }
 
 func isLogKeyByte(b byte) bool {
 	return b == '_' || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
 }
 
-// logValueEnd is where the attribute value starting at start ends: after its
-// closing quote when it is quoted, at the end of its line when that quote is
-// not closed, else at the next space.
-func logValueEnd(text string, start int) int {
-	if start < len(text) && text[start] == '"' {
-		end, _ := quotedEnd(text, start)
-		return end
-	}
-
-	end := start
-	for end < len(text) && !strings.ContainsRune(" \t\r\n", rune(text[end])) {
-		end++
-	}
-
-	return end
+// identifierKeys are the JSON and log keys, besides those of a telling
+// suffix, whose value names a drive, an item, an account or its owner: the
+// ones the CLI's --json output and the --debug log use for them.
+func identifierKeys() []string {
+	return append([]string{"id", "email", "etag", "remote_drive"}, ownerNameKeys()...)
 }
 
-// isIdentifierKey reports a JSON or log key whose value names a drive, an
-// item, an account or its owner: the keys the CLI's --json output and the
-// --debug log use for them. A Graph request ID names none of them, and a run
-// ID is the suite's own, so both stay readable.
+// ownerNameKeys are the keys whose value is the name of whom an item, a drive
+// or a site belongs to.
+func ownerNameKeys() []string {
+	return []string{"owner_name", "shared_by_name", "org_name", "site_name", "library_name"}
+}
+
+// isIdentifierKey reports one of identifierKeys and any other key that ends as
+// an identifier's does. A Graph request ID names no drive, item or account,
+// and a run ID is the suite's own, so both stay readable.
 func isIdentifierKey(key string) bool {
-	switch key {
-	case "id", "email", "etag", "remote_drive",
-		"owner_name", "shared_by_name", "org_name", "site_name", "library_name":
-		return true
-	case "run_id":
-		return false
-	}
-	if strings.HasSuffix(key, "request_id") {
+	if key == "run_id" || strings.HasSuffix(key, "request_id") {
 		return false
 	}
 
-	return strings.HasSuffix(key, "_id") || strings.HasSuffix(key, "_email") || strings.HasSuffix(key, "_etag")
+	return strings.HasSuffix(key, "_id") || strings.HasSuffix(key, "_email") || strings.HasSuffix(key, "_etag") ||
+		slices.Contains(identifierKeys(), key)
 }

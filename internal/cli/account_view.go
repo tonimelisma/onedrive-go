@@ -27,6 +27,28 @@ type accountView struct {
 	SavedLoginReason      authstate.Reason
 	AuthRequirementReason authstate.Reason
 	AuthHealth            authHealth
+	// Degraded are the live sources that did not answer for the account.
+	Degraded []string
+}
+
+// accountFinding is what one live discovery learned about one account: why
+// its saved login failed, and the source that did not answer, each empty when
+// there is none.
+type accountFinding struct {
+	SignIn   authstate.Reason
+	Degraded string
+}
+
+// add records what a live discovery learned about the account. A sign-in the
+// account already needed keeps its reason: only a proven sign-in ends it
+// (authProofRecorder).
+func (v *accountView) add(finding accountFinding) {
+	if finding.SignIn != "" && v.AuthHealth.State != authStateRequired {
+		v.AuthHealth = requiredAuthHealth(finding.SignIn)
+	}
+	if finding.Degraded != "" {
+		v.Degraded = append(v.Degraded, finding.Degraded)
+	}
 }
 
 // buildAccountViews projects config and catalog into one view per catalog
@@ -128,6 +150,8 @@ func accountViewAuthByDrive(views []accountView) map[driveid.CanonicalID]authHea
 	return result
 }
 
+// accountViewAuthRequirements is the sign-in notice of each account that
+// needs one, in the order of the views.
 func accountViewAuthRequirements(views []accountView, include func(accountView) bool) []accountAuthRequirement {
 	var result []accountAuthRequirement
 
@@ -140,13 +164,26 @@ func accountViewAuthRequirements(views []accountView, include func(accountView) 
 			continue
 		}
 
-		result = append(result, authRequirement(view, view.AuthHealth))
+		result = append(result, authRequirement(view))
 	}
-
-	sortAccountAuthRequirements(result)
 
 	return result
 }
+
+// accountViewDegradedNotices is a notice for each source that did not answer
+// for each account, in the order of the views.
+func accountViewDegradedNotices(views []accountView) []accountDegradedNotice {
+	var result []accountDegradedNotice
+	for i := range views {
+		for _, reason := range views[i].Degraded {
+			result = append(result, degradedNotice(&views[i], reason))
+		}
+	}
+
+	return result
+}
+
+func everyAccount(accountView) bool { return true }
 
 // searchableBusinessAccounts lists the signed-in work or school accounts
 // SharePoint search can ask: the named account alone when account is not nil.

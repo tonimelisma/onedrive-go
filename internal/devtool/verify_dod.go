@@ -1,7 +1,6 @@
 package devtool
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,9 +22,7 @@ const (
 	mainBranchName            = "main"
 	originMainRef             = "origin/main"
 	prCIPollInterval          = 10 * time.Second
-	postMergeRunListLimit     = "10"
 	checkStatusCompleted      = "completed"
-	checkStatusInProgress     = "in_progress"
 	checkConclusionSuccess    = "success"
 	checkConclusionSkipped    = "skipped"
 
@@ -92,26 +89,6 @@ type githubRepo struct {
 	Name  string
 }
 
-type prCheckState string
-
-const (
-	prCheckStatePass    prCheckState = "pass"
-	prCheckStatePending prCheckState = "pending"
-	prCheckStateFail    prCheckState = "fail"
-)
-
-// prCheckRun is one check run of a pull request's head commit, as REST
-// `GET .../commits/{sha}/check-runs` lists it. The list holds the latest run
-// of each check (the endpoint's default filter); a rerun's newer StartedAt
-// still tells it from an older one should both appear.
-type prCheckRun struct {
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	DetailsURL string `json:"details_url"`
-	StartedAt  string `json:"started_at"`
-}
-
 // githubPullRequest is a pull request as REST `GET .../pulls/{n}` returns it.
 // The DoD stages and the nightly gate read pull requests over REST alone, so
 // they run wherever gh reaches the REST API: on a developer's machine, in CI,
@@ -141,7 +118,9 @@ type githubRun struct {
 	Status     string
 	Conclusion string
 	HeadSHA    string
-	CreatedAt  string
+	// Attempt counts the run's attempts from 1; a rerun adds one.
+	Attempt   int
+	CreatedAt string
 	// StartedAt is when the run's latest attempt started: a rerun starts a
 	// new attempt and keeps CreatedAt.
 	StartedAt string
@@ -325,15 +304,11 @@ func runDODPreMerge(ctx context.Context, runner commandRunner, gh ghClient, opts
 	if opts.DODPR == 0 {
 		return errors.New("dod pre-merge: --pr is required")
 	}
-	ciWait, err := newCIWaitConfig(opts, opts.RepoRoot, ciEventPullRequest, stdout)
+	err := runDODPreMergeNightly(ctx, gh, opts.RepoRoot, opts.DODPR, time.Now, stdout)
 	if err != nil {
 		return err
 	}
-	err = runDODPreMergeNightly(ctx, gh, opts.RepoRoot, opts.DODPR, time.Now, stdout)
-	if err != nil {
-		return err
-	}
-	err = waitForPRCI(ctx, runner, opts.RepoRoot, opts.DODPR, ciWait)
+	err = waitForPRCI(ctx, gh, opts, stdout)
 	if err != nil {
 		return err
 	}
@@ -372,12 +347,6 @@ func runDODPostMerge(ctx context.Context, runner commandRunner, gh ghClient, opt
 	if opts.DODPR == 0 {
 		return errors.New("dod post-merge: --pr is required")
 	}
-	// The wait's policy is read before the merge, so a missing workflow fails
-	// the stage while nothing has happened yet.
-	ciWait, err := newCIWaitConfig(opts, opts.RepoRoot, ciEventPush, stdout)
-	if err != nil {
-		return err
-	}
 	pr, err := loadPullRequest(ctx, gh, opts.RepoRoot, opts.DODPR)
 	if err != nil {
 		return err
@@ -392,7 +361,7 @@ func runDODPostMerge(ctx context.Context, runner commandRunner, gh ghClient, opt
 			return err
 		}
 	}
-	if err := waitForPostMergePushCI(ctx, runner, opts.RepoRoot, merged.MergeCommitSHA, ciWait); err != nil {
+	if err := waitForPostMergeCI(ctx, gh, opts, merged.MergeCommitSHA, stdout); err != nil {
 		return err
 	}
 	if err := PruneMergedWorktrees(ctx, runner, WorktreePruneOptions{RepoRoot: opts.RepoRoot, Stdout: stdout}); err != nil {
@@ -704,26 +673,6 @@ func loadPullRequest(ctx context.Context, gh ghClient, repoRoot string, prNumber
 		return githubPullRequest{}, fmt.Errorf("decode pull request %d: %w", prNumber, err)
 	}
 	return pr, nil
-}
-
-// loadCommitCheckRuns lists the check runs of commit, every page of them.
-func loadCommitCheckRuns(ctx context.Context, gh ghClient, repoRoot string, commit string) ([]prCheckRun, error) {
-	out, err := gh.output(ctx, repoRoot, "dod github check runs of "+shortSHA(commit),
-		"api", "--paginate", githubRepoPath+"/commits/"+commit+"/check-runs?per_page=100", "--jq", ".check_runs[]")
-	if err != nil {
-		return nil, err
-	}
-	// --jq prints one check run per line, across every page.
-	checks := []prCheckRun{}
-	decoder := json.NewDecoder(bytes.NewReader(out))
-	for decoder.More() {
-		var check prCheckRun
-		if err := decoder.Decode(&check); err != nil {
-			return nil, fmt.Errorf("decode check runs of %s: %w", shortSHA(commit), err)
-		}
-		checks = append(checks, check)
-	}
-	return checks, nil
 }
 
 func formatDODPreMergeSummary(

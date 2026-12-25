@@ -1,13 +1,16 @@
 package testutil
 
 import (
+	"cmp"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -18,32 +21,39 @@ import (
 
 // DriveRoles names the live test accounts and fixtures by role: drive-1 for
 // the primary drive, drive-2 for the secondary one, drive-1-account for its
-// account ID, and the role each IdentityRole gives a value the suite holds about
-// an account or a fixture. What the live suites record, the timing and quirk
-// summaries, the per-test debug logs and the failure messages, goes into the
-// logs and artifacts of a public repository's CI, where log masking does not
-// reach, so every recorder writes through Redact and records roles, never an
-// identifier, an address or a name of a test account. The zero value redacts
-// nothing.
+// account ID, and the role each IdentityRole gives a value known about an
+// account or a fixture. CI's logs and artifacts are public, so everything a
+// live job prints or uploads goes through Redact (testutil/redact), which
+// writes the role in the value's place.
 type DriveRoles struct {
-	roles    map[string]string
-	replacer *strings.Replacer
-	// nameOrder are the values of nameRoles, longest first.
-	nameOrder []string
-	nameRoles map[string]string
+	// values are the spellings Redact replaces, longest first, and
+	// valuesByStart the same ones by their first minLearnedLength bytes: a run
+	// can record thousands of names, and a debug log has as many lines.
+	values        []learnedValue
+	valuesByStart map[string][]learnedValue
 	// roleWords are every role Redact writes, which the identifier mask
 	// leaves in place, and longestRole the length of the longest of them and
 	// of maskedIdentifier.
 	roleWords   map[string]bool
 	longestRole int
-	// unlearnedNameRoles are the roles of the names too short to learn.
-	unlearnedNameRoles []string
+	// unlearnedRoles are the roles of the values too short to learn.
+	unlearnedRoles []string
+}
+
+// learnedValue is one spelling of a known value, its ASCII letters in lower
+// case, with the role written in its place. A name counts only as a whole
+// word.
+type learnedValue struct {
+	spelling string
+	role     string
+	isName   bool
 }
 
 // IdentityRole is a value the suite holds about a test account or a live
 // fixture, with the role Redact writes in its place. A name (a display name,
 // a fixture's folder name) is replaced only as a whole word, so a short name
 // cannot cut into a test's own names; any other value wherever it stands.
+// Upper and lower case are the same.
 type IdentityRole struct {
 	Value  string
 	Role   string
@@ -51,11 +61,10 @@ type IdentityRole struct {
 }
 
 const (
-	driveRolePrefix     = "drive-"
-	driveAccountSuffix  = "-account"
-	percentEncodedAt    = "%40"
-	percentEncodedColon = "%3A"
-	percentEncodedBang  = "%21"
+	driveRolePrefix    = "drive-"
+	driveAccountSuffix = "-account"
+	percentEncodedAt   = "%40"
+	percentEncodedBang = "%21"
 
 	// graphDriveIDLength is the length driveid.New pads a Personal drive ID
 	// to; Graph sends some without their leading zeros.
@@ -63,221 +72,247 @@ const (
 	// minUnpaddedDriveIDLength keeps an unpadded spelling long enough that it
 	// cannot match unrelated text.
 	minUnpaddedDriveIDLength = 12
-	// minLearnedNameLength is the fewest characters a name must have to be
-	// learned: a shorter one, replaced as a whole word, would replace
-	// ordinary words of the tests' own output.
-	minLearnedNameLength = 4
+	// minLearnedLength is the fewest characters a value must have to be
+	// learned, and a cut value's rest to be replaced: a shorter one would
+	// replace ordinary words of the tests' own output.
+	minLearnedLength = 4
 )
 
-// NewDriveRoles names driveIDs, in order, drive-1, drive-2 and so on. An
-// empty drive keeps its place and is skipped.
-func NewDriveRoles(driveIDs ...string) DriveRoles {
-	return NewSuiteRoles(driveIDs, nil)
-}
-
-// NewSuiteRoles names driveIDs as NewDriveRoles does and every value of
+// NewSuiteRoles names driveIDs, in order, drive-1, drive-2 and so on, each
+// one's account ID by that role followed by -account, and every value of
 // identities by its role. A value keeps the first role it is given, so a
 // fixture's value that is a configured drive or its account keeps the drive's
-// role. A name shorter than minLearnedNameLength characters is not learned;
-// UnlearnedNameRoles lists its role.
+// role. A value shorter than minLearnedLength characters is not learned;
+// UnlearnedRoles lists its role.
 func NewSuiteRoles(driveIDs []string, identities []IdentityRole) DriveRoles {
-	built := &roleBuilder{roles: map[string]string{}, replacements: map[string]string{}, nameRoles: map[string]string{}}
+	roles := DriveRoles{roleWords: map[string]bool{}, longestRole: len(maskedIdentifier)}
+	taken := map[string]bool{}
 	for i, driveID := range driveIDs {
-		if driveID == "" {
-			continue
-		}
 		role := driveRolePrefix + strconv.Itoa(i+1)
-		built.roles[driveID] = role
-		built.addValue(driveSpellings(driveID), role)
-		if accountID := accountIDOfDrive(driveID); accountID != "" {
-			built.addValue(driveSpellings(accountID), role+driveAccountSuffix)
-		}
+		roles.learn(IdentityRole{Value: driveID, Role: role}, taken)
+		roles.learn(IdentityRole{Value: accountIDOfDrive(driveID), Role: role + driveAccountSuffix}, taken)
 	}
 	for _, identity := range identities {
-		switch {
-		case identity.Value == "" || identity.Role == "":
-		case identity.IsName && utf8.RuneCountInString(identity.Value) < minLearnedNameLength:
-			built.unlearnedNameRoles = append(built.unlearnedNameRoles, identity.Role)
-		case identity.IsName:
-			if _, taken := built.nameRoles[identity.Value]; !taken {
-				built.nameRoles[identity.Value] = identity.Role
-			}
-		default:
-			built.addValue(identitySpellings(identity.Value), identity.Role)
-		}
+		roles.learn(identity, taken)
 	}
-
-	return built.driveRoles()
-}
-
-// roleBuilder collects what NewSuiteRoles names before it compiles them.
-type roleBuilder struct {
-	roles              map[string]string
-	replacements       map[string]string
-	nameRoles          map[string]string
-	unlearnedNameRoles []string
-}
-
-func (b *roleBuilder) addValue(spellings []string, role string) {
-	for _, spelling := range spellings {
-		if _, taken := b.replacements[spelling]; !taken {
-			b.replacements[spelling] = role
-		}
-	}
-}
-
-func (b *roleBuilder) driveRoles() DriveRoles {
-	if len(b.replacements) == 0 && len(b.nameRoles) == 0 {
-		return DriveRoles{unlearnedNameRoles: b.unlearnedNameRoles}
-	}
-
-	roleWords := map[string]bool{}
-	longestRole := len(maskedIdentifier)
-	for _, roles := range []map[string]string{b.replacements, b.nameRoles} {
-		for _, role := range roles {
-			roleWords[role] = true
-			longestRole = max(longestRole, len(role))
-		}
-	}
-
-	// Longest first: an identifier is replaced whole before the account or
-	// the drive inside it.
-	olds := longestFirst(b.replacements)
-	pairs := make([]string, 0, 2*len(olds))
-	for _, old := range olds {
-		pairs = append(pairs, old, b.replacements[old])
-	}
-
-	return DriveRoles{
-		roles:              b.roles,
-		replacer:           strings.NewReplacer(pairs...),
-		nameOrder:          longestFirst(b.nameRoles),
-		nameRoles:          b.nameRoles,
-		roleWords:          roleWords,
-		longestRole:        longestRole,
-		unlearnedNameRoles: b.unlearnedNameRoles,
-	}
-}
-
-// UnlearnedNameRoles lists, in the order given, the roles of the names
-// NewSuiteRoles did not learn because they are too short; Redact leaves such
-// a name as it is.
-func (r DriveRoles) UnlearnedNameRoles() []string {
-	return r.unlearnedNameRoles
-}
-
-func longestFirst(values map[string]string) []string {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		if len(keys[i]) != len(keys[j]) {
-			return len(keys[i]) > len(keys[j])
-		}
-		return keys[i] < keys[j]
+	slices.SortStableFunc(roles.values, func(a, b learnedValue) int {
+		return cmp.Compare(len(b.spelling), len(a.spelling))
 	})
+	roles.valuesByStart = map[string][]learnedValue{}
+	for _, value := range roles.values {
+		start := value.spelling[:minLearnedLength]
+		roles.valuesByStart[start] = append(roles.valuesByStart[start], value)
+	}
 
-	return keys
+	return roles
 }
 
-// replaceWholeWords replaces each of names, longest first, with its role in
-// roles where it is not part of a longer word: an edge of the name that is an
-// ASCII word character must not meet another one.
-func replaceWholeWords(text string, names []string, roles map[string]string) string {
-	for _, name := range names {
-		if !strings.Contains(text, name) {
-			continue
+// learn adds the spellings of identity's value that taken does not hold yet.
+func (r *DriveRoles) learn(identity IdentityRole, taken map[string]bool) {
+	if identity.Value == "" || identity.Role == "" {
+		return
+	}
+	if utf8.RuneCountInString(identity.Value) < minLearnedLength {
+		r.unlearnedRoles = append(r.unlearnedRoles, identity.Role)
+		return
+	}
+	r.roleWords[identity.Role] = true
+	r.longestRole = max(r.longestRole, len(identity.Role))
+	for _, spelling := range spellingsOf(identity.Value) {
+		if !taken[spelling] {
+			taken[spelling] = true
+			r.values = append(r.values, learnedValue{spelling: spelling, role: identity.Role, isName: identity.IsName})
 		}
+	}
+}
 
-		var replaced strings.Builder
-		last := 0
-		for from := 0; from < len(text); {
-			found := strings.Index(text[from:], name)
+// UnlearnedRoles lists, in the order given, the roles of the values
+// NewSuiteRoles did not learn because they are too short; Redact leaves such
+// a value as it is.
+func (r DriveRoles) UnlearnedRoles() []string {
+	return r.unlearnedRoles
+}
+
+// spellingsOf lists the ways a live job can spell value, ASCII letters in
+// lower case, which is how Redact compares: as it is, with the characters a
+// token file's or a test's name and a Key Vault secret's name replace, and a
+// padded Personal drive ID without the leading zeros Graph sometimes drops;
+// each of them also percent-encoded, as a URL's path and query spell it, and
+// as a string of a JSON document, or of one quoted once or twice more,
+// spells it.
+func spellingsOf(value string) []string {
+	forms := []string{
+		value,
+		strings.NewReplacer(":", "_", " ", "_", "/", "_").Replace(value),
+		strings.NewReplacer(":", "-", "@", "-", ".", "-", "_", "-").Replace(value),
+	}
+	if len(value) == graphDriveIDLength && isHex(value) {
+		unpadded := strings.TrimLeft(value, "0")
+		for length := len(value) - 1; length >= max(len(unpadded), minUnpaddedDriveIDLength); length-- {
+			forms = append(forms, value[len(value)-length:])
+		}
+	}
+
+	var spellings []string
+	for _, form := range forms {
+		for _, cased := range []string{form, strings.ToLower(form), strings.ToUpper(form)} {
+			query := url.QueryEscape(cased)
+			inJSON := jsonSpelling(cased)
+			inQuotedJSON := jsonSpelling(inJSON)
+			for _, spelling := range []string{
+				cased, strings.ReplaceAll(cased, personalItemIDSeparator, percentEncodedBang),
+				url.PathEscape(cased), query, strings.ReplaceAll(query, "+", "%20"),
+				inJSON, inQuotedJSON, jsonSpelling(inQuotedJSON), asciiSpelling(cased),
+			} {
+				spellings = append(spellings, lowerASCII(spelling))
+			}
+		}
+	}
+	slices.Sort(spellings)
+
+	return slices.Compact(spellings)
+}
+
+// jsonSpelling is text as a JSON string holds it.
+func jsonSpelling(text string) string {
+	encoded, err := json.Marshal(text)
+	if err != nil {
+		return text
+	}
+
+	return string(encoded[1 : len(encoded)-1])
+}
+
+// asciiSpelling is text as a JSON string that escapes every other character
+// than ASCII holds it.
+func asciiSpelling(text string) string {
+	quoted := strconv.QuoteToASCII(text)
+
+	return quoted[1 : len(quoted)-1]
+}
+
+// lowerASCII is text with its ASCII letters in lower case and every byte in
+// its place.
+func lowerASCII(text string) string {
+	lowered := []byte(text)
+	for i, b := range lowered {
+		if b >= 'A' && b <= 'Z' {
+			lowered[i] = b + ('a' - 'A')
+		}
+	}
+
+	return string(lowered)
+}
+
+// replaceValues writes a known value's role in the place of each of its
+// spellings in line, the longest first, and in the place of what a cut left
+// of one (cutValueEdits).
+func (r DriveRoles) replaceValues(line string) string {
+	lowered := lowerASCII(line)
+	var found []spanEdit
+	for start := 0; start+minLearnedLength <= len(lowered); start++ {
+		for _, value := range r.valuesByStart[lowered[start:start+minLearnedLength]] {
+			end := start + len(value.spelling)
+			if strings.HasPrefix(lowered[start:], value.spelling) &&
+				(!value.isName || startsName(lowered, start) && endsName(lowered, end)) {
+				found = append(found, spanEdit{start: start, end: end, text: value.role})
+				break
+			}
+		}
+	}
+	slices.SortStableFunc(found, func(a, b spanEdit) int { return cmp.Compare(b.end-b.start, a.end-a.start) })
+
+	var edits []spanEdit
+	for _, edit := range slices.Concat(found, r.cutValueEdits(lowered)) {
+		if !slices.ContainsFunc(edits, func(e spanEdit) bool { return edit.start < e.end && e.start < edit.end }) {
+			edits = append(edits, edit)
+		}
+	}
+	slices.SortFunc(edits, func(a, b spanEdit) int { return cmp.Compare(a.start, b.start) })
+
+	return applySpanEdits(line, edits)
+}
+
+// cutMarks are what a printer writes where it cut a text: testify in a long
+// value, devtool's benchmark in an excerpt.
+func cutMarks() []string {
+	return []string{"<... truncated>", "..."}
+}
+
+// cutValueEdits finds, right before and right after each cut mark, the
+// longest start and the longest end of a known value.
+func (r DriveRoles) cutValueEdits(lowered string) []spanEdit {
+	var edits []spanEdit
+	for _, mark := range cutMarks() {
+		for from := 0; ; {
+			found := strings.Index(lowered[from:], mark)
 			if found < 0 {
 				break
 			}
 			start := from + found
-			end := start + len(name)
-			from = start + 1
-			if !isWholeWordAt(text, start, end) {
-				continue
-			}
-			replaced.WriteString(text[last:start])
-			replaced.WriteString(roles[name])
-			last, from = end, end
-		}
-		if last > 0 {
-			replaced.WriteString(text[last:])
-			text = replaced.String()
+			from = start + len(mark)
+			edits = append(edits, r.cutStart(lowered, start), r.cutEnd(lowered, from))
 		}
 	}
 
-	return text
+	return slices.DeleteFunc(edits, func(edit spanEdit) bool { return edit.start == edit.end })
 }
 
-func isWholeWordAt(text string, start, end int) bool {
-	if start > 0 && isASCIIWordByte(text[start]) && isASCIIWordByte(text[start-1]) {
-		return false
+// cutStart is the longest start of a known value that ends at end, or an
+// empty span.
+func (r DriveRoles) cutStart(lowered string, end int) spanEdit {
+	longest := spanEdit{start: end, end: end}
+	for _, value := range r.values {
+		for length := min(end, len(value.spelling)-1); length >= minLearnedLength && length > end-longest.start; length-- {
+			start := end - length
+			if lowered[start:end] == value.spelling[:length] && (!value.isName || startsName(lowered, start)) {
+				longest = spanEdit{start: start, end: end, text: value.role}
+			}
+		}
 	}
 
+	return longest
+}
+
+// cutEnd is the longest end of a known value that starts at start, or an
+// empty span.
+func (r DriveRoles) cutEnd(lowered string, start int) spanEdit {
+	longest := spanEdit{start: start, end: start}
+	for _, value := range r.values {
+		for length := min(len(lowered)-start, len(value.spelling)-1); length >= minLearnedLength && length > longest.end-start; length-- {
+			end := start + length
+			if lowered[start:end] == value.spelling[len(value.spelling)-length:] && (!value.isName || endsName(lowered, end)) {
+				longest = spanEdit{start: start, end: end, text: value.role}
+			}
+		}
+	}
+
+	return longest
+}
+
+// startsName and endsName report that a name standing there is not part of a
+// longer word: an ASCII word character at its edge meets no other one. A
+// percent-encoded byte or a quoted text's line break before it ends the word
+// before it.
+func startsName(text string, start int) bool {
+	return start == 0 || !isASCIIWordByte(text[start]) || !isASCIIWordByte(text[start-1]) ||
+		followsPercentEscape(text, start) || followsEscapedLineBreak(text, start)
+}
+
+func followsEscapedLineBreak(text string, start int) bool {
+	return start > 1 && text[start-2] == '\\' && strings.IndexByte("nrt", text[start-1]) >= 0
+}
+
+func endsName(text string, end int) bool {
 	return end >= len(text) || !isASCIIWordByte(text[end-1]) || !isASCIIWordByte(text[end])
 }
 
 func isASCIIWordByte(b byte) bool {
-	return b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
-}
-
-// driveSpellings lists the ways a recorded line can spell a drive identifier
-// or an account address: as written, with its colons as underscores (test
-// and token file names), lower-cased, and percent-encoded as Graph URLs spell
-// it.
-func driveSpellings(value string) []string {
-	var spellings []string
-	for _, form := range []string{value, strings.ReplaceAll(value, ":", "_")} {
-		for _, cased := range []string{form, strings.ToLower(form)} {
-			encoded := strings.NewReplacer("@", percentEncodedAt, ":", percentEncodedColon).Replace(cased)
-			spellings = append(spellings, cased, encoded)
-		}
-	}
-
-	return spellings
-}
-
-// identitySpellings adds to driveSpellings the forms Graph gives an
-// identifier: upper-cased (a Personal drive ID and the item IDs that start
-// with it), with a Personal item ID's "!" percent-encoded, and a padded
-// Personal drive ID without the leading zeros Graph sometimes drops.
-func identitySpellings(value string) []string {
-	spellings := append(driveSpellings(value), strings.ToUpper(value))
-	for _, cased := range []string{value, strings.ToLower(value), strings.ToUpper(value)} {
-		spellings = append(spellings, strings.ReplaceAll(cased, "!", percentEncodedBang))
-	}
-	if len(value) == graphDriveIDLength && isHex(value) {
-		for unpadded := value; strings.HasPrefix(unpadded, "0"); {
-			unpadded = unpadded[1:]
-			if len(unpadded) < minUnpaddedDriveIDLength {
-				break
-			}
-			spellings = append(spellings, unpadded, strings.ToUpper(unpadded))
-		}
-	}
-
-	return spellings
+	return b == '_' || isASCIIAlnum(b)
 }
 
 func isHex(value string) bool {
 	return strings.Trim(value, "0123456789abcdefABCDEF") == ""
-}
-
-// Role returns the role of a configured drive, a redacted spelling of any
-// other text, and the empty string for an empty drive.
-func (r DriveRoles) Role(driveID string) string {
-	if role, ok := r.roles[driveID]; ok {
-		return role
-	}
-
-	return r.Redact(driveID)
 }
 
 // Redact replaces every spelling of a configured drive in text with its role,
@@ -285,19 +320,47 @@ func (r DriveRoles) Role(driveID string) string {
 // and every value of an IdentityRole with its role. Then it masks, to the
 // word "masked", every identifier left where the product's output puts one
 // and every one of an item or Business drive ID's shape or an address's
-// wherever it stands (maskIdentifierPositions): the IDs of items and drives
-// no fixture holds, and the sharers no configured drive is.
+// wherever it stands (maskSegment): the IDs of items and drives no fixture
+// holds, and the sharers no configured drive is.
 func (r DriveRoles) Redact(text string) string {
-	if r.replacer == nil && len(r.nameOrder) == 0 {
-		return text
+	redactor := LineRedactor{Roles: r}
+	lines := strings.Split(text, "\n")
+	for i := range lines {
+		lines[i] = redactor.Redact(lines[i])
 	}
 
-	if r.replacer != nil {
-		text = r.replacer.Replace(text)
-	}
-	text = replaceWholeWords(text, r.nameOrder, r.nameRoles)
+	return strings.Join(lines, "\n")
+}
 
-	return maskIdentifierPositions(text, r.isRoleValue, r.longestRole)
+// LineRedactor redacts a text one line after another, as Redact does the
+// whole of it. Roles may be replaced between two lines.
+type LineRedactor struct {
+	Roles DriveRoles
+	// inRecycleBinTable says that the lines are rows of recycle-bin list's
+	// table.
+	inRecycleBinTable bool
+}
+
+// escapedLineBreakPattern finds the escapes that part the lines and columns
+// of a text printed quoted, in a JSON document or a failed assertion, however
+// often it was quoted.
+var escapedLineBreakPattern = regexp.MustCompile(`\\+[nrt]`)
+
+// Redact redacts one line, given without its newline. A quoted text's lines
+// are masked one by one as well.
+func (l *LineRedactor) Redact(line string) string {
+	line = l.Roles.replaceValues(line)
+
+	var redacted strings.Builder
+	last := 0
+	for _, lineBreak := range escapedLineBreakPattern.FindAllStringIndex(line, -1) {
+		redacted.WriteString(l.maskSegment(line[last:lineBreak[0]]))
+		redacted.WriteString(line[lineBreak[0]:lineBreak[1]])
+		last = lineBreak[1]
+	}
+	redacted.WriteString(l.maskSegment(line[last:]))
+
+	return redacted.String()
 }
 
 // isRoleValue reports a value that names nothing but roles: a role, the mask
@@ -330,7 +393,7 @@ const accountFirstNameSuffix = "-first-name"
 // followed by -name, and the first name shared discovery labels a folder the
 // account shares with ("<first name>'s <folder>", internal/cli's
 // deriveSharedDisplayName) by accountRole followed by -first-name. Both are
-// names: one shorter than minLearnedNameLength is reported, not learned.
+// names: one shorter than minLearnedLength is reported, not learned.
 func AccountNameIdentities(displayName, accountRole string) []IdentityRole {
 	identities := []IdentityRole{{Value: displayName, Role: accountRole + "-name", IsName: true}}
 	if first := sharerFirstName(displayName); first != displayName {

@@ -12,11 +12,9 @@
 #   - az CLI logged in (az login)
 #   - .testdata/ populated (run bootstrap-test-credentials.sh first)
 #
-# Which drive each live CI job tests and the account allowlist are Key Vault
+# Which drive the live CI job tests and the account allowlist are Key Vault
 # secrets too, set by hand when they change, never repository variables (the
-# CI logs are public): onedrive-test-drive-integration,
-# onedrive-test-drive-e2e, onedrive-test-drive-e2e-2 and
-# onedrive-test-allowed-accounts, each a drive identifier
+# CI logs are public): onedrive-test-drive-e2e and onedrive-test-allowed-accounts, each a drive identifier
 # (personal:<account ID>, as 'onedrive-go drive list' and the section of
 # config.toml show it) or, for the allowlist, a comma-separated list of them.
 # Set one without echoing it:

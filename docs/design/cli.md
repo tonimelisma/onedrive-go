@@ -1072,8 +1072,13 @@ condition keys remain private implementation details.
 - why a sign-in failed has one owner: `signInFailureReason` maps the error of a
   token load or a request to a reason, and `authReasonTextFor`
   words it, for `status`, `drive list`, `drive search`, `shared`, the
-  `Issues:` section and the error a command ends with. A notice is merged by
-  account, its address and its kind, so two accounts at one address keep theirs
+  `Issues:` section and the error a command ends with
+- a live discovery returns one finding per account (why its saved login failed,
+  which source did not answer), the command adds it to that account's view
+  (`accountView.add`), and every notice is rendered from the views, so two
+  accounts at one address keep theirs. A sign-in requirement the view already
+  has keeps its reason: only a proven sign-in ends it
+  (`TestAccountViewAdd_ChangesItsOwnAccountsNotices`)
 - the CLI translates sync-owned stored condition groups into public `Issues:`
   sections and JSON `issues`, with user-facing titles, reasons, actions,
   scope labels, ordering, and path sampling

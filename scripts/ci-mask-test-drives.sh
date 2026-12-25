@@ -3,6 +3,9 @@
 # allowlist from Azure Key Vault, masks them, then hands them to the job's
 # later steps.
 #
+# The masks are the second lock on the job's log: testutil/redact, which every
+# later step prints through, is the first.
+#
 # This repository's CI logs are public, and GitHub prints a step's env values
 # in its header, so the test drives and the allowlist are never repository
 # variables and never in any step's env. The step that runs this script, which
@@ -20,8 +23,6 @@
 #     address, the Key Vault secret and token-file spellings, and the
 #     lower-cased and percent-encoded (@ as %40, : as %3A, as Graph URLs in
 #     debug output spell them) form of each;
-#   - lists those spellings in $RUNNER_TEMP/onedrive-test-masks, which the
-#     artifact redaction step reads;
 #   - exports the three values, and for each drive its Key Vault secret name
 #     (<NAME>_VAULT_SECRET) and token file name (<NAME>_TOKEN_FILE), through
 #     $GITHUB_ENV, so no later step derives a spelling itself;
@@ -36,8 +37,8 @@
 # on both CI platforms.
 set -euo pipefail
 
-masks="${RUNNER_TEMP:?}/onedrive-test-masks"
-: > "${masks}"
+# spellings holds what list_spellings lists, one on each line.
+spellings=""
 
 # value prints the variable a name names, or nothing when it is unset.
 value() {
@@ -95,13 +96,13 @@ token_spelling() {
   sed 's/:/_/' <<< "$1"
 }
 
-# list_spellings lists every spelling of one drive identifier, allowlist entry
-# or address in the masks file.
+# list_spellings adds every spelling of one drive identifier, allowlist entry
+# or address to spellings.
 list_spellings() {
   local derived cased
   for derived in "$1" "$(cut -d: -f2 <<< "$1")" "$(vault_spelling "$1")" "$(token_spelling "$1")"; do
     for cased in "${derived}" "$(tr '[:upper:]' '[:lower:]' <<< "${derived}")"; do
-      printf '%s\n' "${cased}" "$(sed 's/@/%40/g; s/:/%3A/g' <<< "${cased}")" >> "${masks}"
+      spellings="${spellings}${cased}"$'\n'"$(sed 's/@/%40/g; s/:/%3A/g' <<< "${cased}")"$'\n'
     done
   done
 }
@@ -123,14 +124,11 @@ while IFS= read -r address; do
     list_spellings "${address}"
   fi
 done <<< "${addresses}"
-printf '%s\n' "$(value ONEDRIVE_ALLOWED_TEST_ACCOUNTS)" >> "${masks}"
-
-sort -u -o "${masks}" "${masks}"
-sed -i.blank '/^$/d' "${masks}"
-rm -f "${masks}.blank"
 while IFS= read -r spelling; do
-  echo "::add-mask::${spelling}"
-done < "${masks}"
+  if [ -n "${spelling}" ]; then
+    echo "::add-mask::${spelling}"
+  fi
+done <<< "$(sort -u <<< "${spellings}")"
 
 for name in ONEDRIVE_TEST_DRIVE ONEDRIVE_TEST_DRIVE_2 ONEDRIVE_ALLOWED_TEST_ACCOUNTS; do
   if [ -n "$(value "${name}")" ]; then

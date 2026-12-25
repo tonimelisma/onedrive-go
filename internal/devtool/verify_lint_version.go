@@ -11,7 +11,8 @@ import (
 )
 
 const (
-	ciWorkflowPath = workflowDir + "/ci.yml"
+	ciWorkflowFile = "ci.yml"
+	ciWorkflowPath = workflowDir + "/" + ciWorkflowFile
 
 	lintBinaryName    = "golangci-lint"
 	lintInstallTarget = "github.com/golangci/golangci-lint/v2/cmd/golangci-lint"

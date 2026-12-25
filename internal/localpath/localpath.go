@@ -282,9 +282,13 @@ type DirReader struct {
 	path string
 }
 
-// OpenDir opens the directory at path for reading with Next, with
-// openDirFlags: on a unix system a path that is not a directory, a FIFO
-// among them, is refused at the open with ENOTDIR and the open never blocks.
+// openDirFlags open a directory read-only, refuse anything else with
+// ENOTDIR, and never block: a plain open of a FIFO waits for a writer for
+// ever. O_NONBLOCK has no effect on a directory.
+const openDirFlags = os.O_RDONLY | syscall.O_DIRECTORY | syscall.O_NONBLOCK
+
+// OpenDir opens the directory at path for reading with Next. A path that is
+// not a directory, a FIFO among them, is refused with ENOTDIR.
 func OpenDir(path string) (*DirReader, error) {
 	file, err := OpenFile(path, openDirFlags, 0)
 	if err != nil {

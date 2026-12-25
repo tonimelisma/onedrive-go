@@ -82,7 +82,7 @@ func waitForDaemonReady(t *testing.T, eventsPath string) {
 
 	require.FailNowf(t, "daemon did not become ready",
 		"no observer started within %v; %s", daemonReadyTimeout,
-		debugEventsSummary(suiteDriveRoles, readSocketIODebugEvents(t, eventsPath)))
+		debugEventsSummary(readSocketIODebugEvents(t, eventsPath)))
 }
 
 func readSocketIODebugEvents(t *testing.T, path string) []syncdomain.EngineDebugEvent {
@@ -93,7 +93,7 @@ func readSocketIODebugEvents(t *testing.T, path string) []syncdomain.EngineDebug
 		if os.IsNotExist(err) {
 			return nil
 		}
-		requireNoLocalError(t, err, "read the debug-event stream")
+		require.NoError(t, err, "read the debug-event stream")
 	}
 
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
@@ -130,14 +130,14 @@ func waitForSocketIOConnected(t *testing.T, eventsPath string, timeout time.Dura
 			case debugEventWebsocketConnected:
 				return
 			case debugEventWebsocketEndpointFailed:
-				require.FailNowf(t, "socket.io endpoint fetch failed", "%s", debugEventSummary(suiteDriveRoles, event))
+				require.FailNowf(t, "socket.io endpoint fetch failed", "%s", debugEventSummary(event))
 			case debugEventWebsocketConnectFailed:
-				require.FailNowf(t, "socket.io connection failed", "%s", debugEventSummary(suiteDriveRoles, event))
+				require.FailNowf(t, "socket.io connection failed", "%s", debugEventSummary(event))
 			case debugEventWebsocketFallback:
 				if isExpectedMountRootWebsocketFallback(event) {
 					continue
 				}
-				require.FailNowf(t, "socket.io fell back to polling", "%s", debugEventSummary(suiteDriveRoles, event))
+				require.FailNowf(t, "socket.io fell back to polling", "%s", debugEventSummary(event))
 			}
 		}
 
@@ -145,7 +145,7 @@ func waitForSocketIOConnected(t *testing.T, eventsPath string, timeout time.Dura
 	}
 
 	require.FailNowf(t, "socket.io did not connect within the startup window", "%s",
-		debugEventsSummary(suiteDriveRoles, readSocketIODebugEvents(t, eventsPath)))
+		debugEventsSummary(readSocketIODebugEvents(t, eventsPath)))
 }
 
 func isExpectedMountRootWebsocketFallback(event *syncdomain.EngineDebugEvent) bool {
@@ -177,7 +177,7 @@ func waitForObserverStarted(
 		"observer did not start within the startup window",
 		"observer=%s %s",
 		observer,
-		debugEventsSummary(suiteDriveRoles, readSocketIODebugEvents(t, eventsPath)),
+		debugEventsSummary(readSocketIODebugEvents(t, eventsPath)),
 	)
 }
 
@@ -201,9 +201,9 @@ func waitForSocketIOWakeAndLocalFileAfter(
 			case debugEventWebsocketNotificationWake:
 				wakeSeen = true
 			case debugEventWebsocketEndpointFailed:
-				require.FailNowf(t, "socket.io endpoint fetch failed", "%s", debugEventSummary(suiteDriveRoles, event))
+				require.FailNowf(t, "socket.io endpoint fetch failed", "%s", debugEventSummary(event))
 			case debugEventWebsocketConnectFailed:
-				require.FailNowf(t, "socket.io connection failed", "%s", debugEventSummary(suiteDriveRoles, event))
+				require.FailNowf(t, "socket.io connection failed", "%s", debugEventSummary(event))
 			}
 		}
 
@@ -225,7 +225,7 @@ func waitForSocketIOWakeAndLocalFileAfter(
 				localPath,
 				expected,
 				fileState,
-				debugEventsSummary(suiteDriveRoles, events),
+				debugEventsSummary(events),
 			)
 		}
 

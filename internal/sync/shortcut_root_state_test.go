@@ -141,8 +141,6 @@ func TestEngine_ShortcutAliasDeleteMutatesThroughParentOnly(t *testing.T) {
 }
 
 // Validates: R-2.4.3, R-2.4.8
-//
-//stress:once a shortcut root's final-drain state, without goroutines
 func TestEngine_AcknowledgeChildFinalDrainReleasesParentShortcutRoot(t *testing.T) {
 	t.Parallel()
 
@@ -184,8 +182,6 @@ func TestEngine_AcknowledgeChildFinalDrainReleasesParentShortcutRoot(t *testing.
 // holds something when the child acknowledges its drain (it arrived after the
 // child's release) stays as it is, and the binding goes back to the final
 // drain, so the child runs again and releases or reports what is there.
-//
-//stress:once a shortcut root's final-drain state, without goroutines
 func TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain(t *testing.T) {
 	t.Parallel()
 
@@ -231,8 +227,6 @@ func TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain(
 }
 
 // Validates: R-2.4.8
-//
-//stress:once a shortcut root's final-drain state, without goroutines
 func TestEngine_ReconcileRemovedFinalDrainMissingLocalAliasReleasesWithoutRemoteDelete(t *testing.T) {
 	t.Parallel()
 
@@ -271,8 +265,6 @@ func TestEngine_ReconcileRemovedFinalDrainMissingLocalAliasReleasesWithoutRemote
 }
 
 // Validates: R-2.4.8
-//
-//stress:once a shortcut root's final-drain state, without goroutines
 func TestEngine_AcknowledgeChildFinalDrainBlocksWhenAliasProjectionCannotBeRemoved(t *testing.T) {
 	t.Parallel()
 
@@ -981,8 +973,6 @@ func TestEngine_ShortcutTheFiltersExcludeLeavesAFolderAlreadyThereAlone(t *testi
 // and what the user keeps there, exactly as it is.
 //
 // Validates: R-2.4.18
-//
-//stress:once a shortcut root's final-drain state, without goroutines
 func TestEngine_ARemovedShortcutTheFiltersExcludeDoesNotWaitForADrainForEver(t *testing.T) {
 	t.Parallel()
 

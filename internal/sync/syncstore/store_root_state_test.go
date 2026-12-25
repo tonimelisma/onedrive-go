@@ -50,8 +50,6 @@ func TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots(t *testing.T
 }
 
 // Validates: R-2.4.3, R-2.4.8
-//
-//stress:once a shortcut root's final-drain state, without goroutines
 func TestSyncStore_EmptyCompleteShortcutTopologyMarksRemovedFinalDrain(t *testing.T) {
 	t.Parallel()
 
@@ -266,8 +264,6 @@ func TestSyncStore_RemoteShortcutRenameKeepsPreviousPathProtected(t *testing.T) 
 }
 
 // Validates: R-2.4.3, R-2.4.8
-//
-//stress:once a shortcut root's final-drain state, without goroutines
 func TestSyncStore_markShortcutChildFinalDrainReleasePendingIsDurable(t *testing.T) {
 	t.Parallel()
 

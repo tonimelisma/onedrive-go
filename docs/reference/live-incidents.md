@@ -62,6 +62,31 @@ the product fix and the broader tests named, not on a dedicated test.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261224-02: Microsoft blocked the second live test account
+
+- Status: accepted; no product fault; last seen 2026-12-24
+- Seen: the manual full live run 51662927397. From 20:54:50 UTC every request
+  to the second test drive answered `403 accessDenied`, the first drive's reads
+  of what that account shared included; when its access token ran out, the
+  refresh answered `invalid_grant`, `AADSTS70000: User account is found to be in
+  service abuse mode`. 20 tests failed, all of them tests that need that
+  account. The first account worked to the end of the run.
+- Cause: Microsoft blocked the account and says no more. The e2e job had run
+  280 times from December 21 to 24, for one pull request after another, where
+  it had run about once a day in the week before. That is the likeliest reason,
+  not a proven one. The account could not be unlocked.
+- Fix: CI uses one account. The tests that need a second one skip by one check,
+  and the run says so (`requireSecondAccount`; [system.md](../design/system.md),
+  Verification Policy). The Graph client's own live tests used the blocked
+  account in a job of their own; they are a step of the `e2e` job now. The
+  shortcuts on the first drive point into the blocked one, and a sync of the
+  whole drive exited 1 over them (run 51700927157,
+  `TestE2E_Sync_UploadOnly`, `TestE2E_Sync_DownloadOnly`), so a test of the
+  account's own files leaves every shortcut out (`driveSection`). To keep the remaining account, finished changes
+  land together rather than one by one when each would start a live run, and a
+  full live run is dispatched by hand only when the nightly cannot answer the
+  question.
+
 ## LI-20261224-01: The live tests looked for a drive in status by an address its ID no longer holds
 
 - Status: fixed; test bug, no product fault; last seen 2026-12-24
@@ -3315,11 +3340,8 @@ That keeps required lanes strict for durable auth failures while no longer
 failing on a single recoverable `/me` glitch. E2E fixture mkdir/put setup now also
 classifies a pre-mutation account-identity probe 502/503/504 as a retryable
 live-provider recurrence, so a transient `/me` outage before any fixture-create
-side effect does not fail the whole serial sync bucket. Scheduled/manual
-`devtool verify e2e-full --classify-live-quirks` still reruns that exact strict
-preflight once and only downgrades it when the rerun passes; the verifier
-summary records that classified rerun explicitly so nightly/manual CI can
-distinguish a clean pass from a green-after-rerun pass.
+side effect does not fail the whole serial sync bucket. A
+preflight that still fails is red: nothing reruns it.
 Required PR live lanes now give the strict auth preflight a longer live-provider
 endpoint budget, and graph integration tests use a test-only drive-discovery
 policy scoped to the integration timeout. Production `graph.Client.Drives()`
@@ -3482,7 +3504,7 @@ Current policy (historical note): new files are no longer created through
 each one by body (`POST /items/{parent}/children`), and it is that request
 whose fresh-parent `404 itemNotFound` is retried, as quirk
 `file-create-transient-404` (`graph.QuirkFileCreateTransient404`) with
-`retry.FileCreatePolicy()`.
+`retry.FreshParentPolicy()`.
 Promoted docs: [graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes](graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes), [system.md](../design/system.md), [graph-client.md](../design/graph-client.md), [drive-transfers.md](../design/drive-transfers.md), [sync-execution.md](../design/sync-execution.md)
 
 ## LI-20260405-08: Delete-by-ID returned `404 itemNotFound` after successful path lookup
@@ -3981,7 +4003,7 @@ Evidence:
   `go test -tags=e2e -run '^TestE2E_Sync_DownloadOnly$' -count=1 -v ./e2e/...`
   passed in 35.5 seconds, matching the established intermittent delta-lag
   profile rather than a deterministic product regression.
-Resolution / mitigation: The fast E2E tests now wait for the real product outcome, the expected local sync result, instead of assuming the first pass after direct REST visibility or scope unblocking must succeed. Delta-sensitive live sync tests now reuse the same eventual-convergence helper pattern, and scheduled/manual `devtool verify e2e-full --classify-live-quirks` may rerun this exact test family once when the known delta-lag family recurs. Those same live waits now emit `timing-summary.json`, so recurring convergence gaps show up as measured windows rather than only as pass/fail noise.
+Resolution / mitigation: The fast E2E tests now wait for the real product outcome, the expected local sync result, instead of assuming the first pass after direct REST visibility or scope unblocking must succeed. Delta-sensitive live sync tests now reuse the same eventual-convergence helper pattern; a failed one is red, nothing reruns it. Those same live waits now emit `timing-summary.json`, so recurring convergence gaps show up as measured windows rather than only as pass/fail noise.
 Promoted docs: [graph-api-quirks.md](graph-api-quirks.md)
 
 ## LI-20260405-03: Websocket watch tests timed websocket assertions before the steady-state subtree was ready

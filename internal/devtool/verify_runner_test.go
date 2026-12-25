@@ -321,7 +321,6 @@ func TestRunVerifyE2EFullRunsPreflightsBeforeSuites(t *testing.T) {
 	assertCommandHasEnvVar(t, runner.runCommands[6], e2eSkipSuiteScrubEnvVar+"=1")
 	assert.Contains(t, stdout.String(), "verify summary")
 	assert.Contains(t, stdout.String(), "full-parallel-misc")
-	assert.Contains(t, stdout.String(), "classified reruns: none")
 }
 
 func TestRunVerifyE2EFullWithoutExplicitLogDirNormalizesDefaultLogDir(t *testing.T) {
@@ -403,73 +402,14 @@ func TestRunVerifyE2EWithoutExplicitLogDirNormalizesDefaultLogDir(t *testing.T) 
 	require.ErrorIs(t, quirkSummaryErr, os.ErrNotExist)
 }
 
-func TestRunVerifyE2EFullClassifiesKnownAuthPreflightQuirkAfterSuccessfulRerun(t *testing.T) {
-	t.Parallel()
-
-	authKey := goCommandKey(authE2EPreflightArgs())
-	runner := &fakeRunner{
-		runErrSequenceByKey: map[string][]error{authKey: {assert.AnError}},
-		runStdoutFunc: func(args []string) string {
-			if goCommandKey(args) != authKey {
-				return passingGoTestOutput(args)
-			}
-
-			return rawFailLines(authPreflightTestName)
-		},
-	}
-
-	summary, stdout, err := runE2EFullForTest(t, runner, true)
-	require.NoError(t, err)
-
-	// The rerun, then the fixture preflight, the fast suite, the full
-	// preflight and the three buckets; every command streams through Run.
-	require.Len(t, runner.runCommands, 2+e2eFullCommandsBeforeBuckets-1+len(fullE2EBucketShapes()))
-	assert.Empty(t, runner.combinedCommands)
-	assert.Equal(t, runner.runCommands[0].args, runner.runCommands[1].args)
-	assert.Contains(t, stdout, "LI-20260405-06")
-	assert.Contains(t, stdout, "classified reruns:")
-	assertVerifySummaryHasStep(t, summary, authPreflightStepName)
-}
-
-func TestRunVerifyE2EFullClassifiesKnownFastSuiteQuirkAfterSuccessfulRerun(t *testing.T) {
-	t.Parallel()
-
-	fastKey := goCommandKey(fastE2EJSONArgs())
-	runner := &fakeRunner{
-		runErrSequenceByKey: map[string][]error{fastKey: {assert.AnError}},
-		runStdoutFunc: func(args []string) string {
-			if goCommandKey(args) != fastKey {
-				return passingGoTestOutput(args)
-			}
-
-			return jsonFailLines(fastDownloadTestName)
-		},
-	}
-
-	summary, stdout, err := runE2EFullForTest(t, runner, true)
-	require.NoError(t, err)
-
-	require.Len(t, summary.ClassifiedReruns, 1)
-	assert.Equal(t, string(fastE2EStepName), summary.ClassifiedReruns[0].Phase, "a rerun is recorded under its step's name")
-	assert.Empty(t, runner.combinedCommands, "the classified fast suite streams through Run")
-	require.Len(t, runner.runCommands, e2eFullCommandsBeforeBuckets+1+len(fullE2EBucketShapes()))
-	assert.Equal(t, []string{"test", "-json", "-tags=e2e", "-v", "-parallel", "5", "-timeout=10m", "./e2e/..."}, runner.runCommands[2].args)
-	assert.Equal(t,
-		[]string{"test", "-tags=e2e", "-run=^TestE2E_Sync_DownloadOnly$", "-count=1", "-v", "-timeout=10m", "./e2e/..."},
-		runner.runCommands[3].args)
-	assert.Equal(t, fullE2EBucketJSONCommandArgs(fakeFullE2EBucket(t, fullE2ESerialWatchSharedBucketName)), runner.runCommands[len(runner.runCommands)-1].args)
-	assert.Contains(t, stdout, "LI-20260405-04")
-	assert.Contains(t, stdout, "classified reruns:")
-}
-
 // Validates: R-6.10.26
 //
-// An unknown fast-suite failure stays red, and no longer ends the profile: a
+// A fast-suite failure is red and is not rerun, and does not end the profile: a
 // fast test failing says nothing about the full buckets, which still run.
-func TestRunVerifyE2EFullDoesNotMaskUnknownFastSuiteFailure(t *testing.T) {
+func TestRunVerifyE2EFullRunsTheBucketsAfterAFastSuiteFailure(t *testing.T) {
 	t.Parallel()
 
-	fastKey := goCommandKey(fastE2EJSONArgs())
+	fastKey := goCommandKey(fastE2EArgs())
 	runner := &fakeRunner{
 		runErrByKey: map[string]error{fastKey: assert.AnError},
 		runStdoutFunc: func(args []string) string {
@@ -477,11 +417,11 @@ func TestRunVerifyE2EFullDoesNotMaskUnknownFastSuiteFailure(t *testing.T) {
 				return passingGoTestOutput(args)
 			}
 
-			return jsonFailLines("TestE2E_Sync_DeletePropagation")
+			return rawFailLines("TestE2E_Sync_DeletePropagation")
 		},
 	}
 
-	summary, _, err := runE2EFullForTest(t, runner, true)
+	summary, _, err := runE2EFullForTest(t, runner)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "fast e2e")
 	assert.Empty(t, runner.combinedCommands)
@@ -494,47 +434,10 @@ func TestRunVerifyE2EFullDoesNotMaskUnknownFastSuiteFailure(t *testing.T) {
 	assert.Equal(t, []string{"TestE2E_Sync_DeletePropagation"}, fast.FailedTests)
 }
 
-func TestRunVerifyE2EFullClassifiesKnownWatchSharedQuirkAfterSuccessfulRerun(t *testing.T) {
+func TestRunVerifyE2EFullReportsAWatchSharedFailure(t *testing.T) {
 	t.Parallel()
 
-	watchKey := goCommandKey(fullE2EBucketJSONCommandArgs(fakeFullE2EBucket(t, fullE2ESerialWatchSharedBucketName)))
-	runner := &fakeRunner{
-		runErrSequenceByKey: map[string][]error{watchKey: {assert.AnError}},
-		runStdoutFunc: func(args []string) string {
-			if goCommandKey(args) != watchKey {
-				return passingGoTestOutput(args)
-			}
-
-			return jsonFailLines(websocketRestartTestName)
-		},
-	}
-
-	summary, stdout, err := runE2EFullForTest(t, runner, true)
-	require.NoError(t, err)
-
-	assert.Empty(t, runner.combinedCommands, "the classified bucket streams through Run")
-	require.Len(t, runner.runCommands, e2eFullCommandsBeforeBuckets+len(fullE2EBucketShapes())+1)
-	assert.Equal(t, []string{
-		"test",
-		"-tags=e2e e2e_full",
-		"-race",
-		"-run=^TestE2E_SyncWatch_WebsocketRemoteWakeAndRestart$",
-		"-count=1",
-		"-v",
-		"-parallel",
-		"1",
-		"-timeout=10m",
-		"./e2e/...",
-	}, runner.runCommands[len(runner.runCommands)-1].args)
-	assert.Contains(t, stdout, "LI-20260405-03")
-	assert.Contains(t, stdout, "classified reruns:")
-	assertVerifyBucketSummary(t, summary, fullE2ESerialWatchSharedBucketName, verifySummaryStatusPass)
-}
-
-func TestRunVerifyE2EFullDoesNotMaskUnknownWatchSharedFailure(t *testing.T) {
-	t.Parallel()
-
-	watchKey := goCommandKey(fullE2EBucketJSONCommandArgs(fakeFullE2EBucket(t, fullE2ESerialWatchSharedBucketName)))
+	watchKey := goCommandKey(fullE2EBucketCommandArgs(fakeFullE2EBucket(t, fullE2ESerialWatchSharedBucketName)))
 	runner := &fakeRunner{
 		runErrByKey: map[string]error{watchKey: assert.AnError},
 		runStdoutFunc: func(args []string) string {
@@ -542,15 +445,15 @@ func TestRunVerifyE2EFullDoesNotMaskUnknownWatchSharedFailure(t *testing.T) {
 				return passingGoTestOutput(args)
 			}
 
-			return jsonFailLines("TestE2E_Orchestrator_WatchSimultaneous")
+			return rawFailLines("TestE2E_Orchestrator_WatchSimultaneous")
 		},
 	}
 
-	summary, _, err := runE2EFullForTest(t, runner, true)
+	summary, _, err := runE2EFullForTest(t, runner)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "full e2e")
 	assert.Empty(t, runner.combinedCommands)
-	require.Len(t, runner.runCommands, e2eFullCommandsBeforeBuckets+len(fullE2EBucketShapes()), "an unknown failure is not rerun")
+	require.Len(t, runner.runCommands, e2eFullCommandsBeforeBuckets+len(fullE2EBucketShapes()), "a failed test is not rerun")
 	require.Len(t, summary.E2EFullBuckets, len(fullE2EBucketShapes()))
 	assert.Equal(t, []string{"TestE2E_Orchestrator_WatchSimultaneous"}, summary.E2EFullBuckets[2].FailedTests)
 }
@@ -603,9 +506,7 @@ func TestRunVerifyWritesSummaryJSONOnSuccess(t *testing.T) {
 	assert.GreaterOrEqual(t, summary.TotalDurationMS, int64(0))
 	assertVerifySummaryHasStep(t, summary, "format")
 	assertVerifySummaryHasStep(t, summary, fullE2ECompileStepName)
-	assert.Empty(t, summary.ClassifiedReruns)
 	assert.Contains(t, stdout.String(), "verify summary")
-	assert.Contains(t, stdout.String(), "classified reruns: none")
 }
 
 func TestVerifySummaryCollectorFinalizeReadsQuirkSummary(t *testing.T) {

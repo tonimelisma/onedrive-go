@@ -94,20 +94,22 @@ func TestE2E_Sync_NestedDeletion(t *testing.T) {
 	// A pass that left work exits 1 (R-6.6.28) and a pass a Graph gateway
 	// failed are run again; any other pass ends the wait, and the test judges
 	// it after.
-	setup := requireSyncEventuallyConverges(
+	var setup syncAttemptResult
+	requireSyncEventuallyConverges(
 		t,
 		cfgPath,
 		env,
 		transientGraphRetryTimeout,
 		"nested deletion setup should upload local tree despite transient Graph gateway failures",
 		func(result syncAttemptResult) bool {
+			setup = result
 			return result.Err == nil ||
 				(!syncLeftWorkPattern.MatchString(result.Stdout) && !isRetryableGraphGatewayFailure(result.Stderr))
 		},
 		"--upload-only",
 	)
-	require.NoErrorf(t, setup.Last().Err, "unexpected sync setup failure\nstdout: %s\nstderr: %s",
-		printable(setup.Last().Stdout), printable(setup.Last().Stderr))
+	require.NoErrorf(t, setup.Err, "unexpected sync setup failure\nstdout: %s\nstderr: %s",
+		outputTail(setup.Stdout), outputTail(setup.Stderr))
 
 	// Verify deep file exists remotely.
 	waitForRemoteReadContains(t, cfgPath, env, "", "deep.txt", pollTimeout, "ls", "/"+testFolder+"/a/b/c")
@@ -183,8 +185,7 @@ func TestE2E_SyncIsolated_MtimeOnlyChange(t *testing.T) {
 	// elsewhere can still make the global run report unrelated deferred work.
 	// Single pass by design: the one pass after the mtime change must upload nothing.
 	out := assertSyncLeavesLocalTreeStable(t, cfgPath, env, localDir, "sync", "--upload-only")
-	assertOutputNotContains(t, out, "Uploaded "+testFolder+"/",
-		"mtime-only change should not trigger upload when hash matches baseline")
+	assert.NotContains(t, out, "Uploaded "+testFolder+"/", "mtime-only change should not trigger upload when hash matches baseline")
 }
 
 // TestE2E_Sync_IdempotentReSync validates that re-syncing immediately after
@@ -218,13 +219,13 @@ func TestE2E_Sync_IdempotentReSync(t *testing.T) {
 
 	// The test-owned remote subtree should still contain the same files.
 	stdout, _ := runCLIWithConfig(t, cfgPath, env, "ls", "/"+testFolder)
-	assertOutputContains(t, stdout, "a.txt")
-	assertOutputContains(t, stdout, "b.txt")
-	assertOutputContains(t, stdout, "c.txt")
-	assertOutputContains(t, stdout, "sub")
+	assert.Contains(t, stdout, "a.txt")
+	assert.Contains(t, stdout, "b.txt")
+	assert.Contains(t, stdout, "c.txt")
+	assert.Contains(t, stdout, "sub")
 
 	subOut, _ := runCLIWithConfig(t, cfgPath, env, "ls", "/"+testFolder+"/sub")
-	assertOutputContains(t, subOut, "nested.txt")
+	assert.Contains(t, subOut, "nested.txt")
 }
 
 // TestE2E_SyncIsolated_TransferWorkersConfig uploads more files than the
@@ -252,7 +253,7 @@ func TestE2E_SyncIsolated_TransferWorkersConfig(t *testing.T) {
 		))
 	}
 
-	attempt := requireSyncEventuallyConverges(
+	syncOut := requireSyncEventuallyConverges(
 		t,
 		cfgPath,
 		env,
@@ -278,5 +279,5 @@ func TestE2E_SyncIsolated_TransferWorkersConfig(t *testing.T) {
 		},
 		"--upload-only",
 	)
-	assertOutputContains(t, attempt.Last().Stdout, "(upload only)")
+	assert.Contains(t, syncOut, "(upload only)")
 }

@@ -69,7 +69,7 @@ func bundleForTest(t *testing.T, catalog string) (*job, *bytes.Buffer, map[strin
 
 	return &job{
 		dir: dir, getenv: func(name string) string { return variables[name] }, stdout: &stdout,
-		envFile: filepath.Join(root, "github-env"), runnerTemp: root,
+		envFile: filepath.Join(root, "github-env"),
 	}, &stdout, variables
 }
 
@@ -134,12 +134,9 @@ func TestCarry_NamesEveryAccountOfTheBundleByItsID(t *testing.T) {
 	}, strings.Split(strings.TrimSpace(string(exported)), "\n"),
 		"the vault secret names stay, so a rotated token goes back where it came from")
 
-	masks, err := os.ReadFile(filepath.Join(j.runnerTemp, masksFile))
-	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
 	for _, id := range []string{strings.TrimPrefix(personal, "personal:"), businessID} {
 		assert.Contains(t, lines, "::add-mask::"+id)
-		assert.Contains(t, string(masks), id+"\n")
 	}
 	assert.NotContains(t, stdout.String(), "example.test")
 	assert.Len(t, lines, 3, "nothing but the masks and a count is printed: %s", stdout)

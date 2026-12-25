@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -166,30 +167,28 @@ type driveKey struct {
 }
 
 // newDriveKey renders value for a drive-section key by the kind of value the
-// schema (newDriveKeyKinds) says the key holds. A bool key takes "true" or
+// Drive struct (driveKeyTypes) says the key holds. A bool key takes "true" or
 // "false", written bare; a string key is always written as a TOML string, so
 // a display name "true" stays a name. A list key cannot be given one value,
 // and a key the schema does not have is refused: the strict load would refuse
 // the file it produced.
 func newDriveKey(name, value string) (driveKey, error) {
-	kind, known := newDriveKeyKinds()[name]
+	valueType, known := driveKeyTypes()[name]
 	if !known {
 		return driveKey{}, fmt.Errorf("drive key %q is not a drive setting", name)
 	}
 
-	switch kind {
-	case driveKeyBool:
+	switch valueType {
+	case reflect.TypeFor[bool]():
 		if value != "true" && value != "false" {
 			return driveKey{}, fmt.Errorf("drive key %q takes true or false, not %q", name, value)
 		}
 
 		return driveKey{name: name, formattedValue: value}, nil
-	case driveKeyString:
+	case reflect.TypeFor[string]():
 		return driveKey{name: name, formattedValue: tomlString(value)}, nil
-	case driveKeyStringList:
-		return driveKey{}, fmt.Errorf("drive key %q holds a list; it cannot be set to one value", name)
 	default:
-		return driveKey{}, fmt.Errorf("drive key %q has a value kind the writer does not know", name)
+		return driveKey{}, fmt.Errorf("drive key %q holds a list; it cannot be set to one value", name)
 	}
 }
 

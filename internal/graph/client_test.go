@@ -113,8 +113,7 @@ func newTestClient(t *testing.T, url string) *Client {
 	client.policies.downloadMetadata = testRetryPolicy()
 	client.policies.createFolderReadback = testRetryPolicy()
 	client.policies.simpleUploadMtime = testRetryPolicy()
-	client.policies.fileCreate = testRetryPolicy()
-	client.policies.copyDestination = testRetryPolicy()
+	client.policies.freshParent = testRetryPolicy()
 
 	return client
 }

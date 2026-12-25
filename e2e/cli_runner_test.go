@@ -4,9 +4,10 @@ package e2e
 
 import (
 	"bytes"
-	"fmt"
+	"errors"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -51,7 +52,8 @@ func execCLI(
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	err := cmd.Run()
+	// Recorded before anything can print them.
+	err := errors.Join(cmd.Run(), suiteNames.RecordListing(stdout.String(), isE2EArtifactName))
 
 	return fullArgs, stdout.String(), stderr.String(), err
 }
@@ -59,9 +61,7 @@ func execCLI(
 // runCLICore is the shared implementation for all testing-aware CLI runner
 // helpers. It delegates process execution to execCLI, then records quirk and
 // debug-log output for the specific test invocation. driveID="" omits --drive
-// so callers can intentionally exercise all-drives mode. A sync pass that left
-// only what the account held before the suite started comes back as the pass
-// without it (settleStandingSyncConditions).
+// so callers can intentionally exercise all-drives mode.
 func runCLICore(
 	t *testing.T,
 	cfgPath string,
@@ -75,7 +75,7 @@ func runCLICore(
 	recordCLIQuirkEvents(t, fullArgs, stderr, err)
 	logCLIExecution(t, fullArgs, stdout, stderr)
 
-	return settleStandingSyncConditions(t, fullArgs, stdout, stderr, err)
+	return stdout, stderr, err
 }
 
 // runCLIBestEffort runs a CLI command whose failure must not fail the test:
@@ -92,19 +92,18 @@ func runCLIBestEffort(
 
 	stdout, stderr, err := runCLICore(t, cfgPath, env, driveID, args...)
 	if err != nil {
-		t.Logf("best-effort CLI command %v failed: %v\nstdout: %s\nstderr: %s", printable(fmt.Sprint(args)), err, printable(stdout), printable(stderr))
+		t.Logf("best-effort CLI command %v failed: %v\nstdout: %s\nstderr: %s", args, err, outputTail(stdout), outputTail(stderr))
 	}
 }
 
 // requireCLISucceeded fails the test when a CLI command failed, with the
-// command and its output masked and bounded (printable). A command that
-// succeeded is not masked: masking a --debug log on every call costs time.
+// command and the end of its output.
 func requireCLISucceeded(t *testing.T, err error, args []string, stdout, stderr string) {
 	t.Helper()
 
 	if err != nil {
 		require.NoErrorf(t, err, "CLI command %s failed\nstdout: %s\nstderr: %s",
-			printable(fmt.Sprint(args)), printable(stdout), printable(stderr))
+			args, outputTail(stdout), outputTail(stderr))
 	}
 }
 
@@ -190,7 +189,7 @@ func runCLIWithConfigForDrive(
 	stdout, stderr, err := runCLICore(t, cfgPath, env, resolvedDriveID, args...)
 	if err != nil {
 		require.NoErrorf(t, err, "CLI command %s (drive=%s) failed\nstdout: %s\nstderr: %s",
-			printable(fmt.Sprint(args)), suiteDriveRoles.Role(resolvedDriveID), printable(stdout), printable(stderr))
+			args, resolvedDriveID, outputTail(stdout), outputTail(stderr))
 	}
 
 	return stdout, stderr
@@ -210,7 +209,7 @@ func runCLIWithConfigExpectError(
 
 	if err == nil {
 		require.Failf(t, "expected the CLI to fail", "args %s succeeded\nstdout: %s\nstderr: %s",
-			printable(fmt.Sprint(args)), printable(stdout), printable(stderr))
+			args, outputTail(stdout), outputTail(stderr))
 	}
 
 	return stdout + stderr
@@ -220,26 +219,25 @@ func TestResolveDriveSelection(t *testing.T) {
 	t.Parallel()
 
 	t.Run("defaults to suite drive", func(t *testing.T) {
-		assertSameIdentity(t, "the drive an empty request resolves to", drive, resolveDriveSelection(nil, ""))
+		assert.Equal(t, drive, resolveDriveSelection(nil, ""), "the drive an empty request resolves to")
 	})
 
-	// A regression returns the suite drive, so each result prints masked.
 	t.Run("uses env selected drive for empty request", func(t *testing.T) {
-		assertOutputEqual(t, "shared:user-example-com:drive:item", resolveDriveSelection(
+		assert.Equal(t, "shared:user-example-com:drive:item", resolveDriveSelection(
 			map[string]string{"ONEDRIVE_GO_DRIVE": "shared:user-example-com:drive:item"},
 			"",
 		))
 	})
 
 	t.Run("uses env selected drive for suite drive request", func(t *testing.T) {
-		assertOutputEqual(t, "business:alt-example-com", resolveDriveSelection(
+		assert.Equal(t, "business:alt-example-com", resolveDriveSelection(
 			map[string]string{"ONEDRIVE_GO_DRIVE": "business:alt-example-com"},
 			drive,
 		))
 	})
 
 	t.Run("preserves explicit non-default drive", func(t *testing.T) {
-		assertOutputEqual(t, "business:other-example-com", resolveDriveSelection(
+		assert.Equal(t, "business:other-example-com", resolveDriveSelection(
 			map[string]string{"ONEDRIVE_GO_DRIVE": "shared:user-example-com:drive:item"},
 			"business:other-example-com",
 		))

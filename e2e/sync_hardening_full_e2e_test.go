@@ -42,7 +42,7 @@ func remoteItemID(t *testing.T, cfgPath string, env map[string]string, remotePat
 
 	stdout, _ := runCLIWithConfig(t, cfgPath, env, "stat", "--json", remotePath)
 	var stat statIDJSON
-	require.NoError(t, json.Unmarshal([]byte(stdout), &stat), "stat %s: %s", remotePath, printable(stdout))
+	require.NoError(t, json.Unmarshal([]byte(stdout), &stat), "stat %s: %s", remotePath, outputTail(stdout))
 	require.NotEmpty(t, stat.ID, "stat %s has no item ID", remotePath)
 
 	return stat.ID
@@ -57,7 +57,7 @@ func remoteNames(t *testing.T, cfgPath string, env map[string]string, remotePath
 	var items []struct {
 		Name string `json:"name"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(stdout), &items), "ls %s: %s", remotePath, printable(stdout))
+	require.NoError(t, json.Unmarshal([]byte(stdout), &items), "ls %s: %s", remotePath, outputTail(stdout))
 	names := make([]string, 0, len(items))
 	for _, item := range items {
 		names = append(names, item.Name)
@@ -123,8 +123,8 @@ func writeLocal(t *testing.T, root, rel, content string) {
 	t.Helper()
 
 	abs := filepath.Join(root, filepath.FromSlash(rel))
-	requireNoLocalError(t, os.MkdirAll(filepath.Dir(abs), 0o700), "create a local folder")
-	requireNoLocalError(t, os.WriteFile(abs, []byte(content), 0o600), "write a local file")
+	require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o700), "create a local folder")
+	require.NoError(t, os.WriteFile(abs, []byte(content), 0o600), "write a local file")
 }
 
 // syncUntil runs sync until ready holds for the local tree, as remote
@@ -157,8 +157,7 @@ func TestE2E_Sync_FolderMovesBothWays(t *testing.T) {
 	require.NoError(t, os.Rename(filepath.Join(syncDir, "proj"), filepath.Join(syncDir, "proj-local")))
 	runSyncThroughTransientFailures(t, cfgPath, env)
 	waitForRemoteReadContains(t, cfgPath, env, "", "b.txt", pollTimeout, "ls", "/proj-local/sub")
-	assertSameIdentity(t, "the item ID of /proj-local (a local folder rename is a remote move of the same item)",
-		folderID, remoteItemID(t, cfgPath, env, "/proj-local"))
+	assert.Equal(t, folderID, remoteItemID(t, cfgPath, env, "/proj-local"), "the item ID of /proj-local (a local folder rename is a remote move of the same item)")
 	assert.False(t, slices.Contains(remoteNames(t, cfgPath, env, "/"), "proj"), "/proj is gone from the drive root")
 	// Single pass by design: the next pass after convergence must change nothing.
 	assertSyncLeavesLocalTreeStable(t, cfgPath, env, syncDir, "sync")
@@ -173,7 +172,7 @@ func TestE2E_Sync_FolderMovesBothWays(t *testing.T) {
 	assert.Equal(t, map[string]string{
 		"proj-online": "/", "proj-online/a.txt": "file a", "proj-online/sub": "/", "proj-online/sub/b.txt": "file b",
 	}, contentTree(t, syncDir))
-	assertSameIdentity(t, "the item ID of /proj-online", folderID, remoteItemID(t, cfgPath, env, "/proj-online"))
+	assert.Equal(t, folderID, remoteItemID(t, cfgPath, env, "/proj-online"), "the item ID of /proj-online")
 	// Single pass by design: the next pass after convergence must change nothing.
 	assertSyncLeavesLocalTreeStable(t, cfgPath, env, syncDir, "sync")
 }
@@ -278,10 +277,10 @@ func TestE2E_Sync_NamingCorpusRoundtrip(t *testing.T) {
 		assert.True(t, listed[norm.NFC.String(top)], "OneDrive lists %q", top)
 	}
 	nested := strings.Split(namingCorpus()[len(namingCorpus())-1], "/")
-	assert.Contains(t, printableNames(remoteNames(t, cfgPath, env, "/corpus/"+nested[0])), nested[1])
+	assert.Contains(t, remoteNames(t, cfgPath, env, "/corpus/"+nested[0]), nested[1])
 
-	assert.Empty(t, printableNames(remoteNames(t, cfgPath, env, "/rejected")), "names OneDrive cannot hold are not uploaded")
-	assert.Empty(t, printableNames(remoteNames(t, cfgPath, env, "/cases")),
+	assert.Empty(t, remoteNames(t, cfgPath, env, "/rejected"), "names OneDrive cannot hold are not uploaded")
+	assert.Empty(t, remoteNames(t, cfgPath, env, "/cases"),
 		"neither of two case-variant names is uploaded (R-2.12.2)")
 
 	// Download direction: the same names arriving from OneDrive.

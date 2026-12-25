@@ -496,6 +496,49 @@ func TestOwnDrive_ArtifactsKeepsWhatHoldsAShortcut(t *testing.T) {
 	require.ErrorContains(t, err, "HTTP 503")
 }
 
+// Validates: R-6.10.46
+//
+// A test of the account's own files leaves every shortcut out of its sync, so
+// each one is found, in the root and below it.
+func TestOwnDrive_ShortcutPaths(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeOwnDrive(t,
+		fakeItem{id: fakeRootID, name: "root", isFolder: true},
+		folderAt("BB!3", fakeRootID, "holds it"),
+		folderAt("BB!4", "BB!3", "deeper"),
+		shortcutAt("BB!4", "below"),
+		folderAt("BB!6", fakeRootID, "holds none"),
+	)
+	fake.pagedBy = 2
+
+	paths, err := fake.own().shortcutPaths(t.Context())
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"holds it/deeper/below", "someone else's"}, paths)
+}
+
+// Validates: R-6.10.27
+//
+// The names a run records before its first test are those of what no test
+// made; the root's and a test's own stay readable in the log.
+func TestOwnDrive_ForeignNamesLeaveOutWhatATestMade(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeOwnDrive(t,
+		fakeItem{id: fakeRootID, name: "root", isFolder: true},
+		folderAt("BB!3", fakeRootID, "Planted Holiday"),
+		fakeItem{id: "BB!4", name: "planted.jpg", parent: "BB!3"},
+		folderAt("BB!6", fakeRootID, "e2e-left-behind"),
+		folderAt("BB!7", "BB!6", "sub"),
+		fakeItem{id: "BB!8", name: "report.txt", parent: "BB!7"},
+	)
+	fake.pagedBy = 2
+
+	names, err := fake.own().foreignNames(t.Context())
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"notes.txt", "someone else's", "Planted Holiday", "planted.jpg"}, names)
+}
+
 func itemNames(items []ownDriveItem) []string {
 	names := make([]string, 0, len(items))
 	for i := range items {

@@ -28,8 +28,8 @@ const (
 // its target have no test files, so a step whose tests were renamed, deleted or
 // moved keeps reporting success while verifying nothing. That is how the
 // stress profile's watch-ordering step passed for months against tests that do
-// not exist. Every stress step, preflight, classified rerun and failed-test
-// rerun routes through here. The rule is the same for one package and for a
+// not exist. Every stress step, preflight and failed-test rerun
+// routes through here. The rule is the same for one package and for a
 // ./pkg/... tree: a package of the tree without a selected test is expected, a
 // run in which no package ran one is not.
 //

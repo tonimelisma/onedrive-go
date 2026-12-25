@@ -9,10 +9,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
-
-	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
 // This file has no build tags, so its rules are tested in the untagged quick
@@ -73,8 +72,6 @@ type ownDrive struct {
 	client  *http.Client
 	token   func(context.Context) (string, error)
 	pause   func(context.Context, time.Duration) error
-	// roles names the suite's accounts and drives in what a test prints.
-	roles testutil.DriveRoles
 }
 
 // artifacts lists what earlier runs left in the drive's root: what may be
@@ -149,6 +146,63 @@ func (d *ownDrive) everything(ctx context.Context) ([]ownDriveItem, error) {
 	}
 
 	return items, nil
+}
+
+// shortcutPaths are the paths from the drive's root of every shortcut on it.
+func (d *ownDrive) shortcutPaths(ctx context.Context) ([]string, error) {
+	items, err := d.everything(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*ownDriveItem, len(items))
+	for i := range items {
+		byID[items[i].ID] = &items[i]
+	}
+	var paths []string
+	for i := range items {
+		if items[i].RemoteItem == nil {
+			continue
+		}
+		shortcutPath := items[i].Name
+		// The root has no parent and is no part of a path. A listing that
+		// names a folder as its own ancestor ends here too.
+		at := byID[items[i].ParentReference.ID]
+		for depth := 0; at != nil && at.ParentReference.ID != "" && depth < len(items); depth++ {
+			shortcutPath = path.Join(at.Name, shortcutPath)
+			at = byID[at.ParentReference.ID]
+		}
+		paths = append(paths, shortcutPath)
+	}
+
+	return paths, nil
+}
+
+// foreignNames are the names of everything on the drive, at every depth, that
+// no test made: neither it nor a folder above it is an artifact. The drive's
+// root is no name.
+func (d *ownDrive) foreignNames(ctx context.Context) ([]string, error) {
+	items, err := d.everything(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*ownDriveItem, len(items))
+	for i := range items {
+		byID[items[i].ID] = &items[i]
+	}
+	var names []string
+	for i := range items {
+		isArtifact := items[i].ParentReference.ID == ""
+		// A listing that names a folder as its own ancestor ends here too.
+		for at, depth := &items[i], 0; at != nil && !isArtifact && depth < len(items); depth++ {
+			isArtifact = isE2EArtifactName(at.Name)
+			at = byID[at.ParentReference.ID]
+		}
+		if !isArtifact {
+			names = append(names, items[i].Name)
+		}
+	}
+
+	return names, nil
 }
 
 func (d *ownDrive) rootID(ctx context.Context) (string, error) {
@@ -242,11 +296,10 @@ func (d *ownDrive) change(ctx context.Context, method, itemID string, body any) 
 
 // said is what of an answer may be printed.
 func (d *ownDrive) said(status int, answer []byte) string {
-	return fmt.Sprintf("HTTP %d %s", status, printableWith(d.roles, graphErrorText(answer)))
+	return fmt.Sprintf("HTTP %d %s", status, outputTail(graphErrorText(answer)))
 }
 
-// graphErrorText is the error an answer holds and nothing else of it: the
-// job's log is public, and an answer that names an item names its owner too.
+// graphErrorText is the error an answer holds and nothing else of it.
 func graphErrorText(answer []byte) string {
 	var body struct {
 		Error struct {

@@ -107,13 +107,6 @@ func statusAccounts(ctx context.Context, cc *CLIContext, snapshot accountViewSna
 		})
 }
 
-func authRequirements(
-	snapshot accountViewSnapshot,
-	include func(accountView) bool,
-) []accountAuthRequirement {
-	return accountViewAuthRequirements(snapshot.Accounts, include)
-}
-
 func loadDriveListSnapshot(
 	ctx context.Context,
 	cc *CLIContext,
@@ -144,15 +137,18 @@ func loadDriveListSnapshot(
 	runtime := cc.runtime()
 	recorder := newAuthProofRecorder(logger)
 	var (
-		available              []driveListEntry
-		discoveredAuthRequired []accountAuthRequirement
-		discoveredDegraded     []accountDegradedNotice
-		gaps                   sharePointGaps
-		sharedDiscovery        sharedDiscoveryResult
+		available     []driveListEntry
+		gaps          sharePointGaps
+		sharedTargets []sharedDiscoveryTarget
 	)
+	// A stop can end the discoveries before they start, and leaves nothing
+	// found.
+	accounts := len(viewSnapshot.Accounts)
+	driveFindings := make([]accountFinding, accounts)
+	sharedFindings := make([]accountFinding, accounts)
 	discoveries := []func(){
 		func() {
-			available, discoveredAuthRequired, discoveredDegraded, gaps = discoverAvailableDrives(
+			available, driveFindings, gaps = discoverAvailableDrives(
 				ctx,
 				viewSnapshot.Config,
 				viewSnapshot.Accounts,
@@ -162,20 +158,16 @@ func loadDriveListSnapshot(
 				runtime,
 			)
 		},
-		func() { sharedDiscovery = discoverSharedTargets(ctx, cc, runtime, viewSnapshot.Accounts) },
+		func() {
+			sharedTargets, sharedFindings = discoverSharedTargets(ctx, cc, runtime, viewSnapshot.Accounts)
+		},
 	}
 	discoveryFailed := []func(){
 		func() {
-			for i := range viewSnapshot.Accounts {
-				discoveredDegraded = append(discoveredDegraded,
-					degradedNotice(&viewSnapshot.Accounts[i], driveCatalogUnavailableReason))
-			}
+			driveFindings = slices.Repeat([]accountFinding{{Degraded: driveCatalogUnavailableReason}}, accounts)
 		},
 		func() {
-			for i := range viewSnapshot.Accounts {
-				sharedDiscovery.AccountsDegraded = append(sharedDiscovery.AccountsDegraded,
-					degradedNotice(&viewSnapshot.Accounts[i], sharedDiscoveryUnavailableReason))
-			}
+			sharedFindings = slices.Repeat([]accountFinding{{Degraded: sharedDiscoveryUnavailableReason}}, accounts)
 		},
 	}
 	runBounded(ctx, logger, len(discoveries),
@@ -183,7 +175,7 @@ func loadDriveListSnapshot(
 		func(i int) { discoveries[i]() },
 		func(i int) { discoveryFailed[i]() },
 	)
-	shared := projectSharedFolders(viewSnapshot.Config, viewSnapshot.Stored, sharedDiscovery.Targets)
+	shared := projectSharedFolders(viewSnapshot.Config, viewSnapshot.Stored, sharedTargets)
 	available = append(available, sharedFoldersToEntries(shared)...)
 	slices.SortFunc(available, func(a, b driveListEntry) int {
 		return cmp.Compare(a.CanonicalID, b.CanonicalID)
@@ -192,14 +184,12 @@ func loadDriveListSnapshot(
 		return driveListSnapshot{}, err
 	}
 
-	authRequired := mergeAuthRequirements(
-		authRequirements(viewSnapshot, func(accountView) bool {
-			return true
-		}),
-		discoveredAuthRequired,
-		sharedDiscovery.AccountsRequiringAuth,
-	)
-	degraded := mergeDegradedNotices(discoveredDegraded, sharedDiscovery.AccountsDegraded)
+	for i := range viewSnapshot.Accounts {
+		viewSnapshot.Accounts[i].add(driveFindings[i])
+		viewSnapshot.Accounts[i].add(sharedFindings[i])
+	}
+	authRequired := accountViewAuthRequirements(viewSnapshot.Accounts, everyAccount)
+	degraded := accountViewDegradedNotices(viewSnapshot.Accounts)
 
 	logger.Debug("drive list assembled",
 		"configured", len(configured),

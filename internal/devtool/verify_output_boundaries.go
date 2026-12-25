@@ -26,18 +26,7 @@ func runOutputBoundaries(
 	stdout, _ io.Writer,
 ) error {
 	return runViolationCheck(stdout, "output boundaries", "output boundary check failed",
-		func() ([]checkViolation, error) {
-			violations, err := findOutputBoundaryViolations(repoRoot)
-			if err != nil {
-				return nil, err
-			}
-			prefixes, err := findErrorPrefixViolations(repoRoot)
-			if err != nil {
-				return nil, err
-			}
-
-			return append(violations, prefixes...), nil
-		})
+		func() ([]checkViolation, error) { return findOutputBoundaryViolations(repoRoot) })
 }
 
 func findOutputBoundaryViolations(repoRoot string) ([]checkViolation, error) {

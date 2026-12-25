@@ -76,6 +76,7 @@ func startDaemonWithStderr(
 	cmd.Stdout = &stdout
 	cmd.Stderr = stderr
 
+	noteSyncProcess(t)
 	require.NoError(t, cmd.Start(), "failed to start daemon")
 
 	t.Cleanup(func() {

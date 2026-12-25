@@ -38,7 +38,7 @@ Sentinels exist only when a caller branches on them. Errors are logged once, at 
 
 ## Confirmation
 
-The error-prefix repository rule (R-6.10.5), [error-model.md](../design/error-model.md) Verified By, and lint rules in `.golangci.yml`.
+[error-model.md](../design/error-model.md) Verified By, and lint rules in `.golangci.yml`.
 
 ## Retirement proof
 

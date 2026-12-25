@@ -41,9 +41,7 @@ Current repo policy:
   502/503/504 or transport-read failures
 - `/me/drives` keeps its own bounded retry for transient `403 accessDenied`
   discovery/auth projection lag
-- scheduled or manual `devtool verify e2e-full --classify-live-quirks` may
-  rerun the strict auth preflight once for this exact known family and only
-  downgrade it if the rerun passes
+- a preflight that still fails is red: nothing reruns it
 
 Promoted docs:
 
@@ -164,11 +162,8 @@ Current repo policy:
   already exited (`put`, `cp`, a one-shot `sync`), which has no upload in
   flight; a file that existed before (an edit, a `--force` overwrite) is read
   through the content wait whatever wrote it, since its old name proves nothing
-- `TestE2EDaemonTestsUseNoNameOnlyWait` holds this in the quick lane, from the
-  sources: a test that starts a process reaches no name-only wait helper,
-  directly or through the suite's helpers; every wait helper is classified as
-  name-only or as a size, content or state wait, and a safe call (a fixture no
-  test writes) is a declared exception with its reason
+- the wait for a name refuses to run in a test that has a sync process of its
+  own (`noteSyncProcess`, `nameOnlyWaitRefusal`)
 - a poll predicate asserts nothing, so one transient state (a child mount not
   yet active, a tree not yet synced down) is waited through, not failed on
 

@@ -160,8 +160,6 @@ func TestIntegration_GetItem(t *testing.T) {
 	assert.True(t, item.IsFolder, "root should be a folder")
 	// DriveID normalization: must be lowercase regardless of what the API returns.
 	assert.Equal(t, strings.ToLower(item.DriveID.String()), item.DriveID.String(), "DriveID should be lowercase")
-
-	t.Logf("root item: id=%s name=%s driveID=%s isFolder=%v", item.ID, item.Name, item.DriveID.String(), item.IsFolder)
 }
 
 // TestIntegration_ListChildren verifies ListChildren returns items for the drive root.
@@ -181,8 +179,6 @@ func TestIntegration_ListChildren(t *testing.T) {
 	for i, item := range items {
 		assert.NotEmpty(t, item.ID, "item %d should have an ID", i)
 		assert.NotEmpty(t, item.Name, "item %d should have a name", i)
-
-		t.Logf("child[%d]: id=%s name=%s isFolder=%v", i, item.ID, item.Name, item.IsFolder)
 	}
 }
 
@@ -216,8 +212,6 @@ func TestIntegration_Me(t *testing.T) {
 
 	assert.NotEmpty(t, user.DisplayName, "DisplayName should be non-empty")
 	assert.NotEmpty(t, user.ID, "ID should be non-empty")
-
-	t.Logf("user: id=%s displayName=%s email=%s", user.ID, user.DisplayName, user.Email)
 }
 
 // TestIntegration_Drives verifies Drives() returns at least one drive.
@@ -236,8 +230,6 @@ func TestIntegration_Drives(t *testing.T) {
 	for i, d := range drives {
 		assert.NotEmpty(t, d.ID, "drive %d should have an ID", i)
 		assert.NotEmpty(t, d.DriveType, "drive %d should have a drive type", i)
-
-		t.Logf("drive[%d]: id=%s name=%s type=%s", i, d.ID, d.Name, d.DriveType)
 	}
 }
 
@@ -276,13 +268,6 @@ func TestIntegration_SearchDriveItems(t *testing.T) {
 
 	items, err := client.SearchDriveItems(ctx, "*")
 	require.NoError(t, err)
-
-	for _, item := range items {
-		if (item.IsFolder || item.RemoteIsFolder) && item.RemoteDriveID != "" {
-			t.Logf("shared folder: %s (owner=%s, remoteDrive=%s, remoteItem=%s)",
-				item.Name, item.SharedOwnerEmail, item.RemoteDriveID, item.RemoteItemID)
-		}
-	}
 
 	t.Logf("SearchDriveItems returned %d items", len(items))
 }

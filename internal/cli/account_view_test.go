@@ -235,7 +235,7 @@ func TestStatus_TwoAccountsAtOneAddressAreTwoRowsAndTwoAuthEntries(t *testing.T)
 	assert.Equal(t, 2, strings.Count(textOut.String(), "Account: "), "two account rows")
 	assert.Equal(t, 2, strings.Count(textOut.String(), "Sign-in required:"))
 
-	requirements := mergeAuthRequirements(accountViewAuthRequirements(views, func(accountView) bool { return true }))
+	requirements := accountViewAuthRequirements(views, everyAccount)
 	require.Len(t, requirements, 2, "one auth entry per account")
 	assert.Equal(t, driveid.DriveTypeBusiness, requirements[0].DriveType)
 	assert.Equal(t, driveid.DriveTypePersonal, requirements[1].DriveType)

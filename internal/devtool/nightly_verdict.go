@@ -30,7 +30,6 @@ const (
 	// ciRaceJob runs the race profile on every push to main; the aggregate
 	// waits for it, and the schedule skips it.
 	ciRaceJob           = "verify-race"
-	nightlyWorkflowFile = "ci.yml"
 	nightlyRunListLimit = "10"
 	// nightlyStaleAfter ends a nightly verdict's life: the schedule is daily,
 	// and GitHub has started scheduled runs up to ten hours late.
@@ -77,7 +76,7 @@ const ciTestedJob = "tested"
 // parentheses. TestNightlyRequiredJobsExistInWorkflow holds the list to the
 // workflow's scheduled jobs and to the report job's needs.
 func nightlyRequiredJobs() []string {
-	return []string{"verify-full", nightlyAggregateJob, prCheckStress, nightlySeedsJob, prCheckIntegration, prCheckE2E}
+	return []string{"verify-full", nightlyAggregateJob, "stress", nightlySeedsJob, "e2e"}
 }
 
 // nightlyJobResult is how one job of a scheduled run ended, in the words the
@@ -160,9 +159,12 @@ type nightlyJobReport struct {
 	logReadDetail string
 }
 
-// workflowJob is the ci.yml job the report's job is a run of.
+// workflowJob is the ci.yml job the report's job is a run of: its name up to
+// the parenthesized values of a matrix leg.
 func (r *nightlyJobReport) workflowJob() string {
-	return ciCheckJob(r.name)
+	job, _, _ := strings.Cut(r.name, " (")
+
+	return job
 }
 
 // needsJobKey reports whether something failed the job that no record of its
@@ -467,9 +469,9 @@ func loadNightlyVerdict(ctx context.Context, gh ghClient, repoRoot string, now t
 func listNightlyRuns(ctx context.Context, gh ghClient, repoRoot string) ([]githubRun, error) {
 	out, err := gh.output(
 		ctx, repoRoot,
-		fmt.Sprintf("nightly run list (GET repos/{owner}/{repo}/actions/workflows/%s/runs)", nightlyWorkflowFile),
+		fmt.Sprintf("nightly run list (GET repos/{owner}/{repo}/actions/workflows/%s/runs)", ciWorkflowFile),
 		"run", "list",
-		"--workflow", nightlyWorkflowFile,
+		"--workflow", ciWorkflowFile,
 		"--event", ciEventSchedule,
 		"--branch", mainBranchName,
 		"--limit", nightlyRunListLimit,
@@ -522,7 +524,7 @@ func nightlyStaleFinding(runs []githubRun, now time.Time) (string, error) {
 	}
 
 	return fmt.Sprintf("nightly: no scheduled run of %s on %s started in the last %d hours%s, so the nightly has no verdict",
-		nightlyWorkflowFile, mainBranchName, int(nightlyStaleAfter.Hours()), newest), nil
+		ciWorkflowFile, mainBranchName, int(nightlyStaleAfter.Hours()), newest), nil
 }
 
 func parseRunCreated(run *githubRun) (time.Time, error) {
@@ -596,11 +598,15 @@ func readNightlyRunBound(repoRoot string) (time.Duration, error) {
 	return nightlyRunBound(jobs)
 }
 
+// nightlyRunMargin is what nightlyRunBound adds for a run that ends at its
+// last job's timeout.
+const nightlyRunMargin = 10 * time.Minute
+
 // nightlyRunBound is the longest a scheduled run can take: the longest chain
 // of jobs that run on the schedule, linked by needs:, in which each job first
 // waits one whole run of its concurrency group (the longest timeout any job
 // of the group has on any event) and then runs to its timeout, plus
-// ciStallMargin. A job that does not run on the schedule is skipped at once.
+// nightlyRunMargin. A job that does not run on the schedule is skipped at once.
 // A run still running past it has gone wrong and gives no verdict in time.
 func nightlyRunBound(jobs []ciWorkflowJob) (time.Duration, error) {
 	chain := nightlyJobChain{
@@ -634,7 +640,7 @@ func nightlyRunBound(jobs []ciWorkflowJob) (time.Duration, error) {
 		longest = max(longest, finish)
 	}
 
-	return longest + ciStallMargin, nil
+	return longest + nightlyRunMargin, nil
 }
 
 // nightlyJobChain computes, job by job, the latest a scheduled run's job can

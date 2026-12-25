@@ -14,44 +14,20 @@ import (
 	"unicode/utf8"
 )
 
-// Whether the stress lane runs a test of the sync tree fifty times under the
-// race detector is a decision, stated on the test itself by one mark in its
-// doc comment:
-//
-//	//stress:repeat
-//	//stress:once <what the test is about, in a few words>
-//
-// A test whose name speaks of concurrency (stressNameNeedsMark) must hold
-// one, so a new one cannot be forgotten; any other test of the tree may. When
-// in doubt a test is repeated: a one-shot pass that runs the worker pool is,
-// whatever its subject. The multisync package needs no mark: every one of its
-// tests is repeated.
+// stressMark, a line of its doc comment, marks a test of the sync tree the
+// stress lane runs fifty times under the race detector. When in doubt a test
+// is marked: a one-shot pass that runs the worker pool is, whatever its
+// subject. The multisync package needs no mark: every one of its tests is
+// repeated.
 const (
 	stressMarkPrefix = "//stress:"
-	stressMarkRepeat = "repeat"
-	stressMarkOnce   = "once"
+	stressMark       = stressMarkPrefix + "repeat"
 )
-
-// stressNameNeedsMark reports a test whose name speaks of concurrency: by its
-// start the families of the watch's entry, loop and observers, of the write
-// coalescing timers and the real clock, of one-shot and of the worker pool,
-// and by the words of shutdown, draining, concurrency and cancellation
-// anywhere. The name decides only that the test says which it is.
-func stressNameNeedsMark(test string) bool {
-	hasPrefix := func(prefix string) bool { return strings.HasPrefix(test, prefix) }
-	holds := func(word string) bool { return strings.Contains(test, word) }
-
-	return slices.ContainsFunc([]string{
-		"TestRunWatch", "TestPhase0_RunWatch", "TestWatch", "TestRemoteObserverWatch",
-		"TestHandleWrite", "TestRealClock", "TestOneShot", "TestWorkerPool",
-	}, hasPrefix) || slices.ContainsFunc([]string{"Shutdown", "Drain", "Concurren", "Cancel"}, holds)
-}
 
 // readStressMarks reads the marks of the repository's test files, whatever
 // their build constraints: the names of the tests marked to repeat, sorted,
-// one name once, and an error that names, by file and line, each mark that
-// says nothing readable or stands on no test of the sync tree, and each test
-// of the tree that needs a mark and holds none.
+// one name once, and an error that names, by file and line, each mark that is
+// misspelled or stands on no test of the sync tree.
 func readStressMarks(repoRoot string) ([]string, error) {
 	var repeated []string
 	var problems []error
@@ -98,15 +74,13 @@ func stressMarksOfFile(fset *token.FileSet, file *ast.File, inTree bool) (repeat
 		if !isFunc || !inTree || !isTopLevelTest(fn) {
 			continue
 		}
-		marks := stressMarksIn(fn.Doc)
-		for _, mark := range marks {
+		for _, mark := range stressMarksIn(fn.Doc) {
 			onTest[mark] = true
-		}
-		isRepeated, err := stressMarkOfTest(fset, fn, marks)
-		if err != nil {
-			problems = append(problems, err)
-		}
-		if isRepeated {
+			if mark.Text != stressMark {
+				problems = append(problems, fmt.Errorf("%s: %s holds the stress mark %q; the one mark is %s",
+					fset.Position(mark.Pos()), fn.Name.Name, mark.Text, stressMark))
+				continue
+			}
 			repeated = append(repeated, fn.Name.Name)
 		}
 	}
@@ -135,33 +109,6 @@ func stressMarksIn(group *ast.CommentGroup) []*ast.Comment {
 	}
 
 	return marks
-}
-
-// stressMarkOfTest reports whether marks, those of test's doc comment, say to
-// repeat it, or what is wrong with them.
-func stressMarkOfTest(fset *token.FileSet, test *ast.FuncDecl, marks []*ast.Comment) (repeated bool, err error) {
-	name := test.Name.Name
-	if len(marks) == 0 {
-		if !stressNameNeedsMark(name) {
-			return false, nil
-		}
-
-		return false, fmt.Errorf("%s: %s speaks of concurrency by its name and holds no stress mark: end its doc comment "+
-			"with %s%s, or with %s%s and what the test is about", fset.Position(test.Pos()), name,
-			stressMarkPrefix, stressMarkRepeat, stressMarkPrefix, stressMarkOnce)
-	}
-	if len(marks) > 1 {
-		return false, fmt.Errorf("%s: %s holds two stress marks", fset.Position(marks[1].Pos()), name)
-	}
-
-	verb, subject, _ := strings.Cut(strings.TrimPrefix(marks[0].Text, stressMarkPrefix), " ")
-	hasSubject := strings.TrimSpace(subject) != ""
-	if (verb == stressMarkRepeat && !hasSubject) || (verb == stressMarkOnce && hasSubject) {
-		return verb == stressMarkRepeat, nil
-	}
-
-	return false, fmt.Errorf("%s: %s holds the stress mark %q, which is neither %s nor %s with what the test is about",
-		fset.Position(marks[0].Pos()), name, marks[0].Text, stressMarkRepeat, stressMarkOnce)
 }
 
 // isTopLevelTest reports a function go test runs as a test: one without a

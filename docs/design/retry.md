@@ -37,7 +37,7 @@ rely on transport-level retry loops for action execution.
 
 | Behavior | Evidence |
 | --- | --- |
-| A retry wait's jitter comes from the source its caller passes, never from the global math/rand source; the engine draws from its clock and a process from one source seeded at start, and the linter refuses a global draw in product code (R-6.10.35). | `TestPolicy_Delay_DrawsItsJitterFromTheSourceTheCallerPasses`, `TestJitter_ConcurrentDrawsStayInRange`, `TestNewRealClock_DrawsJitterFromItsOwnSource`, `TestGolangciConfig_ForbidigoRefusesTheGlobalRandomSource` |
+| A retry wait's jitter comes from the source its caller passes, never from the global math/rand source; the engine draws from its clock and a process from one source seeded at start, and the linter refuses a global draw in product code (R-6.10.35). | `TestPolicy_Delay_DrawsItsJitterFromTheSourceTheCallerPasses`, `TestJitter_ConcurrentDrawsStayInRange`, `TestNewRealClock_DrawsJitterFromItsOwnSource`, `.golangci.yml` |
 | Retry policy curves and backoff timing remain package-owned value logic. | `internal/retry/backoff_test.go`, `internal/retry/policy_test.go`, `internal/retry/named_test.go` |
 | One parser reads `Retry-After` for every HTTP caller: delay-seconds or an HTTP-date measured against the response's `Date`, trimmed, saturating instead of wrapping, uncapped. | `TestResponseRetryAfter`, `TestRetryTransport_RetryAfterParsing`, `TestTerminalError_RetryAfter` |
 | Shared `Retry-After` coordination stays optional and caller-injected. | `internal/retry/transport_test.go` (`TestRetryTransport_ThrottleCoordination`, `TestRetryTransport_SharedThrottleGateAcrossTransports`, `TestRetryTransport_429SetsThrottleDeadline`) |
@@ -55,9 +55,8 @@ rely on transport-level retry loops for action execution.
 | `DriveDiscoveryPolicy()` | Drive enumeration retry | 5 | 1s | 60s |
 | `RootChildrenPolicy()` | Exact `root/children` quirk retry | 3 | 250ms | 1s |
 | `DownloadMetadataPolicy()` | Exact item-by-ID download metadata quirk retry | 6 | 250ms | 4s |
-| `CopyDestinationPolicy()` | Exact server-side copy fresh-destination quirk retry | 6 | 250ms | 4s |
 | `SimpleUploadMtimePatchPolicy()` | Exact post-simple-upload `UpdateFileSystemInfo` retry | 8 | 250ms | 16s |
-| `FileCreatePolicy()` | Exact fresh-parent quirk retry of a new file's create (`CreateFile`) | 9 | 250ms | 8s |
+| `FreshParentPolicy()` | Transient 404 quirk retry of a write into a new folder: a new file's create (`CreateFile`) and a server-side copy's destination | 9 | 250ms | 8s |
 | `PathVisibilityPolicy()` | Post-success path-read/delete convergence at the CLI/session boundary | 10 | 250ms | 32s |
 | `WatchLocalPolicy()` | Local observer error recovery | 0 (infinite) | 1s | 30s |
 | `ReconcilePolicy()` | Engine-owned durable retry timing for `retry_work` | 0 (infinite) | 1s | 1h |
@@ -89,8 +88,7 @@ the `graphtransport` builders) and to every graph client's quirk retries
 (`TestJitter_ConcurrentDrawsStayInRange`). A forbidigo rule refuses every
 package-level function of `math/rand` and `math/rand/v2` in product code; a
 method of a seeded `*rand.Rand` stays allowed, and test files draw from
-their own seeded generators
-(`TestGolangciConfig_ForbidigoRefusesTheGlobalRandomSource`, R-6.10.35).
+their own seeded generators (R-6.10.35).
 
 ## RetryTransport (`transport.go`)
 

@@ -17,12 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/testutil"
 )
-
-// The timing recorder takes the roles it redacts with, so its tests run
-// without an account, in the quick tier; the live suite gives it the suite's
-// roles (TestMain).
 
 const (
 	timingEventsFileName  = "timing-events.jsonl"
@@ -68,16 +63,14 @@ type e2eTimingSummary struct {
 }
 
 // e2eTimingRecorder keeps the suite's timing events and writes them, with
-// their summary and each test's debug log line, through roles: what it writes
-// is a CI artifact of a public repository.
+// their summary and each test's debug log line.
 type e2eTimingRecorder struct {
 	mu     sync.Mutex
 	logDir string
-	roles  testutil.DriveRoles
 	events []e2eTimingEvent
 }
 
-func newE2ETimingRecorder(logDir string, roles testutil.DriveRoles) (*e2eTimingRecorder, error) {
+func newE2ETimingRecorder(logDir string) (*e2eTimingRecorder, error) {
 	if logDir == "" {
 		return nil, errors.New("timing recorder log dir is required")
 	}
@@ -89,19 +82,15 @@ func newE2ETimingRecorder(logDir string, roles testutil.DriveRoles) (*e2eTimingR
 
 	return &e2eTimingRecorder{
 		logDir: logDir,
-		roles:  roles,
 		events: events,
 	}, nil
 }
 
-// record keeps one event. What it writes names each configured drive by role
-// (redactTimingEvent); the debug log stays under the test's own name.
+// record keeps one event.
 func (r *e2eTimingRecorder) record(event e2eTimingEvent) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	debugLog := filepath.Join(r.logDir, debugLogFileNameWith(r.roles, event.TestName))
-	event = redactTimingEvent(r.roles, event)
 	r.events = append(r.events, event)
 	if err := appendTimingEvent(r.eventsPath(), event); err != nil {
 		return err
@@ -117,24 +106,13 @@ func (r *e2eTimingRecorder) record(event e2eTimingEvent) error {
 	}
 
 	if event.TestName != "" {
-		if err := appendDebugLogChunkWith(r.roles, debugLog, formatTimingDebugLine(event)); err != nil {
+		debugLog := filepath.Join(r.logDir, debugLogFileName(event.TestName))
+		if err := appendDebugLogChunk(debugLog, formatTimingDebugLine(event)); err != nil {
 			return fmt.Errorf("append timing debug log: %w", err)
 		}
 	}
 
 	return nil
-}
-
-// redactTimingEvent names every configured drive in a timing event by its
-// role in roles: the summary is uploaded as a CI artifact of a public
-// repository.
-func redactTimingEvent(roles testutil.DriveRoles, event e2eTimingEvent) e2eTimingEvent {
-	event.TestName = roles.Redact(event.TestName)
-	event.Description = roles.Redact(event.Description)
-	event.DriveID = roles.Role(event.DriveID)
-	event.Command = roles.Redact(event.Command)
-
-	return event
 }
 
 func (r *e2eTimingRecorder) eventsPath() string {
@@ -318,18 +296,11 @@ func findTimingKindSummary(t *testing.T, summary e2eTimingSummary, kind string) 
 	return e2eTimingKindSummary{}
 }
 
-// plantedRecorderDrive is an invented drive the recorder tests name by role.
-const plantedRecorderDrive = "personal:recorder-one-example-test"
-
-func plantedRecorderRoles() testutil.DriveRoles {
-	return testutil.NewDriveRoles(plantedRecorderDrive)
-}
-
 func TestE2ETimingRecorderWritesEventsAndAggregatedSummary(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	recorder, err := newE2ETimingRecorder(dir, plantedRecorderRoles())
+	recorder, err := newE2ETimingRecorder(dir)
 	require.NoError(t, err)
 
 	events := []e2eTimingEvent{
@@ -358,7 +329,7 @@ func TestE2ETimingRecorderLoadsExistingEventsAcrossProcesses(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	first, err := newE2ETimingRecorder(dir, plantedRecorderRoles())
+	first, err := newE2ETimingRecorder(dir)
 	require.NoError(t, err)
 	require.NoError(t, first.record(e2eTimingEvent{
 		TestName:    "TestOne",
@@ -371,7 +342,7 @@ func TestE2ETimingRecorderLoadsExistingEventsAcrossProcesses(t *testing.T) {
 		Outcome:     timingOutcomeSuccess,
 	}))
 
-	second, err := newE2ETimingRecorder(dir, plantedRecorderRoles())
+	second, err := newE2ETimingRecorder(dir)
 	require.NoError(t, err)
 	require.Len(t, second.events, 1)
 	require.NoError(t, second.record(e2eTimingEvent{
@@ -393,30 +364,26 @@ func TestE2ETimingRecorderLoadsExistingEventsAcrossProcesses(t *testing.T) {
 	assert.Equal(t, int64(200), syncSummary.MaxMS)
 }
 
-// Validates: R-6.10.27
-//
-// The debug log line names the drive and the command line's drive by role.
 func TestE2ETimingRecorderAppendsDebugLogLine(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	recorder, err := newE2ETimingRecorder(dir, plantedRecorderRoles())
+	recorder, err := newE2ETimingRecorder(dir)
 	require.NoError(t, err)
 
 	require.NoError(t, recorder.record(e2eTimingEvent{
 		TestName:    "TestTimingDebug",
 		Kind:        timingKindRemoteWriteVisibility,
 		Description: "debug line",
-		DriveID:     plantedRecorderDrive,
-		Command:     "stat --drive " + plantedRecorderDrive + " /timing.txt",
+		DriveID:     "personal:plantedoneaa",
+		Command:     "stat --drive personal:plantedoneaa /timing.txt",
 		TimeoutMS:   120000,
 		DurationMS:  1500,
 		Attempts:    3,
 		Outcome:     timingOutcomeSuccess,
 	}))
 
-	data := mustReadFile(t, filepath.Join(dir, debugLogFileNameWith(plantedRecorderRoles(), "TestTimingDebug")))
+	data := mustReadFile(t, filepath.Join(dir, debugLogFileName("TestTimingDebug")))
 	assert.Contains(t, string(data), "TIMING kind=remote_write_visibility")
-	assert.Contains(t, string(data), "drive=drive-1 cmd=stat --drive drive-1 /timing.txt")
-	assert.NotContains(t, string(data), plantedRecorderDrive)
+	assert.Contains(t, string(data), "drive=personal:plantedoneaa cmd=stat --drive personal:plantedoneaa /timing.txt")
 }

@@ -61,7 +61,7 @@ func (c *Client) CopyItem(
 
 	resp, err := doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
 		name:   QuirkCopyDestinationTransient404,
-		policy: c.policies.copyDestination,
+		policy: c.policies.freshParent,
 		match:  isTransientCopyDestinationError,
 	}, func() (*http.Response, error) {
 		return c.do(ctx, http.MethodPost, apiPath, bodyBytes)

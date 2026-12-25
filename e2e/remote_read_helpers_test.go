@@ -69,7 +69,7 @@ func sharedRootListingAnswersWithin(
 }
 
 func sharedRootListingDescription(driveID string) string {
-	return "shared-root listing visibility for " + suiteDriveRoles.Role(driveID)
+	return "shared-root listing visibility for " + driveID
 }
 
 // remoteReadSucceeded accepts any read whose command succeeded.
@@ -114,8 +114,7 @@ func runRemoteReadAttemptWithRecovery(
 }
 
 // pollRemoteEventually runs a CLI read until ready accepts an attempt, and
-// fails the test with the last attempt's output, every configured drive in it
-// named by role, when timeout passes first.
+// fails the test with the last attempt's output when timeout passes first.
 func pollRemoteEventually(
 	t *testing.T,
 	cfgPath string,
@@ -132,7 +131,7 @@ func pollRemoteEventually(
 	stdout, stderr, isReady := pollRemoteUntil(t, cfgPath, env, driveID, timeout, eventKind, description, ready, args...)
 	if !isReady {
 		require.Failf(t, "pollRemoteEventually: timed out", "%s",
-			remotePollTimeoutMessage(suiteDriveRoles, timeout, description, args, stdout, stderr))
+			remotePollTimeoutMessage(timeout, description, args, stdout, stderr))
 	}
 
 	return stdout, stderr
@@ -204,6 +203,10 @@ func pollRemoteUntil(
 	}
 }
 
+// waitForRemoteReadContains waits until a read's output holds expected, as a
+// listing holds a name: the wait for a file written by a command that has
+// exited, refused in a test whose own sync process is running
+// (nameOnlyWaitRefusal).
 func waitForRemoteReadContains(
 	t *testing.T,
 	cfgPath string,
@@ -214,6 +217,8 @@ func waitForRemoteReadContains(
 	args ...string,
 ) (string, string) {
 	t.Helper()
+
+	require.NoError(t, nameOnlyWaitRefusal(t))
 
 	return pollRemoteEventually(
 		t,
@@ -447,7 +452,7 @@ func waitForRemoteDeleteDisappearance(
 // attempt's bytes. The wait compares only bytes it downloaded itself, never
 // `get`'s stdout. On timeout it prints what the last successful download held
 // (summarizeContent) and `get`'s last stderr, which says why the last
-// download failed, with every configured drive in it named by role.
+// download failed.
 func waitForRemoteFileContent(
 	t *testing.T,
 	cfgPath string,
@@ -488,7 +493,7 @@ func waitForRemoteFileContent(
 	if !isReady {
 		require.Failf(t, "waitForRemoteFileContent: timed out",
 			"after %v waiting for %q to hold %s\nlast download: %s\nlast get stderr: %s",
-			daemonPollTimeout, remotePath, summarizeContent([]byte(want)), lastDownload, printable(stderr))
+			daemonPollTimeout, remotePath, summarizeContent([]byte(want)), lastDownload, outputTail(stderr))
 	}
 }
 
@@ -531,6 +536,7 @@ func getRemoteFileForDrive(
 ) string {
 	t.Helper()
 
+	require.NoError(t, nameOnlyWaitRefusal(t))
 	resolvedDriveID := resolveDriveSelection(env, driveID)
 	waitForRemoteFixtureSeedVisible(t, cfgPath, env, resolvedDriveID, remotePath)
 

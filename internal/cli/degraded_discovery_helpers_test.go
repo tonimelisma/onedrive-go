@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
@@ -22,41 +23,16 @@ func TestDegradedDiscoveryHelpers(t *testing.T) {
 	assert.Contains(t, degradedAction(driveCatalogUnavailableReason), "again later")
 	assert.Contains(t, degradedAction(sharedDiscoveryUnavailableReason), "known")
 
-	merged := mergeDegradedNotices(
-		[]accountDegradedNotice{
-			degradedNotice(&accountView{
-				AccountCanonicalID: driveid.MustCanonicalID("business:b-example-com"), Email: "b@example.com", DriveType: "business",
-			}, driveCatalogUnavailableReason),
-			{Email: "", Reason: driveCatalogUnavailableReason},
-		},
-		[]accountDegradedNotice{
-			{
-				Account:     driveid.MustCanonicalID("personal:a-example-com"),
-				Email:       "a@example.com",
-				DisplayName: "Alice",
-				DriveType:   "personal",
-				Reason:      sharedDiscoveryUnavailableReason,
-				Action:      degradedAction(sharedDiscoveryUnavailableReason),
-			},
-			{
-				Account:     driveid.MustCanonicalID("business:b-example-com"),
-				Email:       "b@example.com",
-				DisplayName: "Bob",
-				DriveType:   "business",
-				Reason:      driveCatalogUnavailableReason,
-				Action:      degradedAction(driveCatalogUnavailableReason),
-			},
-		},
-	)
-
-	require.Len(t, merged, 2)
-	assert.Equal(t, "a@example.com", merged[0].Email)
-	assert.Equal(t, "b@example.com", merged[1].Email)
-	assert.Equal(t, "Bob", merged[1].DisplayName)
-	assert.Equal(t, "business", merged[1].DriveType)
+	alice := *testAccountView("personal:a-example-com")
+	alice.DisplayName = "Alice"
+	alice.add(accountFinding{Degraded: driveCatalogUnavailableReason})
+	alice.add(accountFinding{})
+	alice.add(accountFinding{Degraded: sharedDiscoveryUnavailableReason})
+	notices := accountViewDegradedNotices([]accountView{alice, *testAccountView("business:b-example-com")})
+	require.Len(t, notices, 2, "one notice per source that did not answer")
 
 	var out bytes.Buffer
-	err := printAccountDegradedText(&out, "Degraded accounts:", merged)
+	err := printAccountDegradedText(&out, "Degraded accounts:", notices)
 	require.NoError(t, err)
 	assert.Contains(t, out.String(), "Degraded accounts:")
 	assert.Contains(t, out.String(), "Alice (a@example.com)")
@@ -68,26 +44,37 @@ func TestDegradedDiscoveryHelpers(t *testing.T) {
 	assert.Empty(t, out.String())
 }
 
-// Validates: R-3.3.12
+// What a discovery learns changes the notices of its own account alone, also
+// when two accounts share an address, and a sign-in requirement already known
+// keeps its reason.
 //
-// A personal and a work or school account at one address are two accounts:
-// each keeps its notice.
-func TestMergeDegradedNotices_KeepsBothAccountsAtOneAddress(t *testing.T) {
+// Validates: R-3.3.2, R-3.3.12, R-3.5.2
+func TestAccountViewAdd_ChangesItsOwnAccountsNotices(t *testing.T) {
 	t.Parallel()
 
-	merged := mergeDegradedNotices(
-		[]accountDegradedNotice{degradedNotice(&accountView{
-			AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"), Email: "user@example.com", DriveType: driveid.DriveTypePersonal,
-		}, driveCatalogUnavailableReason)},
-		[]accountDegradedNotice{degradedNotice(&accountView{
-			AccountCanonicalID: driveid.MustCanonicalID("business:work-user-example-com"), Email: "user@example.com", DriveType: driveid.DriveTypeBusiness,
-		}, driveCatalogUnavailableReason)},
-		[]accountDegradedNotice{degradedNotice(&accountView{
-			AccountCanonicalID: driveid.MustCanonicalID("business:work-user-example-com"), Email: "user@example.com", DriveType: driveid.DriveTypeSharePoint,
-		}, driveCatalogUnavailableReason)},
-	)
+	stored := accountView{
+		AccountCanonicalID: driveid.MustCanonicalID("business:work-user-example-com"), Email: "user@example.com",
+		DriveType: driveid.DriveTypeBusiness, StateDBCount: 2, AuthHealth: requiredAuthHealth(authstate.ReasonSyncAuthRejected),
+	}
+	ready := accountView{
+		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"), Email: "user@example.com",
+		DriveType: driveid.DriveTypePersonal, AuthHealth: readyAuthHealth(),
+	}
+	views := []accountView{stored, ready}
 
-	require.Len(t, merged, 2)
-	assert.Equal(t, driveid.DriveTypeBusiness, merged[0].DriveType)
-	assert.Equal(t, driveid.DriveTypePersonal, merged[1].DriveType)
+	views[0].add(accountFinding{SignIn: authstate.ReasonMissingLogin})
+	views[1].add(accountFinding{Degraded: driveCatalogUnavailableReason})
+	required := accountViewAuthRequirements(views, everyAccount)
+	require.Len(t, required, 1)
+	assert.Equal(t, authstate.ReasonSyncAuthRejected, required[0].Reason)
+	assert.Equal(t, 2, required[0].StateDBs)
+	degraded := accountViewDegradedNotices(views)
+	require.Len(t, degraded, 1)
+	assert.Equal(t, driveid.DriveTypePersonal, degraded[0].DriveType)
+
+	views[1].add(accountFinding{SignIn: authstate.ReasonSavedLoginExpired})
+	required = accountViewAuthRequirements(views, everyAccount)
+	require.Len(t, required, 2)
+	assert.Equal(t, authstate.ReasonSavedLoginExpired, required[1].Reason)
+	assert.Zero(t, required[1].StateDBs, "it counts its own account's state databases")
 }

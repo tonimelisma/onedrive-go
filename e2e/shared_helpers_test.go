@@ -15,7 +15,7 @@ import (
 func accountEmailOfDrive(driveID string) (string, error) {
 	email := liveConfig.AccountEmail(driveID)
 	if email == "" {
-		return "", fmt.Errorf("the credential bundle's catalog has no address for the account of %s", suiteDriveRoles.Role(driveID))
+		return "", fmt.Errorf("the credential bundle's catalog has no address for the account of %s", driveID)
 	}
 
 	return email, nil

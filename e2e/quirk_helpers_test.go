@@ -9,12 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// recordQuirkEvent keeps event in the suite's quirk recorder.
-func recordQuirkEvent(t *testing.T, event *e2eQuirkEvent) {
-	t.Helper()
-	suiteQuirkRecorder.recordFor(t, event)
-}
-
 // recordCLIQuirkEvents keeps, in the suite's quirk recorder, the Graph
 // quirks a CLI run's --debug stderr logs.
 func recordCLIQuirkEvents(t *testing.T, args []string, stderr string, cmdErr error) {
@@ -64,12 +58,12 @@ func TestInstallSuiteQuirkRecorderForTestRestoresPreviousRecorder(t *testing.T) 
 		suiteQuirkRecorder = original
 	})
 
-	previous, err := newE2EQuirkRecorder(t.TempDir(), suiteDriveRoles)
+	previous, err := newE2EQuirkRecorder(t.TempDir())
 	require.NoError(t, err)
 	suiteQuirkRecorder = previous
 
 	t.Run("override", func(t *testing.T) {
-		current, err := newE2EQuirkRecorder(t.TempDir(), suiteDriveRoles)
+		current, err := newE2EQuirkRecorder(t.TempDir())
 		require.NoError(t, err)
 
 		installSuiteQuirkRecorderForTest(t, current)

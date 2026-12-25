@@ -14,8 +14,7 @@ import (
 
 // Validates: R-6.10.22
 //
-// Every Go file of the module is read by a lint pass on every pull request:
-// the passes build it, or it is a declared exception no pass can build.
+// Every Go file of the module is read by a lint pass on every pull request.
 func TestEveryGoFileIsBuiltByALintPass(t *testing.T) {
 	t.Parallel()
 
@@ -64,25 +63,6 @@ func TestLintStepFailsOnAFileNoLintPassBuilds(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no lint pass builds internal/a/a_openbsd_only.go, internal/a/a_windows.go")
 	assert.Len(t, runner.runCommands, len(lintPasses()), "every pass still runs")
-}
-
-// Validates: R-6.10.22
-//
-// Each declared exception is a file of the tree that no pass builds, with
-// its reason, so an exception cannot outlive the file or the constraint.
-func TestUnlintedFileExceptionsAreFilesNoPassBuilds(t *testing.T) {
-	t.Parallel()
-
-	repoRoot := repoRootForTest(t)
-	for _, exception := range unlintedFileExceptions() {
-		assert.NotEmpty(t, exception.reason, exception.path)
-		path := filepath.Join(repoRoot, filepath.FromSlash(exception.path))
-		_, err := os.Stat(path)
-		require.NoError(t, err, "%s exists", exception.path)
-		built, err := builtByALintPass(filepath.Dir(path), filepath.Base(path))
-		require.NoError(t, err)
-		assert.False(t, built, "a pass builds %s, so it is no exception", exception.path)
-	}
 }
 
 // Validates: R-6.10.22

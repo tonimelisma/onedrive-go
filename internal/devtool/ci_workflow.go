@@ -144,7 +144,7 @@ func stripYAMLComment(value string) string {
 // `tested` job's verdict, which counts as true: they gate the live jobs on
 // configured credentials and on a pull request from this repository rather
 // than a fork, and the slow jobs on a tree no earlier run passed
-// (script/ci-tested-tree), and assuming they hold only ever makes a window
+// (script/ci-tested-tree), and assuming they hold only ever makes a bound
 // longer. Anything else, parentheses, negation or another
 // function, fails loudly, so a new condition cannot silently drop a job.
 func (j ciWorkflowJob) runsOn(event string) (bool, error) {
@@ -275,7 +275,7 @@ func (j ciWorkflowJob) longestTimeout() (time.Duration, error) {
 // has one. The forms read are the ones the workflow uses: `concurrency:
 // <name>`, and a map of `group: <name>` with an optional `cancel-in-progress:
 // true|false`, the name plain. A group from an expression, a quoted name or
-// any other key fails loudly, because the stall window could not tell which
+// any other key fails loudly, because the nightly's bound could not tell which
 // jobs share the group.
 func (j ciWorkflowJob) concurrencyGroup() (string, bool, error) {
 	value, set, err := j.key(ciJobConcurrencyKey)

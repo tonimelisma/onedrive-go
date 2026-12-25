@@ -191,7 +191,6 @@ type verifyFlags struct {
 	e2eLogDir          string
 	summaryJSONPath    string
 	verifyLogDir       string
-	classifyLiveQuirks bool
 	dod                bool
 	dodStage           string
 	dodPR              int
@@ -199,7 +198,6 @@ type verifyFlags struct {
 	dodCommentManifest string
 	dodBranch          string
 	dodCITimeout       time.Duration
-	dodCIMaxReruns     int
 	unitTimeout        time.Duration
 	shortUnitTimeout   time.Duration
 	raceTimeout        time.Duration
@@ -254,7 +252,6 @@ func (f *verifyFlags) options(cmd *cobra.Command, repoRoot string, profile devto
 		E2ELogDir:          f.e2eLogDir,
 		SummaryJSONPath:    f.summaryJSONPath,
 		VerifyLogDir:       f.verifyLogDir,
-		ClassifyLiveQuirks: f.classifyLiveQuirks,
 		DOD:                f.dod,
 		DODStage:           devtool.DODStage(f.dodStage),
 		DODPR:              f.dodPR,
@@ -262,7 +259,6 @@ func (f *verifyFlags) options(cmd *cobra.Command, repoRoot string, profile devto
 		DODCommentManifest: f.dodCommentManifest,
 		DODBranch:          f.dodBranch,
 		DODCITimeout:       f.dodCITimeout,
-		DODCIMaxReruns:     f.dodCIMaxReruns,
 		FailedTestLog:      f.failedTestLog,
 		CheckFormat:        f.checkFormat,
 		SeedStart:          f.seedStart,
@@ -341,12 +337,6 @@ func (f *verifyFlags) registerProfileFlags(cmd *cobra.Command) {
 		"",
 		"run the go test steps as this user when verify runs as root on Linux (default: "+devtool.DefaultTestUser+", when that user exists)",
 	)
-	cmd.Flags().BoolVar(
-		&f.classifyLiveQuirks,
-		"classify-live-quirks",
-		false,
-		"rerun narrow known live-provider quirk failures once during verification",
-	)
 }
 
 // registerDODFlags registers the flags of the Definition of Done stages.
@@ -360,14 +350,8 @@ func (f *verifyFlags) registerDODFlags(cmd *cobra.Command) {
 	cmd.Flags().DurationVar(
 		&f.dodCITimeout,
 		"ci-timeout",
-		0,
-		"hard cap on one DoD CI wait; default one stall window (longest job timeout in ci.yml plus 10m) per allowed attempt",
-	)
-	cmd.Flags().IntVar(
-		&f.dodCIMaxReruns,
-		"ci-max-reruns",
-		devtool.DefaultDODCIMaxReruns,
-		"times one DoD CI wait reruns the canceled jobs of the commit it waits for; 0 turns reruns off",
+		devtool.DefaultDODCITimeout,
+		"longest one DoD CI wait may take",
 	)
 }
 

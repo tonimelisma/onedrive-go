@@ -23,7 +23,6 @@ import (
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
-	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
 // --- runOnceResultError ---
@@ -1052,67 +1051,6 @@ func TestRunSyncCommand_MultiDriveCountsTheDrivesThatLeftWork(t *testing.T) {
 	requireSyncLeftWork(t, err, "1 of 2 selected drives left files unsynced (see above)")
 	assert.Contains(t, out, "Up to date")
 	assert.Contains(t, out, "; 1 failed.")
-}
-
-// Validates: R-6.6.28
-//
-// The live e2e suite tells a pass that left only what its test account held
-// before the suite started from a pass that left work of its own, and it does
-// so by reading this command's output (testutil.StandingSyncConditions). This
-// pins the wording it reads: for a run over several drives of which one left
-// only items still not synced, settling the output gives exactly what the
-// command prints for the same run without them.
-func TestRunSyncCommand_StandingConditionOutputSettlesToTheRunWithoutIt(t *testing.T) {
-	cases := []struct {
-		name string
-		work syncengine.Report
-	}{
-		{name: "nothing to do", work: syncengine.Report{}},
-		{name: "work done", work: syncengine.Report{Downloads: 2, Succeeded: 2}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			without := tc.work
-			wantOut, err := runOneShotWithReports(t,
-				oneShotDrive{account: "clean-example-com", report: &syncengine.Report{}},
-				oneShotDrive{account: "standing-example-com", report: &without},
-			)
-			require.NoError(t, err)
-
-			with := tc.work
-			with.UnsyncedIssues = 1
-			out, err := runOneShotWithReports(t,
-				oneShotDrive{account: "clean-example-com", report: &syncengine.Report{}},
-				oneShotDrive{account: "standing-example-com", report: &with},
-			)
-			requireSyncLeftWork(t, err, "1 of 2 selected drives left files unsynced (see above)")
-
-			var standing testutil.StandingSyncConditions
-			standing.RecordBaseline(out)
-			require.Equal(t, 1, standing.Mounts())
-			require.Equal(t, 1, standing.Items())
-			require.Zero(t, standing.Unattributed())
-
-			settledOut, settledErr, settled := standing.Settle(out, commandFailureText(err, false)+"\n")
-			require.True(t, settled)
-			assert.Equal(t, withoutSyncingLines(wantOut), withoutSyncingLines(settledOut))
-			assert.Contains(t, settledOut, "Syncing ", "the lines that are not summaries stay")
-			assert.Empty(t, settledErr)
-		})
-	}
-}
-
-// withoutSyncingLines drops the "Syncing <dir> with <drive>..." lines, which
-// name the temporary sync directory of each run.
-func withoutSyncingLines(out string) string {
-	var kept strings.Builder
-	for line := range strings.SplitAfterSeq(out, "\n") {
-		if !strings.HasPrefix(line, "Syncing ") {
-			kept.WriteString(line)
-		}
-	}
-
-	return kept.String()
 }
 
 // Validates: R-6.6.28, R-6.6.31

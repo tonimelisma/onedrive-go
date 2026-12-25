@@ -76,7 +76,7 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 		GraphBaseURL: srv.URL,
 	}
 
-	result := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
+	targets, findings := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
 		Email:              "user@example.com",
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
@@ -84,12 +84,11 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
-	require.Len(t, result.Targets, 1)
-	assert.Equal(t, "shared:user-example-com:00000b!remote123:remote-folder-1", result.Targets[0].Selector)
-	assert.Equal(t, "alice@example.com", result.Targets[0].SharedByEmail)
-	assert.Equal(t, sharedOwnerIdentityStatusAvailable, result.Targets[0].OwnerIdentityStatus)
-	assert.Empty(t, result.AccountsRequiringAuth)
-	assert.Empty(t, result.AccountsDegraded)
+	require.Len(t, targets, 1)
+	assert.Equal(t, "shared:user-example-com:00000b!remote123:remote-folder-1", targets[0].Selector)
+	assert.Equal(t, "alice@example.com", targets[0].SharedByEmail)
+	assert.Equal(t, sharedOwnerIdentityStatusAvailable, targets[0].OwnerIdentityStatus)
+	assert.Equal(t, []accountFinding{{}}, findings)
 }
 
 // Validates: R-3.6.6, R-3.6.7, R-3.7
@@ -192,7 +191,7 @@ func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 	}
 
 	refuseSignIns(cc)
-	result := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
+	targets, findings := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
 		Email:              "user@example.com",
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
@@ -200,11 +199,8 @@ func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
-	assert.Empty(t, result.Targets)
-	require.Len(t, result.AccountsRequiringAuth, 1)
-	assert.Equal(t, "user@example.com", result.AccountsRequiringAuth[0].Email)
-	assert.Equal(t, authstate.ReasonSavedLoginExpired, result.AccountsRequiringAuth[0].Reason)
-	assert.Empty(t, result.AccountsDegraded)
+	assert.Empty(t, targets)
+	assert.Equal(t, []accountFinding{{SignIn: authstate.ReasonSavedLoginExpired}}, findings)
 }
 
 // Validates: R-3.6.5, R-3.6.7
@@ -219,7 +215,7 @@ func TestSharedDiscovery_NoTokenPathReturnsDegraded(t *testing.T) {
 		CfgPath:      filepath.Join(t.TempDir(), "config.toml"),
 	}
 
-	result := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
+	targets, findings := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
 		Email:              "user@example.com",
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
@@ -227,11 +223,8 @@ func TestSharedDiscovery_NoTokenPathReturnsDegraded(t *testing.T) {
 		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 	}})
 
-	assert.Empty(t, result.Targets)
-	assert.Empty(t, result.AccountsRequiringAuth)
-	require.Len(t, result.AccountsDegraded, 1)
-	assert.Equal(t, "user@example.com", result.AccountsDegraded[0].Email)
-	assert.Equal(t, sharedDiscoveryUnavailableReason, result.AccountsDegraded[0].Reason)
+	assert.Empty(t, targets)
+	assert.Equal(t, []accountFinding{{Degraded: sharedDiscoveryUnavailableReason}}, findings)
 }
 
 // Validates: R-3.6.2, R-3.6.6, R-3.6.7
@@ -273,7 +266,7 @@ func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 		GraphBaseURL: srv.URL,
 	}
 
-	result := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
+	targets, findings := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
 		Email:              "other@example.com",
 		DisplayName:        "Other Example",
 		DriveType:          driveid.DriveTypePersonal,
@@ -281,10 +274,9 @@ func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
-	require.Len(t, result.Targets, 1)
-	assert.Equal(t, "other@example.com", result.Targets[0].AccountEmail)
-	assert.Empty(t, result.AccountsRequiringAuth)
-	assert.Empty(t, result.AccountsDegraded)
+	require.Len(t, targets, 1)
+	assert.Equal(t, "other@example.com", targets[0].AccountEmail)
+	assert.Equal(t, []accountFinding{{}}, findings)
 }
 
 // Validates: R-3.6.7

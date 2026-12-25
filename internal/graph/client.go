@@ -85,8 +85,7 @@ type retryPolicies struct {
 	downloadMetadata     retry.Policy
 	createFolderReadback retry.Policy
 	simpleUploadMtime    retry.Policy
-	fileCreate           retry.Policy
-	copyDestination      retry.Policy
+	freshParent          retry.Policy
 }
 
 // urlValidators guard the server-supplied URLs the client will follow. They are

@@ -25,7 +25,7 @@ const (
 
 // nightlyReportJobEntry is the report job as its own run lists it: running.
 func nightlyReportJobEntry() map[string]any {
-	return map[string]any{"databaseId": nightlyTestReportJobID, "name": nightlyReportJob, "status": checkStatusInProgress, "conclusion": ""}
+	return map[string]any{"databaseId": nightlyTestReportJobID, "name": nightlyReportJob, "status": nightlyInProgress, "conclusion": ""}
 }
 
 // redNightlyRemote is a scheduled run, its report job still running, whose
@@ -158,7 +158,7 @@ func TestNightlyReportPostsCommitStatus(t *testing.T) {
 		description string
 	}{
 		{name: "green", remote: greenNightlyRemote, state: "success", description: "every nightly job passed"},
-		{name: "red", remote: redNightlyRemote, state: "failure", description: "1 of 7 nightly jobs failed"},
+		{name: "red", remote: redNightlyRemote, state: "failure", description: "1 of 6 nightly jobs failed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -183,13 +183,13 @@ func TestNightlyReportTreatsSkippedRequiredJobAsFailure(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, "")
-	remote.jobs = nightlyRunView(t, map[string]string{"integration": checkConclusionSkipped}, nightlyReportJobEntry())
+	remote.jobs = nightlyRunView(t, map[string]string{nightlyTestE2EJob: checkConclusionSkipped}, nightlyReportJobEntry())
 	runNightlyReport(t, remote, false)
 
 	require.Len(t, remote.statuses, 1)
 	assert.Equal(t, "failure", remote.statuses[0].state)
 	require.Len(t, remote.issues, 1)
-	assert.Contains(t, remote.issues[0].body, "`integration`: did not run")
+	assert.Contains(t, remote.issues[0].body, "`e2e`: did not run")
 }
 
 // Validates: R-6.10.24
@@ -247,7 +247,7 @@ func TestNightlyReportIssueTextHoldsOnlyJobsTestsAndTheRunURL(t *testing.T) {
 	remote.jobs = nightlyRunView(t, map[string]string{
 		nightlyTestE2EJob:            checkConclusionFailure,
 		"stress":                     "timed_out",
-		"integration":                checkConclusionSkipped,
+		nightlySeedsJob:              checkConclusionSkipped,
 		"verify-full (macos-latest)": checkConclusionFailure,
 		"verify":                     checkConclusionFailure,
 	}, nightlyReportJobEntry())
@@ -264,7 +264,7 @@ func TestNightlyReportIssueTextHoldsOnlyJobsTestsAndTheRunURL(t *testing.T) {
 
 	shape := strings.ReplaceAll(body, nightlyTestRunURL, "<run>")
 	shape = strings.ReplaceAll(shape, nightlyTestKey, "<test>")
-	for _, job := range []string{"verify-full (macos-latest)", "integration", "stress", "verify", nightlyTestE2EJob} {
+	for _, job := range []string{"verify-full (macos-latest)", nightlySeedsJob, "stress", "verify", nightlyTestE2EJob} {
 		shape = strings.ReplaceAll(shape, "`"+job+"`", "<job>")
 	}
 	assert.Equal(t, "The scheduled CI run failed: <run>\n\n"+
@@ -483,7 +483,7 @@ func TestNightlyReportWritesTheIssueForTheNewestScheduledRunOnly(t *testing.T) {
 			t.Parallel()
 
 			remote := tc.remote(t)
-			remote.runs = nightlyRunList(t, nightlyListedRun{id: tc.newest, status: checkStatusInProgress, age: time.Hour})
+			remote.runs = nightlyRunList(t, nightlyListedRun{id: tc.newest, status: nightlyInProgress, age: time.Hour})
 			issues := len(remote.issues)
 			dry := runNightlyReport(t, remote, true)
 			out := runNightlyReport(t, remote, false)
@@ -491,7 +491,7 @@ func TestNightlyReportWritesTheIssueForTheNewestScheduledRunOnly(t *testing.T) {
 			require.Len(t, remote.runListArgs, 2, "each report reads the run list once")
 			flags := ghFields(remote.runListArgs[1])
 			assert.Equal(t, map[string]string{
-				"--workflow": nightlyWorkflowFile, "--event": ciEventSchedule, "--branch": mainBranchName,
+				"--workflow": ciWorkflowFile, "--event": ciEventSchedule, "--branch": mainBranchName,
 				"--limit": nightlyRunListLimit, "--json": nightlyRunListFields,
 			}, flags)
 			require.Len(t, remote.statuses, 1, "every run posts its commit status")
@@ -523,7 +523,7 @@ func TestNightlyReportFindsTheNewestRunByItsCreation(t *testing.T) {
 	remote := redNightlyRemoteWithOpenIssue(t)
 	remote.runs = nightlyRunList(t,
 		nightlyListedRun{id: nightlyTestRunID - 1, status: checkStatusCompleted, conclusion: checkConclusionFailure, age: 2 * time.Hour},
-		nightlyListedRun{id: nightlyTestRunID, status: checkStatusInProgress, age: time.Hour},
+		nightlyListedRun{id: nightlyTestRunID, status: nightlyInProgress, age: time.Hour},
 	)
 	runNightlyReport(t, remote, false)
 
@@ -690,7 +690,7 @@ func TestNightlyReportNamesAJobThatDidNotRun(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, "")
-	remote.jobs = nightlyRunView(t, nil, nightlyQueuedJob(nightlyTestE2EJob), nightlyReportJobEntry())
+	remote.jobs = nightlyRunView(t, nil, nightlyQueuedE2EJob(), nightlyReportJobEntry())
 	runNightlyReport(t, remote, false)
 
 	require.Len(t, remote.statuses, 1)
@@ -702,10 +702,10 @@ func TestNightlyReportNamesAJobThatDidNotRun(t *testing.T) {
 
 	both := newClaimRemote(t, "")
 	both.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure},
-		nightlyQueuedJob(prCheckIntegration), nightlyReportJobEntry())
+		nightlyQueuedE2EJob(), nightlyReportJobEntry())
 	runNightlyReport(t, both, false)
 	require.Len(t, both.statuses, 1)
-	assert.Equal(t, "1 of 7 nightly jobs failed; did not run: integration", both.statuses[0].description)
+	assert.Equal(t, "1 of 6 nightly jobs failed; did not run: e2e", both.statuses[0].description)
 
 	const legs = 12
 	many := nightlyRunReport{}
@@ -841,10 +841,10 @@ func ciDispatchInput(workflow string, name string) []string {
 // Validates: R-6.10.24
 //
 // A push run and a scheduled run of one commit no longer queue behind or
-// cancel each other: the workflow's concurrency group is per event. Each
-// live job keeps one fixed group across events, because two live suites on
-// one account break each other.
-func TestCIWorkflowGroupsRunsPerEventAndLiveJobsPerAccount(t *testing.T) {
+// cancel each other: the workflow's concurrency group is per event. The
+// one live job keeps one fixed group across events, because two live suites
+// on one account break each other.
+func TestCIWorkflowGroupsRunsPerEventAndTheLiveJobPerAccount(t *testing.T) {
 	t.Parallel()
 
 	data, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
@@ -855,20 +855,19 @@ func TestCIWorkflowGroupsRunsPerEventAndLiveJobsPerAccount(t *testing.T) {
 		"  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
 		"a newer push to a pull request cancels its older run; no push, scheduled or manual run is canceled")
 
-	groups := map[string]string{}
+	live := []string{}
 	for _, job := range ciWorkflowJobs(workflow) {
-		if job.name != prCheckIntegration && job.name != prCheckE2E {
+		if !slices.Contains(job.lines, ciLiveEnvironment) {
 			continue
 		}
-		group, inGroup, groupErr := job.concurrencyGroup()
-		require.NoError(t, groupErr, "a live job's group is a plain name, the same on every event")
+		live = append(live, job.name)
+		_, inGroup, groupErr := job.concurrencyGroup()
+		require.NoError(t, groupErr, "the live job's group is a plain name, the same on every event")
 		require.True(t, inGroup, "live job %s has no concurrency group", job.name)
 		assert.Contains(t, job.blockEntries(ciJobConcurrencyKey), "cancel-in-progress: false",
 			"a running live suite is never canceled by the next one")
-		groups[job.name] = group
 	}
-	require.Len(t, groups, 2)
-	assert.NotEqual(t, groups[prCheckIntegration], groups[prCheckE2E], "each live job has its own account")
+	assert.Equal(t, []string{"e2e"}, live, "every live test runs on one account, so one job runs them all")
 }
 
 // Validates: R-6.10.24

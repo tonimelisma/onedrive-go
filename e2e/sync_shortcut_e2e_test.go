@@ -20,19 +20,19 @@ func TestE2E_ShortcutSmoke_DownloadOnlyProjectsChildMount(t *testing.T) {
 	syncDir := t.TempDir()
 	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
 
-	record, attempt := syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
-	assertOutputContains(t, attempt.Last().Stdout, "(download only)")
+	record, syncOut := syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
+	assert.Contains(t, syncOut, "(download only)")
 
 	childRoot := filepath.Join(syncDir, fixture.ShortcutName)
-	assertLocalPath(t, childRoot, localFolder)
-	assertLocalPath(t, filepath.Join(childRoot, filepath.FromSlash(fixture.SentinelPath)), localFile)
+	assert.DirExists(t, childRoot)
+	assert.FileExists(t, filepath.Join(childRoot, filepath.FromSlash(fixture.SentinelPath)))
 
 	status := readStatusAllDrives(t, cfgPath, env)
 	requireStatusDrive(t, status, record.MountID)
 
 	stdout, _ := runCLIWithoutDrive(t, cfgPath, env, "drive", "list", "--json")
 	var drives driveListE2EOutput
-	require.NoErrorf(t, json.Unmarshal([]byte(stdout), &drives), "drive list --json output should be valid JSON, got: %s", printable(stdout))
+	require.NoErrorf(t, json.Unmarshal([]byte(stdout), &drives), "drive list --json output should be valid JSON, got: %s", outputTail(stdout))
 	for i := range drives.Configured {
 		assert.False(t, strings.HasPrefix(drives.Configured[i].CanonicalID, "shared:"),
 			"automatic shortcut child mounts must not create explicit shared drive config")

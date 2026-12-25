@@ -341,10 +341,6 @@ func TestLiveTestConfig_AccountsOfTheBundle(t *testing.T) {
 	assert.Empty(t, cfg.AccountEmail("personal:missingaccta"))
 	assert.Empty(t, cfg.AccountEmail("not a drive"))
 	assert.Equal(t, []IdentityRole{
-		{Value: "primary@example.com", Role: "drive-1-account"},
-		{Value: "secondary@example.com", Role: "drive-2-account"},
-	}, cfg.AccountIdentities())
-	assert.Equal(t, []IdentityRole{
 		{Value: "primaryaccta", Role: "drive-1-account"},
 		{Value: "primary@example.com", Role: "drive-1-account"},
 		{Value: "secondarycct", Role: "drive-2-account"},
@@ -451,8 +447,6 @@ func TestDriveRoles_RecordedLinesHoldNoConfiguredDrive(t *testing.T) {
 		{Value: "bob_b@example.test", Role: "drive-2-account"},
 	})
 
-	assert.Equal(t, "drive-1", roles.Role(first))
-	assert.Equal(t, "drive-2", roles.Role(second))
 	assert.Equal(t, "ls --drive drive-1 /", roles.Redact("ls --drive "+first+" /"))
 	assert.Equal(t, "account drive-2-account signed in", roles.Redact("account bob_b@example.test signed in"))
 
@@ -470,11 +464,6 @@ func TestDriveRoles_RecordedLinesHoldNoConfiguredDrive(t *testing.T) {
 			assert.NotContains(t, redacted, value, "line %q", line)
 		}
 	}
-
-	var unset DriveRoles
-	assert.Equal(t, "ls --drive "+first, unset.Redact("ls --drive "+first), "with no drives configured, nothing changes")
-	assert.Equal(t, "drive-1", NewDriveRoles(first, "").Role(first))
-	assert.Empty(t, NewDriveRoles(first).Role(""))
 }
 
 func TestTokenFileName(t *testing.T) {

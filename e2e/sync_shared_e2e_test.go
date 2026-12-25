@@ -34,7 +34,7 @@ func configuredSyncDirForCanonicalID(
 		return expandHomePath(parsed.Configured[i].SyncDir, env)
 	}
 
-	require.Failf(t, "configured shared drive not found", "canonical_id=%s", suiteDriveRoles.Redact(canonicalID))
+	require.Failf(t, "configured shared drive not found", "canonical_id=%s", canonicalID)
 	return ""
 }
 
@@ -74,13 +74,13 @@ func TestE2E_SharedFolder_RemoteMutationSyncsToRecipient(t *testing.T) {
 
 	runCLIWithConfigForDrive(t, cfgPath, env, fixture.FolderItem.Selector, "put", contentFile, remotePath)
 
-	attempt := requireSyncEventuallyConvergesForDrive(t, cfgPath, env, fixture.FolderItem.Selector,
+	syncOut := requireSyncEventuallyConvergesForDrive(t, cfgPath, env, fixture.FolderItem.Selector,
 		remoteWritePropagationTimeout, "the remote put reaches the recipient's sync dir",
 		func(result syncAttemptResult) bool {
 			data, err := os.ReadFile(localPath) //nolint:gosec // a file inside the test's own sync dir
 			return result.Err == nil && err == nil && string(data) == expectedContent
 		}, "--download-only")
-	assertOutputContains(t, attempt.Last().Stdout, "(download only)")
+	assert.Contains(t, syncOut, "(download only)")
 }
 
 func TestE2E_SharedFolder_RecipientSyncTwice_Idempotent(t *testing.T) {
@@ -121,5 +121,5 @@ func TestE2E_SharedFolder_RecipientSyncTwice_Idempotent(t *testing.T) {
 		"sync",
 		"--download-only",
 	)
-	assertOutputContains(t, out, "(download only)")
+	assert.Contains(t, out, "(download only)")
 }

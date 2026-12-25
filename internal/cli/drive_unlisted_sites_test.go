@@ -516,14 +516,14 @@ func TestSharePointDiscovery_AStopIsNoGapAndEndsTheSiteLoop(t *testing.T) {
 			srv := newSiteListingGraph(t, tc.fake(stop))
 			_, cc := startSiteListing(t, srv.URL, CLIFlags{})
 
-			results, unlisted, authRequired, err := searchAccountSharePoint(
+			results, unlisted, signInReason, err := searchAccountSharePoint(
 				ctx, testAccountView(siteListingTestBusinessDrive), siteListingTestQuery,
 				cc.Logger, newAuthProofRecorder(cc.Logger), cc.runtime())
 
 			require.ErrorIs(t, err, context.Canceled)
 			assert.Empty(t, results)
 			assert.Empty(t, unlisted)
-			assert.Empty(t, authRequired)
+			assert.Empty(t, signInReason)
 		})
 	}
 }

@@ -161,8 +161,6 @@ func TestEngineFlow_SkippedFindings_GroupedWarningNamesTheWholeGroup(t *testing.
 // for details\")". The message now carries the breakdown and the next step.
 //
 // Validates: R-6.6.30
-//
-//stress:once a deterministic watch log summary
 func TestWatchConditionSummary_StatesBreakdownAndHintOnce(t *testing.T) {
 	t.Parallel()
 
@@ -192,8 +190,6 @@ func TestWatchConditionSummary_StatesBreakdownAndHintOnce(t *testing.T) {
 // same conditions stay write nothing.
 //
 // Validates: R-6.6.30
-//
-//stress:once a deterministic watch log summary
 func TestWatchConditionSummary_DebugLineOnlyWhenTheBreakdownChanges(t *testing.T) {
 	t.Parallel()
 
@@ -232,8 +228,6 @@ func TestWatchConditionSummary_DebugLineOnlyWhenTheBreakdownChanges(t *testing.T
 // large drive is watched. Without the tables of those items it reads as well.
 //
 // Validates: R-6.6.30
-//
-//stress:once a deterministic watch log summary
 func TestWatchConditionSummary_ReadsNoneOfTheDrivesItems(t *testing.T) {
 	t.Parallel()
 
@@ -263,8 +257,6 @@ func TestWatchConditionSummary_ReadsNoneOfTheDrivesItems(t *testing.T) {
 // recovery once at Info.
 //
 // Validates: R-6.6.30
-//
-//stress:once a deterministic watch log summary
 func TestWatchConditionSummary_AFailedReadIsLoggedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -404,8 +396,6 @@ func TestWatchRuntime_ObserverExit_ReturnedOnceWithCause(t *testing.T) {
 // the engine handles itself.
 //
 // Validates: R-6.6.30
-//
-//stress:once a deterministic watch log summary
 func TestWatchConditionSummary_WarnsOnlyForNewActionableKinds(t *testing.T) {
 	t.Parallel()
 

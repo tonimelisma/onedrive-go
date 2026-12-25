@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -14,64 +15,40 @@ import (
 // suggestions when unknown config keys are detected.
 const maxLevenshteinDistance = 3
 
-// newKnownGlobalKeys returns the set of valid flat top-level keys in the
-// config file. Returns a fresh map each call to avoid package-level mutable
-// state — config loading is infrequent so the allocation is negligible.
-func newKnownGlobalKeys() map[string]bool {
-	return map[string]bool{
-		// Transfer settings
-		"transfer_workers": true, "check_workers": true,
-		// Safety settings
-		"min_free_space": true,
-		// Sync settings
-		"poll_interval": true, "websocket": true, "dry_run": true,
-		// Logging settings
-		"log_level": true, "log_file": true, "log_format": true, "log_retention_days": true, "activity_log": true,
+// tomlFields is the keys a config struct reads and the type of value each
+// holds, a pointer's without the pointer: the fields' toml tags, those of
+// embedded structs included. The structs are the one list of config keys.
+func tomlFields(config reflect.Type) map[string]reflect.Type {
+	fields := make(map[string]reflect.Type)
+	for field := range config.Fields() {
+		if field.Anonymous {
+			maps.Copy(fields, tomlFields(field.Type))
+			continue
+		}
+		key, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+		if key == "-" {
+			continue
+		}
+
+		fields[key] = field.Type
+		if field.Type.Kind() == reflect.Pointer {
+			fields[key] = field.Type.Elem()
+		}
 	}
+
+	return fields
 }
 
-// newKnownGlobalKeysList returns the sorted slice form of known global keys
-// for Levenshtein matching. Sorted for deterministic suggestions when two
-// candidates have the same edit distance.
-func newKnownGlobalKeysList() []string {
-	return slices.Sorted(maps.Keys(newKnownGlobalKeys()))
+// globalKeys is the flat top-level keys of the config file, sorted, so two
+// keys equally close to a typo suggest the same one every time.
+func globalKeys() []string {
+	return slices.Sorted(maps.Keys(tomlFields(reflect.TypeFor[Config]())))
 }
 
-// driveKeyKind is the TOML value kind a drive-section key holds.
-type driveKeyKind int
-
-const (
-	driveKeyString driveKeyKind = iota + 1
-	driveKeyBool
-	driveKeyStringList
-)
-
-// newDriveKeyKinds is the drive-section schema: every key a drive section may
-// hold, with the kind of value it holds. Both the unknown-key check and the
-// config writers learn a key from it, and a schema test holds it to the
-// Drive struct. Returns a fresh map each call to avoid package-level mutable
-// state.
-func newDriveKeyKinds() map[string]driveKeyKind {
-	return map[string]driveKeyKind{
-		syncDirKey:          driveKeyString,
-		pausedKey:           driveKeyBool,
-		pausedUntilKey:      driveKeyString,
-		displayNameKey:      driveKeyString,
-		"ignored_dirs":      driveKeyStringList,
-		"included_dirs":     driveKeyStringList,
-		"ignored_paths":     driveKeyStringList,
-		"ignore_dotfiles":   driveKeyBool,
-		"ignore_junk_files": driveKeyBool,
-		"follow_symlinks":   driveKeyBool,
-		"cross_filesystems": driveKeyBool,
-	}
-}
-
-// newKnownDriveKeysList returns the sorted slice form of known drive keys
-// for Levenshtein matching. Sorted for deterministic suggestions when two
-// candidates have the same edit distance.
-func newKnownDriveKeysList() []string {
-	return slices.Sorted(maps.Keys(newDriveKeyKinds()))
+// driveKeyTypes is every key a drive section may hold, with the type of its
+// value.
+func driveKeyTypes() map[string]reflect.Type {
+	return tomlFields(reflect.TypeFor[Drive]())
 }
 
 // collectUnknownGlobalKeyErrors inspects TOML metadata for undecoded keys
@@ -80,25 +57,16 @@ func newKnownDriveKeysList() []string {
 // Used by both the strict path (checkUnknownKeys) and the lenient path
 // (LoadOrDefaultLenient, which collects these as warnings).
 func collectUnknownGlobalKeyErrors(md *toml.MetaData) []error {
-	undecoded := md.Undecoded()
-	if len(undecoded) == 0 {
-		return nil
-	}
-
 	var errs []error
 
-	for _, key := range undecoded {
-		keyStr := key.String()
-
+	for _, key := range md.Undecoded() {
 		// Skip drive sections — they contain ":" and are handled separately.
-		topKey := strings.SplitN(keyStr, ".", 2)[0]
+		topKey := key[0]
 		if strings.Contains(topKey, ":") {
 			continue
 		}
 
-		if err := buildGlobalKeyError(keyStr); err != nil {
-			errs = append(errs, err)
-		}
+		errs = append(errs, unknownGlobalKeyError(topKey))
 	}
 
 	return errs
@@ -110,23 +78,14 @@ func checkUnknownKeys(md *toml.MetaData) error {
 	return errors.Join(collectUnknownGlobalKeyErrors(md)...)
 }
 
-// buildGlobalKeyError creates a descriptive error for an unknown top-level key,
-// optionally suggesting the closest known key. Returns nil if the key is known.
-func buildGlobalKeyError(keyStr string) error {
-	// For nested keys like "parent.child", extract the top-level field name.
-	parts := strings.SplitN(keyStr, ".", 2)
-	fieldName := parts[0]
-
-	if newKnownGlobalKeys()[fieldName] {
-		return nil
+// unknownGlobalKeyError describes an unknown top-level key, suggesting the
+// closest known one when there is one.
+func unknownGlobalKeyError(key string) error {
+	if suggestion := closestMatch(key, globalKeys()); suggestion != "" {
+		return fmt.Errorf("unknown config key %q — did you mean %q?", key, suggestion)
 	}
 
-	suggestion := closestMatch(fieldName, newKnownGlobalKeysList())
-	if suggestion != "" {
-		return fmt.Errorf("unknown config key %q — did you mean %q?", fieldName, suggestion)
-	}
-
-	return fmt.Errorf("unknown config key %q", fieldName)
+	return fmt.Errorf("unknown config key %q", key)
 }
 
 // collectDriveUnknownKeyErrors returns individual errors for each unknown key
@@ -134,8 +93,8 @@ func buildGlobalKeyError(keyStr string) error {
 func collectDriveUnknownKeyErrors(driveMap map[string]any, canonicalID string) []error {
 	var errs []error
 
-	known := newDriveKeyKinds()
-	knownList := newKnownDriveKeysList()
+	known := driveKeyTypes()
+	knownList := slices.Sorted(maps.Keys(known))
 
 	for _, key := range slices.Sorted(maps.Keys(driveMap)) {
 		if _, isKnown := known[key]; isKnown {

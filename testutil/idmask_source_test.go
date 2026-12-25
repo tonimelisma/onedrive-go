@@ -296,33 +296,6 @@ func TestRouteMaskFollowsEveryProductRoute(t *testing.T) {
 	assert.Positive(t, identifierCount, "no route of internal/graph names an identifier")
 }
 
-// identifierKeys are the keys isIdentifierKey names one by one.
-func identifierKeys(t *testing.T) []string {
-	t.Helper()
-
-	file, err := parser.ParseFile(token.NewFileSet(), "idmask.go", nil, parser.SkipObjectResolution)
-	require.NoError(t, err)
-	var keys []string
-	ast.Inspect(productFunc(t, file, "isIdentifierKey"), func(node ast.Node) bool {
-		clause, ok := node.(*ast.CaseClause)
-		if !ok || len(clause.Body) != 1 {
-			return true
-		}
-		if returned, isReturn := clause.Body[0].(*ast.ReturnStmt); isReturn && len(returned.Results) == 1 {
-			if result, isIdent := returned.Results[0].(*ast.Ident); isIdent && result.Name == "true" {
-				for _, key := range clause.List {
-					keys = append(keys, stringLiteral(t, key))
-				}
-			}
-		}
-
-		return true
-	})
-	require.NotEmpty(t, keys, "isIdentifierKey names no key")
-
-	return keys
-}
-
 // productGoSources is the text of every non-test Go file under internal,
 // the sync tree's test-helper packages left out.
 func productGoSources(t *testing.T) string {
@@ -367,7 +340,7 @@ func TestIdentifierKeysFollowTheProductsKeys(t *testing.T) {
 
 	sources := productGoSources(t)
 	writers := map[string]int{}
-	for _, key := range identifierKeys(t) {
+	for _, key := range identifierKeys() {
 		quoted := regexp.QuoteMeta(key)
 		// Each pattern starts with a literal, which keeps a scan of the
 		// whole tree fast.

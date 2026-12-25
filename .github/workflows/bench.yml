@@ -70,6 +70,12 @@ jobs:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       AZURE_KEY_VAULT: ${{ vars.AZURE_KEY_VAULT }}
+    # Everything a step prints passes through testutil/redact, the log being
+    # public. Only the steps before the credentials are complete have a plain
+    # shell: the filter reads its values from them.
+    defaults:
+      run:
+        shell: bash scripts/ci-live-shell.sh {0}
     permissions:
       contents: read
       id-token: write # OIDC federation with Azure
@@ -84,14 +90,14 @@ jobs:
       # which only the checkout precedes, names each by
       # its vault secret. scripts/ci-mask-test-drives.sh reads them, masks
       # each value and every spelling of it the job or the benchmark can print,
-      # lists those spellings for the artifact redaction, and exports the
-      # values and each drive's vault secret and token file names through
-      # GITHUB_ENV, whose headers then show ***.
+      # and exports the values and each drive's vault secret and token file
+      # names through GITHUB_ENV, whose headers then show ***.
       - name: Mask the test drive and the account allowlist
         env:
           ONEDRIVE_TEST_DRIVE_FROM_VAULT: onedrive-test-drive-e2e
           ONEDRIVE_ALLOWED_TEST_ACCOUNTS_FROM_VAULT: onedrive-test-allowed-accounts
           ONEDRIVE_TEST_CATALOG_FROM_VAULT: onedrive-test-catalog
+        shell: bash
         run: ./scripts/ci-mask-test-drives.sh
 
       # Live jobs disable setup-go cache restore because toolchain tar extraction
@@ -102,13 +108,16 @@ jobs:
           cache: false
 
       # The benchmark writes its own config for every sample; it needs the
-      # inventory catalog and the drive's token.
+      # inventory catalog and the drive's token, and the log filter the names
+      # of the live fixtures.
       - name: Download credentials to .testdata/
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p .testdata
 
           bash scripts/ci-keyvault.sh download "onedrive-test-catalog" ".testdata/catalog.json"
+          bash scripts/ci-keyvault.sh download "onedrive-test-fixtures-env" ".testdata/fixtures.env"
 
           # Download the token of this job's drive, under the secret and file
           # names the masking script exported. This repository's logs are
@@ -124,6 +133,7 @@ jobs:
       # bundle made since is left alone. Delete this step and
       # testutil/carrysignins once the vault holds one.
       - name: Name the test accounts by their ID
+        shell: bash
         run: go run ./testutil/carrysignins
 
       # The inputs reach the script through env, never spliced into it.
@@ -149,15 +159,14 @@ jobs:
             --warmup "${BENCH_WARMUP}" \
             --result-json /tmp/bench-results/result.json
 
-      # Masking covers the log, not the artifacts: every spelling the masking
-      # script listed is replaced by *** in the results directory before it
-      # is uploaded. The bundle names the remote fixture by its benchmark
-      # paths, never the drive, but a failed sample's excerpt quotes the
-      # CLI's output.
-      - name: Redact the test drive and accounts in the benchmark result
+      # GitHub's masks cover the log, not the artifacts. The filter that every
+      # step prints through rewrites the files too: the bundle names the remote
+      # fixture by its benchmark paths, never the drive, but a failed sample's
+      # excerpt quotes the CLI's output.
+      - name: Redact the benchmark result
         id: redact
         if: always()
-        run: bash scripts/ci-redact.sh /tmp/bench-results
+        run: go run ./testutil/redact -dir /tmp/bench-results
 
       - name: Upload the benchmark result
         if: always() && steps.redact.outcome == 'success'

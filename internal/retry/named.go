@@ -13,8 +13,7 @@ const (
 	rootChildrenAttempts       = 3
 	downloadMetadataAttempts   = 6
 	simpleUploadMtimeAttempts  = 8
-	fileCreateAttempts         = 9
-	copyDestinationAttempts    = 6
+	freshParentAttempts        = 9
 	pathVisibilityAttempts     = 10
 	infiniteAttempts           = 0
 	standardMultiplier         = 2.0
@@ -27,10 +26,8 @@ const (
 	downloadMetadataMaxDelay   = 4 * time.Second
 	simpleUploadMtimeBaseDelay = 250 * time.Millisecond
 	simpleUploadMtimeMaxDelay  = 16 * time.Second
-	fileCreateBaseDelay        = 250 * time.Millisecond
-	fileCreateMaxDelay         = 8 * time.Second
-	copyDestinationBaseDelay   = 250 * time.Millisecond
-	copyDestinationMaxDelay    = 4 * time.Second
+	freshParentBaseDelay       = 250 * time.Millisecond
+	freshParentMaxDelay        = 8 * time.Second
 	pathVisibilityBaseDelay    = 250 * time.Millisecond
 	pathVisibilityMaxDelay     = 32 * time.Second
 	transportMaxDelay          = 60 * time.Second
@@ -81,9 +78,10 @@ func DriveDiscoveryPolicy() Policy {
 }
 
 // RootChildrenPolicy is the quick-retry policy for the documented transient
-// 404 misfire on GET /drives/{id}/items/root/children. It is intentionally
-// shorter than drive discovery because root listing is a hot path for both CLI
-// commands and sync observation.
+// 404 misfire on GET /drives/{id}/items/root/children. It is short because root
+// listing is a hot path for both CLI commands and sync observation, and because
+// PathVisibilityPolicy's wait lists the root again on each of its attempts, so
+// the two budgets multiply.
 func RootChildrenPolicy() Policy {
 	return Policy{
 		MaxAttempts: rootChildrenAttempts,
@@ -127,31 +125,17 @@ func SimpleUploadMtimePatchPolicy() Policy {
 	}
 }
 
-// FileCreatePolicy is the retry policy for transient item-not-found misfires
-// when the create of a new file (POST .../children with the name in the body)
-// targets a freshly created parent folder. Every new file goes through that
-// create, so the budget covers the whole convergence window live E2E has
-// shown after a fresh folder becomes path-visible (about 32 s scheduled),
-// while staying bounded for a real missing parent. A permission denial is a
-// 403 and is not retried.
-func FileCreatePolicy() Policy {
+// FreshParentPolicy is the retry of a write into a folder OneDrive reports as
+// missing just after the folder was made: the create of a new file and the
+// start of a server-side copy. Every new file goes through such a create, so
+// the budget covers the longest a new folder has taken in the live tests
+// (about 32 s scheduled), while staying bounded for a folder that is really
+// gone. A permission denial is a 403 and is not retried.
+func FreshParentPolicy() Policy {
 	return Policy{
-		MaxAttempts: fileCreateAttempts,
-		Base:        fileCreateBaseDelay,
-		Max:         fileCreateMaxDelay,
-		Multiplier:  standardMultiplier,
-		Jitter:      noJitter,
-	}
-}
-
-// CopyDestinationPolicy is the quick-retry policy for transient not-found
-// misfires when a server-side copy targets a freshly created destination that
-// is already visible by path but not yet accepted by Graph's copy verifier.
-func CopyDestinationPolicy() Policy {
-	return Policy{
-		MaxAttempts: copyDestinationAttempts,
-		Base:        copyDestinationBaseDelay,
-		Max:         copyDestinationMaxDelay,
+		MaxAttempts: freshParentAttempts,
+		Base:        freshParentBaseDelay,
+		Max:         freshParentMaxDelay,
 		Multiplier:  standardMultiplier,
 		Jitter:      noJitter,
 	}

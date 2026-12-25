@@ -196,25 +196,6 @@ func newE2EBucketSummary(bucket fullE2EBucketSpec) E2EBucketSummary {
 	}
 }
 
-func (c *verifySummaryCollector) recordClassifiedRerun(
-	incidentID string,
-	phase string,
-	trigger string,
-	rerunArgs []string,
-	duration time.Duration,
-	status string,
-) {
-	commandParts := append([]string{"go"}, rerunArgs...)
-	c.summary.ClassifiedReruns = append(c.summary.ClassifiedReruns, ClassifiedRerunSummary{
-		IncidentID:   incidentID,
-		Phase:        phase,
-		Trigger:      trigger,
-		RerunCommand: strings.Join(commandParts, " "),
-		DurationMS:   durationMS(duration),
-		Status:       status,
-	})
-}
-
 // finalize prints the run's summary and writes it as JSON. A quirk count it
 // cannot read fails the run and costs none of the rest.
 func (c *verifySummaryCollector) finalize(runErr error) error {
@@ -278,23 +259,6 @@ func (c *verifySummaryCollector) renderText() string {
 		builder.WriteString(renderStepLogLine(bucket.LogPath))
 	}
 	fmt.Fprintf(&builder, "quirk events: %d\n", c.summary.QuirkEventCount)
-
-	if len(c.summary.ClassifiedReruns) == 0 {
-		builder.WriteString("classified reruns: none\n")
-		return builder.String()
-	}
-
-	builder.WriteString("classified reruns:\n")
-	for _, rerun := range c.summary.ClassifiedReruns {
-		fmt.Fprintf(
-			&builder,
-			"- %s %s %s (%s)\n",
-			rerun.IncidentID,
-			rerun.Phase,
-			rerun.Status,
-			formatDurationMS(rerun.DurationMS),
-		)
-	}
 
 	return builder.String()
 }

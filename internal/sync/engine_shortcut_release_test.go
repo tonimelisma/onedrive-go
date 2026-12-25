@@ -951,8 +951,6 @@ func crashDuringRelease(t *testing.T, point string, occurrence int, lostWAL bool
 // folder can no longer be read, after one held only by the work that cannot
 // finish; a dry run, a held delete of a local file or a set-aside file still
 // stops it.
-//
-//stress:once a release rule of a removed folder's local tree
 func TestReleaseLocalTree_RunsOnlyWhenTheDrainLetsIt(t *testing.T) {
 	t.Parallel()
 

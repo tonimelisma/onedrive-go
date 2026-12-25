@@ -412,8 +412,6 @@ func containsLocalRow(rows []syncdomain.LocalStateRow, path string) bool {
 }
 
 // Validates: R-2.8.14
-//
-//stress:once a path recheck or a lookup structure, without goroutines
 func TestWatchRegistry_SubtreeLookupFollowsTheIndexAndUnlinksEmptyBranches(t *testing.T) {
 	t.Parallel()
 

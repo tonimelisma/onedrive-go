@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 )
 
 // ---------------------------------------------------------------------------
@@ -467,7 +469,7 @@ func TestE2E_SyncWatch_GracefulShutdown(t *testing.T) {
 	out, _ := runSyncPass(t, cfgPath, env, "--upload-only")
 
 	// Verify the one-shot sync uploaded only the new file (incremental).
-	assertOutputContains(t, out, "Uploaded ", "one-shot should name the uploaded file")
+	assert.Contains(t, out, "Uploaded ", "one-shot should name the uploaded file")
 
 	// The one-shot pass uploaded the new file; the size wait before the
 	// shutdown already holds the daemon's.
@@ -475,12 +477,6 @@ func TestE2E_SyncWatch_GracefulShutdown(t *testing.T) {
 }
 
 const (
-	// watchLocalDebounce is the quiet time a watch daemon waits after the
-	// last local change before it plans a pass for it: the engine's default
-	// debounce (defaultDebounce in internal/sync/engine_watch.go), which no
-	// e2e config changes. TestWatchLocalDebounceMatchesEngineDefault holds
-	// the copy equal to it.
-	watchLocalDebounce = 5 * time.Second
 	// pausedFileUploadAllowance is what a daemon that ignored the pause needs
 	// after the debounce to put the test's small file on OneDrive where stat
 	// sees it: the plan, the folder create, the file's create request and the
@@ -488,8 +484,8 @@ const (
 	pausedFileUploadAllowance = 10 * time.Second
 	// pausedUploadWindow is how long the test watches for an upload the pause
 	// must hold back: a daemon that went on syncing through the pause would
-	// have uploaded the file inside it.
-	pausedUploadWindow = watchLocalDebounce + pausedFileUploadAllowance
+	// have uploaded the file inside it. No e2e config changes the debounce.
+	pausedUploadWindow = syncengine.DefaultDebounce + pausedFileUploadAllowance
 	// pauseOutlastsWindowMargin covers what runs between the pause command
 	// and the window's start (the reload, the local write), the window's last
 	// stat with the second it sleeps afterwards, and the status command that
@@ -528,13 +524,13 @@ func requireNotUploadedDuringPause(
 		_, statStderr, statErr := runRemoteReadAttemptWithRecovery(t, cfgPath, env, driveID, pauseEnds, "stat", remotePath)
 		require.NotErrorIsf(t, statErr, errSharedRootListingLagging,
 			"the mount root's listing did not answer, so stat cannot say whether the file uploaded\nstderr: %s",
-			printable(statStderr))
+			outputTail(statStderr))
 		require.Truef(t, time.Now().Before(pauseEnds),
 			"a stat in the window answered after the pause could have ended, so it cannot say what the pause held back: lengthen pauseOutlastsWindowMargin")
 		require.Error(t, statErr, "the file reached OneDrive while the drive was paused")
 		require.Truef(t, cliReportsRemoteItemMissing(statStderr),
 			"stat failed for a reason other than a missing item, so it cannot say whether the file uploaded\nstderr: %s",
-			printable(statStderr))
+			outputTail(statStderr))
 		sleepForLiveTestPropagation(1 * time.Second)
 	}
 }

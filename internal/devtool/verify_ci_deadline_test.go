@@ -19,19 +19,14 @@ import (
 // the credential steps and the artifact uploads.
 const ciJobSetupAllowance = 10 * time.Minute
 
-// classifiedQuirkCount is the size of --classify-live-quirks' registry: the
-// auth preflight (LI-20260405-06), the fast download test (LI-20260405-04)
-// and the watch bucket's websocket restart test (LI-20260405-03).
-const classifiedQuirkCount = 3
-
 // Validates: R-6.10.26
 //
 // When a job's timeout-minutes ends a run before go test's own deadline does,
 // the log has no goroutine dump naming the hung test and devtool never writes
 // its summary. So every go test deadline a job's profile can start for an
 // event, in the worst case, plus the job's setup, must fit inside the job's
-// timeout for that event. The e2e job runs the fast tier on a pull request
-// and e2e-full, every classified rerun taken, on the schedule; its timeout is
+// timeout for that event. The e2e job runs the integration tests, then the
+// fast tier on a pull request and e2e-full on the schedule; its timeout is
 // one value for each.
 func TestCIJobTimeoutsCoverEveryGoTestDeadline(t *testing.T) {
 	t.Parallel()
@@ -39,42 +34,25 @@ func TestCIJobTimeoutsCoverEveryGoTestDeadline(t *testing.T) {
 	workflow, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
 	require.NoError(t, err)
 
+	integration := profileGoTestDeadlines(t, &fakeRunner{}, VerifyIntegration)
 	cases := []struct {
 		job       string
 		event     string
 		deadlines time.Duration
 	}{
-		{job: "verify-unit", event: ciEventPullRequest, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyQuick, false)},
-		{job: ciRaceJob, event: ciEventPush, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyRace, false)},
-		{job: "verify-full", event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyPublic, false)},
-		{job: "stress", event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyStress, false)},
-		{job: nightlySeedsJob, event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifySeeds, false)},
-		{job: "integration", event: ciEventPullRequest, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyIntegration, false)},
-		{job: "e2e", event: ciEventPullRequest, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyE2E, false)},
-		{job: "e2e", event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, worstCaseE2EFullRunner(t), VerifyE2EFull, true)},
+		{job: "verify-unit", event: ciEventPullRequest, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyQuick)},
+		{job: ciRaceJob, event: ciEventPush, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyRace)},
+		{job: "verify-full", event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyPublic)},
+		{job: "stress", event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyStress)},
+		{job: nightlySeedsJob, event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifySeeds)},
+		{job: "e2e", event: ciEventPullRequest, deadlines: integration + profileGoTestDeadlines(t, &fakeRunner{}, VerifyE2E)},
+		{job: "e2e", event: ciEventSchedule, deadlines: integration + profileGoTestDeadlines(t, &fakeRunner{}, VerifyE2EFull)},
 	}
 	for _, tc := range cases {
 		timeout := ciJobTimeout(t, string(workflow), tc.job, tc.event)
 		assert.LessOrEqualf(t, tc.deadlines+ciJobSetupAllowance, timeout,
 			"job %s on %s: go test deadlines %s plus %s of setup exceed its timeout-minutes %s",
 			tc.job, tc.event, tc.deadlines, ciJobSetupAllowance, timeout)
-	}
-}
-
-// Validates: R-6.10.16, R-6.10.26
-//
-// The live jobs' pull request timeouts are what their profiles need and no
-// more: they set the pull request's stall window, which a looser number
-// would stretch for every wait.
-func TestCILiveJobsPullRequestTimeoutsAreTheirNeed(t *testing.T) {
-	t.Parallel()
-
-	workflow, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
-	require.NoError(t, err)
-
-	for job, profile := range map[string]VerifyProfile{"e2e": VerifyE2E, "integration": VerifyIntegration} {
-		need := profileGoTestDeadlines(t, &fakeRunner{}, profile, false) + ciJobSetupAllowance
-		assert.Equal(t, need.Round(time.Minute), ciJobTimeout(t, string(workflow), job, ciEventPullRequest), "job %s", job)
 	}
 }
 
@@ -108,42 +86,11 @@ func TestCILintJobTimeoutCoversTheLintersDeadline(t *testing.T) {
 	}
 }
 
-// worstCaseE2EFullRunner fails each step that has a classified rerun with the
-// failure that triggers it, so the e2e-full run over the fake e2e tree starts
-// every rerun it can.
-func worstCaseE2EFullRunner(t *testing.T) *fakeRunner {
-	t.Helper()
-
-	authKey := goCommandKey(authE2EPreflightArgs())
-	fastKey := goCommandKey(fastE2EJSONArgs())
-	watchKey := goCommandKey(fullE2EBucketJSONCommandArgs(fakeFullE2EBucket(t, fullE2ESerialWatchSharedBucketName)))
-
-	return &fakeRunner{
-		runErrSequenceByKey: map[string][]error{
-			authKey:  {assert.AnError},
-			fastKey:  {assert.AnError},
-			watchKey: {assert.AnError},
-		},
-		runStdoutFunc: func(args []string) string {
-			switch goCommandKey(args) {
-			case authKey:
-				return rawFailLines(authPreflightTestName)
-			case fastKey:
-				return jsonFailLines(fastDownloadTestName)
-			case watchKey:
-				return jsonFailLines(websocketRestartTestName)
-			default:
-				return passingGoTestOutput(args)
-			}
-		},
-	}
-}
-
 // profileGoTestDeadlines runs one profile against the fake runner and sums the
 // -timeout of every go test it started. A go test that runs tests without an
 // explicit deadline fails the test: its deadline would be go test's default,
 // which nothing here accounts for.
-func profileGoTestDeadlines(t *testing.T, runner *fakeRunner, profile VerifyProfile, classify bool) time.Duration {
+func profileGoTestDeadlines(t *testing.T, runner *fakeRunner, profile VerifyProfile) time.Duration {
 	t.Helper()
 
 	repoRoot := newFakeE2ERepo(t)
@@ -161,21 +108,13 @@ func profileGoTestDeadlines(t *testing.T, runner *fakeRunner, profile VerifyProf
 		// The CI runners have at least the reference core count, so every
 		// deadline that scales with the cores is derived for it, whatever
 		// host runs this test.
-		Cores:              unitTestReferenceCores,
-		E2ELogDir:          filepath.Join(t.TempDir(), "e2e-logs"),
-		SummaryJSONPath:    summaryPath,
-		ClassifyLiveQuirks: classify,
-		Stdout:             &bytes.Buffer{},
-		Stderr:             &bytes.Buffer{},
+		Cores:           unitTestReferenceCores,
+		E2ELogDir:       filepath.Join(t.TempDir(), "e2e-logs"),
+		SummaryJSONPath: summaryPath,
+		Stdout:          &bytes.Buffer{},
+		Stderr:          &bytes.Buffer{},
 	})
 	require.NoError(t, err, "profile %s", profile)
-
-	if classify {
-		var summary VerifySummary
-		readVerifySummaryFile(t, summaryPath, &summary)
-		require.Len(t, summary.ClassifiedReruns, classifiedQuirkCount,
-			"the worst case takes every classified rerun")
-	}
 
 	commands := append(append([]recordedCommand{}, runner.runCommands...), runner.combinedCommands...)
 	var total time.Duration
@@ -212,7 +151,7 @@ func goTestDeadline(t *testing.T, args []string) time.Duration {
 }
 
 // ciJobTimeout reads one job's timeout-minutes for an event through the
-// reader the DoD stall window uses.
+// reader the nightly's bound uses.
 func ciJobTimeout(t *testing.T, workflow string, job string, event string) time.Duration {
 	t.Helper()
 

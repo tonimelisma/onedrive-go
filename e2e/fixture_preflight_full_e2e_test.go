@@ -17,13 +17,12 @@ func TestE2E_FixturePreflight_Full(t *testing.T) {
 	}
 
 	for _, fixture := range fixtures {
-		assertSameIdentity(t, "fixture.FolderItem.AccountEmail", fixture.RecipientEmail, fixture.FolderItem.AccountEmail)
+		assert.Equal(t, fixture.RecipientEmail, fixture.FolderItem.AccountEmail, "fixture.FolderItem.AccountEmail")
 		assert.Equal(t, "folder", fixture.FolderItem.Type)
 		assert.NotEmpty(t, fixture.RecipientDriveID)
 	}
 	if liveConfig.Fixtures.StandaloneSharedFolderName != "" && fixtures[0].FolderItem.Name != "" {
-		assertSameIdentity(t, "the standalone shared folder's name",
-			liveConfig.Fixtures.StandaloneSharedFolderName, fixtures[0].FolderItem.Name)
+		assert.Equal(t, liveConfig.Fixtures.StandaloneSharedFolderName, fixtures[0].FolderItem.Name, "the standalone shared folder's name")
 	}
 
 	resolveShortcutTarget(t, shortcutFixtureWritable)
