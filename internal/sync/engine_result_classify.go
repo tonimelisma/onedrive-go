@@ -29,8 +29,7 @@ const (
 func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 	if r.Success {
 		return withRuntimeSummary(&syncdomain.ResultDecision{
-			Class:     resultSuccess,
-			TrialHint: syncdomain.TrialHintRelease,
+			Class: resultSuccess,
 		})
 	}
 
@@ -42,8 +41,7 @@ func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 	// the stop does not set, and the record it failed to write is lost.
 	if r.RunEnded && isCancellationEcho(r.Err) && !errors.Is(r.Err, syncdomain.ErrStoreAccessTimedOut) {
 		return withRuntimeSummary(&syncdomain.ResultDecision{
-			Class:     resultShutdown,
-			TrialHint: syncdomain.TrialHintShutdown,
+			Class: resultShutdown,
 		})
 	}
 
@@ -64,7 +62,6 @@ func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 			return withRuntimeSummary(&syncdomain.ResultDecision{
 				Class:         resultRequeue,
 				Persistence:   syncdomain.PersistRetryWork,
-				TrialHint:     syncdomain.TrialHintReclassify,
 				ConditionType: conditionType,
 			})
 		}
@@ -80,7 +77,6 @@ func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 		return withRuntimeSummary(&syncdomain.ResultDecision{
 			Class:         resultSkip,
 			Persistence:   syncdomain.PersistRetryWork,
-			TrialHint:     syncdomain.TrialHintReclassify,
 			ConditionType: syncdomain.IssueCaseCollision,
 		})
 	}
@@ -94,7 +90,6 @@ func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 		return withRuntimeSummary(&syncdomain.ResultDecision{
 			Class:       resultRequeue,
 			Persistence: syncdomain.PersistRetryWork,
-			TrialHint:   syncdomain.TrialHintReclassify,
 		})
 	}
 
@@ -108,7 +103,6 @@ func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 		return withRuntimeSummary(&syncdomain.ResultDecision{
 			Class:       resultSuperseded,
 			Persistence: syncdomain.PersistNone,
-			TrialHint:   syncdomain.TrialHintReclassify,
 		})
 	}
 
@@ -137,7 +131,6 @@ func classifyHTTPResult(r *syncexec.Completion) (syncdomain.ResultDecision, bool
 		return withRuntimeSummary(&syncdomain.ResultDecision{
 			Class:         resultFatal,
 			Persistence:   syncdomain.PersistNone,
-			TrialHint:     syncdomain.TrialHintFatal,
 			ConditionType: conditionType,
 		}), true
 	case syncdomain.ServerAnswerThrottled, syncdomain.ServerAnswerQuota:
@@ -147,7 +140,6 @@ func classifyHTTPResult(r *syncexec.Completion) (syncdomain.ResultDecision, bool
 			ScopeEvidence:     scopeEvidence,
 			Persistence:       syncdomain.PersistRetryWork,
 			RunScopeDetection: true,
-			TrialHint:         syncdomain.TrialHintExtendOnMatchingScope,
 			ConditionType:     conditionType,
 		}), true
 	case syncdomain.ServerAnswerServiceOutage,
@@ -167,7 +159,6 @@ func classifyHTTPResult(r *syncexec.Completion) (syncdomain.ResultDecision, bool
 		return withRuntimeSummary(&syncdomain.ResultDecision{
 			Class:         resultSkip,
 			Persistence:   syncdomain.PersistRetryWork,
-			TrialHint:     syncdomain.TrialHintReclassify,
 			ConditionType: conditionType,
 		}), true
 	}
@@ -184,7 +175,6 @@ func retryWithScopeEvidence(scopeEvidence syncdomain.ScopeKey, conditionType syn
 		ScopeEvidence:     scopeEvidence,
 		Persistence:       syncdomain.PersistRetryWork,
 		RunScopeDetection: true,
-		TrialHint:         syncdomain.TrialHintExtendOnMatchingScope,
 		ConditionType:     conditionType,
 	})
 }
@@ -202,7 +192,6 @@ func classifyLocalResult(r *syncexec.Completion) syncdomain.ResultDecision {
 			ScopeKey:      syncdomain.SKDiskLocal(),
 			ScopeEvidence: syncdomain.SKDiskLocal(),
 			Persistence:   syncdomain.PersistRetryWork,
-			TrialHint:     syncdomain.TrialHintExtendOnMatchingScope,
 			ConditionType: conditionType,
 		})
 	case driveops.LocalErrorBusy:
@@ -215,14 +204,12 @@ func classifyLocalResult(r *syncexec.Completion) syncdomain.ResultDecision {
 			return withRuntimeSummary(&syncdomain.ResultDecision{
 				Class:         resultSkip,
 				Persistence:   syncdomain.PersistRetryWork,
-				TrialHint:     syncdomain.TrialHintReclassify,
 				ConditionType: conditionType,
 			})
 		}
 		return withRuntimeSummary(&syncdomain.ResultDecision{
 			Class:         resultRequeue,
 			Persistence:   syncdomain.PersistRetryWork,
-			TrialHint:     syncdomain.TrialHintReclassify,
 			ConditionType: conditionType,
 		})
 	case driveops.LocalErrorOther,
@@ -238,7 +225,6 @@ func classifyLocalResult(r *syncexec.Completion) syncdomain.ResultDecision {
 	return withRuntimeSummary(&syncdomain.ResultDecision{
 		Class:         resultSkip,
 		Persistence:   syncdomain.PersistRetryWork,
-		TrialHint:     syncdomain.TrialHintReclassify,
 		ConditionType: conditionType,
 	})
 }

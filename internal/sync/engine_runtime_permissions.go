@@ -34,18 +34,13 @@ func shouldHandleLocalPermission(r *syncexec.Completion) bool {
 
 // maybeHandlePermissionFailure hands a failure to the permission probes when
 // its error is a permission answer, and reports whether their evidence decided
-// it. A superseded completion never is one, whatever its error chain also
-// holds: the stale verdict decides (classifyResult), and the replan replaces
-// the work.
+// it.
 func (flow *engineFlow) maybeHandlePermissionFailure(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
 	r *syncexec.Completion,
 	bl syncdomain.SyncedState,
 ) (bool, error) {
-	if decision.Class == errclass.ClassSuperseded {
-		return false, nil
-	}
 	evidence, err := flow.permissionEvidenceForCompletion(ctx, r, bl)
 	if err != nil || evidence.Kind == permissionEvidenceNone {
 		return false, err
@@ -83,34 +78,6 @@ func (flow *engineFlow) applyPermissionFailureEvidence(
 	return nil
 }
 
-// applyTrialPermissionReclassification hands a scope trial's failure to the
-// permission probes when its error is a permission answer, and returns the
-// retry_work row the store wrote when the probes' evidence decided it;
-// persisted is false, with no row, when it did not.
-func (flow *engineFlow) applyTrialPermissionReclassification(
-	ctx context.Context,
-	r *syncexec.Completion,
-	bl syncdomain.SyncedState,
-) (row *syncstore.RetryWorkRow, persisted bool, err error) {
-	evidence, err := flow.permissionEvidenceForCompletion(ctx, r, bl)
-	if err != nil || evidence.Kind == permissionEvidenceNone {
-		return nil, false, err
-	}
-
-	work := retryWorkOf(r.StepWork)
-	if clearErr := flow.clearBlockedRetryWorkForScope(ctx, work, r.Trial); clearErr != nil {
-		return nil, false, clearErr
-	}
-
-	row, err = flow.applyTrialPermissionEvidence(ctx, work, r.Trial, evidence, r.ErrMsg)
-	if err != nil {
-		return nil, false, err
-	}
-	flow.armHeldTimers()
-
-	return row, true, nil
-}
-
 // permissionEvidenceForCompletion asks the permission probes about a failure
 // whose error is a permission answer. A stopping run probes nothing
 // (isStoppingRun): it asks OneDrive and the disk nothing new, records the
@@ -142,29 +109,6 @@ func (flow *engineFlow) permissionEvidenceForCompletion(
 	default:
 		return permissionEvidence{}, nil
 	}
-}
-
-func (flow *engineFlow) applyTrialPermissionEvidence(
-	ctx context.Context,
-	work syncstore.RetryWork,
-	trialScopeKey syncdomain.ScopeKey,
-	evidence permissionEvidence,
-	errMsg string,
-) (*syncstore.RetryWorkRow, error) {
-	if evidence.Kind != permissionEvidenceKnownActiveBoundary {
-		return flow.recordPermissionDenied(ctx, work, evidence, errMsg)
-	}
-
-	scopeKey := syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
-	if scopeKey.IsZero() {
-		scopeKey = trialScopeKey
-	}
-	row, err := flow.recordPermissionBlockedRetry(ctx, work, scopeKey, nil)
-	if err != nil {
-		return nil, fmt.Errorf("record permission retry_work for %s: %w", work.Path, err)
-	}
-
-	return row, nil
 }
 
 // recordPermissionDenied records work a permission probe found denied: the

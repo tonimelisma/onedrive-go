@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -201,14 +202,9 @@ func TestPermissionFailure_TheTrialSaysTheSameAsAnOrdinaryFailure(t *testing.T) 
 
 		if trial {
 			completion.Trial = syncdomain.SKService()
-			_, persisted, err := flow.applyTrialPermissionReclassification(t.Context(), completion, nil)
-			require.NoError(t, err)
-			require.True(t, persisted)
-		} else {
-			handled, err := flow.maybeHandlePermissionFailure(t.Context(), &syncdomain.ResultDecision{}, endedForTest(flow, completion), nil)
-			require.NoError(t, err)
-			require.True(t, handled)
 		}
+		_, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{Class: errclass.ClassActionable}, endedForTest(flow, completion), nil)
+		require.NoError(t, err)
 
 		assert.Contains(t, logs.String(), "Not syncing a.txt: open a.txt: permission denied", "trial: %t", trial)
 	}

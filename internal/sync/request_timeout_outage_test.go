@@ -273,7 +273,6 @@ func TestClassifyResult_EveryTimedOutRequestIsOutageEvidenceLikeA504(t *testing.
 			assert.Equal(t, syncdomain.IssueRequestTimeout, got.ConditionType, "the file's issue names the timeout")
 			assert.Equal(t, gatewayTimeout.ScopeEvidence, got.ScopeEvidence, "the scope a 504 is evidence of")
 			assert.Equal(t, gatewayTimeout.RunScopeDetection, got.RunScopeDetection)
-			assert.Equal(t, gatewayTimeout.TrialHint, got.TrialHint, "a trial that times out is the scope's evidence")
 			assert.Equal(t, syncsched.ServiceWindowThreshold, completionsToBlockTheService(t, err), "the window a 504 crosses")
 		})
 	}
@@ -413,7 +412,7 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 		ErrMsg:   timedOut.Error(),
 	})
 	decision := classifyResult(completion)
-	_, err := flow.applyTrialCompletionDecision(t.Context(), syncdomain.SKService(), &decision, completion, nil)
+	_, err := flow.applyCompletion(t.Context(), &decision, completion, nil)
 	require.NoError(t, err)
 
 	scope, active := rt.sched.Scope(syncdomain.SKService())
@@ -461,7 +460,7 @@ func TestEngineFlow_OnlyTheServicesSilenceIsOutageEvidence(t *testing.T) {
 		completion.Path = fmt.Sprintf("dir-%d", i)
 		completion.Step = syncexec.RemoteFolderForTest(syncfixture.ItemAt(completion.Path))
 		decision := classifyResult(completion)
-		err := flow.applyNormalCompletionDecision(t.Context(), &decision, endedForTest(flow, completion), nil)
+		_, err := flow.applyCompletion(t.Context(), &decision, endedForTest(flow, completion), nil)
 		require.NoError(t, err)
 	}
 
@@ -577,7 +576,7 @@ func TestWorkerPool_ACommitThatOutlastsItsBoundIsAStoreFailure(t *testing.T) {
 		work.Path = fmt.Sprintf("folder-%d", i)
 		completion.StepWork = &work
 		perFile := classifyResult(&completion)
-		err := flow.applyNormalCompletionDecision(t.Context(), &perFile, endedForTest(flow, &completion), nil)
+		_, err := flow.applyCompletion(t.Context(), &perFile, endedForTest(flow, &completion), nil)
 		require.NoError(t, err)
 	}
 	assert.False(t, rt.sched.HasScope(syncdomain.SKService()), "a store that stopped answering is no outage of OneDrive")
@@ -644,7 +643,7 @@ func TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure(t *testing.T) 
 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
-	err := flow.applyNormalCompletionDecision(t.Context(), &decision, endedForTest(flow, &completion), nil)
+	_, err := flow.applyCompletion(t.Context(), &decision, endedForTest(flow, &completion), nil)
 	require.NoError(t, err)
 	assert.Zero(t, servicePathsInWindow(flow), "a store that stopped answering is no outage of OneDrive")
 }

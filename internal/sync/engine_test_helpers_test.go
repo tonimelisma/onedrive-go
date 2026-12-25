@@ -311,7 +311,7 @@ func activateScopeForTest(t *testing.T, flow *engineFlow, work syncstore.RetryWo
 
 	activation, err := flow.prepareBlockActivation(sr)
 	require.NoError(t, err)
-	_, err = flow.recordActivatingBlockedRetryWork(t.Context(), work, activation)
+	_, err = flow.retryWork.recordBlocked(t.Context(), flow.deps.store, work, sr.ScopeKey, activation.row)
 	require.NoError(t, err)
 	require.NoError(t, flow.applyBlockActivation(t.Context(), activation))
 }

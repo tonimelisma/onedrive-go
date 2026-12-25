@@ -31,12 +31,11 @@ func TestEngineFlow_ProcessNormalDecision_InvalidTerminatesAndRecordsRetryWork(t
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	_, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassInvalid,
 		ConditionKey:  syncdomain.ConditionInvalidFilename,
 		Persistence:   syncdomain.PersistRetryWork,
 		ConditionType: syncdomain.IssueInvalidFilename,
-		TrialHint:     syncdomain.TrialHintReclassify,
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("invalid.txt")), Path: "invalid.txt"},
 		ErrMsg:   "invalid filename",
@@ -60,9 +59,8 @@ func TestEngineFlow_ProcessNormalDecision_ShutdownReturnsWithoutPersistence(t *t
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
-		Class:     errclass.ClassShutdown,
-		TrialHint: syncdomain.TrialHintShutdown,
+	_, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
+		Class: errclass.ClassShutdown,
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("shutdown.txt")), Path: "shutdown.txt"},
 	}), nil)
@@ -79,10 +77,9 @@ func TestEngineFlow_ProcessNormalDecision_FatalTerminatesWithFatalResultError(t 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	_, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
 		Class:        errclass.ClassFatal,
 		ConditionKey: syncdomain.ConditionAuthenticationRequired,
-		TrialHint:    syncdomain.TrialHintFatal,
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("auth.txt")), Path: "auth.txt"},
 	}), nil)
@@ -102,13 +99,12 @@ func TestEngineFlow_ProcessNormalDecision_RetryableTransientScopeEvidenceStaysUn
 	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
-	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	_, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
 		Class:             errclass.ClassRetryableTransient,
 		ConditionKey:      syncdomain.ConditionServiceOutage,
 		ScopeEvidence:     syncdomain.SKService(),
 		Persistence:       syncdomain.PersistRetryWork,
 		RunScopeDetection: true,
-		TrialHint:         syncdomain.TrialHintExtendOnMatchingScope,
 		ConditionType:     syncdomain.IssueServiceOutage,
 	}, endedForTest(flow, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork:   &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("retry.txt")), Path: "retry.txt"},
@@ -149,7 +145,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceRetryAfterBlocksTheTriggeringWo
 	decision := classifyResult(completion)
 	require.Equal(t, errclass.ClassRetryableTransient, decision.Class)
 
-	err := flow.applyNormalCompletionDecision(t.Context(), &decision, endedForTest(flow, completion), nil)
+	_, err := flow.applyCompletion(t.Context(), &decision, endedForTest(flow, completion), nil)
 
 	require.NoError(t, err)
 	assert.True(t, rt.sched.HasScope(syncdomain.SKService()))
@@ -176,12 +172,11 @@ func TestEngineFlow_ProcessNormalDecision_BlockedRowFollowsTheActivatedScope(t *
 	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
-	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	_, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassScopeBlockingTransient,
 		ScopeKey:      syncdomain.SKDiskLocal(),
 		ScopeEvidence: syncdomain.SKService(),
 		Persistence:   syncdomain.PersistRetryWork,
-		TrialHint:     syncdomain.TrialHintExtendOnMatchingScope,
 		ConditionType: syncdomain.IssueDiskFull,
 	}, endedForTest(flow, &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("full.bin")), Path: "full.bin"}, ErrMsg: "no space"}), nil)
 	require.NoError(t, err)
@@ -212,7 +207,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceWindowBlocksTheCrossingWork(t *
 			ErrMsg:     "bad gateway",
 		})
 		decision := classifyResult(completion)
-		err := flow.applyNormalCompletionDecision(t.Context(), &decision, endedForTest(flow, completion), nil)
+		_, err := flow.applyCompletion(t.Context(), &decision, endedForTest(flow, completion), nil)
 		require.NoError(t, err)
 	}
 
@@ -284,7 +279,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry(t *tes
 	rt.sched.Running(current)
 
 	decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: syncdomain.ErrActionPreconditionChanged}))
-	err := flow.applyNormalCompletionDecision(t.Context(), &decision, syncexec.CompletionForTest(&syncexec.Completion{
+	_, err := flow.applyCompletion(t.Context(), &decision, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork: current,
 		Err:      syncdomain.ErrActionPreconditionChanged,
 		ErrMsg:   "source changed",
@@ -358,7 +353,7 @@ func TestEngineFlow_ProcessNormalDecision_StaleCompletionIsNeverProbedForPermiss
 			decision := classifyResult(&r)
 			require.Equal(t, resultSuperseded, decision.Class)
 
-			err := flow.applyNormalCompletionDecision(t.Context(), &decision, endedForTest(flow, &r), syncfixture.EmptySyncedState())
+			_, err := flow.applyCompletion(t.Context(), &decision, endedForTest(flow, &r), syncfixture.EmptySyncedState())
 
 			require.NoError(t, err)
 			assert.Equal(t, 1, flow.results.superseded)
@@ -409,7 +404,7 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionPersistsDelaye
 			})
 			decision := classifyResult(r)
 
-			err := flow.applyNormalCompletionDecision(t.Context(), &decision, endedForTest(flow, r), nil)
+			_, err := flow.applyCompletion(t.Context(), &decision, endedForTest(flow, r), nil)
 
 			require.NoError(t, err)
 			assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
@@ -443,7 +438,7 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionArmsRetryTimer
 	})
 	decision := classifyResult(r)
 
-	err := flow.applyNormalCompletionDecision(t.Context(), &decision, endedForTest(flow, r), nil)
+	_, err := flow.applyCompletion(t.Context(), &decision, endedForTest(flow, r), nil)
 
 	require.NoError(t, err)
 
@@ -479,7 +474,7 @@ func TestEngineFlow_ProcessNormalDecision_RemoteBoundaryPermissionDoesNotArmRetr
 		ErrMsg:     "folder is read-only",
 	})
 
-	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	_, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
@@ -524,7 +519,7 @@ func TestEngineFlow_ProcessNormalDecision_KnownRemoteBoundaryNoOpDoesNotPersistO
 		ErrMsg:     "still read-only",
 	})
 
-	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	_, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
@@ -549,12 +544,11 @@ func TestEngineFlow_ProcessTrialDecision_RearmOrDiscardRecordsFailureWithoutTerm
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 
-	ready, err := flow.applyTrialCompletionDecision(t.Context(), scopeKey, &syncdomain.ResultDecision{
+	ready, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionInvalidFilename,
 		ConditionType: syncdomain.IssueInvalidFilename,
 		Persistence:   syncdomain.PersistRetryWork,
-		TrialHint:     syncdomain.TrialHintReclassify,
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("trial.txt")), Trial: scopeKey, Path: "trial.txt"},
 		ErrMsg:   "still invalid",
@@ -613,12 +607,11 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 
-	ready, err := flow.applyTrialCompletionDecision(t.Context(), scopeKey, &syncdomain.ResultDecision{
+	ready, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
 		Persistence:   syncdomain.PersistRetryWork,
-		TrialHint:     syncdomain.TrialHintReclassify,
 	}, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork:   trialForTest(current, scopeKey),
 		HTTPStatus: http.StatusForbidden,
@@ -646,7 +639,7 @@ func applyThrottledTrialForTest(
 ) ([]*syncexec.StepWork, error) {
 	t.Helper()
 
-	return flow.applyTrialCompletionDecision(t.Context(), trialScopeKey, &syncdomain.ResultDecision{
+	return flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
 		Class:             errclass.ClassScopeBlockingTransient,
 		ConditionKey:      syncdomain.ConditionRateLimited,
 		ConditionType:     syncdomain.IssueRateLimited,
@@ -654,7 +647,6 @@ func applyThrottledTrialForTest(
 		ScopeEvidence:     throttleScopeKey,
 		Persistence:       syncdomain.PersistRetryWork,
 		RunScopeDetection: true,
-		TrialHint:         syncdomain.TrialHintExtendOnMatchingScope,
 	}, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork:   trialForTest(current, trialScopeKey),
 		HTTPStatus: http.StatusTooManyRequests,
@@ -737,7 +729,7 @@ func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork
 		ErrMsg:     "service unavailable",
 	})
 	decision := classifyResult(completion)
-	ready, err := flow.applyTrialCompletionDecision(t.Context(), trialScopeKey, &decision, completion, nil)
+	ready, err := flow.applyCompletion(t.Context(), &decision, completion, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
@@ -758,7 +750,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackKeepsOriginalScopeWithRemaining
 	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	trialScopeKey := syncdomain.SKService()
-	throttleScopeKey := syncdomain.SKThrottleDrive(driveid.New("drive-throttle"))
+	throttleScopeKey := syncdomain.SKThrottleDrive(eng.driveID)
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{
 		Key:           trialScopeKey,
@@ -839,7 +831,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 	rt.sched.Running(current)
 
 	decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: syncdomain.ErrActionPreconditionChanged}))
-	ready, err := flow.applyTrialCompletionDecision(t.Context(), trialScopeKey, &decision, syncexec.CompletionForTest(&syncexec.Completion{
+	ready, err := flow.applyCompletion(t.Context(), &decision, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork: trialForTest(current, trialScopeKey),
 		Err:      syncdomain.ErrActionPreconditionChanged,
 		ErrMsg:   "source changed",
@@ -935,10 +927,10 @@ func TestEngineFlow_ProcessTrialDecision_ShutdownCompletesWithoutTerminating(t *
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	ready, err := flow.applyTrialCompletionDecision(t.Context(), syncdomain.SKService(), &syncdomain.ResultDecision{
-		TrialHint: syncdomain.TrialHintShutdown,
+	ready, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
+		Class: errclass.ClassShutdown,
 	}, endedForTest(flow, &syncexec.Completion{
-		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("trial-shutdown.txt")), Path: "trial-shutdown.txt"},
+		StepWork: &syncexec.StepWork{Trial: syncdomain.SKService(), Step: syncexec.UploadForTest(syncfixture.ItemAt("trial-shutdown.txt")), Path: "trial-shutdown.txt"},
 	}), nil)
 
 	require.NoError(t, err)
@@ -952,12 +944,11 @@ func TestEngineFlow_ProcessTrialDecision_FatalTerminatesWithFatalResultError(t *
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	ready, err := flow.applyTrialCompletionDecision(t.Context(), syncdomain.SKService(), &syncdomain.ResultDecision{
+	ready, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
 		Class:        errclass.ClassFatal,
 		ConditionKey: syncdomain.ConditionAuthenticationRequired,
-		TrialHint:    syncdomain.TrialHintFatal,
 	}, endedForTest(flow, &syncexec.Completion{
-		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("trial-auth.txt")), Path: "trial-auth.txt"},
+		StepWork: &syncexec.StepWork{Trial: syncdomain.SKService(), Step: syncexec.UploadForTest(syncfixture.ItemAt("trial-auth.txt")), Path: "trial-auth.txt"},
 	}), nil)
 
 	require.EqualError(t, err, "sync: unauthorized action completion for trial-auth.txt")
@@ -1077,7 +1068,7 @@ func TestEngineFlow_Quota403OnSharedMountIsQuotaNotPermission(t *testing.T) {
 			},
 		})
 		decision := classifyResult(r)
-		err := flow.applyNormalCompletionDecision(t.Context(), &decision, endedForTest(flow, r), syncfixture.EmptySyncedState())
+		_, err := flow.applyCompletion(t.Context(), &decision, endedForTest(flow, r), syncfixture.EmptySyncedState())
 		require.NoError(t, err)
 	}
 

@@ -227,24 +227,21 @@ func persistBlockedRetryViaPermissionEvidence(scopeKey syncdomain.ScopeKey) func
 }
 
 // Validates: R-2.10.5
-func TestEngineFlow_ApplyTrialReclassification_RehomesDiskScopeRetryWork(t *testing.T) {
+func TestEngineFlow_ATrialThatMeetsAFullDisk_RehomesDiskScopeRetryWork(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	row, persisted, err := flow.applyTrialReclassification(t.Context(), &syncdomain.ResultDecision{
-		Class:    errclass.ClassScopeBlockingTransient,
-		ScopeKey: syncdomain.SKDiskLocal(),
-	}, &syncexec.Completion{
-		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("disk.txt")), Path: "disk.txt"},
+	_, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
+		Class:       errclass.ClassScopeBlockingTransient,
+		ScopeKey:    syncdomain.SKDiskLocal(),
+		Persistence: syncdomain.PersistRetryWork,
+	}, endedForTest(flow, &syncexec.Completion{
+		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("disk.txt")), Trial: syncdomain.SKService(), Path: "disk.txt"},
 		ErrMsg:   "disk full",
-	}, nil)
+	}), nil)
 	require.NoError(t, err)
-	require.True(t, persisted, "the evidence reclassified the trial")
-	require.NotNil(t, row, "the reclassification returns the row the store wrote")
-	assert.True(t, row.Blocked())
-	assert.Equal(t, syncdomain.SKDiskLocal(), row.ScopeKey)
 
 	assert.True(t, isTestBlockScopeed(eng, syncdomain.SKDiskLocal()))
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
@@ -255,7 +252,7 @@ func TestEngineFlow_ApplyTrialReclassification_RehomesDiskScopeRetryWork(t *test
 }
 
 // Validates: R-2.10.5, R-2.10.33, R-2.14.1
-func TestEngineFlow_ApplyTrialReclassification_LocalFilePermissionReusesPermissionEvidencePath(t *testing.T) {
+func TestEngineFlow_ATrialThatIsDeniedAFile_RecordsTheFileAlone(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -272,15 +269,14 @@ func TestEngineFlow_ApplyTrialReclassification_LocalFilePermissionReusesPermissi
 		AttemptCount: 1,
 	}))
 
-	row, persisted, err := flow.applyTrialReclassification(t.Context(), &syncdomain.ResultDecision{}, syncexec.CompletionForTest(&syncexec.Completion{
+	_, err := flow.applyCompletion(t.Context(), &syncdomain.ResultDecision{
+		Class: errclass.ClassActionable,
+	}, endedForTest(flow, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("accessible/file.txt")), Trial: scopeKey, Path: "accessible/file.txt"},
 		Err:      os.ErrPermission,
 		ErrMsg:   "permission denied",
-	}), nil)
+	})), nil)
 	require.NoError(t, err)
-	require.True(t, persisted, "the evidence reclassified the trial")
-	require.NotNil(t, row, "the reclassification returns the row the store wrote")
-	assert.False(t, row.Blocked())
 
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)

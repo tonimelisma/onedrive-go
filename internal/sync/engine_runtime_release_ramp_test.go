@@ -374,7 +374,6 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	t.Parallel()
 
 	eng, rt, _, clock := rampTestEngine(t, 4)
-	ctx := t.Context()
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	now := clock.Now()
 
@@ -390,11 +389,15 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	assert.Equal(t, now.Add(40*time.Second), scope.NextTrialAt, "a re-activation keeps the later deadline")
 	assert.Equal(t, uint64(2), scope.Generation, "and is still a new activation")
 
-	require.NoError(t, rt.extendScopeTrial(ctx, key, 20*time.Second))
+	activateScopeForTest(t, rt, testRetryWork("third-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
+		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 20 * time.Second,
+	})
 	scope, _ = rt.sched.Scope(key)
-	assert.Equal(t, now.Add(40*time.Second), scope.NextTrialAt, "an extension keeps the later deadline too")
+	assert.Equal(t, now.Add(40*time.Second), scope.NextTrialAt, "a second one keeps the later deadline too")
 
-	require.NoError(t, rt.extendScopeTrial(ctx, key, 60*time.Second))
+	activateScopeForTest(t, rt, testRetryWork("fourth-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
+		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 60 * time.Second,
+	})
 	scope, _ = rt.sched.Scope(key)
 	assert.Equal(t, now.Add(60*time.Second), scope.NextTrialAt, "a later deadline moves the trial out")
 
@@ -407,7 +410,9 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	scope.ReleaseAllowance = 4
 	scope.NextTrialAt = now.Add(5 * time.Minute)
 	rt.sched.PutScope(&scope)
-	require.NoError(t, rt.extendScopeTrial(ctx, key, 30*time.Second))
+	activateScopeForTest(t, rt, testRetryWork("fifth-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
+		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 30 * time.Second,
+	})
 	scope, _ = rt.sched.Scope(key)
 	assert.Equal(t, now.Add(30*time.Second), scope.NextTrialAt, "a 429 during probation is the deadline")
 	assert.Zero(t, scope.ReleaseAllowance)

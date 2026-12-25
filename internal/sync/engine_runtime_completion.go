@@ -11,7 +11,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -49,122 +48,66 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 		flow.clearSupersedeStreak(r)
 	}
 
-	var (
-		dispatched []*syncexec.StepWork
-		err        error
-	)
-	// A trial whose scope is gone (the ramp's last batch released it while
-	// this member ran) is an ordinary action again: a success is just a
-	// success, and a 429 starts a new episode through scope detection.
-	if !r.Trial.IsZero() && flow.sched.HasScope(r.Trial) {
-		dispatched, err = flow.applyTrialCompletionDecision(ctx, r.Trial, &decision, r, bl)
-	} else {
-		err = flow.applyNormalCompletionDecision(ctx, &decision, r, bl)
-	}
+	released, err := flow.applyCompletion(ctx, &decision, r, bl)
 	if err != nil {
-		return dispatched, err
+		return released, err
 	}
 
-	return flow.reduceReadyFrontierStage(ctx, dispatched)
+	return flow.reduceReadyFrontierStage(ctx, released)
 }
 
-func (flow *engineFlow) applyNormalCompletionDecision(
+// applyCompletion applies what became of a step, a scope's trial or not, and
+// returns the steps that a trial's success released. A failure is recorded and
+// closes scopes the same way whoever met it; what a trial adds is what its end
+// does to its scope: a success opens it (releaseScopeBatch), a failure that is
+// evidence of it closes it again, and anything else says nothing about it
+// (rearmAfterTrial). On an error the released steps come back too, so the
+// caller completes them as shutdown rather than leaving them queued.
+func (flow *engineFlow) applyCompletion(
 	ctx context.Context,
-	decision *syncdomain.ResultDecision,
-	r *syncexec.Completion,
-	bl syncdomain.SyncedState,
-) error {
-	handled, err := flow.maybeHandlePermissionFailure(ctx, decision, r, bl)
-	if err != nil {
-		return flow.failAfterControlStateError(r, err)
-	}
-	if handled {
-		return nil
-	}
-
-	switch decision.Class {
-	case errclass.ClassInvalid:
-		if _, _, err := flow.applyResultPersistence(ctx, decision, r, nil); err != nil {
-			return flow.failAfterControlStateError(r, err)
-		}
-		flow.sched.Finished(r.StepWork)
-		return errors.New("classify action completion: invalid failure class")
-	case errclass.ClassSuccess:
-		if err := flow.applyCompletionSuccess(ctx, r); err != nil {
-			return flow.failAfterControlStateError(r, err)
-		}
-	case errclass.ClassShutdown:
-		flow.endAction(r.StepWork, "shutdown action completion")
-		return nil
-	case errclass.ClassSuperseded:
-		if err := flow.applySupersededCompletion(ctx, r, "superseded action completion"); err != nil {
-			return flow.failAfterControlStateError(r, err)
-		}
-		return nil
-	case errclass.ClassFatal:
-		flow.recordError(decision, r) // while the action still has its step
-		flow.endAction(r.StepWork, "fatal action completion")
-		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
-		return fatalResultError(r)
-	case errclass.ClassRetryableTransient, errclass.ClassScopeBlockingTransient, errclass.ClassActionable:
-		if err := flow.applyOrdinaryFailureEffects(ctx, decision, r); err != nil {
-			return flow.failAfterControlStateError(r, err)
-		}
-	}
-
-	return nil
-}
-
-func (flow *engineFlow) applyTrialCompletionDecision(
-	ctx context.Context,
-	trialScopeKey syncdomain.ScopeKey,
 	decision *syncdomain.ResultDecision,
 	r *syncexec.Completion,
 	bl syncdomain.SyncedState,
 ) ([]*syncexec.StepWork, error) {
-	if decision.Class == errclass.ClassSuperseded {
-		flow.noteProbationMemberFinished(trialScopeKey, r.TrialGeneration)
-		if err := flow.applySupersededCompletion(ctx, r, "trial superseded action completion"); err != nil {
-			return nil, flow.failAfterControlStateError(r, err)
+	switch decision.Class {
+	case errclass.ClassSuccess:
+		released, err := flow.releaseScopeBatch(ctx, r.Trial, r.TrialGeneration)
+		if err == nil {
+			err = flow.applyCompletionSuccess(ctx, r)
 		}
-		if err := flow.rearmOrDiscardScope(ctx, trialScopeKey); err != nil {
-			return nil, flow.failAfterControlStateError(r, err)
-		}
-		return nil, nil
-	}
-
-	outcome := syncsched.EvaluateTrialOutcome(trialScopeKey, decision)
-	if outcome == syncsched.TrialOutcomeRearmOrDiscard {
-		flow.noteProbationMemberFinished(trialScopeKey, r.TrialGeneration)
-	}
-
-	switch outcome {
-	case syncsched.TrialOutcomeRelease:
-		dispatched, err := flow.applyTrialReleaseDecision(ctx, r, trialScopeKey)
 		if err != nil {
-			return dispatched, flow.failAfterControlStateError(r, err)
+			return released, flow.failAfterControlStateError(r, err)
 		}
-		return dispatched, nil
-	case syncsched.TrialOutcomeShutdown:
-		flow.endAction(r.StepWork, "trial shutdown action completion")
+		return released, nil
+	case errclass.ClassShutdown:
+		flow.endAction(r.StepWork, "shutdown action completion")
 		return nil, nil
-	case syncsched.TrialOutcomeExtend:
-		if err := flow.applyTrialExtendDecision(ctx, r, trialScopeKey); err != nil {
-			return nil, flow.failAfterControlStateError(r, err)
-		}
-		flow.recordError(decision, r)
-		return nil, nil
-	case syncsched.TrialOutcomeRearmOrDiscard:
-		if err := flow.applyTrialRearmOrDiscardDecision(ctx, decision, r, bl, trialScopeKey); err != nil {
-			return nil, flow.failAfterControlStateError(r, err)
-		}
-		flow.recordError(decision, r)
-		return nil, nil
-	case syncsched.TrialOutcomeFatal:
-		flow.recordError(decision, r)
-		flow.endAction(r.StepWork, "trial fatal action completion")
+	case errclass.ClassFatal:
+		flow.recordError(decision, r) // while the action still has its step
+		flow.endAction(r.StepWork, "fatal action completion")
 		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
 		return nil, fatalResultError(r)
+	case errclass.ClassInvalid:
+		if _, _, err := flow.applyResultPersistence(ctx, decision, r, nil); err != nil {
+			return nil, flow.failAfterControlStateError(r, err)
+		}
+		flow.sched.Finished(r.StepWork)
+		return nil, errors.New("classify action completion: invalid failure class")
+	case errclass.ClassSuperseded:
+		if err := flow.applySupersededCompletion(ctx, r, "superseded action completion"); err != nil {
+			return nil, flow.failAfterControlStateError(r, err)
+		}
+	case errclass.ClassRetryableTransient, errclass.ClassScopeBlockingTransient, errclass.ClassActionable:
+		handled, err := flow.maybeHandlePermissionFailure(ctx, decision, r, bl)
+		if err == nil && !handled {
+			err = flow.applyOrdinaryFailureEffects(ctx, decision, r)
+		}
+		if err != nil {
+			return nil, flow.failAfterControlStateError(r, err)
+		}
+	}
+	if err := flow.rearmAfterTrial(ctx, r); err != nil {
+		return nil, flow.failAfterControlStateError(r, err)
 	}
 
 	return nil, nil
@@ -264,10 +207,8 @@ func (flow *engineFlow) endAction(work *syncexec.StepWork, reason string) {
 	flow.completeAction(work, reason)
 }
 
-// applyOrdinaryFailureEffects handles post-routing side effects for normal
-// worker failures. Trial results intentionally use separate scope-relative
-// policy so they do not accidentally mutate the original scope via generic
-// failure recording or scope detection.
+// applyOrdinaryFailureEffects records a failure no permission probe decided,
+// closes the scope it is evidence for, and holds its step.
 func (flow *engineFlow) applyOrdinaryFailureEffects(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
@@ -327,41 +268,24 @@ func (flow *engineFlow) persistFailureWithScopeEffects(
 	decision *syncdomain.ResultDecision,
 	r *syncexec.Completion,
 ) (bool, *syncdomain.ResultDecision, error) {
-	detected := flow.detectFailureScope(decision, r)
+	closes := flow.scopeClosedBy(decision, r)
 	persistAs := decision
+	var activation *blockActivation
 	switch {
-	case detected.Block:
-		persistAs = decisionBlockedUnder(decision, detected.ScopeKey)
-	case decision.RunScopeDetection &&
-		decision.Class == errclass.ClassScopeBlockingTransient &&
-		!flow.sched.HasScope(decision.ScopeKey):
+	case closes.Block:
+		persistAs = decisionBlockedUnder(decision, closes.ScopeKey)
+		prepared, err := flow.prepareBlockActivation(closes)
+		if err != nil {
+			return false, persistAs, err
+		}
+		activation = prepared
+	case decision.Class == errclass.ClassScopeBlockingTransient && !flow.sched.HasScope(decision.ScopeKey):
 		// The failure names a scope, but detection has not crossed its
 		// window yet (a 507 needs three paths in ten seconds) and no scope
 		// is active: there is nothing to block under. It is timed retry
 		// work (R-2.10.33); a scope that a later failure activates holds it
 		// when it is admitted again.
 		persistAs = decisionAsScopeEvidence(decision)
-	}
-
-	activates := syncdomain.ScopeUpdateResult{}
-	switch {
-	case detected.Block:
-		activates = detected
-	case !decision.RunScopeDetection &&
-		decision.Class == errclass.ClassScopeBlockingTransient && !decision.ScopeKey.IsZero():
-		activates = syncdomain.ScopeUpdateResult{
-			Block:         true,
-			ScopeKey:      decision.ScopeKey,
-			ConditionType: decision.ScopeKey.ConditionType(),
-		}
-	}
-	var activation *blockActivation
-	if activates.Block && persistAs.Persistence == syncdomain.PersistRetryWork {
-		prepared, err := flow.prepareBlockActivation(activates)
-		if err != nil {
-			return false, persistAs, err
-		}
-		activation = prepared
 	}
 
 	persisted, err := flow.persistAndHoldFailure(ctx, persistAs, r, activation)
@@ -399,19 +323,32 @@ func decisionAsScopeEvidence(decision *syncdomain.ResultDecision) *syncdomain.Re
 	return &evidence
 }
 
-// detectFailureScope feeds a failure that will be persisted as retry work
-// into scope detection's sliding windows and returns the verdict. The caller
-// persists the work blocked under the scope, together with the scope row,
-// before activating it (persistFailureWithScopeEffects). A completion with no
-// status is fed too: a request OneDrive never answered is outage evidence.
-func (flow *engineFlow) detectFailureScope(
+// scopeClosedBy is the block scope a failure activates, or activates again: the
+// one it names by itself (a full local disk), the one it completes the evidence
+// for, or the one it was the trial of and is evidence of, which one failure
+// proves again. The caller records the work blocked under the scope, together
+// with the scope row, before it activates it (persistFailureWithScopeEffects).
+// A completion with no status is evidence too: a request OneDrive never
+// answered is part of an outage.
+func (flow *engineFlow) scopeClosedBy(
 	decision *syncdomain.ResultDecision, r *syncexec.Completion,
 ) syncdomain.ScopeUpdateResult {
-	if decision.Persistence != syncdomain.PersistRetryWork || !decision.RunScopeDetection {
+	if decision.RunScopeDetection {
+		if detected := flow.sched.ObserveFailure(r); detected.Block {
+			return detected
+		}
+	}
+	closes := syncdomain.ScopeUpdateResult{Block: true, ConditionType: decision.ConditionType, RetryAfter: r.RetryAfter}
+	switch {
+	case !decision.RunScopeDetection && !decision.ScopeKey.IsZero():
+		closes.ScopeKey = decision.ScopeKey
+	case decision.ScopeEvidence == r.Trial && flow.sched.HasScope(r.Trial):
+		closes.ScopeKey = r.Trial
+	default:
 		return syncdomain.ScopeUpdateResult{}
 	}
 
-	return flow.sched.ObserveFailure(r)
+	return closes
 }
 
 func (flow *engineFlow) armFailureTimers(

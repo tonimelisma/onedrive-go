@@ -56,14 +56,13 @@
    0s a ok
    0s b 429+45
   45s b 507
+1m30s b ok
 1m30s c ok
 1m30s d ok
 1m30s e ok
 1m30s f ok
 1m30s g ok
-1m30s left 2, failed 0, quota_exceeded 2
-1m50s b ok
-1m50s h ok
+1m30s h ok
 == throttle, then 400
    0s a ok
    0s b 429+45
@@ -197,14 +196,13 @@
    0s a ok
    0s b 503+45
   45s b 507
+1m30s b ok
 1m30s c ok
 1m30s d ok
 1m30s e ok
 1m30s f ok
 1m30s g ok
-1m30s left 2, failed 0, quota_exceeded 2
-1m50s b ok
-1m50s h ok
+1m30s h ok
 == service, then 400
    0s a ok
    0s b 503+45
@@ -258,18 +256,12 @@
 1m45s c 400
 2m45s d stale
 2m45s left 6, failed 0, service_outage 4
+3m45s c ok
 3m45s d ok
 3m45s e ok
 3m45s f ok
 3m45s g ok
 3m45s h ok
-3m45s left 1, failed 0
- 4m5s left 1, failed 0
-4m25s left 1, failed 0
-4m45s left 1, failed 0
- 5m5s left 1, failed 0
-5m25s left 1, failed 0
-5m45s c ok
 == service, then 429+45 503+45 ok 429
    0s a ok
    0s b 503+45
@@ -366,6 +358,7 @@
    0s d 500
    0s e 500
  1m0s a 507
+ 2m0s a ok
  2m0s b ok
  2m0s c ok
  2m0s d ok
@@ -373,7 +366,6 @@
  2m0s f ok
  2m0s g ok
  2m0s h ok
- 2m0s a ok
 == service without a time, then 400
    0s a 500
    0s b 500
@@ -460,19 +452,7 @@
  5m0s left 1, failed 0
 5m20s left 1, failed 0
 5m40s left 1, failed 0
- 6m0s left 1, failed 0
-6m20s left 1, failed 0
-6m40s left 1, failed 0
- 7m0s left 1, failed 0
-7m20s left 1, failed 0
-7m40s left 1, failed 0
- 8m0s left 1, failed 0
-8m20s left 1, failed 0
-8m40s left 1, failed 0
- 9m0s left 1, failed 0
-9m20s left 1, failed 0
-9m40s left 1, failed 0
-10m0s b ok
+ 6m0s b ok
 == service without a time, then 429+45 503+45 ok 429
    0s a 500
    0s b 500

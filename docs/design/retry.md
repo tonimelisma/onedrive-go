@@ -331,7 +331,7 @@ or append directly to a worker queue. In code, the shared current-truth
 observe/load/build/reconcile pipeline lives in `engine_current_plan.go`,
 startup normalization lives in `engine_startup.go`, runtime admission and
 publication drain live in `engine_runtime_start.go`, and completion-time
-persistence, held release, and trial reclassification now live in one
+persistence, held release, and the end of a trial live in one
 `engine_runtime_*` family rather than being spread across controller-shaped
 helpers.
 

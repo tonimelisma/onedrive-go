@@ -92,7 +92,6 @@ func TestClassifyResult_EveryUnreachedRequestIsOutageEvidenceLikeA504(t *testing
 			assert.Equal(t, syncdomain.ConditionServiceOutage, got.ConditionKey)
 			assert.Equal(t, gatewayTimeout.ScopeEvidence, got.ScopeEvidence, "the scope a 504 is evidence of")
 			assert.Equal(t, gatewayTimeout.RunScopeDetection, got.RunScopeDetection)
-			assert.Equal(t, gatewayTimeout.TrialHint, got.TrialHint)
 			assert.Equal(t, syncsched.ServiceWindowThreshold, completionsToBlockTheService(t, request.err), "the window a 504 crosses")
 
 			stopped := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: request.err, RunEnded: true}))

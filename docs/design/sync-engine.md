@@ -262,8 +262,8 @@ Permission handling is intentionally split three ways:
   persist exact retry work or blocked scope rows, activate or release timed
   write scopes, and emit engine-owned logs without an intermediate policy DTO
 
-Normal completion handling and trial reclassification both reuse the same
-engine-owned permission-evidence handlers. The probe still returns facts only;
+Ordinary steps and trials go through the same engine-owned permission-evidence
+handlers (`maybeHandlePermissionFailure`). The probe still returns facts only;
 the engine decides directly whether to persist delayed retry work, persist
 blocked retry work, activate a timed scope, or fall back to generic result
 handling.
@@ -282,11 +282,11 @@ Permission timing follows the engine-owned runtime decision, not the probe:
 - known-active-boundary outcomes are a true no-op for durable state and timer
   arming because the boundary is already active
 - unmatched permission evidence falls back to the generic classified result
-  path; trial reclassification reuses that same fallback instead of treating
-  inconclusive permission probes as fatal runtime errors
+  path, for a trial too
 
-Every persisted block scope has blocked `retry_work` under it, and the
-transitions keep that true at each step (found by the chaos Graph layer):
+A failure that activates a scope is that scope's first blocked work, and work
+that leaves a scope takes the scope with it once nothing is left to trial
+(found by the chaos Graph layer):
 
 
 - scope detection runs before a failure is persisted, so the failure that
@@ -295,17 +295,19 @@ transitions keep that true at each step (found by the chaos Graph layer):
   its first trial candidate. The activation is prepared first
   (`prepareBlockActivation`) and the store writes the scope row and the
   blocked row in one transaction; the ledger, the retirement of admitted
-  work and the trial timer follow (`applyBlockActivation`). The five paths
-  that activate a scope with a failure all do this: an ordinary failure
-  (`persistFailureWithScopeEffects`, both arms), a failed trial that names a
-  scope of its own (`applyTrialRetryFallback`), a trial reclassified as a
-  full local disk (`applyTrialReclassification`), and a permission write
-  boundary found by a failure or a trial (`recordPermissionBoundaryDenied`)
+  work and the trial timer follow (`applyBlockActivation`). Two callers
+  activate a scope, each for ordinary steps and trials alike: a failure that
+  is its evidence (`persistFailureWithScopeEffects`), and a permission write
+  boundary a probe found (`recordPermissionBoundaryDenied`)
   (`TestEngineFlow_ProcessNormalDecision_ServiceRetryAfterBlocksTheTriggeringWork`,
   `TestEngineFlow_ProcessNormalDecision_ServiceWindowBlocksTheCrossingWork`)
-- a failed trial whose failure names a scope of its own moves its work there
-  and transitions the trial's scope in one step, discarding it if that was
-  its only blocked work and its time has passed
+- a trial's result takes the path of any other step's (`applyCompletion`),
+  with two things added: a failure that is evidence of the trial's own scope
+  closes it again by itself, without the count of files detection asks for, and
+  a result that says nothing about the scope re-arms it, or discards it when
+  nothing is blocked under it (`rearmAfterTrial`). A scope that was closed again
+  since the trial left, which its `Generation` tells, keeps its deadline. A
+  failure that activates another scope moves the trial's work there
   (`TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork`)
 - admission that re-homes a scope's trial under a higher-priority scope
   discards the scope it left when nothing is blocked under it any more and its
@@ -581,8 +583,7 @@ post-sync housekeeping stages: keep them next to their
 stage so a reader can see the flow at a glance. Current-plan construction
 should read from `engine_current_plan.go`; runtime-start/admission should read
 from `engine_runtime_start.go`; and completion should
-read from `engine_runtime_completion.go` plus the trial-specific
-`engine_runtime_completion_trial.go`, with the retry delays and supersede
+read from `engine_runtime_completion.go`, with the retry delays and supersede
 streaks a completion records in `engine_runtime_retry_delay.go`.
 
 Parent child-admission readiness is part of the normal parent run path.
@@ -2032,8 +2033,8 @@ minutes against one announced activation. Two rules fix both halves:
   resets the count and its success continues the ramp. The scope is
   removed, the `scope_released` event emitted and "Resumed syncing" said
   once, by the batch that releases the last blocked row (the store deletes
-  the row in that transaction). A 429 by a member re-blocks:
-  `extendScopeTrial` takes the new `Retry-After`, resets the allowance, and
+  the row in that transaction). A 429 by a member re-blocks: the activation
+  (`newBlockActivation`) takes the new `Retry-After`, resets the allowance, and
   the next trial starts from the first batch again. The 429 also leaves the
   ramp a memory, `SlowStartThreshold` (`SlowStartThresholdAfterThrottle`).
   Whatever re-blocks a blocking scope keeps the later of its current
@@ -2061,8 +2062,7 @@ minutes against one announced activation. Two rules fix both halves:
   run started inside the `Retry-After` holds everything the scope blocks and
   sends nothing to the drive before the scope's next trial.
 - **Activation retires admitted work.** Each block activation
-  (`applyBlockActivation`, `extendScopeTrial`,
-  `transitionTrialScopeToPersistedBlock`) bumps the scope's `Generation` and
+  (`applyBlockActivation`) bumps the scope's `Generation` and
   then takes the admitted, not yet dispatched work the scope blocks out of the
   outbox (`retireAdmittedWorkBlockedBy`); the flow holds it under the scope
   and persists it blocked through the ordinary `holdActionUnderScope` path.
@@ -2103,8 +2103,7 @@ Two follow-ups measured on the same live account after the ramp landed.
   dependents are waiting counts as one in flight and nothing more, and
   dependency order is never starved: the dispatch picker takes the first
   admissible outbox entry, not necessarily the head. A block activation
-  (`applyBlockActivation`, `extendScopeTrial`,
-  `transitionTrialScopeToPersistedBlock`) hands the target over
+  (`applyBlockActivation`) hands the target over
   (`handOverColdStart`): a throttle scope takes its drive, a service scope
   every target, and from then on the scope's ramp paces admission and the
   allowance no longer gates. A plan that starts under a persisted throttle

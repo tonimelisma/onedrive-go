@@ -65,21 +65,8 @@ func (flow *engineFlow) retireAdmittedWorkBlockedBy(ctx context.Context, key syn
 	return nil
 }
 
-// noteProbationMemberFinished records that a member of the scope's current
-// batch finished other than with a success (held for an ordinary retry,
-// superseded). Nothing is released for it: a batch whose last member failed
-// waits for the next due trial, one interval out, which resets the count and
-// continues the ramp from its success.
-func (flow *engineFlow) noteProbationMemberFinished(key syncdomain.ScopeKey, generation uint64) {
-	scope, active := flow.sched.Scope(key)
-	if !active || scope.Generation != generation || scope.ReleaseAllowance == 0 {
-		return
-	}
-	scope.BatchOutstanding = max(scope.BatchOutstanding-1, 0)
-	flow.sched.PutScope(&scope)
-}
-
-// releaseScopeBatch is what a successful trial of key releases: the next ramp
+// releaseScopeBatch is what a successful trial of key, zero for a step that is
+// no trial, releases: the next ramp
 // batch of the scope's held work, dispatched as trials of the scope so that
 // admission passes them while the scope still blocks everything else and
 // their outcomes drive the ramp. A member's success only counts its batch
@@ -95,6 +82,9 @@ func (flow *engineFlow) releaseScopeBatch(
 	key syncdomain.ScopeKey,
 	generation uint64,
 ) ([]*syncexec.StepWork, error) {
+	if key.IsZero() {
+		return nil, nil
+	}
 	scope, active := flow.sched.Scope(key)
 	if !active || scope.Generation != generation {
 		flow.deps.logger.Debug("trial succeeded for a scope that was re-blocked or released meanwhile; releasing nothing",
