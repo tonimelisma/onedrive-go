@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -195,4 +196,59 @@ func TestRunOnce_ANotebookDeletedWithASyncedFileInIt(t *testing.T) {
 	remote.deleteRemotely("item-place")
 	runScenarioPass(t, eng)
 	assert.Equal(t, map[string]string{"keep.txt": "keep\n"}, harnessLocalTree(t, root))
+}
+
+// A locked vault answers as if nothing were in it. What sync last saw where it
+// leaves things alone is not deleted here because OneDrive no longer shows it
+// there, and it is not sent up again either.
+//
+// Validates: R-2.4.7, R-2.4.16
+func TestRunOnce_WhatVanishesWhereItIsLeftAloneStaysHere(t *testing.T) {
+	t.Parallel()
+
+	for _, place := range leftAlonePlaces {
+		for _, into := range []string{"item-place", "item-sub"} {
+			for _, reported := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s, into %s, reported %v", place.name, into, reported), func(t *testing.T) {
+					t.Parallel()
+
+					remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+					remote.addFile(t, "item-a", "root", "a.txt", "a\n")
+					remote.addFolder("item-d", "root", "d")
+					remote.addFile(t, "item-x", "item-d", "x.txt", "x\n")
+					remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+					remote.addFolder("item-place", "root", "place")
+					place.make(remote.items["item-place"])
+					remote.addFolder("item-sub", "item-place", "sub")
+					eng, root := newTestEngine(t, remote.client(t))
+					runScenarioPass(t, eng)
+					all := harnessLocalTree(t, root)
+					remote.move("item-a", into, "a.txt")
+					remote.move("item-d", into, "d")
+					runScenarioPass(t, eng)
+					require.Equal(t, all, harnessLocalTree(t, root))
+
+					for _, id := range []string{"item-x", "item-a", "item-d", "item-sub"} {
+						if reported {
+							remote.deleteRemotely(id)
+						} else {
+							remote.mu.Lock()
+							delete(remote.items, id)
+							remote.mu.Unlock()
+						}
+					}
+					for _, full := range []bool{!reported, false, true} {
+						_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{FullReconcile: full})
+						require.NoError(t, err)
+						require.Equal(t, all, harnessLocalTree(t, root), "full listing: %v", full)
+					}
+					assert.Len(t, remote.items, 3, "nothing goes up again: the root, keep.txt and the place")
+
+					remote.deleteRemotely("item-place")
+					runScenarioPass(t, eng)
+					assert.Equal(t, map[string]string{"keep.txt": "keep\n"}, harnessLocalTree(t, root), "the place itself is gone")
+				})
+			}
+		}
+	}
 }

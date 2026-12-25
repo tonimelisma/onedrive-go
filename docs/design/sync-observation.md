@@ -317,7 +317,13 @@ It owns:
   `/`, NUL, invalid UTF-8; R-2.11.9). Such a name is not recorded
   (`namekey.Recorded`) and gets a warning. A direct read of an item marks it by
   the same two (`syncexec.RemoteEntry`). What is in it is reported with its
-  place like any item, and the look passes the mark down
+  place like any item, and the look passes the mark down. What vanishes from
+  there stays recorded where it was last seen (`inLeftAloneTx`, `Listing.Now`),
+  whether a window, a full listing or a direct read lacks it: a locked vault
+  shows nothing of what it holds, so that is no delete, and the copy here stays.
+  All of it goes when the vault or notebook itself is gone
+  (`TestRunOnce_WhatVanishesWhereItIsLeftAloneStaysHere`). The price is that a
+  synced file moved into a notebook and deleted there also stays here
   (`TestRunOnce_NothingIsSyncedIntoWhatIsLeftAlone`,
   `TestRunOnce_WhatIsInAFolderIsLeftAloneWithIt`). Names are otherwise
   opaque: the Graph client never URL-decodes them

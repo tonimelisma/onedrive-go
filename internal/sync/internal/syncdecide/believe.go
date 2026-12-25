@@ -64,7 +64,8 @@ func (r *reading) believe() []Read {
 
 // Now are the entries with what was read directly in the place of what was
 // listed. What the listing has in a folder that is not there is not there
-// either.
+// either. A read that does not find what is in something left alone, such as a
+// vault that was locked since, says nothing: only that itself can be gone.
 func (l *Listing) Now() []Entry {
 	if len(l.Answers) == 0 {
 		return l.Entries
@@ -76,7 +77,7 @@ func (l *Listing) Now() []Entry {
 	}
 	var gone []string
 	for read, entry := range l.Answers {
-		if entry == nil && read.Ref != "" {
+		if entry == nil && read.Ref != "" && !now[now[read.Ref].Parent].LeftAlone {
 			gone = append(gone, read.Ref)
 		}
 	}
