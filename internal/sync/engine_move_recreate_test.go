@@ -4830,3 +4830,48 @@ func TestRunOnce_ANewFileBelowAFolderRenamedOnOneDriveLandsUnderItsNewName(t *te
 		})
 	}
 }
+
+// Validates: R-2.17.6
+//
+// OneDrive moves a folder away and makes a new one at its old path, with a file
+// in it, which is downloaded once the old folder here has made way. A file made
+// here in the old folder goes where that folder goes. One of the new file's name
+// keeps its own: the two are in different folders, so nothing collides.
+func TestRunOnce_AFileInANewFolderAtAMovedFoldersPathWaitsForTheMove(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		here string // the name of a file made here in the old folder
+		want map[string]string
+	}{
+		{name: "nothing made here", want: map[string]string{}},
+		{name: "a file made here beside it", here: "h", want: map[string]string{"x/p/h": "made here\n"}},
+		{name: "a file made here at its path", here: "g", want: map[string]string{"x/p/g": "made here\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("item-p", "root", "p")
+			remote.addFile(t, "item-f", "item-p", "f", "f\n")
+			remote.addFolder("item-x", "root", "x")
+			eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+			if tc.here != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "p", tc.here), []byte("made here\n"), 0o600))
+			}
+			remote.move("item-p", "item-x", "p")
+			remote.mkdirAt(t, "p")
+			remote.putFileAt(t, "p/g", "made on OneDrive\n")
+
+			runScenarioUntilDone(t, eng)
+
+			maps.Copy(tc.want, map[string]string{
+				"p": "/", "p/g": "made on OneDrive\n", "x": "/", "x/p": "/", "x/p/f": "f\n",
+			})
+			assert.Equal(t, tc.want, remote.tree(), "OneDrive")
+			assert.Equal(t, tc.want, harnessLocalTree(t, syncRoot), "this computer")
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
+}

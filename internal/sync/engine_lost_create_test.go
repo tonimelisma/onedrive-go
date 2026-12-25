@@ -200,3 +200,31 @@ func refuseCreatesUnanswered(remote *moveScenarioRemote, refuse bool) {
 	}
 	remote.refuseCreate = func(_, name string) error { return scenarioCreateAnswerLost(name) }
 }
+
+// Validates: R-5.6.15
+//
+// The answer to the create was lost and, before the next sync, somebody
+// renamed the folder on OneDrive the empty item was made in. The item is
+// recognized by the folder it is in, not by the folder's old name.
+func TestRunOnce_EmptyItemACrashLeftUnrecordedInARenamedFolderIsFinished(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	eng, syncRoot := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
+		Path: "docs/doc.txt",
+	}))
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "docs", "doc.txt"), []byte("my words\n"), 0o600))
+	remote.addFile(t, "orphan", "item-docs", "doc.txt", "")
+	remote.move("item-docs", "root", "papers")
+
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+
+	want := map[string]string{"papers": "/", "papers/doc.txt": "my words\n"}
+	assert.Equal(t, want, remote.tree())
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot))
+	requireScenarioQuietPlan(t, eng)
+}

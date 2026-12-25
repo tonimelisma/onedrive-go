@@ -1,7 +1,9 @@
 package sync
 
 import (
+	"context"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	stdsync "sync"
@@ -10,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -445,4 +448,61 @@ func (f openHookFS) Open(name string) (fs.File, error) {
 	}
 
 	return f.fsys.Open(name) //nolint:wrapcheck // stands in for the filesystem
+}
+
+// duringScan runs do once, when the scan finds the first new local folder.
+type duringScan struct {
+	slog.Handler
+	do func()
+}
+
+func (h *duringScan) Enabled(context.Context, slog.Level) bool { return true }
+
+//nolint:gocritic // slog.Handler fixes the by-value Record parameter.
+func (h *duringScan) Handle(_ context.Context, r slog.Record) error {
+	if do := h.do; do != nil && r.Message == "found a new local folder" {
+		h.do = nil
+		do()
+	}
+
+	return nil
+}
+
+// Validates: R-2.17.1
+//
+// The user renames a folder while a scan is reading it, to a name the scan has
+// already passed. The files in it are the files they were, and follow the folder
+// on OneDrive; none is deleted there and uploaded again.
+func TestRunOnce_AFolderRenamedWhileTheScanReadsItKeepsItsFilesOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFolder("item-in", "item-docs", "in")
+	remote.addFile(t, "item-b", "item-in", "b.txt", "words\n")
+	remote.addFile(t, "item-c", "item-in", "c.txt", "other words\n")
+	during := &duringScan{Handler: slog.DiscardHandler}
+	eng, syncRoot := newTestEngineWithLogger(t, remote.client(t), slog.New(during))
+	runScenarioPass(t, eng)
+
+	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "docs", "a-new"), 0o700))
+	during.do = func() {
+		assert.NoError(t, os.Rename(filepath.Join(syncRoot, "docs"), filepath.Join(syncRoot, "archive")))
+	}
+	runScenarioPass(t, eng)
+	require.Nil(t, during.do, "the folder was renamed during the scan")
+	runScenarioPass(t, eng)
+
+	want := map[string]string{
+		"archive": "/", "archive/a-new": "/", "archive/in": "/",
+		"archive/in/b.txt": "words\n", "archive/in/c.txt": "other words\n",
+	}
+	assert.Equal(t, want, remote.tree())
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot))
+	for id, name := range map[string]string{"item-b": "archive/in/b.txt", "item-c": "archive/in/c.txt"} {
+		item, found := remote.itemAt(name)
+		require.True(t, found)
+		assert.Equal(t, id, item.ID, "%s is the file it was", name)
+	}
+	requireScenarioQuietPlan(t, eng)
 }

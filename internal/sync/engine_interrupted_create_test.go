@@ -495,3 +495,163 @@ func TestRunOnce_ALostCreateThatMadeNothingLeavesAFileMadeOnlineMeanwhile(t *tes
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot))
 	assert.Equal(t, 1, remote.fullDeltaCount(), "no full listing was needed")
 }
+
+// Validates: R-5.6.15
+//
+// The process dies after it made the empty item of a new file, and before the
+// next sync somebody renames or moves that item on OneDrive, or a folder above
+// it. It is still the user's file: its content goes into it at its new place,
+// and no empty file is left there, nor made here.
+func TestRunOnce_PlaceholderMovedOnlineBeforeItWasFilledIsStillTheFile(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		move func(remote *moveScenarioRemote, placeholder string)
+		// deleted is whether the user also deleted the file here.
+		deleted bool
+		want    map[string]string
+	}{
+		{
+			name: "renamed",
+			move: func(remote *moveScenarioRemote, placeholder string) {
+				remote.move(placeholder, "item-docs", "plan.txt")
+			},
+			want: map[string]string{"docs": "/", "docs/plan.txt": "my words\n", "keep.txt": "keep\n"},
+		},
+		{
+			name: "moved to another folder",
+			move: func(remote *moveScenarioRemote, placeholder string) { remote.move(placeholder, "root", "doc.txt") },
+			want: map[string]string{"docs": "/", "doc.txt": "my words\n", "keep.txt": "keep\n"},
+		},
+		{
+			name: "its folder renamed",
+			move: func(remote *moveScenarioRemote, _ string) { remote.move("item-docs", "root", "papers") },
+			want: map[string]string{"papers": "/", "papers/doc.txt": "my words\n", "keep.txt": "keep\n"},
+		},
+		{
+			name:    "its folder renamed, the file deleted here",
+			move:    func(remote *moveScenarioRemote, _ string) { remote.move("item-docs", "root", "papers") },
+			deleted: true,
+			want:    map[string]string{"papers": "/", "keep.txt": "keep\n"},
+		},
+		{
+			// Nothing was ever in it but what sync had yet to upload, so it is
+			// not a file somebody renamed: the empty leftover goes too.
+			name: "renamed, the file deleted here",
+			move: func(remote *moveScenarioRemote, placeholder string) {
+				remote.move(placeholder, "item-docs", "plan.txt")
+			},
+			deleted: true,
+			want:    map[string]string{"docs": "/", "keep.txt": "keep\n"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("item-docs", "root", "docs")
+			remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+			eng, syncRoot := newTestEngine(t, remote.client(t))
+			runScenarioPass(t, eng)
+
+			local := filepath.Join(syncRoot, "docs", "doc.txt")
+			require.NoError(t, os.WriteFile(local, []byte("my words\n"), 0o600))
+			remote.mu.Lock()
+			remote.interruptCreates = true
+			remote.mu.Unlock()
+			_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+			placeholder, found := remote.itemAt("docs/doc.txt")
+			require.True(t, found)
+
+			remote.mu.Lock()
+			remote.interruptCreates = false
+			remote.mu.Unlock()
+			tc.move(remote, placeholder.ID)
+			if tc.deleted {
+				require.NoError(t, os.Remove(local))
+			}
+			expireRetryWork(t, eng)
+			runScenarioPass(t, eng)
+			runScenarioPass(t, eng)
+
+			assert.Equal(t, tc.want, remote.tree())
+			assert.Equal(t, tc.want, harnessLocalTree(t, syncRoot))
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
+}
+
+// Validates: R-5.6.15, R-2.17.6
+//
+// A folder is deleted or renamed on OneDrive while something made in it is on
+// its way there. What was made is where its folder is: gone with a deleted one,
+// in the renamed one otherwise.
+func TestRunOnce_ACreateWhoseFolderChangedBeforeItsResultWasSavedIsWhereItsFolderIs(t *testing.T) {
+	t.Parallel()
+
+	makeFile := func(t *testing.T, docs string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(docs, "new"), []byte("new\n"), 0o600))
+	}
+	makeFolder := func(t *testing.T, docs string) {
+		t.Helper()
+		require.NoError(t, os.Mkdir(filepath.Join(docs, "new"), 0o700))
+	}
+	for _, tc := range []struct {
+		name    string
+		make    func(t *testing.T, docs string)
+		renamed bool
+		want    map[string]string
+	}{
+		{name: "file, folder deleted", make: makeFile, want: map[string]string{"keep.txt": "keep\n"}},
+		{name: "folder, folder deleted", make: makeFolder, want: map[string]string{"keep.txt": "keep\n"}},
+		{
+			name: "file, folder renamed", make: makeFile, renamed: true,
+			want: map[string]string{"papers": "/", "papers/new": "new\n", "keep.txt": "keep\n"},
+		},
+		{
+			name: "folder, folder renamed", make: makeFolder, renamed: true,
+			want: map[string]string{"papers": "/", "papers/new": "/", "keep.txt": "keep\n"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			driveID := driveid.New(syncfixture.EngineTestDriveID)
+			remote := newMoveScenarioRemote(driveID)
+			remote.addFolder("item-docs", "root", "docs")
+			remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+			client := remote.client(t)
+			eng, syncRoot := newTestEngine(t, client)
+			docsChanges := func() {
+				if tc.renamed {
+					remote.move("item-docs", "root", "papers")
+				} else {
+					remote.deleteRemotely("item-docs")
+				}
+			}
+			upload, createFolder := client.UploadCreatingFn, client.CreateFolderFn
+			client.UploadCreatingFn = func(
+				ctx context.Context, parentID, name string, content io.ReaderAt, size int64, onCreated graph.CreatedFunc,
+			) (*graph.Item, error) {
+				defer docsChanges()
+				return upload(ctx, parentID, name, content, size, onCreated)
+			}
+			client.CreateFolderFn = func(ctx context.Context, driveID driveid.ID, parentID, name string) (*graph.Item, error) {
+				defer docsChanges()
+				return createFolder(ctx, driveID, parentID, name)
+			}
+			runScenarioPass(t, eng)
+
+			tc.make(t, filepath.Join(syncRoot, "docs"))
+			runScenarioPass(t, eng)
+			runScenarioPass(t, eng)
+
+			assert.Equal(t, tc.want, remote.tree())
+			assert.Equal(t, tc.want, harnessLocalTree(t, syncRoot))
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
+}

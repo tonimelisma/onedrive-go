@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
@@ -543,4 +546,72 @@ func TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshFor
 			assert.Equal(t, clock.Now().Add(tc.want).UnixNano(), state.NextFullRemoteRefreshAt)
 		})
 	}
+}
+
+// Validates: R-2.17.2, R-2.15.3
+//
+// A friend moves a file into a folder of a shared folder and deletes that
+// folder; the change list reports only the folder. The next full check comes
+// within FullRefreshAfterFolderDeleteDelay there too, and deletes the file here.
+func TestRunOnce_AFileMovedIntoADeletedFolderOfASharedFolderIsDeletedHere(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(syncfixture.EngineTestDriveID)
+	const share, content = "mount-root-root", "data"
+	inShare := func(id, name string, folder bool) graph.Item {
+		item := graph.Item{ID: id, Name: name, ParentID: share, DriveID: driveID, ETag: "etag-" + id, IsFolder: folder}
+		if !folder {
+			item.Size, item.QuickXorHash = int64(len(content)), syncfixture.HashContentQuickXor(t, content)
+		}
+		return item
+	}
+	keep := inShare("keep", "keep.txt", false)
+	whole := []graph.Item{inShare("bin", "bin", true), inShare("moved", "moved.txt", false), keep}
+	window := []graph.Item{}
+	mock := &syncfixture.EngineMockClient{
+		FolderDeltaFn: func(_ context.Context, _ driveid.ID, _, token string) ([]graph.Item, string, error) {
+			changes := window
+			if token == "" {
+				changes = whole
+			}
+			return changes, "position", nil
+		},
+		GetItemFn: func(_ context.Context, _ driveid.ID, id string) (*graph.Item, error) {
+			for i := range whole {
+				if whole[i].ID == id {
+					return &whole[i], nil
+				}
+			}
+			return nil, graph.ErrNotFound
+		},
+		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
+			n, err := io.WriteString(w, content)
+			return int64(n), err
+		},
+	}
+	inputs := newTestEngineInputs(t, mock, t.TempDir())
+	inputs.RemoteRootItemID, inputs.RemoteRootDeltaCapable, inputs.FolderDelta = share, true, mock
+	eng, err := newEngine(t.Context(), inputs)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, eng.Close(t.Context())) })
+	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
+	installManualClock(eng, clock)
+	runPass := func() {
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+	}
+	runPass()
+	moved := filepath.Join(inputs.SyncRoot, "moved.txt")
+	require.FileExists(t, moved)
+
+	whole = []graph.Item{keep}
+	window = []graph.Item{{ID: "bin", DriveID: driveID, IsDeleted: true}}
+	runPass()
+	window = nil
+	clock.Advance(syncdomain.FullRefreshAfterFolderDeleteDelay)
+	runPass()
+
+	assert.NoFileExists(t, moved, "it went with the folder")
+	assert.NoDirExists(t, filepath.Join(inputs.SyncRoot, "bin"))
+	assert.FileExists(t, filepath.Join(inputs.SyncRoot, "keep.txt"))
 }
