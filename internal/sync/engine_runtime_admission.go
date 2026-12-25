@@ -33,7 +33,6 @@ func (flow *engineFlow) admitReady(ctx context.Context, ready []*syncexec.StepWo
 			flow.deps.logger.Debug("action admitted", flow.actionLogFields(work)...)
 		}
 	}
-	flow.armHeldTimer()
 
 	return dispatch
 }

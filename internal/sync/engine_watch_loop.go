@@ -33,7 +33,7 @@ func (rt *engineFlow) runUntilSettled(
 }
 
 // runLoop owns steady-state watch execution. The same goroutine handles
-// observed replans, action completions, the held work's timer, reconcile
+// observed replans, action completions, what waits for a time, reconcile
 // completions, and outbox draining.
 func (rt *engineFlow) runLoop(
 	ctx context.Context,
@@ -235,16 +235,15 @@ func (rt *engineFlow) runLiveStep(
 	default:
 	}
 
-	if rt.canPrepareNow() && rt.sched.HasDueHeldWork(rt.deps.now()) {
-		return false, rt.releaseHeldFrontier(ctx)
-	}
-
-	dispatchCh, next := rt.dispatchChannelForOutbox()
-	if next < 0 && len(rt.outbox) > 0 && rt.sched.RunningCount() == 0 && !rt.hasPendingReplan() && !rt.hasAdmitTimer() {
+	dispatchCh, next, admitAt := rt.dispatchChannelForOutbox()
+	if next < 0 && len(rt.outbox) > 0 && rt.sched.RunningCount() == 0 && !rt.hasPendingReplan() && admitAt.IsZero() {
 		// Every queued action is held back by the slow start, yet nothing
 		// is in flight to finish and make room: the in-flight accounting is
 		// broken. Said loudly rather than waited on forever.
 		return false, fmt.Errorf("sync: dispatch stalled: %d queued actions, none admissible, nothing in flight", len(rt.outbox))
+	}
+	if did, err := rt.doOrWait(ctx, admitAt); did || err != nil {
+		return false, err
 	}
 	phase := rt.phase()
 	observe := runInputOn(phase, runInputObservations)
@@ -267,9 +266,6 @@ func (rt *engineFlow) runLiveStep(
 		return false, nil
 	case batch, ok := <-recvIf(observe, rt.resources.remoteBatches):
 		return rt.handleWatchRemoteBatchSignal(ctx, &batch, ok)
-	case <-recvIf(runInputOn(phase, runInputRefreshTick), rt.resources.refreshCh):
-		rt.runFullRemoteRefreshAsync(ctx)
-		return false, nil
 	case result, ok := <-rt.resources.refreshResults:
 		return rt.handleWatchRefreshResultSignal(ctx, &result, ok)
 	case <-p.maintenanceC:
@@ -277,10 +273,9 @@ func (rt *engineFlow) runLiveStep(
 		return false, nil
 	case observerErr, ok := <-recvIf(runInputOn(phase, runInputObserverErrs), rt.resources.observerErrs):
 		return rt.handleWatchObserverErrorSignal(ctx, observerErr, ok)
-	case <-rt.timers.heldCh:
-		return false, rt.handleHeldRelease(ctx)
-	case <-rt.admitTimerChan():
-		// A parked outbox entry is due; the next step dispatches it.
+	case <-rt.wake.ch:
+		// The next step does what is due, or waits for it again.
+		rt.wake.stop()
 		return false, nil
 	case request := <-recvIf(runInputOn(phase, runInputHeldDeleteConfirm), rt.resources.heldDeleteConfirms):
 		rt.handleHeldDeleteConfirm(ctx, request)
@@ -490,29 +485,27 @@ func observerExitError(observerName string, err error) error {
 // may be dispatched now: an empty outbox, a draining or replanning runtime,
 // every entry's target full under the slow start (R-6.8.25; a completion
 // wakes the loop), or every due entry parked on its admission instant
-// (R-6.8.24; the admit timer wakes the loop).
-func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncexec.StepWork, int) {
+// (R-6.8.24), the soonest of which is the time returned.
+func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncexec.StepWork, int, time.Time) {
 	outbox := rt.currentOutbox()
 	if len(outbox) == 0 {
-		rt.stopAdmitTimer()
-		return nil, -1
+		return nil, -1, time.Time{}
 	}
 
 	if rt.isDraining() {
 		rt.mustAssertDispatchAdmissionSealed(outbox, "dispatch channel for outbox")
-		return nil, -1
+		return nil, -1, time.Time{}
 	}
 	if rt.hasPendingReplan() {
-		return nil, -1
+		return nil, -1, time.Time{}
 	}
 
 	next, admitAt := rt.nextDispatchable(outbox, rt.deps.now())
-	rt.armAdmitTimer(admitAt)
 	if next < 0 {
-		return nil, -1
+		return nil, -1, admitAt
 	}
 
-	return rt.dispatchCh, next
+	return rt.dispatchCh, next, time.Time{}
 }
 
 func (rt *engineFlow) handleWatchReplanReady(
@@ -587,15 +580,6 @@ func (rt *engineFlow) handleWatchObserverError(ctx context.Context, observerErr 
 	}
 
 	return nil
-}
-
-func (rt *engineFlow) handleHeldRelease(ctx context.Context) error {
-	if rt.hasPendingReplan() {
-		rt.deps.logger.Debug("held work is due, but a new plan is coming; the plan decides it again")
-		return nil
-	}
-
-	return rt.releaseHeldFrontier(ctx)
 }
 
 // logPassWait is the periodic progress line while a pass

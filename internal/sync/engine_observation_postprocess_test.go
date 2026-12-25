@@ -199,7 +199,7 @@ func TestHandleRemoteObservationBatch_MountRootWatchCommitsObservedRowsAndPendin
 }
 
 // Validates: R-2.8.3
-func TestHandleRemoteObservationBatch_MountRootEnumerateClampRearmsRefreshTimerImmediately(t *testing.T) {
+func TestHandleRemoteObservationBatch_MountRootEnumerateClampBringsTheNextFullCheckForwardAtOnce(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -217,12 +217,11 @@ func TestHandleRemoteObservationBatch_MountRootEnumerateClampRearmsRefreshTimerI
 		clock.Now(),
 		syncdomain.RemoteObservationModeDelta,
 	))
-	require.NoError(t, rt.armFullRefreshTimer(ctx))
+	require.NoError(t, rt.scheduleFullRefresh(ctx))
 
 	initialDueAt := clock.Now().Add(syncdomain.FullRemoteRefreshInterval)
 	enumerateDueAt := clock.Now().Add(syncstore.RemoteRefreshEnumerateInterval)
-	assert.True(t, clock.HasPendingTimerAt(initialDueAt))
-	assert.False(t, clock.HasPendingTimerAt(enumerateDueAt))
+	assert.Equal(t, initialDueAt, rt.resources.refreshAt)
 
 	batch := testMountRootWatchBatch(
 		syncdomain.RemoteObservationModeEnumerate,
@@ -236,8 +235,7 @@ func TestHandleRemoteObservationBatch_MountRootEnumerateClampRearmsRefreshTimerI
 	state, err := eng.store.ReadObservationState(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, enumerateDueAt.UnixNano(), state.NextFullRemoteRefreshAt)
-	assert.False(t, clock.HasPendingTimerAt(initialDueAt))
-	assert.True(t, clock.HasPendingTimerAt(enumerateDueAt))
+	assert.Equal(t, enumerateDueAt, rt.resources.refreshAt)
 }
 
 // Validates: R-2.10.4
@@ -386,7 +384,7 @@ func TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain(t
 	require.NoError(t, err)
 
 	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
-	assert.True(t, clock.HasPendingTimerAt(clock.Now().Add(time.Minute)))
+	assert.Equal(t, clock.Now().Add(time.Minute), rt.resources.refreshAt)
 }
 
 // Validates: R-2.10.4

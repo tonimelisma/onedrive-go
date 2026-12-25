@@ -445,7 +445,7 @@ func installManualClockForTestEngine(eng *testEngine, clock *syncfixture.ManualC
 
 func runFullRemoteRefreshAsyncForTest(t *testing.T, eng *testEngine, ctx context.Context) {
 	t.Helper()
-	testEngineFlow(t, eng).runFullRemoteRefreshAsync(ctx)
+	require.NoError(t, testEngineFlow(t, eng).runFullRemoteRefreshAsync(ctx))
 }
 
 func isTestBlockScopeed(eng *testEngine, key syncdomain.ScopeKey) bool {

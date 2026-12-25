@@ -485,8 +485,8 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 	})
 
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventHeldTimerArmed
-	}, "timer re-armed after trial failure")
+		return event.Type == engineDebugEventWakeSet
+	}, "the next trial is waited for after the failed one")
 	cancel()
 
 	block, ok := getTestBlockScope(eng, syncdomain.SKService())
@@ -658,7 +658,7 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	rt.runFullRemoteRefreshAsync(ctx)
+	require.NoError(t, rt.runFullRemoteRefreshAsync(ctx))
 	waitForRefreshDone(t, t.Context(), eng)
 
 	select {

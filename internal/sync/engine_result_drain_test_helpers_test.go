@@ -31,7 +31,7 @@ func startDrainLoop(t *testing.T) (chan syncexec.Completion, func(), *testEngine
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
-		defer rt.resetHeldTimer(nil)
+		defer rt.wake.stop()
 		runResultDrainLoopForTest(ctx, rt, bl, results)
 		return nil
 	})
@@ -58,6 +58,13 @@ func runResultDrainLoopForTest(
 	var outbox []*syncexec.StepWork
 
 	for {
+		if rt.sched.HasDueHeldWork(rt.deps.now()) {
+			released, err := rt.releaseDueHeldWork(ctx)
+			mustNoDrainLoopError(err)
+			outbox = append(outbox, released...)
+			continue
+		}
+		rt.setWake(rt.sched.NextDue())
 		if len(outbox) == 0 {
 			nextOutbox, done := runResultDrainLoopIdleForTest(ctx, rt, bl, results)
 			outbox = nextOutbox
@@ -87,10 +94,9 @@ func runResultDrainLoopIdleForTest(
 			return nil, true
 		}
 		return appendDrainOutcome(rt, ctx, bl, nil, &workerResult)
-	case <-rt.timers.heldCh:
-		released, err := rt.releaseDueHeldWork(ctx)
-		mustNoDrainLoopError(err)
-		return released, false
+	case <-rt.wake.ch:
+		rt.wake.stop()
+		return nil, false
 	case <-ctx.Done():
 		return nil, true
 	}
@@ -111,10 +117,9 @@ func runResultDrainLoopWithOutboxForTest(
 			return outbox, true
 		}
 		return appendDrainOutcome(rt, ctx, bl, outbox, &workerResult)
-	case <-rt.timers.heldCh:
-		released, err := rt.releaseDueHeldWork(ctx)
-		mustNoDrainLoopError(err)
-		return append(outbox, released...), false
+	case <-rt.wake.ch:
+		rt.wake.stop()
+		return outbox, false
 	case <-ctx.Done():
 		return outbox, true
 	}

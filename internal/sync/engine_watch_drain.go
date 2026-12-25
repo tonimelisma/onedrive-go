@@ -10,7 +10,7 @@ import (
 
 func (rt *engineFlow) beginDrain(ctx context.Context) {
 	if rt.enterDraining() {
-		rt.stopDrainTimers()
+		rt.wake.stop()
 		// The stop's one bound for recording the completions still to come
 		// is set when the watch first sees its stop, measured from the
 		// cancel (beginStopDrain).
@@ -24,12 +24,6 @@ func (rt *engineFlow) beginDrain(ctx context.Context) {
 	rt.completeDrainOutbox()
 	rt.refreshDrainCompletionSources()
 	rt.mustAssertInvariants(ctx, "begin watch drain")
-}
-
-func (rt *engineFlow) stopDrainTimers() {
-	rt.resetHeldTimer(nil)
-	rt.stopAdmitTimer()
-	rt.stopLookTimer()
 }
 
 func (rt *engineFlow) completeDrainOutbox() {

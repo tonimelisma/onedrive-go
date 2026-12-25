@@ -148,7 +148,6 @@ type runInput uint8
 
 const (
 	runInputObservations runInput = iota // local batches, protected-root events, remote batches
-	runInputRefreshTick
 	runInputObserverErrs
 	runInputWaitLog
 	runInputHeldDeleteConfirm // a user's confirmation of held deletes
@@ -160,7 +159,7 @@ const (
 var runInputsEnabled = map[runPhase][]runInput{ //nolint:gochecknoglobals // the fixed per-phase input table, never written
 	runPhaseSyncing: {runInputWaitLog},
 	runPhaseWatching: {
-		runInputObservations, runInputRefreshTick, runInputObserverErrs, runInputHeldDeleteConfirm,
+		runInputObservations, runInputObserverErrs, runInputHeldDeleteConfirm,
 	},
 }
 
