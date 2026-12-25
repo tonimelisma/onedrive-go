@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -55,15 +54,10 @@ func writeSyncConfig(t *testing.T, syncDir string) (string, map[string]string) {
 }
 
 // driveSection is the config section that syncs a test drive's own files with
-// syncDir: the drive's shortcuts are left out. A test of shared folders
-// writes its section without this.
+// syncDir: the drive's shortcuts are left out. A test of a shortcut writes its
+// config with writeShortcutConfig.
 func driveSection(driveID, syncDir string) string {
-	ignored := make([]string, 0, len(suiteShortcuts[driveID]))
-	for _, shortcut := range suiteShortcuts[driveID] {
-		ignored = append(ignored, strconv.Quote(shortcut))
-	}
-
-	return fmt.Sprintf("[%q]\nsync_dir = %q\nignored_dirs = [%s]\n", driveID, syncDir, strings.Join(ignored, ", "))
+	return shortcutDriveSection(driveID, syncDir, suiteShortcuts[driveID], "")
 }
 
 // writeIsolatedSharedRootSyncConfig creates a per-test sync config that targets

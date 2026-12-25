@@ -28,6 +28,16 @@ const stressMultisyncTarget = "./internal/multisync"
 // arguments, status lines and deadlines take it from here.
 const stressRepeatRuns = 50
 
+// stressUncheckedPointers builds the SQLite library of the repeated steps
+// without checkptr, the pointer check that -race turns on. The library is C
+// translated to Go, all pointer arithmetic, and the check is half of what one
+// pass of the multisync tests costs. The race detector stays on in every
+// package, the library included: with it off there, the linker may keep the
+// library's copy of shared generic code (sync.Map's), and the detector then
+// reports races that are none. The race runs of the sync tree and the full
+// tier check the library's pointers.
+const stressUncheckedPointers = "-gcflags=modernc.org/...=-d=checkptr=0"
+
 // A repeated step's go test deadline follows from what one pass of its
 // members may cost: that budget for the cores, times stressRepeatRuns, times
 // stressRepeatMargin. On a host with fewer cores than unitTestReferenceCores a
@@ -44,11 +54,12 @@ const (
 	stressRepeatMargin = 1.5
 
 	// stressMultisyncPassBudget is one pass of every multisync test on a CI
-	// runner: fifty took 11m57s in the scheduled run of 2026-11-15, 14.3 s a
-	// pass. On a shared 2-core host one race pass took 22.4 s on 2026-11-15,
-	// 44.8 core-seconds; the small-host budget is about twice that.
-	stressMultisyncPassBudget              = 20 * time.Second
-	stressMultisyncPassSmallHostCoreBudget = 90 * time.Second
+	// runner. Nearly all of it is the shared-folder tests' real syncs, 738 of
+	// them. One pass took 250 core-seconds on a shared 4-core host on
+	// 2026-12-25, which is 63 s of its four cores. The small-host budget is
+	// about twice the measured core time.
+	stressMultisyncPassBudget              = 60 * time.Second
+	stressMultisyncPassSmallHostCoreBudget = 480 * time.Second
 
 	// stressSyncConcurrencyPassBudget is one pass of the sync step's members
 	// on a CI runner: fifty passes of a selection of 244 tests took 39m23s in
@@ -129,7 +140,7 @@ func (s *stressRepeatedStep) timeout(cores int) time.Duration {
 // which runs to thousands of characters.
 func (s *stressRepeatedStep) command(cores int, markedTests []string) stressCommandSpec {
 	args := []string{
-		"test", "-json", "-race",
+		"test", "-json", "-race", stressUncheckedPointers,
 		"-count=" + strconv.Itoa(stressRepeatRuns),
 		"-shuffle=on",
 		"-timeout=" + s.timeout(cores).String(),

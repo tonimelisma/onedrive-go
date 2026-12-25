@@ -422,12 +422,16 @@ func TestRun_AFolderItCannotCleanFails(t *testing.T) {
 
 	t.Run("two names become one", func(t *testing.T) {
 		folder := t.TempDir()
-		for _, name := range []string{firstEmail, strings.ToUpper(firstEmail)} {
+		// Two spellings that are two files also where a volume folds case.
+		for _, name := range []string{firstEmail, url.QueryEscape(firstEmail)} {
 			require.NoError(t, os.WriteFile(filepath.Join(folder, name), nil, 0o600))
 		}
 		err := run(root, folder, nil, nil)
 		require.ErrorContains(t, err, "the same name")
 		assertHoldsNone(t, err.Error(), "the error")
+		left, listErr := os.ReadDir(folder)
+		require.NoError(t, listErr)
+		assert.Len(t, left, 2, "neither file is lost")
 	})
 	t.Run("a link", func(t *testing.T) {
 		folder := t.TempDir()

@@ -116,6 +116,21 @@ func requireShortcutFixture(t *testing.T, kind shortcutFixtureKind) *resolvedSho
 	return fixture
 }
 
+// writeShortcutConfig writes a config that syncs the shortcut fixture's parent
+// drive with syncDir: of the drive's shortcuts, the fixture's alone.
+// globalTOML holds keys that go before the drive's section.
+func writeShortcutConfig(
+	t *testing.T, fixture *resolvedShortcutFixture, syncDir, globalTOML string,
+) (string, map[string]string) {
+	t.Helper()
+
+	env := isolatedClient(t, fixture.ParentDrive)
+	section := shortcutDriveSection(
+		fixture.ParentDrive, syncDir, suiteShortcuts[fixture.ParentDrive], fixture.ShortcutName)
+
+	return writeConfigFile(t, globalTOML+section), env
+}
+
 // shortcutFailureText says why a test cannot have its shortcut, or could not
 // put it back, and keeps a missing one in mind for the tests that follow.
 func shortcutFailureText(fixture *resolvedShortcutFixture, err error) string {

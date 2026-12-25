@@ -41,7 +41,7 @@ func TestStressRepeatedStepsRunExactlyTheMarkedTests(t *testing.T) {
 //
 // A repeated step's go test deadline is what one pass of its members may cost
 // on the cores, times the runs, times the margin, so a deadline is never a
-// bare number: 25 and 75 minutes on a CI runner, and on 2 cores the
+// bare number: 75 minutes for each step on a CI runner, and on 2 cores the
 // small-host budgets halved, times the same runs and margin. The runs are one
 // constant in the arguments and the status line, which names the sync step's
 // marked tests by their count instead of their pattern. Every deadline
@@ -50,8 +50,8 @@ func TestStressRepeatedStepsDeadlinesFollowFromTheirPassBudget(t *testing.T) {
 	t.Parallel()
 
 	for cores, deadlines := range map[int][]string{
-		4: {"25m0s", "1h15m0s"},
-		2: {"56m15s", "7h30m0s"},
+		4: {"1h15m0s", "1h15m0s"},
+		2: {"5h0m0s", "7h30m0s"},
 	} {
 		steps := stressRepeatedSteps()
 		require.Len(t, steps, len(deadlines))
@@ -62,7 +62,10 @@ func TestStressRepeatedStepsDeadlinesFollowFromTheirPassBudget(t *testing.T) {
 			assert.Equal(t, want, step.timeout(cores), where)
 
 			command := step.command(cores, []string{plantedStressMember})
-			head := []string{"test", "-json", "-race", "-count=50", "-shuffle=on", "-timeout=" + deadlines[i]}
+			head := []string{
+				"test", "-json", "-race", "-gcflags=modernc.org/...=-d=checkptr=0",
+				"-count=50", "-shuffle=on", "-timeout=" + deadlines[i],
+			}
 			require.GreaterOrEqual(t, len(command.args), len(head), where)
 			assert.Equal(t, head, command.args[:len(head)], where)
 			shown := "==> go " + strings.Join(head, " ")
@@ -76,6 +79,24 @@ func TestStressRepeatedStepsDeadlinesFollowFromTheirPassBudget(t *testing.T) {
 	assert.Equal(t, 30*time.Second, stressMemberRunBudgetFor(4))
 	assert.Equal(t, 90*time.Second, stressMemberRunBudgetFor(2))
 	assert.Equal(t, 180*time.Second, stressMemberRunBudgetFor(1))
+}
+
+// Validates: R-6.10.8
+//
+// The fifty-times steps alone leave out checkptr, and only for the SQLite
+// library. The race runs of the sync tree check its pointers too.
+func TestStressLeavesPointerChecksOutOfTheRepeatedStepsAlone(t *testing.T) {
+	t.Parallel()
+
+	steps := stressRepeatedSteps()
+	for i := range steps {
+		args := steps[i].command(unitTestReferenceCores, []string{plantedStressMember}).args
+		assert.Contains(t, args, "-gcflags=modernc.org/...=-d=checkptr=0", string(steps[i].name))
+		assert.Contains(t, args, "-race", string(steps[i].name))
+	}
+	for _, arg := range stressSyncRaceCommand(unitTestReferenceCores).args {
+		assert.NotContains(t, arg, "gcflags")
+	}
 }
 
 // stressMultisyncPackagePath is the import path go test reports for the

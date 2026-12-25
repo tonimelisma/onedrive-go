@@ -30,7 +30,7 @@ func TestRunOnce_ATakenPlaceIsSaidInEveryMode(t *testing.T) {
 			t.Run(tc.name+", "+mode.String(), func(t *testing.T) {
 				s := newSharedFolders(t)
 				if tc.synced {
-					s = newSyncedSharedFolders(t)
+					s.sync()
 					s.cloud.edit(func() { s.cloud.move(redLink, ownRoot, tc.place) })
 				}
 				s.write(tc.own, "own-file")
