@@ -1518,7 +1518,7 @@ func TestRunOnce_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T) {
 // status showed "Syncing" with a phantom remote change indefinitely.
 //
 // Validates: R-2.17.2
-func TestRunOnce_FullRescanDropsUnsyncedRemoteStateOrphans(t *testing.T) {
+func TestRunOnce_FullRescanDropsUnsyncedRemoteStateThatIsGone(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -1526,7 +1526,7 @@ func TestRunOnce_FullRescanDropsUnsyncedRemoteStateOrphans(t *testing.T) {
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
 			return syncfixture.DeltaPageWithItems([]graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}, "token-1"), nil
 		},
-		// The orphan is confirmed gone by a live lookup.
+		// A direct read finds neither of them.
 		GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
 			return nil, graph.ErrNotFound
 		},

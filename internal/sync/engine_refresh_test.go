@@ -241,7 +241,7 @@ func TestObserveAndCommitRemoteFull(t *testing.T) {
 
 	ctx := t.Context()
 
-	// Seed the synced state with file1 + file2 (file2 will become an orphan).
+	// Seed the synced state with file1 + file2 (OneDrive lists file2 no more).
 
 	require.NoError(t, e.store.CommitObservation(ctx, []syncdomain.ObservedItem{
 		{DriveID: driveID, ItemID: "f1", Name: "file1.txt", ItemType: syncdomain.ItemTypeFile},
@@ -254,7 +254,7 @@ func TestObserveAndCommitRemoteFull(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	// file1 is still there; the orphan delete removed file2.
+	// file1 is still there; file2 is not listed and went.
 	remoteRows, err := e.store.ListRemoteState(ctx)
 	require.NoError(t, err)
 	remotePaths := make([]string, 0, len(remoteRows))
@@ -381,7 +381,7 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 
 	ctx := t.Context()
 
-	// Seed the synced state matching delta exactly — no orphans.
+	// Seed the synced state matching delta exactly, so nothing is missing.
 
 	ready := setupWatchEngine(t, e)
 	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)

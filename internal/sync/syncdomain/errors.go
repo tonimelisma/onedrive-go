@@ -115,8 +115,9 @@ func ResyncKindOf(err error) ResyncKind {
 	return ResyncKindUnknown
 }
 
-// ErrRemoteObservationIncomplete is returned when remote observation cannot
-// materialize a provider item safely enough to advance the delta cursor.
+// ErrRemoteObservationIncomplete says that a listing of a shared folder is no
+// picture of it: an item in it hangs off a folder that is not listed. What such a
+// listing lacks proves nothing.
 var ErrRemoteObservationIncomplete = errors.New("OneDrive change list was incomplete")
 
 // ErrMountRootUnavailable is returned when the sync root for a mounted content

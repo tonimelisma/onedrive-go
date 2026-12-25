@@ -375,7 +375,7 @@ func TestRunOnce_RemoteFolderDeleteRemovesLocalTreeAndLeavesNoDrift(t *testing.T
 // alone, and the item's move is part of a subtree delta never repeats. Its
 // remote_state row stayed at the old path as a ghost, so the synced local
 // copy was never deleted (model test seed 28). The folder's tombstone makes
-// a full refresh due shortly after, whose orphans are confirmed by ID.
+// a full refresh due shortly after, and what that lacks is read by ID.
 func TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally(t *testing.T) {
 	t.Parallel()
 
