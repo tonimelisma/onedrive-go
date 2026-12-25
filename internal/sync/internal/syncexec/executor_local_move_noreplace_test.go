@@ -168,10 +168,8 @@ func (c *noteCounter) NoteStep(_ context.Context, _ *syncdecide.Step, note *sync
 	return nil
 }
 
-// A local file move is noted before it renames, and the note taken back when the
-// rename did not happen. A move refused before its rename has none, and
-// neither do a folder's move and a spelling-only rename: neither can leave a
-// second name.
+// A local move is noted before it renames, and the note taken back when the
+// rename did not happen. A move refused before its rename has none.
 //
 // Validates: R-2.12.9
 func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
@@ -199,7 +197,7 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	}).Work())
 	require.NoError(t, folder.Err)
 
-	assert.Equal(t, 1, notes.written, "the file move recorded its intent; the refused move stopped before its rename, the folder recorded none")
+	assert.Equal(t, 2, notes.written, "the moves of the file and the folder recorded their intent; the refused move stopped before its rename")
 	assert.Zero(t, notes.takenBack, "the record of the finished step ends its note")
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "appeared.txt", "in the way\n")
@@ -209,7 +207,7 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 		Type: syncdomain.ActionLocalMove, Path: "appeared.txt", OldPath: "b.txt",
 	}).Work())
 	require.ErrorIs(t, late.Err, synctree.ErrTargetExists)
-	assert.Equal(t, 2, notes.written)
+	assert.Equal(t, 3, notes.written)
 	assert.Equal(t, 1, notes.takenBack, "the rename did not happen, so nothing is left for its note")
 }
 

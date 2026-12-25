@@ -59,22 +59,16 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
-	spellingOnly := isLocalSpellingOnlyMove(work.OldPath, work.Path)
-	noted := !spellingOnly && work.Step.Type == syncdomain.ItemTypeFile
-	if noted {
-		// Any move here is noted as one, which is what a file with two names is
-		// recognized by, and a temporary name by its own kind.
-		kind := syncdecide.Move
-		if work.Step.Kind == syncdecide.SetAside {
-			kind = work.Step.Kind
-		}
-		if err := e.note(ctx, work, &syncdecide.Begun{Kind: kind}); err != nil {
-			return e.failed(work, fmt.Errorf("recording the move of %s: %w", work.OldPath, err), syncdomain.PermissionCapabilityUnknown)
-		}
+	// The note is what a file with two names is recognized by. It comes after
+	// the checks, so another link the user has at the new name is not taken for
+	// the move's.
+	note := work.expected()
+	if err := e.note(ctx, work, note); err != nil {
+		return e.failed(work, fmt.Errorf("recording the move of %s: %w", work.OldPath, err), syncdomain.PermissionCapabilityUnknown)
 	}
-	err := e.renameLocal(ctx, work, source, dest, spellingOnly)
-	if err != nil && noted {
-		e.forgetNote(ctx, work) // the file is still where it was
+	err := e.renameLocal(ctx, work, source, dest, isLocalSpellingOnlyMove(work.OldPath, work.Path))
+	if err != nil && work.Step.Before.Begun == note {
+		e.forgetNote(ctx, work) // the entry is still where it was
 	}
 	if err != nil {
 		if errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
@@ -327,6 +321,9 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) Outcom
 		}
 	}
 
+	if noteErr := e.note(ctx, work, work.expected()); noteErr != nil {
+		return e.failed(work, fmt.Errorf("recording the move of %s: %w", work.OldPath, noteErr), syncdomain.PermissionCapabilityUnknown)
+	}
 	// The live modification time rides along: a rename on OneDrive otherwise
 	// resets it to now, and the next comparison would see a change.
 	item, err := e.items.MoveItemIfMatch(ctx, driveID, work.ItemID, newParentID, newName, graph.MoveOptions{
@@ -335,6 +332,8 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) Outcom
 	})
 	if err != nil {
 		if errors.Is(err, graph.ErrPreconditionFailed) {
+			e.forgetNote(ctx, work)
+
 			return e.failed(
 				work, stalePreconditionError("remote move item %s changed before mutation", work.ItemID),
 				syncdomain.PermissionCapabilityRemoteWrite,

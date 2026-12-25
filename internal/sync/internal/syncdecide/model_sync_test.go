@@ -70,6 +70,8 @@ type runningStep struct {
 	acted  bool
 	result *Result
 	begun  Begun
+	// halves says that a move here links the file to its new name first.
+	halves bool
 	// cut says that the step ended nobody knows how.
 	cut bool
 	// nameLeft is the old name a move here could not take away.
@@ -481,13 +483,10 @@ func (m *modelSync) begin(step *runningStep) {
 			m.removeOtherHalf(step, m.w.sides[step.Side].things[id])
 		}
 	}
-	halves := step.Kind == Move && step.Side == Here && step.Type == syncdomain.ItemTypeFile && !m.w.noIdentity && m.w.rnd.Intn(4) == 0
-	if !step.Kind.NeedsNote() && !halves {
-		return
-	}
+	step.halves = step.Kind == Move && step.Side == Here && step.Type == syncdomain.ItemTypeFile && !m.w.noIdentity && m.w.rnd.Intn(4) == 0
 	facts := Facts{Hash: step.Source.Facts.Hash, Size: step.Source.Facts.Size}
 	switch {
-	case step.Kind == Delete || halves:
+	case step.Kind == Delete || step.Kind == Move:
 		facts = Facts{ID: step.Before.Facts.ID}
 	case step.Side == OneDrive:
 		facts.ID = step.Before.Facts.ID
@@ -570,7 +569,7 @@ func (m *modelSync) tryToAct(step *runningStep) (Facts, Version, bool) {
 	if t.folder && parent != "" && s.isIn(parent, t.id) {
 		return Facts{}, 0, false
 	}
-	if step.begun.Kind == Move && s.at(parent, step.To.Name) == nil { // in two halves
+	if step.halves && s.at(parent, step.To.Name) == nil { // in two halves
 		second := s.add(parent, step.To.Name, t.body)
 		switch m.w.rnd.Intn(4) {
 		case 0:

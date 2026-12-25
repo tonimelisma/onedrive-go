@@ -189,9 +189,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 	for steps := work.Ready(); len(steps) > 0; steps = work.Ready() {
 		for i := range steps {
 			step := &steps[i]
-			if step.Kind.NeedsNote() {
-				require.NoError(d.t, d.NoteStep(ctx, step, noteOf(step, &step.Source.Facts, d.tick())))
-			}
+			require.NoError(d.t, d.NoteStep(ctx, step, noteOf(step, &step.Source.Facts, d.tick())))
 			result := d.carryOut(step)
 			kept := d.keeps && step.Kind == syncdecide.Delete && step.Type == syncdomain.ItemTypeFolder
 			require.NoError(d.t, d.CommitStep(ctx, &StepCommit{Step: step, Result: result, DriveID: driveid.New(itemTestDrive), Kept: kept}))

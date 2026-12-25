@@ -206,7 +206,8 @@ func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionRes
 	exec := NewExecution(wp.cfg)
 	outcome, ended := exec.takeSecondNameAway(ctx, work)
 	if !ended {
-		if work.Step.Kind.NeedsNote() {
+		// A move writes its note once its checks have passed.
+		if work.Step.Kind != syncdecide.Move && work.Step.Kind != syncdecide.SetAside {
 			if err := exec.note(ctx, work, work.expected()); err != nil {
 				return actionResult{err: err, stage: "write the step down"}
 			}

@@ -17,12 +17,9 @@ const (
 	Delete   StepKind = "delete"
 )
 
-// NeedsNote reports whether the step is written down before it runs
-// (Held.Begun): the next look could not tell its result from a change of the
-// user's. Both sides agree after a plain move.
-func (k StepKind) NeedsNote() bool { return k != Move }
-
-// Step is one operation on one item on one side.
+// Step is one operation on one item on one side. It is written down before it
+// changes the side (Held.Begun): the next look could not tell its result from a
+// change of the user's.
 type Step struct {
 	Kind StepKind
 	Item Key

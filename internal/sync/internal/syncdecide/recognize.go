@@ -416,7 +416,7 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 	held := &x.Sides[r.side]
 	x.anew = x.anew || r.side == OneDrive && held.Presence != None && held.Facts.ID != e.Facts.ID
 	if held.Begun != nil && !r.halfMoved[x.Key] {
-		x.settle(r.side, e, r.Began)
+		x.settle(r.side, e, place, r.Began)
 	}
 	if held.Presence == None { // back after both sides had lost it
 		held.Version = x.nextVersion()
@@ -440,8 +440,8 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 // settle ends a begun step whose result the side shows, so that the result
 // counts as sync's and only what differs from it as the user's. The step can
 // have ended long after it began, so it counts as written when it was seen.
-func (i *Item) settle(side Side, e *Entry, seen int64) {
-	held := &i.Sides[side]
+func (x *row) settle(side Side, e *Entry, at Place, seen int64) {
+	i, held := &x.Item, &x.Sides[side]
 	b := held.Begun
 	held.Begun, held.Wrote = nil, max(b.At, seen)
 	switch b.Kind {
@@ -463,7 +463,13 @@ func (i *Item) settle(side Side, e *Entry, seen int64) {
 		}
 	case SetAside:
 		held.Aside = b.To.Name // where that is the name it has
-	case Move, Delete: // where it is says whether it was moved
+	case Move:
+		// The move took it to where the other side had it: both have had it there.
+		if other := &x.was.Sides[side.Other()]; other.Presence == Has && samePlace(at, b.To) && samePlace(other.Place, b.To) {
+			held.Place = b.To
+			i.Agreed = &Agreement{Place: b.To, Version: i.agreed().Version}
+		}
+	case Delete: // where it is says whether it was deleted
 	}
 }
 

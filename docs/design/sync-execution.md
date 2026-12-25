@@ -53,7 +53,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | A step records observed or proven local facts, keep a pending remote edit visible, and folder creates record local filesystem identity. | `TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile`, `TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity` |
 | Edit/edit and create/create conflicts keep both versions: the file here gets a conflict name, OneDrive's version comes down at the path, and the copy goes up. | `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`, `TestRunOnce_AConflictCopyAtThePassBoundIsUploaded` |
 | A file edited here and deleted on OneDrive goes up again, while a stale local delete ends as superseded, so that the next look decides instead of the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_SizeAndTimeProveNothing`, `TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent` |
-| Every step but a plain move is written down before it runs, and the worker records what it left before it reports the end, also as the run is being stopped. | `TestWorkerPool_RecordsTheStepsItRan`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestStoreItems_ACrashLosesTheRecordNotTheNote` |
+| Every step is written down before it changes its side, and the worker records what it left before it reports the end, also as the run is being stopped. | `TestWorkerPool_RecordsTheStepsItRan`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestStoreItems_ACrashLosesTheRecordNotTheNote` |
 | Local mutation is refused beneath a symlinked ancestor, at every mutating action, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
 | Uploads read through a followed alias: a file beneath a directory symlink whose target is outside the sync root uploads with the target content, its followed facts are still checked against the plan, the same path still refuses a download, and a path that lexically leaves the root is refused. | `TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot`, `TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds`, `TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget`, `TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused`, `TestExecutor_Upload_PathLeavingSyncRootIsRefused`, `TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition` |
 | Local deletes and download overwrites act only on the inode they verified, keep a file replaced or written mid-check and one whose synced content is unknown, and leave no copy behind. | `TestDeleteLocalFile_RemovesTheVerifiedFile`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`, `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded`, `TestRemoveVerifiedRegularFile_RemovesTheVerifiedFile`, `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`, `TestVerifiedOperations_InPlaceWriteAfterVerifyIsKept`, `TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`, `TestRunOnce_RemoteDeleteLeavesNoCopyBehind`, `TestRunOnce_DownloadOverwriteLeavesNoCopyBehind`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted` |
@@ -96,8 +96,8 @@ instead of racing an idle worker receive.
 
 Each action comes with its step (`StepWork` in the `StepBook`, `step.go`):
 
-- Every step but a plain move is written down before it runs
-  (`StepRecords.NoteStep`), a move here once it starts. The note is the step's
+- Every step is written down before it changes its side
+  (`StepRecords.NoteStep`), a move once its checks have passed. The note is the step's
   own (`syncdecide.Begun` on `Step.Before`, `Executor.note`), and the executor
   reads what an earlier try left from it. The note of a create on
   OneDrive gets the new item's ID as soon as OneDrive tells it, and the note of
@@ -351,13 +351,11 @@ could not remove its old name (`synctree.ErrSourceNotRemoved`) happened, and
 the name left is logged (`TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened`).
 That name is a second name of the moved file (a copy, where there are no
 hard links), which a later pass would read as a new local file and upload a
-second time. So a file's local move writes its step down before it renames,
+second time. So a local move, like every step, writes its step down before it renames,
 and takes the note back when the rename did not happen
 (`TestExecutor_LocalMove_RecordsItsIntentAroundTheRename`). A move that left its
 old name records both names (`Result.NameLeft`), and a process that died in
-between leaves the note alone. A folder's move and a spelling-only rename write
-none: neither can leave a second name, and on a volume that folds case the two
-spellings of a spelling-only rename are one entry. The next look knows the file
+between leaves the note alone. The next look knows the file
 under both names as one item, and the item's next step takes away the name that
 is one too many (`finishHalfMove`), only while both name one entry and the file
 still has the synced content; anything else at the old name is the user's and

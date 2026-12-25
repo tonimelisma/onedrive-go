@@ -1446,6 +1446,57 @@ func TestRunOnce_LostMoveAnswerAfterARemoteEditStillAppliesTheEdit(t *testing.T)
 
 // Validates: R-2.17.1, R-2.17.2
 //
+// A rename that reached OneDrive is known as sync's own when its answer was
+// lost, so what the user names the item next, or its old name again, wins.
+func TestRunOnce_ARenameAfterALostMoveAnswerWins(t *testing.T) {
+	t.Parallel()
+
+	for _, next := range []string{"third", "first"} {
+		for _, folder := range []bool{false, true} {
+			t.Run(fmt.Sprintf("to %s, folder %t", next, folder), func(t *testing.T) {
+				t.Parallel()
+
+				remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+				if folder {
+					remote.addFolder("item-a", "root", "first")
+				} else {
+					remote.addFile(t, "item-a", "root", "first", "alpha\n")
+				}
+				client := remote.client(t)
+				move, lost := client.MoveItemOptsFn, false
+				client.MoveItemOptsFn = func(
+					ctx context.Context, driveID driveid.ID, itemID, newParentID, newName string, opts graph.MoveOptions,
+				) (*graph.Item, error) {
+					item, err := move(ctx, driveID, itemID, newParentID, newName, opts)
+					if err != nil || lost {
+						return item, err
+					}
+					lost = true
+					return nil, &graph.GraphError{StatusCode: http.StatusGatewayTimeout, Err: graph.ErrServerError}
+				}
+				eng, syncRoot := newTestEngine(t, client)
+				runScenarioPass(t, eng)
+
+				require.NoError(t, os.Rename(filepath.Join(syncRoot, "first"), filepath.Join(syncRoot, "second")))
+				_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+				require.NoError(t, err)
+				require.True(t, lost)
+				require.NoError(t, os.Rename(filepath.Join(syncRoot, "second"), filepath.Join(syncRoot, next)))
+
+				installManualClock(eng.Engine, syncfixture.NewManualClock(time.Now().Add(time.Hour))) // the failed try's wait is over
+				report := runScenarioPass(t, eng)
+				assert.Zero(t, report.Failed)
+				assert.Equal(t, next, remote.pathOf("item-a"))
+				_, err = os.Lstat(filepath.Join(syncRoot, next))
+				require.NoError(t, err)
+				requireScenarioQuietPlan(t, eng)
+			})
+		}
+	}
+}
+
+// Validates: R-2.17.1, R-2.17.2
+//
 // A move on OneDrive whose answer was lost is found by the next look, on
 // OneDrive's list or, while that is behind, by reading the item: nothing is
 // moved again, and nothing is left to do.

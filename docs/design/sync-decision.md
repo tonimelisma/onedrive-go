@@ -236,10 +236,11 @@ another wants is set aside under a temporary name. Whatever cannot run says why
 (`Work.Left`); an empty `Left` is a finished sync. A finished step makes the
 work look again only at what waited for it.
 
-Every step but a plain move is written down before it runs
-(`StepKind.NeedsNote`), because the next look could not tell its result from the
-user's work. Both sides agree after a plain move. A local move done as a link and
-an unlink needs a note, for the time the file has two names; when the old name
+Every step is written down before it changes its side (`Held.Begun`), because
+the next look could not tell its result from the user's work. A rename whose
+answer was lost is sync's own that way, and the name the user gives the item next
+wins over it (`TestRunOnce_ARenameAfterALostMoveAnswerWins`). A local move done as
+a link and an unlink has two names for a time, which the note tells; when the old name
 stays, the result says so (`Result.NameLeft`), and that item waits for the next
 look. Until the second name is gone, that note alone tells it from a file of the
 user's, so a later step takes the name away before it writes its own note
