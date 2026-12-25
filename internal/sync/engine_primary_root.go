@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
@@ -96,7 +97,7 @@ func (flow *observation) executeDriveRootObservation(
 	fullReconcile bool,
 ) (syncobserve.RemoteObservationBatch, error) {
 	if fullReconcile {
-		return flow.executeDriveRootFullObservation(ctx, syncdomain.ExtentWhole)
+		return flow.executeDriveRootFullObservation(ctx, nil)
 	}
 
 	events, token, topology, err := flow.observeRemoteWithShortcutTopology(ctx)
@@ -104,7 +105,7 @@ func (flow *observation) executeDriveRootObservation(
 		// Info: self-healing. A delete that happened while the position aged
 		// out is in no window: only a full refresh lacks the item (R-2.15.3).
 		flow.deps.logger.Info("OneDrive change history expired; rescanning the whole drive (this may take a while)")
-		return flow.executeDriveRootFullObservation(ctx, syncdomain.ResyncKindOf(err).Extent())
+		return flow.executeDriveRootFullObservation(ctx, err)
 	}
 	if issueType, ok := rootReadFailureIssueType(err); ok {
 		return flow.rootReadFailureBatch(syncdomain.RemoteObservationModeDelta, issueType, err), nil
@@ -121,11 +122,39 @@ func (flow *observation) executeDriveRootObservation(
 	return batch, err
 }
 
+// wholeListingCovers says what an item is that a listing of everything lacks:
+// deleted, or lost by OneDrive. The listing looks the same after either; only
+// what OneDrive says of the saved position tells them apart. So it is asked, once the
+// listing is there, for a loss while it was made to show, and before it is
+// saved, which replaces the position. refused is the answer a poll already
+// had, which made it list everything; nil when nobody asked.
+func (flow *observation) wholeListingCovers(ctx context.Context, refused error) (syncdomain.Extent, error) {
+	if refused == nil {
+		state, err := flow.deps.store.ReadObservationState(ctx)
+		if err != nil {
+			return syncdomain.ExtentChanges, fmt.Errorf("sync: reading observation state: %w", err)
+		}
+		if state.Cursor != "" {
+			refused = flow.remote.observer(&syncobserve.RemoteObserverInputs{Logger: flow.deps.logger}).AskPosition(ctx, state.Cursor)
+			flow.deps.logger.Debug("asked OneDrive whether the saved change-list position stands", slog.Any("refused", refused))
+		}
+	}
+
+	switch {
+	case refused == nil:
+		return syncdomain.ExtentWhole, nil
+	case errors.Is(refused, syncdomain.ErrDeltaExpired):
+		return syncdomain.ResyncKindOf(refused).Extent(), nil
+	default:
+		return syncdomain.ExtentChanges, fmt.Errorf("sync: asking about the saved change-list position: %w", refused)
+	}
+}
+
 // executeDriveRootFullObservation runs the full refresh and marks it as one,
-// which also restarts the full-refresh cadence.
+// which also restarts the full-refresh cadence. refused is wholeListingCovers'.
 func (flow *observation) executeDriveRootFullObservation(
 	ctx context.Context,
-	covers syncdomain.Extent,
+	refused error,
 ) (syncobserve.RemoteObservationBatch, error) {
 	full, err := flow.observeRemoteFullWithShortcutTopology(ctx)
 	// A later page whose position OneDrive refused twice is an unusable
@@ -144,7 +173,10 @@ func (flow *observation) executeDriveRootFullObservation(
 		newRemoteObservationFindingsBatch(),
 	)
 	batch.ShortcutTopology = full.topology
-	batch.Covers = covers
+	if err == nil {
+		batch.Covers, err = flow.wholeListingCovers(ctx, refused)
+	}
+
 	return batch, err
 }
 
@@ -159,7 +191,7 @@ func (flow *observation) executeMountRootObservation(
 
 	// A complete folder delta (requested, or after an expired position) is a
 	// full refresh like the drive root's: it restarts the cadence.
-	completeDelta := observed.mode == syncdomain.RemoteObservationModeDelta && observed.covers != syncdomain.ExtentChanges
+	completeDelta := observed.mode == syncdomain.RemoteObservationModeDelta && observed.whole
 	batch := buildRemoteObservationBatch(
 		observed.mode,
 		observed.items,
@@ -167,7 +199,9 @@ func (flow *observation) executeMountRootObservation(
 		fullReconcile || completeDelta,
 		newRemoteObservationFindingsBatch(),
 	)
-	batch.Covers = observed.covers
+	if err == nil && observed.whole {
+		batch.Covers, err = flow.wholeListingCovers(ctx, observed.refused)
+	}
 
 	return batch, err
 }

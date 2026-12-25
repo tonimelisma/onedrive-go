@@ -203,6 +203,11 @@ func (o *RemoteObserver) fullDelta(
 		fetched, err := o.fetchPageRetryingRejection(ctx, token, page)
 		if err != nil {
 			o.stats.errors.Add(1)
+			var unusable *syncdomain.DeltaExpiredError
+			if errors.As(err, &unusable) && unusable.Reason() != "" {
+				o.logger.Warn("The saved OneDrive change-list position cannot be continued; rescanning the whole drive",
+					slog.String("reason", unusable.Reason()), slog.Any("error", unusable.Unwrap()))
+			}
 
 			return nil, "", syncshortcut.ShortcutTopologyBatch{}, 0, err
 		}
@@ -726,6 +731,16 @@ func (o *RemoteObserver) setDeltaToken(token string) {
 	o.deltaToken = token
 }
 
+// AskPosition asks OneDrive whether the change list goes on from a saved
+// position, a drive's or a shared folder's: nil when it does, ErrDeltaExpired
+// with its kind when it does not, and any other error when OneDrive gave no
+// answer. The first page tells, since it is the one asked for by the position. What is on it is not used.
+func (o *RemoteObserver) AskPosition(ctx context.Context, position string) error {
+	_, err := o.fetchPageRetryingRejection(ctx, position, 0)
+
+	return err
+}
+
 // fetchPageRetryingRejection fetches one page and retries it once when
 // OneDrive refuses the token with a non-transient 4xx. A token refused twice
 // is unusable (R-2.15.2): retrying it every poll never succeeds, so it takes
@@ -744,9 +759,6 @@ func (o *RemoteObserver) fetchPageRetryingRejection(
 	if err == nil || !isCursorRejection(err) {
 		return fetched, err
 	}
-
-	o.logger.Warn("OneDrive keeps refusing the saved change-list position; rescanning the whole drive",
-		slog.Any("error", err))
 
 	return windowPage{}, syncdomain.NewCursorUnusableError("OneDrive refused the saved position twice", err)
 }

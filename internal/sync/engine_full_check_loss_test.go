@@ -1,0 +1,318 @@
+package sync
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	stdsynctest "testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
+
+// lossyDrive is a drive, or a folder shared from one, whose items can go
+// without its change list telling of it.
+type lossyDrive struct {
+	*testing.T
+	remote *moveScenarioRemote
+	shared bool
+	total  int
+	// given names the positions OneDrive hands out now. Those named otherwise
+	// are answered with refusal.
+	given   string
+	refusal error
+	// noAnswer, when set, is what OneDrive says when asked about any position.
+	noAnswer error
+	// atListing runs once, when the next full listing begins.
+	atListing func()
+	asked     int // how often a position was asked about
+	eng       *testEngine
+	root      string
+}
+
+const lossyFolder = "mount"
+
+func newLossyDrive(t *testing.T, shared bool, total int) *lossyDrive {
+	t.Helper()
+
+	d := &lossyDrive{T: t, remote: newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)), shared: shared, total: total, given: "before/"}
+	parent := scenarioRootID
+	if shared {
+		d.remote.addFolder(lossyFolder, scenarioRootID, "m")
+		parent = lossyFolder
+	}
+	for i := range total {
+		d.remote.addFile(t, d.id(i), parent, fmt.Sprintf("f%03d", i), fmt.Sprintf("content %d", i))
+	}
+	client := d.remote.client(t)
+	serve := client.DeltaFn
+	client.DeltaFn = func(ctx context.Context, driveID driveid.ID, token string) (*graph.DeltaPage, error) {
+		if err := d.answer(token); err != nil {
+			return nil, err
+		}
+		page, err := serve(ctx, driveID, token[strings.Index(token, "/")+1:])
+		if err != nil {
+			return nil, err
+		}
+		page.DeltaLink = d.given + page.DeltaLink
+
+		return page, nil
+	}
+	client.FolderDeltaFn = func(ctx context.Context, driveID driveid.ID, _, token string) ([]graph.Item, string, error) {
+		page, err := client.Delta(ctx, driveID, token)
+		if err != nil {
+			return nil, "", fmt.Errorf("read the shared folder's changes: %w", err)
+		}
+		var items []graph.Item
+		for i := range page.Items {
+			if page.Items[i].ParentID == lossyFolder {
+				items = append(items, page.Items[i])
+			}
+		}
+
+		return items, page.DeltaLink, nil
+	}
+	d.eng, d.root = newTestEngineInDirWith(t, t.Context(), client, t.TempDir(), func(in *engineInputs) {
+		if shared {
+			in.RemoteRootItemID, in.RemoteRootDeltaCapable = lossyFolder, true
+		}
+	})
+	d.eng.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) { return newSignalingWatcher(), nil }
+	require.NoError(t, d.run(false))
+	require.Equal(t, total, d.here())
+
+	return d
+}
+
+func (d *lossyDrive) id(i int) string { return fmt.Sprintf("item-%03d", i) }
+
+// answer is what OneDrive says when it is asked for the changes since token.
+func (d *lossyDrive) answer(token string) error {
+	if token == "" {
+		if begin := d.atListing; begin != nil {
+			d.atListing = nil
+			begin()
+		}
+
+		return nil
+	}
+	d.asked++
+	switch {
+	case d.noAnswer != nil:
+		return d.noAnswer
+	case !strings.HasPrefix(token, d.given):
+		return d.refusal
+	default:
+		return nil
+	}
+}
+
+func (d *lossyDrive) run(full bool) error {
+	_, err := d.eng.RunOnce(d.Context(), syncdomain.SyncBidirectional, RunOptions{FullReconcile: full})
+
+	return err
+}
+
+// here is how many of the files are on this computer.
+func (d *lossyDrive) here() int {
+	entries, err := os.ReadDir(d.root)
+	require.NoError(d, err)
+
+	return len(entries)
+}
+
+// there is how many of them OneDrive has.
+func (d *lossyDrive) there() int {
+	n := len(d.remote.tree())
+	if d.shared {
+		n-- // the shared folder itself
+	}
+
+	return n
+}
+
+// vanish takes the first gone files from OneDrive. Its change list never tells.
+func (d *lossyDrive) vanish(gone int) {
+	d.remote.mu.Lock()
+	defer d.remote.mu.Unlock()
+	for i := range gone {
+		d.remote.removeUnreported(d.id(i))
+	}
+}
+
+// expire refuses the positions given so far, for the reason code.
+func (d *lossyDrive) expire(code string) {
+	d.given, d.refusal = "after/", syncfixture.DeltaGone(code)
+}
+
+// wait lets time go by. In a synctest bubble that takes none.
+func (d *lossyDrive) wait(how time.Duration) { <-time.After(how) }
+
+const (
+	lossUploadWhatIsLost = "resyncChangesUploadDifferences"
+	lossDeleted          = "resyncChangesApplyDifferences"
+)
+
+// fullChecks are the ways to come to a full check of OneDrive. Each has change
+// happen between two passes and the full check be the first to meet it.
+func fullChecks() map[string]func(d *lossyDrive, change func()) {
+	// The watch runs only around the check: every minute of it costs
+	// milliseconds.
+	watch := func(d *lossyDrive, change func()) {
+		stop, done := runWatchInBackground(d.T, d.eng, syncdomain.SyncBidirectional, WatchOptions{PollInterval: 30 * time.Minute, Debounce: 5 * time.Millisecond})
+		change()
+		d.wait(3 * time.Hour)
+		stop()
+		require.NoError(d, <-done)
+	}
+
+	return map[string]func(d *lossyDrive, change func()){
+		"one-shot, a day later": func(d *lossyDrive, change func()) {
+			d.wait(time.Hour)
+			change()
+			d.wait(24 * time.Hour)
+			require.NoError(d, d.run(false))
+			require.NoError(d, d.run(false))
+		},
+		"one-shot, asked for": func(d *lossyDrive, change func()) {
+			d.wait(time.Hour)
+			change()
+			require.NoError(d, d.run(true))
+			require.NoError(d, d.run(false))
+		},
+		"watch, started late": func(d *lossyDrive, change func()) {
+			change()
+			d.wait(25 * time.Hour)
+			watch(d, func() {})
+		},
+		"watch, the daily check": func(d *lossyDrive, change func()) {
+			state, err := d.eng.store.ReadObservationState(d.Context())
+			require.NoError(d, err)
+			// Ten minutes, for no poll to come between the change and the check.
+			d.wait(time.Until(time.Unix(0, state.NextFullRemoteRefreshAt)) - 10*time.Minute)
+			watch(d, func() {
+				d.wait(9 * time.Minute)
+				change()
+			})
+		},
+	}
+}
+
+func lossyKind(shared bool) string {
+	if shared {
+		return "a shared folder"
+	}
+
+	return "a drive"
+}
+
+// A full check that is the first to meet a loss on OneDrive puts back there
+// what was lost, whatever the large-delete hold would say of its size, and
+// waits for nobody. What OneDrive says was deleted goes here too.
+//
+// Validates: R-2.15.6
+func TestFullCheck_OnlyOneDriveTellsALossFromADelete(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name        string
+		total, gone int
+		change      func(d *lossyDrive, gone int)
+		remaining   int
+	}{
+		{"lost, too few to hold", 10, 9, func(d *lossyDrive, gone int) { d.vanish(gone); d.expire(lossUploadWhatIsLost) }, 10},
+		{"lost, enough to hold", 60, 51, func(d *lossyDrive, gone int) { d.vanish(gone); d.expire(lossUploadWhatIsLost) }, 60},
+		{"lost, no reason given", 60, 51, func(d *lossyDrive, gone int) { d.vanish(gone); d.expire("") }, 60},
+		{"lost while OneDrive is listed", 10, 9, func(d *lossyDrive, gone int) {
+			d.atListing = func() { d.vanish(gone); d.expire(lossUploadWhatIsLost) }
+		}, 10},
+		{"deleted, the position expired", 10, 9, func(d *lossyDrive, gone int) { d.vanish(gone); d.expire(lossDeleted) }, 1},
+		{"deleted, the position stands", 10, 9, func(d *lossyDrive, gone int) { d.vanish(gone) }, 1},
+	} {
+		for _, shared := range []bool{false, true} {
+			for how, check := range fullChecks() {
+				t.Run(tt.name+"/"+lossyKind(shared)+"/"+how, func(t *testing.T) {
+					t.Parallel()
+					stdsynctest.Test(t, func(t *testing.T) {
+						d := newLossyDrive(t, shared, tt.total)
+						check(d, func() { tt.change(d, tt.gone) })
+						assert.Equal(t, tt.remaining, d.here(), "files here")
+						assert.Equal(t, tt.remaining, d.there(), "files on OneDrive")
+						assert.Empty(t, readHeldDeletes(t, d.eng))
+					})
+				})
+			}
+		}
+	}
+}
+
+// A full check that OneDrive does not tell whether the saved position stands
+// fails, and a later one that is told does what it says.
+//
+// Validates: R-2.15.6
+func TestFullCheck_WithoutAnAnswerAboutThePositionNothingIsGone(t *testing.T) {
+	t.Parallel()
+
+	unavailable := &graph.GraphError{StatusCode: 503, Err: graph.ErrServerError}
+	for _, shared := range []bool{false, true} {
+		t.Run(lossyKind(shared)+"/one-shot", func(t *testing.T) {
+			t.Parallel()
+			stdsynctest.Test(t, func(t *testing.T) {
+				d := newLossyDrive(t, shared, 10)
+				d.vanish(9)
+				d.expire(lossUploadWhatIsLost)
+				d.noAnswer = unavailable
+				require.ErrorIs(t, d.run(true), graph.ErrServerError)
+				assert.Equal(t, 10, d.here())
+
+				d.noAnswer = nil
+				require.NoError(t, d.run(true))
+				require.NoError(t, d.run(false))
+				assert.Equal(t, 10, d.here())
+				assert.Equal(t, 10, d.there())
+			})
+		})
+		t.Run(lossyKind(shared)+"/watch", func(t *testing.T) {
+			t.Parallel()
+			stdsynctest.Test(t, func(t *testing.T) {
+				d := newLossyDrive(t, shared, 10)
+				fullChecks()["watch, the daily check"](d, func() {
+					d.vanish(9)
+					d.expire(lossUploadWhatIsLost)
+					d.noAnswer = unavailable
+					d.wait(time.Hour)
+					assert.Equal(t, 10, d.here())
+					assert.Equal(t, 1, d.there(), "nothing is done before OneDrive answers")
+					d.noAnswer = nil
+				})
+				assert.Equal(t, 10, d.here())
+				assert.Equal(t, 10, d.there())
+			})
+		})
+	}
+}
+
+// Validates: R-2.15.6
+func TestFullCheck_AsksAboutThePositionOnce(t *testing.T) {
+	t.Parallel()
+
+	for _, shared := range []bool{false, true} {
+		t.Run(lossyKind(shared), func(t *testing.T) {
+			t.Parallel()
+
+			d := newLossyDrive(t, shared, 3)
+			d.asked = 0
+			require.NoError(t, d.run(true))
+			assert.Equal(t, 1, d.asked)
+		})
+	}
+}

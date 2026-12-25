@@ -2,7 +2,7 @@
 
 GOVERNS: internal/cli/sync_flow.go, internal/cli/sync_runtime.go, internal/sync/api_types.go, internal/sync/debug_event_sink.go, internal/sync/doc.go, internal/sync/engine*.go, internal/sync/engine_config.go, internal/sync/engine_debug_events.go, internal/sync/engine_runtime*.go, internal/sync/engine_watch*.go, internal/sync/observation_findings.go, internal/sync/permission_evidence.go, internal/sync/permission_handler.go, internal/sync/permission_probe_local.go, internal/sync/permission_probe_remote.go, internal/sync/permissions.go, internal/sync/permissions_rdonly_bsd.go, internal/sync/permissions_rdonly_linux.go, internal/sync/report_left_work.go, internal/sync/syncshortcut/shortcut_root_publication.go, internal/sync/watch_condition_log.go, internal/sync/watch_summary.go, internal/sync/unfinished_creates.go
 
-Implements: R-6.2.17, R-2.1, R-2.1.7, R-2.8.21, R-2.15.3, R-2.8.3, R-2.8.5, R-2.8.6, R-2.8.7, R-2.8.8, R-2.8.10, R-2.8.11, R-2.10, R-2.14, R-2.16.2, R-2.16.3, R-6.3.4, R-6.3.5, R-6.6.17, R-6.6.30, R-6.8.24, R-6.8.25, R-6.3.8, R-6.3.9, R-6.3.10, R-6.10.29, R-2.4.18, R-6.10.31
+Implements: R-6.2.17, R-2.1, R-2.1.7, R-2.8.21, R-2.15.3, R-2.15.6, R-2.8.3, R-2.8.5, R-2.8.6, R-2.8.7, R-2.8.8, R-2.8.10, R-2.8.11, R-2.10, R-2.14, R-2.16.2, R-2.16.3, R-6.3.4, R-6.3.5, R-6.6.17, R-6.6.30, R-6.8.24, R-6.8.25, R-6.3.8, R-6.3.9, R-6.3.10, R-6.10.29, R-2.4.18, R-6.10.31
 
 ## Overview
 
@@ -849,11 +849,30 @@ means (`ResyncKind.Extent`):
   (`TestRunOnce_WhatOneDriveLostStaysLostUntilItAnswers`,
   `TestRunOnce_WhatOneDriveLostStaysBesideAnotherOfItsName`).
 
-A full refresh this client starts on its own schedule is apply-differences.
+A listing looks the same whether OneDrive lost an item or somebody deleted it.
+Only what it says of the saved position tells the two apart, so every full
+refresh gets its extent from one function, `wholeListingCovers`: the drive's, a
+shared folder's change list read from its start, and the listing that stands in
+for one (R-2.15.6). A refresh that began with a refused position has the answer
+already. Any other asks for the first page after that position
+(`RemoteObserver.AskPosition`) and does not use what is on it:
+
+- it asks once everything is listed, so a loss while the listing was made shows,
+  and before the listing is saved with the new position. Asked first, OneDrive
+  would accept the position and the loss would read as deletes;
+- accepted, the refresh is apply-differences; refused with a 410, the code
+  says; refused as R-2.15.2 has it, it is apply-differences too; with no saved
+  position there is nothing to ask and it is apply-differences;
+- without an answer the refresh fails. A watch runs it again after its
+  backoff, a one-shot run ends with the error, and nothing is saved.
+
+What is assumed of OneDrive here is in
+[graph-api-quirks.md](../reference/graph-api-quirks.md) ("An Expired Position").
 
 | Behavior | Evidence |
 | --- | --- |
 | An expired delta token (410) recovers through the full refresh in one-shot and watch runs, and the resync flavor decides what an item that is gone means: apply-differences deletes it here, upload-differences or an unknown flavor uploads it again (R-2.15.3). What a shared folder's expiry says holds too when its folders have to be listed instead. | `TestRunOnce_DeltaExpiredRecoverySynthesizesMissedDeletes`, `TestRunOnce_DeltaExpiredUploadDifferencesKeepsAndReuploadsLocal`, `TestWatch_DeltaExpiredRecoversThroughTheFullRefresh`, `TestSaveAnswers_WhatOneDriveLostGoesUpAgain`, `TestNewDeltaExpiredError_ParsesTheResyncFlavor`, `TestRunOnce_ASharedFoldersExpiryDecidesWhatIsMissing` |
+| A full refresh that is the first to meet a loss on OneDrive puts back what was lost, below and above the large-delete hold; deletes made on OneDrive are carried out here when it accepts the position or says that they are deletes; without an answer nothing is done (R-2.15.6). | `TestFullCheck_OnlyOneDriveTellsALossFromADelete`, `TestFullCheck_WithoutAnAnswerAboutThePositionNothingIsGone`, `TestFullCheck_AsksAboutThePositionOnce` |
 | A full refresh never treats an enumerated item as gone, only a live 404, deleted or moved-out answer is absence, a lookup that failed is made again by the next look, a listing with an unlisted parent is incomplete, and an omitted shortcut drains only on a confirmed removal. | `TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete`, `TestDirectReader_OnlyProofOfAbsenceSaysThatASharedItemIsGone`, `TestFullRefresh_AnItemNobodyCouldAskAboutIsAskedAboutInTheNextPass`, `TestValidateMountRootListingParents_ChildUnderUnlistedFolderAbortsListing`, `TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive`, `TestFullRefresh_AnItemTheListingOmitsIsNotDeleted` |
 
 If watch mode shortens `observation_state.next_full_remote_refresh_at` after
