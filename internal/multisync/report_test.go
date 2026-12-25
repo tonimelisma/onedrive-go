@@ -14,16 +14,16 @@ func startupTestDrive(name string) MountIdentity {
 	canonicalID := driveid.MustCanonicalID("personal:" + name + "-example-com")
 
 	return MountIdentity{
-		MountID:        canonicalID.String(),
-		ProjectionKind: MountProjectionStandalone,
-		CanonicalID:    canonicalID,
+		MountID:     canonicalID.String(),
+		Kind:        MountKindStandalone,
+		CanonicalID: canonicalID,
 	}
 }
 
 func startupTestSharedFolder(drive *MountIdentity, binding string) MountIdentity {
 	return MountIdentity{
-		MountID:        config.ChildMountID(drive.MountID, binding),
-		ProjectionKind: MountProjectionChild,
+		MountID: config.ChildMountID(drive.MountID, binding),
+		Kind:    MountKindChild,
 	}
 }
 

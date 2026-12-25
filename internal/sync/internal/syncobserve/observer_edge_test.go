@@ -7,9 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // A name is never refused for its own length: OneDrive limits only the path,
@@ -50,17 +48,12 @@ func (f sizedFile) Size() int64     { return f.size }
 func TestAdmitInfo_FileSizeLimit(t *testing.T) {
 	t.Parallel()
 
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
-	})
-
 	for size, want := range map[int64]admissionVerdict{
 		0:                       entryAdmitted,
 		maxOneDriveFileSize:     entryAdmitted,
 		maxOneDriveFileSize + 1: entryIsOversized,
 	} {
-		assert.Equal(t, want, obs.admitInfo("video.bin", sizedFile{size: size}).verdict, "a file of %d bytes", size)
+		assert.Equal(t, want, admitInfo(sizedFile{size: size}).verdict, "a file of %d bytes", size)
 	}
 }
 

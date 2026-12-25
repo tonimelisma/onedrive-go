@@ -59,7 +59,7 @@ type SyncRootIdentity struct {
 	// refusalHint is appended to every refusal: the rebind hint for primary
 	// roots, nothing for parent-owned shortcut child roots.
 	refusalHint string
-	// bindPending is set while a primary engine still has to record the
+	// bindPending is set while the engine still has to record the
 	// identity in its store.
 	bindPending atomic.Bool
 	// bindMu serializes mark-and-bind so two commits cannot write two
@@ -127,7 +127,7 @@ func (s *SyncRootIdentity) Validate(tree *synctree.Root) error {
 // against, plus whether the store still has to record it.
 type ResolvedSyncRoot struct {
 	Expected *synctree.RootIdentity
-	// BindPending is true for a primary engine whose store has no recorded
+	// BindPending is true for an engine whose store has no recorded
 	// fingerprint yet. The fingerprint taken at startup is enforced in memory
 	// immediately, and persisted with the first committed local snapshot so a
 	// dry run never writes it.

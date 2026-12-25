@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -34,12 +36,13 @@ func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 		file      string // an unsynced file in it
 		neverRan  bool   // this store has not synced the sync folder yet
 		wantState syncshortcut.ShortcutRootState
+		says      string
 	}{
-		{name: "renamed online", synced: "docs", online: "docs-old", file: "new.txt", wantState: syncshortcut.ShortcutRootStateOwnFolderLeaving},
-		{name: "deleted online", synced: "docs", wantState: syncshortcut.ShortcutRootStateOwnFolderLeaving},
-		{name: "deleted online with a new file here", synced: "docs", file: "new.txt", wantState: syncshortcut.ShortcutRootStateBlockedPath},
-		{name: "an empty folder of the drive moved here", synced: "pics", online: "pics", wantState: syncshortcut.ShortcutRootStateBlockedPath},
-		{name: "a folder that never synced", file: "secret.txt", wantState: syncshortcut.ShortcutRootStateBlockedPath},
+		{name: "renamed online", synced: "docs", online: "docs-old", file: "new.txt", wantState: syncshortcut.ShortcutRootStateWaiting, says: syncshortcut.WaitsForOwnItem},
+		{name: "deleted online", synced: "docs", wantState: syncshortcut.ShortcutRootStateWaiting, says: syncshortcut.WaitsForOwnItem},
+		{name: "deleted online with a new file here", synced: "docs", file: "new.txt", wantState: syncshortcut.ShortcutRootStateWaiting, says: syncshortcut.WaitsForOccupant("docs")},
+		{name: "an empty folder of the drive moved here", synced: "pics", online: "pics", wantState: syncshortcut.ShortcutRootStateWaiting, says: syncshortcut.WaitsForOccupant("docs")},
+		{name: "a folder that never synced", file: "secret.txt", wantState: syncshortcut.ShortcutRootStateWaiting, says: syncshortcut.WaitsForContent("docs", "docs/secret.txt")},
 		{name: "an empty folder", wantState: syncshortcut.ShortcutRootStateActive},
 		{name: "a rebuilt store", file: "friends.txt", neverRan: true, wantState: syncshortcut.ShortcutRootStateActive},
 	}
@@ -47,7 +50,13 @@ func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{
+				ListChildrenRecursiveFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) {
+					return []graph.Item{{
+						ID: "f", Name: "friends.txt", Size: int64(len("mine\n")), QuickXorHash: syncfixture.HashContentQuickXor(t, "mine\n"),
+					}}, nil
+				},
+			})
 			dir := filepath.Join(syncRoot, "docs")
 			require.NoError(t, os.Mkdir(dir, 0o700))
 			if tt.synced != "" {
@@ -61,13 +70,13 @@ func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 			}
 			addSharedFolder(t, eng, "docs")
 
-			_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-			require.NoError(t, err)
+			placeSharedFolders(t, eng)
 
 			root := onlyShortcutRoot(t, eng)
 			assert.Equal(t, tt.wantState, root.State)
+			assert.Equal(t, tt.says, root.StateDetail)
 			taken := tt.wantState == syncshortcut.ShortcutRootStateActive
-			assert.Equal(t, taken, root.LocalRootIdentity != nil, "the folder is taken for the shared one")
+			assert.Equal(t, taken, root.LocalRootIdentity != nil && root.Doubt == "", "the folder is taken for the shared one")
 			work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
 			require.NoError(t, err)
 			assert.Equal(t, taken, len(work.RunCommands) > 0, "the shared folder syncs")
@@ -83,7 +92,7 @@ func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 func ownSyncedFolder(t *testing.T, eng *testEngine, name, synced, online string) {
 	t.Helper()
 
-	identity, err := eng.syncTree.IdentityNoFollow(name)
+	identity, err := eng.syncTree.FolderIdentity(name)
 	require.NoError(t, err)
 	seedBaseline(t, eng.baseline, t.Context(), []syncdomain.ActionOutcome{{
 		Action:                syncdomain.ActionFolderCreate,
@@ -122,15 +131,5 @@ func bindSyncFolder(t *testing.T, eng *testEngine) {
 func addSharedFolder(t *testing.T, eng *testEngine, name string) {
 	t.Helper()
 
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: name,
-		LocalAlias:        name,
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{name},
-	}}))
+	recordSharedFolders(t, eng, sharedFolderAt("binding-1", name, nil))
 }

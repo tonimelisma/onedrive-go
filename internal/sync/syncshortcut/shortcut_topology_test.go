@@ -10,24 +10,25 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Validates: R-2.4.3, R-2.4.8
 func TestShortcutObservationBatch_ShouldApplyCompleteEvenWithoutFacts(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, ShortcutTopologyBatch{
+	assert.True(t, (&ShortcutTopologyBatch{
 		Kind: ShortcutTopologyObservationComplete,
-	}.ShouldApply())
-	assert.True(t, ShortcutTopologyBatch{
+	}).ShouldApply())
+	assert.True(t, (&ShortcutTopologyBatch{
 		Kind: ShortcutTopologyObservationIncremental,
 		Deletes: []ShortcutBindingDelete{{
 			BindingItemID: "binding-1",
 		}},
-	}.ShouldApply())
-	assert.False(t, ShortcutTopologyBatch{
+	}).ShouldApply())
+	assert.False(t, (&ShortcutTopologyBatch{
 		Kind: ShortcutTopologyObservationIncremental,
-	}.ShouldApply())
+	}).ShouldApply())
 }
 
 // Validates: R-2.4.8
@@ -40,18 +41,17 @@ func TestShortcutChildWorkSnapshotIncludesExplicitCleanupScope(t *testing.T) {
 		parentRoot,
 		syncdomain.ContentFilterConfig{},
 		[]ShortcutRootRecord{{
-			NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-			BindingItemID:     "binding-cleanup",
-			RelativeLocalPath: "Shortcuts/Old",
-			LocalAlias:        "Old",
-			State:             ShortcutRootStateRemovedChildCleanupPending,
+			NamespaceID:   syncfixture.ShortcutNamespaceTestID,
+			BindingItemID: "binding-cleanup",
+			Online:        Place{ParentItemID: "shortcuts", Name: "Old"},
+			State:         ShortcutRootStateRemovedChildCleanupPending,
 		}},
 	)
 
 	require.Empty(t, publication.RunCommands)
 	require.Len(t, publication.CleanupCommands, 1)
 	cleanup := publication.CleanupCommands[0]
-	assert.Equal(t, "personal:owner-example-com|binding:binding-cleanup", cleanup.ChildMountID)
+	assert.Equal(t, "personal:owner-example-com|binding:binding-cleanup>>", cleanup.ChildMountID)
 	assert.Equal(t, "Old", cleanup.DisplayName)
 	assert.False(t, cleanup.AckRef.IsZero())
 }
@@ -66,26 +66,29 @@ func TestShortcutChildWorkSnapshotIncludesExplicitRunnerScope(t *testing.T) {
 		parentRoot,
 		syncdomain.ContentFilterConfig{},
 		[]ShortcutRootRecord{{
-			NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-			BindingItemID:     "binding-run",
-			RelativeLocalPath: "Shortcuts/Run",
-			LocalAlias:        "Run",
-			RemoteDriveID:     driveid.New("remote-drive"),
-			RemoteItemID:      "remote-root",
-			State:             ShortcutRootStateActive,
+			NamespaceID:   syncfixture.ShortcutNamespaceTestID,
+			BindingItemID: "binding-run",
+			Online:        Place{ParentItemID: "shortcuts", Name: "Run"},
+			LocalPath:     "Shortcuts/Run",
+
+			LocalRootIdentity: folderIdentityForTest(2),
+
+			RemoteDriveID: driveid.New("remote-drive"),
+			RemoteItemID:  "remote-root",
+			State:         ShortcutRootStateActive,
 		}},
 	)
 
 	require.Len(t, publication.RunCommands, 1)
 	child := publication.RunCommands[0]
-	assert.Equal(t, "personal:owner-example-com|binding:binding-run", child.ChildMountID)
+	assert.Equal(t, "personal:owner-example-com|binding:binding-run>0000remote-drive>remote-root", child.ChildMountID)
 	assert.Equal(t, filepath.Join(parentRoot, "Shortcuts", "Run"), child.Engine.LocalRoot)
 	assert.Equal(t, ShortcutChildRunModeNormal, child.Mode)
 	assert.False(t, child.AckRef.IsZero())
 }
 
 // Validates: R-2.4.8
-func TestShortcutChildWorkSnapshotProjectsParentContentFilter(t *testing.T) {
+func TestShortcutChildWorkSnapshotGivesTheParentsFilterBelowTheFolder(t *testing.T) {
 	t.Parallel()
 
 	parentRoot := filepath.Join(t.TempDir(), "parent")
@@ -101,13 +104,16 @@ func TestShortcutChildWorkSnapshotProjectsParentContentFilter(t *testing.T) {
 			FollowSymlinks:  true,
 		},
 		[]ShortcutRootRecord{{
-			NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-			BindingItemID:     "binding-run",
-			RelativeLocalPath: "Shortcuts/Run",
-			LocalAlias:        "Run",
-			RemoteDriveID:     driveid.New("remote-drive"),
-			RemoteItemID:      "remote-root",
-			State:             ShortcutRootStateActive,
+			NamespaceID:   syncfixture.ShortcutNamespaceTestID,
+			BindingItemID: "binding-run",
+			Online:        Place{ParentItemID: "shortcuts", Name: "Run"},
+			LocalPath:     "Shortcuts/Run",
+
+			LocalRootIdentity: folderIdentityForTest(2),
+
+			RemoteDriveID: driveid.New("remote-drive"),
+			RemoteItemID:  "remote-root",
+			State:         ShortcutRootStateActive,
 		}},
 	)
 
@@ -123,7 +129,7 @@ func TestShortcutChildWorkSnapshotProjectsParentContentFilter(t *testing.T) {
 }
 
 // Validates: R-2.4.8
-func TestShortcutChildWorkSnapshotSkipsHiddenAlias(t *testing.T) {
+func TestShortcutChildWorkSnapshotSkipsASharedFolderTheFiltersExclude(t *testing.T) {
 	t.Parallel()
 
 	parentRoot := filepath.Join(t.TempDir(), "parent")
@@ -132,13 +138,16 @@ func TestShortcutChildWorkSnapshotSkipsHiddenAlias(t *testing.T) {
 		parentRoot,
 		syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Shortcuts/Run"}},
 		[]ShortcutRootRecord{{
-			NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-			BindingItemID:     "binding-run",
-			RelativeLocalPath: "Shortcuts/Run",
-			LocalAlias:        "Run",
-			RemoteDriveID:     driveid.New("remote-drive"),
-			RemoteItemID:      "remote-root",
-			State:             ShortcutRootStateActive,
+			NamespaceID:   syncfixture.ShortcutNamespaceTestID,
+			BindingItemID: "binding-run",
+			Online:        Place{ParentItemID: "shortcuts", Name: "Run"},
+			LocalPath:     "Shortcuts/Run",
+
+			LocalRootIdentity: folderIdentityForTest(2),
+
+			RemoteDriveID: driveid.New("remote-drive"),
+			RemoteItemID:  "remote-root",
+			State:         ShortcutRootStateActive,
 		}},
 	)
 
@@ -149,7 +158,7 @@ func TestShortcutChildWorkSnapshotSkipsHiddenAlias(t *testing.T) {
 func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 	t.Parallel()
 
-	identity := &ShortcutRootIdentity{Device: 1, Inode: 2}
+	identity := &synctree.RootIdentity{Device: 1, Inode: 2}
 	first := NormalizeShortcutChildWorkSnapshot(syncfixture.ShortcutNamespaceTestID, ShortcutChildWorkSnapshot{
 		RunCommands: []ShortcutChildRunCommand{{
 			ChildMountID: "personal:owner-example-com|binding:binding-b",
@@ -158,17 +167,17 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 				LocalRootIdentity: identity,
 			},
 			Mode:   ShortcutChildRunModeNormal,
-			AckRef: NewShortcutChildAckRefForTest("binding-b"),
+			AckRef: newShortcutChildAckRef("binding-b"),
 		}, {
 			ChildMountID: "personal:owner-example-com|binding:binding-a",
 			DisplayName:  "A",
 			Mode:         ShortcutChildRunModeFinalDrain,
-			AckRef:       NewShortcutChildAckRefForTest("binding-a"),
+			AckRef:       newShortcutChildAckRef("binding-a"),
 		}},
 		CleanupCommands: []ShortcutChildCleanupCommand{{
 			ChildMountID: "personal:owner-example-com|binding:cleanup-b",
 			DisplayName:  "B",
-			AckRef:       NewShortcutChildAckRefForTest("cleanup-b"),
+			AckRef:       newShortcutChildAckRef("cleanup-b"),
 		}},
 	})
 	identity.Device = 99
@@ -178,20 +187,20 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 			ChildMountID: "personal:owner-example-com|binding:binding-a",
 			DisplayName:  "A",
 			Mode:         ShortcutChildRunModeFinalDrain,
-			AckRef:       NewShortcutChildAckRefForTest("binding-a"),
+			AckRef:       newShortcutChildAckRef("binding-a"),
 		}, {
 			ChildMountID: "personal:owner-example-com|binding:binding-b",
 			DisplayName:  "B",
 			Engine: ShortcutChildEngineSpec{
-				LocalRootIdentity: &ShortcutRootIdentity{Device: 1, Inode: 2},
+				LocalRootIdentity: &synctree.RootIdentity{Device: 1, Inode: 2},
 			},
 			Mode:   ShortcutChildRunModeNormal,
-			AckRef: NewShortcutChildAckRefForTest("binding-b"),
+			AckRef: newShortcutChildAckRef("binding-b"),
 		}},
 		CleanupCommands: []ShortcutChildCleanupCommand{{
 			ChildMountID: "personal:owner-example-com|binding:cleanup-b",
 			DisplayName:  "B",
-			AckRef:       NewShortcutChildAckRefForTest("cleanup-b"),
+			AckRef:       newShortcutChildAckRef("cleanup-b"),
 		}},
 	})
 
@@ -206,13 +215,13 @@ func TestShortcutChildAckHandleZeroReturnsExplicitErrors(t *testing.T) {
 	handle := ShortcutChildAckHandle{}
 
 	_, err := handle.AcknowledgeChildFinalDrain(t.Context(), ShortcutChildDrainAck{
-		Ref: NewShortcutChildAckRefForTest("binding-1"),
+		Ref: newShortcutChildAckRef("binding-1>drive>item"),
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "shortcut child final-drain ack requires live parent")
 
 	_, err = handle.AcknowledgeChildArtifactsPurged(t.Context(), ShortcutChildArtifactCleanupAck{
-		Ref: NewShortcutChildAckRefForTest("binding-1"),
+		Ref: newShortcutChildAckRef("binding-1>drive>item"),
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "shortcut child artifact cleanup ack requires live parent")

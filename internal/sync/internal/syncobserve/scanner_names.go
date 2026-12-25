@@ -73,6 +73,14 @@ func validateObservedName(name, path string, rules syncdomain.LocalObservationRu
 	return "", ""
 }
 
+// NameRefusal is why OneDrive does not take name for the item at path, empty when
+// it does.
+func NameRefusal(name, path string, rules syncdomain.LocalObservationRules) string {
+	_, detail := validateObservedName(name, path, rules)
+
+	return detail
+}
+
 func isSharePointRootForms(name, path string) bool {
 	return path == name && strings.EqualFold(name, "forms")
 }

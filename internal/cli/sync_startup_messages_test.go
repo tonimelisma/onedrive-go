@@ -80,8 +80,8 @@ func TestFormatStartupResultMessage_ChildIncompatibleStoreUsesMountStatePath(t *
 
 	message := formatStartupResultMessage(&multisync.MountStartupResult{
 		Identity: multisync.MountIdentity{
-			MountID:        "child-docs",
-			ProjectionKind: multisync.MountProjectionChild,
+			MountID: "child-docs",
+			Kind:    multisync.MountKindChild,
 		},
 		Status: multisync.MountStartupIncompatibleStore,
 		Err: &syncstore.StateStoreIncompatibleError{

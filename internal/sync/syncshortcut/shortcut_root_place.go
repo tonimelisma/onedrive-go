@@ -1,0 +1,184 @@
+package syncshortcut
+
+import (
+	"path"
+	"strconv"
+	"strings"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
+)
+
+// Place is where a shortcut, or its shared folder's folder here, is: the item
+// ID of the folder it is in, empty for the top, and its name. A folder above
+// it that moves or gets another name changes no place.
+type Place struct {
+	ParentItemID string
+	Name         string
+}
+
+// ShortcutRootTemporaryNameAttempts is how many temporary names are tried.
+const ShortcutRootTemporaryNameAttempts = 10
+
+// ShortcutRootTemporaryName begins every temporary name.
+const ShortcutRootTemporaryName = ".shared-folder-set-aside"
+
+// TemporaryPlace is the attempt-th place beside p under a temporary name, for
+// one of the shared folders that wait for each other's names.
+func (p Place) TemporaryPlace(attempt int) Place {
+	return Place{ParentItemID: p.ParentItemID, Name: ShortcutRootTemporaryName + "-" + strconv.Itoa(attempt)}
+}
+
+func isTemporaryName(name string) bool {
+	return strings.HasPrefix(name, ShortcutRootTemporaryName)
+}
+
+// FolderHere is what is known of a shared folder's folder here.
+type FolderHere int
+
+const (
+	// FolderUnknown: it is not where it was last seen, and it is not known to
+	// be gone. The zero value, since it changes nothing.
+	FolderUnknown FolderHere = iota
+	// FolderNotMade: the shared folder has none yet.
+	FolderNotMade
+	// FolderThere: it is where it was last seen.
+	FolderThere
+	// FolderGone: the scan just made looked for it everywhere.
+	FolderGone
+)
+
+// PlaceStep is what brings a shared folder's folder here and its shortcut to
+// the same place.
+type PlaceStep int
+
+const (
+	// PlaceStepNone: nothing to do now.
+	PlaceStepNone PlaceStep = iota
+	// PlaceStepAgree: both are at the same place.
+	PlaceStepAgree
+	// PlaceStepMakeFolder: there is no folder here yet.
+	PlaceStepMakeFolder
+	// PlaceStepRemoveShortcut: the user deleted the folder here.
+	PlaceStepRemoveShortcut
+	// PlaceStepMoveShortcut: the user moved the folder here; the shortcut follows.
+	PlaceStepMoveShortcut
+	// PlaceStepMoveFolder: the shortcut moved on OneDrive; the folder here follows.
+	PlaceStepMoveFolder
+)
+
+// AllowedIn reports whether a sync in mode may take the step: a download-only
+// one changes nothing on OneDrive, an upload-only one nothing here.
+func (s PlaceStep) AllowedIn(mode syncdomain.SyncMode) bool {
+	switch s {
+	case PlaceStepRemoveShortcut, PlaceStepMoveShortcut:
+		return mode != syncdomain.SyncDownloadOnly
+	case PlaceStepMakeFolder, PlaceStepMoveFolder:
+		return mode != syncdomain.SyncUploadOnly
+	case PlaceStepNone, PlaceStepAgree:
+	}
+
+	return true
+}
+
+// NextPlaceStep is the one rule for where a shared folder goes: the next step
+// and the place both sides should have, OneDrive's when that is not the one last
+// agreed on, else the folder's. at is the folder's place when folder is
+// FolderThere, nil while OneDrive does not have the folder it is in. Only after
+// both sides agreed is a folder that is gone one the user deleted.
+func (r *ShortcutRootRecord) NextPlaceStep(folder FolderHere, at *Place) (PlaceStep, Place) {
+	target, moved := r.onlinePlace()
+	// A folder under a temporary name is to move whatever OneDrive did.
+	moved = moved || r.folderSetAside()
+	if folder == FolderThere && !moved && at != nil {
+		target = *at
+	}
+	switch {
+	case folder == FolderUnknown:
+		return PlaceStepNone, target
+	case folder == FolderGone && r.Agreed.Name != "":
+		return PlaceStepRemoveShortcut, target
+	case target.Name == "":
+		return PlaceStepNone, target
+	case folder == FolderNotMade, folder == FolderGone:
+		return PlaceStepMakeFolder, target
+	case moved && (at == nil || *at != target):
+		return PlaceStepMoveFolder, target
+	case at == nil:
+		return PlaceStepNone, target
+	case r.Online != target:
+		return PlaceStepMoveShortcut, target
+	default:
+		return PlaceStepAgree, target
+	}
+}
+
+// onlinePlace is the shortcut's place, and whether OneDrive moved it since both
+// sides last agreed. A temporary name is no place: it reads as the agreed one,
+// for the folder here too (folderSetAside).
+func (r *ShortcutRootRecord) onlinePlace() (place Place, moved bool) {
+	if isTemporaryName(r.Online.Name) {
+		return r.Agreed, false
+	}
+
+	return r.Online, r.Online != r.Agreed
+}
+
+// SetAside reports whether the folder here or the shortcut has a temporary name.
+func (r *ShortcutRootRecord) SetAside() bool {
+	return r.folderSetAside() || isTemporaryName(r.Online.Name)
+}
+
+func (r *ShortcutRootRecord) folderSetAside() bool {
+	return isTemporaryName(path.Base(r.LocalPath))
+}
+
+// FolderStays reports whether the folder here stays where it is, with its
+// shortcut there too or on its way.
+func (r *ShortcutRootRecord) FolderStays() bool {
+	_, moved := r.onlinePlace()
+
+	return !r.Removed() && r.LocalRootIdentity != nil && !moved && !r.folderSetAside()
+}
+
+// Placed is r with its folder at localPath, which is place, the one both sides
+// now go by.
+func (r *ShortcutRootRecord) Placed(localPath string, identity synctree.RootIdentity, place Place) *ShortcutRootRecord {
+	known := *r
+	known.LocalPath, known.LocalRootIdentity, known.Agreed, known.Doubt = localPath, &identity, place, ""
+
+	return known.GoingOn()
+}
+
+// GoingOn is r, waiting no more.
+func (r *ShortcutRootRecord) GoingOn() *ShortcutRootRecord {
+	return r.HeldBack("")
+}
+
+// HeldBack is r, whose folder is known and syncs where it is, while the folder and
+// the shortcut cannot come to one place for the reason why, a sentence for the
+// user. One in another state keeps that one and its own reason.
+func (r *ShortcutRootRecord) HeldBack(why string) *ShortcutRootRecord {
+	if r.State == ShortcutRootStateWaiting || r.State == ShortcutRootStateActive {
+		return r.inState(ShortcutRootStateActive, why)
+	}
+	same := NormalizeShortcutRootRecord(r)
+
+	return &same
+}
+
+// Waiting is r waiting for what why says, a sentence for the user. A removed
+// one's folder cannot go meanwhile: its last sync runs again when that is found with
+// something in it. One that does not sync for a reason of its own keeps that.
+func (r *ShortcutRootRecord) Waiting(why string) *ShortcutRootRecord {
+	switch r.State {
+	case ShortcutRootStateActive, ShortcutRootStateWaiting:
+		return r.inState(ShortcutRootStateWaiting, why)
+	case ShortcutRootStateRemovedFinalDrain, ShortcutRootStateRemovedReleasePending:
+		return r.inState(ShortcutRootStateRemovedReleasePending, why)
+	case ShortcutRootStateTargetUnavailable, ShortcutRootStateRemovedChildCleanupPending:
+	}
+	same := NormalizeShortcutRootRecord(r)
+
+	return &same
+}

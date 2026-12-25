@@ -76,32 +76,29 @@ each one's subtree by the primary-key range `path >= p || '/' AND path < p ||
 `BenchmarkReplacePlannerVisibleState`).
 
 Shortcut status display metadata is sync-owned but derived from
-`ShortcutRootState`; the store persists the state rows, not presentation copy.
+`ShortcutRootState`; the store records the state, not presentation copy.
 Read-only shortcut status helpers return `ShortcutRootStatusView`, a sync-owned
 projection that gives the CLI display-ready fields without exposing raw
-`shortcut_roots` policy columns such as protected-path bookkeeping or blocker
-detail.
+policy fields such as places or state detail.
 
-For parent namespace engines, it also owns parent-local shortcut-root state in
-`shortcut_roots`. Those rows are not child content state: they describe the
-shortcut placeholder observed in the parent drive, the protected parent-local
-alias path(s), the known target identity, and parent-owned lifecycle blockers
-such as final drain or waiting for another shared folder's local folder. Child content retry,
+For parent namespace engines, it also owns the record of the drive's shared
+folders, a file beside the database that outlives it. It is not child content state: it
+describes the
+shortcut's place on OneDrive, the shared folder's folder here, the place both
+last had, the target, and the lifecycle state ([sync-shortcut.md](sync-shortcut.md)). Child content retry,
 observation issues, and target sync state remain in the child engine's own
 state DB.
 
-`shortcut_roots.local_root_identity` is the parent-owned lease on the concrete
-local alias directory. It lets the parent detect same-folder renames and lets
-managed child engines reject a deleted/recreated projection before observation
-turns it into false local truth. Removed/final-drain roots keep their protected
-paths until either clean child drain is acknowledged or the user deletes the
-local projection directory as manual discard. Manual discard removes the parent
-root row but does not mutate the child target; multisync owns purging the child
-DB and other child artifacts after it sees the release.
+The folder identity in a record is what the parent knows the folder by wherever it
+is, and what a child engine checks its folder against, so that one deleted and
+made again is not read as an emptied shared folder. A removed shared folder stays
+protected until its last sync is acknowledged or the user deletes the folder
+here, which changes nothing in the shared folder; multisync then deletes the
+child's state database and other artifacts.
 If child artifacts are purged but the live-parent acknowledgement fails, the
-parent cleanup-pending row remains durable retry work. The multisync runtime may
+parent's cleanup-pending record remains durable retry work. The multisync runtime may
 surface a transient cleanup diagnostic for the current owner, but the next
-source of truth is still the parent `shortcut_roots` row and any remaining child
+source of truth is still the parent's record and any remaining child
 artifacts, not a multisync cache.
 
 ### Receiver Naming
@@ -150,8 +147,8 @@ and every other significant type in the tree already matched its own name
 | Local filesystem identity is persisted as generic truth for files and directories in `local_state` and `baseline`, allowing local move detection without shortcut-specific sibling scans; a full scan backfills identity onto baseline rows that predate it when the item is provably unchanged. | `TestReplaceLocalState_PersistsFilesystemIdentity`, `TestReplaceLocalState_BackfillsBaselineIdentityForUnchangedItems`, `TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne`, `TestCommitMutation_PersistsLocalFilesystemIdentity`, `TestQueryReconciliationState_LocalFolderMoveUsesFilesystemIdentity` |
 | A full local snapshot is applied as a diff: only changed, added and removed `local_state` rows are written, the call reports whether anything changed, the rows and the table are compared in one pass in path order, holding only what differs, and an already-complete local-truth marker is not rewritten, so an idle watch safety scan writes no rows; restoring complete truth after a suspect marker counts as a change. | `TestReplaceLocalState_UnchangedSnapshotWritesNoRows`, `TestReplaceLocalState_WritesOnlyTheDifference`, `TestReplaceLocalState_RestoringCompleteTruthReportsChange`, `TestReplaceLocalState_RandomSnapshotsLeaveTheSnapshot` |
 | Local watch observation can update durable local truth with scoped upsert/delete/subtree-delete patches; a full snapshot commits a scan's findings, rows and crossed mounts in one transaction and clears suspect local truth; a subtree delete is a primary-key range that treats SQL wildcards as literal path bytes while preserving path case. | `TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath`, `TestApplyLocalStatePatch_DeletesDirectoryAndDescendantsOnly`, `TestApplyLocalStatePatch_EscapesSQLWildcards`, `TestApplyLocalStatePatch_SeeksThePrimaryKey`, `TestReplaceLocalState_MarksLocalTruthComplete`, `TestWatchRuntime_ASnapshotCommitsRowsFindingsAndMountsTogether` |
-| Parent shortcut-root lifecycle state is stored in the parent sync store, rebuilt into parent-owned observation protection, and applied before the parent publishes child work and cleanup work to multisync. Empty complete remote shortcut observation batches are persisted and retire old roots; child final-drain acknowledgement first persists `removed_release_pending`; release cleanup later moves old roots to `removed_child_cleanup_pending`; cleanup-blocked release failures are durable state, never pass errors: the transition into `removed_cleanup_blocked` (or a change of its reason) is persisted and reported once as a plain warning, an unchanged blocked cleanup is retried every pass at Debug, and neither returns an error (that would fail every one-shot run and end the watch remote observer); child artifact cleanup acknowledgement deletes cleanup-pending rows; duplicate automatic shortcut targets are parent-owned blocked roots. Cleanup requests are derived from these rows with explicit child mount ID and local-root scope, not reconstructed by multisync. | `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestSyncStore_EmptyCompleteShortcutTopologyMarksRemovedFinalDrain`, `TestSyncStore_markShortcutChildFinalDrainReleasePendingIsDurable`, `TestSyncStore_acknowledgeShortcutChildArtifactsPurgedRemovesCleanupPendingRoot`, `TestSyncStore_AShortcutWaitsBehindTheRetiringRootOfItsPath`, `TestSyncStore_DuplicateAutomaticShortcutTargetIsParentBlocked`, `TestEngine_ReconcileShortcutRootLocalStateRetriesRemovedReleasePending`, `TestEngine_ReconcileShortcutRootLocalStatePersistsCleanupBlockedWithoutError`, `TestEngine_ReconcileShortcutRootLocalStateRepeatedCleanupBlockedIsQuiet`, `TestEngine_ReconcileShortcutRootLocalStateStartsTheWaitingFolderAfterReleasePending`, `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots`, `TestApplyShortcutObservationBatch_PersistsParentStateBeforeHandler` |
-| Shortcut alias mutation is a parent-engine-internal operation by binding item ID; the reconciliation that asked for it records the outcome. | `TestEngine_ShortcutAliasRenameMutatesThroughParentOnly`, `TestEngine_ShortcutAliasDeleteMutatesThroughParentOnly`, `TestEngine_AnAliasDeleteThatWasNotRecordedIsFinishedNextTime` |
+| Parent shortcut-root lifecycle state is stored in the parent sync store, rebuilt into parent-owned observation protection, and applied before the parent publishes child work and cleanup work to multisync. A shortcut is retired only by a delete that OneDrive confirmed, never by a listing that lacks it; child final-drain acknowledgement first persists `removed_release_pending`; release cleanup later moves old roots to `removed_child_cleanup_pending`; a release that fails is durable state, never a pass error: its reason (or a change of that) is persisted and reported once as a plain warning, a release that fails for the same reason is retried every pass at Debug, and neither returns an error (that would fail every one-shot run and end the watch remote observer); child artifact cleanup acknowledgement deletes cleanup-pending rows; of several shortcuts to one shared folder all but one wait. Cleanup requests are derived from these rows with explicit child mount ID and local-root scope, not reconstructed by multisync. | `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestSyncStore_OnlyADeleteRemovesAShortcutFromTheRecord`, `TestSyncStore_markShortcutChildFinalDrainReleasePendingIsDurable`, `TestSyncStore_acknowledgeShortcutChildArtifactsPurgedRemovesCleanupPendingRoot`, `TestSyncStore_AShortcutAtARemovedOnesPlaceTakesNothingFromIt`, `TestSyncedBy`, `TestEngine_AReleaseIsFinishedNextTimeAndFreesTheName`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestEngine_AReleaseIsFinishedNextTimeAndFreesTheName`, `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots`, `TestShortcutTopology_PersistsParentStateBeforeHandler` |
+| A shortcut is moved or deleted only by the parent engine, by binding item ID; the placement that did it records the outcome. | `TestRunOnce_AShortcutFollowsItsFolderRenamedHere`, `TestEngine_ASharedFolderDeletedHereLosesItsShortcutOnly`, `TestEngine_AShortcutDeleteThatWasNotRecordedIsFinishedNextTime` |
 | An issue type or condition type that no `IssueType` member names is refused at the store boundary on read and on write (R-2.5.6); every member has a stated verdict on local and remote truth and on the remote subtree, and a value outside the enum leaves both sides of its path unavailable; a remote twin's subtree is unavailable on OneDrive's side by its type alone. | `TestSyncStore_ListObservationIssues_RefusesUnknownStoredIssueType`, `TestSyncStore_ReconcileObservationFindings_RefusesToWriteAnUnknownIssueType`, `TestScanRetryWorkRow_ConditionTypeMustBeEmptyOrAMember`, `TestUpsertRetryWork_RefusesAConditionTypeNoMemberHas`, `TestObservationIssueBlocksTruth_VerdictForEveryIssueType`, `TestObservationIssueBlocksLocalTruth_ValueOutsideTheEnumIsUnavailable`, `TestObservationIssueBlocksRemoteTruth_ValueOutsideTheEnumIsUnavailable`, `TestTruthAvailabilityIndex_OnlyASubtreeBoundingTypeBlocksDescendants` |
 | An observation findings batch replaces the stored issues of exactly the types it manages, and a batch that reports an issue of a type it does not manage is refused before anything is written, naming the type and the path: such a row would outlive every later batch that stops reporting it, as an interrupted removal's report outlived the file (R-2.10.10, R-6.4.9). | `TestBuildObservationReconcilePlan_RefusesAnIssueOfATypeTheBatchDoesNotManage`, `TestSyncStore_ReconcileObservationFindings_RefusesAnIssueOfATypeTheBatchDoesNotManage`, `TestSyncStore_ReconcileObservationFindings_OnlyClearsManagedFamilies`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover` |
 | The schema refuses malformed retry/block durable state (an empty path, no attempt, retry timing on a blocked row or none on a ready one, a blocked row without its scope row, a scope row deleted under its blocked work); the debug invariant checks reject what it cannot, a scope row with no blocked work. | `TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert`, `TestRetryWorkSchema_BlockedRowsReferenceTheirScopeRow`, `TestRecordBlockedRetryWork_RefusesABlockedRowWithoutItsScope`, `TestBlockScopeRows_CannotGoWhileBlockedWorkReferencesThem`, `TestEngineFlow_AssertPersistedInvariants_RejectsOrphanBlockScope`, `TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkWithTiming`, `TestEngineFlow_AssertPersistedInvariants_AllowsBlockedRetryWorkBackedBlockScope` |
@@ -326,8 +323,7 @@ Local observation writes belong to `local_state`. Full scans replace the entire
 `local_state` snapshot in one transaction, including filesystem identity for
 files and directories when the platform provides a device/inode pair (with the
 entry's birth time where the filesystem records one, R-2.17.1; generation 22
-added `local_birth_time` to `baseline` and `local_state` and
-`local_root_birth_time` to `shortcut_roots`, so a store from generation 21
+added `local_birth_time` to `baseline` and `local_state`, so a store from generation 21
 refuses to open and asks for `drive reset-sync-state`; generation 23 added
 the sync folder's own birth time, `observation_state.sync_root_birth_time`,
 R-6.2.12; generation 24 added `kept_local_folders`, see data-model). The same
@@ -588,7 +584,7 @@ Administrative write helpers are split by authority:
 
 - store compatibility helpers diagnose incompatible DBs
 - `store_reset.go` owns explicit delete-and-recreate reset, the rebind's
-  identity clear and `drive forget-mount`'s removal of one recorded mount point
+  identity clear and its record of the shared folders' folders, and `drive forget-mount`'s removal of one recorded mount point
   (`ForgetMountBoundary`, with `ReadMountBoundaries` its read-only listing;
   R-6.2.18, `TestForgetMountBoundary_ForgetsOneRecordAndNothingElse`)
 
@@ -1106,7 +1102,7 @@ Two store-owned helpers isolate DB lifecycle policy:
   with the state DB paths, so its own discovery uses the same list): the
   `-wal`, `-shm` and `-journal` sidecars, then the database, last. Every
   delete of a store (reset, purge, a shortcut child's cleanup) takes all of
-  them in that order. The database goes last so that a delete cut short leaves
+  them in that order. The record of the shared folders beside it is not of the family. The database goes last so that a delete cut short leaves
   a store the rerun still finds and finishes. All of them go because SQLite
   pairs a write-ahead log with a database by file name alone: a log beside a
   database that did not write it is replayed into it. A log left alone is

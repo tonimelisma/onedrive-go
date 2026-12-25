@@ -37,7 +37,7 @@ func runOnceResultError(result multisync.RunOnceResult, left map[string]syncengi
 // runOnceLeftWorkError fails a run that left work on any mount it ran. Each
 // mount's summary line already said what; the error says where to look.
 func runOnceLeftWorkError(result multisync.RunOnceResult, left map[string]syncengine.LeftWork) error {
-	kinds := projectionKindByMount(result.Reports)
+	kinds := kindByMount(result.Reports)
 	var leftMounts selectionTally
 	files := 0
 	for mountID, counts := range left {
@@ -69,7 +69,7 @@ func runOnceDrivesError(result multisync.RunOnceResult) error {
 	skipped := result.Startup.SkippedResults()
 	for i := range skipped {
 		startup := &skipped[i]
-		failed.add(newTallyKey(startup.Identity.MountID, startup.SelectionIndex), startup.Identity.ProjectionKind)
+		failed.add(newTallyKey(startup.Identity.MountID, startup.SelectionIndex), startup.Identity.Kind)
 		if firstErr == nil {
 			firstErr = newPresentedError(formatStartupResultMessage(startup), startup.Err)
 		}
@@ -79,7 +79,7 @@ func runOnceDrivesError(result multisync.RunOnceResult) error {
 		if dr == nil || dr.Err == nil {
 			continue
 		}
-		failed.add(newTallyKey(dr.Identity.MountID, dr.SelectionIndex), dr.Identity.ProjectionKind)
+		failed.add(newTallyKey(dr.Identity.MountID, dr.SelectionIndex), dr.Identity.Kind)
 		if firstErr == nil {
 			firstErr = formatStateStoreIncompatibleError(&dr.Identity, dr.Err)
 		}
@@ -130,8 +130,8 @@ func newTallyKey(mountID string, selectionIndex int) tallyKey {
 	return tallyKey{selectionIndex: selectionIndex}
 }
 
-func (t *selectionTally) add(key tallyKey, kind multisync.MountProjectionKind) {
-	if kind == multisync.MountProjectionChild {
+func (t *selectionTally) add(key tallyKey, kind multisync.MountKind) {
+	if kind == multisync.MountKindChild {
 		t.sharedFolders = addTallyKey(t.sharedFolders, key)
 		return
 	}
@@ -178,7 +178,7 @@ func addTallyKey(set map[tallyKey]struct{}, key tallyKey) map[tallyKey]struct{} 
 func sharedFolderCount(startup multisync.StartupSelectionSummary) int {
 	folders := make(map[string]struct{}, len(startup.Results))
 	for i := range startup.Results {
-		if startup.Results[i].Identity.ProjectionKind == multisync.MountProjectionChild {
+		if startup.Results[i].Identity.Kind == multisync.MountKindChild {
 			folders[startup.Results[i].Identity.MountID] = struct{}{}
 		}
 	}
@@ -186,13 +186,13 @@ func sharedFolderCount(startup multisync.StartupSelectionSummary) int {
 	return len(folders)
 }
 
-// projectionKindByMount says, for each mount a report names, whether it is a
+// kindByMount says, for each mount a report names, whether it is a
 // drive or a shared folder below one.
-func projectionKindByMount(reports []*multisync.MountReport) map[string]multisync.MountProjectionKind {
-	kinds := make(map[string]multisync.MountProjectionKind, len(reports))
+func kindByMount(reports []*multisync.MountReport) map[string]multisync.MountKind {
+	kinds := make(map[string]multisync.MountKind, len(reports))
 	for _, report := range reports {
 		if report != nil {
-			kinds[report.Identity.MountID] = report.Identity.ProjectionKind
+			kinds[report.Identity.MountID] = report.Identity.Kind
 		}
 	}
 

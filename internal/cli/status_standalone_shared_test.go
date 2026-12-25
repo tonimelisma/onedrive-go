@@ -34,7 +34,7 @@ func TestBuildConfiguredStatusDrive_StandaloneSharedFolderIsItsOwnDrive(t *testi
 	status := buildConfiguredStatusDrive(t.Context(), &config.Config{}, cid, drive, nil, &mockSyncStateQuerier{})
 
 	assert.Empty(t, status.NamespaceID,
-		"a separately configured shared folder is a standalone drive, not a nested child projection")
+		"a separately configured shared folder is a standalone drive, not one inside a drive")
 	assert.Equal(t, cid.String(), status.InternalID,
 		"its scopes group under its own mount, so the mount identity must be the drive's own")
 	assert.Equal(t, config.MountRef(cid.String()), status.MountRef)

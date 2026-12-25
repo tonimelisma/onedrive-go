@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -123,21 +124,16 @@ func testShortcutStatusRecord(
 	parentCID driveid.CanonicalID,
 	state syncshortcut.ShortcutRootState,
 ) syncshortcut.ShortcutRootRecord {
-	const (
-		bindingID    = "binding-docs"
-		relativePath = "Shortcuts/Docs"
-	)
-	alias := filepath.Base(relativePath)
 	return syncshortcut.ShortcutRootRecord{
 		NamespaceID:       parentCID.String(),
-		BindingItemID:     bindingID,
-		RelativeLocalPath: relativePath,
-		LocalAlias:        alias,
+		BindingItemID:     "binding-docs",
 		RemoteDriveID:     driveid.New("remote-drive"),
 		RemoteItemID:      "remote-root",
 		RemoteIsFolder:    true,
+		Online:            syncshortcut.Place{ParentItemID: "item-shortcuts", Name: "Docs"},
+		LocalRootIdentity: &synctree.RootIdentity{Device: 1, Inode: 2},
+		LocalPath:         "Shortcuts/Docs",
 		State:             state,
-		ProtectedPaths:    []string{relativePath},
 	}
 }
 
@@ -145,30 +141,8 @@ func testShortcutStatusChildFromRecord(
 	parentCID driveid.CanonicalID,
 	record *syncshortcut.ShortcutRootRecord,
 ) syncshortcut.ShortcutRootStatusView {
-	metadata := syncshortcut.ShortcutRootStatus(record.State)
-	parentSyncRoot := filepath.Clean("/tmp/sync-root")
-	statusView := syncshortcut.ShortcutRootStatusView{
-		MountID:          config.ChildMountID(parentCID.String(), record.BindingItemID),
-		SortPath:         record.RelativeLocalPath,
-		DisplayName:      record.LocalAlias,
-		DisplayLocalRoot: filepath.Join(parentSyncRoot, filepath.FromSlash(record.RelativeLocalPath)),
-		Metadata:         metadata,
-		Reason:           metadata.Issue,
-		Detail:           record.BlockedDetail,
-	}
-	if metadata.ProtectsPath {
-		statusView.ProtectedCurrentLocalRoot = filepath.Join(parentSyncRoot, filepath.FromSlash(record.RelativeLocalPath))
-		for _, protectedPath := range record.ProtectedPaths {
-			if protectedPath == "" || protectedPath == record.RelativeLocalPath {
-				continue
-			}
-			statusView.ProtectedReservedLocalRoots = append(
-				statusView.ProtectedReservedLocalRoots,
-				filepath.Join(parentSyncRoot, filepath.FromSlash(protectedPath)),
-			)
-		}
-	}
-	return statusView
+	return syncshortcut.ShortcutRootStatusViewsFromRecords(
+		[]syncshortcut.ShortcutRootRecord{*record}, parentCID.String(), "/tmp/sync-root")[0]
 }
 
 // A shared folder's row names its folder also when the drive that holds it
@@ -186,7 +160,7 @@ func TestLoadShortcutRootStatusSnapshots_NamesTheFolderUnderTheDefaultSyncDir(t 
 
 	cfg := config.DefaultConfig()
 	cfg.Drives[cid] = config.Drive{}
-	views := loadShortcutRootStatusSnapshots(t.Context(), cfg, testDriveLogger(t))[cid]
+	views := loadShortcutRootStatusSnapshots(cfg, testDriveLogger(t))[cid]
 
 	require.Len(t, views, 1)
 	assert.Equal(t, "~/OneDrive/Shortcuts/Docs",
@@ -249,7 +223,6 @@ type shortcutStatusLifecycleCase struct {
 	detail       string
 	action       string
 	autoRetry    *bool
-	protectsPath bool
 }
 
 func shortcutStatusLifecycleCases() []shortcutStatusLifecycleCase {
@@ -267,47 +240,15 @@ func shortcutStatusLifecycleCases() []shortcutStatusLifecycleCase {
 			detail:       "OneDrive can't open this shared folder; it may have been unshared, moved or deleted.",
 			action:       "Ask the owner to share it with you again, or remove the shortcut from your OneDrive.",
 			autoRetry:    boolPtr(true),
-			protectsPath: true,
 		},
 		{
-			name:         "local_root_unavailable",
-			state:        syncshortcut.ShortcutRootStateLocalRootUnavailable,
-			displayState: string(syncshortcut.ShortcutRootStateLocalRootUnavailable),
-			reason:       string(syncshortcut.ShortcutRootStateLocalRootUnavailable),
-			detail:       "This shared folder's local folder is missing or can't be read.",
-			action:       "Restore the local folder, or delete it to discard changes that have not synced.",
+			name:         "waiting",
+			state:        syncshortcut.ShortcutRootStateWaiting,
+			displayState: string(syncshortcut.ShortcutRootStateWaiting),
+			reason:       string(syncshortcut.ShortcutRootStateWaiting),
+			detail:       "This shared folder waits for its place.",
+			action:       "If this lasts, move or rename what is in the way.",
 			autoRetry:    boolPtr(true),
-			protectsPath: true,
-		},
-		{
-			name:         "blocked_path",
-			state:        syncshortcut.ShortcutRootStateBlockedPath,
-			displayState: string(syncshortcut.ShortcutRootStateBlockedPath),
-			reason:       string(syncshortcut.ShortcutRootStateBlockedPath),
-			detail:       "Something else is in the way at this shared folder's local path.",
-			action:       "Move or rename the file or folder at that path.",
-			autoRetry:    boolPtr(true),
-			protectsPath: true,
-		},
-		{
-			name:         "rename_ambiguous",
-			state:        syncshortcut.ShortcutRootStateRenameAmbiguous,
-			displayState: string(syncshortcut.ShortcutRootStateRenameAmbiguous),
-			reason:       string(syncshortcut.ShortcutRootStateRenameAmbiguous),
-			detail:       "More than one renamed folder could be this shared folder.",
-			action:       "Keep exactly one renamed folder, or restore the original name.",
-			autoRetry:    boolPtr(true),
-			protectsPath: true,
-		},
-		{
-			name:         "alias_mutation_blocked",
-			state:        syncshortcut.ShortcutRootStateAliasMutationBlocked,
-			displayState: string(syncshortcut.ShortcutRootStateAliasMutationBlocked),
-			reason:       string(syncshortcut.ShortcutRootStateAliasMutationBlocked),
-			detail:       "Renaming or deleting this shared folder locally couldn't be applied in OneDrive.",
-			action:       "Check your connection and your access to the folder, or undo the local rename or delete.",
-			autoRetry:    boolPtr(true),
-			protectsPath: true,
 		},
 	}
 	return append(cases, shortcutStatusRemovalLifecycleCases()...)
@@ -320,56 +261,25 @@ func shortcutStatusRemovalLifecycleCases() []shortcutStatusLifecycleCase {
 			state:        syncshortcut.ShortcutRootStateRemovedFinalDrain,
 			displayState: string(syncshortcut.ShortcutRootStateRemovedFinalDrain),
 			reason:       string(syncshortcut.ShortcutRootStateRemovedFinalDrain),
-			detail:       "This shared folder was removed from your OneDrive; its last local changes are syncing before the local copy is removed.",
+			detail:       "This shared folder was removed from your OneDrive. Its last local changes are syncing before the local copy is removed.",
 			action:       "Restore access to the shared folder, or delete its local folder to discard changes that have not synced.",
 			autoRetry:    boolPtr(true),
-			protectsPath: true,
-		},
-		{
-			name:         "removed_cleanup_blocked",
-			state:        syncshortcut.ShortcutRootStateRemovedCleanupBlocked,
-			displayState: string(syncshortcut.ShortcutRootStateRemovedCleanupBlocked),
-			reason:       string(syncshortcut.ShortcutRootStateRemovedCleanupBlocked),
-			detail:       "This shared folder was removed, but its local copy can't be removed.",
-			action:       "Move or delete what is in the way at that path; the next sync finishes the cleanup.",
-			autoRetry:    boolPtr(true),
-			protectsPath: true,
 		},
 		{
 			name:         "removed_release_pending",
 			state:        syncshortcut.ShortcutRootStateRemovedReleasePending,
 			displayState: string(syncshortcut.ShortcutRootStateRemovedReleasePending),
 			reason:       string(syncshortcut.ShortcutRootStateRemovedReleasePending),
-			detail:       "This shared folder was removed and its last changes have synced; its local copy is being removed.",
+			detail:       "This shared folder was removed. Its last changes have synced; its local copy is being removed.",
 			autoRetry:    boolPtr(true),
-			protectsPath: true,
 		},
 		{
 			name:         "removed_child_cleanup_pending",
 			state:        syncshortcut.ShortcutRootStateRemovedChildCleanupPending,
 			displayState: string(syncshortcut.ShortcutRootStateRemovedChildCleanupPending),
 			reason:       string(syncshortcut.ShortcutRootStateRemovedChildCleanupPending),
-			detail:       "This shared folder was removed; its local sync data is being cleaned up.",
+			detail:       "This shared folder was removed. Its local sync data is being cleaned up.",
 			autoRetry:    boolPtr(true),
-		},
-		{
-			name:         "other_folder_leaving",
-			state:        syncshortcut.ShortcutRootStateOtherFolderLeaving,
-			displayState: string(syncshortcut.ShortcutRootStateOtherFolderLeaving),
-			reason:       string(syncshortcut.ShortcutRootStateOtherFolderLeaving),
-			detail:       "Another shared folder's local folder is still at this path; this one syncs once that is gone.",
-			autoRetry:    boolPtr(true),
-			protectsPath: true,
-		},
-		{
-			name:         "duplicate_target",
-			state:        syncshortcut.ShortcutRootStateDuplicateTarget,
-			displayState: string(syncshortcut.ShortcutRootStateDuplicateTarget),
-			reason:       string(syncshortcut.ShortcutRootStateDuplicateTarget),
-			detail:       "Another shortcut in this drive already syncs the same shared folder.",
-			action:       "Remove one of the two shortcuts from your OneDrive.",
-			autoRetry:    boolPtr(true),
-			protectsPath: true,
 		},
 	}
 }
@@ -410,17 +320,10 @@ func assertStatusLifecycleMount(t *testing.T, mount *statusDrive, tc *shortcutSt
 	assert.Equal(t, tc.action, mount.RecoveryAction)
 	if tc.autoRetry == nil {
 		assert.Nil(t, mount.AutoRetry)
-		assert.Empty(t, mount.ProtectedCurrentPath)
 		return
 	}
 	require.NotNil(t, mount.AutoRetry)
 	assert.Equal(t, *tc.autoRetry, *mount.AutoRetry)
-	if tc.protectsPath {
-		assert.Equal(t, "/tmp/sync-root/Shortcuts/Docs", mount.ProtectedCurrentPath)
-	} else {
-		assert.Empty(t, mount.ProtectedCurrentPath)
-		assert.Empty(t, mount.ProtectedReservedPaths)
-	}
 }
 
 func assertStatusLifecycleText(t *testing.T, mount *statusDrive, tc *shortcutStatusLifecycleCase) {
@@ -435,11 +338,6 @@ func assertStatusLifecycleText(t *testing.T, mount *statusDrive, tc *shortcutSta
 		assert.Contains(t, rendered, "Reason: "+tc.detail)
 		assert.NotContains(t, rendered, tc.reason, "the machine state token is for --json only")
 		assert.Contains(t, rendered, "Auto retry: yes")
-		if tc.protectsPath {
-			assert.Contains(t, rendered, "Protected current path: /tmp/sync-root/Shortcuts/Docs")
-		} else {
-			assert.NotContains(t, rendered, "Protected current path:")
-		}
 	}
 	if tc.action != "" {
 		assert.Contains(t, rendered, "Action: "+tc.action)
@@ -460,35 +358,10 @@ func assertStatusLifecycleJSON(t *testing.T, mount *statusDrive, tc *shortcutSta
 	assert.Contains(t, jsonText, `"state_reason":"`+tc.reason+`"`)
 	assert.Contains(t, jsonText, `"state_detail":`)
 	assert.Contains(t, jsonText, `"auto_retry":true`)
-	if tc.protectsPath {
-		assert.Contains(t, jsonText, `"protected_current_path":`)
-	} else {
-		assert.NotContains(t, jsonText, `"protected_current_path":`)
-	}
 }
 
 func boolPtr(value bool) *bool {
 	return &value
-}
-
-// Validates: R-2.3.3, R-2.4.8, R-2.10.4
-func TestBuildChildStatusDrive_SurfacesProtectedPaths(t *testing.T) {
-	parentCID := driveid.MustCanonicalID("personal:alice-example-com")
-	record := testShortcutStatusRecord(parentCID, syncshortcut.ShortcutRootStateRemovedFinalDrain)
-	record.ProtectedPaths = []string{"Shortcuts/Docs", "Shortcuts/Old Docs"}
-	child := testShortcutStatusChildFromRecord(parentCID, &record)
-	mount := buildChildStatusDrive(
-		t.Context(),
-		parentCID,
-		&config.Drive{SyncDir: "/tmp/sync-root"},
-		&child,
-		&mockSyncStateQuerier{},
-	)
-
-	assert.Equal(t, "/tmp/sync-root/Shortcuts/Docs", mount.ProtectedCurrentPath)
-	assert.Equal(t, []string{"/tmp/sync-root/Shortcuts/Old Docs"}, mount.ProtectedReservedPaths)
-	assert.Contains(t, mount.StateDetail, "last local changes are syncing")
-	assert.NotContains(t, mount.RecoveryAction, "rerun sync")
 }
 
 // Validates: R-2.10.1
@@ -516,7 +389,7 @@ func TestBuildStatusAccountsFromViews_NestsChildMountsUnderParent(t *testing.T) 
 	assert.Equal(t, parentCID.String(), parent.InternalID)
 	assert.Empty(t, parent.NamespaceID)
 	require.Len(t, parent.SharedFolders, 1)
-	assert.Equal(t, config.ChildMountID(parentCID.String(), "binding-docs"), parent.SharedFolders[0].InternalID)
+	assert.Equal(t, config.ChildMountID(parentCID.String(), "binding-docs>0000remote-drive>remote-root"), parent.SharedFolders[0].InternalID)
 	assert.Equal(t, parentCID.String(), parent.SharedFolders[0].NamespaceID)
 }
 
@@ -552,23 +425,19 @@ func TestPrintMountStatus_RendersGuidedShortcutRecovery(t *testing.T) {
 	autoRetry := true
 	var buf bytes.Buffer
 	err := printDriveStatus(&buf, asBuiltStatusDrive(&statusDrive{
-		InternalID:             "child-docs",
-		NamespaceID:            "personal:alice-example-com",
-		Kind:                   statusDriveKindSharedFolder,
-		Name:                   "Docs",
-		Folder:                 "/tmp/sync-root/Shortcuts/Docs",
-		State:                  string(syncshortcut.ShortcutRootStateRemovedFinalDrain),
-		StateReason:            string(syncshortcut.ShortcutRootStateRemovedFinalDrain),
-		StateDetail:            "This shared folder was removed from your OneDrive; its last local changes are syncing before the local copy is removed.",
-		ProtectedCurrentPath:   "/tmp/sync-root/Shortcuts/Docs",
-		ProtectedReservedPaths: []string{"/tmp/sync-root/Shortcuts/Old Docs"},
-		AutoRetry:              &autoRetry,
+		InternalID:  "child-docs",
+		NamespaceID: "personal:alice-example-com",
+		Kind:        statusDriveKindSharedFolder,
+		Name:        "Docs",
+		Folder:      "/tmp/sync-root/Shortcuts/Docs",
+		State:       string(syncshortcut.ShortcutRootStateRemovedFinalDrain),
+		StateReason: string(syncshortcut.ShortcutRootStateRemovedFinalDrain),
+		StateDetail: "This shared folder was removed from your OneDrive. Its last local changes are syncing before the local copy is removed.",
+		AutoRetry:   &autoRetry,
 	}), 0)
 	require.NoError(t, err)
 
 	output := buf.String()
-	assert.Contains(t, output, "Protected current path: /tmp/sync-root/Shortcuts/Docs")
-	assert.Contains(t, output, "Reserved path: /tmp/sync-root/Shortcuts/Old Docs")
 	assert.Contains(t, output, "Reason: This shared folder was removed")
 	assert.Contains(t, output, "Auto retry: yes")
 }
@@ -576,8 +445,8 @@ func TestPrintMountStatus_RendersGuidedShortcutRecovery(t *testing.T) {
 // Validates: R-2.10.1
 func TestBuildChildStatusDrive_UsesMountIDWithoutSyntheticSharedCanonical(t *testing.T) {
 	parentCID := driveid.MustCanonicalID("personal:alice-example-com")
-	record := testShortcutStatusRecord(parentCID, syncshortcut.ShortcutRootStateBlockedPath)
-	record.BlockedDetail = "shortcut alias path is blocked by a local file"
+	record := testShortcutStatusRecord(parentCID, syncshortcut.ShortcutRootStateWaiting)
+	record.StateDetail = "Another file or folder is at its place."
 	child := testShortcutStatusChildFromRecord(parentCID, &record)
 	mount := buildChildStatusDrive(
 		t.Context(),
@@ -587,14 +456,14 @@ func TestBuildChildStatusDrive_UsesMountIDWithoutSyntheticSharedCanonical(t *tes
 		&mockSyncStateQuerier{},
 	)
 
-	assert.Equal(t, config.ChildMountID(parentCID.String(), "binding-docs"), mount.InternalID)
+	assert.Equal(t, config.ChildMountID(parentCID.String(), "binding-docs>0000remote-drive>remote-root"), mount.InternalID)
 	assert.Equal(t, parentCID.String(), mount.NamespaceID)
 	assert.Equal(t, statusDriveKindSharedFolder, mount.Kind)
 	assert.Equal(t, "Docs", mount.Name)
-	assert.Equal(t, string(syncshortcut.ShortcutRootStateBlockedPath), mount.StateReason)
-	assert.Equal(t, "Something else is in the way at this shared folder's local path.", mount.StateDetail)
-	assert.Equal(t, "shortcut alias path is blocked by a local file", mount.StateDebugDetail)
-	assert.Contains(t, mount.RecoveryAction, "Move or rename the file or folder at that path")
+	assert.Equal(t, string(syncshortcut.ShortcutRootStateWaiting), mount.StateReason)
+	assert.Equal(t, "This shared folder waits for its place. Another file or folder is at its place.", mount.StateDetail)
+	assert.Empty(t, mount.StateDebugDetail, "what it waits for is written for the user")
+	assert.Contains(t, mount.RecoveryAction, "move or rename what is in the way")
 	require.NotNil(t, mount.AutoRetry)
 	assert.True(t, *mount.AutoRetry)
 	assert.NotContains(t, mount.StateDetail, "pause")
@@ -603,7 +472,7 @@ func TestBuildChildStatusDrive_UsesMountIDWithoutSyntheticSharedCanonical(t *tes
 	require.NoError(t, err)
 	assert.NotContains(t, string(encoded), "mount_id")
 	assert.NotContains(t, string(encoded), "namespace_id")
-	assert.Contains(t, string(encoded), `"state_reason":"blocked_path"`)
+	assert.Contains(t, string(encoded), `"state_reason":"waiting"`)
 	assert.Contains(t, string(encoded), `"state_detail":`)
 	assert.Contains(t, string(encoded), `"recovery_action":`)
 	assert.Contains(t, string(encoded), `"auto_retry":true`)

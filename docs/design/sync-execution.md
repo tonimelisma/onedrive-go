@@ -794,9 +794,8 @@ still decide there. A new file's download is held to the same rule: a
 target missing as spelled with a normalization twin beside it is a stale
 precondition (`refuseDownloadTargetTwin`), checked before the transfer and
 again before the rename, and nothing is fetched or written
-(`TestExecutor_DownloadNewFile_ANormalizationTwinOnAByteExactVolumeIsRefused`). The
-shortcut alias folder is made by the same call
-(`sync-engine.md`, shortcut alias folders).
+(`TestExecutor_DownloadNewFile_ANormalizationTwinOnAByteExactVolumeIsRefused`). A
+shared folder's folder is made by the same call (`sync-engine.md`).
 
 Successful outcomes preserve remote ancestry for later baseline writes, and
 execution never reads that parent ID from `remote_state`. Outcome
@@ -843,16 +842,12 @@ keep the stored path. The resolution is `synctree.Root.Spelling` (see
   listed for it, so a large initial download does not read its folder once
   per file.
 
-The parent engine's shortcut-alias lifecycle (`engine_shortcut_root_lifecycle.go`)
-resolves the same way (`shortcutRootOnDisk`): observing the alias folder,
-materializing it inside existing parents, listing its parent for rename
-candidates (which are named by their stored NFC path, so the alias listed
-under its own NFD name is not a rename of itself), moving it after a remote
-rename, and removing it after the shortcut is removed. It used the stored
-spelling, so an NFD-named alias read as missing: the lifecycle renamed the
-shortcut online to the NFD name, or deleted it, and a removed shortcut's
-folder stayed behind (`TestEngine_ShortcutAliasWithNFDNameOnDiskIsNotARename`,
-`TestEngine_RemovedShortcutReleaseRemovesTheNFDNamedAliasFolder`).
+The placement of shared folders (`engine_shortcut_place.go`) resolves the same way
+(`shortcutRootOnDisk`) for every folder it looks at, makes, moves or removes. By
+the stored spelling, a folder with an NFD name would read as missing, and its
+shortcut would be renamed or deleted
+(`TestEngine_ASharedFolderWithAnNFDNameOnDiskIsNotARename`,
+`TestEngine_ARemovedSharedFolderWithAnNFDNameOnDiskIsRemoved`).
 
 Absolute paths for transfers and hashing (`driveops` opens upload sources and
 hashes through `localpath` by absolute path) come from `Abs` of the resolved
@@ -1065,7 +1060,10 @@ record content at the alias path. The executor treats that alias as a
 
 Every mutating local action asserts `validateNoSymlinkBoundary` before acting
 (in `validateLocalWritePath`, which also refuses a write into a shared folder's
-local folder, R-2.4.21, as a stale plan: sync-shortcut.md).
+local folder, R-2.4.21, as a stale plan: sync-shortcut.md). A delete on OneDrive
+asks the same (`sharedFolderOver`): what is here at the path of a deleted item is
+not that item come back when a shared folder's folder has the path or holds it
+(`TestExecuteRemoteDelete_ASharedFolderAtThePathIsNotTheDeletedItem`).
 The check walks the target path one component at a time and refuses the action
 if any ancestor is a symbolic link, reporting
 `won't <verb> <path>: <ancestor> is a symbolic link, and sync never writes

@@ -134,11 +134,59 @@ func TestSameRoot_BirthTimeMustMatchWhenBothSidesKnowOne(t *testing.T) {
 		"a recorded token still decides alone")
 }
 
-// Validates: R-6.2.12
-func TestRootIdentityFromFileIdentity_CarriesBirthTime(t *testing.T) {
+// Validates: R-6.2.12, R-2.4.22
+func TestFolderIdentity_IsTheFoldersOwnFingerprint(t *testing.T) {
 	t.Parallel()
 
-	identity := RootIdentityFromFileIdentity(FileIdentity{Device: 7, Inode: 42, BirthTime: 1000})
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "a", "b"), 0o750))
+	root, err := Open(dir)
+	require.NoError(t, err)
 
-	assert.Equal(t, RootIdentity{Device: 7, Inode: 42, BirthTime: 1000}, identity)
+	whole, err := root.RootIdentity()
+	require.NoError(t, err)
+	folder, err := root.FolderIdentity(filepath.Join("a", "b"))
+	require.NoError(t, err)
+	file, err := root.IdentityNoFollow(filepath.Join("a", "b"))
+	require.NoError(t, err)
+
+	assert.Equal(t, whole.FileSystemID, folder.FileSystemID)
+	assert.Equal(t, file, folder.File())
+	_, err = root.FolderIdentity("missing")
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+// Validates: R-2.4.22
+func TestSameFolder(t *testing.T) {
+	t.Parallel()
+
+	const no, maybe, same = "another folder", "maybe the folder", "the folder"
+	whole := RootIdentity{Device: 1, Inode: 7, FileSystemID: 3, BirthTime: 11}
+	noBirthTime := RootIdentity{Device: 1, Inode: 7, FileSystemID: 3}
+	subvolume := RootIdentity{Device: 1, Inode: btrfsSubvolumeRootInode, FileSystemID: 3, BirthTime: 11}
+	for name, tc := range map[string]struct {
+		recorded, found RootIdentity
+		want            string
+	}{
+		"nothing changed":                    {recorded: whole, found: whole, want: same},
+		"a renumbered disk":                  {recorded: whole, found: RootIdentity{Device: 2, Inode: 7, FileSystemID: 3, BirthTime: 11}, want: same},
+		"a renumbered disk with xfs":         {recorded: whole, found: RootIdentity{Device: 2, Inode: 7, FileSystemID: 4, BirthTime: 11}, want: same},
+		"a renumbered disk without an ID":    {recorded: whole, found: RootIdentity{Device: 2, Inode: 7, BirthTime: 11}, want: same},
+		"another number":                     {recorded: whole, found: RootIdentity{Device: 1, Inode: 8, FileSystemID: 3, BirthTime: 11}, want: no},
+		"made at another time":               {recorded: whole, found: RootIdentity{Device: 1, Inode: 7, FileSystemID: 3, BirthTime: 12}, want: no},
+		"moved while it was read":            {recorded: whole, found: RootIdentity{Device: 2, Inode: 7}, want: maybe},
+		"no birth times":                     {recorded: noBirthTime, found: noBirthTime, want: same},
+		"no birth times, renumbered":         {recorded: noBirthTime, found: RootIdentity{Device: 2, Inode: 7, FileSystemID: 3}, want: same},
+		"no birth times, another ID":         {recorded: noBirthTime, found: RootIdentity{Device: 2, Inode: 7, FileSystemID: 4}, want: maybe},
+		"a snapshot of a btrfs subvolume":    {recorded: subvolume, found: RootIdentity{Device: 2, Inode: btrfsSubvolumeRootInode, FileSystemID: 3, BirthTime: 11}, want: maybe},
+		"a btrfs subvolume, nothing changed": {recorded: subvolume, found: subvolume, want: same},
+	} {
+		got := no
+		if SameFolder(tc.recorded, tc.found) {
+			got = same
+		} else if MayBeFolder(tc.recorded, tc.found) {
+			got = maybe
+		}
+		assert.Equal(t, tc.want, got, name)
+	}
 }

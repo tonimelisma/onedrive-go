@@ -2,393 +2,130 @@ package syncshortcut
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-func PlanShortcutRootTopology(
-	current []ShortcutRootRecord,
-	batch ShortcutTopologyBatch,
-) shortcutRootTopologyPlan {
-	byBinding := make(map[string]ShortcutRootRecord, len(current))
+// PlanShortcutRootTopology is current after what OneDrive said of the
+// shortcuts. It says where they are there, never where a folder is here. One that batch
+// says nothing of stays as it is, in a complete listing too: whoever read that asked for
+// each one it lacks.
+func PlanShortcutRootTopology(current []ShortcutRootRecord, batch *ShortcutTopologyBatch) ([]ShortcutRootRecord, bool) {
+	records := make([]ShortcutRootRecord, 0, len(current)+len(batch.Upserts))
 	for i := range current {
-		record := NormalizeShortcutRootRecord(&current[i])
-		if record.BindingItemID == "" {
-			continue
-		}
-		byBinding[record.BindingItemID] = record
+		records = append(records, NormalizeShortcutRootRecord(&current[i]))
 	}
+	before := slices.Clone(records)
 
-	changed := false
-	changed = applyShortcutRootRemoteDeletes(byBinding, batch.Deletes) || changed
-	changed = applyShortcutRootRemoteUnavailable(byBinding, batch.NamespaceID, batch.Unavailable) || changed
-	changed = applyShortcutRootRemoteUpserts(byBinding, batch.NamespaceID, batch.Upserts) || changed
-	changed = applyShortcutRootCompleteOmission(byBinding, batch) || changed
-	changed = markDuplicateShortcutTargets(byBinding) || changed
-
-	records := make([]ShortcutRootRecord, 0, len(byBinding))
-	for bindingID := range byBinding {
-		record := byBinding[bindingID]
-		records = append(records, NormalizeShortcutRootRecord(&record))
+	deleted := make(map[string]struct{}, len(batch.Deletes))
+	for _, fact := range batch.Deletes {
+		deleted[fact.BindingItemID] = struct{}{}
 	}
-	slices.SortFunc(records, compareShortcutRoots)
-	return shortcutRootTopologyPlan{Records: records, Changed: changed}
-}
-
-func applyShortcutRootRemoteDeletes(
-	byBinding map[string]ShortcutRootRecord,
-	deletes []ShortcutBindingDelete,
-) bool {
-	changed := false
-	for i := range deletes {
-		record, ok := byBinding[deletes[i].BindingItemID]
+	for i := range records {
+		_, isDeleted := deleted[records[i].BindingItemID]
 		// One already on its way out is told again: by a change list read twice,
 		// or as the echo of this client's own delete.
-		if !ok || ShortcutRootCompleteOmissionKeepsState(record.State) {
+		if isDeleted && !records[i].Removed() {
+			records[i] = *records[i].removedOnline()
+		}
+	}
+	for i := range batch.Unavailable {
+		records = applyShortcutFact(records, batch, &batch.Unavailable[i].ShortcutBindingUpsert, batch.Unavailable[i].Reason)
+	}
+	for i := range batch.Upserts {
+		records = applyShortcutFact(records, batch, &batch.Upserts[i], "")
+	}
+	for i := range records {
+		if slices.Contains(batch.Unanswered, records[i].BindingItemID) && !records[i].Removed() {
+			records[i].Unanswered = true
+		}
+	}
+	slices.SortFunc(records, CompareShortcutRoots)
+
+	return records, !slices.EqualFunc(before, records, func(a, b ShortcutRootRecord) bool { return ShortcutRootRecordsEqual(&a, &b) })
+}
+
+// applyShortcutFact is records with the shortcut fact is about where and what
+// OneDrive says it is; unavailable says why its target cannot be used, empty
+// when it can.
+func applyShortcutFact(
+	records []ShortcutRootRecord, batch *ShortcutTopologyBatch, fact *ShortcutBindingUpsert, unavailable string,
+) []ShortcutRootRecord {
+	i := recordOfFact(records, fact)
+	if i < 0 {
+		i = len(records)
+		records = append(records, ShortcutRootRecord{BindingItemID: fact.BindingItemID, State: ShortcutRootStateActive})
+	}
+	// A shortcut that leads to another shared folder now is removed as far as the
+	// first is concerned: the folder here belongs to the people of that one.
+	for j := range records {
+		if j != i && records[j].BindingItemID == fact.BindingItemID && !records[j].Removed() {
+			records[j] = *records[j].removedOnline()
+		}
+	}
+	record := &records[i]
+	record.NamespaceID, record.Online, record.Unanswered = batch.NamespaceID, fact.Online, false
+	// Sync, not the user, takes the folder of a removed shared folder away once
+	// it is released, so when that one comes back its folder's absence must not
+	// read as the user's delete of the shortcut that was just restored.
+	if record.State == ShortcutRootStateRemovedReleasePending {
+		record.Agreed = Place{}
+	}
+	switch {
+	case unavailable != "":
+		*record = *record.inState(ShortcutRootStateTargetUnavailable, unavailable)
+	case !record.syncs():
+		*record = *record.inState(ShortcutRootStateActive, "")
+	}
+	if fact.RemoteItemID != "" {
+		record.RemoteDriveID, record.RemoteItemID = driveid.New(fact.RemoteDriveID), fact.RemoteItemID
+	}
+	record.RemoteIsFolder = fact.RemoteIsFolder
+
+	return records
+}
+
+// recordOfFact is the record of the shortcut that fact is about and of the shared folder
+// it says that leads to, or -1. When it says none, or none was known, that is the one
+// the shortcut leads to as far as is known.
+func recordOfFact(records []ShortcutRootRecord, fact *ShortcutBindingUpsert) int {
+	latest := -1
+	for i := range records {
+		record := &records[i]
+		if record.BindingItemID != fact.BindingItemID {
 			continue
 		}
-		next := planShortcutRootRemoved(&record, shortcutRootEventRemoteDelete)
-		if !shortcutRootRecordsEqual(&record, &next) {
-			byBinding[next.BindingItemID] = next
-			changed = true
+		if fact.RemoteItemID != "" && record.leadsTo(driveid.New(fact.RemoteDriveID), fact.RemoteItemID) {
+			return i
+		}
+		if (fact.RemoteItemID == "" || record.RemoteItemID == "") && (latest < 0 || !record.Removed()) {
+			latest = i
 		}
 	}
-	return changed
+
+	return latest
 }
 
-// planShortcutRootRemoved is a shared folder whose shortcut is gone from
-// OneDrive. Its local folder syncs its last changes first. One that never had a
-// local folder has none to sync: whatever is at its path is somebody else's,
-// and its last sync would upload that and then delete it here.
-func planShortcutRootRemoved(record *ShortcutRootRecord, event shortcutRootLifecycleEvent) ShortcutRootRecord {
-	if record.LocalRootIdentity == nil {
-		return planShortcutRootGone(record, event)
+// ShortcutTopologyReportedBindings is the shortcuts batch says something of.
+func ShortcutTopologyReportedBindings(batch *ShortcutTopologyBatch) map[string]struct{} {
+	seen := make(map[string]struct{}, len(batch.Upserts)+len(batch.Unavailable)+len(batch.Deletes))
+	for i := range batch.Deletes {
+		seen[batch.Deletes[i].BindingItemID] = struct{}{}
 	}
-	next := plannedShortcutRootTransition(record, event, ShortcutRootStateRemovedFinalDrain, "")
-	next.ProtectedPaths = protectedPathsForShortcutRoot(next.RelativeLocalPath, next.ProtectedPaths)
-
-	return next
-}
-
-func applyShortcutRootRemoteUnavailable(
-	byBinding map[string]ShortcutRootRecord,
-	namespaceID string,
-	unavailable []ShortcutBindingUnavailable,
-) bool {
-	changed := false
-	for i := range unavailable {
-		fact := unavailable[i]
-		next := shortcutRootRecordFromUnavailable(namespaceID, fact)
-		if existing, ok := byBinding[fact.BindingItemID]; ok {
-			keepShortcutRootLocalFolder(&existing, &next)
-			transitioned := plannedShortcutRootTransition(&existing,
-				shortcutRootEventRemoteUnavailable,
-				ShortcutRootStateTargetUnavailable,
-				fact.Reason,
-			)
-			next.State = transitioned.State
-			next.BlockedDetail = transitioned.BlockedDetail
-		}
-		changed = upsertShortcutRootRecord(byBinding, &next) || changed
-	}
-	return changed
-}
-
-func applyShortcutRootRemoteUpserts(
-	byBinding map[string]ShortcutRootRecord,
-	namespaceID string,
-	upserts []ShortcutBindingUpsert,
-) bool {
-	changed := false
-	for i := range upserts {
-		next := shortcutRootRecordFromUpsert(namespaceID, upserts[i])
-		if shortcutRootPathKeptByAnother(byBinding, next.RelativeLocalPath, next.BindingItemID) {
-			next = planShortcutRootPathHeldByAnother(&next)
-			if existing, ok := byBinding[next.BindingItemID]; ok {
-				keepShortcutRootLocalFolder(&existing, &next)
-			}
-			changed = upsertShortcutRootRecord(byBinding, &next) || changed
-			continue
-		}
-		if existing, ok := byBinding[upserts[i].BindingItemID]; ok {
-			next = planShortcutRootRemoteUpsertForExisting(&existing, &next)
-		}
-		changed = upsertShortcutRootRecord(byBinding, &next) || changed
-	}
-	return changed
-}
-
-func planShortcutRootRemoteUpsertForExisting(
-	existing *ShortcutRootRecord,
-	next *ShortcutRootRecord,
-) ShortcutRootRecord {
-	normalizedNext := NormalizeShortcutRootRecord(next)
-	transitioned := plannedShortcutRootTransition(existing,
-		shortcutRootEventRemoteUpsert,
-		ShortcutRootStateActive,
-		"",
-	)
-	normalizedNext.State = transitioned.State
-	normalizedNext.BlockedDetail = transitioned.BlockedDetail
-	keepShortcutRootLocalFolder(existing, &normalizedNext)
-	return normalizedNext
-}
-
-// keepShortcutRootLocalFolder carries what existing knows of the folder on
-// disk into next, the record a fact from OneDrive makes of it: which folder it
-// is, and the paths it may still be at. OneDrive's fact says where the folder
-// belongs, not that it is there yet, and a folder no record protects would
-// sync as the parent drive's own. The same fact can come twice, when a crash
-// kept the change list's position from being saved, so only finding the folder
-// at its path lets the old paths go (planShortcutRootLocalReady).
-//
-// A removed shared folder whose local copy is released comes back without its
-// folder's identity. Sync, not the user, takes that folder away, so its absence
-// must not read as the user's delete of the shortcut that was just restored.
-func keepShortcutRootLocalFolder(existing, next *ShortcutRootRecord) {
-	if !ShortcutRootStateAwaitsReleaseCleanup(existing.State) {
-		next.LocalRootIdentity = existing.LocalRootIdentity
-	}
-	next.ProtectedPaths = protectedPathsForShortcutRoot(
-		next.RelativeLocalPath,
-		append(slices.Clone(existing.ProtectedPaths), existing.RelativeLocalPath),
-	)
-}
-
-func applyShortcutRootCompleteOmission(
-	byBinding map[string]ShortcutRootRecord,
-	batch ShortcutTopologyBatch,
-) bool {
-	if batch.Kind != ShortcutTopologyObservationComplete {
-		return false
-	}
-	seen := ShortcutRootCompleteBatchSeenBindings(batch)
-	changed := false
-	for bindingID := range byBinding {
-		record := byBinding[bindingID]
-		if _, ok := seen[bindingID]; ok || ShortcutRootCompleteOmissionKeepsState(record.State) {
-			continue
-		}
-		byBinding[bindingID] = planShortcutRootRemoved(&record, shortcutRootEventCompleteOmission)
-		changed = true
-	}
-	return changed
-}
-
-func ShortcutRootCompleteBatchSeenBindings(batch ShortcutTopologyBatch) map[string]struct{} {
-	seen := make(map[string]struct{}, len(batch.Upserts)+len(batch.Unavailable))
 	for i := range batch.Upserts {
 		seen[batch.Upserts[i].BindingItemID] = struct{}{}
 	}
 	for i := range batch.Unavailable {
 		seen[batch.Unavailable[i].BindingItemID] = struct{}{}
 	}
+
 	return seen
 }
 
-func ShortcutRootCompleteOmissionKeepsState(state ShortcutRootState) bool {
-	switch state {
-	case ShortcutRootStateRemovedFinalDrain,
-		ShortcutRootStateRemovedReleasePending,
-		ShortcutRootStateRemovedCleanupBlocked,
-		ShortcutRootStateRemovedChildCleanupPending:
-		return true
-	case "",
-		ShortcutRootStateActive,
-		ShortcutRootStateTargetUnavailable,
-		ShortcutRootStateLocalRootUnavailable,
-		ShortcutRootStateBlockedPath,
-		ShortcutRootStateOwnFolderLeaving,
-		ShortcutRootStateOtherFolderLeaving,
-		ShortcutRootStateRenameAmbiguous,
-		ShortcutRootStateAliasMutationBlocked,
-		ShortcutRootStateDuplicateTarget:
-		return false
-	default:
-		return false
-	}
-}
-
-func markDuplicateShortcutTargets(records map[string]ShortcutRootRecord) bool {
-	duplicateBindings := duplicateShortcutTargetDetails(records)
-	return applyDuplicateShortcutTargetDetails(records, duplicateBindings)
-}
-
-type duplicateShortcutTargetKey struct {
-	namespaceID string
-	driveID     string
-	itemID      string
-}
-
-func duplicateShortcutTargetDetails(records map[string]ShortcutRootRecord) map[string]string {
-	byTarget := make(map[duplicateShortcutTargetKey][]ShortcutRootRecord)
-	for bindingID := range records {
-		record := records[bindingID]
-		record = NormalizeShortcutRootRecord(&record)
-		if !shortcutRootParticipatesInDuplicateTargetCheck(&record) {
-			continue
-		}
-		key := duplicateShortcutTargetKey{
-			namespaceID: record.NamespaceID,
-			driveID:     record.RemoteDriveID.String(),
-			itemID:      record.RemoteItemID,
-		}
-		byTarget[key] = append(byTarget[key], record)
-	}
-
-	duplicateBindings := make(map[string]string)
-	for _, group := range byTarget {
-		if len(group) <= 1 {
-			continue
-		}
-		slices.SortFunc(group, compareShortcutRoots)
-		winner := group[0]
-		for i := 1; i < len(group); i++ {
-			duplicateBindings[group[i].BindingItemID] = fmt.Sprintf(
-				"another shortcut to the same shared folder is already synced at %s; remove one of the shortcuts in OneDrive",
-				winner.RelativeLocalPath,
-			)
-		}
-	}
-	return duplicateBindings
-}
-
-func applyDuplicateShortcutTargetDetails(
-	records map[string]ShortcutRootRecord,
-	duplicateBindings map[string]string,
-) bool {
-	changed := false
-	for bindingID := range records {
-		record := records[bindingID]
-		record = NormalizeShortcutRootRecord(&record)
-		detail, isDuplicate := duplicateBindings[bindingID]
-		switch {
-		case isDuplicate && record.State != ShortcutRootStateDuplicateTarget:
-			next := plannedShortcutRootTransition(&record,
-				shortcutRootEventDuplicateTargetDetected,
-				ShortcutRootStateDuplicateTarget,
-				detail,
-			)
-			if !shortcutRootRecordsEqual(&record, &next) {
-				records[bindingID] = next
-				changed = true
-			}
-		case isDuplicate && record.BlockedDetail != detail:
-			record.BlockedDetail = detail
-			records[bindingID] = record
-			changed = true
-		case !isDuplicate && record.State == ShortcutRootStateDuplicateTarget:
-			next := plannedShortcutRootTransition(&record,
-				shortcutRootEventDuplicateTargetResolved,
-				ShortcutRootStateActive,
-				"",
-			)
-			if !shortcutRootRecordsEqual(&record, &next) {
-				records[bindingID] = next
-				changed = true
-			}
-		}
-	}
-	return changed
-}
-
-func shortcutRootParticipatesInDuplicateTargetCheck(record *ShortcutRootRecord) bool {
-	normalized := NormalizeShortcutRootRecord(record)
-	if normalized.RemoteDriveID.IsZero() || normalized.RemoteItemID == "" {
-		return false
-	}
-	switch normalized.State {
-	case ShortcutRootStateActive,
-		ShortcutRootStateDuplicateTarget:
-		return true
-	case "",
-		ShortcutRootStateTargetUnavailable,
-		ShortcutRootStateLocalRootUnavailable,
-		ShortcutRootStateBlockedPath,
-		ShortcutRootStateOwnFolderLeaving,
-		ShortcutRootStateOtherFolderLeaving,
-		ShortcutRootStateRenameAmbiguous,
-		ShortcutRootStateAliasMutationBlocked,
-		ShortcutRootStateRemovedFinalDrain,
-		ShortcutRootStateRemovedReleasePending,
-		ShortcutRootStateRemovedCleanupBlocked,
-		ShortcutRootStateRemovedChildCleanupPending:
-		return false
-	default:
-		return false
-	}
-}
-
-func upsertShortcutRootRecord(records map[string]ShortcutRootRecord, next *ShortcutRootRecord) bool {
-	normalized := NormalizeShortcutRootRecord(next)
-	current, found := records[normalized.BindingItemID]
-	if found && shortcutRootRecordsEqual(&current, &normalized) {
-		return false
-	}
-	records[normalized.BindingItemID] = normalized
-	return true
-}
-
-func shortcutRootRecordFromUpsert(namespaceID string, fact ShortcutBindingUpsert) ShortcutRootRecord {
-	record := ShortcutRootRecord{
-		NamespaceID:       namespaceID,
-		BindingItemID:     fact.BindingItemID,
-		RelativeLocalPath: fact.RelativeLocalPath,
-		LocalAlias:        fact.LocalAlias,
-		RemoteDriveID:     driveid.New(fact.RemoteDriveID),
-		RemoteItemID:      fact.RemoteItemID,
-		RemoteIsFolder:    fact.RemoteIsFolder,
-		State:             ShortcutRootStateActive,
-		ProtectedPaths:    []string{fact.RelativeLocalPath},
-	}
-	return NormalizeShortcutRootRecord(&record)
-}
-
-func shortcutRootRecordFromUnavailable(namespaceID string, fact ShortcutBindingUnavailable) ShortcutRootRecord {
-	record := ShortcutRootRecord{
-		NamespaceID:       namespaceID,
-		BindingItemID:     fact.BindingItemID,
-		RelativeLocalPath: fact.RelativeLocalPath,
-		LocalAlias:        fact.LocalAlias,
-		RemoteDriveID:     driveid.New(fact.RemoteDriveID),
-		RemoteItemID:      fact.RemoteItemID,
-		RemoteIsFolder:    fact.RemoteIsFolder,
-		State:             ShortcutRootStateTargetUnavailable,
-		ProtectedPaths:    []string{fact.RelativeLocalPath},
-		BlockedDetail:     fact.Reason,
-	}
-	return NormalizeShortcutRootRecord(&record)
-}
-
-// shortcutRootPathKeptByAnother reports whether a shared folder other than
-// binding keeps relativeLocalPath: its local folder may be there, a removed
-// one's included until its last changes have synced.
-func shortcutRootPathKeptByAnother(
-	records map[string]ShortcutRootRecord, relativeLocalPath string, binding string,
-) bool {
-	wanted := NormalizedProtectedRootPath(relativeLocalPath)
-	if wanted == "" {
-		return false
-	}
-	for other := range records {
-		record := records[other]
-		record = NormalizeShortcutRootRecord(&record)
-		if other != binding && slices.Contains(shortcutRootKeptPaths(&record), wanted) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// compareShortcutRoots orders records by path, then by binding.
+// CompareShortcutRoots orders records by path, then by ID.
 //
 //nolint:gocritic // slices.SortFunc hands its comparison the records by value.
-func compareShortcutRoots(a, b ShortcutRootRecord) int {
-	return cmp.Or(
-		cmp.Compare(a.RelativeLocalPath, b.RelativeLocalPath),
-		cmp.Compare(a.BindingItemID, b.BindingItemID),
-	)
+func CompareShortcutRoots(a, b ShortcutRootRecord) int {
+	return cmp.Or(cmp.Compare(a.DisplayPath(), b.DisplayPath()), cmp.Compare(a.ID(), b.ID()))
 }

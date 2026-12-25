@@ -78,12 +78,19 @@ func (m *EngineMockClient) SocketIOEndpoint(context.Context, driveid.ID) (*graph
 	return &graph.SocketIOEndpoint{}, nil
 }
 
+// DeltaFolderAll without a token tells of all that is in the folder, as
+// ListChildrenRecursive has it unless FolderDeltaFn says otherwise.
 func (m *EngineMockClient) DeltaFolderAll(ctx context.Context, driveID driveid.ID, folderID, token string) ([]graph.Item, string, error) {
 	if m.FolderDeltaFn != nil {
 		return m.FolderDeltaFn(ctx, driveID, folderID, token)
 	}
+	var items []graph.Item
+	var err error
+	if token == "" {
+		items, err = m.ListChildrenRecursive(ctx, driveID, folderID)
+	}
 
-	return nil, "folder-delta-token-1", nil
+	return items, "folder-delta-token-1", err
 }
 
 func (m *EngineMockClient) ListChildrenRecursive(ctx context.Context, driveID driveid.ID, folderID string) ([]graph.Item, error) {

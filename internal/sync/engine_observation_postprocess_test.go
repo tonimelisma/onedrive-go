@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
@@ -62,28 +65,57 @@ func mustParseDriveID(raw string) driveid.ID {
 	return id
 }
 
+// What a change list says of shortcuts is recorded before its cursor, so a
+// watch that stops before it hands the shared folders' work over hands it over
+// from the store the next time.
+//
 // Validates: R-2.4.3, R-2.4.8
-func TestHandleRemoteObservationBatch_EmptyCompleteTopologyApplyFailureDoesNotCommitCursor(t *testing.T) {
+func TestHandleRemoteObservationBatch_AShortcutIsStoredWhenHandingItOverFails(t *testing.T) {
 	t.Parallel()
 
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	eng.shortcutNamespaceID = "personal:owner-example-com"
+	eng, _ := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	// The watch runtime takes the sink when it is built.
-	applyErr := errors.New("persist topology")
-	eng.shortcutChildWorkSink = func(_ context.Context, _ syncshortcut.ShortcutChildWorkSnapshot) error {
-		return applyErr
-	}
+	refused := errors.New("the orchestrator is gone")
+	eng.shortcutChildWorkSink = func(context.Context, syncshortcut.ShortcutChildWorkSnapshot) error { return refused }
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-
-	batch := buildPrimaryWatchBatch(eng.logger, nil, nil, "cursor-empty-complete")
-	batch.CursorToken = "cursor-empty-complete"
+	batch := buildPrimaryWatchBatch(eng.logger, nil, nil, "cursor-1")
+	batch.CursorToken = "cursor-1"
 	batch.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: eng.shortcutNamespaceID,
 		Kind:        syncshortcut.ShortcutTopologyObservationComplete,
+		Upserts:     []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "Alpha")},
 	}
-	err := rt.handleRemoteObservationBatch(t.Context(), &batch)
-	require.ErrorIs(t, err, applyErr)
+
+	require.ErrorIs(t, rt.handleRemoteObservationBatch(t.Context(), &batch), refused)
+
+	work, err := eng.shortcutRoots().readChildWork(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, work.RunCommands, 1)
+}
+
+// What a change list says of shortcuts and cannot be stored is read again: the
+// cursor stays behind it.
+//
+// Validates: R-2.4.3, R-2.4.8
+func TestHandleRemoteObservationBatch_AShortcutThatCannotBeStoredLeavesTheCursor(t *testing.T) {
+	t.Parallel()
+
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
+	setupWatchEngine(t, eng)
+	rt := testWatchRuntime(t, eng)
+	record := config.SharedFoldersPath(filepath.Join(filepath.Dir(syncRoot), "test.db"))
+	require.NoError(t, os.RemoveAll(record))
+	require.NoError(t, os.MkdirAll(filepath.Join(record, "in the way"), 0o700))
+	batch := buildPrimaryWatchBatch(eng.logger, nil, nil, "cursor-2")
+	batch.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{
+		NamespaceID: eng.shortcutNamespaceID,
+		Kind:        syncshortcut.ShortcutTopologyObservationComplete,
+		Upserts:     []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "Alpha")},
+	}
+
+	require.ErrorContains(t, rt.handleRemoteObservationBatch(t.Context(), &batch), "the record of the shared folders")
+
 	assert.Empty(t, syncstoretest.ReadObservationCursorForTest(t, eng.baseline, t.Context(), eng.driveID.String()))
 }
 
@@ -373,11 +405,11 @@ func TestCommitLocalScan_ReturnsErrorOnFailure(t *testing.T) {
 	ctx := t.Context()
 	require.NoError(t, eng.baseline.Close(ctx))
 
-	_, err := rt.commitLocalScan(ctx, nil, []syncdomain.SkippedItem{{
+	_, err := rt.commitLocalScan(ctx, []syncdomain.SkippedItem{{
 		Path:   "blocked.txt",
 		Reason: syncdomain.IssueInvalidFilename,
 		Detail: "invalid",
-	}}, nil)
+	}}, syncstore.LocalSnapshotCommit{})
 	require.Error(t, err)
 }
 
@@ -449,7 +481,7 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 	require.Len(t, activeScopes, 1)
 	assert.Equal(t, syncdomain.SKService(), activeScopes[0].Key)
 
-	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncBidirectional)
+	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncBidirectional, nil)
 	require.NoError(t, err)
 	assert.Empty(t, runtime.Plan.Actions, "read-denied observation findings should suppress planning without reloading active scopes")
 }

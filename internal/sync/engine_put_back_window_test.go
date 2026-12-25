@@ -78,7 +78,7 @@ func TestEngine_AShortcutChildLeavesThePutBackProbeToItsParent(t *testing.T) {
 		inputs.hooks.adaptSyncTree = (*synctree.Root).WithoutNoReplaceFlagOrHardLinksForTest
 		tree, err := synctree.Open(inputs.SyncRoot)
 		require.NoError(t, err)
-		identity, err := tree.IdentityNoFollow(".")
+		identity, err := tree.FolderIdentity(".")
 		require.NoError(t, err)
 		inputs.ExpectedSyncRootIdentity = &identity
 	})

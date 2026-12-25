@@ -50,6 +50,16 @@ func newRootSafetyPaths(t *testing.T) rootSafetyPaths {
 func openRootSafetyEngine(t *testing.T, paths rootSafetyPaths, mock *syncfixture.EngineMockClient) (*testEngine, error) {
 	t.Helper()
 
+	return openIssuedRootEngine(t, paths, mock, nil)
+}
+
+// openIssuedRootEngine opens the engine over paths for the folder issued, as a
+// parent does for a shared folder's.
+func openIssuedRootEngine(
+	t *testing.T, paths rootSafetyPaths, mock *syncfixture.EngineMockClient, issued *synctree.RootIdentity,
+) (*testEngine, error) {
+	t.Helper()
+
 	eng, err := newEngine(t.Context(), &engineInputs{
 		DBPath:          paths.dbPath,
 		SyncRoot:        paths.syncRoot,
@@ -67,6 +77,8 @@ func openRootSafetyEngine(t *testing.T, paths rootSafetyPaths, mock *syncfixture
 		PermChecker:     mock,
 		Logger:          syncfixture.TestLogger(t),
 		hooks:           engineHooks{store: syncstoretest.WithRawDB(t, syncstore.Hooks{})},
+
+		ExpectedSyncRootIdentity: issued,
 	})
 	if err != nil {
 		return nil, err
@@ -487,4 +499,73 @@ func TestValidateExpectedSyncRootIdentity_NamesTheMarkerAndTheWayOut(t *testing.
 	err = syncdomain.ValidateExpectedSyncRootIdentity(tree, &missing, errSyncRootRebindHint)
 	assert.Contains(t, err.Error(), "different sync folder marker")
 	assert.Contains(t, err.Error(), "drive rebind-root")
+}
+
+// openSharedFolderEngine opens a shared folder's own engine for the folder now
+// at its path, as its parent does.
+func openSharedFolderEngine(t *testing.T, paths rootSafetyPaths, remote *moveScenarioRemote) (*testEngine, error) {
+	t.Helper()
+
+	tree, err := synctree.Open(paths.syncRoot)
+	require.NoError(t, err)
+	issued, err := tree.FolderIdentity(".")
+	require.NoError(t, err)
+
+	return openIssuedRootEngine(t, paths, remote.client(t), &issued)
+}
+
+// copyRootMark gives the folder at to the marker of the one at from.
+func copyRootMark(t *testing.T, from, to string) {
+	t.Helper()
+
+	marked, err := synctree.Open(from)
+	require.NoError(t, err)
+	identity, err := marked.RootIdentity()
+	require.NoError(t, err)
+	tree, err := synctree.Open(to)
+	require.NoError(t, err)
+	require.NoError(t, tree.SetRootMark(identity.Token))
+}
+
+// Validates: R-2.4.22, R-2.5.9
+//
+// A shared folder's store is of one folder. In another that the parent gives it, made
+// anew or found by what is in it, what is missing was not deleted by anyone: it comes
+// back, and what the user has put there meanwhile goes up. A copy has the marker too.
+func TestEngine_ASharedFoldersStoreStartsAnewInAnotherFolder(t *testing.T) {
+	t.Parallel()
+
+	for name, holds := range map[string]map[string]string{
+		"empty":                   {},
+		"with a file of the user": {"new.txt": "new\n"},
+		"a copy without one file": {"c.txt": "charlie\n", "Docs/a.txt": "alpha\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			paths := newRootSafetyPaths(t)
+			remote := seedRootSafetyRemote(t)
+			want := remote.tree()
+			eng, err := openSharedFolderEngine(t, paths, remote)
+			require.NoError(t, err)
+			runScenarioPass(t, eng)
+			closeRootSafetyEngine(t, eng)
+			old := filepath.Join(t.TempDir(), "old")
+			require.NoError(t, os.Rename(paths.syncRoot, old))
+			require.NoError(t, os.Mkdir(paths.syncRoot, 0o700))
+			for file, content := range holds {
+				syncfixture.WriteTestFile(t, paths.syncRoot, file, content)
+				want[file] = content
+			}
+			copyRootMark(t, old, paths.syncRoot)
+
+			eng, err = openSharedFolderEngine(t, paths, remote)
+			require.NoError(t, err)
+			runScenarioPassTwice(t, eng)
+			closeRootSafetyEngine(t, eng)
+
+			assert.Equal(t, want, remote.tree(), "what everyone shares")
+			assert.Equal(t, want, harnessLocalTree(t, paths.syncRoot), "this computer")
+		})
+	}
 }

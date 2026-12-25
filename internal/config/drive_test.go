@@ -773,7 +773,7 @@ func TestDiscoverAccountStateDBs_NoSubstringCollision(t *testing.T) {
 }
 
 // A store is found by any file of its family and named once, by its database
-// path, also when only a log or journal is left of it: that leftover is
+// path, also when only a log, a journal or a record of shared folders is left: that is
 // retained state logout --purge must delete, and nothing else would find it.
 //
 // Validates: R-3.1.4
@@ -786,11 +786,13 @@ func TestDiscoverAccountStateDBs_FindsAStoreByAnyFileOfItsFamily(t *testing.T) {
 	}
 	leftover := filepath.Join(dir, "state_personal_alice-outlook-com.db")
 	require.NoError(t, os.WriteFile(leftover+"-wal", []byte{}, 0o600))
+	record := filepath.Join(dir, "state_sharepoint_alice-outlook-com_site_docs.db")
+	require.NoError(t, os.WriteFile(SharedFoldersPath(record), []byte{}, 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "state_personal_bob-outlook-com.db-journal"), []byte{}, 0o600))
 
 	paths, err := discoverAccountStateDBs(dir, driveid.MustCanonicalID("personal:alice-outlook-com"), slog.Default(), defaultConfigIO())
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{whole, leftover}, paths)
+	assert.ElementsMatch(t, []string{whole, leftover, record}, paths)
 }
 
 // --- test helpers ---

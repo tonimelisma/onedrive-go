@@ -229,20 +229,26 @@ const ciMaskScript = "scripts/ci-mask-test-drives.sh"
 
 // ciShortcutFixtureSources lists, per live job, which of its drive variables
 // holds each shortcut fixture, by name: the masking step states it so, and
-// the script exports the fixture variable from that drive. The live jobs have
-// one test account, which nobody shares anything with, so none has a shortcut.
+// the script exports the fixture variable from that drive.
 func ciShortcutFixtureSources() map[string]map[string]string {
-	return map[string]map[string]string{}
+	return map[string]map[string]string{
+		"e2e": {
+			"ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE_FROM": "ONEDRIVE_TEST_DRIVE",
+			"ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE_FROM": "ONEDRIVE_TEST_DRIVE_2",
+		},
+	}
 }
 
 // ciLiveJobVariables lists, per live job, the variables that carry its test
 // drives, the account allowlist and the credential bundle's catalog, each with
 // the Key Vault secret that holds it: the masking step names the secret, never
-// the value.
+// the value. A pull request gets no secret for the second drive, so that one of
+// the two accounts does not take every live run (LI-20261224-02).
 func ciLiveJobVariables() map[string]map[string]string {
 	return map[string]map[string]string{
 		"e2e": {
 			"ONEDRIVE_TEST_DRIVE":            "onedrive-test-drive-e2e",
+			"ONEDRIVE_TEST_DRIVE_2":          "${{ github.event_name != 'pull_request' && 'onedrive-test-drive-e2e-2' || '' }}",
 			"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": "onedrive-test-allowed-accounts",
 			"ONEDRIVE_TEST_CATALOG":          "onedrive-test-catalog",
 		},
@@ -727,21 +733,26 @@ func TestCIMaskScript_MasksEverySpellingAndExportsTheNames(t *testing.T) {
 		"ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE=" + second,
 	}, environment)
 
-	// A job with one drive exports nothing for the second, and a value the
-	// environment already holds is dropped for the vault's.
+	// A pull request's job names no secret for the second drive: nothing is
+	// exported for it, nor for a shortcut it holds, and a value the environment
+	// already holds is dropped for the vault's.
 	single := t.TempDir()
 	_, environment = runCIMaskScript(t, single, filepath.Join(single, "github-env"), map[string]string{
 		"ONEDRIVE_TEST_DRIVE":            first,
 		"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": first,
 		"ONEDRIVE_TEST_CATALOG":          catalog,
 	}, map[string]string{
-		"ONEDRIVE_TEST_DRIVE_2": second,
+		"ONEDRIVE_TEST_DRIVE_2":                             second,
+		"ONEDRIVE_TEST_DRIVE_2_FROM_VAULT":                  "",
+		"ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE_FROM": "ONEDRIVE_TEST_DRIVE",
+		"ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE_FROM": "ONEDRIVE_TEST_DRIVE_2",
 	})
 	assert.ElementsMatch(t, []string{
 		"ONEDRIVE_TEST_DRIVE=" + first,
 		"ONEDRIVE_ALLOWED_TEST_ACCOUNTS=" + first,
 		"ONEDRIVE_TEST_DRIVE_VAULT_SECRET=onedrive-cache-personal-aliceaccount",
 		"ONEDRIVE_TEST_DRIVE_TOKEN_FILE=token_personal_aliceaccount.json",
+		"ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE=" + first,
 	}, environment)
 }
 

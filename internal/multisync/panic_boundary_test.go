@@ -400,7 +400,7 @@ func TestRunOnce_AShortcutPanicIsThatShortcutsErrorAndThePassFinishes(t *testing
 	cfg.Logger = logger
 	orch := NewOrchestrator(cfg)
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		if req.Mount.projectionKind() == MountProjectionChild {
+		if req.Mount.kind() == MountKindChild {
 			return &mockEngine{shouldPanic: true}, nil
 		}
 		return &mockEngine{
@@ -418,10 +418,10 @@ func TestRunOnce_AShortcutPanicIsThatShortcutsErrorAndThePassFinishes(t *testing
 	require.NoError(t, result.Stuck)
 	var parentReport, childReport *MountReport
 	for _, report := range result.Reports {
-		switch report.Identity.ProjectionKind {
-		case MountProjectionStandalone:
+		switch report.Identity.Kind {
+		case MountKindStandalone:
 			parentReport = report
-		case MountProjectionChild:
+		case MountKindChild:
 			childReport = report
 		}
 	}
@@ -580,7 +580,7 @@ func TestRunOnce_APanicAroundADrivesShortcutsIsThatDrivesReport(t *testing.T) {
 	plainSynced := make(chan struct{})
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
 		switch {
-		case req.Mount.projectionKind() == MountProjectionChild:
+		case req.Mount.kind() == MountKindChild:
 			panic("shortcut engine exploded")
 		case req.Mount.id() == mountID(plain.CanonicalID.String()):
 			return &mockEngine{runOnceFn: func(context.Context, syncdomain.SyncMode, syncengine.RunOptions) (*syncengine.Report, error) {

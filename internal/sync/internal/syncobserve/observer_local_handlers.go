@@ -318,9 +318,9 @@ func (o *LocalObserver) HandleFsEvent(
 	dbRelPath := syncdomain.StoredPathOf(relPath)
 	name := namekey.Stored(filepath.Base(fsEvent.Name))
 
-	if reservation, ok := syncshortcut.ProtectedRootPathReservation(dbRelPath, o.protectedRoots); ok {
+	if reservation, reserved, ok := syncshortcut.ProtectedRootPathReservation(dbRelPath, o.protectedRoots()); ok {
 		o.logIgnoredEvent("watch: change at a shortcut's folder, which its own sync handles", fsEvent, dbRelPath, "")
-		if reservation.Path == dbRelPath {
+		if reserved == dbRelPath {
 			o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
 				Path:      dbRelPath,
 				BindingID: reservation.BindingID,
@@ -412,7 +412,14 @@ func (o *LocalObserver) observeCreated(
 	case entryAdmitted:
 	case entryIsSymlink, entryIsFiltered, entryIsSpecialFile:
 		return o.hidesSyncedItem(dbRelPath, info)
-	case entryIsProtectedRoot, entryIsOversized, entryIsUnreadable:
+	case entryIsProtectedRoot:
+		// The engine looks where the folder is now.
+		o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
+			Path: dbRelPath, BindingID: admitted.shared.Root.BindingID,
+		})
+
+		return false
+	case entryIsOversized, entryIsUnreadable:
 		return false
 	}
 

@@ -46,7 +46,7 @@ const oneShotMaxPasses = 4
 // ends it with an error wrapping panicguard.ErrPanic, beside the report it has
 // (beginRun).
 func (e *Engine) RunOnce(ctx context.Context, mode syncdomain.SyncMode, opts RunOptions) (_ *Report, err error) {
-	runCtx, end := e.beginRun(ctx)
+	runCtx, end := e.beginRun(ctx, mode)
 	start := e.nowFunc()
 	defer func() {
 		err = end(err)
@@ -199,9 +199,20 @@ func (e *Engine) readIssuesTheRunLeft(ctx context.Context, report *Report) error
 	}
 	report.UnsyncedIssues = conditions.UnsyncedIssueCount()
 	report.InterruptedRemovals = conditions.InterruptedRemovalCount()
+	sharedFolders, err := e.baseline.ListShortcutRoots(ctx)
+	if err != nil {
+		return fmt.Errorf("sync: reading the shared folders the run left: %w", err)
+	}
+	report.SharedFoldersHeldUp = 0
+	for i := range sharedFolders {
+		if sharedFolders[i].LeavesWork() {
+			report.SharedFoldersHeldUp++
+		}
+	}
 	e.logger.Debug("read what the sync run left",
 		slog.Int("left_for_next_sync", report.LeftForNextSync),
 		slog.Int("unsynced_issues", report.UnsyncedIssues),
+		slog.Int("shared_folders_held_up", report.SharedFoldersHeldUp),
 		slog.Int("interrupted_removals", report.InterruptedRemovals),
 	)
 
@@ -381,6 +392,12 @@ func (e *Engine) runOneShotLivePass(
 		return oneShotPass{report: report}, err
 	}
 	e.collector().RecordExecute(planned, report.Succeeded, report.Failed, e.since(executeStart))
+	// What ran may have made, moved or freed the places of shared folders.
+	if len(runner.roots.current()) > 0 {
+		if _, err = runner.placeSharedFolders(ctx, placementScan{}, true); err != nil {
+			return oneShotPass{report: report}, err
+		}
+	}
 
 	report.Duration = e.since(passStart)
 	e.logRunOnceCompletion(report)
@@ -692,7 +709,7 @@ func (flow *observation) observeRemoteFullWithShortcutTopology(
 		Baseline:            bl,
 		Logger:              flow.deps.logger,
 		ShortcutNamespaceID: flow.cfg.shortcutNamespaceID,
-		ProtectedRoots:      flow.roots.current(),
+		ProtectedRoots:      flow.roots.current,
 	})
 
 	// Full enumeration: empty token returns ALL items as create/modify

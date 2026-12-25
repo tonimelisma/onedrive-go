@@ -471,10 +471,24 @@ func (e *moveEmitter) localMoveOfThePlanTouches(paths ...string) bool {
 }
 
 // holdsAnythingHere reports whether the local snapshot holds an entry below
-// folder.
+// folder, or a shared folder is kept there.
 func (e *moveEmitter) holdsAnythingHere(folder string) bool {
+	if e.holdsASharedFolderHere(folder) {
+		return true
+	}
 	for held := range e.occupancy.local {
 		if syncdomain.IsAncestorPath(folder, held) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// holdsASharedFolderHere reports whether a shared folder is kept in folder or below it.
+func (e *moveEmitter) holdsASharedFolderHere(folder string) bool {
+	for held := range e.occupancy.keptHere {
+		if held == folder || syncdomain.IsAncestorPath(folder, held) {
 			return true
 		}
 	}
