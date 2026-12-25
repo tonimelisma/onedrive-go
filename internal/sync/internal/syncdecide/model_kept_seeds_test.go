@@ -309,3 +309,12 @@ func TestModel_Seed740056091_AnEqualFilePutThereSinceIsKept(t *testing.T) {
 
 	playSeed(t, "clock set back", 740056091)
 }
+
+// The user moved a file that sync had taken for one with OneDrive's, deleted it
+// before sync looked, and put an equal file at its last name. Sync never knew the
+// first one there, so the other is a new file and the delete stands.
+func TestModel_Seed750028655_AFilePutWhereSyncKnewNoneIsNew(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "one-way", 750028655)
+}

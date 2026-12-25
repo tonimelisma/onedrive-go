@@ -43,8 +43,8 @@ type modelUser struct {
 	// anew are the items saved here as a new file, which moved as well are
 	// other files to anyone who did not watch.
 	anew map[int]bool
-	// emptied are the names here a file was removed from: a new file there is
-	// that file saved anew to sync, which did not watch.
+	// emptied are the names here a file was removed from where sync knew it: a
+	// new file there is that file saved anew to sync, which did not watch.
 	emptied map[string]int
 	log     func(string, ...any)
 }
@@ -166,7 +166,7 @@ type taken struct {
 // and what it has on both sides is one item.
 func (u *modelUser) looked(shown map[Key]*taken) {
 	for _, t := range u.w.sides[Here].things {
-		t.savedAnew = false
+		t.savedAnew, t.strayed = false, false
 	}
 	defer u.notePairs(shown)
 	known := map[int]bool{} // by the zero item too, which is nobody's
@@ -329,6 +329,7 @@ func (u *modelUser) swapThese(s *fakeSide, a, b *thing) {
 	parent, name := a.parent, a.name
 	s.move(a, b.parent, b.name)
 	s.move(b, parent, name)
+	a.strayed, b.strayed = true, true
 }
 
 // loseStore notes what a new store cannot know: which items the sides differed
@@ -425,6 +426,7 @@ func (u *modelUser) moveTo(s *fakeSide, t *thing, folder, name string) {
 	}
 	u.noteMove(s, t)
 	s.move(t, folder, name)
+	t.strayed = true
 	origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]
 	if emptied && s.side == Here && !t.folder && !u.isOn(OneDrive, t.origin) {
 		u.becomes(t.origin, origin)
@@ -500,7 +502,7 @@ func (u *modelUser) remove(s *fakeSide, t *thing) {
 		u.remove(s, inside)
 	}
 	u.drop(s, t)
-	if s.side == Here && !t.folder {
+	if s.side == Here && !t.folder && !t.strayed {
 		u.emptied[t.parent+"/"+string(nameKeyOf(t.name))] = t.origin
 	}
 	s.remove(t.id)

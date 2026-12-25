@@ -36,6 +36,8 @@ type body struct {
 type thing struct {
 	id, parent string
 	name       string
+	// strayed says that the user moved it since sync looked.
+	strayed bool
 	*body
 }
 
