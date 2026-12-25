@@ -66,11 +66,13 @@ make the download durable before success is reported. Evidence:
 `TestDownloadToFile_ParentRefusalStopsBeforeAnyWrite`,
 `TestDownloadToFile_DirSyncUnsupportedIsBestEffort`, `TestParseProcUmask`.
 
-`DownloadOpts.ValidateTargetBeforeRename` is an optional sync-supplied
-callback. `driveops` calls it after content/hash/mtime preparation and before
-the final rename. The callback owns sync stale-work policy; `driveops` only
-propagates the error and preserves the partial file like any other pre-rename
-failure.
+`DownloadOpts.ReadyToPublish` is an optional sync-supplied callback, given the
+partial's path. `driveops` calls it after content/hash/mtime preparation as the
+last thing before the final rename. Sync writes down there that this file is
+about to take the name and then checks the target, in that order, so nothing
+stands between its check and the rename. The callback owns sync stale-work
+policy; `driveops` only propagates the error and preserves the partial file like
+any other pre-rename failure.
 
 ### Folder downloads and uploads (`get`, `put`)
 

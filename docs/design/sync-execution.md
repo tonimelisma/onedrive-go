@@ -103,7 +103,10 @@ Each action comes with its step (`StepWork` in the `StepBook`, `step.go`):
   OneDrive gets the new item's ID as soon as OneDrive tells it, and the note of
   a download the identity of the downloaded temporary file before that file is
   renamed over the old one: a crash after the rename finds its own file, also
-  when the old one has a second hard link.
+  when the old one has a second hard link. That note comes before the last check
+  of the target (`DownloadOpts.ReadyToPublish`), since a commit of the store takes
+  time in which the user can save the file
+  (`TestExecuteDownload_ASaveWhileTheStepIsWrittenDownIsKept`).
 - An operation finds folders on OneDrive by the IDs the step names
   (`StepWork.In` and `Into`), not by a synced state.
 - The worker records what a step left (`RecordStep`) before it reports the
@@ -541,7 +544,7 @@ can handle it normally.
 A download never replaces a SQLite database an application has open:
 `refuseLiveDatabaseTarget` returns `ErrDatabaseInUse` when the target has a
 non-empty `-wal` or `-journal` sibling, whether or not the target itself exists yet, both before the transfer and again in
-`ValidateTargetBeforeRename`. It is the retryable per-file condition
+`ReadyToPublish`. It is the retryable per-file condition
 `local_database_open`, not a superseded action, because superseding would
 replan the same download at once. Only a sidecar that does not exist is "no
 sidecar": one that cannot be checked (permission denied, I/O error) refuses the

@@ -321,8 +321,9 @@ func (e *Executor) statAsObserved(path string) (os.FileInfo, error) {
 
 // validateDownloadTargetPrecondition requires target, the rooted path the
 // download writes (downloadTargetSpelling), to still hold what the plan saw.
-// It runs before the download and again right before the finished file is
-// renamed over the target; a save that lands between that check and the rename
+// It runs before the download and again as the last thing before the finished
+// file is renamed over the target, after the step's note is written; a save that
+// lands between that check and the rename
 // is the one the rename can still replace.
 func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, work *StepWork, target string) error {
 	info, err := e.syncTree.Lstat(target)
@@ -736,7 +737,7 @@ func sqliteLiveSidecarSuffixes() []string {
 
 // refuseLiveDatabaseTarget returns ErrDatabaseInUse when path has a
 // non-empty SQLite sidecar beside it. It runs before the download and again
-// just before the rename (ValidateTargetBeforeRename). Only a sidecar that
+// just before the rename (ReadyToPublish). Only a sidecar that
 // does not exist is "no sidecar": a sidecar that cannot be checked (EACCES,
 // EIO, a name too long) refuses the replacement too, because the download
 // cannot prove the database is closed.

@@ -101,8 +101,13 @@ type DownloadOpts struct {
 	RemoteSizeKnown bool      // set for a known size of zero
 	// RemoteETag identifies the remote version for a hashless item, so an
 	// interrupted download resumes only against the same version.
-	RemoteETag                 string
-	ValidateTargetBeforeRename func() error
+	RemoteETag string
+	// ReadyToPublish is asked whether partial, the finished download, may take
+	// the target's name: it is the last thing before that rename, and an error
+	// keeps the partial. What the caller has to do beforehand and its check of the
+	// target are both its own, so that nothing comes between the check and the
+	// rename. nil publishes.
+	ReadyToPublish func(partial string) error
 	// Target is the filesystem the download writes through, resolving the
 	// target path. nil means LocalTarget: absolute local paths, missing
 	// parents created.
@@ -338,8 +343,8 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 		return err
 	}
 
-	if err := validateDownloadTargetBeforeRename(opts); err != nil {
-		tm.logger.Debug("not publishing the download: the target changed, keeping the partial",
+	if err := opts.readyToPublish(partialPath); err != nil {
+		tm.logger.Debug("not publishing the download, keeping the partial",
 			slog.String("target", targetPath),
 			slog.String("partial", partialPath),
 			slog.Any("error", err),
@@ -967,12 +972,12 @@ func resumeRefused(err error) bool {
 	return errors.Is(err, graph.ErrRangeResumeRejected) || errors.Is(err, graph.ErrRangeNotSatisfiable)
 }
 
-func validateDownloadTargetBeforeRename(opts DownloadOpts) error {
-	if opts.ValidateTargetBeforeRename == nil {
+func (opts DownloadOpts) readyToPublish(partial string) error {
+	if opts.ReadyToPublish == nil {
 		return nil
 	}
 
-	return opts.ValidateTargetBeforeRename()
+	return opts.ReadyToPublish(partial)
 }
 
 // checkDiskSpace verifies sufficient disk space before a download (R-6.2.6).

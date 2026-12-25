@@ -49,14 +49,13 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 		RemoteSizeKnown: !remote.SizeUnknown,
 		RemoteETag:      remote.ETag,
 
-		Target: syncDownloadTarget{Root: e.syncTree, publishing: func(identity synctree.FileIdentity) error {
-			note := work.expected()
-			note.Facts.Identity, note.Facts.HasIdentity = identity, true
-
-			return e.note(ctx, work, note)
-		}},
+		Target:   syncDownloadTarget{Root: e.syncTree},
 		Progress: e.transferBytes(work),
-		ValidateTargetBeforeRename: func() error {
+		ReadyToPublish: func(partial string) error {
+			if err := e.notePublishing(ctx, work, partial); err != nil {
+				return err
+			}
+
 			return e.validateDownloadTargetPrecondition(ctx, work, target)
 		},
 	}
@@ -71,6 +70,23 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 	}
 
 	return e.downloaded(work, target, result)
+}
+
+// notePublishing notes the identity of partial, the finished download, by which
+// the next look knows the file if this process dies once it has its name.
+func (e *Executor) notePublishing(ctx context.Context, work *StepWork, partial string) error {
+	info, err := e.syncTree.Lstat(partial)
+	if err != nil {
+		return fmt.Errorf("reading the identity of the download: %w", normalizeSyncTreePathError(err))
+	}
+	identity, known := synctree.IdentityFromFileInfo(info)
+	if !known {
+		return nil
+	}
+	note := work.expected()
+	note.Facts.Identity, note.Facts.HasIdentity = identity, true
+
+	return e.note(ctx, work, note)
 }
 
 // downloadTargetSpelling is the rooted path a download writes. A download over
@@ -199,27 +215,6 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 // not observe; a missing parent is a stale plan, and the engine replans.
 type syncDownloadTarget struct {
 	*synctree.Root
-
-	// publishing is told the identity of a downloaded file before it gets its
-	// name, nil when nobody asks.
-	publishing func(synctree.FileIdentity) error
-}
-
-// Rename gives a finished download its name.
-func (t syncDownloadTarget) Rename(from, to string) error {
-	if t.publishing != nil {
-		info, err := t.Lstat(from)
-		if err != nil {
-			return fmt.Errorf("reading the identity of the download: %w", err)
-		}
-		if identity, known := synctree.IdentityFromFileInfo(info); known {
-			if err := t.publishing(identity); err != nil {
-				return err
-			}
-		}
-	}
-
-	return t.Root.Rename(from, to) //nolint:wrapcheck // the caller says what was renamed
 }
 
 func (t syncDownloadTarget) PrepareParent(dir string) error {

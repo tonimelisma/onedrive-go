@@ -1838,7 +1838,7 @@ func TestDownloadToFile_TargetPreconditionBeforeRenamePreservesPartial(t *testin
 
 	opts := DownloadOpts{
 		RemoteHash: expectedHash,
-		ValidateTargetBeforeRename: func() error {
+		ReadyToPublish: func(string) error {
 			return assert.AnError
 		},
 	}
