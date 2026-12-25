@@ -213,7 +213,10 @@ out.
    shared folder cannot follow a new name, unless something left alone could not
    come along (`goesInto`). A folder with nothing in it gives
    way to another folder. Otherwise the one that has the name on OneDrive keeps
-   it and the other gets a conflict name (R-2.3.1).
+   it and the other gets a conflict name (R-2.3.1). An item left alone on
+   OneDrive, as in the vault, has its old name there no more: what is new at that
+   name keeps it, gives way to nothing, and comes here once the name is free here
+   (`TestRunOnce_TheNameALeftAloneItemHadIsFreeOnOneDrive`).
 7. **Hold.** Deletes wait for the user when a side shows nothing at all, when
    there are too many (R-6.2.5), or when a mount point is missing. Meanwhile no
    folder gives way, and nothing is made on the side that shows nothing.
