@@ -103,19 +103,19 @@ func TestRunOnce_AStepThatStaysStaleIsLeftWorkAndShownAsRetrying(t *testing.T) {
 	assert.True(t, first.LeftWork().Any(), "the exit status says that a file is not synced")
 	rows := retrying()
 	require.Len(t, rows, 1, "status lists the step")
-	assert.Equal(t, supersedeParkThreshold, rows[0].AttemptCount, "each refusal was an attempt")
-	assert.Equal(t, int32(supersedeParkThreshold), refused.Load())
+	assert.Equal(t, staleTriesAtOnce+1, rows[0].AttemptCount, "each refusal was an attempt")
+	assert.Equal(t, int32(staleTriesAtOnce+1), refused.Load())
 	wait := rows[0].NextRetryAt - time.Now().UnixNano()
 
 	assert.True(t, runScenarioPass(t, eng).LeftWork().Any(), "a run that waits for the retry says so too")
-	assert.Equal(t, int32(supersedeParkThreshold), refused.Load())
+	assert.Equal(t, int32(staleTriesAtOnce+1), refused.Load())
 
 	makeDue()
 	assert.True(t, runScenarioPass(t, eng).LeftWork().Any())
 	rows = retrying()
 	require.Len(t, rows, 1)
-	assert.Equal(t, supersedeParkThreshold+1, rows[0].AttemptCount)
-	assert.Equal(t, int32(supersedeParkThreshold+1), refused.Load(), "the retry is one try, not three")
+	assert.Equal(t, staleTriesAtOnce+2, rows[0].AttemptCount)
+	assert.Equal(t, int32(staleTriesAtOnce+2), refused.Load(), "the retry is one try, not three")
 	assert.Greater(t, rows[0].NextRetryAt-time.Now().UnixNano(), wait, "the wait grows")
 
 	makeDue()
@@ -123,6 +123,45 @@ func TestRunOnce_AStepThatStaysStaleIsLeftWorkAndShownAsRetrying(t *testing.T) {
 	assert.False(t, runScenarioPass(t, eng).LeftWork().Any())
 	assert.Empty(t, retrying())
 	assert.Equal(t, map[string]string{"b.txt": "alpha\n"}, remote.tree())
+}
+
+// Validates: R-2.8.10
+//
+// A step that OneDrive refuses as stale one time and fails to answer the next is
+// one that keeps failing: each try counts, so its wait grows and `status` lists it,
+// also when the tries were in several runs.
+func TestRunOnce_AStepThatIsStaleAndFailsInTurnIsShownAsRetrying(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-a", "root", "a.txt", "alpha\n")
+	client := remote.client(t)
+	tries := 0
+	client.MoveItemOptsFn = func(context.Context, driveid.ID, string, string, string, graph.MoveOptions) (*graph.Item, error) {
+		tries++
+		if tries%2 == 0 {
+			return nil, &graph.GraphError{StatusCode: http.StatusPreconditionFailed, Code: "preconditionFailed", Err: graph.ErrPreconditionFailed}
+		}
+
+		return nil, &graph.GraphError{StatusCode: http.StatusInternalServerError, Err: graph.ErrServerError}
+	}
+	eng, syncRoot := newTestEngine(t, client)
+	runScenarioPass(t, eng)
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "a.txt"), filepath.Join(syncRoot, "b.txt")))
+	run := func() {
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+	}
+	run()
+	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `UPDATE retry_work SET last_try_at = 1, wait = 0`)
+	require.NoError(t, err)
+	run()
+
+	require.Equal(t, 3, tries)
+	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
+	require.NoError(t, err)
+	require.Len(t, snapshot.RetryingWork, 1, "status lists the step")
+	assert.Equal(t, 3, snapshot.RetryingWork[0].AttemptCount)
 }
 
 // Validates: R-2.1.7, R-2.8.7, R-5.6.2

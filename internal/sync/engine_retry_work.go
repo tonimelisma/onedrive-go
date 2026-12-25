@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
@@ -33,10 +34,11 @@ func (w *retryWork) install(rows []syncstore.RetryWorkRow) {
 	}
 }
 
-// row is the cached row of key.
-func (w *retryWork) row(key syncdecide.Task) (syncstore.RetryWorkRow, bool) {
-	row, ok := w.rows[key]
-	return row, ok
+// startsCondition reports whether a failure of task for condition is the first: the
+// retry work does not hold that condition yet.
+func (w *retryWork) startsCondition(task syncdecide.Task, condition syncdomain.IssueType) bool {
+	row, held := w.rows[task]
+	return !held || row.ConditionType != condition
 }
 
 // due is when the work of task is due again, no time without a row.

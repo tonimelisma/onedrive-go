@@ -16,7 +16,6 @@ func (flow *engineFlow) startRuntimeStage(
 
 	plan := runtime.Plan
 	flow.initializeRuntimeState(runtime)
-	flow.pruneSupersedeStreaks(plan)
 	flow.steps = runtime.Steps
 
 	if plan.Count() == 0 {

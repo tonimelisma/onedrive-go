@@ -115,7 +115,6 @@ func (s *SyncStore) RecordRetryWorkFailure(
 	if found && existing != nil {
 		row.AttemptCount = existing.AttemptCount + 1
 	}
-	row.AttemptCount = max(row.AttemptCount, failure.Refusals)
 	row.NextRetryAt = syncdomain.StoredTimeNano(s.nowFunc().Add(delayFn(row.AttemptCount - 1)))
 
 	if err := upsertRetryWorkTx(ctx, tx, row, s.nowFunc()); err != nil {

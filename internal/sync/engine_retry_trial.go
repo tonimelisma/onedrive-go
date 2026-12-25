@@ -10,11 +10,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-const (
-	retryResolutionSourceActionSuccess    = "action_success"
-	retryResolutionSourceActionSuperseded = "action_superseded"
-)
-
 // releaseDueHeldWork releases the held work that is due and already in the
 // runtime: retries, and the trials of scopes. It never rebuilds plan structure
 // or revalidates durable rows.
@@ -46,11 +41,7 @@ func (flow *engineFlow) clearRetryWorkOnSuccess(ctx context.Context, work syncst
 	// cannot hold a shutdown; in a stopping run's drain that is the drain's
 	// one bound.
 	if err := syncexec.RunDetachedStoreAccess(ctx, syncdomain.OutcomeCommitTimeout, func(clearCtx context.Context) error {
-		return flow.resolveRetryWorkAndLogResolution(
-			clearCtx,
-			work,
-			retryResolutionSourceActionSuccess,
-		)
+		return flow.resolveRetryWork(clearCtx, work)
 	}); err != nil {
 		return fmt.Errorf("clear retry work after success: %w", err)
 	}
@@ -58,11 +49,7 @@ func (flow *engineFlow) clearRetryWorkOnSuccess(ctx context.Context, work syncst
 	return nil
 }
 
-func (flow *engineFlow) resolveRetryWorkAndLogResolution(
-	ctx context.Context,
-	work syncstore.RetryWork,
-	resolutionSource string,
-) error {
+func (flow *engineFlow) resolveRetryWork(ctx context.Context, work syncstore.RetryWork) error {
 	row, found, err := flow.retryWork.resolve(ctx, flow.deps.store, work)
 	if err != nil {
 		return err
@@ -78,7 +65,6 @@ func (flow *engineFlow) resolveRetryWorkAndLogResolution(
 		slog.String("condition_type", string(row.ConditionType)),
 		slog.String("step", row.String()),
 		slog.Int("attempt_count", row.AttemptCount),
-		slog.String("resolution_source", resolutionSource),
 	)
 
 	return nil
