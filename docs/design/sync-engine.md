@@ -1121,8 +1121,10 @@ fact that a watch's observers do not start until its start has settled.
 
 Watch runtime replacement is linear: one current runtime graph at a time.
 Dirty observation while work is still queued or running sets a pending replan
-flag instead of appending a second graph into the current runtime. Setting that
-flag retires not-yet-dispatched old outbox actions as superseded runtime work:
+flag instead of appending a second graph into the current runtime, and an idle
+loop does the same: the plan is made at the head of the first step that finds
+nothing queued or running (`runPendingWatchReplan`), the one place that makes
+it. Setting the flag retires not-yet-dispatched old outbox actions as superseded runtime work:
 the engine removes them from queued state, does not mark them successful,
 takes up no step that waited for them, and does not create ordinary retry rows for them. A
 replan signal that is already ready is consumed before the watch loop enables
@@ -1212,7 +1214,7 @@ about truth.
 
 Watch replan failure policy is also explicit. Pre-authority local observation
 failure is recoverable and reports that no replacement runtime was applied; the
-pending-replan and direct-idle callers reschedule the same replan
+loop asks for the same replan again
 through `DirtyBuffer` rather than restoring retired work or dropping the
 trigger. Once the engine starts depending on authoritative current-truth writes
 or runtime state, failure is fatal to the current watch session: remote

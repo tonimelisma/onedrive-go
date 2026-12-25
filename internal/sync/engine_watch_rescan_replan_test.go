@@ -100,7 +100,8 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	// it, and the ready replan retired the admitted upload for a plan that
 	// could only come out identical.
 	if flushed := rt.resources.dirtyBuf.FlushImmediate(); flushed != nil {
-		require.NoError(t, rt.handleWatchReplanReady(ctx, pipe))
+		_, err := rt.handleWatchReplanSignal(ctx, true)
+		require.NoError(t, err)
 	}
 
 	assert.False(t, rt.hasPendingReplan(), "a rescan that changed no committed truth schedules no replan")

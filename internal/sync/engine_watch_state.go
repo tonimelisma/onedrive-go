@@ -2,7 +2,6 @@ package sync
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -205,7 +204,7 @@ func (rt *engineFlow) queuePendingReplan() {
 		rt.loop.pendingReplanAt = rt.deps.now()
 		rt.startPendingReplanDrainIdleTracking(rt.loop.pendingReplanAt)
 		rt.emitRuntimeDebugEvent(engineDebugEventPendingReplanSet, "", 0, time.Time{})
-		rt.deps.logger.Debug("a new plan waits for the running actions to finish",
+		rt.deps.logger.Debug("a new plan is made once no action runs",
 			slog.String("run_id", rt.runID),
 			slog.Int("running", rt.sched.RunningCount()),
 			slog.Int("queued", len(rt.currentOutbox())),
@@ -316,15 +315,6 @@ func (rt *engineFlow) advancePendingReplanDrainIdleTracking() {
 	)
 	rt.loop.pendingReplanDrainIdleAt = now
 	rt.loop.pendingReplanDrainIdleWorkers = rt.idleWorkers()
-}
-
-func (rt *engineFlow) rescheduleReplanIntent() error {
-	if rt.resources.dirtyBuf == nil {
-		return errors.New("sync: reschedule watch replan: dirty buffer not initialized")
-	}
-	rt.deps.logger.Debug("the new plan was not made; trying again")
-	rt.resources.dirtyBuf.MarkDirty()
-	return nil
 }
 
 // totalWorkers is how many workers the run's pools run, the count the pool

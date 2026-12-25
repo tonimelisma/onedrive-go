@@ -199,7 +199,8 @@ func (rt *engineFlow) runPendingWatchReplan(
 		return true, err
 	}
 	if !applied {
-		return true, rt.rescheduleReplanIntent()
+		rt.deps.logger.Debug("the new plan was not made; trying again")
+		rt.markReplanNeeded()
 	}
 
 	return true, nil
@@ -220,7 +221,7 @@ func (rt *engineFlow) runLiveStep(
 		if rt.beginDrainIfContextCanceled(ctx) {
 			return false, nil
 		}
-		return rt.handleWatchReplanSignal(ctx, p, ok)
+		return rt.handleWatchReplanSignal(ctx, ok)
 	default:
 	}
 
@@ -256,7 +257,7 @@ func (rt *engineFlow) runLiveStep(
 		if rt.beginDrainIfContextCanceled(ctx) {
 			return false, nil
 		}
-		return rt.handleWatchReplanSignal(ctx, p, ok)
+		return rt.handleWatchReplanSignal(ctx, ok)
 	case completion, ok := <-p.completions:
 		return rt.handleCompletionSignal(ctx, p, &completion, ok)
 	case batch, ok := <-recvIf(observe, rt.resources.localBatches):
@@ -299,11 +300,9 @@ func (rt *engineFlow) handleDispatch(next int) {
 	}
 }
 
-func (rt *engineFlow) handleWatchReplanSignal(
-	ctx context.Context,
-	p *runPipeline,
-	ok bool,
-) (bool, error) {
+// handleWatchReplanSignal takes the wish for a new plan. The next step makes the
+// plan, or the first one that finds no action running.
+func (rt *engineFlow) handleWatchReplanSignal(ctx context.Context, ok bool) (bool, error) {
 	if !ok {
 		if rt.beginDrainIfContextCanceled(ctx) {
 			return false, nil
@@ -312,7 +311,9 @@ func (rt *engineFlow) handleWatchReplanSignal(
 		return false, errors.New("sync: dirty scheduler stopped unexpectedly")
 	}
 
-	return false, rt.handleWatchReplanReady(ctx, p)
+	rt.queuePendingReplan()
+
+	return false, nil
 }
 
 func (rt *engineFlow) handleCompletionSignal(
@@ -506,25 +507,6 @@ func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncexec.StepWork, int
 	}
 
 	return rt.dispatchCh, next, time.Time{}
-}
-
-func (rt *engineFlow) handleWatchReplanReady(
-	ctx context.Context,
-	p *runPipeline,
-) error {
-	if !rt.canPrepareNow() {
-		rt.queuePendingReplan()
-		return nil
-	}
-
-	applied, err := rt.runSteadyStateReplan(ctx, p)
-	if err != nil {
-		return err
-	}
-	if !applied {
-		return rt.rescheduleReplanIntent()
-	}
-	return nil
 }
 
 func (rt *engineFlow) handleCompletion(
