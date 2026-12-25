@@ -111,7 +111,10 @@ func (d *decider) holdShortcuts(shortcuts []Shortcut, reason syncdomain.DeleteSa
 // deletesOn are the items a side has and the other lost, without those the
 // user confirmed, and how many of them would be deleted as things stand. A
 // folder here that OneDrive never had, which is why it has no ID, gave way to
-// another (join, givesWay): nobody deleted it. One a shared folder is in stays.
+// another (join, givesWay): nobody deleted it. What sync leaves alone on
+// OneDrive, as in the vault, is not deleted there, so no delete of it waits. One
+// here can be a file that cannot be read for a while, and does. A folder that a
+// shared folder is in stays.
 func (d *decider) deletesOn(on Side) (gone []*row, deletes int) {
 	kept := d.keptForShared(on)
 	for _, x := range d.rows {
@@ -119,7 +122,7 @@ func (d *decider) deletesOn(on Side) (gone []*row, deletes int) {
 			d.policy.Approved[x.deleteOn(on)] {
 			continue
 		}
-		if on == Here && x.Sides[OneDrive].Facts.ID == "" {
+		if on == Here && x.Sides[OneDrive].Facts.ID == "" || on == OneDrive && x.leftAlone[OneDrive] {
 			continue
 		}
 		gone = append(gone, x)

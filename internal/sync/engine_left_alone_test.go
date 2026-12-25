@@ -252,3 +252,47 @@ func TestRunOnce_WhatVanishesWhereItIsLeftAloneStaysHere(t *testing.T) {
 		}
 	}
 }
+
+// The delete here of what is left alone on OneDrive is nothing sync would do, so
+// it does not wait for a confirmation, which could not carry it out either. It
+// waits for the user once the item is out of there again, like any delete while
+// this side shows nothing.
+//
+// Validates: R-2.4.7, R-2.4.16, R-6.2.5
+func TestRunOnce_ADeleteOfWhatIsLeftAloneIsNotHeld(t *testing.T) {
+	t.Parallel()
+
+	for _, place := range leftAlonePlaces {
+		t.Run(place.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFile(t, "item-a", "root", "a.txt", "a\n")
+			remote.addFile(t, "item-b", "root", "b.txt", "b\n")
+			remote.addFolder("item-place", "root", "place")
+			place.make(remote.items["item-place"])
+			eng, root := newTestEngine(t, remote.client(t))
+			runScenarioPass(t, eng)
+			held := func() []string {
+				t.Helper()
+				runScenarioPass(t, eng)
+				paths := []string{}
+				for _, waiting := range heldDeletesOf(t, eng) {
+					paths = append(paths, waiting.Path)
+				}
+
+				return paths
+			}
+
+			remote.move("item-a", "item-place", "a.txt")
+			require.NoError(t, os.Remove(filepath.Join(root, "a.txt")))
+			require.NoError(t, os.Remove(filepath.Join(root, "b.txt")))
+			assert.Equal(t, []string{"b.txt"}, held(), "this side shows nothing, so the other delete waits")
+			remote.deleteRemotely("item-b")
+			assert.Empty(t, held())
+			remote.move("item-a", "root", "a.txt")
+			assert.Equal(t, []string{"a.txt"}, held())
+			assert.Equal(t, "a\n", remote.contents["item-a"])
+		})
+	}
+}

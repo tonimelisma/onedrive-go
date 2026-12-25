@@ -334,6 +334,11 @@ restored without its contents, a wrong but complete answer of OneDrive
   user can say which
   (`TestRunOnce_ARebindOntoAFolderWithoutAMountPointHoldsItsDeletes`).
 
+The delete here of what sync leaves alone on OneDrive, as in the vault or a
+notebook, is no delete to hold: no step would carry it out, confirmed or not
+(`TestRunOnce_ADeleteOfWhatIsLeftAloneIsNotHeld`). Once the item is out of there it
+is judged like any other.
+
 The shortcuts whose shared folder's folder the user deleted are deletes on
 OneDrive too, one item each (`Policy.Shortcuts`), and the shared folders with a
 folder here count as items. One that is held takes the folder it is in with it
