@@ -320,7 +320,7 @@ func TestRecognize_AnEqualFileUnderANewID(t *testing.T) {
 				return
 			}
 			require.Len(t, seen.rows, len(known.Items)+1)
-			require.Equal(t, Held{Presence: Gone, Place: x.Sides[OneDrive].Place}, is.Sides[OneDrive])
+			require.Equal(t, Held{Presence: Gone, Place: x.Sides[OneDrive].Place, Facts: Facts{ID: old}}, is.Sides[OneDrive])
 			require.Equal(t, newID, seen.by[known.NextKey].Sides[OneDrive].Facts.ID)
 		})
 	}

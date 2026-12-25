@@ -228,3 +228,57 @@ func TestRecognize_AnUnknownSizeIsNoEmptyFile(t *testing.T) {
 		require.Equal(t, !unknown, written)
 	}
 }
+
+// decideAnswered decides with every direct read answered as the listing has it:
+// what it lacks is not there.
+func decideAnswered(t *testing.T, known Known, look *Look) *Decision {
+	t.Helper()
+
+	look[OneDrive].Answers = map[Read]*Entry{}
+	for {
+		seen, reads, err := Recognize(known, look)
+		require.NoError(t, err)
+		if len(reads) == 0 {
+			d, err := Decide(seen, &Policy{Now: modelNow()})
+			require.NoError(t, err)
+
+			return d
+		}
+		for _, read := range reads {
+			look[OneDrive].Answers[read] = nil
+		}
+	}
+}
+
+// deleteThere takes the last files off OneDrive's listing.
+func deleteThere(look *Look, files int) {
+	entries := look[OneDrive].Entries
+	for i := len(entries) - 1; files > 0; i-- {
+		if entries[i].Type == syncdomain.ItemTypeFile {
+			entries, files = slices.Delete(entries, i, i+1), files-1
+		}
+	}
+	look[OneDrive].Entries = entries
+}
+
+// Validates: R-6.2.5, R-6.2.17
+//
+// A file moved here whose name on OneDrive holds the same content under another
+// ID was deleted there. A hold of that delete names the ID the file had: it is
+// what a confirmation is bound to.
+func TestDecide_AHeldDeleteOfAReplacedFileHasTheIDItHad(t *testing.T) {
+	t.Parallel()
+
+	const file, deleted = 2, 130
+	known, look := benchDrive(400)
+	had := look[OneDrive].Entries[file].Ref
+	look[Here].Entries[file].Name = "elsewhere.txt"
+	look[OneDrive].Entries[file].Ref, look[OneDrive].Entries[file].Facts.ID = newID, newID
+	deleteThere(look, deleted)
+
+	d := decideAnswered(t, known, look)
+	require.Len(t, d.Held, deleted+1)
+	at := slices.IndexFunc(d.Held, func(held HeldDelete) bool { return held.Item == known.Items[file].Key })
+	require.GreaterOrEqual(t, at, 0)
+	require.Equal(t, had, d.seen.by[d.Held[at].Item].Sides[OneDrive].Facts.ID)
+}

@@ -563,7 +563,8 @@ func (r *reading) meet(here []*node) (reads []Read) {
 
 // partFromAnew makes an item of its own of each that OneDrive has under a new
 // ID, unless this side still has the old one just there: it is then the same
-// file put back. What this side deleted or moved was the one that is gone.
+// file put back. What this side deleted or moved was the one that is gone, which
+// keeps the ID it had.
 func (s *Seen) partFromAnew(there []*node) {
 	for _, n := range there { // folders before what is in them
 		x := n.row
@@ -572,7 +573,8 @@ func (s *Seen) partFromAnew(there []*node) {
 		}
 		own := s.add(&Item{Type: x.Type})
 		own.Sides[OneDrive] = x.Sides[OneDrive]
-		x.Sides[OneDrive] = Held{Presence: Gone, Place: x.was.Sides[OneDrive].Place}
+		had := &x.was.Sides[OneDrive]
+		x.Sides[OneDrive] = Held{Presence: Gone, Place: had.Place, Facts: Facts{ID: had.Facts.ID}}
 		for _, inside := range s.rows {
 			if held := &inside.Sides[OneDrive]; held.Presence == Has && held.Place.Parent == x.Key {
 				held.Place.Parent = own.Key

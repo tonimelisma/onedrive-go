@@ -170,7 +170,9 @@ out.
 6. **A new ID is a new item.** What OneDrive has under another ID at an item's
    name is the item only while this side still has the old one just there: the
    same file put back. When this side deleted or moved it, that was the one that
-   is gone (`TestSteps_AnItemMadeAnewOnOneDriveIsNotTheOneDeletedHere`).
+   is gone (`TestSteps_AnItemMadeAnewOnOneDriveIsNotTheOneDeletedHere`). It
+   keeps the ID it had, which a confirmation of its delete is bound to
+   (`TestDecide_AHeldDeleteOfAReplacedFileHasTheIDItHad`).
 
 ### Decide
 
