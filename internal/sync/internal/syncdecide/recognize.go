@@ -97,8 +97,8 @@ type Seen struct {
 	known Known
 	rows  []*row
 	by    map[Key]*row
-	// taken are the names that hold something sync leaves alone and knows no
-	// item for, and littered the folders with such a thing in them.
+	// taken are the names that hold something sync leaves alone, and littered the
+	// folders with such a thing in them that no item is known for.
 	taken    [sides]map[slot]bool
 	littered [sides]map[Key]bool
 	// empty says that a side showed nothing at all, and vanished that deletes
@@ -403,12 +403,13 @@ func (r *reading) takeIn() {
 		if n.row == nil || r.of[n.row.Key] != n {
 			continue
 		}
+		place, known := n.place()
 		if n.LeftAlone {
 			n.row.frozen, n.row.leftAlone[r.side] = true, true
+			r.taken[r.side][slotOf(place)] = known
 
-			continue // the side keeps its old facts
+			continue // the side keeps its old facts, its old place among them
 		}
-		place, _ := n.place()
 		r.takeInEntry(n.row, n.Entry, place)
 	}
 	for _, x := range r.rows {

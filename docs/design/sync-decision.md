@@ -78,9 +78,11 @@ out.
    (R-2.17.8). Another file or folder put at the name of an item after a look
    had seen that item deleted on OneDrive is new: it is newer than the delete.
 3. **Not seen is not gone.** Where a side could not be read, or has something
-   sync leaves alone, it keeps its old facts. No step touches the item or what
-   is in it, and it still has its name. The other side is recorded as seen. An
-   item left alone on both sides is forgotten and nothing is deleted.
+   sync leaves alone, it keeps its old facts, and the name the look shows it
+   under is taken (`TestSteps_AnUnreadableFolderHoldsTheNameItWasGiven`). No
+   step touches the item or what is in it, and it still has its name. The other
+   side is recorded as seen. An item left alone on both sides is forgotten and
+   nothing is deleted.
    An item that a look lacks is gone, unless it may be there all the same
    (`reading.hides`). Everything needed to tell has a date:
    - Here, a part can be out of sight: a folder without permission or with an

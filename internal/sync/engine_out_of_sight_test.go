@@ -77,6 +77,36 @@ func TestSteps_WhatMovedIntoAFolderThatCannotBeReadIsNotDeleted(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.12, R-2.12.2
+//
+// A folder that was renamed while it could not be read has its new name, also
+// for what OneDrive has under that name in another case. Made beside it, the two
+// would stay for the user to rename.
+func TestSteps_AnUnreadableFolderHoldsTheNameItWasGiven(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("needs a user permissions apply to")
+	}
+	remote := sightRemote(t)
+	eng, root := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	moveHere(t, root, "docs", "New")
+	renamed := filepath.Join(root, "New")
+	require.NoError(t, os.Chmod(renamed, 0o000))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(renamed, 0o700)) }) //nolint:gosec // a folder
+	remote.mkdirAt(t, "new")
+	runScenarioPass(t, eng)
+	assert.NoDirExists(t, filepath.Join(root, "new"))
+	require.NoError(t, os.Chmod(renamed, 0o700)) //nolint:gosec // a folder
+	runScenarioPass(t, eng)
+	assert.Contains(t, remote.tree(), "New")
+	assert.NotContains(t, remote.tree(), "docs")
+	requireScenarioQuietPlan(t, eng)
+	issues, err := eng.store.ListObservationIssues(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, issues)
+}
+
 // Validates: R-2.4.12, R-2.10.4
 //
 // A folder that cannot be read any more may hold what went missing since it was
