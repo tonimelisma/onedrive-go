@@ -32,6 +32,7 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 		"kept_local_folders",
 		"local_hash_cache",
 		"local_state",
+		"lost_items",
 		"mount_boundaries",
 		"observation_issues",
 		"observation_state",
@@ -218,6 +219,7 @@ func schemaFingerprintByGeneration() map[int]string {
 		39: "e1cdb5c3736ebdd87f3073e85b3de1bf1a00141d25b177bd8c53e9adc202cf23",
 		40: "8a273022e353e7af671238d49649431449407f4db4d52ead28a67b62a13c3ba1",
 		41: "2a9b1367d0452183895d35dae95ab3aac64b0af1fad928ee645b166d02468960",
+		42: "17fa4159a18b399a075794ef7088ede61ecf3a8dad9db7e47a0b6a1555c244b6",
 	}
 }
 

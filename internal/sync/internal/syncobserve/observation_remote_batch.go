@@ -37,7 +37,9 @@ type RemoteObservationBatch struct {
 	// OrphansUndecided marks a full refresh that kept an orphan, or a shortcut, it
 	// could not confirm: the next one is due on the undecided-refresh backoff
 	// (SyncStore.RecordFullRefreshOrphans).
-	OrphansUndecided    bool
+	OrphansUndecided bool
+	// Unanswered are what a listing of everything left open, nil for any other batch.
+	Unanswered          *syncdomain.Unanswered
 	Findings            syncdomain.ObservationFindingsBatch
 	ShortcutTopology    syncshortcut.ShortcutTopologyBatch
 	ArmFullRefreshTimer bool
@@ -109,6 +111,11 @@ func (batch *RemoteObservationBatch) FinishApplied(err error) {
 	}
 }
 
+// ToCommit reports whether the store has something to learn of the batch's items.
+func (batch *RemoteObservationBatch) ToCommit() bool {
+	return len(batch.Observed) > 0 || batch.Unanswered != nil
+}
+
 func (batch *RemoteObservationBatch) HasObservationFindings() bool {
 	return len(batch.Findings.Issues) > 0 ||
 		len(batch.Findings.ManagedIssueTypes) > 0
@@ -126,7 +133,7 @@ func (batch *RemoteObservationBatch) DeferredProgress() *RemoteObservationBatch 
 
 	clone := *batch
 	clone.Source = ""
-	clone.Observed = nil
+	clone.Observed, clone.Unanswered = nil, nil
 	clone.Changes = nil
 	clone.Findings = syncdomain.ObservationFindingsBatch{}
 	clone.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{}

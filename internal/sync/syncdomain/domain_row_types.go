@@ -72,6 +72,18 @@ type ObservedItem struct {
 	ReuploadLocal bool
 }
 
+// Unanswered are the remembered items a listing of everything lacked and
+// OneDrive did not answer about when it was asked (R-2.15.3).
+type Unanswered struct {
+	IDs []string
+	// Lost says that OneDrive had lost changes before the listing, so what it
+	// lacks was not deleted.
+	Lost bool
+}
+
+// Any reports whether OneDrive left an item open.
+func (u *Unanswered) Any() bool { return u != nil && len(u.IDs) > 0 }
+
 // RemoteStateRow represents a row of the remote_state view.
 type RemoteStateRow struct {
 	DriveID  driveid.ID

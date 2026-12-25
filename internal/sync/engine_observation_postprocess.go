@@ -49,7 +49,7 @@ func (rt *engineFlow) applyRemoteObservationBatch(
 		commitToken = batch.CursorToken
 	}
 
-	if len(batch.Observed) > 0 || commitToken != "" {
+	if batch.ToCommit() || commitToken != "" {
 		if err := rt.commitObservedItems(ctx, batch, commitToken); err != nil {
 			return fmt.Errorf("commit remote observations: %w", err)
 		}

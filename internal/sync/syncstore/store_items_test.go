@@ -181,7 +181,8 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 		d.parts++
 	}
 	if d.unlisted != nil {
-		require.NoError(d.t, d.SaveAnswers(ctx, driveid.New(itemTestDrive), o.Answers))
+		_, err := d.SaveAnswers(ctx, driveid.New(itemTestDrive), o.Answers)
+		require.NoError(d.t, err)
 	}
 	require.NoError(d.t, d.SaveDecision(ctx, decision))
 
@@ -678,6 +679,71 @@ func TestStoreItems_WhatGoesUpAgainAndWhatDoesNot(t *testing.T) {
 	assert.Empty(t, d.pathsThere())
 }
 
+// Validates: R-2.15.3
+//
+// A folder OneDrive lost and did not answer about goes up again, with what is in
+// it, once OneDrive says that it is gone, however many listings lack it before.
+// One that OneDrive has shown since was not lost: that it is gone later is a delete.
+func TestStoreItems_WhatOneDriveLostGoesUpAgainWhenItAnswers(t *testing.T) {
+	t.Parallel()
+	drive := driveid.New(itemTestDrive)
+	gone, asked := folderThere("dir", "", "dir"), map[syncdecide.Read]*syncdecide.Entry{{Ref: "dir"}: nil}
+	gone.IsDeleted = true
+	list := func(lost bool, ids ...string) func(*itemDrive) {
+		return func(d *itemDrive) {
+			_, err := d.CommitObservationWindow(d.t.Context(), nil, &syncdomain.Unanswered{IDs: ids, Lost: lost}, "", drive)
+			require.NoError(d.t, err)
+		}
+	}
+	loses, lacks := list(true, "dir"), list(false, "dir")
+	for name, c := range map[string]struct {
+		before []func(*itemDrive)
+		lost   bool
+	}{
+		"after a loss":              {[]func(*itemDrive){loses}, true},
+		"after no loss":             {[]func(*itemDrive){lacks}, false},
+		"after a listing since":     {[]func(*itemDrive){loses, lacks}, true},
+		"after two losses":          {[]func(*itemDrive){loses, loses}, true},
+		"after another item's loss": {[]func(*itemDrive){list(true, "other")}, false},
+		"found by a listing since":  {[]func(*itemDrive){loses, list(false)}, false},
+		"shown since":               {[]func(*itemDrive){loses, func(d *itemDrive) { d.observe(folderThere("dir", "", "dir")) }}, false},
+		"read since": {[]func(*itemDrive){loses, func(d *itemDrive) {
+			forgot, err := d.SaveAnswers(d.t.Context(), drive, map[syncdecide.Read]*syncdecide.Entry{
+				{Ref: "dir"}: {Ref: "dir", Name: "dir", Type: syncdomain.ItemTypeFolder, Facts: syncdecide.Facts{ID: "dir"}},
+			})
+			require.NoError(d.t, err)
+			assert.False(d.t, forgot)
+		}}, false},
+	} {
+		for how, answer := range map[string]func(*itemDrive){
+			"told by a window": func(d *itemDrive) { d.observe(gone) },
+			"read directly": func(d *itemDrive) {
+				forgot, err := d.SaveAnswers(d.t.Context(), drive, asked)
+				require.NoError(d.t, err)
+				assert.Equal(d.t, c.lost, forgot)
+			},
+		} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				t.Parallel()
+				d := newItemDrive(t, 1)
+				d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"))
+				for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+				}
+				for _, step := range c.before {
+					step(d)
+				}
+				answer(d)
+				assert.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}))
+				if c.lost {
+					assert.Equal(t, []string{"dir", "dir/f"}, d.pathsThere())
+				} else {
+					assert.Empty(t, d.pathsThere())
+				}
+			})
+		}
+	}
+}
+
 // A step whose record is lost at a crash is still noted as begun, and a store
 // of another generation is refused.
 func TestStoreItems_ACrashLosesTheRecordNotTheNote(t *testing.T) {
@@ -975,14 +1041,16 @@ func TestStoreItems_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 		{DriveID: drive, ItemID: "a", ParentID: "root", Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
 	}, "link", drive))
 
-	require.NoError(t, store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{{Name: "b.txt"}: nil}))
+	_, err := store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{{Name: "b.txt"}: nil})
+	require.NoError(t, err)
 	rows, err := store.ListRemoteState(ctx)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 
-	require.NoError(t, store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{
+	_, err = store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{
 		{Ref: "twin"}: {Ref: "twin", Name: "a.txt", Type: syncdomain.ItemTypeFile, Facts: syncdecide.Facts{ID: "twin", Size: 2}},
-	}))
+	})
+	require.NoError(t, err)
 	issues, err := store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	require.Len(t, issues, 1)

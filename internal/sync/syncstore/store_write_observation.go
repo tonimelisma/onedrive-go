@@ -26,7 +26,7 @@ import (
 // CommitObservation atomically persists observed remote mirror state and may
 // also advance the primary observation cursor in the same transaction.
 func (s *SyncStore) CommitObservation(ctx context.Context, events []syncdomain.ObservedItem, newToken string, driveID driveid.ID) error {
-	_, err := s.CommitObservationWindow(ctx, events, newToken, driveID)
+	_, err := s.CommitObservationWindow(ctx, events, nil, newToken, driveID)
 
 	return err
 }
@@ -34,9 +34,11 @@ func (s *SyncStore) CommitObservation(ctx context.Context, events []syncdomain.O
 // CommitObservationWindow is CommitObservation for a caller that schedules
 // full checks. missingDelete reports that OneDrive may have deleted an item
 // the window says nothing about (applyObservationToTreeTx, windowMissesADelete).
+// unanswered comes with a listing of everything, and is nil with any other window.
 func (s *SyncStore) CommitObservationWindow(
 	ctx context.Context,
 	events []syncdomain.ObservedItem,
+	unanswered *syncdomain.Unanswered,
 	newToken string,
 	driveID driveid.ID,
 ) (missingDelete bool, err error) {
@@ -48,7 +50,7 @@ func (s *SyncStore) CommitObservationWindow(
 		err = finalizeTxRollback(err, tx, "syncstore: rollback observation transaction")
 	}()
 
-	cursorMoved, deletedFolder, commitErr := s.commitObservationTx(ctx, tx, events, newToken, driveID)
+	cursorMoved, deletedFolder, commitErr := s.commitObservationTx(ctx, tx, events, unanswered, newToken, driveID)
 	if commitErr != nil {
 		err = commitErr
 		return false, err
@@ -104,6 +106,7 @@ func (s *SyncStore) commitObservationTx(
 	ctx context.Context,
 	tx sqlTxRunner,
 	events []syncdomain.ObservedItem,
+	unanswered *syncdomain.Unanswered,
 	newToken string,
 	driveID driveid.ID,
 ) (cursorMoved, missingDelete bool, err error) {
@@ -123,7 +126,7 @@ func (s *SyncStore) commitObservationTx(
 			events[i].DriveID = driveID
 		}
 	}
-	if missingDelete, err = s.applyObservationToTreeTx(ctx, tx, events); err != nil {
+	if missingDelete, err = s.applyObservationToTreeTx(ctx, tx, events, unanswered); err != nil {
 		return false, false, err
 	}
 

@@ -29,9 +29,8 @@ type mountRootObservation struct {
 	// complete marks a whole-folder enumeration (a delta without a token,
 	// after a requested refresh or an expired token).
 	complete bool
-	// orphansUndecided marks a complete enumeration that kept an orphan it
-	// could not confirm.
-	orphansUndecided bool
+	// unanswered are the orphans a complete enumeration could not confirm.
+	unanswered *syncdomain.Unanswered
 }
 
 func (flow *observation) observeMountRootRemote(
@@ -76,11 +75,11 @@ func (flow *observation) observeMountRootRemote(
 		}
 		if err == nil {
 			flow.remote.deltaFallbackReported.Store(false)
-			observed, undecided := flow.remote.mountRootItems(ctx, items, bl, fullReconcile, orphanKind)
+			observed, unanswered := flow.remote.mountRootItems(ctx, items, bl, fullReconcile, orphanKind)
 
 			return mountRootObservation{
 				items: observed, token: newToken, mode: syncdomain.RemoteObservationModeDelta,
-				complete: fullReconcile, orphansUndecided: undecided,
+				complete: fullReconcile, unanswered: unanswered,
 			}, nil
 		}
 
@@ -121,9 +120,9 @@ func (flow *observation) observeMountRootRemote(
 
 	// A listing keeps no position: an undecided orphan is judged again by
 	// the next listing, every pass, so it needs no refresh pulled forward.
-	observed, _ := flow.remote.mountRootItems(ctx, items, bl, true, syncdomain.ResyncKindApplyDifferences)
+	observed, unanswered := flow.remote.mountRootItems(ctx, items, bl, true, syncdomain.ResyncKindApplyDifferences)
 
-	return mountRootObservation{items: observed, mode: syncdomain.RemoteObservationModeEnumerate, complete: true}, nil
+	return mountRootObservation{items: observed, mode: syncdomain.RemoteObservationModeEnumerate, complete: true, unanswered: unanswered}, nil
 }
 
 // unusableMountRootCursor reports whether err says the saved change-list
@@ -208,7 +207,7 @@ func (flow *engineFlow) commitObservedItems(
 	batch *syncobserve.RemoteObservationBatch,
 	token string,
 ) error {
-	missingDelete, err := flow.deps.store.CommitObservationWindow(ctx, batch.Observed, token, flow.cfg.driveID)
+	missingDelete, err := flow.deps.store.CommitObservationWindow(ctx, batch.Observed, batch.Unanswered, token, flow.cfg.driveID)
 	if err != nil {
 		return fmt.Errorf("sync: committing observations: %w", err)
 	}

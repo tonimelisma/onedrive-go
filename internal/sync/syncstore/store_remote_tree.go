@@ -63,7 +63,7 @@ const (
 // window too: its row stays where it was, and only a full listing can tell that
 // it is gone. The folder need not be one that was ever seen.
 func (s *SyncStore) applyObservationToTreeTx(
-	ctx context.Context, tx sqlTxRunner, events []syncdomain.ObservedItem,
+	ctx context.Context, tx sqlTxRunner, events []syncdomain.ObservedItem, unanswered *syncdomain.Unanswered,
 ) (missingDelete bool, err error) {
 	window := parentsFirst(latestObservationPerItem(events))
 	for _, item := range window {
@@ -88,6 +88,8 @@ func (s *SyncStore) applyObservationToTreeTx(
 			if err := forgetOnOneDriveTx(ctx, tx, item.ItemID); err != nil {
 				return false, err
 			}
+		} else if _, err := takeLostItemTx(ctx, tx, item.ItemID); err != nil {
+			return false, err
 		}
 		if !item.Missing {
 			var hides bool
@@ -104,7 +106,67 @@ func (s *SyncStore) applyObservationToTreeTx(
 		}
 	}
 
-	return missingDelete, nil
+	return missingDelete, noteLostItemsTx(ctx, tx, window, unanswered)
+}
+
+// noteLostItemsTx keeps the lost items those that OneDrive lost and has not
+// answered about since. Showing an item, or saying that it is gone, is an answer.
+// A listing of everything answers about all but those it left open, and that it
+// lacks one of them too says nothing about why.
+func noteLostItemsTx(
+	ctx context.Context, tx sqlTxRunner, window []*syncdomain.ObservedItem, unanswered *syncdomain.Unanswered,
+) error {
+	if unanswered == nil {
+		for _, item := range window {
+			if err := foundItemTx(ctx, tx, item.ItemID); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+	lost, err := collectRows(ctx, tx, `SELECT item_id FROM lost_items`, nil, scanOne[string])
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM lost_items`); err != nil {
+		return fmt.Errorf("syncstore: ending the loss of items found again: %w", err)
+	}
+	for _, id := range unanswered.IDs {
+		if !unanswered.Lost && !slices.Contains(lost, id) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO lost_items (item_id) VALUES (?)`, id); err != nil {
+			return fmt.Errorf("syncstore: noting that OneDrive lost %s: %w", id, err)
+		}
+	}
+
+	return nil
+}
+
+// foundItemTx ends the loss of an item OneDrive has answered about.
+func foundItemTx(ctx context.Context, tx sqlTxRunner, itemID string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM lost_items WHERE item_id = ?`, itemID); err != nil {
+		return fmt.Errorf("syncstore: ending the loss of %s: %w", itemID, err)
+	}
+
+	return nil
+}
+
+// takeLostItemTx makes OneDrive a side that never had an item that is gone, when
+// it is one OneDrive lost.
+func takeLostItemTx(ctx context.Context, tx sqlTxRunner, itemID string) (lost bool, err error) {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM lost_items WHERE item_id = ?)`, itemID).Scan(&lost); err != nil {
+		return false, fmt.Errorf("syncstore: looking for a lost item: %w", err)
+	}
+	if !lost {
+		return false, nil
+	}
+	if err := foundItemTx(ctx, tx, itemID); err != nil {
+		return false, err
+	}
+
+	return true, forgetOnOneDriveTx(ctx, tx, itemID)
 }
 
 // upsertRemoteTreeTx records where an item is, by the spelling of its name

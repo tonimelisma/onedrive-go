@@ -57,8 +57,14 @@ func (flow *engineFlow) readItemLook(
 		if len(reads) == 0 {
 			late := seen.Late()
 			maps.DeleteFunc(learned, func(read syncdecide.Read, found *syncdecide.Entry) bool { return found == nil && late[read.Ref] })
+			forgot := false
 			if len(learned) > 0 {
-				err = store.SaveAnswers(ctx, flow.cfg.driveID, learned)
+				forgot, err = store.SaveAnswers(ctx, flow.cfg.driveID, learned)
+			}
+			if forgot { // what OneDrive lost is new to it
+				clear(learned)
+
+				continue
 			}
 
 			return &itemLook{known: known, look: look, unread: unread, covered: covers(protected, look)}, err

@@ -357,11 +357,11 @@ type fullRemoteObservation struct {
 	items    []syncdomain.RemoteItem
 	token    string
 	topology syncshortcut.ShortcutTopologyBatch
-	// orphansUndecided reports an item missing from the enumeration whose
-	// lookup failed. It is kept, not deleted, but the delta position saved
-	// with this enumeration will never report it again: only another full
-	// enumeration can, so the next one is due soon rather than in a day.
-	orphansUndecided bool
+	// unanswered are the items missing from the enumeration whose lookup
+	// failed. They are kept, not deleted, but the delta position saved with this
+	// enumeration will never report them again: only another full enumeration
+	// can, so the next one is due soon rather than in a day.
+	unanswered *syncdomain.Unanswered
 }
 
 // observeRemoteFullWithShortcutTopology is the one full-enumeration path with
@@ -419,7 +419,7 @@ func (flow *observation) observeRemoteFullWithShortcutTopology(
 
 	// A complete enumeration that omits an item is not proof it is gone
 	// (Graph omits items transiently); only a live 404 or deleted facet is.
-	orphans, undecided := flow.remote.confirmEnumerationOrphans(ctx, orphans, nil)
+	orphans, unanswered := flow.remote.confirmEnumerationOrphans(ctx, orphans, nil)
 	if !kind.OrphansAreDeletes() {
 		markOrphansForReupload(orphans)
 	}
@@ -434,11 +434,14 @@ func (flow *observation) observeRemoteFullWithShortcutTopology(
 	flow.deps.logger.Info(summary,
 		slog.Int("total_events", len(events)),
 		slog.Int("orphans", len(orphans)),
-		slog.Bool("orphans_undecided", undecided),
+		slog.Bool("orphans_undecided", len(unanswered) > 0),
 		slog.Duration("duration", flow.deps.since(start)),
 	)
 
-	return fullRemoteObservation{items: events, token: token, topology: topology, orphansUndecided: undecided}, nil
+	return fullRemoteObservation{
+		items: events, token: token, topology: topology,
+		unanswered: &syncdomain.Unanswered{IDs: unanswered, Lost: !kind.OrphansAreDeletes()},
+	}, nil
 }
 
 // markOrphansForReupload turns confirmed orphans into re-uploads: their

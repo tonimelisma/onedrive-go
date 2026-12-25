@@ -2,7 +2,9 @@ package sync
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -152,6 +154,78 @@ func TestNewDeltaExpiredError_ParsesTheResyncFlavor(t *testing.T) {
 	err := expired(syncfixture.DeltaGone("resyncChangesApplyDifferences"))
 	require.ErrorIs(t, err, syncdomain.ErrDeltaExpired)
 	require.ErrorIs(t, err, graph.ErrGone)
+}
+
+// silentAbout has OneDrive fail to answer about the item while what it returns is set.
+func silentAbout(client *syncfixture.EngineMockClient, itemID string) *bool {
+	silent, getItem := new(bool), client.GetItemFn
+	client.GetItemFn = func(ctx context.Context, d driveid.ID, id string) (*graph.Item, error) {
+		if *silent && id == itemID {
+			return nil, graph.ErrServerError
+		}
+
+		return getItem(ctx, d, id)
+	}
+
+	return silent
+}
+
+// OneDrive lost an item and did not answer about it. Listings of its own that
+// lack it too say nothing about why: it goes up again once OneDrive answers.
+//
+// Validates: R-2.15.3
+func TestRunOnce_WhatOneDriveLostStaysLostUntilItAnswers(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-keep", "root", "keep.txt", "kept")
+	remote.addFile(t, "item-lost", "root", "lost.txt", "lost")
+	client, expired := expiringScenarioClient(t, remote, syncfixture.DeltaGone("resyncChangesUploadDifferences"))
+	silent := silentAbout(client, "item-lost")
+	eng, syncRoot := newTestEngine(t, client)
+	runScenarioPass(t, eng)
+
+	remote.removeUnreported("item-lost")
+	*expired, *silent = true, true
+	runScenarioPass(t, eng)
+	*expired = false
+	for _, answers := range []bool{false, true} {
+		*silent = !answers
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{FullReconcile: true})
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, map[string]string{"keep.txt": "kept", "lost.txt": "lost"}, remote.tree())
+	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
+	requireScenarioQuietPlan(t, eng)
+}
+
+// OneDrive lost an item and did not answer about it, and a friend put another
+// file under its name. Asked again then, OneDrive says that the item is gone:
+// what is here was not deleted, so both files stay.
+//
+// Validates: R-2.15.3
+func TestRunOnce_WhatOneDriveLostStaysBesideAnotherOfItsName(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-lost", "root", "lost.txt", "lost")
+	client, expired := expiringScenarioClient(t, remote, syncfixture.DeltaGone("resyncChangesUploadDifferences"))
+	silent := silentAbout(client, "item-lost")
+	eng, syncRoot := newTestEngine(t, client)
+	runScenarioPass(t, eng)
+
+	remote.removeUnreported("item-lost")
+	*expired, *silent = true, true
+	runScenarioPass(t, eng)
+	*expired, *silent = false, false
+	remote.putFileAt(t, "lost.txt", "another")
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+
+	assert.ElementsMatch(t, []string{"lost", "another"}, slices.Collect(maps.Values(remote.tree())))
+	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
+	requireScenarioQuietPlan(t, eng)
 }
 
 // Validates: R-2.15.2

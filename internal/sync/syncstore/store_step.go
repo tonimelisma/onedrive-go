@@ -330,13 +330,15 @@ func sidePathTx(ctx context.Context, tx sqlTxRunner, side syncdecide.Side, place
 }
 
 // SaveAnswers records what direct reads of OneDrive found, so that the next
-// look starts from them.
+// look starts from them. forgot says that an item OneDrive lost is one it never
+// had from now on, so that what is here goes up again (R-2.15.3): the look is
+// another then.
 func (s *SyncStore) SaveAnswers(
 	ctx context.Context, driveID driveid.ID, answers map[syncdecide.Read]*syncdecide.Entry,
-) (err error) {
+) (forgot bool, err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
-		return fmt.Errorf("syncstore: beginning to record direct reads: %w", err)
+		return false, fmt.Errorf("syncstore: beginning to record direct reads: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback direct reads") }()
 	placed := make([]string, 0, len(answers))
@@ -346,8 +348,11 @@ func (s *SyncStore) SaveAnswers(
 		}
 		placed = append(placed, e.Ref)
 		err = upsertRemoteTreeTx(ctx, tx, driveID.String(), e.Parent, e.Name, e.Type, &e.Facts)
+		if err == nil {
+			err = foundItemTx(ctx, tx, e.Ref)
+		}
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
 	// What was read in a folder that a later read found gone went with it.
@@ -355,18 +360,23 @@ func (s *SyncStore) SaveAnswers(
 		if e != nil || read.Ref == "" { // nothing has the name that was asked for
 			continue
 		}
+		lost, lostErr := takeLostItemTx(ctx, tx, read.Ref)
+		if lostErr != nil {
+			return false, lostErr
+		}
+		forgot = forgot || lost
 		if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref); err != nil {
-			return fmt.Errorf("syncstore: recording a direct read: %w", err)
+			return false, fmt.Errorf("syncstore: recording a direct read: %w", err)
 		}
 	}
 	if _, err = s.reconcileTreeTwinIssuesTx(ctx, tx, placed, nil); err != nil {
-		return err
+		return false, err
 	}
 	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing direct reads: %w", err)
+		return false, fmt.Errorf("syncstore: committing direct reads: %w", err)
 	}
 
-	return nil
+	return forgot, nil
 }
 
 // ReadUnfinishedCreates returns the creates the store at dbPath records whose

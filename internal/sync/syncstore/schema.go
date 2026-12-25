@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 41
+	currentSyncStoreGeneration = 42
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -48,6 +48,9 @@ CREATE TABLE mount_boundaries (
 
 -- Folders kept here though OneDrive's side is gone, for what sync ignores in them.
 CREATE TABLE kept_local_folders (item INTEGER PRIMARY KEY, mtime INTEGER NOT NULL);
+
+-- Items OneDrive lost and has not answered about since: one that is gone goes up again.
+CREATE TABLE lost_items (item_id TEXT NOT NULL PRIMARY KEY);
 
 -- The deletes the last plan held, with what the user is shown of each and confirms.
 CREATE TABLE held_deletes (

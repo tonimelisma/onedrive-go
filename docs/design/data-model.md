@@ -64,6 +64,7 @@ rebuildable runtime facts:
 | `local_hash_cache` | Hashes a full scan computed for files no item has, with the metadata that must still match (R-2.2.8) | zero or more rows |
 | `mount_boundaries` | Folders crossed into another filesystem under `cross_filesystems` | `path` |
 | `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item`, `mtime` |
+| `lost_items` | Items a full listing lacked after OneDrive lost changes, until OneDrive answers about them (R-2.15.3) | `item_id` |
 | `out_of_sight` | Paths here whose truth the last scan could not record, and since which look | `path` |
 
 What is remembered about an item (`retry_work`, `kept_local_folders`) is keyed
@@ -301,6 +302,18 @@ it saw it, at `mtime`: once anything has come or gone in the folder, the delete 
 tried again, and the folder goes when nothing is left in it
 (`TestSteps_AFolderKeptHereGoesOnceNothingIsLeftInIt`). A row goes when the
 folder is gone, or holds something sync sees.
+
+## `lost_items`
+
+`lost_items` lists the items, by their ID on OneDrive, that a full listing lacked
+after OneDrive had lost changes, and about which OneDrive did not answer when it
+was asked (R-2.15.3). One of them that turns out to be gone goes up again; one that
+is not listed here was deleted. An item stays in the table until OneDrive answers
+about it: a window of changes or a direct read shows it or says that it is gone,
+or a later full listing leaves it no longer open. A later listing that lacks it
+and gets no answer either says nothing about why, so it takes nothing out
+(`TestRunOnce_WhatOneDriveLostStaysLostUntilItAnswers`,
+`TestStoreItems_WhatOneDriveLostGoesUpAgainWhenItAnswers`).
 
 ## `held_deletes`
 

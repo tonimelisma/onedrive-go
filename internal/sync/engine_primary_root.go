@@ -157,7 +157,8 @@ func (flow *observation) executeDriveRootFullObservation(
 		newRemoteObservationFindingsBatch(),
 	)
 	batch.ShortcutTopology = full.topology
-	batch.OrphansUndecided = full.orphansUndecided
+	batch.Unanswered = full.unanswered
+	batch.OrphansUndecided = full.unanswered.Any()
 	return batch, err
 }
 
@@ -184,7 +185,8 @@ func (flow *observation) executeMountRootObservation(
 		fullReconcile || completeDelta,
 		newRemoteObservationFindingsBatch(),
 	)
-	batch.OrphansUndecided = completeDelta && observed.orphansUndecided
+	batch.Unanswered = observed.unanswered
+	batch.OrphansUndecided = completeDelta && observed.unanswered.Any()
 
 	return batch, err
 }

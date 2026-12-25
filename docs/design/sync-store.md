@@ -180,7 +180,7 @@ asserts (`TestRetryWorkSchema_BlockedRowsReferenceTheirScopeRow`,
 `TestBlockScopeRows_CannotGoWhileBlockedWorkReferencesThem`).
 
 This is the store's only foreign key. The other references between tables
-(`items` and `remote_tree`, `held_deletes`, `kept_local_folders`,
+(`items` and `remote_tree`, `held_deletes`, `kept_local_folders`, `lost_items`,
 `delete_ledger`, `observation_issues.scope_key`, the parents in `items`) are
 not keys, each for a reason the sync model depends on
 ([ADR 0021](../adr/0021-foreign-keys-only-where-asserted.md)).

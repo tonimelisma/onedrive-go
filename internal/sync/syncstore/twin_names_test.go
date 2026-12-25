@@ -198,7 +198,7 @@ func TestCommitObservationWindow_MissesADeleteWhenAnItemIsAtAnUnreportedOnesPath
 			// The same window again answers the same: a pass that failed after
 			// the commit reads it once more.
 			for range 2 {
-				missing, err := mgr.CommitObservationWindow(t.Context(), slices.Clone(tc.window), "t2", driveID)
+				missing, err := mgr.CommitObservationWindow(t.Context(), slices.Clone(tc.window), nil, "t2", driveID)
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, missing)
 			}

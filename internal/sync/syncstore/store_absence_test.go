@@ -84,7 +84,7 @@ func TestStoreItems_AFolderDeletedOnOneDriveHidesDeletes(t *testing.T) {
 		"a folder only a full listing lacked": {syncdomain.ObservedItem{ItemID: "dir", Path: "dir", ItemType: syncdomain.ItemTypeFolder, IsDeleted: true, Missing: true}, false},
 	} {
 		d := folderBothSidesHave(t)
-		hides, err := d.CommitObservationWindow(t.Context(), []syncdomain.ObservedItem{c.item}, "", drive)
+		hides, err := d.CommitObservationWindow(t.Context(), []syncdomain.ObservedItem{c.item}, nil, "", drive)
 		require.NoError(t, err, name)
 		assert.Equal(t, c.want, hides, name)
 	}
@@ -92,7 +92,7 @@ func TestStoreItems_AFolderDeletedOnOneDriveHidesDeletes(t *testing.T) {
 	d := folderBothSidesHave(t)
 	require.NoError(t, d.ApplyLocalStatePatch(t.Context(), nil, []string{"dir", "dir/f"}))
 	require.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}))
-	hides, err := d.CommitObservationWindow(t.Context(), []syncdomain.ObservedItem{tombstone("dir", syncdomain.ItemTypeFolder)}, "", drive)
+	hides, err := d.CommitObservationWindow(t.Context(), []syncdomain.ObservedItem{tombstone("dir", syncdomain.ItemTypeFolder)}, nil, "", drive)
 	require.NoError(t, err)
 	assert.False(t, hides, "sync deleted it")
 }

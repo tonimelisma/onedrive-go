@@ -133,17 +133,17 @@ func (s *remoteSource) preferredMountRootObservationMode() syncdomain.RemoteObse
 // are re-uploads, not deletes (R-2.15.3).
 func (s *remoteSource) mountRootItems(
 	ctx context.Context, items []graph.Item, bl syncdomain.SyncedState, complete bool, kind syncdomain.ResyncKind,
-) ([]syncdomain.RemoteItem, bool) {
+) ([]syncdomain.RemoteItem, *syncdomain.Unanswered) {
 	events := convertMountRootItems(ctx, items, s.remoteRootItemID, s.driveID, bl, s.logger, s.items, s.pathLookup(ctx))
 	if !complete {
-		return events, false
+		return events, nil
 	}
-	orphans, undecided := s.confirmMountRootOrphans(ctx, items, detectMountRootOrphans(items, s.driveID, bl))
+	orphans, unanswered := s.confirmMountRootOrphans(ctx, items, detectMountRootOrphans(items, s.driveID, bl))
 	if !kind.OrphansAreDeletes() {
 		markOrphansForReupload(orphans)
 	}
 
-	return append(events, orphans...), undecided
+	return append(events, orphans...), &syncdomain.Unanswered{IDs: unanswered, Lost: !kind.OrphansAreDeletes()}
 }
 
 // confirmMountRootOrphans keeps only the synthesized deletes a live lookup
@@ -156,7 +156,7 @@ func (s *remoteSource) mountRootItems(
 // lookup that failed is left for the next listing.
 func (s *remoteSource) confirmMountRootOrphans(
 	ctx context.Context, listed []graph.Item, orphans []syncdomain.RemoteItem,
-) (confirmed []syncdomain.RemoteItem, undecided bool) {
+) (confirmed []syncdomain.RemoteItem, unanswered []string) {
 	inside := make(map[string]struct{}, len(listed)+1)
 	inside[s.remoteRootItemID] = struct{}{}
 	for i := range listed {
@@ -171,21 +171,21 @@ func (s *remoteSource) confirmMountRootOrphans(
 // drive-root enumeration, where any live item is still in scope; for a mount
 // root it holds the mount root and every item the listing returned. An
 // unconfirmed orphan produces no event, so its local copy stays and the next
-// complete enumeration judges it again. undecided reports an orphan whose
+// complete enumeration judges it again. unanswered are the orphans whose
 // lookup failed: unlike one found live, it still needs that judgement, and
 // soon (observeRemoteFullWithShortcutTopology).
 func (s *remoteSource) confirmEnumerationOrphans(
 	ctx context.Context,
 	orphans []syncdomain.RemoteItem,
 	inside map[string]struct{},
-) (confirmed []syncdomain.RemoteItem, undecided bool) {
+) (confirmed []syncdomain.RemoteItem, unanswered []string) {
 	if len(orphans) == 0 {
-		return orphans, false
+		return orphans, nil
 	}
 	if s.items == nil {
 		s.logger.Debug("items missing from a listing are taken as gone without asking OneDrive",
 			slog.Int("count", len(orphans)))
-		return orphans, false
+		return orphans, nil
 	}
 
 	confirmed = make([]syncdomain.RemoteItem, 0, len(orphans))
@@ -197,7 +197,7 @@ func (s *remoteSource) confirmEnumerationOrphans(
 			s.logOrphanConfirmed(&orphan, "not_found")
 			confirmed = append(confirmed, orphan)
 		case err != nil:
-			undecided = true
+			unanswered = append(unanswered, orphan.ItemID)
 			s.logger.Debug("could not confirm an item missing from a listing is gone; keeping it",
 				slog.String("path", orphan.Path), slog.Any("error", err))
 		case live == nil:
@@ -222,7 +222,7 @@ func (s *remoteSource) confirmEnumerationOrphans(
 		}
 	}
 
-	return confirmed, undecided
+	return confirmed, unanswered
 }
 
 func (s *remoteSource) logOrphanConfirmed(orphan *syncdomain.RemoteItem, reason string) {
