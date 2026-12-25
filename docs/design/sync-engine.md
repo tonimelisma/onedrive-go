@@ -1904,12 +1904,12 @@ Retry and trial release is retry-owned and never replans on a timer. Current-pla
 latest actionable set, loads the surviving `retry_work` / `block_scopes`, and
 initializes the current runtime's held-work indexes. Admission then decides,
 for each action that can run, whether it dispatches now, stays held
-behind `next_retry_at`, or stays held behind an active `scope_key`.
+behind its retry time, or stays held behind an active `scope_key`.
 
 Held retry release and held trial release operate only on that current
 runtime state:
 
-- held retry release emits exact held actions whose `next_retry_at` is due
+- held retry release emits exact held actions whose retry time is due
 - held trial release emits one deterministic held blocked candidate for each
   due scope
 - neither held-release path rebuilds an `ActionPlan`, refreshes current
@@ -1992,7 +1992,7 @@ minutes against one announced activation. Two rules fix both halves:
   allowance and the outstanding count stay runtime-only; a restart starts a
   fresh trial, and since persisted scopes are loaded before any admission, a
   run started inside the `Retry-After` holds everything the scope blocks and
-  sends nothing to the drive before `next_trial_at`.
+  sends nothing to the drive before the scope's next trial.
 - **Activation retires admitted work.** Each block activation
   (`applyBlockActivation`, `extendScopeTrial`,
   `transitionTrialScopeToPersistedBlock`) bumps the scope's `Generation` and

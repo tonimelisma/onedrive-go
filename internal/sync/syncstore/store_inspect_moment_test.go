@@ -78,7 +78,7 @@ func commitIssueAndRetryRowTogether(ctx context.Context, store *SyncStore) (err 
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: syncfixture.UnresolvedTestRetryingAttempts,
 		NextRetryAt:  1,
-	}); err != nil {
+	}, store.nowFunc()); err != nil {
 		return fmt.Errorf("insert retry row: %w", err)
 	}
 	if err = tx.Commit(); err != nil {

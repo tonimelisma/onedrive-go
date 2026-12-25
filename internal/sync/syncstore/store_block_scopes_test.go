@@ -38,7 +38,7 @@ func TestValidateBlockScope(t *testing.T) {
 		{
 			name:    "missing next trial",
 			block:   syncfixture.TestBlockScope(syncdomain.SKService(), time.Second, time.Time{}),
-			wantErr: "timed scope requires next_trial_at",
+			wantErr: "timed scope requires a next trial",
 		},
 		{
 			name:  "valid scope",
@@ -130,8 +130,8 @@ func TestBlockScopes_RefuseAnEmptyScopeKey(t *testing.T) {
 
 	_, err := store.db.ExecContext(
 		ctx,
-		`INSERT INTO block_scopes (scope_key, trial_interval, next_trial_at)
-		VALUES (?, ?, ?)`,
+		`INSERT INTO block_scopes (scope_key, trial_interval, last_try_at, wait)
+		VALUES (?, ?, ?, 0)`,
 		"",
 		int64(time.Second),
 		now.Add(time.Second).UnixNano(),
@@ -156,8 +156,8 @@ func TestSyncStore_ListBlockScopes_SkipsUnknownScopeKeys(t *testing.T) {
 
 	_, err := store.db.ExecContext(
 		ctx,
-		`INSERT INTO block_scopes (scope_key, trial_interval, next_trial_at)
-		VALUES (?, ?, ?)`,
+		`INSERT INTO block_scopes (scope_key, trial_interval, last_try_at, wait)
+		VALUES (?, ?, ?, 0)`,
 		"auth:account",
 		int64(time.Second),
 		now.Add(time.Second).UnixNano(),
@@ -179,8 +179,8 @@ func TestSyncStore_ListBlockScopes_RejectsReadBoundaryScopes(t *testing.T) {
 
 	_, err := store.db.ExecContext(
 		ctx,
-		`INSERT INTO block_scopes (scope_key, trial_interval, next_trial_at)
-		VALUES (?, ?, ?)`,
+		`INSERT INTO block_scopes (scope_key, trial_interval, last_try_at, wait)
+		VALUES (?, ?, ?, 0)`,
 		syncdomain.SKPermRemoteRead("Shared/Readonly").String(),
 		int64(time.Second),
 		now.Add(time.Second).UnixNano(),

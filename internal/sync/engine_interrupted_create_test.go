@@ -395,7 +395,7 @@ func TestRunOnce_LargeFileWhoseSessionRequestFailedFinishesIntoItsPlaceholder(t 
 func expireRetryWork(t *testing.T, eng *testEngine) {
 	t.Helper()
 
-	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `UPDATE retry_work SET next_retry_at = 1`)
+	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `UPDATE retry_work SET last_try_at = 1, wait = 0`)
 	require.NoError(t, err)
 }
 

@@ -13,9 +13,9 @@ import (
 
 const (
 	sqlInsertRetryWork = `INSERT INTO retry_work
-		(item, path, old_path, action_type, scope_key, attempt_count, next_retry_at, condition_type)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-	sqlSelectRetryWorkCols  = `path, old_path, action_type, scope_key, attempt_count, next_retry_at, condition_type, item`
+		(item, path, old_path, action_type, scope_key, attempt_count, last_try_at, wait, condition_type)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	sqlSelectRetryWorkCols  = `path, old_path, action_type, scope_key, attempt_count, last_try_at, wait, condition_type, item`
 	sqlListRetryWorkBlocked = `SELECT ` + sqlSelectRetryWorkCols + `
 		FROM retry_work
 		WHERE scope_key IS NOT NULL
@@ -39,7 +39,7 @@ const (
 )
 
 // upsertRetryWorkTx replaces the row of the same work.
-func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *syncdomain.RetryWorkRow) error {
+func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *syncdomain.RetryWorkRow, now time.Time) error {
 	if row == nil {
 		return errors.New("syncstore: upserting retry_work: nil row")
 	}
@@ -54,9 +54,10 @@ func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *syncdomain.
 	if err := deleteRetryWorkByWorkTx(ctx, runner, row.Work()); err != nil {
 		return err
 	}
+	last, wait := storedWait(row.NextRetryAt, now)
 	if _, err := runner.ExecContext(ctx, sqlInsertRetryWork,
 		row.Item, row.Path, row.OldPath, row.ActionType.String(), sql.NullString{String: row.ScopeKey.String(), Valid: row.Blocked()},
-		row.AttemptCount, row.NextRetryAt, string(row.ConditionType),
+		row.AttemptCount, last, wait, string(row.ConditionType),
 	); err != nil {
 		return fmt.Errorf("syncstore: upserting retry_work for %s: %w", row.Path, err)
 	}
@@ -123,7 +124,7 @@ func markRetryWorkReadyTx(
 	var released []syncdomain.RetryWorkRow
 	for i := range work {
 		result, err := runner.ExecContext(ctx,
-			`UPDATE retry_work SET scope_key = NULL, next_retry_at = ?`+sqlWhereRetryWork+` AND scope_key = ?`,
+			`UPDATE retry_work SET scope_key = NULL, last_try_at = ?, wait = 0`+sqlWhereRetryWork+` AND scope_key = ?`,
 			append(append([]any{nowNano}, retryWorkKeyArgs(work[i].Key())...), scopeKey)...,
 		)
 		if err != nil {
@@ -200,7 +201,7 @@ func (s *SyncStore) RecordRetryWorkFailure(
 	row.AttemptCount = max(row.AttemptCount, failure.Refusals)
 	row.NextRetryAt = syncdomain.StoredTimeNano(s.nowFunc().Add(delayFn(row.AttemptCount - 1)))
 
-	if err := upsertRetryWorkTx(ctx, tx, row); err != nil {
+	if err := upsertRetryWorkTx(ctx, tx, row, s.nowFunc()); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -246,7 +247,7 @@ func (s *SyncStore) RecordBlockedRetryWork(
 	}()
 
 	if activates != nil {
-		if scopeErr := upsertBlockScopeWithRunner(ctx, tx, activates); scopeErr != nil {
+		if scopeErr := upsertBlockScopeWithRunner(ctx, tx, activates, s.nowFunc()); scopeErr != nil {
 			return nil, scopeErr
 		}
 	}
@@ -268,7 +269,7 @@ func (s *SyncStore) RecordBlockedRetryWork(
 		row.AttemptCount = existing.AttemptCount + 1
 	}
 
-	if err := upsertRetryWorkTx(ctx, tx, row); err != nil {
+	if err := upsertRetryWorkTx(ctx, tx, row, s.nowFunc()); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -493,7 +494,7 @@ func (s *SyncStore) PruneRetryWorkToCurrentActions(
 		}
 		if planned {
 			rows[i].Path, rows[i].OldPath = current.Path, current.OldPath
-			err = upsertRetryWorkTx(ctx, tx, &rows[i])
+			err = upsertRetryWorkTx(ctx, tx, &rows[i], s.nowFunc())
 			moved++
 		} else {
 			err = deleteRetryWorkByWorkTx(ctx, tx, key)
@@ -529,19 +530,22 @@ type retryWorkScanner interface {
 func scanRetryWorkRow(scanner retryWorkScanner, row *syncdomain.RetryWorkRow) error {
 	var scopeKey sql.NullString
 	var conditionType string
+	var last, wait int64
 	if err := scanner.Scan(
 		&row.Path,
 		&row.OldPath,
 		&row.ActionType,
 		&scopeKey,
 		&row.AttemptCount,
-		&row.NextRetryAt,
+		&last,
+		&wait,
 		&conditionType,
 		&row.Item,
 	); err != nil {
 		return fmt.Errorf("syncstore: scanning retry_work row: %w", err)
 	}
 
+	row.NextRetryAt = last + wait
 	row.ScopeKey = syncdomain.ParseScopeKey(scopeKey.String)
 	// An empty condition_type is a transient failure; any other value must be
 	// a member (ParseIssueType).

@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,10 +32,11 @@ type absence struct {
 	listed   *moveScenarioRemote
 	notFound string
 	// reads counts the direct reads, the workers' among them.
-	reads atomic.Int64
-	eng   *testEngine
-	root  string
-	clock *syncfixture.ManualClock
+	reads  atomic.Int64
+	client *syncfixture.EngineMockClient
+	eng    *testEngine
+	root   string
+	clock  *syncfixture.ManualClock
 }
 
 // newAbsence starts the clock ahead of the time the files here get.
@@ -45,6 +47,7 @@ func newAbsence(t *testing.T, ahead time.Duration, setup func(remote *moveScenar
 	a.remote.addFile(t, "item-x", "root", "x", "x")
 	setup(a.remote)
 	client := a.remote.client(t)
+	a.client = client
 	client.DeltaFn = func(_ context.Context, _ driveid.ID, token string) (*graph.DeltaPage, error) {
 		if a.listed == nil {
 			return a.remote.delta(token), nil
@@ -318,6 +321,38 @@ func TestSteps_AClockThatIsSetBackHoldsNothingUp(t *testing.T) {
 	a.remote.removeUnreported(idAt(t, a.remote, "n"))
 	a.sync(-30*aDay, false)
 	a.requireBoth(map[string]string{})
+}
+
+// Validates: R-2.10.5, R-6.8.10
+//
+// Work failed while the clock was a month ahead, and the clock has been set right.
+// It waits as long as after any failure, not until that date comes: for its own
+// retry, and for the next trial of a block scope.
+func TestRunOnce_AFailureWhileTheClockWasAheadWaitsNoLonger(t *testing.T) {
+	t.Parallel()
+
+	for name, failure := range map[string]error{
+		"retry": &graph.GraphError{StatusCode: http.StatusBadGateway, Err: graph.ErrServerError},
+		"scope": &graph.GraphError{StatusCode: http.StatusServiceUnavailable, RetryAfter: time.Minute, Err: graph.ErrServerError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newAbsence(t, 30*aDay, func(*moveScenarioRemote) {})
+			a.sync(0, false)
+			client := a.client
+			create := client.CreateFolderFn
+			client.CreateFolderFn = func(context.Context, driveid.ID, string, string) (*graph.Item, error) { return nil, failure }
+			require.NoError(t, os.Mkdir(filepath.Join(a.root, "d"), 0o700))
+			require.Equal(t, 1, a.sync(0, false).Failed)
+			client.CreateFolderFn = create
+
+			require.Equal(t, 1, a.sync(-30*aDay, false).LeftWork().WillRetry, "it waits, from now on")
+			assert.Zero(t, a.sync(2*time.Minute, false).LeftWork().WillRetry)
+			_, there := a.remote.itemAt("d")
+			assert.True(t, there)
+		})
+	}
 }
 
 // Validates: R-2.4.12

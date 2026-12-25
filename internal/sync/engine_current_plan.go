@@ -461,6 +461,9 @@ func (flow *engineFlow) buildRuntimePlan(
 	if err != nil {
 		return nil, err
 	}
+	if clockErr := flow.deps.store.TakeFutureTriesAsNow(ctx, flow.deps.now()); clockErr != nil {
+		return nil, clockErr
+	}
 	if reconcileErr := flow.reconcileRuntimeState(ctx, runtime.Plan); reconcileErr != nil {
 		return nil, reconcileErr
 	}

@@ -1,6 +1,6 @@
 # Sync Store
 
-GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/synced_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
+GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_waits.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/synced_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
 
 Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.8.8, R-2.8.17, R-2.12.7, R-2.10.33, R-2.10.48, R-2.10.50, R-2.10.49, R-2.15.1, R-6.5.1, R-6.5.2
 
@@ -166,7 +166,7 @@ artifacts, not a multisync cache.
 
 `retry_work` rows are exact retry obligations. The schema refuses the
 malformed ones (`schema.go`): a row carries a non-empty path and
-a positive attempt count, and either `next_retry_at` or `scope_key`, never both
+a positive attempt count, and either `last_try_at` or `scope_key`, never both
 and never neither: work waits for a time of its own or for a block scope to
 end. `scope_key` is the one column that says a row is blocked
 (`RetryWorkRow.Blocked`), and a foreign key to `block_scopes(scope_key)`, so
@@ -232,8 +232,8 @@ restart the trial was due at once
 
 | Column | Time it holds | Bounded |
 | --- | --- | --- |
-| `block_scopes.next_trial_at` | the clock plus a server-given wait, or a local 60 s | no |
-| `retry_work.next_retry_at` | the clock plus a backoff of at most an hour (75 minutes with jitter), or the clock at a release | yes |
+| `block_scopes.last_try_at` | the clock; with `wait` after it, a server-given wait or a local 60 s, the next trial | only without `wait` |
+| `retry_work.last_try_at` | the clock; `wait` after it is a backoff of at most an hour (75 minutes with jitter), or 0 at a release | yes |
 | `observation_state.next_full_remote_refresh_at` | the clock plus the refresh cadence or the undecided-orphan backoff, or a clamp to the clock plus a fixed delay | yes |
 | `delete_ledger.committed_at`, and the window bounds compared to it | the clock, and the clock less the 24-hour `DeleteSafetyWindow` | yes |
 | `remote_tree.mtime`, `items.r_mtime` | the item's `lastModifiedDateTime` | no |
@@ -411,7 +411,7 @@ Supporting outcome mutations should stay separate by owner:
   blocked `retry_work` in one transaction. Release is by explicit rows
   (`ReleaseScopeWork`): the engine names the blocked rows of one ramp batch
   in its held order (the store has no held-order column, and blocked rows all
-  carry `next_retry_at = 0`, so there is nothing store-side to order by);
+  carry `last_try_at = 0`, so there is nothing store-side to order by);
   the store marks exactly those rows ready now and deletes the scope row in
   the same transaction when no blocked row remains under it, so a
   probationary scope is never persisted without blocked work (R-6.8.24). It
@@ -654,7 +654,7 @@ still-blocked scope may delete the blocked work under it.
 
 - `scope_key`
 - `trial_interval`
-- `next_trial_at`
+- `last_try_at` and `wait`, whose sum is the next trial
 
 `scope_key` remains the durable identity used by `retry_work`, while in-memory
 scope semantics are reconstructed from `DescribeScopeKey` during read/write

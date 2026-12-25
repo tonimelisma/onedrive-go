@@ -129,7 +129,7 @@ func TestCheckpoint_PreservesObservationIssuesAndRetryWork(t *testing.T) {
 	// retry_work is no longer timestamp-diagnostic storage and is likewise not
 	// checkpoint-pruned.
 	_, err = mgr.db.ExecContext(ctx,
-		`INSERT INTO retry_work (item, path, old_path, action_type, attempt_count, next_retry_at)
+		`INSERT INTO retry_work (item, path, old_path, action_type, attempt_count, last_try_at)
 		 VALUES (1, ?, ?, ?, ?, ?)`,
 		"/pending-issue.txt", "", "upload", 1, oldTime)
 	require.NoError(t, err)

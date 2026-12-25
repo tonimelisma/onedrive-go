@@ -438,10 +438,10 @@ func TestSyncStore_DiscardScope_IgnoresRowsOfOtherScopes(t *testing.T) {
 	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("mine.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
 	_, err = store.db.ExecContext(ctx,
-		`INSERT INTO block_scopes (scope_key, trial_interval, next_trial_at) VALUES ('unknown:scope', 1, 1)`)
+		`INSERT INTO block_scopes (scope_key, trial_interval, last_try_at, wait) VALUES ('unknown:scope', 1, 1, 0)`)
 	require.NoError(t, err)
 	_, err = store.db.ExecContext(ctx, `INSERT INTO retry_work
-		(item, path, old_path, action_type, scope_key, attempt_count, next_retry_at)
+		(item, path, old_path, action_type, scope_key, attempt_count, last_try_at)
 		VALUES (1, 'other.txt', '', ?, 'unknown:scope', 1, 0)`, syncdomain.ActionUpload.String())
 	require.NoError(t, err)
 

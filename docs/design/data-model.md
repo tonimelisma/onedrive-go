@@ -156,12 +156,13 @@ tagged boundary fact to block descendants.
 ## `retry_work`
 
 `retry_work` is the durable ledger for exact delayed work aligned with the
-latest runtime-owned actionable set:
+work of the latest plan:
 
 - what the work is: `item`, `action_type`
 - where it was at its last attempt or plan, for `status`: `path`, `old_path`
 - what it waits for, exactly one of: `scope_key`, the block scope that has to
-  end, or `next_retry_at`
+  end, or a time of its own: `last_try_at`, when the last try was, and `wait`,
+  how long after it the next one is due
 - `attempt_count`, which sets the next wait and says when `status` lists it
 - `condition_type`, the condition only the user can clear that refused it
 
@@ -176,7 +177,7 @@ action for.
 process:
 
 - identity: `scope_key`
-- timing: `trial_interval`, `next_trial_at`
+- timing: `trial_interval`, and the next trial as `last_try_at` and `wait`
 
 `block_scopes` is timing and lifecycle authority only. Concrete blocked work
 belongs in `retry_work`.

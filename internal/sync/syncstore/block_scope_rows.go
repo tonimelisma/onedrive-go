@@ -12,21 +12,23 @@ type blockScopeRowScanner interface {
 	Scan(dest ...any) error
 }
 
-const sqlSelectBlockScopeRows = `SELECT scope_key, trial_interval, next_trial_at, slow_start_threshold
+const sqlSelectBlockScopeRows = `SELECT scope_key, trial_interval, last_try_at, wait, slow_start_threshold
 	FROM block_scopes`
 
 func scanBlockScopeRow(scanner blockScopeRowScanner) (*syncdomain.BlockScope, error) {
 	var (
 		wireKey            string
 		intervalNano       int64
-		nextTrialNano      int64
+		lastTryNano        int64
+		waitNano           int64
 		slowStartThreshold int
 	)
 
 	if err := scanner.Scan(
 		&wireKey,
 		&intervalNano,
-		&nextTrialNano,
+		&lastTryNano,
+		&waitNano,
 		&slowStartThreshold,
 	); err != nil {
 		return nil, fmt.Errorf("scan block scope row: %w", err)
@@ -44,8 +46,8 @@ func scanBlockScopeRow(scanner blockScopeRowScanner) (*syncdomain.BlockScope, er
 	}
 
 	nextTrialAt := time.Time{}
-	if syncdomain.StoredTimeIsSet(nextTrialNano) {
-		nextTrialAt = time.Unix(0, nextTrialNano).UTC()
+	if syncdomain.StoredTimeIsSet(lastTryNano) {
+		nextTrialAt = time.Unix(0, lastTryNano+waitNano).UTC()
 	}
 
 	return &syncdomain.BlockScope{

@@ -206,7 +206,7 @@ func TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert(t *testing.T
 	service := syncdomain.SKService().String()
 
 	insert := `INSERT INTO retry_work
-		(item, path, action_type, scope_key, attempt_count, next_retry_at)
+		(item, path, action_type, scope_key, attempt_count, last_try_at)
 		VALUES (?, ?, 'upload', ?, ?, ?)`
 	tests := []struct {
 		name string
@@ -234,6 +234,6 @@ func TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert(t *testing.T
 	_, err = store.db.ExecContext(ctx, insert, 100, "elsewhere.txt", service, 1, 0)
 	require.Error(t, err, "one row for one kind of work on an item, wherever it is")
 	_, err = store.db.ExecContext(ctx,
-		`INSERT INTO block_scopes (scope_key, trial_interval, next_trial_at) VALUES ('', 1, 1)`)
+		`INSERT INTO block_scopes (scope_key, trial_interval, last_try_at, wait) VALUES ('', 1, 1, 0)`)
 	require.Error(t, err, "a scope row needs a key")
 }

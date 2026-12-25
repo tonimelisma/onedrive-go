@@ -94,7 +94,7 @@ func TestRunOnce_AStepThatStaysStaleIsLeftWorkAndShownAsRetrying(t *testing.T) {
 		return snapshot.RetryingWork
 	}
 	makeDue := func() {
-		_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `UPDATE retry_work SET next_retry_at = 1`)
+		_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `UPDATE retry_work SET last_try_at = 1, wait = 0`)
 		require.NoError(t, err)
 	}
 

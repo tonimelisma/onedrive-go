@@ -127,7 +127,7 @@ func (s *SyncStore) ReplaceLocalStateForTest(
 
 // UpsertRetryWorkForTest writes one retry_work row as given (upsertRetryWorkTx).
 func (s *SyncStore) UpsertRetryWorkForTest(ctx context.Context, row *syncdomain.RetryWorkRow) error {
-	return upsertRetryWorkTx(ctx, s.db, row)
+	return upsertRetryWorkTx(ctx, s.db, row, s.nowFunc())
 }
 
 // ReplaceShortcutRootsForTest makes records the recorded shortcut roots.

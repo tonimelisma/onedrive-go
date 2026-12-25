@@ -67,8 +67,8 @@ rely on transport-level retry loops for action execution.
 `RetryTransport`, the graph quirk retries, and the driveops visibility waits.
 
 `ReconcilePolicy()` is the single retry curve for durable transient work in the
-sync engine. The engine computes `next_retry_at` from that policy and persists
-the result into `retry_work`.
+sync engine. The engine computes the wait after the last try from that policy
+and the number of tries, and persists both into `retry_work`.
 
 ## Jitter sources (`jitter.go`)
 
@@ -227,7 +227,7 @@ OneDrive". Sync uses a raw transport and classifies the failure instead.
 
 Sync has exactly two durable retry mechanisms:
 
-1. per-item delayed work through `retry_work.next_retry_at`
+1. per-item delayed work through `retry_work`, its last try and the wait after it
 2. shared-scope recovery through persisted `block_scopes` plus real trial
    actions
 
@@ -241,12 +241,18 @@ engine.
 - delayed exact retry rows use the store's retry-failure helper; blocked scope
   rows use the store's blocked-retry helper, but both land in the same durable
   `retry_work` table
-- `next_retry_at` is computed from `ReconcilePolicy()`
+- the wait after the last try is computed from the number of tries by
+  `ReconcilePolicy()`
+- no date is trusted that the clock has not reached: a last try in the future was
+  recorded while the clock was ahead, and counts as one of now
+  (`SyncStore.TakeFutureTriesAsNow`, for retries and block scopes alike, before
+  each plan loads them), so the work waits its usual wait and not until that date
+  (`TestRunOnce_AFailureWhileTheClockWasAheadWaitsNoLonger`)
 - current-plan preparation prunes stale retry rows against the latest
-  actionable set and loads the surviving rows into runtime state
+  plan's actions and loads the surviving rows into runtime state
 - when an exact action becomes dependency-ready, admission consults its
   persisted retry row and either dispatches it now or holds it in runtime
-  until `next_retry_at`
+  until its wait is over
 - the engine-owned held retry release releases only those already-held exact
   actions whose retry time is now due; it does not refresh truth, rebuild
   plans, or reconstruct dependencies

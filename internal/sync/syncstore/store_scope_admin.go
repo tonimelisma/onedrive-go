@@ -15,7 +15,7 @@ import (
 // blocked row remains under the scope afterwards the block scope row is
 // deleted in the same transaction, so a persisted scope never outlives its
 // blocked work. The engine names the rows in its held order; the store has
-// nothing to order blocked rows by (they all carry next_retry_at = 0).
+// nothing to order blocked rows by (they all carry last_try_at = 0).
 // observation_issues remain observation-owned. It returns the rows it
 // released, as they are after the release (a named row that was not blocked
 // under the scope is left alone and not returned), and whether the scope row

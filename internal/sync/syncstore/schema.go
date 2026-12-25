@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 39
+	currentSyncStoreGeneration = 40
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -100,9 +100,11 @@ CREATE TABLE retry_work (
     -- the block scope the work waits for, NULL for work with a retry time
     scope_key         TEXT    REFERENCES block_scopes(scope_key),
     attempt_count     INTEGER NOT NULL CHECK(attempt_count > 0),
-    next_retry_at     INTEGER NOT NULL DEFAULT 0,
+    -- the last try, and how long after it the next one is due
+    last_try_at       INTEGER NOT NULL DEFAULT 0,
+    wait              INTEGER NOT NULL DEFAULT 0 CHECK(wait >= 0),
     condition_type    TEXT    NOT NULL DEFAULT '',
-    CHECK((scope_key IS NULL) = (next_retry_at <> 0)),
+    CHECK((scope_key IS NULL) = (last_try_at <> 0)),
     PRIMARY KEY (item, action_type)
 );
 CREATE INDEX idx_retry_work_scope_key ON retry_work(scope_key);
@@ -120,7 +122,8 @@ CREATE INDEX idx_observation_issues_issue_type
 CREATE TABLE block_scopes (
     scope_key            TEXT NOT NULL PRIMARY KEY CHECK(scope_key <> ''),
     trial_interval       INTEGER NOT NULL,
-    next_trial_at        INTEGER NOT NULL,
+    last_try_at          INTEGER NOT NULL,
+    wait                 INTEGER NOT NULL CHECK(wait >= 0),
     slow_start_threshold INTEGER NOT NULL DEFAULT 0
 );
 
