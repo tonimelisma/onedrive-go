@@ -17,7 +17,7 @@ func TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ta := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("retry.txt"),
@@ -39,7 +39,7 @@ func TestReleaseDueHeldRetriesNow_DoesNotConsultDurableRetryRowsWithoutHeldRunti
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	now := eng.nowFunc()
 
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
@@ -64,7 +64,7 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{
@@ -112,7 +112,7 @@ func TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldCandidates(t *testing.T) 
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{
@@ -132,7 +132,7 @@ func TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHel
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{

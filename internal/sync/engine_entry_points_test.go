@@ -183,11 +183,11 @@ func TestPlanningLoadError_SameTextInOneShotAndWatch(t *testing.T) {
 
 	query, says := planningQuery(t)
 	fault.Arm(query, syncfixture.ErrInjectedFault)
-	_, oneShotErr := newWatchRuntime(eng.Engine).runCurrentPlan(ctx, bl, syncdomain.SyncBidirectional, RunOptions{})
+	_, oneShotErr := newEngineFlow(eng.flowInputs()).runCurrentPlan(ctx, bl, syncdomain.SyncBidirectional, RunOptions{})
 	require.ErrorIs(t, oneShotErr, syncfixture.ErrInjectedFault, "one-shot")
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	fault.Arm(query, syncfixture.ErrInjectedFault)
 	_, bootstrapErr := rt.runCurrentPlan(ctx, bl, syncdomain.SyncBidirectional, RunOptions{})
 	require.ErrorIs(t, bootstrapErr, syncfixture.ErrInjectedFault, "watch bootstrap")

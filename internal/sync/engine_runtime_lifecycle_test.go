@@ -90,7 +90,7 @@ func TestEngineFlow_RecordBlockedRetryWork_KeepsTheActionInFlight(t *testing.T) 
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKQuotaOwn()
 	flow := testEngineFlow(t, eng)
 
@@ -120,7 +120,7 @@ func TestEngineFlow_PersistBlockedRetryWork_CanonicalizesRowsAcrossRuntimePaths(
 
 	type persistCase struct {
 		name    string
-		persist func(t *testing.T, eng *testEngine, flow *engineFlow, rt *watchRuntime)
+		persist func(t *testing.T, eng *testEngine, flow *engineFlow, rt *engineFlow)
 	}
 
 	normalize := func(row syncdomain.RetryWorkRow) syncdomain.RetryWorkRow {
@@ -158,7 +158,7 @@ func TestEngineFlow_PersistBlockedRetryWork_CanonicalizesRowsAcrossRuntimePaths(
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			eng := newSingleOwnerEngine(t)
-			rt := testWatchRuntime(t, eng)
+			rt := testEngineFlow(t, eng)
 			flow := testEngineFlow(t, eng)
 
 			tc.persist(t, eng, flow, rt)
@@ -174,8 +174,8 @@ func TestEngineFlow_PersistBlockedRetryWork_CanonicalizesRowsAcrossRuntimePaths(
 	}
 }
 
-func persistBlockedRetryViaAdmission(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *watchRuntime) {
-	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *watchRuntime) {
+func persistBlockedRetryViaAdmission(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *engineFlow) {
+	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *engineFlow) {
 		t.Helper()
 		seedBlockScopeRowForTest(t, eng, scopeKey)
 		action := &syncdomain.Action{
@@ -189,8 +189,8 @@ func persistBlockedRetryViaAdmission(scopeKey syncdomain.ScopeKey) func(*testing
 	}
 }
 
-func persistBlockedRetryViaHeldScope(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *watchRuntime) {
-	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *watchRuntime) {
+func persistBlockedRetryViaHeldScope(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *engineFlow) {
+	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *engineFlow) {
 		t.Helper()
 		seedBlockScopeRowForTest(t, eng, scopeKey)
 		current := rt.sched.Track(&syncdomain.Action{
@@ -210,8 +210,8 @@ func persistBlockedRetryViaHeldScope(scopeKey syncdomain.ScopeKey) func(*testing
 	}
 }
 
-func persistBlockedRetryViaTrialRehome(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *watchRuntime) {
-	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *watchRuntime) {
+func persistBlockedRetryViaTrialRehome(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *engineFlow) {
+	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *engineFlow) {
 		t.Helper()
 		seedBlockScopeRowForTest(t, eng, scopeKey)
 		require.NoError(t, flow.persistBlockedRetryWork(t.Context(), syncdomain.RetryWorkForCompletion(&syncdomain.ActionCompletion{
@@ -224,8 +224,8 @@ func persistBlockedRetryViaTrialRehome(scopeKey syncdomain.ScopeKey) func(*testi
 	}
 }
 
-func persistBlockedRetryViaPermissionEvidence(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *watchRuntime) {
-	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *watchRuntime) {
+func persistBlockedRetryViaPermissionEvidence(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *engineFlow) {
+	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *engineFlow) {
 		t.Helper()
 		err := flow.applyPermissionFailureEvidence(t.Context(), nil, &syncdomain.ActionCompletion{
 			Item:       syncfixture.ItemAt("Shared/Docs/file.txt"),
@@ -344,7 +344,7 @@ func TestEngineFlow_InitializeRuntimeState_TakesUpTheSavedScopes(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKQuotaOwn()
 	now := eng.nowFunc()
 
@@ -425,7 +425,7 @@ func TestEngineFlow_AdmitReady_BlocksNormalActionUnderActiveScope(t *testing.T) 
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKQuotaOwn()
 
@@ -465,7 +465,7 @@ func TestEngineFlow_AdmitReady_RehomedWorkDoesNotStrandItsOldScope(t *testing.T)
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService()})
@@ -505,7 +505,7 @@ func TestEngineFlow_AdmitReady_TrialCandidateClearsStaleBlockedRetryWhenScopeNoL
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKQuotaOwn()
 	seedBlockScopeRowForTest(t, eng, scopeKey)
@@ -535,7 +535,7 @@ func TestEngineFlow_AdmitReady_TrialCandidateStillMatchingScopeDispatchesWithout
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKQuotaOwn()
 	seedBlockScopeRowForTest(t, eng, scopeKey)
@@ -570,7 +570,7 @@ func TestEngineFlow_AdmitReady_FailsClosedWhenBlockedRetryWorkPersistenceFails(t
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKQuotaOwn()
 
@@ -617,7 +617,7 @@ func TestEngineFlow_HoldFromPersistedRetryState_ReadsBothEndsOfTheStoredRange(t 
 			t.Parallel()
 
 			eng := newSingleOwnerEngine(t)
-			rt := testWatchRuntime(t, eng)
+			rt := testEngineFlow(t, eng)
 			flow := testEngineFlow(t, eng)
 			held := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("retry.txt"), Path: "retry.txt", DriveID: eng.driveID}, 1)
 			work := syncdomain.RetryWorkForAction(&held.Action)
@@ -645,7 +645,7 @@ func TestEngineFlow_HoldFromPersistedRetryState_UsesTheReturnedRowNotTheCache(t 
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 

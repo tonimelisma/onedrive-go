@@ -326,7 +326,7 @@ func TestNoteListing_TheLastListingCountsNotTheLatestDate(t *testing.T) {
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	now := time.Unix(3_000, 0)
 	rt.noteListing(now.Add(aDay))
 	rt.noteListing(now)

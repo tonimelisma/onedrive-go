@@ -75,7 +75,7 @@ func (flow *engineFlow) applyAdmissionDecisions(
 		}
 	}
 
-	flow.signals.armHeldTimers()
+	flow.armHeldTimers()
 
 	return dispatch, nil
 }

@@ -34,7 +34,7 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 	ctx := t.Context()
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	require.NoError(t, rt.commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "item-1",
@@ -63,7 +63,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx, cancel := context.WithCancel(t.Context())
 	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
@@ -75,7 +75,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 		DriveID: eng.driveID,
 	}, 1)
 
-	p := &watchPipeline{
+	p := &runPipeline{
 		bl:          bl,
 		replanReady: make(chan syncobserve.DirtyBatch),
 	}
@@ -83,7 +83,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	rt.resources.remoteBatches = make(chan syncobserve.RemoteObservationBatch)
 
 	cancel()
-	rt.beginWatchDrain(ctx)
+	rt.beginDrain(ctx)
 	require.NoError(t, eng.store.Close(context.Background()))
 
 	done, err := rt.handleDrainingCompletion(ctx, p, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
@@ -99,7 +99,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	assert.True(t, rt.isDraining())
 	assert.Empty(t, rt.currentOutbox(), "shutdown drain must stay sealed after suppressed completion bookkeeping errors")
 	// The phase table, not nil-ed channels, turns the intake off.
-	assert.False(t, watchInputOn(rt.phase(), watchInputObservations))
+	assert.False(t, runInputOn(rt.phase(), runInputObservations))
 }
 
 // No run holds the engine: neither the flow, nor the runtimes that embed it,
@@ -134,7 +134,7 @@ func TestRuntimeArchitecture_NoRunStateHoldsTheEngine(t *testing.T) {
 		}
 	}
 	for _, root := range []reflect.Type{
-		reflect.TypeFor[watchRuntime](),
+		reflect.TypeFor[engineFlow](),
 		reflect.TypeFor[engineFlow](),
 		reflect.TypeFor[observation](),
 		reflect.TypeFor[flowInputs](),

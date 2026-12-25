@@ -68,13 +68,13 @@ func TestHandleRemoteObservationBatch_EmptyCompleteTopologyApplyFailureDoesNotCo
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	eng.shortcutNamespaceID = "personal:owner-example-com"
-	// The watch runtime takes the sink when it is built.
+	// The run takes the sink when it is built.
 	applyErr := errors.New("persist topology")
 	eng.shortcutChildWorkSink = func(_ context.Context, _ syncshortcut.ShortcutChildWorkSnapshot) error {
 		return applyErr
 	}
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	batch := buildPrimaryWatchBatch(eng.logger, nil, "cursor-empty-complete")
 	batch.CursorToken = "cursor-empty-complete"
@@ -93,7 +93,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchCommitsObservedRowsAndCursor(t
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 
 	batch := buildPrimaryWatchBatch(eng.logger, []syncdomain.RemoteItem{
@@ -117,7 +117,7 @@ func TestHandleRemoteObservationBatch_FilteredPrimaryWatchDoesNotMarkDirty(t *te
 		inputs.ContentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"hidden"}}
 	})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	ctx := t.Context()
 
@@ -200,7 +200,7 @@ func TestHandleRemoteObservationBatch_MountRootWatchCommitsObservedRowsAndPendin
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 
 	pendingCursor := "cursor-shared"
@@ -229,7 +229,7 @@ func TestHandleRemoteObservationBatch_MountRootEnumerateClampRearmsRefreshTimerI
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
@@ -272,7 +272,7 @@ func TestHandleRemoteObservationBatch_MountRootReconcilesRemoteReadDeniedFinding
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 
 	batch := testMountRootWatchBatch(
@@ -303,7 +303,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchClearsRemoteReadDeniedFindings
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 
 	findings := rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied)
@@ -332,7 +332,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchCanceledContextReturnsCommitEr
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -351,7 +351,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchReconcileFailureIsFatal(t *tes
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	ctx := t.Context()
 	require.NoError(t, eng.store.Close(ctx))
@@ -370,7 +370,7 @@ func TestCommitLocalScan_ReturnsErrorOnFailure(t *testing.T) {
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	ctx := t.Context()
 	require.NoError(t, eng.store.Close(ctx))
@@ -392,7 +392,7 @@ func TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain(t
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	ctx := t.Context()
@@ -423,7 +423,7 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 
 	syncstoretest.SeedSynced(t, eng.store, syncstoretest.SyncedFile("blocked.txt", "blocked-item", "", 0))
@@ -470,7 +470,7 @@ func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForwa
 
 			eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 			setupWatchEngine(t, eng)
-			rt := testWatchRuntime(t, eng)
+			rt := testEngineFlow(t, eng)
 			ctx := t.Context()
 			now := eng.nowFunc()
 			require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, eng.driveID, now, syncdomain.RemoteObservationModeDelta))
@@ -526,7 +526,7 @@ func TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshFor
 			clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
 			installManualClockForTestEngine(eng, clock)
 			setupWatchEngine(t, eng)
-			rt := testWatchRuntime(t, eng)
+			rt := testEngineFlow(t, eng)
 			ctx := t.Context()
 			require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, eng.driveID, clock.Now(), syncdomain.RemoteObservationModeDelta))
 			item := func(id string) syncdomain.ObservedItem {

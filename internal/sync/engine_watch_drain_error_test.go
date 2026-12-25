@@ -43,7 +43,7 @@ func TestEndAfter_EveryFailedStepDrains(t *testing.T) {
 
 			eng := newSingleOwnerEngine(t)
 			setupWatchEngine(t, eng)
-			rt := testWatchRuntime(t, eng)
+			rt := testEngineFlow(t, eng)
 			ctx, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
 			rt.cancelRun = cancel
@@ -73,15 +73,15 @@ func TestRunLoopSteps_ReturnsTheFailureThatEndedTheRun(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
-	setWatchPhase(rt, watchPhaseRunning)
+	rt := testEngineFlow(t, eng)
+	setWatchPhase(rt, runPhaseWatching)
 	replanReady := make(chan syncobserve.DirtyBatch)
 	close(replanReady)
 	completions := make(chan syncdomain.ActionCompletion)
 	close(completions)
 
-	err := rt.runLoopSteps(t.Context(), &watchPipeline{replanReady: replanReady, completions: completions}, nil, false)
+	err := rt.runLoopSteps(t.Context(), &runPipeline{replanReady: replanReady, completions: completions}, nil, false)
 
 	require.ErrorContains(t, err, "dirty scheduler stopped unexpectedly")
-	assert.Equal(t, watchPhaseStopped, rt.phase())
+	assert.Equal(t, runPhaseStopped, rt.phase())
 }

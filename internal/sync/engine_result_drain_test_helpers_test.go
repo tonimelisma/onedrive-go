@@ -21,7 +21,7 @@ func startDrainLoop(t *testing.T) (chan syncdomain.ActionCompletion, func(), *te
 	t.Helper()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.sched.ResetWindows()
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
@@ -50,7 +50,7 @@ func startDrainLoop(t *testing.T) (chan syncdomain.ActionCompletion, func(), *te
 
 func runResultDrainLoopForTest(
 	ctx context.Context,
-	rt *watchRuntime,
+	rt *engineFlow,
 	bl syncdomain.SyncedState,
 	results <-chan syncdomain.ActionCompletion,
 ) {
@@ -76,7 +76,7 @@ func runResultDrainLoopForTest(
 
 func runResultDrainLoopIdleForTest(
 	ctx context.Context,
-	rt *watchRuntime,
+	rt *engineFlow,
 	bl syncdomain.SyncedState,
 	results <-chan syncdomain.ActionCompletion,
 ) ([]*syncdomain.TrackedAction, bool) {
@@ -101,7 +101,7 @@ func runResultDrainLoopIdleForTest(
 
 func runResultDrainLoopWithOutboxForTest(
 	ctx context.Context,
-	rt *watchRuntime,
+	rt *engineFlow,
 	bl syncdomain.SyncedState,
 	results <-chan syncdomain.ActionCompletion,
 	outbox []*syncdomain.TrackedAction,
@@ -128,7 +128,7 @@ func runResultDrainLoopWithOutboxForTest(
 }
 
 func appendDrainOutcome(
-	rt *watchRuntime,
+	rt *engineFlow,
 	ctx context.Context,
 	bl syncdomain.SyncedState,
 	outbox []*syncdomain.TrackedAction,

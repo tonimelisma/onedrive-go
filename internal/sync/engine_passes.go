@@ -37,7 +37,7 @@ type passes struct {
 // failure ends too (endAfter), and records its end for the whole run
 // (noteRunCancel), so the stop's bound starts at the cancel. The returned
 // function ends the run.
-func (rt *watchRuntime) begin(ctx context.Context) (context.Context, func()) {
+func (rt *engineFlow) begin(ctx context.Context) (context.Context, func()) {
 	runCtx, cancel := context.WithCancelCause(ctx)
 	rt.cancelRun = cancel
 	stopNoting := rt.noteRunCancel(runCtx)
@@ -58,7 +58,7 @@ func (rt *watchRuntime) begin(ctx context.Context) (context.Context, func()) {
 // the loop hands out an action only after it found the channel empty, when no
 // more than the workers' own actions can still finish. So a worker never waits
 // to report, and none of its reports is dropped when the run is canceled.
-func (rt *watchRuntime) startWorkers(ctx context.Context, mode syncdomain.SyncMode) *watchPipeline {
+func (rt *engineFlow) startWorkers(ctx context.Context, mode syncdomain.SyncMode) *runPipeline {
 	rt.sched.ResetWindows()
 	rt.dispatchCh = make(chan *syncdomain.TrackedAction)
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{
@@ -73,7 +73,7 @@ func (rt *watchRuntime) startWorkers(ctx context.Context, mode syncdomain.SyncMo
 	})
 	pool.Start(ctx, rt.cfg.transferWorkers)
 
-	return &watchPipeline{
+	return &runPipeline{
 		completions: pool.Completions(),
 		mode:        mode,
 		cleanup: func() {
@@ -95,7 +95,7 @@ func (rt *watchRuntime) startWorkers(ctx context.Context, mode syncdomain.SyncMo
 // and a watch's start are both this. What follows is the caller's: a one-shot
 // sync waits out a pause that ends soon, and a watch goes on to its observers
 // and timers.
-func (rt *watchRuntime) runPasses(ctx context.Context, p *watchPipeline, opts RunOptions, done *passes) error {
+func (rt *engineFlow) runPasses(ctx context.Context, p *runPipeline, opts RunOptions, done *passes) error {
 	for {
 		if err := rt.runPass(ctx, p, opts, done); err != nil {
 			return err
@@ -128,7 +128,7 @@ func hasEnded(ctx context.Context) bool {
 // truth. It decides the full refresh again (the first pass's request is done)
 // and never releases held deletes: those were confirmed by the first pass, and
 // any held since are judged by the hold again.
-func (rt *watchRuntime) prepareAnotherPass(ctx context.Context, p *watchPipeline, opts *RunOptions) error {
+func (rt *engineFlow) prepareAnotherPass(ctx context.Context, p *runPipeline, opts *RunOptions) error {
 	rt.loop.look.queued = true
 	var err error
 	if p.bl, err = rt.deps.store.Load(ctx); err != nil {
@@ -144,7 +144,7 @@ func (rt *watchRuntime) prepareAnotherPass(ctx context.Context, p *watchPipeline
 }
 
 // runPass observes both sides, plans, and carries the plan out.
-func (rt *watchRuntime) runPass(ctx context.Context, p *watchPipeline, opts RunOptions, done *passes) error {
+func (rt *engineFlow) runPass(ctx context.Context, p *runPipeline, opts RunOptions, done *passes) error {
 	start := rt.deps.now()
 	runtime, err := rt.runCurrentPlan(ctx, p.bl, p.mode, opts)
 	if err != nil {
@@ -189,13 +189,13 @@ func (rt *watchRuntime) runPass(ctx context.Context, p *watchPipeline, opts RunO
 
 // carryOut installs a plan and runs its steps until it has settled or the run
 // has ended.
-func (rt *watchRuntime) carryOut(ctx context.Context, p *watchPipeline, runtime *runtimePlan) error {
+func (rt *engineFlow) carryOut(ctx context.Context, p *runPipeline, runtime *runtimePlan) error {
 	rt.noteInstalledPlan(runtime.Gaps)
 	outbox, _, err := rt.startRuntimeStage(ctx, runtime)
 	if err != nil {
 		return err
 	}
-	if err := rt.runWatchUntilQuiescent(ctx, p, outbox); err != nil || rt.isDraining() {
+	if err := rt.runUntilSettled(ctx, p, outbox); err != nil || rt.isDraining() {
 		return err
 	}
 
@@ -204,7 +204,7 @@ func (rt *watchRuntime) carryOut(ctx context.Context, p *watchPipeline, runtime 
 
 // pauseEnds is when the soonest trial of a pause is due that holds work back,
 // zero when none does.
-func (rt *watchRuntime) pauseEnds(ctx context.Context) time.Time {
+func (rt *engineFlow) pauseEnds(ctx context.Context) time.Time {
 	trialAt, paused := rt.sched.EarliestPauseTrialAt()
 	if !paused || rt.countWorkBlockedUnderPause(ctx) == 0 {
 		return time.Time{}
@@ -217,7 +217,7 @@ func (rt *watchRuntime) pauseEnds(ctx context.Context) time.Time {
 // requests the pause refused, which the report counts as failed, plus any
 // the pass never dispatched. A store error counts as nothing held: the next
 // sync picks the rows up as before the wait existed.
-func (rt *watchRuntime) countWorkBlockedUnderPause(ctx context.Context) int {
+func (rt *engineFlow) countWorkBlockedUnderPause(ctx context.Context) int {
 	rows, err := rt.deps.store.ListBlockedRetryWork(ctx)
 	if err != nil {
 		rt.deps.logger.Debug("listing blocked retry work for the pause's end", slog.Any("error", err))

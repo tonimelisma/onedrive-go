@@ -167,7 +167,7 @@ func TestWatchConditionSummary_StatesBreakdownAndHintOnce(t *testing.T) {
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	syncstoretest.SeedObservationIssueRowForTest(t, rt.deps.store, &syncdomain.ObservationIssue{
 		Path:      "docs/CON",
@@ -196,7 +196,7 @@ func TestWatchConditionSummary_DebugLineOnlyWhenTheBreakdownChanges(t *testing.T
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	seedBadName := func(path string) {
 		syncstoretest.SeedObservationIssueRowForTest(t, rt.deps.store, &syncdomain.ObservationIssue{
 			Path:      path,
@@ -234,7 +234,7 @@ func TestWatchConditionSummary_ReadsNoneOfTheDrivesItems(t *testing.T) {
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	syncstoretest.SeedObservationIssueRowForTest(t, rt.deps.store, &syncdomain.ObservationIssue{
 		Path:      "docs/CON",
 		DriveID:   driveid.New(syncfixture.EngineTestDriveID),
@@ -263,7 +263,7 @@ func TestWatchConditionSummary_AFailedReadIsLoggedOnce(t *testing.T) {
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	// An issue type no member has: the snapshot read refuses the row.
 	db := syncstoretest.RawDB(t, eng.store)
 	_, err := db.ExecContext(t.Context(),
@@ -366,12 +366,12 @@ func TestEngineFlow_BlockScope_ReportedOnceWhenItStarts(t *testing.T) {
 // Validates: R-6.6.21, R-6.6.22
 //
 //stress:repeat
-func TestWatchRuntime_ObserverExit_ReturnedOnceWithCause(t *testing.T) {
+func TestLoop_ObserverExit_ReturnedOnceWithCause(t *testing.T) {
 	t.Parallel()
 
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 	rt.resources.activeObservers = 2
 
 	stopped, stop := context.WithCancel(t.Context())

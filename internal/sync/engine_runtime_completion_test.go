@@ -104,7 +104,7 @@ func TestEngineFlow_ProcessNormalDecision_RetryableTransientScopeEvidenceStaysUn
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
 	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
@@ -144,7 +144,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceRetryAfterBlocksTheTriggeringWo
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
 	completion := syncexec.CompletionForTest(&syncdomain.ActionCompletion{
@@ -182,7 +182,7 @@ func TestEngineFlow_ProcessNormalDecision_BlockedRowFollowsTheActivatedScope(t *
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
 	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
@@ -211,7 +211,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceWindowBlocksTheCrossingWork(t *
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
 	for i := range syncsched.ServiceWindowThreshold {
@@ -241,7 +241,7 @@ func TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWork(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	now := eng.nowFunc()
 
@@ -282,7 +282,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry(t *tes
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	flow := testEngineFlow(t, eng)
 
@@ -462,7 +462,7 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionArmsRetryTimer
 
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "accessible"), 0o750))
@@ -509,7 +509,7 @@ func TestEngineFlow_ProcessNormalDecision_RemoteBoundaryPermissionDoesNotArmRetr
 	eng.remoteRootItemID = mountRemoteRootItemID
 	eng.permHandler.remoteRootItemID = mountRemoteRootItemID
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
 	r := syncexec.CompletionForTest(&syncdomain.ActionCompletion{
@@ -549,7 +549,7 @@ func TestEngineFlow_ProcessNormalDecision_KnownRemoteBoundaryNoOpDoesNotPersistO
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared")
 
@@ -632,7 +632,7 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 	eng.remoteRootItemID = mountRemoteRootItemID
 	eng.permHandler.remoteRootItemID = mountRemoteRootItemID
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 
@@ -730,7 +730,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	trialScopeKey := syncdomain.SKService()
 	throttleScopeKey := syncdomain.SKThrottleDrive(eng.driveID)
@@ -783,7 +783,7 @@ func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	trialScopeKey := syncdomain.SKThrottleDrive(eng.driveID)
 
@@ -829,7 +829,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackKeepsOriginalScopeWithRemaining
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	trialScopeKey := syncdomain.SKService()
 	throttleScopeKey := syncdomain.SKThrottleDrive(driveid.New("drive-throttle"))
@@ -890,7 +890,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	flow := testEngineFlow(t, eng)
 	trialScopeKey := syncdomain.SKService()
@@ -990,7 +990,7 @@ func TestEngineFlow_ProcessActionCompletion_TrialSuccessWithNothingHeldEndsTheSc
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{

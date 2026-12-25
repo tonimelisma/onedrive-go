@@ -13,8 +13,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-type watchLoopState struct {
-	phase                         watchPhase
+type loopState struct {
+	phase                         runPhase
 	hasPendingReplan              bool
 	pendingReplanAt               time.Time
 	pendingReplanDrainIdleAt      time.Time
@@ -36,9 +36,9 @@ type watchLoopState struct {
 	// dropped-event rescan; a repeat of the same failure goes to Debug
 	// (R-6.6.30). Cleared when a rescan is scheduled.
 	lastDroppedRescanErr string
-	// lastBootstrapWait is the in-flight/running/held counts last logged
-	// while bootstrap waited; an unchanged tick goes to Debug.
-	lastBootstrapWait string
+	// lastPassWait is the in-flight/running/held counts last logged
+	// while a pass waited; an unchanged tick goes to Debug.
+	lastPassWait string
 
 	// failed is the step's failure that ended the run (endAfter), nil for none.
 	failed error
@@ -47,15 +47,15 @@ type watchLoopState struct {
 	// observed changes, and nothing is observed when what is left follows from
 	// the engine's own commits or is something OneDrive did not answer, so the
 	// loop looks again by itself (R-2.1.7).
-	look watchLookState
+	look lookState
 
 	// createAttempts is when the creates this loop ran ended, by path, for
 	// the drop of create intents after a remote poll (R-5.6.15).
 	createAttempts watchCreateAttempts
 }
 
-// watchLookState is the loop's record of the installed plan's look.
-type watchLookState struct {
+// lookState is the loop's record of the installed plan's look.
+type lookState struct {
 	// gaps is empty once the loop has done what follows the plan.
 	gaps lookGaps
 	// queued: the run asked for the next plan itself; streak counts the
@@ -64,11 +64,11 @@ type watchLookState struct {
 	streak int
 }
 
-// watchTimerState has no lock: only the watch loop's goroutine arms, stops
+// loopTimers has no lock: only the watch loop's goroutine arms, stops
 // and reads the timers. Timer callbacks run on goroutines of their own and
 // touch nothing but the channel they were handed when the timer was armed
 // (and the debug event sink, which has its own lock).
-type watchTimerState struct {
+type loopTimers struct {
 	// ownerCheck, when set, runs at the top of every timer accessor; nil in
 	// production. Tests install a check that fails when a timer is armed or
 	// read from a goroutine other than the loop's (installOwnerCheck).
@@ -146,56 +146,11 @@ type watchResources struct {
 	heldDeleteConfirms <-chan heldDeleteConfirmRequest
 }
 
-// watchRuntime owns all mutable watch-mode state. It is created by RunWatch
-// and discarded when the watch session ends.
-// The three state groups are named fields rather than embedded ones. Embedding
-// grouped the declarations but promoted every field back to the top level, so
-// any method could still touch anything and the grouping was documentation
-// rather than structure. Qualified access makes each method's reach visible at
-// its call sites, which is the input any further decomposition needs.
-type watchRuntime struct {
-	*engineFlow
-	loop      watchLoopState
-	resources watchResources
-	timers    watchTimerState
-}
-
-func newWatchRuntime(engine *Engine) *watchRuntime {
-	rt := &watchRuntime{
-		engineFlow: newEngineFlow(engine.flowInputs()),
-		loop: watchLoopState{
-			phase:             watchPhaseStarting,
-			lastRemoteBlocked: make(map[syncdomain.ScopeKey]string),
-		},
-		timers: watchTimerState{
-			ownerCheck:   engine.runOwnerCheck,
-			trialCh:      make(chan struct{}, 1),
-			retryTimerCh: make(chan struct{}, 1),
-			lookBackoff:  retry.NewBackoff(retry.ReconcilePolicy(), nil),
-			admitCh:      make(chan struct{}, 1),
-		},
-		resources: watchResources{
-			refreshCh:          make(chan time.Time, 1),
-			refreshBackoff:     retry.NewBackoff(retry.FullRefreshPolicy(), nil),
-			refreshResults:     make(chan syncobserve.RemoteObservationBatch, 1),
-			heldDeleteConfirms: engine.heldDeleteConfirms,
-		},
-	}
-
-	// The watch runtime is its own signal sink and inspector: it is the live
-	// future that completion and scope decisions are asking about.
-	rt.signals = rt
-	rt.inspect = rt
-	rt.resources.goroutines.exited = rt.reportGoroutineExited
-
-	return rt
-}
-
 // reportGoroutineExited emits an observer's exit debug event once its
 // goroutine has returned. It runs on that goroutine, after the goroutine
 // tracker counts it as stopped, so a reader of the event can rely on the
 // stop not naming it.
-func (rt *watchRuntime) reportGoroutineExited(kind watchGoroutineKind) {
+func (rt *engineFlow) reportGoroutineExited(kind watchGoroutineKind) {
 	var observer string
 	switch kind {
 	case watchGoroutineLocalObserver:
@@ -208,21 +163,22 @@ func (rt *watchRuntime) reportGoroutineExited(kind watchGoroutineKind) {
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventObserverExited, Observer: observer})
 }
 
-func (rt *watchRuntime) phase() watchPhase {
+func (rt *engineFlow) phase() runPhase {
 	return rt.loop.phase
 }
 
 // isDraining reports whether admission is sealed: the drain is running or
 // has ended.
-func (rt *watchRuntime) isDraining() bool {
+func (rt *engineFlow) isDraining() bool {
 	phase := rt.phase()
-	return phase == watchPhaseDraining || phase == watchPhaseStopped
+	return phase == runPhaseDraining || phase == runPhaseStopped
 }
 
-// beginObserverBackedRunning moves a settled bootstrap to running. During a
+// beginObserverBackedRunning moves a watch whose start has settled to
+// watching. During a
 // drain it refuses with errWatchObserversDuringDrain, which RunWatch reads as
 // the stop it asked for.
-func (rt *watchRuntime) beginObserverBackedRunning() error {
+func (rt *engineFlow) beginObserverBackedRunning() error {
 	if rt.isDraining() {
 		return errWatchObserversDuringDrain
 	}
@@ -230,29 +186,29 @@ func (rt *watchRuntime) beginObserverBackedRunning() error {
 		return fmt.Errorf("sync: start watch observers while %d observers are already active", rt.resources.activeObservers)
 	}
 
-	return rt.transition(watchEventObserversStarted)
+	return rt.transition(runEventObserversStarted)
 }
 
 // enterDraining seals admission, reporting whether this call began the drain.
-func (rt *watchRuntime) enterDraining() bool {
+func (rt *engineFlow) enterDraining() bool {
 	if rt.isDraining() {
 		return false
 	}
 
 	// Every phase but the two draining ones moves to draining on this event,
 	// so a refusal is a bug in the transition table.
-	if err := rt.transition(watchEventShutdownRequested); err != nil {
+	if err := rt.transition(runEventShutdownRequested); err != nil {
 		rt.deps.logger.Error("watch lifecycle refused the shutdown", slog.Any("error", err))
 	}
 
 	return true
 }
 
-func (rt *watchRuntime) currentOutbox() []*syncdomain.TrackedAction {
+func (rt *engineFlow) currentOutbox() []*syncdomain.TrackedAction {
 	return rt.outbox
 }
 
-func (rt *watchRuntime) replaceOutbox(outbox []*syncdomain.TrackedAction) {
+func (rt *engineFlow) replaceOutbox(outbox []*syncdomain.TrackedAction) {
 	if len(outbox) == 0 {
 		rt.outbox = nil
 		return
@@ -261,11 +217,11 @@ func (rt *watchRuntime) replaceOutbox(outbox []*syncdomain.TrackedAction) {
 	rt.outbox = append(rt.outbox[:0], outbox...)
 }
 
-func (rt *watchRuntime) canPrepareNow() bool {
+func (rt *engineFlow) canPrepareNow() bool {
 	return len(rt.outbox) == 0 && rt.sched.RunningCount() == 0
 }
 
-func (rt *watchRuntime) queuePendingReplan() {
+func (rt *engineFlow) queuePendingReplan() {
 	wasPending := rt.loop.hasPendingReplan
 	rt.loop.hasPendingReplan = true
 	if !wasPending {
@@ -281,11 +237,11 @@ func (rt *watchRuntime) queuePendingReplan() {
 	rt.retireOutboxForPendingReplan()
 }
 
-func (rt *watchRuntime) hasPendingReplan() bool {
+func (rt *engineFlow) hasPendingReplan() bool {
 	return rt.loop.hasPendingReplan
 }
 
-func (rt *watchRuntime) takePendingReplan() bool {
+func (rt *engineFlow) takePendingReplan() bool {
 	if !rt.hasPendingReplan() {
 		return false
 	}
@@ -298,13 +254,13 @@ func (rt *watchRuntime) takePendingReplan() bool {
 	return true
 }
 
-func (rt *watchRuntime) pendingReplanStartedAt() time.Time {
+func (rt *engineFlow) pendingReplanStartedAt() time.Time {
 	return rt.loop.pendingReplanAt
 }
 
 // outboxEntry returns outbox entry i, or nil for the "nothing to dispatch"
 // index.
-func (rt *watchRuntime) outboxEntry(i int) *syncdomain.TrackedAction {
+func (rt *engineFlow) outboxEntry(i int) *syncdomain.TrackedAction {
 	if i < 0 || i >= len(rt.outbox) {
 		return nil
 	}
@@ -312,7 +268,7 @@ func (rt *watchRuntime) outboxEntry(i int) *syncdomain.TrackedAction {
 	return rt.outbox[i]
 }
 
-func (rt *watchRuntime) retireOutboxForPendingReplan() {
+func (rt *engineFlow) retireOutboxForPendingReplan() {
 	outbox := rt.currentOutbox()
 	if len(outbox) == 0 {
 		if rt.sched.RunningCount() > 0 {
@@ -335,7 +291,7 @@ func (rt *watchRuntime) retireOutboxForPendingReplan() {
 	}
 }
 
-func (rt *watchRuntime) retireReadyFrontierForPendingReplan(ready []*syncdomain.TrackedAction) {
+func (rt *engineFlow) retireReadyFrontierForPendingReplan(ready []*syncdomain.TrackedAction) {
 	if len(ready) == 0 {
 		return
 	}
@@ -347,13 +303,13 @@ func (rt *watchRuntime) retireReadyFrontierForPendingReplan(ready []*syncdomain.
 	rt.emitRuntimeDebugEvent(engineDebugEventOldOutboxRetired, "released_ready_frontier", len(ready), rt.pendingReplanStartedAt())
 }
 
-func (rt *watchRuntime) logRetiredForReplan(actions []*syncdomain.TrackedAction) {
+func (rt *engineFlow) logRetiredForReplan(actions []*syncdomain.TrackedAction) {
 	for _, ta := range actions {
 		rt.deps.logger.Debug("action not run: a new plan replaces the one it is from", rt.actionLogFields(ta)...)
 	}
 }
 
-func (rt *watchRuntime) recordReplanWorkerIdle(phase perf.ReplanIdlePhase, start time.Time, idleWorkers int) {
+func (rt *engineFlow) recordReplanWorkerIdle(phase perf.ReplanIdlePhase, start time.Time, idleWorkers int) {
 	if start.IsZero() {
 		return
 	}
@@ -361,7 +317,7 @@ func (rt *watchRuntime) recordReplanWorkerIdle(phase perf.ReplanIdlePhase, start
 	rt.deps.perf.RecordReplanWorkerIdle(phase, idleWorkers, rt.deps.since(start))
 }
 
-func (rt *watchRuntime) startPendingReplanDrainIdleTracking(now time.Time) {
+func (rt *engineFlow) startPendingReplanDrainIdleTracking(now time.Time) {
 	if rt.sched.RunningCount() == 0 || now.IsZero() {
 		return
 	}
@@ -370,7 +326,7 @@ func (rt *watchRuntime) startPendingReplanDrainIdleTracking(now time.Time) {
 	rt.loop.pendingReplanDrainIdleWorkers = rt.idleWorkers()
 }
 
-func (rt *watchRuntime) advancePendingReplanDrainIdleTracking() {
+func (rt *engineFlow) advancePendingReplanDrainIdleTracking() {
 	if !rt.hasPendingReplan() || rt.loop.pendingReplanDrainIdleAt.IsZero() {
 		return
 	}
@@ -385,7 +341,7 @@ func (rt *watchRuntime) advancePendingReplanDrainIdleTracking() {
 	rt.loop.pendingReplanDrainIdleWorkers = rt.idleWorkers()
 }
 
-func (rt *watchRuntime) rescheduleReplanIntent() error {
+func (rt *engineFlow) rescheduleReplanIntent() error {
 	if rt.resources.dirtyBuf == nil {
 		return errors.New("sync: reschedule watch replan: dirty buffer not initialized")
 	}
@@ -397,11 +353,11 @@ func (rt *watchRuntime) rescheduleReplanIntent() error {
 // totalWorkers is how many workers the run's pools run, the count the pool
 // itself uses (workerPoolSize), so the idle count the replan reports matches
 // the workers there are.
-func (rt *watchRuntime) totalWorkers() int {
+func (rt *engineFlow) totalWorkers() int {
 	return rt.cfg.poolSize
 }
 
-func (rt *watchRuntime) idleWorkers() int {
+func (rt *engineFlow) idleWorkers() int {
 	total := rt.totalWorkers()
 	if total <= rt.sched.RunningCount() {
 		return 0
@@ -409,7 +365,7 @@ func (rt *watchRuntime) idleWorkers() int {
 	return total - rt.sched.RunningCount()
 }
 
-func (rt *watchRuntime) emitRuntimeDebugEvent(
+func (rt *engineFlow) emitRuntimeDebugEvent(
 	eventType syncdomain.EngineDebugEventType,
 	note string,
 	count int,
@@ -429,7 +385,7 @@ func (rt *watchRuntime) emitRuntimeDebugEvent(
 	rt.deps.emit(event)
 }
 
-func (rt *watchRuntime) earliestTrialAt() (time.Time, bool) {
+func (rt *engineFlow) earliestTrialAt() (time.Time, bool) {
 	var earliest time.Time
 	found := false
 
@@ -447,7 +403,7 @@ func (rt *watchRuntime) earliestTrialAt() (time.Time, bool) {
 }
 
 // checkOwner runs the timers' owner check, if a test installed one.
-func (t *watchTimerState) checkOwner() {
+func (t *loopTimers) checkOwner() {
 	if t.ownerCheck != nil {
 		t.ownerCheck()
 	}
@@ -465,7 +421,7 @@ func signalTimerChannel(ch chan<- struct{}) bool {
 	}
 }
 
-func (rt *watchRuntime) resetTrialTimer(next syncdomain.SyncTimer) {
+func (rt *engineFlow) resetTrialTimer(next syncdomain.SyncTimer) {
 	rt.timers.checkOwner()
 
 	if rt.timers.trialTimer != nil {
@@ -476,13 +432,13 @@ func (rt *watchRuntime) resetTrialTimer(next syncdomain.SyncTimer) {
 	rt.timers.trialTimer = next
 }
 
-func (rt *watchRuntime) hasTrialTimer() bool {
+func (rt *engineFlow) hasTrialTimer() bool {
 	rt.timers.checkOwner()
 
 	return rt.timers.trialTimer != nil
 }
 
-func (rt *watchRuntime) resetRetryTimer(next syncdomain.SyncTimer) {
+func (rt *engineFlow) resetRetryTimer(next syncdomain.SyncTimer) {
 	rt.timers.checkOwner()
 
 	if rt.timers.retryTimer != nil {
@@ -493,7 +449,7 @@ func (rt *watchRuntime) resetRetryTimer(next syncdomain.SyncTimer) {
 	rt.timers.retryTimer = next
 }
 
-func (rt *watchRuntime) hasRetryTimer() bool {
+func (rt *engineFlow) hasRetryTimer() bool {
 	rt.timers.checkOwner()
 
 	return rt.timers.retryTimer != nil
@@ -502,7 +458,7 @@ func (rt *watchRuntime) hasRetryTimer() bool {
 // armAdmitTimer wakes the loop at `at`, when the earliest parked outbox
 // entry becomes due; the zero time stops the timer. A timer already armed
 // for that instant is kept.
-func (rt *watchRuntime) armAdmitTimer(at time.Time) {
+func (rt *engineFlow) armAdmitTimer(at time.Time) {
 	rt.timers.checkOwner()
 
 	if rt.timers.admitTimer != nil && rt.timers.admitTimerAt.Equal(at) {
@@ -522,11 +478,11 @@ func (rt *watchRuntime) armAdmitTimer(at time.Time) {
 	})
 }
 
-func (rt *watchRuntime) stopAdmitTimer() {
+func (rt *engineFlow) stopAdmitTimer() {
 	rt.armAdmitTimer(time.Time{})
 }
 
-func (rt *watchRuntime) hasAdmitTimer() bool {
+func (rt *engineFlow) hasAdmitTimer() bool {
 	rt.timers.checkOwner()
 
 	return rt.timers.admitTimer != nil
@@ -534,11 +490,11 @@ func (rt *watchRuntime) hasAdmitTimer() bool {
 
 // admitTimerChan is the loop's wake-up for a parked outbox entry that has
 // become due; the step that follows re-evaluates dispatch.
-func (rt *watchRuntime) admitTimerChan() <-chan struct{} {
+func (rt *engineFlow) admitTimerChan() <-chan struct{} {
 	return rt.timers.admitCh
 }
 
-func (rt *watchRuntime) resetRefreshTimer(next syncdomain.SyncTimer) {
+func (rt *engineFlow) resetRefreshTimer(next syncdomain.SyncTimer) {
 	rt.timers.checkOwner()
 
 	if rt.resources.refreshTimer != nil {
@@ -549,9 +505,11 @@ func (rt *watchRuntime) resetRefreshTimer(next syncdomain.SyncTimer) {
 	rt.resources.refreshTimer = next
 }
 
-// markReplanNeeded satisfies runtimeSignals: committed truth changed under the
-// current plan, so the debounce buffer should schedule a replan.
-func (rt *watchRuntime) markReplanNeeded() {
+// markReplanNeeded says that committed truth changed under the current plan,
+// so the debounce buffer should schedule a replan. A one-shot sync, and a
+// watch until it has started, has no buffer: whatNext reads what its plan came
+// to instead.
+func (rt *engineFlow) markReplanNeeded() {
 	if rt.resources.dirtyBuf == nil {
 		return
 	}
@@ -559,15 +517,14 @@ func (rt *watchRuntime) markReplanNeeded() {
 	rt.resources.dirtyBuf.MarkDirty()
 }
 
-// hasActiveRefresh satisfies watchInspector.
-func (rt *watchRuntime) hasActiveRefresh() bool {
+func (rt *engineFlow) hasActiveRefresh() bool {
 	return rt.resources.refreshActive
 }
 
 // noteInstalledPlan starts the counts of a newly installed plan and records
 // what its look did not settle. A plan the run asked for itself extends the
 // streak; any other starts a new one.
-func (rt *watchRuntime) noteInstalledPlan(gaps lookGaps) {
+func (rt *engineFlow) noteInstalledPlan(gaps lookGaps) {
 	look := &rt.loop.look
 	if look.queued {
 		look.streak++
@@ -585,7 +542,7 @@ func (rt *watchRuntime) noteInstalledPlan(gaps lookGaps) {
 }
 
 // passState is what the installed plan came to so far.
-func (rt *watchRuntime) passState() passState {
+func (rt *engineFlow) passState() passState {
 	return passState{
 		gaps: rt.loop.look.gaps, running: !rt.canPrepareNow(),
 		succeeded: rt.results.succeeded, superseded: rt.results.superseded, left: rt.leftSteps(),
@@ -597,7 +554,7 @@ func (rt *watchRuntime) passState() passState {
 // look left something open. While the plan's steps run, and when they cannot
 // have been what the look lacked, the timer asks for the next look; long
 // transfers do not keep an unanswered item waiting.
-func (rt *watchRuntime) lookAgain() {
+func (rt *engineFlow) lookAgain() {
 	look := &rt.loop.look
 	buf := rt.resources.dirtyBuf
 	if !look.gaps.any() || buf == nil || rt.isDraining() {
@@ -623,7 +580,7 @@ func (rt *watchRuntime) lookAgain() {
 	}
 }
 
-func (rt *watchRuntime) stopLookTimer() {
+func (rt *engineFlow) stopLookTimer() {
 	rt.timers.checkOwner()
 	if rt.timers.lookTimer != nil {
 		rt.timers.lookTimer.Stop()

@@ -538,7 +538,7 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 
 // dispatchTestCreate queues the create of the new file doc.txt as action id
 // and lets rt's loop dispatch it to a worker.
-func dispatchTestCreate(t *testing.T, rt *watchRuntime, id int64) *syncdomain.TrackedAction {
+func dispatchTestCreate(t *testing.T, rt *engineFlow, id int64) *syncdomain.TrackedAction {
 	t.Helper()
 
 	const path = "doc.txt"
@@ -549,13 +549,13 @@ func dispatchTestCreate(t *testing.T, rt *watchRuntime, id int64) *syncdomain.Tr
 
 // dispatchTestAction queues action as action id and lets rt's loop dispatch
 // it to a worker, which leaves it running.
-func dispatchTestAction(t *testing.T, rt *watchRuntime, id int64, action *syncdomain.Action) *syncdomain.TrackedAction {
+func dispatchTestAction(t *testing.T, rt *engineFlow, id int64, action *syncdomain.Action) *syncdomain.TrackedAction {
 	t.Helper()
 
 	queued := rt.sched.Track(action, id)
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
-	_, err := rt.runNonDrainingWatchStep(t.Context(), &watchPipeline{}, nil)
+	_, err := rt.runLiveStep(t.Context(), &runPipeline{}, nil)
 	require.NoError(t, err)
 	select {
 	case dispatched := <-rt.dispatchCh:
@@ -569,12 +569,12 @@ func dispatchTestAction(t *testing.T, rt *watchRuntime, id int64, action *syncdo
 
 // failTestCreate completes the dispatched create as one whose answer was
 // lost, a second after clock's now, and returns when it ended.
-func failTestCreate(t *testing.T, rt *watchRuntime, bl syncdomain.SyncedState, clock *syncfixture.ManualClock, create *syncdomain.TrackedAction) time.Time {
+func failTestCreate(t *testing.T, rt *engineFlow, bl syncdomain.SyncedState, clock *syncfixture.ManualClock, create *syncdomain.TrackedAction) time.Time {
 	t.Helper()
 
 	clock.Advance(time.Second)
 	endedAt := clock.Now()
-	require.NoError(t, rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+	require.NoError(t, rt.handleActionCompletion(t.Context(), &runPipeline{bl: bl}, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		Item: syncfixture.ItemAt(create.Action.Path),
 		Path: create.Action.Path, DriveID: rt.cfg.driveID, ActionType: syncdomain.ActionUpload, ActionID: create.ID,
 		Err: scenarioCreateAnswerLost(filepath.Base(create.Action.Path)), ErrMsg: "create answer lost",
@@ -583,12 +583,12 @@ func failTestCreate(t *testing.T, rt *watchRuntime, bl syncdomain.SyncedState, c
 	return endedAt
 }
 
-// pollWatchTest is a watch runtime past one synced pass, with keep.txt on
+// pollWatchTest is a run past one synced pass, with keep.txt on
 // both sides and a fresh intent at doc.txt whose file the user removed.
 type pollWatchTest struct {
 	remote *moveScenarioRemote
 	eng    *testEngine
-	rt     *watchRuntime
+	rt     *engineFlow
 	bl     syncdomain.SyncedState
 	clock  *syncfixture.ManualClock
 	root   string
@@ -612,7 +612,7 @@ func newPollWatchTestWith(t *testing.T, placeholder string) *pollWatchTest {
 	installManualClockForTestEngine(eng, clock)
 	runScenarioPass(t, eng)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
@@ -666,11 +666,11 @@ func (w *pollWatchTest) intentKept(t *testing.T) bool {
 // judgeCreates has a watch judge the creates it is not sure of,
 // which it does with the replan after a poll: the poll alone, which the
 // plan has judge them, says only what it saw.
-func judgeCreates(t *testing.T, rt *watchRuntime, bl syncdomain.SyncedState) {
+func judgeCreates(t *testing.T, rt *engineFlow, bl syncdomain.SyncedState) {
 	t.Helper()
 
 	rt.queuePendingReplan()
-	_, err := rt.runPendingWatchReplan(t.Context(), &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+	_, err := rt.runPendingWatchReplan(t.Context(), &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 }
 
@@ -824,12 +824,12 @@ func TestWatch_AnEmptyFileAnotherDeviceMakesAfterALostCreateIsKept(t *testing.T)
 	requireScenarioQuietPlan(t, w.eng)
 }
 
-// mountRootWatchTest is a mount-root engine's watch runtime past one synced
+// mountRootWatchTest is a mount-root engine's run past one synced
 // pass of an empty folder, with a fresh intent at doc.txt whose file the
 // user removed.
 type mountRootWatchTest struct {
 	eng   *testEngine
-	rt    *watchRuntime
+	rt    *engineFlow
 	bl    syncdomain.SyncedState
 	clock *syncfixture.ManualClock
 }
@@ -864,7 +864,7 @@ func newMountRootWatchTest(t *testing.T, withEvents bool) *mountRootWatchTest {
 	runScenarioPass(t, eng)
 	require.Positive(t, polls.Load(), "the pass read the folder")
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)

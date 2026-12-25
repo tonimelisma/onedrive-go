@@ -14,7 +14,7 @@ import (
 )
 
 // runCurrentPlan observes both sides and plans on what they hold.
-func (rt *watchRuntime) runCurrentPlan(
+func (rt *engineFlow) runCurrentPlan(
 	ctx context.Context,
 	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
@@ -34,7 +34,7 @@ func (rt *watchRuntime) runCurrentPlan(
 	return rt.buildRuntimePlan(ctx, mode, opts, observation)
 }
 
-func (rt *watchRuntime) runDryRunCurrentPlan(
+func (rt *engineFlow) runDryRunCurrentPlan(
 	ctx context.Context,
 	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
@@ -53,7 +53,7 @@ func (rt *watchRuntime) runDryRunCurrentPlan(
 // runSteadyStateCurrentPlan plans on the local truth the replan just
 // refreshed and the remote truth the observers committed before it: this pass
 // observed the local tree only.
-func (rt *watchRuntime) runSteadyStateCurrentPlan(
+func (rt *engineFlow) runSteadyStateCurrentPlan(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
 ) (*runtimePlan, error) {

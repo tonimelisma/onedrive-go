@@ -80,7 +80,8 @@ func testThrottleScope() syncdomain.ScopeKey {
 
 type testEngine struct {
 	*Engine
-	runtime *watchRuntime
+	// runtime is the run a test drives by hand, nil when the engine runs itself.
+	runtime *engineFlow
 	flow    *engineFlow
 	// crash receives the engine's executor and store crash points; nil on
 	// an engine the test harness did not build.
@@ -280,16 +281,16 @@ func newDownloadDeltaMock(driveID driveid.ID, item *graph.Item, token string, co
 	}
 }
 
-// setupWatchEngine gives eng a watch runtime, and returns the channel its
+// setupWatchEngine gives eng a new run whose loop the test drives, and returns the channel its
 // actions are dispatched on.
 func setupWatchEngine(t *testing.T, eng *testEngine) <-chan *syncdomain.TrackedAction {
 	t.Helper()
 
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 	rt.dispatchCh = make(chan *syncdomain.TrackedAction, 1024)
 	rt.sched.ResetWindows()
 	eng.runtime = rt
-	eng.flow = rt.engineFlow
+	eng.flow = rt
 
 	return rt.dispatchCh
 }
@@ -347,37 +348,12 @@ func setTestBlockScope(t *testing.T, eng *testEngine, block *syncdomain.BlockSco
 	}
 }
 
-func lookupTestWatchRuntime(eng *testEngine) (*watchRuntime, bool) {
-	return eng.runtime, eng.runtime != nil
-}
-
-func lookupTestEngineFlow(eng *testEngine) (*engineFlow, bool) {
-	if eng.runtime != nil {
-		return eng.runtime.engineFlow, true
-	}
-	if eng.flow != nil {
-		return eng.flow, true
-	}
-
-	return nil, false
-}
-
-func testWatchRuntime(t *testing.T, eng *testEngine) *watchRuntime {
-	t.Helper()
-
-	rt, ok := lookupTestWatchRuntime(eng)
-	require.True(t, ok, "watch runtime must be initialized for this test")
-
-	return rt
-}
-
 func testEngineFlow(t *testing.T, eng *testEngine) *engineFlow {
 	t.Helper()
 
-	flow, ok := lookupTestEngineFlow(eng)
-	require.True(t, ok, "engine flow must be initialized for this test")
+	require.NotNil(t, eng.flow, "engine flow must be initialized for this test")
 
-	return flow
+	return eng.flow
 }
 
 func attachDebugEventRecorder(eng *testEngine) *syncfixture.DebugEventRecorder {
@@ -426,17 +402,14 @@ func installManualClockForTestEngine(eng *testEngine, clock *syncfixture.ManualC
 		}
 	}
 
-	if rt, ok := lookupTestWatchRuntime(eng); ok {
-		rt.deps = newRuntimeDeps(eng.Engine, &eng.hooks)
-	}
-	if flow, ok := lookupTestEngineFlow(eng); ok {
-		flow.deps = newRuntimeDeps(eng.Engine, &eng.hooks)
+	if eng.flow != nil {
+		eng.flow.deps = newRuntimeDeps(eng.Engine, &eng.hooks)
 	}
 }
 
 func runFullRemoteRefreshAsyncForTest(t *testing.T, eng *testEngine, ctx context.Context, bl syncdomain.SyncedState) {
 	t.Helper()
-	testWatchRuntime(t, eng).runFullRemoteRefreshAsync(ctx, bl)
+	testEngineFlow(t, eng).runFullRemoteRefreshAsync(ctx, bl)
 }
 
 func isTestBlockScopeed(eng *testEngine, key syncdomain.ScopeKey) bool {
@@ -576,24 +549,19 @@ func newTestEngineInputs(t *testing.T, mock *syncfixture.EngineMockClient, tmpDi
 	return inputs
 }
 
-// refreshTestFlowInputs gives the test engine's flow and watch runtime the
+// refreshTestFlowInputs gives the test engine's flow the
 // engine's configuration, capabilities and hooks as they are now, for a test
 // that changed them on the engine after the flow was built: a run takes its
 // copy when it starts, so a live flow would not see the change.
 func refreshTestFlowInputs(eng *testEngine) {
-	in := eng.flowInputs()
+	if eng.flow == nil {
+		return
+	}
 	// A flow holds its collaborators by name, each built from the engine's
 	// configuration, so a test that changed the engine rebuilds them too.
-	refresh := func(flow *engineFlow) {
-		flow.cfg, flow.deps, flow.hooks = in.cfg, in.deps, in.hooks
-		flow.roots, flow.remote, flow.local, flow.shortcuts = in.roots, in.remote, in.local, in.shortcuts
-	}
-	if rt, ok := lookupTestWatchRuntime(eng); ok {
-		refresh(rt.engineFlow)
-	}
-	if flow, ok := lookupTestEngineFlow(eng); ok {
-		refresh(flow)
-	}
+	flow, in := eng.flow, eng.flowInputs()
+	flow.cfg, flow.deps, flow.hooks = in.cfg, in.deps, in.hooks
+	flow.roots, flow.remote, flow.local, flow.shortcuts = in.roots, in.remote, in.local, in.shortcuts
 }
 
 // withTestShortcutNamespace gives a test engine the test shortcut namespace,

@@ -55,11 +55,11 @@ func (e *Engine) RunOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 // runOnce is the one-shot sync RunOnce runs under its bound context.
 func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts RunOptions) (*Report, error) {
 	start := e.nowFunc()
-	rt := newWatchRuntime(e)
+	rt := newEngineFlow(e.flowInputs())
 
 	rt.logPassStarting(1, mode, opts)
 
-	bl, err := e.runStartup(ctx, rt.engineFlow)
+	bl, err := e.runStartup(ctx, rt)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +86,7 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 // syncOnce makes passes until nothing is left that another one can finish,
 // waiting out a pause OneDrive asked for that ends soon: a one-shot sync has
 // no later in which the loop could release what the pause holds.
-func (rt *watchRuntime) syncOnce(
+func (rt *engineFlow) syncOnce(
 	ctx context.Context, bl syncdomain.SyncedState, mode syncdomain.SyncMode, opts RunOptions, done *passes,
 ) error {
 	ctx, end := rt.begin(ctx)
@@ -115,7 +115,7 @@ func (rt *watchRuntime) syncOnce(
 // keep the tree on every drain.
 func (e *Engine) endOneShotRun(
 	ctx context.Context,
-	rt *watchRuntime,
+	rt *engineFlow,
 	opts RunOptions,
 	done *passes,
 ) error {
@@ -180,7 +180,7 @@ const oneShotScopeWaitLimit = 10 * time.Minute
 // A 429 or a 503 with Retry-After pauses the drive and, by design, ends the
 // pass with the remaining work taken back; a pause of seconds is no reason to
 // leave that work to the next sync (R-2.1.7).
-func (rt *watchRuntime) waitOutPause(ctx context.Context, ends time.Time) bool {
+func (rt *engineFlow) waitOutPause(ctx context.Context, ends time.Time) bool {
 	wait := ends.Sub(rt.deps.now())
 	switch {
 	case wait > oneShotScopeWaitLimit:
@@ -201,7 +201,7 @@ func (rt *watchRuntime) waitOutPause(ctx context.Context, ends time.Time) bool {
 
 // waitFor blocks for d or until ctx ends, through the run's wait seam so
 // tests advance their clock instead of sleeping, else on the run's clock.
-func (rt *watchRuntime) waitFor(ctx context.Context, d time.Duration) error {
+func (rt *engineFlow) waitFor(ctx context.Context, d time.Duration) error {
 	if rt.hooks.wait != nil {
 		return rt.hooks.wait(ctx, d)
 	}
@@ -214,7 +214,7 @@ func (rt *watchRuntime) waitFor(ctx context.Context, d time.Duration) error {
 
 func (e *Engine) runOnceDryRun(
 	ctx context.Context,
-	rt *watchRuntime,
+	rt *engineFlow,
 	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 	opts RunOptions,

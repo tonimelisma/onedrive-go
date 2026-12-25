@@ -20,7 +20,7 @@ func TestHandleObserverExit_LastObserverOutsideShutdownReturnsError(t *testing.T
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 	rt.resources.activeObservers = 1
 
 	err := rt.handleObserverExit(false)
@@ -34,7 +34,7 @@ func TestHandleObserverExit_RemainingObserverKeepsWatchAlive(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 	rt.resources.activeObservers = 2
 
 	require.NoError(t, rt.handleObserverExit(false))
@@ -50,7 +50,7 @@ func TestHandleObserverExit_LastObserverDuringShutdownIsNotAnError(t *testing.T)
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 	rt.resources.activeObservers = 1
 
 	require.NoError(t, rt.handleObserverExit(true))
@@ -67,7 +67,7 @@ func TestHandleObserverExit_DrainingOutsideShutdownViolatesInvariant(t *testing.
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 	rt.resources.activeObservers = 1
 	require.True(t, rt.enterDraining())
 

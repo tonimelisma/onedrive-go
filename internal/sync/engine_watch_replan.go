@@ -20,9 +20,9 @@ import (
 //   - local observation failure is recoverable and reports applied=false
 //   - once the engine depends on authoritative local snapshot or runtime state,
 //     failures are fatal to watch
-func (rt *watchRuntime) runSteadyStateReplan(
+func (rt *engineFlow) runSteadyStateReplan(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 ) (bool, error) {
 	if p.bl == nil {
 		return false, errors.New("sync: steady-state replan requires loaded synced state")
@@ -83,7 +83,7 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	return true, nil
 }
 
-func (rt *watchRuntime) finishSteadyStateReplanStep(
+func (rt *engineFlow) finishSteadyStateReplanStep(
 	ctx context.Context,
 	step string,
 	err error,
@@ -99,7 +99,7 @@ func (rt *watchRuntime) finishSteadyStateReplanStep(
 	return fmt.Errorf("sync: watch replan %s: %w", step, err)
 }
 
-func (rt *watchRuntime) handleSteadyStateLocalRefreshError(
+func (rt *engineFlow) handleSteadyStateLocalRefreshError(
 	ctx context.Context,
 	err error,
 ) (bool, error) {

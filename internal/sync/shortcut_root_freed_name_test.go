@@ -218,12 +218,12 @@ func TestEngine_ASharedFolderTakesTheNameOfTheUsersOwnFolder(t *testing.T) {
 // Validates: R-2.4.23
 //
 //stress:repeat
-func TestWatchRuntime_ASharedFolderTakesTheNameOnceTheUsersFolderLeft(t *testing.T) {
+func TestLoop_ASharedFolderTakesTheNameOnceTheUsersFolderLeft(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot, published := sharedFolderWaitingForTheUsersOwn(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "docs"), filepath.Join(syncRoot, "docs-old")))
 	*published = syncshortcut.ShortcutChildWorkSnapshot{}
 

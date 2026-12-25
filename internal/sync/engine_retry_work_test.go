@@ -17,7 +17,7 @@ import (
 
 // installRetryCacheFromStore installs the run's retry cache from the store,
 // as a plan install does, so the invariant compares the two from here on.
-func installRetryCacheFromStore(t *testing.T, eng *testEngine, rt *watchRuntime) {
+func installRetryCacheFromStore(t *testing.T, eng *testEngine, rt *engineFlow) {
 	t.Helper()
 
 	rt.retryWork.install(listRetryWorkForTest(t, eng.store, t.Context()))
@@ -25,7 +25,7 @@ func installRetryCacheFromStore(t *testing.T, eng *testEngine, rt *watchRuntime)
 
 // assertRetryCacheEqualsStore requires the run's retry cache to hold exactly
 // the store's rows.
-func assertRetryCacheEqualsStore(t *testing.T, eng *testEngine, rt *watchRuntime) {
+func assertRetryCacheEqualsStore(t *testing.T, eng *testEngine, rt *engineFlow) {
 	t.Helper()
 
 	require.NoError(t, rt.retryWork.matchesStore(listRetryWorkForTest(t, eng.store, t.Context())))

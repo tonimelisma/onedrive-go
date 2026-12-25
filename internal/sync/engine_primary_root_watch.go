@@ -10,7 +10,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-func (rt *watchRuntime) startPrimaryRootWatch(
+func (rt *engineFlow) startPrimaryRootWatch(
 	ctx context.Context,
 	bl syncdomain.SyncedState,
 	batches chan<- syncobserve.RemoteObservationBatch,
@@ -88,7 +88,7 @@ func (rt *watchRuntime) startPrimaryRootWatch(
 	})
 }
 
-func (rt *watchRuntime) warnMountRootWebsocketFallback() {
+func (rt *engineFlow) warnMountRootWebsocketFallback() {
 	if !rt.cfg.enableWebsocket {
 		return
 	}

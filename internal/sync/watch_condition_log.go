@@ -16,7 +16,7 @@ import (
 // summary line is written only when what it says changed, never once per 10 s
 // tick. A failing read of the conditions is logged like a failing housekeeping
 // step instead: a warning per failure streak, repeats at Debug.
-func (rt *watchRuntime) logWatchSummary(ctx context.Context) {
+func (rt *engineFlow) logWatchSummary(ctx context.Context) {
 	conditions, err := rt.deps.store.ReadDriveConditions(ctx)
 	if err != nil {
 		// The next tick reads again. A failure warns once per failure streak
@@ -229,7 +229,7 @@ func formatWatchConditionBreakdown(summary watchConditionSummary) string {
 	return strings.Join(parts, ", ")
 }
 
-func (rt *watchRuntime) logRemoteBlockedChanges(groups []watchRemoteBlockedGroup) {
+func (rt *engineFlow) logRemoteBlockedChanges(groups []watchRemoteBlockedGroup) {
 	current := make(map[syncdomain.ScopeKey]string, len(groups))
 
 	for i := range groups {

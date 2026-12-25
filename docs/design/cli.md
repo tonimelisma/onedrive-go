@@ -701,7 +701,7 @@ unsynced as the run's last pass ended: a failed action, work queued to retry
 or left for the next sync (the follow-up work of the plan the run ends on
 included), or an observation issue that keeps a file unsynced
 (`Report.UnsyncedIssues`, read by the engine from the snapshot `status`
-reads, sync-engine.md One-Shot Sync). Each file counts once, and a file an
+reads, sync-engine.md, A One-Shot Sync Reports What It Left). Each file counts once, and a file an
 earlier pass failed and a later pass of the same run finished is not left
 (`TestRunOnce_AFailureALaterPassFinishesIsNotLeft`,
 `TestRunOnce_AFailureTheNextPassNoLongerNeedsIsNotLeft`). Retry work is not

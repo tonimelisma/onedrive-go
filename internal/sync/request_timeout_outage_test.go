@@ -382,7 +382,7 @@ func TestRunOnce_AnOutageOfTimeoutsIsOneConditionNotOnePerFile(t *testing.T) {
 	assert.Equal(t, syncdomain.SKService(), groups[0].ScopeKey)
 
 	setupWatchEngine(t, eng)
-	testWatchRuntime(t, eng).logWatchSummary(t.Context())
+	testEngineFlow(t, eng).logWatchSummary(t.Context())
 	assert.Equal(t, 1, strings.Count(logs.String(), "waiting for OneDrive to become available"),
 		"the watch condition log names the outage in one line")
 }
@@ -397,7 +397,7 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService(), NextTrialAt: eng.nowFunc()})
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
@@ -586,7 +586,7 @@ func TestWorkerPool_ACommitThatOutlastsItsBoundIsAStoreFailure(t *testing.T) {
 	assert.Equal(t, failedCommit, classifyResult(&whileStopping), "a store's own bound is no echo of the stop")
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	for i := range syncsched.ServiceWindowThreshold {
 		completion := wedged

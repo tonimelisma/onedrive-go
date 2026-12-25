@@ -35,7 +35,7 @@ func isFatalObserverError(err error) bool {
 	return errors.As(err, &fatal)
 }
 
-func (rt *watchRuntime) applyRemoteObservationBatch(
+func (rt *engineFlow) applyRemoteObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 ) error {
@@ -119,7 +119,7 @@ func batchObservationDebugNote(source syncobserve.RemoteObservationBatchSource) 
 	}
 }
 
-func (rt *watchRuntime) handleRemoteObservationBatch(
+func (rt *engineFlow) handleRemoteObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 ) error {
@@ -179,7 +179,7 @@ func (rt *watchRuntime) handleRemoteObservationBatch(
 	return nil
 }
 
-func (rt *watchRuntime) handleRemoteObservationBatchApplyFailure(
+func (rt *engineFlow) handleRemoteObservationBatchApplyFailure(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 	err error,
@@ -213,7 +213,7 @@ func (rt *watchRuntime) handleRemoteObservationBatchApplyFailure(
 	}
 }
 
-func (rt *watchRuntime) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObservationBatch) {
+func (rt *engineFlow) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObservationBatch) {
 	if rt.resources.dirtyBuf == nil {
 		return
 	}
@@ -228,7 +228,7 @@ func (rt *watchRuntime) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObserv
 // logRemoteBatchApplied records a saved batch and whether it asks for a new
 // plan. A batch without items or a full check, which an idle listed shared
 // folder sends on every poll, leaves no record.
-func (rt *watchRuntime) logRemoteBatchApplied(batch *syncobserve.RemoteObservationBatch, replans bool) {
+func (rt *engineFlow) logRemoteBatchApplied(batch *syncobserve.RemoteObservationBatch, replans bool) {
 	if len(batch.Observed)+len(batch.Changes) == 0 && !batch.MarkFullRemoteRefresh && !batch.HasObservationFindings() {
 		return
 	}
@@ -251,7 +251,7 @@ func (rt *watchRuntime) logRemoteBatchApplied(batch *syncobserve.RemoteObservati
 	}
 }
 
-func (rt *watchRuntime) remoteBatchNeedsReplan(batch *syncobserve.RemoteObservationBatch) bool {
+func (rt *engineFlow) remoteBatchNeedsReplan(batch *syncobserve.RemoteObservationBatch) bool {
 	if len(batch.Changes) == 0 {
 		return false
 	}

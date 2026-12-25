@@ -192,12 +192,12 @@ func TestRunStartupStage_OneShotAndWatchShareStartupNormalization(t *testing.T) 
 		NextTrialAt:   watchEng.nowFunc().Add(time.Minute),
 	}))
 
-	oneShotSyncedState, err := oneShotEng.runStartup(ctx, newWatchRuntime(oneShotEng.Engine).engineFlow)
+	oneShotSyncedState, err := oneShotEng.runStartup(ctx, newEngineFlow(oneShotEng.flowInputs()))
 	require.NoError(t, err)
 	require.NotNil(t, oneShotSyncedState)
 
 	setupWatchEngine(t, watchEng)
-	watchSyncedState, err := watchEng.runStartup(ctx, testWatchRuntime(t, watchEng).engineFlow)
+	watchSyncedState, err := watchEng.runStartup(ctx, testEngineFlow(t, watchEng))
 	require.NoError(t, err)
 	require.NotNil(t, watchSyncedState)
 
@@ -247,7 +247,7 @@ func TestRunLiveCurrentPlan_FailsClosedWhenRemoteObservationReconcileFails(t *te
 
 	fullReconcile, err := observationOf(eng.Engine).shouldRunFullRemoteRefresh(ctx, false)
 	require.NoError(t, err)
-	_, err = newWatchRuntime(eng.Engine).runCurrentPlan(ctx, bl, syncdomain.SyncDownloadOnly, RunOptions{
+	_, err = newEngineFlow(eng.flowInputs()).runCurrentPlan(ctx, bl, syncdomain.SyncDownloadOnly, RunOptions{
 		FullReconcile: fullReconcile,
 	})
 	require.Error(t, err)
@@ -277,9 +277,9 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 
 	eng, _ := newTestEngine(t, mock)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
-	bl, err := eng.runStartup(ctx, rt.engineFlow)
+	bl, err := eng.runStartup(ctx, rt)
 	require.NoError(t, err)
 	var closeStore sync.Once
 	attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
@@ -292,7 +292,7 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 	})
 
 	err = synctest.RunWithin(t, ctx, "bootstrap to fail on the closed store", func(runCtx context.Context) error {
-		return rt.bootstrapSync(runCtx, &watchPipeline{
+		return rt.bootstrapSync(runCtx, &runPipeline{
 			bl:          bl,
 			completions: make(chan syncdomain.ActionCompletion),
 		})
@@ -308,7 +308,7 @@ func TestBootstrapSync_RequiresStartupSyncedState(t *testing.T) {
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 
-	err := testWatchRuntime(t, eng).bootstrapSync(t.Context(), &watchPipeline{
+	err := testEngineFlow(t, eng).bootstrapSync(t.Context(), &runPipeline{
 		completions: make(chan syncdomain.ActionCompletion),
 	})
 	require.Error(t, err)
@@ -338,7 +338,7 @@ func TestRunSteadyStateReplan_PrunesStaleDurableRuntimeStateLikeBootstrapCurrent
 	setupWatchEngine(t, bootstrapEng)
 	bootstrapSyncedState, err := bootstrapEng.store.Load(ctx)
 	require.NoError(t, err)
-	bootstrapRuntime, err := testWatchRuntime(t, bootstrapEng).runCurrentPlan(ctx, bootstrapSyncedState, syncdomain.SyncBidirectional, RunOptions{})
+	bootstrapRuntime, err := testEngineFlow(t, bootstrapEng).runCurrentPlan(ctx, bootstrapSyncedState, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, bootstrapRuntime.RetryRows)
 	assert.Empty(t, bootstrapRuntime.BlockScopes)
@@ -346,8 +346,8 @@ func TestRunSteadyStateReplan_PrunesStaleDurableRuntimeStateLikeBootstrapCurrent
 	setupWatchEngine(t, dirtyEng)
 	dirtySyncedState, err := dirtyEng.store.Load(ctx)
 	require.NoError(t, err)
-	rt := testWatchRuntime(t, dirtyEng)
-	applied, err := rt.runSteadyStateReplan(ctx, &watchPipeline{
+	rt := testEngineFlow(t, dirtyEng)
+	applied, err := rt.runSteadyStateReplan(ctx, &runPipeline{
 		bl:   dirtySyncedState,
 		mode: syncdomain.SyncBidirectional,
 	})
@@ -382,7 +382,7 @@ func TestBuildRuntimePlan_PrunesAndLoadsDurableRuntimeState(t *testing.T) {
 	seedStaleRetryAndBlockScopeForCurrentPlanTest(t, ctx, eng)
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	observed, err := rt.loadCommittedCurrentObservation(ctx, nil)
 	require.NoError(t, err)
 
@@ -413,7 +413,7 @@ func TestBuildPlan_ADryRunLeavesDurableRuntimeStateUntouched(t *testing.T) {
 	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
-	runner := newWatchRuntime(eng.Engine)
+	runner := newEngineFlow(eng.flowInputs())
 	observed, err := runner.loadDryRunCurrentObservation(ctx, bl, false)
 	require.NoError(t, err)
 

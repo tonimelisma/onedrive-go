@@ -156,7 +156,7 @@ func (flow *engineFlow) extendScopeTrial(
 		return fmt.Errorf("extend trial interval for %s: %w", scopeKey.String(), err)
 	}
 
-	flow.signals.armTrialTimer()
+	flow.armTrialTimer()
 
 	return nil
 }
@@ -180,7 +180,7 @@ func (flow *engineFlow) rearmScopeTrial(ctx context.Context, scopeKey syncdomain
 		slog.Duration("interval", block.TrialInterval),
 	)
 
-	flow.signals.armTrialTimer()
+	flow.armTrialTimer()
 
 	return nil
 }
@@ -282,7 +282,7 @@ func (flow *engineFlow) applyBlockActivation(ctx context.Context, activation *bl
 
 	flow.logBlockScopeActivated(key, activation.update.ConditionType, activation.interval, activation.wasActive)
 
-	flow.signals.armTrialTimer()
+	flow.armTrialTimer()
 
 	return nil
 }
@@ -395,9 +395,9 @@ func (flow *engineFlow) discardScope(ctx context.Context, key syncdomain.ScopeKe
 		slog.String("scope_key", key.String()),
 		slog.Int("released", len(deleted)),
 	)
-	flow.signals.armTrialTimer()
+	flow.armTrialTimer()
 	if len(deleted) > 0 {
-		flow.signals.armRetryTimer()
+		flow.armRetryTimer()
 	}
 	flow.deps.emit(syncdomain.EngineDebugEvent{
 		Type:     engineDebugEventScopeDiscarded,
@@ -472,7 +472,7 @@ func (flow *engineFlow) holdActionUnderScope(
 		return err
 	}
 	flow.sched.Hold(current, syncsched.HeldScope, scopeKey, time.Time{})
-	flow.signals.armHeldTimers()
+	flow.armHeldTimers()
 	return nil
 }
 

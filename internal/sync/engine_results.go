@@ -30,7 +30,7 @@ const noConditionSummaryGroup = "transient_failure"
 // to buffered(1) channel), the next owning loop iteration processes it. A
 // draining runtime arms nothing: its drain records the retry work a stopping
 // run's failures leave and releases none of it, which the next sync does.
-func (rt *watchRuntime) armRetryTimer() {
+func (rt *engineFlow) armRetryTimer() {
 	if rt.isDraining() {
 		return
 	}
@@ -60,12 +60,12 @@ func (rt *watchRuntime) armRetryTimer() {
 	}))
 }
 
-func (rt *watchRuntime) armHeldTimers() {
+func (rt *engineFlow) armHeldTimers() {
 	rt.armRetryTimer()
 	rt.armTrialTimer()
 }
 
-func (rt *watchRuntime) stopRetryTimer() {
+func (rt *engineFlow) stopRetryTimer() {
 	rt.resetRetryTimer(nil)
 }
 
@@ -73,14 +73,14 @@ func (rt *watchRuntime) stopRetryTimer() {
 // watch-mode held-retry release loop. Centralizing the non-blocking send keeps
 // retry timer ownership explicit and avoids scattering direct channel writes
 // across the engine.
-func (rt *watchRuntime) kickRetryHeldReleaseNow() {
+func (rt *engineFlow) kickRetryHeldReleaseNow() {
 	if signalTimerChannel(rt.timers.retryTimerCh) {
 		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRetryKicked})
 	}
 }
 
 // retryTimerChan returns the persistent retry notification channel.
-func (rt *watchRuntime) retryTimerChan() <-chan struct{} {
+func (rt *engineFlow) retryTimerChan() <-chan struct{} {
 	return rt.timers.retryTimerCh
 }
 
@@ -236,7 +236,7 @@ func (flow *engineFlow) resetResultStats() {
 // are created, trials dispatched, or trial results processed (R-2.10.5). A
 // draining runtime arms nothing, as for the retry timer: the scopes its drain
 // records are trialed by the next sync.
-func (rt *watchRuntime) armTrialTimer() {
+func (rt *engineFlow) armTrialTimer() {
 	if rt.isDraining() {
 		return
 	}
@@ -272,11 +272,11 @@ func (rt *watchRuntime) armTrialTimer() {
 
 // trialTimerChan returns the persistent trial notification channel.
 // time.AfterFunc sends to this channel when a trial timer fires.
-func (rt *watchRuntime) trialTimerChan() <-chan struct{} {
+func (rt *engineFlow) trialTimerChan() <-chan struct{} {
 	return rt.timers.trialCh
 }
 
 // stopTrialTimer stops and clears the trial timer. Called on shutdown.
-func (rt *watchRuntime) stopTrialTimer() {
+func (rt *engineFlow) stopTrialTimer() {
 	rt.resetTrialTimer(nil)
 }

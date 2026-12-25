@@ -43,7 +43,7 @@ const quiescenceLogInterval = 30 * time.Second
 // Blocks until the context is canceled, returning nil on clean shutdown.
 //
 // Flow: runStartup → startWorkers → bootstrapSync → startReplans →
-// startObservers → runWatchLoop.
+// startObservers → runLoop.
 // A timer callback that panics ends the watch with an error wrapping
 // panicguard.ErrPanic (beginRun).
 func (e *Engine) RunWatch(ctx context.Context, mode syncdomain.SyncMode, opts WatchOptions) (err error) {
@@ -60,12 +60,12 @@ func (e *Engine) RunWatch(ctx context.Context, mode syncdomain.SyncMode, opts Wa
 		)
 	}()
 
-	return e.runWatch(runCtx, newWatchRuntime(e), mode, opts)
+	return e.runWatch(runCtx, newEngineFlow(e.flowInputs()), mode, opts)
 }
 
 // runWatch is the watch RunWatch runs on rt. An error that is only ctx's end
 // coming back is the stop the caller asked for.
-func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain.SyncMode, opts WatchOptions) error {
+func (e *Engine) runWatch(ctx context.Context, rt *engineFlow, mode syncdomain.SyncMode, opts WatchOptions) error {
 	e.logger.Info("watch mode starting",
 		slog.String("run_id", rt.runID),
 		slog.String("mode", mode.String()),
@@ -85,8 +85,8 @@ func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain
 
 // watch starts up, syncs once, starts the observers and runs the loop on what
 // they see.
-func (e *Engine) watch(ctx context.Context, rt *watchRuntime, mode syncdomain.SyncMode, opts WatchOptions) error {
-	bl, err := e.runStartup(ctx, rt.engineFlow)
+func (e *Engine) watch(ctx context.Context, rt *engineFlow, mode syncdomain.SyncMode, opts WatchOptions) error {
+	bl, err := e.runStartup(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ func (e *Engine) watch(ctx context.Context, rt *watchRuntime, mode syncdomain.Sy
 		return err
 	}
 
-	return rt.runWatchLoop(ctx, pipe)
+	return rt.runLoop(ctx, pipe)
 }
 
 // errWatchObserversDuringDrain reports a refusal to start watch observers
@@ -145,7 +145,7 @@ func isWatchObserverStartupStopped(ctx context.Context, err error) bool {
 // caller asked for: the run's context has ended and err is the
 // cancellation's own echo. A separate failure that landed during the stop is
 // still the watch's error: the report of a loop that ended without draining
-// says so even when the context is done (runWatchLoop). A request that timed
+// says so even when the context is done (runLoop). A request that timed
 // out while the run goes on is never a stop, and neither is a store that did
 // not answer within its bound (ErrStoreAccessTimedOut): that deadline is the
 // engine's limit on its database, as for classifyResult, so a drain whose
@@ -154,10 +154,10 @@ func isWatchShutdownError(ctx context.Context, err error) bool {
 	return syncdomain.RunEnded(ctx, err) && isCancellationEcho(err) && !errors.Is(err, syncdomain.ErrStoreAccessTimedOut)
 }
 
-// watchPipeline holds the loop's inputs that are not already runtime-owned.
+// runPipeline holds the loop's inputs that are not already runtime-owned.
 // startWorkers creates it; cleanup ends what the run started. replanReady and
 // maintenanceC are a watch's, nil in a one-shot sync.
-type watchPipeline struct {
+type runPipeline struct {
 	bl           syncdomain.SyncedState
 	replanReady  <-chan syncobserve.DirtyBatch
 	completions  <-chan syncdomain.ActionCompletion
@@ -174,7 +174,7 @@ type socketIOWakeSourceRunner interface {
 // What they leave is the running watch's.
 //
 // Must be called after startup and startWorkers and before startObservers.
-func (rt *watchRuntime) bootstrapSync(ctx context.Context, pipe *watchPipeline) error {
+func (rt *engineFlow) bootstrapSync(ctx context.Context, pipe *runPipeline) error {
 	start := rt.deps.now()
 	rt.deps.logger.Info("bootstrap sync starting", slog.String("run_id", rt.runID), slog.String("mode", pipe.mode.String()))
 	if pipe.bl == nil {
@@ -195,7 +195,7 @@ func (rt *watchRuntime) bootstrapSync(ctx context.Context, pipe *watchPipeline) 
 
 // finishBootstrap does what follows the watch's first sync, whose passes came
 // to done.
-func (rt *watchRuntime) finishBootstrap(ctx context.Context, done *passes, start time.Time) error {
+func (rt *engineFlow) finishBootstrap(ctx context.Context, done *passes, start time.Time) error {
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventBootstrapQuiesced})
 	if done.executed {
 		rt.upkeep.afterSync(ctx, false)
@@ -227,7 +227,7 @@ func (rt *watchRuntime) finishBootstrap(ctx context.Context, done *passes, start
 // Observation marks coarse dirty signals only; the snapshot refresh and the
 // plan come after the debounce. What the start's passes could not finish is
 // the first of them.
-func (rt *watchRuntime) startReplans(ctx context.Context, pipe *watchPipeline, opts WatchOptions) {
+func (rt *engineFlow) startReplans(ctx context.Context, pipe *runPipeline, opts WatchOptions) {
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferOn(rt.deps.logger, rt.deps.clock)
 	pipe.replanReady = rt.resources.dirtyBuf.FlushDebounced(ctx, resolveDebounce(opts))
 	if rt.results.superseded > 0 {
@@ -237,9 +237,9 @@ func (rt *watchRuntime) startReplans(ctx context.Context, pipe *watchPipeline, o
 }
 
 // startObservers launches remote and local observer goroutines and stores
-// their channels on the watch runtime. The watch loop owns local and remote
+// their channels on the run. The watch loop owns local and remote
 // batch application and dirty marking; observers do not commit SQLite directly.
-func (rt *watchRuntime) startObservers(
+func (rt *engineFlow) startObservers(
 	ctx context.Context, bl syncdomain.SyncedState, opts WatchOptions,
 ) error {
 	// Bootstrap uses loop termination to mean "quiesced"; the observer-backed
@@ -286,7 +286,7 @@ const watchObserverCount = 2
 // buildWatchLocalObserver builds the watch's local observer, reading what it
 // needs from the store: the hash cache and the mount boundaries. It starts
 // nothing.
-func (rt *watchRuntime) buildWatchLocalObserver(
+func (rt *engineFlow) buildWatchLocalObserver(
 	ctx context.Context,
 	bl syncdomain.SyncedState,
 	localBatches chan<- syncobserve.LocalObservation,
@@ -329,7 +329,7 @@ func (rt *watchRuntime) buildWatchLocalObserver(
 
 // startLocalObserver owns the local observer goroutine, mirroring
 // startPrimaryRootWatch so both observers are launched through one shape.
-func (rt *watchRuntime) startLocalObserver(
+func (rt *engineFlow) startLocalObserver(
 	ctx context.Context,
 	localObs *syncobserve.LocalObserver,
 	localBatches chan<- syncobserve.LocalObservation,
@@ -409,7 +409,7 @@ func (rt *observation) watchLocalWithFallback(ctx context.Context, localObs *syn
 	}
 }
 
-func (rt *watchRuntime) startSocketIOWakeSource(ctx context.Context) <-chan struct{} {
+func (rt *engineFlow) startSocketIOWakeSource(ctx context.Context) <-chan struct{} {
 	if !rt.cfg.enableWebsocket || rt.remote.socketIO == nil {
 		rt.deps.logger.Debug("instant change notifications are off; checking OneDrive on the poll interval",
 			slog.Bool("enabled", rt.cfg.enableWebsocket))

@@ -176,10 +176,10 @@ func TestEngineLog_FollowsTheWatchLifecycle(t *testing.T) {
 	require.NoError(t, <-done)
 
 	var phases []string
-	for _, record := range capture.With("watch phase changed") {
+	for _, record := range capture.With("run phase changed") {
 		phases = append(phases, record.Attrs["from"]+" "+record.Attrs["to"])
 	}
-	assert.Equal(t, []string{"starting bootstrap", "bootstrap ready", "ready running", "running draining", "draining stopped"}, phases)
+	assert.Equal(t, []string{"starting syncing", "syncing ready", "ready watching", "watching draining", "draining stopped"}, phases)
 	complete := requireOneRecord(t, capture, "bootstrap sync complete: no changes detected", "")
 	assert.NotEmpty(t, complete.Attrs["duration"])
 	requireOneRecord(t, capture, "shutdown drain ended", "")
@@ -195,7 +195,7 @@ func TestEngineLog_NamesEachActionANewPlanRetires(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	eng := newSingleOwnerEngineWith(t, func(inputs *engineInputs) { inputs.Logger = logger })
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	queued := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionDownload, Path: "old.txt", DriveID: eng.driveID, ItemID: "old-item",
 	}, 7)

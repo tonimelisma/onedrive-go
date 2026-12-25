@@ -36,7 +36,7 @@ func TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	clock := syncfixture.NewManualClock(time.Now())
 	installManualClockForTestEngine(eng, clock)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	install := func(unread bool) {
@@ -295,8 +295,8 @@ func TestSteps_ADecisionThatCannotBeMadeEndsTheRun(t *testing.T) {
 	setupWatchEngine(t, h.eng)
 	bl, err := h.eng.store.Load(t.Context())
 	require.NoError(t, err)
-	rt := testWatchRuntime(t, h.eng)
-	applied, err := rt.runSteadyStateReplan(t.Context(), &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+	rt := testEngineFlow(t, h.eng)
+	applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
 	require.ErrorIs(t, err, syncdecide.ErrPart)
 	assert.False(t, applied)
 	assert.Empty(t, rt.currentOutbox())

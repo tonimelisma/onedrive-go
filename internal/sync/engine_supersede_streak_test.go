@@ -5,14 +5,11 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -62,16 +59,8 @@ func TestSupersedeParkDelay_DoublesToACap(t *testing.T) {
 func TestApplySupersededCompletion_ParksTheSameActionAfterAStreak(t *testing.T) {
 	t.Parallel()
 
-	store := syncstoretest.NewTestStore(t)
-	signals := &recordingSignals{}
-	logger := syncfixture.TestLogger(t)
-	flow := &engineFlow{
-		observation:      observation{deps: runtimeDeps{store: store, logger: logger}},
-		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
-		signals:          signals,
-		sched:            syncsched.New(time.Now, logger, func() {}),
-	}
-	flow.retryWork.rows = map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow{}
+	eng := newSingleOwnerEngine(t)
+	flow, store := testEngineFlow(t, eng), eng.store
 	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "movesrc", Item: syncfixture.ItemAt("movedst"), Path: "movedst", ErrMsg: "remote item changed"}
 
 	for range supersedeParkThreshold - 1 {
@@ -85,8 +74,7 @@ func TestApplySupersededCompletion_ParksTheSameActionAfterAStreak(t *testing.T) 
 	rows, err = store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.Greater(t, rows[0].NextRetryAt, time.Now().UnixNano(), "the wedged action waits for its backoff")
-	assert.Positive(t, signals.retry, "watch arms the retry timer for the parked action")
+	assert.Greater(t, rows[0].NextRetryAt, eng.nowFunc().UnixNano(), "the wedged action waits for its backoff")
 }
 
 // Validates: R-2.8.11
@@ -117,13 +105,7 @@ func TestPruneSupersedeStreaks_ForgetsActionsTheNewPlanLacks(t *testing.T) {
 func TestStartRuntimeStage_AnEmptyPlanForgetsTheStreaks(t *testing.T) {
 	t.Parallel()
 
-	logger := syncfixture.TestLogger(t)
-	flow := &engineFlow{
-		observation:      observation{deps: runtimeDeps{store: syncstoretest.NewTestStore(t), logger: logger}},
-		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
-		signals:          &recordingSignals{},
-		sched:            syncsched.New(time.Now, logger, func() {}),
-	}
+	flow := testEngineFlow(t, newSingleOwnerEngine(t))
 	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Item: syncfixture.ItemAt("busy.txt"), Path: "busy.txt"}
 	flow.recordSupersede(stale)
 

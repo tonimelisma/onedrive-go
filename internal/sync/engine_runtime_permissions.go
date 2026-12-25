@@ -52,7 +52,7 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 	if err := flow.applyPermissionFailureEvidence(ctx, current, r, evidence); err != nil {
 		return true, err
 	}
-	flow.signals.armHeldTimers()
+	flow.armHeldTimers()
 	flow.recordError(decision, r)
 
 	return true, nil
@@ -105,7 +105,7 @@ func (flow *engineFlow) applyTrialPermissionReclassification(
 	if err != nil {
 		return nil, false, err
 	}
-	flow.signals.armHeldTimers()
+	flow.armHeldTimers()
 
 	return row, true, nil
 }

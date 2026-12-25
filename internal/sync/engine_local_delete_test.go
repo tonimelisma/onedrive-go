@@ -22,7 +22,7 @@ func watchDeleteRemainingRows(t *testing.T, synced syncdomain.SyncedState, rows 
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), rows))
 

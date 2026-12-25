@@ -327,7 +327,7 @@ func TestRunWatch_UploadOnly_StartsRemoteObserver(t *testing.T) {
 // Validates: R-2.14.3
 //
 //stress:repeat
-func TestWatchRuntime_HandleMaintenanceTick_EmitsItsDebugEvent(t *testing.T) {
+func TestLoop_HandleMaintenanceTick_EmitsItsDebugEvent(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -335,7 +335,7 @@ func TestWatchRuntime_HandleMaintenanceTick_EmitsItsDebugEvent(t *testing.T) {
 	ctx := t.Context()
 	newTestWatchState(t, eng)
 
-	testWatchRuntime(t, eng).handleMaintenanceTick(ctx)
+	testEngineFlow(t, eng).handleMaintenanceTick(ctx)
 
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventMaintenanceTickHandled
@@ -383,7 +383,7 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	require.NoError(t, err, "Load")
 
 	setupWatchEngine(t, eng)
-	require.NoError(t, testWatchRuntime(t, eng).commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
+	require.NoError(t, testEngineFlow(t, eng).commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "item-as",
 		Path:     "already-synced.txt",
@@ -392,8 +392,8 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 		Size:     5,
 	}}}, ""))
 
-	rt := testWatchRuntime(t, eng)
-	applied, err := rt.runSteadyStateReplan(ctx, &watchPipeline{
+	rt := testEngineFlow(t, eng)
+	applied, err := rt.runSteadyStateReplan(ctx, &runPipeline{
 		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
 	})
@@ -429,10 +429,10 @@ func TestRunWatch_BusyRuntimeQueuesPendingReplanInsteadOfOverlappingPrepare(t *t
 	require.NoError(t, err, "Load")
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.sched.Running(&syncdomain.TrackedAction{ID: 1 << 40, Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "running.txt"}})
 
-	err = rt.handleWatchReplanReady(ctx, &watchPipeline{
+	err = rt.handleWatchReplanReady(ctx, &runPipeline{
 		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
 	})
@@ -824,7 +824,7 @@ func TestEngine_Close_CleansStaleAndIsIdempotent(t *testing.T) {
 	// only; watch observers now belong to the runtime and are cleaned up by the
 	// watch coordinator, not by Engine.Close.
 	setupWatchEngine(t, testEng)
-	testWatchRuntime(t, testEng).resources.localObs = &syncobserve.LocalObserver{}
+	testEngineFlow(t, testEng).resources.localObs = &syncobserve.LocalObserver{}
 
 	// First Close should succeed.
 	require.NoError(t, eng.Close(t.Context()))

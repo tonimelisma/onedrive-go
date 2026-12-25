@@ -1355,7 +1355,7 @@ First seen: 2026-11-23
 Last seen: 2026-11-23
 Area: `internal/sync` watch runtime tests
 Suite / test: the push-to-`main` `verify-race` job on `af131d7`
-(`internal/sync.TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction`)
+(`internal/sync.TestLoop_PendingReplanRetiresDependentsReleasedByRunningAction`)
 Classification: test bug
 Status: fixed
 Recurring: no
@@ -1906,7 +1906,7 @@ Evidence:
 - Reproduced 2 failures in 48 runs under `-race -count=50`. Two later probe
   runs (50 and 60 iterations) reproduced nothing, so the window is narrow
   enough that added work in the loop hides it.
-- `beginWatchDrain` emits `ShutdownStarted` and logs
+- `beginDrain` emits `ShutdownStarted` and logs
   `graceful shutdown: sealing new work admission` together under one
   `enterDraining()` guard. Neither appears in a failing run, so the drain
   genuinely never ran rather than the event being missed.
@@ -1914,7 +1914,7 @@ Evidence:
   observers started, and before the test called `cancel()`. `RunWatch`
   therefore returned on its own with a live context; the test then waited the
   full ten seconds for a shutdown that could no longer happen.
-- `runWatchLoopStep` calls `beginWatchDrainIfCanceled` at the top of every
+- `runLoopStep` calls `beginWatchDrainIfCanceled` at the top of every
   iteration, so a loop that iterated even once after cancellation would have
   drained. It did not, and the select cannot be the blocking point because
   `<-ctx.Done()` is one of its cases.

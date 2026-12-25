@@ -190,10 +190,10 @@ func TestRunWatch_TimedOutRequestIsRetriedAndItsDependentRuns(t *testing.T) {
 	assert.Equal(t, int64(1), requests.Load())
 }
 
-// mountRootPollTest is a mount-root engine's watch runtime past one synced
+// mountRootPollTest is a mount-root engine's run past one synced
 // pass of an empty folder, whose next folder poll fails.
 type mountRootPollTest struct {
-	rt    *watchRuntime
+	rt    *engineFlow
 	bl    syncdomain.SyncedState
 	clock *syncfixture.ManualClock
 	polls atomic.Int32
@@ -225,7 +225,7 @@ func newMountRootPollTest(t *testing.T, failure error) *mountRootPollTest {
 	installManualClockForTestEngine(eng, w.clock)
 	runScenarioPass(t, eng)
 	setupWatchEngine(t, eng)
-	w.rt = testWatchRuntime(t, eng)
+	w.rt = testEngineFlow(t, eng)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	w.bl = bl
@@ -272,12 +272,12 @@ func TestWatch_MountRootPollThatTimedOutBacksOffAndPollsAgain(t *testing.T) {
 // Validates: R-6.8.29, R-6.6.21
 //
 //stress:repeat
-func TestWatchRuntime_AnObserverWhoseRequestTimedOutIsWarnedAndReturned(t *testing.T) {
+func TestLoop_AnObserverWhoseRequestTimedOutIsWarnedAndReturned(t *testing.T) {
 	t.Parallel()
 
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 	rt.resources.activeObservers = 2
 	timedOut := stalledGraphRequestError(t, clientTimeoutKind())
 

@@ -107,7 +107,7 @@ func (flow *engineFlow) approvedHeldDeletes(ctx context.Context, opts RunOptions
 
 // handleHeldDeleteConfirm answers one confirmation on the watch loop and, when
 // it was taken, asks for the replan that releases the confirmed set.
-func (rt *watchRuntime) handleHeldDeleteConfirm(ctx context.Context, request heldDeleteConfirmRequest) {
+func (rt *engineFlow) handleHeldDeleteConfirm(ctx context.Context, request heldDeleteConfirmRequest) {
 	err := rt.acceptHeldDeleteConfirmation(ctx, request.confirmation)
 	if err == nil && rt.resources.dirtyBuf != nil {
 		rt.resources.dirtyBuf.MarkDirty()

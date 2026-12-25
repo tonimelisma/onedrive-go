@@ -25,7 +25,7 @@ func TestRunWatch_HousekeepingRunsBeforeTheFirstRefreshTimerIsArmed(t *testing.T
 
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	partial := filepath.Join(syncRoot, testOwnedPartialName("left.txt"))
 	require.NoError(t, os.WriteFile(partial, []byte("left"), 0o600))
 

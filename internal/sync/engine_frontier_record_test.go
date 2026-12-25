@@ -27,7 +27,7 @@ func TestRecordFrontier_OneActionPassLeavesItsRecord(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 	rt.initializeRuntimeState(&runtimePlan{})
 	recorder := &frontierRecorder{}
@@ -52,7 +52,7 @@ func TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	rt.initializeRuntimeState(&runtimePlan{})

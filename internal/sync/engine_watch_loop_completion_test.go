@@ -23,14 +23,14 @@ func TestRunWatchLoop_SteadyStateCompletionWithoutDrainingIsAnError(t *testing.T
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 
 	// Bootstrap phase is quiescent here, so the shared loop reports done on
 	// its first step. Reached from the steady-state entry point, that is a
 	// stop without a drain.
-	setWatchPhase(rt, watchPhaseBootstrap)
+	setWatchPhase(rt, runPhaseSyncing)
 
-	err := rt.runWatchLoop(t.Context(), &watchPipeline{})
+	err := rt.runLoop(t.Context(), &runPipeline{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "without draining")
 }
@@ -38,14 +38,14 @@ func TestRunWatchLoop_SteadyStateCompletionWithoutDrainingIsAnError(t *testing.T
 // Validates: R-2.11, R-6.7.1
 //
 //stress:repeat
-func TestRunWatchUntilQuiescent_BootstrapCompletionStaysClean(t *testing.T) {
+func TestRunUntilSettled_BootstrapCompletionStaysClean(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 
-	require.NoError(t, rt.runWatchUntilQuiescent(t.Context(), &watchPipeline{}, nil))
-	assert.Equal(t, watchPhaseReady, rt.phase())
+	require.NoError(t, rt.runUntilSettled(t.Context(), &runPipeline{}, nil))
+	assert.Equal(t, runPhaseReady, rt.phase())
 }
 
 // Validates: R-2.11, R-6.7.1
@@ -66,7 +66,7 @@ func TestStartObservers_RefusalDuringDrainClassifiesAsShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 	rt.enterDraining()
 
 	err = rt.startObservers(ctx, bl, WatchOptions{})

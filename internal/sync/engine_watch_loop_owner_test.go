@@ -24,85 +24,85 @@ import (
 // Validates: R-2.10.10
 //
 //stress:repeat
-func TestWatchRuntime_BeginWatchDrain_ObserverChannelsStayRuntimeOwned(t *testing.T) {
+func TestLoop_BeginWatchDrain_ObserverChannelsStayRuntimeOwned(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.localBatches = make(chan syncobserve.LocalObservation)
 	rt.resources.remoteBatches = make(chan syncobserve.RemoteObservationBatch)
 	rt.resources.observerErrs = make(chan error)
 	rt.resources.activeObservers = 1
 
-	rt.beginWatchDrain(t.Context())
+	rt.beginDrain(t.Context())
 
 	// The phase table, not nil-ed channels, turns the intake off.
 	assert.True(t, rt.isDraining())
-	assert.False(t, watchInputOn(rt.phase(), watchInputObservations))
+	assert.False(t, runInputOn(rt.phase(), runInputObservations))
 	assert.NotNil(t, rt.resources.observerErrs, "runtime must keep draining observer exits while observers are still active")
 	assert.Equal(t, 1, rt.resources.activeObservers)
 }
 
 //stress:repeat
-func TestWatchRuntime_RunWatchLoop_BootstrapPhaseQuiescesToReady(t *testing.T) {
+func TestLoop_RunWatchLoop_BootstrapPhaseQuiescesToReady(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
-	setWatchPhase(rt, watchPhaseBootstrap)
+	rt := testEngineFlow(t, eng)
+	setWatchPhase(rt, runPhaseSyncing)
 
-	err := rt.runLoopSteps(t.Context(), &watchPipeline{}, nil, true)
+	err := rt.runLoopSteps(t.Context(), &runPipeline{}, nil, true)
 	require.NoError(t, err)
-	assert.Equal(t, watchPhaseReady, rt.phase())
+	assert.Equal(t, runPhaseReady, rt.phase())
 }
 
 // Validates: R-6.10.10
 //
 //stress:repeat
-func TestWatchRuntime_BeginObserverBackedRunningStartsFromASettledBootstrap(t *testing.T) {
+func TestLoop_BeginObserverBackedRunningStartsFromASettledBootstrap(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
-	setWatchPhase(rt, watchPhaseBootstrap)
+	rt := testEngineFlow(t, eng)
+	setWatchPhase(rt, runPhaseSyncing)
 	require.Error(t, rt.beginObserverBackedRunning(), "observers start only once bootstrap settled")
 
-	setWatchPhase(rt, watchPhaseReady)
+	setWatchPhase(rt, runPhaseReady)
 	require.NoError(t, rt.beginObserverBackedRunning())
 
-	assert.Equal(t, watchPhaseRunning, rt.phase())
+	assert.Equal(t, runPhaseWatching, rt.phase())
 }
 
 // Validates: R-6.10.10
 //
 //stress:repeat
-func TestWatchRuntime_BeginObserverBackedRunningRejectsDrainingOrDuplicateObservers(t *testing.T) {
+func TestLoop_BeginObserverBackedRunningRejectsDrainingOrDuplicateObservers(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	rt.enterDraining()
 	require.ErrorContains(t, rt.beginObserverBackedRunning(), "during drain")
 
 	eng = newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt = testWatchRuntime(t, eng)
+	rt = testEngineFlow(t, eng)
 	rt.resources.activeObservers = 1
 	require.ErrorContains(t, rt.beginObserverBackedRunning(), "observers are already active")
 }
 
 //stress:repeat
-func TestWatchRuntime_RunNonDrainingWatchStep_BootstrapDispatchUsesSharedHandler(t *testing.T) {
+func TestLoop_RunNonDrainingWatchStep_BootstrapDispatchUsesSharedHandler(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	action := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
@@ -112,9 +112,9 @@ func TestWatchRuntime_RunNonDrainingWatchStep_BootstrapDispatchUsesSharedHandler
 		ItemID:  "bootstrap-item",
 	}, 1)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{action})
-	setWatchPhase(rt, watchPhaseBootstrap)
+	setWatchPhase(rt, runPhaseSyncing)
 
-	done, err := rt.runNonDrainingWatchStep(t.Context(), &watchPipeline{}, nil)
+	done, err := rt.runLiveStep(t.Context(), &runPipeline{}, nil)
 	require.NoError(t, err)
 	assert.False(t, done)
 	assert.Equal(t, 1, rt.sched.RunningCount())
@@ -124,16 +124,16 @@ func TestWatchRuntime_RunNonDrainingWatchStep_BootstrapDispatchUsesSharedHandler
 // Validates: R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_RunNonDrainingWatchStep_ContextCancelStartsDrain(t *testing.T) {
+func TestLoop_RunNonDrainingWatchStep_ContextCancelStartsDrain(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	done, err := rt.runNonDrainingWatchStep(ctx, &watchPipeline{}, nil)
+	done, err := rt.runLiveStep(ctx, &runPipeline{}, nil)
 	require.NoError(t, err)
 	assert.False(t, done)
 	assert.True(t, rt.isDraining())
@@ -142,19 +142,19 @@ func TestWatchRuntime_RunNonDrainingWatchStep_ContextCancelStartsDrain(t *testin
 // Validates: R-2.8.3, R-6.10.10
 //
 //stress:repeat
-func TestWatchRuntime_RunNonDrainingWatchStep_CanceledClosedReplanStartsDrain(t *testing.T) {
+func TestLoop_RunNonDrainingWatchStep_CanceledClosedReplanStartsDrain(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	replanReady := make(chan syncobserve.DirtyBatch)
 	close(replanReady)
 
-	done, err := rt.runNonDrainingWatchStep(ctx, &watchPipeline{
+	done, err := rt.runLiveStep(ctx, &runPipeline{
 		replanReady: replanReady,
 	}, nil)
 
@@ -166,19 +166,19 @@ func TestWatchRuntime_RunNonDrainingWatchStep_CanceledClosedReplanStartsDrain(t 
 // Validates: R-2.8.3, R-6.10.10
 //
 //stress:repeat
-func TestWatchRuntime_RunWatchLoop_CanceledClosedReplanDrainsBeforeReturn(t *testing.T) {
+func TestLoop_RunWatchLoop_CanceledClosedReplanDrainsBeforeReturn(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	replanReady := make(chan syncobserve.DirtyBatch)
 	close(replanReady)
 
-	err := rt.runWatchLoop(ctx, &watchPipeline{
+	err := rt.runLoop(ctx, &runPipeline{
 		replanReady: replanReady,
 	})
 
@@ -189,20 +189,20 @@ func TestWatchRuntime_RunWatchLoop_CanceledClosedReplanDrainsBeforeReturn(t *tes
 // Validates: R-2.8.3, R-6.10.10
 //
 //stress:repeat
-func TestWatchRuntime_RunWatchLoop_CanceledClosedReplanDrainsFromBootstrapPhase(t *testing.T) {
+func TestLoop_RunWatchLoop_CanceledClosedReplanDrainsFromBootstrapPhase(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
-	setWatchPhase(rt, watchPhaseBootstrap)
+	rt := testEngineFlow(t, eng)
+	setWatchPhase(rt, runPhaseSyncing)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	replanReady := make(chan syncobserve.DirtyBatch)
 	close(replanReady)
 
-	err := rt.runWatchLoop(ctx, &watchPipeline{
+	err := rt.runLoop(ctx, &runPipeline{
 		replanReady: replanReady,
 	})
 
@@ -213,17 +213,17 @@ func TestWatchRuntime_RunWatchLoop_CanceledClosedReplanDrainsFromBootstrapPhase(
 // Validates: R-6.3.8
 //
 //stress:repeat
-func TestWatchRuntime_RunNonDrainingWatchStep_ClosedReplanWithoutCancelErrors(t *testing.T) {
+func TestLoop_RunNonDrainingWatchStep_ClosedReplanWithoutCancelErrors(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	replanReady := make(chan syncobserve.DirtyBatch)
 	close(replanReady)
 
-	done, err := rt.runNonDrainingWatchStep(t.Context(), &watchPipeline{
+	done, err := rt.runLiveStep(t.Context(), &runPipeline{
 		replanReady: replanReady,
 	}, nil)
 
@@ -235,20 +235,20 @@ func TestWatchRuntime_RunNonDrainingWatchStep_ClosedReplanWithoutCancelErrors(t 
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestWatchRuntime_RunNonDrainingWatchStep_ConsumesReplanReady(t *testing.T) {
+func TestLoop_RunNonDrainingWatchStep_ConsumesReplanReady(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	replanReady := make(chan syncobserve.DirtyBatch, 1)
 	replanReady <- syncobserve.DirtyBatch{}
 
 	var done bool
-	err := synctest.RunWithin(t, t.Context(), "runNonDrainingWatchStep to consume replanReady while idle", func(ctx context.Context) error {
+	err := synctest.RunWithin(t, t.Context(), "runLiveStep to consume replanReady while idle", func(ctx context.Context) error {
 		var stepErr error
-		done, stepErr = rt.runNonDrainingWatchStep(ctx, &watchPipeline{
+		done, stepErr = rt.runLiveStep(ctx, &runPipeline{
 			replanReady: replanReady,
 		}, nil)
 		return stepErr
@@ -260,12 +260,12 @@ func TestWatchRuntime_RunNonDrainingWatchStep_ConsumesReplanReady(t *testing.T) 
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestWatchRuntime_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch(t *testing.T) {
+func TestLoop_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch(t *testing.T) {
 	t.Parallel()
 
 	for attempt := range 32 {
 		eng := newSingleOwnerEngine(t)
-		rt := testWatchRuntime(t, eng)
+		rt := testEngineFlow(t, eng)
 		replanReady := make(chan syncobserve.DirtyBatch, 1)
 		replanReady <- syncobserve.DirtyBatch{}
 
@@ -279,7 +279,7 @@ func TestWatchRuntime_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch(
 		rt.sched.Queued(queued)
 		rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
 
-		done, err := rt.runNonDrainingWatchStep(t.Context(), &watchPipeline{
+		done, err := rt.runLiveStep(t.Context(), &runPipeline{
 			replanReady: replanReady,
 		}, nil)
 
@@ -300,12 +300,12 @@ func TestWatchRuntime_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch(
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestWatchRuntime_PendingReplanLocalObservationFailureReschedulesDirtySignal(t *testing.T) {
+func TestLoop_PendingReplanLocalObservationFailureReschedulesDirtySignal(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
@@ -324,7 +324,7 @@ func TestWatchRuntime_PendingReplanLocalObservationFailureReschedulesDirtySignal
 	require.Zero(t, rt.sched.QueuedCountForTest())
 	require.NoError(t, os.RemoveAll(syncRoot))
 
-	replanned, err := rt.runPendingWatchReplan(t.Context(), &watchPipeline{
+	replanned, err := rt.runPendingWatchReplan(t.Context(), &runPipeline{
 		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
 	})
@@ -342,18 +342,18 @@ func TestWatchRuntime_PendingReplanLocalObservationFailureReschedulesDirtySignal
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestWatchRuntime_IdleReplanLocalObservationFailureReschedulesDirtySignal(t *testing.T) {
+func TestLoop_IdleReplanLocalObservationFailureReschedulesDirtySignal(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, os.RemoveAll(syncRoot))
 
-	err = rt.handleWatchReplanReady(t.Context(), &watchPipeline{
+	err = rt.handleWatchReplanReady(t.Context(), &runPipeline{
 		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
 	})
@@ -371,14 +371,14 @@ func TestWatchRuntime_IdleReplanLocalObservationFailureReschedulesDirtySignal(t 
 // Validates: R-2.8.6, R-6.6.17
 //
 //stress:repeat
-func TestWatchRuntime_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
+func TestLoop_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngineWith(t, func(inputs *engineInputs) { inputs.PerfCollector = perf.NewCollector(nil) })
 	eng.transferWorkers = 2 // below the pool's floor: the pools run four workers
 	recorder := attachDebugEventRecorder(eng)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	queued := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
@@ -423,7 +423,7 @@ func TestWatchRuntime_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestWatchRuntime_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *testing.T) {
+func TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngineWith(t, func(inputs *engineInputs) { inputs.PerfCollector = perf.NewCollector(nil) })
@@ -433,7 +433,7 @@ func TestWatchRuntime_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *test
 	installManualClockForTestEngine(eng, clock)
 	recorder := attachDebugEventRecorder(eng)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 
@@ -456,7 +456,7 @@ func TestWatchRuntime_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *test
 	rt.queuePendingReplan()
 	advance(10 * time.Millisecond)
 
-	err = rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
+	err = rt.handleActionCompletion(t.Context(), &runPipeline{bl: bl}, &syncdomain.ActionCompletion{
 		Item:       syncfixture.ItemAt("running.txt"),
 		Path:       "running.txt",
 		DriveID:    eng.driveID,
@@ -494,12 +494,12 @@ func TestWatchRuntime_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *test
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestWatchRuntime_StartWorkersUsesUnbufferedDispatch(t *testing.T) {
+func TestLoop_StartWorkersUsesUnbufferedDispatch(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	eng.transferWorkers = 1
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 	ctx, cancel := context.WithCancel(t.Context())
 
 	pipe := rt.startWorkers(ctx, syncdomain.SyncBidirectional)
@@ -516,7 +516,7 @@ func TestWatchRuntime_StartWorkersUsesUnbufferedDispatch(t *testing.T) {
 // Validates: R-2.4.8
 //
 //stress:repeat
-func TestWatchRuntime_HandleProtectedRootEventOwnsLocalAliasRename(t *testing.T) {
+func TestLoop_HandleProtectedRootEventOwnsLocalAliasRename(t *testing.T) {
 	t.Parallel()
 
 	var moved struct {
@@ -532,7 +532,7 @@ func TestWatchRuntime_HandleProtectedRootEventOwnsLocalAliasRename(t *testing.T)
 		},
 	}
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
-	// The watch runtime takes the sink when it is built.
+	// The run takes the sink when it is built.
 	var published syncshortcut.ShortcutChildWorkSnapshot
 	eng.shortcutChildWorkSink = func(_ context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
 		published = publication
@@ -558,7 +558,7 @@ func TestWatchRuntime_HandleProtectedRootEventOwnsLocalAliasRename(t *testing.T)
 		LocalRootIdentity: &identity,
 	}}))
 	require.NoError(t, os.Rename(aliasRoot, renamedRoot))
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	done, err := rt.handleWatchProtectedRootEventSignal(t.Context(), &syncshortcut.ProtectedRootEvent{}, true)
 

@@ -93,3 +93,19 @@ func TestRunWatch_ItsStartPassesUntilNothingIsLeftToDoNow(t *testing.T) {
 
 	assert.Contains(t, atStart, "dir-moved/a.txt", "the move OneDrive refused once is made by the start's next pass")
 }
+
+// A run without a dirty buffer, a one-shot sync or a watch that has not
+// started, takes the news of a changed truth without one.
+//
+// Validates: R-2.8.5
+//
+//stress:repeat
+func TestEngineFlow_MarkReplanNeededWithoutDirtyBufferIsSafe(t *testing.T) {
+	t.Parallel()
+
+	eng := newSingleOwnerEngine(t)
+	rt := newEngineFlow(eng.flowInputs())
+	require.Nil(t, rt.resources.dirtyBuf)
+
+	assert.NotPanics(t, rt.markReplanNeeded)
+}

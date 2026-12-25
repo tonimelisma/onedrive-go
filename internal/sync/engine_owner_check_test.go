@@ -55,7 +55,7 @@ func newOwnerCheck(t *testing.T, violated func()) func() {
 // installOwnerCheck makes the calling goroutine the owner of rt's scheduler
 // and timers: an accessor of either called from another goroutine fails the
 // test.
-func installOwnerCheck(t *testing.T, rt *watchRuntime) {
+func installOwnerCheck(t *testing.T, rt *engineFlow) {
 	t.Helper()
 
 	check := newOwnerCheck(t, func() {
@@ -104,7 +104,7 @@ func TestOwnerCheck_WatchTimersCatchASecondGoroutine(t *testing.T) {
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	assertOwnerCheckFires(t,
 		func(check func()) { rt.timers.ownerCheck = check },
 		func() { rt.hasTrialTimer() },
@@ -120,14 +120,14 @@ func TestOwnerCheck_WatchTimersCatchASecondGoroutine(t *testing.T) {
 // Validates: R-6.3.4
 //
 //stress:repeat
-func TestWatchRuntime_TimerCallbacksTouchOnlyChannels(t *testing.T) {
+func TestLoop_TimerCallbacksTouchOnlyChannels(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	clock := syncfixture.NewManualClock(time.Now())
 	installManualClockForTestEngine(eng, clock)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	installOwnerCheck(t, rt)
 	due := clock.Now().Add(time.Minute)
 
@@ -173,7 +173,7 @@ func ownerOfCheck() string {
 	frames := runtime.CallersFrames(pcs[:runtime.Callers(ownerCheckCallerSkip, pcs)])
 	for {
 		frame, more := frames.Next()
-		for _, owner := range []string{"(*Scheduler)", "(*watchTimerState)"} {
+		for _, owner := range []string{"(*Scheduler)", "(*loopTimers)"} {
 			if strings.Contains(frame.Function, owner) {
 				return owner
 			}
@@ -271,5 +271,5 @@ func TestRunWatch_UsesRunStateOnlyFromItsGoroutine(t *testing.T) {
 		return event.Type == engineDebugEventBootstrapQuiesced
 	}, "bootstrap quiesced")
 	synctest.StopWatch(t, cancel, done)
-	ownership.assertRunOwned(t, "(*Scheduler)", "(*watchTimerState)")
+	ownership.assertRunOwned(t, "(*Scheduler)", "(*loopTimers)")
 }

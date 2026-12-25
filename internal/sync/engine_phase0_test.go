@@ -31,20 +31,20 @@ func newBootstrapWatchPipelineForTest(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
 	workers int,
-) *watchPipeline {
+) *runPipeline {
 	t.Helper()
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.sched.ResetWindows()
-	bl, err := eng.runStartup(ctx, rt.engineFlow)
+	bl, err := eng.runStartup(ctx, rt)
 	require.NoError(t, err)
 
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Steps: rt.stepBook})
 	pool.Start(ctx, workers)
 	t.Cleanup(pool.Stop)
 
-	return &watchPipeline{
+	return &runPipeline{
 		bl:          bl,
 		completions: pool.Completions(),
 		mode:        mode,
@@ -325,9 +325,9 @@ func TestWaitForQuiescence_EmptyGraph(t *testing.T) {
 	mock := &syncfixture.EngineMockClient{}
 	eng, _ := newTestEngine(t, mock)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
-	err := rt.runWatchUntilQuiescent(t.Context(), &watchPipeline{}, nil)
+	err := rt.runUntilSettled(t.Context(), &runPipeline{}, nil)
 	require.NoError(t, err)
 }
 
@@ -340,7 +340,7 @@ func TestWaitForQuiescence_ContextCancel(t *testing.T) {
 	mock := &syncfixture.EngineMockClient{}
 	eng, _ := newTestEngine(t, mock)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
@@ -353,7 +353,7 @@ func TestWaitForQuiescence_ContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := rt.runWatchUntilQuiescent(ctx, &watchPipeline{}, nil)
+	err := rt.runUntilSettled(ctx, &runPipeline{}, nil)
 	require.NoError(t, err)
 }
 
@@ -373,7 +373,7 @@ func TestBootstrapSync_NoChanges(t *testing.T) {
 	ctx := t.Context()
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncBidirectional, 1)
 
-	err := testWatchRuntime(t, eng).bootstrapSync(ctx, pipe)
+	err := testEngineFlow(t, eng).bootstrapSync(ctx, pipe)
 	require.NoError(t, err)
 }
 
@@ -403,14 +403,14 @@ func TestBootstrapSync_WithChanges(t *testing.T) {
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncDownloadOnly, 2)
 
 	err := synctest.RunWithin(t, ctx, "bootstrap to finish the download", func(runCtx context.Context) error {
-		return testWatchRuntime(t, eng).bootstrapSync(runCtx, pipe)
+		return testEngineFlow(t, eng).bootstrapSync(runCtx, pipe)
 	})
 	require.NoError(t, err)
 
 	_, statErr := os.Stat(filepath.Join(syncRoot, "newfile.txt"))
 	require.NoError(t, statErr, "newfile.txt should have been downloaded")
 
-	assert.Equal(t, 0, testWatchRuntime(t, eng).sched.InFlight())
+	assert.Equal(t, 0, testEngineFlow(t, eng).sched.InFlight())
 }
 
 // Validates: R-2.5.1
@@ -452,7 +452,7 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncBidirectional, 1)
 
 	err := synctest.RunWithin(t, ctx, "bootstrap to finish the local delete", func(runCtx context.Context) error {
-		return testWatchRuntime(t, eng).bootstrapSync(runCtx, pipe)
+		return testEngineFlow(t, eng).bootstrapSync(runCtx, pipe)
 	})
 	require.NoError(t, err)
 
@@ -472,7 +472,7 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 	results, cancel, eng := startDrainLoop(t)
 	defer cancel()
 	recorder := attachDebugEventRecorder(eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
@@ -525,7 +525,7 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 	results, cancel, eng := startDrainLoop(t)
 	defer cancel()
 	recorder := attachDebugEventRecorder(eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -633,7 +633,7 @@ func TestPhase0_ABlockScopeFailureKeepsItsActionAlone(t *testing.T) {
 	results, cancel, eng := startDrainLoop(t)
 	defer cancel()
 	recorder := attachDebugEventRecorder(eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -707,7 +707,7 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 	require.NoError(t, err)
 
 	ready := setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	rt.runFullRemoteRefreshAsync(ctx, bl)

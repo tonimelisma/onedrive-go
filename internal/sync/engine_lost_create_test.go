@@ -128,7 +128,7 @@ func TestRunOnce_EmptyItemOfAKilledCreateWhoseFileWasDeletedIsRemoved(t *testing
 // Kept, the batch claims it, and the next replan deletes the placeholder.
 //
 //stress:repeat
-func TestWatchRuntime_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t *testing.T) {
+func TestLoop_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -144,10 +144,10 @@ func TestWatchRuntime_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t
 	}))
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
-	pipe := &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
+	pipe := &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
 	applied, err := rt.runSteadyStateReplan(ctx, pipe)
 	require.NoError(t, err)
 	require.True(t, applied)

@@ -93,11 +93,11 @@ func TestEngineFlow_LogFailureSummary_GroupsFailuresWithNoConditionApart(t *test
 // Validates: R-2.10.33
 //
 //stress:repeat
-func TestWatchRuntime_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T) {
+func TestLoop_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	now := eng.nowFunc()
 	rt.sched.Hold(&syncdomain.TrackedAction{
 		Action: syncdomain.Action{
@@ -120,13 +120,13 @@ func TestWatchRuntime_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T)
 // Validates: R-2.10.33
 //
 //stress:repeat
-func TestWatchRuntime_ArmRetryTimer_FiresAfterDelay(t *testing.T) {
+func TestLoop_ArmRetryTimer_FiresAfterDelay(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	clock := syncfixture.NewManualClock(eng.nowFunc())
 	installManualClockForTestEngine(eng, clock)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	now := clock.Now()
 
 	rt.sched.Hold(&syncdomain.TrackedAction{

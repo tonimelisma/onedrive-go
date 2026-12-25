@@ -17,7 +17,7 @@ import (
 
 // setWatchPhase puts a test runtime in a named phase without walking the
 // lifecycle, for tests that call one loop step directly.
-func setWatchPhase(rt *watchRuntime, phase watchPhase) {
+func setWatchPhase(rt *engineFlow, phase runPhase) {
 	rt.loop.phase = phase
 }
 
@@ -25,10 +25,10 @@ func TestWatchPhase_TransitionTableIsTotal(t *testing.T) {
 	t.Parallel()
 
 	listed := 0
-	for from := range watchPhaseCount {
-		for ev := range watchEventCount {
-			next, err := nextWatchPhase(from, ev)
-			if want, ok := watchTransitions[from][ev]; ok {
+	for from := range runPhaseCount {
+		for ev := range runEventCount {
+			next, err := nextRunPhase(from, ev)
+			if want, ok := runTransitions[from][ev]; ok {
 				listed++
 				require.NoError(t, err, "%s x %s", from, ev)
 				assert.Equal(t, want, next, "%s x %s", from, ev)
@@ -48,22 +48,22 @@ func TestWatchPhase_NothingLeavesDrainingExceptDrained(t *testing.T) {
 
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // deterministic test RNG
 	for range 2000 {
-		phase := watchPhase(rng.IntN(int(watchPhaseCount)))
-		sealed := phase == watchPhaseDraining || phase == watchPhaseStopped
+		phase := runPhase(rng.IntN(int(runPhaseCount)))
+		sealed := phase == runPhaseDraining || phase == runPhaseStopped
 		for range 12 {
-			ev := watchEvent(rng.IntN(int(watchEventCount)))
-			next, err := nextWatchPhase(phase, ev)
+			ev := runEvent(rng.IntN(int(runEventCount)))
+			next, err := nextRunPhase(phase, ev)
 			if err != nil {
 				continue
 			}
 			if sealed {
-				require.True(t, next == watchPhaseDraining || next == watchPhaseStopped,
+				require.True(t, next == runPhaseDraining || next == runPhaseStopped,
 					"%s x %s reopened admission as %s", phase, ev, next)
-				if phase == watchPhaseDraining && next == watchPhaseStopped {
-					require.Equal(t, watchEventDrained, ev)
+				if phase == runPhaseDraining && next == runPhaseStopped {
+					require.Equal(t, runEventDrained, ev)
 				}
 			}
-			sealed = sealed || next == watchPhaseDraining
+			sealed = sealed || next == runPhaseDraining
 			phase = next
 		}
 	}
@@ -77,18 +77,18 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		phase watchPhase
+		phase runPhase
 		reads map[string]bool
 	}{
-		{watchPhaseBootstrap, map[string]bool{"local": false, "remote": false, "refreshTick": false, "observerErrs": false, "log": true}},
-		{watchPhaseRunning, map[string]bool{"local": true, "remote": true, "refreshTick": true, "observerErrs": true, "log": false}},
+		{runPhaseSyncing, map[string]bool{"local": false, "remote": false, "refreshTick": false, "observerErrs": false, "log": true}},
+		{runPhaseWatching, map[string]bool{"local": true, "remote": true, "refreshTick": true, "observerErrs": true, "log": false}},
 	} {
 		t.Run(tc.phase.String(), func(t *testing.T) {
 			t.Parallel()
 
 			eng := newSingleOwnerEngine(t)
 			setupWatchEngine(t, eng)
-			rt := testWatchRuntime(t, eng)
+			rt := testEngineFlow(t, eng)
 			setWatchPhase(rt, tc.phase)
 
 			local := make(chan syncobserve.LocalObservation, 1)
@@ -117,8 +117,8 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 			go func() {
 				defer close(stepped)
 				for ctx.Err() == nil {
-					_, _ = rt.runNonDrainingWatchStep( //nolint:errcheck // the test drives steps; their results are not under test
-						ctx, &watchPipeline{}, logC)
+					_, _ = rt.runLiveStep( //nolint:errcheck // the test drives steps; their results are not under test
+						ctx, &runPipeline{}, logC)
 				}
 			}()
 			enabledRead := func() bool {
@@ -150,13 +150,13 @@ func TestRunWatch_CancelDuringBootstrapStopsWithoutStartingObservers(t *testing.
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := newWatchRuntime(eng.Engine)
-	require.NoError(t, rt.transition(watchEventBootstrapPlanned))
+	rt := newEngineFlow(eng.flowInputs())
+	require.NoError(t, rt.transition(runEventPlanned))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	require.NoError(t, rt.runLoopSteps(ctx, &watchPipeline{}, nil, true))
-	assert.Equal(t, watchPhaseStopped, rt.phase())
+	require.NoError(t, rt.runLoopSteps(ctx, &runPipeline{}, nil, true))
+	assert.Equal(t, runPhaseStopped, rt.phase())
 	require.ErrorIs(t, rt.beginObserverBackedRunning(), errWatchObserversDuringDrain)
 	assert.Zero(t, rt.resources.activeObservers)
 }

@@ -41,7 +41,7 @@ func (a *watchCreateAttempts) completed(c *syncdomain.ActionCompletion, now time
 
 // notePoll is noteListing for a poll. One during which a create was still under
 // way proves nothing: OneDrive may have made the item after it answered.
-func (rt *watchRuntime) notePoll(startedAt time.Time) {
+func (rt *engineFlow) notePoll(startedAt time.Time) {
 	attempts := &rt.loop.createAttempts
 	if len(attempts.inFlight) == 0 && attempts.failedAt.Before(startedAt) {
 		rt.noteListing(startedAt)

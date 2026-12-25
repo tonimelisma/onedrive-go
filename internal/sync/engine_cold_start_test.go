@@ -465,12 +465,12 @@ func TestColdStart_OneShotHandsOverToTheThrottleScopeAndResetsPerPlan(t *testing
 // Validates: R-6.8.25
 //
 //stress:repeat
-func TestWatchRuntime_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
+func TestLoop_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	eng.transferWorkers = 8
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.sched.ResetColdStart(eng.hooks.workerPoolSize(eng.transferWorkers))
 	ctx := t.Context()
 
@@ -492,7 +492,7 @@ func TestWatchRuntime_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
 			return nil
 		}
 		ta := rt.outboxEntry(next)
-		rt.handleWatchDispatch(next)
+		rt.handleDispatch(next)
 		return ta
 	}
 	complete := func(ta *syncdomain.TrackedAction) {
@@ -530,7 +530,7 @@ func TestWatchRuntime_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
 func TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy(t *testing.T) {
 	t.Parallel()
 
-	rt := testWatchRuntime(t, newSingleOwnerEngine(t))
+	rt := testEngineFlow(t, newSingleOwnerEngine(t))
 	rt.sched.ResetColdStart(1)
 	now := rt.deps.now()
 	outbox := localFolderCreatesForDispatch(t, rt, 2)
@@ -557,7 +557,7 @@ func TestMarkDispatched_KeepsTheOrderOfTheRest(t *testing.T) {
 	t.Parallel()
 
 	for i := range 4 {
-		rt := testWatchRuntime(t, newSingleOwnerEngine(t))
+		rt := testEngineFlow(t, newSingleOwnerEngine(t))
 		outbox := localFolderCreatesForDispatch(t, rt, 4)
 		want := slices.Delete(slices.Clone(outbox), i, i+1)
 
@@ -567,7 +567,7 @@ func TestMarkDispatched_KeepsTheOrderOfTheRest(t *testing.T) {
 
 // localFolderCreatesForDispatch is an outbox of n folder creates on this
 // computer, which send nothing to a drive, so no allowance gates them.
-func localFolderCreatesForDispatch(t *testing.T, rt *watchRuntime, n int) []*syncdomain.TrackedAction {
+func localFolderCreatesForDispatch(t *testing.T, rt *engineFlow, n int) []*syncdomain.TrackedAction {
 	t.Helper()
 
 	outbox := make([]*syncdomain.TrackedAction, 0, n)

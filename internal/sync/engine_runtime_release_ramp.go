@@ -173,7 +173,7 @@ func (flow *engineFlow) releaseScopeBatch(
 			slog.Int("still_held", flow.sched.HeldUnderScope(key)),
 		)
 	}
-	flow.signals.armTrialTimer()
+	flow.armTrialTimer()
 	flow.mustAssertInvariants(ctx, "release scope batch")
 
 	if len(batch) == 0 {

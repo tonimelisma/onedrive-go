@@ -35,8 +35,8 @@ func TestCarryOut_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newWatchRuntime(eng.Engine)
-	runtime := plannedUploads(t, runner.engineFlow, "a.txt", "b.txt")
+	runner := newEngineFlow(eng.flowInputs())
+	runtime := plannedUploads(t, runner, "a.txt", "b.txt")
 	report := runtime.Report
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

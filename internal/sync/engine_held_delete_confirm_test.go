@@ -49,7 +49,7 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 	}
 
 	ctx, end := eng.beginRun(t.Context())
-	runner := newWatchRuntime(eng.Engine)
+	runner := newEngineFlow(eng.flowInputs())
 	require.NoError(t, runner.acceptHeldDeleteConfirmation(ctx, shown))
 	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
@@ -70,7 +70,7 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 
 	// The first set is gone; confirming it again names a set that is not
 	// the one held now.
-	stale := newWatchRuntime(eng.Engine)
+	stale := newEngineFlow(eng.flowInputs())
 	err = stale.acceptHeldDeleteConfirmation(t.Context(), shown)
 	require.ErrorIs(t, err, ErrHeldDeletesChanged)
 	assert.Contains(t, err.Error(), "70 were shown, 70 are held now")
@@ -90,7 +90,7 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(syncfixture.TestLogger(t))
 	ctx := t.Context()
 

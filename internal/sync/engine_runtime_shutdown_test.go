@@ -129,11 +129,11 @@ func stoppedContext(t *testing.T) context.Context {
 	return ctx
 }
 
-// runWatchDrain runs the drain steps of rt on ctx until the drain is done and
+// runDrain runs the drain steps of rt on ctx until the drain is done and
 // returns the step's error. It takes at most one step per completion in
 // p.completions and one for its close, so a drain that never finishes is an
 // error instead of a spin.
-func runWatchDrain(ctx context.Context, rt *watchRuntime, p *watchPipeline) error {
+func runDrain(ctx context.Context, rt *engineFlow, p *runPipeline) error {
 	for range len(p.completions) + 1 {
 		done, err := rt.runDrainStep(ctx, p)
 		if err != nil || done {
@@ -165,15 +165,15 @@ func holdStoreConnection(t *testing.T, store *syncstore.SyncStore) func() {
 	return release
 }
 
-// stoppingWatchRuntime returns a watch runtime whose stop bound is short and
+// stoppingRun returns a run whose stop bound is short and
 // whose log the test reads.
-func stoppingWatchRuntime(t *testing.T) (*testEngine, *watchRuntime, *syncfixture.SyncLockedBuffer) {
+func stoppingRun(t *testing.T) (*testEngine, *engineFlow, *syncfixture.SyncLockedBuffer) {
 	t.Helper()
 
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.hooks.stopBound = workerTestCommitBound
 
 	return eng, rt, logs
@@ -190,14 +190,14 @@ func TestOneShotEngineLoop_ACanceledPassRecordsTheCompletionsItDrains(t *testing
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newWatchRuntime(eng.Engine)
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 	completions := closedCompletions(stoppingRunCompletions(t, eng, runner.sched))
 
 	err := synctest.RunWithin(t, stoppedContext(t), "the canceled pass to drain its completions", func(ctx context.Context) error {
 		run, end := runner.begin(ctx)
 		defer end()
-		err := runner.runWatchUntilQuiescent(run, &watchPipeline{completions: completions}, nil)
+		err := runner.runUntilSettled(run, &runPipeline{completions: completions}, nil)
 		assert.Eventually(t, func() bool { return runner.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
 			"the run records its cancel, which its stop's bound starts at")
 
@@ -214,16 +214,16 @@ func TestOneShotEngineLoop_ACanceledPassRecordsTheCompletionsItDrains(t *testing
 // Validates: R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_ADrainRecordsTheCompletionsItReceives(t *testing.T) {
+func TestLoop_ADrainRecordsTheCompletionsItReceives(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
-	p := &watchPipeline{completions: closedCompletions(stoppingRunCompletions(t, eng, rt.sched))}
+	rt := testEngineFlow(t, eng)
+	p := &runPipeline{completions: closedCompletions(stoppingRunCompletions(t, eng, rt.sched))}
 	stopped := stoppedContext(t)
-	rt.beginWatchDrain(stopped)
+	rt.beginDrain(stopped)
 
-	require.NoError(t, runWatchDrain(stopped, rt, p))
+	require.NoError(t, runDrain(stopped, rt, p))
 
 	requireStoppingRunRecorded(t, eng)
 }
@@ -232,22 +232,22 @@ func TestWatchRuntime_ADrainRecordsTheCompletionsItReceives(t *testing.T) {
 // drain's records wait out the bound, the results it cut are said once with
 // their count, and the drain ends with the store failure the sync database's
 // silence is. That every record shares the one bound is
-// TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound.
+// TestLoop_EveryRecordOfAStopSharesItsOneBound.
 //
 // Validates: R-6.3.9, R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound(t *testing.T) {
+func TestLoop_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, logs := stoppingWatchRuntime(t)
-	p := &watchPipeline{completions: closedCompletions(failedUploads(rt.sched, "a.txt", "b.txt"))}
+	eng, rt, logs := stoppingRun(t)
+	p := &runPipeline{completions: closedCompletions(failedUploads(rt.sched, "a.txt", "b.txt"))}
 	stopped := stoppedContext(t)
-	rt.beginWatchDrain(stopped)
+	rt.beginDrain(stopped)
 
 	release := holdStoreConnection(t, eng.store)
 	err := synctest.RunWithin(t, t.Context(), "the drain to end at its bound", func(context.Context) error {
-		return runWatchDrain(stopped, rt, p)
+		return runDrain(stopped, rt, p)
 	})
 	release()
 
@@ -267,10 +267,10 @@ func TestWatchRuntime_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound(t *testing.T
 // Validates: R-6.3.9
 //
 //stress:repeat
-func TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
+func TestLoop_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, logs := stoppingWatchRuntime(t)
+	eng, rt, logs := stoppingRun(t)
 	succeeded := []string{"first.txt", "second.txt"}
 	completions := make([]syncdomain.ActionCompletion, 0, len(succeeded))
 	for i, path := range succeeded {
@@ -283,9 +283,9 @@ func TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 			ActionID: id, Item: syncfixture.ItemAt(path), Path: path, ActionType: syncdomain.ActionUpload, Success: true, RunEnded: true,
 		})
 	}
-	p := &watchPipeline{}
+	p := &runPipeline{}
 	stopped := stoppedContext(t)
-	rt.beginWatchDrain(stopped)
+	rt.beginDrain(stopped)
 
 	release := holdStoreConnection(t, eng.store)
 	_, err := rt.handleDrainingCompletion(stopped, p, &completions[0], true)
@@ -307,10 +307,10 @@ func TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 // Validates: R-6.3.9, R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_AStopsBoundStartsAtItsCancel(t *testing.T) {
+func TestLoop_AStopsBoundStartsAtItsCancel(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _ := stoppingWatchRuntime(t)
+	eng, rt, _ := stoppingRun(t)
 	rt.hooks.stopBound = time.Hour
 	run, cancelRun := context.WithCancel(t.Context())
 	stopNoting := rt.noteRunCancel(run)
@@ -329,7 +329,7 @@ func TestWatchRuntime_AStopsBoundStartsAtItsCancel(t *testing.T) {
 		"the cancel is recorded")
 
 	seen := time.Now()
-	rt.beginWatchDrain(run)
+	rt.beginDrain(run)
 
 	require.NotNil(t, rt.stop)
 	assert.True(t, rt.stop.deadline.Equal(rt.canceledAt.Load().Add(rt.stopDrainBound())),
@@ -377,12 +377,12 @@ func TestOneShotEngineLoop_ACanceledPassSealsItsOutbox(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newWatchRuntime(eng.Engine)
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
 	admitted := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("queued.txt"), Path: "queued.txt"}, 1)
 
 	err := synctest.RunWithin(t, stoppedContext(t), "the canceled pass to seal its outbox", func(ctx context.Context) error {
-		return runner.runWatchUntilQuiescent(ctx, &watchPipeline{completions: closedCompletions(nil)}, []*syncdomain.TrackedAction{admitted})
+		return runner.runUntilSettled(ctx, &runPipeline{completions: closedCompletions(nil)}, []*syncdomain.TrackedAction{admitted})
 	})
 	require.NoError(t, err)
 
@@ -551,7 +551,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 }
 
 // The watch records the cancel of the context it runs on, so the bound of its
-// stop starts at that cancel (TestWatchRuntime_AStopsBoundStartsAtItsCancel).
+// stop starts at that cancel (TestLoop_AStopsBoundStartsAtItsCancel).
 //
 // Validates: R-6.3.9
 //
@@ -560,7 +560,7 @@ func TestRunWatch_RecordsTheCancelOfItsRun(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 
 	require.NoError(t, eng.runWatch(stoppedContext(t), rt, syncdomain.SyncBidirectional, WatchOptions{}))
 	require.Eventually(t, func() bool { return rt.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
@@ -610,15 +610,15 @@ func runStoppedAt(t *testing.T, flow *engineFlow) context.Context {
 // Validates: R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_ACompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
+func TestLoop_ACompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _ := stoppingWatchRuntime(t)
+	eng, rt, _ := stoppingRun(t)
 	rt.hooks.stopBound = time.Hour
 	completions := failedUploads(rt.sched, "report.txt")
-	p := &watchPipeline{bl: syncdomain.NewSyncedSnapshot(nil)}
+	p := &runPipeline{bl: syncdomain.NewSyncedSnapshot(nil)}
 
-	require.NoError(t, rt.handleWatchActionCompletion(runStoppedAt(t, rt.engineFlow), p, &completions[0]))
+	require.NoError(t, rt.handleActionCompletion(runStoppedAt(t, rt), p, &completions[0]))
 	require.NoError(t, rt.endStopDrain())
 
 	assert.Equal(t, []string{"report.txt"}, retryWorkPaths(t, eng.store), "the failure is recorded as retry work")
@@ -631,17 +631,17 @@ func TestWatchRuntime_ACompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 // Validates: R-6.3.9, R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRunsOut(t *testing.T) {
+func TestLoop_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRunsOut(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, logs := stoppingWatchRuntime(t)
+	eng, rt, logs := stoppingRun(t)
 	completions := failedUploads(rt.sched, "report.txt")
-	p := &watchPipeline{bl: syncdomain.NewSyncedSnapshot(nil)}
-	stopped := runStoppedAt(t, rt.engineFlow)
+	p := &runPipeline{bl: syncdomain.NewSyncedSnapshot(nil)}
+	stopped := runStoppedAt(t, rt)
 
 	release := holdStoreConnection(t, eng.store)
 	err := synctest.RunWithin(t, t.Context(), "the completion to end at the stop's deadline", func(context.Context) error {
-		return rt.handleWatchActionCompletion(stopped, p, &completions[0])
+		return rt.handleActionCompletion(stopped, p, &completions[0])
 	})
 	release()
 
@@ -660,10 +660,10 @@ func TestEngineFlow_ALiveCompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newWatchRuntime(eng.Engine)
+	runner := newEngineFlow(eng.flowInputs())
 	completions := failedUploads(runner.sched, "report.txt")
 
-	_, err := runner.applyLiveCompletion(runStoppedAt(t, runner.engineFlow), &completions[0], syncdomain.NewSyncedSnapshot(nil))
+	_, err := runner.applyLiveCompletion(runStoppedAt(t, runner), &completions[0], syncdomain.NewSyncedSnapshot(nil))
 	require.NoError(t, err)
 	require.NoError(t, runner.endStopDrain())
 

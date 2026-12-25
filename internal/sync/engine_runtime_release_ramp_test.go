@@ -21,7 +21,7 @@ import (
 
 // rampTestEngine is a watch-shaped engine whose logs are captured, with a
 // manual clock and a throttle scope that is due for a trial.
-func rampTestEngine(t *testing.T, workers int) (*testEngine, *watchRuntime, *syncfixture.SyncLockedBuffer, *syncfixture.ManualClock) {
+func rampTestEngine(t *testing.T, workers int) (*testEngine, *engineFlow, *syncfixture.SyncLockedBuffer, *syncfixture.ManualClock) {
 	t.Helper()
 
 	logger, logs := syncfixture.NewCapturedLogger()
@@ -30,14 +30,14 @@ func rampTestEngine(t *testing.T, workers int) (*testEngine, *watchRuntime, *syn
 	clock := syncfixture.NewManualClock(time.Date(2026, 11, 1, 9, 7, 0, 0, time.UTC))
 	installManualClockForTestEngine(eng, clock)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	return eng, rt, logs, clock
 }
 
 // holdBlockedUploadsForTest registers count uploads of the engine's drive,
 // persisted blocked under key and held for its trial, in held order.
-func holdBlockedUploadsForTest(t *testing.T, eng *testEngine, rt *watchRuntime, key syncdomain.ScopeKey, firstID int64, count int) []*syncdomain.TrackedAction {
+func holdBlockedUploadsForTest(t *testing.T, eng *testEngine, rt *engineFlow, key syncdomain.ScopeKey, firstID int64, count int) []*syncdomain.TrackedAction {
 	t.Helper()
 
 	held := make([]*syncdomain.TrackedAction, 0, count)
@@ -173,7 +173,7 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 
 	// The loop appends the batch to its outbox and a worker takes the head.
 	rt.appendReadyFrontier(batch)
-	rt.handleWatchDispatch(0)
+	rt.handleDispatch(0)
 	require.Len(t, rt.currentOutbox(), 3)
 
 	throttled := trialSuccessForTest(batch[0])
@@ -214,7 +214,7 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 // requireStaleSuccessReleasesNothing completes a member released under
 // generation after the scope moved on: the success is ordinary and opens
 // nothing.
-func requireStaleSuccessReleasesNothing(t *testing.T, eng *testEngine, rt *watchRuntime, key syncdomain.ScopeKey, generation uint64) {
+func requireStaleSuccessReleasesNothing(t *testing.T, eng *testEngine, rt *engineFlow, key syncdomain.ScopeKey, generation uint64) {
 	t.Helper()
 
 	stale := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("stale.txt"), Path: "stale.txt", DriveID: eng.driveID}, 98)
@@ -232,7 +232,7 @@ func requireStaleSuccessReleasesNothing(t *testing.T, eng *testEngine, rt *watch
 // checks that its success starts the ramp over at the first batch, under the
 // expected generation.
 func requireNextTrialRampsFromTheFirstBatch(
-	t *testing.T, eng *testEngine, rt *watchRuntime, clock *syncfixture.ManualClock, key syncdomain.ScopeKey, generation uint64,
+	t *testing.T, eng *testEngine, rt *engineFlow, clock *syncfixture.ManualClock, key syncdomain.ScopeKey, generation uint64,
 ) {
 	t.Helper()
 
@@ -257,13 +257,13 @@ func requireNextTrialRampsFromTheFirstBatch(
 // work on another drive stays queued.
 //
 //stress:repeat
-func TestWatchRuntime_ScopeActivationRetiresAdmittedWorkItBlocks(t *testing.T) {
+func TestLoop_ScopeActivationRetiresAdmittedWorkItBlocks(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	eng.transferWorkers = 2
 	recorder := attachDebugEventRecorder(eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	otherDrive := driveid.New("0000000000000002")
 
@@ -277,7 +277,7 @@ func TestWatchRuntime_ScopeActivationRetiresAdmittedWorkItBlocks(t *testing.T) {
 	rt.replaceOutbox([]*syncdomain.TrackedAction{first, other, second})
 
 	// The failure that activates the scope is persisted blocked with it.
-	activateScopeForTest(t, rt.engineFlow, syncfixture.TestRetryWork("failed.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
+	activateScopeForTest(t, rt, syncfixture.TestRetryWork("failed.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
 		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 10 * time.Second,
 	})
 
@@ -308,7 +308,7 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	runner := newWatchRuntime(eng.Engine)
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
 	runner.sched.ResetWindows()
 	ctx := t.Context()
@@ -326,7 +326,7 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 	runner.sched.Queued(other)
 	runner.outbox = []*syncdomain.TrackedAction{pending, other}
 
-	err := runner.handleWatchActionCompletion(ctx, &watchPipeline{}, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+	err := runner.handleActionCompletion(ctx, &runPipeline{}, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   1,
 		Item:       syncfixture.ItemAt("failing.txt"),
 		Path:       "failing.txt",
@@ -351,17 +351,13 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 
 // Validates: R-2.8.5, R-6.8.24
 //
-// A batch release reports through the signal seam rather than reaching for a
-// concrete watch runtime, so one-shot and watch travel the same code path; a
-// scope with nothing blocked under it is removed by its first release.
-func TestEngineFlow_ReleaseScopeBatch_ReportsThroughRuntimeSignals(t *testing.T) {
+// A scope with nothing blocked under it is removed by its first release, and
+// its trial timer with it.
+func TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedWithItsTimer(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
-
-	rec := &recordingSignals{}
-	flow.signals = rec
 
 	key := syncdomain.SKDiskLocal()
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{
@@ -369,11 +365,12 @@ func TestEngineFlow_ReleaseScopeBatch_ReportsThroughRuntimeSignals(t *testing.T)
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	})
+	flow.resetTrialTimer(flow.deps.clock.AfterFunc(time.Minute, func() {}))
 	released, err := flow.releaseScopeBatch(context.WithoutCancel(t.Context()), key, 0)
 	require.NoError(t, err)
 
 	assert.Empty(t, released)
-	assert.Equal(t, 1, rec.trial, "release must ask the runtime to rearm the trial timer")
+	assert.False(t, flow.hasTrialTimer(), "nothing is left to try")
 	assert.False(t, flow.sched.HasScope(key))
 	assert.False(t, isTestBlockScopeed(eng, key))
 }
@@ -393,11 +390,11 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	now := clock.Now()
 
-	activateScopeForTest(t, rt.engineFlow, syncfixture.TestRetryWork("first-429.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
+	activateScopeForTest(t, rt, syncfixture.TestRetryWork("first-429.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
 		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 40 * time.Second,
 	})
 	holdBlockedUploadsForTest(t, eng, rt, key, 1, 3)
-	activateScopeForTest(t, rt.engineFlow, syncfixture.TestRetryWork("second-429.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
+	activateScopeForTest(t, rt, syncfixture.TestRetryWork("second-429.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
 		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 10 * time.Second,
 	})
 	scope, active := rt.sched.Scope(key)

@@ -18,7 +18,7 @@ const (
 // releaseDueHeldWork releases the held work that is due and already in the
 // runtime: scope trials when the trial timer fired, retries when the retry
 // timer did. It never rebuilds plan structure or revalidates durable rows.
-func (rt *watchRuntime) releaseDueHeldWork(
+func (rt *engineFlow) releaseDueHeldWork(
 	ctx context.Context,
 	trial bool,
 ) ([]*syncdomain.TrackedAction, error) {

@@ -11,7 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-func (rt *watchRuntime) handleWatchLocalObservationBatch(
+func (rt *engineFlow) handleWatchLocalObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.LocalObservation,
 ) error {
@@ -28,7 +28,7 @@ func (rt *watchRuntime) handleWatchLocalObservationBatch(
 
 // applyLocalObservationBatch commits one local observation and reports
 // whether the runtime must replan.
-func (rt *watchRuntime) applyLocalObservationBatch(
+func (rt *engineFlow) applyLocalObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.LocalObservation,
 ) (bool, error) {
@@ -61,7 +61,7 @@ func (rt *watchRuntime) applyLocalObservationBatch(
 // every safety scan re-reports does not (R-2.8.21). The observer's mount flags
 // are then set from what the store holds, so a disk mounted during the watch
 // is recognized when it is unmounted.
-func (rt *watchRuntime) applyLocalSnapshot(ctx context.Context, batch *syncobserve.LocalObservation) (bool, error) {
+func (rt *engineFlow) applyLocalSnapshot(ctx context.Context, batch *syncobserve.LocalObservation) (bool, error) {
 	// A scan observed before a shutdown is still committed: detached from
 	// the cancellation, under the stop's one deadline (runStoppedStoreAccess).
 	// A commit that deadline cuts short is said once and costs nothing but
@@ -109,7 +109,7 @@ func (rt *watchRuntime) applyLocalSnapshot(ctx context.Context, batch *syncobser
 	return result.RowsChanged || result.FindingsChanged, nil
 }
 
-func (rt *watchRuntime) applyLocalPatch(ctx context.Context, batch *syncobserve.LocalObservation) (bool, error) {
+func (rt *engineFlow) applyLocalPatch(ctx context.Context, batch *syncobserve.LocalObservation) (bool, error) {
 	changed := batch.Dirty ||
 		len(batch.Rows) > 0 ||
 		len(batch.DeletedPrefixes) > 0

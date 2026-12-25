@@ -202,7 +202,7 @@ func (flow *engineFlow) applySupersededCompletion(
 		actionID = r.ActionID
 	}
 	flow.endAction(current, actionID, reason)
-	flow.signals.markReplanNeeded()
+	flow.markReplanNeeded()
 
 	return nil
 }
@@ -458,10 +458,10 @@ func (flow *engineFlow) armFailureTimers(
 	persisted bool,
 ) {
 	if decision.Class == errclass.ClassScopeBlockingTransient {
-		flow.signals.armTrialTimer()
+		flow.armTrialTimer()
 	}
 	if persisted {
-		flow.signals.armRetryTimer()
+		flow.armRetryTimer()
 	}
 }
 

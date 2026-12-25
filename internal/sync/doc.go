@@ -14,12 +14,12 @@
 //   - current truth and sync control state live in SyncStore tables
 //   - run-scoped mutable state lives in engineFlow
 //   - watch-only scheduling state, observer-produced channels, and refresh
-//     lifecycle live in watchRuntime
+//     lifecycle live in engineFlow
 //
 // Side-effect boundaries:
 //   - observation commit helpers own remote/local snapshot writes
 //   - reduceReadyFrontierStage takes the steps that can run and releases due held work
 //   - applyRuntimeCompletionStage owns exact-action completion mutation
-//   - runWatchLoop owns watch scheduling, coarse dirty-signal intake, and
+//   - runLoop owns watch scheduling, coarse dirty-signal intake, and
 //     shutdown: it cancels in-flight actions, then drains their completions
 package sync

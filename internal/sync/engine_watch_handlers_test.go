@@ -14,11 +14,11 @@ import (
 // Validates: R-2.8.22
 //
 //stress:repeat
-func TestWatchRuntime_ASnapshotTakenBeforeShutdownIsStillCommitted(t *testing.T) {
+func TestLoop_ASnapshotTakenBeforeShutdownIsStillCommitted(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
