@@ -60,11 +60,8 @@ func TestE2E_Sync_DriveRemoveAndReAdd(t *testing.T) {
 	writeConfig := func(t *testing.T) string {
 		t.Helper()
 
-		content := fmt.Sprintf(`["%s"]
-sync_dir = %q
-`, drive, syncDir)
 		cfgPath := filepath.Join(t.TempDir(), "config.toml")
-		require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
+		require.NoError(t, os.WriteFile(cfgPath, []byte(driveSection(drive, syncDir)), 0o600))
 
 		return cfgPath
 	}

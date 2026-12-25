@@ -39,7 +39,6 @@ func nightlyTestJobIDs() map[string]int64 {
 		"verify-full (macos-latest)":  11,
 		"verify":                      12,
 		"stress":                      13,
-		"integration":                 14,
 		nightlySeedsJob:               15,
 		nightlyTestE2EJob:             1,
 	}
@@ -1024,7 +1023,7 @@ func TestNightlyJobOutcomeNamesEveryResult(t *testing.T) {
 			missing = append(missing, report.name)
 		}
 	}
-	assert.Equal(t, []string{"verify-full", "verify", nightlySeedsJob, "integration", "e2e"}, missing,
+	assert.Equal(t, []string{"verify-full", "verify", nightlySeedsJob, "e2e"}, missing,
 		"a required job the run does not list did not run")
 }
 

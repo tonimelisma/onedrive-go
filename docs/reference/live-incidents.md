@@ -77,7 +77,12 @@ the product fix and the broader tests named, not on a dedicated test.
   not a proven one. The account could not be unlocked.
 - Fix: CI uses one account. The tests that need a second one skip by one check,
   and the run says so (`requireSecondAccount`; [system.md](../design/system.md),
-  Verification Policy). To keep the remaining account, finished changes
+  Verification Policy). The Graph client's own live tests used the blocked
+  account in a job of their own; they are a step of the `e2e` job now. The
+  shortcuts on the first drive point into the blocked one, and a sync of the
+  whole drive exited 1 over them (run 51700927157,
+  `TestE2E_Sync_UploadOnly`, `TestE2E_Sync_DownloadOnly`), so a test of the
+  account's own files leaves every shortcut out (`driveSection`). To keep the remaining account, finished changes
   land together rather than one by one when each would start a live run, and a
   full live run is dispatched by hand only when the nightly cannot answer the
   question.

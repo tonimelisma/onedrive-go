@@ -76,7 +76,7 @@ const ciTestedJob = "tested"
 // parentheses. TestNightlyRequiredJobsExistInWorkflow holds the list to the
 // workflow's scheduled jobs and to the report job's needs.
 func nightlyRequiredJobs() []string {
-	return []string{"verify-full", nightlyAggregateJob, "stress", nightlySeedsJob, "integration", "e2e"}
+	return []string{"verify-full", nightlyAggregateJob, "stress", nightlySeedsJob, "e2e"}
 }
 
 // nightlyJobResult is how one job of a scheduled run ended, in the words the

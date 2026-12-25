@@ -496,6 +496,27 @@ func TestOwnDrive_ArtifactsKeepsWhatHoldsAShortcut(t *testing.T) {
 	require.ErrorContains(t, err, "HTTP 503")
 }
 
+// Validates: R-6.10.46
+//
+// A test of the account's own files leaves every shortcut out of its sync, so
+// each one is found, in the root and below it.
+func TestOwnDrive_ShortcutPaths(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeOwnDrive(t,
+		fakeItem{id: fakeRootID, name: "root", isFolder: true},
+		folderAt("BB!3", fakeRootID, "holds it"),
+		folderAt("BB!4", "BB!3", "deeper"),
+		shortcutAt("BB!4", "below"),
+		folderAt("BB!6", fakeRootID, "holds none"),
+	)
+	fake.pagedBy = 2
+
+	paths, err := fake.own().shortcutPaths(t.Context())
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"holds it/deeper/below", "someone else's"}, paths)
+}
+
 // Validates: R-6.10.27
 //
 // The names a run records before its first test are those of what no test

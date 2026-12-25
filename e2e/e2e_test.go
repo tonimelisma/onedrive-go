@@ -40,9 +40,11 @@ var (
 	// meets on the test accounts.
 	suiteNames *testutil.NameRecorder
 
-	// suiteStandingConditions is what a sync of the suite's drives leaves
-	// unsynced before any test has created anything.
-	suiteStandingConditions testutil.StandingSyncConditions
+	// suiteShortcuts are the paths of the shortcuts on each test drive, read
+	// before the first test. A test of the account's own files leaves them out
+	// of its sync (driveSection): what they point to is another account's, and
+	// that account may be gone.
+	suiteShortcuts = map[string][]string{}
 )
 
 // secondAccountSkip is why a test that needs two accounts did not run.
@@ -125,7 +127,9 @@ func TestMain(m *testing.M) {
 			abortSuitef(cleanupIsolation, tmpDir, "recording the names on the test accounts, which no log may show: %v", err)
 		}
 	}
-	recordStandingSyncConditions(cleanupIsolation, tmpDir, drive, drive2)
+	if err := findShortcuts(drive, drive2); err != nil {
+		abortSuitef(cleanupIsolation, tmpDir, "finding the shortcuts on the test drives: %v", err)
+	}
 
 	// Run tests, then clean up explicitly. os.Exit does not run defers,
 	// so we must call cleanup before exiting to preserve rotated tokens.
@@ -292,6 +296,24 @@ func recordAccountNames(cfgPath string, drives ...string) error {
 				return err
 			}
 			sleepForLiveTestPropagation(pollBackoff(attempt))
+		}
+	}
+
+	return nil
+}
+
+// findShortcuts fills suiteShortcuts.
+func findShortcuts(drives ...string) error {
+	for _, driveID := range drives {
+		if driveID == "" {
+			continue
+		}
+		ownDrive, err := openOwnDrive(driveID)
+		if err != nil {
+			return err
+		}
+		if suiteShortcuts[driveID], err = ownDrive.shortcutPaths(context.Background()); err != nil {
+			return fmt.Errorf("list the shortcuts of %s: %w", driveID, err)
 		}
 	}
 

@@ -180,7 +180,7 @@ func TestE2E_SyncWatch_ControlSocketReload(t *testing.T) {
 
 	// Write initial config with only drive1.
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	initialCfg := fmt.Sprintf("[%q]\nsync_dir = %q\n", drive, syncDir1)
+	initialCfg := driveSection(drive, syncDir1)
 	require.NoError(t, os.WriteFile(cfgPath, []byte(initialCfg), 0o600))
 
 	opsCfgPath := writeMinimalConfig(t)
@@ -211,8 +211,7 @@ func TestE2E_SyncWatch_ControlSocketReload(t *testing.T) {
 	waitForRemoteFileContent(t, opsCfgPath, nil, remotePath1, beforeReloadContent)
 
 	// Rewrite config to add drive2.
-	updatedCfg := fmt.Sprintf("[%q]\nsync_dir = %q\n\n[%q]\nsync_dir = %q\n",
-		drive, syncDir1, drive2, syncDir2)
+	updatedCfg := driveSection(drive, syncDir1) + "\n" + driveSection(drive2, syncDir2)
 	require.NoError(t, os.WriteFile(cfgPath, []byte(updatedCfg), 0o600))
 
 	// Ask the daemon to reload through the durable control path. The reload

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +49,19 @@ type statIDJSON struct {
 func writeSyncConfig(t *testing.T, syncDir string) (string, map[string]string) {
 	t.Helper()
 
-	return writeSyncConfigForDriveID(t, drive, syncDir)
+	return writeSyncConfigWithOptions(t, syncDir, "")
+}
+
+// driveSection is the config section that syncs a test drive's own files with
+// syncDir: the drive's shortcuts are left out. A test of shared folders
+// writes its section without this.
+func driveSection(driveID, syncDir string) string {
+	ignored := make([]string, 0, len(suiteShortcuts[driveID]))
+	for _, shortcut := range suiteShortcuts[driveID] {
+		ignored = append(ignored, strconv.Quote(shortcut))
+	}
+
+	return fmt.Sprintf("[%q]\nsync_dir = %q\nignored_dirs = [%s]\n", driveID, syncDir, strings.Join(ignored, ", "))
 }
 
 // writeIsolatedSharedRootSyncConfig creates a per-test sync config that targets
@@ -624,9 +637,7 @@ func writeSyncConfigWithOptions(t *testing.T, syncDir string, extraTOML string) 
 
 	env := isolatedClient(t, drive)
 
-	content := fmt.Sprintf("%s\n[%q]\nsync_dir = %q\n", extraTOML, drive, syncDir)
-
-	cfgPath := writeConfigFile(t, content)
+	cfgPath := writeConfigFile(t, extraTOML+"\n"+driveSection(drive, syncDir))
 
 	return cfgPath, env
 }
@@ -644,10 +655,7 @@ func writeMultiDriveConfig(t *testing.T, syncDir1, syncDir2 string) (string, map
 
 	env := isolatedClient(t, drive, drive2)
 
-	content := fmt.Sprintf("[%q]\nsync_dir = %q\n\n[%q]\nsync_dir = %q\n",
-		drive, syncDir1, drive2, syncDir2)
-
-	cfgPath := writeConfigFile(t, content)
+	cfgPath := writeConfigFile(t, driveSection(drive, syncDir1)+"\n"+driveSection(drive2, syncDir2))
 
 	return cfgPath, env
 }

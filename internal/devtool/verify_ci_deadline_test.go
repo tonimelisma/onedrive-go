@@ -25,8 +25,8 @@ const ciJobSetupAllowance = 10 * time.Minute
 // the log has no goroutine dump naming the hung test and devtool never writes
 // its summary. So every go test deadline a job's profile can start for an
 // event, in the worst case, plus the job's setup, must fit inside the job's
-// timeout for that event. The e2e job runs the fast tier on a pull request
-// and e2e-full on the schedule; its timeout is
+// timeout for that event. The e2e job runs the integration tests, then the
+// fast tier on a pull request and e2e-full on the schedule; its timeout is
 // one value for each.
 func TestCIJobTimeoutsCoverEveryGoTestDeadline(t *testing.T) {
 	t.Parallel()
@@ -34,6 +34,7 @@ func TestCIJobTimeoutsCoverEveryGoTestDeadline(t *testing.T) {
 	workflow, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
 	require.NoError(t, err)
 
+	integration := profileGoTestDeadlines(t, &fakeRunner{}, VerifyIntegration)
 	cases := []struct {
 		job       string
 		event     string
@@ -44,9 +45,8 @@ func TestCIJobTimeoutsCoverEveryGoTestDeadline(t *testing.T) {
 		{job: "verify-full", event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyPublic)},
 		{job: "stress", event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyStress)},
 		{job: nightlySeedsJob, event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifySeeds)},
-		{job: "integration", event: ciEventPullRequest, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyIntegration)},
-		{job: "e2e", event: ciEventPullRequest, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyE2E)},
-		{job: "e2e", event: ciEventSchedule, deadlines: profileGoTestDeadlines(t, &fakeRunner{}, VerifyE2EFull)},
+		{job: "e2e", event: ciEventPullRequest, deadlines: integration + profileGoTestDeadlines(t, &fakeRunner{}, VerifyE2E)},
+		{job: "e2e", event: ciEventSchedule, deadlines: integration + profileGoTestDeadlines(t, &fakeRunner{}, VerifyE2EFull)},
 	}
 	for _, tc := range cases {
 		timeout := ciJobTimeout(t, string(workflow), tc.job, tc.event)

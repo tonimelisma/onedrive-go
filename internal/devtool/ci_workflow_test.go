@@ -241,11 +241,6 @@ func ciShortcutFixtureSources() map[string]map[string]string {
 // the value.
 func ciLiveJobVariables() map[string]map[string]string {
 	return map[string]map[string]string{
-		"integration": {
-			"ONEDRIVE_TEST_DRIVE":            "onedrive-test-drive-integration",
-			"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": "onedrive-test-allowed-accounts",
-			"ONEDRIVE_TEST_CATALOG":          "onedrive-test-catalog",
-		},
 		"e2e": {
 			"ONEDRIVE_TEST_DRIVE":            "onedrive-test-drive-e2e",
 			"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": "onedrive-test-allowed-accounts",
@@ -292,7 +287,7 @@ func TestCIWorkflowSetsNoTestDriveInJobEnv(t *testing.T) {
 	assert.Empty(t, ciDriveExposures(workflow))
 
 	// The same workflow with a step run ahead of the e2e job's masking step,
-	// with the allowlist back in the integration job's env, and with a step
+	// with the allowlist back in the job's env, and with a step
 	// that derives a drive's spelling itself.
 	e2eAt := strings.Index(workflow, "\n  e2e:\n")
 	require.Positive(t, e2eAt)
@@ -300,13 +295,13 @@ func TestCIWorkflowSetsNoTestDriveInJobEnv(t *testing.T) {
 		"    steps:\n", "    steps:\n      - run: go version\n", 1)
 	assert.Contains(t, ciDriveExposures(runFirst), "e2e: step 1 runs before the masking script")
 
-	jobEnv := strings.Replace(workflow, "\n  integration:\n", "\n  integration:\n"+
+	jobEnv := strings.Replace(workflow, "\n  e2e:\n", "\n  e2e:\n"+
 		"    env:\n      ONEDRIVE_ALLOWED_TEST_ACCOUNTS: ${{ vars.ONEDRIVE_ALLOWED_TEST_ACCOUNTS }}\n", 1)
-	assert.Contains(t, ciDriveExposures(jobEnv), "integration: job-level env sets ONEDRIVE_ALLOWED_TEST_ACCOUNTS")
+	assert.Contains(t, ciDriveExposures(jobEnv), "e2e: job-level env sets ONEDRIVE_ALLOWED_TEST_ACCOUNTS")
 
 	rederived := workflow[:e2eAt] + strings.Replace(workflow[e2eAt:],
-		"      - name: Run E2E tests\n        run: |\n",
-		"      - name: Run E2E tests\n        run: |\n          echo \"$ONEDRIVE_TEST_DRIVE\" | sed 's/:/_/'\n", 1)
+		"      - name: Run integration tests\n        id: integration\n        run: |\n",
+		"      - name: Run integration tests\n        id: integration\n        run: |\n          echo \"$ONEDRIVE_TEST_DRIVE\" | sed 's/:/_/'\n", 1)
 	require.NotEqual(t, workflow, rederived)
 	assert.Contains(t, ciDriveExposures(rederived), "e2e: a step derives a spelling with sed; the masking script exports it")
 
@@ -335,34 +330,32 @@ func TestCIWorkflowSetsNoTestDriveInJobEnv(t *testing.T) {
 	ownShell := strings.Replace(workflow, testStep, testStep+ciPlainShell+"\n", 1)
 	assert.Contains(t, strings.Join(ciDriveExposures(ownShell), "\n"), "has a shell of its own and prints past the filter")
 	assert.Contains(t, ciDriveExposures(strings.Replace(workflow, ciLiveShell+"\n", "", 1)),
-		"integration: the steps do not print through "+ciLiveShellScript)
+		"e2e: the steps do not print through "+ciLiveShellScript)
 
 	// The same workflow handing the masking step a drive's value, as a
 	// repository variable did, and naming another vault secret.
-	const fromVault = "          ONEDRIVE_TEST_DRIVE_FROM_VAULT: onedrive-test-drive-integration\n"
+	const fromVault = "          ONEDRIVE_TEST_DRIVE_FROM_VAULT: onedrive-test-drive-e2e\n"
 	byValue := strings.Replace(workflow, fromVault,
-		"          ONEDRIVE_TEST_DRIVE: ${{ vars.ONEDRIVE_TEST_DRIVE_INTEGRATION }}\n", 1)
+		"          ONEDRIVE_TEST_DRIVE: ${{ vars.ONEDRIVE_TEST_DRIVE_E2E }}\n", 1)
 	require.NotEqual(t, workflow, byValue)
 	problems := strings.Join(ciDriveExposures(byValue), "\n")
-	assert.Contains(t, problems, "integration: the masking step receives ONEDRIVE_TEST_DRIVE itself; it reads it from Key Vault")
-	assert.Contains(t, problems, "integration: the masking step names no vault secret for ONEDRIVE_TEST_DRIVE")
-	assert.Contains(t, problems, "integration: step 2 reads a test drive variable itself")
+	assert.Contains(t, problems, "e2e: the masking step receives ONEDRIVE_TEST_DRIVE itself; it reads it from Key Vault")
+	assert.Contains(t, problems, "e2e: the masking step names no vault secret for ONEDRIVE_TEST_DRIVE")
+	assert.Contains(t, problems, "e2e: step 2 reads a test drive variable itself")
 
 	otherSecret := strings.Replace(workflow, fromVault,
-		"          ONEDRIVE_TEST_DRIVE_FROM_VAULT: onedrive-test-drive-e2e\n", 1)
+		"          ONEDRIVE_TEST_DRIVE_FROM_VAULT: onedrive-test-drive-other\n", 1)
 	assert.Contains(t, ciDriveExposures(otherSecret),
-		`integration: the masking step reads ONEDRIVE_TEST_DRIVE from "onedrive-test-drive-e2e", want "onedrive-test-drive-integration"`)
+		`e2e: the masking step reads ONEDRIVE_TEST_DRIVE from "onedrive-test-drive-other", want "onedrive-test-drive-e2e"`)
 
-	// And with the integration job outside the `live` environment, and with
+	// And with the job outside the `live` environment, and with
 	// its vault named by another variable.
-	integrationAt := strings.Index(workflow, "\n  integration:\n")
-	require.Positive(t, integrationAt)
-	noEnvironment := workflow[:integrationAt] + strings.Replace(workflow[integrationAt:],
+	noEnvironment := workflow[:e2eAt] + strings.Replace(workflow[e2eAt:],
 		ciLiveEnvironment+"\n", "", 1)
-	assert.Contains(t, ciDriveExposures(noEnvironment), "integration: the job does not run in the live environment")
-	otherVault := workflow[:integrationAt] + strings.Replace(workflow[integrationAt:],
+	assert.Contains(t, ciDriveExposures(noEnvironment), "e2e: the job does not run in the live environment")
+	otherVault := workflow[:e2eAt] + strings.Replace(workflow[e2eAt:],
 		"AZURE_KEY_VAULT: ${{ vars.AZURE_KEY_VAULT }}", "AZURE_KEY_VAULT: kv-other", 1)
-	assert.Contains(t, strings.Join(ciDriveExposures(otherVault), "\n"), `integration: job-level env sets AZURE_KEY_VAULT to "kv-other"`)
+	assert.Contains(t, strings.Join(ciDriveExposures(otherVault), "\n"), `e2e: job-level env sets AZURE_KEY_VAULT to "kv-other"`)
 }
 
 // ciDriveExposures lists every way the CI workflow's live jobs could print a
@@ -1076,7 +1069,7 @@ func TestCISlowJobsSkipATreeAnEarlierRunPassed(t *testing.T) {
 		}), "the tree check runs %s", want)
 	}
 
-	for _, name := range []string{"verify-lint", "verify-unit", "integration", "e2e"} {
+	for _, name := range []string{"verify-lint", "verify-unit", "e2e"} {
 		job, exists := byName[name]
 		require.True(t, exists, "ci.yml has no %s job", name)
 		needs, needsErr := job.needs()

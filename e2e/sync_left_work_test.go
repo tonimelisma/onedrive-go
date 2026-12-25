@@ -10,8 +10,7 @@ import (
 // syncLeftWorkErrorPattern matches the command error of a one-shot sync that
 // left work, for one mount ("sync left 2 files unsynced") or for several,
 // however the closing count names its drives and shared folders. Only the
-// error line counts: the --debug log on the same stream quotes the error too,
-// and stays when a settled standing condition takes the error line away.
+// error line counts: the --debug log on the same stream quotes the error too.
 var syncLeftWorkErrorPattern = regexp.MustCompile(
 	`(?m)^Error: .*(?:left \d+ files? unsynced|left files unsynced \(see above\))`)
 

@@ -142,8 +142,7 @@ func TestE2E_Orchestrator_OneDriveFails(t *testing.T) {
 	// drive2's missing token causes a session error in the orchestrator.
 	env := isolatedClient(t, drive)
 
-	content := fmt.Sprintf("[%q]\nsync_dir = %q\n\n[%q]\nsync_dir = %q\n",
-		drive, syncDir1, drive2, syncDir2)
+	content := driveSection(drive, syncDir1) + "\n" + driveSection(drive2, syncDir2)
 
 	cfgPath := writeConfigFile(t, content)
 
@@ -329,8 +328,7 @@ func TestE2E_Orchestrator_WatchPausedDrive(t *testing.T) {
 	// Create config with drive2 paused.
 	env := isolatedClient(t, drive, drive2)
 
-	content := fmt.Sprintf("[%q]\nsync_dir = %q\n\n[%q]\nsync_dir = %q\npaused = true\n",
-		drive, syncDir1, drive2, syncDir2)
+	content := driveSection(drive, syncDir1) + "\n" + driveSection(drive2, syncDir2) + "paused = true\n"
 
 	cfgPath := writeConfigFile(t, content)
 

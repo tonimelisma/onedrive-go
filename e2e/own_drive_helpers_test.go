@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 )
@@ -145,6 +146,35 @@ func (d *ownDrive) everything(ctx context.Context) ([]ownDriveItem, error) {
 	}
 
 	return items, nil
+}
+
+// shortcutPaths are the paths from the drive's root of every shortcut on it.
+func (d *ownDrive) shortcutPaths(ctx context.Context) ([]string, error) {
+	items, err := d.everything(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*ownDriveItem, len(items))
+	for i := range items {
+		byID[items[i].ID] = &items[i]
+	}
+	var paths []string
+	for i := range items {
+		if items[i].RemoteItem == nil {
+			continue
+		}
+		shortcutPath := items[i].Name
+		// The root has no parent and is no part of a path. A listing that
+		// names a folder as its own ancestor ends here too.
+		at := byID[items[i].ParentReference.ID]
+		for depth := 0; at != nil && at.ParentReference.ID != "" && depth < len(items); depth++ {
+			shortcutPath = path.Join(at.Name, shortcutPath)
+			at = byID[at.ParentReference.ID]
+		}
+		paths = append(paths, shortcutPath)
+	}
+
+	return paths, nil
 }
 
 // foreignNames are the names of everything on the drive, at every depth, that
