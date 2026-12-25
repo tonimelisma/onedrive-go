@@ -79,8 +79,8 @@ an item and a kind of action (`RetryWorkKey`): a file whose folder gets
 another name keeps its attempts and its backoff
 (`TestSteps_ARetryFollowsItsItem`). Its paths say where the work was last, for
 `status`, and the prune against a plan gives back those that changed, so that an
-upload session opened for the old path ends. `held_deletes` has the item with
-what the user was shown and confirms. `kept_local_folders` has the items that
+upload session opened for the old path ends. `held_deletes` has OneDrive's ID of
+the item with what the user was shown and confirms. `kept_local_folders` has the items that
 OneDrive no longer has and that stayed here for what sync ignores in them
 (R-2.17.2); a row goes once that is no longer so.
 

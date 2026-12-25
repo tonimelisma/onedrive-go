@@ -338,14 +338,14 @@ func (flow *engineFlow) itemPolicy(
 		return nil, nil, fmt.Errorf("sync: reading the recorded mount points the hold guards: %w", err)
 	}
 	policy := &syncdecide.Policy{
-		Approved: map[syncdecide.ItemSide]bool{}, MountPoints: map[syncdecide.Key]bool{},
+		Approved: map[syncdecide.ItemDelete]bool{}, MountPoints: map[syncdecide.Key]bool{},
 		Now: flow.deps.now(),
 	}
 	policy.RecentDeletes[syncdecide.Here] = recent[syncdomain.DeleteSafetySideLocal]
 	policy.RecentDeletes[syncdecide.OneDrive] = recent[syncdomain.DeleteSafetySideRemote]
 
 	for i := range approved {
-		policy.Approved[syncdecide.ItemSide{Item: syncdecide.Key(approved[i].Item), Side: decideSide(approved[i].Side)}] = true
+		policy.Approved[syncdecide.ItemDelete{ID: approved[i].ItemID, From: decideSide(approved[i].Side)}] = true
 	}
 	if len(boundaries) == 0 {
 		return policy, approved, nil
@@ -767,16 +767,15 @@ func (flow *engineFlow) forecastPlan(
 	for _, held := range decision.Held {
 		x := s.Item(held.Item)
 		side := syncdomain.DeleteSafetySideRemote
-		if held.Side == syncdecide.Here {
+		if held.From == syncdecide.Here {
 			side = syncdomain.DeleteSafetySideLocal
 		}
-		path, err := syncdecide.PathOf(s.find, held.Side, x.Sides[held.Side].On())
+		path, err := syncdecide.PathOf(s.find, held.From, x.Sides[held.From].On())
 		if err != nil {
 			return nil, fmt.Errorf("sync: naming held item %d by path: %w", x.Key, err)
 		}
 		f.plan.HeldDeletes = append(f.plan.HeldDeletes, syncdomain.HeldDelete{
-			Path: path, Side: side, Reason: held.Reason, ItemType: x.Type,
-			ItemID: x.Sides[syncdecide.OneDrive].Facts.ID, Item: int64(x.Key),
+			Path: path, Side: side, Reason: held.Reason, ItemType: x.Type, ItemID: held.ID,
 		})
 	}
 	if err := s.forecast(func(work *syncexec.StepWork) {

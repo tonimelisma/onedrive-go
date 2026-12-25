@@ -415,7 +415,7 @@ func (w *Work) step(at ItemSide, kind StepKind) Step {
 		step.To = w.asidePlace(x, at.Side)
 	}
 	if kind == Delete {
-		step.To, step.Confirmed = step.Before.On(), w.approved[at]
+		step.To, step.Confirmed = step.Before.On(), w.approved[x.deleteOn(at.Side)]
 	}
 
 	return step

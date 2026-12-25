@@ -108,7 +108,7 @@ type Seen struct {
 	began int64
 	notes []Note
 	// approved are the deletes the user confirmed (Policy).
-	approved map[ItemSide]bool
+	approved map[ItemDelete]bool
 }
 
 // The rules by which a move made here does not stand as it was made.

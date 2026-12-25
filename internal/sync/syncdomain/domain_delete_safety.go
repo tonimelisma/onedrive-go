@@ -62,11 +62,10 @@ type HeldDelete struct {
 	Side     DeleteSafetySide
 	Reason   DeleteSafetyReason
 	ItemType ItemType
-	// ItemID binds a confirmation to the item that was held, so the same
-	// path holding a different item later is not covered by it.
+	// ItemID is OneDrive's ID of what is held. It binds a confirmation to
+	// that item, so the same path holding a different item later is not
+	// covered by it.
 	ItemID string
-	// Item is the item held.
-	Item int64
 }
 
 // heldDeleteTokenLength is how many hex digits of the held set's digest a

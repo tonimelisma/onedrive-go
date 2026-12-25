@@ -289,7 +289,7 @@ func TestSyncStore_LogsPlanChanges(t *testing.T) {
 	hold := func(ctx context.Context, store *SyncStore) error {
 		return store.ReplaceHeldDeletes(ctx, []syncdomain.HeldDelete{{
 			Path: "gone.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany,
-			ItemType: syncdomain.ItemTypeFile, ItemID: "item-1", Item: 1,
+			ItemType: syncdomain.ItemTypeFile, ItemID: "item-1",
 		}})
 	}
 	clearLedger := func(ctx context.Context, store *SyncStore) error {

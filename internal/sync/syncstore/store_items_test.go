@@ -159,7 +159,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 	d.t.Helper()
 	ctx := d.t.Context()
 	part, whole, partLook, wholeLook := d.answeredLook(o)
-	policy := &syncdecide.Policy{Now: time.Unix(0, d.now), Approved: map[syncdecide.ItemSide]bool{}}
+	policy := &syncdecide.Policy{Now: time.Unix(0, d.now), Approved: map[syncdecide.ItemDelete]bool{}}
 	decide := func(known syncdecide.Known, look *syncdecide.Look) *syncdecide.Decision {
 		d.t.Helper()
 		seen, reads, err := syncdecide.Recognize(known, look)
@@ -171,7 +171,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 		return decision
 	}
 	for _, held := range decide(whole, wholeLook).Held {
-		policy.Approved[syncdecide.ItemSide{Item: held.Item, Side: held.Side}] = true
+		policy.Approved[held.ItemDelete] = true
 	}
 	all, decision := decide(whole, wholeLook), decide(part, partLook)
 	require.Equal(d.t, besidesFolderTimes(all.Items, &whole, &part), decision.Items)
@@ -1053,14 +1053,14 @@ func TestStoreItems_AHeldDeleteNamesItsItem(t *testing.T) {
 
 	d, ctx := newItemDrive(t, 1), t.Context()
 	held := []syncdomain.HeldDelete{{
-		Item: 7,
-		Path: "f", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile,
+		ItemID: "f-id",
+		Path:   "f", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile,
 	}}
 	require.NoError(t, d.ReplaceHeldDeletes(ctx, held))
 	got, err := d.ListHeldDeletes(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, held, got)
-	held[0].Item = 0
+	held[0].ItemID = ""
 	require.Error(t, d.ReplaceHeldDeletes(ctx, held), "a delete of no item cannot be confirmed")
 }
 

@@ -266,16 +266,20 @@ func (m *modelSync) workOut() (*Decision, error) {
 			look[OneDrive].Answers[read] = m.w.sides[OneDrive].answer(read)
 		}
 	}
-	policy := &Policy{Now: modelNow(), Approved: map[ItemSide]bool{}}
+	policy := &Policy{Now: modelNow(), Approved: map[ItemDelete]bool{}}
 	if m.confirm {
-		for key := range m.store {
-			policy.Approved[ItemSide{Item: key, Side: Here}] = true
-			policy.Approved[ItemSide{Item: key, Side: OneDrive}] = true
+		for _, x := range seen.rows {
+			policy.Approved[x.deleteOn(Here)] = true
+			policy.Approved[x.deleteOn(OneDrive)] = true
 		}
 	}
 	d, err := Decide(seen, policy)
 	if err != nil {
 		return nil, err
+	}
+
+	if slices.ContainsFunc(d.Held, func(held HeldDelete) bool { return held.ID == "" }) {
+		return nil, errors.New("a held delete names no item of OneDrive's")
 	}
 
 	return d, sameFromPart(known, &look, policy, d, m.without)

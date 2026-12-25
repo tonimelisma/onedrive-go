@@ -104,8 +104,8 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a refused confirmation asks for no replan")
 
 	held := []syncdomain.HeldDelete{
-		{Path: "Docs/a.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, ItemID: "item-a", Item: 1},
-		{Path: "Docs/b.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, ItemID: "item-b", Item: 2},
+		{Path: "Docs/a.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, ItemID: "item-a"},
+		{Path: "Docs/b.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, ItemID: "item-b"},
 	}
 	require.NoError(t, eng.store.ReplaceHeldDeletes(ctx, held[:1]))
 	shownBefore := syncdomain.ConfirmationOf(held[:1])

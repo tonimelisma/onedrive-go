@@ -6,13 +6,25 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
+// ItemDelete names the delete of an item by OneDrive's ID of it and the side it
+// deletes from. Unlike an item's Key, the ID is the item's in every store.
+type ItemDelete struct {
+	ID   string
+	From Side
+}
+
+func (x *row) deleteOn(side Side) ItemDelete {
+	return ItemDelete{ID: x.Sides[OneDrive].Facts.ID, From: side}
+}
+
 // HeldDelete is a delete that waits for the user, on the side it would delete
 // from. The delete-safety hold (R-6.2.5) keeps what the checks of each single
 // delete cannot judge: a tree that is not there looks as if everything in it
 // was deleted.
 type HeldDelete struct {
-	ItemSide
+	ItemDelete
 
+	Item   Key
 	Reason syncdomain.DeleteSafetyReason
 }
 
@@ -48,7 +60,7 @@ func (d *decider) holdDeletes() {
 			}
 			if why != "" {
 				x.held, x.lives = true, true
-				d.Held = append(d.Held, HeldDelete{ItemSide: ItemSide{Item: x.Key, Side: on}, Reason: why})
+				d.Held = append(d.Held, HeldDelete{ItemDelete: x.deleteOn(on), Item: x.Key, Reason: why})
 			}
 		}
 	}
@@ -61,7 +73,7 @@ func (d *decider) holdDeletes() {
 func (d *decider) deletesOn(on Side) (gone []*row, deletes int) {
 	for _, x := range d.rows {
 		if x.Sides[on.Other()].Presence != Gone || x.Sides[on].Presence != Has ||
-			d.policy.Approved[ItemSide{Item: x.Key, Side: on}] {
+			d.policy.Approved[x.deleteOn(on)] {
 			continue
 		}
 		if on == Here && x.Sides[OneDrive].Facts.ID == "" {

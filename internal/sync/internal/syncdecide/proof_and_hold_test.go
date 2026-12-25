@@ -81,12 +81,12 @@ func TestDecide_AConfirmationCoversWhatWasHeld(t *testing.T) {
 	const confirmed, since = 60, 130
 	known, look := benchDrive(400)
 	deleteHere(look, confirmed+since)
-	policy := &Policy{Approved: map[ItemSide]bool{}}
+	policy := &Policy{Approved: map[ItemDelete]bool{}}
 	first, err := decideOn(t, known, look, policy)
 	require.NoError(t, err)
 	require.Len(t, first.Held, confirmed+since)
 	for _, held := range first.Held[:confirmed] {
-		policy.Approved[held.ItemSide] = true
+		policy.Approved[held.ItemDelete] = true
 	}
 	d, err := decideOn(t, known, look, policy)
 	require.NoError(t, err)
@@ -94,13 +94,13 @@ func TestDecide_AConfirmationCoversWhatWasHeld(t *testing.T) {
 	steps := openWork(d, syncdomain.SyncBidirectional).Ready()
 	require.Len(t, steps, confirmed)
 	for _, step := range steps {
-		require.True(t, policy.Approved[ItemSide{Item: step.Item, Side: step.Side}])
+		require.True(t, policy.Approved[ItemDelete{ID: step.Before.Facts.ID, From: step.Side}])
 		require.True(t, step.Confirmed, "a confirmed delete does not count against the next ones")
 	}
 
-	other := &Policy{Approved: map[ItemSide]bool{}}
+	other := &Policy{Approved: map[ItemDelete]bool{}}
 	for _, held := range first.Held {
-		other.Approved[ItemSide{Item: held.Item, Side: held.Side.Other()}] = true
+		other.Approved[ItemDelete{ID: held.ID, From: held.From.Other()}] = true
 	}
 	d, err = decideOn(t, known, look, other)
 	require.NoError(t, err)
@@ -280,7 +280,7 @@ func TestDecide_AHeldDeleteOfAReplacedFileHasTheIDItHad(t *testing.T) {
 	require.Len(t, d.Held, deleted+1)
 	at := slices.IndexFunc(d.Held, func(held HeldDelete) bool { return held.Item == known.Items[file].Key })
 	require.GreaterOrEqual(t, at, 0)
-	require.Equal(t, had, d.seen.by[d.Held[at].Item].Sides[OneDrive].Facts.ID)
+	require.Equal(t, ItemDelete{ID: had, From: Here}, d.Held[at].ItemDelete)
 }
 
 // Validates: R-6.2.5

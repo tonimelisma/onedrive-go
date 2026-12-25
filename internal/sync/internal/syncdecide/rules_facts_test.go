@@ -345,10 +345,10 @@ func TestDecide_TooManyDeletesAreHeld(t *testing.T) {
 			known, look := benchDrive(400)
 			require.Len(t, known.Items, 406)
 			deleteHere(look, c.deleted)
-			policy := &Policy{Approved: map[ItemSide]bool{}}
+			policy := &Policy{Approved: map[ItemDelete]bool{}}
 			policy.RecentDeletes[OneDrive] = c.recent
 			for i := range known.Items {
-				policy.Approved[ItemSide{Item: known.Items[i].Key, Side: OneDrive}] = c.approved
+				policy.Approved[ItemDelete{ID: known.Items[i].Sides[OneDrive].Facts.ID, From: OneDrive}] = c.approved
 			}
 			d, err := decideOn(t, known, look, policy)
 			require.NoError(t, err)
@@ -380,10 +380,10 @@ func TestDecide_NoFolderGivesWayWhileDeletesAreHeld(t *testing.T) {
 		look[Here].Entries = append(look[Here].Entries, Entry{
 			Ref: "new", Parent: look[OneDrive].Entries[folder].Parent, Name: "new", Type: syncdomain.ItemTypeFolder,
 		})
-		policy := &Policy{Now: modelNow(), Approved: map[ItemSide]bool{}}
+		policy := &Policy{Now: modelNow(), Approved: map[ItemDelete]bool{}}
 		policy.RecentDeletes[OneDrive] = 60
 		for i := range known.Items {
-			policy.Approved[ItemSide{Item: known.Items[i].Key, Side: OneDrive}] = approved
+			policy.Approved[ItemDelete{ID: known.Items[i].Sides[OneDrive].Facts.ID, From: OneDrive}] = approved
 		}
 		d, err := decideOn(t, known, look, policy)
 		require.NoError(t, err)

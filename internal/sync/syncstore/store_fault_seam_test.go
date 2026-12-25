@@ -44,7 +44,7 @@ func TestFault_ReadFailureIsReturnedNotEmpty(t *testing.T) {
 
 	store, fault := newFaultStore(t)
 	ctx := t.Context()
-	require.NoError(t, store.ReplaceHeldDeletes(ctx, []syncdomain.HeldDelete{{Path: "x.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, Item: 1}}))
+	require.NoError(t, store.ReplaceHeldDeletes(ctx, []syncdomain.HeldDelete{{Path: "x.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, ItemID: "id-1"}}))
 
 	fault.Arm("FROM held_deletes", syncfixture.ErrInjectedFault)
 	held, err := store.ListHeldDeletes(ctx)

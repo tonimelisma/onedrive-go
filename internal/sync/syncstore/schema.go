@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 38
+	currentSyncStoreGeneration = 39
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -51,13 +51,12 @@ CREATE TABLE kept_local_folders (item INTEGER PRIMARY KEY, mtime INTEGER NOT NUL
 
 -- The deletes the last plan held, with what the user is shown of each and confirms.
 CREATE TABLE held_deletes (
-    item      INTEGER NOT NULL CHECK(item > 0),
+    item_id   TEXT    NOT NULL CHECK(item_id <> ''),
     side      TEXT    NOT NULL CHECK(side IN ('local', 'remote')),
     path      TEXT    NOT NULL,
     reason    TEXT    NOT NULL DEFAULT '',
     item_type TEXT    NOT NULL DEFAULT 'file',
-    item_id   TEXT    NOT NULL DEFAULT '',
-    PRIMARY KEY (item, side)
+    PRIMARY KEY (item_id, side)
 );
 
 CREATE TABLE delete_ledger (

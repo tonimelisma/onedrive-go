@@ -8,9 +8,8 @@ import (
 
 // Policy is what Decide goes by beside the facts.
 type Policy struct {
-	// Approved are the deletes the user confirmed, by item and the side they
-	// delete from.
-	Approved map[ItemSide]bool
+	// Approved are the deletes the user confirmed.
+	Approved map[ItemDelete]bool
 	// RecentDeletes counts the unconfirmed deletes sync ran on each side
 	// within the delete-safety window.
 	RecentDeletes [sides]int

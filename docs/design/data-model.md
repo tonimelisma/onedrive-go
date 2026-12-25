@@ -57,16 +57,17 @@ rebuildable runtime facts:
 | `retry_work` | Exact delayed retry or blocked work | `(item, action_type)` |
 | `block_scopes` | Shared blocker timing and lifecycle | `scope_key` |
 | `observation_state` | Content drive owner, primary cursor, and remote refresh cadence | zero-or-one row |
-| `held_deletes` | Deletes that wait for the user's confirmation | `(item, side)` |
+| `held_deletes` | Deletes that wait for the user's confirmation | `(item_id, side)` |
 | `delete_ledger` | Deletes sync ran without confirmation, by side and commit time, for the proportional hold's 24-hour window | zero or more rows |
 | `local_hash_cache` | Hashes a full scan computed for files no item has, with the metadata that must still match (R-2.2.8) | zero or more rows |
 | `mount_boundaries` | Folders crossed into another filesystem under `cross_filesystems` | `path` |
 | `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item`, `mtime` |
 | `out_of_sight` | Paths here whose truth the last scan could not record, and since which look | `path` |
 
-What is remembered about an item (`retry_work`, `held_deletes`,
-`kept_local_folders`) is keyed by the item, so it goes where the item goes: a
-folder that gets another name changes no key.
+What is remembered about an item (`retry_work`, `kept_local_folders`) is keyed
+by the item, so it goes where the item goes: a folder that gets another name
+changes no key. Nor does it change one of `held_deletes`, whose key is
+OneDrive's ID of the item.
 
 ## `items`
 
@@ -300,11 +301,13 @@ folder is gone, or holds something sync sees.
 
 ## `held_deletes`
 
-`held_deletes` lists the deletes the last live plan held: `item`, `side`
-(`local` or `remote`, where the delete would remove content), and what the user
-is shown of each, `path`, `reason` (`side_vanished`, `too_many` or
-`mount_point_gone`), `item_type` and `item_id`. `sync --confirm-deletes`
-releases exactly these rows, matched by item and side. Every live plan replaces
+`held_deletes` lists the deletes the last live plan held: `item_id`, OneDrive's
+ID of the item, `side` (`local` or `remote`, where the delete would remove
+content), and what the user is shown of each, `path`, `reason`
+(`side_vanished`, `too_many` or `mount_point_gone`) and `item_type`. An item
+without an ID was never on both sides, so no delete of it can wait: the store
+refuses such a row. `sync --confirm-deletes` releases exactly these rows,
+matched by ID and side. Every live plan replaces
 the table; the decision reads it only as the set a confirmation approves.
 
 ## `delete_ledger`

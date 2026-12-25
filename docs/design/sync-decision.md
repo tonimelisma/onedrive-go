@@ -309,7 +309,7 @@ The engine writes what waits to `held_deletes`, for `status` (condition
 `deletes_held`) and the report of the pass. `sync --confirm-deletes` approves
 exactly those rows, as does a running watch's user by count and token
 (R-6.2.17, [sync-engine.md](sync-engine.md), Confirming Held Deletes in a
-Running Watch). They are matched by item and side (`Policy.Approved`), and what
+Running Watch). They are matched by OneDrive's ID of the item and side (`Policy.Approved`), and what
 was not among them is judged again. A confirmed delete never enters the ledger,
 and the confirmation clears the ledger of the sides it approved. The limits are
 policy, not configuration (R-6.4.3).

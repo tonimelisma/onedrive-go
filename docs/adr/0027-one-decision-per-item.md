@@ -41,7 +41,7 @@ One item, one number, one decision, not stored. Every look names the items both 
 
 ## Consequences
 
-Folders are rows with a parent, so a path is worked out and never the key. Everything the store keeps about an item (retries, held deletes, kept folders, notes of begun steps) is kept under its number. An action exists only for a step, and one without a step is an error. A decision has to be right from a part of the drive, so whoever reads the look has to pass what surrounds a change, and `Recognize` and `Decide` refuse a part that is too small. A store of an older generation is rebuilt.
+Folders are rows with a parent, so a path is worked out and never the key. Everything the store keeps about an item (retries, kept folders, notes of begun steps) is kept under its number; a held delete is kept under OneDrive's ID, which the user's confirmation is bound to. An action exists only for a step, and one without a step is an error. A decision has to be right from a part of the drive, so whoever reads the look has to pass what surrounds a change, and `Recognize` and `Decide` refuse a part that is too small. A store of an older generation is rebuilt.
 
 ## Confirmation
 

@@ -17,7 +17,6 @@ type HeldDeleteRow struct {
 	Reason   string
 	ItemType syncdomain.ItemType
 	ItemID   string
-	Item     int64 // the item held
 }
 
 // ReplaceHeldDeletes records the current plan's held deletes, replacing the
@@ -40,8 +39,8 @@ func (s *SyncStore) ReplaceHeldDeletes(ctx context.Context, held []syncdomain.He
 	}
 	for i := range held {
 		if _, err = tx.ExecContext(ctx,
-			`INSERT INTO held_deletes (item, side, path, reason, item_type, item_id) VALUES (?, ?, ?, ?, ?, ?)`,
-			held[i].Item, string(held[i].Side), held[i].Path, string(held[i].Reason), held[i].ItemType.String(), held[i].ItemID,
+			`INSERT INTO held_deletes (item_id, side, path, reason, item_type) VALUES (?, ?, ?, ?, ?)`,
+			held[i].ItemID, string(held[i].Side), held[i].Path, string(held[i].Reason), held[i].ItemType.String(),
 		); err != nil {
 			return fmt.Errorf("syncstore: recording held delete %s: %w", held[i].Path, err)
 		}
@@ -62,7 +61,7 @@ func (s *SyncStore) ReplaceHeldDeletes(ctx context.Context, held []syncdomain.He
 // QueryHeldDeleteRowsWithRunner reads the held set.
 func QueryHeldDeleteRowsWithRunner(ctx context.Context, runner sqlTxRunner) ([]HeldDeleteRow, error) {
 	rows, err := runner.QueryContext(ctx,
-		`SELECT path, side, reason, item_type, item_id, item FROM held_deletes ORDER BY side, path`)
+		`SELECT path, side, reason, item_type, item_id FROM held_deletes ORDER BY side, path`)
 	if err != nil {
 		return nil, fmt.Errorf("query held deletes: %w", err)
 	}
@@ -74,7 +73,7 @@ func QueryHeldDeleteRowsWithRunner(ctx context.Context, runner sqlTxRunner) ([]H
 			row      HeldDeleteRow
 			itemType string
 		)
-		if err := rows.Scan(&row.Path, &row.Side, &row.Reason, &itemType, &row.ItemID, &row.Item); err != nil {
+		if err := rows.Scan(&row.Path, &row.Side, &row.Reason, &itemType, &row.ItemID); err != nil {
 			return nil, fmt.Errorf("scan held delete: %w", err)
 		}
 		parsed, parseErr := syncdomain.ParseItemType(itemType)
@@ -114,7 +113,6 @@ func HeldDeletesFromRows(rows []HeldDeleteRow) []syncdomain.HeldDelete {
 			Reason:   syncdomain.DeleteSafetyReason(rows[i].Reason),
 			ItemType: rows[i].ItemType,
 			ItemID:   rows[i].ItemID,
-			Item:     rows[i].Item,
 		})
 	}
 	return held
