@@ -1488,6 +1488,7 @@ func SyncHistories() []SyncHistory {
 		},
 		{
 			Name:  "a folder respelled here beside a new file of its old name, its file moved into a folder deleted here",
+			Needs: []string{"tells-case"},
 			Start: "c/in.txt d/",
 			Steps: []string{
 				"here: mv c C; put c =file-c; rm d",
