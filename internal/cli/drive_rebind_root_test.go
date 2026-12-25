@@ -171,5 +171,5 @@ func TestRunDriveRebindRoot_CountsFilesInATildeSyncDir(t *testing.T) {
 
 	require.NoError(t, runDriveRebindRootWithInput(t.Context(), cc, bytes.NewBufferString(""), true))
 	assert.Contains(t, out.String(), "holds 2 files now")
-	assert.Contains(t, out.String(), filepath.Join(home, "sync")+" holds", "the expanded path is shown")
+	assert.Contains(t, out.String(), "; ~/sync holds", "the folder is shown as the config writes it")
 }

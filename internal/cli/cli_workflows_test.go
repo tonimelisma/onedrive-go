@@ -277,9 +277,7 @@ func TestLogoutCommand_ListsTheFolderOfADriveOnItsDefaultFolder(t *testing.T) {
 	cc := newCommandContext(&out, cfgPath)
 	require.NoError(t, runLogoutWithContext(t.Context(), cc, false))
 
-	home, err := os.UserHomeDir()
-	require.NoError(t, err)
-	assert.Contains(t, out.String(), cid.String()+" ("+filepath.Join(home, "OneDrive")+")",
+	assert.Contains(t, out.String(), cid.String()+" (~/OneDrive)",
 		"a drive on its default folder is listed with that folder, not an empty setting")
 }
 

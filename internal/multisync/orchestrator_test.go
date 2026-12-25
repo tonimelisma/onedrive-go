@@ -435,11 +435,9 @@ func seedShortcutChildStateArtifactsForTest(
 		require.NoError(t, os.WriteFile(statePath+"-shm", []byte("shm"), 0o600))
 		require.NoError(t, os.WriteFile(statePath+"-journal", []byte("journal"), 0o600))
 	}
-	childRoot := child.Engine.LocalRoot
 	sessionStore := driveops.NewSessionStore(dataDir, slog.New(slog.DiscardHandler))
 	require.NoError(t, sessionStore.Save(child.Engine.RemoteDriveID, "/queued-upload.bin", &driveops.SessionRecord{
 		MountID:    childMountID,
-		LocalRoot:  childRoot,
 		SessionURL: "https://example.com/upload",
 		FileHash:   "queued",
 	}))

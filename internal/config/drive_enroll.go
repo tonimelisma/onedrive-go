@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
 // AddDriveRequest names one drive to enroll and what enrolling it needs.
@@ -153,14 +154,14 @@ func enrollLocked(req *AddDriveRequest, io configIO, now time.Time, logger *slog
 		return AddDriveResult{}, err
 	}
 
-	plan, err := planEnrollment(req, &snapshot, io, now)
+	plan, err := planEnrollment(req, &snapshot, now)
 	if err != nil {
 		return AddDriveResult{}, err
 	}
 
 	// Only a missing directory matters here, to report it as completed; any
 	// other failure to stat it is MakeSyncDir's to report, one step later.
-	_, statErr := io.statLocalPath(ExpandTilde(plan.syncDir))
+	_, statErr := localpath.Stat(ExpandTilde(plan.syncDir))
 	dirMissing := errors.Is(statErr, os.ErrNotExist)
 	logger.Debug("drive enrollment planned",
 		slog.String("drive", req.Drive.String()),
@@ -194,9 +195,9 @@ func readEnrollmentSnapshot(req *AddDriveRequest, io configIO) (enrollmentSnapsh
 	snapshot.configData, snapshot.configExists = configData, configExists
 	snapshot.config = DefaultConfig()
 	if configExists {
-		cfg, parseErr := newConfigLoader(io).parseStrict(req.ConfigPath, configData)
+		cfg, parseErr := parseValidConfig(req.ConfigPath, configData)
 		if parseErr != nil {
-			return enrollmentSnapshot{}, markInvalidConfig(fmt.Errorf("loading config: %w", parseErr))
+			return enrollmentSnapshot{}, fmt.Errorf("loading config: %w", parseErr)
 		}
 		snapshot.config = cfg
 	}
@@ -223,7 +224,7 @@ func readEnrollmentSnapshot(req *AddDriveRequest, io configIO) (enrollmentSnapsh
 // and the config text after its section is appended or completed. A config
 // text that strict loading would reject (two drives sharing a sync
 // directory, say) fails here, before anything is written.
-func planEnrollment(req *AddDriveRequest, snapshot *enrollmentSnapshot, io configIO, now time.Time) (enrollmentPlan, error) {
+func planEnrollment(req *AddDriveRequest, snapshot *enrollmentSnapshot, now time.Time) (enrollmentPlan, error) {
 	section, sectionExists := snapshot.config.Drives[req.Drive]
 	catalogAfter := cloneCatalog(snapshot.catalog)
 	applyEnrollmentToCatalog(catalogAfter, req, now)
@@ -261,7 +262,7 @@ func planEnrollment(req *AddDriveRequest, snapshot *enrollmentSnapshot, io confi
 		return enrollmentPlan{}, err
 	}
 	if plan.newConfig != nil {
-		if _, checkErr := newConfigLoader(io).parseStrict(req.ConfigPath, plan.newConfig); checkErr != nil {
+		if _, checkErr := parseValidConfig(req.ConfigPath, plan.newConfig); checkErr != nil {
 			return enrollmentPlan{}, fmt.Errorf("checking the config with the drive added: %w", checkErr)
 		}
 	}
@@ -278,14 +279,11 @@ func planEnrollment(req *AddDriveRequest, snapshot *enrollmentSnapshot, io confi
 // section's own display_name, else (shared drives) the name the caller
 // resolved, else the default.
 func enrolledDisplayName(req *AddDriveRequest, section *Drive, catalog *Catalog) string {
-	switch {
-	case section.DisplayName != "":
-		return section.DisplayName
-	case req.Drive.IsShared() && req.DisplayName != "":
+	if section.DisplayName == "" && req.Drive.IsShared() && req.DisplayName != "" {
 		return req.DisplayName
-	default:
-		return DefaultDisplayName(req.Drive, catalog.AccountLabel(req.Drive))
 	}
+
+	return catalog.DriveDisplayName(req.Drive, section)
 }
 
 // catalogLacksRecords reports whether the catalog is missing a record this

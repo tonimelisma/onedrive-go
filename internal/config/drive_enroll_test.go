@@ -341,7 +341,7 @@ func TestAddDrive_RerunCompletesEachPartialState(t *testing.T) {
 			leave: func(t *testing.T, f enrollFixture, req *AddDriveRequest) {
 				t.Helper()
 				enrollThenForget(t, req, nil)
-				require.NoError(t, deleteDriveKeys(t.Context(), f.configPath, req.Drive, displayNameKey))
+				require.NoError(t, deleteDriveKeysForTest(t.Context(), f.configPath, req.Drive, displayNameKey))
 			},
 			wantCompleted: true,
 		},
@@ -351,7 +351,7 @@ func TestAddDrive_RerunCompletesEachPartialState(t *testing.T) {
 			leave: func(t *testing.T, f enrollFixture, req *AddDriveRequest) {
 				t.Helper()
 				enrollThenForget(t, req, nil)
-				require.NoError(t, deleteDriveKeys(t.Context(), f.configPath, req.Drive, syncDirKey))
+				require.NoError(t, deleteDriveKeysForTest(t.Context(), f.configPath, req.Drive, syncDirKey))
 			},
 			wantCompleted: true,
 		},
@@ -465,8 +465,8 @@ func TestAddDrive_SharedSectionIsOneWrite(t *testing.T) {
 			leave: func(t *testing.T, f enrollFixture, req *AddDriveRequest) {
 				t.Helper()
 				enrollThenForget(t, req, nil)
-				require.NoError(t, deleteDriveKeys(t.Context(), f.configPath, req.Drive, syncDirKey))
-				require.NoError(t, deleteDriveKeys(t.Context(), f.configPath, req.Drive, displayNameKey))
+				require.NoError(t, deleteDriveKeysForTest(t.Context(), f.configPath, req.Drive, syncDirKey))
+				require.NoError(t, deleteDriveKeysForTest(t.Context(), f.configPath, req.Drive, displayNameKey))
 			},
 		},
 	}
@@ -491,7 +491,7 @@ func TestAddDrive_SharedSectionIsOneWrite(t *testing.T) {
 			require.NoError(t, err)
 
 			require.Len(t, configWrites, 1, "the section must be written once")
-			cfg, err := newConfigLoader(defaultConfigIO()).parseStrict(f.configPath, configWrites[0])
+			cfg, err := parseValidConfig(f.configPath, configWrites[0])
 			require.NoError(t, err)
 			assert.Equal(t, enrollTestSharedName, cfg.Drives[req.Drive].DisplayName)
 			assert.NotEmpty(t, cfg.Drives[req.Drive].SyncDir)

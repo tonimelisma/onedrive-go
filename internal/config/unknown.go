@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -54,8 +53,6 @@ func driveKeyTypes() map[string]reflect.Type {
 // collectUnknownGlobalKeyErrors inspects TOML metadata for undecoded keys
 // and returns individual errors for each unknown global key. Drive sections
 // (keys containing ":") are skipped because they are parsed separately.
-// Used by both the strict path (checkUnknownKeys) and the lenient path
-// (LoadOrDefaultLenient, which collects these as warnings).
 func collectUnknownGlobalKeyErrors(md *toml.MetaData) []error {
 	var errs []error
 
@@ -70,12 +67,6 @@ func collectUnknownGlobalKeyErrors(md *toml.MetaData) []error {
 	}
 
 	return errs
-}
-
-// checkUnknownKeys wraps collectUnknownGlobalKeyErrors for the strict loading
-// path, joining all errors into a single error.
-func checkUnknownKeys(md *toml.MetaData) error {
-	return errors.Join(collectUnknownGlobalKeyErrors(md)...)
 }
 
 // unknownGlobalKeyError describes an unknown top-level key, suggesting the

@@ -158,7 +158,7 @@ func TestNightlyReportPostsCommitStatus(t *testing.T) {
 		description string
 	}{
 		{name: "green", remote: greenNightlyRemote, state: "success", description: "every nightly job passed"},
-		{name: "red", remote: redNightlyRemote, state: "failure", description: "1 of 6 nightly jobs failed"},
+		{name: "red", remote: redNightlyRemote, state: "failure", description: "1 of 5 nightly jobs failed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -249,7 +249,6 @@ func TestNightlyReportIssueTextHoldsOnlyJobsTestsAndTheRunURL(t *testing.T) {
 		"stress":                     "timed_out",
 		nightlySeedsJob:              checkConclusionSkipped,
 		"verify-full (macos-latest)": checkConclusionFailure,
-		"verify":                     checkConclusionFailure,
 	}, nightlyReportJobEntry())
 	remote.jobLogs[nightlyTestE2ELog] = failedStepLog(t, VerifyE2EFull, fastE2EStepName, "=== RUN   "+nightlyTestTest+"\n"+
 		"    sync_test.go:40: upload /"+marker+"/a.txt: item "+marker+" not found\n"+
@@ -264,14 +263,13 @@ func TestNightlyReportIssueTextHoldsOnlyJobsTestsAndTheRunURL(t *testing.T) {
 
 	shape := strings.ReplaceAll(body, nightlyTestRunURL, "<run>")
 	shape = strings.ReplaceAll(shape, nightlyTestKey, "<test>")
-	for _, job := range []string{"verify-full (macos-latest)", nightlySeedsJob, "stress", "verify", nightlyTestE2EJob} {
+	for _, job := range []string{"verify-full (macos-latest)", nightlySeedsJob, "stress", nightlyTestE2EJob} {
 		shape = strings.ReplaceAll(shape, "`"+job+"`", "<job>")
 	}
 	assert.Equal(t, "The scheduled CI run failed: <run>\n\n"+
 		"- <job>: failed; failed tests: `<test>`\n"+
 		"- <job>: did not run\n"+
 		"- <job>: timed out\n"+
-		"- <job>: failed\n"+
 		"- <job>: failed; its log could not be read (GitHub answered HTTP 404)\n\n"+
 		"Each failure is claimed and fixed by an increment through `go run ./cmd/devtool nightly check`. "+
 		"Only a scheduled run of main writes this issue, and it closes on the next one that passes; "+
@@ -705,7 +703,7 @@ func TestNightlyReportNamesAJobThatDidNotRun(t *testing.T) {
 		nightlyQueuedE2EJob(), nightlyReportJobEntry())
 	runNightlyReport(t, both, false)
 	require.Len(t, both.statuses, 1)
-	assert.Equal(t, "1 of 6 nightly jobs failed; did not run: e2e", both.statuses[0].description)
+	assert.Equal(t, "1 of 5 nightly jobs failed; did not run: e2e", both.statuses[0].description)
 
 	const legs = 12
 	many := nightlyRunReport{}
@@ -778,11 +776,6 @@ func TestNightlyRequiredJobsExistInWorkflow(t *testing.T) {
 		report.blockEntries(ciJobConcurrencyKey), "one report runs at a time, and a running report is never canceled")
 	assertNightlyReportDryRun(t, report)
 
-	aggregate, ok := byName[nightlyAggregateJob]
-	require.True(t, ok)
-	aggregateNeeds, err := aggregate.needs()
-	require.NoError(t, err)
-	assert.ElementsMatch(t, nightlyAggregateNeeds(), aggregateNeeds, "the aggregate repeats exactly the jobs it waits for")
 	for _, line := range report.lines {
 		assert.NotContains(t, line, "secrets.", "the report job reads no repository secret")
 		assert.NotContains(t, line, "vars.", "the report job reads no repository variable")

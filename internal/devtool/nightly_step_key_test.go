@@ -25,7 +25,7 @@ func TestNightlyFailureKeysKeyAStepByItsRecord(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, checkConclusionFailure)
-	remote.jobs = nightlyRunView(t, map[string]string{nightlyTestUbuntuLeg: checkConclusionFailure, "verify": checkConclusionFailure})
+	remote.jobs = nightlyRunView(t, map[string]string{nightlyTestUbuntuLeg: checkConclusionFailure})
 	remote.jobLogs["10"] = "2026-11-09T10:20:00Z ==> golangci-lint\n" +
 		"2026-11-09T10:21:00Z internal/sync/a.go:1:1: an issue the linter found\n" +
 		"2026-11-09T10:21:01Z " + failedStepLog(t, VerifyPublic, lintStepName, "") +

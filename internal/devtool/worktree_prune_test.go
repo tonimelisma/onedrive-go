@@ -99,7 +99,6 @@ func (r *pruneTestRepo) prune(dryRun bool, processRunning func(int, string) bool
 func (r *pruneTestRepo) branchExists(branch string) bool {
 	r.t.Helper()
 
-	//nolint:gosec // test drives git against a temporary repository.
 	cmd := exec.CommandContext(r.t.Context(), "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
 	cmd.Dir = r.mainRoot
 
@@ -109,7 +108,6 @@ func (r *pruneTestRepo) branchExists(branch string) bool {
 func pruneGit(t *testing.T, cwd string, args ...string) {
 	t.Helper()
 
-	//nolint:gosec // test drives git against temporary repositories with explicit args.
 	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = cwd
 	output, err := cmd.CombinedOutput()
@@ -142,7 +140,6 @@ func TestNewPruneTestRepo_StartsNoBackgroundMaintenance(t *testing.T) {
 	trace := filepath.Join(t.TempDir(), "trace2.json")
 	require.NoError(t, os.WriteFile(filepath.Join(repo.mainRoot, "traced.txt"), []byte("traced\n"), 0o600))
 	for _, args := range [][]string{{"add", "traced.txt"}, {"commit", "-m", "traced"}, {"push", "origin", "main"}} {
-		//nolint:gosec // test drives git against a temporary repository with explicit args.
 		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = repo.mainRoot
 		cmd.Env = append(os.Environ(), "GIT_TRACE2_EVENT="+trace)
@@ -150,7 +147,7 @@ func TestNewPruneTestRepo_StartsNoBackgroundMaintenance(t *testing.T) {
 		require.NoError(t, err, string(output))
 	}
 
-	events, err := os.ReadFile(trace) //nolint:gosec // the test's own trace file.
+	events, err := os.ReadFile(trace)
 	require.NoError(t, err)
 	require.Contains(t, string(events), `"receive-pack"`, "the trace must cover the push into origin")
 	assert.Zero(t, strings.Count(string(events), `"maintenance","run"`), "git maintenance runs started by add, commit and push")

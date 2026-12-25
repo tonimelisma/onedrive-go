@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
 	"os"
@@ -276,7 +277,7 @@ func TestConfigWrites_DoNotUseAmbientLogger(t *testing.T) {
 
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 	require.NoError(t, SetDriveKeyForTest(t.Context(), path, cid, "sync_dir", "~/OneDrive Local"))
-	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "sync_dir"))
+	require.NoError(t, deleteDriveKeysForTest(t.Context(), path, cid, "sync_dir"))
 	require.NoError(t, DeleteDriveSection(t.Context(), path, cid))
 
 	assert.Empty(t, logOutput.String())
@@ -545,7 +546,14 @@ func TestSetDriveKey_MultipleSections(t *testing.T) {
 	assert.True(t, *business.Paused)
 }
 
-// --- deleteDriveKeys tests ---
+// --- withDriveKeysDeleted tests ---
+
+// deleteDriveKeysForTest deletes keys of a drive section from a config file.
+func deleteDriveKeysForTest(ctx context.Context, path string, cid driveid.CanonicalID, keys ...string) error {
+	return defaultConfigLocker().editConfig(ctx, path, func(data []byte) ([]byte, error) {
+		return withDriveKeysDeleted(data, cid, keys...)
+	})
+}
 
 func TestDeleteDriveKeys_KeyExists(t *testing.T) {
 	dir := t.TempDir()
@@ -561,7 +569,7 @@ func TestDeleteDriveKeys_KeyExists(t *testing.T) {
 	assert.Contains(t, string(data), "paused = true")
 
 	// Delete the key.
-	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "paused"))
+	require.NoError(t, deleteDriveKeysForTest(t.Context(), path, cid, "paused"))
 
 	data, err = localpath.ReadFile(path)
 	require.NoError(t, err)
@@ -581,7 +589,7 @@ func TestDeleteDriveKeys_KeyAbsent(t *testing.T) {
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 
 	// Deleting a key that doesn't exist should be idempotent.
-	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "paused"))
+	require.NoError(t, deleteDriveKeysForTest(t.Context(), path, cid, "paused"))
 
 	cfg := loadWrittenConfig(t, path)
 	d := cfg.Drives[cid]
@@ -596,7 +604,7 @@ func TestDeleteDriveKeys_SectionNotFound(t *testing.T) {
 
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 
-	err := deleteDriveKeys(t.Context(), path, otherCID, "paused")
+	err := deleteDriveKeysForTest(t.Context(), path, otherCID, "paused")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
 }
@@ -610,8 +618,8 @@ func TestDeleteDriveKeys_IdempotentDoubleDelete(t *testing.T) {
 	require.NoError(t, SetDriveKeyForTest(t.Context(), path, cid, "paused", "true"))
 
 	// Delete twice — second should be no-op.
-	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "paused"))
-	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "paused"))
+	require.NoError(t, deleteDriveKeysForTest(t.Context(), path, cid, "paused"))
+	require.NoError(t, deleteDriveKeysForTest(t.Context(), path, cid, "paused"))
 
 	data, err := localpath.ReadFile(path)
 	require.NoError(t, err)
@@ -636,8 +644,8 @@ func TestDeleteDriveKeys_PausedUntilRoundTrip(t *testing.T) {
 	assert.Equal(t, "2026-03-01T00:00:00Z", *d.PausedUntil)
 
 	// Delete both keys.
-	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "paused"))
-	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "paused_until"))
+	require.NoError(t, deleteDriveKeysForTest(t.Context(), path, cid, "paused"))
+	require.NoError(t, deleteDriveKeysForTest(t.Context(), path, cid, "paused_until"))
 
 	cfg = loadWrittenConfig(t, path)
 	d = cfg.Drives[cid]
@@ -1136,7 +1144,7 @@ paused = true
 	cid := driveid.MustCanonicalID("personal:user-outlook-com")
 
 	// Deleting "paused" must NOT delete "paused_until".
-	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "paused"))
+	require.NoError(t, deleteDriveKeysForTest(t.Context(), path, cid, "paused"))
 
 	data, err := localpath.ReadFile(path)
 	require.NoError(t, err)
@@ -1180,7 +1188,7 @@ paused=true
 	writeConfigFixture(t, path, []byte(content))
 
 	cid := driveid.MustCanonicalID("personal:user-outlook-com")
-	require.NoError(t, deleteDriveKeys(t.Context(), path, cid, "paused"))
+	require.NoError(t, deleteDriveKeysForTest(t.Context(), path, cid, "paused"))
 
 	data, err := localpath.ReadFile(path)
 	require.NoError(t, err)

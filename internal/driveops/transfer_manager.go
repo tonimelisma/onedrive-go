@@ -27,9 +27,8 @@ type TransferManager struct {
 	// syncFile flushes a finalized download to disk before it is renamed
 	// into place. It is (*os.File).Sync in production; a seam only because
 	// TargetFS hands out real files, so nothing else can observe the fsync.
-	syncFile         func(*os.File) error
-	sessionMountID   string
-	sessionLocalRoot string
+	syncFile       func(*os.File) error
+	sessionMountID string
 	// now is the clock a recorded session's expiry is judged on. It is the
 	// wall clock unless the owner runs on a clock of its own (WithClock):
 	// the sync engine passes its run clock, so the instant a session record
@@ -86,13 +85,12 @@ func WithDiskCheck(minFreeSpace int64, fn func(string) (uint64, error)) Option {
 	}
 }
 
-// WithSessionScope tags newly persisted upload sessions with the mount that
+// WithSessionMount tags newly persisted upload sessions with the mount that
 // owns them, allowing lifecycle owners to purge orphaned child sessions without
 // touching explicit mounts that happen to target the same drive.
-func WithSessionScope(mountID, localRoot string) Option {
+func WithSessionMount(mountID string) Option {
 	return func(tm *TransferManager) {
 		tm.sessionMountID = strings.TrimSpace(mountID)
-		tm.sessionLocalRoot = strings.TrimSpace(localRoot)
 	}
 }
 

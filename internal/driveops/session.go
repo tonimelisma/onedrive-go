@@ -498,7 +498,7 @@ func (r *SessionRuntime) BootstrapMeta(tokenPath string) *http.Client {
 
 	client := r.bootstrapMeta[tokenPath]
 	if client == nil {
-		client = graphtransport.BootstrapMetadataClient(r.logger, r.retryNotices, r.retryJitter)
+		client = graphtransport.RetryingClient(r.logger, nil, r.retryNotices, r.retryJitter)
 		r.bootstrapMeta[tokenPath] = client
 	}
 
@@ -530,8 +530,8 @@ func (r *SessionRuntime) interactiveClientsForKey(targetKey string) graphtranspo
 	if !built {
 		gate := &retry.ThrottleGate{}
 		clients = graphtransport.ClientSet{
-			Meta:     graphtransport.InteractiveMetadataClient(r.logger, gate, r.retryNotices, r.retryJitter),
-			Transfer: graphtransport.InteractiveTransferClient(r.logger, gate, r.retryNotices, r.retryJitter),
+			Meta:     graphtransport.RetryingClient(r.logger, gate, r.retryNotices, r.retryJitter),
+			Transfer: graphtransport.RetryingClient(r.logger, gate, r.retryNotices, r.retryJitter),
 		}
 		r.interactiveClients[targetKey] = clients
 	}
@@ -649,7 +649,9 @@ func (s *MountSession) resolveDrivePath(ctx context.Context, clean string) (*gra
 // lies with itemNotFound we fall back to the parent collection before
 // declaring the target missing.
 func (s *MountSession) ResolveDeleteTarget(ctx context.Context, remotePath string) (*graph.Item, error) {
-	return s.resolveConvergingPath(ctx, remotePath)
+	item, _, err := s.resolveConvergingPath(ctx, remotePath)
+
+	return item, err
 }
 
 // WaitPathVisible blocks until the remote path is readable through ordinary
@@ -663,7 +665,7 @@ func (s *MountSession) ResolveDeleteTarget(ctx context.Context, remotePath strin
 // the disagreement as its cause.
 func (s *MountSession) WaitPathVisible(ctx context.Context, remotePath string) (*graph.Item, error) {
 	started := time.Now()
-	item, err := s.resolveConvergingPath(ctx, remotePath)
+	item, _, err := s.resolveConvergingPath(ctx, remotePath)
 	if err == nil {
 		return item, nil
 	}
@@ -682,7 +684,7 @@ func (s *MountSession) WaitPathVisible(ctx context.Context, remotePath string) (
 			return nil, fmt.Errorf("wait for path %q visibility: %w", remotePath, sleepErr)
 		}
 
-		item, err = s.resolveConvergingPath(ctx, remotePath)
+		item, _, err = s.resolveConvergingPath(ctx, remotePath)
 		if err == nil {
 			s.logger.Debug("the changed path became visible",
 				slog.String("path", remotePath),
@@ -717,19 +719,21 @@ func visibilityMaySettle(err error) bool {
 // can answer itemNotFound for a name the listing already holds. A read whose
 // answers disagree (graph.ErrPathAnswersDisagree) is not "nothing", and is the
 // error: a delete's target is not taken from a listing because of it.
-func (s *MountSession) resolveConvergingPath(ctx context.Context, remotePath string) (*graph.Item, error) {
-	item, err := s.ResolveItem(ctx, remotePath)
-	if err == nil {
-		return item, nil
-	}
+// onlyListed says that the item came from the listing alone.
+func (s *MountSession) resolveConvergingPath(
+	ctx context.Context, remotePath string,
+) (item *graph.Item, onlyListed bool, err error) {
+	item, err = s.ResolveItem(ctx, remotePath)
 	if !errors.Is(err, graph.ErrNotFound) {
-		return nil, err
+		return item, false, err
 	}
 	s.logger.Debug("the read by path found nothing, looking in the parent's listing",
 		slog.String("path", remotePath),
 	)
 
-	return s.resolveItemFromParentListing(ctx, remotePath)
+	item, err = s.resolveItemFromParentListing(ctx, remotePath)
+
+	return item, true, err
 }
 
 // ListChildrenPages hands the children of the folder at remotePath to visit a
@@ -858,8 +862,7 @@ func (s *MountSession) deleteResolvedPath(
 		return err
 	}
 
-	lastResolution := deleteConvergenceResolutionUnknown
-
+	onlyListed := false
 	for attempt, delay := range s.visibilitySchedule() {
 		s.logger.Debug("the delete found no item, checking the path again",
 			slog.String("path", remotePath),
@@ -871,16 +874,15 @@ func (s *MountSession) deleteResolvedPath(
 			return fmt.Errorf("wait for delete path %q convergence: %w", remotePath, sleepErr)
 		}
 
-		resolution, item, resolveErr := s.resolveDeleteConvergenceTarget(ctx, remotePath)
-		switch {
-		case resolveErr != nil:
-			return fmt.Errorf("confirm delete path %q state: %w", remotePath, resolveErr)
-		case resolution == deleteConvergenceMissing:
+		item, listed, resolveErr := s.resolveConvergingPath(ctx, remotePath)
+		if errors.Is(resolveErr, graph.ErrNotFound) {
 			s.logger.Debug("the path is gone, so the delete is done", slog.String("path", remotePath))
 			return nil
 		}
-		currentID = item.ID
-		lastResolution = resolution
+		if resolveErr != nil {
+			return fmt.Errorf("confirm delete path %q state: %w", remotePath, resolveErr)
+		}
+		currentID, onlyListed = item.ID, listed
 
 		err = deleteByID(ctx, currentID)
 		if err == nil {
@@ -893,7 +895,7 @@ func (s *MountSession) deleteResolvedPath(
 
 	// A final exact-path miss plus parent-list-only hit that also deletes as
 	// itemNotFound is stale positive evidence, not authoritative existence.
-	if errors.Is(err, graph.ErrNotFound) && lastResolution == deleteConvergenceParentListing {
+	if onlyListed {
 		s.logger.Debug("only a stale listing still holds the path, so the delete is done",
 			slog.String("path", remotePath),
 			slog.String("item_id", currentID),
@@ -1047,38 +1049,6 @@ func (s *MountSession) walkByName(ctx context.Context, startID string, segments 
 	return current, nil
 }
 
-type deleteConvergenceResolution int
-
-const (
-	deleteConvergenceResolutionUnknown deleteConvergenceResolution = iota
-	deleteConvergenceExactPath
-	deleteConvergenceParentListing
-	deleteConvergenceMissing
-)
-
-func (s *MountSession) resolveDeleteConvergenceTarget(
-	ctx context.Context,
-	remotePath string,
-) (deleteConvergenceResolution, *graph.Item, error) {
-	item, err := s.ResolveItem(ctx, remotePath)
-	if err == nil {
-		return deleteConvergenceExactPath, item, nil
-	}
-	if !errors.Is(err, graph.ErrNotFound) {
-		return deleteConvergenceResolutionUnknown, nil, err
-	}
-
-	item, err = s.resolveItemFromParentListing(ctx, remotePath)
-	if err == nil {
-		return deleteConvergenceParentListing, item, nil
-	}
-	if errors.Is(err, graph.ErrNotFound) {
-		return deleteConvergenceMissing, nil, nil
-	}
-
-	return deleteConvergenceResolutionUnknown, nil, err
-}
-
 // resolveItemFromParentListing finds the name of remotePath in the listing of
 // its parent folder (findInParentListing). A delete and a visibility wait
 // both fall back to it when the read by path does not find the item.
@@ -1122,7 +1092,7 @@ func (s *MountSession) findInParentListing(ctx context.Context, parentPath, name
 		slog.String("path", parentPath),
 	)
 
-	parentItem, err := s.resolveConvergingPath(ctx, parentPath)
+	parentItem, _, err := s.resolveConvergingPath(ctx, parentPath)
 	if err != nil {
 		return ChildByName{}, err
 	}

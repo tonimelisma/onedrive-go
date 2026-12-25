@@ -135,23 +135,7 @@ func Equal(a, b string) bool {
 // EqualPath reports whether two slash-separated paths name the same OneDrive
 // item: the same number of segments, each pair of one key (Of).
 func EqualPath(a, b string) bool {
-	if a == b {
-		return true
-	}
-
-	aSegments := strings.Split(a, "/")
-	bSegments := strings.Split(b, "/")
-	if len(aSegments) != len(bSegments) {
-		return false
-	}
-
-	for i := range aSegments {
-		if !Equal(aSegments[i], bSegments[i]) {
-			return false
-		}
-	}
-
-	return true
+	return a == b || OfPath(a) == OfPath(b)
 }
 
 // Stored returns the form of a name this client stores and compares local

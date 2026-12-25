@@ -48,6 +48,7 @@ func TestSessionStore_SaveLoadDelete(t *testing.T) {
 	// Save a record.
 	now := time.Now().UTC().Truncate(time.Second)
 	err = store.Save(driveID, localPath, &SessionRecord{
+		LocalPath:  localPath,
 		SessionURL: "https://example.com/upload/abc",
 		FileHash:   "hash123",
 		CreatedAt:  now,
@@ -91,7 +92,6 @@ func TestSessionStore_ReopenPreservesUploadSession(t *testing.T) {
 		FileHash:   "restart-hash",
 		CreatedAt:  now,
 		MountID:    "personal:user-example-com",
-		LocalRoot:  "/sync/root",
 	}))
 
 	reopened := NewSessionStore(dir, testLogger(t))
@@ -102,7 +102,6 @@ func TestSessionStore_ReopenPreservesUploadSession(t *testing.T) {
 	assert.Equal(t, "https://example.com/upload/restart", rec.SessionURL)
 	assert.Equal(t, "restart-hash", rec.FileHash)
 	assert.Equal(t, "personal:user-example-com", rec.MountID)
-	assert.Equal(t, "/sync/root", rec.LocalRoot)
 	assert.True(t, rec.CreatedAt.Equal(now))
 }
 
@@ -113,17 +112,14 @@ func TestSessionStore_DeleteForMount_LeavesTheMountThatTookItsPlace(t *testing.T
 	dir := t.TempDir()
 	store := NewSessionStore(dir, testLogger(t))
 	childMountID := "parent|binding:docs"
-	childRoot := filepath.Join(dir, "Parent", "Shortcuts", "Docs")
 
 	require.NoError(t, store.Save(testSessionDriveID, "/child-a.bin", &SessionRecord{
 		MountID:    childMountID,
-		LocalRoot:  childRoot,
 		SessionURL: "https://example.com/a",
 		FileHash:   "a",
 	}))
 	require.NoError(t, store.Save(testSessionDriveID, "/child-b.bin", &SessionRecord{
 		MountID:    "parent|binding:swapped",
-		LocalRoot:  childRoot,
 		SessionURL: "https://example.com/b",
 		FileHash:   "b",
 	}))
@@ -153,8 +149,8 @@ func TestSessionStore_SaveAndLoadRoundTripTheCurrentRecord(t *testing.T) {
 	createdAt := time.Date(2026, 11, 13, 9, 30, 0, 0, time.UTC)
 	expiresAt := createdAt.Add(48 * time.Hour)
 	saved := SessionRecord{
+		LocalPath:   localPath,
 		MountID:     "mount-a",
-		LocalRoot:   "/sync/root",
 		SessionURL:  "https://example.com/upload/round-trip",
 		FileHash:    "round-trip-hash",
 		CreatedAt:   createdAt,
@@ -177,7 +173,6 @@ func TestSessionStore_SaveAndLoadRoundTripTheCurrentRecord(t *testing.T) {
 	want := saved
 	want.Version = currentSessionVersion
 	want.DriveID = testSessionDriveID
-	want.LocalPath = localPath
 	assert.Equal(t, want, *rec)
 }
 
@@ -266,8 +261,7 @@ func TestSessionStore_Load_RemovesARecordInAnyOtherFormat(t *testing.T) {
 			require.NoError(t, os.WriteFile(recordPath, []byte(tc.record), sessionFilePerms))
 
 			rec, found, err := store.Load(testSessionDriveID, localPath)
-			require.ErrorIs(t, err, ErrInvalidSessionRecord)
-			require.ErrorContains(t, err, tc.wantReason)
+			require.NoError(t, err)
 			assert.False(t, found)
 			assert.Nil(t, rec)
 			assert.NoFileExists(t, recordPath, "a record that cannot be resumed is removed")
@@ -275,7 +269,6 @@ func TestSessionStore_Load_RemovesARecordInAnyOtherFormat(t *testing.T) {
 			logged := unquotedLogs(&logs)
 			assert.Equal(t, 1, strings.Count(logged, "level=WARN"), "one warning: %s", logged)
 			assert.Contains(t, logged, filepath.Base(recordPath), "the warning names the file")
-			assert.Contains(t, logged, "local_path="+localPath, "the warning names the upload that starts over")
 			assert.Contains(t, logged, tc.wantReason, "the warning says why")
 			assert.NotContains(t, logged, sessionURL, "the warning never carries the upload URL")
 		})
@@ -284,9 +277,9 @@ func TestSessionStore_Load_RemovesARecordInAnyOtherFormat(t *testing.T) {
 
 // Validates: R-5.2.3, R-6.6.30
 //
-// An invalid record Load cannot remove is still reported once, with the
-// failure to remove it, and the upload still starts over.
-func TestSessionStore_Load_ReportsAnInvalidRecordItCannotRemove(t *testing.T) {
+// An invalid record Load cannot remove is returned with the reason and the
+// failure to remove it, for the caller to report once.
+func TestSessionStore_Load_ReturnsAnInvalidRecordItCannotRemove(t *testing.T) {
 	t.Parallel()
 
 	if os.Geteuid() == 0 {
@@ -304,15 +297,13 @@ func TestSessionStore_Load_ReportsAnInvalidRecordItCannotRemove(t *testing.T) {
 
 	rec, found, err := store.Load(testSessionDriveID, localPath)
 
-	require.ErrorIs(t, err, ErrInvalidSessionRecord)
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.ErrorContains(t, err, "version 1", "the error says why the record is invalid")
+	require.ErrorContains(t, err, filepath.Base(recordPath))
 	assert.False(t, found)
 	assert.Nil(t, rec)
 	assert.FileExists(t, recordPath)
-	logged := unquotedLogs(&logs)
-	assert.Equal(t, 1, strings.Count(logged, "level=WARN"), "one warning: %s", logged)
-	assert.Contains(t, logged, "could not be removed")
-	assert.Contains(t, logged, "version 1", "the warning says why the record is invalid")
-	assert.Contains(t, logged, "permission denied", "and why it is still there")
+	assert.Empty(t, logs.String(), "the caller reports it")
 }
 
 // Validates: R-5.2, R-6.6.30

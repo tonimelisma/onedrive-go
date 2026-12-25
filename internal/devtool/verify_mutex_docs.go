@@ -68,7 +68,7 @@ func isMutexRuleOwnFile(name string) bool {
 }
 
 func scanFileForUndocumentedMutexes(repoRoot string, path string) ([]checkViolation, error) {
-	f, err := os.Open(path) //nolint:gosec // repo-relative verifier input
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}

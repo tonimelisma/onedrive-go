@@ -82,7 +82,7 @@ func findDeadNames(repoRoot string) ([]checkViolation, error) {
 		if !isGo && !isDoc {
 			return nil
 		}
-		data, err := os.ReadFile(file) //nolint:gosec // repo-relative verifier input
+		data, err := os.ReadFile(file)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", rel, err)
 		}

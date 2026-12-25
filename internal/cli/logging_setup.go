@@ -84,9 +84,8 @@ func (cc *CLIContext) useLoggingConfig(logging config.LoggingConfig) error {
 		return nil
 	}
 
-	drive := &config.ResolvedDrive{LoggingConfig: logging}
-	logger, closer, openErr := buildLoggerDualWithStatusWriter(drive, cc.Flags, cc.Status())
-	cc.warnAboutLogging(drive, closer != nil, openErr)
+	logger, closer, openErr := buildLoggerDualWithStatusWriter(logging, cc.Flags, cc.Status())
+	cc.warnAboutLogging(logging, closer != nil, openErr)
 	if err := cc.replaceCommandLogger(logger, closer); err != nil {
 		return err
 	}
@@ -102,18 +101,18 @@ func (cc *CLIContext) useLoggingConfig(logging config.LoggingConfig) error {
 }
 
 // warnAboutLogging tells the user which logging settings the command logger
-// built from drive could not follow: a log file it could not open (openErr;
+// built from logging could not follow: a log file it could not open (openErr;
 // the console logs alone), an unknown log_format (the console uses auto) and,
 // when the log file is open, an unknown log_level (the file logs at info).
-func (cc *CLIContext) warnAboutLogging(drive *config.ResolvedDrive, logFileOpen bool, openErr error) {
+func (cc *CLIContext) warnAboutLogging(logging config.LoggingConfig, logFileOpen bool, openErr error) {
 	if openErr != nil {
-		cc.warnf("Warning: cannot open log file %q: %v\n", drive.LogFilePath(), openErr)
+		cc.warnf("Warning: cannot open log file %q: %v\n", logging.LogFilePath(), openErr)
 	}
-	if _, known := consoleLogFormat(drive); !known {
-		cc.warnf("Warning: unknown log_format %q in the config; using auto.\n", drive.LogFormat)
+	if _, known := consoleLogFormat(logging); !known {
+		cc.warnf("Warning: unknown log_format %q in the config; using auto.\n", logging.LogFormat)
 	}
-	if _, known := parseLogLevel(drive.LogLevel); logFileOpen && drive.LogLevel != "" && !known {
-		cc.warnf("Warning: unknown log_level %q in the config; logging to the log file at info.\n", drive.LogLevel)
+	if _, known := parseLogLevel(logging.LogLevel); logFileOpen && logging.LogLevel != "" && !known {
+		cc.warnf("Warning: unknown log_level %q in the config; logging to the log file at info.\n", logging.LogLevel)
 	}
 }
 
@@ -298,11 +297,11 @@ func (cc *CLIContext) closeCommandLogger() error {
 // for console output on statusWriter (stderr when nil). Configured log_level
 // applies only to file logging so ordinary command output stays quiet unless
 // the user asks for verbosity with --verbose or --debug.
-func buildLoggerWithStatusWriter(cfg *config.ResolvedDrive, flags CLIFlags, statusWriter io.Writer) *slog.Logger {
+func buildLoggerWithStatusWriter(logging config.LoggingConfig, flags CLIFlags, statusWriter io.Writer) *slog.Logger {
 	level := resolveConsoleLogLevel(flags)
 	opts := &slog.HandlerOptions{Level: level}
 
-	return slog.New(buildHandlerWithStatusWriter(statusWriterOrDefault(statusWriter), cfg, opts))
+	return slog.New(buildHandlerWithStatusWriter(statusWriterOrDefault(statusWriter), logging, opts))
 }
 
 // resolveConsoleLogLevel sets the console half of the command logger. The
@@ -334,11 +333,9 @@ func resolveConsoleLogLevel(flags CLIFlags) slog.Level {
 
 // resolveFileLogLevel is the log file's level: the config's log_level, or
 // info when it is empty or names no level (useLoggingConfig warns about it).
-func resolveFileLogLevel(cfg *config.ResolvedDrive) slog.Level {
-	if cfg.LogLevel != "" {
-		if mapped, ok := parseLogLevel(cfg.LogLevel); ok {
-			return mapped
-		}
+func resolveFileLogLevel(logging config.LoggingConfig) slog.Level {
+	if mapped, ok := parseLogLevel(logging.LogLevel); ok {
+		return mapped
 	}
 
 	return slog.LevelInfo
@@ -346,10 +343,10 @@ func resolveFileLogLevel(cfg *config.ResolvedDrive) slog.Level {
 
 // buildHandlerWithStatusWriter creates the console's slog.Handler on w, the
 // status stream (typically os.Stderr), in the format consoleLogFormat reads
-// from cfg, so the bootstrap logger (a nil cfg) and the configured logger
-// render the same way.
-func buildHandlerWithStatusWriter(w io.Writer, cfg *config.ResolvedDrive, opts *slog.HandlerOptions) slog.Handler {
-	format, _ := consoleLogFormat(cfg)
+// from logging, so the bootstrap logger (no settings) and the configured
+// logger render the same way.
+func buildHandlerWithStatusWriter(w io.Writer, logging config.LoggingConfig, opts *slog.HandlerOptions) slog.Handler {
+	format, _ := consoleLogFormat(logging)
 	switch format {
 	case logFormatJSON:
 		return slog.NewJSONHandler(w, withLevelNames(opts))
@@ -360,18 +357,16 @@ func buildHandlerWithStatusWriter(w io.Writer, cfg *config.ResolvedDrive, opts *
 	}
 }
 
-// consoleLogFormat is the console format cfg's log_format names: json, text
-// or auto, with auto for a nil config or an empty value. known is false for a
+// consoleLogFormat is the console format logging's log_format names: json, text
+// or auto, with auto for an empty value. known is false for a
 // value that names no format, which means auto too (useLoggingConfig warns
 // about it).
-func consoleLogFormat(cfg *config.ResolvedDrive) (format string, known bool) {
-	if cfg == nil || cfg.LogFormat == "" {
+func consoleLogFormat(logging config.LoggingConfig) (format string, known bool) {
+	switch logging.LogFormat {
+	case "":
 		return logFormatAuto, true
-	}
-
-	switch cfg.LogFormat {
 	case logFormatJSON, logFormatText, logFormatAuto:
-		return cfg.LogFormat, true
+		return logging.LogFormat, true
 	default:
 		return logFormatAuto, false
 	}
@@ -535,27 +530,27 @@ func diskLogLimits() logfile.Limits {
 }
 
 // buildLoggerDualWithStatusWriter creates an slog.Logger with optional dual
-// output. When cfg.LogFile is set, logs go to both statusWriter (stderr when
+// output. When logging.LogFile is set, logs go to both statusWriter (stderr when
 // nil; console format, CLI-flag-driven level) and the file (JSON format,
 // config log_level-driven level). Returns an io.Closer for the log file (nil
 // when no file is used) and, when the file could not be opened, why: the
 // logger then writes to the console alone. It writes no warning itself; the
 // command context does (useLoggingConfig).
 func buildLoggerDualWithStatusWriter(
-	cfg *config.ResolvedDrive, flags CLIFlags, statusWriter io.Writer,
+	logging config.LoggingConfig, flags CLIFlags, statusWriter io.Writer,
 ) (*slog.Logger, io.Closer, error) {
-	if cfg.LogFilePath() == "" {
-		return buildLoggerWithStatusWriter(cfg, flags, statusWriter), nil, nil
+	if logging.LogFilePath() == "" {
+		return buildLoggerWithStatusWriter(logging, flags, statusWriter), nil, nil
 	}
 
 	// Retention runs before the open, so an expired current log is removed and
 	// the open starts it afresh. What it could not do is reported once, through
 	// the logger built here; it never keeps the log from opening.
-	retentionErr := logfile.RemoveExpired(cfg.LogFilePath(), cfg.LogRetentionDays)
-	logger, closer, openErr := buildFileLogger(cfg, flags, statusWriter)
+	retentionErr := logfile.RemoveExpired(logging.LogFilePath(), logging.LogRetentionDays)
+	logger, closer, openErr := buildFileLogger(logging, flags, statusWriter)
 	if retentionErr != nil {
 		logger.Warn("could not remove expired log files",
-			slog.String("log_file", cfg.LogFilePath()),
+			slog.String("log_file", logging.LogFilePath()),
 			slog.Any("error", retentionErr),
 		)
 	}
@@ -563,28 +558,28 @@ func buildLoggerDualWithStatusWriter(
 	return logger, closer, openErr
 }
 
-// buildFileLogger opens cfg.LogFile and builds the dual console and file
+// buildFileLogger opens logging.LogFile and builds the dual console and file
 // logger on it, falling back to the console alone, and returning why, when
 // the file cannot be opened.
-func buildFileLogger(cfg *config.ResolvedDrive, flags CLIFlags, statusWriter io.Writer) (*slog.Logger, io.Closer, error) {
-	f, err := logfile.Open(cfg.LogFilePath(), diskLogLimits())
+func buildFileLogger(logging config.LoggingConfig, flags CLIFlags, statusWriter io.Writer) (*slog.Logger, io.Closer, error) {
+	f, err := logfile.Open(logging.LogFilePath(), diskLogLimits())
 	if err != nil {
 		// The warning names the log file and prints this as its reason.
-		return buildLoggerWithStatusWriter(cfg, flags, statusWriter), nil, err
+		return buildLoggerWithStatusWriter(logging, flags, statusWriter), nil, err
 	}
 
 	// Console handler: CLI-flag-driven level, config-driven format.
 	consoleLevel := resolveConsoleLogLevel(flags)
 	consoleHandler := buildHandlerWithStatusWriter(
 		statusWriterOrDefault(statusWriter),
-		cfg,
+		logging,
 		&slog.HandlerOptions{Level: consoleLevel},
 	)
 
 	// File handler: config-driven level, always JSON for machine parsing.
 	// The level is a variable so a config reload can move it (R-2.8.1).
 	fileLevel := new(slog.LevelVar)
-	fileLevel.Set(resolveFileLogLevel(cfg))
+	fileLevel.Set(resolveFileLogLevel(logging))
 	fileHandler := slog.NewJSONHandler(f, &slog.HandlerOptions{Level: fileLevel, ReplaceAttr: loglevel.ReplaceLevelName})
 
 	return slog.New(&multiHandler{handlers: []slog.Handler{consoleHandler, fileHandler}}), &logFileHandle{Closer: f, level: fileLevel}, nil

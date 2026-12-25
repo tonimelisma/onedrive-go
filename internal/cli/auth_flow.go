@@ -221,13 +221,13 @@ func runLogoutWithContext(ctx context.Context, cc *CLIContext, purge bool) error
 	logger := cc.Logger
 
 	cfg, catalog := loadLogoutState(cc.CfgPath, logger)
-	account, err := resolveLogoutAccountWithCatalog(cfg, catalog, cc.Flags.Account, purge, logger)
+	target, err := resolveLogoutAccount(cfg, catalog, cc.Flags.Account, purge, logger)
 	if err != nil {
 		return err
 	}
 
-	logger.Info("logout started", "account", account, "purge", purge)
-	result, err := executeLogout(ctx, cc, cfg, catalog, account, purge)
+	logger.Info("logout started", "account", target.Account.String(), "purge", purge)
+	result, err := executeLogout(ctx, cc, cfg, target, purge)
 	if err != nil {
 		return err
 	}

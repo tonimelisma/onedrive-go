@@ -89,7 +89,7 @@ func applySourceMtime(
 
 // checkSelfCopy returns an error if the copy would overwrite the source item.
 func checkSelfCopy(sourceID string, dest destInfo) error {
-	if isSelfReference(sourceID, dest) {
+	if dest.existingID != "" && dest.existingID == sourceID {
 		return errors.New("cannot copy a file over itself")
 	}
 

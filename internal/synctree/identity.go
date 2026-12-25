@@ -150,7 +150,7 @@ func (r *Root) BoundTo(identity FileIdentity) *Root {
 }
 
 func requireRootIdentity(handle rootHandle, identity FileIdentity) error {
-	dir, err := handle.Open(".")
+	dir, err := handle.OpenFile(".", os.O_RDONLY, 0)
 	if err != nil {
 		return fmt.Errorf("opening the sync folder to identify it: %w", err)
 	}

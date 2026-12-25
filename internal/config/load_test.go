@@ -17,13 +17,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-// loadLenientFileForTest is the lenient load of a config file that must
-// exist: the path LoadOrDefaultLenient takes once the file is there.
-func loadLenientFileForTest(path string, logger *slog.Logger) (*Config, []ConfigWarning, error) {
-	cfg, warnings, err := newConfigLoader(defaultConfigIO()).loadLenient(path, logger)
-	return cfg, warnings, markInvalidConfig(err)
-}
-
 // testLogger returns a debug-level logger that writes to t.Log, ensuring all
 // config debug output appears in test output for CI visibility.
 func testLogger(t *testing.T) *slog.Logger {
@@ -131,7 +124,7 @@ func TestLoadOrDefault_ValidationError(t *testing.T) {
 	path := writeTestConfig(t, `transfer_workers = 0`)
 	_, err := LoadOrDefault(path, testLogger(t))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "validation failed")
+	assert.Contains(t, err.Error(), "invalid config file "+path)
 }
 
 func TestLoadOrDefault_FileExists(t *testing.T) {
@@ -157,42 +150,6 @@ func TestLoadOrDefault_ReadManagedFileError(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "reading config file")
-	assert.Contains(t, err.Error(), "boom")
-}
-
-func TestLoadOrDefault_StatError(t *testing.T) {
-	_, err := loadOrDefaultWithIO("/tmp/config.toml", testLogger(t), configIO{
-		statManagedPath: func(path string) (os.FileInfo, error) {
-			return nil, errors.New("boom")
-		},
-	})
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "stating config file")
-	assert.Contains(t, err.Error(), "boom")
-}
-
-func TestLoadLenient_ReadManagedFileError(t *testing.T) {
-	_, _, err := newConfigLoader(configIO{
-		readManagedFile: func(path string) ([]byte, error) {
-			return nil, errors.New("boom")
-		},
-	}).loadLenient("/tmp/config.toml", testLogger(t))
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "reading config file")
-	assert.Contains(t, err.Error(), "boom")
-}
-
-func TestLoadOrDefaultLenient_StatError(t *testing.T) {
-	_, _, err := loadOrDefaultLenientWithIO("/tmp/config.toml", testLogger(t), configIO{
-		statManagedPath: func(path string) (os.FileInfo, error) {
-			return nil, errors.New("boom")
-		},
-	})
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "stating config file")
 	assert.Contains(t, err.Error(), "boom")
 }
 
@@ -620,7 +577,7 @@ func TestLoadLenient_UnknownKeys_ReturnsWarnings(t *testing.T) {
 unknown_global_key = "value"
 transfer_workers = 8
 `)
-	cfg, warnings, err := loadLenientFileForTest(path, testLogger(t))
+	cfg, warnings, err := LoadOrDefaultLenient(path, testLogger(t))
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 	require.Len(t, warnings, 1)
@@ -631,7 +588,7 @@ transfer_workers = 8
 // Validates: R-4.8.4
 func TestLoadLenient_InvalidValues_ReturnsWarnings(t *testing.T) {
 	path := writeTestConfig(t, `transfer_workers = 0`)
-	cfg, warnings, err := loadLenientFileForTest(path, testLogger(t))
+	cfg, warnings, err := LoadOrDefaultLenient(path, testLogger(t))
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 	require.NotEmpty(t, warnings)
@@ -651,7 +608,7 @@ func TestLoadLenient_InvalidValues_ReturnsWarnings(t *testing.T) {
 // Validates: R-4.8.4
 func TestLoadLenient_ValidConfig_NoWarnings(t *testing.T) {
 	path := writeTestConfig(t, `log_level = "debug"`)
-	cfg, warnings, err := loadLenientFileForTest(path, testLogger(t))
+	cfg, warnings, err := LoadOrDefaultLenient(path, testLogger(t))
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 	assert.Empty(t, warnings)
@@ -661,7 +618,7 @@ func TestLoadLenient_ValidConfig_NoWarnings(t *testing.T) {
 // Validates: R-4.8.4
 func TestLoadLenient_TOMLSyntaxError_Fatal(t *testing.T) {
 	path := writeTestConfig(t, `[invalid toml`)
-	_, _, err := loadLenientFileForTest(path, testLogger(t))
+	_, _, err := LoadOrDefaultLenient(path, testLogger(t))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parsing config file")
 }
@@ -683,7 +640,7 @@ func TestLoadLenient_UnknownDriveKeys_ReturnsWarnings(t *testing.T) {
 sync_dir = "~/OneDrive"
 unknown_drive_key = "value"
 `)
-	cfg, warnings, err := loadLenientFileForTest(path, testLogger(t))
+	cfg, warnings, err := LoadOrDefaultLenient(path, testLogger(t))
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 	require.Len(t, warnings, 1)
@@ -698,18 +655,11 @@ func TestLoadLenient_MixedWarnings(t *testing.T) {
 unknown_global_key = "value"
 transfer_workers = 0
 `)
-	cfg, warnings, err := loadLenientFileForTest(path, testLogger(t))
+	cfg, warnings, err := LoadOrDefaultLenient(path, testLogger(t))
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 	// Should have at least 2 warnings: one for unknown key, one for invalid value.
 	assert.GreaterOrEqual(t, len(warnings), 2)
-}
-
-// Validates: R-4.8.4
-func TestLoadLenient_FileNotFound_Fatal(t *testing.T) {
-	_, _, err := loadLenientFileForTest("/nonexistent/path/config.toml", testLogger(t))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "reading config file")
 }
 
 // Validates: R-4.8.4
@@ -720,7 +670,7 @@ func TestLoadLenient_DriveParseError_Warning(t *testing.T) {
 sync_dir = "~/OneDrive"
 paused = "not-a-bool"
 `)
-	cfg, warnings, err := loadLenientFileForTest(path, testLogger(t))
+	cfg, warnings, err := LoadOrDefaultLenient(path, testLogger(t))
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 	// The drive should not be in cfg.Drives (its section is invalid).
@@ -906,13 +856,16 @@ paused_until = "`+expired+`"
 	}
 }
 
-// Both loads name every problem of the drive sections, in the order of the
-// sections, and the lenient one keeps the drives it can read. In the order of
+// Both loads name every problem of the file, those of the drive sections in the
+// order of the sections, and the lenient one keeps the drives it can read. In the order of
 // a Go map, two runs of one command would list one file's problems differently.
 //
 // Validates: R-3.2.7, R-4.8.1
-func TestLoad_NamesEveryDriveSectionProblemInOrder(t *testing.T) {
+func TestLoad_NamesEveryProblemInOrder(t *testing.T) {
 	path := writeTestConfig(t, `
+transfer_workerz = 9
+check_workers = 0
+
 ["personal:a-example-com"]
 sync_dirr = "~/A"
 ownr = "A"
@@ -931,6 +884,8 @@ sync_dir = "~/D"
 		`unknown key "sync_dirr" in drive ["personal:a-example-com"]`,
 		`drive section ["personal:b-example-com"]: decoding drive data`,
 		`"c@example.com" is not an account ID; a section is named by its drive's ID, which 'onedrive-go drive list' shows`,
+		`unknown config key "transfer_workerz"`,
+		`check_workers`,
 	}
 
 	_, err := LoadOrDefault(path, testLogger(t))

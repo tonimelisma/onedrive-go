@@ -68,16 +68,10 @@ func buildConfiguredDriveEntries(
 		d := cfg.Drives[id]
 		state, _ := configuredDriveState(ctx, id, &d, syncQ)
 
-		// Use explicit display_name from config, falling back to auto-derived.
-		displayName := d.DisplayName
-		if displayName == "" {
-			displayName = config.DefaultDisplayName(id, stored.AccountLabel(id))
-		}
-
 		entries = append(entries, driveListEntry{
 			CanonicalID: id.String(),
-			DisplayName: displayName,
-			SyncDir:     config.EffectiveSyncDir(cfg, id, d.SyncDir, logger),
+			DisplayName: stored.DriveDisplayName(id, &d),
+			SyncDir:     shownSyncDir(cfg, id, logger),
 			State:       state,
 			Source:      "configured",
 			parsedCID:   id,
@@ -519,14 +513,14 @@ func sharedFoldersToEntries(folders []sharedFolderInfo) []driveListEntry {
 	for i := range folders {
 		f := &folders[i]
 		entries = append(entries, driveListEntry{
-			CanonicalID:         f.cid.String(),
+			CanonicalID:         f.target.ID.String(),
 			DisplayName:         f.displayName,
 			State:               driveStateAvailable,
 			Source:              "available",
 			OwnerName:           f.target.SharedByName,
 			OwnerEmail:          f.target.SharedByEmail,
-			OwnerIdentityStatus: f.target.OwnerIdentityStatus,
-			parsedCID:           f.cid,
+			OwnerIdentityStatus: f.target.ownerIdentityStatus(),
+			parsedCID:           f.target.ID,
 		})
 	}
 

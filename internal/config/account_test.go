@@ -176,8 +176,8 @@ func TestDriveDisplayName_ShowsTheAddressTheAccountHasNow(t *testing.T) {
 	for _, address := range []string{accountTestAddress, accountTestNewEmail} {
 		seedCatalogAccount(t, account, func(record *CatalogAccount) { record.Email = address })
 		catalog := storedCatalogForTest(t)
-		assert.Equal(t, address, catalog.driveDisplayName(account, &Drive{}))
-		assert.Equal(t, "Home", catalog.driveDisplayName(account, &Drive{DisplayName: "Home"}))
+		assert.Equal(t, address, catalog.DriveDisplayName(account, &Drive{}))
+		assert.Equal(t, "Home", catalog.DriveDisplayName(account, &Drive{DisplayName: "Home"}))
 
 		selected, _, err := MatchDrive(cfg, catalog, address, testLogger(t))
 		require.NoError(t, err)

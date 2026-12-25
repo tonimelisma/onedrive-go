@@ -318,7 +318,7 @@ func TestRoot_Open_FailureInjection(t *testing.T) {
 	runRootHandleErrorCase(t,
 		func(root *Root, targetErr error) {
 			root.ops.openRoot = func(dir string) (rootHandle, error) {
-				return &fakeRootHandle{openErr: targetErr}, nil
+				return &fakeRootHandle{openFileErr: targetErr}, nil
 			}
 		},
 		func(root *Root) error {
@@ -480,7 +480,6 @@ func TestRoot_MkdirExact_FailureInjection(t *testing.T) {
 }
 
 type fakeRootHandle struct {
-	openErr     error
 	openFileErr error
 	statErr     error
 	lstatErr    error
@@ -490,14 +489,6 @@ type fakeRootHandle struct {
 	chtimesErr  error
 	closeErr    error
 	fsys        fs.FS
-}
-
-func (h *fakeRootHandle) Open(name string) (*os.File, error) {
-	if h.openErr != nil {
-		return nil, h.openErr
-	}
-
-	return nil, errUnexpectedFakeRootCall
 }
 
 func (h *fakeRootHandle) OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {

@@ -193,7 +193,7 @@ func TestLoadShortcutRootStatusSnapshots_NamesTheFolderUnderTheDefaultSyncDir(t 
 	views := loadShortcutRootStatusSnapshots(t.Context(), cfg, testDriveLogger(t))[cid]
 
 	require.Len(t, views, 1)
-	assert.Equal(t, filepath.Join(config.EffectiveSyncDir(cfg, cid, "", testDriveLogger(t)), "Shortcuts", "Docs"),
+	assert.Equal(t, "~/OneDrive/Shortcuts/Docs",
 		views[0].DisplayLocalRoot)
 }
 
@@ -863,21 +863,34 @@ func TestInspectSavedLogin_InvalidTokenFileReturnsInvalidSavedLogin(t *testing.T
 	assert.Equal(t, authstate.ReasonInvalidSavedLogin, state)
 }
 
-func TestBuildStatusAccountsFromViews_PersonalDriveUsesAccountFacingName(t *testing.T) {
+// status names a drive by its display_name, and by its owner when the config
+// gives it none.
+func TestBuildStatusAccountsFromViews_DisplayNameNamesTheDrive(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:alice-example-com")
-	cfg := &config.Config{
-		Drives: map[driveid.CanonicalID]config.Drive{
-			cid: {SyncDir: "~/OneDrive", DisplayName: "My Home Drive"},
-		},
+	for _, tc := range []struct {
+		name, cid, displayName, want string
+	}{
+		{"personal named", "personal:alice-example-com", "My Home Drive", "My Home Drive"},
+		{"personal unnamed", "personal:alice-example-com", "", "Alice's personal OneDrive"},
+		{"business named", "business:alice-example-com", "Work Files", "Work Files"},
+		{"business unnamed", "business:alice-example-com", "", "Alice's work OneDrive"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cid := driveid.MustCanonicalID(tc.cid)
+			cfg := &config.Config{
+				Drives: map[driveid.CanonicalID]config.Drive{
+					cid: {SyncDir: "~/OneDrive", DisplayName: tc.displayName},
+				},
+			}
+
+			accounts := buildStatusAccountsFromViews(t.Context(), cfg, nil,
+				[]accountView{statusAccountView(authTestDisplayNameAlice, cid)}, &mockSyncStateQuerier{})
+
+			require.Len(t, accounts, 1)
+			assert.Equal(t, tc.want, accounts[0].Drives[0].Name)
+		})
 	}
-
-	accounts := buildStatusAccountsFromViews(t.Context(), cfg, nil,
-		[]accountView{statusAccountView(authTestDisplayNameAlice, cid)}, &mockSyncStateQuerier{})
-
-	require.Len(t, accounts, 1)
-	assert.Equal(t, "Alice's personal OneDrive", accounts[0].Drives[0].Name)
 }
 
 // A paused drive stays paused when its account has no saved login, read
@@ -2090,11 +2103,7 @@ func TestBuildConfiguredStatusDrive_ReportsDefaultSyncDirWhenUnset(t *testing.T)
 	drive := cfg.Drives[cid]
 	got := buildConfiguredStatusDrive(t.Context(), cfg, cid, &drive, &statusAccount{}, &mockSyncStateQuerier{})
 
-	assert.NotEmpty(t, got.Folder, "status must report the effective sync dir, not the raw configured value")
-	assert.Equal(t,
-		config.EffectiveSyncDir(cfg, cid, "", slog.New(slog.DiscardHandler)),
-		got.Folder,
-	)
+	assert.Equal(t, "~/OneDrive", got.Folder, "the default is shown in the form login writes to the config")
 }
 
 // Validates: R-3.5.1, R-4.1

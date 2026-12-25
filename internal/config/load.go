@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 
 	"github.com/BurntSushi/toml"
 )
@@ -34,150 +33,94 @@ func configWarningText(path, message string) string {
 	return path + ": " + message
 }
 
-// LoadOrDefault reads and parses a TOML config file if it exists, using a
-// two-pass decode, validates it, and returns the resulting Config; unknown
-// keys are fatal errors with "did you mean?" suggestions. A file that does
-// not exist yields a Config of default values instead of a file-not-found
-// error.
+// LoadOrDefault reads the config file at path; a file that does not exist is
+// a Config of default values. Anything wrong with the file is an error that
+// names every problem in it: a key it does not know, with a "did you mean?"
+// suggestion, a drive section it cannot read, or a value it refuses.
 func LoadOrDefault(path string, logger *slog.Logger) (*Config, error) {
 	return loadOrDefaultWithIO(path, logger, defaultConfigIO())
 }
 
 func loadOrDefaultWithIO(path string, logger *slog.Logger, io configIO) (*Config, error) {
-	cfg, err := newConfigLoader(io).loadOrDefault(path, logger)
-	return cfg, markInvalidConfig(err)
+	cfg, problems, err := readConfig(path, logger, io)
+	if err != nil {
+		return nil, err
+	}
+	if len(problems) > 0 {
+		return nil, configProblems(path, problems)
+	}
+
+	return cfg, nil
 }
 
-// LoadOrDefaultLenient reads a TOML config file if it exists, collecting
-// unknown keys and validation errors as warnings instead of fatal errors, and
-// otherwise returns default Config with no warnings. TOML syntax errors and
-// file read errors remain fatal. Used by informational commands (drive list,
-// status, shared) that need to show what they can even when config has errors.
+// LoadOrDefaultLenient is LoadOrDefault for the commands that show what they
+// can (drive list, status, shared): the problems come back as warnings, beside
+// the settings and drives that could be read. A file that cannot be read or is
+// not TOML is still an error.
 func LoadOrDefaultLenient(path string, logger *slog.Logger) (*Config, []ConfigWarning, error) {
-	return loadOrDefaultLenientWithIO(path, logger, defaultConfigIO())
-}
-
-func loadOrDefaultLenientWithIO(path string, logger *slog.Logger, io configIO) (*Config, []ConfigWarning, error) {
-	cfg, warnings, err := newConfigLoader(io).loadOrDefaultLenient(path, logger)
-	return cfg, warnings, markInvalidConfig(err)
-}
-
-// configLoader owns config-file entrypoints so strict and lenient loading share
-// one decode pipeline instead of open-coding the same responsibilities in every
-// exported function.
-type configLoader struct {
-	io configIO
-}
-
-func newConfigLoader(io configIO) configLoader {
-	return configLoader{io: io}
-}
-
-func (l configLoader) load(path string, logger *slog.Logger) (*Config, error) {
-	logger.Debug("loading config file", "path", path)
-
-	data, err := l.io.readManagedFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("reading config file %s: %w", path, err)
-	}
-
-	cfg, err := l.parseStrict(path, data)
-	if err != nil {
-		return nil, err
-	}
-
-	logger.Debug("config file parsed successfully",
-		"path", path,
-		"drive_count", len(cfg.Drives),
-	)
-
-	return cfg, nil
-}
-
-// parseStrict is the strict pipeline over config bytes already read: decode,
-// decode the drive sections, refuse unknown keys, validate. path only names
-// the file in errors.
-func (l configLoader) parseStrict(path string, data []byte) (*Config, error) {
-	cfg, md, err := l.decodeBaseConfig(path, data)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := errors.Join(decodeDriveSections(data, cfg)...); err != nil {
-		return nil, fmt.Errorf("parsing config file %s: %w", path, err)
-	}
-
-	if err := checkUnknownKeys(&md); err != nil {
-		return nil, err
-	}
-
-	if err := Validate(cfg); err != nil {
-		return nil, fmt.Errorf("config validation failed: %w", err)
-	}
-
-	return cfg, nil
-}
-
-func (l configLoader) loadOrDefault(path string, logger *slog.Logger) (*Config, error) {
-	if _, err := l.io.statManagedPath(path); errors.Is(err, os.ErrNotExist) {
-		logger.Debug("config file not found, using defaults", "path", path)
-
-		return DefaultConfig(), nil
-	} else if err != nil {
-		return nil, fmt.Errorf("stating config file %s: %w", path, err)
-	}
-
-	return l.load(path, logger)
-}
-
-func (l configLoader) loadLenient(path string, logger *slog.Logger) (*Config, []ConfigWarning, error) {
-	logger.Debug("loading config file (lenient)", "path", path)
-
-	data, err := l.io.readManagedFile(path)
-	if err != nil {
-		return nil, nil, fmt.Errorf("reading config file %s: %w", path, err)
-	}
-
-	cfg, md, err := l.decodeBaseConfig(path, data)
+	cfg, problems, err := readConfig(path, logger, defaultConfigIO())
 	if err != nil {
 		return nil, nil, err
 	}
 
-	warnings := appendWarnings(nil, decodeDriveSections(data, cfg))
-	warnings = appendWarnings(warnings, collectUnknownGlobalKeyErrors(&md))
-
-	warnings = appendWarnings(warnings, collectValidationErrors(cfg))
-
-	logger.Debug("config file parsed (lenient)",
-		"path", path,
-		"drive_count", len(cfg.Drives),
-		"warning_count", len(warnings),
-	)
-
-	return cfg, warnings, nil
+	return cfg, appendWarnings(nil, problems), nil
 }
 
-func (l configLoader) loadOrDefaultLenient(path string, logger *slog.Logger) (*Config, []ConfigWarning, error) {
-	if _, err := l.io.statManagedPath(path); errors.Is(err, os.ErrNotExist) {
+// readConfig is the config in the file at path, the defaults when there is
+// none, and everything wrong with it (parseConfig).
+func readConfig(path string, logger *slog.Logger, io configIO) (*Config, []error, error) {
+	data, exists, err := readManagedFileIfExists(io, path)
+	if err != nil {
+		return nil, nil, markInvalidConfig(fmt.Errorf("reading config file %s: %w", path, err))
+	}
+	if !exists {
 		logger.Debug("config file not found, using defaults", "path", path)
 
 		return DefaultConfig(), nil, nil
-	} else if err != nil {
-		return nil, nil, fmt.Errorf("stating config file %s: %w", path, err)
 	}
 
-	return l.loadLenient(path, logger)
+	cfg, problems, err := parseConfig(path, data)
+	if err != nil {
+		return nil, nil, err
+	}
+	logger.Debug("config file loaded", "path", path, "drive_count", len(cfg.Drives), "problem_count", len(problems))
+
+	return cfg, problems, nil
 }
 
-func (l configLoader) decodeBaseConfig(path string, data []byte) (*Config, toml.MetaData, error) {
+// parseConfig decodes the config bytes data and returns what it could read
+// and, apart from it, everything wrong with them. It fails when they are not
+// TOML. path only names the file in errors.
+func parseConfig(path string, data []byte) (*Config, []error, error) {
 	cfg := DefaultConfig()
-
 	md, err := toml.Decode(string(data), cfg)
 	if err != nil {
-		return nil, toml.MetaData{}, fmt.Errorf("parsing config file %s: %w", path, err)
+		return nil, nil, markInvalidConfig(fmt.Errorf("parsing config file %s: %w", path, err))
 	}
 
-	return cfg, md, nil
+	problems := decodeDriveSections(data, cfg)
+	problems = append(problems, collectUnknownGlobalKeyErrors(&md)...)
+	problems = append(problems, collectValidationErrors(cfg)...)
+
+	return cfg, problems, nil
+}
+
+// parseValidConfig is parseConfig for bytes that must have no problem.
+func parseValidConfig(path string, data []byte) (*Config, error) {
+	cfg, problems, err := parseConfig(path, data)
+	if err != nil {
+		return nil, err
+	}
+	if len(problems) > 0 {
+		return nil, configProblems(path, problems)
+	}
+
+	return cfg, nil
+}
+
+// configProblems is the error that names every problem of the file at path.
+func configProblems(path string, problems []error) error {
+	return markInvalidConfig(fmt.Errorf("invalid config file %s: %w", path, errors.Join(problems...)))
 }
 
 func appendWarnings(warnings []ConfigWarning, errs []error) []ConfigWarning {

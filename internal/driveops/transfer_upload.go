@@ -76,36 +76,6 @@ func (r validatingReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	return n, nil
 }
 
-// validateUploadParams checks required upload parameters up front to produce
-// clear error messages instead of confusing downstream failures.
-func validateUploadParams(parentID, name, localPath string) error {
-	if parentID == "" {
-		return errors.New("upload: parent ID must not be empty")
-	}
-
-	if name == "" {
-		return errors.New("upload: file name must not be empty")
-	}
-
-	if localPath == "" {
-		return errors.New("upload: local path must not be empty")
-	}
-
-	return nil
-}
-
-func validateUploadToItemParams(itemID, localPath string) error {
-	if itemID == "" {
-		return errors.New("upload: item ID must not be empty")
-	}
-
-	if localPath == "" {
-		return errors.New("upload: local path must not be empty")
-	}
-
-	return nil
-}
-
 // uploadMtime is the modification time an upload, a create or an overwrite,
 // sets on OneDrive: the caller's, or else the local file's own.
 func uploadMtime(info os.FileInfo, opts UploadOpts) time.Time {
@@ -140,52 +110,38 @@ func validateUploadExpectedHash(opts UploadOpts, localPath, localHash string) er
 	return uploadHashMismatchError(opts, localPath, localHash)
 }
 
-func (tm *TransferManager) uploadGraphItem(
-	ctx context.Context,
-	content io.ReaderAt,
-	driveID driveid.ID,
-	parentID string,
-	name string,
-	localPath string,
-	localHash string,
-	size int64,
-	mtime time.Time,
-	progress graph.ProgressFunc,
-	onCreated func(itemID string) error,
-	sent uploadedContent,
-) (*graph.Item, error) {
-	if size > persistedSessionMinSize && tm.sessionStore != nil {
-		item, err := tm.persistedSessionUpload(ctx, &persistedUpload{
-			target:  uploadTarget{driveID: driveID, parentID: parentID, name: name},
-			key:     localPath,
-			content: content, localPath: localPath, localHash: localHash, size: size, progress: progress,
-			create: func() (*graph.UploadSession, error) {
-				return tm.uploads.CreateUploadSession(ctx, driveID, parentID, name, size, mtime)
-			},
-			onCreated: onCreated,
-			createForCreated: func(itemID, createdETag string) (*graph.UploadSession, error) {
-				return tm.uploads.CreateUploadSessionForItem(ctx, driveID, itemID, createdETag, size, mtime)
-			},
-			sent: sent,
-		})
-		return item, err
+// send sends the upload's content: through a recorded session when the file is
+// large enough to resume, otherwise in one call of the Graph client.
+func (tm *TransferManager) send(ctx context.Context, up *upload) (*graph.Item, error) {
+	if up.sent.size > persistedSessionMinSize && tm.sessionStore != nil {
+		return tm.persistedSessionUpload(ctx, up)
 	}
 
 	tm.logger.Debug("uploading without a resumable record",
-		slog.String("path", localPath),
-		slog.Int64("size", size),
+		slog.String("path", up.localPath),
+		slog.Int64("size", up.sent.size),
 		slog.Bool("session_store", tm.sessionStore != nil),
 	)
-	if onCreated != nil {
-		item, err := tm.uploads.UploadCreating(ctx, driveID, parentID, name, content, size, mtime, progress,
-			func(created *graph.Item) error { return onCreated(created.ID) })
 
-		return tm.uploadedItemOrError(localPath, item, err)
+	var (
+		item *graph.Item
+		err  error
+		to   = up.target
+	)
+	switch {
+	case to.itemID != "":
+		item, err = tm.uploads.UploadToItem(
+			ctx, to.driveID, to.itemID, up.opts.IfMatch, up.content, up.sent.size, up.sent.mtime, up.opts.Progress)
+	case up.opts.OnCreated != nil:
+		item, err = tm.uploads.UploadCreating(
+			ctx, to.driveID, to.parentID, to.name, up.content, up.sent.size, up.sent.mtime, up.opts.Progress,
+			func(created *graph.Item) error { return up.opts.OnCreated(created.ID) })
+	default:
+		item, err = tm.uploads.Upload(
+			ctx, to.driveID, to.parentID, to.name, up.content, up.sent.size, up.sent.mtime, up.opts.Progress)
 	}
 
-	item, err := tm.uploads.Upload(ctx, driveID, parentID, name, content, size, mtime, progress)
-
-	return tm.uploadedItemOrError(localPath, item, err)
+	return tm.uploadedItemOrError(up.localPath, item, err)
 }
 
 // uploadedItemOrError separates "the content landed but the mtime did not"
@@ -209,18 +165,18 @@ func (tm *TransferManager) uploadedItemOrError(localPath string, item *graph.Ite
 	return nil, fmt.Errorf("sending the file: %w", err)
 }
 
-// recordUpload logs one finished upload, a create or an overwrite, of src as
+// recordUpload logs one finished upload, a create or an overwrite, of sent as
 // item, and counts it in the command's performance collector, when ctx carries
 // one.
 func (tm *TransferManager) recordUpload(
-	ctx context.Context, localPath string, src *uploadSource, item *graph.Item, startedAt time.Time,
+	ctx context.Context, localPath string, sent uploadedContent, item *graph.Item, startedAt time.Time,
 ) {
 	elapsed := time.Since(startedAt)
 	tm.logger.Debug("upload complete",
 		slog.String("path", localPath),
 		slog.String("item_id", item.ID),
-		slog.Int64("size", src.size),
-		slog.String("local_hash", src.hash),
+		slog.Int64("size", sent.size),
+		slog.String("local_hash", sent.quickXorHash),
 		slog.String("remote_hash", item.QuickXorHash),
 		slog.String("item_etag", item.ETag),
 		slog.Duration("duration", elapsed),
@@ -230,38 +186,31 @@ func (tm *TransferManager) recordUpload(
 		return
 	}
 
-	collector.RecordTransfer(perf.TransferKindUpload, src.size, elapsed)
+	collector.RecordTransfer(perf.TransferKindUpload, sent.size, elapsed)
 	collector.AddCommandItems(1)
-	collector.AddCommandBytes(src.size)
-}
-
-// uploadSource is a local file checked, hashed and opened for one upload.
-type uploadSource struct {
-	file  *os.File
-	size  int64
-	hash  string
-	mtime time.Time
+	collector.AddCommandBytes(sent.size)
 }
 
 // prepareUploadSource stats localPath, checks the source and the size limit,
 // hashes the file, checks the expected hash and the source again, and opens
-// the file for the upload, in that order. A create and an overwrite share it.
+// the file for the upload, in that order. It returns the file with what the
+// upload sends of it under name.
 // The caller closes the returned file. localpath names the path in a failure
 // of the file; no failure here names it again.
 func (tm *TransferManager) prepareUploadSource(
-	ctx context.Context, localPath string, opts UploadOpts,
-) (*uploadSource, error) {
+	ctx context.Context, name, localPath string, opts UploadOpts,
+) (*os.File, uploadedContent, error) {
 	info, err := localpath.Stat(localPath)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // localpath names the stat and the path
+		return nil, uploadedContent{}, err //nolint:wrapcheck // localpath names the stat and the path
 	}
 	if validationErr := validateUploadSourceBeforeRead(opts); validationErr != nil {
-		return nil, validationErr
+		return nil, uploadedContent{}, validationErr
 	}
 
 	size := info.Size()
 	if size > MaxOneDriveFileSize {
-		return nil, fileTooLargeForOneDriveError(size)
+		return nil, uploadedContent{}, fileTooLargeForOneDriveError(size)
 	}
 
 	// Hash the file first (opens, reads, closes internally). The hash is
@@ -272,7 +221,7 @@ func (tm *TransferManager) prepareUploadSource(
 	hashStarted := time.Now()
 	localHash, err := tm.hashFunc(ctx, localPath)
 	if err != nil {
-		return nil, err
+		return nil, uploadedContent{}, err
 	}
 	tm.logger.Debug("hashed the upload source",
 		slog.String("path", localPath),
@@ -283,182 +232,104 @@ func (tm *TransferManager) prepareUploadSource(
 		slog.Duration("duration", time.Since(hashStarted)),
 	)
 	if validationErr := validateUploadExpectedHash(opts, localPath, localHash); validationErr != nil {
-		return nil, validationErr
+		return nil, uploadedContent{}, validationErr
 	}
 	if validationErr := validateUploadSourceBeforeRead(opts); validationErr != nil {
-		return nil, validationErr
+		return nil, uploadedContent{}, validationErr
 	}
-
-	mtime := uploadMtime(info, opts)
 
 	f, err := localpath.OpenRegular(localPath)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // localpath names the open and the path
+		return nil, uploadedContent{}, err //nolint:wrapcheck // localpath names the open and the path
 	}
 
-	return &uploadSource{file: f, size: size, hash: localHash, mtime: mtime}, nil
+	return f, uploadedContent{
+		size: size, quickXorHash: localHash, name: name, mtime: uploadMtime(info, opts), planETag: opts.PlannedRemoteETag,
+	}, nil
 }
 
-// UploadFile uploads a local file to OneDrive. For large files when a
-// SessionStore is available, the upload session is persisted for cross-crash
-// resume.
+// UploadFile uploads a local file to OneDrive as a new file. The session of a
+// large file is recorded when a SessionStore is available, so the upload
+// resumes after a crash.
 func (tm *TransferManager) UploadFile(
 	ctx context.Context, driveID driveid.ID, parentID, name, localPath string, opts UploadOpts,
 ) (*UploadResult, error) {
-	startedAt := time.Now()
-
-	if err := validateUploadParams(parentID, name, localPath); err != nil {
-		return nil, err
+	switch {
+	case parentID == "":
+		return nil, errors.New("upload: parent ID must not be empty")
+	case name == "":
+		return nil, errors.New("upload: file name must not be empty")
 	}
 
-	tm.logger.Debug("uploading a new file",
-		slog.String("drive_id", driveID.String()),
-		slog.String("path", localPath),
-		slog.String("parent_id", parentID),
-		slog.String("name", name),
-	)
-
-	src, err := tm.prepareUploadSource(ctx, localPath, opts)
-	if err != nil {
-		return nil, err
-	}
-	defer src.file.Close() //nolint:errcheck // the file is opened read-only for upload; there is nothing buffered to flush
-
-	sent := uploadedContent{
-		size: src.size, quickXorHash: src.hash, name: name, mtime: src.mtime, planETag: opts.PlannedRemoteETag,
-	}
-	item, err := tm.uploadGraphItem(
-		ctx,
-		validatingReaderAt{ReaderAt: src.file, Validate: opts.ValidateSourceBeforeRead},
-		driveID,
-		parentID,
-		name,
-		localPath,
-		src.hash,
-		src.size,
-		src.mtime,
-		opts.Progress,
-		opts.OnCreated,
-		sent,
-	)
-	item, err = tm.settleUploadedItem(ctx,
-		uploadTarget{driveID: driveID, parentID: parentID, name: name},
-		sent,
-		localPath, item, err)
-	if err != nil {
-		return nil, err
-	}
-
-	tm.recordUpload(ctx, localPath, src, item, startedAt)
-
-	return &UploadResult{Item: item, LocalHash: src.hash, Size: src.size, Mtime: src.mtime}, nil
+	return tm.upload(ctx, uploadTarget{driveID: driveID, parentID: parentID, name: name}, name, localPath, opts)
 }
 
-// UploadFileToItem overwrites an existing remote file identified by item ID.
-// For large files when a SessionStore is available,
-// the upload session is persisted for cross-crash resume.
+// UploadFileToItem overwrites an existing remote file identified by item ID,
+// as UploadFile creates one.
 func (tm *TransferManager) UploadFileToItem(
 	ctx context.Context, driveID driveid.ID, itemID, localPath string, opts UploadOpts,
 ) (*UploadResult, error) {
-	startedAt := time.Now()
-
-	if err := validateUploadToItemParams(itemID, localPath); err != nil {
-		return nil, err
+	if itemID == "" {
+		return nil, errors.New("upload: item ID must not be empty")
 	}
 
-	tm.logger.Debug("uploading over an existing file",
-		slog.String("drive_id", driveID.String()),
+	return tm.upload(ctx, uploadTarget{driveID: driveID, itemID: itemID}, filepath.Base(localPath), localPath, opts)
+}
+
+// upload sends localPath to target and returns the verified item. name is
+// what the file is called there.
+func (tm *TransferManager) upload(
+	ctx context.Context, target uploadTarget, name, localPath string, opts UploadOpts,
+) (*UploadResult, error) {
+	startedAt := time.Now()
+
+	if localPath == "" {
+		return nil, errors.New("upload: local path must not be empty")
+	}
+
+	tm.logger.Debug("uploading a file",
+		slog.String("drive_id", target.driveID.String()),
 		slog.String("path", localPath),
-		slog.String("item_id", itemID),
+		slog.String("parent_id", target.parentID),
+		slog.String("name", name),
+		slog.String("item_id", target.itemID),
 		slog.String("if_match_etag", opts.IfMatch),
 		slog.String("planned_etag", opts.PlannedRemoteETag),
 	)
 
-	src, err := tm.prepareUploadSource(ctx, localPath, opts)
+	file, sent, err := tm.prepareUploadSource(ctx, name, localPath, opts)
 	if err != nil {
 		return nil, err
 	}
-	defer src.file.Close() //nolint:errcheck // the file is opened read-only for upload; there is nothing buffered to flush
+	defer file.Close() //nolint:errcheck // the file is opened read-only for upload; there is nothing buffered to flush
 
-	sent := uploadedContent{
-		size: src.size, quickXorHash: src.hash, name: filepath.Base(localPath), mtime: src.mtime, planETag: opts.PlannedRemoteETag,
-	}
-	item, err := tm.uploadExistingItem(
-		ctx,
-		validatingReaderAt{ReaderAt: src.file, Validate: opts.ValidateSourceBeforeRead},
-		driveID,
-		itemID,
-		localPath,
-		src.hash,
-		src.size,
-		src.mtime,
-		opts.Progress,
-		opts.IfMatch,
-		sent,
-	)
-	item, err = tm.settleUploadedItem(ctx,
-		uploadTarget{driveID: driveID, itemID: itemID},
-		sent,
-		localPath, item, err)
+	item, err := tm.send(ctx, &upload{
+		target: target, localPath: localPath, opts: opts, sent: sent,
+		content: validatingReaderAt{ReaderAt: file, Validate: opts.ValidateSourceBeforeRead},
+	})
+	item, err = tm.settleUploadedItem(ctx, target, sent, localPath, item, err)
 	if err != nil {
 		return nil, err
 	}
 
-	tm.recordUpload(ctx, localPath, src, item, startedAt)
+	tm.recordUpload(ctx, localPath, sent, item, startedAt)
 
-	return &UploadResult{Item: item, LocalHash: src.hash, Size: src.size, Mtime: src.mtime}, nil
-}
-
-func (tm *TransferManager) uploadExistingItem(
-	ctx context.Context,
-	content io.ReaderAt,
-	driveID driveid.ID,
-	itemID string,
-	localPath string,
-	localHash string,
-	size int64,
-	mtime time.Time,
-	progress graph.ProgressFunc,
-	ifMatch string,
-	sent uploadedContent,
-) (*graph.Item, error) {
-	if size > persistedSessionMinSize && tm.sessionStore != nil {
-		item, err := tm.persistedSessionUpload(ctx, &persistedUpload{
-			target:  uploadTarget{driveID: driveID, itemID: itemID},
-			key:     existingItemSessionKey(localPath, itemID),
-			content: content, localPath: localPath, localHash: localHash, size: size, progress: progress,
-			create: func() (*graph.UploadSession, error) {
-				return tm.uploads.CreateUploadSessionForItem(ctx, driveID, itemID, ifMatch, size, mtime)
-			},
-			sent: sent,
-		})
-
-		return item, err
-	}
-
-	tm.logger.Debug("uploading without a resumable record",
-		slog.String("path", localPath),
-		slog.Int64("size", size),
-		slog.Bool("session_store", tm.sessionStore != nil),
-	)
-	item, err := tm.uploads.UploadToItem(ctx, driveID, itemID, ifMatch, content, size, mtime, progress)
-
-	return tm.uploadedItemOrError(localPath, item, err)
+	return &UploadResult{Item: item, LocalHash: sent.quickXorHash, Size: sent.size, Mtime: sent.mtime}, nil
 }
 
 // deleteSession removes an upload session file, logging on failure. Callers
 // use a fire-and-forget pattern since session deletion failures are non-fatal
 // (worst case: a stale session file is retried next time).
-func (tm *TransferManager) deleteSession(driveID, localPath string) {
-	if err := tm.sessionStore.Delete(driveID, localPath); err != nil {
+func (tm *TransferManager) deleteSession(driveID, key string) {
+	if err := tm.sessionStore.Delete(driveID, key); err != nil {
 		tm.logger.Warn("failed to delete session file",
-			slog.String("path", localPath),
+			slog.String("key", key),
 			slog.Any("error", err),
 		)
 
 		return
 	}
-	tm.logger.Debug("deleted the upload session record", slog.String("key", localPath))
+	tm.logger.Debug("deleted the upload session record", slog.String("key", key))
 }
 
 // fileTooLargeForOneDriveError gives the file's size in human units; the

@@ -274,9 +274,7 @@ func TestDriveRemove_NamesTheFolderTheDriveSynced(t *testing.T) {
 	cc.Flags.Drive = []string{cid.String()}
 
 	require.NoError(t, runDriveRemoveWithContext(t.Context(), cc, false))
-	home, err := os.UserHomeDir()
-	require.NoError(t, err)
-	assert.Contains(t, out.String(), "Sync directory untouched: "+home+string(filepath.Separator))
+	assert.Contains(t, out.String(), "Sync directory untouched: ~/OneDrive\n")
 }
 
 // A display name two drives have names neither of them, so the commands that

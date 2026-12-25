@@ -136,7 +136,7 @@ func MatchDisplayName(cfg *Config, catalog *Catalog, name string) (id driveid.Ca
 	var matches []driveid.CanonicalID
 	for id := range cfg.Drives {
 		drive := cfg.Drives[id]
-		if strings.EqualFold(catalog.driveDisplayName(id, &drive), name) {
+		if strings.EqualFold(catalog.DriveDisplayName(id, &drive), name) {
 			matches = append(matches, id)
 		}
 	}
@@ -174,7 +174,7 @@ func matchPartial(
 	for id := range cfg.Drives {
 		drive := cfg.Drives[id]
 		if strings.Contains(id.String(), selector) ||
-			strings.Contains(catalog.driveDisplayName(id, &drive), selector) ||
+			strings.Contains(catalog.DriveDisplayName(id, &drive), selector) ||
 			strings.Contains(catalog.AccountEmail(id), selector) {
 			matches = append(matches, id)
 		}
@@ -200,7 +200,7 @@ func configuredDriveNames(cfg *Config, catalog *Catalog) []string {
 	names := make([]string, 0, len(cfg.Drives))
 	for cid := range cfg.Drives {
 		drive := cfg.Drives[cid]
-		names = append(names, catalog.driveDisplayName(cid, &drive)+" ("+cid.String()+")")
+		names = append(names, catalog.DriveDisplayName(cid, &drive)+" ("+cid.String()+")")
 	}
 	slices.Sort(names)
 
@@ -222,29 +222,27 @@ func buildResolvedDrive(
 	}
 
 	resolved := &ResolvedDrive{
-		CanonicalID:     canonicalID,
-		AccountEmail:    catalog.AccountEmail(canonicalID),
-		DisplayName:     catalog.driveDisplayName(canonicalID, drive),
-		Paused:          drive.IsPaused(time.Now()),
-		PausedUntil:     pausedUntil,
-		SyncDir:         ExpandTilde(drive.SyncDir),
-		TransfersConfig: cfg.TransfersConfig,
-		SafetyConfig:    cfg.SafetyConfig,
-		SyncConfig:      cfg.SyncConfig,
-		LoggingConfig:   cfg.LoggingConfig,
-		DriveFilterConfig: DriveFilterConfig{
-			IgnoredDirs:      slices.Clone(drive.IgnoredDirs),
-			IncludedDirs:     slices.Clone(drive.IncludedDirs),
-			IgnoredPaths:     slices.Clone(drive.IgnoredPaths),
-			IgnoreDotfiles:   drive.IgnoreDotfiles,
-			IgnoreJunkFiles:  cloneBoolPointer(drive.IgnoreJunkFiles),
-			FollowSymlinks:   drive.FollowSymlinks,
-			CrossFilesystems: drive.CrossFilesystems,
-		},
+		CanonicalID:       canonicalID,
+		AccountEmail:      catalog.AccountEmail(canonicalID),
+		DisplayName:       catalog.DriveDisplayName(canonicalID, drive),
+		Paused:            drive.IsPaused(time.Now()),
+		PausedUntil:       pausedUntil,
+		SyncDir:           ExpandTilde(drive.SyncDir),
+		TransfersConfig:   cfg.TransfersConfig,
+		SafetyConfig:      cfg.SafetyConfig,
+		SyncConfig:        cfg.SyncConfig,
+		LoggingConfig:     cfg.LoggingConfig,
+		DriveFilterConfig: drive.DriveFilterConfig,
+	}
+	if resolved.SyncDir == "" {
+		resolved.SyncDir = ExpandTilde(defaultSyncDir(cfg, catalog, canonicalID))
 	}
 
 	if canonicalID.IsShared() {
 		resolved.RemoteRootItemID = canonicalID.SourceItemID()
+		// An account the catalog does not have counts as capable, and the
+		// runtime's fallback proves otherwise.
+		resolved.RemoteRootDeltaCapable = RemoteRootDeltaCapableForTokenOwner(catalog.OwnerOf(canonicalID))
 	}
 
 	// Two-source drive ID resolution: prefer the catalog-backed drive record
@@ -265,13 +263,6 @@ func buildResolvedDrive(
 			"canonical_id", canonicalID.String(),
 		)
 	}
-
-	if canonicalID.IsShared() {
-		resolved.RemoteRootDeltaCapable = remoteRootDeltaCapable(canonicalID, catalog)
-	}
-
-	// Compute runtime default sync_dir when the drive has none configured.
-	resolved.SyncDir = EffectiveSyncDir(cfg, canonicalID, resolved.SyncDir, logger)
 
 	logResolvedDrive(resolved, logger)
 
@@ -299,14 +290,6 @@ func logResolvedDrive(rd *ResolvedDrive, logger *slog.Logger) {
 		"check_workers", rd.CheckWorkers,
 		"min_free_space", rd.MinFreeSpace,
 	)
-}
-
-// remoteRootDeltaCapable reports whether a shared drive's mount root can use
-// folder delta, from the type of its account. One whose account the catalog
-// does not have defaults to capable, and the runtime's fallback proves
-// otherwise.
-func remoteRootDeltaCapable(canonicalID driveid.CanonicalID, catalog *Catalog) bool {
-	return RemoteRootDeltaCapableForTokenOwner(catalog.OwnerOf(canonicalID))
 }
 
 // RemoteRootDeltaCapableForTokenOwner reports whether a mount-root
@@ -347,11 +330,10 @@ func otherSyncDirs(cfg *Config, catalog *Catalog, excludeID driveid.CanonicalID)
 	return dirs
 }
 
-// EffectiveSyncDir returns the directory a drive will actually sync into:
-// configuredSyncDir when the user set one, otherwise the computed runtime
-// default. A configured value comes back as written, so a caller that opens
-// the folder expands a leading "~" (ExpandTilde); the default is expanded
-// already.
+// EffectiveSyncDir returns the directory a drive will actually sync into, in
+// the form the config holds or would hold: configuredSyncDir as written when
+// the user set one, otherwise the default as login and drive add write it,
+// "~/...". A caller that opens the folder expands it (ExpandTilde).
 //
 // Read surfaces must use this rather than the raw configured value. A drive
 // that relies on the default has an empty sync_dir in config, so reporting the
@@ -385,14 +367,14 @@ func EffectiveSyncDir(
 }
 
 // defaultSyncDir is the folder a drive whose section sets no sync_dir syncs
-// into, tilde expanded: chooseDefaultSyncDir from the account's names and the other
+// into, as "~/...": chooseDefaultSyncDir from the account's names and the other
 // drives' folders, over a catalog already in hand (nil for none).
 // EffectiveSyncDir reads the catalog for it; LoadValidatedState passes the one
 // it has validated.
 func defaultSyncDir(cfg *Config, catalog *Catalog, canonicalID driveid.CanonicalID) string {
 	orgName, displayName := syncDirNames(cfg, catalog, canonicalID)
 
-	return ExpandTilde(chooseDefaultSyncDir(canonicalID, orgName, displayName, otherSyncDirs(cfg, catalog, canonicalID)))
+	return chooseDefaultSyncDir(canonicalID, orgName, displayName, otherSyncDirs(cfg, catalog, canonicalID))
 }
 
 // syncDirNames are the names a drive's default folder is computed from, the
@@ -522,13 +504,4 @@ func stateDBOfFamilyFile(name string) string {
 // listed is an error, not "no state databases".
 func DiscoverAccountStateDBs(account driveid.CanonicalID, logger *slog.Logger) ([]string, error) {
 	return discoverAccountStateDBs(DefaultDataDir(), account, logger, defaultConfigIO())
-}
-
-func cloneBoolPointer(value *bool) *bool {
-	if value == nil {
-		return nil
-	}
-
-	clone := *value
-	return &clone
 }

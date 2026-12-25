@@ -145,11 +145,17 @@ type driveResetSyncStateJSONOutput struct {
 const resetSyncStateAction = "reset sync state"
 
 // driveSyncDir is the folder a configured drive syncs into, the way its
-// engine resolves it. A "~/..." path is expanded: unexpanded it
-// names no folder, and the rebind would count no files in a full one.
+// engine resolves it, for a command that opens or locks it. A "~/..." path is
+// expanded: unexpanded it names no folder, and the rebind would count no
+// files in a full one.
 func driveSyncDir(cfg *config.Config, cid driveid.CanonicalID, logger *slog.Logger) string {
-	drive := cfg.Drives[cid]
-	return config.ExpandTilde(config.EffectiveSyncDir(cfg, cid, drive.SyncDir, logger))
+	return config.ExpandTilde(shownSyncDir(cfg, cid, logger))
+}
+
+// shownSyncDir is the same folder in the form every command shows it, the one
+// the config holds or would hold (config.EffectiveSyncDir).
+func shownSyncDir(cfg *config.Config, cid driveid.CanonicalID, logger *slog.Logger) string {
+	return config.EffectiveSyncDir(cfg, cid, cfg.Drives[cid].SyncDir, logger)
 }
 
 // changeDriveStateUnderLock runs change, an offline change to the drive's

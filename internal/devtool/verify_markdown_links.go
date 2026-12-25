@@ -54,7 +54,7 @@ func findMarkdownLinkViolations(repoRoot string) ([]checkViolation, error) {
 		if !strings.HasSuffix(filepath.Base(rel), ".md") {
 			return nil
 		}
-		content, err := os.ReadFile(path) //nolint:gosec // repo-relative verifier input
+		content, err := os.ReadFile(path)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", path, err)
 		}

@@ -58,7 +58,7 @@ permissions:
 # not require a PR branch to be up to date, so a merge of a stale branch has a
 # new tree, and its push run, which tests it in full, catches a broken main
 # within minutes. A push also runs `verify-race`, the ./internal/sync/... tree
-# under the race detector, inside the aggregate, so a data race in the sync
+# under the race detector, which `CI gate` needs, so a data race in the sync
 # packages fails the push that brought it; no pull request runs it, so it never
 # skips on a tested tree. The schedule and dispatch never skip.
 #
@@ -209,8 +209,8 @@ jobs:
   # The race detector over the sync tree on every push to main, unshortened, so
   # a data race in the sync packages fails the push that brought it and the
   # post-merge stage of that increment, which waits for this run, sees it. A
-  # pull request skips it, and the aggregate takes the skip as it takes the
-  # full tier's. It does not skip on a tested tree: the pull request that
+  # pull request skips it, and `CI gate` takes a skipped job for a passed one.
+  # It does not skip on a tested tree: the pull request that
   # tested the tree never ran it.
   verify-race:
     runs-on: ubuntu-latest
@@ -305,45 +305,6 @@ jobs:
           path: ${{ runner.temp }}/verify-full-summary.json
           if-no-files-found: warn
           retention-days: 7
-
-  # The aggregate of the verify tiers. It waits on every verify tier, not on
-  # `stress` or the live jobs: on a PR the race job and the full tier are
-  # skipped by their own conditions, on a push the full tier, on the schedule
-  # the PR lane and the race job, and a skipped job is not a failure. A run in
-  # which nothing at all ran is, unless the tree already passed an earlier run
-  # (`tested`). The nightly report keys a night by the jobs this one waits
-  # for, not by it (nightlyAggregateJob); `CI gate`, below, is the required
-  # check.
-  verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: [tested, verify-lint, verify-unit, verify-race, verify-full]
-    if: always()
-    steps:
-      - name: Require every verify job that ran to succeed
-        env:
-          TESTED: ${{ needs.tested.outputs.tested }}
-          LINT_RESULT: ${{ needs.verify-lint.result }}
-          UNIT_RESULT: ${{ needs.verify-unit.result }}
-          RACE_RESULT: ${{ needs.verify-race.result }}
-          FULL_RESULT: ${{ needs.verify-full.result }}
-        run: |
-          set -euo pipefail
-          echo "verify-lint: ${LINT_RESULT}; verify-unit: ${UNIT_RESULT}; verify-race: ${RACE_RESULT}; verify-full: ${FULL_RESULT}"
-          ran=0
-          for result in "${LINT_RESULT}" "${UNIT_RESULT}" "${RACE_RESULT}" "${FULL_RESULT}"; do
-            case "${result}" in
-              success) ran=1 ;;
-              skipped) ;;
-              *) echo "::error::a verify job did not succeed (${result})"; exit 1 ;;
-            esac
-          done
-          if [ "${ran}" -eq 0 ] && [ "${TESTED}" = true ]; then
-            echo "no verify job ran: this tree already passed CI gate"
-          elif [ "${ran}" -eq 0 ]; then
-            echo "::error::no verify job ran"
-            exit 1
-          fi
 
   stress:
     runs-on: ubuntu-latest
@@ -629,7 +590,7 @@ jobs:
   gate:
     name: CI gate
     if: always() && github.event_name == 'pull_request' || always() && github.event_name == 'push'
-    needs: [tested, verify-lint, verify-unit, verify-race, verify, process, e2e]
+    needs: [tested, verify-lint, verify-unit, verify-race, process, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -671,7 +632,7 @@ jobs:
   nightly-report:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [verify-full, verify, stress, model-seeds, e2e]
+    needs: [verify-full, stress, model-seeds, e2e]
     if: always() && github.event_name == 'schedule' || always() && github.event_name == 'workflow_dispatch'
     concurrency:
       group: nightly-report

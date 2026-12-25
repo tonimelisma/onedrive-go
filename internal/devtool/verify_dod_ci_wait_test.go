@@ -71,6 +71,10 @@ func (s *ghScript) output(_ string, _ []string, name string, args ...string) ([]
 // runScriptedCIWait runs a pull request's wait against script on a clock that
 // a sleep moves, and returns what it printed.
 func runScriptedCIWait(ctx context.Context, answers map[string][]string) (*ghScript, string, error) {
+	return runScriptedCIWaitFor(ctx, ciWaitTarget{commit: ciWaitCommit}, answers)
+}
+
+func runScriptedCIWaitFor(ctx context.Context, target ciWaitTarget, answers map[string][]string) (*ghScript, string, error) {
 	script := &ghScript{answers: answers, calls: map[string]int{}}
 	clock := time.Date(2026, time.November, 11, 12, 0, 0, 0, time.UTC)
 	stdout := &bytes.Buffer{}
@@ -81,7 +85,7 @@ func runScriptedCIWait(ctx context.Context, answers map[string][]string) (*ghScr
 	})
 	err := (&ciWait{
 		gh: gh, repoRoot: testDodRepoRoot, label: prCILabel, event: ciEventPullRequest,
-		commit:  func(context.Context) (string, error) { return ciWaitCommit, nil },
+		target:  func(context.Context) (ciWaitTarget, error) { return target, nil },
 		timeout: ciWaitTimeout, now: func() time.Time { return clock }, stdout: stdout,
 	}).run(ctx)
 
@@ -142,7 +146,7 @@ func TestCIWait_RerunsACanceledRunOnce(t *testing.T) {
 				// The jobs that need the canceled one fail with it.
 				ciWaitViewCommand: {ciWaitJobs(map[string]string{
 					"verify-lint": checkConclusionSuccess, "verify-full": checkConclusionSkipped, "e2e": checkConclusionCancelled,
-					nightlyAggregateJob: checkConclusionFailure, ciGateJob: checkConclusionFailure,
+					ciGateJob: checkConclusionFailure,
 				})},
 				ciWaitRerunCommand: tc.rerun,
 			})
@@ -203,6 +207,41 @@ func TestCIWait_TimesOutSayingWhereTheRunStands(t *testing.T) {
 	} {
 		_, _, err := runScriptedCIWait(t.Context(), map[string][]string{ciWaitListCommand: {answer}})
 		require.ErrorContains(t, err, want)
+	}
+}
+
+// Validates: R-6.10.16
+//
+// GitHub starts no run for a pull request that conflicts with its base, so
+// the wait ends at its first look instead of at its limit.
+func TestCIWait_AConflictingPullRequestWithoutARunEndsTheWait(t *testing.T) {
+	t.Parallel()
+
+	target := ciWaitTarget{commit: ciWaitCommit, conflicts: true}
+	script, _, err := runScriptedCIWaitFor(t.Context(), target, map[string][]string{ciWaitListCommand: {"[]"}})
+	require.ErrorContains(t, err, "no run of head-sha: the pull request conflicts with its base branch")
+	assert.Equal(t, 1, script.calls[ciWaitListCommand])
+
+	// A run that started before the conflict still decides.
+	_, _, err = runScriptedCIWaitFor(t.Context(), target, map[string][]string{
+		ciWaitListCommand: {ciWaitRun(1, checkStatusCompleted, checkConclusionSuccess)},
+	})
+	require.NoError(t, err)
+}
+
+// Validates: R-6.10.16
+//
+// `mergeable` is null until GitHub has computed it, which is no conflict.
+func TestPullRequestCITarget_OnlyAComputedConflictIsOne(t *testing.T) {
+	t.Parallel()
+
+	for mergeable, want := range map[string]bool{"null": false, "true": false, "false": true} {
+		gh := newGHClient(&fakeRunner{outputFunc: func(string, []string, string, ...string) ([]byte, error) {
+			return fmt.Appendf(nil, `{"head":{"sha":"head-sha"},"mergeable":%s}`, mergeable), nil
+		}}, func(context.Context, time.Duration) error { return nil })
+		target, err := pullRequestCITarget(t.Context(), gh, &VerifyOptions{RepoRoot: testDodRepoRoot, DODPR: 7})
+		require.NoError(t, err)
+		assert.Equal(t, ciWaitTarget{commit: ciWaitCommit, conflicts: want}, target, "mergeable %s", mergeable)
 	}
 }
 

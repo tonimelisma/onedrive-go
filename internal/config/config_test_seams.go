@@ -12,7 +12,7 @@ import (
 // template first. A section that is already there is refused. The
 // product enrolls drives through AddDrive; tests set one up with this.
 func AppendDriveSectionForTest(ctx context.Context, path string, canonicalID driveid.CanonicalID, syncDir string) error {
-	return withConfigMutationLock(ctx, path, true, func() error {
+	return defaultConfigLocker().withMutationLock(ctx, path, true, func() error {
 		syncDirValue, err := newDriveKey(syncDirKey, syncDir)
 		if err != nil {
 			return err
@@ -40,35 +40,12 @@ func AppendDriveSectionForTest(ctx context.Context, path string, canonicalID dri
 // refuses anything but "true" and "false", and a string key is always quoted.
 // A refused value leaves the file as it was.
 func SetDriveKeyForTest(ctx context.Context, path string, canonicalID driveid.CanonicalID, key, value string) error {
-	return defaultConfigLocker().setDriveKey(ctx, path, canonicalID, key, value)
-}
-
-func (l configLocker) setDriveKey(
-	ctx context.Context,
-	path string,
-	canonicalID driveid.CanonicalID,
-	key, value string,
-) error {
-	return l.withMutationLock(ctx, path, false, func() error {
-		return setDriveKeySnapshot(path, canonicalID, key, value)
-	})
-}
-
-func setDriveKeySnapshot(path string, canonicalID driveid.CanonicalID, key, value string) error {
 	setting, err := newDriveKey(key, value)
 	if err != nil {
 		return err
 	}
 
-	data, err := readManagedFile(path)
-	if err != nil {
-		return fmt.Errorf("reading config file: %w", err)
-	}
-
-	content, err := withDriveKeysSet(data, canonicalID, []driveKey{setting})
-	if err != nil {
-		return err
-	}
-
-	return atomicWriteFile(path, content)
+	return defaultConfigLocker().editConfig(ctx, path, func(data []byte) ([]byte, error) {
+		return withDriveKeysSet(data, canonicalID, []driveKey{setting})
+	})
 }

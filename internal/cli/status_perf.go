@@ -37,45 +37,22 @@ func loadStatusPerfOverlay(ctx context.Context, showPerf bool, probe controlOwne
 		return statusPerfOverlay{}
 	}
 
-	if probeErr != nil {
-		return statusPerfOverlay{
-			enabled:           true,
-			unavailableReason: statusPerfUnavailableGeneric,
-		}
+	if probeErr == nil && probe.state == controlOwnerStateNoSocket {
+		return statusPerfOverlay{enabled: true, unavailableReason: statusPerfUnavailableNoOwner}
+	}
+	if probeErr != nil || probe.client == nil {
+		return statusPerfOverlay{enabled: true, unavailableReason: statusPerfUnavailableGeneric}
 	}
 
-	switch probe.state {
-	case controlOwnerStateWatchOwner, controlOwnerStateOneShotOwner:
-		overlay := statusPerfOverlay{
-			enabled:       true,
-			ownerPresent:  true,
-			managedMounts: probe.client.mounts(),
-		}
-
-		response, perfErr := probe.client.perfStatus(ctx)
-		if perfErr != nil {
-			overlay.unavailableReason = statusPerfUnavailableGeneric
-			return overlay
-		}
-
-		overlay.snapshots = response.Mounts
+	overlay := statusPerfOverlay{enabled: true, ownerPresent: true, managedMounts: probe.client.mounts()}
+	response, err := probe.client.perfStatus(ctx)
+	if err != nil {
+		overlay.unavailableReason = statusPerfUnavailableGeneric
 		return overlay
-	case controlOwnerStateNoSocket:
-		return statusPerfOverlay{
-			enabled:           true,
-			unavailableReason: statusPerfUnavailableNoOwner,
-		}
-	case controlOwnerStatePathUnavailable, controlOwnerStateProbeFailed, controlOwnerStateUnresponsive:
-		return statusPerfOverlay{
-			enabled:           true,
-			unavailableReason: statusPerfUnavailableGeneric,
-		}
-	default:
-		return statusPerfOverlay{
-			enabled:           true,
-			unavailableReason: statusPerfUnavailableGeneric,
-		}
 	}
+	overlay.snapshots = response.Mounts
+
+	return overlay
 }
 
 func applyStatusPerfOverlay(accounts []statusAccount, overlay statusPerfOverlay) {

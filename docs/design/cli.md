@@ -799,8 +799,7 @@ writeJSONLine" (`.golangci.yml`) refuses a direct call of `json.NewEncoder`,
 a call added to any other file, `control_client.go` included, fails lint.
 The one other encode in the package, the request body the CLI sends to the
 running sync over the control socket, is not output; `control_request.go`
-holds it and nothing else, and its `encodeControlRequest` takes only
-`synccontrol.PerfCaptureRequest`, so no other value passes through it.
+holds it and nothing else.
 
 A list never prints as `null`: an empty list prints `[]` in every document and
 every line. Each output type that can hold a list has one normalizing step

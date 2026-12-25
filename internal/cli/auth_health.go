@@ -185,28 +185,15 @@ func printAccountAuthRequirementsText(w io.Writer, items []accountAuthRequiremen
 
 	for i := range items {
 		acct := &items[i]
-		nameLabel := acct.Email
-		if acct.DisplayName != "" {
-			nameLabel = fmt.Sprintf("%s (%s)", acct.DisplayName, acct.Email)
-		}
-
 		stateDBLabel := "no state databases"
 		if acct.StateDBs > 0 {
 			stateDBLabel = humanunit.Count(acct.StateDBs, "state database")
 		}
 
-		if err := writef(w, "  %s — %s, %s\n", nameLabel, acct.DriveType, stateDBLabel); err != nil {
+		details := acct.DriveType + ", " + stateDBLabel
+		what := authReasonTextFor(acct.Reason).Reason
+		if err := printAccountNotice(w, acct.DisplayName, acct.Email, details, what, acct.Action); err != nil {
 			return err
-		}
-		if reasonText := authReasonTextFor(acct.Reason).Reason; reasonText != "" {
-			if err := writef(w, "    %s\n", reasonText); err != nil {
-				return err
-			}
-		}
-		if acct.Action != "" {
-			if err := writef(w, "    %s\n", acct.Action); err != nil {
-				return err
-			}
 		}
 	}
 

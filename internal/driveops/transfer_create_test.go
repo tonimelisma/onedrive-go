@@ -247,10 +247,11 @@ func TestSessionUpload_RetryOfAnInterruptedCreateReusesItsItem(t *testing.T) {
 	localPath, data, hash := sessionTestFile(t, dir)
 	// A previous run created the item and recorded the session, then died;
 	// the session is gone now.
-	require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
+	saveUploadRecord(t, store, localPath, &SessionRecord{
+		ParentID: "parent", Name: filepath.Base(localPath),
 		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(-time.Hour), ItemID: "placeholder", CreatedETag: `"p,1"`,
-	}))
+	})
 
 	ul := &tmItemSessionUploader{tmMockUploader: tmMockUploader{
 		resumeUploadFn: func(context.Context, *graph.UploadSession, io.ReaderAt, int64, graph.ProgressFunc) (*graph.Item, error) {

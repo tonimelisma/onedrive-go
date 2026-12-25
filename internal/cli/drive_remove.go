@@ -60,7 +60,7 @@ func runDriveRemoveWithContext(ctx context.Context, cc *CLIContext, purge bool) 
 
 	// The folder named is the one the drive synced: the configured sync_dir
 	// is empty for a drive on its default folder.
-	if err := removeDrive(ctx, cc.resultWriter(), cc.CfgPath, cid, driveSyncDir(cfg, cid, logger), logger); err != nil {
+	if err := removeDrive(ctx, cc.resultWriter(), cc.CfgPath, cid, shownSyncDir(cfg, cid, logger), logger); err != nil {
 		return err
 	}
 	notifyDaemonIfRunning(ctx, cc)

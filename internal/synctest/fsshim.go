@@ -130,14 +130,6 @@ func openOp(flag int) FSOp {
 	return FSOpOpen
 }
 
-func (h *errnoHandle) Open(name string) (*os.File, error) {
-	if err := h.shim.fail(FSOpOpen, "open", name); err != nil {
-		return nil, err
-	}
-
-	return h.Handle.Open(name) //nolint:wrapcheck // the shim stands in for the filesystem
-}
-
 func (h *errnoHandle) OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
 	if err := h.shim.fail(openOp(flag), "open", name); err != nil {
 		return nil, err
@@ -285,10 +277,6 @@ func (h *caseInsensitiveHandle) lookup(dir, part string) (string, bool) {
 	}
 
 	return match, match != ""
-}
-
-func (h *caseInsensitiveHandle) Open(name string) (*os.File, error) {
-	return h.Handle.Open(h.resolve(name)) //nolint:wrapcheck // the shim stands in for the filesystem
 }
 
 func (h *caseInsensitiveHandle) OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {

@@ -42,7 +42,7 @@ var testSupportPattern = regexp.MustCompile(`(?m)^ *- pkg: (\S+)\$\n *desc: .*on
 // testSupportPackages are the packages only tests may import, which the lint
 // rule test-support-only-in-tests lists.
 func testSupportPackages(repoRoot string) (map[string]bool, error) {
-	config, err := os.ReadFile(filepath.Join(repoRoot, ".golangci.yml")) //nolint:gosec // repo-relative verifier input
+	config, err := os.ReadFile(filepath.Join(repoRoot, ".golangci.yml"))
 	if err != nil {
 		return nil, fmt.Errorf("read the lint configuration: %w", err)
 	}

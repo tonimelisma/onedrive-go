@@ -10,7 +10,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 )
 
@@ -80,7 +80,12 @@ func addDriveFromSharedTarget(ctx context.Context, cc *CLIContext) (driveAddResu
 		return driveAddResult{}, errors.New("shared files are direct stat/get/put targets, not drives")
 	}
 
-	return addSharedDrive(ctx, cc, cc.SharedTarget, "")
+	displayName, err := newSharedDriveName(cc, cc.SharedTarget.ID, item)
+	if err != nil {
+		return driveAddResult{}, err
+	}
+
+	return addSharedDrive(ctx, cc, cc.SharedTarget, displayName)
 }
 
 // addSharedDriveByCanonicalID adds a shared folder given as a shared
@@ -200,23 +205,17 @@ func listAvailableDrives(w io.Writer) error {
 	return writeln(w, "Run 'onedrive-go drive list' to see available drives.")
 }
 
-// addSharedDrive enrolls the shared folder target through config.AddDrive. If preResolvedName is
-// non-empty, it is used directly (avoids re-querying the API when the caller
-// already has the display name from search results).
+// addSharedDrive enrolls the shared folder target through config.AddDrive,
+// which gives a section without a name displayName and never replaces one.
 func addSharedDrive(
 	ctx context.Context,
 	cc *CLIContext,
 	target *sharedTarget,
-	preResolvedName string,
+	displayName string,
 ) (driveAddResult, error) {
 	cid := target.ID
 	if loginErr := requireSavedLogin(config.DriveTokenPath(target.Account), target.Email); loginErr != nil {
 		return driveAddResult{}, loginErr
-	}
-
-	displayName, err := sharedDriveDisplayName(ctx, cc, target, preResolvedName)
-	if err != nil {
-		return driveAddResult{}, err
 	}
 
 	enrolled, err := config.AddDrive(ctx, &config.AddDriveRequest{
@@ -233,76 +232,24 @@ func addSharedDrive(
 	return reportDriveAdd(cc.resultWriter(), cid, &enrolled)
 }
 
-// sharedDriveDisplayName is the name a shared drive's section gets when it
-// has none yet. It is resolved before the enrollment because it may take a
-// Graph request. The config read here only spares that request when the
-// section already has a name; AddDrive decides from its own locked read and
-// never replaces a configured name.
-func sharedDriveDisplayName(
-	ctx context.Context,
-	cc *CLIContext,
-	target *sharedTarget,
-	preResolvedName string,
-) (string, error) {
-	if preResolvedName != "" {
-		return preResolvedName, nil
-	}
-
-	cid := target.ID
+// newSharedDriveName is a name no configured drive has for the shared folder
+// cid, whose item OneDrive answered with.
+func newSharedDriveName(cc *CLIContext, cid driveid.CanonicalID, item *graph.Item) (string, error) {
 	cfg, err := config.LoadOrDefault(cc.CfgPath, cc.Logger)
 	if err != nil {
 		return "", fmt.Errorf("loading config: %w", err)
 	}
-	if existing, found := cfg.Drives[cid]; found && existing.DisplayName != "" {
-		return existing.DisplayName, nil
-	}
-
 	stored, err := config.LoadCatalog()
 	if err != nil {
 		return "", fmt.Errorf("loading catalog: %w", err)
 	}
-	existingNames := collectExistingDisplayNames(cfg, stored)
 
-	displayName, err := resolveSharedDisplayName(ctx, target, existingNames, cc.runtime())
-	if err != nil {
-		fallback := config.DefaultDisplayName(cid, stored.AccountLabel(cid))
-		fallback = firstAvailableSharedDisplayName(existingNames,
-			fallback, sharedRemoteIdentityDisplayName(cid.SourceDriveID(), cid.SourceItemID(), fallback))
-		cc.Logger.Warn("could not derive shared drive display name, using fallback",
-			"error", err, "fallback", fallback)
-
-		return fallback, nil
-	}
-
-	return displayName, nil
-}
-
-// resolveSharedDisplayName fetches the exact shared item and derives a
-// collision-free display name from the authoritative source item.
-func resolveSharedDisplayName(
-	ctx context.Context,
-	target *sharedTarget,
-	existingNames map[string]bool,
-	runtime *driveops.SessionRuntime,
-) (string, error) {
-	client, err := runtime.BootstrapClient(config.DriveTokenPath(target.Account))
-	if err != nil {
-		return "", fmt.Errorf("load sign-in for shared drive name: %w", err)
-	}
-	cid := target.ID
-
-	item, err := client.GetItem(ctx, driveid.New(cid.SourceDriveID()), cid.SourceItemID())
-	if err != nil {
-		return "", fmt.Errorf("fetch shared item: %w", err)
-	}
-
-	return deriveSharedDisplayName(sharedDisplayInput{
+	return deriveSharedDisplayName(&sharedDiscoveryTarget{
+		ID:            cid,
 		Name:          item.Name,
 		SharedByName:  item.SharedOwnerName,
 		SharedByEmail: item.SharedOwnerEmail,
-		RemoteDriveID: cid.SourceDriveID(),
-		RemoteItemID:  cid.SourceItemID(),
-	}, existingNames), nil
+	}, collectExistingDisplayNames(cfg, stored)), nil
 }
 
 // collectExistingDisplayNames gathers all configured drive display names
@@ -311,12 +258,8 @@ func collectExistingDisplayNames(cfg *config.Config, stored *config.Catalog) map
 	names := make(map[string]bool, len(cfg.Drives))
 
 	for id := range cfg.Drives {
-		name := cfg.Drives[id].DisplayName
-		if name == "" {
-			name = config.DefaultDisplayName(id, stored.AccountLabel(id))
-		}
-
-		names[name] = true
+		drive := cfg.Drives[id]
+		names[stored.DriveDisplayName(id, &drive)] = true
 	}
 
 	return names
@@ -390,7 +333,7 @@ func addSharedDriveByName(
 		match := &matches[0]
 
 		return addSharedDrive(ctx, cc, &sharedTarget{
-			ID: match.cid, Account: match.target.Account, Email: match.target.AccountEmail,
+			ID: match.target.ID, Account: match.target.Account, Email: match.target.AccountEmail,
 		}, match.displayName)
 
 	default:
@@ -411,7 +354,7 @@ func addSharedDriveByName(
 				matches[i].displayName,
 				ownerInfo,
 				matches[i].target.AccountEmail,
-				matches[i].cid.String(),
+				matches[i].target.ID.String(),
 			); err != nil {
 				return driveAddResult{}, err
 			}

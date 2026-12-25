@@ -107,6 +107,10 @@ each time it is shown (`DefaultDisplayName`):
 - Shared: "Shared from {address}"; `drive add` writes the shared folder's own
   name into the section as its `display_name`
 
+`status`, which knows whose account it is, words the default of a personal or
+work drive by its owner or organization; a `display_name` comes first there
+too (`TestBuildStatusAccountsFromViews_DisplayNameNamesTheDrive`).
+
 Used in CLI output, `--drive` matching, error messages, and logs. Because the
 default is never stored, it always shows the present address (R-3.7.2).
 
@@ -217,8 +221,8 @@ authoritative `GET /drives/{driveId}/items/{itemId}` response so shared-target
 bootstrap stays independent of live discovery quality.
 
 Shared-drive add resolves the signed-in account the folder is shared with and
-its display name (from search results, the section's own `display_name`, or
-one Graph request, in that order) before it calls `config.AddDrive`, which
+its display name (from the search result, or from the item that said the target
+is a folder: one Graph request answers both, `TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive`) before it calls `config.AddDrive`, which
 writes the catalog record and the section in the same transaction. A config write that fails puts back the catalog bytes the
 transaction read, so a pre-existing catalog record from an earlier session
 survives a failed add (`TestAddSharedDrive_ConfigWriteFailurePreservesPreExistingCatalogDrive`).

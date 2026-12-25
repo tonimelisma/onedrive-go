@@ -68,81 +68,52 @@ func validatePausedUntil(id string, pausedUntil *string) []error {
 }
 
 func validateDriveFilterConfig(id string, filter DriveFilterConfig) []error {
-	var errs []error
+	errs := validateFilterList(id, "ignored_dirs", filter.IgnoredDirs, false)
+	errs = append(errs, validateFilterList(id, "included_dirs", filter.IncludedDirs, false)...)
 
-	errs = append(errs, validateDriveFilterDirList(id, "ignored_dirs", filter.IgnoredDirs)...)
-	errs = append(errs, validateDriveFilterDirList(id, "included_dirs", filter.IncludedDirs)...)
-	errs = append(errs, validateDriveIgnoredPaths(id, filter.IgnoredPaths)...)
-
-	return errs
+	return append(errs, validateFilterList(id, "ignored_paths", filter.IgnoredPaths, true)...)
 }
 
-func validateDriveFilterDirList(id, key string, entries []string) []error {
+// validateFilterList checks the entries of a drive's filter list: each names
+// something below the sync folder, one way only. patterns says that an entry
+// may be a glob; otherwise it is an exact directory.
+func validateFilterList(id, key string, entries []string, patterns bool) []error {
 	var errs []error
-
 	for _, entry := range entries {
-		normalized := normalizeFilterPath(entry)
-		switch {
-		case normalized == "":
-			errs = append(errs, fmt.Errorf("drive %q %s contains an empty path", id, key))
-		case slashpath.IsAbs(normalized):
-			errs = append(errs, fmt.Errorf("drive %q %s path %q must be root-relative", id, key, entry))
-		case normalized == ".":
-			errs = append(errs, fmt.Errorf("drive %q %s path %q cannot target the sync root", id, key, entry))
-		case hasParentPathComponent(normalized):
-			errs = append(errs, fmt.Errorf("drive %q %s path %q cannot contain '..'", id, key, entry))
-		case strings.ContainsAny(normalized, "*?["):
-			errs = append(errs, fmt.Errorf("drive %q %s path %q must be an exact root-relative directory path", id, key, entry))
-		case slashpath.Clean(normalized) != normalized:
-			errs = append(errs, fmt.Errorf("drive %q %s path %q must be normalized", id, key, entry))
+		if problem := filterEntryProblem(filepath.ToSlash(entry), patterns); problem != "" {
+			errs = append(errs, fmt.Errorf("drive %q %s entry %q %s", id, key, entry, problem))
 		}
 	}
 
 	return errs
 }
 
-func validateDriveIgnoredPaths(id string, entries []string) []error {
-	var errs []error
-
-	for _, entry := range entries {
-		normalized := normalizeFilterPath(entry)
-		switch {
-		case normalized == "":
-			errs = append(errs, fmt.Errorf("drive %q ignored_paths contains an empty pattern", id))
-		case slashpath.IsAbs(normalized):
-			errs = append(errs, fmt.Errorf("drive %q ignored_paths pattern %q must be root-relative", id, entry))
-		case normalized == ".":
-			errs = append(errs, fmt.Errorf("drive %q ignored_paths pattern %q cannot target the sync root", id, entry))
-		case hasParentPathComponent(normalized):
-			errs = append(errs, fmt.Errorf("drive %q ignored_paths pattern %q cannot contain '..'", id, entry))
-		case slashpath.Clean(normalized) != normalized:
-			errs = append(errs, fmt.Errorf("drive %q ignored_paths pattern %q must be normalized", id, entry))
-		default:
-			if _, err := slashpath.Match(normalized, normalized); err != nil {
-				errs = append(errs, fmt.Errorf("drive %q ignored_paths pattern %q is invalid: %w", id, entry, err))
-			}
-		}
+// filterEntryProblem completes "entry ..." for an entry that is refused, ""
+// for a good one.
+func filterEntryProblem(entry string, patterns bool) string {
+	_, patternErr := slashpath.Match(entry, entry)
+	switch {
+	case entry == "":
+		return "is empty"
+	case slashpath.IsAbs(entry):
+		return "must be root-relative"
+	case entry == ".":
+		return "cannot target the sync root"
+	case slices.Contains(strings.Split(entry, "/"), parentPathComponent):
+		return "cannot contain '..'"
+	case slashpath.Clean(entry) != entry:
+		return "must be normalized"
+	case !patterns && strings.ContainsAny(entry, "*?["):
+		return "must be an exact directory path, not a pattern"
+	case patterns && patternErr != nil:
+		return "is an invalid pattern"
+	default:
+		return ""
 	}
-
-	return errs
-}
-
-func normalizeFilterPath(path string) string {
-	return filepath.ToSlash(path)
 }
 
 // parentPathComponent is the path component that names a folder's parent.
 const parentPathComponent = ".."
-
-func hasParentPathComponent(path string) bool {
-	for _, part := range strings.Split(path, "/") {
-		if part == parentPathComponent {
-			return true
-		}
-	}
-
-	return false
-}
 
 // checkDriveSyncDirUniqueness ensures no two drives share the same expanded sync_dir.
 // Resolves symlinks so that two paths pointing to the same directory are detected.
@@ -314,7 +285,7 @@ func checkDefaultSyncDirsMeetNoManagedFolder(cfg *Config, catalog *Catalog) []er
 			continue
 		}
 
-		syncDir := defaultSyncDir(cfg, catalog, cid)
+		syncDir := ExpandTilde(defaultSyncDir(cfg, catalog, cid))
 		if !filepath.IsAbs(syncDir) {
 			continue
 		}

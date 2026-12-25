@@ -226,7 +226,6 @@ func golangciConfigLines(t *testing.T) []string {
 	t.Helper()
 
 	root := repoRootForTest(t)
-	//nolint:gosec // reads a fixed repo-relative config path.
 	raw, err := os.ReadFile(filepath.Join(root, ".golangci.yml"))
 	require.NoError(t, err)
 

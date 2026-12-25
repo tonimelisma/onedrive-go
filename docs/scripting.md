@@ -100,8 +100,8 @@ Each line is one JSON object with an `event` field:
 
 | `event` | When | Main fields |
 | --- | --- | --- |
-| `start` | One-shot sync begins, one line per drive | `drive`, `sync_dir`, `account`, `mode`, `dry_run`, `paused` |
-| `watching` | `sync --watch` is running, one line per drive | `drive`, `sync_dir`, `account`, `mode`, `paused` |
+| `start` | One-shot sync begins, one line per drive; `sync_dir` is the full path | `drive`, `sync_dir`, `account`, `mode`, `dry_run`, `paused` |
+| `watching` | `sync --watch` is running, one line per drive; `sync_dir` is the full path | `drive`, `sync_dir`, `account`, `mode`, `paused` |
 | `activity` | A file action finished (or, in a dry run, is planned) | `drive`, `action`, `path`, `old_path` (moves), `size`, `folder`, `status`, `condition`, `error` |
 | `summary` | A drive's one-shot sync finished; `failed`, `will_retry` and `still_open` are what its last pass left | `drive`, `status`, `duration_ms`, `counts`, `folder_counts`, `failed`, `will_retry`, `still_open`, `dry_run`, `error` |
 | `stopped` | `sync --watch` stopped | |

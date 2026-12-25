@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,12 +15,17 @@ import (
 
 const invalidSizeStr = "abc"
 
+// validateValues is every problem of cfg's values as one error.
+func validateValues(cfg *Config) error {
+	return errors.Join(collectValidationErrors(cfg)...)
+}
+
 func validConfig() *Config {
 	return DefaultConfig()
 }
 
 func TestValidate_ValidDefaults(t *testing.T) {
-	err := Validate(validConfig())
+	err := validateValues(validConfig())
 	assert.NoError(t, err)
 }
 
@@ -27,7 +33,7 @@ func TestValidate_ValidDefaults(t *testing.T) {
 func TestValidate_TransferWorkers_BelowMin(t *testing.T) {
 	cfg := validConfig()
 	cfg.TransferWorkers = 3
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "transfer_workers")
 }
@@ -35,7 +41,7 @@ func TestValidate_TransferWorkers_BelowMin(t *testing.T) {
 func TestValidate_TransferWorkers_AboveMax(t *testing.T) {
 	cfg := validConfig()
 	cfg.TransferWorkers = 65
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "transfer_workers")
 }
@@ -44,18 +50,18 @@ func TestValidate_TransferWorkers_Boundaries(t *testing.T) {
 	// Min boundary (4) passes.
 	cfg := validConfig()
 	cfg.TransferWorkers = 4
-	require.NoError(t, Validate(cfg))
+	require.NoError(t, validateValues(cfg))
 
 	// Max boundary (64) passes.
 	cfg = validConfig()
 	cfg.TransferWorkers = 64
-	assert.NoError(t, Validate(cfg))
+	assert.NoError(t, validateValues(cfg))
 }
 
 func TestValidate_CheckWorkers_BelowMin(t *testing.T) {
 	cfg := validConfig()
 	cfg.CheckWorkers = 0
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "check_workers")
 }
@@ -63,7 +69,7 @@ func TestValidate_CheckWorkers_BelowMin(t *testing.T) {
 func TestValidate_CheckWorkers_AboveMax(t *testing.T) {
 	cfg := validConfig()
 	cfg.CheckWorkers = 17
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "check_workers")
 }
@@ -72,18 +78,18 @@ func TestValidate_CheckWorkers_Boundaries(t *testing.T) {
 	// Min boundary (1) passes.
 	cfg := validConfig()
 	cfg.CheckWorkers = 1
-	require.NoError(t, Validate(cfg))
+	require.NoError(t, validateValues(cfg))
 
 	// Max boundary (16) passes.
 	cfg = validConfig()
 	cfg.CheckWorkers = 16
-	assert.NoError(t, Validate(cfg))
+	assert.NoError(t, validateValues(cfg))
 }
 
 func TestValidate_PollInterval_TooShort(t *testing.T) {
 	cfg := validConfig()
 	cfg.PollInterval = "10s"
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "poll_interval")
 }
@@ -92,7 +98,7 @@ func TestValidate_PollInterval_TooShort(t *testing.T) {
 func TestValidate_PollInterval_InvalidFormat(t *testing.T) {
 	cfg := validConfig()
 	cfg.PollInterval = "not-a-duration"
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "poll_interval")
 }
@@ -101,7 +107,7 @@ func TestValidate_PollInterval_InvalidFormat(t *testing.T) {
 func TestValidate_LogLevel_Invalid(t *testing.T) {
 	cfg := validConfig()
 	cfg.LogLevel = "verbose"
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "log_level")
 }
@@ -110,7 +116,7 @@ func TestValidate_LogLevel_AllValid(t *testing.T) {
 	for _, level := range []string{"debug", "info", "warn", "error"} {
 		cfg := validConfig()
 		cfg.LogLevel = level
-		err := Validate(cfg)
+		err := validateValues(cfg)
 		assert.NoError(t, err, "expected %s to be valid", level)
 	}
 }
@@ -118,7 +124,7 @@ func TestValidate_LogLevel_AllValid(t *testing.T) {
 func TestValidate_LogFormat_Invalid(t *testing.T) {
 	cfg := validConfig()
 	cfg.LogFormat = "xml"
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "log_format")
 }
@@ -127,7 +133,7 @@ func TestValidate_LogFormat_AllValid(t *testing.T) {
 	for _, format := range []string{"auto", "text", "json"} {
 		cfg := validConfig()
 		cfg.LogFormat = format
-		err := Validate(cfg)
+		err := validateValues(cfg)
 		assert.NoError(t, err, "expected %s to be valid", format)
 	}
 }
@@ -135,7 +141,7 @@ func TestValidate_LogFormat_AllValid(t *testing.T) {
 func TestValidate_LogRetentionDays_BelowMin(t *testing.T) {
 	cfg := validConfig()
 	cfg.LogRetentionDays = 0
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "log_retention_days")
 }
@@ -144,7 +150,7 @@ func TestValidate_LogRetentionDays_BelowMin(t *testing.T) {
 func TestValidate_MinFreeSpace_Invalid(t *testing.T) {
 	cfg := validConfig()
 	cfg.MinFreeSpace = invalidSizeStr
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "min_free_space")
 }
@@ -156,7 +162,7 @@ func TestValidate_MultipleErrors(t *testing.T) {
 	cfg.PollInterval = invalidSizeStr
 	cfg.LogLevel = "invalid-value"
 
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	require.Error(t, err)
 
 	errStr := err.Error()
@@ -208,16 +214,14 @@ func TestValidateResolved_EmptySyncDir(t *testing.T) {
 }
 
 func TestValidateResolved_SyncDirStatError(t *testing.T) {
-	rd := &ResolvedDrive{SyncDir: "/tmp/sync-dir"}
-	err := validateResolvedWithIO(rd, configIO{
-		statLocalPath: func(path string) (os.FileInfo, error) {
-			return nil, errors.New("boom")
-		},
-	})
+	notADir := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(notADir, nil, 0o600))
+	rd := &ResolvedDrive{SyncDir: filepath.Join(notADir, "sync")}
+	err := ValidateResolved(rd)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "sync_dir")
-	assert.Contains(t, err.Error(), "boom")
+	assert.ErrorIs(t, err, syscall.ENOTDIR)
 }
 
 // --- ValidateResolvedForSync tests ---
@@ -282,17 +286,15 @@ func TestValidateResolvedForSync_NonExistentDirAllowed(t *testing.T) {
 
 // Validates: R-4.8.6
 func TestValidateResolvedForSync_SyncDirStatError(t *testing.T) {
+	notADir := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(notADir, nil, 0o600))
 	rd := &ResolvedDrive{
 		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
-		SyncDir:     "/tmp/sync-dir",
+		SyncDir:     filepath.Join(notADir, "sync"),
 	}
-	err := validateResolvedForSyncWithIO(rd, configIO{
-		statLocalPath: func(path string) (os.FileInfo, error) {
-			return nil, errors.New("boom")
-		},
-	})
+	err := ValidateResolvedForSync(rd)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "sync_dir")
-	assert.Contains(t, err.Error(), "boom")
+	assert.ErrorIs(t, err, syscall.ENOTDIR)
 }
