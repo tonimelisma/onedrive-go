@@ -277,6 +277,11 @@ func (flow *engineFlow) buildPlan(
 		if err = flow.deps.store.SaveDecision(ctx, decision); err != nil {
 			return nil, fmt.Errorf("sync: saving a decision: %w", err)
 		}
+		if observation.items.known.Releasing && !opts.ReleaseLocalTree { // the folder is shared again
+			if err = flow.deps.store.EndRelease(ctx); err != nil {
+				return nil, fmt.Errorf("sync: ending the release of the local tree: %w", err)
+			}
+		}
 		if len(approved) > 0 {
 			if err = flow.deps.store.ClearDeleteLedger(ctx, heldDeleteSides(approved)); err != nil {
 				return nil, fmt.Errorf("sync: clearing the confirmed sides of the delete ledger: %w", err)

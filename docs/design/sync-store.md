@@ -444,7 +444,9 @@ checkpoint detached from the caller's cancellation (a close during shutdown
 still checkpoints) and bounded by `StoreCloseCheckpointTimeout` (10 s), so
 callers pass their context as it is and a disk that stopped answering cannot
 hold a close forever; the watch control plane's engine close bound is that
-bound plus 5 s. A checkpoint that fails on close is said once at Warn, and
+bound plus 5 s. A checkpoint that a reader of the store kept from finishing
+counts as failed, though SQLite reports no error
+(`TestSyncStore_CheckpointAReaderKeepsFromFinishingIsAFailure`). One that fails on close is said once at Warn, and
 the close goes on; a second close does nothing
 (`TestSyncStore_CloseSaysAFailedCheckpointAtWarn`,
 `TestSyncStore_SecondCloseDoesNothing`).

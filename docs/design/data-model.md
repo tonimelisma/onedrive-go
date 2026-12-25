@@ -221,6 +221,8 @@ identity and cadence:
   folder this state was built from (the birth time is zero where the
   filesystem records none)
 - `sync_root_rebind`: an explicit `drive rebind-root` is pending
+- `releasing`: the local tree of a removed shared folder is being let go of, so
+  what is missing here was let go (sync-engine.md)
 
 The cursor is committed atomically with the corresponding remote observation
 writes. The stored next-refresh deadline makes periodic remote full-refresh

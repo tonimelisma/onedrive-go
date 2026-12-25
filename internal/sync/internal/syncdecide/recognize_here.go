@@ -39,7 +39,7 @@ func (r *reading) matchFileIdentity(nodes []*node) {
 			if !sameEntry(&held.Facts, &n.Facts) && (held.Begun == nil || !sameEntry(&held.Begun.Facts, &n.Facts)) {
 				continue // the birth times differ
 			}
-			if rank := x.likeness(n); rank <= atItsMove || x.provenBy(n) {
+			if rank := x.likeness(n); rank <= atItsMove || !r.letsGo() && x.provenBy(n) {
 				pairs = append(pairs, pair{x: x, n: n, rank: rank})
 			}
 		}

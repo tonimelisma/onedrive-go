@@ -26,7 +26,8 @@ const (
 				sync_root_birth_time,
 				sync_root_token,
 				sync_root_rebind,
-				undecided_refresh_streak
+				undecided_refresh_streak,
+				releasing
 			FROM observation_state
 			LIMIT 1`
 	sqlEnsureObservationStateRow = `INSERT INTO observation_state
@@ -311,6 +312,7 @@ func readObservationStateFromTx(
 		&rootToken,
 		&rootRebind,
 		&state.UndecidedRefreshStreak,
+		&state.Releasing,
 	); err != nil {
 		return nil, fmt.Errorf("syncstore: reading observation_state: %w", err)
 	}
@@ -385,8 +387,8 @@ func writeObservationStateToTx(
 		`INSERT INTO observation_state
 			(content_drive_id, cursor, next_full_remote_refresh_at, local_truth_complete,
 			 sync_root_bound, sync_root_device, sync_root_inode, sync_root_fsid, sync_root_birth_time,
-			 sync_root_token, sync_root_rebind, undecided_refresh_streak)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 sync_root_token, sync_root_rebind, undecided_refresh_streak, releasing)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		state.ContentDriveID.String(),
 		state.Cursor,
 		state.NextFullRemoteRefreshAt,
@@ -399,6 +401,7 @@ func writeObservationStateToTx(
 		rootIdentity.Token,
 		boolInt(state.SyncRootRebind),
 		state.UndecidedRefreshStreak,
+		boolInt(state.Releasing),
 	); err != nil {
 		return fmt.Errorf("syncstore: writing observation_state: %w", err)
 	}
@@ -485,6 +488,29 @@ func (s *SyncStore) MarkLocalTruthSuspect(ctx context.Context, reason string) er
 		slog.String("reason", reason), slog.Bool("was_complete", wasComplete))
 
 	return nil
+}
+
+// StartRelease records, before anything is removed, that the local tree of a
+// removed shared folder is being let go of: from then on an item that is missing
+// here was let go, whoever removed it, and nothing is done to it on OneDrive
+// (syncdecide.Known). The store is checkpointed, so that the mark outlives a lost
+// write-ahead log, which takes only the records of removals with it.
+func (s *SyncStore) StartRelease(ctx context.Context) error {
+	if err := s.setReleasing(ctx, true); err != nil {
+		return err
+	}
+
+	return s.Checkpoint(ctx)
+}
+
+// EndRelease records that the tree is synced again, once a decision is saved that
+// took everything missing for let go.
+func (s *SyncStore) EndRelease(ctx context.Context) error { return s.setReleasing(ctx, false) }
+
+func (s *SyncStore) setReleasing(ctx context.Context, releasing bool) error {
+	s.logger.Debug("recording whether the local tree is being let go of", slog.Bool("releasing", releasing))
+
+	return s.updateObservationState(ctx, func(state *syncdomain.ObservationState) { state.Releasing = releasing })
 }
 
 // updateObservationState changes the observation state in one transaction.

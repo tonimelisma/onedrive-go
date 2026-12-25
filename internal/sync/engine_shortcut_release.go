@@ -41,7 +41,9 @@ const releaseBatchSize = 256
 
 // releaseLocalTree releases the tree this final drain synced, when its
 // report lets it (releaseMayRun), and adds to the report what it removed and
-// what it kept. While the shared folder can be read, a survey comes first:
+// what it kept. The store records first that the tree is being let go of, also
+// when all of it is kept: what the user then clears away here is not deleted on
+// OneDrive. While the shared folder can be read, a survey comes first:
 // when it finds anything the rule would not remove, or a synced folder (the
 // sync folder itself included) that cannot be written to, nothing is
 // removed. Otherwise entries leave deepest
@@ -66,6 +68,9 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 		return nil
 	}
 
+	if err = e.store.StartRelease(ctx); err != nil {
+		return fmt.Errorf("sync: recording the release of the local tree: %w", err)
+	}
 	bl, err := e.store.Load(ctx)
 	if err != nil {
 		return fmt.Errorf("sync: loading the synced state before releasing the local tree: %w", err)

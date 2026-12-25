@@ -327,12 +327,21 @@ func (s *SyncStore) Close(ctx context.Context) error {
 // readers such as `status` open their own connection and depend on the
 // checkpoint having happened, so the caller decides how much that matters.
 func (s *SyncStore) Checkpoint(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+	var blocked, frames, moved int
+	err := s.db.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&blocked, &frames, &moved)
+	if err == nil && blocked != 0 {
+		err = errCheckpointBlocked
+	}
+	if err != nil {
 		return fmt.Errorf("checkpoint sync store WAL: %w", err)
 	}
 
 	return nil
 }
+
+// errCheckpointBlocked is a checkpoint that a reader of the store kept from
+// finishing, which SQLite does not report as an error.
+var errCheckpointBlocked = errors.New("another process is reading the store")
 
 // cachedSyncedState returns the in-memory cache of the synced state populated by the most
 // recent Load or commit. Returns nil before the first one. Used by tests to

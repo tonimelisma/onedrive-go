@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 43
+	currentSyncStoreGeneration = 44
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -39,7 +39,9 @@ CREATE TABLE observation_state (
     sync_root_birth_time        INTEGER NOT NULL DEFAULT 0,
     sync_root_token             TEXT    NOT NULL DEFAULT '',
     sync_root_rebind            INTEGER NOT NULL DEFAULT 0 CHECK(sync_root_rebind IN (0, 1)),
-    undecided_refresh_streak    INTEGER NOT NULL DEFAULT 0
+    undecided_refresh_streak    INTEGER NOT NULL DEFAULT 0,
+    -- the local tree is being let go of (StartRelease)
+    releasing                   INTEGER NOT NULL DEFAULT 0 CHECK(releasing IN (0, 1))
 );
 
 CREATE TABLE mount_boundaries (

@@ -24,6 +24,9 @@ type ObservationState struct {
 	// UndecidedRefreshStreak counts consecutive full refreshes that kept an
 	// orphan they could not confirm; it sets how soon the next one runs.
 	UndecidedRefreshStreak int
+	// Releasing says that the local tree of a removed shared folder is being let
+	// go of.
+	Releasing bool
 }
 
 const (

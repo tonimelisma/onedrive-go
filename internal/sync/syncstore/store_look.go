@@ -176,6 +176,9 @@ func (l *lookReader) read(ctx context.Context) error {
 		return err
 	}
 	l.known.Items = slices.Concat(unsettled, near)
+	if err := l.tx.QueryRowContext(ctx, `SELECT releasing FROM observation_state`).Scan(&l.known.Releasing); err != nil {
+		return fmt.Errorf("syncstore: reading whether the tree here is being let go of: %w", err)
+	}
 	for i := range l.known.Items {
 		l.byKey[l.known.Items[i].Key] = &l.known.Items[i]
 	}
