@@ -382,8 +382,8 @@ remote path just resolved successfully. During repeated sibling deletes, the
 exact path route itself can also lie with `GET ...root:/path: = 404
 itemNotFound` even though the parent collection still lists the leaf, while
 that same parent collection can lag positively after a successful delete. The
-package boundary therefore exposes the `PathConvergence` capability plus the
-delete-target path recovery in the same owner:
+package boundary therefore exposes the visibility wait and the delete-target
+path recovery in the same owner:
 
 - `WaitPathVisible()` so command handlers can require destination-path
   readability before they print a successful `mkdir`, `put`, or `mv`, and so
@@ -422,11 +422,8 @@ uses the same typed error only for its post-delete parent confirmation and
 downgrades it to a warning once `DeleteResolvedPath()` has already proved the
 target path is gone.
 
-Sync execution consumes the same capability for post-success visibility
-confirmation after remote folder create, upload, and move. Those sync probes
-stay best-effort and warn-only, but they no longer own a second retry budget
-or sleep loop. Ordinary sync execution now always probes relative to the
-executor's mounted drive/root context. Direct shared-item CLI flows keep any
+Sync execution waits for no path: it addresses everything on OneDrive by ID
+([sync-execution.md](sync-execution.md)). Direct shared-item CLI flows keep any
 explicit target-scoped path work above sync via `SharedTargetClients(...)` and
 `MountSession.ResolveItem(...)`.
 
@@ -825,7 +822,7 @@ Evidence: `TestDownloadToFile_LeavesItsStartDecisionAndOutcome`,
 `TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome`,
 `TestSessionStore_PassesOverTheStoreRecordWhatTheyRemoved`,
 `TestCleanStalePartials_LeavesItsRemovalsAndOutcome`,
-`TestMountSession_PathConvergenceLeavesItsWaitsAndOutcome`.
+`TestMountSession_WaitPathVisibleLeavesItsWaitsAndOutcome`.
 
 ## Cleanup
 

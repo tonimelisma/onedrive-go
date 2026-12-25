@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -53,50 +54,27 @@ func remoteRowsContainPath(rows []syncdomain.RemoteStateRow, path string) bool {
 	return false
 }
 
-// seenPaths are what an observation gives the decision, sorted.
-type seenPaths struct {
-	here, oneDrive []string
-	// leftAlone are the paths, on either side, that sync does not touch.
-	leftAlone []string
-}
+// plannedPaths are what a decision from an observation changes on each side,
+// sorted.
+type plannedPaths struct{ here, oneDrive []string }
 
-func seenByObservation(o *currentObservation) (seen seenPaths) {
-	for side := range o.items.look {
-		paths, alone := entryPaths(o.items.look[side].Entries)
-		seen.leftAlone = append(seen.leftAlone, alone...)
-		if syncdecide.Side(side) == syncdecide.Here {
-			seen.here = paths
+func plannedByObservation(t *testing.T, flow *engineFlow, o *currentObservation) (planned plannedPaths) {
+	t.Helper()
+
+	decision, err := syncdecide.Decide(o.items.seen, &syncdecide.Policy{})
+	require.NoError(t, err)
+	work := newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
+	require.NoError(t, work.forecast(func(planning *syncexec.StepWork) {
+		if planning.Step.Side == syncdecide.Here {
+			planned.here = append(planned.here, planning.Path)
 		} else {
-			seen.oneDrive = paths
+			planned.oneDrive = append(planned.oneDrive, planning.Path)
 		}
-	}
-	for _, paths := range []*[]string{&seen.here, &seen.oneDrive, &seen.leftAlone} {
-		slices.Sort(*paths)
-		*paths = slices.Compact(*paths)
-	}
+	}))
+	slices.Sort(planned.here)
+	slices.Sort(planned.oneDrive)
 
-	return seen
-}
-
-// entryPaths are the paths of a side's entries, and of those left alone.
-func entryPaths(entries []syncdecide.Entry) (paths, alone []string) {
-	byRef := map[string]*syncdecide.Entry{}
-	for i := range entries {
-		byRef[entries[i].Ref] = &entries[i]
-	}
-	for i := range entries {
-		path := entries[i].Name
-		for up := byRef[entries[i].Parent]; up != nil; up = byRef[up.Parent] {
-			path = up.Name + "/" + path
-		}
-		if entries[i].LeftAlone {
-			alone = append(alone, path)
-		} else {
-			paths = append(paths, path)
-		}
-	}
-
-	return paths, alone
+	return planned
 }
 
 // Validates: R-2.4.1, R-2.4.2
@@ -129,8 +107,8 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 		Size:     5,
 	}}))
 	syncstoretest.SeedOneDrive(t, eng.store,
-		syncdomain.ObservedItem{ItemID: "item-hidden", Path: "hidden", ItemType: syncdomain.ItemTypeFolder},
-		syncdomain.ObservedItem{ItemID: "item-hidden-remote", Path: "hidden/remote.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-hidden-remote", Size: 20})
+		syncdomain.ObservedItem{ItemID: "item-hidden", Name: "hidden", ItemType: syncdomain.ItemTypeFolder},
+		syncdomain.ObservedItem{ItemID: "item-hidden-remote", ParentID: "item-hidden", Name: "remote.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-hidden-remote", Size: 20})
 	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "cursor-current"))
 	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, clock.Now(), syncdomain.RemoteObservationModeDelta))
 
@@ -147,9 +125,9 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	observation, err := eng.flow.loadCommittedCurrentObservation(ctx, pending, nil)
 	require.NoError(t, err)
 
-	seen := seenByObservation(observation)
-	assert.Equal(t, []string{"visible", "visible/local.txt"}, seen.here)
-	assert.Empty(t, seen.oneDrive)
+	planned := plannedByObservation(t, eng.flow, observation)
+	assert.Equal(t, []string{"visible", "visible/local.txt"}, planned.oneDrive)
+	assert.Empty(t, planned.here)
 
 	rawLocalRows, err := eng.store.ListLocalState(ctx)
 	require.NoError(t, err)
@@ -167,9 +145,9 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	observation, err = eng.flow.loadCommittedCurrentObservation(ctx, pending, nil)
 	require.NoError(t, err)
 
-	seen = seenByObservation(observation)
-	assert.Contains(t, seen.here, "hidden/local.txt")
-	assert.Contains(t, seen.oneDrive, "hidden/remote.txt")
+	planned = plannedByObservation(t, eng.flow, observation)
+	assert.Contains(t, planned.oneDrive, "hidden/local.txt")
+	assert.Contains(t, planned.here, "hidden/remote.txt")
 	assert.Zero(t, emptyTokenDeltaCalls.Load(), "filter changes should reuse cursor-based remote observation")
 }
 

@@ -1,7 +1,6 @@
 package syncexec
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -34,24 +33,14 @@ func TestStoredTimeNano_RemoteModificationTimeWritersAgree(t *testing.T) {
 		time.Date(2025, 6, 15, 12, 0, 0, 123456789, time.UTC),
 	} {
 		item := graph.Item{ID: "item-f", Name: "f.txt", ParentID: "root", DriveID: driveID, ModifiedAt: modified}
-		converter := syncobserve.NewPrimaryConverter(syncfixture.EmptySyncedState(), driveID, synctest.TestLogger(t), nil)
-		events := converter.ConvertItems(context.Background(), []graph.Item{
-			{ID: "root", IsRoot: true, IsFolder: true, DriveID: driveID},
-			item,
-		})
-		var observed *syncdomain.RemoteItem
-		for i := range events {
-			if events[i].ItemID == item.ID {
-				observed = &events[i]
-			}
-		}
-		require.NotNil(t, observed, "%s", modified)
+		observed := syncobserve.ConvertSharedFolder(synctest.TestLogger(t), driveID, "root", []graph.Item{item})
+		require.Len(t, observed, 1)
 
 		left := uploaded(&driveops.UploadResult{Item: &item, Mtime: modified})
 		live := liveFacts(&item)
 
 		want := syncdomain.StoredTimeNano(modified)
-		assert.Equal(t, want, observed.Mtime, "converter, %s", modified)
+		assert.Equal(t, want, observed[0].Mtime, "converter, %s", modified)
 		assert.Equal(t, want, left.Facts.ModTime, "upload outcome, %s", modified)
 		assert.Equal(t, want, live.ModTime, "live precondition facts, %s", modified)
 	}

@@ -102,9 +102,11 @@ func (u *modelUser) moveOver(s *fakeSide, item, folder, name string) {
 	u.moveTo(s, t, to, name)
 }
 
-// playPair has each side do one change to pairStart, and says what must never be.
-func playPair(m *mix, seed int64, changes [sides]*pairChange) (end *ending) {
+// playPair has each side do one change to pairStart, and says what must never be. The
+// store reads for one decision of storeReadsOneIn, for others with another nth.
+func playPair(m *mix, seed int64, nth int, changes [sides]*pairChange) (end *ending) {
 	r := newRandomRun(m, seed)
+	r.sync.oneIn, r.sync.decided = storeReadsOneIn, nth
 	defer func() {
 		if p := recover(); p != nil {
 			end = &ending{bad: fmt.Sprint("panic: ", p)}
@@ -205,7 +207,7 @@ func TestDecide_EveryPairOfChanges(t *testing.T) {
 
 				for j := range changes {
 					for seed := range seeds {
-						end := playPair(&m, seed, [sides]*pairChange{&changes[i], &changes[j]})
+						end := playPair(&m, seed, i+j+int(seed), [sides]*pairChange{&changes[i], &changes[j]})
 						said := []any{"%s: here %s, there %s, seed %d", m.name, changes[i].name, changes[j].name, seed}
 						assert.Empty(t, end.bad, said...)
 						assert.Empty(t, end.returned, said...)

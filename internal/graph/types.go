@@ -89,8 +89,8 @@ func (i *Item) HoldsItems() bool {
 }
 
 // SpecialKind says what an item is that is no ordinary file or folder, "" for
-// one that is: the Personal Vault, a package such as a OneNote notebook, or a
-// bundle such as an album.
+// one that is: the Personal Vault, a package such as a OneNote notebook, a
+// bundle such as an album, or a shortcut to an item of another drive.
 func (i *Item) SpecialKind() string {
 	switch {
 	case i.SpecialFolderName == "vault":
@@ -99,9 +99,16 @@ func (i *Item) SpecialKind() string {
 		return "package"
 	case i.IsBundle:
 		return "bundle"
+	case i.IsShortcut():
+		return "shortcut to a shared folder"
 	default:
 		return ""
 	}
+}
+
+// IsShortcut reports whether an item is a shortcut to an item of another drive.
+func (i *Item) IsShortcut() bool {
+	return i.RemoteDriveID != "" || i.RemoteItemID != "" || i.RemoteIsFolder
 }
 
 // DeltaPage holds one page of delta query results.

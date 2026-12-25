@@ -64,7 +64,7 @@ rebuildable runtime facts:
 | `local_hash_cache` | Hashes a full scan computed for files no item has, with the metadata that must still match (R-2.2.8) | zero or more rows |
 | `mount_boundaries` | Folders crossed into another filesystem under `cross_filesystems` | `path` |
 | `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item`, `mtime` |
-| `lost_items` | Items a full listing lacked after OneDrive lost changes, until OneDrive answers about them (R-2.15.3) | `item_id` |
+| `lost_items` | Remembered items a full listing lacked after OneDrive lost changes, until OneDrive answers about them (R-2.15.3) | `item_id` |
 | `out_of_sight` | Paths here whose truth the last scan could not record, and since which look | `path` |
 
 What is remembered about an item (`retry_work`, `kept_local_folders`) is keyed
@@ -101,8 +101,14 @@ reads the synced state by path (the scanner, `status`, verification).
 
 What remote observation last saw of each manageable item: `item_id`,
 `drive_id`, `parent_id`, `name`, `item_type`, `hash`, `size`, `mtime`, `etag`
-and `left_alone`, which marks a vault, a notebook or an album: sync touches
-neither it nor anything in it. One has a row once something synced is in it.
+and `left_alone`.
+
+`parent_id` is as OneDrive reported it, `''` for the synced folder. Its folder
+may have no row, and `?` stands for one that was never told. The next look asks
+about such an item ([sync-decision.md](sync-decision.md)). `left_alone` marks
+what sync touches neither itself nor inside: the Personal Vault, a package, a
+bundle, a shortcut inside a shared folder or an unusable name. A shortcut in the
+drive itself has no row: the record of its shared folder says where it is.
 
 The row's `drive_id` is the drive that owns the item. In a shared folder it can
 differ from the drive the mount is on.
@@ -114,8 +120,8 @@ Filters do not delete rows here. They are applied when a look is read, so a
 filter that is taken away shows what OneDrive had without a new listing
 (R-2.4.2).
 
-`remote_state` is a view over it, by path, where `left_alone` also
-marks all that is in what is left alone. Two items OneDrive has at one name
+`remote_state` is a view over it, by path. It leaves out what sync leaves alone
+and what has no known place. Two items OneDrive has at one name
 both appear, at the same path (R-2.12.6).
 
 ## `local_state`
@@ -308,14 +314,12 @@ folder is gone, or holds something sync sees.
 ## `lost_items`
 
 `lost_items` lists the items, by their ID on OneDrive, that a full listing lacked
-after OneDrive had lost changes, and about which OneDrive did not answer when it
-was asked (R-2.15.3). One of them that turns out to be gone goes up again; one that
-is not listed here was deleted. An item stays in the table until OneDrive answers
-about it: a window of changes or a direct read shows it or says that it is gone,
-or a later full listing leaves it no longer open. A later listing that lacks it
-and gets no answer either says nothing about why, so it takes nothing out
-(`TestRunOnce_WhatOneDriveLostStaysLostUntilItAnswers`,
-`TestStoreItems_WhatOneDriveLostGoesUpAgainWhenItAnswers`).
+after OneDrive asked for differences to be uploaded (R-2.15.3). One of them that
+a direct read finds gone goes up again; one that is not listed here was deleted.
+An item stays in the table until OneDrive answers about it: its own read finds it
+or finds it gone, or a later window has it. A later listing that lacks it too says
+nothing about why, so it takes nothing out
+(`TestRunOnce_WhatOneDriveLostStaysLostUntilItAnswers`).
 
 ## `held_deletes`
 

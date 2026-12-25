@@ -1,6 +1,6 @@
 # Sync Domain
 
-GOVERNS: internal/sync/syncdomain/actions.go, internal/sync/syncdomain/condition_keys.go, internal/sync/syncdomain/content_filter.go, internal/sync/syncdomain/core_types.go, internal/sync/syncdomain/domain_synced_state.go, internal/sync/syncdomain/crash_points.go, internal/sync/syncdomain/domain_clock.go, internal/sync/syncdomain/domain_debug_events.go, internal/sync/syncdomain/domain_delete_safety.go, internal/sync/syncdomain/domain_server_answer.go, internal/sync/syncdomain/domain_observation_mode.go, internal/sync/syncdomain/domain_path_kind.go, internal/sync/syncdomain/domain_path_relation.go, internal/sync/syncdomain/domain_runtime_decision.go, internal/sync/syncdomain/domain_worker.go, internal/sync/syncdomain/enums.go, internal/sync/syncdomain/errors.go, internal/sync/syncdomain/issue_types.go, internal/sync/syncdomain/permission_capability.go, internal/sync/syncdomain/retry_work.go, internal/sync/syncdomain/scope_block.go, internal/sync/syncdomain/scope_key.go, internal/sync/syncdomain/scope_semantics.go, internal/sync/syncdomain/tracked_action.go, internal/sync/syncdomain/worker_result.go, internal/sync/syncdomain/domain_conflict_stem.go, internal/sync/syncdomain/domain_file_change_time.go, internal/sync/syncdomain/domain_local_hash_cache.go, internal/sync/syncdomain/domain_observation_findings.go, internal/sync/syncdomain/domain_observation_state.go, internal/sync/syncdomain/domain_pending_create.go, internal/sync/syncdomain/domain_poll_interval.go, internal/sync/syncdomain/domain_remote_item.go, internal/sync/syncdomain/domain_stored_time.go, internal/sync/syncdomain/domain_sync_root_identity.go, internal/sync/syncdomain/domain_row_types.go, internal/sync/syncdomain/domain_truth_status.go, internal/sync/syncdomain/domain_local_rules.go, internal/sync/syncdomain/doc.go
+GOVERNS: internal/sync/syncdomain/actions.go, internal/sync/syncdomain/condition_keys.go, internal/sync/syncdomain/content_filter.go, internal/sync/syncdomain/core_types.go, internal/sync/syncdomain/domain_synced_state.go, internal/sync/syncdomain/crash_points.go, internal/sync/syncdomain/domain_clock.go, internal/sync/syncdomain/domain_debug_events.go, internal/sync/syncdomain/domain_delete_safety.go, internal/sync/syncdomain/domain_server_answer.go, internal/sync/syncdomain/domain_observation_mode.go, internal/sync/syncdomain/domain_path_kind.go, internal/sync/syncdomain/domain_path_relation.go, internal/sync/syncdomain/domain_runtime_decision.go, internal/sync/syncdomain/domain_worker.go, internal/sync/syncdomain/enums.go, internal/sync/syncdomain/errors.go, internal/sync/syncdomain/issue_types.go, internal/sync/syncdomain/permission_capability.go, internal/sync/syncdomain/retry_work.go, internal/sync/syncdomain/scope_block.go, internal/sync/syncdomain/scope_key.go, internal/sync/syncdomain/scope_semantics.go, internal/sync/syncdomain/tracked_action.go, internal/sync/syncdomain/worker_result.go, internal/sync/syncdomain/domain_conflict_stem.go, internal/sync/syncdomain/domain_file_change_time.go, internal/sync/syncdomain/domain_local_hash_cache.go, internal/sync/syncdomain/domain_observation_findings.go, internal/sync/syncdomain/domain_observation_state.go, internal/sync/syncdomain/domain_pending_create.go, internal/sync/syncdomain/domain_poll_interval.go, internal/sync/syncdomain/domain_stored_time.go, internal/sync/syncdomain/domain_sync_root_identity.go, internal/sync/syncdomain/domain_row_types.go, internal/sync/syncdomain/domain_truth_status.go, internal/sync/syncdomain/domain_local_rules.go, internal/sync/syncdomain/doc.go
 
 Implements: R-2.1
 
@@ -29,7 +29,7 @@ seams it is configured with (`engine_graph_seams.go`), the one-shot pass's
 cancel causes, the cancellation-echo check, the runtime condition key, the
 held-delete counts, the remote findings batch, the rebind hint and the
 block-scope row conversion; each consumer declares the Graph calls it makes
-(syncobserve: `DeltaFetcher`, `SocketIOEndpointFetcher`, `ItemReader`;
+(syncobserve: `DeltaFetcher`, `SocketIOEndpointFetcher`;
 syncexec: `ItemClient`), so no seam carries a method no consumer calls; the
 executor and the observers hold their own sentinels (the worker pool's cancel
 causes over the shared `CancelCauseError`, the path-escape, sync-root and
@@ -91,7 +91,7 @@ package's product files, takes every switch whose case clauses name a
 constant of `ActionType` or `FolderCreateSide`, and fails when its default
 does not end in a panic or a return that calls `OutsideTheEnum`, or when it
 has none; `String()` and `IsMember()` are its named exceptions. The local observer reports the rows it stores,
-`LocalStateRow` values; the remote side reports `RemoteItem` values.
+`LocalStateRow` values; the remote side reports `ObservedItem` values, by ID.
 
 `IssueType` (`issue_types.go`) names every sync condition: the issue type of
 an observation issue, the condition type of a retry_work row, a scope's

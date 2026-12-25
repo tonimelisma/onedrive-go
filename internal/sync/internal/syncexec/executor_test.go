@@ -36,57 +36,11 @@ const (
 // Mock types (prefixed to avoid collision with other test files)
 // ---------------------------------------------------------------------------
 
-type executorPathConvergenceStub struct {
-	waitItem                 *graph.Item
-	waitErr                  error
-	waitFn                   func(remotePath string)
-	waitCalls                []string
-	deleteResolvedCalls      []string
-	permanentDeletePathCalls []string
-}
-
-func (s *executorPathConvergenceStub) WaitPathVisible(_ context.Context, remotePath string) (*graph.Item, error) {
-	s.waitCalls = append(s.waitCalls, remotePath)
-	if s.waitFn != nil {
-		s.waitFn(remotePath)
-	}
-	if s.waitErr != nil {
-		return nil, s.waitErr
-	}
-	if s.waitItem != nil {
-		return s.waitItem, nil
-	}
-
-	return &graph.Item{ID: "visible-item-id"}, nil
-}
-
-func (s *executorPathConvergenceStub) DeleteResolvedPath(_ context.Context, remotePath, _ string) error {
-	s.deleteResolvedCalls = append(s.deleteResolvedCalls, remotePath)
-	return nil
-}
-
-func (s *executorPathConvergenceStub) PermanentDeleteResolvedPath(_ context.Context, remotePath, _ string) error {
-	s.permanentDeletePathCalls = append(s.permanentDeletePathCalls, remotePath)
-	return nil
-}
-
 // ---------------------------------------------------------------------------
 // Test helpers
 // ---------------------------------------------------------------------------
 
 func newTestExecutorConfig(t *testing.T, items *syncfixture.ExecutorMockItemClient, dl *syncfixture.ExecutorMockDownloader, ul *syncfixture.ExecutorMockUploader) (*ExecutorConfig, string) {
-	t.Helper()
-
-	return newTestExecutorConfigWithPathConvergence(t, items, dl, ul, nil)
-}
-
-func newTestExecutorConfigWithPathConvergence(
-	t *testing.T,
-	items *syncfixture.ExecutorMockItemClient,
-	dl *syncfixture.ExecutorMockDownloader,
-	ul *syncfixture.ExecutorMockUploader,
-	pathConvergence driveops.PathConvergence,
-) (*ExecutorConfig, string) {
 	t.Helper()
 
 	syncRoot := t.TempDir()
@@ -97,8 +51,7 @@ func newTestExecutorConfigWithPathConvergence(
 
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
 		Items: items, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: syncTree, DriveID: driveID, Logger: logger,
-		PathConvergence: pathConvergence,
-		Now:             func() time.Time { return time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC) },
+		Now: func() time.Time { return time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC) },
 	})
 
 	return cfg, syncRoot
@@ -128,14 +81,6 @@ func mustNewExecutorConfig(t *testing.T, in *ExecutorInputs) *ExecutorConfig {
 func setTestContentFilter(cfg *ExecutorConfig, filter syncdomain.ContentFilterConfig) {
 	cfg.ignoreJunkFiles = filter.IgnoreJunkFiles
 	cfg.contentFilter = syncdomain.NewContentFilter(syncdomain.CloneContentFilterConfig(filter))
-}
-
-func TestNewExecutorConfig_AllowsNilPathConvergence(t *testing.T) {
-	t.Parallel()
-
-	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-
-	require.Nil(t, cfg.PathConvergenceForTest())
 }
 
 // ---------------------------------------------------------------------------
@@ -223,117 +168,7 @@ func TestExecutor_CreateRemoteFolder(t *testing.T) {
 	assert.Equal(t, "new-folder-id", o.Facts.ID)
 }
 
-func TestExecutor_CreateRemoteFolder_UsesPathConvergence(t *testing.T) {
-	t.Parallel()
-
-	items := &syncfixture.ExecutorMockItemClient{
-		CreateFolderFn: func(_ context.Context, _ driveid.ID, _, _ string) (*graph.Item, error) {
-			return &graph.Item{ID: "new-folder-id", ETag: "etag1"}, nil
-		},
-	}
-	pathConvergence := &executorPathConvergenceStub{}
-
-	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	e := NewExecution(cfg)
-
-	action := &ActionForTest{
-		Folders:    map[string]string{"shared": "shared-parent-id"},
-		Type:       syncdomain.ActionFolderCreate,
-		Path:       "photos",
-		CreateSide: syncdomain.CreateRemote,
-	}
-
-	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	require.NoError(t, o.Err)
-
-	require.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
-}
-
-func TestExecutor_CreateRemoteFolder_PathConvergenceWarningIsNonFatal(t *testing.T) {
-	t.Parallel()
-
-	items := &syncfixture.ExecutorMockItemClient{
-		CreateFolderFn: func(_ context.Context, _ driveid.ID, _, _ string) (*graph.Item, error) {
-			return &graph.Item{ID: "new-folder-id", ETag: "etag1"}, nil
-		},
-	}
-	pathConvergence := &executorPathConvergenceStub{waitErr: driveops.ErrPathNotVisible}
-
-	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	e := NewExecution(cfg)
-
-	action := &ActionForTest{
-		Type:       syncdomain.ActionFolderCreate,
-		Path:       "photos",
-		CreateSide: syncdomain.CreateRemote,
-	}
-
-	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	require.NoError(t, o.Err)
-	require.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
-}
-
-func TestExecutor_CreateRemoteFolder_WaitsForParentVisibilityBeforeCreate(t *testing.T) {
-	t.Parallel()
-
-	pathConvergence := &executorPathConvergenceStub{}
-	items := &syncfixture.ExecutorMockItemClient{
-		CreateFolderFn: func(_ context.Context, _ driveid.ID, parentID, name string) (*graph.Item, error) {
-			assert.Equal(t, "parent-id", parentID)
-			assert.Equal(t, "child", name)
-			assert.Equal(t, []string{"parent"}, pathConvergence.waitCalls)
-			return &graph.Item{ID: "new-folder-id", ETag: "etag1"}, nil
-		},
-	}
-
-	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	e := NewExecution(cfg)
-
-	action := &ActionForTest{
-		Folders:    map[string]string{"parent": "parent-id"},
-		Type:       syncdomain.ActionFolderCreate,
-		Path:       "parent/child",
-		CreateSide: syncdomain.CreateRemote,
-	}
-
-	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	require.NoError(t, o.Err)
-	assert.Equal(t, []string{"parent", "parent/child"}, pathConvergence.waitCalls)
-}
-
-// Validates: R-2.8.10
-func TestExecutor_CreateRemoteFolder_MissingParentPreflightReturnsStalePrecondition(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	items := &syncfixture.ExecutorMockItemClient{
-		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
-			assert.Equal(t, "parent-id", itemID)
-			return nil, graph.ErrNotFound
-		},
-		CreateFolderFn: func(context.Context, driveid.ID, string, string) (*graph.Item, error) {
-			require.FailNow(t, "folder create should not run after stale parent preflight")
-			return nil, assert.AnError
-		},
-	}
-
-	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg)
-
-	action := &ActionForTest{
-		Folders:    map[string]string{"parent": "parent-id"},
-		Type:       syncdomain.ActionFolderCreate,
-		Path:       "parent/child",
-		CreateSide: syncdomain.CreateRemote,
-		DriveID:    driveID,
-	}
-
-	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
-}
-
-func TestExecutor_CreateRemoteFolder_MountRootUsesMountLocalPathConvergence(t *testing.T) {
+func TestExecutor_CreateRemoteFolder_AtTheTopOfAMountGoesIntoItsFolder(t *testing.T) {
 	t.Parallel()
 
 	const sharedParent = "shared-parent-id"
@@ -347,9 +182,8 @@ func TestExecutor_CreateRemoteFolder_MountRootUsesMountLocalPathConvergence(t *t
 			return &graph.Item{ID: "new-folder-id", ETag: "etag1"}, nil
 		},
 	}
-	pathConvergence := &executorPathConvergenceStub{}
 
-	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
+	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
 
 	action := &ActionForTest{
@@ -363,7 +197,6 @@ func TestExecutor_CreateRemoteFolder_MountRootUsesMountLocalPathConvergence(t *t
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	require.NoError(t, o.Err)
 	assert.Equal(t, driveid.New("00000000000000ff"), capturedDriveID)
-	assert.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
 }
 
 func TestExecutor_CreateRemoteFolder_Error(t *testing.T) {
@@ -745,56 +578,6 @@ func TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition(t *test
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
-}
-
-func TestExecutor_RemoteMove_UsesPathConvergence(t *testing.T) {
-	t.Parallel()
-
-	items := readsWithETag()
-	items.MoveItemFn = func(_ context.Context, _ driveid.ID, _, _, _ string) (*graph.Item, error) {
-		return &graph.Item{ID: "item1", ETag: "etag2"}, nil
-	}
-	pathConvergence := &executorPathConvergenceStub{}
-
-	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	e := NewExecution(cfg)
-	action := &ActionForTest{
-		Type:    syncdomain.ActionRemoteMove,
-		Path:    "renamed.txt",
-		OldPath: "original.txt",
-		ItemID:  "item1",
-		DriveID: driveid.New(synctest.TestDriveID),
-	}
-
-	o := e.ExecuteMove(t.Context(), action.Work())
-	require.NoError(t, o.Err)
-	require.Equal(t, []string{"renamed.txt"}, pathConvergence.waitCalls)
-}
-
-func TestExecutor_RemoteMove_MountRootUsesMountLocalPathConvergence(t *testing.T) {
-	t.Parallel()
-
-	items := readsWithETag()
-	items.MoveItemFn = func(_ context.Context, _ driveid.ID, _, _, _ string) (*graph.Item, error) {
-		return &graph.Item{ID: "item1", ETag: "etag2"}, nil
-	}
-	pathConvergence := &executorPathConvergenceStub{}
-
-	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	action := &ActionForTest{
-		Folders: map[string]string{"": testMountRootID},
-		Type:    syncdomain.ActionRemoteMove,
-		Path:    "renamed.txt",
-		OldPath: "original.txt",
-		ItemID:  "item1",
-		DriveID: driveid.New("00000000000000ff"),
-	}
-
-	e := NewExecution(cfg)
-
-	o := e.ExecuteMove(t.Context(), action.Work())
-	require.NoError(t, o.Err)
-	assert.Equal(t, []string{"renamed.txt"}, pathConvergence.waitCalls)
 }
 
 // ---------------------------------------------------------------------------
@@ -1256,216 +1039,7 @@ func TestExecutor_Upload_APIError(t *testing.T) {
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
 }
 
-func TestExecutor_Upload_UsesPathConvergence(t *testing.T) {
-	t.Parallel()
-
-	ul := &syncfixture.ExecutorMockUploader{
-		UploadFn: func(_ context.Context, _ driveid.ID, _, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
-			return &graph.Item{ID: "uploaded1", ETag: "etag1", QuickXorHash: "abc"}, nil
-		},
-	}
-	pathConvergence := &executorPathConvergenceStub{}
-
-	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	e := NewExecution(cfg)
-
-	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
-
-	action := &ActionForTest{
-		Folders: map[string]string{"folder": "parent-id"},
-		Type:    syncdomain.ActionUpload,
-		Path:    "folder/exec-small.txt",
-		DriveID: driveid.New(synctest.TestDriveID),
-	}
-
-	o := e.ExecuteUpload(t.Context(), action.Work())
-	require.NoError(t, o.Err)
-	require.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent path goes through the convergence boundary")
-}
-
-func TestExecutor_Upload_CreateByParentWaitsForParentVisibilityBeforeUpload(t *testing.T) {
-	t.Parallel()
-
-	pathConvergence := &executorPathConvergenceStub{}
-	ul := &syncfixture.ExecutorMockUploader{
-		UploadFn: func(_ context.Context, _ driveid.ID, parentID, name string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
-			assert.Equal(t, "parent-id", parentID)
-			assert.Equal(t, "exec-small.txt", name)
-			assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls)
-			return &graph.Item{ID: "uploaded1", ETag: "etag1", QuickXorHash: "abc"}, nil
-		},
-	}
-
-	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	e := NewExecution(cfg)
-
-	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
-
-	action := &ActionForTest{
-		Folders: map[string]string{"folder": "parent-id"},
-		Type:    syncdomain.ActionUpload,
-		Path:    "folder/exec-small.txt",
-		DriveID: driveid.New(synctest.TestDriveID),
-	}
-
-	o := e.ExecuteUpload(t.Context(), action.Work())
-	require.NoError(t, o.Err)
-	require.Equal(t, []string{"folder"}, pathConvergence.waitCalls)
-}
-
-// Validates: R-2.8.10, R-2.16.2
-func TestExecutor_Upload_CreateByParentWaitsBeforeParentPrecondition(t *testing.T) {
-	t.Parallel()
-
-	parentWaited := false
-	getItemCalls := 0
-	items := &syncfixture.ExecutorMockItemClient{
-		GetItemFn: func(_ context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
-			require.Equal(t, driveid.New(synctest.TestDriveID), driveID)
-			require.Equal(t, "parent-id", itemID)
-			getItemCalls++
-			if !parentWaited {
-				return nil, graph.ErrNotFound
-			}
-			return &graph.Item{ID: "parent-id", DriveID: driveID, IsFolder: true}, nil
-		},
-	}
-	pathConvergence := &executorPathConvergenceStub{
-		waitFn: func(remotePath string) {
-			if remotePath == "folder" {
-				parentWaited = true
-			}
-		},
-	}
-	ul := &syncfixture.ExecutorMockUploader{
-		UploadFn: func(_ context.Context, _ driveid.ID, parentID, name string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
-			assert.True(t, parentWaited, "parent path convergence should run before parent preflight and upload")
-			assert.Equal(t, "parent-id", parentID)
-			assert.Equal(t, "exec-small.txt", name)
-			return &graph.Item{ID: "uploaded1", ETag: "etag1", QuickXorHash: "abc"}, nil
-		},
-	}
-
-	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	e := NewExecution(cfg)
-
-	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
-
-	action := &ActionForTest{
-		Folders: map[string]string{"folder": "parent-id"},
-		Type:    syncdomain.ActionUpload,
-		Path:    "folder/exec-small.txt",
-		DriveID: driveid.New(synctest.TestDriveID),
-	}
-
-	o := e.ExecuteUpload(t.Context(), action.Work())
-	require.NoError(t, o.Err)
-	assert.Equal(t, 1, getItemCalls)
-	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent is probed; the uploaded file is not")
-}
-
-// Validates: R-2.8.7, R-2.8.10
-func TestExecutor_Upload_CreateByParentMissingAfterVisibilityWaitReturnsStalePrecondition(t *testing.T) {
-	t.Parallel()
-
-	items := &syncfixture.ExecutorMockItemClient{
-		GetItemFn: func(_ context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
-			require.Equal(t, driveid.New(synctest.TestDriveID), driveID)
-			require.Equal(t, "parent-id", itemID)
-			return nil, graph.ErrNotFound
-		},
-	}
-	pathConvergence := &executorPathConvergenceStub{waitErr: driveops.ErrPathNotVisible}
-	ul := &syncfixture.ExecutorMockUploader{
-		UploadFn: func(_ context.Context, _ driveid.ID, _, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
-			require.FailNow(t, "upload should not start when parent preflight proves stale work")
-			return nil, assert.AnError
-		},
-	}
-
-	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	e := NewExecution(cfg)
-
-	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
-
-	action := &ActionForTest{
-		Folders: map[string]string{"folder": "parent-id"},
-		Type:    syncdomain.ActionUpload,
-		Path:    "folder/exec-small.txt",
-		DriveID: driveid.New(synctest.TestDriveID),
-	}
-
-	o := e.ExecuteUpload(t.Context(), action.Work())
-	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
-	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls)
-}
-
-// Validates: R-2.8.7, R-2.8.10
-func TestExecutor_CreateRemoteFolder_ParentGoneAfterTheVisibilityWaitIsAParentGoneFact(t *testing.T) {
-	t.Parallel()
-
-	items := &syncfixture.ExecutorMockItemClient{
-		GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
-			return nil, graph.ErrNotFound
-		},
-		CreateFolderFn: func(context.Context, driveid.ID, string, string) (*graph.Item, error) {
-			require.FailNow(t, "a folder is not created in a parent that is gone")
-			return nil, assert.AnError
-		},
-	}
-	pathConvergence := &executorPathConvergenceStub{waitErr: driveops.ErrPathNotVisible}
-	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items,
-		&syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	e := NewExecution(cfg)
-
-	o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
-		Folders:    map[string]string{"folder": "parent-id"},
-		Type:       syncdomain.ActionFolderCreate,
-		CreateSide: syncdomain.CreateRemote,
-		Path:       "folder/new",
-		DriveID:    driveid.New(synctest.TestDriveID),
-	}).Work())
-
-	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
-}
-
-// Validates: R-2.8.10
-//
-// An upload's response carries its item, and sync reads no file by path
-// afterwards, so the uploaded path is not probed for visibility: a probe
-// that fails must not be able to touch the outcome, and the request is not
-// spent.
-func TestExecutor_Upload_DoesNotProbeItsOwnPathAfterTheUpload(t *testing.T) {
-	t.Parallel()
-
-	ul := &syncfixture.ExecutorMockUploader{
-		UploadFn: func(_ context.Context, _ driveid.ID, _, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
-			return &graph.Item{ID: "uploaded1", ETag: "etag1", QuickXorHash: "abc"}, nil
-		},
-	}
-	pathConvergence := &executorPathConvergenceStub{waitErr: errors.New("metadata probe failed")}
-
-	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	e := NewExecution(cfg)
-
-	syncfixture.WriteExecTestFile(t, syncRoot, "exec-small.txt", "hello")
-
-	action := &ActionForTest{
-		Type:    syncdomain.ActionUpload,
-		Path:    "exec-small.txt",
-		DriveID: driveid.New(synctest.TestDriveID),
-	}
-
-	o := e.ExecuteUpload(t.Context(), action.Work())
-	require.NoError(t, o.Err)
-	assert.Empty(t, pathConvergence.waitCalls, "a top-level upload makes no visibility probe at all")
-}
-
-func TestExecutor_Upload_CrossDriveParentUsesTargetScopedPathConvergence(t *testing.T) {
+func TestExecutor_Upload_InAMountGoesIntoTheFolderOfItsDrive(t *testing.T) {
 	t.Parallel()
 
 	const sharedParent = "shared-parent-id"
@@ -1479,9 +1053,8 @@ func TestExecutor_Upload_CrossDriveParentUsesTargetScopedPathConvergence(t *test
 			return &graph.Item{ID: "uploaded1", ETag: "etag1", QuickXorHash: "abc"}, nil
 		},
 	}
-	pathConvergence := &executorPathConvergenceStub{}
 
-	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
 	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
@@ -1496,7 +1069,6 @@ func TestExecutor_Upload_CrossDriveParentUsesTargetScopedPathConvergence(t *test
 	o := e.ExecuteUpload(t.Context(), action.Work())
 	require.NoError(t, o.Err)
 	assert.Equal(t, driveid.New("00000000000000ff"), capturedDriveID)
-	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent is probed by its mount-relative path")
 }
 
 func TestExecutor_Upload_ParentFromSyncedState(t *testing.T) {

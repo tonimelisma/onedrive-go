@@ -44,7 +44,6 @@ func newFollowSymlinksTestEngine(t *testing.T, mock *syncfixture.EngineMockClien
 		Items:              mock,
 		Downloads:          mock,
 		Uploads:            mock,
-		PathConvergence:    &enginePathConvergenceStub{},
 		FolderDelta:        mock,
 		RecursiveLister:    mock,
 		PermChecker:        mock,

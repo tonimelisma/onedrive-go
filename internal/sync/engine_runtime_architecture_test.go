@@ -38,7 +38,7 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 	require.NoError(t, rt.commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "item-1",
-		Path:     "remote.txt",
+		Name:     "remote.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "hash-1",
 		Size:     10,

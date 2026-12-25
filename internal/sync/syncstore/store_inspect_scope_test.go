@@ -22,10 +22,10 @@ func TestReadDriveStatusSnapshot_RemoteDriftCountsOnlyTheSyncScope(t *testing.T)
 	store := newTestStore(t)
 	seedOneDrive(
 		t, store,
-		syncdomain.ObservedItem{ItemID: "item-in-dir", Path: "faults", ItemType: syncdomain.ItemTypeFolder},
-		syncdomain.ObservedItem{ItemID: "item-in", ParentID: "item-in-dir", Path: "faults/a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "abc", Size: 3},
-		syncdomain.ObservedItem{ItemID: "item-out-dir", Path: "other", ItemType: syncdomain.ItemTypeFolder},
-		syncdomain.ObservedItem{ItemID: "item-out", ParentID: "item-out-dir", Path: "other/b.txt", ItemType: syncdomain.ItemTypeFile, Hash: "def", Size: 3},
+		syncdomain.ObservedItem{ItemID: "item-in-dir", Name: "faults", ItemType: syncdomain.ItemTypeFolder},
+		syncdomain.ObservedItem{ItemID: "item-in", ParentID: "item-in-dir", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "abc", Size: 3},
+		syncdomain.ObservedItem{ItemID: "item-out-dir", Name: "other", ItemType: syncdomain.ItemTypeFolder},
+		syncdomain.ObservedItem{ItemID: "item-out", ParentID: "item-out-dir", Name: "b.txt", ItemType: syncdomain.ItemTypeFile, Hash: "def", Size: 3},
 	)
 	dbPath := syncStorePathForStoreScopeTest(t, store)
 

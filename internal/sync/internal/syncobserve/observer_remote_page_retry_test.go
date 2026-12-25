@@ -39,7 +39,6 @@ func pageRetryFixture(t *testing.T, pageErr error, failures int) (*RemoteObserve
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})

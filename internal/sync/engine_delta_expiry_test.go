@@ -106,40 +106,6 @@ func TestRunOnce_DeltaExpiredUploadDifferencesKeepsAndReuploadsLocal(t *testing.
 }
 
 // Validates: R-2.15.3
-func TestMountRootEvents_ResyncFlavorDecidesWhatAnOrphanMeans(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	eng := &Engine{
-		driveID:          driveID,
-		remoteRootItemID: "mount-root",
-		logger:           syncfixture.TestLogger(t),
-		itemsClient: &syncfixture.EngineMockClient{
-			GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
-				return nil, graph.ErrNotFound
-			},
-		},
-	}
-	bl := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "gone.txt", DriveID: driveID, ItemID: "gone", ParentID: "mount-root", ItemType: syncdomain.ItemTypeFile,
-	})
-
-	for _, tt := range []struct {
-		kind         syncdomain.ResyncKind
-		wantReupload bool
-	}{
-		{kind: syncdomain.ResyncKindApplyDifferences, wantReupload: false},
-		{kind: syncdomain.ResyncKindUploadDifferences, wantReupload: true},
-		{kind: syncdomain.ResyncKindUnknown, wantReupload: true},
-	} {
-		events, _ := eng.remoteSource(&eng.hooks).mountRootItems(t.Context(), nil, bl, true, tt.kind)
-		require.Len(t, events, 1, "kind %d", tt.kind)
-		assert.True(t, events[0].IsDeleted)
-		assert.Equal(t, tt.wantReupload, events[0].ReuploadLocal, "kind %d", tt.kind)
-	}
-}
-
-// Validates: R-2.15.3
 func TestNewDeltaExpiredError_ParsesTheResyncFlavor(t *testing.T) {
 	t.Parallel()
 
@@ -150,6 +116,9 @@ func TestNewDeltaExpiredError_ParsesTheResyncFlavor(t *testing.T) {
 	assert.Equal(t, syncdomain.ResyncKindUploadDifferences, syncdomain.ResyncKindOf(expired(syncfixture.DeltaGone("resyncChangesUploadDifferences"))))
 	assert.Equal(t, syncdomain.ResyncKindUnknown, syncdomain.ResyncKindOf(expired(syncfixture.DeltaGone(""))))
 	assert.Equal(t, syncdomain.ResyncKindUnknown, syncdomain.ResyncKindOf(expired(graph.ErrGone)))
+	assert.Equal(t, syncdomain.ExtentWhole, syncdomain.ResyncKindApplyDifferences.Extent())
+	assert.Equal(t, syncdomain.ExtentWholeAfterLoss, syncdomain.ResyncKindUploadDifferences.Extent())
+	assert.Equal(t, syncdomain.ExtentWholeAfterLoss, syncdomain.ResyncKindUnknown.Extent(), "when unsure, never delete")
 
 	err := expired(syncfixture.DeltaGone("resyncChangesApplyDifferences"))
 	require.ErrorIs(t, err, syncdomain.ErrDeltaExpired)
@@ -280,7 +249,7 @@ func TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated(t *testing.T) {
 	*refuse = true
 
 	// A token retried on every run would leave the drive never syncing again;
-	// the second refusal re-enumerates, orphans included.
+	// the second refusal lists everything.
 	report := runScenarioPass(t, eng)
 	assert.Equal(t, 2, refusals, "refused twice, then not asked again")
 	assert.Equal(t, 1, report.LocalDeletes, "%+v", report)
@@ -291,8 +260,7 @@ func TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated(t *testing.T) {
 }
 
 // A shared folder's change list places a new file by the same rule as the
-// drive's (R-2.4.20): below the name its parent folder last had on OneDrive,
-// which the synced state does not hold yet.
+// drive's (R-2.4.20): in its parent folder, wherever that is by now.
 //
 // Validates: R-2.4.20
 func TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive(t *testing.T) {
@@ -304,15 +272,15 @@ func TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive(t *te
 		t.Helper()
 		require.NoError(t, eng.store.CommitObservation(t.Context(), items, "", eng.driveID))
 	}
-	commit(syncdomain.ObservedItem{DriveID: eng.driveID, ItemID: "sub", ParentID: "mount-root", Path: "new", ItemType: syncdomain.ItemTypeFolder})
-	bl := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "old", DriveID: eng.driveID, ItemID: "sub", ParentID: "mount-root", ItemType: syncdomain.ItemTypeFolder,
+	commit(syncdomain.ObservedItem{DriveID: eng.driveID, ItemID: "sub", Name: "new", ItemType: syncdomain.ItemTypeFolder})
+
+	events := eng.remoteSource(&eng.hooks).sharedFolderItems([]graph.Item{
+		{ID: "b", Name: "b.txt", ParentID: "sub", DriveID: eng.driveID},
 	})
 
-	events, _ := eng.remoteSource(&eng.hooks).mountRootItems(t.Context(), []graph.Item{
-		{ID: "b", Name: "b.txt", ParentID: "sub", DriveID: eng.driveID},
-	}, bl, false, syncdomain.ResyncKindApplyDifferences)
-
 	require.Len(t, events, 1)
-	assert.Equal(t, "new/b.txt", events[0].Path)
+	require.NoError(t, eng.store.CommitObservation(t.Context(), events, "", eng.driveID))
+	row, _, err := eng.store.GetRemoteStateByID(t.Context(), eng.driveID, "b")
+	require.NoError(t, err)
+	assert.Equal(t, "new/b.txt", row.Path)
 }

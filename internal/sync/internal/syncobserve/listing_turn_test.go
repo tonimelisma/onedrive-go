@@ -35,7 +35,7 @@ func TestWatch_VirtualTime_APollAndAnotherListingNeverOverlap(t *testing.T) {
 		}}}}
 		turn := NewListingTurn(nil, synctest.TestLogger(t))
 		obs := NewRemoteObserver(&RemoteObserverInputs{
-			Fetcher: fetcher, Synced: syncfixture.EmptySyncedState(), DriveID: driveID, Logger: synctest.TestLogger(t), Turn: turn,
+			Fetcher: fetcher, DriveID: driveID, Logger: synctest.TestLogger(t), Turn: turn,
 		})
 		ctx, cancel := context.WithCancel(t.Context())
 		// Take tries once with a context that has ended.

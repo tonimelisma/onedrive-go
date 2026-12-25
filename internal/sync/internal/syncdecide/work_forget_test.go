@@ -33,3 +33,29 @@ func TestWork_ForgetsAFileThatIsAsDecided(t *testing.T) {
 	assert.Empty(t, w.Left())
 	assert.Len(t, w.by, 1)
 }
+
+// Validates: R-6.1.1
+//
+// One decision is played through for the forecast and carried out after: the
+// first changes nothing for the second.
+func TestOpenWork_LeavesTheDecisionAsItIs(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "")
+	p.step("here: " + editMakeFolder + " d; put d/a =one; put b =two")
+	d, err := p.sync.workOut()
+	require.NoError(t, err)
+	var runs [2][]Step
+	for run := range runs {
+		w := OpenWork(d, syncdomain.SyncBidirectional)
+		for steps := w.Ready(); len(steps) > 0; steps = w.Ready() {
+			runs[run] = append(runs[run], steps...)
+			for i := range steps {
+				w.Done(&steps[i], &Result{Version: steps[i].Version, Facts: Facts{ID: "new", Hash: steps[i].Source.Facts.Hash}})
+			}
+		}
+		assert.Empty(t, w.Left())
+	}
+	assert.Len(t, runs[0], 3)
+	assert.Equal(t, runs[0], runs[1])
+}

@@ -303,9 +303,10 @@ restored without its contents, a wrong but complete answer of OneDrive
 
 - **A side shows nothing.** Every delete on the other side waits, however few.
   `lost+found`, which stays at the root of a disk, does not count as something,
-  nor does what is in it, nor what stands under a temporary name of sync's.
-  OneDrive empty of files that were all changed here has nothing to delete, so
-  nothing waits.
+  nor does what is in it, nor what stands under a temporary name of sync's, nor
+  what sync leaves alone on OneDrive, such as the vault, but for a shared folder's
+  shortcut. OneDrive empty of files that were all changed here has nothing to
+  delete, so nothing waits.
   The side may only be away, so what is known of an item gone from it stays
   known until something is there again, also of an item no other side has
   (`isAway`, `TestModel_Seed730016364_ATemporaryNameOnADiskThatWasAwayIsStillKnown`).
@@ -409,9 +410,14 @@ except:
 anything is saved. A folder that something was left out of is not empty and
 does not give way (`TestDecide_AFolderIsInUseWhenItsInsideWasLeftOut`). What is
 left out without being counted cannot be noticed and reads as gone, so the
-counts are part of the contract. Every decision in the model is also made from
-such a part and must be the same
-(`TestDecide_APartOfTheDriveNeedsItsSurroundings`).
+counts are part of the contract. The model puts its items and its look into a
+real store, reads them back with the store's own query (`ReadLook`) and decides
+again from that part: the decision must be the same, and leaving out one kind of
+surroundings is noticed (`TestDecide_APartOfTheDriveNeedsItsSurroundings`). It
+does so for every decision of a kept seed and of a written case, and for one in
+sixteen of a random history, because the store costs twenty times the rest. The
+one difference allowed is a folder whose time or tag alone changed: the store
+leaves it out.
 
 This does not meet R-6.1.1 (100 MB). Peak resident memory at 100,000 files, in
 MB of 10^6 bytes, each phase of `TestScale_EnginePhase` in a process of its own

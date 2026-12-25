@@ -89,10 +89,13 @@ func TestLeftSteps_CountsEachItemOnce(t *testing.T) {
 	}
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	flow := testEngineFlow(t, eng)
+	seen, reads, err := syncdecide.Recognize(syncdecide.Known{NextKey: 1}, look)
+	require.NoError(t, err)
+	require.Empty(t, reads)
+	decision, err := syncdecide.Decide(seen, &syncdecide.Policy{})
+	require.NoError(t, err)
 	open := func(mode syncdomain.SyncMode) []syncdecide.Step {
 		flow.resetResultStats()
-		decision, err := (&itemLook{known: syncdecide.Known{NextKey: 1}, look: look}).decide(&syncdecide.Policy{})
-		require.NoError(t, err)
 		flow.steps = newStepWork(syncdecide.OpenWork(decision, mode), flow, nil)
 
 		return flow.steps.ready()

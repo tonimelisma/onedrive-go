@@ -699,6 +699,15 @@ func TestDecide_AVanishedSide(t *testing.T) {
 		require.Equal(t, readTree("n=new "+end), p.w.sides[OneDrive].tree())
 	}
 
+	// The vault of a drive that lost all else does not show that the rest is there.
+	vault := newPlay(t, 1, "a b vault/")
+	vault.sync.confirm = false
+	there := vault.w.sides[OneDrive]
+	there.alone[there.find("vault").id] = true
+	vault.step("onedrive: rm a; rm b")
+	require.Zero(t, vault.syncOnce())
+	require.Len(t, vault.sync.decision.Held, 2)
+
 	p := newPlay(t, 1, "a b")
 	p.sync.confirm, p.sync.gone = false, true
 	require.Zero(t, p.syncOnce())
@@ -753,7 +762,7 @@ func TestWork_ALargeSyncIsHandedOutInParts(t *testing.T) {
 	require.NoError(t, err)
 	d, err := Decide(seen, &Policy{})
 	require.NoError(t, err)
-	w := openWork(d, syncdomain.SyncBidirectional)
+	w := OpenWork(d, syncdomain.SyncBidirectional)
 
 	first := w.Ready()
 	require.Len(t, first, 1)
@@ -914,7 +923,7 @@ func TestWork_ANameHereIsUsedByOneRunningStepAtATime(t *testing.T) {
 	require.Empty(t, reads)
 	d, err := Decide(seen, &Policy{})
 	require.NoError(t, err)
-	w := openWork(d, syncdomain.SyncBidirectional)
+	w := OpenWork(d, syncdomain.SyncBidirectional)
 	w.by[2].want.Place, w.by[2].Sides[OneDrive].Place = place("a"), place("a")
 	w.weigh(ItemSide{Item: 2, Side: Here})
 

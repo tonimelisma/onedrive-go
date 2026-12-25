@@ -180,14 +180,11 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 		if parentErr != nil {
 			return e.failed(work, parentErr, syncdomain.PermissionCapabilityUnknown)
 		}
-		if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, work, "upload create"); parentErr != nil {
-			return e.failed(work, parentErr, capability)
-		}
 
 		e.logger.Debug("upload creates a new remote item",
 			slog.String("path", work.Path), slog.String("parent_id", parentID))
 		result, err = e.uploadNewFile(work.creating(ctx), work, driveID, parentID, source, localPath)
-		if gone := remoteCreateParentGone(err, "upload create", parentID); gone != nil {
+		if gone := remoteParentGone(err, "upload create", parentID); gone != nil {
 			return e.failed(work, gone, syncdomain.PermissionCapabilityRemoteRead)
 		}
 		err = UploadTransferError(err)
@@ -200,10 +197,6 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	// No visibility probe of the uploaded path: the upload's own response
-	// carries the item, and nothing in sync reads a file by path afterwards.
-	// Folder creates and moves still probe, because children and later
-	// path-addressed work depend on the path having converged.
 	return uploaded(result)
 }
 

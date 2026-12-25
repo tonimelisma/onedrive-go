@@ -85,10 +85,3 @@ type itemReader interface {
 	GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error)
 	ChildLookup
 }
-
-// PathConvergence owns post-success path settling for one mounted drive/root
-// session. Callers use it after successful mutations when Graph can lag on
-// follow-on path reads or path-authoritative delete routes.
-type PathConvergence interface {
-	WaitPathVisible(ctx context.Context, remotePath string) (*graph.Item, error)
-}

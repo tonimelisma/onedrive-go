@@ -21,7 +21,9 @@ func openNewItem(t *testing.T, itemType syncdomain.ItemType) *stepWork {
 	look[syncdecide.OneDrive].Entries = []syncdecide.Entry{{
 		Ref: "item-new", Name: "new.txt", Type: itemType, Facts: syncdecide.Facts{ID: "item-new", Hash: "h", Size: 1},
 	}}
-	decision, err := (&itemLook{known: syncdecide.Known{NextKey: 1}, look: look}).decide(&syncdecide.Policy{})
+	seen, _, err := syncdecide.Recognize(syncdecide.Known{NextKey: 1}, look)
+	require.NoError(t, err)
+	decision, err := syncdecide.Decide(seen, &syncdecide.Policy{})
 	require.NoError(t, err)
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
