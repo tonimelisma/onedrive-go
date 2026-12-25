@@ -235,8 +235,13 @@ func (rt *observation) performFullRemoteRefresh(
 	}
 
 	observationBatch.Source = syncobserve.RemoteObservationBatchFullRefresh
-	observationBatch.ArmFullRefreshTimer = true
 	result = observationBatch
+	if !result.MarkFullRemoteRefresh {
+		// OneDrive refused, which only an issue says. The check has yet to run.
+		rt.deps.logger.Debug("full check of OneDrive refused; it will run again")
+		return result
+	}
+	result.ArmFullRefreshTimer = true
 	if len(result.Changes) == 0 {
 		rt.deps.logger.Info("periodic full remote refresh complete: no changes",
 			slog.Duration("duration", rt.deps.since(start)),
