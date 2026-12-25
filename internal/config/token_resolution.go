@@ -11,7 +11,7 @@ import (
 // Personal and business drives have their own token. SharePoint drives
 // share the business account's token (same OAuth session). Shared drives
 // use the token of the account they are shared with, whose type the catalog
-// knows (no config dependency).
+// knows. It is empty when the catalog does not have that account.
 //
 // Examples:
 //
@@ -19,17 +19,12 @@ import (
 //	"sharepoint:7qk2m5vxj3wd:marketing:Docs"   -> "{dataDir}/token_business_7qk2m5vxj3wd.json"
 //	"shared:4x4liijxfons:drv123:item456"       -> "{dataDir}/token_personal_4x4liijxfons.json"
 func DriveTokenPath(canonicalID driveid.CanonicalID) string {
-	dataDir := DefaultDataDir()
-	if dataDir == "" || canonicalID.IsZero() {
-		return ""
-	}
-
 	tokenCID, err := TokenAccountCanonicalID(canonicalID)
 	if err != nil || tokenCID.IsZero() {
 		return ""
 	}
 
-	return filepath.Join(dataDir, tokenFilePrefix+tokenCID.DriveType()+"_"+tokenCID.AccountID()+tokenFileSuffix)
+	return filepath.Join(DefaultDataDir(), tokenFilePrefix+tokenCID.DriveType()+"_"+tokenCID.AccountID()+tokenFileSuffix)
 }
 
 // TokenAccountCanonicalID is the account whose sign-in the drive uses

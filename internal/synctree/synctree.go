@@ -41,9 +41,6 @@ type Handle interface {
 	Close() error
 }
 
-// rootHandle is the package's name for Handle.
-type rootHandle = Handle
-
 type osRootHandle struct {
 	root *os.Root
 	// dir is the folder root was opened on: the birth time is read by path
@@ -115,15 +112,15 @@ func (h *osRootHandle) Close() error {
 }
 
 // rootOps is the injection seam for failure testing. Every mutating hook
-// receives an open rootHandle plus a rooted-relative name, or folders opened
+// receives an open Handle plus a rooted-relative name, or folders opened
 // through the root plus a base name, rather than an absolute path: an
 // absolute path carries no containment, so accepting one here would let a
 // future call site reintroduce the escape this boundary exists to prevent.
 type rootOps struct {
-	openRoot func(dir string) (rootHandle, error)
-	remove   func(root rootHandle, name string) error
-	rmdir    func(root rootHandle, name string) error
-	rename   func(root rootHandle, oldname, newname string) error
+	openRoot func(dir string) (Handle, error)
+	remove   func(root Handle, name string) error
+	rmdir    func(root Handle, name string) error
+	rename   func(root Handle, oldname, newname string) error
 	// renameExclusive, link, unlink and renameAt are the descriptor calls of
 	// a no-replace rename and its fallbacks (rename_noreplace_unix.go), and
 	// of a verified removal's set-aside, unlink and put-back
@@ -150,7 +147,7 @@ type rootOps struct {
 
 func defaultRootOps() rootOps {
 	return rootOps{
-		openRoot: func(dir string) (rootHandle, error) {
+		openRoot: func(dir string) (Handle, error) {
 			root, err := os.OpenRoot(dir)
 			if err != nil {
 				//nolint:wrapcheck // callers add the concrete sync-root path context.
@@ -159,7 +156,7 @@ func defaultRootOps() rootOps {
 
 			return &osRootHandle{root: root, dir: dir}, nil
 		},
-		remove: func(root rootHandle, name string) error {
+		remove: func(root Handle, name string) error {
 			return root.Remove(name)
 		},
 		// rmdir keeps rmdir(2) semantics (directories only, fails on a
@@ -167,7 +164,7 @@ func defaultRootOps() rootOps {
 		// RemoveEmptyDirNoFollow documents. It is a separate hook from remove
 		// so failure-injection tests can target that exact syscall.
 		rmdir: removeEmptyDirRooted,
-		rename: func(root rootHandle, oldname, newname string) error {
+		rename: func(root Handle, oldname, newname string) error {
 			return root.Rename(oldname, newname)
 		},
 		renameExclusive: renameExclusiveDescriptors,
@@ -195,7 +192,7 @@ type Root struct {
 func (r *Root) Interpose(wrap func(Handle) Handle) *Root {
 	ops := r.ops
 	open := ops.openRoot
-	ops.openRoot = func(dir string) (rootHandle, error) {
+	ops.openRoot = func(dir string) (Handle, error) {
 		handle, err := open(dir)
 		if err != nil {
 			return nil, err
@@ -283,7 +280,7 @@ func cleanRelative(path string) (string, error) {
 	}
 
 	clean := filepath.Clean(path)
-	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+	if !filepath.IsLocal(clean) {
 		return "", unsafePathf("%q points outside the sync folder", path)
 	}
 	if clean == "." {
@@ -334,10 +331,10 @@ func (r *Root) Abs(rel string) (string, error) {
 func (r *Root) withRoot(
 	rel string,
 	errorFormat string,
-	operate func(root rootHandle, clean string) error,
+	operate func(root Handle, clean string) error,
 	more ...any,
 ) error {
-	_, err := inRoot(r, rel, errorFormat, func(root rootHandle, clean string) (struct{}, error) {
+	_, err := inRoot(r, rel, errorFormat, func(root Handle, clean string) (struct{}, error) {
 		return struct{}{}, operate(root, clean)
 	}, more...)
 
@@ -353,7 +350,7 @@ func inRoot[T any](
 	r *Root,
 	rel string,
 	errorFormat string,
-	operate func(root rootHandle, clean string) (T, error),
+	operate func(root Handle, clean string) (T, error),
 	more ...any,
 ) (T, error) {
 	var none T
@@ -395,7 +392,7 @@ func (r *Root) OpenAbs(abs string) (*os.File, error) {
 }
 
 func (r *Root) OpenFile(rel string, flag int, perm os.FileMode) (*os.File, error) {
-	file, err := inRoot(r, rel, "opening %s", func(root rootHandle, clean string) (*os.File, error) {
+	file, err := inRoot(r, rel, "opening %s", func(root Handle, clean string) (*os.File, error) {
 		return root.OpenFile(clean, flag, perm)
 	})
 	if err != nil && file != nil {
@@ -406,7 +403,7 @@ func (r *Root) OpenFile(rel string, flag int, perm os.FileMode) (*os.File, error
 }
 
 func (r *Root) Stat(rel string) (os.FileInfo, error) {
-	return inRoot(r, rel, "stating %s", func(root rootHandle, clean string) (os.FileInfo, error) {
+	return inRoot(r, rel, "stating %s", func(root Handle, clean string) (os.FileInfo, error) {
 		return root.Stat(clean)
 	})
 }
@@ -423,7 +420,7 @@ func (r *Root) nameForMessage(clean string) string {
 }
 
 func (r *Root) Lstat(rel string) (os.FileInfo, error) {
-	return inRoot(r, rel, "stating %s without following links", func(root rootHandle, clean string) (os.FileInfo, error) {
+	return inRoot(r, rel, "stating %s without following links", func(root Handle, clean string) (os.FileInfo, error) {
 		return root.Lstat(clean)
 	})
 }
@@ -446,7 +443,7 @@ func (r *Root) PathStateNoFollow(rel string) (PathState, error) {
 }
 
 func (r *Root) ReadDir(rel string) ([]os.DirEntry, error) {
-	return inRoot(r, rel, "reading directory %s", func(root rootHandle, clean string) ([]os.DirEntry, error) {
+	return inRoot(r, rel, "reading directory %s", func(root Handle, clean string) ([]os.DirEntry, error) {
 		return fs.ReadDir(root.FS(), clean)
 	})
 }
@@ -528,15 +525,8 @@ func (r *Root) MkdirExact(rel string) (string, error) {
 	}
 	defer root.Close() //nolint:errcheck // rooted handle release; mutation errors are reported by the operation itself
 
-	parent := filepath.Dir(clean)
-	if parent != "." {
-		current := ""
-		for _, component := range strings.Split(parent, string(filepath.Separator)) {
-			current = filepath.Join(current, component)
-			if err := ensureNoFollowDirectory(root, current); err != nil {
-				return "", err
-			}
-		}
+	if err := walkFolders(root, filepath.Dir(clean), true); err != nil {
+		return "", err
 	}
 
 	if err := refuseNameTwin(root, clean); err != nil {
@@ -558,7 +548,7 @@ func (r *Root) MkdirExact(rel string) (string, error) {
 // normalization twin (normalizationTwin). Present as spelled, or found under
 // the asked spelling by a volume that folds, the name is mkdir's to refuse
 // and the adoption rules' to judge.
-func refuseNameTwin(root rootHandle, clean string) error {
+func refuseNameTwin(root Handle, clean string) error {
 	if _, err := root.Lstat(clean); !errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -600,7 +590,7 @@ func (r *Root) NormalizationTwin(rel string) (string, bool, error) {
 	return normalizationTwin(root, clean)
 }
 
-func normalizationTwin(root rootHandle, clean string) (string, bool, error) {
+func normalizationTwin(root Handle, clean string) (string, bool, error) {
 	parent := filepath.Dir(clean)
 	for _, form := range namekey.OtherNormalForms(filepath.Base(clean)) {
 		candidate := form
@@ -621,7 +611,7 @@ func normalizationTwin(root rootHandle, clean string) (string, bool, error) {
 
 // adoptExistingFolder is MkdirExact's answer when mkdir found the name
 // taken: the name on disk of the folder that is clean, or ErrTargetExists.
-func adoptExistingFolder(root rootHandle, clean string) (string, error) {
+func adoptExistingFolder(root Handle, clean string) (string, error) {
 	parent := filepath.Dir(clean)
 	base := filepath.Base(clean)
 	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(parent))
@@ -714,28 +704,7 @@ func (r *Root) ValidateNoSymlinkAncestors(rel string) error {
 	}
 	defer root.Close() //nolint:errcheck // rooted handle release; mutation errors are reported by the operation itself
 
-	current := ""
-	for _, component := range strings.Split(parent, string(filepath.Separator)) {
-		if component == "" || component == "." {
-			continue
-		}
-		current = filepath.Join(current, component)
-		info, statErr := root.Lstat(current)
-		if errors.Is(statErr, os.ErrNotExist) {
-			return nil
-		}
-		if statErr != nil {
-			return fmt.Errorf("checking parent folder %s: %w", current, statErr)
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return unsafePathf("parent folder %s is a symbolic link", current)
-		}
-		if !info.IsDir() {
-			return unsafePathf("parent folder %s is not a folder", current)
-		}
-	}
-
-	return nil
+	return walkFolders(root, parent, false)
 }
 
 // MkdirAllNoFollow creates rel and any missing parents inside the sync root,
@@ -754,28 +723,13 @@ func (r *Root) MkdirAllNoFollow(rel string) error {
 	}
 	defer root.Close() //nolint:errcheck // rooted handle release; mutation errors are reported by the operation itself
 
-	if clean == "." {
-		return nil
-	}
-
-	current := ""
-	for _, component := range strings.Split(clean, string(filepath.Separator)) {
-		if component == "" || component == "." {
-			continue
-		}
-		current = filepath.Join(current, component)
-		if err := ensureNoFollowDirectory(root, current); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return walkFolders(root, clean, true)
 }
 
 // Remove deletes a single entry inside the sync root. Paths that resolve
 // outside the root fail closed.
 func (r *Root) Remove(rel string) error {
-	return r.withRoot(rel, "removing %s", func(root rootHandle, clean string) error {
+	return r.withRoot(rel, "removing %s", func(root Handle, clean string) error {
 		return r.ops.remove(root, clean)
 	})
 }
@@ -793,7 +747,7 @@ func (r *Root) RemoveEmptyDirNoFollow(rel string) error {
 		return fmt.Errorf("removing empty directory %s: directory is not empty", rel)
 	}
 
-	return r.withRoot(rel, "removing empty directory %s", func(root rootHandle, clean string) error {
+	return r.withRoot(rel, "removing empty directory %s", func(root Handle, clean string) error {
 		return r.ops.rmdir(root, clean)
 	})
 }
@@ -804,7 +758,7 @@ func (r *Root) RemoveEmptyDirNoFollow(rel string) error {
 // disposable all the way down; a user's tree leaves by the verified local
 // delete, one entry at a time.
 func (r *Root) RemoveAll(rel string) error {
-	return r.withRoot(rel, "removing tree %s", func(root rootHandle, clean string) error {
+	return r.withRoot(rel, "removing tree %s", func(root Handle, clean string) error {
 		return root.RemoveAll(clean)
 	})
 }
@@ -819,7 +773,7 @@ func (r *Root) Rename(srcRel, dstRel string) error {
 		return err
 	}
 
-	return r.withRoot(srcRel, "renaming %s to %s", func(root rootHandle, srcClean string) error {
+	return r.withRoot(srcRel, "renaming %s to %s", func(root Handle, srcClean string) error {
 		return r.ops.rename(root, srcClean, dstClean)
 	}, r.nameForMessage(dstClean))
 }
@@ -946,7 +900,7 @@ func (r *Root) renameToTemporarySibling(srcRel, parent, tempStem string, attempt
 // Chtimes sets access and modification times inside the sync root. See the
 // osRootHandle.Chtimes note for the upstream Unix symlink-swap caveat.
 func (r *Root) Chtimes(rel string, atime time.Time, mtime time.Time) error {
-	return r.withRoot(rel, "setting times on %s", func(root rootHandle, clean string) error {
+	return r.withRoot(rel, "setting times on %s", func(root Handle, clean string) error {
 		return root.Chtimes(clean, atime, mtime)
 	})
 }
@@ -1010,7 +964,7 @@ func (r *Root) WalkDir(fn fs.WalkDirFunc) error {
 // fails with the escape instead of answering about the place outside: a
 // containment failure never turns into "nothing is here", which callers read
 // as permission to create.
-func (r *Root) normalizeNotExist(root rootHandle, clean string, original error) error {
+func (r *Root) normalizeNotExist(root Handle, clean string, original error) error {
 	if original == nil {
 		return nil
 	}
@@ -1061,7 +1015,7 @@ func (r *Root) validateRootDirectoryNoFollow() error {
 	return nil
 }
 
-func (r *Root) openRootNoFollow() (rootHandle, error) {
+func (r *Root) openRootNoFollow() (Handle, error) {
 	if err := r.validateRootDirectoryNoFollow(); err != nil {
 		return nil, err
 	}
@@ -1074,31 +1028,38 @@ func (r *Root) openRootNoFollow() (rootHandle, error) {
 	return root, nil
 }
 
-// ensureNoFollowDirectory makes sure rel is a real folder, creating it with
-// the user-tree folder mode when it is missing.
-func ensureNoFollowDirectory(root rootHandle, rel string) error {
-	info, err := root.Lstat(rel)
-	if err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return unsafePathf("%s is not a folder", rel)
-		}
+// walkFolders goes down the cleaned folder path rel from the sync root and
+// refuses the first component that is a symbolic link or not a folder. A
+// missing component ends the walk, or, with create, is made with the user-tree
+// folder mode and then checked like any other: whatever stands there after the
+// mkdir, made by it or put there meanwhile, is what the next step goes through.
+func walkFolders(root Handle, rel string, create bool) error {
+	if rel == "." {
 		return nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("checking directory %s: %w", rel, err)
-	}
-	if err := root.Mkdir(rel, localpath.UserTreeDirPerm); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			info, statErr := root.Lstat(rel)
-			if statErr != nil {
-				return fmt.Errorf("checking directory %s after create race: %w", rel, statErr)
+
+	current := ""
+	for _, component := range strings.Split(rel, string(filepath.Separator)) {
+		current = filepath.Join(current, component)
+		info, err := root.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			if !create {
+				return nil
 			}
-			if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-				return unsafePathf("%s is not a folder", rel)
+			if mkdirErr := root.Mkdir(current, localpath.UserTreeDirPerm); mkdirErr != nil && !errors.Is(mkdirErr, os.ErrExist) {
+				return fmt.Errorf("creating directory %s: %w", current, mkdirErr)
 			}
-			return nil
+			info, err = root.Lstat(current)
 		}
-		return fmt.Errorf("creating directory %s: %w", rel, err)
+		if err != nil {
+			return fmt.Errorf("checking folder %s: %w", current, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return unsafePathf("folder %s is a symbolic link", current)
+		}
+		if !info.IsDir() {
+			return unsafePathf("folder %s is not a folder", current)
+		}
 	}
 
 	return nil

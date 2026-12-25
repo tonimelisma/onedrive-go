@@ -54,7 +54,6 @@ func seedSafetySyncRoot(t *testing.T, cfgPath string, env map[string]string, syn
 // `sync --confirm-deletes` applies exactly that set. A pass that holds the
 // deletes exits 0: the hold waits for the user on purpose.
 func TestE2E_SyncFull_DeleteHoldKeepsOneDriveUntilConfirmed(t *testing.T) {
-	t.Parallel()
 	registerLogDump(t)
 
 	syncDir := t.TempDir()
@@ -115,7 +114,6 @@ func TestE2E_SyncFull_DeleteHoldKeepsOneDriveUntilConfirmed(t *testing.T) {
 // A file deleted on OneDrive is deleted here, and no copy of it is kept in the
 // client's data folder: OneDrive's recycle bin holds it.
 func TestE2E_SyncFull_RemoteDeleteLeavesNoLocalCopy(t *testing.T) {
-	t.Parallel()
 	registerLogDump(t)
 
 	syncDir := t.TempDir()
@@ -156,7 +154,6 @@ func TestE2E_SyncFull_RemoteDeleteLeavesNoLocalCopy(t *testing.T) {
 // until the user runs `drive rebind-root`; a rebound empty folder then
 // holds the deletes it would imply instead of running them.
 func TestE2E_SyncFull_ReplacedSyncFolderIsRefusedUntilRebound(t *testing.T) {
-	t.Parallel()
 	registerLogDump(t)
 
 	parent := t.TempDir()

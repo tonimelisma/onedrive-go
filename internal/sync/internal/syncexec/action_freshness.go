@@ -553,7 +553,7 @@ func plannedPostMoveRemoteMatchesBaseline(remote *syncdomain.RemoteState, baseli
 		return false
 	}
 	if !baseline.DriveID.IsZero() && !remote.DriveID.IsZero() &&
-		!baseline.DriveID.Equal(remote.DriveID) {
+		baseline.DriveID != remote.DriveID {
 		return false
 	}
 
@@ -594,7 +594,7 @@ func remoteIdentityMatchesPlannedExceptETag(row *syncdomain.RemoteStateRow, plan
 	if planned.ItemID != "" && row.ItemID != planned.ItemID {
 		return false
 	}
-	if !planned.DriveID.IsZero() && !row.DriveID.Equal(planned.DriveID) {
+	if !planned.DriveID.IsZero() && row.DriveID != planned.DriveID {
 		return false
 	}
 	if row.ItemType != planned.ItemType {

@@ -107,10 +107,6 @@ func runDriveResetSyncStateWithInput(
 	cc.Logger.Info("drive state change confirmed", "drive", cid.String(), "action", resetSyncStateAction, "yes_flag", yes)
 
 	dbPath := config.DriveStatePath(cid)
-	if dbPath == "" {
-		return fmt.Errorf("cannot determine state DB path for drive %q", cid)
-	}
-
 	syncDir := driveSyncDir(cfg, cid, cc.Logger)
 	if err := changeDriveStateUnderLock(ctx, syncDir, dbPath, refuseOfflineChange(resetSyncStateAction), cc.Logger,
 		func() error {
@@ -250,10 +246,6 @@ func confirmDriveStateResetIntent(
 		return nil
 	}
 
-	if err := requireTerminalForConfirmation(stdin, "reset-sync-state"); err != nil {
-		return err
-	}
-
 	if err := writeln(output, "This deletes and recreates the sync state database for "+canonicalID.String()+"."); err != nil {
 		return err
 	}
@@ -268,8 +260,8 @@ func confirmDriveStateResetIntent(
 // reads the answer from stdin. Any other answer cancels command, and so does
 // a stdin that is no terminal, where --yes is the way to confirm.
 func confirmByTyping(stdin io.Reader, output io.Writer, command, word, purpose string) error {
-	if err := requireTerminalForConfirmation(stdin, command); err != nil {
-		return err
+	if !isWriterTTY(stdinAsWriter(stdin)) {
+		return fmt.Errorf("%s requires confirmation; rerun with --yes or use an interactive terminal", command)
 	}
 	if err := writef(output, "Type %s to %s: ", word, purpose); err != nil {
 		return err
@@ -284,15 +276,6 @@ func confirmByTyping(stdin io.Reader, output io.Writer, command, word, purpose s
 	}
 
 	return nil
-}
-
-// requireTerminalForConfirmation refuses a confirmation nobody can type.
-func requireTerminalForConfirmation(stdin io.Reader, command string) error {
-	if isWriterTTY(stdinAsWriter(stdin)) {
-		return nil
-	}
-
-	return fmt.Errorf("%s requires confirmation; rerun with --yes or use an interactive terminal", command)
 }
 
 func stdinAsWriter(r io.Reader) io.Writer {

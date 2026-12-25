@@ -80,7 +80,7 @@ func (k *shortcutKeeper) isShortcut(item *ownDriveItem) bool {
 
 	return remote != nil && item.ID != "" && !strings.EqualFold(item.ID, remote.ID) &&
 		strings.EqualFold(remote.ID, k.target.itemID) &&
-		driveid.New(remote.ParentReference.DriveID).Equal(driveid.New(k.target.driveID))
+		driveid.New(remote.ParentReference.DriveID) == driveid.New(k.target.driveID)
 }
 
 func (k *shortcutKeeper) pick(items []ownDriveItem) *ownDriveItem {

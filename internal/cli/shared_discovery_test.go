@@ -81,7 +81,6 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
 		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
-		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
 	require.Len(t, targets, 1)
@@ -196,35 +195,10 @@ func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
 		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
-		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
 	assert.Empty(t, targets)
 	assert.Equal(t, []accountFinding{{SignIn: authstate.ReasonSavedLoginExpired}}, findings)
-}
-
-// Validates: R-3.6.5, R-3.6.7
-func TestSharedDiscovery_NoTokenPathReturnsDegraded(t *testing.T) {
-	// No home and no data directory: no token file has a path.
-	t.Setenv("HOME", "")
-	t.Setenv("XDG_DATA_HOME", "")
-	cc := &CLIContext{
-		Logger:       testDriveLogger(t),
-		OutputWriter: &bytes.Buffer{},
-		StatusWriter: &bytes.Buffer{},
-		CfgPath:      filepath.Join(t.TempDir(), "config.toml"),
-	}
-
-	targets, findings := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
-		Email:              "user@example.com",
-		DisplayName:        "User Example",
-		DriveType:          driveid.DriveTypePersonal,
-		AuthHealth:         authHealth{State: authStateReady},
-		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
-	}})
-
-	assert.Empty(t, targets)
-	assert.Equal(t, []accountFinding{{Degraded: sharedDiscoveryUnavailableReason}}, findings)
 }
 
 // Validates: R-3.6.2, R-3.6.6, R-3.6.7
@@ -271,7 +245,6 @@ func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 		DisplayName:        "Other Example",
 		DriveType:          driveid.DriveTypePersonal,
 		AccountCanonicalID: driveid.MustCanonicalID("personal:other-example-com"),
-		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
 	require.Len(t, targets, 1)

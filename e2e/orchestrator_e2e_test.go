@@ -26,7 +26,6 @@ import (
 // sync dir, runs sync --upload-only (no --drive flag), and verifies both
 // drives' files were uploaded to their respective remotes.
 func TestE2E_Orchestrator_SimultaneousSync(t *testing.T) {
-	t.Parallel()
 	requireSecondAccount(t)
 	registerLogDump(t)
 
@@ -70,7 +69,6 @@ func TestE2E_Orchestrator_SimultaneousSync(t *testing.T) {
 // TestE2E_Orchestrator_Status verifies that the status command shows both
 // drives when configured with a multi-drive config.
 func TestE2E_Orchestrator_Status(t *testing.T) {
-	t.Parallel()
 	requireSecondAccount(t)
 	registerLogDump(t)
 
@@ -91,7 +89,6 @@ func TestE2E_Orchestrator_Status(t *testing.T) {
 // runs sync --download-only. Verifies the file appears in syncDir1 but NOT
 // in syncDir2 (drives don't cross-pollinate).
 func TestE2E_Orchestrator_DriveIsolation(t *testing.T) {
-	t.Parallel()
 	requireSecondAccount(t)
 	registerLogDump(t)
 
@@ -131,7 +128,6 @@ func TestE2E_Orchestrator_DriveIsolation(t *testing.T) {
 // so session resolution fails. Verifies drive1 still succeeds while the
 // overall exit is non-zero.
 func TestE2E_Orchestrator_OneDriveFails(t *testing.T) {
-	t.Parallel()
 	requireSecondAccount(t)
 	registerLogDump(t)
 
@@ -182,7 +178,6 @@ func TestE2E_Orchestrator_OneDriveFails(t *testing.T) {
 // TestE2E_Orchestrator_SelectiveDrive creates files in both sync dirs but
 // runs sync with --drive <drive1>. Verifies only drive1's file is uploaded.
 func TestE2E_Orchestrator_SelectiveDrive(t *testing.T) {
-	t.Parallel()
 	requireSecondAccount(t)
 	registerLogDump(t)
 

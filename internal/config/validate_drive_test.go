@@ -405,3 +405,63 @@ func TestValidateDrives_UnparseablePausedUntilIsReported(t *testing.T) {
 	assert.Contains(t, errs[0].Error(), `paused_until "tomorrow"`)
 	assert.Contains(t, errs[0].Error(), "personal:a-example-com")
 }
+
+// Validates: R-4.8.3
+//
+// Two drives whose folders are one folder under two names, or one inside the
+// other, are refused whatever the names say. A link here stands in for a
+// second spelling, which no resolving undoes, on a volume that ignores letter
+// case (TestValidateDrives_OneFolderInTwoSpellings, where there is one).
+func TestCheckSyncDirsApart_ComparesWhatTheFoldersAre(t *testing.T) {
+	t.Parallel()
+
+	base := t.TempDir()
+	folder := filepath.Join(base, "folder")
+	require.NoError(t, os.Mkdir(folder, 0o700))
+	otherName := filepath.Join(base, "other-name")
+	require.NoError(t, os.Symlink(folder, otherName))
+
+	for name, tc := range map[string]struct{ first, second, wantErr string }{
+		"one folder":               {first: folder, second: otherName, wantErr: "have the same sync_dir"},
+		"the second inside":        {first: otherName, second: filepath.Join(folder, "not-made-yet"), wantErr: "sync_dir overlap"},
+		"the first inside":         {first: filepath.Join(otherName, "inbox"), second: folder, wantErr: "sync_dir overlap"},
+		"two folders side by side": {first: otherName, second: filepath.Join(base, "apart")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			errs := checkSyncDirsApart([]syncFolder{
+				{drive: "personal:first-example-com", path: tc.first},
+				{drive: "business:second-example-com", path: tc.second},
+			})
+
+			if tc.wantErr == "" {
+				require.Empty(t, errs)
+				return
+			}
+			require.Len(t, errs, 1)
+			assert.Contains(t, errs[0].Error(), tc.wantErr)
+			assert.Contains(t, errs[0].Error(), "personal:first-example-com")
+			assert.Contains(t, errs[0].Error(), "business:second-example-com")
+		})
+	}
+}
+
+// Validates: R-4.8.3
+func TestValidateDrives_OneFolderInTwoSpellings(t *testing.T) {
+	base := t.TempDir()
+	folder := filepath.Join(base, "OneDrive")
+	require.NoError(t, os.Mkdir(folder, 0o700))
+	inAnotherCase := filepath.Join(base, "ONEDRIVE")
+	if _, err := os.Stat(inAnotherCase); err != nil {
+		t.Skip("the temporary volume tells letter case apart")
+	}
+
+	errs := validateDrives(&Config{Drives: map[driveid.CanonicalID]Drive{
+		driveid.MustCanonicalID("personal:first-example-com"):  {SyncDir: folder},
+		driveid.MustCanonicalID("business:second-example-com"): {SyncDir: inAnotherCase},
+	}})
+
+	require.Len(t, errs, 1)
+	assert.Contains(t, errs[0].Error(), "have the same sync_dir")
+}

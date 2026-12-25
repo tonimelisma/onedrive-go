@@ -83,7 +83,7 @@ func TestBuildConfiguredDriveEntries_OneDrive_WithSyncDir(t *testing.T) {
 
 	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
-	assert.Equal(t, "personal:user-example-com", entries[0].CanonicalID)
+	assert.Equal(t, "personal:user-example-com", entries[0].CanonicalID.String())
 	assert.Equal(t, "user@example.com", entries[0].DisplayName)
 	assert.Equal(t, "~/OneDrive", entries[0].SyncDir)
 	assert.Equal(t, driveStateNotSynced, entries[0].State, "no state database means the drive never synced here")
@@ -174,8 +174,8 @@ func TestBuildConfiguredDriveEntries_MultipleDrives_Sorted(t *testing.T) {
 	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 2)
 	// Should be sorted by canonical ID.
-	assert.Equal(t, "business:alice-contoso-com", entries[0].CanonicalID)
-	assert.Equal(t, "personal:zack-example-com", entries[1].CanonicalID)
+	assert.Equal(t, "business:alice-contoso-com", entries[0].CanonicalID.String())
+	assert.Equal(t, "personal:zack-example-com", entries[1].CanonicalID.String())
 }
 
 func TestBuildConfiguredDriveEntries_NoSyncDir_ComputesDefault(t *testing.T) {
@@ -250,7 +250,7 @@ func TestPrintDriveListText_EmptyBothSections(t *testing.T) {
 // Validates: R-3.3.2
 func TestPrintDriveListText_ConfiguredOnly(t *testing.T) {
 	configured := []driveListEntry{
-		{CanonicalID: "personal:user-example-com", SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
+		{CanonicalID: driveid.MustCanonicalID("personal:user-example-com"), SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, configured, nil, nil, nil))
@@ -262,7 +262,7 @@ func TestPrintDriveListText_ConfiguredOnly(t *testing.T) {
 // Validates: R-3.6.1
 func TestPrintDriveListText_AvailableOnly(t *testing.T) {
 	available := []driveListEntry{
-		{CanonicalID: "business:user-contoso-com", State: "", Source: "available", SiteName: "Marketing"},
+		{CanonicalID: driveid.MustCanonicalID("business:user-contoso-com"), State: "", Source: "available", SiteName: "Marketing"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, nil, available, nil, nil))
@@ -274,10 +274,10 @@ func TestPrintDriveListText_AvailableOnly(t *testing.T) {
 // Validates: R-3.3.2, R-3.6.1
 func TestPrintDriveListText_BothSections(t *testing.T) {
 	configured := []driveListEntry{
-		{CanonicalID: "personal:user-example-com", SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
+		{CanonicalID: driveid.MustCanonicalID("personal:user-example-com"), SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
 	}
 	available := []driveListEntry{
-		{CanonicalID: "business:user-contoso-com", Source: "available"},
+		{CanonicalID: driveid.MustCanonicalID("business:user-contoso-com"), Source: "available"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, configured, available, nil, nil))
@@ -350,7 +350,7 @@ func TestDiscoverAccessibleDrives_DegradesToPrimaryDrive(t *testing.T) {
 		testDriveLogger(t),
 	)
 	require.Len(t, entries, 1)
-	assert.Equal(t, "personal:user-example-com", entries[0].CanonicalID)
+	assert.Equal(t, "personal:user-example-com", entries[0].CanonicalID.String())
 	assert.Equal(t, accountFinding{Degraded: driveCatalogUnavailableReason}, finding)
 }
 
@@ -412,7 +412,7 @@ func TestDiscoverAccessibleDrives_UnauthorizedReturnsAuthRequired(t *testing.T) 
 func TestPrintDriveListText_ShowsDisplayName(t *testing.T) {
 	configured := []driveListEntry{
 		{
-			CanonicalID: "personal:user-example-com",
+			CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 			DisplayName: "user@example.com",
 			SyncDir:     "~/OneDrive",
 			State:       driveStateReady,
@@ -428,20 +428,20 @@ func TestPrintDriveListText_ShowsDisplayName(t *testing.T) {
 
 func TestDriveLabel_WithDisplayName(t *testing.T) {
 	e := &driveListEntry{
-		CanonicalID: "personal:user-example-com",
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		DisplayName: "user@example.com",
 	}
 	assert.Equal(t, "user@example.com (personal:user-example-com)", driveLabel(e))
 }
 
 func TestDriveLabel_WithoutDisplayName(t *testing.T) {
-	e := &driveListEntry{CanonicalID: "personal:user-example-com"}
+	e := &driveListEntry{CanonicalID: driveid.MustCanonicalID("personal:user-example-com")}
 	assert.Equal(t, "personal:user-example-com", driveLabel(e))
 }
 
 func TestDriveLabel_DisplayNameSameAsCanonicalID(t *testing.T) {
 	e := &driveListEntry{
-		CanonicalID: "personal:user-example-com",
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		DisplayName: "personal:user-example-com",
 	}
 	assert.Equal(t, "personal:user-example-com", driveLabel(e))
@@ -449,7 +449,7 @@ func TestDriveLabel_DisplayNameSameAsCanonicalID(t *testing.T) {
 
 func TestPrintDriveListText_EmptySyncDir_ShowsNotSet(t *testing.T) {
 	configured := []driveListEntry{
-		{CanonicalID: "personal:user-example-com", SyncDir: "", State: driveStateReady, Source: "configured"},
+		{CanonicalID: driveid.MustCanonicalID("personal:user-example-com"), SyncDir: "", State: driveStateReady, Source: "configured"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, configured, nil, nil, nil))
@@ -474,10 +474,10 @@ func TestPrintDriveListJSON_Empty(t *testing.T) {
 // Validates: R-3.3.10
 func TestPrintDriveListJSON_VerifyOutput(t *testing.T) {
 	configured := []driveListEntry{
-		{CanonicalID: "personal:user-example-com", SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
+		{CanonicalID: driveid.MustCanonicalID("personal:user-example-com"), SyncDir: "~/OneDrive", State: driveStateReady, Source: "configured"},
 	}
 	available := []driveListEntry{
-		{CanonicalID: "business:user-contoso-com", Source: "available", SiteName: "Marketing"},
+		{CanonicalID: driveid.MustCanonicalID("business:user-contoso-com"), Source: "available", SiteName: "Marketing"},
 	}
 	authRequired := []accountAuthRequirement{
 		{
@@ -496,9 +496,9 @@ func TestPrintDriveListJSON_VerifyOutput(t *testing.T) {
 	require.Len(t, output.Configured, 1)
 	require.Len(t, output.Available, 1)
 	require.Len(t, output.AccountsRequiringAuth, 1)
-	assert.Equal(t, "personal:user-example-com", output.Configured[0].CanonicalID)
+	assert.Equal(t, "personal:user-example-com", output.Configured[0].CanonicalID.String())
 	assert.Equal(t, "configured", output.Configured[0].Source)
-	assert.Equal(t, "business:user-contoso-com", output.Available[0].CanonicalID)
+	assert.Equal(t, "business:user-contoso-com", output.Available[0].CanonicalID.String())
 	assert.Equal(t, "available", output.Available[0].Source)
 	assert.Equal(t, authstate.ReasonSyncAuthRejected, output.AccountsRequiringAuth[0].Reason)
 }
@@ -524,7 +524,7 @@ func TestPrintDriveListJSON_NilSlicesRenderAsEmptyArrays(t *testing.T) {
 
 func TestDriveListEntry_JSONOmitsEmpty(t *testing.T) {
 	data, err := json.Marshal(driveListEntry{
-		CanonicalID: "personal:user-example-com",
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		State:       driveStateReady,
 		Source:      "available",
 	})
@@ -543,7 +543,7 @@ func TestDriveListEntry_JSONOmitsEmpty(t *testing.T) {
 func TestPrintDriveListText_MarksADriveWithSyncData(t *testing.T) {
 	for _, hasStateDB := range []bool{true, false} {
 		available := []driveListEntry{
-			{CanonicalID: "personal:user-example-com", State: "available", Source: "available", HasStateDB: hasStateDB},
+			{CanonicalID: driveid.MustCanonicalID("personal:user-example-com"), State: "available", Source: "available", HasStateDB: hasStateDB},
 		}
 		var buf bytes.Buffer
 		require.NoError(t, printDriveListText(&buf, nil, available, nil, nil))
@@ -554,7 +554,7 @@ func TestPrintDriveListText_MarksADriveWithSyncData(t *testing.T) {
 // Validates: R-3.3.3
 func TestDriveListEntry_HasStateDB_JSON(t *testing.T) {
 	entry := driveListEntry{
-		CanonicalID: "personal:user-example-com",
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		State:       "available",
 		Source:      "available",
 		HasStateDB:  true,
@@ -567,7 +567,7 @@ func TestDriveListEntry_HasStateDB_JSON(t *testing.T) {
 // Validates: R-3.3.3
 func TestDriveListEntry_HasStateDB_OmittedWhenFalse(t *testing.T) {
 	entry := driveListEntry{
-		CanonicalID: "personal:user-example-com",
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		State:       "available",
 		Source:      "available",
 		HasStateDB:  false,
@@ -608,8 +608,8 @@ func TestPrintDriveSearchText_AuthRequiredWithoutResultsStillExplainsNoMatches(t
 // Validates: R-3.3.9
 func TestPrintDriveSearchText_WithResults(t *testing.T) {
 	results := []driveSearchResult{
-		{CanonicalID: "sharepoint:user-contoso-com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs", WebURL: "https://contoso.sharepoint.com/sites/marketing"},
-		{CanonicalID: "sharepoint:user-contoso-com:marketing:Wiki", SiteName: "Marketing", LibraryName: "Wiki"},
+		{CanonicalID: driveid.MustCanonicalID("sharepoint:user-contoso-com:marketing:Docs"), SiteName: "Marketing", LibraryName: "Docs", WebURL: "https://contoso.sharepoint.com/sites/marketing"},
+		{CanonicalID: driveid.MustCanonicalID("sharepoint:user-contoso-com:marketing:Wiki"), SiteName: "Marketing", LibraryName: "Wiki"},
 	}
 	var buf bytes.Buffer
 	assert.NotPanics(t, func() { require.NoError(t, printDriveSearchText(&buf, results, "marketing", nil, nil)) })
@@ -618,8 +618,8 @@ func TestPrintDriveSearchText_WithResults(t *testing.T) {
 // Validates: R-3.3.9
 func TestPrintDriveSearchText_MultipleSites(t *testing.T) {
 	results := []driveSearchResult{
-		{CanonicalID: "sharepoint:user-contoso-com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs"},
-		{CanonicalID: "sharepoint:user-contoso-com:hr:Docs", SiteName: "HR", LibraryName: "Docs"},
+		{CanonicalID: driveid.MustCanonicalID("sharepoint:user-contoso-com:marketing:Docs"), SiteName: "Marketing", LibraryName: "Docs"},
+		{CanonicalID: driveid.MustCanonicalID("sharepoint:user-contoso-com:hr:Docs"), SiteName: "HR", LibraryName: "Docs"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveSearchText(&buf, results, "docs", nil, nil))
@@ -634,8 +634,8 @@ func TestPrintDriveSearchText_MultipleSites(t *testing.T) {
 
 func TestPrintDriveSearchText_DoesNotMutateInput(t *testing.T) {
 	results := []driveSearchResult{
-		{CanonicalID: "sharepoint:user-contoso-com:marketing:Docs", SiteName: "Marketing"},
-		{CanonicalID: "sharepoint:user-contoso-com:hr:Docs", SiteName: "HR"},
+		{CanonicalID: driveid.MustCanonicalID("sharepoint:user-contoso-com:marketing:Docs"), SiteName: "Marketing"},
+		{CanonicalID: driveid.MustCanonicalID("sharepoint:user-contoso-com:hr:Docs"), SiteName: "HR"},
 	}
 	// Copy original order.
 	orig0 := results[0].SiteName
@@ -652,7 +652,7 @@ func TestPrintDriveSearchText_DoesNotMutateInput(t *testing.T) {
 
 func TestPrintDriveSearchJSON_NoError(t *testing.T) {
 	results := []driveSearchResult{
-		{CanonicalID: "sharepoint:user-contoso-com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs"},
+		{CanonicalID: driveid.MustCanonicalID("sharepoint:user-contoso-com:marketing:Docs"), SiteName: "Marketing", LibraryName: "Docs"},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveSearchJSON(&buf, results, nil, sharePointGaps{}))
@@ -667,7 +667,7 @@ func TestPrintDriveSearchJSON_NoError(t *testing.T) {
 // Validates: R-3.3.11
 func TestPrintDriveSearchJSON_IncludesAuthRequiredAccounts(t *testing.T) {
 	results := []driveSearchResult{
-		{CanonicalID: "sharepoint:user-contoso-com:marketing:Docs", SiteName: "Marketing", LibraryName: "Docs"},
+		{CanonicalID: driveid.MustCanonicalID("sharepoint:user-contoso-com:marketing:Docs"), SiteName: "Marketing", LibraryName: "Docs"},
 	}
 	authRequired := []accountAuthRequirement{
 		{
@@ -1086,7 +1086,7 @@ func TestDeriveSharedDisplayName_NoIdentityFallsBackToRemoteIdentity(t *testing.
 func TestPrintDriveListText_SharedDrive(t *testing.T) {
 	available := []driveListEntry{
 		{
-			CanonicalID:         "shared:user-example-com:drive1:item1",
+			CanonicalID:         driveid.MustCanonicalID("shared:user-example-com:drive1:item1"),
 			State:               "available",
 			Source:              "available",
 			OwnerEmail:          "alice@example.com",
@@ -1101,8 +1101,8 @@ func TestPrintDriveListText_SharedDrive(t *testing.T) {
 
 func TestPrintDriveListText_SharedAndSharePoint(t *testing.T) {
 	available := []driveListEntry{
-		{CanonicalID: "sharepoint:u-c-com:site:lib", State: "available", Source: "available", SiteName: "Marketing"},
-		{CanonicalID: "shared:u-c-com:d:i", State: "available", Source: "available", OwnerEmail: "bob@example.com", OwnerIdentityStatus: sharedOwnerIdentityStatusAvailable},
+		{CanonicalID: driveid.MustCanonicalID("sharepoint:u-c-com:site:lib"), State: "available", Source: "available", SiteName: "Marketing"},
+		{CanonicalID: driveid.MustCanonicalID("shared:u-c-com:d:i"), State: "available", Source: "available", OwnerEmail: "bob@example.com", OwnerIdentityStatus: sharedOwnerIdentityStatusAvailable},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, nil, available, nil, nil))
@@ -1114,7 +1114,7 @@ func TestPrintDriveListText_SharedAndSharePoint(t *testing.T) {
 func TestPrintDriveListText_SharedDriveExplainsRetryableOwnerIdentityGap(t *testing.T) {
 	available := []driveListEntry{
 		{
-			CanonicalID:         "shared:user-example-com:drive1:item1",
+			CanonicalID:         driveid.MustCanonicalID("shared:user-example-com:drive1:item1"),
 			DisplayName:         "Folder (shared drive1:item1)",
 			State:               "available",
 			Source:              "available",
@@ -1131,7 +1131,7 @@ func TestPrintDriveListText_SharedDriveExplainsRetryableOwnerIdentityGap(t *test
 
 func TestDriveListEntry_SharedFieldsJSON(t *testing.T) {
 	entry := driveListEntry{
-		CanonicalID:         "shared:user-example-com:driveX:itemY",
+		CanonicalID:         driveid.MustCanonicalID("shared:user-example-com:driveX:itemY"),
 		State:               "available",
 		Source:              "available",
 		OwnerName:           "Alice",
@@ -1147,7 +1147,7 @@ func TestDriveListEntry_SharedFieldsJSON(t *testing.T) {
 
 func TestDriveListEntry_SharedRetryableOwnerIdentityJSON(t *testing.T) {
 	entry := driveListEntry{
-		CanonicalID:         "shared:user-example-com:driveX:itemY",
+		CanonicalID:         driveid.MustCanonicalID("shared:user-example-com:driveX:itemY"),
 		State:               "available",
 		Source:              "available",
 		OwnerIdentityStatus: sharedOwnerIdentityStatusUnavailableRetryable,
@@ -1826,7 +1826,7 @@ func TestDriveList_JSONKeepsSharedEntryWithoutOwnerIdentity(t *testing.T) {
 
 	var sharedEntry *driveListEntry
 	for i := range decoded.Available {
-		if strings.HasPrefix(decoded.Available[i].CanonicalID, "shared:") {
+		if strings.HasPrefix(decoded.Available[i].CanonicalID.String(), "shared:") {
 			sharedEntry = &decoded.Available[i]
 
 			break
@@ -2083,7 +2083,7 @@ func TestAnnotateStateDB_DetectsExistingDB(t *testing.T) {
 	require.NoError(t, os.WriteFile(statePath, []byte("fake-db"), 0o600))
 
 	entries := []driveListEntry{
-		{CanonicalID: cid.String(), parsedCID: cid, State: "available", Source: "available"},
+		{CanonicalID: cid, State: "available", Source: "available"},
 	}
 
 	require.NoError(t, annotateStateDB(entries))
@@ -2099,7 +2099,7 @@ func TestAnnotateStateDB_NoDBFile(t *testing.T) {
 	cid := driveid.MustCanonicalID("personal:user-example-com")
 
 	entries := []driveListEntry{
-		{CanonicalID: cid.String(), parsedCID: cid, State: "available", Source: "available"},
+		{CanonicalID: cid, State: "available", Source: "available"},
 	}
 
 	require.NoError(t, annotateStateDB(entries))
@@ -2120,8 +2120,8 @@ func TestAnnotateStateDB_MixedEntries(t *testing.T) {
 	require.NoError(t, os.WriteFile(statePath, []byte("fake-db"), 0o600))
 
 	entries := []driveListEntry{
-		{CanonicalID: cidWithDB.String(), parsedCID: cidWithDB, State: "available", Source: "available"},
-		{CanonicalID: cidWithoutDB.String(), parsedCID: cidWithoutDB, State: "available", Source: "available"},
+		{CanonicalID: cidWithDB, State: "available", Source: "available"},
+		{CanonicalID: cidWithoutDB, State: "available", Source: "available"},
 	}
 
 	require.NoError(t, annotateStateDB(entries))
@@ -2200,17 +2200,14 @@ func TestAnnotateConfiguredDriveAuth_AndPrintSections(t *testing.T) {
 	blockedCID := driveid.MustCanonicalID("business:blocked-example-com")
 	readyCID := driveid.MustCanonicalID("personal:ready-example-com")
 	configured := []driveListEntry{
-		{CanonicalID: blockedCID.String(), parsedCID: blockedCID, State: "ready", Source: "configured"},
+		{CanonicalID: blockedCID, State: "ready", Source: "configured"},
 	}
 	available := []driveListEntry{
-		{CanonicalID: readyCID.String(), parsedCID: readyCID, State: "available", Source: "available"},
+		{CanonicalID: readyCID, State: "available", Source: "available"},
 	}
 
-	annotateConfiguredDriveAuth(configured, map[driveid.CanonicalID]authHealth{
-		blockedCID: {
-			State:  authStateRequired,
-			Reason: authstate.ReasonMissingLogin,
-		},
+	annotateConfiguredDriveAuth(configured, map[driveid.CanonicalID]authstate.Reason{
+		blockedCID: authstate.ReasonMissingLogin,
 	})
 
 	assert.Equal(t, authStateRequired, configured[0].AuthState)

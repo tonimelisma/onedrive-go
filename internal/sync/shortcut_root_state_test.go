@@ -95,7 +95,7 @@ func TestEngine_ShortcutAliasRenameMutatesThroughParentOnly(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.True(t, moved.driveID.Equal(testThrottleDriveID()))
+	assert.Equal(t, testThrottleDriveID(), moved.driveID)
 	assert.Equal(t, "binding-1", moved.itemID)
 	assert.Equal(t, "Renamed", moved.name)
 	assertShortcutRootStillActiveForTest(t, eng)
@@ -135,7 +135,7 @@ func TestEngine_ShortcutAliasDeleteMutatesThroughParentOnly(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.True(t, deleted.driveID.Equal(testThrottleDriveID()))
+	assert.Equal(t, testThrottleDriveID(), deleted.driveID)
 	assert.Equal(t, "binding-1", deleted.itemID)
 	assertShortcutRootStillActiveForTest(t, eng)
 }
@@ -337,7 +337,7 @@ func TestEngine_ReconcileMissingLocalAliasDeleteReleasesParentShortcutRoot(t *te
 
 	require.NoError(t, err)
 	assert.True(t, changed)
-	assert.True(t, deleted.driveID.Equal(testThrottleDriveID()))
+	assert.Equal(t, testThrottleDriveID(), deleted.driveID)
 	assert.Equal(t, "binding-1", deleted.itemID)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
@@ -382,7 +382,7 @@ func TestEngine_ReconcileMissingAliasIgnoresMissingHistoricalProtectedPathBefore
 
 	require.NoError(t, err)
 	assert.True(t, changed)
-	assert.True(t, deleted.driveID.Equal(testThrottleDriveID()))
+	assert.Equal(t, testThrottleDriveID(), deleted.driveID)
 	assert.Equal(t, "binding-1", deleted.itemID)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
@@ -852,7 +852,7 @@ func TestEngine_ReconcileShortcutRootLocalStateStartsTheWaitingFolderAfterReleas
 	assert.Empty(t, byBinding["old-binding"].ProtectedPaths)
 	require.Contains(t, byBinding, "new-binding")
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, byBinding["new-binding"].State)
-	assert.True(t, byBinding["new-binding"].RemoteDriveID.Equal(driveid.New("new-drive")))
+	assert.Equal(t, driveid.New("new-drive"), byBinding["new-binding"].RemoteDriveID)
 }
 
 // excludedShortcutAlias is the alias path of the shortcut the filter tests

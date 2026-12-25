@@ -4,6 +4,7 @@ import (
 	"encoding"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -20,25 +21,9 @@ const (
 // (type:account:sourceDriveID:sourceItemID) use 4 parts.
 const canonicalIDMaxParts = 4
 
-// isValidDriveType reports whether the given string is a valid drive type prefix.
-func isValidDriveType(t string) bool {
-	switch t {
-	case DriveTypePersonal, DriveTypeBusiness, DriveTypeSharePoint, DriveTypeShared:
-		return true
-	default:
-		return false
-	}
-}
-
-// validTypeList returns a comma-separated list of valid drive types for use in
-// error messages.
-func validTypeList() string {
-	return strings.Join([]string{
-		DriveTypeBusiness,
-		DriveTypePersonal,
-		DriveTypeSharePoint,
-		DriveTypeShared,
-	}, ", ")
+// driveTypes are the type prefixes a canonical ID can have.
+func driveTypes() []string {
+	return []string{DriveTypeBusiness, DriveTypePersonal, DriveTypeSharePoint, DriveTypeShared}
 }
 
 // CanonicalID is a config-level drive identifier with one of four formats:
@@ -51,7 +36,8 @@ func validTypeList() string {
 // account is the permanent ID of the account the drive is reached through
 // (AccountID).
 //
-// The zero value (CanonicalID{}) represents an absent canonical ID.
+// The zero value (CanonicalID{}) represents an absent canonical ID. Two IDs
+// are the same drive exactly when they are ==.
 //
 // Fields are parsed once at construction time and routed to type-specific
 // struct fields — accessors return stored values without re-splitting.
@@ -88,9 +74,9 @@ func NewCanonicalID(raw string) (CanonicalID, error) {
 	}
 
 	driveType := parts[0]
-	if !isValidDriveType(driveType) {
+	if !slices.Contains(driveTypes(), driveType) {
 		return CanonicalID{}, fmt.Errorf(
-			"driveid: canonical ID %q has unknown type %q (valid: %s)", raw, driveType, validTypeList())
+			"driveid: canonical ID %q has unknown type %q (valid: %s)", raw, driveType, strings.Join(driveTypes(), ", "))
 	}
 
 	if err := checkAccountID(parts[1]); err != nil {
@@ -266,16 +252,6 @@ func (c CanonicalID) String() string {
 // IsZero reports whether this is the zero-value CanonicalID.
 func (c CanonicalID) IsZero() bool {
 	return c.driveType == ""
-}
-
-// Equal reports whether two CanonicalIDs are identical.
-func (c CanonicalID) Equal(other CanonicalID) bool {
-	return c.driveType == other.driveType &&
-		c.accountID == other.accountID &&
-		c.site == other.site &&
-		c.library == other.library &&
-		c.sourceDriveID == other.sourceDriveID &&
-		c.sourceItemID == other.sourceItemID
 }
 
 // DriveType returns the type prefix (e.g., "personal", "business", "sharepoint", "shared").

@@ -95,10 +95,6 @@ func DefaultCatalog() *Catalog {
 }
 
 func CatalogPathForDataDir(dataDir string) string {
-	if dataDir == "" {
-		return ""
-	}
-
 	return filepath.Join(dataDir, catalogFileName)
 }
 
@@ -111,10 +107,6 @@ func LoadCatalogForDataDir(dataDir string) (*Catalog, error) {
 }
 
 func loadCatalogFromPath(path string) (*Catalog, error) {
-	if path == "" {
-		return DefaultCatalog(), nil
-	}
-
 	data, err := readManagedFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -244,10 +236,6 @@ func checkRenderedCanonicalID(s string) error {
 // catalog the decoder would refuse is not written.
 func saveCatalogForDataDir(dataDir string, catalog *Catalog) error {
 	path := CatalogPathForDataDir(dataDir)
-	if path == "" {
-		return nil
-	}
-
 	data, err := encodeCatalog(path, catalog)
 	if err != nil {
 		return fmt.Errorf("writing catalog: %w", err)

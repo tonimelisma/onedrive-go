@@ -581,35 +581,47 @@ func TestSessionStore_CleanStale_ReportsASessionItCannotRemove(t *testing.T) {
 
 // Validates: R-5.2
 //
-// A session file whose age cannot be read is reported and the rest are still
-// cleaned; one that vanished since the listing is simply gone.
-func TestSessionStore_RemoveStaleEntries_ReportsAnEntryItCannotStat(t *testing.T) {
+// A session file whose age cannot be read is reported; one that vanished
+// since the listing is simply gone.
+func TestSessionStore_RemoveIfStale_ReportsAnEntryItCannotStat(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	store := NewSessionStore(dir, testLogger(t))
-	require.NoError(t, store.Save(testSessionDriveID, "/stale.txt", &SessionRecord{SessionURL: "https://example.com/stale"}))
-	stalePath := filepath.Join(dir, sessionSubdir, sessionKey(testSessionDriveID, "/stale.txt"))
-	staleTime := time.Now().Add(-8 * 24 * time.Hour)
-	require.NoError(t, os.Chtimes(stalePath, staleTime, staleTime))
-
 	root, err := fsroot.Open(filepath.Join(dir, sessionSubdir))
-	require.NoError(t, err)
-	listed, err := root.ReadDir("")
 	require.NoError(t, err)
 
 	errUnreadable := errors.New("injected stat failure")
-	entries := append([]os.DirEntry{
-		infoFailingEntry{name: "unreadable.json", err: errUnreadable},
-		infoFailingEntry{name: "vanished.json", err: os.ErrNotExist},
-	}, listed...)
-
-	deleted, err := store.removeStaleEntries(root, entries, time.Now().Add(-7*24*time.Hour))
+	removed, err := store.removeIfStale(root, infoFailingEntry{name: "unreadable.json", err: errUnreadable}, time.Now())
 	require.ErrorIs(t, err, errUnreadable)
 	assert.Contains(t, err.Error(), "unreadable.json")
-	assert.NotContains(t, err.Error(), "vanished.json", "a vanished session file is not a failure")
-	assert.Equal(t, 1, deleted, "cleaning goes on past an entry it cannot read")
-	assert.NoFileExists(t, stalePath)
+	assert.False(t, removed)
+
+	removed, err = store.removeIfStale(root, infoFailingEntry{name: "vanished.json", err: os.ErrNotExist}, time.Now())
+	require.NoError(t, err, "a vanished session file is not a failure")
+	assert.False(t, removed)
+}
+
+// Validates: R-5.2
+//
+// One file that fails does not keep the store from the others.
+func TestSessionStore_EachFile_GoesOnPastAFailure(t *testing.T) {
+	t.Parallel()
+
+	store := NewSessionStore(t.TempDir(), testLogger(t))
+	for _, path := range []string{"/a.txt", "/b.txt"} {
+		require.NoError(t, store.Save(testSessionDriveID, path, &SessionRecord{SessionURL: "https://example.com/session"}))
+	}
+
+	visited := 0
+	errVisit := errors.New("injected failure")
+	err := store.eachFile(func(*fsroot.Root, os.DirEntry) error {
+		visited++
+		return errVisit
+	})
+
+	require.ErrorIs(t, err, errVisit)
+	assert.Equal(t, 2, visited)
 }
 
 // infoFailingEntry is a listed session file whose Info fails with err.

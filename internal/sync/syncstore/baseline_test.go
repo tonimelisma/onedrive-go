@@ -427,7 +427,7 @@ func TestCommit_Download(t *testing.T) {
 
 	entry, ok := mgr.cachedBaseline().GetByPath("docs/readme.md")
 	require.True(t, ok, "baseline entry not found for docs/readme.md")
-	assert.True(t, entry.DriveID.Equal(driveid.New("drive1")), "DriveID mismatch")
+	assert.Equal(t, driveid.New("drive1"), entry.DriveID, "DriveID mismatch")
 	assert.Equal(t, "item1", entry.ItemID)
 	assert.Equal(t, "abc123", entry.LocalHash)
 }

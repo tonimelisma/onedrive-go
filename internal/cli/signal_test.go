@@ -21,7 +21,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/graphtransport"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
@@ -414,6 +413,5 @@ func TestShutdownContext_HandlerPanicStopsTheRequestInFlight(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled, "the interrupted request reads as stopped")
 	require.ErrorIs(t, err, panicguard.ErrPanic, "and still carries the panic")
-	assert.Equal(t, errclass.ClassFatal, classifyCommandError(withCommandPanic(ctx, err)))
 	assert.Equal(t, exitFailure, commandExitCode(withCommandPanic(ctx, err), true))
 }

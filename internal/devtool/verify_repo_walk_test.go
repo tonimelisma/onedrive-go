@@ -29,7 +29,7 @@ func repoWalkSkippedDirs() []string {
 
 // plantRepoWalkSources writes into dir a production file and an
 // integration-tagged test file that break every repository rule: a
-// flattened error attribute, an undocumented mutex and an ungoverned file,
+// flattened error attribute and an ungoverned file,
 // and a test without the integration prefix whose name and Validates line
 // carry the folder's index.
 func plantRepoWalkSources(t *testing.T, root string, dir string, index int) {
@@ -37,14 +37,7 @@ func plantRepoWalkSources(t *testing.T, root string, dir string, index int) {
 
 	const production = `package planted
 
-import (
-	"log/slog"
-	"sync"
-)
-
-type guarded struct {
-	mu sync.Mutex
-}
+import "log/slog"
 
 func logIt(err error) slog.Attr { return slog.String("error", err.Error()) }
 `
@@ -96,13 +89,6 @@ func TestRepositoryRuleWalksSkipTheSameFolders(t *testing.T) {
 	require.NotEmpty(t, conventions)
 	for _, violation := range conventions {
 		assert.True(t, inRead(violation.Location), "test conventions read %s", violation.Location)
-	}
-
-	mutexes, err := findMutexDocViolations(root)
-	require.NoError(t, err)
-	require.NotEmpty(t, mutexes)
-	for _, violation := range mutexes {
-		assert.True(t, inRead(violation.Location), "mutex docs read %s", violation.Location)
 	}
 
 	refs, err := collectValidatesRefs(root)

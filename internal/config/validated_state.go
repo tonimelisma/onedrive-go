@@ -116,7 +116,8 @@ func validatePrimaryDriveOwnership(stored *Catalog) error {
 }
 
 // MarkAccountAuthRequired records that the account must sign in again, for
-// the reason given. An account the catalog does not know is left alone.
+// the reason given; an empty reason ends the requirement. An account the
+// catalog does not know is left alone.
 func MarkAccountAuthRequired(ctx context.Context, dataDir string, account driveid.CanonicalID, reason authstate.Reason) error {
 	if account.IsZero() {
 		return nil
@@ -133,24 +134,11 @@ func MarkAccountAuthRequired(ctx context.Context, dataDir string, account drivei
 	})
 }
 
-// ClearAccountAuthRequirement clears the account's persisted auth
-// requirement. It is the one writer of that field's cleared state outside a
-// login, whose enrollment ends the requirement in the catalog write that
-// records the login (recordLogin). Callers name the reason they are clearing
-// it in their own logging, because the catalog records only whether a
-// requirement stands, not how it ended.
+// ClearAccountAuthRequirement ends the account's sign-in requirement. It is
+// the one end of a requirement outside a login, whose enrollment ends it in
+// the catalog write that records the login (recordLogin). Callers name the
+// reason they are clearing it in their own logging, because the catalog
+// records only whether a requirement stands, not how it ended.
 func ClearAccountAuthRequirement(ctx context.Context, dataDir string, account driveid.CanonicalID) error {
-	if account.IsZero() {
-		return nil
-	}
-
-	return UpdateCatalogForDataDir(ctx, dataDir, func(catalog *Catalog) error {
-		record, found := catalog.AccountByCanonicalID(account)
-		if !found {
-			return nil
-		}
-		record.AuthRequirementReason = ""
-		catalog.UpsertAccount(&record)
-		return nil
-	})
+	return MarkAccountAuthRequired(ctx, dataDir, account, "")
 }

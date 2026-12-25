@@ -12,9 +12,8 @@ func noStatusLiveOverlay(
 
 // asBuiltStatusAccounts applies to hand-written accounts what the status
 // builder derives for the accounts it makes (buildStatusAccountsFromViews):
-// the sign-in requirement from the auth state, and each drive's final state
-// from its sync state. The printers derive nothing, so a test that feeds
-// them hand-written accounts states those derivations here.
+// each drive's final state from its sync state. The printers derive nothing,
+// so a test that feeds them hand-written accounts states that here.
 func asBuiltStatusAccounts(accounts []statusAccount) []statusAccount {
 	for i := range accounts {
 		asBuiltStatusAccount(&accounts[i])
@@ -25,9 +24,6 @@ func asBuiltStatusAccounts(accounts []statusAccount) []statusAccount {
 
 // asBuiltStatusAccount is asBuiltStatusAccounts for one account.
 func asBuiltStatusAccount(account *statusAccount) *statusAccount {
-	if account.SignInRequired == nil {
-		setAccountSignInRequired(account)
-	}
 	for j := range account.Drives {
 		asBuiltStatusDrive(&account.Drives[j])
 	}

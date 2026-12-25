@@ -1106,3 +1106,19 @@ func TestSyncConsole_JSONSummaryCountsDeletedFoldersApart(t *testing.T) {
 	assert.Equal(t, map[string]int{"delete_local": 2}, summary.Counts)
 	assert.Equal(t, map[string]int{"delete_local": 1}, summary.FolderCounts)
 }
+
+// A folder in the home folder shows below "~" whatever its name starts with;
+// one beside the home folder shows as it is.
+func TestSyncConsole_DisplayPathShortensOnlyWhatIsInTheHomeFolder(t *testing.T) {
+	t.Parallel()
+
+	c := &syncConsole{home: "/home/someone"}
+	for path, want := range map[string]string{
+		"/home/someone":           "~",
+		"/home/someone/OneDrive":  "~/OneDrive",
+		"/home/someone/..archive": "~/..archive",
+		"/home/other/OneDrive":    "/home/other/OneDrive",
+	} {
+		assert.Equal(t, want, c.displayPath(path))
+	}
+}

@@ -936,8 +936,6 @@ func (tm *TransferManager) resumeDownloadFromFile(
 		tm.logger.Warn("failed to close partial file after range download",
 			slog.String("path", partialPath), slog.Any("error", closeErr))
 
-		tm.removePartialIfNotCanceled(ctx, opts.target(), partialPath)
-
 		return tm.freshDownload(ctx, driveID, itemID, partialPath, opts, true)
 	}
 
@@ -951,8 +949,6 @@ func (tm *TransferManager) resumeDownloadFromFile(
 		// its error is the report.
 		tm.logger.Debug("range download refused, falling back to fresh download",
 			slog.String("path", partialPath), slog.Any("error", err))
-
-		tm.removePartialIfNotCanceled(ctx, opts.target(), partialPath)
 
 		return tm.freshDownload(ctx, driveID, itemID, partialPath, opts, true)
 	}

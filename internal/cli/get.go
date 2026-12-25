@@ -19,10 +19,11 @@ import (
 
 func newGetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "get <remote-path> [local-path]",
-		Short: "Download a file or folder",
-		Args:  cobra.RangeArgs(1, 2),
-		RunE:  runGet,
+		Use:         "get <remote-path> [local-path]",
+		Short:       "Download a file or folder",
+		Args:        cobra.RangeArgs(1, 2),
+		RunE:        runGet,
+		Annotations: map[string]string{sharedTargetArgAnnotation: "0"},
 	}
 }
 

@@ -189,7 +189,6 @@ func (c *verifySummaryCollector) recordBucketsNotRun(buckets []fullE2EBucketSpec
 func newE2EBucketSummary(bucket fullE2EBucketSpec) E2EBucketSummary {
 	return E2EBucketSummary{
 		Name:       string(bucket.Name),
-		Kind:       string(bucket.Kind),
 		RunPattern: fullE2EBucketRunPattern(bucket.TestNames),
 		Parallel:   bucket.Parallel,
 		Timeout:    bucket.Timeout,

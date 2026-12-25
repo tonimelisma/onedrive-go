@@ -45,13 +45,10 @@ func completeLogin(ctx context.Context, cc *CLIContext, ts graph.TokenSource, te
 	}
 
 	finalTokenPath := config.DriveTokenPath(canonicalID)
-	if finalTokenPath == "" {
-		return withPendingTokenRemoved(fmt.Errorf("cannot determine token path for drive %q", canonicalID.String()), tempPath, logger)
-	}
 
-	restoreToken, err := installLoginToken(ctx, tempPath, finalTokenPath)
+	restoreToken, err := tokenfile.Install(ctx, tempPath, finalTokenPath)
 	if err != nil {
-		return withPendingTokenRemoved(err, tempPath, logger)
+		return withPendingTokenRemoved(fmt.Errorf("installing the token: %w", err), tempPath, logger)
 	}
 	logger.Debug("sign-in installed", slog.String("path", finalTokenPath))
 
@@ -125,21 +122,6 @@ type loginJSONOutput struct {
 	SyncDir      string `json:"sync_dir"`
 	Added        bool   `json:"added"`
 	Completed    bool   `json:"completed"`
-}
-
-// installLoginToken moves the pending token to its final path under the
-// sign-in file's lock and returns what undoes that for a login whose
-// enrollment then fails, under the same lock: the token the install replaced
-// (read under its lock) is written back, or the new one removed when there was
-// none (tokenfile.Install). Config and catalog need no undoing;
-// config.AddDrive leaves them as they were when it fails.
-func installLoginToken(ctx context.Context, pendingPath, tokenPath string) (func() error, error) {
-	undo, err := tokenfile.Install(ctx, pendingPath, tokenPath)
-	if err != nil {
-		return nil, fmt.Errorf("installing the token: %w", err)
-	}
-
-	return undo, nil
 }
 
 // printLoginResult prints what the login did: the welcome for a new account,

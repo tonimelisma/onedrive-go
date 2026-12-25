@@ -255,12 +255,12 @@ func TestAuthReasonTextAndAction_ReturnExpectedStrings(t *testing.T) {
 	assert.Equal(t, "No saved login was found for this account.", authReasonTextFor(authstate.ReasonMissingLogin).Reason)
 	assert.Equal(t, "The saved login for this account is invalid or unreadable.", authReasonTextFor(authstate.ReasonInvalidSavedLogin).Reason)
 	assert.Equal(t, "OneDrive rejected the saved login for this account.", authReasonTextFor(authstate.ReasonSyncAuthRejected).Reason)
-	assert.Empty(t, authReasonTextFor("unknown").Reason)
 
 	assert.Equal(t, "Run 'onedrive-go login' to sign in.", authReasonTextFor(authstate.ReasonMissingLogin).Action)
 	assert.Equal(t, "Run 'onedrive-go login' to sign in.", authReasonTextFor(authstate.ReasonInvalidSavedLogin).Action)
 	assert.Equal(t, "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.", authReasonTextFor(authstate.ReasonSyncAuthRejected).Action)
-	assert.Empty(t, authReasonTextFor("unknown").Action)
+	assert.Equal(t, authReasonTextFor(authstate.ReasonInvalidSavedLogin), authReasonTextFor("unknown"),
+		"a reason this version does not know still asks for a sign-in")
 }
 
 // Checking a saved login is not loading it: the health check behind status

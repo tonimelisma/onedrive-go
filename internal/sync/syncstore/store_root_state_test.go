@@ -42,7 +42,7 @@ func TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots(t *testing.T
 	assert.Equal(t, "binding-1", roots[0].BindingItemID)
 	assert.Equal(t, "Shared/Docs", roots[0].RelativeLocalPath)
 	assert.Equal(t, "Docs", roots[0].LocalAlias)
-	assert.True(t, roots[0].RemoteDriveID.Equal(driveid.New("drive-1")))
+	assert.Equal(t, driveid.New("drive-1"), roots[0].RemoteDriveID)
 	assert.Equal(t, "target-1", roots[0].RemoteItemID)
 	assert.True(t, roots[0].RemoteIsFolder)
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
@@ -126,7 +126,7 @@ func TestSyncStore_AShortcutWaitsBehindTheRetiringRootOfItsPath(t *testing.T) {
 	assert.Equal(t, "new-binding", newRoot.BindingItemID)
 	assert.Equal(t, syncshortcut.ShortcutRootStateOtherFolderLeaving, newRoot.State)
 	assert.Equal(t, "Shared/Docs", newRoot.RelativeLocalPath)
-	assert.True(t, newRoot.RemoteDriveID.Equal(driveid.New("new-drive")))
+	assert.Equal(t, driveid.New("new-drive"), newRoot.RemoteDriveID)
 	assert.Nil(t, newRoot.LocalRootIdentity, "the folder at the path is the old one's")
 }
 
@@ -355,7 +355,7 @@ func TestSyncStore_RemoteUpsertRestoresCleanupPendingRoot(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, roots, 1)
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
-	assert.True(t, roots[0].RemoteDriveID.Equal(driveid.New("new-drive")))
+	assert.Equal(t, driveid.New("new-drive"), roots[0].RemoteDriveID)
 	snapshot, err := store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, t.TempDir(), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	require.Len(t, snapshot.RunCommands, 1)

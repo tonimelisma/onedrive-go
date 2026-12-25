@@ -33,10 +33,9 @@ const (
 		"(or that refuse root) may fail. Pass --as-user <name>, or create the " + DefaultTestUser + " user, to run them as that user.\n"
 )
 
-// userSwitchTools are the commands that can start a process as another user,
-// in the order verify prefers them: runuser and setpriv come with util-linux
-// and ask for no password as root; su is the fallback every system has.
-var userSwitchTools = []string{"runuser", "setpriv", "su"} //nolint:gochecknoglobals // fixed preference order, never mutated
+// userSwitchTool starts a process as another user. It comes with util-linux,
+// which every Linux host has, and asks root for no password.
+const userSwitchTool = "runuser"
 
 // testUserHost is what choosing the test user reads from the host, so a test
 // can stand in for root, another platform, or a system without runuser.
@@ -103,15 +102,9 @@ func withTestUser(runner commandRunner, asUser string, host testUserHost, stderr
 		return &testUserRunner{inner: runner, stderr: stderr}, nil
 	}
 
-	tool, toolPath := "", ""
-	for _, candidate := range userSwitchTools {
-		if found, lookErr := host.lookPath(candidate); lookErr == nil {
-			tool, toolPath = candidate, found
-			break
-		}
-	}
-	if tool == "" {
-		return nil, fmt.Errorf("--as-user %s: none of %s is installed", asUser, strings.Join(userSwitchTools, ", "))
+	toolPath, err := host.lookPath(userSwitchTool)
+	if err != nil {
+		return nil, fmt.Errorf("--as-user %s: find %s: %w", asUser, userSwitchTool, err)
 	}
 
 	return &testUserRunner{
@@ -122,7 +115,6 @@ func withTestUser(runner commandRunner, asUser string, host testUserHost, stderr
 			uid:      uid,
 			gid:      gid,
 			home:     target.HomeDir,
-			tool:     tool,
 			toolPath: toolPath,
 		},
 		lookPath: host.lookPath,
@@ -161,7 +153,6 @@ type testUser struct {
 	uid      int
 	gid      int
 	home     string
-	tool     string
 	toolPath string
 }
 
@@ -271,25 +262,8 @@ func (r *testUserRunner) switched(
 	if err != nil {
 		return "", nil, nil, err
 	}
-	goArgs := append([]string{r.goEnv.goBinary}, args...)
 
-	switch r.target.tool {
-	case "runuser":
-		return r.target.toolPath, append([]string{"-u", r.target.name, "--"}, goArgs...), userEnv, nil
-	case "setpriv":
-		return r.target.toolPath, append([]string{
-			"--reuid=" + strconv.Itoa(r.target.uid),
-			"--regid=" + strconv.Itoa(r.target.gid),
-			"--init-groups",
-			"--",
-		}, goArgs...), userEnv, nil
-	default:
-		// su hands the words after the user to the shell, which execs them
-		// as they are: no quoting of the go test arguments is needed.
-		return r.target.toolPath, append([]string{
-			"-s", "/bin/sh", "-c", `exec "$0" "$@"`, r.target.name,
-		}, goArgs...), userEnv, nil
-	}
+	return r.target.toolPath, append([]string{"-u", r.target.name, "--", r.goEnv.goBinary}, args...), userEnv, nil
 }
 
 // announce prints, once, the root warning or what the test user needs, and
@@ -329,7 +303,7 @@ func (r *testUserRunner) announce(ctx context.Context, cwd string, env []string)
 		"the checkout %s (git trusts it through GIT_CONFIG_COUNT), "+
 		"read (and reach through every directory above) GOMODCACHE=%s, GOPATH=%s, "+
 		"GOROOT=%s and %s, and write its own GOCACHE=%s.\n",
-		r.target.name, r.target.uid, r.target.tool, r.target.name, cwd,
+		r.target.name, r.target.uid, userSwitchTool, r.target.name, cwd,
 		r.goEnv.modCache, r.goEnv.goPath, r.goEnv.goRoot, goBinary, r.goEnv.cacheOwned)
 	if _, err := io.WriteString(r.stderr, note); err != nil {
 		return fmt.Errorf("write test user note: %w", err)

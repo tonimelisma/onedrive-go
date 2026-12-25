@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
@@ -29,7 +30,7 @@ const driveStateAvailable = "available"
 
 // driveListEntry represents one drive in the list output.
 type driveListEntry struct {
-	CanonicalID         string                    `json:"canonical_id"`
+	CanonicalID         driveid.CanonicalID       `json:"canonical_id"`
 	DisplayName         string                    `json:"display_name,omitempty"`
 	SyncDir             string                    `json:"sync_dir,omitempty"`
 	State               string                    `json:"state"`
@@ -42,10 +43,6 @@ type driveListEntry struct {
 	OwnerEmail          string                    `json:"owner_email,omitempty"`
 	OwnerIdentityStatus sharedOwnerIdentityStatus `json:"owner_identity_status,omitempty"`
 	HasStateDB          bool                      `json:"has_state_db,omitempty"`
-
-	// parsedCID holds the pre-parsed canonical ID, avoiding string→CanonicalID
-	// re-parsing in annotateStateDB. Not serialized to JSON — internal only.
-	parsedCID driveid.CanonicalID
 }
 
 // buildConfiguredDriveEntries creates list entries from the config. Each
@@ -66,34 +63,31 @@ func buildConfiguredDriveEntries(
 
 	for id := range cfg.Drives {
 		d := cfg.Drives[id]
-		state, _ := configuredDriveState(ctx, id, &d, syncQ)
-
 		entries = append(entries, driveListEntry{
-			CanonicalID: id.String(),
+			CanonicalID: id,
 			DisplayName: stored.DriveDisplayName(id, &d),
 			SyncDir:     shownSyncDir(cfg, id, logger),
-			State:       state,
+			State:       configuredDriveState(ctx, id, &d, syncQ).State,
 			Source:      "configured",
-			parsedCID:   id,
 		})
 	}
 
 	slices.SortFunc(entries, func(a, b driveListEntry) int {
-		return cmp.Compare(a.CanonicalID, b.CanonicalID)
+		return compareCanonicalID(a.CanonicalID, b.CanonicalID)
 	})
 
 	return entries
 }
 
-func annotateConfiguredDriveAuth(entries []driveListEntry, authByDrive map[driveid.CanonicalID]authHealth) {
+func annotateConfiguredDriveAuth(entries []driveListEntry, authByDrive map[driveid.CanonicalID]authstate.Reason) {
 	for i := range entries {
-		health, ok := authByDrive[entries[i].parsedCID]
+		reason, ok := authByDrive[entries[i].CanonicalID]
 		if !ok {
 			continue
 		}
 
-		entries[i].AuthState = health.State
-		entries[i].AuthReason = string(health.Reason)
+		entries[i].AuthState = authStateOf(reason)
+		entries[i].AuthReason = string(reason)
 	}
 }
 
@@ -141,7 +135,7 @@ func discoverAvailableDrives(
 		gaps.FailedSiteSearches = append(gaps.FailedSiteSearches, perAccount[i].gaps.FailedSiteSearches...)
 	}
 	slices.SortFunc(entries, func(a, b driveListEntry) int {
-		return cmp.Compare(a.CanonicalID, b.CanonicalID)
+		return compareCanonicalID(a.CanonicalID, b.CanonicalID)
 	})
 	sortSharePointGaps(&gaps)
 
@@ -161,9 +155,6 @@ func discoverDrivesForAccount(
 ) ([]driveListEntry, accountFinding, sharePointGaps) {
 	tokenCID := account.AccountCanonicalID
 	tokenPath := config.DriveTokenPath(tokenCID)
-	if tokenPath == "" {
-		return nil, accountFinding{}, sharePointGaps{}
-	}
 
 	client, err := runtime.BootstrapClient(tokenPath)
 	if err != nil {
@@ -255,10 +246,9 @@ func appendAvailableCatalogDrive(
 	}
 
 	return append(entries, driveListEntry{
-		CanonicalID: cid.String(),
+		CanonicalID: cid,
 		State:       driveStateAvailable,
 		Source:      "available",
-		parsedCID:   cid,
 	})
 }
 
@@ -448,12 +438,11 @@ func discoverSharePointDrives(
 		}
 
 		entries = append(entries, driveListEntry{
-			CanonicalID: library.cid.String(),
+			CanonicalID: library.cid,
 			State:       driveStateAvailable,
 			Source:      "available",
 			SiteName:    library.site.DisplayName,
 			LibraryName: library.name,
-			parsedCID:   library.cid,
 		})
 	}
 
@@ -513,14 +502,13 @@ func sharedFoldersToEntries(folders []sharedFolderInfo) []driveListEntry {
 	for i := range folders {
 		f := &folders[i]
 		entries = append(entries, driveListEntry{
-			CanonicalID:         f.target.ID.String(),
+			CanonicalID:         f.target.ID,
 			DisplayName:         f.displayName,
 			State:               driveStateAvailable,
 			Source:              "available",
 			OwnerName:           f.target.SharedByName,
 			OwnerEmail:          f.target.SharedByEmail,
 			OwnerIdentityStatus: f.target.ownerIdentityStatus(),
-			parsedCID:           f.target.ID,
 		})
 	}
 
@@ -538,9 +526,6 @@ func configuredDriveListState(cid driveid.CanonicalID, paused bool) (string, err
 	}
 
 	path := config.DriveStatePath(cid)
-	if path == "" {
-		return driveStateNotSynced, nil
-	}
 	exists, err := managedPathExists(path)
 	if err != nil {
 		return "", err
@@ -555,22 +540,12 @@ func configuredDriveListState(cid driveid.CanonicalID, paused bool) (string, err
 // annotateStateDB sets HasStateDB on available drive entries that have a state
 // database on disk from a previous configuration. This is a post-processing
 // step separate from network discovery — keeping filesystem I/O out of the
-// discovery functions preserves their single responsibility. Uses the
-// pre-parsed parsedCID field to avoid string→CanonicalID re-parsing. A state
+// discovery functions preserves their single responsibility. A state
 // database that cannot be checked is an error: "no state database" would
 // present a drive with retained state as a clean add.
 func annotateStateDB(entries []driveListEntry) error {
 	for i := range entries {
-		if entries[i].parsedCID.IsZero() {
-			continue
-		}
-
-		path := config.DriveStatePath(entries[i].parsedCID)
-		if path == "" {
-			continue
-		}
-
-		exists, err := managedPathExists(path)
+		exists, err := managedPathExists(config.DriveStatePath(entries[i].CanonicalID))
 		if err != nil {
 			return fmt.Errorf("checking for the state database of %s: %w", entries[i].CanonicalID, err)
 		}

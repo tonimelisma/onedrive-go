@@ -70,11 +70,11 @@ func siteSearchErrorText(failed []failedSiteSearch) string {
 // Shows "DisplayName (CanonicalID)" when a display name differs from the
 // canonical ID, otherwise just the canonical ID.
 func driveLabel(e *driveListEntry) string {
-	if e.DisplayName != "" && e.DisplayName != e.CanonicalID {
+	if e.DisplayName != "" && e.DisplayName != e.CanonicalID.String() {
 		return fmt.Sprintf("%s (%s)", e.DisplayName, e.CanonicalID)
 	}
 
-	return e.CanonicalID
+	return e.CanonicalID.String()
 }
 
 func printDriveListText(

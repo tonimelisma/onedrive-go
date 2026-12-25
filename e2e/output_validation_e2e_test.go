@@ -103,7 +103,6 @@ func TestE2E_SyncIsolated_QuietMode(t *testing.T) {
 // TestE2E_Orchestrator_MultiDriveReport validates that syncing multiple drives
 // produces per-drive report headers with separator lines. Requires drive2.
 func TestE2E_Orchestrator_MultiDriveReport(t *testing.T) {
-	t.Parallel()
 	requireSecondAccount(t)
 	registerLogDump(t)
 

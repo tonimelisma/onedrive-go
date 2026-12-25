@@ -228,10 +228,6 @@ func writeLookupProfile(name, path string, debug int) (err error) {
 }
 
 func closeCaptureFile(file *os.File, action string) error {
-	if file == nil {
-		return nil
-	}
-
 	closeErr := file.Close()
 	if closeErr == nil {
 		return nil

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -48,7 +47,7 @@ func loadAccountViewSnapshot(cc *CLIContext) (accountViewSnapshot, error) {
 			"account", accounts[i].Email,
 			"drive_type", accounts[i].DriveType,
 			"saved_login_reason", string(accounts[i].SavedLoginReason),
-			"auth_state", accounts[i].AuthHealth.State,
+			"auth_state", authStateOf(accounts[i].SignIn),
 			"configured_drives", len(accounts[i].ConfiguredDriveIDs),
 			"state_dbs", accounts[i].StateDBCount,
 		)
@@ -178,7 +177,7 @@ func loadDriveListSnapshot(
 	shared := projectSharedFolders(viewSnapshot.Config, viewSnapshot.Stored, sharedTargets)
 	available = append(available, sharedFoldersToEntries(shared)...)
 	slices.SortFunc(available, func(a, b driveListEntry) int {
-		return cmp.Compare(a.CanonicalID, b.CanonicalID)
+		return compareCanonicalID(a.CanonicalID, b.CanonicalID)
 	})
 	if err := annotateStateDB(available); err != nil {
 		return driveListSnapshot{}, err

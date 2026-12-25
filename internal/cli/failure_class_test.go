@@ -16,30 +16,11 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
-	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
-
-// Validates: R-6.8.16
-func TestClassifyCommandError(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, errclass.ClassSuccess, classifyCommandError(nil))
-	assert.Equal(t, errclass.ClassShutdown, classifyCommandError(context.Canceled))
-	assert.Equal(t, errclass.ClassShutdown, classifyCommandError(context.DeadlineExceeded))
-	assert.Equal(t, errclass.ClassActionable, classifyCommandError(graph.ErrNotLoggedIn))
-	assert.Equal(t, errclass.ClassActionable, classifyCommandError(graph.ErrUnauthorized))
-	assert.Equal(t, errclass.ClassActionable, classifyCommandError(fmt.Errorf("load: %w", config.ErrInvalidConfig)))
-	assert.Equal(t, errclass.ClassActionable, classifyCommandError(&syncstore.StateStoreIncompatibleError{
-		Reason: syncstore.StateStoreIncompatibleReasonCorrupt,
-	}), "a state store that needs the user is actionable")
-	assert.Equal(t, errclass.ClassFatal, classifyCommandError(errors.New("boom")))
-	assert.Equal(t, errclass.ClassFatal, classifyCommandError(errors.Join(testPanicError(t), context.Canceled)),
-		"a recovered panic is fatal even beside the cancellation it caused")
-}
 
 // Validates: R-6.6.31, R-6.6.27
 func TestCommandExitCode(t *testing.T) {
@@ -209,32 +190,6 @@ func TestCLIContext_TokenSaveFailureIsTheCommandsError(t *testing.T) {
 	require.NoError(t, withTokenSaveFailure(cc.tokenSaveFailure(), nil))
 	assert.Equal(t, exitSuccess, commandExitCode(withTokenSaveFailure(cc.tokenSaveFailure(), nil), true),
 		"a failure a later save cleared changes nothing")
-}
-
-// Validates: R-6.6.31
-func TestCommandExitCode_EveryFailureClassHasAStatus(t *testing.T) {
-	t.Parallel()
-
-	// One representative error per errclass the command classifier can
-	// produce; each must land on a documented exit status.
-	byClass := map[errclass.Class]struct {
-		err  error
-		want []int
-	}{
-		errclass.ClassSuccess:  {err: nil, want: []int{exitSuccess}},
-		errclass.ClassShutdown: {err: context.Canceled, want: []int{exitFailure, exitInterrupted}},
-		errclass.ClassActionable: {
-			err:  graph.ErrNotLoggedIn,
-			want: []int{exitSignInRequired, exitConfigInvalid, exitStateStoreNeedsUser},
-		},
-		errclass.ClassFatal: {err: errors.New("boom"), want: []int{exitFailure}},
-	}
-
-	for class, tt := range byClass {
-		assert.Equal(t, class, classifyCommandError(tt.err), class.String())
-		assert.Contains(t, tt.want, commandExitCode(tt.err, false), class.String())
-		assert.Contains(t, tt.want, commandExitCode(tt.err, true), class.String())
-	}
 }
 
 // Validates: R-6.6.31

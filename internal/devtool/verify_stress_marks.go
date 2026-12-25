@@ -10,8 +10,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 )
 
 // stressMark, a line of its doc comment, marks a test of the sync tree the
@@ -71,7 +69,7 @@ func stressMarksOfFile(fset *token.FileSet, file *ast.File, inTree bool) (repeat
 	onTest := map[*ast.Comment]bool{}
 	for _, decl := range file.Decls {
 		fn, isFunc := decl.(*ast.FuncDecl)
-		if !isFunc || !inTree || !isTopLevelTest(fn) {
+		if !isFunc || !inTree || fn.Recv != nil || !isGoTestName(fn.Name.Name) || fn.Name.Name == testMainName {
 			continue
 		}
 		for _, mark := range stressMarksIn(fn.Doc) {
@@ -109,14 +107,4 @@ func stressMarksIn(group *ast.CommentGroup) []*ast.Comment {
 	}
 
 	return marks
-}
-
-// isTopLevelTest reports a function go test runs as a test: one without a
-// receiver named Test, or Test followed by a character that is not a
-// lower-case letter, other than TestMain.
-func isTopLevelTest(fn *ast.FuncDecl) bool {
-	rest, isTest := strings.CutPrefix(fn.Name.Name, "Test")
-	next, _ := utf8.DecodeRuneInString(rest)
-
-	return isTest && fn.Recv == nil && fn.Name.Name != "TestMain" && (rest == "" || !unicode.IsLower(next))
 }

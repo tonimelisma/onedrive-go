@@ -76,9 +76,12 @@ func Load(path string) (*oauth2.Token, error) {
 // with 0600 permissions. Never logs token values. Writes only the OAuth
 // token — no metadata.
 func Save(path string, tok *oauth2.Token) (err error) {
-	data, err := marshalTokenFile(tok)
+	if tok == nil {
+		return errors.New("tokenfile: refusing to save nil token")
+	}
+	data, err := json.MarshalIndent(File{Token: tok}, "", "  ")
 	if err != nil {
-		return err
+		return fmt.Errorf("tokenfile: encoding: %w", err)
 	}
 
 	root, name, err := fsroot.OpenPath(path)

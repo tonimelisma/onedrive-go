@@ -28,10 +28,6 @@ func discoverCIDFiles(dir string, logger *slog.Logger) ([]driveid.CanonicalID, e
 }
 
 func discoverCIDFilesWithIO(dir string, logger *slog.Logger, io configIO) ([]driveid.CanonicalID, error) {
-	if dir == "" {
-		return nil, nil
-	}
-
 	entries, err := readDataDirForDiscovery(dir, logger, io, "token")
 	if err != nil || entries == nil {
 		return nil, err
@@ -101,7 +97,7 @@ func discoverAccountStateDBs(
 	logger *slog.Logger,
 	io configIO,
 ) ([]string, error) {
-	if dir == "" || account.IsZero() {
+	if account.IsZero() {
 		return nil, nil
 	}
 

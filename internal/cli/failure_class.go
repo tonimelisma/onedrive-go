@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -33,25 +32,6 @@ const (
 	exitInterrupted = 130
 )
 
-// classifyCommandError maps a command's final error into the shared failure
-// model (R-6.8.16). It branches only on sentinels and types, never on text.
-// A recovered panic is fatal even when it travels with the cancellation it
-// caused (R-6.3.10).
-func classifyCommandError(err error) errclass.Class {
-	switch {
-	case err == nil:
-		return errclass.ClassSuccess
-	case errors.Is(err, panicguard.ErrPanic):
-		return errclass.ClassFatal
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return errclass.ClassShutdown
-	case isSignInRequired(err), errors.Is(err, config.ErrInvalidConfig), syncstore.IsStateStoreIncompatible(err):
-		return errclass.ClassActionable
-	default:
-		return errclass.ClassFatal
-	}
-}
-
 // isSignInRequired reports an error that only a new sign-in fixes: no saved
 // login, or one Microsoft no longer accepts (ErrLoginExpired always travels
 // with ErrUnauthorized). A sign-in the user canceled or let expire during
@@ -60,25 +40,21 @@ func isSignInRequired(err error) bool {
 	return errors.Is(err, graph.ErrNotLoggedIn) || errors.Is(err, graph.ErrUnauthorized)
 }
 
-// commandExitCode is the process exit status for a command's final error.
+// commandExitCode is the process exit status for a command's final error. It
+// branches only on sentinels and types, never on text.
 // stopRequested is true when the user asked the run to stop (SIGINT or
 // SIGTERM); only then does a cancellation exit 130 rather than fail. A
 // recovered panic anywhere in err exits 1, also beside a sign-in, config or
 // state-store failure that would exit 77, 78 or 65 alone (R-6.3.10).
 func commandExitCode(err error, stopRequested bool) int {
-	if err == nil {
-		return exitSuccess
-	}
-	if errors.Is(err, panicguard.ErrPanic) {
-		return exitFailure
-	}
-
-	if stopRequested && classifyCommandError(err) == errclass.ClassShutdown {
-		return exitInterrupted
-	}
-
 	var usage *usageError
 	switch {
+	case err == nil:
+		return exitSuccess
+	case errors.Is(err, panicguard.ErrPanic):
+		return exitFailure
+	case stopRequested && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
+		return exitInterrupted
 	case errors.As(err, &usage):
 		return exitUsage
 	case isSignInRequired(err):

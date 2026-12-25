@@ -7,7 +7,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
@@ -32,10 +31,7 @@ func runSharedPut(cmd *cobra.Command, args []string, cc *CLIContext, fi os.FileI
 		)
 	}
 
-	store := driveops.NewSessionStore(config.DefaultDataDir(), cc.Logger)
-	tm := driveops.NewTransferManager(clients.Transfer, clients.Transfer, store, cc.Logger)
-
-	result, err := tm.UploadFileToItem(
+	result, err := newUploadManager(clients.Transfer, cc.Logger).UploadFileToItem(
 		ctx,
 		driveid.New(cc.SharedTarget.ID.SourceDriveID()),
 		cc.SharedTarget.ID.SourceItemID(),

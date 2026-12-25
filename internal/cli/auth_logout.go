@@ -74,7 +74,7 @@ func resolveLogoutAccount(
 // its address, or its ID when another of the views has the same address.
 func accountViewSelector(views []accountView, view *accountView) string {
 	for i := range views {
-		if strings.EqualFold(views[i].Email, view.Email) && !views[i].AccountCanonicalID.Equal(view.AccountCanonicalID) {
+		if strings.EqualFold(views[i].Email, view.Email) && views[i].AccountCanonicalID != view.AccountCanonicalID {
 			return view.AccountCanonicalID.String()
 		}
 	}
@@ -184,9 +184,6 @@ func removeLogoutToken(
 	logger *slog.Logger,
 ) (bool, error) {
 	tokenPath := config.DriveTokenPath(target.Account)
-	if tokenPath == "" {
-		return false, fmt.Errorf("cannot determine token path for account %s", target.Account)
-	}
 
 	removed, err := graph.Logout(ctx, tokenPath, logger)
 	if err != nil {

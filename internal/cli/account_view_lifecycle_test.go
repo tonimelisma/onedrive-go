@@ -27,7 +27,6 @@ type accountViewLifecycleCase struct {
 	email           string
 	wantSavedReason authstate.Reason
 	wantAuthReason  authstate.Reason
-	wantState       string
 	wantConfigured  bool
 	wantSelectable  bool
 }
@@ -54,8 +53,7 @@ func TestBuildAccountViews_AccountLifecycleMatrix(t *testing.T) {
 			require.True(t, found, "email=%s", tc.email)
 
 			assert.Equal(t, tc.wantSavedReason, view.SavedLoginReason)
-			assert.Equal(t, tc.wantAuthReason, view.AuthHealth.Reason)
-			assert.Equal(t, tc.wantState, view.AuthHealth.State)
+			assert.Equal(t, tc.wantAuthReason, view.SignIn)
 			assert.Equal(t, tc.wantConfigured, view.Configured)
 			assert.Equal(t, tc.wantSelectable, view.selectableForLogout())
 		})
@@ -74,7 +72,6 @@ func readyAccountLifecycleCase() accountViewLifecycleCase {
 		name:            "known account with usable saved login",
 		setup:           setupReadyAccountView,
 		email:           "ready@example.com",
-		wantState:       authStateReady,
 		wantConfigured:  true,
 		wantSelectable:  true,
 		wantSavedReason: "",
@@ -88,7 +85,6 @@ func missingAccountLifecycleCase() accountViewLifecycleCase {
 		email:           "missing@example.com",
 		wantSavedReason: authstate.ReasonMissingLogin,
 		wantAuthReason:  authstate.ReasonMissingLogin,
-		wantState:       authStateRequired,
 		wantConfigured:  false,
 		wantSelectable:  false,
 	}
@@ -101,7 +97,6 @@ func invalidAccountLifecycleCase() accountViewLifecycleCase {
 		email:           "invalid@example.com",
 		wantSavedReason: authstate.ReasonInvalidSavedLogin,
 		wantAuthReason:  authstate.ReasonInvalidSavedLogin,
-		wantState:       authStateRequired,
 		wantConfigured:  false,
 		wantSelectable:  false,
 	}
@@ -113,7 +108,6 @@ func rejectedAccountLifecycleCase() accountViewLifecycleCase {
 		setup:           setupRejectedAccountView,
 		email:           "rejected@example.com",
 		wantAuthReason:  authstate.ReasonSyncAuthRejected,
-		wantState:       authStateRequired,
 		wantConfigured:  false,
 		wantSelectable:  true,
 		wantSavedReason: "",
@@ -125,7 +119,6 @@ func noConfiguredDriveLifecycleCase() accountViewLifecycleCase {
 		name:            "known account with zero configured drives",
 		setup:           setupNoConfiguredDriveAccountView,
 		email:           "noconfig@contoso.com",
-		wantState:       authStateReady,
 		wantConfigured:  false,
 		wantSelectable:  true,
 		wantSavedReason: "",

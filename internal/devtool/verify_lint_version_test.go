@@ -102,8 +102,7 @@ func TestAssertLintVersionMatchesCI_BuiltWithAnotherGoPrintsTheRebuildCommand(t 
 	root := writeWorkflowFixture(t, workflowFixture)
 	writeGoModFixture(t, root, goModFixture)
 	binDir := t.TempDir()
-	//nolint:gosec // the lookup only accepts an executable file, as a shell would.
-	require.NoError(t, os.WriteFile(filepath.Join(binDir, "golangci-lint"), []byte("#!/bin/sh\n"), 0o700))
+	writeStub(t, filepath.Join(binDir, "golangci-lint"), "#!/bin/sh\n")
 	runner := versionRunner{output: "golangci-lint has version v2.11.3 built with go1.27.1 from 5d1e709b on 2026-03-01T00:00:00Z\n"}
 
 	err := assertLintVersionMatchesCI(t.Context(), runner, root, []string{"PATH=/nonexistent:" + binDir})
@@ -150,8 +149,7 @@ func TestLintInstallDir(t *testing.T) {
 	t.Parallel()
 
 	binDir := t.TempDir()
-	//nolint:gosec // the lookup only accepts an executable file, as a shell would.
-	require.NoError(t, os.WriteFile(filepath.Join(binDir, "golangci-lint"), []byte("#!/bin/sh\n"), 0o700))
+	writeStub(t, filepath.Join(binDir, "golangci-lint"), "#!/bin/sh\n")
 	notExecutable := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(notExecutable, "golangci-lint"), []byte("text\n"), 0o600))
 

@@ -71,7 +71,7 @@ spells both the same loose way.
 
 ## ID Type (`driveid.ID`)
 
-Normalized API drive identifier. Lowercase, zero-padded to 16 chars (handles Personal driveId truncation where leading zero is dropped). Pure value type — no business logic.
+Normalized API drive identifier. Lowercase, zero-padded to 16 chars (handles Personal driveId truncation where leading zero is dropped); an empty ID and one of zeros alone are the zero value, so IDs compare with `==`. Pure value type — no business logic.
 
 ## CanonicalID Type (`driveid.CanonicalID`)
 

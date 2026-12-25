@@ -86,7 +86,7 @@ Examples:
   onedrive-go drive add sharepoint:7qk2vtr5m3zd:marketing:Documents
   onedrive-go drive add https://1drv.ms/f/c/example
   onedrive-go drive add "Shared Folder"`,
-		Annotations: map[string]string{skipConfigAnnotation: skipConfigValue},
+		Annotations: map[string]string{skipConfigAnnotation: skipConfigValue, sharedTargetArgAnnotation: "0"},
 		RunE:        runDriveAdd,
 		Args:        cobra.MaximumNArgs(1),
 	}

@@ -177,3 +177,80 @@ func holdLockUntilStdinCloses(t *testing.T, path string) {
 	require.NoError(t, err)
 	require.NoError(t, release())
 }
+
+// Validates: R-6.8.30
+//
+// Install writes the sign-in under the sign-in file's lock: while another
+// process holds it (a refresh of the same account), the install waits and
+// writes nothing; once it is released the final file holds the sign-in and
+// the pending file is gone. The undo of a failed enrollment takes the lock
+// as well.
+func TestInstall_WaitsForTheLock(t *testing.T) {
+	dir := t.TempDir()
+	pending := filepath.Join(dir, "pending.json")
+	final := filepath.Join(dir, "nested", "token_personal_installed-example-com.json")
+	require.NoError(t, Save(pending, &oauth2.Token{AccessToken: "made-up-access", RefreshToken: "made-up-refresh"}))
+
+	release, err := AcquireLock(t.Context(), final)
+	require.NoError(t, err)
+	waitEnds, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = Install(waitEnds, pending, final)
+	require.ErrorIs(t, err, ErrLockWaitEnded)
+	_, statErr := os.Stat(final)
+	require.ErrorIs(t, statErr, fs.ErrNotExist, "nothing is written while another process holds the lock")
+
+	require.NoError(t, release())
+	undo, err := Install(t.Context(), pending, final)
+	require.NoError(t, err)
+	installed, err := Load(final)
+	require.NoError(t, err)
+	assert.Equal(t, "made-up-refresh", installed.RefreshToken)
+	_, statErr = os.Stat(pending)
+	require.ErrorIs(t, statErr, fs.ErrNotExist)
+
+	require.NoError(t, undo())
+	_, statErr = os.Stat(final)
+	require.ErrorIs(t, statErr, fs.ErrNotExist, "the undo removes a sign-in that was not there before")
+}
+
+// Validates: R-6.8.30
+//
+// The undo of a failed enrollment puts back the sign-in the install
+// replaced, read under the install's lock: a refresh another process saved
+// while the install waited for the lock is what comes back, not the copy the
+// file held before, whose refresh token that refresh replaced.
+func TestInstall_UndoRestoresTheSignInItReplaced(t *testing.T) {
+	dir := t.TempDir()
+	pending := filepath.Join(dir, "pending.json")
+	final := filepath.Join(dir, "token_personal_relogin-example-com.json")
+	require.NoError(t, Save(final, madeUpSignIn("old")))
+	require.NoError(t, Save(pending, madeUpSignIn("new")))
+
+	// Another process refreshes under the lock while the login waits for it.
+	release, err := AcquireLock(t.Context(), final)
+	require.NoError(t, err)
+	type installResult struct {
+		undo func() error
+		err  error
+	}
+	installed := make(chan installResult, 1)
+	go func() {
+		undo, installErr := Install(t.Context(), pending, final)
+		installed <- installResult{undo: undo, err: installErr}
+	}()
+	require.NoError(t, Save(final, madeUpSignIn("refreshed")))
+	require.NoError(t, release())
+
+	result := <-installed
+	require.NoError(t, result.err)
+	require.NoError(t, result.undo())
+	restored, err := Load(final)
+	require.NoError(t, err)
+	assert.Equal(t, madeUpSignIn("refreshed").RefreshToken, restored.RefreshToken)
+}
+
+// madeUpSignIn is a sign-in of made-up tokens named after name.
+func madeUpSignIn(name string) *oauth2.Token {
+	return &oauth2.Token{AccessToken: "made-up-access-" + name, RefreshToken: "made-up-refresh-" + name}
+}

@@ -744,11 +744,11 @@ func TestFullDelta_DriveIDNormalization(t *testing.T) {
 	require.Len(t, events, 1)
 
 	want := driveid.New("0abc123dgh456789") // lowercased + zero-padded to 16
-	assert.True(t, events[0].DriveID.Equal(want), "DriveID = %q, want %q", events[0].DriveID, want)
+	assert.Equal(t, want, events[0].DriveID, "DriveID = %q, want %q", events[0].DriveID, want)
 
 	// Verify the fetcher was called with the normalized driveID, not the raw one.
 	require.Len(t, fetcher.driveIDs, 1, "fetcher call count")
-	assert.True(t, fetcher.driveIDs[0].Equal(want), "fetcher received driveID = %q, want %q (normalized)", fetcher.driveIDs[0], want)
+	assert.Equal(t, want, fetcher.driveIDs[0], "fetcher received driveID = %q, want %q (normalized)", fetcher.driveIDs[0], want)
 }
 
 // Validates: R-2.13.1
@@ -1276,7 +1276,7 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 
 	itemClient := &syncfixture.TestMockItemClient{
 		GetItemFn: func(_ context.Context, gotDriveID driveid.ID, itemID string) (*graph.Item, error) {
-			assert.True(t, gotDriveID.Equal(driveID))
+			assert.Equal(t, driveID, gotDriveID)
 			assert.Equal(t, "binding-1", itemID)
 			return &graph.Item{
 				ID:             "binding-1",
@@ -2115,7 +2115,7 @@ func TestFullDelta_CrossDriveItems(t *testing.T) {
 	ev := events[0]
 
 	// The item should use sharedDrive as its DriveID.
-	assert.True(t, ev.DriveID.Equal(sharedDrive), "DriveID = %v, want %v (shared drive)", ev.DriveID, sharedDrive)
+	assert.Equal(t, sharedDrive, ev.DriveID, "DriveID = %v, want %v (shared drive)", ev.DriveID, sharedDrive)
 
 	// Path should be resolved through the primary drive's baseline.
 	assert.Equal(t, "shared-folder/shared-doc.txt", ev.Path)

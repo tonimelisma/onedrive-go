@@ -228,7 +228,7 @@ func TestRoot_RemoveEmptyDirNoFollow_ConcurrentChildCreationFailsClosed(t *testi
 
 	// Simulate a child appearing after the emptiness check, immediately
 	// before the rooted rmdir runs.
-	root.ops.rmdir = func(handle rootHandle, name string) error {
+	root.ops.rmdir = func(handle Handle, name string) error {
 		require.Equal(t, "raced", name)
 		require.NoError(t, os.WriteFile(child, []byte("new content"), 0o600))
 
@@ -253,7 +253,7 @@ func TestRoot_RemoveEmptyDirNoFollow_TargetReplacementFailsClosed(t *testing.T) 
 
 	// Simulate the directory being swapped for a regular file after the
 	// emptiness check. The rooted rmdir must refuse it rather than unlink it.
-	root.ops.rmdir = func(handle rootHandle, name string) error {
+	root.ops.rmdir = func(handle Handle, name string) error {
 		require.Equal(t, "raced", name)
 		require.NoError(t, os.Remove(target))
 		require.NoError(t, os.WriteFile(target, []byte("new content"), 0o600))
@@ -317,7 +317,7 @@ func TestRoot_Open_FailureInjection(t *testing.T) {
 
 	runRootHandleErrorCase(t,
 		func(root *Root, targetErr error) {
-			root.ops.openRoot = func(dir string) (rootHandle, error) {
+			root.ops.openRoot = func(dir string) (Handle, error) {
 				return &fakeRootHandle{openFileErr: targetErr}, nil
 			}
 		},
@@ -340,7 +340,7 @@ func TestRoot_OpenRootFailureInjection(t *testing.T) {
 	require.NoError(t, err)
 
 	openRootErr := errors.New("open root failed")
-	root.ops.openRoot = func(dir string) (rootHandle, error) {
+	root.ops.openRoot = func(dir string) (Handle, error) {
 		return nil, openRootErr
 	}
 
@@ -357,7 +357,7 @@ func TestRoot_Stat_FailureInjection(t *testing.T) {
 
 	runRootHandleErrorCase(t,
 		func(root *Root, targetErr error) {
-			root.ops.openRoot = func(dir string) (rootHandle, error) {
+			root.ops.openRoot = func(dir string) (Handle, error) {
 				return &fakeRootHandle{statErr: targetErr}, nil
 			}
 		},
@@ -380,7 +380,7 @@ func TestRoot_ReadDir_FailureInjection(t *testing.T) {
 	require.NoError(t, err)
 
 	readDirErr := errors.New("readdir failed")
-	root.ops.openRoot = func(dir string) (rootHandle, error) {
+	root.ops.openRoot = func(dir string) (Handle, error) {
 		return &fakeRootHandle{fsys: errorFS{err: readDirErr}}, nil
 	}
 
@@ -399,7 +399,7 @@ func TestRoot_WalkDir_FailureInjection(t *testing.T) {
 	require.NoError(t, err)
 
 	walkErr := errors.New("walk failed")
-	root.ops.openRoot = func(dir string) (rootHandle, error) {
+	root.ops.openRoot = func(dir string) (Handle, error) {
 		return &fakeRootHandle{fsys: errorFS{err: walkErr}}, nil
 	}
 
@@ -419,7 +419,7 @@ func TestRoot_Remove_FailureInjection(t *testing.T) {
 	require.NoError(t, err)
 
 	removeErr := errors.New("remove failed")
-	root.ops.remove = func(_ rootHandle, _ string) error {
+	root.ops.remove = func(_ Handle, _ string) error {
 		return removeErr
 	}
 
@@ -437,7 +437,7 @@ func TestRoot_Rename_FailureInjection(t *testing.T) {
 	require.NoError(t, err)
 
 	renameErr := errors.New("rename failed")
-	root.ops.rename = func(_ rootHandle, _, _ string) error {
+	root.ops.rename = func(_ Handle, _, _ string) error {
 		return renameErr
 	}
 

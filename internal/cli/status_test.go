@@ -40,7 +40,6 @@ func statusAccountView(displayName string, cid driveid.CanonicalID) accountView 
 		DisplayName:        displayName,
 		Configured:         true,
 		ConfiguredDriveIDs: []driveid.CanonicalID{cid},
-		AuthHealth:         evaluateAccountViewAuth("", ""),
 	}
 }
 
@@ -115,7 +114,7 @@ func seedObservationIssueForStatusTest(
 func testShortcutStatusChild(
 	parentCID driveid.CanonicalID,
 	state syncshortcut.ShortcutRootState,
-) childMountStatusInput {
+) syncshortcut.ShortcutRootStatusView {
 	record := testShortcutStatusRecord(parentCID, state)
 	return testShortcutStatusChildFromRecord(parentCID, &record)
 }
@@ -145,7 +144,7 @@ func testShortcutStatusRecord(
 func testShortcutStatusChildFromRecord(
 	parentCID driveid.CanonicalID,
 	record *syncshortcut.ShortcutRootRecord,
-) childMountStatusInput {
+) syncshortcut.ShortcutRootStatusView {
 	metadata := syncshortcut.ShortcutRootStatus(record.State)
 	parentSyncRoot := filepath.Clean("/tmp/sync-root")
 	statusView := syncshortcut.ShortcutRootStatusView{
@@ -169,10 +168,7 @@ func testShortcutStatusChildFromRecord(
 			)
 		}
 	}
-	return childMountStatusInput{
-		ParentID: parentCID,
-		Root:     statusView,
-	}
+	return statusView
 }
 
 // A shared folder's row names its folder also when the drive that holds it
@@ -215,6 +211,7 @@ func TestBuildChildStatusDrive_InheritsParentPause(t *testing.T) {
 	paused := true
 	mount := buildChildStatusDrive(
 		t.Context(),
+		parentCID,
 		&config.Drive{SyncDir: "/tmp/sync-root", Paused: &paused},
 		&child,
 		&mockSyncStateQuerier{},
@@ -233,7 +230,7 @@ func TestBuildChildStatusDrive_WithoutSyncStateIsNotSyncedYet(t *testing.T) {
 	parentCID := driveid.MustCanonicalID("personal:alice-example-com")
 	state := func(root syncshortcut.ShortcutRootState) string {
 		child := testShortcutStatusChild(parentCID, root)
-		drive := buildChildStatusDrive(t.Context(), &config.Drive{SyncDir: "/tmp/sync-root"}, &child,
+		drive := buildChildStatusDrive(t.Context(), parentCID, &config.Drive{SyncDir: "/tmp/sync-root"}, &child,
 			&liveSyncStateQuerier{logger: slog.New(slog.DiscardHandler)})
 
 		return drive.State
@@ -401,7 +398,7 @@ func buildStatusLifecycleMount(
 
 	record := testShortcutStatusRecord(parentCID, tc.state)
 	child := testShortcutStatusChildFromRecord(parentCID, &record)
-	return buildChildStatusDrive(t.Context(), &config.Drive{SyncDir: "/tmp/sync-root"}, &child, &mockSyncStateQuerier{})
+	return buildChildStatusDrive(t.Context(), parentCID, &config.Drive{SyncDir: "/tmp/sync-root"}, &child, &mockSyncStateQuerier{})
 }
 
 func assertStatusLifecycleMount(t *testing.T, mount *statusDrive, tc *shortcutStatusLifecycleCase) {
@@ -482,6 +479,7 @@ func TestBuildChildStatusDrive_SurfacesProtectedPaths(t *testing.T) {
 	child := testShortcutStatusChildFromRecord(parentCID, &record)
 	mount := buildChildStatusDrive(
 		t.Context(),
+		parentCID,
 		&config.Drive{SyncDir: "/tmp/sync-root"},
 		&child,
 		&mockSyncStateQuerier{},
@@ -505,7 +503,7 @@ func TestBuildStatusAccountsFromViews_NestsChildMountsUnderParent(t *testing.T) 
 	}
 	child := testShortcutStatusChild(parentCID, syncshortcut.ShortcutRootStateActive)
 	shortcutRoots := map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView{
-		parentCID: {child.Root},
+		parentCID: {child},
 	}
 
 	accounts := buildStatusAccountsFromViews(t.Context(), cfg, shortcutRoots,
@@ -583,6 +581,7 @@ func TestBuildChildStatusDrive_UsesMountIDWithoutSyntheticSharedCanonical(t *tes
 	child := testShortcutStatusChildFromRecord(parentCID, &record)
 	mount := buildChildStatusDrive(
 		t.Context(),
+		parentCID,
 		&config.Drive{SyncDir: "/tmp/sync-root"},
 		&child,
 		&mockSyncStateQuerier{},
@@ -621,6 +620,7 @@ func TestBuildChildStatusDrive_FinalDrainGuidesAccessRestore(t *testing.T) {
 
 	mount := buildChildStatusDrive(
 		t.Context(),
+		parentCID,
 		&config.Drive{SyncDir: "/tmp/sync-root"},
 		&child,
 		&mockSyncStateQuerier{},
@@ -691,7 +691,7 @@ func TestBuildStatusAccountsFromViews_SingleAccount(t *testing.T) {
 	acct := accounts[0]
 	assert.Equal(t, "alice@example.com", acct.Email)
 	assert.Equal(t, "personal", acct.DriveType)
-	assert.Equal(t, authStateReady, acct.AuthState)
+	assert.Nil(t, acct.SignInRequired)
 	assert.Equal(t, "Alice", acct.DisplayName)
 
 	require.Len(t, acct.Drives, 1)
@@ -775,8 +775,8 @@ func TestBuildStatusAccountsFromViews_AuthenticationRequiredStates(t *testing.T)
 			accounts := statusAccountsThroughViews(t, cfg)
 
 			require.Len(t, accounts, 1)
-			assert.Equal(t, authStateRequired, accounts[0].AuthState)
-			assert.Equal(t, tc.wantReason, accounts[0].AuthReason)
+			require.NotNil(t, accounts[0].SignInRequired)
+			assert.Equal(t, tc.wantReason, string(accounts[0].SignInRequired.cause))
 			assert.Equal(t, driveStateNotSynced, accounts[0].Drives[0].State)
 		})
 	}
@@ -910,8 +910,8 @@ func TestBuildStatusAccountsFromViews_PausedOverridesNoToken(t *testing.T) {
 
 	require.Len(t, accounts, 1)
 	assert.Equal(t, driveStatePaused, accounts[0].Drives[0].State)
-	assert.Equal(t, authStateRequired, accounts[0].AuthState)
-	assert.Equal(t, string(authstate.ReasonMissingLogin), accounts[0].AuthReason)
+	require.NotNil(t, accounts[0].SignInRequired)
+	assert.Equal(t, authstate.ReasonMissingLogin, accounts[0].SignInRequired.cause)
 }
 
 func TestBuildStatusAccountsFromViews_EmptyConfig(t *testing.T) {
@@ -1287,7 +1287,6 @@ func TestPrintStatusJSON_KeepsSameSummaryGroupsSeparatedByScope(t *testing.T) {
 		{
 			Email:     "alice@example.com",
 			DriveType: "business",
-			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "business:alice-example-com",
@@ -1374,14 +1373,13 @@ func TestComputeSummary_Mixed(t *testing.T) {
 
 	accounts := []statusAccount{
 		{
-			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{State: driveStateReady, SyncState: &syncStateInfo{ConditionCount: 3}},
 				{State: driveStatePaused},
 			},
 		},
 		{
-			AuthState: authStateRequired,
+			SignInRequired: signInRequired(authstate.ReasonMissingLogin),
 			Drives: []statusDrive{
 				{State: driveStateReady},
 				{State: driveStateReady, SyncState: &syncStateInfo{ConditionCount: 1}},
@@ -1403,7 +1401,6 @@ func TestComputeSummary_IncludesNestedChildMounts(t *testing.T) {
 
 	accounts := []statusAccount{
 		{
-			AuthState: authStateReady,
 			Drives: []statusDrive{{
 				State: driveStateReady,
 				SharedFolders: []statusDrive{
@@ -1428,8 +1425,7 @@ func TestComputeSummary_CountsADriveThatNeverSynced(t *testing.T) {
 	t.Parallel()
 
 	summary := newStatusOutput(asBuiltStatusAccounts([]statusAccount{{
-		AuthState: authStateReady,
-		Drives:    []statusDrive{{State: driveStateReady}, {State: driveStateNotSynced}},
+		Drives: []statusDrive{{State: driveStateReady}, {State: driveStateNotSynced}},
 	}})).Summary
 	var out bytes.Buffer
 	require.NoError(t, printSummaryText(&out, &summary))
@@ -1466,7 +1462,6 @@ func TestPrintStatusJSON_WithAccounts(t *testing.T) {
 		{
 			Email:     "alice@example.com",
 			DriveType: "personal",
-			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:alice-example-com",
@@ -1500,7 +1495,6 @@ func TestPrintStatusJSON_WithConditions(t *testing.T) {
 		{
 			Email:     "alice@example.com",
 			DriveType: "personal",
-			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:alice-example-com",
@@ -1564,7 +1558,6 @@ func TestPrintStatusText_WithDisplayNameAndOrg(t *testing.T) {
 			DisplayName: "Alice Smith",
 			DriveType:   "business",
 			OrgName:     "Contoso",
-			AuthState:   authStateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "business:alice-contoso-com",
@@ -1592,7 +1585,6 @@ func TestPrintStatusText_HealthySingleDriveIsUserFacing(t *testing.T) {
 		{
 			Email:       "user@example.com",
 			DisplayName: "Test User",
-			AuthState:   authStateReady,
 			Drives: []statusDrive{
 				{
 					Kind:   statusDriveKindPersonalOneDrive,
@@ -1630,11 +1622,9 @@ func TestPrintStatusText_WithAuthRequiredReasonAndAction(t *testing.T) {
 
 	accounts := []statusAccount{
 		{
-			Email:      "alice@example.com",
-			DriveType:  "personal",
-			AuthState:  authStateRequired,
-			AuthReason: string(authstate.ReasonSyncAuthRejected),
-			AuthAction: authReasonTextFor(authstate.ReasonSyncAuthRejected).Action,
+			Email:          "alice@example.com",
+			DriveType:      "personal",
+			SignInRequired: signInRequired(authstate.ReasonSyncAuthRejected),
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:alice-example-com",
@@ -1661,7 +1651,6 @@ func TestPrintStatusText_SyncStateNever(t *testing.T) {
 		{
 			Email:     "bob@example.com",
 			DriveType: "personal",
-			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:bob-example-com",
@@ -1688,7 +1677,6 @@ func TestPrintStatusText_EmptySyncDir(t *testing.T) {
 		{
 			Email:     "bob@example.com",
 			DriveType: "personal",
-			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:bob-example-com",
@@ -2056,10 +2044,10 @@ func TestInspectSavedLogin_UnreadableTokenIsNotMissingLogin(t *testing.T) {
 	assert.Equal(t, authstate.ReasonSavedLoginUnreadable, state)
 	assert.Contains(t, logBuf.String(), "level=WARN")
 
-	health := evaluateAccountViewAuth(state, "")
-	assert.Equal(t, authStateRequired, health.State)
-	assert.NotEqual(t, authReasonTextFor(authstate.ReasonMissingLogin).Action, health.Action)
-	assert.Contains(t, health.Action, "data directory")
+	required := signInRequired(state)
+	require.NotNil(t, required)
+	assert.NotEqual(t, authReasonTextFor(authstate.ReasonMissingLogin).Action, required.Action)
+	assert.Contains(t, required.Action, "data directory")
 }
 
 func TestComputeSummary_AggregatesPendingAndRetrying(t *testing.T) {

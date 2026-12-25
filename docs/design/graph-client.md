@@ -1,6 +1,6 @@
 # Graph Client
 
-GOVERNS: internal/graph/auth.go, internal/graph/auth_browser.go, internal/graph/auth_device.go, internal/graph/auth_persist.go, internal/graph/auth_refresh.go, internal/graph/auth_token.go, internal/graph/client.go, internal/graph/client_auth.go, internal/graph/client_construction.go, internal/graph/client_preauth.go, internal/graph/delta.go, internal/graph/download.go, internal/graph/drives.go, internal/graph/drives_identity.go, internal/graph/drives_shared.go, internal/graph/drives_sites.go, internal/graph/errors.go, internal/graph/errors_test_seams.go, internal/graph/item_paths.go, internal/graph/item_create.go, internal/graph/items.go, internal/graph/items_copy.go, internal/graph/items_fetch.go, internal/graph/items_mutation.go, internal/graph/items_permissions.go, internal/graph/normalize.go, internal/graph/quirks.go, internal/graph/redaction.go, internal/graph/response_body.go, internal/graph/shares.go, internal/graph/socketio.go, internal/graph/transfer_local_io.go, internal/graph/transfer_watchdog.go, internal/graph/types.go, internal/graph/upload.go, internal/graph/upload_progress.go, internal/graph/upload_session.go, internal/graph/upload_transfer.go, internal/graph/url_validation.go, internal/graphtransport/doc.go, internal/graphtransport/profiles.go, internal/tokenfile/lock.go, internal/tokenfile/tempfile.go, internal/tokenfile/tokenfile.go
+GOVERNS: internal/graph/auth.go, internal/graph/auth_browser.go, internal/graph/auth_device.go, internal/graph/auth_persist.go, internal/graph/auth_refresh.go, internal/graph/auth_token.go, internal/graph/client.go, internal/graph/client_auth.go, internal/graph/client_construction.go, internal/graph/client_preauth.go, internal/graph/delta.go, internal/graph/download.go, internal/graph/drives.go, internal/graph/drives_identity.go, internal/graph/drives_shared.go, internal/graph/drives_sites.go, internal/graph/errors.go, internal/graph/errors_test_seams.go, internal/graph/item_paths.go, internal/graph/item_create.go, internal/graph/items.go, internal/graph/items_copy.go, internal/graph/items_fetch.go, internal/graph/items_mutation.go, internal/graph/items_permissions.go, internal/graph/normalize.go, internal/graph/quirks.go, internal/graph/redaction.go, internal/graph/response_body.go, internal/graph/shares.go, internal/graph/socketio.go, internal/graph/transfer_local_io.go, internal/graph/transfer_watchdog.go, internal/graph/types.go, internal/graph/upload.go, internal/graph/upload_progress.go, internal/graph/upload_session.go, internal/graph/upload_transfer.go, internal/graph/url_validation.go, internal/graphtransport/doc.go, internal/graphtransport/profiles.go, internal/tokenfile/lock.go, internal/tokenfile/tokenfile.go
 
 Implements: R-3.1, R-6.7, R-6.8, R-1.1, R-1.4, R-1.5, R-1.6, R-1.6.2, R-1.7, R-1.8, R-1.2.5, R-1.3.5, R-3.6.4, R-6.7.8, R-6.7.9, R-6.7.10, R-6.7.11, R-6.7.12, R-6.7.13, R-6.7.16, R-6.7.17, R-6.7.18, R-6.7.22, R-6.7.23, R-6.7.26, R-6.8.4, R-6.8.6, R-6.8.8, R-6.8.14, R-6.3.4, R-6.8.16, R-6.10.6, R-6.8.17, R-6.8.27, R-6.7.30, R-6.7.35, R-6.7.36, R-6.7.37, R-6.7.38, R-6.8.20
 
@@ -977,10 +977,10 @@ lock only saves a request
 `TestAcquireLock_ExcludesAnotherHandleUntilReleased`,
 `TestAcquireLock_ExcludesAnotherProcess`,
 `TestDiscoverCIDFiles_SkipsTheSignInLockFile`,
-`TestLogin_InstallsTokenUnderLock`, `TestLogout_NotifiesDaemon`). A failed
+`TestInstall_WaitsForTheLock`, `TestLogout_NotifiesDaemon`). A failed
 enrollment's undo puts back the sign-in the install replaced, read under the
 install's lock, and waits for the lock even when the login was canceled
-(`TestLogin_UndoRestoresTheSignInTheInstallReplaced`,
+(`TestInstall_UndoRestoresTheSignInItReplaced`,
 `TestInstall_UndoAfterTheLoginEndedWaitsForTheLock`).
 
 ## 401 Token Refresh

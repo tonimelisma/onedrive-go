@@ -58,7 +58,7 @@ func (r *Root) Spelling(rel string) string {
 	return spellingWalk(root, clean)
 }
 
-func spellingWalk(root rootHandle, clean string) string {
+func spellingWalk(root Handle, clean string) string {
 	components := strings.Split(clean, string(filepath.Separator))
 	resolved := ""
 	for i, component := range components {
@@ -85,7 +85,7 @@ func spellingWalk(root rootHandle, clean string) string {
 // uniqueEquivalentEntry finds the one entry of dir (rooted, "" for the sync
 // root) whose name has component's stored form (namekey.FindStored); two such
 // entries are a local name collision and find none.
-func uniqueEquivalentEntry(root rootHandle, dir string, component string) (string, bool) {
+func uniqueEquivalentEntry(root Handle, dir string, component string) (string, bool) {
 	if dir == "" {
 		dir = "."
 	}

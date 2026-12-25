@@ -20,10 +20,11 @@ import (
 
 func newPutCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "put <local-path> [remote-path]",
-		Short: "Upload a file or directory",
-		Args:  cobra.RangeArgs(1, 2),
-		RunE:  runPut,
+		Use:         "put <local-path> [remote-path]",
+		Short:       "Upload a file or directory",
+		Args:        cobra.RangeArgs(1, 2),
+		RunE:        runPut,
+		Annotations: map[string]string{sharedTargetArgAnnotation: "1"},
 	}
 }
 
@@ -96,8 +97,7 @@ func runPut(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	store := driveops.NewSessionStore(config.DefaultDataDir(), logger)
-	tm := driveops.NewTransferManager(session.Transfer, session.Transfer, store, logger)
+	tm := newUploadManager(session.Transfer, logger)
 
 	result, err := putFile(ctx, session.Meta, tm, session.DriveID, parentItem.ID, name, localPath, driveops.UploadOpts{
 		Mtime:    fi.ModTime(),
@@ -173,8 +173,7 @@ func uploadFolder(
 		return err
 	}
 
-	store := driveops.NewSessionStore(config.DefaultDataDir(), logger)
-	tm := driveops.NewTransferManager(session.Transfer, session.Transfer, store, logger)
+	tm := newUploadManager(session.Transfer, logger)
 
 	remoteRoot := driveops.CleanRemotePath(remotePath)
 	var doc folderTransferJSONOutput[putJSONOutput]
@@ -204,6 +203,15 @@ func uploadFolder(
 		doc.FoldersCreated, doc.TotalSize, doc.Errors = foldersCreated, summary.Bytes, failures
 		return writeJSONDocument(cc.Output(), doc.withEmptyLists())
 	})
+}
+
+// newUploadManager is the transfer manager of an upload with client, which
+// keeps the sessions of large files in the data folder, so an interrupted put
+// resumes.
+func newUploadManager(client *graph.Client, logger *slog.Logger) *driveops.TransferManager {
+	store := driveops.NewSessionStore(config.DefaultDataDir(), logger)
+
+	return driveops.NewTransferManager(client, client, store, logger)
 }
 
 // putFile uploads localPath as name under parentID with put's semantics: a

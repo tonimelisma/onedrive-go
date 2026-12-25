@@ -18,8 +18,8 @@ local enums.
 The target architecture keeps three related but distinct projections of failure
 state:
 
-- `errclass.Class`: the runtime execution contract used by sync routing,
-  retry/trial policy, and CLI exit behavior
+- `errclass.Class`: the runtime execution contract used by sync routing and
+  retry/trial policy
 - `sync.ConditionKey`: the shared sync-domain grouping key used for structured
   logs and status rendering
 - durable sync authorities: `observation_issues`, `retry_work`, and
@@ -82,8 +82,8 @@ entry points:
   when it is built (`ActionCompletion.ServerAnswer`) and read by scope
   detection, result classification and issue naming alike
 - `internal/sync/engine_result_classify.go`: classify each action completion
-- `internal/cli/failure_class.go`: classify command-returned errors into exit
-  behavior and reason/action text
+- `internal/cli/failure_class.go`: map a command's final error to its exit
+  status, straight from the sentinels and types it carries
 
 ## Persistence Mapping
 
@@ -155,7 +155,7 @@ Permission recovery follows the same ownership split:
 
 | Boundary | Evidence |
 | --- | --- |
-| Shared failure classes | `internal/errclass/errclass_test.go` (`TestClassString`), `internal/cli/failure_class_test.go` (`TestClassifyCommandError`, `TestCommandExitCode`, `TestCommandExitCode_EveryFailureClassHasAStatus`) |
+| Shared failure classes | `internal/errclass/errclass_test.go` (`TestClassString`), `internal/cli/failure_class_test.go` (`TestCommandExitCode`) |
 | Shared condition-key normalization, ordering, shared stored-condition projection, and CLI rendering tables | `internal/sync/syncdomain/condition_keys_test.go` (`TestConditionKeyForStoredCondition_RepresentativeMappings`, `TestConditionKeyLess_UsesCanonicalDisplayOrder`, `TestConditionKeyForIssueType_RepresentativeMappings`, `TestConditionKeyForIssueType_EveryMemberIsDecided`, `TestConditionKeyForStoredCondition_ValueOutsideTheEnumIsUnexpectedUnderAnyScope`, `TestConditionKeyRank_EveryDeclaredKeyHasItsOwnRank`), `internal/sync/syncstore/condition_projection_test.go` (`TestProjectStoredConditionGroups_MergesDurableAuthorities`), `internal/cli/status_test.go` (`TestQuerySyncState_PreservesConditionScopeContext`, `TestPrintSyncStateText_KeepsSameSummaryGroupsSeparatedByScope`, `TestQuerySyncState_CountsAuthAndRemoteBlockedScopesAsConditions`, `TestPrintSyncStateText_WithConditions`), `internal/cli/status_golden_test.go` (`TestStatusOutputGoldenText`, `TestStatusOutputGoldenJSON`) |
 | Sync result classification foundations | `internal/sync/engine_result_classify_test.go` (`TestClassifyResult_SuccessAndShutdown`, `TestClassifyResult_HTTPPersistenceAndScopeRouting`, `TestClassifyResult_LocalPersistenceAndScopeRouting`), `internal/sync/engine_runtime_completion_test.go` (`TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOrSuccess`, `TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEmptyScope`), `internal/sync/engine_run_once_results_test.go` (`TestOneShotEngineLoop_SupersededCompletionRetiresDependentsWithoutSuccessOrRetry`), `internal/sync/engine_retry_trial_test.go` (`TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly`, `TestReleaseDueHeldRetriesNow_DoesNotConsultDurableRetryRowsWithoutHeldRuntimeEntry`, `TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial`, `TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldDependencyReadyCandidates`, `TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHeldRuntimeEntry`, `TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow`, `TestClearRetryWorkOnSuccess_StoreFailureIsReturned`), `internal/sync/engine_runtime_lifecycle_test.go` (`TestEngineFlow_ApplyTrialReclassification_RehomesDiskScopeRetryWork`), `internal/sync/syncstore/store_scope_admin_test.go` (`TestPruneBlockScopesWithoutBlockedWork`) |
 | Local errno table and disk-full folding | `internal/driveops/local_errors_test.go` (`TestClassifyLocalError_Table`, `TestDownloadToFile_WriteOutOfSpaceReturnsErrDiskFull`), `internal/sync/engine_result_classify_test.go` (`TestClassifyResult_LocalErrnoTable`), `internal/sync/syncstore/store_disk_full_test.go` (`TestIsLocalDiskFull_RecognizesRealSQLiteFull`), `internal/cli/error_presentation_test.go` (`TestCommandErrorText_LocalFilesystemConditionsArePlain`) |

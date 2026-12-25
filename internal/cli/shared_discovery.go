@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -25,7 +26,7 @@ type sharedDiscoveryTarget struct {
 	AccountEmail  string
 	SharedByName  string
 	SharedByEmail string
-	ModifiedAt    string
+	ModifiedAt    time.Time
 	Size          int64
 }
 
@@ -69,7 +70,7 @@ func discoverSharedTargets(
 	runBounded(ctx, cc.Logger, len(accounts),
 		func(i int) string { return "while searching the items shared with " + accounts[i].Email },
 		func(i int) {
-			if accounts[i].AuthHealth.State != authStateRequired {
+			if accounts[i].SignIn == "" {
 				perAccount[i], findings[i] = discoverSharedTargetsForAccount(ctx, cc, runtime, &accounts[i])
 			}
 		},
@@ -153,11 +154,6 @@ func discoverSharedTargetsForAccount(
 	unknown := accountFinding{Degraded: sharedDiscoveryUnavailableReason}
 
 	tokenPath := config.DriveTokenPath(account)
-	if tokenPath == "" {
-		logger.Debug("shared discovery missing token path", "account", account.String())
-		return nil, unknown
-	}
-
 	client, err := runtime.BootstrapClient(tokenPath)
 	if err != nil {
 		logger.Debug("shared discovery token load failed", "account", account.String(), "error", err)
@@ -212,7 +208,7 @@ func searchSharedTargets(
 			AccountEmail:  entry.Email,
 			SharedByName:  item.SharedOwnerName,
 			SharedByEmail: item.SharedOwnerEmail,
-			ModifiedAt:    formatAPITime(item.ModifiedAt),
+			ModifiedAt:    item.ModifiedAt,
 			Size:          item.Size,
 		})
 	}

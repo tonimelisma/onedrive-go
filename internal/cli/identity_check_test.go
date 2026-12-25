@@ -600,6 +600,6 @@ func TestDriveList_ASlowIdentityAnswerDoesNotDelayTheListing(t *testing.T) {
 	var decoded driveListJSONOutput
 	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
 	require.Len(t, decoded.Configured, 1)
-	assert.Equal(t, run.cid.String(), decoded.Configured[0].CanonicalID)
+	assert.Equal(t, run.cid.String(), decoded.Configured[0].CanonicalID.String())
 	assert.Empty(t, decoded.AccountsDegraded)
 }

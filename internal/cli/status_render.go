@@ -17,7 +17,7 @@ func computeSummary(accounts []statusAccount) statusSummary {
 
 	for i := range accounts {
 		acct := &accounts[i]
-		if acct.AuthState == authStateRequired {
+		if acct.SignInRequired != nil {
 			s.AccountsRequiringAuth++
 		}
 

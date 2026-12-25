@@ -11,10 +11,11 @@ import (
 
 func newStatCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "stat <path>",
-		Short: "Display file or folder metadata",
-		Args:  cobra.ExactArgs(1),
-		RunE:  runStat,
+		Use:         "stat <path>",
+		Short:       "Display file or folder metadata",
+		Args:        cobra.ExactArgs(1),
+		RunE:        runStat,
+		Annotations: map[string]string{sharedTargetArgAnnotation: "0"},
 	}
 }
 

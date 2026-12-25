@@ -170,38 +170,63 @@ func (s *SessionStore) DeleteForMount(mountID string) (int, error) {
 		return 0, nil
 	}
 
+	deleted := 0
+	err := s.eachRecord(func(root *fsroot.Root, name string, rec *SessionRecord) error {
+		if rec.MountID != mountID {
+			return nil
+		}
+		if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("deleting session file %s: %w", name, err)
+		}
+		s.logger.Debug("deleted an upload session record of a removed mount",
+			slog.String("local_path", rec.LocalPath),
+			slog.String("mount_id", rec.MountID),
+		)
+		deleted++
+
+		return nil
+	})
+
+	return deleted, err
+}
+
+// eachFile calls visit for every file in the store's folder, going on past a
+// failure, and returns every one joined. A folder not made yet has none.
+func (s *SessionStore) eachFile(visit func(root *fsroot.Root, entry os.DirEntry) error) error {
 	root, err := fsroot.Open(s.dir)
 	if err != nil {
-		return 0, fmt.Errorf("opening session root: %w", err)
+		return fmt.Errorf("opening session root: %w", err)
 	}
 
 	entries, err := root.ReadDir("")
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, nil
-		}
-		return 0, fmt.Errorf("reading session dir: %w", err)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("reading session dir: %w", err)
 	}
 
 	var errs []error
-	deleted := 0
 	for _, entry := range entries {
-		// Only record files: a Save in progress writes a temporary file
-		// first, and that is no record to decode or remove.
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), sessionRecordSuffix) {
-			continue
-		}
-		removed, err := s.deleteRecordForMount(root, entry.Name(), mountID)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if removed {
-			deleted++
+		if !entry.IsDir() {
+			errs = append(errs, visit(root, entry))
 		}
 	}
 
-	return deleted, errors.Join(errs...)
+	return errors.Join(errs...)
+}
+
+// eachRecord is eachFile for the records readRecord finds. A Save in progress
+// writes a temporary file first, and that is no record to decode or remove.
+func (s *SessionStore) eachRecord(visit func(root *fsroot.Root, name string, rec *SessionRecord) error) error {
+	return s.eachFile(func(root *fsroot.Root, entry os.DirEntry) error {
+		if !strings.HasSuffix(entry.Name(), sessionRecordSuffix) {
+			return nil
+		}
+		rec, found, err := s.readRecord(root, entry.Name())
+		if err != nil || !found {
+			return err
+		}
+
+		return visit(root, entry.Name(), rec)
+	})
 }
 
 // readRecord reads the record file name. A file no upload can resume from is
@@ -256,27 +281,6 @@ func (s *SessionStore) readRecord(root *fsroot.Root, name string) (*SessionRecor
 	return rec, true, nil
 }
 
-// deleteRecordForMount removes the record file name when it is one of the
-// mount's, and reports whether it did.
-func (s *SessionStore) deleteRecordForMount(root *fsroot.Root, name, mountID string) (bool, error) {
-	rec, found, err := s.readRecord(root, name)
-	if err != nil || !found {
-		return false, err
-	}
-	if rec.MountID != mountID {
-		return false, nil
-	}
-	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, fmt.Errorf("deleting session file %s: %w", name, err)
-	}
-	s.logger.Debug("deleted an upload session record of a removed mount",
-		slog.String("local_path", rec.LocalPath),
-		slog.String("mount_id", rec.MountID),
-	)
-
-	return true, nil
-}
-
 // RecordsForLocalPaths returns the record of every upload of one of
 // localPaths, whatever drive and item it goes to; the records carry both, so
 // the caller can drop each.
@@ -284,104 +288,61 @@ func (s *SessionStore) RecordsForLocalPaths(localPaths map[string]struct{}) ([]S
 	if len(localPaths) == 0 {
 		return nil, nil
 	}
-	root, err := fsroot.Open(s.dir)
-	if err != nil {
-		return nil, fmt.Errorf("opening session root: %w", err)
-	}
 
-	entries, err := root.ReadDir("")
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("reading session dir: %w", err)
-	}
-
-	var (
-		records []SessionRecord
-		errs    []error
-	)
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), sessionRecordSuffix) {
-			continue
-		}
-		rec, found, readErr := s.readRecord(root, entry.Name())
-		if readErr != nil {
-			errs = append(errs, readErr)
-			continue
-		}
-		if !found {
-			continue
-		}
+	var records []SessionRecord
+	err := s.eachRecord(func(_ *fsroot.Root, _ string, rec *SessionRecord) error {
 		if _, ok := localPaths[rec.LocalPath]; ok {
 			records = append(records, *rec)
 		}
-	}
 
-	return records, errors.Join(errs...)
+		return nil
+	})
+
+	return records, err
 }
 
 // CleanStale removes session files older than maxAge. It returns the number
 // of files deleted and every file it could not check or delete, joined. Safe
 // to call concurrently.
 func (s *SessionStore) CleanStale(maxAge time.Duration) (int, error) {
-	root, err := fsroot.Open(s.dir)
-	if err != nil {
-		return 0, fmt.Errorf("opening session root: %w", err)
-	}
-
-	entries, err := root.ReadDir("")
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, nil
+	cutoff := time.Now().Add(-maxAge)
+	deleted := 0
+	err := s.eachFile(func(root *fsroot.Root, entry os.DirEntry) error {
+		removed, err := s.removeIfStale(root, entry, cutoff)
+		if removed {
+			deleted++
 		}
 
-		return 0, fmt.Errorf("reading session dir: %w", err)
-	}
+		return err
+	})
 
-	return s.removeStaleEntries(root, entries, time.Now().Add(-maxAge))
+	return deleted, err
 }
 
-// removeStaleEntries removes each session file among entries last written
-// before cutoff and returns how many it removed. It goes on past a failure and
-// returns every one joined, as DeleteForMount does, for the caller to report
-// once; a file gone since the listing is not a failure.
-func (s *SessionStore) removeStaleEntries(root *fsroot.Root, entries []os.DirEntry, cutoff time.Time) (int, error) {
-	var errs []error
-	deleted := 0
-
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-
-		info, err := e.Info()
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("stating session file %s: %w", e.Name(), err))
-			continue
-		}
-
-		if !info.ModTime().Before(cutoff) {
-			continue
-		}
-
-		if err := root.Remove(e.Name()); err != nil && !errors.Is(err, os.ErrNotExist) {
-			errs = append(errs, fmt.Errorf("deleting stale session file %s: %w", e.Name(), err))
-			continue
-		}
-
-		s.logger.Debug("deleted stale upload session",
-			slog.String("file", e.Name()),
-			slog.Duration("age", time.Since(info.ModTime()).Truncate(time.Hour)),
-		)
-
-		deleted++
+// removeIfStale removes the session file entry when it was last written
+// before cutoff, and reports whether it did; a file gone since the listing is
+// not a failure.
+func (s *SessionStore) removeIfStale(root *fsroot.Root, entry os.DirEntry, cutoff time.Time) (bool, error) {
+	info, err := entry.Info()
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("stating session file %s: %w", entry.Name(), err)
+	}
+	if !info.ModTime().Before(cutoff) {
+		return false, nil
+	}
+	if err := root.Remove(entry.Name()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("deleting stale session file %s: %w", entry.Name(), err)
 	}
 
-	return deleted, errors.Join(errs...)
+	s.logger.Debug("deleted stale upload session",
+		slog.String("file", entry.Name()),
+		slog.Duration("age", time.Since(info.ModTime()).Truncate(time.Hour)),
+	)
+
+	return true, nil
 }
 
 // recordKey is the key of the upload of the file at localPath, an absolute

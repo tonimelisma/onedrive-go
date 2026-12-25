@@ -26,7 +26,8 @@ type accountView struct {
 	StateDBCount          int
 	SavedLoginReason      authstate.Reason
 	AuthRequirementReason authstate.Reason
-	AuthHealth            authHealth
+	// SignIn is why the account needs a sign-in, empty when it needs none.
+	SignIn authstate.Reason
 	// Degraded are the live sources that did not answer for the account.
 	Degraded []string
 }
@@ -43,8 +44,8 @@ type accountFinding struct {
 // account already needed keeps its reason: only a proven sign-in ends it
 // (authProofRecorder).
 func (v *accountView) add(finding accountFinding) {
-	if finding.SignIn != "" && v.AuthHealth.State != authStateRequired {
-		v.AuthHealth = requiredAuthHealth(finding.SignIn)
+	if v.SignIn == "" {
+		v.SignIn = finding.SignIn
 	}
 	if finding.Degraded != "" {
 		v.Degraded = append(v.Degraded, finding.Degraded)
@@ -85,7 +86,7 @@ func buildAccountViews(
 		}
 		view.StateDBCount = len(statePaths)
 		view.SavedLoginReason = inspectSavedLogin(view.AccountCanonicalID, logger)
-		view.AuthHealth = evaluateAccountViewAuth(view.SavedLoginReason, view.AuthRequirementReason)
+		view.SignIn = cmp.Or(view.SavedLoginReason, view.AuthRequirementReason)
 
 		result = append(result, *view)
 	}
@@ -137,13 +138,13 @@ func populateConfiguredAccountViews(byKey map[string]*accountView, cfg *config.C
 	}
 }
 
-// accountViewAuthByDrive is each configured drive's account sign-in health,
-// from the view of the account that owns the drive.
-func accountViewAuthByDrive(views []accountView) map[driveid.CanonicalID]authHealth {
-	result := make(map[driveid.CanonicalID]authHealth)
+// accountViewAuthByDrive is why each configured drive's account needs a
+// sign-in, from the view of the account that owns the drive.
+func accountViewAuthByDrive(views []accountView) map[driveid.CanonicalID]authstate.Reason {
+	result := make(map[driveid.CanonicalID]authstate.Reason)
 	for i := range views {
 		for _, cid := range views[i].ConfiguredDriveIDs {
-			result[cid] = views[i].AuthHealth
+			result[cid] = views[i].SignIn
 		}
 	}
 
@@ -160,7 +161,7 @@ func accountViewAuthRequirements(views []accountView, include func(accountView) 
 		if !include(*view) {
 			continue
 		}
-		if view.AuthHealth.State != authStateRequired {
+		if view.SignIn == "" {
 			continue
 		}
 
@@ -198,7 +199,7 @@ func searchableBusinessAccounts(views []accountView, account *accountTarget) []*
 		if view.DriveType != driveid.DriveTypeBusiness {
 			continue
 		}
-		if view.AuthHealth.State == authStateRequired {
+		if view.SignIn != "" {
 			continue
 		}
 		result = append(result, view)
@@ -209,16 +210,6 @@ func searchableBusinessAccounts(views []accountView, account *accountTarget) []*
 
 func compareCanonicalID(a, b driveid.CanonicalID) int {
 	return cmp.Compare(a.String(), b.String())
-}
-
-func evaluateAccountViewAuth(savedLoginReason, authRequirementReason authstate.Reason) authHealth {
-	if savedLoginReason != "" {
-		return requiredAuthHealth(savedLoginReason)
-	}
-	if authRequirementReason != "" {
-		return requiredAuthHealth(authRequirementReason)
-	}
-	return readyAuthHealth()
 }
 
 // accountTarget is the account an --account selector names.
@@ -309,5 +300,5 @@ func (t *accountTarget) includesDrive(cid driveid.CanonicalID) bool {
 
 // includesView reports whether the account view is the named account's.
 func (t *accountTarget) includesView(view *accountView) bool {
-	return !t.Account.IsZero() && view.AccountCanonicalID.Equal(t.Account)
+	return !t.Account.IsZero() && view.AccountCanonicalID == t.Account
 }

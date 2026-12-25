@@ -669,7 +669,7 @@ func (c *syncConsole) displayPath(p string) string {
 		return "~"
 	}
 
-	if rel, err := filepath.Rel(c.home, p); err == nil && !strings.HasPrefix(rel, "..") {
+	if rel, err := filepath.Rel(c.home, p); err == nil && filepath.IsLocal(rel) {
 		return filepath.Join("~", rel)
 	}
 
