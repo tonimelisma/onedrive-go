@@ -594,14 +594,13 @@ func TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition(t *tes
 func TestExecutor_RemoteMove(t *testing.T) {
 	t.Parallel()
 
-	items := &syncfixture.ExecutorMockItemClient{
-		MoveItemFn: func(_ context.Context, _ driveid.ID, itemID, newParentID, newName string) (*graph.Item, error) {
-			assert.Equal(t, "item1", itemID)
-			assert.Equal(t, "root", newParentID)
-			assert.Equal(t, "renamed.txt", newName)
+	items := readsWithETag()
+	items.MoveItemFn = func(_ context.Context, _ driveid.ID, itemID, newParentID, newName string) (*graph.Item, error) {
+		assert.Equal(t, "item1", itemID)
+		assert.Equal(t, "root", newParentID)
+		assert.Equal(t, "renamed.txt", newName)
 
-			return &graph.Item{ID: "item1", ETag: "etag2"}, nil
-		},
+		return &graph.Item{ID: "item1", ETag: "etag2"}, nil
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
@@ -751,10 +750,9 @@ func TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition(t *test
 func TestExecutor_RemoteMove_UsesPathConvergence(t *testing.T) {
 	t.Parallel()
 
-	items := &syncfixture.ExecutorMockItemClient{
-		MoveItemFn: func(_ context.Context, _ driveid.ID, _, _, _ string) (*graph.Item, error) {
-			return &graph.Item{ID: "item1", ETag: "etag2"}, nil
-		},
+	items := readsWithETag()
+	items.MoveItemFn = func(_ context.Context, _ driveid.ID, _, _, _ string) (*graph.Item, error) {
+		return &graph.Item{ID: "item1", ETag: "etag2"}, nil
 	}
 	pathConvergence := &executorPathConvergenceStub{}
 
@@ -776,10 +774,9 @@ func TestExecutor_RemoteMove_UsesPathConvergence(t *testing.T) {
 func TestExecutor_RemoteMove_MountRootUsesMountLocalPathConvergence(t *testing.T) {
 	t.Parallel()
 
-	items := &syncfixture.ExecutorMockItemClient{
-		MoveItemFn: func(_ context.Context, _ driveid.ID, _, _, _ string) (*graph.Item, error) {
-			return &graph.Item{ID: "item1", ETag: "etag2"}, nil
-		},
+	items := readsWithETag()
+	items.MoveItemFn = func(_ context.Context, _ driveid.ID, _, _, _ string) (*graph.Item, error) {
+		return &graph.Item{ID: "item1", ETag: "etag2"}, nil
 	}
 	pathConvergence := &executorPathConvergenceStub{}
 
@@ -1581,34 +1578,81 @@ func TestExecutor_Upload_KnownItemUsesItemOverwrite(t *testing.T) {
 	assert.Equal(t, "known-item-id", o.Facts.ID)
 }
 
-// Sent without a condition, the content would replace what another device
-// writes meanwhile. No answer on record leaves the eTag of a file out, so the
-// upload is tried again later.
+// Sent without a condition, a change on OneDrive would also hit what another
+// device writes meanwhile. No answer on record leaves the eTag out, so the
+// step is tried again later. A folder's move is never held to an eTag: what
+// happens beneath the folder changes it.
 //
-// Validates: R-5.6.2
-func TestExecutor_Upload_AFileReadWithoutAnETagIsNotOverwritten(t *testing.T) {
+// Validates: R-5.6.2, R-2.8.10
+func TestExecutor_AnItemReadWithoutAnETagIsNotChangedOnOneDrive(t *testing.T) {
 	t.Parallel()
 
-	uploads := 0
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{
-		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
-			return &graph.Item{ID: itemID, Name: "exists.txt"}, nil
+	const path = "exists.txt"
+	for _, tt := range []struct {
+		name   string
+		action ActionForTest
+		run    func(*Executor, context.Context, *StepWork) Outcome
+		folder bool
+		goes   bool
+	}{
+		{name: "overwrite", run: (*Executor).ExecuteUpload, action: ActionForTest{Type: syncdomain.ActionUpload, Path: path}},
+		{name: "file delete", run: (*Executor).ExecuteRemoteDelete, action: ActionForTest{Type: syncdomain.ActionRemoteDelete, Path: path}},
+		{name: "folder delete", run: (*Executor).ExecuteRemoteDelete, action: ActionForTest{Type: syncdomain.ActionRemoteDelete, Path: path}, folder: true},
+		{name: "file move", run: (*Executor).ExecuteMove, action: ActionForTest{Type: syncdomain.ActionRemoteMove, Path: "moved.txt", OldPath: path}},
+		{
+			name: "folder move", run: (*Executor).ExecuteMove, folder: true, goes: true,
+			action: ActionForTest{Type: syncdomain.ActionRemoteMove, Path: "moved.txt", OldPath: path},
 		},
-	}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{
-		UploadToItemFn: func(context.Context, driveid.ID, string, string, io.ReaderAt, int64, time.Time, graph.ProgressFunc) (*graph.Item, error) {
-			uploads++
-			return &graph.Item{ID: "item-existing", ETag: "e2"}, nil
-		},
-	})
-	syncfixture.WriteExecTestFile(t, syncRoot, "exists.txt", "overwrite")
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	o := NewExecution(cfg).ExecuteUpload(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionUpload, Path: "exists.txt", ItemID: "item-existing", DriveID: driveid.New(synctest.TestDriveID),
-	}).Work())
+			changes := 0
+			driveID := driveid.New(synctest.TestDriveID)
+			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{
+				GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+					return &graph.Item{ID: itemID, Name: path, ParentPathKnown: true, IsFolder: tt.folder}, nil
+				},
+				ListChildrenFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) { return nil, nil },
+				DeleteItemIfMatchFn: func(context.Context, driveid.ID, string, string) error {
+					changes++
+					return nil
+				},
+				MoveItemIfMatchFn: func(context.Context, driveid.ID, string, string, string, string) (*graph.Item, error) {
+					changes++
+					return &graph.Item{ID: "item-existing", ETag: "e2"}, nil
+				},
+			}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{
+				UploadToItemFn: func(context.Context, driveid.ID, string, string, io.ReaderAt, int64, time.Time, graph.ProgressFunc) (*graph.Item, error) {
+					changes++
+					return &graph.Item{ID: "item-existing", ETag: "e2"}, nil
+				},
+			})
+			e, action := NewExecution(cfg), tt.action
+			action.ItemID, action.DriveID = "item-existing", driveID
+			itemType := syncdomain.ItemTypeFile
+			if tt.folder {
+				itemType = syncdomain.ItemTypeFolder
+			}
+			action.Remote = &ThereForTest{DriveID: driveID, ItemID: "item-existing", ItemType: itemType}
 
-	require.ErrorContains(t, o.Err, "has no eTag")
-	require.NotErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged, "tried again later, not decided again at once")
-	assert.Zero(t, uploads)
+			if action.Type == syncdomain.ActionUpload {
+				syncfixture.WriteExecTestFile(t, syncRoot, path, "overwrite")
+			}
+
+			o := tt.run(e, t.Context(), action.Work())
+
+			if tt.goes {
+				require.NoError(t, o.Err)
+				assert.Equal(t, 1, changes)
+
+				return
+			}
+			require.ErrorContains(t, o.Err, "has no eTag")
+			require.NotErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged, "tried again later, not decided again at once")
+			assert.Zero(t, changes)
+		})
+	}
 }
 
 func TestExecutor_Upload_ZeroDriveIDIsFilled(t *testing.T) {
@@ -2031,12 +2075,11 @@ func TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition(t *testi
 func TestExecutor_RemoteDelete_Success(t *testing.T) {
 	t.Parallel()
 
-	items := &syncfixture.ExecutorMockItemClient{
-		DeleteItemFn: func(_ context.Context, _ driveid.ID, itemID string) error {
-			assert.Equal(t, "item1", itemID, "unexpected itemID")
+	items := readsWithETag()
+	items.DeleteItemFn = func(_ context.Context, _ driveid.ID, itemID string) error {
+		assert.Equal(t, "item1", itemID, "unexpected itemID")
 
-			return nil
-		},
+		return nil
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
@@ -2259,10 +2302,9 @@ func TestExecutor_RemoteDelete_ErrorHandling(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			items := &syncfixture.ExecutorMockItemClient{
-				DeleteItemFn: func(_ context.Context, _ driveid.ID, _ string) error {
-					return tt.deleteErr
-				},
+			items := readsWithETag()
+			items.DeleteItemFn = func(_ context.Context, _ driveid.ID, _ string) error {
+				return tt.deleteErr
 			}
 
 			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
@@ -2404,10 +2446,9 @@ func TestConflictStemExt(t *testing.T) {
 func TestExecutor_RemoteMove_Error(t *testing.T) {
 	t.Parallel()
 
-	items := &syncfixture.ExecutorMockItemClient{
-		MoveItemFn: func(_ context.Context, _ driveid.ID, _, _, _ string) (*graph.Item, error) {
-			return nil, graph.ErrForbidden
-		},
+	items := readsWithETag()
+	items.MoveItemFn = func(_ context.Context, _ driveid.ID, _, _, _ string) (*graph.Item, error) {
+		return nil, graph.ErrForbidden
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})

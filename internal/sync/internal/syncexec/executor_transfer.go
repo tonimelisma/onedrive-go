@@ -141,18 +141,18 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 
 	var result *driveops.UploadResult
 	if ShouldOverwriteKnownRemoteItem(&work.Action) {
-		if live.ETag == "" { // unconditional, the content would replace what another device writes meanwhile
-			return e.failed(work, fmt.Errorf("uploading %s: OneDrive's file %s has no eTag", work.Path, work.ItemID),
-				syncdomain.PermissionCapabilityUnknown)
+		eTag, eTagErr := heldTo(live, work.ItemID, "upload overwrite")
+		if eTagErr != nil {
+			return e.failed(work, eTagErr, syncdomain.PermissionCapabilityUnknown)
 		}
 		// Conditional on the eTag the preflight just read: a remote edit made
 		// while a long upload runs answers 412 instead of being replaced
 		// (L-02). Not the planned eTag: a planned remote move bumps it
 		// before this content upload.
 		opts := e.uploadOpts(work, source)
-		opts.IfMatch = live.ETag
+		opts.IfMatch = eTag
 		e.logger.Debug("upload overwrites the synced remote item",
-			slog.String("path", work.Path), slog.String("item_id", work.ItemID), slog.String("etag", live.ETag))
+			slog.String("path", work.Path), slog.String("item_id", work.ItemID), slog.String("etag", eTag))
 		result, err = e.transferMgr.UploadFileToItem(ctx, driveID, work.ItemID, localPath, opts)
 		err = UploadTransferError(err)
 		if err != nil {
@@ -651,14 +651,16 @@ func (e *Executor) finishIntoPlaceholder(
 			slog.String("path", work.Path), slog.String("item_id", itemID),
 			slog.String("name", item.Name), slog.Int64("size", item.Size))
 		return nil, false, nil
-	case item.ETag == "": // unconditional, the content would replace what another device writes meanwhile
-		return nil, true, fmt.Errorf("resolving the refused create of %s: its placeholder %s has no eTag", work.Path, itemID)
+	}
+	eTag, err := heldTo(item, itemID, "finish the refused create")
+	if err != nil {
+		return nil, true, err
 	}
 	e.logger.Debug("finishing the upload into its placeholder",
 		slog.String("path", work.Path), slog.String("item_id", itemID))
 
 	opts := e.uploadOpts(work, source)
-	opts.IfMatch = item.ETag
+	opts.IfMatch = eTag
 	result, err = e.transferMgr.UploadFileToItem(ctx, driveID, itemID, localPath, opts)
 
 	return result, true, err //nolint:wrapcheck // the action's outcome names the file

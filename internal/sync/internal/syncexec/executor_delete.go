@@ -304,7 +304,12 @@ func (e *Executor) ExecuteRemoteDelete(ctx context.Context, work *StepWork) Outc
 		return e.failed(work, childErr, syncdomain.PermissionCapabilityRemoteRead)
 	}
 
-	err = e.items.DeleteItemIfMatch(ctx, driveID, work.ItemID, live.ETag)
+	eTag, err := heldTo(live, work.ItemID, "remote delete")
+	if err != nil {
+		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
+	}
+
+	err = e.items.DeleteItemIfMatch(ctx, driveID, work.ItemID, eTag)
 	if err != nil {
 		if errors.Is(err, graph.ErrNotFound) {
 			return e.failed(

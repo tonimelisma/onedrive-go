@@ -48,7 +48,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | The executor configuration is built whole from `ExecutorInputs` or refused, naming the first missing required input (R-6.10.30). | `TestNewExecutorConfig_RejectsEachMissingRequiredField` |
 | A download replaces an existing local file only when its content hashes to the planned version, or to the synced state's local hash when the plan has no hash, so an unsynced edit that kept size and mtime survives (R-2.2.5). | `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded` |
 | A remote move whose item already sits at the destination succeeds without a Graph call, also while OneDrive's list still names the old place. | `TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving`, `TestRunOnce_ALostMoveAnswerIsNotAskedTwice` |
-| The eTag a remote move gave a file is recorded with the move when it covers nothing else: the move was conditional, or the item was already at its destination with a hash known equal. Otherwise an edit on OneDrive can be behind it, and the next look reads the item (R-2.17.3). | `TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves`, `TestRunOnce_ASecondRenameNeedsNoChangeListToFollowTheFirst` |
+| The eTag a remote move gave a file is recorded with the move when it covers nothing else: the move of a file is conditional, or the item was already at its destination with a hash known equal. Otherwise an edit on OneDrive can be behind it, and the next look reads the item (R-2.17.3). | `TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves`, `TestRunOnce_ASecondRenameNeedsNoChangeListToFollowTheFirst` |
 | Folder eTag churn from descendant changes neither supersedes a folder move nor conditions it, while a file's eTag mismatch still supersedes. | `TestExecutor_RemoteMove_FolderETagChurnFromChildrenDoesNotSupersede`, `TestExecutor_RemoteMove_FileETagMismatchStillSupersedes`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
 | A step records observed or proven local facts, keep a pending remote edit visible, and folder creates record local filesystem identity. | `TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile`, `TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity` |
 | Edit/edit and create/create conflicts keep both versions: the file here gets a conflict name, OneDrive's version comes down at the path, and the copy goes up. | `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`, `TestRunOnce_AConflictCopyAtThePassBoundIsUploaded` |
@@ -480,15 +480,15 @@ Folder eTags are the exception: OneDrive changes a folder's eTag whenever
 anything beneath it changes, so a folder's recorded eTag (often captured when
 it was created, before its children were uploaded) is not evidence the folder
 changed. Folders are checked on identity, drive, type and path. Remote delete and move also pass the live
-preflight eTag to Graph as an `If-Match` condition when one is available,
-except for a folder move, where a concurrent child change does not make the
+preflight eTag to Graph as an `If-Match` condition, except for a folder move, where a concurrent child change does not make the
 move unsafe; a folder delete keeps the condition, so a child appearing after
 the preflight still stops the delete. If Graph returns 412 after the
 explicit preflight, the executor treats that as a post-preflight stale
 precondition with remote-write capability and does not report ordinary retry
-work for that exact old action. A file OneDrive names no eTag for is not
-overwritten: the content is not sent, and the upload is tried again later
-(`TestExecutor_Upload_AFileReadWithoutAnETagIsNotOverwritten`). An overwrite
+work for that exact old action. An item OneDrive names no eTag for is not
+overwritten, deleted or, when it is a file, moved: nothing is sent, and the
+step is tried again later (`heldTo`,
+`TestExecutor_AnItemReadWithoutAnETagIsNotChangedOnOneDrive`). An overwrite
 upload is conditional on the
 preflight eTag the same way (R-5.6.2): its 412, a create's 409 resolved as
 stale and an invalidated upload session are stale preconditions with

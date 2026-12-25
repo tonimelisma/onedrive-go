@@ -68,6 +68,17 @@ func (e *Executor) readItem(ctx context.Context, driveID driveid.ID, work *StepW
 	return item, nil
 }
 
+// heldTo is the eTag a change of a live item on OneDrive is conditional on.
+// Without one the change would also hit what another device writes meanwhile:
+// it is refused, and tried again later.
+func heldTo(item *graph.Item, itemID, op string) (string, error) {
+	if item.ETag == "" {
+		return "", fmt.Errorf("%s: OneDrive's item %s has no eTag", op, itemID)
+	}
+
+	return item.ETag, nil
+}
+
 // stillIs is nil while the live item is what the step was decided from.
 func (w *StepWork) stillIs(item *graph.Item, op string) error {
 	if differs := w.differsThere(item); differs != "" {

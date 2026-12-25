@@ -320,9 +320,11 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) Outcom
 	// No If-Match for a folder move: its eTag also changes when a child
 	// changes, which does not make moving the folder unsafe, and a busy folder
 	// would otherwise keep failing the move. Files keep the conditional.
-	sourceETag := live.ETag
-	if folder {
-		sourceETag = ""
+	sourceETag := ""
+	if !folder {
+		if sourceETag, err = heldTo(live, work.ItemID, "remote move"); err != nil {
+			return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
+		}
 	}
 
 	// The live modification time rides along: a rename on OneDrive otherwise
@@ -358,11 +360,9 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) Outcom
 	e.confirmRemotePathVisible(ctx, work)
 
 	moved := Outcome{Facts: work.Step.Before.Facts}
-	if folder || sourceETag != "" {
-		// A conditional move ran on the very version the check above read, so
-		// the reply's eTag covers nothing else.
-		moved.Facts.ETag = cmp.Or(item.ETag, moved.Facts.ETag)
-	}
+	// A file's move ran on the very version the check above read, so the
+	// reply's eTag covers nothing else.
+	moved.Facts.ETag = cmp.Or(item.ETag, moved.Facts.ETag)
 
 	return moved
 }

@@ -25,15 +25,14 @@ import (
 
 // actionLogClients are Graph fakes that answer every call an action makes.
 func actionLogClients() (*syncfixture.ExecutorMockItemClient, *syncfixture.ExecutorMockDownloader, *syncfixture.ExecutorMockUploader) {
-	items := &syncfixture.ExecutorMockItemClient{
-		CreateFolderFn: func(_ context.Context, _ driveid.ID, _, name string) (*graph.Item, error) {
-			return &graph.Item{ID: "created-" + name, Name: name, IsFolder: true}, nil
-		},
-		MoveItemFn: func(_ context.Context, _ driveid.ID, itemID, _, _ string) (*graph.Item, error) {
-			return &graph.Item{ID: itemID, ETag: "moved"}, nil
-		},
-		DeleteItemFn: func(context.Context, driveid.ID, string) error { return nil },
+	items := readsWithETag()
+	items.CreateFolderFn = func(_ context.Context, _ driveid.ID, _, name string) (*graph.Item, error) {
+		return &graph.Item{ID: "created-" + name, Name: name, IsFolder: true}, nil
 	}
+	items.MoveItemFn = func(_ context.Context, _ driveid.ID, itemID, _, _ string) (*graph.Item, error) {
+		return &graph.Item{ID: itemID, ETag: "moved"}, nil
+	}
+	items.DeleteItemFn = func(context.Context, driveid.ID, string) error { return nil }
 	dl := &syncfixture.ExecutorMockDownloader{
 		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write([]byte("downloaded"))

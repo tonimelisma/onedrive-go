@@ -281,7 +281,6 @@ func TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves(t *testing.T
 		want         string
 	}{
 		{name: "held to the eTag planned", live: graph.Item{ETag: "e1"}, planned: syncdecide.Facts{ETag: "e1"}, want: "e2"},
-		{name: "no eTag to hold the move to", live: graph.Item{}, planned: syncdecide.Facts{ETag: "e1"}, want: "e1"},
 		{
 			name: "already moved", live: graph.Item{ETag: "e2", QuickXorHash: "h"},
 			planned: syncdecide.Facts{ETag: "e1", Hash: "h"}, alreadyMoved: true, want: "e2",
