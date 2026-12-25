@@ -456,12 +456,10 @@ func (c *Client) GetChildByName(ctx context.Context, driveID driveid.ID, parentI
 }
 
 // itemSitsIn reports whether item's parent is the folder parentID of driveID.
-// Item IDs carry a drive ID prefix, which OneDrive answers in either letter
-// case, so the parent ID is compared without case. For the drive root's
-// alias, which no answer carries, the parent path says so: the top of the
+// For the drive root's alias, which no answer carries, the parent path says so: the top of the
 // drive, of this drive when the answer names one.
 func itemSitsIn(item *Item, driveID driveid.ID, parentID string) bool {
-	if strings.EqualFold(item.ParentID, parentID) {
+	if item.ParentID == parentID {
 		return true
 	}
 

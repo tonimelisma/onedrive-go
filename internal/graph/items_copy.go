@@ -126,6 +126,7 @@ func (c *Client) PollCopyStatus(ctx context.Context, monitorURL string) (*CopySt
 	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
 		return nil, fmt.Errorf("graph: decoding copy status: %w", err)
 	}
+	status.ResourceID = itemID(status.ResourceID)
 
 	c.logger.Debug("copy status",
 		slog.String("status", status.Status),

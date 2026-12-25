@@ -14,9 +14,13 @@ Without normalization, this causes FOREIGN KEY constraint failures, assertion cr
 
 The same driveId is returned as uppercase in some contexts and lowercase in others (e.g., `0123456789abcd04` vs `0123456789ABCD04`). This occurs across delta responses, folder creation responses, and item ID prefixes. Affects primarily Personal accounts but can occur on any account type.
 
+Item IDs: [onedrive-api-docs#1902](https://github.com/OneDrive/onedrive-api-docs/issues/1902) reports that on Personal drives, since June 2025, `id`, `parentReference.driveId` and `item.id` come back in different letter case for one drive, `/delta` among the endpoints. This project has not recorded it: every Personal item ID in [live-incidents.md](live-incidents.md) and in this file has its drive ID in uppercase, whatever the answer (upload, copy, delta, shared discovery), and there is no pair of answers that spell one item in two ways. Which answers differ is therefore not known. The same records show OneDrive taking item IDs in that uppercase form in requests, beside the lowercase drive ID in the route. Whether it takes the lowercase form is not known.
+
 ### Normalization Requirement
 
 Every driveId from any API response must be lowercased and zero-padded to 16 characters before storage or comparison. This is enforced by the `driveid.ID` type at construction time.
+
+The drive ID at the front of an item ID is uppercased where an answer is read (`itemID` in `internal/graph/items.go`), so an ID goes back to OneDrive in the form it is known to take. It is not padded. An item ID whose drive ID lacks its leading zero is reported for a shared folder ([abraunegg/onedrive#3136](https://github.com/abraunegg/onedrive/issues/3136)), but not that the same item also comes with the zero, so a padded ID might name nothing. What follows the `!`, and the IDs of Business drives, stay as they are.
 
 ## Hash and Content Integrity
 
