@@ -260,9 +260,12 @@ func (r *reading) order() error {
 }
 
 // countsAsThere reports whether an entry shows that its side is there: all that is
-// at the root does but lost+found, the folder fsck keeps at the root of a
-// filesystem. A disk that holds nothing else is empty.
-func countsAsThere(n *node) bool { return n.up == nil && n.Name != "lost+found" }
+// at the root does but what stands under a name sync gave it, and lost+found, the
+// folder fsck keeps at the root of a filesystem. A disk that holds nothing else
+// is empty.
+func (r *reading) countsAsThere(n *node) bool {
+	return n.up == nil && n.Name != "lost+found" && (n.row == nil || n.row.Sides[r.side].Aside == "")
+}
 
 // match finds the item of every entry; an entry no item is known for becomes
 // one. Identity comes before place, so an item that moved is found before
@@ -406,7 +409,7 @@ func (r *reading) takeIn() {
 			r.takeInAbsence(x)
 		}
 	}
-	r.empty[r.side] = r.known.SettledIn[Root] == 0 && !slices.ContainsFunc(r.nodes, countsAsThere)
+	r.empty[r.side] = r.known.SettledIn[Root] == 0 && !slices.ContainsFunc(r.nodes, r.countsAsThere)
 }
 
 func (r *reading) takeInEntry(x *row, e *Entry, place Place) {

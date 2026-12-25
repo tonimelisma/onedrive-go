@@ -581,3 +581,25 @@ func TestRecognize_AMadeFileThatCannotBeRead(t *testing.T) {
 	require.Equal(t, begun, is.Sides[Here].Begun)
 	require.True(t, is.frozen)
 }
+
+// Validates: R-6.2.5
+//
+// A temporary name is sync's own. A disk that shows nothing else is empty.
+func TestDecide_ATemporaryNameAloneIsNoDisk(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "a b")
+	p.sync.confirm = false
+	p.step("onedrive: mv a t; mv b a; mv t b")
+	p.dieAfter(func(s *Step) bool { return s.Kind == SetAside })
+	disk := p.w.sides[Here]
+	for _, name := range []string{"a", "b"} {
+		if disk.find(name) != nil {
+			p.step("here: rm " + name)
+		}
+	}
+	require.Len(t, disk.things, 1)
+	require.NoError(t, p.sync.decide())
+	require.Len(t, p.sync.decision.Held, 1)
+	require.Equal(t, syncdomain.DeleteSafetyReasonSideVanished, p.sync.decision.Held[0].Reason)
+}

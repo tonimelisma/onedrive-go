@@ -280,8 +280,9 @@ restored without its contents, a wrong but complete answer of OneDrive
 
 - **A side shows nothing.** Every delete on the other side waits, however few.
   `lost+found`, which stays at the root of a disk, does not count as something,
-  nor does what is in it. OneDrive empty of files that were all changed here
-  has nothing to delete, so nothing waits.
+  nor does what is in it, nor what stands under a temporary name of sync's.
+  OneDrive empty of files that were all changed here has nothing to delete, so
+  nothing waits.
 - **Too many.** More than `max(50, 30%)` of the synced items, folders counted
   like files (`DeleteLimit`), would go on one side: all of them wait. The
   deletes sync ran on that side in the last 24 hours without a confirmation
