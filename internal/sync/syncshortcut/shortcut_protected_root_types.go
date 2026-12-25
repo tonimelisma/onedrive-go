@@ -5,24 +5,29 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// Protected roots are the parent-local alias paths a shortcut root reserves.
-// They are shortcut vocabulary: observation consumes them as a suppression
-// filter, but only the shortcut lifecycle creates or retires them.
-
-// ProtectedRoot marks a parent-engine protected subtree inside this
-// mount. The sync engine suppresses normal local content events for these roots
-// and, when it can identify the same directory at a sibling path, wakes the
-// parent engine shortcut-root lifecycle instead of uploading a duplicate folder.
+// ProtectedRoot is one shared folder as the parent drive's own sync must leave
+// it alone: its folder here, known by Identity wherever it is, and the paths
+// kept for it, LocalPath where that folder was last seen, also while it is not
+// known where it is now, and OnlinePath where its shortcut's place is here.
+// Either is empty when it keeps none.
 type ProtectedRoot struct {
-	Path           string
 	BindingID      string
+	Online         Place
 	RemoteDriveID  driveid.ID
 	RemoteItemID   string
 	RemoteIsFolder bool
-	Device         uint64
-	Inode          uint64
-	BirthTime      int64 // zero means unknown; see synctree.FileIdentity
-	HasIdentity    bool
+	Identity       *synctree.RootIdentity
+	LocalPath      string
+	OnlinePath     string
+	// StaysOnline and StaysHere are for the drive's own sync, which deletes no
+	// folder that holds one of the two: whether the shortcut is on OneDrive, at
+	// Online, and whether the folder at LocalPath is where it is to be.
+	StaysOnline, StaysHere bool
+}
+
+// ID is that of the shared folder's record.
+func (r *ProtectedRoot) ID() string {
+	return shortcutRootID(r.BindingID, r.RemoteDriveID, r.RemoteItemID)
 }
 
 // ProtectedRootEvent is a narrow parent-engine-internal notification from the
@@ -36,9 +41,3 @@ type ProtectedRootEvent struct {
 }
 
 type ProtectedRootEventSink func(ProtectedRootEvent)
-
-// FileIdentity is the identity the shortcut root recorded for the reserved
-// directory; meaningful only when HasIdentity.
-func (r ProtectedRoot) FileIdentity() synctree.FileIdentity {
-	return synctree.FileIdentity{Device: r.Device, Inode: r.Inode, BirthTime: r.BirthTime}
-}

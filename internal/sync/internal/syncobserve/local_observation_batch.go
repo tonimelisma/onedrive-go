@@ -4,6 +4,7 @@ import (
 	"io/fs"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // LocalObservation is one unit of local observation the watch runtime applies
@@ -23,10 +24,12 @@ type LocalObservation struct {
 	// Dirty asks the patch's apply to mark the runtime dirty.
 	Dirty bool
 
-	// Findings and crossedMounts are the snapshot's scan findings (the whole
-	// set, the empty one included) and the mount points it crossed.
+	// Findings, CrossedMounts and SharedFolders are the snapshot's scan findings
+	// (the whole set, the empty one included), the mount points it crossed and
+	// where it saw the shared folders' folders.
 	Findings      []syncdomain.SkippedItem
 	CrossedMounts []string
+	SharedFolders []syncshortcut.FolderSighting
 
 	// RecoveryReason is why local truth is suspect.
 	RecoveryReason string

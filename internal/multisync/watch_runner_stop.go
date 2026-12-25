@@ -147,7 +147,7 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 	for _, id := range stopOrderForWatchRunners(runners) {
 		wr := runners[id]
 		parentRestarting := false
-		if wr.mount.projectionKind() == MountProjectionChild {
+		if wr.mount.kind() == MountKindChild {
 			_, parentRestarting = restartingParents[wr.mount.childParentMountID()]
 		}
 		next, ok := runnable[id]
@@ -167,7 +167,7 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 			slog.String("reason", stopReason(ok, parentRestarting)),
 		)
 
-		if wr.mount.projectionKind() == MountProjectionStandalone {
+		if wr.mount.kind() == MountKindStandalone {
 			childWork.forget(id)
 		}
 		stopped++
@@ -198,7 +198,7 @@ func removeChildRunnablesForParents(
 		return
 	}
 	for id, mount := range runnable {
-		if mount.projectionKind() != MountProjectionChild {
+		if mount.kind() != MountKindChild {
 			continue
 		}
 		if _, ok := parentIDs[mount.childParentMountID()]; ok {
@@ -230,7 +230,7 @@ func parentWatchRunnersNeedingStop(
 ) map[mountID]struct{} {
 	parents := make(map[mountID]struct{})
 	for id, wr := range runners {
-		if wr.mount.projectionKind() != MountProjectionStandalone {
+		if wr.mount.kind() != MountKindStandalone {
 			continue
 		}
 		next, ok := runnable[id]
@@ -249,8 +249,8 @@ func stopOrderForWatchRunners(runners map[mountID]*watchRunner) []mountID {
 	sort.Slice(ids, func(i, j int) bool {
 		left := runners[ids[i]]
 		right := runners[ids[j]]
-		leftChild := left.mount.projectionKind() == MountProjectionChild
-		rightChild := right.mount.projectionKind() == MountProjectionChild
+		leftChild := left.mount.kind() == MountKindChild
+		rightChild := right.mount.kind() == MountKindChild
 		if leftChild != rightChild {
 			return leftChild
 		}
@@ -267,7 +267,7 @@ func (o *Orchestrator) stopChildWatchRunnersForParent(
 	stopped := 0
 	for _, id := range stopOrderForWatchRunners(runners) {
 		wr := runners[id]
-		if wr.mount.projectionKind() != MountProjectionChild {
+		if wr.mount.kind() != MountKindChild {
 			continue
 		}
 		if wr.mount.childParentMountID() != parentID {
@@ -295,7 +295,7 @@ func (o *Orchestrator) stopInactiveChildWatchRunnersForParent(
 	stopped := 0
 	for _, id := range stopOrderForWatchRunners(runners) {
 		wr := runners[id]
-		if wr.mount.projectionKind() != MountProjectionChild {
+		if wr.mount.kind() != MountKindChild {
 			continue
 		}
 		if wr.mount.childParentMountID() != parentID {

@@ -2,6 +2,7 @@ package syncobserve
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -34,8 +35,8 @@ type RemoteObservationBatch struct {
 	// (deltaWindowDeletesSyncedFolder) or an item at another one's path
 	// (commitObservedItems).
 	FullRefreshDueSoon bool
-	// OrphansUndecided marks a full refresh that kept an orphan it could not
-	// confirm: the next one is due on the undecided-refresh backoff
+	// OrphansUndecided marks a full refresh that kept an orphan, or a shortcut, it
+	// could not confirm: the next one is due on the undecided-refresh backoff
 	// (SyncStore.RecordFullRefreshOrphans).
 	OrphansUndecided    bool
 	Findings            syncdomain.ObservationFindingsBatch
@@ -61,6 +62,25 @@ type RemoteObservationBatch struct {
 	// it carries pollStartedAt and nothing to apply, neither items nor a
 	// token, so it commits nothing and replans nothing.
 	PollOnly bool
+	// toldAgain is whether the observer is to keep its position (AskAgain).
+	toldAgain bool
+}
+
+// errToldAgain is the answer to a batch that was applied and whose changes are to be
+// told again.
+var errToldAgain = errors.New("syncobserve: the change list is to be read from the same position again")
+
+// AskAgain is for a batch that is to be applied though something it tells of could not be
+// decided. The position it was read up to is not saved, so the next change list tells of
+// it again. That of a full refresh does not repeat what is missing, so the next full
+// refresh is due soon.
+func (batch *RemoteObservationBatch) AskAgain() {
+	if batch.MarkFullRemoteRefresh {
+		batch.OrphansUndecided = true
+
+		return
+	}
+	batch.CursorToken, batch.toldAgain = "", true
 }
 
 func (batch *RemoteObservationBatch) WaitApplied(ctx context.Context) error {
@@ -79,6 +99,9 @@ func (batch *RemoteObservationBatch) WaitApplied(ctx context.Context) error {
 func (batch *RemoteObservationBatch) FinishApplied(err error) {
 	if batch.ApplyAck == nil {
 		return
+	}
+	if err == nil && batch.toldAgain {
+		err = errToldAgain
 	}
 
 	select {

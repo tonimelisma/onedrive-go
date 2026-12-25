@@ -73,6 +73,9 @@ type Engine struct {
 	// runOwnerCheck is the current run's owner check, nil outside a run and
 	// in production. Written by beginRun on the run's goroutine.
 	runOwnerCheck func()
+	// syncMode is the current run's mode, or the last one's (beginRun); the
+	// orchestrator's acknowledgements read it on their own goroutine.
+	syncMode atomic.Int32
 
 	localRules            syncdomain.LocalObservationRules
 	shortcutNamespaceID   string
@@ -182,20 +185,21 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 		heldDeleteConfirms:     make(chan heldDeleteConfirmRequest),
 	}
 
-	bm, err := syncstore.OpenEngineSyncStore(ctx, cfg.DBPath, cfg.Logger, e.nowFunc, cfg.hooks.store)
-	if err != nil {
-		return nil, fmt.Errorf("sync: creating engine: %w", err)
-	}
-	defer closeEngineSyncStoreOnStartupFailure(ctx, cfg.Logger, bm, &storeOwnedByEngine)()
-	syncTree, syncRootBinding, err := openBoundSyncTree(ctx, bm, cfg)
+	bm, syncTree, syncRootBinding, err := openStoreAndTree(ctx, cfg, e.nowFunc)
 	if err != nil {
 		return nil, err
+	}
+	defer closeEngineSyncStoreOnStartupFailure(ctx, cfg.Logger, bm, &storeOwnedByEngine)()
+	if cfg.ShortcutNamespaceID != "" {
+		if err := bm.KeepSharedFolders(ctx); err != nil {
+			return nil, fmt.Errorf("sync: creating engine: %w", err)
+		}
 	}
 	rootIdentity := syncdomain.NewSyncRootIdentity(syncRootBinding, syncRootRefusalHint(cfg))
 	e.baseline = bm
 	e.syncTree = syncTree
 	e.syncRootIdentity = rootIdentity
-	e.protectedRoots = newProtectedRootSet(bm, cfg.ShortcutNamespaceID)
+	e.protectedRoots = newProtectedRootSet(bm, cfg.ShortcutNamespaceID, syncTree.Path(), cfg.OtherSharedFolders)
 
 	// The session store is built here and the TransferManager below, on the
 	// engine's run clock; the TM is immutable after creation (no post-hoc
@@ -352,6 +356,34 @@ func closeEngineSyncStoreOnStartupFailure(
 	}
 }
 
+// openStoreAndTree opens the engine's store and the sync folder it is of. A
+// shared folder's store that is of another folder than the one the parent now gives
+// it is rebuilt, which plans no delete.
+func openStoreAndTree(
+	ctx context.Context, cfg *engineInputs, now func() time.Time,
+) (*syncstore.SyncStore, *synctree.Root, syncdomain.ResolvedSyncRoot, error) {
+	for rebuilt := false; ; rebuilt = true {
+		store, err := syncstore.OpenEngineSyncStore(ctx, cfg.DBPath, cfg.Logger, now, cfg.hooks.store)
+		if err != nil {
+			return nil, nil, syncdomain.ResolvedSyncRoot{}, fmt.Errorf("sync: creating engine: %w", err)
+		}
+		tree, binding, err := openBoundSyncTree(ctx, store, cfg)
+		if err == nil {
+			return store, tree, binding, nil
+		}
+		owned := false
+		closeEngineSyncStoreOnStartupFailure(ctx, cfg.Logger, store, &owned)()
+		if rebuilt || !errors.Is(err, errStoreOfAnotherFolder) {
+			return nil, nil, syncdomain.ResolvedSyncRoot{}, err
+		}
+		cfg.Logger.Info("this shared folder has another folder here now; its sync state starts anew",
+			slog.String("path", cfg.SyncRoot), slog.String("db_path", cfg.DBPath))
+		if err := syncstore.RemoveStateDBFiles(cfg.DBPath); err != nil {
+			return nil, nil, syncdomain.ResolvedSyncRoot{}, fmt.Errorf("sync: rebuild a shared folder's sync state: %w", err)
+		}
+	}
+}
+
 // syncRootRefusalHint is the rebind hint for a primary root; a shortcut
 // child's identity is the parent's to change, so it gets none.
 func syncRootRefusalHint(cfg *engineInputs) string {
@@ -388,7 +420,7 @@ func openBoundSyncTree(
 		// whose engine probed that filesystem already, and moves the folder
 		// after its shortcut while the child still runs: another shared
 		// folder's folder can take the path in the middle of its work.
-		syncTree = syncTree.BoundTo(*cfg.ExpectedSyncRootIdentity)
+		syncTree = syncTree.BoundTo(cfg.ExpectedSyncRootIdentity.File())
 	}
 	cfg.Logger.Debug("sync folder identity checked",
 		slog.String("path", syncTree.Path()),

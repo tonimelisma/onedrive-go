@@ -1,83 +1,66 @@
 package syncshortcut
 
-func planShortcutRootCleanupBlocked(record *ShortcutRootRecord, err error) ShortcutRootRecord {
-	detail := ""
-	if err != nil {
-		detail = err.Error()
+import "github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+
+// Gone is a shared folder without a folder of its own here: its sync data
+// waits for its cleanup, and its name is free. That is one that never had a
+// folder, and one whose folder was seen to be gone.
+func (r *ShortcutRootRecord) Gone() *ShortcutRootRecord {
+	next := r.Nowhere().inState(ShortcutRootStateRemovedChildCleanupPending, "")
+	next.Agreed = Place{}
+
+	return next
+}
+
+// LeftHere is a removed shared folder whose folder is at a path the user's filters
+// exclude, which is never touched. Which folder it is stays known until it is gone,
+// so that no sync takes it for the user's own.
+func (r *ShortcutRootRecord) LeftHere() *ShortcutRootRecord {
+	return r.inState(ShortcutRootStateRemovedReleasePending, WaitsForLeftFolder)
+}
+
+// removedOnline is a shared folder whose shortcut is gone from OneDrive. Its
+// folder here syncs its last changes first. One that never had a folder, or whose folder
+// was never known to be one, has none to sync: whatever is at its place is somebody
+// else's, and its last sync would upload that and then delete it here.
+func (r *ShortcutRootRecord) removedOnline() *ShortcutRootRecord {
+	next := r.inState(ShortcutRootStateRemovedFinalDrain, "")
+	if r.LocalRootIdentity == nil || r.Doubt == FolderDiffers {
+		next = r.Gone()
 	}
-	return plannedShortcutRootTransition(record,
-		shortcutRootEventProjectionCleanupFailed,
-		ShortcutRootStateRemovedCleanupBlocked,
-		detail,
-	)
+	next.Unanswered = false
+
+	return next
 }
 
-// planShortcutRootGone is a shared folder that event leaves without a local
-// folder of its own: its sync data waits for its cleanup, and its path is free.
-func planShortcutRootGone(record *ShortcutRootRecord, event shortcutRootLifecycleEvent) ShortcutRootRecord {
-	next := plannedShortcutRootTransition(record, event, ShortcutRootStateRemovedChildCleanupPending, "")
-
-	return NormalizeShortcutRootRecord(&next)
-}
-
-// PlanExcludedRetiringShortcutRoot is the next record of a removed shortcut
-// that waits for its final drain while the parent's content filter excludes
-// its path. An excluded shortcut has no child run (the child work publication
-// leaves it out), so no drain would ever acknowledge it and the record would
-// wait for ever. Nothing of it is synced, so there is nothing to drain: its
-// sync data goes to the child cleanup, and its local folder is left exactly
-// as it is, since an excluded path is never touched (no release, which would
-// remove the folder). A record in any other state comes back as it is.
-func PlanExcludedRetiringShortcutRoot(record *ShortcutRootRecord) (ShortcutRootRecord, bool) {
-	normalized := NormalizeShortcutRootRecord(record)
-	if normalized.State != ShortcutRootStateRemovedFinalDrain {
-		return normalized, false
+// Draining is a removed shared folder whose folder is there for its last sync, which
+// both uploads and removes, so only a two-way sync has it.
+func (r *ShortcutRootRecord) Draining(mode syncdomain.SyncMode) *ShortcutRootRecord {
+	if mode != syncdomain.SyncBidirectional {
+		return r.inState(ShortcutRootStateRemovedFinalDrain, WaitsForTwoWaySync)
 	}
 
-	return planShortcutRootGone(&normalized, shortcutRootEventExcludedFinalDrainSkipped), true
+	return r.inState(ShortcutRootStateRemovedFinalDrain, "")
 }
 
-// ShortcutRootReleaseResult is what removing a released alias root found:
-// the root is gone (removed now or already absent), it still holds
+// ShortcutRootReleaseResult is what removing a released shared folder's folder found:
+// it is gone (removed now or already absent), it still holds
 // something, or the removal failed for a reason no final drain can fix.
 type ShortcutRootReleaseResult struct {
 	NotEmpty bool
 	Err      error
 }
 
-// PlanShortcutRootReleaseCleanup is the deterministic core for the parent
-// release-cleanup phase. The engine shell owns filesystem removal; this helper
-// only translates that outcome into the next durable shortcut-root record.
-func PlanShortcutRootReleaseCleanup(
-	record *ShortcutRootRecord,
-	result ShortcutRootReleaseResult,
-) shortcutRootReleaseCleanupPlan {
-	normalized := NormalizeShortcutRootRecord(record)
-	if !ShortcutRootStateAwaitsReleaseCleanup(normalized.State) {
-		return shortcutRootReleaseCleanupPlan{
-			Record: normalized,
-		}
-	}
-	if result.Err != nil {
-		next := planShortcutRootCleanupBlocked(&normalized, result.Err)
-		return shortcutRootReleaseCleanupPlan{
-			Record:  next,
-			Changed: !shortcutRootRecordsEqual(&normalized, &next),
-			Err:     result.Err,
-		}
-	}
-	if result.NotEmpty {
-		// The child, which owns the content, runs again and releases or
-		// reports what is there.
-		next := plannedShortcutRootTransition(&normalized,
-			shortcutRootEventProjectionNotEmpty, ShortcutRootStateRemovedFinalDrain, "")
-		return shortcutRootReleaseCleanupPlan{
-			Record:  next,
-			Changed: !shortcutRootRecordsEqual(&normalized, &next),
-		}
-	}
-	return shortcutRootReleaseCleanupPlan{
-		Record:  planShortcutRootGone(&normalized, shortcutRootEventProjectionCleanupSucceeded),
-		Changed: true,
+// Released is a removed shared folder after its folder here was to be removed.
+// Of a folder that is not empty the child, which owns the content, runs again
+// and releases or reports what is there.
+func (r *ShortcutRootRecord) Released(result ShortcutRootReleaseResult) *ShortcutRootRecord {
+	switch {
+	case result.Err != nil:
+		return r.inState(ShortcutRootStateRemovedReleasePending, WaitsForRemoveFolder)
+	case result.NotEmpty:
+		return r.inState(ShortcutRootStateRemovedFinalDrain, "")
+	default:
+		return r.Gone()
 	}
 }

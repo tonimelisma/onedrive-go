@@ -58,7 +58,7 @@ func mountReportForID(reports []*MountReport, mountID string) *MountReport {
 // classifyShortcutChildDrainReport decides a removed shared folder's final
 // drain. The drain's last step released the folder's local tree by the local
 // delete rule (RunOptions.ReleaseLocalTree), and a clean drain is acknowledged
-// to the parent, which then removes the emptied alias root, so the drain is
+// to the parent, which then removes the emptied folder, so the drain is
 // clean only when the sync engine says nothing holds the tree
 // (Report.LocalTreeHolds): the run left nothing, was not a dry run, holds no
 // delete of a local file, left no file an interrupted removal set aside and

@@ -81,6 +81,10 @@ type (
 		// action of that pass's plan, which the pass counts as failed or left.
 		// A dry run leaves it zero: it attempted nothing.
 		UnsyncedIssues int
+		// SharedFoldersHeldUp is how many of the drive's shared folders are kept from
+		// their place, or from syncing, by something the user did not ask for
+		// (ShortcutRootRecord.LeavesWork). `status` says what. Read with UnsyncedIssues.
+		SharedFoldersHeldUp int
 		// InterruptedRemovals is how many files the store reports sync set
 		// aside while removing them and never moved out
 		// (local_interrupted_removal): the user's content under an internal
@@ -137,28 +141,31 @@ type engineInputs struct {
 	AccountCanonicalID       driveid.CanonicalID
 	RemoteRootItemID         string
 	RemoteRootDeltaCapable   bool
-	ExpectedSyncRootIdentity *synctree.FileIdentity
-	Fetcher                  DeltaFetcher
-	SocketIOFetcher          SocketIOEndpointFetcher
-	Items                    ItemClient
-	Downloads                driveops.Downloader
-	Uploads                  driveops.Uploader
-	PathConvergence          driveops.PathConvergence
-	DriveVerifier            DriveVerifier
-	FolderDelta              FolderDeltaFetcher
-	RecursiveLister          RecursiveLister
-	PermChecker              PermissionChecker
-	Logger                   *slog.Logger
-	ContentFilter            syncdomain.ContentFilterConfig
-	LocalRules               syncdomain.LocalObservationRules
-	ShortcutNamespaceID      string
-	ShortcutChildWorkSink    syncshortcut.ShortcutChildWorkSink
-	EnableWebsocket          bool
-	TransferWorkers          int
-	CheckWorkers             int
-	MinFreeSpace             int64
-	PerfCollector            *perf.Collector
-	Listeners                Listeners
+	ExpectedSyncRootIdentity *synctree.RootIdentity
+	// OtherSharedFolders is the folders of the shared folders beside the one this
+	// engine syncs, which it leaves alone where it meets one.
+	OtherSharedFolders    []synctree.RootIdentity
+	Fetcher               DeltaFetcher
+	SocketIOFetcher       SocketIOEndpointFetcher
+	Items                 ItemClient
+	Downloads             driveops.Downloader
+	Uploads               driveops.Uploader
+	PathConvergence       driveops.PathConvergence
+	DriveVerifier         DriveVerifier
+	FolderDelta           FolderDeltaFetcher
+	RecursiveLister       RecursiveLister
+	PermChecker           PermissionChecker
+	Logger                *slog.Logger
+	ContentFilter         syncdomain.ContentFilterConfig
+	LocalRules            syncdomain.LocalObservationRules
+	ShortcutNamespaceID   string
+	ShortcutChildWorkSink syncshortcut.ShortcutChildWorkSink
+	EnableWebsocket       bool
+	TransferWorkers       int
+	CheckWorkers          int
+	MinFreeSpace          int64
+	PerfCollector         *perf.Collector
+	Listeners             Listeners
 
 	// hooks are the engine's test seams; the zero value is production.
 	hooks engineHooks

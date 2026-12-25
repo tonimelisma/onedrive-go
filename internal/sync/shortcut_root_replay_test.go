@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
@@ -20,36 +21,20 @@ import (
 func TestEngine_ARenameReportedAgainAfterACrashIsNotUndoneOnOneDrive(t *testing.T) {
 	t.Parallel()
 
-	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	own := bindTwoSharedFolders(t, eng, syncRoot)
 
 	renameSharedFoldersOnline(t, eng, [2]string{"a", "Zulu"})
 	renameSharedFoldersOnline(t, eng, [2]string{"a", "Zulu"})
 	assertEachSharedFolderIsItsOwn(t, eng, syncRoot, own, 0)
 
-	_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-	require.NoError(t, err)
+	placeSharedFolders(t, eng)
 
 	assert.FileExists(t, filepath.Join(syncRoot, "Zulu", "of-a"))
 	root := sharedFolderRecord(t, eng, "a")
-	assert.Equal(t, "Zulu", root.RelativeLocalPath, "the shortcut keeps the name it has on OneDrive")
+	assert.Equal(t, "Zulu", root.Online.Name, "the shortcut keeps the name it has on OneDrive")
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, root.State)
-	assert.Equal(t, []string{"Zulu"}, root.ProtectedPaths, "the old name is free once the folder has moved")
-}
-
-func sharedFolderRecord(t *testing.T, eng *testEngine, binding string) syncshortcut.ShortcutRootRecord {
-	t.Helper()
-
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	for i := range roots {
-		if roots[i].BindingItemID == binding {
-			return roots[i]
-		}
-	}
-	require.Failf(t, "no record", "shared folder %s", binding)
-
-	return syncshortcut.ShortcutRootRecord{}
+	assert.Equal(t, "Zulu", root.LocalPath, "the old name is free once the folder has moved")
 }
 
 // A shortcut moved into another folder on OneDrive takes its local folder
@@ -60,15 +45,24 @@ func sharedFolderRecord(t *testing.T, eng *testEngine, binding string) syncshort
 func TestEngine_AShortcutMovedToAnotherFolderOnlineTakesItsLocalFolderAlong(t *testing.T) {
 	t.Parallel()
 
-	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-team", "root", "Team")
+	eng, syncRoot := newSharedFolderEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
 	bindTwoSharedFolders(t, eng, syncRoot)
 
-	renameSharedFoldersOnline(t, eng, [2]string{"a", "Team/Alpha"})
-	_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+	moved := sharedFolderNamed("a", "Alpha")
+	moved.Online.ParentItemID = "item-team"
+	_, err := eng.baseline.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
+		NamespaceID: syncfixture.ShortcutNamespaceTestID,
+		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
+		Upserts:     []syncshortcut.ShortcutBindingUpsert{moved},
+	})
 	require.NoError(t, err)
+	placeSharedFolders(t, eng)
 
 	assert.FileExists(t, filepath.Join(syncRoot, "Team", "Alpha", "of-a"))
 	root := sharedFolderRecord(t, eng, "a")
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, root.State)
-	assert.Equal(t, "Team/Alpha", root.RelativeLocalPath)
+	assert.Equal(t, "Team/Alpha", root.LocalPath)
 }

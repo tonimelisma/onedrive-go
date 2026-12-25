@@ -32,7 +32,9 @@ build-provenance attestation. Go only; the repository's own tooling is `cmd/devt
   [sync-execution.md](docs/design/sync-execution.md)).
 - File identity is content, not timestamps: QuickXorHash is the truth, a timestamp is only a fast-path hint ([ADR 0004](docs/adr/0004-content-hash-file-identity.md),
   [drive-transfers.md](docs/design/drive-transfers.md)).
-- The state database is a cache of decisions, never the source of truth: a missing store, or one
+- The state database is a cache of decisions, never the source of truth. What nothing could
+  rebuild is not in it: where the user has put each shared folder is a file of its own beside it
+  (R-2.5.10, [ADR 0027](docs/adr/0027-where-a-shared-folder-is-has-its-own-record.md)). As to the rest: a missing store, or one
   an older version wrote, is rebuilt from the remote and the local tree without the user's help,
   and the rebuilt store plans no delete. A damaged store, or one this version cannot read, is
   never trusted or deleted automatically: that drive is skipped with the reset guidance, since a
@@ -334,8 +336,9 @@ the nightly lanes, stress membership, seeds and the live buckets are specified i
   exhaustive-tier failure can reach `main` and is caught by the nightly**, which can therefore be
   red through no change of yours: the start stage says what to do.
 - The coverage gate's number lives only in requirement R-6.10.4, which devtool reads.
-- Live tests run against one live OneDrive test account, only in CI; those that need a second
-  one (two drives, anything shared) skip and the log says so. Test account names are never
+- Live tests run only in CI, on two live OneDrive test accounts: a pull request uses one, and
+  the tests that need both (two drives, anything shared) skip there, say so in the log, and run
+  in the nightly. Test account names are never
   committed and never GitHub variables: CI reads the test drives and the allowlist from Azure
   Key Vault, masks them, writes `.testdata/` and exports the test-account variables;
   `TestE2E_TrackedFilesNameNoTestAccount` fails when a tracked file spells a configured account.

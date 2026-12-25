@@ -3,91 +3,86 @@ package syncshortcut
 import (
 	"io/fs"
 	"path"
-	"path/filepath"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-func NormalizedProtectedRootPath(value string) string {
-	normalized := filepath.ToSlash(value)
-	normalized = path.Clean("/" + normalized)
-	normalized = normalized[1:]
-	if normalized == "." {
-		return ""
+// Paths is the paths kept for the shared folder.
+func (r *ProtectedRoot) Paths() []string {
+	paths := make([]string, 0, 2)
+	if r.LocalPath != "" {
+		paths = append(paths, r.LocalPath)
+	}
+	if r.OnlinePath != "" && r.OnlinePath != r.LocalPath {
+		paths = append(paths, r.OnlinePath)
 	}
 
-	return normalized
+	return paths
 }
 
-func ProtectedRootPathReservation(observedPath string, protectedRoots []ProtectedRoot) (ProtectedRoot, bool) {
-	normalized := NormalizedProtectedRootPath(observedPath)
-	if normalized == "" {
-		return ProtectedRoot{}, false
+// ProtectedRootPaths is every path kept for one of the shared folders.
+func ProtectedRootPaths(protectedRoots []ProtectedRoot) []string {
+	var paths []string
+	for i := range protectedRoots {
+		paths = append(paths, protectedRoots[i].Paths()...)
 	}
 
-	for _, protectedRoot := range protectedRoots {
-		reservedPath := NormalizedProtectedRootPath(protectedRoot.Path)
-		if reservedPath == "" {
+	return paths
+}
+
+// ProtectedRootPathReservation is the shared folder that keeps the path at or
+// above observedPath, and that path.
+func ProtectedRootPathReservation(observedPath string, protectedRoots []ProtectedRoot) (root ProtectedRoot, reserved string, ok bool) {
+	for i := range protectedRoots {
+		for _, kept := range protectedRoots[i].Paths() {
+			if syncdomain.PathAtOrBelow(observedPath, kept) {
+				return protectedRoots[i], kept, true
+			}
+		}
+	}
+
+	return ProtectedRoot{}, "", false
+}
+
+// FoundRoot is a shared folder whose own folder here was met, or what may be
+// it: Root, with the Identity that folder has now. Proven is whether that is
+// certain: a folder number is used again after a delete, so where the filesystem
+// keeps no birth times it proves nothing except on the filesystem recorded, where
+// the folder was last seen and where this client itself moves it, to its
+// shortcut's place or under a temporary name.
+type FoundRoot struct {
+	Root     ProtectedRoot
+	Identity synctree.RootIdentity
+	Proven   bool
+}
+
+// ProtectedRootOfDirectory is the shared folder whose own folder here the entry
+// at absPath, observedPath in the sync folder, is, wherever that is.
+func ProtectedRootOfDirectory(
+	observedPath, absPath string, info fs.FileInfo, protectedRoots []ProtectedRoot,
+) (found FoundRoot, ok bool) {
+	if info == nil || !info.IsDir() || len(protectedRoots) == 0 {
+		return FoundRoot{}, false
+	}
+	file, known := synctree.IdentityFromFileInfo(info)
+	if !known {
+		return FoundRoot{}, false
+	}
+	for i := range protectedRoots {
+		root := &protectedRoots[i]
+		if root.Identity == nil || root.Identity.Inode != file.Inode {
 			continue
 		}
-		if syncdomain.PathAtOrBelow(normalized, reservedPath) {
-			protectedRoot.Path = reservedPath
-			return protectedRoot, true
-		}
-	}
-
-	return ProtectedRoot{}, false
-}
-
-// ProtectedRootIdentityReservation is the protected root whose own directory
-// info is, found at observedPath instead of at a path reserved for it: a
-// shared folder's local folder the user renamed.
-func ProtectedRootIdentityReservation(
-	observedPath string,
-	info fs.FileInfo,
-	protectedRoots []ProtectedRoot,
-) (ProtectedRoot, bool) {
-	normalized := NormalizedProtectedRootPath(observedPath)
-	for _, protectedRoot := range protectedRootsOfDirectory(normalized, info, protectedRoots) {
-		if protectedRoot.Path != normalized {
-			return protectedRoot, true
-		}
-	}
-
-	return ProtectedRoot{}, false
-}
-
-// IsProtectedRootDirectory reports whether info, found at observedPath, is a
-// protected root's own directory, at a path reserved for it or renamed.
-func IsProtectedRootDirectory(observedPath string, info fs.FileInfo, protectedRoots []ProtectedRoot) bool {
-	return len(protectedRootsOfDirectory(NormalizedProtectedRootPath(observedPath), info, protectedRoots)) > 0
-}
-
-// protectedRootsOfDirectory is the protected roots, their paths normalized,
-// whose own directory info is and whose reserved path is beside normalized.
-// In another folder the directory has left its shortcut and belongs to none.
-func protectedRootsOfDirectory(normalized string, info fs.FileInfo, protectedRoots []ProtectedRoot) []ProtectedRoot {
-	if normalized == "" || info == nil || !info.IsDir() {
-		return nil
-	}
-	identity, ok := synctree.IdentityFromFileInfo(info)
-	if !ok {
-		return nil
-	}
-
-	var found []ProtectedRoot
-	parent := path.Dir(normalized)
-	for _, protectedRoot := range protectedRoots {
-		if !protectedRoot.HasIdentity || !synctree.SameIdentity(protectedRoot.FileIdentity(), identity) {
+		identity := file.OnFileSystemOf(absPath)
+		if !synctree.MayBeFolder(*root.Identity, identity) {
 			continue
 		}
-		protectedRoot.Path = NormalizedProtectedRootPath(protectedRoot.Path)
-		if protectedRoot.Path == "" || path.Dir(protectedRoot.Path) != parent {
-			continue
-		}
-		found = append(found, protectedRoot)
+		proven := synctree.SameFolder(*root.Identity, identity) && (root.Identity.BirthTime != 0 && identity.BirthTime != 0 ||
+			observedPath == root.LocalPath || observedPath == root.OnlinePath || isTemporaryName(path.Base(observedPath)))
+
+		return FoundRoot{Root: *root, Identity: identity, Proven: proven}, true
 	}
 
-	return found
+	return FoundRoot{}, false
 }

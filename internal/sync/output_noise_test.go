@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -425,6 +426,6 @@ func TestWatchConditionSummary_WarnsOnlyForNewActionableKinds(t *testing.T) {
 func requireReconcileSkipped(t *testing.T, flow *engineFlow, skipped []syncdomain.SkippedItem) {
 	t.Helper()
 
-	_, err := flow.commitLocalScan(t.Context(), nil, skipped, nil)
+	_, err := flow.commitLocalScan(t.Context(), skipped, syncstore.LocalSnapshotCommit{})
 	require.NoError(t, err)
 }

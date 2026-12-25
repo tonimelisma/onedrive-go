@@ -84,7 +84,7 @@ func (o *Orchestrator) emitWatchLifecycle(
 
 	if event.describesDrives() {
 		for _, wr := range runners {
-			if wr.mount.projectionKind() == MountProjectionStandalone {
+			if wr.mount.kind() == MountKindStandalone {
 				event.SyncRoots = append(event.SyncRoots, wr.mount.syncRoot())
 			}
 		}

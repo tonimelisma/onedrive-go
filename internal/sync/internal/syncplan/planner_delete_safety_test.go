@@ -269,3 +269,60 @@ func TestDeleteSafetyHold_ConfirmedDeletesAreMarkedForTheLedger(t *testing.T) {
 	assert.True(t, plan.Actions[0].DeleteConfirmed, "the approved delete is confirmed")
 	assert.False(t, plan.Actions[1].DeleteConfirmed, "the other one counts toward the next hold")
 }
+
+// The shared folders' folders the user deleted are deletes toward OneDrive like any
+// other: they count with the plan's own, make the sync folder empty only when none is
+// left, and take the folder they are in with them.
+//
+// Validates: R-2.4.23, R-6.2.5
+func TestDeleteSafetyHold_ShortcutsAreJudgedWithTheOtherDeletes(t *testing.T) {
+	t.Parallel()
+
+	shortcut := func(at string) syncdomain.HeldDelete {
+		return syncdomain.HeldDelete{
+			Path: at, ItemID: "link-" + at, ItemType: syncdomain.ItemTypeFolder, Side: syncdomain.DeleteSafetySideRemote,
+		}
+	}
+	files := func(count int) []syncdomain.Action {
+		var actions []syncdomain.Action
+		for i := range count {
+			actions = append(actions, remoteDeleteAction(fmt.Sprintf("f%03d.txt", i), syncdomain.ItemTypeFile))
+		}
+
+		return actions
+	}
+	kept := []syncdomain.LocalStateRow{{Path: "keep.txt", ItemType: syncdomain.ItemTypeFile}}
+	for name, tc := range map[string]struct {
+		actions    []syncdomain.Action
+		rows       []syncdomain.LocalStateRow
+		shortcuts  []syncdomain.HeldDelete
+		folders    int
+		approved   []syncdomain.HeldDelete
+		runs, held int
+	}{
+		"one of two":                    {shortcuts: []syncdomain.HeldDelete{shortcut("Red")}, folders: 2},
+		"one of one beside a file":      {rows: kept, shortcuts: []syncdomain.HeldDelete{shortcut("Red")}, folders: 1},
+		"all, and nothing else is here": {shortcuts: []syncdomain.HeldDelete{shortcut("Red"), shortcut("Blue")}, folders: 2, held: 2},
+		"all, confirmed": {
+			shortcuts: []syncdomain.HeldDelete{shortcut("Red")}, folders: 1, approved: []syncdomain.HeldDelete{shortcut("Red")},
+		},
+		"the one that makes the deletes too many": {
+			actions: files(50), rows: kept, shortcuts: []syncdomain.HeldDelete{shortcut("Red")}, folders: 2, held: 51,
+		},
+		"without it they are not":                      {actions: files(50), rows: kept, folders: 2, runs: 50},
+		"few of all there is, with the shared folders": {actions: files(55), rows: kept, folders: 140, runs: 55},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plan := planOf(tc.actions...)
+			require.NoError(t, ApplyDeleteSafetyHold(plan, &DeleteSafetyInput{
+				Baseline: baselineWithItems(t, 60, 0), LocalRows: tc.rows,
+				Shortcuts: tc.shortcuts, SharedFolders: tc.folders, Approved: tc.approved,
+			}))
+
+			assert.Len(t, plan.Actions, tc.runs, "a shortcut is not the plan's to remove")
+			assert.Len(t, plan.HeldDeletes, tc.held)
+		})
+	}
+}

@@ -29,7 +29,7 @@ type observation struct {
 	// them: the Graph clients, and the sync tree with its folder identity.
 	remote *remoteSource
 	local  *localSource
-	// shortcuts owns the shortcut roots' rows, local projections and the
+	// shortcuts owns the shortcut roots' rows, their folders and the
 	// child-work snapshot.
 	shortcuts *shortcutRoots
 	// listing is the turn a watch's poll and its periodic full check take to

@@ -220,8 +220,8 @@ func releaseRootEntries(t *testing.T, syncRoot string) []string {
 // A clean final drain releases the tree by the rule of a folder deleted on
 // OneDrive: every synced file is deleted here, verified, every synced
 // folder once empty, every baseline row in the commit of its delete. The
-// alias root stays, empty, for the parent to remove; nothing is deleted on
-// OneDrive.
+// shared folder's folder stays, empty, for the parent to remove; nothing is
+// deleted on OneDrive.
 //
 //stress:repeat
 func TestRunOnce_FinalDrainReleasesASyncedTree(t *testing.T) {

@@ -21,15 +21,15 @@ import (
 
 // A purge deletes every file SQLite keeps for a store, not only the
 // database: a log or journal left behind is the drive's state still on disk
-// after a command that said it purged it.
+// after a command that said it purged it. So is the record of its shared folders.
 //
-// Validates: R-3.3.8
+// Validates: R-3.3.8, R-2.5.10
 func TestDeleteStateDB_RemovesTheWholeFamily(t *testing.T) {
 	setTestDriveHome(t)
 
 	statePath := config.DriveStatePath(driveid.MustCanonicalID("personal:user-example-com"))
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
-	for _, path := range config.StateDBFamily(statePath) {
+	for _, path := range append(config.StateDBFamily(statePath), config.SharedFoldersPath(statePath)) {
 		require.NoError(t, os.WriteFile(path, []byte("fake"), 0o600))
 	}
 
@@ -39,6 +39,7 @@ func TestDeleteStateDB_RemovesTheWholeFamily(t *testing.T) {
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 		assert.NoFileExists(t, statePath+suffix)
 	}
+	assert.NoFileExists(t, config.SharedFoldersPath(statePath), "where the shared folders were")
 }
 
 // Validates: R-3.3.8
