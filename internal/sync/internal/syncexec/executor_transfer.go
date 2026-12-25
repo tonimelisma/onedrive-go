@@ -41,6 +41,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 		return e.failed(work, targetPreconditionErr, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
+	var placed os.FileInfo
 	remote := &work.there().Facts
 	opts := driveops.DownloadOpts{
 		RemoteHash:      remote.Hash,
@@ -52,7 +53,12 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 		Target:   syncDownloadTarget{Root: e.syncTree},
 		Progress: e.transferBytes(work),
 		ReadyToPublish: func(partial string) error {
-			if err := e.notePublishing(ctx, work, partial); err != nil {
+			file, err := e.syncTree.Lstat(partial)
+			if err != nil {
+				return fmt.Errorf("reading the finished download: %w", normalizeSyncTreePathError(err))
+			}
+			placed = file
+			if err := e.notePublishing(ctx, work, file); err != nil {
 				return err
 			}
 
@@ -69,17 +75,13 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	return e.downloaded(work, target, result)
+	return e.downloaded(work, target, placed, result)
 }
 
-// notePublishing notes the identity of partial, the finished download, by which
-// the next look knows the file if this process dies once it has its name.
-func (e *Executor) notePublishing(ctx context.Context, work *StepWork, partial string) error {
-	info, err := e.syncTree.Lstat(partial)
-	if err != nil {
-		return fmt.Errorf("reading the identity of the download: %w", normalizeSyncTreePathError(err))
-	}
-	identity, known := synctree.IdentityFromFileInfo(info)
+// notePublishing notes the identity of file, the finished download, by which the
+// next look knows it if this process dies once it has its name.
+func (e *Executor) notePublishing(ctx context.Context, work *StepWork, file os.FileInfo) error {
+	identity, known := synctree.IdentityFromFileInfo(file)
 	if !known {
 		return nil
 	}
@@ -103,27 +105,26 @@ func (e *Executor) downloadTargetSpelling(work *StepWork) string {
 	return e.syncTree.SpellingOfParent(work.Path)
 }
 
-// downloaded is what a download left at target, the rooted spelling on disk of
-// work.Path.
-func (e *Executor) downloaded(work *StepWork, target string, result *driveops.DownloadResult) Outcome {
-	// The time the download set is RemoteModTime of the stored value, whose
-	// Unix nanoseconds are that value again.
-	facts := syncdecide.Facts{Hash: result.LocalHash, Size: result.Size, ModTime: work.there().Facts.ModTime}
+// downloaded is what a download put at target, the rooted spelling on disk of
+// work.Path: the file placed, as it was before it got that name. From then on
+// the user can save another content there, and what stands at the path is no
+// evidence of what was downloaded. Its time is the one the filesystem holds, not
+// the one asked for, since a filesystem with coarse timestamps (FAT, SMB, some
+// FUSE mounts) rounds it, and every later scan would see a local change.
+//
+// Taking the name changes the change time, so that one is read afterwards. A save
+// since then left another time or another file, so the next scan reads what it
+// left (R-2.2.4). Unknown, the change time has the next scan read the file too.
+func (e *Executor) downloaded(work *StepWork, target string, placed os.FileInfo, result *driveops.DownloadResult) Outcome {
+	facts := syncdecide.Facts{Hash: result.LocalHash, Size: result.Size, ModTime: placed.ModTime().UnixNano()}
+	facts.Identity, facts.HasIdentity = synctree.IdentityFromFileInfo(placed)
 
-	// What is recorded is what the filesystem holds after the download,
-	// not the mtime that was asked for: a filesystem with coarse timestamps
-	// (FAT, SMB, some FUSE mounts) stores a rounded time, and recording the
-	// intended one made every later scan see a local change. A stat
-	// that fails here (the file went away the moment it landed) is dropped on
-	// purpose and keeps the intended mtime: the download succeeded, and the
-	// next scan observes whatever the path holds.
-	if info, statErr := e.syncTree.Stat(target); statErr == nil {
-		facts.ModTime = info.ModTime().UnixNano()
+	if now, err := e.syncTree.Lstat(target); err == nil {
+		facts.ChangeTime = syncdomain.FileChangeTime(now)
 	} else {
-		e.logger.Debug("downloaded file could not be read back, recording the requested time",
-			slog.String("path", work.Path), slog.Any("error", statErr))
+		e.logger.Debug("change time of the download unavailable",
+			slog.String("path", work.Path), slog.Any("error", err))
 	}
-	e.seeHere(&facts, work, target)
 
 	return Outcome{Facts: facts, Size: result.Size, SizeKnown: true}
 }

@@ -323,8 +323,7 @@ func (e *Executor) statAsObserved(path string) (os.FileInfo, error) {
 // download writes (downloadTargetSpelling), to still hold what the plan saw.
 // It runs before the download and again as the last thing before the finished
 // file is renamed over the target, after the step's note is written; a save that
-// lands between that check and the rename
-// is the one the rename can still replace.
+// lands between that check and the rename is the one the rename can still replace.
 func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, work *StepWork, target string) error {
 	info, err := e.syncTree.Lstat(target)
 	if err != nil {

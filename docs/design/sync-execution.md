@@ -137,6 +137,11 @@ filesystems update it), so the executor reads it again at the destination when
 that entry still has the moved file's identity (`movedHere`,
 `TestRunOnce_AppliedMoveLeavesTheSyncedStateCurrent`). A move on OneDrive says
 nothing about content, so an edit waiting on either side still waits after it.
+A download records the size, time and identity its temporary file had before it
+took its name, and the change time of what stands there afterwards: the user can
+save the file from the moment it has its name, and a look at it then would record
+the save as the download
+(`TestRunOnce_ASaveOverADownloadJustPutInPlaceIsUploaded`).
 
 Executor live-precondition rejections carry
 their failure capability through `ActionCompletion`, so the worker boundary can

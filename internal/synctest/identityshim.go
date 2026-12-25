@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -27,8 +28,9 @@ type IdentityRule struct {
 }
 
 // IdentityShim reports the identities its rules give, through every stat
-// and directory listing of the sync tree. Paths without a rule report the
-// real filesystem's identity. Rules can change between passes.
+// and directory listing of the sync tree. The temporary file of a download has
+// the rule of the file it becomes. Paths without a rule report the real
+// filesystem's identity. Rules can change between passes.
 type IdentityShim struct {
 	mu    sync.Mutex // guards rules
 	rules map[string]IdentityRule
@@ -86,6 +88,15 @@ func (s *IdentityShim) rule(name string) (IdentityRule, bool) {
 	defer s.mu.Unlock()
 	clean := path.Clean(filepath.ToSlash(name))
 	rule, ok := s.rules[clean]
+	if dir, base := path.Split(clean); !ok && synctree.IsOwnedTransferArtifactName(base) {
+		// A download keeps its identity when its temporary file gets its name.
+		for target, targetRule := range s.rules {
+			name, inDir := strings.CutPrefix(target, dir)
+			if inDir && strings.HasPrefix(base, synctree.TransferArtifactPrefix+name+"~") {
+				rule, ok = targetRule, true
+			}
+		}
+	}
 	if !ok && s.withoutBirthTimes {
 		return IdentityRule{Path: clean}, true
 	}
