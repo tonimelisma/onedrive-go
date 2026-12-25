@@ -699,6 +699,42 @@ func answerWithEmptyListing(t *testing.T, w http.ResponseWriter, _ *http.Request
 	writeTestResponse(t, w, `{"value":[]}`)
 }
 
+// Validates: R-1.5, R-5.3.1
+//
+// The children route of a folder just made can answer that there is no such
+// folder for a while. A create in it, a folder's as a file's, is sent again.
+func TestCreate_InAFolderJustMadeIsSentAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, create := range map[string]func(c *Client) (*Item, error){
+		"a file":   func(c *Client) (*Item, error) { return c.CreateFile(t.Context(), driveid.New("d"), "fresh", "new") },
+		"a folder": func(c *Client) (*Item, error) { return c.CreateFolder(t.Context(), driveid.New("d"), "fresh", "new") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/drives/000000000000000d/items/fresh/children", r.URL.Path)
+				if calls.Add(1) < 3 {
+					w.WriteHeader(http.StatusNotFound)
+					writeTestResponse(t, w, `{"error":{"code":"itemNotFound","message":"not found"}}`)
+
+					return
+				}
+				w.WriteHeader(http.StatusCreated)
+				writeTestResponse(t, w, `{"id":"made","name":"new"}`)
+			}))
+			defer srv.Close()
+
+			item, err := create(newTestClient(t, srv.URL))
+			require.NoError(t, err)
+			assert.Equal(t, "made", item.ID)
+			assert.Equal(t, int32(3), calls.Load())
+		})
+	}
+}
+
 // Validates: R-5.6.15
 //
 // A create that ended without an answer naming its item may have made the

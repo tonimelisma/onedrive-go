@@ -56,7 +56,7 @@ rely on transport-level retry loops for action execution.
 | `RootChildrenPolicy()` | Exact `root/children` quirk retry | 3 | 250ms | 1s |
 | `DownloadMetadataPolicy()` | Exact item-by-ID download metadata quirk retry | 6 | 250ms | 4s |
 | `SimpleUploadMtimePatchPolicy()` | Exact post-simple-upload `UpdateFileSystemInfo` retry | 8 | 250ms | 16s |
-| `FreshParentPolicy()` | Transient 404 quirk retry of a write into a new folder: a new file's create (`CreateFile`) and a server-side copy's destination | 9 | 250ms | 8s |
+| `FreshParentPolicy()` | Transient 404 quirk retry of a write into a new folder: a new file's or folder's create (`CreateFile`, `CreateFolder`) and a server-side copy's destination | 9 | 250ms | 8s |
 | `PathVisibilityPolicy()` | Post-success path-read/delete convergence at the CLI/session boundary | 10 | 250ms | 32s |
 | `WatchLocalPolicy()` | Local observer error recovery | 0 (infinite) | 1s | 30s |
 | `ReconcilePolicy()` | Engine-owned durable retry timing for `retry_work` | 0 (infinite) | 1s | 1h |

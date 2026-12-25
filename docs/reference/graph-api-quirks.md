@@ -932,9 +932,10 @@ still returned `404 itemNotFound` on the root item's `/children` route until
 Graph caught up.
 
 Runtime policy:
-- new files are created by body (`CreateFile`, `POST /items/{parent}/children`),
+- new files and folders are created by body (`CreateFile`, `CreateFolder`,
+  `POST /items/{parent}/children`),
   and that create retries the exact fresh-parent `404 itemNotFound` case as
-  quirk `file-create-transient-404` with `retry.FreshParentPolicy()` (`9` total
+  quirk `child-create-transient-404` with `retry.FreshParentPolicy()` (`9` total
   attempts, `250ms` base, `8s` max, no jitter, about 32 s scheduled). It covers
   the window the old two-stage budget did (a shorter session budget, then a
   simple-upload replay of `7` attempts at up to `8s`) now that every create

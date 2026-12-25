@@ -265,7 +265,7 @@ All API quirks handled at the graph boundary — downstream code never sees them
 - Exact transient 403 retry on `GET /me/drives` when the Graph code chain contains `accessDenied`, using the named drive-discovery policy (5 total attempts, 1s base, 2x multiplier, ±25% jitter)
 - Exact transient 404 retry on `GET /drives/{driveID}/items/root/children` when the Graph code chain contains `itemNotFound`
 - Exact transient 404 retry on `GET /drives/{driveID}/items/{itemID}` when `Download()` or `DownloadRange()` are fetching pre-authenticated download metadata and the Graph code chain contains `itemNotFound`
-- Exact transient 404 retry on the file create `POST /drives/{driveID}/items/{parentID}/children` when a freshly created parent is already visible by path but the create still reports `itemNotFound`
+- Exact transient 404 retry on the create of a file or a folder `POST /drives/{driveID}/items/{parentID}/children` when a freshly created parent is already visible by path but the create still reports `itemNotFound`
 - Exact transient 404 retry on `POST /drives/{driveID}/items/{itemID}/copy` when Graph says it failed to verify the destination location even though the destination folder is already path-visible
 
 The graph boundary intentionally stops at those exact request/response quirks.
@@ -296,7 +296,7 @@ The client owns its safety guards and Graph-specific request metadata:
 - `DriveDiscoveryPolicy`: transient 403 retry policy for `/me/drives`
 - `RootChildrenPolicy`: transient 404 retry policy for `root/children`
 - `DownloadMetadataPolicy`: transient 404 retry policy for item-by-ID download metadata lookup
-- `FreshParentPolicy`: transient 404 retry policy for writes into a freshly created folder, the create of a new file (`CreateFile`) and the copy requests whose destination Graph's copy verifier does not accept yet
+- `FreshParentPolicy`: transient 404 retry policy for writes into a freshly created folder, the create of a new file or folder (`CreateFile`, `CreateFolder`) and the copy requests whose destination Graph's copy verifier does not accept yet
 - `deltaPreferHeader`: prebuilt alias-ID delta header plus `Include-Feature=AddToOneDrive`
 - `childrenPreferHeader`: prebuilt `Include-Feature=AddToOneDrive` header for child listing
 
@@ -727,14 +727,14 @@ optionally project the attached retry evidence through `ExtractQuirkEvidence`
 when they intentionally degrade or summarize verifier output.
 
 Each documented quirk has an exported name constant (`graph.Quirk*`, for
-example `QuirkFileCreateTransient404`). That name is the stable
+example `QuirkChildCreateTransient404`). That name is the stable
 identifier: it is `QuirkRetryError.Quirk`, and it is the `graph.QuirkLogKey`
 (`graph_quirk`) field on the one debug record logged when a budget runs out
 (per-attempt records use `quirk`). Code and tests that must recognize a quirk
 use `errors.As` in process or that log field across a process boundary
 (the live-test fixture classifier reads it from `--debug` stderr), never the
 error text. `QuirkRetryError.Error()` is plain words for the symptom ("OneDrive
-kept reporting the new file's folder as missing, even after 7
+kept reporting the new item's folder as missing, even after 7
 tries: ...") and deliberately does not contain the quirk name, so rewording it
 cannot break a classifier.
 

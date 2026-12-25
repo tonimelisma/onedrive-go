@@ -65,7 +65,7 @@ type createFileRequest struct {
 // CreateFile creates an empty file named name under parentID. It never
 // replaces: an existing item with that name, or with a name OneDrive treats
 // as the same, fails with ErrConflict. A transient 404 for a just-created
-// parent is retried (QuirkFileCreateTransient404). A failure that leaves open
+// parent is retried (QuirkChildCreateTransient404). A failure that leaves open
 // whether the file was created wraps ErrCreateOutcomeUnknown; one before the
 // create left the client never does.
 func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, name string) (*Item, error) {
@@ -85,13 +85,7 @@ func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, n
 		return nil, err
 	}
 
-	resp, err := doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
-		name:   QuirkFileCreateTransient404,
-		policy: c.policies.freshParent,
-		match:  isTransientItemNotFoundError,
-	}, func() (*http.Response, error) {
-		return c.do(retry.WithReplaySafe(ctx), http.MethodPost, path, bodyBytes)
-	})
+	resp, err := c.postChild(ctx, path, bodyBytes)
 	if err != nil {
 		if createOutcomeUnknown(err) {
 			return nil, fmt.Errorf("graph: creating file %q: %w: %w", name, ErrCreateOutcomeUnknown, err)
@@ -113,6 +107,19 @@ func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, n
 	}
 
 	return c.readCreatedFileByName(ctx, driveID, parentID, name)
+}
+
+// postChild sends the create of a file or a folder to its parent's children
+// route. That route can answer for a while that a folder just made is not
+// there, even when the folder can be read, so exactly that answer is retried.
+func (c *Client) postChild(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	return doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
+		name:   QuirkChildCreateTransient404,
+		policy: c.policies.freshParent,
+		match:  isTransientItemNotFoundError,
+	}, func() (*http.Response, error) {
+		return c.do(retry.WithReplaySafe(ctx), http.MethodPost, path, body)
+	})
 }
 
 // createOutcomeUnknown reports whether err, the failure of the request that

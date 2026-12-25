@@ -3585,7 +3585,7 @@ Current policy (historical note): new files are no longer created through
 `createUploadSession` or a simple upload. `graph.Client.CreateFile` creates
 each one by body (`POST /items/{parent}/children`), and it is that request
 whose fresh-parent `404 itemNotFound` is retried, as quirk
-`file-create-transient-404` (`graph.QuirkFileCreateTransient404`) with
+`child-create-transient-404` (`graph.QuirkChildCreateTransient404`) with
 `retry.FreshParentPolicy()`.
 Promoted docs: [graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes](graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes), [system.md](../design/system.md), [graph-client.md](../design/graph-client.md), [drive-transfers.md](../design/drive-transfers.md), [sync-execution.md](../design/sync-execution.md)
 

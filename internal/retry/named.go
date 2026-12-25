@@ -126,8 +126,8 @@ func SimpleUploadMtimePatchPolicy() Policy {
 }
 
 // FreshParentPolicy is the retry of a write into a folder OneDrive reports as
-// missing just after the folder was made: the create of a new file and the
-// start of a server-side copy. Every new file goes through such a create, so
+// missing just after the folder was made: the create of a new file or folder and
+// the start of a server-side copy. Every new item goes through such a create, so
 // the budget covers the longest a new folder has taken in the live tests
 // (about 32 s scheduled), while staying bounded for a folder that is really
 // gone. A permission denial is a 403 and is not retried.
