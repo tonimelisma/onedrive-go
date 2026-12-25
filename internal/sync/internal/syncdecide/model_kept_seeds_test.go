@@ -289,6 +289,17 @@ func TestModel_Seed730016364_ATemporaryNameOnADiskThatWasAwayIsStillKnown(t *tes
 	playSeed(t, "everything", 730016364)
 }
 
+// Validates: R-2.17.13
+//
+// On a disk that tells no identities a folder was moved here, and on OneDrive to
+// the same name, where a file in it got another spelling. The folders are one, so
+// the file did not move here, and OneDrive's spelling stands from the first look.
+func TestModel_Seed730013167_WhatIsInFoldersThatAreOneIsDecidedAsInOne(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "no identity", 730013167)
+}
+
 // Validates: R-2.17.2, R-6.4.9
 //
 // A file was deleted on OneDrive and here, and the user put their last file with

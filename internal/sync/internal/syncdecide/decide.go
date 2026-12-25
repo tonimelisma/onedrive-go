@@ -109,17 +109,27 @@ func (d *decider) merge(x *row) {
 
 		return
 	}
-	x.want = Agreement{Place: here.Place, Version: there.Version}
-	mine, theirs := x.moved(Here), x.moved(OneDrive)
-	if theirs == moved || mine == stayed || mine == respelled && theirs != stayed {
-		x.want.Place = there.Place
-	}
-	if theirs == moved && mine == moved && !samePlace(here.Place, there.Place) {
+	x.want = Agreement{Place: x.mergedPlace(), Version: there.Version}
+	if x.moved(OneDrive) == moved && x.moved(Here) == moved && !samePlace(here.Place, there.Place) {
 		d.note(x.Key, RuleMovedApart)
 	}
 	if x.isFile() {
 		d.mergeContent(x)
 	}
+}
+
+// mergedPlace is where the item belongs by what each side did to its place.
+func (i *Item) mergedPlace() Place {
+	here, there := &i.Sides[Here], &i.Sides[OneDrive]
+	if here.Presence != Has || there.Presence != Has {
+		return i.only().Place
+	}
+	mine, theirs := i.moved(Here), i.moved(OneDrive)
+	if theirs == moved || mine == stayed || mine == respelled && theirs != stayed {
+		return there.Place
+	}
+
+	return here.Place
 }
 
 // only is what the one side that has the item, or last knew it, holds. The

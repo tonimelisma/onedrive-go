@@ -205,7 +205,10 @@ out.
    `TestModel_Seed11000017_WhatIsStillToBeMadeGoesBackForGood`).
 6. **Two items at one name.** One on OneDrive and one known only here, both
    folders or equal files, are one item, unless this side has the first
-   elsewhere with something in it (R-2.17.13). Then what is in the synced folder
+   elsewhere with something in it (R-2.17.13). The places of what is in two
+   folders that are one are decided as in one folder, so the next look finds them
+   as decided (`TestModel_Seed730013167_WhatIsInFoldersThatAreOneIsDecidedAsInOne`).
+   When this side does have the first elsewhere, what is in the synced folder
    comes to the new one all the same when a shared folder is in that, since the
    shared folder cannot follow a new name, unless something left alone could not
    come along (`goesInto`). A folder with nothing in it gives

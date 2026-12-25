@@ -120,8 +120,9 @@ func (d *decider) naming(folder Key) []*row {
 }
 
 // join makes here the local side of there, and returns what was in it, which
-// now belongs in there. The folder there had here before becomes an item of its
-// own, which goes after what is still in it.
+// now belongs in there, by what each side did to its place in the one folder. The
+// folder there had here before becomes an item of its own, which goes after what
+// is still in it.
 func (d *decider) join(there, here *row) []*row {
 	if old := there.Sides[Here]; old.Presence == Has {
 		own := d.add(&Item{Type: there.Type, Sides: [sides]Held{Here: old, OneDrive: {Presence: Gone, Place: old.Place}}})
@@ -143,9 +144,13 @@ func (d *decider) join(there, here *row) []*row {
 	here.Sides = [sides]Held{}
 	var inside []*row
 	for _, x := range d.naming(here.Key) {
+		asMerged := x.want.Place == x.mergedPlace()
 		x.refolder(here.Key, there.Key)
 		if x.want.Place.Parent == here.Key {
 			x.want.Place.Parent = there.Key
+			if asMerged {
+				x.want.Place = x.mergedPlace()
+			}
 			if x.lives {
 				inside = append(inside, x)
 			}
