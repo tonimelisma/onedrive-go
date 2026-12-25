@@ -227,7 +227,7 @@ func TestRealClock_ATimerPanicWithNoRunBoundIsOnlyLogged(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	eng := &Engine{wallClock: syncdomain.NewRealClock(logger, &syncdomain.TimerPanics{})}
 	bound := eng.wallClock
-	_, end := eng.beginRun(t.Context())
+	_, end := eng.beginRun(t.Context(), syncdomain.SyncBidirectional)
 	require.NoError(t, end(nil))
 
 	require.NotPanics(t, func() { panicThroughTheBoundary(bound, "late timer exploded") }, "after its run returned")
@@ -239,7 +239,7 @@ func TestRealClock_ATimerPanicWithNoRunBoundIsOnlyLogged(t *testing.T) {
 	assert.Equal(t, "late timer exploded", logged[0].Attrs["panic"])
 	assert.Equal(t, "unbound timer exploded", logged[1].Attrs["panic"])
 
-	next, endNext := eng.beginRun(t.Context())
+	next, endNext := eng.beginRun(t.Context(), syncdomain.SyncBidirectional)
 	require.NoError(t, next.Err(), "a panic that fired between runs cancels no later run")
 	require.NoError(t, endNext(nil), "nor fails it")
 }

@@ -2,32 +2,20 @@ package syncshortcut
 
 import "slices"
 
-func PlanShortcutRootDrainReleasePending(
-	current []ShortcutRootRecord,
-	ack ShortcutChildDrainAck,
-) shortcutRootDrainAckPlan {
-	records := make([]ShortcutRootRecord, 0, len(current))
-	changed := false
+// PlanShortcutRootDrainReleasePending is current once the child acknowledged
+// that a removed shared folder's last changes have synced.
+func PlanShortcutRootDrainReleasePending(current []ShortcutRootRecord, ack ShortcutChildDrainAck) ([]ShortcutRootRecord, bool) {
 	for i := range current {
-		record := NormalizeShortcutRootRecord(&current[i])
-		if record.BindingItemID != ack.Ref.bindingItemID {
-			records = append(records, record)
-			continue
+		record := &current[i]
+		if ack.Ref.Matches(record) &&
+			(record.State == ShortcutRootStateRemovedFinalDrain || record.State == ShortcutRootStateRemovedReleasePending) {
+			current[i] = *record.inState(ShortcutRootStateRemovedReleasePending, "")
+
+			return current, true
 		}
-		if !shortcutRootStateAwaitsFinalDrainAck(record.State) {
-			records = append(records, record)
-			continue
-		}
-		next := plannedShortcutRootTransition(&record,
-			shortcutRootEventChildFinalDrainClean,
-			ShortcutRootStateRemovedReleasePending,
-			"",
-		)
-		records = append(records, next)
-		changed = changed || !shortcutRootRecordsEqual(&record, &next)
 	}
-	slices.SortFunc(records, compareShortcutRoots)
-	return shortcutRootDrainAckPlan{Records: records, Changed: changed}
+
+	return current, false
 }
 
 // PlanShortcutRootReplacement puts after in the place of the record before. It
@@ -38,7 +26,7 @@ func PlanShortcutRootReplacement(
 	before *ShortcutRootRecord,
 	after *ShortcutRootRecord,
 ) ([]ShortcutRootRecord, bool) {
-	i := slices.IndexFunc(current, func(record ShortcutRootRecord) bool { return shortcutRootRecordsEqual(&record, before) })
+	i := slices.IndexFunc(current, func(record ShortcutRootRecord) bool { return ShortcutRootRecordsEqual(&record, before) })
 	if i < 0 {
 		return current, false
 	}
@@ -49,20 +37,17 @@ func PlanShortcutRootReplacement(
 	return next, true
 }
 
+// PlanShortcutRootArtifactCleanupAck is current without the shared folder whose
+// sync data the acknowledgement says is gone.
 func PlanShortcutRootArtifactCleanupAck(
-	current []ShortcutRootRecord,
-	ack ShortcutChildArtifactCleanupAck,
-) shortcutRootArtifactCleanupAckPlan {
-	records := make([]ShortcutRootRecord, 0, len(current))
-	changed := false
-	for i := range current {
-		record := NormalizeShortcutRootRecord(&current[i])
-		if record.BindingItemID == ack.Ref.bindingItemID &&
-			record.State == ShortcutRootStateRemovedChildCleanupPending {
-			changed = true
-			continue
-		}
-		records = append(records, record)
+	current []ShortcutRootRecord, ack ShortcutChildArtifactCleanupAck,
+) ([]ShortcutRootRecord, bool) {
+	i := slices.IndexFunc(current, func(record ShortcutRootRecord) bool {
+		return ack.Ref.Matches(&record) && record.State == ShortcutRootStateRemovedChildCleanupPending
+	})
+	if i < 0 {
+		return current, false
 	}
-	return shortcutRootArtifactCleanupAckPlan{Records: records, Changed: changed}
+
+	return slices.Delete(slices.Clone(current), i, i+1), true
 }

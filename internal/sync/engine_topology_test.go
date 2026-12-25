@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -18,10 +19,10 @@ import (
 )
 
 // Validates: R-2.4.3, R-2.4.8
-func TestApplyShortcutObservationBatch_ForwardsEmptyCompleteBatch(t *testing.T) {
+func TestShortcutTopology_ForwardsEmptyCompleteBatch(t *testing.T) {
 	t.Parallel()
 
-	eng, _ := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+	eng, _ := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	var got []syncshortcut.ShortcutChildWorkSnapshot
 	eng.shortcutChildWorkSink = func(_ context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
 		got = append(got, publication)
@@ -29,12 +30,9 @@ func TestApplyShortcutObservationBatch_ForwardsEmptyCompleteBatch(t *testing.T) 
 	}
 	refreshTestFlowInputs(eng)
 
-	err := testEngineFlow(t, eng).applyShortcutObservationBatch(t.Context(), &syncobserve.RemoteObservationBatch{
-		ShortcutTopology: syncshortcut.ShortcutTopologyBatch{
-			Kind: syncshortcut.ShortcutTopologyObservationComplete,
-		},
+	takeShortcutTopology(t, eng, &syncshortcut.ShortcutTopologyBatch{
+		Kind: syncshortcut.ShortcutTopologyObservationComplete,
 	})
-	require.NoError(t, err)
 
 	require.NotEmpty(t, got)
 	assert.Equal(t, syncfixture.ShortcutNamespaceTestID, got[len(got)-1].NamespaceID)
@@ -42,10 +40,10 @@ func TestApplyShortcutObservationBatch_ForwardsEmptyCompleteBatch(t *testing.T) 
 }
 
 // Validates: R-2.4.3, R-2.4.8
-func TestApplyShortcutObservationBatch_PersistsParentStateBeforeHandler(t *testing.T) {
+func TestShortcutTopology_PersistsParentStateBeforeHandler(t *testing.T) {
 	t.Parallel()
 
-	eng, _ := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+	eng, _ := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	eng.shortcutChildWorkSink = func(ctx context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
 		roots, err := eng.baseline.ListShortcutRoots(ctx)
 		require.NoError(t, err)
@@ -53,28 +51,19 @@ func TestApplyShortcutObservationBatch_PersistsParentStateBeforeHandler(t *testi
 		assert.Equal(t, "binding-1", roots[0].BindingItemID)
 		assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
 		require.Len(t, publication.RunCommands, 1)
-		assert.Equal(t, "personal:owner-example-com|binding:binding-1", publication.RunCommands[0].ChildMountID)
+		assert.Equal(t, config.ChildMountID("personal:owner-example-com", roots[0].ID()), publication.RunCommands[0].ChildMountID)
 		return nil
 	}
 	refreshTestFlowInputs(eng)
 
-	err := testEngineFlow(t, eng).applyShortcutObservationBatch(t.Context(), &syncobserve.RemoteObservationBatch{
-		ShortcutTopology: syncshortcut.ShortcutTopologyBatch{
-			Kind: syncshortcut.ShortcutTopologyObservationIncremental,
-			Upserts: []syncshortcut.ShortcutBindingUpsert{{
-				BindingItemID:     "binding-1",
-				RelativeLocalPath: "Shared/Docs",
-				LocalAlias:        "Docs",
-				RemoteDriveID:     "drive-1",
-				RemoteItemID:      "target-1",
-			}},
-		},
+	takeShortcutTopology(t, eng, &syncshortcut.ShortcutTopologyBatch{
+		Kind:    syncshortcut.ShortcutTopologyObservationIncremental,
+		Upserts: []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("binding-1", "Docs")},
 	})
-	require.NoError(t, err)
 }
 
 // Validates: R-2.4.3, R-2.4.8
-func TestApplyShortcutObservationBatch_SkipsEmptyIncrementalBatch(t *testing.T) {
+func TestShortcutTopology_SkipsEmptyIncrementalBatch(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -83,12 +72,9 @@ func TestApplyShortcutObservationBatch_SkipsEmptyIncrementalBatch(t *testing.T) 
 		return nil
 	}
 
-	err := testEngineFlow(t, eng).applyShortcutObservationBatch(t.Context(), &syncobserve.RemoteObservationBatch{
-		ShortcutTopology: syncshortcut.ShortcutTopologyBatch{
-			Kind: syncshortcut.ShortcutTopologyObservationIncremental,
-		},
+	takeShortcutTopology(t, eng, &syncshortcut.ShortcutTopologyBatch{
+		Kind: syncshortcut.ShortcutTopologyObservationIncremental,
 	})
-	require.NoError(t, err)
 }
 
 // Validates: R-2.4.3, R-2.4.8
@@ -103,7 +89,7 @@ func TestRunOncePublishesEmptyCompleteChildChildWorkSnapshotBeforeCommittingCurs
 			}, "cursor-empty-complete"), nil
 		},
 	}
-	eng, _ := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
+	eng, _ := newSharedFolderEngine(t, mock)
 	var got []syncshortcut.ShortcutChildWorkSnapshot
 	eng.shortcutChildWorkSink = func(_ context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
 		got = append(got, publication)
@@ -132,7 +118,7 @@ func TestRunOnceChildChildWorkSnapshotPublishFailureDoesNotCommitCursor(t *testi
 			}, "cursor-empty-complete"), nil
 		},
 	}
-	eng, _ := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
+	eng, _ := newSharedFolderEngine(t, mock)
 	applyErr := errors.New("persist topology")
 	eng.shortcutChildWorkSink = func(_ context.Context, _ syncshortcut.ShortcutChildWorkSnapshot) error {
 		return applyErr
@@ -142,4 +128,17 @@ func TestRunOnceChildChildWorkSnapshotPublishFailureDoesNotCommitCursor(t *testi
 	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.ErrorIs(t, err, applyErr)
 	assert.Empty(t, syncstoretest.ReadObservationCursorForTest(t, eng.baseline, t.Context(), eng.driveID.String()))
+}
+
+// takeShortcutTopology is what a sync does with the shortcuts of one change
+// list: it records them, puts the shared folders where they belong and hands
+// their work over.
+func takeShortcutTopology(t *testing.T, eng *testEngine, topology *syncshortcut.ShortcutTopologyBatch) {
+	t.Helper()
+
+	flow := testEngineFlow(t, eng)
+	changed, err := flow.recordShortcutTopology(t.Context(), &syncobserve.RemoteObservationBatch{ShortcutTopology: *topology})
+	require.NoError(t, err)
+	_, err = flow.placeSharedFolders(t.Context(), placementScan{}, changed)
+	require.NoError(t, err)
 }

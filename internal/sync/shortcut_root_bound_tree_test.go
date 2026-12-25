@@ -24,7 +24,7 @@ func TestEngine_ASharedFoldersEngineNeverTouchesAnotherFolderAtItsPath(t *testin
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
 		tree, err := synctree.Open(inputs.SyncRoot)
 		require.NoError(t, err)
-		identity, err := tree.IdentityNoFollow(".")
+		identity, err := tree.FolderIdentity(".")
 		require.NoError(t, err)
 		inputs.ExpectedSyncRootIdentity = &identity
 	})

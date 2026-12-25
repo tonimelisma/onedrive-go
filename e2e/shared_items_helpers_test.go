@@ -445,7 +445,7 @@ func readShortcutChildRecords(
 
 	parentID := driveid.MustCanonicalID(fixture.ParentDrive)
 	statePath := e2eDriveStatePath(env, parentID)
-	roots, err := syncstore.ReadShortcutRootStatusSnapshot(t.Context(), statePath, parentID.String(), "", nil)
+	roots, err := syncstore.ReadShortcutRootStatusSnapshot(statePath, parentID.String(), "")
 	if err != nil {
 		return nil, fmt.Errorf("read shortcut child mounts of %s: %w", parentID.String(), err)
 	}
@@ -456,13 +456,12 @@ func readShortcutChildRecords(
 		if state == "" {
 			state = syncshortcut.ShortcutRootStateActive
 		}
-		stateReason := root.Metadata.StateReason
 		records = append(records, shortcutChildE2ERecord{
 			MountID:           root.MountID,
 			NamespaceID:       parentID.String(),
 			RelativeLocalPath: root.SortPath,
 			State:             state,
-			StateReason:       stateReason,
+			StateReason:       root.Metadata.DisplayState,
 		})
 	}
 	return records, nil

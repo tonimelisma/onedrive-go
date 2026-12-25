@@ -108,9 +108,9 @@ func standaloneMountStartupFailure(
 	}
 	if rd != nil {
 		result.Identity = multisync.MountIdentity{
-			MountID:        rd.CanonicalID.String(),
-			ProjectionKind: multisync.MountProjectionStandalone,
-			CanonicalID:    rd.CanonicalID,
+			MountID:     rd.CanonicalID.String(),
+			Kind:        multisync.MountKindStandalone,
+			CanonicalID: rd.CanonicalID,
 		}
 		result.DisplayName = rd.DisplayName
 	}

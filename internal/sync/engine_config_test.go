@@ -146,18 +146,9 @@ func TestNewMountEngine_LoadsPersistedShortcutProtectedRoots(t *testing.T) {
 
 	store, err := syncstore.OpenEngineSyncStore(t.Context(), mountCfg.DBPath, logger, nil, syncstore.Hooks{})
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedFinalDrain,
-		ProtectedPaths:    []string{"Shared/Docs", "Shared/Old Docs"},
-		LocalRootIdentity: &synctree.FileIdentity{Device: 7, Inode: 9},
-	}}))
+	record := sharedFolderAt("binding-1", "Docs", &synctree.RootIdentity{Device: 7, Inode: 9})
+	record.State = syncshortcut.ShortcutRootStateRemovedFinalDrain
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{record}))
 	require.NoError(t, store.Close(t.Context()))
 
 	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil)
@@ -166,11 +157,12 @@ func TestNewMountEngine_LoadsPersistedShortcutProtectedRoots(t *testing.T) {
 		assert.NoError(t, eng.Close(t.Context()))
 	})
 
-	require.Len(t, eng.protectedRoots.current(), 2)
-	assert.Equal(t, "Shared/Docs", eng.protectedRoots.current()[0].Path)
-	assert.Equal(t, "binding-1", eng.protectedRoots.current()[0].BindingID)
-	assert.True(t, eng.protectedRoots.current()[0].HasIdentity)
-	assert.Equal(t, "Shared/Old Docs", eng.protectedRoots.current()[1].Path)
+	roots := eng.protectedRoots.current()
+	require.Len(t, roots, 1)
+	assert.Equal(t, "binding-1", roots[0].BindingID)
+	assert.Equal(t, "Docs", roots[0].LocalPath)
+	assert.Equal(t, record.LocalRootIdentity, roots[0].Identity)
+	assert.Empty(t, roots[0].OnlinePath, "a removed shortcut has no place on OneDrive")
 }
 
 // Validates: R-2.4.8
@@ -186,16 +178,9 @@ func TestNewMountEngine_DoesNotProtectCleanupPendingShortcutRoot(t *testing.T) {
 
 	store, err := syncstore.OpenEngineSyncStore(t.Context(), mountCfg.DBPath, logger, nil, syncstore.Hooks{})
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedChildCleanupPending,
-	}}))
+	record := sharedFolderAt("binding-1", "Docs", nil)
+	record.State = syncshortcut.ShortcutRootStateRemovedChildCleanupPending
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{record}))
 	require.NoError(t, store.Close(t.Context()))
 
 	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil)
@@ -391,17 +376,9 @@ func TestRefreshProtectedRootsFromStore_ConcurrentReadersAreRaceFree(t *testing.
 
 	store, err := syncstore.OpenEngineSyncStore(t.Context(), mountCfg.DBPath, logger, nil, syncstore.Hooks{})
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedFinalDrain,
-		ProtectedPaths:    []string{"Shared/Docs"},
-	}}))
+	record := sharedFolderAt("binding-1", "Docs", &synctree.RootIdentity{Device: 7, Inode: 9})
+	record.State = syncshortcut.ShortcutRootStateRemovedFinalDrain
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{record}))
 	require.NoError(t, store.Close(t.Context()))
 
 	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil)
@@ -428,7 +405,7 @@ func TestRefreshProtectedRootsFromStore_ConcurrentReadersAreRaceFree(t *testing.
 		<-start
 		for range rounds {
 			roots := eng.protectedRoots.current()
-			if len(roots) != 1 || roots[0].Path != "Shared/Docs" {
+			if len(roots) != 1 || roots[0].LocalPath != record.LocalPath {
 				refreshErrs <- fmt.Errorf("reader saw protected roots %+v", roots)
 			}
 		}

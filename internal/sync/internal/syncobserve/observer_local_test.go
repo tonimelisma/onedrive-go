@@ -1617,65 +1617,17 @@ func TestShouldObserve_ProtectedRootsSkipPath(t *testing.T) {
 			name:           "skip protected root path",
 			fileName:       "Docs",
 			path:           "Shared/Docs",
-			protectedRoots: []syncshortcut.ProtectedRoot{{Path: "Shared/Docs"}},
+			protectedRoots: []syncshortcut.ProtectedRoot{{OnlinePath: "Shared/Docs"}},
 			wantNil:        false,
 		},
 		{
 			name:           "skip protected root subtree",
 			fileName:       "file.txt",
 			path:           "Shared/Docs/file.txt",
-			protectedRoots: []syncshortcut.ProtectedRoot{{Path: "Shared/Docs"}},
+			protectedRoots: []syncshortcut.ProtectedRoot{{LocalPath: "Shared/Docs"}},
 			wantNil:        false,
 		},
 	})
-}
-
-// Validates: R-2.8.1, R-2.11.1
-func TestFullScan_ProtectedRootIdentityMatchSuppressesRenamedRoot(t *testing.T) {
-	t.Parallel()
-
-	syncRoot := t.TempDir()
-	original := filepath.Join(syncRoot, "Shared", "Docs")
-	renamed := filepath.Join(syncRoot, "Shared", "Renamed")
-	syncfixture.WriteTestFile(t, syncRoot, "Shared/Docs/report.txt", "the shared folder's own file")
-	info, err := os.Lstat(original)
-	require.NoError(t, err)
-	identity, ok := synctree.IdentityFromFileInfo(info)
-	require.True(t, ok)
-	require.NoError(t, os.Rename(original, renamed))
-
-	events := make(chan syncshortcut.ProtectedRootEvent, 1)
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.BaselineWith(&syncdomain.BaselineEntry{
-			Path:     "Shared",
-			DriveID:  driveid.New("drive"),
-			ItemID:   "shared-id",
-			ItemType: syncdomain.ItemTypeFolder,
-		}),
-		Logger:        synctest.TestLogger(t),
-		ContentFilter: syncdomain.ContentFilterConfig{},
-		ProtectedRoots: []syncshortcut.ProtectedRoot{{
-			Path:        "Shared/Docs",
-			BindingID:   "binding",
-			Device:      identity.Device,
-			Inode:       identity.Inode,
-			HasIdentity: true,
-		}},
-		ProtectedRootEvents: func(event syncshortcut.ProtectedRootEvent) {
-			events <- event
-		},
-	})
-
-	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
-
-	require.NoError(t, err)
-	assert.Empty(t, result.Changed)
-	assert.Nil(t, findRow(result.Rows, "Shared/Renamed/report.txt"),
-		"the shared folder's content is not the drive's own")
-	require.Len(t, events, 1)
-	event := <-events
-	assert.Equal(t, "Shared/Renamed", event.Path)
-	assert.Equal(t, "binding", event.BindingID)
 }
 
 // ---------------------------------------------------------------------------

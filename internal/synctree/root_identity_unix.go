@@ -3,11 +3,13 @@
 package synctree
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
@@ -74,10 +76,7 @@ func SameRoot(a RootIdentity, b RootIdentity) bool {
 	if a.Token != "" {
 		return a.Token == b.Token
 	}
-	if a.Inode != b.Inode {
-		return false
-	}
-	if a.BirthTime != 0 && b.BirthTime != 0 && a.BirthTime != b.BirthTime {
+	if !MayBeFolder(a, b) {
 		return false
 	}
 	if a.FileSystemID != 0 && b.FileSystemID != 0 {
@@ -93,11 +92,78 @@ func SameRoot(a RootIdentity, b RootIdentity) bool {
 	return a.Device == b.Device
 }
 
-// RootIdentityFromFileIdentity widens a (device, inode, birth time) identity,
-// such as the parent-issued identity of a shortcut child root, into a root
-// fingerprint that compares by device number.
-func RootIdentityFromFileIdentity(identity FileIdentity) RootIdentity {
-	return RootIdentity{Device: identity.Device, Inode: identity.Inode, BirthTime: identity.BirthTime}
+// MayBeFolder reports whether found may be the recorded folder of the sync
+// tree: the folder number is the same, and no creation time says otherwise. Its
+// disk can have another device number since, and xfs makes the filesystem's ID
+// from that number, so neither rules a folder out. A folder wrongly ruled out
+// reads as deleted here, and is then deleted on OneDrive.
+func MayBeFolder(recorded, found RootIdentity) bool {
+	return recorded.Inode == found.Inode &&
+		(recorded.BirthTime == 0 || found.BirthTime == 0 || recorded.BirthTime == found.BirthTime)
+}
+
+// SameFolder reports whether found is the recorded folder of the sync tree: as
+// SameRoot has it, or by its number and creation time, which a renumbered disk
+// keeps. A btrfs subvolume shares both with its snapshots.
+func SameFolder(recorded, found RootIdentity) bool {
+	return SameRoot(recorded, found) || MayBeFolder(recorded, found) &&
+		recorded.BirthTime != 0 && found.BirthTime != 0 && recorded.Inode != btrfsSubvolumeRootInode
+}
+
+// Knowing is i, with what could not be read this time as recorded of the same
+// folder. The filesystem's ID and the creation time are read by path after the
+// folder itself, and a folder moved in between has neither.
+func (i RootIdentity) Knowing(recorded RootIdentity) RootIdentity {
+	i.FileSystemID = cmp.Or(i.FileSystemID, recorded.FileSystemID)
+	i.BirthTime = cmp.Or(i.BirthTime, recorded.BirthTime)
+
+	return i
+}
+
+// File is the folder's identity among the entries scanned now, whose device
+// numbers are of the same boot.
+func (i RootIdentity) File() FileIdentity {
+	return FileIdentity{Device: i.Device, Inode: i.Inode, BirthTime: i.BirthTime}
+}
+
+// FolderIdentity is the fingerprint of the entry at rel, without a token: how a
+// folder in the sync folder is known again after its disk got another device
+// number, as the sync folder itself is.
+func (r *Root) FolderIdentity(rel string) (RootIdentity, error) {
+	identity, err := r.IdentityNoFollow(rel)
+	if err != nil {
+		return RootIdentity{}, err
+	}
+
+	return identity.OnFileSystemOf(filepath.Join(r.dir, rel)), nil
+}
+
+// FolderAt is the fingerprint of the folder at the stored path, however the disk
+// spells it. A symbolic link at or above it is no folder there.
+func (r *Root) FolderAt(stored string) (RootIdentity, bool) {
+	onDisk := r.Spelling(filepath.FromSlash(stored))
+	if r.ValidateNoSymlinkAncestors(onDisk) != nil {
+		return RootIdentity{}, false
+	}
+	state, err := r.PathStateNoFollow(onDisk)
+	if err != nil || !state.Exists || !state.IsDir {
+		return RootIdentity{}, false
+	}
+	identity, err := r.FolderIdentity(onDisk)
+
+	return identity, err == nil
+}
+
+// OnFileSystemOf is the fingerprint of the entry with this identity at absPath.
+// A filesystem that cannot be asked is left zero, and the device decides.
+func (i FileIdentity) OnFileSystemOf(absPath string) RootIdentity {
+	identity := RootIdentity{Device: i.Device, Inode: i.Inode, BirthTime: i.BirthTime}
+	var fsStat unix.Statfs_t
+	if err := unix.Statfs(absPath, &fsStat); err == nil {
+		identity.FileSystemID = fileSystemIDFromStatfs(&fsStat)
+	}
+
+	return identity
 }
 
 // ErrNoStableRootIdentity reports a filesystem that exposes no inode identity

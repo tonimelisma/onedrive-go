@@ -1,6 +1,7 @@
 package syncobserve
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -631,84 +632,51 @@ func (c *itemConverter) emitShortcutTopologyFact(
 		return
 	}
 
-	fact := c.shortcutTopologyFact(item, inflight, itemDriveID, existing)
-	remoteDriveID := item.RemoteDriveID
-	if remoteDriveID == "" {
-		remoteDriveID = fact.RemoteDriveID
-	}
-	remoteItemID := item.RemoteItemID
-	if remoteItemID == "" {
-		remoteItemID = fact.RemoteItemID
-	}
-	remoteIsFolder := item.RemoteIsFolder || item.IsFolder || fact.RemoteIsFolder
-	if remoteDriveID != "" && remoteItemID != "" && remoteIsFolder && fact.RelativeLocalPath != "" {
-		c.ShortcutTopology.AppendUpsert(syncshortcut.ShortcutBindingUpsert{
-			BindingItemID:     item.ID,
-			RelativeLocalPath: fact.RelativeLocalPath,
-			LocalAlias:        fact.LocalAlias,
-			RemoteDriveID:     remoteDriveID,
-			RemoteItemID:      remoteItemID,
-			RemoteIsFolder:    remoteIsFolder,
-		})
-		c.logShortcutFact("present", item.ID, fact.RelativeLocalPath)
+	fact := c.shortcutFact(item, inflight, itemDriveID, existing)
+	if fact.RemoteDriveID != "" && fact.RemoteItemID != "" && fact.RemoteIsFolder && fact.Online.Name != "" {
+		c.ShortcutTopology.AppendUpsert(fact)
+		c.logShortcutFact("present", item.ID, fact.Online.Name)
 		return
 	}
-
-	if fact.HasEvidence {
-		c.ShortcutTopology.AppendUnavailable(syncshortcut.ShortcutBindingUnavailable{
-			BindingItemID:     item.ID,
-			RelativeLocalPath: fact.RelativeLocalPath,
-			LocalAlias:        fact.LocalAlias,
-			RemoteDriveID:     remoteDriveID,
-			RemoteItemID:      remoteItemID,
-			RemoteIsFolder:    remoteIsFolder,
-			Reason:            "shortcut_binding_unavailable",
-		})
-		c.logShortcutFact("incomplete", item.ID, fact.RelativeLocalPath)
-	}
+	c.ShortcutTopology.AppendUnavailable(syncshortcut.ShortcutBindingUnavailable{
+		ShortcutBindingUpsert: fact,
+		Reason:                "shortcut_binding_unavailable",
+	})
+	c.logShortcutFact("incomplete", item.ID, fact.Online.Name)
 }
 
-func (c *itemConverter) logShortcutFact(state, itemID, relPath string) {
+func (c *itemConverter) logShortcutFact(state, itemID, name string) {
 	c.Logger.Debug("observed a shared-folder shortcut",
-		slog.String("state", state), slog.String("item_id", itemID), slog.String("path", relPath))
+		slog.String("state", state), slog.String("item_id", itemID), slog.String("name", name))
 }
 
-type shortcutTopologyItemFact struct {
-	RelativeLocalPath string
-	LocalAlias        string
-	RemoteDriveID     string
-	RemoteItemID      string
-	RemoteIsFolder    bool
-	HasEvidence       bool
-}
-
-func (c *itemConverter) shortcutTopologyFact(
+// shortcutFact is the shortcut item says it is. What a sparse change leaves
+// out is as the known shortcut has it.
+func (c *itemConverter) shortcutFact(
 	item *graph.Item,
 	inflight map[string]inflightParent,
 	itemDriveID driveid.ID,
 	existing *syncdomain.BaselineEntry,
-) shortcutTopologyItemFact {
+) syncshortcut.ShortcutBindingUpsert {
 	binding, known := c.ProtectedRootBindings[item.ID]
-	name := effectiveItemName(item, existing)
-	relPath := c.materializePathWithBaselineFallback(item, inflight, itemDriveID, existing, name)
-	if relPath == "" && known {
-		relPath = binding.Path
+	online := syncshortcut.Place{ParentItemID: item.ParentID, Name: effectiveItemName(item, existing)}
+	if online.Name == "" {
+		online.Name = binding.Online.Name
 	}
-	if name == "" && relPath != "" {
-		name = syncshortcut.ProtectedRootPrimaryName(relPath)
+	if item.ParentID == "" && known {
+		online.ParentItemID = binding.Online.ParentItemID
+	} else if relPath := c.materializePathWithBaselineFallback(
+		item, inflight, itemDriveID, existing, online.Name,
+	); relPath != "" && path.Dir(relPath) == "." {
+		online.ParentItemID = ""
 	}
 
-	return shortcutTopologyItemFact{
-		RelativeLocalPath: relPath,
-		LocalAlias:        name,
-		RemoteDriveID:     binding.RemoteDriveID.String(),
-		RemoteItemID:      binding.RemoteItemID,
-		RemoteIsFolder:    binding.RemoteIsFolder,
-		HasEvidence: known ||
-			item.RemoteDriveID != "" ||
-			item.RemoteItemID != "" ||
-			item.RemoteIsFolder ||
-			item.IsFolder,
+	return syncshortcut.ShortcutBindingUpsert{
+		BindingItemID:  item.ID,
+		Online:         online,
+		RemoteDriveID:  cmp.Or(item.RemoteDriveID, binding.RemoteDriveID.String()),
+		RemoteItemID:   cmp.Or(item.RemoteItemID, binding.RemoteItemID),
+		RemoteIsFolder: item.RemoteIsFolder || item.IsFolder || binding.RemoteIsFolder,
 	}
 }
 

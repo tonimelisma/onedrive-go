@@ -13,34 +13,15 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
-
-func activeShortcutRootForTest(binding, name string, identity *synctree.FileIdentity) syncshortcut.ShortcutRootRecord {
-	return syncshortcut.ShortcutRootRecord{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     binding,
-		RelativeLocalPath: name,
-		LocalAlias:        name,
-		RemoteDriveID:     driveid.New("drive-" + binding),
-		RemoteItemID:      "target-" + binding,
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{name},
-		LocalRootIdentity: identity,
-	}
-}
 
 // commitNewShortcutForTest records a shortcut as an observation of the
 // watch's loop does.
 func commitNewShortcutForTest(ctx context.Context, eng *testEngine, binding, name string) error {
-	_, err := eng.baseline.ApplyShortcutTopology(ctx, syncshortcut.ShortcutTopologyBatch{
+	_, err := eng.baseline.ApplyShortcutTopology(ctx, &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
-		Upserts: []syncshortcut.ShortcutBindingUpsert{{
-			BindingItemID: binding, RelativeLocalPath: name, LocalAlias: name,
-			RemoteDriveID: "drive-" + binding, RemoteItemID: "target-" + binding, RemoteIsFolder: true,
-		}},
+		Upserts:     []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed(binding, name)},
 	})
 
 	return err
@@ -61,19 +42,15 @@ func TestEngine_AShortcutRecordedDuringAReconciliationIsKept(t *testing.T) {
 			return commitNewShortcutForTest(ctx, eng, "new", "New")
 		},
 	}
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
+	eng, syncRoot := newSharedFolderEngine(t, mock)
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Gone"), 0o700))
-	identity, err := eng.syncTree.IdentityNoFollow("Gone")
+	identity, err := eng.syncTree.FolderIdentity("Gone")
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
-		activeShortcutRootForTest("gone", "Gone", &identity),
-	}))
+	recordSharedFolders(t, eng, sharedFolderAt("gone", "Gone", &identity))
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "Gone")))
 
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+	assert.True(t, placeSharedFolders(t, eng))
 
-	require.NoError(t, err)
-	assert.True(t, changed)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 2)
@@ -87,28 +64,22 @@ func TestEngine_AShortcutRecordedDuringAReconciliationIsKept(t *testing.T) {
 // was; the next pass asks again, is told the shortcut is gone, and cleans up.
 //
 // Validates: R-2.4.8
-func TestEngine_AnAliasDeleteThatWasNotRecordedIsFinishedNextTime(t *testing.T) {
+func TestEngine_AShortcutDeleteThatWasNotRecordedIsFinishedNextTime(t *testing.T) {
 	t.Parallel()
 
 	mock := &syncfixture.EngineMockClient{
 		DeleteItemFn: func(context.Context, driveid.ID, string) error { return graph.ErrNotFound },
 	}
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
+	eng, syncRoot := newSharedFolderEngine(t, mock)
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Gone"), 0o700))
-	identity, err := eng.syncTree.IdentityNoFollow("Gone")
+	identity, err := eng.syncTree.FolderIdentity("Gone")
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
-		activeShortcutRootForTest("gone", "Gone", &identity),
-	}))
+	recordSharedFolders(t, eng, sharedFolderAt("gone", "Gone", &identity))
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "Gone")))
 
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+	assert.True(t, placeSharedFolders(t, eng))
 
-	require.NoError(t, err)
-	assert.True(t, changed)
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	assertSharedFolderAwaitsCleanup(t, eng, roots)
+	assertSharedFolderAwaitsCleanup(t, eng)
 }
 
 // Two goroutines publish the child work. The one that read it first may hand
@@ -118,7 +89,7 @@ func TestEngine_AnAliasDeleteThatWasNotRecordedIsFinishedNextTime(t *testing.T) 
 func TestEngine_TheLastPublishedChildWorkIsTheStoredOne(t *testing.T) {
 	t.Parallel()
 
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	var runs [][]string
 	receive := func(snapshot syncshortcut.ShortcutChildWorkSnapshot) {
 		var names []string
@@ -132,7 +103,7 @@ func TestEngine_TheLastPublishedChildWorkIsTheStoredOne(t *testing.T) {
 		if !raced {
 			raced = true
 			require.NoError(t, commitNewShortcutForTest(ctx, eng, "new", "New"))
-			_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(ctx)
+			_, err := eng.shortcutRoots().place(ctx, placementScan{})
 			require.NoError(t, err)
 			_, err = eng.shortcutRoots().publishChildWork(ctx)
 			require.NoError(t, err)
@@ -142,11 +113,9 @@ func TestEngine_TheLastPublishedChildWorkIsTheStoredOne(t *testing.T) {
 		return nil
 	}
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Old"), 0o700))
-	identity, err := eng.syncTree.IdentityNoFollow("Old")
+	identity, err := eng.syncTree.FolderIdentity("Old")
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
-		activeShortcutRootForTest("old", "Old", &identity),
-	}))
+	recordSharedFolders(t, eng, sharedFolderAt("old", "Old", &identity))
 
 	_, err = eng.shortcutRoots().publishChildWork(t.Context())
 	require.NoError(t, err)

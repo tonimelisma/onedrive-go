@@ -175,6 +175,17 @@ func (s *SyncStore) CommitMutation(ctx context.Context, outcome *syncdomain.Base
 		return fmt.Errorf("syncstore: committing outcome transaction: %w", err)
 	}
 	s.applyBaselineCachePatch(patch)
+	if outcome.Action == syncdomain.ActionLocalMove {
+		s.moveSharedFolders(ctx, outcome.OldPath, outcome.Path)
+	}
+	s.logOutcome(outcome, dropped)
+
+	return nil
+}
+
+// logOutcome says what a commit of outcome changed; dropped is what applyOutcomeTx
+// returned.
+func (s *SyncStore) logOutcome(outcome *syncdomain.BaselineMutation, dropped []droppedBaselineRow) {
 	for i := range dropped {
 		s.logger.Debug("baseline row dropped: another item's row has its path once the folder moves",
 			slog.String("path", dropped[i].path), slog.String("item_id", dropped[i].itemID),
@@ -189,8 +200,6 @@ func (s *SyncStore) CommitMutation(ctx context.Context, outcome *syncdomain.Base
 		attrs = append(attrs, slog.String("old_path", outcome.OldPath))
 	}
 	s.logger.Debug("outcome committed to the baseline", attrs...)
-
-	return nil
 }
 
 // applyOutcomeTx writes everything outcome changes, in tx: its baseline and
@@ -578,11 +587,10 @@ func commitMove(
 	// and the planner emits no move for descendants that only follow it. The
 	// descendants' baseline rows must follow in the same transaction; left at
 	// the old paths, every child looked like a fresh move whose source had
-	// vanished and was superseded on every replan.
+	// vanished and was superseded on every replan. OneDrive's rows go before the
+	// baseline's, since they settle whose the paths are that the baseline rows
+	// move to.
 	if o.Action == syncdomain.ActionRemoteMove {
-		// The local-origin move just moved the remote subtree; remote
-		// observation would report the same paths later. These rows go first:
-		// they settle whose the paths the baseline rows move to are.
 		if repathErr := repathSubtreeTx(ctx, tx, "remote_state", o.OldPath, o.Path); repathErr != nil {
 			return nil, repathErr
 		}
@@ -735,7 +743,7 @@ func prefixBounds(prefix string) (lo, hi string) {
 // repathSubtreeTx rewrites every path strictly below oldPath to sit below
 // newPath. Prefix matching uses SQLite's own length() on the bound prefix so
 // multi-byte names cut at the same character boundary they are matched on.
-// table is always a fixed internal table name, never input.
+// table is always a fixed internal name, never input.
 func repathSubtreeTx(ctx context.Context, tx sqlTxRunner, table, oldPath, newPath string) error {
 	oldPrefix := oldPath + "/"
 	newPrefix := newPath + "/"

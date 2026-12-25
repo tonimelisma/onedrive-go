@@ -21,8 +21,9 @@ type LeftWork struct {
 	WillRetry int
 	// StillOpen is the files a condition `status` lists keeps unsynced until
 	// the user clears it: the observation issues that do
-	// (Report.UnsyncedIssues) and the last pass's failures such a condition
-	// refused (Report.LastPassAwaitingUser).
+	// (Report.UnsyncedIssues), the last pass's failures such a condition
+	// refused (Report.LastPassAwaitingUser) and the shared folders held up
+	// (Report.SharedFoldersHeldUp), each as one.
 	StillOpen int
 	// NotUploaded is the changes the release of a removed shared folder kept
 	// because the folder can no longer be read to upload them
@@ -63,7 +64,7 @@ func (r *Report) LeftWork() LeftWork {
 	return LeftWork{
 		Failed:      max(0, r.LastPassFailed-r.LastPassKeptForRetry-r.LastPassAwaitingUser),
 		WillRetry:   r.LastPassKeptForRetry + r.LeftForNextSync,
-		StillOpen:   r.UnsyncedIssues + r.LastPassAwaitingUser,
+		StillOpen:   r.UnsyncedIssues + r.LastPassAwaitingUser + r.SharedFoldersHeldUp,
 		NotUploaded: r.KeptNotUploaded.Count,
 	}
 }

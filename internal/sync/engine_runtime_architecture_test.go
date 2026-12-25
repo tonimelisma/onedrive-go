@@ -156,7 +156,7 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 		Size:     10,
 	}}}, ""))
 
-	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncDownloadOnly)
+	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncDownloadOnly, nil)
 	require.NoError(t, err)
 	require.NotNil(t, runtime)
 	require.Len(t, runtime.Plan.Actions, 1)

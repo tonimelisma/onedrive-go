@@ -516,7 +516,7 @@ func TestWatchRuntime_InitWatchInfraUsesUnbufferedDispatch(t *testing.T) {
 // Validates: R-2.4.8
 //
 //stress:repeat
-func TestWatchRuntime_HandleProtectedRootEventOwnsLocalAliasRename(t *testing.T) {
+func TestWatchRuntime_AShortcutFollowsItsFolderRenamedHere(t *testing.T) {
 	t.Parallel()
 
 	var moved struct {
@@ -531,7 +531,7 @@ func TestWatchRuntime_HandleProtectedRootEventOwnsLocalAliasRename(t *testing.T)
 			return &graph.Item{ID: itemID, Name: newName}, nil
 		},
 	}
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
+	eng, syncRoot := newSharedFolderEngine(t, mock)
 	// The watch runtime takes the sink when it is built.
 	var published syncshortcut.ShortcutChildWorkSnapshot
 	eng.shortcutChildWorkSink = func(_ context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
@@ -540,36 +540,101 @@ func TestWatchRuntime_HandleProtectedRootEventOwnsLocalAliasRename(t *testing.T)
 	}
 	setupWatchEngine(t, eng)
 
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	renamedRoot := filepath.Join(syncRoot, "Shared", "Renamed")
-	require.NoError(t, os.MkdirAll(aliasRoot, 0o700))
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Docs"))
-	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Shared/Docs"},
-		LocalRootIdentity: &identity,
-	}}))
-	require.NoError(t, os.Rename(aliasRoot, renamedRoot))
+	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateActive)
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "Docs"), filepath.Join(syncRoot, "Renamed")))
 	rt := testWatchRuntime(t, eng)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	done, err := rt.handleWatchProtectedRootEventSignal(t.Context(), &syncshortcut.ProtectedRootEvent{}, true)
+	rt.handleWatchProtectedRootEventSignal(&syncshortcut.ProtectedRootEvent{}, true)
 
+	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a change of a shared folder's folder asks for a new plan")
+	baseline, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)
-	assert.False(t, done)
+	planned, err := rt.runSteadyStateReplan(t.Context(), &watchPipeline{bl: baseline, mode: syncdomain.SyncBidirectional})
+	require.NoError(t, err)
+	assert.True(t, planned)
 	assert.Equal(t, "binding-1", moved.itemID)
 	assert.Equal(t, "Renamed", moved.name)
 	require.Len(t, published.RunCommands, 1)
-	assert.Equal(t, filepath.Join(syncRoot, "Shared", "Renamed"), published.RunCommands[0].Engine.LocalRoot)
+	assert.Equal(t, filepath.Join(syncRoot, "Renamed"), published.RunCommands[0].Engine.LocalRoot)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 1)
-	assert.Equal(t, []string{"Shared/Renamed", "Shared/Docs"}, roots[0].ProtectedPaths)
+	assert.Equal(t, "Renamed", roots[0].LocalPath)
+}
+
+// A plan goes by what the scan before it saw. OneDrive refused to delete the shortcut
+// of a folder that was gone, and by the next plan the folder is back, where sync does not
+// look.
+//
+// Validates: R-2.4.22, R-2.4.23
+//
+//stress:repeat
+func TestWatchRuntime_AFolderThatIsBackKeepsItsShortcut(t *testing.T) {
+	t.Parallel()
+
+	asked := 0
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{
+		DeleteItemFn: func(context.Context, driveid.ID, string) error {
+			asked++
+			return graph.ErrServerError
+		},
+	})
+	eng.contentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"hidden"}}
+	setupWatchEngine(t, eng)
+	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateActive)
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "own.txt"), []byte("own"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "hidden"), 0o700))
+	away := filepath.Join(t.TempDir(), "Docs")
+	rt := testWatchRuntime(t, eng)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	baseline, err := eng.baseline.Load(t.Context())
+	require.NoError(t, err)
+	replan := func() {
+		_, err := rt.runSteadyStateReplan(t.Context(), &watchPipeline{bl: baseline, mode: syncdomain.SyncBidirectional})
+		require.NoError(t, err)
+	}
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "Docs"), away))
+	replan()
+	require.Equal(t, 1, asked)
+
+	require.NoError(t, os.Rename(away, filepath.Join(syncRoot, "hidden", "Docs")))
+	replan()
+
+	assert.Equal(t, 1, asked, "the shortcut stays")
+	assert.Contains(t, onlyShortcutRoot(t, eng).StateDetail, "hidden/Docs")
+}
+
+// A shared folder deleted here during a watch is one more delete of a plan: its
+// shortcut goes in the same watch, not at the next start.
+//
+// Validates: R-2.4.23, R-2.8.1
+//
+//stress:repeat
+func TestWatchRuntime_AShortcutGoesWithItsFolderDeletedHere(t *testing.T) {
+	t.Parallel()
+
+	var removed []string
+	remote := &syncfixture.EngineMockClient{
+		DeleteItemFn: func(_ context.Context, _ driveid.ID, itemID string) error {
+			removed = append(removed, itemID)
+			return nil
+		},
+	}
+	eng, syncRoot := newSharedFolderEngine(t, remote)
+	setupWatchEngine(t, eng)
+	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateActive)
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "own.txt"), []byte("own"), 0o600))
+	require.NoError(t, os.Remove(filepath.Join(syncRoot, "Docs")))
+	rt := testWatchRuntime(t, eng)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+
+	rt.handleWatchProtectedRootEventSignal(&syncshortcut.ProtectedRootEvent{}, true)
+
+	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "the deletion asks for a new plan")
+	baseline, err := eng.baseline.Load(t.Context())
+	require.NoError(t, err)
+	_, err = rt.runSteadyStateReplan(t.Context(), &watchPipeline{bl: baseline, mode: syncdomain.SyncBidirectional})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"binding-1"}, removed)
 }

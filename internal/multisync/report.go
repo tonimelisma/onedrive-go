@@ -18,17 +18,17 @@ const (
 	MountStartupFatal             MountStartupStatus = "fatal"
 )
 
-type MountProjectionKind string
+type MountKind string
 
 const (
-	MountProjectionStandalone MountProjectionKind = "standalone"
-	MountProjectionChild      MountProjectionKind = "child"
+	MountKindStandalone MountKind = "standalone"
+	MountKindChild      MountKind = "child"
 )
 
 type MountIdentity struct {
-	MountID        string
-	ProjectionKind MountProjectionKind
-	CanonicalID    driveid.CanonicalID
+	MountID     string
+	Kind        MountKind
+	CanonicalID driveid.CanonicalID
 }
 
 func (id *MountIdentity) Label() string {
@@ -43,7 +43,7 @@ func (id *MountIdentity) Label() string {
 }
 
 func (id *MountIdentity) IsStandalone() bool {
-	return id.ProjectionKind == MountProjectionStandalone && !id.CanonicalID.IsZero()
+	return id.Kind == MountKindStandalone && !id.CanonicalID.IsZero()
 }
 
 // MountStartupResult captures per-mount startup eligibility before any one-shot
@@ -94,7 +94,7 @@ func (s StartupSelectionSummary) SelectedDriveCount() int {
 	drives := make(map[string]struct{}, len(s.Results))
 	for i := range s.Results {
 		identity := &s.Results[i].Identity
-		if identity.ProjectionKind != MountProjectionStandalone || identity.MountID == "" {
+		if identity.Kind != MountKindStandalone || identity.MountID == "" {
 			continue
 		}
 		drives[identity.MountID] = struct{}{}
@@ -216,7 +216,7 @@ func countDrivesAndSharedFolders(results []MountStartupResult) string {
 		if key.mountID == "" {
 			key.selectionIndex = results[i].SelectionIndex
 		}
-		if results[i].Identity.ProjectionKind == MountProjectionChild {
+		if results[i].Identity.Kind == MountKindChild {
 			sharedFolders[key] = struct{}{}
 			continue
 		}

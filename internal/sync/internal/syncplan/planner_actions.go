@@ -75,6 +75,7 @@ func (p *Planner) PlanCurrentState(
 	}
 	reconciled = append(reconciled, createOneDrivesItemsAtAMovedSource(comparisons, views)...)
 	inputs := moveCompositionInputs(comparisons, views, remoteRows, localRows)
+	inputs.occupancy.keptHere = mount.KeptHere
 	reconciled = giveWayFoldersReplacedOnOneDrive(&inputs, reconciled, comparisons, views, localRows)
 	displaceFoldersDeletedHere(&inputs, localDeletePaths(reconciled))
 	composition := composeMoves(inputs.nodes, inputs.occupancy, inputs.frozen)
@@ -168,7 +169,7 @@ func (p *Planner) planBuiltActions(
 	allActions = append(allActions, composed...)
 
 	normalizedActions, trimmedActions, needlessCopies, trimmedInMode := normalizeCurrentPlanActions(
-		allActions, remoteToLocalFolderPrefixes(inputs.nodes, composition.merges), mode)
+		allActions, remoteToLocalFolderPrefixes(inputs.nodes, composition.merges), mount, mode)
 	trimmed := len(trimmedActions)
 	p.logLeftOut("it is inside a folder or file whose two versions are kept apart first", trimmedActions)
 	p.logLeftOut("its folder sits elsewhere here, where nothing is in the way", needlessCopies)
@@ -270,12 +271,13 @@ func (p *Planner) admitWithoutCycles(
 func normalizeCurrentPlanActions(
 	actions []syncdomain.Action,
 	remoteToLocal []graphFolderMoveBoundary,
+	mount PlannerMountContext,
 	mode syncdomain.SyncMode,
 ) (normalized, trimmed, needlessCopies []syncdomain.Action, trimmedInMode int) {
 	beforeInMode := countActionsAllowedInMode(actions, mode)
 	actions, trimmed = trimKeepBothDescendants(actions)
 	trimmedInMode = max(0, beforeInMode-countActionsAllowedInMode(actions, mode))
-	actions = preserveParentFoldersForRunnableDescendants(actions, mode)
+	actions = preserveParentFoldersForRunnableDescendants(actions, mount, mode)
 	actions, needlessCopies = rebaseLocalWritesToLocalFolderPositions(actions, remoteToLocal)
 	return rebaseRemoteCreatesThroughLocalFolderMoves(actions), trimmed, needlessCopies, trimmedInMode
 }

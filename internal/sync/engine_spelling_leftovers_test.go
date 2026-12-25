@@ -307,7 +307,7 @@ func TestRestoreSpellingRenameLeftovers_LeavesFoldersSyncDoesNotObserveAlone(t *
 
 	restoreSpellingRenameLeftovers(t.Context(), syncfixture.MustOpenSyncTree(t, root),
 		syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Ignored"}, IgnoreJunkFiles: true},
-		[]syncshortcut.ProtectedRoot{{Path: "Shared"}}, syncfixture.TestLogger(t))
+		[]syncshortcut.ProtectedRoot{{LocalPath: "Shared"}}, syncfixture.TestLogger(t))
 
 	assert.Equal(t, before, treeListing(t, root))
 }

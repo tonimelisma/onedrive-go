@@ -436,6 +436,12 @@ jobs:
       - name: Mask the test drives and the account allowlist
         env:
           ONEDRIVE_TEST_DRIVE_FROM_VAULT: onedrive-test-drive-e2e
+          # Not on a pull request: Microsoft blocked this account once, most
+          # likely for the number of runs (live-incidents.md, LI-20261224-02).
+          ONEDRIVE_TEST_DRIVE_2_FROM_VAULT: ${{ github.event_name != 'pull_request' && 'onedrive-test-drive-e2e-2' || '' }}
+          # Which drive holds each shortcut fixture, by variable name.
+          ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE_FROM: ONEDRIVE_TEST_DRIVE
+          ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE_FROM: ONEDRIVE_TEST_DRIVE_2
           ONEDRIVE_ALLOWED_TEST_ACCOUNTS_FROM_VAULT: onedrive-test-allowed-accounts
           ONEDRIVE_TEST_CATALOG_FROM_VAULT: onedrive-test-catalog
         shell: bash

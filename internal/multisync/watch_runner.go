@@ -293,7 +293,7 @@ func (o *Orchestrator) handleWatchRunnerEvent(
 	if err := o.retireWatchRunner(ctx, runners, event.mountID); err != nil {
 		return err
 	}
-	if wr.mount != nil && wr.mount.projectionKind() == MountProjectionStandalone {
+	if wr.mount != nil && wr.mount.kind() == MountKindStandalone {
 		childWork.forget(event.mountID)
 		if _, err := o.stopChildWatchRunnersForParent(ctx, runners, event.mountID); err != nil {
 			return err
@@ -376,7 +376,7 @@ func parentSnapshotEventIsCurrent(
 	childWork *parentChildWorkSnapshots,
 ) bool {
 	wr := runners[event.mountID]
-	if wr == nil || wr.mount.projectionKind() != MountProjectionStandalone {
+	if wr == nil || wr.mount.kind() != MountKindStandalone {
 		return false
 	}
 	if wr.generation != event.generation {
@@ -434,7 +434,7 @@ func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 func watchParentAckers(runners map[mountID]*watchRunner) map[mountID]shortcutChildAckHandle {
 	ackers := make(map[mountID]shortcutChildAckHandle)
 	for id, runner := range runners {
-		if runner.mount.projectionKind() != MountProjectionStandalone {
+		if runner.mount.kind() != MountKindStandalone {
 			continue
 		}
 		if shortcutChildAckHandleIsZero(runner.parentAck) {

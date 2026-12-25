@@ -13,84 +13,103 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-// nfdShortcutAliasEngine is a parent engine whose shortcut alias folder sits
+// nfdSharedFolderEngine is a parent engine whose shared folder's folder sits
 // on disk under an NFD name (a folder copied from a Mac) while its record
 // holds the stored NFC path, on a filesystem that tells the two apart.
-func nfdShortcutAliasEngine(t *testing.T, mock *syncfixture.EngineMockClient, state syncshortcut.ShortcutRootState) (*testEngine, string) {
+func nfdSharedFolderEngine(t *testing.T, mock *syncfixture.EngineMockClient, state syncshortcut.ShortcutRootState) (*testEngine, string) {
 	t.Helper()
 
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
-	aliasOnDisk := filepath.Join(syncRoot, "Shared", norm.NFD.String("Café"))
-	require.NoError(t, os.MkdirAll(aliasOnDisk, 0o700))
-	if _, err := os.Lstat(filepath.Join(syncRoot, "Shared", norm.NFC.String("Café"))); err == nil {
+	eng, syncRoot := newSharedFolderEngine(t, mock)
+	onDisk := filepath.Join(syncRoot, norm.NFD.String("Café"))
+	require.NoError(t, os.MkdirAll(onDisk, 0o700))
+	if _, err := os.Lstat(filepath.Join(syncRoot, norm.NFC.String("Café"))); err == nil {
 		t.Skip("the test filesystem finds an NFD name by its NFC spelling")
 	}
 
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", norm.NFD.String("Café")))
+	identity, err := eng.syncTree.FolderIdentity(norm.NFD.String("Café"))
 	require.NoError(t, err)
-	stored := "Shared/" + norm.NFC.String("Café")
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: stored,
-		LocalAlias:        norm.NFC.String("Café"),
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             state,
-		ProtectedPaths:    []string{stored},
-		LocalRootIdentity: &identity,
-	}}))
+	record := sharedFolderAt("binding-1", norm.NFC.String("Café"), &identity)
+	record.State = state
+	recordSharedFolders(t, eng, record)
 
-	return eng, aliasOnDisk
+	return eng, onDisk
 }
 
-// The alias is where it was, spelled as on disk. Reading it by its stored
-// spelling found nothing, so the lifecycle took the NFD-named folder for a
-// rename of the alias and renamed the shortcut on OneDrive to the NFD name.
+// The folder is where it was, spelled as on disk: its shortcut is not renamed
+// to the NFD name.
 //
 // Validates: R-2.4.8, R-2.13.2
-func TestEngine_ShortcutAliasWithNFDNameOnDiskIsNotARename(t *testing.T) {
+func TestEngine_ASharedFolderWithAnNFDNameOnDiskIsNotARename(t *testing.T) {
 	t.Parallel()
 
 	mock := &syncfixture.EngineMockClient{
 		MoveItemFn: func(context.Context, driveid.ID, string, string, string) (*graph.Item, error) {
-			require.FailNow(t, "an alias that did not move must not be renamed online")
+			require.FailNow(t, "a folder that did not move renames no shortcut")
 			return nil, assert.AnError
 		},
 		DeleteItemFn: func(context.Context, driveid.ID, string) error {
-			require.FailNow(t, "an alias that is still there must not be deleted online")
+			require.FailNow(t, "a folder that is still there deletes no shortcut")
 			return nil
 		},
 	}
-	eng, aliasOnDisk := nfdShortcutAliasEngine(t, mock, syncshortcut.ShortcutRootStateActive)
+	eng, onDisk := nfdSharedFolderEngine(t, mock, syncshortcut.ShortcutRootStateActive)
 
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+	assert.False(t, placeSharedFolders(t, eng), "the shared folder is where it was")
 
-	require.NoError(t, err)
-	assert.False(t, changed, "the alias is unchanged")
-	assert.DirExists(t, aliasOnDisk)
+	assert.DirExists(t, onDisk)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 1)
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
-	assert.Equal(t, "Shared/"+norm.NFC.String("Café"), roots[0].RelativeLocalPath)
+	assert.Equal(t, norm.NFC.String("Café"), roots[0].LocalPath)
 }
 
-// A removed shortcut's local folder is removed where it is on disk; read by
-// its stored spelling it looked already gone and stayed behind.
+// A removed shared folder's folder is removed at its spelling on disk.
 //
 // Validates: R-2.4.8, R-2.13.2
-func TestEngine_RemovedShortcutReleaseRemovesTheNFDNamedAliasFolder(t *testing.T) {
+func TestEngine_ARemovedSharedFolderWithAnNFDNameOnDiskIsRemoved(t *testing.T) {
 	t.Parallel()
 
-	eng, aliasOnDisk := nfdShortcutAliasEngine(t, &syncfixture.EngineMockClient{}, syncshortcut.ShortcutRootStateRemovedReleasePending)
+	eng, onDisk := nfdSharedFolderEngine(t, &syncfixture.EngineMockClient{}, syncshortcut.ShortcutRootStateRemovedReleasePending)
 
-	_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+	placeSharedFolders(t, eng)
 
-	require.NoError(t, err)
-	assert.NoDirExists(t, aliasOnDisk, "the alias folder is removed at its spelling on disk")
+	assert.NoDirExists(t, onDisk, "the folder is removed at its spelling on disk")
+}
+
+// The user gives a shared folder's folder another spelling, at the top or below
+// a folder. The shortcut follows where the names differ on OneDrive, and the
+// folder is still followed when the shortcut then gets another name there.
+//
+// Validates: R-2.4.8, R-2.13.2, R-2.4.26
+func TestRunOnce_ASharedFolderIsFollowedUnderAnySpelling(t *testing.T) {
+	t.Parallel()
+
+	for _, parent := range []string{"", "docs"} {
+		for name, to := range map[string]string{"decomposed": norm.NFD.String("Ryhmä"), "case": "TEAM", "trailing space": "Team "} {
+			t.Run(name+" in /"+parent, func(t *testing.T) {
+				t.Parallel()
+
+				parentID := map[string]string{"": "root", "docs": "item-docs"}[parent]
+				remote, eng, syncRoot := syncedSharedFolder(t, parentID, nil)
+				in := filepath.Join(syncRoot, parent)
+				require.NoError(t, os.Rename(filepath.Join(in, "Team"), filepath.Join(in, to)))
+				for range 2 {
+					_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+					require.NoError(t, err)
+				}
+				assertNothingSharedChanged(t, remote)
+
+				remote.move("binding-1", parentID, "Crew")
+				runScenarioPassTwice(t, eng)
+				assertNothingSharedChanged(t, remote)
+				assert.Equal(t, []string{"friends.txt"}, entryNames(t, filepath.Join(in, "Crew")))
+				assert.Equal(t, syncshortcut.ShortcutRootStateActive, onlyShortcutRoot(t, eng).State)
+			})
+		}
+	}
 }

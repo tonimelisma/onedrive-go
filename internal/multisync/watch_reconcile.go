@@ -215,7 +215,7 @@ func (o *Orchestrator) applyWatchMountSetForParent(
 	runnerEvents chan<- watchRunnerEvent,
 	childWork *parentChildWorkSnapshots,
 ) (int, int, []MountStartupResult, error) {
-	childMounts := filterMountSpecsByProjection(decisions.Mounts, MountProjectionChild)
+	childMounts := filterMountSpecsByKind(decisions.Mounts, MountKindChild)
 	runnable := runnableMountMap(childMounts)
 	stopped, err := o.stopInactiveChildWatchRunnersForParent(ctx, runners, parentID, runnable)
 	if err != nil {
@@ -303,8 +303,8 @@ func sortedRunnableMountIDs(runnable map[mountID]*mountSpec) []mountID {
 	sort.Slice(ids, func(i, j int) bool {
 		left := runnable[ids[i]]
 		right := runnable[ids[j]]
-		leftChild := left != nil && left.projectionKind() == MountProjectionChild
-		rightChild := right != nil && right.projectionKind() == MountProjectionChild
+		leftChild := left != nil && left.kind() == MountKindChild
+		rightChild := right != nil && right.kind() == MountKindChild
 		if leftChild != rightChild {
 			return !leftChild
 		}

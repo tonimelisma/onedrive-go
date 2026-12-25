@@ -1013,8 +1013,22 @@ func (e *Executor) validateLocalWritePath(relPath string, verb string) error {
 // known by its identity, not by its name. Refused, the path is planned again
 // once the folder and its shortcut have one name.
 func (e *Executor) validateOutsideSharedFolders(relPath string, verb string) error {
+	shared, err := e.sharedFolderOver(relPath)
+	if err != nil {
+		return err
+	}
+	if shared != "" {
+		return stalePreconditionError("won't %s %s: %s is a shared folder's local folder now", verb, relPath, shared)
+	}
+
+	return nil
+}
+
+// sharedFolderOver is the local folder of a shared folder that is at relPath or
+// above it now, empty when none is.
+func (e *Executor) sharedFolderOver(relPath string) (string, error) {
 	if e.isSharedFolder == nil {
-		return nil
+		return "", nil
 	}
 
 	current := ""
@@ -1022,17 +1036,17 @@ func (e *Executor) validateOutsideSharedFolders(relPath string, verb string) err
 		current = slashpath.Join(current, part)
 		info, err := e.syncTree.Lstat(current)
 		if errors.Is(err, os.ErrNotExist) {
-			return nil
+			return "", nil
 		}
 		if err != nil {
-			return normalizeSyncTreePathError(err)
+			return "", normalizeSyncTreePathError(err)
 		}
 		if e.isSharedFolder(namekey.Stored(current), info) {
-			return stalePreconditionError("won't %s %s: %s is a shared folder's local folder now", verb, relPath, current)
+			return current, nil
 		}
 	}
 
-	return nil
+	return "", nil
 }
 
 // ErrDatabaseInUse means a download would replace a SQLite database that an

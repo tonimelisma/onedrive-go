@@ -18,8 +18,8 @@ func renderTestDrive(name string) multisync.MountIdentity {
 
 func renderTestSharedFolder(drive *multisync.MountIdentity, binding string) multisync.MountIdentity {
 	return multisync.MountIdentity{
-		MountID:        config.ChildMountID(drive.MountID, binding),
-		ProjectionKind: multisync.MountProjectionChild,
+		MountID: config.ChildMountID(drive.MountID, binding),
+		Kind:    multisync.MountKindChild,
 	}
 }
 

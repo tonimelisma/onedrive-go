@@ -13,13 +13,13 @@ import (
 // commitLocalScan commits one full local scan, a watch snapshot or the
 // replan's own, through the one snapshot commit (localSource.commitSnapshot):
 // its finding set as the whole set of local findings (clearing earlier ones
-// the set lacks), its rows and the mounts it crossed, in one transaction. A
+// the set lacks), its rows, the mounts it crossed and where it saw the shared
+// folders' folders, in one transaction. A
 // newly skipped file is reported first. It reports what the commit changed.
 func (flow *engineFlow) commitLocalScan(
 	ctx context.Context,
-	rows []syncdomain.LocalStateRow,
 	skipped []syncdomain.SkippedItem,
-	crossedMounts []string,
+	commit syncstore.LocalSnapshotCommit,
 ) (syncstore.LocalSnapshotCommitResult, error) {
 	flow.logSkippedObservationFindings(skipped, flow.knownObservationIssues(ctx))
 	findings := localObservationFindingsBatchFromSkippedItems(flow.cfg.driveID, skipped)
@@ -28,11 +28,9 @@ func (flow *engineFlow) commitLocalScan(
 		Note: engineDebugNoteLocalSkipped,
 	})
 
-	return flow.local.commitSnapshot(ctx, syncstore.LocalSnapshotCommit{
-		Rows:          rows,
-		Findings:      &findings,
-		CrossedMounts: crossedMounts,
-	})
+	commit.Findings = &findings
+
+	return flow.local.commitSnapshot(ctx, commit)
 }
 
 // observationIssueKey identifies one persisted skipped-file finding.

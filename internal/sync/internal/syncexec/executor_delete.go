@@ -498,6 +498,11 @@ func (e *Executor) validateRemoteDeleteLocalAbsence(action *syncdomain.Action) e
 	if (syncdomain.DeletedItemType(action) == syncdomain.ItemTypeFolder) != isDir {
 		return nil
 	}
+	// A shared folder's folder that the user put at the path of the deleted one is
+	// not that, and neither is a file in it.
+	if shared, err := e.sharedFolderOver(local); err != nil || shared != "" {
+		return err
+	}
 	// On a case-insensitive volume, Lstat also finds a differently-cased
 	// name, which is the rename this delete belongs to, and what lies in a
 	// differently-cased folder, which is not the entry the delete names.
