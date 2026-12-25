@@ -28,7 +28,7 @@ func assertRecord(t *testing.T, record synctest.CapturedRecord, want map[string]
 
 // newLogScanTree is a sync folder with an unchanged synced file, a changed
 // one, a new file, a new folder and an entry of each skipped kind.
-func newLogScanTree(t *testing.T) (string, *syncdomain.SyncedSnapshot) {
+func newLogScanTree(t *testing.T) (string, *syncfixture.SyncedSnapshot) {
 	t.Helper()
 	dir := t.TempDir()
 	old := time.Now().Add(-time.Hour)

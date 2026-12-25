@@ -112,6 +112,7 @@ func (s *SyncStore) PutItem(ctx context.Context, item *syncdecide.Item) error {
 // its note is taken back, and the next look tells the two apart.
 func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 	anothers := false
+	var moved folderMove
 	err := s.shareTx(&stepWrite{
 		ctx: ctx,
 		write: func(ctx context.Context, tx sqlTxRunner) error {
@@ -136,7 +137,9 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 				return saveItemTx(ctx, tx, &item)
 			}
 
-			return s.commitStepTx(ctx, tx, c, &item)
+			moved, err = s.commitStepTx(ctx, tx, c, &item)
+
+			return err
 		},
 		crash: func() error { return s.reachCrashPoint(syncdomain.CrashPointCommitOutcome) },
 	})
@@ -149,6 +152,9 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 
 		return fmt.Errorf("syncstore: recording the %s of item %d: item %s is another one's: %w",
 			c.Step.Kind, c.Step.Item, c.Result.Facts.ID, syncdomain.ErrActionPreconditionChanged)
+	}
+	if moved.to != moved.from {
+		s.moveSharedFolders(ctx, moved.from, moved.to)
 	}
 	message := "step recorded"
 	if c.Kept {
@@ -198,23 +204,26 @@ func (c *StepCommit) namesItsItem(item *syncdecide.Item) error {
 	return nil
 }
 
-func (s *SyncStore) commitStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, item *syncdecide.Item) error {
+// folderMove is the paths of a folder here that a step moved, empty when it moved none.
+type folderMove struct{ from, to string }
+
+func (s *SyncStore) commitStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, item *syncdecide.Item) (folderMove, error) {
 	side := c.Step.Side
 	was, err := sidePathTx(ctx, tx, side, item.Sides[side].On())
 	if err != nil {
-		return err
+		return folderMove{}, err
 	}
 	if c.Step.Kind == syncdecide.Delete && !c.Step.Confirmed { // the hold counts the others
 		if err := s.recordDeleteLedgerTx(ctx, tx, side, was); err != nil {
-			return err
+			return folderMove{}, err
 		}
 	}
 	after := item.After(c.Step, c.Result)
 	if err := saveItemTx(ctx, tx, &after); err != nil {
-		return err
+		return folderMove{}, err
 	}
 	if side == syncdecide.OneDrive {
-		return recordTreeStepTx(ctx, tx, c)
+		return folderMove{}, recordTreeStepTx(ctx, tx, c)
 	}
 
 	return recordLocalStepTx(ctx, tx, c, was)
@@ -264,39 +273,42 @@ func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error 
 	return upsertRemoteTreeTx(ctx, tx, c.DriveID.String(), parentID, place.Name, c.Step.Type, &c.Result.Facts)
 }
 
-func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was string) error {
+func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was string) (folderMove, error) {
+	var moved folderMove
 	if name, has := c.Step.Before.SecondName(); has { // the step took it away too
 		second, err := sidePathTx(ctx, tx, syncdecide.Here, name)
 		if err != nil {
-			return err
+			return moved, err
 		}
 		if err := deleteLocalStatePathTx(ctx, tx, second); err != nil {
-			return err
+			return moved, err
 		}
 	}
 	if c.Step.Kind == syncdecide.Delete {
-		return deleteLocalStatePrefixTx(ctx, tx, was)
+		return moved, deleteLocalStatePrefixTx(ctx, tx, was)
 	}
 	path := was
 	if c.Step.Kind != syncdecide.Write {
-		var err error
-		if path, err = sidePathTx(ctx, tx, syncdecide.Here, c.Step.To); err != nil {
-			return err
+		to, err := sidePathTx(ctx, tx, syncdecide.Here, c.Step.To)
+		if err != nil {
+			return moved, err
 		}
+		path = to
 	}
 	if c.Step.Kind != syncdecide.Make && path != was {
 		if err := deleteLocalStatePathTx(ctx, tx, was); err != nil {
-			return err
+			return moved, err
 		}
 		if c.Step.Type == syncdomain.ItemTypeFolder {
 			if err := repathSubtreeTx(ctx, tx, "local_state", was, path); err != nil {
-				return err
+				return moved, err
 			}
+			moved = folderMove{from: was, to: path}
 		}
 	}
 	f := &c.Result.Facts
 
-	return upsertLocalStateRowTx(ctx, tx, syncdomain.LocalStateRow{
+	return moved, upsertLocalStateRowTx(ctx, tx, syncdomain.LocalStateRow{
 		Path: path, ItemType: c.Step.Type, Hash: f.Hash, Size: f.Size, Mtime: f.ModTime, Ctime: f.ChangeTime,
 		LocalDevice: f.Identity.Device, LocalInode: f.Identity.Inode, LocalBirthTime: f.Identity.BirthTime,
 		LocalHasIdentity: f.HasIdentity,

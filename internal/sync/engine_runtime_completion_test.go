@@ -387,7 +387,7 @@ func TestEngineFlow_ProcessNormalDecision_StaleCompletionIsNeverProbedForPermiss
 			decision := classifyResult(&r)
 			require.Equal(t, resultSuperseded, decision.Class)
 
-			err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, &r, syncdomain.NewSyncedSnapshot(nil))
+			err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, &r, syncfixture.EmptySyncedState())
 
 			require.NoError(t, err)
 			assert.Equal(t, 1, flow.results.superseded)
@@ -524,7 +524,7 @@ func TestEngineFlow_ProcessNormalDecision_RemoteBoundaryPermissionDoesNotArmRetr
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
-	}, nil, r, syncdomain.NewSyncedSnapshot(nil))
+	}, nil, r, syncfixture.EmptySyncedState())
 
 	require.NoError(t, err)
 	assert.False(t, rt.hasRetryTimer(), "boundary-blocked permission failures should not arm the ordinary retry timer")
@@ -571,7 +571,7 @@ func TestEngineFlow_ProcessNormalDecision_KnownRemoteBoundaryNoOpDoesNotPersistO
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
-	}, nil, r, syncdomain.NewSyncedSnapshot(nil))
+	}, nil, r, syncfixture.EmptySyncedState())
 
 	require.NoError(t, err)
 	assert.False(t, rt.hasRetryTimer())
@@ -1009,7 +1009,7 @@ func TestEngineFlow_ProcessActionCompletion_TrialSuccessWithNothingHeldEndsTheSc
 		Success:       true,
 		IsTrial:       true,
 		TrialScopeKey: scopeKey,
-	}, syncdomain.NewSyncedSnapshot(nil))
+	}, syncfixture.EmptySyncedState())
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
@@ -1114,7 +1114,7 @@ func TestEngineFlow_ProcessActionCompletion_BoundaryReadFailureFailsTheCompletio
 		ActionType: syncdomain.ActionUpload,
 		HTTPStatus: http.StatusForbidden,
 		ErrMsg:     "folder is read-only",
-	}), syncdomain.NewSyncedSnapshot(nil))
+	}), syncfixture.EmptySyncedState())
 
 	require.ErrorContains(t, err, "list remote block scopes")
 	assert.NotContains(t, err.Error(), "record retry_work", "the failure is the boundary read, not a later write")
@@ -1149,7 +1149,7 @@ func TestEngineFlow_ProcessTrialDecision_BoundaryReadFailureFailsTheCompletion(t
 		ErrMsg:        "folder is read-only",
 		IsTrial:       true,
 		TrialScopeKey: scopeKey,
-	}), syncdomain.NewSyncedSnapshot(nil))
+	}), syncfixture.EmptySyncedState())
 
 	require.ErrorContains(t, err, "list remote block scopes")
 	assert.NotContains(t, err.Error(), "record retry_work", "the failure is the boundary read, not a later write")
@@ -1187,7 +1187,7 @@ func TestEngineFlow_Quota403OnSharedMountIsQuotaNotPermission(t *testing.T) {
 			},
 		})
 		decision := classifyResult(r)
-		err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, r, syncdomain.NewSyncedSnapshot(nil))
+		err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, r, syncfixture.EmptySyncedState())
 		require.NoError(t, err)
 	}
 

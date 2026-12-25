@@ -35,7 +35,7 @@ func (rt *engineFlow) startPrimaryRootWatch(
 		Synced:              bl,
 		Logger:              rt.deps.logger,
 		ShortcutNamespaceID: rt.cfg.shortcutNamespaceID,
-		ProtectedRoots:      rt.roots.current(),
+		ProtectedRoots:      rt.roots.current,
 		Now:                 rt.deps.now,
 		DeltaExpiredRecovery: func(ctx context.Context, kind syncdomain.ResyncKind) (syncobserve.RemoteObservationBatch, error) {
 			batch, err := obs.executeDriveRootFullObservation(ctx, bl, kind)

@@ -269,9 +269,6 @@ func printDriveLifecycleStatus(w io.Writer, layout statusDriveTextLayout, drive 
 			return err
 		}
 	}
-	if err := printDriveProtectionStatus(w, layout, drive); err != nil {
-		return err
-	}
 	if drive.RecoveryAction != "" && drive.RecoveryAction != drive.StateDetail {
 		if err := writef(w, "%sAction: %s\n", layout.detailIndent, drive.RecoveryAction); err != nil {
 			return err
@@ -291,20 +288,6 @@ func printDriveLifecycleStatus(w io.Writer, layout statusDriveTextLayout, drive 
 		retryText = "yes"
 	}
 	return writef(w, "%sAuto retry: %s\n", layout.detailIndent, retryText)
-}
-
-func printDriveProtectionStatus(w io.Writer, layout statusDriveTextLayout, drive *statusDrive) error {
-	if drive.ProtectedCurrentPath != "" {
-		if err := writef(w, "%sProtected current path: %s\n", layout.detailIndent, drive.ProtectedCurrentPath); err != nil {
-			return err
-		}
-	}
-	for _, protectedPath := range drive.ProtectedReservedPaths {
-		if err := writef(w, "%sReserved path: %s\n", layout.detailIndent, protectedPath); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 type statusDriveTextLayout struct {

@@ -224,12 +224,5 @@ func (h *housekeeper) cleanTransferArtifacts(resumes func(partialPath string) bo
 }
 
 func transferArtifactCleanupSkipDirs(filter syncdomain.ContentFilterConfig, protectedRoots []syncshortcut.ProtectedRoot) []string {
-	skipDirs := append([]string(nil), filter.IgnoredDirs...)
-	for i := range protectedRoots {
-		if protectedRoots[i].Path == "" {
-			continue
-		}
-		skipDirs = append(skipDirs, protectedRoots[i].Path)
-	}
-	return skipDirs
+	return append(syncshortcut.ProtectedRootPaths(protectedRoots), filter.IgnoredDirs...)
 }

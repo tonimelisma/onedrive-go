@@ -37,7 +37,6 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 		"observation_state",
 		"remote_tree",
 		"retry_work",
-		"shortcut_roots",
 		"store_metadata",
 		"out_of_sight",
 	}
@@ -212,12 +211,13 @@ func schemaFingerprintByGeneration() map[int]string {
 		32: "09cc54149d1abf3e5b84d803007c2b29974a3c664f7785160df5a9072b128a38",
 		33: "59a5c94f6738915e86f42aeceeb835cf692c969bc4f430a3e06250d32958771d",
 		34: "56f72984413a04282bdc90ff7d4fe70c858115a900de6a981bc727a0209b415e",
-		35: "58cc4e2e85ba37a3e69c8f8ccd72bd370c28b6327a03889631b1675c29c427e7",
+		35: "1d3e3c0ff593e0a82bb59a1f3829d7e2d2569e1bbe6f7b649e589c795bbf6c61",
 		36: "ccacdd762e00e9d96846a178af9e0d152c02b073b3316191c596793b91543996",
 		37: "7481d1c174734a0b35414eade5791d5b0c2a40904fb9bba5de6c0f66bcc5cd90",
 		38: "fc7a09321f37b57389b0f9e716fc5d466a692041cb447e676bdcd8786d2208dc",
 		39: "e1cdb5c3736ebdd87f3073e85b3de1bf1a00141d25b177bd8c53e9adc202cf23",
 		40: "8a273022e353e7af671238d49649431449407f4db4d52ead28a67b62a13c3ba1",
+		41: "2a9b1367d0452183895d35dae95ab3aac64b0af1fad928ee645b166d02468960",
 	}
 }
 

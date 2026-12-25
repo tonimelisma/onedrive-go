@@ -23,6 +23,15 @@ type Entry struct {
 	// it is filtered, unreadable, or its name is one a side cannot hold
 	// beside another. It still occupies its name.
 	LeftAlone bool
+	// Shared says that the entry, which is left alone too, belongs to a shared
+	// folder, which another engine syncs: it is none of the drive's own items.
+	Shared bool
+	// Stays says that the folder a shared entry is in is not deleted: the other
+	// side gets it again (R-2.4.26).
+	Stays bool
+	// Reserved says that a shared entry is only a name that is kept free: it shows
+	// neither that the side is there nor that something is in the folder.
+	Reserved bool
 }
 
 // Listing is one reading of a side.
@@ -101,6 +110,8 @@ type Seen struct {
 	// folders with such a thing in them that no item is known for.
 	taken    [sides]map[slot]bool
 	littered [sides]map[Key]bool
+	// stays are the folders on a side that a shared folder keeps (Entry.Stays).
+	stays [sides]map[Key]bool
 	// empty says that a side showed nothing at all, and vanished that deletes
 	// are held because of it.
 	empty, vanished [sides]bool
@@ -220,7 +231,7 @@ func newReading(s *Seen, side Side, listing *Listing) *reading {
 		byRef: make(map[string]*node, len(listing.Entries)),
 		of:    make(map[Key]*node, len(s.rows)), halfMoved: map[Key]bool{}, raced: map[string]bool{},
 	}
-	s.taken[side], s.littered[side] = map[slot]bool{}, map[Key]bool{}
+	s.taken[side], s.littered[side], s.stays[side] = map[slot]bool{}, map[Key]bool{}, map[Key]bool{}
 	entries := listing.Now()
 	nodes := make([]node, len(entries))
 	for i := range entries {
@@ -264,7 +275,7 @@ func (r *reading) order() error {
 // folder fsck keeps at the root of a filesystem. A disk that holds nothing else
 // is empty.
 func (r *reading) countsAsThere(n *node) bool {
-	return n.up == nil && n.Name != "lost+found" && (n.row == nil || n.row.Sides[r.side].Aside == "")
+	return n.up == nil && !n.Reserved && n.Name != "lost+found" && (n.row == nil || n.row.Sides[r.side].Aside == "")
 }
 
 // match finds the item of every entry; an entry no item is known for becomes
@@ -348,7 +359,12 @@ func (r *reading) takeNew(n *node) {
 	}
 	if n.LeftAlone {
 		r.taken[r.side][slotOf(place)] = true
-		r.littered[r.side][place.Parent] = true
+		if !n.Reserved {
+			r.littered[r.side][place.Parent] = true
+		}
+		if n.Stays {
+			r.stays[r.side][place.Parent] = true
+		}
 
 		return
 	}
@@ -368,6 +384,9 @@ func (r *reading) takeNew(n *node) {
 // the delete.
 func (r *reading) isItemAt(x *row, n *node) bool {
 	held := &x.Sides[r.side]
+	if n.Shared {
+		return false
+	}
 	if r.side == Here && x.was != nil && x.was.Sides[OneDrive].Presence == Gone && isAnotherEntry(&held.Facts, &n.Facts) {
 		return false
 	}

@@ -19,7 +19,7 @@ func TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "fresh.txt"), []byte("fresh"), 0o600))
 
-	synced := syncdomain.NewSyncedSnapshot(nil)
+	synced := syncfixture.EmptySyncedState()
 	batches := make(chan LocalObservation, 1)
 	obs := NewLocalObserver(&LocalObserverInputs{
 		Synced:       synced,
@@ -80,7 +80,7 @@ func TestLocalObserver_RunSafetyScanForwardsAnEmptyFindingSet(t *testing.T) {
 
 	batches := make(chan LocalObservation, 1)
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced:       syncdomain.NewSyncedSnapshot(nil),
+		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       syncfixture.TestLogger(t),
 		CheckWorkers: 1,
 		Batches:      batches,
@@ -104,7 +104,7 @@ func TestLocalObserver_AFullScanSendsItsFindingsWithItsRows(t *testing.T) {
 
 	batches := make(chan LocalObservation, 1)
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced:       syncdomain.NewSyncedSnapshot(nil),
+		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       syncfixture.TestLogger(t),
 		CheckWorkers: 1,
 		Batches:      batches,

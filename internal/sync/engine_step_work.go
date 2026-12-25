@@ -33,15 +33,14 @@ type itemLook struct {
 
 // readItemLook reads the look at both sides from store, and from OneDrive
 // what its listing cannot answer.
-func (flow *engineFlow) readItemLook(ctx context.Context, store *syncstore.SyncStore) (*itemLook, error) {
-	protected := make([]string, 0)
-	for _, root := range flow.roots.current() {
-		protected = append(protected, root.Path)
-	}
+func (flow *engineFlow) readItemLook(
+	ctx context.Context, store *syncstore.SyncStore, goneFolders map[string]bool,
+) (*itemLook, error) {
+	protected, shortcuts := flow.roots.asLookedAt(goneFolders)
 	now := syncdomain.StoredTimeNano(flow.deps.now())
 	options := &syncstore.LookOptions{
 		Began: flow.remoteBegan, Now: now, Answers: map[syncdecide.Read]*syncdecide.Entry{},
-		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected,
+		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected, Shortcuts: shortcuts,
 	}
 	reader := directReader{source: flow.remote, rootID: flow.cfg.remoteRootItemID}
 	unread := false
@@ -87,10 +86,11 @@ func (flow *engineFlow) readItemLook(ctx context.Context, store *syncstore.SyncS
 	}
 }
 
-// covers reports whether OneDrive's listing has an item at one of the paths.
-// It is left alone there, and cannot come here before the folder is moved.
-func covers(paths []string, look *syncdecide.Look) bool {
-	if len(paths) == 0 {
+// covers reports whether OneDrive's listing has an item of the drive's own at one
+// of the paths where the folder of a shared folder is. It cannot come here
+// before that is moved.
+func covers(kept map[string]syncstore.ProtectedPath, look *syncdecide.Look) bool {
+	if len(kept) == 0 {
 		return false
 	}
 	entries := look[syncdecide.OneDrive].Entries
@@ -105,7 +105,7 @@ func covers(paths []string, look *syncdecide.Look) bool {
 			path = slashpath.Join(up.Name, path)
 		}
 
-		return e.LeftAlone && e.Facts.ID != "" && slices.Contains(paths, namekey.StoredPath(path))
+		return e.Facts.ID != "" && kept[namekey.StoredPath(path)].There
 	})
 }
 
@@ -245,12 +245,12 @@ func (flow *engineFlow) buildPlan(
 	ctx context.Context, mode syncdomain.SyncMode, opts RunOptions, observation *currentObservation,
 ) (*runtimePlan, error) {
 	start := flow.deps.now()
-	policy, approved, err := flow.itemPolicy(ctx, opts, observation.items)
+	policy, approved, err := flow.itemPolicy(ctx, opts, observation)
 	if err != nil {
 		return nil, err
 	}
 	// One decision at a time is in memory: each is as big as what changed.
-	forecast, err := flow.forecastPlan(ctx, observation.items, policy, mode, opts)
+	forecast, err := flow.forecastPlan(ctx, observation, policy, mode, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -278,6 +278,7 @@ func (flow *engineFlow) buildPlan(
 		covered: observation.items.covered,
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
+	observation.shortcuts.judge(observation.deletedShortcuts, plan.HeldDeletes)
 	duration := flow.deps.since(start)
 	flow.deps.perf.RecordPlan(plan.Count(), duration)
 	flow.deps.logger.Debug("plan built",
@@ -301,7 +302,7 @@ func (flow *engineFlow) buildPlan(
 
 	return &runtimePlan{
 		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
-		Steps: steps, Progress: forecast.progress, Gaps: gaps,
+		Steps: steps, Progress: forecast.progress, Gaps: gaps, Shortcuts: observation.shortcuts,
 	}, nil
 }
 
@@ -320,7 +321,7 @@ func anyLate(known []syncdecide.Item, decided []*syncdecide.Item) bool {
 
 // itemPolicy is what a decision needs besides the look.
 func (flow *engineFlow) itemPolicy(
-	ctx context.Context, opts RunOptions, look *itemLook,
+	ctx context.Context, opts RunOptions, observation *currentObservation,
 ) (*syncdecide.Policy, []syncdomain.HeldDelete, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, fmt.Errorf("sync: building current plan from observed state: %w", err)
@@ -339,7 +340,13 @@ func (flow *engineFlow) itemPolicy(
 	}
 	policy := &syncdecide.Policy{
 		Approved: map[syncdecide.ItemDelete]bool{}, MountPoints: map[syncdecide.Key]bool{},
-		Now: flow.deps.now(),
+		Now: flow.deps.now(), SharedFolders: observation.sharedFolders,
+	}
+	for i := range observation.deletedShortcuts {
+		shortcut := &observation.deletedShortcuts[i]
+		policy.Shortcuts = append(policy.Shortcuts, syncdecide.Shortcut{
+			ID: shortcut.ItemID, In: flow.roots.folderOnline(shortcut.ItemID), MountPoint: slices.Contains(boundaries, shortcut.Path),
+		})
 	}
 	policy.RecentDeletes[syncdecide.Here] = recent[syncdomain.DeleteSafetySideLocal]
 	policy.RecentDeletes[syncdecide.OneDrive] = recent[syncdomain.DeleteSafetySideRemote]
@@ -350,7 +357,7 @@ func (flow *engineFlow) itemPolicy(
 	if len(boundaries) == 0 {
 		return policy, approved, nil
 	}
-	items := knownItems(&look.known)
+	items := knownItems(&observation.items.known)
 	for _, boundary := range boundaries {
 		for key, x := range items {
 			path, err := syncdecide.PathOf(items.find, syncdecide.Here, x.Sides[syncdecide.Here].On())
@@ -737,8 +744,9 @@ func (f *planForecast) add(work *syncexec.StepWork, listed bool) {
 }
 
 func (flow *engineFlow) forecastPlan(
-	ctx context.Context, look *itemLook, policy *syncdecide.Policy, mode syncdomain.SyncMode, opts RunOptions,
+	ctx context.Context, observation *currentObservation, policy *syncdecide.Policy, mode syncdomain.SyncMode, opts RunOptions,
 ) (*planForecast, error) {
+	look := observation.items
 	isListed, err := flow.rememberedActions(ctx, opts)
 	if err != nil {
 		return nil, err
@@ -765,6 +773,11 @@ func (flow *engineFlow) forecastPlan(
 	}
 	s.logRules(&look.known, decision.Notes)
 	for _, held := range decision.Held {
+		if held.Item == syncdecide.Root {
+			f.plan.HeldDeletes = append(f.plan.HeldDeletes, observation.heldShortcut(&held))
+
+			continue
+		}
 		x := s.Item(held.Item)
 		side := syncdomain.DeleteSafetySideRemote
 		if held.From == syncdecide.Here {

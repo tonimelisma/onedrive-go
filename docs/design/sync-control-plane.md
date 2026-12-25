@@ -52,7 +52,7 @@ runtime package that implements it.
 ## Ownership Contract
 
 - Owns: Multi-mount sync lifecycle, runtime work from exact parent-declared child work snapshots, child runner start/final-drain/stop/purge process work, execution-failure skips, explicit child-artifact cleanup from the CLI-supplied data directory, reload diffing, control-socket ownership, and per-mount panic/error isolation.
-- Does Not Own: Parent-drive Graph discovery, shortcut placeholder mutation, parent sync-dir shortcut alias filesystem policy, single-mount content observation, planning, execution, retry/trial policy, or sync-store persistence semantics.
+- Does Not Own: Parent-drive Graph discovery, shortcut placeholder mutation, where a parent's shared folders have their folders, single-mount content observation, planning, execution, retry/trial policy, or sync-store persistence semantics.
 - Source of Truth: The current `config.Holder` snapshot, the CLI-compiled standalone mount configs, plus the runtime runner set, run-owned parent child-work snapshot cache, and `runners` map owned by the active one-shot/run.
 - Allowed Side Effects: Session creation, engine construction/closure, child artifact cleanup scoped by parent snapshot, Unix control-socket bind/unlink, per-mount goroutine startup, live perf capture, and control-plane logging.
 - Mutable Runtime Owner: One-shot and watch each own their current parent child-work snapshots. `RunWatch` owns the live `runners` map, the runner generation counter and each runner's stop deadline and stuck mark. Each `watchRunner` owns one cancel function and one completion channel for exactly one mount, and one generation that its events carry.
@@ -85,9 +85,9 @@ runtime package that implements it.
 | Control-socket reload applies add/remove/pause/expired-pause/filter diffs to the live runner set without bouncing unaffected mounts. | `TestOrchestrator_Reload_AddDrive`, `TestOrchestrator_Reload_RemoveMount`, `TestOrchestrator_Reload_PausedMount`, `TestOrchestrator_Reload_TimedPauseExpiry`, `TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount` |
 | A reload hands the config's `log_level` to `OrchestratorConfig.ApplyLogLevel`; the CLI's setter moves the log file handler's `slog.LevelVar` in place, so a level changed in `config.toml` reaches the file without a restart, and an unknown value keeps the level with one warning per value (R-2.8.1). A reload builds everything that can fail before it changes the running sync, so a rejected config leaves the level too. A watch that stops with an error logs it at Error before the terminal line (R-6.6.35). | `TestOrchestrator_Reload_AppliesTheConfigLogLevel`, `TestOrchestrator_Reload_ARejectedConfigLeavesTheLogLevelAlone`, `TestApplyFileLogLevel_MovesTheFileLevelAndWarnsOnceForAnUnknownValue` |
 | A timed pause ends on its own (R-2.8.12): the `RunWatch` loop arms `watchPauseExpiryWake` for the earliest `paused_until` among the configured drives (`nextPauseExpiryDelay`, from `config.Drive.PauseExpiry`, one second of slack for the second-precision timestamp), again before every wait of the loop for as long as the pause is in force, so a `status` command or a tick between the pause's end and the wake does not drop it, and, when it fires, runs the ordinary reload, which clears the expired pause and starts the drive. Without the wake, only a `resume` or an unrelated reload would notice the expiry; a one-minute pause was still holding three minutes later on 2026-11-02. A reload that could not read the config leaves the pause, and the wake asks again a minute later (`pauseExpiryRetry`). The reload's expiry clock is the orchestrator's `now`, so the test drives it. | `TestRunWatch_TimedPauseExpiresWithoutAReload`, `TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt`, `TestWatchPauseExpiryWake_AReloadThatKeptThePauseIsRetried`, `TestNextPauseExpiryDelay_OnlyATimedPauseArmsTheWake`, `TestDrivePauseExpiry_OnlyATimedPauseHasAnEnd` |
-| Parent engines own shortcut-root state, alias mutation, protected-root derivation, and durable cleanup retry state before multisync sees child work. | `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestSyncStore_EmptyCompleteShortcutTopologyMarksRemovedFinalDrain`, `TestSyncStore_markShortcutChildFinalDrainReleasePendingIsDurable`, `TestSyncStore_SamePathUpsertDoesNotDowngradeActiveProtectedOwner`, `TestSyncStore_DuplicateAutomaticShortcutTargetIsParentBlocked`, `TestEngine_AcknowledgeChildFinalDrainReleasesParentShortcutRoot`, `TestEngine_ReconcileShortcutRootLocalStateRetriesRemovedReleasePending`, `TestEngine_ReconcileShortcutRootLocalStatePersistsCleanupBlockedWithoutError`, `TestEngine_ShortcutAliasRenameMutatesThroughParentOnly`, `TestEngine_ShortcutAliasDeleteMutatesThroughParentOnly` |
+| Parent engines own shortcut-root state, the shortcuts' and folders' places, protected-root derivation, and durable cleanup retry state before multisync sees child work. | `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestSyncStore_OnlyADeleteRemovesAShortcutFromTheRecord`, `TestSyncStore_markShortcutChildFinalDrainReleasePendingIsDurable`, `TestSyncedBy`, `TestEngine_AFinishedFinalSyncRemovesTheEmptiedFolder`, `TestEngine_AReleaseIsFinishedNextTimeAndFreesTheName`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestRunOnce_AShortcutFollowsItsFolderRenamedHere`, `TestEngine_ASharedFolderDeletedHereLosesItsShortcutOnly` |
 | Multisync owns runtime-only shortcut child admission from exact parent snapshots: one-shot stores the exact publication and starts that parent's children only after that parent's safe point, while watch initial startup starts parent runners only and admits children from live parent publications that still match the live runner/cache state. | `TestReceiveParentChildWorkSnapshot_StoresSnapshotInMemory`, `TestReceiveParentChildWorkSnapshot_EmptySnapshotClearsCachedChildren`, `TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren`, `TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint`, `TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents`, `TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip`, `TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren`, `TestRunWatch_ReconcilesChildRunnersFromLiveParentSnapshot`, `TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild`, `TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot`, `TestHandleWatchRunnerEvent_IgnoresStaleParentSnapshotEvents` |
-| Multisync executes parent-declared final-drain and artifact-cleanup work without becoming the parent lifecycle owner; cleanup paths use explicit orchestrator `DataDir`, parent-scoped cleanup diagnostics remain transient, and runtime work compilation keeps shortcut child commands scoped to the declaring parent. Final-drain one-shot option rewriting may force bidirectional full reconcile, but it must preserve caller options such as dry-run. | `TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSuccess`, `TestBuildEngineWork_FinalDrainChildPreservesDryRunOption`, `TestRunOnce_FinalDrainChildFailureKeepsProjectionReserved`, `TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile`, `TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs`, `TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts`, `TestOrchestratorCleanupWithEmptyDataDirFailsLoudly`, `TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsWhenNoCleanupWorkRemains`, `TestBuildRuntimeWorkFromParentChildWorkSnapshot_DoesNotClassifyDuplicateAutomaticChildren`, `TestBuildRuntimeWorkFromParentChildWorkSnapshot_StandaloneContentRootRunsBesideChild`, `TestBuildRuntimeWork_ParentBlockedSnapshotHasNoChildWork`, `TestClassifyShortcutChildDrainResultsOnlyCleanIsAckable`, `TestBuildChildStatusDrive_RendersLifecycleState` |
+| Multisync executes parent-declared final-drain and artifact-cleanup work without becoming the parent lifecycle owner; cleanup paths use explicit orchestrator `DataDir`, parent-scoped cleanup diagnostics remain transient, and runtime work compilation keeps shortcut child commands scoped to the declaring parent. Final-drain one-shot option rewriting may force bidirectional full reconcile, but it must preserve caller options such as dry-run. | `TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSuccess`, `TestBuildEngineWork_FinalDrainChildPreservesDryRunOption`, `TestRunOnce_AFailedLastSyncKeepsTheSharedFoldersPath`, `TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile`, `TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs`, `TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts`, `TestOrchestratorCleanupWithEmptyDataDirFailsLoudly`, `TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsWhenNoCleanupWorkRemains`, `TestBuildRuntimeWorkFromParentChildWorkSnapshot_DoesNotClassifyDuplicateAutomaticChildren`, `TestBuildRuntimeWorkFromParentChildWorkSnapshot_StandaloneContentRootRunsBesideChild`, `TestBuildRuntimeWork_ParentBlockedSnapshotHasNoChildWork`, `TestClassifyShortcutChildDrainResultsOnlyCleanIsAckable`, `TestBuildChildStatusDrive_RendersLifecycleState` |
 
 ## Runtime Mount Specs
 
@@ -132,7 +132,7 @@ Because one-shot child work begins after the parent safe point, final-drain and
 artifact-cleanup acknowledgements can proceed through that same live parent
 without a separate parent-done gate.
 
-Managed child mounts are runtime projections declared by the parent engine, not
+Managed child mounts are runtime mounts declared by the parent engine, not
 synthetic configured drives and not durable control-plane inventory.
 
 Runtime mount inputs are discriminated parent/child values. Parent runtime
@@ -155,7 +155,8 @@ Replacement children can start only after the live parent has published fresh
 child work commands through the normal engine path.
 
 Runtime mount values do not carry parent-owned protected child paths or
-protected roots; parent engines rebuild those from their own `shortcut_roots`.
+protected roots; parent engines rebuild those from their own record
+of the shared folders ([sync-shortcut.md](sync-shortcut.md)).
 Neither `mountSpec` nor `OrchestratorConfig` holds a resolved drive. Configured drives are compiled at the CLI
 edge into `StandaloneMountConfig`, and sync session construction consumes those
 facts through `driveops.MountSessionConfig`. `internal/multisync` derives
@@ -175,12 +176,12 @@ canonical drive ID inside `MountIdentity`, but managed child mounts report by
 stable `MountID` and do not synthesize `shared:` canonical drive IDs. The
 control socket keeps this mount-shaped internal contract. CLI `status`
 translates it at the presentation boundary into account -> drive -> shared
-folder output: public JSON nests child projections under `shared_folders` and
+folder output: public JSON nests child mounts under `shared_folders` and
 does not expose `mount_id`, `canonical_id`, or namespace IDs.
 
 Managed child token owner and sync tunables are inherited from the selected
 standalone namespace mount. There is no child pause, resume, reset, config, or
-CLI control surface. A child projection is controlled by the OneDrive shortcut
+CLI control surface. A child mount is controlled by the OneDrive shortcut
 itself and by the parent drive's pause state. Explicit standalone shared-folder
 mounts may project the same remote content root as automatic shortcut children
 when their configured local `sync_dir`s do not overlap. Duplicate automatic
@@ -190,31 +191,21 @@ Shortcut lifecycle state is producer-owned:
 
 | Situation | Durable state | Runner behavior | Parent protection |
 | --- | --- | --- | --- |
-| Shortcut binding is healthy | parent root `active` | child runner may start unless parent is paused | current child path |
-| Parent drive is paused | parent root `active` | child runner is paused with the parent | current child path |
-| Binding target cannot be refreshed | parent root `target_unavailable` | no child work command; retry on parent refresh | current child path |
-| Shortcut was authoritatively removed | parent root `removed_final_drain` | child runs a final bidirectional full sync that ends by releasing its local tree by the local delete rule, then stops after parent release | current and reserved paths until finalized |
-| Clean final drain acknowledged, parent release not yet complete | parent root `removed_release_pending` | child is already drained; release cleanup retries in parent | current and reserved paths until finalized |
-| Removed shortcut final drain cannot reach the shared-folder target | parent root `removed_final_drain` plus child retry/block state | child final-drain runner retries normally; status guides target-access recovery | current and reserved paths until finalized |
-| Released alias root still holds something when the drain is acknowledged | parent root back to `removed_final_drain` | child runs the final drain again and releases or reports what is there | current and reserved paths until finalized |
-| Removed shortcut cleanup cannot remove the emptied alias root (not a directory, removal refused) | parent root `removed_cleanup_blocked` | child is already drained; release cleanup retries in parent | current and reserved paths until finalized |
-| Parent released the alias root and child artifacts still need purge | parent root `removed_child_cleanup_pending` | no child runner; multisync purges child-owned artifacts and acknowledges completion | none |
-| A shortcut takes a name another shared folder's local folder still has, a removed one's included | parent root `other_folder_leaving`, beside the other's own record | no child work command until the other folder has followed its shortcut or, removed, has drained and is gone | the name it waits for and the paths its own folder may be at |
-| Duplicate automatic shortcut to same target in one parent | parent root `duplicate_target` | duplicate root does not publish a child work command | conflicting child paths |
-| Parent cannot safely move or inspect a renamed shortcut alias root | parent root `blocked_path` or `removed_cleanup_blocked` | no child work command while parent retries or waits for user action | current and reserved paths |
-| Child local root is a file, final symlink, or unsafe path | parent root `blocked_path` | no child work command | child path |
-| A new shortcut's path holds a folder in use that is not the shared folder's | parent root `blocked_path` | no child work command until the user moves or renames it | child path |
-| A shortcut's path holds the parent drive's own folder, renamed or deleted on OneDrive | parent root `own_folder_leaving` | no child work command until the parent's own plan moved or removed it | the paths the shared folder's own folder may be at, not the one it waits for |
-| Child local root is unavailable while the parent still owns the alias lifecycle | parent root `local_root_unavailable` | no child work command until parent retry or user recovery | child path |
-| Previously materialized child local root is renamed to one same-parent identity match | parent root remains protected while parent alias rename is applied | same child state DB restarts at new path | current path plus same-parent identity protected-root |
-| Previously materialized child local root is missing with no same-parent identity match | parent deletes only the shortcut alias, then parent root `removed_child_cleanup_pending` | no child runner, as its folder is gone; multisync purges child-owned artifacts and acknowledges completion | none |
-| Previously materialized child local root has multiple same-parent identity matches | parent root `rename_ambiguous` | no child work command until user resolves ambiguity | current and candidate paths |
-| Local alias rename/delete cannot mutate the placeholder | parent root `alias_mutation_blocked` | no child work command while parent retries | current and candidate paths |
+| Shortcut binding is healthy | `active` | child runner may start unless parent is paused | its folder and the shortcut's place |
+| Parent drive is paused | `active` | child runner is paused with the parent | the same |
+| The shared folder cannot be at its place yet: another file or folder is there, a folder above is a link, OneDrive or the disk refused a move | `waiting`, with the reason | no child work command; tried again on every pass | the same |
+| Binding target cannot be refreshed | `target_unavailable` | no child work command; retry on parent refresh | the same |
+| Another shortcut of the parent already syncs the same shared folder | `waiting`, with the reason | no child work command | the shortcut's place |
+| Shortcut was authoritatively removed | `removed_final_drain` | child runs a final bidirectional full sync that ends by releasing its local tree by the local delete rule, then stops after parent release | its folder |
+| That final sync cannot reach the shared folder | `removed_final_drain` plus child retry/block state | the final-drain runner retries normally; status guides target-access recovery | its folder |
+| Clean final drain acknowledged, parent release not yet complete | `removed_release_pending` | child is already drained; release cleanup retries in parent | its folder |
+| The released folder still holds something when the drain is acknowledged | back to `removed_final_drain` | child runs the final drain again and releases or reports what is there | its folder |
+| The emptied folder cannot be removed, or the folder of a removed one is not where it was and not known to be gone | `removed_release_pending`, with the reason | child is already drained; release cleanup retries in parent | its folder |
+| The folder here is released, or the user deleted it | `removed_child_cleanup_pending` | no child runner; multisync purges child-owned artifacts and acknowledges completion | none |
 
 Shortcut child work publication is split by authority. The parent engine is the
 only runtime that calls Graph delta/list/get for the parent drive. It
-classifies shortcut placeholder observations, persists parent-owned
-`shortcut_roots`, suppresses those aliases from normal content planning,
+classifies shortcut placeholder observations, records them, suppresses those shortcuts from normal content planning,
 mutates shortcut placeholders by `binding_item_id`, and publishes child work
 commands to `internal/multisync`:
 
@@ -222,7 +213,7 @@ commands to `internal/multisync`:
 - final-drain child work commands tell multisync to run the child once in
   bidirectional full-reconcile mode
 - cleanup requests tell multisync to purge child-owned artifacts after child
-  sync is clean and the parent has released its protected alias path; each
+  sync is clean and the parent has released its protected path; each
   request carries an opaque acknowledgement reference and child mount ID, and
   multisync rejects incomplete requests instead
   of deriving scope from parent namespace data
@@ -233,16 +224,14 @@ commands to `internal/multisync`:
   `removed_final_drain`
 - empty complete batches are applied through the same engine handler path
   because they mean the parent engine completed a parent-drive enumeration and
-  saw no current shortcut aliases; empty incremental batches are skipped
-- a shortcut whose name another shared folder's local folder still has gets its
-  own parent `shortcut_roots` record, which waits (`other_folder_leaving`)
-  until that folder is gone, for a removed one after its final drain
-- all active, conflicted, unavailable, waiting, release-pending, and
-  removed-final-drain paths
-  remain parent protected paths
+  saw no current shortcuts; empty incremental batches are skipped
+- a shared folder whose place another's folder still has waits (`waiting`) until
+  that folder is gone, for a removed one after its final drain
+- the folder of every shared folder stays out of the parent's own sync until it
+  is released
 - runnable child work snapshots carry the parent-observed local root identity when
   available; child engines verify that identity before startup and full scans
-  so a deleted/recreated or moved projection cannot be mistaken for an empty
+  so a deleted/recreated or moved folder cannot be mistaken for an empty
   tree to sync
 - in one-shot mode, each configured parent runs as an ordinary engine and
   children are admitted from that parent's latest exact child-work snapshot only
@@ -261,7 +250,7 @@ boundary without letting the control plane rediscover remote state.
 
 Parent shortcut lifecycle transition decisions are centralized in
 `syncshortcut`. The parent shell consumes remote shortcut observations,
-protected-root local observations, stored `shortcut_roots`, and child-drain
+protected-root local observations, the recorded shared folders, and child-drain
 acknowledgements, executes Graph/filesystem/store effects at its own I/O
 boundary, and feeds those value outcomes through its helpers. Multisync
 consumes only the resulting child work snapshot: start normal child
@@ -270,17 +259,15 @@ commands, acknowledge clean drain through the live parent
 `shortcutChildAckHandle`, then stop and forget child runtime state after the
 parent release succeeds.
 
-Runtime mount-set construction does not inspect or mutate parent shortcut alias
-roots. Parent engines create, reserve, move, block, or release alias
-projections inside their sync root. Child engine construction may still fail
-with `ErrMountRootUnavailable` when the parent has not made a runnable child
-root available; that is reported as mount startup state rather than converted
-into parent alias policy by multisync.
+Runtime mount-set construction neither reads nor changes shared folders' folders.
+Only the parent engine makes, moves or releases them. Child engine construction
+may still fail with `ErrMountRootUnavailable` when the folder is not there; that
+is reported as mount startup state.
 
 Authoritative removal is a two-owner lifecycle transition. The parent marks the
 shortcut root `removed_final_drain` and keeps its protected path active. The
 control plane runs the child as an ordinary bidirectional full reconcile so
-local content changes in the projection can reach the shared-folder target. If
+local content changes in the folder here can reach the shared-folder target. If
 the child reports retry/block/content failures, root unavailability, target
 access loss, or no mount report, the typed final-drain result is not
 acknowledged and the parent protection remains. The child state DB remains the
@@ -290,7 +277,7 @@ holds nothing: its last pass left no work, it was not a dry run, it holds no
 delete of a local file and no file an interrupted removal set aside, and the
 release that ends the drain, `RunOptions.ReleaseLocalTree`, took the whole
 tree out of the sync folder by the local delete rule, sync-engine.md), and the
-blocked detail says in counts what holds it and names what the release kept:
+state detail says in counts what holds it and names what the release kept:
 content sync does not sync in the folder-not-empty sentence of an ordinary
 folder delete, a folder that cannot be written to in a sentence of its own
 (`TestClassifyShortcutChildDrainReport_CleanOnlyWhenTheLocalTreeMayGo`,
@@ -298,14 +285,14 @@ folder delete, a folder that cannot be written to in a sentence of its own
 `TestFinalDrain_RunsBidirectionalFullReconcileInOneShotAndWatch`). Only a
 `clean` final-drain result produces an opaque acknowledgement to the live
 parent engine. The parent
-first persists `removed_release_pending`, then removes the emptied alias root
+first persists `removed_release_pending`, then removes the emptied folder
 only as an empty directory. A root that
 still holds something goes back to the final drain, so the child that owns the
 content runs again. If removing the empty root fails, the parent persists
-`removed_cleanup_blocked` and retries from that durable truth on startup or
+why and retries from that durable truth on startup or
 later parent refresh. When release cleanup
 succeeds, the old binding stays in the parent store as
-`removed_child_cleanup_pending`: the alias path is no longer protected and no
+`removed_child_cleanup_pending`: its path is no longer protected and no
 child runner is published, but the parent explicitly publishes a child artifact
 cleanup request. Multisync first removes the empty files that the child's
 unfinished uploads left with the people who share the folder
@@ -345,8 +332,8 @@ looked at again at the next start; it never fails the sync
 `TestSyncStart_KeepsStateWhoseSharedFolderADriveMayStillHave`). Upload
 sessions of such a child expire by themselves (`driveops.StaleSessionAge`).
 
-Local alias deletion is explicit and local-only. If the user deletes the local
-shortcut alias while the parent root is active, the parent deletes only the
+Deleting a shared folder's folder here is local-only. If the user deletes it
+while the parent root is active, the parent deletes only the
 shortcut placeholder. This does not delete
 the shared-folder target and does not mutate configured standalone shared-drive
 catalog records. With its folder gone there is nothing for the child to drain:
@@ -354,28 +341,20 @@ the root becomes `removed_child_cleanup_pending` (`local_copy_deleted`), so the
 child's state is purged as after any other removal. A
 root that was waiting for its final drain when the user deleted its folder goes
 the same way, and a shortcut that waited for its name takes it
-(`TestPlanRetiringShortcutRoot_ADeletedLocalCopyIsCleanedUp`).
+(`TestEngine_AFolderDeletedHereDuringItsFinalSyncIsCleanedUp`).
 The change list then reports the delete back, which changes no root on its way
 out (`TestPlanShortcutRootTopology_TheEchoOfADeleteChangesNoRemovedSharedFolder`).
 
-Local shortcut alias deletion and same-parent local shortcut alias rename are
-not target-content delete or target-content rename operations. Parent engines
-own the local observation and shortcut placeholder mutation by
-`binding_item_id`. If the alias directory later appears at exactly one sibling
-path with the same stored identity, the parent alias rename is applied and the
-same child mount ID restarts at the new path. If the alias disappears with no
-same-parent identity candidate, the parent deletes only the shortcut alias and
-publishes the child's cleanup. During all blocked or retiring states, parent
-observation suppresses protected roots so they are not uploaded into the parent
-drive. Cross-parent behavior is unsupported by design: parent engines are
-isolated by account/namespace authority and never compare shortcut roots across
-parents.
+Renaming, moving or deleting the folder here never touches the shared folder's
+content: only its shortcut is moved or deleted, by the parent engine. The child
+mount ID and its state stay with the shortcut's item ID, so the child goes on at
+the new path. Parent engines are isolated by account and never compare their
+shared folders.
 
 Status is the guided recovery surface for these states. Non-active shortcut
-children expose the protected current path, reserved previous/candidate paths,
-state/reason/detail, concise `recovery_action`, and
-`auto_retry` from the parent shortcut-root status snapshot,
-plus sync-owned typed issue/recovery classes for JSON consumers. None of this
+children expose state, reason, detail, a concise `recovery_action`, `auto_retry`
+and, for JSON consumers, a typed recovery class from the parent's status
+snapshot. None of this
 status-only metadata comes from multisync child work snapshots.
 
 ## Boundary To The Engine
@@ -393,10 +372,10 @@ This split keeps the engine package focused on one mounted content root at a
 time while allowing the CLI to run any number of mounts through one consistent control
 surface.
 
-Parent engines rebuild protected child-root paths from parent-owned
-`shortcut_roots`: reserved relative paths, binding IDs, target identity, and
-optional filesystem identity. Multisync receives only the parent-declared child
-child work snapshots derived from those rows. Parent namespace decisions
+Parent engines rebuild protected child-root paths from the parent-owned
+record of the shared folders: reserved relative paths, binding IDs, target identity, and
+optional filesystem identity. Multisync receives only the child work
+snapshots the parent derives from it. Parent namespace decisions
 and retry/block state remain in the parent engine.
 
 ## `Orchestrator`

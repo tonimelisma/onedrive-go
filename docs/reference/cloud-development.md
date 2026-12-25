@@ -105,6 +105,8 @@ if [ -d onedrive-go ]; then
   fi
   # The go.mod toolchain: the image's go fetches it into the module cache.
   export GOTOOLCHAIN="$(awk '/^toolchain /{print $2}' go.mod)"
+  # Also for the session: the image's own go is newer and would be used instead.
+  go env -w GOTOOLCHAIN="$GOTOOLCHAIN"
   go version
   # Formatters and linter at the versions devtool requires, on every PATH.
   GOBIN=/usr/local/bin go install mvdan.cc/gofumpt@v0.9.2

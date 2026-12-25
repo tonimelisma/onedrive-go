@@ -33,6 +33,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 const (
@@ -479,7 +480,7 @@ func stubTokenSourceFn(_ string, _ *slog.Logger) (graph.TokenSource, error) {
 }
 
 // Validates: R-2.4.8
-func TestBuildRuntimeMountSet_DoesNotInspectParentShortcutAliasRoot(t *testing.T) {
+func TestBuildRuntimeMountSet_DoesNotLookIntoASharedFoldersFolder(t *testing.T) {
 	xdgHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", xdgHome)
 
@@ -660,7 +661,7 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 		ackCleanupFn := func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
 			return syncshortcut.ShortcutChildWorkSnapshot{}, nil
 		}
-		if req.Mount.projectionKind() == MountProjectionStandalone {
+		if req.Mount.kind() == MountKindStandalone {
 			ackDrainFn = func(_ context.Context, ack syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
 				assert.False(t, ack.Ref.IsZero())
 				//nolint:testifylint // the ack runs on the pass's goroutine, where require cannot end the test
@@ -687,7 +688,7 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 			ackDrainFn:   ackDrainFn,
 			ackCleanupFn: ackCleanupFn,
 			runOnceFn: func(ctx context.Context, mode syncdomain.SyncMode, opts syncengine.RunOptions) (*syncengine.Report, error) {
-				if req.Mount.projectionKind() == MountProjectionStandalone {
+				if req.Mount.kind() == MountKindStandalone {
 					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
 						return nil, assert.AnError
 					}
@@ -774,7 +775,7 @@ func TestBuildEngineWork_FinalDrainChildPreservesDryRunOption(t *testing.T) {
 }
 
 // Validates: R-2.4.8
-func TestRunOnce_FinalDrainChildFailureKeepsProjectionReserved(t *testing.T) {
+func TestRunOnce_AFailedLastSyncKeepsTheSharedFoldersPath(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	parent := testStandaloneMount(t, "personal:final-drain-fail-example-com", "Parent")
@@ -794,7 +795,7 @@ func TestRunOnce_FinalDrainChildFailureKeepsProjectionReserved(t *testing.T) {
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, mode syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-				if req.Mount.projectionKind() == MountProjectionStandalone {
+				if req.Mount.kind() == MountKindStandalone {
 					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
 						return nil, assert.AnError
 					}
@@ -834,7 +835,7 @@ func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testin
 	orch := NewOrchestrator(cfg)
 	cleanupAckRef := testShortcutChildAckRef(t, "binding-discard")
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		assert.Equal(t, MountProjectionStandalone, req.Mount.projectionKind())
+		assert.Equal(t, MountKindStandalone, req.Mount.kind())
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
 				if req.Mount.shortcutChildWorkSink() == nil {
@@ -878,8 +879,8 @@ func TestRunOnce_DropsStaleChildSkipAfterParentPublishesRunnableChild(t *testing
 
 	var childRan atomic.Bool
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		switch req.Mount.projectionKind() {
-		case MountProjectionStandalone:
+		switch req.Mount.kind() {
+		case MountKindStandalone:
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
 					if req.Mount.shortcutChildWorkSink() == nil {
@@ -889,12 +890,12 @@ func TestRunOnce_DropsStaleChildSkipAfterParentPublishesRunnableChild(t *testing
 					return &syncengine.Report{}, err
 				},
 			}, nil
-		case MountProjectionChild:
+		case MountKindChild:
 			assert.Equal(t, childID, req.Mount.id().String())
 			childRan.Store(true)
 			return &mockEngine{report: &syncengine.Report{Mode: syncdomain.SyncBidirectional, Downloads: 1}}, nil
 		default:
-			return nil, fmt.Errorf("unexpected projection %s", req.Mount.projectionKind())
+			return nil, fmt.Errorf("unexpected mount kind %s", req.Mount.kind())
 		}
 	}
 
@@ -930,8 +931,8 @@ func TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip(t *testing.T) 
 
 	var childRan atomic.Bool
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		switch req.Mount.projectionKind() {
-		case MountProjectionStandalone:
+		switch req.Mount.kind() {
+		case MountKindStandalone:
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
 					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
@@ -948,12 +949,12 @@ func TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip(t *testing.T) 
 					return &syncengine.Report{}, nil
 				},
 			}, nil
-		case MountProjectionChild:
+		case MountKindChild:
 			assert.Equal(t, childID, req.Mount.id().String())
 			childRan.Store(true)
 			return &mockEngine{report: &syncengine.Report{Mode: syncdomain.SyncBidirectional, Downloads: 1}}, nil
 		default:
-			return nil, fmt.Errorf("unexpected projection %s", req.Mount.projectionKind())
+			return nil, fmt.Errorf("unexpected mount kind %s", req.Mount.kind())
 		}
 	}
 
@@ -1439,7 +1440,7 @@ func TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *testi
 	child.Engine.RemoteDriveID = testChildRemoteDriveID
 	child.Engine.RemoteItemID = testChildRemoteRootID
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		if req.Mount.projectionKind() == MountProjectionStandalone {
+		if req.Mount.kind() == MountKindStandalone {
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
 					if !assert.False(t, startup.Swap(true), "parent child work sink published more than once") {
@@ -1823,8 +1824,8 @@ func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *test
 	child.Engine.RemoteDriveID = testChildRemoteDriveID
 	child.Engine.RemoteItemID = testChildRemoteRootID
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		switch req.Mount.projectionKind() {
-		case MountProjectionStandalone:
+		switch req.Mount.kind() {
+		case MountKindStandalone:
 			return &mockEngine{
 				runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
 					startup = true
@@ -1842,7 +1843,7 @@ func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *test
 					return ctx.Err()
 				},
 			}, nil
-		case MountProjectionChild:
+		case MountKindChild:
 			if !assert.True(t, startup, "child engine started before parent snapshot") {
 				return nil, assert.AnError
 			}
@@ -1855,7 +1856,7 @@ func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *test
 				},
 			}, nil
 		default:
-			assert.Fail(t, "unexpected mount projection")
+			assert.Fail(t, "unexpected mount kind")
 		}
 		return nil, assert.AnError
 	}
@@ -1924,13 +1925,13 @@ func newLiveParentSnapshotWatchHarness(
 	firstSnapshot := shortcutSnapshot(t, parent.CanonicalID.String(), firstBinding, "First")
 	secondSnapshot := shortcutSnapshot(t, parent.CanonicalID.String(), secondBinding, "Second")
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		switch req.Mount.projectionKind() {
-		case MountProjectionStandalone:
+		switch req.Mount.kind() {
+		case MountKindStandalone:
 			return harness.parentSnapshotEngine(t, req.Mount, firstSnapshot, secondSnapshot), nil
-		case MountProjectionChild:
+		case MountKindChild:
 			return harness.childSnapshotEngine(t, req.Mount.id().String(), firstChildID, secondChildID, &firstStartedOnce, &secondStartedOnce), nil
 		default:
-			assert.Fail(t, "unexpected mount projection")
+			assert.Fail(t, "unexpected mount kind")
 		}
 		return nil, assert.AnError
 	}
@@ -2004,7 +2005,7 @@ func shortcutSnapshot(
 	t *testing.T,
 	namespaceID string,
 	bindingItemID string,
-	alias string,
+	name string,
 ) syncshortcut.ShortcutChildWorkSnapshot {
 	t.Helper()
 
@@ -2012,11 +2013,11 @@ func shortcutSnapshot(
 		namespaceID,
 		syncshortcut.ShortcutChildRunCommand{
 			ChildMountID: config.ChildMountID(namespaceID, bindingItemID),
-			DisplayName:  alias,
+			DisplayName:  name,
 			Engine: syncshortcut.ShortcutChildEngineSpec{
-				LocalRoot:     filepath.Join(os.TempDir(), "parent", "Shortcuts", alias),
+				LocalRoot:     filepath.Join(os.TempDir(), "parent", "Shortcuts", name),
 				RemoteDriveID: testChildRemoteDriveID,
-				RemoteItemID:  "remote-child-" + strings.ToLower(alias),
+				RemoteItemID:  "remote-child-" + strings.ToLower(name),
 			},
 			Mode:   syncshortcut.ShortcutChildRunModeNormal,
 			AckRef: testShortcutChildAckRef(t, bindingItemID),
@@ -2053,7 +2054,7 @@ func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
 	var firstOldMount, secondChildMount *mountSpec
 	for i := range initialDecisions.Mounts {
 		mount := initialDecisions.Mounts[i]
-		if mount.projectionKind() != MountProjectionChild {
+		if mount.kind() != MountKindChild {
 			continue
 		}
 		switch mount.id().String() {
@@ -2095,7 +2096,7 @@ func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
 	)
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
 		// The reconcile below calls this on the test's goroutine.
-		require.Equal(t, MountProjectionChild, req.Mount.projectionKind())
+		require.Equal(t, MountKindChild, req.Mount.kind())
 		assert.Equal(t, firstNew.ChildMountID, req.Mount.id().String())
 		events = append(events, "start-first")
 		return &mockEngine{}, nil
@@ -2224,12 +2225,12 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
 	require.NoError(t, err)
 	child := testPublishedShortcutChild(t)
-	child.Engine.LocalRootIdentity = &syncshortcut.ShortcutRootIdentity{Device: 1, Inode: 2}
+	child.Engine.LocalRootIdentity = &synctree.RootIdentity{Device: 1, Inode: 2}
 	oldDecisions, err := buildRuntimeWorkForParents(parentMounts, testParentSnapshots(&parent, child), t.TempDir())
 	require.NoError(t, err)
 
 	nextChild := child
-	nextChild.Engine.LocalRootIdentity = &syncshortcut.ShortcutRootIdentity{Device: 3, Inode: 4}
+	nextChild.Engine.LocalRootIdentity = &synctree.RootIdentity{Device: 3, Inode: 4}
 	nextParentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
 	require.NoError(t, err)
 	newDecisions, err := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, nextChild), t.TempDir())
@@ -2237,7 +2238,7 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 
 	var oldChildMount *mountSpec
 	for i := range oldDecisions.Mounts {
-		if oldDecisions.Mounts[i].projectionKind() == MountProjectionChild {
+		if oldDecisions.Mounts[i].kind() == MountKindChild {
 			oldChildMount = oldDecisions.Mounts[i]
 			break
 		}
@@ -2258,7 +2259,7 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 		},
 	}
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		if req.Mount.projectionKind() == MountProjectionChild {
+		if req.Mount.kind() == MountKindChild {
 			// The apply below calls this on the test's goroutine.
 			require.Equal(t, []string{"stop-child"}, events)
 			events = append(events, "start-child")
@@ -2307,10 +2308,10 @@ func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t 
 	require.NoError(t, err)
 	var parentMount, childMount *mountSpec
 	for _, mount := range decisions.Mounts {
-		switch mount.projectionKind() {
-		case MountProjectionStandalone:
+		switch mount.kind() {
+		case MountKindStandalone:
 			parentMount = mount
-		case MountProjectionChild:
+		case MountKindChild:
 			childMount = mount
 		}
 	}
@@ -2348,7 +2349,7 @@ func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t 
 	}
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
 		// The apply below calls this on the test's goroutine.
-		require.Equal(t, MountProjectionStandalone, req.Mount.projectionKind())
+		require.Equal(t, MountKindStandalone, req.Mount.kind())
 		events = append(events, "start-parent")
 		return &mockEngine{
 			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
@@ -2405,10 +2406,10 @@ func TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot(
 
 	var parentMount, childMount *mountSpec
 	for _, mount := range decisions.Mounts {
-		switch mount.projectionKind() {
-		case MountProjectionStandalone:
+		switch mount.kind() {
+		case MountKindStandalone:
 			parentMount = mount
-		case MountProjectionChild:
+		case MountKindChild:
 			childMount = mount
 		}
 	}
@@ -2440,7 +2441,7 @@ func TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot(
 	var restarted []mountID
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
 		// The event handling below calls this on the test's goroutine.
-		require.Equal(t, MountProjectionStandalone, req.Mount.projectionKind())
+		require.Equal(t, MountKindStandalone, req.Mount.kind())
 		restarted = append(restarted, req.Mount.id())
 		return &mockEngine{
 			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
@@ -3622,7 +3623,7 @@ func TestRunOnce_DriveWhoseSharedFoldersCannotBeSetUpIsOneSelectedDrive(t *testi
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
 		// A shared folder's factory call would come from its own run's
 		// goroutine, so this asserts and fails the call instead of requiring.
-		if !assert.Equal(t, MountProjectionStandalone, req.Mount.projectionKind(), "no shared folder can be set up") {
+		if !assert.Equal(t, MountKindStandalone, req.Mount.kind(), "no shared folder can be set up") {
 			return nil, assert.AnError
 		}
 		return &mockEngine{

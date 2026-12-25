@@ -50,22 +50,21 @@ func TestEngine_SharedFoldersRenamedOntoEachOthersNamesKeepTheirOwnFolders(t *te
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 			own := bindTwoSharedFolders(t, eng, syncRoot)
 			renameSharedFoldersOnline(t, eng, tc.first, tc.last)
 
 			for pass := range 3 {
 				assertEachSharedFolderIsItsOwn(t, eng, syncRoot, own, pass)
 
-				_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-				require.NoError(t, err)
+				placeSharedFolders(t, eng)
 			}
 
 			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			for i := range roots {
 				assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[i].State, roots[i].BindingItemID)
-				assert.Equal(t, []string{roots[i].RelativeLocalPath}, roots[i].ProtectedPaths, roots[i].BindingItemID)
+				assert.Equal(t, roots[i].Online, roots[i].Agreed, roots[i].BindingItemID)
 			}
 			assertSharedFoldersAt(t, eng, syncRoot, tc.wantLocation)
 		})
@@ -79,12 +78,12 @@ func TestEngine_SharedFoldersRenamedOntoEachOthersNamesKeepTheirOwnFolders(t *te
 func TestEngine_ASwapOfSharedFoldersInterruptedAnywhereIsFinishedNextTime(t *testing.T) {
 	t.Parallel()
 
-	aside := syncshortcut.ShortcutRootSetAsideName
+	aside := syncshortcut.Place{}.TemporaryPlace(0).Name
 	steps := []struct {
 		name     string
 		from, to string
 	}{
-		{name: "the temporary name recorded, nothing moved"},
+		{name: "nothing moved"},
 		{name: "the first folder set aside", from: "Alpha", to: aside},
 		{name: "the second folder moved", from: "Beta", to: "Alpha"},
 		{name: "the first folder moved to its new name", from: aside, to: "Beta"},
@@ -93,24 +92,15 @@ func TestEngine_ASwapOfSharedFoldersInterruptedAnywhereIsFinishedNextTime(t *tes
 		t.Run(steps[crashedAt].name, func(t *testing.T) {
 			t.Parallel()
 
-			eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 			own := bindTwoSharedFolders(t, eng, syncRoot)
 			renameSharedFoldersOnline(t, eng, [2]string{"a", "Beta"}, [2]string{"b", "Alpha"})
-			roots, err := eng.store.ListShortcutRoots(t.Context())
-			require.NoError(t, err)
-			for i := range roots {
-				if roots[i].BindingItemID == "a" {
-					roots[i].ProtectedPaths = append(roots[i].ProtectedPaths, aside)
-				}
-			}
-			require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), roots))
 			for _, step := range steps[1 : crashedAt+1] {
 				require.NoError(t, os.Rename(filepath.Join(syncRoot, step.from), filepath.Join(syncRoot, step.to)))
 			}
 			assertEachSharedFolderIsItsOwn(t, eng, syncRoot, own, 0)
 
-			_, err = eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-			require.NoError(t, err)
+			placeSharedFolders(t, eng)
 
 			assertEachSharedFolderIsItsOwn(t, eng, syncRoot, own, 1)
 			assertSharedFoldersAt(t, eng, syncRoot, map[string]string{"a": "Beta", "b": "Alpha"})
@@ -126,7 +116,7 @@ func assertSharedFoldersAt(t *testing.T, eng *testEngine, syncRoot string, want 
 
 	for binding, name := range want {
 		assert.FileExists(t, filepath.Join(syncRoot, name, "of-"+binding))
-		assert.Equal(t, name, sharedFolderRecord(t, eng, binding).RelativeLocalPath, "nothing was renamed on OneDrive")
+		assert.Equal(t, name, sharedFolderRecord(t, eng, binding).Online.Name, "nothing was renamed on OneDrive")
 	}
 	folders, err := os.ReadDir(syncRoot)
 	require.NoError(t, err)
@@ -136,25 +126,20 @@ func assertSharedFoldersAt(t *testing.T, eng *testEngine, syncRoot string, want 
 // bindTwoSharedFolders gives eng two active shared folders, binding a in
 // Alpha and binding b in Beta, each with a file named after its binding, and
 // returns the identity of each binding's own folder.
-func bindTwoSharedFolders(t *testing.T, eng *testEngine, syncRoot string) map[string]synctree.FileIdentity {
+func bindTwoSharedFolders(t *testing.T, eng *testEngine, syncRoot string) map[string]synctree.RootIdentity {
 	t.Helper()
 
 	records := make([]syncshortcut.ShortcutRootRecord, 0, 2)
-	own := make(map[string]synctree.FileIdentity, 2)
+	own := make(map[string]synctree.RootIdentity, 2)
 	for binding, name := range map[string]string{"a": "Alpha", "b": "Beta"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, name), 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(syncRoot, name, "of-"+binding), []byte("content"), 0o600))
-		identity, err := eng.syncTree.IdentityNoFollow(name)
+		identity, err := eng.syncTree.FolderIdentity(name)
 		require.NoError(t, err)
 		own[binding] = identity
-		records = append(records, syncshortcut.ShortcutRootRecord{
-			NamespaceID: syncfixture.ShortcutNamespaceTestID, BindingItemID: binding,
-			RelativeLocalPath: name, LocalAlias: name,
-			RemoteDriveID: driveid.New("drive-" + binding), RemoteItemID: "target-" + binding, RemoteIsFolder: true,
-			State: syncshortcut.ShortcutRootStateActive, ProtectedPaths: []string{name}, LocalRootIdentity: &identity,
-		})
+		records = append(records, sharedFolderAt(binding, name, &identity))
 	}
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), records))
+	recordSharedFolders(t, eng, records...)
 
 	return own
 }
@@ -168,7 +153,7 @@ func renameSharedFoldersOnline(t *testing.T, eng *testEngine, renames ...[2]stri
 	for _, renamed := range renames {
 		upserts = append(upserts, sharedFolderNamed(renamed[0], renamed[1]))
 	}
-	_, err := eng.store.ApplyShortcutTopology(t.Context(), syncshortcut.ShortcutTopologyBatch{
+	_, err := eng.store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
 		Upserts:     upserts,
@@ -179,7 +164,7 @@ func renameSharedFoldersOnline(t *testing.T, eng *testEngine, renames ...[2]stri
 // sharedFolderNamed is what OneDrive reports of the shortcut binding under name.
 func sharedFolderNamed(binding, name string) syncshortcut.ShortcutBindingUpsert {
 	return syncshortcut.ShortcutBindingUpsert{
-		BindingItemID: binding, RelativeLocalPath: name, LocalAlias: name,
+		BindingItemID: binding, Online: syncshortcut.Place{Name: name},
 		RemoteDriveID: "drive-" + binding, RemoteItemID: "target-" + binding, RemoteIsFolder: true,
 	}
 }
@@ -188,7 +173,7 @@ func sharedFolderNamed(binding, name string) syncshortcut.ShortcutBindingUpsert 
 // folder it had at first, and every folder of the sync root to the parent
 // drive's protected ones.
 func assertEachSharedFolderIsItsOwn(
-	t *testing.T, eng *testEngine, syncRoot string, own map[string]synctree.FileIdentity, pass int,
+	t *testing.T, eng *testEngine, syncRoot string, own map[string]synctree.RootIdentity, pass int,
 ) {
 	t.Helper()
 
@@ -197,16 +182,69 @@ func assertEachSharedFolderIsItsOwn(
 	require.Len(t, roots, 2)
 	for i := range roots {
 		require.NotNil(t, roots[i].LocalRootIdentity, "pass %d: %s forgot its folder", pass, roots[i].BindingItemID)
-		assert.True(t, synctree.SameIdentity(own[roots[i].BindingItemID], *roots[i].LocalRootIdentity),
+		assert.True(t, synctree.SameRoot(own[roots[i].BindingItemID], *roots[i].LocalRootIdentity),
 			"pass %d: %s took the other shared folder's folder", pass, roots[i].BindingItemID)
 	}
-	protected := make([]string, 0, len(roots))
-	for _, root := range syncshortcut.ProtectedRootsForShortcutRoots(roots, syncfixture.ShortcutNamespaceTestID) {
-		protected = append(protected, root.Path)
-	}
+	require.NoError(t, eng.protectedRoots.refresh(t.Context()))
+	protected := eng.protectedRoots.current()
 	folders, err := os.ReadDir(syncRoot)
 	require.NoError(t, err)
 	for _, folder := range folders {
-		assert.Contains(t, protected, folder.Name(), "pass %d: the parent drive would sync this folder as its own", pass)
+		info, err := eng.syncTree.Lstat(folder.Name())
+		require.NoError(t, err)
+		_, holds := syncshortcut.ProtectedRootOfDirectory(folder.Name(), filepath.Join(syncRoot, folder.Name()), info, protected)
+		assert.True(t, holds, "pass %d: the parent drive would sync this folder as its own", pass)
 	}
+}
+
+// Validates: R-2.4.19
+func TestRunOnce_ThreeSharedFoldersRenamedInARingHereAreFollowed(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	shareOnline(remote, "root")
+	for id, name := range map[string]string{"binding-2": "Two", "binding-3": "Three"} {
+		remote.addFolder(id, "root", name)
+		item := remote.items[id]
+		item.RemoteDriveID, item.RemoteItemID, item.RemoteIsFolder = "drive-"+id, "target-"+id, true
+	}
+	eng, syncRoot := newSharedFolderEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	for _, name := range []string{"Team", "Two", "Three"} {
+		syncfixture.WriteTestFile(t, syncRoot, name+"/of-"+name, name)
+	}
+	at := func(name string) string { return filepath.Join(syncRoot, name) }
+	for _, move := range [][2]string{{"Team", "aside"}, {"Three", "Team"}, {"Two", "Three"}, {"aside", "Two"}} {
+		require.NoError(t, os.Rename(at(move[0]), at(move[1])))
+	}
+	runScenarioPassTwice(t, eng)
+
+	for id, now := range map[string][2]string{
+		"binding-1": {"Two", "of-Team"}, "binding-2": {"Three", "of-Two"}, "binding-3": {"Team", "of-Three"},
+	} {
+		assert.Equal(t, now[0], remote.items[id].Name)
+		assert.FileExists(t, at(filepath.Join(now[0], now[1])))
+	}
+}
+
+// A shared folder and a folder of the drive's own change names here. Neither can
+// have its name on OneDrive before the other gives it up: the shortcut steps
+// aside. Neither folder's files go to the other's place.
+//
+// Validates: R-2.4.19, R-2.4.21, R-2.4.23
+func TestRunOnce_ASharedFolderAndTheDrivesOwnSwapNamesHere(t *testing.T) {
+	t.Parallel()
+
+	remote, eng, syncRoot := syncedSharedFolder(t, "root", nil)
+	at := func(name string) string { return filepath.Join(syncRoot, name) }
+	require.NoError(t, os.Rename(at("Team"), at("aside")))
+	require.NoError(t, os.Rename(at("docs"), at("Team")))
+	require.NoError(t, os.Rename(at("aside"), at("docs")))
+	runScenarioPassTwice(t, eng)
+
+	assert.Equal(t, map[string]string{"Team": "/", "Team/a.txt": "a\n", "docs": "/"}, remote.tree())
+	assert.Equal(t, "docs", remote.items["binding-1"].Name)
+	assert.Empty(t, onlyShortcutRoot(t, eng).StateDetail)
+	assert.FileExists(t, at("docs/friends.txt"))
+	assert.FileExists(t, at("Team/a.txt"))
 }

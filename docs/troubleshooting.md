@@ -172,7 +172,8 @@ opened, sync stops for that drive and prints the command to reset it:
 onedrive-go drive reset-sync-state --drive user@example.com
 ```
 
-This deletes only onedrive-go's record of what was synced. Your files on both
+This deletes only onedrive-go's record of what was synced, not of where your shared
+folders are. Your files on both
 sides are kept, and the next sync merges them like a first sync (identical
 files are recognized; differing ones become conflict copies).
 

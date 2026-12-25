@@ -617,8 +617,9 @@ func TestStoreItems_WhatSyncLeavesAloneKeepsItsName(t *testing.T) {
 		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueHashError},
 	}))
 	o := &LookOptions{
-		Began: d.tick(), Protected: []string{"shared"},
-		Filter: syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{IgnoredPaths: []string{"f"}}),
+		Began: d.tick(), Protected: map[string]ProtectedPath{"shared": {There: true}},
+		Shortcuts: []LookShortcut{{ID: "link", Name: "shared"}},
+		Filter:    syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{IgnoredPaths: []string{"f"}}),
 	}
 	_, look, err := d.ReadLook(ctx, o)
 	require.NoError(t, err)
@@ -639,7 +640,9 @@ func TestStoreItems_AnItemThatLeftAHiddenNameIsShownOnce(t *testing.T) {
 	for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
 	}
 	d.observe(fileThere("f", "seen", "seen/f"))
-	_, look, err := d.ReadLook(t.Context(), &LookOptions{Began: d.tick(), Protected: []string{"dir/f"}})
+	_, look, err := d.ReadLook(t.Context(), &LookOptions{
+		Began: d.tick(), Filter: syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{IgnoredPaths: []string{"dir/f"}}),
+	})
 	require.NoError(t, err)
 	var parents []string
 	for _, e := range look[syncdecide.OneDrive].Entries {

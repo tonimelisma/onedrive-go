@@ -199,7 +199,7 @@ func TestFindOrphans_DetectsDeletedItems(t *testing.T) {
 
 	driveID := driveid.New(syncfixture.TestDriveID)
 
-	bl := syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+	bl := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "a.txt", DriveID: driveID, ItemID: "id-a", ItemType: syncdomain.ItemTypeFile},
 		{Path: "b.txt", DriveID: driveID, ItemID: "id-b", ItemType: syncdomain.ItemTypeFile},
 		{Path: "c.txt", DriveID: driveID, ItemID: "id-c", ItemType: syncdomain.ItemTypeFile},
@@ -225,7 +225,7 @@ func TestFindOrphans_NoOrphans(t *testing.T) {
 
 	driveID := driveid.New(syncfixture.TestDriveID)
 
-	bl := syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+	bl := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "a.txt", DriveID: driveID, ItemID: "id-a", ItemType: syncdomain.ItemTypeFile},
 		{Path: "b.txt", DriveID: driveID, ItemID: "id-b", ItemType: syncdomain.ItemTypeFile},
 	})
@@ -247,7 +247,7 @@ func TestFindOrphans_IgnoresOtherDrives(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 	otherDrive := driveid.New("0000000000000002")
 
-	bl := syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+	bl := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "a.txt", DriveID: driveID, ItemID: "id-a", ItemType: syncdomain.ItemTypeFile},
 		{Path: "other.txt", DriveID: otherDrive, ItemID: "id-other", ItemType: syncdomain.ItemTypeFile},
 	})

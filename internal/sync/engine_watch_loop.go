@@ -262,7 +262,8 @@ func (rt *engineFlow) runLiveStep(
 	case batch, ok := <-recvIf(observe, rt.resources.localBatches):
 		return rt.handleWatchLocalObservationBatchSignal(ctx, &batch, ok)
 	case event, ok := <-recvIf(observe, rt.resources.protectedRootEvents):
-		return rt.handleWatchProtectedRootEventSignal(ctx, &event, ok)
+		rt.handleWatchProtectedRootEventSignal(&event, ok)
+		return false, nil
 	case batch, ok := <-recvIf(observe, rt.resources.remoteBatches):
 		return rt.handleWatchRemoteBatchSignal(ctx, &batch, ok)
 	case <-recvIf(runInputOn(phase, runInputRefreshTick), rt.resources.refreshCh):
@@ -346,52 +347,29 @@ func (rt *engineFlow) handleWatchLocalObservationBatchSignal(
 	return false, rt.handleWatchLocalObservationBatch(ctx, batch)
 }
 
-func (rt *engineFlow) handleWatchProtectedRootEventSignal(
-	ctx context.Context,
-	event *syncshortcut.ProtectedRootEvent,
-	ok bool,
-) (bool, error) {
+func (rt *engineFlow) handleWatchProtectedRootEventSignal(event *syncshortcut.ProtectedRootEvent, ok bool) {
 	if !ok {
 		rt.resources.protectedRootEvents = nil
-		return false, nil
+		return
 	}
 	rt.deps.logger.Debug("a shared folder's local folder changed; checking the shared folders again",
 		slog.String("path", event.Path),
 		slog.String("binding_id", event.BindingID),
 	)
-	bl, err := rt.deps.store.Load(ctx)
-	if err != nil {
-		return false, fmt.Errorf("sync: load the synced state for protected root event: %w", err)
-	}
-	if _, refreshErr := rt.refreshAndCommitLocalCurrentState(ctx, bl); refreshErr != nil {
-		return false, fmt.Errorf("sync: refresh local_state for protected root event: %w", refreshErr)
-	}
-
-	return false, rt.reconcileSharedFolders(ctx)
-}
-
-// reconcileSharedFolders reconciles the shared folders' local folders and
-// publishes the work of a change.
-func (rt *engineFlow) reconcileSharedFolders(ctx context.Context) error {
-	changed, err := rt.shortcuts.reconcileShortcutRootLocalState(ctx)
-	if err != nil || !changed {
-		return err
-	}
-	_, err = rt.shortcuts.publishChildWork(ctx)
-
-	return err
+	rt.resources.dirtyBuf.MarkDirty()
 }
 
 // finishSettledPlan does what waited for the installed plan's actions, once
-// they have all settled: a follow-up replan, and the move of a shared folder to
-// the path the drive's own folder has just left.
+// they have all settled: a follow-up replan, and the shared folders whose
+// places those actions made, moved or freed.
 func (rt *engineFlow) finishSettledPlan(ctx context.Context) error {
 	rt.lookAgain()
-	if !rt.roots.waitForOwnFolder() || len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0 {
+	if len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0 || len(rt.roots.current()) == 0 {
 		return nil
 	}
+	_, err := rt.placeSharedFolders(ctx, placementScan{}, true)
 
-	return rt.reconcileSharedFolders(ctx)
+	return err
 }
 
 func (rt *engineFlow) handleWatchRemoteBatchSignal(

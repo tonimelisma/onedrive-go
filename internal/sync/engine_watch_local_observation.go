@@ -71,10 +71,13 @@ func (rt *engineFlow) applyLocalSnapshot(ctx context.Context, batch *syncobserve
 		result syncstore.LocalSnapshotCommitResult
 		err    error
 	)
+	commit := syncstore.LocalSnapshotCommit{
+		Rows: batch.Rows, CrossedMounts: batch.CrossedMounts, SharedFolders: batch.SharedFolders,
+	}
 	if ctx.Err() != nil {
 		err = rt.runStoppedStoreAccess(ctx, func(commitCtx context.Context) error {
 			var commitErr error
-			result, commitErr = rt.commitLocalScan(commitCtx, batch.Rows, batch.Findings, batch.CrossedMounts)
+			result, commitErr = rt.commitLocalScan(commitCtx, batch.Findings, commit)
 			return commitErr
 		})
 		if errors.Is(err, syncdomain.ErrStoreAccessTimedOut) {
@@ -85,7 +88,7 @@ func (rt *engineFlow) applyLocalSnapshot(ctx context.Context, batch *syncobserve
 			return false, nil
 		}
 	} else {
-		result, err = rt.commitLocalScan(ctx, batch.Rows, batch.Findings, batch.CrossedMounts)
+		result, err = rt.commitLocalScan(ctx, batch.Findings, commit)
 	}
 	if err != nil && isWatchShutdownError(ctx, err) {
 		rt.deps.logger.Debug("local scan not saved: the sync is stopping", slog.Any("error", err))
@@ -106,7 +109,14 @@ func (rt *engineFlow) applyLocalSnapshot(ctx context.Context, batch *syncobserve
 		rt.resources.localObs.ReplaceMountBoundaryFlags(result.MountBoundaries)
 	}
 
-	return result.RowsChanged || result.FindingsChanged, nil
+	placed := false
+	if result.SharedFolders.ToPlace {
+		if placed, err = rt.placeSharedFolders(ctx, scanned(&result.SharedFolders), true); err != nil {
+			return false, err
+		}
+	}
+
+	return result.RowsChanged || result.FindingsChanged || placed, nil
 }
 
 func (rt *engineFlow) applyLocalPatch(ctx context.Context, batch *syncobserve.LocalObservation) (bool, error) {

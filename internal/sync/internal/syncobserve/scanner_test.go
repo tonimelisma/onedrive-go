@@ -402,7 +402,7 @@ func TestDetectCaseCollisions_SyncedCrossCheck(t *testing.T) {
 
 	// Synced state has "File.txt" synced. A new event for "file.txt" arrives.
 	// The new file should collide with the synced entry.
-	synced := syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
@@ -440,7 +440,7 @@ func TestDetectCaseCollisions_EmojiOnlyDifferenceCollidesAndNamesBothFiles(t *te
 
 	// Manual test: a.txt retried "graph: conflict" forever against a synced
 	// a😀.txt, because OneDrive ignores the emoji when comparing names.
-	synced := syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "a\U0001F600.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 	events := []syncdomain.LocalStateRow{{Path: "a.txt"}}
@@ -488,7 +488,7 @@ func TestDetectCaseCollisions_CaseOnlyRenameIsNotACollision(t *testing.T) {
 
 	// mv File.txt file.txt: the synced state still names File.txt, but the scan
 	// no longer finds it on disk, so nothing collides.
-	synced := syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 	events := []syncdomain.LocalStateRow{
@@ -509,7 +509,7 @@ func TestDetectCaseCollisions_SyncedExactMatch_NoCollision(t *testing.T) {
 	t.Parallel()
 
 	// Synced state has "File.txt" synced. Event for "File.txt" (same casing) is NOT a collision.
-	synced := syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
@@ -529,7 +529,7 @@ func TestDetectCaseCollisions_SyncedAndEventCollision(t *testing.T) {
 	// Synced state has "FILE.txt" synced. Two new events: "File.txt" and "file.txt".
 	// All three should be treated as colliders, but only the events are flagged
 	// (synced entry is already synced and produces no event).
-	synced := syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "FILE.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
@@ -548,7 +548,7 @@ func TestDetectCaseCollisions_SyncedInSubdir(t *testing.T) {
 	t.Parallel()
 
 	// Synced state has "docs/Report.md". Event for "docs/report.md" — collision.
-	synced := syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "docs/Report.md", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 

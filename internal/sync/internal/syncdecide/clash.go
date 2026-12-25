@@ -69,12 +69,27 @@ func claim(x *row, at slot) int {
 
 // areOne reports whether an item on OneDrive and one known only here are the
 // same: two folders, or two files with equal content. This side does not have
-// the first, or has it as a folder that nothing here stays in.
+// the first, or has it as a folder that nothing here stays in, or one whose place
+// a shared folder keeps for the second.
 func (d *decider) areOne(there, here *row) bool {
 	return there.Type == here.Type && there.Sides[OneDrive].Presence == Has &&
 		here.Sides[OneDrive].Presence == None && here.Sides[Here].Presence == Has &&
-		(there.Sides[Here].Presence == None || !there.isFile() && !there.frozen && !d.inUse(there.Key, staysIn)) &&
+		(there.Sides[Here].Presence == None || !there.isFile() && !there.frozen && d.goesInto(there, here)) &&
 		(!there.isFile() || sameKnownContent(&there.Sides[OneDrive].Facts, &here.Sides[Here].Facts))
+}
+
+// goesInto reports whether what is in the folder there can follow it into here.
+// A folder with a shared folder in it is never renamed (R-2.17.13): it has the name,
+// and what sync knows in the other comes to it. What it leaves alone there could not.
+func (d *decider) goesInto(there, here *row) bool {
+	if d.kept == nil {
+		d.kept = d.keptForShared(Here)
+	}
+	if d.kept[here.Key] {
+		return !d.littered[Here][there.Key] && d.known.SettledIn[there.Key] == 0
+	}
+
+	return !d.inUse(there.Key, staysIn)
 }
 
 func staysIn(x *row, folder Key) bool {

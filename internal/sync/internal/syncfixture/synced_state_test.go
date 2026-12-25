@@ -1,4 +1,4 @@
-package syncdomain
+package syncfixture
 
 import (
 	"testing"
@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Validates: R-6.3.4
@@ -16,14 +17,14 @@ import (
 func TestSyncedSnapshot_HandsOutValuesItOwns(t *testing.T) {
 	t.Parallel()
 
-	source := &SyncedEntry{
+	source := &syncdomain.SyncedEntry{
 		Path:     "docs/Readme.txt",
 		DriveID:  driveid.New("drive1"),
 		ItemID:   "item-1",
-		ItemType: ItemTypeFile,
+		ItemType: syncdomain.ItemTypeFile,
 		ETag:     "etag-1",
 	}
-	snapshot := NewSyncedSnapshot([]*SyncedEntry{source})
+	snapshot := NewSyncedSnapshot([]*syncdomain.SyncedEntry{source})
 	source.ETag = "changed by the caller"
 
 	byPath, ok := snapshot.GetByPath("docs/Readme.txt")
@@ -36,7 +37,7 @@ func TestSyncedSnapshot_HandsOutValuesItOwns(t *testing.T) {
 	assert.Equal(t, "etag-1", byID.ETag)
 
 	var seen []string
-	snapshot.ForEachPath(func(path string, entry SyncedEntry) {
+	snapshot.ForEachPath(func(path string, entry syncdomain.SyncedEntry) {
 		seen = append(seen, path+"="+entry.ETag)
 	})
 	assert.Equal(t, []string{"docs/Readme.txt=etag-1"}, seen)

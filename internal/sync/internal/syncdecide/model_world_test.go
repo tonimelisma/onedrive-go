@@ -46,6 +46,7 @@ type fakeSide struct {
 	things map[string]*thing
 	dark   map[string]bool // folders that cannot be read
 	alone  map[string]bool // entries sync leaves alone
+	shared map[string]bool // those of alone that are a shared folder's
 	past   []pastListing
 	free   []uint64
 }
@@ -71,7 +72,7 @@ type fakeWorld struct {
 func newFakeWorld(seed int64) *fakeWorld {
 	w := &fakeWorld{rnd: rand.New(rand.NewSource(seed)), clock: 1} //nolint:gosec // a seeded model
 	for _, side := range []Side{Here, OneDrive} {
-		w.sides[side] = &fakeSide{w: w, side: side, things: map[string]*thing{}, dark: map[string]bool{}, alone: map[string]bool{}}
+		w.sides[side] = &fakeSide{w: w, side: side, things: map[string]*thing{}, dark: map[string]bool{}, alone: map[string]bool{}, shared: map[string]bool{}}
 		w.sides[side].remember()
 	}
 
@@ -248,6 +249,7 @@ func (s *fakeSide) entry(t *thing, b *body) Entry {
 		e.Type = syncdomain.ItemTypeFolder
 	}
 	e.LeftAlone = s.dark[t.id] || s.alone[t.id] // as the store tells either
+	e.Shared, e.Stays = s.shared[t.id], s.shared[t.id]
 
 	return e
 }

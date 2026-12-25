@@ -554,7 +554,7 @@ func TestSyncConsole_ASharedFoldersResultIsPrintedOnceUnderItsOwnName(t *testing
 
 	personal := multisync.MountIdentity{MountID: "personal"}
 	work := multisync.MountIdentity{MountID: "work"}
-	shared := multisync.MountIdentity{MountID: "shared", ProjectionKind: multisync.MountProjectionChild}
+	shared := multisync.MountIdentity{MountID: "shared", Kind: multisync.MountKindChild}
 	c, out, _ := testSyncConsole()
 	c.Summary(multisync.RunOnceResult{
 		Startup: multisync.StartupSelectionSummary{Results: []multisync.MountStartupResult{

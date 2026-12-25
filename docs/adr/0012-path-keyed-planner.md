@@ -1,6 +1,6 @@
 # 0012. The planner compares paths; an identity-keyed planner was rejected
 
-- Status: superseded by [0027](0027-one-decision-per-item.md)
+- Status: superseded by [0028](0028-one-decision-per-item.md)
 - Date: 2026-11-28
 - Recorded from: `sync-planning.md`; [2026-10-25-rearchitecture-candidates.md](../research/2026-10-25-rearchitecture-candidates.md)
 

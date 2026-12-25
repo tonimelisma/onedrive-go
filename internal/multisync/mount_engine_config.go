@@ -38,7 +38,7 @@ func engineMountConfigForMount(mount *mountSpec, dataDir string) (*syncengine.En
 		MinFreeSpace:          mount.minFreeSpace(),
 		ContentFilter:         mount.contentFilter(),
 	}
-	if mount.projectionKind() == MountProjectionChild {
+	if mount.kind() == MountKindChild {
 		if err := syncengine.ApplyShortcutChildRunCommandToEngineMountConfig(
 			mount.shortcutChildRunCommand(),
 			cfg,

@@ -62,7 +62,7 @@ func TestPermHandler_Handle403_NilChecker(t *testing.T) {
 
 	ph, _ := newTestPermHandler(t, nil)
 
-	result, err := ph.handle403(t.Context(), syncdomain.NewSyncedSnapshot(nil), "some/path.txt")
+	result, err := ph.handle403(t.Context(), syncfixture.EmptySyncedState(), "some/path.txt")
 	require.NoError(t, err)
 	assert.Equal(t, permissionEvidenceNone, result.Kind)
 }
@@ -74,7 +74,7 @@ func TestPermHandler_Handle403_NoPermissionRoot(t *testing.T) {
 	checker := &mockPermChecker{perms: map[string][]graph.Permission{}}
 	ph, _ := newTestPermHandler(t, checker)
 
-	result, err := ph.handle403(t.Context(), syncdomain.NewSyncedSnapshot(nil), "unmatched/path.txt")
+	result, err := ph.handle403(t.Context(), syncfixture.EmptySyncedState(), "unmatched/path.txt")
 	require.NoError(t, err)
 	assert.Equal(t, permissionEvidenceNone, result.Kind)
 }
@@ -96,7 +96,7 @@ func TestPermHandler_Handle403_BlockScopeReadFailureIsReturned(t *testing.T) {
 	assert.Nil(t, boundaries)
 	assert.Contains(t, err.Error(), "list remote block scopes")
 
-	result, err := ph.handle403(t.Context(), syncdomain.NewSyncedSnapshot(nil), "some/path.txt")
+	result, err := ph.handle403(t.Context(), syncfixture.EmptySyncedState(), "some/path.txt")
 	require.Error(t, err, "handle403 surfaces the store failure instead of probing as if nothing were blocked")
 	assert.Equal(t, permissionEvidenceNone, result.Kind)
 }

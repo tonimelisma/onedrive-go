@@ -164,7 +164,7 @@ func TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	batches := make(chan syncobserve.LocalObservation, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Synced:       syncdomain.NewSyncedSnapshot(nil),
+		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       eng.logger,
 		CheckWorkers: 1,
 		Batches:      batches,
@@ -203,7 +203,7 @@ func TestLoop_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 	ctx := t.Context()
 	batches := make(chan syncobserve.LocalObservation, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Synced:       syncdomain.NewSyncedSnapshot(nil),
+		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       eng.logger,
 		CheckWorkers: 1,
 		Batches:      batches,
@@ -285,7 +285,7 @@ func TestLoop_ASnapshotRefreshesTheObserversMountFlags(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Synced:             syncdomain.NewSyncedSnapshot(nil),
+		Synced:             syncfixture.EmptySyncedState(),
 		Logger:             eng.logger,
 		CheckWorkers:       1,
 		MountBoundaryFlags: nil,

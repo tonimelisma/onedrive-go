@@ -26,9 +26,23 @@ type LookOptions struct {
 	Answers map[syncdecide.Read]*syncdecide.Entry
 	// Filter says which paths sync looks at.
 	Filter syncdomain.ContentFilter
-	// Protected are the folders another engine syncs.
-	Protected []string
+	// Protected are the names here that are kept for shared folders, by path.
+	Protected map[string]ProtectedPath
+	// Shortcuts are those on OneDrive of the shared folders. The listing in the
+	// store has none of them.
+	Shortcuts []LookShortcut
 }
+
+// ProtectedPath is what a name here is kept for.
+type ProtectedPath struct {
+	// There says that a shared folder's folder is there, and Stays that the
+	// folder it is in is not deleted for it.
+	There, Stays bool
+}
+
+// LookShortcut is a shared folder's shortcut: its ID, and its name in the folder
+// with the ID In, which is not deleted while it is there.
+type LookShortcut struct{ ID, In, Name string }
 
 // listingLag is how far OneDrive's listing can be behind the item itself
 // (docs/reference/graph-api-quirks.md, Delta Endpoint Consistency Lag): a
@@ -222,12 +236,14 @@ func (l *lookReader) settle(ctx context.Context) error {
 
 // isHidden reports whether sync leaves what the side has at path alone.
 func (l *lookReader) isHidden(side syncdecide.Side, path string, itemType syncdomain.ItemType) bool {
-	if !l.options.Filter.Visible(path, itemType) || slices.Contains(l.options.Protected, path) {
+	if !l.options.Filter.Visible(path, itemType) {
 		return true
 	}
 	truth := l.truth(path)
 	if side == syncdecide.Here {
-		return truth.Local != ""
+		_, shared := l.options.Protected[path]
+
+		return shared || truth.Local != ""
 	}
 
 	return truth.Remote != ""
@@ -406,6 +422,9 @@ func (l *lookReader) leaveAlone() {
 		}
 		refs[""] = ""
 		l.addUnseen(side, byRef, refs, alone)
+		if side == syncdecide.OneDrive {
+			l.addShortcuts(byRef, refs, alone, pathOf)
+		}
 	}
 	there := &l.look[syncdecide.OneDrive]
 	there.Answers = maps.Clone(there.Answers)
@@ -473,6 +492,36 @@ func (l *lookReader) addUnseen(side syncdecide.Side, byRef map[string]int, refs 
 	}
 }
 
+// addShortcuts adds the shortcuts, but for one in a folder that is left alone. One
+// whose name another item is listed at, which the listing may be late with, has a name
+// of its own. So has one at the top whose folder the look has not, settled or not on
+// OneDrive any more: with a shortcut on it, OneDrive has not vanished.
+func (l *lookReader) addShortcuts(
+	byRef map[string]int, refs map[string]string, alone map[string]bool, pathOf func(string, int) (string, bool),
+) {
+	for _, shortcut := range l.options.Shortcuts {
+		if alone[shortcut.In] {
+			continue
+		}
+		e := syncdecide.Entry{
+			Ref: "shared:" + shortcut.ID, Parent: shortcut.In, Name: shortcut.Name, Type: syncdomain.ItemTypeFolder,
+			LeftAlone: true, Shared: true, Stays: true,
+		}
+		in, known := "", shortcut.In == ""
+		if _, listed := byRef[shortcut.In]; listed {
+			in, known = pathOf(shortcut.In, 0)
+		}
+		if !known {
+			e.Parent, in = "", ""
+		}
+		if _, taken := refs[slashpath.Join(in, e.Name)]; taken || !known {
+			e.Name = e.Ref
+		}
+		refs[slashpath.Join(in, e.Name)] = e.Ref
+		l.look[syncdecide.OneDrive].Entries = append(l.look[syncdecide.OneDrive].Entries, e)
+	}
+}
+
 // unseen is what may be at a path without being listed there.
 func (l *lookReader) unseen(side syncdecide.Side, byRef map[string]int) map[string]syncdecide.Entry {
 	unseen := map[string]syncdecide.Entry{}
@@ -480,9 +529,6 @@ func (l *lookReader) unseen(side syncdecide.Side, byRef map[string]int) map[stri
 		if path := l.issues[i].Path; path != "" {
 			unseen[path] = syncdecide.Entry{Type: syncdomain.ItemTypeFile}
 		}
-	}
-	for _, path := range l.options.Protected {
-		unseen[path] = syncdecide.Entry{Type: syncdomain.ItemTypeFolder}
 	}
 	for i := range l.known.Items {
 		x := &l.known.Items[i]
@@ -492,6 +538,14 @@ func (l *lookReader) unseen(side syncdecide.Side, byRef map[string]int) map[stri
 		}
 		if path, known := l.pathOf(side, x.Key); known {
 			unseen[path] = syncdecide.Entry{Ref: ref, Type: x.Type}
+		}
+	}
+	if side == syncdecide.OneDrive {
+		return unseen
+	}
+	for path, kept := range l.options.Protected { // whatever was there of the drive's own is not any more
+		unseen[path] = syncdecide.Entry{
+			Type: syncdomain.ItemTypeFolder, Shared: true, Stays: kept.Stays, Reserved: !kept.There,
 		}
 	}
 

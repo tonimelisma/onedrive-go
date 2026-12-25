@@ -201,7 +201,7 @@ Local Observer  ──┘    (debounce/wake)          │
 
 ### Design Principles
 
-Decision records: [ADR 0006](../adr/0006-state-db-is-a-cache.md), [ADR 0010](../adr/0010-functional-core-imperative-shell.md), [ADR 0013](../adr/0013-watch-primary-runtime.md), [ADR 0016](../adr/0016-boundary-owned-error-translation.md), [ADR 0027](../adr/0027-one-decision-per-item.md).
+Decision records: [ADR 0006](../adr/0006-state-db-is-a-cache.md), [ADR 0010](../adr/0010-functional-core-imperative-shell.md), [ADR 0013](../adr/0013-watch-primary-runtime.md), [ADR 0016](../adr/0016-boundary-owned-error-translation.md), [ADR 0028](../adr/0028-one-decision-per-item.md).
 
 1. **Durable truth lives in SQLite.** `local_state`, `remote_tree`,
    `items`, `observation_issues`, `retry_work`, `block_scopes`, and
@@ -214,7 +214,7 @@ Decision records: [ADR 0006](../adr/0006-state-db-is-a-cache.md), [ADR 0010](../
    last synced, and hands out the part of both sides that is not as remembered.
    `syncdecide` names the items in it, decides where each belongs and orders the
    steps, free of side effects; the engine owns scopes, retries and dispatch
-   ([ADR 0027](../adr/0027-one-decision-per-item.md)).
+   ([ADR 0028](../adr/0028-one-decision-per-item.md)).
 4. **Watch-primary.** `sync --watch` is the primary runtime mode. All components serve both one-shot and watch modes.
 5. **Interface-driven testability.** All I/O (filesystem, network, database) is behind interfaces.
 6. **Boundary-owned error translation.** Each boundary normalizes the failures it understands once, and downstream layers consume that shared contract. See [error-model.md](error-model.md).
@@ -313,8 +313,7 @@ performance data.
   store function defers after its commit ends nothing and records nothing
   (`TestPerfTx_RecordsEachEndedTransactionOnce`,
   `TestPerfTx_RecordsAFailedCommitOnce`). Every write transaction of the sync
-  store, and its read of a look (`ReadLook`), begins through `beginPerfTx`, the shortcut-root change included
-  (`TestSyncStore_ChangeOfShortcutRootsCountsAsOneTransaction`); the status
+  store, and its read of a look (`ReadLook`), begins through `beginPerfTx`; the status
   inspector's read-only snapshot transaction does not, because a `status` read
   is not the sync's work. `perf.WithCollector` replaces the context's
   collector rather than adding one, and every collector forwards each record to
@@ -590,15 +589,17 @@ Static verification is a first-class architectural constraint, not a best-effort
   skips carry a stable `provider_skip` reason such as
   `drive_list_shared_selector_omitted`, `shared_folder_name_omitted`, or
   `shared_discovery_gateway`.
-- CI has one live test account. Only another account can share an item, so a
-  test of two drives, or of a shared file, a shared folder or a shortcut, needs
-  a second one (`ONEDRIVE_TEST_DRIVE_2`) and skips without it, all by one check
-  (`requireSecondAccount`, `e2e/e2e_test.go`). A fixture preflight that skips is
+- CI has two live test accounts, and a pull request uses one of them. Only
+  another account can share an item, so a test of two drives, or of a
+  shared file, a shared folder or a shortcut, needs a second one (`ONEDRIVE_TEST_DRIVE_2`)
+  and skips without it, all by one check (`requireSecondAccount`, `e2e/e2e_test.go`). A fixture preflight that skips is
   recorded as `skipped`, and the log says that none of those tests runs
-  (`TestRunVerifyRecordsASkippedFixturePreflightAsSkipped`). What they cover is
-  proven only against the fake OneDrive until the job has a second account
-  again: `ONEDRIVE_TEST_DRIVE_2_FROM_VAULT` and the two shortcut mappings in
-  the masking step's env, and the shared folders below, made by a person.
+  (`TestRunVerifyRecordsASkippedFixturePreflightAsSkipped`). The
+  schedule and a manual dispatch have both accounts
+  (`ONEDRIVE_TEST_DRIVE_2_FROM_VAULT` in the masking step's env); a pull
+  request has not, because Microsoft once blocked the second one, most likely
+  for the number of runs (LI-20261224-02). So something shared is proven live
+  each night, and on a pull request only against the fake OneDrive.
 - The shortcut to each shared folder fixture, the writable and the read-only
   one, is added once by a person in the test account, since OneDrive makes none
   on request (graph-api-quirks.md, "Making A Shortcut"), and nothing of the live
@@ -881,7 +882,7 @@ Static verification is a first-class architectural constraint, not a best-effort
   upload sessions and logs and leaves the database out. Redirecting the
   database would take a symlink planted in the user's own data folder, and
   write access there already reaches the token beside it.
-- Sync-runtime filesystem operations under one configured sync root use `internal/synctree`. Managed shortcut projection roots use opt-in `synctree` helpers for no-symlink ancestor validation, safe component creation, root-contained path-state checks, rooted renames, empty-target replacement, no-follow empty-folder removal, and platform device/inode identity capture for same-parent shortcut alias rename detection; ordinary content sync symlink policy remains owned by the existing sync observation/execution rules.
+- Sync-runtime filesystem operations under one configured sync root use `internal/synctree`. Shared folders' folders use opt-in `synctree` helpers for no-symlink ancestor validation, creation of one exact folder, root-contained path-state checks, rooted renames that replace nothing, no-follow empty-folder removal, and the folder identity they are followed by; ordinary content sync symlink policy remains owned by the existing sync observation/execution rules.
 - Every `synctree` filesystem call — read, write, and destroy alike — resolves its name through an open `os.Root` descriptor. Mutating operations are part of the rooted `synctree.Handle` surface specifically because they are the ones that destroy data when containment is skipped: a lexically validated absolute path handed to package-level `os.Rename` follows a symlinked ancestor out of the sync root and silently replaces whatever sits at the destination. `synctree` therefore performs no mutation from an absolute path. `RemoveVerifiedRegularFile` and `VerifyRegularFile`, the verified delete and the check before a file is replaced (`docs/design/sync-execution.md`), open the file's parent as a folder that never blocks on a FIFO swapped in for it (`TestVerifiedOperations_AFIFOInPlaceOfTheParentFailsWithoutBlocking`). Config validation keeps the client's own folders and the sync folders from being one folder or containing one another (R-4.8.3, `docs/design/config.md`). Its injectable ops take a rooted handle plus a rooted-relative name, or folders plus a base name, each folder opened through the root, and an absolute path only for the root itself, so a future call site cannot reintroduce the escape.
 - `synctree` offers three escalating strictness tiers, and callers must pick deliberately: rooted operations (`Remove`, `RemoveAll`, `Rename`, `RenameNoReplace`, `Chtimes`) contain the path but follow symlinks that stay inside the root; `...NoFollow` variants and the operations that never follow a link (`MkdirExact`, which also adopts no entry it did not create, R-2.12.10, `MkdirAllNoFollow`, `RemoveEmptyDirNoFollow`, `DirEmptyNoFollow`) additionally reject symlinks even when they resolve inside the root; and `ValidateNoSymlinkAncestors` is the standalone ancestor assertion used where the mutation itself happens outside `synctree`. `MkdirExact`, `MkdirAllNoFollow` and `ValidateNoSymlinkAncestors` go down the path by one walk (`walkFolders`), which looks at each folder after it made it too, so a link that takes a new folder's place before that look is refused like one that was there before (`TestFolderWalk_RefusesALinkOrAFileAtEachLevel`, `TestFolderWalk_RefusesALinkSwappedInWhileItMakesAFolder`, `TestFolderWalk_AMissingParent`). No `synctree` operation removes a tree it has not checked: `RemoveAll` checks nothing, so sync calls it only for bundled junk a folder delete found disposable all the way down, and a user's tree leaves by the verified local delete, one entry at a time (`TestProductCode_RemovesATreeOnlyByTheVerifiedLocalDelete`). Its refusal names which problem it found ("folder a is a symbolic link" or "folder a is not a folder"), since a symlinked ancestor is the everyday case under `follow_symlinks`.
 - `synctree` never follows a link out of the sync root, for reads as well as writes. Reading content through a followed alias (R-2.4.6) is a sync observation/execution policy, not a `synctree` capability: observation walks and the upload source precondition stat followed paths through `localpath`, and every local mutation stays on the rooted capability.

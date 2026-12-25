@@ -63,9 +63,13 @@ func TestAdmission_IsTheSameWhicheverWayAnEntryIsMet(t *testing.T) {
 	for name, tc := range map[string]struct {
 		entry string
 		plant func(path string) error
-		// isProtected makes the planted entry the folder of a shortcut that
-		// was renamed from the name beside it.
+		// isProtected makes the planted entry a shared folder's own folder,
+		// last seen under the name beside it.
 		isProtected bool
+		// quietCreate is an entry whose own create event the watch drops for
+		// its name: of a shared folder's folder, the event at its old path
+		// tells the engine.
+		quietCreate bool
 	}{
 		"a link":                  {entry: "link", plant: func(path string) error { return os.Symlink(filepath.Dir(path), path) }},
 		"a FIFO":                  {entry: "pipe", plant: func(path string) error { return syscall.Mkfifo(path, 0o600) }},
@@ -78,8 +82,12 @@ func TestAdmission_IsTheSameWhicheverWayAnEntryIsMet(t *testing.T) {
 
 			return os.Truncate(path, maxOneDriveFileSize+1)
 		}},
-		"a shortcut's moved folder": {
+		"a shared folder's moved folder": {
 			entry: "moved", isProtected: true,
+			plant: func(path string) error { return os.Mkdir(path, 0o700) },
+		},
+		"a shared folder's folder moved to an excluded name": {
+			entry: "moved.tmp", isProtected: true, quietCreate: true,
 			plant: func(path string) error { return os.Mkdir(path, 0o700) },
 		},
 	} {
@@ -95,16 +103,19 @@ func TestAdmission_IsTheSameWhicheverWayAnEntryIsMet(t *testing.T) {
 				require.NoError(t, err)
 			}
 			in := &LocalObserverInputs{}
+			var (
+				identity synctree.RootIdentity
+				folderID string
+			)
 			if tc.isProtected {
-				info, _, err := statObservedPath(entry)
+				var err error
+				identity, err = syncfixture.MustOpenSyncTree(t, root).FolderIdentity("new/" + tc.entry)
 				require.NoError(t, err)
-				identity, ok := synctree.IdentityFromFileInfo(info)
-				require.True(t, ok)
-				in.ProtectedRoots = []syncshortcut.ProtectedRoot{{
-					Path: "new/shortcut", BindingID: "binding-1", HasIdentity: true,
-					Device: identity.Device, Inode: identity.Inode, BirthTime: identity.BirthTime,
-				}}
+				root := syncshortcut.ProtectedRoot{LocalPath: "new/shortcut", BindingID: "binding-1", Identity: &identity}
+				folderID, in.ProtectedRoots = root.ID(), func() []syncshortcut.ProtectedRoot { return []syncshortcut.ProtectedRoot{root} }
 			}
+			var told []syncshortcut.ProtectedRootEvent
+			in.ProtectedRootEvents = func(event syncshortcut.ProtectedRootEvent) { told = append(told, event) }
 			tree := syncfixture.MustOpenSyncTree(t, root)
 			event := func(path string, op fsnotify.Op) fsnotify.Event { return fsnotify.Event{Name: path, Op: op} }
 			stored := "new/" + tc.entry
@@ -123,8 +134,17 @@ func TestAdmission_IsTheSameWhicheverWayAnEntryIsMet(t *testing.T) {
 
 			result, err := obs.FullScan(t.Context(), tree)
 			require.NoError(t, err)
-			if !tc.isProtected { // a scan keeps the folder of a shortcut as a row, by its identity
-				assert.Nil(t, findRow(result.Rows, stored), "a full scan")
+			assert.Nil(t, findRow(result.Rows, stored), "a full scan")
+			if tc.isProtected {
+				ofTheFolder := syncshortcut.ProtectedRootEvent{Path: stored, BindingID: "binding-1"}
+				events := []syncshortcut.ProtectedRootEvent{ofTheFolder, ofTheFolder}
+				if tc.quietCreate {
+					events = events[:1]
+				}
+				assert.Equal(t, events, told, "the events tell the engine; a scan returns where it is")
+				assert.Equal(t, []syncshortcut.FolderSighting{
+					{ID: folderID, Was: "new/shortcut", Folder: syncshortcut.FolderThere, Path: stored, Identity: identity},
+				}, result.SharedFolders)
 			}
 			for i := range result.Changed {
 				assert.NotEqual(t, stored, result.Changed[i].Path, "a full scan")

@@ -71,7 +71,7 @@ type RemoteObserver struct {
 	logger              *slog.Logger
 	driveID             driveid.ID
 	shortcutNamespaceID string
-	protectedRoots      []syncshortcut.ProtectedRoot
+	protectedRoots      func() []syncshortcut.ProtectedRoot
 	clock               syncdomain.SyncClock
 	now                 func() time.Time // RemoteObserverInputs.Now, nil for clock
 
@@ -133,7 +133,7 @@ type RemoteObserverInputs struct {
 	// ShortcutNamespaceID and ProtectedRoots are the shortcut topology the
 	// observer reports bindings against.
 	ShortcutNamespaceID string
-	ProtectedRoots      []syncshortcut.ProtectedRoot
+	ProtectedRoots      func() []syncshortcut.ProtectedRoot
 	// DeltaExpiredRecovery is the engine's full refresh, which Watch needs for
 	// a 410 (see recoverExpiredDelta).
 	DeltaExpiredRecovery DeltaExpiredRecovery
@@ -150,7 +150,7 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 	if clock == nil {
 		clock = syncdomain.RealClock{}
 	}
-	roots := append([]syncshortcut.ProtectedRoot(nil), in.ProtectedRoots...)
+	roots := protectedRootsOrNone(in.ProtectedRoots)
 	obs := &RemoteObserver{
 		fetcher:             in.Fetcher,
 		logger:              in.Logger,
@@ -165,7 +165,7 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 	}
 	obs.Converter = NewPrimaryConverter(in.Synced, in.DriveID, in.Logger, in.Items)
 	obs.Converter.RemotePathByID = in.RemotePathLookup
-	obs.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(roots)
+	obs.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(roots())
 
 	return obs
 }
@@ -234,7 +234,7 @@ func (o *RemoteObserver) fullDelta(
 	if o.Converter != nil {
 		o.Converter.resetIncompleteObservation()
 		o.Converter.ShortcutTopology = &topology
-		o.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(o.protectedRoots)
+		o.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(o.protectedRoots())
 		defer func() {
 			o.Converter.ShortcutTopology = nil
 		}()
@@ -421,7 +421,7 @@ func (o *RemoteObserver) Watch(
 		outage.Recovered(ctx, o.logger, "Checking OneDrive for changes works again")
 
 		result := o.handleWatchBatch(
-			ctx, batches, pollStartedAt, polledItems, windowItems, newToken, topology, interval, bo, wakeCh, handleBatch,
+			ctx, batches, pollStartedAt, polledItems, windowItems, newToken, &topology, interval, bo, wakeCh, handleBatch,
 		)
 		if result.err != nil {
 			return result.err
@@ -439,7 +439,7 @@ func (o *RemoteObserver) handleWatchBatch(
 	polledItems []syncdomain.RemoteItem,
 	windowItems int,
 	newToken string,
-	topology syncshortcut.ShortcutTopologyBatch,
+	topology *syncshortcut.ShortcutTopologyBatch,
 	interval time.Duration,
 	bo *retry.Backoff,
 	wakeCh <-chan struct{},
@@ -452,7 +452,7 @@ func (o *RemoteObserver) handleWatchBatch(
 		return o.handleZeroEventPoll(ctx, batches, pollStartedAt, interval, bo, wakeCh)
 	}
 
-	batch, handleErr := handleBatch(ctx, polledItems, newToken, topology)
+	batch, handleErr := handleBatch(ctx, polledItems, newToken, *topology)
 	if handleErr != nil {
 		if syncdomain.RunEnded(ctx, handleErr) {
 			return watchStepResult{stop: true}
@@ -461,7 +461,13 @@ func (o *RemoteObserver) handleWatchBatch(
 	}
 	batch.PollStartedAt = pollStartedAt
 
-	if emitErr := o.emitWatchBatch(ctx, batches, &batch); emitErr != nil {
+	emitErr := o.emitWatchBatch(ctx, batches, &batch)
+	if errors.Is(emitErr, errToldAgain) {
+		o.logger.Debug("remote changes applied, the change-list position stays: something could not be looked up")
+
+		return o.sleepWatch(ctx, interval, "interval", wakeCh)
+	}
+	if emitErr != nil {
 		if syncdomain.RunEnded(ctx, emitErr) {
 			return watchStepResult{stop: true}
 		}

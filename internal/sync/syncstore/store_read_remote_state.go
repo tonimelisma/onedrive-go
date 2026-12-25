@@ -3,6 +3,7 @@
 // Contents:
 //   - ListRemoteState:                current remote mirror rows
 //   - GetRemoteStateByID:             point lookup by item ID
+//   - GetRemoteStateByPath:           lookup by the path an item has here
 //   - queryRemoteStateRowsWithRunner: shared multi-row remote_state scanner
 //   - scanRemoteStateRowWithQuerier:  shared single-row remote_state scanner
 
@@ -13,8 +14,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -96,6 +99,40 @@ func (s *SyncStore) GetRemoteStateByID(
 	}
 
 	return row, true, nil
+}
+
+// GetRemoteStateByPath looks up the item OneDrive has at path, spelled as names are
+// stored here. Of several whose names this computer stores as one it is one of them.
+func (s *SyncStore) GetRemoteStateByPath(
+	ctx context.Context, path string, driveID driveid.ID,
+) (*syncdomain.RemoteStateRow, bool, error) {
+	found := []string{""} // the synced folder, which has no ID here
+	for name := range strings.SplitSeq(path, "/") {
+		var inside []string
+		for _, folder := range found {
+			err := forEachRow(ctx, s.db, `SELECT item_id, name FROM remote_tree WHERE parent_id = ? ORDER BY item_id`, []any{folder},
+				func(rows *sql.Rows) error {
+					var itemID, called string
+					if err := rows.Scan(&itemID, &called); err != nil {
+						return fmt.Errorf("syncstore: reading a name on OneDrive: %w", err)
+					}
+					if namekey.Stored(called) == name {
+						inside = append(inside, itemID)
+					}
+
+					return nil
+				})
+			if err != nil {
+				return nil, false, err
+			}
+		}
+		found = inside
+	}
+	if len(found) == 0 {
+		return nil, false, nil
+	}
+
+	return s.GetRemoteStateByID(ctx, driveID, found[0])
 }
 
 func scanRemoteStateRowWithQuerier(

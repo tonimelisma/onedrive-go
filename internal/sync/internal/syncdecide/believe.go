@@ -44,6 +44,9 @@ func (r *reading) believe() []Read {
 	}
 	at := map[Read]string{}
 	for ref, n := range r.byRef {
+		if n.Shared {
+			continue
+		}
 		name := Read{Parent: n.Parent, Name: string(namekey.Of(namekey.Stored(n.Name)))}
 		if other, twin := at[name]; twin {
 			ask(Read{Ref: ref})

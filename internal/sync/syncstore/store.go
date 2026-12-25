@@ -38,6 +38,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/fsroot"
@@ -91,6 +92,16 @@ type SyncStore struct {
 
 	// stepWrites are the writes of steps that wait for a transaction.
 	stepWrites stepWrites
+
+	// sharedFoldersPath is the file with the records of the shared folders.
+	sharedFoldersPath string
+	// sharedFoldersMu guards the file at sharedFoldersPath from being read to being
+	// written: the watch's loop and the orchestrator's acknowledgements change it from
+	// two goroutines.
+	sharedFoldersMu stdsync.Mutex
+	// keepsSharedFolders is whether there is such a file since this store was opened,
+	// so that one that is not there now was lost.
+	keepsSharedFolders atomic.Bool
 
 	// closed is set by the first Close; a later Close does nothing.
 	closed atomic.Bool
@@ -214,12 +225,12 @@ func openSyncStoreWithHooks(
 	}
 
 	store := &SyncStore{
-		db:      db,
-		logger:  logger,
-		nowFunc: now,
-		hooks:   hooks,
-
-		stepWrites: stepWrites{prepared: map[string]*sql.Stmt{}},
+		stepWrites:        stepWrites{prepared: map[string]*sql.Stmt{}},
+		db:                db,
+		logger:            logger,
+		nowFunc:           now,
+		hooks:             hooks,
+		sharedFoldersPath: config.SharedFoldersPath(dbPath),
 	}
 	if hooks.OnOpen != nil {
 		hooks.OnOpen(store, db)

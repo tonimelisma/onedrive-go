@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"time"
@@ -15,8 +16,22 @@ type Policy struct {
 	RecentDeletes [sides]int
 	// MountPoints are the folders here that were mount points.
 	MountPoints map[Key]bool
+	// Shortcuts are those of the shared folders whose folder the user deleted
+	// here. Another part of the engine deletes them, once the hold lets them go.
+	Shortcuts []Shortcut
+	// SharedFolders counts the shared folders that had a folder here.
+	SharedFolders int
 	// Now dates the conflict names.
 	Now time.Time
+}
+
+// Shortcut is a shared folder's shortcut on OneDrive.
+type Shortcut struct {
+	// ID is OneDrive's of the shortcut, and In that of the folder it is in, ""
+	// for the synced folder.
+	ID, In string
+	// MountPoint says that its folder here was a mount point.
+	MountPoint bool
 }
 
 // ItemSide is one item on one side.
@@ -79,6 +94,9 @@ type decider struct {
 	names map[slot]*row
 	// refs are the items that name a folder, once that was asked (naming).
 	refs map[Key][]*row
+	// kept are the folders here with a shared folder in them, once that was asked
+	// (goesInto).
+	kept map[Key]bool
 }
 
 // merge decides the place and the content of one item from what each side
@@ -197,16 +215,25 @@ func (d *decider) keep(x *row, place Place, rule string) {
 	d.note(x.Key, rule)
 }
 
-// keepFolders keeps every folder something living belongs in. What is held
-// needs no folder: nothing happens to it.
+// keepFolders keeps every folder something living belongs in, and every one a
+// shared folder is in. What is held needs no folder: nothing happens to it.
 func (d *decider) keepFolders() {
 	for _, x := range d.rows {
-		if !x.lives || x.held {
-			continue
+		if x.lives && !x.held {
+			d.keepFrom(x.want.Place.Parent, "kept: a folder of something that lives")
 		}
-		for up := d.by[x.want.Place.Parent]; up != nil && !up.lives && !up.held; up = d.by[up.want.Place.Parent] {
-			d.keep(up, up.want.Place, "kept: a folder of something that lives")
+	}
+	for side := range d.stays {
+		for _, folder := range slices.Sorted(maps.Keys(d.stays[side])) {
+			d.keepFrom(folder, "kept: a shared folder is in it")
 		}
+	}
+}
+
+// keepFrom keeps a folder and those it is in.
+func (d *decider) keepFrom(folder Key, rule string) {
+	for up := d.by[folder]; up != nil && !up.lives && !up.held; up = d.by[up.want.Place.Parent] {
+		d.keep(up, up.want.Place, rule)
 	}
 }
 

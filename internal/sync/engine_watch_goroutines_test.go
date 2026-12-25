@@ -171,9 +171,10 @@ func TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree(t *testing.T) {
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 
+	record := sharedFolderRecord(t, eng, "binding-1")
 	runFullRemoteRefreshAsyncForTest(t, eng, t.Context(), bl)
 	_, ackErr := eng.ShortcutChildAckHandle().AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
-		Ref: syncshortcut.NewShortcutChildAckRefForTest("binding-1"),
+		Ref: syncshortcut.NewShortcutChildAckRefForTest(&record),
 	})
 	require.NoError(t, ackErr)
 

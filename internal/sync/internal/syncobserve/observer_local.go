@@ -450,7 +450,7 @@ type LocalObserver struct {
 	hashCache        syncdomain.LocalHashCache
 	checkWorkers     int // parallel hash goroutine limit for FullScan (at least one)
 	filterConfig     syncdomain.ContentFilterConfig
-	protectedRoots   []syncshortcut.ProtectedRoot
+	protectedRoots   func() []syncshortcut.ProtectedRoot
 	observationRules syncdomain.LocalObservationRules
 	expectedRoot     *syncdomain.SyncRootIdentity
 	// scanLog holds the running full scan's counts and what earlier scans of
@@ -544,9 +544,11 @@ type LocalObserverInputs struct {
 	// ContentFilter is the per-drive sync content filter. The observer copies
 	// its slices, so later config mutations cannot change a running scan.
 	ContentFilter syncdomain.ContentFilterConfig
-	// ProtectedRoots is the engine-derived shortcut boundary protection,
-	// derived from parent shortcut_roots state, not user filter config.
-	ProtectedRoots []syncshortcut.ProtectedRoot
+	// ProtectedRoots reads the shortcut boundary protection the engine derives
+	// from the parent's record of its shared folders, not user filter config. It is asked at
+	// each use, from any goroutine: a folder can be shared with the user while
+	// the observer runs. Nil protects nothing.
+	ProtectedRoots func() []syncshortcut.ProtectedRoot
 	// ProtectedRootEvents receives protected-root lifecycle facts for the
 	// parent watch runtime. The observer never mutates those roots; it only
 	// reports that the parent engine should reconcile. Nil reports nothing.
@@ -572,6 +574,16 @@ type LocalObserverInputs struct {
 	StartupSafetyScan bool
 }
 
+// protectedRootsOrNone is the reader an observer was given, or one that
+// protects nothing.
+func protectedRootsOrNone(read func() []syncshortcut.ProtectedRoot) func() []syncshortcut.ProtectedRoot {
+	if read == nil {
+		return func() []syncshortcut.ProtectedRoot { return nil }
+	}
+
+	return read
+}
+
 // NewLocalObserver creates a LocalObserver from everything it works with.
 func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 	clock := in.Clock
@@ -592,7 +604,7 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 			FollowSymlinks:   in.ContentFilter.FollowSymlinks,
 			CrossFilesystems: in.ContentFilter.CrossFilesystems,
 		},
-		protectedRoots:      append([]syncshortcut.ProtectedRoot(nil), in.ProtectedRoots...),
+		protectedRoots:      protectedRootsOrNone(in.ProtectedRoots),
 		protectedRootEvents: in.ProtectedRootEvents,
 		observationRules:    in.ObservationRules,
 		expectedRoot:        in.RootIdentity,
@@ -717,6 +729,7 @@ func (o *LocalObserver) TrySendFullLocalSnapshot(ctx context.Context, result Sca
 		Rows:          result.Rows,
 		Findings:      result.Skipped,
 		CrossedMounts: result.CrossedMounts,
+		SharedFolders: result.SharedFolders,
 	})
 }
 

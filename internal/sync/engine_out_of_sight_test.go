@@ -228,7 +228,7 @@ func TestSteps_WhatMovedDuringTheScanIsNotDeleted(t *testing.T) {
 			t.Parallel()
 
 			remote := sightRemote(t)
-			hook := &openHook{name: open} // docs has been read then
+			hook := &openHook{name: open, second: true} // docs has been read then
 			eng, root := newTestEngineOnFS(t, remote.client(t), hook.wrap)
 			runScenarioPass(t, eng)
 			before := remote.tree()
@@ -399,21 +399,48 @@ func TestSteps_AOneWayRunDeletesNothingItDidNotSee(t *testing.T) {
 	}
 }
 
-// openHook runs what the test armed when a scan opens the folder name, which
-// is the second time in a run: the first is the walk for left temporary files.
+// openHook runs what the test armed when a walk opens the folder name.
 type openHook struct {
 	mu    stdsync.Mutex // guards then and opens
 	name  string
-	then  func()
+	then  func() (after func())
 	opens int
-	// always has it happen at every opening, not at the second one alone.
+	// second has it happen at the second opening since it was armed, not the first: a
+	// run's first is the walk for left temporary files.
+	second bool
+	// always has it happen at every opening, not at one alone.
 	always bool
 }
 
 func (o *openHook) arm(then func()) {
+	o.armAround(func() func() { then(); return func() {} })
+}
+
+// armAround has then run before the name is opened, and what it returns after.
+func (o *openHook) armAround(then func() (after func())) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.then, o.opens = then, 0
+}
+
+func (o *openHook) take(name string) func() (after func()) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	nothing := func() func() { return func() {} }
+	if name != o.name || o.then == nil {
+		return nothing
+	}
+	o.opens++
+	then := o.then
+	switch {
+	case o.always:
+	case o.second && o.opens < 2:
+		return nothing
+	default:
+		o.then = nil
+	}
+
+	return then
 }
 
 func (o *openHook) wrap(h synctree.Handle) synctree.Handle { return openHookHandle{Handle: h, hook: o} }
@@ -431,21 +458,7 @@ type openHookFS struct {
 }
 
 func (f openHookFS) Open(name string) (fs.File, error) {
-	if name == f.hook.name {
-		f.hook.mu.Lock()
-		var then func()
-		f.hook.opens++
-		switch {
-		case f.hook.always:
-			then = f.hook.then
-		case f.hook.opens == 2:
-			then, f.hook.then = f.hook.then, nil
-		}
-		f.hook.mu.Unlock()
-		if then != nil {
-			then()
-		}
-	}
+	defer f.hook.take(name)()()
 
 	return f.fsys.Open(name) //nolint:wrapcheck // stands in for the filesystem
 }

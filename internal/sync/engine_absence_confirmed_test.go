@@ -1,10 +1,12 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -148,19 +151,34 @@ func TestValidateMountRootListingParents_ChildUnderUnlistedFolderAbortsListing(t
 	require.ErrorIs(t, err, syncdomain.ErrRemoteObservationIncomplete)
 }
 
-// Validates: R-2.4.3, R-6.2.2
-func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *testing.T) {
-	t.Parallel()
+// omittedTarget is the shared folder that the omitted shortcut led to.
+const omittedTarget = "target-1"
 
-	cases := []struct {
-		name  string
-		live  func(itemID string) (*graph.Item, error)
-		state syncshortcut.ShortcutRootState
-	}{
+// omittedShortcut is what OneDrive answers for a shortcut that a listing omitted, and what
+// follows.
+type omittedShortcut struct {
+	name       string
+	live       func(itemID string) (*graph.Item, error)
+	listed     []graph.Item
+	listingErr error
+	state      syncshortcut.ShortcutRootState
+	online     syncshortcut.Place // where the record has it then, Docs at the top by default
+	undecided  bool
+}
+
+func omittedShortcuts() []omittedShortcut {
+	return []omittedShortcut{
 		{
 			name: "still a live shortcut to the same folder",
 			live: func(itemID string) (*graph.Item, error) {
-				return &graph.Item{ID: itemID, Name: "Docs", RemoteDriveID: "drive-1", RemoteItemID: "target-1", RemoteIsFolder: true}, nil
+				return &graph.Item{ID: itemID, Name: "Docs", RemoteDriveID: "drive-1", RemoteItemID: omittedTarget, RemoteIsFolder: true}, nil
+			},
+			state: syncshortcut.ShortcutRootStateActive,
+		},
+		{
+			name: "there, with no word of the folder it leads to",
+			live: func(itemID string) (*graph.Item, error) {
+				return &graph.Item{ID: itemID, Name: "Docs"}, nil
 			},
 			state: syncshortcut.ShortcutRootStateActive,
 		},
@@ -177,43 +195,103 @@ func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *te
 			state: syncshortcut.ShortcutRootStateRemovedFinalDrain,
 		},
 		{
-			name:  "lookup failed",
-			live:  func(string) (*graph.Item, error) { return nil, assert.AnError },
-			state: syncshortcut.ShortcutRootStateTargetUnavailable,
+			name:      "lookup failed",
+			live:      func(string) (*graph.Item, error) { return nil, assert.AnError },
+			state:     syncshortcut.ShortcutRootStateActive,
+			undecided: true,
+		},
+		{
+			name: "found by its ID in another folder and under another name",
+			live: func(itemID string) (*graph.Item, error) {
+				return &graph.Item{ID: itemID, Name: "Papers", ParentID: "folder-2"}, nil
+			},
+			state:  syncshortcut.ShortcutRootStateActive,
+			online: syncshortcut.Place{ParentItemID: "folder-2", Name: "Papers"},
+		},
+		{
+			name: "found by its ID at the top",
+			live: func(itemID string) (*graph.Item, error) {
+				return &graph.Item{ID: itemID, Name: "Docs", ParentID: "root-item"}, nil
+			},
+			state: syncshortcut.ShortcutRootStateActive,
+		},
+		{
+			name: "found by its ID, and the root folder cannot be looked up",
+			live: func(itemID string) (*graph.Item, error) {
+				return &graph.Item{ID: itemID, Name: "Docs", ParentID: "no-root"}, nil
+			},
+			state:     syncshortcut.ShortcutRootStateActive,
+			undecided: true,
+		},
+		{
+			name:   "in its folder under another name",
+			live:   func(string) (*graph.Item, error) { return nil, assert.AnError },
+			listed: []graph.Item{{ID: "binding-1", Name: "Papers"}},
+			state:  syncshortcut.ShortcutRootStateActive,
+			online: syncshortcut.Place{Name: "Papers"},
+		},
+		{
+			name:   "not found by its ID, but in its folder",
+			live:   func(string) (*graph.Item, error) { return nil, graph.ErrNotFound },
+			listed: []graph.Item{{ID: "binding-1", Name: "Docs", RemoteDriveID: "drive-1", RemoteItemID: omittedTarget}},
+			state:  syncshortcut.ShortcutRootStateActive,
+		},
+		{
+			name:       "not found by its ID, and its folder cannot be listed",
+			live:       func(string) (*graph.Item, error) { return nil, graph.ErrNotFound },
+			listingErr: assert.AnError,
+			state:      syncshortcut.ShortcutRootStateActive,
+			undecided:  true,
+		},
+		{
+			name:       "not found by its ID, and its folder is gone",
+			live:       func(string) (*graph.Item, error) { return nil, graph.ErrNotFound },
+			listingErr: graph.ErrNotFound,
+			state:      syncshortcut.ShortcutRootStateRemovedFinalDrain,
 		},
 	}
-	for _, tc := range cases {
+}
+
+// Validates: R-2.4.3, R-6.2.2
+func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range omittedShortcuts() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{
 				GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+					if itemID == syncexec.GraphRootID {
+						if live, err := tc.live("binding-1"); err == nil && live.ParentID == "no-root" {
+							return nil, assert.AnError
+						}
+
+						return &graph.Item{ID: "root-item", IsRoot: true}, nil
+					}
+
 					return tc.live(itemID)
 				},
+				ListChildrenFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) { return tc.listed, tc.listingErr },
 			})
-			require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-				NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-				BindingItemID:     "binding-1",
-				RelativeLocalPath: "Shared/Docs",
-				LocalAlias:        "Docs",
-				RemoteDriveID:     driveid.New("drive-1"),
-				RemoteItemID:      "target-1",
-				RemoteIsFolder:    true,
-				State:             syncshortcut.ShortcutRootStateActive,
-				ProtectedPaths:    []string{"Shared/Docs"},
-				LocalRootIdentity: &synctree.FileIdentity{Device: 7, Inode: 9},
-			}}))
+			record := sharedFolderAt("binding-1", "Docs", &synctree.RootIdentity{Device: 7, Inode: 9})
+			record.RemoteDriveID, record.RemoteItemID = driveid.New("drive-1"), omittedTarget
+			recordSharedFolders(t, eng, record)
 
 			// A complete enumeration that omitted the placeholder.
 			topology := syncshortcut.ShortcutTopologyBatch{NamespaceID: syncfixture.ShortcutNamespaceTestID, Kind: syncshortcut.ShortcutTopologyObservationComplete}
-			require.NoError(t, eng.shortcutRoots().confirmShortcutCompleteOmissions(t.Context(), &topology))
-			_, err := eng.store.ApplyShortcutTopology(t.Context(), topology)
+			undecided, err := eng.shortcutRoots().confirmUnreportedShortcuts(t.Context(), &topology, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.undecided, undecided)
+			_, err = eng.store.ApplyShortcutTopology(t.Context(), &topology)
 			require.NoError(t, err)
 
 			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
-			require.Len(t, roots, 1)
-			assert.Equal(t, tc.state, roots[0].State)
+			first := slices.IndexFunc(roots, func(root syncshortcut.ShortcutRootRecord) bool { return root.RemoteItemID == omittedTarget })
+			require.GreaterOrEqual(t, first, 0)
+			assert.Equal(t, tc.state, roots[first].State)
+			assert.Equal(t, cmp.Or(tc.online, syncshortcut.Place{Name: "Docs"}), roots[first].Online)
 		})
 	}
 }

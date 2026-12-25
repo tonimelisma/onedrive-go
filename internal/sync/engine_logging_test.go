@@ -218,13 +218,12 @@ func TestEngineLog_SaysWhyASharedFolderIsBlocked(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	eng, syncRoot := caseInsensitiveShortcutEngine(t)
 	eng.logger = logger
-	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "Shared", "x2"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "x2"), 0o700))
 
-	_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-	require.NoError(t, err)
+	placeSharedFolders(t, eng)
 
 	changed := capture.With("shared folder state changed")
 	require.Len(t, changed, 1)
-	assert.Equal(t, string(syncshortcut.ShortcutRootStateBlockedPath), changed[0].Attrs["to"])
+	assert.Equal(t, string(syncshortcut.ShortcutRootStateWaiting), changed[0].Attrs["to"])
 	assert.NotEmpty(t, changed[0].Attrs["detail"])
 }

@@ -12,168 +12,34 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-func seedShortcutLocalStateIdentityForTest(t *testing.T, eng *Engine, relativePath string) {
-	t.Helper()
-
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.FromSlash(relativePath))
-	require.NoError(t, err)
-	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{{
-		Path:             relativePath,
-		ItemType:         syncdomain.ItemTypeFolder,
-		LocalDevice:      identity.Device,
-		LocalInode:       identity.Inode,
-		LocalBirthTime:   identity.BirthTime,
-		LocalHasIdentity: true,
-	}}))
-}
-
-func shortcutRootByBindingForTest(records []syncshortcut.ShortcutRootRecord) map[string]syncshortcut.ShortcutRootRecord {
-	byBinding := make(map[string]syncshortcut.ShortcutRootRecord, len(records))
-	for i := range records {
-		byBinding[records[i].BindingItemID] = records[i]
-	}
-	return byBinding
-}
-
-// assertShortcutRootStillActiveForTest checks that the request to OneDrive
-// recorded nothing: the reconciliation that asked for it records the outcome.
-func assertShortcutRootStillActiveForTest(t *testing.T, eng *testEngine) {
-	t.Helper()
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	require.Len(t, roots, 1)
-	assert.Equal(t, "Shared/Docs", roots[0].RelativeLocalPath)
-	assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
-}
-
-// Validates: R-2.4.8
-func TestEngine_ShortcutAliasRenameMutatesThroughParentOnly(t *testing.T) {
-	t.Parallel()
-
-	var moved struct {
-		driveID driveid.ID
-		itemID  string
-		name    string
-	}
-	mock := &syncfixture.EngineMockClient{
-		MoveItemFn: func(_ context.Context, driveID driveid.ID, itemID, newParentID, newName string) (*graph.Item, error) {
-			moved.driveID = driveID
-			moved.itemID = itemID
-			moved.name = newName
-			assert.Empty(t, newParentID)
-			return &graph.Item{ID: itemID, Name: newName}, nil
-		},
-	}
-	eng, _ := newTestEngine(t, mock)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Shared/Docs"},
-	}}))
-
-	err := eng.shortcutRoots().applyShortcutAliasMutation(t.Context(), syncshortcut.ShortcutAliasMutation{
-		Kind:              syncshortcut.ShortcutAliasMutationRename,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Renamed",
-		LocalAlias:        "Renamed",
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, testThrottleDriveID(), moved.driveID)
-	assert.Equal(t, "binding-1", moved.itemID)
-	assert.Equal(t, "Renamed", moved.name)
-	assertShortcutRootStillActiveForTest(t, eng)
-}
-
-// Validates: R-2.4.8
-func TestEngine_ShortcutAliasDeleteMutatesThroughParentOnly(t *testing.T) {
-	t.Parallel()
-
-	var deleted struct {
-		driveID driveid.ID
-		itemID  string
-	}
-	mock := &syncfixture.EngineMockClient{
-		DeleteItemFn: func(_ context.Context, driveID driveid.ID, itemID string) error {
-			deleted.driveID = driveID
-			deleted.itemID = itemID
-			return nil
-		},
-	}
-	eng, _ := newTestEngine(t, mock)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Shared/Docs"},
-	}}))
-
-	err := eng.shortcutRoots().applyShortcutAliasMutation(t.Context(), syncshortcut.ShortcutAliasMutation{
-		Kind:          syncshortcut.ShortcutAliasMutationDelete,
-		BindingItemID: "binding-1",
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, testThrottleDriveID(), deleted.driveID)
-	assert.Equal(t, "binding-1", deleted.itemID)
-	assertShortcutRootStillActiveForTest(t, eng)
-}
-
 // Validates: R-2.4.3, R-2.4.8
-func TestEngine_AcknowledgeChildFinalDrainReleasesParentShortcutRoot(t *testing.T) {
+func TestEngine_AFinishedFinalSyncRemovesTheEmptiedFolder(t *testing.T) {
 	t.Parallel()
 
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	// The child's final drain released the tree, so the root is empty.
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	require.NoError(t, os.MkdirAll(aliasRoot, 0o700))
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedFinalDrain,
-		ProtectedPaths:    []string{"Shared/Docs"},
-	}}))
+	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateRemovedFinalDrain)
 
-	snapshot, err := eng.ShortcutChildAckHandle().AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
-		Ref: syncshortcut.NewShortcutChildAckRefForTest("binding-1"),
-	})
+	snapshot, err := acknowledgeFinalSync(t, eng, "binding-1")
 	require.NoError(t, err)
 
 	assert.Empty(t, snapshot.RunCommands)
 	require.Len(t, snapshot.CleanupCommands, 1)
-	assert.Equal(t, "personal:owner-example-com|binding:binding-1", snapshot.CleanupCommands[0].ChildMountID)
-	assert.NoDirExists(t, aliasRoot)
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	require.Len(t, roots, 1)
-	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedChildCleanupPending, roots[0].State)
-	assert.Empty(t, roots[0].ProtectedPaths)
+	assert.NoDirExists(t, filepath.Join(syncRoot, "Docs"))
+	root := onlyShortcutRoot(t, eng)
+	assert.Equal(t, config.ChildMountID("personal:owner-example-com", root.ID()), snapshot.CleanupCommands[0].ChildMountID)
+	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedChildCleanupPending, root.State)
+	assert.Empty(t, root.LocalPath, "its name is free")
 }
 
 // Validates: R-2.4.8
@@ -185,459 +51,207 @@ func TestEngine_AcknowledgeChildFinalDrainReleasesParentShortcutRoot(t *testing.
 func TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain(t *testing.T) {
 	t.Parallel()
 
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	require.NoError(t, os.MkdirAll(filepath.Join(aliasRoot, "sub"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(aliasRoot, "sub", "arrived-late.txt"), []byte("mine"), 0o600))
-	identity, err := eng.syncTree.IdentityNoFollow("Shared/Docs")
-	require.NoError(t, err)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedFinalDrain,
-		ProtectedPaths:    []string{"Shared/Docs"},
-		LocalRootIdentity: &identity,
-	}}))
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
+	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateRemovedFinalDrain)
+	late := filepath.Join(syncRoot, "Docs", "sub", "arrived-late.txt")
+	require.NoError(t, os.Mkdir(filepath.Dir(late), 0o700))
+	require.NoError(t, os.WriteFile(late, []byte("mine"), 0o600))
 
-	snapshot, err := eng.ShortcutChildAckHandle().AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
-		Ref: syncshortcut.NewShortcutChildAckRefForTest("binding-1"),
-	})
+	snapshot, err := acknowledgeFinalSync(t, eng, "binding-1")
 
 	require.NoError(t, err, "a root that is not empty is not a failed release")
-	assert.FileExists(t, filepath.Join(aliasRoot, "sub", "arrived-late.txt"), "nothing under the root is touched")
+	assert.FileExists(t, late, "nothing under the root is touched")
 	assert.Empty(t, snapshot.CleanupCommands, "the child's state is not purged")
 	require.Len(t, snapshot.RunCommands, 1, "the final drain runs again")
 	assert.Equal(t, syncshortcut.ShortcutChildRunModeFinalDrain, snapshot.RunCommands[0].Mode)
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	require.Len(t, roots, 1)
-	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedFinalDrain, roots[0].State)
-	assert.Equal(t, []string{"Shared/Docs"}, roots[0].ProtectedPaths)
+	root := onlyShortcutRoot(t, eng)
+	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedFinalDrain, root.State)
+	assert.Equal(t, "Docs", root.LocalPath)
 
-	// Nothing changed: the next local reconcile leaves the record alone.
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-	require.NoError(t, err)
-	assert.False(t, changed)
-	assert.FileExists(t, filepath.Join(aliasRoot, "sub", "arrived-late.txt"))
+	assert.False(t, placeSharedFolders(t, eng), "nothing changed, so the next pass leaves the record alone")
+	assert.FileExists(t, late)
 }
 
 // Validates: R-2.4.8
-func TestEngine_ReconcileRemovedFinalDrainMissingLocalAliasReleasesWithoutRemoteDelete(t *testing.T) {
+func TestEngine_AFolderDeletedHereDuringItsFinalSyncIsCleanedUp(t *testing.T) {
 	t.Parallel()
 
-	mock := &syncfixture.EngineMockClient{
-		DeleteItemFn: func(context.Context, driveid.ID, string) error {
-			require.FailNow(t, "manual discard must not delete the remote shortcut or target")
-			return nil
-		},
+	asked := &sharedFolderClient{}
+	eng, syncRoot := newSharedFolderEngine(t, asked.client(t))
+	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateRemovedFinalDrain)
+	require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "Docs")))
+
+	assert.True(t, placeSharedFolders(t, eng))
+
+	assert.Empty(t, asked.deleted, "a manual discard deletes nothing on OneDrive")
+	assertSharedFolderAwaitsCleanup(t, eng)
+}
+
+// A removed shared folder's folder that cannot be removed blocks its cleanup:
+// that is said once, tried again by every pass and no failure of the pass.
+//
+// Validates: R-2.4.8
+func TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("needs a user permissions apply to")
 	}
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	require.NoError(t, os.MkdirAll(aliasRoot, 0o700))
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Docs"))
-	require.NoError(t, err)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedFinalDrain,
-		ProtectedPaths:    []string{"Shared/Docs"},
-		LocalRootIdentity: &identity,
-	}}))
-	require.NoError(t, os.RemoveAll(aliasRoot))
 
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
+	var logBuf bytes.Buffer
+	eng.logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateRemovedFinalDrain)
+	require.NoError(t, os.Chmod(syncRoot, 0o500))                      //nolint:gosec // a folder nothing can be removed from
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(syncRoot, 0o700)) }) //nolint:gosec // as it was
 
-	require.NoError(t, err)
-	assert.True(t, changed)
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	assertSharedFolderAwaitsCleanup(t, eng, roots)
+	_, err := acknowledgeFinalSync(t, eng, "binding-1")
+
+	require.Error(t, err, "the orchestrator is told")
+	root := onlyShortcutRoot(t, eng)
+	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedReleasePending, root.State)
+	assert.Equal(t, syncshortcut.WaitsForRemoveFolder, root.StateDetail)
+	for range 3 {
+		changed, placeErr := eng.shortcutRoots().place(t.Context(), placementScan{})
+		require.NoError(t, placeErr, "a blocked cleanup is durable state, not a pass failure")
+		assert.False(t, changed)
+	}
+	assert.Equal(t, 1, strings.Count(logBuf.String(), "level=WARN"), "only the change warns")
+	assert.Contains(t, logBuf.String(), "Could not remove the local copy of removed shared folder Docs")
+
+	require.NoError(t, os.Chmod(syncRoot, 0o700)) //nolint:gosec // as it was
+	assert.True(t, placeSharedFolders(t, eng))
+	assertSharedFolderAwaitsCleanup(t, eng)
+	assert.NoDirExists(t, filepath.Join(syncRoot, "Docs"))
+}
+
+// Something else at a removed shared folder's place may be a copy of it: it is
+// kept, not uploaded as the user's own, and the cleanup waits, saying why,
+// until it is moved away.
+//
+// Validates: R-2.4.8, R-2.4.22
+func TestEngine_ARemovedSharedFolderWaitsForWhatIsAtItsPlace(t *testing.T) {
+	t.Parallel()
+
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
+	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateRemovedReleasePending)
+	docs := filepath.Join(syncRoot, "Docs")
+	require.NoError(t, os.Remove(docs))
+	require.NoError(t, os.WriteFile(docs, []byte("the user's file"), 0o600))
+
+	assert.True(t, placeSharedFolders(t, eng))
+	assert.False(t, placeSharedFolders(t, eng))
+
+	root := onlyShortcutRoot(t, eng)
+	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedReleasePending, root.State)
+	assert.Equal(t, syncshortcut.FolderReplaced.Sentence("Docs", true), root.StateDetail)
+	assert.FileExists(t, docs)
+
+	require.NoError(t, os.Rename(docs, filepath.Join(syncRoot, "mine")))
+	assert.True(t, placeSharedFolders(t, eng))
+	assertSharedFolderAwaitsCleanup(t, eng)
 }
 
 // Validates: R-2.4.8
-func TestEngine_AcknowledgeChildFinalDrainBlocksWhenAliasProjectionCannotBeRemoved(t *testing.T) {
+func TestEngine_ASharedFolderDeletedHereLosesItsShortcutOnly(t *testing.T) {
 	t.Parallel()
 
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	require.NoError(t, os.MkdirAll(filepath.Dir(aliasRoot), 0o700))
-	require.NoError(t, os.WriteFile(aliasRoot, []byte("blocking file"), 0o600))
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedFinalDrain,
-		ProtectedPaths:    []string{"Shared/Docs"},
-	}}))
+	asked := &sharedFolderClient{}
+	eng, syncRoot := newSharedFolderEngine(t, asked.client(t))
+	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateActive)
+	require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "Docs")))
 
-	snapshot, err := eng.ShortcutChildAckHandle().AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
-		Ref: syncshortcut.NewShortcutChildAckRefForTest("binding-1"),
-	})
+	assert.True(t, placeSharedFolders(t, eng))
 
-	require.Error(t, err)
-	assert.Empty(t, snapshot.RunCommands)
-	assert.FileExists(t, aliasRoot)
-	roots, listErr := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, listErr)
-	require.Len(t, roots, 1)
-	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedCleanupBlocked, roots[0].State)
-	assert.Equal(t, []string{"Shared/Docs"}, roots[0].ProtectedPaths)
-	assert.Contains(t, roots[0].BlockedDetail, "not a directory")
+	assert.Equal(t, []string{"binding-1"}, asked.deleted)
+	assertSharedFolderAwaitsCleanup(t, eng)
 }
 
+// What OneDrive calls a shortcut bears the ID of the folder it leads to: a delete of it
+// would delete the friend's folder, so there is none.
+//
 // Validates: R-2.4.8
-func TestEngine_ReconcileMissingLocalAliasDeleteReleasesParentShortcutRoot(t *testing.T) {
+func TestEngine_ASharedFolderItselfIsNeverDeletedForItsShortcut(t *testing.T) {
 	t.Parallel()
 
-	var deleted struct {
-		driveID driveid.ID
-		itemID  string
-	}
-	mock := &syncfixture.EngineMockClient{
-		DeleteItemFn: func(_ context.Context, driveID driveid.ID, itemID string) error {
-			deleted.driveID = driveID
-			deleted.itemID = itemID
-			return nil
-		},
-	}
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	require.NoError(t, os.MkdirAll(aliasRoot, 0o700))
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Docs"))
-	require.NoError(t, err)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Shared/Docs"},
-		LocalRootIdentity: &identity,
-	}}))
-	require.NoError(t, os.RemoveAll(aliasRoot))
+	asked := &sharedFolderClient{}
+	eng, syncRoot := newSharedFolderEngine(t, asked.client(t))
+	record := haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateActive)
+	record.RemoteItemID = record.BindingItemID
+	recordSharedFolders(t, eng, record)
+	require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "Docs")))
 
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+	assert.True(t, placeSharedFolders(t, eng))
 
-	require.NoError(t, err)
-	assert.True(t, changed)
-	assert.Equal(t, testThrottleDriveID(), deleted.driveID)
-	assert.Equal(t, "binding-1", deleted.itemID)
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	assertSharedFolderAwaitsCleanup(t, eng, roots)
+	assert.Empty(t, asked.deleted)
+	root := onlyShortcutRoot(t, eng)
+	assert.Equal(t, syncshortcut.ShortcutRootStateWaiting, root.State)
+	assert.Equal(t, syncshortcut.WaitsForRemoveShortcut, root.StateDetail)
 }
 
-// Validates: R-2.4.8
-func TestEngine_ReconcileMissingAliasIgnoresMissingHistoricalProtectedPathBeforeDelete(t *testing.T) {
+// A change list with nothing of the shortcut in it, and a folder renamed here:
+// its shortcut follows, and its sync goes on where it is now.
+//
+// Validates: R-2.4.8, R-2.4.19
+func TestRunOnce_AShortcutFollowsItsFolderRenamedHere(t *testing.T) {
 	t.Parallel()
 
-	var deleted struct {
-		driveID driveid.ID
-		itemID  string
+	asked := &sharedFolderClient{}
+	client := asked.client(t)
+	client.DeltaFn = func(context.Context, driveid.ID, string) (*graph.DeltaPage, error) {
+		return syncfixture.DeltaPageWithItems([]graph.Item{
+			{ID: "root", IsRoot: true, DriveID: testThrottleDriveID()},
+		}, "cursor"), nil
 	}
-	mock := &syncfixture.EngineMockClient{
-		DeleteItemFn: func(_ context.Context, driveID driveid.ID, itemID string) error {
-			deleted.driveID = driveID
-			deleted.itemID = itemID
-			return nil
-		},
+	client.GetItemFn = func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+		return &graph.Item{ID: itemID, Name: "Docs", RemoteDriveID: "drive-binding-1", RemoteItemID: "target-binding-1"}, nil
 	}
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	require.NoError(t, os.MkdirAll(aliasRoot, 0o700))
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Docs"))
-	require.NoError(t, err)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Shared/Docs", "Shared/Old"},
-		LocalRootIdentity: &identity,
-	}}))
-	require.NoError(t, os.RemoveAll(aliasRoot))
-
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-
-	require.NoError(t, err)
-	assert.True(t, changed)
-	assert.Equal(t, testThrottleDriveID(), deleted.driveID)
-	assert.Equal(t, "binding-1", deleted.itemID)
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	assertSharedFolderAwaitsCleanup(t, eng, roots)
-}
-
-// Validates: R-2.4.8
-func TestEngine_ReconcileMissingAliasIgnoresMissingHistoricalProtectedPathBeforeRename(t *testing.T) {
-	t.Parallel()
-
-	var moved struct {
-		itemID string
-		name   string
-	}
-	mock := &syncfixture.EngineMockClient{
-		MoveItemFn: func(_ context.Context, _ driveid.ID, itemID, newParentID, newName string) (*graph.Item, error) {
-			moved.itemID = itemID
-			moved.name = newName
-			assert.Empty(t, newParentID)
-			return &graph.Item{ID: itemID, Name: newName}, nil
-		},
-	}
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	renamedRoot := filepath.Join(syncRoot, "Shared", "Renamed")
-	require.NoError(t, os.MkdirAll(aliasRoot, 0o700))
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Docs"))
-	require.NoError(t, err)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Shared/Docs", "Shared/Old"},
-		LocalRootIdentity: &identity,
-	}}))
-	require.NoError(t, os.Rename(aliasRoot, renamedRoot))
-	seedShortcutLocalStateIdentityForTest(t, eng.Engine, "Shared/Renamed")
-
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-
-	require.NoError(t, err)
-	assert.True(t, changed)
-	assert.Equal(t, "binding-1", moved.itemID)
-	assert.Equal(t, "Renamed", moved.name)
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	require.Len(t, roots, 1)
-	assert.Equal(t, "Shared/Renamed", roots[0].RelativeLocalPath)
-	assert.Equal(t, []string{"Shared/Renamed", "Shared/Docs", "Shared/Old"}, roots[0].ProtectedPaths)
-}
-
-// Validates: R-2.4.8
-func TestEngine_ReconcileMissingAliasDetectsLiveRenameWithoutStaleLocalState(t *testing.T) {
-	t.Parallel()
-
-	var moved struct {
-		itemID string
-		name   string
-	}
-	mock := &syncfixture.EngineMockClient{
-		MoveItemFn: func(_ context.Context, _ driveid.ID, itemID, newParentID, newName string) (*graph.Item, error) {
-			moved.itemID = itemID
-			moved.name = newName
-			assert.Empty(t, newParentID)
-			return &graph.Item{ID: itemID, Name: newName}, nil
-		},
-	}
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	renamedRoot := filepath.Join(syncRoot, "Shared", "Renamed")
-	require.NoError(t, os.MkdirAll(aliasRoot, 0o700))
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Docs"))
-	require.NoError(t, err)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Shared/Docs"},
-		LocalRootIdentity: &identity,
-	}}))
-	require.NoError(t, os.Rename(aliasRoot, renamedRoot))
-
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-
-	require.NoError(t, err)
-	assert.True(t, changed)
-	assert.Equal(t, "binding-1", moved.itemID)
-	assert.Equal(t, "Renamed", moved.name)
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	require.Len(t, roots, 1)
-	assert.Equal(t, "Shared/Renamed", roots[0].RelativeLocalPath)
-	assert.Equal(t, []string{"Shared/Renamed", "Shared/Docs"}, roots[0].ProtectedPaths)
-}
-
-// Validates: R-2.4.8
-func TestEngine_EmptyIncrementalTopologyStillReconcilesLocalShortcutAliasRename(t *testing.T) {
-	t.Parallel()
-
-	var moved struct {
-		itemID string
-		name   string
-	}
-	mock := &syncfixture.EngineMockClient{
-		MoveItemFn: func(_ context.Context, _ driveid.ID, itemID, newParentID, newName string) (*graph.Item, error) {
-			moved.itemID = itemID
-			moved.name = newName
-			assert.Empty(t, newParentID)
-			return &graph.Item{ID: itemID, Name: newName}, nil
-		},
-	}
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	renamedRoot := filepath.Join(syncRoot, "Shared", "Renamed")
-	require.NoError(t, os.MkdirAll(aliasRoot, 0o700))
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Docs"))
-	require.NoError(t, err)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Shared/Docs"},
-		LocalRootIdentity: &identity,
-	}}))
-	require.NoError(t, os.Rename(aliasRoot, renamedRoot))
-	seedShortcutLocalStateIdentityForTest(t, eng.Engine, "Shared/Renamed")
-
+	eng, syncRoot := newSharedFolderEngine(t, client)
+	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateActive)
 	var published syncshortcut.ShortcutChildWorkSnapshot
 	eng.shortcutChildWorkSink = func(_ context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
 		published = publication
+
 		return nil
 	}
-	flow := newEngineFlow(eng.flowInputs())
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "Docs"), filepath.Join(syncRoot, "Renamed")))
 
-	err = flow.applyShortcutObservationBatch(t.Context(), &syncobserve.RemoteObservationBatch{
-		ShortcutTopology: syncshortcut.ShortcutTopologyBatch{
-			NamespaceID: syncfixture.ShortcutNamespaceTestID,
-			Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
-		},
-	})
+	runScenarioPass(t, eng)
 
-	require.NoError(t, err)
-	assert.Equal(t, "binding-1", moved.itemID)
-	assert.Equal(t, "Renamed", moved.name)
+	assert.Equal(t, []shortcutMove{{itemID: "binding-1", name: "Renamed"}}, asked.moved, "renamed where it is")
 	require.Len(t, published.RunCommands, 1)
-	assert.Equal(t, filepath.Join(syncRoot, "Shared", "Renamed"), published.RunCommands[0].Engine.LocalRoot)
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	require.Len(t, roots, 1)
-	assert.Equal(t, "Shared/Renamed", roots[0].RelativeLocalPath)
-	assert.Equal(t, []string{"Shared/Renamed", "Shared/Docs"}, roots[0].ProtectedPaths)
+	assert.Equal(t, filepath.Join(syncRoot, "Renamed"), published.RunCommands[0].Engine.LocalRoot)
+	root := onlyShortcutRoot(t, eng)
+	assert.Equal(t, syncshortcut.Place{Name: "Renamed"}, root.Online)
+	assert.Equal(t, root.Online, root.Agreed)
+	assert.Equal(t, "Renamed", root.LocalPath)
 }
 
 // Validates: R-2.4.8
-func TestEngine_ReconcileShortcutRootLocalStateMovesRemoteRenamedProjection(t *testing.T) {
+func TestEngine_AFolderFollowsItsShortcutRenamedOnOneDrive(t *testing.T) {
 	t.Parallel()
 
-	mock := &syncfixture.EngineMockClient{
-		MoveItemFn: func(context.Context, driveid.ID, string, string, string) (*graph.Item, error) {
-			return nil, assert.AnError
-		},
-	}
-	eng, syncRoot := newTestEngine(t, mock)
-	oldPath := filepath.Join(syncRoot, "Shared", "Old")
-	require.NoError(t, os.MkdirAll(oldPath, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(oldPath, "draft.txt"), []byte("content"), 0o600))
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Old"))
-	require.NoError(t, err)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/New",
-		LocalAlias:        "New",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Shared/New", "Shared/Old"},
-		LocalRootIdentity: &identity,
-	}}))
-	seedShortcutLocalStateIdentityForTest(t, eng.Engine, "Shared/Old")
+	asked := &sharedFolderClient{}
+	eng, syncRoot := newSharedFolderEngine(t, asked.client(t))
+	record := haveSharedFolder(t, eng, syncRoot, "Old", syncshortcut.ShortcutRootStateActive)
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Old", "draft.txt"), []byte("content"), 0o600))
+	record.Online = syncshortcut.Place{Name: "New"}
+	recordSharedFolders(t, eng, record)
 
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+	assert.True(t, placeSharedFolders(t, eng))
 
-	require.NoError(t, err)
-	assert.True(t, changed)
-	assert.NoDirExists(t, oldPath)
-	assert.FileExists(t, filepath.Join(syncRoot, "Shared", "New", "draft.txt"))
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	require.Len(t, roots, 1)
-	assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
-	assert.Equal(t, []string{"Shared/New"}, roots[0].ProtectedPaths)
-	require.NotNil(t, roots[0].LocalRootIdentity)
-	assert.True(t, synctree.SameIdentity(identity, *roots[0].LocalRootIdentity))
+	assert.Empty(t, asked.moved)
+	assert.NoDirExists(t, filepath.Join(syncRoot, "Old"))
+	assert.FileExists(t, filepath.Join(syncRoot, "New", "draft.txt"))
+	root := onlyShortcutRoot(t, eng)
+	assert.Equal(t, syncshortcut.ShortcutRootStateActive, root.State)
+	assert.Equal(t, "New", root.LocalPath)
+	assert.Equal(t, record.LocalRootIdentity, root.LocalRootIdentity)
 }
 
-// Validates: R-2.4.8
-func TestEngine_ReconcileShortcutRootLocalStateMovesRemoteMovedProjectionAcrossLocalParent(t *testing.T) {
-	t.Parallel()
-
-	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
-	oldPath := filepath.Join(syncRoot, "Shared", "Old")
-	require.NoError(t, os.MkdirAll(oldPath, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(oldPath, "draft.txt"), []byte("content"), 0o600))
-	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Old"))
-	require.NoError(t, err)
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Archive/New",
-		LocalAlias:        "New",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{"Archive/New", "Shared/Old"},
-		LocalRootIdentity: &identity,
-	}}))
-	seedShortcutLocalStateIdentityForTest(t, eng.Engine, "Shared/Old")
-
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-
-	require.NoError(t, err)
-	assert.True(t, changed)
-	assert.NoDirExists(t, oldPath)
-	assert.FileExists(t, filepath.Join(syncRoot, "Archive", "New", "draft.txt"))
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	require.Len(t, roots, 1)
-	assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
-	assert.Equal(t, []string{"Archive/New"}, roots[0].ProtectedPaths)
-	require.NotNil(t, roots[0].LocalRootIdentity)
-	assert.True(t, synctree.SameIdentity(identity, *roots[0].LocalRootIdentity))
-}
-
-// A shared folder's shortcut folder sits in the parent's sync tree, and so
-// does a parent a moved one needs: folders in the user's tree like any other
-// sync creates, asked for 0777 and given the umask. They are not 0700
-// whatever the umask. A folder that already exists keeps its mode.
+// A shared folder's folder sits in the drive's sync tree, a folder like any
+// other sync creates: asked for 0777 and given the umask, not 0700 whatever the
+// umask. One that already exists keeps its mode.
 //
 // Validates: R-5.10.2, R-2.4.8
 func TestEngine_ShortcutRootFoldersFollowTheUmask(t *testing.T) {
@@ -646,234 +260,44 @@ func TestEngine_ShortcutRootFoldersFollowTheUmask(t *testing.T) {
 		return
 	}
 
-	shortcutRoot := func(relativePath string, protected []string, identity *synctree.FileIdentity) syncshortcut.ShortcutRootRecord {
-		return syncshortcut.ShortcutRootRecord{
-			NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-			BindingItemID:     "binding-1",
-			RelativeLocalPath: relativePath,
-			LocalAlias:        filepath.Base(relativePath),
-			RemoteDriveID:     driveid.New("drive-1"),
-			RemoteItemID:      "target-1",
-			RemoteIsFolder:    true,
-			State:             syncshortcut.ShortcutRootStateActive,
-			ProtectedPaths:    protected,
-			LocalRootIdentity: identity,
-		}
-	}
-	folderMode := func(t *testing.T, syncRoot, rel string) os.FileMode {
-		t.Helper()
-		info, err := os.Stat(filepath.Join(syncRoot, filepath.FromSlash(rel)))
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
+	record := haveSharedFolder(t, eng, syncRoot, "Old", syncshortcut.ShortcutRootStateActive)
+	record.Online = syncshortcut.Place{Name: "Moved"}
+	recordSharedFolders(t, eng, record, sharedFolderAt("made", "Made", nil))
+
+	placeSharedFolders(t, eng)
+
+	for name, want := range map[string]os.FileMode{"Made": 0o775, "Moved": 0o700} {
+		info, err := os.Stat(filepath.Join(syncRoot, name))
 		require.NoError(t, err)
-		return info.Mode().Perm()
-	}
-
-	t.Run("a shortcut folder and its parent", func(t *testing.T) {
-		eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
-		require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
-			shortcutRoot("Shared/Docs", []string{"Shared/Docs"}, nil),
-		}))
-
-		_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-		require.NoError(t, err)
-
-		assert.Equal(t, os.FileMode(0o775), folderMode(t, syncRoot, "Shared"), "0777 minus the umask")
-		assert.Equal(t, os.FileMode(0o775), folderMode(t, syncRoot, "Shared/Docs"), "0777 minus the umask")
-	})
-
-	t.Run("the parent a moved shortcut folder needs", func(t *testing.T) {
-		eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
-		require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "Shared", "Old"), 0o700))
-		identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Old"))
-		require.NoError(t, err)
-		require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
-			shortcutRoot("Archive/New", []string{"Archive/New", "Shared/Old"}, &identity),
-		}))
-		seedShortcutLocalStateIdentityForTest(t, eng.Engine, "Shared/Old")
-
-		_, err = eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-		require.NoError(t, err)
-
-		assert.Equal(t, os.FileMode(0o775), folderMode(t, syncRoot, "Archive"), "0777 minus the umask")
-		assert.Equal(t, os.FileMode(0o700), folderMode(t, syncRoot, "Archive/New"), "the moved folder keeps its mode")
-	})
-}
-
-// Validates: R-2.4.8
-func TestEngine_ReconcileShortcutRootLocalStateRetriesRemovedReleasePending(t *testing.T) {
-	t.Parallel()
-
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	require.NoError(t, os.MkdirAll(aliasRoot, 0o700))
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedReleasePending,
-		ProtectedPaths:    []string{"Shared/Docs"},
-	}}))
-
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-
-	require.NoError(t, err)
-	assert.True(t, changed)
-	assert.NoDirExists(t, aliasRoot)
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	require.Len(t, roots, 1)
-	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedChildCleanupPending, roots[0].State)
-	assert.Empty(t, roots[0].ProtectedPaths)
-}
-
-// Validates: R-2.4.8
-// Regression: entering the cleanup-blocked state must not return the cleanup
-// error, which in watch mode would end the remote observer. The transition
-// persists the blocked state, warns once, and returns no error.
-func TestEngine_ReconcileShortcutRootLocalStatePersistsCleanupBlockedWithoutError(t *testing.T) {
-	t.Parallel()
-
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
-	var logBuf bytes.Buffer
-	eng.logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	require.NoError(t, os.MkdirAll(filepath.Dir(aliasRoot), 0o700))
-	require.NoError(t, os.WriteFile(aliasRoot, []byte("blocking file"), 0o600))
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedReleasePending,
-		ProtectedPaths:    []string{"Shared/Docs"},
-	}}))
-
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-
-	require.NoError(t, err, "a blocked cleanup is durable state, not a pass failure")
-	assert.True(t, changed)
-	roots, listErr := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, listErr)
-	require.Len(t, roots, 1)
-	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedCleanupBlocked, roots[0].State)
-	assert.Contains(t, roots[0].BlockedDetail, "not a directory")
-	assert.Equal(t, []string{"Shared/Docs"}, roots[0].ProtectedPaths)
-	assert.Equal(t, 1, strings.Count(logBuf.String(), "level=WARN"), "the transition warns exactly once")
-	assert.Contains(t, logBuf.String(), "Could not remove the local copy of removed shared folder Shared/Docs")
-}
-
-// Validates: R-2.4.8
-// Regression: an unchanged blocked cleanup must not return its error on every
-// pass, which would fail each one-shot run and end the watch remote observer.
-func TestEngine_ReconcileShortcutRootLocalStateRepeatedCleanupBlockedIsQuiet(t *testing.T) {
-	t.Parallel()
-
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
-	var logBuf bytes.Buffer
-	eng.logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	require.NoError(t, os.MkdirAll(filepath.Dir(aliasRoot), 0o700))
-	require.NoError(t, os.WriteFile(aliasRoot, []byte("still blocking"), 0o600))
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedReleasePending,
-		ProtectedPaths:    []string{"Shared/Docs"},
-	}}))
-
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-	require.NoError(t, err)
-	assert.True(t, changed, "the transition into the blocked state is persisted")
-
-	for range 3 {
-		changed, repeatErr := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-		require.NoError(t, repeatErr, "the unchanged blocked state is already persisted and shown by status")
-		assert.False(t, changed)
-	}
-	assert.Equal(t, 1, strings.Count(logBuf.String(), "level=WARN"), "only the transition warns")
-	roots, listErr := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, listErr)
-	require.Len(t, roots, 1)
-	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedCleanupBlocked, roots[0].State)
-	assert.Equal(t, []string{"Shared/Docs"}, roots[0].ProtectedPaths)
-}
-
-// Validates: R-2.4.8
-func TestEngine_ReconcileShortcutRootLocalStateStartsTheWaitingFolderAfterReleasePending(t *testing.T) {
-	t.Parallel()
-
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
-	aliasRoot := filepath.Join(syncRoot, "Shared", "Docs")
-	require.NoError(t, os.MkdirAll(aliasRoot, 0o700))
-	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "old-binding",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("old-drive"),
-		RemoteItemID:      "old-target",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateRemovedReleasePending,
-		ProtectedPaths:    []string{"Shared/Docs"},
-	}, {
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "new-binding",
-		RelativeLocalPath: "Shared/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("new-drive"),
-		RemoteItemID:      "new-target",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateOtherFolderLeaving,
-		ProtectedPaths:    []string{"Shared/Docs"},
-	}}))
-
-	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-
-	require.NoError(t, err)
-	assert.True(t, changed)
-	assert.Empty(t, syncfixture.LocalNames(t, aliasRoot))
-	roots, err := eng.store.ListShortcutRoots(t.Context())
-	require.NoError(t, err)
-	require.Len(t, roots, 2)
-	byBinding := shortcutRootByBindingForTest(roots)
-	require.Contains(t, byBinding, "old-binding")
-	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedChildCleanupPending, byBinding["old-binding"].State)
-	assert.Empty(t, byBinding["old-binding"].ProtectedPaths)
-	require.Contains(t, byBinding, "new-binding")
-	assert.Equal(t, syncshortcut.ShortcutRootStateActive, byBinding["new-binding"].State)
-	assert.Equal(t, driveid.New("new-drive"), byBinding["new-binding"].RemoteDriveID)
-}
-
-// excludedShortcutAlias is the alias path of the shortcut the filter tests
-// exclude or keep.
-const excludedShortcutAlias = "Shared/Docs"
-
-// excludedShortcutRoot is the active shortcut root at excludedShortcutAlias.
-func excludedShortcutRoot(identity *synctree.FileIdentity) syncshortcut.ShortcutRootRecord {
-	return syncshortcut.ShortcutRootRecord{
-		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: excludedShortcutAlias,
-		LocalAlias:        "Docs",
-		RemoteDriveID:     driveid.New("drive-1"),
-		RemoteItemID:      "target-1",
-		RemoteIsFolder:    true,
-		State:             syncshortcut.ShortcutRootStateActive,
-		ProtectedPaths:    []string{excludedShortcutAlias},
-		LocalRootIdentity: identity,
+		assert.Equal(t, want, info.Mode().Perm(), name)
 	}
 }
+
+// A stop between the last sync's acknowledgement and the folder's removal is
+// finished by the next pass, and a shared folder new at that name then has it.
+//
+// Validates: R-2.4.8
+func TestEngine_AReleaseIsFinishedNextTimeAndFreesTheName(t *testing.T) {
+	t.Parallel()
+
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
+	removed := haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateRemovedReleasePending)
+	recordSharedFolders(t, eng, removed, sharedFolderAt("new", "Docs", nil))
+
+	assert.True(t, placeSharedFolders(t, eng))
+
+	assert.Empty(t, syncfixture.LocalNames(t, filepath.Join(syncRoot, "Docs")))
+	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedChildCleanupPending, sharedFolderRecord(t, eng, "binding-1").State)
+	taken := sharedFolderRecord(t, eng, "new")
+	assert.Equal(t, syncshortcut.ShortcutRootStateActive, taken.State)
+	require.NotNil(t, taken.LocalRootIdentity)
+	assert.False(t, synctree.SameRoot(*removed.LocalRootIdentity, *taken.LocalRootIdentity), "it has a folder of its own")
+}
+
+// excludedShortcutName is the name of the shortcut the filter tests exclude or
+// keep.
+const excludedShortcutName = "Docs"
 
 // shortcutFilterCase is a content filter and whether it excludes the shortcut.
 type shortcutFilterCase struct {
@@ -884,8 +308,8 @@ type shortcutFilterCase struct {
 
 func shortcutFilterCases() []shortcutFilterCase {
 	return []shortcutFilterCase{
-		{name: "ignored_dirs names the shortcut's parent", filter: syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Shared"}}, excluded: true},
-		{name: "ignored_paths names the shortcut", filter: syncdomain.ContentFilterConfig{IgnoredPaths: []string{excludedShortcutAlias}}, excluded: true},
+		{name: "ignored_dirs names the shortcut", filter: syncdomain.ContentFilterConfig{IgnoredDirs: []string{excludedShortcutName}}, excluded: true},
+		{name: "ignored_paths names the shortcut", filter: syncdomain.ContentFilterConfig{IgnoredPaths: []string{excludedShortcutName}}, excluded: true},
 		{name: "included_dirs leaves the shortcut out", filter: syncdomain.ContentFilterConfig{IncludedDirs: []string{"Work"}}, excluded: true},
 		{name: "a filter that hides nothing here", filter: syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Other"}}},
 	}
@@ -895,7 +319,7 @@ func shortcutFilterCases() []shortcutFilterCase {
 // the parent's local lifecycle makes no folder for it and leaves a folder
 // already there as it is, the child work the parent publishes has no run
 // command for it, and a materialized root whose folder is gone is not read as
-// the user deleting the alias. A filter that hides nothing gets the folder
+// the user deleting it. A filter that hides nothing gets the folder
 // and the run command.
 //
 // Validates: R-2.4.18, R-2.4.8
@@ -906,33 +330,32 @@ func TestEngine_ShortcutTheFiltersExcludeLeavesNoFolderAndNoWork(t *testing.T) {
 		t.Run(tc.name+": a new shortcut", func(t *testing.T) {
 			t.Parallel()
 
-			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 			eng.contentFilter = tc.filter
 			var published []syncshortcut.ShortcutChildWorkSnapshot
 			eng.shortcutChildWorkSink = func(_ context.Context, snapshot syncshortcut.ShortcutChildWorkSnapshot) error {
 				published = append(published, snapshot)
 				return nil
 			}
-			require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{excludedShortcutRoot(nil)}))
+			recordSharedFolders(t, eng, sharedFolderAt("binding-1", excludedShortcutName, nil))
 
-			_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-			require.NoError(t, err)
+			placeSharedFolders(t, eng)
 			returned, err := eng.shortcutRoots().acknowledgeChildArtifactsPurged(t.Context(), syncshortcut.ShortcutChildArtifactCleanupAck{})
 			require.NoError(t, err)
 
-			require.Len(t, published, 1)
+			require.NotEmpty(t, published)
 			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			require.Len(t, roots, 1)
 			if tc.excluded {
-				assert.NoDirExists(t, filepath.Join(syncRoot, "Shared"), "no folder is made under an excluded path")
-				assert.Empty(t, published[0].RunCommands, "an excluded shortcut has no child run")
+				assert.NoDirExists(t, filepath.Join(syncRoot, "Docs"), "no folder is made under an excluded path")
+				assert.Empty(t, published[len(published)-1].RunCommands, "an excluded shortcut has no child run")
 				assert.Empty(t, returned.RunCommands)
 				assert.Nil(t, roots[0].LocalRootIdentity, "the record is left as it was")
 				return
 			}
-			assert.DirExists(t, filepath.Join(syncRoot, "Shared", "Docs"))
-			require.Len(t, published[0].RunCommands, 1)
+			assert.DirExists(t, filepath.Join(syncRoot, "Docs"))
+			require.Len(t, published[len(published)-1].RunCommands, 1)
 			assert.NotNil(t, roots[0].LocalRootIdentity)
 		})
 	}
@@ -949,17 +372,17 @@ func TestEngine_ShortcutTheFiltersExcludeLeavesAFolderAlreadyThereAlone(t *testi
 		t.Run(tc.name+": a folder already there", func(t *testing.T) {
 			t.Parallel()
 
-			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 			eng.contentFilter = tc.filter
-			kept := filepath.Join(syncRoot, "Shared", "Docs", "notes.txt")
+			kept := filepath.Join(syncRoot, "Docs", "notes.txt")
 			require.NoError(t, os.MkdirAll(filepath.Dir(kept), 0o700))
 			require.NoError(t, os.WriteFile(kept, []byte("the user's own"), 0o600))
-			require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{excludedShortcutRoot(nil)}))
+			recordSharedFolders(t, eng, sharedFolderAt("binding-1", excludedShortcutName, nil))
 
-			changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-			require.NoError(t, err)
-
-			assert.False(t, changed)
+			placeSharedFolders(t, eng)
+			root := onlyShortcutRoot(t, eng)
+			assert.Nil(t, root.LocalRootIdentity)
+			assert.Equal(t, syncshortcut.WaitsForExcluded(excludedShortcutName), root.StateDetail)
 			content, err := os.ReadFile(kept) //nolint:gosec // the test reads the folder it made
 			require.NoError(t, err)
 			assert.Equal(t, "the user's own", string(content))
@@ -983,23 +406,22 @@ func TestEngine_ARemovedShortcutTheFiltersExcludeDoesNotWaitForADrainForEver(t *
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 			eng.contentFilter = tc.filter
-			kept := filepath.Join(syncRoot, "Shared", "Docs", "notes.txt")
+			kept := filepath.Join(syncRoot, "Docs", "notes.txt")
 			require.NoError(t, os.MkdirAll(filepath.Dir(kept), 0o700))
 			require.NoError(t, os.WriteFile(kept, []byte("the user's own"), 0o600))
-			removed := excludedShortcutRoot(nil)
-			removed.State = syncshortcut.ShortcutRootStateRemovedFinalDrain
-			require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{removed}))
-
-			changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+			identity, err := eng.syncTree.FolderIdentity("Docs")
 			require.NoError(t, err)
+			removed := sharedFolderAt("binding-1", excludedShortcutName, &identity)
+			removed.State = syncshortcut.ShortcutRootStateRemovedFinalDrain
+			recordSharedFolders(t, eng, removed)
 
-			assert.True(t, changed)
+			assert.True(t, placeSharedFolders(t, eng))
 			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			require.Len(t, roots, 1)
-			assert.Equal(t, syncshortcut.ShortcutRootStateRemovedChildCleanupPending, roots[0].State,
+			assert.Equal(t, syncshortcut.ShortcutRootStateRemovedReleasePending, roots[0].State,
 				"the drain no child run would ever acknowledge is skipped")
 			content, err := os.ReadFile(kept) //nolint:gosec // the test reads the folder it made
 			require.NoError(t, err)
@@ -1009,7 +431,7 @@ func TestEngine_ARemovedShortcutTheFiltersExcludeDoesNotWaitForADrainForEver(t *
 }
 
 // Validates: R-2.4.18, R-2.4.8
-func TestEngine_ShortcutTheFiltersExcludeIsNotReadAsTheAliasDeleted(t *testing.T) {
+func TestEngine_ShortcutTheFiltersExcludeIsNotReadAsItsFolderDeleted(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range shortcutFilterCases() {
@@ -1026,38 +448,37 @@ func TestEngine_ShortcutTheFiltersExcludeIsNotReadAsTheAliasDeleted(t *testing.T
 					return nil
 				},
 			}
-			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), withTestShortcutNamespace)
+			eng, syncRoot := newSharedFolderEngine(t, mock)
 			eng.contentFilter = tc.filter
-			gone := filepath.Join(syncRoot, "Shared", "Docs")
+			gone := filepath.Join(syncRoot, "Docs")
 			require.NoError(t, os.MkdirAll(gone, 0o700))
-			identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", "Docs"))
+			identity, err := eng.syncTree.FolderIdentity("Docs")
 			require.NoError(t, err)
 			require.NoError(t, os.Remove(gone))
-			require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{excludedShortcutRoot(&identity)}))
+			recordSharedFolders(t, eng, sharedFolderAt("binding-1", excludedShortcutName, &identity))
 
-			changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-			require.NoError(t, err)
+			placeSharedFolders(t, eng)
 
-			assert.False(t, changed)
-			assert.Empty(t, deletedItems, "the alias is not deleted on OneDrive")
+			assert.Empty(t, deletedItems, "the shortcut is not deleted on OneDrive")
 			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			require.Len(t, roots, 1)
-			assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
+			assert.Equal(t, syncshortcut.ShortcutRootStateWaiting, roots[0].State)
+			assert.Equal(t, syncshortcut.WaitsForExcluded(excludedShortcutName), roots[0].StateDetail)
 		})
 	}
 }
 
-// assertSharedFolderAwaitsCleanup asserts that the one shared folder left in
-// roots is gone here but for its sync data, which is published for cleanup and
-// forgotten once that is done; its path is free.
-func assertSharedFolderAwaitsCleanup(t *testing.T, eng *testEngine, roots []syncshortcut.ShortcutRootRecord) {
+// assertSharedFolderAwaitsCleanup asserts that the one shared folder is gone
+// here but for its sync data, which is published for cleanup and forgotten once
+// that is done; its name is free.
+func assertSharedFolderAwaitsCleanup(t *testing.T, eng *testEngine) {
 	t.Helper()
 
-	require.Len(t, roots, 1, "its sync data still has to be cleaned up")
-	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedChildCleanupPending, roots[0].State)
-	assert.Empty(t, roots[0].ProtectedPaths)
-	assert.Nil(t, roots[0].LocalRootIdentity)
+	root := onlyShortcutRoot(t, eng)
+	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedChildCleanupPending, root.State)
+	assert.Empty(t, root.LocalPath)
+	assert.Nil(t, root.LocalRootIdentity)
 	work, err := eng.shortcutRoots().publishChildWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, work.RunCommands)

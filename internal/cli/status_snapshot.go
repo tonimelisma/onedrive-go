@@ -134,23 +134,20 @@ type statusDrive struct {
 	Folder   string         `json:"folder"`
 	State    string         `json:"state"`
 	Storage  *statusStorage `json:"storage,omitempty"`
-	// StateReason, IssueClass and RecoveryClass are stable machine tokens.
+	// StateReason and RecoveryClass are stable machine tokens.
 	// StateDetail and RecoveryAction are the plain sentences a person reads.
 	// StateDebugDetail is the raw diagnostic behind the state (an error
 	// chain, for example); it is filled only under --verbose or --debug.
-	StateReason            string         `json:"state_reason,omitempty"`
-	IssueClass             string         `json:"issue_class,omitempty"`
-	StateDetail            string         `json:"state_detail,omitempty"`
-	StateDebugDetail       string         `json:"state_debug_detail,omitempty"`
-	ProtectedCurrentPath   string         `json:"protected_current_path,omitempty"`
-	ProtectedReservedPaths []string       `json:"protected_reserved_paths,omitempty"`
-	RecoveryClass          string         `json:"recovery_class,omitempty"`
-	RecoveryAction         string         `json:"recovery_action,omitempty"`
-	AutoRetry              *bool          `json:"auto_retry,omitempty"`
-	RuntimeOwner           string         `json:"-"`
-	RuntimeState           string         `json:"-"`
-	SyncState              *syncStateInfo `json:"sync_state,omitempty"`
-	SharedFolders          []statusDrive  `json:"shared_folders,omitempty"`
+	StateReason      string         `json:"state_reason,omitempty"`
+	StateDetail      string         `json:"state_detail,omitempty"`
+	StateDebugDetail string         `json:"state_debug_detail,omitempty"`
+	RecoveryClass    string         `json:"recovery_class,omitempty"`
+	RecoveryAction   string         `json:"recovery_action,omitempty"`
+	AutoRetry        *bool          `json:"auto_retry,omitempty"`
+	RuntimeOwner     string         `json:"-"`
+	RuntimeState     string         `json:"-"`
+	SyncState        *syncStateInfo `json:"sync_state,omitempty"`
+	SharedFolders    []statusDrive  `json:"shared_folders,omitempty"`
 	// StateLabel is the plain status label for a State that is a lifecycle
 	// token (a shared folder's state) rather than one of the drive states.
 	StateLabel string `json:"-"`
@@ -678,20 +675,15 @@ func buildChildStatusDrive(
 		Folder:           root.DisplayLocalRoot,
 		State:            state,
 		StateLabel:       metadata.StatusLabel,
-		StateReason:      metadata.StateReason,
-		IssueClass:       string(metadata.IssueClass),
+		StateReason:      metadata.DisplayState,
 		StateDetail:      root.Reason,
 		StateDebugDetail: root.Detail,
 		RecoveryClass:    string(metadata.RecoveryClass),
 		RecoveryAction:   metadata.RecoveryAction,
 		MountRef:         config.MountRef(root.MountID),
 	}
-	if metadata.ProtectsPath {
-		status.ProtectedCurrentPath = root.ProtectedCurrentLocalRoot
-		status.ProtectedReservedPaths = root.ProtectedReservedLocalRoots
-	}
 	if metadata.DisplayState != "" {
-		autoRetry := metadata.AutoRetry
+		autoRetry := true
 		status.AutoRetry = &autoRetry
 	}
 	// A shortcut root's store holds only its own subtree, so its whole store is

@@ -60,7 +60,7 @@ and dependency rules.
   last synced; the decision says per item where it belongs and in which order the steps run; the
   executor runs each and the store records it
   ([sync-observation.md](design/sync-observation.md), [sync-decision.md](design/sync-decision.md),
-  [sync-execution.md](design/sync-execution.md); [ADR 0027](adr/0027-one-decision-per-item.md)).
+  [sync-execution.md](design/sync-execution.md); [ADR 0028](adr/0028-one-decision-per-item.md)).
 - **Watch**: the same path, kept running; filesystem events and remote change notifications wake
   replans through a dirty buffer that only schedules
   ([ADR 0013](adr/0013-watch-primary-runtime.md)).

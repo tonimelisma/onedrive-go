@@ -11,7 +11,7 @@ next. The store gives it what it needs to know
 ([sync-store.md](sync-store.md), A look), and the engine carries out what it
 says ([sync-engine.md](sync-engine.md), Carrying Out A Decision). Its own tests
 need neither a store nor an engine. Why it decides about items and not paths is
-in [ADR 0027](../adr/0027-one-decision-per-item.md).
+in [ADR 0028](../adr/0028-one-decision-per-item.md).
 
 An item has a number of its own (`Key`), never a path. Three functions run in
 turn:
@@ -196,7 +196,10 @@ out.
    `TestModel_Seed11000017_WhatIsStillToBeMadeGoesBackForGood`).
 6. **Two items at one name.** One on OneDrive and one known only here, both
    folders or equal files, are one item, unless this side has the first
-   elsewhere with something in it (R-2.17.13). A folder with nothing in it gives
+   elsewhere with something in it (R-2.17.13). Then what is in the synced folder
+   comes to the new one all the same when a shared folder is in that, since the
+   shared folder cannot follow a new name, unless something left alone could not
+   come along (`goesInto`). A folder with nothing in it gives
    way to another folder. Otherwise the one that has the name on OneDrive keeps
    it and the other gets a conflict name (R-2.3.1).
 7. **Hold.** Deletes wait for the user when a side shows nothing at all, when
@@ -300,6 +303,14 @@ restored without its contents, a wrong but complete answer of OneDrive
   user can say which
   (`TestRunOnce_ARebindOntoAFolderWithoutAMountPointHoldsItsDeletes`).
 
+The shortcuts whose shared folder's folder the user deleted are deletes on
+OneDrive too, one item each (`Policy.Shortcuts`), and the shared folders with a
+folder here count as items. One that is held takes the folder it is in with it
+(`TestDecide_ShortcutsAreHeldWithTheOtherDeletes`,
+`TestDecide_TheFolderOfAHeldShortcutWaits`). The decision only judges them: the
+engine's placement of shared folders removes the shortcuts
+([sync-shortcut.md](sync-shortcut.md)).
+
 Moves never count, nor does a folder here that gave way to another without
 ever having been on OneDrive: nobody deleted it
 (`TestDecide_AFolderThatGaveWayHereIsNoDeleteToHold`). So each delete that waits
@@ -325,6 +336,20 @@ Recognize 3 does the rest.
 
 The only owner of the question whether a path can be judged is the index
 `syncdomain.NewTruthAvailabilityIndex` makes. `status` asks it too.
+
+Of the shared folders in a drive the look has only which folder each is in
+(`Entry.Shared`): its folder here, its shortcut on OneDrive. It is left alone as
+well, and the folder it is in stays, or is made again where it was deleted
+(`Entry.Stays`, R-2.4.26,
+`TestDecide_AFolderWithASharedFolderInItComesBack`), so it is neither empty nor
+renamed aside
+(`TestRunOnce_AFolderHoldingOnlyASharedFolderIsNotDeletedForAFolderMovedThere`,
+`TestDecide_AFolderWithASharedFolderInItIsNotRenamed`,
+`TestDecide_WhatIsLeftAloneIsNotMovedToAFolderWithASharedFolder`). A name that is
+only kept free for one (`Entry.Reserved`) shows nothing of its side. A shortcut in
+a folder that the look lacks shows that OneDrive is there, and stands at the top
+(`TestStoreItems_ALookHasTheSharedFolders`). Where each shared folder goes is
+decided in `syncshortcut` ([sync-shortcut.md](sync-shortcut.md)).
 
 A shared folder that is read-only at OneDrive is not the decision's business:
 its writes are decided, and the engine keeps them back

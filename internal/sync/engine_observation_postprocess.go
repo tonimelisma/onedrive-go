@@ -39,8 +39,9 @@ func (rt *engineFlow) applyRemoteObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 ) error {
-	if err := rt.applyShortcutObservationBatch(ctx, batch); err != nil {
-		return fmt.Errorf("apply shortcut observation batch: %w", err)
+	shortcutsObserved, err := rt.recordShortcutTopology(ctx, batch)
+	if err != nil {
+		return fmt.Errorf("record shortcuts: %w", err)
 	}
 
 	commitToken := ""
@@ -80,10 +81,32 @@ func (rt *engineFlow) applyRemoteObservationBatch(
 		return err
 	}
 
+	if err := rt.placeObservedShortcuts(ctx, shortcutsObserved); err != nil {
+		return err
+	}
+
 	if armFullRefreshTimer {
 		if err := rt.armFullRefreshTimer(ctx); err != nil {
 			return fmt.Errorf("arm full remote refresh timer: %w", err)
 		}
+	}
+
+	return nil
+}
+
+// placeObservedShortcuts puts the shared folders where they belong once the
+// observation that told of their shortcuts is saved, and has the drive plan
+// anew when that changed one. A stopping watch leaves that to the next start.
+func (rt *engineFlow) placeObservedShortcuts(ctx context.Context, observed bool) error {
+	placed := false
+	if observed && ctx.Err() == nil {
+		var err error
+		if placed, err = rt.placeSharedFolders(ctx, placementScan{}, true); err != nil {
+			return fmt.Errorf("place shared folders: %w", err)
+		}
+	}
+	if placed && rt.resources.dirtyBuf != nil {
+		rt.resources.dirtyBuf.MarkDirty()
 	}
 
 	return nil

@@ -11,6 +11,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -38,12 +39,16 @@ type LocalSnapshotCommit struct {
 	Bind *synctree.RootIdentity
 	// CrossedMounts are the mount points the scan crossed.
 	CrossedMounts []string
+	// SharedFolders is where the scan saw the shared folders' folders.
+	SharedFolders []syncshortcut.FolderSighting
 }
 
 // LocalSnapshotCommitResult reports what a snapshot commit changed.
 type LocalSnapshotCommitResult struct {
 	RowsChanged     bool
 	FindingsChanged bool
+	// SharedFolders is what the scan's sightings make of the shared folders.
+	SharedFolders syncshortcut.SightingOutcome
 	// Bound is the identity the store holds after a bind.
 	Bound *synctree.RootIdentity
 	// MountBoundaries are the folders recorded as crossed mount points
@@ -95,6 +100,7 @@ func (s *SyncStore) CommitLocalSnapshot(
 			slog.Int64("cached_hashes_dropped", change.cachedHashesDropped),
 			slog.Int64("mounts_recorded", change.mountsRecorded),
 			slog.Int64("mounts_forgotten", change.mountsForgotten),
+			slog.Bool("shared_folders_changed", change.sharedFoldersChanged),
 			slog.Duration("duration", syncdomain.WallSince(tx.startedAt)),
 		)
 	}
@@ -115,6 +121,7 @@ type localSnapshotChange struct {
 	cachedHashesDropped  int64
 	mountsRecorded       int64
 	mountsForgotten      int64
+	sharedFoldersChanged bool
 }
 
 // commitLocalSnapshotTx writes one snapshot inside tx, in the order
@@ -140,17 +147,25 @@ func (s *SyncStore) commitLocalSnapshotTx(
 	// Restoring complete local truth is a change even when no row moved:
 	// work held or superseded while truth was suspect needs a replan.
 	result.RowsChanged = change.upserted > 0 || change.deleted > 0 || change.truthRestored
-	if commit.Bind != nil {
-		bound, err := bindSyncRootIdentityTx(ctx, tx, *commit.Bind)
-		if err != nil {
-			return change, err
-		}
-		result.Bound = bound
-		change.syncRootBound = true
-	}
-	if err := recordMountBoundariesTx(ctx, tx, commit.CrossedMounts, &change); err != nil {
+	before, err := readObservationStateFromTx(ctx, tx)
+	if err != nil {
 		return change, err
 	}
+	if commit.Bind != nil {
+		if result.Bound, err = bindSyncRootIdentityTx(ctx, tx, *commit.Bind); err != nil {
+			return change, err
+		}
+		change.syncRootBound = true
+	}
+	if mountErr := recordMountBoundariesTx(ctx, tx, commit.CrossedMounts, &change); mountErr != nil {
+		return change, mountErr
+	}
+	seen, err := s.recordFolderSightings(ctx, commit.SharedFolders, before.SyncRootIdentity == nil)
+	if err != nil {
+		return change, err
+	}
+	result.SharedFolders = seen
+	change.sharedFoldersChanged = result.SharedFolders.Changed
 	boundaries, err := listMountBoundariesTx(ctx, tx)
 	if err != nil {
 		return change, err

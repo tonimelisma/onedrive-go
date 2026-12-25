@@ -1,6 +1,6 @@
 # Sync Observation
 
-GOVERNS: internal/sync/syncstore/synced_orphans.go, internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observed_items.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go
+GOVERNS: internal/sync/syncstore/synced_orphans.go, internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observed_items.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
 
 Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.4.20, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
 
@@ -249,14 +249,16 @@ shortcut placeholder item, observation suppresses that item from ordinary
 content events. The parent drive engine is still the only Graph observer for
 that drive, so it converts shortcut placeholders into engine-internal raw
 shortcut observation facts before committing remote observation progress. The parent
-persists those facts in `shortcut_roots` and publishes parent-declared child
+records those facts ([sync-shortcut.md](sync-shortcut.md)) and publishes parent-declared child
 process commands; `internal/multisync` only starts, skips, final-drains, or
 stops managed children as separate mount-root engines.
 
-The engine applies topology batches with its internal `ShouldApply` gate.
+The engine applies topology batches with its internal `ShouldApply` gate. When something a batch
+tells of could not be looked up, the batch is applied and its cursor is not saved (`AskAgain`): the
+observer keeps its position and reads the same change list at the next poll.
 Any batch with facts applies, a complete batch applies even when it contains no
 facts, and an empty incremental batch is a non-event. This lets a full parent
-enumeration with no shortcut aliases retire old managed children while keeping
+enumeration with no shortcuts have OneDrive asked for the known ones while keeping
 ordinary zero-event delta polls from advancing observation progress.
 
 Separately configured shared folders and managed shortcut child mounts use the
@@ -264,21 +266,19 @@ mount-root path when their content root is below the backing drive root.
 Mount-root observation may use folder delta or recursive enumeration depending
 on drive type and Graph support.
 
-Parent local observation rebuilds protected shortcut-root paths from the
-parent sync store. A protected path records its boundary `local_state` identity
-but suppresses descendants from normal create/move/delete planning. Shortcut
-root rename/move/delete policy is then layered on top of the same generic
-filesystem identity facts used for ordinary local move detection; a unique
-identity match at a new path is a parent shortcut alias move, while ambiguous
-matches become parent-owned recovery state. Parent alias mutations are executed
-by the parent engine by binding item ID; multisync receives only the resulting
-child work commands.
-
-When remote shortcut topology moves or renames an existing binding inside the
-same parent namespace, the parent keeps the previous protected path reserved
-while it moves the local child projection to the new alias path. The child mount
-ID and child content state stay bound to the shortcut binding item ID rather
-than the alias path.
+Local observation reads the drive's shared folders live from the engine
+(`ProtectedRoots`), so an observer of a running watch knows one added a moment
+ago (R-2.4.27). It knows a shared folder's own folder by identity, wherever it
+is and whatever it is called, and neither goes into it nor makes a row for it. A
+full scan returns one `FolderSighting` for each: where it is, that it is gone, or
+that this cannot be told, and why. One the walk did not meet is looked for once
+more by `folderLook`, which reads only folders and goes into every one, those
+the walk leaves out too, so that what a scan leaves out is judged here and not
+by each reader ([sync-shortcut.md](sync-shortcut.md) has the answers). A watch
+event about a shared folder wakes the engine, which scans.
+The path of a shortcut's place is kept free of the drive's own rows too; the scan
+still goes into a folder of the user's that stands there, only to look for shared
+folders in it.
 
 Remote read-denied boundaries are observation-owned facts. When drive-root or
 mount-root observation proves that remote truth is unreadable, the engine
@@ -415,7 +415,7 @@ counts as a change, so the cursor advances over it
 (`TestRemoteObservation_RowsAndChangesForEveryItemKind`,
 `TestRemoteBatch_AChangeWithoutAnItemIDStillCountsForTheCursor`).
 
-Known managed shortcut aliases also use persisted protected-root target metadata
+Known managed shortcuts also use persisted protected-root target metadata
 as a same-binding fallback when Graph returns a sparse moved/renamed shortcut
 placeholder without `remoteItem` target fields. The parent engine still owns the
 observation and mutation; this fallback only keeps the same shortcut binding
@@ -437,9 +437,9 @@ visibility rules. Local observation also uses the filter early to avoid walking,
 hashing, watching, and reporting issues for ignored or out-of-include paths.
 
 `admission.go` is the one place that says which entries observation takes:
-`admitName` (a link the drive does not follow, the filter, protected paths,
-OneDrive's names and path length) and `admitInfo` (a shortcut's own folder
-renamed, a FIFO, socket or device, a file over the size limit). A full scan,
+`admitName` (a link the drive does not follow, a shared folder's own folder, the
+filter, protected paths,
+OneDrive's names and path length) and `admitInfo` (a FIFO, socket or device, a file over the size limit). A full scan,
 the watch setup, a create event, the scan of a new folder, a write event and a
 deferred hash all ask it, so an entry is left out or taken whichever way it is
 met (`TestAdmission_IsTheSameWhicheverWayAnEntryIsMet`). What each does with a
@@ -675,7 +675,7 @@ reasons. Those counters are aggregate-only; they never expose paths, inode
 facts, item IDs, or drive IDs.
 
 Managed shortcut child subtrees are not configured as ordinary skip dirs.
-Parent engines derive protected roots from `shortcut_roots` and update their
+Parent engines derive protected roots from the record of the shared folders and update their
 own observer state internally. Parent shortcut filters are translated into
 child-root-relative `contentFilter` values when the parent publishes child work
 commands.

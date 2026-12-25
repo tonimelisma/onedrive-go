@@ -47,7 +47,7 @@ are inserted, updated, pruned, and validated.
 | Both logs are on by default, bounded by rotation, shared safely between processes, and never stop a command when they fail (R-4.7.4 to R-4.7.8). | `TestFile_RotatesAtTheLimitAndKeepsTheNewestRotations`, `TestFile_ARecordLargerThanTheLimitIsWrittenWhole`, `TestFile_FollowsARotationAnotherProcessMade`, `TestFile_WritersOfOnePathLoseNoLineWhenTheyRotateAtOnce`, `TestFile_ARotationThatFailsKeepsLoggingAndSaysSoOnce`, `TestFile_ALogThatIsNotARegularFileIsNeverRotated`, `TestActivityLog_RecordsARunFromStartToEnd`, `TestActivityLog_LeavesOutWhatADryRunOnlyPlanned`, `TestActivityLog_RecordsWatchTransitionsAndTheStop`, `TestActivityLog_AFailedOpenWarnsAndTheSyncGoesOn`, `TestActivityLog_AFailedWriteWarnsOnce`, `TestActivityLog_IsOffWhenTheConfigSaysSo`, `TestActivityLog_DrivesRecordAtOnceWithoutMixingLines`, `TestMainWithWriters_LogsToTheDefaultFileAtDebugLevel`, `TestMainWithWriters_AnEmptyLogFileTurnsTheLogOff`, `TestMainWithWriters_AnUnreadableConfigStillLogsToTheDefaultFile` |
 | Watch and one-shot sync command wiring stays inside the CLI composition boundary and delegates runtime ownership to the sync daemon/orchestrator seam. | `TestDryRunFlagSurfaceOnlySyncCommand`, `TestRunSyncCommand_UsesConfigDryRunWhenFlagUnset`, `TestRunSyncCommand_DryRunOpensLogFileAndWarnsOnFailure`, `TestRunSyncCommand_FailsLoudlyWhenControlSocketPathCannotBeDerived`, `TestRunSyncCommand_WatchRejectsEffectiveDryRun`, `TestRunSyncCommand_PassesMissingSyncDirToRunOnce`, `TestRunSyncCommand_DryRunPassesMissingSyncDirWithoutCreatingIt`, `TestRunSyncCommand_PassesPausedInvalidDriveToRunnerAsPaused`, `TestRunSyncDaemon_CallsOrchestrator`, `TestSyncConsole_MultiDriveNamesEachDrive`, `TestSyncConsole_WatchingEveryDrivePausedSaysWhatItWaitsFor` |
 | `sync` names every finished file, summarizes in human units, prints errors once, and renders console logs as human or journal text. | `TestSyncConsole_NamesEveryCompletedFile`, `TestSyncConsole_FailuresGoToStderrAndRetriesOnlyWhenVerbose`, `TestSyncConsole_SummaryInHumanUnits`, `TestSyncConsole_SingleDriveErrorIsLeftToTheReturnedError`, `TestSyncConsole_WatchLinesAreTimestampedAndAnnounceStartAndStop`, `TestConsoleLogHandler_JournalLinesCarryPriorityAndNoTimestamp`, `TestConsoleLogHandler_DefaultConsoleShowsOutageAndItsRecoveryPlainly`, `TestConsoleLogHandler_JournalFilesNoticeAtNoticePriority`, `TestWithConsoleTimestamps_StampsHumanLinesOnly`, `TestNotice_SitsBetweenInfoAndWarn`, `TestReplaceLevelName_PrintsNoticeInStructuredOutput`, `TestCommandLogger_PerfSummaryInLogFileNotDefaultConsole`, `TestCommandLogger_SyncSchemaFieldsOnlyInLogFileAndVerboseConsole`, `TestMainWithWriters_SkipConfigCommandLogsPerfSummaryToLogFile`, `TestMainWithWriters_BootstrapRecordsFollowTheCommandLogger`, `TestCommandErrorText_NetworkFailureIsOnePlainLine`, `TestUnauthorizedAuthReason_DistinguishesExpiredLogin` |
-| Shortcut child lifecycle status is formatted from sync-owned `ShortcutRootStatusView` values, and the CLI supplies the managed data directory to multisync rather than letting the control plane derive ambient paths. | `TestBuildChildStatusDrive_RendersLifecycleState`, `TestBuildChildStatusDrive_SurfacesProtectedPaths`, `TestRunSyncDaemon_CallsOrchestrator` |
+| Shortcut child lifecycle status is formatted from sync-owned `ShortcutRootStatusView` values, and the CLI supplies the managed data directory to multisync rather than letting the control plane derive ambient paths. | `TestBuildChildStatusDrive_RendersLifecycleState`, `TestRunSyncDaemon_CallsOrchestrator` |
 | The first SIGINT/SIGTERM cancels the command context cooperatively, the second forces exit, and the stop function releases the signal goroutine and its registration whether or not a first signal arrived (R-6.3.6). | `TestShutdownContext_FirstSignalCancels`, `TestShutdownContext_SecondSignalForcesExit`, `TestShutdownContext_CancelReleasesSignalGoroutine`, `TestShutdownContext_StopAfterFirstSignalReleasesSignalGoroutine`, `TestRunSyncWatch_FirstSignalCancelsWatchRunner`, `TestRunSyncWatch_FirstSignalCancelsDaemonOrchestrator` |
 | A watch that stops with an error writes the reason to the log file at Error and shows it on the terminal once: the record carries `log_file_only` (`logFileOnly`), which the console handler leaves out, because main prints the presented error (R-6.6.35). | `TestRunSyncDaemon_StopErrorReachesTheLogFileAndTheTerminalOnce` |
 | `status` names a state database another version wrote instead of calling it unreadable: older is `not_synced` (the next sync rebuilds it), newer is `unavailable` with the newer version and then the reset as its action; neither is a Warn, and status changes nothing (R-2.5.9). | `TestStatusCommand_StoreFromAnOlderVersionSaysTheNextSyncRebuildsIt`, `TestStatusCommand_StoreFromANewerVersionNamesTheNewerVersion` |
@@ -497,6 +497,8 @@ The console prints:
   actions the engine does not retry by itself; `WillRetry`, its failures
   kept for retry plus `LeftForNextSync`; and `StillOpen`, `UnsyncedIssues`,
   the observation issues that keep a file unsynced, plus
+  `SharedFoldersHeldUp`, the shared folders that something nobody asked for
+  keeps from their place or from syncing (sync-shortcut.md), plus
   `LastPassAwaitingUser`, the last pass's failures a condition only the user
   can clear refused, which `status` lists under that condition and which are
   therefore not in `Failed`. A file an earlier pass
@@ -699,7 +701,8 @@ Commands never report success for work they skipped (R-6.6.28). One-shot sync fa
 when a drive could not sync, and exits 1 when a drive it ran left a file
 unsynced as the run's last pass ended: a failed action, work queued to retry
 or left for the next sync (the follow-up work of the plan the run ends on
-included), or an observation issue that keeps a file unsynced
+included), a shared folder held up by what stands at its place, or an
+observation issue that keeps a file unsynced
 (`Report.UnsyncedIssues`, read by the engine from the snapshot `status`
 reads, sync-engine.md, A One-Shot Sync Reports What It Left). Each file counts once, and a file an
 earlier pass failed and a later pass of the same run finished is not left
@@ -726,8 +729,8 @@ taken confirmation prints that the watch applies it in its next pass
 condition of `status` says so in its action.
 
 Work a one-way mode held back, deletes held for `--confirm-deletes`, conflict
-copies, a paused drive beside a drive that ran, and a dry run are not work
-left (`TestRunSyncCommand_FailedActionsExitNonZero`,
+copies, a paused drive beside a drive that ran, and a
+dry run are not work left (`TestRunSyncCommand_FailedActionsExitNonZero`,
 `TestRunSyncCommand_WorkLeftForNextSyncExitsNonZero`,
 `TestRunSyncCommand_StillOpenConditionsExitNonZero`,
 `TestRunSyncCommand_PlanInvariantViolationExitsNonZero`,
@@ -1159,12 +1162,12 @@ The JSON surface follows the user model:
 - `summary.total_shared_folders` is present only when nested shared folders are
   displayed
 - accounts use `accounts[].drives`
-- shortcut projections use `shared_folders`
+- the shared folders of a drive use `shared_folders`
 - sync-state issue groups use `issues`
 - healthy account auth omits auth fields; `sign_in_required` appears only when
   the user needs to sign in
 - public JSON omits `mount_id`, `namespace_id`, `canonical_id`,
-  `projection_kind`, `drive_id`, `user_id`, `auth_state: ready`, and
+  `drive_id`, `user_id`, `auth_state: ready`, and
   `live_drives`
 
 Drive rows expose `kind`, `name`, `folder`, `state`, optional `storage`,
@@ -1185,11 +1188,10 @@ empty healthy issue section, never prints "No active conditions", and never
 prints a healthy `Auth: ready` line.
 
 Child lifecycle rows expose `state`, `state_reason`, `state_detail`,
-`protected_current_path`, `protected_reserved_paths`, typed
-`issue_class`/`recovery_class`, `recovery_action`, `auto_retry`, and, only
+typed `recovery_class`, `recovery_action`, `auto_retry`, and, only
 under `--verbose` or `--debug`, `state_debug_detail`, from sync-owned
 `ShortcutRootStatusView` values plus child sync-state snapshots. `state`,
-`state_reason`, `issue_class` and `recovery_class` are stable machine tokens;
+`state_reason` and `recovery_class` are stable machine tokens;
 `state_detail` (the view's `Reason`) and `recovery_action` are one plain
 sentence each in user vocabulary (shared folder, folder, OneDrive), per
 [cli-output-guidelines.md](../reference/cli-output-guidelines.md);
@@ -1198,12 +1200,12 @@ the state, such as a Graph or filesystem error chain. Text output prints
 `Status: <plain label>`, `Reason: <state_detail>` and `Action:
 <recovery_action>`, never the machine tokens, and adds `Detail:` only under
 `--verbose`/`--debug`; `runStatusCommand` drops the debug detail otherwise,
-for text and JSON alike. The CLI does not read raw `shortcut_roots` fields
-such as protected-path bookkeeping or blocker detail; sync owns that projection and its copy table
+for text and JSON alike. The CLI does not read raw fields of the record
+of the shared folders, such as places or raw detail; sync owns that view and its copy table
 (`shortcutRootStatusMetadata`). Evidence: `TestBuildChildStatusDrive_RendersLifecycleState`,
 `TestStatusOutputGoldenText`, `TestStatusOutputGoldenTextVerbose`,
 `TestDropStatusDebugDetail_ClearsNestedRawDetailOnly`,
-`TestShortcutRootStatusView_SeparatesReasonFromRawDetail`.
+`TestShortcutRootStatusViews_TellWhatAWaitIsForAndKeepRawDetailApart`.
 
 For `removed_final_drain`, status must make the retry/discard choice explicit:
 the child keeps retrying, with a growing wait of up to 5 minutes, while its
@@ -1213,12 +1215,11 @@ folder to discard the changes that have not synced and let parent release
 cleanup purge the child state automatically.
 
 Shortcut child status distinguishes the recovery class rather than collapsing
-all failures into one blocked row: target unavailable, local root unavailable,
-unsafe/blocked path, cleanup blocked, and retryable final-drain work use
-distinct `state_reason`/`state_detail` values. Retryable final drain and
+all failures into one blocked row: target unavailable, waiting for its place,
+cleanup blocked, and retryable final-drain work use distinct `state_reason`/`state_detail` values. Retryable final drain and
 cleanup states set `auto_retry=true`; cleanup or purge failures keep the child
-visible until the next reconciliation succeeds. If the user deletes the local
-shortcut projection to discard it, parent release cleanup removes the child row.
+visible until the next reconciliation succeeds. If the user deletes the folder
+here to discard it, parent release cleanup removes the child row.
 
 The target `status` surface projects the full sync model directly from:
 

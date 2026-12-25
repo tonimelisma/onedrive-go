@@ -45,7 +45,7 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 	}}}, ""))
 	rt.noteListing(rt.deps.now())
 
-	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncDownloadOnly)
+	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncDownloadOnly, nil)
 	require.NoError(t, err)
 	require.NotNil(t, runtime)
 	planned := plannedActions(t, runtime)

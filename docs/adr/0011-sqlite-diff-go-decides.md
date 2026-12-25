@@ -1,6 +1,6 @@
 # 0011. SQLite owns the structural diff; Go decides
 
-- Status: superseded by [0027](0027-one-decision-per-item.md)
+- Status: superseded by [0028](0028-one-decision-per-item.md)
 - Date: 2026-11-28
 - Recorded from: [system.md](../design/system.md), Design Principles and Rationale
 

@@ -276,7 +276,6 @@ func rebindSyncRoot(t *testing.T, dbPath string) {
 	store, err := syncstore.OpenSyncStoreForTest(
 		t.Context(), dbPath, syncfixture.TestLogger(t), true, nil, syncstore.Hooks{SkipFsync: true})
 	require.NoError(t, err)
-	require.NoError(t, store.ForgetShortcutRootFolders(t.Context()))
 	require.NoError(t, store.ClearSyncRootIdentity(t.Context()))
 	require.NoError(t, store.Close(t.Context()))
 }

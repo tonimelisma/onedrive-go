@@ -714,33 +714,28 @@ const cleanupRemoteFolderAttempts = 4
 func cleanupRemoteFolderForDrive(t *testing.T, driveID, folder string) {
 	t.Helper()
 
-	var (
-		lastStdout string
-		lastStderr string
-		lastErr    error
-	)
+	if err := removeRemoteFolder(t, "", nil, driveID, folder); err != nil {
+		t.Logf("warning: %v", err)
+	}
+}
 
+// removeRemoteFolder removes a folder and all that is in it from the drive, trying as often
+// as a teardown does, and says why it could not. One that is not there is removed.
+func removeRemoteFolder(t *testing.T, cfgPath string, env map[string]string, driveID, folder string) error {
+	t.Helper()
+
+	var last error
 	for attempt := range cleanupRemoteFolderAttempts {
-		stdout, stderr, err := runCLICore(t, "", nil, driveID, "rm", "-r", "/"+folder)
+		stdout, stderr, err := runCLICore(t, cfgPath, env, driveID, "rm", "-r", "/"+folder)
 		if err == nil || cliReportsRemoteItemMissing(stderr) {
-			return
+			return nil
 		}
-
-		lastStdout = stdout
-		lastStderr = stderr
-		lastErr = err
+		last = fmt.Errorf("remove folder %s: %w\nstdout: %s\nstderr: %s", folder, err, outputTail(stdout), outputTail(stderr))
 
 		sleepForLiveTestPropagation(pollBackoff(attempt))
 	}
 
-	t.Logf(
-		"warning: cleanup remote folder failed after retries for drive=%s folder=%s\nstdout: %s\nstderr: %s\nerr: %v",
-		driveID,
-		folder,
-		outputTail(lastStdout),
-		outputTail(lastStderr),
-		lastErr,
-	)
+	return last
 }
 
 func openDriveStateDBForSyncTest(t *testing.T, env map[string]string) *sql.DB {

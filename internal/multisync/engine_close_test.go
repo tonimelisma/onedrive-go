@@ -90,7 +90,7 @@ func TestRunOnce_AShortcutEngineThatDoesNotCloseIsNotAcknowledged(t *testing.T) 
 	t.Cleanup(func() { close(release) })
 	var acks atomic.Int32
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		if req.Mount.projectionKind() == MountProjectionChild {
+		if req.Mount.kind() == MountKindChild {
 			return &mockEngine{
 				report: &syncengine.Report{},
 				closeFn: func(context.Context) error {

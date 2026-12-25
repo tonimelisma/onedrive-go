@@ -61,7 +61,7 @@ func (s *localSource) observer(in *syncobserve.LocalObserverInputs) *syncobserve
 }
 
 // commitSnapshot commits one full local scan in one transaction (its
-// findings, its rows and the mounts it crossed) and, while a primary engine
+// findings, its rows and the mounts it crossed) and, while the engine
 // still has to bind its sync folder, records the folder's identity in the
 // same transaction. Binding first writes a fresh token on the folder (an
 // extended attribute) so later starts recognize it by name rather than by

@@ -131,7 +131,7 @@ func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 			ActionType: syncdomain.ActionUpload,
 			Err:        os.ErrPermission,
 			ErrMsg:     "permission denied",
-		}), syncdomain.NewSyncedSnapshot(nil))
+		}), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	require.True(t, handled)
 

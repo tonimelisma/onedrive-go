@@ -77,8 +77,10 @@ agreed on, today the `synced` view of the store.
 - Cause: Microsoft blocked the account and says no more. The e2e job had run
   280 times from December 21 to 24, for one pull request after another, where
   it had run about once a day in the week before. That is the likeliest reason,
-  not a proven one. The account could not be unlocked.
-- Fix: CI uses one account. The tests that need a second one skip by one check,
+  not a proven one. By 2026-12-25 04:51 UTC the account signed in again, and a
+  live test read its files (runs 51727343610 and 51733612509).
+- Fix: only the schedule and a manual dispatch use both accounts; a pull request
+  uses the first. Without the second, the tests that need it skip by one check,
   and the run says so (`requireSecondAccount`; [system.md](../design/system.md),
   Verification Policy). The Graph client's own live tests used the blocked
   account in a job of their own; they are a step of the `e2e` job now. The

@@ -432,12 +432,18 @@ func (e *Executor) validateRemoteDeleteLocalAbsence(work *StepWork) error {
 	// Judged by the spelling on disk: on a byte-exact filesystem an NFD-named
 	// file that came back is missing only under its stored NFC spelling
 	// (R-2.13.2).
-	_, err := e.syncTree.Lstat(e.syncTree.Spelling(work.Path))
+	local := e.syncTree.Spelling(work.Path)
+	_, err := e.syncTree.Lstat(local)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return normalizeSyncTreePathError(err)
+	}
+	// A shared folder's folder that the user put at the path of the deleted one is
+	// not that, and neither is a file in it.
+	if shared, err := e.sharedFolderOver(e.syncTree.Spelling(work.Path)); err != nil || shared != "" {
+		return err
 	}
 
 	return stalePreconditionError("remote delete source %s exists locally again", work.Path)

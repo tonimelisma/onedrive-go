@@ -217,8 +217,8 @@ given, because files it created would be owned by root.
   on either side. It may still refresh your sign-in, write logs and update
   internal state files.
 - `drive reset-sync-state` deletes a drive's synced state and state database and
-  starts it fresh. Your files are not touched; the next sync behaves like a
-  first sync and merges both sides.
+  starts it fresh. Your files are not touched, and where your shared folders are
+  is kept; the next sync behaves like a first sync and merges both sides.
 - `drive rebind-root` accepts the folder now at a drive's sync path as its
   sync folder after you moved or restored it on purpose. The sync state is
   bound to the folder it was built from (a marker in the folder's extended
@@ -230,7 +230,12 @@ given, because files it created would be owned by root.
   deleted: it deletes them on OneDrive too, holding the deletes for
   confirmation only when the folder is empty or they are many (see
   [Deletes](#deletes)). Copy what you need from OneDrive before you rebind a
-  folder that is missing files. The rebind keeps every recorded mount point
+  folder that is missing files. A sync folder you moved keeps its shared
+  folders wherever they are in it. In a copy or a restored one, a shared folder is
+  taken up where its shortcut is when everything in it is on OneDrive too; otherwise
+  it waits, and `status` names the first file that is not and says what to do. If
+  one is not where it was, nothing of the drive syncs until you put it there, or an
+  empty folder to have it downloaded again. The rebind keeps every recorded mount point
   inside the folder, so a disk that is not mounted now still reads as
   unavailable, not as deleted, while its empty folder is there. If that
   folder is missing from the folder you rebind, every delete of the disk's

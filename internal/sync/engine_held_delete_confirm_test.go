@@ -48,7 +48,7 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 		require.NoError(t, os.Remove(deleteSafetyFilePath(syncRoot, i)))
 	}
 
-	ctx, end := eng.beginRun(t.Context())
+	ctx, end := eng.beginRun(t.Context(), syncdomain.SyncBidirectional)
 	runner := newEngineFlow(eng.flowInputs())
 	require.NoError(t, runner.acceptHeldDeleteConfirmation(ctx, shown))
 	bl, err := eng.store.Load(ctx)

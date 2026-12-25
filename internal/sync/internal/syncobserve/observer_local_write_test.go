@@ -291,9 +291,10 @@ func TestHashAndEmit_RetriesExhausted_EmitsEvent(t *testing.T) {
 	})
 
 	obs := &LocalObserver{
-		synced: synced,
-		logger: synctest.TestLogger(t),
-		hooks:  Hooks{WriteCoalesceCooldown: 100 * time.Millisecond},
+		protectedRoots: protectedRootsOrNone(nil),
+		synced:         synced,
+		logger:         synctest.TestLogger(t),
+		hooks:          Hooks{WriteCoalesceCooldown: 100 * time.Millisecond},
 		localWatchState: localWatchState{
 			PendingTimers: make(map[string]syncdomain.SyncTimer),
 			HashRequests:  make(chan HashRequest, 10),
@@ -336,9 +337,10 @@ func TestHashAndEmit_SyncedMatch_NoEvent(t *testing.T) {
 	})
 
 	obs := &LocalObserver{
-		synced: synced,
-		logger: synctest.TestLogger(t),
-		hooks:  Hooks{WriteCoalesceCooldown: 100 * time.Millisecond},
+		protectedRoots: protectedRootsOrNone(nil),
+		synced:         synced,
+		logger:         synctest.TestLogger(t),
+		hooks:          Hooks{WriteCoalesceCooldown: 100 * time.Millisecond},
 		localWatchState: localWatchState{
 			PendingTimers: make(map[string]syncdomain.SyncTimer),
 			HashRequests:  make(chan HashRequest, 10),

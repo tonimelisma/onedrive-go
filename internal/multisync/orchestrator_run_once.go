@@ -91,7 +91,7 @@ func (o *Orchestrator) RunOnce(
 
 	runIndexedMountWork(ctx, parentWork, parentReports, childCoordinator)
 	defer func() {
-		result.Stuck = errors.Join(result.Stuck, o.closeRunOnceEngines(ctx, parentWork, MountProjectionStandalone))
+		result.Stuck = errors.Join(result.Stuck, o.closeRunOnceEngines(ctx, parentWork, MountKindStandalone))
 	}()
 
 	childCoordinator.wait()
@@ -332,7 +332,7 @@ func runFinalDrain(ctx context.Context, engine engineRunner, opts syncengine.Run
 	return engine.RunOnce(ctx, syncdomain.SyncBidirectional, opts)
 }
 
-// closeRunOnceEngines closes the engines of the work items of one projection
+// closeRunOnceEngines closes the engines of the work items of one kind
 // (the drives, or one drive's shortcuts), each with the same bound as a watch
 // runner's close (closeEngineWithin). An engine whose close runs over is
 // reported once with every goroutine's stack, and one whose close panicked
@@ -342,12 +342,12 @@ func runFinalDrain(ctx context.Context, engine engineRunner, opts syncengine.Run
 func (o *Orchestrator) closeRunOnceEngines(
 	ctx context.Context,
 	work []indexedMountWork,
-	projection MountProjectionKind,
+	kind MountKind,
 ) error {
 	var stuck []error
 	for _, item := range work {
 		mount, engine := item.work.mount, item.work.engine
-		if mount == nil || engine == nil || mount.projectionKind() != projection {
+		if mount == nil || engine == nil || mount.kind() != kind {
 			continue
 		}
 		if err := o.closeEngineWithin(ctx, mount, engine); err != nil {

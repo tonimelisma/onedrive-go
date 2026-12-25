@@ -70,7 +70,6 @@ func storeVersionOf(err error) string {
 }
 
 func loadShortcutRootStatusSnapshots(
-	ctx context.Context,
 	cfg *config.Config,
 	logger *slog.Logger,
 ) map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView {
@@ -91,7 +90,7 @@ func loadShortcutRootStatusSnapshots(
 			continue
 		}
 		syncDir := shownSyncDir(cfg, cid, logger)
-		records, err := syncstore.ReadShortcutRootStatusSnapshot(ctx, statePath, cid.String(), syncDir, logger)
+		records, err := syncstore.ReadShortcutRootStatusSnapshot(statePath, cid.String(), syncDir)
 		if err != nil {
 			logger.Debug("skip shortcut root status snapshot",
 				"drive", cid.String(),

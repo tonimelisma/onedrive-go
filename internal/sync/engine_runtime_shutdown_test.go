@@ -416,7 +416,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothing(t *testing.T) {
 		HTTPStatus: http.StatusForbidden, ErrMsg: "folder is read-only",
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncdomain.NewSyncedSnapshot(nil)))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.Zero(t, probes, "a stop asks OneDrive nothing")
@@ -458,7 +458,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial(t *testing.T) {
 		IsTrial: true, TrialScopeKey: scopeKey,
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncdomain.NewSyncedSnapshot(nil)))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.Zero(t, probes, "a stop asks OneDrive nothing for a trial")
@@ -504,7 +504,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolder(t *testing.T) {
 		Err: os.ErrPermission, ErrMsg: "permission denied", FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncdomain.NewSyncedSnapshot(nil)))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
@@ -540,7 +540,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 		IsTrial: true, TrialScopeKey: scopeKey,
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncdomain.NewSyncedSnapshot(nil)))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
@@ -582,7 +582,7 @@ func TestEngineFlow_AStoppingRunReleasesNoHeldWork(t *testing.T) {
 	held := flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("held.txt"), Path: "held.txt"}, 2)
 	flow.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, flow.deps.now().Add(-time.Minute))
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &completions[0], syncdomain.NewSyncedSnapshot(nil)))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &completions[0], syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.True(t, flow.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&held.Action).Key()), "the due action stays held")
@@ -616,7 +616,7 @@ func TestLoop_ACompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	eng, rt, _ := stoppingRun(t)
 	rt.hooks.stopBound = time.Hour
 	completions := failedUploads(rt.sched, "report.txt")
-	p := &runPipeline{bl: syncdomain.NewSyncedSnapshot(nil)}
+	p := &runPipeline{bl: syncfixture.EmptySyncedState()}
 
 	require.NoError(t, rt.handleActionCompletion(runStoppedAt(t, rt), p, &completions[0]))
 	require.NoError(t, rt.endStopDrain())
@@ -636,7 +636,7 @@ func TestLoop_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRunsOut(t *t
 
 	eng, rt, logs := stoppingRun(t)
 	completions := failedUploads(rt.sched, "report.txt")
-	p := &runPipeline{bl: syncdomain.NewSyncedSnapshot(nil)}
+	p := &runPipeline{bl: syncfixture.EmptySyncedState()}
 	stopped := runStoppedAt(t, rt)
 
 	release := holdStoreConnection(t, eng.store)
@@ -663,7 +663,7 @@ func TestEngineFlow_ALiveCompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	runner := newEngineFlow(eng.flowInputs())
 	completions := failedUploads(runner.sched, "report.txt")
 
-	_, err := runner.applyLiveCompletion(runStoppedAt(t, runner), &completions[0], syncdomain.NewSyncedSnapshot(nil))
+	_, err := runner.applyLiveCompletion(runStoppedAt(t, runner), &completions[0], syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	require.NoError(t, runner.endStopDrain())
 

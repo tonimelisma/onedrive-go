@@ -9,9 +9,10 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // storeInspector is a read-only sync-state boundary for CLI status and other
@@ -167,8 +168,23 @@ func ReadDriveStatusSnapshot(
 	logger *slog.Logger,
 	filter syncdomain.ContentFilterConfig,
 ) (DriveStatusSnapshot, error) {
+	// A newer version's record of the shared folders stops the drive as its database does.
+	if _, err := readSharedFolders(config.SharedFoldersPath(dbPath)); IsStateStoreIncompatible(err) {
+		return DriveStatusSnapshot{}, err
+	}
+
 	return readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) (DriveStatusSnapshot, error) {
 		return inspector.ReadDriveStatusSnapshot(ctx, filter)
+	})
+}
+
+// ReadSyncedItems reads, through a read-only inspector, what the store at dbPath of the
+// drive driveID has recorded as synced.
+func ReadSyncedItems(
+	ctx context.Context, dbPath string, driveID driveid.ID, logger *slog.Logger,
+) ([]*syncdomain.SyncedEntry, error) {
+	return readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) ([]*syncdomain.SyncedEntry, error) {
+		return loadSyncedEntries(ctx, inspector.db, driveID)
 	})
 }
 
@@ -485,18 +501,6 @@ func (i *storeInspector) readDriveConditionsTx(ctx context.Context, runner sqlTx
 	}
 
 	return conditions, nil
-}
-
-func (i *storeInspector) ReadShortcutRootStatusSnapshot(
-	ctx context.Context,
-	namespaceID string,
-	parentSyncRoot string,
-) ([]syncshortcut.ShortcutRootStatusView, error) {
-	records, err := queryShortcutRootRecords(ctx, i.db, "read shortcut root status rows", "iterate shortcut root status rows")
-	if err != nil {
-		return nil, err
-	}
-	return syncshortcut.ShortcutRootStatusViewsFromRecords(records, namespaceID, parentSyncRoot), nil
 }
 
 func readCount(ctx context.Context, runner sqlTxRunner, query string, args ...any) (int, error) {

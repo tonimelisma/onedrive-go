@@ -49,7 +49,7 @@ The most important repo-wide idea is ownership.
   global mount conflicts, and control-socket lifecycle.
 - `internal/sync` owns the single mounted content-root sync runtime, durable
   sync-state mutation rules, and parent-engine shortcut-root state/mutation for
-  shortcut aliases inside that parent namespace.
+  shortcuts to shared folders inside that parent namespace.
 - `internal/devtool` owns verification, worktree creation, benchmarks, cleanup
   audit, and other repo tooling.
 

@@ -103,7 +103,7 @@ func TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation(t *
 	trial.IsTrial, trial.TrialScopeKey = true, key
 	rt.sched.Running(trial)
 
-	batch, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trial), syncdomain.NewSyncedSnapshot(nil))
+	batch, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trial), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	require.Len(t, batch, 4, "two workers ramp from the minimum batch of four")
 	for i, ta := range batch {
@@ -122,7 +122,7 @@ func TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation(t *
 	// The batch's first three successes only count it down: releasing on
 	// every success would cascade the whole backlog off a few successes.
 	for _, member := range batch[:3] {
-		ready, memberErr := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(member), syncdomain.NewSyncedSnapshot(nil))
+		ready, memberErr := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(member), syncfixture.EmptySyncedState())
 		require.NoError(t, memberErr)
 		assert.Empty(t, ready, "%s finishing does not release the next batch yet", member.Action.Path)
 	}
@@ -132,7 +132,7 @@ func TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation(t *
 
 	// The batch's last success doubles the allowance; eight covers the six
 	// left, and the last blocked row released removes the scope.
-	rest, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(batch[3]), syncdomain.NewSyncedSnapshot(nil))
+	rest, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(batch[3]), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	require.Len(t, rest, 6)
 	assert.False(t, rt.sched.HasScope(key), "the last blocked row released removes the scope")
@@ -141,7 +141,7 @@ func TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation(t *
 	assert.Equal(t, 1, strings.Count(logs.String(), "Resumed syncing"))
 
 	// A member that finishes after the scope is gone is an ordinary success.
-	late, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(rest[0]), syncdomain.NewSyncedSnapshot(nil))
+	late, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(rest[0]), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	assert.Empty(t, late)
 	assert.Equal(t, 1, strings.Count(logs.String(), "Resumed syncing"))
@@ -166,7 +166,7 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 	trial := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("trial.txt"), Path: "trial.txt", DriveID: eng.driveID}, 99)
 	trial.IsTrial, trial.TrialScopeKey = true, key
 	rt.sched.Running(trial)
-	batch, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trial), syncdomain.NewSyncedSnapshot(nil))
+	batch, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trial), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	require.Len(t, batch, 4)
 	generation := batch[0].TrialScopeGeneration
@@ -183,7 +183,7 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 	throttled.Err = graph.ErrThrottled
 	throttled.ErrMsg = "rate limited"
 	syncexec.CompletionForTest(throttled)
-	ready, err := rt.applyRuntimeCompletionStage(ctx, throttled, syncdomain.NewSyncedSnapshot(nil))
+	ready, err := rt.applyRuntimeCompletionStage(ctx, throttled, syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	assert.Empty(t, ready)
 
@@ -220,7 +220,7 @@ func requireStaleSuccessReleasesNothing(t *testing.T, eng *testEngine, rt *engin
 	stale := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("stale.txt"), Path: "stale.txt", DriveID: eng.driveID}, 98)
 	stale.IsTrial, stale.TrialScopeKey, stale.TrialScopeGeneration = true, key, generation
 	rt.sched.Running(stale)
-	ready, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(stale), syncdomain.NewSyncedSnapshot(nil))
+	ready, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(stale), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	assert.Empty(t, ready)
 	scope, _ := rt.sched.Scope(key)
@@ -243,7 +243,7 @@ func requireNextTrialRampsFromTheFirstBatch(
 	require.Len(t, trials, 1)
 	assert.Equal(t, generation, trials[0].TrialScopeGeneration)
 	rt.sched.Running(trials[0])
-	batch, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(trials[0]), syncdomain.NewSyncedSnapshot(nil))
+	batch, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(trials[0]), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	assert.Len(t, batch, syncsched.NextReleaseAllowance(eng.transferWorkers, 0, 0))
 	scope, _ = rt.sched.Scope(key)

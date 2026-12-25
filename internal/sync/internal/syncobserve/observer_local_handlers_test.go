@@ -195,8 +195,9 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 	tickCh := make(chan time.Time, 1)
 
 	obs := &LocalObserver{
-		synced: syncfixture.EmptySyncedState(),
-		logger: synctest.TestLogger(t),
+		protectedRoots: protectedRootsOrNone(nil),
+		synced:         syncfixture.EmptySyncedState(),
+		logger:         synctest.TestLogger(t),
 		localWatchState: localWatchState{
 			PendingTimers: make(map[string]syncdomain.SyncTimer),
 			HashRequests:  make(chan HashRequest, HashRequestBufSize),
@@ -255,8 +256,9 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 	mockWatcher := newMockFsWatcher()
 
 	obs := &LocalObserver{
-		synced: syncfixture.EmptySyncedState(),
-		logger: synctest.TestLogger(t),
+		protectedRoots: protectedRootsOrNone(nil),
+		synced:         syncfixture.EmptySyncedState(),
+		logger:         synctest.TestLogger(t),
 		localWatchState: localWatchState{
 			PendingTimers: make(map[string]syncdomain.SyncTimer),
 			HashRequests:  make(chan HashRequest, HashRequestBufSize),
@@ -383,8 +385,9 @@ func TestWatchLoop_MoveOutOfOrderRenameCreate(t *testing.T) {
 
 	mockWatcher := newMockFsWatcher()
 	obs := &LocalObserver{
-		synced: synced,
-		logger: synctest.TestLogger(t),
+		protectedRoots: protectedRootsOrNone(nil),
+		synced:         synced,
+		logger:         synctest.TestLogger(t),
 		localWatchState: localWatchState{
 			PendingTimers: make(map[string]syncdomain.SyncTimer),
 			HashRequests:  make(chan HashRequest, HashRequestBufSize),

@@ -1243,12 +1243,11 @@ func TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent(t 
 	assert.Equal(t, syncshortcut.ShortcutTopologyObservationComplete, topology.Kind)
 	require.Len(t, topology.Upserts, 1)
 	assert.Equal(t, syncshortcut.ShortcutBindingUpsert{
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Shortcuts/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     "remote-drive",
-		RemoteItemID:      "remote-root",
-		RemoteIsFolder:    true,
+		BindingItemID:  "binding-1",
+		Online:         syncshortcut.Place{ParentItemID: "shortcuts", Name: "Docs"},
+		RemoteDriveID:  "remote-drive",
+		RemoteItemID:   "remote-root",
+		RemoteIsFolder: true,
 	}, topology.Upserts[0])
 }
 
@@ -1297,13 +1296,15 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 		Logger:              synctest.TestLogger(t),
 		Items:               itemClient,
 		ShortcutNamespaceID: "personal:owner-example-com",
-		ProtectedRoots: []syncshortcut.ProtectedRoot{{
-			Path:           "Docs",
-			BindingID:      "binding-1",
-			RemoteDriveID:  driveid.New("remote-drive"),
-			RemoteItemID:   "remote-root",
-			RemoteIsFolder: true,
-		}},
+		ProtectedRoots: func() []syncshortcut.ProtectedRoot {
+			return []syncshortcut.ProtectedRoot{{
+				Online:         syncshortcut.Place{Name: "Docs"},
+				BindingID:      "binding-1",
+				RemoteDriveID:  driveid.New("remote-drive"),
+				RemoteItemID:   "remote-root",
+				RemoteIsFolder: true,
+			}}
+		},
 	})
 	events, token, topology, err := obs.FullDeltaWithShortcutTopology(t.Context(), "saved-token")
 	require.NoError(t, err)
@@ -1312,14 +1313,45 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 	assert.Equal(t, "Moved", events[0].Path)
 	require.Len(t, topology.Upserts, 1)
 	assert.Equal(t, syncshortcut.ShortcutBindingUpsert{
-		BindingItemID:     "binding-1",
-		RelativeLocalPath: "Moved/Docs",
-		LocalAlias:        "Docs",
-		RemoteDriveID:     "remote-drive",
-		RemoteItemID:      "remote-root",
-		RemoteIsFolder:    true,
+		BindingItemID:  "binding-1",
+		Online:         syncshortcut.Place{ParentItemID: "container", Name: "Docs"},
+		RemoteDriveID:  "remote-drive",
+		RemoteItemID:   "remote-root",
+		RemoteIsFolder: true,
 	}, topology.Upserts[0])
 	assert.Empty(t, topology.Unavailable)
+}
+
+// A folder is shared with the user while a watch runs, and its shortcut is
+// deleted again: OneDrive reports that deletion without a name, a parent or
+// the folder it pointed at, so only the engine's record tells it is one.
+//
+// Validates: R-2.4.27
+func TestFullDeltaWithShortcutTopology_ReportsTheDeletionOfAShortcutAddedSinceTheStart(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(synctest.TestDriveID)
+	var roots []syncshortcut.ProtectedRoot
+	obs := NewRemoteObserver(&RemoteObserverInputs{
+		Fetcher: &mockDeltaFetcher{pages: []mockDeltaPage{{page: &graph.DeltaPage{
+			Items: []graph.Item{
+				{ID: "root", IsRoot: true, DriveID: driveID},
+				{ID: "binding-1", DriveID: driveID, IsDeleted: true},
+			},
+			DeltaLink: "delta-link",
+		}}}},
+		Synced:              syncfixture.EmptySyncedState(),
+		DriveID:             driveID,
+		Logger:              synctest.TestLogger(t),
+		ShortcutNamespaceID: "personal:owner-example-com",
+		ProtectedRoots:      func() []syncshortcut.ProtectedRoot { return roots },
+	})
+	roots = []syncshortcut.ProtectedRoot{{Online: syncshortcut.Place{Name: "Docs"}, BindingID: "binding-1", RemoteIsFolder: true}}
+
+	_, _, topology, err := obs.FullDeltaWithShortcutTopology(t.Context(), "saved-token")
+
+	require.NoError(t, err)
+	assert.Equal(t, []syncshortcut.ShortcutBindingDelete{{BindingItemID: "binding-1"}}, topology.Deletes)
 }
 
 // Validates: R-2.4.3, R-2.4.8
@@ -1378,6 +1410,77 @@ func TestWatch_TopologyApplyFailureDoesNotAdvanceCursor(t *testing.T) {
 	})
 	require.ErrorIs(t, err, applyErr)
 	assert.Empty(t, obs.CurrentDeltaToken())
+}
+
+// Something the changes tell of could not be decided: they are applied, and OneDrive is
+// asked for them again from the same position.
+//
+// Validates: R-2.1.2, R-2.4.8
+//
+//stress:repeat
+func TestWatch_ChangesThatAreToBeToldAgainKeepThePosition(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(synctest.TestDriveID)
+	page := func(token string) mockDeltaPage {
+		return mockDeltaPage{page: &graph.DeltaPage{
+			Items: []graph.Item{
+				{ID: "root", IsRoot: true, DriveID: driveID},
+				{ID: "f1", Name: "file.txt", ParentID: "root", DriveID: driveID, Size: 10},
+			},
+			DeltaLink: token,
+		}}
+	}
+	obs := NewRemoteObserver(&RemoteObserverInputs{
+		Fetcher: &sequentialFetcher{pages: []mockDeltaPage{page("token-1"), page("token-2")}},
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveID,
+		Logger:  synctest.TestLogger(t),
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var after []string // the position after each poll
+	obs.clock = &observerTestClock{SyncClock: syncdomain.RealClock{}, sleep: func(ctx context.Context, _ time.Duration) error {
+		if after = append(after, obs.CurrentDeltaToken()); len(after) == 2 {
+			cancel()
+		}
+
+		return ctx.Err()
+	}}
+	batches := make(chan RemoteObservationBatch, 1)
+	synctest.RunInBackground(t, ctx, func(consumerCtx context.Context) error {
+		for undecided := true; ; undecided = false {
+			select {
+			case batch := <-batches:
+				assert.Len(t, batch.Observed, 1)
+				if undecided {
+					batch.AskAgain()
+					assert.Empty(t, batch.CursorToken, "nothing saves the position")
+				}
+				batch.FinishApplied(nil)
+			case <-consumerCtx.Done():
+				return nil
+			}
+		}
+	})
+
+	err := synctest.RunWithin(t, ctx, "two polls", func(watchCtx context.Context) error {
+		return obs.Watch(watchCtx, "token-0", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(driveID))
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"token-0", "token-2"}, after)
+}
+
+// Validates: R-2.1.2, R-2.4.8
+func TestRemoteObservationBatch_AFullRefreshThatLeftSomethingUndecidedIsDueAgainSoon(t *testing.T) {
+	t.Parallel()
+	batch := RemoteObservationBatch{CursorToken: "token-1", MarkFullRemoteRefresh: true}
+
+	batch.AskAgain()
+
+	assert.Equal(t, "token-1", batch.CursorToken, "the next change list repeats nothing that is missing from a full one")
+	assert.True(t, batch.OrphansUndecided)
 }
 
 // Validates: R-2.4.3, R-2.4.8

@@ -72,7 +72,7 @@ func newRacedTree(t *testing.T, files ...string) *racedTree {
 			LocalDevice: row.LocalDevice, LocalInode: row.LocalInode, LocalBirthTime: row.LocalBirthTime, LocalHasIdentity: row.LocalHasIdentity,
 		})
 	}
-	r.obs = NewLocalObserver(&LocalObserverInputs{Synced: syncdomain.NewSyncedSnapshot(entries), Logger: synctest.TestLogger(t)})
+	r.obs = NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.NewSyncedSnapshot(entries), Logger: synctest.TestLogger(t)})
 	r.tree = r.tree.Interpose(func(h synctree.Handle) synctree.Handle { return racedHandle{Handle: h, r: r} })
 
 	return r

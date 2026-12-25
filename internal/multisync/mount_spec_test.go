@@ -11,6 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 const testMountRemoteRootItemID = "mount-root-id"
@@ -30,6 +31,8 @@ func testPublishedShortcutChild(t *testing.T) syncshortcut.ShortcutChildRunComma
 			LocalRoot:     filepath.Join(testParentProcessRoot(), filepath.FromSlash(relativePath)),
 			RemoteDriveID: remoteDriveID,
 			RemoteItemID:  remoteItemID,
+
+			LocalRootIdentity: &synctree.RootIdentity{Device: 1, Inode: 1},
 		},
 		Mode:   syncshortcut.ShortcutChildRunModeNormal,
 		AckRef: testShortcutChildAckRef(t, "binding-child-docs"),
@@ -72,7 +75,7 @@ func TestBuildStandaloneMountSpecs_PreservesOrderAndReportingFields(t *testing.T
 
 	assert.Equal(t, mountID(first.CanonicalID.String()), mounts[0].id())
 	assert.Equal(t, 4, mounts[0].selectionIndex())
-	assert.Equal(t, MountProjectionStandalone, mounts[0].projectionKind())
+	assert.Equal(t, MountKindStandalone, mounts[0].kind())
 	assert.Equal(t, first.CanonicalID, mounts[0].parentCanonicalID())
 	assert.Equal(t, first.CanonicalID.DriveType(), mounts[0].parentDriveType())
 	assert.False(t, mounts[0].rejectSharePointRootForms())
@@ -148,7 +151,7 @@ func TestBuildStandaloneMountSpec_CarriesNoChildState(t *testing.T) {
 	mount, err := buildStandaloneMountSpec(&parent)
 	require.NoError(t, err)
 
-	assert.Equal(t, MountProjectionStandalone, mount.projectionKind())
+	assert.Equal(t, MountKindStandalone, mount.kind())
 	assert.Nil(t, mount.child)
 	assert.Empty(t, mount.childParentMountID())
 	assert.False(t, mount.isFinalDrainChild())
@@ -225,13 +228,13 @@ func TestEngineMountConfigForMount_ASharedFolderHasItsAccountsNameRules(t *testi
 		for _, mount := range work.Mounts {
 			cfg, cfgErr := engineMountConfigForMount(mount, t.TempDir())
 			require.NoError(t, cfgErr)
-			assert.Equal(t, tc.personal, cfg.LocalRules.PersonalNameRules, "%s in %s", mount.projectionKind(), tc.drive)
+			assert.Equal(t, tc.personal, cfg.LocalRules.PersonalNameRules, "%s in %s", mount.kind(), tc.drive)
 		}
 	}
 }
 
 // Validates: R-2.8.1
-func TestBuildRuntimeWork_AddsChildProjectionAfterParent(t *testing.T) {
+func TestBuildRuntimeWork_AddsASharedFolderAfterItsParent(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 	parent.TransferWorkers = 7
@@ -251,8 +254,8 @@ func TestBuildRuntimeWork_AddsChildProjectionAfterParent(t *testing.T) {
 	parentMount := decisions.Mounts[0]
 	childMount := decisions.Mounts[1]
 
-	assert.Equal(t, MountProjectionStandalone, parentMount.projectionKind())
-	assert.Equal(t, MountProjectionChild, childMount.projectionKind())
+	assert.Equal(t, MountKindStandalone, parentMount.kind())
+	assert.Equal(t, MountKindChild, childMount.kind())
 	assert.Equal(t, mountID(config.ChildMountID(parent.CanonicalID.String(), "binding-child-docs")), childMount.id())
 	assert.Equal(t, parentMount.id(), childMount.childParentMountID())
 	assert.True(t, childMount.parentCanonicalID().IsZero())
@@ -290,13 +293,13 @@ func TestBuildChildMountFromCommand_CarriesTheChildsState(t *testing.T) {
 
 	child := testPublishedShortcutChild(t)
 	child.ChildMountID = config.ChildMountID(parentCfg.CanonicalID.String(), "binding-child-docs")
-	child.Engine.LocalRootIdentity = &syncshortcut.ShortcutRootIdentity{Device: 7, Inode: 8}
+	child.Engine.LocalRootIdentity = &synctree.RootIdentity{Device: 7, Inode: 8}
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 
 	mount, err := buildChildMountFromCommand(parentMount, &child, t.TempDir())
 	require.NoError(t, err)
 
-	assert.Equal(t, MountProjectionChild, mount.projectionKind())
+	assert.Equal(t, MountKindChild, mount.kind())
 	assert.True(t, mount.parentCanonicalID().IsZero())
 	assert.Equal(t, mountID(parentCfg.CanonicalID.String()), mount.childParentMountID())
 	assert.True(t, mount.isFinalDrainChild())
@@ -429,7 +432,7 @@ func buildRuntimeWork(
 	return decisions, nil
 }
 
-func (m *mountSpec) expectedChildRootIdentity() *syncshortcut.ShortcutRootIdentity {
+func (m *mountSpec) expectedChildRootIdentity() *synctree.RootIdentity {
 	if m == nil || m.child == nil {
 		return nil
 	}

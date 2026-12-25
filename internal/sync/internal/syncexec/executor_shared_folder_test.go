@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -86,6 +88,51 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 			require.Len(t, entries, 1)
 			assert.Equal(t, "friends.txt", entries[0].Name())
 			assert.FileExists(t, filepath.Join(syncRoot, "own.txt"))
+		})
+	}
+}
+
+// The user deleted a folder and gave its name to a shared folder's folder. What is
+// deleted on OneDrive is the first: that a friend's file has the path of a deleted
+// one does not bring it back.
+//
+// Validates: R-2.4.21, R-2.4.23
+func TestExecuteRemoteDelete_ASharedFolderAtThePathIsNotTheDeletedItem(t *testing.T) {
+	t.Parallel()
+
+	for itemID, itemType := range map[string]syncdomain.ItemType{"folder": syncdomain.ItemTypeFolder, "file": syncdomain.ItemTypeFile} {
+		t.Run(itemID, func(t *testing.T) {
+			t.Parallel()
+
+			const folder = "pics"
+			path := folder
+			if itemType == syncdomain.ItemTypeFile {
+				path = folder + "/a.txt"
+			}
+			deleted := []string{}
+			items := &syncfixture.ExecutorMockItemClient{
+				ListChildrenFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) { return nil, nil },
+				GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+					return &graph.Item{ID: itemID, Name: filepath.Base(path), IsFolder: itemType == syncdomain.ItemTypeFolder, ETag: "etag"}, nil
+				},
+				DeleteItemFn: func(_ context.Context, _ driveid.ID, itemID string) error {
+					deleted = append(deleted, itemID)
+
+					return nil
+				},
+			}
+			cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+			syncfixture.WriteExecTestFile(t, syncRoot, folder+"/a.txt", "friend's")
+			cfg.isSharedFolder = func(relPath string, _ fs.FileInfo) bool { return relPath == folder }
+
+			action := ActionForTest{
+				Type: syncdomain.ActionRemoteDelete, Path: path, ItemID: itemID,
+				Remote: &ThereForTest{ItemID: itemID, ItemType: itemType},
+			}
+			outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+
+			require.NoError(t, outcome.Err)
+			assert.Equal(t, []string{itemID}, deleted)
 		})
 	}
 }

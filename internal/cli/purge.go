@@ -44,12 +44,13 @@ func deleteStateDB(ctx context.Context, statePath, syncDir, rerun string, logger
 }
 
 // removeStateDBFamily removes every file of the store at statePath
-// (config.StateDBFamily), each through the managed-path boundary, and
+// (config.StateDBFamily) and the record of the drive's shared folders
+// (config.SharedFoldersPath), each through the managed-path boundary, and
 // reports whether any was there.
 func removeStateDBFamily(statePath string) (bool, error) {
 	removedAny := false
 
-	for _, candidate := range config.StateDBFamily(statePath) {
+	for _, candidate := range append([]string{config.SharedFoldersPath(statePath)}, config.StateDBFamily(statePath)...) {
 		removedPath, err := removeManagedPath(candidate)
 		if err != nil {
 			return removedAny, fmt.Errorf("delete the sync state: %w", err)

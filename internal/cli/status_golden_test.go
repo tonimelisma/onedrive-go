@@ -98,28 +98,26 @@ func goldenStatusAccounts() []statusAccount {
 	})
 }
 
-// goldenBlockedSharedFolder is a removed shared folder whose local cleanup
-// is blocked, carrying the raw diagnostic that only --verbose shows.
+// goldenBlockedSharedFolder is a removed shared folder whose folder here
+// cannot be removed, carrying the raw diagnostic that only --verbose shows.
 func goldenBlockedSharedFolder() statusDrive {
-	metadata := syncshortcut.ShortcutRootStatus(syncshortcut.ShortcutRootStateRemovedCleanupBlocked)
-	autoRetry := metadata.AutoRetry
+	metadata := syncshortcut.ShortcutRootStatus(syncshortcut.ShortcutRootStateRemovedReleasePending)
+	autoRetry := true
 	return statusDrive{
-		InternalID:           "personal:alice-example-com|binding-docs",
-		MountRef:             config.MountRef("personal:alice-example-com|binding-docs"),
-		NamespaceID:          "personal:alice-example-com",
-		Kind:                 statusDriveKindSharedFolder,
-		Name:                 "Docs",
-		Folder:               "/Users/alice/OneDrive/Shared/Docs",
-		State:                metadata.DisplayState,
-		StateLabel:           metadata.StatusLabel,
-		StateReason:          metadata.StateReason,
-		IssueClass:           string(metadata.IssueClass),
-		StateDetail:          metadata.Issue,
-		StateDebugDetail:     "unsafe path: the shared folder's local path is not a directory",
-		RecoveryClass:        string(metadata.RecoveryClass),
-		RecoveryAction:       metadata.RecoveryAction,
-		AutoRetry:            &autoRetry,
-		ProtectedCurrentPath: "/Users/alice/OneDrive/Shared/Docs",
+		InternalID:       "personal:alice-example-com|binding-docs",
+		MountRef:         config.MountRef("personal:alice-example-com|binding-docs"),
+		NamespaceID:      "personal:alice-example-com",
+		Kind:             statusDriveKindSharedFolder,
+		Name:             "Docs",
+		Folder:           "/Users/alice/OneDrive/Shared/Docs",
+		State:            metadata.DisplayState,
+		StateLabel:       metadata.StatusLabel,
+		StateReason:      metadata.DisplayState,
+		StateDetail:      metadata.Issue + " " + syncshortcut.WaitsForRemoveFolder,
+		StateDebugDetail: "unsafe path: the shared folder's local path is not a directory",
+		RecoveryClass:    string(metadata.RecoveryClass),
+		RecoveryAction:   metadata.RecoveryAction,
+		AutoRetry:        &autoRetry,
 	}
 }
 

@@ -203,7 +203,13 @@ func (o *LocalObserver) walkObservedEntry(
 	}
 
 	kind := dirEntryKind(entry)
-	if named := o.admitName(entryRelPath, false, kind); named.verdict != entryAdmitted {
+	named := o.admitName(entryFsPath, entryRelPath, false, kind, entry.Info)
+	if named.verdict == entryIsProtectedRoot {
+		o.sawSharedFolder(scan, entryRelPath, entryFsPath, &named)
+
+		return nil
+	}
+	if named.verdict != entryAdmitted {
 		o.setAsideFilteredEntry(scan, entryRelPath, &named, entry.Type().IsRegular(), entry.Info)
 
 		return nil
@@ -283,7 +289,7 @@ func (o *LocalObserver) addObservedDirWatches(
 	}
 
 	if dbRelPath != "." {
-		if named := o.admitName(dbRelPath, isSymlink, syncdomain.ObservedKindDir); named.verdict != entryAdmitted {
+		if named := o.admitName(fsPath, dbRelPath, isSymlink, syncdomain.ObservedKindDir, knownInfo(info)); named.verdict != entryAdmitted {
 			counts.excluded++
 			return nil
 		}
@@ -427,7 +433,7 @@ func (o *LocalObserver) addObservedChildWatch(
 		o.forgetExcludedSymlink(childRelPath)
 		return nil
 	}
-	if named := o.admitName(childRelPath, isSymlink, syncdomain.ObservedKindDir); named.verdict != entryAdmitted {
+	if named := o.admitName(childFsPath, childRelPath, isSymlink, syncdomain.ObservedKindDir, entry.Info); named.verdict != entryAdmitted {
 		counts.excluded++
 		return nil
 	}
@@ -454,9 +460,17 @@ func (o *LocalObserver) processSymlinkPath(
 	}
 
 	kind := observedKindFromInfo(info)
-	if named := o.admitName(dbRelPath, isSymlink, kind); named.verdict != entryAdmitted {
+	named := o.admitName(fsPath, dbRelPath, isSymlink, kind, knownInfo(info))
+	if named.verdict == entryIsProtectedRoot {
+		// The link only leads to the folder, which is where it is.
+		o.observeSetAside(scan, dbRelPath, fsPath)
+		o.reportLeftOut(dbRelPath, &named, info)
+
+		return false, nil
+	}
+	if named.verdict != entryAdmitted {
 		o.setAsideFilteredEntry(scan, dbRelPath, &named, false,
-			func() (fs.FileInfo, error) { return info, nil })
+			knownInfo(info))
 
 		return false, nil
 	}

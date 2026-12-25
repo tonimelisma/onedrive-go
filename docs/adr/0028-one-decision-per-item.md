@@ -1,4 +1,4 @@
-# 0027. One decision per item, from what each side last held
+# 0028. One decision per item, from what each side last held
 
 - Status: accepted
 - Date: 2026-12-24

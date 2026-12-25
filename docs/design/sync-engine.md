@@ -1,6 +1,6 @@
 # Sync Engine
 
-GOVERNS: internal/cli/sync_flow.go, internal/cli/sync_runtime.go, internal/sync/api_types.go, internal/sync/debug_event_sink.go, internal/sync/doc.go, internal/sync/engine*.go, internal/sync/engine_config.go, internal/sync/engine_debug_events.go, internal/sync/engine_runtime*.go, internal/sync/engine_watch*.go, internal/sync/observation_findings.go, internal/sync/permission_evidence.go, internal/sync/permission_handler.go, internal/sync/permission_probe_local.go, internal/sync/permission_probe_remote.go, internal/sync/permissions.go, internal/sync/permissions_rdonly_bsd.go, internal/sync/permissions_rdonly_linux.go, internal/sync/report_left_work.go, internal/sync/engine_shortcut_alias_mutation.go, internal/sync/syncshortcut/shortcut_root_lifecycle.go, internal/sync/syncshortcut/shortcut_root_publication.go, internal/sync/watch_condition_log.go, internal/sync/watch_summary.go, internal/sync/unfinished_creates.go
+GOVERNS: internal/cli/sync_flow.go, internal/cli/sync_runtime.go, internal/sync/api_types.go, internal/sync/debug_event_sink.go, internal/sync/doc.go, internal/sync/engine*.go, internal/sync/engine_config.go, internal/sync/engine_debug_events.go, internal/sync/engine_runtime*.go, internal/sync/engine_watch*.go, internal/sync/observation_findings.go, internal/sync/permission_evidence.go, internal/sync/permission_handler.go, internal/sync/permission_probe_local.go, internal/sync/permission_probe_remote.go, internal/sync/permissions.go, internal/sync/permissions_rdonly_bsd.go, internal/sync/permissions_rdonly_linux.go, internal/sync/report_left_work.go, internal/sync/syncshortcut/shortcut_root_publication.go, internal/sync/watch_condition_log.go, internal/sync/watch_summary.go, internal/sync/unfinished_creates.go
 
 Implements: R-6.2.17, R-2.1, R-2.1.7, R-2.8.21, R-2.15.3, R-2.8.3, R-2.8.5, R-2.8.6, R-2.8.7, R-2.8.8, R-2.8.10, R-2.8.11, R-2.10, R-2.14, R-2.16.2, R-2.16.3, R-6.3.4, R-6.3.5, R-6.6.17, R-6.6.30, R-6.8.24, R-6.8.25, R-6.3.8, R-6.3.9, R-6.3.10, R-6.10.29, R-2.4.18, R-6.10.31
 
@@ -23,12 +23,12 @@ The engine persists durable content-sync status through three authorities:
 - `block_scopes`
 
 It does not use a mixed failure table as durable control state.
-Parent namespace engines also persist parent-owned shortcut alias lifecycle in
-`shortcut_roots`. Those rows protect child-root paths from ordinary parent
-content planning, record parent-scoped blockers and retries, and declare child
-runner/cleanup publications for the control plane. They are not child content retry state: child
+Parent namespace engines also persist where their shared folders are, and their
+lifecycle, in a file beside the store ([sync-shortcut.md](sync-shortcut.md)). It keeps the shared folders' folders out of
+ordinary parent content planning, records what each waits for, and declares child
+runner/cleanup publications for the control plane. It is not child content retry state: child
 engines still own `observation_issues`, `retry_work`, and `block_scopes` for the
-shared-folder target content inside the child projection.
+shared folder's content.
 
 `retry_work` and `block_scopes` are engine-owned control state, not
 best-effort diagnostics. If the runtime cannot durably record or transition
@@ -119,9 +119,9 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | A timer callback's panic ends the run `RunOnce` or `RunWatch` bound with an error wrapping `panicguard.ErrPanic`, its actions in flight ending as at a stop; a panic while no run is bound is only logged; every observer the engine builds runs on its one real clock (R-6.3.10). | `TestRunOnce_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown`, `TestRunWatch_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown`, `TestRealClock_ATimerPanicWithNoRunBoundIsOnlyLogged`, `TestEngineBuildsOneRealClockAndEveryObserverRunsOnIt` |
 | The protected roots are the one `Engine` field rewritten while a run is live; the lock keeps the loop's observer construction and the off-loop refreshes race-free (R-6.3.4). | `TestRefreshProtectedRootsFromStore_ConcurrentReadersAreRaceFree` (run under `-race`), `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots` |
 | Housekeeping's transfer-artifact cleanup reads the protected roots through the lock, so a parent's final-drain acknowledgement, which rederives them on the multisync orchestrator's goroutine, cannot race it (R-6.3.4). | `TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock` (run under `-race`) |
-| Parent engines persist shortcut-root state, merge that state into protected-root observation filters on startup, route protected-root lifecycle signals through the parent engine, and suppress/report protected roots without turning them into parent content. | `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots`, `TestNewMountEngine_DoesNotProtectCleanupPendingShortcutRoot`, `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestApplyShortcutObservationBatch_PersistsParentStateBeforeHandler`, `TestFullScan_ProtectedRootIdentityMatchSuppressesRenamedRoot`, `TestFullScan_ExpectedSyncRootIdentityMismatchReturnsMountRootUnavailable`, `TestEngine_ReconcileRemovedFinalDrainMissingLocalAliasReleasesWithoutRemoteDelete` |
-| Parent shortcut-root transitions are table-validated and watch-mode alias lifecycle stays engine-internal before only child work snapshots reach multisync. Ack handles are live-parent capabilities and zero handles fail loudly. | `TestShortcutRootTransitionMatrixEnumeratesEveryStateAndEvent`, `TestValidateShortcutRootTransitionAllowsKnownLifecycleEdges`, `TestValidateShortcutRootTransitionRejectsIllegalLifecycleEdges`, `TestLoop_HandleProtectedRootEventOwnsLocalAliasRename`, `TestShortcutChildAckHandleZeroReturnsExplicitErrors` |
-| Console reporting states each fact once: sign-in and observer-exit failures are returned, not logged; persistent conditions (skipped files, block scopes, poll outages, socket.io retries, condition summaries, blocked shortcut cleanup) are reported when they start; shutdown bookkeeping stays below WARN. | `TestEngineFlow_FatalAuth_ReturnedOnceNotLogged`, `TestEngineFlow_SuppressedShutdownCompletionError_QuietForCancellationAndRepeatFatal`, `TestPollOutageLog_WarnsOncePerOutage`, `TestEngineFlow_SkippedFindings_WarnOnlyWhenNew`, `TestEngineFlow_BlockScope_ReportedOnceWhenItStarts`, `TestSocketIOWakeSource_RetriesNeverWarn`, `TestLoop_ObserverExit_ReturnedOnceWithCause`, `TestLoop_AnObserverWhoseRequestTimedOutIsWarnedAndReturned`, `TestWatchConditionSummary_WarnsOnlyForNewActionableKinds`, `TestEngineFlow_LogFailureSummary_AggregatesRetryWorkBelowWarn`, `TestEngine_ReconcileShortcutRootLocalStatePersistsCleanupBlockedWithoutError`, `TestEngine_ReconcileShortcutRootLocalStateRepeatedCleanupBlockedIsQuiet`, `TestLoop_DroppedObservationRescanFailureWarnsOnce`, `TestLoop_BootstrapWaitLogsOnlyWhenCountsChange`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestFullScan_UnreadableFileIsSkippedItemNotWarning` |
+| Parent engines persist shortcut-root state, merge that state into protected-root observation filters on startup, route protected-root lifecycle signals through the parent engine, and suppress/report protected roots without turning them into parent content. | `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots`, `TestNewMountEngine_DoesNotProtectCleanupPendingShortcutRoot`, `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestShortcutTopology_PersistsParentStateBeforeHandler`, `TestFullScan_SeesWhereASharedFoldersFolderIs`, `TestFullScan_ExpectedSyncRootIdentityMismatchReturnsMountRootUnavailable`, `TestEngine_AFolderDeletedHereDuringItsFinalSyncIsCleanedUp` |
+| State changes of a shared folder are checked against a table, and only child work snapshots reach multisync. Ack handles are live-parent capabilities and zero handles fail loudly. | `TestShortcutRootStates_EachHasItsChangesItsWordsAndItsRunMode`, `TestValidateShortcutRootChange_RefusesWhatTheTableDoesNotHave`, `TestWatchRuntime_AShortcutFollowsItsFolderRenamedHere`, `TestShortcutChildAckHandleZeroReturnsExplicitErrors` |
+| Console reporting states each fact once: sign-in and observer-exit failures are returned, not logged; persistent conditions (skipped files, block scopes, poll outages, socket.io retries, condition summaries, blocked shortcut cleanup) are reported when they start; shutdown bookkeeping stays below WARN. | `TestEngineFlow_FatalAuth_ReturnedOnceNotLogged`, `TestEngineFlow_SuppressedShutdownCompletionError_QuietForCancellationAndRepeatFatal`, `TestPollOutageLog_WarnsOncePerOutage`, `TestEngineFlow_SkippedFindings_WarnOnlyWhenNew`, `TestEngineFlow_BlockScope_ReportedOnceWhenItStarts`, `TestSocketIOWakeSource_RetriesNeverWarn`, `TestLoop_ObserverExit_ReturnedOnceWithCause`, `TestLoop_AnObserverWhoseRequestTimedOutIsWarnedAndReturned`, `TestWatchConditionSummary_WarnsOnlyForNewActionableKinds`, `TestEngineFlow_LogFailureSummary_AggregatesRetryWorkBelowWarn`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestLoop_DroppedObservationRescanFailureWarnsOnce`, `TestLoop_BootstrapWaitLogsOnlyWhenCountsChange`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestFullScan_UnreadableFileIsSkippedItemNotWarning` |
 | The local findings batch manages every issue type a local scan reports, held to the scanner's source by a test, so a full scan clears a finding it no longer reports (an interrupted removal's leftover the user deleted) and keeps one it reports again; while watching is unavailable the periodic fallback scan (`runFallbackScan`) hands its finding set over like a safety scan, the empty set included (R-6.4.9, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLoop_FallbackScanRecordsAndClearsFindings` |
 | A rescan that changes no committed truth schedules no replan and leaves the admitted plan dispatchable. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange` |
 | Pending watch replans retire old-runtime work that has not started yet, held work that comes due as a running action ends included, and leave replacement work to a fresh plan from current truth. | `TestLoop_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch`, `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds`, `TestLoop_PendingReplanLocalObservationFailureReschedulesDirtySignal` |
@@ -417,7 +417,7 @@ engine's `protectedRootSet`, a `remoteSource` (the Graph clients one by one,
 the mount root, the remote_state path lookup and the orphan confirmation of
 complete enumerations), a `localSource` (the sync tree, the folder identity,
 the local observer builder and the one commit of a full local scan) and
-`shortcutRoots`, the owner of the shortcut roots' rows, local projections and
+`shortcutRoots`, the owner of the shortcut roots' rows, their folders and
 child-work publication. The activity feed and the engine's real clock (whose
 timer panics end a run) arrive with `runtimeDeps`. Start-up is the engine's:
 `Engine.runStartup` proves the drive identity and settles the account's
@@ -430,10 +430,10 @@ in the run. The multisync orchestrator's ack handle takes a fresh
 `shortcutRoots` per acknowledgement, on its own goroutine; that is why the
 type touches only the store, the protected-root set (which guards itself), the
 sync tree and values fixed at construction. The loop and the acknowledgements
-change `shortcut_roots` at the same time, so every change of it is planned
-inside the transaction that writes it (`syncstore.changeShortcutRoots`), and a
-reconciliation, whose requests to OneDrive and work on disk cannot sit in a
-transaction, stores each root's outcome by itself and only over the record it
+change the record of the shared folders at the same time, so every change of it is
+planned under the lock that writes it (`syncstore.changeShortcutRoots`), and a
+reconciliation, whose requests to OneDrive and work on disk cannot sit under a
+lock, stores each root's outcome by itself and only over the record it
 started from (`ReplaceShortcutRoot`); a root the other goroutine changed
 meanwhile is reconciled in the next pass
 (`TestEngine_AShortcutRecordedDuringAReconciliationIsKept`). Both also publish
@@ -805,10 +805,12 @@ A full remote refresh deletes what a complete enumeration did not return, so
   still inside, one with an empty or unresolvable parent, or a lookup that
   failed is left for the next listing;
 - a complete observation that omits an active shortcut placeholder never
-  drains it on that evidence alone: `confirmShortcutCompleteOmissions` looks
-  the binding up and re-adds it when it is still a live shortcut to the same
-  target, marks it target-unavailable (local data kept) when the lookup fails,
-  and lets it drain only on a 404, a deleted facet, or a changed target.
+  drains it on that evidence alone: `confirmUnreportedShortcuts` looks
+  the binding up, first in the listing of the folder it was in and then by its
+  item ID, and re-adds it when it is still a live shortcut to the same
+  target, marks it target-unavailable (local data kept) when either lookup fails,
+  and lets it drain only when it is not in its folder and its ID answers with a
+  404 or a deleted facet, or on a changed target.
 
 ### An Expired Token Is A Full Refresh
 
@@ -1261,9 +1263,9 @@ Embedded shared-folder links discovered inside another synced drive are still
 suppressed by ordinary drive-root content observation and never become nested
 engine-owned sub-sessions. For parent namespace mounts, the same observer emits
 those placeholders as shortcut snapshot facts before remote cursor commit. The
-parent engine also persists parent-owned `shortcut_roots` state in its sync
-store: binding item ID, alias path, target identity, protected parent-local
-paths and lifecycle state. The
+parent engine also keeps the record of the shared folders beside its sync
+store: binding item ID, target, its place on OneDrive, its folder here and
+lifecycle state ([sync-shortcut.md](sync-shortcut.md)). The
 multi-mount control plane consumes the parent-declared child work commands only to
 start, final-drain, stop, or purge child runners. The child command shape owns
 validation, equality, and lowering into `EngineMountConfig`, so multisync can
@@ -1271,71 +1273,62 @@ pass execution data through without inspecting shortcut lifecycle, protected
 paths, or status facts.
 
 Managed shortcut child work snapshots also carry the parent-observed local root
-identity when the parent has materialized the alias directory. Child engines
+identity once the shared folder has a folder here. Child engines
 verify that identity at construction and before full local scans. If the local
 root disappeared, moved away, or was deleted and recreated at the same path, the
 engine reports `ErrMountRootUnavailable` instead of producing an empty local
 snapshot that could plan remote deletes.
 
-The alias directory sits in the parent's sync tree and mirrors a shortcut the
-user added to their OneDrive, so the parent creates it, any parent it is
-missing, and any parent a moved alias needs, as folders in the user's tree:
-`synctree.Root.MkdirExact` (the alias and its parents) and
-`MkdirAllNoFollow` (a moved alias's parents) take no mode and give each
-`localpath.UserTreeDirPerm`, 0777 minus the umask (R-5.10.2). They were 0700
-whatever the umask, though the folders the child engine creates inside the
-alias were 0755. A moved alias keeps its own mode
-(`TestEngine_ShortcutRootFoldersFollowTheUmask`).
+A child engine's store is of one folder (`resolveExpectedSyncRoot`), known by its
+inode and creation time, since a copy has the marker too. When the parent gives it
+another, such as a copy or one made anew, the store is rebuilt: what is
+missing there is downloaded and never read as deleted, and what the user has put
+there goes up (`TestEngine_ASharedFoldersStoreStartsAnewInAnotherFolder`,
+`TestRunOnce_WithNoRecordTheFolderAtItsPlaceIsKnownByWhatIsInIt`). So `drive rebind-root`
+changes only the drive's own store.
 
-The alias folder adopts no entry it did not make (R-2.12.10), as a synced
-folder's create does (`sync-execution.md`, local folder creates). Its
-observation asks `synctree.Root.HoldsName` whether the alias's folder holds
-the alias's own name, because on a volume that folds case the lstat of
-`Shared/X2` finds a user's `Shared/x2`, which is another folder: a name not
-held is no alias folder, so the materialize runs, its `MkdirExact` fails with
-`ErrTargetExists`, and the record is `blocked_path` until the name is free;
-the user's folder is untouched. A folder spelled exactly as the alias is
-adopted when it is empty (a crashed materialize's) or the store is new
-(R-2.4.23, `sync-shortcut.md`)
-(`TestEngine_ShortcutAliasCreateDoesNotAdoptACaseVariantFolder`,
-`TestEngine_ShortcutAliasCreateAdoptsItsExactlySpelledFolder`,
-`TestEngine_ShortcutAliasCreateMakesItsFolder`,
+`placement` (`engine_shortcut_place.go`) brings each shared folder's folder here
+and its shortcut to the same place: it reads the records, takes the step
+`syncshortcut.NextPlaceStep` gives for each, and records what became of it. It
+runs before the plan and again after the plan's actions, since those free names
+and make or move the folders above. In a watch, a change of a shared folder's
+folder asks for a new plan like any other change here, and the plan's scan and
+its delete hold come before the placement. Only the parent engine makes, moves or
+removes these folders and moves or deletes the shortcuts, by binding item ID;
+multisync sees only the child work that follows. A stop between an effect and
+its record repeats the effect, which is harmless
+(`TestEngine_AShortcutDeleteThatWasNotRecordedIsFinishedNextTime`).
+
+The folder is one of the user's tree: `synctree.Root.MkdirExact` gives it
+`localpath.UserTreeDirPerm`, 0777 minus the umask (R-5.10.2), and a moved one
+keeps its mode (`TestEngine_ShortcutRootFoldersFollowTheUmask`). The folder it is
+in is the drive's own sync to make.
+
+The create adopts no entry it did not make (R-2.12.10), as a synced folder's
+create does (`sync-execution.md`, local folder creates). On a volume that folds
+case the lstat of `Shared/X2` finds a user's `Shared/x2`, which is another folder,
+so `synctree.Root.HoldsName` is asked whether the name itself is there: when it is
+not, `MkdirExact` fails with `ErrTargetExists` and the shared folder waits until
+the name is free, the user's folder untouched. A folder spelled exactly so is
+taken when it is empty (a crash left it) or holds only the shared folder's own
+files (R-2.4.23)
+(`TestEngine_ASharedFolderIsNotMadeInACaseVariantOfItsName`,
+`TestEngine_ASharedFolderTakesTheEmptyFolderAtItsName`,
+`TestEngine_ASharedFolderIsMadeUnderItsStoredName`,
 `TestRoot_HoldsName_TellsTheNameFromACaseVariant`).
-
-Shortcut placeholder rename/delete mutations are parent-engine operations by
-binding item ID. The parent engine observes the need for local alias
-rename/delete from its protected-root scan/watch path, applies the Graph
-mutation itself, records the outcome in `shortcut_roots` (a stop in between
-repeats the mutation, which is harmless:
-`TestEngine_AnAliasDeleteThatWasNotRecordedIsFinishedNextTime`), and then
-publishes the resulting child work commands. Multisync must not rediscover parent
-remote state, call parent-drive alias mutation APIs, or decide parent alias
-lifecycle.
-
-Shortcut-root lifecycle decisions are deterministic helpers
-(`syncshortcut`) that run before the engine shell performs I/O. They choose remote
-shortcut-observation transitions, alias delete/rename, historical projection move,
-ambiguous-rename, cleanup-blocked, waiting-replacement, duplicate-target, and
-local-root-unavailable state transitions from stored shortcut-root records plus
-observed value outcomes. Local shortcut lifecycle planning uses explicit
-observation values and local actions (`noop`, `keepRecord`,
-`materializeRoot`, `renameAlias`, `deleteAlias`, and `moveProjection`) so the shell performs
-Graph, filesystem, and SQLite effects only, then feeds those outcomes back
-through the same transition table.
 
 A shortcut whose local path the parent's content filter excludes
 (`ignored_dirs`, `ignored_paths`, or outside `included_dirs`) is not touched
 (R-2.4.18). One rule decides it, `syncshortcut.ShortcutRootExcludedByContentFilter`,
 and both sides ask it: the child work publication publishes no run command for
-the shortcut and projects the parent's filter below it for every other, and
-the local lifecycle skips the record, so no folder is made at its path, a
-folder already there is left as it is, and a materialized root whose folder
-is gone is not read as the user deleting the alias on OneDrive. Every
+the shortcut and gives every other the parent's filter as it applies below it, and
+the placement does no more than say so in `status`: no folder is made at its path,
+a folder already there is left as it is, and one that is gone is not read as the
+user deleting it. Every
 publication path hands the engine's filter to the snapshot, the store's
-`ShortcutChildWorkSnapshot` included, so the snapshot published after a child
-acknowledgement starts no child for a shortcut the user excluded
-(`TestEngine_ShortcutTheFiltersExcludeLeavesNoFolderAndNoWork`, `TestEngine_ShortcutTheFiltersExcludeLeavesAFolderAlreadyThereAlone`, `TestEngine_ShortcutTheFiltersExcludeIsNotReadAsTheAliasDeleted`,
-`TestSyncStore_ShortcutChildWorkSnapshotProjectsTheParentsFilter`). The
+`ShortcutChildWorkSnapshot` included
+(`TestEngine_ShortcutTheFiltersExcludeLeavesNoFolderAndNoWork`, `TestEngine_ShortcutTheFiltersExcludeLeavesAFolderAlreadyThereAlone`, `TestEngine_ShortcutTheFiltersExcludeIsNotReadAsItsFolderDeleted`,
+`TestSyncStore_ShortcutChildWorkSnapshotFollowsTheParentsFilter`). The
 record itself stays as the remote observation keeps it, so removing the
 filter picks the shortcut up on the next pass.
 
@@ -1345,22 +1338,24 @@ the already-running parent engine through the concrete sync-owned
 `shortcutChildAckHandle` obtained from that live engine. A zero handle is an
 error, not a no-op, so multisync cannot synthesize an acknowledgement path
 outside a live parent runner. The parent engine first persists
-`removed_release_pending`, then removes the alias root, which the child has
+`removed_release_pending`, then removes the shared folder's folder, which the child has
 emptied, only as an empty directory (`RemoveEmptyDirNoFollow`; it never walks
 a tree it does not sync). A root that is not empty at that moment (something arrived after
 the child's release) goes back to `removed_final_drain`, so the child runs
 again (`TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain`,
-`TestPlanShortcutRootReleaseCleanupSendsANonEmptyRootBackToTheFinalDrain`);
-`removed_cleanup_blocked` is left for a root no drain can fix: the path is not
-a directory, or removing the empty directory fails. After parent release, the
-old binding remains in `removed_child_cleanup_pending` without protected paths
+`TestShortcutRootRecord_Released`);
+it stays `removed_release_pending` with the reason when no drain can fix that now: removing the
+empty directory fails, or the folder is not where it was and not known to be
+gone. Once it is found it is released as above, and one that holds something is
+drained again. After parent release, the
+old binding remains in `removed_child_cleanup_pending` without protection
 and publishes a child artifact cleanup request carrying an opaque
 acknowledgement reference, child mount ID and cleanup reason. Multisync purges the
 child-owned artifacts through its injected cleanup executor and acknowledges
 cleanup; it does not derive cleanup scope from the parent namespace. Only then
 does the parent delete the cleanup-pending row. If cleanup is interrupted or
 blocked, startup and later parent shortcut refresh retry the release from
-`removed_release_pending` or `removed_cleanup_blocked`; a later complete remote
+`removed_release_pending`; a later complete remote
 observation batch is not required to release that parent protected-root.
 
 ### Releasing a removed shared folder's local copy
@@ -1479,9 +1474,8 @@ A released tree leaves the sync folder empty, for the parent to remove
 code removes a tree but the junk removal of the ordinary folder delete
 (`TestProductCode_RemovesATreeOnlyByTheVerifiedLocalDelete`).
 
-If the parent later observes that a retiring or cleanup-blocked shortcut alias
-directory is gone, it treats that as user-directed manual discard of the local
-projection. The parent removes the shortcut root without calling the shortcut delete/rename Graph mutation
+If a scan does not find the folder of a removed shared folder any more, the user
+discarded it. The parent removes the shortcut root without calling the shortcut delete/rename Graph mutation
 path and without interpreting the missing directory as child content deletion.
 Multisync receives the release through a parent cleanup request publication and
 purges child-owned state.

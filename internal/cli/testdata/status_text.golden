@@ -30,11 +30,9 @@ Account: Alice Example <alice@example.com>
     Shared folders:
     Docs
       Folder: /Users/alice/OneDrive/Shared/Docs
-      Status: Removed, cleanup blocked
+      Status: Removed, cleaning up
       Shared folder: Managed through the parent drive
-      Reason: This shared folder was removed, but its local copy can't be removed.
-      Protected current path: /Users/alice/OneDrive/Shared/Docs
-      Action: Move or delete what is in the way at that path; the next sync finishes the cleanup.
+      Reason: This shared folder was removed. Its folder here could not be removed; move or delete what is in the way.
       Auto retry: yes
 
 Account: Bob Example <bob@example.com>

@@ -78,12 +78,19 @@ func (m *EngineMockClient) SocketIOEndpoint(context.Context, driveid.ID) (*graph
 	return &graph.SocketIOEndpoint{}, nil
 }
 
+// DeltaFolderAll without a token tells of all that is in the folder, as
+// ListChildrenRecursive has it unless FolderDeltaFn says otherwise.
 func (m *EngineMockClient) DeltaFolderAll(ctx context.Context, driveID driveid.ID, folderID, token string) ([]graph.Item, string, error) {
 	if m.FolderDeltaFn != nil {
 		return m.FolderDeltaFn(ctx, driveID, folderID, token)
 	}
+	var items []graph.Item
+	var err error
+	if token == "" {
+		items, err = m.ListChildrenRecursive(ctx, driveID, folderID)
+	}
 
-	return nil, "folder-delta-token-1", nil
+	return items, "folder-delta-token-1", err
 }
 
 func (m *EngineMockClient) ListChildrenRecursive(ctx context.Context, driveID driveid.ID, folderID string) ([]graph.Item, error) {
@@ -837,14 +844,14 @@ const EngineTestDriveID = "0000000000000001"
 // TestDriveID is the canonical drive ID used by engine tests.
 const TestDriveID = synctest.TestDriveID
 
-// EmptySyncedState returns a synced row with no entries.
-func EmptySyncedState() *syncdomain.SyncedSnapshot {
-	return syncdomain.NewSyncedSnapshot(nil)
+// EmptySyncedState returns a synced state with no entries.
+func EmptySyncedState() *SyncedSnapshot {
+	return NewSyncedSnapshot(nil)
 }
 
 // SyncedStateWith returns a synced state holding the given entries.
-func SyncedStateWith(entries ...*syncdomain.SyncedEntry) *syncdomain.SyncedSnapshot {
-	return syncdomain.NewSyncedSnapshot(entries)
+func SyncedStateWith(entries ...*syncdomain.SyncedEntry) *SyncedSnapshot {
+	return NewSyncedSnapshot(entries)
 }
 
 // TestLogger returns a *slog.Logger wired to t.Log for clean test output.
