@@ -226,7 +226,9 @@ write or delete. It waits for one other item and side:
    or written there (R-2.17.11);
 5. a folder's delete for everything in it;
 6. the delete on OneDrive of what both sides have, a folder that gave way, for
-   the one here.
+   the one here. What the first of the two leaves says where the other side has the
+   folder, so that a rename which the decision knew does not bring it back
+   (`TestModel_Seed41130368_ARenamedFolderThatGaveWayStaysDeleted`).
 
 A name on this computer is used by one running step at a time (`Step.nameHere`):
 a delete on OneDrive looks whether its item is back here, so nothing else may

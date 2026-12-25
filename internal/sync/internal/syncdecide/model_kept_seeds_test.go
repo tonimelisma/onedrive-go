@@ -215,6 +215,17 @@ func TestModel_Seed41069467_AnOldListingAfterALostAnswerIsNoEvidence(t *testing.
 	playSeed(t, "clock set back", 41069467)
 }
 
+// Validates: R-2.17.13
+//
+// The user renamed a folder that then gave way. When it is deleted on one side, its
+// name on the other is no change that delete had not seen, and what the user deleted
+// in it stays deleted.
+func TestModel_Seed41130368_ARenamedFolderThatGaveWayStaysDeleted(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "both sides", 41130368)
+}
+
 // Validates: R-2.2.4
 //
 // The user swapped two files of equal content just before one was to be written. The
