@@ -166,13 +166,13 @@ artifacts, not a multisync cache.
 
 `retry_work` rows are exact retry obligations. The schema refuses the
 malformed ones (`schema.go`): a row carries a non-empty path and
-a positive attempt count; a delayed row has `next_retry_at` and a blocked row
-has none; a blocked row has a scope; and a row blocked under a scope kept in
-`block_scopes` (`ScopeKey.PersistsInBlockScopes`) names it in
-`blocked_scope_key`, a foreign key to `block_scopes(scope_key)` that is set
-on exactly those rows and equals their `scope_key`. A row blocked under a read
-boundary leaves the key NULL: observation owns that boundary, and it has no
-`block_scopes` row to reference. The key has no cascade, so a scope row
+a positive attempt count, and either `next_retry_at` or `scope_key`, never both
+and never neither: work waits for a time of its own or for a block scope to
+end. `scope_key` is the one column that says a row is blocked
+(`RetryWorkRow.Blocked`), and a foreign key to `block_scopes(scope_key)`, so
+no row waits for a scope that nothing will trial or release. A read boundary
+is observation's and has no scope row, so work is never blocked under one. The
+key has no cascade, so a scope row
 cannot be deleted while blocked work references it: `DiscardScope` deletes
 the blocked rows first, a release clears the key of each row it makes ready,
 and `UpsertBlockScope` updates a scope row in place rather than replacing it.
@@ -188,16 +188,14 @@ This is the store's only foreign key. The other references between tables
 not keys, each for a reason the sync model depends on
 ([ADR 0021](../adr/0021-foreign-keys-only-where-asserted.md)).
 
-A blocked row exists only under an active scope: a failure whose scope
-detection has not crossed its window is written as a delayed row with the
-scope as evidence. The failure that activates a scope is recorded blocked
+A failure whose scope
+detection has not crossed its window is written as a delayed row. The failure
+that activates a scope is recorded blocked
 under it in the transaction that writes the scope row
 (`RecordBlockedRetryWork` with the activation), so neither is ever stored
 without the other
-(`TestRecordBlockedRetryWork_AFailedBlockedRowLeavesNoScopeRow`). At startup
-`ReleaseOrphanBlockedRetryWork` makes the blocked rows that reference no
-scope row, those under read boundaries, due again
-(`TestRecordBlockedRetryWork_UnderAReadBoundaryCarriesNoKey`). The status
+(`TestRecordBlockedRetryWork_AFailedBlockedRowLeavesNoScopeRow`,
+`TestRecordBlockedRetryWork_RefusesAReadBoundary`). The status
 snapshot read in the same pass carries `NeverSynced`, a store with no delta
 cursor and an empty synced state, which status shows as not synced yet
 (`TestReadDriveStatusSnapshot_AFreshStoreIsNeverSynced`,
@@ -432,8 +430,8 @@ direct permission handlers all act on that same durable lane; the store owns
 the rows, while the engine owns the policy around them. Delayed exact retries
 and blocked scope retries now use separate store helpers, but they still land
 in the same `retry_work` table shape. Blocked rows are canonicalized
-engine-side: all runtime paths persist `blocked=true`, the exact `scope_key`,
-and the next due retry/trial time. Condition family, HTTP status, and error
+engine-side: all runtime paths persist the exact `scope_key` and no retry
+time. Condition family, HTTP status, and error
 text remain runtime/log concerns instead of durable retry-row columns.
 Reading the look and preparing a dry run's scratch store
 for that policy live in `engine_current_plan.go`, while startup/runtime

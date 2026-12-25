@@ -25,7 +25,6 @@ func TestStartRuntimeStage_ReleasesDueHeldTrialImmediately(t *testing.T) {
 		Path:         "held.txt",
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     scopeKey,
-		Blocked:      true,
 		AttemptCount: 1,
 	}}
 	runtime.BlockScopes = []*syncdomain.BlockScope{{

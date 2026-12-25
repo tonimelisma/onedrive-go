@@ -40,8 +40,7 @@ type ObservationIssueRow struct {
 // retry rows. Blocked scope rows use the exact RetryWork plus ScopeKey
 // directly; they are not modeled as the same failure shape.
 type RetryWorkFailure struct {
-	Work     RetryWork
-	ScopeKey ScopeKey
+	Work RetryWork
 	// ConditionType is set when a condition only the user can clear refused
 	// the work; the row then shows under that condition in status.
 	ConditionType IssueType
@@ -104,20 +103,26 @@ type LocalStateRow struct {
 
 // RetryWorkRow represents a row from the retry_work table.
 type RetryWorkRow struct {
-	Item         int64
-	Path         string
-	OldPath      string
-	ActionType   ActionType
+	Item       int64
+	Path       string
+	OldPath    string
+	ActionType ActionType
+	// ScopeKey is the block scope the work waits for, zero for work that
+	// waits for its own retry time.
 	ScopeKey     ScopeKey
-	Blocked      bool
 	AttemptCount int
-	// NextRetryAt is when a delayed row is next due, as StoredTimeNano
+	// NextRetryAt is when work under no scope is next due, as StoredTimeNano
 	// encodes it; zero, and only zero, means no time (a blocked row).
 	NextRetryAt int64
 	// ConditionType names the condition only the user can clear that refused
 	// this work (an invalid name on OneDrive, a path too long, a local write
 	// denied); empty for a transient failure. Status lists the row under it.
 	ConditionType IssueType
+}
+
+// Blocked reports whether the work waits for a block scope to end.
+func (r *RetryWorkRow) Blocked() bool {
+	return !r.ScopeKey.IsZero()
 }
 
 // FileIdentity is the row's filesystem identity, compared only through

@@ -108,7 +108,7 @@ func TestEngineFlow_RecordBlockedRetryWork_KeepsTheActionInFlight(t *testing.T) 
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "dir", retryRows[0].Path)
 	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].Blocked())
 	assert.Equal(t, 1, rt.sched.InFlight(), "a blocked action stays in flight until it is released")
 }
 
@@ -153,7 +153,6 @@ func TestEngineFlow_PersistBlockedRetryWork_CanonicalizesRowsAcrossRuntimePaths(
 		OldPath:    "Shared/Docs/old.txt",
 		ActionType: syncdomain.ActionUpload,
 		ScopeKey:   scopeKey,
-		Blocked:    true,
 	})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -167,7 +166,7 @@ func TestEngineFlow_PersistBlockedRetryWork_CanonicalizesRowsAcrossRuntimePaths(
 			require.Len(t, retryRows, 1)
 			got := normalize(retryRows[0])
 			assert.Equal(t, scopeKey, got.ScopeKey)
-			assert.True(t, got.Blocked)
+			assert.True(t, got.Blocked())
 			assert.Equal(t, int64(0), got.NextRetryAt)
 			assert.Equal(t, want, got)
 		})
@@ -261,7 +260,7 @@ func TestEngineFlow_ApplyTrialReclassification_RehomesDiskScopeRetryWork(t *test
 	require.NoError(t, err)
 	require.True(t, persisted, "the evidence reclassified the trial")
 	require.NotNil(t, row, "the reclassification returns the row the store wrote")
-	assert.True(t, row.Blocked)
+	assert.True(t, row.Blocked())
 	assert.Equal(t, syncdomain.SKDiskLocal(), row.ScopeKey)
 
 	assert.True(t, isTestBlockScopeed(eng, syncdomain.SKDiskLocal()))
@@ -269,7 +268,7 @@ func TestEngineFlow_ApplyTrialReclassification_RehomesDiskScopeRetryWork(t *test
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "disk.txt", retryRows[0].Path)
 	assert.Equal(t, syncdomain.SKDiskLocal(), retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].Blocked())
 }
 
 // Validates: R-2.10.5, R-2.10.33, R-2.14.1
@@ -289,7 +288,6 @@ func TestEngineFlow_ApplyTrialReclassification_LocalFilePermissionReusesPermissi
 		Path:         "accessible/file.txt",
 		ActionType:   syncdomain.ActionDownload,
 		ScopeKey:     scopeKey,
-		Blocked:      true,
 		AttemptCount: 1,
 	}))
 
@@ -304,13 +302,13 @@ func TestEngineFlow_ApplyTrialReclassification_LocalFilePermissionReusesPermissi
 	require.NoError(t, err)
 	require.True(t, persisted, "the evidence reclassified the trial")
 	require.NotNil(t, row, "the reclassification returns the row the store wrote")
-	assert.False(t, row.Blocked)
+	assert.False(t, row.Blocked())
 
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "accessible/file.txt", retryRows[0].Path)
 	assert.True(t, retryRows[0].ScopeKey.IsZero())
-	assert.False(t, retryRows[0].Blocked)
+	assert.False(t, retryRows[0].Blocked())
 	assert.NotZero(t, retryRows[0].NextRetryAt)
 
 	observationIssues, err := eng.store.ListObservationIssues(t.Context())
@@ -382,8 +380,6 @@ func TestEngineFlow_NormalizePersistedScopes_RemovesStaleScopeAndPreservesReadyR
 		Item:         syncfixture.ItemAt("retry-now.txt"),
 		Path:         "retry-now.txt",
 		ActionType:   syncdomain.ActionDownload,
-		ScopeKey:     scopeKey,
-		Blocked:      false,
 		AttemptCount: 1,
 		NextRetryAt:  now.UnixNano(),
 	}))
@@ -395,8 +391,7 @@ func TestEngineFlow_NormalizePersistedScopes_RemovesStaleScopeAndPreservesReadyR
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "retry-now.txt", retryRows[0].Path)
-	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
-	assert.False(t, retryRows[0].Blocked)
+	assert.False(t, retryRows[0].Blocked())
 }
 
 // Validates: R-2.10.5
@@ -452,7 +447,7 @@ func TestEngineFlow_AdmitReady_BlocksNormalActionUnderActiveScope(t *testing.T) 
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "blocked.txt", retryRows[0].Path)
 	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].Blocked())
 }
 
 // Validates: R-2.10.5
@@ -496,7 +491,7 @@ func TestEngineFlow_AdmitReady_RehomedWorkDoesNotStrandItsOldScope(t *testing.T)
 	assert.False(t, rt.sched.HasScope(syncdomain.SKService()), "the emptied service scope is discarded")
 	for _, row := range listRetryWorkForTest(t, eng.store, t.Context()) {
 		assert.Equal(t, testThrottleScope(), row.ScopeKey, "%s", row.Path)
-		assert.True(t, row.Blocked, "%s", row.Path)
+		assert.True(t, row.Blocked(), "%s", row.Path)
 	}
 }
 
@@ -562,7 +557,7 @@ func TestEngineFlow_AdmitReady_TrialCandidateStillMatchingScopeDispatchesWithout
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "trial.txt", retryRows[0].Path)
 	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].Blocked())
 }
 
 // Validates: R-6.8
@@ -665,7 +660,6 @@ func TestEngineFlow_HoldFromPersistedRetryState_UsesTheReturnedRowNotTheCache(t 
 		Path:         blockedWork.Path,
 		ActionType:   blockedWork.ActionType,
 		ScopeKey:     scopeKey,
-		Blocked:      true,
 		AttemptCount: 1,
 	})
 	flow.holdActionFromPersistedRetryState(timedAction, &syncdomain.RetryWorkRow{
@@ -695,7 +689,7 @@ func TestEngineFlow_ScopeHasBlockedRetryWork_AnswersForOneScope(t *testing.T) {
 	_, err := eng.store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("held.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), nil)
 	require.NoError(t, err)
 	_, err = eng.store.RecordRetryWorkFailure(ctx,
-		&syncdomain.RetryWorkFailure{Work: syncfixture.TestRetryWork("timed.txt", "", syncdomain.ActionUpload), ScopeKey: syncdomain.SKQuotaOwn()},
+		&syncdomain.RetryWorkFailure{Work: syncfixture.TestRetryWork("timed.txt", "", syncdomain.ActionUpload)},
 		func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
 
@@ -705,7 +699,7 @@ func TestEngineFlow_ScopeHasBlockedRetryWork_AnswersForOneScope(t *testing.T) {
 
 	blocked, err = flow.scopeHasBlockedRetryWork(ctx, syncdomain.SKQuotaOwn())
 	require.NoError(t, err)
-	assert.False(t, blocked, "a delayed row carrying the scope as evidence is not blocked under it")
+	assert.False(t, blocked, "a delayed row is blocked under no scope")
 
 	blocked, err = flow.scopeHasBlockedRetryWork(ctx, testThrottleScope())
 	require.NoError(t, err)

@@ -39,7 +39,7 @@ func refuseUploadsWithQuota(client *syncfixture.EngineMockClient, refused *atomi
 // activates. The row must not be recorded blocked under quota:own, a
 // scope that does not exist: nothing would ever trial or release it (on the
 // test account two such rows sat blocked across a restart, 2026-11-03). It is
-// timed retry work that keeps the scope as evidence.
+// timed retry work.
 func TestRunOnce_AQuotaRefusalBelowTheWindowIsTimedRetryWorkNotABlock(t *testing.T) {
 	t.Parallel()
 
@@ -58,8 +58,7 @@ func TestRunOnce_AQuotaRefusalBelowTheWindowIsTimedRetryWorkNotABlock(t *testing
 	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.False(t, rows[0].Blocked, "below the window there is no scope to block under")
-	assert.Equal(t, syncdomain.SKQuotaOwn().String(), rows[0].ScopeKey.String(), "the scope stays as evidence")
+	assert.False(t, rows[0].Blocked(), "below the window there is no scope to block under")
 	assert.Positive(t, rows[0].NextRetryAt, "timed retry work has a due time")
 
 	scopes, err := eng.store.ListBlockScopes(t.Context())
@@ -97,40 +96,10 @@ func TestRunOnce_ThreeQuotaRefusalsActivateTheScopeAndBlockTheRows(t *testing.T)
 	require.NoError(t, err)
 	blocked := 0
 	for _, row := range rows {
-		if row.Blocked {
+		if row.Blocked() {
 			blocked++
 			assert.Equal(t, syncdomain.SKQuotaOwn().String(), row.ScopeKey.String())
 		}
 	}
 	assert.Positive(t, blocked, "an active scope has blocked work to trial: %+v", rows)
-}
-
-// Validates: R-2.10.33
-//
-// A blocked row with no scope row to reference gets the work back at
-// startup: the row is made due and the pass does it. Since store generation
-// 29 the database refuses such a row under a scope kept in block_scopes (an
-// earlier build left them for the case above, before the fix), so the rows
-// left are those blocked under a read boundary, which observation owns.
-func TestRunOnce_ABlockedRowWhoseScopeIsGoneIsReleasedAtStartup(t *testing.T) {
-	t.Parallel()
-
-	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
-	eng, syncRoot := newTestEngine(t, remote.client(t))
-	syncfixture.WriteLocalFile(t, syncRoot, "stuck.txt", "content")
-	_, err := eng.store.RecordBlockedRetryWork(t.Context(),
-		syncdomain.RetryWork{Item: syncfixture.ItemAt("stuck.txt"), Path: "stuck.txt", ActionType: syncdomain.ActionUpload}, syncdomain.SKQuotaOwn(), nil)
-	require.Error(t, err, "the database refuses a blocked row whose scope row is missing")
-	_, err = eng.store.RecordBlockedRetryWork(t.Context(),
-		syncdomain.RetryWork{Item: syncfixture.ItemAt("stuck.txt"), Path: "stuck.txt", ActionType: syncdomain.ActionUpload}, syncdomain.SKPermLocalRead("gone"), nil)
-	require.NoError(t, err)
-
-	report, err := eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
-	require.NoError(t, err)
-	assert.Equal(t, 1, report.Succeeded, "the released upload ran: %+v", report)
-	assert.Contains(t, remote.tree(), "stuck.txt")
-
-	rows, err := eng.store.ListRetryWork(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, rows, "the orphan row was released and then cleared by the success")
 }

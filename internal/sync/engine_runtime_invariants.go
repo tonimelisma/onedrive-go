@@ -237,7 +237,7 @@ func summarizePersistedScopeLinks(retryWork []syncdomain.RetryWorkRow) persisted
 	}
 
 	for i := range retryWork {
-		if retryWork[i].ScopeKey.IsZero() || !retryWork[i].Blocked {
+		if !retryWork[i].Blocked() {
 			continue
 		}
 		links.retryCountByScope[retryWork[i].ScopeKey]++
@@ -272,7 +272,7 @@ func (flow *engineFlow) assertScopeGone(ctx context.Context, key syncdomain.Scop
 		return fmt.Errorf("listing retry_work rows: %w", err)
 	}
 	for i := range retryWork {
-		if retryWork[i].ScopeKey == key && retryWork[i].Blocked {
+		if retryWork[i].ScopeKey == key {
 			return fmt.Errorf("%s scope %s still has blocked retry_work %s", how, key.String(), retryWork[i].Path)
 		}
 	}

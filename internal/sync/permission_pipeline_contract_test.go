@@ -96,7 +96,7 @@ func TestPermissionApply_ActivateTimedRemoteWriteScope_PersistsRetryWorkAndScope
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "Shared/Docs/file.txt", retryRows[0].Path)
 	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].Blocked())
 
 	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
@@ -137,7 +137,7 @@ func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
-	assert.False(t, rows[0].Blocked, "no block scope covers the folder, so nothing would ever try it again")
+	assert.False(t, rows[0].Blocked(), "no block scope covers the folder, so nothing would ever try it again")
 	assert.Equal(t, syncdomain.IssueLocalReadDenied, rows[0].ConditionType, "status says why it waits")
 	assert.NotZero(t, rows[0].NextRetryAt)
 	blockScopes, err := eng.store.ListBlockScopes(t.Context())

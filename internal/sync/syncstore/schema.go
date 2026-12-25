@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 37
+	currentSyncStoreGeneration = 38
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -98,21 +98,16 @@ CREATE TABLE retry_work (
     action_type       TEXT    NOT NULL,
     path              TEXT    NOT NULL CHECK(path <> ''),
     old_path          TEXT    NOT NULL DEFAULT '',
-    scope_key         TEXT    NOT NULL DEFAULT '',
-    blocked           INTEGER NOT NULL DEFAULT 0 CHECK(blocked IN (0, 1)),
+    -- the block scope the work waits for, NULL for work with a retry time
+    scope_key         TEXT    REFERENCES block_scopes(scope_key),
     attempt_count     INTEGER NOT NULL CHECK(attempt_count > 0),
     next_retry_at     INTEGER NOT NULL DEFAULT 0,
     condition_type    TEXT    NOT NULL DEFAULT '',
-    blocked_scope_key TEXT    REFERENCES block_scopes(scope_key),
-    CHECK(blocked = 0 OR scope_key <> ''),
-    CHECK((blocked = 1) = (next_retry_at = 0)),
-    PRIMARY KEY (item, action_type),
-    CHECK(blocked_scope_key IS NULL OR (blocked = 1 AND blocked_scope_key = scope_key))
+    CHECK((scope_key IS NULL) = (next_retry_at <> 0)),
+    PRIMARY KEY (item, action_type)
 );
 CREATE INDEX idx_retry_work_scope_key ON retry_work(scope_key);
-CREATE INDEX idx_retry_work_blocked_scope_key ON retry_work(blocked_scope_key);
-CREATE INDEX idx_retry_work_blocked ON retry_work(blocked);
-CREATE INDEX idx_retry_work_retrying ON retry_work(attempt_count) WHERE blocked = 0 AND attempt_count >= 3;
+CREATE INDEX idx_retry_work_retrying ON retry_work(attempt_count) WHERE scope_key IS NULL AND attempt_count >= 3;
 
 CREATE TABLE observation_issues (
     path           TEXT    NOT NULL PRIMARY KEY,

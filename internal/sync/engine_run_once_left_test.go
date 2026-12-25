@@ -139,7 +139,7 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 	}))
 	for _, row := range []*syncdomain.RetryWorkRow{
 		{Item: syncfixture.ItemAt("gone/retrying.txt"), Path: "gone/retrying.txt", ActionType: syncdomain.ActionUpload, AttemptCount: syncfixture.UnresolvedTestRetryingAttempts, NextRetryAt: future},
-		{Item: syncfixture.ItemAt("gone/blocked.txt"), Path: "gone/blocked.txt", ActionType: syncdomain.ActionUpload, ScopeKey: scope, Blocked: true, AttemptCount: 1},
+		{Item: syncfixture.ItemAt("gone/blocked.txt"), Path: "gone/blocked.txt", ActionType: syncdomain.ActionUpload, ScopeKey: scope, AttemptCount: 1},
 		{Item: syncfixture.ItemAt("gone/deep"), Path: "gone/deep", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1, NextRetryAt: future},
 	} {
 		require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, row))

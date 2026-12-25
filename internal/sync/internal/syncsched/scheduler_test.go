@@ -96,12 +96,12 @@ func TestScheduler_Admit(t *testing.T) {
 	}{
 		{name: "nothing holds it", kind: AdmitNow},
 		{
-			name: "a blocked row holds it under its scope", row: &syncdomain.RetryWorkRow{Blocked: true, ScopeKey: quota},
+			name: "a blocked row holds it under its scope", row: &syncdomain.RetryWorkRow{ScopeKey: quota},
 			kind: HoldForScope, scope: quota,
 		},
 		{
 			name: "a trial of the row's scope passes it", trial: quota,
-			row: &syncdomain.RetryWorkRow{Blocked: true, ScopeKey: quota}, kind: AdmitNow,
+			row: &syncdomain.RetryWorkRow{ScopeKey: quota}, kind: AdmitNow,
 		},
 		{
 			name: "a future retry time holds it", row: &syncdomain.RetryWorkRow{NextRetryAt: syncdomain.StoredTimeNano(now.Add(time.Minute))},
@@ -121,7 +121,7 @@ func TestScheduler_Admit(t *testing.T) {
 		},
 		{
 			name: "a trial of a scope that no longer blocks it clears its row", trial: syncdomain.SKPermRemoteWrite("elsewhere"),
-			row:  &syncdomain.RetryWorkRow{Blocked: true, ScopeKey: syncdomain.SKPermRemoteWrite("elsewhere")},
+			row:  &syncdomain.RetryWorkRow{ScopeKey: syncdomain.SKPermRemoteWrite("elsewhere")},
 			kind: AdmitNow, clearKey: syncdomain.SKPermRemoteWrite("elsewhere"),
 		},
 		{

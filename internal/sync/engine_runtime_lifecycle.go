@@ -12,7 +12,7 @@ import (
 )
 
 // normalizePersistedScopes removes stale persisted scopes before any admission
-// begins. block_scopes now owns only timed shared blockers for blocked work,
+// begins. block_scopes owns only timed shared blockers for blocked work,
 // so a persisted scope with no blocked retry_work is dead state and must be
 // discarded immediately on startup.
 func (flow *engineFlow) normalizePersistedScopes(
@@ -28,19 +28,6 @@ func (flow *engineFlow) normalizePersistedScopes(
 			ScopeKey: key,
 			Note:     "discarded scope without blocked retry work",
 		})
-	}
-
-	// The converse of the discard above: a blocked row whose scope is not
-	// persisted has nothing that will ever trial or release it (R-2.10.33).
-	// It gets the work back as due retry work.
-	released, err := flow.retryWork.releaseOrphans(ctx, flow.deps.store, flow.deps.now())
-	if err != nil {
-		return fmt.Errorf("sync: releasing blocked retry_work without a scope: %w", err)
-	}
-	if released > 0 {
-		flow.deps.logger.Info("Work was held back for a reason that is no longer recorded; trying it again now",
-			slog.Int("items", released),
-		)
 	}
 
 	flow.mustAssertInvariants(ctx, "normalize persisted scopes")
@@ -446,7 +433,7 @@ func (flow *engineFlow) holdActionFromPersistedRetryState(
 	if current == nil {
 		return
 	}
-	if row.Blocked {
+	if row.Blocked() {
 		flow.sched.Hold(current, syncsched.HeldScope, row.ScopeKey, time.Time{})
 		return
 	}

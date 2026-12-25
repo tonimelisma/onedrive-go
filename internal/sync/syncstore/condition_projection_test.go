@@ -24,10 +24,10 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 			},
 		},
 		BlockedRetryWork: []syncdomain.RetryWorkRow{
-			{Item: syncfixture.ItemAt("Shared/Docs/b.txt"), Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Item: syncfixture.ItemAt("Shared/Docs/c.txt"), Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
+			{Item: syncfixture.ItemAt("Shared/Docs/b.txt"), Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: syncfixture.ItemAt("Shared/Docs/c.txt"), Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		},
 	})
 
@@ -70,7 +70,7 @@ func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHo
 			{Path: "Docs/.interrupted-removal", IssueType: syncdomain.IssueLocalInterruptedRemoval},
 		},
 		BlockScopes:      []*syncdomain.BlockScope{{Key: syncdomain.SKPermRemoteWrite("Shared/Docs")}},
-		BlockedRetryWork: []syncdomain.RetryWorkRow{{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true}},
+		BlockedRetryWork: []syncdomain.RetryWorkRow{{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")}},
 		HeldDeletes:      []HeldDeleteRow{{Path: "gone-1.txt", Side: string(syncdomain.DeleteSafetySideRemote)}},
 	}}
 

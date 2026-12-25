@@ -328,9 +328,9 @@ func TestRunOnce_TimeoutsAgainstOneSilentServiceOpenOneOutageScope(t *testing.T)
 	require.Len(t, rows, syncsched.ServiceWindowThreshold)
 	blocked := 0
 	for i := range rows {
-		assert.Equal(t, syncdomain.SKService(), rows[i].ScopeKey, "each timeout is the outage's evidence: %s", rows[i].Path)
-		if rows[i].Blocked {
+		if rows[i].Blocked() {
 			blocked++
+			assert.Equal(t, syncdomain.SKService(), rows[i].ScopeKey, rows[i].Path)
 		}
 	}
 	assert.Equal(t, 1, blocked, "the timeout that crossed the window is the scope's blocked work")
@@ -355,7 +355,7 @@ func TestRunOnce_OneTimedOutRequestOpensNoOutageScope(t *testing.T) {
 	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.False(t, rows[0].Blocked, "there is no scope to block under")
+	assert.False(t, rows[0].Blocked(), "there is no scope to block under")
 	assert.Positive(t, rows[0].NextRetryAt, "timed retry work has a due time")
 }
 
@@ -405,7 +405,6 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 		Path:         "dir",
 		ActionType:   syncdomain.ActionFolderCreate,
 		ScopeKey:     syncdomain.SKService(),
-		Blocked:      true,
 		AttemptCount: 1,
 	}))
 	current := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionFolderCreate, Item: syncfixture.ItemAt("dir"), Path: "dir", DriveID: eng.driveID}, 1)
@@ -432,7 +431,7 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
 	assert.Equal(t, syncdomain.SKService(), rows[0].ScopeKey)
-	assert.True(t, rows[0].Blocked, "the trial's work waits for the next trial")
+	assert.True(t, rows[0].Blocked(), "the trial's work waits for the next trial")
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
 }
 

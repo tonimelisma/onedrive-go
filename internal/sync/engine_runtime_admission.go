@@ -106,14 +106,14 @@ func (flow *engineFlow) persistHeldScopeDecision(
 	}
 
 	row, ok := flow.retryWork.row(decision.RetryWork.Key())
-	if ok && row.Blocked && row.ScopeKey == decision.ScopeKey {
+	if ok && row.ScopeKey == decision.ScopeKey {
 		return nil
 	}
 
 	if err := flow.persistBlockedRetryWork(ctx, decision.RetryWork, decision.ScopeKey); err != nil {
 		return err
 	}
-	if !ok || !row.Blocked || row.ScopeKey.IsZero() || row.ScopeKey == decision.ScopeKey {
+	if !ok || !row.Blocked() || row.ScopeKey == decision.ScopeKey {
 		return nil
 	}
 

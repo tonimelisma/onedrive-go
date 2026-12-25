@@ -287,7 +287,6 @@ func TestPhase0_RunWatch_DueTrialDrainsDuringBootstrapBeforeObserversStart(t *te
 		Path:         "trial-held.txt",
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     scopeKey,
-		Blocked:      true,
 		AttemptCount: 1,
 	}))
 

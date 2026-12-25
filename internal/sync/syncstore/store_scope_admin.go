@@ -72,9 +72,8 @@ func (s *SyncStore) ReleaseScopeWork(
 //
 // This is used when the blocked subtree itself disappears, for example when a
 // mount root disappears. Discarding differs from release: retry work blocked
-// under the scope is deleted instead of made retryable. A row that names the
-// scope without being blocked under it (released work, or work that recorded
-// the scope as evidence) keeps its attempt count and its next retry time.
+// under the scope is deleted instead of made retryable. Work that waits for its
+// own retry time is under no scope and is left alone.
 func (s *SyncStore) DiscardScope(ctx context.Context, scopeKey syncdomain.ScopeKey) (deleted []syncdomain.RetryWork, err error) {
 	if scopeKey.IsZero() {
 		return nil, errors.New("syncstore: discard scope: missing scope key")

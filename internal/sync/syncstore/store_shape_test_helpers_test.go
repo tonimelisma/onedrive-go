@@ -33,7 +33,6 @@ func testBlockedRetryWorkRow(
 		OldPath:      oldPath,
 		ActionType:   actionType,
 		ScopeKey:     scopeKey,
-		Blocked:      true,
 		AttemptCount: attemptCount,
 	}
 }

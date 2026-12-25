@@ -67,14 +67,14 @@ func TestBuildSyncStateInfo_DefaultsSamplingAndSorting(t *testing.T) {
 				},
 			},
 			BlockedRetryWork: []syncdomain.RetryWorkRow{
-				{Item: 1, Path: "Shared/A/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-				{Item: 2, Path: "Shared/A/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-				{Item: 3, Path: "Shared/A/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-				{Item: 4, Path: "Shared/A/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-				{Item: 5, Path: "Shared/B/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
-				{Item: 6, Path: "Shared/B/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
-				{Item: 7, Path: "Shared/B/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
-				{Item: 8, Path: "Shared/B/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
+				{Item: 1, Path: "Shared/A/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
+				{Item: 2, Path: "Shared/A/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
+				{Item: 3, Path: "Shared/A/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
+				{Item: 4, Path: "Shared/A/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
+				{Item: 5, Path: "Shared/B/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B")},
+				{Item: 6, Path: "Shared/B/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B")},
+				{Item: 7, Path: "Shared/B/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B")},
+				{Item: 8, Path: "Shared/B/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B")},
 			},
 		},
 	}
@@ -145,9 +145,9 @@ func TestBuildStatusConditionJSON_UsesCliOwnedPresentationBoundary(t *testing.T)
 			},
 		},
 		BlockedRetryWork: []syncdomain.RetryWorkRow{
-			{Item: 9, Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Item: 10, Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Item: 11, Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
+			{Item: 9, Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: 10, Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: 11, Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		},
 	}}, statusStoreRootDrive, false, 2)
 
@@ -260,10 +260,10 @@ func TestProjectStoredConditionGroups_MergesScopeFamiliesAndDedupesPaths(t *test
 			},
 		},
 		BlockedRetryWork: []syncdomain.RetryWorkRow{
-			{Item: 10, Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Item: 9, Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Item: 9, Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Item: 11, Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
+			{Item: 10, Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: 9, Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: 9, Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: 11, Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		},
 	}}
 

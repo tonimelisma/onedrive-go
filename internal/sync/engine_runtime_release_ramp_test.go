@@ -62,7 +62,7 @@ func blockedRetryRowsForTest(t *testing.T, eng *testEngine, key syncdomain.Scope
 
 	blocked := 0
 	for _, row := range listRetryWorkForTest(t, eng.store, t.Context()) {
-		if row.Blocked && row.ScopeKey == key {
+		if row.Blocked() && row.ScopeKey == key {
 			blocked++
 		}
 	}

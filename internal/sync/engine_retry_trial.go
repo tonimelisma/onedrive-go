@@ -7,7 +7,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 const (
@@ -104,7 +103,8 @@ func (flow *engineFlow) resolveRetryWorkAndLogResolution(
 
 	flow.deps.logger.Debug("retry_work resolved",
 		slog.String("path", row.Path),
-		slog.String("condition_type", string(syncstore.RetryConditionTypeForRow(row))),
+		slog.String("condition_type", string(row.ConditionType)),
+		slog.String("scope_key", row.ScopeKey.String()),
 		slog.String("action_type", row.ActionType.String()),
 		slog.Int("attempt_count", row.AttemptCount),
 		slog.String("resolution_source", resolutionSource),

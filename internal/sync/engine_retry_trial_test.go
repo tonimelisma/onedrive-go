@@ -150,7 +150,7 @@ func TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHel
 
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
-	assert.True(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].Blocked())
 }
 
 // Validates: R-2.10.33, R-2.10.41

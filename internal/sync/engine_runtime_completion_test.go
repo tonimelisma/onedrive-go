@@ -129,8 +129,8 @@ func TestEngineFlow_ProcessNormalDecision_RetryableTransientScopeEvidenceStaysUn
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "retry.txt", retryRows[0].Path)
-	assert.Equal(t, syncdomain.SKService(), retryRows[0].ScopeKey)
-	assert.False(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].ScopeKey.IsZero(), "no scope is active that it could wait for")
+	assert.False(t, retryRows[0].Blocked())
 	assert.NotZero(t, retryRows[0].NextRetryAt)
 }
 
@@ -165,7 +165,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceRetryAfterBlocksTheTriggeringWo
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, syncdomain.SKService(), retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked, "the work that activated the scope waits for its trial")
+	assert.True(t, retryRows[0].Blocked(), "the work that activated the scope waits for its trial")
 	assert.Equal(t, 1, retryRows[0].AttemptCount, "one failure is one attempt")
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
 }
@@ -199,7 +199,7 @@ func TestEngineFlow_ProcessNormalDecision_BlockedRowFollowsTheActivatedScope(t *
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
 	assert.Equal(t, syncdomain.SKDiskLocal(), rows[0].ScopeKey)
-	assert.True(t, rows[0].Blocked)
+	assert.True(t, rows[0].Blocked())
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
 }
 
@@ -449,7 +449,7 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionPersistsDelaye
 			require.Len(t, retryRows, 1)
 			assert.Equal(t, "accessible/file.txt", retryRows[0].Path)
 			assert.True(t, retryRows[0].ScopeKey.IsZero(), "file-level permission retries no longer persist condition_type")
-			assert.False(t, retryRows[0].Blocked)
+			assert.False(t, retryRows[0].Blocked())
 			assert.Equal(t, 1, retryRows[0].AttemptCount)
 			assert.Greater(t, retryRows[0].NextRetryAt, now.UnixNano())
 		})
@@ -488,7 +488,7 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionArmsRetryTimer
 
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
-	assert.False(t, retryRows[0].Blocked)
+	assert.False(t, retryRows[0].Blocked())
 	assert.True(t, rt.hasRetryTimer(), "file-level permission retry_work should arm the watch retry timer")
 }
 
@@ -534,7 +534,7 @@ func TestEngineFlow_ProcessNormalDecision_RemoteBoundaryPermissionDoesNotArmRetr
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "Shared/file.txt", retryRows[0].Path)
 	assert.Equal(t, syncdomain.SKPermRemoteWrite(""), retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].Blocked())
 	assert.Zero(t, retryRows[0].NextRetryAt)
 
 	blockScopes, err := eng.store.ListBlockScopes(t.Context())
@@ -647,7 +647,6 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 		Path:         "file.txt",
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     scopeKey,
-		Blocked:      true,
 		AttemptCount: 1,
 	}
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), blockedRow))
@@ -687,7 +686,7 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "file.txt", retryRows[0].Path)
-	assert.False(t, retryRows[0].Blocked)
+	assert.False(t, retryRows[0].Blocked())
 	assert.True(t, retryRows[0].ScopeKey.IsZero())
 	assert.NotZero(t, retryRows[0].NextRetryAt)
 
@@ -745,7 +744,6 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 		Path:         "file.txt",
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     trialScopeKey,
-		Blocked:      true,
 		AttemptCount: 1,
 	}))
 
@@ -769,7 +767,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, throttleScopeKey, retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].Blocked())
 }
 
 // Validates: R-2.10.3, R-2.10.5
@@ -793,7 +791,6 @@ func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork
 		Path:         "file.txt",
 		ActionType:   syncdomain.ActionDownload,
 		ScopeKey:     trialScopeKey,
-		Blocked:      true,
 		AttemptCount: 1,
 	}))
 	current := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt("file.txt"), Path: "file.txt", DriveID: eng.driveID}, 1)
@@ -820,7 +817,7 @@ func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, syncdomain.SKService(), retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].Blocked())
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
 }
 
@@ -873,9 +870,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackKeepsOriginalScopeWithRemaining
 	require.Contains(t, rowsByPath, "file.txt")
 	require.Contains(t, rowsByPath, "other.txt")
 	assert.Equal(t, throttleScopeKey, rowsByPath["file.txt"].ScopeKey)
-	assert.True(t, rowsByPath["file.txt"].Blocked)
 	assert.Equal(t, trialScopeKey, rowsByPath["other.txt"].ScopeKey)
-	assert.True(t, rowsByPath["other.txt"].Blocked)
 
 	blockScopes := blockScopesByKeyForTest(t, eng)
 	require.Contains(t, blockScopes, trialScopeKey)
@@ -906,7 +901,6 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 		Path:         "trial-stale.txt",
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     trialScopeKey,
-		Blocked:      true,
 		AttemptCount: 1,
 	}
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &row))
@@ -951,7 +945,6 @@ func upsertBlockedRetryWorkForTest(t *testing.T, eng *testEngine, path string, s
 		Path:         path,
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     scopeKey,
-		Blocked:      true,
 		AttemptCount: 1,
 	}))
 }

@@ -88,7 +88,7 @@ func TestRetryWorkReadyAndTrialCandidateQueries(t *testing.T) {
 	require.Len(t, rows, 3)
 	readyCount := 0
 	for i := range rows {
-		if !rows[i].Blocked && rows[i].NextRetryAt > 0 && rows[i].NextRetryAt <= now.UnixNano() {
+		if !rows[i].Blocked() && rows[i].NextRetryAt > 0 && rows[i].NextRetryAt <= now.UnixNano() {
 			readyCount++
 			assert.Equal(t, "retry-now.txt", rows[i].Path)
 		}
@@ -140,20 +140,19 @@ func TestRetryWorkScopeReadyAndDeleteHelpers(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, released, 1, "only the row blocked under the scope is released and returned")
 	assert.Equal(t, "blocked-a.txt", released[0].Path)
-	assert.False(t, released[0].Blocked, "returned as it is after the release")
+	assert.False(t, released[0].Blocked(), "returned as it is after the release")
 	assert.Equal(t, now, released[0].NextRetryAt)
 
 	rows, err := store.ListRetryWork(ctx)
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 	for _, row := range rows {
-		assert.Equal(t, syncdomain.SKService(), row.ScopeKey)
 		if row.Path == "blocked-a.txt" {
-			assert.False(t, row.Blocked, "a named row under the scope becomes ready")
+			assert.False(t, row.Blocked(), "a named row under the scope becomes ready")
 			assert.Equal(t, now, row.NextRetryAt)
 			continue
 		}
-		assert.True(t, row.Blocked, "a row not named stays blocked")
+		assert.Equal(t, syncdomain.SKService(), row.ScopeKey, "a row not named stays blocked")
 		assert.Zero(t, row.NextRetryAt)
 	}
 
@@ -229,10 +228,9 @@ func TestRecordRetryWorkFailure_PopulatesRetryAndBlockedRows(t *testing.T) {
 		byPath[row.Path] = row
 	}
 
-	assert.False(t, byPath["retry.txt"].Blocked)
+	assert.True(t, byPath["retry.txt"].ScopeKey.IsZero(), "it waits for no scope")
 	assert.Equal(t, now.Add(time.Minute).UnixNano(), byPath["retry.txt"].NextRetryAt)
 
-	assert.True(t, byPath["blocked.txt"].Blocked)
 	assert.Equal(t, int64(0), byPath["blocked.txt"].NextRetryAt)
 	assert.Equal(t, syncdomain.SKService(), byPath["blocked.txt"].ScopeKey)
 }

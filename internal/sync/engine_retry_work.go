@@ -207,14 +207,3 @@ func (w *retryWork) matchesStore(rows []syncdomain.RetryWorkRow) error {
 
 	return nil
 }
-
-// releaseOrphans makes every blocked row without its scope ready at now
-// (R-2.10.33). It runs at start-up, before any plan installs the cache.
-func (w *retryWork) releaseOrphans(ctx context.Context, store *syncstore.SyncStore, now time.Time) (int, error) {
-	released, err := store.ReleaseOrphanBlockedRetryWork(ctx, now)
-	if err != nil {
-		return 0, fmt.Errorf("release orphan blocked retry_work: %w", err)
-	}
-
-	return released, nil
-}

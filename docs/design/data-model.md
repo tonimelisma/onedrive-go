@@ -159,8 +159,10 @@ latest runtime-owned actionable set:
 
 - what the work is: `item`, `action_type`
 - where it was at its last attempt or plan, for `status`: `path`, `old_path`
-- block linkage: `scope_key`, `blocked`
-- retry timing: `attempt_count`, `next_retry_at`
+- what it waits for, exactly one of: `scope_key`, the block scope that has to
+  end, or `next_retry_at`
+- `attempt_count`, which sets the next wait and says when `status` lists it
+- `condition_type`, the condition only the user can clear that refused it
 
 An item has one row for a kind of action, so a file whose folder is renamed
 keeps its attempts and its backoff. The store

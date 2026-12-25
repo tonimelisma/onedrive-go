@@ -256,7 +256,7 @@ engine.
 ### Scope retry via trial actions
 
 When the engine activates a block scope, blocked descendants remain in
-`retry_work` with `blocked=true` and a matching `scope_key`. Recovery happens
+`retry_work` with its `scope_key`. Recovery happens
 through trial actions:
 
 - only dependency-ready exact actions enter held blocked runtime state, so a
@@ -289,8 +289,8 @@ through trial actions:
   the release of the last blocked rows deletes the row in the same transaction
 
 Blocked retry rows use one engine-owned durable shape no matter which runtime
-path persisted them: `blocked=true`, the exact `scope_key`, and the retry/trial
-timing needed to re-admit the work. Condition family, HTTP status, and error
+path persisted them: the exact `scope_key` and no retry time, since the scope's
+trial decides when the work runs again. Condition family, HTTP status, and error
 text stay in runtime classification and logs rather than durable retry rows.
 
 `block_scopes` remains the only durable owner of shared trial timing.

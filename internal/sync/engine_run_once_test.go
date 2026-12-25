@@ -363,7 +363,6 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 		Path:         "blocked.txt",
 		ActionType:   syncdomain.ActionRemoteDelete,
 		ScopeKey:     syncdomain.SKService(),
-		Blocked:      true,
 		AttemptCount: 1,
 	}))
 

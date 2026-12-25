@@ -273,7 +273,7 @@ func TestSyncStore_ReleaseScopeWork_RemovesTheScopeWithItsLastBlockedRows(t *tes
 	assert.False(t, removed, "a blocked row remains, so the scope stays")
 	require.Len(t, released, 2, "the two named rows are returned as released")
 	for _, row := range released {
-		assert.False(t, row.Blocked)
+		assert.False(t, row.Blocked())
 		assert.Equal(t, now.UnixNano(), row.NextRetryAt)
 	}
 
@@ -286,11 +286,11 @@ func TestSyncStore_ReleaseScopeWork_RemovesTheScopeWithItsLastBlockedRows(t *tes
 	require.Len(t, retryRows, 3)
 	for _, row := range retryRows {
 		if row.Path == "Shared/Docs/c.txt" {
-			assert.True(t, row.Blocked)
+			assert.True(t, row.Blocked())
 			assert.Zero(t, row.NextRetryAt)
 			continue
 		}
-		assert.False(t, row.Blocked, "%s was named", row.Path)
+		assert.False(t, row.Blocked(), "%s was named", row.Path)
 		assert.Equal(t, now.UnixNano(), row.NextRetryAt)
 	}
 
@@ -309,7 +309,7 @@ func TestSyncStore_ReleaseScopeWork_RemovesTheScopeWithItsLastBlockedRows(t *tes
 	require.NoError(t, err)
 	require.Len(t, retryRows, 3)
 	for _, row := range retryRows {
-		assert.False(t, row.Blocked)
+		assert.False(t, row.Blocked())
 	}
 
 	rows, err := store.ListObservationIssues(ctx)
@@ -382,17 +382,15 @@ func TestSyncStore_DiscardScope_DeletesBlockedRetryWorkAndPreservesObservationIs
 	seedObservationIssueForTest(t, store, "keep.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
 	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("Shared/Docs/file.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
-	evidence, err := store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work:     syncfixture.TestRetryWork("Shared/Docs/evidence.txt", "", syncdomain.ActionUpload),
-		ScopeKey: scopeKey,
+	timed, err := store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
+		Work: syncfixture.TestRetryWork("Shared/Docs/timed.txt", "", syncdomain.ActionUpload),
 	}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
-	evidence, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work:     evidence.Work(),
-		ScopeKey: scopeKey,
+	timed, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
+		Work: timed.Work(),
 	}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
-	require.Equal(t, 2, evidence.AttemptCount)
+	require.Equal(t, 2, timed.AttemptCount)
 
 	deleted, err := store.DiscardScope(ctx, scopeKey)
 	require.NoError(t, err)
@@ -409,10 +407,10 @@ func TestSyncStore_DiscardScope_DeletesBlockedRetryWorkAndPreservesObservationIs
 
 	retryRows, err := store.ListRetryWork(ctx)
 	require.NoError(t, err)
-	require.Len(t, retryRows, 1, "the unblocked row that names the scope survives")
-	assert.Equal(t, "Shared/Docs/evidence.txt", retryRows[0].Path)
+	require.Len(t, retryRows, 1, "the row with a retry time of its own survives")
+	assert.Equal(t, "Shared/Docs/timed.txt", retryRows[0].Path)
 	assert.Equal(t, 2, retryRows[0].AttemptCount, "with its attempt count")
-	assert.Equal(t, evidence.NextRetryAt, retryRows[0].NextRetryAt, "and its next retry time")
+	assert.Equal(t, timed.NextRetryAt, retryRows[0].NextRetryAt, "and its next retry time")
 }
 
 func TestSyncStore_DiscardScope_RejectsZeroScopeKey(t *testing.T) {
@@ -439,9 +437,12 @@ func TestSyncStore_DiscardScope_IgnoresRowsOfOtherScopes(t *testing.T) {
 	require.NoError(t, store.UpsertBlockScope(ctx, syncfixture.TestBlockScope(scopeKey, time.Minute, time.Unix(160, 0))))
 	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("mine.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
+	_, err = store.db.ExecContext(ctx,
+		`INSERT INTO block_scopes (scope_key, trial_interval, next_trial_at) VALUES ('unknown:scope', 1, 1)`)
+	require.NoError(t, err)
 	_, err = store.db.ExecContext(ctx, `INSERT INTO retry_work
-		(item, path, old_path, action_type, scope_key, blocked, attempt_count, next_retry_at)
-		VALUES (1, 'other.txt', '', ?, 'unknown:scope', 1, 1, 0)`, syncdomain.ActionUpload.String())
+		(item, path, old_path, action_type, scope_key, attempt_count, next_retry_at)
+		VALUES (1, 'other.txt', '', ?, 'unknown:scope', 1, 0)`, syncdomain.ActionUpload.String())
 	require.NoError(t, err)
 
 	deleted, err := store.DiscardScope(ctx, scopeKey)

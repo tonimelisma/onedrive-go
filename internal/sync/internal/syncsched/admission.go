@@ -68,7 +68,7 @@ func admitPersisted(
 	}
 
 	switch {
-	case row.Blocked && !row.ScopeKey.IsZero() &&
+	case row.Blocked() &&
 		(!ta.IsTrial || ta.TrialScopeKey.IsZero() || row.ScopeKey != ta.TrialScopeKey):
 		decision.Kind = HoldForScope
 		decision.ScopeKey = row.ScopeKey

@@ -374,11 +374,9 @@ func (flow *engineFlow) persistFailureWithScopeEffects(
 		!flow.sched.HasScope(decision.ScopeKey):
 		// The failure names a scope, but detection has not crossed its
 		// window yet (a 507 needs three paths in ten seconds) and no scope
-		// is active: there is nothing to block under. Recorded blocked, the
-		// row would name a scope that does not exist, which nothing ever
-		// trials or releases (R-2.10.33; live on 2026-11-03). It is
-		// timed retry work carrying the scope as evidence; the activation a
-		// later failure brings blocks it then.
+		// is active: there is nothing to block under. It is timed retry
+		// work (R-2.10.33); a scope that a later failure activates holds it
+		// when it is admitted again.
 		persistAs = decisionAsScopeEvidence(decision)
 	}
 
@@ -582,8 +580,7 @@ func (flow *engineFlow) recordRetryWork(
 			activation.storeRow())
 	} else {
 		failure := &syncdomain.RetryWorkFailure{
-			Work:     syncdomain.RetryWorkForCompletion(r),
-			ScopeKey: scopeKey,
+			Work: syncdomain.RetryWorkForCompletion(r),
 		}
 		if actionable {
 			failure.ConditionType = decision.ConditionType

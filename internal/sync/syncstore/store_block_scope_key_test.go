@@ -40,7 +40,7 @@ func blockedScopeKeyForTest(t *testing.T, store *SyncStore, path string) sql.Nul
 
 	var key sql.NullString
 	require.NoError(t, store.db.QueryRowContext(t.Context(),
-		`SELECT blocked_scope_key FROM retry_work WHERE path = ?`, path,
+		`SELECT scope_key FROM retry_work WHERE path = ?`, path,
 	).Scan(&key))
 
 	return key
@@ -80,7 +80,7 @@ func TestRetryWorkSchema_BlockedRowsReferenceTheirScopeRow(t *testing.T) {
 		keys = append(keys, from+" -> "+parent+"."+to)
 	}
 	require.NoError(t, rows.Err())
-	assert.Equal(t, []string{"blocked_scope_key -> block_scopes.scope_key"}, keys)
+	assert.Equal(t, []string{"scope_key -> block_scopes.scope_key"}, keys)
 }
 
 // A scope kept in block_scopes and its blocked work are stored together or
@@ -103,7 +103,7 @@ func TestRecordBlockedRetryWork_RefusesABlockedRowWithoutItsScope(t *testing.T) 
 	row, err := store.RecordBlockedRetryWork(ctx,
 		syncfixture.TestRetryWork("blocked.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), scope)
 	require.NoError(t, err)
-	assert.True(t, row.Blocked)
+	assert.True(t, row.Blocked())
 	blocks, err := store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	require.Len(t, blocks, 1, "the scope row is written in the blocked row's transaction")
@@ -141,35 +141,20 @@ func TestRecordBlockedRetryWork_AFailedBlockedRowLeavesNoScopeRow(t *testing.T) 
 	assert.Empty(t, blocks, "the scope row rolled back with the blocked row")
 }
 
-// A read boundary has no block_scopes row (observation owns it), so work
-// blocked under it carries no key, and the start-up repair releases it.
+// A read boundary is observation's and has no scope row, so no trial could end
+// a block under it: work is never blocked under one.
 //
 // Validates: R-2.10.33
-func TestRecordBlockedRetryWork_UnderAReadBoundaryCarriesNoKey(t *testing.T) {
+func TestRecordBlockedRetryWork_RefusesAReadBoundary(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	ctx := t.Context()
-	readScope := syncdomain.SKPermLocalRead("/docs")
 
-	_, err := store.RecordBlockedRetryWork(ctx,
-		syncfixture.TestRetryWork("docs/a.txt", "", syncdomain.ActionUpload), readScope, nil)
-	require.NoError(t, err)
-	assert.False(t, blockedScopeKeyForTest(t, store, "docs/a.txt").Valid)
+	_, err := store.RecordBlockedRetryWork(t.Context(),
+		syncfixture.TestRetryWork("docs/a.txt", "", syncdomain.ActionUpload), syncdomain.SKPermLocalRead("/docs"), nil)
 
-	_, err = store.RecordBlockedRetryWork(ctx,
-		syncfixture.TestRetryWork("held.txt", "", syncdomain.ActionUpload), syncdomain.SKService(),
-		testServiceScopeForTest(store))
-	require.NoError(t, err)
-
-	released, err := store.ReleaseOrphanBlockedRetryWork(ctx, store.nowFunc())
-	require.NoError(t, err)
-	assert.Equal(t, 1, released, "only the row with no scope row to reference is released")
-	rows := listRetryWorkForTest(t, store)
-	require.Len(t, rows, 2)
-	for i := range rows {
-		assert.Equal(t, rows[i].Path == "held.txt", rows[i].Blocked, rows[i].Path)
-	}
+	require.Error(t, err)
+	assert.Empty(t, listRetryWorkForTest(t, store))
 }
 
 // Validates: R-2.10.33
@@ -221,19 +206,18 @@ func TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert(t *testing.T
 	service := syncdomain.SKService().String()
 
 	insert := `INSERT INTO retry_work
-		(item, path, action_type, scope_key, blocked, attempt_count, next_retry_at, blocked_scope_key)
-		VALUES (?, ?, 'upload', ?, ?, ?, ?, ?)`
+		(item, path, action_type, scope_key, attempt_count, next_retry_at)
+		VALUES (?, ?, 'upload', ?, ?, ?)`
 	tests := []struct {
 		name string
 		args []any
 	}{
-		{"empty path", []any{"", "", 0, 1, 5, nil}},
-		{"no attempt", []any{"a.txt", "", 0, 0, 5, nil}},
-		{"blocked with retry timing", []any{"a.txt", service, 1, 1, 5, service}},
-		{"ready without retry timing", []any{"a.txt", "", 0, 1, 0, nil}},
-		{"blocked without a scope", []any{"a.txt", "", 1, 1, 0, nil}},
-		{"a key on a ready row", []any{"a.txt", service, 0, 1, 5, service}},
-		{"a key that is not the row's scope", []any{"a.txt", syncdomain.SKQuotaOwn().String(), 1, 1, 0, service}},
+		{"empty path", []any{"", nil, 1, 5}},
+		{"no attempt", []any{"a.txt", nil, 0, 5}},
+		{"blocked with retry timing", []any{"a.txt", service, 1, 5}},
+		{"neither blocked nor due at any time", []any{"a.txt", nil, 1, 0}},
+		{"blocked under no scope's name", []any{"a.txt", "", 1, 0}},
+		{"blocked under a scope with no row", []any{"a.txt", syncdomain.SKQuotaOwn().String(), 1, 0}},
 	}
 	for i, tc := range tests {
 		_, err := store.db.ExecContext(ctx, insert, append([]any{i + 1}, tc.args...)...) // an item of its own: no case fails on another's row
@@ -241,13 +225,13 @@ func TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert(t *testing.T
 	}
 
 	for _, item := range []any{nil, 0, -1} {
-		_, err := store.db.ExecContext(ctx, insert, item, "ok.txt", service, 1, 1, 0, service)
+		_, err := store.db.ExecContext(ctx, insert, item, "ok.txt", service, 1, 0)
 		require.Error(t, err, "work of no item: %v", item)
 	}
 
-	_, err := store.db.ExecContext(ctx, insert, 100, "ok.txt", service, 1, 1, 0, service)
+	_, err := store.db.ExecContext(ctx, insert, 100, "ok.txt", service, 1, 0)
 	require.NoError(t, err, "the valid blocked row the cases vary")
-	_, err = store.db.ExecContext(ctx, insert, 100, "elsewhere.txt", service, 1, 1, 0, service)
+	_, err = store.db.ExecContext(ctx, insert, 100, "elsewhere.txt", service, 1, 0)
 	require.Error(t, err, "one row for one kind of work on an item, wherever it is")
 	_, err = store.db.ExecContext(ctx,
 		`INSERT INTO block_scopes (scope_key, trial_interval, next_trial_at) VALUES ('', 1, 1)`)
