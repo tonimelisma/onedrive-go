@@ -472,7 +472,14 @@ plan): the first create into a folder waits for its path and reads the item,
 its siblings skip both, and a create into a parent gone since then is answered
 404 by Graph, which `remoteCreateParentGone` reports as the same parent-gone
 fact, so the engine forgets the item and replans as it would after the live
-read. A folder's own post-create visibility probe primes the memo for its
+read. The graph client sends a create again on that answer (`FreshParentPolicy`,
+about 32 s in all) only when sync changed the folder within
+`syncstore.ListingLag`, as making it does (`StepWork.IntoIsNew`); into any other
+folder the first 404 is the answer (`graph.WithParentNotNew`). Once a step has
+heard that a folder is gone, the plan's other steps into it end superseded
+without asking (`stepWork.goneThere`,
+`TestRunOnce_CreatesIntoAFolderThatIsGoneEndAtOnce`,
+`TestRunOnce_CreatesIntoAFolderJustMadeWaitForIt`). A folder's own post-create visibility probe primes the memo for its
 children. A file upload does not probe its own path afterwards: the upload's
 response carries the item, and sync reads no file by path. Each of those three
 reads would cost a request per new file, together half of an upload's traffic

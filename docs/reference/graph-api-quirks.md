@@ -940,6 +940,10 @@ Runtime policy:
   the window the old two-stage budget did (a shorter session budget, then a
   simple-upload replay of `7` attempts at up to `8s`) now that every create
   uses this route
+- sync marks a create into a folder it did not change just now
+  (`graph.WithParentNotNew`), and its first 404 is the answer: the folder is gone.
+  A CLI command cannot tell, since an earlier command may have made the folder, so
+  its create waits
 - the retry stays at the graph quirk boundary instead of teaching callers or
   generic transport retry about parent-creation ordering
 - flows that already know the authoritative remote `itemID` avoid this parent

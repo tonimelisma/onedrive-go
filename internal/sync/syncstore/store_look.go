@@ -44,10 +44,10 @@ type ProtectedPath struct {
 // with the ID In, which is not deleted while it is there.
 type LookShortcut struct{ ID, In, Name string }
 
-// listingLag is how far OneDrive's listing can be behind the item itself
+// ListingLag is how far OneDrive's listing can be behind the item itself
 // (docs/reference/graph-api-quirks.md, Delta Endpoint Consistency Lag): a
 // listing that contradicts what sync did up to this long before is asked about.
-const listingLag = 2 * time.Minute
+const ListingLag = 2 * time.Minute
 
 // The settled items are those both sides hold as agreed, with nothing left to
 // remember of a look that missed them. They are found inside the database, so a
@@ -278,7 +278,7 @@ func (l *lookReader) readEntries(ctx context.Context, paths, ids string) error {
 		return err
 	}
 	listing := &l.look[syncdecide.OneDrive]
-	listing.Began, listing.Lag, listing.TakenAt = l.options.Began, int64(listingLag), l.options.Now
+	listing.Began, listing.Lag, listing.TakenAt = l.options.Began, int64(ListingLag), l.options.Now
 	listing.Answers = l.options.Answers
 
 	return nil

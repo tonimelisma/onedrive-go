@@ -27,6 +27,9 @@ type StepWork struct {
 	// In is OneDrive's ID of the folder that has the item there, and Into of
 	// the one the step puts it into. Empty is a folder OneDrive does not have.
 	In, Into string
+	// IntoIsNew says that sync made that folder so lately that OneDrive may
+	// still answer that it is not there.
+	IntoIsNew bool
 	// StandsHere is, for a delete on OneDrive, what is known to stand at
 	// Action.Path here, or the file at a folder above it. Nil is nothing.
 	StandsHere *Standing
@@ -81,6 +84,15 @@ func (w *StepWork) on(side syncdecide.Side) *syncdecide.Held {
 
 // onOneDrive is the step's path as OneDrive names it.
 func (w *StepWork) onOneDrive() string { return cmp.Or(w.RemotePath, w.Path) }
+
+// creating is the context of a create in the folder Into.
+func (w *StepWork) creating(ctx context.Context) context.Context {
+	if w.IntoIsNew {
+		return ctx
+	}
+
+	return graph.WithParentNotNew(ctx)
+}
 
 // newParentID is OneDrive's ID of the folder the step puts the item into. A
 // folder without one is not on OneDrive as the look saw it, so the step is

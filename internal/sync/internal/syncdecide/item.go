@@ -262,8 +262,8 @@ func (h *Held) id() string {
 	return h.Facts.ID
 }
 
-// changedSince reports whether sync changed the item, or began to, since then.
-func (h *Held) changedSince(then int64) bool {
+// ChangedSince reports whether sync changed the item, or began to, since then.
+func (h *Held) ChangedSince(then int64) bool {
 	return h.Wrote != 0 && h.Wrote >= then || h.Begun != nil && h.Begun.At >= then
 }
 

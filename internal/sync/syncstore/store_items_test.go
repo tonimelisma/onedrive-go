@@ -523,7 +523,7 @@ func TestStoreItems_APartWithAnUnknownFolderDecidesAsTheWholeDoes(t *testing.T) 
 					d.change()
 				}
 			}
-			d.now += int64(listingLag) // what sync wrote is seen by now
+			d.now += int64(ListingLag) // what sync wrote is seen by now
 			// A folder found gone takes what was in it off the next look only.
 			for passes, idle := 0, 0; idle < 2; passes++ {
 				require.Less(t, passes, 10, "seed %d does not settle", seed)

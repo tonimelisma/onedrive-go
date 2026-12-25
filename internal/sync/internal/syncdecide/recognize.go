@@ -540,7 +540,7 @@ func (r *reading) hides(held *Held) (hidden, leftAlone bool) {
 // mayLack reports whether sync changed the item, or began to, so late that
 // OneDrive need not show it.
 func (r *reading) mayLack(held *Held) bool {
-	return held.changedSince(r.began) && !held.changedSince(r.TakenAt+r.Lag+1)
+	return held.ChangedSince(r.began) && !held.ChangedSince(r.TakenAt+r.Lag+1)
 }
 
 // Late are the IDs of the items OneDrive did not find, also when asked, which it

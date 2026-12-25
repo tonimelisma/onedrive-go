@@ -213,6 +213,7 @@ func (flow *engineFlow) forgetRemoteItemProvenGone(ctx context.Context, r *syncd
 	if r == nil || !errors.As(r.Err, &gone) || gone.ItemID == "" || flow.deps.store == nil {
 		return nil
 	}
+	flow.steps.goneFromOneDrive(gone.ItemID)
 	if err := flow.deps.store.ForgetRemoteItem(ctx, gone.ItemID); err != nil {
 		return fmt.Errorf("sync: forgetting remote item %s proven gone: %w", gone.ItemID, err)
 	}

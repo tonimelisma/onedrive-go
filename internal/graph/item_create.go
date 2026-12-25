@@ -109,10 +109,25 @@ func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, n
 	return c.readCreatedFileByName(ctx, driveID, parentID, name)
 }
 
+type parentNotNewKey struct{}
+
+// WithParentNotNew returns a context whose creates go into a folder the caller
+// knows was not made just now. That such a folder is not there is the answer to
+// the first create; without the mark the create waits out the time a new folder
+// can answer so.
+func WithParentNotNew(ctx context.Context) context.Context {
+	return context.WithValue(ctx, parentNotNewKey{}, true)
+}
+
 // postChild sends the create of a file or a folder to its parent's children
 // route. That route can answer for a while that a folder just made is not
-// there, even when the folder can be read, so exactly that answer is retried.
+// there, even when the folder can be read, so exactly that answer is retried,
+// unless the folder is known not to be new (WithParentNotNew).
 func (c *Client) postChild(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	if notNew, ok := ctx.Value(parentNotNewKey{}).(bool); ok && notNew {
+		return c.do(retry.WithReplaySafe(ctx), http.MethodPost, path, body)
+	}
+
 	return doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
 		name:   QuirkChildCreateTransient404,
 		policy: c.policies.freshParent,

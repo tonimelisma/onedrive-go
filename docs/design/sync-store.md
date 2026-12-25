@@ -53,7 +53,7 @@ is unavailable and the folders of other engines become entries that are left
 alone, also where no row shows them. Two items at one name are looked for in
 what was read; direct answers are laid over the listing first (`Listing.Now`).
 OneDrive's listing can be behind its items by a minute, so what sync did up to
-`listingLag` before it began is read directly. A create that neither it nor the
+`ListingLag` before it began is read directly. A create that neither it nor the
 direct read shows counts as not landed once the listing began after the step and
 there is nothing here to make any more. What comes back grows with the changes, not with the drive, except on a
 first sync, where everything is a change.

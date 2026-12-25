@@ -296,7 +296,7 @@ The client owns its safety guards and Graph-specific request metadata:
 - `DriveDiscoveryPolicy`: transient 403 retry policy for `/me/drives`
 - `RootChildrenPolicy`: transient 404 retry policy for `root/children`
 - `DownloadMetadataPolicy`: transient 404 retry policy for item-by-ID download metadata lookup
-- `FreshParentPolicy`: transient 404 retry policy for writes into a freshly created folder, the create of a new file or folder (`CreateFile`, `CreateFolder`) and the copy requests whose destination Graph's copy verifier does not accept yet
+- `FreshParentPolicy`: transient 404 retry policy for writes into a freshly created folder, the create of a new file or folder (`CreateFile`, `CreateFolder`) and the copy requests whose destination Graph's copy verifier does not accept yet; a create does not use it when the caller says the folder is not new (`WithParentNotNew`)
 - `deltaPreferHeader`: prebuilt alias-ID delta header plus `Include-Feature=AddToOneDrive`
 - `childrenPreferHeader`: prebuilt `Include-Feature=AddToOneDrive` header for child listing
 
@@ -517,7 +517,8 @@ Every non-empty upload, create or overwrite, goes through an upload session
 whose creation carries `fileSystemInfo`, so content and mtime land in one
 version; zero-byte files are the created item, or a simple PUT overwrite, plus
 an mtime PATCH (live probe 7). The create by body retries the exact
-fresh-parent `404 itemNotFound` with `FreshParentPolicy()`; a
+fresh-parent `404 itemNotFound` with `FreshParentPolicy()`, unless the caller
+knows the parent is not new (`WithParentNotNew`); a
 read-only shared folder answers it with the correct `403`, which is not
 retried. A create never replaces: 409 `nameAlreadyExists` is `ErrConflict`
 (`TestUpload_ExistingNameIsNeverReplaced`). A created item that comes without an

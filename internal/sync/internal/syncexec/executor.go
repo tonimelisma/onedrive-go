@@ -419,7 +419,7 @@ func (e *Executor) createRemoteFolder(ctx context.Context, work *StepWork) Outco
 	}
 	name := filepath.Base(work.Path)
 
-	item, err := e.items.CreateFolder(ctx, driveID, parentID, name)
+	item, err := e.items.CreateFolder(work.creating(ctx), driveID, parentID, name)
 	if errors.Is(err, graph.ErrConflict) {
 		item, err = e.adoptExistingRemoteFolder(ctx, driveID, parentID, name, err)
 	}

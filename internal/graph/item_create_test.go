@@ -735,6 +735,39 @@ func TestCreate_InAFolderJustMadeIsSentAgain(t *testing.T) {
 	}
 }
 
+// Validates: R-5.6.14
+//
+// Only a folder just made is waited for: that one known not to be new is not
+// there is the answer to the first create into it.
+func TestCreate_InAFolderThatIsNotNewTakesTheFirstNotFound(t *testing.T) {
+	t.Parallel()
+
+	for name, create := range map[string]func(ctx context.Context, c *Client) (*Item, error){
+		"a file": func(ctx context.Context, c *Client) (*Item, error) {
+			return c.CreateFile(ctx, driveid.New("d"), "old", "new")
+		},
+		"a folder": func(ctx context.Context, c *Client) (*Item, error) {
+			return c.CreateFolder(ctx, driveid.New("d"), "old", "new")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusNotFound)
+				writeTestResponse(t, w, `{"error":{"code":"itemNotFound","message":"not found"}}`)
+			}))
+			defer srv.Close()
+
+			_, err := create(WithParentNotNew(t.Context()), newTestClient(t, srv.URL))
+			require.ErrorIs(t, err, ErrNotFound)
+			assert.Equal(t, int32(1), calls.Load())
+		})
+	}
+}
+
 // Validates: R-5.6.15
 //
 // A create that ended without an answer naming its item may have made the

@@ -186,7 +186,7 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 
 		e.logger.Debug("upload creates a new remote item",
 			slog.String("path", work.Path), slog.String("parent_id", parentID))
-		result, err = e.uploadNewFile(ctx, work, driveID, parentID, source, localPath)
+		result, err = e.uploadNewFile(work.creating(ctx), work, driveID, parentID, source, localPath)
 		if gone := remoteCreateParentGone(err, "upload create", parentID); gone != nil {
 			return e.failed(work, gone, syncdomain.PermissionCapabilityRemoteRead)
 		}

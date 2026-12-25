@@ -107,7 +107,7 @@ func (r *reading) doubt(x *row, open map[*row]bool, ask func(Read) bool) bool {
 	wentWithIt := up != nil && up.Sides[OneDrive].Presence == Has && r.byRef[up.Sides[OneDrive].Facts.ID] == nil
 	if up != nil && r.doubt(up, open, ask) {
 		open[x] = true
-	} else if read, isDoubtful := r.question(held); isDoubtful && (!wentWithIt || held.changedSince(r.began)) {
+	} else if read, isDoubtful := r.question(held); isDoubtful && (!wentWithIt || held.ChangedSince(r.began)) {
 		open[x] = ask(read)
 	}
 

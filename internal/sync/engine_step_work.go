@@ -417,11 +417,13 @@ type stepWork struct {
 	// clashes are the creates not yet with the scheduler that end at once as
 	// failed (takenNames).
 	clashes []*syncexec.StepWork
+	// goneThere are the IDs of the items that OneDrive has answered a step are gone.
+	goneThere map[string]bool
 }
 
 func newStepWork(work *syncdecide.Work, flow *engineFlow, leftOut map[syncdecide.Key]bool) *stepWork {
 	return &stepWork{
-		Work: work, flow: flow, steps: map[int64]*syncexec.StepWork{}, leftOut: leftOut,
+		Work: work, flow: flow, steps: map[int64]*syncexec.StepWork{}, leftOut: leftOut, goneThere: map[string]bool{},
 	}
 }
 
@@ -626,7 +628,7 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 	step.Before, step.Source = x.Sides[step.Side], x.Sides[step.Side.Other()]
 	step.Before.Begun = begun
 	work.Action = stepAction(s, paths, step, s.flow)
-	work.SecondName, work.RemotePath, work.In, work.Into, work.StandsHere = "", "", "", "", nil
+	work.SecondName, work.RemotePath, work.In, work.Into, work.IntoIsNew, work.StandsHere = "", "", "", "", false, nil
 	if there := &x.Sides[syncdecide.OneDrive]; there.Presence == syncdecide.Has {
 		work.In = s.folderID(there.On().Parent)
 	}
@@ -635,7 +637,10 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 			work.StandsHere = &syncexec.Standing{Path: at, Type: known.Type, Facts: known.Sides[syncdecide.Here].Facts}
 		}
 	} else if step.Side == syncdecide.OneDrive {
-		work.RemotePath, work.Into = paths.at(syncdecide.OneDrive, step.To), s.folderID(step.To.Parent)
+		work.RemotePath = paths.at(syncdecide.OneDrive, step.To)
+		if folder := s.folderID(step.To.Parent); !s.goneThere[folder] {
+			work.Into, work.IntoIsNew = folder, s.isNewThere(step.To.Parent)
+		}
 	}
 	if second, has := step.Before.SecondName(); has && step.Side == syncdecide.Here {
 		work.SecondName = paths.at(syncdecide.Here, second)
@@ -657,6 +662,22 @@ func (s *stepWork) folderID(folder syncdecide.Key) string {
 	}
 
 	return ""
+}
+
+// isNewThere reports whether sync changed a folder on OneDrive, as making it
+// does, so lately that OneDrive may lack it still.
+func (s *stepWork) isNewThere(folder syncdecide.Key) bool {
+	x := s.Item(folder)
+
+	return x != nil && x.Sides[syncdecide.OneDrive].ChangedSince(syncdomain.StoredTimeNano(s.flow.deps.now().Add(-syncstore.ListingLag)))
+}
+
+// goneFromOneDrive says that OneDrive answered a step that an item is gone. A
+// step that puts something into it ends without asking again.
+func (s *stepWork) goneFromOneDrive(itemID string) {
+	if s != nil {
+		s.goneThere[itemID] = true
+	}
 }
 
 // stepAction is the operation that carries a step out that checkStep passed.
