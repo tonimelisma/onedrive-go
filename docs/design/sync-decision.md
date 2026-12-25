@@ -167,7 +167,10 @@ out.
 5. **A temporary name is one that sync wrote down** (`Held.Aside`, a begun
    `SetAside`), and never a place. The name itself proves nothing: a file of the
    user's named like one is an ordinary file. After a lost store, so is one that
-   sync left (`TestSteps_AUsersFileNamedLikeATemporaryOneKeepsItsName`).
+   sync left (`TestSteps_AUsersFileNamedLikeATemporaryOneKeepsItsName`). The
+   note of a step that gives another one replaces the one known before only when
+   the item is called so: a run can end between the note and the rename
+   (`TestModel_Seed310076292_ANoteNeverCarriedOutKeepsTheNameKnownBefore`).
 6. **A new ID is a new item.** What OneDrive has under another ID at an item's
    name is the item only while this side still has the old one just there: the
    same file put back. When this side deleted or moved it, that was the one that

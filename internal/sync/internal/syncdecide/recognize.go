@@ -442,10 +442,8 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 		held.Version = x.nextVersion()
 	}
 	held.Presence, held.Missed = Has, 0
-	if held.Aside != "" && samePlace(Place{Name: held.Aside}, Place{Name: e.Name}) {
+	if held.Aside = e.ifCalled(held.Aside); held.Aside != "" {
 		place.Name = held.Place.Name // a temporary name is never a place
-	} else {
-		held.Aside = ""
 	}
 	held.Place = place
 	hash := held.Facts.Hash
@@ -455,6 +453,15 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 	}
 	held.Facts = e.Facts
 	held.Facts.Hash = cmp.Or(e.Facts.Hash, hash) // one OneDrive left out is unknown, not changed
+}
+
+// ifCalled is name if that is what the entry is called, and empty otherwise.
+func (e *Entry) ifCalled(name string) string {
+	if samePlace(Place{Name: name}, Place{Name: e.Name}) {
+		return name
+	}
+
+	return ""
 }
 
 // settle ends a begun step whose result the side shows, so that the result
@@ -483,7 +490,7 @@ func (x *row) settle(side Side, e *Entry, at Place, seen int64) {
 			}
 		}
 	case SetAside:
-		held.Aside = b.To.Name // where that is the name it has
+		held.Aside = cmp.Or(e.ifCalled(b.To.Name), held.Aside) // the note may be all there was of the step
 	case Move:
 		// The move took it to where the other side had it: both have had it there.
 		if other := &x.was.Sides[side.Other()]; other.Presence == Has && samePlace(at, b.To) && samePlace(other.Place, b.To) {

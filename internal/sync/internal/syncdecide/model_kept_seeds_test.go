@@ -194,6 +194,17 @@ func TestModel_Seed61082353_ATemporaryNameOfASwappedFileIsStillKnown(t *testing.
 	playSeed(t, "everything", 61082353)
 }
 
+// Validates: R-2.12.9
+//
+// An item under a temporary name was to be given another one, and the run was
+// killed after the note and before the rename. The name it still has is the one
+// known before, not the one in the note, and must not become its real name.
+func TestModel_Seed310076292_ANoteNeverCarriedOutKeepsTheNameKnownBefore(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "clock set back", 310076292)
+}
+
 // Validates: R-2.8.10
 //
 // The user swapped two folders just before one was to be moved. The other one, which
