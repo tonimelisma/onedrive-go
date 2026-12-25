@@ -1,0 +1,370 @@
+== "deletes_held"
+drive: Deletes held for confirmation
+  More was deleted than looks intended (a whole side is empty, more than 30% of synced files and at least 50, or the folder of a disk sync crossed into is gone), so sync held these deletes. Everything else keeps syncing.
+  Check the sync folder and OneDrive. If the deletes are intended, run 'onedrive-go sync --confirm-deletes'; while 'sync --watch' runs, it keeps running, and that command shows the held set and the command that confirms exactly that set. Otherwise restore the missing files.
+shared folder: Deletes held for confirmation
+  More was deleted than looks intended (a whole side is empty, more than 30% of synced files and at least 50, or the folder of a disk sync crossed into is gone), so sync held these deletes. Everything else keeps syncing.
+  Check the sync folder and OneDrive. If the deletes are intended, run 'onedrive-go sync --confirm-deletes'; while 'sync --watch' runs, it keeps running, and that command shows the held set and the command that confirms exactly that set. Otherwise restore the missing files.
+in a shared folder: Deletes held for confirmation
+  More was deleted than looks intended (a whole side is empty, more than 30% of synced files and at least 50, or the folder of a disk sync crossed into is gone), so sync held these deletes. Everything else keeps syncing.
+  Check the sync folder and OneDrive. If the deletes are intended, run 'onedrive-go sync --confirm-deletes'; while 'sync --watch' runs, it keeps running, and that command shows the held set and the command that confirms exactly that set. Otherwise restore the missing files.
+== "authentication_required"
+drive: Sign-in required
+  OneDrive rejected the saved login for this account.
+  Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.
+shared folder: Sign-in required
+  OneDrive rejected the saved login for this account.
+  Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.
+in a shared folder: Sign-in required
+  OneDrive rejected the saved login for this account.
+  Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.
+== "quota_exceeded"
+drive: Storage full
+  The OneDrive storage quota for this sync scope is full.
+  Free up space in the owning drive, or ask the shared-folder owner to do so.
+shared folder: Storage full
+  The OneDrive storage quota for this sync scope is full.
+  Free up space in the owning drive, or ask the shared-folder owner to do so.
+in a shared folder: Storage full
+  The OneDrive storage quota for this sync scope is full.
+  Free up space in the owning drive, or ask the shared-folder owner to do so.
+== "service_outage"
+drive: Service outage
+  OneDrive service is temporarily unavailable.
+  Wait for the service to recover (automatic retry in progress).
+shared folder: Service outage
+  OneDrive service is temporarily unavailable.
+  Wait for the service to recover (automatic retry in progress).
+in a shared folder: Service outage
+  OneDrive service is temporarily unavailable.
+  Wait for the service to recover (automatic retry in progress).
+== "rate_limited"
+drive: Rate limited
+  OneDrive asked this remote location to slow down.
+  Wait for the retry window to expire (automatic retry in progress).
+shared folder: Rate limited
+  OneDrive asked this remote location to slow down.
+  Wait for the retry window to expire (automatic retry in progress).
+in a shared folder: Rate limited
+  OneDrive asked this remote location to slow down.
+  Wait for the retry window to expire (automatic retry in progress).
+== "remote_write_denied"
+drive: Shared folder writes blocked
+  This shared folder is read-only for your current write attempts. Downloads continue normally.
+  Remove or ignore local write changes here, or ask the owner for edit permissions if the write was intended.
+shared folder: Shared folder writes blocked
+  This shared folder is read-only for your current write attempts. Downloads continue normally.
+  Remove or ignore local write changes here, or ask the owner for edit permissions if the write was intended.
+in a shared folder: Shared folder writes blocked
+  This shared folder is read-only for your current write attempts. Downloads continue normally.
+  Remove or ignore local write changes here, or ask the owner for edit permissions if the write was intended.
+== "remote_read_denied"
+drive: Remote read blocked
+  This remote content can no longer be downloaded with your current permissions.
+  Restore access to the shared item, or remove the blocked content from this sync scope.
+shared folder: Shared folder cannot be read
+  This account no longer has permission to read this shared folder.
+  Ask the owner for access, or remove its shortcut from your OneDrive.
+in a shared folder: Remote read blocked
+  This remote content can no longer be downloaded with your current permissions.
+  Restore access to the shared item, or remove the blocked content from this sync scope.
+== "remote_root_not_found"
+drive: Synced folder not found
+  OneDrive answered that the folder this drive syncs was not found.
+  Check on the OneDrive website that the folder still exists. If it is gone, remove the drive with 'onedrive-go drive remove --drive <drive>'.
+shared folder: Shared folder gone
+  This shared folder was deleted by its owner, or it is no longer shared with this account.
+  Remove its shortcut from your OneDrive; that ends this report.
+in a shared folder: Synced folder not found
+  OneDrive answered that the folder this drive syncs was not found.
+  Check on the OneDrive website that the folder still exists. If it is gone, remove the drive with 'onedrive-go drive remove --drive <drive>'.
+== "local_read_denied"
+drive: Local read blocked
+  The local file or directory can't be read.
+  Restore read access (for example with chmod) so it can be uploaded.
+shared folder: Local read blocked
+  The local file or directory can't be read.
+  Restore read access (for example with chmod) so it can be uploaded.
+in a shared folder: Local read blocked
+  The local file or directory can't be read.
+  Restore read access (for example with chmod) so it can be uploaded.
+== "local_permission_denied"
+drive: Local write blocked
+  The local destination path can no longer be created, renamed, or updated.
+  Restore local write access so downloads and local filesystem updates can complete.
+shared folder: Local write blocked
+  The local destination path can no longer be created, renamed, or updated.
+  Restore local write access so downloads and local filesystem updates can complete.
+in a shared folder: Local write blocked
+  The local destination path can no longer be created, renamed, or updated.
+  Restore local write access so downloads and local filesystem updates can complete.
+== "invalid_filename"
+drive: Invalid filename
+  OneDrive does not allow these names: they contain a forbidden character, are reserved, or end in a space or period.
+  Rename the files so OneDrive accepts their names.
+shared folder: Invalid filename
+  OneDrive does not allow these names: they contain a forbidden character, are reserved, or end in a space or period.
+  Rename the files so OneDrive accepts their names.
+in a shared folder: Invalid filename
+  OneDrive does not allow these names: they contain a forbidden character, are reserved, or end in a space or period.
+  Rename the files so OneDrive accepts their names.
+== "path_too_long"
+drive: Path too long
+  The full path is longer than OneDrive allows: 400 characters, and in practice a few dozen fewer.
+  Shorten the path by renaming files or folders.
+shared folder: Path too long
+  The full path is longer than OneDrive allows: 400 characters, and in practice a few dozen fewer.
+  Shorten the path by renaming files or folders.
+in a shared folder: Path too long
+  The full path is longer than OneDrive allows: 400 characters, and in practice a few dozen fewer.
+  Shorten the path by renaming files or folders.
+== "file_too_large"
+drive: File too large
+  The file exceeds the maximum upload size.
+  Reduce the file size or move it out of the sync dir.
+shared folder: File too large
+  The file exceeds the maximum upload size.
+  Reduce the file size or move it out of the sync dir.
+in a shared folder: File too large
+  The file exceeds the maximum upload size.
+  Reduce the file size or move it out of the sync dir.
+== "case_collision"
+drive: Case collision
+  Two files have names OneDrive treats as the same (they differ only in letter case, in how accents are composed, or in emoji).
+  Rename one of the conflicting files.
+shared folder: Case collision
+  Two files have names OneDrive treats as the same (they differ only in letter case, in how accents are composed, or in emoji).
+  Rename one of the conflicting files.
+in a shared folder: Case collision
+  Two files have names OneDrive treats as the same (they differ only in letter case, in how accents are composed, or in emoji).
+  Rename one of the conflicting files.
+== "remote_name_twin"
+drive: Two OneDrive items, one name here
+  OneDrive has two items that this computer would store under one name (they differ only in how their characters are composed). Neither syncs.
+  Rename one of them on OneDrive.
+shared folder: Two OneDrive items, one name here
+  OneDrive has two items that this computer would store under one name (they differ only in how their characters are composed). Neither syncs.
+  Rename one of them on OneDrive.
+in a shared folder: Two OneDrive items, one name here
+  OneDrive has two items that this computer would store under one name (they differ only in how their characters are composed). Neither syncs.
+  Rename one of them on OneDrive.
+== "disk_full"
+drive: Disk full
+  The local disk is full, out of inodes or quota, or below the min_free_space reserve (1 GB unless configured).
+  Free up local disk space (or delete files if inodes ran out), or lower min_free_space in the config file.
+shared folder: Disk full
+  The local disk is full, out of inodes or quota, or below the min_free_space reserve (1 GB unless configured).
+  Free up local disk space (or delete files if inodes ran out), or lower min_free_space in the config file.
+in a shared folder: Disk full
+  The local disk is full, out of inodes or quota, or below the min_free_space reserve (1 GB unless configured).
+  Free up local disk space (or delete files if inodes ran out), or lower min_free_space in the config file.
+== "hash_error"
+drive: Hash error
+  File hashing failed unexpectedly.
+  Check file integrity and retry.
+shared folder: Hash error
+  File hashing failed unexpectedly.
+  Check file integrity and retry.
+in a shared folder: Hash error
+  File hashing failed unexpectedly.
+  Check file integrity and retry.
+== "file_too_large_for_space"
+drive: File too large for available space
+  The file is larger than available local disk space.
+  Free up local disk space to fit this file.
+shared folder: File too large for available space
+  The file is larger than available local disk space.
+  Free up local disk space to fit this file.
+in a shared folder: File too large for available space
+  The file is larger than available local disk space.
+  Free up local disk space to fit this file.
+== "local_name_too_long"
+drive: Name too long for this computer
+  OneDrive allows longer names than this computer's filesystem, which stores at most 255 bytes per name (fewer characters for accented or non-Latin names).
+  Rename the item on OneDrive to a shorter name.
+shared folder: Name too long for this computer
+  OneDrive allows longer names than this computer's filesystem, which stores at most 255 bytes per name (fewer characters for accented or non-Latin names).
+  Rename the item on OneDrive to a shorter name.
+in a shared folder: Name too long for this computer
+  OneDrive allows longer names than this computer's filesystem, which stores at most 255 bytes per name (fewer characters for accented or non-Latin names).
+  Rename the item on OneDrive to a shorter name.
+== "local_read_only"
+drive: Local folder read-only
+  The local filesystem holding this folder is mounted read-only, so downloads and local changes cannot be written.
+  Remount the filesystem read-write; syncing resumes automatically.
+shared folder: Local folder read-only
+  The local filesystem holding this folder is mounted read-only, so downloads and local changes cannot be written.
+  Remount the filesystem read-write; syncing resumes automatically.
+in a shared folder: Local folder read-only
+  The local filesystem holding this folder is mounted read-only, so downloads and local changes cannot be written.
+  Remount the filesystem read-write; syncing resumes automatically.
+== "local_unsyncable_replacement"
+drive: Synced item can no longer sync
+  A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive does not allow, an ignored location, a symbolic link or a special file). Its OneDrive copy is kept.
+  Rename or move it back. If you meant to remove it, delete it on OneDrive.
+shared folder: Synced item can no longer sync
+  A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive does not allow, an ignored location, a symbolic link or a special file). Its OneDrive copy is kept.
+  Rename or move it back. If you meant to remove it, delete it on OneDrive.
+in a shared folder: Synced item can no longer sync
+  A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive does not allow, an ignored location, a symbolic link or a special file). Its OneDrive copy is kept.
+  Rename or move it back. If you meant to remove it, delete it on OneDrive.
+== "local_mount_boundary"
+drive: Another filesystem inside the sync folder
+  This folder is a mount point for another disk or filesystem. Sync does not cross into it, so a disk that is not mounted can never look like deleted files.
+  Move the mount outside the sync folder, or set cross_filesystems = true to sync it.
+shared folder: Another filesystem inside the sync folder
+  This folder is a mount point for another disk or filesystem. Sync does not cross into it, so a disk that is not mounted can never look like deleted files.
+  Move the mount outside the sync folder, or set cross_filesystems = true to sync it.
+in a shared folder: Another filesystem inside the sync folder
+  This folder is a mount point for another disk or filesystem. Sync does not cross into it, so a disk that is not mounted can never look like deleted files.
+  Move the mount outside the sync folder, or set cross_filesystems = true to sync it.
+== "local_mount_missing"
+drive: Disk not mounted
+  This folder was the mount point of another disk or filesystem, and that disk is not mounted now. Its synced content is kept, and nothing is deleted on OneDrive.
+  Mount the disk again; that clears it and loses nothing. 'onedrive-go drive rebind-root' does not clear it: a rebind keeps every disk listed here. If the disk is gone for good, copy what you need from this folder on OneDrive first, then remove the empty folder: sync holds the deletes of its content on OneDrive until you run 'onedrive-go sync --confirm-deletes'. If the folder now holds the disk's content as a plain folder (a restore), 'onedrive-go drive forget-mount <path>' lets sync compare it with OneDrive instead; nothing is deleted.
+shared folder: Disk not mounted
+  This folder was the mount point of another disk or filesystem, and that disk is not mounted now. Its synced content is kept, and nothing is deleted on OneDrive.
+  Mount the disk again; that clears it and loses nothing. 'onedrive-go drive rebind-root' does not clear it: a rebind keeps every disk listed here. If the disk is gone for good, copy what you need from this folder on OneDrive first, then remove the empty folder: sync holds the deletes of its content on OneDrive until you run 'onedrive-go sync --confirm-deletes'. If the folder now holds the disk's content as a plain folder (a restore), 'onedrive-go drive forget-mount <path>' lets sync compare it with OneDrive instead; nothing is deleted.
+in a shared folder: Disk not mounted
+  This folder was the mount point of another disk or filesystem, and that disk is not mounted now. Its synced content is kept, and nothing is deleted on OneDrive.
+  Mount the disk again; that clears it and loses nothing. 'onedrive-go drive rebind-root' does not clear it: a rebind keeps every disk listed here. If the disk is gone for good, copy what you need from this folder on OneDrive first, then remove the empty folder: sync holds the deletes of its content on OneDrive until you run 'onedrive-go sync --confirm-deletes'. If the folder now holds the disk's content as a plain folder (a restore), 'onedrive-go drive forget-mount <path>' lets sync compare it with OneDrive instead; nothing is deleted.
+== "local_interrupted_removal"
+drive: Interrupted removal
+  Sync set this file aside while removing it, and the run stopped before it finished. The file is your content; sync never deletes it on its own.
+  Check the file. Rename it back if you want to keep it, or delete it.
+shared folder: Interrupted removal
+  Sync set this file aside while removing it, and the run stopped before it finished. The file is your content; sync never deletes it on its own.
+  Check the file. Rename it back if you want to keep it, or delete it.
+in a shared folder: Interrupted removal
+  Sync set this file aside while removing it, and the run stopped before it finished. The file is your content; sync never deletes it on its own.
+  Check the file. Rename it back if you want to keep it, or delete it.
+== "removed_folder_kept"
+drive: Kept in a removed shared folder
+  This shared folder was removed from your OneDrive. Sync kept these items, and with them the folder: they are not on OneDrive because sync does not sync them (a symbolic link, a special file, something your filters exclude) or the folder can no longer be reached to upload them; or they are folders that cannot be written to, so nothing in them could be removed; or they are synced items that could not be deleted.
+  Move them somewhere else or delete them, or fix what keeps them (make a folder writable, unlock a file); the next sync then removes the folder.
+shared folder: Kept in a removed shared folder
+  This shared folder was removed from your OneDrive. Sync kept these items, and with them the folder: they are not on OneDrive because sync does not sync them (a symbolic link, a special file, something your filters exclude) or the folder can no longer be reached to upload them; or they are folders that cannot be written to, so nothing in them could be removed; or they are synced items that could not be deleted.
+  Move them somewhere else or delete them, or fix what keeps them (make a folder writable, unlock a file); the next sync then removes the folder.
+in a shared folder: Kept in a removed shared folder
+  This shared folder was removed from your OneDrive. Sync kept these items, and with them the folder: they are not on OneDrive because sync does not sync them (a symbolic link, a special file, something your filters exclude) or the folder can no longer be reached to upload them; or they are folders that cannot be written to, so nothing in them could be removed; or they are synced items that could not be deleted.
+  Move them somewhere else or delete them, or fix what keeps them (make a folder writable, unlock a file); the next sync then removes the folder.
+== "local_file_too_large"
+drive: File too large for this filesystem
+  The file is larger than the local filesystem can store (for example 4 GB on FAT32).
+  Move the sync folder to a filesystem that supports large files, or exclude the file.
+shared folder: File too large for this filesystem
+  The file is larger than the local filesystem can store (for example 4 GB on FAT32).
+  Move the sync folder to a filesystem that supports large files, or exclude the file.
+in a shared folder: File too large for this filesystem
+  The file is larger than the local filesystem can store (for example 4 GB on FAT32).
+  Move the sync folder to a filesystem that supports large files, or exclude the file.
+== "local_busy"
+drive: Local file busy
+  The local file is in use, its network handle went stale, or a read of it timed out.
+  Wait for the program using it to finish (automatic retry in progress).
+shared folder: Local file busy
+  The local file is in use, its network handle went stale, or a read of it timed out.
+  Wait for the program using it to finish (automatic retry in progress).
+in a shared folder: Local file busy
+  The local file is in use, its network handle went stale, or a read of it timed out.
+  Wait for the program using it to finish (automatic retry in progress).
+== "local_call_abandoned"
+drive: Local file stopped responding
+  Reading the file for an upload, or writing it for a download, hung for 2 minutes (a network mount or FUSE folder that stopped answering); the transfer gave up on that call and left it behind.
+  Check the disk, mount or network share that holds the sync folder (automatic retry in progress).
+shared folder: Local file stopped responding
+  Reading the file for an upload, or writing it for a download, hung for 2 minutes (a network mount or FUSE folder that stopped answering); the transfer gave up on that call and left it behind.
+  Check the disk, mount or network share that holds the sync folder (automatic retry in progress).
+in a shared folder: Local file stopped responding
+  Reading the file for an upload, or writing it for a download, hung for 2 minutes (a network mount or FUSE folder that stopped answering); the transfer gave up on that call and left it behind.
+  Check the disk, mount or network share that holds the sync folder (automatic retry in progress).
+== "local_cross_device"
+drive: Move across a mount point
+  A move inside the sync folder would cross into a different filesystem, which a rename cannot do.
+  Move the item yourself, or keep a single filesystem under the sync folder.
+shared folder: Move across a mount point
+  A move inside the sync folder would cross into a different filesystem, which a rename cannot do.
+  Move the item yourself, or keep a single filesystem under the sync folder.
+in a shared folder: Move across a mount point
+  A move inside the sync folder would cross into a different filesystem, which a rename cannot do.
+  Move the item yourself, or keep a single filesystem under the sync folder.
+== "unsupported_operation"
+drive: Not supported by OneDrive
+  OneDrive refuses this operation here (for example creating a folder inside some shared folders).
+  Make the change on the OneDrive website, or move the item somewhere OneDrive supports it.
+shared folder: Not supported by OneDrive
+  OneDrive refuses this operation here (for example creating a folder inside some shared folders).
+  Make the change on the OneDrive website, or move the item somewhere OneDrive supports it.
+in a shared folder: Not supported by OneDrive
+  OneDrive refuses this operation here (for example creating a folder inside some shared folders).
+  Make the change on the OneDrive website, or move the item somewhere OneDrive supports it.
+== "malware_detected"
+drive: Blocked as malware
+  OneDrive's scan flagged this file as malware and will not let it be downloaded.
+  Check the file on the OneDrive website; delete it there if it is unwanted.
+shared folder: Blocked as malware
+  OneDrive's scan flagged this file as malware and will not let it be downloaded.
+  Check the file on the OneDrive website; delete it there if it is unwanted.
+in a shared folder: Blocked as malware
+  OneDrive's scan flagged this file as malware and will not let it be downloaded.
+  Check the file on the OneDrive website; delete it there if it is unwanted.
+== "local_database_open"
+drive: Database open locally
+  A newer copy is on OneDrive, but the local database is open in an application, and replacing it now would corrupt it.
+  Close the application using the database; the download is retried automatically.
+shared folder: Database open locally
+  A newer copy is on OneDrive, but the local database is open in an application, and replacing it now would corrupt it.
+  Close the application using the database; the download is retried automatically.
+in a shared folder: Database open locally
+  A newer copy is on OneDrive, but the local database is open in an application, and replacing it now would corrupt it.
+  Close the application using the database; the download is retried automatically.
+== "upload_verification_failed"
+drive: Upload not stored as sent
+  OneDrive answered the upload with a different size or checksum than the file that was sent.
+  Nothing is lost: the local file is kept and the upload is retried. If it keeps failing, upload the file again with put.
+shared folder: Upload not stored as sent
+  OneDrive answered the upload with a different size or checksum than the file that was sent.
+  Nothing is lost: the local file is kept and the upload is retried. If it keeps failing, upload the file again with put.
+in a shared folder: Upload not stored as sent
+  OneDrive answered the upload with a different size or checksum than the file that was sent.
+  Nothing is lost: the local file is kept and the upload is retried. If it keeps failing, upload the file again with put.
+== "download_integrity"
+drive: Download doesn't match OneDrive
+  OneDrive served bytes that disagree with its own size or checksum, or an error page instead of the file.
+  Nothing is lost: the local file is kept and the download is retried. If it keeps failing, check the file on the OneDrive website.
+shared folder: Download doesn't match OneDrive
+  OneDrive served bytes that disagree with its own size or checksum, or an error page instead of the file.
+  Nothing is lost: the local file is kept and the download is retried. If it keeps failing, check the file on the OneDrive website.
+in a shared folder: Download doesn't match OneDrive
+  OneDrive served bytes that disagree with its own size or checksum, or an error page instead of the file.
+  Nothing is lost: the local file is kept and the download is retried. If it keeps failing, check the file on the OneDrive website.
+== "unexpected_condition"
+drive: Sync issue
+  An unexpected sync issue needs attention.
+  Check logs for details or rerun status after the next sync pass.
+shared folder: Sync issue
+  An unexpected sync issue needs attention.
+  Check logs for details or rerun status after the next sync pass.
+in a shared folder: Sync issue
+  An unexpected sync issue needs attention.
+  Check logs for details or rerun status after the next sync pass.
+== "not_a_condition_key"
+drive: Sync issue
+  An unexpected sync issue needs attention.
+  Check logs for details or rerun status after the next sync pass.
+shared folder: Sync issue
+  An unexpected sync issue needs attention.
+  Check logs for details or rerun status after the next sync pass.
+in a shared folder: Sync issue
+  An unexpected sync issue needs attention.
+  Check logs for details or rerun status after the next sync pass.
+== ""
+drive: Sync issue
+  An unexpected sync issue needs attention.
+  Check logs for details or rerun status after the next sync pass.
+shared folder: Sync issue
+  An unexpected sync issue needs attention.
+  Check logs for details or rerun status after the next sync pass.
+in a shared folder: Sync issue
+  An unexpected sync issue needs attention.
+  Check logs for details or rerun status after the next sync pass.
