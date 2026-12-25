@@ -40,6 +40,9 @@ type watchLoopState struct {
 	// while bootstrap waited; an unchanged tick goes to Debug.
 	lastBootstrapWait string
 
+	// failed is the step's failure that ended the run (endAfter), nil for none.
+	failed error
+
 	// look is what the installed plan's look did not settle. Watch replans on
 	// observed changes, and nothing is observed when what is left follows from
 	// the engine's own commits or is something OneDrive did not answer, so the

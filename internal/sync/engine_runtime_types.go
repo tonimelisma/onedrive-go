@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"context"
 	"sync/atomic"
 	"time"
 
@@ -77,6 +78,10 @@ type engineFlow struct {
 	// askAgain says that the last look missed an item sync had only just written
 	// on OneDrive, which a later one may still find.
 	askAgain bool
+
+	// cancelRun ends the run's context, and with it everything the run started:
+	// how the run stops itself. It does nothing until the run sets it.
+	cancelRun context.CancelCauseFunc
 
 	// stop is the one bound a stopping run records the results of its
 	// completions under (beginStopDrain); nil while the run goes on.
@@ -179,6 +184,7 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		exec:      in.exec,
 		perms:     in.perms,
 		upkeep:    in.upkeep,
+		cancelRun: func(error) {},
 		signals:   noRuntimeSignals{},
 		inspect:   noWatchInspector{},
 		runID:     in.runID,

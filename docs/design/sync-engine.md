@@ -952,7 +952,14 @@ through overlapping wrappers.
 After bootstrap succeeds, `RunWatch` enters observer-backed running through a
 named runtime phase boundary before starting observers. Bootstrap may use loop
 termination to mean "bootstrap quiesced"; the observer-backed loop may only
-terminate through drain completion or a fatal runtime error. Starting observers
+terminate through drain completion. A step that fails drains too (`endAfter`):
+it cancels the watch's own context, so the workers and observers stop as for a
+cancel, the results of the actions that ran are recorded, and the watch then
+returns the failure
+(`TestRun_AResultThatEndsTheRunLosesNoOtherResult`,
+`TestEndAfter_EveryFailedStepDrains`,
+`TestRunLoopSteps_ReturnsTheFailureThatEndedTheRun`). Only a failure of the
+drain itself ends the loop at once. Starting observers
 while draining or while another observer set is still active is an engine
 invariant violation and fails before new goroutines are admitted. Every step
 of the observer start that can fail (the local hash cache and the mount
@@ -1152,7 +1159,8 @@ current-plan build from committed truth, and runtime startup/admission all fail
 closed. Shutdown cancellation is the
 one exception: if context cancellation lands during that steady-state replan
 handoff, the loop clears the best-effort sync-status batch and exits cleanly
-into shutdown instead of surfacing a fatal watch error.
+into shutdown instead of surfacing a fatal watch error. Any other failure that
+lands during a stop is still what the watch returns.
 
 Once shutdown drain has sealed new admission, a late action completion is the
 result of work that already happened, and the drain records it as a live run

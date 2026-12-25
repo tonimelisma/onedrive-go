@@ -71,9 +71,11 @@ func (e *Engine) RunWatch(ctx context.Context, mode syncdomain.SyncMode, opts Wa
 	return e.runWatch(runCtx, newWatchRuntime(e), mode, opts)
 }
 
-// runWatch is the watch RunWatch runs on rt under its bound context. The end
-// of that context is recorded for the whole watch (noteRunCancel), so the
-// stop's bound starts at the cancel.
+// runWatch is the watch RunWatch runs on rt. The watch has a context of its
+// own under ctx, which its first failure ends too (endAfter). Its end is
+// recorded for the whole watch (noteRunCancel), so the stop's bound starts at
+// the cancel. An error that is only ctx's end coming back is the stop the
+// caller asked for.
 func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain.SyncMode, opts WatchOptions) error {
 	e.logger.Info("watch mode starting",
 		slog.String("run_id", rt.runID),
@@ -82,25 +84,31 @@ func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain
 		slog.Duration("debounce", resolveDebounce(opts)),
 	)
 
-	stopNoting := rt.noteRunCancel(ctx)
+	runCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	rt.cancelRun = cancel
+	stopNoting := rt.noteRunCancel(runCtx)
 	defer stopNoting()
-	ctx = rt.withRunStop(ctx)
+
+	err := e.watch(rt.withRunStop(runCtx), rt, mode, opts)
+	if isWatchObserverStartupStopped(ctx, err) {
+		return nil
+	}
+
+	return err
+}
+
+// watch starts up, syncs once, starts the observers and runs the loop on what
+// they see.
+func (e *Engine) watch(ctx context.Context, rt *watchRuntime, mode syncdomain.SyncMode, opts WatchOptions) error {
 	bl, err := e.runStartup(ctx, rt.engineFlow)
 	if err != nil {
-		if isWatchShutdownError(ctx, err) {
-			return nil
-		}
-
 		return err
 	}
 
 	// Step 1: Set up watch infrastructure (no observers yet).
 	pipe, err := rt.initWatchInfra(ctx, mode, opts)
 	if err != nil {
-		if isWatchShutdownError(ctx, err) {
-			return nil
-		}
-
 		return err
 	}
 	pipe.bl = bl
@@ -108,10 +116,6 @@ func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain
 
 	// Step 2: Bootstrap — observe, plan, execute through watch pipeline.
 	if err := rt.bootstrapSync(ctx, mode, pipe); err != nil {
-		if isWatchShutdownError(ctx, err) {
-			return nil
-		}
-
 		return fmt.Errorf("sync: initial sync: %w", err)
 	}
 	if rt.isDraining() {
@@ -125,21 +129,11 @@ func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain
 		return fmt.Errorf("sync: refresh shortcut protected roots before watch observers: %w", err)
 	}
 	if err := rt.startObservers(ctx, pipe.bl, opts); err != nil {
-		if isWatchObserverStartupStopped(ctx, err) {
-			return nil
-		}
-
 		return err
 	}
 
 	// Step 4: Run the watch loop.
-	if err := rt.runWatchLoop(ctx, pipe); err != nil {
-		if isWatchShutdownError(ctx, err) {
-			return nil
-		}
-		return err
-	}
-	return nil
+	return rt.runWatchLoop(ctx, pipe)
 }
 
 // errWatchObserversDuringDrain reports a refusal to start watch observers

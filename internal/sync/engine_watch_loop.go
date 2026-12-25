@@ -63,8 +63,12 @@ func (rt *watchRuntime) runLoopSteps(
 	for {
 		done, err := rt.runWatchLoopStep(ctx, p, logC)
 		if err != nil {
-			if rt.drainAfterCanceledStepError(ctx, err) {
+			if rt.endAfter(ctx, err) {
 				continue
+			}
+
+			if rt.loop.failed != nil {
+				return rt.loop.failed
 			}
 
 			return err
@@ -80,31 +84,30 @@ func (rt *watchRuntime) runLoopSteps(
 					phase, ctx.Err() != nil)
 			}
 
-			return nil
+			return rt.loop.failed
 		}
 	}
 }
 
-// drainAfterCanceledStepError converts a step that failed because the caller
-// canceled into a drain, reporting whether the loop should continue.
-//
-// Each step begins by draining if the context is already done, so a
-// cancellation that lands between steps is handled. One that lands *inside* a
-// step is not: the handler's own I/O fails with the context error, the step
-// returns it, and returning that error leaves through a path that never
-// drained. RunWatch then classifies the cancellation as a clean stop and
-// returns nil, so the shutdown looks complete while the retry and trial timers
-// it was supposed to stop are still armed.
-//
-// Draining and continuing hands the loop to the drain step, which is the
-// observable shutdown boundary the design already promises for
-// cancellation-closed intake. A second failure while draining is returned
-// rather than converted, so this cannot spin.
-func (rt *watchRuntime) drainAfterCanceledStepError(ctx context.Context, err error) bool {
-	if err == nil || ctx.Err() == nil || rt.isDraining() {
+// errRunFailed is the cause a run's context ends with when the run stops
+// itself.
+const errRunFailed syncdomain.CancelCauseError = "sync: the run failed"
+
+// endAfter makes a step's failure the run's end, reporting whether the loop
+// goes on, to drain. Everything the run started is canceled, and what the
+// running actions came to is still recorded, as in a stop the caller asked
+// for. The run returns err once it has drained, unless err is only that stop
+// coming back: a cancel can land inside a step, whose own I/O then fails with
+// it. A failure of the drain itself ends the loop at once, so this cannot
+// spin.
+func (rt *watchRuntime) endAfter(ctx context.Context, err error) bool {
+	if rt.isDraining() {
 		return false
 	}
-
+	if !isWatchShutdownError(ctx, err) {
+		rt.loop.failed = err
+	}
+	rt.cancelRun(errRunFailed)
 	rt.beginWatchDrain(ctx)
 
 	return true
@@ -593,6 +596,8 @@ func (rt *watchRuntime) handleWatchCompletionsClosed(
 
 func (rt *watchRuntime) handleWatchObserverError(ctx context.Context, observerErr error) error {
 	if isFatalObserverError(observerErr) {
+		rt.resources.activeObservers-- // the drain waits for the others alone
+
 		return observerErr
 	}
 
