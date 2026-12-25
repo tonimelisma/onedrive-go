@@ -359,6 +359,15 @@ func (s *SyncStore) SaveAnswers(
 		if e != nil || read.Ref == "" { // nothing has the name that was asked for
 			continue
 		}
+		was, _, _, readErr := remoteEntryTx(ctx, tx, read.Ref)
+		if readErr != nil {
+			return false, readErr
+		}
+		if stays, aloneErr := inLeftAloneTx(ctx, tx, was.Parent); aloneErr != nil {
+			return false, aloneErr
+		} else if stays {
+			continue
+		}
 		if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref); err != nil {
 			return false, fmt.Errorf("syncstore: recording a direct read: %w", err)
 		}

@@ -351,3 +351,24 @@ func TestDecide_AFolderThatGaveWayHereIsNoDeleteToHold(t *testing.T) {
 		})
 	}
 }
+
+// Validates: R-2.4.7, R-2.4.16
+//
+// A read that does not find what the listing has in something left alone, such
+// as a vault that was locked since, is no delete. One that does not find the
+// folder left alone is.
+func TestDecide_NotFoundWhereItIsLeftAloneIsNoDelete(t *testing.T) {
+	t.Parallel()
+
+	for deletes, missing := range []map[Read]*Entry{{{Ref: "3"}: nil}, {{Ref: "3"}: nil, {Ref: "vault"}: nil}} {
+		known, look := benchDrive(benchFilesPerFolder * 2)
+		const file = 2 // of item 3
+		there := &look[OneDrive]
+		there.Entries[file].Parent, there.Entries[file].LeftAlone = "vault", true
+		there.Entries = append(there.Entries, Entry{Ref: "vault", Name: "vault", Type: syncdomain.ItemTypeFolder, Facts: Facts{ID: "vault"}, LeftAlone: true})
+		there.Answers = missing
+		d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
+		require.NoError(t, err)
+		require.Len(t, OpenWork(d, syncdomain.SyncBidirectional).Ready(), deletes, "%v are not found", missing)
+	}
+}
