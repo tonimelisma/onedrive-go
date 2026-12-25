@@ -37,7 +37,6 @@ const (
 	// re-enumerate the drive back to back.
 	expiredDeltaRecoveryMinInterval = 15 * time.Minute
 	maxPathDepth                    = 256
-	specialFolderVault              = "vault" // Graph API personal vault folder name
 )
 
 type watchStepResult struct {
@@ -1023,7 +1022,7 @@ func classifyItemType(item *graph.Item) syncdomain.ItemType {
 	switch {
 	case item.IsRoot:
 		return syncdomain.ItemTypeRoot
-	case item.IsFolder:
+	case item.HoldsItems():
 		return syncdomain.ItemTypeFolder
 	default:
 		return syncdomain.ItemTypeFile

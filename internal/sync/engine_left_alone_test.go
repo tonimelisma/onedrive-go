@@ -1,0 +1,198 @@
+package sync
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
+
+// leftAlonePlaces are what sync leaves alone on OneDrive, with all that is in it.
+//
+//nolint:gochecknoglobals // a table that two tests share
+var leftAlonePlaces = []struct {
+	name string
+	make func(place *graph.Item)
+}{
+	{"vault", func(place *graph.Item) { place.SpecialFolderName = "vault" }},
+	{"notebook", func(place *graph.Item) { place.IsFolder, place.IsPackage = false, true }},
+	{"bundle", func(place *graph.Item) { place.IsBundle = true }},
+}
+
+// A synced item is moved on OneDrive into something sync leaves alone, and is
+// changed here, or its name is taken there, before the next pass. The pass
+// then reads the item directly, and that answer says no less than the list of
+// changes: nothing of the place comes here, and nothing in it is touched.
+//
+// Validates: R-2.4.7, R-2.4.16
+func TestRunOnce_NothingIsSyncedIntoWhatIsLeftAlone(t *testing.T) {
+	t.Parallel()
+
+	events := []struct {
+		name string
+		do   func(t *testing.T, remote *moveScenarioRemote, here string)
+	}{
+		{"edited here", func(t *testing.T, _ *moveScenarioRemote, here string) {
+			t.Helper()
+			require.NoError(t, os.WriteFile(here, []byte("edited\n"), 0o600))
+		}},
+		{"deleted here", func(t *testing.T, _ *moveScenarioRemote, here string) {
+			t.Helper()
+			require.NoError(t, os.Remove(here))
+		}},
+		{"another has its name", func(t *testing.T, remote *moveScenarioRemote, _ string) {
+			t.Helper()
+			remote.putFileAt(t, "a.txt", "new\n")
+		}},
+	}
+	for _, place := range leftAlonePlaces {
+		for _, event := range events {
+			t.Run(place.name+"/"+event.name, func(t *testing.T) {
+				t.Parallel()
+
+				remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+				remote.addFile(t, "item-a", "root", "a.txt", "a\n")
+				remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+				remote.addFolder("item-place", "root", "place")
+				place.make(remote.items["item-place"])
+				eng, root := newTestEngine(t, remote.client(t))
+				runScenarioPass(t, eng)
+
+				remote.move("item-a", "item-place", "a.txt")
+				event.do(t, remote, filepath.Join(root, "a.txt"))
+				remote.putFileAt(t, "other.txt", "other\n")
+				for _, full := range []bool{false, false, true, false} {
+					_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{FullReconcile: full})
+					require.NoError(t, err)
+				}
+
+				here := harnessLocalTree(t, root)
+				assert.NotContains(t, here, "place")
+				assert.Equal(t, "other\n", here["other.txt"], "the rest of the drive syncs on")
+				assert.Equal(t, "a\n", remote.contents["item-a"], "nothing in it is touched")
+				assert.Equal(t, "item-place", remote.items["item-a"].ParentID)
+				assert.Empty(t, remote.deletes)
+			})
+		}
+	}
+}
+
+// A synced folder is moved on OneDrive into something sync leaves alone, and
+// what is in it is changed here. The change list reports the folder alone, and
+// what is in it is left alone with it: by its ID it would still be found, and
+// changed and deleted, in the vault.
+//
+// Validates: R-2.4.7, R-2.4.16
+func TestRunOnce_WhatIsInAFolderIsLeftAloneWithIt(t *testing.T) {
+	t.Parallel()
+
+	events := []struct {
+		name string
+		do   func(folder string) error
+	}{
+		{"edited here", func(folder string) error {
+			return os.WriteFile(filepath.Join(folder, "a.txt"), []byte("edited\n"), 0o600)
+		}},
+		{"deleted here", func(folder string) error { return os.Remove(filepath.Join(folder, "a.txt")) }},
+		{"the folder deleted here", os.RemoveAll},
+		{"a file made in it here", func(folder string) error {
+			return os.WriteFile(filepath.Join(folder, "new.txt"), []byte("new\n"), 0o600)
+		}},
+	}
+	for _, place := range leftAlonePlaces {
+		for _, event := range events {
+			t.Run(place.name+"/"+event.name, func(t *testing.T) {
+				t.Parallel()
+
+				remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+				remote.addFolder("item-d", "root", "d")
+				remote.addFile(t, "item-a", "item-d", "a.txt", "a\n")
+				remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+				remote.addFolder("item-place", "root", "place")
+				place.make(remote.items["item-place"])
+				eng, root := newTestEngine(t, remote.client(t))
+				runScenarioPass(t, eng)
+
+				remote.move("item-d", "item-place", "d")
+				require.NoError(t, event.do(filepath.Join(root, "d")))
+				before := remote.tree()
+				for _, full := range []bool{false, false, true, false} {
+					_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{FullReconcile: full})
+					require.NoError(t, err)
+				}
+
+				assert.Equal(t, before, remote.tree(), "nothing in it is touched")
+				assert.NotContains(t, harnessLocalTree(t, root), "place")
+			})
+		}
+	}
+}
+
+// What was moved into something sync leaves alone and out again syncs again,
+// with what was changed here meanwhile.
+//
+// Validates: R-2.4.7, R-2.4.16
+func TestRunOnce_WhatComesOutAgainSyncsAgain(t *testing.T) {
+	t.Parallel()
+
+	for _, place := range leftAlonePlaces {
+		t.Run(place.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("item-d", "root", "d")
+			remote.addFile(t, "item-a", "item-d", "a.txt", "a\n")
+			remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+			remote.addFolder("item-place", "root", "place")
+			place.make(remote.items["item-place"])
+			eng, root := newTestEngine(t, remote.client(t))
+			runScenarioPass(t, eng)
+
+			remote.move("item-d", "item-place", "d")
+			require.NoError(t, os.WriteFile(filepath.Join(root, "d", "a.txt"), []byte("edited\n"), 0o600))
+			runScenarioPass(t, eng)
+			remote.move("item-d", "root", "back")
+			runScenarioPass(t, eng)
+			runScenarioPass(t, eng)
+
+			here := harnessLocalTree(t, root)
+			assert.Equal(t, "edited\n", here["back/a.txt"])
+			assert.NotContains(t, here, "d/a.txt")
+			assert.Equal(t, "edited\n", remote.contents["item-a"])
+		})
+	}
+}
+
+// A synced file moved into a notebook waits for nothing, and goes here when the
+// notebook is deleted with it. OneDrive reports the notebook alone.
+//
+// Validates: R-2.4.16, R-2.10.50
+func TestRunOnce_ANotebookDeletedWithASyncedFileInIt(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-a", "root", "a.txt", "a\n")
+	remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+	remote.addFolder("item-place", "root", "place")
+	remote.items["item-place"].IsFolder, remote.items["item-place"].IsPackage = false, true
+	eng, root := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+
+	remote.move("item-a", "item-place", "a.txt")
+	runScenarioPass(t, eng)
+	assert.Equal(t, "a\n", harnessLocalTree(t, root)["a.txt"])
+	status, err := eng.store.ReadDriveStatusSnapshot(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, status.RemoteDriftItems)
+
+	remote.deleteRemotely("item-place")
+	runScenarioPass(t, eng)
+	assert.Equal(t, map[string]string{"keep.txt": "keep\n"}, harnessLocalTree(t, root))
+}

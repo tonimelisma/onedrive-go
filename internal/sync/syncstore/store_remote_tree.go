@@ -14,10 +14,10 @@ import (
 
 const (
 	sqlUpsertRemoteTree = `INSERT INTO remote_tree
-		(item_id, drive_id, parent_id, name, item_type, hash, size, mtime, etag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(item_id, drive_id, parent_id, name, item_type, hash, size, mtime, etag, left_alone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(item_id) DO UPDATE SET drive_id = excluded.drive_id, parent_id = excluded.parent_id,
 			name = excluded.name, item_type = excluded.item_type, hash = excluded.hash, size = excluded.size,
-			mtime = excluded.mtime, etag = excluded.etag`
+			mtime = excluded.mtime, etag = excluded.etag, left_alone = excluded.left_alone`
 	// sqlDeleteRemoteSubtree deletes an item and all that is in it.
 	sqlDeleteRemoteSubtree = `WITH RECURSIVE gone(item_id) AS (
 			SELECT ?
@@ -74,8 +74,10 @@ func (s *SyncStore) applyObservationToTreeTx(
 		if err != nil {
 			return false, err
 		}
-		if err := upsertRemoteTreeTx(ctx, tx, item.DriveID.String(), parentID, slashpath.Base(item.Path), item.ItemType, &syncdecide.Facts{
-			ID: item.ItemID, Hash: item.Hash, Size: item.Size, SizeUnknown: item.SizeUnknown, ModTime: item.Mtime, ETag: item.ETag,
+		if err := upsertRemoteTreeTx(ctx, tx, item.DriveID.String(), &syncdecide.Entry{
+			Parent: parentID, Name: slashpath.Base(item.Path), Type: item.ItemType, LeftAlone: item.LeftAlone, Facts: syncdecide.Facts{
+				ID: item.ItemID, Hash: item.Hash, Size: item.Size, SizeUnknown: item.SizeUnknown, ModTime: item.Mtime, ETag: item.ETag,
+			},
 		}); err != nil {
 			return false, err
 		}
@@ -171,11 +173,10 @@ func takeLostItemTx(ctx context.Context, tx sqlTxRunner, itemID string) (lost bo
 
 // upsertRemoteTreeTx records where an item is, by the spelling of its name
 // paths are stored by: two items this computer stores as one are twins.
-func upsertRemoteTreeTx(
-	ctx context.Context, tx sqlTxRunner, driveID, parentID, name string, itemType syncdomain.ItemType, f *syncdecide.Facts,
-) error {
-	if _, err := tx.ExecContext(ctx, sqlUpsertRemoteTree, f.ID, driveID, parentID, namekey.Stored(name), itemType,
-		nullString(f.Hash), nullKnownInt64(f.Size, !f.SizeUnknown), nullOptionalInt64(f.ModTime), nullString(f.ETag)); err != nil {
+func upsertRemoteTreeTx(ctx context.Context, tx sqlTxRunner, driveID string, e *syncdecide.Entry) error {
+	f := &e.Facts
+	if _, err := tx.ExecContext(ctx, sqlUpsertRemoteTree, f.ID, driveID, e.Parent, namekey.Stored(e.Name), e.Type,
+		nullString(f.Hash), nullKnownInt64(f.Size, !f.SizeUnknown), nullOptionalInt64(f.ModTime), nullString(f.ETag), e.LeftAlone); err != nil {
 		return fmt.Errorf("syncstore: recording remote item %s: %w", f.ID, err)
 	}
 

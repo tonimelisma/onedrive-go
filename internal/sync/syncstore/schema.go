@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 42
+	currentSyncStoreGeneration = 43
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -155,7 +155,8 @@ CREATE TABLE remote_tree (
     hash      TEXT,
     size      INTEGER,
     mtime     INTEGER,
-    etag      TEXT
+    etag      TEXT,
+    left_alone INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_remote_tree_place ON remote_tree(parent_id, name);
 
@@ -179,14 +180,14 @@ CREATE VIEW synced AS
     WHERE i.r_id <> '' AND i.l_presence <> 0 AND i.r_presence <> 0 AND (i.l_presence = 1 OR i.r_presence = 1);
 
 CREATE VIEW remote_state AS
-    WITH RECURSIVE placed(item_id, path) AS (
-        SELECT '', ''
+    WITH RECURSIVE placed(item_id, path, left_alone) AS (
+        SELECT '', '', 0
         UNION ALL
-        SELECT r.item_id, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || r.name
+        SELECT r.item_id, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || r.name, p.left_alone OR r.left_alone
         FROM placed p JOIN remote_tree r ON r.parent_id = p.item_id
     )
     SELECT r.drive_id AS drive_id, r.item_id AS item_id, p.path AS path, r.item_type AS item_type,
-        r.hash AS hash, r.size AS size, r.mtime AS mtime, r.etag AS etag
+        r.hash AS hash, r.size AS size, r.mtime AS mtime, r.etag AS etag, p.left_alone AS left_alone
     FROM placed p JOIN remote_tree r ON r.item_id = p.item_id;
 `
 )

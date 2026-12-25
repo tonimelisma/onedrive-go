@@ -418,7 +418,7 @@ It is one question for every operation: does the live item still equal what the
 step was decided from? The step carries those facts once
 (`syncdecide.Step`, `Before` and `Source`) and no operation has a copy of its
 own. `stillThere` asks it of OneDrive (`differsThere` for type, drive and
-content, `sitsAt` for the name and the parent folder's ID), `differsHere` and
+content, where a folder that became a notebook is of another type, `sitsAt` for the name and the parent folder's ID), `differsHere` and
 `otherFile` of the entry here. A fact that either side lacks differs from
 nothing. Two operations have a second answer that lets them go on: a move that
 is already done (`movedThere`), and a delete whose place another entry has

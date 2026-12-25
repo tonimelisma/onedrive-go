@@ -63,7 +63,9 @@ type ObservedItem struct {
 	SizeUnknown bool
 	Mtime       int64
 	ETag        string
-	IsDeleted   bool
+	// LeftAlone says that sync touches neither the item nor anything in it.
+	LeftAlone bool
+	IsDeleted bool
 	// Missing says that OneDrive did not report the delete: a complete listing
 	// lacked the item, and a direct read did not find it.
 	Missing bool

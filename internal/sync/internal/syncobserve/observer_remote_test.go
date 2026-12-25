@@ -2809,7 +2809,7 @@ func TestWatch_OrphanUnderFetchedVaultStaysExcluded(t *testing.T) {
 
 			return &graph.Item{
 				ID: "vault-folder", Name: "Personal Vault", ParentID: "root", DriveID: driveID,
-				IsFolder: true, SpecialFolderName: specialFolderVault,
+				IsFolder: true, SpecialFolderName: "vault",
 			}, nil
 		},
 	}

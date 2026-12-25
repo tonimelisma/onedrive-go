@@ -270,7 +270,9 @@ func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error 
 		parentID = folder.Sides[syncdecide.OneDrive].Facts.ID
 	}
 
-	return upsertRemoteTreeTx(ctx, tx, c.DriveID.String(), parentID, place.Name, c.Step.Type, &c.Result.Facts)
+	return upsertRemoteTreeTx(ctx, tx, c.DriveID.String(), &syncdecide.Entry{
+		Parent: parentID, Name: place.Name, Type: c.Step.Type, Facts: c.Result.Facts,
+	})
 }
 
 func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was string) (folderMove, error) {
@@ -347,7 +349,7 @@ func (s *SyncStore) SaveAnswers(
 			continue
 		}
 		placed = append(placed, e.Ref)
-		err = upsertRemoteTreeTx(ctx, tx, driveID.String(), e.Parent, e.Name, e.Type, &e.Facts)
+		err = upsertRemoteTreeTx(ctx, tx, driveID.String(), e)
 		if err == nil {
 			err = foundItemTx(ctx, tx, e.Ref)
 		}

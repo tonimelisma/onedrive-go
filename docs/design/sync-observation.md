@@ -313,8 +313,14 @@ It owns:
   or known shortcut target fields
 - path reconstruction from parent chains
 - move detection against the synced state
-- sync-only suppression of Graph package/OneNote items and of bundles
-  (albums), with their descendants (R-2.4.16)
+- sync-only suppression of what is no ordinary file or folder
+  (`graph.Item.SpecialKind`: the Personal Vault, R-2.4.7, a package such as a
+  OneNote notebook, a bundle such as an album, R-2.4.16), with all that is in it.
+  A synced item that comes to be in one is still reported, with its new place and
+  marked if it is such a thing itself (`ObservedItem.LeftAlone`): kept at its old
+  place it would be changed and deleted by its ID, where it is now
+  (`TestRunOnce_NothingIsSyncedIntoWhatIsLeftAlone`,
+  `TestRunOnce_WhatIsInAFolderIsLeftAloneWithIt`)
 - kind without guessing (R-2.4.16): a non-deleted item with none of the file,
   folder, root, package, bundle or remoteItem facets
   (`graph.Item.TypeFacetMissing`) keeps its synced kind, and for a file its
@@ -330,7 +336,6 @@ It owns:
   folder planned a folder-to-file type change that deleted the local folder
 - a negative size is stored as unknown (`SizeUnknown`, a NULL
   `remote_state.size`), never as a size
-- sync-only suppression of Personal Vault content
 - malformed sparse-item rejection, including names that cannot be one local
   path segment (`.`, `..`, `/`, NUL, invalid UTF-8): the item and its
   descendants are skipped with a warning, never folded into another path
@@ -381,7 +386,7 @@ Sparse parent recovery is intentionally layered:
   Ancestors read in a window that stays incomplete are carried to its replay
   (`carriedAncestors`, forgotten once a window completes), so a window that
   needs more reads than one budget completes after a few replays (R-2.15.4)
-  A fetched ancestor carries its vault and package flags, so a child inside
+  A fetched ancestor carries what it is, so a child inside
   the Personal Vault or a OneNote package is still skipped exactly as if that
   ancestor had been in the window (`TestWatch_OrphanUnderFetchedVaultStaysExcluded`,
   `TestWatch_OrphanUnderFetchedPackageStaysExcluded`)

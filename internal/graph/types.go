@@ -88,6 +88,22 @@ func (i *Item) HoldsItems() bool {
 	return i.IsRoot || i.IsFolder || i.IsPackage
 }
 
+// SpecialKind says what an item is that is no ordinary file or folder, "" for
+// one that is: the Personal Vault, a package such as a OneNote notebook, or a
+// bundle such as an album.
+func (i *Item) SpecialKind() string {
+	switch {
+	case i.SpecialFolderName == "vault":
+		return "Personal Vault"
+	case i.IsPackage:
+		return "package"
+	case i.IsBundle:
+		return "bundle"
+	default:
+		return ""
+	}
+}
+
 // DeltaPage holds one page of delta query results.
 type DeltaPage struct {
 	Items     []Item

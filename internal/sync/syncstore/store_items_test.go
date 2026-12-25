@@ -499,7 +499,7 @@ func (d *itemDrive) strayThere() {
 		}
 	}
 	d.inTx(func(tx sqlTxRunner) error {
-		return upsertRemoteTreeTx(ctx, tx, itemTestDrive, lost, stray.Name, stray.Type, &stray.Facts)
+		return upsertRemoteTreeTx(ctx, tx, itemTestDrive, &syncdecide.Entry{Parent: lost, Name: stray.Name, Type: stray.Type, Facts: stray.Facts})
 	})
 }
 

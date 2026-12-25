@@ -350,6 +350,11 @@ policy, not configuration (R-6.4.3).
 
 ## What Sync Cannot Read
 
+A folder of OneDrive that is no ordinary one (`graph.Item.SpecialKind`: the
+Personal Vault, a notebook, an album) is left alone with all that is in it, whether
+the change list or a direct read shows it. The store keeps the mark
+(`remote_tree.left_alone`) and the look passes it down to what is in the folder.
+
 What a side has at a path with an observation issue that blocks its truth there
 ([sync-store.md](sync-store.md)), or below a read boundary, is left alone: it is
 neither gone nor changed, and no step touches it. So are paths the filter hides

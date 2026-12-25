@@ -116,7 +116,7 @@ func (w *StepWork) movedThere(item *graph.Item) bool {
 func (w *StepWork) differsThere(item *graph.Item) string {
 	live, known := liveFacts(item), &w.there().Facts
 	switch {
-	case liveType(item) != w.Step.Type:
+	case item.SpecialKind() != "", liveType(item) != w.Step.Type: // no step touches a notebook
 		return "type"
 	case !item.DriveID.IsZero() && !w.DriveID.IsZero() && item.DriveID != w.DriveID:
 		return "drive"
@@ -232,7 +232,7 @@ func remoteCreateParentGone(err error, op, parentID string) error {
 }
 
 func liveType(item *graph.Item) syncdomain.ItemType {
-	if item.IsFolder || item.IsRoot {
+	if item.HoldsItems() {
 		return syncdomain.ItemTypeFolder
 	}
 

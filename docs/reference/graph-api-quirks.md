@@ -193,6 +193,13 @@ direct file operations. Sync observation filters package items because they are
 not normal file/folder content. Items in a package name it as their parent, so
 the listing of a shared folder counts it with the folders (`Item.HoldsItems`).
 
+The Personal Vault is a folder whose `specialFolder.name` is `vault`. The answer
+about an item in a vault or a notebook says only which folder it is in; what that
+folder is takes a read of the folder. Sync takes it that an item moved into one
+keeps its ID, so that a request by ID reaches it there; no live probe has shown
+whether one moved into the vault does. `Item.SpecialKind` is the one place that tells a
+vault, a package and a bundle from an ordinary folder.
+
 ### Delta Endpoint Consistency Lag
 
 The delta endpoint (`/drives/{driveID}/root/delta`) aggregates changes from a different consistency domain than REST item endpoints. After a mutation (e.g., `DELETE /items/{id}`), a direct `GET` on the item returns 404 within seconds, but the delta endpoint may not include the change for 5-60+ seconds. This causes the delta response to lag behind the observable state of individual items.
