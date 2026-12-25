@@ -99,7 +99,7 @@ func envValuesOf(env []string, key string) []string {
 func TestWithTestUser_RunsGoTestAsTheUserThroughRunuser(t *testing.T) {
 	t.Parallel()
 
-	host := &fakeTestUserHost{euid: rootUID, tools: []string{"runuser", "setpriv", "su"}}
+	host := &fakeTestUserHost{euid: rootUID, tools: []string{"runuser"}}
 	inner := goEnvRunner()
 	var stderr bytes.Buffer
 	runner, err := withTestUser(inner, asUserTestName, host.host(), &stderr)
@@ -186,40 +186,6 @@ func TestWithTestUser_TrustsTheCheckoutBehindAWorktree(t *testing.T) {
 }
 
 // Validates: R-6.10.38
-func TestWithTestUser_FallsBackToSetprivThenSu(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		tool     string
-		wantArgs []string
-	}{
-		{
-			tool:     "setpriv",
-			wantArgs: []string{"--reuid=1001", "--regid=1002", "--init-groups", "--", asUserTestGoBinary, "test", "./..."},
-		},
-		{
-			tool:     "su",
-			wantArgs: []string{"-s", "/bin/sh", "-c", `exec "$0" "$@"`, asUserTestName, asUserTestGoBinary, "test", "./..."},
-		},
-	} {
-		t.Run(tc.tool, func(t *testing.T) {
-			t.Parallel()
-
-			host := &fakeTestUserHost{euid: rootUID, tools: []string{tc.tool}}
-			inner := goEnvRunner()
-			runner, err := withTestUser(inner, asUserTestName, host.host(), &bytes.Buffer{})
-			require.NoError(t, err)
-
-			require.NoError(t, runner.Run(t.Context(), "/repo", nil, &bytes.Buffer{}, &bytes.Buffer{}, "go", "test", "./..."))
-			require.Len(t, inner.runCommands, 1)
-			assert.Equal(t, "/usr/bin/"+tc.tool, inner.runCommands[0].name)
-			assert.Equal(t, tc.wantArgs, inner.runCommands[0].args)
-			assert.Equal(t, []string{asUserTestHome}, envValuesOf(inner.runCommands[0].env, "HOME"))
-		})
-	}
-}
-
-// Validates: R-6.10.38
 func TestWithTestUser_HandsTheCoverageProfileToTheUser(t *testing.T) {
 	t.Parallel()
 
@@ -301,7 +267,7 @@ func TestWithTestUser_RefusesWhatItCannotDo(t *testing.T) {
 	noTool := &fakeTestUserHost{euid: rootUID}
 	_, err = withTestUser(&fakeRunner{}, asUserTestName, noTool.host(), &bytes.Buffer{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "none of runuser, setpriv, su is installed")
+	assert.Contains(t, err.Error(), "find runuser")
 
 	root := &fakeTestUserHost{euid: rootUID, tools: []string{"runuser"}}
 	_, err = withTestUser(&fakeRunner{}, "nobody-here", root.host(), &bytes.Buffer{})

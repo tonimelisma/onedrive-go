@@ -171,7 +171,6 @@ type VerifyStepSummary struct {
 
 type E2EBucketSummary struct {
 	Name       string `json:"name"`
-	Kind       string `json:"kind"`
 	RunPattern string `json:"run_pattern"`
 	Parallel   int    `json:"parallel"`
 	Timeout    string `json:"timeout"`
@@ -205,17 +204,8 @@ type verifySummaryCollector struct {
 	stepLogs *stepLogs
 }
 
-type fullE2EBucketKind string
-
-const (
-	fullE2EBucketKindParallelMisc      fullE2EBucketKind = "parallel_misc"
-	fullE2EBucketKindSerialSync        fullE2EBucketKind = "serial_sync"
-	fullE2EBucketKindSerialWatchShared fullE2EBucketKind = "serial_watch_shared"
-)
-
 type fullE2EBucketSpec struct {
 	Name      verifyStepName
-	Kind      fullE2EBucketKind
 	TestNames []string
 	Parallel  int
 	Timeout   string
@@ -947,7 +937,6 @@ func verifyStepNames() []verifyStepName {
 		outputBoundariesStepName,
 		testConventionsStepName,
 		specGovernsStepName,
-		mutexOwnershipDocsStepName,
 		requirementTraceabilityStepName,
 		markdownLinksStepName,
 		namedIdentifiersStepName,
@@ -991,9 +980,7 @@ func (name verifyStepName) runsGoTest() bool {
 		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName, seedsStepName, failedTestRerunStepName:
 		return true
 	case formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,
-		specGovernsStepName,
-		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName,
-		namedIdentifiersStepName, buildStepName,
+		specGovernsStepName, requirementTraceabilityStepName, markdownLinksStepName, namedIdentifiersStepName, buildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName:
 		return false
 	}
@@ -1048,7 +1035,6 @@ const (
 	outputBoundariesStepName        verifyStepName = "output-boundaries"
 	testConventionsStepName         verifyStepName = "test-conventions"
 	specGovernsStepName             verifyStepName = "spec-governs"
-	mutexOwnershipDocsStepName      verifyStepName = "mutex-ownership-docs"
 	requirementTraceabilityStepName verifyStepName = "requirement-traceability"
 	markdownLinksStepName           verifyStepName = "markdown-links"
 	namedIdentifiersStepName        verifyStepName = "named-identifiers"
@@ -1056,14 +1042,13 @@ const (
 
 // repoRuleSteps are the repository's static rules that lint cannot state: the
 // flattened-error-attribute, integration-test-name, spec-ownership,
-// mutex-doc, traceability, Markdown-link and named-identifier checks. They
+// traceability, Markdown-link and named-identifier checks. They
 // take seconds, so every profile that builds the tree runs them.
 func repoRuleSteps() []verifyStep {
 	return []verifyStep{
 		{name: outputBoundariesStepName, run: runOutputBoundaries},
 		{name: testConventionsStepName, run: runTestConventions},
 		{name: specGovernsStepName, run: runSpecGoverns},
-		{name: mutexOwnershipDocsStepName, run: runMutexDocs},
 		{name: requirementTraceabilityStepName, run: runRequirementTraceability},
 		{name: markdownLinksStepName, run: runMarkdownLinks},
 		{name: namedIdentifiersStepName, run: runNamedIdentifiers},

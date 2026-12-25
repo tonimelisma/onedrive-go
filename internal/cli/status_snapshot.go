@@ -1,10 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,15 +81,26 @@ type statusAccount struct {
 	SignInRequired *statusSignInRequired `json:"sign_in_required,omitempty"`
 	Drives         []statusDrive         `json:"drives"`
 
-	DriveType  string `json:"-"`
-	AuthState  string `json:"-"`
-	AuthReason string `json:"-"`
-	AuthAction string `json:"-"`
+	DriveType string `json:"-"`
 }
 
+// statusSignInRequired is the sign-in an account needs, for cause.
 type statusSignInRequired struct {
 	Reason string `json:"reason"`
 	Action string `json:"action"`
+
+	cause authstate.Reason
+}
+
+// signInRequired is the sign-in an account needs for reason, nil when it
+// needs none.
+func signInRequired(reason authstate.Reason) *statusSignInRequired {
+	if reason == "" {
+		return nil
+	}
+	text := authReasonTextFor(reason)
+
+	return &statusSignInRequired{Reason: text.Reason, Action: text.Action, cause: reason}
 }
 
 type statusStorage struct {
@@ -257,8 +269,12 @@ func runStatusCommand(ctx context.Context, cc *CLIContext, showPerf bool) error 
 func logStatusAnswer(accounts []statusAccount, logger *slog.Logger) {
 	for i := range accounts {
 		account := &accounts[i]
+		var signIn authstate.Reason
+		if account.SignInRequired != nil {
+			signIn = account.SignInRequired.cause
+		}
 		logger.Debug("status: account",
-			"account", account.Email, "auth_state", account.AuthState, "auth_reason", account.AuthReason,
+			"account", account.Email, "auth_state", authStateOf(signIn), "auth_reason", string(signIn),
 			"drives", len(account.Drives))
 		for j := range account.Drives {
 			drive := &account.Drives[j]
@@ -388,11 +404,6 @@ func (q *liveSyncStateQuerier) QuerySyncState(
 	return querySyncStateWithOptions(ctx, statePath, q.logger, root, filter, q.verbose, defaultVisiblePaths)
 }
 
-type childMountStatusInput struct {
-	ParentID driveid.CanonicalID
-	Root     syncshortcut.ShortcutRootStatusView
-}
-
 func buildStatusAccountsFromViews(
 	ctx context.Context,
 	cfg *config.Config,
@@ -400,38 +411,26 @@ func buildStatusAccountsFromViews(
 	views []accountView,
 	syncQ syncStateQuerier,
 ) []statusAccount {
-	childrenByParent := groupChildMountsByParent(shortcutRoots)
 	accounts := make([]statusAccount, 0, len(views))
 
 	for i := range views {
 		view := views[i]
-		driveIDs := append([]driveid.CanonicalID(nil), view.ConfiguredDriveIDs...)
-		sort.Slice(driveIDs, func(i, j int) bool { return driveIDs[i].String() < driveIDs[j].String() })
 		acct := statusAccount{
-			AccountKey:  view.AccountCanonicalID.String(),
-			Email:       view.Email,
-			DriveType:   view.DriveType,
-			AuthState:   view.AuthHealth.State,
-			AuthReason:  string(view.AuthHealth.Reason),
-			AuthAction:  view.AuthHealth.Action,
-			DisplayName: view.DisplayName,
-			OrgName:     view.OrgName,
-			Drives:      make([]statusDrive, 0, len(driveIDs)),
+			AccountKey:     view.AccountCanonicalID.String(),
+			Email:          view.Email,
+			DriveType:      view.DriveType,
+			DisplayName:    view.DisplayName,
+			SignInRequired: signInRequired(view.SignIn),
+			OrgName:        view.OrgName,
+			Drives:         make([]statusDrive, 0, len(view.ConfiguredDriveIDs)),
 		}
-		setAccountSignInRequired(&acct)
 
-		for _, cid := range driveIDs {
+		for _, cid := range view.ConfiguredDriveIDs {
 			d := cfg.Drives[cid]
 			drive := buildConfiguredStatusDrive(ctx, cfg, cid, &d, &acct, syncQ)
-			children := childrenByParent[cid]
-			for childIndex := range children {
-				childDrive := buildChildStatusDrive(
-					ctx,
-					&d,
-					&children[childIndex],
-					syncQ,
-				)
-				drive.SharedFolders = append(drive.SharedFolders, childDrive)
+			roots := sortedShortcutRoots(shortcutRoots[cid])
+			for j := range roots {
+				drive.SharedFolders = append(drive.SharedFolders, buildChildStatusDrive(ctx, cid, &d, &roots[j], syncQ))
 			}
 			acct.Drives = append(acct.Drives, drive)
 		}
@@ -450,17 +449,6 @@ func driveState(d *config.Drive) string {
 	}
 
 	return driveStateReady
-}
-
-func setAccountSignInRequired(acct *statusAccount) {
-	if acct.AuthState != authStateRequired {
-		return
-	}
-
-	acct.SignInRequired = &statusSignInRequired{
-		Reason: authReasonTextFor(authstate.Reason(acct.AuthReason)).Reason,
-		Action: acct.AuthAction,
-	}
 }
 
 func statusDriveKind(cid driveid.CanonicalID) string {
@@ -522,7 +510,7 @@ func finalizeStatusDriveState(drive *statusDrive) {
 	}
 	// A store that cannot be used is said of a paused drive too: resuming it
 	// would not sync it.
-	if markStatusDriveSyncStateProblem(drive, "") || drive.State == driveStatePaused {
+	if markStatusDriveSyncStateProblem(drive) || drive.State == driveStatePaused {
 		return
 	}
 	if drive.SyncState.NeverSynced {
@@ -561,11 +549,10 @@ func finalizeStatusDriveState(drive *statusDrive) {
 // markStatusDriveSyncStateProblem renders a drive whose sync state could not
 // be used and reports whether it did. A state DB another version wrote is
 // named for that version: an older one is not synced yet (the next sync
-// rebuilds it), a newer one is unavailable, and resetCommand, when set, is
-// offered after the newer version. Any other read failure is unavailable,
-// with the plain reason and the raw error as the debug detail, so an
-// unreadable data directory never reads as "up to date".
-func markStatusDriveSyncStateProblem(drive *statusDrive, resetCommand string) bool {
+// rebuilds it), a newer one is unavailable. Any other read failure is
+// unavailable, with the plain reason and the raw error as the debug detail,
+// so an unreadable data directory never reads as "up to date".
+func markStatusDriveSyncStateProblem(drive *statusDrive) bool {
 	syncState := drive.SyncState
 	if syncState == nil {
 		return false
@@ -582,10 +569,6 @@ func markStatusDriveSyncStateProblem(drive *statusDrive, resetCommand string) bo
 		drive.StateReason = syncStateFromNewerVersionReason
 		drive.StateDetail = syncStateFromNewerVersionDetail
 		drive.RecoveryAction = syncStateFromNewerVersionAction
-		if resetCommand != "" {
-			drive.RecoveryAction += " To start this drive's sync state over with this version instead, run '" +
-				resetCommand + "'."
-		}
 	case syncState.ReadError != "":
 		drive.State = driveStateUnavailable
 		drive.StateReason = syncStateUnreadableReason
@@ -599,30 +582,12 @@ func markStatusDriveSyncStateProblem(drive *statusDrive, resetCommand string) bo
 	return true
 }
 
-func groupChildMountsByParent(
-	shortcutRoots map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView,
-) map[driveid.CanonicalID][]childMountStatusInput {
-	grouped := make(map[driveid.CanonicalID][]childMountStatusInput)
-	for parentID, roots := range shortcutRoots {
-		for i := range roots {
-			grouped[parentID] = append(grouped[parentID], childMountStatusInput{
-				ParentID: parentID,
-				Root:     roots[i],
-			})
-		}
-	}
-
-	for parentID := range grouped {
-		sort.Slice(grouped[parentID], func(i, j int) bool {
-			if grouped[parentID][i].Root.SortPath == grouped[parentID][j].Root.SortPath {
-				return grouped[parentID][i].Root.MountID < grouped[parentID][j].Root.MountID
-			}
-
-			return grouped[parentID][i].Root.SortPath < grouped[parentID][j].Root.SortPath
-		})
-	}
-
-	return grouped
+// sortedShortcutRoots is the drive's shared folders in the order status shows
+// them: by path, then by mount ID.
+func sortedShortcutRoots(roots []syncshortcut.ShortcutRootStatusView) []syncshortcut.ShortcutRootStatusView {
+	return slices.SortedFunc(slices.Values(roots), func(a, b syncshortcut.ShortcutRootStatusView) int {
+		return cmp.Or(cmp.Compare(a.SortPath, b.SortPath), cmp.Compare(a.MountID, b.MountID))
+	})
 }
 
 func buildConfiguredStatusDrive(
@@ -633,17 +598,15 @@ func buildConfiguredStatusDrive(
 	acct *statusAccount,
 	syncQ syncStateQuerier,
 ) statusDrive {
-	state, syncState := configuredDriveState(ctx, cid, drive, syncQ)
-	status := statusDrive{
-		InternalID: cid.String(),
-		Kind:       statusDriveKind(cid),
-		Name:       statusConfiguredDriveName(cid, drive, acct),
-		Folder:     shownSyncDir(cfg, cid, slog.New(slog.DiscardHandler)),
-		State:      state,
-		SyncState:  syncState,
-		MountRef:   config.MountRef(cid.String()),
+	status := configuredDriveState(ctx, cid, drive, syncQ)
+	status.Kind = statusDriveKind(cid)
+	status.Name = statusConfiguredDriveName(cid, drive, acct)
+	status.Folder = shownSyncDir(cfg, cid, slog.New(slog.DiscardHandler))
+	status.MountRef = config.MountRef(cid.String())
+	if status.StateReason == syncStateFromNewerVersionReason {
+		status.RecoveryAction += " To start this drive's sync state over with this version instead, run '" +
+			syncStateResetCommand(cid) + "'."
 	}
-	markStatusDriveSyncStateProblem(&status, syncStateResetCommand(cid))
 
 	return status
 }
@@ -652,14 +615,14 @@ func buildConfiguredStatusDrive(
 // shared by status and drive list so they never disagree: paused, else not
 // synced when there is no state database (it has never synced here, so "up to
 // date" would be false), then refined by what the state database records
-// (issues, pending) through finalizeStatusDriveState. It also returns the
-// sync state it read, for status to render.
+// (issues, pending) through finalizeStatusDriveState. The drive it returns
+// holds the ID, the state with its explanation, and the sync state it read.
 func configuredDriveState(
 	ctx context.Context,
 	cid driveid.CanonicalID,
 	drive *config.Drive,
 	syncQ syncStateQuerier,
-) (string, *syncStateInfo) {
+) statusDrive {
 	state, checkErr := configuredDriveListState(cid, drive.IsPaused(time.Now()))
 	if checkErr != nil {
 		// The state database cannot be checked: the drive is unavailable
@@ -667,30 +630,30 @@ func configuredDriveState(
 		// the querier reports the same failure once at Warn.
 		state = driveStateNotSynced
 	}
-	probe := statusDrive{State: state}
-	probe.SyncState = syncQ.QuerySyncState(
+	status := statusDrive{InternalID: cid.String(), State: state}
+	status.SyncState = syncQ.QuerySyncState(
 		ctx, config.DriveStatePath(cid), statusStoreRootDrive, contentFilterConfigFor(&drive.DriveFilterConfig),
 	)
 	if checkErr != nil {
-		if probe.SyncState == nil {
-			probe.SyncState = &syncStateInfo{}
+		if status.SyncState == nil {
+			status.SyncState = &syncStateInfo{}
 		}
-		if probe.SyncState.ReadError == "" {
-			probe.SyncState.ReadError = checkErr.Error()
+		if status.SyncState.ReadError == "" {
+			status.SyncState.ReadError = checkErr.Error()
 		}
 	}
-	finalizeStatusDriveState(&probe)
+	finalizeStatusDriveState(&status)
 
-	return probe.State, probe.SyncState
+	return status
 }
 
 func buildChildStatusDrive(
 	ctx context.Context,
+	parentID driveid.CanonicalID,
 	parentDrive *config.Drive,
-	child *childMountStatusInput,
+	root *syncshortcut.ShortcutRootStatusView,
 	syncQ syncStateQuerier,
 ) statusDrive {
-	root := child.Root
 	metadata := root.Metadata
 	state := driveState(parentDrive)
 	if metadata.DisplayState != "" {
@@ -703,7 +666,7 @@ func buildChildStatusDrive(
 	}
 	status := statusDrive{
 		InternalID:       root.MountID,
-		NamespaceID:      child.ParentID.String(),
+		NamespaceID:      parentID.String(),
 		Kind:             statusDriveKindSharedFolder,
 		Name:             name,
 		Folder:           root.DisplayLocalRoot,

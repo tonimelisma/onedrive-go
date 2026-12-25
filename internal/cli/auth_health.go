@@ -102,9 +102,6 @@ func inspectSavedLogin(account driveid.CanonicalID, logger *slog.Logger) authsta
 
 		return reason
 	}
-	if tokenPath == "" {
-		return answer(authstate.ReasonMissingLogin, nil)
-	}
 	exists, err := managedPathExists(tokenPath)
 	if err != nil {
 		// Not "missing login": a sign-in would write to the same unreadable
@@ -168,8 +165,8 @@ func authRequirement(account *accountView) accountAuthRequirement {
 		Email:       account.Email,
 		DisplayName: account.DisplayName,
 		DriveType:   account.DriveType,
-		Reason:      account.AuthHealth.Reason,
-		Action:      account.AuthHealth.Action,
+		Reason:      account.SignIn,
+		Action:      authReasonTextFor(account.SignIn).Action,
 		StateDBs:    account.StateDBCount,
 	}
 }

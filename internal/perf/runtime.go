@@ -7,9 +7,9 @@ import (
 
 type Runtime struct {
 	collector *Collector
-	// captureMu guards capturing, which admits one profile capture at a time.
+	// captureMu is held for the length of a profile capture, so one runs at a
+	// time. It guards no field.
 	captureMu sync.Mutex
-	capturing bool
 
 	// mu guards mounts, which per-mount collectors register into.
 	mu     sync.RWMutex
@@ -72,7 +72,7 @@ func (r *Runtime) SnapshotByMount() map[string]Snapshot {
 }
 
 func (r *Runtime) AggregateSnapshot() Snapshot {
-	if r == nil || r.collector == nil {
+	if r == nil {
 		return Snapshot{}
 	}
 
@@ -84,18 +84,10 @@ func (r *Runtime) Capture(ctx context.Context, opts CaptureOptions) (CaptureResu
 		return CaptureResult{}, ErrCaptureUnavailable
 	}
 
-	r.captureMu.Lock()
-	if r.capturing {
-		r.captureMu.Unlock()
+	if !r.captureMu.TryLock() {
 		return CaptureResult{}, ErrCaptureInProgress
 	}
-	r.capturing = true
-	r.captureMu.Unlock()
-	defer func() {
-		r.captureMu.Lock()
-		r.capturing = false
-		r.captureMu.Unlock()
-	}()
+	defer r.captureMu.Unlock()
 
 	return captureBundle(ctx, opts, r)
 }

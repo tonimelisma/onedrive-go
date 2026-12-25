@@ -62,7 +62,7 @@ func TestReadStressMarksListsTheTestsMarkedToRepeat(t *testing.T) {
 	plantStressTests(t, root, "internal/sync/inner/a_darwin_test.go",
 		"//stress:repeat", "func TestA_StopsOnCancel(t *testing.T) {}",
 		"", "//stress:repeat", "func TestZ_Holds(t *testing.T) {}")
-	plantStressTests(t, root, "internal/syncverify/other_test.go", "func TestWatchElsewhere(t *testing.T) {}")
+	plantStressTests(t, root, "internal/synctree/other_test.go", "func TestWatchElsewhere(t *testing.T) {}")
 
 	repeated, err := readStressMarks(root)
 	require.NoError(t, err)

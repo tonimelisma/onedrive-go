@@ -174,7 +174,7 @@ func (s *shortcutRoots) confirmShortcutOmission(
 		s.logOmissionConfirmed(root, "deleted")
 		return
 	case live.RemoteItemID != root.RemoteItemID ||
-		(live.RemoteDriveID != "" && !driveid.New(live.RemoteDriveID).Equal(root.RemoteDriveID)):
+		(live.RemoteDriveID != "" && driveid.New(live.RemoteDriveID) != root.RemoteDriveID):
 		s.logOmissionConfirmed(root, "points to another folder")
 		return
 	}

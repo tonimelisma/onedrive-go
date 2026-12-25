@@ -135,12 +135,11 @@ func TestNewSessionRuntime(t *testing.T) {
 
 // --- SessionRuntime interactive session error paths ---
 
-func TestSessionRuntime_EmptyTokenPath(t *testing.T) {
+func TestSessionRuntime_ADriveWithoutAnAccountHasNoSignIn(t *testing.T) {
 	p := NewSessionRuntime("test/1.0", discardLogger())
 
 	_, err := p.InteractiveSession(&MountSessionConfig{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "token path")
+	require.ErrorIs(t, err, errDriveAccountUnknown)
 }
 
 func TestSessionRuntime_NotLoggedIn(t *testing.T) {
@@ -622,20 +621,6 @@ func TestSessionRuntime_BootstrapClientKeepsNotLoggedIn(t *testing.T) {
 	_, err = runtime.BootstrapClient(tokenPath)
 	require.ErrorIs(t, err, graph.ErrNotLoggedIn)
 	assert.Equal(t, 2, sourcesTried, "a failed load is not cached: a later login in the same process is picked up")
-}
-
-// Validates: R-6.8.27
-func TestSessionRuntime_BootstrapClientNeedsATokenPath(t *testing.T) {
-	runtime := NewSessionRuntime("test/1.0", discardLogger())
-	runtime.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
-		assert.Fail(t, "no token source may be built for an empty path")
-		return &stubTokenSource{}, nil
-	}
-
-	client, err := runtime.BootstrapClient("")
-	require.Error(t, err)
-	assert.Nil(t, client)
-	assert.Contains(t, err.Error(), "token path")
 }
 
 // Validates: R-6.8.27

@@ -66,11 +66,6 @@ func standaloneMountConfigFromResolvedDrive(
 		}
 	}
 
-	statePath := rd.StatePath()
-	if statePath == "" {
-		return multisync.StandaloneMountConfig{}, fmt.Errorf("state path is required for %s", rd.CanonicalID)
-	}
-
 	tokenOwnerCanonical, err := config.TokenAccountCanonicalID(rd.CanonicalID)
 	if err != nil {
 		return multisync.StandaloneMountConfig{}, fmt.Errorf("token owner for %s: %w", rd.CanonicalID, err)
@@ -86,7 +81,7 @@ func standaloneMountConfigFromResolvedDrive(
 		CanonicalID:            rd.CanonicalID,
 		DisplayName:            rd.DisplayName,
 		SyncRoot:               rd.SyncDir,
-		StatePath:              statePath,
+		StatePath:              rd.StatePath(),
 		RemoteDriveID:          rd.DriveID,
 		RemoteRootItemID:       rd.RemoteRootItemID,
 		TokenOwnerCanonical:    tokenOwnerCanonical,

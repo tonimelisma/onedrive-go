@@ -49,74 +49,69 @@ func xdgRoot(name string) string {
 	return value
 }
 
-// DefaultConfigDir returns the platform-specific directory for config files.
-// XDG_CONFIG_HOME is checked first on ALL platforms (enables test isolation),
-// when it is absolute (xdgRoot).
-// Fallbacks: Linux ~/.config, macOS ~/Library/Application Support, other ~/.config.
+// DefaultConfigDir returns the platform-specific directory for config files:
+// below XDG_CONFIG_HOME on every platform (enables test isolation), when it is
+// absolute (xdgRoot), else ~/Library/Application Support on macOS and
+// ~/.config elsewhere. It is empty when neither is known, which CheckFolders
+// refuses before a command starts; nothing after it asks again.
 func DefaultConfigDir() string {
-	if xdg := xdgRoot("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, appName)
-	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-
-	switch runtime.GOOS {
-	case platformDarwin:
-		return filepath.Join(home, "Library", "Application Support", appName)
-	default:
-		return filepath.Join(home, ".config", appName)
-	}
+	return appDir("XDG_CONFIG_HOME", ".config")
 }
 
 // DefaultDataDir returns the platform-specific directory for application data
-// (state databases, logs, tokens).
-// XDG_DATA_HOME is checked first on ALL platforms (enables test isolation),
-// when it is absolute (xdgRoot).
-// Fallbacks: Linux ~/.local/share, macOS ~/Library/Application Support, other ~/.local/share.
+// (state databases, logs, tokens), as DefaultConfigDir does: below
+// XDG_DATA_HOME, else ~/Library/Application Support or ~/.local/share.
 func DefaultDataDir() string {
-	if xdg := xdgRoot("XDG_DATA_HOME"); xdg != "" {
+	return appDir("XDG_DATA_HOME", filepath.Join(".local", "share"))
+}
+
+// appDir is the application's directory below the XDG root in the variable
+// xdgName, else below its place in the home folder, which is belowHome
+// everywhere but on macOS.
+func appDir(xdgName, belowHome string) string {
+	if xdg := xdgRoot(xdgName); xdg != "" {
 		return filepath.Join(xdg, appName)
 	}
 
 	home, err := os.UserHomeDir()
-	if err != nil {
+	if err != nil || !filepath.IsAbs(home) {
 		return ""
 	}
-
-	switch runtime.GOOS {
-	case platformDarwin:
-		return filepath.Join(home, "Library", "Application Support", appName)
-	default:
-		return filepath.Join(home, ".local", "share", appName)
+	if runtime.GOOS == platformDarwin {
+		belowHome = filepath.Join("Library", "Application Support")
 	}
+
+	return filepath.Join(home, belowHome, appName)
+}
+
+// ErrNoHomeFolder reports that there is no folder to keep the configuration
+// or the data in.
+var ErrNoHomeFolder = errors.New("cannot tell where to keep the configuration and sign-ins")
+
+// CheckFolders refuses an environment that names no folder for the
+// configuration or none for the data: HOME is not set, and neither are the
+// XDG roots that would do in its place.
+func CheckFolders() error {
+	if DefaultConfigDir() != "" && DefaultDataDir() != "" {
+		return nil
+	}
+
+	return fmt.Errorf("%w: HOME is not set to an absolute path. Set it, "+
+		"or set XDG_CONFIG_HOME and XDG_DATA_HOME to absolute paths", ErrNoHomeFolder)
 }
 
 // logDirName is the folder of the data directory both logs are kept in.
 const logDirName = "logs"
 
 // DefaultLogFilePath is where the log file goes unless log_file names another
-// place. It is empty, which turns file logging off, when there is no home
-// directory to put it in.
+// place.
 func DefaultLogFilePath() string {
-	return defaultLogPath(appName + ".log")
+	return filepath.Join(DefaultDataDir(), logDirName, appName+".log")
 }
 
-// ActivityLogPath is where the activity log is kept, or empty when there is
-// no home directory to put it in.
+// ActivityLogPath is where the activity log is kept.
 func ActivityLogPath() string {
-	return defaultLogPath("activity.jsonl")
-}
-
-func defaultLogPath(name string) string {
-	dataDir := DefaultDataDir()
-	if dataDir == "" {
-		return ""
-	}
-
-	return filepath.Join(dataDir, logDirName, name)
+	return filepath.Join(DefaultDataDir(), logDirName, "activity.jsonl")
 }
 
 // ErrDevBuildUnsafe reports a development build started without full XDG
@@ -152,12 +147,7 @@ func CheckDevSafe() error {
 // the single local IPC boundary for daemon status, reload, stop, and perf
 // requests.
 func ControlSocketPath() (string, error) {
-	dir := DefaultDataDir()
-	if dir == "" {
-		return "", errors.New("resolve control socket path: no data directory available")
-	}
-
-	return ControlSocketPathForDataDir(dir)
+	return ControlSocketPathForDataDir(DefaultDataDir())
 }
 
 // ControlSocketPathForDataDir derives the runtime control socket path for a
@@ -194,10 +184,5 @@ func IsRuntimeSocketDir(dir string) bool {
 // This is used as the fallback when neither ONEDRIVE_GO_CONFIG nor
 // --config is specified.
 func DefaultConfigPath() string {
-	dir := DefaultConfigDir()
-	if dir == "" {
-		return ""
-	}
-
-	return filepath.Join(dir, configFileName)
+	return filepath.Join(DefaultConfigDir(), configFileName)
 }

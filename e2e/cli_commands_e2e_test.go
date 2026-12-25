@@ -158,8 +158,8 @@ func TestE2E_Status_JSON_IssueDetails(t *testing.T) {
 	assert.Contains(t, strings.Join(issue.Paths, "\n"), filepath.ToSlash(filepath.Join(testFolder, "CON.txt")))
 }
 
-// TestE2E_InternalBaselineVerification_AfterSync validates that the internal
-// baseline verifier reports a clean tree after sync.
+// TestE2E_InternalBaselineVerification_AfterSync validates that after a sync
+// the state database holds the hash of every synced file.
 func TestE2E_InternalBaselineVerification_AfterSync(t *testing.T) {
 	t.Parallel()
 	registerLogDump(t)
@@ -179,10 +179,9 @@ func TestE2E_InternalBaselineVerification_AfterSync(t *testing.T) {
 
 	runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
 
-	report, err := verifyBaselineReport(t, cfgPath, env)
-	require.NoError(t, err)
-	assert.Equal(t, 3, report.Verified)
-	assert.Empty(t, report.Mismatches)
+	same, differing := compareWithBaseline(t, cfgPath, env)
+	assert.Equal(t, 3, same)
+	assert.Empty(t, differing)
 }
 
 // TestE2E_RecycleBin_Roundtrip validates the full recycle bin workflow:

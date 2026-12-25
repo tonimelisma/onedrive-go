@@ -82,15 +82,6 @@ func TestID_IsZero(t *testing.T) {
 	}
 }
 
-func TestID_Equal(t *testing.T) {
-	a := New("ABC123DEF4567890")
-	b := New("abc123def4567890")
-	c := New("different1234567")
-
-	assert.True(t, a.Equal(b), "expected case-different IDs to be equal after normalization")
-	assert.False(t, a.Equal(c), "expected different IDs to not be equal")
-}
-
 func TestID_MarshalText(t *testing.T) {
 	id := New("ABC123DEF4567890")
 
@@ -166,18 +157,11 @@ func TestID_RoundTrip(t *testing.T) {
 	err = restored.Scan(val)
 	require.NoError(t, err)
 
-	assert.True(t, original.Equal(restored), "round-trip failed: original=%q, restored=%q", original.String(), restored.String())
-}
-
-func TestNew_EmptyEqualsZeroValue(t *testing.T) {
-	// New("") must produce the same ID as the zero value ID{}.
-	// This ensures a single zero representation — no identity split.
-	assert.True(t, New("").Equal(ID{}), "New(\"\") must equal ID{}")
-	assert.True(t, New("").IsZero(), "New(\"\") must be zero")
+	assert.Equal(t, original, restored)
 }
 
 func TestID_EmptyString_SQLRoundTrip(t *testing.T) {
-	// Verify SQL roundtrip: New("") → Value() → Scan() → Equal(New("")).
+	// Verify SQL roundtrip: New("") → Value() → Scan() → New("").
 	original := New("")
 
 	val, err := original.Value()
@@ -190,5 +174,5 @@ func TestID_EmptyString_SQLRoundTrip(t *testing.T) {
 	err = restored.Scan(val)
 	require.NoError(t, err)
 
-	assert.True(t, original.Equal(restored), "round-trip failed: original=%q, restored=%q", original.String(), restored.String())
+	assert.Equal(t, original, restored)
 }

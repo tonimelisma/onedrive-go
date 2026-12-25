@@ -176,29 +176,6 @@ func TestCanonicalID_SharedTextRoundTrip(t *testing.T) {
 	assert.Equal(t, original.SourceItemID(), restored.SourceItemID())
 }
 
-func TestCanonicalID_Equal(t *testing.T) {
-	tests := []struct {
-		name string
-		a    CanonicalID
-		b    CanonicalID
-		want bool
-	}{
-		{"same personal", MustCanonicalID("personal:user-example-com"), MustCanonicalID("personal:user-example-com"), true},
-		{"different account", MustCanonicalID("personal:a-example-com"), MustCanonicalID("personal:b-example-com"), false},
-		{"different type", MustCanonicalID("personal:user-example-com"), MustCanonicalID("business:user-example-com"), false},
-		{"same shared", MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), true},
-		{"different shared item", MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:02GHIJKL"), false},
-		{"both zero", CanonicalID{}, CanonicalID{}, true},
-		{"zero vs non-zero", CanonicalID{}, MustCanonicalID("personal:user-example-com"), false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, tt.a.Equal(tt.b))
-		})
-	}
-}
-
 func TestCanonicalID_SharedFieldIsolation(t *testing.T) {
 	// Verify that shared fields (sourceDriveID, sourceItemID) don't leak
 	// into SharePoint fields (site, library) and vice versa.
@@ -214,17 +191,8 @@ func TestCanonicalID_SharedFieldIsolation(t *testing.T) {
 	assert.Empty(t, sp.SourceItemID())
 }
 
-func TestID_Equal_ZeroValues(t *testing.T) {
-	// Both are "zero" per IsZero() — they must be Equal.
-	empty := New("")
-	zeros := New("0")
-	structZero := ID{}
-
-	assert.True(t, empty.Equal(structZero), "New(\"\").Equal(ID{}) must be true — both are zero")
-	assert.True(t, zeros.Equal(structZero), "New(\"0\").Equal(ID{}) must be true — both are zero")
-	assert.True(t, empty.Equal(zeros), "New(\"\").Equal(New(\"0\")) must be true — both are zero")
-}
-
-func TestIsValidDriveType_Shared(t *testing.T) {
-	assert.True(t, isValidDriveType("shared"))
+func TestNew_ZeroHasOneForm(t *testing.T) {
+	for _, raw := range []string{"", "0", "0000000000000000", "00000000000000000"} {
+		assert.Equal(t, ID{}, New(raw), "%q", raw)
+	}
 }

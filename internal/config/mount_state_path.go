@@ -22,7 +22,7 @@ func MountStatePath(mountID string) string {
 
 func MountStatePathForDataDir(dataDir string, mountID string) string {
 	ref := MountRef(mountID)
-	if dataDir == "" || ref == "" {
+	if ref == "" {
 		return ""
 	}
 

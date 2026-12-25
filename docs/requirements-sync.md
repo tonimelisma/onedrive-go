@@ -86,14 +86,6 @@ When the same file has been modified on both the local filesystem and OneDrive s
 - R-2.6.2: When the user runs `resume`, the system shall resume transfers with a complete picture of accumulated changes. [verified]
 - R-2.6.5: `pause` shall validate its duration before changing anything, so a rejected duration never pauses a drive indefinitely, and shall record the pause and its end in one write: a pause without a duration removes the end of an earlier one. `pause` and `resume` shall resolve `--drive` like `sync` (canonical ID, display name or unique partial match; the only configured drive needs no `--drive`). Commands that delete state (`drive remove`, `drive reset-sync-state`) accept only an exact canonical ID or a display name, and an unmatched selector lists the configured drives. Confirmations name the drive by display name and show local times. A `paused_until` that is not a time is a config error rather than a silent indefinite pause, and a pause that expired but cannot be removed from the file is reported once per drive. [verified]
 
-## R-2.7 Verification [verified]
-
-The repository shall provide an internal verification capability that re-hashes
-local files against the sync baseline for tests and developer diagnostics. It
-is not part of the normal product CLI.
-
-- R-2.7.1: The internal verification capability shall expose structured mismatch data with verified count and per-path discrepancies. [verified]
-
 ## R-2.8 Watch Mode Behavior [verified]
 
 - R-2.8.1: The system shall reload `config.toml` on control-socket reload request, and on a reload a changed `log_level` shall apply to the log file at once, without a restart; an unknown value keeps the current level and is warned about once per value. [verified]

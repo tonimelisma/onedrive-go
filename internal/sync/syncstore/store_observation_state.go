@@ -100,7 +100,7 @@ func ensureMatchingContentDriveID(expected, actual driveid.ID) error {
 	if expected.IsZero() || actual.IsZero() {
 		return nil
 	}
-	if expected.Equal(actual) {
+	if expected == actual {
 		return nil
 	}
 

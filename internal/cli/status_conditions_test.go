@@ -375,7 +375,6 @@ func TestPrintAccountStatus_LeadingBlank(t *testing.T) {
 	require.NoError(t, printAccountStatus(&buf, &statusAccount{
 		Email:     "blank@example.com",
 		DriveType: "personal",
-		AuthState: authStateReady,
 	}, true))
 	assert.Equal(t, "\nAccount: blank@example.com\n", buf.String())
 }
@@ -453,13 +452,11 @@ func TestPrintAccountStatus_RendersOptionalFieldsAndLiveDrive(t *testing.T) {
 
 	var buf bytes.Buffer
 	err := printAccountStatus(&buf, asBuiltStatusAccount(&statusAccount{
-		Email:       "alice@example.com",
-		DriveType:   "business",
-		AuthState:   authStateRequired,
-		AuthReason:  string(authstate.ReasonInvalidSavedLogin),
-		AuthAction:  authReasonTextFor(authstate.ReasonInvalidSavedLogin).Action,
-		DisplayName: "Alice Example",
-		OrgName:     "Contoso",
+		Email:          "alice@example.com",
+		DriveType:      "business",
+		SignInRequired: signInRequired(authstate.ReasonInvalidSavedLogin),
+		DisplayName:    "Alice Example",
+		OrgName:        "Contoso",
 		Drives: []statusDrive{
 			{
 				InternalID: "business:alice-example-com",
@@ -518,7 +515,6 @@ func TestPrintStatusText_RendersMultiAccountSummary(t *testing.T) {
 		{
 			Email:     "ready@example.com",
 			DriveType: "personal",
-			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:ready-example-com",
@@ -536,11 +532,9 @@ func TestPrintStatusText_RendersMultiAccountSummary(t *testing.T) {
 			},
 		},
 		{
-			Email:      "needs-auth@example.com",
-			DriveType:  "business",
-			AuthState:  authStateRequired,
-			AuthReason: string(authstate.ReasonMissingLogin),
-			AuthAction: authReasonTextFor(authstate.ReasonMissingLogin).Action,
+			Email:          "needs-auth@example.com",
+			DriveType:      "business",
+			SignInRequired: signInRequired(authstate.ReasonMissingLogin),
 			Drives: []statusDrive{
 				{
 					InternalID: "business:needs-auth-example-com",

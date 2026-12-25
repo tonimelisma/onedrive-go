@@ -246,8 +246,7 @@ func AuthenticatedAccounts(dataDir string) ([]driveid.CanonicalID, error) {
 			return nil, fmt.Errorf("catalog account %q holds no canonical ID", key)
 		}
 
-		tokenPath := DriveTokenPath(accountCID)
-		if tokenPath == "" || !catalogTokenPathExists(tokenPath) {
+		if !catalogTokenPathExists(DriveTokenPath(accountCID)) {
 			continue
 		}
 		accounts = append(accounts, accountCID)
@@ -274,10 +273,6 @@ func accountOwnsPrimaryDrive(catalog *Catalog, accountCID, driveCID driveid.Cano
 // directory never hides an account. It stats the file; the token is never
 // read here.
 func catalogTokenPathExists(path string) bool {
-	if path == "" {
-		return false
-	}
-
 	_, err := statManagedPath(path)
 	return err == nil || !errors.Is(err, os.ErrNotExist)
 }

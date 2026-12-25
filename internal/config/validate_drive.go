@@ -24,30 +24,32 @@ func validateDrives(cfg *Config) []error {
 	}
 
 	var errs []error
+	var folders []syncFolder
 
-	syncDirs := make(map[string]string, len(cfg.Drives))
-
-	for id := range cfg.Drives {
-		drive := cfg.Drives[id]
-		errs = append(errs, validateSingleDrive(id, &drive, syncDirs)...)
+	for _, cid := range sortedDriveIDs(cfg) {
+		drive, id := cfg.Drives[cid], cid.String()
+		errs = append(errs, validateDriveFilterConfig(id, drive.DriveFilterConfig)...)
+		errs = append(errs, validatePausedUntil(id, drive.PausedUntil)...)
+		// A section without a sync_dir syncs into its default folder
+		// (buildResolvedDrive).
+		if drive.SyncDir != "" {
+			folders = append(folders, syncFolder{drive: id, path: canonicalSyncDirPath(drive.SyncDir)})
+		}
 	}
 
-	errs = append(errs, checkSyncDirOverlap(syncDirs)...)
-	errs = append(errs, checkSyncDirsMeetNoManagedFolder(syncDirs)...)
+	errs = append(errs, checkSyncDirsApart(folders)...)
+	for _, folder := range folders {
+		errs = append(errs, checkSyncDirMeetsNoManagedFolder(folder.drive, folder.path)...)
+	}
 
 	return errs
 }
 
-// validateSingleDrive validates one drive's fields and checks sync_dir uniqueness.
-// The canonical ID format is guaranteed valid by parse-time validation.
-// Empty sync_dir is valid — runtime defaults are computed in buildResolvedDrive().
-// This supports minimal drive sections during initial setup.
-func validateSingleDrive(id driveid.CanonicalID, drive *Drive, syncDirs map[string]string) []error {
-	errs := checkDriveSyncDirUniqueness(id.String(), drive, syncDirs)
-	errs = append(errs, validateDriveFilterConfig(id.String(), drive.DriveFilterConfig)...)
-	errs = append(errs, validatePausedUntil(id.String(), drive.PausedUntil)...)
-
-	return errs
+// syncFolder is a drive's configured sync folder, its path resolved
+// (canonicalSyncDirPath).
+type syncFolder struct {
+	drive string
+	path  string
 }
 
 // validatePausedUntil rejects a paused_until that is not a time. IsPaused
@@ -115,26 +117,8 @@ func filterEntryProblem(entry string, patterns bool) string {
 // parentPathComponent is the path component that names a folder's parent.
 const parentPathComponent = ".."
 
-// checkDriveSyncDirUniqueness ensures no two drives share the same expanded sync_dir.
-// Resolves symlinks so that two paths pointing to the same directory are detected.
-// Falls back to lexical comparison if the path doesn't exist yet.
-func checkDriveSyncDirUniqueness(id string, drive *Drive, seen map[string]string) []error {
-	if drive.SyncDir == "" {
-		return nil
-	}
-
-	expanded := canonicalSyncDirPath(drive.SyncDir)
-
-	if other, exists := seen[expanded]; exists {
-		return []error{fmt.Errorf(
-			"drives %q and %q have the same sync_dir %q", other, id, drive.SyncDir)}
-	}
-
-	seen[expanded] = id
-
-	return nil
-}
-
+// canonicalSyncDirPath is syncDir with its links resolved, so two paths to
+// one folder read the same; the part that does not exist yet stays as written.
 func canonicalSyncDirPath(syncDir string) string {
 	expanded := filepath.Clean(ExpandTilde(syncDir))
 	if !filepath.IsAbs(expanded) {
@@ -167,44 +151,26 @@ func canonicalPathThroughExistingParent(path string) string {
 	}
 }
 
-// checkSyncDirOverlap detects ancestor/descendant relationships between sync
-// directories. Two drives whose sync_dirs overlap (one is a parent of the other)
-// would cause file conflicts and duplicate syncing. The syncDirs map contains
-// expanded paths -> canonical IDs, populated by checkDriveSyncDirUniqueness.
-func checkSyncDirOverlap(syncDirs map[string]string) []error {
-	// Collect all expanded paths for pairwise comparison.
-	// O(n²) is fine — users typically have <10 drives.
-	type entry struct {
-		path string
-		id   string
-	}
-
-	// Paths are already Clean'd by EvalSymlinks in checkDriveSyncDirUniqueness.
-	// Sorted, so the same config reports its overlaps in the same order.
-	entries := make([]entry, 0, len(syncDirs))
-	for _, path := range slices.Sorted(maps.Keys(syncDirs)) {
-		entries = append(entries, entry{path: path, id: syncDirs[path]})
-	}
-
+// checkSyncDirsApart refuses two drives whose sync folders are one folder, or
+// where one holds the other (R-4.8.3): both would sync the same files.
+func checkSyncDirsApart(folders []syncFolder) []error {
 	var errs []error
 
-	for i := range entries {
-		for j := i + 1; j < len(entries); j++ {
-			if isAncestorOrDescendant(entries[i].path, entries[j].path) {
-				errs = append(errs, fmt.Errorf(
-					"sync_dir overlap: drives %q and %q have nested directories (%s, %s)",
-					entries[i].id, entries[j].id, entries[i].path, entries[j].path))
+	for i, first := range folders {
+		for _, second := range folders[i+1:] {
+			switch nestingOf(first.path, second.path) {
+			case foldersApart:
+			case foldersSame:
+				errs = append(errs, fmt.Errorf("drives %q and %q have the same sync_dir (%s, %s)",
+					first.drive, second.drive, first.path, second.path))
+			case firstFolderHoldsSecond, secondFolderHoldsFirst:
+				errs = append(errs, fmt.Errorf("sync_dir overlap: drives %q and %q have nested directories (%s, %s)",
+					first.drive, second.drive, first.path, second.path))
 			}
 		}
 	}
 
 	return errs
-}
-
-// isAncestorOrDescendant returns true if a is an ancestor of b or b is an
-// ancestor of a.
-func isAncestorOrDescendant(a, b string) bool {
-	return pathContains(a, b) || pathContains(b, a)
 }
 
 // pathContains reports whether path is dir or lies below it, comparing whole
@@ -213,7 +179,7 @@ func isAncestorOrDescendant(a, b string) bool {
 func pathContains(dir, path string) bool {
 	rel, err := filepath.Rel(dir, path)
 
-	return err == nil && rel != parentPathComponent && !strings.HasPrefix(rel, parentPathComponent+string(filepath.Separator))
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // managedFolder is a folder onedrive-go keeps for itself, which no sync
@@ -227,54 +193,23 @@ type managedFolder struct {
 // managedFolders returns the data and configuration folders, resolved as
 // sync_dirs are. Where both are one folder (macOS), it is named once.
 func managedFolders() []managedFolder {
-	dataDir, configDir := DefaultDataDir(), DefaultConfigDir()
-	if dataDir != "" {
-		dataDir = canonicalSyncDirPath(dataDir)
-	}
-	if configDir != "" {
-		configDir = canonicalSyncDirPath(configDir)
-	}
-	if dataDir != "" && dataDir == configDir {
+	dataDir, configDir := canonicalSyncDirPath(DefaultDataDir()), canonicalSyncDirPath(DefaultConfigDir())
+	if dataDir == configDir {
 		return []managedFolder{{
 			path:  dataDir,
 			holds: "the folder onedrive-go keeps its own data and configuration in (sign-ins, sync state, config.toml)",
 		}}
 	}
 
-	var folders []managedFolder
-	if dataDir != "" {
-		folders = append(folders, managedFolder{
-			path:  dataDir,
-			holds: "the folder onedrive-go keeps its own data in (sign-ins, sync state)",
-		})
+	return []managedFolder{
+		{path: dataDir, holds: "the folder onedrive-go keeps its own data in (sign-ins, sync state)"},
+		{path: configDir, holds: "the folder onedrive-go keeps its configuration in"},
 	}
-	if configDir != "" {
-		folders = append(folders, managedFolder{
-			path:  configDir,
-			holds: "the folder onedrive-go keeps its configuration in",
-		})
-	}
-
-	return folders
-}
-
-// checkSyncDirsMeetNoManagedFolder runs checkSyncDirMeetsNoManagedFolder on
-// every configured sync_dir. The syncDirs map holds resolved paths, as
-// checkDriveSyncDirUniqueness fills it.
-func checkSyncDirsMeetNoManagedFolder(syncDirs map[string]string) []error {
-	var errs []error
-
-	for _, syncDir := range slices.Sorted(maps.Keys(syncDirs)) {
-		errs = append(errs, checkSyncDirMeetsNoManagedFolder(syncDirs[syncDir], syncDir)...)
-	}
-
-	return errs
 }
 
 // checkDefaultSyncDirsMeetNoManagedFolder runs checkSyncDirMeetsNoManagedFolder
 // on the default folder (defaultSyncDir, from catalog) of every drive whose
-// section sets no sync_dir; checkSyncDirsMeetNoManagedFolder checks the
-// configured ones, so each drive is checked once. A default that is not an
+// section sets no sync_dir; validateDrives checks the configured ones, so each drive is checked once. A default that is not an
 // absolute path, as when the home folder is unknown, could not be computed and
 // is not checked.
 func checkDefaultSyncDirsMeetNoManagedFolder(cfg *Config, catalog *Catalog) []error {

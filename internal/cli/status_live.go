@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
@@ -37,8 +38,10 @@ var errStatusLiveBudgetSpent = errors.New("status: live details budget spent")
 
 type statusAccountLiveOverlay struct {
 	DisplayName string
-	AuthHealth  authHealth
-	Storage     map[string]statusStorage
+	// SignIn is why the account needs a sign-in: what OneDrive answered, or
+	// what was known before when it did not answer.
+	SignIn  authstate.Reason
+	Storage map[string]statusStorage
 	// Unanswered says why some of the account's live details are missing, in
 	// the user's words; empty when every answer arrived or the user stopped
 	// the command.
@@ -86,8 +89,8 @@ func loadStatusLiveOverlay(
 	askCtx, cancel := liveOverlayBudgetContext(ctx, cc)
 	defer cancel()
 
-	results := make([]statusAccountLiveOverlay, len(snapshot.Accounts))
-	hasOverlay := make([]bool, len(snapshot.Accounts))
+	// A nil result is an account not asked yet.
+	results := make([]*statusAccountLiveOverlay, len(snapshot.Accounts))
 	clients := make([]*graph.Client, len(snapshot.Accounts))
 	var asked []int
 
@@ -96,25 +99,19 @@ func loadStatusLiveOverlay(
 		if entry.SavedLoginReason != "" {
 			logger.Debug("status: account not asked for live details: it has no usable saved login",
 				"account", entry.Email, "reason", string(entry.SavedLoginReason))
+			results[i] = &statusAccountLiveOverlay{SignIn: entry.SignIn}
 			continue
 		}
 
 		tokenPath := config.DriveTokenPath(entry.AccountCanonicalID)
-		if tokenPath == "" {
-			continue
-		}
-
 		client, err := runtime.BootstrapClient(tokenPath)
 		if err != nil {
 			logger.Debug("status: loading sign-in for live overlay", "account", entry.Email, "error", err)
-			results[i], hasOverlay[i] = statusAccountLiveOverlay{
-				AuthHealth: requiredAuthHealth(signInFailureReason(err)),
-			}, true
+			results[i] = &statusAccountLiveOverlay{SignIn: signInFailureReason(err)}
 			continue
 		}
 		attachAccountAuthProof(client, recorder, entry.AccountCanonicalID, "status")
 
-		hasOverlay[i] = true
 		clients[i] = client
 		asked = append(asked, i)
 	}
@@ -128,34 +125,32 @@ func loadStatusLiveOverlay(
 			overlay.Unanswered = statusLiveUnansweredReason(ctx, askCtx, askErr)
 			logStatusLiveFailure(ctx, logger, entry.Email, overlay.Unanswered, askErr)
 		}
-		results[i] = overlay
+		results[i] = &overlay
 	}
-	started := make([]bool, len(snapshot.Accounts))
 	// A panic leaves the account without its live details, as a failed profile
 	// request does, while the other accounts are asked (R-6.3.10).
 	runBounded(askCtx, logger, len(asked),
 		func(n int) string {
 			return "while asking OneDrive for the live details of " + snapshot.Accounts[asked[n]].Email
 		},
+		func(n int) { askAccount(asked[n]) },
 		func(n int) {
-			started[asked[n]] = true
-			askAccount(asked[n])
-		},
-		func(n int) {
-			results[asked[n]] = statusAccountLiveOverlay{Unanswered: statusLiveInternalErrorReason}
+			i := asked[n]
+			results[i] = &statusAccountLiveOverlay{SignIn: snapshot.Accounts[i].SignIn, Unanswered: statusLiveInternalErrorReason}
 		},
 	)
 	for _, i := range asked {
-		if !started[i] {
-			results[i].Unanswered = statusLiveUnansweredReason(ctx, askCtx, context.Cause(askCtx))
+		if results[i] == nil {
+			results[i] = &statusAccountLiveOverlay{
+				SignIn:     snapshot.Accounts[i].SignIn,
+				Unanswered: statusLiveUnansweredReason(ctx, askCtx, context.Cause(askCtx)),
+			}
 		}
 	}
 
 	overlays := make(map[string]statusAccountLiveOverlay, len(snapshot.Accounts))
 	for i := range snapshot.Accounts {
-		if hasOverlay[i] {
-			overlays[snapshot.Accounts[i].AccountCanonicalID.String()] = results[i]
-		}
+		overlays[snapshot.Accounts[i].AccountCanonicalID.String()] = *results[i]
 	}
 
 	return overlays
@@ -233,16 +228,15 @@ func statusConfiguredDriveOverlay(
 	if err != nil {
 		if errors.Is(err, graph.ErrUnauthorized) {
 			return statusAccountLiveOverlay{
-				AuthHealth: markStatusAccountSignInRequired(ctx, entry.AccountCanonicalID, err, logger),
+				SignIn: markStatusAccountSignInRequired(ctx, entry.AccountCanonicalID, err, logger),
 			}, nil
 		}
 
-		return statusAccountLiveOverlay{}, fmt.Errorf("ask OneDrive for the account profile: %w", err)
+		return statusAccountLiveOverlay{SignIn: entry.SignIn}, fmt.Errorf("ask OneDrive for the account profile: %w", err)
 	}
 
 	overlay := statusAccountLiveOverlay{
 		DisplayName: user.DisplayName,
-		AuthHealth:  readyAuthHealth(),
 		Storage:     make(map[string]statusStorage),
 	}
 
@@ -251,7 +245,7 @@ func statusConfiguredDriveOverlay(
 		drive, found, err := fetchConfiguredStatusDrive(ctx, client, snapshot.Stored, cid)
 		if err != nil {
 			if errors.Is(err, graph.ErrUnauthorized) {
-				overlay.AuthHealth = markStatusAccountSignInRequired(ctx, entry.AccountCanonicalID, err, logger)
+				overlay.SignIn = markStatusAccountSignInRequired(ctx, entry.AccountCanonicalID, err, logger)
 				return overlay, nil
 			}
 			if ctx.Err() != nil {
@@ -278,8 +272,8 @@ func statusConfiguredDriveOverlay(
 
 // markStatusAccountSignInRequired records that OneDrive rejected the saved
 // login of account, the owner of the token status asked with, and returns the
-// health status shows for it.
-func markStatusAccountSignInRequired(ctx context.Context, account driveid.CanonicalID, err error, logger *slog.Logger) authHealth {
+// reason status shows for it.
+func markStatusAccountSignInRequired(ctx context.Context, account driveid.CanonicalID, err error, logger *slog.Logger) authstate.Reason {
 	reason := signInFailureReason(err)
 	if markErr := config.MarkAccountAuthRequired(ctx, config.DefaultDataDir(), account, reason); markErr != nil {
 		logger.Warn("status: persisting account auth requirement", "account", account.String(), "error", markErr)
@@ -287,7 +281,7 @@ func markStatusAccountSignInRequired(ctx context.Context, account driveid.Canoni
 		logger.Info("status: account needs a new sign-in", "account", account.String(), "reason", string(reason), "error", err)
 	}
 
-	return requiredAuthHealth(reason)
+	return reason
 }
 
 func fetchConfiguredStatusDrive(
@@ -340,15 +334,7 @@ func applyStatusLiveOverlay(accounts []statusAccount, overlays map[string]status
 		if overlay.DisplayName != "" {
 			accounts[i].DisplayName = overlay.DisplayName
 		}
-		if overlay.AuthHealth.State != "" {
-			accounts[i].AuthState = overlay.AuthHealth.State
-			accounts[i].AuthReason = string(overlay.AuthHealth.Reason)
-			accounts[i].AuthAction = overlay.AuthHealth.Action
-			accounts[i].SignInRequired = nil
-			if accounts[i].AuthState == authStateRequired {
-				setAccountSignInRequired(&accounts[i])
-			}
-		}
+		accounts[i].SignInRequired = signInRequired(overlay.SignIn)
 		if len(overlay.Storage) > 0 {
 			applyStatusStorageOverlay(accounts[i].Drives, overlay.Storage)
 		}

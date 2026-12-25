@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -18,9 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
-	"github.com/tonimelisma/onedrive-go/internal/syncverify"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -171,7 +173,10 @@ func createIsolatedSharedRoot(t *testing.T, dataDir string) *isolatedSharedRoot 
 	}
 }
 
-func verifyBaselineReport(t *testing.T, cfgPath string, env map[string]string) (*syncverify.Report, error) {
+// compareWithBaseline hashes every file the state database holds a synced hash
+// of. It returns how many hold what the database says, and, by its path in the
+// database, how each other one differs.
+func compareWithBaseline(t *testing.T, cfgPath string, env map[string]string) (int, map[string]string) {
 	t.Helper()
 
 	logger := slog.New(slog.DiscardHandler)
@@ -184,31 +189,51 @@ func verifyBaselineReport(t *testing.T, cfgPath string, env map[string]string) (
 	canonicalID, driveCfg, err := config.MatchDrive(cfg, catalog, resolveDriveSelection(env, ""), logger)
 	require.NoError(t, err)
 
-	dbPath := stateDBPathForEnv(canonicalID, env)
-	store, err := syncstore.NewSyncStore(t.Context(), dbPath, logger)
-	if err != nil {
-		return nil, fmt.Errorf("open sync store: %w", err)
-	}
+	store, err := syncstore.NewSyncStore(t.Context(), stateDBPathForEnv(canonicalID, env), logger)
+	require.NoError(t, err)
 	defer func() {
 		require.NoError(t, store.Close(t.Context()))
 	}()
 
 	baseline, err := store.Load(t.Context())
-	if err != nil {
-		return nil, fmt.Errorf("load baseline: %w", err)
-	}
+	require.NoError(t, err)
 
 	tree, err := synctree.Open(driveCfg.SyncDir)
-	if err != nil {
-		return nil, fmt.Errorf("open sync tree: %w", err)
-	}
+	require.NoError(t, err)
 
-	report, err := syncverify.VerifyBaseline(t.Context(), baseline, tree, logger)
-	if err != nil {
-		return nil, fmt.Errorf("verify baseline: %w", err)
-	}
+	same, differing := 0, map[string]string{}
+	baseline.ForEachPath(func(path string, entry syncdomain.BaselineEntry) {
+		if entry.ItemType != syncdomain.ItemTypeFile {
+			return
+		}
 
-	return report, nil
+		// The database holds NFC names, the disk may hold another form.
+		local, err := tree.Abs(tree.Spelling(path))
+		require.NoError(t, err)
+		info, err := os.Stat(local)
+		if errors.Is(err, fs.ErrNotExist) {
+			differing[path] = "missing"
+			return
+		}
+		require.NoError(t, err)
+		if entry.LocalSizeKnown && info.Size() != entry.LocalSize {
+			differing[path] = "other size"
+			return
+		}
+		if entry.LocalHash == "" {
+			return
+		}
+
+		hash, err := driveops.ComputeQuickXorHashContext(t.Context(), local)
+		require.NoError(t, err)
+		if hash != entry.LocalHash {
+			differing[path] = "other content"
+			return
+		}
+		same++
+	})
+
+	return same, differing
 }
 
 func stateDBPathForEnv(canonicalID driveid.CanonicalID, env map[string]string) string {

@@ -22,23 +22,19 @@ import (
 // zero-pad to this length for consistent map keying and database lookups.
 const idMinLength = 16
 
-// zeroIDPadded is the all-zeros string at idMinLength. Kept as a constant so
-// IsZero() avoids per-call allocation without a package-level var.
-const zeroIDPadded = "0000000000000000"
-
 // ID is a normalized OneDrive API drive identifier. Lowercase and
 // zero-padded to at least 16 characters for short IDs (Personal accounts).
-// The zero value (ID{}) represents an absent or unknown drive ID.
+// The zero value (ID{}) represents an absent or unknown drive ID, and is its
+// only form, so two IDs are the same drive exactly when they are ==.
 type ID struct {
 	value string
 }
 
 // New creates a normalized ID from a raw API drive identifier. Applies
-// lowercase and left-pads short IDs (< 16 chars) with zeros. Empty input
-// returns the zero ID (ID{}), which is the single representation for
-// "absent/unknown". Callers can check IsZero() when that matters.
+// lowercase and left-pads short IDs (< 16 chars) with zeros. Empty input and
+// one of zeros alone return the zero ID.
 func New(raw string) ID {
-	if raw == "" {
+	if strings.Trim(raw, "0") == "" {
 		return ID{}
 	}
 
@@ -55,21 +51,9 @@ func (id ID) String() string {
 	return id.value
 }
 
-// IsZero reports whether this is the zero-value ID (empty or all zeros).
+// IsZero reports whether this is the zero ID.
 func (id ID) IsZero() bool {
-	return id.value == "" || id.value == zeroIDPadded
-}
-
-// Equal reports whether two IDs are identical. Both zero-value forms
-// (empty string from ID{} and all-zeros from New("0")) are considered equal.
-// This prevents a subtle bug where two "zero" IDs created via different paths
-// compare as unequal (see New("") vs New("0") vs ID{}).
-func (id ID) Equal(other ID) bool {
-	if id.value == other.value {
-		return true
-	}
-
-	return id.IsZero() && other.IsZero()
+	return id == ID{}
 }
 
 // MarshalText implements encoding.TextMarshaler.

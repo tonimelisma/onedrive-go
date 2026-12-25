@@ -54,12 +54,12 @@ func runSharedList(ctx context.Context, cc *CLIContext) error {
 	if err != nil {
 		return err
 	}
-	items := sharedListItemsFromTargets(discovery.Targets)
 	if cc.Flags.JSON {
-		return printSharedJSON(cc.Output(), items, discovery.AccountsRequiringAuth, discovery.AccountsDegraded)
+		return printSharedJSON(cc.Output(), sharedListItemsFromTargets(discovery.Targets),
+			discovery.AccountsRequiringAuth, discovery.AccountsDegraded)
 	}
 
-	return printSharedText(cc.Output(), items, discovery.AccountsRequiringAuth, discovery.AccountsDegraded)
+	return printSharedText(cc.Output(), discovery.Targets, discovery.AccountsRequiringAuth, discovery.AccountsDegraded)
 }
 
 func sharedListItemsFromTargets(targets []sharedDiscoveryTarget) []sharedListItem {
@@ -74,7 +74,7 @@ func sharedListItemsFromTargets(targets []sharedDiscoveryTarget) []sharedListIte
 			SharedByName:        targets[i].SharedByName,
 			SharedByEmail:       targets[i].SharedByEmail,
 			OwnerIdentityStatus: targets[i].ownerIdentityStatus(),
-			ModifiedAt:          targets[i].ModifiedAt,
+			ModifiedAt:          formatAPITime(targets[i].ModifiedAt),
 			Size:                targets[i].Size,
 			RemoteDriveID:       targets[i].ID.SourceDriveID(),
 			RemoteItemID:        targets[i].ID.SourceItemID(),
@@ -101,7 +101,7 @@ func printSharedJSON(
 
 func printSharedText(
 	w io.Writer,
-	items []sharedListItem,
+	items []sharedDiscoveryTarget,
 	authRequired []accountAuthRequirement,
 	degraded []accountDegradedNotice,
 ) error {
@@ -138,14 +138,14 @@ func filterAccountViews(views []accountView, account *accountTarget) []accountVi
 	return filtered
 }
 
-func printSharedItemsSection(w io.Writer, items []sharedListItem) error {
+func printSharedItemsSection(w io.Writer, items []sharedDiscoveryTarget) error {
 	if err := writeln(w, "Shared items:"); err != nil {
 		return err
 	}
 
 	maxType, maxName, maxOwner := len("TYPE"), len("NAME"), len("SHARED BY")
 	for i := range items {
-		maxType = max(maxType, len(items[i].Type))
+		maxType = max(maxType, len(folderOrFile(items[i].IsFolder)))
 		maxName = max(maxName, len(items[i].Name))
 		owner := sharedOwnerLabel(&items[i])
 		maxOwner = max(maxOwner, len(owner))
@@ -158,10 +158,10 @@ func printSharedItemsSection(w io.Writer, items []sharedListItem) error {
 
 	for i := range items {
 		owner := sharedOwnerLabel(&items[i])
-		if err := writef(w, format, items[i].Type, items[i].Name, owner, formatAPITimeForHumans(items[i].ModifiedAt)); err != nil {
+		if err := writef(w, format, folderOrFile(items[i].IsFolder), items[i].Name, owner, formatTime(items[i].ModifiedAt)); err != nil {
 			return err
 		}
-		if err := writef(w, "    target: %s\n", items[i].Selector); err != nil {
+		if err := writef(w, "    target: %s\n", items[i].ID.String()); err != nil {
 			return err
 		}
 	}
@@ -169,7 +169,7 @@ func printSharedItemsSection(w io.Writer, items []sharedListItem) error {
 	return nil
 }
 
-func sharedOwnerLabel(item *sharedListItem) string {
+func sharedOwnerLabel(item *sharedDiscoveryTarget) string {
 	if item.SharedByEmail != "" {
 		return item.SharedByEmail
 	}

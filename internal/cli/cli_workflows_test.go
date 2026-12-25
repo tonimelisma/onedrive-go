@@ -366,7 +366,7 @@ func TestDriveRemove_PurgePreservesCatalogAccount(t *testing.T) {
 	entry := requireAccountViewByEmail(t, views, "alice@contoso.com")
 	assert.False(t, entry.Configured)
 	assert.Equal(t, "Alice Smith", entry.DisplayName)
-	assert.Equal(t, authStateReady, entry.AuthHealth.State)
+	assert.Empty(t, entry.SignIn)
 	assert.Contains(t, out.String(), "Sync directory untouched")
 }
 

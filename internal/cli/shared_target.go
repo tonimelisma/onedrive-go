@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -89,30 +90,19 @@ func resolveSharedTargetBootstrap(
 	return target, true, nil
 }
 
-func sharedTargetInput(cmd *cobra.Command, args []string) (string, bool) {
-	const driveCommandName = "drive"
+// sharedTargetArgAnnotation is the index of the argument of a command that may
+// name a shared item, by its ID or a sharing link, in place of a path.
+const sharedTargetArgAnnotation = "sharedTargetArg"
 
-	switch cmd.Name() {
-	case "stat":
-		if len(args) == 1 && isSharedTargetInput(args[0]) {
-			return args[0], true
-		}
-	case "get":
-		if len(args) >= 1 && isSharedTargetInput(args[0]) {
-			return args[0], true
-		}
-	case "put":
-		if len(args) >= 2 && isSharedTargetInput(args[1]) {
-			return args[1], true
-		}
-	case "add":
-		if parent := cmd.Parent(); parent != nil && parent.Name() == driveCommandName &&
-			len(args) == 1 && isSharedTargetInput(args[0]) {
-			return args[0], true
-		}
+// sharedTargetInput is the argument of cmd that names a shared item, if it
+// takes one and args has it.
+func sharedTargetInput(cmd *cobra.Command, args []string) (string, bool) {
+	i, err := strconv.Atoi(cmd.Annotations[sharedTargetArgAnnotation])
+	if err != nil || i >= len(args) || !isSharedTargetInput(args[i]) {
+		return "", false
 	}
 
-	return "", false
+	return args[i], true
 }
 
 func isSharedTargetInput(raw string) bool {
@@ -148,7 +138,7 @@ func newSharedTarget(selector string, id driveid.CanonicalID) (*sharedTarget, er
 		if err != nil {
 			return nil, err
 		}
-		if !named.Account.Equal(account) {
+		if named.Account != account {
 			return nil, fmt.Errorf("--account %q is not the account of the shared item, %s", selector, account)
 		}
 	}
@@ -203,12 +193,7 @@ func (cc *CLIContext) sharedBootstrapMetaClient(
 		return nil, fmt.Errorf("probe account identity: %w", err)
 	}
 
-	tokenPath := config.DriveTokenPath(accountCID)
-	if tokenPath == "" {
-		return nil, fmt.Errorf("cannot determine token path for account %q", accountCID)
-	}
-
-	client, err := cc.runtime().BootstrapClient(tokenPath)
+	client, err := cc.runtime().BootstrapClient(config.DriveTokenPath(accountCID))
 	if err != nil {
 		return nil, fmt.Errorf("load sign-in for shared target: %w", err)
 	}

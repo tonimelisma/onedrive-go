@@ -104,10 +104,10 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 
 // driveSearchResult represents a search result for JSON output.
 type driveSearchResult struct {
-	CanonicalID string `json:"canonical_id"`
-	SiteName    string `json:"site_name"`
-	LibraryName string `json:"library_name"`
-	WebURL      string `json:"web_url,omitempty"`
+	CanonicalID driveid.CanonicalID `json:"canonical_id"`
+	SiteName    string              `json:"site_name"`
+	LibraryName string              `json:"library_name"`
+	WebURL      string              `json:"web_url,omitempty"`
 }
 
 // driveSearchJSONOutput is `drive search --json`. SitesUnlisted names each
@@ -146,9 +146,6 @@ func searchAccountSharePoint(
 ) ([]driveSearchResult, []unlistedSite, authstate.Reason, error) {
 	tokenCID := account.AccountCanonicalID
 	tokenPath := config.DriveTokenPath(tokenCID)
-	if tokenPath == "" {
-		return nil, nil, "", nil
-	}
 
 	client, err := runtime.BootstrapClient(tokenPath)
 	if err != nil {
@@ -180,7 +177,7 @@ func searchAccountSharePoint(
 	for i := range libraries {
 		library := &libraries[i]
 		results = append(results, driveSearchResult{
-			CanonicalID: library.cid.String(),
+			CanonicalID: library.cid,
 			SiteName:    library.site.DisplayName,
 			LibraryName: library.name,
 			WebURL:      library.site.WebURL,

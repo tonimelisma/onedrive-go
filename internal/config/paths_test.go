@@ -188,3 +188,32 @@ func TestCheckDevSafe_PassesWithTheConfigAndDataRoots(t *testing.T) {
 
 	require.NoError(t, CheckDevSafe())
 }
+
+// Validates: R-4.1.2
+func TestCheckFolders_RefusesWithoutAPlaceForConfigAndData(t *testing.T) {
+	for name, tc := range map[string]struct {
+		home, configRoot, dataRoot string
+		refused                    bool
+	}{
+		"a home folder":         {home: "/home/someone"},
+		"both roots":            {configRoot: "/config", dataRoot: "/data"},
+		"nothing":               {refused: true},
+		"the config root alone": {configRoot: "/config", refused: true},
+		"the data root alone":   {dataRoot: "/data", refused: true},
+		"a relative home":       {home: "someone", refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOME", tc.home)
+			t.Setenv("XDG_CONFIG_HOME", tc.configRoot)
+			t.Setenv("XDG_DATA_HOME", tc.dataRoot)
+
+			err := CheckFolders()
+			if !tc.refused {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, ErrNoHomeFolder)
+			assert.Contains(t, err.Error(), "XDG_CONFIG_HOME and XDG_DATA_HOME")
+		})
+	}
+}

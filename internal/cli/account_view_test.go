@@ -63,7 +63,7 @@ func TestBuildAccountViews_ConfiguredAccountWithUsableSavedLoginIsReady(t *testi
 	assert.Equal(t, accountViewTestReadyUser, entry.DisplayName)
 	assert.Empty(t, entry.SavedLoginReason)
 	assert.Empty(t, entry.AuthRequirementReason)
-	assert.Equal(t, authStateReady, entry.AuthHealth.State)
+	assert.Empty(t, entry.SignIn)
 }
 
 // Validates: R-3.1.5
@@ -86,8 +86,7 @@ func TestBuildAccountViews_OrphanedProfileWithoutTokenRequiresAuthentication(t *
 	assert.Equal(t, accountViewTestOrphanUser, entry.DisplayName)
 	assert.Equal(t, authstate.ReasonMissingLogin, entry.SavedLoginReason)
 	assert.Equal(t, 1, entry.StateDBCount)
-	assert.Equal(t, authStateRequired, entry.AuthHealth.State)
-	assert.Equal(t, authstate.ReasonMissingLogin, entry.AuthHealth.Reason)
+	assert.Equal(t, authstate.ReasonMissingLogin, entry.SignIn)
 }
 
 // Validates: R-3.3.2, R-3.3.9
@@ -105,7 +104,7 @@ func TestBuildAccountViews_TokenBackedCatalogAccountIsIncluded(t *testing.T) {
 	assert.False(t, entry.Configured)
 	assert.Equal(t, driveid.DriveTypeBusiness, entry.DriveType)
 	assert.Empty(t, entry.SavedLoginReason)
-	assert.Equal(t, authStateReady, entry.AuthHealth.State)
+	assert.Empty(t, entry.SignIn)
 }
 
 // Validates: R-3.1.5
@@ -144,12 +143,12 @@ func TestBuildAccountViews_PersistedAuthScopeWinsOnlyWhenSavedLoginIsOtherwiseUs
 	usable := requireAccountViewByEmail(t, views, "usable@example.com")
 	assert.Empty(t, usable.SavedLoginReason)
 	assert.Equal(t, authstate.ReasonSyncAuthRejected, usable.AuthRequirementReason)
-	assert.Equal(t, authstate.ReasonSyncAuthRejected, usable.AuthHealth.Reason)
+	assert.Equal(t, authstate.ReasonSyncAuthRejected, usable.SignIn)
 
 	missing := requireAccountViewByEmail(t, views, "missing@example.com")
 	assert.Equal(t, authstate.ReasonMissingLogin, missing.SavedLoginReason)
 	assert.Equal(t, authstate.ReasonSyncAuthRejected, missing.AuthRequirementReason)
-	assert.Equal(t, authstate.ReasonMissingLogin, missing.AuthHealth.Reason)
+	assert.Equal(t, authstate.ReasonMissingLogin, missing.SignIn)
 }
 
 // A personal and a work or school account at one address have a view each:
@@ -187,10 +186,10 @@ func TestBuildAccountViews_TwoAccountsAtOneAddressHaveAViewEach(t *testing.T) {
 				assert.Equal(t, account.DriveType()+" user", entry.DisplayName)
 				if account == marked {
 					assert.Equal(t, authstate.ReasonSyncAuthRejected, entry.AuthRequirementReason)
-					assert.Equal(t, authStateRequired, entry.AuthHealth.State)
+					assert.Equal(t, authstate.ReasonSyncAuthRejected, entry.SignIn)
 				} else {
 					assert.Empty(t, entry.AuthRequirementReason, "the other account's requirement is not this one's")
-					assert.Equal(t, authStateReady, entry.AuthHealth.State)
+					assert.Empty(t, entry.SignIn)
 				}
 			}
 			assert.Zero(t, views[0].StateDBCount, "the personal store is not the work account's")

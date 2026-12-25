@@ -22,7 +22,10 @@ Other files onedrive-go keeps:
 | Sign-in tokens, sync state databases, control socket | `~/.local/share/onedrive-go/` | `~/Library/Application Support/onedrive-go/` |
 
 `XDG_DATA_HOME` overrides the data location on both platforms. onedrive-go
-keeps no cache directory.
+keeps no cache directory. Without `HOME`, as in some containers, set both
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME`: onedrive-go refuses to start when it
+cannot tell where to keep its files, also when `--config` names
+the config file.
 
 ## Choosing a different file or drive
 

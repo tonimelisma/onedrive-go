@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -270,13 +271,12 @@ func TestSharedList_JSONIncludesDegradedAccountWhenSearchFails(t *testing.T) {
 func TestPrintSharedText_ExplainsRetryableOwnerIdentityGapAndShowsDegradedSection(t *testing.T) {
 	var out bytes.Buffer
 
-	err := printSharedText(&out, []sharedListItem{{
-		Selector:            "shared:user-example-com:drive:item",
-		Type:                "folder",
-		Name:                "Shared Folder",
-		AccountEmail:        "user@example.com",
-		ModifiedAt:          "2024-01-01T00:00:00Z",
-		OwnerIdentityStatus: sharedOwnerIdentityStatusUnavailableRetryable,
+	err := printSharedText(&out, []sharedDiscoveryTarget{{
+		ID:           driveid.MustCanonicalID("shared:user-example-com:drive:item"),
+		IsFolder:     true,
+		Name:         "Shared Folder",
+		AccountEmail: "user@example.com",
+		ModifiedAt:   time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC),
 	}}, nil, []accountDegradedNotice{
 		degradedNotice(&accountView{Email: "user@example.com", DisplayName: "User", DriveType: driveid.DriveTypePersonal}, sharedDiscoveryUnavailableReason),
 	})

@@ -270,7 +270,7 @@ func decodeSiteListing(t *testing.T, run *siteListingRun) (siteListingDocument, 
 func availableCanonicalIDs(entries []driveListEntry) []string {
 	ids := make([]string, 0, len(entries))
 	for i := range entries {
-		ids = append(ids, entries[i].CanonicalID)
+		ids = append(ids, entries[i].CanonicalID.String())
 	}
 
 	return ids
@@ -337,7 +337,7 @@ func TestDriveSearch_NamesASiteWhoseLibrariesCouldNotBeListed(t *testing.T) {
 
 		doc, _ := decodeSiteListing(t, run)
 		require.Len(t, doc.Results, 1)
-		assert.Equal(t, siteListingTestHarborLibrary, doc.Results[0].CanonicalID)
+		assert.Equal(t, siteListingTestHarborLibrary, doc.Results[0].CanonicalID.String())
 		require.Len(t, doc.SitesUnlisted, 1)
 		assert.Equal(t, siteListingTestAccount, doc.SitesUnlisted[0].Account)
 		assert.Equal(t, siteListingTestLanternSite, doc.SitesUnlisted[0].SiteName)

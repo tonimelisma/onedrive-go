@@ -202,7 +202,7 @@ func remoteLiveIdentityMatches(row *syncdomain.RemoteStateRow, planned *syncdoma
 	if planned.ItemID != "" && row.ItemID != planned.ItemID {
 		return false
 	}
-	if !planned.DriveID.IsZero() && !row.DriveID.IsZero() && !row.DriveID.Equal(planned.DriveID) {
+	if !planned.DriveID.IsZero() && !row.DriveID.IsZero() && row.DriveID != planned.DriveID {
 		return false
 	}
 	if row.ItemType != planned.ItemType {

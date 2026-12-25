@@ -23,12 +23,6 @@ func TestDiscoverCIDFiles_EmptyDir(t *testing.T) {
 	assert.Nil(t, ids)
 }
 
-func TestDiscoverCIDFiles_EmptyDirString(t *testing.T) {
-	ids, err := discoverCIDFiles("", slog.Default())
-	require.NoError(t, err)
-	assert.Nil(t, ids)
-}
-
 func TestDiscoverCIDFiles_SortedOutput(t *testing.T) {
 	dir := t.TempDir()
 
@@ -58,13 +52,11 @@ func TestDiscoverCIDFiles_SkipsTheSignInLockFile(t *testing.T) {
 	assert.Equal(t, "personal:locked-example-com", ids[0].String())
 }
 
-func TestDiscoverAccountStateDBs_EmptyInputs(t *testing.T) {
+func TestDiscoverAccountStateDBs_NoAccountHasNone(t *testing.T) {
 	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), nil, 0o600))
 
-	paths, err := discoverAccountStateDBs("", driveid.MustCanonicalID("personal:abc"), slog.Default(), defaultConfigIO())
-	require.NoError(t, err)
-	assert.Nil(t, paths)
-	paths, err = discoverAccountStateDBs(dir, driveid.CanonicalID{}, slog.Default(), defaultConfigIO())
+	paths, err := discoverAccountStateDBs(dir, driveid.CanonicalID{}, slog.Default(), defaultConfigIO())
 	require.NoError(t, err)
 	assert.Nil(t, paths)
 }

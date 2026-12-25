@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -89,7 +90,7 @@ const (
 )
 
 func validateLogLevel(level string) []error {
-	if !isValidLogLevel(level) {
+	if !slices.Contains([]string{logLevelDebug, logLevelInfo, logLevelWarn, logLevelError}, level) {
 		return []error{fmt.Errorf("log_level: must be one of debug, info, warn, error; got %q", level)}
 	}
 
@@ -97,27 +98,9 @@ func validateLogLevel(level string) []error {
 }
 
 func validateLogFormat(format string) []error {
-	if !isValidLogFormat(format) {
+	if !slices.Contains([]string{logFormatAuto, logFormatText, logFormatJSON}, format) {
 		return []error{fmt.Errorf("log_format: must be one of auto, text, json; got %q", format)}
 	}
 
 	return nil
-}
-
-func isValidLogLevel(level string) bool {
-	switch level {
-	case logLevelDebug, logLevelInfo, logLevelWarn, logLevelError:
-		return true
-	default:
-		return false
-	}
-}
-
-func isValidLogFormat(format string) bool {
-	switch format {
-	case logFormatAuto, logFormatText, logFormatJSON:
-		return true
-	default:
-		return false
-	}
 }

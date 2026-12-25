@@ -265,21 +265,6 @@ func countItems(n int) string {
 	return humanunit.Count(n, "item")
 }
 
-// formatAPITimeForHumans renders a formatAPITime string the way formatTime
-// renders a time, for text tables built from already-serialized records.
-func formatAPITimeForHumans(apiTime string) string {
-	if apiTime == "" {
-		return unknownTimeLabel
-	}
-
-	parsed, err := time.Parse(time.RFC3339, apiTime)
-	if err != nil {
-		return apiTime
-	}
-
-	return formatTime(parsed)
-}
-
 // Progressf redraws one transient progress line on stderr. It shows only
 // when a person is watching (stderr is a terminal the process can redraw,
 // withTerminalScreen) and the run is neither --quiet nor --json; piped and

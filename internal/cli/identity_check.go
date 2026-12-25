@@ -153,12 +153,7 @@ func (cc *CLIContext) askAccountIdentity(
 	accountCID driveid.CanonicalID,
 	scope string,
 ) (*graph.User, error) {
-	tokenPath := config.DriveTokenPath(accountCID)
-	if tokenPath == "" {
-		return nil, fmt.Errorf("cannot determine token path for account %q", accountCID)
-	}
-
-	client, err := runtime.BootstrapClient(tokenPath)
+	client, err := runtime.BootstrapClient(config.DriveTokenPath(accountCID))
 	if err != nil {
 		return nil, fmt.Errorf("load sign-in for %s: %w", accountCID, err)
 	}

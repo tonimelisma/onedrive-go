@@ -246,28 +246,28 @@ func mustCLIContext(ctx context.Context) *CLIContext {
 func (cc *CLIContext) Session(ctx context.Context) (*driveops.MountSession, error) {
 	runtime := cc.runtime()
 
-	accountCID, err := config.TokenAccountCanonicalID(cc.Cfg.CanonicalID)
+	owner, err := config.TokenAccountCanonicalID(cc.Cfg.CanonicalID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve token owner for drive %s: %w", cc.Cfg.CanonicalID, err)
 	}
-	if !accountCID.IsZero() {
-		if _, probeErr := cc.probeAccountIdentity(ctx, accountCID, "drive-session"); probeErr != nil {
+	if !owner.IsZero() {
+		if _, probeErr := cc.probeAccountIdentity(ctx, owner, "drive-session"); probeErr != nil {
 			return nil, fmt.Errorf("probe account identity: %w", probeErr)
 		}
 	}
 
-	mountCfg, err := interactiveMountSessionConfigFromResolvedDrive(cc.Cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	session, err := runtime.InteractiveSession(mountCfg)
+	session, err := runtime.InteractiveSession(&driveops.MountSessionConfig{
+		TokenOwnerCanonical: owner,
+		DriveID:             cc.Cfg.DriveID,
+		RemoteRootItemID:    cc.Cfg.RemoteRootItemID,
+		AccountEmail:        cc.Cfg.AccountEmail,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("create drive session: %w", err)
 	}
 	cc.Logger.Debug("drive session ready",
 		"drive", cc.Cfg.CanonicalID.String(),
-		"account", mountCfg.TokenOwnerCanonical.String(),
+		"account", owner.String(),
 		"root_item_id", session.RemoteRootItemID,
 	)
 
@@ -275,27 +275,9 @@ func (cc *CLIContext) Session(ctx context.Context) (*driveops.MountSession, erro
 	// Attach a best-effort hook so live CLI commands clear stale catalog auth
 	// requirements without treating session construction itself as proof.
 	// The proof is the token owner's, the account the session signs in as.
-	attachDriveAuthProof(session, newAuthProofRecorder(cc.Logger), mountCfg.TokenOwnerCanonical, "drive-session")
+	attachDriveAuthProof(session, newAuthProofRecorder(cc.Logger), owner, "drive-session")
 
 	return session, nil
-}
-
-func interactiveMountSessionConfigFromResolvedDrive(rd *config.ResolvedDrive) (*driveops.MountSessionConfig, error) {
-	if rd == nil {
-		return nil, errors.New("resolved drive is required")
-	}
-
-	tokenOwnerCanonical, err := config.TokenAccountCanonicalID(rd.CanonicalID)
-	if err != nil {
-		return nil, fmt.Errorf("token owner for drive %q: %w", rd.CanonicalID, err)
-	}
-
-	return &driveops.MountSessionConfig{
-		TokenOwnerCanonical: tokenOwnerCanonical,
-		DriveID:             rd.DriveID,
-		RemoteRootItemID:    rd.RemoteRootItemID,
-		AccountEmail:        rd.AccountEmail,
-	}, nil
 }
 
 // newGraphClientWithHTTP builds a Graph client over a token source the caller
@@ -370,6 +352,9 @@ func initializeCLIContext(
 	}
 	if commandNeedsNoAccount(cmd) {
 		return nil
+	}
+	if err := config.CheckFolders(); err != nil {
+		return err //nolint:wrapcheck // CheckFolders' text is the user-facing message.
 	}
 
 	// Finding the config file logs before the log settings are known, so
@@ -820,10 +805,8 @@ func newCommandPerfSession(
 	logger *slog.Logger,
 ) (*perf.Session, context.Context) {
 	interval := commandPerfUpdateInterval
-	if cmd.Name() == syncCommandName {
-		if watch, err := cmd.Flags().GetBool("watch"); err == nil && watch {
-			interval = watchCommandPerfUpdateInterval
-		}
+	if isSyncWatchCommand(cmd) {
+		interval = watchCommandPerfUpdateInterval
 	}
 
 	return perf.NewSession(ctx, logger, "command", cmd.CommandPath(), interval)

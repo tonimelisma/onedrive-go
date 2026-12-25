@@ -563,9 +563,6 @@ func everyCherryLineUpstream(output string) bool {
 // pathWithin reports whether path lies inside dir (not dir itself).
 func pathWithin(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
-	if err != nil {
-		return false
-	}
 
-	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return err == nil && rel != "." && filepath.IsLocal(rel)
 }

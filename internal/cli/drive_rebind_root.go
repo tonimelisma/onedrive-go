@@ -55,10 +55,6 @@ func runDriveRebindRootWithInput(ctx context.Context, cc *CLIContext, stdin io.R
 	}
 
 	dbPath := config.DriveStatePath(cid)
-	if dbPath == "" {
-		return fmt.Errorf("cannot determine state DB path for drive %q", cid)
-	}
-
 	syncDir := driveSyncDir(cfg, cid, cc.Logger)
 	// An unreadable state is exactly when a rebind may be needed, so it is
 	// not a reason to refuse; the count is shown as unknown.

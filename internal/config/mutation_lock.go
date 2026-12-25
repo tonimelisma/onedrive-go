@@ -175,11 +175,6 @@ func (l configLocker) acquire(ctx context.Context, fd int, dir string) error {
 // must not take a config or catalog lock itself (see configLocker).
 func (l configLocker) updateCatalog(ctx context.Context, dataDir string, update func(*Catalog) error) error {
 	path := CatalogPathForDataDir(dataDir)
-	if path == "" {
-		// No data directory: there is no file to protect, and the save below
-		// writes nothing.
-		return loadUpdateSaveCatalog(dataDir, update)
-	}
 
 	return l.withMutationLock(ctx, path, true, func() error {
 		return loadUpdateSaveCatalog(dataDir, update)

@@ -86,14 +86,12 @@ func (s *Session) Complete(err error) {
 	}
 
 	s.once.Do(func() {
-		if s.collector != nil {
-			s.collector.SetResult(resultForError(err))
-		}
+		s.collector.SetResult(resultForError(err))
 		// The command is over; release its context. A cause set earlier (a
 		// panic in the updates) stays: the first cancel wins.
 		s.cancel(nil)
 		<-s.doneCh
-		s.log("performance summary")
+		s.log(context.Background(), "performance summary")
 	})
 }
 
@@ -113,25 +111,21 @@ func (s *Session) runPeriodic(ctx context.Context, interval time.Duration) {
 	for {
 		select {
 		case <-ticker.C:
-			s.log("performance update")
+			s.log(ctx, "performance update")
 		case <-ctx.Done():
 			return
 		}
 	}
 }
 
-func (s *Session) log(message string) {
-	if s == nil || s.collector == nil {
-		return
-	}
-
+func (s *Session) log(ctx context.Context, message string) {
 	snapshot := s.collector.Snapshot()
 	logger := s.currentLogger()
 	attrs := append([]slog.Attr{
 		slog.String("perf_kind", s.kind),
 		slog.String("perf_name", s.name),
 	}, SnapshotAttrs(&snapshot)...)
-	logger.Info(message, attrsToAny(attrs)...)
+	logger.LogAttrs(ctx, slog.LevelInfo, message, attrs...)
 }
 
 func (s *Session) currentLogger() *slog.Logger {
@@ -178,12 +172,3 @@ func SnapshotAttrs(snapshot *Snapshot) []slog.Attr {
 
 // durationName is the one number a snapshot always logs, zero included.
 const durationName = "duration_ms"
-
-func attrsToAny(attrs []slog.Attr) []any {
-	out := make([]any, 0, len(attrs))
-	for i := range attrs {
-		out = append(out, attrs[i])
-	}
-
-	return out
-}

@@ -231,7 +231,7 @@ case "$2" in
 *) exit 64 ;;
 esac
 `
-			require.NoError(t, os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700)) //nolint:gosec // a test stub in the test's own temp dir
+			writeStub(t, filepath.Join(bin, "gh"), stub)
 			script := filepath.Join(repoRootForTest(t), releaseTagScript)
 			cmd := exec.CommandContext(t.Context(), "bash", script, "owner/repo", "v0.1.18", "older")
 			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "REFUSAL="+tc.refusal, "TIP="+tc.tip)
@@ -267,7 +267,7 @@ fi
 grep -q '^paused = true$' "$XDG_CONFIG_HOME/onedrive-go/config.toml" || exit 65
 [ -n "$XDG_DATA_HOME" ] && [ -n "$XDG_STATE_HOME" ] || exit 66
 ` + watch + "\n"
-	require.NoError(t, os.WriteFile(stub, []byte(content), 0o700)) //nolint:gosec // a test stub in the test's own temp dir
+	writeStub(t, stub, content)
 
 	return stub
 }

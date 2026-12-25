@@ -114,7 +114,7 @@ func TestDeadCode_TestSupportPackagesComeFromTheLintRule(t *testing.T) {
 	support, err := testSupportPackages(repoRootForTest(t))
 	require.NoError(t, err)
 	want := map[string]bool{}
-	for _, folder := range []string{"sync/internal/syncfixture", "sync/internal/syncstoretest", "synctest", "syncverify"} {
+	for _, folder := range []string{"sync/internal/syncfixture", "sync/internal/syncstoretest", "synctest"} {
 		want[repoModulePath+"/internal/"+folder] = true
 	}
 	assert.Equal(t, want, support)

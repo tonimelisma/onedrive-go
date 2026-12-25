@@ -442,7 +442,7 @@ func DriveStatePath(canonicalID driveid.CanonicalID) string {
 // DriveStatePathForDataDir is DriveStatePath for the data directory dataDir,
 // for a caller that runs onedrive-go with a data directory of its own.
 func DriveStatePathForDataDir(dataDir string, canonicalID driveid.CanonicalID) string {
-	if dataDir == "" || canonicalID.IsZero() {
+	if canonicalID.IsZero() {
 		return ""
 	}
 

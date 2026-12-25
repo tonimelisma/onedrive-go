@@ -212,6 +212,10 @@ func (e *UnknownDriveError) Error() string {
 // is for.
 var errMountConfigRequired = errors.New("mount session config is required")
 
+// errDriveAccountUnknown is a shared drive whose account the catalog does not
+// have, so no saved sign-in is known for it.
+var errDriveAccountUnknown = errors.New("cannot tell which account this drive belongs to — run 'onedrive-go login'")
+
 // SyncSession builds the authenticated Session used by sync
 // workers. Sync paths intentionally bypass retry-wrapped HTTP clients.
 func (r *SessionRuntime) SyncSession(mount *MountSessionConfig) (*Session, error) {
@@ -226,12 +230,11 @@ func (r *SessionRuntime) session(
 		return nil, errMountConfigRequired
 	}
 
-	tokenPath := config.DriveTokenPath(mount.TokenOwnerCanonical)
-	if tokenPath == "" {
-		return nil, fmt.Errorf("cannot determine token path for mount %q", mount.TokenOwnerCanonical)
+	if mount.TokenOwnerCanonical.IsZero() {
+		return nil, errDriveAccountUnknown
 	}
 
-	meta, transfer, err := r.clientsForTokenPath(tokenPath, httpClients)
+	meta, transfer, err := r.clientsForTokenPath(config.DriveTokenPath(mount.TokenOwnerCanonical), httpClients)
 	if err != nil {
 		return nil, err
 	}
@@ -264,13 +267,8 @@ func (r *SessionRuntime) SharedTargetClients(
 	remoteDriveID string,
 	remoteItemID string,
 ) (*AccountClients, error) {
-	tokenPath := config.DriveTokenPath(cid)
-	if tokenPath == "" {
-		return nil, fmt.Errorf("cannot determine token path for account %q", cid)
-	}
-
 	meta, transfer, err := r.clientsForTokenPath(
-		tokenPath,
+		config.DriveTokenPath(cid),
 		r.interactiveClientsForSharedTarget(cid.String(), remoteDriveID, remoteItemID),
 	)
 	if err != nil {
@@ -296,10 +294,6 @@ func (r *SessionRuntime) SharedTargetClients(
 // that needs a token, so a client built here serves requests with any
 // deadline, a status budget's included.
 func (r *SessionRuntime) BootstrapClient(tokenPath string) (*graph.Client, error) {
-	if tokenPath == "" {
-		return nil, errors.New("bootstrap graph client: token path is required")
-	}
-
 	ts, err := r.getOrCreateTokenSource(tokenPath)
 	if err != nil {
 		return nil, err

@@ -387,6 +387,30 @@ func TestCloseRootCommandLogger_ClosesActiveLoggerAfterCommandError(t *testing.T
 	assert.Equal(t, 1, activeCloser.callCount, "top-level cleanup should remain idempotent")
 }
 
+// Validates: R-4.1.2
+func TestRootCommand_RefusesWithoutAHomeFolder(t *testing.T) {
+	oldVersion := version
+	version = "v0.0.0-test"
+	t.Cleanup(func() { version = oldVersion })
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Chdir(t.TempDir())
+
+	for _, args := range [][]string{{"status"}, {"login"}, {"sync"}, {"drive", "list"}, {"ls", "--config", "config.toml"}} {
+		root := newRootCmdWithWriters(io.Discard, io.Discard)
+		root.SetArgs(args)
+		require.ErrorIs(t, root.Execute(), config.ErrNoHomeFolder, "%v", args)
+	}
+	left, err := os.ReadDir(".")
+	require.NoError(t, err)
+	assert.Empty(t, left, "a refused command writes nothing in the folder it runs in")
+
+	root := newRootCmdWithWriters(io.Discard, io.Discard)
+	root.SetArgs([]string{"help"})
+	require.NoError(t, root.Execute())
+}
+
 func TestNewGraphClientWithHTTP_ReturnsConstructionError(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	httpClient := driveops.NewSessionRuntime("test-agent", logger).BootstrapMeta(filepath.Join(t.TempDir(), "pending.json"))

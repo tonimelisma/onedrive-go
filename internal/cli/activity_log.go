@@ -66,12 +66,12 @@ const (
 // openActivityLog opens the activity log logging asks for. It returns nil
 // when the log is off, and, with a warning, when it cannot be opened.
 func openActivityLog(logging *config.LoggingConfig, logger *slog.Logger) *activityLog {
-	path := config.ActivityLogPath()
-	if !logging.ActivityLog || path == "" {
-		logger.Debug("activity log is off", slog.Bool("activity_log", logging.ActivityLog), slog.String("path", path))
+	if !logging.ActivityLog {
+		logger.Debug("activity log is off")
 
 		return nil
 	}
+	path := config.ActivityLogPath()
 
 	if err := logfile.RemoveExpired(path, logging.LogRetentionDays); err != nil {
 		logger.Warn("could not remove expired activity logs", slog.String("path", path), slog.Any("error", err))

@@ -74,9 +74,6 @@ func runDriveForgetMountWithInput(ctx context.Context, cc *CLIContext, stdin io.
 	}
 
 	dbPath := config.DriveStatePath(cid)
-	if dbPath == "" {
-		return fmt.Errorf("cannot determine state DB path for drive %q", cid)
-	}
 	syncDir := driveSyncDir(cfg, cid, cc.Logger)
 	tree, err := synctree.Open(syncDir)
 	if err != nil {
@@ -148,7 +145,7 @@ func mountPointRelPath(syncDir, folderArg string) (string, error) {
 		rel = inside
 	}
 	rel = path.Clean(filepath.ToSlash(rel))
-	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") {
+	if rel == "." || !filepath.IsLocal(filepath.FromSlash(rel)) {
 		return "", fmt.Errorf("%s does not name a folder inside the sync folder", folderArg)
 	}
 

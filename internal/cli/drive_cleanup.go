@@ -79,12 +79,7 @@ func purgeOrphanedDriveState(ctx context.Context, w io.Writer, cid driveid.Canon
 // names `drive remove --purge` for the drive as the command that finishes,
 // which works once the drive has left the config.
 func deleteDriveState(ctx context.Context, cid driveid.CanonicalID, syncDir string, logger *slog.Logger) (bool, error) {
-	statePath := config.DriveStatePath(cid)
-	if statePath == "" {
-		return false, nil
-	}
-
-	return deleteStateDB(ctx, statePath, syncDir, "onedrive-go drive remove --purge --drive "+cid.String(), logger)
+	return deleteStateDB(ctx, config.DriveStatePath(cid), syncDir, "onedrive-go drive remove --purge --drive "+cid.String(), logger)
 }
 
 // deleteAccountDriveStates deletes the state DBs of a logged-out account's
@@ -109,11 +104,7 @@ func deleteAccountDriveStates(
 
 	var errs []error
 	for _, cid := range affected {
-		statePath := config.DriveStatePath(cid)
-		if statePath == "" {
-			continue
-		}
-		if _, err := deleteStateDB(ctx, statePath, syncDirs[cid], rerun, logger); err != nil {
+		if _, err := deleteStateDB(ctx, config.DriveStatePath(cid), syncDirs[cid], rerun, logger); err != nil {
 			errs = append(errs, fmt.Errorf("removed %s from the config, but %w", cid.String(), err))
 			continue
 		}

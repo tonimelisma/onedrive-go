@@ -266,9 +266,9 @@ func TestRoot_ValidateNoSymlinkAncestors_NamesLinkAndNonFolderSeparately(t *test
 
 	linkErr := f.root.ValidateNoSymlinkAncestors("alias/photo.txt")
 	require.ErrorIs(t, linkErr, ErrUnsafePath)
-	assert.Equal(t, "parent folder alias is a symbolic link", linkErr.Error())
+	assert.Equal(t, "folder alias is a symbolic link", linkErr.Error())
 
 	fileErr := f.root.ValidateNoSymlinkAncestors("plain.txt/child.txt")
 	require.ErrorIs(t, fileErr, ErrUnsafePath)
-	assert.Equal(t, "parent folder plain.txt is not a folder", fileErr.Error())
+	assert.Equal(t, "folder plain.txt is not a folder", fileErr.Error())
 }

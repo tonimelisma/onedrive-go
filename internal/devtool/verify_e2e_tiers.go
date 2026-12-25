@@ -295,19 +295,16 @@ func fullE2EBucketShapes() []fullE2EBucketSpec {
 	return []fullE2EBucketSpec{
 		{
 			Name:     fullE2EParallelMiscBucketName,
-			Kind:     fullE2EBucketKindParallelMisc,
 			Parallel: fullE2EParallelMiscParallel,
 			Timeout:  fullE2EParallelMiscTimeout,
 		},
 		{
 			Name:     fullE2ESerialSyncBucketName,
-			Kind:     fullE2EBucketKindSerialSync,
 			Parallel: fullE2ESerialParallel,
 			Timeout:  fullE2ESerialSyncTimeout,
 		},
 		{
 			Name:     fullE2ESerialWatchSharedBucketName,
-			Kind:     fullE2EBucketKindSerialWatchShared,
 			Parallel: fullE2ESerialParallel,
 			Timeout:  fullE2ESerialWatchSharedTimeout,
 		},

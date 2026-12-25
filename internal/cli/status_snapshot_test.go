@@ -78,9 +78,9 @@ func TestConfiguredDriveState_APausedDriveWithAnUnreadableStoreIsUnavailable(t *
 	drive := config.Drive{Paused: &paused}
 	querier := &mockSyncStateQuerier{state: &syncStateInfo{ReadError: "file is not a database"}}
 
-	listed, _ := configuredDriveState(t.Context(), cid, &drive, querier)
+	listed := configuredDriveState(t.Context(), cid, &drive, querier)
 	shown := buildConfiguredStatusDrive(t.Context(), config.DefaultConfig(), cid, &drive, &statusAccount{}, querier)
 
-	assert.Equal(t, driveStateUnavailable, listed)
+	assert.Equal(t, driveStateUnavailable, listed.State)
 	assert.Equal(t, driveStateUnavailable, shown.State)
 }

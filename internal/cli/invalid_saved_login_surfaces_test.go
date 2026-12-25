@@ -251,7 +251,7 @@ func TestDriveList_JSONSurfacesConfiguredAuthRequirement(t *testing.T) {
 	var decoded driveListJSONOutput
 	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
 	require.Len(t, decoded.Configured, 1)
-	assert.Equal(t, cid.String(), decoded.Configured[0].CanonicalID)
+	assert.Equal(t, cid.String(), decoded.Configured[0].CanonicalID.String())
 	assert.Equal(t, authStateRequired, decoded.Configured[0].AuthState)
 	assert.Empty(t, decoded.Available)
 	require.Len(t, decoded.AccountsRequiringAuth, 1)

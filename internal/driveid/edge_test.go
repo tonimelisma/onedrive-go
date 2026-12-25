@@ -103,21 +103,21 @@ func TestNew_Idempotent(t *testing.T) {
 }
 
 // Validates: R-6.7.2
-// TestID_Equal_CrossCaseMatch verifies that IDs differing only in
+// TestNew_CaseVariantsAreOneID verifies that IDs differing only in
 // API casing are equal after normalization.
-func TestID_Equal_CrossCaseMatch(t *testing.T) {
+func TestNew_CaseVariantsAreOneID(t *testing.T) {
 	upper := New("D8EBBD13A0551216")
 	lower := New("d8ebbd13a0551216")
-	assert.True(t, upper.Equal(lower))
+	assert.Equal(t, lower, upper)
 }
 
 // Validates: R-6.7.2
-// TestID_Equal_PaddedMatch verifies that a truncated ID and its
+// TestNew_ATruncatedIDIsThePaddedOne verifies that a truncated ID and its
 // zero-padded form are equal after normalization.
-func TestID_Equal_PaddedMatch(t *testing.T) {
+func TestNew_ATruncatedIDIsThePaddedOne(t *testing.T) {
 	short := New("24470056f5c3e43") // 15 chars
 	full := New("024470056f5c3e43") // 16 chars
-	assert.True(t, short.Equal(full))
+	assert.Equal(t, full, short)
 }
 
 // TestID_IsZero_AllZerosPadded verifies that zero-padded all-zeros

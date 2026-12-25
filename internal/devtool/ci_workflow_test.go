@@ -650,10 +650,10 @@ func TestCILiveShell_PrintsThroughTheFilterAndKeepsTheStepsEnd(t *testing.T) {
 			// A stand-in for `go build -o <filter> ./testutil/redact`.
 			build := "#!/bin/sh\nexit 1\n"
 			if tc.filter != "" {
-				require.NoError(t, os.WriteFile(filepath.Join(dir, "filter"), []byte(tc.filter), 0o700)) //nolint:gosec // an executable stand-in the test runs
+				writeStub(t, filepath.Join(dir, "filter"), tc.filter)
 				build = "#!/bin/sh\n[ \"$1 $2 $4\" = 'build -o ./testutil/redact' ] && cp " + filepath.Join(dir, "filter") + " \"$3\"\n"
 			}
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "go"), []byte(build), 0o700)) //nolint:gosec // an executable stand-in the test runs
+			writeStub(t, filepath.Join(dir, "go"), build)
 			step := filepath.Join(dir, "step.sh")
 			require.NoError(t, os.WriteFile(step, []byte(tc.step+"\n"), 0o600))
 
@@ -846,7 +846,7 @@ func ciMaskScriptCommand(t *testing.T, runnerTemp, githubEnv string, vault, vars
 	secrets := filepath.Join(fake, "vault")
 	require.NoError(t, os.MkdirAll(bin, 0o750))
 	require.NoError(t, os.MkdirAll(secrets, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "curl"), []byte(ciFakeCurl), 0o700)) //nolint:gosec // an executable stand-in the test runs
+	writeStub(t, filepath.Join(bin, "curl"), ciFakeCurl)
 
 	script := filepath.Join(repoRootForTest(t), ciMaskScript)
 	env := []string{
@@ -996,7 +996,7 @@ func TestCIKeyVaultScript_DownloadsAndUploadsSecrets(t *testing.T) {
 	vault := filepath.Join(fake, "vault")
 	require.NoError(t, os.MkdirAll(bin, 0o750))
 	require.NoError(t, os.MkdirAll(vault, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "curl"), []byte(ciFakeCurl), 0o700)) //nolint:gosec // an executable stand-in the test runs
+	writeStub(t, filepath.Join(bin, "curl"), ciFakeCurl)
 	const token = "token one\twith a tab\n"
 	require.NoError(t, os.WriteFile(filepath.Join(vault, "cache"), []byte(token), 0o600))
 

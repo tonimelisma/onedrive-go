@@ -65,7 +65,7 @@ func TestReadPlanningSnapshot_ReturnsThePlannerVisibleCurrentTruth(t *testing.T)
 	assert.Equal(t, []string{"new.txt"}, localStatePaths(snapshot.Local))
 	assert.Equal(t, []string{"docs", "docs/file.txt"}, remoteStatePaths(snapshot.Remote))
 	for _, row := range snapshot.Remote {
-		assert.True(t, driveID.Equal(row.DriveID), "a remote row without a drive is the content drive's, here the default drive: %s", row.Path)
+		assert.Equal(t, row.DriveID, driveID, "a remote row without a drive is the content drive's, here the default drive: %s", row.Path)
 	}
 	comparisonPaths := make([]string, 0, len(snapshot.Comparisons))
 	for i := range snapshot.Comparisons {

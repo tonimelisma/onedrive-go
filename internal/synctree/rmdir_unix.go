@@ -20,7 +20,7 @@ import (
 // properties that matter — the removal cannot escape the sync root, and it
 // refuses anything that is not a directory, which is what makes the final
 // syscall the race guard RemoveEmptyDirNoFollow documents.
-func removeEmptyDirRooted(root rootHandle, name string) error {
+func removeEmptyDirRooted(root Handle, name string) error {
 	parent := filepath.Dir(name)
 	base := filepath.Base(name)
 	if base == "." || base == string(filepath.Separator) || base == "" {

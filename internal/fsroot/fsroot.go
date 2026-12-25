@@ -199,7 +199,7 @@ func cleanRelative(name string) (string, error) {
 	if clean == "." {
 		return "", fmt.Errorf("relative path %q does not name a file", name)
 	}
-	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+	if !filepath.IsLocal(clean) {
 		return "", fmt.Errorf("relative path %q escapes root", name)
 	}
 

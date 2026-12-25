@@ -134,7 +134,7 @@ var ErrRootReplaced = errors.New("another folder is at the sync folder's path")
 func (r *Root) BoundTo(identity FileIdentity) *Root {
 	ops := r.ops
 	open := ops.openRoot
-	ops.openRoot = func(dir string) (rootHandle, error) {
+	ops.openRoot = func(dir string) (Handle, error) {
 		handle, err := open(dir)
 		if err != nil {
 			return nil, err
@@ -149,7 +149,7 @@ func (r *Root) BoundTo(identity FileIdentity) *Root {
 	return &Root{dir: r.dir, ops: ops}
 }
 
-func requireRootIdentity(handle rootHandle, identity FileIdentity) error {
+func requireRootIdentity(handle Handle, identity FileIdentity) error {
 	dir, err := handle.OpenFile(".", os.O_RDONLY, 0)
 	if err != nil {
 		return fmt.Errorf("opening the sync folder to identify it: %w", err)

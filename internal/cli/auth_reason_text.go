@@ -15,46 +15,24 @@ type authReasonText struct {
 	Action string
 }
 
-// authHealth is an account's sign-in state as status and drive list report
-// it: ready, or the reason it needs a sign-in and what to do.
-type authHealth struct {
-	State  string
-	Reason authstate.Reason
-	Action string
-}
-
-func readyAuthHealth() authHealth {
-	return authHealth{State: authStateReady}
-}
-
-// requiredAuthHealth is the health of an account that needs a sign-in for
-// reason; a reason no text knows gives the zero health.
-func requiredAuthHealth(reason authstate.Reason) authHealth {
-	text := authReasonTextFor(reason)
-	if text.Title == "" {
-		return authHealth{}
+// authStateOf is the state drive list prints beside a sign-in reason, which is
+// empty for an account that needs no sign-in.
+func authStateOf(reason authstate.Reason) string {
+	if reason == "" {
+		return authStateReady
 	}
 
-	return authHealth{
-		State:  authStateRequired,
-		Reason: reason,
-		Action: text.Action,
-	}
+	return authStateRequired
 }
 
-// authReasonTextFor words reason; the zero text means it is not one of them.
+// authReasonTextFor words reason. A reason this version does not know is a
+// saved login it cannot use.
 func authReasonTextFor(reason authstate.Reason) authReasonText {
 	switch reason {
 	case authstate.ReasonMissingLogin:
 		return authReasonText{
 			Title:  "Authentication required",
 			Reason: "No saved login was found for this account.",
-			Action: "Run 'onedrive-go login' to sign in.",
-		}
-	case authstate.ReasonInvalidSavedLogin:
-		return authReasonText{
-			Title:  "Authentication required",
-			Reason: "The saved login for this account is invalid or unreadable.",
 			Action: "Run 'onedrive-go login' to sign in.",
 		}
 	case authstate.ReasonSavedLoginExpired:
@@ -75,7 +53,12 @@ func authReasonTextFor(reason authstate.Reason) authReasonText {
 			Reason: "OneDrive rejected the saved login for this account.",
 			Action: "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.",
 		}
-	default:
-		return authReasonText{}
+	case authstate.ReasonInvalidSavedLogin:
+	}
+
+	return authReasonText{
+		Title:  "Authentication required",
+		Reason: "The saved login for this account is invalid or unreadable.",
+		Action: "Run 'onedrive-go login' to sign in.",
 	}
 }

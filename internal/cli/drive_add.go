@@ -158,10 +158,6 @@ func addOwnDrive(ctx context.Context, w io.Writer, cfgPath string, cid driveid.C
 // requireSavedLogin fails unless the token file at tokenPath exists: drive
 // add only enrolls a drive of an account that is signed in.
 func requireSavedLogin(tokenPath, email string) error {
-	if tokenPath == "" {
-		return fmt.Errorf("cannot determine data directory for %s", email)
-	}
-
 	tokenExists, err := managedPathExists(tokenPath)
 	if err != nil {
 		return fmt.Errorf("checking for the token file of %s: %w", email, err)

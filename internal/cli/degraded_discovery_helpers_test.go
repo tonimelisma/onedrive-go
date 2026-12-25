@@ -46,11 +46,11 @@ func TestAccountViewAdd_ChangesItsOwnAccountsNotices(t *testing.T) {
 
 	stored := accountView{
 		AccountCanonicalID: driveid.MustCanonicalID("business:work-user-example-com"), Email: "user@example.com",
-		DriveType: driveid.DriveTypeBusiness, StateDBCount: 2, AuthHealth: requiredAuthHealth(authstate.ReasonSyncAuthRejected),
+		DriveType: driveid.DriveTypeBusiness, StateDBCount: 2, SignIn: authstate.ReasonSyncAuthRejected,
 	}
 	ready := accountView{
 		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"), Email: "user@example.com",
-		DriveType: driveid.DriveTypePersonal, AuthHealth: readyAuthHealth(),
+		DriveType: driveid.DriveTypePersonal,
 	}
 	views := []accountView{stored, ready}
 

@@ -125,10 +125,7 @@ func confirmRmParentVisibility(
 
 func executeRmDelete(
 	ctx context.Context,
-	session interface {
-		DeleteResolvedPath(context.Context, string, string) error
-		PermanentDeleteResolvedPath(context.Context, string, string) error
-	},
+	session *driveops.MountSession,
 	itemID, remotePath string,
 	permanent bool,
 	logger *slog.Logger,

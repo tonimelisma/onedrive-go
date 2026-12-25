@@ -198,15 +198,12 @@ func TestBuildChildStatusDrive_ReadsTheStoreAsASharedFolder(t *testing.T) {
 
 	parentID := driveid.MustCanonicalID("personal:owner-example-com")
 	querier := &rootRecordingQuerier{}
-	child := &childMountStatusInput{
-		ParentID: parentID,
-		Root: syncshortcut.ShortcutRootStatusView{
-			MountID:     config.ChildMountID(parentID.String(), "binding-docs"),
-			DisplayName: "Docs",
-		},
+	root := &syncshortcut.ShortcutRootStatusView{
+		MountID:     config.ChildMountID(parentID.String(), "binding-docs"),
+		DisplayName: "Docs",
 	}
 
-	status := buildChildStatusDrive(t.Context(), &config.Drive{}, child, querier)
+	status := buildChildStatusDrive(t.Context(), parentID, &config.Drive{}, root, querier)
 
 	assert.Equal(t, statusDriveKindSharedFolder, status.Kind)
 	assert.Equal(t, []statusStoreRoot{statusStoreRootSharedFolder}, querier.roots)

@@ -25,7 +25,7 @@ case "$*" in
 *) echo main ;;
 esac
 `
-		require.NoError(t, os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700)) //nolint:gosec // an executable stand-in the test runs
+		writeStub(t, filepath.Join(bin, "gh"), stub)
 		cmd := exec.CommandContext(t.Context(), "sh", filepath.Join(repoRootForTest(t), "script", "branch-cleanup"))
 		cmd.Env = []string{
 			"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
