@@ -4,23 +4,23 @@ This page explains how onedrive-go decides what to copy, what to delete and
 what to keep when both sides have changed, and where its protection currently
 ends. The engineering rules behind it are the safety invariants in
 [non-functional requirements R-6.2 and R-6.4](requirements-non-functional.md)
-and the decision tables in [sync-planning.md](design/sync-planning.md).
+and the rules in [sync-decision.md](design/sync-decision.md).
 
-## The baseline: what was last synced
+## The synced state: what was last synced
 
 For every file and folder it has synced, onedrive-go records what both sides
 looked like at that moment: the content hash, size, modification time and
-OneDrive item ID. This record is the **baseline**, and it lives in a per-drive
+OneDrive item ID. This record is the **synced state**, and it lives in a per-drive
 state database in the data directory, not in the sync folder.
 
-Each sync compares three things: the baseline, your local folder now, and
+Each sync compares three things: the synced state, your local folder now, and
 OneDrive now. That is what lets it tell "you deleted this file" apart from
 "this file is new on OneDrive", and "you edited it" apart from "someone edited
 it online".
 
 ## The first sync
 
-With no baseline yet, nothing has been synced, so nothing can have been
+With no synced state yet, nothing has been synced, so nothing can have been
 deleted:
 
 | Situation | What happens |
@@ -114,7 +114,7 @@ still kept as two files rather than resolved in the direction of the mode.
   looked. The hold is worked out again on every sync, so it lifts by itself if
   the files come back. Renames and moves never count.
 - **Only synced files are ever deleted because they are missing.** If a file
-  is missing on one side and there is no baseline entry for it, it is copied
+  is missing on one side and there is no synced entry for it, it is copied
   over, not deleted.
 - **A folder is deleted only after everything inside it.** A local folder that
   still contains anything onedrive-go did not delete itself is not removed
@@ -216,7 +216,7 @@ given, because files it created would be owned by root.
 - `sync --dry-run` plans a full sync and prints it without changing any file
   on either side. It may still refresh your sign-in, write logs and update
   internal state files.
-- `drive reset-sync-state` deletes a drive's baseline and state database and
+- `drive reset-sync-state` deletes a drive's synced state and state database and
   starts it fresh. Your files are not touched, and where your shared folders are
   is kept; the next sync behaves like a first sync and merges both sides.
 - `drive rebind-root` accepts the folder now at a drive's sync path as its

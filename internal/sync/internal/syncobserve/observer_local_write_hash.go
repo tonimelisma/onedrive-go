@@ -19,12 +19,12 @@ import (
 // quiescence window. Emission is routed through the HashRequests channel →
 // HashAndEmit (which has the watchLoop's ctx).
 //
-// Stale baseline interaction: handleWrite reads the live baseline
-// (RWMutex-protected, updated in-place by CommitMutation). If an action is
-// in-flight (dispatched to workers but not yet committed to baseline), the safety scan
+// Stale synced state interaction: handleWrite reads the synced state the store last
+// loaded. If an action is
+// in-flight (dispatched to workers but not yet committed to the synced state), the safety scan
 // may re-emit an event for something already being processed. This is safe:
 // the watch loop turns that event into a fresh steady-state replan instead of
-// trying to mutate the currently running graph in place.
+// changing the running plan in place.
 func (o *LocalObserver) handleWrite(fsPath, dbRelPath string) {
 	info, admitted := o.admitWatched(fsPath, dbRelPath)
 	switch {
@@ -236,7 +236,7 @@ func (o *LocalObserver) pruneWriteChurn(now time.Time) {
 
 // HashAndEmit is called from the watchLoop when a write coalesce timer fires.
 // It hashes the file and sends its row if the content differs from the
-// baseline. Runs in the watchLoop goroutine (same thread as handleWrite).
+// synced state. Runs in the watchLoop goroutine (same thread as handleWrite).
 func (o *LocalObserver) HashAndEmit(ctx context.Context, tree *synctree.Root, req HashRequest) {
 	req = o.prepareDeferredHashRequest(req)
 
@@ -273,8 +273,8 @@ func (o *LocalObserver) HashAndEmit(ctx context.Context, tree *synctree.Root, re
 		o.logger.Debug("hash failed for deferred write, emitting with empty hash",
 			slog.String("path", req.DbRelPath), slog.Any("error", err))
 	} else {
-		// Check baseline — if hash matches, the write was a no-op.
-		if existing, ok := o.baseline.GetByPath(req.DbRelPath); ok && existing.LocalHash == hash {
+		// Check the synced state — if hash matches, the write was a no-op.
+		if existing, ok := o.synced.GetByPath(req.DbRelPath); ok && existing.LocalHash == hash {
 			o.logger.Debug("watch: written file still holds the synced content", slog.String("path", req.DbRelPath))
 			return
 		}

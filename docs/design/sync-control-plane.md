@@ -53,7 +53,7 @@ runtime package that implements it.
 
 - Owns: Multi-mount sync lifecycle, runtime work from exact parent-declared child work snapshots, child runner start/final-drain/stop/purge process work, execution-failure skips, explicit child-artifact cleanup from the CLI-supplied data directory, reload diffing, control-socket ownership, and per-mount panic/error isolation.
 - Does Not Own: Parent-drive Graph discovery, shortcut placeholder mutation, where a parent's shared folders have their folders, single-mount content observation, planning, execution, retry/trial policy, or sync-store persistence semantics.
-- Source of Truth: The current `config.Holder` snapshot, the CLI-compiled standalone mount configs, plus the runtime runner set, run-owned parent child-work snapshot cache, and `runners` map owned by the active one-shot/watch runtime.
+- Source of Truth: The current `config.Holder` snapshot, the CLI-compiled standalone mount configs, plus the runtime runner set, run-owned parent child-work snapshot cache, and `runners` map owned by the active one-shot/run.
 - Allowed Side Effects: Session creation, engine construction/closure, child artifact cleanup scoped by parent snapshot, Unix control-socket bind/unlink, per-mount goroutine startup, live perf capture, and control-plane logging.
 - Mutable Runtime Owner: One-shot and watch each own their current parent child-work snapshots. `RunWatch` owns the live `runners` map, the runner generation counter and each runner's stop deadline and stuck mark. Each `watchRunner` owns one cancel function and one completion channel for exactly one mount, and one generation that its events carry.
 - Error Boundary: The control plane converts mount startup into structured per-mount startup outcomes, returns one-shot startup classification separately from completed `MountReport` values, and keeps watch-runner failures isolated to the affected mount or log path. Engine-internal errors remain inside the single-mount boundary.
@@ -100,7 +100,7 @@ resolves configured drives and compiles them into
 
 One-shot and watch startup bind the owner control socket before parent engines
 start. Each run owns its parent child-work snapshot cache; those snapshots are
-discarded with the one-shot/watch runtime instead of living on the
+discarded with the run instead of living on the
 `Orchestrator`. On startup, reload, and parent snapshot events the control
 plane:
 
@@ -116,7 +116,7 @@ There is no separate shortcut-only startup path and no control-plane startup
 publisher. The parent engine derives local protection and child publications
 from the same current truth and current plan that it uses for ordinary work.
 Watch initial startup starts selected standalone parent runners only. Children
-are never admitted from a cached child work snapshot when a watch runtime
+are never admitted from a cached child work snapshot when a run
 starts, or when a parent exits or fails before publishing; multisync stops any
 existing children for that parent, forgets that runtime's snapshot for the
 parent, and waits for a fresh live parent snapshot before admitting
@@ -248,11 +248,11 @@ engine does not commit its remote observation cursor. The same Graph facts
 replay later from the parent engine, preserving the one-observer ownership
 boundary without letting the control plane rediscover remote state.
 
-Parent shortcut lifecycle transition decisions are centralized in the sync
-engine planner. The parent shell consumes remote shortcut observations,
+Parent shortcut lifecycle transition decisions are centralized in
+`syncshortcut`. The parent shell consumes remote shortcut observations,
 protected-root local observations, the recorded shared folders, and child-drain
 acknowledgements, executes Graph/filesystem/store effects at its own I/O
-boundary, and feeds those value outcomes through planner helpers. Multisync
+boundary, and feeds those value outcomes through its helpers. Multisync
 consumes only the resulting child work snapshot: start normal child
 commands, run final-drain commands to final drain, purge explicit cleanup
 commands, acknowledge clean drain through the live parent
@@ -298,7 +298,7 @@ cleanup request. Multisync first removes the empty files that the child's
 unfinished uploads left with the people who share the folder
 (`syncengine.RemoveUnfinishedCreates`, R-2.4.24), signed in as the parent
 drive's account to the drive that holds the shared folder: only the child's
-`pending_creates` say whose those files are, and no later pass of the child
+store says whose those files are (a create it wrote down and never finished), and no later pass of the child
 finishes them. A failure there (`remote_file`) keeps the state and is tried
 again; a file this account can no longer reach is no failure. An empty file
 whose create was never answered is left, since only its name would say that it
@@ -479,7 +479,7 @@ logout another command made), or a catalog that cannot be read,
 starts no engine: the start fails like any other and is retried with the
 drive's backoff, and the reload that follows the change replaces the mount.
 An engine started for a purged account would open a fresh store and plan
-against an empty baseline (R-3.7.5,
+against an empty synced state (R-3.7.5,
 `TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds`).
 
 Every reconcile tick, reload, and runner event re-runs the start logic, and

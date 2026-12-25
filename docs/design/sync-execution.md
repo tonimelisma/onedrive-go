@@ -1,16 +1,16 @@
 # Sync Execution
 
-GOVERNS: internal/sync/internal/syncexec/action_freshness.go, internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_conflict.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_parent_checks.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
+GOVERNS: internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_parent_checks.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/step.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
 
-Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.9, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.10.30, R-6.7.37, R-2.12.9, R-2.12.10
+Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.10.30, R-6.7.37, R-2.12.8, R-2.12.9, R-2.12.10
 
 ## Overview
 
-Execution takes a runtime plan, dispatches concrete side-effecting
-work through a dependency graph, runs workers, and reports one
+Execution takes the actions of a decision, each with the step it stands for,
+runs them on workers, and reports one
 `ActionCompletion` per finished action, built in one place
 (`CompletionFromTrackedAction`, `completion.go`): the worker, and the engine's
-admission and publication-drain stages, all build theirs there. It is where a
+admission, build theirs there. It is where a
 Graph failure becomes the facts a completion records -- the status, the
 server's Retry-After and the server's answer (`classifyServerAnswer`, the one
 table from status, Graph code and message to `syncdomain.ServerAnswer`) --
@@ -18,27 +18,23 @@ read once from the error the completion carries; the request-timeout and
 unreached families the engine's classifier reads (`IsRequestTimeout`,
 `IsServiceUnreached`) live beside it, because the executor is the package that
 reads Graph's errors (`TestCompletionFromTrackedAction_RecordsTheServerAnswer`).
-That runtime-plan handoff is
-assembled on the engine side by the shared pipeline in
-`engine_current_plan.go`, then admitted through `engine_runtime_start.go`
-before execution begins. Publication-only planner actions are not executor
-work: the engine
-reduces them directly through the store before workers see any concrete
-frontier.
+The engine makes the decision and its actions (`engine_current_plan.go`,
+`engine_step_work.go`), and `engine_runtime_start.go` hands them over
+(sync-engine.md, "Carrying Out A Decision").
 
 The executor does **not** own retry policy, durable failure classification, or
 scope lifecycle. It performs one action and reports the concrete outcome.
 
 ## Ownership Contract
 
-- Owns: dispatch, dependency satisfaction, worker execution, conflict-copy creation, and success outcomes
-- Does Not Own: planning, retry scheduling, scope activation policy, or store schema
-- Source of Truth: planner-produced `ActionPlan` plus the rooted capabilities injected into the executor
-- Allowed Side Effects: sync-root filesystem mutation, Graph transfer calls, and store success commits through the engine
-- Store Access: the worker pool and the freshness check see the store only as `ExecutorStore` (`action_freshness.go`): the reads that check an action is still fresh and the commit of its outcome. The engine hands `*SyncStore` over as one
+- Owns: worker execution, the checks right before a side effect, and what each step left
+- Does Not Own: what to do and in which order, retry scheduling, scope activation policy, or store schema
+- Source of Truth: the step each action stands for plus the rooted capabilities injected into the executor
+- Allowed Side Effects: sync-root filesystem mutation, Graph transfer calls, and the record of each step
+- Store Access: the worker pool sees the store only as `StepRecords` (`step.go`): the note of a step before it runs, taking it back, and the record of what it left
 - Mutable Runtime Owner: workers own only action execution. The engine owns
-  runtime quiescence, held-work timing, admission, and dependency completion
-  decisions above the worker pool.
+  runtime quiescence, held-work timing, admission and the order of the work
+  above the worker pool.
 - Graph Access: the executor declares the item calls it makes (`ItemClient`, `executor.go`: the child lookups and the conditional writes); the engine hands its wider `ItemClient` over (sync-engine.md, `engine_graph_seams.go`).
 - Cancel Causes: the worker pool declares its own (`ErrActionReturned`, `ErrWorkerPoolStopped`, `worker.go`) over `syncdomain.CancelCauseError`, so a request it interrupts still reads as canceled; the engine's tests name them, so they stay exported.
 - Error Boundary: Workers and executor helpers return concrete action outcomes and execution errors; the engine classifies those outcomes into retries, failures, scope transitions, and durable state changes.
@@ -50,56 +46,43 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | The executor's and its worker pools' test seams are one `Hooks` value (`executor_test_seams.go`), passed to `NewExecutorConfig`; its zero value hashes with QuickXorHash, keeps the full detached store-access and outcome-commit bounds and makes every crash point a no-op (R-6.10.29). | `TestHooks_ZeroValueIsProduction` |
 | Stopping the worker pool waits for every goroutine it started, so nothing of it runs or logs afterwards (R-6.3.4). | `TestWorkerPool_StopWaitsForEveryGoroutineItStarted` |
 | The executor configuration is built whole from `ExecutorInputs` or refused, naming the first missing required input (R-6.10.30). | `TestNewExecutorConfig_RejectsEachMissingRequiredField` |
-| A download replaces an existing local file only when its content hashes to the planned version, or to the baseline's local hash when the plan has no hash, so an unsynced edit that kept size and mtime survives (R-2.2.5). | `TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded` |
-| A remote move whose item already sits at the destination succeeds without a Graph call. | `TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving` |
-| The eTag a remote move gave a file is recorded in `remote_state` with the move when it covers nothing else: the move was conditional, or the item was already at its destination with a hash known equal. The baseline takes it unless an edit on OneDrive waits for its download, told by its hash or size or, with a hash unknown, by its eTag alone (R-2.17.3). | `TestExecutor_RemoteMove_RecordsTheETagTheMoveGave`, `TestRunOnce_ASecondRenameNeedsNoChangeListToFollowTheFirst` |
+| A download replaces an existing local file only when its content hashes to the planned version, or to the synced state's local hash when the plan has no hash, so an unsynced edit that kept size and mtime survives (R-2.2.5). | `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded` |
+| A remote move whose item already sits at the destination succeeds without a Graph call, also while OneDrive's list still names the old place. | `TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving`, `TestRunOnce_ALostMoveAnswerIsNotAskedTwice` |
+| The eTag a remote move gave a file is recorded with the move when it covers nothing else: the move of a file is conditional, or the item was already at its destination with a hash known equal. Otherwise an edit on OneDrive can be behind it, and the next look reads the item (R-2.17.3). | `TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves`, `TestRunOnce_ASecondRenameNeedsNoChangeListToFollowTheFirst` |
 | Folder eTag churn from descendant changes neither supersedes a folder move nor conditions it, while a file's eTag mismatch still supersedes. | `TestExecutor_RemoteMove_FolderETagChurnFromChildrenDoesNotSupersede`, `TestExecutor_RemoteMove_FileETagMismatchStillSupersedes`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
-| Move outcomes publish observed or proven local facts, keep a pending remote edit visible, and folder creates record local filesystem identity. | `TestExecutor_LocalMove_PublishesSourceBaselineLocalHalf`, `TestExecutor_LocalMove_RemoteEditKeepsBaselineRemoteContent`, `TestExecutor_RemoteMove_PublishesObservedDestinationLocalTruth`, `TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity`, `TestExecutor_CreateRemoteFolder_RecordsObservedLocalIdentity` |
-| Edit/edit and create/create conflicts are handled immediately by preserving both versions with a local conflict copy and downloading the canonical remote version. | `TestExecutor_Conflict_EditEdit_KeepBoth`, `TestExecutor_Conflict_EditEdit_KeepBoth_ConflictCopyCollisionGetsSuffix`, `TestExecutor_ConflictDownloadFails_LeavesConflictCopy`, `TestConflictCopyPath_Normal`, `TestExecutor_DirectoryConflictCopy_VanishedSourceIsTheVanishedFileOutcome` |
-| Planner-generated edit/delete uploads remain concrete execution work, while stale local deletes return a superseded precondition outcome so the engine replans instead of inventing new sync intent inside the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_ConflictCopy_SameSecondCopiesTakeTheirOwnNames`, `TestExecutor_ConflictCopy_FailedRenameLeavesNoConflictCopyName`, `TestExecutor_ConflictCopy_LeavesExactlyOneCopyHoldingTheOriginal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoBaselineHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_NoLocalHashIsJudgedByTheRemoteHash`, `TestExecutor_LocalDelete_NoBaselineEvidence_PreservesLocalContent`, `TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOrSuccess` |
-| Worker-start validation rejects already-submitted stale actions before executor side effects, while suspect local truth disables local-state-based rejection. Dependent uploads and downloads after planned remote moves tolerate move-produced eTag churn but still reject proven remote content drift. A download onto the copy a local move of the same plan puts at its path (`MovedLocalPath`) reads its planned local truth at the move's source, where local_state still records it, and its overwrite check proves the target by the planned hash alone, since the rename moved its inode change time. Executable actions without planner truth fail closed. | `TestWorkerStartFreshness_LocalUploadMismatchIsSupersededBeforeExecution`, `TestWorkerStartFreshness_SuspectLocalTruthDoesNotSupersedeFromLocalState`, `TestActionFreshness_PostRemoteMoveUploadAllowsMoveProducedETagChange`, `TestActionFreshness_PostRemoteMoveUploadRejectsRemoteContentChange`, `TestActionFreshness_PostRemoteMoveDownloadAllowsOnlyTheMoveProducedETagChange`, `TestActionFreshness_MovedIntoPlaceDownloadReadsTheMoveSource`, `TestExecutor_Download_MovedIntoPlaceTargetIsProvenByItsHash`, `TestActionFreshness_MissingPlannerViewFailsClosedForExecutableAction` |
-| Local mutation is refused beneath a symlinked ancestor, at every mutating action, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_ConflictCopy_SymlinkedAncestorIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
+| A step records observed or proven local facts, keep a pending remote edit visible, and folder creates record local filesystem identity. | `TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile`, `TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity` |
+| Edit/edit and create/create conflicts keep both versions: the file here gets a conflict name, OneDrive's version comes down at the path, and the copy goes up. | `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`, `TestRunOnce_AConflictCopyAtThePassBoundIsUploaded` |
+| A file edited here and deleted on OneDrive goes up again, while a stale local delete ends as superseded, so that the next look decides instead of the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_SizeAndTimeProveNothing`, `TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent` |
+| Every step is written down before it changes its side, and the worker records what it left before it reports the end, also as the run is being stopped. | `TestWorkerPool_RecordsTheStepsItRan`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestStoreItems_ACrashLosesTheRecordNotTheNote` |
+| Local mutation is refused beneath a symlinked ancestor, at every mutating action, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
 | Uploads read through a followed alias: a file beneath a directory symlink whose target is outside the sync root uploads with the target content, its followed facts are still checked against the plan, the same path still refuses a download, and a path that lexically leaves the root is refused. | `TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot`, `TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds`, `TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget`, `TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused`, `TestExecutor_Upload_PathLeavingSyncRootIsRefused`, `TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition` |
-| Local deletes and download overwrites act only on the inode they verified, keep a file replaced or written mid-check and one whose synced content is unknown, and leave no copy behind. | `TestDeleteLocalFile_RemovesTheVerifiedFile`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`, `TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded`, `TestRemoveVerifiedRegularFile_RemovesTheVerifiedFile`, `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`, `TestVerifiedOperations_InPlaceWriteAfterVerifyIsKept`, `TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`, `TestRunOnce_RemoteDeleteLeavesNoCopyBehind`, `TestRunOnce_DownloadOverwriteLeavesNoCopyBehind`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted` |
-| A recursive remote folder delete refuses to take descendants sync never saw or that changed online; a remote delete re-checks local absence and the sync folder identity; a local folder delete over only ignored children converges and the folder stays deleted online until it holds something sync sees. | `TestExecuteRemoteDelete_FolderWithUnobservedChildIsStale`, `TestExecuteRemoteDelete_FolderWithOnlySyncedUnchangedChildrenRuns`, `TestExecuteRemoteDelete_FolderChildChangedOnlyInETagOrSizeIsStale`, `TestExecuteRemoteDelete_FolderOverListingCapIsDurableIssueNotStale`, `TestRunOnce_LocalFolderDeleteKeepsRemoteChildAddedAfterObservation`, `TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded`, `TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsThePath`, `TestDeleteLocalFolder_OnlyIgnoredChildrenConverges`, `TestRunOnce_RemoteFolderDeleteWithIgnoredLocalFileConverges`, `TestRunOnce_FolderRecreatedWhereAKeptFolderWasIsCreatedOnline` |
-| Through the engine, a folder whose live listing exceeds the cap is left on OneDrive, its delete recorded as a backed-off durable issue that the next pass neither relists nor retries; a child edited online after observation stops the folder delete and the edit comes back down; a folder back locally before its delete runs stays on both sides; and local absence still holds below a regular file and across a type change, so those remote deletes run. | `TestRunOnce_RemoteFolderDeleteOverListingCapIsADurableIssueNotRelistedEveryPass`, `TestRunOnce_RemoteFolderDeleteRefusesAChildEditedOnlineAfterObservation`, `TestRunOnce_RemoteFolderDeleteRefusedWhenTheFolderIsBackLocally`, `TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange` |
+| Local deletes and download overwrites act only on the inode they verified, keep a file replaced or written mid-check and one whose synced content is unknown, and leave no copy behind. | `TestDeleteLocalFile_RemovesTheVerifiedFile`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`, `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded`, `TestRemoveVerifiedRegularFile_RemovesTheVerifiedFile`, `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`, `TestVerifiedOperations_InPlaceWriteAfterVerifyIsKept`, `TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`, `TestRunOnce_RemoteDeleteLeavesNoCopyBehind`, `TestRunOnce_DownloadOverwriteLeavesNoCopyBehind`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted` |
+| A recursive remote folder delete refuses to run while the folder holds anything; a remote delete re-checks local absence and the sync folder identity; a local folder delete over only ignored children converges and the folder stays deleted online until it holds something sync sees. | `TestExecuteRemoteDelete_FolderWithUnobservedChildIsStale`, `TestExecuteRemoteDelete_AFolderIsListedUpToItsFirstChild`, `TestRunOnce_LocalFolderDeleteKeepsRemoteChildAddedAfterObservation`, `TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded`, `TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsThePath`, `TestDeleteLocalFolder_OnlyIgnoredChildrenConverges`, `TestRunOnce_RemoteFolderDeleteWithIgnoredLocalFileConverges`, `TestRunOnce_FolderRecreatedWhereAKeptFolderWasIsCreatedOnline` |
+| Through the engine, a child edited online after observation stops the folder delete and the edit comes back down; a folder back locally before its delete runs stays on both sides; and local absence still holds below a regular file and across a type change, so those remote deletes run. | `TestRunOnce_RemoteFolderDeleteRefusesAChildEditedOnlineAfterObservation`, `TestRunOnce_RemoteFolderDeleteRefusedWhenTheFolderIsBackLocally`, `TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange` |
 | A crash right after a local delete removed the file or right after OneDrive deleted an item, before either outcome commits, recovers: nothing is deleted twice, re-uploaded or downloaded again (crash points `delete.local_done` and `delete.remote_done`). | `TestCrashRecovery_DeleteBoundariesDeleteOnce`, `TestCrashRecovery_EveryCrashPointConverges` |
-| A crash between the two steps of a local move that replaces its destination, after the destination's file was deleted and before the rename, recovers: the next plan finishes the move with no delete on OneDrive, no conflict copy and no upload (crash point `exec.local_move_destination_removed`, R-2.17.9). | `TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove` |
-| Executor live preconditions reject stale work at the side-effect boundary without mutating local or remote state. | `TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure`, `TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition`, `TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_CreateRemoteFolder_MissingParentPreflightReturnsStalePrecondition`, `TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition`, `TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition`, `TestExecutor_ConflictDownload_TargetReappearsAfterConflictCopyReturnsStalePrecondition`, `TestExecutor_Download_MountRootAllowsGraphDriveRootPath`, `TestExecutor_LocalMove_MissingDestinationParentIsStale`, `TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending`, `TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition` |
+| A crash after the file at a move's destination was deleted and before the move recovers: the next look finishes the move with no delete on OneDrive, no conflict copy and no upload (R-2.17.9). | `TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove` |
+| Executor live preconditions reject stale work at the side-effect boundary without mutating local or remote state. | `TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure`, `TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition`, `TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_CreateRemoteFolder_MissingParentPreflightReturnsStalePrecondition`, `TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition`, `TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition`, `TestExecutor_Download_MountRootAllowsGraphDriveRootPath`, `TestExecutor_LocalMove_MissingDestinationParentIsStale`, `TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending`, `TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition` |
 | On a byte-exact filesystem every local operation addresses an existing entry by its spelling on disk: an NFD-named file uploads in one pass, a remote edit replaces it in place, a remote delete, rename or move removes or moves it, a conflict copy preserves it, an NFD-named folder receives remote additions inside itself and is deleted, a remote delete is superseded when the NFD-named file is back, and the permission probe reports the stored boundary (R-2.13.2). | `TestRunOnce_LocalNFDNamedFileUploadsInOnePass`, `TestRunOnce_RemoteEditReplacesTheNFDNamedLocalFile`, `TestRunOnce_RemoteDeleteRemovesTheNFDNamedLocalFile`, `TestRunOnce_RemoteMoveMovesTheNFDNamedLocalFile`, `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_NFDNamedLocalFolderReceivesAdditionsAndIsDeleted`, `TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded`, `TestPermHandler_HandleLocalPermission_ProbesTheNFDNamedFolder` |
-| Workers preserve executor failure capability on completions and record worker-start/live-precondition superseded counters by local-vs-remote source. | `TestWorkerStartFreshness_LocalUploadMismatchIsSupersededBeforeExecution`, `TestWorkerStartFreshness_RemoteDownloadMismatchRecordsRemoteTruthCounter`, `TestWorkerPool_SendResultCountsLivePreconditionSupersededByCapability`, `TestWorkerPool_SendResultDoesNotGuessLivePreconditionSourceWithoutCapability` |
-| A worker commits a successful action's outcome on a context detached from the pool's cancellation and bounded by `OutcomeCommitTimeout`, so a shutdown landing between the transfer and its commit still records the finished work, and after the cancel it still hands the engine every completion its channel has room for, so the stopping run's drain records that result too; one it has no room for is dropped and said at Debug. | `TestWorkerPool_CommitsCompletedOutcomeAfterPoolCancellation`, `TestWorkerPool_AStoppedPoolDeliversEveryCompletionItHasRoomFor`, `TestWorkerPool_ACompletionDroppedAfterTheStopIsLogged` |
-| Publication-only planner actions commit baseline mutations without worker dispatch and release dependents through the engine-owned publication-drain stage. | `TestPublicationMutation_SyncedUpdate`, `TestPublicationMutation_SyncedUpdate_TypeFromObservedSide`, `TestPublicationMutation_Cleanup`, `TestPublicationMutation_Cleanup_FolderType`, `TestRunPublicationDrainStage_DoesNotReleaseUnrelatedHeldWork` |
-| Watch-mode replan keeps old-runtime work out of dispatch once it is no longer current and preserves dirty intent across recoverable local-observation failure. | `TestWatchRuntime_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch`, `TestWatchRuntime_QueuePendingReplanRetiresOldOutbox`, `TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction`, `TestWatchRuntime_PendingReplanLocalObservationFailureReschedulesDirtySignal`, `TestWatchRuntime_IdleReplanLocalObservationFailureReschedulesDirtySignal` |
+| Workers preserve executor failure capability on completions and record live-precondition superseded counters by local-vs-remote source. | `TestWorkerPool_SendResultCountsLivePreconditionSupersededByCapability`, `TestWorkerPool_SendResultDoesNotGuessLivePreconditionSourceWithoutCapability` |
+| A worker records what a step left on a context detached from the pool's cancellation and bounded by `OutcomeCommitTimeout`, so a shutdown landing between the transfer and its commit still records the finished work, and after the cancel it still hands the engine every completion its channel has room for, so the stopping run's drain records that result too; one it has no room for is dropped and said at Debug. | `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestWorkerPool_AStoppedPoolDeliversEveryCompletionItHasRoomFor`, `TestWorkerPool_ACompletionDroppedAfterTheStopIsLogged` |
+| Watch-mode replan keeps old-runtime work out of dispatch once it is no longer current and preserves dirty intent across recoverable local-observation failure. | `TestLoop_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch`, `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestLoop_PendingReplanLocalObservationFailureReschedulesDirtySignal`, `TestLoop_IdleReplanLocalObservationFailureReschedulesDirtySignal` |
 
 ## Worker And Dependency Model
 
 The executor configuration and each worker pool are built in one call:
 `NewExecutorConfig(ExecutorInputs)` and `NewWorkerPool(WorkerPoolInputs)`.
 The configuration's required inputs (item client, downloader, uploader,
-transfer manager, sync tree, drive, logger, pending-create record,
-local-move-intent record, clock) are refused when zero, naming the field
+transfer manager, sync tree, drive, logger, clock) are refused when zero, naming the field
 (R-6.10.30, `TestNewExecutorConfig_RejectsEachMissingRequiredField`);
 nothing changes either after it is built, so no worker can see a
-configuration half set up. The two records are required
-because production always has them: an executor without one would run code
-production never runs (a create or move with no record). Executor tests get in-memory
-records (`syncfixture.MemoryExecutorRecords`) by default. The engine builds the configuration once in
+configuration half set up. A pool adds the records of its `StepBook`, where the
+steps it runs are written down; an executor no pool runs has none. The engine builds the configuration once in
 `newEngine`, and a pool per pass (one-shot) or per watch session, passing its
 perf collector and its serialize test seam into the pool's inputs.
 
-`DepGraph` is the execution-time dependency graph. It tracks:
-
-- which actions are in flight
-- which dependencies remain unsatisfied
-- which dependents become ready after completion
-
-The graph has no lock: only the goroutine running the engine's `RunOnce` or
-`RunWatch` calls it. Workers report outcomes on the completion channel and
-never call the graph (`TestWorker_NeverCallsComplete`); a test-installed owner
-check on every method fails a call from another goroutine (R-6.3.4).
-
-Workers run independent actions concurrently up to the configured worker limit.
+Workers run actions concurrently up to the configured worker limit; the engine
+hands over an action once nothing it waits for is under way (sync-engine.md,
+"Carrying Out A Decision").
 The engine owns the worker pool lifecycle and completion drain. In watch mode,
 the worker dispatch channel is intentionally unbuffered so not-yet-started
 actions remain in the engine-owned outbox until a worker is ready to receive
@@ -111,82 +94,56 @@ When a replan signal is already ready, the watch loop consumes it before
 enabling the dispatch send for the current step, so the old outbox is retired
 instead of racing an idle worker receive.
 
-Before a worker begins executor work, it validates the exact action against
-latest committed truth using the shared action-freshness predicate. Admission
-uses the same predicate only for actions that are about to enter the worker
-outbox; retry-held or scope-held actions are checked when they later become
-dispatch candidates. A stale worker-start action returns
-`ErrActionPreconditionChanged`, so the engine classifies it as superseded
-instead of ordinary retry. This gate runs before hashing, upload-session
-creation, download writes, delete/move mutation, or other executor side
-effects. Canceled worker/admission freshness checks fail closed before any
-store read or executor side effect; the shutdown-completion path is the only
-caller allowed to bypass canceled-context freshness, and it immediately
-collapses the returned graph frontier instead of dispatching it. The predicate
-is intentionally not a second planner: it only rejects when current
-truth disproves the exact planned assumptions. Local absence or presence can
-reject only while `local_truth_complete` is true;
-suspect local truth leaves local-state-based rejection to the next full local
-refresh. Remote-state changes can reject when committed remote truth proves a
-path, item identity, hash, or eTag assumption false. A dependent upload after a
-planned remote move is the narrow exception: its planned remote snapshot is the
-pre-move item, so the freshness predicate ignores eTag churn caused by the
-planned move itself while still requiring the current target row to match item
-identity and content facts. Executable actions must carry planner view truth;
-missing planner view data is an internal validation error once committed truth
-is authoritative, not a reason to skip stale work checks. Move actions
-additionally check the source/destination peer path that is not represented by
-the main `PathView`, so a changed local source, a remote move source the moved
-item itself is back at, missing local move destination, a local move destination
-that no longer matches the planner's `Action.MovedLocal`, or occupied remote move
-destination supersedes the old move before side effects. Another item at a local
-move's remote source path is a chain or swap that took the vacated path, not the
-move undone; superseding on it wedged the chain on every pass
-(`TestRunOnce_RemoteMoveChainIntoVacatedPathConverges`). Nor is the item itself
-there when the plan says OneDrive keeps it at that path (`Action.MovedRemotePath`):
-it moves into a folder that then takes the place of its own
-(`TestActionFreshness_LocalMoveOfAnItemThatKeepsItsPathOnOneDriveIsFresh`). A local move source with a new
-inode that still holds the synced content (size and hash) is the synced item,
-in worker-start freshness and in the executor alike: a folder rebuilt
-with the same files gave each a new inode, and every move of them superseded
-forever (`TestRunOnce_RemoteRenameInsideLocallyRecreatedFolderConverges`). A folder
-made again here, under another spelling of its name or while OneDrive respelled
-it, is the item by that name alone: its move carries the folder the plan saw (`Action.MovedLocal`), freshness
-and the executor compare the source with that one, and the outcome records its
-identity (`TestExecutor_LocalMove_AFolderMadeAgainHereMovesWhileItIsTheOnePlanned`,
-`TestActionFreshness_LocalMoveOfAFolderMadeAgainHereRejectsAnotherFolder`). SQLite's remote-move pairing and
-move composition apply the same test, so a file replaced at the path by a
-different one (new inode, other content) is a new local entry, never the
-source of a planned move (`TestRunOnce_RemoteMoveOfAFileTheUserReplacedLocallyKeepsBoth`).
+Each action comes with its step (`StepWork` in the `StepBook`, `step.go`):
 
-A remote move whose live preflight finds the item already at the planned
-destination, with the same identity and content, is done rather than stale
-(an earlier attempt or a parent folder move got there): the executor records
-the move outcome without calling Graph. The source preflight runs before parent
-resolution so an already-applied move needs nothing else.
+- Every step is written down before it changes its side
+  (`StepRecords.NoteStep`), a move once its checks have passed. The note is the step's
+  own (`syncdecide.Begun` on `Step.Before`, `Executor.note`), and the executor
+  reads what an earlier try left from it. The note of a create on
+  OneDrive gets the new item's ID as soon as OneDrive tells it, and the note of
+  a download the identity of the downloaded temporary file before that file is
+  renamed over the old one: a crash after the rename finds its own file, also
+  when the old one has a second hard link. That note comes before the last check
+  of the target (`DownloadOpts.ReadyToPublish`), since a commit of the store takes
+  time in which the user can save the file
+  (`TestExecuteDownload_ASaveWhileTheStepIsWrittenDownIsKept`).
+- An operation finds folders on OneDrive by the IDs the step names
+  (`StepWork.In` and `Into`), not by a synced state.
+- The worker records what a step left (`RecordStep`) before it reports the
+  action as done, so an end the engine learns of is always in the store.
 
-Move outcomes publish only what was observed or proven (R-2.17.3).
-`ActionRemoteMove` (a local-origin move) takes its local half from
-`Action.MovedLocal` and keeps an unknown destination hash unknown instead of
-inheriting the source baseline's; a destination whose known hash differs from
-the baseline's, a file edited and paired by its birth time (R-2.17.1), keeps
-the baseline's local content facts beside its new identity, so the edit stays
-pending until its upload records it
-(`TestExecutor_MoveOutcome_AnEditedMovedFileKeepsItsEditPending`). `ActionLocalMove` (a remote move applied
-locally) takes its local half from the source baseline its view carries: the
-precondition proved the source still matched it and a rename preserves content,
-size, mtime and identity. The one fact a rename changes is a file's inode
-change time (Linux filesystems update it), so the executor re-reads it at the
-destination when that entry still has the moved file's identity
-(`observeMovedLocalChangeTime`); kept at the source's, the next scan saw
-metadata drift and every applied remote file move was followed by a second,
-metadata-only baseline update (`TestRunOnce_AppliedMoveLeavesTheBaselineCurrent`).
-If the remote item's content changed as well as its
-path, the outcome keeps the baseline's remote content facts so the next pass
-downloads the edit instead of recording an agreement that does not exist.
+The step carries what the look saw, and nothing is compared with the store
+again before it runs: what changed since is found by the live checks right
+before the side effect (Executor Live Preconditions), or by the next look.
 
-Worker-start rejections record aggregate perf counters by truth authority
-(`local_state` or `remote_state`). Executor live-precondition rejections carry
+A local move's source with a new inode that still holds the synced content
+(size and hash) is the synced item: a folder rebuilt with the same files gives
+each a new inode (`TestRunOnce_RemoteRenameInsideLocallyRecreatedFolderConverges`).
+A file replaced at the path by a different one (new inode, other content) is a
+new local entry, never the source of a move
+(`TestRunOnce_RemoteMoveOfAFileTheUserReplacedLocallyKeepsBoth`).
+
+A remote move whose item already is at its destination, otherwise unchanged, is
+done rather than stale (`StepWork.movedThere`): an earlier attempt got there
+and its answer was lost. OneDrive's list can go on naming the old place for a
+while, and superseded, the same move would be planned again until the list
+catches up (`TestRunOnce_ALostMoveAnswerIsNotAskedTwice`).
+
+A step records only what was observed or proven (R-2.17.3,
+`Outcome.Facts`). A move here keeps what is known of the file: the
+precondition proved the source, and a rename preserves content, size, mtime and
+identity. The one fact a rename changes is a file's inode change time (Linux
+filesystems update it), so the executor reads it again at the destination when
+that entry still has the moved file's identity (`movedHere`,
+`TestRunOnce_AppliedMoveLeavesTheSyncedStateCurrent`). A move on OneDrive says
+nothing about content, so an edit waiting on either side still waits after it.
+A download records the size, time and identity its temporary file had before it
+took its name, and the change time of what stands there afterwards: the user can
+save the file from the moment it has its name, and a look at it then would record
+the save as the download
+(`TestRunOnce_ASaveOverADownloadJustPutInPlaceIsUploaded`).
+
+Executor live-precondition rejections carry
 their failure capability through `ActionCompletion`, so the worker boundary can
 record local-vs-remote live-precondition superseded counters without parsing
 logs or paths. The worker metric boundary does not infer live-precondition
@@ -197,24 +154,18 @@ carry local-write capability, and remote delete not-found-after-preflight races
 carry remote-write capability.
 
 Local delete verifies before it destroys, and the verification has to hold
-when the baseline carries no hash. The scanner records an empty hash when
-hashing a file fails, so an unhashed baseline row is a normal state rather
+when the synced state carries no hash. The scanner records an empty hash when
+hashing a file fails, so an unhashed synced row is a normal state rather
 than a corrupt one. Deleting on that row without a check would remove local
 content without ever asking whether the user changed it since -- the exact
 loss S4 exists to prevent, reached through the gap in S4's own precondition.
 
-The executor therefore verifies in three tiers: by hash when the baseline
-records one; otherwise by the baseline's recorded size and mtime; and when the
-baseline records neither, it refuses. Size and mtime are too weak to prove two
-files equal, which is why planning never uses them that way, but they are
-sound in this direction: any difference is proof the file changed. The refusal
-on no evidence is the same rule stated for the empty case -- absence of
-evidence is not evidence of sameness, and a destructive action may not run on
-it. Each refusal is a superseded precondition, so the path is replanned rather
-than stranded, and a row that later hashes cleanly deletes normally.
+The executor therefore deletes only on a hash that matches, and refuses when
+there is none. Size and mtime are no proof, since an edit can keep both, and a
+destructive action may not run on the absence of evidence. Each refusal is a superseded precondition, so the next look decides again, and a row that later hashes cleanly deletes normally.
 
-A create upload records its intent at the path before the request, and the
-new item as a pending create through `UploadOpts.OnCreated` before any
+The intent of a create upload is the note of its step, written before the
+request; the new item is recorded as a pending create through `UploadOpts.OnCreated` before any
 content is sent (R-5.6.15). The hook also runs for an item a failure names
 (a large file's session request that failed after its create,
 `TestSessionUpload_FailedSessionRecordsTheItemTheCreateMade`), and it writes
@@ -229,24 +180,25 @@ a shutdown landing as it succeeded does not leave the intent of a synced file
 after a failure reports the created item removed
 (`graph.CreatedItemError.Removed`), the attempt drops the item's record the
 same way: the item can never receive the content
-(`TestUploadNewFile_RemovedPlaceholderLeavesNoRecord`). Two kinds of attempt
+(`TestUploadNewFile_RemovedPlaceholderLeavesNoRecord`). A note that names the
+item an earlier attempt made stays until its content is there or a read says
+that the item is gone, however the attempts between end: taken back after one
+that only could not read the item, the empty file read as someone else's and
+stayed on OneDrive
+(`TestWorkerPool_AMadeFileStaysNotedUntilItsContentIsThere`). Two kinds of attempt
 are not known to have created nothing: one that was canceled before it
 succeeded, whose create may still land after the client stopped waiting
 (`TestUploadNewFile_CanceledCreateKeepsItsIntentQuietly`), and one whose
 create ended without an answer that says whether it landed
 (`graph.ErrCreateOutcomeUnknown`: no response, a 5xx, a 408, a success whose
 item could not be read). That is the window the intent covers, so it is kept
-until observation or a retry claims it, or the step after planning drops it:
-once it is past `PendingCreateIntentTTL`, and, after a pass that observed
-OneDrive before the local tree (a one-shot sync, a watch bootstrap), once a
-complete local scan finds no file at its path, since no create there will
-be retried. A watch replan observes the local tree only and keeps a fresh
-intent, so the change batch that shows a landed create still claims it; the
-watch loop drops it once a remote poll that began after the attempt ended has
-been applied and the file is gone
-([sync-store.md](sync-store.md), Pending creates;
+until a look finds the file or a retry claims it. It ends without either once
+the file is gone here and a listing of OneDrive that began after the attempt
+ended does not show the item: a one-shot sync lists before it looks here, and the
+watch loop goes by a remote poll that began after the attempt ended
+([sync-store.md](sync-store.md), Files begun on OneDrive;
 `TestRunOnce_CreateIntentOfAFileRenamedAwayIsDropped`,
-`TestWatchRuntime_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile`,
+`TestLoop_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile`,
 `TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll`). A
 failed lookup of an upload's created item keeps the create mark, so its 404
 is never read as the create's parent being gone
@@ -255,13 +207,16 @@ Kept for good, an intent whose file was renamed away could claim an empty
 file a stranger made at that path, and the next pass then deleted it.
 An unanswered create that cleared its intent would, when it had in fact
 landed, have the next pass read the empty file as someone else's: the user's
-file would be renamed aside as a conflict copy and the empty one downloaded (live,
-2026-11-11, during a network outage;
-`TestRunOnce_CreateWhoseAnswerWasLostFinishesIntoItsOwnEmptyFile`).
-`uploadNewFile` checks the unknown outcome before the conflict, and reads the
-path's row before it records the attempt's own intent, so it knows whether an
-earlier attempt left one (`priorCreateIntent`: no item ID, within
-`PendingCreateIntentTTL`).
+file would be renamed aside as a conflict copy and the empty one downloaded
+(`TestRunOnce_CreateWhoseAnswerWasLostFinishesIntoItsOwnEmptyFile`).
+`uploadNewFile` checks the unknown outcome before the conflict, and
+asks the note an earlier attempt left and not its own (`StepWork.lostCreate`:
+no item ID, within `PendingCreateIntentTTL`).
+
+The file is on OneDrive, empty, before its content is sent. The content goes
+under the eTag the create answered with, so what another device writes into the
+file in between refuses it and both versions are kept
+(`TestRunOnce_WhatAnotherDeviceDoesToANewFileBeforeItsContentIsSentStays`).
 
 A 409 on the create is resolved, not retried as is (`resolveCreateConflict`).
 The children that hold the name come from one read of the name
@@ -287,12 +242,13 @@ resolved:
 - into our own placeholder from an interrupted attempt: upload by ID with
   If-Match on the eTag just read while it is still an empty live file (a
   folder, a deleted item or a package of size 0 is none) at the create's own
-  path: the name in NFC, under the create's parent (`placeholderIsAtCreate`;
+  path: the name in NFC, under the create's parent (`sitsAt`;
   the drive root's alias `root` names no item, so an item read back for a
   create there is placed by its parent path, and only a location known to be
   elsewhere refuses it). An item renamed or moved online before observation
   took its record along would otherwise receive the user's file under
-  another name or in another folder
+  another name or in another folder. One that reads back without an eTag gets
+  nothing, because the upload could not be conditional
   (`TestFinishIntoPlaceholder_RefusesAnItemThatIsNotAnEmptyLiveFile`). The
   creation eTag does not work, since a canceled upload session moves it
   (`TestRunOnce_UploadOnlyCreateFinishesIntoItsPlaceholderAfterItsETagMoved`);
@@ -316,15 +272,10 @@ resolved:
   So is a prior intent when a later attempt fails any other way than a 409
   (a 429 or another refusal short of a 409, or a request that never left):
   that attempt made nothing, but the empty file the earlier one may have left is still this client's, and the
-  attempt after it claims it. The refused attempt used to clear the intent,
-  and the next 409 read the client's own empty file as someone else's: the
-  user's file became a conflict copy and the empty one was downloaded in its
-  place (watch model, chaos seed 4,
-  `TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate`).
+  attempt after it claims it
+  (`TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate`).
   The stale precondition keeps the 409 in its error chain, and the engine
-  supersedes it all the same and replans in the same run, which finds a name
-  the listing did not show yet
-  (`TestRunOnce_UploadOnlyCollisionHiddenByListingLagIsFoundOnTheNextAttempt`).
+  supersedes it all the same and looks again in the same run.
 
 A read that fails while resolving the 409 (the pending-create row, the read
 of the placeholder, the read of the name, the folder listing, the record of a claim) is that read's
@@ -368,28 +319,23 @@ spelled as the move asks, else the only entry of that OneDrive name, by
 `namekey.Find`; two such entries and none spelled so fail the move with an
 error naming the folder, which the user sees, instead of renaming one of them
 by listing order: `TestExecutor_StoredNameSpelling_TwoKeyEqualEntriesAreAnError`), the move goes
-through a temporary sibling with two renames that never replace; the sibling
-is named `.onedrive-go.spelling.<name>` (then `<name>-1` up to `<name>-9`
-while those are taken, `syncdomain.SpellingRenameArtifactAttempts`), which
-local observation always excludes and cleanup never deletes, so a crash
-between the two renames leaves nothing that syncs (R-2.12.4,
-`TestContentFilter_SpellingRenameArtifactIsAlwaysExcluded`,
-`TestExecutor_LocalMove_SpellingOnlyRenameOntoSameInodeIsAllowed`). What it
-leaves is the user's entry, so the engine's next live start puts it back
-under its plain name before the first plan, through the no-replace rename,
-and keeps it, warning with both paths, where that name is taken or the
-temporary name does not say which it was (R-2.12.8, sync-engine.md,
-`TestRunOnce_SpellingRenameLeftoverIsPutBackBeforeThePlan`); the rename is
-then planned again from truth. A temporary name that is a second name of the
-file its plain name holds (a link whose source could not be removed) is the
-one leftover the next start removes, since no content goes with it
-(`TestRestoreSpellingRenameLeftovers_RemovesATemporaryNameTheFileWasPutBackBeside`). Accepting it
+through a temporary sibling with two renames that never replace (R-2.12.4,
+`TestExecutor_LocalMove_SpellingOnlyRenameOntoSameInodeIsAllowed`). The sibling
+has a name nothing else has, `A.swap-1.txt` for `A.txt`, with the extension kept so that
+sync ignores it no sooner than the entry. Before the first rename the step's note says
+which name that is, as for an item set aside (`Begun`, `SetAside`), so after a crash
+between the two the next look knows the entry by its note and moves it on to its name;
+nothing is read from the temporary name itself, and no walk looks for one (R-2.12.8,
+`TestSpellingRename_ACrashHalfWayIsFinishedByTheNextSync`). A state database that was
+reset in between holds no note: the entry is then an ordinary one of the user's, goes up
+under the name it has, and OneDrive's own comes down again
+(`TestSpellingRename_AfterAResetTheTemporaryNameIsAnOrdinaryOne`). Accepting the source's own inode
 is what lets a remote case-only rename apply on macOS's case-insensitive volume.
 A failure of either step through the temporary sibling, the second finding the
 new spelling taken included, is the rename's own failure, not a superseded
 move (`TestExecutor_LocalMove_SpellingRenameWhoseSecondStepFindsTheNameTakenFails`).
 A name left behind once the entry has its new spelling is a rename that
-happened, logged with that name
+happened, logged with that name, which is recorded as the move's leftover (R-2.12.9)
 (`TestExecutor_RenameLocal_SpellingRenameThatLeavesItsTemporaryNameIsDone`).
 
 A local move checks that its destination is absent and then renames with the
@@ -406,107 +352,54 @@ flag is refused (FreeBSD, which the build supports, or a filesystem that
 refuses it) the rename checks the destination on its folder's descriptor and
 then renames, and so does a file on a filesystem that has neither the flag
 nor hard links. That check and rename is the one window left, which only
-something outside this program can fill: the planner chose the destination,
-the executor found it absent, and the dependency graph serializes it against
-other actions on that path. A move whose link and unlink placed the entry but
+something outside this program can fill: the decision chose the destination,
+the executor found it absent, and the engine lets no other action use that name
+meanwhile. A move whose link and unlink placed the entry but
 could not remove its old name (`synctree.ErrSourceNotRemoved`) happened, and
 the name left is logged (`TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened`).
 That name is a second name of the moved file (a copy, where there are no
 hard links), which a later pass would read as a new local file and upload a
-second time. So a file's local move records its intent, old and new stored
-path, before it renames (`local_move_intents`, sync-store.md) and clears it
-once the old name is gone, or once a rename that did not happen leaves the
-file where its baseline names it; a move that left its old name keeps it
-(`TestExecutor_LocalMove_RecordsItsIntentAroundTheRename`). A folder's move
-and a spelling-only rename record none: neither can leave a second name, and
-on a volume that folds case the two spellings of a spelling-only rename are
-one entry, which settling would remove. While an intent stands, its old path
-is hidden from the planner when it has no baseline row
-(`sqlHideLocalMoveLeftovers`; a path with one stays visible, since the
-process died before the rename and its absence would read as a delete), and
-the engine's next live start, after the put-back of spelling leftovers,
-settles it (`settleLocalMoveLeftovers`): the old name is removed through
-`RemoveVerifiedRegularFile` only when its open descriptor is the file the
-new name holds and that file has another name, or holds the same content
-as the new name (QuickXorHash), with the new name still the file it was
-checked as; anything else at the old name is the user's, kept with one Warn
-naming both paths, and syncs as a file of its own once the intent is
-cleared. An old name already gone, or a new name that is not there, needs
-nothing; a removal that fails keeps the intent for the next start (R-2.12.9,
+second time. So a local move, like every step, writes its step down before it renames,
+and takes the note back when the rename did not happen
+(`TestExecutor_LocalMove_RecordsItsIntentAroundTheRename`). A move that left its
+old name records both names (`Result.NameLeft`), and a process that died in
+between leaves the note alone. The next look knows the file
+under both names as one item, and the item's next step takes away the name that
+is one too many (`finishHalfMove`), only while both name one entry and the file
+still has the synced content; anything else at the old name is the user's and
+syncs as a file of its own (R-2.12.9,
 `TestLocalMoveLeftover_TheOldNameIsNeverUploadedAndTheNextStartRemovesIt`,
-`TestLocalMoveLeftover_ACrashAfterTheRenameStillRemovesTheOldName`,
-`TestSettleLocalMoveLeftovers_RemovesOnlyANameThatHoldsTheMovedFile`,
-`TestReplacePlannerVisibleStateTx_HidesALocalMovesOldNameOnlyWithoutABaselineRow`).
+`TestLocalMoveLeftover_ACrashAfterTheRenameStillRemovesTheOldName`).
 
-A move that replaces its destination (OneDrive moved an item over a
-file it deleted, whose local copy is the synced version) makes way first by
-the local delete rule: the file at the destination is deleted
-only while it is the version the plan saw, verified through the descriptor
-of the inode that goes. The rename then finds the name free and replaces
-nothing
-(`TestExecutor_LocalMove_ReplacesOnlyTheVerifiedDestination`). A file that
-takes the freed name between the two steps is kept: the rename refuses, and the
-move is superseded
-(`TestExecutor_LocalMove_ReplacingMoveKeepsAFileThatTakesTheFreedName`); the
-next plan renames that file to a conflict copy and finishes the move
-(`TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves`). A
-crash between the two steps (crash point `exec.local_move_destination_removed`)
-leaves the destination absent and the source at its old path, with nothing recorded; the next plan
-finishes the move as an ordinary one, with no delete on OneDrive and no
+A move never replaces its destination. When OneDrive moved an item over a file
+it deleted, whose copy here is the synced version, that copy goes first, by a
+step of its own and by the local delete rule; the move waits for it. A file that
+takes the freed name between the two steps is kept: the rename refuses, the move
+is superseded, and the next look gives that file a conflict name and finishes
+the move (`TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves`). A
+crash between the two leaves the destination absent and the source at its old
+path; the next look finishes the move, with no delete on OneDrive and no
 conflict copy (`TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove`).
 
-A conflict-copy collision is reachable by design: the destination name carries
-a one-second timestamp, so two copies resolved in the same second are handed
-the same name by construction, and no amount of care in the planner prevents
-it.
+A conflict copy is a local move to a name the decision gives
+(`syncdomain.ConflictName`, sync-decision.md): a timestamp to the second, then an
+ordinal for the next copy of that second, cut to fit the 255-byte name limit
+(R-2.11.11). It takes the name with the same no-replace rename: a plain rename
+silently replaces whatever occupies the destination, so a file that appeared
+there meanwhile would be destroyed by the operation whose purpose is to preserve
+one. A taken name supersedes the copy, and the next look names it anew. The entry
+itself moves, never a copy of it, so a program writing to the file keeps writing
+to the conflict copy.
 
-A conflict copy takes its destination with that rename instead of finding a
-free name first. The readable part of the name is the timestamp, but
-uniqueness cannot come from statting candidates and then renaming onto the
-winner: rename silently replaces whatever occupies the destination, so
-anything that appeared between the check and the act would be destroyed by
-the operation whose entire purpose is to preserve a file. Two conflict copies
-resolved within the same second are the reachable case, and mounts sharing a
-tree or the user creating the name are others.
+The scheduler (`syncsched`) does not define runtime
+quiescence: the engine decides when the current runtime is quiescent based on outbox,
+running work, and due held entries. When shutdown has already started, the engine still
+processes late worker completions for bookkeeping, but it takes up no further
+work.
 
-The executor therefore renames the file or folder onto each candidate with
-`RenameNoReplace` and treats `ErrTargetExists` as a taken name, walking the
-ordinal suffixes (at most 100, and a copy that finds all of them taken says
-so with the count and the second they share,
-`TestExecutor_ConflictCopy_EveryNameTakenSaysHowManyAndWhichSecond`) until a
-rename succeeds; a file's candidate
-keeps its extension last, a folder's keeps a dot in its name in the stem.
-Nothing is created before the rename, so a copy that fails leaves no name
-behind, and the entry itself moves, never a copy of it, so a program writing
-to the file keeps writing to the conflict copy. A rename that placed the entry
-but could not remove the source (`ErrSourceNotRemoved`) is the success it is,
-logged with the name left behind
-(`TestExecutor_ConflictCopy_OriginalNameThatCannotBeRemovedIsASavedCopy`). A
-rename that fails as missing is a vanished
-source only when a lstat through the sync tree finds the source absent; the
-missing name can be the copy's folder, and a lstat that fails another way is
-joined to the failure (`TestExecutor_ConflictCopy_TakenNameMovesOnToTheNextOrdinal`,
-`TestExecutor_ConflictCopy_WithoutTheFlagOrLinksRenamesTheEntryItself`,
-`TestExecutor_ConflictCopy_MissingDestinationFolderIsNotAVanishedSource`,
-`TestExecutor_ConflictCopy_UncheckableSourceAfterAMissingRenameKeepsBothReasons`).
-Every candidate, ordinal and extension included, is built to fit the 255-byte
-name limit (R-2.11.11, `TestExecutor_SecondSameSecondConflictCopyOfALongNameIsWritable`),
-so the second same-second copy of a long name is as writable as the first.
-
-The dependency graph is dependency-only: it does not define runtime
-quiescence. Held retry/scope work intentionally keeps exact nodes unresolved,
-so the engine decides when the current runtime is quiescent based on outbox,
-running work, and due held entries. `DepGraph` therefore does not expose a
-runtime-completion channel; callers use dependency release plus engine-owned
-settle checks instead. When shutdown has already started, the engine still
-processes late worker completions for bookkeeping, but it immediately converts
-any newly-ready frontier back into shutdown completion instead of reopening the
-dispatch path.
-
-When watch mode has a pending replan, newly-ready concrete frontier from the old
-runtime is likewise not reopened into dispatch. The engine retires
-not-yet-dispatched old outbox work and any dependents released by already-running
-old actions without completing those dependency nodes as success. The next
+When watch mode has a pending replan, the engine takes up nothing more of the
+old plan. It retires not-yet-dispatched old outbox work without completing it as
+success. The next
 runtime plan is rebuilt from current truth and durable retry/block state. If
 local observation fails before replacement runtime installation, retired work
 remains retired and the replan is rescheduled for a later
@@ -516,11 +409,20 @@ the trigger.
 
 ## Executor Live Preconditions
 
-Worker-start and admission freshness checks keep stale work from reaching the
-executor when committed truth already proves the action obsolete. The executor
-still owns the final side-effect boundary, because local files and Graph items
-can change after dispatch and before the mutation or transfer actually begins.
+A step carries what the look saw, and local files and Graph items can change
+after it and before the mutation or transfer actually begins. The executor owns
+that last check.
 `executor_preconditions.go` is that boundary owner.
+
+It is one question for every operation: does the live item still equal what the
+step was decided from? The step carries those facts once
+(`syncdecide.Step`, `Before` and `Source`) and no operation has a copy of its
+own. `stillThere` asks it of OneDrive (`differsThere` for type, drive and
+content, `sitsAt` for the name and the parent folder's ID), `differsHere` and
+`otherFile` of the entry here. A fact that either side lacks differs from
+nothing. Two operations have a second answer that lets them go on: a move that
+is already done (`movedThere`), and a delete whose place another entry has
+taken (`StandsHere`).
 
 For uploads, the executor validates that the local source path is still inside
 the sync root, resolves to a regular file, and still matches planned identity,
@@ -570,30 +472,37 @@ plan): the first create into a folder waits for its path and reads the item,
 its siblings skip both, and a create into a parent gone since then is answered
 404 by Graph, which `remoteCreateParentGone` reports as the same parent-gone
 fact, so the engine forgets the item and replans as it would after the live
-read. A folder's own post-create visibility probe primes the memo for its
+read. The graph client sends a create again on that answer (`FreshParentPolicy`,
+about 32 s in all) only when sync changed the folder within
+`syncstore.ListingLag`, as making it does (`StepWork.IntoIsNew`); into any other
+folder the first 404 is the answer (`graph.WithParentNotNew`). Once a step has
+heard that a folder is gone, the plan's other steps into it end superseded
+without asking (`stepWork.goneThere`,
+`TestRunOnce_CreatesIntoAFolderThatIsGoneEndAtOnce`,
+`TestRunOnce_CreatesIntoAFolderJustMadeWaitForIt`). A folder's own post-create visibility probe primes the memo for its
 children. A file upload does not probe its own path afterwards: the upload's
 response carries the item, and sync reads no file by path. Each of those three
-reads cost one request per new file, half of the traffic of a 6,000-file
-upload in the soak of 2026-11-02
+reads would cost a request per new file, together half of an upload's traffic
 (`TestExecutor_Upload_SiblingCreatesReadTheirParentOncePerPlan`,
 `TestExecutor_Upload_CreateIntoAParentGoneMidPlanIsAParentGoneFact`,
 `TestExecutor_CreateRemoteFolder_IntoAParentGoneMidPlanIsAParentGoneFact`,
 `TestExecutor_Upload_DoesNotProbeItsOwnPathAfterTheUpload`). A live `itemNotFound` result, changed item identity,
-drive, item type, eTag, hash, size, or same-coordinate path where Graph supplies
+drive, item type, eTag, hash, size, name, or parent folder where Graph supplies
 that fact is a stale precondition and maps to `ErrActionPreconditionChanged`.
 Folder eTags are the exception: OneDrive changes a folder's eTag whenever
 anything beneath it changes, so a folder's recorded eTag (often captured when
 it was created, before its children were uploaded) is not evidence the folder
-changed, and comparing it once made every local folder move supersede forever.
-Folders are checked on identity, drive, type and path, both in this preflight
-and in worker-start freshness. Remote delete and move also pass the live
-preflight eTag to Graph as an `If-Match` condition when one is available,
-except for a folder move, where a concurrent child change does not make the
+changed. Folders are checked on identity, drive, type and path. Remote delete and move also pass the live
+preflight eTag to Graph as an `If-Match` condition, except for a folder move, where a concurrent child change does not make the
 move unsafe; a folder delete keeps the condition, so a child appearing after
 the preflight still stops the delete. If Graph returns 412 after the
 explicit preflight, the executor treats that as a post-preflight stale
 precondition with remote-write capability and does not report ordinary retry
-work for that exact old action. An overwrite upload is conditional on the
+work for that exact old action. An item OneDrive names no eTag for is not
+overwritten, deleted or, when it is a file, moved: nothing is sent, and the
+step is tried again later (`heldTo`,
+`TestExecutor_AnItemReadWithoutAnETagIsNotChangedOnOneDrive`). An overwrite
+upload is conditional on the
 preflight eTag the same way (R-5.6.2): its 412, a create's 409 resolved as
 stale and an invalidated upload session are stale preconditions with
 remote-write capability (`UploadTransferError`; a changed upload source stays
@@ -603,71 +512,53 @@ superseded and replanned in the same run
 (`TestRunOnce_OverwriteRefusedWithA412IsReplannedInTheSameRun`).
 
 A folder delete on OneDrive is recursive, so after the preflight it lists the
-folder's live descendants (`validateRemoteFolderDeleteChildren`). The plan's
-child deletes have already run, so every remaining descendant must be a
-baseline item whose remote hash, eTag and size are unchanged (the baseline
-keeps no cTag) and whose synced path is below the folder's: a synced item moved
-in since the plan read OneDrive supersedes the delete, because nobody deleted
-it (`TestRunOnce_LocalFolderDeleteKeepsASyncedItemMovedIntoTheFolderOnOneDrive`).
-A descendant sync never saw (a child created online after
-observation, or hidden by delta lag) or one changed online supersedes the
-delete, and the next pass observes it and plans from the truth. A
-folder holding more than 10,000 items is not listed further: the delete fails
-with the durable `remote_folder_delete_unverifiable` issue instead of a stale
-verdict that would relist it on every pass. The folder eTag the preflight read is the `If-Match`, so a child
+folder up to its first child (`validateRemoteFolderIsEmpty`). The decision
+deletes a folder only after everything it knows in it is deleted or moved, so a
+live child is one no look has seen there: made online, hidden by delta lag, or
+a synced item moved in since the plan read OneDrive, which nobody deleted
+(`TestRunOnce_LocalFolderDeleteKeepsRemoteChildAddedAfterObservation`,
+`TestRunOnce_LocalFolderDeleteKeepsASyncedItemMovedIntoTheFolderOnOneDrive`).
+It supersedes the delete, and the next look, which sees the child, decides
+again. The folder eTag the preflight read is the `If-Match`, so a child
 added after the listing still turns the DELETE into a 412.
 
-A remote delete is planned from local absence, so before acting it re-checks
+A remote delete is planned from local absence, so as the last thing before the
+request, after everything it asks OneDrive
+(`TestExecuteRemoteDelete_AnEntryBackWhileOneDriveIsAskedIsSuperseded`), it re-checks
 that absence (`validateRemoteDeleteLocalAbsence`): the sync folder must
-still match the identity the engine validated, and an entry of the deleted
-item's kind back at the exact name supersedes the delete. An entry of the other
-kind is the new half of a type-change replacement. On a case-insensitive
-volume a differently-cased name is the rename the delete belongs to, and what
-lies in a differently-cased folder is at another path (`exactLocalPathExists`
-compares every component). None of them blocks. Nor does the entry of a delete
-marked `DeletesReplacedHere`, while it has the identity the plan saw: the file
-was deleted here and another synced item took its path, which a remote move of
-the plan brings there on OneDrive once this delete has run. Any other entry
-there is the file back again.
+still match the identity the engine validated, and the path must hold what the
+look saw there, or nothing. The decision knows by item that the item is gone;
+the only question left is whether the world changed since. What the look saw at
+a path is read off the items' places, from the sync folder down
+(`syncdecide.Work.StandsHere`), so a folder that took the name of the deleted
+item's folder answers with its own file of that name, and a file that took it
+with itself, since nothing can be below a file. The entry is told by its
+identity, and by type, size and time on a disk that numbers no files
+(`Standing.isStill`), stated the way observation stated it. An entry the look
+did not see may be the item back again: it supersedes the delete
+(`TestRunOnce_AFolderReplacedByAnotherWithFilesOfTheSameNamesConverges`,
+`TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence`).
 
 A local folder delete whose only remaining children are hidden by the content
 filter (an ignored directory, a dotfile under `ignore_dotfiles`, junk under
-`ignore_junk_files`) used to fail on every pass. It now succeeds without
-removing anything: the folder's baseline row goes, and the folder and its
-ignored content stay. The outcome is marked `KeptLocally` with the
-folder's identity, and the store records it in `kept_local_folders` in the
-same transaction, so the planner does not read the folder as new local content
-and re-create it, empty, online: the deletion on OneDrive stands (R-2.17.2).
-Once the folder holds something sync sees it is ordinary local content again,
+`ignore_junk_files`) succeeds without
+removing anything: the folder and its ignored content stay. The step is
+marked `StepWork.Kept`, and the store records the item in `kept_local_folders`,
+so that no decision re-creates it, empty, online: the deletion on OneDrive stands (R-2.17.2).
+Once something has come or gone in the folder the delete is tried again, and it
+goes when it is empty. Once it holds something sync sees it is ordinary local content again,
 and it is created online with that content.
-A local delete the planner marks `DeletesUnsyncedEntry` removes an empty
-folder made here that no synced item is, so a synced folder's move can land
-in its place (R-2.17.13, `moveDisplaceEmptyFolder` in sync-planning.md). It
-runs as any folder delete, refusing a folder that holds anything, and its
-outcome carries the mark: the store commits nothing for it, since the
-baseline row at its path, if any, is the item that lands there, and the
-delete ledger does not count it
-(`TestCommitMutation_DeleteOfAnUnsyncedEntryRecordsNothing`).
-Mount-root engines do not use raw `GetItem` parent-reference paths as
-staleness proof because Graph reports those paths relative to the drive root
-while the executor's actions are relative to the mounted item. A transient `GetItem`
+An item's place is compared by its parent folder's ID, never by the path in
+`parentReference`, which Graph gives relative to the drive root also inside a
+shared folder. Only the drive root's alias names no ID, so an item at the top of
+the drive is known by its empty parent path. A transient `GetItem`
 failure is not superseded; it remains an ordinary read failure so retry policy
-can handle it normally. A dependent upload after a planned remote move keeps
-the same eTag exception used by worker-start freshness: move-produced eTag churn
-alone does not make the upload stale when item identity and content facts still
-match.
-
-When the dependency graph releases `ActionBaselineUpdate` or `ActionCleanup`,
-the engine does not spend worker capacity on them. It commits the matching
-baseline mutation synchronously, marks that graph node successful, drains any
-further publication-only dependents through the engine-owned publication
-drain stage, and only then releases concrete dependents for worker
-dispatch.
+can handle it normally.
 
 A download never replaces a SQLite database an application has open:
 `refuseLiveDatabaseTarget` returns `ErrDatabaseInUse` when the target has a
 non-empty `-wal` or `-journal` sibling, whether or not the target itself exists yet, both before the transfer and again in
-`ValidateTargetBeforeRename`. It is the retryable per-file condition
+`ReadyToPublish`. It is the retryable per-file condition
 `local_database_open`, not a superseded action, because superseding would
 replan the same download at once. Only a sidecar that does not exist is "no
 sidecar": one that cannot be checked (permission denied, I/O error) refuses the
@@ -677,40 +568,6 @@ than `ErrDatabaseInUse`, because the download cannot prove the database closed
 `TestExecutor_Download_DatabaseOpenedDuringDownloadIsNotReplaced`,
 `TestExecutor_Download_RefusesNewDatabaseBesideALiveWAL`,
 `TestExecutor_Download_UncheckableSidecarRefusesReplacement`).
-
-## Publication-Only Actions
-
-`ActionBaselineUpdate` and `ActionCleanup` remain planner-visible action types so
-they still participate in dependency ordering, accounting, and reporting.
-
-Execution does not own them because they perform no external side effects:
-
-- no filesystem mutation
-- no Graph call
-- no transfer manager work
-
-Their only durable effect is baseline publication, so the engine/store
-boundary commits them directly via `CommitMutation()`.
-
-Publication success stays entirely on the engine side: the engine marks the
-graph node successful and releases any dependents without synthesizing a worker
-completion. Publication failure still uses the shared result classifier so the
-exact publication action can persist `retry_work` and remain held in the
-current runtime instead of terminating the loop on a transient store error.
-When held publication work becomes due again, the engine routes it back through
-the publication-drain stage before any worker dispatch. Workers reject
-publication-only action types only as an invariant guard; normal runtime flow
-must never send those actions to the worker pool.
-
-Publication drain itself is not an outbox helper. It is an effectful
-engine/store stage, and `reduceReadyFrontierStage` is the owning runtime stage
-that sequences publication drain plus due-held release. Callers hand the engine
-exact ready actions, the engine durably applies publication mutations, routes
-publication failures through normal completion handling, releases any already-
-due held work, and returns only the surviving concrete worker frontier to the
-caller’s dispatch queue. Watch bootstrap, steady-state completions, and held-
-release ticks all re-enter that same stage before anything reaches the worker
-outbox.
 
 ## File And Folder Mutation
 
@@ -725,12 +582,9 @@ Execution delegates transfer mechanics to `driveops.TransferManager`.
   non-folder parent is a stale precondition and the engine replans
   (`TestExecutor_Download_MissingParentIsStaleAndNotCreated`,
   `TestExecutor_Download_ParentSwappedForSymlinkAfterCheckStaysInRoot`).
-  Rule: no executor side effect creates or replaces namespace state the plan
-  did not observe. Downloads used to `MkdirAll` the parent through absolute
-  paths, so a local rename between planning and dispatch re-created the old
-  folder holding the download
-- uploads prefer overwrite-by-item-ID when the planner already knows the
-  authoritative remote item
+  Rule: no executor side effect creates or replaces namespace state the look
+  did not observe
+- uploads overwrite by item ID when OneDrive has the item
 - true creates still use parent-path upload because no remote item identity
   exists yet
 
@@ -740,9 +594,7 @@ A local folder create (`createLocalFolder`) makes the folder, and any parent
 it is missing, through the rooted sync tree, which takes no mode from it:
 `synctree.Root.MkdirExact` asks for `localpath.UserTreeDirPerm`, 0777, and the
 umask applies, as for every folder the client creates in a user's tree and
-for the files downloaded into it (R-5.10.2). It was 0755 whatever the umask,
-so under a umask of 002 the downloaded files were group-writable and their
-folders were not. The sync folder itself is not created here, and an
+for the files downloaded into it (R-5.10.2).  The sync folder itself is not created here, and an
 existing folder is never chmodded
 (`TestExecutor_CreatedFolderFollowsTheUmask`).
 
@@ -766,10 +618,10 @@ planned again from what is there, and the entry is left untouched
 `TestRoot_MkdirExact_RefusesACaseVariantOfAnotherFolder`,
 `TestRoot_MkdirExact_RefusesAFileOrALinkAtTheName`). A plain
 `MkdirAll` would, on a case-insensitive volume, take a user's folder `x2` for
-the `X2` it was asked to make, bind the remote folder's baseline to the
-user's folder and download its content into it. The planner holds a create
+the `X2` it was asked to make, bind the remote folder's synced state to the
+user's folder and download its content into it. The decision holds a create
 whose case variant it sees waiting (R-2.12.1), but it cannot see a folder
-made between the plan and the dispatch in watch mode, or an entry its
+made between the look and the dispatch in watch mode, or an entry its
 filters hide, so the create itself has to refuse. On a volume that stores
 names byte for byte, mkdir of the stored NFC name succeeds beside the
 name's NFD spelling, which OneDrive takes for the same name, and the two
@@ -782,7 +634,7 @@ the same stale precondition, the path planned again from what is there,
 where the observer reads the twin under its stored NFC path
 (`TestRoot_MkdirExact_RefusesANormalizationTwinOnAByteExactVolume`,
 `TestExecutor_CreateLocalFolder_ANormalizationTwinOnAByteExactVolumeIsRefused`).
-Until 2026-11-24 it made the second folder. The check is constant work per
+The check is constant work per
 create and lists nothing, so a first sync that creates N names in one folder
 does N checks, not N listings of a growing folder. Case pairs are not
 looked for: on a byte-exact volume a case variant is made beside, two local
@@ -797,20 +649,15 @@ again before the rename, and nothing is fetched or written
 (`TestExecutor_DownloadNewFile_ANormalizationTwinOnAByteExactVolumeIsRefused`). A
 shared folder's folder is made by the same call (`sync-engine.md`).
 
-Successful outcomes preserve remote ancestry for later baseline writes, and
-execution never reads that parent ID from `remote_state`. Outcome
-parent recovery is:
+The folder an item is in on OneDrive is recorded with the step. The parent of a
+change there is found so:
 
-- use the live Graph item returned by the mutation when it already carries
-  `ParentID`
-- otherwise resolve the parent from the action path against current baseline
-  state (`ResolveParentID`); a folder without a row lost it to another action
-  of the plan, a stale precondition, so the path is planned again
-- finally fall back to the baseline view already attached to the action when a
-  durable parent is known there
-
-That keeps `baseline.parent_id` as the durable ancestry authority without
-requiring a second persisted parent field in `remote_state`.
+- the folder's own ID, which the engine puts into the step before it runs
+  (`stepWork.folderID`, `StepWork.Into`): a folder is made before what goes into
+  it. A folder without one is a stale precondition, and the next look decides
+  again;
+- afterwards the `ParentID` of the item the mutation returned, when it carries
+  one.
 
 Execution-time validation is always-on where it matters. Upload overwrite
 preflight and similar validation-before-mutate checks are executor-owned and
@@ -858,15 +705,21 @@ path and reports the boundary it finds in the stored form.
 
 Local delete keeps the ordinary per-item safety rule:
 
-- if the file still hashes to the baseline hash, delete it
+- if the file is the one the look saw, by its identity, and still hashes to
+  the synced hash, delete it
+- if another file was put at the name since, keep it, also when it has the same
+  content: it is newer than the delete ([sync-decision.md](sync-decision.md)),
+  and may be the only one the user has left
+  (`TestExecutor_LocalDelete_AnEqualFilePutThereSinceIsKept`). A disk that tells
+  no file identities leaves the content alone to judge by
 - if the file changed after planning, do **not** delete newer local content;
   return a stale-precondition/superseded outcome so the engine replans from
   current truth without retrying that exact old delete
-- a content hash that no longer matches the baseline is a proven change
+- a content hash that no longer matches the synced state is a proven change
   (`LocalContentChangedError`), which its stat facts may not show (a damaged
   block keeps size, times and identity): beside superseding the delete, the
-  engine clears that baseline row's stored change time
-  (`SyncStore.ForgetBaselineLocalCtime`, in `forgetLocalCtimeProvenChanged`
+  engine clears that synced row's stored change time
+  (`SyncStore.ForgetSyncedLocalCtime`, in `forgetLocalCtimeProvenChanged`
   next to the remote-item-gone record), so the next scan reads the file
   instead of trusting the row (R-2.2.4) and plans the local edit it is, a
   re-upload beside a remote delete, rather than the same delete until it is
@@ -925,10 +778,11 @@ mmap that does not update mtime, can still slip a change past it.
 No copy of the file is kept on this computer (R-6.4.9, ADR 0025): the way back
 is OneDrive's recycle bin, or the sharer's folder for a released shared folder.
 That makes the content check the whole protection, so it never rests on size
-and modification time: the synced content is the baseline's local hash, else
-the hash OneDrive gave for that version (`syncedContentHash`), and a file whose
-row has neither is kept and the delete superseded
-(`TestExecutor_LocalDelete_NoLocalHashIsJudgedByTheRemoteHash`). The crash
+and modification time: the action names the synced content by its hash (a
+released shared folder's file by the one OneDrive gave for that version when
+none was recorded here, `releaseAction`), and a file without one is kept and
+the delete superseded (`TestExecutor_LocalDelete_SizeAndTimeProveNothing`,
+`TestReleaseAction_AFileIsNamedByItsSyncedContent`). The crash
 point `delete.local_done` sits right after the unlink, before the outcome
 commits, and `delete.remote_done` right after a Graph DELETE succeeds
 (`docs/design/sync-engine.md`). A `.detach` sibling left by an interrupted run
@@ -945,11 +799,11 @@ a rename that both replaces and checks does not exist. The replaced version is
 in OneDrive's version history.
 
 Both download-target checks hash the existing file and compare it with
-`expectedDownloadTargetHash`: the hash of the version the plan observed, or,
-when the plan carries none, the baseline's local hash (R-2.2.5). Size, mtime
+the hash of the version the step was decided from (R-2.2.5); without
+that hash the download is refused. Size, mtime
 and identity alone never prove the file is the synced version, because an
 in-place edit can keep all three; ctime is checked too
-(`plannedCtimeChanged`), and the upload source precondition applies the same
+(`differsHere`), and the upload source precondition applies the same
 ctime check, so a file rewritten after it was observed is re-observed instead
 of transferred.
 
@@ -963,51 +817,40 @@ next observation pass instead of deleting content from a stale plan.
 
 The local delete is the only way a removed shared folder's release removes
 anything (`engine_shortcut_release.go`, sync-engine.md): it drives
-`ExecuteLocalDelete` for one synced entry at a time from the entry's baseline
+`ExecuteLocalDelete` for one synced entry at a time from the entry's synced
 row, a file whose remote item still exists included, and keeps what the
 delete refuses. Content it keeps that sync does not sync is named in the
 folder-not-empty sentence a folder delete gives (`FolderNotEmptyReason`).
 
 ## Conflict Execution
 
-The snapshot-based runtime does not execute abstract conflict rows. Conflict
-handling is expanded before execution into concrete work: `ActionConflictCopy`
-plus a dependent `ActionDownload` for keep-both cases, or `ActionUpload` for
-edit/delete.
+A conflict is several steps of ordinary kinds, and the decision gives them
+(sync-decision.md): the executor knows no conflict.
 
 ### Edit/edit and create/create
 
-The executor preserves both versions:
+Both versions are kept:
 
-1. execute `ActionConflictCopy` to rename the local canonical file to `<stem>.conflict-<timestamp><ext>`
-2. execute the dependent `ActionDownload` back to the canonical path
+1. an `ActionConflictCopy` renames the file here to `<stem>.conflict-<timestamp><ext>`
+2. an `ActionDownload` brings OneDrive's version to the path
+3. an `ActionUpload` takes the copy up as a file of its own
 
-The dependent download carries `RequireMissingLocalTarget`, so executor-side
-local preconditions treat the post-copy missing canonical path as the expected
-state. If the canonical path reappears before the dependent download runs or
-before its final atomic rename, that is a stale local-write precondition and the executor returns
-`ErrActionPreconditionChanged` instead of overwriting the newly appeared file.
+The download makes a new file (`syncdecide.Make`) and expects nothing at
+the path. A file that appears there before the download runs, or before its final
+atomic rename, is a stale local-write precondition, and the executor returns
+`ErrActionPreconditionChanged` instead of overwriting it.
 
-The copy is the same file on disk as the synced one was, identity included. So
-that no later plan reads it as the user's rename of the item, which would
-rename OneDrive's file to the conflict name, the conflict copy of a file ends
-the item's baseline row when the row recorded that very file
-(`TestCommitMutation_AConflictCopyEndsTheRowOfTheFileItWas`). The copy is then a
-new file to upload, and the item one to download. The row goes whole: one kept
-without a file at its path would plan a delete on OneDrive. A crash between the
-rename and that commit leaves the row, and OneDrive's file is then renamed with
-the copy; both versions are kept.
+The copy is the same file on disk as the synced one was, identity included. It is
+no rename of the item: the item stays OneDrive's, without a file here until the
+download ends, and the copy is an item of its own from the step that named it.
 
-If the download fails, the preserved local conflict copy remains on disk and
-the canonical path stays pending for retry/replan
-(`TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`). Execution does not recreate
-an abstract conflict action to roll the pair back.
+If the download fails, the conflict copy stays and the download is tried again
+(`TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`).
 
 ### Edit/delete
 
-The planner expands local-edit vs remote-delete into a concrete `ActionUpload`
-with no stale item ID. The executor then performs that upload as ordinary
-create-by-parent work:
+A file edited here and deleted on OneDrive is an `ActionUpload` without an item
+ID, which the executor runs as any new file:
 
 1. keep the local file in place
 2. upload it to recreate the remote item
@@ -1048,9 +891,9 @@ its destination path is outside the blocked subtree.
 
 ## Execution Boundary
 
-Execution owns concrete action side effects and reports their outcomes. Planning
-owns reconciliation decisions, baseline-only cleanup, conflict expansion, and
-shared-folder runtime topology before work reaches the executor.
+Execution owns the side effects of a step and reports what it left. The decision
+owns what each item should be, conflicts and deletes included, and the engine the
+order of the steps and the shared folders' engines.
 
 ## Symlink Boundary Policy
 
@@ -1105,7 +948,7 @@ its outcome (`succeeded`, `failed`, `superseded`, `canceled` or `panicked`),
 duration and bytes
 (`TestWorkerLogsStartAndOutcomeOfEveryActionType`). An error is in the
 executor's own `action failed` record; the finish record carries it, with the
-stage, only when the executor never saw it: the baseline could not be loaded or
+stage, only when the executor never saw it: the synced state could not be loaded or
 the outcome could not be committed
 (`TestWorkerLogsHowAnUnfinishedActionEnded`). Between the two, the executor logs
 each branch it takes and each change it makes to a local or remote item.

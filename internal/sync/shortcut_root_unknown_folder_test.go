@@ -2,10 +2,8 @@ package sync
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	stdsync "sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,7 +15,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // These tests are the third answer to where a shared folder's folder is: not
@@ -232,56 +229,6 @@ func TestRunOnce_ASymbolicLinkAtOrAboveASharedFoldersPlaceIsNotFollowed(t *testi
 			assert.FileExists(t, filepath.Join(elsewhere, friends), "nothing behind the link is touched")
 		})
 	}
-}
-
-// openHook runs what the test armed, once, when a walk opens the folder name.
-type openHook struct {
-	mu   stdsync.Mutex // guards then
-	name string
-	then func() (after func())
-}
-
-func (o *openHook) arm(then func()) {
-	o.armAround(func() func() { then(); return func() {} })
-}
-
-// armAround has then run before the next open of the name, and what it returns after.
-func (o *openHook) armAround(then func() (after func())) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.then = then
-}
-
-func (o *openHook) take(name string) func() (after func()) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if name != o.name || o.then == nil {
-		return func() func() { return func() {} }
-	}
-	then := o.then
-	o.then = nil
-
-	return then
-}
-
-func (o *openHook) wrap(h synctree.Handle) synctree.Handle { return openHookHandle{Handle: h, hook: o} }
-
-type openHookHandle struct {
-	synctree.Handle
-	hook *openHook
-}
-
-func (h openHookHandle) FS() fs.FS { return openHookFS{fsys: h.Handle.FS(), hook: h.hook} }
-
-type openHookFS struct {
-	fsys fs.FS
-	hook *openHook
-}
-
-func (f openHookFS) Open(name string) (fs.File, error) {
-	defer f.hook.take(name)()()
-
-	return f.fsys.Open(name) //nolint:wrapcheck // stands in for the filesystem
 }
 
 // Validates: R-2.4.22, R-2.4.26

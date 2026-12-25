@@ -89,10 +89,10 @@ func TestExecutor_Upload_ListingFailureAfterACreateConflictIsClassifiedByItsOwnA
 			client.ListChildrenFn = func(context.Context, driveid.ID, string) ([]graph.Item, error) {
 				return nil, read.err
 			}
-			e, _, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
+			e, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "mine\n")
 
-			_, err := e.UploadNewFileForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"},
+			_, err := e.UploadNewFileForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}).Work(),
 				remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 
 			requireClassifiedAsTheRead(t, read, syncdomain.ActionUpload, remote.driveID, syncexec.UploadTransferError(err))
@@ -123,16 +123,15 @@ func TestExecutor_CreateRemoteFolder_ListingFailureAfterAConflictIsClassifiedByI
 				},
 			}
 			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
+			e := syncexec.NewExecution(cfg)
 			driveID := driveid.New(synctest.TestDriveID)
 
-			o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
+			o := e.ExecuteFolderCreate(t.Context(), (&syncexec.ActionForTest{
 				Type: syncdomain.ActionFolderCreate, Path: "photos", DriveID: driveID, CreateSide: syncdomain.CreateRemote,
-				View: &syncdomain.PathView{Path: "photos"},
-			})
+			}).Work())
 
-			syncfixture.RequireOutcomeFailure(t, &o)
-			requireClassifiedAsTheRead(t, read, syncdomain.ActionFolderCreate, driveID, o.Error)
+			require.Error(t, o.Err)
+			requireClassifiedAsTheRead(t, read, syncdomain.ActionFolderCreate, driveID, o.Err)
 		})
 	}
 }

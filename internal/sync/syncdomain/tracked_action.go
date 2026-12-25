@@ -6,7 +6,7 @@ import (
 
 // TrackedAction pairs an Action with an ID. Workers pull tracked actions from
 // the dispatch channel. The ID is a sequential counter (assigned by the
-// engine) used as a unique key for the graph's internal maps.
+// engine) that no other action of the run has.
 type TrackedAction struct {
 	Action Action
 	ID     int64

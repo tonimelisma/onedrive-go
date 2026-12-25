@@ -167,10 +167,10 @@ func createIsolatedSharedRoot(t *testing.T, dataDir string) *isolatedSharedRoot 
 	}
 }
 
-// compareWithBaseline hashes every file the state database holds a synced hash
+// compareWithSyncedState hashes every file the state database holds a synced hash
 // of. It returns how many hold what the database says, and, by its path in the
 // database, how each other one differs.
-func compareWithBaseline(t *testing.T, cfgPath string, env map[string]string) (int, map[string]string) {
+func compareWithSyncedState(t *testing.T, cfgPath string, env map[string]string) (int, map[string]string) {
 	t.Helper()
 
 	logger := slog.New(slog.DiscardHandler)
@@ -189,14 +189,14 @@ func compareWithBaseline(t *testing.T, cfgPath string, env map[string]string) (i
 		require.NoError(t, store.Close(t.Context()))
 	}()
 
-	baseline, err := store.Load(t.Context())
+	synced, err := store.Load(t.Context())
 	require.NoError(t, err)
 
 	tree, err := synctree.Open(driveCfg.SyncDir)
 	require.NoError(t, err)
 
 	same, differing := 0, map[string]string{}
-	baseline.ForEachPath(func(path string, entry syncdomain.BaselineEntry) {
+	synced.ForEachPath(func(path string, entry syncdomain.SyncedEntry) {
 		if entry.ItemType != syncdomain.ItemTypeFile {
 			return
 		}
@@ -522,10 +522,10 @@ func TestE2E_Sync_UploadOnly(t *testing.T) {
 	assert.Contains(t, out, "(upload only)")
 	assert.Contains(t, out, "Uploaded "+testFolder+"/upload-test.txt", "each uploaded file is named")
 
-	// Upload-only success is persisted in the durable baseline immediately even
+	// Upload-only success is persisted in the synced state immediately even
 	// when follow-on remote path reads still lag Graph visibility convergence.
 	relPath := filepath.ToSlash(filepath.Join(testFolder, "upload-test.txt"))
-	requireBaselinePathPresent(t, env, relPath)
+	requireSyncedPathPresent(t, env, relPath)
 }
 
 func TestE2E_Sync_DownloadOnly(t *testing.T) {
@@ -751,7 +751,7 @@ func openDriveStateDBForSyncTest(t *testing.T, env map[string]string) *sql.DB {
 	return db
 }
 
-func requireBaselinePathPresent(t *testing.T, env map[string]string, relPath string) {
+func requireSyncedPathPresent(t *testing.T, env map[string]string, relPath string) {
 	t.Helper()
 
 	db := openDriveStateDBForSyncTest(t, env)
@@ -759,9 +759,9 @@ func requireBaselinePathPresent(t *testing.T, env map[string]string, relPath str
 	var count int
 	err := db.QueryRowContext(
 		t.Context(),
-		`SELECT COUNT(*) FROM baseline WHERE path = ?`,
+		`SELECT COUNT(*) FROM synced WHERE path = ?`,
 		relPath,
 	).Scan(&count)
 	require.NoError(t, err)
-	require.Equalf(t, 1, count, "expected baseline row for %s", relPath)
+	require.Equalf(t, 1, count, "expected synced row for %s", relPath)
 }

@@ -76,20 +76,20 @@ func TestRunVerifySeedsSetsRotatedStart(t *testing.T) {
 			assert.NotContains(t, command.args, "-short")
 			for _, entry := range []string{
 				"ONEDRIVE_GO_MODEL_SEED_START=" + tc.start,
-				"ONEDRIVE_GO_PLANNER_SEED_START=" + tc.start,
+				"ONEDRIVE_GO_DECIDE_SEED_START=" + tc.start,
 				"ONEDRIVE_GO_CHAOS_SEED_START=" + tc.start,
 				"ONEDRIVE_GO_WATCH_SEED_START=" + tc.start,
 				"ONEDRIVE_GO_MODEL_SEEDS=" + strconv.Itoa(seedsEngineCount),
-				"ONEDRIVE_GO_PLANNER_SEEDS=" + strconv.Itoa(seedsPlannerCount),
+				"ONEDRIVE_GO_DECIDE_SEEDS=" + strconv.Itoa(seedsDecideCount),
 				"ONEDRIVE_GO_CHAOS_SEEDS=" + strconv.Itoa(seedsChaosCount),
 				"ONEDRIVE_GO_WATCH_SEEDS=" + strconv.Itoa(seedsWatchCount),
 				"ONEDRIVE_GO_MODEL_SEED=",
-				"ONEDRIVE_GO_PLANNER_SEED=",
+				"ONEDRIVE_GO_DECIDE_SEED=",
 				"ONEDRIVE_GO_DISPATCH_ORDER=",
 			} {
 				assertCommandHasEnvVar(t, command, entry)
 			}
-			starts := "==> model seeds start=" + tc.start + " watch=4 engine and crash=12 planner=500 chaos=2\n"
+			starts := "==> model seeds start=" + tc.start + " watch=4 engine and crash=12 decide=1000 chaos=2\n"
 			require.Contains(t, out, starts)
 			assert.Less(t, strings.Index(out, starts), strings.Index(out, "ok  \t"), "the start is printed before go test runs")
 		})
@@ -114,29 +114,27 @@ func TestNightlySeedStrideCoversEveryCount(t *testing.T) {
 		assert.GreaterOrEqual(t, nightlySeedStride, count, "%s=%d overlaps the next night", name, count)
 		assert.Positive(t, count, name)
 	}
-	assert.Len(t, seedsCounts(), 4, "engine and crash, planner, chaos, watch")
+	assert.Len(t, seedsCounts(), 4, "engine and crash, decisions, chaos, watch")
 }
 
 // Validates: R-6.10.25
 //
-// The run pattern names the family table's tests and the exhaustive planner
-// test, which exist in
-// the sync tree, so a rename cannot leave the nightly searching nothing, and
+// The run pattern names the family table's tests, which exist in the sync tree, so a rename cannot leave the nightly searching nothing, and
 // every variable the profile sets is one the model tests read.
 func TestSeedsRunPatternNamesExistingTests(t *testing.T) {
 	t.Parallel()
 
-	const testCount = 6
+	const testCount = 5
 	sources := syncTestSources(t)
 	names := strings.Split(strings.TrimSuffix(strings.TrimPrefix(seedsRunPattern(), "^("), ")$"), "|")
-	require.Len(t, names, testCount, "watch, engine, crash, planner, chaos, and every planner pair")
+	require.Len(t, names, testCount, "watch, engine, crash, decisions, chaos")
 	for _, name := range names {
 		assert.Regexp(t, `(?m)^func `+regexp.QuoteMeta(name)+`\(t \*testing\.T\) \{$`, sources,
 			"the seeds pattern names %s, which the sync tree does not define", name)
 	}
 	for _, name := range []string{
 		seedsModelSeedEnv, seedsModelCountEnv, seedsModelStartEnv,
-		seedsPlannerSeedEnv, seedsPlannerCountEnv, seedsPlannerStartEnv,
+		seedsDecideSeedEnv, seedsDecideCountEnv, seedsDecideStartEnv,
 		seedsChaosCountEnv, seedsChaosStartEnv, seedsWatchCountEnv, seedsWatchStartEnv, seedsDispatchOrderEnv,
 	} {
 		assert.Contains(t, sources, `"`+name+`"`, "the sync tree's tests read no variable %s", name)
@@ -190,7 +188,7 @@ func TestKeptSeedsRunInTheShortTier(t *testing.T) {
 	t.Parallel()
 
 	files := parseSyncTestFiles(t)
-	runsAModel := []string{"runModelScenario", "runModelScenarioWith", "runPlannerModel", "runPlannerModelInOrder"}
+	runsAModel := []string{"runModelScenario", "runModelScenarioWith"}
 	skipped := []string{}
 	for _, file := range files {
 		for _, decl := range file.Decls {
@@ -208,7 +206,9 @@ func TestKeptSeedsRunInTheShortTier(t *testing.T) {
 		"TestModel_ChaosRunWaitsInVirtualTime", "TestModel_ChaosSameSeedReplaysIdentically", "TestModel_SameSeedReplaysIdentically",
 	}
 	for _, family := range seededFamilies() {
-		want = append(want, family.test)
+		if family.pkg != seedDecidePackage { // its seeds are cheap enough for the short tier
+			want = append(want, family.test)
+		}
 	}
 	assert.ElementsMatch(t, want, skipped, "a test of a kept seed has no SkipInShort")
 

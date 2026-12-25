@@ -1,12 +1,13 @@
 package syncstore
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -97,73 +98,6 @@ func TestReplaceLocalState_PersistsFilesystemIdentity(t *testing.T) {
 		LocalBirthTime:   505,
 		LocalHasIdentity: true,
 	}, rows[1])
-}
-
-// Validates: R-2.17.1
-func TestReplaceLocalState_BackfillsBaselineIdentityForUnchangedItems(t *testing.T) {
-	t.Parallel()
-
-	store := newTestStore(t)
-	ctx := t.Context()
-
-	// Rows written before baselines recorded identity.
-	_, err := store.db.ExecContext(ctx, `
-		INSERT INTO baseline (item_id, path, item_type, local_hash, local_size, local_mtime) VALUES
-			('item-folder', 'folder', 'folder', NULL, NULL, NULL),
-			('item-same', 'folder/same.txt', 'file', 'hash-a', 12, 34),
-			('item-edited', 'folder/edited.txt', 'file', 'hash-old', 12, 34),
-			('item-unhashed', 'folder/unhashed.txt', 'file', NULL, 12, 34),
-			('item-swapped', 'swapped', 'folder', NULL, NULL, NULL)`)
-	require.NoError(t, err)
-	_, err = store.Load(ctx)
-	require.NoError(t, err)
-
-	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
-		{Path: "folder", ItemType: syncdomain.ItemTypeFolder, LocalDevice: 1, LocalInode: 10, LocalHasIdentity: true},
-		{
-			Path: "folder/same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-a", Size: 12, Mtime: 34,
-			LocalDevice: 1, LocalInode: 11, LocalHasIdentity: true,
-		},
-		{
-			Path: "folder/edited.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-new", Size: 12, Mtime: 34,
-			LocalDevice: 1, LocalInode: 12, LocalHasIdentity: true,
-		},
-		{
-			Path: "folder/unhashed.txt", ItemType: syncdomain.ItemTypeFile, Size: 12, Mtime: 34,
-			LocalDevice: 1, LocalInode: 13, LocalHasIdentity: true,
-		},
-		{
-			Path: "swapped", ItemType: syncdomain.ItemTypeFile, Hash: "hash-s", Size: 1, Mtime: 2,
-			LocalDevice: 1, LocalInode: 14, LocalHasIdentity: true,
-		},
-	}))
-
-	// The cache reflects the backfill without a reload by the caller.
-	cached := store.cachedBaseline()
-	require.NotNil(t, cached)
-	identity := func(path string) (uint64, bool) {
-		entry, ok := cached.GetByPath(path)
-		require.True(t, ok, path)
-		return entry.LocalInode, entry.LocalHasIdentity
-	}
-
-	inode, has := identity("folder")
-	assert.True(t, has)
-	assert.Equal(t, uint64(10), inode)
-	inode, has = identity("folder/same.txt")
-	assert.True(t, has)
-	assert.Equal(t, uint64(11), inode)
-	for _, path := range []string{"folder/edited.txt", "folder/unhashed.txt", "swapped"} {
-		_, has = identity(path)
-		assert.False(t, has, "%s must not adopt an identity its content was not proven against", path)
-	}
-
-	fresh, err := loadBaselineWithRunner(ctx, store.db, driveid.ID{})
-	require.NoError(t, err)
-	folder, ok := fresh.GetByPath("folder")
-	require.True(t, ok)
-	assert.True(t, folder.LocalHasIdentity)
-	assert.Equal(t, uint64(10), folder.LocalInode)
 }
 
 // Validates: R-2.8.8
@@ -349,4 +283,24 @@ func TestApplyLocalStatePatch_SeeksThePrimaryKey(t *testing.T) {
 	assert.Regexp(t, `SEARCH local_state USING COVERING INDEX sqlite_autoindex_local_state_\d+ \(path>\? AND path<\?\)`, plan,
 		"the delete must range-scan the rows below the path; query plan:\n%s", plan)
 	assert.NotContains(t, plan, "SCAN local_state", "the delete must not read every row; query plan:\n%s", plan)
+}
+
+// queryPlanText is how SQLite says it will run query.
+func queryPlanText(t *testing.T, tx sqlTxRunner, query string, args ...any) string {
+	t.Helper()
+
+	rows, err := tx.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	var plan strings.Builder
+	for rows.Next() {
+		var id, parent, notUsed int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &notUsed, &detail))
+		fmt.Fprintf(&plan, "%d/%d %s\n", id, parent, detail)
+	}
+	require.NoError(t, rows.Err())
+
+	return plan.String()
 }

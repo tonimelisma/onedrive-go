@@ -92,7 +92,7 @@ func (r stateStoreIncompatibleReason) Description() string {
 // onedrive-go wrote (its generation marker names an older generation) is
 // rebuilt: its file family is deleted and a fresh canonical store created in
 // its place, as `drive reset-sync-state` does (R-2.5.9). State is a cache of
-// local and remote truth, and a store without a baseline never plans a
+// local and remote truth, and a store without a synced state never plans a
 // delete. Every other unusable DB is left as it is and surfaces a typed
 // store-incompatible error: one a newer version wrote (rebuilding it would
 // throw that version's state away each time an older binary started), one

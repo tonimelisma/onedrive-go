@@ -39,10 +39,10 @@ func TestFullDelta_CrossPageChildBeforeParentResolvesWithoutFetch(t *testing.T) 
 		{page: &graph.DeltaPage{Items: parents, DeltaLink: "done"}},
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveID,
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveID,
+		Logger:  syncfixture.TestLogger(t),
 		Items: &syncfixture.EngineMockClient{GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
 			require.Failf(t, "unexpected read", "the folder %s arrives later in the window", itemID)
 			return nil, graph.ErrNotFound
@@ -82,10 +82,10 @@ func TestFullDelta_ManyOrphansCompleteAcrossReplaysWithoutRefetching(t *testing.
 	var mu stdsync.Mutex
 	reads := map[string]int{}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveID,
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveID,
+		Logger:  syncfixture.TestLogger(t),
 		Items: &syncfixture.EngineMockClient{GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
 			mu.Lock()
 			reads[itemID]++

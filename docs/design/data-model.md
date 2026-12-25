@@ -6,7 +6,7 @@ Implements: R-2.5.1, R-2.5.2, R-2.5.4, R-2.10.33, R-2.15.1, R-6.5.1
 
 | Behavior | Evidence |
 | --- | --- |
-| The per-mount SQLite store remains intentionally narrow, transactional, and explicit-reset based instead of migration-driven. | `internal/sync/syncstore/schema_test.go`, `internal/sync/syncstore/baseline_test.go`, `internal/sync/engine_run_once_test.go` |
+| The per-mount SQLite store remains intentionally narrow, transactional, and explicit-reset based instead of migration-driven. | `internal/sync/syncstore/schema_test.go`, `internal/sync/syncstore/synced_state_test.go`, `internal/sync/engine_run_once_test.go` |
 | Remote-truth recovery from durable `remote_state` plus replanning remains part of the crash-recovery foundation. | `TestNewSyncStore_CreatesCanonicalSchema`, `TestNewEngine_RequiresResetForUnsupportedStoreGeneration`, `TestBootstrapSync_WithChanges` |
 
 ## One Database Per Mount
@@ -19,8 +19,8 @@ projection.
 
 The target schema is intentionally narrow. It stores only:
 
-- prior synced agreement
-- current local and remote truth
+- the synced items: what both sides last agreed on, and what each side holds
+- the latest local and remote observation
 - observation resume metadata
 - durable current-truth problems
 - exact delayed work
@@ -42,81 +42,79 @@ rebuildable runtime facts:
   is runtime-owned.
 - remote refresh mode or a redundant "last full refresh" timestamp. The only
   durable remote cadence fact is `observation_state.next_full_remote_refresh_at`.
-- duplicate local content-identity tables. Local move matching uses
-  `local_state` and `baseline` filesystem identity (`local_device`,
-  `local_inode`, `local_birth_time`, `local_has_identity`) for both files and
-  directories, with
-  file-hash fallback only when identity is unavailable.
+- duplicate local content-identity tables. A move here is recognized by the
+  filesystem identity in `items` and `local_state` (device, inode and birth
+  time), and by content only on a disk that has none.
+- what was decided. The decision is worked out from the tables below on every
+  look ([sync-decision.md](sync-decision.md)).
 
 ## Core Tables
 
 | Table | Purpose | Key |
 | --- | --- | --- |
-| `baseline` | Last known converged synced agreement for paths/items | `item_id` and unique `path` |
+| `items` | Every synced file and folder: the agreement, and what each side holds | `key`, a number of its own |
 | `local_state` | Latest admissible local snapshot truth | `path` |
-| `remote_state` | Latest observed remote mirror truth | `item_id` |
+| `remote_tree` | What OneDrive was last seen to hold | `item_id` |
 | `observation_issues` | Durable current-truth/content problems | stable issue identity per path/boundary |
-| `retry_work` | Exact delayed retry or blocked work for the current semantic intent | `(path, old_path, action_type)` |
+| `retry_work` | Exact delayed retry or blocked work | `(item, action_type)` |
 | `block_scopes` | Shared blocker timing and lifecycle | `scope_key` |
 | `observation_state` | Content drive owner, primary cursor, and remote refresh cadence | zero-or-one row |
-| `held_deletes` | Deletes the delete-safety hold keeps for confirmation (status projection) | zero or more rows |
+| `held_deletes` | Deletes that wait for the user's confirmation | `(item_id, side)` |
 | `delete_ledger` | Deletes sync ran without confirmation, by side and commit time, for the proportional hold's 24-hour window | zero or more rows |
-| `local_hash_cache` | Hashes a full scan computed for files the baseline does not know, with the metadata that must still match (R-2.2.8) | zero or more rows |
+| `local_hash_cache` | Hashes a full scan computed for files no item has, with the metadata that must still match (R-2.2.8) | zero or more rows |
 | `mount_boundaries` | Folders crossed into another filesystem under `cross_filesystems` | `path` |
-| `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `path` |
+| `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item`, `mtime` |
+| `lost_items` | Items a full listing lacked after OneDrive lost changes, until OneDrive answers about them (R-2.15.3) | `item_id` |
+| `out_of_sight` | Paths here whose truth the last scan could not record, and since which look | `path` |
 
-## `baseline`
+What is remembered about an item (`retry_work`, `kept_local_folders`) is keyed
+by the item, so it goes where the item goes: a folder that gets another name
+changes no key. Nor does it change one of `held_deletes`, whose key is
+OneDrive's ID of the item.
 
-`baseline` is prior synced agreement. Each row records the last successfully
-converged state for one item:
+## `items`
 
-- identity: `item_id`, `parent_id`, `path`, `item_type`
-- local comparison facts: `local_hash`, `local_size`, `local_mtime`,
-  `local_ctime` (the inode change time; the hash fast path requires it
-  unchanged, R-2.2.4; `0` means unknown and forces a re-read)
-- last-synced local filesystem identity: `local_device`, `local_inode`,
-  `local_birth_time` (the entry's creation time in Unix nanoseconds, `0` when
-  the filesystem records none), `local_has_identity`
-- remote comparison facts: `remote_hash`, `remote_size`, `remote_mtime`,
-  `etag`
+One row per synced file or folder:
 
-The table is keyed by item identity, not path, so remote moves stay atomic
-`UPDATE`s instead of delete/reinsert churn. For local moves, the planner
-compares the last-synced local filesystem identity in `baseline` with the
-current identity in `local_state`; directory identity matches produce one
-remote folder move instead of subtree delete/create churn. A file identity match
-additionally needs size and content (or, without a hash, mtime) corroboration,
-because inode numbers are reused (see `sync-planning.md`). Identities match
-only when their birth times also agree wherever both are known, so a reused
-inode number never pairs a deleted item with an unrelated new entry on a
-filesystem that records birth times (R-2.17.1).
+- `key`, a number that is never used again, and `item_type`
+- the agreement: `agreed` (whether both sides ever had it), `agreed_parent`
+  (the `key` of the folder), `agreed_name` and `agreed_version`
+- per side, `l_` here and `r_` on OneDrive, the same columns: presence (never
+  had it, has it, had it and lost it), since which look it is missing, place
+  (`parent`, `name`), content version, a temporary name, the facts that
+  recognize it (OneDrive's ID and eTag, hash, size, times, filesystem
+  identity), the step that was begun (`begun`, one JSON value) and when sync
+  last wrote it
 
-## `remote_state`
+A place is a folder's number and a name, never a path, so moving a folder
+changes one row. A version is a number: both sides hold the same content when
+their versions are equal, whatever their hashes are
+([ADR 0005](../adr/0005-per-side-hash-baselines.md)). The filesystem identity
+has the birth time where the filesystem records one, so that a reused inode
+number does not pair a deleted item with a new entry (R-2.17.1). The size and
+change time decide whether the hash fast path may trust the hash (R-2.2.4).
 
-`remote_state` is the durable mirror of what remote observation most recently
-saw for raw manageable provider items. It stores:
+`synced` is a view over it: what both sides last agreed on, by path, for what
+reads the synced state by path (the scanner, `status`, verification).
 
-- identity: persisted owning `drive_id`, `item_id`
-- materialized path: `path`
-- remote facts: `item_type`, `hash`, `size`, `mtime`, `etag`
+## `remote_tree`
 
-The row-level `drive_id` is durable authority. Shared-root and cross-drive
-remote rows keep the drive that actually owns the item, even though the state
-DB itself belongs to one mounted content root.
+What remote observation last saw of each manageable item: `item_id`,
+`drive_id`, `parent_id`, `name`, `item_type`, `hash`, `size`, `mtime` and
+`etag`.
 
-Remote parent ancestry is intentionally not persisted in `remote_state`.
-Observation reconstructs sparse paths from the current delta item plus baseline
-context, and successful execution reconstructs outcome parent IDs before
-publishing baseline mutations.
+The row's `drive_id` is the drive that owns the item. In a shared folder it can
+differ from the drive the mount is on.
 
-Remote deletion is represented by row absence. If a baseline row exists and the
-corresponding `remote_state` row is missing, later runs rediscover remote delete
-drift from durable state alone.
+An item OneDrive deleted has no row. The next look compares `items` with this
+table, so a delete is found again after a restart.
 
-Product sync filters do not delete `remote_state` rows. Planner loading derives
-filtered remote current-state views from raw `remote_state` so a later config
-change can reveal previously ignored remote truth without a forced remote
-rescan.
+Filters do not delete rows here. They are applied when a look is read, so a
+filter that is taken away shows what OneDrive had without a new listing
+(R-2.4.2).
+
+`remote_state` is a view over it, by path. Two items OneDrive has at one name
+both appear, at the same path (R-2.12.6).
 
 ## `local_state`
 
@@ -129,9 +127,8 @@ rescan.
   `local_birth_time`, `local_has_identity`
 
 Ignored content does not enter `local_state`. Full local observation replaces
-the table with the latest visible/admissible local truth. Planner loading still
-reapplies the current `contentFilter` so stale rows from a pre-reload state
-cannot leak into reconciliation.
+the table with the latest visible/admissible local truth. A look applies the
+current `contentFilter` again, so rows from before a reload do not count.
 
 ## `observation_issues`
 
@@ -162,15 +159,20 @@ tagged boundary fact to block descendants.
 ## `retry_work`
 
 `retry_work` is the durable ledger for exact delayed work aligned with the
-latest runtime-owned actionable set:
+work of the latest plan:
 
-- semantic work identity: `path`, `old_path`, `action_type`
-- block linkage: `scope_key`, `blocked`
-- retry timing: `attempt_count`, `next_retry_at`
+- what the work is: `item`, `action_type`
+- where it was at its last attempt or plan, for `status`: `path`, `old_path`
+- what it waits for, exactly one of: `scope_key`, the block scope that has to
+  end, or a time of its own: `last_try_at`, when the last try was, and `wait`,
+  how long after it the next one is due
+- `attempt_count`, which sets the next wait and says when `status` lists it
+- `condition_type`, the condition only the user can clear that refused it
 
-The composite `(path, old_path, action_type)` identity is the durable key for
-one semantic unit of work. Replans prune stale delayed work against the current
-actionable set without inventing a second durable action-plan table.
+An item has one row for a kind of action, so a file whose folder is renamed
+keeps its attempts and its backoff. The store
+refuses work that names no item. Each plan prunes the rows it no longer has an
+action for.
 
 ## `block_scopes`
 
@@ -178,7 +180,7 @@ actionable set without inventing a second durable action-plan table.
 process:
 
 - identity: `scope_key`
-- timing: `trial_interval`, `next_trial_at`
+- timing: `trial_interval`, and the next trial as `last_try_at` and `wait`
 
 `block_scopes` is timing and lifecycle authority only. Concrete blocked work
 belongs in `retry_work`.
@@ -215,7 +217,7 @@ identity and cadence:
 - `sync_root_bound`, `sync_root_device`, `sync_root_inode`, `sync_root_fsid`,
   `sync_root_birth_time`, `sync_root_token`: the fingerprint of the local sync
   folder this state was built from (the birth time is zero where the
-  filesystem records none; generation 23)
+  filesystem records none)
 - `sync_root_rebind`: an explicit `drive rebind-root` is pending
 
 The cursor is committed atomically with the corresponding remote observation
@@ -238,8 +240,8 @@ Local watch safety-scan cadence is runtime-owned rather than persisted in
 SQLite.
 
 `content_drive_id` identifies the remote drive for the mounted content root that
-owns the DB and cursor. It does not replace the per-row
-`remote_state.drive_id` authority.
+owns the DB and cursor. It does not replace a row's
+`remote_tree.drive_id`.
 
 The sync-folder fingerprint is recorded in the same transaction as the first
 committed local snapshot (never by a dry run) and is never overwritten by a
@@ -266,7 +268,7 @@ holds a binding, the folder is re-marked with the recorded token.
 
 A mismatch is `ErrMountRootUnavailable`, so an unmounted disk, a wiped folder
 or a re-pointed symlink is refused instead of scanned as a deletion of
-everything. A state whose baseline is not empty but which has no recorded
+everything. A state that has synced items but no recorded
 folder is refused the same way. Every refusal of a primary root (startup,
 full scan, remote delete) says whether the folder lacks the
 `user.onedrive-go.root` marker (replaced, or copied or restored without
@@ -285,44 +287,55 @@ the same inode on the same filesystem is accepted; the delete-safety hold
 
 `mount_boundaries` lists folders (by path) that a scan crossed into another
 filesystem under `cross_filesystems`. It is written in the local-snapshot
-transaction and pruned of paths that are neither in the baseline nor in
+transaction and pruned of paths that are neither synced nor in
 `local_state`; a flag outlives an unmount on purpose, because it is how the
 next scan recognises the empty folder as a disk that is not mounted.
 
 ## `kept_local_folders`
 
-`kept_local_folders` lists folders deleted on OneDrive whose local delete kept
-them because they hold only content sync ignores: `path` and the
-folder's `local_device`, `local_inode` and `local_birth_time`. The row is
-written in the transaction that drops the folder's baseline row. While
-`local_state` shows the same folder (`sqlSameLocalEntryL`) at that path with
-nothing below it, the comparison classifies it `kept_local_folder` and plans
-nothing, instead of a `local_only_create` that re-created the folder, empty,
-online (R-2.17.2). A visible entry inside it makes it ordinary local content
-again. The row goes when a baseline row is written at the path, and a full
-local snapshot prunes rows whose folder is gone, moved or replaced.
+`kept_local_folders` lists the items (`item`) that are folders OneDrive no
+longer has and that stayed here because they hold only content sync ignores.
+The step that deletes such a folder writes the row. While it is there, the
+folder is neither new here nor deleted, so sync does not make it on OneDrive
+again, empty (R-2.17.2). It holds while the folder is as the decision to delete
+it saw it, at `mtime`: once anything has come or gone in the folder, the delete is
+tried again, and the folder goes when nothing is left in it
+(`TestSteps_AFolderKeptHereGoesOnceNothingIsLeftInIt`). A row goes when the
+folder is gone, or holds something sync sees.
+
+## `lost_items`
+
+`lost_items` lists the items, by their ID on OneDrive, that a full listing lacked
+after OneDrive had lost changes, and about which OneDrive did not answer when it
+was asked (R-2.15.3). One of them that turns out to be gone goes up again; one that
+is not listed here was deleted. An item stays in the table until OneDrive answers
+about it: a window of changes or a direct read shows it or says that it is gone,
+or a later full listing leaves it no longer open. A later listing that lacks it
+and gets no answer either says nothing about why, so it takes nothing out
+(`TestRunOnce_WhatOneDriveLostStaysLostUntilItAnswers`,
+`TestStoreItems_WhatOneDriveLostGoesUpAgainWhenItAnswers`).
 
 ## `held_deletes`
 
-`held_deletes` lists the deletes the delete-safety hold kept out of the most
-recent live plan: `path`, `side` (`local` or `remote`, where the delete would
-remove content), `reason` (`side_vanished`, `too_many` or `mount_point_gone`), `item_type` and
-`item_id`. `sync --confirm-deletes` releases exactly these rows.
-It is replaced on every live plan; the planner re-derives the hold from
-current truth and reads the table only as the set a confirmation approves.
+`held_deletes` lists the deletes the last live plan held: `item_id`, OneDrive's
+ID of the item, `side` (`local` or `remote`, where the delete would remove
+content), and what the user is shown of each, `path`, `reason`
+(`side_vanished`, `too_many` or `mount_point_gone`) and `item_type`. An item
+without an ID was never on both sides, so no delete of it can wait: the store
+refuses such a row. `sync --confirm-deletes` releases exactly these rows,
+matched by ID and side. Every live plan replaces
+the table; the decision reads it only as the set a confirmation approves.
 
 ## `delete_ledger`
 
 `delete_ledger` records every local or remote delete sync ran without the
-user's confirmation: `side`, `path` and `committed_at` (Unix
-nanoseconds, the store's clock at commit). `CommitMutation` appends the row in
-the outcome's own transaction and prunes rows older than the 24-hour window
-in the same write. At plan time the engine counts the rows inside the window
-per side (a read, so a dry run plans the same hold without writing); the proportional
-delete-safety rule adds them to the plan's deletes and to the baseline it
-measures against. A delete exempt from the hold
-(`BaselineMutation.ExemptFromDeleteHold`) is never recorded: a confirmed one,
-and the local deletes of a removed shared folder's release, which are not the
+user's confirmation: `side`, `path` and `committed_at` (Unix nanoseconds, the
+store's clock at commit). The step that deletes writes its row in its own
+transaction (`CommitStep`) and prunes rows older than the 24-hour window in the
+same write. The engine counts the rows inside the window per side for each plan
+(a read, so a dry run holds the same deletes without writing), and the
+proportional rule adds them. A delete the user confirmed is never recorded, nor
+are the local deletes of a removed shared folder's release, which are not the
 user's and delete nothing on OneDrive. `sync --confirm-deletes` clears the
 sides it approved.
 
@@ -333,9 +346,17 @@ would commit it: `path`, `hash`, and the facts the fast path requires to
 still match, `size`, `mtime`, `ctime`, `local_device`, `local_inode` and
 `local_birth_time`. The scan's hash phase writes it in batches of 256 as it
 goes and the next scan reads it once at start. A committed local snapshot
-prunes rows the baseline now owns and rows of files the snapshot no longer
+prunes rows of files an item now has and of files the snapshot no longer
 has, so the table empties once the first pass has committed. A dry run
 neither reads nor writes it.
+
+## `out_of_sight`
+
+`out_of_sight` has the paths here whose truth the last scan could not record,
+and in `since` the look at which each went out of sight. What went missing no
+later than that may be in there; what goes missing afterwards is gone
+([sync-decision.md](sync-decision.md), Recognize 3). A path leaves the table when
+a scan can record it again.
 
 ## Schema Discipline
 
@@ -343,8 +364,8 @@ neither reads nor writes it.
 bootstrap that schema in one transaction, seed the zero-or-one-row
 `observation_state` table when absent, and reopen against the same shape.
 
-Existing DBs are trusted only when they already match the current canonical
-table and column layout. The store never migrates: a store whose generation
+Existing DBs are trusted only when every table, index and view is exactly as
+this version makes it. The store never migrates: a store whose generation
 marker names an older generation is rebuilt from scratch at engine startup
 (R-2.5.9, `sync-store.md`), one that names a newer generation is refused
 unmodified, and any other stale or incompatible shape is rejected loudly so

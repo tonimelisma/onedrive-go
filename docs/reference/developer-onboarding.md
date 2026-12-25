@@ -125,9 +125,9 @@ Inside `internal/sync`, the runtime has a snapshot-first sync pipeline:
 - remote observer + local observer -> dirty debounce scheduler -> snapshot
   refresh -> SQLite comparison/reconciliation -> blocked-truth overlay ->
   Go actionable set ->
-  executor -> baseline/store updates
+  executor -> synced-state/store updates
 - watch runtime owns the observer/error/refresh channels directly; the shell
-  pipeline keeps only baseline, debounce output, completions, maintenance, and
+  pipeline keeps only the synced state, debounce output, completions, maintenance, and
   cleanup wiring
 - `observation_issues`, `retry_work`, and `block_scopes` persist durable
   status, exact delayed work, and blocker timing without becoming a durable
@@ -216,7 +216,7 @@ the full sync engine yet.
 Do not read `internal/sync` alphabetically. Read it in runtime order:
 
 1. `docs/design/sync-observation.md`
-2. `docs/design/sync-planning.md`
+2. `docs/design/sync-decision.md`
 3. `docs/design/sync-execution.md`
 4. `docs/design/sync-engine.md`
 5. `docs/design/sync-control-plane.md`
@@ -229,7 +229,7 @@ This is the core of the repo.
 You want to come away understanding:
 
 - what is observed
-- what is planned
+- what is decided
 - what is executed
 - what is persisted
 - what is read-only authority data
@@ -442,16 +442,16 @@ depguard keep the imports one-way.
 | `internal/sync/syncdomain` | Vocabulary: row and action types, enums, sentinel errors, scope keys, content filter, sync-root identity, clock and IO interfaces, truth-status index |
 | `internal/sync/syncshortcut` | Shortcut-root state machine, its deterministic planners, and the protected-root types |
 | `internal/sync/syncstore` | Durable SQLite state: schema, store compatibility, transactions, raw authority reads, writes, stored-condition projection, shortcut-root persistence, reset |
-| `internal/sync/internal/syncplan` | Planning: turn the committed current state into deterministic actions and their dependencies |
+| `internal/sync/internal/syncdecide` | Decision: recognize the items on both sides, decide where each belongs and order the steps |
 | `internal/sync/internal/syncobserve` | Observation: remote and local change capture, the scanner, dedupe/buffering, the socket.io wake source |
-| `internal/sync/internal/syncexec` | Execution: worker dispatch, dependency ordering, scope admission, and conflict-safe file application |
+| `internal/sync/internal/syncexec` | Execution: the workers, live preconditions, and conflict-safe file application |
 | `internal/sync` | The engine: startup, the current-truth stages, one-shot results, the watch runtime, result classification, permissions, and the shortcut-root lifecycle on disk |
 | `internal/sync/internal/syncfixture`, `internal/sync/internal/syncstoretest` | Test fixtures the tree's tests share; only tests import them |
 
 If you are debugging sync behavior, first decide which stage owns the problem:
 
 - observation bug
-- planning bug
+- decision bug
 - execution bug
 - engine/lifecycle bug
 - store/projection bug
@@ -463,14 +463,14 @@ That one decision usually cuts the search space down dramatically.
 **Why is `internal/sync` several packages under one directory?**
 
 Because the stages of the single mounted content-root owner change for
-different reasons. The planner, the observers and the executor are private to
+different reasons. The decision, the observers and the executor are private to
 the tree (`internal/sync/internal/...`) and never import the store or each
 other; the engine in `internal/sync` is the one place they meet.
 
 **What should I read first inside `internal/sync`?**
 
 Read the design docs first, then open the matching packages in the same
-runtime order: observation -> planning -> execution -> engine -> store.
+runtime order: observation -> decision -> execution -> engine -> store.
 
 ## 9. Source Of Truth And Durable State
 
@@ -488,7 +488,7 @@ A new developer should know where truth lives before changing any behavior.
 | Read-only sync status snapshot | `internal/sync` store inspection helpers | Raw durable status facts stay in sync-owned read paths |
 | Per-drive sync state | `internal/sync` SQLite DB | One DB per drive |
 | Remote observation mirror | `remote_state` table | Latest observed remote truth |
-| Confirmed synced state | `baseline` table | Shared local/remote agreement |
+| Confirmed synced state | `synced` view | Shared local/remote agreement |
 | Durable sync status facts | `observation_issues`, `retry_work`, `block_scopes`, catalog account-auth state | Sync retry, restart, and user-visible status state |
 | Log files | `internal/logfile` | Durable operational history, not authoritative state |
 | Perf live snapshots/captures | `internal/perf` | Live or explicit capture surfaces, not a second persistent DB |
@@ -496,7 +496,7 @@ A new developer should know where truth lives before changing any behavior.
 The biggest data-model idea is that sync uses a separated durable model:
 
 - `remote_state` is the latest observed remote mirror
-- `baseline` is confirmed synced agreement
+- `synced` is confirmed synced agreement
 - `observation_issues`, `retry_work`, and `block_scopes` capture durable
   current-truth problems, exact delayed work, and restart-safe blocking state
 
@@ -683,7 +683,7 @@ use this:
 ### Days 3-5
 
 1. `docs/design/sync-observation.md`
-2. `docs/design/sync-planning.md`
+2. `docs/design/sync-decision.md`
 3. `docs/design/sync-execution.md`
 4. `docs/design/sync-engine.md`
 5. `docs/design/sync-control-plane.md`

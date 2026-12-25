@@ -13,7 +13,6 @@ type keptSeeds struct {
 }
 
 // engineKeptSeeds holds every engine model seed kept as a regression test.
-// The planner model's are in planner_model_test.go.
 //
 // A course that runs through names differing in case only is another one where
 // the filesystem folds case, and one that passes on macOS can fail on Linux: a
@@ -34,8 +33,8 @@ func engineKeptSeeds() []keptSeeds {
 		},
 		{
 			// 360544: the store refused the re-key of a folder below which
-			// an item made again on OneDrive was already synced
-			// (TestCommitMutation_FolderMoveOntoARowAlreadyAtTheNewPath).
+			// an item made again on OneDrive was already synced.
+			//
 			// 360174: a folder made again here in another case waited for
 			// the delete of the synced one, into which OneDrive had moved a
 			// file (TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive).
@@ -53,7 +52,7 @@ func engineKeptSeeds() []keptSeeds {
 		},
 		{
 			// 350007 lost the store's record of a swap it had written here,
-			// and the baseline then named the two items the other way round
+			// and the synced state then named the two items the other way round
 			// (TestRunOnce_ASwapAlreadyWrittenHereIsRecorded). In 360159 a
 			// lost record left OneDrive's edit written here, and it was
 			// downloaded over the user's hard link of the old file

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
@@ -20,6 +21,7 @@ func TestSchedulerLogsHoldsAndScopes(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	service := syncdomain.SKService()
 	failure := syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+		Item: syncfixture.ItemAt("a.txt"),
 		Path: "a.txt", ActionType: syncdomain.ActionUpload, HTTPStatus: 500, Err: assert.AnError,
 	})
 	tests := []struct {
@@ -51,7 +53,7 @@ func TestSchedulerLogsHoldsAndScopes(t *testing.T) {
 			run: func(s *Scheduler) {
 				ta := upload(3, "a.txt")
 				s.Hold(ta, HeldScope, service, time.Time{})
-				s.Release(syncdomain.RetryWorkKeyForAction(&ta.Action))
+				s.Release(syncdomain.RetryWorkForAction(&ta.Action).Key())
 			},
 			message: "released held action",
 			attrs:   map[string]string{"path": "a.txt", "scope_key": service.String()},

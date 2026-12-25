@@ -49,11 +49,15 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 	}
 
 	ctx, end := eng.beginRun(t.Context(), syncdomain.SyncBidirectional)
-	runner := newOneShotRunner(eng.Engine)
+	runner := newEngineFlow(eng.flowInputs())
 	require.NoError(t, runner.acceptHeldDeleteConfirmation(ctx, shown))
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
-	pass, err := eng.runOneShotLivePass(ctx, runner, bl, syncdomain.SyncBidirectional, RunOptions{})
+	p := runner.startWorkers(ctx, syncdomain.SyncBidirectional)
+	p.bl = bl
+	pass := &passes{}
+	err = runner.runPass(ctx, p, RunOptions{}, pass)
+	p.cleanup()
 	require.NoError(t, end(err))
 	require.NotNil(t, pass.report)
 
@@ -66,7 +70,7 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 
 	// The first set is gone; confirming it again names a set that is not
 	// the one held now.
-	stale := newOneShotRunner(eng.Engine)
+	stale := newEngineFlow(eng.flowInputs())
 	err = stale.acceptHeldDeleteConfirmation(t.Context(), shown)
 	require.ErrorIs(t, err, ErrHeldDeletesChanged)
 	assert.Contains(t, err.Error(), "70 were shown, 70 are held now")
@@ -86,7 +90,7 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(syncfixture.TestLogger(t))
 	ctx := t.Context()
 
@@ -103,9 +107,9 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 		{Path: "Docs/a.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, ItemID: "item-a"},
 		{Path: "Docs/b.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, ItemID: "item-b"},
 	}
-	require.NoError(t, eng.baseline.ReplaceHeldDeletes(ctx, held[:1]))
+	require.NoError(t, eng.store.ReplaceHeldDeletes(ctx, held[:1]))
 	shownBefore := syncdomain.ConfirmationOf(held[:1])
-	require.NoError(t, eng.baseline.ReplaceHeldDeletes(ctx, held))
+	require.NoError(t, eng.store.ReplaceHeldDeletes(ctx, held))
 
 	require.ErrorIs(t, confirm(shownBefore), ErrHeldDeletesChanged, "a delete was held after the user looked")
 	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate())

@@ -19,7 +19,7 @@ func TestDriveStatusSnapshot_NeverSyncedClearsAfterTheFirstPass(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	syncfixture.WriteLocalFile(t, syncRoot, "first.txt", "content")
 
-	before, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
+	before, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
 	assert.True(t, before.NeverSynced)
 
@@ -27,7 +27,7 @@ func TestDriveStatusSnapshot_NeverSyncedClearsAfterTheFirstPass(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, report.Failed, "errors: %v", report.Errors)
 
-	after, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
+	after, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
-	assert.False(t, after.NeverSynced, "a completed pass commits a cursor and a baseline")
+	assert.False(t, after.NeverSynced, "a completed pass commits a cursor and a synced state")
 }

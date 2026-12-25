@@ -113,10 +113,10 @@ func TestRemoteObserverWatch_AFailedBatchEndsTheWatchUnlessItsRunEnded(t *testin
 				return &graph.DeltaPage{Items: []graph.Item{syncfixture.CursorTestItem("a")}, DeltaLink: "token-after"}, nil
 			}}
 			obs := syncobserve.NewRemoteObserver(&syncobserve.RemoteObserverInputs{
-				Fetcher:  fetcher,
-				Baseline: syncfixture.EmptyBaseline(),
-				DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-				Logger:   syncfixture.TestLogger(t),
+				Fetcher: fetcher,
+				Synced:  syncfixture.EmptySyncedState(),
+				DriveID: driveid.New(syncfixture.EngineTestDriveID),
+				Logger:  syncfixture.TestLogger(t),
 			})
 			runCtx, endRun := context.WithCancel(t.Context())
 			defer endRun()
@@ -163,8 +163,7 @@ func TestCancelCauses_AnswerToCanceledAndNameTheirCancel(t *testing.T) {
 	}{
 		{name: "action returned", cause: syncexec.ErrActionReturned},
 		{name: "worker pool stopped", cause: syncexec.ErrWorkerPoolStopped},
-		{name: "one-shot pass failed", cause: errOneShotPassFailed},
-		{name: "one-shot pass ended", cause: errOneShotPassEnded},
+		{name: "the run failed", cause: errRunFailed},
 	} {
 		require.ErrorIs(t, tc.cause, context.Canceled, tc.name)
 		require.NotErrorIs(t, tc.cause, context.DeadlineExceeded, tc.name)

@@ -861,7 +861,7 @@ func TestQuerySyncState_EmptyDB(t *testing.T) {
 	assert.Equal(t, 0, info.ConditionCount)
 }
 
-func TestQuerySyncState_WithBaselineEntries(t *testing.T) {
+func TestQuerySyncState_WithSyncedEntries(t *testing.T) {
 	t.Parallel()
 
 	logger := slog.New(slog.DiscardHandler)
@@ -870,18 +870,10 @@ func TestQuerySyncState_WithBaselineEntries(t *testing.T) {
 
 	createTestStateDB(t, dbPath)
 
-	db, err := sql.Open("sqlite", synctest.SQLiteFileURI(dbPath, nil))
+	store, err := syncstore.NewSyncStore(t.Context(), dbPath, logger)
 	require.NoError(t, err)
-	defer db.Close()
-
-	ctx := t.Context()
-
-	// Insert a baseline entry.
-	_, err = db.ExecContext(ctx, `INSERT INTO baseline (path, item_id, parent_id, item_type)
-		VALUES ('/test.txt', 'item1', 'root', 'file')`)
-	require.NoError(t, err)
-
-	require.NoError(t, db.Close())
+	require.NoError(t, store.SeedFileForTest(t.Context(), "test.txt", "item1"))
+	require.NoError(t, store.Close(t.Context()))
 
 	info := queryLiveSyncState(t.Context(), dbPath, logger)
 	require.NotNil(t, info)
@@ -898,25 +890,8 @@ func TestQuerySyncState_RemoteDriftAndConditions(t *testing.T) {
 
 	createTestStateDB(t, dbPath)
 
-	db, err := sql.Open("sqlite", synctest.SQLiteFileURI(dbPath, nil))
-	require.NoError(t, err)
-
 	ctx := t.Context()
 	testDriveID := driveid.New("test-drive-id")
-
-	// Insert remote_state rows with mixed drift shapes.
-	_, err = db.ExecContext(ctx, `INSERT INTO remote_state (path, item_id, item_type) VALUES
-		('/a.txt', 'i1', 'file'),
-		('/b.txt', 'i2', 'file'),
-		('/c.txt', 'i3', 'file'),
-		('/e.txt', 'i5', 'file')`)
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `INSERT INTO baseline (item_id, path, parent_id, item_type, remote_hash, remote_mtime) VALUES
-		('i1', '/a.txt', 'root', 'file', '', 0),
-		('i4', '/d.txt', 'root', 'file', '', 0)`)
-	require.NoError(t, err)
-
-	require.NoError(t, db.Close())
 
 	store, err := syncstore.NewSyncStore(ctx, dbPath, logger)
 	require.NoError(t, err)
@@ -924,50 +899,69 @@ func TestQuerySyncState_RemoteDriftAndConditions(t *testing.T) {
 		require.NoError(t, store.Close(ctx))
 	}()
 
+	// OneDrive holds a synced file and three new ones; another synced file
+	// is gone there.
+	require.NoError(t, store.SeedFileForTest(t.Context(), "a.txt", "i1"))
+	require.NoError(t, store.SeedFileForTest(t.Context(), "d.txt", "i4"))
+	var seen []syncdomain.ObservedItem
+	for itemID, name := range map[string]string{"i1": "a.txt", "i2": "b.txt", "i3": "c.txt", "i5": "e.txt"} {
+		seen = append(seen, syncdomain.ObservedItem{
+			DriveID: testDriveID, ItemID: itemID, ParentID: "root", Path: name, ItemType: syncdomain.ItemTypeFile,
+		})
+	}
+	require.NoError(t, store.CommitObservation(ctx, seen, "", testDriveID))
+
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       1,
 			Path:       "/x.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       1,
 			Path:       "/x.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       1,
 			Path:       "/x.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       2,
 			Path:       "/y.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       2,
 			Path:       "/y.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       2,
 			Path:       "/y.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       2,
 			Path:       "/y.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
@@ -981,7 +975,7 @@ func TestQuerySyncState_RemoteDriftAndConditions(t *testing.T) {
 
 	info := queryLiveSyncState(t.Context(), dbPath, logger)
 	require.NotNil(t, info)
-	assert.Equal(t, 4, info.RemoteDrift)    // three remote-only creates plus one baseline row missing on remote
+	assert.Equal(t, 4, info.RemoteDrift)    // three remote-only creates plus one synced row missing on remote
 	assert.Equal(t, 1, info.ConditionCount) // 1 durable observation condition
 	assert.Equal(t, 2, info.Retrying)       // 2 retry_work rows with attempt_count >= 3
 }
@@ -1013,12 +1007,14 @@ func TestQuerySyncState_CountsAuthAndRemoteBlockedScopesAsConditions(t *testing.
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 	}))
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       3,
 		Path:       "/blocked/a.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, scopeKey, nil)
 	require.NoError(t, err)
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       4,
 		Path:       "/blocked/b.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, scopeKey, nil)
@@ -1044,15 +1040,7 @@ func TestQuerySyncState_UsesReadOnlyStatusSnapshotHelper(t *testing.T) {
 	store, err := syncstore.NewSyncStore(t.Context(), dbPath, logger)
 	require.NoError(t, err)
 
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action:   syncdomain.ActionDownload,
-		Success:  true,
-		Path:     "/tracked.txt",
-		DriveID:  driveid.New("test-drive-id"),
-		ItemID:   "item-1",
-		ParentID: "root",
-		ItemType: syncdomain.ItemTypeFile,
-	}))
+	require.NoError(t, store.SeedFileForTest(t.Context(), "tracked.txt", "item-1"))
 
 	walPath := dbPath + "-wal"
 	shmPath := dbPath + "-shm"
@@ -1109,12 +1097,14 @@ func TestQuerySyncState_PreservesConditionScopeContext(t *testing.T) {
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 	}))
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       3,
 		Path:       "/blocked/a.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, scopeKey, nil)
 	require.NoError(t, err)
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       4,
 		Path:       "/blocked/b.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, scopeKey, nil)

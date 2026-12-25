@@ -1,0 +1,467 @@
+# Sync Decision
+
+GOVERNS: internal/sync/internal/syncdecide/doc.go, internal/sync/internal/syncdecide/item.go, internal/sync/internal/syncdecide/step.go, internal/sync/internal/syncdecide/recognize.go, internal/sync/internal/syncdecide/recognize_here.go, internal/sync/internal/syncdecide/believe.go, internal/sync/internal/syncdecide/decide.go, internal/sync/internal/syncdecide/clash.go, internal/sync/internal/syncdecide/hold.go, internal/sync/internal/syncdecide/check.go, internal/sync/internal/syncdecide/work.go
+
+Implements: R-2.1.3, R-2.1.4, R-2.1.7, R-2.2, R-2.3.1, R-2.12.9, R-2.14.2, R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.8, R-2.17.11, R-2.17.12, R-2.17.13, R-6.2.1, R-6.2.5, R-6.2.11, R-6.2.16, R-6.4.2
+
+## Overview
+
+`syncdecide` decides where every synced item belongs and which step may run
+next. The store gives it what it needs to know
+([sync-store.md](sync-store.md), A look), and the engine carries out what it
+says ([sync-engine.md](sync-engine.md), Carrying Out A Decision). Its own tests
+need neither a store nor an engine. Why it decides about items and not paths is
+in [ADR 0028](../adr/0028-one-decision-per-item.md).
+
+An item has a number of its own (`Key`), never a path. Three functions run in
+turn:
+
+1. `Recognize` matches one reading of both sides (`Look`) with the items that
+   are remembered (`Known`).
+2. `Decide` works out where each item belongs, with which content, and whether
+   it lives.
+3. `OpenWork` hands out the steps that are safe now, and takes their results.
+
+The package does no I/O, reads no clock and logs nothing. Of the sync tree it
+imports the vocabulary alone. An error it returns ends the pass before any step
+runs.
+
+### Files
+
+| File | Owns |
+|---|---|
+| `item.go`, `step.go` | the types, the agreement, what a step leaves |
+| `recognize.go`, `recognize_here.go` | which item an entry is; proof of identity on the local disk |
+| `believe.go` | when OneDrive's listing is no evidence and needs a direct read |
+| `decide.go`, `clash.go` | place, content, deletes, folders; two items at one name |
+| `hold.go` | deletes that wait for the user |
+| `check.go` | the last check, and the check that enough was passed |
+| `work.go` | steps, what each waits for, rings, temporary names |
+
+## What Is Remembered
+
+Per item: its type; `Agreed`, the place and content version both sides last had in common; and per
+side whether it has the item, never had it (`None`) or had it and lost it
+(`Gone`), with place, version, recognizing facts, a temporary name and a step
+that was begun.
+
+A version is a number. An edit gives the side a new one and copying content
+copies the number, so a file OneDrive alters on upload is not an edit
+([ADR 0005](../adr/0005-per-side-hash-baselines.md)). Version 0 is a file
+OneDrive has made and not filled yet.
+
+A step that was begun is written to the store alone (`NoteStep`), and `OpenWork`
+does not learn of it: the next look reads it. The random model keeps its notes
+in the same way, and in the store's form.
+
+The decision itself is never remembered. It is worked out from these facts on
+every look, and the model checks that it stays the same while it is carried
+out.
+
+## Rules
+
+### Recognize
+
+1. **Begun steps first.** If the side shows what the step was making, sync made
+   it. Anything else there is the user's.
+2. **OneDrive's items by ID.** Local ones by file identity, the most likely
+   pair first: at the name it had, where sync was moving it, elsewhere. Elsewhere
+   the identity must be proven (R-2.17.1): a birth time both know, or else equal
+   size and hash, or size and time where a hash is missing, or the place itself,
+   where it is the one OneDrive has the item at (R-2.17.7). Before that, a file
+   where OneDrive has one, with that content, is that one, whoever wrote it,
+   unless it is another item just as it was, which on a disk without file
+   identities its name and content say
+   (`TestModel_Seed15004279_EqualFilesInTheirPlacesStayTheItemsTheyWere`).
+   Then by name. On a disk without file identities, one missing file and one new
+   file with its content are one item. An identity at two names stays with the name it had
+   (R-2.17.8). Another file or folder put at the name of an item after a look
+   had seen that item deleted on OneDrive is new: it is newer than the delete.
+3. **Not seen is not gone.** Where a side could not be read, or has something
+   sync leaves alone, it keeps its old facts, and the name the look shows it
+   under is taken (`TestSteps_AnUnreadableFolderHoldsTheNameItWasGiven`). No
+   step touches the item or what is in it, and it still has its name. The other
+   side is recorded as seen. An item left alone on both sides is forgotten and
+   nothing is deleted.
+   An item that a look lacks is gone, unless it may be there all the same
+   (`reading.hides`). Everything needed to tell has a date:
+   - Here, a part can be out of sight: a folder without permission or with an
+     I/O error, a disk that is not mounted, a name OneDrive refuses, a file that
+     is too large, a mount point sync does not cross. `Listing.Unread` is the look at which the newest part that
+     still is went out of sight, and `Held.Missed` the first look that lacked
+     the item. Both count from the scan that first shows them so: an item known
+     in a folder that cannot be read is not missing while that folder is there,
+     and is missing from the scan on that finds the folder gone, or readable and
+     without it, whenever it was moved
+     (`TestSteps_WhatMovedIsMissingFromTheScanThatFirstShowsIt`).
+     What went missing no later than the part did may have gone with
+     it: it is neither there nor gone. Later, the part says nothing about it, so
+     one unreadable folder keeps no later delete back, however long it stays so
+     (`TestRecognize_APartHidesOnlyWhatWentWithIt`,
+     `TestSteps_WhatCannotBeReadKeepsNoLaterDeleteBack`,
+     `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). A file that
+     cannot be read is there under its name and hides nothing
+     (`TestSteps_AnUnreadableFileKeepsNoDeleteBack`). A file moved into a
+     folder that had been unreadable for long is deleted on OneDrive and loses
+     nothing: it is still here, goes up again once the folder can be read, and
+     OneDrive's copy is in its recycle bin
+     (`TestModel_Seed5000331_AFileMovedIntoAnUnreadableFolderGoesUpAgain`).
+   - On OneDrive, what sync wrote or began to write within `Listing.Lag` before
+     the listing began need not be shown yet, not even to a direct read
+     (`TestRecognize_NotFoundWithinTheLagIsNotSeenYet`,
+     `TestSteps_WhatSyncJustWroteIsNotSeenYet`). That excuses the item while the
+     folder it was written into is there, or may itself be late: only the topmost
+     folder that is missing with it is asked for its time. Once that folder is
+     proven gone, an item that is not found either, when read by itself, went with
+     it. A date more than `Listing.Lag` after the look itself comes from a clock that
+     was set back since, and excuses nothing
+     (`TestSteps_AClockThatIsSetBackHoldsNothingUp`; the random histories set the
+     clock back too, and fail when a wait outlasts its reason).
+     The run looks again once the time is over, and `status` counts what waits
+     (`DriveStatusSnapshot.WaitingForOneDrive`). What the user did there waits for
+     nothing. What OneDrive reports as deleted waits for nothing either: the
+     store ends the time of the item (`sqlOutdateWrites`,
+     `TestStoreItems_AReportedDeleteEndsTheTimeOfAWrite`,
+     `TestSteps_ADeleteOneDriveReportsIsBelievedAtOnce`).
+
+   What holds for a folder holds for what is in it. `status` names the part that
+   cannot be read and says how many items wait
+   (`DriveStatusSnapshot.WaitingDeletes`,
+   `TestSteps_AnUnreadableFolderSaysHowManyDeletesWait`,
+   `TestRecognize_WhatWentOutOfSightIsNotGone`).
+
+   The two cannot be one comparison. A part that has long been out of sight must
+   count as seen, or one folder stops every delete for good; a listing from
+   before sync's own write must not, or it deletes what was just uploaded.
+
+   A file moved into an ignored folder is not out of sight: it has left
+   what is synced, so OneDrive's copy goes to the recycle bin and the file stays
+   here
+   (`TestSteps_WhatMovedIntoAnIgnoredFolderStaysHere`).
+4. **An old answer does not count.** A listing is asked about where it is no
+   evidence: an item it lacks, one it shows otherwise than sync left it since the
+   listing began, one with a begun step, and two items at one name, where OneDrive
+   holds one. What the listing shows as sync wrote it is not asked about, so the
+   reads grow with what changed
+   (`TestSteps_AWatchDoesNotAskAboutEverythingItWrote`). A folder's answer comes
+   before the questions about what is in it: of a deleted folder only the top is
+   read (`TestRecognize_ADeletedFolderCostsOneRead`).
+   How long a begun step ran is not known when its result was lost, so it is
+   asked about whatever the listing's date, and what the answer shows counts as
+   written when it was seen, which is after the listing began: one that began
+   between the two is no evidence either
+   (`TestRecognize_AListingFromTheMiddleOfAStepIsNoEvidence`). When the file a
+   begun make names is gone, its name is asked about: a later try can have made
+   another one and never have heard of it
+   (`TestSteps_AFileMadeTwiceAndNeverHeardOfIsSyncsOwn`).
+   A listing can also show what OneDrive has lost since. That matters where a
+   file here meets another item on OneDrive under its name: taken for one file,
+   it would be deleted here at the next look. So a file here that changed after
+   the time the listing shows, or whose change time is not known, is only taken
+   for that item when a direct read finds it (`reading.meet`,
+   `TestRecognize_ANewFileMeetsWhatAnOldListingShows`,
+   `TestSteps_AnOldListingMakesNoNewFileOneThatIsGone`). This is all a new store
+   needs as well (R-2.5.9): a file older than the listing was here when OneDrive
+   had it, and a delete that a later listing shows is the user's
+   (`TestSteps_AnOnlineDeleteAfterTheFirstRunComesHere`,
+   `TestDecide_ARebuiltStoreThatReadAnOldListingDeletesNothing`).
+   The change time is the inode's, which a move, a restore from a backup and an
+   edit all set. The one case it does not tell: OneDrive lost a file within the
+   lag before the new store's first listing. That listing still shows it, so the
+   delete reaches this computer.
+5. **A temporary name is one that sync wrote down** (`Held.Aside`, a begun
+   `SetAside`), and never a place. The name itself proves nothing: a file of the
+   user's named like one is an ordinary file. After a lost store, so is one that
+   sync left (`TestSteps_AUsersFileNamedLikeATemporaryOneKeepsItsName`). The
+   note of a step that gives another one replaces the one known before only when
+   the item is called so: a run can end between the note and the rename
+   (`TestModel_Seed310076292_ANoteNeverCarriedOutKeepsTheNameKnownBefore`).
+6. **A new ID is a new item.** What OneDrive has under another ID at an item's
+   name is the item only while this side still has the old one just there: the
+   same file put back. When this side deleted or moved it, that was the one that
+   is gone (`TestSteps_AnItemMadeAnewOnOneDriveIsNotTheOneDeletedHere`). It
+   keeps the ID it had, which a confirmation of its delete is bound to
+   (`TestDecide_AHeldDeleteOfAReplacedFileHasTheIDItHad`).
+
+### Decide
+
+1. **Place.** The side that moved the item. If both did, OneDrive's, unless
+   OneDrive only changed the spelling.
+2. **Content.** The side that edited it. Two equal edits are one. Otherwise
+   OneDrive's version stays the item, and the local one becomes an item of its
+   own at the same place, which rule 6 gives a conflict name.
+3. **Delete.** An item one side deleted goes, unless the other side edited or
+   moved it unseen by the delete
+   ([ADR 0002](../adr/0002-never-lose-user-data.md)). With a folder that stays so
+   stays what the delete took with it. A new spelling is not a move.
+4. **Folders** live while something in them lives. A folder that is kept only
+   for that does not bring the rest back.
+5. **Folders inside each other.** One of them goes back to where OneDrive has
+   it, and with it whatever was moved here to the name it had left.
+   That answers the moves made here: where these items are here counts as agreed
+   from then on, so they go where OneDrive has them though no ring is left at the
+   next look (`TestModel_Seed15003428_AMoveTakenBackStaysSo`,
+   `TestModel_Seed5008034_WhatGoesBackWithAFolderGoesBackForGood`,
+   `TestModel_Seed11000017_WhatIsStillToBeMadeGoesBackForGood`).
+6. **Two items at one name.** One on OneDrive and one known only here, both
+   folders or equal files, are one item, unless this side has the first
+   elsewhere with something in it (R-2.17.13). The places of what is in two
+   folders that are one are decided as in one folder, so the next look finds them
+   as decided (`TestModel_Seed730013167_WhatIsInFoldersThatAreOneIsDecidedAsInOne`).
+   When this side does have the first elsewhere, what is in the synced folder
+   comes to the new one all the same when a shared folder is in that, since the
+   shared folder cannot follow a new name, unless something left alone could not
+   come along (`goesInto`). A folder with nothing in it gives
+   way to another folder. Otherwise the one that has the name on OneDrive keeps
+   it and the other gets a conflict name (R-2.3.1).
+7. **Hold.** Deletes wait for the user when a side shows nothing at all, when
+   there are too many (R-6.2.5), or when a mount point is missing. Meanwhile no
+   folder gives way, and nothing is made on the side that shows nothing.
+   What takes the name of an item whose delete is held waits with it, and gets
+   no other name.
+8. **Check.** Every folder something belongs in lives and is known, none is in
+   itself, no two items share a name unless they wait for a held delete, and
+   some side holds each wanted content.
+   Otherwise `ErrBroken`: nothing is saved and no step runs.
+
+### Carry out
+
+Every item and side that is not as decided has one step: make, move, set aside,
+write or delete. It waits for one other item and side:
+
+1. a move or a make for its folder, and a folder that moves into its own child
+   for that child to leave;
+2. for whoever has its name;
+3. a make for the other side to have the item at its final place;
+4. a file's delete for every file with the same content that is still to be made
+   or written there (R-2.17.11);
+5. a folder's delete for everything in it;
+6. the delete on OneDrive of what both sides have, a folder that gave way, for
+   the one here. What the first of the two leaves says where the other side has the
+   folder, so that a rename which the decision knew does not bring it back
+   (`TestModel_Seed41130368_ARenamedFolderThatGaveWayStaysDeleted`).
+
+A name on this computer is used by one running step at a time (`Step.nameHere`):
+a delete on OneDrive looks whether its item is back here, so nothing else may
+come to that name beside it.
+
+`Ready` hands out a bounded number of steps at a time, folders before what goes
+into them, so that a first sync does not hold an action for every file.
+
+When nothing runs and a ring of items wait for each other, one that has a name
+another wants is set aside under a temporary name. Whatever cannot run says why
+(`Work.Left`); an empty `Left` is a finished sync. A finished step makes the
+work look again only at what waited for it.
+
+Every step is written down before it changes its side (`Held.Begun`), because
+the next look could not tell its result from the user's work. A rename whose
+answer was lost is sync's own that way, and the name the user gives the item next
+wins over it (`TestRunOnce_ARenameAfterALostMoveAnswerWins`). A local move done as
+a link and an unlink has two names for a time, which the note tells; when the old name
+stays, the result says so (`Result.NameLeft`), and that item waits for the next
+look. Until the second name is gone, that note alone tells it from a file of the
+user's, so a later step takes the name away before it writes its own note
+(`TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote`). When the two are no
+longer names of one file, the step ends without a note, and the next look finds
+what is left
+(`TestWorkerPool_AStepKeepsTheNoteOfASecondNameItCannotTakeAway`).
+
+A one-way run runs no step on the side it does not change. An upload-only run
+therefore leaves a conflict as it found it: the copy cannot be renamed here, and
+a make waits for that. When OneDrive has the name in another spelling, which no
+later run in that direction changes, `Work.Left` says `NameTaken` and which item
+has it (`TestWork_LeftSaysWhoHasTheName`), and the engine reports the create as
+failed with both names (`stepWork.takenNames`, R-5.6.14). A synced item renamed here
+onto such a name gets the conflict name on OneDrive, because two items there
+cannot have the one name and the other has it. The rename to the conflict name
+here waits for a run that may change this side.
+
+What is done leaves memory. A first sync has an item for every file of the
+drive, so `OpenWork` lets go of the look, and when no item goes away the work
+forgets each file once both sides are as decided. Folders stay, because paths go
+through them. Where an item does go away the files stay as well: a delete looks
+at who has its name and its content.
+
+The engine carries a decision out twice: first as a forecast in which every step
+goes well, for the report and the dry run, and only then for real. The forecast
+refuses a step no operation stands for, such as one of an unknown kind or a
+folder with content to write, and stops the pass before anything runs
+(`checkStep`, R-6.2.16). What the forecast leaves (`Work.Left`) is what stays as
+it is however well the run goes: each is logged at Debug with its path, the side,
+the reason and what it waits for, up to 100 a run and then their number
+(R-6.6.42). A move made here that does not stand as the user made it is said at
+Info with the three paths (`stepWork.logMoveNotice`): OneDrive moved the item
+elsewhere, the folders would be in each other, or something else has the name
+and the moved item gets a conflict name.
+
+## Deletes That Wait for the User
+
+The checks of a single delete cannot tell a mass delete the user meant from a
+tree that is not there: an encrypted folder that is locked, a sync folder
+restored without its contents, a wrong but complete answer of OneDrive
+(R-6.2.5). `holdDeletes` judges each side's deletes together:
+
+- **A side shows nothing.** Every delete on the other side waits, however few.
+  `lost+found`, which stays at the root of a disk, does not count as something,
+  nor does what is in it, nor what stands under a temporary name of sync's.
+  OneDrive empty of files that were all changed here has nothing to delete, so
+  nothing waits.
+  The side may only be away, so what is known of an item gone from it stays
+  known until something is there again, also of an item no other side has
+  (`isAway`, `TestModel_Seed730016364_ATemporaryNameOnADiskThatWasAwayIsStillKnown`).
+- **Too many.** More than `max(50, 30%)` of the synced items, folders counted
+  like files (`DeleteLimit`), would go on one side: all of them wait. The
+  deletes sync ran on that side in the last 24 hours without a confirmation
+  (`Policy.RecentDeletes`, from the delete ledger) count too. A process that
+  removes a few files at a time, such as a failing disk, would otherwise empty
+  the drive and never be held.
+- **A mount point is missing.** The delete on OneDrive of a recorded mount
+  point (`Policy.MountPoints`, R-6.2.15) whose folder is gone here, and of
+  everything in it, waits. A disk that is not mounted leaves an empty folder,
+  which is a read boundary and deletes nothing. A missing folder is either a
+  disk the user let go of or a sync folder restored without it, and only the
+  user can say which
+  (`TestRunOnce_ARebindOntoAFolderWithoutAMountPointHoldsItsDeletes`).
+
+The shortcuts whose shared folder's folder the user deleted are deletes on
+OneDrive too, one item each (`Policy.Shortcuts`), and the shared folders with a
+folder here count as items. One that is held takes the folder it is in with it
+(`TestDecide_ShortcutsAreHeldWithTheOtherDeletes`,
+`TestDecide_TheFolderOfAHeldShortcutWaits`), and a folder that is made again for
+a shared folder in it is no delete
+(`TestDecide_FoldersKeptForSharedFoldersAreNotCountedAsDeletes`). The decision only judges them: the
+engine's placement of shared folders removes the shortcuts
+([sync-shortcut.md](sync-shortcut.md)).
+
+Moves never count, nor does a folder here that gave way to another without
+ever having been on OneDrive: nobody deleted it
+(`TestDecide_AFolderThatGaveWayHereIsNoDeleteToHold`). So each delete that waits
+is of an item with an ID on OneDrive. The rest of the sync runs. The hold is worked out on every
+look, so it ends by itself when the files are back.
+
+The engine writes what waits to `held_deletes`, for `status` (condition
+`deletes_held`) and the report of the pass. `sync --confirm-deletes` approves
+exactly those rows, as does a running watch's user by count and token
+(R-6.2.17, [sync-engine.md](sync-engine.md), Confirming Held Deletes in a
+Running Watch). They are matched by OneDrive's ID of the item and side (`Policy.Approved`), and what
+was not among them is judged again. A confirmed delete never enters the ledger,
+and the confirmation clears the ledger of the sides it approved. The limits are
+policy, not configuration (R-6.4.3).
+
+## What Sync Cannot Read
+
+What a side has at a path with an observation issue that blocks its truth there
+([sync-store.md](sync-store.md)), or below a read boundary, is left alone: it is
+neither gone nor changed, and no step touches it. So are paths the filter hides
+and the folders other engines sync. The store marks them in the look, and
+Recognize 3 does the rest.
+
+The only owner of the question whether a path can be judged is the index
+`syncdomain.NewTruthAvailabilityIndex` makes. `status` asks it too.
+
+Of the shared folders in a drive the look has only which folder each is in
+(`Entry.Shared`): its folder here, its shortcut on OneDrive. It is left alone as
+well, and the folder it is in stays, or is made again where it was deleted
+(`Entry.Stays`, R-2.4.26,
+`TestDecide_AFolderWithASharedFolderInItComesBack`), so it is neither empty nor
+renamed aside
+(`TestRunOnce_AFolderHoldingOnlyASharedFolderIsNotDeletedForAFolderMovedThere`,
+`TestDecide_AFolderWithASharedFolderInItIsNotRenamed`,
+`TestDecide_WhatIsLeftAloneIsNotMovedToAFolderWithASharedFolder`). A name that is
+only kept free for one (`Entry.Reserved`) shows nothing of its side. A shortcut in
+a folder that the look lacks shows that OneDrive is there, and stands at the top
+(`TestStoreItems_ALookHasTheSharedFolders`). Where each shared folder goes is
+decided in `syncshortcut` ([sync-shortcut.md](sync-shortcut.md)).
+
+A shared folder that is read-only at OneDrive is not the decision's business:
+its writes are decided, and the engine keeps them back
+([sync-engine.md](sync-engine.md), Permission recovery, R-2.14.2).
+
+## A Tree Being Released Gets Nothing New
+
+The last sync of a removed shared folder (`RunOptions.ReleaseLocalTree`) leaves
+out every item that is on OneDrive alone, except the folders that one from here
+belongs in (`newToTree`,
+`TestRunOnce_FinalDrainMovesASyncedFileIntoANewFolderAndReleasesBoth`). What an
+earlier release took would otherwise be downloaded again
+(`TestRunOnce_ARefusalThatPersistsNeverDownloadsWhatTheReleaseTook`). What is
+left out is no work left and keeps no folder here
+(`TestRunOnce_FinalDrainCreatesNothingNewLocally`). It is counted once at Debug.
+
+## A Part of the Drive
+
+`Known` and `Look` may be a part of the drive, so that a quiet drive need not be
+in memory (R-6.1.1). An item is *settled* when both sides hold it as agreed, no
+look has missed it since, and nothing about it is begun or still to be read.
+Settled items may be left out if they are counted (`Settled`, `SettledIn`),
+except:
+
+- the folders above anything that is passed;
+- everything in a folder that an unsettled item is in, leaves or enters;
+- everything below a folder that is not settled.
+
+`Recognize` and `Decide` refuse a part that is too small with `ErrPart`, before
+anything is saved. A folder that something was left out of is not empty and
+does not give way (`TestDecide_AFolderIsInUseWhenItsInsideWasLeftOut`). What is
+left out without being counted cannot be noticed and reads as gone, so the
+counts are part of the contract. Every decision in the model is also made from
+such a part and must be the same
+(`TestDecide_APartOfTheDriveNeedsItsSurroundings`).
+
+This does not meet R-6.1.1 (100 MB). Peak resident memory at 100,000 files, in
+MB of 10^6 bytes, each phase of `TestScale_EnginePhase` in a process of its own
+on Linux, 2026-12-24: a quiet sync 169, 174 and 178, a first sync 235, an idle
+watch of 30 seconds 169, a sync after one local delete 171. `devtool bench`
+measures the first three; no test fails when they grow.
+
+## Deleted Content That Comes Back
+
+Sync brings back, or keeps twice, something the user removed on one side only
+when:
+
+- the other side had moved it, unseen by the delete (ADR 0002);
+- sync had moved it on one side and had not got to the other;
+- sync died before it recorded what it had done;
+- the store was lost before the change was carried over;
+- the store was new and the user deleted on OneDrive what both sides had before
+  it (Recognize 4);
+- it was moved on a disk that tells no file identities.
+
+Equal content put back is the same content (ADR 0004): a file deleted and made
+again here with what both sides last had is unchanged, and an edit on OneDrive is
+written over it.
+
+The random model fails on any that has none of these causes. After a lost store,
+or a create on OneDrive whose answer never arrived, an empty file can stay
+behind.
+
+## Tests
+
+- `TestDecide_WrittenCases` and `TestDecide_Rules`: exact trees and OneDrive
+  items, a case or more per rule. `TestRecognize_BegunSteps`,
+  `TestRecognize_LeftAlone`, `TestRecognize_DirectReads` and
+  `TestCheck_RefusesABrokenDecision` cover what a tree alone does not show.
+- `TestHistories_EndAsTheyState`: histories that once went wrong
+  (`syncfixture.SyncHistories`), in several step orders, each with its exact
+  end. The engine runs the same ones against a disk and a fake OneDrive
+  (`TestSyncHistories_EndAsTheyState`).
+- `TestModel_RandomHistories`: a fake disk and a fake OneDrive that know items
+  by ID, with crashes, changes in mid-sync, unreadable folders, old listings,
+  refusals, hard links, reused file numbers, missing birth times and identities,
+  Unicode names, steps in parallel and creates in two parts.
+  `ONEDRIVE_GO_DECIDE_SEED` plays one seed, `ONEDRIVE_GO_DECIDE_SEEDS` and
+  `ONEDRIVE_GO_DECIDE_SEED_START` a range of them, and `ONEDRIVE_GO_DECIDE_MIX`
+  one mix. A failing seed logs the command that replays it.
+- `TestDecide_EveryStateOfOnePath`, `TestDecide_EveryMoveAndEditOfOneFile` and
+  `TestDecide_StepsThatDependOnEachOther`: every state of one path and every
+  change of one file against every other, and the trees whose steps need an
+  order of their own.
+- `TestDecide_EveryPairOfChanges` (exhaustive): on a drive whose items share
+  names and folders, every change of one side with every change of the other: a
+  delete, a replacement, an edit, a move to every name in every folder, a swap,
+  a new item. It holds the end to the product's promises and not to the rules
+  above: the sides end alike, nothing the user wants is lost or doubled, nothing
+  they removed comes back without a cause, and what one side alone did the other
+  has exactly.
+- `BenchmarkRecognizeAndDecide`: a whole drive of 100,000 items
+  ([figures](performance-benchmarking.md#the-decision)).

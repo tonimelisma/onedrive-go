@@ -32,7 +32,7 @@ func TestE2E_Status_JSONShape(t *testing.T) {
 
 	testFolder := fmt.Sprintf("e2e-out-statusjson-%d", time.Now().UnixNano())
 
-	// Create a file and sync so the per-drive status read model has baseline data.
+	// Create a file and sync so the per-drive status read model has synced data.
 	localDir := filepath.Join(syncDir, testFolder)
 	require.NoError(t, os.MkdirAll(localDir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(localDir, "good.txt"), []byte("good"), 0o600))

@@ -152,7 +152,7 @@ func DescribeScopeKey(key ScopeKey) scopeDescriptor {
 	}
 }
 
-// deleteSafetyScopeDescriptor describes the planner-owned delete-safety
+// deleteSafetyScopeDescriptor describes the delete-safety
 // scope: the hold keeps deletes out of the plan, so nothing is ever admitted
 // for this scope to block, and it has no trials; only `sync --confirm-deletes`
 // releases it.
@@ -264,8 +264,6 @@ func localWriteScopeBlocksAction(actionType ActionType) bool {
 		ActionLocalDelete,
 		ActionLocalMove,
 		ActionConflictCopy,
-		ActionBaselineUpdate,
-		ActionCleanup,
 		ActionFolderCreate:
 		return true
 	case ActionUpload,
@@ -287,9 +285,7 @@ func RemoteWriteScopeBlocksAction(actionType ActionType) bool {
 	case ActionDownload,
 		ActionLocalDelete,
 		ActionLocalMove,
-		ActionConflictCopy,
-		ActionBaselineUpdate,
-		ActionCleanup:
+		ActionConflictCopy:
 		return false
 	default:
 		panic(OutsideTheEnum(actionType))

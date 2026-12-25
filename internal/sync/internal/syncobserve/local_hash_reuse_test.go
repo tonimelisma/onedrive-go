@@ -14,9 +14,9 @@ import (
 )
 
 // hashReuseFixture writes a file whose mtime is in the past and returns its
-// info, a baseline entry recording exactly that file, and the latest of its
+// info, a synced entry recording exactly that file, and the latest of its
 // mtime and ctime (ctime is always "now" and cannot be set back).
-func hashReuseFixture(t *testing.T, name string) (os.FileInfo, *syncdomain.BaselineEntry, int64) {
+func hashReuseFixture(t *testing.T, name string) (os.FileInfo, *syncdomain.SyncedEntry, int64) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -27,7 +27,7 @@ func hashReuseFixture(t *testing.T, name string) (os.FileInfo, *syncdomain.Basel
 
 	info, err := os.Lstat(path)
 	require.NoError(t, err)
-	entry := baselineEntryFromFile(t, dir, name, "cached-hash")
+	entry := syncedEntryFromFile(t, dir, name, "cached-hash")
 	ctime, ok := synctree.ChangeTimeFromFileInfo(info)
 	require.True(t, ok)
 
@@ -35,7 +35,7 @@ func hashReuseFixture(t *testing.T, name string) (os.FileInfo, *syncdomain.Basel
 }
 
 // Validates: R-2.2.2, R-2.2.4
-func TestCanReuseBaselineHash_MetadataMatchOutsideRacilyCleanWindow(t *testing.T) {
+func TestCanReuseSyncedHash_MetadataMatchOutsideRacilyCleanWindow(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -52,13 +52,13 @@ func TestCanReuseBaselineHash_MetadataMatchOutsideRacilyCleanWindow(t *testing.T
 			t.Parallel()
 
 			info, entry, latest := hashReuseFixture(t, "stable.txt")
-			assert.Equal(t, tt.wantReuse, CanReuseBaselineHash(info, entry, latest+tt.nowOffset))
+			assert.Equal(t, tt.wantReuse, CanReuseSyncedHash(info, entry, latest+tt.nowOffset))
 		})
 	}
 }
 
 // Validates: R-2.2.4, R-6.7.15
-func TestCanReuseBaselineHash_SubsecondMtimeDifferenceRequiresHash(t *testing.T) {
+func TestCanReuseSyncedHash_SubsecondMtimeDifferenceRequiresHash(t *testing.T) {
 	t.Parallel()
 
 	info, entry, latest := hashReuseFixture(t, "same-second.txt")
@@ -66,27 +66,27 @@ func TestCanReuseBaselineHash_SubsecondMtimeDifferenceRequiresHash(t *testing.T)
 	// full precision; only comparisons with OneDrive values truncate.
 	entry.LocalMtime = info.ModTime().Add(700 * time.Millisecond).UnixNano()
 
-	assert.False(t, CanReuseBaselineHash(info, entry, latest+int64(RacilyCleanWindow)+1))
+	assert.False(t, CanReuseSyncedHash(info, entry, latest+int64(RacilyCleanWindow)+1))
 }
 
 // Validates: R-2.2.4
-func TestCanReuseBaselineHash_CtimeOrIdentityMismatchRequiresHash(t *testing.T) {
+func TestCanReuseSyncedHash_CtimeOrIdentityMismatchRequiresHash(t *testing.T) {
 	t.Parallel()
 
 	const born = int64(1_700_000_000_000_000_001)
 	tests := []struct {
 		name   string
-		mutate func(*syncdomain.BaselineEntry)
+		mutate func(*syncdomain.SyncedEntry)
 		// observedBirthTime, when set, is the birth time the file reports.
 		observedBirthTime int64
 	}{
-		{name: "ctime_changed", mutate: func(e *syncdomain.BaselineEntry) { e.LocalCtime-- }},
-		{name: "ctime_unknown", mutate: func(e *syncdomain.BaselineEntry) { e.LocalCtime = 0 }},
-		{name: "inode_changed", mutate: func(e *syncdomain.BaselineEntry) { e.LocalInode++ }},
-		{name: "device_changed", mutate: func(e *syncdomain.BaselineEntry) { e.LocalDevice++ }},
-		{name: "identity_unknown", mutate: func(e *syncdomain.BaselineEntry) { e.LocalHasIdentity = false }},
+		{name: "ctime_changed", mutate: func(e *syncdomain.SyncedEntry) { e.LocalCtime-- }},
+		{name: "ctime_unknown", mutate: func(e *syncdomain.SyncedEntry) { e.LocalCtime = 0 }},
+		{name: "inode_changed", mutate: func(e *syncdomain.SyncedEntry) { e.LocalInode++ }},
+		{name: "device_changed", mutate: func(e *syncdomain.SyncedEntry) { e.LocalDevice++ }},
+		{name: "identity_unknown", mutate: func(e *syncdomain.SyncedEntry) { e.LocalHasIdentity = false }},
 		// A reused inode number: another file holds it now (R-2.17.1).
-		{name: "birth_time_changed", mutate: func(e *syncdomain.BaselineEntry) { e.LocalBirthTime = born }, observedBirthTime: born + 1},
+		{name: "birth_time_changed", mutate: func(e *syncdomain.SyncedEntry) { e.LocalBirthTime = born }, observedBirthTime: born + 1},
 	}
 
 	for _, tt := range tests {
@@ -98,7 +98,7 @@ func TestCanReuseBaselineHash_CtimeOrIdentityMismatchRequiresHash(t *testing.T) 
 			if tt.observedBirthTime != 0 {
 				info = reportedBirthTimeInfo{FileInfo: info, birthTime: tt.observedBirthTime}
 			}
-			assert.False(t, CanReuseBaselineHash(info, entry, latest+int64(RacilyCleanWindow)+1))
+			assert.False(t, CanReuseSyncedHash(info, entry, latest+int64(RacilyCleanWindow)+1))
 		})
 	}
 }
@@ -115,13 +115,13 @@ func (i reportedBirthTimeInfo) BirthTime() (int64, bool) {
 }
 
 // Validates: R-2.2.4
-func TestCanReuseBaselineHash_MetadataMismatchRequiresHash(t *testing.T) {
+func TestCanReuseSyncedHash_MetadataMismatchRequiresHash(t *testing.T) {
 	t.Parallel()
 
 	info, entry, latest := hashReuseFixture(t, "changed.txt")
 	entry.LocalSize = info.Size() + 1
 
-	assert.False(t, CanReuseBaselineHash(info, entry, latest+int64(RacilyCleanWindow)+1))
+	assert.False(t, CanReuseSyncedHash(info, entry, latest+int64(RacilyCleanWindow)+1))
 }
 
 // statedModTimeInfo is a FileInfo stating a modification time the test
@@ -136,8 +136,8 @@ func (i statedModTimeInfo) ModTime() time.Time {
 }
 
 // hashReuseFixtureDated is hashReuseFixture for a file whose modification
-// time is modTime, recorded in the baseline the way the scanner records it.
-func hashReuseFixtureDated(t *testing.T, name string, modTime time.Time) (os.FileInfo, *syncdomain.BaselineEntry, int64) {
+// time is modTime, recorded in the synced state the way the scanner records it.
+func hashReuseFixtureDated(t *testing.T, name string, modTime time.Time) (os.FileInfo, *syncdomain.SyncedEntry, int64) {
 	t.Helper()
 
 	info, entry, _ := hashReuseFixture(t, name)
@@ -149,22 +149,22 @@ func hashReuseFixtureDated(t *testing.T, name string, modTime time.Time) (os.Fil
 }
 
 // Validates: R-2.2.2, R-2.2.4
-func TestCanReuseBaselineHash_AFileDated1601IsNotRacyAndItsHashIsReused(t *testing.T) {
+func TestCanReuseSyncedHash_AFileDated1601IsNotRacyAndItsHashIsReused(t *testing.T) {
 	t.Parallel()
 
 	info, entry, ctime := hashReuseFixtureDated(t, "old.txt", time.Date(1601, 1, 1, 0, 0, 0, 0, time.UTC))
 
-	assert.True(t, CanReuseBaselineHash(info, entry, ctime+int64(RacilyCleanWindow)+1),
+	assert.True(t, CanReuseSyncedHash(info, entry, ctime+int64(RacilyCleanWindow)+1),
 		"centuries before the scan is outside the racily-clean window")
 }
 
 // Validates: R-2.2.4
-func TestCanReuseBaselineHash_AFileDated2300IsRehashedLikeAnyFutureDatedFile(t *testing.T) {
+func TestCanReuseSyncedHash_AFileDated2300IsRehashedLikeAnyFutureDatedFile(t *testing.T) {
 	t.Parallel()
 
 	info, entry, ctime := hashReuseFixtureDated(t, "far.txt", time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC))
 
-	assert.False(t, CanReuseBaselineHash(info, entry, ctime+int64(RacilyCleanWindow)+1),
+	assert.False(t, CanReuseSyncedHash(info, entry, ctime+int64(RacilyCleanWindow)+1),
 		"a file modified after the scan began is never trusted")
 }
 

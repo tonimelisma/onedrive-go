@@ -53,7 +53,7 @@ func TestEngine_AShortcutMovedToAnotherFolderOnlineTakesItsLocalFolderAlong(t *t
 
 	moved := sharedFolderNamed("a", "Alpha")
 	moved.Online.ParentItemID = "item-team"
-	_, err := eng.baseline.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
+	_, err := eng.store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
 		Upserts:     []syncshortcut.ShortcutBindingUpsert{moved},

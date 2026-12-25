@@ -26,14 +26,14 @@ func TestRemoteObservation_RowsAndChangesForEveryItemKind(t *testing.T) {
 	driveID := driveid.New(synctest.TestDriveID)
 	modified := time.Date(2026, time.November, 19, 12, 0, 0, 0, time.UTC)
 	mtime := syncdomain.StoredTimeNano(modified)
-	baseline := syncfixture.BaselineWith(
-		&syncdomain.BaselineEntry{Path: "old", DriveID: driveID, ItemID: "old", ParentID: "root", ItemType: syncdomain.ItemTypeFolder},
-		&syncdomain.BaselineEntry{Path: "new", DriveID: driveID, ItemID: "new", ParentID: "root", ItemType: syncdomain.ItemTypeFolder},
-		&syncdomain.BaselineEntry{Path: "doc.txt", DriveID: driveID, ItemID: "doc", ParentID: "root", ItemType: syncdomain.ItemTypeFile, RemoteHash: "h0"},
-		&syncdomain.BaselineEntry{Path: "gone.txt", DriveID: driveID, ItemID: "gone", ParentID: "root", ItemType: syncdomain.ItemTypeFile},
-		&syncdomain.BaselineEntry{Path: "old/m.txt", DriveID: driveID, ItemID: "m", ParentID: "old", ItemType: syncdomain.ItemTypeFile, RemoteHash: "hm"},
-		&syncdomain.BaselineEntry{Path: "old/mc.txt", DriveID: driveID, ItemID: "mc", ParentID: "old", ItemType: syncdomain.ItemTypeFile, RemoteHash: "h0"},
-		&syncdomain.BaselineEntry{Path: "orphan.txt", DriveID: driveID, ItemID: "orphan", ParentID: "root", ItemType: syncdomain.ItemTypeFile},
+	synced := syncfixture.SyncedStateWith(
+		&syncdomain.SyncedEntry{Path: "old", DriveID: driveID, ItemID: "old", ParentID: "root", ItemType: syncdomain.ItemTypeFolder},
+		&syncdomain.SyncedEntry{Path: "new", DriveID: driveID, ItemID: "new", ParentID: "root", ItemType: syncdomain.ItemTypeFolder},
+		&syncdomain.SyncedEntry{Path: "doc.txt", DriveID: driveID, ItemID: "doc", ParentID: "root", ItemType: syncdomain.ItemTypeFile, RemoteHash: "h0"},
+		&syncdomain.SyncedEntry{Path: "gone.txt", DriveID: driveID, ItemID: "gone", ParentID: "root", ItemType: syncdomain.ItemTypeFile},
+		&syncdomain.SyncedEntry{Path: "old/m.txt", DriveID: driveID, ItemID: "m", ParentID: "old", ItemType: syncdomain.ItemTypeFile, RemoteHash: "hm"},
+		&syncdomain.SyncedEntry{Path: "old/mc.txt", DriveID: driveID, ItemID: "mc", ParentID: "old", ItemType: syncdomain.ItemTypeFile, RemoteHash: "h0"},
+		&syncdomain.SyncedEntry{Path: "orphan.txt", DriveID: driveID, ItemID: "orphan", ParentID: "root", ItemType: syncdomain.ItemTypeFile},
 	)
 	file := func(id, name, parent, hash string) graph.Item {
 		return graph.Item{
@@ -58,9 +58,9 @@ func TestRemoteObservation_RowsAndChangesForEveryItemKind(t *testing.T) {
 		}
 	}
 
-	converter := syncobserve.NewPrimaryConverter(baseline, driveID, synctest.TestLogger(t), nil)
+	converter := syncobserve.NewPrimaryConverter(synced, driveID, synctest.TestLogger(t), nil)
 	events := converter.ConvertItems(t.Context(), items)
-	events = append(events, syncstore.FindBaselineOrphans(baseline, map[string]struct{}{
+	events = append(events, syncstore.FindSyncedOrphans(synced, map[string]struct{}{
 		"old": {}, "new": {}, "doc": {}, "gone": {}, "m": {}, "mc": {},
 	}, driveID)...)
 	result := syncobserve.ProjectRemoteObservations(synctest.TestLogger(t), events)
@@ -71,7 +71,7 @@ func TestRemoteObservation_RowsAndChangesForEveryItemKind(t *testing.T) {
 		{DriveID: driveID, ItemID: "gone", Path: "gone.txt", ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
 		row("m", "new/m.txt", "new", "hm"),
 		row("mc", "new/mc.txt", "new", "h2"),
-		{DriveID: driveID, ItemID: "orphan", Path: "orphan.txt", ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
+		{DriveID: driveID, ItemID: "orphan", Path: "orphan.txt", ItemType: syncdomain.ItemTypeFile, IsDeleted: true, Missing: true},
 	}, result.Observed)
 	assert.Equal(t, []syncobserve.RemoteChange{
 		{Path: "created.txt", ItemType: syncdomain.ItemTypeFile},

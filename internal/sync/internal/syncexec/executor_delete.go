@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"os"
 	slashpath "path"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -59,80 +57,76 @@ func findNonDisposable(tree *synctree.Root, dirPath string, isDisposable func(st
 }
 
 // ExecuteLocalDelete removes a local file or folder with S4 safety: a file
-// leaves only when its content still matches the baseline; a mismatch keeps
+// leaves only when its content still matches the synced state; a mismatch keeps
 // it and supersedes the delete, so the next plan uploads the newer content
 // instead of deleting it. A removed shared folder's release drives the same
 // delete (engine_shortcut_release.go).
-func (e *Executor) ExecuteLocalDelete(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
+func (e *Executor) ExecuteLocalDelete(ctx context.Context, work *StepWork) Outcome {
 	// The entry is removed by its spelling on disk (R-2.13.2).
-	local := e.syncTree.Spelling(action.Path)
+	local := e.syncTree.Spelling(work.Path)
 	if boundary, ok, err := e.SymlinkBoundaryForPath(local); err != nil {
-		return e.failedOutcome(action, syncdomain.ActionLocalDelete, normalizeSyncTreePathError(err))
+		return e.failed(work, normalizeSyncTreePathError(err), syncdomain.PermissionCapabilityUnknown)
 	} else if ok {
 		cleanLocalPath := slashpath.Clean(filepath.ToSlash(local))
 		if boundary != cleanLocalPath {
-			return e.failedOutcome(action, syncdomain.ActionLocalDelete,
-				fmt.Errorf("won't delete %s: %s is a symbolic link, and sync never deletes through one", action.Path, boundary))
+			return e.failed(
+				work, fmt.Errorf("won't delete %s: %s is a symbolic link, and sync never deletes through one", work.Path, boundary),
+				syncdomain.PermissionCapabilityUnknown,
+			)
 		}
 
-		return e.DeleteLocalSymlink(action, boundary)
+		return e.DeleteLocalSymlink(work, boundary)
 	}
 
 	if err := e.validateOutsideSharedFolders(local, "delete"); err != nil {
-		return e.failedOutcome(action, syncdomain.ActionLocalDelete, err)
+		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
 	}
 
 	info, err := e.syncTree.Stat(local)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return e.failedOutcomeWithFailure(
-				action,
-				syncdomain.ActionLocalDelete,
-				stalePreconditionError("local delete source %s is already absent", action.Path),
-				action.Path,
+			return e.failed(
+				work, stalePreconditionError("local delete source %s is already absent", work.Path),
 				syncdomain.PermissionCapabilityLocalWrite,
 			)
 		}
 
-		return e.failedOutcome(action, syncdomain.ActionLocalDelete, normalizeSyncTreePathError(err))
+		return e.failed(work, normalizeSyncTreePathError(err), syncdomain.PermissionCapabilityUnknown)
 	}
 
 	if info.IsDir() {
-		return e.DeleteLocalFolder(ctx, action, local)
+		return e.DeleteLocalFolder(ctx, work, local)
 	}
 
-	return e.DeleteLocalFile(ctx, action, local)
+	return e.DeleteLocalFile(ctx, work, local)
 }
 
-func (e *Executor) DeleteLocalSymlink(action *syncdomain.Action, relPath string) syncdomain.ActionOutcome {
+func (e *Executor) DeleteLocalSymlink(work *StepWork, relPath string) Outcome {
 	if err := e.syncTree.Remove(relPath); err != nil {
-		return e.failedOutcome(
-			action,
-			syncdomain.ActionLocalDelete,
-			fmt.Errorf("removing symlink %s: %w", action.Path, normalizeSyncTreePathError(err)),
+		return e.failed(
+			work, fmt.Errorf("removing symlink %s: %w", work.Path, normalizeSyncTreePathError(err)),
+			syncdomain.PermissionCapabilityUnknown,
 		)
 	}
 
-	e.logger.Debug("deleted local symlink", slog.String("path", action.Path))
+	e.logger.Debug("deleted local symlink", slog.String("path", work.Path))
 
-	return e.DeleteOutcome(action, syncdomain.ActionLocalDelete)
+	return Outcome{}
 }
 
 // DeleteLocalFolder removes an empty local directory. ReadDir is only the
-// planner-facing blocker check: the final rooted RemoveEmptyDirNoFollow call
+// blocker check: the final rooted RemoveEmptyDirNoFollow call
 // rechecks emptiness, and the underlying rmdir fails closed if a child appears
 // after that recheck.
-func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Action, relPath string) syncdomain.ActionOutcome {
-	preconditionErr := e.validateLocalDeleteFolderPrecondition(ctx, action, relPath)
+func (e *Executor) DeleteLocalFolder(ctx context.Context, work *StepWork, relPath string) Outcome {
+	preconditionErr := e.validateLocalDeleteFolderPrecondition(work, relPath)
 	if preconditionErr != nil {
-		return e.failedOutcomeWithFailure(
-			action, syncdomain.ActionLocalDelete, preconditionErr, action.Path, syncdomain.PermissionCapabilityLocalWrite,
-		)
+		return e.failed(work, preconditionErr, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
 	entries, err := e.syncTree.ReadDir(relPath)
 	if err != nil {
-		return e.failedOutcome(action, syncdomain.ActionLocalDelete, fmt.Errorf("reading dir %s: %w", action.Path, err))
+		return e.failed(work, fmt.Errorf("reading dir %s: %w", work.Path, err), syncdomain.PermissionCapabilityUnknown)
 	}
 
 	if len(entries) > 0 {
@@ -156,42 +150,40 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Act
 				// Everything left is content sync deliberately does not own
 				// (an ignored dir, a dotfile under ignore_dotfiles). Failing
 				// here retried forever. The folder's synced identity
-				// is gone on OneDrive, so drop it from the baseline and keep
+				// is gone on OneDrive, so drop it from the synced state and keep
 				// the folder with what it still holds. The outcome names the
-				// kept folder, so the planner does not read it as new local
+				// kept folder, so the decision does not read it as new local
 				// content and re-create it online (R-2.17.2) while it stays
 				// the same folder and holds nothing sync sees.
 				e.logger.Debug("local delete: folder holds only ignored content, keeping it and forgetting the synced folder",
-					slog.String("path", action.Path),
+					slog.String("path", work.Path),
 					slog.Int("ignored_entries", len(blockers)),
 				)
-				outcome := e.DeleteOutcome(action, syncdomain.ActionLocalDelete)
-				outcome.KeptLocally = true
-				e.observeLocalIdentity(&outcome, relPath)
-				return outcome
+				work.Kept = true
+				return Outcome{}
 			}
 			e.logger.Debug("local delete: folder holds content that is not on OneDrive, keeping it",
-				slog.String("path", action.Path),
+				slog.String("path", work.Path),
 				slog.Int("blockers", len(blockers)),
 				slog.String("named", NamedWithMore(len(blockers), blockers[:min(len(blockers), loggedBlockersLimit)])),
 			)
-			return e.failedOutcome(action, syncdomain.ActionLocalDelete, folderNotEmptyError(blockers))
+			return e.failed(work, folderNotEmptyError(blockers), syncdomain.PermissionCapabilityUnknown)
 		}
 	}
 
 	disposableErr := e.RemoveDisposableChildren(relPath, entries)
 	if err := e.syncTree.RemoveEmptyDirNoFollow(relPath); err != nil {
-		removeErr := fmt.Errorf("removing dir %s: %w", action.Path, normalizeSyncTreePathError(err))
+		removeErr := fmt.Errorf("removing dir %s: %w", work.Path, normalizeSyncTreePathError(err))
 		if disposableErr != nil {
 			// The leftover junk is why the folder is not empty; say so.
 			removeErr = fmt.Errorf("%w (after failing to remove junk inside it: %w)", removeErr, disposableErr)
 		}
-		return e.failedOutcome(action, syncdomain.ActionLocalDelete, removeErr)
+		return e.failed(work, removeErr, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	e.logger.Debug("deleted local folder", slog.String("path", action.Path))
+	e.logger.Debug("deleted local folder", slog.String("path", work.Path))
 
-	return e.DeleteOutcome(action, syncdomain.ActionLocalDelete)
+	return Outcome{}
 }
 
 // DeleteLocalFile takes a file out of the sync folder after verifying that it
@@ -205,9 +197,9 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Act
 // mismatch means the file changed after planning; the executor keeps it and
 // returns a stale-precondition failure so the engine replans from current
 // truth. local is the file's rooted spelling on disk.
-func (e *Executor) DeleteLocalFile(ctx context.Context, action *syncdomain.Action, local string) syncdomain.ActionOutcome {
+func (e *Executor) DeleteLocalFile(ctx context.Context, work *StepWork, local string) Outcome {
 	verify := func(f *os.File, info os.FileInfo) error {
-		return e.verifyLocalDeleteContent(ctx, action, f, info)
+		return e.verifyLocalDeleteContent(ctx, work, f, info)
 	}
 
 	if err := e.removeVerifiedLocalFile(local, verify, syncdomain.CrashPointLocalDeleteDone); err != nil {
@@ -215,53 +207,55 @@ func (e *Executor) DeleteLocalFile(ctx context.Context, action *syncdomain.Actio
 			// Debug: the returned precondition error supersedes the action
 			// and the engine replans; nothing is asked of the user.
 			e.logger.Debug("local delete: file changed, keeping it and requiring replan",
-				slog.String("path", action.Path),
+				slog.String("path", work.Path),
 				slog.Any("error", err),
 			)
 			if !errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
 				err = fmt.Errorf("%w: %w", syncdomain.ErrActionPreconditionChanged, err)
 			}
-			return e.failedOutcomeWithFailure(action, syncdomain.ActionLocalDelete, err, action.Path, syncdomain.PermissionCapabilityLocalWrite)
+			return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 		}
 		if errors.Is(err, os.ErrNotExist) {
-			return e.failedOutcomeWithFailure(
-				action,
-				syncdomain.ActionLocalDelete,
-				stalePreconditionError("local delete source %s is already absent", action.Path),
-				action.Path,
+			return e.failed(
+				work, stalePreconditionError("local delete source %s is already absent", work.Path),
 				syncdomain.PermissionCapabilityLocalWrite,
 			)
 		}
-		return e.failedOutcome(action, syncdomain.ActionLocalDelete, fmt.Errorf("removing %s: %w", action.Path, normalizeSyncTreePathError(err)))
+		return e.failed(
+			work, fmt.Errorf("removing %s: %w", work.Path, normalizeSyncTreePathError(err)),
+			syncdomain.PermissionCapabilityUnknown,
+		)
 	}
 
-	e.logger.Debug("deleted local file", slog.String("path", action.Path))
+	e.logger.Debug("deleted local file", slog.String("path", work.Path))
 
-	return e.DeleteOutcome(action, syncdomain.ActionLocalDelete)
+	return Outcome{}
 }
 
 // verifyLocalDeleteContent is S4, read through the descriptor that will be
-// removed: the file must hash to the content its baseline row records
-// (syncedContentHash). A row that records no hash proves nothing, however well
-// size and mtime agree, since an in-place edit can keep both: the file is kept.
-func (e *Executor) verifyLocalDeleteContent(ctx context.Context, action *syncdomain.Action, f *os.File, info os.FileInfo) error {
-	var baseline *syncdomain.BaselineEntry
-	if action.View != nil {
-		baseline = action.View.Baseline
-	}
-	expected := syncedContentHash(baseline)
+// removed: the file must be the one the look saw and hash to the content the
+// action names. Another file put there since is newer than the delete, also with
+// the same content: it may be the only one the user has left. Without a hash
+// nothing is proven, however well size and mtime agree, since an in-place edit
+// can keep both: the file is kept.
+func (e *Executor) verifyLocalDeleteContent(ctx context.Context, work *StepWork, f *os.File, info os.FileInfo) error {
+	expected := work.here().Facts.Hash
 	if expected == "" {
 		return fmt.Errorf("%w: local delete unverifiable for %s (no synced hash; size=%d mtime=%d)",
-			syncdomain.ErrActionPreconditionChanged, action.Path, info.Size(), info.ModTime().UnixNano())
+			syncdomain.ErrActionPreconditionChanged, work.Path, info.Size(), info.ModTime().UnixNano())
+	}
+
+	if other := work.otherFile(info); other != "" {
+		return stalePreconditionError("local delete source %s changed %s", work.Path, other)
 	}
 
 	currentHash, err := e.hashOpenFile(ctx, f)
 	if err != nil {
-		return fmt.Errorf("hashing %s before delete: %w", action.Path, err)
+		return fmt.Errorf("hashing %s before delete: %w", work.Path, err)
 	}
 	if currentHash != expected {
 		return &LocalContentChangedError{
-			Path:   action.Path,
+			Path:   work.Path,
 			detail: fmt.Sprintf("synced=%s current=%s mtime=%d", expected, currentHash, info.ModTime().UnixNano()),
 		}
 	}
@@ -270,7 +264,7 @@ func (e *Executor) verifyLocalDeleteContent(ctx context.Context, action *syncdom
 }
 
 // LocalContentChangedError reports that a local delete's content check read
-// the file and found it no longer holds the content its baseline row records:
+// the file and found it no longer holds the synced content:
 // a proven fact about the file, which its stat facts may not show. It wraps
 // ErrActionPreconditionChanged, so the delete is superseded as before, and
 // the engine also clears the row's stored change time, so the next scan reads
@@ -286,20 +280,6 @@ func (e *LocalContentChangedError) Error() string {
 
 func (e *LocalContentChangedError) Unwrap() error { return syncdomain.ErrActionPreconditionChanged }
 
-// syncedContentHash is the hash of the content baseline records as synced: the
-// local file's or, for a row that lacks it, the one OneDrive gave. It is empty
-// when the row records neither.
-func syncedContentHash(baseline *syncdomain.BaselineEntry) string {
-	if baseline == nil {
-		return ""
-	}
-	if baseline.LocalHash != "" {
-		return baseline.LocalHash
-	}
-
-	return baseline.RemoteHash
-}
-
 // removeVerifiedLocalFile deletes the file at rel, only the inode verify
 // approved. A local delete and a local move that replaces its destination both
 // delete a file this way. removedPoint is the crash point right after it.
@@ -313,80 +293,56 @@ func (e *Executor) removeVerifiedLocalFile(rel string, verify synctree.VerifyFun
 
 // ExecuteRemoteDelete removes an item from OneDrive after checking the planned
 // remote item still exists and matches the action preconditions.
-func (e *Executor) ExecuteRemoteDelete(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
-	driveID := e.resolveDriveID(action)
+func (e *Executor) ExecuteRemoteDelete(ctx context.Context, work *StepWork) Outcome {
+	driveID := e.resolveDriveID(work)
 
-	if err := e.validateRemoteDeleteLocalAbsence(action); err != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionRemoteDelete, err, action.Path, syncdomain.PermissionCapabilityLocalWrite)
-	}
-
-	sourceETag, err := e.remoteSourcePreconditionETag(ctx, driveID, action, "remote delete")
+	live, err := e.stillThere(ctx, driveID, work, "remote delete")
 	if err != nil {
-		return e.failedOutcomeWithFailure(
-			action,
-			syncdomain.ActionRemoteDelete,
-			err,
-			action.Path,
-			syncdomain.PermissionCapabilityRemoteRead,
-		)
+		return e.failed(work, err, syncdomain.PermissionCapabilityRemoteRead)
 	}
-	if childErr := e.validateRemoteFolderDeleteChildren(ctx, driveID, action); childErr != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionRemoteDelete, childErr, action.Path, syncdomain.PermissionCapabilityRemoteRead)
+	if childErr := e.validateRemoteFolderIsEmpty(ctx, driveID, work); childErr != nil {
+		return e.failed(work, childErr, syncdomain.PermissionCapabilityRemoteRead)
 	}
 
-	err = e.items.DeleteItemIfMatch(ctx, driveID, action.ItemID, sourceETag)
+	eTag, err := heldTo(live, work.ItemID, "remote delete")
+	if err != nil {
+		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
+	}
+
+	// Last, since every request above takes time in which the item can come back
+	// here. OneDrive's side is held to the eTag read above.
+	if err = e.validateRemoteDeleteLocalAbsence(work); err != nil {
+		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
+	}
+
+	err = e.items.DeleteItemIfMatch(ctx, driveID, work.ItemID, eTag)
 	if err != nil {
 		if errors.Is(err, graph.ErrNotFound) {
-			return e.failedOutcomeWithFailure(
-				action,
-				syncdomain.ActionRemoteDelete,
-				stalePreconditionError("remote delete item %s disappeared", action.ItemID),
-				action.Path,
+			return e.failed(
+				work, stalePreconditionError("remote delete item %s disappeared", work.ItemID),
 				syncdomain.PermissionCapabilityRemoteWrite,
 			)
 		}
 		if errors.Is(err, graph.ErrPreconditionFailed) {
-			return e.failedOutcomeWithFailure(
-				action,
-				syncdomain.ActionRemoteDelete,
-				stalePreconditionError("remote delete item %s changed before mutation", action.ItemID),
-				action.Path,
+			return e.failed(
+				work, stalePreconditionError("remote delete item %s changed before mutation", work.ItemID),
 				syncdomain.PermissionCapabilityRemoteWrite,
 			)
 		}
 
-		return e.failedOutcomeWithFailure(
-			action,
-			syncdomain.ActionRemoteDelete,
-			fmt.Errorf("deleting remote %s: %w", action.Path, err),
-			action.Path,
+		return e.failed(
+			work, fmt.Errorf("deleting remote %s: %w", work.Path, err),
 			inferFailureCapabilityFromError(err, syncdomain.PermissionCapabilityUnknown, syncdomain.PermissionCapabilityRemoteWrite),
 		)
 	}
 
 	if crashErr := e.reachCrashPoint(syncdomain.CrashPointRemoteDeleteDone); crashErr != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionRemoteDelete, crashErr, action.Path, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	e.logger.Debug("deleted remote item", slog.String("path", action.Path), slog.String("item_id", action.ItemID))
+	e.logger.Debug("deleted remote item", slog.String("path", work.Path), slog.String("item_id", work.ItemID))
 
-	return e.DeleteOutcome(action, syncdomain.ActionRemoteDelete)
-}
-
-// DeleteOutcome builds a successful ActionOutcome for a delete action. Its
-// type is the deleted item's, read from the side the delete removed it from.
-func (e *Executor) DeleteOutcome(action *syncdomain.Action, actionType syncdomain.ActionType) syncdomain.ActionOutcome {
-	return syncdomain.ActionOutcome{
-		Action:          actionType,
-		Success:         true,
-		Path:            action.Path,
-		DriveID:         e.resolveDriveID(action),
-		ItemID:          action.ItemID,
-		ItemType:        syncdomain.DeletedItemType(action),
-		DeleteConfirmed: action.DeleteConfirmed,
-		// An unsynced entry's delete records nothing (applySingleMutation).
-		DeletesUnsyncedEntry: action.DeletesUnsyncedEntry,
-	}
+	return Outcome{}
 }
 
 // RemoveDisposableChildren removes the junk entries left in a folder about to
@@ -466,225 +422,70 @@ func NamedWithMore(count int, named []string) string {
 	return listed
 }
 
-// validateRemoteDeleteLocalAbsence is the remote-delete mirror of S4: a
-// delete on OneDrive is planned from local absence, so the absence must still
-// hold when it runs. The item may have come back (a restore, a
-// lone MOVED_FROM that was really a move within the folder), and the sync
-// folder itself must still be the one the state belongs to, or "absent"
-// means nothing.
-func (e *Executor) validateRemoteDeleteLocalAbsence(action *syncdomain.Action) error {
+// validateRemoteDeleteLocalAbsence asks whether the item can have come back
+// here since the look that found it gone (a restore, a lone MOVED_FROM that was
+// really a move within the folder): its path must hold what the look saw there,
+// or nothing. An entry the look knew is no sign of the item, one it did not know
+// may be. The sync folder itself must still be the one the state belongs to, or
+// "absent" means nothing.
+func (e *Executor) validateRemoteDeleteLocalAbsence(work *StepWork) error {
 	if err := e.syncRootIdentity.Validate(e.syncTree); err != nil {
 		return err
 	}
-
-	// Absence is judged by the spelling on disk: on a byte-exact filesystem
-	// an NFD-named file that came back is missing only under its stored NFC
-	// spelling (R-2.13.2).
-	local := e.syncTree.Spelling(action.Path)
-	info, err := e.syncTree.Lstat(local)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || e.hasRegularFileAncestor(local) {
-			// Below a file nothing can exist: the folder that held this
-			// child was replaced locally by a file (a type change), and the
-			// child is as absent as it gets.
+	if known := work.StandsHere; known != nil {
+		if info, err := e.statAsObserved(e.syncTree.Spelling(known.Path)); err == nil && known.isStill(info) {
 			return nil
 		}
-		return normalizeSyncTreePathError(err)
 	}
-
-	// A type-change replacement deletes the old item while the new one, of
-	// the other kind, already sits at the path; that is not a reappearance.
-	isDir := info.IsDir()
-	if (syncdomain.DeletedItemType(action) == syncdomain.ItemTypeFolder) != isDir {
+	// Judged by the spelling on disk: on a byte-exact filesystem an NFD-named
+	// file that came back is missing only under its stored NFC spelling
+	// (R-2.13.2).
+	local := e.syncTree.Spelling(work.Path)
+	_, err := e.syncTree.Lstat(local)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
+	}
+	if err != nil {
+		return normalizeSyncTreePathError(err)
 	}
 	// A shared folder's folder that the user put at the path of the deleted one is
 	// not that, and neither is a file in it.
-	if shared, err := e.sharedFolderOver(local); err != nil || shared != "" {
+	if shared, err := e.sharedFolderOver(e.syncTree.Spelling(work.Path)); err != nil || shared != "" {
 		return err
 	}
-	// On a case-insensitive volume, Lstat also finds a differently-cased
-	// name, which is the rename this delete belongs to, and what lies in a
-	// differently-cased folder, which is not the entry the delete names.
-	if !e.exactLocalPathExists(local) {
-		return nil
-	}
-	if e.replacedHereByThePlannedItem(action, local) {
-		return nil
-	}
 
-	return stalePreconditionError("remote delete source %s exists locally again", action.Path)
+	return stalePreconditionError("remote delete source %s exists locally again", work.Path)
 }
 
-// replacedHereByThePlannedItem reports a delete of a file replaced here
-// (DeletesReplacedHere) whose path holds the entry the plan found there: the
-// other synced item, by its planned identity, not the deleted file again.
-func (e *Executor) replacedHereByThePlannedItem(action *syncdomain.Action, local string) bool {
-	if !action.DeletesReplacedHere || action.View == nil || action.View.Local == nil {
-		return false
-	}
-	planned, known := action.View.Local.FileIdentity()
-	if !known {
-		return false
-	}
-	identity, err := e.syncTree.IdentityNoFollow(local)
-
-	return err == nil && synctree.SameIdentity(identity, planned)
-}
-
-// hasRegularFileAncestor reports whether a parent component of relPath is a
-// regular file (not a link), checked from the sync root down.
-func (e *Executor) hasRegularFileAncestor(relPath string) bool {
-	parts := strings.Split(filepath.Clean(relPath), string(filepath.Separator))
-	current := ""
-	for _, part := range parts[:len(parts)-1] {
-		current = filepath.Join(current, part)
-		info, err := e.syncTree.Lstat(current)
-		if err != nil {
-			return false
-		}
-		if info.Mode().IsRegular() {
-			return true
-		}
-		if !info.IsDir() {
-			return false
-		}
-	}
-
-	return false
-}
-
-// exactLocalPathExists reports whether every component of relPath is an entry
-// of its stored form (namekey.FindStored) in the folder above it. Two such
-// entries, a local name collision, are an entry there too.
-func (e *Executor) exactLocalPathExists(relPath string) bool {
-	dir := "."
-	for component := range strings.SplitSeq(filepath.Clean(relPath), string(filepath.Separator)) {
-		entries, err := e.syncTree.ReadDir(dir)
-		if err != nil {
-			// Unknown: keep the conservative answer that the path is occupied.
-			return true
-		}
-		match := namekey.FindStored(entries, namekey.Stored(component),
-			func(entry *fs.DirEntry) string { return (*entry).Name() })
-		if !match.Found() && !match.Ambiguous {
-			return false
-		}
-		dir = filepath.Join(dir, component)
-	}
-
-	return true
-}
-
-// RemoteFolderDeleteListLimit bounds the live listing a folder delete makes
-// before it may run. Descendants the plan deleted are already gone by then
-// (child deletes run first), so the listing is normally one empty page.
-const RemoteFolderDeleteListLimit = 10000
-
-// validateRemoteFolderDeleteChildren refuses a recursive folder delete that
-// would take content the planner never saw. A DELETE of a folder
-// removes everything beneath it, and the folder precondition deliberately
-// skips the folder's eTag (it churns with every descendant change). A child
-// created on OneDrive after observation, or hidden by delta lag, was deleted
-// with no notice. Every live descendant must be a synced item whose content
-// is unchanged and whose synced place is below the folder (one moved in since is
-// kept with it, not deleted along); anything else supersedes the delete so the next pass, which
-// observes it, plans from the truth. The If-Match on the folder eTag read
-// before this listing still turns a child added after it into a 412.
-func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, driveID driveid.ID, action *syncdomain.Action) error {
-	if action.ItemID == "" || syncdomain.DeletedItemType(action) != syncdomain.ItemTypeFolder {
+// validateRemoteFolderIsEmpty refuses to delete a folder on OneDrive that
+// holds anything. A DELETE of a folder takes everything beneath it, and the
+// decision deletes a folder only after everything it knows in it is gone or
+// moved, so a live child is one that no look has seen there: made, or moved in,
+// since. The delete is superseded and the next look, which sees the child,
+// decides again. The folder precondition skips the folder's eTag, which churns
+// with every descendant change, but the If-Match on the eTag read before this
+// listing turns a child added after it into a 412.
+func (e *Executor) validateRemoteFolderIsEmpty(ctx context.Context, driveID driveid.ID, work *StepWork) error {
+	if work.Step.Type != syncdomain.ItemTypeFolder {
 		return nil
 	}
 
-	folderPath := action.Path
-	if e.baseline != nil {
-		if folder, synced := e.baseline.GetByID(action.ItemID); synced {
-			folderPath = folder.Path
+	held := ""
+	err := e.items.ListChildrenPages(ctx, driveID, work.ItemID, func(children []graph.Item) bool {
+		if len(children) > 0 {
+			held = children[0].Name
 		}
-	}
-	pending := []string{action.ItemID}
-	seen := 0
-	for len(pending) > 0 {
-		folderID := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
 
-		children, err := e.items.ListChildren(ctx, driveID, folderID)
-		if err != nil {
-			if errors.Is(err, graph.ErrNotFound) {
-				return stalePreconditionError("remote delete folder %s disappeared while listing", action.Path)
-			}
-			return fmt.Errorf("listing %s before deleting it on OneDrive: %w", action.Path, err)
-		}
-		seen += len(children)
-		if seen > RemoteFolderDeleteListLimit {
-			// Not stale: replanning would list the same folder again on
-			// every pass. A durable issue asks the user instead.
-			return fmt.Errorf("%w: %s holds more than %d items", ErrRemoteFolderTooLargeToVerify,
-				action.Path, RemoteFolderDeleteListLimit)
-		}
-		for i := range children {
-			child := &children[i]
-			if err := e.validateLiveFolderDeleteChild(action, folderPath, child); err != nil {
-				return err
-			}
-			if child.IsFolder {
-				pending = append(pending, child.ID)
-			}
-		}
-	}
-	e.logger.Debug("remote delete: folder holds only synced, unchanged items",
-		slog.String("path", action.Path),
-		slog.String("item_id", action.ItemID),
-		slog.Int("descendants", seen),
-	)
-
-	return nil
-}
-
-// validateLiveFolderDeleteChild refuses a live descendant the delete was not
-// planned for; folderPath is the synced path of the deleted folder.
-func (e *Executor) validateLiveFolderDeleteChild(action *syncdomain.Action, folderPath string, child *graph.Item) error {
-	var (
-		known  syncdomain.BaselineEntry
-		synced bool
-	)
-	if e.baseline != nil {
-		known, synced = e.baseline.GetByID(child.ID)
-	}
-	if !synced {
-		return stalePreconditionError("remote delete folder %s holds %q, which sync has not seen", action.Path, child.Name)
-	}
-	if !syncdomain.IsAncestorPath(folderPath, known.Path) {
-		return stalePreconditionError("remote delete folder %s holds %s, moved there on OneDrive since it was synced", action.Path, known.Path)
-	}
-	if child.IsFolder || known.ItemType != syncdomain.ItemTypeFile {
-		// Folder eTags churn with every descendant change; the descendants
-		// themselves are checked as the walk reaches them.
-		return nil
-	}
-	if liveFileChangedSinceSync(child, &known) {
-		return stalePreconditionError("remote delete folder %s holds %s, changed on OneDrive since it was synced", action.Path, known.Path)
+		return len(children) == 0 // the first child is enough
+	})
+	switch {
+	case errors.Is(err, graph.ErrNotFound):
+		return stalePreconditionError("remote delete folder %s disappeared while listing", work.Path)
+	case err != nil:
+		return fmt.Errorf("listing %s before deleting it on OneDrive: %w", work.Path, err)
+	case held != "":
+		return stalePreconditionError("remote delete folder %s holds %q, which sync has not seen there", work.Path, held)
 	}
 
 	return nil
 }
-
-// liveFileChangedSinceSync compares a live file with its synced record by
-// content hash, eTag and size. The baseline keeps no cTag, so a content change
-// that kept the eTag and hash (none is known) is the remaining blind spot.
-func liveFileChangedSinceSync(live *graph.Item, known *syncdomain.BaselineEntry) bool {
-	if liveHash := live.QuickXorHash; liveHash != "" && known.RemoteHash != "" && liveHash != known.RemoteHash {
-		return true
-	}
-	if live.ETag != "" && known.ETag != "" && live.ETag != known.ETag {
-		return true
-	}
-
-	return known.RemoteSizeKnown && live.Size >= 0 && live.Size != known.RemoteSize
-}
-
-// ErrRemoteFolderTooLargeToVerify reports a folder delete whose live content
-// is too large to list before deleting it recursively. It becomes a durable
-// issue rather than a stale precondition that would replan and relist the
-// folder on every pass.
-var ErrRemoteFolderTooLargeToVerify = errors.New("folder is too large to verify before deleting it on OneDrive")

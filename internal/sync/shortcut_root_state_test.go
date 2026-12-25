@@ -344,7 +344,7 @@ func TestEngine_ShortcutTheFiltersExcludeLeavesNoFolderAndNoWork(t *testing.T) {
 			require.NoError(t, err)
 
 			require.NotEmpty(t, published)
-			roots, err := eng.baseline.ListShortcutRoots(t.Context())
+			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			require.Len(t, roots, 1)
 			if tc.excluded {
@@ -418,7 +418,7 @@ func TestEngine_ARemovedShortcutTheFiltersExcludeDoesNotWaitForADrainForEver(t *
 			recordSharedFolders(t, eng, removed)
 
 			assert.True(t, placeSharedFolders(t, eng))
-			roots, err := eng.baseline.ListShortcutRoots(t.Context())
+			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			require.Len(t, roots, 1)
 			assert.Equal(t, syncshortcut.ShortcutRootStateRemovedReleasePending, roots[0].State,
@@ -460,7 +460,7 @@ func TestEngine_ShortcutTheFiltersExcludeIsNotReadAsItsFolderDeleted(t *testing.
 			placeSharedFolders(t, eng)
 
 			assert.Empty(t, deletedItems, "the shortcut is not deleted on OneDrive")
-			roots, err := eng.baseline.ListShortcutRoots(t.Context())
+			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			require.Len(t, roots, 1)
 			assert.Equal(t, syncshortcut.ShortcutRootStateWaiting, roots[0].State)
@@ -487,7 +487,7 @@ func assertSharedFolderAwaitsCleanup(t *testing.T, eng *testEngine) {
 	_, err = eng.ShortcutChildAckHandle().AcknowledgeChildArtifactsPurged(t.Context(),
 		syncshortcut.ShortcutChildArtifactCleanupAck{Ref: work.CleanupCommands[0].AckRef})
 	require.NoError(t, err)
-	left, err := eng.baseline.ListShortcutRoots(t.Context())
+	left, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, left)
 }

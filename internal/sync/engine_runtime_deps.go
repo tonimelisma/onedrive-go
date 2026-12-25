@@ -40,7 +40,7 @@ type runtimeDeps struct {
 func newRuntimeDeps(engine *Engine, hooks *engineHooks) runtimeDeps {
 	return runtimeDeps{
 		logger:          engine.logger,
-		store:           engine.baseline,
+		store:           engine.store,
 		clock:           hooks.runClock(engine.wallClock),
 		events:          engine.emitDebugEvent,
 		perf:            engine.collector(),

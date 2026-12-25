@@ -17,7 +17,7 @@ type observationReconcilePlan struct {
 	// changesIssues is true when applying the plan leaves a different
 	// persisted issue set: a finding appears, disappears, or changes type or
 	// scope. Every full scan re-reports every persistent finding, and such
-	// a re-report is not news the planner needs to hear (R-2.8.21).
+	// a re-report is not news the decision needs to hear (R-2.8.21).
 	changesIssues bool
 }
 

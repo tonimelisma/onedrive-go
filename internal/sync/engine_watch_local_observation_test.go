@@ -20,17 +20,17 @@ import (
 // Validates: R-2.8.8, R-6.6.17
 //
 //stress:repeat
-func TestWatchRuntime_LocalObservationBatchUpsertsScopedRows(t *testing.T) {
+func TestLoop_LocalObservationBatchUpsertsScopedRows(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
 		inputs.PerfCollector = perf.NewCollector(nil)
 	})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{{
+	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{{
 		Path:     "stale.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "old",
@@ -60,7 +60,7 @@ func TestWatchRuntime_LocalObservationBatchUpsertsScopedRows(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	rows, err := eng.baseline.ListLocalState(t.Context())
+	rows, err := eng.store.ListLocalState(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []syncdomain.LocalStateRow{
 		{
@@ -89,17 +89,17 @@ func TestWatchRuntime_LocalObservationBatchUpsertsScopedRows(t *testing.T) {
 // Validates: R-2.8.8, R-6.6.17
 //
 //stress:repeat
-func TestWatchRuntime_LocalObservationBatchDeletesDirectoryPrefix(t *testing.T) {
+func TestLoop_LocalObservationBatchDeletesDirectoryPrefix(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
 		inputs.PerfCollector = perf.NewCollector(nil)
 	})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
+	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "dir", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "dir/file.txt", ItemType: syncdomain.ItemTypeFile},
 		{Path: "dir/nested", ItemType: syncdomain.ItemTypeFolder},
@@ -113,7 +113,7 @@ func TestWatchRuntime_LocalObservationBatchDeletesDirectoryPrefix(t *testing.T) 
 	})
 	require.NoError(t, err)
 
-	rows, err := eng.baseline.ListLocalState(t.Context())
+	rows, err := eng.store.ListLocalState(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []syncdomain.LocalStateRow{{Path: "dir-sibling.txt", ItemType: syncdomain.ItemTypeFile}}, rows)
 	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
@@ -125,21 +125,21 @@ func TestWatchRuntime_LocalObservationBatchDeletesDirectoryPrefix(t *testing.T) 
 // Validates: R-2.8.8, R-6.6.17
 //
 //stress:repeat
-func TestWatchRuntime_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *testing.T) {
+func TestLoop_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
 		inputs.PerfCollector = perf.NewCollector(nil)
 	})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	require.NoError(t, eng.baseline.MarkLocalTruthSuspect(t.Context(), syncdomain.LocalTruthRecoveryDroppedEvents))
-	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
+	require.NoError(t, eng.store.MarkLocalTruthSuspect(t.Context(), syncdomain.LocalTruthRecoveryDroppedEvents))
+	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "stale.txt", ItemType: syncdomain.ItemTypeFile},
 	}))
-	require.NoError(t, eng.baseline.MarkLocalTruthSuspect(t.Context(), syncdomain.LocalTruthRecoveryDroppedEvents))
+	require.NoError(t, eng.store.MarkLocalTruthSuspect(t.Context(), syncdomain.LocalTruthRecoveryDroppedEvents))
 
 	err := rt.handleWatchLocalObservationBatch(t.Context(), &syncobserve.LocalObservation{
 		Kind: syncobserve.LocalSnapshot,
@@ -149,11 +149,11 @@ func TestWatchRuntime_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *tes
 	})
 	require.NoError(t, err)
 
-	rows, err := eng.baseline.ListLocalState(t.Context())
+	rows, err := eng.store.ListLocalState(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []syncdomain.LocalStateRow{{Path: "fresh.txt", ItemType: syncdomain.ItemTypeFile, Hash: "fresh"}}, rows)
 
-	state := syncstoretest.ReadObservationStateForTest(t, eng.baseline, t.Context())
+	state := syncstoretest.ReadObservationStateForTest(t, eng.store, t.Context())
 	assert.True(t, state.LocalTruthComplete)
 	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
 	assert.Equal(t, 1, eng.collector().Snapshot().LocalObservationFullSnapshotReplacementCount)
@@ -162,17 +162,17 @@ func TestWatchRuntime_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *tes
 // Validates: R-2.8.8, R-6.6.17
 //
 //stress:repeat
-func TestWatchRuntime_LocalObservationBatchMarksLocalTruthSuspect(t *testing.T) {
+func TestLoop_LocalObservationBatchMarksLocalTruthSuspect(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
 		inputs.PerfCollector = perf.NewCollector(nil)
 	})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
+	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "known.txt", ItemType: syncdomain.ItemTypeFile},
 	}))
 
@@ -182,7 +182,7 @@ func TestWatchRuntime_LocalObservationBatchMarksLocalTruthSuspect(t *testing.T) 
 	})
 	require.NoError(t, err)
 
-	state := syncstoretest.ReadObservationStateForTest(t, eng.baseline, t.Context())
+	state := syncstoretest.ReadObservationStateForTest(t, eng.store, t.Context())
 	assert.False(t, state.LocalTruthComplete)
 	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
 	assert.Equal(t, 1, eng.collector().Snapshot().LocalObservationSuspectDroppedEventsCount)
@@ -191,30 +191,30 @@ func TestWatchRuntime_LocalObservationBatchMarksLocalTruthSuspect(t *testing.T) 
 // Validates: R-2.8.8
 //
 //stress:repeat
-func TestWatchRuntime_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t *testing.T) {
+func TestLoop_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	rt.resources.localObs = syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:     bl,
+		Synced:       bl,
 		Logger:       eng.logger,
 		CheckWorkers: eng.checkWorkers,
 	})
 	rt.resources.localObs.RestoreDropped(1, 1)
 
-	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
+	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "known.txt", ItemType: syncdomain.ItemTypeFile},
 	}))
 
 	rt.handleMaintenanceTick(t.Context())
 
-	state := syncstoretest.ReadObservationStateForTest(t, eng.baseline, t.Context())
+	state := syncstoretest.ReadObservationStateForTest(t, eng.store, t.Context())
 	assert.False(t, state.LocalTruthComplete)
 	assert.Zero(t, rt.resources.localObs.DroppedEventsForTest())
 	assert.Zero(t, rt.resources.localObs.DroppedRetriesForTest())
@@ -227,20 +227,20 @@ func TestWatchRuntime_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t
 // warns again only after the failure changed or a rescan was scheduled.
 //
 //stress:repeat
-func TestWatchRuntime_DroppedObservationRescanFailureWarnsOnce(t *testing.T) {
+func TestLoop_DroppedObservationRescanFailureWarnsOnce(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	var logBuf bytes.Buffer
 	rt.deps.logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	rt.resources.localObs = syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:     bl,
+		Synced:       bl,
 		Logger:       eng.logger,
 		CheckWorkers: eng.checkWorkers,
 	})
@@ -281,21 +281,21 @@ func TestWatchRuntime_DroppedObservationRescanFailureWarnsOnce(t *testing.T) {
 // an unchanged tick goes to Debug.
 //
 //stress:repeat
-func TestWatchRuntime_BootstrapWaitLogsOnlyWhenCountsChange(t *testing.T) {
+func TestLoop_BootstrapWaitLogsOnlyWhenCountsChange(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	var logBuf bytes.Buffer
 	rt.deps.logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	for range 3 {
-		rt.logBootstrapWait(t.Context())
+		rt.logPassWait(t.Context())
 	}
 	assert.Equal(t, 1, strings.Count(logBuf.String(), "Waiting for the remaining changes to finish"))
 
 	rt.sched.Running(&syncdomain.TrackedAction{ID: 1 << 40, Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "running.txt"}})
-	rt.logBootstrapWait(t.Context())
+	rt.logPassWait(t.Context())
 	assert.Equal(t, 2, strings.Count(logBuf.String(), "Waiting for the remaining changes to finish"))
 }

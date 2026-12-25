@@ -74,14 +74,14 @@ func TestErrnoShim_DownloadFailuresAreClassifiedThenHeal(t *testing.T) {
 			require.NoError(t, err)
 			require.Positive(t, shim.Hits(), "the downloads met the filesystem")
 
-			rows := listRetryWorkForTest(t, eng.baseline, t.Context())
+			rows := listRetryWorkForTest(t, eng.store, t.Context())
 			require.Len(t, rows, fsShimFileCount, "every download is retry work, failed or held")
 			scopes := blockScopesByKeyForTest(t, eng)
 			if tc.scope.IsZero() {
 				assert.Equal(t, fsShimFileCount, report.Failed, "every download runs and fails on its own; errors: %v", report.Errors)
 				assert.Empty(t, scopes, "a per-item condition blocks nothing else")
 				for _, row := range rows {
-					assert.False(t, row.Blocked, "%s", row.Path)
+					assert.False(t, row.Blocked(), "%s", row.Path)
 				}
 			} else {
 				// A fresh plan slow-starts with syncsched.ColdStartInitialAllowance
@@ -94,7 +94,7 @@ func TestErrnoShim_DownloadFailuresAreClassifiedThenHeal(t *testing.T) {
 				assert.Contains(t, scopes, tc.scope)
 				assert.Len(t, scopes, 1, "one scope, not one per file")
 				for _, row := range rows {
-					assert.True(t, row.Blocked, "%s waits for the scope", row.Path)
+					assert.True(t, row.Blocked(), "%s waits for the scope", row.Path)
 					assert.Equal(t, tc.scope, row.ScopeKey, "%s", row.Path)
 				}
 			}

@@ -38,7 +38,7 @@ func appendSkippedObservationFinding(
 	}
 	// Any finding that proved a subtree unknown (an unreadable folder, a
 	// synced folder now out of reach, a mount boundary) is a read boundary:
-	// the planner treats everything beneath it as unavailable, not missing.
+	// the decision treats everything beneath it as unavailable, not missing.
 	if item.BlocksReadBoundary {
 		issue.ScopeKey = syncdomain.SKPermLocalRead(item.Path)
 	}

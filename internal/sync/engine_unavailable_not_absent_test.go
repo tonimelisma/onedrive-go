@@ -15,7 +15,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -36,7 +35,7 @@ func seedUnavailableRemote(t *testing.T) *moveScenarioRemote {
 func requireUnavailableIssue(t *testing.T, eng *testEngine, path string) {
 	t.Helper()
 
-	issues, err := eng.baseline.ListObservationIssues(t.Context())
+	issues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	for i := range issues {
 		if issues[i].Path == path && issues[i].IssueType == syncdomain.IssueLocalUnsyncableReplacement {
@@ -184,7 +183,7 @@ func syncedCrossedDisksNowUnmounted(
 
 	var held []diskFile
 	for _, disk := range disks {
-		_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(), `INSERT INTO mount_boundaries (path) VALUES (?)`, disk)
+		_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `INSERT INTO mount_boundaries (path) VALUES (?)`, disk)
 		require.NoError(t, err)
 		for i := range files {
 			relPath := disk + "/" + fmt.Sprintf("f%d.txt", i)
@@ -217,7 +216,7 @@ func remountDisk(t *testing.T, eng *testEngine, syncRoot, disk string, held []di
 		require.NoError(t, os.WriteFile(absPath, f.content, 0o600))
 		require.NoError(t, os.Chtimes(absPath, f.mtime, f.mtime))
 	}
-	_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(), `DELETE FROM mount_boundaries WHERE path = ?`, disk)
+	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `DELETE FROM mount_boundaries WHERE path = ?`, disk)
 	require.NoError(t, err)
 }
 
@@ -244,7 +243,7 @@ func TestRunOnce_ARebindKeepsEveryDiskThatIsNotMounted(t *testing.T) {
 		files int
 	}{
 		{name: "a few files", disks: []string{"nas"}, files: 3},
-		{name: "more files than the hold lets through", disks: []string{"nas"}, files: syncplan.DeleteSafetyMinItems + 1},
+		{name: "more files than the hold lets through", disks: []string{"nas"}, files: deletesNeverHeld + 1},
 		{name: "every disk that is not mounted", disks: []string{"nas", "usb"}, files: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -256,7 +255,7 @@ func TestRunOnce_ARebindKeepsEveryDiskThatIsNotMounted(t *testing.T) {
 			require.Empty(t, remote.deletes, "while the disk is not mounted nothing is deleted")
 			uploads, downloads := remote.uploads, remote.downloads
 
-			require.NoError(t, eng.baseline.ClearSyncRootIdentity(t.Context()))
+			require.NoError(t, eng.store.ClearSyncRootIdentity(t.Context()))
 			report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 			require.NoError(t, err)
 			assert.Empty(t, remote.deletes, "a rebind deletes nothing of a disk that is not mounted")
@@ -305,7 +304,7 @@ func TestRunOnce_ADiskGoneForGoodIsForgottenOnceItsFolderIsRemoved(t *testing.T)
 
 	_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
-	flags, err := eng.baseline.ListMountBoundaries(t.Context())
+	flags, err := eng.store.ListMountBoundaries(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, flags, "the mount point of a removed folder is forgotten")
 
@@ -331,7 +330,7 @@ func TestRunOnce_ARebindOntoAFolderWithoutAMountPointHoldsItsDeletes(t *testing.
 	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "nas")))
-	require.NoError(t, eng.baseline.ClearSyncRootIdentity(t.Context()))
+	require.NoError(t, eng.store.ClearSyncRootIdentity(t.Context()))
 
 	requireMissingMountPointDeletesHeldThenConfirmed(t, remote, eng, "nas", 3)
 }
@@ -446,12 +445,12 @@ func TestClearSyncRootIdentity_KeepsRecordedMountPoints(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(), `INSERT INTO mount_boundaries (path) VALUES ('nas')`)
+	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `INSERT INTO mount_boundaries (path) VALUES ('nas')`)
 	require.NoError(t, err)
 
-	require.NoError(t, eng.baseline.ClearSyncRootIdentity(t.Context()))
+	require.NoError(t, eng.store.ClearSyncRootIdentity(t.Context()))
 
-	flags, err := eng.baseline.ListMountBoundaries(t.Context())
+	flags, err := eng.store.ListMountBoundaries(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"nas"}, flags, "a rebind keeps every recorded mount point")
 }
@@ -476,7 +475,7 @@ func TestCountSyncFolderFiles_MissingFolderHoldsNoFiles(t *testing.T) {
 func requireIssueOfType(t *testing.T, eng *testEngine, path string, issueType syncdomain.IssueType) {
 	t.Helper()
 
-	issues, err := eng.baseline.ListObservationIssues(t.Context())
+	issues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	for i := range issues {
 		if issues[i].Path == path && issues[i].IssueType == issueType {
@@ -489,7 +488,7 @@ func requireIssueOfType(t *testing.T, eng *testEngine, path string, issueType sy
 func requireNoIssueOfType(t *testing.T, eng *testEngine, path string, issueType syncdomain.IssueType) {
 	t.Helper()
 
-	issues, err := eng.baseline.ListObservationIssues(t.Context())
+	issues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	for i := range issues {
 		require.False(t, issues[i].Path == path && issues[i].IssueType == issueType,
@@ -544,16 +543,16 @@ func TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone(t *testing.
 	require.NoError(t, os.WriteFile(leftover, []byte("half-removed\n"), 0o600))
 
 	runScenarioPass(t, eng)
-	assert.Equal(t, []string{leftoverPath}, interruptedRemovalStatusPaths(t, eng.baseline))
+	assert.Equal(t, []string{leftoverPath}, interruptedRemovalStatusPaths(t, eng.store))
 	runScenarioPass(t, eng)
-	assert.Equal(t, []string{leftoverPath}, interruptedRemovalStatusPaths(t, eng.baseline),
+	assert.Equal(t, []string{leftoverPath}, interruptedRemovalStatusPaths(t, eng.store),
 		"a sync that still finds the leftover keeps reporting it")
 
 	require.NoError(t, os.Remove(leftover))
 	runScenarioPass(t, eng)
 
 	requireNoIssueOfType(t, eng, leftoverPath, syncdomain.IssueLocalInterruptedRemoval)
-	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.baseline), "status no longer lists it")
+	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.store), "status no longer lists it")
 }
 
 // A folder a scan found to be the mount point of another filesystem is a read
@@ -570,7 +569,7 @@ func TestRunOnce_MountBoundaryClearsWhenTheFolderIsPlainAgain(t *testing.T) {
 	runScenarioPass(t, eng)
 
 	batch := localObservationFindingsBatchFromSkippedItems(eng.driveID, []syncdomain.SkippedItem{syncobserve.MountBoundarySkippedItem("Dir")})
-	require.NoError(t, eng.baseline.ReconcileObservationFindings(t.Context(), &batch))
+	require.NoError(t, eng.store.ReconcileObservationFindings(t.Context(), &batch))
 
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "Dir", "two.txt")))
 	report := runScenarioPass(t, eng)
@@ -597,17 +596,17 @@ func TestRunOnce_AVanishedCrossedMountIsMissingNotABoundary(t *testing.T) {
 	})
 	runScenarioPass(t, eng)
 
-	_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(), `INSERT INTO mount_boundaries (path) VALUES ('nas')`)
+	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `INSERT INTO mount_boundaries (path) VALUES ('nas')`)
 	require.NoError(t, err)
 	stored := localObservationFindingsBatchFromSkippedItems(eng.driveID, []syncdomain.SkippedItem{syncobserve.MountBoundarySkippedItem("nas")})
-	require.NoError(t, eng.baseline.ReconcileObservationFindings(t.Context(), &stored))
+	require.NoError(t, eng.store.ReconcileObservationFindings(t.Context(), &stored))
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "nas", "n0.txt")))
 
 	_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 
 	assert.Empty(t, remote.deletes, "the synced content of a disk that is not mounted is kept on OneDrive")
-	issues, err := eng.baseline.ListObservationIssues(t.Context())
+	issues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	require.Len(t, issues, 1, "%+v", issues)
 	assert.Equal(t, "nas", issues[0].Path)
@@ -630,7 +629,7 @@ func TestRunOnce_MountMissingClearsWhenTheScanNoLongerFindsIt(t *testing.T) {
 	missing := syncobserve.VanishedMountSkippedItem("Dir")
 	require.Equal(t, syncdomain.IssueLocalMountMissing, missing.Reason)
 	batch := localObservationFindingsBatchFromSkippedItems(eng.driveID, []syncdomain.SkippedItem{missing})
-	require.NoError(t, eng.baseline.ReconcileObservationFindings(t.Context(), &batch))
+	require.NoError(t, eng.store.ReconcileObservationFindings(t.Context(), &batch))
 
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "Dir", "two.txt")))
 	report := runScenarioPass(t, eng)

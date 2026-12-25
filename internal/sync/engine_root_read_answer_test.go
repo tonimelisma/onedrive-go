@@ -84,12 +84,12 @@ func observeRootIssues(t *testing.T, eng *testEngine, path rootReadPath) []syncd
 	t.Helper()
 
 	ctx := t.Context()
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	_, err = testEngineFlow(t, eng).observeAndCommitRemoteCurrentState(ctx, bl, path.fullReconcile)
 	require.NoError(t, err)
 
-	issues, err := eng.baseline.ListObservationIssues(ctx)
+	issues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 
 	return issues
@@ -109,7 +109,7 @@ func storeRootIssue(t *testing.T, eng *testEngine, issueType syncdomain.IssueTyp
 		}},
 		ManagedIssueTypes: []syncdomain.IssueType{issueType},
 	}
-	require.NoError(t, eng.baseline.ReconcileObservationFindings(t.Context(), &batch))
+	require.NoError(t, eng.store.ReconcileObservationFindings(t.Context(), &batch))
 }
 
 // Validates: R-2.10.4, R-6.6.28
@@ -236,13 +236,13 @@ func TestRootReadFullRefresh_ALaterPageAnsweredNotFoundIsNotTheRoot(t *testing.T
 	eng, _ := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(*engineInputs) {})
 
 	ctx := t.Context()
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	_, err = testEngineFlow(t, eng).observeAndCommitRemoteCurrentState(ctx, bl, true)
 	require.ErrorIs(t, err, syncdomain.ErrDeltaExpired)
 	assert.Equal(t, int32(2), laterPageReads.Load(), "the later page is asked for twice")
 
-	issues, err := eng.baseline.ListObservationIssues(ctx)
+	issues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, issues, "a refused position is not a root that cannot be read")
 }

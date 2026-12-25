@@ -31,7 +31,7 @@ func TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted(t *testing.T) {
 
 	assert.FileExists(t, leftover, "an interrupted removal is never cleaned up automatically")
 	assert.NotContains(t, remote.tree(), ".onedrive-go.0123456789abcdef.detach", "it is never uploaded")
-	issues, err := eng.baseline.ListObservationIssues(t.Context())
+	issues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	found := false
 	for i := range issues {

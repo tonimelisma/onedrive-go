@@ -19,8 +19,8 @@ import (
 // is a local name collision (R-2.13.2): neither file is chosen.
 
 // syncedTwinScanRoot writes the synced file, scans it once and returns the
-// sync root, the baseline that records the scanned row as synced, and the row.
-func syncedTwinScanRoot(t *testing.T) (string, syncdomain.BaselineView, syncdomain.LocalStateRow) {
+// sync root, the synced state that records the scanned row as synced, and the row.
+func syncedTwinScanRoot(t *testing.T) (string, syncdomain.SyncedState, syncdomain.LocalStateRow) {
 	t.Helper()
 	syncfixture.SkipUnlessBothUnicodeFormsCoexist(t)
 
@@ -28,8 +28,8 @@ func syncedTwinScanRoot(t *testing.T) (string, syncdomain.BaselineView, syncdoma
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, syncfixture.TwinSyncedName), []byte(syncfixture.TwinSyncedContent), 0o600))
 
 	first, err := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
@@ -37,7 +37,7 @@ func syncedTwinScanRoot(t *testing.T) (string, syncdomain.BaselineView, syncdoma
 	row := first.Rows[0]
 	require.Equal(t, syncfixture.TwinSyncedName, row.Path)
 
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: row.Path, DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: "synced-file", ItemType: syncdomain.ItemTypeFile,
 		LocalHash: row.Hash, RemoteHash: row.Hash, LocalSize: row.Size, LocalSizeKnown: true,
 		RemoteSize: row.Size, RemoteSizeKnown: true, LocalMtime: row.Mtime, LocalCtime: row.Ctime,
@@ -45,7 +45,7 @@ func syncedTwinScanRoot(t *testing.T) (string, syncdomain.BaselineView, syncdoma
 		LocalHasIdentity: row.LocalHasIdentity,
 	})
 
-	return syncRoot, baseline, row
+	return syncRoot, synced, row
 }
 
 // Validates: R-2.13.2
@@ -67,13 +67,13 @@ func TestFullScan_UnicodeFormTwinOfSyncedFileIsACollision(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			syncRoot, baseline, syncedRow := syncedTwinScanRoot(t)
+			syncRoot, synced, syncedRow := syncedTwinScanRoot(t)
 			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, syncfixture.TwinSecondName), []byte(tt.twinContent), 0o600))
 			if tt.syncedEdit != "" {
 				require.NoError(t, os.WriteFile(filepath.Join(syncRoot, syncfixture.TwinSyncedName), []byte(tt.syncedEdit), 0o600))
 			}
 
-			result, err := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)}).
+			result, err := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)}).
 				FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 			require.NoError(t, err)
 
@@ -99,11 +99,11 @@ func TestFullScan_UnicodeFormTwinOfSyncedFileIsACollision(t *testing.T) {
 func TestFullScan_RemovedUnicodeFormTwinClearsTheCollision(t *testing.T) {
 	t.Parallel()
 
-	syncRoot, baseline, syncedRow := syncedTwinScanRoot(t)
+	syncRoot, synced, syncedRow := syncedTwinScanRoot(t)
 	twinPath := filepath.Join(syncRoot, syncfixture.TwinSecondName)
 	require.NoError(t, os.WriteFile(twinPath, []byte("twin content, longer\n"), 0o600))
 	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 
 	withTwin, err := obs.FullScan(t.Context(), tree)
 	require.NoError(t, err)
@@ -127,11 +127,11 @@ func TestFullScan_RemovedUnicodeFormTwinClearsTheCollision(t *testing.T) {
 func TestFullScan_UnicodeFormFolderTwinOfSyncedFileIsACollision(t *testing.T) {
 	t.Parallel()
 
-	syncRoot, baseline, syncedRow := syncedTwinScanRoot(t)
+	syncRoot, synced, syncedRow := syncedTwinScanRoot(t)
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, syncfixture.TwinSecondName), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, syncfixture.TwinSecondName, "child.txt"), []byte("child\n"), 0o600))
 
-	result, err := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)}).
+	result, err := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 
@@ -153,11 +153,11 @@ func TestFullScan_UnicodeFormFileTwinOfSyncedFolderIsACollision(t *testing.T) {
 	require.NoError(t, os.Mkdir(syncedFolder, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(syncedFolder, "kept.txt"), []byte("kept\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, syncfixture.NfdCafe), []byte("twin\n"), 0o600))
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: syncfixture.NfcCafe, DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: "synced-folder", ItemType: syncdomain.ItemTypeFolder,
 	})
 
-	result, err := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)}).
+	result, err := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 
@@ -174,9 +174,9 @@ func TestFullScan_UnicodeFormFileTwinOfSyncedFolderIsACollision(t *testing.T) {
 
 // syncedFolderTwinScanRoot writes a synced folder holding kept.txt and,
 // beside it, a folder whose name differs only in Unicode form holding its own
-// kept.txt and new.txt. It returns the sync root and a baseline that records
+// kept.txt and new.txt. It returns the sync root and a synced state that records
 // the synced folder, with the inode the first scan saw when withIdentity.
-func syncedFolderTwinScanRoot(t *testing.T, withIdentity bool) (string, syncdomain.BaselineView) {
+func syncedFolderTwinScanRoot(t *testing.T, withIdentity bool) (string, syncdomain.SyncedState) {
 	t.Helper()
 	syncfixture.SkipUnlessBothUnicodeFormsCoexist(t)
 
@@ -185,13 +185,13 @@ func syncedFolderTwinScanRoot(t *testing.T, withIdentity bool) (string, syncdoma
 	require.NoError(t, os.Mkdir(syncedFolder, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(syncedFolder, "kept.txt"), []byte("kept\n"), 0o600))
 
-	first, err := NewLocalObserver(&LocalObserverInputs{Baseline: syncfixture.EmptyBaseline(), Logger: synctest.TestLogger(t)}).
+	first, err := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
-	entries := make([]*syncdomain.BaselineEntry, 0, len(first.Rows))
+	entries := make([]*syncdomain.SyncedEntry, 0, len(first.Rows))
 	for i := range first.Rows {
 		row := first.Rows[i]
-		entry := &syncdomain.BaselineEntry{
+		entry := &syncdomain.SyncedEntry{
 			Path: row.Path, DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: "id-" + row.Path, ItemType: row.ItemType,
 			LocalHash: row.Hash, RemoteHash: row.Hash, LocalSize: row.Size, LocalSizeKnown: true,
 			RemoteSize: row.Size, RemoteSizeKnown: true, LocalMtime: row.Mtime, LocalCtime: row.Ctime,
@@ -208,7 +208,7 @@ func syncedFolderTwinScanRoot(t *testing.T, withIdentity bool) (string, syncdoma
 	require.NoError(t, os.WriteFile(filepath.Join(twinFolder, "kept.txt"), []byte("twin's own kept.txt\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(twinFolder, "new.txt"), []byte("new\n"), 0o600))
 
-	return syncRoot, syncfixture.BaselineWith(entries...)
+	return syncRoot, syncfixture.SyncedStateWith(entries...)
 }
 
 // scanRowSizes is the size of every row of result, by path.
@@ -224,15 +224,15 @@ func scanRowSizes(result *ScanResult) map[string]int64 {
 // Validates: R-2.13.2
 //
 // A second folder beside a synced folder whose name differs only in Unicode
-// form is a collision: the synced folder (the inode the baseline recorded)
+// form is a collision: the synced folder (the inode the synced state recorded)
 // keeps its row and its content, and nothing below the twin gets a row or an
 // event, so its files never upload into the synced folder. The twin sorts
 // first, so its rows are dropped once the synced folder is reached.
 func TestFullScan_UnicodeFormFolderTwinOfSyncedFolderIsACollision(t *testing.T) {
 	t.Parallel()
 
-	syncRoot, baseline := syncedFolderTwinScanRoot(t, true)
-	result, err := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)}).
+	syncRoot, synced := syncedFolderTwinScanRoot(t, true)
+	result, err := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 
@@ -251,15 +251,15 @@ func TestFullScan_UnicodeFormFolderTwinOfSyncedFolderIsACollision(t *testing.T) 
 
 // Validates: R-2.13.2
 //
-// When the baseline records no inode for the synced folder, nothing says
+// When the synced state records no inode for the synced folder, nothing says
 // which of two folder twins holds the synced content: the collision is
 // reported, and neither folder's content is dropped, so none of the synced
 // files can read as deleted.
-func TestFullScan_UnicodeFormFolderTwinsWithoutBaselineInodeKeepEveryRow(t *testing.T) {
+func TestFullScan_UnicodeFormFolderTwinsWithoutSyncedInodeKeepEveryRow(t *testing.T) {
 	t.Parallel()
 
-	syncRoot, baseline := syncedFolderTwinScanRoot(t, false)
-	result, err := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)}).
+	syncRoot, synced := syncedFolderTwinScanRoot(t, false)
+	result, err := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 
@@ -281,7 +281,7 @@ func TestFullScan_NewUnicodeFormFolderTwinsAreACollision(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(syncRoot, folder, "child.txt"), []byte(folder), 0o600))
 	}
 
-	result, err := NewLocalObserver(&LocalObserverInputs{Baseline: syncfixture.EmptyBaseline(), Logger: synctest.TestLogger(t)}).
+	result, err := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 

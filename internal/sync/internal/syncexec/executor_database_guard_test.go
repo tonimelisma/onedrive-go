@@ -14,6 +14,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.4.15
@@ -35,13 +37,13 @@ func TestExecutor_Download_UncheckableSidecarRefusesReplacement(t *testing.T) {
 	require.NoError(t, os.Chmod(locked, 0o000))
 	t.Cleanup(func() { assert.NoError(t, os.Chmod(locked, 0o700)) }) //nolint:gosec // restores the test directory
 
-	err := NewExecution(cfg, syncfixture.EmptyBaseline()).refuseLiveDatabaseTarget("locked/app.db")
+	err := NewExecution(cfg).refuseLiveDatabaseTarget("locked/app.db")
 	require.ErrorIs(t, err, os.ErrPermission)
 	require.NotErrorIs(t, err, ErrDatabaseInUse)
 	assert.Contains(t, err.Error(), "locked/app.db-wal")
 
 	require.NoError(t, os.Chmod(locked, 0o700)) //nolint:gosec // a private test directory
-	require.NoError(t, NewExecution(cfg, syncfixture.EmptyBaseline()).refuseLiveDatabaseTarget("locked/app.db"),
+	require.NoError(t, NewExecution(cfg).refuseLiveDatabaseTarget("locked/app.db"),
 		"a sidecar that is absent is still no sidecar")
 }
 
@@ -67,10 +69,10 @@ func TestExecutor_Download_DatabaseOpenedDuringDownloadIsNotReplaced(t *testing.
 	// only the -wal that appears mid-download does.
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "app.db-shm"), []byte("idx"), 0o600))
 
-	o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteDownload(t.Context(), syncfixture.DatabaseDownloadAction())
+	o := NewExecution(cfg).ExecuteDownload(t.Context(), databaseDownload().Work())
 
-	require.False(t, o.Success)
-	require.ErrorIs(t, o.Error, ErrDatabaseInUse, "the check before the rename catches it")
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, ErrDatabaseInUse, "the check before the rename catches it")
 	data, err := localpath.ReadFile(filepath.Join(syncRoot, "app.db"))
 	require.NoError(t, err)
 	assert.Equal(t, "old", string(data))
@@ -91,13 +93,22 @@ func TestExecutor_Download_RefusesNewDatabaseBesideALiveWAL(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
 	// No app.db yet, but the application has a live WAL for it.
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "app.db-wal"), []byte("pages"), 0o600))
-	action := syncfixture.DatabaseDownloadAction()
-	action.View.Local = nil
+	action := databaseDownload()
+	action.Local = nil
 
-	o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteDownload(t.Context(), action)
+	o := NewExecution(cfg).ExecuteDownload(t.Context(), action.Work())
 
-	require.False(t, o.Success)
-	require.ErrorIs(t, o.Error, ErrDatabaseInUse)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, ErrDatabaseInUse)
 	assert.Zero(t, downloads)
 	assert.NoFileExists(t, filepath.Join(syncRoot, "app.db"))
+}
+
+// databaseDownload is a download that replaces the synced app.db.
+func databaseDownload() *ActionForTest {
+	return &ActionForTest{
+		Type: syncdomain.ActionDownload, Path: "app.db", ItemID: "item-db", DriveID: driveid.New(synctest.TestDriveID),
+		Local:  &HereForTest{ItemType: syncdomain.ItemTypeFile, Size: 3, Hash: syncfixture.TestQuickXor("old")},
+		Remote: &ThereForTest{ItemID: "item-db", ETag: "etag-db"},
+	}
 }

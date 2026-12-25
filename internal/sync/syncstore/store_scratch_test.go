@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -48,6 +49,7 @@ func seedScratchPlanningSource(t *testing.T, store *SyncStore, driveID driveid.I
 	ctx := t.Context()
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
+		{DriveID: driveID, ItemID: "folder", Path: "folder", ItemType: syncdomain.ItemTypeFolder},
 		{
 			DriveID:  driveID,
 			ItemID:   "remote-1",
@@ -73,38 +75,26 @@ func seedScratchPlanningSource(t *testing.T, store *SyncStore, driveID driveid.I
 	require.NoError(t, store.MarkFullRemoteRefresh(ctx, driveID, refreshAt, syncdomain.RemoteObservationModeDelta))
 }
 
-// seedScratchPlanningBaseline writes the baseline rows the scratch store must
-// copy, straight into the database.
-func seedScratchPlanningBaseline(t *testing.T, store *SyncStore, driveID driveid.ID) {
+// seedScratchPlanningSyncedState seeds the synced items the scratch store must
+// copy.
+func seedScratchPlanningSyncedState(t *testing.T, store *SyncStore) {
 	t.Helper()
 
-	for _, entry := range []*syncdomain.BaselineEntry{
-		{
-			Path:            "baseline.txt",
-			DriveID:         driveID,
-			ItemID:          "baseline-1",
-			ParentID:        "root",
-			ItemType:        syncdomain.ItemTypeFile,
-			LocalHash:       "local-hash",
-			RemoteHash:      "remote-hash",
-			LocalSize:       33,
-			LocalSizeKnown:  true,
-			RemoteSize:      44,
-			RemoteSizeKnown: true,
-			LocalMtime:      303,
-			RemoteMtime:     404,
-			ETag:            "etag-baseline",
-		},
-		{
-			Path:     "folder",
-			DriveID:  driveID,
-			ItemID:   "baseline-folder",
-			ParentID: "root",
-			ItemType: syncdomain.ItemTypeFolder,
-		},
-	} {
-		require.NoError(t, upsertBaselineRowTx(t.Context(), store.db, entry))
-	}
+	seedSynced(t, store, syncedItem{
+		Path: "synced.txt",
+
+		ItemID:     "synced-1",
+		ItemType:   syncdomain.ItemTypeFile,
+		LocalHash:  "local-hash",
+		RemoteHash: "remote-hash",
+		LocalSize:  33,
+
+		RemoteSize: 44,
+
+		LocalMtime:  303,
+		RemoteMtime: 404,
+		ETag:        "etag-synced",
+	}, syncedFolder("folder", "folder"))
 }
 
 // Validates: R-2.1.5
@@ -116,7 +106,7 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	seedScratchPlanningSource(t, store, driveID)
-	seedScratchPlanningBaseline(t, store, driveID)
+	seedScratchPlanningSyncedState(t, store)
 
 	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
 	require.NoError(t, err)
@@ -136,20 +126,21 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 
 	remoteRows, err := queryRemoteStateRowsWithRunner(ctx, scratch.db, sqlListRemoteState+" ORDER BY path", driveid.ID{})
 	require.NoError(t, err)
-	require.Len(t, remoteRows, 2)
-	assert.Equal(t, "folder/remote-two.txt", remoteRows[0].Path)
-	assert.Equal(t, "remote-one.txt", remoteRows[1].Path)
-	assert.Equal(t, "remote-2", remoteRows[0].ItemID)
-	assert.Equal(t, "remote-1", remoteRows[1].ItemID)
+	require.Len(t, remoteRows, 3)
+	assert.Equal(t, "folder", remoteRows[0].Path)
+	assert.Equal(t, "folder/remote-two.txt", remoteRows[1].Path)
+	assert.Equal(t, "remote-one.txt", remoteRows[2].Path)
+	assert.Equal(t, "remote-2", remoteRows[1].ItemID)
+	assert.Equal(t, "remote-1", remoteRows[2].ItemID)
 
-	loadedBaseline, err := scratch.Load(ctx)
+	loadedSyncedState, err := scratch.Load(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 2, loadedBaseline.Len())
+	require.Equal(t, 2, loadedSyncedState.Len())
 
-	entry, ok := loadedBaseline.GetByPath("baseline.txt")
+	entry, ok := loadedSyncedState.GetByPath("synced.txt")
 	require.True(t, ok)
-	assert.Equal(t, "baseline-1", entry.ItemID)
-	assert.Equal(t, "etag-baseline", entry.ETag)
+	assert.Equal(t, "synced-1", entry.ItemID)
+	assert.Equal(t, "etag-synced", entry.ETag)
 	assert.Equal(t, int64(33), entry.LocalSize)
 	assert.True(t, entry.LocalSizeKnown)
 	assert.Equal(t, int64(44), entry.RemoteSize)
@@ -163,7 +154,7 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 // Validates: R-2.1.5, R-6.5.2
 //
 // A dry run plans from what is committed: the scratch store copies the
-// baseline table, not the cache, so a cache that lags or leads the
+// `synced` view, not the cache, so a cache that lags or leads the
 // database cannot reach the plan.
 func TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache(t *testing.T) {
 	t.Parallel()
@@ -176,12 +167,14 @@ func TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache(t *testing.T
 	require.NoError(t, err)
 
 	// One row reaches the database behind the cache, one the cache alone.
-	require.NoError(t, upsertBaselineRowTx(ctx, store.db, &syncdomain.BaselineEntry{
-		Path: "committed.txt", DriveID: driveID, ItemID: "item-committed", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
-	}))
-	store.cachedBaseline().put(&syncdomain.BaselineEntry{
+
+	_, err = store.db.ExecContext(ctx, `INSERT INTO items (item_type, agreed, agreed_name, l_presence, r_presence, r_id)
+			VALUES ('file', 1, 'committed.txt', 1, 1, 'item-committed')`)
+
+	require.NoError(t, err)
+	store.cachedSyncedState().swap(indexSyncedEntries([]*syncdomain.SyncedEntry{{
 		Path: "cache-only.txt", DriveID: driveID, ItemID: "item-cache-only", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
-	})
+	}}))
 
 	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
 	require.NoError(t, err)
@@ -209,7 +202,8 @@ func TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom(t *testing.
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
 		DriveID: driveID, ItemID: "remote-1", Path: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", SizeUnknown: true,
 	}}, "", driveID))
-	require.NoError(t, store.RecordLocalMoveIntent(ctx, "old-name.txt", "new-name.txt"))
+
+	seedBegunMoveHere(t, store)
 
 	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
 	require.NoError(t, err)
@@ -222,17 +216,42 @@ func TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom(t *testing.
 			{Path: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "other", Size: 0},
 		}))
 	}
-	live, err := store.ReadPlanningSnapshot(ctx, driveID, syncdomain.ContentFilterConfig{})
+
+	requireScratchLooksAsTheStoreDoes(t, store, scratch)
+}
+
+// seedBegunMoveHere is a synced file whose move here from old-name.txt to
+// new-name.txt was begun and not recorded as done.
+func seedBegunMoveHere(t *testing.T, store *SyncStore) {
+	t.Helper()
+
+	held := syncdecide.Held{
+		Presence: syncdecide.Has, Place: syncdecide.Place{Name: "old-name.txt"}, Version: 1,
+		Facts: syncdecide.Facts{ID: "moved", Hash: "h", Size: 3},
+	}
+	item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFile, Agreed: &syncdecide.Agreement{Place: held.Place, Version: 1}}
+	item.Sides = [2]syncdecide.Held{held, held}
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	step := &syncdecide.Step{
+		Kind: syncdecide.Move, Item: 1, Type: item.Type, Side: syncdecide.Here,
+		Before: held, To: syncdecide.Place{Name: "new-name.txt"}, Version: 1,
+	}
+	require.NoError(t, store.NoteStep(t.Context(), step, noteOf(step, &held.Facts, 1)))
+}
+
+func requireScratchLooksAsTheStoreDoes(t *testing.T, store, scratch *SyncStore) {
+	t.Helper()
+
+	options := &LookOptions{Began: 2}
+	known, look, err := store.ReadLook(t.Context(), options)
 	require.NoError(t, err)
-	dry, err := scratch.ReadPlanningSnapshot(ctx, driveID, syncdomain.ContentFilterConfig{})
+	dryKnown, dryLook, err := scratch.ReadLook(t.Context(), options)
 	require.NoError(t, err)
 
-	assert.Equal(t, live.Local, dry.Local)
-	assert.Equal(t, live.Remote, dry.Remote)
-	assert.Equal(t, live.Comparisons, dry.Comparisons)
-
-	require.Len(t, live.Comparisons, 1, "the old name is not planned")
-	assert.False(t, live.Comparisons[0].CurrentEqual, "an unknown size does not make an empty file equal")
-	require.Len(t, live.Remote, 1)
-	assert.False(t, live.Remote[0].SizeKnown)
+	assert.Equal(t, known, dryKnown)
+	assert.Equal(t, look, dryLook)
+	require.Len(t, dryKnown.Items, 1)
+	assert.NotNil(t, dryKnown.Items[0].Sides[syncdecide.Here].Begun, "the move that was begun is known")
+	require.Len(t, dryLook[syncdecide.OneDrive].Entries, 1)
+	assert.True(t, dryLook[syncdecide.OneDrive].Entries[0].Facts.SizeUnknown)
 }

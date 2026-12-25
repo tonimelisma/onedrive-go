@@ -1,19 +1,18 @@
 package sync
 
 import (
-	"context"
 	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// logPassStarting opens a one-shot pass. Whether the pass checks the whole of
+// logPassStarting opens a pass. Whether the pass checks the whole of
 // OneDrive is decided after the first one starts, so full_reconcile is what
 // the run asked for there and what was decided on a follow-up pass.
-func (r *oneShotRunner) logPassStarting(pass int, mode syncdomain.SyncMode, opts RunOptions) {
-	r.deps.logger.Info("sync pass starting",
-		slog.String("run_id", r.runID),
+func (rt *engineFlow) logPassStarting(pass int, mode syncdomain.SyncMode, opts RunOptions) {
+	rt.deps.logger.Info("sync pass starting",
+		slog.String("run_id", rt.runID),
 		slog.Int("pass", pass),
 		slog.String("mode", mode.String()),
 		slog.Bool("dry_run", opts.DryRun),
@@ -23,35 +22,11 @@ func (r *oneShotRunner) logPassStarting(pass int, mode syncdomain.SyncMode, opts
 	)
 }
 
-// logNoFurtherPass says why the run ends with this pass: the counts are what
-// oneShotFollowUpWanted and oneShotScopeWait decide on.
-func (r *oneShotRunner) logNoFurtherPass(ctx context.Context, pass int, result oneShotPass, stoppedAtPassBound bool) {
-	_, paused := r.sched.EarliestPauseTrialAt()
-	attrs := []any{
-		slog.String("run_id", r.runID),
-		slog.Int("pass", pass),
-		slog.Bool("canceled", ctx.Err() != nil),
-		slog.Bool("pass_limit_reached", stoppedAtPassBound),
-		slog.Bool("onedrive_paused", paused),
-		slog.Int("renames", result.followUp.Renames),
-		slog.Int("deferred", result.followUp.Deferred),
-		slog.Int("dropped", result.followUp.Dropped),
-	}
-	if result.report != nil {
-		attrs = append(attrs,
-			slog.Int("succeeded", result.report.Succeeded),
-			slog.Int("failed", result.report.Failed),
-			slog.Int("superseded", result.report.Superseded),
-		)
-	}
-	r.deps.logger.Debug("no follow-up sync pass", attrs...)
-}
-
 // logPlanExecuted closes the run of a plan's actions. The caller of the run
 // reports err; the record only says the actions did not all run.
-func (r *oneShotRunner) logPlanExecuted(report *Report, actions int, duration time.Duration, err error) {
-	r.deps.logger.Debug("plan executed",
-		slog.String("run_id", r.runID),
+func (rt *engineFlow) logPlanExecuted(report *Report, actions int, duration time.Duration, err error) {
+	rt.deps.logger.Debug("plan executed",
+		slog.String("run_id", rt.runID),
 		slog.Bool("completed", err == nil),
 		slog.Int("actions", actions),
 		slog.Int("succeeded", report.Succeeded),
@@ -60,24 +35,6 @@ func (r *oneShotRunner) logPlanExecuted(report *Report, actions int, duration ti
 		slog.Int("left_for_next_sync", report.LeftForNextSync),
 		slog.Duration("duration", duration),
 	)
-}
-
-func (e *Engine) completeRunOnceWithoutChanges(
-	start time.Time,
-	mode syncdomain.SyncMode,
-	opts RunOptions,
-) *Report {
-	e.logger.Info("sync pass complete: no changes detected",
-		slog.Duration("duration", e.since(start)),
-	)
-
-	report := &Report{
-		Mode:     mode,
-		DryRun:   opts.DryRun,
-		Duration: e.since(start),
-	}
-
-	return report
 }
 
 func (e *Engine) completeDryRunReport(start time.Time, report *Report) *Report {
@@ -96,12 +53,14 @@ func (e *Engine) completeDryRunReport(start time.Time, report *Report) *Report {
 	return report
 }
 
-func (e *Engine) logRunOnceCompletion(report *Report) {
-	if report == nil {
+// logPassComplete closes a pass whose plan has settled.
+func (rt *engineFlow) logPassComplete(report *Report, planned int) {
+	if planned == 0 && report.DeferredByMode.Total() == 0 && report.HeldLocalDeletes+report.HeldRemoteDeletes == 0 {
+		rt.deps.logger.Info("sync pass complete: no changes detected", slog.Duration("duration", report.Duration))
 		return
 	}
 
-	e.logger.Info("sync pass complete",
+	rt.deps.logger.Info("sync pass complete",
 		slog.Duration("duration", report.Duration),
 		slog.Int("succeeded", report.Succeeded),
 		slog.Int("failed", report.Failed),
@@ -118,30 +77,17 @@ func (e *Engine) logRunOnceCompletion(report *Report) {
 	)
 }
 
-// passCounts is what one pass's actions came to.
-type passCounts struct {
-	succeeded    int
-	failed       int
-	keptForRetry int
-	awaitingUser int
-	superseded   int
-	errors       []error
-}
-
-// setPassCounts records what one pass's actions came to on that pass's
-// report. Its failures, those kept for retry and those awaiting the user are
-// also the last pass's state while it is the run's last pass
-// (LastPassFailed, LastPassKeptForRetry, LastPassAwaitingUser), and the
-// planned actions it neither completed nor failed are left for the next sync.
-func (r *Report) setPassCounts(actions int, counts passCounts) {
-	r.Succeeded = counts.succeeded
-	r.Failed = counts.failed
-	r.LastPassFailed = counts.failed
-	r.LastPassKeptForRetry = counts.keptForRetry
-	r.LastPassAwaitingUser = counts.awaitingUser
-	r.Superseded = counts.superseded
-	r.Errors = counts.errors
-	r.LeftForNextSync = max(0, actions-counts.succeeded-counts.failed)
+// recordLeft says on a pass's report what the pass left, which is what the run
+// leaves while it is its last pass. What a look missed is in no plan, so it
+// counts as one.
+func (r *Report) recordLeft(left leftSteps, gaps lookGaps) {
+	r.LastPassFailed = left.failures()
+	r.LastPassKeptForRetry = left.kept
+	r.LastPassAwaitingUser = left.awaitsUser
+	r.LeftForNextSync = left.undone
+	if gaps.any() {
+		r.LeftForNextSync++
+	}
 }
 
 // withPass folds one more pass of a one-shot sync into the run's report and
@@ -168,8 +114,6 @@ func (r *Report) withPass(pass *Report) *Report {
 	r.LocalDeletes += pass.LocalDeletes
 	r.RemoteDeletes += pass.RemoteDeletes
 	r.ConflictCopies += pass.ConflictCopies
-	r.BaselineUpdates += pass.BaselineUpdates
-	r.Cleanups += pass.Cleanups
 	r.Succeeded += pass.Succeeded
 	r.Failed += pass.Failed
 	r.Superseded += pass.Superseded

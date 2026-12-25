@@ -170,7 +170,7 @@ func TestFullScan_SeesWhereASharedFoldersFolderIs(t *testing.T) {
 			folder := syncshortcut.ProtectedRoot{BindingID: "binding", LocalPath: was, OnlinePath: "Place", Identity: &identity}
 			other := syncshortcut.ProtectedRoot{BindingID: "theirs", LocalPath: "Theirs", OnlinePath: "Theirs", Identity: &theirs}
 			obs := NewLocalObserver(&LocalObserverInputs{
-				Baseline: syncfixture.EmptyBaseline(), Logger: synctest.TestLogger(t), ContentFilter: filter,
+				Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t), ContentFilter: filter,
 				MountBoundaryFlags: mountPoints,
 				ProtectedRoots:     func() []syncshortcut.ProtectedRoot { return []syncshortcut.ProtectedRoot{folder, other} },
 			})
@@ -217,7 +217,7 @@ func TestFolderLook_AFolderMovedBehindTheLookIsNotGone(t *testing.T) {
 	identity, err := syncfixture.MustOpenSyncTree(t, elsewhere).FolderIdentity("Docs")
 	require.NoError(t, err)
 	folder := syncshortcut.ProtectedRoot{BindingID: "binding", LocalPath: sharedFolderWas, Identity: &identity}
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: syncfixture.EmptyBaseline(), Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
 	look := folderLook{
 		o: obs, scan: newFullScan(root, 0, 0),
 		roots: []syncshortcut.ProtectedRoot{folder}, missing: map[string]*syncshortcut.FolderSighting{},
@@ -250,7 +250,7 @@ func TestFullScan_APlaceNobodyCanReadIsNotCalledTaken(t *testing.T) {
 	require.NoError(t, os.Chmod(shared, 0))
 	t.Cleanup(func() { assert.NoError(t, os.Chmod(shared, 0o700)) }) //nolint:gosec // as it was
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(), Logger: synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t),
 		ProtectedRoots: func() []syncshortcut.ProtectedRoot {
 			return []syncshortcut.ProtectedRoot{{BindingID: "binding", LocalPath: sharedFolderWas, Identity: &identity}}
 		},

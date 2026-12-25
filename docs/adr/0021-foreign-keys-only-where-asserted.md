@@ -36,7 +36,7 @@ The state database holds many references between tables, and SQLite can enforce 
 
 ## Decision
 
-The one key is `retry_work.blocked_scope_key` → `block_scopes(scope_key)`: no cascade, checked immediately. Scope rows are updated in place, because `INSERT OR REPLACE` is a delete plus an insert and the delete would hit the key. The other references are not keys, each for its own reason:
+The one key is `retry_work.scope_key` → `block_scopes(scope_key)`: no cascade, checked immediately. It is NULL for work that waits for a retry time of its own, and nothing else says that a row is blocked. Scope rows are updated in place, because `INSERT OR REPLACE` is a delete plus an insert and the delete would hit the key. The other references are not keys, each for its own reason:
 
 - `baseline` ↔ `remote_state`: a row on one side only is the create or delete signal.
 - `pending_creates`: written before the item exists.

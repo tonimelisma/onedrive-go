@@ -13,7 +13,7 @@ import (
 )
 
 // BenchmarkCommitObservationWindow times one observation window on
-// remote_state tables of 10,000 and 100,000 rows: 200 new items, as one page
+// stores with 10,000 and 100,000 OneDrive items: 200 new items, as one page
 // of a first sync's delta commits, and 2, as a watch's poll commits. A
 // window's cost should not grow with the rows already stored: a statement
 // that scans the table per window makes every poll pay for the drive's size.
@@ -81,20 +81,14 @@ func TestObservationCommit_ScansNoTablePerWindow(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	lo, hi := prefixBounds(remoteParkMarker)
-	for name, query := range map[string]struct {
-		sql  string
-		args []any
-		plan string
-	}{
-		// The partial index holds the shadowed twins alone.
-		"twin shadows": {sql: sqlListRemoteTwinShadows, plan: "USING COVERING INDEX idx_remote_state_twin_shadows"},
-		"parked rows": {
-			sql: sqlFirstParkedRemoteRow, args: []any{lo, hi},
-			plan: "SEARCH remote_state USING COVERING INDEX sqlite_autoindex_remote_state_2",
-		},
-	} {
-		assert.Contains(t, queryPlan(t, store, query.sql, query.args...), query.plan, name)
+
+	// i are the items: one scan of them for each item OneDrive holds makes
+	// reading what it holds cost the square of the drive.
+	assert.NotContains(t, strings.Split(queryPlan(t, store, sqlListRemoteState), "\n"), "SCAN i")
+	for _, query := range []string{sqlUpsertRemoteTree, sqlDeleteRemoteSubtree, sqlHasRemoteTwin} {
+		for _, table := range []string{"SCAN remote_tree", "SCAN items", "SCAN r", "SCAN a", "SCAN b"} {
+			assert.NotContains(t, strings.Split(queryPlan(t, store, query, make([]any, strings.Count(query, "?"))...), "\n"), table, query)
+		}
 	}
 }
 
@@ -124,6 +118,6 @@ func TestPrefixBounds_HoldExactlyThePathsBelowThePrefix(t *testing.T) {
 	for p, below := range map[string]bool{"a/": true, "a/b": true, "a/\U0010FFFF": true, "a": false, "a0": false, "a.b": false, "b/": false, "a//": true} {
 		assert.Equal(t, below, p >= lo && p < hi, p)
 	}
-	_, hi = prefixBounds("p/:twin:")
-	assert.Equal(t, "p/:twin;", hi)
+	_, hi = prefixBounds("p/q:")
+	assert.Equal(t, "p/q;", hi)
 }

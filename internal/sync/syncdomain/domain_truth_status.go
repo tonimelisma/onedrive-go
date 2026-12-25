@@ -21,20 +21,6 @@ func (index truthAvailabilityIndex) StatusForPath(path string) PathTruthStatus {
 	return pathTruthStatusForPath(path, index.observationByPath, index.localReadBoundaries, index.remoteReadBoundaries)
 }
 
-// StatusByPath returns the raw local/remote truth availability for a path set.
-func (index truthAvailabilityIndex) StatusByPath(paths []string) map[string]PathTruthStatus {
-	if len(paths) == 0 {
-		return nil
-	}
-
-	statusByPath := make(map[string]PathTruthStatus, len(paths))
-	for i := range paths {
-		statusByPath[paths[i]] = index.StatusForPath(paths[i])
-	}
-
-	return statusByPath
-}
-
 func truthBlockingObservationByPath(observationIssues []ObservationIssueRow) map[string]ObservationIssueRow {
 	observationByPath := make(map[string]ObservationIssueRow, len(observationIssues))
 	for i := range observationIssues {
@@ -83,91 +69,39 @@ func observationIssueBlocksTruth(issueType IssueType) bool {
 // observationIssueTruthVerdict is what an observation issue of one type says
 // about the truth of the path it names: which side of the path is unknown
 // rather than absent, and whether OneDrive's side of everything beneath the
-// path is unknown too. A read scope key on the issue can bound a subtree as
+// path is unknown too. unreadHere says that the scan could not read what is
+// there; under every other issue that blocks local truth it saw what is there.
+// A read scope key on the issue can bound a subtree as
 // well (truthReadBoundaryIssues); this verdict is what the type alone says.
 type observationIssueTruthVerdict struct {
 	blocksLocal         bool
+	unreadHere          bool
 	blocksRemote        bool
 	boundsRemoteSubtree bool
 }
 
-// truthVerdictForIssueType decides every truth verdict of an issue type in
-// one switch that names every IssueType (the exhaustive linter holds it to
-// that), so a new member is decided on both sides at once instead of falling
-// through an equality test that did not name it.
-//
-// The last member group blocks nothing: local_interrupted_removal sits at an
-// internal name the content filter hides from planning on both sides, so no
-// synced path can read as deleted through it; removed_folder_kept names what a
-// removed shared folder's release left in place, whose truth is whatever the
-// next scan finds (the release records it after the run's last plan, and every
-// full local scan clears it); every other member there is a runtime condition
-// that retry_work or a block scope carries and observation never stores.
-//
-// A value outside the enum cannot come from the store, which refuses an
-// unknown stored issue type (ParseIssueType). Should one appear anyway, its
-// path is unavailable on both sides: unknown is not absent. It bounds
-// no subtree by its type, because nothing says what it would cover; the
-// subtree boundaries are read scope keys and remote twins.
+// truthVerdictForIssueType is the truth verdict of an issue type (issueFactsOf).
 func truthVerdictForIssueType(issueType IssueType) observationIssueTruthVerdict {
-	switch issueType {
-	case IssueInvalidFilename,
-		IssuePathTooLong,
-		IssueFileTooLarge,
-		IssueCaseCollision,
-		IssueHashError,
-		IssueLocalReadDenied,
-		IssueLocalUnsyncableReplacement,
-		IssueLocalMountBoundary,
-		IssueLocalMountMissing:
-		// The scan found the path but cannot represent it.
-		return observationIssueTruthVerdict{blocksLocal: true}
-	case IssueRemoteReadDenied, IssueRemoteRootNotFound:
-		// A folder's subtree is bounded by the issue's read scope key.
-		return observationIssueTruthVerdict{blocksRemote: true}
-	case IssueRemoteNameTwin:
-		// OneDrive keeps two items under the path; the twin has no scope key,
-		// so its type is what bounds the subtree it holds twice.
-		return observationIssueTruthVerdict{blocksRemote: true, boundsRemoteSubtree: true}
-	case IssueLocalInterruptedRemoval,
-		IssueRemovedFolderKept,
-		IssueUnauthorized,
-		IssueRemoteWriteDenied,
-		IssueQuotaExceeded,
-		IssueRateLimited,
-		IssueLocalWriteDenied,
-		IssueDiskFull,
-		IssueServiceOutage,
-		IssueFileTooLargeForSpace,
-		IssueLocalNameTooLong,
-		IssueLocalReadOnly,
-		IssueDeletesHeld,
-		IssueRemoteFolderUnverifiable,
-		IssueLocalFileTooLarge,
-		IssueLocalBusy,
-		IssueLocalCallAbandoned,
-		IssueLocalCrossDevice,
-		IssueUnsupportedOperation,
-		IssueMalwareDetected,
-		IssueLocalDatabaseOpen,
-		IssueUploadVerification,
-		IssueDownloadIntegrity,
-		IssueRequestTimeout,
-		IssueTransientConflict,
-		IssueTransientNotFound,
-		IssueResourceLocked,
-		IssueTransferURLRejected:
-		return observationIssueTruthVerdict{}
-	default:
-		return observationIssueTruthVerdict{blocksLocal: true, blocksRemote: true}
-	}
+	facts, _ := issueFactsOf(issueType)
+
+	return facts.truth
 }
 
 // ObservationIssueBlocksLocalTruth reports whether an observation issue at a
-// path makes that path's local truth unavailable, so the planner reads the
+// path makes that path's local truth unavailable, so the decision reads the
 // path as unknown rather than absent (truthVerdictForIssueType).
 func ObservationIssueBlocksLocalTruth(issueType IssueType) bool {
 	return truthVerdictForIssueType(issueType).blocksLocal
+}
+
+// HidesWhatIsHere reports whether what is missing elsewhere here may be what is
+// at the issue's path: the scan could not see into the path, or saw something
+// it cannot tell apart, as a name OneDrive refuses. One file that cannot be read
+// holds nothing else: it has no read boundary (ScopeKey).
+func (r *ObservationIssueRow) HidesWhatIsHere() bool {
+	verdict := truthVerdictForIssueType(r.IssueType)
+
+	return verdict.blocksLocal && (!verdict.unreadHere || !r.ScopeKey.IsZero())
 }
 
 // observationIssueBlocksRemoteTruth reports whether an observation issue at a

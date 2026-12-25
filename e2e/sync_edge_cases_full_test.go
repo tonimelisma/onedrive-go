@@ -55,7 +55,7 @@ func TestE2E_Sync_EmptyDirectory(t *testing.T) {
 	// Re-run sync until delta catches up and the deletion propagates locally.
 	// Incremental delta (with saved token) is required because a fresh delta
 	// only lists existing items, so the deletion would be invisible.
-	// Delete safety protection won't trigger (< 10 baseline items).
+	// Delete safety protection won't trigger (< 10 synced items).
 	requireSyncEventuallyConverges(
 		t,
 		cfgPath,
@@ -125,9 +125,8 @@ func TestE2E_Sync_NestedDeletion(t *testing.T) {
 
 	// Delta endpoint may lag behind REST. Re-sync until
 	// delta catches up and the tree deletion propagates locally.
-	// With cascade expansion (sync-planning.md §Folder Delete Cascade),
-	// once delta reports the parent folder deletion, all children are
-	// deleted in a single pass — no need for multiple delta cycles.
+	// Once delta reports the folder's deletion, everything in it is deleted
+	// in a single pass, with no need for more delta cycles.
 	requireSyncEventuallyConverges(
 		t,
 		cfgPath,
@@ -158,7 +157,7 @@ func TestE2E_Sync_NestedDeletion(t *testing.T) {
 
 // TestE2E_SyncIsolated_MtimeOnlyChange validates that changing only mtime (without
 // content change) does not trigger a re-upload. The scanner compares hashes
-// against baseline and discards events where hashes match.
+// against the synced state and discards events where hashes match.
 func TestE2E_SyncIsolated_MtimeOnlyChange(t *testing.T) {
 	t.Parallel()
 	registerLogDump(t)
@@ -185,7 +184,7 @@ func TestE2E_SyncIsolated_MtimeOnlyChange(t *testing.T) {
 	// elsewhere can still make the global run report unrelated deferred work.
 	// Single pass by design: the one pass after the mtime change must upload nothing.
 	out := assertSyncLeavesLocalTreeStable(t, cfgPath, env, localDir, "sync", "--upload-only")
-	assert.NotContains(t, out, "Uploaded "+testFolder+"/", "mtime-only change should not trigger upload when hash matches baseline")
+	assert.NotContains(t, out, "Uploaded "+testFolder+"/", "mtime-only change should not trigger upload when hash matches the synced state")
 }
 
 // TestE2E_Sync_IdempotentReSync validates that re-syncing immediately after

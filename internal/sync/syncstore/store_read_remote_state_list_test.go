@@ -20,6 +20,7 @@ func TestSyncStore_ListRemoteStateAndRejectMismatchedDriveLookup(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
+		{DriveID: driveID, ItemID: "docs", Path: "docs", ItemType: syncdomain.ItemTypeFolder},
 		{
 			DriveID:  driveID,
 			ItemID:   "item-b",
@@ -38,16 +39,18 @@ func TestSyncStore_ListRemoteStateAndRejectMismatchedDriveLookup(t *testing.T) {
 
 	rows, err := store.ListRemoteState(ctx)
 	require.NoError(t, err)
-	require.Len(t, rows, 2)
-	assert.Equal(t, driveID, rows[0].DriveID)
-	assert.Equal(t, driveID, rows[1].DriveID)
-	assert.ElementsMatch(t, []string{"docs/a.txt", "docs/b.txt"}, []string{rows[0].Path, rows[1].Path})
+	paths := make([]string, len(rows))
+	for i := range rows {
+		paths[i] = rows[i].Path
+		assert.Equal(t, driveID, rows[i].DriveID)
+	}
+	assert.ElementsMatch(t, []string{"docs", "docs/a.txt", "docs/b.txt"}, paths)
 
-	row, found, err := store.GetRemoteStateByPath(ctx, "docs/a.txt", driveID)
+	row, found, err := store.GetRemoteStateByID(ctx, driveID, "item-a")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NotNil(t, row)
-	assert.Equal(t, "item-a", row.ItemID)
+	assert.Equal(t, "docs/a.txt", row.Path)
 }
 
 // Validates: R-2.2
@@ -60,6 +63,8 @@ func TestSyncStore_ListRemoteState_PreservesPerRowDriveOwnership(t *testing.T) {
 	sharedDriveID := driveid.New("shared-drive")
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
+		{DriveID: contentDriveID, ItemID: "docs", Path: "docs", ItemType: syncdomain.ItemTypeFolder},
+		{DriveID: sharedDriveID, ItemID: "shared", Path: "Shared", ItemType: syncdomain.ItemTypeFolder},
 		{
 			DriveID:  contentDriveID,
 			ItemID:   "item-configured",
@@ -78,7 +83,7 @@ func TestSyncStore_ListRemoteState_PreservesPerRowDriveOwnership(t *testing.T) {
 
 	rows, err := store.ListRemoteState(ctx)
 	require.NoError(t, err)
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 4)
 
 	byPath := make(map[string]syncdomain.RemoteStateRow, len(rows))
 	for i := range rows {
@@ -90,7 +95,7 @@ func TestSyncStore_ListRemoteState_PreservesPerRowDriveOwnership(t *testing.T) {
 }
 
 // Validates: R-2.2
-func TestSyncStore_GetRemoteStateByPath_RejectsMismatchedDriveWhenStateAlreadyConfigured(t *testing.T) {
+func TestSyncStore_GetRemoteStateByID_RejectsMismatchedDriveWhenStateAlreadyConfigured(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -99,6 +104,8 @@ func TestSyncStore_GetRemoteStateByPath_RejectsMismatchedDriveWhenStateAlreadyCo
 	attemptedDriveID := driveid.New("attempted-drive")
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
+		DriveID: contentDriveID, ItemID: "docs", Path: "docs", ItemType: syncdomain.ItemTypeFolder,
+	}, {
 		DriveID:  contentDriveID,
 		ItemID:   "item-a",
 		Path:     "docs/a.txt",
@@ -106,7 +113,7 @@ func TestSyncStore_GetRemoteStateByPath_RejectsMismatchedDriveWhenStateAlreadyCo
 		Hash:     "hash-a",
 	}}, "delta-token", contentDriveID))
 
-	row, found, err := store.GetRemoteStateByPath(ctx, "docs/a.txt", attemptedDriveID)
+	row, found, err := store.GetRemoteStateByID(ctx, attemptedDriveID, "item-a")
 	require.Error(t, err)
 	assert.Nil(t, row)
 	assert.False(t, found)
@@ -123,6 +130,8 @@ func TestSyncStore_CommitObservation_UpdatesPerRowDriveOwnershipWithoutOtherMeta
 	sharedDriveID := driveid.New("shared-drive")
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
+		ItemID: "shared", Path: "Shared", ItemType: syncdomain.ItemTypeFolder,
+	}, {
 		ItemID:   "item-shared",
 		Path:     "Shared/shared.txt",
 		ItemType: syncdomain.ItemTypeFile,
@@ -143,7 +152,7 @@ func TestSyncStore_CommitObservation_UpdatesPerRowDriveOwnershipWithoutOtherMeta
 		ETag:     "etag-shared",
 	}}, "delta-2", contentDriveID))
 
-	row, found, err := store.GetRemoteStateByPath(ctx, "Shared/shared.txt", contentDriveID)
+	row, found, err := store.GetRemoteStateByID(ctx, contentDriveID, "item-shared")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NotNil(t, row)

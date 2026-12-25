@@ -12,13 +12,13 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// requireBaselineItemAt asserts that the baseline holds itemID at path with
+// requireSyncedItemAt asserts that the synced state holds itemID at path with
 // the local hash want.
-func requireBaselineItemAt(t *testing.T, bl syncdomain.BaselineView, path, itemID, localHash string) {
+func requireSyncedItemAt(t *testing.T, bl syncdomain.SyncedState, path, itemID, localHash string) {
 	t.Helper()
 
 	entry, ok := bl.GetByPath(path)
-	require.True(t, ok, "baseline row for %s", path)
+	require.True(t, ok, "synced row for %s", path)
 	assert.Equal(t, itemID, entry.ItemID)
 	assert.Equal(t, localHash, entry.LocalHash)
 }
@@ -39,7 +39,7 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
 	h := newSyncHarness(t, remote)
 	runScenarioPass(t, h.eng)
-	before, err := h.eng.baseline.Load(t.Context())
+	before, err := h.eng.store.Load(t.Context())
 	require.NoError(t, err)
 	aRow, ok := before.GetByPath("a.txt")
 	require.True(t, ok)
@@ -49,7 +49,7 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	remote.deleteRemotely("item-b")
 	remote.move("item-a", "root", "b.txt")
 	capture := &crashCapture{
-		point:  syncdomain.CrashPointLocalMoveDestinationRemoved,
+		point:  syncdomain.CrashPointLocalDeleteDone,
 		srcDir: filepath.Dir(h.syncRoot), dstDir: t.TempDir(), remote: remote,
 	}
 	h.eng.armExecCrash(capture.hook)
@@ -58,10 +58,10 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	recovered := capture.reopen(t)
 
 	assert.Equal(t, map[string]string{"a.txt": "alpha\n", "keep.txt": "keep\n"}, harnessLocalTree(t, recovered.syncRoot))
-	crashed, err := recovered.eng.baseline.Load(t.Context())
+	crashed, err := recovered.eng.store.Load(t.Context())
 	require.NoError(t, err)
-	requireBaselineItemAt(t, crashed, "a.txt", aRow.ItemID, aRow.LocalHash)
-	requireBaselineItemAt(t, crashed, "b.txt", bRow.ItemID, bRow.LocalHash)
+	requireSyncedItemAt(t, crashed, "a.txt", aRow.ItemID, aRow.LocalHash)
+	requireSyncedItemAt(t, crashed, "b.txt", bRow.ItemID, bRow.LocalHash)
 
 	recovered.eng.hooks.oneShotPassLimit = 1
 	report := runScenarioPass(t, recovered.eng)
@@ -75,8 +75,8 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	assert.NotContains(t, recovered.remote.deletes, "item-a")
 	assert.Equal(t, map[string]string{"b.txt": "alpha\n", "keep.txt": "keep\n"}, recovered.remote.tree())
 	assert.Equal(t, map[string]string{"b.txt": "alpha\n", "keep.txt": "keep\n"}, harnessLocalTree(t, recovered.syncRoot))
-	after, err := recovered.eng.baseline.Load(t.Context())
+	after, err := recovered.eng.store.Load(t.Context())
 	require.NoError(t, err)
-	requireBaselineItemAt(t, after, "b.txt", aRow.ItemID, aRow.LocalHash)
+	requireSyncedItemAt(t, after, "b.txt", aRow.ItemID, aRow.LocalHash)
 	requireScenarioQuietPlan(t, recovered.eng)
 }

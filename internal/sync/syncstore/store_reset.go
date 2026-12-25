@@ -93,7 +93,7 @@ func RebindSyncRoot(ctx context.Context, dbPath string, logger *slog.Logger) (er
 // ForgetMountBoundary forgets that path, relative to the sync folder, was a
 // crossed mount point, keeping everything else, and reports whether it was
 // recorded. The next scan then reads the folder as an ordinary folder of the
-// sync folder's own disk: its content is compared with the baseline like any
+// sync folder's own disk: its content is compared with the synced state like any
 // other, so a disk's content restored into a plain folder is kept, not
 // deleted and uploaded again (R-6.2.18). The caller holds the store's
 // offline-change lock (LockDriveForOfflineChange) and has checked that the

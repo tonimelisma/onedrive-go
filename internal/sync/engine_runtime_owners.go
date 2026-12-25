@@ -1,6 +1,6 @@
 package sync
 
-// The run's scheduling state (the dependency graph, the queued and running
+// The run's scheduling state (the actions taken up, the queued and running
 // sets, the slow start, the held work and the active block scopes) is one
 // syncsched.Scheduler, which the single runtime goroutine that owns the run
 // writes and reads. What the run will report is runResults.
@@ -9,12 +9,8 @@ package sync
 type runResults struct {
 	succeeded int
 	failed    int
-	// keptForRetry counts the failures among failed that the engine keeps as
-	// retry work it runs again by itself (failureKeptForRetry).
-	keptForRetry int
-	// awaitingUser counts the failures among failed that a condition only the
-	// user can clear refused, recorded with that condition (failureAwaitsUser).
-	awaitingUser int
+	// open are the actions of the current plan whose last try failed.
+	open map[int64]openFailure
 	// superseded counts the actions the run gave up on because the truth
 	// they were planned against changed; the next pass replans them.
 	superseded int

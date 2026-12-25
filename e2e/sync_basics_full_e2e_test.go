@@ -76,7 +76,7 @@ func TestE2E_Sync_DriveRemoveAndReAdd(t *testing.T) {
 	assert.Contains(t, out, "(upload only)")
 
 	firstRelPath := filepath.ToSlash(filepath.Join(testFolder, "file1.txt"))
-	requireBaselinePathPresent(t, env, firstRelPath)
+	requireSyncedPathPresent(t, env, firstRelPath)
 
 	emptyConfig := filepath.Join(t.TempDir(), "empty.toml")
 	require.NoError(t, os.WriteFile(emptyConfig, []byte(""), 0o600))
@@ -90,6 +90,6 @@ func TestE2E_Sync_DriveRemoveAndReAdd(t *testing.T) {
 	assert.Contains(t, out, "(upload only)")
 
 	secondRelPath := filepath.ToSlash(filepath.Join(testFolder, "file2.txt"))
-	requireBaselinePathPresent(t, env, firstRelPath)
-	requireBaselinePathPresent(t, env, secondRelPath)
+	requireSyncedPathPresent(t, env, firstRelPath)
+	requireSyncedPathPresent(t, env, secondRelPath)
 }

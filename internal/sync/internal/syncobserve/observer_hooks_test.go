@@ -22,9 +22,9 @@ func TestHooks_ZeroValueIsProduction(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
-		Hooks:    Hooks{},
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
+		Hooks:  Hooks{},
 	})
 
 	watcher, err := obs.newWatcher()

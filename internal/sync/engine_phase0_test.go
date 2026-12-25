@@ -31,20 +31,20 @@ func newBootstrapWatchPipelineForTest(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
 	workers int,
-) *watchPipeline {
+) *runPipeline {
 	t.Helper()
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.sched.ResetWindows()
-	bl, err := eng.runStartup(ctx, rt.engineFlow)
+	bl, err := eng.runStartup(ctx, rt)
 	require.NoError(t, err)
 
-	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Store: eng.baseline, Logger: eng.logger, CompletionBuffer: 1024})
+	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Steps: rt.stepBook})
 	pool.Start(ctx, workers)
 	t.Cleanup(pool.Stop)
 
-	return &watchPipeline{
+	return &runPipeline{
 		bl:          bl,
 		completions: pool.Completions(),
 		mode:        mode,
@@ -219,7 +219,8 @@ func TestPhase0_RunWatch_BootstrapQuiescesWithFutureHeldRetryWork(t *testing.T) 
 	eng, syncRoot := newTestEngine(t, mock)
 	syncfixture.WriteLocalFile(t, syncRoot, "retry-later.txt", "retry me later")
 	now := eng.nowFunc()
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         1,
 		Path:         "retry-later.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,
@@ -276,16 +277,16 @@ func TestPhase0_RunWatch_DueTrialDrainsDuringBootstrapBeforeObserversStart(t *te
 	eng, syncRoot := newTestEngine(t, mock)
 	syncfixture.WriteLocalFile(t, syncRoot, "trial-held.txt", "trial upload")
 	now := eng.nowFunc()
-	require.NoError(t, eng.baseline.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: 10 * time.Second,
 		NextTrialAt:   now.Add(-time.Second),
 	}))
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("trial-held.txt"),
 		Path:         "trial-held.txt",
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     scopeKey,
-		Blocked:      true,
 		AttemptCount: 1,
 	}))
 
@@ -323,9 +324,9 @@ func TestWaitForQuiescence_EmptyGraph(t *testing.T) {
 	mock := &syncfixture.EngineMockClient{}
 	eng, _ := newTestEngine(t, mock)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
-	err := rt.runWatchUntilQuiescent(t.Context(), &watchPipeline{}, nil)
+	err := rt.runUntilSettled(t.Context(), &runPipeline{}, nil)
 	require.NoError(t, err)
 }
 
@@ -338,19 +339,20 @@ func TestWaitForQuiescence_ContextCancel(t *testing.T) {
 	mock := &syncfixture.EngineMockClient{}
 	eng, _ := newTestEngine(t, mock)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
-	rt.sched.AddForTest(&syncdomain.Action{
+	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt("stuck.txt"),
 		Path:    "stuck.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		ItemID:  "stuck-item",
-	}, 1, nil)
+	}, 1)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := rt.runWatchUntilQuiescent(ctx, &watchPipeline{}, nil)
+	err := rt.runUntilSettled(ctx, &runPipeline{}, nil)
 	require.NoError(t, err)
 }
 
@@ -370,7 +372,7 @@ func TestBootstrapSync_NoChanges(t *testing.T) {
 	ctx := t.Context()
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncBidirectional, 1)
 
-	err := testWatchRuntime(t, eng).bootstrapSync(ctx, syncdomain.SyncBidirectional, pipe)
+	err := testEngineFlow(t, eng).bootstrapSync(ctx, pipe)
 	require.NoError(t, err)
 }
 
@@ -400,14 +402,14 @@ func TestBootstrapSync_WithChanges(t *testing.T) {
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncDownloadOnly, 2)
 
 	err := synctest.RunWithin(t, ctx, "bootstrap to finish the download", func(runCtx context.Context) error {
-		return testWatchRuntime(t, eng).bootstrapSync(runCtx, syncdomain.SyncDownloadOnly, pipe)
+		return testEngineFlow(t, eng).bootstrapSync(runCtx, pipe)
 	})
 	require.NoError(t, err)
 
 	_, statErr := os.Stat(filepath.Join(syncRoot, "newfile.txt"))
 	require.NoError(t, statErr, "newfile.txt should have been downloaded")
 
-	assert.Equal(t, 0, testWatchRuntime(t, eng).sched.InFlight())
+	assert.Equal(t, 0, testEngineFlow(t, eng).sched.InFlight())
 }
 
 // Validates: R-2.5.1
@@ -416,6 +418,7 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	mock := &syncfixture.EngineMockClient{
+		GetItemFn: itemsAreGone,
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
 			// The kept folder keeps the remote side from being empty, which
 			// the delete-safety hold would rightly refuse to act on.
@@ -431,11 +434,8 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 
 	syncfixture.WriteLocalFile(t, syncRoot, "gone.txt", "delete me")
 	deleteHash := syncfixture.HashContentQuickXor(t, "delete me")
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
+	seedSyncedState(t, eng.store, ctx, []seededItem{{
 		Path:            "gone.txt",
-		DriveID:         driveID,
 		ItemID:          "gone",
 		ItemType:        syncdomain.ItemTypeFile,
 		LocalHash:       deleteHash,
@@ -451,17 +451,17 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncBidirectional, 1)
 
 	err := synctest.RunWithin(t, ctx, "bootstrap to finish the local delete", func(runCtx context.Context) error {
-		return testWatchRuntime(t, eng).bootstrapSync(runCtx, syncdomain.SyncDownloadOnly, pipe)
+		return testEngineFlow(t, eng).bootstrapSync(runCtx, pipe)
 	})
 	require.NoError(t, err)
 
 	_, statErr := os.Stat(filepath.Join(syncRoot, "gone.txt"))
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	_, found := bl.GetByPath("gone.txt")
-	assert.False(t, found, "bootstrap should settle remote delete drift from baseline + mirror truth")
+	assert.False(t, found, "bootstrap should settle remote delete drift from the synced state + mirror truth")
 }
 
 // Validates: R-2.10.5, R-6.8.9
@@ -471,7 +471,7 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 	results, cancel, eng := startDrainLoop(t)
 	defer cancel()
 	recorder := attachDebugEventRecorder(eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
@@ -479,16 +479,17 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 		NextTrialAt:   eng.nowFunc().Add(30 * time.Millisecond),
 	})
 
-	ta := rt.sched.AddForTest(&syncdomain.Action{
+	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt("trial.txt"),
 		Path:    "trial.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		ItemID:  "trial-item",
-	}, 99, nil)
-	require.NotNil(t, ta)
+	}, 99)
 
 	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:      99,
+		Item:          syncfixture.ItemAt("trial.txt"),
 		Path:          "trial.txt",
 		ActionType:    syncdomain.ActionDownload,
 		DriveID:       driveid.New(syncfixture.EngineTestDriveID),
@@ -523,12 +524,12 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 	results, cancel, eng := startDrainLoop(t)
 	defer cancel()
 	recorder := attachDebugEventRecorder(eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 
-	require.NoError(t, eng.baseline.CommitObservation(ctx, []syncdomain.ObservedItem{{
+	require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "blocked-item",
 		Path:     "blocked.txt",
@@ -542,37 +543,28 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 		TrialInterval: 10 * time.Millisecond,
 		NextTrialAt:   eng.nowFunc().Add(10 * time.Millisecond),
 	})
-	_, err := eng.baseline.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWorkKey(blockedPath, "", syncdomain.ActionDownload), testThrottleScope(), nil)
+	_, err := eng.store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork(blockedPath, "", syncdomain.ActionDownload), testThrottleScope(), nil)
 	require.NoError(t, err)
-	blocked := rt.sched.AddForTest(&syncdomain.Action{
+	blocked := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt(blockedPath),
 		Path:    blockedPath,
 		DriveID: driveID,
 		ItemID:  "blocked-item",
-		View: &syncdomain.PathView{
-			Path: blockedPath,
-			Remote: &syncdomain.RemoteState{
-				DriveID:  driveID,
-				ItemID:   "blocked-item",
-				ItemType: syncdomain.ItemTypeFile,
-				Hash:     "blocked-hash",
-				Size:     42,
-			},
-		},
-	}, 2, nil)
-	require.NotNil(t, blocked)
+	}, 2)
 	rt.sched.Hold(blocked, syncsched.HeldScope, testThrottleScope(), time.Time{})
 
-	ta := rt.sched.AddForTest(&syncdomain.Action{
+	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
+		Item:    syncfixture.ItemAt("trial.txt"),
 		Path:    "trial.txt",
 		DriveID: driveID,
 		ItemID:  "trial-item",
-	}, 1, nil)
-	require.NotNil(t, ta)
+	}, 1)
 
 	results <- syncdomain.ActionCompletion{
 		ActionID:      1,
+		Item:          syncfixture.ItemAt("trial.txt"),
 		Path:          "trial.txt",
 		ActionType:    syncdomain.ActionUpload,
 		DriveID:       driveID,
@@ -605,7 +597,7 @@ func TestPhase0_ObserveLocalChanges_ClearsResolvedFilePermissionIssueWithoutDele
 	require.NoError(t, os.MkdirAll(filepath.Join(eng.syncRoot, "docs"), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(eng.syncRoot, "docs", "file.txt"), []byte("ok"), 0o600))
 
-	syncstoretest.SeedObservationIssueRowForTest(t, eng.baseline, &syncdomain.ObservationIssue{
+	syncstoretest.SeedObservationIssueRowForTest(t, eng.store, &syncdomain.ObservationIssue{
 		Path:      "docs/file.txt",
 		DriveID:   eng.driveID,
 		IssueType: syncdomain.IssueLocalReadDenied,
@@ -614,19 +606,19 @@ func TestPhase0_ObserveLocalChanges_ClearsResolvedFilePermissionIssueWithoutDele
 	retryRow := syncfixture.TestRetryWorkRow("docs/file.txt", "", syncdomain.ActionUpload)
 	retryRow.AttemptCount = 3
 	retryRow.NextRetryAt = eng.nowFunc().Add(time.Minute).UnixNano()
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &retryRow))
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &retryRow))
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
 	_, _, err = testEngineFlow(t, eng).refreshAndCommitLocalCurrentState(ctx, bl)
 	require.NoError(t, err)
 
-	observationIssues, err := eng.baseline.ListObservationIssues(ctx)
+	observationIssues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, observationIssues)
 
-	rows, err := eng.baseline.ListRetryWork(ctx)
+	rows, err := eng.store.ListRetryWork(ctx)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "docs/file.txt", rows[0].Path)
@@ -634,38 +626,31 @@ func TestPhase0_ObserveLocalChanges_ClearsResolvedFilePermissionIssueWithoutDele
 }
 
 // Validates: R-2.10.5
-func TestPhase0_BlockScopeFailureDoesNotReadmitDependentEarly(t *testing.T) {
+func TestPhase0_ABlockScopeFailureKeepsItsActionAlone(t *testing.T) {
 	t.Parallel()
 
 	results, cancel, eng := startDrainLoop(t)
 	defer cancel()
 	recorder := attachDebugEventRecorder(eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 
-	parent := rt.sched.AddForTest(&syncdomain.Action{
+	parent := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
+		Item:    syncfixture.ItemAt("parent.txt"),
 		Path:    "parent.txt",
 		DriveID: driveID,
 		ItemID:  "parent-item",
-	}, 1, nil)
-	require.NotNil(t, parent)
-
-	child := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionUpload,
-		Path:    "child.txt",
-		DriveID: driveID,
-		ItemID:  "child-item",
-	}, 2, []int64{1})
-	require.Nil(t, child)
+	}, 1)
 
 	rt.dispatchCh <- parent
 	readReady(t, rt.dispatchCh)
 
 	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   1,
+		Item:       syncfixture.ItemAt("parent.txt"),
 		Path:       "parent.txt",
 		ActionType: syncdomain.ActionUpload,
 		DriveID:    driveID,
@@ -680,16 +665,11 @@ func TestPhase0_BlockScopeFailureDoesNotReadmitDependentEarly(t *testing.T) {
 		return event.Type == engineDebugEventScopeActivated && event.ScopeKey == testThrottleScope()
 	}, "block scope activated from action completion")
 
-	select {
-	case ta := <-rt.dispatchCh:
-		require.Failf(t, "dependent dispatched early", "unexpected path %s", ta.Action.Path)
-	default:
-	}
 	cancel()
 	assert.True(t, isTestBlockScopeed(eng, testThrottleScope()),
 		"block scope should be activated from the action completion")
 
-	retryRows, err := eng.baseline.ListRetryWork(ctx)
+	retryRows, err := eng.store.ListRetryWork(ctx)
 	require.NoError(t, err)
 	assert.Len(t, retryRows, 1, "only the exact failed action should persist retry_work")
 	assert.Equal(t, "parent.txt", retryRows[0].Path)
@@ -722,11 +702,11 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
 	ready := setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	rt.runFullRemoteRefreshAsync(ctx, bl)

@@ -14,10 +14,6 @@ const (
 	// CrashPointLocalMoveDone: the local rename happened; the outcome is not
 	// committed.
 	CrashPointLocalMoveDone = "exec.local_move_done"
-	// CrashPointLocalMoveDestinationRemoved: a local move that replaces its
-	// destination deleted the destination's file; the rename has not
-	// happened and the outcome is not committed.
-	CrashPointLocalMoveDestinationRemoved = "exec.local_move_destination_removed"
 	// CrashPointUploadCreatedUnrecorded: OneDrive holds the new file's empty
 	// item; the pending-create record naming it is not written (the creating
 	// request was in flight when the process died). Only the intent row,

@@ -49,13 +49,13 @@ func deleteSafetyFilePath(syncRoot string, i int) string {
 func readHeldDeletes(t *testing.T, eng *testEngine) []syncstore.HeldDeleteRow {
 	t.Helper()
 
-	rows, err := syncstore.QueryHeldDeleteRowsWithRunner(t.Context(), syncstoretest.RawDB(t, eng.baseline))
+	rows, err := syncstore.QueryHeldDeleteRowsWithRunner(t.Context(), syncstoretest.RawDB(t, eng.store))
 	require.NoError(t, err)
 	return rows
 }
 
 // Validates: R-6.2.5, R-6.4.2
-func TestPlanner_MassRemoteDeleteIsHeldForConfirmation(t *testing.T) {
+func TestDeleteSafety_MassRemoteDeleteIsHeldForConfirmation(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 100)
@@ -80,7 +80,7 @@ func TestPlanner_MassRemoteDeleteIsHeldForConfirmation(t *testing.T) {
 	assert.Equal(t, "remote", held[0].Side)
 	assert.Equal(t, string(syncdomain.DeleteSafetyReasonTooMany), held[0].Reason)
 
-	snapshot, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
+	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
 	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	require.Len(t, groups, 1)
@@ -103,7 +103,7 @@ func TestPlanner_MassRemoteDeleteIsHeldForConfirmation(t *testing.T) {
 }
 
 // Validates: R-6.2.5, R-6.4.2
-func TestPlanner_MassLocalDeleteAfterAnomalousFullRefreshIsHeld(t *testing.T) {
+func TestDeleteSafety_MassLocalDeleteAfterAnomalousFullRefreshIsHeld(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 3)
@@ -135,7 +135,7 @@ func TestPlanner_MassLocalDeleteAfterAnomalousFullRefreshIsHeld(t *testing.T) {
 }
 
 // Validates: R-6.2.5, R-6.4.2
-func TestPlanner_DeleteGuardBelowThresholdProceeds(t *testing.T) {
+func TestDeleteSafety_DeleteGuardBelowThresholdProceeds(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 100)
@@ -154,7 +154,7 @@ func TestPlanner_DeleteGuardBelowThresholdProceeds(t *testing.T) {
 }
 
 // Validates: R-6.2.5, R-6.4.2
-func TestPlanner_DeleteGuardIgnoresMoves(t *testing.T) {
+func TestDeleteSafety_DeleteGuardIgnoresMoves(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 100)
@@ -172,7 +172,7 @@ func TestPlanner_DeleteGuardIgnoresMoves(t *testing.T) {
 }
 
 // Validates: R-6.2.5, R-6.4.2
-func TestPlanner_EmptiedLocalSideHoldsEvenFewDeletes(t *testing.T) {
+func TestDeleteSafety_EmptiedLocalSideHoldsEvenFewDeletes(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 3)
@@ -273,7 +273,7 @@ func TestRunOnce_ConfirmDeletesKeepsDeletesThatAppearedAfterTheUserLooked(t *tes
 //
 // A process removing files below the threshold per pass (a failing disk, a
 // misbehaving app, a cron job) used to empty the drive one small batch at a
-// time: every plan judged only its own deletes against a baseline the
+// time: every plan judged only its own deletes against a synced state the
 // previous passes had already shrunk. The unconfirmed deletes run within the
 // window now count with the next plan's.
 func TestRunOnce_SlowDeletionAcrossPassesIsHeldWithinTheWindow(t *testing.T) {
@@ -339,4 +339,37 @@ func TestRunOnce_DeletesOlderThanTheWindowStopCounting(t *testing.T) {
 	report := runScenarioPass(t, eng)
 	assert.Zero(t, report.HeldRemoteDeletes, "a day later the first 40 no longer count: 40 of 163 is below max(50, 49)")
 	assert.Len(t, remote.deletes, 80)
+}
+
+// Validates: R-6.2.5, R-2.17.4
+//
+// What takes the place of an item whose delete is held waits with the delete,
+// and the rest of the run goes on.
+func TestRunOnce_WhatNeedsAHeldDeleteWaits(t *testing.T) {
+	t.Parallel()
+
+	remote := seedDeleteSafetyRemote(t, 200)
+	eng, syncRoot := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	for i := range 70 {
+		require.NoError(t, os.Remove(deleteSafetyFilePath(syncRoot, i)))
+	}
+	replaced := deleteSafetyFilePath(syncRoot, 0)
+	require.NoError(t, os.Mkdir(replaced, 0o700))
+	syncfixture.WriteLocalFile(t, syncRoot, "Photos/f000.txt/in.txt", "in\n")
+	syncfixture.WriteLocalFile(t, syncRoot, "Photos/new.txt", "new\n")
+
+	report := runScenarioPass(t, eng)
+	assert.Equal(t, 70, report.HeldRemoteDeletes)
+	tree := remote.tree()
+	assert.Equal(t, "file 0\n", tree["Photos/f000.txt"], "the file whose delete is held keeps its name")
+	assert.Equal(t, "new\n", tree["Photos/new.txt"])
+	assert.Empty(t, remote.deletes)
+
+	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{ConfirmDeletes: true})
+	require.NoError(t, err)
+	assert.Zero(t, report.Failed)
+	runScenarioUntilDone(t, eng)
+	assert.Equal(t, "in\n", remote.tree()["Photos/f000.txt/in.txt"])
+	assert.Equal(t, harnessLocalTree(t, syncRoot), remote.tree())
 }

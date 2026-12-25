@@ -23,17 +23,14 @@ func completeExecutorInputs(t *testing.T) ExecutorInputs {
 	dl := &syncfixture.ExecutorMockDownloader{}
 	ul := &syncfixture.ExecutorMockUploader{}
 	logger := synctest.TestLogger(t)
-	records := syncfixture.NewMemoryExecutorRecords(time.Now)
 
 	return ExecutorInputs{
-		Items:          &syncfixture.ExecutorMockItemClient{},
-		Transfers:      driveops.NewTransferManager(dl, ul, nil, logger),
-		SyncTree:       syncTree,
-		DriveID:        driveid.New(synctest.TestDriveID),
-		Logger:         logger,
-		PendingCreates: records,
-		MoveIntents:    records,
-		Now:            time.Now,
+		Items:     &syncfixture.ExecutorMockItemClient{},
+		Transfers: driveops.NewTransferManager(dl, ul, nil, logger),
+		SyncTree:  syncTree,
+		DriveID:   driveid.New(synctest.TestDriveID),
+		Logger:    logger,
+		Now:       time.Now,
 	}
 }
 
@@ -42,9 +39,7 @@ func completeExecutorInputs(t *testing.T) ExecutorInputs {
 // An executor configuration is built whole or not at all: inputs that lack
 // a required field are refused, naming it, and the optional ones (remote
 // root, content filter, sync folder identity, path convergence, hooks) may
-// be zero. The pending-create and move-intent records are
-// required: production always has them, so an executor without one would
-// run code production never runs (a create with no intent recorded).
+// be zero.
 func TestNewExecutorConfig_RejectsEachMissingRequiredField(t *testing.T) {
 	t.Parallel()
 
@@ -62,8 +57,6 @@ func TestNewExecutorConfig_RejectsEachMissingRequiredField(t *testing.T) {
 		{field: "SyncTree", clear: func(in *ExecutorInputs) { in.SyncTree = nil }},
 		{field: "DriveID", clear: func(in *ExecutorInputs) { in.DriveID = driveid.ID{} }},
 		{field: "Logger", clear: func(in *ExecutorInputs) { in.Logger = nil }},
-		{field: "PendingCreates", clear: func(in *ExecutorInputs) { in.PendingCreates = nil }},
-		{field: "MoveIntents", clear: func(in *ExecutorInputs) { in.MoveIntents = nil }},
 		{field: "Now", clear: func(in *ExecutorInputs) { in.Now = nil }},
 	} {
 		t.Run(tc.field, func(t *testing.T) {

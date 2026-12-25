@@ -190,23 +190,24 @@ linters:
           allow:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncdomain$
             - github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut$
+            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide$
           deny:
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync$
-              desc: the store imports the vocabulary and the shortcut-root planners it runs in its transactions
+              desc: the store imports the vocabulary, the types of the decision it keeps and the shortcut-root planners it runs in its transactions
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
-              desc: the store imports the vocabulary and the shortcut-root planners it runs in its transactions
-        sync-plan-only-domain:
+              desc: the store imports the vocabulary, the types of the decision it keeps and the shortcut-root planners it runs in its transactions
+        sync-decide-only-domain:
           list-mode: lax
           files:
-            - "**/internal/sync/internal/syncplan/*.go"
+            - "**/internal/sync/internal/syncdecide/*.go"
             - "!$test"
           allow:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncdomain$
           deny:
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync$
-              desc: the planner imports the vocabulary alone, never the store, the observers or the executor
+              desc: the decision imports the vocabulary alone, never the store, the observers or the executor
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
-              desc: the planner imports the vocabulary alone, never the store, the observers or the executor
+              desc: the decision imports the vocabulary alone, never the store, the observers or the executor
         sync-observe-only-domain-and-shortcut:
           list-mode: lax
           files:
@@ -227,11 +228,12 @@ linters:
             - "!$test"
           allow:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncdomain$
+            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide$
           deny:
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync$
-              desc: the executor imports the vocabulary alone and reaches the store through its own interface
+              desc: the executor imports the vocabulary and the steps of the decision, and reaches the store through its own interface
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
-              desc: the executor imports the vocabulary alone and reaches the store through its own interface
+              desc: the executor imports the vocabulary and the steps of the decision, and reaches the store through its own interface
         sync-sched-only-domain:
           list-mode: lax
           files:
@@ -253,7 +255,7 @@ linters:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncdomain$
             - github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut$
             - github.com/tonimelisma/onedrive-go/internal/sync/syncstore$
-            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan$
+            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched$
@@ -284,11 +286,12 @@ linters:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut$
             - github.com/tonimelisma/onedrive-go/internal/sync/syncstore$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture$
+            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide$
           deny:
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync$
-              desc: the test-store helpers import the vocabulary, the store and the fixtures
+              desc: the test-store helpers import the vocabulary, the store with what it keeps, and the fixtures
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
-              desc: the test-store helpers import the vocabulary, the store and the fixtures
+              desc: the test-store helpers import the vocabulary, the store with what it keeps, and the fixtures
         multisync-no-graph:
           files:
             - "**/internal/multisync/*.go"

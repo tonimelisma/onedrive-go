@@ -37,14 +37,16 @@ type ObservationIssueRow struct {
 
 // RetryWorkFailure records one exact work item that still needs a retry. The
 // retry_work table owns attempt counting and backoff state for delayed exact
-// retry rows. Blocked scope rows use the exact RetryWorkKey plus ScopeKey
+// retry rows. Blocked scope rows use the exact RetryWork plus ScopeKey
 // directly; they are not modeled as the same failure shape.
 type RetryWorkFailure struct {
-	Work     RetryWorkKey
-	ScopeKey ScopeKey
+	Work RetryWork
 	// ConditionType is set when a condition only the user can clear refused
 	// the work; the row then shows under that condition in status.
 	ConditionType IssueType
+	// Refusals is how many tries in a row the failure stands for when they were
+	// not recorded one by one, zero for the one that failed now.
+	Refusals int
 }
 
 // ObservedItem represents a single item from a delta API response, ready
@@ -52,7 +54,7 @@ type RetryWorkFailure struct {
 type ObservedItem struct {
 	DriveID  driveid.ID
 	ItemID   string
-	ParentID string // places the children of a shadowed remote twin (store_remote_twins.go)
+	ParentID string // the folder it is in
 	Path     string
 	ItemType ItemType
 	Hash     string
@@ -62,12 +64,27 @@ type ObservedItem struct {
 	Mtime       int64
 	ETag        string
 	IsDeleted   bool
-	// ReuploadLocal also forgets the deleted item's baseline rows, subtree
+	// Missing says that OneDrive did not report the delete: a complete listing
+	// lacked the item, and a direct read did not find it.
+	Missing bool
+	// ReuploadLocal also forgets the deleted item's synced rows, subtree
 	// included, so its local copy plans as an upload (R-2.15.3).
 	ReuploadLocal bool
 }
 
-// RemoteStateRow represents a row from the remote_state table.
+// Unanswered are the remembered items a listing of everything lacked and
+// OneDrive did not answer about when it was asked (R-2.15.3).
+type Unanswered struct {
+	IDs []string
+	// Lost says that OneDrive had lost changes before the listing, so what it
+	// lacks was not deleted.
+	Lost bool
+}
+
+// Any reports whether OneDrive left an item open.
+func (u *Unanswered) Any() bool { return u != nil && len(u.IDs) > 0 }
+
+// RemoteStateRow represents a row of the remote_state view.
 type RemoteStateRow struct {
 	DriveID  driveid.ID
 	ItemID   string
@@ -98,13 +115,15 @@ type LocalStateRow struct {
 
 // RetryWorkRow represents a row from the retry_work table.
 type RetryWorkRow struct {
-	Path         string
-	OldPath      string
-	ActionType   ActionType
+	Item       int64
+	Path       string
+	OldPath    string
+	ActionType ActionType
+	// ScopeKey is the block scope the work waits for, zero for work that
+	// waits for its own retry time.
 	ScopeKey     ScopeKey
-	Blocked      bool
 	AttemptCount int
-	// NextRetryAt is when a delayed row is next due, as StoredTimeNano
+	// NextRetryAt is when work under no scope is next due, as StoredTimeNano
 	// encodes it; zero, and only zero, means no time (a blocked row).
 	NextRetryAt int64
 	// ConditionType names the condition only the user can clear that refused
@@ -113,39 +132,9 @@ type RetryWorkRow struct {
 	ConditionType IssueType
 }
 
-// LocalRowIsBaselineItem reports whether the local row is the item the
-// baseline remembers at its path.
-//
-// A file with a new identity whose content is provably the synced content is
-// the synced item too: identity is a pairing hint, never a change signal.
-// A folder rebuilt with the same files gives each a new inode, and
-// requiring the old one superseded every move of them forever.
-func LocalRowIsBaselineItem(row *LocalStateRow, baseline *BaselineEntry) bool {
-	if baseline == nil {
-		return false
-	}
-	if row.ItemType != baseline.ItemType {
-		return false
-	}
-
-	return localRowIdentityMatchesBaseline(row, baseline) || localRowHoldsBaselineContent(row, baseline)
-}
-
-// localRowHoldsBaselineContent reports whether a local file provably holds
-// the synced content: both hashes known and equal, and the same size.
-func localRowHoldsBaselineContent(row *LocalStateRow, baseline *BaselineEntry) bool {
-	return row.ItemType == ItemTypeFile && row.Hash != "" && row.Hash == baseline.LocalHash &&
-		(!baseline.LocalSizeKnown || row.Size == baseline.LocalSize)
-}
-
-func localRowIdentityMatchesBaseline(row *LocalStateRow, baseline *BaselineEntry) bool {
-	rowIdentity, rowKnown := row.FileIdentity()
-	baselineIdentity, baselineKnown := baseline.FileIdentity()
-	if !rowKnown || !baselineKnown {
-		return true
-	}
-
-	return synctree.SameIdentity(rowIdentity, baselineIdentity)
+// Blocked reports whether the work waits for a block scope to end.
+func (r *RetryWorkRow) Blocked() bool {
+	return !r.ScopeKey.IsZero()
 }
 
 // FileIdentity is the row's filesystem identity, compared only through
@@ -167,14 +156,9 @@ func (r *LocalStateRow) RecordIdentity(info fs.FileInfo) {
 	r.LocalHasIdentity = true
 }
 
-// FileIdentity is the identity the baseline recorded for the synced item.
-func (b *BaselineEntry) FileIdentity() (synctree.FileIdentity, bool) {
+// FileIdentity is the identity the synced state recorded for the synced item.
+func (b *SyncedEntry) FileIdentity() (synctree.FileIdentity, bool) {
 	return localFileIdentity(b.LocalDevice, b.LocalInode, b.LocalBirthTime, b.LocalHasIdentity)
-}
-
-// FileIdentity is the identity the planner saw for the local entry.
-func (l *LocalState) FileIdentity() (synctree.FileIdentity, bool) {
-	return localFileIdentity(l.LocalDevice, l.LocalInode, l.LocalBirthTime, l.LocalHasIdentity)
 }
 
 func localFileIdentity(device, inode uint64, birthTime int64, known bool) (synctree.FileIdentity, bool) {
@@ -185,7 +169,7 @@ func localFileIdentity(device, inode uint64, birthTime int64, known bool) (synct
 	return synctree.FileIdentity{Device: device, Inode: inode, BirthTime: birthTime}, true
 }
 
-// WorkKey derives the domain identity of the work this persisted row records.
-func (row RetryWorkRow) WorkKey() RetryWorkKey {
-	return retryWorkKey(row.Path, row.OldPath, row.ActionType)
+// Work is the work the row records.
+func (row RetryWorkRow) Work() RetryWork {
+	return RetryWork{Item: row.Item, Path: row.Path, OldPath: row.OldPath, ActionType: row.ActionType}
 }

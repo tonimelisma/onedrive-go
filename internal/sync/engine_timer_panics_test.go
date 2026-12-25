@@ -61,10 +61,10 @@ func requireRunEndedByTheTimerPanic(t *testing.T, capture *synctest.LogCapture, 
 func assertNoFailureRecorded(t *testing.T, eng *Engine) {
 	t.Helper()
 
-	retry, err := eng.baseline.ListRetryWork(t.Context())
+	retry, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, retry, "a shutdown leaves no retry work")
-	scopes, err := eng.baseline.ListBlockScopes(t.Context())
+	scopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, scopes, "a shutdown blocks nothing")
 }

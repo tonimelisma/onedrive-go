@@ -39,7 +39,7 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 	decision *syncdomain.ResultDecision,
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) (bool, error) {
 	if decision.Class == errclass.ClassSuperseded {
 		return false, nil
@@ -52,7 +52,7 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 	if err := flow.applyPermissionFailureEvidence(ctx, current, r, evidence); err != nil {
 		return true, err
 	}
-	flow.signals.armHeldTimers()
+	flow.armHeldTimers()
 	flow.recordError(decision, r)
 
 	return true, nil
@@ -64,7 +64,7 @@ func (flow *engineFlow) applyPermissionFailureEvidence(
 	r *syncdomain.ActionCompletion,
 	evidence permissionEvidence,
 ) error {
-	work := syncdomain.RetryWorkKeyForCompletion(r)
+	work := syncdomain.RetryWorkForCompletion(r)
 
 	if evidence.Kind == permissionEvidenceKnownActiveBoundary {
 		if blocking := flow.sched.BlockingScope(current); !blocking.IsZero() {
@@ -89,14 +89,14 @@ func (flow *engineFlow) applyPermissionFailureEvidence(
 func (flow *engineFlow) applyTrialPermissionReclassification(
 	ctx context.Context,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) (row *syncdomain.RetryWorkRow, persisted bool, err error) {
 	evidence, err := flow.permissionEvidenceForCompletion(ctx, r, bl)
 	if err != nil || evidence.Kind == permissionEvidenceNone {
 		return nil, false, err
 	}
 
-	work := syncdomain.RetryWorkKeyForCompletion(r)
+	work := syncdomain.RetryWorkForCompletion(r)
 	if clearErr := flow.clearBlockedRetryWorkForScope(ctx, work, r.TrialScopeKey); clearErr != nil {
 		return nil, false, clearErr
 	}
@@ -105,7 +105,7 @@ func (flow *engineFlow) applyTrialPermissionReclassification(
 	if err != nil {
 		return nil, false, err
 	}
-	flow.signals.armHeldTimers()
+	flow.armHeldTimers()
 
 	return row, true, nil
 }
@@ -117,7 +117,7 @@ func (flow *engineFlow) applyTrialPermissionReclassification(
 func (flow *engineFlow) permissionEvidenceForCompletion(
 	ctx context.Context,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) (permissionEvidence, error) {
 	switch {
 	case isStoppingRun(ctx):
@@ -145,7 +145,7 @@ func (flow *engineFlow) permissionEvidenceForCompletion(
 
 func (flow *engineFlow) applyTrialPermissionEvidence(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	trialScopeKey syncdomain.ScopeKey,
 	evidence permissionEvidence,
 	errMsg string,
@@ -154,7 +154,7 @@ func (flow *engineFlow) applyTrialPermissionEvidence(
 		return flow.recordPermissionDenied(ctx, work, evidence, errMsg)
 	}
 
-	scopeKey := scopeKeyForPermissionEvidence(evidence)
+	scopeKey := syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
 	if scopeKey.IsZero() {
 		scopeKey = trialScopeKey
 	}
@@ -171,7 +171,7 @@ func (flow *engineFlow) applyTrialPermissionEvidence(
 // whose denial covers it.
 func (flow *engineFlow) recordPermissionDenied(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	evidence permissionEvidence,
 	errMsg string,
 ) (*syncdomain.RetryWorkRow, error) {
@@ -183,7 +183,7 @@ func (flow *engineFlow) recordPermissionDenied(
 		}
 		return row, nil
 	case permissionEvidenceBoundaryDenied:
-		scopeKey := scopeKeyForPermissionEvidence(evidence)
+		scopeKey := syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
 		row, err := flow.recordPermissionBoundaryDenied(ctx, work, scopeKey)
 		if err != nil {
 			return nil, err
@@ -194,67 +194,6 @@ func (flow *engineFlow) recordPermissionDenied(
 		return nil, fmt.Errorf("record permission failure for %s: the probe found no new denial", work.Path)
 	default:
 		panic(fmt.Sprintf("unknown permission evidence kind %d", evidence.Kind))
-	}
-}
-
-// scopeKeyForPermissionEvidence is the boundary scope a permission probe's
-// evidence names, decided for every IssueType by name (the exhaustive linter
-// holds the switch to that), so a new permission condition gets its scope on
-// purpose. The zero scope means "no boundary scope": a remote read denial is a
-// boundary observation finds rather than probe evidence, and every other
-// member, like a value outside the enum, is not a permission condition. The
-// store refuses blocked work without a scope, so boundary evidence of such a
-// type fails loudly instead of being parked nowhere, and a scope trial falls
-// back to its own scope (applyTrialPermissionEvidence).
-func scopeKeyForPermissionEvidence(evidence permissionEvidence) syncdomain.ScopeKey {
-	switch evidence.IssueType {
-	case syncdomain.IssueLocalReadDenied:
-		return syncdomain.SKPermLocalRead(evidence.BoundaryPath)
-	case syncdomain.IssueLocalWriteDenied:
-		return syncdomain.SKPermLocalWrite(evidence.BoundaryPath)
-	case syncdomain.IssueLocalReadOnly:
-		return syncdomain.SKLocalReadOnly(evidence.BoundaryPath)
-	case syncdomain.IssueRemoteWriteDenied:
-		return syncdomain.SKPermRemoteWrite(evidence.BoundaryPath)
-	case syncdomain.IssueRemoteReadDenied,
-		syncdomain.IssueRemoteRootNotFound,
-		syncdomain.IssueInvalidFilename,
-		syncdomain.IssuePathTooLong,
-		syncdomain.IssueFileTooLarge,
-		syncdomain.IssueHashError,
-		syncdomain.IssueUnauthorized,
-		syncdomain.IssueQuotaExceeded,
-		syncdomain.IssueRateLimited,
-		syncdomain.IssueCaseCollision,
-		syncdomain.IssueRemoteNameTwin,
-		syncdomain.IssueDiskFull,
-		syncdomain.IssueServiceOutage,
-		syncdomain.IssueFileTooLargeForSpace,
-		syncdomain.IssueLocalNameTooLong,
-		syncdomain.IssueDeletesHeld,
-		syncdomain.IssueLocalUnsyncableReplacement,
-		syncdomain.IssueLocalMountBoundary,
-		syncdomain.IssueLocalMountMissing,
-		syncdomain.IssueRemoteFolderUnverifiable,
-		syncdomain.IssueLocalInterruptedRemoval,
-		syncdomain.IssueRemovedFolderKept,
-		syncdomain.IssueLocalFileTooLarge,
-		syncdomain.IssueLocalBusy,
-		syncdomain.IssueLocalCallAbandoned,
-		syncdomain.IssueLocalCrossDevice,
-		syncdomain.IssueUnsupportedOperation,
-		syncdomain.IssueMalwareDetected,
-		syncdomain.IssueLocalDatabaseOpen,
-		syncdomain.IssueUploadVerification,
-		syncdomain.IssueDownloadIntegrity,
-		syncdomain.IssueRequestTimeout,
-		syncdomain.IssueTransientConflict,
-		syncdomain.IssueTransientNotFound,
-		syncdomain.IssueResourceLocked,
-		syncdomain.IssueTransferURLRejected:
-		return syncdomain.ScopeKey{}
-	default:
-		return syncdomain.ScopeKey{}
 	}
 }
 
@@ -284,7 +223,7 @@ func (flow *engineFlow) logPermissionBoundary(
 // its condition, on the durable curve, said once when it starts.
 func (flow *engineFlow) recordPermissionRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	conditionType syncdomain.IssueType,
 	errMsg string,
 ) (*syncdomain.RetryWorkRow, error) {
@@ -313,33 +252,24 @@ func (flow *engineFlow) recordPermissionRetryWork(
 }
 
 // recordPermissionBoundaryDenied records work blocked under the boundary a
-// permission probe found. A write boundary is kept in block_scopes: its scope
-// row is written with the blocked row, in one transaction, and the scope is
-// then activated. A read boundary is observation's (it has no block_scopes
-// row), so the work is only recorded blocked under it.
+// permission probe found: its scope row is written with the blocked row, in
+// one transaction, and the scope is then activated.
 func (flow *engineFlow) recordPermissionBoundaryDenied(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 ) (*syncdomain.RetryWorkRow, error) {
-	var activation *blockActivation
-	if scopeKey.PersistsInBlockScopes() {
-		prepared, err := flow.prepareBlockActivation(syncdomain.ScopeUpdateResult{
-			Block:         true,
-			ScopeKey:      scopeKey,
-			ConditionType: scopeKey.ConditionType(),
-		})
-		if err != nil {
-			return nil, err
-		}
-		activation = prepared
+	activation, err := flow.prepareBlockActivation(syncdomain.ScopeUpdateResult{
+		Block:         true,
+		ScopeKey:      scopeKey,
+		ConditionType: scopeKey.ConditionType(),
+	})
+	if err != nil {
+		return nil, err
 	}
 	row, err := flow.recordPermissionBlockedRetry(ctx, work, scopeKey, activation)
 	if err != nil {
 		return nil, fmt.Errorf("record permission retry_work for %s: %w", work.Path, err)
-	}
-	if activation == nil {
-		return row, nil
 	}
 	if err := flow.applyBlockActivation(ctx, activation); err != nil {
 		return nil, err
@@ -350,7 +280,7 @@ func (flow *engineFlow) recordPermissionBoundaryDenied(
 
 func (flow *engineFlow) recordPermissionBlockedRetry(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 	activation *blockActivation,
 ) (*syncdomain.RetryWorkRow, error) {

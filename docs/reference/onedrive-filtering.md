@@ -31,8 +31,8 @@ Project decisions:
 - `included_dirs`, `ignored_dirs`, `ignored_paths`, `ignore_dotfiles`, and
   `ignore_junk_files` are sync-only visibility policy.
 - Local observation persists only visible/admissible `local_state`.
-- Remote observation persists raw manageable `remote_state`; the planner builds
-  filtered remote views from that raw truth.
+- Remote observation persists raw manageable `remote_state`; a look
+  filters that raw truth when sync reads it.
 - Invalid OneDrive names, path length, size limits, case collisions, read-denied
   paths, and hash failures are local observation issues for visible content, not
   general-purpose ignore rules.

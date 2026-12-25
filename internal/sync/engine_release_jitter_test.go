@@ -62,9 +62,8 @@ func distinctJitter() func(time.Duration) time.Duration {
 // A released ramp batch reached the drive in one instant. Its members must
 // be admitted at distinct instants spread over syncsched.ReleaseBatchAdmissionWindow
 // of the release, on the engine clock; the trial that honors the
-// server-given Retry-After is not jittered; and a one-shot pass, which has
-// no runtime signals, waits for its parked members in-loop and still
-// completes the backlog.
+// server-given Retry-After is not jittered; and a one-shot pass waits for its
+// parked members and still completes the backlog.
 func TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow(t *testing.T) {
 	t.Parallel()
 
@@ -72,7 +71,10 @@ func TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow(t *testing.T) {
 		files        = 20
 		workers      = 4
 		windowBudget = 3
-		window       = time.Second
+		// The server's window, and so the wait between trials, is far longer
+		// than the admission window the clock follows: a trial's own timer,
+		// which guards against one that never ends, moves nothing.
+		window = time.Minute
 	)
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -107,7 +109,7 @@ func TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow(t *testing.T) {
 	limiter.setBudget(1000)
 	clock.Advance(block.NextTrialAt.Sub(clock.Now()))
 	trialAt := clock.Now()
-	clock.AutoAdvanceTimers(t)
+	clock.AutoAdvanceTimers(t, syncsched.ReleaseBatchAdmissionWindow)
 	trace.beginPass()
 	_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
@@ -147,25 +149,24 @@ func TestReleaseJitter_OneShotBatchUnderReverseDispatch(t *testing.T) {
 // Validates: R-6.8.24
 //
 //stress:repeat
-func TestWatchRuntime_ParkedBatchMembersWaitForTheirAdmitInstant(t *testing.T) {
+func TestLoop_ParkedBatchMembersWaitForTheirAdmitInstant(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	clock, ok := eng.hooks.clock.(*syncfixture.ManualClock)
 	require.True(t, ok)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	// No plan is installed, so the slow start (R-6.8.25) does not gate; the
 	// test is about admission instants alone.
 	now := clock.Now()
 
 	actions := make([]*syncdomain.TrackedAction, 0, 4)
 	for i := range 4 {
-		ta := rt.sched.AddForTest(&syncdomain.Action{
+		ta := rt.sched.Track(&syncdomain.Action{
 			Type:    syncdomain.ActionUpload,
 			Path:    "file-" + string(rune('a'+i)) + ".txt",
 			DriveID: eng.driveID,
-		}, int64(i+1), nil)
-		require.NotNil(t, ta)
+		}, int64(i+1))
 		actions = append(actions, ta)
 	}
 	actions[0].AdmitAt = now.Add(100 * time.Millisecond)
@@ -176,7 +177,7 @@ func TestWatchRuntime_ParkedBatchMembersWaitForTheirAdmitInstant(t *testing.T) {
 	ch, next := rt.dispatchChannelForOutbox()
 	require.NotNil(t, ch)
 	assert.Equal(t, 3, next, "the due entry behind the parked ones goes first")
-	rt.handleWatchDispatch(next)
+	rt.handleDispatch(next)
 
 	ch, next = rt.dispatchChannelForOutbox()
 	assert.Nil(t, ch)
@@ -198,7 +199,7 @@ func TestWatchRuntime_ParkedBatchMembersWaitForTheirAdmitInstant(t *testing.T) {
 	ch, next = rt.dispatchChannelForOutbox()
 	require.NotNil(t, ch)
 	assert.Equal(t, actions[0], rt.outboxEntry(next))
-	rt.handleWatchDispatch(next)
+	rt.handleDispatch(next)
 	assert.Zero(t, actions[0].AdmitAt, "dispatch clears the admission instant")
 
 	ch, _ = rt.dispatchChannelForOutbox()
@@ -209,7 +210,7 @@ func TestWatchRuntime_ParkedBatchMembersWaitForTheirAdmitInstant(t *testing.T) {
 	for range 2 {
 		ch, next = rt.dispatchChannelForOutbox()
 		require.NotNil(t, ch, "both remaining members are due")
-		rt.handleWatchDispatch(next)
+		rt.handleDispatch(next)
 	}
 	ch, _ = rt.dispatchChannelForOutbox()
 	assert.Nil(t, ch)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,119 +14,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
-
-// Validates: R-2.10.33
-func TestRuntimeArchitecture_PublicationOnlyActionsNeverReachWorkerOutbox(t *testing.T) {
-	t.Parallel()
-
-	type publicationPathCase struct {
-		name string
-		run  func(t *testing.T, eng *testEngine, rt *watchRuntime, bl syncdomain.BaselineView)
-	}
-
-	cases := []publicationPathCase{
-		{
-			name: "steady-state completion",
-			run: func(t *testing.T, _ *testEngine, rt *watchRuntime, bl syncdomain.BaselineView) {
-				t.Helper()
-				addPublicationDependencyPair(t, rt)
-				err := rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
-					Path:       "sync.txt",
-					DriveID:    rt.cfg.driveID,
-					ActionType: syncdomain.ActionDownload,
-					Success:    true,
-					ActionID:   1,
-				})
-				require.NoError(t, err)
-				assert.Equal(t, 0, rt.sched.InFlight())
-			},
-		},
-		{
-			name: "bootstrap completion",
-			run: func(t *testing.T, _ *testEngine, rt *watchRuntime, bl syncdomain.BaselineView) {
-				t.Helper()
-				addPublicationDependencyPair(t, rt)
-				setWatchPhase(rt, watchPhaseBootstrap)
-				err := rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
-					Path:       "sync.txt",
-					DriveID:    rt.cfg.driveID,
-					ActionType: syncdomain.ActionDownload,
-					Success:    true,
-					ActionID:   1,
-				})
-				require.NoError(t, err)
-				assert.Equal(t, 0, rt.sched.InFlight())
-			},
-		},
-		{
-			name: "retry tick",
-			run: func(t *testing.T, _ *testEngine, rt *watchRuntime, bl syncdomain.BaselineView) {
-				t.Helper()
-				seedDueRetryPublication(t, rt)
-				err := rt.handleWatchHeldRelease(t.Context(), &watchPipeline{bl: bl}, false)
-				require.NoError(t, err)
-				assert.Zero(t, rt.sched.HeldCount())
-				assert.Empty(t, listRetryWorkForTest(t, rt.deps.store, t.Context()))
-			},
-		},
-		{
-			name: "trial tick",
-			run: func(t *testing.T, eng *testEngine, rt *watchRuntime, bl syncdomain.BaselineView) {
-				t.Helper()
-				seedDueTrialPublication(t, eng, rt)
-				err := rt.handleWatchHeldRelease(t.Context(), &watchPipeline{bl: bl}, true)
-				require.NoError(t, err)
-				assert.Zero(t, rt.sched.HeldCount())
-			},
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			eng := newSingleOwnerEngine(t)
-			rt := testWatchRuntime(t, eng)
-			bl := seedPublicationBaseline(t, eng)
-
-			tc.run(t, eng, rt, bl)
-
-			assert.Empty(t, rt.currentOutbox(), "publication-only actions must never reach the worker outbox")
-		})
-	}
-}
-
-// Validates: R-2.10.33, R-6.10.10
-//
-//stress:repeat
-func TestRuntimeArchitecture_ShutdownDrainDoesNotRoutePublicationWorkToWorkers(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
-	bl := seedPublicationBaseline(t, eng)
-
-	publication := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionCleanup,
-		Path:    "cleanup.txt",
-		DriveID: rt.cfg.driveID,
-		ItemID:  "cleanup-item",
-	}, 1, nil)
-	require.NotNil(t, publication)
-
-	rt.replaceOutbox([]*syncdomain.TrackedAction{publication})
-	rt.beginWatchDrain(t.Context())
-
-	assert.True(t, rt.isDraining())
-	assert.Empty(t, rt.currentOutbox())
-	assert.Equal(t, 0, rt.sched.InFlight())
-
-	_, found := bl.GetByPath("cleanup.txt")
-	assert.True(t, found, "shutdown drain should discard publication work instead of committing it through workers")
-}
 
 // Validates: R-2.10.5
 func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing.T) {
@@ -146,7 +34,7 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 	ctx := t.Context()
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	require.NoError(t, rt.commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "item-1",
@@ -155,14 +43,16 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 		Hash:     "hash-1",
 		Size:     10,
 	}}}, ""))
+	rt.noteListing(rt.deps.now())
 
 	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncDownloadOnly, nil)
 	require.NoError(t, err)
 	require.NotNil(t, runtime)
-	require.Len(t, runtime.Plan.Actions, 1)
+	planned := plannedActions(t, runtime)
+	require.Len(t, planned, 1)
 	assert.Zero(t, remoteCalls, "steady-state current-plan load must use committed truth instead of observing remote again")
-	assert.Equal(t, syncdomain.ActionDownload, runtime.Plan.Actions[0].Type)
-	assert.Equal(t, "remote.txt", runtime.Plan.Actions[0].Path)
+	assert.Equal(t, syncdomain.ActionDownload, planned[0].Type)
+	assert.Equal(t, "remote.txt", planned[0].Path)
 }
 
 // Validates: R-6.10.10
@@ -173,19 +63,19 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx, cancel := context.WithCancel(t.Context())
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
-	current := rt.sched.AddForTest(&syncdomain.Action{
+	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "drain.txt",
+		Item:    1,
 		DriveID: eng.driveID,
-	}, 1, nil)
-	require.NotNil(t, current)
+	}, 1)
 
-	p := &watchPipeline{
+	p := &runPipeline{
 		bl:          bl,
 		replanReady: make(chan syncobserve.DirtyBatch),
 	}
@@ -193,12 +83,13 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	rt.resources.remoteBatches = make(chan syncobserve.RemoteObservationBatch)
 
 	cancel()
-	rt.beginWatchDrain(ctx)
-	require.NoError(t, eng.baseline.Close(context.Background()))
+	rt.beginDrain(ctx)
+	require.NoError(t, eng.store.Close(context.Background()))
 
 	done, err := rt.handleDrainingCompletion(ctx, p, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   1,
 		Path:       "drain.txt",
+		Item:       1,
 		ActionType: syncdomain.ActionUpload,
 		Err:        assert.AnError,
 		ErrMsg:     "retry later",
@@ -208,168 +99,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	assert.True(t, rt.isDraining())
 	assert.Empty(t, rt.currentOutbox(), "shutdown drain must stay sealed after suppressed completion bookkeeping errors")
 	// The phase table, not nil-ed channels, turns the intake off.
-	assert.False(t, watchInputOn(rt.phase(), watchInputObservations))
-}
-
-// Validates: R-2.10.33
-func TestRuntimeArchitecture_WatchPathsShareAppendReadyFrontierBoundary(t *testing.T) {
-	t.Parallel()
-
-	type frontierPathCase struct {
-		name string
-		run  func(t *testing.T, eng *testEngine, rt *watchRuntime, bl syncdomain.BaselineView)
-	}
-
-	cases := []frontierPathCase{
-		{
-			name: "steady-state completion",
-			run: func(t *testing.T, _ *testEngine, rt *watchRuntime, bl syncdomain.BaselineView) {
-				t.Helper()
-				addPublicationDependencyPair(t, rt)
-				err := rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
-					Path:       "sync.txt",
-					DriveID:    rt.cfg.driveID,
-					ActionType: syncdomain.ActionDownload,
-					Success:    true,
-					ActionID:   1,
-				})
-				require.NoError(t, err)
-			},
-		},
-		{
-			name: "bootstrap completion",
-			run: func(t *testing.T, _ *testEngine, rt *watchRuntime, bl syncdomain.BaselineView) {
-				t.Helper()
-				addPublicationDependencyPair(t, rt)
-				setWatchPhase(rt, watchPhaseBootstrap)
-				err := rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
-					Path:       "sync.txt",
-					DriveID:    rt.cfg.driveID,
-					ActionType: syncdomain.ActionDownload,
-					Success:    true,
-					ActionID:   1,
-				})
-				require.NoError(t, err)
-			},
-		},
-		{
-			name: "retry tick",
-			run: func(t *testing.T, _ *testEngine, rt *watchRuntime, bl syncdomain.BaselineView) {
-				t.Helper()
-				seedDueRetryPublication(t, rt)
-				err := rt.handleWatchHeldRelease(t.Context(), &watchPipeline{bl: bl}, false)
-				require.NoError(t, err)
-			},
-		},
-		{
-			name: "trial tick",
-			run: func(t *testing.T, eng *testEngine, rt *watchRuntime, bl syncdomain.BaselineView) {
-				t.Helper()
-				seedDueTrialPublication(t, eng, rt)
-				err := rt.handleWatchHeldRelease(t.Context(), &watchPipeline{bl: bl}, true)
-				require.NoError(t, err)
-			},
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			eng := newSingleOwnerEngine(t)
-			recorder := attachDebugEventRecorder(eng)
-			rt := testWatchRuntime(t, eng)
-			bl := seedPublicationBaseline(t, eng)
-
-			tc.run(t, eng, rt, bl)
-
-			recorder.RequireEventCount(t, func(event syncdomain.EngineDebugEvent) bool {
-				return event.Type == engineDebugEventReadyFrontierAppended
-			}, 1, "watch path should re-enter the shared appendReadyFrontier boundary exactly once")
-		})
-	}
-}
-
-func seedPublicationBaseline(t *testing.T, eng *testEngine) syncdomain.BaselineView {
-	t.Helper()
-
-	require.NoError(t, eng.baseline.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action:   syncdomain.ActionDownload,
-		Success:  true,
-		Path:     "cleanup.txt",
-		DriveID:  eng.driveID,
-		ItemID:   "cleanup-item",
-		ParentID: "root",
-		ItemType: syncdomain.ItemTypeFile,
-	}))
-
-	bl, err := eng.baseline.Load(t.Context())
-	require.NoError(t, err)
-	return bl
-}
-
-func addPublicationDependencyPair(t *testing.T, rt *watchRuntime) {
-	t.Helper()
-
-	root := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Path:    "sync.txt",
-		DriveID: rt.cfg.driveID,
-		ItemID:  "sync-item",
-	}, 1, nil)
-	require.NotNil(t, root)
-
-	dependent := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionCleanup,
-		Path:    "cleanup.txt",
-		DriveID: rt.cfg.driveID,
-		ItemID:  "cleanup-item",
-	}, 2, []int64{1})
-	assert.Nil(t, dependent, "cleanup dependent should wait on its parent before completion")
-}
-
-func seedDueRetryPublication(t *testing.T, rt *watchRuntime) {
-	t.Helper()
-
-	now := rt.deps.now()
-	row := syncdomain.RetryWorkRow{
-		Path:         "cleanup.txt",
-		ActionType:   syncdomain.ActionCleanup,
-		AttemptCount: 1,
-		NextRetryAt:  now.Add(-time.Second).UnixNano(),
-	}
-	require.NoError(t, rt.deps.store.UpsertRetryWorkForTest(t.Context(), &row))
-	rt.initializeRuntimeState(&runtimePlan{RetryRows: []syncdomain.RetryWorkRow{row}})
-
-	publication := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionCleanup,
-		Path:    "cleanup.txt",
-		DriveID: rt.cfg.driveID,
-		ItemID:  "cleanup-item",
-	}, 1, nil)
-	require.NotNil(t, publication)
-	rt.sched.Hold(publication, syncsched.HeldRetry, syncdomain.ScopeKey{}, now.Add(-time.Second))
-}
-
-func seedDueTrialPublication(t *testing.T, eng *testEngine, rt *watchRuntime) {
-	t.Helper()
-
-	scopeKey := syncdomain.SKService()
-	now := rt.deps.now()
-	setTestBlockScope(t, eng, &syncdomain.BlockScope{
-		Key:           scopeKey,
-		NextTrialAt:   now.Add(-time.Second),
-		TrialInterval: 10 * time.Second,
-	})
-
-	publication := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionCleanup,
-		Path:    "cleanup.txt",
-		DriveID: rt.cfg.driveID,
-		ItemID:  "cleanup-item",
-	}, 1, nil)
-	require.NotNil(t, publication)
-	rt.sched.Hold(publication, syncsched.HeldScope, scopeKey, time.Time{})
+	assert.False(t, runInputOn(rt.phase(), runInputObservations))
 }
 
 // No run holds the engine: neither the flow, nor the runtimes that embed it,
@@ -404,8 +134,7 @@ func TestRuntimeArchitecture_NoRunStateHoldsTheEngine(t *testing.T) {
 		}
 	}
 	for _, root := range []reflect.Type{
-		reflect.TypeFor[watchRuntime](),
-		reflect.TypeFor[oneShotRunner](),
+		reflect.TypeFor[engineFlow](),
 		reflect.TypeFor[engineFlow](),
 		reflect.TypeFor[observation](),
 		reflect.TypeFor[flowInputs](),

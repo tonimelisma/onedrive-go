@@ -17,20 +17,20 @@ import (
 // watchDeleteRemainingRows stores rows as local truth, runs the delete the
 // watch observer reports for rel, applies the batch it sends the way the
 // watch loop does, and returns the rows left.
-func watchDeleteRemainingRows(t *testing.T, baseline syncdomain.BaselineView, rows []syncdomain.LocalStateRow, rel string) []syncdomain.LocalStateRow {
+func watchDeleteRemainingRows(t *testing.T, synced syncdomain.SyncedState, rows []syncdomain.LocalStateRow, rel string) []syncdomain.LocalStateRow {
 	t.Helper()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), rows))
+	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), rows))
 
 	batches := make(chan syncobserve.LocalObservation, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline: baseline,
-		Logger:   synctest.TestLogger(t),
-		Batches:  batches,
+		Synced:  synced,
+		Logger:  synctest.TestLogger(t),
+		Batches: batches,
 	})
 	obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
 	obs.HashRequests = make(chan syncobserve.HashRequest, syncobserve.HashRequestBufSize)
@@ -47,7 +47,7 @@ func watchDeleteRemainingRows(t *testing.T, baseline syncdomain.BaselineView, ro
 	}
 	require.NoError(t, rt.handleWatchLocalObservationBatch(t.Context(), &batch))
 
-	remaining, err := eng.baseline.ListLocalState(t.Context())
+	remaining, err := eng.store.ListLocalState(t.Context())
 	require.NoError(t, err)
 
 	return remaining
@@ -57,11 +57,11 @@ func watchDeleteRemainingRows(t *testing.T, baseline syncdomain.BaselineView, ro
 //
 // A new folder whose watch could not be added still had its children's rows
 // stored by the scan of the new folder. Its delete removes them with it, even
-// though neither the baseline nor the watch set says the path was a folder.
+// though neither the synced state nor the watch set says the path was a folder.
 func TestHandleDelete_UnwatchedNewDirectoryRemovesSubtreeRows(t *testing.T) {
 	t.Parallel()
 
-	remaining := watchDeleteRemainingRows(t, syncfixture.EmptyBaseline(), []syncdomain.LocalStateRow{
+	remaining := watchDeleteRemainingRows(t, syncfixture.EmptySyncedState(), []syncdomain.LocalStateRow{
 		{Path: "new", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "new/a.txt", ItemType: syncdomain.ItemTypeFile},
 		{Path: "new/nested", ItemType: syncdomain.ItemTypeFolder},
@@ -76,10 +76,10 @@ func TestHandleDelete_UnwatchedNewDirectoryRemovesSubtreeRows(t *testing.T) {
 func TestHandleDelete_FileDeleteKeepsSiblingsThatShareItsNamePrefix(t *testing.T) {
 	t.Parallel()
 
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "report", DriveID: driveid.New("d"), ItemID: "item1", ItemType: syncdomain.ItemTypeFile,
 	})
-	remaining := watchDeleteRemainingRows(t, baseline, []syncdomain.LocalStateRow{
+	remaining := watchDeleteRemainingRows(t, synced, []syncdomain.LocalStateRow{
 		{Path: "report", ItemType: syncdomain.ItemTypeFile},
 		{Path: "report.txt", ItemType: syncdomain.ItemTypeFile},
 		{Path: "report-old", ItemType: syncdomain.ItemTypeFolder},

@@ -29,14 +29,13 @@ type mountRootObservation struct {
 	// complete marks a whole-folder enumeration (a delta without a token,
 	// after a requested refresh or an expired token).
 	complete bool
-	// orphansUndecided marks a complete enumeration that kept an orphan it
-	// could not confirm.
-	orphansUndecided bool
+	// unanswered are the orphans a complete enumeration could not confirm.
+	unanswered *syncdomain.Unanswered
 }
 
 func (flow *observation) observeMountRootRemote(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (mountRootObservation, error) {
 	if !flow.hasRemoteMountRoot() {
@@ -76,11 +75,11 @@ func (flow *observation) observeMountRootRemote(
 		}
 		if err == nil {
 			flow.remote.deltaFallbackReported.Store(false)
-			observed, undecided := flow.remote.mountRootItems(ctx, items, bl, fullReconcile, orphanKind)
+			observed, unanswered := flow.remote.mountRootItems(ctx, items, bl, fullReconcile, orphanKind)
 
 			return mountRootObservation{
 				items: observed, token: newToken, mode: syncdomain.RemoteObservationModeDelta,
-				complete: fullReconcile, orphansUndecided: undecided,
+				complete: fullReconcile, unanswered: unanswered,
 			}, nil
 		}
 
@@ -121,9 +120,9 @@ func (flow *observation) observeMountRootRemote(
 
 	// A listing keeps no position: an undecided orphan is judged again by
 	// the next listing, every pass, so it needs no refresh pulled forward.
-	observed, _ := flow.remote.mountRootItems(ctx, items, bl, true, syncdomain.ResyncKindApplyDifferences)
+	observed, unanswered := flow.remote.mountRootItems(ctx, items, bl, true, syncdomain.ResyncKindApplyDifferences)
 
-	return mountRootObservation{items: observed, mode: syncdomain.RemoteObservationModeEnumerate, complete: true}, nil
+	return mountRootObservation{items: observed, mode: syncdomain.RemoteObservationModeEnumerate, complete: true, unanswered: unanswered}, nil
 }
 
 // unusableMountRootCursor reports whether err says the saved change-list
@@ -150,7 +149,7 @@ func convertMountRootItems(
 	items []graph.Item,
 	remoteRootItemID string,
 	remoteDriveID driveid.ID,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	logger *slog.Logger,
 	itemClient ItemClient,
 	remotePathByID func(itemID string) (string, bool),
@@ -165,25 +164,25 @@ func shouldFallbackMountRootDelta(err error) bool {
 	return errors.Is(err, graph.ErrMethodNotAllowed) || errors.Is(err, graph.ErrNotFound)
 }
 
-func detectMountRootOrphans(items []graph.Item, remoteDriveID driveid.ID, bl syncdomain.BaselineView) []syncdomain.RemoteItem {
+func detectMountRootOrphans(items []graph.Item, remoteDriveID driveid.ID, bl syncdomain.SyncedState) []syncdomain.RemoteItem {
 	seen := make(map[string]struct{}, len(items))
 	for i := range items {
 		seen[items[i].ID] = struct{}{}
 	}
 
-	return syncstore.FindBaselineOrphans(bl, seen, remoteDriveID)
+	return syncstore.FindSyncedOrphans(bl, seen, remoteDriveID)
 }
 
 // validateMountRootListingParents rejects a recursive listing whose items do
 // not hang off the listed folder: every item's parent must be the mount root
-// or a folder the same listing returned. A page that answered for another
+// or an item the same listing returned that holds items. A page that answered for another
 // folder, or a child whose folder the listing skipped, means the listing is
 // not a picture of the mount, and absence from it proves nothing.
 func validateMountRootListingParents(items []graph.Item, remoteRootItemID string) error {
 	folders := make(map[string]struct{}, len(items)+1)
 	folders[remoteRootItemID] = struct{}{}
 	for i := range items {
-		if items[i].IsFolder || items[i].IsRoot {
+		if items[i].HoldsItems() {
 			folders[items[i].ID] = struct{}{}
 		}
 	}
@@ -208,7 +207,7 @@ func (flow *engineFlow) commitObservedItems(
 	batch *syncobserve.RemoteObservationBatch,
 	token string,
 ) error {
-	missingDelete, err := flow.deps.store.CommitObservationWindow(ctx, batch.Observed, token, flow.cfg.driveID)
+	missingDelete, err := flow.deps.store.CommitObservationWindow(ctx, batch.Observed, batch.Unanswered, token, flow.cfg.driveID)
 	if err != nil {
 		return fmt.Errorf("sync: committing observations: %w", err)
 	}
@@ -221,7 +220,7 @@ func (flow *engineFlow) commitObservedItems(
 
 func (rt *observation) watchMountRootRemote(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	batches chan<- syncobserve.RemoteObservationBatch,
 	interval time.Duration,
 ) error {
@@ -261,7 +260,7 @@ func (rt *observation) watchMountRootRemote(
 // listing, which the watch retries; err ends the watch.
 func (rt *observation) pollMountRoot(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	batches chan<- syncobserve.RemoteObservationBatch,
 	outage *syncobserve.PollOutageLog,
 ) (pollErr, err error) {

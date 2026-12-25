@@ -84,7 +84,7 @@ func conflictCopyUploadCutAfterCreate(t *testing.T, lostWAL bool) (string, strin
 	// The synced state reaches the main database file; the round's commits,
 	// the create's intent among them, stay in the WAL, which the lost-WAL
 	// variant then loses.
-	_, err := syncstoretest.RawDB(t, h.eng.baseline).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
+	_, err := syncstoretest.RawDB(t, h.eng.store).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
 	require.NoError(t, err)
 
 	syncfixture.WriteLocalFile(t, h.syncRoot, conflictCrashPath, conflictCrashLocalContent)
@@ -155,7 +155,7 @@ func TestCrash_ReuploadOfADeletedFileKeepsItsNameWhenTheDeleteIsReportedAfterThe
 
 	recovered := capture.reopen(t)
 	recovered.held = h.held
-	_, err := syncstoretest.RawDB(t, recovered.eng.baseline).ExecContext(t.Context(),
+	_, err := syncstoretest.RawDB(t, recovered.eng.store).ExecContext(t.Context(),
 		`UPDATE observation_state SET next_full_remote_refresh_at = 1`)
 	require.NoError(t, err)
 	syncHarnessUntilQuiet(t, recovered)

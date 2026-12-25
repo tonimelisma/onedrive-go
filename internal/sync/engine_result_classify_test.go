@@ -779,7 +779,7 @@ func TestClassifyResult_MalwareIsPerFileNotReadDenied(t *testing.T) {
 func TestEngineActionTypeDecisions_PanicOnATypeOutsideTheEnum(t *testing.T) {
 	t.Parallel()
 
-	const unlisted = syncdomain.ActionCleanup + 1
+	const unlisted = syncdomain.ActionType(999)
 	completion := &syncdomain.ActionCompletion{ActionType: unlisted, Path: "docs/a.txt"}
 
 	decisions := map[string]func(){

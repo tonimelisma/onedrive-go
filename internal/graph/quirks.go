@@ -18,7 +18,7 @@ import (
 const (
 	QuirkDrivesTokenPropagation        = "drives-token-propagation"
 	QuirkCopyDestinationTransient404   = "copy-destination-transient-404"
-	QuirkFileCreateTransient404        = "file-create-transient-404"
+	QuirkChildCreateTransient404       = "child-create-transient-404"
 	QuirkSimpleUploadMtimeTransient404 = "simple-upload-mtime-transient-404"
 	QuirkDownloadMetadataTransient404  = "download-metadata-transient-404"
 	QuirkRootChildrenTransient404      = "root-children-transient-404"

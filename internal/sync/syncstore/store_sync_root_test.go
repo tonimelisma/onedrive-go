@@ -12,19 +12,20 @@ import (
 )
 
 // Validates: R-6.2.12
-// The synced file count reads the baseline alone, so a rebind over a large
+// The synced file count reads the synced state alone, so a rebind over a large
 // drive waits for one count, and damage elsewhere in the store does not hide
 // the number from the person asked to confirm it.
-func TestSyncedFileCount_ReadsTheBaselineAlone(t *testing.T) {
+func TestSyncedFileCount_ReadsTheSyncedStateAlone(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	for path, itemType := range map[string]syncdomain.ItemType{
-		"d": syncdomain.ItemTypeFolder, "d/a.txt": syncdomain.ItemTypeFile, "b.txt": syncdomain.ItemTypeFile,
-	} {
-		require.NoError(t, UpsertBaselineRowTxForTest(t.Context(), store.db, &syncdomain.BaselineEntry{Path: path, ItemID: "id-" + path, ItemType: itemType}))
+	file := func(path string) syncedItem {
+		return syncedItem{
+			Path: path, ItemID: "id-" + path, ItemType: syncdomain.ItemTypeFile,
+		}
 	}
-	_, err := store.db.ExecContext(t.Context(), `DROP TABLE remote_state`)
+	seedSynced(t, store, syncedFolder("d", "id-d"), file("d/a.txt"), file("b.txt"))
+	_, err := store.db.ExecContext(t.Context(), `DROP TABLE remote_tree`)
 	require.NoError(t, err)
 
 	count, err := SyncedFileCount(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t))

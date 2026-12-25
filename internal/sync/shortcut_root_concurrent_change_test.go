@@ -18,7 +18,7 @@ import (
 // commitNewShortcutForTest records a shortcut as an observation of the
 // watch's loop does.
 func commitNewShortcutForTest(ctx context.Context, eng *testEngine, binding, name string) error {
-	_, err := eng.baseline.ApplyShortcutTopology(ctx, &syncshortcut.ShortcutTopologyBatch{
+	_, err := eng.store.ApplyShortcutTopology(ctx, &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
 		Upserts:     []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed(binding, name)},
@@ -51,7 +51,7 @@ func TestEngine_AShortcutRecordedDuringAReconciliationIsKept(t *testing.T) {
 
 	assert.True(t, placeSharedFolders(t, eng))
 
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
+	roots, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 2)
 	assert.Equal(t, "gone", roots[0].BindingItemID)

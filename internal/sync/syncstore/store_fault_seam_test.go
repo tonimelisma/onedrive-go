@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -20,7 +19,7 @@ import (
 // transaction commit, fails with the armed error. Every
 // `fmt.Errorf("sync: …: %w")` branch of the store was otherwise unreachable,
 // and the invariant that a failed write leaves the database and the
-// in-memory baseline cache agreeing was unproven.
+// in-memory cache of the synced state agreeing was unproven.
 
 // newFaultStore opens a fresh store through the fault driver and returns the
 // fault that governs its connections.
@@ -36,97 +35,6 @@ func newFaultStore(t *testing.T) (*SyncStore, *syncfixture.SqlFault) {
 	return store, syncfixture.FaultForPath(dbPath)
 }
 
-func faultSeedOutcome(path, itemID, localHash string) *syncdomain.BaselineMutation {
-	return syncdomain.MutationFromActionOutcome(&syncdomain.ActionOutcome{
-		Action: syncdomain.ActionDownload, Success: true, Path: path,
-		DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: itemID,
-		ParentID: "root", ItemType: syncdomain.ItemTypeFile,
-		LocalHash: localHash, RemoteHash: localHash,
-		LocalSize: 100, LocalSizeKnown: true, RemoteSize: 100, RemoteSizeKnown: true,
-	})
-}
-
-// Validates: R-6.5.1, R-6.5.2
-//
-// A statement failing inside an outcome commit, and a commit itself failing,
-// each leave the database and the in-memory baseline cache agreeing, with
-// the failed outcome in neither; the same outcome commits once the fault is
-// gone, so nothing is lost and nothing is double-applied.
-func TestFault_CommitMutationFailureLeavesCacheAndDatabaseAgreeing(t *testing.T) {
-	t.Parallel()
-
-	store, fault := newFaultStore(t)
-	ctx := t.Context()
-	require.NoError(t, store.CommitMutation(ctx, faultSeedOutcome("a.txt", "item-a", "hash-a")))
-
-	for _, tc := range []struct {
-		name  string
-		match string
-		path  string
-		item  string
-	}{
-		{name: "statement", match: "INTO baseline", path: "b.txt", item: "item-b"},
-		{name: "commit", match: syncfixture.FaultCommit, path: "c.txt", item: "item-c"},
-	} {
-		fault.Arm(tc.match, syncfixture.ErrInjectedFault)
-		err := store.CommitMutation(ctx, faultSeedOutcome(tc.path, tc.item, "hash-"+tc.item))
-		require.ErrorIs(t, err, syncfixture.ErrInjectedFault, tc.name)
-		require.Equal(t, 1, fault.Fired(), "%s: the fault fired once and disarmed", tc.name)
-		fault.Hits = 0
-
-		require.NoError(t, store.CheckCacheConsistencyForTest(ctx), "%s: cache and database agree after the failed commit", tc.name)
-		_, cached := store.baseline.GetByPath(tc.path)
-		assert.False(t, cached, "%s: the failed outcome is not in the cache", tc.name)
-
-		require.NoError(t, store.CommitMutation(ctx, faultSeedOutcome(tc.path, tc.item, "hash-"+tc.item)), tc.name)
-		entry, ok := store.baseline.GetByPath(tc.path)
-		require.True(t, ok, "%s: the retried outcome lands", tc.name)
-		assert.Equal(t, "hash-"+tc.item, entry.LocalHash)
-		require.NoError(t, store.CheckCacheConsistencyForTest(ctx), tc.name)
-	}
-}
-
-// Validates: R-6.5.1, R-6.5.2
-//
-// A folder move re-paths a subtree, so its commit rebuilds the cache from
-// the database. That read happens inside the transaction, before COMMIT: a
-// failing read fails the commit with nothing written, and nothing that
-// follows COMMIT can fail. A read after the commit would report a
-// committed move as failed and leave the cache on the old paths.
-func TestFault_FolderMoveCacheReloadFailureCommitsNothing(t *testing.T) {
-	t.Parallel()
-
-	store, fault := newFaultStore(t)
-	ctx := t.Context()
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	for _, m := range []syncdomain.BaselineMutation{
-		{Action: syncdomain.ActionFolderCreate, Success: true, Path: "src", DriveID: driveID, ItemID: "dir", ParentID: "root", ItemType: syncdomain.ItemTypeFolder},
-		{Action: syncdomain.ActionUpload, Success: true, Path: "src/a.txt", DriveID: driveID, ItemID: "a", ParentID: "dir", ItemType: syncdomain.ItemTypeFile},
-	} {
-		require.NoError(t, store.CommitMutation(ctx, &m))
-	}
-	move := syncdomain.BaselineMutation{
-		Action: syncdomain.ActionRemoteMove, Success: true, Path: "dst", OldPath: "src",
-		DriveID: driveID, ItemID: "dir", ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-	}
-
-	fault.Arm(sqlLoadBaseline, syncfixture.ErrInjectedFault)
-	err := store.CommitMutation(ctx, &move)
-	require.ErrorIs(t, err, syncfixture.ErrInjectedFault)
-	require.Equal(t, 1, fault.Fired())
-
-	require.NoError(t, store.CheckCacheConsistencyForTest(ctx), "cache and database agree after the failed move")
-	_, moved := store.cachedBaseline().GetByPath("dst/a.txt")
-	assert.False(t, moved, "the failed move is in neither the database nor the cache")
-	_, kept := store.cachedBaseline().GetByPath("src/a.txt")
-	assert.True(t, kept)
-
-	require.NoError(t, store.CommitMutation(ctx, &move))
-	_, moved = store.cachedBaseline().GetByPath("dst/a.txt")
-	assert.True(t, moved, "the retried move lands in the cache")
-	require.NoError(t, store.CheckCacheConsistencyForTest(ctx))
-}
-
 // Validates: R-6.5.2
 //
 // A failed read is returned, not answered with an empty result: a store that
@@ -136,7 +44,7 @@ func TestFault_ReadFailureIsReturnedNotEmpty(t *testing.T) {
 
 	store, fault := newFaultStore(t)
 	ctx := t.Context()
-	require.NoError(t, store.ReplaceHeldDeletes(ctx, []syncdomain.HeldDelete{{Path: "x.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile}}))
+	require.NoError(t, store.ReplaceHeldDeletes(ctx, []syncdomain.HeldDelete{{Path: "x.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, ItemID: "id-1"}}))
 
 	fault.Arm("FROM held_deletes", syncfixture.ErrInjectedFault)
 	held, err := store.ListHeldDeletes(ctx)
@@ -161,7 +69,7 @@ func TestFault_RetryWorkPruneThatFailsMidwayDeletesNothing(t *testing.T) {
 		require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow(path, "", syncdomain.ActionUpload, 1, 1)))
 	}
 
-	fault.ArmAfter(sqlDeleteRetryWorkByPathType, 1, syncfixture.ErrInjectedFault)
+	fault.ArmAfter(`DELETE FROM retry_work`+sqlWhereRetryWork, 1, syncfixture.ErrInjectedFault)
 	_, err := store.PruneRetryWorkToCurrentActions(ctx, nil)
 	require.ErrorIs(t, err, syncfixture.ErrInjectedFault)
 	require.Equal(t, 1, fault.Fired(), "the second delete failed")

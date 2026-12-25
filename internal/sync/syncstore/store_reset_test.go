@@ -125,7 +125,7 @@ func TestStateDBFamily_SQLitePairsALogWithADatabaseByNameAlone(t *testing.T) {
 		})
 
 		assert.False(t, syncfixture.SqliteHasTable(t, store.db, syncfixture.StaleMarkerTable))
-		assert.True(t, syncfixture.SqliteHasTable(t, store.db, "baseline"))
+		assert.True(t, syncfixture.SqliteHasTable(t, store.db, "store_metadata"))
 	})
 
 	t.Run("control: a log beside its own database is replayed", func(t *testing.T) {
@@ -145,6 +145,6 @@ func TestStateDBFamily_SQLitePairsALogWithADatabaseByNameAlone(t *testing.T) {
 
 		db := openPlainSQLite(t, dbPath)
 		assert.True(t, syncfixture.SqliteHasTable(t, db, syncfixture.StaleMarkerTable))
-		assert.False(t, syncfixture.SqliteHasTable(t, db, "baseline"))
+		assert.False(t, syncfixture.SqliteHasTable(t, db, "store_metadata"))
 	})
 }

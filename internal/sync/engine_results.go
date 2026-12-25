@@ -24,17 +24,13 @@ type failureSummaryEntry struct {
 // member has it and no store holds it.
 const noConditionSummaryGroup = "transient_failure"
 
-// overdueTrialDelay is the wait armed for a trial that is already due: it
-// fires at once, through the same timer and channel as every other trial.
-const overdueTrialDelay = time.Millisecond
-
 // armRetryTimer arms the retry timer for the next held-retry release. It
 // queries the earliest held retry deadline from the current runtime and sets
 // the timer. If the retry timer channel is already signaled (non-blocking send
 // to buffered(1) channel), the next owning loop iteration processes it. A
 // draining runtime arms nothing: its drain records the retry work a stopping
 // run's failures leave and releases none of it, which the next sync does.
-func (rt *watchRuntime) armRetryTimer() {
+func (rt *engineFlow) armRetryTimer() {
 	if rt.isDraining() {
 		return
 	}
@@ -64,12 +60,12 @@ func (rt *watchRuntime) armRetryTimer() {
 	}))
 }
 
-func (rt *watchRuntime) armHeldTimers() {
+func (rt *engineFlow) armHeldTimers() {
 	rt.armRetryTimer()
 	rt.armTrialTimer()
 }
 
-func (rt *watchRuntime) stopRetryTimer() {
+func (rt *engineFlow) stopRetryTimer() {
 	rt.resetRetryTimer(nil)
 }
 
@@ -77,30 +73,32 @@ func (rt *watchRuntime) stopRetryTimer() {
 // watch-mode held-retry release loop. Centralizing the non-blocking send keeps
 // retry timer ownership explicit and avoids scattering direct channel writes
 // across the engine.
-func (rt *watchRuntime) kickRetryHeldReleaseNow() {
+func (rt *engineFlow) kickRetryHeldReleaseNow() {
 	if signalTimerChannel(rt.timers.retryTimerCh) {
 		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRetryKicked})
 	}
 }
 
 // retryTimerChan returns the persistent retry notification channel.
-func (rt *watchRuntime) retryTimerChan() <-chan struct{} {
+func (rt *engineFlow) retryTimerChan() <-chan struct{} {
 	return rt.timers.retryTimerCh
 }
 
-// recordError increments the failed counter, the kept-for-retry counter for
-// a failure the engine retries by itself (failureKeptForRetry) and the
-// awaiting-user counter for a condition only the user can clear
-// (failureAwaitsUser), preserves the raw error for the final Report, and
-// records a failure kept as retry work for the end-of-pass summary
-// (logFailureSummary).
+// recordError counts a failed try and keeps it as the action's open failure
+// until a later try goes through (leftSteps), preserves the raw error for the
+// final Report, and records a failure kept as retry work for the end-of-pass
+// summary (logFailureSummary).
 func (flow *engineFlow) recordError(decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion) {
 	flow.results.failed++
-	if decision != nil && failureKeptForRetry(decision.Class) {
-		flow.results.keptForRetry++
-	}
-	if decision != nil && failureAwaitsUser(decision, r) {
-		flow.results.awaitingUser++
+	if r != nil {
+		if flow.results.open == nil {
+			flow.results.open = map[int64]openFailure{}
+		}
+		flow.results.open[r.ActionID] = openFailure{
+			item:       flow.steps.itemOf(r.ActionID),
+			kept:       decision != nil && failureKeptForRetry(decision.Class),
+			awaitsUser: decision != nil && failureAwaitsUser(decision, r),
+		}
 	}
 	if r == nil {
 		return
@@ -180,7 +178,7 @@ func (flow *engineFlow) logFailureSummary() {
 	for _, name := range names {
 		g := groups[name]
 		if len(g.items) > aggregateThreshold {
-			flow.deps.logger.Info("Some files will be retried on the next sync",
+			flow.deps.logger.Info("Some files will be retried",
 				slog.String("condition_type", name),
 				slog.Int("count", len(g.items)),
 				slog.Any("sample_paths", g.samplePaths),
@@ -213,32 +211,19 @@ func (flow *engineFlow) resultStats() (succeeded, failed int, errs []error) {
 }
 
 // recordPassCounts fills a pass's report from the engine-owned counters.
-// Every end of a one-shot pass reports through it (or, for a plan that never
-// ran, through Report.setPassCounts directly), so each one holds the same
-// LeftForNextSync: the planned actions neither completed nor failed.
-func (flow *engineFlow) recordPassCounts(report *Report, actions int) {
-	succeeded, failed, errs := flow.resultStats()
-	report.setPassCounts(actions, passCounts{
-		succeeded:    succeeded,
-		failed:       failed,
-		keptForRetry: flow.results.keptForRetry,
-		awaitingUser: flow.results.awaitingUser,
-		superseded:   flow.supersededCount(),
-		errors:       errs,
-	})
-}
-
-// supersededCount is how many actions this pass gave up on as superseded.
-func (flow *engineFlow) supersededCount() int {
-	return flow.results.superseded
+// Every end of a one-shot pass that had work reports through it, so each one
+// says the same of what the pass left.
+func (flow *engineFlow) recordPassCounts(report *Report, gaps lookGaps) {
+	report.Succeeded, report.Failed, report.Errors = flow.resultStats()
+	report.Superseded = flow.results.superseded
+	report.recordLeft(flow.leftSteps(), gaps)
 }
 
 // resetResultStats resets the engine-owned counters for a new pass.
 func (flow *engineFlow) resetResultStats() {
 	flow.results.succeeded = 0
 	flow.results.failed = 0
-	flow.results.keptForRetry = 0
-	flow.results.awaitingUser = 0
+	flow.results.open = nil
 	flow.results.superseded = 0
 	flow.results.errors = nil
 	flow.results.summaries = nil
@@ -251,7 +236,7 @@ func (flow *engineFlow) resetResultStats() {
 // are created, trials dispatched, or trial results processed (R-2.10.5). A
 // draining runtime arms nothing, as for the retry timer: the scopes its drain
 // records are trialed by the next sync.
-func (rt *watchRuntime) armTrialTimer() {
+func (rt *engineFlow) armTrialTimer() {
 	if rt.isDraining() {
 		return
 	}
@@ -264,7 +249,9 @@ func (rt *watchRuntime) armTrialTimer() {
 
 	delay := earliest.Sub(rt.deps.now())
 	if delay <= 0 {
-		delay = overdueTrialDelay
+		rt.resetTrialTimer(nil)
+		signalTimerChannel(rt.timers.trialCh)
+		return
 	}
 
 	// Non-blocking send to the buffered(1) channel. If a signal is already
@@ -285,11 +272,11 @@ func (rt *watchRuntime) armTrialTimer() {
 
 // trialTimerChan returns the persistent trial notification channel.
 // time.AfterFunc sends to this channel when a trial timer fires.
-func (rt *watchRuntime) trialTimerChan() <-chan struct{} {
+func (rt *engineFlow) trialTimerChan() <-chan struct{} {
 	return rt.timers.trialCh
 }
 
 // stopTrialTimer stops and clears the trial timer. Called on shutdown.
-func (rt *watchRuntime) stopTrialTimer() {
+func (rt *engineFlow) stopTrialTimer() {
 	rt.resetTrialTimer(nil)
 }

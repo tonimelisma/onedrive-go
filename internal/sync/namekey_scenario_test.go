@@ -59,7 +59,7 @@ func TestRunOnce_EmojiOnlyVariantIsACollisionNotAnEndlessConflict(t *testing.T) 
 func requireScenarioIssue(t *testing.T, eng *testEngine, path string, issueType syncdomain.IssueType) {
 	t.Helper()
 
-	issues, err := eng.baseline.ListObservationIssues(t.Context())
+	issues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	for i := range issues {
 		if issues[i].Path == path && issues[i].IssueType == issueType {
@@ -67,17 +67,4 @@ func requireScenarioIssue(t *testing.T, eng *testEngine, path string, issueType 
 		}
 	}
 	require.Failf(t, "missing issue", "%s on %s; have %+v", issueType, path, issues)
-}
-
-// Validates: R-2.12.4
-func TestContentFilter_SpellingRenameArtifactIsAlwaysExcluded(t *testing.T) {
-	t.Parallel()
-
-	// A crash between the two renames of a spelling-only rename must not
-	// leave a file that syncs under the temporary name, whatever the filter
-	// settings (junk filtering and dotfile filtering both off here).
-	filter := syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{})
-	assert.False(t, filter.Visible(syncdomain.SpellingRenameArtifactPrefix+"EDIT.txt", syncdomain.ItemTypeFile))
-	assert.False(t, filter.Visible("docs/"+syncdomain.SpellingRenameArtifactPrefix+"EDIT.txt-1", syncdomain.ItemTypeFile))
-	assert.True(t, filter.Visible("docs/EDIT.txt", syncdomain.ItemTypeFile))
 }

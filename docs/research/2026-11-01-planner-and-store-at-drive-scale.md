@@ -10,7 +10,7 @@ Measurements from the pre-refactor analyses and profiles, at 140k–154k items o
 development host. The incident, Graph and naming findings of those analyses are in the docs:
 - [live-incidents.md](../reference/live-incidents.md): the 0-byte placeholder incident;
 - [graph-api-quirks.md](../reference/graph-api-quirks.md): the upload session's eTag move, name collation and path limits;
-- [sync-planning.md](../design/sync-planning.md): the fail-closed decision table;
+- [sync-decision.md](../design/sync-decision.md): what is decided about each item;
 - [2026-10-25-rearchitecture-candidates.md](2026-10-25-rearchitecture-candidates.md): the rejected identity-keyed planner.
 
 The work these numbers point to is tracked in [#1063](https://github.com/tonimelisma/onedrive-go/issues/1063) (publication),

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -83,7 +84,7 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 			}
 
 			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
+			e := NewExecution(cfg)
 			entry.create(t, syncRoot)
 			if entry.itemType == syncdomain.ItemTypeFile {
 				syncfixture.WriteExecTestFile(t, syncRoot, entry.dst, "appeared\n")
@@ -93,14 +94,14 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 			shim := synctest.NewErrnoShim(synctest.ErrnoRule{Op: synctest.FSOpStat, Path: entry.dst, Errno: syscall.ENOENT})
 			e.syncTree = e.syncTree.Interpose(shim.Wrap)
 
-			o := e.ExecuteMove(t.Context(), &syncdomain.Action{
+			o := e.ExecuteMove(t.Context(), (&ActionForTest{
 				Type: syncdomain.ActionLocalMove, Path: entry.dst, OldPath: entry.src,
-				View: &syncdomain.PathView{Path: entry.dst},
-			})
+				Local: &HereForTest{ItemType: entry.itemType},
+			}).Work())
 
-			syncfixture.RequireOutcomeFailure(t, &o)
-			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-			require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
+			require.Error(t, o.Err)
+			require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
 			entry.requireAtSource(t, syncRoot)
 			if entry.itemType == syncdomain.ItemTypeFile {
 				requireExecFileContent(t, syncRoot, entry.dst, "appeared\n")
@@ -109,50 +110,6 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 				require.NoError(t, err)
 				assert.Empty(t, dstEntries, "nothing was moved onto the folder")
 			}
-		})
-	}
-}
-
-// Validates: R-6.4.8, R-2.17.9
-//
-// A move that replaces its destination (OneDrive moved an item over a file
-// it deleted) deletes the verified file first and then
-// renames without replacing: a file that takes the freed name between the
-// two steps is kept, the moved entry stays at its source, and the move ends as a
-// stale precondition. The
-// crash-point hook between the two steps is where the file appears.
-func TestExecutor_LocalMove_ReplacingMoveKeepsAFileThatTakesTheFreedName(t *testing.T) {
-	t.Parallel()
-
-	for _, entry := range localMoveEntries() {
-		t.Run(entry.name, func(t *testing.T) {
-			t.Parallel()
-
-			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			cfg.hooks.CrashAt = func(point string) error {
-				if point == syncdomain.CrashPointLocalMoveDestinationRemoved {
-					syncfixture.WriteExecTestFile(t, syncRoot, entry.dst, "saved meanwhile\n")
-				}
-				return nil
-			}
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
-			entry.create(t, syncRoot)
-			syncfixture.WriteExecTestFile(t, syncRoot, entry.dst, "bravo\n")
-			planned := plannedDestination(t, e, syncRoot, entry.dst)
-
-			o := e.ExecuteMove(t.Context(), &syncdomain.Action{
-				Type: syncdomain.ActionLocalMove, Path: entry.dst, OldPath: entry.src, ReplaceLocalTarget: true,
-				View: &syncdomain.PathView{
-					Path: entry.dst, Local: planned,
-					Baseline: &syncdomain.BaselineEntry{Path: entry.src, ItemType: entry.itemType},
-				},
-			})
-
-			syncfixture.RequireOutcomeFailure(t, &o)
-			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-			require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
-			requireExecFileContent(t, syncRoot, entry.dst, "saved meanwhile\n")
-			entry.requireAtSource(t, syncRoot)
 		})
 	}
 }
@@ -170,100 +127,100 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	synctest.SkipWithoutHardLinks(t)
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	capture, logger := synctest.NewLogCapture()
 	e.logger = logger
 	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableNameForTest("a.txt")
-	intents := &recordingMoveIntents{}
-	e.moveIntents = intents
+	notes := &noteCounter{}
+	e.records = notes
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")
 	moving := syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt"))
 
-	o := e.ExecuteMove(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt", View: &syncdomain.PathView{Path: "b.txt"},
-	})
+	o := e.ExecuteMove(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt",
+	}).Work())
 
-	syncfixture.RequireOutcomeSuccess(t, &o)
-	assert.Equal(t, syncdomain.ActionLocalMove, o.Action)
-	assert.Equal(t, "b.txt", o.Path)
-	assert.Equal(t, "a.txt", o.OldPath)
+	require.NoError(t, o.Err)
 	requireExecFileContent(t, syncRoot, "b.txt", "moving\n")
 	assert.Equal(t, moving, syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "b.txt")))
 	assert.Equal(t, moving, syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt")), "the old name is a second name of the moved file")
 	warnings := capture.AtLeast(slog.LevelWarn)
 	require.Len(t, warnings, 1)
 	assert.Contains(t, warnings[0].Message, "Moved b.txt, but could not remove the name a.txt it was moved from")
-	assert.Equal(t, map[string]string{"a.txt": "b.txt"}, intents.open,
-		"the move's intent outlives it, so the old name is its known leftover and never uploaded")
+	assert.Equal(t, 1, notes.written)
+	assert.Zero(t, notes.takenBack, "the move's intent outlives it, so the old name is its known leftover and never uploaded")
 }
 
-// recordingMoveIntents is the store's local move intents as the executor
-// sees them, in memory: what is recorded and not cleared.
-type recordingMoveIntents struct {
-	open     map[string]string
-	recorded int
+// noteCounter counts the notes written of steps and taken back.
+type noteCounter struct {
+	NoRecordsForTest
+
+	written, takenBack int
 }
 
-func (r *recordingMoveIntents) RecordLocalMoveIntent(_ context.Context, oldPath, newPath string) error {
-	if r.open == nil {
-		r.open = make(map[string]string)
+func (c *noteCounter) NoteStep(_ context.Context, _ *syncdecide.Step, note *syncdecide.Begun) error {
+	if note == nil {
+		c.takenBack++
+	} else {
+		c.written++
 	}
-	r.open[oldPath] = newPath
-	r.recorded++
+
 	return nil
 }
 
-func (r *recordingMoveIntents) ClearLocalMoveIntent(_ context.Context, oldPath string) error {
-	delete(r.open, oldPath)
-	return nil
-}
-
-// A local file move records its intent before it renames and clears it once
-// the old name is gone. A move refused before its rename records none, and
-// neither do a folder's move and a spelling-only rename: neither can leave a
-// second name.
+// A local move is noted before it renames, and the note taken back when the
+// rename did not happen. A move refused before its rename has none.
 //
 // Validates: R-2.12.9
 func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
-	intents := &recordingMoveIntents{}
-	e.moveIntents = intents
+	e := NewExecution(cfg)
+	notes := &noteCounter{}
+	e.records = notes
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")
 	syncfixture.WriteExecTestFile(t, syncRoot, "taken.txt", "in the way\n")
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Folder"), 0o700))
 
-	moved := e.ExecuteMove(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt", View: &syncdomain.PathView{Path: "b.txt"},
-	})
-	syncfixture.RequireOutcomeSuccess(t, &moved)
-	refused := e.ExecuteMove(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionLocalMove, Path: "taken.txt", OldPath: "b.txt", View: &syncdomain.PathView{Path: "taken.txt"},
-	})
-	assert.False(t, refused.Success, "the destination is taken")
-	folder := e.ExecuteMove(t.Context(), &syncdomain.Action{
+	moved := e.ExecuteMove(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt",
+	}).Work())
+	require.NoError(t, moved.Err)
+	refused := e.ExecuteMove(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionLocalMove, Path: "taken.txt", OldPath: "b.txt",
+	}).Work())
+	require.Error(t, refused.Err, "the destination is taken")
+	folder := e.ExecuteMove(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "Moved", OldPath: "Folder",
-		View: &syncdomain.PathView{Path: "Moved", Baseline: &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFolder}},
-	})
-	syncfixture.RequireOutcomeSuccess(t, &folder)
+		Local: &HereForTest{ItemType: syncdomain.ItemTypeFolder},
+	}).Work())
+	require.NoError(t, folder.Err)
 
-	assert.Equal(t, 1, intents.recorded, "the file move recorded its intent; the refused move stopped before its rename, the folder recorded none")
-	assert.Empty(t, intents.open, "and each was cleared once nothing was left for it")
+	assert.Equal(t, 2, notes.written, "the moves of the file and the folder recorded their intent; the refused move stopped before its rename")
+	assert.Zero(t, notes.takenBack, "the record of the finished step ends its note")
+
+	syncfixture.WriteExecTestFile(t, syncRoot, "appeared.txt", "in the way\n")
+	shim := synctest.NewErrnoShim(synctest.ErrnoRule{Op: synctest.FSOpStat, Path: "appeared.txt", Errno: syscall.ENOENT})
+	e.syncTree = e.syncTree.Interpose(shim.Wrap)
+	late := e.ExecuteMove(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionLocalMove, Path: "appeared.txt", OldPath: "b.txt",
+	}).Work())
+	require.ErrorIs(t, late.Err, synctree.ErrTargetExists)
+	assert.Equal(t, 3, notes.written)
+	assert.Equal(t, 1, notes.takenBack, "the rename did not happen, so nothing is left for its note")
 }
 
 // Validates: R-6.3.6, R-6.4.8
 //
-// The hash that checks the file a replacing local move is about to take out
-// of its way stops when the move's context ends instead of reading the whole
-// file: with the context ended, the check fails with the context's error,
+// The hash that checks the file a download is about to replace stops when the
+// action's context ends instead of reading the whole file: with the context ended, the check fails with the context's error,
 // even for a file that is still the version the plan saw.
-func TestExecutor_LocalMove_DestinationHashStopsWhenTheContextEnds(t *testing.T) {
+func TestExecutor_Download_TargetHashStopsWhenTheContextEnds(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "b.txt", "bravo\n")
 	planned := plannedDestination(t, e, syncRoot, "b.txt")
 	file, err := localpath.OpenRegular(filepath.Join(syncRoot, "b.txt"))
@@ -274,13 +231,13 @@ func TestExecutor_LocalMove_DestinationHashStopsWhenTheContextEnds(t *testing.T)
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	verify := e.existingTargetVerifier(ended, &syncdomain.Action{Type: syncdomain.ActionLocalMove, Path: "b.txt"}, planned, localMoveDestinationNoun)
+	verify := e.existingTargetVerifier(ended, (&ActionForTest{Type: syncdomain.ActionDownload, Path: "b.txt", Local: planned}).Work())
 
 	require.ErrorIs(t, verify(file, info), context.Canceled)
 }
 
 // plannedDestination is the local state a plan saw of the file at rel.
-func plannedDestination(t *testing.T, e *Executor, syncRoot, rel string) *syncdomain.LocalState {
+func plannedDestination(t *testing.T, e *Executor, syncRoot, rel string) *HereForTest {
 	t.Helper()
 
 	hash, err := e.hashFile(t.Context(), filepath.Join(syncRoot, rel))
@@ -288,5 +245,13 @@ func plannedDestination(t *testing.T, e *Executor, syncRoot, rel string) *syncdo
 	info, err := os.Stat(filepath.Join(syncRoot, rel))
 	require.NoError(t, err)
 
-	return &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: hash, Size: info.Size()}
+	return &HereForTest{ItemType: syncdomain.ItemTypeFile, Hash: hash, Size: info.Size()}
+}
+
+func requireExecFileContent(t *testing.T, syncRoot, rel, want string) {
+	t.Helper()
+
+	data, err := localpath.ReadFile(filepath.Join(syncRoot, rel))
+	require.NoError(t, err)
+	assert.Equal(t, want, string(data))
 }

@@ -31,7 +31,7 @@ type shortcutRoots struct {
 	namespaceID   string
 	sink          syncshortcut.ShortcutChildWorkSink
 	contentFilter syncdomain.ContentFilterConfig
-	holdsUnsynced func(bl syncdomain.BaselineView, stored, onDisk string) (bool, error)
+	holdsUnsynced func(bl syncdomain.SyncedState, stored, onDisk string) (bool, error)
 	// changes and lister list a shared folder, to know its folder here by what is in it.
 	changes   FolderDeltaFetcher
 	lister    RecursiveLister
@@ -47,7 +47,7 @@ type shortcutRoots struct {
 // them once (flowInputs); the ack handle takes them per acknowledgement.
 func (e *Engine) shortcutRoots() *shortcutRoots {
 	return &shortcutRoots{
-		store:         e.baseline,
+		store:         e.store,
 		syncTree:      e.syncTree,
 		syncRoot:      e.syncRoot,
 		roots:         e.protectedRoots,

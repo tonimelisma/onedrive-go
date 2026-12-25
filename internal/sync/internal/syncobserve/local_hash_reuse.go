@@ -30,8 +30,8 @@ func modifiedInRacilyCleanWindow(modTime time.Time, ctime, scanStartNano int64) 
 	return scanStartNano-ctime < int64(RacilyCleanWindow)
 }
 
-// CanReuseBaselineHash reports whether a caller can safely trust the cached
-// baseline hash for a local file instead of re-reading the file contents.
+// CanReuseSyncedHash reports whether a caller can safely trust the cached
+// synced hash for a local file instead of re-reading the file contents.
 //
 // Every fact compared here is a local observation recorded by this host, so
 // each compares exactly (R-2.2.4). Whole-second truncation (R-6.7.15) belongs
@@ -40,22 +40,22 @@ func modifiedInRacilyCleanWindow(modTime time.Time, ctime, scanStartNano int64) 
 //
 // The contract matches the scanner's fast path:
 //   - only files are eligible
-//   - size and the full-precision mtime must still match the baseline
+//   - size and the full-precision mtime must still match the synced state
 //   - the inode change time (ctime) must still match: `cp -p`, `touch -r`
 //     and `rsync -t --inplace` rewrite bytes and restore the old mtime, but
 //     no unprivileged call can restore ctime
 //   - the filesystem identity (device, inode) must still match: a different
 //     file renamed over the synced one with the same size and mtime is new
-//     content the baseline hash says nothing about
+//     content the synced hash says nothing about
 //   - files inside the 1-second racily-clean window are never trusted
 //
-// A baseline without ctime or identity cannot prove any of this and is
+// A synced row without ctime or identity cannot prove any of this and is
 // re-read; the outcome of that read records both.
 //
 // This keeps the engine's retry/reobserve paths aligned with the main local
 // scanner so we do not hash aggressively in one path while trusting metadata
 // in another.
-func CanReuseBaselineHash(info fs.FileInfo, base *syncdomain.BaselineEntry, observeStartNano int64) bool {
+func CanReuseSyncedHash(info fs.FileInfo, base *syncdomain.SyncedEntry, observeStartNano int64) bool {
 	if info == nil || base == nil || info.IsDir() || base.ItemType != syncdomain.ItemTypeFile || base.LocalHash == "" {
 		return false
 	}
@@ -70,16 +70,16 @@ func CanReuseBaselineHash(info fs.FileInfo, base *syncdomain.BaselineEntry, obse
 		return false
 	}
 
-	if !sameBaselineIdentity(info, base) {
+	if !sameSyncedIdentity(info, base) {
 		return false
 	}
 
 	return !modifiedInRacilyCleanWindow(info.ModTime(), currentCtime, observeStartNano)
 }
 
-// sameBaselineIdentity reports whether info is the inode the baseline
-// recorded. A baseline without identity proves nothing.
-func sameBaselineIdentity(info fs.FileInfo, base *syncdomain.BaselineEntry) bool {
+// sameSyncedIdentity reports whether info is the inode the synced state
+// recorded. A synced row without identity proves nothing.
+func sameSyncedIdentity(info fs.FileInfo, base *syncdomain.SyncedEntry) bool {
 	identity, hasIdentity := synctree.IdentityFromFileInfo(info)
 	baseIdentity, baseHasIdentity := base.FileIdentity()
 	if !hasIdentity || !baseHasIdentity {

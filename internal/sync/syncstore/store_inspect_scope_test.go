@@ -20,14 +20,13 @@ func TestReadDriveStatusSnapshot_RemoteDriftCountsOnlyTheSyncScope(t *testing.T)
 	t.Parallel()
 
 	store := newTestStore(t)
-	_, err := store.db.ExecContext(t.Context(), `
-		INSERT OR REPLACE INTO remote_state (item_id, path, item_type, hash, size, mtime)
-		VALUES
-			('item-in-dir', 'faults', 'folder', NULL, NULL, 1700000000),
-			('item-in', 'faults/a.txt', 'file', 'abc', 3, 1700000000),
-			('item-out-dir', 'other', 'folder', NULL, NULL, 1700000000),
-			('item-out', 'other/b.txt', 'file', 'def', 3, 1700000000)`)
-	require.NoError(t, err)
+	seedOneDrive(
+		t, store,
+		syncdomain.ObservedItem{ItemID: "item-in-dir", Path: "faults", ItemType: syncdomain.ItemTypeFolder},
+		syncdomain.ObservedItem{ItemID: "item-in", ParentID: "item-in-dir", Path: "faults/a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "abc", Size: 3},
+		syncdomain.ObservedItem{ItemID: "item-out-dir", Path: "other", ItemType: syncdomain.ItemTypeFolder},
+		syncdomain.ObservedItem{ItemID: "item-out", ParentID: "item-out-dir", Path: "other/b.txt", ItemType: syncdomain.ItemTypeFile, Hash: "def", Size: 3},
+	)
 	dbPath := syncStorePathForStoreScopeTest(t, store)
 
 	whole, err := ReadDriveStatusSnapshot(t.Context(), dbPath, syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})

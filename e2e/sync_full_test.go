@@ -273,7 +273,7 @@ func TestE2E_Sync_BidirectionalMerge(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(docsDir, "readme.txt"), []byte("readme content"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(docsDir, "notes.txt"), []byte("notes content"), 0o600))
 
-	// Step 2: Upload-only sync to establish baseline.
+	// Step 2: Upload-only sync to establish the synced state.
 	runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
 
 	// Step 3: Assert files exist remotely (poll for eventual consistency).
@@ -318,7 +318,7 @@ func TestE2E_Sync_BidirectionalMerge(t *testing.T) {
 	assert.Equal(t, "readme content", string(readmeData))
 
 	// Step 8: Every synced file should hold what the state database says.
-	_, differing := compareWithBaseline(t, cfgPath, env)
+	_, differing := compareWithSyncedState(t, cfgPath, env)
 	assert.Empty(t, differing)
 
 	// Step 9: Re-sync should leave the test-owned subtree unchanged even if
@@ -386,7 +386,7 @@ func TestE2E_Sync_EditDeleteConflict(t *testing.T) {
 	matches := conflictCopiesForPath(t, fragileFile)
 	assert.Empty(t, matches, "edit-delete recreate upload should not create a conflict copy")
 
-	_, differing := compareWithBaseline(t, cfgPath, env)
+	_, differing := compareWithSyncedState(t, cfgPath, env)
 	assert.Empty(t, differing)
 }
 
@@ -454,7 +454,7 @@ func TestE2E_Sync_DeletePropagation(t *testing.T) {
 	// remote deletions. The retry loop uses normal sync so
 	// delete safety is exercised through the engine boundary.
 	// Check both del-remote.txt and sub/ since folder deletions may propagate
-	// later than file deletions. Planner-visible pruning makes descendants
+	// later than file deletions. Pruning makes descendants
 	// reconcile as ordinary delete rows once delta reports the folder deletion.
 	requireSyncEventuallyConverges(
 		t,
@@ -640,7 +640,7 @@ func TestE2E_Sync_DownloadOnlyDefersLocalOnlyChanges(t *testing.T) {
 	waitForRemoteReadContains(t, cfgPath, env, "", "local-new.txt", pollTimeout, "ls", "/"+testFolder)
 	waitForRemoteFileContent(t, cfgPath, env, "/"+testFolder+"/local-deferred.txt", "local deferred modification")
 
-	_, differing := compareWithBaseline(t, cfgPath, env)
+	_, differing := compareWithSyncedState(t, cfgPath, env)
 	assert.Empty(t, differing)
 }
 
@@ -723,7 +723,7 @@ func TestE2E_Sync_UploadOnlyDefersRemoteOnlyChanges(t *testing.T) {
 	)
 	assert.Contains(t, downloadOut, "(download only)")
 
-	_, differing := compareWithBaseline(t, cfgPath, env)
+	_, differing := compareWithSyncedState(t, cfgPath, env)
 	assert.Empty(t, differing)
 }
 
@@ -1002,7 +1002,7 @@ func TestE2E_Sync_NestedFolderHierarchy(t *testing.T) {
 	waitForRemoteFileContent(t, cfgPath, env, "/"+testFolder+"/x/y/another.txt", "modified another")
 
 	// Step 6: Every synced file still holds what the state database says.
-	_, differing := compareWithBaseline(t, cfgPath, env)
+	_, differing := compareWithSyncedState(t, cfgPath, env)
 	assert.Empty(t, differing)
 
 	// Step 7: Re-sync should leave the deep hierarchy unchanged even if the
@@ -1081,7 +1081,7 @@ func TestE2E_Sync_DryRunNonDestructive(t *testing.T) {
 	assert.Equal(t, "to download", string(dlData))
 
 	// Step 7: Every synced file still holds what the state database says.
-	_, differing := compareWithBaseline(t, cfgPath, env)
+	_, differing := compareWithSyncedState(t, cfgPath, env)
 	assert.Empty(t, differing)
 }
 
@@ -1145,14 +1145,14 @@ func TestE2E_Sync_ConvergentEdit(t *testing.T) {
 	assertSyncLeavesLocalTreeStable(t, cfgPath, env, localDir, "sync")
 
 	// Step 5: Every synced file still holds what the state database says.
-	_, differing := compareWithBaseline(t, cfgPath, env)
+	_, differing := compareWithSyncedState(t, cfgPath, env)
 	assert.Empty(t, differing)
 }
 
-// TestE2E_Sync_InternalBaselineVerificationDetectsTampering proves that the
+// TestE2E_Sync_InternalSyncedStateVerificationDetectsTampering proves that the
 // state database holds the hash of what was synced: a file changed and one
 // removed without a sync are told apart from the one left alone.
-func TestE2E_Sync_InternalBaselineVerificationDetectsTampering(t *testing.T) {
+func TestE2E_Sync_InternalSyncedStateVerificationDetectsTampering(t *testing.T) {
 	registerLogDump(t)
 
 	syncDir := t.TempDir()
@@ -1169,7 +1169,7 @@ func TestE2E_Sync_InternalBaselineVerificationDetectsTampering(t *testing.T) {
 	runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
 
 	// Step 2: Every file holds what the state database says.
-	_, differing := compareWithBaseline(t, cfgPath, env)
+	_, differing := compareWithSyncedState(t, cfgPath, env)
 	assert.Empty(t, differing)
 
 	// Step 3: Tamper locally WITHOUT syncing.
@@ -1177,7 +1177,7 @@ func TestE2E_Sync_InternalBaselineVerificationDetectsTampering(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(localDir, "missing.txt")))
 
 	// Step 4: Exactly the tampered paths differ.
-	same, differing := compareWithBaseline(t, cfgPath, env)
+	same, differing := compareWithSyncedState(t, cfgPath, env)
 	assert.Equal(t, 1, same)
 	assert.Equal(t, map[string]string{
 		path.Join(testFolder, "tampered.txt"): "other content",

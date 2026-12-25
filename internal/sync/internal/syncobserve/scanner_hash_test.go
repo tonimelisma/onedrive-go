@@ -36,7 +36,7 @@ func newHashPoolObserver(t *testing.T, fileCount, workers int, clock *countingGo
 		syncfixture.WriteTestFile(t, dir, fmt.Sprintf("file-%d.txt", i), fmt.Sprintf("content %d", i))
 	}
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:     syncfixture.BaselineWith(),
+		Synced:       syncfixture.SyncedStateWith(),
 		Logger:       synctest.TestLogger(t),
 		CheckWorkers: workers,
 		Clock:        clock,

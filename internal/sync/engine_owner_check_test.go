@@ -52,10 +52,10 @@ func newOwnerCheck(t *testing.T, violated func()) func() {
 	}
 }
 
-// installOwnerCheck makes the calling goroutine the owner of rt's scope
-// ledger, timers and dependency graph: an accessor of any of them called
-// from another goroutine fails the test.
-func installOwnerCheck(t *testing.T, rt *watchRuntime) {
+// installOwnerCheck makes the calling goroutine the owner of rt's scheduler
+// and timers: an accessor of either called from another goroutine fails the
+// test.
+func installOwnerCheck(t *testing.T, rt *engineFlow) {
 	t.Helper()
 
 	check := newOwnerCheck(t, func() {
@@ -88,17 +88,6 @@ func assertOwnerCheckFires(t *testing.T, install func(func()), access func()) {
 }
 
 // Validates: R-6.3.4
-func TestOwnerCheck_DependencyGraphCatchesASecondGoroutine(t *testing.T) {
-	t.Parallel()
-
-	graph := syncsched.NewDepGraph(synctest.TestLogger(t))
-	assertOwnerCheckFires(t,
-		func(check func()) { graph.SetOwnerCheck(check) },
-		func() { graph.InFlightCount() },
-	)
-}
-
-// Validates: R-6.3.4
 func TestOwnerCheck_SchedulerScopesCatchASecondGoroutine(t *testing.T) {
 	t.Parallel()
 
@@ -115,7 +104,7 @@ func TestOwnerCheck_WatchTimersCatchASecondGoroutine(t *testing.T) {
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	assertOwnerCheckFires(t,
 		func(check func()) { rt.timers.ownerCheck = check },
 		func() { rt.hasTrialTimer() },
@@ -131,22 +120,22 @@ func TestOwnerCheck_WatchTimersCatchASecondGoroutine(t *testing.T) {
 // Validates: R-6.3.4
 //
 //stress:repeat
-func TestWatchRuntime_TimerCallbacksTouchOnlyChannels(t *testing.T) {
+func TestLoop_TimerCallbacksTouchOnlyChannels(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	clock := syncfixture.NewManualClock(time.Now())
 	installManualClockForTestEngine(eng, clock)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	installOwnerCheck(t, rt)
 	due := clock.Now().Add(time.Minute)
 
 	rt.sched.PutScope(&syncdomain.ActiveScope{Key: syncdomain.SKService(), TrialInterval: time.Minute, NextTrialAt: due})
-	rt.sched.Hold(&syncdomain.TrackedAction{Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "scoped.txt"}},
+	rt.sched.Hold(&syncdomain.TrackedAction{Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "scoped.txt", Item: 1}},
 		syncsched.HeldScope, syncdomain.SKService(), time.Time{})
 	rt.armTrialTimer()
-	rt.sched.Hold(&syncdomain.TrackedAction{Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "held.txt"}},
+	rt.sched.Hold(&syncdomain.TrackedAction{Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "held.txt", Item: 2}},
 		syncsched.HeldRetry, syncdomain.ScopeKey{}, due)
 	rt.armRetryTimer()
 	rt.armAdmitTimer(due)
@@ -184,7 +173,7 @@ func ownerOfCheck() string {
 	frames := runtime.CallersFrames(pcs[:runtime.Callers(ownerCheckCallerSkip, pcs)])
 	for {
 		frame, more := frames.Next()
-		for _, owner := range []string{"(*DepGraph)", "(*Scheduler)", "(*watchTimerState)"} {
+		for _, owner := range []string{"(*Scheduler)", "(*loopTimers)"} {
 			if strings.Contains(frame.Function, owner) {
 				return owner
 			}
@@ -236,8 +225,8 @@ func (o *runOwnership) assertRunOwned(t *testing.T, owners ...string) {
 	}
 }
 
-// A one-shot pass that downloads a file uses the scope ledger and the
-// dependency graph its start stage builds from its own goroutine alone.
+// A one-shot pass that downloads a file uses the scheduler from its
+// own goroutine alone.
 //
 // Validates: R-6.3.4
 func TestRunOnce_UsesRunStateOnlyFromItsGoroutine(t *testing.T) {
@@ -255,13 +244,11 @@ func TestRunOnce_UsesRunStateOnlyFromItsGoroutine(t *testing.T) {
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	require.Equal(t, 1, report.Downloads)
-	ownership.assertRunOwned(t, "(*DepGraph)", "(*Scheduler)")
+	ownership.assertRunOwned(t, "(*Scheduler)")
 }
 
-// A watch whose bootstrap downloads a file uses the scope ledger, its timers
-// and both dependency graphs (the one set up before the bootstrap and the one
-// the bootstrap's plan rebuilds) from the run's goroutine alone, while its
-// observers, workers and timer callbacks run beside it.
+// A watch whose bootstrap downloads a file uses the scheduler and its timers from
+// the run's goroutine alone, while its observers, workers and timer callbacks run beside it.
 //
 // Validates: R-6.3.4
 //
@@ -284,5 +271,5 @@ func TestRunWatch_UsesRunStateOnlyFromItsGoroutine(t *testing.T) {
 		return event.Type == engineDebugEventBootstrapQuiesced
 	}, "bootstrap quiesced")
 	synctest.StopWatch(t, cancel, done)
-	ownership.assertRunOwned(t, "(*DepGraph)", "(*Scheduler)", "(*watchTimerState)")
+	ownership.assertRunOwned(t, "(*Scheduler)", "(*loopTimers)")
 }

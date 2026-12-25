@@ -61,7 +61,7 @@ func TestEngine_ASharedFolderWithAnNFDNameOnDiskIsNotARename(t *testing.T) {
 	assert.False(t, placeSharedFolders(t, eng), "the shared folder is where it was")
 
 	assert.DirExists(t, onDisk)
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
+	roots, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 1)
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)

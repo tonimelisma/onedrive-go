@@ -8,40 +8,21 @@ import (
 )
 
 // Validates: R-2.1.3, R-2.10.4
-func TestTruthAvailabilityIndex_StatusByPath_ReturnsAvailableStatusForUnblockedPaths(t *testing.T) {
+func TestTruthAvailabilityIndex_ReadBoundariesApplyToDescendants(t *testing.T) {
 	t.Parallel()
 
-	statuses := NewTruthAvailabilityIndex(nil).StatusByPath([]string{"docs/readme.txt"})
-	require.Len(t, statuses, 1)
+	assert.Zero(t, NewTruthAvailabilityIndex(nil).StatusForPath("docs/readme.txt"), "nothing is out of sight")
+	index := NewTruthAvailabilityIndex([]ObservationIssueRow{
+		{Path: "Private", IssueType: IssueLocalReadDenied, ScopeKey: SKPermLocalRead("Private")},
+		{Path: "Shared", IssueType: IssueRemoteReadDenied, ScopeKey: SKPermRemoteRead("Shared")},
+	})
 
-	status, ok := statuses["docs/readme.txt"]
-	require.True(t, ok)
-	assert.Empty(t, status.Local)
-	assert.Empty(t, status.Remote)
-}
-
-// Validates: R-2.1.3, R-2.10.4
-func TestTruthAvailabilityIndex_StatusByPath_ReadBoundariesApplyToDescendants(t *testing.T) {
-	t.Parallel()
-
-	statuses := NewTruthAvailabilityIndex(
-		[]ObservationIssueRow{
-			{Path: "Private", IssueType: IssueLocalReadDenied, ScopeKey: SKPermLocalRead("Private")},
-			{Path: "Shared", IssueType: IssueRemoteReadDenied, ScopeKey: SKPermRemoteRead("Shared")},
-		},
-	).StatusByPath(
-		[]string{"Private/sub/file.txt", "Shared/Docs/file.txt"},
-	)
-
-	localStatus, ok := statuses["Private/sub/file.txt"]
-	require.True(t, ok)
-	assert.NotEmpty(t, localStatus.Local)
-	assert.Empty(t, localStatus.Remote)
-
-	remoteStatus, ok := statuses["Shared/Docs/file.txt"]
-	require.True(t, ok)
-	assert.NotEmpty(t, remoteStatus.Remote)
-	assert.Empty(t, remoteStatus.Local)
+	here := index.StatusForPath("Private/sub/file.txt")
+	assert.NotEmpty(t, here.Local)
+	assert.Empty(t, here.Remote)
+	there := index.StatusForPath("Shared/Docs/file.txt")
+	assert.NotEmpty(t, there.Remote)
+	assert.Empty(t, there.Local)
 }
 
 // Validates: R-2.1.3, R-2.10.4
@@ -79,9 +60,13 @@ func TestObservationIssueBlocksTruth_VerdictForEveryIssueType(t *testing.T) {
 			verdict: observationIssueTruthVerdict{blocksLocal: true},
 			members: []IssueType{
 				IssueInvalidFilename, IssuePathTooLong, IssueFileTooLarge, IssueCaseCollision,
-				IssueHashError, IssueLocalReadDenied, IssueLocalUnsyncableReplacement, IssueLocalMountBoundary,
-				IssueLocalMountMissing,
+				IssueLocalUnsyncableReplacement, IssueLocalMountBoundary,
 			},
+		},
+		issueTypeVerdictGroup[observationIssueTruthVerdict]{
+			// The scan could not read what is there: it may be anything.
+			verdict: observationIssueTruthVerdict{blocksLocal: true, unreadHere: true},
+			members: []IssueType{IssueHashError, IssueLocalReadDenied, IssueLocalMountMissing},
 		},
 		issueTypeVerdictGroup[observationIssueTruthVerdict]{
 			// OneDrive's side of the path is the unknown one; a folder's subtree
@@ -104,7 +89,7 @@ func TestObservationIssueBlocksTruth_VerdictForEveryIssueType(t *testing.T) {
 				IssueLocalInterruptedRemoval, IssueRemovedFolderKept, IssueUnauthorized, IssueRemoteWriteDenied, IssueQuotaExceeded,
 				IssueRateLimited, IssueLocalWriteDenied, IssueDiskFull, IssueServiceOutage,
 				IssueFileTooLargeForSpace, IssueLocalNameTooLong, IssueLocalReadOnly, IssueDeletesHeld,
-				IssueRemoteFolderUnverifiable, IssueLocalFileTooLarge, IssueLocalBusy, IssueLocalCallAbandoned, IssueLocalCrossDevice,
+				IssueLocalFileTooLarge, IssueLocalBusy, IssueLocalCallAbandoned, IssueLocalCrossDevice,
 				IssueUnsupportedOperation, IssueMalwareDetected, IssueLocalDatabaseOpen, IssueUploadVerification,
 				IssueDownloadIntegrity, IssueRequestTimeout, IssueTransientConflict, IssueTransientNotFound,
 				IssueResourceLocked, IssueTransferURLRejected,
@@ -113,12 +98,15 @@ func TestObservationIssueBlocksTruth_VerdictForEveryIssueType(t *testing.T) {
 	), func(member IssueType) observationIssueTruthVerdict {
 		verdict := truthVerdictForIssueType(member)
 		assert.Equal(t, verdict.blocksLocal, ObservationIssueBlocksLocalTruth(member), "local truth under %q", member)
+		file, folder := ObservationIssueRow{IssueType: member}, ObservationIssueRow{IssueType: member, ScopeKey: SKPermLocalRead("d")}
+		assert.Equal(t, verdict.blocksLocal && !verdict.unreadHere, file.HidesWhatIsHere(), "one unread file holds nothing else, under %q", member)
+		assert.Equal(t, verdict.blocksLocal, folder.HidesWhatIsHere(), "a folder nobody can see into, under %q", member)
 		assert.Equal(t, verdict.blocksRemote, observationIssueBlocksRemoteTruth(member), "remote truth under %q", member)
 
 		return verdict
 	})
 
-	assert.Equal(t, observationIssueTruthVerdict{blocksLocal: true, blocksRemote: true},
+	assert.Equal(t, observationIssueTruthVerdict{blocksLocal: true, unreadHere: true, blocksRemote: true},
 		truthVerdictForIssueType(issueTypeOutsideTheEnum),
 		"a value outside the enum is unknown on both sides of its path; no read scope key says what subtree it covers")
 }

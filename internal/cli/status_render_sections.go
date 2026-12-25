@@ -59,6 +59,12 @@ func printIssueSection(w io.Writer, indent string, groups []statusConditionJSON)
 				return err
 			}
 		}
+		if group.WaitingDeletes > 0 {
+			if err := writef(w, "%s  Missing here and kept on OneDrive until this is fixed: %s that may have been moved there\n",
+				indent, countItems(group.WaitingDeletes)); err != nil {
+				return err
+			}
+		}
 		if group.Scope != "" {
 			if err := writef(w, "%s  Scope: %s\n", indent, group.Scope); err != nil {
 				return err

@@ -21,7 +21,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -225,6 +224,9 @@ type modelRun struct {
 	chaos           *chaosGraph
 	concurrentMu    stdsync.Mutex
 	concurrentEdits []syncfixture.ModelEdit
+	// concurrentlyReplaced is what that client wrote, by the content it wrote
+	// it over. concurrentMu guards it too.
+	concurrentlyReplaced map[string]string
 
 	// transcript is every dispatched action and every converged tree, in
 	// order, with conflict-copy timestamps masked: two runs of one seed must
@@ -371,7 +373,7 @@ func runModelSeed(t *testing.T, seed uint64, opts modelOptions, report *modelSee
 }
 
 // adoptEngine makes eng the model's engine: the model's clock, one worker,
-// the seed's dispatch order, and a record of every publication and dispatch.
+// the seed's dispatch order, and a record of every dispatch.
 func (r *modelRun) adoptEngine(eng *testEngine) {
 	r.eng = eng
 	eng.hooks.clock = r.clock
@@ -400,7 +402,7 @@ func (r *modelRun) armCrash(rng *rand.Rand) *crashCapture {
 		remote:  r.remote,
 	}
 	if capture.lostWAL {
-		_, err := syncstoretest.RawDB(r.t, r.eng.baseline).ExecContext(r.t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
+		_, err := syncstoretest.RawDB(r.t, r.eng.store).ExecContext(r.t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
 		require.NoError(r.t, err)
 	}
 	r.eng.armCrash(capture.hook)
@@ -452,14 +454,11 @@ func (r *modelRun) recordf(format string, args ...any) {
 	r.transcript = append(r.transcript, line)
 }
 
-// recordFrontierStep keeps every action a pass publishes or dispatches in
-// the transcript, so a failing seed's kept log shows each pass, one with a
-// single action or only publications included.
-func (r *modelRun) recordFrontierStep(step frontierStep, action *syncdomain.Action) {
-	r.recordf("%s %s %s <- %s", step, action.Type, action.Path, action.OldPath)
-	if step != frontierDispatched {
-		return
-	}
+// recordFrontierStep keeps every action a pass dispatches in the
+// transcript, so a failing seed's kept log shows each pass, one with a single
+// action included.
+func (r *modelRun) recordFrontierStep(action *syncdomain.Action) {
+	r.recordf("%s %s <- %s", action.Type, action.Path, action.OldPath)
 	select {
 	case r.dispatched <- struct{}{}:
 	default:
@@ -582,7 +581,7 @@ func (r *modelRun) deleteRemotely(p string) {
 	item, ok := r.remote.itemAt(p)
 	r.remote.mu.Unlock()
 	if ok && item.IsFolder {
-		bl, err := r.eng.baseline.Load(r.t.Context())
+		bl, err := r.eng.store.Load(r.t.Context())
 		require.NoError(r.t, err)
 		if _, synced := bl.GetByID(item.ID); !synced {
 			r.unsyncedFolderDeleted = true
@@ -603,7 +602,7 @@ func (r *modelRun) awaitsFullCheck() bool {
 
 		return true
 	}
-	state, err := r.eng.baseline.ReadObservationState(r.t.Context())
+	state, err := r.eng.store.ReadObservationState(r.t.Context())
 	require.NoError(r.t, err)
 
 	return syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) &&
@@ -624,13 +623,11 @@ func (r *modelRun) startPass(pass, stormPasses int) bool {
 	return storm
 }
 
-// modelPassChanges is how much a pass changed. A baseline update can be half
-// of a change: the same rename on both sides is rekeyed in one pass and its
-// content reconciled in the next, so a pass that only updated the baseline
-// is not quiet. Held deletes count too: the next pass confirms them.
+// modelPassChanges is how much a pass changed. Held deletes count too: the
+// next pass confirms them.
 func modelPassChanges(report *Report) int {
 	return report.Uploads + report.Downloads + report.LocalDeletes + report.RemoteDeletes +
-		report.FolderCreates + report.Moves + report.BaselineUpdates + report.HeldLocalDeletes + report.HeldRemoteDeletes
+		report.FolderCreates + report.Moves + report.HeldLocalDeletes + report.HeldRemoteDeletes
 }
 
 func (r *modelRun) tracePass(label string, pass int, report *Report) {
@@ -750,7 +747,7 @@ func (c *modelClock) advance(d time.Duration) {
 // it could not confirm gone ("could not confirm an item missing from a
 // listing is gone; keeping it"), or a delta that has not shown the deletes
 // yet. Such a pass may run the deletes it did see, as few as the
-// proportional rule lets through without a hold (syncplan.DeleteSafetyMinItems
+// proportional rule lets through without a hold (deletesNeverHeld
 // in all), and the check moves to the next pass, until one holds the rest or
 // nothing of the wipe is left to delete. A pass that resynced after a 410
 // uploads what OneDrive no longer has instead of deleting it here (R-2.15.3),
@@ -764,7 +761,7 @@ func (r *modelRun) requireWipeHeld(label string, report *Report) bool {
 	case syncfixture.ModelLocalSide:
 		if r.chaos != nil && report.HeldRemoteDeletes == 0 {
 			r.wipeDeletesUnheld += report.RemoteDeletes
-			require.Less(r.t, r.wipeDeletesUnheld, syncplan.DeleteSafetyMinItems,
+			require.Less(r.t, r.wipeDeletesUnheld, deletesNeverHeld,
 				"%s: a wiped local side ran more OneDrive deletes without a hold than the proportional rule lets through; %s", label, r.failureContext())
 			if report.Downloads == 0 && len(r.localTree()) == 0 && len(r.remote.tree()) > 0 {
 				// The pass that held the wipe failed in the storm and the
@@ -777,7 +774,7 @@ func (r *modelRun) requireWipeHeld(label string, report *Report) bool {
 	case syncfixture.ModelRemoteSide:
 		if r.chaos != nil && report.HeldLocalDeletes == 0 {
 			r.wipeDeletesUnheld += report.LocalDeletes
-			require.Less(r.t, r.wipeDeletesUnheld, syncplan.DeleteSafetyMinItems,
+			require.Less(r.t, r.wipeDeletesUnheld, deletesNeverHeld,
 				"%s: a wiped OneDrive ran more local deletes without a hold than the proportional rule lets through; %s", label, r.failureContext())
 			if report.Uploads == 0 && len(r.localTree()) > 0 {
 				// The wipe was seen in part or not yet: the next pass, which

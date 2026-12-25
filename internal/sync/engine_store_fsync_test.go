@@ -51,7 +51,7 @@ func storeSynchronous(t *testing.T, eng *Engine) int {
 	t.Helper()
 
 	var synchronous int
-	require.NoError(t, syncstoretest.RawDB(t, eng.baseline).QueryRowContext(t.Context(), "PRAGMA synchronous").Scan(&synchronous))
+	require.NoError(t, syncstoretest.RawDB(t, eng.store).QueryRowContext(t.Context(), "PRAGMA synchronous").Scan(&synchronous))
 
 	return synchronous
 }

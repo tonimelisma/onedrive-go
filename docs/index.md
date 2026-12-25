@@ -35,7 +35,7 @@ A map of every doc, one line each, saying what question it answers.
 - [Performance benchmarking](design/performance-benchmarking.md): `devtool bench` and
   `status --perf`.
 - Sync, by authority: [engine](design/sync-engine.md), [domain](design/sync-domain.md),
-  [observation](design/sync-observation.md), [planning](design/sync-planning.md),
+  [observation](design/sync-observation.md), [decision](design/sync-decision.md),
   [execution](design/sync-execution.md), [store](design/sync-store.md),
   [shortcuts](design/sync-shortcut.md), [control plane](design/sync-control-plane.md).
 

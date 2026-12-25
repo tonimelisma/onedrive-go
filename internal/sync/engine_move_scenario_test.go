@@ -16,26 +16,29 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// requireScenarioBaselineMoved asserts a folder move re-pathed the subtree's
-// baseline rows: left at the old paths, every descendant replans as a move
+// requireScenarioSyncedMoved asserts a folder move re-pathed the subtree's
+// synced rows: left at the old paths, every descendant replans as a move
 // whose source is gone and is superseded forever.
-func requireScenarioBaselineMoved(t *testing.T, eng *testEngine, oldPaths, newPaths []string) {
+func requireScenarioSyncedMoved(t *testing.T, eng *testEngine, oldPaths, newPaths []string) {
 	t.Helper()
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	for _, p := range oldPaths {
 		_, found := bl.GetByPath(p)
-		assert.False(t, found, "baseline still holds pre-move path %s", p)
+		assert.False(t, found, "the synced state still holds pre-move path %s", p)
 	}
 	for _, p := range newPaths {
 		_, found := bl.GetByPath(p)
-		assert.True(t, found, "baseline lacks moved path %s", p)
+		assert.True(t, found, "the synced state lacks moved path %s", p)
 	}
 }
 
@@ -91,7 +94,7 @@ func TestRunOnce_LocalFolderMoveBecomesOneRemoteMoveWithoutResurrectingSource(t 
 	assert.NoDirExists(t, filepath.Join(syncRoot, "deep"), "the moved source tree must not be re-created locally")
 	assert.FileExists(t, filepath.Join(syncRoot, "ünïcødé 日本語 🎉", "moved-deep", "er", "still deeper", "leaf.md"))
 
-	requireScenarioBaselineMoved(t, eng,
+	requireScenarioSyncedMoved(t, eng,
 		[]string{"deep", "deep/er", "deep/er/still deeper", "deep/er/still deeper/leaf.md"},
 		[]string{
 			"ünïcødé 日本語 🎉/moved-deep", "ünïcødé 日本語 🎉/moved-deep/er",
@@ -106,7 +109,7 @@ func TestRunOnce_LocalFolderMoveBecomesOneRemoteMoveWithoutResurrectingSource(t 
 }
 
 // Validates: R-2.17.1
-func TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne(t *testing.T) {
+func TestRunOnce_AFolderWithoutAnIdentityGainsItAndMovesAsOne(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -118,14 +121,12 @@ func TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	runScenarioPass(t, eng)
 
-	// Simulate a state database written before folder baselines recorded
-	// their filesystem identity.
-	ctx := t.Context()
-	_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(ctx, `
-		UPDATE baseline SET local_device = 0, local_inode = 0, local_has_identity = 0
-		WHERE item_type = 'folder'`)
-	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReloadBaselineCacheForTest(ctx))
+	// The folders were synced while their disk told no file identities.
+	syncstoretest.ChangeRemembered(t, eng.store, func(_ string, itemType syncdomain.ItemType, f *syncdecide.Facts) bool {
+		f.Identity, f.HasIdentity = synctree.FileIdentity{}, false
+
+		return itemType == syncdomain.ItemTypeFolder
+	})
 
 	// The next full scan backfills identity without changing anything.
 	report := runScenarioPass(t, eng)
@@ -134,7 +135,7 @@ func TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne(t *testing.T) {
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "old"), filepath.Join(syncRoot, "new")))
 	runScenarioPass(t, eng)
 
-	assert.Equal(t, []string{"item-old->new"}, remote.moves, "a legacy folder must move as one item once its identity is known")
+	assert.Equal(t, []string{"item-old->new"}, remote.moves, "a folder moves as one item once its identity is known")
 	assert.Empty(t, remote.folderCreates)
 	assert.Empty(t, remote.deletes)
 	assert.Zero(t, remote.uploads)
@@ -268,7 +269,7 @@ func TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn(t *testing.T) {
 	assert.Equal(t, wantMoves, remote.moves)
 	assert.Empty(t, remote.deletes)
 	assert.Equal(t, 1, remote.uploads)
-	requireScenarioBaselineMoved(t, eng,
+	requireScenarioSyncedMoved(t, eng,
 		[]string{"movesrc", "movesrc/inner", "movesrc/inner/a.txt"},
 		[]string{"movedst", "movedst/inner", "movedst/inner/a.txt"})
 
@@ -281,7 +282,7 @@ func TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn(t *testing.T) {
 }
 
 // Validates: R-2.2.3
-func TestRunOnce_TimestampOnlyLocalChangeRefreshesBaselineWithoutTransfer(t *testing.T) {
+func TestRunOnce_TimestampOnlyLocalChangeRefreshesSyncedWithoutTransfer(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -299,12 +300,12 @@ func TestRunOnce_TimestampOnlyLocalChangeRefreshesBaselineWithoutTransfer(t *tes
 	assert.Zero(t, report.Uploads+report.Downloads, "a timestamp-only change transfers nothing")
 	assert.Zero(t, remote.uploads)
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("touch.txt")
 	require.True(t, ok)
 	assert.Equal(t, old.UnixNano(), entry.LocalMtime,
-		"the baseline must learn the new mtime, or every scan re-hashes the file")
+		"the synced state must learn the new mtime, or every scan re-hashes the file")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -361,7 +362,7 @@ func TestRunOnce_RemoteFolderDeleteRemovesLocalTreeAndLeavesNoDrift(t *testing.T
 
 	assert.NoDirExists(t, filepath.Join(syncRoot, "probe"))
 	var leftover int
-	require.NoError(t, syncstoretest.RawDB(t, eng.baseline).QueryRowContext(t.Context(),
+	require.NoError(t, syncstoretest.RawDB(t, eng.store).QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM remote_state WHERE path LIKE 'probe%'`).Scan(&leftover))
 	assert.Zero(t, leftover, "no remote_state rows survive under a deleted folder")
 	assertSyncInvariants(t, h)
@@ -402,7 +403,7 @@ func TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally(t *testing.T
 	assert.NoFileExists(t, filepath.Join(syncRoot, "moved.txt"), "the moved item was deleted with the folder")
 	assert.FileExists(t, filepath.Join(syncRoot, "keep.txt"))
 	var ghosts int
-	require.NoError(t, syncstoretest.RawDB(t, eng.baseline).QueryRowContext(t.Context(),
+	require.NoError(t, syncstoretest.RawDB(t, eng.store).QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM remote_state WHERE item_id = 'item-moved'`).Scan(&ghosts))
 	assert.Zero(t, ghosts, "no remote_state row survives for an item deleted with its new parent")
 	assertSyncInvariants(t, h)
@@ -539,9 +540,15 @@ func TestRunOnce_LocalFolderReplacedByFileWithRemoteChildEditKeepsBoth(t *testin
 
 	tree := remote.tree()
 	assert.Equal(t, "edited online\n", tree["shape/child.txt"], "the remote edit is never deleted")
-	assert.Equal(t, "other\n", tree["shape/other.txt"])
 	assert.Contains(t, modelContents(tree), "now a local file\n", "the local file survives")
-	assert.Empty(t, remote.deletes)
+	assert.Equal(t, "shape/child.txt", remote.pathOf("item-child"), "the edited file is still the item it was")
+	assert.Equal(t, tree, harnessLocalTree(t, syncRoot), "both sides hold the same")
+
+	// The folder comes back with only what the user had not seen when they
+	// deleted it.
+	assert.NotContains(t, tree, "shape/other.txt")
+	assert.Equal(t, []string{"item-other"}, remote.deletes)
+
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -694,6 +701,46 @@ func TestRunOnce_LocalFolderWithChildrenReplacedByFileConverges(t *testing.T) {
 	requireScenarioQuietPlan(t, eng)
 }
 
+// Validates: R-2.8.10, R-2.17.1
+//
+// `rm -r out; mv new out`: a file of the deleted folder has the name of one in
+// the folder that took its name. That file is no sign of the deleted one, and
+// OneDrive follows in one sync, on a disk that numbers no files too.
+func TestRunOnce_AFolderReplacedByAnotherWithFilesOfTheSameNamesConverges(t *testing.T) {
+	t.Parallel()
+
+	for _, numbered := range []bool{true, false} {
+		t.Run(fmt.Sprintf("files_have_identities_%v", numbered), func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			for _, folder := range []string{"out", "new"} {
+				remote.addFolder("item-"+folder, "root", folder)
+				remote.addFile(t, "index-"+folder, "item-"+folder, "index", folder+"\n")
+				remote.addFolder("sub-"+folder, "item-"+folder, "sub")
+				remote.addFile(t, "page-"+folder, "sub-"+folder, "page", "page of "+folder+"\n")
+			}
+			remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+				if !numbered {
+					in.hooks.interposeSyncTree = synctest.NewIdentityShimWithoutIdentities().Wrap
+				}
+			})
+			runScenarioPass(t, eng)
+
+			require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "out")))
+			require.NoError(t, os.Rename(filepath.Join(syncRoot, "new"), filepath.Join(syncRoot, "out")))
+			report := runScenarioPass(t, eng)
+
+			assert.Zero(t, report.Superseded, "no step meets the newcomer as the deleted item")
+			assert.Equal(t, map[string]string{
+				"out": "/", "out/index": "new\n", "out/sub": "/", "out/sub/page": "page of new\n", "keep.txt": "keep\n",
+			}, remote.tree())
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
+}
+
 // Validates: R-2.17.1
 //
 // Online, b.txt moved into c/ and another file then took the path b.txt
@@ -790,7 +837,7 @@ func TestRunOnce_SwapOfTwoNamesConverges(t *testing.T) {
 //
 // The user deleted f/x.txt while OneDrive renamed f to g. x.txt only followed
 // its folder online, so its local delete must reach OneDrive once the folder
-// rename is applied locally. Its remote path no longer matched the baseline
+// rename is applied locally. Its remote path no longer matched the synced
 // path, so it was read as a new file at g/x.txt and downloaded again: the
 // delete was undone (model test, case-only folder rename on OneDrive with a
 // local delete below it).
@@ -987,7 +1034,7 @@ func TestRunOnce_FileReplacedByFoldersOnBothSidesMergesThem(t *testing.T) {
 // OneDrive replaced a synced folder with a file while the user re-created the
 // folder locally (same name, new inode, nothing in it). The plan read the
 // local folder as unchanged and deleted it to make way for the file, but the
-// local delete checked the baseline's inode and refused it on every pass
+// local delete checked the synced state's inode and refused it on every pass
 // (model test: local recreate folder, remote replace). Nothing below the
 // folder changed, so OneDrive's file takes the path; the delete now
 // checks the folder the plan saw (R-2.8.10).
@@ -1039,8 +1086,15 @@ func TestRunOnce_RemoteMoveOfAFileTheUserReplacedLocallyKeepsBoth(t *testing.T) 
 	remote.moveAt(t, "f/x.txt", "x.txt")
 	runScenarioPass(t, h.eng)
 
-	requireScenarioLocalFile(t, h.syncRoot, "x.txt", "synced\n")
-	requireScenarioLocalFile(t, h.syncRoot, "f/x.txt", "a new local file\n")
+	// A file saved anew at an item's name is the item, as it is when
+	// OneDrive did not move it: the edit and the move are both kept.
+	want := map[string]string{"f": "/", "x.txt": "a new local file\n", "keep.txt": "keep\n"}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, h.syncRoot), "this computer")
+	assert.Equal(t, "x.txt", remote.pathOf("item-x"), "x.txt is the item OneDrive moved")
+	assert.Equal(t, 1, remote.uploads, "the edit, to the item")
+	assert.Empty(t, remote.deletes)
+
 	assertSyncInvariants(t, h)
 }
 
@@ -1048,7 +1102,7 @@ func TestRunOnce_RemoteMoveOfAFileTheUserReplacedLocallyKeepsBoth(t *testing.T) 
 //
 // The user renamed p.txt to r.txt while OneDrive swapped p.txt and q.txt.
 // OneDrive's name wins a divergent rename, so r.txt should become q.txt, but
-// q.txt was the baseline path of the other swapped file, and composition
+// q.txt was the synced path of the other swapped file, and composition
 // accepted an item's remote position only at a path no synced item held. The
 // renamed file had no remote position, nothing moved it, and the trees never
 // converged (model test seed 27, with a case-only local rename). The item ID
@@ -1079,7 +1133,7 @@ func TestRunOnce_LocalRenameWhileOneDriveSwapsItConverges(t *testing.T) {
 
 // Validates: R-2.17.1, R-2.17.6, R-2.3.1
 //
-// As above, but the user also deleted q.txt here. q.txt's baseline item is
+// As above, but the user also deleted q.txt here. q.txt's synced item is
 // gone here, so composition gave p.txt's item no remote position at q.txt:
 // OneDrive's copy of p.txt was downloaded at q.txt as a new item there, and
 // that download waited as a removal of q.txt's content, which OneDrive still
@@ -1117,8 +1171,8 @@ func TestRunOnce_LocalRenameAndDeleteWhileOneDriveSwapsThemConverges(t *testing.
 // there: a crash lost the store's record of a pass that had written them.
 // p.txt still read as its old item, by content, whose move waited for q.txt to
 // be free, which it never was: every pass planned nothing, reported no
-// changes and left the baseline naming the items the other way round (model
-// test seed 350007). Nothing is left to write, so the baseline takes the
+// changes and left the synced state naming the items the other way round (model
+// test seed 350007). Nothing is left to write, so the synced state takes the
 // items' new paths.
 func TestRunOnce_ASwapAlreadyWrittenHereIsRecorded(t *testing.T) {
 	t.Parallel()
@@ -1183,8 +1237,8 @@ func TestRunOnce_ASwapAlreadyWrittenHereIsRecorded(t *testing.T) {
 //
 // The user renamed folder d to e while OneDrive deleted d/x.txt. x.txt only
 // followed its folder locally, so OneDrive's delete must reach e/x.txt once
-// the folder rename reaches OneDrive. Its baseline path held nothing on
-// either side, so the baseline row was dropped as gone from both, and the
+// the folder rename reaches OneDrive. Its synced path held nothing on
+// either side, so the synced row was dropped as gone from both, and the
 // local copy then read as a new file and was uploaded: the delete was undone
 // (model test seed 31, where OneDrive replaced the file with a folder).
 func TestRunOnce_RemoteDeleteInsideFolderRenamedLocallyIsNotUndone(t *testing.T) {
@@ -1243,7 +1297,7 @@ func TestRunOnce_RemoteReplaceInsideFolderRenamedLocallyConverges(t *testing.T) 
 //
 // OneDrive deleted folder q/x while the user re-created it locally (new
 // inode, nothing in it). The plan read the local folder as unchanged and
-// deleted it, but the local folder delete checked the baseline's inode and
+// deleted it, but the local folder delete checked the synced state's inode and
 // refused it on every pass (model test seed 99). Nothing below it changed,
 // so OneDrive's delete is accepted; the delete now checks the folder
 // the plan saw (R-2.8.10).
@@ -1275,10 +1329,7 @@ func TestRunOnce_RemoteDeleteOfALocallyRecreatedEmptyFolderIsApplied(t *testing.
 // the same bytes, new inodes and new mtimes. Identity is a pairing hint,
 // never a change signal, so nothing under X changed locally and
 // OneDrive's delete is accepted: the restored copies are deleted.
-// The planner and the executor must agree on that. The planner read the
-// files as unchanged but the re-created folder as a new entry, re-created it
-// online and left it empty; with the folder read as unchanged too, the
-// executor's folder delete refused it for its new inode, every pass.
+// The decision and the executor must agree on that.
 func TestRunOnce_RemoteFolderDeleteAcceptsAContentIdenticalLocalRestore(t *testing.T) {
 	t.Parallel()
 
@@ -1318,10 +1369,7 @@ func TestRunOnce_RemoteFolderDeleteAfterDeviceRenumberingIsApplied(t *testing.T)
 	runScenarioPass(t, h.eng)
 
 	// The state recorded the old device number; the scan sees the new one.
-	_, err := syncstoretest.RawDB(t, h.eng.baseline).ExecContext(t.Context(),
-		`UPDATE baseline SET local_device = local_device + 1 WHERE local_has_identity = 1`)
-	require.NoError(t, err)
-	require.NoError(t, h.eng.baseline.ReloadBaselineCacheForTest(t.Context()))
+	renumberRememberedDevice(t, h.eng, 1)
 
 	h.beginRound(t)
 	remote.deleteAt(t, "d")
@@ -1335,8 +1383,8 @@ func TestRunOnce_RemoteFolderDeleteAfterDeviceRenumberingIsApplied(t *testing.T)
 // Validates: R-2.17.1, R-2.17.2
 //
 // The same rename on both sides while OneDrive also edited the file: one
-// pass rekeys the baseline to the shared new name, the next (in the same
-// sync) downloads the edit. A model loop that read a baseline-update-only pass as quiet stopped
+// pass rekeys the synced state to the shared new name, the next (in the same
+// sync) downloads the edit. A model loop that read a synced-state-update-only pass as quiet stopped
 // between the two (chaos Graph layer, seed 35).
 func TestRunOnce_SameRenameOnBothSidesStillAppliesTheRemoteEdit(t *testing.T) {
 	t.Parallel()
@@ -1394,6 +1442,111 @@ func TestRunOnce_LostMoveAnswerAfterARemoteEditStillAppliesTheEdit(t *testing.T)
 
 	requireScenarioLocalFile(t, h.syncRoot, "a.txt", "edited online\n")
 	assertSyncInvariants(t, h)
+}
+
+// Validates: R-2.17.1, R-2.17.2
+//
+// A rename that reached OneDrive is known as sync's own when its answer was
+// lost, so what the user names the item next, or its old name again, wins.
+func TestRunOnce_ARenameAfterALostMoveAnswerWins(t *testing.T) {
+	t.Parallel()
+
+	for _, next := range []string{"third", "first"} {
+		for _, folder := range []bool{false, true} {
+			t.Run(fmt.Sprintf("to %s, folder %t", next, folder), func(t *testing.T) {
+				t.Parallel()
+
+				remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+				if folder {
+					remote.addFolder("item-a", "root", "first")
+				} else {
+					remote.addFile(t, "item-a", "root", "first", "alpha\n")
+				}
+				client := remote.client(t)
+				move, lost := client.MoveItemOptsFn, false
+				client.MoveItemOptsFn = func(
+					ctx context.Context, driveID driveid.ID, itemID, newParentID, newName string, opts graph.MoveOptions,
+				) (*graph.Item, error) {
+					item, err := move(ctx, driveID, itemID, newParentID, newName, opts)
+					if err != nil || lost {
+						return item, err
+					}
+					lost = true
+					return nil, &graph.GraphError{StatusCode: http.StatusGatewayTimeout, Err: graph.ErrServerError}
+				}
+				eng, syncRoot := newTestEngine(t, client)
+				runScenarioPass(t, eng)
+
+				require.NoError(t, os.Rename(filepath.Join(syncRoot, "first"), filepath.Join(syncRoot, "second")))
+				_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+				require.NoError(t, err)
+				require.True(t, lost)
+				require.NoError(t, os.Rename(filepath.Join(syncRoot, "second"), filepath.Join(syncRoot, next)))
+
+				installManualClock(eng.Engine, syncfixture.NewManualClock(time.Now().Add(time.Hour))) // the failed try's wait is over
+				report := runScenarioPass(t, eng)
+				assert.Zero(t, report.Failed)
+				assert.Equal(t, next, remote.pathOf("item-a"))
+				_, err = os.Lstat(filepath.Join(syncRoot, next))
+				require.NoError(t, err)
+				requireScenarioQuietPlan(t, eng)
+			})
+		}
+	}
+}
+
+// Validates: R-2.17.1, R-2.17.2
+//
+// A move on OneDrive whose answer was lost is found by the next look, on
+// OneDrive's list or, while that is behind, by reading the item: nothing is
+// moved again, and nothing is left to do.
+func TestRunOnce_ALostMoveAnswerIsNotAskedTwice(t *testing.T) {
+	t.Parallel()
+
+	for _, listIsBehind := range []bool{false, true} {
+		t.Run(fmt.Sprintf("list behind %t", listIsBehind), func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("item-q", "root", "q")
+			remote.addFile(t, "item-a", "item-q", "a.txt", "alpha\n")
+			client := remote.client(t)
+			move, delta := client.MoveItemOptsFn, client.DeltaFn
+			moves := 0
+			client.MoveItemOptsFn = func(
+				ctx context.Context, driveID driveid.ID, itemID, newParentID, newName string, opts graph.MoveOptions,
+			) (*graph.Item, error) {
+				moves++
+				if _, err := move(ctx, driveID, itemID, newParentID, newName, opts); err != nil {
+					return nil, err
+				}
+				return nil, &graph.GraphError{StatusCode: http.StatusGatewayTimeout, Err: graph.ErrServerError}
+			}
+			behind := false
+			client.DeltaFn = func(ctx context.Context, driveID driveid.ID, token string) (*graph.DeltaPage, error) {
+				if behind {
+					return &graph.DeltaPage{DeltaLink: token}, nil
+				}
+				return delta(ctx, driveID, token)
+			}
+			eng, syncRoot := newTestEngine(t, client)
+			runScenarioPass(t, eng)
+
+			behind = listIsBehind
+			require.NoError(t, os.Rename(filepath.Join(syncRoot, "q", "a.txt"), filepath.Join(syncRoot, "b.txt")))
+			report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+			require.Equal(t, 1, report.Failed)
+
+			installManualClock(eng.Engine, syncfixture.NewManualClock(time.Now().Add(time.Hour))) // the failed try's wait is over
+			report = runScenarioPass(t, eng)
+			assert.Zero(t, report.Failed)
+			assert.Zero(t, report.Superseded, "the item is where the move was to take it")
+			assert.Equal(t, 1, moves)
+			requireScenarioLocalFile(t, syncRoot, "b.txt", "alpha\n")
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
 }
 
 // Validates: R-2.17.1

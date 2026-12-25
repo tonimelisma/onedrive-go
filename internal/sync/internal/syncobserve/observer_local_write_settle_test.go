@@ -23,10 +23,10 @@ import (
 // newSettleTestObserver returns an observer driven entirely by a manual clock
 // and a counting hash function, for handler-level tests that call the watch
 // handlers directly instead of running the watch loop.
-func newSettleTestObserver(t *testing.T, baseline syncdomain.BaselineView, clock *syncfixture.ManualClock, hashCalls *atomic.Int64) *LocalObserver {
+func newSettleTestObserver(t *testing.T, synced syncdomain.SyncedState, clock *syncfixture.ManualClock, hashCalls *atomic.Int64) *LocalObserver {
 	t.Helper()
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	obs.clock = clock
 	// Each read returns a new hash: every write in these tests changes the
 	// content.
@@ -37,7 +37,7 @@ func newSettleTestObserver(t *testing.T, baseline syncdomain.BaselineView, clock
 	return obs
 }
 
-func syncedFileAt(t *testing.T, path string, info os.FileInfo, size int64, hash string) *syncdomain.BaselineEntry {
+func syncedFileAt(t *testing.T, path string, info os.FileInfo, size int64, hash string) *syncdomain.SyncedEntry {
 	t.Helper()
 
 	identity, ok := synctree.IdentityFromFileInfo(info)
@@ -45,7 +45,7 @@ func syncedFileAt(t *testing.T, path string, info os.FileInfo, size int64, hash 
 	ctime, ok := synctree.ChangeTimeFromFileInfo(info)
 	require.True(t, ok, "test needs ctime")
 
-	return &syncdomain.BaselineEntry{
+	return &syncdomain.SyncedEntry{
 		Path: path, DriveID: driveid.New("d"), ItemID: "item-" + path, ItemType: syncdomain.ItemTypeFile,
 		LocalHash: hash, LocalSize: size, LocalSizeKnown: true, LocalMtime: info.ModTime().UnixNano(),
 		LocalCtime:  ctime,
@@ -68,10 +68,10 @@ func TestHandleCreate_MovedChangedFileRowIsNotHeldBackByHashing(t *testing.T) {
 
 	// The synced item is the same inode under its old name, but its size
 	// differs, so its synced hash cannot be reused.
-	baseline := syncfixture.BaselineWith(syncedFileAt(t, "old.txt", info, info.Size()-1, "synced-hash"))
+	synced := syncfixture.SyncedStateWith(syncedFileAt(t, "old.txt", info, info.Size()-1, "synced-hash"))
 	clock := syncfixture.NewManualClock(time.Now().Add(time.Hour))
 	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, baseline, clock, &hashCalls)
+	obs := newSettleTestObserver(t, synced, clock, &hashCalls)
 	tree := syncfixture.MustOpenSyncTree(t, dir)
 	batches := localBatches(obs, 10)
 
@@ -82,7 +82,7 @@ func TestHandleCreate_MovedChangedFileRowIsNotHeldBackByHashing(t *testing.T) {
 	ev := rows[0]
 	assert.Equal(t, "new.txt", ev.Path)
 	assert.Empty(t, ev.Hash, "the moved file's row goes out before its content is read")
-	assert.True(t, ev.LocalHasIdentity, "identity lets the planner pair the move")
+	assert.True(t, ev.LocalHasIdentity, "identity lets the decision pair the move")
 	assert.Equal(t, info.ModTime().UnixNano(), ev.Mtime)
 	assert.Zero(t, hashCalls.Load(), "no synchronous read on the create path")
 	require.Contains(t, obs.writeChurn, "new.txt")
@@ -110,11 +110,11 @@ func TestHandleCreate_RenamedUnchangedFileReusesSyncedHash(t *testing.T) {
 	info, err := os.Stat(fsPath)
 	require.NoError(t, err)
 
-	baseline := syncfixture.BaselineWith(syncedFileAt(t, "original.bin", info, info.Size(), "synced-hash"))
+	synced := syncfixture.SyncedStateWith(syncedFileAt(t, "original.bin", info, info.Size(), "synced-hash"))
 	// Well past the racily-clean window of the file's mtime.
 	clock := syncfixture.NewManualClock(info.ModTime().Add(time.Hour))
 	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, baseline, clock, &hashCalls)
+	obs := newSettleTestObserver(t, synced, clock, &hashCalls)
 	batches := localBatches(obs, 10)
 
 	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "renamed.bin", newMockFsWatcher())
@@ -132,11 +132,11 @@ func TestHandleCreate_RenameThatMovedCtimeDefersTheHash(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	oldPath := syncfixture.WriteTestFile(t, dir, "original.bin", "content the baseline hashed")
+	oldPath := syncfixture.WriteTestFile(t, dir, "original.bin", "content the synced state hashed")
 	before, err := os.Stat(oldPath)
 	require.NoError(t, err)
-	synced := syncedFileAt(t, "original.bin", before, before.Size(), "hash-before-rename")
-	baseline := syncfixture.BaselineWith(synced)
+	row := syncedFileAt(t, "original.bin", before, before.Size(), "hash-before-rename")
+	synced := syncfixture.SyncedStateWith(row)
 
 	// The kernel moves ctime on rename, and ctime cannot tell a rename from
 	// an in-place edit that restored the mtime, so the synced hash is not
@@ -148,11 +148,11 @@ func TestHandleCreate_RenameThatMovedCtimeDefersTheHash(t *testing.T) {
 	require.NoError(t, err)
 	ctimeAfter, ok := synctree.ChangeTimeFromFileInfo(after)
 	require.True(t, ok)
-	require.NotEqual(t, synced.LocalCtime, ctimeAfter, "Linux and macOS move ctime on rename")
+	require.NotEqual(t, row.LocalCtime, ctimeAfter, "Linux and macOS move ctime on rename")
 
 	clock := syncfixture.NewManualClock(after.ModTime().Add(time.Hour))
 	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, baseline, clock, &hashCalls)
+	obs := newSettleTestObserver(t, synced, clock, &hashCalls)
 	batches := localBatches(obs, 10)
 
 	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "renamed.bin", newMockFsWatcher())
@@ -179,10 +179,10 @@ func TestHandleCreate_ReusedInodeWhileSyncedPathExistsIsHashed(t *testing.T) {
 	// The synced file's recorded inode was freed (the file was replaced) and
 	// reused by an unrelated file of the same size with a preserved mtime.
 	// The synced path still exists, so this is not a move.
-	baseline := syncfixture.BaselineWith(syncedFileAt(t, "old.txt", info, info.Size(), "synced-hash"))
+	synced := syncfixture.SyncedStateWith(syncedFileAt(t, "old.txt", info, info.Size(), "synced-hash"))
 	clock := syncfixture.NewManualClock(info.ModTime().Add(time.Hour))
 	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, baseline, clock, &hashCalls)
+	obs := newSettleTestObserver(t, synced, clock, &hashCalls)
 	batches := localBatches(obs, 10)
 
 	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "new.txt", newMockFsWatcher())
@@ -203,8 +203,8 @@ func TestHandleCreate_DirectoryRowPrecedesItsContents(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "moved/inner.txt", "content")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	batches := localBatches(obs, 10)
 
@@ -230,7 +230,7 @@ func TestScheduleWriteHash_ContinuousWritesHashWithinMaxWait(t *testing.T) {
 	fsPath := syncfixture.WriteTestFile(t, dir, "busy.log", "line")
 	clock := syncfixture.NewManualClock(time.Now())
 	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, syncfixture.EmptyBaseline(), clock, &hashCalls)
+	obs := newSettleTestObserver(t, syncfixture.EmptySyncedState(), clock, &hashCalls)
 
 	// A write every 400 ms, faster than the 500 ms quiet period. Before the
 	// fix every write restarted the timer and the file was never hashed.
@@ -256,7 +256,7 @@ func TestWatch_ContinuouslyWrittenFileBacksOff(t *testing.T) {
 	fsPath := syncfixture.WriteTestFile(t, dir, "app.db", "v0")
 	clock := syncfixture.NewManualClock(time.Now())
 	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, syncfixture.EmptyBaseline(), clock, &hashCalls)
+	obs := newSettleTestObserver(t, syncfixture.EmptySyncedState(), clock, &hashCalls)
 	tree := syncfixture.MustOpenSyncTree(t, dir)
 	batches := localBatches(obs, 16)
 
@@ -312,8 +312,8 @@ func TestHashAndEmit_StillChangingAtRetryCapStaysPendingWithoutEmptyHash(t *test
 	fsPath := syncfixture.WriteTestFile(t, dir, "growing.log", "x")
 	clock := syncfixture.NewManualClock(time.Now())
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.clock = clock
 	// The file grows during every read, as a log being appended to does.
@@ -347,7 +347,7 @@ func TestPruneWriteChurn_DropsSettledPaths(t *testing.T) {
 
 	clock := syncfixture.NewManualClock(time.Now())
 	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, syncfixture.EmptyBaseline(), clock, &hashCalls)
+	obs := newSettleTestObserver(t, syncfixture.EmptySyncedState(), clock, &hashCalls)
 	obs.recordWriteEmit("settled.txt", "h1")
 	obs.writeChurnFor("pending.txt", clock.Now()).firstPendingAt = clock.Now()
 

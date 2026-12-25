@@ -57,7 +57,7 @@ func (ph *permissionHandler) ActiveRemoteBlockedBoundaries(ctx context.Context) 
 // failures are evidence (none), not errors.
 func (ph *permissionHandler) handle403(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	failedPath string,
 ) (permissionEvidence, error) {
 	if ph.permChecker == nil {
@@ -183,7 +183,7 @@ func (ph *permissionHandler) remoteBoundaryEvidence(
 
 func (ph *permissionHandler) walkPermissionBoundary(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	startFolder string,
 	remoteRootItemID string,
 	remoteDriveID driveid.ID,
@@ -220,7 +220,7 @@ func (ph *permissionHandler) walkPermissionBoundary(
 }
 
 func resolveBoundaryRemoteItemID(
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	boundaryPath string,
 	driveID driveid.ID,
 	remoteRootItemID string,

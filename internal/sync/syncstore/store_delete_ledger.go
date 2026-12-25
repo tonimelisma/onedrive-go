@@ -6,41 +6,34 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // The delete ledger records every delete sync ran without the user's
 // confirmation, by side and commit time, so the proportional delete-safety
-// rule can count a slow deletion across passes (R-6.2.5). The planner reads
+// rule can count a slow deletion across passes (R-6.2.5). The decision reads
 // the counts inside DeleteSafetyWindow; a confirmation clears the side it
 // approved, and rows older than the window are pruned when the next delete
-// is recorded, so the planner's read stays read-only.
+// is recorded, so the decision's read stays read-only.
 
 // recordDeleteLedgerTx appends a committed delete the hold counts to the
 // ledger inside the outcome's own transaction, so a crash leaves the ledger
-// and the baseline agreeing. A delete exempt from the hold is not recorded
-// (BaselineMutation.ExemptFromDeleteHold).
-func (s *SyncStore) recordDeleteLedgerTx(ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMutation) error {
-	if o.ExemptFromDeleteHold {
-		return nil
-	}
-	if !o.Action.IsMember() {
-		// classifyMutation refuses this first, inside the same transaction.
-		return fmt.Errorf("syncstore: recording %s in the delete ledger: %s", o.Path, syncdomain.OutsideTheEnum(o.Action))
-	}
-	side, isDelete := syncdomain.DeleteSafetySideOf(o.Action)
-	if !isDelete {
-		return nil
+// and the items agreeing.
+func (s *SyncStore) recordDeleteLedgerTx(ctx context.Context, tx sqlTxRunner, on syncdecide.Side, path string) error {
+	side := syncdomain.DeleteSafetySideRemote
+	if on == syncdecide.Here {
+		side = syncdomain.DeleteSafetySideLocal
 	}
 	now := s.nowFunc()
 	if _, err := tx.ExecContext(ctx,
 		`INSERT OR REPLACE INTO delete_ledger (side, path, committed_at) VALUES (?, ?, ?)`,
-		string(side), o.Path, syncdomain.StoredTimeNano(now),
+		string(side), path, syncdomain.StoredTimeNano(now),
 	); err != nil {
-		return fmt.Errorf("syncstore: recording delete of %s in the delete ledger: %w", o.Path, err)
+		return fmt.Errorf("syncstore: recording delete of %s in the delete ledger: %w", path, err)
 	}
 	// Rows older than the window no longer count; pruning here, on a write
-	// the store makes anyway, keeps the planner's read read-only (a dry run
+	// the store makes anyway, keeps the decision's read read-only (a dry run
 	// plans too).
 	if _, err := tx.ExecContext(ctx, `DELETE FROM delete_ledger WHERE committed_at < ?`,
 		syncdomain.StoredTimeNano(now.Add(-syncdomain.DeleteSafetyWindow))); err != nil {
@@ -51,7 +44,7 @@ func (s *SyncStore) recordDeleteLedgerTx(ctx context.Context, tx sqlTxRunner, o 
 }
 
 // RecentUnconfirmedDeletes counts the ledger's deletes toward each side
-// committed at or after since. Read-only: the planner calls it on every
+// committed at or after since. Read-only: the decision calls it on every
 // plan, dry runs included.
 func (s *SyncStore) RecentUnconfirmedDeletes(ctx context.Context, since time.Time) (map[syncdomain.DeleteSafetySide]int, error) {
 	rows, err := s.db.QueryContext(ctx,

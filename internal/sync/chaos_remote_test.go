@@ -98,7 +98,7 @@ import (
 // waits in virtual time, and the model's dispatch shuffle permutes a
 // canonical order of each frontier. What stays outside the seed is the real
 // filesystem: the kernel reuses a deleted file's inode for a new file, which
-// the planner then reads as carrying the deleted file's content (an ordering
+// the decision then reads as carrying the deleted file's content (an ordering
 // edge that comes and goes), and the scan reads the kernel's timestamps. So
 // a seed usually replays its run, which TestModel_ChaosSameSeedReplaysIdentically
 // holds over twenty runs of each seed the chaos tests use; the first entry
@@ -761,7 +761,8 @@ func (c *chaosGraph) nextPage(token string) (*graph.DeltaPage, error) {
 // an empty tree it writes nothing. The fault log names the file.
 func (r *modelRun) concurrentRemoteWrite(cc *chaosCall) {
 	choice := cc.intN(chaosConcurrentWriteChoices)
-	files := modelEntriesOf(r.remote.tree(), false)
+	tree := r.remote.tree()
+	files := modelEntriesOf(tree, false)
 	if len(files) == 0 {
 		return
 	}
@@ -773,7 +774,24 @@ func (r *modelRun) concurrentRemoteWrite(cc *chaosCall) {
 	r.concurrentMu.Lock()
 	defer r.concurrentMu.Unlock()
 	r.logf("concurrent remote write %s", p)
+	if r.concurrentlyReplaced == nil {
+		r.concurrentlyReplaced = map[string]string{}
+	}
+	r.concurrentlyReplaced[tree[p]] = content
 	r.concurrentEdits = append(r.concurrentEdits, syncfixture.ModelEdit{Side: syncfixture.ModelRemoteSide, Kind: modelOpConcurrentWrite, Path: p, Content: content})
+}
+
+// versionsSince is content and what the chaos layer's other client wrote over
+// it, one write after the other: the versions of one file online.
+func (r *modelRun) versionsSince(content string) []string {
+	r.concurrentMu.Lock()
+	defer r.concurrentMu.Unlock()
+	versions := []string{content}
+	for next, ok := r.concurrentlyReplaced[content]; ok; next, ok = r.concurrentlyReplaced[next] {
+		versions = append(versions, next)
+	}
+
+	return versions
 }
 
 // takeConcurrentEdits returns and clears the edits the chaos layer's other
@@ -792,14 +810,12 @@ func (r *modelRun) takeConcurrentEdits() []syncfixture.ModelEdit {
 // create whose own answer was lost and a session that timed out once the
 // empty item existed. The run asserts that the seed still draws both, so a
 // change that renumbers what a seed does cannot quietly drop them. It is the
-// first seed that draws both since item IDs and upload URLs are named from
-// what they name (the seeds below it draw one or neither).
-const chaosRaceSeed = 79
+// first seed that draws both.
+const chaosRaceSeed = 81
 
 // The draws are those of a byte-exact volume, as Linux's are: the model's
 // case-variant creates are one entry on a case-insensitive volume (macOS by
-// default), the run takes another course there, and seed 79 drew no
-// timed-out session on macOS while it converged as it must. The run checks
+// default), so the run takes another course there. The run checks
 // the draws only where the seed was chosen, and every model check
 // everywhere.
 //

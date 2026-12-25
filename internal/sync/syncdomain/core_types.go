@@ -17,9 +17,8 @@ type SkippedItem struct {
 	BlocksReadBoundary bool      // true when observation proved an unreadable subtree boundary
 }
 
-// BaselineEntry represents the confirmed synced state of a single path.
-// This is the ONLY durable per-item state in the system.
-type BaselineEntry struct {
+// SyncedEntry is what both sides last agreed on for one item, by its path.
+type SyncedEntry struct {
 	Path            string
 	DriveID         driveid.ID
 	ItemID          string
@@ -53,100 +52,10 @@ func StoredPathOf(rel string) string {
 	return namekey.StoredPath(filepath.ToSlash(rel))
 }
 
-// RemoteState captures the current state of a path as observed from
-// the Graph API delta response.
-type RemoteState struct {
-	ItemID   string
-	DriveID  driveid.ID // normalized (lowercase, zero-padded to 16 chars)
-	ItemType ItemType
-	Size     int64
-	// SizeKnown is true when Size is the item's real size (zero included)
-	// rather than an absent value; downloads verify against it.
-	SizeKnown bool
-	Hash      string
-	Mtime     int64
-	ETag      string
-	IsDeleted bool
-}
-
-// KnownSize is the item's size and whether OneDrive reported one: it reports
-// some items with a negative size, which is stored as unknown (R-2.4.16). An
-// unknown size is no size of zero.
-func (r *RemoteState) KnownSize() (size int64, known bool) {
-	return r.Size, r.SizeKnown || r.Size > 0
-}
-
-// LocalState captures the current state of a path as observed from
-// the local filesystem.
-type LocalState struct {
-	ItemType         ItemType
-	Size             int64
-	Hash             string
-	Mtime            int64
-	LocalCtime       int64 // inode change time (files only); zero means unknown
-	LocalDevice      uint64
-	LocalInode       uint64
-	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
-	LocalHasIdentity bool
-}
-
 // PathTruthStatus says which side of a path cannot be known now: Local and
 // Remote are the observation issue that hides the side, empty when its truth
-// is known. The planner attaches it after SQLite computes the structural
-// diff, so a missing entry stays distinct from an unknown one.
+// is known, so a missing entry stays distinct from an unknown one.
 type PathTruthStatus struct {
 	Local  IssueType
 	Remote IssueType
-}
-
-func (s *PathTruthStatus) SuppressesStructuralActions() bool {
-	return s.Local != "" || s.Remote != ""
-}
-
-// PathView is a unified three-way view of a single path built from the
-// authoritative snapshots plus baseline. It is the in-memory planning view the
-// current actionable-set builder reasons over after SQLite computes structural
-// diff and reconciliation outcomes.
-type PathView struct {
-	Path        string
-	Remote      *RemoteState   // nil = absent from current remote snapshot
-	Local       *LocalState    // nil = absent from current local snapshot
-	Baseline    *BaselineEntry // nil = never synced
-	TruthStatus PathTruthStatus
-}
-
-// RemoteContentDiffersFromBaseline reports whether remote content facts prove
-// the item's content changed since the baseline. eTag and mtime churn alone
-// (a Graph move rewrites both) are not content changes.
-func RemoteContentDiffersFromBaseline(remote *RemoteState, baseline *BaselineEntry) bool {
-	if remote == nil || baseline == nil || baseline.ItemType != ItemTypeFile {
-		return false
-	}
-	if remote.Hash != "" && baseline.RemoteHash != "" && remote.Hash != baseline.RemoteHash {
-		return true
-	}
-
-	size, known := remote.KnownSize()
-
-	return known && baseline.RemoteSizeKnown && size != baseline.RemoteSize
-}
-
-// LocalFileDiffersFromBaseline reports whether a local file's content facts
-// show it changed since the baseline: the hash when either side has one,
-// otherwise size, then modification time.
-func LocalFileDiffersFromBaseline(local *LocalState, baseline *BaselineEntry) bool {
-	if local == nil || baseline == nil {
-		return false
-	}
-	if baseline.ItemType != ItemTypeFile || local.ItemType != ItemTypeFile {
-		return false
-	}
-	if baseline.LocalHash != "" || local.Hash != "" {
-		return baseline.LocalHash != local.Hash
-	}
-	if baseline.LocalSizeKnown && baseline.LocalSize != local.Size {
-		return true
-	}
-
-	return baseline.LocalMtime != local.Mtime
 }

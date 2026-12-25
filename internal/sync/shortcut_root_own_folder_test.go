@@ -77,7 +77,7 @@ func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 			assert.Equal(t, tt.says, root.StateDetail)
 			taken := tt.wantState == syncshortcut.ShortcutRootStateActive
 			assert.Equal(t, taken, root.LocalRootIdentity != nil && root.Doubt == "", "the folder is taken for the shared one")
-			work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
+			work, err := eng.store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
 			require.NoError(t, err)
 			assert.Equal(t, taken, len(work.RunCommands) > 0, "the shared folder syncs")
 			if tt.file != "" {
@@ -94,19 +94,14 @@ func ownSyncedFolder(t *testing.T, eng *testEngine, name, synced, online string)
 
 	identity, err := eng.syncTree.FolderIdentity(name)
 	require.NoError(t, err)
-	seedBaseline(t, eng.baseline, t.Context(), []syncdomain.ActionOutcome{{
-		Action:                syncdomain.ActionFolderCreate,
-		Success:               true,
-		Path:                  synced,
-		DriveID:               eng.driveID,
-		ItemID:                ownFolderItemID,
-		ParentID:              "root",
-		ItemType:              syncdomain.ItemTypeFolder,
-		LocalDevice:           identity.Device,
-		LocalInode:            identity.Inode,
-		LocalBirthTime:        identity.BirthTime,
-		LocalHasIdentity:      true,
-		LocalIdentityObserved: true,
+	seedSyncedState(t, eng.store, t.Context(), []seededItem{{
+		Path:             synced,
+		ItemID:           ownFolderItemID,
+		ItemType:         syncdomain.ItemTypeFolder,
+		LocalDevice:      identity.Device,
+		LocalInode:       identity.Inode,
+		LocalBirthTime:   identity.BirthTime,
+		LocalHasIdentity: true,
 	}}, "")
 	item := syncdomain.ObservedItem{
 		DriveID: eng.driveID, ItemID: ownFolderItemID, ParentID: "root", Path: online, ItemType: syncdomain.ItemTypeFolder,
@@ -114,7 +109,7 @@ func ownSyncedFolder(t *testing.T, eng *testEngine, name, synced, online string)
 	if online == "" {
 		item.Path, item.IsDeleted = synced, true
 	}
-	require.NoError(t, eng.baseline.CommitObservation(t.Context(), []syncdomain.ObservedItem{item}, "", eng.driveID))
+	require.NoError(t, eng.store.CommitObservation(t.Context(), []syncdomain.ObservedItem{item}, "", eng.driveID))
 }
 
 // bindSyncFolder records the sync folder as scanned, as every sync does.
@@ -123,7 +118,7 @@ func bindSyncFolder(t *testing.T, eng *testEngine) {
 
 	identity, err := eng.syncTree.RootIdentity()
 	require.NoError(t, err)
-	_, err = eng.baseline.CommitLocalSnapshot(t.Context(), &syncstore.LocalSnapshotCommit{Bind: &identity})
+	_, err = eng.store.CommitLocalSnapshot(t.Context(), &syncstore.LocalSnapshotCommit{Bind: &identity})
 	require.NoError(t, err)
 }
 

@@ -62,7 +62,7 @@ func TestPermHandler_Handle403_NilChecker(t *testing.T) {
 
 	ph, _ := newTestPermHandler(t, nil)
 
-	result, err := ph.handle403(t.Context(), syncdomain.NewBaselineSnapshot(nil), "some/path.txt")
+	result, err := ph.handle403(t.Context(), syncfixture.EmptySyncedState(), "some/path.txt")
 	require.NoError(t, err)
 	assert.Equal(t, permissionEvidenceNone, result.Kind)
 }
@@ -74,7 +74,7 @@ func TestPermHandler_Handle403_NoPermissionRoot(t *testing.T) {
 	checker := &mockPermChecker{perms: map[string][]graph.Permission{}}
 	ph, _ := newTestPermHandler(t, checker)
 
-	result, err := ph.handle403(t.Context(), syncdomain.NewBaselineSnapshot(nil), "unmatched/path.txt")
+	result, err := ph.handle403(t.Context(), syncfixture.EmptySyncedState(), "unmatched/path.txt")
 	require.NoError(t, err)
 	assert.Equal(t, permissionEvidenceNone, result.Kind)
 }
@@ -96,7 +96,7 @@ func TestPermHandler_Handle403_BlockScopeReadFailureIsReturned(t *testing.T) {
 	assert.Nil(t, boundaries)
 	assert.Contains(t, err.Error(), "list remote block scopes")
 
-	result, err := ph.handle403(t.Context(), syncdomain.NewBaselineSnapshot(nil), "some/path.txt")
+	result, err := ph.handle403(t.Context(), syncfixture.EmptySyncedState(), "some/path.txt")
 	require.Error(t, err, "handle403 surfaces the store failure instead of probing as if nothing were blocked")
 	assert.Equal(t, permissionEvidenceNone, result.Kind)
 }
@@ -150,10 +150,15 @@ func TestPermHandler_HandleLocalPermission_SyncRootInaccessible(t *testing.T) {
 	assert.Equal(t, syncdomain.IssueLocalReadDenied, decision.IssueType)
 }
 
-func TestPermHandler_HandleLocalPermission_DirectoryLevel(t *testing.T) {
+// Validates: R-2.10.13
+//
+// A folder that cannot be read is observation's to find and to clear. A
+// failure under it is the file's own, tried again on its own curve: a block
+// under a folder that no block scope covers is one nothing ever tries again.
+func TestPermHandler_HandleLocalPermission_AnUnreadableFolderIsTheFilesOwnDenial(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
-		t.Skip("root reads a folder without read permission, so no boundary is denied")
+		t.Skip("root reads a folder without read permission, so nothing is denied")
 	}
 
 	ph, syncRoot := newTestPermHandler(t, nil)
@@ -161,18 +166,23 @@ func TestPermHandler_HandleLocalPermission_DirectoryLevel(t *testing.T) {
 	subDir := filepath.Join(syncRoot, "blocked")
 	require.NoError(t, os.MkdirAll(subDir, 0o750))
 	require.NoError(t, os.Chmod(subDir, 0o000))
-	r := &syncdomain.ActionCompletion{
+
+	read := ph.handleLocalPermission(t.Context(), &syncdomain.ActionCompletion{
 		Path:       "blocked/file.txt",
-		ActionType: syncdomain.ActionDownload,
+		ActionType: syncdomain.ActionUpload,
 		ErrMsg:     "permission denied",
-	}
+	})
+	assert.Equal(t, localFilePermissionEvidence("blocked/file.txt", syncdomain.IssueLocalReadDenied), read)
 
-	decision := ph.handleLocalPermission(t.Context(), r)
-
-	require.NotEqual(t, permissionEvidenceNone, decision.Kind)
-	assert.Equal(t, permissionEvidenceBoundaryDenied, decision.Kind)
-	assert.Equal(t, syncdomain.IssueLocalReadDenied, decision.IssueType)
-	assert.Equal(t, "blocked", decision.BoundaryPath)
+	write := ph.handleLocalPermission(t.Context(), &syncdomain.ActionCompletion{
+		Path:              "blocked/file.txt",
+		ActionType:        syncdomain.ActionDownload,
+		ErrMsg:            "permission denied",
+		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
+	})
+	assert.Equal(t,
+		localDirectoryPermissionEvidence("blocked", "blocked/file.txt", syncdomain.IssueLocalWriteDenied), write,
+		"a write into it is refused for the whole folder, whose block scope tries again")
 }
 
 func TestPermHandler_HandleLocalPermission_FileLevel(t *testing.T) {
@@ -217,7 +227,7 @@ func TestPermHandler_HandleLocalPermission_ReadOnlyMountIsOneBoundary(t *testing
 	assert.Equal(t, permissionEvidenceBoundaryDenied, evidence.Kind)
 	assert.Equal(t, "media", evidence.BoundaryPath)
 	assert.Equal(t, syncdomain.IssueLocalReadOnly, evidence.IssueType)
-	assert.Equal(t, syncdomain.SKLocalReadOnly("media"), scopeKeyForPermissionEvidence(evidence))
+	assert.Equal(t, syncdomain.SKLocalReadOnly("media"), syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath))
 }
 
 // Validates: R-2.10.61
@@ -236,7 +246,7 @@ func TestPermHandler_HandleLocalPermission_ReadOnlySyncRootBlocksWholeTree(t *te
 
 	assert.Equal(t, permissionEvidenceBoundaryDenied, evidence.Kind)
 	assert.Empty(t, evidence.BoundaryPath, "the walk stops at the sync root")
-	scope := scopeKeyForPermissionEvidence(evidence)
+	scope := syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
 	assert.True(t, scope.BlocksAction("docs/a.txt", "", syncdomain.ActionDownload))
 	assert.True(t, scope.BlocksAction("other/b.txt", "", syncdomain.ActionLocalDelete))
 	assert.False(t, scope.BlocksAction("docs/a.txt", "", syncdomain.ActionUpload), "uploads only read and keep running")
@@ -251,16 +261,12 @@ func TestPermHandler_HandleLocalPermission_ReadOnlySyncRootBlocksWholeTree(t *te
 // without a scope, so boundary evidence of such a type fails loudly, and a
 // trial falls back to its own scope.
 // Validates: R-2.10.13, R-2.14.1
-func TestScopeKeyForPermissionEvidence_EveryMemberIsDecided(t *testing.T) {
+func TestPermissionBoundaryScope_EveryMemberIsDecided(t *testing.T) {
 	t.Parallel()
 
 	const boundary = "Shared/Docs"
 	scopeFor := func(issueType syncdomain.IssueType) syncdomain.ScopeKey {
-		return scopeKeyForPermissionEvidence(permissionEvidence{
-			Kind:         permissionEvidenceBoundaryDenied,
-			BoundaryPath: boundary,
-			IssueType:    issueType,
-		})
+		return syncdomain.PermissionBoundaryScope(issueType, boundary)
 	}
 
 	syncfixture.RequireEveryIssueTypeDecided(t, syncfixture.IssueTypeVerdicts(t,
@@ -277,7 +283,7 @@ func TestScopeKeyForPermissionEvidence_EveryMemberIsDecided(t *testing.T) {
 				syncdomain.IssueUnauthorized, syncdomain.IssueRemoteReadDenied, syncdomain.IssueRemoteRootNotFound, syncdomain.IssueQuotaExceeded, syncdomain.IssueRateLimited,
 				syncdomain.IssueCaseCollision, syncdomain.IssueRemoteNameTwin, syncdomain.IssueDiskFull, syncdomain.IssueServiceOutage,
 				syncdomain.IssueFileTooLargeForSpace, syncdomain.IssueLocalNameTooLong, syncdomain.IssueDeletesHeld, syncdomain.IssueLocalUnsyncableReplacement,
-				syncdomain.IssueLocalMountBoundary, syncdomain.IssueLocalMountMissing, syncdomain.IssueRemoteFolderUnverifiable, syncdomain.IssueLocalInterruptedRemoval,
+				syncdomain.IssueLocalMountBoundary, syncdomain.IssueLocalMountMissing, syncdomain.IssueLocalInterruptedRemoval,
 				syncdomain.IssueRemovedFolderKept, syncdomain.IssueLocalFileTooLarge,
 				syncdomain.IssueLocalBusy, syncdomain.IssueLocalCallAbandoned, syncdomain.IssueLocalCrossDevice, syncdomain.IssueUnsupportedOperation, syncdomain.IssueMalwareDetected,
 				syncdomain.IssueLocalDatabaseOpen, syncdomain.IssueUploadVerification, syncdomain.IssueDownloadIntegrity, syncdomain.IssueRequestTimeout,

@@ -18,11 +18,11 @@ import (
 // macOS alike.
 const otherFilesystem = "/dev"
 
-func scanFollowingLinks(t *testing.T, dir string, baseline syncdomain.BaselineView) ScanResult {
+func scanFollowingLinks(t *testing.T, dir string, synced syncdomain.SyncedState) ScanResult {
 	t.Helper()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      baseline,
+		Synced:        synced,
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: true},
 	})
@@ -32,7 +32,7 @@ func scanFollowingLinks(t *testing.T, dir string, baseline syncdomain.BaselineVi
 	return result
 }
 
-func syncedEntryAt(t *testing.T, dir, relPath string, itemType syncdomain.ItemType) *syncdomain.BaselineEntry {
+func syncedEntryAt(t *testing.T, dir, relPath string, itemType syncdomain.ItemType) *syncdomain.SyncedEntry {
 	t.Helper()
 
 	info, _, err := statObservedPath(filepath.Join(dir, relPath))
@@ -40,7 +40,7 @@ func syncedEntryAt(t *testing.T, dir, relPath string, itemType syncdomain.ItemTy
 	identity, ok := synctree.IdentityFromFileInfo(info)
 	require.True(t, ok)
 
-	return &syncdomain.BaselineEntry{
+	return &syncdomain.SyncedEntry{
 		Path: relPath, ItemID: "item-" + relPath, ItemType: itemType,
 		LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
 	}
@@ -64,7 +64,7 @@ func TestFullScan_AFollowedLinkToAnotherDiskHidesNothingBesideIt(t *testing.T) {
 	syncfixture.WriteTestFile(t, outside, "later.txt", "later")
 	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "alias")))
 
-	result := scanFollowingLinks(t, dir, syncfixture.EmptyBaseline())
+	result := scanFollowingLinks(t, dir, syncfixture.EmptySyncedState())
 
 	for _, path := range []string{"a.txt", "later.txt", "alias/a.txt", "alias/later.txt"} {
 		assert.NotNil(t, findRow(result.Rows, path), path)
@@ -86,13 +86,13 @@ func TestFullScan_ASyncedItemRenamedToARefusedNameIsKeptThroughAFollowedLink(t *
 		dir, outside := t.TempDir(), t.TempDir()
 		syncfixture.WriteTestFile(t, outside, "notes.txt", "notes")
 		require.NoError(t, os.Symlink(outside, filepath.Join(dir, "alias")))
-		baseline := syncfixture.BaselineWith(
+		synced := syncfixture.SyncedStateWith(
 			syncedEntryAt(t, dir, "alias", syncdomain.ItemTypeFolder),
 			syncedEntryAt(t, dir, "alias/notes.txt", syncdomain.ItemTypeFile),
 		)
 		require.NoError(t, os.Rename(filepath.Join(outside, "notes.txt"), filepath.Join(outside, "no|tes.txt")))
 
-		kept := findSkipped(scanFollowingLinks(t, dir, baseline).Skipped, "alias/notes.txt")
+		kept := findSkipped(scanFollowingLinks(t, dir, synced).Skipped, "alias/notes.txt")
 
 		require.NotNil(t, kept, "a renamed file must not read as deleted")
 		assert.Equal(t, syncdomain.IssueLocalUnsyncableReplacement, kept.Reason)
@@ -103,13 +103,13 @@ func TestFullScan_ASyncedItemRenamedToARefusedNameIsKeptThroughAFollowedLink(t *
 		dir := t.TempDir()
 		syncfixture.WriteTestFile(t, dir, "Docs/notes.txt", "notes")
 		require.NoError(t, os.Symlink(filepath.Join(dir, "Docs"), filepath.Join(dir, "alias")))
-		baseline := syncfixture.BaselineWith(
+		synced := syncfixture.SyncedStateWith(
 			syncedEntryAt(t, dir, "Docs", syncdomain.ItemTypeFolder),
 			syncedEntryAt(t, dir, "alias", syncdomain.ItemTypeFolder),
 		)
 		require.NoError(t, os.Rename(filepath.Join(dir, "alias"), filepath.Join(dir, "al|ias")))
 
-		result := scanFollowingLinks(t, dir, baseline)
+		result := scanFollowingLinks(t, dir, synced)
 
 		kept := findSkipped(result.Skipped, "alias")
 		require.NotNil(t, kept, "a renamed link must not read as deleted")
@@ -134,7 +134,7 @@ func TestFullScan_AFollowedLinkBackUpEndsThere(t *testing.T) {
 	require.NoError(t, os.Symlink(above, filepath.Join(dir, "up")))
 	require.NoError(t, os.Symlink(filepath.Join(dir, "docs"), filepath.Join(dir, "docs", "self")))
 
-	result := scanFollowingLinks(t, dir, syncfixture.EmptyBaseline())
+	result := scanFollowingLinks(t, dir, syncfixture.EmptySyncedState())
 
 	paths := make([]string, 0, len(result.Rows))
 	for i := range result.Rows {

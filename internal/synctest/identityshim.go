@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -27,14 +28,18 @@ type IdentityRule struct {
 }
 
 // IdentityShim reports the identities its rules give, through every stat
-// and directory listing of the sync tree. Paths without a rule report the
-// real filesystem's identity. Rules can change between passes.
+// and directory listing of the sync tree. The temporary file of a download has
+// the rule of the file it becomes. Paths without a rule report the real
+// filesystem's identity. Rules can change between passes.
 type IdentityShim struct {
 	mu    sync.Mutex // guards rules
 	rules map[string]IdentityRule
 	// withoutBirthTimes makes every path without a rule report no birth
 	// time, as a filesystem that records none (ext2/3, FAT, NFS) does.
 	withoutBirthTimes bool
+	// withoutIdentities makes every path report no identity at all, as a disk
+	// that does not number its files does.
+	withoutIdentities bool
 }
 
 // NewIdentityShim returns a shim applying rules.
@@ -57,6 +62,15 @@ func NewIdentityShimWithoutBirthTimes(rules ...IdentityRule) *IdentityShim {
 	return shim
 }
 
+// NewIdentityShimWithoutIdentities returns a shim for a disk that does not
+// number its files: no path reports an identity.
+func NewIdentityShimWithoutIdentities() *IdentityShim {
+	shim := NewIdentityShim()
+	shim.withoutIdentities = true
+
+	return shim
+}
+
 // Set adds or replaces the rule for rule.Path.
 func (s *IdentityShim) Set(rule IdentityRule) {
 	s.mu.Lock()
@@ -74,6 +88,15 @@ func (s *IdentityShim) rule(name string) (IdentityRule, bool) {
 	defer s.mu.Unlock()
 	clean := path.Clean(filepath.ToSlash(name))
 	rule, ok := s.rules[clean]
+	if dir, base := path.Split(clean); !ok && synctree.IsOwnedTransferArtifactName(base) {
+		// A download keeps its identity when its temporary file gets its name.
+		for target, targetRule := range s.rules {
+			name, inDir := strings.CutPrefix(target, dir)
+			if inDir && strings.HasPrefix(base, synctree.TransferArtifactPrefix+name+"~") {
+				rule, ok = targetRule, true
+			}
+		}
+	}
 	if !ok && s.withoutBirthTimes {
 		return IdentityRule{Path: clean}, true
 	}
@@ -83,6 +106,9 @@ func (s *IdentityShim) rule(name string) (IdentityRule, bool) {
 
 // report applies the rule for name, if any, to info.
 func (s *IdentityShim) report(name string, info fs.FileInfo) fs.FileInfo {
+	if s.withoutIdentities && info != nil {
+		return unnumberedInfo{FileInfo: info}
+	}
 	rule, ok := s.rule(name)
 	if !ok || info == nil {
 		return info
@@ -113,6 +139,11 @@ func (i ruledInfo) Sys() any {
 func (i ruledInfo) BirthTime() (int64, bool) {
 	return i.rule.BirthTime, i.rule.BirthTime != 0
 }
+
+// unnumberedInfo is a FileInfo with nothing to tell an identity from.
+type unnumberedInfo struct{ fs.FileInfo }
+
+func (unnumberedInfo) Sys() any { return nil }
 
 type identityHandle struct {
 	synctree.Handle

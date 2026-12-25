@@ -10,8 +10,7 @@ import (
 
 // applyTrialReleaseDecision is a successful trial: it releases the next ramp
 // batch of the scope's blocked work (R-6.8.24) and then applies the success
-// itself. Dependents the success admits are blocked by the still-probationary
-// scope and join a later batch. On an error the batch already admitted is
+// itself. On an error the batch already admitted is
 // returned with it, so the caller completes it as shutdown rather than
 // leaving it queued.
 func (flow *engineFlow) applyTrialReleaseDecision(
@@ -25,12 +24,7 @@ func (flow *engineFlow) applyTrialReleaseDecision(
 		return batch, err
 	}
 
-	dependents, err := flow.applyCompletionSuccess(ctx, current, r)
-	if err != nil {
-		return batch, err
-	}
-
-	return append(batch, dependents...), nil
+	return batch, flow.applyCompletionSuccess(ctx, current, r)
 }
 
 func (flow *engineFlow) applyTrialExtendDecision(
@@ -40,7 +34,7 @@ func (flow *engineFlow) applyTrialExtendDecision(
 	trialScopeKey syncdomain.ScopeKey,
 ) error {
 	flow.sched.Finished(current)
-	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkKeyForCompletion(r), trialScopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkForCompletion(r), trialScopeKey); err != nil {
 		return err
 	}
 	if err := flow.holdActionUnderScope(ctx, current, r, trialScopeKey); err != nil {
@@ -55,7 +49,7 @@ func (flow *engineFlow) applyTrialRearmOrDiscardDecision(
 	current *syncdomain.TrackedAction,
 	decision *syncdomain.ResultDecision,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	trialScopeKey syncdomain.ScopeKey,
 ) error {
 	flow.sched.Finished(current)
@@ -144,7 +138,7 @@ func (flow *engineFlow) applyTrialReclassification(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) (row *syncdomain.RetryWorkRow, persisted bool, err error) {
 	row, persisted, err = flow.applyTrialPermissionReclassification(ctx, r, bl)
 	if err != nil || persisted {
@@ -160,7 +154,7 @@ func (flow *engineFlow) applyTrialReclassification(
 		if err != nil {
 			return nil, false, err
 		}
-		row, err := flow.recordActivatingBlockedRetryWork(ctx, syncdomain.RetryWorkKeyForCompletion(r), activation)
+		row, err := flow.recordActivatingBlockedRetryWork(ctx, syncdomain.RetryWorkForCompletion(r), activation)
 		if err != nil {
 			return nil, false, err
 		}

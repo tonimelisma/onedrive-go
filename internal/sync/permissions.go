@@ -13,8 +13,8 @@ import (
 )
 
 // resolveRemoteItemID looks up the remote item ID for a local path from the
-// baseline. Pure data lookup — no store access needed.
-func resolveRemoteItemID(bl syncdomain.BaselineView, localPath string, driveID driveid.ID) string {
+// synced state. Pure data lookup — no store access needed.
+func resolveRemoteItemID(bl syncdomain.SyncedState, localPath string, driveID driveid.ID) string {
 	entry, ok := bl.GetByPath(localPath)
 	if !ok {
 		return ""

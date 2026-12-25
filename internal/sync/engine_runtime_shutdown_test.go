@@ -34,9 +34,9 @@ func failedUploads(actions *syncsched.Scheduler, paths ...string) []syncdomain.A
 	completions := make([]syncdomain.ActionCompletion, 0, len(paths))
 	for i, path := range paths {
 		id := int64(i + 1)
-		actions.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: path, View: &syncdomain.PathView{Path: path}}, id, nil)
+		actions.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path}, id)
 		completions = append(completions, *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			ActionID: id, Path: path, ActionType: syncdomain.ActionUpload, RunEnded: true,
+			ActionID: id, Item: syncfixture.ItemAt(path), Path: path, ActionType: syncdomain.ActionUpload, RunEnded: true,
 			HTTPStatus: http.StatusBadGateway, Err: graph.ErrServerError, ErrMsg: "bad gateway",
 		}))
 	}
@@ -52,7 +52,7 @@ func failedUploads(actions *syncsched.Scheduler, paths ...string) []syncdomain.A
 func stoppingRunCompletions(t *testing.T, eng *testEngine, actions *syncsched.Scheduler) []syncdomain.ActionCompletion {
 	t.Helper()
 
-	require.NoError(t, eng.baseline.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
+	require.NoError(t, eng.store.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
 		DriveID:  eng.driveID,
 		ItemID:   goneItemID,
 		Path:     "gone.txt",
@@ -63,18 +63,18 @@ func stoppingRunCompletions(t *testing.T, eng *testEngine, actions *syncsched.Sc
 	}}, "delta-1", eng.driveID))
 
 	completions := failedUploads(actions, "report.txt")
-	actions.AddForTest(&syncdomain.Action{
-		Type: syncdomain.ActionDownload, Path: "gone.txt", ItemID: goneItemID, DriveID: eng.driveID, View: &syncdomain.PathView{Path: "gone.txt"},
-	}, 2, nil)
-	actions.AddForTest(&syncdomain.Action{Type: syncdomain.ActionFolderCreate, Path: "Projects", View: &syncdomain.PathView{Path: "Projects"}}, 3, nil)
+	actions.Track(&syncdomain.Action{
+		Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt("gone.txt"), Path: "gone.txt", ItemID: goneItemID, DriveID: eng.driveID,
+	}, 2)
+	actions.Track(&syncdomain.Action{Type: syncdomain.ActionFolderCreate, Item: syncfixture.ItemAt("Projects"), Path: "Projects"}, 3)
 
 	return append(completions,
 		*syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			ActionID: 2, Path: "gone.txt", ActionType: syncdomain.ActionDownload, RunEnded: true,
+			ActionID: 2, Item: syncfixture.ItemAt("gone.txt"), Path: "gone.txt", ActionType: syncdomain.ActionDownload, RunEnded: true,
 			Err: &syncexec.RemoteItemGoneError{Op: "download", ItemID: goneItemID, Role: "item"},
 		}),
 		*syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			ActionID: 3, Path: "Projects", ActionType: syncdomain.ActionFolderCreate, RunEnded: true,
+			ActionID: 3, Item: syncfixture.ItemAt("Projects"), Path: "Projects", ActionType: syncdomain.ActionFolderCreate, RunEnded: true,
 			Err: fmt.Errorf("sync: commit outcome: %w: %w", context.DeadlineExceeded, syncdomain.ErrStoreAccessTimedOut),
 		}),
 	)
@@ -99,10 +99,10 @@ func retryWorkPaths(t *testing.T, store *syncstore.SyncStore) []string {
 func requireStoppingRunRecorded(t *testing.T, eng *testEngine) {
 	t.Helper()
 
-	assert.ElementsMatch(t, []string{"report.txt", "Projects"}, retryWorkPaths(t, eng.baseline),
+	assert.ElementsMatch(t, []string{"report.txt", "Projects"}, retryWorkPaths(t, eng.store),
 		"each failure is recorded as retry work")
 
-	_, found, err := eng.baseline.GetRemoteStateByID(t.Context(), eng.driveID, goneItemID)
+	_, found, err := eng.store.GetRemoteStateByID(t.Context(), eng.driveID, goneItemID)
 	require.NoError(t, err)
 	assert.False(t, found, "the item proven gone is forgotten")
 }
@@ -129,11 +129,11 @@ func stoppedContext(t *testing.T) context.Context {
 	return ctx
 }
 
-// runWatchDrain runs the drain steps of rt on ctx until the drain is done and
+// runDrain runs the drain steps of rt on ctx until the drain is done and
 // returns the step's error. It takes at most one step per completion in
 // p.completions and one for its close, so a drain that never finishes is an
 // error instead of a spin.
-func runWatchDrain(ctx context.Context, rt *watchRuntime, p *watchPipeline) error {
+func runDrain(ctx context.Context, rt *engineFlow, p *runPipeline) error {
 	for range len(p.completions) + 1 {
 		done, err := rt.runDrainStep(ctx, p)
 		if err != nil || done {
@@ -165,15 +165,15 @@ func holdStoreConnection(t *testing.T, store *syncstore.SyncStore) func() {
 	return release
 }
 
-// stoppingWatchRuntime returns a watch runtime whose stop bound is short and
+// stoppingRun returns a run whose stop bound is short and
 // whose log the test reads.
-func stoppingWatchRuntime(t *testing.T) (*testEngine, *watchRuntime, *syncfixture.SyncLockedBuffer) {
+func stoppingRun(t *testing.T) (*testEngine, *engineFlow, *syncfixture.SyncLockedBuffer) {
 	t.Helper()
 
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.hooks.stopBound = workerTestCommitBound
 
 	return eng, rt, logs
@@ -190,19 +190,22 @@ func TestOneShotEngineLoop_ACanceledPassRecordsTheCompletionsItDrains(t *testing
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 	completions := closedCompletions(stoppingRunCompletions(t, eng, runner.sched))
 
 	err := synctest.RunWithin(t, stoppedContext(t), "the canceled pass to drain its completions", func(ctx context.Context) error {
-		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, completions, nil)
+		run, end := runner.begin(ctx)
+		defer end()
+		err := runner.runUntilSettled(run, &runPipeline{completions: completions}, nil)
+		assert.Eventually(t, func() bool { return runner.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
+			"the run records its cancel, which its stop's bound starts at")
+
+		return err
 	})
 	require.NoError(t, err)
 
 	requireStoppingRunRecorded(t, eng)
-	require.Eventually(t, func() bool { return runner.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
-		"the pass records its cancel, which its stop's bound starts at")
 }
 
 // A watch that stops records each result that already happened among the
@@ -211,16 +214,16 @@ func TestOneShotEngineLoop_ACanceledPassRecordsTheCompletionsItDrains(t *testing
 // Validates: R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_ADrainRecordsTheCompletionsItReceives(t *testing.T) {
+func TestLoop_ADrainRecordsTheCompletionsItReceives(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
-	p := &watchPipeline{completions: closedCompletions(stoppingRunCompletions(t, eng, rt.sched))}
+	rt := testEngineFlow(t, eng)
+	p := &runPipeline{completions: closedCompletions(stoppingRunCompletions(t, eng, rt.sched))}
 	stopped := stoppedContext(t)
-	rt.beginWatchDrain(stopped)
+	rt.beginDrain(stopped)
 
-	require.NoError(t, runWatchDrain(stopped, rt, p))
+	require.NoError(t, runDrain(stopped, rt, p))
 
 	requireStoppingRunRecorded(t, eng)
 }
@@ -229,28 +232,28 @@ func TestWatchRuntime_ADrainRecordsTheCompletionsItReceives(t *testing.T) {
 // drain's records wait out the bound, the results it cut are said once with
 // their count, and the drain ends with the store failure the sync database's
 // silence is. That every record shares the one bound is
-// TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound.
+// TestLoop_EveryRecordOfAStopSharesItsOneBound.
 //
 // Validates: R-6.3.9, R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound(t *testing.T) {
+func TestLoop_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, logs := stoppingWatchRuntime(t)
-	p := &watchPipeline{completions: closedCompletions(failedUploads(rt.sched, "a.txt", "b.txt"))}
+	eng, rt, logs := stoppingRun(t)
+	p := &runPipeline{completions: closedCompletions(failedUploads(rt.sched, "a.txt", "b.txt"))}
 	stopped := stoppedContext(t)
-	rt.beginWatchDrain(stopped)
+	rt.beginDrain(stopped)
 
-	release := holdStoreConnection(t, eng.baseline)
+	release := holdStoreConnection(t, eng.store)
 	err := synctest.RunWithin(t, t.Context(), "the drain to end at its bound", func(context.Context) error {
-		return runWatchDrain(stopped, rt, p)
+		return runDrain(stopped, rt, p)
 	})
 	release()
 
 	require.ErrorIs(t, err, syncdomain.ErrStoreAccessTimedOut)
 	require.ErrorContains(t, err, "the stop's time ran out before recording 2 of its results")
-	assert.Empty(t, retryWorkPaths(t, eng.baseline), "the bound cut both records")
+	assert.Empty(t, retryWorkPaths(t, eng.store), "the bound cut both records")
 	assert.Equal(t, 1, syncfixture.CountLevel(logs.String(), "WARN"), "the loss is said once: %s", logs.String())
 	assert.Contains(t, logs.String(), "The stop's time ran out before 2 results were recorded")
 }
@@ -264,34 +267,34 @@ func TestWatchRuntime_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound(t *testing.T
 // Validates: R-6.3.9
 //
 //stress:repeat
-func TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
+func TestLoop_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, logs := stoppingWatchRuntime(t)
+	eng, rt, logs := stoppingRun(t)
 	succeeded := []string{"first.txt", "second.txt"}
 	completions := make([]syncdomain.ActionCompletion, 0, len(succeeded))
 	for i, path := range succeeded {
-		_, err := eng.baseline.RecordRetryWorkFailure(t.Context(), syncfixture.TestRetryWorkFailure(path, "", syncdomain.ActionUpload),
+		_, err := eng.store.RecordRetryWorkFailure(t.Context(), syncfixture.TestRetryWorkFailure(path, "", syncdomain.ActionUpload),
 			retryDelayForDecision(nil, nil))
 		require.NoError(t, err)
 		id := int64(i + 1)
-		rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: path, View: &syncdomain.PathView{Path: path}}, id, nil)
+		rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path}, id)
 		completions = append(completions, syncdomain.ActionCompletion{
-			ActionID: id, Path: path, ActionType: syncdomain.ActionUpload, Success: true, RunEnded: true,
+			ActionID: id, Item: syncfixture.ItemAt(path), Path: path, ActionType: syncdomain.ActionUpload, Success: true, RunEnded: true,
 		})
 	}
-	p := &watchPipeline{}
+	p := &runPipeline{}
 	stopped := stoppedContext(t)
-	rt.beginWatchDrain(stopped)
+	rt.beginDrain(stopped)
 
-	release := holdStoreConnection(t, eng.baseline)
+	release := holdStoreConnection(t, eng.store)
 	_, err := rt.handleDrainingCompletion(stopped, p, &completions[0], true)
 	require.NoError(t, err)
 	release()
 	_, err = rt.handleDrainingCompletion(stopped, p, &completions[1], true)
 	require.NoError(t, err)
 
-	assert.ElementsMatch(t, succeeded, retryWorkPaths(t, eng.baseline), "no clear ran past the stop's one bound")
+	assert.ElementsMatch(t, succeeded, retryWorkPaths(t, eng.store), "no clear ran past the stop's one bound")
 	require.ErrorIs(t, rt.endStopDrain(), syncdomain.ErrStoreAccessTimedOut)
 	assert.Contains(t, logs.String(), "The stop's time ran out before 2 results were recorded")
 }
@@ -304,19 +307,19 @@ func TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 // Validates: R-6.3.9, R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_AStopsBoundStartsAtItsCancel(t *testing.T) {
+func TestLoop_AStopsBoundStartsAtItsCancel(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _ := stoppingWatchRuntime(t)
+	eng, rt, _ := stoppingRun(t)
 	rt.hooks.stopBound = time.Hour
 	run, cancelRun := context.WithCancel(t.Context())
 	stopNoting := rt.noteRunCancel(run)
 	defer stopNoting()
 
-	release := holdStoreConnection(t, eng.baseline)
+	release := holdStoreConnection(t, eng.store)
 	err := syncexec.RunDetachedStoreAccess(run, workerTestCommitBound, func(ctx context.Context) error {
 		cancelRun()
-		_, listErr := eng.baseline.ListBlockScopes(ctx)
+		_, listErr := eng.store.ListBlockScopes(ctx)
 
 		return listErr
 	})
@@ -326,7 +329,7 @@ func TestWatchRuntime_AStopsBoundStartsAtItsCancel(t *testing.T) {
 		"the cancel is recorded")
 
 	seen := time.Now()
-	rt.beginWatchDrain(run)
+	rt.beginDrain(run)
 
 	require.NotNil(t, rt.stop)
 	assert.True(t, rt.stop.deadline.Equal(rt.canceledAt.Load().Add(rt.stopDrainBound())),
@@ -374,14 +377,12 @@ func TestOneShotEngineLoop_ACanceledPassSealsItsOutbox(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
-	admitted := runner.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "queued.txt", View: &syncdomain.PathView{Path: "queued.txt"}}, 1, nil)
-	require.NotNil(t, admitted)
+	admitted := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("queued.txt"), Path: "queued.txt"}, 1)
 
 	err := synctest.RunWithin(t, stoppedContext(t), "the canceled pass to seal its outbox", func(ctx context.Context) error {
-		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, make(chan syncdomain.ActionCompletion), []*syncdomain.TrackedAction{admitted})
+		return runner.runUntilSettled(ctx, &runPipeline{completions: closedCompletions(nil)}, []*syncdomain.TrackedAction{admitted})
 	})
 	require.NoError(t, err)
 
@@ -409,17 +410,17 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothing(t *testing.T) {
 	eng.permHandler.remoteRootItemID = mountRoot
 	setupWatchEngine(t, eng)
 	flow := testEngineFlow(t, eng)
-	flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "Shared/file.txt", View: &syncdomain.PathView{Path: "Shared/file.txt"}}, 1, nil)
+	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("Shared/file.txt"), Path: "Shared/file.txt"}, 1)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID: 1, Path: "Shared/file.txt", ActionType: syncdomain.ActionUpload, RunEnded: true,
+		ActionID: 1, Item: syncfixture.ItemAt("Shared/file.txt"), Path: "Shared/file.txt", ActionType: syncdomain.ActionUpload, RunEnded: true,
 		HTTPStatus: http.StatusForbidden, ErrMsg: "folder is read-only",
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncdomain.NewBaselineSnapshot(nil)))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.Zero(t, probes, "a stop asks OneDrive nothing")
-	assert.Equal(t, []string{"Shared/file.txt"}, retryWorkPaths(t, eng.baseline), "the refusal is recorded")
+	assert.Equal(t, []string{"Shared/file.txt"}, retryWorkPaths(t, eng.store), "the refusal is recorded")
 }
 
 // A stopping run's scope trial asks OneDrive nothing either: a trial refused
@@ -447,24 +448,24 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
-	blocked := &syncdomain.RetryWorkRow{Path: trialPath, ActionType: syncdomain.ActionUpload, ScopeKey: scopeKey, Blocked: true, AttemptCount: 1}
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blocked))
-	flow.retryWork.rows[blocked.WorkKey()] = *blocked
-	flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: trialPath, View: &syncdomain.PathView{Path: trialPath}}, 1, nil)
+	blocked := &syncdomain.RetryWorkRow{Item: syncfixture.ItemAt(trialPath), Path: trialPath, ActionType: syncdomain.ActionUpload, ScopeKey: scopeKey, AttemptCount: 1}
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), blocked))
+	flow.retryWork.rows[blocked.Work().Key()] = *blocked
+	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(trialPath), Path: trialPath}, 1)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID: 1, Path: trialPath, ActionType: syncdomain.ActionUpload, RunEnded: true,
+		ActionID: 1, Item: syncfixture.ItemAt(trialPath), Path: trialPath, ActionType: syncdomain.ActionUpload, RunEnded: true,
 		HTTPStatus: http.StatusForbidden, ErrMsg: "folder is read-only",
 		IsTrial: true, TrialScopeKey: scopeKey,
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncdomain.NewBaselineSnapshot(nil)))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.Zero(t, probes, "a stop asks OneDrive nothing for a trial")
-	rows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
 	assert.Equal(t, trialPath, rows[0].Path)
-	assert.False(t, rows[0].Blocked, "the refusal is recorded as retry work, not as a probed boundary")
+	assert.False(t, rows[0].Blocked(), "the refusal is recorded as retry work, not as a probed boundary")
 }
 
 // unwritableStopFolder is the folder a stopping run's download was refused
@@ -497,19 +498,19 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolder(t *testing.T) {
 	makeUnwritableStopFolder(t, syncRoot)
 	setupWatchEngine(t, eng)
 	flow := testEngineFlow(t, eng)
-	flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionDownload, Path: refusedPath, View: &syncdomain.PathView{Path: refusedPath}}, 1, nil)
+	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt(refusedPath), Path: refusedPath}, 1)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID: 1, Path: refusedPath, ActionType: syncdomain.ActionDownload, RunEnded: true,
+		ActionID: 1, Item: syncfixture.ItemAt(refusedPath), Path: refusedPath, ActionType: syncdomain.ActionDownload, RunEnded: true,
 		Err: os.ErrPermission, ErrMsg: "permission denied", FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncdomain.NewBaselineSnapshot(nil)))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
-	rows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
 	assert.Equal(t, refusedPath, rows[0].Path)
-	assert.False(t, rows[0].Blocked, "the refusal is recorded as retry work, not as a probed boundary")
+	assert.False(t, rows[0].Blocked(), "the refusal is recorded as retry work, not as a probed boundary")
 	assert.True(t, rows[0].ScopeKey.IsZero(), "no folder scope holds the refusal")
 	assert.False(t, isTestBlockScopeed(eng, syncdomain.SKPermLocalWrite(unwritableStopFolder)), "the folder was not probed")
 }
@@ -529,28 +530,28 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
-	blocked := &syncdomain.RetryWorkRow{Path: trialPath, ActionType: syncdomain.ActionDownload, ScopeKey: scopeKey, Blocked: true, AttemptCount: 1}
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blocked))
-	flow.retryWork.rows[blocked.WorkKey()] = *blocked
-	flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionDownload, Path: trialPath, View: &syncdomain.PathView{Path: trialPath}}, 1, nil)
+	blocked := &syncdomain.RetryWorkRow{Item: syncfixture.ItemAt(trialPath), Path: trialPath, ActionType: syncdomain.ActionDownload, ScopeKey: scopeKey, AttemptCount: 1}
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), blocked))
+	flow.retryWork.rows[blocked.Work().Key()] = *blocked
+	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt(trialPath), Path: trialPath}, 1)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID: 1, Path: trialPath, ActionType: syncdomain.ActionDownload, RunEnded: true,
+		ActionID: 1, Item: syncfixture.ItemAt(trialPath), Path: trialPath, ActionType: syncdomain.ActionDownload, RunEnded: true,
 		Err: os.ErrPermission, ErrMsg: "permission denied", FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
 		IsTrial: true, TrialScopeKey: scopeKey,
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncdomain.NewBaselineSnapshot(nil)))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
-	rows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
 	assert.Equal(t, trialPath, rows[0].Path)
-	assert.False(t, rows[0].Blocked, "the refusal is recorded as retry work, not as a probed boundary")
+	assert.False(t, rows[0].Blocked(), "the refusal is recorded as retry work, not as a probed boundary")
 	assert.False(t, isTestBlockScopeed(eng, syncdomain.SKPermLocalWrite(unwritableStopFolder)), "the folder was not probed")
 }
 
 // The watch records the cancel of the context it runs on, so the bound of its
-// stop starts at that cancel (TestWatchRuntime_AStopsBoundStartsAtItsCancel).
+// stop starts at that cancel (TestLoop_AStopsBoundStartsAtItsCancel).
 //
 // Validates: R-6.3.9
 //
@@ -559,7 +560,7 @@ func TestRunWatch_RecordsTheCancelOfItsRun(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 
 	require.NoError(t, eng.runWatch(stoppedContext(t), rt, syncdomain.SyncBidirectional, WatchOptions{}))
 	require.Eventually(t, func() bool { return rt.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
@@ -578,14 +579,13 @@ func TestEngineFlow_AStoppingRunReleasesNoHeldWork(t *testing.T) {
 	setupWatchEngine(t, eng)
 	flow := testEngineFlow(t, eng)
 	completions := failedUploads(flow.sched, "report.txt")
-	held := flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "held.txt", View: &syncdomain.PathView{Path: "held.txt"}}, 2, nil)
-	require.NotNil(t, held)
+	held := flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("held.txt"), Path: "held.txt"}, 2)
 	flow.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, flow.deps.now().Add(-time.Minute))
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &completions[0], syncdomain.NewBaselineSnapshot(nil)))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &completions[0], syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
-	assert.True(t, flow.sched.IsHeldForTest(syncdomain.RetryWorkKeyForAction(&held.Action)), "the due action stays held")
+	assert.True(t, flow.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&held.Action).Key()), "the due action stays held")
 }
 
 // runStoppedAt returns the context of a run that stopped, as the run marks it
@@ -610,18 +610,18 @@ func runStoppedAt(t *testing.T, flow *engineFlow) context.Context {
 // Validates: R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_ACompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
+func TestLoop_ACompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _ := stoppingWatchRuntime(t)
+	eng, rt, _ := stoppingRun(t)
 	rt.hooks.stopBound = time.Hour
 	completions := failedUploads(rt.sched, "report.txt")
-	p := &watchPipeline{bl: syncdomain.NewBaselineSnapshot(nil)}
+	p := &runPipeline{bl: syncfixture.EmptySyncedState()}
 
-	require.NoError(t, rt.handleWatchActionCompletion(runStoppedAt(t, rt.engineFlow), p, &completions[0]))
+	require.NoError(t, rt.handleActionCompletion(runStoppedAt(t, rt), p, &completions[0]))
 	require.NoError(t, rt.endStopDrain())
 
-	assert.Equal(t, []string{"report.txt"}, retryWorkPaths(t, eng.baseline), "the failure is recorded as retry work")
+	assert.Equal(t, []string{"report.txt"}, retryWorkPaths(t, eng.store), "the failure is recorded as retry work")
 }
 
 // A completion applied at the cancel whose records the stop's deadline cuts
@@ -631,24 +631,24 @@ func TestWatchRuntime_ACompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 // Validates: R-6.3.9, R-2.8.3
 //
 //stress:repeat
-func TestWatchRuntime_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRunsOut(t *testing.T) {
+func TestLoop_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRunsOut(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, logs := stoppingWatchRuntime(t)
+	eng, rt, logs := stoppingRun(t)
 	completions := failedUploads(rt.sched, "report.txt")
-	p := &watchPipeline{bl: syncdomain.NewBaselineSnapshot(nil)}
-	stopped := runStoppedAt(t, rt.engineFlow)
+	p := &runPipeline{bl: syncfixture.EmptySyncedState()}
+	stopped := runStoppedAt(t, rt)
 
-	release := holdStoreConnection(t, eng.baseline)
+	release := holdStoreConnection(t, eng.store)
 	err := synctest.RunWithin(t, t.Context(), "the completion to end at the stop's deadline", func(context.Context) error {
-		return rt.handleWatchActionCompletion(stopped, p, &completions[0])
+		return rt.handleActionCompletion(stopped, p, &completions[0])
 	})
 	release()
 
 	require.NoError(t, err, "a record the stop's deadline cut is counted, not the run's failure")
 	require.ErrorIs(t, rt.endStopDrain(), syncdomain.ErrStoreAccessTimedOut)
 	assert.Contains(t, logs.String(), "The stop's time ran out before 1 result was recorded")
-	assert.Empty(t, retryWorkPaths(t, eng.baseline))
+	assert.Empty(t, retryWorkPaths(t, eng.store))
 }
 
 // A one-shot pass's completion applied at the cancel is recorded the same way.
@@ -660,15 +660,14 @@ func TestEngineFlow_ALiveCompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
+	runner := newEngineFlow(eng.flowInputs())
 	completions := failedUploads(runner.sched, "report.txt")
 
-	_, err := runner.applyLiveCompletion(runStoppedAt(t, runner.engineFlow), &completions[0], syncdomain.NewBaselineSnapshot(nil))
+	_, err := runner.applyLiveCompletion(runStoppedAt(t, runner), &completions[0], syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	require.NoError(t, runner.endStopDrain())
 
-	assert.Equal(t, []string{"report.txt"}, retryWorkPaths(t, eng.baseline), "the failure is recorded as retry work")
+	assert.Equal(t, []string{"report.txt"}, retryWorkPaths(t, eng.store), "the failure is recorded as retry work")
 }
 
 // A worker's or an executor's detached store write that starts after the

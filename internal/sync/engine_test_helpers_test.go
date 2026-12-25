@@ -18,6 +18,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -78,7 +80,8 @@ func testThrottleScope() syncdomain.ScopeKey {
 
 type testEngine struct {
 	*Engine
-	runtime *watchRuntime
+	// runtime is the run a test drives by hand, nil when the engine runs itself.
+	runtime *engineFlow
 	flow    *engineFlow
 	// crash receives the engine's executor and store crash points; nil on
 	// an engine the test harness did not build.
@@ -199,6 +202,7 @@ func newTestEngineInDirWith(
 	if configure != nil {
 		configure(inputs)
 	}
+
 	eng, err := newEngine(ctx, inputs)
 	require.NoError(t, err, "NewEngine")
 	eng.hooks.assertInvariants = true
@@ -277,17 +281,16 @@ func newDownloadDeltaMock(driveID driveid.ID, item *graph.Item, token string, co
 	}
 }
 
-// setupWatchEngine gives eng a watch runtime, and returns the channel its
+// setupWatchEngine gives eng a new run whose loop the test drives, and returns the channel its
 // actions are dispatched on.
 func setupWatchEngine(t *testing.T, eng *testEngine) <-chan *syncdomain.TrackedAction {
 	t.Helper()
 
-	rt := newWatchRuntime(eng.Engine)
-	rt.sched.NewGraph()
+	rt := newEngineFlow(eng.flowInputs())
 	rt.dispatchCh = make(chan *syncdomain.TrackedAction, 1024)
 	rt.sched.ResetWindows()
 	eng.runtime = rt
-	eng.flow = rt.engineFlow
+	eng.flow = rt
 
 	return rt.dispatchCh
 }
@@ -307,7 +310,7 @@ func newTestWatchState(t *testing.T, eng *testEngine) {
 func seedBlockScopeRowForTest(t *testing.T, eng *testEngine, key syncdomain.ScopeKey) {
 	t.Helper()
 
-	require.NoError(t, eng.baseline.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
 		Key:           key,
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
@@ -317,7 +320,7 @@ func seedBlockScopeRowForTest(t *testing.T, eng *testEngine, key syncdomain.Scop
 // activateScopeForTest does what a failure that activates sr's scope does:
 // it records work blocked under the scope together with the scope row, in one
 // transaction, and then activates the scope.
-func activateScopeForTest(t *testing.T, flow *engineFlow, work syncdomain.RetryWorkKey, sr syncdomain.ScopeUpdateResult) {
+func activateScopeForTest(t *testing.T, flow *engineFlow, work syncdomain.RetryWork, sr syncdomain.ScopeUpdateResult) {
 	t.Helper()
 
 	activation, err := flow.prepareBlockActivation(sr)
@@ -338,44 +341,19 @@ func setTestBlockScope(t *testing.T, eng *testEngine, block *syncdomain.BlockSco
 	if block.NextTrialAt.IsZero() {
 		block.NextTrialAt = eng.nowFunc().Add(block.TrialInterval)
 	}
-	require.NoError(t, eng.baseline.UpsertBlockScope(context.Background(), block))
+	require.NoError(t, eng.store.UpsertBlockScope(context.Background(), block))
 	if eng.runtime != nil {
 		active := syncdomain.ActiveScopeFromBlockScopeRow(block)
 		eng.runtime.sched.PutScope(&active)
 	}
 }
 
-func lookupTestWatchRuntime(eng *testEngine) (*watchRuntime, bool) {
-	return eng.runtime, eng.runtime != nil
-}
-
-func lookupTestEngineFlow(eng *testEngine) (*engineFlow, bool) {
-	if eng.runtime != nil {
-		return eng.runtime.engineFlow, true
-	}
-	if eng.flow != nil {
-		return eng.flow, true
-	}
-
-	return nil, false
-}
-
-func testWatchRuntime(t *testing.T, eng *testEngine) *watchRuntime {
-	t.Helper()
-
-	rt, ok := lookupTestWatchRuntime(eng)
-	require.True(t, ok, "watch runtime must be initialized for this test")
-
-	return rt
-}
-
 func testEngineFlow(t *testing.T, eng *testEngine) *engineFlow {
 	t.Helper()
 
-	flow, ok := lookupTestEngineFlow(eng)
-	require.True(t, ok, "engine flow must be initialized for this test")
+	require.NotNil(t, eng.flow, "engine flow must be initialized for this test")
 
-	return flow
+	return eng.flow
 }
 
 func attachDebugEventRecorder(eng *testEngine) *syncfixture.DebugEventRecorder {
@@ -424,17 +402,14 @@ func installManualClockForTestEngine(eng *testEngine, clock *syncfixture.ManualC
 		}
 	}
 
-	if rt, ok := lookupTestWatchRuntime(eng); ok {
-		rt.deps = newRuntimeDeps(eng.Engine, &eng.hooks)
-	}
-	if flow, ok := lookupTestEngineFlow(eng); ok {
-		flow.deps = newRuntimeDeps(eng.Engine, &eng.hooks)
+	if eng.flow != nil {
+		eng.flow.deps = newRuntimeDeps(eng.Engine, &eng.hooks)
 	}
 }
 
-func runFullRemoteRefreshAsyncForTest(t *testing.T, eng *testEngine, ctx context.Context, bl syncdomain.BaselineView) {
+func runFullRemoteRefreshAsyncForTest(t *testing.T, eng *testEngine, ctx context.Context, bl syncdomain.SyncedState) {
 	t.Helper()
-	testWatchRuntime(t, eng).runFullRemoteRefreshAsync(ctx, bl)
+	testEngineFlow(t, eng).runFullRemoteRefreshAsync(ctx, bl)
 }
 
 func isTestBlockScopeed(eng *testEngine, key syncdomain.ScopeKey) bool {
@@ -444,7 +419,7 @@ func isTestBlockScopeed(eng *testEngine, key syncdomain.ScopeKey) bool {
 		}
 	}
 
-	blocks, err := eng.baseline.ListBlockScopes(context.Background())
+	blocks, err := eng.store.ListBlockScopes(context.Background())
 	if err != nil {
 		panic(fmt.Sprintf("ListBlockScopes: %v", err))
 	}
@@ -467,7 +442,7 @@ func getTestBlockScope(eng *testEngine, key syncdomain.ScopeKey) (syncdomain.Blo
 		}
 	}
 
-	blocks, err := eng.baseline.ListBlockScopes(context.Background())
+	blocks, err := eng.store.ListBlockScopes(context.Background())
 	if err != nil {
 		panic(fmt.Sprintf("ListBlockScopes: %v", err))
 	}
@@ -479,13 +454,39 @@ func getTestBlockScope(eng *testEngine, key syncdomain.ScopeKey) (syncdomain.Blo
 	return syncdomain.BlockScope{}, false
 }
 
-// seedBaseline commits outcomes and an optional delta token to the baseline,
-// using per-outcome CommitMutation inputs (the old batch Commit was removed).
-func seedBaseline(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, outcomes []syncdomain.ActionOutcome, deltaToken string) {
+// seededItem is an item both sides hold, for seedSyncedState.
+type seededItem struct {
+	Path, ItemID, ETag    string
+	ItemType              syncdomain.ItemType
+	LocalHash, RemoteHash string
+
+	LocalSize, RemoteSize           int64
+	LocalSizeKnown, RemoteSizeKnown bool
+	LocalMtime, RemoteMtime         int64
+
+	LocalCtime, LocalBirthTime int64
+	LocalDevice, LocalInode    uint64
+	LocalHasIdentity           bool
+}
+
+// seedSyncedState records items as synced (syncstoretest.SeedSynced), with an
+// optional delta token.
+func seedSyncedState(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, items []seededItem, deltaToken string) {
 	t.Helper()
 
-	for i := range outcomes {
-		require.NoError(t, mgr.CommitMutation(ctx, syncdomain.MutationFromActionOutcome(&outcomes[i])), "seed CommitMutation[%d]", i)
+	for i := range items {
+		o := &items[i]
+		syncstoretest.SeedSynced(t, mgr, syncstoretest.Synced{ //nolint:contextcheck // it seeds in the test's own context
+			Path: o.Path, Type: o.ItemType,
+			Here: syncdecide.Facts{
+				Hash: o.LocalHash, Size: o.LocalSize, SizeUnknown: !o.LocalSizeKnown, ModTime: o.LocalMtime, ChangeTime: o.LocalCtime,
+				HasIdentity: o.LocalHasIdentity,
+				Identity:    synctree.FileIdentity{Device: o.LocalDevice, Inode: o.LocalInode, BirthTime: o.LocalBirthTime},
+			},
+			OneDrive: syncdecide.Facts{
+				ID: o.ItemID, ETag: o.ETag, Hash: o.RemoteHash, Size: o.RemoteSize, SizeUnknown: !o.RemoteSizeKnown, ModTime: o.RemoteMtime,
+			},
+		})
 	}
 
 	if deltaToken != "" {
@@ -548,24 +549,19 @@ func newTestEngineInputs(t *testing.T, mock *syncfixture.EngineMockClient, tmpDi
 	return inputs
 }
 
-// refreshTestFlowInputs gives the test engine's flow and watch runtime the
+// refreshTestFlowInputs gives the test engine's flow the
 // engine's configuration, capabilities and hooks as they are now, for a test
 // that changed them on the engine after the flow was built: a run takes its
 // copy when it starts, so a live flow would not see the change.
 func refreshTestFlowInputs(eng *testEngine) {
-	in := eng.flowInputs()
+	if eng.flow == nil {
+		return
+	}
 	// A flow holds its collaborators by name, each built from the engine's
 	// configuration, so a test that changed the engine rebuilds them too.
-	refresh := func(flow *engineFlow) {
-		flow.cfg, flow.deps, flow.hooks = in.cfg, in.deps, in.hooks
-		flow.roots, flow.remote, flow.local, flow.shortcuts = in.roots, in.remote, in.local, in.shortcuts
-	}
-	if rt, ok := lookupTestWatchRuntime(eng); ok {
-		refresh(rt.engineFlow)
-	}
-	if flow, ok := lookupTestEngineFlow(eng); ok {
-		refresh(flow)
-	}
+	flow, in := eng.flow, eng.flowInputs()
+	flow.cfg, flow.deps, flow.hooks = in.cfg, in.deps, in.hooks
+	flow.roots, flow.remote, flow.local, flow.shortcuts = in.roots, in.remote, in.local, in.shortcuts
 }
 
 // withTestShortcutNamespace gives a test engine the test shortcut namespace,
@@ -578,3 +574,31 @@ func withTestShortcutNamespace(inputs *engineInputs) {
 func observationOf(eng *Engine) *observation {
 	return &newEngineFlow(eng.flowInputs()).observation
 }
+
+// plannedUploads is what flow plans when the sync folder holds new files of
+// these names and OneDrive holds nothing.
+func plannedUploads(t *testing.T, flow *engineFlow, names ...string) *runtimePlan {
+	t.Helper()
+
+	look := &syncdecide.Look{}
+	for i, name := range names {
+		look[syncdecide.Here].Entries = append(look[syncdecide.Here].Entries, syncdecide.Entry{
+			Ref: name, Name: name, Type: syncdomain.ItemTypeFile, Facts: syncdecide.Facts{ID: fmt.Sprintf("1:%d", i+1), Hash: "h-" + name, Size: 1},
+		})
+	}
+	open := func() *stepWork {
+		decision, err := (&itemLook{known: syncdecide.Known{NextKey: 1}, look: look}).decide(&syncdecide.Policy{})
+		require.NoError(t, err)
+
+		return newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
+	}
+	var actions []syncdomain.Action
+	require.NoError(t, open().forecast(func(work *syncexec.StepWork) { actions = append(actions, work.Action) }))
+	require.Len(t, actions, len(names))
+
+	return &runtimePlan{Plan: &syncdomain.ActionPlan{Actions: actions}, Report: &Report{}, Steps: open()}
+}
+
+// deletesNeverHeld is how many deletes a sync carries out without asking,
+// however few files the drive has (R-6.2.5).
+const deletesNeverHeld = 50

@@ -63,7 +63,7 @@ func TestRunOnce_AnUploadWhoseLocalReadWasLeftBehindIsAConditionStatusReads(t *t
 	require.NoError(t, err)
 	require.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
 
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "hung.bin", rows[0].Path)
@@ -72,7 +72,7 @@ func TestRunOnce_AnUploadWhoseLocalReadWasLeftBehindIsAConditionStatusReads(t *t
 	assert.GreaterOrEqual(t, rows[0].NextRetryAt-clock.Now().UnixNano(), int64(durableRecheckDelay),
 		"a hung disk is not tried again the next second")
 
-	snapshot, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
+	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
 	assert.Zero(t, snapshot.RetryingItems, "not counted as anonymous retrying work")
 	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
@@ -86,10 +86,10 @@ func TestRunOnce_AnUploadWhoseLocalReadWasLeftBehindIsAConditionStatusReads(t *t
 	require.NoError(t, err)
 	assert.Zero(t, report.Failed, "errors: %v", report.Errors)
 	assert.Equal(t, "on a hung mount\n", remote.tree()["hung.bin"])
-	rows, err = eng.baseline.ListRetryWork(t.Context())
+	rows, err = eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, rows, "the upload that succeeded clears the record")
-	snapshot, err = eng.baseline.ReadDriveStatusSnapshot(t.Context())
+	snapshot, err = eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions))
 }

@@ -28,10 +28,10 @@ func TestFullDelta_RepeatedNextLinkIsCursorUnusable(t *testing.T) {
 		return &graph.DeltaPage{Items: []graph.Item{syncfixture.CursorTestItem(fmt.Sprintf("i%d", call))}, NextLink: "page-2"}, nil
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 
 	_, _, err := obs.FullDelta(t.Context(), "saved-token")
@@ -94,10 +94,10 @@ func TestFullDelta_ALinkBackToAPageAskedForIsCursorUnusable(t *testing.T) {
 				return &page, nil
 			}}
 			obs := NewRemoteObserver(&RemoteObserverInputs{
-				Fetcher:  fetcher,
-				Baseline: syncfixture.EmptyBaseline(),
-				DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-				Logger:   syncfixture.TestLogger(t),
+				Fetcher: fetcher,
+				Synced:  syncfixture.EmptySyncedState(),
+				DriveID: driveid.New(syncfixture.EngineTestDriveID),
+				Logger:  syncfixture.TestLogger(t),
 			})
 
 			_, _, err := obs.FullDelta(t.Context(), tc.saved)
@@ -120,10 +120,10 @@ func TestFullDelta_ASavedTokenThatIsNotALinkIsCursorUnusable(t *testing.T) {
 		return nil, fmt.Errorf("graph: reading delta token: %w", graph.ErrDeltaTokenNotALink)
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 
 	_, _, err := obs.FullDelta(t.Context(), "not-a-link")
@@ -144,10 +144,10 @@ func TestFullDelta_RepeatedPageItemsIsCursorUnusable(t *testing.T) {
 		}, nil
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 
 	_, _, err := obs.FullDelta(t.Context(), "saved-token")
@@ -170,10 +170,10 @@ func TestFullDelta_EmptyPageWithNextLinkContinues(t *testing.T) {
 		}
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 
 	events, token, err := obs.FullDelta(t.Context(), "saved-token")
@@ -206,10 +206,10 @@ func TestFullDelta_SavedTokenRejectedTwiceIsCursorUnusable(t *testing.T) {
 				return nil, tt.rejected
 			}}
 			obs := NewRemoteObserver(&RemoteObserverInputs{
-				Fetcher:  fetcher,
-				Baseline: syncfixture.EmptyBaseline(),
-				DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-				Logger:   syncfixture.TestLogger(t),
+				Fetcher: fetcher,
+				Synced:  syncfixture.EmptySyncedState(),
+				DriveID: driveid.New(syncfixture.EngineTestDriveID),
+				Logger:  syncfixture.TestLogger(t),
 			})
 			obs.clock = &observerTestClock{SyncClock: syncdomain.RealClock{}, sleep: noopSleep}
 
@@ -243,10 +243,10 @@ func TestFullDelta_OneRejectionOfASavedTokenIsRetried(t *testing.T) {
 		return &graph.DeltaPage{DeltaLink: "next-token"}, nil
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 
 	_, token, err := obs.FullDelta(t.Context(), "saved-token")
@@ -271,10 +271,10 @@ func TestWatch_TransientErrorRetriesAndKeepsToken(t *testing.T) {
 		return &graph.DeltaPage{DeltaLink: "kept-token"}, nil
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -312,10 +312,10 @@ func TestWatch_SustainedServerErrorsOnTheCursorResetIt(t *testing.T) {
 		return nil, syncfixture.GraphStatusError(http.StatusInternalServerError, graph.ErrServerError)
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -359,10 +359,10 @@ func TestWatch_RepeatedlyFailingRecoveryBacksOff(t *testing.T) {
 		return nil, syncfixture.DeltaGone("resyncChangesApplyDifferences")
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

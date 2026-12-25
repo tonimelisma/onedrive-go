@@ -29,9 +29,9 @@ of its data-safety protections are listed separately in
 - Bandwidth limits.
 - Performance measurements. Performance has not been benchmarked end to end,
   so no speed or memory claims are made. What is measured is parts of a sync:
-  reading what a plan needs for 100,000 synced files with nothing to do took
-  about 5 s on a 2-core machine in November 2026
-  ([performance benchmarking](design/performance-benchmarking.md#comparison-sql-micro-benchmarks)).
+  deciding what to do about 100,000 synced items took about 1 s on a 4-core
+  machine in December 2026
+  ([performance benchmarking](design/performance-benchmarking.md#the-decision)).
 
 ## Command limits
 

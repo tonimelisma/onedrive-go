@@ -36,7 +36,7 @@ type localSource struct {
 func (e *Engine) localSource(hooks *engineHooks) *localSource {
 	return &localSource{
 		syncTree:     e.syncTree,
-		store:        e.baseline,
+		store:        e.store,
 		identity:     e.syncRootIdentity,
 		checkWorkers: e.checkWorkers,
 		logger:       e.logger,

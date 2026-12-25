@@ -42,7 +42,8 @@ import (
 // observers run on the wall clock: their delta retries and poll interval take
 // real time, so a storm can end before a watch's bootstrap does
 // (batchStorm), and the clock moves no further between two polls than a
-// real watch's clock could.
+// real watch's clock could. A poll is dated by the model's clock, like all that
+// sync does.
 //
 // A watch is not replayed exactly: its interleavings follow real time. A
 // failing seed still logs its replay line, and rerunning it reruns the same

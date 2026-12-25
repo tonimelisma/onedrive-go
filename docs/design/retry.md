@@ -56,7 +56,7 @@ rely on transport-level retry loops for action execution.
 | `RootChildrenPolicy()` | Exact `root/children` quirk retry | 3 | 250ms | 1s |
 | `DownloadMetadataPolicy()` | Exact item-by-ID download metadata quirk retry | 6 | 250ms | 4s |
 | `SimpleUploadMtimePatchPolicy()` | Exact post-simple-upload `UpdateFileSystemInfo` retry | 8 | 250ms | 16s |
-| `FreshParentPolicy()` | Transient 404 quirk retry of a write into a new folder: a new file's create (`CreateFile`) and a server-side copy's destination | 9 | 250ms | 8s |
+| `FreshParentPolicy()` | Transient 404 quirk retry of a write into a new folder: a new file's or folder's create (`CreateFile`, `CreateFolder`) and a server-side copy's destination | 9 | 250ms | 8s |
 | `PathVisibilityPolicy()` | Post-success path-read/delete convergence at the CLI/session boundary | 10 | 250ms | 32s |
 | `WatchLocalPolicy()` | Local observer error recovery | 0 (infinite) | 1s | 30s |
 | `ReconcilePolicy()` | Engine-owned durable retry timing for `retry_work` | 0 (infinite) | 1s | 1h |
@@ -67,8 +67,8 @@ rely on transport-level retry loops for action execution.
 `RetryTransport`, the graph quirk retries, and the driveops visibility waits.
 
 `ReconcilePolicy()` is the single retry curve for durable transient work in the
-sync engine. The engine computes `next_retry_at` from that policy and persists
-the result into `retry_work`.
+sync engine. The engine computes the wait after the last try from that policy
+and the number of tries, and persists both into `retry_work`.
 
 ## Jitter sources (`jitter.go`)
 
@@ -227,11 +227,11 @@ OneDrive". Sync uses a raw transport and classifies the failure instead.
 
 Sync has exactly two durable retry mechanisms:
 
-1. per-item delayed work through `retry_work.next_retry_at`
+1. per-item delayed work through `retry_work`, its last try and the wait after it
 2. shared-scope recovery through persisted `block_scopes` plus real trial
    actions
 
-The dependency graph is not a retry system. Workers never sleep for durable
+The decision's order of steps is not a retry system. Workers never sleep for durable
 backoff. Failed actions are recorded durably and reintroduced later by the
 engine.
 
@@ -241,12 +241,18 @@ engine.
 - delayed exact retry rows use the store's retry-failure helper; blocked scope
   rows use the store's blocked-retry helper, but both land in the same durable
   `retry_work` table
-- `next_retry_at` is computed from `ReconcilePolicy()`
+- the wait after the last try is computed from the number of tries by
+  `ReconcilePolicy()`
+- no date is trusted that the clock has not reached: a last try in the future was
+  recorded while the clock was ahead, and counts as one of now
+  (`SyncStore.TakeFutureTriesAsNow`, for retries and block scopes alike, before
+  each plan loads them), so the work waits its usual wait and not until that date
+  (`TestRunOnce_AFailureWhileTheClockWasAheadWaitsNoLonger`)
 - current-plan preparation prunes stale retry rows against the latest
-  actionable set and loads the surviving rows into runtime state
+  plan's actions and loads the surviving rows into runtime state
 - when an exact action becomes dependency-ready, admission consults its
   persisted retry row and either dispatches it now or holds it in runtime
-  until `next_retry_at`
+  until its wait is over
 - the engine-owned held retry release releases only those already-held exact
   actions whose retry time is now due; it does not refresh truth, rebuild
   plans, or reconstruct dependencies
@@ -256,7 +262,7 @@ engine.
 ### Scope retry via trial actions
 
 When the engine activates a block scope, blocked descendants remain in
-`retry_work` with `blocked=true` and a matching `scope_key`. Recovery happens
+`retry_work` with its `scope_key`. Recovery happens
 through trial actions:
 
 - only dependency-ready exact actions enter held blocked runtime state, so a
@@ -265,6 +271,10 @@ through trial actions:
 - the engine-owned held trial release picks one deterministic held blocked
   candidate for each due scope and dispatches it as a trial without rebuilding
   plan structure
+- while a scope's trial is queued or running, its next one is due an interval
+  after that one started (`Scheduler.TrialDueAt`): one action asks whether the
+  target is back, and a trial that takes longer does not hold the scope up
+  (`TestScheduler_ARunningTrialIsTheOnlyOneForAnInterval`)
 - success releases a bounded batch of the scope's held work, not the whole
   backlog: the first batch is the transfer worker count (at least 4), each
   batch that completes without a further 429 doubles the next up to the
@@ -285,8 +295,8 @@ through trial actions:
   the release of the last blocked rows deletes the row in the same transaction
 
 Blocked retry rows use one engine-owned durable shape no matter which runtime
-path persisted them: `blocked=true`, the exact `scope_key`, and the retry/trial
-timing needed to re-admit the work. Condition family, HTTP status, and error
+path persisted them: the exact `scope_key` and no retry time, since the scope's
+trial decides when the work runs again. Condition family, HTTP status, and error
 text stay in runtime classification and logs rather than durable retry rows.
 
 `block_scopes` remains the only durable owner of shared trial timing.
@@ -330,7 +340,7 @@ The target sync engine does not carry:
 
 - a mixed failure/reporting ledger
 - failure-role transitions such as `item`, `held`, or `boundary`
-- a retry queue inside the dependency graph
+- a retry queue inside the decision
 - transport-level retry for sync workers
 
 The durable model is:

@@ -6,28 +6,8 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
-
-func RemoteFolderDeleteAction() *syncdomain.Action {
-	const (
-		path   = "X"
-		itemID = "folder-x"
-	)
-	driveID := driveid.New(synctest.TestDriveID)
-	return &syncdomain.Action{
-		Type:    syncdomain.ActionRemoteDelete,
-		Path:    path,
-		ItemID:  itemID,
-		DriveID: driveID,
-		View: &syncdomain.PathView{
-			Path:     path,
-			Baseline: &syncdomain.BaselineEntry{Path: path, ItemID: itemID, ItemType: syncdomain.ItemTypeFolder},
-			Remote:   &syncdomain.RemoteState{DriveID: driveID, ItemID: itemID, ItemType: syncdomain.ItemTypeFolder, ETag: "etag-folder"},
-		},
-	}
-}
 
 func FolderDeleteItems(t *testing.T, children map[string][]graph.Item, deleted *[]string) *ExecutorMockItemClient {
 	t.Helper()

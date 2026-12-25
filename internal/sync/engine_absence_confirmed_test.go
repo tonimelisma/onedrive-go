@@ -56,14 +56,12 @@ func TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete(t *testing.T)
 	ctx := t.Context()
 	syncfixture.WriteLocalFile(t, syncRoot, "keep.txt", "keep")
 	syncfixture.WriteLocalFile(t, syncRoot, "notes.txt", "my notes")
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{
+	seedSyncedState(t, eng.store, ctx, []seededItem{
 		{
-			Action: syncdomain.ActionDownload, Success: true, Path: "keep.txt", DriveID: driveID, ItemID: "item-keep",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: keepHash, RemoteHash: keepHash,
 			LocalSize: 4, LocalSizeKnown: true, RemoteSize: 4, RemoteSizeKnown: true, ETag: "etag-keep",
 		},
 		{
-			Action: syncdomain.ActionDownload, Success: true, Path: "notes.txt", DriveID: driveID, ItemID: "item-pkg",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: notesHash, RemoteHash: notesHash,
 			LocalSize: 8, LocalSizeKnown: true, RemoteSize: 8, RemoteSizeKnown: true, ETag: "etag-pkg",
 		},
@@ -138,15 +136,17 @@ func TestConfirmMountRootOrphans_ListingThatSkippedALiveItemDeletesNothing(t *te
 		"only a 404, a deleted facet, or a provable move out of the mount is proof of absence")
 }
 
-// Validates: R-6.2.2
+// Validates: R-6.2.2, R-2.4.16
 func TestValidateMountRootListingParents_ChildUnderUnlistedFolderAbortsListing(t *testing.T) {
 	t.Parallel()
 
 	ok := []graph.Item{
 		{ID: "sub", Name: "sub", ParentID: "mount-root", IsFolder: true},
 		{ID: "a", Name: "a.txt", ParentID: "sub"},
+		{ID: "nb", Name: "Notes", ParentID: "mount-root", IsPackage: true},
+		{ID: "one", Name: "a.one", ParentID: "nb"},
 	}
-	require.NoError(t, validateMountRootListingParents(ok, "mount-root"))
+	require.NoError(t, validateMountRootListingParents(ok, "mount-root"), "a notebook holds items and has no folder facet")
 
 	bad := append(append([]graph.Item(nil), ok...), graph.Item{ID: "x", Name: "x.txt", ParentID: "some-other-folder"})
 	err := validateMountRootListingParents(bad, "mount-root")
@@ -285,10 +285,10 @@ func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *te
 			undecided, err := eng.shortcutRoots().confirmUnreportedShortcuts(t.Context(), &topology, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tc.undecided, undecided)
-			_, err = eng.baseline.ApplyShortcutTopology(t.Context(), &topology)
+			_, err = eng.store.ApplyShortcutTopology(t.Context(), &topology)
 			require.NoError(t, err)
 
-			roots, err := eng.baseline.ListShortcutRoots(t.Context())
+			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			first := slices.IndexFunc(roots, func(root syncshortcut.ShortcutRootRecord) bool { return root.RemoteItemID == omittedTarget })
 			require.GreaterOrEqual(t, first, 0)

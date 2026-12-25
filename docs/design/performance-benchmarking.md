@@ -123,7 +123,7 @@ Different consumers need different answers.
 - Power users care about machine-readable outputs, structured logs, and enough
   context to compare one run or configuration against another.
 - Maintainers care about proof metrics plus bottleneck attribution: is the
-  scenario limited by network, Graph throttling, hashing, planner work,
+  scenario limited by network, Graph throttling, hashing, decisions,
   filesystem I/O, or database work.
 - README readers need only a few representative numbers, but those numbers must
   be tied back to the authoritative artifacts and methodology.
@@ -146,7 +146,7 @@ Controlled scenarios are the main regression and bottleneck-finding surface.
 They use repo-owned local fixture construction plus mocked, recorded, or seeded
 remote state so the workload is repeatable.
 
-These scenarios are where we should prove planner, observer, store, executor,
+These scenarios are where we should prove observer, decision, store, executor,
 and reconciliation scaling characteristics without network noise dominating the
 result.
 
@@ -713,132 +713,38 @@ The numbers of every scenario on GitHub's Linux runners, and how they compare wi
 the targets of R-6.1, are in
 [the Linux speed baseline](../research/2026-12-24-linux-baseline.md).
 
-## Comparison SQL Micro-Benchmarks
+## The Decision
 
-`BenchmarkComparisonQueries` (`internal/sync/syncstore/sqlite_compare_bench_test.go`)
-timed `queryComparisonState` plus `queryReconciliationState`, the two queries
-every plan ran until 2026-11-20 (below), over synced trees of 10k and 100k items in folders of 100:
-a quiet tree, a OneDrive rename of a folder holding half the items (the
-`followed_ancestor_deletes` shape) and the same rename made locally (the
-`local_move_candidates` / `followed_local_ancestor_deletes` shape). Measured
-on a 2-core host under modernc SQLite, one iteration each:
+`BenchmarkRecognizeAndDecide` (`internal/sync/internal/syncdecide/decide_bench_test.go`)
+times a decision about a whole drive of 100,000 items with nothing left out: a
+quiet drive, and one with a folder of half the items renamed on OneDrive or here.
+Three iterations each on a shared 4-core Linux host (2.1 GHz, 2026-12-24):
 
-| Items | Quiet | Remote rename | Local rename |
-| --- | --- | --- | --- |
-| 10k, before | 2.3 s | 3.1 s | 57 s |
-| 10k, after | 2.0 s | 2.1 s | 2.8 s |
-| 100k, before | 22 s | 117 s | over 10 min |
-| 100k, after | 23 s | 23 s | 24 s |
+| Shape | Time | Allocated |
+| --- | --- | --- |
+| quiet | 0.90 s | 332 MB |
+| renamed on OneDrive | 0.86 s | 332 MB |
+| renamed here | 0.94 s | 332 MB |
 
-Before: `local_move_targets` took `MIN(target_path)` from an aggregate, which
-has no column affinity, so its per-path join key got no automatic index and
-every path scanned every move (moved items x paths, present since local move
-pairing landed); and `followed_ancestor_deletes` joined descendants on a
-`substr()` prefix expression instead of an indexed path range. After: the key
-is cast back to TEXT, prefix joins are `path > p || '/' AND path < p || '0'`
-ranges, and the followed-ancestor sets are materialized once instead of
-re-evaluated per path. A rename now costs about a quiet pass; the quiet pass
-itself (about 11 s per query at 100k items) is the next target.
+A pass gives the decision only the part of the drive that is not settled
+([sync-decision.md](sync-decision.md), A Part of the Drive), so this is the
+upper bound for a drive of that size. Reading the look from the store is not in
+it.
 
-Since 2026-11-20 the benchmark times what a plan reads (`decidedComparisonRows`):
-one query over the comparison chain, then the Go decision table
-(`syncplan.Decide`) on every row. The chain runs once per plan, and
-its SQL yields facts, never the decision. Same host, one iteration
-each, both measured in the same session (the host also ran another branch's
-tests):
+## Store Micro-Benchmarks
 
-| Items | Quiet | Remote rename | Local rename |
-| --- | --- | --- | --- |
-| 10k, two queries | 3.1 s | 1.6 s | 2.0 s |
-| 10k, one query and Go | 0.43 s | 0.63 s | 0.74 s |
-| 100k, two queries | 16.6 s | 16.8 s | 16.6 s |
-| 100k, one query and Go | 4.7 s | 6.7 s | 7.6 s |
-
-The change was to be reverted if the 100k plan read took longer than the
-23 s it took when it was proposed. Earlier the same day the two-query
-figures on this host were 15.5 s, 18.6 s and 38.4 s, so single runs vary
-widely with the load.
-
-`BenchmarkBaselineLookups` (`internal/sync/syncstore/baseline_cache_bench_test.go`)
+`BenchmarkSyncedLookups` (`internal/sync/syncstore/synced_cache_bench_test.go`)
 times a drive-scale pass of baseline lookups: by path and by item ID for each
 of 100k entries, one full iteration and a case-variant lookup per folder.
-Since 2026-11-20 the baseline view returns entries by value instead of the
-cache's pointers; the pass went from 63-66 ms to 84-103 ms (three runs each),
-the price of copying a 208-byte entry per lookup, against a plan read of
-several seconds.
-
-## Planner Micro-Benchmarks
-
-Two more stages of every plan were quadratic and are pinned by benchmarks
-beside the comparison queries. Both were found by profiling a first sync of
-a 140k-file tree and a watch replan over an 11k-row baseline on the same
-2-core Linux host (Ubuntu, Go 1.27, modernc SQLite, 2026-11-01). The host
-ran other workloads during these runs (load average 10 to 15 on 2 cores),
-so wall times are upper bounds; the CPU seconds, from a
-CPU profile of the same runs divided by the iterations, are the comparable
-figures.
-
-`BenchmarkBuildDependencies` (`internal/sync/internal/syncplan/planner_dependencies_bench_test.go`)
-times `buildDependencies` over the action lists of a first upload (a remote
-folder create per folder of 10 files, an upload per file) and a mixed plan
-(every tenth folder renamed on one side with work under its source and
-destination, every tenth deleted with its children, a case-only rename per
-folder). `BenchmarkBuildDependenciesScanningOracle` is the implementation it
-replaced, kept in the test file as the equivalence oracle, at 10k only:
-
-| Actions | Upload, before | Upload, after | Mixed, before | Mixed, after |
-| --- | --- | --- | --- | --- |
-| 10k | 7.4 s | 0.07 s | 43 s | 0.14 s |
-| 100k | about 15 min (profiled: 148 s at 44k, 1,877 s at 154k) | 0.54 s | not run | 1.08 s |
-
-Before: `addMoveDeps` and `addRemoteCaseVariantDeps` compared every action
-with every other action (the latter through `namekey.EqualPath`, which is why
-the mixed shape was six times slower still), and `addChildDeleteDeps` and
-`addMoveOutOfDeletedFolderDeps` did the same per folder delete; the exponent
-was 2.0 to 2.3 and the stage was 91 % of a 34-minute first plan at 154k
-actions. After: `dependencyIndex` maps actions by path, moves by source and
-destination, and name-freeing remote deletes and moves by the name key of
-their path, and lists the work below each folder delete and move source by
-walking the folders above every path once; each rule then applies the same
-pair predicate as before to a handful of candidates. The build is linear in
-the actions times their depth (10k to 100k is 8x), and the equivalence test
-`TestBuildDependencies_MatchesScanningOracle` holds the new builder to the
-oracle's edges, duplicates included, over random plans of every shape.
-
-`BenchmarkReplacePlannerVisibleState` (`internal/sync/syncstore/store_planner_visible_bench_test.go`)
-times `replacePlannerVisibleStateTx`, the TEMP-table build inside every
-plan's read transaction, over 9,910 rows a side against a baseline of the
-same tree (ten top folders of 90 folders of 10 files): a quiet tree, and one
-whose first top folder is gone from both sides while its 991 descendants are
-still listed. `BenchmarkReplacePlannerVisibleStateCorrelatedPrune` builds the
-same tables and prunes them with the statements this replaced:
-
-| Shape | Before (wall / CPU) | After (wall / CPU) |
-| --- | --- | --- |
-| 9,910 rows, quiet | 471 s / 77 s | 2.4 s / 0.5 s |
-| 9,910 rows, missing top folder | not run (same scan) | 2.6 s |
-
-Before: each prune was a `DELETE ... WHERE EXISTS (SELECT 1 FROM baseline
-parent ... WHERE substr(visible.path, 1, length(parent.path) + 1) =
-parent.path || '/')`, a correlated scan of `baseline` per visible row (rows x
-baseline rows, with a further cliff once `baseline` outgrows the 2 MB page
-cache), measured live at 10 s, 65 s and 619 s per replan of the same 11.4k
-rows as the baseline filled to 0, 4.4k and 11.3k rows. After: the missing
-folders are computed once in a `MATERIALIZED` CTE (one pass over `baseline`
-with a primary-key probe each) and each one deletes its subtree by the
-primary-key range `path >= p || '/' AND path < p || '0'`, the idiom the
-comparison CTEs use; `TestReplacePlannerVisibleStateTx_PruneUsesAPathRangePerMissingFolder`
-asserts that query plan. The row inserts went from one compiled statement per
-row (170 µs a row under this load; 48 µs prepared once per transaction) to
-200-row `INSERT ... VALUES` statements (16 µs a row), the rest of the after
-figure being the two `ORDER BY path` reads of the pruned tables.
+The baseline view returns entries by value, which copies 208 bytes a lookup:
+the pass took 84-103 ms in three runs, against 63-66 ms for one that hands out
+the cache's pointers.
 
 What this does and does not say about R-6.1.3 (a first sync of 10K files in
-under 10 minutes, still a `target`): the planning stages of a 10k first sync
-now total a few seconds in-process, so planning no longer stands in the way,
-but the target is about the whole sync, which is dominated by hashing the
+under 10 minutes, still a `target`): deciding about a synced drive ten times that size takes under a second, and a
+first sync's decision is not measured, but the whole sync is dominated by hashing the
 tree and by Graph upload latency and throughput. Promoting it needs a
 representative-benchmark run of the startup-plus-first-sync scenario
 against a live test drive with 10k files, recording wall
-time, CPU and peak RSS per R-6.1.8, not a planner micro-benchmark.
+time, CPU and peak RSS per R-6.1.8, not a micro-benchmark.
 

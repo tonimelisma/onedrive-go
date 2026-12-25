@@ -97,7 +97,7 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 
 	at := time.Unix(1_700_000_000, 0).UTC()
 	scope := syncdomain.SKService()
-	work := syncdomain.RetryWorkKey{Path: "docs/a.txt", ActionType: syncdomain.ActionUpload}
+	work := syncdomain.RetryWork{Item: syncfixture.ItemAt("docs/a.txt"), Path: "docs/a.txt", ActionType: syncdomain.ActionUpload}
 	block := &syncdomain.BlockScope{Key: scope, TrialInterval: time.Minute, NextTrialAt: at}
 	blocked := func(t *testing.T, store *SyncStore) {
 		t.Helper()
@@ -141,7 +141,7 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 		{
 			name: "a scope released", setup: blocked,
 			act: func(ctx context.Context, store *SyncStore) error {
-				_, _, err := store.ReleaseScopeWork(ctx, scope, []syncdomain.RetryWorkKey{work}, at)
+				_, _, err := store.ReleaseScopeWork(ctx, scope, []syncdomain.RetryWork{work}, at)
 				return err
 			},
 			want: []storeLogRecord{{message: "blocked work released", attrs: map[string]string{
@@ -315,20 +315,6 @@ func TestSyncStore_LogsPlanChanges(t *testing.T) {
 			}},
 		},
 		{
-			name: "a local move's intent",
-			act: func(ctx context.Context, store *SyncStore) error {
-				if err := store.RecordLocalMoveIntent(ctx, "old.txt", "new.txt"); err != nil {
-					return err
-				}
-				return store.ClearLocalMoveIntent(ctx, "old.txt")
-			},
-			want: []storeLogRecord{
-				{message: "local move intent recorded", attrs: map[string]string{"old_path": "old.txt", "path": "new.txt"}},
-				{message: "local move intent cleared", attrs: map[string]string{"old_path": "old.txt"}},
-			},
-			quiet: func(ctx context.Context, store *SyncStore) error { return store.ClearLocalMoveIntent(ctx, "old.txt") },
-		},
-		{
 			name: "shortcut roots",
 			act: func(ctx context.Context, store *SyncStore) error {
 				return store.ReplaceShortcutRootsForTest(ctx, []syncshortcut.ShortcutRootRecord{{
@@ -354,7 +340,7 @@ func TestSyncStore_LogsPlanChanges(t *testing.T) {
 				}
 				return cleanup(ctx)
 			},
-			want: []storeLogRecord{{message: "scratch planning store seeded", attrs: map[string]string{"baseline": "0"}}},
+			want: []storeLogRecord{{message: "scratch planning store copied"}},
 		},
 	})
 }
@@ -406,7 +392,7 @@ func TestSyncStore_LogsItsLifecycle(t *testing.T) {
 		assert.Equal(t, "sync store initialized", opened.Message)
 		assert.Equal(t, created, opened.Attrs["created"])
 		assert.Equal(t, strconv.Itoa(currentSyncStoreGeneration), opened.Attrs["schema_generation"])
-		assert.Contains(t, opened.Attrs["rows"], "baseline=0")
+		assert.Contains(t, opened.Attrs["rows"], "synced=0")
 		assert.Contains(t, opened.Attrs, "duration")
 		requireStoreLogRecord(t, capture, storeLogRecord{
 			message: "sync state DB passed its integrity check", attrs: map[string]string{"db_path": dbPath},

@@ -34,30 +34,30 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := syncexec.NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &syncexec.ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "hash-reject.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View:    &syncdomain.PathView{Remote: &syncdomain.RemoteState{Hash: "remote-hash", Size: 4096, Mtime: 1}},
+		Remote:  &syncexec.ThereForTest{Hash: "remote-hash", Size: 4096, Mtime: 1},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 
 	// It is not accepted after three attempts and renamed into place with the
 	// local hash recorded as the remote one.
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, driveops.ErrDownloadIntegrity)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, driveops.ErrDownloadIntegrity)
 	assert.Equal(t, 3, callCount, "1 initial + 2 retries")
-	assert.Equal(t, syncdomain.IssueDownloadIntegrity, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Error})))
+	assert.Equal(t, syncdomain.IssueDownloadIntegrity, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Err})))
 
 	assert.NoFileExists(t, filepath.Join(syncRoot, "hash-reject.txt"), "the error page is never renamed into place")
 }
 
 // Validates: R-5.5.2, R-2.5.7
-func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitBaseline(t *testing.T) {
+func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitSyncedState(t *testing.T) {
 	t.Parallel()
 
 	ul := &syncfixture.ExecutorMockUploader{
@@ -70,19 +70,18 @@ func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitBaseline(t *testing.T) 
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := syncexec.NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "short.txt", "hello")
 
-	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteUpload(t.Context(), (&syncexec.ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "short.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View:    &syncdomain.PathView{Path: "short.txt"},
-	})
+	}).Work())
 
 	// Before: a success outcome recording local=5 bytes and remote=2 bytes
-	// as one converged baseline row, never differing from either half again.
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, driveops.ErrUploadVerificationFailed)
-	assert.Equal(t, syncdomain.IssueUploadVerification, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Error})))
+	// as one converged synced row, never differing from either half again.
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, driveops.ErrUploadVerificationFailed)
+	assert.Equal(t, syncdomain.IssueUploadVerification, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Err})))
 }

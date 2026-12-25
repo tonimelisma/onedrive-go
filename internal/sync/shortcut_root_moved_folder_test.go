@@ -252,6 +252,7 @@ func TestRunOnce_AFolderDeletedHereThatGotASharedFolderComesBackWithIt(t *testin
 	remote.addFolder("item-docs", "root", "docs")
 	remote.addFile(t, "item-a", "item-docs", "a.txt", "a\n")
 	remote.addFolder("item-sub", "item-docs", "sub")
+	remote.addFile(t, "item-own", "root", "own.txt", "own\n") // this side did not vanish
 	eng, syncRoot := newSharedFolderEngine(t, remote.client(t))
 	runScenarioPass(t, eng)
 
@@ -261,7 +262,7 @@ func TestRunOnce_AFolderDeletedHereThatGotASharedFolderComesBackWithIt(t *testin
 		runScenarioPass(t, eng)
 	}
 
-	want := map[string]string{"docs": "/", "docs/sub": "/", "docs/sub/Team": "/"}
+	want := map[string]string{"own.txt": "own\n", "docs": "/", "docs/sub": "/", "docs/sub/Team": "/"}
 	assert.Equal(t, want, remote.tree(), "OneDrive")
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.Contains(t, remote.items, "binding-1", "the shortcut stays")
@@ -346,13 +347,13 @@ func TestWatchRuntime_ARenamedSharedFolderIsNotMadeAsTheDrivesOwn(t *testing.T) 
 
 			remote, eng, syncRoot := syncedSharedFolder(t, parentID, nil)
 			setupWatchEngine(t, eng)
-			rt := testWatchRuntime(t, eng)
+			rt := testEngineFlow(t, eng)
 			in := filepath.Join(syncRoot, parent)
 			require.NoError(t, os.Rename(filepath.Join(in, "Team"), filepath.Join(in, "Crew")))
 
-			bl, err := eng.baseline.Load(t.Context())
+			bl, err := eng.store.Load(t.Context())
 			require.NoError(t, err)
-			applied, err := rt.runSteadyStateReplan(t.Context(), &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+			applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
 
 			require.NoError(t, err)
 			assert.True(t, applied)
@@ -375,8 +376,8 @@ func TestWatchRuntime_TheObserversKnowASharedFolderAddedWhileTheyRun(t *testing.
 
 	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
-	bl, err := eng.baseline.Load(t.Context())
+	rt := testEngineFlow(t, eng)
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	obs, err := rt.buildWatchLocalObserver(t.Context(), bl, nil, make(chan syncshortcut.ProtectedRootEvent, 1))
 	require.NoError(t, err)

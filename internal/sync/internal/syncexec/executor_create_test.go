@@ -38,15 +38,15 @@ func TestExecutor_Upload_CreateConflictIsAStalePrecondition(t *testing.T) {
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "x.docx", "mine")
 
-	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionUpload, Path: "x.docx", DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "x.docx"},
-	})
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability, "OneDrive's answer proved the remote side moved on")
+	o := e.ExecuteUpload(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionUpload, Path: "x.docx", DriveID: driveid.New(synctest.TestDriveID),
+	}).Work())
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability, "OneDrive's answer proved the remote side moved on")
 }
 
 // Validates: R-5.6.2
@@ -68,14 +68,14 @@ func TestExecutor_Upload_OverwriteIsConditionalOnThePreflightETag(t *testing.T) 
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "known.txt", "content")
 
-	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteUpload(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionUpload, Path: "known.txt", ItemID: "known-item-id",
-		DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "known.txt"},
-	})
-	syncfixture.RequireOutcomeSuccess(t, &o)
+		DriveID: driveid.New(synctest.TestDriveID),
+	}).Work())
+	require.NoError(t, o.Err)
 	assert.Equal(t, []string{"live-etag"}, sentIfMatch)
 }
 
@@ -88,17 +88,17 @@ func TestExecutor_Upload_OverwriteRaceWithARemoteEditIsAStalePrecondition(t *tes
 			return nil, &graph.GraphError{StatusCode: http.StatusPreconditionFailed, Err: graph.ErrPreconditionFailed}
 		},
 	}
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	cfg, syncRoot := newTestExecutorConfig(t, readsWithETag(), &syncfixture.ExecutorMockDownloader{}, ul)
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "known.txt", "content")
 
-	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteUpload(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionUpload, Path: "known.txt", ItemID: "known-item-id",
-		DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "known.txt"},
-	})
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability,
+		DriveID: driveid.New(synctest.TestDriveID),
+	}).Work())
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability,
 		"a post-preflight 412 is a remote-write precondition, as for a remote delete or move")
 }
 
@@ -118,13 +118,13 @@ func TestExecutor_CreateRemoteFolder_ConflictAdoptsTheSameNamedFolder(t *testing
 		},
 	}
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 
-	o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote, View: &syncdomain.PathView{Path: "photos"},
-	})
-	syncfixture.RequireOutcomeSuccess(t, &o)
-	assert.Equal(t, "existing-folder", o.ItemID)
+	o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
+	}).Work())
+	require.NoError(t, o.Err)
+	assert.Equal(t, "existing-folder", o.Facts.ID)
 }
 
 // Validates: R-5.6.14, R-2.12.2
@@ -143,15 +143,15 @@ func TestExecutor_CreateRemoteFolder_ConflictWithAnotherSpellingIsADurableCollis
 		},
 	}
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 
-	o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote, View: &syncdomain.PathView{Path: "photos"},
-	})
-	syncfixture.RequireOutcomeFailure(t, &o)
+	o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
+	}).Work())
+	require.Error(t, o.Err)
 	var taken *RemoteNameTakenError
-	require.ErrorAs(t, o.Error, &taken)
-	assert.NotErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged, "not a precondition the next plan can fix")
+	require.ErrorAs(t, o.Err, &taken)
+	assert.NotErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged, "not a precondition the next plan can fix")
 }
 
 // Validates: R-2.12.3, R-5.6.14
@@ -249,20 +249,20 @@ func TestExecutor_CreateRemoteFolder_ConflictBesideATwinAdoptsNothing(t *testing
 				},
 			}
 			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
+			e := NewExecution(cfg)
 
-			o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
-				Type: syncdomain.ActionFolderCreate, Path: "K", CreateSide: syncdomain.CreateRemote, View: &syncdomain.PathView{Path: "K"},
-			})
-			syncfixture.RequireOutcomeFailure(t, &o)
-			assert.NotEqual(t, "twin", o.ItemID)
+			o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
+				Type: syncdomain.ActionFolderCreate, Path: "K", CreateSide: syncdomain.CreateRemote,
+			}).Work())
+			require.Error(t, o.Err)
+			assert.NotEqual(t, "twin", o.Facts.ID)
 			var taken *RemoteNameTakenError
 			if !tc.taken {
-				assert.NotErrorAs(t, o.Error, &taken)
-				require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+				assert.NotErrorAs(t, o.Err, &taken)
+				require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 				return
 			}
-			require.ErrorAs(t, o.Error, &taken)
+			require.ErrorAs(t, o.Err, &taken)
 			assert.Equal(t, "k", taken.remoteName)
 		})
 	}
@@ -363,25 +363,25 @@ func TestExecutor_CreateRemoteFolder_ConflictReadsTheNameBeforeListing(t *testin
 
 			paged := &pagedConflictFolder{read: tc.read, named: folder}
 			cfg, _ := newTestExecutorConfig(t, paged.itemClient(), &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
+			e := NewExecution(cfg)
 
-			o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
-				Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote, View: &syncdomain.PathView{Path: "photos"},
-			})
+			o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
+				Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
+			}).Work())
 			assert.Equal(t, int32(1), paged.reads.Load(), "one read of the name")
 			assert.Equal(t, tc.wantPages, paged.pages.Load(), "the listing stops at the page that holds the name")
 
 			if tc.wantItem != "" {
-				syncfixture.RequireOutcomeSuccess(t, &o)
-				assert.Equal(t, tc.wantItem, o.ItemID)
+				require.NoError(t, o.Err)
+				assert.Equal(t, tc.wantItem, o.Facts.ID)
 				return
 			}
-			syncfixture.RequireOutcomeFailure(t, &o)
+			require.Error(t, o.Err)
 			var taken *RemoteNameTakenError
-			assert.Equal(t, tc.wantTaken, errors.As(o.Error, &taken))
-			assert.Equal(t, tc.wantStale, errors.Is(o.Error, syncdomain.ErrActionPreconditionChanged))
+			assert.Equal(t, tc.wantTaken, errors.As(o.Err, &taken))
+			assert.Equal(t, tc.wantStale, errors.Is(o.Err, syncdomain.ErrActionPreconditionChanged))
 			if !tc.wantTaken && !tc.wantStale {
-				require.ErrorIs(t, o.Error, graph.ErrServerError, "the read's own failure, not the 409")
+				require.ErrorIs(t, o.Err, graph.ErrServerError, "the read's own failure, not the 409")
 			}
 		})
 	}
@@ -426,21 +426,21 @@ func TestExecutor_Upload_CreateConflictReadsTheNameBeforeListing(t *testing.T) {
 			}
 			paged := &pagedConflictFolder{read: tc.read, named: theirs}
 			cfg, syncRoot := newTestExecutorConfig(t, paged.itemClient(), &syncfixture.ExecutorMockDownloader{}, ul)
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
+			e := NewExecution(cfg)
 			syncfixture.WriteExecTestFile(t, syncRoot, "x.docx", "mine")
 
-			o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
-				Type: syncdomain.ActionUpload, Path: "x.docx", DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "x.docx"},
-			})
-			syncfixture.RequireOutcomeFailure(t, &o)
+			o := e.ExecuteUpload(t.Context(), (&ActionForTest{
+				Type: syncdomain.ActionUpload, Path: "x.docx", DriveID: driveid.New(synctest.TestDriveID),
+			}).Work())
+			require.Error(t, o.Err)
 			assert.Equal(t, int32(1), paged.reads.Load(), "one read of the name")
 			assert.Equal(t, tc.wantPages, paged.pages.Load(), "the listing stops at the page that holds the name")
 
 			var taken *RemoteNameTakenError
-			assert.Equal(t, tc.wantTaken, errors.As(o.Error, &taken))
-			assert.Equal(t, tc.wantStale, errors.Is(o.Error, syncdomain.ErrActionPreconditionChanged))
+			assert.Equal(t, tc.wantTaken, errors.As(o.Err, &taken))
+			assert.Equal(t, tc.wantStale, errors.Is(o.Err, syncdomain.ErrActionPreconditionChanged))
 			if !tc.wantTaken && !tc.wantStale {
-				require.ErrorIs(t, o.Error, graph.ErrServerError, "the read's own failure, not the 409")
+				require.ErrorIs(t, o.Err, graph.ErrServerError, "the read's own failure, not the 409")
 			}
 		})
 	}

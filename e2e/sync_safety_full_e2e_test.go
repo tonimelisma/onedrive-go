@@ -19,7 +19,7 @@ import (
 // The user-facing safety mechanisms against the live service: the delete
 // hold and its confirmation, and the sync-folder identity
 // refusal with `drive rebind-root`. Each runs in an isolated shared root so
-// the baseline holds only the test's own files.
+// the synced state holds only the test's own files.
 
 const safetyFileCount = 8
 

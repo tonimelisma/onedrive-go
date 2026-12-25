@@ -24,46 +24,40 @@ import (
 func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 	t.Parallel()
 
-	view := &syncdomain.PathView{}
 	for _, tc := range []struct {
 		name   string
-		action syncdomain.Action
-		run    func(*Executor, context.Context, *syncdomain.Action) syncdomain.ActionOutcome
+		action ActionForTest
+		run    func(*Executor, context.Context, *StepWork) Outcome
 	}{
 		{
 			name: "a folder create that would adopt it",
-			action: syncdomain.Action{
-				Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "a/pics", ItemID: "item1", View: view,
+			action: ActionForTest{
+				Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "a/pics", ItemID: "item1",
 			},
 			run: (*Executor).ExecuteFolderCreate,
 		},
 		{
 			name:   "a download",
-			action: syncdomain.Action{Type: syncdomain.ActionDownload, Path: "a/pics/new.txt", ItemID: "item1", View: view},
+			action: ActionForTest{Type: syncdomain.ActionDownload, Path: "a/pics/new.txt", ItemID: "item1"},
 			run:    (*Executor).ExecuteDownload,
 		},
 		{
 			name: "a move in",
-			action: syncdomain.Action{
-				Type: syncdomain.ActionLocalMove, OldPath: "own.txt", Path: "a/pics/own.txt", ItemID: "item1", View: view,
+			action: ActionForTest{
+				Type: syncdomain.ActionLocalMove, OldPath: "own.txt", Path: "a/pics/own.txt", ItemID: "item1",
 			},
 			run: (*Executor).ExecuteLocalMove,
 		},
 		{
 			name: "a move out",
-			action: syncdomain.Action{
-				Type: syncdomain.ActionLocalMove, OldPath: "a/pics/friends.txt", Path: "taken.txt", ItemID: "item1", View: view,
+			action: ActionForTest{
+				Type: syncdomain.ActionLocalMove, OldPath: "a/pics/friends.txt", Path: "taken.txt", ItemID: "item1",
 			},
 			run: (*Executor).ExecuteLocalMove,
 		},
 		{
-			name:   "a conflict copy",
-			action: syncdomain.Action{Type: syncdomain.ActionConflictCopy, Path: "a/pics/friends.txt", ItemID: "item1", View: view},
-			run:    (*Executor).ExecuteConflictCopy,
-		},
-		{
 			name:   "a delete",
-			action: syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "a/pics/friends.txt", ItemID: "item1", View: view},
+			action: ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "a/pics/friends.txt", ItemID: "item1"},
 			run:    (*Executor).ExecuteLocalDelete,
 		},
 	} {
@@ -84,11 +78,11 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 				return relPath == "a/pics" && synctree.SameIdentity(shared, found)
 			}
 
-			outcome := tc.run(NewExecution(cfg, syncfixture.EmptyBaseline()), t.Context(), &tc.action)
+			outcome := tc.run(NewExecution(cfg), t.Context(), tc.action.Work())
 
-			syncfixture.RequireOutcomeFailure(t, &outcome)
-			require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
-			assert.Contains(t, outcome.Error.Error(), "a/pics is a shared folder's local folder now")
+			require.Error(t, outcome.Err)
+			require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+			assert.Contains(t, outcome.Err.Error(), "a/pics is a shared folder's local folder now")
 			entries, err := os.ReadDir(filepath.Join(syncRoot, "a", "pics"))
 			require.NoError(t, err)
 			require.Len(t, entries, 1)
@@ -118,6 +112,9 @@ func TestExecuteRemoteDelete_ASharedFolderAtThePathIsNotTheDeletedItem(t *testin
 			deleted := []string{}
 			items := &syncfixture.ExecutorMockItemClient{
 				ListChildrenFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) { return nil, nil },
+				GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+					return &graph.Item{ID: itemID, Name: filepath.Base(path), IsFolder: itemType == syncdomain.ItemTypeFolder, ETag: "etag"}, nil
+				},
 				DeleteItemFn: func(_ context.Context, _ driveid.ID, itemID string) error {
 					deleted = append(deleted, itemID)
 
@@ -128,12 +125,13 @@ func TestExecuteRemoteDelete_ASharedFolderAtThePathIsNotTheDeletedItem(t *testin
 			syncfixture.WriteExecTestFile(t, syncRoot, folder+"/a.txt", "friend's")
 			cfg.isSharedFolder = func(relPath string, _ fs.FileInfo) bool { return relPath == folder }
 
-			outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), &syncdomain.Action{
+			action := ActionForTest{
 				Type: syncdomain.ActionRemoteDelete, Path: path, ItemID: itemID,
-				View: &syncdomain.PathView{Path: path, Remote: &syncdomain.RemoteState{ItemID: itemID, ItemType: itemType}},
-			})
+				Remote: &ThereForTest{ItemID: itemID, ItemType: itemType},
+			}
+			outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
 
-			require.NoError(t, outcome.Error)
+			require.NoError(t, outcome.Err)
 			assert.Equal(t, []string{itemID}, deleted)
 		})
 	}

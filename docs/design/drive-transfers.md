@@ -33,7 +33,7 @@ Unified download/upload manager shared by both CLI file operations and the sync 
 
 Implements: R-6.2.3
 
-1. Create a namespaced `.onedrive-go.<target-name>.partial` file in the target directory (the naming rule is `synctree`'s, `transfer_artifact.go`: the transfer manager builds the names, and the sync content filter, the planner's delete safety and the CLI's error wording recognize them through `synctree.IsOwnedTransferArtifactName`)
+1. Create a namespaced `.onedrive-go.<target-name>.partial` file in the target directory (the naming rule is `synctree`'s, `transfer_artifact.go`: the transfer manager builds the names, and the sync content filter, delete safety and the CLI's error wording recognize them through `synctree.IsOwnedTransferArtifactName`)
 2. If that owned partial exists with content, resume via HTTP Range request
 3. Stream response body, computing QuickXorHash incrementally. A failed
    attempt, first or resumed, keeps the partial whenever the next one can go on
@@ -66,11 +66,13 @@ make the download durable before success is reported. Evidence:
 `TestDownloadToFile_ParentRefusalStopsBeforeAnyWrite`,
 `TestDownloadToFile_DirSyncUnsupportedIsBestEffort`, `TestParseProcUmask`.
 
-`DownloadOpts.ValidateTargetBeforeRename` is an optional sync-supplied
-callback. `driveops` calls it after content/hash/mtime preparation and before
-the final rename. The callback owns sync stale-work policy; `driveops` only
-propagates the error and preserves the partial file like any other pre-rename
-failure.
+`DownloadOpts.ReadyToPublish` is an optional sync-supplied callback, given the
+partial's path. `driveops` calls it after content/hash/mtime preparation as the
+last thing before the final rename. Sync writes down there that this file is
+about to take the name and then checks the target, in that order, so nothing
+stands between its check and the rename. The callback owns sync stale-work
+policy; `driveops` only propagates the error and preserves the partial file like
+any other pre-rename failure.
 
 ### Folder downloads and uploads (`get`, `put`)
 
@@ -295,7 +297,7 @@ item is non-empty and at least as large as what was sent: enrichment adds
 metadata, it never empties a file) or `transferMismatch`. A mismatch is
 read back by ID once, because server processing can briefly show pre-commit
 facts, and then fails with `ErrUploadVerificationFailed`: an Info line and a
-success would leave the baseline recording different bytes on each side as
+success would leave the synced state recording different bytes on each side as
 converged, forever. An upload completion without an item
 (`graph.ErrUploadCompletedWithoutItem`) is looked up by ID, or for a create
 by its name in the parent (`FindExistingChild`: one read of the name, the
@@ -314,7 +316,7 @@ Evidence: `TestTransferManager_Upload_PersonalHashMismatchFails`,
 `TestTransferManager_Upload_MismatchThatReadsBackVerifiedSucceeds`,
 `TestTransferManager_Upload_WarnsOnHashMismatch` (enrichment accepted),
 `TestTransferManager_Upload_CompletionWithoutItemIsLookedUp`,
-`TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitBaseline`.
+`TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitSyncedState`.
 
 Before 2026-10-25 files up to 4 MiB were PUT and then PATCHed, which live
 probe 7 showed makes two versions per upload on Personal as well as Business
@@ -705,7 +707,7 @@ under the action's context. Evidence:
 `TestComputeQuickXorHashContext_ChunkedReadMatchesSinglePass`,
 `TestTransferManager_UploadFile_CanceledContextStopsAtTheHash`,
 `TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload`,
-`TestExecutor_LocalMove_DestinationHashStopsWhenTheContextEnds`. The client reads only an item's QuickXorHash: SHA-256 and SHA-1 can never equal a local QuickXor digest. An item with SHA digests only is hashless, and its size is the evidence.
+`TestExecutor_Download_TargetHashStopsWhenTheContextEnds`. The client reads only an item's QuickXorHash: SHA-256 and SHA-1 can never equal a local QuickXor digest. An item with SHA digests only is hashless, and its size is the evidence.
 
 ## Download Verification
 
@@ -719,9 +721,9 @@ transform is accepted (`acceptsServerTransform`: the same bytes at the
 reported size every time, with a hash to differ from); anything else fails
 with `ErrDownloadIntegrity`, which sync reports as `download_integrity`, and
 the existing local file is never replaced (R-5.5.1, R-5.8.2).
-An accepted transform sets `DownloadResult.AcceptedMismatch` and keeps
-OneDrive's reported hash as `EffectiveRemoteHash`: recording the local hash
-there made every later pass see a remote change and download the file again.
+An accepted transform sets `DownloadResult.AcceptedMismatch`. Sync records the
+local hash for this side alone and keeps the hash OneDrive reports for its own,
+or every later pass would see a remote change and download the file again.
 It is reported once per file, at INFO on a Business or SharePoint drive
 (`isBusinessLikeDriveID`: those rewrite uploads routinely) and at WARN with
 the path on a personal drive, where nothing legitimately rewrites bytes.
@@ -734,7 +736,7 @@ filesystem before the verdict); an error document never reaches the
 verdict. The signature matters because an HTML or JSON error page served
 with HTTP 200, or an empty or truncated body, is smaller too: accepting any
 size difference put the page on disk as the photo and recorded it in the
-baseline as synced (local hash of the page, remote hash the real one), never
+synced state as synced (local hash of the page, remote hash the real one), never
 to be fetched again. Anything else about a `.heic` is an ordinary mismatch
 and goes through the retries and `ErrDownloadIntegrity`. The graph
 boundary's HTML/JSON gate (`checkDownloadBodyType`) still applies to hashless
@@ -1005,7 +1007,7 @@ generated in memory, peak transfers equal `TreeWorkers`),
 
 Decision records: [ADR 0005](../adr/0005-per-side-hash-baselines.md), [ADR 0019](../adr/0019-transfer-stall-deadlines.md).
 
-SharePoint enrichment silently modifies files after upload (hash/size change). Per-side hash baselines (`local_hash`, `remote_hash`) handle this natively once `verifyTransfer` has classified the difference as enrichment: the planner compares new hashes against the correct side's baseline, with no false conflicts. A difference outside that class is not recorded at all.
+SharePoint enrichment silently modifies files after upload (hash/size change). Per-side hashes (`local_hash`, `remote_hash`) handle this natively once `verifyTransfer` has classified the difference as enrichment: new hashes are compared with what that same side last had, with no false conflicts. A difference outside that class is not recorded at all.
 
 ## Byte Progress
 

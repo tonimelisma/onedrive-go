@@ -314,7 +314,7 @@ func TestEngineLocks_ReleasedInReverseOnlyAfterTheStoreCloses(t *testing.T) {
 	inputs.hooks.lockFlock = func(fd int, how int) error {
 		if how == syscall.LOCK_UN {
 			unlocked = append(unlocked, lockFileName(t, fd, names))
-			storeOpenAtUnlock = append(storeOpenAtUnlock, syncstoretest.RawDB(t, engine.baseline).PingContext(context.Background()))
+			storeOpenAtUnlock = append(storeOpenAtUnlock, syncstoretest.RawDB(t, engine.store).PingContext(context.Background()))
 		}
 		return syscall.Flock(fd, how)
 	}

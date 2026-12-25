@@ -327,7 +327,7 @@ func TestRunWatch_UploadOnly_StartsRemoteObserver(t *testing.T) {
 // Validates: R-2.14.3
 //
 //stress:repeat
-func TestWatchRuntime_HandleMaintenanceTick_EmitsItsDebugEvent(t *testing.T) {
+func TestLoop_HandleMaintenanceTick_EmitsItsDebugEvent(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -335,7 +335,7 @@ func TestWatchRuntime_HandleMaintenanceTick_EmitsItsDebugEvent(t *testing.T) {
 	ctx := t.Context()
 	newTestWatchState(t, eng)
 
-	testWatchRuntime(t, eng).handleMaintenanceTick(ctx)
+	testEngineFlow(t, eng).handleMaintenanceTick(ctx)
 
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventMaintenanceTickHandled
@@ -364,12 +364,9 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	content := "hello"
 	contentHash := syncfixture.HashContentQuickXor(t, content)
 
-	// Seed baseline with a synced file.
-	seedOutcomes := []syncdomain.ActionOutcome{{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
+	// Seed the synced state with a synced file.
+	seedOutcomes := []seededItem{{
 		Path:            "already-synced.txt",
-		DriveID:         driveID,
 		ItemID:          "item-as",
 		ItemType:        syncdomain.ItemTypeFile,
 		RemoteHash:      contentHash,
@@ -379,14 +376,14 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 		RemoteSize:      5,
 		RemoteSizeKnown: true,
 	}}
-	seedBaseline(t, eng.baseline, ctx, seedOutcomes, "")
+	seedSyncedState(t, eng.store, ctx, seedOutcomes, "")
 	syncfixture.WriteLocalFile(t, syncRoot, "already-synced.txt", content)
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err, "Load")
 
 	setupWatchEngine(t, eng)
-	require.NoError(t, testWatchRuntime(t, eng).commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
+	require.NoError(t, testEngineFlow(t, eng).commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "item-as",
 		Path:     "already-synced.txt",
@@ -395,8 +392,8 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 		Size:     5,
 	}}}, ""))
 
-	rt := testWatchRuntime(t, eng)
-	applied, err := rt.runSteadyStateReplan(ctx, &watchPipeline{
+	rt := testEngineFlow(t, eng)
+	applied, err := rt.runSteadyStateReplan(ctx, &runPipeline{
 		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
 	})
@@ -428,14 +425,14 @@ func TestRunWatch_BusyRuntimeQueuesPendingReplanInsteadOfOverlappingPrepare(t *t
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err, "Load")
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.sched.Running(&syncdomain.TrackedAction{ID: 1 << 40, Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "running.txt"}})
 
-	err = rt.handleWatchReplanReady(ctx, &watchPipeline{
+	err = rt.handleWatchReplanReady(ctx, &runPipeline{
 		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
 	})
@@ -488,7 +485,7 @@ func TestRunWatch_DownloadOnly_StartsLocalObserver(t *testing.T) {
 
 	synctest.StopWatch(t, cancel, done)
 
-	bl, err := eng.baseline.Load(context.Background())
+	bl, err := eng.store.Load(context.Background())
 	require.NoError(t, err)
 	_, found := bl.GetByPath("local-only.txt")
 	assert.False(t, found, "download-only watch mode must ignore local-only files created after bootstrap")
@@ -560,10 +557,10 @@ func TestRunWatch_ShutdownStopsRetryAndTrialTimers(t *testing.T) {
 		TrialInterval: 5 * time.Second,
 		NextTrialAt:   eng.nowFunc().Add(5 * time.Second),
 	})
-	_, err := eng.baseline.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWorkKey("held.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), nil)
+	_, err := eng.store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("held.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), nil)
 	require.NoError(t, err)
 
-	_, err = eng.baseline.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("retry.txt", "", syncdomain.ActionDownload), func(_ int) time.Duration {
+	_, err = eng.store.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("retry.txt", "", syncdomain.ActionDownload), func(_ int) time.Duration {
 		return 5 * time.Second
 	})
 	require.NoError(t, err)
@@ -666,8 +663,8 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 		return watcher, nil
 	}
 	refreshTimerCreated := installAfterFuncCreatedSignal(eng, 15*time.Minute)
-	syncstoretest.SaveObservationCursorForTest(t, eng.baseline, t.Context(), syncfixture.EngineTestDriveID, "seed-token")
-	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(
+	syncstoretest.SaveObservationCursorForTest(t, eng.store, t.Context(), syncfixture.EngineTestDriveID, "seed-token")
+	require.NoError(t, eng.store.MarkFullRemoteRefresh(
 		t.Context(),
 		driveid.New(syncfixture.EngineTestDriveID),
 		clock.Now().Add(-syncdomain.FullRemoteRefreshInterval+15*time.Minute),
@@ -787,38 +784,6 @@ func TestRunWatch_FallbackSleepHonorsCancellation(t *testing.T) {
 // Plan invariant guard tests
 // ---------------------------------------------------------------------------
 
-// TestExecutePlan_ActionsDepsLengthMismatch verifies that executePreparedPlan
-// returns cleanly (no panic) when plan.Actions and plan.Deps have mismatched
-// lengths.
-func TestExecutePlan_ActionsDepsLengthMismatch(t *testing.T) {
-	t.Parallel()
-
-	mock := &syncfixture.EngineMockClient{}
-	eng, _ := newTestEngine(t, mock)
-
-	// Create a plan with mismatched Actions and Deps.
-	plan := &syncdomain.ActionPlan{
-		Actions: []syncdomain.Action{
-			{Type: syncdomain.ActionDownload, Path: "file.txt"},
-			{Type: syncdomain.ActionDownload, Path: "file2.txt"},
-		},
-		Deps: [][]int{{1}}, // only 1 dep entry for 2 actions
-	}
-
-	report := &Report{}
-
-	// Should return cleanly without panic.
-	require.NoError(t, newOneShotRunner(eng.Engine).executePreparedPlan(t.Context(), &runtimePlan{builtCurrentPlan: builtCurrentPlan{
-		Plan:   plan,
-		Report: report,
-	}}, nil))
-
-	// Invariant violation should surface in the report.
-	assert.Equal(t, len(plan.Actions), report.Failed)
-	require.Len(t, report.Errors, 1)
-	assert.Contains(t, report.Errors[0].Error(), "invariant violation")
-}
-
 // ---------------------------------------------------------------------------
 // Close() cleanup and idempotency
 // ---------------------------------------------------------------------------
@@ -859,12 +824,12 @@ func TestEngine_Close_CleansStaleAndIsIdempotent(t *testing.T) {
 	// only; watch observers now belong to the runtime and are cleaned up by the
 	// watch coordinator, not by Engine.Close.
 	setupWatchEngine(t, testEng)
-	testWatchRuntime(t, testEng).resources.localObs = &syncobserve.LocalObserver{}
+	testEngineFlow(t, testEng).resources.localObs = &syncobserve.LocalObserver{}
 
 	// First Close should succeed.
 	require.NoError(t, eng.Close(t.Context()))
 
-	// Second Close must not panic (idempotency). The baseline DB is already
+	// Second Close must not panic (idempotency). The synced-state DB is already
 	// closed. A second Close should still be a clean no-op.
 	assert.NotPanics(t, func() {
 		assert.NoError(t, eng.Close(t.Context()))

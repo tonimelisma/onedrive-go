@@ -362,10 +362,7 @@ func TestSyncStore_ASharedFoldersFolderIsWhereItWasLastSeen(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, seen.SharedFolders.Changed)
 
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action: syncdomain.ActionLocalMove, Success: true, OldPath: "Box", Path: "Crate",
-		DriveID: driveid.New("drive-1"), ItemID: "box", ItemType: syncdomain.ItemTypeFolder,
-	}))
+	commitFolderMoveHere(t, store, "Box", "Crate")
 	assert.Equal(t, "Crate/Docs", localPath())
 }
 

@@ -46,7 +46,7 @@ func TestEngineFlow_LogFailureSummary_AggregatesRetryWorkBelowWarn(t *testing.T)
 	flow.logFailureSummary()
 
 	output := logBuf.String()
-	assert.Contains(t, output, "level=INFO msg=\"Some files will be retried on the next sync\"")
+	assert.Contains(t, output, "level=INFO msg=\"Some files will be retried\"")
 	assert.Equal(t, 11, strings.Count(output, "level=DEBUG msg=\"sync retry work\""))
 	assert.NotContains(t, output, "level=WARN",
 		"the sync console reports each failed file; the summary must not repeat it at WARN")
@@ -93,15 +93,16 @@ func TestEngineFlow_LogFailureSummary_GroupsFailuresWithNoConditionApart(t *test
 // Validates: R-2.10.33
 //
 //stress:repeat
-func TestWatchRuntime_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T) {
+func TestLoop_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	now := eng.nowFunc()
 	rt.sched.Hold(&syncdomain.TrackedAction{
 		Action: syncdomain.Action{
 			Path: "due.txt",
+			Item: 1,
 			Type: syncdomain.ActionUpload,
 		},
 		ID: 1,
@@ -119,18 +120,19 @@ func TestWatchRuntime_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T)
 // Validates: R-2.10.33
 //
 //stress:repeat
-func TestWatchRuntime_ArmRetryTimer_FiresAfterDelay(t *testing.T) {
+func TestLoop_ArmRetryTimer_FiresAfterDelay(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	clock := syncfixture.NewManualClock(eng.nowFunc())
 	installManualClockForTestEngine(eng, clock)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	now := clock.Now()
 
 	rt.sched.Hold(&syncdomain.TrackedAction{
 		Action: syncdomain.Action{
 			Path: "later.txt",
+			Item: 1,
 			Type: syncdomain.ActionUpload,
 		},
 		ID: 1,

@@ -12,11 +12,11 @@ import (
 // one-shot and watch before they diverge into their own runtime shells. The
 // engine proves its drive identity and settles its account's sign-in
 // requirement itself; the run's flow normalizes the persisted scopes and loads
-// the baseline in between.
+// the synced state in between.
 func (e *Engine) runStartup(
 	ctx context.Context,
 	flow *engineFlow,
-) (syncdomain.BaselineView, error) {
+) (syncdomain.SyncedState, error) {
 	start := e.nowFunc()
 	hasAccountAuthRequirement, err := e.hasPersistedAccountAuthRequirement()
 	if err != nil {
@@ -47,11 +47,11 @@ func (e *Engine) runStartup(
 
 	bl, err := flow.deps.store.Load(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("sync: loading baseline after startup preparation: %w", err)
+		return nil, fmt.Errorf("sync: loading the synced state after startup preparation: %w", err)
 	}
 	e.logger.Debug("sync startup checks complete",
 		slog.String("run_id", flow.runID),
-		slog.Int("baseline_entries", bl.Len()),
+		slog.Int("synced_entries", bl.Len()),
 		slog.Duration("duration", e.since(start)),
 	)
 

@@ -14,6 +14,7 @@ func TestDelayedRetryWorkRow(
 	nextRetryAt int64,
 ) *syncdomain.RetryWorkRow {
 	return &syncdomain.RetryWorkRow{
+		Item:         ItemAt(path),
 		Path:         path,
 		OldPath:      oldPath,
 		ActionType:   actionType,

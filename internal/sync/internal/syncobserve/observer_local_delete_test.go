@@ -30,12 +30,12 @@ func TestWatch_DetectsFileDelete(t *testing.T) {
 	dir := t.TempDir()
 	syncfixture.WriteTestFile(t, dir, "doomed.txt", "goodbye")
 
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "doomed.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile,
 	})
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	batches := localBatches(obs, 10)
 	cancel, done := startLocalWatch(t, obs, dir)
 
@@ -57,12 +57,12 @@ func TestWatch_DeleteDirectoryRemovesWatch(t *testing.T) {
 	subDir := filepath.Join(dir, "subdir")
 	require.NoError(t, os.Mkdir(subDir, 0o700))
 
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "subdir", DriveID: driveid.New("d"), ItemID: "d1",
 		ItemType: syncdomain.ItemTypeFolder,
 	})
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	batches := localBatches(obs, 10)
 	cancel, done := startLocalWatch(t, obs, dir)
 	require.True(t, obs.watchedDirs.has(subDir), "the directory is watched before its delete")
@@ -84,7 +84,7 @@ func TestHandleFsEvent_DefaultSymlinkPolicyIgnoresTransientSymlinkDelete(t *test
 	syncfixture.WriteTestFile(t, syncRoot, "real.txt", "content")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      syncfixture.EmptyBaseline(),
+		Synced:        syncfixture.EmptySyncedState(),
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: false},
 	})
@@ -124,19 +124,19 @@ func TestSkipSymlinkDelete_RemainsIgnoredThroughSafetyScan(t *testing.T) {
 	linkPath := filepath.Join(syncRoot, "link.txt")
 	require.NoError(t, os.Symlink(filepath.Join(syncRoot, "real.txt"), linkPath))
 
-	baseline := syncfixture.BaselineWith(
-		&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(
+		&syncdomain.SyncedEntry{
 			Path: "real.txt", DriveID: driveid.New("d"), ItemID: "real",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "content"),
 		},
-		&syncdomain.BaselineEntry{
+		&syncdomain.SyncedEntry{
 			Path: "link.txt", DriveID: driveid.New("d"), ItemID: "link",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "content"),
 		},
 	)
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      baseline,
+		Synced:        synced,
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: false},
 	})
@@ -182,8 +182,8 @@ func TestAddWatchesRecursive_SkipsSymlinksByDefault(t *testing.T) {
 	}
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 
 	err := obs.AddWatchesRecursive(t.Context(), tracker, syncfixture.MustOpenSyncTree(t, root))
@@ -214,8 +214,8 @@ func TestAddWatchesRecursive_RespectsIncludeAndIgnoreDirs(t *testing.T) {
 	}
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{
 			IncludedDirs: []string{"Projects"},
 			IgnoredDirs:  []string{"Projects/build"},
@@ -265,7 +265,7 @@ func TestHandleDelete_UsesOriginalFsPath(t *testing.T) {
 	tests := []struct {
 		name       string
 		fsPath     string // original path from fsnotify (potentially NFD)
-		dbRelPath  string // NFC-normalized for baseline lookup
+		dbRelPath  string // NFC-normalized for synced-state lookup
 		baseType   syncdomain.ItemType
 		wantRemove bool   // expect watcher.Remove() to be called
 		wantPath   string // expected path passed to watcher.Remove()
@@ -308,14 +308,14 @@ func TestHandleDelete_UsesOriginalFsPath(t *testing.T) {
 			t.Parallel()
 
 			watcher := syncfixture.NewRecordingFsWatcher()
-			baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+			synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 				Path:     tt.dbRelPath,
 				DriveID:  driveid.New("d"),
 				ItemID:   "item1",
 				ItemType: tt.baseType,
 			})
 
-			obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+			obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 			obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
 			obs.HashRequests = make(chan HashRequest, HashRequestBufSize)
 
@@ -355,14 +355,14 @@ func TestHandleDelete_SendsTheRemovalOfThePath(t *testing.T) {
 			t.Parallel()
 
 			watcher := syncfixture.NewRecordingFsWatcher()
-			baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+			synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 				Path:     "target",
 				DriveID:  driveid.New("d"),
 				ItemID:   "item1",
 				ItemType: tt.baseType,
 			})
 
-			obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+			obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 			obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
 			obs.HashRequests = make(chan HashRequest, HashRequestBufSize)
 
@@ -388,8 +388,8 @@ func TestHandleDelete_CancelsCoalesceTimer(t *testing.T) {
 
 	watcher := syncfixture.NewRecordingFsWatcher()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
 	obs.HashRequests = make(chan HashRequest, HashRequestBufSize)
@@ -414,14 +414,14 @@ func TestHandleFsEvent_DeletePassesFsPath(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dirPath, 0o700))
 
 	watcher := syncfixture.NewRecordingFsWatcher()
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path:     "folder",
 		DriveID:  driveid.New("d"),
 		ItemID:   "f1",
 		ItemType: syncdomain.ItemTypeFolder,
 	})
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
 	obs.HashRequests = make(chan HashRequest, HashRequestBufSize)
 
@@ -449,13 +449,13 @@ func TestHandleFsEvent_SyncRootLifecycleEventDoesNotEmitContentDelete(t *testing
 
 	syncRoot := t.TempDir()
 	watcher := syncfixture.NewRecordingFsWatcher()
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path:     "child.txt",
 		DriveID:  driveid.New("d"),
 		ItemID:   "child-id",
 		ItemType: syncdomain.ItemTypeFile,
 	})
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	batches := localBatches(obs, 10)
 
 	obs.HandleFsEvent(t.Context(), fsnotify.Event{
