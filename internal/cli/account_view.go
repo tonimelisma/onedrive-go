@@ -238,11 +238,11 @@ type accountTarget struct {
 // the other one's; status would otherwise mix the two. An ID need not be in
 // the catalog: it still names what the account left on disk. action completes
 // "name the account to ..." in the refusal.
-func resolveAccountSelector(stored *config.Catalog, selector, action string) (accountTarget, error) {
+func resolveAccountSelector(stored *config.Catalog, selector, action string) (*accountTarget, error) {
 	if strings.Contains(selector, ":") {
 		cid, err := driveid.NewCanonicalID(selector)
 		if err != nil || (!cid.IsPersonal() && !cid.IsBusiness()) {
-			return accountTarget{}, fmt.Errorf(
+			return nil, fmt.Errorf(
 				"--account %q is neither an address nor an account ID, such as personal:4x4liijxfons; "+
 					"'onedrive-go drive list' shows the IDs", selector)
 		}
@@ -252,25 +252,30 @@ func resolveAccountSelector(stored *config.Catalog, selector, action string) (ac
 			label = email
 		}
 
-		return accountTarget{Label: label, Account: cid}, nil
+		return &accountTarget{Label: label, Account: cid}, nil
 	}
 
 	accounts := stored.AccountsWithEmail(selector)
 	switch len(accounts) {
 	case 0:
-		return accountTarget{Label: selector}, nil
+		return &accountTarget{Label: selector}, nil
 	case 1:
-		return accountTarget{Label: stored.AccountEmail(accounts[0]), Account: accounts[0]}, nil
+		return &accountTarget{Label: stored.AccountEmail(accounts[0]), Account: accounts[0]}, nil
 	default:
 		names := make([]string, 0, len(accounts))
 		for _, cid := range accounts {
 			names = append(names, "--account "+cid.String())
 		}
 
-		return accountTarget{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"%s is the email of more than one account; name the account to %s:\n  %s",
 			selector, action, strings.Join(names, "\n  "))
 	}
+}
+
+// target names the view's account.
+func (v *accountView) target() *accountTarget {
+	return &accountTarget{Label: cmp.Or(v.Email, v.AccountCanonicalID.String()), Account: v.AccountCanonicalID}
 }
 
 // drives is the configured drives of the named account, the ones a logout
@@ -287,29 +292,14 @@ func (t *accountTarget) drives(cfg *config.Config) []driveid.CanonicalID {
 	return owned
 }
 
-// selectedAccount reads --account through resolveAccountSelector; selected
-// is false when the flag is not given. action completes the refusal of a
-// shared email.
-func (cc *CLIContext) selectedAccount(stored *config.Catalog, action string) (target accountTarget, selected bool, err error) {
+// selectedAccount reads --account through resolveAccountSelector, nil when
+// the flag is not given. action completes the refusal of a shared email.
+func (cc *CLIContext) selectedAccount(stored *config.Catalog, action string) (*accountTarget, error) {
 	if cc.Flags.Account == "" {
-		return accountTarget{}, false, nil
+		return nil, nil //nolint:nilnil // No flag selects no account, which is no error.
 	}
 
-	target, err = resolveAccountSelector(stored, cc.Flags.Account, action)
-	if err != nil {
-		return accountTarget{}, false, err
-	}
-
-	return target, true, nil
-}
-
-// orNone is the target, or nil when nothing was selected.
-func (t *accountTarget) orNone(selected bool) *accountTarget {
-	if !selected {
-		return nil
-	}
-
-	return t
+	return resolveAccountSelector(stored, cc.Flags.Account, action)
 }
 
 // includesDrive reports whether the drive cid is one of the named account's.

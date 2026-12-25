@@ -86,12 +86,6 @@ func sleepOrDone(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// withConfigMutationLock serializes config read-modify-write entrypoints that
-// participate in this package, with the default bounded wait.
-func withConfigMutationLock(ctx context.Context, path string, createDir bool, fn func() error) error {
-	return defaultConfigLocker().withMutationLock(ctx, path, createDir, fn)
-}
-
 // withMutationLock runs fn while holding the lock on path's parent directory.
 // Existing-file operations lock the parent directory when it exists, even if
 // the file itself is currently missing. If the parent directory is missing and

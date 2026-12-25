@@ -232,13 +232,18 @@ func TestControlClient_LogsTheOwnerAndEachRequest(t *testing.T) {
 
 	probe, err := probeControlOwner(t.Context(), logger)
 	require.NoError(t, err)
-	_, err = probe.client.reload(t.Context())
-	require.Error(t, err)
-
 	assertCommandRecords(t, capture, []commandRecord{
 		{"looked for a running sync", map[string]string{
 			"state": string(controlOwnerStateWatchOwner), "mounts": "[personal:user-example-com]",
 		}},
+		{"control request done", map[string]string{"method": http.MethodGet, "path": synccontrol.PathStatus}},
+	})
+
+	capture, probe.client.logger = synctest.NewLogCapture()
+	_, err = probe.client.reload(t.Context())
+	require.Error(t, err)
+
+	assertCommandRecords(t, capture, []commandRecord{
 		{"control request done", map[string]string{
 			"method": http.MethodPost, "path": synccontrol.PathReload, "error": err.Error(),
 		}},

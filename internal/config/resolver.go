@@ -15,7 +15,7 @@ import (
 // ResolveDrive loads configuration and applies the four-layer override chain:
 // defaults -> config file -> environment variables -> CLI flags.
 func ResolveDrive(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) (*ResolvedDrive, error) {
-	resolved, err := newDriveResolver(logger).resolveDrive(env, cli)
+	resolved, err := resolveDrive(env, cli, logger)
 	return resolved, markInvalidConfig(err)
 }
 
@@ -25,30 +25,35 @@ func ResolveDrive(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) (*Res
 // is false, paused drives are excluded. Results are sorted by canonical ID
 // for deterministic ordering.
 func ResolveDrives(cfg *Config, selectors []string, includePaused bool, logger *slog.Logger) ([]*ResolvedDrive, error) {
-	resolved, err := newDriveResolver(logger).resolveDrives(cfg, selectors, includePaused)
+	resolved, err := resolveDrives(cfg, selectors, includePaused, logger)
 	return resolved, markInvalidConfig(err)
 }
 
 // ResolveConfigPath determines the config file path using the three-layer
 // priority: CLI flag > environment variable > platform default.
 func ResolveConfigPath(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) string {
-	return newDriveResolver(logger).resolveConfigPath(env, cli)
+	cfgPath := DefaultConfigPath()
+	source := "default"
+
+	if env.ConfigPath != "" {
+		cfgPath = env.ConfigPath
+		source = "env"
+	}
+
+	if cli.ConfigPath != "" {
+		cfgPath = cli.ConfigPath
+		source = "cli"
+	}
+
+	logger.Debug("config path resolved", "path", cfgPath, "source", source)
+
+	return cfgPath
 }
 
-// driveResolver keeps the override-chain logic in one place so single-selection
-// and multi-selection resolution share the same logging semantics.
-type driveResolver struct {
-	logger *slog.Logger
-}
+func resolveDrive(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) (*ResolvedDrive, error) {
+	cfgPath := ResolveConfigPath(env, cli, logger)
 
-func newDriveResolver(logger *slog.Logger) driveResolver {
-	return driveResolver{logger: logger}
-}
-
-func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*ResolvedDrive, error) {
-	cfgPath := r.resolveConfigPath(env, cli)
-
-	cfg, err := LoadOrDefault(cfgPath, r.logger)
+	cfg, err := LoadOrDefault(cfgPath, logger)
 	if err != nil {
 		return nil, fmt.Errorf("loading config: %w", err)
 	}
@@ -58,7 +63,7 @@ func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*Resolv
 		selector = cli.Drive
 	}
 
-	r.logger.Debug("drive selector resolved",
+	logger.Debug("drive selector resolved",
 		"selector", sharelink.Redact(selector),
 		"source_env", sharelink.Redact(env.Drive),
 		"source_cli", sharelink.Redact(cli.Drive),
@@ -69,12 +74,12 @@ func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*Resolv
 		return nil, fmt.Errorf("loading catalog: %w", err)
 	}
 
-	canonicalID, drive, err := MatchDrive(cfg, catalog, selector, r.logger)
+	canonicalID, drive, err := MatchDrive(cfg, catalog, selector, logger)
 	if err != nil {
 		return nil, err
 	}
 
-	resolved := buildResolvedDrive(cfg, catalog, canonicalID, &drive, r.logger)
+	resolved := buildResolvedDrive(cfg, catalog, canonicalID, &drive, logger)
 
 	if err := ValidateResolved(resolved); err != nil {
 		return nil, fmt.Errorf("config validation: %w", err)
@@ -83,7 +88,7 @@ func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*Resolv
 	return resolved, nil
 }
 
-func (r driveResolver) resolveDrives(cfg *Config, selectors []string, includePaused bool) ([]*ResolvedDrive, error) {
+func resolveDrives(cfg *Config, selectors []string, includePaused bool, logger *slog.Logger) ([]*ResolvedDrive, error) {
 	if len(cfg.Drives) == 0 {
 		return nil, nil
 	}
@@ -102,7 +107,7 @@ func (r driveResolver) resolveDrives(cfg *Config, selectors []string, includePau
 
 	if len(selectors) > 0 {
 		for _, selector := range selectors {
-			canonicalID, drive, err := MatchDrive(cfg, catalog, selector, r.logger)
+			canonicalID, drive, err := MatchDrive(cfg, catalog, selector, logger)
 			if err != nil {
 				return nil, fmt.Errorf("resolving selector %q: %w", selector, err)
 			}
@@ -124,9 +129,9 @@ func (r driveResolver) resolveDrives(cfg *Config, selectors []string, includePau
 	var resolved []*ResolvedDrive
 
 	for i := range candidates {
-		rd := buildResolvedDrive(cfg, catalog, candidates[i].cid, &candidates[i].drive, r.logger)
+		rd := buildResolvedDrive(cfg, catalog, candidates[i].cid, &candidates[i].drive, logger)
 		if !includePaused && rd.Paused {
-			r.logger.Debug("skipping paused drive", "canonical_id", candidates[i].cid.String())
+			logger.Debug("skipping paused drive", "canonical_id", candidates[i].cid.String())
 
 			continue
 		}
@@ -138,28 +143,9 @@ func (r driveResolver) resolveDrives(cfg *Config, selectors []string, includePau
 		return cmp.Compare(a.CanonicalID.String(), b.CanonicalID.String())
 	})
 
-	r.logger.Debug("resolved drives", "count", len(resolved), "total", len(cfg.Drives))
+	logger.Debug("resolved drives", "count", len(resolved), "total", len(cfg.Drives))
 
 	return resolved, nil
-}
-
-func (r driveResolver) resolveConfigPath(env EnvOverrides, cli CLIOverrides) string {
-	cfgPath := DefaultConfigPath()
-	source := "default"
-
-	if env.ConfigPath != "" {
-		cfgPath = env.ConfigPath
-		source = "env"
-	}
-
-	if cli.ConfigPath != "" {
-		cfgPath = cli.ConfigPath
-		source = "cli"
-	}
-
-	r.logger.Debug("config path resolved", "path", cfgPath, "source", source)
-
-	return cfgPath
 }
 
 // ClearExpiredPauses removes paused/paused_until keys from drives whose timed
@@ -192,7 +178,7 @@ func clearExpiredPauses(
 			slog.String("drive", cid.String()),
 		)
 
-		if err := locker.deleteDriveKeys(ctx, cfgPath, cid, pausedKey, pausedUntilKey); err != nil {
+		if err := locker.clearDrivePause(ctx, cfgPath, cid); err != nil {
 			// The in-memory pause is cleared below either way; only the file
 			// still says paused, so name the drive and the file to fix.
 			logger.Warn("could not remove an expired pause from "+cfgPath+"; the drive syncs again, "+

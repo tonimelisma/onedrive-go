@@ -247,7 +247,7 @@ func readDeclaredRequirements(repoRoot string) (requirementDeclarations, error) 
 	sort.Strings(paths)
 
 	for _, path := range paths {
-		data, readErr := os.ReadFile(path) //nolint:gosec // repo-relative verifier input
+		data, readErr := os.ReadFile(path)
 		if readErr != nil {
 			return requirementDeclarations{}, fmt.Errorf("read %s: %w", repoRelative(repoRoot, path), readErr)
 		}
@@ -340,7 +340,7 @@ func isRequirementRuleOwnFile(name string) bool {
 }
 
 func scanFileForValidatesRefs(repoRoot string, path string) ([]requirementRef, error) {
-	f, err := os.Open(path) //nolint:gosec // repo-relative verifier input
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -396,7 +396,7 @@ func collectImplementsRefs(repoRoot string) ([]requirementRef, []checkViolation,
 
 		path := filepath.Join(dir, entry.Name())
 
-		data, readErr := os.ReadFile(path) //nolint:gosec // repo-relative verifier input
+		data, readErr := os.ReadFile(path)
 		if readErr != nil {
 			return nil, nil, fmt.Errorf("read %s: %w", entry.Name(), readErr)
 		}

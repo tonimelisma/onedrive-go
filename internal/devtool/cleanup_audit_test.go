@@ -112,7 +112,6 @@ func cleanupAuditTestRepo(t *testing.T) string {
 func cleanupTestGit(t *testing.T, cwd string, args ...string) {
 	t.Helper()
 
-	//nolint:gosec // test drives git against temporary repositories with explicit args.
 	cmd := exec.CommandContext(t.Context(), "git", args...)
 	if cwd != "" {
 		cmd.Dir = cwd

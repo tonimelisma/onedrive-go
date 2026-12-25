@@ -15,53 +15,54 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
 
-// resolveLogoutAccountWithCatalog determines the account selector for logout
-// from the offline account view: --account when given, after
-// resolveAccountSelector accepts it; otherwise plain logout auto-selects only
-// when exactly one known account still has a usable saved login, and
-// purge-only cleanup may auto-select a single known account even when its
-// saved login is already gone. The selector is the account's address, or its
-// ID when a second account shares that address.
-func resolveLogoutAccountWithCatalog(
+// resolveLogoutAccount determines the account logout signs out: the one
+// --account names; otherwise the only known account with a usable saved
+// login, or for a purge the only known account even when its saved login is
+// already gone.
+func resolveLogoutAccount(
 	cfg *config.Config,
 	stored *config.Catalog,
 	accountFlag string,
 	purge bool,
 	logger *slog.Logger,
-) (string, error) {
+) (*accountTarget, error) {
 	if accountFlag != "" {
-		if _, err := resolveAccountSelector(stored, accountFlag, "log out"); err != nil {
-			return "", err
+		target, err := resolveAccountSelector(stored, accountFlag, "log out")
+		if err != nil {
+			return nil, err
+		}
+		if target.Account.IsZero() {
+			return nil, fmt.Errorf("no account %s is known here; 'onedrive-go status' lists the accounts", target.Label)
 		}
 
-		return accountFlag, nil
+		return target, nil
 	}
 
 	views, err := buildAccountViews(cfg, stored, logger)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(views) == 0 {
-		return "", errors.New("no accounts configured — nothing to log out")
+		return nil, errors.New("no accounts configured — nothing to log out")
 	}
 
 	selectable := logoutSelectableAccountViews(views)
 	if len(selectable) == 1 {
-		return accountViewSelector(views, &selectable[0]), nil
+		return selectable[0].target(), nil
 	}
 
 	if len(selectable) > 1 {
-		return "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"multiple accounts with saved logins — specify with --account:\n  %s",
 			joinAccountViewSelectors(views, selectable),
 		)
 	}
 
 	if purge && len(views) == 1 {
-		return accountViewSelector(views, &views[0]), nil
+		return views[0].target(), nil
 	}
 
-	return "", fmt.Errorf(
+	return nil, fmt.Errorf(
 		"no accounts with saved logins are available for plain logout.\n"+
 			"Retained data remains for:\n  %s\n"+
 			"Run 'onedrive-go logout --purge --account <address or account ID>' to remove retained state",
@@ -116,39 +117,32 @@ func executeLogout(
 	ctx context.Context,
 	cc *CLIContext,
 	cfg *config.Config,
-	stored *config.Catalog,
-	account string,
+	target *accountTarget,
 	purge bool,
 ) (logoutJSONOutput, error) {
 	w := cc.resultWriter()
 	logger := cc.Logger
-	target, err := resolveAccountSelector(stored, account, "log out")
-	if err != nil {
-		return logoutJSONOutput{Account: account, Purged: purge}, err
-	}
 	result := logoutJSONOutput{Account: target.Label, Purged: purge}
-	if target.Account.IsZero() {
-		return result, fmt.Errorf("no account %s is known here; 'onedrive-go status' lists the accounts", target.Label)
-	}
 	affected := target.drives(cfg)
 	for _, cid := range affected {
 		result.Drives = append(result.Drives, cid.String())
 	}
 
-	result.TokenRemoved, err = removeLogoutToken(ctx, w, &target, purge, logger)
+	var err error
+	result.TokenRemoved, err = removeLogoutToken(ctx, w, target, purge, logger)
 	if err != nil {
 		return result, err
 	}
 
+	if err := printAffectedDrives(w, cfg, affected, logger); err != nil {
+		return result, err
+	}
+
 	// Each drive's folder as its engine locked it, read before the config
-	// forgets it, for the listing below and the purge's lock.
+	// forgets it, for the purge's lock.
 	syncDirs := make(map[driveid.CanonicalID]string, len(affected))
 	for _, cid := range affected {
 		syncDirs[cid] = driveSyncDir(cfg, cid, logger)
-	}
-
-	if err := printAffectedDrives(w, affected, syncDirs); err != nil {
-		return result, err
 	}
 
 	removedDrives, configErr := removeAccountDriveConfigs(ctx, cc.CfgPath, affected, logger)
@@ -160,7 +154,7 @@ func executeLogout(
 	}
 
 	if purge {
-		return result, executePurgeLogout(ctx, w, &target, affected, removedDrives, syncDirs, configErr, logger)
+		return result, executePurgeLogout(ctx, w, target, affected, removedDrives, syncDirs, configErr, logger)
 	}
 	if configErr != nil {
 		return result, fmt.Errorf("removing drive configs: %w", configErr)
@@ -315,7 +309,7 @@ func purgeOrphanedFiles(
 // printAffectedDrives lists drives that can no longer sync after logout, each
 // with the folder it synced, also when its section left sync_dir to the
 // default.
-func printAffectedDrives(w io.Writer, affected []driveid.CanonicalID, syncDirs map[driveid.CanonicalID]string) error {
+func printAffectedDrives(w io.Writer, cfg *config.Config, affected []driveid.CanonicalID, logger *slog.Logger) error {
 	if len(affected) == 0 {
 		return nil
 	}
@@ -325,7 +319,7 @@ func printAffectedDrives(w io.Writer, affected []driveid.CanonicalID, syncDirs m
 	}
 
 	for _, id := range affected {
-		if err := writef(w, "  %s (%s)\n", id.String(), syncDirs[id]); err != nil {
+		if err := writef(w, "  %s (%s)\n", id.String(), shownSyncDir(cfg, id, logger)); err != nil {
 			return err
 		}
 	}

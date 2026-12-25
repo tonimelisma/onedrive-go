@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestIsSelfReference(t *testing.T) {
+func TestCheckSelfCopy(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -39,7 +39,7 @@ func TestIsSelfReference(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, isSelfReference(tt.sourceID, tt.dest))
+			assert.Equal(t, tt.want, checkSelfCopy(tt.sourceID, tt.dest) != nil)
 		})
 	}
 }
@@ -50,8 +50,6 @@ func TestSelfCopyReturnsEarly(t *testing.T) {
 	t.Parallel()
 
 	dest := destInfo{parentID: "p1", newName: "file.txt", existingID: "item-1"}
-	assert.True(t, isSelfReference("item-1", dest))
-
 	err := checkSelfCopy("item-1", dest)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot copy")

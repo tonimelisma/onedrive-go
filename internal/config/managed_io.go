@@ -6,7 +6,6 @@ import (
 	"os"
 
 	"github.com/tonimelisma/onedrive-go/internal/fsroot"
-	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
 // configIO is the package's file-access seam: production uses
@@ -17,9 +16,7 @@ type configIO struct {
 	readManagedFile   func(path string) ([]byte, error)
 	writeManagedFile  func(path string, data []byte) error
 	removeManagedFile func(path string) error
-	statManagedPath   func(path string) (os.FileInfo, error)
 	readManagedDir    func(path string) ([]os.DirEntry, error)
-	statLocalPath     func(path string) (os.FileInfo, error)
 }
 
 func defaultConfigIO() configIO {
@@ -27,9 +24,7 @@ func defaultConfigIO() configIO {
 		readManagedFile:   readManagedFile,
 		writeManagedFile:  atomicWriteFile,
 		removeManagedFile: removeManagedFile,
-		statManagedPath:   statManagedPath,
 		readManagedDir:    readManagedDir,
-		statLocalPath:     localpath.Stat,
 	}
 }
 

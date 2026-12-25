@@ -38,7 +38,7 @@ func TestDefaultConfig_AllFieldsPopulated(t *testing.T) {
 
 func TestDefaultConfig_PassesValidation(t *testing.T) {
 	cfg := DefaultConfig()
-	err := Validate(cfg)
+	err := validateValues(cfg)
 	assert.NoError(t, err)
 }
 

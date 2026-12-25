@@ -103,29 +103,21 @@ func runPerfCapture(cmd *cobra.Command, _ []string) error {
 
 func printPerfCaptureText(w io.Writer, response *synccontrol.PerfCaptureResponse) error {
 	result := response.Result
-	if err := writef(w, "Capture bundle: %s\n", result.OutputDir); err != nil {
-		return err
-	}
-	if err := writef(w, "Manifest: %s\n", result.ManifestPath); err != nil {
-		return err
-	}
-	if err := writef(w, "CPU profile: %s\n", result.CPUProfile); err != nil {
-		return err
-	}
-	if err := writef(w, "Heap profile: %s\n", result.HeapProfile); err != nil {
-		return err
-	}
-	if err := writef(w, "Block profile: %s\n", result.BlockProfile); err != nil {
-		return err
-	}
-	if err := writef(w, "Mutex profile: %s\n", result.MutexProfile); err != nil {
-		return err
-	}
-	if err := writef(w, "Goroutines: %s\n", result.GoroutineDump); err != nil {
-		return err
-	}
-	if result.TracePath != "" {
-		if err := writef(w, "Trace: %s\n", result.TracePath); err != nil {
+	for _, line := range []struct{ label, path string }{
+		{label: "Capture bundle", path: result.OutputDir},
+		{label: "Manifest", path: result.ManifestPath},
+		{label: "CPU profile", path: result.CPUProfile},
+		{label: "Heap profile", path: result.HeapProfile},
+		{label: "Block profile", path: result.BlockProfile},
+		{label: "Mutex profile", path: result.MutexProfile},
+		{label: "Goroutines", path: result.GoroutineDump},
+		{label: "Trace", path: result.TracePath},
+	} {
+		// Only the trace is optional.
+		if line.path == "" {
+			continue
+		}
+		if err := writef(w, "%s: %s\n", line.label, line.path); err != nil {
 			return err
 		}
 	}

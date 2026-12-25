@@ -152,7 +152,7 @@ func lintInstallDir(env []string) string {
 func pinnedLintVersion(repoRoot string) (string, error) {
 	path := filepath.Join(repoRoot, ciWorkflowPath)
 
-	data, err := os.ReadFile(path) //nolint:gosec // repo-relative verifier input
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", nil

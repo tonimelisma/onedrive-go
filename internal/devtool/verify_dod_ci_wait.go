@@ -27,6 +27,14 @@ const (
 	postMergeCILabel = "dod post-merge CI"
 )
 
+// ciWaitTarget is what a wait looks for a run of.
+type ciWaitTarget struct {
+	commit string
+	// conflicts says GitHub found the pull request in conflict with its base
+	// branch; GitHub starts no run for such a pull request.
+	conflicts bool
+}
+
 // ciWait waits for the CI run of one commit. The run succeeds exactly when
 // `CI gate`, the one required check, does, since the gate needs each of its
 // jobs, so the run's conclusion is all the wait reads.
@@ -37,8 +45,8 @@ type ciWait struct {
 	// event starts the run: another event's run of the same commit, a
 	// nightly's on main, is not the verdict.
 	event string
-	// commit is asked before every poll: a pull request's head can move.
-	commit  func(context.Context) (string, error)
+	// target is asked before every poll: a pull request's head can move.
+	target  func(context.Context) (ciWaitTarget, error)
 	timeout time.Duration
 	now     func() time.Time
 	stdout  io.Writer
@@ -48,23 +56,27 @@ type ciWait struct {
 func waitForPRCI(ctx context.Context, gh ghClient, opts *VerifyOptions, stdout io.Writer) error {
 	return (&ciWait{
 		gh: gh, repoRoot: opts.RepoRoot, label: prCILabel, event: ciEventPullRequest,
-		commit: func(ctx context.Context) (string, error) {
-			pr, err := loadPullRequest(ctx, gh, opts.RepoRoot, opts.DODPR)
-			if err != nil {
-				return "", err
-			}
-
-			return pr.Head.SHA, nil
-		},
+		target:  func(ctx context.Context) (ciWaitTarget, error) { return pullRequestCITarget(ctx, gh, opts) },
 		timeout: cmp.Or(opts.DODCITimeout, DefaultDODCITimeout), now: time.Now, stdout: stdout,
 	}).run(ctx)
+}
+
+// pullRequestCITarget reads the pull request's head and whether it conflicts
+// with its base; GitHub answers null while it has not computed that yet.
+func pullRequestCITarget(ctx context.Context, gh ghClient, opts *VerifyOptions) (ciWaitTarget, error) {
+	pr, err := loadPullRequest(ctx, gh, opts.RepoRoot, opts.DODPR)
+	if err != nil {
+		return ciWaitTarget{}, err
+	}
+
+	return ciWaitTarget{commit: pr.Head.SHA, conflicts: pr.Mergeable != nil && !*pr.Mergeable}, nil
 }
 
 // waitForPostMergeCI waits for the push run of the merge commit on main.
 func waitForPostMergeCI(ctx context.Context, gh ghClient, opts *VerifyOptions, mergeCommit string, stdout io.Writer) error {
 	return (&ciWait{
 		gh: gh, repoRoot: opts.RepoRoot, label: postMergeCILabel, event: ciEventPush,
-		commit:  func(context.Context) (string, error) { return mergeCommit, nil },
+		target:  func(context.Context) (ciWaitTarget, error) { return ciWaitTarget{commit: mergeCommit}, nil },
 		timeout: cmp.Or(opts.DODCITimeout, DefaultDODCITimeout), now: time.Now, stdout: stdout,
 	}).run(ctx)
 }
@@ -77,21 +89,14 @@ func (w *ciWait) run(ctx context.Context) error {
 	rerunOf := int64(0)
 	last := ""
 	for {
-		commit, err := w.commit(ctx)
-		if err != nil {
-			return err
-		}
-		if commit == "" {
-			return fmt.Errorf("%s: GitHub names no commit to wait for", w.label)
-		}
-		run, found, err := w.newestRun(ctx, commit)
+		run, commit, err := w.newestRun(ctx)
 		if err != nil {
 			return err
 		}
 
 		var state string
 		switch {
-		case !found:
+		case run == nil:
 			state = "no run of " + shortSHA(commit) + " yet"
 		case run.Status != checkStatusCompleted:
 			state = fmt.Sprintf("%s is %s", run.URL, run.Status)
@@ -100,7 +105,7 @@ func (w *ciWait) run(ctx context.Context) error {
 		default:
 			// The first attempt still shows until GitHub starts the rerun.
 			if run.Attempt > 1 || rerunOf != run.DatabaseID {
-				if err := w.rerunIfCanceled(ctx, &run); err != nil {
+				if err := w.rerunIfCanceled(ctx, run); err != nil {
 					return err
 				}
 				rerunOf = run.DatabaseID
@@ -123,22 +128,35 @@ func (w *ciWait) run(ctx context.Context) error {
 	}
 }
 
-// newestRun reads the newest CI run the event started for commit.
-func (w *ciWait) newestRun(ctx context.Context, commit string) (githubRun, bool, error) {
-	out, err := w.gh.output(ctx, w.repoRoot, w.label+" run list", "run", "list", "--workflow", ciWorkflowFile,
-		"--event", w.event, "--commit", commit, "--limit", "1", "--json", "attempt,conclusion,databaseId,status,url")
+// newestRun reads the newest CI run the event started for the commit waited
+// for, and names that commit. The run is nil while GitHub has started none, and
+// a pull request it will start none for, since it conflicts, is the error.
+func (w *ciWait) newestRun(ctx context.Context) (*githubRun, string, error) {
+	target, err := w.target(ctx)
 	if err != nil {
-		return githubRun{}, false, err
+		return nil, "", err
+	}
+	if target.commit == "" {
+		return nil, "", fmt.Errorf("%s: GitHub names no commit to wait for", w.label)
+	}
+	out, err := w.gh.output(ctx, w.repoRoot, w.label+" run list", "run", "list", "--workflow", ciWorkflowFile,
+		"--event", w.event, "--commit", target.commit, "--limit", "1", "--json", "attempt,conclusion,databaseId,status,url")
+	if err != nil {
+		return nil, "", err
 	}
 	var runs []githubRun
 	if err := json.Unmarshal(out, &runs); err != nil {
-		return githubRun{}, false, fmt.Errorf("decode %s run list: %w", w.label, err)
+		return nil, "", fmt.Errorf("decode %s run list: %w", w.label, err)
 	}
-	if len(runs) == 0 {
-		return githubRun{}, false, nil
+	switch {
+	case len(runs) > 0:
+		return &runs[0], target.commit, nil
+	case target.conflicts:
+		return nil, "", fmt.Errorf("%s: no run of %s: the pull request conflicts with its base branch, "+
+			"and GitHub starts none until that is resolved", w.label, shortSHA(target.commit))
+	default:
+		return nil, target.commit, nil
 	}
-
-	return runs[0], true, nil
 }
 
 // rerunIfCanceled asks GitHub to rerun the canceled jobs of a finished run
@@ -162,8 +180,8 @@ func (w *ciWait) rerunIfCanceled(ctx context.Context, run *githubRun) error {
 		case checkConclusionCancelled:
 			canceled = append(canceled, job.Name)
 		default:
-			// The two aggregates fail with any job they need.
-			if job.Name != nightlyAggregateJob && job.Name != ciGateJob {
+			// The gate fails with any job it needs.
+			if job.Name != ciGateJob {
 				failed = append(failed, job.Name)
 			}
 		}

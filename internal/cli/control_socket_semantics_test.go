@@ -219,7 +219,7 @@ func TestProbeControlOwner_ClassifiesOutcomes(t *testing.T) {
 		probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
 		require.Error(t, err)
 		assert.Equal(t, controlOwnerStateProbeFailed, probe.state)
-		assert.Contains(t, err.Error(), "unexpected control status response")
+		assert.Contains(t, err.Error(), "ask the running sync what it is")
 	})
 
 	// An owner that holds the socket but does not answer is a running sync,

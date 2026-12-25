@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -120,18 +121,25 @@ func TestResolveDest_NotFound(t *testing.T) {
 	assert.False(t, dest.destIsDir)
 }
 
-func TestResolveDest_SelfReferenceDetected(t *testing.T) {
-	// When --force resolves to the same file, isSelfReference should detect it.
+// With --force a destination that resolves to the source itself is a rename in
+// place, so the move sets nothing aside, by either way of naming it.
+func TestResolveDest_TheSourceIsNeverReplaced(t *testing.T) {
 	t.Parallel()
 
-	session := makeTestSession(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeTestResponsef(t, w, `{"id":"item-1","name":"file.txt","parentReference":{"id":"parent-1","path":"/drive/root:"}}`)
+	session := makeTestSession(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "file.txt:") || strings.HasSuffix(r.URL.Path, "file.txt") {
+			writeTestResponsef(t, w, `{"id":"item-1","name":"file.txt","parentReference":{"id":"parent-1","path":"/drive/root:"}}`)
+			return
+		}
+		writeTestResponsef(t, w, `{"id":"parent-1","name":"folder","folder":{},"parentReference":{"id":"root-id","path":"/drive/root:"}}`)
 	}))
 
-	dest, err := resolveDest(t.Context(), session, "file.txt", "source-id", "file.txt", true)
-	require.NoError(t, err)
-	assert.True(t, isSelfReference("item-1", dest), "should detect self-reference")
-	assert.Equal(t, "item-1", dest.existingID)
+	for _, destPath := range []string{"folder/file.txt", "folder"} {
+		dest, err := resolveDest(t.Context(), session, destPath, "item-1", "file.txt", true)
+		require.NoError(t, err)
+		assert.Equal(t, "parent-1", dest.parentID)
+		assert.Empty(t, dest.existingID, destPath)
+	}
 }
 
 func TestIsNoOpMove(t *testing.T) {

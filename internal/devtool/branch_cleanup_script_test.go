@@ -25,8 +25,8 @@ case "$*" in
 *) echo main ;;
 esac
 `
-		require.NoError(t, os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700))                              //nolint:gosec // an executable stand-in the test runs
-		cmd := exec.CommandContext(t.Context(), "sh", filepath.Join(repoRootForTest(t), "script", "branch-cleanup")) //nolint:gosec // the repository's own script under a fixed interpreter
+		require.NoError(t, os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700)) //nolint:gosec // an executable stand-in the test runs
+		cmd := exec.CommandContext(t.Context(), "sh", filepath.Join(repoRootForTest(t), "script", "branch-cleanup"))
 		cmd.Env = []string{
 			"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 			"GITHUB_REPOSITORY=owner/repo", "DRY_RUN=1",

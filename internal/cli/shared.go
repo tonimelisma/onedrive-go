@@ -67,17 +67,17 @@ func sharedListItemsFromTargets(targets []sharedDiscoveryTarget) []sharedListIte
 
 	for i := range targets {
 		items = append(items, sharedListItem{
-			Selector:            targets[i].Selector,
+			Selector:            targets[i].ID.String(),
 			Type:                folderOrFile(targets[i].IsFolder),
 			Name:                targets[i].Name,
 			AccountEmail:        targets[i].AccountEmail,
 			SharedByName:        targets[i].SharedByName,
 			SharedByEmail:       targets[i].SharedByEmail,
-			OwnerIdentityStatus: targets[i].OwnerIdentityStatus,
+			OwnerIdentityStatus: targets[i].ownerIdentityStatus(),
 			ModifiedAt:          targets[i].ModifiedAt,
 			Size:                targets[i].Size,
-			RemoteDriveID:       targets[i].RemoteDriveID,
-			RemoteItemID:        targets[i].RemoteItemID,
+			RemoteDriveID:       targets[i].ID.SourceDriveID(),
+			RemoteItemID:        targets[i].ID.SourceItemID(),
 		})
 	}
 

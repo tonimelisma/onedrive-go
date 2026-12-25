@@ -206,11 +206,10 @@ func runStatusCommand(ctx context.Context, cc *CLIContext, showPerf bool) error 
 		return writeStatusEmpty(cc, "No accounts configured. Run 'onedrive-go login' to get started.")
 	}
 
-	target, selected, err := cc.selectedAccount(snapshot.Stored, "show")
+	account, err := cc.selectedAccount(snapshot.Stored, "show")
 	if err != nil {
 		return err
 	}
-	account := target.orNone(selected)
 	filteredSnapshot, err := filterStatusSnapshot(snapshot, account, cc.Flags.Drive, logger)
 	if err != nil {
 		return err
@@ -481,6 +480,8 @@ func statusDriveKind(cid driveid.CanonicalID) string {
 
 func statusConfiguredDriveName(cid driveid.CanonicalID, drive *config.Drive, acct *statusAccount) string {
 	switch {
+	case drive.DisplayName != "":
+		return drive.DisplayName
 	case cid.IsPersonal():
 		return possessive(accountDisplayName(acct)) + " personal OneDrive"
 	case cid.IsBusiness():
@@ -488,20 +489,9 @@ func statusConfiguredDriveName(cid driveid.CanonicalID, drive *config.Drive, acc
 			return "OneDrive - " + acct.OrgName
 		}
 		return possessive(accountDisplayName(acct)) + " work OneDrive"
-	case cid.IsSharePoint():
-		if drive.DisplayName != "" {
-			return drive.DisplayName
-		}
-		return config.DefaultDisplayName(cid, acct.Email)
 	case cid.IsShared():
-		if drive.DisplayName != "" {
-			return drive.DisplayName
-		}
 		return statusDriveNameSharedFolder
 	default:
-		if drive.DisplayName != "" {
-			return drive.DisplayName
-		}
 		return config.DefaultDisplayName(cid, acct.Email)
 	}
 }
@@ -648,7 +638,7 @@ func buildConfiguredStatusDrive(
 		InternalID: cid.String(),
 		Kind:       statusDriveKind(cid),
 		Name:       statusConfiguredDriveName(cid, drive, acct),
-		Folder:     config.EffectiveSyncDir(cfg, cid, drive.SyncDir, slog.New(slog.DiscardHandler)),
+		Folder:     shownSyncDir(cfg, cid, slog.New(slog.DiscardHandler)),
 		State:      state,
 		SyncState:  syncState,
 		MountRef:   config.MountRef(cid.String()),

@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 )
 
@@ -25,29 +24,28 @@ func (m *failingCancelUploader) CancelUploadSession(_ context.Context, session *
 	return errors.New("cancel the upload session: connection refused")
 }
 
-// seedDropSessionRecords saves the records an upload of givenUp holds under
-// both of its keys (the create key and the overwrite key of item-1), and one
-// of another upload, and returns the session URLs of the given-up upload.
+// seedDropSessionRecords saves the records of a create and an overwrite of
+// givenUp and one of another upload, and returns the session URLs of the
+// given-up uploads.
 func seedDropSessionRecords(t *testing.T, store *SessionStore, givenUp, other string) []graph.UploadURL {
 	t.Helper()
 
-	driveStr := driveid.New("d1").String()
 	createURL := graph.UploadURL("https://upload.example.com/create")
 	overwriteURL := graph.UploadURL("https://upload.example.com/overwrite")
-	require.NoError(t, store.Save(driveStr, givenUp, &SessionRecord{SessionURL: string(createURL)}))
-	require.NoError(t, store.Save(driveStr, existingItemSessionKey(givenUp, "item-1"),
-		&SessionRecord{SessionURL: string(overwriteURL)}))
-	require.NoError(t, store.Save(driveStr, other, &SessionRecord{SessionURL: "https://upload.example.com/other"}))
+	saveUploadRecord(t, store, givenUp, &SessionRecord{
+		SessionURL: string(createURL), ParentID: "parent", Name: "big.bin", ItemID: "item-1",
+	})
+	saveUploadRecord(t, store, givenUp, &SessionRecord{SessionURL: string(overwriteURL), ItemID: "item-2"})
+	saveUploadRecord(t, store, other, &SessionRecord{SessionURL: "https://upload.example.com/other"})
 
 	return []graph.UploadURL{createURL, overwriteURL}
 }
 
-// An upload sync gave up loses the record under either key it could hold, and
-// each record's server session is canceled once; another upload's record
-// stays, so its retry still resumes.
+// A file sync gave up loses the record of every upload of it, and each
+// server session is canceled once; another file's record stays, so its retry still resumes.
 //
 // Validates: R-5.6.13
-func TestTransferManager_DropUploadSessions_DropsBothKeysAndCancelsEachOnce(t *testing.T) {
+func TestTransferManager_DropUploadSessions_DropsEveryRecordOfTheFileAndCancelsEachOnce(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -63,16 +61,8 @@ func TestTransferManager_DropUploadSessions_DropsBothKeysAndCancelsEachOnce(t *t
 
 	assert.Equal(t, 2, dropped)
 	assert.ElementsMatch(t, urls, ul.canceledSessions, "each session is canceled once")
-	driveStr := driveid.New("d1").String()
-	_, found, err := store.Load(driveStr, givenUp)
-	require.NoError(t, err)
-	assert.False(t, found, "the create key's record is gone")
-	_, found, err = store.Load(driveStr, existingItemSessionKey(givenUp, "item-1"))
-	require.NoError(t, err)
-	assert.False(t, found, "the overwrite key's record is gone")
-	_, found, err = store.Load(driveStr, other)
-	require.NoError(t, err)
-	assert.True(t, found, "an upload still wanted keeps its record")
+	assert.False(t, hasUploadRecord(t, store, givenUp), "the records are gone")
+	assert.True(t, hasUploadRecord(t, store, other), "an upload still wanted keeps its record")
 }
 
 // A cancel that fails still drops the record: the session expires on its own,

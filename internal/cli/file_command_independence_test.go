@@ -37,7 +37,7 @@ func newFileCommandTestContext(
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
-	logger := buildLoggerWithStatusWriter(nil, CLIFlags{}, stderr)
+	logger := buildLoggerWithStatusWriter(config.LoggingConfig{}, CLIFlags{}, stderr)
 	provider := driveops.NewSessionRuntime("test-agent", logger)
 	provider.GraphBaseURL = srv.URL
 	provider.TokenSourceFn = func(string, *slog.Logger) (graph.TokenSource, error) {

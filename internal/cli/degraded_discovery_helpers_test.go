@@ -15,14 +15,6 @@ import (
 func TestDegradedDiscoveryHelpers(t *testing.T) {
 	t.Parallel()
 
-	assert.Empty(t, degradedReasonText("unknown"))
-	assert.Empty(t, degradedAction("unknown"))
-	assert.NotContains(t, degradedReasonText(driveCatalogUnavailableReason), "temporarily unavailable")
-	assert.NotContains(t, degradedAction(driveCatalogUnavailableReason), "few seconds")
-	assert.Contains(t, degradedAction(driveCatalogUnavailableReason), "No action is needed")
-	assert.Contains(t, degradedAction(driveCatalogUnavailableReason), "again later")
-	assert.Contains(t, degradedAction(sharedDiscoveryUnavailableReason), "known")
-
 	alice := *testAccountView("personal:a-example-com")
 	alice.DisplayName = "Alice"
 	alice.add(accountFinding{Degraded: driveCatalogUnavailableReason})
@@ -36,8 +28,8 @@ func TestDegradedDiscoveryHelpers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out.String(), "Degraded accounts:")
 	assert.Contains(t, out.String(), "Alice (a@example.com)")
-	assert.Contains(t, out.String(), degradedReasonText(sharedDiscoveryUnavailableReason))
-	assert.Contains(t, out.String(), degradedAction(driveCatalogUnavailableReason))
+	assert.Contains(t, out.String(), "live drive information for this account.\n    No action is needed. Try 'onedrive-go status'")
+	assert.Contains(t, out.String(), "live shared items for this account.\n    No action is needed. Try 'onedrive-go shared'")
 
 	out.Reset()
 	require.NoError(t, printAccountDegradedText(&out, "Ignored", nil))

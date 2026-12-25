@@ -139,11 +139,9 @@ func TestCIWorkflowJobNeedsReadsEveryForm(t *testing.T) {
 
 // Validates: R-6.10.22
 //
-// The race job runs on every push to main and on nothing else, and the
-// aggregate verify job, the required check, waits for it and fails on any
-// result of it but success or skipped, as it does for every job it needs: a
-// need whose result the check does not read would let a red job pass.
-func TestCIRaceJobRunsOnEveryPushInsideTheAggregate(t *testing.T) {
+// The race job runs on every push to main and on nothing else, and it
+// runs the race profile.
+func TestCIRaceJobRunsOnEveryPush(t *testing.T) {
 	t.Parallel()
 
 	jobs, err := readCIWorkflowJobs(repoRootForTest(t))
@@ -164,37 +162,39 @@ func TestCIRaceJobRunsOnEveryPushInsideTheAggregate(t *testing.T) {
 	assert.True(t, slices.ContainsFunc(race.lines, func(line string) bool {
 		return strings.HasSuffix(strings.TrimSpace(line), "go run ./cmd/devtool verify "+string(VerifyRace))
 	}), "the job runs the race profile")
+}
 
-	aggregate := byName[nightlyAggregateJob]
-	needs, err := aggregate.needs()
+// Validates: R-6.10.22
+//
+// `CI gate`, the one required check, needs every other job a pull request or
+// a push runs, the race job among them, and passes only when none of them
+// failed: a job it does not wait for could be red on a merged change.
+func TestCIGateNeedsEveryJobAChangeRuns(t *testing.T) {
+	t.Parallel()
+
+	jobs, err := readCIWorkflowJobs(repoRootForTest(t))
 	require.NoError(t, err)
-	require.Contains(t, needs, ciRaceJob)
-	loop := ""
-	for _, line := range aggregate.lines {
-		if strings.Contains(line, "for result in") {
-			loop = line
-		}
-	}
-	for _, need := range needs {
-		if need == ciTestedJob {
-			// The tree check is no verify job: the aggregate reads its verdict,
-			// which excuses a run in which no verify job ran, and the gate its
-			// result.
-			assert.True(t, slices.ContainsFunc(aggregate.lines, func(line string) bool {
-				return strings.HasSuffix(strings.TrimSpace(line), ": ${{ needs."+ciTestedJob+".outputs.tested }}")
-			}), "the aggregate reads the tree check's verdict")
+	want := []string{}
+	var needs []string
+	gateText := ""
+	for _, job := range jobs {
+		if job.name == "gate" {
+			needs, err = job.needs()
+			require.NoError(t, err)
+			gateText = strings.Join(job.lines, "\n")
 			continue
 		}
-		variable := ""
-		for _, line := range aggregate.lines {
-			name, value, found := strings.Cut(strings.TrimSpace(line), ": ")
-			if found && value == "${{ needs."+need+".result }}" {
-				variable = name
-			}
+		onPullRequest, runsErr := job.runsOn(ciEventPullRequest)
+		require.NoError(t, runsErr)
+		onPush, runsErr := job.runsOn(ciEventPush)
+		require.NoError(t, runsErr)
+		if onPullRequest || onPush {
+			want = append(want, job.name)
 		}
-		require.NotEmpty(t, variable, "the aggregate reads no result of %s", need)
-		assert.Contains(t, loop, `"${`+variable+`}"`, "the aggregate's check ignores %s", need)
 	}
+	assert.Contains(t, want, ciRaceJob)
+	assert.ElementsMatch(t, want, needs)
+	assert.Contains(t, gateText, `jq -e 'all(.[]; .result == "success" or .result == "skipped")'`)
 }
 
 // Validates: R-6.10.25
@@ -657,7 +657,6 @@ func TestCILiveShell_PrintsThroughTheFilterAndKeepsTheStepsEnd(t *testing.T) {
 			step := filepath.Join(dir, "step.sh")
 			require.NoError(t, os.WriteFile(step, []byte(tc.step+"\n"), 0o600))
 
-			//nolint:gosec // the repository's own script under a fixed interpreter
 			cmd := exec.CommandContext(t.Context(), "bash", filepath.Join(repoRootForTest(t), ciLiveShellScript), step)
 			cmd.Dir = dir
 			cmd.Env = []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"), "RUNNER_TEMP=" + t.TempDir()}
@@ -866,7 +865,7 @@ func ciMaskScriptCommand(t *testing.T, runnerTemp, githubEnv string, vault, vars
 	for name, value := range vars {
 		env = append(env, name+"="+value)
 	}
-	cmd := exec.CommandContext(t.Context(), "bash", script) //nolint:gosec // the repository's own script under a fixed interpreter
+	cmd := exec.CommandContext(t.Context(), "bash", script)
 	cmd.Env = env
 
 	return cmd
@@ -1003,7 +1002,7 @@ func TestCIKeyVaultScript_DownloadsAndUploadsSecrets(t *testing.T) {
 
 	script := filepath.Join(repoRootForTest(t), "scripts", "ci-keyvault.sh")
 	run := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(t.Context(), "bash", append([]string{script}, args...)...) //nolint:gosec // the repository's own script under a fixed interpreter
+		cmd := exec.CommandContext(t.Context(), "bash", append([]string{script}, args...)...)
 		cmd.Env = []string{
 			"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 			"AZURE_KEY_VAULT=" + ciFakeVaultName, "FAKE_VAULT_DIR=" + vault,

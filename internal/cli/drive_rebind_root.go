@@ -71,7 +71,7 @@ func runDriveRebindRootWithInput(ctx context.Context, cc *CLIContext, stdin io.R
 	if countErr != nil {
 		return fmt.Errorf("look at %s: %w", syncDir, countErr)
 	}
-	if err := confirmRebindRootIntent(stdin, cc.Status(), cid.String(), syncDir, synced, present, yes); err != nil {
+	if err := confirmRebindRootIntent(stdin, cc.Status(), cid.String(), shownSyncDir(cfg, cid, cc.Logger), synced, present, yes); err != nil {
 		return err
 	}
 

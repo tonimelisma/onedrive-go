@@ -1,27 +1,33 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
 )
 
-// encodeControlRequest encodes request as the JSON body a control-socket
-// request sends to the running sync. It is the package's one encode that is
-// not command output, so the forbidigo rule in .golangci.yml exempts this file
-// by name. It takes only the request bodies the CLI sends (a perf capture
-// and a confirmation of held deletes), so no other value can pass through
-// it. What the rule enforces is that a direct call of json.NewEncoder,
-// json.Marshal or json.MarshalIndent in any other non-test file of
-// internal/cli fails lint.
-func encodeControlRequest[Request synccontrol.PerfCaptureRequest | synccontrol.ConfirmDeletesRequest](
-	request Request,
-) ([]byte, error) {
-	encoded, err := json.Marshal(request)
-	if err != nil {
-		return nil, fmt.Errorf("encode control request: %w", err)
+// newControlRequest is one request to the running sync, body as its JSON
+// body, nil for none. It holds the package's one encode that is not command
+// output, so the forbidigo rule in .golangci.yml exempts this file by name.
+func newControlRequest(ctx context.Context, method, path string, body any) (*http.Request, error) {
+	var payload []byte
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("encode control request: %w", err)
+		}
+		payload = encoded
 	}
 
-	return encoded, nil
+	req, err := http.NewRequestWithContext(ctx, method, synccontrol.HTTPBaseURL+path, bytes.NewReader(payload))
+	if err != nil {
+		return nil, fmt.Errorf("build control request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	return req, nil
 }

@@ -16,13 +16,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/fsroot"
 )
 
-// ErrInvalidSessionRecord is returned when a session file holds anything but
-// a record in the one format Save writes: not JSON, a field the record does
-// not have, data after it, or another version. Load has already tried to
-// remove the file and warned once, with the removal's failure if it failed;
-// either way the upload starts over from a fresh session.
-var ErrInvalidSessionRecord = errors.New("invalid upload session record")
-
 // sessionSubdir is the subdirectory within the data dir for upload session files.
 const sessionSubdir = "upload-sessions"
 
@@ -48,15 +41,15 @@ const StaleSessionAge = 7 * 24 * time.Hour
 
 // currentSessionVersion is the record version Save writes and the only one
 // Load reads.
-const currentSessionVersion = 3
+const currentSessionVersion = 4
 
 // SessionRecord is the on-disk JSON format for a persisted upload session.
 type SessionRecord struct {
-	Version    int       `json:"version"`
-	DriveID    string    `json:"drive_id"`
+	Version int    `json:"version"`
+	DriveID string `json:"drive_id"`
+	// LocalPath is the absolute path of the uploaded file.
 	LocalPath  string    `json:"local_path"`
 	MountID    string    `json:"mount_id,omitempty"`
-	LocalRoot  string    `json:"local_root,omitempty"`
 	SessionURL string    `json:"session_url"`
 	FileHash   string    `json:"file_hash"`
 	CreatedAt  time.Time `json:"created_at"`
@@ -64,9 +57,11 @@ type SessionRecord struct {
 	// before it expired was invalidated, not expired (L-02). Zero when
 	// Graph's answer carried no expiration.
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
-	// ItemID and CreatedETag name the item a create's session writes: the
-	// empty item the create made, and its eTag then. A resume, an adoption
-	// lookup and a later overwrite by ID use them instead of a name lookup.
+	// ItemID is the item the session writes: an overwrite's, or the empty item
+	// a create made. ParentID, Name and CreatedETag are a create's alone: the
+	// name it took in its parent, and the item's eTag then.
+	ParentID    string `json:"parent_id,omitempty"`
+	Name        string `json:"name,omitempty"`
 	ItemID      string `json:"item_id,omitempty"`
 	CreatedETag string `json:"created_etag,omitempty"`
 }
@@ -93,8 +88,9 @@ func decodeSessionRecord(data []byte) (*SessionRecord, error) {
 }
 
 // SessionStore manages file-based upload session persistence. Session files
-// are JSON files keyed by sha256(len(driveID):driveID:localPath), stored in a
-// dedicated directory. Thread-safe for concurrent Save/Load/Delete.
+// are JSON files named by sha256(len(driveID):driveID:key), stored in a
+// dedicated directory: one record for each local file and the item it is
+// uploaded to (recordKey). Thread-safe for concurrent Save/Load/Delete.
 type SessionStore struct {
 	dir    string
 	logger *slog.Logger
@@ -108,105 +104,20 @@ func NewSessionStore(dataDir string, logger *slog.Logger) *SessionStore {
 	}
 }
 
-// Load reads a session record for the given drive and local path. The returned
-// found flag is false when no session file exists or when the session file is
-// older than StaleSessionAge (Graph API upload sessions expire in ~48h). A file
-// that holds anything but a record in the format Save writes is removed, with
-// one warning, and reported as ErrInvalidSessionRecord.
-func (s *SessionStore) Load(driveID, localPath string) (*SessionRecord, bool, error) {
-	path := s.filePath(driveID, localPath)
+// Load reads the session record saved for the drive under key, by readRecord's
+// rules.
+func (s *SessionStore) Load(driveID, key string) (*SessionRecord, bool, error) {
 	root, err := fsroot.Open(s.dir)
 	if err != nil {
 		return nil, false, fmt.Errorf("opening session root: %w", err)
 	}
-	name := filepath.Base(path)
 
-	info, err := root.Stat(name)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, nil
-		}
-
-		return nil, false, fmt.Errorf("stat session file: %w", err)
-	}
-
-	// Delete expired sessions eagerly so callers don't attempt a doomed resume.
-	if time.Since(info.ModTime()) > StaleSessionAge {
-		// Debug only: expected housekeeping with nothing for the user to do.
-		s.logger.Debug("session file expired, deleting",
-			slog.String("path", path),
-			slog.Duration("age", time.Since(info.ModTime()).Truncate(time.Hour)),
-		)
-
-		if rmErr := root.Remove(name); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-			s.logger.Warn("failed to remove expired session file",
-				slog.String("path", path),
-				slog.Any("error", rmErr),
-			)
-		}
-
-		return nil, false, nil
-	}
-
-	data, err := root.ReadFile(name)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, nil
-		}
-
-		return nil, false, fmt.Errorf("reading session file: %w", err)
-	}
-
-	rec, err := decodeSessionRecord(data)
-	if err != nil {
-		// The caller logs ErrInvalidSessionRecord at Debug only: this warning
-		// is the one report of it.
-		s.warnInvalidRecordOfUpload(path, localPath, err, removeInvalidRecord(root, name))
-
-		return nil, false, fmt.Errorf("%w: %w", ErrInvalidSessionRecord, err)
-	}
-
-	return rec, true, nil
+	return s.readRecord(root, sessionKey(driveID, key))
 }
 
-// warnInvalidRecordOfUpload reports, once, that the session file at path held
-// no record Load can read (reason says why), so the upload of localPath (the
-// key Load was given: the local path, with the item in front for an
-// overwrite) starts over from a fresh session. rmErr is the failure to remove
-// the file, if any. The warning carries the decode error and never the
-// file's content, which may hold a pre-authenticated upload URL.
-func (s *SessionStore) warnInvalidRecordOfUpload(path, localPath string, reason, rmErr error) {
-	if rmErr != nil {
-		s.logger.Warn("Upload session file is not a valid record and could not be removed; the upload starts over",
-			slog.String("path", path),
-			slog.String("local_path", localPath),
-			slog.Any("reason", reason),
-			slog.Any("error", rmErr),
-		)
-
-		return
-	}
-
-	s.logger.Warn("Removed an upload session file that is not a valid record; the upload starts over",
-		slog.String("path", path),
-		slog.String("local_path", localPath),
-		slog.Any("reason", reason),
-	)
-}
-
-// removeInvalidRecord deletes the session file name, which holds no record
-// the store can read. Only Save writes these files, so such a file never names
-// a session this binary can resume. A file already gone is not a failure.
-func removeInvalidRecord(root *fsroot.Root, name string) error {
-	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("removing invalid session file %s: %w", name, err)
-	}
-
-	return nil
-}
-
-// Save persists a session record. Creates the session directory if needed.
-func (s *SessionStore) Save(driveID, localPath string, rec *SessionRecord) error {
+// Save persists a session record under key. Creates the session directory if
+// needed.
+func (s *SessionStore) Save(driveID, key string, rec *SessionRecord) error {
 	root, err := fsroot.Open(s.dir)
 	if err != nil {
 		return fmt.Errorf("opening session root: %w", err)
@@ -214,7 +125,6 @@ func (s *SessionStore) Save(driveID, localPath string, rec *SessionRecord) error
 
 	rec.Version = currentSessionVersion
 	rec.DriveID = driveID
-	rec.LocalPath = localPath
 
 	if rec.CreatedAt.IsZero() {
 		rec.CreatedAt = time.Now().UTC()
@@ -225,7 +135,7 @@ func (s *SessionStore) Save(driveID, localPath string, rec *SessionRecord) error
 		return fmt.Errorf("marshaling session record: %w", err)
 	}
 
-	name := filepath.Base(s.filePath(driveID, localPath))
+	name := filepath.Base(s.filePath(driveID, key))
 	if err := root.AtomicWrite(name, data, sessionFilePerms, sessionDirPerms, sessionTempPattern); err != nil {
 		return fmt.Errorf("writing session file: %w", err)
 	}
@@ -233,15 +143,15 @@ func (s *SessionStore) Save(driveID, localPath string, rec *SessionRecord) error
 	return nil
 }
 
-// Delete removes the session file for the given drive and local path.
+// Delete removes the session file of the drive saved under key.
 // No error if the file doesn't exist.
-func (s *SessionStore) Delete(driveID, localPath string) error {
+func (s *SessionStore) Delete(driveID, key string) error {
 	root, err := fsroot.Open(s.dir)
 	if err != nil {
 		return fmt.Errorf("opening session root: %w", err)
 	}
 
-	if err := root.Remove(filepath.Base(s.filePath(driveID, localPath))); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := root.Remove(filepath.Base(s.filePath(driveID, key))); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("deleting session file: %w", err)
 	}
 
@@ -251,8 +161,9 @@ func (s *SessionStore) Delete(driveID, localPath string) error {
 // DeleteForMount removes a mount's upload sessions and returns how many it
 // removed, with every file it could not read or remove, joined, for its caller
 // to report once. A mount is known by its ID, never by its folder: another may
-// have that folder's place by now. A file that holds no readable record is
-// removed too, whatever mount it was written for, and is not counted.
+// have that folder's place by now. A file no upload can resume from
+// (readRecord) is removed too, whatever mount it was written for, and is not
+// counted.
 func (s *SessionStore) DeleteForMount(mountID string) (int, error) {
 	mountID = strings.TrimSpace(mountID)
 	if mountID == "" {
@@ -293,42 +204,64 @@ func (s *SessionStore) DeleteForMount(mountID string) (int, error) {
 	return deleted, errors.Join(errs...)
 }
 
-// logSkippedRecord records that a pass over the store left the session file
-// name alone because it holds no readable record. The decode error never
-// carries the file's content, which may hold a pre-authenticated upload URL.
-func (s *SessionStore) logSkippedRecord(name string, reason error) {
-	s.logger.Debug("skipped an unreadable upload session file",
-		slog.String("file", name),
-		slog.Any("reason", reason),
-	)
-}
-
-// deleteRecordForScope removes the record file name when it belongs to the
-// scope, and reports whether it removed a record of the scope. A file that
-// holds no readable record can never be resumed, whatever scope it was
-// written for, so it is removed with one warning naming the file and the
-// reason, and is not counted; a file it cannot read or remove is the error.
-// A file gone since the listing is neither.
-func (s *SessionStore) deleteRecordForMount(root *fsroot.Root, name, mountID string) (bool, error) {
-	data, err := root.ReadFile(name)
+// readRecord reads the record file name. A file no upload can resume from is
+// removed and not found: one older than StaleSessionAge, whose session expired
+// long ago, and, with one warning naming the file and the reason, one that
+// holds anything but a record in the format Save writes. The warning never
+// carries the file's content, which may hold a pre-authenticated upload URL. A
+// file that is not there is not found; one it cannot read or remove is the
+// error.
+func (s *SessionStore) readRecord(root *fsroot.Root, name string) (*SessionRecord, bool, error) {
+	info, err := root.Stat(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("reading session file %s: %w", name, err)
+		return nil, false, fmt.Errorf("stat session file %s: %w", name, err)
+	}
+	if age := time.Since(info.ModTime()); age > StaleSessionAge {
+		if rmErr := root.Remove(name); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			return nil, false, fmt.Errorf("removing expired session file %s: %w", name, rmErr)
+		}
+		// Debug only: expected housekeeping with nothing for the user to do.
+		s.logger.Debug("removed an expired upload session file",
+			slog.String("path", filepath.Join(s.dir, name)),
+			slog.Duration("age", age.Truncate(time.Hour)),
+		)
+
+		return nil, false, nil
+	}
+
+	data, err := root.ReadFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("reading session file %s: %w", name, err)
 	}
 
 	rec, err := decodeSessionRecord(data)
 	if err != nil {
-		if rmErr := removeInvalidRecord(root, name); rmErr != nil {
-			return false, rmErr
+		if rmErr := root.Remove(name); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			return nil, false, fmt.Errorf("removing invalid session file %s (%w): %w", name, err, rmErr)
 		}
 		s.logger.Warn("Removed an upload session file that is not a valid record",
 			slog.String("path", filepath.Join(s.dir, name)),
 			slog.Any("reason", err),
 		)
 
-		return false, nil
+		return nil, false, nil
+	}
+
+	return rec, true, nil
+}
+
+// deleteRecordForMount removes the record file name when it is one of the
+// mount's, and reports whether it did.
+func (s *SessionStore) deleteRecordForMount(root *fsroot.Root, name, mountID string) (bool, error) {
+	rec, found, err := s.readRecord(root, name)
+	if err != nil || !found {
+		return false, err
 	}
 	if rec.MountID != mountID {
 		return false, nil
@@ -337,20 +270,16 @@ func (s *SessionStore) deleteRecordForMount(root *fsroot.Root, name, mountID str
 		return false, fmt.Errorf("deleting session file %s: %w", name, err)
 	}
 	s.logger.Debug("deleted an upload session record of a removed mount",
-		slog.String("key", rec.LocalPath),
+		slog.String("local_path", rec.LocalPath),
 		slog.String("mount_id", rec.MountID),
-		slog.String("local_root", rec.LocalRoot),
 	)
 
 	return true, nil
 }
 
-// RecordsForLocalPaths returns every readable record of an upload of one of
-// localPaths, under either key an upload can hold: the create key (the
-// absolute local path) and the overwrite key (existingItemSessionKey). The
-// records carry the drive and key they were saved under, so the caller can
-// drop each. A file that holds no readable record is left to Load and
-// CleanStale; a file gone since the listing is skipped.
+// RecordsForLocalPaths returns the record of every upload of one of
+// localPaths, whatever drive and item it goes to; the records carry both, so
+// the caller can drop each.
 func (s *SessionStore) RecordsForLocalPaths(localPaths map[string]struct{}) ([]SessionRecord, error) {
 	if len(localPaths) == 0 {
 		return nil, nil
@@ -376,41 +305,20 @@ func (s *SessionStore) RecordsForLocalPaths(localPaths map[string]struct{}) ([]S
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), sessionRecordSuffix) {
 			continue
 		}
-		data, readErr := root.ReadFile(entry.Name())
-		if errors.Is(readErr, os.ErrNotExist) {
-			continue
-		}
+		rec, found, readErr := s.readRecord(root, entry.Name())
 		if readErr != nil {
-			errs = append(errs, fmt.Errorf("reading session file %s: %w", entry.Name(), readErr))
+			errs = append(errs, readErr)
 			continue
 		}
-		rec, decodeErr := decodeSessionRecord(data)
-		if decodeErr != nil {
-			s.logSkippedRecord(entry.Name(), decodeErr)
+		if !found {
 			continue
 		}
-		if _, ok := localPaths[uploadLocalPathOfKey(rec.LocalPath)]; ok {
+		if _, ok := localPaths[rec.LocalPath]; ok {
 			records = append(records, *rec)
 		}
 	}
 
 	return records, errors.Join(errs...)
-}
-
-// uploadLocalPathOfKey is the absolute local path an upload's session key
-// names: the key itself for a create, the part after the item ID for an
-// overwrite by ID.
-func uploadLocalPathOfKey(key string) string {
-	rest, isOverwrite := strings.CutPrefix(key, existingItemSessionKeyPrefix)
-	if !isOverwrite {
-		return key
-	}
-	_, localPath, found := strings.Cut(rest, existingItemSessionKeySeparator)
-	if !found {
-		return key
-	}
-
-	return localPath
 }
 
 // CleanStale removes session files older than maxAge. It returns the number
@@ -476,15 +384,23 @@ func (s *SessionStore) removeStaleEntries(root *fsroot.Root, entries []os.DirEnt
 	return deleted, errors.Join(errs...)
 }
 
-// sessionKey produces a deterministic filename for a (driveID, localPath) pair.
+// recordKey is the key of the upload of the file at localPath, an absolute
+// path, to an item. A create has one too once it made its item, so the
+// overwrite that finishes it after a crash (R-5.2.4) finds the create's record
+// under its own key.
+func recordKey(localPath, itemID string) string {
+	return itemID + ":" + localPath
+}
+
+// sessionKey produces a deterministic filename for a (driveID, key) pair.
 // Uses length-prefixed driveID to prevent hash collisions from delimiter ambiguity
-// (e.g., driveID="a:", localPath="b" vs driveID="a", localPath=":b").
-func sessionKey(driveID, localPath string) string {
-	h := sha256.Sum256(fmt.Appendf(nil, "%d:%s:%s", len(driveID), driveID, localPath))
+// (e.g., driveID="a:", key="b" vs driveID="a", key=":b").
+func sessionKey(driveID, key string) string {
+	h := sha256.Sum256(fmt.Appendf(nil, "%d:%s:%s", len(driveID), driveID, key))
 	return fmt.Sprintf("%x", h) + sessionRecordSuffix
 }
 
 // filePath returns the absolute path to the session file for the given key.
-func (s *SessionStore) filePath(driveID, localPath string) string {
-	return filepath.Join(s.dir, sessionKey(driveID, localPath))
+func (s *SessionStore) filePath(driveID, key string) string {
+	return filepath.Join(s.dir, sessionKey(driveID, key))
 }

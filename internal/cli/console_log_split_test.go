@@ -42,7 +42,7 @@ func dualLoggerForTest(t *testing.T, flags CLIFlags) (*slog.Logger, *bytes.Buffe
 	logPath := filepath.Join(t.TempDir(), "onedrive-go.log")
 	var console bytes.Buffer
 	logger, closer, openErr := buildLoggerDualWithStatusWriter(
-		&config.ResolvedDrive{LoggingConfig: config.LoggingConfig{LogFile: logPath}}, flags, &console)
+		config.LoggingConfig{LogFile: logPath}, flags, &console)
 	require.NoError(t, openErr, "the log file must open")
 	require.NotNil(t, closer)
 	t.Cleanup(func() { assert.NoError(t, closer.Close()) })

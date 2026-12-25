@@ -100,7 +100,9 @@ type githubPullRequest struct {
 	MergeCommitSHA string `json:"merge_commit_sha"`
 	Body           string `json:"body"`
 	HTMLURL        string `json:"html_url"`
-	Head           struct {
+	// Mergeable is nil while GitHub has not computed it.
+	Mergeable *bool `json:"mergeable"`
+	Head      struct {
 		Ref string `json:"ref"`
 		SHA string `json:"sha"`
 	} `json:"head"`

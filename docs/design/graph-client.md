@@ -19,13 +19,11 @@ Callers receive clean, consistent data via `graph.Item` and never deal with API 
 
 `internal/graphtransport` constructs the concrete HTTP profiles used for Graph work:
 
-- `BootstrapMetadataClient(logger, notices)`: retrying metadata client for login/bootstrap/account discovery before account identity is known
-- `InteractiveMetadataClient(logger, gate, notices)`: retrying metadata client for one interactive target, with caller-owned shared 429 coordination
-- `InteractiveTransferClient(logger, gate, notices)`: retrying transfer client for one interactive target's upload/download/copy-monitor flows, given the same gate as its metadata client
+- `RetryingClient(logger, gate, notices, jitter)`: the retrying client of the command line; the metadata and the transfer client of one target share a caller-owned gate for 429 answers, and the account-level client used before a target is known has none
 - `SyncClientSet()`: non-retrying metadata/transfer clients for sync classification and sync uploads/downloads
 - `AuthClient()`: the sign-in service's client (token refresh, device code, code exchange), not Graph-facing; see Authentication below
 
-Every retrying builder takes the caller's shared `*retry.Notices`, so one
+It takes the caller's shared `*retry.Notices`, so one
 outage or long rate-limit wait is announced once per process rather than once
 per client (R-6.6.8); a nil `notices` gives the client private announcements.
 
@@ -491,7 +489,7 @@ bounds it: the windows are the same, and a download failed as a stalled
 response instead of a stalled transfer would lose its partial
 (`TestStallWatchdog_ABodyItReadsStartsNoTimerOfItsOwn`). The transfer and metadata
 transports also ping idle HTTP/2 connections (`graphtransport`,
-`TestTransferTransport_PingsIdleHTTP2Connections`). The stall timer's
+`TestBuildTransport_PingsIdleHTTP2Connections`). The stall timer's
 callback (`stalled`) recovers its own panic and cancels the transfer with the
 panic's error, which `explain` returns with the transfer's error kept as
 text, so that one transfer fails and nothing else (R-6.3.10,

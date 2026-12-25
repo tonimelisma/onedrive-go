@@ -16,19 +16,26 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 )
 
+// sharedDiscoveryTarget is one item shared with an account.
 type sharedDiscoveryTarget struct {
-	Selector            string
-	IsFolder            bool
-	Name                string
-	Account             driveid.CanonicalID
-	AccountEmail        string
-	SharedByName        string
-	SharedByEmail       string
-	OwnerIdentityStatus sharedOwnerIdentityStatus
-	ModifiedAt          string
-	Size                int64
-	RemoteDriveID       string
-	RemoteItemID        string
+	ID            driveid.CanonicalID
+	IsFolder      bool
+	Name          string
+	Account       driveid.CanonicalID
+	AccountEmail  string
+	SharedByName  string
+	SharedByEmail string
+	ModifiedAt    string
+	Size          int64
+}
+
+// ownerIdentityStatus says whether OneDrive told who shares the item.
+func (t *sharedDiscoveryTarget) ownerIdentityStatus() sharedOwnerIdentityStatus {
+	if t.SharedByName != "" || t.SharedByEmail != "" {
+		return sharedOwnerIdentityStatusAvailable
+	}
+
+	return sharedOwnerIdentityStatusUnavailableRetryable
 }
 
 type sharedOwnerIdentityStatus string
@@ -72,15 +79,14 @@ func discoverSharedTargets(
 	)
 
 	var targets []sharedDiscoveryTarget
-	seen := make(map[string]struct{})
+	seen := make(map[driveid.CanonicalID]struct{})
 	for _, accountTargets := range perAccount {
 		for j := range accountTargets {
-			key := accountTargets[j].Account.String() + "\x00" + accountTargets[j].RemoteDriveID + "\x00" + accountTargets[j].RemoteItemID
-			if _, ok := seen[key]; ok {
+			if _, ok := seen[accountTargets[j].ID]; ok {
 				continue
 			}
 
-			seen[key] = struct{}{}
+			seen[accountTargets[j].ID] = struct{}{}
 			targets = append(targets, accountTargets[j])
 		}
 	}
@@ -98,7 +104,7 @@ func discoverSharedTargets(
 		if a.Name != b.Name {
 			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 		}
-		return strings.Compare(a.Selector, b.Selector)
+		return strings.Compare(a.ID.String(), b.ID.String())
 	})
 
 	cc.Logger.Debug("shared discovery finished", "accounts", len(accounts), "items", len(targets))
@@ -115,11 +121,11 @@ func discoverSelectedSharedTargets(ctx context.Context, cc *CLIContext, purpose 
 	if err != nil {
 		return sharedDiscoveryResult{}, err
 	}
-	target, selected, err := cc.selectedAccount(snapshot.Stored, purpose)
+	account, err := cc.selectedAccount(snapshot.Stored, purpose)
 	if err != nil {
 		return sharedDiscoveryResult{}, err
 	}
-	accounts := filterAccountViews(snapshot.Accounts, target.orNone(selected))
+	accounts := filterAccountViews(snapshot.Accounts, account)
 	targets, findings := discoverSharedTargets(ctx, cc, cc.runtime(), accounts)
 	if err := ctx.Err(); err != nil {
 		return sharedDiscoveryResult{}, fmt.Errorf("searching shared items: %w", err)
@@ -199,18 +205,15 @@ func searchSharedTargets(
 		}
 
 		targets = append(targets, sharedDiscoveryTarget{
-			Selector:            id.String(),
-			IsFolder:            item.IsFolder || item.RemoteIsFolder,
-			Name:                item.Name,
-			Account:             account,
-			AccountEmail:        entry.Email,
-			SharedByName:        item.SharedOwnerName,
-			SharedByEmail:       item.SharedOwnerEmail,
-			OwnerIdentityStatus: sharedOwnerIdentityStatusForIdentity(item.SharedOwnerName, item.SharedOwnerEmail),
-			ModifiedAt:          formatAPITime(item.ModifiedAt),
-			Size:                item.Size,
-			RemoteDriveID:       item.RemoteDriveID,
-			RemoteItemID:        item.RemoteItemID,
+			ID:            id,
+			IsFolder:      item.IsFolder || item.RemoteIsFolder,
+			Name:          item.Name,
+			Account:       account,
+			AccountEmail:  entry.Email,
+			SharedByName:  item.SharedOwnerName,
+			SharedByEmail: item.SharedOwnerEmail,
+			ModifiedAt:    formatAPITime(item.ModifiedAt),
+			Size:          item.Size,
 		})
 	}
 
@@ -305,7 +308,7 @@ func enrichSharedTarget(
 		return
 	}
 
-	enriched, err := client.GetItem(ctx, driveid.New(target.RemoteDriveID), target.RemoteItemID)
+	enriched, err := client.GetItem(ctx, driveid.New(target.ID.SourceDriveID()), target.ID.SourceItemID())
 	if err != nil {
 		logger.Debug("could not enrich shared item identity",
 			"name", target.Name,
@@ -322,12 +325,9 @@ func enrichSharedTarget(
 	if enriched.SharedOwnerEmail != "" {
 		target.SharedByEmail = enriched.SharedOwnerEmail
 	}
-
-	target.OwnerIdentityStatus = sharedOwnerIdentityStatusForIdentity(target.SharedByName, target.SharedByEmail)
 }
 
 type sharedFolderInfo struct {
-	cid         driveid.CanonicalID
 	target      sharedDiscoveryTarget
 	displayName string
 }
@@ -346,28 +346,16 @@ func projectSharedFolders(
 			continue
 		}
 
-		cid, err := driveid.ConstructShared(target.Account.AccountID(), target.RemoteDriveID, target.RemoteItemID)
-		if err != nil {
-			continue
-		}
-
 		if cfg != nil {
-			if _, exists := cfg.Drives[cid]; exists {
+			if _, exists := cfg.Drives[target.ID]; exists {
 				continue
 			}
 		}
 
-		displayName := deriveSharedDisplayName(sharedDisplayInput{
-			Name:          target.Name,
-			SharedByName:  target.SharedByName,
-			SharedByEmail: target.SharedByEmail,
-			RemoteDriveID: target.RemoteDriveID,
-			RemoteItemID:  target.RemoteItemID,
-		}, existingNames)
+		displayName := deriveSharedDisplayName(&target, existingNames)
 		existingNames[displayName] = true
 
 		folders = append(folders, sharedFolderInfo{
-			cid:         cid,
 			target:      target,
 			displayName: displayName,
 		})
@@ -376,15 +364,7 @@ func projectSharedFolders(
 	return folders
 }
 
-type sharedDisplayInput struct {
-	Name          string
-	SharedByName  string
-	SharedByEmail string
-	RemoteDriveID string
-	RemoteItemID  string
-}
-
-func deriveSharedDisplayName(item sharedDisplayInput, existingNames map[string]bool) string {
+func deriveSharedDisplayName(item *sharedDiscoveryTarget, existingNames map[string]bool) string {
 	folderName := strings.TrimSpace(item.Name)
 	if folderName == "" {
 		folderName = fallbackSharedItemName
@@ -392,14 +372,14 @@ func deriveSharedDisplayName(item sharedDisplayInput, existingNames map[string]b
 
 	if item.SharedByName == "" && item.SharedByEmail == "" {
 		return firstAvailableSharedDisplayName(existingNames,
-			sharedRemoteIdentityDisplayName(item.RemoteDriveID, item.RemoteItemID, folderName),
+			sharedRemoteIdentityDisplayName(item.ID, folderName),
 		)
 	}
 
 	if item.SharedByName == "" {
 		return firstAvailableSharedDisplayName(existingNames,
 			fmt.Sprintf("%s (shared by %s)", folderName, item.SharedByEmail),
-			sharedRemoteIdentityDisplayName(item.RemoteDriveID, item.RemoteItemID, folderName),
+			sharedRemoteIdentityDisplayName(item.ID, folderName),
 		)
 	}
 
@@ -410,7 +390,7 @@ func deriveSharedDisplayName(item sharedDisplayInput, existingNames map[string]b
 	if item.SharedByEmail != "" {
 		candidates = append(candidates, fmt.Sprintf("%s's %s (%s)", item.SharedByName, folderName, item.SharedByEmail))
 	}
-	candidates = append(candidates, sharedRemoteIdentityDisplayName(item.RemoteDriveID, item.RemoteItemID, folderName))
+	candidates = append(candidates, sharedRemoteIdentityDisplayName(item.ID, folderName))
 
 	return firstAvailableSharedDisplayName(existingNames, candidates...)
 }
@@ -425,10 +405,6 @@ func extractFirstName(fullName string) string {
 
 func firstAvailableSharedDisplayName(existingNames map[string]bool, candidates ...string) string {
 	for _, candidate := range candidates {
-		if candidate == "" {
-			continue
-		}
-
 		if !existingNames[candidate] {
 			return candidate
 		}
@@ -437,18 +413,6 @@ func firstAvailableSharedDisplayName(existingNames map[string]bool, candidates .
 	return fallbackSharedItemName
 }
 
-func sharedRemoteIdentityDisplayName(remoteDriveID, remoteItemID, fallbackName string) string {
-	if remoteDriveID == "" || remoteItemID == "" {
-		return fallbackName
-	}
-
-	return fmt.Sprintf("%s (shared %s:%s)", fallbackName, remoteDriveID, remoteItemID)
-}
-
-func sharedOwnerIdentityStatusForIdentity(name, email string) sharedOwnerIdentityStatus {
-	if name != "" || email != "" {
-		return sharedOwnerIdentityStatusAvailable
-	}
-
-	return sharedOwnerIdentityStatusUnavailableRetryable
+func sharedRemoteIdentityDisplayName(id driveid.CanonicalID, name string) string {
+	return fmt.Sprintf("%s (shared %s:%s)", name, id.SourceDriveID(), id.SourceItemID())
 }

@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -387,15 +386,15 @@ func TestOpenBrowser_CommandStartFailure(t *testing.T) {
 	assert.NotContains(t, err.Error(), "secret-token")
 }
 
-// resolveLogoutAccount is logout's account choice without --account, from the
+// chooseLogoutAccount is logout's account choice without --account, from the
 // catalog on disk.
-func resolveLogoutAccount(cfg *config.Config, purge bool, logger *slog.Logger) (string, error) {
-	stored, err := config.LoadCatalog()
-	if err != nil {
-		return "", fmt.Errorf("loading catalog: %w", err)
-	}
+func chooseLogoutAccount(t *testing.T, purge bool) (*accountTarget, error) {
+	t.Helper()
 
-	return resolveLogoutAccountWithCatalog(cfg, stored, "", purge, logger)
+	stored, err := config.LoadCatalog()
+	require.NoError(t, err)
+
+	return resolveLogoutAccount(config.DefaultConfig(), stored, "", purge, slog.Default())
 }
 
 // Validates: R-3.1.4
@@ -410,12 +409,9 @@ func TestResolveLogoutAccount_PurgeAutoSelectsSingleKnownAccountWithoutSavedLogi
 		account.DisplayName = authTestDisplayNameAlice
 	})
 
-	cfg := config.DefaultConfig()
-	logger := slog.Default()
-
-	email, err := resolveLogoutAccount(cfg, true, logger)
+	target, err := chooseLogoutAccount(t, true)
 	require.NoError(t, err)
-	assert.Equal(t, "alice@outlook.com", email)
+	assert.Equal(t, &accountTarget{Label: "alice@outlook.com", Account: driveid.MustCanonicalID("personal:alice-outlook-com")}, target)
 }
 
 // Validates: R-3.1.3
@@ -429,10 +425,7 @@ func TestResolveLogoutAccount_PlainLogoutRequiresUsableSavedLogin(t *testing.T) 
 		account.UserID = authTestUserID1
 	})
 
-	cfg := config.DefaultConfig()
-	logger := slog.Default()
-
-	_, err := resolveLogoutAccount(cfg, false, logger)
+	_, err := chooseLogoutAccount(t, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no accounts with saved logins are available for plain logout")
 	assert.Contains(t, err.Error(), "alice@outlook.com")
@@ -444,12 +437,9 @@ func TestResolveLogoutAccount_AutoSelectsSingleKnownAccountWithUsableSavedLogin(
 
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_alice-outlook-com.json")
 
-	cfg := config.DefaultConfig()
-	logger := slog.Default()
-
-	email, err := resolveLogoutAccount(cfg, false, logger)
+	target, err := chooseLogoutAccount(t, false)
 	require.NoError(t, err)
-	assert.Equal(t, "alice@outlook.com", email)
+	assert.Equal(t, &accountTarget{Label: "alice@outlook.com", Account: driveid.MustCanonicalID("personal:alice-outlook-com")}, target)
 }
 
 // Validates: R-3.1.3
@@ -459,10 +449,7 @@ func TestResolveLogoutAccount_MultipleUsableSavedLoginsRequireAccount(t *testing
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_alice-outlook-com.json")
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_bob-contoso-com.json")
 
-	cfg := config.DefaultConfig()
-	logger := slog.Default()
-
-	_, err := resolveLogoutAccount(cfg, false, logger)
+	_, err := chooseLogoutAccount(t, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "multiple accounts with saved logins")
 	assert.Contains(t, err.Error(), "alice@outlook.com")

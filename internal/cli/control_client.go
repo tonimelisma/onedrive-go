@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -133,11 +132,8 @@ func probeControlOwner(ctx context.Context, logger *slog.Logger) (controlOwnerPr
 		attrs = append(attrs, slog.Any("error", err))
 	}
 	logger.Debug("looked for a running sync", attrs...)
-	if probe.state == controlOwnerStatePathUnavailable {
-		return probe, err
-	}
 
-	return probe, controlRequestFailed(err)
+	return probe, err
 }
 
 // askControlOwner asks whoever holds the control socket what it is.
@@ -146,61 +142,23 @@ func askControlOwner(ctx context.Context, logger *slog.Logger) (controlOwnerProb
 	if err != nil {
 		return controlOwnerProbe{state: controlOwnerStatePathUnavailable}, fmt.Errorf("control socket path: %w", err)
 	}
-	transport := newControlSocketTransport(socketPath)
-	client := &controlSocketClient{
-		transport: transport,
-		logger:    logger,
-	}
-
-	requestCtx, cancel := context.WithTimeout(ctx, controlClientTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, synccontrol.HTTPBaseURL+synccontrol.PathStatus, http.NoBody)
-	if err != nil {
-		return controlOwnerProbe{state: controlOwnerStateProbeFailed}, fmt.Errorf("build control status request: %w", err)
-	}
-	resp, err := client.transport.RoundTrip(req)
-	if err != nil {
+	client := &controlSocketClient{transport: newControlSocketTransport(socketPath), logger: logger}
+	if err := client.do(ctx, http.MethodGet, synccontrol.PathStatus, nil, controlClientTimeout, &client.status); err != nil {
 		if isControlSocketUnavailable(err) {
 			return controlOwnerProbe{state: controlOwnerStateNoSocket}, nil
 		}
 
-		return controlOwnerProbe{state: probeFailureState(err)}, fmt.Errorf("send control status request: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		answerErr := readControlErrorResponse(resp)
-		return controlOwnerProbe{state: probeFailureState(answerErr)},
-			fmt.Errorf("unexpected control status response (%s): %w", resp.Status, answerErr)
-	}
-	var decoded synccontrol.StatusResponse
-	decodeErr := json.NewDecoder(resp.Body).Decode(&decoded)
-	if closeErr := resp.Body.Close(); closeErr != nil {
-		return controlOwnerProbe{state: probeFailureState(closeErr)}, fmt.Errorf("close control status response: %w", closeErr)
-	}
-	if decodeErr != nil {
-		return controlOwnerProbe{state: probeFailureState(decodeErr)}, fmt.Errorf("decode control status response: %w", decodeErr)
-	}
-	if decoded.OwnerMode == "" {
-		return controlOwnerProbe{state: controlOwnerStateProbeFailed}, errors.New("decode control status response: missing owner mode")
+		return controlOwnerProbe{state: probeFailureState(err)}, fmt.Errorf("ask the running sync what it is: %w", err)
 	}
 
-	client.status = decoded
-	switch decoded.OwnerMode {
+	switch client.ownerMode() {
 	case synccontrol.OwnerModeWatch:
-		return controlOwnerProbe{
-			state:  controlOwnerStateWatchOwner,
-			client: client,
-		}, nil
+		return controlOwnerProbe{state: controlOwnerStateWatchOwner, client: client}, nil
 	case synccontrol.OwnerModeOneShot:
-		return controlOwnerProbe{
-			state:  controlOwnerStateOneShotOwner,
-			client: client,
-		}, nil
+		return controlOwnerProbe{state: controlOwnerStateOneShotOwner, client: client}, nil
 	default:
-		return controlOwnerProbe{state: controlOwnerStateProbeFailed}, fmt.Errorf(
-			"decode control status response: unknown owner mode %q",
-			decoded.OwnerMode,
-		)
+		return controlOwnerProbe{state: controlOwnerStateProbeFailed}, controlRequestFailed(fmt.Errorf(
+			"ask the running sync what it is: unknown owner mode %q", client.ownerMode()))
 	}
 }
 
@@ -253,7 +211,7 @@ func (c *controlSocketClient) mounts() map[string]struct{} {
 
 func (c *controlSocketClient) perfStatus(ctx context.Context) (synccontrol.PerfStatusResponse, error) {
 	var response synccontrol.PerfStatusResponse
-	if err := c.getJSON(ctx, synccontrol.PathPerfStatus, controlClientTimeout, &response); err != nil {
+	if err := c.do(ctx, http.MethodGet, synccontrol.PathPerfStatus, nil, controlClientTimeout, &response); err != nil {
 		return synccontrol.PerfStatusResponse{}, err
 	}
 
@@ -269,13 +227,8 @@ func (c *controlSocketClient) capturePerf(
 		timeout = controlClientTimeout
 	}
 
-	payload, encodeErr := encodeControlRequest(request)
-	if encodeErr != nil {
-		return synccontrol.PerfCaptureResponse{}, encodeErr
-	}
-
 	var response synccontrol.PerfCaptureResponse
-	if err := c.postJSONInto(ctx, synccontrol.PathPerfCapture, payload, timeout, &response); err != nil {
+	if err := c.do(ctx, http.MethodPost, synccontrol.PathPerfCapture, request, timeout, &response); err != nil {
 		return synccontrol.PerfCaptureResponse{}, err
 	}
 
@@ -289,7 +242,7 @@ func (c *controlSocketClient) capturePerf(
 // owner could not apply are errors (controlDaemonError).
 func (c *controlSocketClient) reload(ctx context.Context) (synccontrol.Status, error) {
 	var response synccontrol.MutationResponse
-	if err := c.postJSONInto(ctx, synccontrol.PathReload, nil, controlReloadClientTimeout, &response); err != nil {
+	if err := c.do(ctx, http.MethodPost, synccontrol.PathReload, nil, controlReloadClientTimeout, &response); err != nil {
 		return "", err
 	}
 
@@ -300,61 +253,32 @@ func (c *controlSocketClient) reload(ctx context.Context) (synccontrol.Status, e
 // set the drive no longer holds, a drive that holds none and a busy owner are
 // errors (controlDaemonError); nothing is confirmed then.
 func (c *controlSocketClient) confirmDeletes(ctx context.Context, request synccontrol.ConfirmDeletesRequest) error {
-	payload, encodeErr := encodeControlRequest(request)
-	if encodeErr != nil {
-		return encodeErr
-	}
-
 	var response synccontrol.MutationResponse
-	return c.postJSONInto(ctx, synccontrol.PathConfirmDeletes, payload, controlConfirmClientTimeout, &response)
+	return c.do(ctx, http.MethodPost, synccontrol.PathConfirmDeletes, request, controlConfirmClientTimeout, &response)
 }
 
-func (c *controlSocketClient) getJSON(ctx context.Context, path string, timeout time.Duration, target any) (err error) {
-	started := time.Now()
-	defer func() {
-		c.logRequest(http.MethodGet, path, started, err)
-		err = controlRequestFailed(err)
-	}()
-
-	requestCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, synccontrol.HTTPBaseURL+path, http.NoBody)
-	if err != nil {
-		return fmt.Errorf("build control request: %w", err)
-	}
-
-	resp, err := c.transport.RoundTrip(req)
-	if err != nil {
-		return fmt.Errorf("send control request: %w", err)
-	}
-
-	return decodeControlJSONResponse(resp, target)
-}
-
-// postJSONInto posts payload, a body encodeControlRequest built or nil for
-// none, and decodes the owner's answer into target.
-func (c *controlSocketClient) postJSONInto(
+// do sends one request to the running sync and decodes its answer into target.
+// request is the JSON body, nil for none. A failure is a controlRequestError.
+func (c *controlSocketClient) do(
 	ctx context.Context,
-	path string,
-	payload []byte,
+	method, path string,
+	request any,
 	timeout time.Duration,
 	target any,
 ) (err error) {
 	started := time.Now()
 	defer func() {
-		c.logRequest(http.MethodPost, path, started, err)
+		c.logRequest(method, path, started, err)
 		err = controlRequestFailed(err)
 	}()
 
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, synccontrol.HTTPBaseURL+path, bytes.NewReader(payload))
+	req, err := newControlRequest(requestCtx, method, path, request)
 	if err != nil {
-		return fmt.Errorf("build control request: %w", err)
+		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.transport.RoundTrip(req)
 	if err != nil {

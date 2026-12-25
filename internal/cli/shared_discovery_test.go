@@ -85,9 +85,9 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 	}})
 
 	require.Len(t, targets, 1)
-	assert.Equal(t, "shared:user-example-com:00000b!remote123:remote-folder-1", targets[0].Selector)
+	assert.Equal(t, "shared:user-example-com:00000b!remote123:remote-folder-1", targets[0].ID.String())
 	assert.Equal(t, "alice@example.com", targets[0].SharedByEmail)
-	assert.Equal(t, sharedOwnerIdentityStatusAvailable, targets[0].OwnerIdentityStatus)
+	assert.Equal(t, sharedOwnerIdentityStatusAvailable, targets[0].ownerIdentityStatus())
 	assert.Equal(t, []accountFinding{{}}, findings)
 }
 

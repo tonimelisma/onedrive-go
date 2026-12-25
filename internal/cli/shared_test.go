@@ -286,7 +286,7 @@ func TestPrintSharedText_ExplainsRetryableOwnerIdentityGapAndShowsDegradedSectio
 	assert.Contains(t, text, "owner unavailable from Microsoft Graph; try again later")
 	assert.NotContains(t, text, "unknown")
 	assert.Contains(t, text, "Accounts with degraded shared discovery:")
-	assert.Contains(t, text, degradedReasonText(sharedDiscoveryUnavailableReason))
+	assert.Contains(t, text, "Couldn't finish loading live shared items for this account.")
 }
 
 // Validates: R-3.3.12

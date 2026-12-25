@@ -66,7 +66,7 @@ func runSeedSweepScript(t *testing.T, dir, output string, status int, args ...st
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "wc"), []byte(stub), 0o700))
 
 	script := filepath.Join(repoRootForTest(t), seedSweepScript)
-	cmd := exec.CommandContext(t.Context(), "bash", append([]string{script}, args...)...) //nolint:gosec // the repository's own script under a fixed interpreter
+	cmd := exec.CommandContext(t.Context(), "bash", append([]string{script}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_STEP_SUMMARY=")
 	printed, err := cmd.CombinedOutput()

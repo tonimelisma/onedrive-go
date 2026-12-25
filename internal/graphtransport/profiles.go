@@ -11,13 +11,12 @@ import (
 )
 
 const (
-	metadataResponseHeaderTimeout = 2 * time.Minute
-	transferResponseHeaderTimeout = 2 * time.Minute
-	dialTimeout                   = 30 * time.Second
-	tlsHandshakeTimeout           = 15 * time.Second
-	keepAliveIdle                 = 30 * time.Second
-	keepAliveInterval             = 10 * time.Second
-	keepAliveCount                = 3
+	graphResponseHeaderTimeout = 2 * time.Minute
+	dialTimeout                = 30 * time.Second
+	tlsHandshakeTimeout        = 15 * time.Second
+	keepAliveIdle              = 30 * time.Second
+	keepAliveInterval          = 10 * time.Second
+	keepAliveCount             = 3
 	// HTTP/2 health checks: TCP keepalive cannot see a stream whose peer
 	// stopped answering on a live connection, so an idle HTTP/2 connection
 	// is pinged, and one whose ping goes unanswered is closed.
@@ -41,33 +40,27 @@ type ClientSet struct {
 	Transfer *http.Client
 }
 
-// Every retrying builder takes the caller's shared *retry.Notices so that one
-// outage or long rate-limit wait is announced once per process, not once per
-// client (R-6.6.8). A nil notices gives the client private announcements.
-// It takes the process's jitter source too (retry.JitterSource), seeded once
-// at start, which every retry wait draws its jitter from.
-
-// BootstrapMetadataClient builds the retrying metadata client used before
-// account identity is known.
-func BootstrapMetadataClient(logger *slog.Logger, notices *retry.Notices, jitter retry.JitterSource) *http.Client {
-	return retryingClient(metadataTransport(), logger, nil, notices, jitter)
-}
-
-// InteractiveMetadataClient builds the retrying metadata client used for one
-// interactive target. Callers own any shared throttle-gate lifetime.
-func InteractiveMetadataClient(
+// RetryingClient builds the retrying client of the command line, for metadata
+// and transfers alike. gate is the pause a 429 sets, shared by the clients of
+// one target: a throttled client is to pause every request, whichever kind was
+// refused; nil shares none. notices is the caller's shared *retry.Notices, so
+// one outage or long rate-limit wait is announced once per process, not once
+// per client (R-6.6.8); nil gives the client private announcements. jitter is
+// the process's jitter source (retry.JitterSource), seeded once at start,
+// which every retry wait draws its jitter from.
+func RetryingClient(
 	logger *slog.Logger, gate *retry.ThrottleGate, notices *retry.Notices, jitter retry.JitterSource,
 ) *http.Client {
-	return retryingClient(metadataTransport(), logger, gate, notices, jitter)
-}
-
-// InteractiveTransferClient builds the retrying transfer client used for one
-// interactive target. Its gate is the one of the target's metadata client: a
-// throttled client is to pause every request, whichever kind was refused.
-func InteractiveTransferClient(
-	logger *slog.Logger, gate *retry.ThrottleGate, notices *retry.Notices, jitter retry.JitterSource,
-) *http.Client {
-	return retryingClient(transferTransport(), logger, gate, notices, jitter)
+	return &http.Client{
+		Transport: &retry.RetryTransport{
+			Inner:        perf.RoundTripper{Inner: buildTransport(graphResponseHeaderTimeout)},
+			Policy:       retry.TransportPolicy(),
+			Jitter:       jitter,
+			Logger:       logger,
+			ThrottleGate: gate,
+			Notices:      notices,
+		},
+	}
 }
 
 // AuthClient builds the HTTP client for the Microsoft identity platform's
@@ -84,42 +77,14 @@ func AuthClient() *http.Client {
 	}
 }
 
-// SyncClientSet builds the non-retrying HTTP clients used by sync workers.
+// SyncClientSet builds the non-retrying HTTP clients used by sync workers, a
+// connection pool each.
 func SyncClientSet() ClientSet {
-	return ClientSet{
-		Meta: &http.Client{
-			Timeout:   0,
-			Transport: perf.RoundTripper{Inner: metadataTransport()},
-		},
-		Transfer: &http.Client{
-			Timeout:   0,
-			Transport: perf.RoundTripper{Inner: transferTransport()},
-		},
+	client := func() *http.Client {
+		return &http.Client{Transport: perf.RoundTripper{Inner: buildTransport(graphResponseHeaderTimeout)}}
 	}
-}
 
-func retryingClient(
-	inner *http.Transport, logger *slog.Logger, gate *retry.ThrottleGate, notices *retry.Notices, jitter retry.JitterSource,
-) *http.Client {
-	return &http.Client{
-		Timeout: 0,
-		Transport: &retry.RetryTransport{
-			Inner:        perf.RoundTripper{Inner: inner},
-			Policy:       retry.TransportPolicy(),
-			Jitter:       jitter,
-			Logger:       logger,
-			ThrottleGate: gate,
-			Notices:      notices,
-		},
-	}
-}
-
-func metadataTransport() *http.Transport {
-	return buildTransport(metadataResponseHeaderTimeout)
-}
-
-func transferTransport() *http.Transport {
-	return buildTransport(transferResponseHeaderTimeout)
+	return ClientSet{Meta: client(), Transfer: client()}
 }
 
 func buildTransport(responseHeaderTimeout time.Duration) *http.Transport {

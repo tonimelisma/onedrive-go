@@ -463,14 +463,13 @@ no current action names returns the keys it deleted
 under it, the engine hands the paths of the pruned uploads to
 `TransferManager.DropUploadSessions` (through `ExecutorConfig`, which tries
 the stored path, its spelling on disk and its parent's spelling). That reads
-every record of the path under either key an upload holds, the create key
-(the absolute path) and the overwrite key (`item::<id>::<path>`), and drops
+the record of every upload of the path, to whatever item, and drops
 each with `dropSession`: the record goes first, then the server session is
 canceled best-effort on a detached, bounded context, so a failed cancel still
-drops the record (`TestTransferManager_DropUploadSessions_DropsBothKeysAndCancelsEachOnce`,
+drops the record (`TestTransferManager_DropUploadSessions_DropsEveryRecordOfTheFileAndCancelsEachOnce`,
 `TestTransferManager_DropUploadSessions_AFailedCancelStillDropsTheRecord`,
 `TestRunOnce_ConflictOverAnInterruptedLargeUploadDropsItsSession`, and for
-the create key, a local move and a local delete
+a create, a local move and a local delete
 `TestRunOnce_ConflictOverAnInterruptedLargeCreateDropsItsSession`,
 `TestRunOnce_LocalMoveOfAnInterruptedLargeUploadDropsItsSession`,
 `TestRunOnce_LocalDeleteOfAnInterruptedLargeUploadDropsItsSession`). An upload
@@ -478,9 +477,7 @@ still in the plan keeps its row and its record
 (`TestChaosGraph_FragmentFaultLeavesAPartUploadedSessionToResume`), and a
 plan that deferred uploads by its mode (download-only) drops nothing, since
 the next run in both directions still wants them. A replan runs only while no
-action runs, so no record of an upload in flight is dropped. Before
-2026-11-23 such a record stayed until `CleanStale` removed it after 7 days,
-and its server session was never canceled. A record for other content is canceled on
+action runs, so no record of an upload in flight is dropped. A record for other content is canceled on
 the server before it is dropped, and so is one whose session refuses to be
 resumed (`graph.UploadSessionRefused`; R-5.6.13). A resume that a dropped
 connection, a stall, throttling, a server error or a shutdown ended keeps the
@@ -541,29 +538,31 @@ over from a fresh session. The store reads only the format `Save` writes
 (R-5.2.3): one JSON object of known fields at `currentSessionVersion`. A file
 that is not JSON, is cut short or empty, carries a field the record does not
 have or data after it, or holds another version (a record an older binary
-wrote included) is invalid: `SessionStore.Load` removes it and warns once,
-naming the file, the upload that starts over and the reason and never the
-upload URL, and returns `ErrInvalidSessionRecord`, which the caller logs at
-Debug only. Nothing is read from such a file, its URL included, so its server
-session is not cancelled; Graph expires it (R-5.6.13). `DeleteForMount`
-removes the sessions of one mount, known by its ID and never by its folder,
-since another shared folder may be at that place by then
-(`TestSessionStore_DeleteForMount_LeavesTheMountThatTookItsPlace`). It
-removes such a file too, with one warning naming the file and the reason,
-instead of failing the scope cleanup over it; one it cannot remove is
-returned with its other failures for its caller to report once. It reads only
+wrote included) is invalid. Every read of a record, by key (`Load`) or in a
+pass over the store (`DeleteForMount`, and `RecordsForLocalPaths`, which a
+create and `DropUploadSessions` read), goes through `readRecord`: it removes
+an invalid file and warns once, naming the file and the reason and never the
+upload URL; it removes a file older than `StaleSessionAge`, whose session
+expired long ago; and it finds no record in either. Nothing is read from an
+invalid file, its URL included, so its server session is not cancelled; Graph
+expires it (R-5.6.13). A file it cannot read or remove is returned for the
+caller to report once. `DeleteForMount` removes the sessions of one mount,
+known by its ID and never by its folder, since another shared folder may be at
+that place by then
+(`TestSessionStore_DeleteForMount_LeavesTheMountThatTookItsPlace`). A pass
+reads only
 record files, so the temporary file of a `Save` in progress
 (`sessionTempPattern`) is left alone
 (`TestSessionStore_Load_RemovesARecordInAnyOtherFormat`,
-`TestSessionStore_Load_ReportsAnInvalidRecordItCannotRemove`,
+`TestSessionStore_Load_ReturnsAnInvalidRecordItCannotRemove`,
 `TestSessionStore_DeleteForMount_RemovesAnUnreadableRecord`,
 `TestSessionStore_DeleteForMount_ReturnsAnInvalidRecordItCannotRemove`,
 `TestSessionStore_DeleteForMount_LeavesASaveInProgressAlone`,
 `TestTransferManager_SessionUpload_RecordInAnOlderFormatStartsOver`,
-`TestSessionStore_SaveAndLoadRoundTripTheCurrentRecord`). A stat or read
-failure comes back unreported and `loadUsableSessionRecord` warns once per
-upload attempt, naming the file, since for a multi-GB file "did not resume" is
-otherwise invisible
+`TestSessionStore_SaveAndLoadRoundTripTheCurrentRecord`,
+`TestUploadFile_ACreatesExpiredRecordIsRemovedNotResumed`).
+`loadUsableSessionRecord` warns of such a file once per upload attempt, since for a multi-GB
+file "did not resume" is otherwise invisible
 (`TestTransferManager_SessionUpload_UnreadableRecordWarnsAndStartsOver`).
 
 Not yet done: `drive reset-sync-state` and managed-child cleanup delete
@@ -583,17 +582,27 @@ name a variant spelling could also match. A retry of an interrupted create
 with a session record opens its fresh session on the created item instead of
 creating the file again (`TestSessionUpload_RetryOfAnInterruptedCreateReusesItsItem`).
 After a crash the retry is no longer a create: the next pass adopts the
-placeholder as a known item (R-5.6.15) and plans an overwrite by ID, whose
-session key names the item (`item::<id>::<path>`) while the create recorded
-its session under the local path alone. `loadCreateRecordForOverwrite` looks
-under the create's key when the overwrite's own is empty and takes the record
-only when its `ItemID` is the overwrite's target and its hash is the content
-in hand; it re-keys the record under the overwrite's key, without the
-creation eTag, so a failed overwrite leaves the item rather than removing it
-as its own placeholder (R-5.2.4,
-`TestUploadFileToItem_ResumesTheSessionACrashedCreateLeft`,
-`TestUploadFileToItem_LeavesAnotherItemsCreateRecordAlone`,
-`TestUploadFileToItem_DropsACreateRecordForOtherContent`). The soak of
+placeholder as a known item (R-5.6.15) and plans an overwrite by ID. It finds
+the create's record, because every record is kept under the drive, the file's
+absolute path and the item the session writes (`recordKey`), and a create
+knows its item before it records its session. A create that runs again does
+not know the item, so it looks among the file's records for the folder and
+name it creates (`findSessionRecord`).
+The overwrite resumes the create's session without taking the creation eTag,
+so a failed overwrite leaves the item rather than removing it as its own
+placeholder (R-5.2.4, `TestUploadFileToItem_ResumesTheSessionACrashedCreateLeft`,
+`TestUploadFileToItem_DropsACreateRecordForOtherContent`). Uploads of
+one file to two places, or of two files given by one relative path, have a
+record each: neither resumes the other's session, whose bytes would land in
+the other place, nor ends it, since that upload may still be running
+(`TestUpload_AnotherTargetOfTheFileKeepsItsOwnSession`,
+`TestUpload_TwoAtOnceKeepTheirOwnSessions`), and a create that meets a taken
+name leaves the record of the overwrite that follows it
+(`TestUploadFile_ARefusedCreateLeavesAnOverwritesRecord`). When the file
+changed after its create was interrupted, the session is canceled and the
+empty item stays; the create meets it as a taken name, and the overwrite that
+follows fills it
+(`TestUploadFile_ChangedContentLeavesTheInterruptedCreatesEmptyItem`). The soak of
 2026-11-02 found this: a 2 GiB create killed at 1.2 GiB was sent again from
 byte 0 after the restart, with the create's record left beside the new one.
 The transfer manager never deletes a placeholder itself. It hands the item's
@@ -655,8 +664,8 @@ existing folder (R-1.3.8,
 
 File-based upload session persistence. Each session is a JSON file in the data
 directory containing the upload URL, byte offset, file hash, expiry, and the
-mount scope that created it. Sync engine construction tags transfer managers
-with `(mount_id, local_root)` so managed shortcut child destruction can purge
+mount that created it. Sync engine construction tags transfer managers with
+the mount's ID so managed shortcut child destruction can purge
 only sessions owned by that child without deleting sessions for an explicit
 mount that happens to target the same remote drive. Managed-state access goes
 through `internal/fsroot` so directory creation, temp files, chmod, fsync, and
@@ -812,7 +821,7 @@ session is named by its key or local path, never by its upload URL. An error
 that ends a transfer is returned with its cause and logged by the caller.
 Evidence: `TestDownloadToFile_LeavesItsStartDecisionAndOutcome`,
 `TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome`,
-`TestSessionStore_PassesOverTheStoreRecordWhatTheyChangedAndSkipped`,
+`TestSessionStore_PassesOverTheStoreRecordWhatTheyRemoved`,
 `TestCleanStalePartials_LeavesItsRemovalsAndOutcome`,
 `TestMountSession_PathConvergenceLeavesItsWaitsAndOutcome`.
 

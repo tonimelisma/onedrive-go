@@ -189,7 +189,7 @@ func TestSetDriveKey_CrossProcessHolderIsNotWaitedForForever(t *testing.T) {
 		return nil
 	}
 
-	err = locker.setDriveKey(t.Context(), path, cid, "paused", "true")
+	err = locker.setDrivePause(t.Context(), path, cid, time.Time{})
 
 	require.ErrorIs(t, err, ErrConfigLocked)
 	assert.Contains(t, err.Error(), dir)
@@ -293,7 +293,7 @@ func TestWithConfigMutationLock_AFilesystemWithoutFlockChangesUnderTheLockFile(t
 			locker.flock = func(int, int) error { return errno }
 			locker.lockFile = testLockFileIdentity("this-host", nil)
 
-			require.NoError(t, locker.setDriveKey(t.Context(), cfgPath, cid, "paused", "true"))
+			require.NoError(t, locker.setDrivePause(t.Context(), cfgPath, cid, time.Time{}))
 			written, err := os.ReadFile(cfgPath) //nolint:gosec // the test's own temp file
 			require.NoError(t, err)
 			assert.Contains(t, string(written), "paused", "the change is made under the lock file")
@@ -381,7 +381,7 @@ func TestWithConfigMutationLock_AHeldLockFileIsWaitedForAndNamesItsHolder(t *tes
 
 			locker := heldLockFileLocker(tc.host, tc.alive)
 			cid := driveid.MustCanonicalID("personal:held-example-com")
-			err := locker.setDriveKey(t.Context(), cfgPath, cid, "paused", "true")
+			err := locker.setDrivePause(t.Context(), cfgPath, cid, time.Time{})
 			require.ErrorIs(t, err, ErrConfigLocked)
 			for _, want := range tc.wantIn {
 				assert.Contains(t, err.Error(), want)

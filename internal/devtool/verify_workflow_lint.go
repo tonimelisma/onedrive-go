@@ -1,6 +1,7 @@
 package devtool
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -72,11 +73,15 @@ func runWorkflowLint(ctx context.Context, runner commandRunner, repoRoot string,
 	defer cancel()
 
 	args := append(actionlintArgs(), files...)
-	output, runErr := runGoTeed(lintCtx, runner, repoRoot, env, stdout, stderr, "actionlint", args...)
+	// Findings are read from stdout alone: `go run` writes its own "exit
+	// status 1" to stderr, which can land inside a finding's line where the
+	// two streams are captured together.
+	var printed bytes.Buffer
+	output, runErr := runGoTeed(lintCtx, runner, repoRoot, env, io.MultiWriter(&printed, stdout), stderr, "actionlint", args...)
 	if runErr == nil {
 		return pinErr
 	}
-	findings := actionlintFindings(output, files)
+	findings := actionlintFindings(printed.String(), files)
 	if len(findings) == 0 {
 		// The command failed before it linted (the module download, say): its
 		// own words are the only cause on record.

@@ -39,7 +39,7 @@ func newReleaseRepo(t *testing.T) *releaseRepo {
 func (r *releaseRepo) git(args ...string) string {
 	r.t.Helper()
 
-	cmd := exec.CommandContext(r.t.Context(), "git", args...) //nolint:gosec // git with the test's own arguments
+	cmd := exec.CommandContext(r.t.Context(), "git", args...)
 	cmd.Dir = r.dir
 	cmd.Env = append(os.Environ(),
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
@@ -69,7 +69,7 @@ func (r *releaseRepo) version(commit string) (map[string]string, string) {
 	r.t.Helper()
 
 	script := filepath.Join(repoRootForTest(r.t), releaseVersionScript)
-	cmd := exec.CommandContext(r.t.Context(), "bash", script, "refs/heads/main", commit) //nolint:gosec // the repository's own script under a fixed interpreter
+	cmd := exec.CommandContext(r.t.Context(), "bash", script, "refs/heads/main", commit)
 	cmd.Dir = r.dir
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
@@ -233,7 +233,7 @@ esac
 `
 			require.NoError(t, os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700)) //nolint:gosec // a test stub in the test's own temp dir
 			script := filepath.Join(repoRootForTest(t), releaseTagScript)
-			cmd := exec.CommandContext(t.Context(), "bash", script, "owner/repo", "v0.1.18", "older") //nolint:gosec // the repository's own script under a fixed interpreter
+			cmd := exec.CommandContext(t.Context(), "bash", script, "owner/repo", "v0.1.18", "older")
 			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "REFUSAL="+tc.refusal, "TIP="+tc.tip)
 			var stdout, stderr strings.Builder
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -276,7 +276,7 @@ func runReleaseSmoke(t *testing.T, binary, version string) (string, error) {
 	t.Helper()
 
 	script := filepath.Join(repoRootForTest(t), releaseSmokeScript)
-	cmd := exec.CommandContext(t.Context(), "bash", script, binary, version) //nolint:gosec // the repository's own script under a fixed interpreter
+	cmd := exec.CommandContext(t.Context(), "bash", script, binary, version)
 	cmd.Env = append(os.Environ(), "RELEASE_SMOKE_SECONDS=1")
 	out, err := cmd.CombinedOutput()
 

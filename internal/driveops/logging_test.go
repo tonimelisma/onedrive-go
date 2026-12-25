@@ -147,8 +147,7 @@ func TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome(t *testing.T) {
 				if saved == "same" {
 					saved = hash
 				}
-				require.NoError(t, store.Save(driveid.New("d1").String(), existingItemSessionKey(localPath, "item-1"),
-					&SessionRecord{SessionURL: loggedSessionURL, FileHash: saved}))
+				saveUploadRecord(t, store, localPath, &SessionRecord{SessionURL: loggedSessionURL, FileHash: saved, ItemID: "item-1"})
 			}
 
 			ul := &tmItemSessionUploader{tmMockUploader: tmMockUploader{
@@ -162,7 +161,7 @@ func TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome(t *testing.T) {
 			require.NoError(t, err)
 
 			want := append([]synctest.WantRecord{
-				{Message: "uploading over an existing file", Attrs: map[string]string{"item_id": "item-1", "if_match_etag": "live"}},
+				{Message: "uploading a file", Attrs: map[string]string{"item_id": "item-1", "if_match_etag": "live"}},
 				{Message: "hashed the upload source", Attrs: map[string]string{"local_hash": hash, "duration": synctest.AnyValue}},
 			}, tc.want...)
 			want = append(want, synctest.WantRecord{Message: "upload complete", Attrs: map[string]string{
@@ -174,13 +173,13 @@ func TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome(t *testing.T) {
 }
 
 // Validates: R-6.6.42
-func TestSessionStore_PassesOverTheStoreRecordWhatTheyChangedAndSkipped(t *testing.T) {
+func TestSessionStore_PassesOverTheStoreRecordWhatTheyRemoved(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	capture, logger := synctest.NewLogCapture()
 	store := NewSessionStore(dir, logger)
-	require.NoError(t, store.Save("d1", "/sync/a.bin", &SessionRecord{SessionURL: loggedSessionURL, MountID: "removed"}))
+	require.NoError(t, store.Save("d1", "a", &SessionRecord{LocalPath: "/sync/a.bin", SessionURL: loggedSessionURL, MountID: "removed"}))
 	unreadable := `{"session_url":"` + loggedSessionURL + `"`
 	require.NoError(t, os.WriteFile(filepath.Join(dir, sessionSubdir, "bad.json"), []byte(unreadable), 0o600))
 
@@ -190,10 +189,10 @@ func TestSessionStore_PassesOverTheStoreRecordWhatTheyChangedAndSkipped(t *testi
 	require.NoError(t, err)
 
 	requireRecords(t, capture, synctest.WantRecord{Message: "deleted an upload session record of a removed mount", Attrs: map[string]string{
-		"key": "/sync/a.bin", "mount_id": "removed",
+		"local_path": "/sync/a.bin", "mount_id": "removed",
 	}})
-	requireRecords(t, capture, synctest.WantRecord{Message: "skipped an unreadable upload session file", Attrs: map[string]string{
-		"file": "bad.json", "reason": synctest.AnyValue,
+	requireRecords(t, capture, synctest.WantRecord{Message: "Removed an upload session file that is not a valid record", Attrs: map[string]string{
+		"path": filepath.Join(dir, sessionSubdir, "bad.json"), "reason": synctest.AnyValue,
 	}})
 }
 

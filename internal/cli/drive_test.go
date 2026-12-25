@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -187,7 +188,7 @@ func TestBuildConfiguredDriveEntries_NoSyncDir_ComputesDefault(t *testing.T) {
 	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
 	// Without a catalog account entry, personal defaults to "~/OneDrive".
-	assert.Equal(t, config.ExpandTilde("~/OneDrive"), entries[0].SyncDir)
+	assert.Equal(t, "~/OneDrive", entries[0].SyncDir)
 }
 
 // drive list names the folder a shared drive syncs into, which its default
@@ -202,8 +203,7 @@ func TestBuildConfiguredDriveEntries_NoSyncDir_SharedDrive(t *testing.T) {
 
 	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
-	assert.Equal(t, config.EffectiveSyncDir(cfg, cid, "", testDriveLogger(t)), entries[0].SyncDir)
-	assert.Contains(t, entries[0].SyncDir, "Team Plans")
+	assert.Equal(t, "~/OneDrive-Shared/Team Plans", entries[0].SyncDir)
 }
 
 func TestBuildConfiguredDriveEntries_NoSyncDir_WithCatalogAccount(t *testing.T) {
@@ -224,7 +224,7 @@ func TestBuildConfiguredDriveEntries_NoSyncDir_WithCatalogAccount(t *testing.T) 
 
 	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 	require.Len(t, entries, 1)
-	assert.Equal(t, config.ExpandTilde("~/OneDrive - Contoso"), entries[0].SyncDir)
+	assert.Equal(t, "~/OneDrive - Contoso", entries[0].SyncDir)
 }
 
 // --- listAvailableDrives ---
@@ -308,7 +308,7 @@ func TestPrintDriveListText_IncludesDegradedSection(t *testing.T) {
 	output := buf.String()
 	assert.Contains(t, output, "Accounts with degraded live discovery:")
 	assert.Contains(t, output, "Test User (user@example.com)")
-	assert.Contains(t, output, degradedReasonText(driveCatalogUnavailableReason))
+	assert.Contains(t, output, "Couldn't finish loading live drive information for this account.")
 }
 
 type fakeAccessibleDriveClient struct {
@@ -1015,7 +1015,7 @@ func TestAddOwnDrive_SyncDirCreateFailureLeavesASectionWithoutSyncDirAsItWas(t *
 
 // Validates: R-3.6.3
 func TestDeriveSharedDisplayName_Basic(t *testing.T) {
-	item := sharedDisplayInput{
+	item := &sharedDiscoveryTarget{
 		Name:          "Documents",
 		SharedByName:  "John Doe",
 		SharedByEmail: "john@example.com",
@@ -1026,7 +1026,7 @@ func TestDeriveSharedDisplayName_Basic(t *testing.T) {
 
 // Validates: R-3.6.3
 func TestDeriveSharedDisplayName_FirstNameCollision(t *testing.T) {
-	item := sharedDisplayInput{
+	item := &sharedDiscoveryTarget{
 		Name:          "Documents",
 		SharedByName:  "John Doe",
 		SharedByEmail: "john@example.com",
@@ -1038,7 +1038,7 @@ func TestDeriveSharedDisplayName_FirstNameCollision(t *testing.T) {
 
 // Validates: R-3.6.3
 func TestDeriveSharedDisplayName_FullNameCollision(t *testing.T) {
-	item := sharedDisplayInput{
+	item := &sharedDiscoveryTarget{
 		Name:          "Documents",
 		SharedByName:  "John Doe",
 		SharedByEmail: "john@example.com",
@@ -1052,7 +1052,7 @@ func TestDeriveSharedDisplayName_FullNameCollision(t *testing.T) {
 }
 
 func TestDeriveSharedDisplayName_SingleName(t *testing.T) {
-	item := sharedDisplayInput{
+	item := &sharedDiscoveryTarget{
 		Name:          "Shared Stuff",
 		SharedByName:  "Alice",
 		SharedByEmail: "alice@example.com",
@@ -1062,7 +1062,7 @@ func TestDeriveSharedDisplayName_SingleName(t *testing.T) {
 }
 
 func TestDeriveSharedDisplayName_EmptyOwnerNameWithEmail(t *testing.T) {
-	item := sharedDisplayInput{
+	item := &sharedDiscoveryTarget{
 		Name:          "Folder",
 		SharedByName:  "",
 		SharedByEmail: "unknown@example.com",
@@ -1073,12 +1073,9 @@ func TestDeriveSharedDisplayName_EmptyOwnerNameWithEmail(t *testing.T) {
 
 // Validates: R-3.6.3, R-3.6.4
 func TestDeriveSharedDisplayName_NoIdentityFallsBackToRemoteIdentity(t *testing.T) {
-	item := sharedDisplayInput{
-		Name:          "Folder",
-		SharedByName:  "",
-		SharedByEmail: "",
-		RemoteDriveID: "b!drive123",
-		RemoteItemID:  "item456",
+	item := &sharedDiscoveryTarget{
+		Name: "Folder",
+		ID:   driveid.MustCanonicalID("shared:user-example-com:b!drive123:item456"),
 	}
 	assert.Equal(t, "Folder (shared b!drive123:item456)", deriveSharedDisplayName(item, nil))
 }
@@ -1174,10 +1171,9 @@ func TestAddSharedDrive_AlreadyConfigured(t *testing.T) {
 	originalData, err := localpath.ReadFile(cfgPath)
 	require.NoError(t, err)
 
-	// No name is passed and no Graph client exists: the configured name is
-	// used without asking Graph.
+	// The configured name stays, whatever OneDrive calls the folder now.
 	var out bytes.Buffer
-	result, err := addSharedDriveForTest(t, cfgPath, &out, cid, driveid.MustCanonicalID("personal:user-example-com"), "")
+	result, err := addSharedDriveForTest(t, cfgPath, &out, cid, driveid.MustCanonicalID("personal:user-example-com"), "Renamed")
 	require.NoError(t, err)
 	assert.False(t, result.Added)
 	assert.False(t, result.Completed)
@@ -1205,28 +1201,23 @@ func TestAddSharedDrive_NoToken(t *testing.T) {
 	assert.Contains(t, err.Error(), "no token file")
 }
 
-// Two shared folders of one account whose names OneDrive could not give get
-// two names, so each can be picked by its own.
+// Two shared folders of one name and no known owner get two names, so each
+// can be picked by its own.
 //
 // Validates: R-3.6.3
-func TestSharedDriveDisplayName_FallbackNamesDiffer(t *testing.T) {
+func TestNewSharedDriveName_NamesDiffer(t *testing.T) {
 	setTestDriveHome(t)
 
 	first := driveid.MustCanonicalID("shared:user-example-com:drive1:item1")
 	second := driveid.MustCanonicalID("shared:user-example-com:drive2:item2")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	account := driveid.MustCanonicalID("personal:user-example-com")
-	nameOf := func(shared driveid.CanonicalID) (string, error) {
-		cc, target := sharedDriveContextForTest(t, cfgPath, io.Discard, shared, account)
+	cc := &CLIContext{Logger: testDriveLogger(t), CfgPath: cfgPath}
 
-		return sharedDriveDisplayName(t.Context(), cc, target, "")
-	}
-
-	firstName, err := nameOf(first)
+	firstName, err := newSharedDriveName(cc, first, &graph.Item{Name: "Team"})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(cfgPath,
 		[]byte("[\""+first.String()+"\"]\ndisplay_name = \""+firstName+"\"\n"), 0o600))
-	secondName, err := nameOf(second)
+	secondName, err := newSharedDriveName(cc, second, &graph.Item{Name: "Team"})
 	require.NoError(t, err)
 
 	assert.NotEmpty(t, firstName)
@@ -1445,19 +1436,17 @@ func TestEnrichSharedTarget_AlreadyHasEmail(t *testing.T) {
 	client := unaskedGraphClient(t)
 
 	item := &sharedDiscoveryTarget{
-		Name:                "Shared Folder",
-		SharedByEmail:       "owner@example.com",
-		SharedByName:        "Owner",
-		OwnerIdentityStatus: sharedOwnerIdentityStatusAvailable,
-		RemoteDriveID:       "b!abc123",
-		RemoteItemID:        "01DEFGH",
+		Name:          "Shared Folder",
+		SharedByEmail: "owner@example.com",
+		SharedByName:  "Owner",
+		ID:            driveid.MustCanonicalID("shared:user-example-com:b!abc123:01DEFGH"),
 	}
 
 	enrichSharedTarget(t.Context(), client, item, slog.Default())
 
 	assert.Equal(t, "owner@example.com", item.SharedByEmail)
 	assert.Equal(t, "Owner", item.SharedByName)
-	assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.OwnerIdentityStatus)
+	assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.ownerIdentityStatus())
 }
 
 // Validates: R-3.6.4
@@ -1465,20 +1454,19 @@ func TestEnrichSharedTarget_AsksForAMissingSharer(t *testing.T) {
 	tests := []struct {
 		name      string
 		knownName string
-		status    sharedOwnerIdentityStatus
 		answer    string
 		wantEmail string
 	}{
 		{
-			name: "nothing known", status: sharedOwnerIdentityStatusUnavailableRetryable,
+			name:   "nothing known",
 			answer: `{"displayName": "Bob Jones", "email": "bob@contoso.com"}`, wantEmail: "bob@contoso.com",
 		},
 		{
-			name: "only the name known", knownName: "Bob Jones", status: sharedOwnerIdentityStatusAvailable,
+			name: "only the name known", knownName: "Bob Jones",
 			answer: `{"displayName": "Bob Jones", "email": "bob@contoso.com"}`, wantEmail: "bob@contoso.com",
 		},
 		{
-			name: "the answer has no email", status: sharedOwnerIdentityStatusUnavailableRetryable,
+			name:   "the answer has no email",
 			answer: `{"displayName": "Bob Jones"}`,
 		},
 	}
@@ -1500,18 +1488,16 @@ func TestEnrichSharedTarget_AsksForAMissingSharer(t *testing.T) {
 			defer srv.Close()
 
 			item := &sharedDiscoveryTarget{
-				Name:                "Shared Folder",
-				SharedByName:        tt.knownName,
-				OwnerIdentityStatus: tt.status,
-				RemoteDriveID:       "b!abc123",
-				RemoteItemID:        "01DEFGH",
+				Name:         "Shared Folder",
+				SharedByName: tt.knownName,
+				ID:           driveid.MustCanonicalID("shared:user-example-com:b!abc123:01DEFGH"),
 			}
 
 			enrichSharedTarget(t.Context(), newTestGraphClient(t, srv.URL), item, slog.Default())
 
 			assert.Equal(t, "Bob Jones", item.SharedByName)
 			assert.Equal(t, tt.wantEmail, item.SharedByEmail)
-			assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.OwnerIdentityStatus)
+			assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.ownerIdentityStatus())
 		})
 	}
 }
@@ -1526,11 +1512,9 @@ func TestEnrichSharedTarget_MissingEmail_GetItemFails(t *testing.T) {
 	client := newTestGraphClient(t, srv.URL)
 
 	item := &sharedDiscoveryTarget{
-		Name:                "Shared Folder",
-		SharedByName:        "Partial",
-		OwnerIdentityStatus: sharedOwnerIdentityStatusAvailable,
-		RemoteDriveID:       "b!abc123",
-		RemoteItemID:        "01DEFGH",
+		Name:         "Shared Folder",
+		SharedByName: "Partial",
+		ID:           driveid.MustCanonicalID("shared:user-example-com:b!abc123:01DEFGH"),
 	}
 
 	enrichSharedTarget(t.Context(), client, item, slog.Default())
@@ -1538,7 +1522,7 @@ func TestEnrichSharedTarget_MissingEmail_GetItemFails(t *testing.T) {
 	// Original fields preserved on failure.
 	assert.Equal(t, "Partial", item.SharedByName)
 	assert.Empty(t, item.SharedByEmail)
-	assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.OwnerIdentityStatus)
+	assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.ownerIdentityStatus())
 }
 
 // --- searchSharedTargets tests ---
@@ -1587,7 +1571,7 @@ func TestSearchSharedTargets_SearchSucceeds(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, items, 1)
 	assert.Equal(t, "SearchResult", items[0].Name)
-	assert.Equal(t, "shared:test-example-com:00000b!remote123:remote-1", items[0].Selector)
+	assert.Equal(t, "shared:test-example-com:00000b!remote123:remote-1", items[0].ID.String())
 }
 
 // Validates: R-3.6.2
@@ -1697,6 +1681,7 @@ func TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	var out bytes.Buffer
+	var itemReads atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1709,6 +1694,7 @@ func TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive(t *testing.T) {
 				"mail":"user@example.com"
 			}`)
 		case testSharedFolderGetItemPath:
+			itemReads.Add(1)
 			writeTestResponse(t, w, `{
 				"id": "source-item-folder",
 				"name": "Shared Folder",
@@ -1742,6 +1728,7 @@ func TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive(t *testing.T) {
 	_, exists := cfg.Drives[driveid.MustCanonicalID("shared:user-example-com:b!drive1234567890:source-item-folder")]
 	assert.True(t, exists)
 	assert.Contains(t, out.String(), "Added drive")
+	assert.Equal(t, int32(1), itemReads.Load(), "one read says that it is a folder and what it is called")
 }
 
 // Validates: R-3.3.12

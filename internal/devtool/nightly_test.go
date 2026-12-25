@@ -37,7 +37,6 @@ func nightlyTestJobIDs() map[string]int64 {
 	return map[string]int64{
 		"verify-full (ubuntu-latest)": 10,
 		"verify-full (macos-latest)":  11,
-		"verify":                      12,
 		"stress":                      13,
 		nightlySeedsJob:               15,
 		nightlyTestE2EJob:             1,
@@ -764,9 +763,7 @@ func nightlyTestFailures(t *testing.T, remote *claimRemote) []string {
 // Validates: R-6.10.23
 //
 // A failed test is keyed by its package and its top-level name; a job whose
-// log names no test is keyed by the job. The aggregate verify job only
-// repeats the legs it waits for, so it yields no key while another job
-// failed.
+// log names no test is keyed by the job.
 func TestNightlyFailureKeysNameTestsOrJobs(t *testing.T) {
 	t.Parallel()
 
@@ -775,7 +772,6 @@ func TestNightlyFailureKeysNameTestsOrJobs(t *testing.T) {
 		nightlyTestE2EJob:             checkConclusionFailure,
 		"verify-full (ubuntu-latest)": checkConclusionFailure,
 		"verify-full (macos-latest)":  checkConclusionFailure,
-		"verify":                      checkConclusionFailure,
 	})
 	remote.jobLogs["10"] = failedStepLog(t, VerifyPublic, unitTestsStepName,
 		goTestEventLine(goTestActionFail, repoModulePath+"/internal/sync", "TestPlanner/case")+
@@ -787,7 +783,6 @@ func TestNightlyFailureKeysNameTestsOrJobs(t *testing.T) {
 		"internal/sync.TestPlanner",
 		"job-verify-full--macos-latest",
 	}, nightlyTestFailures(t, remote))
-	assert.Zero(t, remote.jobLogCalls["12"], "the aggregate's log is not read while a leg failed")
 }
 
 // Validates: R-6.10.23
@@ -801,7 +796,6 @@ func TestNightlyFailureKeysKeepSameNamedTestsOfTwoPackagesApart(t *testing.T) {
 	remote.jobs = nightlyRunView(t, map[string]string{
 		"verify-full (ubuntu-latest)": checkConclusionFailure,
 		"verify-full (macos-latest)":  checkConclusionFailure,
-		"verify":                      checkConclusionFailure,
 	})
 	remote.jobLogs["10"] = failedStepLog(t, VerifyPublic, unitTestsStepName,
 		"--- FAIL: TestRetry (0.10s)\nFAIL\t"+repoModulePath+"/internal/sync\t3.000s\n"+
@@ -907,28 +901,6 @@ func TestNightlyCheckKeysAFailedReportJob(t *testing.T) {
 
 // Validates: R-6.10.23
 //
-// The aggregate verify job repeats only the verify jobs it waits for: beside
-// a failure of one of them it yields no key, but when it failed beside jobs
-// it does not wait for, or alone, it is named.
-func TestNightlyFailureKeysNameTheAggregateThatFailedOnItsOwn(t *testing.T) {
-	t.Parallel()
-
-	remote := failingNightlyRemote(t)
-	remote.jobs = nightlyRunView(t, map[string]string{
-		nightlyTestE2EJob: checkConclusionFailure,
-		"verify":          checkConclusionFailure,
-	})
-	remote.jobLogs["12"] = "the runner lost contact\n"
-
-	assert.Equal(t, []string{
-		nightlyTestKey,
-		"job-verify",
-	}, nightlyTestFailures(t, remote))
-	assert.Equal(t, 1, remote.jobLogCalls["12"], "the aggregate's log is read when no job it waits for failed")
-}
-
-// Validates: R-6.10.23
-//
 // The keys for "the log never named a package" and "the module's root
 // package" are not the key of any real package path, and a package path's
 // separators stay in its key, so two packages never share one.
@@ -1023,7 +995,7 @@ func TestNightlyJobOutcomeNamesEveryResult(t *testing.T) {
 			missing = append(missing, report.name)
 		}
 	}
-	assert.Equal(t, []string{"verify-full", "verify", nightlySeedsJob, "e2e"}, missing,
+	assert.Equal(t, []string{"verify-full", nightlySeedsJob, "e2e"}, missing,
 		"a required job the run does not list did not run")
 }
 
@@ -1317,7 +1289,6 @@ func TestNightlyCheckCountsTimedOutAndCanceledJobsAsFailures(t *testing.T) {
 	remote.jobs = nightlyRunView(t, map[string]string{
 		"stress":                     "timed_out",
 		"verify-full (macos-latest)": checkConclusionCancelled,
-		"verify":                     checkConclusionFailure,
 	})
 	remote.jobLogs["13"] = stressStepLog(t, "panic: test timed out after 40m0s\n\trunning tests:\n\t\tTestWatchSoak (39m59s)\n"+
 		"FAIL\t"+repoModulePath+"/internal/multisync\t2400.100s\n") +

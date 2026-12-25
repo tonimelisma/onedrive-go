@@ -1527,12 +1527,11 @@ func TestTransferManager_SessionUpload_Resume(t *testing.T) {
 	require.NoError(t, hashErr, "ComputeQuickXorHashContext")
 
 	// Pre-save a session record.
-	driveStr := driveid.New("d1").String()
-	saveErr := store.Save(driveStr, localPath, &SessionRecord{
+	saveUploadRecord(t, store, localPath, &SessionRecord{
+		ParentID: "parent1", Name: "resume.bin",
 		SessionURL: "https://upload.example.com/existing",
 		FileHash:   fileHash,
 	})
-	require.NoError(t, saveErr, "Save")
 
 	var resumeCalled bool
 
@@ -1572,12 +1571,11 @@ func TestTransferManager_SessionUpload_ExpiredFallback(t *testing.T) {
 	fileHash, hashErr := ComputeQuickXorHashContext(t.Context(), localPath)
 	require.NoError(t, hashErr, "ComputeQuickXorHashContext")
 
-	driveStr := driveid.New("d1").String()
-	saveErr := store.Save(driveStr, localPath, &SessionRecord{
+	saveUploadRecord(t, store, localPath, &SessionRecord{
+		ParentID: "parent1", Name: "expired.bin",
 		SessionURL: "https://upload.example.com/expired",
 		FileHash:   fileHash,
 	})
-	require.NoError(t, saveErr, "Save")
 
 	var createCalled, uploadFromCalled bool
 
@@ -1670,9 +1668,10 @@ func TestSessionUpload_AFailedResumeKeepsASessionThatDidNotRefuse(t *testing.T) 
 			dir := t.TempDir()
 			store := NewSessionStore(dir, slog.Default())
 			localPath, _, hash := sessionTestFile(t, dir)
-			require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
+			saveUploadRecord(t, store, localPath, &SessionRecord{
+				ParentID: "parent1", Name: "big.bin",
 				SessionURL: "https://upload.example.com/old", FileHash: hash,
-			}))
+			})
 			resumes, creates := 0, 0
 			ul := &tmMockUploader{
 				resumeUploadFn: func(_ context.Context, _ *graph.UploadSession, content io.ReaderAt, size int64, _ graph.ProgressFunc) (*graph.Item, error) {
@@ -2454,9 +2453,7 @@ func TestSessionUpload_FinalFragmentFailureAdoptsCommittedItem(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "landed", result.Item.ID)
 	assert.Equal(t, 1, creates, "no second session")
-	_, found, loadErr := store.Load(driveid.New("d1").String(), localPath)
-	require.NoError(t, loadErr)
-	assert.False(t, found, "the finished session's record is gone")
+	assert.False(t, hasUploadRecord(t, store, localPath), "the finished session's record is gone")
 }
 
 // Validates: R-5.6.12
@@ -2466,10 +2463,11 @@ func TestSessionUpload_GoneSessionWithLandedItemIsAdopted(t *testing.T) {
 	dir := t.TempDir()
 	store := NewSessionStore(dir, slog.Default())
 	localPath, data, hash := sessionTestFile(t, dir)
-	require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
+	saveUploadRecord(t, store, localPath, &SessionRecord{
+		ParentID: "parent1", Name: "big.bin",
 		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(time.Hour),
-	}))
+	})
 
 	var creates int
 	ul := &tmMockUploader{
@@ -2504,10 +2502,11 @@ func TestSessionUpload_CompletedSessionWithLandedItemIsAdopted(t *testing.T) {
 	dir := t.TempDir()
 	store := NewSessionStore(dir, slog.Default())
 	localPath, data, hash := sessionTestFile(t, dir)
-	require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
+	saveUploadRecord(t, store, localPath, &SessionRecord{
+		ParentID: "parent1", Name: "big.bin",
 		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(time.Hour),
-	}))
+	})
 
 	var creates int
 	ul := &tmMockUploader{
@@ -2528,9 +2527,7 @@ func TestSessionUpload_CompletedSessionWithLandedItemIsAdopted(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "landed", result.Item.ID)
 	assert.Zero(t, creates, "a committed upload is never sent again")
-	_, found, loadErr := store.Load(driveid.New("d1").String(), localPath)
-	require.NoError(t, loadErr)
-	assert.False(t, found, "the finished session's record is gone")
+	assert.False(t, hasUploadRecord(t, store, localPath), "the finished session's record is gone")
 }
 
 // Validates: R-5.6.12
@@ -2544,10 +2541,11 @@ func TestSessionUpload_CompletedSessionWithoutLandedItemStartsFresh(t *testing.T
 	dir := t.TempDir()
 	store := NewSessionStore(dir, slog.Default())
 	localPath, data, hash := sessionTestFile(t, dir)
-	require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
+	saveUploadRecord(t, store, localPath, &SessionRecord{
+		ParentID: "parent1", Name: "big.bin",
 		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(time.Hour),
-	}))
+	})
 
 	var creates int
 	ul := &tmMockUploader{
@@ -2581,10 +2579,11 @@ func TestSessionUpload_GoneSessionBeforeExpiryIsInvalidation(t *testing.T) {
 	dir := t.TempDir()
 	store := NewSessionStore(dir, slog.Default())
 	localPath, _, hash := sessionTestFile(t, dir)
-	require.NoError(t, store.Save(driveid.New("d1").String(), existingItemSessionKey(localPath, "item-1"), &SessionRecord{
+	saveUploadRecord(t, store, localPath, &SessionRecord{
+		ItemID:     "item-1",
 		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(time.Hour),
-	}))
+	})
 
 	var creates int
 	ul := goneSessionChangedItemUploader(&creates)
@@ -2637,10 +2636,11 @@ func TestSessionUpload_SessionExpiryIsJudgedOnTheManagersClock(t *testing.T) {
 			dir := t.TempDir()
 			store := NewSessionStore(dir, slog.Default())
 			localPath, _, hash := sessionTestFile(t, dir)
-			require.NoError(t, store.Save(driveid.New("d1").String(), existingItemSessionKey(localPath, "item-1"), &SessionRecord{
+			saveUploadRecord(t, store, localPath, &SessionRecord{
+				ItemID:     "item-1",
 				SessionURL: "https://upload.example.com/old", FileHash: hash,
 				ExpiresAt: expiresAt,
-			}))
+			})
 			var creates int
 			ul := goneSessionChangedItemUploader(&creates)
 			tm := NewTransferManager(&tmMockDownloader{}, ul, store, slog.Default(),
@@ -2683,9 +2683,10 @@ func TestSessionUpload_DroppedSessionsAreCancelled(t *testing.T) {
 			dir := t.TempDir()
 			store := NewSessionStore(dir, slog.Default())
 			localPath, _, hash := sessionTestFile(t, dir)
-			require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
+			saveUploadRecord(t, store, localPath, &SessionRecord{
+				ParentID: "parent1", Name: "big.bin",
 				SessionURL: "https://upload.example.com/old", FileHash: tt.recHash(hash),
-			}))
+			})
 
 			ul := &tmMockUploader{
 				resumeUploadFn: func(_ context.Context, _ *graph.UploadSession, _ io.ReaderAt, _ int64, _ graph.ProgressFunc) (*graph.Item, error) {
@@ -2898,10 +2899,11 @@ func adoptionFixture(
 	dir := t.TempDir()
 	store := NewSessionStore(dir, slog.Default())
 	localPath, data, hash := sessionTestFile(t, dir, name...)
-	require.NoError(t, store.Save(driveid.New("d1").String(), existingItemSessionKey(localPath, "item-1"), &SessionRecord{
+	saveUploadRecord(t, store, localPath, &SessionRecord{
+		ItemID:     "item-1",
 		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(time.Hour),
-	}))
+	})
 
 	creates := new(int)
 	ul := &tmItemSessionUploader{tmMockUploader: tmMockUploader{
@@ -3016,9 +3018,7 @@ func TestSessionUpload_FailedAdoptionLookupIsRetryableNotInvalidation(t *testing
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrUploadSessionInvalidated)
 	assert.Zero(t, *creates)
-	_, found, loadErr := store.Load(driveid.New("d1").String(), existingItemSessionKey(localPath, "item-1"))
-	require.NoError(t, loadErr)
-	assert.True(t, found, "the record is kept for the next attempt")
+	assert.True(t, hasUploadRecord(t, store, localPath), "the record is kept for the next attempt")
 }
 
 // Validates: R-5.6.12
@@ -3280,9 +3280,10 @@ func TestTransferManager_SessionUpload_UnreadableRecordWarnsAndStartsOver(t *tes
 	largeData := make([]byte, persistedSessionMinSize+1)
 	require.NoError(t, os.WriteFile(localPath, largeData, 0o600))
 
-	driveStr := driveid.New("d1").String()
-	// A directory where the record should be: Stat succeeds, the read fails.
-	require.NoError(t, os.MkdirAll(store.filePath(driveStr, localPath), 0o700))
+	// A link to itself where a record should be: it is listed, the read fails.
+	sessions := filepath.Join(dir, sessionSubdir)
+	require.NoError(t, os.MkdirAll(sessions, sessionDirPerms))
+	require.NoError(t, os.Symlink("loop"+sessionRecordSuffix, filepath.Join(sessions, "loop"+sessionRecordSuffix)))
 
 	ul := newFreshSessionUploader(t)
 	tm := NewTransferManager(&tmMockDownloader{}, ul.uploader, store, logger)
@@ -3295,7 +3296,7 @@ func TestTransferManager_SessionUpload_UnreadableRecordWarnsAndStartsOver(t *tes
 	assert.Equal(t, "fresh-item", result.Item.ID)
 
 	logs := logBuf.String()
-	assert.Equal(t, 1, strings.Count(logs, "Could not read the saved upload session"), "one Warn per attempt")
+	assert.Equal(t, 1, strings.Count(logs, "Could not read the saved upload sessions"), "one Warn per attempt")
 	assert.Contains(t, logs, "level=WARN")
 	assert.Contains(t, logs, localPath, "the Warn names the file")
 }
@@ -3355,9 +3356,9 @@ func TestTransferManager_SessionUpload_RecordInAnOlderFormatStartsOver(t *testin
 
 	// Everything but its shape matches this upload, so only the format keeps
 	// it from being resumed.
-	driveStr := driveid.New("d1").String()
 	const recordedURL = "https://upload.example.com/recorded"
-	recordPath := store.filePath(driveStr, localPath)
+	driveStr := driveid.New("d1").String()
+	recordPath := store.filePath(driveStr, "older")
 	require.NoError(t, os.MkdirAll(filepath.Dir(recordPath), sessionDirPerms))
 	require.NoError(t, os.WriteFile(recordPath, fmt.Appendf(nil,
 		`{"version":1,"drive_id":%q,"remote_path":%q,"session_url":%q,"file_hash":%q,"file_size":%d}`,
@@ -3378,6 +3379,5 @@ func TestTransferManager_SessionUpload_RecordInAnOlderFormatStartsOver(t *testin
 	logs := logBuf.String()
 	assert.Equal(t, 1, strings.Count(logs, "level=WARN"), "one warning: %s", logs)
 	assert.Contains(t, logs, filepath.Base(recordPath), "the warning names the record file")
-	assert.Contains(t, logs, "local_path="+localPath, "the warning names the upload that starts over")
 	assert.NotContains(t, logs, recordedURL, "the warning never carries the upload URL")
 }

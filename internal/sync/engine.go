@@ -237,7 +237,7 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 func newEngineTransfers(cfg *engineInputs, sessionStore *driveops.SessionStore, now func() time.Time) *driveops.TransferManager {
 	return driveops.NewTransferManager(cfg.Downloads, cfg.Uploads, sessionStore, cfg.Logger,
 		driveops.WithDiskCheck(cfg.MinFreeSpace, driveops.DiskAvailable),
-		driveops.WithSessionScope(cfg.MountID, cfg.SyncRoot),
+		driveops.WithSessionMount(cfg.MountID),
 		driveops.WithClock(now),
 	)
 }

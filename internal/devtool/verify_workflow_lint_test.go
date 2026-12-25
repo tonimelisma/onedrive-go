@@ -3,6 +3,8 @@ package devtool
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"testing"
@@ -52,6 +54,12 @@ func writeWorkflowFile(t *testing.T, repoRoot string, name string, content strin
 	require.NoError(t, writeFile(filepath.Join(repoRoot, ".github", "workflows", name), []byte(content)))
 }
 
+// isGoRun reports whether a command is `go run`, which the workflow lint
+// starts actionlint with.
+func isGoRun(name string, args []string) bool {
+	return name == goCommandName && len(args) > 0 && args[0] == "run"
+}
+
 // workflowLintRunner runs `go run` for real, so a test sees what the pinned
 // actionlint says about a file, and fakes every other command.
 type workflowLintRunner struct {
@@ -66,7 +74,7 @@ func (r workflowLintRunner) Run(
 	name string,
 	args ...string,
 ) error {
-	if name == goCommandName && len(args) > 0 && args[0] == "run" {
+	if isGoRun(name, args) {
 		return ExecRunner{}.Run(ctx, cwd, env, stdout, stderr, name, args...)
 	}
 
@@ -98,6 +106,59 @@ func TestVerifyLint_RefusesAnInvalidWorkflowFile(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), ".github/workflows/broken.yml:8:")
 	assert.NotContains(t, err.Error(), "ci.yml:", "the valid workflow has no finding")
+}
+
+// splitFindingRunner is a `go run` whose own stderr line arrives while
+// actionlint's finding is half written to stdout.
+type splitFindingRunner struct {
+	*fakeRunner
+}
+
+func (r splitFindingRunner) Run(
+	ctx context.Context,
+	cwd string,
+	env []string,
+	stdout, stderr io.Writer,
+	name string,
+	args ...string,
+) error {
+	if !isGoRun(name, args) {
+		return r.fakeRunner.Run(ctx, cwd, env, stdout, stderr, name, args...)
+	}
+	for _, write := range []struct {
+		to   io.Writer
+		text string
+	}{
+		{to: stdout, text: ".github/workflows/broken.yml"},
+		{to: stderr, text: "exit status 1\n"},
+		{to: stdout, text: ":8:14: mapping values are not allowed\n"},
+	} {
+		if _, err := io.WriteString(write.to, write.text); err != nil {
+			return fmt.Errorf("write output: %w", err)
+		}
+	}
+
+	return errors.New("exit status 1")
+}
+
+// Validates: R-6.10.2
+func TestVerifyLint_ReadsAFindingWhoseLineStderrCutsInTwo(t *testing.T) {
+	t.Parallel()
+
+	repoRoot := t.TempDir()
+	writeWorkflowFile(t, repoRoot, "broken.yml", testLintWorkflow)
+	runner := splitFindingRunner{fakeRunner: &fakeRunner{
+		combinedOutputs: map[string][]byte{lintVersionCommand: []byte(testLintVersionOutput)},
+	}}
+
+	err := RunVerify(t.Context(), runner, &VerifyOptions{
+		RepoRoot: repoRoot,
+		Profile:  VerifyLint,
+		Stdout:   &bytes.Buffer{},
+		Stderr:   &bytes.Buffer{},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "workflow lint: .github/workflows/broken.yml:8:14: mapping values are not allowed")
 }
 
 // Validates: R-6.10.2

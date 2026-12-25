@@ -196,11 +196,9 @@ func newDriveKey(name, value string) (driveKey, error) {
 // section: an existing line is replaced, keeping its inline comment, and a
 // missing one is inserted after the header, in the order given.
 func withDriveKeysSet(data []byte, canonicalID driveid.CanonicalID, keys []driveKey) ([]byte, error) {
-	lines := parseLines(string(data))
-
-	headerIdx, found := findSectionByName(lines, canonicalID.String())
-	if !found {
-		return nil, fmt.Errorf("drive section %q not found in config", canonicalID.String())
+	lines, headerIdx, err := driveSectionLines(data, canonicalID)
+	if err != nil {
+		return nil, err
 	}
 
 	insertAt := headerIdx + 1
@@ -218,106 +216,116 @@ func withDriveKeysSet(data []byte, canonicalID driveid.CanonicalID, keys []drive
 	return []byte(renderLines(lines)), nil
 }
 
+// driveSectionLines is config text as lines, and the index of the drive's
+// section header in them.
+func driveSectionLines(data []byte, canonicalID driveid.CanonicalID) ([]parsedLine, int, error) {
+	lines := parseLines(string(data))
+	headerIdx, found := findSectionByName(lines, canonicalID.String())
+	if !found {
+		return nil, 0, fmt.Errorf("drive section %q not found in config", canonicalID.String())
+	}
+
+	return lines, headerIdx, nil
+}
+
+// withDriveKeysDeleted returns config text without the keys in the drive's
+// section. A key the section does not have is skipped.
+func withDriveKeysDeleted(data []byte, canonicalID driveid.CanonicalID, keys ...string) ([]byte, error) {
+	lines, headerIdx, err := driveSectionLines(data, canonicalID)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, key := range keys {
+		contentStart, contentEnd := sectionContentRange(lines, headerIdx)
+		if idx, found := findKeyInRange(lines, contentStart, contentEnd, key); found {
+			lines = slices.Delete(lines, idx, idx+1)
+		}
+	}
+
+	return []byte(renderLines(lines)), nil
+}
+
+// withDriveSectionDeleted returns config text without the drive's section and
+// the blank lines before its header.
+func withDriveSectionDeleted(data []byte, canonicalID driveid.CanonicalID) ([]byte, error) {
+	lines, headerIdx, err := driveSectionLines(data, canonicalID)
+	if err != nil {
+		return nil, err
+	}
+
+	_, contentEnd := sectionContentRange(lines, headerIdx)
+	start := headerIdx
+	for start > 0 && lines[start-1].kind == lineBlank {
+		start--
+	}
+
+	return []byte(renderLines(slices.Delete(lines, start, contentEnd))), nil
+}
+
+// editConfig replaces the text of the config file at path with what edit
+// makes of it, in one locked write.
+func (l configLocker) editConfig(ctx context.Context, path string, edit func(data []byte) ([]byte, error)) error {
+	return l.withMutationLock(ctx, path, false, func() error {
+		data, err := readManagedFile(path)
+		if err != nil {
+			return fmt.Errorf("reading config file: %w", err)
+		}
+		content, err := edit(data)
+		if err != nil {
+			return err
+		}
+
+		return atomicWriteFile(path, content)
+	})
+}
+
 // SetDrivePause records in one locked write that a drive is paused until the
 // given time, or, with the zero time, until it is resumed. The end time of an
 // earlier pause never outlives it, and no reader meets a timed pause without
 // its end.
 func SetDrivePause(ctx context.Context, path string, canonicalID driveid.CanonicalID, until time.Time) error {
-	return withConfigMutationLock(ctx, path, false, func() error {
-		return setDrivePauseSnapshot(path, canonicalID, until)
-	})
+	return defaultConfigLocker().setDrivePause(ctx, path, canonicalID, until)
 }
 
-func setDrivePauseSnapshot(path string, canonicalID driveid.CanonicalID, until time.Time) error {
-	data, err := readManagedFile(path)
-	if err != nil {
-		return fmt.Errorf("reading config file: %w", err)
-	}
-
+func (l configLocker) setDrivePause(
+	ctx context.Context, path string, canonicalID driveid.CanonicalID, until time.Time,
+) error {
 	keys := []driveKey{{name: pausedKey, formattedValue: "true"}}
-	if until.IsZero() {
-		lines, found := deleteDriveKeyFromSnapshot(data, canonicalID, pausedUntilKey)
-		if !found {
-			return fmt.Errorf("drive section %q not found in config", canonicalID.String())
-		}
-		data = []byte(renderLines(lines))
-	} else {
+	if !until.IsZero() {
 		keys = append(keys, driveKey{name: pausedUntilKey, formattedValue: tomlString(until.Format(time.RFC3339))})
 	}
 
-	content, err := withDriveKeysSet(data, canonicalID, keys)
-	if err != nil {
-		return err
-	}
+	return l.editConfig(ctx, path, func(data []byte) ([]byte, error) {
+		if until.IsZero() {
+			var err error
+			if data, err = withDriveKeysDeleted(data, canonicalID, pausedUntilKey); err != nil {
+				return nil, err
+			}
+		}
 
-	return atomicWriteFile(path, content)
+		return withDriveKeysSet(data, canonicalID, keys)
+	})
 }
 
 // ClearDrivePause removes a drive's pause and its end time in one locked
 // write. A drive that is not paused is left as it is.
 func ClearDrivePause(ctx context.Context, path string, canonicalID driveid.CanonicalID) error {
-	return deleteDriveKeys(ctx, path, canonicalID, pausedKey, pausedUntilKey)
+	return defaultConfigLocker().clearDrivePause(ctx, path, canonicalID)
 }
 
-// deleteDriveKeys removes keys from a drive section in one locked write, so
-// keys that only make sense together (`paused` and `paused_until`) go
-// together and a stuck lock holder is waited for once, not once per key.
-// Idempotent: a key the section does not have is skipped. Used by `resume`
-// and by the clearing of an expired timed pause.
-func deleteDriveKeys(ctx context.Context, path string, canonicalID driveid.CanonicalID, keys ...string) error {
-	return defaultConfigLocker().deleteDriveKeys(ctx, path, canonicalID, keys...)
-}
-
-func (l configLocker) deleteDriveKeys(
-	ctx context.Context,
-	path string,
-	canonicalID driveid.CanonicalID,
-	keys ...string,
-) error {
-	return l.withMutationLock(ctx, path, false, func() error {
-		return deleteDriveKeysSnapshot(path, canonicalID, keys)
+func (l configLocker) clearDrivePause(ctx context.Context, path string, canonicalID driveid.CanonicalID) error {
+	return l.editConfig(ctx, path, func(data []byte) ([]byte, error) {
+		return withDriveKeysDeleted(data, canonicalID, pausedKey, pausedUntilKey)
 	})
 }
 
-func deleteDriveKeysSnapshot(path string, canonicalID driveid.CanonicalID, keys []string) error {
-	data, err := readManagedFile(path)
-	if err != nil {
-		return fmt.Errorf("reading config file: %w", err)
-	}
-
-	for _, key := range keys {
-		lines, sectionFound := deleteDriveKeyFromSnapshot(data, canonicalID, key)
-		if !sectionFound {
-			return fmt.Errorf("drive section %q not found in config", canonicalID.String())
-		}
-		data = []byte(renderLines(lines))
-	}
-
-	return atomicWriteFile(path, data)
-}
-
-// DeleteDriveSection removes a drive section (header + all keys) from the
-// config file. Also removes blank lines immediately preceding the section
-// header for clean formatting. Used by `drive remove --purge` and
-// `logout --purge`.
+// DeleteDriveSection removes a drive section, header and keys, from the
+// config file.
 func DeleteDriveSection(ctx context.Context, path string, canonicalID driveid.CanonicalID) error {
-	return withConfigMutationLock(ctx, path, false, func() error {
-		return deleteDriveSectionSnapshot(path, canonicalID)
+	return defaultConfigLocker().editConfig(ctx, path, func(data []byte) ([]byte, error) {
+		return withDriveSectionDeleted(data, canonicalID)
 	})
-}
-
-func deleteDriveSectionSnapshot(path string, canonicalID driveid.CanonicalID) error {
-	data, err := readManagedFile(path)
-	if err != nil {
-		return fmt.Errorf("reading config file: %w", err)
-	}
-
-	lines, deleted := deleteDriveSectionFromSnapshot(data, canonicalID)
-	if !deleted {
-		return fmt.Errorf("drive section %q not found in config", canonicalID.String())
-	}
-
-	return atomicWriteFile(path, []byte(renderLines(lines)))
 }
 
 // chooseDefaultSyncDir computes a default sync directory for a drive. Uses a two-level
@@ -426,48 +434,6 @@ func sanitizePathComponent(s string) string {
 	}
 
 	return strings.Trim(result, "- ")
-}
-
-func deleteDriveKeyFromSnapshot(
-	data []byte,
-	canonicalID driveid.CanonicalID,
-	key string,
-) ([]parsedLine, bool) {
-	lines := parseLines(string(data))
-
-	headerIdx, found := findSectionByName(lines, canonicalID.String())
-	if !found {
-		return lines, false
-	}
-
-	contentStart, contentEnd := sectionContentRange(lines, headerIdx)
-	if idx, keyFound := findKeyInRange(lines, contentStart, contentEnd, key); keyFound {
-		lines = append(lines[:idx], lines[idx+1:]...)
-	}
-
-	return lines, true
-}
-
-func deleteDriveSectionFromSnapshot(
-	data []byte,
-	canonicalID driveid.CanonicalID,
-) ([]parsedLine, bool) {
-	lines := parseLines(string(data))
-
-	headerIdx, found := findSectionByName(lines, canonicalID.String())
-	if !found {
-		return lines, false
-	}
-
-	_, contentEnd := sectionContentRange(lines, headerIdx)
-
-	// Remove preceding blank lines for clean formatting.
-	blankStart := headerIdx
-	for blankStart > 0 && lines[blankStart-1].kind == lineBlank {
-		blankStart--
-	}
-
-	return append(lines[:blankStart], lines[contentEnd:]...), true
 }
 
 // atomicWriteFile writes data to a temporary file in the same directory as

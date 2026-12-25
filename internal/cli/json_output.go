@@ -13,8 +13,8 @@ import (
 // error texts are set once. The forbidigo rule in .golangci.yml refuses a
 // direct call of json.NewEncoder, json.Marshal or json.MarshalIndent in the
 // package's other non-test files. The one other file it exempts,
-// control_request.go, encodes only the perf capture request the CLI sends
-// over the control socket, which is not output.
+// control_request.go, encodes the requests the CLI sends to the running sync
+// over the control socket, which are not output.
 //
 // A list never prints as null. Each output type that can hold a list has one
 // normalizing step that turns every nil list into an empty one, and its

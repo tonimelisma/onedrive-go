@@ -134,7 +134,9 @@ Default sync folders:
 | Shared folder | `~/OneDrive-Shared/<folder name>` |
 
 If that folder is already used by another configured drive, a more specific
-name is chosen (with the display name, then the account ID added). Two
+name is chosen (with the display name, then the account ID added).
+`status`, `drive list` and the other commands show a drive's folder as the
+config file writes it, or as `login` would write the default. Two
 drives can never share or nest sync folders: overlapping `sync_dir` values are
 a configuration error. A drive's sync folder, set by `sync_dir` or the default
 above, and a folder onedrive-go keeps for itself can also never be the same

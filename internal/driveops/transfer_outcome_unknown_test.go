@@ -136,9 +136,7 @@ func TestSessionUpload_FailedLookupAfterAnUncertainFinalFragmentIsAnUnknownOutco
 				t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
 
 			requireOutcomeUnknownOfTheLookup(t, tc, err)
-			_, found, loadErr := store.Load(driveid.New("d1").String(), localPath)
-			require.NoError(t, loadErr)
-			assert.True(t, found, "the record is kept for the next attempt")
+			assert.True(t, hasUploadRecord(t, store, localPath), "the record is kept for the next attempt")
 		})
 	}
 }
@@ -164,9 +162,7 @@ func TestSessionUpload_FailedLookupAfterAnUncertainResumeIsAnUnknownOutcome(t *t
 
 			requireOutcomeUnknownOfTheLookup(t, tc, err)
 			assert.Zero(t, *creates, "no fresh session")
-			_, found, loadErr := store.Load(driveid.New("d1").String(), existingItemSessionKey(localPath, "item-1"))
-			require.NoError(t, loadErr)
-			assert.True(t, found, "the record is kept for the next attempt")
+			assert.True(t, hasUploadRecord(t, store, localPath), "the record is kept for the next attempt")
 		})
 	}
 }

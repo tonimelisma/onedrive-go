@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,7 +29,6 @@ import (
 // It is exported for one purpose: Root.Interpose, the seam tests use to put
 // an emulated filesystem under the sync tree.
 type Handle interface {
-	Open(name string) (*os.File, error)
 	OpenFile(name string, flag int, perm os.FileMode) (*os.File, error)
 	Stat(name string) (os.FileInfo, error)
 	Lstat(name string) (os.FileInfo, error)
@@ -51,13 +51,8 @@ type osRootHandle struct {
 	dir string
 }
 
-func (h *osRootHandle) Open(name string) (*os.File, error) {
-	//nolint:wrapcheck // openWithRoot adds the sync-tree boundary context.
-	return h.root.Open(name)
-}
-
 func (h *osRootHandle) OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
-	//nolint:wrapcheck // openWithRoot adds the sync-tree boundary context.
+	//nolint:wrapcheck // withRoot adds the sync-tree boundary context.
 	return h.root.OpenFile(name, flag, perm)
 }
 
@@ -335,51 +330,59 @@ func (r *Root) Abs(rel string) (string, error) {
 	return filepath.Join(r.dir, clean), nil
 }
 
-func (r *Root) openWithRoot(
+// withRoot is inRoot for an operation that answers nothing.
+func (r *Root) withRoot(
 	rel string,
-	opener func(root rootHandle, clean string) (*os.File, error),
-) (*os.File, error) {
+	errorFormat string,
+	operate func(root rootHandle, clean string) error,
+	more ...any,
+) error {
+	_, err := inRoot(r, rel, errorFormat, func(root rootHandle, clean string) (struct{}, error) {
+		return struct{}{}, operate(root, clean)
+	}, more...)
+
+	return err
+}
+
+// inRoot runs operate on rel through a freshly opened root handle, so every
+// name resolves inside the root rather than against a lexically joined
+// absolute path. A failure is worded by errorFormat, which takes the name of
+// rel and then more. When only the close of the root fails, operate's answer
+// comes back beside the error.
+func inRoot[T any](
+	r *Root,
+	rel string,
+	errorFormat string,
+	operate func(root rootHandle, clean string) (T, error),
+	more ...any,
+) (T, error) {
+	var none T
 	clean, err := cleanRelative(rel)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 
 	root, err := r.ops.openRoot(r.dir)
 	if err != nil {
-		return nil, fmt.Errorf("opening sync folder %s: %w", r.dir, r.normalizeRootNotExist(err))
+		return none, fmt.Errorf("opening sync folder %s: %w", r.dir, r.normalizeRootNotExist(err))
 	}
 
-	file, openErr := opener(root, clean)
-	openErr = r.normalizeNotExist(root, clean, openErr)
+	answer, operateErr := operate(root, clean)
+	operateErr = r.normalizeNotExist(root, clean, operateErr)
+	if operateErr != nil {
+		words := slices.Concat([]any{r.nameForMessage(clean)}, more, []any{operateErr})
+		operateErr = fmt.Errorf(errorFormat+": %w", words...)
+	}
 	closeErr := root.Close()
-	if openErr != nil {
-		if closeErr != nil {
-			return nil, localpath.JoinOnOneLine(openErr, closeErr)
-		}
-
-		return nil, fmt.Errorf("opening %s: %w", r.nameForMessage(clean), openErr)
-	}
-
 	if closeErr != nil {
-		if fileCloseErr := file.Close(); fileCloseErr != nil {
-			return nil, localpath.JoinOnOneLine(closeErr, fileCloseErr)
-		}
-
-		return nil, fmt.Errorf("closing sync folder %s: %w", r.dir, closeErr)
+		closeErr = fmt.Errorf("closing sync folder %s: %w", r.dir, closeErr)
 	}
 
-	return file, nil
+	return answer, localpath.JoinOnOneLine(operateErr, closeErr)
 }
 
 func (r *Root) Open(rel string) (*os.File, error) {
-	file, err := r.openWithRoot(rel, func(root rootHandle, clean string) (*os.File, error) {
-		return root.Open(clean)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return file, nil
+	return r.OpenFile(rel, os.O_RDONLY, 0)
 }
 
 func (r *Root) OpenAbs(abs string) (*os.File, error) {
@@ -392,90 +395,20 @@ func (r *Root) OpenAbs(abs string) (*os.File, error) {
 }
 
 func (r *Root) OpenFile(rel string, flag int, perm os.FileMode) (*os.File, error) {
-	file, err := r.openWithRoot(rel, func(root rootHandle, clean string) (*os.File, error) {
+	file, err := inRoot(r, rel, "opening %s", func(root rootHandle, clean string) (*os.File, error) {
 		return root.OpenFile(clean, flag, perm)
 	})
-	if err != nil {
-		return nil, err
+	if err != nil && file != nil {
+		return nil, localpath.JoinOnOneLine(err, file.Close())
 	}
 
-	return file, nil
+	return file, err
 }
 
 func (r *Root) Stat(rel string) (os.FileInfo, error) {
-	return r.statWithRoot(rel, "stating %s", func(root rootHandle, clean string) (os.FileInfo, error) {
+	return inRoot(r, rel, "stating %s", func(root rootHandle, clean string) (os.FileInfo, error) {
 		return root.Stat(clean)
 	})
-}
-
-func (r *Root) statWithRoot(
-	rel string,
-	errorFormat string,
-	stat func(root rootHandle, clean string) (os.FileInfo, error),
-) (os.FileInfo, error) {
-	clean, err := cleanRelative(rel)
-	if err != nil {
-		return nil, err
-	}
-
-	root, err := r.ops.openRoot(r.dir)
-	if err != nil {
-		return nil, fmt.Errorf("opening sync folder %s: %w", r.dir, r.normalizeRootNotExist(err))
-	}
-
-	info, statErr := stat(root, clean)
-	statErr = r.normalizeNotExist(root, clean, statErr)
-	closeErr := root.Close()
-	if statErr != nil {
-		if closeErr != nil {
-			return nil, localpath.JoinOnOneLine(statErr, closeErr)
-		}
-
-		return nil, fmt.Errorf(errorFormat+": %w", r.nameForMessage(clean), statErr)
-	}
-
-	if closeErr != nil {
-		return nil, fmt.Errorf("closing sync folder %s: %w", r.dir, closeErr)
-	}
-
-	return info, nil
-}
-
-// mutateWithRoot runs a mutating operation against a freshly opened root
-// handle. It mirrors openWithRoot/statWithRoot so every sync-tree side effect
-// resolves its name inside the root rather than against a lexically joined
-// absolute path.
-func (r *Root) mutateWithRoot(
-	rel string,
-	errorFormat string,
-	mutate func(root rootHandle, clean string) error,
-) error {
-	clean, err := cleanRelative(rel)
-	if err != nil {
-		return err
-	}
-
-	root, err := r.ops.openRoot(r.dir)
-	if err != nil {
-		return fmt.Errorf("opening sync folder %s: %w", r.dir, r.normalizeRootNotExist(err))
-	}
-
-	mutateErr := mutate(root, clean)
-	mutateErr = r.normalizeNotExist(root, clean, mutateErr)
-	closeErr := root.Close()
-	if mutateErr != nil {
-		if closeErr != nil {
-			return localpath.JoinOnOneLine(mutateErr, closeErr)
-		}
-
-		return fmt.Errorf(errorFormat+": %w", r.nameForMessage(clean), mutateErr)
-	}
-
-	if closeErr != nil {
-		return fmt.Errorf("closing sync folder %s: %w", r.dir, closeErr)
-	}
-
-	return nil
 }
 
 // nameForMessage is how error text names a rooted-relative path: relative to
@@ -490,7 +423,7 @@ func (r *Root) nameForMessage(clean string) string {
 }
 
 func (r *Root) Lstat(rel string) (os.FileInfo, error) {
-	return r.statWithRoot(rel, "stating %s without following links", func(root rootHandle, clean string) (os.FileInfo, error) {
+	return inRoot(r, rel, "stating %s without following links", func(root rootHandle, clean string) (os.FileInfo, error) {
 		return root.Lstat(clean)
 	})
 }
@@ -513,32 +446,9 @@ func (r *Root) PathStateNoFollow(rel string) (PathState, error) {
 }
 
 func (r *Root) ReadDir(rel string) ([]os.DirEntry, error) {
-	clean, err := cleanRelative(rel)
-	if err != nil {
-		return nil, err
-	}
-
-	root, err := r.ops.openRoot(r.dir)
-	if err != nil {
-		return nil, fmt.Errorf("opening sync folder %s: %w", r.dir, r.normalizeRootNotExist(err))
-	}
-
-	entries, readErr := fs.ReadDir(root.FS(), clean)
-	readErr = r.normalizeNotExist(root, clean, readErr)
-	closeErr := root.Close()
-	if readErr != nil {
-		if closeErr != nil {
-			return nil, localpath.JoinOnOneLine(readErr, closeErr)
-		}
-
-		return nil, fmt.Errorf("reading directory %s: %w", r.nameForMessage(clean), readErr)
-	}
-
-	if closeErr != nil {
-		return nil, fmt.Errorf("closing sync folder %s: %w", r.dir, closeErr)
-	}
-
-	return entries, nil
+	return inRoot(r, rel, "reading directory %s", func(root rootHandle, clean string) ([]os.DirEntry, error) {
+		return fs.ReadDir(root.FS(), clean)
+	})
 }
 
 // DirEmptyNoFollow reports whether rel is an empty directory. The final path
@@ -865,7 +775,7 @@ func (r *Root) MkdirAllNoFollow(rel string) error {
 // Remove deletes a single entry inside the sync root. Paths that resolve
 // outside the root fail closed.
 func (r *Root) Remove(rel string) error {
-	return r.mutateWithRoot(rel, "removing %s", func(root rootHandle, clean string) error {
+	return r.withRoot(rel, "removing %s", func(root rootHandle, clean string) error {
 		return r.ops.remove(root, clean)
 	})
 }
@@ -883,13 +793,9 @@ func (r *Root) RemoveEmptyDirNoFollow(rel string) error {
 		return fmt.Errorf("removing empty directory %s: directory is not empty", rel)
 	}
 
-	if err := r.mutateWithRoot(rel, "removing empty directory %s", func(root rootHandle, clean string) error {
+	return r.withRoot(rel, "removing empty directory %s", func(root rootHandle, clean string) error {
 		return r.ops.rmdir(root, clean)
-	}); err != nil {
-		return err
-	}
-
-	return nil
+	})
 }
 
 // RemoveAll deletes rel and its descendants inside the sync root. Paths that
@@ -898,7 +804,7 @@ func (r *Root) RemoveEmptyDirNoFollow(rel string) error {
 // disposable all the way down; a user's tree leaves by the verified local
 // delete, one entry at a time.
 func (r *Root) RemoveAll(rel string) error {
-	return r.mutateWithRoot(rel, "removing tree %s", func(root rootHandle, clean string) error {
+	return r.withRoot(rel, "removing tree %s", func(root rootHandle, clean string) error {
 		return root.RemoveAll(clean)
 	})
 }
@@ -908,36 +814,14 @@ func (r *Root) RemoveAll(rel string) error {
 // rename silently replaces its destination, so an escaping rename destroys
 // data the sync tree never owned.
 func (r *Root) Rename(srcRel, dstRel string) error {
-	srcClean, err := cleanRelative(srcRel)
-	if err != nil {
-		return err
-	}
 	dstClean, err := cleanRelative(dstRel)
 	if err != nil {
 		return err
 	}
 
-	root, err := r.ops.openRoot(r.dir)
-	if err != nil {
-		return fmt.Errorf("opening sync folder %s: %w", r.dir, r.normalizeRootNotExist(err))
-	}
-
-	renameErr := r.ops.rename(root, srcClean, dstClean)
-	renameErr = r.normalizeNotExist(root, srcClean, renameErr)
-	closeErr := root.Close()
-	if renameErr != nil {
-		if closeErr != nil {
-			return localpath.JoinOnOneLine(renameErr, closeErr)
-		}
-
-		return fmt.Errorf("renaming %s to %s: %w", r.nameForMessage(srcClean), r.nameForMessage(dstClean), renameErr)
-	}
-
-	if closeErr != nil {
-		return fmt.Errorf("closing sync folder %s: %w", r.dir, closeErr)
-	}
-
-	return nil
+	return r.withRoot(srcRel, "renaming %s to %s", func(root rootHandle, srcClean string) error {
+		return r.ops.rename(root, srcClean, dstClean)
+	}, r.nameForMessage(dstClean))
 }
 
 func (r *Root) SameFile(srcRel, dstRel string) (bool, error) {
@@ -1062,7 +946,7 @@ func (r *Root) renameToTemporarySibling(srcRel, parent, tempStem string, attempt
 // Chtimes sets access and modification times inside the sync root. See the
 // osRootHandle.Chtimes note for the upstream Unix symlink-swap caveat.
 func (r *Root) Chtimes(rel string, atime time.Time, mtime time.Time) error {
-	return r.mutateWithRoot(rel, "setting times on %s", func(root rootHandle, clean string) error {
+	return r.withRoot(rel, "setting times on %s", func(root rootHandle, clean string) error {
 		return root.Chtimes(clean, atime, mtime)
 	})
 }

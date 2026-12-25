@@ -25,11 +25,10 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 		return err
 	}
 
-	target, selected, err := cc.selectedAccount(snapshot.Stored, "search with")
+	account, err := cc.selectedAccount(snapshot.Stored, "search with")
 	if err != nil {
 		return err
 	}
-	account := target.orNone(selected)
 
 	businessAccounts := searchableBusinessAccounts(snapshot.Accounts, account)
 	isAsked := func(entry accountView) bool {

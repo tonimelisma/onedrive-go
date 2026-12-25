@@ -684,6 +684,9 @@ linters:
         linters:
           - forbidigo
         text: encode command output only through writeJSONDocument
-      - path: internal/devtool/(fsutil|live_env)\.go
+      # The verification tool runs git, go and gh and reads the repository's
+      # own files by name; both are what it is for.
+      - path: ^internal/devtool/
         linters:
           - gosec
+        text: '^G(204|304):'

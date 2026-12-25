@@ -29,7 +29,6 @@ const commandStopGrace = 10 * time.Second
 // program is interrupted, as Ctrl-C does it, so a sync a benchmark measures
 // stops cleanly and `go test` stops its tests.
 func devtoolCommand(ctx context.Context, cwd string, env []string, name string, args []string) *exec.Cmd {
-	//nolint:gosec // command names and args come from fixed devtool subcommands, not shell input.
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = cwd
 	cmd.Env = env

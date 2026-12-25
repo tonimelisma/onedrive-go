@@ -22,24 +22,23 @@ func testLogger() *slog.Logger {
 var errRoundTripUnexpected = errors.New("unexpected round trip")
 
 // Validates: R-6.2.10, R-6.8.8
-func TestBootstrapMetadataClient(t *testing.T) {
+func TestRetryingClient_HasNoTimeoutOfItsOwn(t *testing.T) {
 	t.Parallel()
 
-	client := BootstrapMetadataClient(testLogger(), nil, nil)
+	client := RetryingClient(testLogger(), nil, nil, nil)
 
 	require.NotNil(t, client)
-	assert.Zero(t, client.Timeout, "bootstrap metadata client must not use http.Client.Timeout")
+	assert.Zero(t, client.Timeout, "the client must not use http.Client.Timeout")
 
 	rt, ok := client.Transport.(*retry.RetryTransport)
-	require.True(t, ok, "bootstrap metadata client should use RetryTransport")
+	require.True(t, ok, "the client should use RetryTransport")
 
 	perfRT, ok := rt.Inner.(perf.RoundTripper)
-	require.True(t, ok, "bootstrap metadata inner transport should be perf.RoundTripper")
+	require.True(t, ok, "the inner transport should be perf.RoundTripper")
 
 	inner, ok := perfRT.Inner.(*http.Transport)
-	require.True(t, ok, "bootstrap metadata inner transport should be *http.Transport")
-	assert.Equal(t, metadataResponseHeaderTimeout, inner.ResponseHeaderTimeout)
-	assert.Nil(t, rt.ThrottleGate, "bootstrap metadata should not share throttle state")
+	require.True(t, ok, "the inner transport should be *http.Transport")
+	assert.Equal(t, graphResponseHeaderTimeout, inner.ResponseHeaderTimeout)
 }
 
 // Validates: R-6.8.27
@@ -78,6 +77,7 @@ func TestSyncClientSet_NoRetryTransport(t *testing.T) {
 
 	require.NotNil(t, clients.Meta)
 	require.NotNil(t, clients.Transfer)
+	assert.NotSame(t, clients.Meta, clients.Transfer, "a transfer never waits for a connection of the metadata client")
 	assert.Zero(t, clients.Meta.Timeout, "sync metadata client must not use http.Client.Timeout")
 	assert.Zero(t, clients.Transfer.Timeout, "sync transfer client must not use http.Client.Timeout")
 	_, hasRetryTransport := clients.Meta.Transport.(*retry.RetryTransport)
@@ -88,14 +88,14 @@ func TestSyncClientSet_NoRetryTransport(t *testing.T) {
 
 	metaTransport, ok := metaPerfRT.Inner.(*http.Transport)
 	require.True(t, ok, "sync metadata inner transport should be *http.Transport")
-	assert.Equal(t, metadataResponseHeaderTimeout, metaTransport.ResponseHeaderTimeout)
+	assert.Equal(t, graphResponseHeaderTimeout, metaTransport.ResponseHeaderTimeout)
 
 	transferPerfRT, ok := clients.Transfer.Transport.(perf.RoundTripper)
 	require.True(t, ok, "sync transfer transport should be perf.RoundTripper")
 
 	transferTransport, ok := transferPerfRT.Inner.(*http.Transport)
 	require.True(t, ok, "sync transfer inner transport should be *http.Transport")
-	assert.Equal(t, transferResponseHeaderTimeout, transferTransport.ResponseHeaderTimeout)
+	assert.Equal(t, graphResponseHeaderTimeout, transferTransport.ResponseHeaderTimeout)
 }
 
 // Validates: R-6.2.10
@@ -111,16 +111,16 @@ func TestBuildTransport_PanicsWhenDefaultTransportIsNotHTTPTransport(t *testing.
 	require.PanicsWithValue(t,
 		"BUG: http.DefaultTransport is not *http.Transport",
 		func() {
-			_ = buildTransport(metadataResponseHeaderTimeout)
+			_ = buildTransport(graphResponseHeaderTimeout)
 		},
 	)
 }
 
 // Validates: R-6.8.8
-func TestInteractiveMetadataClient_TransportRetryDeadlineIsRetryable(t *testing.T) {
+func TestRetryingClient_TransportRetryDeadlineIsRetryable(t *testing.T) {
 	t.Parallel()
 
-	retryTransport, ok := InteractiveMetadataClient(testLogger(), &retry.ThrottleGate{}, nil, nil).Transport.(*retry.RetryTransport)
+	retryTransport, ok := RetryingClient(testLogger(), &retry.ThrottleGate{}, nil, nil).Transport.(*retry.RetryTransport)
 	require.True(t, ok)
 
 	var attempts int
@@ -162,10 +162,10 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // Validates: R-6.8.20
-func TestTransferTransport_PingsIdleHTTP2Connections(t *testing.T) {
+func TestBuildTransport_PingsIdleHTTP2Connections(t *testing.T) {
 	t.Parallel()
 
-	transport := transferTransport()
+	transport := buildTransport(graphResponseHeaderTimeout)
 
 	// TCP keepalive cannot see an HTTP/2 peer that stopped answering on a
 	// live connection; without pings such a transfer hung forever.

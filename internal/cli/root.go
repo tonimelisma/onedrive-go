@@ -381,7 +381,7 @@ func initializeCLIContext(
 	cc := &CLIContext{
 		OutputWriter: outputWriter,
 		Flags:        flags,
-		Logger:       buildLoggerWithStatusWriter(nil, flags, statusWriter),
+		Logger:       buildLoggerWithStatusWriter(config.LoggingConfig{}, flags, statusWriter),
 		StatusWriter: statusWriter,
 		CfgPath:      config.ResolveConfigPath(env, config.CLIOverrides{ConfigPath: flags.ConfigPath}, bootstrapLogger),
 		Env:          env,

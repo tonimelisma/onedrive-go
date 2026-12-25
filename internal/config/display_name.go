@@ -29,9 +29,9 @@ func DefaultDisplayName(cid driveid.CanonicalID, account string) string {
 	}
 }
 
-// driveDisplayName is the name a configured drive goes by: its section's
+// DriveDisplayName is the name a configured drive goes by: its section's
 // display_name, or the default.
-func (c *Catalog) driveDisplayName(cid driveid.CanonicalID, drive *Drive) string {
+func (c *Catalog) DriveDisplayName(cid driveid.CanonicalID, drive *Drive) string {
 	if drive.DisplayName != "" {
 		return drive.DisplayName
 	}

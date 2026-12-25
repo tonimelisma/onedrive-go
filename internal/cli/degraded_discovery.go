@@ -21,39 +21,34 @@ type accountDegradedNotice struct {
 	Action      string `json:"action,omitempty"`
 }
 
-func degradedReasonText(reason string) string {
+// degradedText says what a source that did not answer means for the account
+// and what to do about it.
+func degradedText(reason string) (what, action string) {
 	switch reason {
 	case driveCatalogUnavailableReason:
-		return "Couldn't finish loading live drive information for this account."
+		return "Couldn't finish loading live drive information for this account.",
+			"No action is needed. Try 'onedrive-go status' or " +
+				"'onedrive-go drive list' again later. Configured drives and " +
+				"commands against known drives may still work."
 	case sharedDiscoveryUnavailableReason:
-		return "Couldn't finish loading live shared items for this account."
+		return "Couldn't finish loading live shared items for this account.",
+			"No action is needed. Try 'onedrive-go shared' or " +
+				"'onedrive-go drive list' again later. Commands against already-known " +
+				"shared targets may still work."
 	default:
-		return ""
-	}
-}
-
-func degradedAction(reason string) string {
-	switch reason {
-	case driveCatalogUnavailableReason:
-		return "No action is needed. Try 'onedrive-go status' or " +
-			"'onedrive-go drive list' again later. Configured drives and " +
-			"commands against known drives may still work."
-	case sharedDiscoveryUnavailableReason:
-		return "No action is needed. Try 'onedrive-go shared' or " +
-			"'onedrive-go drive list' again later. Commands against already-known " +
-			"shared targets may still work."
-	default:
-		return ""
+		return "", ""
 	}
 }
 
 func degradedNotice(account *accountView, reason string) accountDegradedNotice {
+	_, action := degradedText(reason)
+
 	return accountDegradedNotice{
 		Email:       account.Email,
 		DisplayName: account.DisplayName,
 		DriveType:   account.DriveType,
 		Reason:      reason,
-		Action:      degradedAction(reason),
+		Action:      action,
 	}
 }
 
@@ -68,23 +63,32 @@ func printAccountDegradedText(w io.Writer, header string, items []accountDegrade
 
 	for i := range items {
 		acct := &items[i]
-		nameLabel := acct.Email
-		if acct.DisplayName != "" {
-			nameLabel = fmt.Sprintf("%s (%s)", acct.DisplayName, acct.Email)
-		}
-
-		if err := writef(w, "  %s — %s\n", nameLabel, acct.DriveType); err != nil {
+		what, _ := degradedText(acct.Reason)
+		if err := printAccountNotice(w, acct.DisplayName, acct.Email, acct.DriveType, what, acct.Action); err != nil {
 			return err
 		}
-		if reasonText := degradedReasonText(acct.Reason); reasonText != "" {
-			if err := writef(w, "    %s\n", reasonText); err != nil {
-				return err
-			}
+	}
+
+	return nil
+}
+
+// printAccountNotice writes one account of a notice: its name and details on
+// one line, then what is wrong and what to do, each when it is known.
+func printAccountNotice(w io.Writer, displayName, email, details, what, action string) error {
+	label := email
+	if displayName != "" {
+		label = fmt.Sprintf("%s (%s)", displayName, email)
+	}
+	if err := writef(w, "  %s — %s\n", label, details); err != nil {
+		return err
+	}
+
+	for _, line := range []string{what, action} {
+		if line == "" {
+			continue
 		}
-		if acct.Action != "" {
-			if err := writef(w, "    %s\n", acct.Action); err != nil {
-				return err
-			}
+		if err := writef(w, "    %s\n", line); err != nil {
+			return err
 		}
 	}
 

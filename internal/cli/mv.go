@@ -157,11 +157,6 @@ func movesFolderIntoItself(sourceItem *graph.Item, sourcePath, destPath string, 
 	return sourceItem.IsFolder && !dest.sameItem && isWithinRemotePath(moveTargetPath(destPath, dest), sourcePath)
 }
 
-// isSelfReference returns true when --force resolved to the source item itself.
-func isSelfReference(sourceID string, dest destInfo) bool {
-	return dest.existingID != "" && dest.existingID == sourceID
-}
-
 // isNoOpMove returns true when the resolved destination is the same as the source.
 func isNoOpMove(dest destInfo, sourceParentID, sourceName string) bool {
 	return dest.parentID == sourceParentID && dest.newName == sourceName
@@ -245,20 +240,15 @@ func runMv(cmd *cobra.Command, args []string, force bool) error {
 	}
 
 	// With --force, an existing destination is set aside, not deleted, until
-	// the move has landed. When the existing file is the source itself
-	// (two paths to one item) there is nothing to set aside.
-	replaced := dest
-	if isSelfReference(sourceItem.ID, dest) {
-		replaced.existingID = ""
-	}
-
+	// the move has landed. It is never the source: resolveDest leaves
+	// existingID empty for that.
 	displayDest := moveTargetPath(destPath, dest)
 	var moved *graph.Item
 	if force {
 		hintAboutLeftoverAside(ctx, cc, session, destPath, dest)
 	}
 
-	err = replaceDestination(ctx, cc, session, displayDest, replaced, time.Now(), func() error {
+	err = replaceDestination(ctx, cc, session, displayDest, dest, time.Now(), func() error {
 		var moveErr error
 		moved, moveErr = session.MoveItem(ctx, sourceItem.ID, moveParentID, moveName, sourceItem.ModifiedAt)
 		if moveErr != nil {

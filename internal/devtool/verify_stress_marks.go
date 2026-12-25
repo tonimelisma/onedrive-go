@@ -36,7 +36,7 @@ func readStressMarks(repoRoot string) ([]string, error) {
 		if !strings.HasSuffix(rel, "_test.go") {
 			return nil
 		}
-		source, err := os.ReadFile(path) //nolint:gosec // path comes from the walk of the repository
+		source, err := os.ReadFile(path)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", rel, err)
 		}

@@ -670,8 +670,8 @@ func TestDefaultSyncDir_ASharedDriveIsOneFolderForItselfAndForTheOthers(t *testi
 	others := readOtherSyncDirs(t, cfg, personalCID)
 
 	require.Len(t, others, 1)
-	assert.Equal(t, ExpandTilde("~/OneDrive-Shared/Team Plans"), own)
-	assert.Equal(t, own, ExpandTilde(others[0]))
+	assert.Equal(t, "~/OneDrive-Shared/Team Plans", own)
+	assert.Equal(t, own, others[0])
 }
 
 func TestOtherSyncDirs_SkipsEmptyBaseName(t *testing.T) {

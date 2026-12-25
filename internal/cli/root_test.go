@@ -66,11 +66,8 @@ func TestBuildLoggerWithStatusWriter_Level(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			var cfg *config.ResolvedDrive
-			if tc.logLevel != "" {
-				cfg = &config.ResolvedDrive{LoggingConfig: config.LoggingConfig{LogLevel: tc.logLevel}}
-			}
-			handler := buildLoggerWithStatusWriter(cfg, tc.flags, nil).Handler()
+			logging := config.LoggingConfig{LogLevel: tc.logLevel}
+			handler := buildLoggerWithStatusWriter(logging, tc.flags, nil).Handler()
 
 			assert.True(t, handler.Enabled(t.Context(), tc.want))
 			assert.False(t, handler.Enabled(t.Context(), tc.want-1))
@@ -572,7 +569,7 @@ sync_dir = "` + tmpDir + `/OneDrive"
 	require.NoError(t, err)
 
 	flags := CLIFlags{ConfigPath: cfgFile}
-	logger := buildLoggerWithStatusWriter(nil, flags, nil)
+	logger := buildLoggerWithStatusWriter(config.LoggingConfig{}, flags, nil)
 
 	cmd := newRootCmdWithWriters(nil, nil)
 	cmd.SetContext(t.Context())
@@ -687,7 +684,7 @@ func TestLoadAndResolve_InvalidTOML(t *testing.T) {
 	require.NoError(t, err)
 
 	flags := CLIFlags{ConfigPath: cfgFile}
-	logger := buildLoggerWithStatusWriter(nil, flags, nil)
+	logger := buildLoggerWithStatusWriter(config.LoggingConfig{}, flags, nil)
 
 	cmd := newRootCmdWithWriters(nil, nil)
 	cmd.SetContext(t.Context())
@@ -712,7 +709,7 @@ sync_dir = "` + tmpDir + `/two"
 	require.NoError(t, err)
 
 	flags := CLIFlags{ConfigPath: cfgFile}
-	logger := buildLoggerWithStatusWriter(nil, flags, nil)
+	logger := buildLoggerWithStatusWriter(config.LoggingConfig{}, flags, nil)
 
 	cmd := newRootCmdWithWriters(nil, nil)
 	cmd.SetContext(t.Context())
@@ -733,7 +730,7 @@ func TestLoadAndResolve_NoDoubleWrapping(t *testing.T) {
 	require.NoError(t, err)
 
 	flags := CLIFlags{ConfigPath: cfgFile}
-	logger := buildLoggerWithStatusWriter(nil, flags, nil)
+	logger := buildLoggerWithStatusWriter(config.LoggingConfig{}, flags, nil)
 
 	cmd := newRootCmdWithWriters(nil, nil)
 	cmd.SetContext(t.Context())
@@ -753,10 +750,8 @@ func TestBuildHandlerWithStatusWriter_FormatText(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogFormat: "text"},
-	}
-	handler := buildHandlerWithStatusWriter(&buf, cfg, &slog.HandlerOptions{})
+	logging := config.LoggingConfig{LogFormat: "text"}
+	handler := buildHandlerWithStatusWriter(&buf, logging, &slog.HandlerOptions{})
 	_, ok := handler.(*slog.TextHandler)
 	assert.True(t, ok, "expected *slog.TextHandler")
 }
@@ -765,10 +760,8 @@ func TestBuildHandlerWithStatusWriter_FormatJSON(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogFormat: "json"},
-	}
-	handler := buildHandlerWithStatusWriter(&buf, cfg, &slog.HandlerOptions{})
+	logging := config.LoggingConfig{LogFormat: "json"}
+	handler := buildHandlerWithStatusWriter(&buf, logging, &slog.HandlerOptions{})
 	_, ok := handler.(*slog.JSONHandler)
 	assert.True(t, ok, "expected *slog.JSONHandler")
 }
@@ -780,10 +773,8 @@ func TestBuildHandlerWithStatusWriter_FormatAutoIsHumanAtDefaultVerbosity(t *tes
 	// The console is for people: auto never switches it to JSON, even when
 	// stderr is not a terminal (structured history belongs in log_file).
 	var buf bytes.Buffer
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogFormat: "auto"},
-	}
-	handler := buildHandlerWithStatusWriter(&buf, cfg, &slog.HandlerOptions{Level: slog.LevelWarn})
+	logging := config.LoggingConfig{LogFormat: "auto"}
+	handler := buildHandlerWithStatusWriter(&buf, logging, &slog.HandlerOptions{Level: slog.LevelWarn})
 	_, ok := handler.(*consoleLogHandler)
 	require.True(t, ok, "expected *consoleLogHandler at default verbosity")
 
@@ -796,31 +787,18 @@ func TestBuildHandlerWithStatusWriter_FormatAutoVerboseKeepsTimestampedDetail(t 
 	t.Parallel()
 
 	var buf bytes.Buffer
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogFormat: "auto"},
-	}
-	handler := buildHandlerWithStatusWriter(&buf, cfg, &slog.HandlerOptions{Level: slog.LevelInfo})
+	logging := config.LoggingConfig{LogFormat: "auto"}
+	handler := buildHandlerWithStatusWriter(&buf, logging, &slog.HandlerOptions{Level: slog.LevelInfo})
 	_, ok := handler.(*slog.TextHandler)
 	assert.True(t, ok, "--verbose keeps full key=value detail")
-}
-
-func TestBuildHandlerWithStatusWriter_NilConfigUsesText(t *testing.T) {
-	t.Parallel()
-
-	var buf bytes.Buffer
-	handler := buildHandlerWithStatusWriter(&buf, nil, &slog.HandlerOptions{})
-	_, ok := handler.(*slog.TextHandler)
-	assert.True(t, ok, "nil config should use *slog.TextHandler")
 }
 
 func TestBuildHandlerWithStatusWriter_EmptyFormatUsesText(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogFormat: ""},
-	}
-	handler := buildHandlerWithStatusWriter(&buf, cfg, &slog.HandlerOptions{})
+	logging := config.LoggingConfig{LogFormat: ""}
+	handler := buildHandlerWithStatusWriter(&buf, logging, &slog.HandlerOptions{})
 	_, ok := handler.(*slog.TextHandler)
 	assert.True(t, ok, "empty format should use *slog.TextHandler")
 }
@@ -831,10 +809,8 @@ func TestBuildHandlerWithStatusWriter_UnknownFormatFallsBackWithoutWriting(t *te
 	t.Parallel()
 
 	var buf bytes.Buffer
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogFormat: "xml"},
-	}
-	handler := buildHandlerWithStatusWriter(&buf, cfg, &slog.HandlerOptions{})
+	logging := config.LoggingConfig{LogFormat: "xml"}
+	handler := buildHandlerWithStatusWriter(&buf, logging, &slog.HandlerOptions{})
 
 	_, ok := handler.(*slog.TextHandler)
 	assert.True(t, ok, "unknown format should fall back to *slog.TextHandler")
@@ -858,14 +834,12 @@ func TestBuildHandlerWithStatusWriter_JSONOutputFormat(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{
-			LogFormat: "json",
-			LogLevel:  "debug",
-		},
+	logging := config.LoggingConfig{
+		LogFormat: "json",
+		LogLevel:  "debug",
 	}
 	opts := &slog.HandlerOptions{Level: slog.LevelDebug}
-	handler := buildHandlerWithStatusWriter(&buf, cfg, opts)
+	handler := buildHandlerWithStatusWriter(&buf, logging, opts)
 	logger := slog.New(handler)
 
 	logger.Info("test message", slog.String("key", "value"))
@@ -883,15 +857,13 @@ func TestBuildHandlerWithStatusWriter_JSONFormatWithDebugLevel(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{
-			LogFormat: "json",
-			LogLevel:  "debug",
-		},
+	logging := config.LoggingConfig{
+		LogFormat: "json",
+		LogLevel:  "debug",
 	}
-	level := resolveFileLogLevel(cfg)
+	level := resolveFileLogLevel(logging)
 	opts := &slog.HandlerOptions{Level: level}
-	handler := buildHandlerWithStatusWriter(&buf, cfg, opts)
+	handler := buildHandlerWithStatusWriter(&buf, logging, opts)
 
 	// Verify correct handler type.
 	_, ok := handler.(*slog.JSONHandler)
@@ -927,11 +899,9 @@ func TestIsWriterTTY_File(t *testing.T) {
 func TestResolveFileLogLevel_UnknownLogLevel(t *testing.T) {
 	t.Parallel()
 
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogLevel: "bogus"},
-	}
+	logging := config.LoggingConfig{LogLevel: "bogus"}
 
-	level := resolveFileLogLevel(cfg)
+	level := resolveFileLogLevel(logging)
 
 	assert.Equal(t, slog.LevelInfo, level)
 }
@@ -1085,9 +1055,9 @@ func TestMultiHandler_WithGroup(t *testing.T) {
 func TestBuildLoggerDualWithStatusWriter_NoLogFile(t *testing.T) {
 	t.Parallel()
 
-	cfg := &config.ResolvedDrive{}
+	logging := config.LoggingConfig{}
 	flags := CLIFlags{}
-	logger, closer, openErr := buildLoggerDualWithStatusWriter(cfg, flags, nil)
+	logger, closer, openErr := buildLoggerDualWithStatusWriter(logging, flags, nil)
 	require.NoError(t, openErr)
 	assert.NotNil(t, logger)
 	assert.Nil(t, closer, "closer should be nil when no log file is set")
@@ -1097,15 +1067,13 @@ func TestBuildLoggerDualWithStatusWriter_LogFileOpenFailureFallsBack(t *testing.
 	parentFile := filepath.Join(t.TempDir(), "not-a-dir")
 	require.NoError(t, os.WriteFile(parentFile, []byte("x"), 0o600))
 
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{
-			LogFile:  filepath.Join(parentFile, "test.log"),
-			LogLevel: "debug",
-		},
+	logging := config.LoggingConfig{
+		LogFile:  filepath.Join(parentFile, "test.log"),
+		LogLevel: "debug",
 	}
 
 	var statusBuf bytes.Buffer
-	logger, closer, openErr := buildLoggerDualWithStatusWriter(cfg, CLIFlags{}, &statusBuf)
+	logger, closer, openErr := buildLoggerDualWithStatusWriter(logging, CLIFlags{}, &statusBuf)
 	require.Error(t, openErr, "the builder says why the log file did not open")
 	assert.NotNil(t, logger)
 	assert.Nil(t, closer, "log open failure should fall back to console-only logging")
@@ -1139,12 +1107,10 @@ func TestBuildLoggerDualWithStatusWriter_ReportsAnExpiredLogItCannotRemoveOnce(t
 		assert.NoError(t, os.Chmod(dir, 0o700))
 	})
 
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogFile: logPath, LogLevel: "debug", LogRetentionDays: 7},
-	}
+	logging := config.LoggingConfig{LogFile: logPath, LogLevel: "debug", LogRetentionDays: 7}
 
 	var console bytes.Buffer
-	logger, closer, openErr := buildLoggerDualWithStatusWriter(cfg, CLIFlags{}, &console)
+	logger, closer, openErr := buildLoggerDualWithStatusWriter(logging, CLIFlags{}, &console)
 	require.NoError(t, openErr)
 	require.NotNil(t, logger)
 	require.NotNil(t, closer, "the log opens although retention failed")
@@ -1162,15 +1128,13 @@ func TestBuildLoggerDualWithStatusWriter_WithLogFile(t *testing.T) {
 	t.Parallel()
 
 	logPath := filepath.Join(t.TempDir(), "test.log")
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{
-			LogFile:  logPath,
-			LogLevel: "debug",
-		},
+	logging := config.LoggingConfig{
+		LogFile:  logPath,
+		LogLevel: "debug",
 	}
 	flags := CLIFlags{}
 
-	logger, closer, openErr := buildLoggerDualWithStatusWriter(cfg, flags, nil)
+	logger, closer, openErr := buildLoggerDualWithStatusWriter(logging, flags, nil)
 	require.NoError(t, openErr)
 	require.NotNil(t, logger)
 	require.NotNil(t, closer, "closer should be non-nil when log file is set")
@@ -1189,15 +1153,13 @@ func TestBuildLoggerDualWithStatusWriter_FileGetsJSON(t *testing.T) {
 	t.Parallel()
 
 	logPath := filepath.Join(t.TempDir(), "json.log")
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{
-			LogFile:  logPath,
-			LogLevel: "info",
-		},
+	logging := config.LoggingConfig{
+		LogFile:  logPath,
+		LogLevel: "info",
 	}
 	flags := CLIFlags{}
 
-	logger, closer, openErr := buildLoggerDualWithStatusWriter(cfg, flags, nil)
+	logger, closer, openErr := buildLoggerDualWithStatusWriter(logging, flags, nil)
 	require.NoError(t, openErr)
 	require.NotNil(t, closer)
 
@@ -1218,15 +1180,13 @@ func TestBuildLoggerDualWithStatusWriter_InfoLevelGoesToFileNotConsole(t *testin
 	t.Parallel()
 
 	logPath := filepath.Join(t.TempDir(), "info.log")
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{
-			LogFile:  logPath,
-			LogLevel: "info",
-		},
+	logging := config.LoggingConfig{
+		LogFile:  logPath,
+		LogLevel: "info",
 	}
 	var console bytes.Buffer
 
-	logger, closer, openErr := buildLoggerDualWithStatusWriter(cfg, CLIFlags{}, &console)
+	logger, closer, openErr := buildLoggerDualWithStatusWriter(logging, CLIFlags{}, &console)
 	require.NoError(t, openErr)
 	require.NotNil(t, closer)
 
@@ -1245,16 +1205,14 @@ func TestBuildLoggerDualWithStatusWriter_IndependentLevels(t *testing.T) {
 	t.Parallel()
 
 	logPath := filepath.Join(t.TempDir(), "levels.log")
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{
-			LogFile:  logPath,
-			LogLevel: "debug",
-		},
+	logging := config.LoggingConfig{
+		LogFile:  logPath,
+		LogLevel: "debug",
 	}
 	// CLI flag sets console to error-only, but file should still get debug.
 	flags := CLIFlags{Quiet: true}
 
-	logger, closer, openErr := buildLoggerDualWithStatusWriter(cfg, flags, nil)
+	logger, closer, openErr := buildLoggerDualWithStatusWriter(logging, flags, nil)
 	require.NoError(t, openErr)
 	require.NotNil(t, closer)
 

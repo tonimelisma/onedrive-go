@@ -21,14 +21,11 @@ const (
 	// nightlyReportJob is the job of ci.yml that reports the run it is part
 	// of. It runs after every other job, so the report leaves it out.
 	nightlyReportJob = "nightly-report"
-	// nightlyAggregateJob fails whenever a verify job it waits for did not
-	// succeed, so its failure repeats theirs.
-	nightlyAggregateJob = "verify"
 	// nightlySeedsJob runs the seeds profile, the night's search of new model
 	// seeds.
 	nightlySeedsJob = "model-seeds"
-	// ciRaceJob runs the race profile on every push to main; the aggregate
-	// waits for it, and the schedule skips it.
+	// ciRaceJob runs the race profile on every push to main; the schedule
+	// skips it.
 	ciRaceJob           = "verify-race"
 	nightlyRunListLimit = "10"
 	// nightlyStaleAfter ends a nightly verdict's life: the schedule is daily,
@@ -57,13 +54,6 @@ const (
 	nightlyRunViewFields = "databaseId,event,headBranch,headSha,url,jobs"
 )
 
-// nightlyAggregateNeeds are the jobs the aggregate job waits for, whose
-// failures it repeats. TestNightlyRequiredJobsExistInWorkflow holds the list
-// to its needs: in ci.yml.
-func nightlyAggregateNeeds() []string {
-	return []string{ciTestedJob, "verify-lint", "verify-unit", ciRaceJob, "verify-full"}
-}
-
 // ciTestedJob is the CI job that decides whether the slow jobs may skip a
 // tree an earlier run passed (script/ci-tested-tree). It runs on every event
 // and never skips anything on the schedule. The night does not require it
@@ -76,7 +66,7 @@ const ciTestedJob = "tested"
 // parentheses. TestNightlyRequiredJobsExistInWorkflow holds the list to the
 // workflow's scheduled jobs and to the report job's needs.
 func nightlyRequiredJobs() []string {
-	return []string{"verify-full", nightlyAggregateJob, "stress", nightlySeedsJob, "e2e"}
+	return []string{"verify-full", "stress", nightlySeedsJob, "e2e"}
 }
 
 // nightlyJobResult is how one job of a scheduled run ended, in the words the
@@ -240,33 +230,16 @@ func nightlyFailedJobs(reports []nightlyJobReport) []nightlyJobReport {
 	return failed
 }
 
-// nightlyAggregateRepeats reports whether reports[i] is the aggregate job
-// failing alongside a job it waits for, whose failure it only repeats.
-func nightlyAggregateRepeats(reports []nightlyJobReport, i int) bool {
-	if reports[i].workflowJob() != nightlyAggregateJob {
-		return false
-	}
-	needs := nightlyAggregateNeeds()
-	for j := range reports {
-		if other := &reports[j]; other.result.failsTheNight() && slices.Contains(needs, other.workflowJob()) {
-			return true
-		}
-	}
-
-	return false
-}
-
 // attributeNightlyFailures reads the log of every job that failed the night
 // and has one, and records what the failure records in it name
-// (verifyStepFailure), the one thing taken from a log. The aggregate job's log
-// is not read while a job it waits for failed. A log that cannot be read,
+// (verifyStepFailure), the one thing taken from a log. A log that cannot be read,
 // after the client's retries, is recorded as such and the next job's log is
 // read: a job's verdict never depends on its log; why the read failed is kept
 // with the job, so the report says it (nightlyLogReadFailure). Only a
 // canceled context ends the reads.
 func attributeNightlyFailures(ctx context.Context, gh ghClient, repoRoot string, reports []nightlyJobReport) error {
 	for i := range reports {
-		if !reports[i].hasLog() || nightlyAggregateRepeats(reports, i) {
+		if !reports[i].hasLog() {
 			continue
 		}
 		log, err := readNightlyJobLog(ctx, gh, repoRoot, reports[i].name, reports[i].id)
@@ -350,13 +323,12 @@ func nightlyLogReadDetail(err error) string {
 // nightlyFailureKeys names what failed in a run, sorted, each key once: every
 // failed test, every stress member over its budget, every failed step whose
 // failure no test names, and the job itself when something failed it that no
-// record names (needsJobKey). A job that did not run yields no key, and the
-// aggregate none while a job it waits for failed.
+// record names (needsJobKey). A job that did not run yields no key.
 func nightlyFailureKeys(reports []nightlyJobReport) []string {
 	keys := []string{}
 	for i := range reports {
 		report := &reports[i]
-		if !report.result.failsTheNight() || report.result == nightlyJobNotRun || nightlyAggregateRepeats(reports, i) {
+		if !report.result.failsTheNight() || report.result == nightlyJobNotRun {
 			continue
 		}
 		if report.needsJobKey() {
