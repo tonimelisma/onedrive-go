@@ -22,8 +22,8 @@ import (
 // itemLook is what a decision is made from: what is remembered, and
 // what both sides hold.
 type itemLook struct {
-	// unread says that OneDrive did not answer about every item.
-	unread bool
+	// missed are the reads that OneDrive did not answer.
+	missed map[syncdecide.Read]bool
 	// covered says that OneDrive has an item of this drive's own where a
 	// folder of another engine is here.
 	covered bool
@@ -43,7 +43,7 @@ func (flow *engineFlow) readItemLook(
 		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected, Shortcuts: shortcuts,
 	}
 	reader := directReader{source: flow.remote, rootID: flow.cfg.remoteRootItemID}
-	unread := false
+	missed := map[syncdecide.Read]bool{}
 	learned := map[syncdecide.Read]*syncdecide.Entry{}
 	for {
 		known, look, err := store.ReadLook(ctx, options)
@@ -67,10 +67,11 @@ func (flow *engineFlow) readItemLook(
 				continue
 			}
 
-			return &itemLook{known: known, look: look, unread: unread, covered: covers(protected, look)}, err
+			return &itemLook{known: known, look: look, missed: missed, covered: covers(protected, look)}, err
 		}
 		for _, read := range reads {
-			if unread { // OneDrive has just failed to answer
+			if len(missed) > 0 { // OneDrive has just failed to answer
+				missed[read] = true
 				options.Answers[read] = notRead(read, known, look)
 
 				continue
@@ -82,7 +83,7 @@ func (flow *engineFlow) readItemLook(
 			case ctx.Err() != nil || errors.Is(err, graph.ErrUnauthorized):
 				return nil, fmt.Errorf("sync: reading an item on OneDrive that its listing left open: %w", err)
 			default:
-				unread = true
+				missed[read] = true
 				options.Answers[read] = notRead(read, known, look)
 				flow.deps.logger.Debug("could not read an item the listing left open; leaving it and the rest as they are",
 					slog.String("item_id", read.Ref), slog.Any("error", err))
@@ -278,11 +279,9 @@ func (flow *engineFlow) buildPlan(
 			}
 		}
 	}
-	flow.missedOwnWrite = anyLate(observation.items.known.Items, decision.Items)
-	gaps := lookGaps{
-		missed:  observation.items.unread || flow.missedOwnWrite,
-		covered: observation.items.covered,
-	}
+	gaps := lookGaps{missed: lateWrites(observation.items.known.Items, decision.Items), covered: observation.items.covered}
+	flow.missedOwnWrite = len(gaps.missed) > 0
+	maps.Copy(gaps.missed, observation.items.missed)
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
 	observation.shortcuts.judge(observation.deletedShortcuts, plan.HeldDeletes)
 	duration := flow.deps.since(start)
@@ -312,17 +311,23 @@ func (flow *engineFlow) buildPlan(
 	}, nil
 }
 
-// anyLate reports whether the look missed an item on OneDrive that sync wrote so
-// late that it need not be shown yet.
-func anyLate(known []syncdecide.Item, decided []*syncdecide.Item) bool {
-	isMissing := func(x *syncdecide.Item) bool { return x.Sides[syncdecide.OneDrive].Missed != 0 }
-	for i := range known {
-		if isMissing(&known[i]) {
-			return true
+// lateWrites are the items on OneDrive that the look missed and that sync wrote
+// so late that they need not be shown yet.
+func lateWrites(known []syncdecide.Item, decided []*syncdecide.Item) map[syncdecide.Read]bool {
+	late := map[syncdecide.Read]bool{}
+	note := func(x *syncdecide.Item) {
+		if there := &x.Sides[syncdecide.OneDrive]; there.Missed != 0 {
+			late[syncdecide.Read{Ref: there.Facts.ID}] = true
 		}
 	}
+	for i := range known {
+		note(&known[i])
+	}
+	for _, x := range decided {
+		note(x)
+	}
 
-	return slices.ContainsFunc(decided, isMissing)
+	return late
 }
 
 // itemPolicy is what a decision needs besides the look.

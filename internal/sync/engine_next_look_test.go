@@ -31,7 +31,7 @@ import (
 func TestWhatNext(t *testing.T) {
 	t.Parallel()
 
-	missed, covered := lookGaps{missed: true}, lookGaps{covered: true}
+	missed, covered := lookGaps{missed: map[syncdecide.Read]bool{{Ref: "item"}: true}}, lookGaps{covered: true}
 	pause := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 	for _, tt := range []struct {
 		name  string

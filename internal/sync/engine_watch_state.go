@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -93,8 +95,12 @@ type loopTimers struct {
 	admitCh      chan struct{} // persistent, buffered(1)
 
 	// Look timer asks for a new plan when only another look can settle what
-	// the last one did not and nothing says when, spaced by its backoff.
+	// the last one did not and nothing says when. lookAt is when it fires, and
+	// lookFor what the looks have lacked since one last had everything: its
+	// backoff is theirs (keepLookTimer).
 	lookTimer   syncdomain.SyncTimer
+	lookAt      time.Time
+	lookFor     map[syncdecide.Read]bool
 	lookBackoff *retry.Backoff
 }
 
@@ -535,9 +541,26 @@ func (rt *engineFlow) noteInstalledPlan(gaps lookGaps) {
 	look.gaps = gaps
 	rt.logFailureSummary() // the retired plan's
 	rt.resetResultStats()
-	rt.stopLookTimer()
+	rt.keepLookTimer(gaps)
+}
+
+// keepLookTimer decides what the look of a newly installed plan means for the
+// timer. One that lacks something for the first time, or nothing, starts the
+// wait anew. One the timer asked for has met the same again, and the next wait
+// is longer. Any other, made because something else changed, leaves it running.
+func (rt *engineFlow) keepLookTimer(gaps lookGaps) {
+	timers := &rt.timers
 	if !gaps.any() {
-		rt.timers.lookBackoff.Reset()
+		clear(timers.lookFor)
+	}
+	known := len(timers.lookFor)
+	maps.Copy(timers.lookFor, gaps.missed)
+	anew := !gaps.any() || len(timers.lookFor) > known
+	if anew {
+		timers.lookBackoff.Reset()
+	}
+	if anew || !timers.lookAt.After(rt.deps.now()) {
+		rt.stopLookTimer()
 	}
 }
 
@@ -571,6 +594,7 @@ func (rt *engineFlow) lookAgain() {
 		buf.MarkDirty()
 	} else if rt.timers.lookTimer == nil {
 		delay := rt.timers.lookBackoff.Next()
+		rt.timers.lookAt = rt.deps.now().Add(delay)
 		rt.timers.lookTimer = rt.deps.clock.AfterFunc(delay, buf.MarkDirty)
 		attrs = append(attrs, slog.Duration("delay", delay))
 	}

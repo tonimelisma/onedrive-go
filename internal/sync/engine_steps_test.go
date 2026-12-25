@@ -24,10 +24,14 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-// Validates: R-2.8.7
+// Validates: R-2.15.4, R-2.1.7
 //
 // A watch whose last look lacks what OneDrive did not answer looks again by
 // itself: with nothing more changing on either side, no event would ask for it.
+// The wait grows only with the looks it asked for that lacked the same again.
+// What changes elsewhere meanwhile, and is planned, neither postpones the look
+// nor lengthens the wait, and an item missed for the first time is not kept
+// waiting for one that OneDrive has not answered about for long.
 func TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	t.Parallel()
 
@@ -39,19 +43,47 @@ func TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	install := func(unread bool) {
-		rt.noteInstalledPlan(lookGaps{missed: unread})
+	install := func(unanswered ...string) {
+		gaps := lookGaps{missed: map[syncdecide.Read]bool{}}
+		for _, id := range unanswered {
+			gaps.missed[syncdecide.Read{Ref: id}] = true
+		}
+		rt.noteInstalledPlan(gaps)
 		rt.lookAgain()
 	}
-	install(true)
-	require.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "not at once")
-	clock.Advance(time.Minute)
-	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a new plan is asked for")
+	asked := func() bool { return rt.resources.dirtyBuf.FlushImmediate() != nil }
+	// A wait of a second is at most a quarter longer or shorter, by its jitter.
+	install("a")
+	for range 12 {
+		clock.Advance(50 * time.Millisecond)
+		require.False(t, asked(), "not at once")
+		install("a") // another file was saved
+	}
+	clock.Advance(650 * time.Millisecond)
+	require.True(t, asked(), "a second after the look that lacked it, whatever was planned since")
 
-	install(true)
-	install(false)
-	clock.Advance(time.Hour)
-	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a look that has everything asks for none")
+	install("a")
+	clock.Advance(1400 * time.Millisecond)
+	require.False(t, asked(), "the look it asked for lacked the same: twice the wait")
+	clock.Advance(1100 * time.Millisecond)
+	require.True(t, asked())
+
+	for range 10 {
+		install("a")
+		clock.Advance(2 * time.Hour)
+		require.True(t, asked())
+	}
+	install("a")
+	clock.Advance(5 * time.Minute)
+	require.False(t, asked())
+	install("a", "b")
+	clock.Advance(1250 * time.Millisecond)
+	require.True(t, asked(), "another item is looked at again as soon as the first was")
+
+	install("b")
+	install()
+	clock.Advance(2 * time.Hour)
+	assert.False(t, asked(), "a look that has everything asks for none")
 }
 
 // Validates: R-2.1.7, R-6.6.28

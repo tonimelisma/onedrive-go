@@ -515,7 +515,7 @@ func (flow *engineFlow) readCurrentObservation(
 	if err != nil {
 		return nil, err
 	}
-	if items.unread && pendingRemoteObservation != nil {
+	if len(items.missed) > 0 && pendingRemoteObservation != nil {
 		pendingRemoteObservation.OrphansUndecided = true
 	}
 

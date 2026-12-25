@@ -899,7 +899,7 @@ one-shot pass, a dry run's scratch store and every watch replan alike.
   step that ends without its result frees nothing: what waited for it stays for
   the next look.
 - **Another look** (`lookAgain`). When OneDrive did not answer about every
-  item, or does not show yet one that sync has just written (`anyLate`), a watch looks again by itself after a growing delay, since no event need
+  item, or does not show yet one that sync has just written (`lateWrites`), a watch looks again by itself after a growing delay, since no event need
   come, and a one-shot run reports work left for the next sync.
 - **Release** (`releaseRun`). A shared folder's last sync gets no item new to
   its tree (`newToTree`), and takes and puts back an item's whole record
@@ -1100,7 +1100,11 @@ completion, and when the start's passes end, with or without work,
 actions have settled (empty outbox, nothing running) it looks again at once when
 the plan made progress and failed nothing, since the end of that work may be
 what the look lacked, or when a place was taken (R-2.1.7). Otherwise, and while
-actions still run, a timer asks for the next look after a growing delay. What
+actions still run, a timer asks for the next look (`keepLookTimer`). The delay
+grows when the look it asked for lacks the same again. A plan made because
+something else changed neither postpones that look nor lengthens the delay, and
+an item missed for the first time starts it anew
+(`TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer`). What
 failed or is held has its own retry and trial timers. Consecutive self-scheduled replans are
 bounded by the same `oneShotMaxPasses`; a replan from an observed change
 starts a new streak.

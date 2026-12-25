@@ -7,6 +7,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
@@ -204,6 +205,7 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 			ownerCheck:   in.ownerCheck,
 			trialCh:      make(chan struct{}, 1),
 			retryTimerCh: make(chan struct{}, 1),
+			lookFor:      map[syncdecide.Read]bool{},
 			lookBackoff:  retry.NewBackoff(retry.ReconcilePolicy(), nil),
 			admitCh:      make(chan struct{}, 1),
 		},

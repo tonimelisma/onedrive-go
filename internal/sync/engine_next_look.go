@@ -10,16 +10,16 @@ import (
 // lookGaps is what the look a plan was made from did not settle, though
 // nothing need change for the next look to.
 type lookGaps struct {
-	// missed: OneDrive did not answer about an item, or one went missing in a
-	// scan that something changed under.
-	missed bool
+	// missed are the reads OneDrive did not answer, or answered without an item
+	// that sync wrote so late that it need not be shown yet.
+	missed map[syncdecide.Read]bool
 	// covered: OneDrive has an item of this drive's own where a shared folder
 	// stands here. The pass moves the folder, and the next look finds the place
 	// free.
 	covered bool
 }
 
-func (g lookGaps) any() bool { return g.missed || g.covered }
+func (g lookGaps) any() bool { return len(g.missed) > 0 || g.covered }
 
 // passState is what a pass came to, and all that whatNext reads.
 type passState struct {
@@ -70,7 +70,7 @@ func (p *passState) whatNext() nextStep {
 	switch {
 	case again && (p.gaps.covered || p.superseded > 0):
 		return nextLookNow
-	case again && p.gaps.missed && p.succeeded > 0 && p.left.failures() == 0:
+	case again && len(p.gaps.missed) > 0 && p.succeeded > 0 && p.left.failures() == 0:
 		return nextLookNow
 	case again && !p.pauseEnds.IsZero():
 		return nextLookAt
@@ -93,7 +93,7 @@ func (p *passState) logFields(runID string, next nextStep) []any {
 		slog.Int("pass", p.pass),
 		slog.Bool("running", p.running),
 		slog.Bool("pass_limit_reached", p.pass >= p.maxPasses),
-		slog.Bool("look_missed_something", p.gaps.missed),
+		slog.Int("look_missed", len(p.gaps.missed)),
 		slog.Bool("shared_folder_covered", p.gaps.covered),
 		slog.Int("succeeded", p.succeeded),
 		slog.Int("superseded", p.superseded),
