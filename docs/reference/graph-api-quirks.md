@@ -251,6 +251,23 @@ The combination of consistency lag (above) and ephemeral deletions creates a win
 
 Mitigation requires both a zero-event token guard (don't advance token on empty responses) and periodic full remote refresh (list every item, then ask about each remembered one that is missing).
 
+### An Expired Position
+
+OneDrive answers a change-list position it cannot continue from with HTTP 410.
+The code in the answer says what a listing made afterwards means:
+`resyncChangesApplyDifferences`, what it lacks was deleted;
+`resyncChangesUploadDifferences`, OneDrive lost it and wants it again.
+
+What sync relies on beyond that. None of it was seen live: no loss can be
+brought about in a test account, and no 410 is in the live incidents.
+
+| Assumed | If it is not so |
+| --- | --- |
+| After a loss OneDrive refuses every position it gave before the loss, at once. | A full check that asks before the refusal starts takes the loss for deletes: what is lost is deleted here, up to the large-delete hold. |
+| The refusal answers the request made with the saved position, not a later page of the same window. A full check reads that one page only. | A full check would take the loss for deletes. A poll, which reads every page, takes a 410 on any of them for an expiry. |
+
+Runtime policy: `sync-engine.md`, "An Expired Token Is A Full Refresh".
+
 ### Personal Phantom System Drives
 
 Every Personal account has 2-3 hidden system drives (face crops, albums) created by Microsoft for the Photos app. They report `driveType: "personal"` and share quota numbers with the real OneDrive, but return HTTP 400 `ObjectHandle is Invalid` when accessed. `GET /me/drive` (singular) returns the real drive. `GET /me/drives` (plural) returns all drives in non-deterministic order.

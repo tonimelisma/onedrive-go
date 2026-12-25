@@ -322,11 +322,13 @@ func TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated(t *testing.T) {
 	*refuse = true
 
 	// A token retried on every run would leave the drive never syncing again;
-	// the second refusal lists everything.
+	// the second refusal lists everything. It does not say that what is missing
+	// was deleted, so that comes back.
 	report := runScenarioPass(t, eng)
 	assert.Equal(t, 2, refusals, "refused twice, then not asked again")
-	assert.Equal(t, 1, report.LocalDeletes, "%+v", report)
-	assert.NoFileExists(t, filepath.Join(syncRoot, "gone.txt"))
+	assert.Zero(t, report.LocalDeletes, "%+v", report)
+	assert.Equal(t, 1, report.Uploads, "%+v", report)
+	assert.FileExists(t, filepath.Join(syncRoot, "gone.txt"))
 
 	*refuse = false
 	requireScenarioQuietPlan(t, eng)

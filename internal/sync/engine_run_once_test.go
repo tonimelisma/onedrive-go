@@ -1497,7 +1497,7 @@ func TestRunOnce_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T) {
 		LocalMtime:      time.Now().UnixNano(),
 		RemoteMtime:     time.Now().UnixNano(),
 		ETag:            "etag-del",
-	}}, "")
+	}}, "token-0")
 
 	report, runErr := eng.RunOnce(ctx, syncdomain.SyncDownloadOnly, RunOptions{})
 	require.NoError(t, runErr, "RunOnce")

@@ -177,6 +177,9 @@ Important properties:
   resync flavor from the error's inner code; recovery is the engine's full
   refresh, in watch mode too (`RemoteObserverInputs.DeltaExpiredRecovery`,
   `sync-engine.md` "An Expired Token Is A Full Refresh", R-2.15.3)
+- a full refresh asks about the saved position once everything is listed
+  (`RemoteObserver.AskPosition`): one page, with the retries and the refusals of
+  any other, for a drive and a shared folder alike (R-2.15.6)
 - a cursor the client cannot continue takes the same recovery, through
   `NewCursorUnusableError` (R-2.15.2): `deltaLoopGuard` stops a window whose
   next link returns to a page already asked for, the window's first request

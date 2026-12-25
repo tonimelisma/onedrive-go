@@ -435,6 +435,28 @@ func TestResolveDeltaToken(t *testing.T) {
 	}
 }
 
+// A shared folder's position is a link like the drive's: one page of it is read
+// where the link leads, not at the drive's root.
+//
+// Validates: R-2.15.6
+func TestDelta_ReadsOnePageFromAFoldersPosition(t *testing.T) {
+	t.Parallel()
+
+	const position = "/drives/000000000000000d/items/folder-abc/delta?token=saved"
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.RequestURI())
+		w.WriteHeader(http.StatusOK)
+		_, err := w.Write([]byte(`{"value": [], "@odata.nextLink": "/drives/d/more?token=2"}`))
+		assert.NoError(t, err)
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(t, srv.URL).Delta(t.Context(), driveid.New("d"), srv.URL+position)
+	require.NoError(t, err)
+	assert.Equal(t, []string{position}, asked)
+}
+
 // A delta page says the path it was asked at and the path its next link
 // resolves to, one key however the link was spelled, so a caller that
 // follows the pages itself sees a link back to a page it asked for: here a

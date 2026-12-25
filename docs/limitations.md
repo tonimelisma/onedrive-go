@@ -79,6 +79,10 @@ of its data-safety protections are listed separately in
 - **Delayed remote changes.** OneDrive's change feed can lag a direct look at
   a file by seconds to minutes, so a change made on the web may need a second
   sync to arrive. `sync --full` lists everything instead.
+- **A file deleted on OneDrive can come back.** Now and then OneDrive no longer
+  says what changed since the last sync. Then a missing file may have been
+  deleted or lost, and sync uploads it again rather than delete your copy.
+  Delete it once more and it stays deleted.
 - **A rename on the OneDrive website resets the modification time there.**
   OneDrive sets a renamed file's modification time to the time of the rename
   unless the rename carries the old time, which onedrive-go's `mv` and sync
