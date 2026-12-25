@@ -15,7 +15,7 @@ import (
 // disk count (R-2.12.1, R-2.12.3). Watch mode detects nothing itself; a
 // collider's event wakes the replan, whose scan judges it. A synced name
 // that is gone from disk is the old name of a rename or a delete, not a
-// rival, so no baseline lookup is needed.
+// rival, so no synced-state lookup is needed.
 //
 // The two indexes answer two questions: byKey the other spellings OneDrive
 // takes for the same name, byStored whether two spellings share one stored

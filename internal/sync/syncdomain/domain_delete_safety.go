@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// Delete-safety vocabulary shared by the planner, which decides the hold
-// (planner_delete_safety.go), the store, which records it for status, and the
-// engine report. The policy itself lives with the planner.
+// Delete-safety vocabulary shared by the decision, which holds
+// (syncdecide), the store, which records it for status, and the
+// engine report. The policy itself lives with the decision.
 
 // DeleteSafetySide names the side a held delete would remove content from.
 type DeleteSafetySide string
@@ -44,34 +44,28 @@ const (
 // `sync --confirm-deletes` are not counted: the confirmation reviewed them.
 const DeleteSafetyWindow = 24 * time.Hour
 
+const (
+	deleteLimitMinItems = 50
+	deleteLimitPercent  = 30
+	percent             = 100
+)
+
+// DeleteLimit is the most deletes that run on a side without confirmation in
+// a drive of synced items (R-6.2.5).
+func DeleteLimit(synced int) int {
+	return max(deleteLimitMinItems, (synced*deleteLimitPercent+percent-1)/percent)
+}
+
 // HeldDelete is one delete the hold kept out of the executable plan.
 type HeldDelete struct {
 	Path     string
 	Side     DeleteSafetySide
 	Reason   DeleteSafetyReason
 	ItemType ItemType
-	// ItemID binds a confirmation to the item that was held, so the same
-	// path holding a different item later is not covered by it.
+	// ItemID is OneDrive's ID of what is held. It binds a confirmation to
+	// that item, so the same path holding a different item later is not
+	// covered by it.
 	ItemID string
-}
-
-// DeleteSafetySideOf reports whether an action type deletes a synced item, and
-// the side it removes content from: the planner's hold and its confirmation
-// matching, and the store's delete ledger, all ask it. A cleanup removes only
-// the baseline row of an item both sides already lost, so it is no such
-// delete.
-func DeleteSafetySideOf(action ActionType) (DeleteSafetySide, bool) {
-	switch action {
-	case ActionLocalDelete:
-		return DeleteSafetySideLocal, true
-	case ActionRemoteDelete:
-		return DeleteSafetySideRemote, true
-	case ActionDownload, ActionUpload, ActionLocalMove, ActionRemoteMove, ActionFolderCreate,
-		ActionConflictCopy, ActionBaselineUpdate, ActionCleanup:
-		return "", false
-	default:
-		panic(OutsideTheEnum(action))
-	}
 }
 
 // heldDeleteTokenLength is how many hex digits of the held set's digest a

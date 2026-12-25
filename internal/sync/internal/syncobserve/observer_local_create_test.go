@@ -26,8 +26,8 @@ func TestWatch_DetectsFileCreate(t *testing.T) {
 
 	dir := t.TempDir()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 
 	batches := localBatches(obs, 10)
@@ -48,8 +48,8 @@ func TestWatch_NewDirectoryWatched(t *testing.T) {
 
 	dir := t.TempDir()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 
 	batches := localBatches(obs, 20)
@@ -81,8 +81,8 @@ func TestWatch_NewDirectoryPreExistingFiles(t *testing.T) {
 
 	dir := t.TempDir()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 
 	batches := localBatches(obs, 30)
@@ -118,8 +118,8 @@ func TestWatch_NewDirectoryNestedRecursion(t *testing.T) {
 
 	dir := t.TempDir()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 
 	batches := localBatches(obs, 50)
@@ -190,8 +190,8 @@ func TestWatch_HashFailureStillEmitsCreate(t *testing.T) {
 
 	dir := t.TempDir()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 
 	batches := localBatches(obs, 10)

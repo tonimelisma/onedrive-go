@@ -12,20 +12,18 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-// runWatchUntilQuiescent drives the bootstrap watch loop until all work due
-// now has drained through the shared runtime. Future-held retry/scope work may
-// remain unresolved in the graph, so bootstrap quiescence is engine-owned
-// rather than defined by graph emptiness. It ends in Ready when bootstrap
-// settled and in Stopped when a stop overtook it.
-func (rt *watchRuntime) runWatchUntilQuiescent(
+// runUntilSettled runs the loop until the installed plan has settled:
+// nothing is admitted or running, and no held work is due. Work held for later
+// stays held. It ends in Ready then, and in Stopped when a stop overtook it.
+func (rt *engineFlow) runUntilSettled(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 	initialOutbox []*syncdomain.TrackedAction,
 ) error {
 	ticker := rt.deps.clock.NewTicker(quiescenceLogInterval)
 	defer syncdomain.StopTicker(ticker)
 
-	if err := rt.transition(watchEventBootstrapPlanned); err != nil {
+	if err := rt.transition(runEventPlanned); err != nil {
 		return err
 	}
 	rt.replaceOutbox(initialOutbox)
@@ -33,133 +31,141 @@ func (rt *watchRuntime) runWatchUntilQuiescent(
 	return rt.runLoopSteps(ctx, p, syncdomain.TickerChan(ticker), true)
 }
 
-// runWatchLoop owns steady-state watch execution. The same goroutine handles
+// runLoop owns steady-state watch execution. The same goroutine handles
 // observed replans, action completions, retry/trial timers, reconcile
 // completions, and outbox draining.
-func (rt *watchRuntime) runWatchLoop(
+func (rt *engineFlow) runLoop(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 ) error {
 	rt.replaceOutbox(nil)
 
 	return rt.runLoopSteps(ctx, p, nil, false)
 }
 
-// runLoopSteps runs steps until one reports done. Bootstrap and steady state
-// share the loop but end for different reasons: bootstrap may end in Ready
-// (settled) or Stopped (drained); steady state only in Stopped. bootstrap
+// runLoopSteps runs steps until one reports done. A pass and a running watch
+// share the loop but end for different reasons: a pass may end in Ready
+// (settled) or Stopped (drained), a running watch only in Stopped. maySettle
 // says which of the two this loop is. A loop that
 // reports completion in any other phase has stopped watching while its caller
 // still believes the mount is live, which is silent data staleness rather
 // than a clean shutdown, so it is reported instead of returning the nil that
 // hides it.
-func (rt *watchRuntime) runLoopSteps(
+func (rt *engineFlow) runLoopSteps(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 	logC <-chan time.Time,
-	bootstrap bool,
+	maySettle bool,
 ) error {
 	for {
-		done, err := rt.runWatchLoopStep(ctx, p, logC)
+		done, err := rt.runLoopStep(ctx, p, logC)
 		if err != nil {
-			if rt.drainAfterCanceledStepError(ctx, err) {
+			if rt.endAfter(ctx, err) {
 				continue
+			}
+
+			if rt.loop.failed != nil {
+				return rt.loop.failed
 			}
 
 			return err
 		}
 		if done {
-			if phase := rt.phase(); phase != watchPhaseStopped && (!bootstrap || phase != watchPhaseReady) {
+			if phase := rt.phase(); phase != runPhaseStopped && (!maySettle || phase != runPhaseReady) {
 				// Deliberately reports the context as a bool rather than
 				// wrapping ctx.Err(): wrapping would make this error satisfy
 				// isWatchShutdownError, and RunWatch would translate the very
 				// report of a missing drain into the clean shutdown it denies.
 				return fmt.Errorf(
-					"sync: watch loop completed in phase %q without draining (context done: %t)",
+					"sync: loop completed in phase %q without draining (context done: %t)",
 					phase, ctx.Err() != nil)
 			}
 
-			return nil
+			return rt.loop.failed
 		}
 	}
 }
 
-// drainAfterCanceledStepError converts a step that failed because the caller
-// canceled into a drain, reporting whether the loop should continue.
-//
-// Each step begins by draining if the context is already done, so a
-// cancellation that lands between steps is handled. One that lands *inside* a
-// step is not: the handler's own I/O fails with the context error, the step
-// returns it, and returning that error leaves through a path that never
-// drained. RunWatch then classifies the cancellation as a clean stop and
-// returns nil, so the shutdown looks complete while the retry and trial timers
-// it was supposed to stop are still armed.
-//
-// Draining and continuing hands the loop to the drain step, which is the
-// observable shutdown boundary the design already promises for
-// cancellation-closed intake. A second failure while draining is returned
-// rather than converted, so this cannot spin.
-func (rt *watchRuntime) drainAfterCanceledStepError(ctx context.Context, err error) bool {
-	if err == nil || ctx.Err() == nil || rt.isDraining() {
+// errRunFailed is the cause a run's context ends with when the run stops
+// itself.
+const errRunFailed syncdomain.CancelCauseError = "sync: the run failed"
+
+// endAfter makes a step's failure the run's end, reporting whether the loop
+// goes on, to drain. Everything the run started is canceled, and what the
+// running actions came to is still recorded, as in a stop the caller asked
+// for. The run returns err once it has drained, unless err is only that stop
+// coming back: a cancel can land inside a step, whose own I/O then fails with
+// it. A failure of the drain itself ends the loop at once, so this cannot
+// spin.
+func (rt *engineFlow) endAfter(ctx context.Context, err error) bool {
+	if rt.isDraining() {
 		return false
 	}
-
-	rt.beginWatchDrain(ctx)
+	if !isWatchShutdownError(ctx, err) {
+		rt.loop.failed = err
+	}
+	rt.deps.logger.Debug("a failure ends the run; the actions still queued do not run",
+		slog.String("run_id", rt.runID),
+		slog.Int("queued", len(rt.outbox)),
+		slog.Int("running", rt.sched.RunningCount()),
+	)
+	rt.cancelRun(errRunFailed)
+	rt.beginDrain(ctx)
 
 	return true
 }
 
-func (rt *watchRuntime) runWatchLoopStep(
+func (rt *engineFlow) runLoopStep(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 	logC <-chan time.Time,
 ) (bool, error) {
 	// Whether the drain began is read by the loop steps; here only the drain matters.
-	_ = rt.beginWatchDrainIfContextCanceled(ctx)
+	_ = rt.beginDrainIfContextCanceled(ctx)
 
 	switch rt.phase() {
-	case watchPhaseDraining:
+	case runPhaseDraining:
 		return rt.runDrainStep(ctx, p)
-	case watchPhaseStopped:
+	case runPhaseStopped:
 		return true, nil
-	case watchPhaseBootstrap:
-		return rt.runBootstrapLoopStep(ctx, p, logC)
-	case watchPhaseRunning:
+	case runPhaseSyncing:
+		return rt.runPassLoopStep(ctx, p, logC)
+	case runPhaseWatching:
 		return rt.runRunningLoopStep(ctx, p)
-	case watchPhaseReady:
-		// A settled bootstrap whose caller kept stepping: the bootstrap loop
-		// is over, and steady state begins only once observers start.
+	case runPhaseReady:
+		// A settled pass whose caller kept stepping: its loop is over, and a
+		// watch goes on only once its observers start.
 		return true, nil
-	case watchPhaseStarting, watchPhaseCount:
+	case runPhaseStarting, runPhaseCount:
 	}
 
-	return false, fmt.Errorf("sync: no watch loop step in phase %q", rt.phase())
+	return false, fmt.Errorf("sync: no loop step in phase %q", rt.phase())
 }
 
-func (rt *watchRuntime) beginWatchDrainIfContextCanceled(ctx context.Context) bool {
+func (rt *engineFlow) beginDrainIfContextCanceled(ctx context.Context) bool {
 	if ctx.Err() != nil && !rt.isDraining() {
-		rt.beginWatchDrain(ctx)
+		rt.beginDrain(ctx)
 		return true
 	}
 
 	return ctx.Err() != nil
 }
 
-func (rt *watchRuntime) runBootstrapLoopStep(
+func (rt *engineFlow) runPassLoopStep(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 	logC <-chan time.Time,
 ) (bool, error) {
-	if rt.isBootstrapQuiescent() {
-		return true, rt.transition(watchEventBootstrapSettled)
+	if rt.planSettled() {
+		return true, rt.transition(runEventSettled)
 	}
 
-	return rt.runNonDrainingWatchStep(ctx, p, logC)
+	return rt.runLiveStep(ctx, p, logC)
 }
 
-func (rt *watchRuntime) runRunningLoopStep(
+func (rt *engineFlow) runRunningLoopStep(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 ) (bool, error) {
 	replanned, err := rt.runPendingWatchReplan(ctx, p)
 	if err != nil {
@@ -169,12 +175,12 @@ func (rt *watchRuntime) runRunningLoopStep(
 		return false, nil
 	}
 
-	return rt.runNonDrainingWatchStep(ctx, p, nil)
+	return rt.runLiveStep(ctx, p, nil)
 }
 
-func (rt *watchRuntime) runPendingWatchReplan(
+func (rt *engineFlow) runPendingWatchReplan(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 ) (bool, error) {
 	if !rt.canPrepareNow() {
 		return false, nil
@@ -199,18 +205,18 @@ func (rt *watchRuntime) runPendingWatchReplan(
 }
 
 //nolint:gocyclo // The watch select owns one event fan-in point; splitting cases would obscure ownership.
-func (rt *watchRuntime) runNonDrainingWatchStep(
+func (rt *engineFlow) runLiveStep(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 	logC <-chan time.Time,
 ) (bool, error) {
-	if rt.beginWatchDrainIfContextCanceled(ctx) {
+	if rt.beginDrainIfContextCanceled(ctx) {
 		return false, nil
 	}
 
 	select {
 	case _, ok := <-p.replanReady:
-		if rt.beginWatchDrainIfContextCanceled(ctx) {
+		if rt.beginDrainIfContextCanceled(ctx) {
 			return false, nil
 		}
 		return rt.handleWatchReplanSignal(ctx, p, ok)
@@ -224,25 +230,35 @@ func (rt *watchRuntime) runNonDrainingWatchStep(
 	// rather than with the transfers in flight.
 	select {
 	case completion, ok := <-p.completions:
-		return rt.handleWatchCompletionSignal(ctx, p, &completion, ok)
+		return rt.handleCompletionSignal(ctx, p, &completion, ok)
 	default:
 	}
 
+	if now := rt.deps.now(); rt.canPrepareNow() && rt.sched.HasDueHeldWork(now) {
+		return false, rt.releaseHeldFrontier(ctx, len(rt.sched.DueRetries(now)) == 0)
+	}
+
 	dispatchCh, next := rt.dispatchChannelForOutbox()
+	if next < 0 && len(rt.outbox) > 0 && rt.sched.RunningCount() == 0 && !rt.hasPendingReplan() && !rt.hasAdmitTimer() {
+		// Every queued action is held back by the slow start, yet nothing
+		// is in flight to finish and make room: the in-flight accounting is
+		// broken. Said loudly rather than waited on forever.
+		return false, fmt.Errorf("sync: dispatch stalled: %d queued actions, none admissible, nothing in flight", len(rt.outbox))
+	}
 	phase := rt.phase()
-	observe := watchInputOn(phase, watchInputObservations)
+	observe := runInputOn(phase, runInputObservations)
 
 	select {
 	case dispatchCh <- rt.outboxEntry(next):
-		rt.handleWatchDispatch(next)
+		rt.handleDispatch(next)
 		return false, nil
 	case _, ok := <-p.replanReady:
-		if rt.beginWatchDrainIfContextCanceled(ctx) {
+		if rt.beginDrainIfContextCanceled(ctx) {
 			return false, nil
 		}
 		return rt.handleWatchReplanSignal(ctx, p, ok)
 	case completion, ok := <-p.completions:
-		return rt.handleWatchCompletionSignal(ctx, p, &completion, ok)
+		return rt.handleCompletionSignal(ctx, p, &completion, ok)
 	case batch, ok := <-recvIf(observe, rt.resources.localBatches):
 		return rt.handleWatchLocalObservationBatchSignal(ctx, &batch, ok)
 	case event, ok := <-recvIf(observe, rt.resources.protectedRootEvents):
@@ -250,7 +266,7 @@ func (rt *watchRuntime) runNonDrainingWatchStep(
 		return false, nil
 	case batch, ok := <-recvIf(observe, rt.resources.remoteBatches):
 		return rt.handleWatchRemoteBatchSignal(ctx, &batch, ok)
-	case <-recvIf(watchInputOn(phase, watchInputRefreshTick), rt.resources.refreshCh):
+	case <-recvIf(runInputOn(phase, runInputRefreshTick), rt.resources.refreshCh):
 		rt.runFullRemoteRefreshAsync(ctx, p.bl)
 		return false, nil
 	case result, ok := <-rt.resources.refreshResults:
@@ -258,28 +274,28 @@ func (rt *watchRuntime) runNonDrainingWatchStep(
 	case <-p.maintenanceC:
 		rt.handleMaintenanceTick(ctx)
 		return false, nil
-	case observerErr, ok := <-recvIf(watchInputOn(phase, watchInputObserverErrs), rt.resources.observerErrs):
+	case observerErr, ok := <-recvIf(runInputOn(phase, runInputObserverErrs), rt.resources.observerErrs):
 		return rt.handleWatchObserverErrorSignal(ctx, observerErr, ok)
 	case <-rt.trialTimerChan():
-		return false, rt.handleWatchHeldReleaseSignal(ctx, p, true)
+		return false, rt.handleHeldRelease(ctx, true)
 	case <-rt.retryTimerChan():
-		return false, rt.handleWatchHeldReleaseSignal(ctx, p, false)
+		return false, rt.handleHeldRelease(ctx, false)
 	case <-rt.admitTimerChan():
 		// A parked outbox entry is due; the next step dispatches it.
 		return false, nil
-	case request := <-recvIf(watchInputOn(phase, watchInputHeldDeleteConfirm), rt.resources.heldDeleteConfirms):
+	case request := <-recvIf(runInputOn(phase, runInputHeldDeleteConfirm), rt.resources.heldDeleteConfirms):
 		rt.handleHeldDeleteConfirm(ctx, request)
 		return false, nil
-	case <-recvIf(watchInputOn(phase, watchInputBootstrapLog), logC):
-		rt.logBootstrapWait(ctx)
+	case <-recvIf(runInputOn(phase, runInputWaitLog), logC):
+		rt.logPassWait(ctx)
 		return false, nil
 	case <-ctx.Done():
-		rt.beginWatchDrain(ctx)
+		rt.beginDrain(ctx)
 		return false, nil
 	}
 }
 
-func (rt *watchRuntime) handleWatchDispatch(next int) {
+func (rt *engineFlow) handleDispatch(next int) {
 	postReplanDispatch := rt.loop.postReplanOutbox
 	rt.loop.postReplanOutbox = false
 	rt.loop.createAttempts.dispatched(rt.outboxEntry(next))
@@ -289,13 +305,13 @@ func (rt *watchRuntime) handleWatchDispatch(next int) {
 	}
 }
 
-func (rt *watchRuntime) handleWatchReplanSignal(
+func (rt *engineFlow) handleWatchReplanSignal(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 	ok bool,
 ) (bool, error) {
 	if !ok {
-		if rt.beginWatchDrainIfContextCanceled(ctx) {
+		if rt.beginDrainIfContextCanceled(ctx) {
 			return false, nil
 		}
 
@@ -305,20 +321,20 @@ func (rt *watchRuntime) handleWatchReplanSignal(
 	return false, rt.handleWatchReplanReady(ctx, p)
 }
 
-func (rt *watchRuntime) handleWatchCompletionSignal(
+func (rt *engineFlow) handleCompletionSignal(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 	completion *syncdomain.ActionCompletion,
 	ok bool,
 ) (bool, error) {
 	if !ok {
-		return false, rt.handleWatchCompletionsClosed(ctx, p)
+		return false, rt.handleCompletionsClosed(ctx, p)
 	}
 
-	return false, rt.handleWatchActionCompletion(ctx, p, completion)
+	return false, rt.handleActionCompletion(ctx, p, completion)
 }
 
-func (rt *watchRuntime) handleWatchLocalObservationBatchSignal(
+func (rt *engineFlow) handleWatchLocalObservationBatchSignal(
 	ctx context.Context,
 	batch *syncobserve.LocalObservation,
 	ok bool,
@@ -331,7 +347,7 @@ func (rt *watchRuntime) handleWatchLocalObservationBatchSignal(
 	return false, rt.handleWatchLocalObservationBatch(ctx, batch)
 }
 
-func (rt *watchRuntime) handleWatchProtectedRootEventSignal(event *syncshortcut.ProtectedRootEvent, ok bool) {
+func (rt *engineFlow) handleWatchProtectedRootEventSignal(event *syncshortcut.ProtectedRootEvent, ok bool) {
 	if !ok {
 		rt.resources.protectedRootEvents = nil
 		return
@@ -346,8 +362,8 @@ func (rt *watchRuntime) handleWatchProtectedRootEventSignal(event *syncshortcut.
 // finishSettledPlan does what waited for the installed plan's actions, once
 // they have all settled: a follow-up replan, and the shared folders whose
 // places those actions made, moved or freed.
-func (rt *watchRuntime) finishSettledPlan(ctx context.Context) error {
-	rt.scheduleFollowUpIfSettled()
+func (rt *engineFlow) finishSettledPlan(ctx context.Context) error {
+	rt.lookAgain()
 	if len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0 || len(rt.roots.current()) == 0 {
 		return nil
 	}
@@ -356,7 +372,7 @@ func (rt *watchRuntime) finishSettledPlan(ctx context.Context) error {
 	return err
 }
 
-func (rt *watchRuntime) handleWatchRemoteBatchSignal(
+func (rt *engineFlow) handleWatchRemoteBatchSignal(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 	ok bool,
@@ -369,7 +385,7 @@ func (rt *watchRuntime) handleWatchRemoteBatchSignal(
 	return false, rt.handleRemoteObservationBatch(ctx, batch)
 }
 
-func (rt *watchRuntime) handleWatchRefreshResultSignal(
+func (rt *engineFlow) handleWatchRefreshResultSignal(
 	ctx context.Context,
 	result *syncobserve.RemoteObservationBatch,
 	ok bool,
@@ -382,7 +398,7 @@ func (rt *watchRuntime) handleWatchRefreshResultSignal(
 	return false, rt.applyRemoteRefreshResult(ctx, result)
 }
 
-func (rt *watchRuntime) handleWatchObserverErrorSignal(
+func (rt *engineFlow) handleWatchObserverErrorSignal(
 	ctx context.Context,
 	observerErr error,
 	ok bool,
@@ -395,19 +411,7 @@ func (rt *watchRuntime) handleWatchObserverErrorSignal(
 	return false, rt.handleWatchObserverError(ctx, observerErr)
 }
 
-func (rt *watchRuntime) handleWatchHeldReleaseSignal(
-	ctx context.Context,
-	p *watchPipeline,
-	trial bool,
-) error {
-	if rt.phase() == watchPhaseBootstrap {
-		return rt.releaseHeldFrontier(ctx, p, trial)
-	}
-
-	return rt.handleWatchHeldRelease(ctx, p, trial)
-}
-
-func (rt *watchRuntime) appendReadyFrontier(ready []*syncdomain.TrackedAction) {
+func (rt *engineFlow) appendReadyFrontier(ready []*syncdomain.TrackedAction) {
 	if rt.hasPendingReplan() {
 		rt.retireReadyFrontierForPendingReplan(ready)
 		return
@@ -417,12 +421,11 @@ func (rt *watchRuntime) appendReadyFrontier(ready []*syncdomain.TrackedAction) {
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventReadyFrontierAppended})
 }
 
-func (rt *watchRuntime) releaseHeldFrontier(
+func (rt *engineFlow) releaseHeldFrontier(
 	ctx context.Context,
-	p *watchPipeline,
 	trial bool,
 ) error {
-	released, err := rt.releaseDueHeldWork(ctx, p.bl, trial)
+	released, err := rt.releaseDueHeldWork(ctx, trial)
 	if err != nil {
 		rt.completeOutboxAsShutdown(released)
 		return err
@@ -433,7 +436,7 @@ func (rt *watchRuntime) releaseHeldFrontier(
 	return nil
 }
 
-func (rt *watchRuntime) handleObserverExit(shuttingDown bool) error {
+func (rt *engineFlow) handleObserverExit(shuttingDown bool) error {
 	rt.mustAssertObserverExitPhase(shuttingDown, "handle observer exit")
 
 	rt.resources.activeObservers--
@@ -459,7 +462,7 @@ func (rt *watchRuntime) handleObserverExit(shuttingDown bool) error {
 // by observerExitError). An exit once the run has ended is shutdown, not news
 // (a drain begins only then); an observer whose request timed out while the
 // run goes on has stopped watching like after any other failure.
-func (rt *watchRuntime) logObserverError(ctx context.Context, obsErr error) {
+func (rt *engineFlow) logObserverError(ctx context.Context, obsErr error) {
 	if obsErr == nil {
 		return
 	}
@@ -492,7 +495,7 @@ func observerExitError(observerName string, err error) error {
 // every entry's target full under the slow start (R-6.8.25; a completion
 // wakes the loop), or every due entry parked on its admission instant
 // (R-6.8.24; the admit timer wakes the loop).
-func (rt *watchRuntime) dispatchChannelForOutbox() (chan<- *syncdomain.TrackedAction, int) {
+func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncdomain.TrackedAction, int) {
 	outbox := rt.currentOutbox()
 	if len(outbox) == 0 {
 		rt.stopAdmitTimer()
@@ -516,9 +519,9 @@ func (rt *watchRuntime) dispatchChannelForOutbox() (chan<- *syncdomain.TrackedAc
 	return rt.dispatchCh, next
 }
 
-func (rt *watchRuntime) handleWatchReplanReady(
+func (rt *engineFlow) handleWatchReplanReady(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 ) error {
 	if !rt.canPrepareNow() {
 		rt.queuePendingReplan()
@@ -535,9 +538,9 @@ func (rt *watchRuntime) handleWatchReplanReady(
 	return nil
 }
 
-func (rt *watchRuntime) handleWatchActionCompletion(
+func (rt *engineFlow) handleActionCompletion(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 	completion *syncdomain.ActionCompletion,
 ) error {
 	rt.loop.createAttempts.completed(completion, rt.deps.now())
@@ -555,14 +558,14 @@ func (rt *watchRuntime) handleWatchActionCompletion(
 	return rt.finishSettledPlan(ctx)
 }
 
-func (rt *watchRuntime) handleWatchCompletionsClosed(
+func (rt *engineFlow) handleCompletionsClosed(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 ) error {
 	select {
 	case <-ctx.Done():
 		p.completions = nil
-		rt.beginWatchDrain(ctx)
+		rt.beginDrain(ctx)
 		return nil
 	default:
 	}
@@ -570,14 +573,16 @@ func (rt *watchRuntime) handleWatchCompletionsClosed(
 	return errors.New("sync: action completions channel closed unexpectedly")
 }
 
-func (rt *watchRuntime) handleWatchObserverError(ctx context.Context, observerErr error) error {
+func (rt *engineFlow) handleWatchObserverError(ctx context.Context, observerErr error) error {
 	if isFatalObserverError(observerErr) {
+		rt.resources.activeObservers-- // the drain waits for the others alone
+
 		return observerErr
 	}
 
 	rt.logObserverError(ctx, observerErr)
 	// Whether the drain began is read by the loop steps; here only the drain matters.
-	_ = rt.beginWatchDrainIfContextCanceled(ctx)
+	_ = rt.beginDrainIfContextCanceled(ctx)
 	if err := rt.handleObserverExit(ctx.Err() != nil); err != nil {
 		return err
 	}
@@ -588,9 +593,8 @@ func (rt *watchRuntime) handleWatchObserverError(ctx context.Context, observerEr
 	return nil
 }
 
-func (rt *watchRuntime) handleWatchHeldRelease(
+func (rt *engineFlow) handleHeldRelease(
 	ctx context.Context,
-	p *watchPipeline,
 	trial bool,
 ) error {
 	if rt.hasPendingReplan() {
@@ -598,23 +602,23 @@ func (rt *watchRuntime) handleWatchHeldRelease(
 		return nil
 	}
 
-	return rt.releaseHeldFrontier(ctx, p, trial)
+	return rt.releaseHeldFrontier(ctx, trial)
 }
 
-// logBootstrapWait is the periodic progress line while the initial pass
+// logPassWait is the periodic progress line while a pass
 // waits for its last actions. It is verbose-level progress only when the
 // counts moved since the previous tick; an unchanged tick goes to Debug so a
 // long transfer does not repeat the same line.
-func (rt *watchRuntime) logBootstrapWait(ctx context.Context) {
+func (rt *engineFlow) logPassWait(ctx context.Context) {
 	inFlight := rt.sched.InFlight()
 	running := rt.sched.RunningCount()
 	held := rt.sched.HeldCount()
 	signature := fmt.Sprintf("%d/%d/%d", inFlight, running, held)
 	level := slog.LevelInfo
-	if signature == rt.loop.lastBootstrapWait {
+	if signature == rt.loop.lastPassWait {
 		level = slog.LevelDebug
 	}
-	rt.loop.lastBootstrapWait = signature
+	rt.loop.lastPassWait = signature
 	rt.deps.logger.Log(ctx, level, "Waiting for the remaining changes to finish",
 		slog.Int("in_flight", inFlight),
 		slog.Int("running", running),
@@ -622,7 +626,9 @@ func (rt *watchRuntime) logBootstrapWait(ctx context.Context) {
 	)
 }
 
-func (rt *watchRuntime) isBootstrapQuiescent() bool {
+// planSettled reports whether the installed plan has nothing left that can run
+// now.
+func (rt *engineFlow) planSettled() bool {
 	return len(rt.currentOutbox()) == 0 &&
 		rt.sched.RunningCount() == 0 &&
 		!rt.sched.HasDueHeldWork(rt.deps.now())

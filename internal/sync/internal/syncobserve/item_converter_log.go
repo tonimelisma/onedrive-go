@@ -27,7 +27,7 @@ type windowLog struct {
 // logClassified records an item that differs from what the last sync
 // recorded for it, and counts one that does not: a full enumeration reports
 // every item of the drive.
-func (c *itemConverter) logClassified(ev *syncdomain.RemoteItem, existing *syncdomain.BaselineEntry) {
+func (c *itemConverter) logClassified(ev *syncdomain.RemoteItem, existing *syncdomain.SyncedEntry) {
 	switch {
 	case ev.IsDeleted:
 		c.window.deleted++

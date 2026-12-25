@@ -1,20 +1,23 @@
 package sync
 
 import (
+	"context"
 	"sync/atomic"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/retry"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// engineFlow holds mutable per-run execution state shared by one-shot and
-// watch coordinators. It holds no pointer to the engine: everything it reads
+// engineFlow is one run: a one-shot sync, or a watch from its start to its
+// stop. It holds everything that changes while the run goes on, which one
+// goroutine, the one that runs the loop, owns. It holds no pointer to the engine: everything it reads
 // of the engine (configuration, hooks, capabilities, collaborators and the
 // engine-owned state that guards itself) it was handed by name when the run
 // started (flowInputs).
@@ -28,26 +31,22 @@ type engineFlow struct {
 	hooks engineHooks
 
 	// The collaborators only the loop goroutine uses.
-	planner *syncplan.Planner
-	exec    *syncexec.ExecutorConfig
-	perms   *permissionHandler
-	upkeep  *housekeeper
+	exec   *syncexec.ExecutorConfig
+	perms  *permissionHandler
+	upkeep *housekeeper
 
-	// signals is how this flow asks for future work. Watch supplies the live
-	// runtime; one-shot supplies no-ops, because a one-shot pass has no future
-	// in which a timer could fire. See runtimeSignals.
-	signals runtimeSignals
-
-	// inspect is the debug-only view of watch state used by the invariant
-	// pass, which production leaves disabled.
-	inspect watchInspector
+	// The loop's own state, in three groups. They are named fields rather than
+	// embedded ones, so a method's reach is visible at its call sites.
+	loop      loopState
+	resources watchResources
+	timers    loopTimers
 
 	// outbox is the admitted work the loop has not handed to a worker yet.
 	// A block scope that activates takes back what it blocks (R-6.8.24).
 	outbox []*syncdomain.TrackedAction
 
 	// One goroutine owns all the run state below (engine_runtime_owners.go).
-	// sched is the run's scheduling state (syncsched): the dependency graph,
+	// sched is the run's scheduling state (syncsched): the actions taken up,
 	// the queued and running sets, the slow start, the held work and the
 	// active block scopes. dispatchCh is the loop's channel to the workers.
 	sched      *syncsched.Scheduler
@@ -63,13 +62,26 @@ type engineFlow struct {
 	// superseded action leaves no retry row and no user-facing output, so an
 	// action that is superseded on every replan would otherwise stall
 	// silently (as a folder move did, on a churning folder eTag).
-	supersedeStreaks map[string]int
+	supersedeStreaks map[syncdomain.RetryWorkKey]int
 
 	// confirmedHeldDeletes is the held set a running watch's user confirmed
 	// (acceptHeldDeleteConfirmation), which the run's next plan releases and
 	// takes (approvedHeldDeletes); nil while no confirmation waits. Owned by
 	// the goroutine that runs the flow.
 	confirmedHeldDeletes []syncdomain.HeldDelete
+
+	// steps carries out the current plan, nil before the first one starts, and
+	// stepBook is where the workers find its steps. remoteBegan is when the last committed listing of OneDrive began.
+	steps       *stepWork
+	stepBook    *syncexec.StepBook
+	remoteBegan int64
+	// missedOwnWrite says that the last look missed an item sync had only just written
+	// on OneDrive, which a later one may still find.
+	missedOwnWrite bool
+
+	// cancelRun ends the run's context, and with it everything the run started:
+	// how the run stops itself. It does nothing until the run sets it.
+	cancelRun context.CancelCauseFunc
 
 	// stop is the one bound a stopping run records the results of its
 	// completions under (beginStopDrain); nil while the run goes on.
@@ -87,7 +99,6 @@ type runConfig struct {
 	driveID          driveid.ID
 	remoteRootItemID string
 	dataDir          string
-	syncRoot         string
 	syncTree         *synctree.Root
 	transferWorkers  int
 	// poolSize is how many workers the run's pools run (workerPoolSize).
@@ -114,12 +125,14 @@ type flowInputs struct {
 	local     *localSource
 	shortcuts *shortcutRoots
 
-	planner *syncplan.Planner
-	exec    *syncexec.ExecutorConfig
-	perms   *permissionHandler
-	upkeep  *housekeeper
+	exec   *syncexec.ExecutorConfig
+	perms  *permissionHandler
+	upkeep *housekeeper
 	// ownerCheck is the run's owner check (beginRun), nil in production.
 	ownerCheck func()
+	// heldDeleteConfirms is the engine's confirmation channel
+	// (Engine.ConfirmHeldDeletes).
+	heldDeleteConfirms <-chan heldDeleteConfirmRequest
 }
 
 // flowInputs is the one place a run reads the engine's configuration, hooks
@@ -134,7 +147,6 @@ func (e *Engine) flowInputs() *flowInputs {
 			driveID:             e.driveID,
 			remoteRootItemID:    e.remoteRootItemID,
 			dataDir:             e.dataDir,
-			syncRoot:            e.syncRoot,
 			syncTree:            e.syncTree,
 			transferWorkers:     e.transferWorkers,
 			poolSize:            hooks.workerPoolSize(e.transferWorkers),
@@ -153,11 +165,12 @@ func (e *Engine) flowInputs() *flowInputs {
 		local:     e.localSource(&hooks),
 		shortcuts: e.shortcutRoots(),
 
-		planner:    e.planner,
 		exec:       e.execCfg,
 		perms:      e.permHandler,
 		upkeep:     e.upkeep,
 		ownerCheck: e.runOwnerCheck,
+
+		heldDeleteConfirms: e.heldDeleteConfirms,
 	}
 }
 
@@ -173,25 +186,37 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 			listing:   syncobserve.NewListingTurn(in.deps.clock, in.deps.logger),
 		},
 		hooks:     in.hooks,
-		planner:   in.planner,
 		exec:      in.exec,
 		perms:     in.perms,
 		upkeep:    in.upkeep,
-		signals:   noRuntimeSignals{},
-		inspect:   noWatchInspector{},
+		cancelRun: func(error) {},
 		runID:     in.runID,
 		sched:     syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
 		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow)},
 
-		supersedeStreaks: make(map[string]int),
+		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
+		stepBook:         syncexec.NewStepBook(&stepRecords{SyncStore: in.deps.store, driveID: in.cfg.driveID}),
+
+		loop: loopState{
+			phase:             runPhaseStarting,
+			lastRemoteBlocked: make(map[syncdomain.ScopeKey]string),
+		},
+		timers: loopTimers{
+			ownerCheck:   in.ownerCheck,
+			trialCh:      make(chan struct{}, 1),
+			retryTimerCh: make(chan struct{}, 1),
+			lookFor:      map[syncdecide.Read]bool{},
+			lookBackoff:  retry.NewBackoff(retry.ReconcilePolicy(), nil),
+			admitCh:      make(chan struct{}, 1),
+		},
+		resources: watchResources{
+			refreshCh:          make(chan time.Time, 1),
+			refreshBackoff:     retry.NewBackoff(retry.FullRefreshPolicy(), nil),
+			refreshResults:     make(chan syncobserve.RemoteObservationBatch, 1),
+			heldDeleteConfirms: in.heldDeleteConfirms,
+		},
 	}
+	flow.resources.goroutines.exited = flow.reportGoroutineExited
+
 	return flow
-}
-
-type oneShotRunner struct {
-	*engineFlow
-}
-
-func newOneShotRunner(engine *Engine) *oneShotRunner {
-	return &oneShotRunner{engineFlow: newEngineFlow(engine.flowInputs())}
 }

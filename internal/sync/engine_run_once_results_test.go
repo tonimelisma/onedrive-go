@@ -28,20 +28,21 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 16)
 
 	for _, actionID := range []int64{1, 2, 3} {
-		runner.sched.AddForTest(&syncdomain.Action{
+		runner.sched.Running(runner.sched.Track(&syncdomain.Action{
+			Item: syncfixture.ItemAt("action.txt"),
 			Path: "action.txt",
 			Type: syncdomain.ActionUpload,
-		}, actionID, nil)
+		}, actionID))
 	}
 
 	results := make(chan syncdomain.ActionCompletion, 3)
 	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   1,
+		Item:       syncfixture.ItemAt("a.txt"),
 		Path:       "a.txt",
 		ActionType: syncdomain.ActionUpload,
 		HTTPStatus: http.StatusBadGateway,
@@ -50,6 +51,7 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 	})
 	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   2,
+		Item:       syncfixture.ItemAt("b.txt"),
 		Path:       "b.txt",
 		ActionType: syncdomain.ActionUpload,
 		HTTPStatus: http.StatusBadGateway,
@@ -58,6 +60,7 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 	})
 	results <- syncdomain.ActionCompletion{
 		ActionID:   3,
+		Item:       syncfixture.ItemAt("c.txt"),
 		Path:       "c.txt",
 		ActionType: syncdomain.ActionDownload,
 		Success:    true,
@@ -65,11 +68,11 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 	close(results)
 
 	err := synctest.RunWithin(t, t.Context(), "the results loop to finish its closed channel", func(ctx context.Context) error {
-		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, results, nil)
+		return runner.runUntilSettled(ctx, &runPipeline{completions: results}, nil)
 	})
 	require.NoError(t, err)
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 2)
 	assert.ElementsMatch(t, []string{"a.txt", "b.txt"}, []string{retryRows[0].Path, retryRows[1].Path})
 }
@@ -81,35 +84,36 @@ func TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady(t *testing
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
 
-	runner.sched.AddForTest(&syncdomain.Action{
+	runner.sched.Running(runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
+		Item: syncfixture.ItemAt("root.txt"),
 		Path: "root.txt",
-		View: &syncdomain.PathView{Path: "root.txt"},
-	}, 1, nil)
-	runner.sched.AddForTest(&syncdomain.Action{
+	}, 1))
+	queued := runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
-		Path: "child.txt",
-		View: &syncdomain.PathView{Path: "child.txt"},
-	}, 2, []int64{1})
-	runner.sched.AddForTest(&syncdomain.Action{
+		Item: syncfixture.ItemAt("queued.txt"),
+		Path: "queued.txt",
+	}, 2)
+	runner.sched.Running(runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionDownload,
+		Item: syncfixture.ItemAt("auth.txt"),
 		Path: "auth.txt",
-		View: &syncdomain.PathView{Path: "auth.txt"},
-	}, 3, nil)
+	}, 3))
 
 	results := make(chan syncdomain.ActionCompletion, 2)
 	results <- syncdomain.ActionCompletion{
 		ActionID:   1,
+		Item:       syncfixture.ItemAt("root.txt"),
 		Path:       "root.txt",
 		ActionType: syncdomain.ActionUpload,
 		Success:    true,
 	}
 	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   3,
+		Item:       syncfixture.ItemAt("auth.txt"),
 		Path:       "auth.txt",
 		ActionType: syncdomain.ActionDownload,
 		HTTPStatus: http.StatusUnauthorized,
@@ -119,12 +123,12 @@ func TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady(t *testing
 	close(results)
 
 	err := synctest.RunWithin(t, t.Context(), "the results loop to stop on the unauthorized completion", func(ctx context.Context) error {
-		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, results, nil)
+		return runner.runUntilSettled(ctx, &runPipeline{completions: results}, []*syncdomain.TrackedAction{queued})
 	})
 	require.ErrorIs(t, err, graph.ErrUnauthorized)
 	assert.Equal(t, 0, runner.sched.InFlight())
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
-	assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
 
 	required, authErr := eng.hasPersistedAccountAuthRequirement()
 	require.NoError(t, authErr)
@@ -198,35 +202,26 @@ func TestRunOnce_TheSignInRequirementIsTheSyncedAccountsAloneOfTwoAtOneAddress(t
 // Validates: R-2.8.7, R-2.10.5
 //
 //stress:repeat
-func TestOneShotEngineLoop_SupersededCompletionRetiresDependentsWithoutSuccessOrRetry(t *testing.T) {
+func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 
-	root := runner.sched.AddForTest(&syncdomain.Action{
+	root := runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
+		Item: syncfixture.ItemAt("root.txt"),
 		Path: "root.txt",
-		View: &syncdomain.PathView{Path: "root.txt"},
-	}, 1, nil)
-	require.NotNil(t, root)
+	}, 1)
 	runner.sched.Running(root)
 
-	child := runner.sched.AddForTest(&syncdomain.Action{
-		Type: syncdomain.ActionDownload,
-		Path: "child.txt",
-	}, 2, []int64{1})
-	assert.Nil(t, child)
-
-	err := runner.handleOneShotCompletion(
+	err := runner.handleActionCompletion(
 		t.Context(),
-		nil,
-		nil,
-		nil,
+		&runPipeline{},
 		syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 			ActionID:   1,
+			Item:       syncfixture.ItemAt("root.txt"),
 			Path:       "root.txt",
 			ActionType: syncdomain.ActionUpload,
 			Err:        syncdomain.ErrActionPreconditionChanged,
@@ -238,7 +233,7 @@ func TestOneShotEngineLoop_SupersededCompletionRetiresDependentsWithoutSuccessOr
 	assert.Empty(t, runner.outbox)
 	assert.Equal(t, 0, runner.sched.InFlight())
 	assert.Equal(t, 0, runner.sched.RunningCount())
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 
 	succeeded, failed, errs := runner.resultStats()
 	assert.Equal(t, 0, succeeded)
@@ -254,19 +249,12 @@ func TestEngineFlow_CompleteOutboxAsShutdown_CompletesTrackedActions(t *testing.
 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
-	flow.sched.NewGraph()
 
-	root := flow.sched.AddForTest(&syncdomain.Action{
+	root := flow.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
+		Item: syncfixture.ItemAt("root.txt"),
 		Path: "root.txt",
-	}, 1, nil)
-	require.NotNil(t, root)
-
-	child := flow.sched.AddForTest(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Path: "child.txt",
-	}, 2, []int64{1})
-	assert.Nil(t, child)
+	}, 1)
 
 	flow.completeOutboxAsShutdown([]*syncdomain.TrackedAction{root})
 
@@ -276,107 +264,108 @@ func TestEngineFlow_CompleteOutboxAsShutdown_CompletesTrackedActions(t *testing.
 // Validates: R-2.10.5, R-6.8
 //
 //stress:repeat
-func TestOneShotRunner_HandleOneShotCompletion_AfterFatalCompletesReleasedReadyAsShutdown(t *testing.T) {
+func TestHandleActionCompletion_AfterFatalReleasesNothing(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 
-	root := runner.sched.AddForTest(&syncdomain.Action{
+	runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
+		Item: syncfixture.ItemAt("root.txt"),
 		Path: "root.txt",
-		View: &syncdomain.PathView{Path: "root.txt"},
-	}, 1, nil)
-	require.NotNil(t, root)
+	}, 1)
 
-	child := runner.sched.AddForTest(&syncdomain.Action{
+	held := runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
-		Path: "child.txt",
-		View: &syncdomain.PathView{Path: "child.txt"},
-	}, 2, []int64{1})
-	assert.Nil(t, child)
+		Item: syncfixture.ItemAt("held.txt"),
+		Path: "held.txt",
+	}, 2)
+	runner.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
-	err := runner.handleOneShotCompletion(
+	require.True(t, runner.endAfter(t.Context(), assert.AnError))
+	_, err := runner.handleDrainingCompletion(
 		t.Context(),
-		nil,
-		nil,
-		assert.AnError,
+		&runPipeline{},
 		&syncdomain.ActionCompletion{
 			ActionID:   1,
+			Item:       syncfixture.ItemAt("root.txt"),
 			Path:       "root.txt",
 			ActionType: syncdomain.ActionUpload,
 			Success:    true,
 		},
+		true,
 	)
 
-	require.ErrorIs(t, err, assert.AnError)
-	assert.Empty(t, runner.outbox, "shutdown completion should consume newly-ready dependents immediately")
-	assert.Equal(t, 0, runner.sched.InFlight(), "released dependents should complete as shutdown work, not remain dispatchable")
+	require.NoError(t, err)
+	require.ErrorIs(t, runner.loop.failed, assert.AnError)
+	assert.Empty(t, runner.outbox, "a stopping run dispatches nothing")
+	assert.Equal(t, 1, runner.sched.InFlight(), "the work that is due stays held for the next sync")
+	assert.True(t, runner.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&held.Action).Key()))
 }
 
 // Validates: R-2.10.5, R-6.8
 //
 //stress:repeat
-func TestOneShotRunner_HandleOneShotCompletion_AfterCancelCompletesReleasedReadyAsShutdown(t *testing.T) {
+func TestHandleActionCompletion_AfterCancelReleasesNothing(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 
-	root := runner.sched.AddForTest(&syncdomain.Action{
+	runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
+		Item: syncfixture.ItemAt("root.txt"),
 		Path: "root.txt",
-	}, 1, nil)
-	require.NotNil(t, root)
+	}, 1)
 
-	child := runner.sched.AddForTest(&syncdomain.Action{
+	held := runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
-		Path: "child.txt",
-	}, 2, []int64{1})
-	assert.Nil(t, child)
+		Item: syncfixture.ItemAt("held.txt"),
+		Path: "held.txt",
+	}, 2)
+	runner.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := runner.handleOneShotCompletion(
+	runner.beginDrain(ctx)
+	_, err := runner.handleDrainingCompletion(
 		ctx,
-		nil,
-		nil,
-		nil,
+		&runPipeline{},
 		&syncdomain.ActionCompletion{
 			ActionID:   1,
+			Item:       syncfixture.ItemAt("root.txt"),
 			Path:       "root.txt",
 			ActionType: syncdomain.ActionUpload,
 			Success:    true,
 		},
+		true,
 	)
 
 	require.NoError(t, err)
-	assert.Empty(t, runner.outbox, "canceled shutdown completion should consume newly-ready dependents immediately")
-	assert.Equal(t, 0, runner.sched.InFlight(), "released dependents should complete as shutdown work after cancellation too")
+	assert.Empty(t, runner.outbox, "a stopping run dispatches nothing")
+	assert.Equal(t, 1, runner.sched.InFlight(), "the work that is due stays held for the next sync")
+	assert.True(t, runner.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&held.Action).Key()))
 }
 
 // Validates: R-2.10.33
 //
 //stress:repeat
-func TestOneShotRunner_RunResultsLoopIdle_ReleasesDueHeldWorkBeforeBlocking(t *testing.T) {
+func TestRunUntilSettled_ReleasesDueHeldWorkBeforeBlocking(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
+	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 
-	action := runner.sched.AddForTest(&syncdomain.Action{
+	action := runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
+		Item: syncfixture.ItemAt("retry.txt"),
 		Path: "retry.txt",
-		View: &syncdomain.PathView{Path: "retry.txt"},
-	}, 1, nil)
-	require.NotNil(t, action)
+	}, 1)
 	runner.sched.Hold(action, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -388,6 +377,7 @@ func TestOneShotRunner_RunResultsLoopIdle_ReleasesDueHeldWorkBeforeBlocking(t *t
 		case dispatched := <-runner.dispatchCh:
 			results <- syncdomain.ActionCompletion{
 				ActionID:   dispatched.ID,
+				Item:       syncfixture.ItemAt(dispatched.Action.Path),
 				Path:       dispatched.Action.Path,
 				ActionType: dispatched.Action.Type,
 				Success:    true,
@@ -399,53 +389,10 @@ func TestOneShotRunner_RunResultsLoopIdle_ReleasesDueHeldWorkBeforeBlocking(t *t
 	})
 
 	err := synctest.RunWithin(t, ctx, "the one-shot results loop to release due held work while idle", func(loopCtx context.Context) error {
-		return runner.runResultsLoopWithInitialOutbox(loopCtx, nil, nil, results, nil)
+		return runner.runUntilSettled(loopCtx, &runPipeline{completions: results}, nil)
 	})
 	require.NoError(t, err)
 
 	assert.Equal(t, 0, runner.sched.InFlight())
 	assert.Zero(t, runner.sched.HeldCount())
-}
-
-// Validates: R-2.10.33
-//
-//stress:repeat
-func TestOneShotRunner_ReleaseIdleDueHeldWork_ClearsShutdownCompletedOutboxOnReductionFailure(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
-	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
-	now := eng.nowFunc()
-
-	concrete := runner.sched.AddForTest(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Path: "retry.txt",
-		View: &syncdomain.PathView{Path: "retry.txt"},
-	}, 1, nil)
-	require.NotNil(t, concrete)
-	runner.sched.Hold(concrete, syncsched.HeldRetry, syncdomain.ScopeKey{}, now.Add(-time.Second))
-
-	publication := runner.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionCleanup,
-		Path:    "cleanup.txt",
-		DriveID: eng.driveID,
-		ItemID:  "cleanup-item",
-	}, 2, nil)
-	require.NotNil(t, publication)
-	runner.sched.Hold(publication, syncsched.HeldRetry, syncdomain.ScopeKey{}, now.Add(-time.Second))
-
-	require.NoError(t, eng.baseline.Close(t.Context()))
-
-	err, handled := runner.releaseIdleDueHeldWork(t.Context(), syncdomain.NewBaselineSnapshot(nil))
-	require.True(t, handled)
-	require.ErrorContains(t, err, "reading observation state for action freshness")
-	assert.Empty(t, runner.outbox, "shutdown-completed releases must not be queued for a second completion pass")
-	assert.Equal(t, 1, runner.sched.InFlight(), "only the failing publication action should remain unresolved")
-
-	_, concretePresent := runner.sched.Tracked(1)
-	assert.False(t, concretePresent)
-	_, publicationPresent := runner.sched.Tracked(2)
-	assert.True(t, publicationPresent)
 }

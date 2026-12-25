@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -16,41 +15,36 @@ import (
 // because it counted only remote drift.
 //
 // Validates: R-2.10.50
-func TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest(t *testing.T) {
+func TestReadDriveStatusSnapshot_LocalDriftUsesTheDecisionsContentTest(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	driveID := driveid.New(syncfixture.TestDriveID)
 
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action:   syncdomain.ActionFolderCreate,
-		Success:  true,
-		Path:     "Docs",
-		DriveID:  driveID,
+	seedSynced(t, store, syncedItem{
+		Path: "Docs",
+
 		ItemID:   "item-docs",
 		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	})
 	for _, file := range []struct{ path, id string }{
 		{path: "same.txt", id: "item-same"},
 		{path: "edited.txt", id: "item-edited"},
 		{path: "gone.txt", id: "item-gone"},
 	} {
-		require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-			Action:          syncdomain.ActionDownload,
-			Success:         true,
-			Path:            file.path,
-			DriveID:         driveID,
-			ItemID:          file.id,
-			ItemType:        syncdomain.ItemTypeFile,
-			LocalHash:       "abc",
-			RemoteHash:      "abc",
-			LocalSize:       3,
-			LocalSizeKnown:  true,
-			RemoteSize:      3,
-			RemoteSizeKnown: true,
-			LocalMtime:      1700000000,
-			RemoteMtime:     1700000000,
-		}))
+		seedSynced(t, store, syncedItem{
+			Path: file.path,
+
+			ItemID:     file.id,
+			ItemType:   syncdomain.ItemTypeFile,
+			LocalHash:  "abc",
+			RemoteHash: "abc",
+			LocalSize:  3,
+
+			RemoteSize: 3,
+
+			LocalMtime:  1700000000,
+			RemoteMtime: 1700000000,
+		})
 	}
 
 	// What the local observer reports: the folder as it is, same.txt touched
@@ -66,7 +60,7 @@ func TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest(t *testing.T) 
 	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	// edited.txt, gone.txt and new.txt: the folder's mtime and same.txt's
-	// mtime are not changes when the planner would not act on them.
+	// mtime are not changes when the decision would not act on them.
 	assert.Equal(t, 3, snapshot.LocalDriftItems)
 
 	// Once everything is uploaded and local_state matches, nothing drifts.

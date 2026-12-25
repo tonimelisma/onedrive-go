@@ -17,17 +17,16 @@ func TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
-	ta := rt.sched.AddForTest(&syncdomain.Action{
+	rt := testEngineFlow(t, eng)
+	ta := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
+		Item: syncfixture.ItemAt("retry.txt"),
 		Path: "retry.txt",
-		View: &syncdomain.PathView{Path: "retry.txt"},
-	}, 1, nil)
-	require.NotNil(t, ta)
+	}, 1)
 
 	rt.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
-	outbox, err := rt.releaseDueHeldWork(t.Context(), nil, false)
+	outbox, err := rt.releaseDueHeldWork(t.Context(), false)
 	require.NoError(t, err)
 	require.Len(t, outbox, 1)
 	assert.Equal(t, "retry.txt", outbox[0].Action.Path)
@@ -40,21 +39,22 @@ func TestReleaseDueHeldRetriesNow_DoesNotConsultDurableRetryRowsWithoutHeldRunti
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	now := eng.nowFunc()
 
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("retry.txt"),
 		Path:         "retry.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,
 		NextRetryAt:  now.Add(-time.Second).UnixNano(),
 	}))
 
-	outbox, err := rt.releaseDueHeldWork(t.Context(), nil, false)
+	outbox, err := rt.releaseDueHeldWork(t.Context(), false)
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "retry.txt", retryRows[0].Path)
 }
@@ -64,7 +64,7 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{
@@ -73,23 +73,23 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 		TrialInterval: 10 * time.Second,
 	})
 
-	first := rt.sched.AddForTest(&syncdomain.Action{
+	first := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
+		Item: syncfixture.ItemAt("first.txt"),
 		Path: "first.txt",
-		View: &syncdomain.PathView{Path: "first.txt"},
-	}, 1, nil)
-	second := rt.sched.AddForTest(&syncdomain.Action{
+	}, 1)
+	second := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionDownload,
+		Item: syncfixture.ItemAt("second.txt"),
 		Path: "second.txt",
-		View: &syncdomain.PathView{Path: "second.txt"},
-	}, 2, nil)
+	}, 2)
 	require.NotNil(t, first)
 	require.NotNil(t, second)
 
 	rt.sched.Hold(first, syncsched.HeldScope, scopeKey, time.Time{})
 	rt.sched.Hold(second, syncsched.HeldScope, scopeKey, time.Time{})
 
-	outbox, err := rt.releaseDueHeldWork(t.Context(), nil, true)
+	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
 	require.NoError(t, err)
 	require.Len(t, outbox, 1)
 	assert.Equal(t, "first.txt", outbox[0].Action.Path)
@@ -97,15 +97,22 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 	assert.Equal(t, scopeKey, outbox[0].TrialScopeKey)
 
 	require.Equal(t, 1, rt.sched.HeldCount())
-	assert.True(t, rt.sched.IsHeldForTest(syncdomain.RetryWorkKeyForAction(&second.Action)))
+	assert.True(t, rt.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&second.Action).Key()))
+
+	again, err := rt.releaseDueHeldWork(t.Context(), true)
+	require.NoError(t, err)
+	assert.Empty(t, again, "one action is tried at a time")
+	next, armed := rt.earliestTrialAt()
+	require.True(t, armed)
+	assert.True(t, next.After(eng.nowFunc()), "and the next trial is not armed for now")
 }
 
 // Validates: R-2.10.5
-func TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldDependencyReadyCandidates(t *testing.T) {
+func TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldCandidates(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{
@@ -114,7 +121,7 @@ func TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldDependencyReadyCandidates
 		TrialInterval: 10 * time.Second,
 	})
 
-	outbox, err := rt.releaseDueHeldWork(t.Context(), nil, true)
+	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
 	assert.True(t, isTestBlockScopeed(eng, scopeKey))
@@ -125,7 +132,7 @@ func TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHel
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{
@@ -133,17 +140,17 @@ func TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHel
 		NextTrialAt:   eng.nowFunc().Add(-time.Second),
 		TrialInterval: 10 * time.Second,
 	})
-	_, err := eng.baseline.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWorkKey("blocked.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := eng.store.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWork("blocked.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
 
-	outbox, err := rt.releaseDueHeldWork(t.Context(), nil, true)
+	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
 	assert.True(t, isTestBlockScopeed(eng, scopeKey))
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
-	assert.True(t, retryRows[0].Blocked)
+	assert.True(t, retryRows[0].Blocked())
 }
 
 // Validates: R-2.10.33, R-2.10.41
@@ -154,19 +161,21 @@ func TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	now := eng.nowFunc().UnixNano()
 
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("done.txt"),
 		Path:         "done.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 2,
 		NextRetryAt:  now,
 	}))
 
-	require.NoError(t, flow.clearRetryWorkOnSuccess(t.Context(), &syncdomain.ActionCompletion{
+	require.NoError(t, flow.clearRetryWorkOnSuccess(t.Context(), syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("done.txt"),
 		Path:       "done.txt",
 		ActionType: syncdomain.ActionUpload,
 	}))
 
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 }
 
 // Validates: R-2.10.33, R-6.6.28
@@ -182,13 +191,14 @@ func TestClearRetryWorkOnSuccess_StoreFailureIsReturned(t *testing.T) {
 		observation: observation{deps: runtimeDeps{store: closedTestStore(t), logger: syncfixture.TestLogger(t)}},
 	}
 
-	err := flow.clearRetryWorkOnSuccess(t.Context(), &syncdomain.ActionCompletion{
+	err := flow.clearRetryWorkOnSuccess(t.Context(), syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("done.txt"),
 		Path:       "done.txt",
 		ActionType: syncdomain.ActionUpload,
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "clear retry work after success")
 
-	err = flow.clearRetryWorkOnActionSuccess(t.Context(), &syncdomain.Action{Path: "done.txt", Type: syncdomain.ActionUpload})
+	err = flow.clearRetryWorkOnSuccess(t.Context(), syncdomain.RetryWorkForAction(&syncdomain.Action{Item: syncfixture.ItemAt("done.txt"), Path: "done.txt", Type: syncdomain.ActionUpload}))
 	require.Error(t, err)
 }

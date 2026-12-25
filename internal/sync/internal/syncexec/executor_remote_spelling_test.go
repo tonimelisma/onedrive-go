@@ -17,6 +17,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
+// liveETag is the version OneDrive names of the files read here.
+const liveETag = "e1"
+
 // Validates: R-2.12.5
 func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 	t.Parallel()
@@ -32,6 +35,7 @@ func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 	items := &syncfixture.ExecutorMockItemClient{
 		GetItemFn: func(_ context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
 			item := syncfixture.DefaultMockGetItem(driveID, itemID)
+			item.ETag = liveETag
 			item.Name = "café.txt"
 			item.ParentPath = ""
 			item.ParentPathKnown = true
@@ -39,14 +43,14 @@ func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "café.txt", "content")
 
-	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteUpload(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionUpload, Path: "café.txt", ItemID: "nfd-item",
-		DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "café.txt"},
-	})
-	syncfixture.RequireOutcomeSuccess(t, &o)
+		DriveID: driveid.New(synctest.TestDriveID),
+	}).Work())
+	require.NoError(t, o.Err)
 }
 
 // Validates: R-6.7.3, R-6.7.23
@@ -56,14 +60,11 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 	// The parent folder is literally named "a%20b" (L-32: parentReference.path
 	// is not encoded). The old preflight decoded the live path to "a b/x.txt"
 	// and superseded the overwrite as "moved".
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
-		Path: "a%20b", ItemID: "folder-a", DriveID: driveid.New(synctest.TestDriveID), ItemType: syncdomain.ItemTypeFolder,
-	})
 	live := func(parentID string) *syncfixture.ExecutorMockItemClient {
 		return &syncfixture.ExecutorMockItemClient{
 			GetItemFn: func(_ context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
 				item := syncfixture.DefaultMockGetItem(driveID, itemID)
-				item.Name = "x.txt"
+				item.Name, item.ETag = "x.txt", liveETag
 				item.ParentID = parentID
 				item.ParentPath = "a%20b"
 				item.ParentPathKnown = true
@@ -71,7 +72,7 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 			},
 		}
 	}
-	upload := func(t *testing.T, items *syncfixture.ExecutorMockItemClient) syncdomain.ActionOutcome {
+	upload := func(t *testing.T, items *syncfixture.ExecutorMockItemClient) Outcome {
 		t.Helper()
 		ul := &syncfixture.ExecutorMockUploader{
 			UploadToItemFn: func(_ context.Context, _ driveid.ID, _, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
@@ -79,21 +80,21 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 			},
 		}
 		cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
-		e := NewExecution(cfg, baseline)
+		e := NewExecution(cfg)
 		require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "a%20b"), 0o700))
 		syncfixture.WriteExecTestFile(t, syncRoot, "a%20b/x.txt", "content")
 
-		return e.ExecuteUpload(t.Context(), &syncdomain.Action{
+		return e.ExecuteUpload(t.Context(), (&ActionForTest{
 			Type: syncdomain.ActionUpload, Path: "a%20b/x.txt", ItemID: "x-item",
-			DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "a%20b/x.txt"},
-		})
+			DriveID: driveid.New(synctest.TestDriveID), Folders: map[string]string{"a%20b": "folder-a"},
+		}).Work())
 	}
 
 	o := upload(t, live("folder-a"))
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	// Same name and same verbatim path, but under another folder ID: moved.
 	o = upload(t, live("another-folder"))
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 }

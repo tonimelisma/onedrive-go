@@ -193,8 +193,7 @@ func TestStatusPerf_PrintStatusPerfText_IncludesNonzeroStaleWorkCounters(t *test
 	var out bytes.Buffer
 	state := &syncStateInfo{
 		Perf: &perf.Snapshot{
-			SupersededEngineAdmissionCount:           1,
-			SupersededWorkerStartLocalTruthCount:     2,
+			SupersededLiveLocalPreconditionCount:     2,
 			SupersededLiveRemotePreconditionCount:    3,
 			LocalObservationScopedCommitCount:        4,
 			LocalObservationScopedUpsertCount:        5,
@@ -208,7 +207,7 @@ func TestStatusPerf_PrintStatusPerfText_IncludesNonzeroStaleWorkCounters(t *test
 	require.NoError(t, printStatusPerfText(&out, "    ", state))
 	rendered := out.String()
 	assert.Contains(t, rendered, "Stale:")
-	assert.Contains(t, rendered, "admission 1, worker local 2, live remote 3")
+	assert.Contains(t, rendered, "live local 2, live remote 3")
 	assert.Contains(t, rendered, "Local obs:")
 	assert.Contains(t, rendered, "commits 4, upserts 5, deletes 7, suspect 8")
 	assert.Contains(t, rendered, "Replan idle:")

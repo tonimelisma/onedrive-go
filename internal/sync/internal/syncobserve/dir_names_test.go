@@ -69,8 +69,8 @@ func TestFullScan_StoredFormTwinsWithTwoKeysAreACollision(t *testing.T) {
 	}
 
 	result, err := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err)
@@ -99,8 +99,8 @@ func TestLocalCollisions_ScanJudgesTheNamesOnDisk(t *testing.T) {
 	}
 
 	result, err := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err)
@@ -114,8 +114,8 @@ func TestLocalCollisions_ScanJudgesTheNamesOnDisk(t *testing.T) {
 }
 
 // syncedScanRoot writes files, scans them once, and returns the sync root
-// and the baseline that records every scanned row as synced.
-func syncedScanRoot(t *testing.T, files map[string]string) (string, syncdomain.BaselineView) {
+// and the synced state that records every scanned row as synced.
+func syncedScanRoot(t *testing.T, files map[string]string) (string, syncdomain.SyncedState) {
 	t.Helper()
 
 	syncRoot := t.TempDir()
@@ -123,16 +123,16 @@ func syncedScanRoot(t *testing.T, files map[string]string) (string, syncdomain.B
 		require.NoError(t, os.WriteFile(filepath.Join(syncRoot, name), []byte(content), 0o600))
 	}
 	first, err := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 
-	entries := make([]*syncdomain.BaselineEntry, 0, len(first.Rows))
+	entries := make([]*syncdomain.SyncedEntry, 0, len(first.Rows))
 	for i := range first.Rows {
 		row := first.Rows[i]
-		entries = append(entries, &syncdomain.BaselineEntry{
+		entries = append(entries, &syncdomain.SyncedEntry{
 			Path: row.Path, DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: "id-" + row.Path, ItemType: row.ItemType,
 			LocalHash: row.Hash, RemoteHash: row.Hash, LocalSize: row.Size, LocalSizeKnown: true,
 			RemoteSize: row.Size, RemoteSizeKnown: true, LocalMtime: row.Mtime, LocalCtime: row.Ctime,
@@ -141,7 +141,7 @@ func syncedScanRoot(t *testing.T, files map[string]string) (string, syncdomain.B
 		})
 	}
 
-	return syncRoot, syncfixture.BaselineWith(entries...)
+	return syncRoot, syncfixture.SyncedStateWith(entries...)
 }
 
 // writeCollider writes name beside an existing file, skipping the test on a
@@ -175,11 +175,11 @@ func collisionPaths(result *ScanResult) []string {
 func TestFullScan_ModifiedSyncedSiblingOfNewColliderBlocksBoth(t *testing.T) {
 	t.Parallel()
 
-	syncRoot, baseline := syncedScanRoot(t, map[string]string{"Report.txt": "synced"})
+	syncRoot, synced := syncedScanRoot(t, map[string]string{"Report.txt": "synced"})
 	writeCollider(t, syncRoot, "Report.txt", "report.txt")
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Report.txt"), []byte("edited since the sync"), 0o600))
 
-	result, err := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)}).
+	result, err := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 
@@ -193,10 +193,10 @@ func TestFullScan_ModifiedSyncedSiblingOfNewColliderBlocksBoth(t *testing.T) {
 func TestFullScan_UnchangedSyncedSiblingKeepsSyncing(t *testing.T) {
 	t.Parallel()
 
-	syncRoot, baseline := syncedScanRoot(t, map[string]string{"Report.txt": "synced"})
+	syncRoot, synced := syncedScanRoot(t, map[string]string{"Report.txt": "synced"})
 	writeCollider(t, syncRoot, "Report.txt", "report.txt")
 
-	result, err := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)}).
+	result, err := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 

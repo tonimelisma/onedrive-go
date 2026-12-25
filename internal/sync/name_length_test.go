@@ -25,8 +25,8 @@ func TestFullScan_LongNonASCIIPathWithinTheCharacterLimitIsObserved(t *testing.T
 	require.NoError(t, os.WriteFile(filepath.Join(dir, rel), []byte("x"), 0o600))
 
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err)

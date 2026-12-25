@@ -15,7 +15,7 @@ import (
 // blocked row remains under the scope afterwards the block scope row is
 // deleted in the same transaction, so a persisted scope never outlives its
 // blocked work. The engine names the rows in its held order; the store has
-// nothing to order blocked rows by (they all carry next_retry_at = 0).
+// nothing to order blocked rows by (they all carry last_try_at = 0).
 // observation_issues remain observation-owned. It returns the rows it
 // released, as they are after the release (a named row that was not blocked
 // under the scope is left alone and not returned), and whether the scope row
@@ -23,7 +23,7 @@ import (
 func (s *SyncStore) ReleaseScopeWork(
 	ctx context.Context,
 	scopeKey syncdomain.ScopeKey,
-	work []syncdomain.RetryWorkKey,
+	work []syncdomain.RetryWork,
 	now time.Time,
 ) (released []syncdomain.RetryWorkRow, scopeRemoved bool, err error) {
 	wire := scopeKey.String()
@@ -72,10 +72,9 @@ func (s *SyncStore) ReleaseScopeWork(
 //
 // This is used when the blocked subtree itself disappears, for example when a
 // mount root disappears. Discarding differs from release: retry work blocked
-// under the scope is deleted instead of made retryable. A row that names the
-// scope without being blocked under it (released work, or work that recorded
-// the scope as evidence) keeps its attempt count and its next retry time.
-func (s *SyncStore) DiscardScope(ctx context.Context, scopeKey syncdomain.ScopeKey) (deleted []syncdomain.RetryWorkKey, err error) {
+// under the scope is deleted instead of made retryable. Work that waits for its
+// own retry time is under no scope and is left alone.
+func (s *SyncStore) DiscardScope(ctx context.Context, scopeKey syncdomain.ScopeKey) (deleted []syncdomain.RetryWork, err error) {
 	if scopeKey.IsZero() {
 		return nil, errors.New("syncstore: discard scope: missing scope key")
 	}

@@ -9,12 +9,14 @@ import (
 	"maps"
 	"math/rand/v2"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	stdsync "sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -23,6 +25,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
+
+// scenarioRootID is the drive root's item ID in moveScenarioRemote.
+const scenarioRootID = "root"
 
 // moveScenarioRemote is a small in-memory OneDrive for multi-pass engine
 // scenarios. It follows the Graph behaviors the engine depends on:
@@ -96,6 +101,9 @@ type moveScenarioRemote struct {
 	// touching its content, as opening and then canceling an upload session
 	// on the empty item does live (e2e TestE2E_SyncWatch_FileModification).
 	churnInterruptedCreates bool
+	// afterCreate runs between a new file's create and its content, as
+	// another device can.
+	afterCreate func()
 	// loseCreateAnswers makes every create land without its answer: the empty
 	// item exists, the hook never runs, and the caller gets the error
 	// graph.CreateFile returns for a create whose outcome it cannot know.
@@ -441,6 +449,53 @@ func (r *moveScenarioRemote) deleteAt(t *testing.T, remotePath string) {
 	r.remove(item.ID)
 }
 
+// folderInTheWay is an empty folder OneDrive has at a name that a move made
+// here needs.
+type folderInTheWay struct {
+	remote *moveScenarioRemote
+	id     string
+}
+
+func (r *moveScenarioRemote) emptyFolderInTheWay(t *testing.T, remotePath string) *folderInTheWay {
+	t.Helper()
+
+	r.mkdirAt(t, remotePath)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item, ok := r.itemAt(remotePath)
+	require.True(t, ok)
+
+	return &folderInTheWay{remote: r, id: item.ID}
+}
+
+// assertDeletesAre asserts that sync deleted these items on OneDrive, in this
+// order, and before them the folder, which gives way.
+func (f *folderInTheWay) assertDeletesAre(t *testing.T, items ...string) {
+	t.Helper()
+
+	items = append([]string{f.id}, items...)
+	assert.Equal(t, items, append([]string(nil), f.remote.deletes...), "what is deleted on OneDrive")
+}
+
+var conflictDate = regexp.MustCompile(`\.conflict-\d{8}-\d{6}`)
+
+// undated is a tree whose conflict names lack the time in them.
+func undated(tree map[string]string) map[string]string {
+	named := make(map[string]string, len(tree))
+	for at, content := range tree {
+		named[conflictDate.ReplaceAllString(at, ".conflict")] = content
+	}
+
+	return named
+}
+
+// asideName is the name an entry has while another one needs its own.
+func asideName(t *testing.T, name string) string {
+	t.Helper()
+
+	return ".swap-1-" + name
+}
+
 func (r *moveScenarioRemote) moveAt(t *testing.T, fromPath, toPath string) {
 	t.Helper()
 	r.mu.Lock()
@@ -479,7 +534,7 @@ func (r *moveScenarioRemote) snapshot() []graph.Item {
 	defer r.mu.Unlock()
 	var rest []graph.Item
 	for _, id := range r.sortedIDs() {
-		if id == "root" {
+		if id == scenarioRootID {
 			continue
 		}
 		rest = append(rest, r.reported(id))
@@ -669,8 +724,17 @@ func (r *moveScenarioRemote) getItem(itemID string) (*graph.Item, error) {
 	if !ok {
 		return nil, graph.ErrNotFound
 	}
-	copied := *item
-	return &copied, nil
+	return r.answered(item), nil
+}
+
+// answered is item as a read of it answers, with the path of its folder.
+func (r *moveScenarioRemote) answered(item *graph.Item) *graph.Item {
+	answer := *item
+	if answer.ParentID != "" {
+		answer.ParentPath, answer.ParentPathKnown = r.pathOf(answer.ParentID), true
+	}
+
+	return &answer
 }
 
 func (r *moveScenarioRemote) getItemByPath(remotePath string) (*graph.Item, error) {
@@ -680,8 +744,7 @@ func (r *moveScenarioRemote) getItemByPath(remotePath string) (*graph.Item, erro
 	if !ok || r.hiddenLocked(r.pathOf(item.ID)) {
 		return nil, graph.ErrNotFound
 	}
-	copied := *item
-	return &copied, nil
+	return r.answered(item), nil
 }
 
 func (r *moveScenarioRemote) download(itemID string, w io.Writer) (int64, error) {
@@ -876,6 +939,7 @@ func (r *moveScenarioRemote) uploadCreating(
 	interrupt := r.interruptCreates
 	churn := r.churnInterruptedCreates
 	loseAnswer := r.loseCreateAnswers
+	afterCreate := r.afterCreate
 	r.mu.Unlock()
 
 	if loseAnswer {
@@ -898,11 +962,22 @@ func (r *moveScenarioRemote) uploadCreating(
 		return nil, &graph.CreatedItemError{Item: &created, Err: errors.New(scenarioConnectionReset)}
 	}
 
+	if afterCreate != nil {
+		afterCreate()
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if data != "" {
-		r.setContent(t, id, data)
+	// The content goes into the created item under its eTag, as in
+	// graph.UploadCreating.
+	item, ok := r.items[id]
+	switch {
+	case !ok:
+		return nil, &graph.CreatedItemError{Item: &created, Err: graph.ErrNotFound}
+	case item.ETag != created.ETag:
+		return nil, &graph.CreatedItemError{Item: &created, Err: scenarioPreconditionFailed()}
 	}
+	r.setContent(t, id, data)
 	copied := *r.items[id]
 	return &copied, nil
 }

@@ -10,9 +10,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-func (rt *watchRuntime) startPrimaryRootWatch(
+func (rt *engineFlow) startPrimaryRootWatch(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	batches chan<- syncobserve.RemoteObservationBatch,
 	errs chan<- error,
 	pollInterval time.Duration,
@@ -32,10 +32,11 @@ func (rt *watchRuntime) startPrimaryRootWatch(
 	}
 
 	remoteObs := rt.remote.observer(ctx, &syncobserve.RemoteObserverInputs{
-		Baseline:            bl,
+		Synced:              bl,
 		Logger:              rt.deps.logger,
 		ShortcutNamespaceID: rt.cfg.shortcutNamespaceID,
 		ProtectedRoots:      rt.roots.current,
+		Now:                 rt.deps.now,
 		DeltaExpiredRecovery: func(ctx context.Context, kind syncdomain.ResyncKind) (syncobserve.RemoteObservationBatch, error) {
 			batch, err := obs.executeDriveRootFullObservation(ctx, bl, kind)
 			if err != nil {
@@ -76,7 +77,7 @@ func (rt *watchRuntime) startPrimaryRootWatch(
 			func(
 				_ context.Context, polledEvents []syncdomain.RemoteItem, newToken string, topology syncshortcut.ShortcutTopologyBatch,
 			) (syncobserve.RemoteObservationBatch, error) {
-				batch := buildPrimaryWatchBatch(obs.deps.logger, bl, polledEvents, newToken)
+				batch := buildPrimaryWatchBatch(obs.deps.logger, polledEvents, newToken)
 				batch.ShortcutTopology = topology
 				if topology.ShouldApply() && batch.CursorToken == "" {
 					batch.CursorToken = newToken
@@ -88,7 +89,7 @@ func (rt *watchRuntime) startPrimaryRootWatch(
 	})
 }
 
-func (rt *watchRuntime) warnMountRootWebsocketFallback() {
+func (rt *engineFlow) warnMountRootWebsocketFallback() {
 	if !rt.cfg.enableWebsocket {
 		return
 	}

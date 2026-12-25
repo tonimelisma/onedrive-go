@@ -29,3 +29,4 @@ One ADR per decision that shapes the code, in MADR 4 form (template: [0000-templ
 - [0025. OneDrive's recycle bin is the trash: no local copy of what sync removes](0025-onedrives-recycle-bin-is-the-trash.md)
 - [0026. An account has a permanent ID, and its address is one attribute](0026-accounts-have-a-permanent-id.md)
 - [0027. Where a shared folder is has a record of its own](0027-where-a-shared-folder-is-has-its-own-record.md)
+- [0028. One decision per item, from what each side last held](0028-one-decision-per-item.md)

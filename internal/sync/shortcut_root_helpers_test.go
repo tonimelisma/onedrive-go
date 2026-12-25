@@ -52,7 +52,7 @@ func recordSharedFolders(t *testing.T, eng *testEngine, records ...syncshortcut.
 	t.Helper()
 
 	bindSyncFolder(t, eng)
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), records))
+	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), records))
 }
 
 // haveSharedFolder gives the engine one shared folder in state, whose folder
@@ -79,9 +79,9 @@ func haveSharedFolder(
 func placeSharedFolders(t *testing.T, eng *testEngine) bool {
 	t.Helper()
 
-	before, err := eng.baseline.ListShortcutRoots(t.Context())
+	before, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	flow := newEngineFlow(eng.flowInputs())
 	_, gone, err := flow.refreshAndCommitLocalCurrentState(t.Context(), bl)
@@ -94,7 +94,7 @@ func placeSharedFolders(t *testing.T, eng *testEngine) bool {
 		_, err = flow.placeSharedFolders(t.Context(), scan, true)
 		require.NoError(t, err)
 	}
-	after, err := eng.baseline.ListShortcutRoots(t.Context())
+	after, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 
 	return !assert.ObjectsAreEqual(before, after)
@@ -103,7 +103,7 @@ func placeSharedFolders(t *testing.T, eng *testEngine) bool {
 func onlyShortcutRoot(t *testing.T, eng *testEngine) syncshortcut.ShortcutRootRecord {
 	t.Helper()
 
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
+	roots, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 1)
 
@@ -113,7 +113,7 @@ func onlyShortcutRoot(t *testing.T, eng *testEngine) syncshortcut.ShortcutRootRe
 func sharedFolderRecord(t *testing.T, eng *testEngine, binding string) syncshortcut.ShortcutRootRecord {
 	t.Helper()
 
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
+	roots, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	for i := range roots {
 		if roots[i].BindingItemID == binding {

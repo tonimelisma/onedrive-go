@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -23,10 +24,10 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 			},
 		},
 		BlockedRetryWork: []syncdomain.RetryWorkRow{
-			{Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
+			{Item: syncfixture.ItemAt("Shared/Docs/b.txt"), Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: syncfixture.ItemAt("Shared/Docs/c.txt"), Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		},
 	})
 
@@ -43,6 +44,7 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 		ConditionType: syncdomain.IssueInvalidFilename,
 		Count:         1,
 		Paths:         []string{"/bad:name.txt"},
+		Hides:         true,
 	}, groups[1])
 }
 
@@ -58,9 +60,9 @@ func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHo
 
 	snapshot := &DriveStatusSnapshot{DriveConditions: DriveConditions{
 		RetryingItems: 1,
-		RetryingWork:  []syncdomain.RetryWorkRow{{Path: "a.txt", ActionType: syncdomain.ActionUpload, AttemptCount: 3}},
+		RetryingWork:  []syncdomain.RetryWorkRow{{Item: syncfixture.ItemAt("a.txt"), Path: "a.txt", ActionType: syncdomain.ActionUpload, AttemptCount: 3}},
 		ActionableRetryWork: []syncdomain.RetryWorkRow{
-			{Path: "deep", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1},
+			{Item: syncfixture.ItemAt("deep"), Path: "deep", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1},
 		},
 		ObservationIssues: []syncdomain.ObservationIssueRow{
 			{Path: "CON", IssueType: syncdomain.IssueInvalidFilename},
@@ -68,7 +70,7 @@ func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHo
 			{Path: "Docs/.interrupted-removal", IssueType: syncdomain.IssueLocalInterruptedRemoval},
 		},
 		BlockScopes:      []*syncdomain.BlockScope{{Key: syncdomain.SKPermRemoteWrite("Shared/Docs")}},
-		BlockedRetryWork: []syncdomain.RetryWorkRow{{Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true}},
+		BlockedRetryWork: []syncdomain.RetryWorkRow{{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")}},
 		HeldDeletes:      []HeldDeleteRow{{Path: "gone-1.txt", Side: string(syncdomain.DeleteSafetySideRemote)}},
 	}}
 

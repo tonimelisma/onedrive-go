@@ -57,7 +57,7 @@ Some Business/SharePoint files have no hash values at all. Microsoft confirmed t
 
 Runtime policy:
 - the Graph boundary preserves the file's size, mtime, and eTag even when every hash field is empty
-- the sync baseline persists that metadata per side instead of collapsing it into one shared file record
+- the synced state persists that metadata per side instead of collapsing it into one shared file record
 - remote equality falls back to `size + mtime + eTag` only when both remote-side hashes are absent
 - local equality falls back to `size + mtime` only when both local-side hashes are absent
 - missing hashes are never equality by themselves; unknown metadata stays conservative
@@ -85,7 +85,7 @@ Runtime policy: every non-empty upload goes through an upload session whose
 creation carries `fileSystemInfo` (the same request count as PUT plus PATCH);
 only zero-byte files, which a session cannot carry, are PUT and then PATCHed.
 The client accepts the remaining modified
-re-upload extra version as a server bug, and relies on per-side baseline hashes
+re-upload extra version as a server bug, and relies on per-side hashes
 to prevent re-upload/download loops instead of attempting version-history
 cleanup workarounds.
 
@@ -190,7 +190,8 @@ Items with a `package` facet (`type: "oneNote"`) have no `file` or `folder`
 facet. Database schemas expecting every item to have a type will fail. Current
 product boundary: Graph normalization keeps package items as provider truth for
 direct file operations. Sync observation filters package items because they are
-not normal file/folder content.
+not normal file/folder content. Items in a package name it as their parent, so
+the listing of a shared folder counts it with the folders (`Item.HoldsItems`).
 
 ### Delta Endpoint Consistency Lag
 
@@ -241,7 +242,7 @@ Delta deletion events are delivered **exactly once**. If the client's token wind
 
 The combination of consistency lag (above) and ephemeral deletions creates a window where: (1) a deletion is performed, (2) the client calls delta before the deletion propagates to the change log, (3) delta returns zero events + new token, (4) the client saves the new token, permanently skipping the deletion.
 
-Mitigation requires both a zero-event token guard (don't advance token on empty responses) and periodic full remote refresh (enumerate all items, detect orphans in baseline).
+Mitigation requires both a zero-event token guard (don't advance token on empty responses) and periodic full remote refresh (enumerate all items, detect orphans in the synced state).
 
 ### Personal Phantom System Drives
 
@@ -931,13 +932,18 @@ still returned `404 itemNotFound` on the root item's `/children` route until
 Graph caught up.
 
 Runtime policy:
-- new files are created by body (`CreateFile`, `POST /items/{parent}/children`),
+- new files and folders are created by body (`CreateFile`, `CreateFolder`,
+  `POST /items/{parent}/children`),
   and that create retries the exact fresh-parent `404 itemNotFound` case as
-  quirk `file-create-transient-404` with `retry.FreshParentPolicy()` (`9` total
+  quirk `child-create-transient-404` with `retry.FreshParentPolicy()` (`9` total
   attempts, `250ms` base, `8s` max, no jitter, about 32 s scheduled). It covers
   the window the old two-stage budget did (a shorter session budget, then a
   simple-upload replay of `7` attempts at up to `8s`) now that every create
   uses this route
+- sync marks a create into a folder it did not change just now
+  (`graph.WithParentNotNew`), and its first 404 is the answer: the folder is gone.
+  A CLI command cannot tell, since an earlier command may have made the folder, so
+  its create waits
 - the retry stays at the graph quirk boundary instead of teaching callers or
   generic transport retry about parent-creation ordering
 - flows that already know the authoritative remote `itemID` avoid this parent

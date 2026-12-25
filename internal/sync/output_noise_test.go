@@ -40,7 +40,7 @@ func TestEngineFlow_FatalAuth_ReturnedOnceNotLogged(t *testing.T) {
 		TrialHint:    syncdomain.TrialHintFatal,
 	}
 	for _, path := range []string{"first.txt", "second.txt", "third.txt"} {
-		_, err := flow.applyNormalCompletionDecision(t.Context(), decision, nil, &syncdomain.ActionCompletion{
+		err := flow.applyNormalCompletionDecision(t.Context(), decision, nil, &syncdomain.ActionCompletion{
 			Path:       path,
 			ActionType: syncdomain.ActionUpload,
 		}, nil)
@@ -168,7 +168,7 @@ func TestWatchConditionSummary_StatesBreakdownAndHintOnce(t *testing.T) {
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 
 	syncstoretest.SeedObservationIssueRowForTest(t, rt.deps.store, &syncdomain.ObservationIssue{
 		Path:      "docs/CON",
@@ -197,7 +197,7 @@ func TestWatchConditionSummary_DebugLineOnlyWhenTheBreakdownChanges(t *testing.T
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	seedBadName := func(path string) {
 		syncstoretest.SeedObservationIssueRowForTest(t, rt.deps.store, &syncdomain.ObservationIssue{
 			Path:      path,
@@ -235,15 +235,15 @@ func TestWatchConditionSummary_ReadsNoneOfTheDrivesItems(t *testing.T) {
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	syncstoretest.SeedObservationIssueRowForTest(t, rt.deps.store, &syncdomain.ObservationIssue{
 		Path:      "docs/CON",
 		DriveID:   driveid.New(syncfixture.EngineTestDriveID),
 		IssueType: syncdomain.IssueInvalidFilename,
 	})
-	db := syncstoretest.RawDB(t, eng.baseline)
-	for _, table := range []string{"baseline", "remote_state", "local_state"} {
-		_, err := db.ExecContext(t.Context(), "DROP TABLE "+table)
+	db := syncstoretest.RawDB(t, eng.store)
+	for _, table := range []string{"VIEW synced", "VIEW remote_state", "TABLE items", "TABLE remote_tree", "TABLE local_state"} {
+		_, err := db.ExecContext(t.Context(), "DROP "+table)
 		require.NoError(t, err)
 	}
 
@@ -264,9 +264,9 @@ func TestWatchConditionSummary_AFailedReadIsLoggedOnce(t *testing.T) {
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	// An issue type no member has: the snapshot read refuses the row.
-	db := syncstoretest.RawDB(t, eng.baseline)
+	db := syncstoretest.RawDB(t, eng.store)
 	_, err := db.ExecContext(t.Context(),
 		`INSERT INTO observation_issues (path, issue_type, scope_key) VALUES ('x.txt', 'not_an_issue_type', '')`)
 	require.NoError(t, err)
@@ -336,8 +336,8 @@ func TestEngineFlow_BlockScope_ReportedOnceWhenItStarts(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 
 	// Each failure is recorded blocked under the scope it (re)activates.
-	blockedWork := func(key syncdomain.ScopeKey) syncdomain.RetryWorkKey {
-		return syncfixture.TestRetryWorkKey("blocked-"+key.String()+".txt", "", syncdomain.ActionUpload)
+	blockedWork := func(key syncdomain.ScopeKey) syncdomain.RetryWork {
+		return syncfixture.TestRetryWork("blocked-"+key.String()+".txt", "", syncdomain.ActionUpload)
 	}
 
 	throttle := syncdomain.SKThrottleDrive(eng.driveID)
@@ -367,12 +367,12 @@ func TestEngineFlow_BlockScope_ReportedOnceWhenItStarts(t *testing.T) {
 // Validates: R-6.6.21, R-6.6.22
 //
 //stress:repeat
-func TestWatchRuntime_ObserverExit_ReturnedOnceWithCause(t *testing.T) {
+func TestLoop_ObserverExit_ReturnedOnceWithCause(t *testing.T) {
 	t.Parallel()
 
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
-	rt := newWatchRuntime(eng.Engine)
+	rt := newEngineFlow(eng.flowInputs())
 	rt.resources.activeObservers = 2
 
 	stopped, stop := context.WithCancel(t.Context())

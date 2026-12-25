@@ -39,80 +39,19 @@ func retryDelayForDecision(decision *syncdomain.ResultDecision, jitter retry.Jit
 	return retryDelayForCondition(decision.ConditionType, jitter)
 }
 
-// retryDelayForCondition is the backoff curve for retry work of a condition,
-// decided for every IssueType by name (the exhaustive linter holds the switch
-// to that), so a new condition is put on a curve on purpose. A transient
-// failure follows the reconcile curve, which starts at one second. Two
-// conditions do not clear by themselves and wait from durableRecheckDelay,
-// doubling to an hour, whatever class records them:
-//   - a name collision clears when the user renames one of the two names or
-//     the other one goes away online. On the one-second curve it was "held"
-//     only while the next pass began within a second of the failure, so a
-//     slower pass (over a second under -race) or a watch replan retried the
-//     refused create again and again; a rename plans new work that this row
-//     does not hold;
-//   - a folder too large to verify before its recursive delete on OneDrive
-//     clears when the user deletes it online or it shrinks. Every retry
-//     relists up to RemoteFolderDeleteListLimit items before it fails again,
-//     so on the one-second curve a watch session relisted 10,000 items on
-//     every pass.
-//
-// Every other member clears by itself (a timeout, a conflict, a busy file),
-// is held under its block scope until the scope's trial passes (throttling,
-// an outage, a full drive or disk), is recorded as ClassActionable, which
-// retryDelayForDecision already puts on the durable curve, or never becomes
-// retry work (a sign-in failure, which stops the run, and the members only
-// observation reports). A failure with no condition is transient. A value
-// outside the enum is not known to clear by itself, so it waits on the
-// durable curve: a hot retry loop is the failure this curve exists to
-// prevent.
+// retryDelayForCondition is the backoff curve for retry work of a condition.
+// A transient failure follows the reconcile curve, which starts at one
+// second. A condition that waits for a change elsewhere starts at
+// durableRecheckDelay and doubles to an hour, whatever class records it: on
+// the one-second curve it was "held" only while the next pass began within a
+// second of the failure, so a slower pass (over a second under -race) or a
+// watch replan retried the refused create again and again.
 func retryDelayForCondition(condition syncdomain.IssueType, jitter retry.JitterSource) func(int) time.Duration {
-	switch condition {
-	case syncdomain.IssueCaseCollision, syncdomain.IssueRemoteFolderUnverifiable:
-		return durableRecheckRetryDelay
-	case syncdomain.IssueInvalidFilename,
-		syncdomain.IssuePathTooLong,
-		syncdomain.IssueFileTooLarge,
-		syncdomain.IssueHashError,
-		syncdomain.IssueUnauthorized,
-		syncdomain.IssueRemoteWriteDenied,
-		syncdomain.IssueRemoteReadDenied,
-		syncdomain.IssueRemoteRootNotFound,
-		syncdomain.IssueQuotaExceeded,
-		syncdomain.IssueRateLimited,
-		syncdomain.IssueLocalReadDenied,
-		syncdomain.IssueLocalWriteDenied,
-		syncdomain.IssueRemoteNameTwin,
-		syncdomain.IssueDiskFull,
-		syncdomain.IssueServiceOutage,
-		syncdomain.IssueFileTooLargeForSpace,
-		syncdomain.IssueLocalNameTooLong,
-		syncdomain.IssueLocalReadOnly,
-		syncdomain.IssueDeletesHeld,
-		syncdomain.IssueLocalUnsyncableReplacement,
-		syncdomain.IssueLocalMountBoundary,
-		syncdomain.IssueLocalMountMissing,
-		syncdomain.IssueLocalInterruptedRemoval,
-		syncdomain.IssueRemovedFolderKept,
-		syncdomain.IssueLocalFileTooLarge,
-		syncdomain.IssueLocalBusy,
-		syncdomain.IssueLocalCallAbandoned,
-		syncdomain.IssueLocalCrossDevice,
-		syncdomain.IssueUnsupportedOperation,
-		syncdomain.IssueMalwareDetected,
-		syncdomain.IssueLocalDatabaseOpen,
-		syncdomain.IssueUploadVerification,
-		syncdomain.IssueDownloadIntegrity,
-		syncdomain.IssueRequestTimeout,
-		syncdomain.IssueTransientConflict,
-		syncdomain.IssueTransientNotFound,
-		syncdomain.IssueResourceLocked,
-		syncdomain.IssueTransferURLRejected,
-		"":
-		return reconcileRetryDelay(jitter)
-	default:
+	if syncdomain.ConditionWaitsForChange(condition) {
 		return durableRecheckRetryDelay
 	}
+
+	return reconcileRetryDelay(jitter)
 }
 
 // reconcileRetryDelay is the reconcile curve with its jitter drawn from
@@ -139,22 +78,40 @@ func durableRecheckRetryDelay(attempt int) time.Duration {
 
 // supersedeParkThreshold is how many consecutive identical supersedes of one
 // action make it wedged. Below it a supersede replans at once and
-// keeps no retry work (R-2.8.9), as truth moving on between planning and
+// keeps no retry work (R-2.8.10), as truth moving on between the look and
 // execution should. From it on the action is parked in retry_work with
 // exponential backoff: a precondition that can never hold costs one attempt
 // per backoff step instead of a hot replan loop in watch mode, the parked
 // action shows in status as a retrying item, and the park outlives the run.
 const supersedeParkThreshold = supersedeStreakWarnThreshold
 
+// isParked reports whether the action was tried in vain as often as a parked
+// one: one more supersede is the next step of its backoff, not the first of a new
+// streak, which would hide it from status and start the backoff over.
+func (flow *engineFlow) isParked(r *syncdomain.ActionCompletion) bool {
+	row, held := flow.retryWork.row(syncdomain.RetryWorkForCompletion(r).Key())
+
+	return held && !row.Blocked() && row.ConditionType == "" && row.AttemptCount >= supersedeParkThreshold
+}
+
+// parkedRetryDelay is the durable curve from the attempt an action is parked at.
+func parkedRetryDelay(attempt int) time.Duration {
+	return durableRecheckRetryDelay(attempt + 1 - supersedeParkThreshold)
+}
+
 // parkWedgedAction persists a wedged action in retry_work, the durable owner
 // of per-action retry timing. The row is keyed by the action, so a replan that
-// plans something else prunes it and a success resolves it.
-func (flow *engineFlow) parkWedgedAction(ctx context.Context, r *syncdomain.ActionCompletion, current *syncdomain.TrackedAction) error {
-	work := syncdomain.RetryWorkKeyForCompletion(r)
+// plans something else prunes it and a success resolves it. Each supersede of
+// the streak was an attempt, so status lists the action from the first park on.
+func (flow *engineFlow) parkWedgedAction(
+	ctx context.Context, r *syncdomain.ActionCompletion, current *syncdomain.TrackedAction, streak int,
+) error {
+	work := syncdomain.RetryWorkForCompletion(r)
 	if current != nil {
-		work = syncdomain.RetryWorkKeyForAction(&current.Action)
+		work = syncdomain.RetryWorkForAction(&current.Action)
 	}
-	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, &syncdomain.RetryWorkFailure{Work: work}, durableRecheckRetryDelay)
+	failure := &syncdomain.RetryWorkFailure{Work: work, Refusals: streak}
+	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, failure, parkedRetryDelay)
 	if err != nil {
 		return fmt.Errorf("park wedged action %s: %w", r.Path, err)
 	}
@@ -165,7 +122,7 @@ func (flow *engineFlow) parkWedgedAction(ctx context.Context, r *syncdomain.Acti
 		slog.Int("attempt_count", row.AttemptCount),
 		slog.Time("next_retry_at", time.Unix(0, row.NextRetryAt)),
 	)
-	flow.signals.armRetryTimer()
+	flow.armRetryTimer()
 
 	return nil
 }
@@ -175,10 +132,6 @@ func (flow *engineFlow) parkWedgedAction(ctx context.Context, r *syncdomain.Acti
 // on between planning and execution and the replan absorbs it.
 const supersedeStreakWarnThreshold = 3
 
-func supersedeStreakKey(r *syncdomain.ActionCompletion) string {
-	return r.ActionType.String() + "\x00" + r.OldPath + "\x00" + r.Path
-}
-
 // recordSupersede logs every superseded completion at Debug and warns once
 // when the same action keeps being superseded, so a precondition that can
 // never hold is visible instead of a silent stall.
@@ -186,7 +139,7 @@ func (flow *engineFlow) recordSupersede(r *syncdomain.ActionCompletion) int {
 	if r == nil || flow.supersedeStreaks == nil {
 		return 0
 	}
-	key := supersedeStreakKey(r)
+	key := syncdomain.RetryWorkForCompletion(r).Key()
 	flow.supersedeStreaks[key]++
 	streak := flow.supersedeStreaks[key]
 
@@ -231,10 +184,10 @@ func (flow *engineFlow) pruneSupersedeStreaks(plan *syncdomain.ActionPlan) {
 	if len(flow.supersedeStreaks) == 0 {
 		return
 	}
-	planned := map[string]bool{}
+	planned := map[syncdomain.RetryWorkKey]bool{}
 	for i := range plan.Actions {
 		action := &plan.Actions[i]
-		planned[supersedeStreakKey(&syncdomain.ActionCompletion{ActionType: action.Type, OldPath: action.OldPath, Path: action.Path})] = true
+		planned[syncdomain.RetryWorkForAction(action).Key()] = true
 	}
 	for key := range flow.supersedeStreaks {
 		if !planned[key] {
@@ -247,5 +200,5 @@ func (flow *engineFlow) clearSupersedeStreak(r *syncdomain.ActionCompletion) {
 	if r == nil || flow.supersedeStreaks == nil {
 		return
 	}
-	delete(flow.supersedeStreaks, supersedeStreakKey(r))
+	delete(flow.supersedeStreaks, syncdomain.RetryWorkForCompletion(r).Key())
 }

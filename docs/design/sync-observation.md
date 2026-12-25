@@ -1,6 +1,6 @@
 # Sync Observation
 
-GOVERNS: internal/sync/syncstore/baseline_orphans.go, internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observed_items.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
+GOVERNS: internal/sync/syncstore/synced_orphans.go, internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observed_items.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
 
 Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.4.20, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
 
@@ -11,7 +11,7 @@ into live observation facts. The low-level observers do not write the sync DB
 directly. The engine-owned observation orchestration persists the resulting
 observation batch as one coherent durable set. `observation_state` owns the
 remote cursor, remote full-refresh cadence, and local-truth confidence; local
-watch safety-scan cadence is rebuildable watch runtime state. Observation
+watch safety-scan cadence is rebuildable run state. Observation
 produces wake signals, dirty path/scope hints, observation findings, direct
 local-snapshot rows for `local_state`, and scoped local observation batches
 that the engine applies to `local_state`.
@@ -24,7 +24,7 @@ engine starts applying that batch as durable current truth, failures in local
 row commits, remote row commits, cursor commits, or observation-findings
 reconciliation are fail-closed for that run/session rather than best-effort
 warnings.
-Those observer outputs are runtime-owned too: the watch runtime owns the local
+Those observer outputs are runtime-owned too: the run owns the local
 observation stream, remote-batch stream, observer error stream, refresh
 channels, and active-observer count, while the pipeline shell keeps only
 the non-runtime dependencies needed by the loop.
@@ -71,7 +71,7 @@ except that the type had once been public.
 
 - Owns: local and remote change capture, path normalization, sparse-item recovery, skipped-item reporting, and dirty buffering
 - Does Not Own: planning, retry policy, scope persistence, or user-facing issue interpretation
-- Source of Truth: live filesystem state, Graph responses, and read-only baseline context supplied by the engine
+- Source of Truth: live filesystem state, Graph responses, and read-only synced-state context supplied by the engine
 - Allowed Side Effects: rooted filesystem reads, hashing, Graph observation calls, watch registration, and event emission. Hashing takes the observer's context (`computeStableHashWith`, whose hash function a test replaces through `Hooks.HashFile`, and the scan's hash workers): the full scan's hash workers start through the observer's clock (`SyncClock.Go`), at most `checkWorkers` at once, so a test that owns the clock owns them, and a cancel stops the phase starting more (`runHashWorkers`, `TestFullScan_HashWorkersStartThroughTheObserverClock`, `TestFullScan_CancelStopsTheHashWorkers`); the watch event loop hashes synchronously, so a shutdown must stop a read in progress rather than wait it out (R-6.3.6; `driveops.ComputeQuickXorHashContext`).
 - Mutable Runtime Owner: `RemoteObserver`, `LocalObserver`, `Scanner`, and `DirtyBuffer` each own only their own invocation- or run-scoped mutable state, watches, and goroutines. The engine owns lifecycle and composition across those pieces.
 - Graph Access: the observers declare the calls they make: `DeltaFetcher` (`observer_remote.go`), `SocketIOEndpointFetcher` (`socketio.go`) and `ItemReader`, the one `GetItem` of a sparse parent's enrichment (`item_converter.go`). The engine hands its own wider seams over (sync-engine.md, `engine_graph_seams.go`); the fixture clients are pinned to these interfaces in this package's tests.
@@ -81,34 +81,35 @@ except that the type had once been public.
 
 | Behavior | Evidence |
 | --- | --- |
-| Observers are built whole: `NewLocalObserver(LocalObserverInputs)` and `NewRemoteObserver(RemoteObserverInputs)` take every collaborator (clock, hooks, hash cache, filters, protected roots and their event sink, root identity, mount boundaries, batch channel, safety-scan cadence, debug sink; fetcher, item reader, deleted-item path lookup, shortcut topology, expired-delta recovery) and keep their own copies of the slices, so nothing is installed after construction and no goroutine can see a half-built observer. The one runtime update is `LocalObserver.ReplaceMountBoundaryFlags`, which the watch runtime calls after each committed snapshot and which swaps the set whole through an atomic pointer. An unset clock is the real clock. | `TestNewLocalObserver_KeepsItsOwnCopyOfItsInputs`, `TestNewRemoteObserver_WiresTheConverterFromItsInputs`, `TestObservation_OffLoopGoroutinesNeverHoldTheRuntime` |
+| Observers are built whole: `NewLocalObserver(LocalObserverInputs)` and `NewRemoteObserver(RemoteObserverInputs)` take every collaborator (clock, hooks, hash cache, filters, protected roots and their event sink, root identity, mount boundaries, batch channel, safety-scan cadence, debug sink; fetcher, item reader, deleted-item path lookup, shortcut topology, expired-delta recovery) and keep their own copies of the slices, so nothing is installed after construction and no goroutine can see a half-built observer. The one runtime update is `LocalObserver.ReplaceMountBoundaryFlags`, which the run calls after each committed snapshot and which swaps the set whole through an atomic pointer. An unset clock is the real clock. | `TestNewLocalObserver_KeepsItsOwnCopyOfItsInputs`, `TestNewRemoteObserver_WiresTheConverterFromItsInputs`, `TestObservation_OffLoopGoroutinesNeverHoldTheRuntime` |
 | The local observer's test seams are one `Hooks` value (`observer_test_seams.go`), passed in `LocalObserverInputs.Hooks` by the engine, which passes its own through; its zero value watches through fsnotify, coalesces writes over the default cooldown and hashes with QuickXorHash (R-6.10.29). | `TestHooks_ZeroValueIsProduction` |
 | A full scan refuses a sync folder that is not the one the state was built from (replaced, an emptied mount point, a re-pointed root symlink) and a sync folder that cannot be read, rather than reading either as deletions; every engine validates against an expected identity, parent-issued for shortcut children and store-recorded for primary roots. | `TestFullScan_ExpectedSyncRootIdentityMismatchReturnsMountRootUnavailable`, `TestRunOnce_EmptiedMountPointPlansNoRemoteDeletes`, `TestEngine_SymlinkedSyncDirRepointedIsRefused`, `TestRunOnce_SyncRootReplacedWhileEngineRunsIsRefused`, `TestFullScan_RootReadDirEIOReturnsError`, `TestNewEngine_RootTokenDecidesOverInode`, `TestRunOnce_RemoteDeleteAfterRebindingInTheSameEngineSucceeds`, `TestWatchObserver_SeesBindingMadeAfterItWasBuilt`, `TestCommitLocalSnapshot_ConcurrentBindsLeaveOneMarker`, `TestValidateExpectedSyncRootIdentity_NamesTheMarkerAndTheWayOut`, `TestMarkRoot_TokenThatDoesNotReadBackIsUnsupported`, `TestNewEngine_RootRecreatedAtSamePathIsRefusedEvenIfInodeIsReused`, `TestNewEngine_UnboundStateWithSyncedItemsIsRefusedUntilRebind`, `TestSameRoot_TokenDecidesWhenRecorded`, `TestSameRoot_BtrfsSubvolumeRootAlsoNeedsDevice`, `TestMarkRoot_FilesystemWithoutXattrsFallsBack`, `TestSameRoot_BirthTimeMustMatchWhenBothSidesKnowOne`, `TestRootIdentity_LinuxBirthTimeIsStatxBtime`, `TestNewEngine_RootWithoutTokenIsRefusedWhenBirthTimeDiffers` |
 | Synced paths the scan cannot represent (replaced by a skipped symlink or special file, renamed to an invalid, too-long or excluded name, unstat-able, unreadable) and mount points of other filesystems are recorded as unavailable truth on the synced path, so nothing is deleted on either side; a watch create of such an entry triggers an immediate safety scan, one for a new folder however many it holds, and so does a mount point in one. | `TestHandleCreate_SyncedFilesSkippedInsideANewFolderAreRescannedOnce`, `TestHandleCreate_DanglingLinkAtASyncedPathIsRescanned`, `TestRunOnce_SyncedItemsMadeUnrepresentableAreNotDeletedOnline`, `TestFullScan_EntryLstatEIOIsReadBoundaryNotDelete`, `TestFullScan_HashEIOProducesNoUploadAndNoDelete`, `TestJudgeMount`, `TestAdmitScannedFolder_RecordsTheMountPoint`, `TestMountPoint_IsEnteredByNoTraversal`, `TestRunOnce_UnmountedNestedDiskWithFewFilesIsNotDeleted`, `TestClearSyncRootIdentity_KeepsRecordedMountPoints`, `TestRootDeviceForScan_UnreadableRootAbortsScan` |
-| A full local scan clears every finding it no longer reports and keeps every one it reports again, an interrupted removal's leftover included; every watch-mode full scan (safety, recovery, and the fallback scan while watching is unavailable) sends its finding set in its snapshot even when it is empty; every issue type a scan reports is a managed type of the local findings batch, checked against the scanner's source; only a regular file under a set-aside name is reported as an interrupted removal (R-6.4.9, R-2.8.21, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLocalObserver_RunSafetyScanForwardsAnEmptyFindingSet`, `TestWatchRuntime_FallbackScanRecordsAndClearsFindings`, `TestWatchRuntime_ASnapshotWhoseLastFindingClearedMarksDirty`, `TestFullScan_OnlyARegularFileIsReportedAsAnInterruptedRemoval` |
+| A full local scan clears every finding it no longer reports and keeps every one it reports again, an interrupted removal's leftover included; every watch-mode full scan (safety, recovery, and the fallback scan while watching is unavailable) sends its finding set in its snapshot even when it is empty; every issue type a scan reports is a managed type of the local findings batch, checked against the scanner's source; only a regular file under a set-aside name is reported as an interrupted removal (R-6.4.9, R-2.8.21, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLocalObserver_RunSafetyScanForwardsAnEmptyFindingSet`, `TestLoop_FallbackScanRecordsAndClearsFindings`, `TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty`, `TestFullScan_OnlyARegularFileIsReportedAsAnInterruptedRemoval` |
 | A watch Remove or Rename event becomes a delete only when the exact name is really gone, so a lone MOVED_FROM, an atomic save or a misattributed event never deletes a file that is still there. | `TestHandleDelete_PathThatStillExistsEmitsNoDelete`, `TestHandleFsEvent_DeletePassesFsPath` |
 | Whole-drive observation emits normalized observation facts and direct local snapshot rows for `local_state` without writing the sync DB directly, including filesystem identity for files and directories when available. | `TestFullScan_NonexistentSyncRoot_ReturnsError`, `TestFullScan_StoresFilesystemIdentityForFilesAndDirectories`, `TestFullScan_NosyncMarkerIsAnOrdinaryItem`, `TestResolveDebounce_DefaultIsFiveSeconds` |
-| Watch-mode local observation emits scoped engine-applied batches: exact file rows, subtree deletes for every removed path, full safety-scan snapshots, and suspect-local-truth recovery signals. The watch runtime applies those batches to `local_state` and `observation_state`. | `TestSendRow_ChannelAvailable_SendsThePatch`, `TestSendRemoved_RemovesTheSubtree`, `TestHandleDelete_UnwatchedNewDirectoryRemovesSubtreeRows`, `TestHandleDelete_FileDeleteKeepsSiblingsThatShareItsNamePrefix`, `TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch`, `TestWatchRuntime_LocalObservationBatchUpsertsScopedRows`, `TestWatchRuntime_LocalObservationBatchDeletesDirectoryPrefix`, `TestWatchRuntime_LocalObservationBatchFullSnapshotReplacesLocalTruth`, `TestWatchRuntime_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation` |
+| Watch-mode local observation emits scoped engine-applied batches: exact file rows, subtree deletes for every removed path, full safety-scan snapshots, and suspect-local-truth recovery signals. The run applies those batches to `local_state` and `observation_state`. | `TestSendRow_ChannelAvailable_SendsThePatch`, `TestSendRemoved_RemovesTheSubtree`, `TestHandleDelete_UnwatchedNewDirectoryRemovesSubtreeRows`, `TestHandleDelete_FileDeleteKeepsSiblingsThatShareItsNamePrefix`, `TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch`, `TestLoop_LocalObservationBatchUpsertsScopedRows`, `TestLoop_LocalObservationBatchDeletesDirectoryPrefix`, `TestLoop_LocalObservationBatchFullSnapshotReplacesLocalTruth`, `TestLoop_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation` |
 | Normal drive content observation suppresses embedded shared-folder shortcut placeholders from content events, including Graph items whose local placeholder is not a folder but whose `remoteItem.folder` target is a folder. Parent drive engines convert those placeholders into parent-owned shortcut-root state before publishing child work commands to the control plane. | `TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent`, `TestClassifyItem_EmbeddedSharedPlaceholdersIgnored`, `internal/sync/remote_state_mirror_test.go` |
 | Mount-root runtimes still support remote observation rooted at their configured remote root. Separately configured shared folders and managed shortcut child mounts use this path when their content root is below the backing drive root. | `internal/sync/engine_phase0_test.go` (`TestBootstrapSync_WithChanges`, `TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta`), `internal/sync/internal/syncobserve/observer_remote_test.go` |
 | A watcher that cannot be created or extended because of an operating-system limit (inotify watches or instances, open files, kernel memory) degrades to periodic full scans with one warning naming the limit and its fix; a descriptor-limit failure after startup stops watching so the watcher's descriptors are released (R-2.8.22). | `TestClassifyWatchAddError_ResourceLimitsAreWatchUnavailable`, `TestClassifyWatcherCreateError_ResourceLimits`, `TestAddWatchesRecursive_EMFILEReturnsWatchUnavailable`, `TestRunWatch_WatcherCreateEMFILEFallsBackToPeriodicScan`, `TestWatch_NewDirectoryEMFILEStopsWatchingForFallback`, `TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval`, `TestRunWatch_WatchFallbackRetriesTheWatcher` |
 | Known-missed local changes (kernel queue overflow, watcher errors, dropped batches or hash requests) arm one coalesced recovery rescan instead of waiting for the periodic safety scan. | `TestWatch_EventOverflowRunsRecoveryScan`, `TestWatch_RecoveryRequestsCoalesceIntoOneArmedScan`, `TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm`, `TestCancelRecoveryScan_StaleTimerFiringIsIgnored`, `TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan`, `TestRewatchUnwatchedDirectories_FailedAddIsRetriedAtNextScan`, `TestTrySendLocalObservationBatch_DropRequestsRecoveryScan` |
-| A full scan schedules a replan only when it changes committed truth, and a due scan whose snapshot the runtime cannot take yet is deferred, with one recovery scan armed at the base pace until there is room. | `TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestWatchRuntime_SkippedFindingsReplanOnlyWhenTheyChange`, `TestBuildObservationReconcilePlan_ReportsChangeOnlyWhenTheIssueSetDiffers`, `TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations`, `TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations`, `TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch` |
+| A full scan schedules a replan only when it changes committed truth, and a due scan whose snapshot the runtime cannot take yet is deferred, with one recovery scan armed at the base pace until there is room. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange`, `TestBuildObservationReconcilePlan_ReportsChangeOnlyWhenTheIssueSetDiffers`, `TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations`, `TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations`, `TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch` |
 | A deleted or renamed-away directory drops the watches of its whole subtree, deepest first, so the re-added tree reports its new paths. | `TestHandleDelete_DirectoryRemovesDescendantWatchesDeepestFirst`, `TestWatch_RenamedDirectoryDescendantEventsUseNewPath`, `TestHandleCreate_ReplacedDirectoryDropsStaleDescendantWatches`, `TestHandleCreate_DuplicateDirectoryCreateDoesNotRescanItsTree`, `TestWatchRegistry_SubtreeLookupFollowsTheIndexAndUnlinksEmptyBranches` |
 | The destination half of a rename is observed without waiting on a content read: an identity match reuses the synced hash when size and mtime are unchanged, otherwise the row goes out with an unknown hash and the hash follows; a created directory's row precedes its contents. | `TestHandleCreate_MovedChangedFileRowIsNotHeldBackByHashing`, `TestHandleCreate_RenamedUnchangedFileReusesSyncedHash`, `TestHandleCreate_RenameThatMovedCtimeDefersTheHash`, `TestHandleCreate_ReusedInodeWhileSyncedPathExistsIsHashed`, `TestHandleCreate_DirectoryRowPrecedesItsContents` |
-| The hash fast path trusts the baseline hash only when size, full-precision mtime, ctime and identity (device, inode, birth time) all match and the file is outside the racily-clean window; an in-place edit with a restored mtime and a different file renamed over the synced one are re-read, and transfers record ctime and identity so the fast path applies after them (R-2.2.4). | `TestFullScan_ContentChangedWithRestoredMtimeIsDetected`, `TestFullScan_IdentityChangeForcesRehash`, `TestFullScan_SubsecondMtimeDifferenceForcesRehash`, `TestFullScan_UnchangedFileWithMatchingIdentityAndCtimeSkipsHash`, `TestCanReuseBaselineHash_CtimeOrIdentityMismatchRequiresHash`, `TestCanReuseBaselineHash_SubsecondMtimeDifferenceRequiresHash`, `TestRunOnce_InPlaceEditWithRestoredMtimeUploads`, `TestRunOnce_InPlaceEditWithRestoredMtimeConflictsWithRemoteEdit`, `TestRunOnce_TransfersRecordLocalCtimeAndIdentity` |
-| A full scan records the hashes it computes for files the baseline does not know (`local_hash_cache`, written in batches of 256 from the hash phase, `hashCacheRecorder`), and the next scan trusts a recorded hash for a new file under the baseline fast path's own conditions (`cachedHashForNewFile`): the first scan of a large tree no longer starts over after a kill or a restart. A failed cache write is one Warn and the scan goes on; a dry run installs no cache; a committed local snapshot prunes rows the baseline owns and rows of files that are gone (R-2.2.8). | `TestFullScan_RecordedHashesSpareTheNextScanTheRead`, `TestFullScan_RecordedHashIsNotTrustedInsideTheRacilyCleanWindow`, `TestLocalHashCache_StoreRoundTripAndPrune` |
+| The hash fast path trusts the synced hash only when size, full-precision mtime, ctime and identity (device, inode, birth time) all match and the file is outside the racily-clean window; an in-place edit with a restored mtime and a different file renamed over the synced one are re-read, and transfers record ctime and identity so the fast path applies after them (R-2.2.4). | `TestFullScan_ContentChangedWithRestoredMtimeIsDetected`, `TestFullScan_IdentityChangeForcesRehash`, `TestFullScan_SubsecondMtimeDifferenceForcesRehash`, `TestFullScan_UnchangedFileWithMatchingIdentityAndCtimeSkipsHash`, `TestCanReuseSyncedHash_CtimeOrIdentityMismatchRequiresHash`, `TestCanReuseSyncedHash_SubsecondMtimeDifferenceRequiresHash`, `TestRunOnce_InPlaceEditWithRestoredMtimeUploads`, `TestRunOnce_InPlaceEditWithRestoredMtimeConflictsWithRemoteEdit`, `TestRunOnce_TransfersRecordLocalCtimeAndIdentity` |
+| What moves from a folder not yet read into one already read is in no row, and is not gone. A walk after which a folder has another modification time than before proves no item gone: when it lacks a synced one, the tree is walked once more (`LocalObserver.findEntries`). What both walks lack is gone, so a folder that changes all the time keeps no delete back; what only the second lacks keeps the row of the last sync until the next scan, unless it was found elsewhere. | `TestSteps_WhatMovedDuringTheScanIsNotDeleted`, `TestFullScan_ABusyFolderHidesNoDelete`, `TestFullScan_WhatMovesBehindItsBackIsNotGone`, `TestFullScan_AFolderFoundElsewhereIsNotKeptWhereItWas`, `TestFullScan_RandomRaces` |
+| A full scan records the hashes it computes for files the synced state does not know (`local_hash_cache`, written in batches of 256 from the hash phase, `hashCacheRecorder`), and the next scan trusts a recorded hash for a new file under the synced-hash fast path's own conditions (`cachedHashForNewFile`): the first scan of a large tree no longer starts over after a kill or a restart. A failed cache write is one Warn and the scan goes on; a dry run installs no cache; a committed local snapshot prunes rows the synced state owns and rows of files that are gone (R-2.2.8). | `TestFullScan_RecordedHashesSpareTheNextScanTheRead`, `TestFullScan_RecordedHashIsNotTrustedInsideTheRacilyCleanWindow`, `TestLocalHashCache_StoreRoundTripAndPrune` |
 | Write coalescing hashes a continuously written file within a bounded wait, and backs off exponentially for a file that never settles. | `TestScheduleWriteHash_ContinuousWritesHashWithinMaxWait`, `TestWatch_ContinuouslyWrittenFileBacksOff`, `TestHashAndEmit_StillChangingAtRetryCapStaysPendingWithoutEmptyHash`, `TestPruneWriteChurn_DropsSettledPaths` |
 | Observer and scan hashing run through the context-aware hasher, so a canceled run stops a whole-file read within one chunk (R-6.3.6). | `TestComputeQuickXorHashFromReaderContext_StopsAtCancel`, `TestComputeQuickXorHashContext_CanceledContextDoesNotHashTheFile` (driveops), with the observer's injected hasher exercised by `TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash` and `TestFullScan_HashEIOProducesNoUploadAndNoDelete` |
 | On kqueue platforms watch setup projects its descriptor use (watched directories plus their entries) and falls back to periodic scans above half the open-file limit. | `TestAddWatchesRecursive_OverDescriptorBudgetFallsBackBeforeExhaustingFiles`, `TestAddWatchesRecursive_WithinDescriptorBudgetWatches`, `TestAddWatchesRecursive_DescriptorProjectionCountsSubdirectoriesOnce` |
 | A network or FUSE sync root is identified with statfs, warned about once, and rescanned every two minutes. | `TestWatch_NetworkRootShortensSafetyScanInterval`, `TestAdaptToRootFilesystem_LocalRootKeepsInterval`, `TestAdaptToRootFilesystem_NonDefaultIntervalIsNeverOverridden`, `TestMountFilesystemType_DistinguishesFuseblkFromNetworkFuse`, `TestLocalFilesystemKind_ReadsTheRealFilesystem` |
 | The replan debounce is bounded by a max wait that later observations do not push back. | `TestDirtyBuffer_FlushDebounced_ContinuousSignalsFlushAtMaxWait`, `TestDirtyMaxWait_ScalesWithLongDebounce` |
 | A delta cursor that loops, is refused twice with a non-transient 4xx, or fails with 5xx for hours in watch mode is recovered through the full refresh; a single refusal is retried, empty pages with a nextLink continue, and a transient failure keeps the token (R-2.15.2). | `TestFullDelta_RepeatedNextLinkIsCursorUnusable`, `TestFullDelta_RepeatedPageItemsIsCursorUnusable`, `TestFullDelta_EmptyPageWithNextLinkContinues`, `TestFullDelta_SavedTokenRejectedTwiceIsCursorUnusable`, `TestFullDelta_OneRejectionOfASavedTokenIsRetried`, `TestWatch_TransientErrorRetriesAndKeepsToken`, `TestWatch_SustainedServerErrorsOnTheCursorResetIt`, `TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated` |
-| Items delta reports without a type facet keep their baseline kind or are re-read once and otherwise skipped; a re-read that fails for any reason but "not found" marks the window incomplete so it is replayed rather than the item skipped behind a saved cursor; bundles and their children are skipped; a negative size is unknown (R-2.4.16). | `TestFullDelta_FacetlessUpdateOfABaselineFolderKeepsItsType`, `TestFullDelta_FacetlessNewItemIsReadOnceOrSkipped`, `TestFullDelta_FacetlessNewItemReReadFailureReplaysWindow`, `TestFullDelta_FacetlessNewItemGoneOnReReadIsSkipped`, `TestFullDelta_BundleAndItsChildrenAreSkipped`, `TestFullDelta_NegativeSizeIsUnknown`, `TestToItem_BundleAndMissingTypeFacet` |
+| Items delta reports without a type facet keep their synced kind or are re-read once and otherwise skipped; a re-read that fails for any reason but "not found" marks the window incomplete so it is replayed rather than the item skipped behind a saved cursor; bundles and their children are skipped; a negative size is unknown (R-2.4.16). | `TestFullDelta_FacetlessUpdateOfASyncedFolderKeepsItsType`, `TestFullDelta_FacetlessNewItemIsReadOnceOrSkipped`, `TestFullDelta_FacetlessNewItemReReadFailureReplaysWindow`, `TestFullDelta_FacetlessNewItemGoneOnReReadIsSkipped`, `TestFullDelta_BundleAndItsChildrenAreSkipped`, `TestFullDelta_NegativeSizeIsUnknown`, `TestToItem_BundleAndMissingTypeFacet` |
 | Child-before-parent windows resolve from the window itself without reads, and a window needing more ancestor reads than one budget completes on replay without re-reading (R-2.15.4). | `TestFullDelta_CrossPageChildBeforeParentResolvesWithoutFetch`, `TestFullDelta_ManyOrphansCompleteAcrossReplaysWithoutRefetching` |
 | Watch re-checks address an NFD-named entry by its spelling on disk on byte-exact filesystems: a delete event for a file that still exists is not a delete, an identity match is not a move while the synced file is still there, a full scan re-adds the watch of an NFD-named folder on its own spelling (R-2.13.2). | `TestWatchRechecks_FindTheNFDNamedLocalFile`, `TestRewatchUnwatchedDirectories_WatchesTheNFDNamedFolder` |
 | Local watch prefiltering keeps unknown-kind include-root and include-ancestor events observable until stat/type-aware observation can decide the exact item kind. | `TestContentFilter_ShouldObserveUnknownKindIncludesDirectoryCapablePaths` |
-| A watch observer that drops an input by decision reports the drop as one debug event through the sink the watch runtime hands it (`debugEvents`, the engine's own hook): wake signals waiting when a poll begins, which that poll covers (`remote_wakes_coalesced`, R-2.8.5). A test waits for the report, then asserts that nothing was emitted, instead of waiting out a window (system.md, Verification Policy). Watch mode drops nothing for a case collision: the replan's scan judges it (R-2.12.2). | `TestWatch_WakeSignalsCoalesce`, `TestLocalCollisions_ScanJudgesTheNamesOnDisk` |
+| A watch observer that drops an input by decision reports the drop as one debug event through the sink the run hands it (`debugEvents`, the engine's own hook): wake signals waiting when a poll begins, which that poll covers (`remote_wakes_coalesced`, R-2.8.5). A test waits for the report, then asserts that nothing was emitted, instead of waiting out a window (system.md, Verification Policy). Watch mode drops nothing for a case collision: the replan's scan judges it (R-2.12.2). | `TestWatch_WakeSignalsCoalesce`, `TestLocalCollisions_ScanJudgesTheNamesOnDisk` |
 | A failed websocket dial is reported without the URL that was dialed: `net/http` embeds it in `*url.Error` and it carries the notification URL's `snthgk` credential, so `connect` strips it to host, operation and cause before the retry log line and the lifecycle event see it (R-6.8.17). | `TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL` |
 
 ## Remote Observation
@@ -143,20 +144,18 @@ Important properties:
   Treating that as an empty window kept the old token, so watch mode replayed
   the same deletes on every poll indefinitely
   (`TestWatch_OnlyUnrecoverableDeletes_AdvancesToken`)
-- an incremental window that deletes a folder the baseline holds makes the
-  full refresh due within 15 minutes (`deltaWindowDeletesSyncedFolder`,
+- an incremental window that deletes a folder the store holds makes the
+  full refresh due within 15 minutes (`CommitObservationWindow`,
   `FullRefreshAfterFolderDeleteDelay`; deferred so a burst of folder deletions
   shares one enumeration and refreshes stay that far apart). Delta reports a
   deleted folder alone (R-2.17.2), and that also hides an item moved into the
   folder in the same window: its row stayed at the old path as a ghost and its
   synced local copy was never deleted. The full refresh's orphans are confirmed
   by ID before anything is deleted. The echo of a folder this client deleted
-  is no longer in the baseline and costs nothing; neither does the delete of a
-  folder never synced here, so a ghost it hides waits for the daily full
-  refresh, unless a new item takes its path: a window that puts an item at the
-  path another one is recorded at, and says nothing of that one, makes the full
-  refresh due as soon. The store decides it, from the window it just applied
-  (`CommitObservationWindow`, `windowMissesADeleteTx`): it owns the rule that
+  is already gone from the store and costs nothing. A window that puts an item at
+  the path another one is recorded at, and says nothing of that one, makes the
+  full refresh due as soon. The store decides it, from the window it just applied
+  (`CommitObservationWindow`, `windowMissesADelete`): it owns the rule that
   keeps the new item aside, and its record holds items never synced here too.
   Until that refresh the two read as remote twins and the new item does not sync
   (`TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally`,
@@ -210,20 +209,20 @@ Important properties:
   and watch mode's `cursorServerErrorTracker` gives up on a token that has
   failed with 5xx for `cursorServerErrorResetAfter` (6 h). Every other failure
   keeps the token and backs off
-- sparse delta items recover omitted name/parent data from baseline when
+- sparse delta items recover omitted name/parent data from the synced state when
   possible, and missing parent IDs trigger one best-effort item-by-ID enrich
-  before baseline fallback
-- deleted-item names may also be recovered from baseline context, and a
-  deleted item the baseline does not hold is placed by the path its
+  before synced-state fallback
+- deleted-item names may also be recovered from synced-state context, and a
+  deleted item the synced state does not hold is placed by the path its
   `remote_state` row stores (`itemConverter.RemotePathByID`, wired by the
-  engine from `GetRemoteStateByID`; R-2.4.17). The watch's observer baseline
+  engine from `GetRemoteStateByID`; R-2.4.17). The watch's observer synced state
   is loaded at start and does not learn items observed later, and an item
-  outside the configured scope is never baselined, while `remote_state` holds
+  outside the configured scope is never recorded as synced, while `remote_state` holds
   both. OneDrive Personal reported such an item's deletion to a watch resumed
   after an hour as a tombstone with neither name nor parent; before, the row
   stayed and a folder created under the same name became a shadowed remote
   twin (2026-11-04). `TestFullDelta_PlacesNamelessUntrackedDeleteByItsRemoteStatePath`
-- deleted delta items that are absent from baseline require a surviving item
+- deleted delta items that are absent from the synced state require a surviving item
   name plus enough path or parent-chain context before observation may emit a
   delete; missing-name untracked deletes are skipped even when the parent is
   known, because the child path cannot be identified safely. Such a skip is
@@ -313,14 +312,14 @@ It owns:
 - best-effort item-by-ID enrich for sparse delta items missing `ParentID`
   or known shortcut target fields
 - path reconstruction from parent chains
-- move detection against baseline
+- move detection against the synced state
 - sync-only suppression of Graph package/OneNote items and of bundles
   (albums), with their descendants (R-2.4.16)
 - kind without guessing (R-2.4.16): a non-deleted item with none of the file,
   folder, root, package, bundle or remoteItem facets
-  (`graph.Item.TypeFacetMissing`) keeps its baseline kind, and for a file its
-  baseline content facts, since a facetless update carries no hashes; without
-  a baseline it gets one `GetItem` re-read through the sparse-item enrich and
+  (`graph.Item.TypeFacetMissing`) keeps its synced kind, and for a file its
+  synced content facts, since a facetless update carries no hashes; without
+  a synced row it gets one `GetItem` re-read through the sparse-item enrich and
   is skipped if that still does not say, or if Graph answers not found (the
   item is gone; its deletion arrives in a later window). A re-read that fails
   for any other reason marks the observation incomplete
@@ -347,12 +346,12 @@ Sparse parent recovery is intentionally layered:
 - first use the delta item directly when it already carries `ParentID`
 - otherwise try one best-effort `GetItem(driveID, itemID)` enrich before
   materializing the path
-- if enrich still leaves the parent missing, use the baseline ancestry of a
+- if enrich still leaves the parent missing, use the synced ancestry of a
   synced item or an exact Graph `parentReference.path`; a live item with
   neither is skipped rather than placed at the drive root, and its window is
   replayed only when the enrich read itself failed
   (`TestFullDelta_ItemWithoutParentReferenceIsNotPlacedAtRoot`)
-- the parent-ID chain (window, then baseline) places an item before
+- the parent-ID chain (window, then the synced state) places an item before
   `parentReference.path` is consulted: IDs are the authority, and the
   client used to decode that path, which turned a folder literally named
   `a%20b` into `a b`
@@ -361,7 +360,7 @@ Sparse parent recovery is intentionally layered:
   it: at the path its `remote_state` row stores (`itemConverter.storedFolderPath`),
   below the nearest folder above it that is in the window, by that folder's
   new place (`folderInWindowAbove`; R-2.4.20). OneDrive reports a renamed
-  folder and none of what it holds, and the baseline still has the old path
+  folder and none of what it holds, and the synced state still has the old path
   until the rename is carried out here, so a new file two levels below the
   renamed folder, or one added after a rename seen but not yet done, was
   stored under the old path: it never arrived and the sync never finished
@@ -369,9 +368,9 @@ Sparse parent recovery is intentionally layered:
   `TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive`).
   No live probe has shown whether OneDrive always reports the folders above a
   change too; nothing here depends on it
-- if the parent chain still leaves both the window and the baseline (an
+- if the parent chain still leaves both the window and the synced state (an
   incremental window carries a change inside a folder this client never put
-  in its baseline, such as a suppressed OneNote package or Personal Vault
+  in its synced state, such as a suppressed OneNote package or Personal Vault
   folder, or a folder whose own download has not succeeded yet), read each
   missing ancestor by ID with `GetItem` and register it as path context only
   (never as an event), bounded per window by `maxAncestorFetchesPerWindow`.
@@ -398,15 +397,15 @@ Sparse parent recovery is intentionally layered:
 
 Observation does not fail merely because the best-effort enrich read returns an
 error. The enrich read exists only to reduce sparse-delta blind spots before
-path materialization; durable ancestry still lives in `baseline`, not in a
+path materialization; durable ancestry still lives in `synced`, not in a
 second remote-observation store field. Once materialization still fails after
 those sources are exhausted, the batch is incomplete and the cursor must not
 advance.
 
 Remote observation persists raw manageable `remote_state` rows. Product content
-filters are applied when the engine builds planner-visible local/remote views,
+filters are applied when the store reads a look,
 not by deleting raw remote mirror rows. Delta/watch handling may suppress
-planner wakeups for batches whose changes are entirely outside the filtered
+replans for batches whose changes are entirely outside the filtered
 view, but cursor advancement remains tied to successfully committed raw
 observation progress. The converter and the orphan finders report each item as
 its stored row (`ObservedItem`) plus, for a move, the old path (`remoteItem`);
@@ -432,7 +431,7 @@ drive's compiled `contentFilter`. The filter is product visibility policy only:
 structural exclusions or OneDrive admissibility validation.
 
 Full local observation persists the current visible local snapshot to
-`local_state`. A filter change causes the watch runtime mount to restart; the
+`local_state`. A filter change causes the watched mount to restart; the
 startup/full local observation then rewrites `local_state` under the new
 visibility rules. Local observation also uses the filter early to avoid walking,
 hashing, watching, and reporting issues for ignored or out-of-include paths.
@@ -468,18 +467,18 @@ deleting one collider lets the survivor sync on the next pass (R-2.12.2).
 
 Watch-mode local observation also maintains `local_state` incrementally from
 re-observed scopes. The local observer has one output, the batch channel the
-watch runtime installs; a handler states what is on disk and never tells a
+run installs; a handler states what is on disk and never tells a
 create from a modify. A created or written file is stated and hashed and sent
 as its row. Directory create handlers add watches, scan the new subtree, and
 send rows for the observed directory tree. Every delete or rename-away removes
 the path and every row below it, whatever the path was: a new directory whose
-watch could not be added is a folder neither the baseline nor the watch set
+watch could not be added is a folder neither the synced state nor the watch set
 knows, yet the scan of the new subtree stored its children's rows. Which
 watches a removed path drops is decided from the watch set alone: every watch
 registered below the path, and the path's own if it has one
 (`TestHandleDelete_UnknownDirectoryDropsTheWatchesBelowIt`). A full scan's
 rows are the whole of local truth: a synced item that is gone has no row,
-which the planner reads as a local delete, and the scan walks no baseline to
+which reads as a local delete, and the scan walks no synced state to
 find it (`TestFullScan_DeletedSyncedFileHasNoRow`). A scan holds every path of
 the drive until its rows are committed, so it holds each fact once: one row and
 one small record of what the walk knows, found by one index (`fullScan`), and
@@ -497,15 +496,15 @@ its mounts. It clears any suspect-local-truth marker, and afterwards the
 observer's mount flags are set from the mounts the store holds, so a disk
 mounted during the watch is recognized as missing when it is unmounted
 (`TestLocalObserver_AFullScanSendsItsFindingsWithItsRows`,
-`TestWatchRuntime_ASnapshotCommitsRowsFindingsAndMountsTogether`,
-`TestWatchRuntime_ASnapshotRefreshesTheObserversMountFlags`). A snapshot
+`TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether`,
+`TestLoop_ASnapshotRefreshesTheObserversMountFlags`). A snapshot
 dropped on a full channel asks for a recovery scan, as every dropped
 observation does. The snapshot carries no dirty hint of its own: the runtime
 replans when the commit changes committed truth (a row, or the
 truth-complete marker, R-2.8.17) or the persisted issue set
-(`TestWatchRuntime_ASnapshotWhoseLastFindingClearedMarksDirty`). A scan's
+(`TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty`). A scan's
 change list (the new and changed entries, which the case-collision check
-reads) is counted against the baseline, so during a backlog every safety scan
+reads) is counted against the synced state, so during a backlog every safety scan
 would re-report every change the installed plan already covers; marking the runtime dirty for them retired the
 admitted plan at every safety scan, and with a replan slower than the safety
 interval starved dispatch entirely (R-2.8.21, the 2026-11-01 livelock on
@@ -531,7 +530,7 @@ before the new tree is registered.
 When the operating system cannot provide the watches -- inotify watch limit
 (ENOSPC), inotify instance or open-file limit at creation (EMFILE, ENFILE),
 kernel memory (ENOMEM) -- the observer returns a `localWatchUnavailableError`
-carrying the cause, and the watch runtime falls back to full scans with one
+carrying the cause, and the run falls back to full scans with one
 warning per cause that names the limit and its fix. The fallback scans at once
 (the stopped watcher's pending hashes and recovery scan are gone with it), then
 at the safety-scan interval, and retries the watcher after
@@ -564,10 +563,10 @@ not re-read.
 
 ### Hash Reuse Trusts Only Exact Local Facts
 
-`CanReuseBaselineHash` (`local_hash_reuse.go`) is the one rule the full scan
+`CanReuseSyncedHash` (`local_hash_reuse.go`) is the one rule the full scan
 and the watch create path use to skip reading a file (R-2.2.2, R-2.2.4). The
-baseline hash is trusted only when size, mtime at full nanosecond precision,
-ctime and (device, inode) all equal the baseline, and both mtime and ctime are
+synced hash is trusted only when size, mtime at full nanosecond precision,
+ctime and (device, inode) all equal the synced state, and both mtime and ctime are
 at least a second older than the scan start (the racily-clean guard; Linux
 stamps ctime from a coarse clock, so two writes in one tick share it).
 
@@ -577,13 +576,12 @@ stamps ctime from a coarse clock, so two writes in one tick share it).
 - ctime is the only timestamp no unprivileged call can set back. `cp -p`,
   `touch -r`, `rsync -t --inplace` and mmap writes followed by `utimes` restore
   size and mtime but move ctime. Reusing the stale hash would write it to
-  `local_state` and make it permanent through the `baseline_update` that
-  follows; a later remote edit would then download over the unsynced edit.
+  `local_state` and make it permanent as what the item last had; a later remote edit would then download over the unsynced edit.
 - Identity catches a different file renamed over the synced one with the same
   size and mtime.
-- A baseline with no ctime or identity proves nothing and is re-read.
+- A synced row with no ctime or identity proves nothing and is re-read.
 - The racily-clean window is one helper, `modifiedInRacilyCleanWindow`, which
-  the baseline fast path and the scan's hash cache (`cachedHashForNewFile`)
+  the synced-hash fast path and the scan's hash cache (`cachedHashForNewFile`)
   both ask. It takes the modification time as a time, never as its stored
   integer: a file dated 1601 is long settled and its hash is reused, a file
   dated 2300 is after the scan began and is re-read like any future-dated
@@ -591,8 +589,8 @@ stamps ctime from a coarse clock, so two writes in one tick share it).
   scan. The change time comes from the kernel's own clock, inside the range
   Unix nanoseconds hold, and stays an integer comparison
   (`TestModifiedInRacilyCleanWindow_IsDecidedOnTimes`,
-  `TestCanReuseBaselineHash_AFileDated1601IsNotRacyAndItsHashIsReused`,
-  `TestCanReuseBaselineHash_AFileDated2300IsRehashedLikeAnyFutureDatedFile`).
+  `TestCanReuseSyncedHash_AFileDated1601IsNotRacyAndItsHashIsReused`,
+  `TestCanReuseSyncedHash_AFileDated2300IsRehashedLikeAnyFutureDatedFile`).
 - Rows record ctime for regular files only: a folder's ctime moves with every
   child. The ctime a row carries is always stated before the content is read
   (walk stat, watch stat, `computeStableHashWith` pre-stat, which also rejects a
@@ -641,7 +639,7 @@ Raw fsnotify events are not a durable journal. They only choose the observation
 scope. The observer performs normal filesystem reads for that scope, emits a
 batch, and the watch loop applies that batch to SQLite. If the observer drops a
 local observation batch, drops a delayed hash request, sees a watcher error, or
-cannot complete a safety scan, the watch runtime marks
+cannot complete a safety scan, the run marks
 `observation_state.local_truth_complete=false` with a recovery reason and
 schedules a normal dirty replan/full local refresh. The observer itself
 arms one recovery rescan after the first such signal; further signals coalesce
@@ -696,9 +694,9 @@ inode; ext4, xfs, btrfs, f2fs and tmpfs on current kernels report it. macOS
 and the BSDs read `st_birthtimespec` from the stat itself. Watch mode stats by
 absolute path (`statObservedPath`, the listing of a new directory) and attaches
 the birth time there with `synctree.AttachBirthTime`, so a watch event records
-the identity a full scan would. A birth time both the baseline and the new
+the identity a full scan would. A birth time both the synced state and the new
 path know is what lets a file renamed and edited pair as a move
-(`synctree.IdentityProvesSameEntry`, sync-planning.md); a missing one leaves
+(`synctree.IdentityProvesSameEntry`, sync-decision.md, Recognize); a missing one leaves
 the content proof to decide.
 
 Built-in local observation policy remains:
@@ -728,10 +726,10 @@ Built-in local observation policy remains:
   `TestDetectCaseCollisions_CaseOnlyRenameIsNotACollision`). A second file or folder beside a synced item whose name differs only
   in Unicode form has the synced item's stored path: neither entry is chosen,
   the path's row keeps describing the synced item (for a file the synced
-  inode, or the baseline's facts when neither file is it), the twin's hash
+  inode, or the synced state's facts when neither file is it), the twin's hash
   jobs are dropped, a folder twin's content gets no rows, and the
   case-collision issue blocks the path until one of the two is gone. Of two
-  folders with one stored path, the inode the baseline recorded is the synced
+  folders with one stored path, the inode the synced state recorded is the synced
   folder and the other is the twin, whichever the walk reaches first; when
   neither is that inode, nothing says which holds the synced content, so both
   are walked and only the collision is reported, since dropping either
@@ -742,7 +740,7 @@ Built-in local observation policy remains:
   `TestFullScan_UnicodeFormFolderTwinOfSyncedFileIsACollision`,
   `TestFullScan_UnicodeFormFileTwinOfSyncedFolderIsACollision`,
   `TestFullScan_UnicodeFormFolderTwinOfSyncedFolderIsACollision`,
-  `TestFullScan_UnicodeFormFolderTwinsWithoutBaselineInodeKeepEveryRow`,
+  `TestFullScan_UnicodeFormFolderTwinsWithoutSyncedInodeKeepEveryRow`,
   `TestRunOnce_UnicodeFormFolderTwinOfSyncedFolderUploadsNothing`,
   `TestRunOnce_UnicodeFormTwinOfSyncedFileUploadsNothing`,
   `TestRunOnce_UnicodeFormFolderTwinOfSyncedFileFailsNothing`,
@@ -750,9 +748,9 @@ Built-in local observation policy remains:
   `TestDetectCaseCollisions_FullCaseFoldingCollides`,
   `TestDetectCaseCollisions_EmojiOnlyDifferenceCollidesAndNamesBothFiles`,
   `TestDirNames_ProbeCorpus`)
-- a case collision needs both names on disk: a baseline name the scan no
+- a case collision needs both names on disk: a synced name the scan no
   longer finds is the old half of a case-only rename (or a local delete), not
-  a collider; the planner orders the remote delete or move of the old name
+  a collider; the decision orders the remote delete or move of the old name
   before the create of the new one
 - skip symlinks by default; when `follow_symlinks=true`, observe at the alias
   path with cycle protection and executor no-follow delete safety; observed
@@ -773,23 +771,23 @@ Built-in local observation policy remains:
 - never let unreadable content look deleted (R-2.4.12): any walk error other
   than a vanished entry, an unreadable directory reached through a followed
   symlink, and a followed symlink whose target is missing or unreadable all
-  record a `local_read_denied` read boundary at that path; the planner then
-  suppresses remote deletes beneath it, exactly as for a permission-denied
+  record a `local_read_denied` read boundary at that path; sync then
+  leaves what is beneath it alone, exactly as for a permission-denied
   directory in the main walk
 - keep scanner/watch behavior aligned for hashing; case-collision detection is
   the scan's alone
 
 Ignore invariants:
 
-- product ignore/include policy is symmetric at the planner-visible view
+- product ignore/include policy is symmetric when a look is read
 - ignored local items do not enter `local_state`
-- remote observation persists raw manageable `remote_state`; planner loading
-  filters the remote current-state view before comparison
+- remote observation persists raw manageable `remote_state`; reading a
+  look applies the filter
 - remote delta wake optimization is driven by whether a change's path or old
   path is visible under the current `contentFilter`; hidden-to-hidden changes
   advance raw observation state without waking planning
-- if a baseline path is absent from both filtered current views, reconciliation
-  removes only the baseline row
+- if a synced path is absent from both filtered current views, reconciliation
+  removes only the synced row
 
 Observation may emit `SkippedItem`s for invalid or unsupported local content.
 The engine reconciles those findings through one `ObservationFindingsBatch`
@@ -819,7 +817,7 @@ at the side-effect boundary by executor live preconditions.
 `Scanner.FullScan()` also returns direct `LocalStateRow` values for every
 admissible currently observed local path. `local_state` persistence therefore
 comes from current disk truth, not by replaying local change events against
-baseline.
+the synced state.
 
 Dry-run uses those same direct `LocalStateRow` values, but commits them only to
 an isolated scratch store before SQLite comparison/reconciliation. Observation
@@ -832,7 +830,7 @@ issues, and block scopes unchanged during preview.
 `local_state` holds only what the scan could represent, and SQLite reads a
 synced path missing from it as deleted. `scanner_unavailable.go` therefore
 turns every "could not represent" case into an observation issue on the
-*synced* path; the planner's truth overlay treats it as unavailable local truth,
+*synced* path; the look marks it as unavailable local truth,
 and a folder issue is a read boundary (`perm:dir:read` scope) covering the
 subtree:
 
@@ -841,7 +839,7 @@ subtree:
 - a synced item renamed to a name OneDrive refuses, a too-long path, or an
   excluded name (a dotfile under `ignore_dotfiles`, R-6.2.14):
   `local_unsyncable_replacement` at the old synced path, found by matching the
-  skipped entry's (device, inode) and kind against baseline identities
+  skipped entry's (device, inode) and kind against synced identities
   (`identityIndex.syncedAs`, which the watch asks too), in the main walk
   and beneath a followed symlink alike (`setAsideFilteredEntry`). A disk gives a
   deleted entry's number to the next new one, so where no birth time tells, the
@@ -881,14 +879,14 @@ subtree:
   a disk that is not mounted into deletions
   (`TestRunOnce_ARebindKeepsEveryDiskThatIsNotMounted`). A flagged folder
   that is missing altogether is no read boundary: its content reads as
-  deleted, and the planner's delete-safety hold keeps every such delete toward
-  OneDrive for confirmation (sync-planning.md, "mount point gone"). A flag is
+  deleted, and the delete-safety hold keeps every such delete toward
+  OneDrive for confirmation (sync-decision.md, Deletes That Wait for the User). A flag is
   forgotten when its folder is neither synced nor present
   (`TestRunOnce_ADiskGoneForGoodIsForgottenOnceItsFolderIsRemoved`), or when
   the user forgets it with `drive forget-mount` once the folder holds the
   disk's content as a plain folder of the parent's device (R-6.2.18): the next
   scan reads it as an ordinary folder and the content is compared with the
-  baseline, so nothing is transferred for what is unchanged (the same path
+  synced state, so nothing is transferred for what is unchanged (the same path
   `remountDisk` takes in `TestRunOnce_ARebindKeepsEveryDiskThatIsNotMounted`). Watch safety scans use the flags but
   only one-shot and bootstrap scans record new ones.
 - `local_unsyncable_replacement`, `local_mount_boundary` and

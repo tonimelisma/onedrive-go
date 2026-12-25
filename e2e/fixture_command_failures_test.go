@@ -41,7 +41,7 @@ func classifyFixturePutCommandFailure(stderr string) liveProviderRecurrenceDecis
 			Reason: liveProviderRecurrenceTransientGraphGatewayFailure,
 			Retry:  true,
 		}
-	case graphQuirkExhausted(stderr, graph.QuirkFileCreateTransient404):
+	case graphQuirkExhausted(stderr, graph.QuirkChildCreateTransient404):
 		return liveProviderRecurrenceDecision{
 			Reason: liveProviderRecurrenceFreshParentChildCreateLag,
 			Retry:  true,
@@ -98,7 +98,7 @@ func TestClassifyFixturePutCommandFailure_KnownConvergenceFamilies(t *testing.T)
 		Reason: liveProviderRecurrenceFreshParentChildCreateLag,
 		Retry:  true,
 	}, classifyFixturePutCommandFailure(
-		`{"level":"DEBUG","msg":"graph quirk retry exhausted","graph_quirk":"file-create-transient-404","graph_quirk_attempt_count":6}`,
+		`{"level":"DEBUG","msg":"graph quirk retry exhausted","graph_quirk":"child-create-transient-404","graph_quirk_attempt_count":6}`,
 	))
 	assert.Equal(t, liveProviderRecurrenceDecision{
 		Reason: liveProviderRecurrenceFreshParentParentPathLag,

@@ -103,7 +103,7 @@ func TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash(t *testing.T) {
 	syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
 		dir := t.TempDir()
 		filePath := syncfixture.WriteTestFile(t, dir, "rapid.txt", "v1")
-		baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+		synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 			Path: "rapid.txt", DriveID: driveid.New("d"), ItemID: "i1",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "v1"),
 		})
@@ -111,7 +111,7 @@ func TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash(t *testing.T) {
 		const cooldown = 100 * time.Millisecond
 		mockWatcher := newMockFsWatcher()
 		obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{
-			Baseline:              baseline,
+			Synced:                synced,
 			AfterFunc:             syncdomain.RealClock{}.AfterFunc,
 			WriteCoalesceCooldown: cooldown,
 		})

@@ -20,10 +20,10 @@ const (
 )
 
 // nightlyTestSeedKeys are the keys of the fixture seeds, testEngineReplay's
-// and testPlannerReplay's.
+// and testDecideReplay's.
 func nightlyTestSeedKeys() (string, string) {
 	return "internal/sync.TestRunOnce_RandomizedBidirectionalEditsConverge/ONEDRIVE_GO_MODEL_SEED=7001",
-		"internal/sync/internal/syncplan.TestPlannerModel_RandomTriplesConverge/ONEDRIVE_GO_PLANNER_SEED=12"
+		"internal/sync/internal/syncdecide.TestModel_RandomHistories/ONEDRIVE_GO_DECIDE_SEED=12"
 }
 
 // seedFailureLog is the raw log of a job in which each replay's seed failed,
@@ -55,13 +55,13 @@ func seedFailureLog(t *testing.T, extra string, commands ...string) string {
 }
 
 // seedNightlyRemote is a scheduled run, its report job still running, whose
-// model-seeds job failed on the engine and planner fixture seeds.
+// model-seeds job failed on the engine and decision fixture seeds.
 func seedNightlyRemote(t *testing.T) *claimRemote {
 	t.Helper()
 
 	remote := newClaimRemote(t, "")
 	remote.jobs = nightlyRunView(t, map[string]string{nightlySeedsJob: checkConclusionFailure}, nightlyReportJobEntry())
-	remote.jobLogs[nightlyTestSeedsLog] = seedFailureLog(t, "converged after 3 passes", testEngineReplay, testPlannerReplay)
+	remote.jobLogs[nightlyTestSeedsLog] = seedFailureLog(t, "converged after 3 passes", testEngineReplay, testDecideReplay)
 
 	return remote
 }
@@ -101,16 +101,16 @@ func TestNightlyReportOpensOneIssuePerFailingSeed(t *testing.T) {
 	remote := seedNightlyRemote(t)
 	runNightlyReport(t, remote, false)
 
-	engine, planner := nightlyTestSeedKeys()
+	engine, decide := nightlyTestSeedKeys()
 	require.Len(t, remote.statuses, 1)
 	assert.Equal(t, nightlyStatusFailure, remote.statuses[0].state, "a failing seed makes the night red")
 	assert.True(t, remote.labels[seedIssueLabel], "the label is created when missing")
 	issues := seedIssuesOf(remote)
 	require.Len(t, issues, 2)
 	assert.Equal(t, seedIssueTitlePrefix+engine, issues[0].title)
-	assert.Equal(t, seedIssueTitlePrefix+planner, issues[1].title)
+	assert.Equal(t, seedIssueTitlePrefix+decide, issues[1].title)
 	assert.Contains(t, issues[0].body, "    "+seedReplayPrefix+testEngineReplay+"\n")
-	assert.Contains(t, issues[1].body, "    "+seedReplayPrefix+testPlannerReplay+"\n")
+	assert.Contains(t, issues[1].body, "    "+seedReplayPrefix+testDecideReplay+"\n")
 	labelCreates := 0
 	for _, write := range remote.writes {
 		if strings.HasPrefix(write, "gh label create "+seedIssueLabel) {
@@ -119,7 +119,7 @@ func TestNightlyReportOpensOneIssuePerFailingSeed(t *testing.T) {
 	}
 	assert.Equal(t, 1, labelCreates)
 	require.Len(t, remote.issues, len(issues)+1, "and the nightly issue")
-	assert.Contains(t, remote.issues[0].body, "failed tests: `"+engine+"`, `"+planner+"`")
+	assert.Contains(t, remote.issues[0].body, "failed tests: `"+engine+"`, `"+decide+"`")
 }
 
 // Validates: R-6.10.24, R-6.10.25
@@ -144,13 +144,13 @@ func TestNightlyReportReadsALogThatHoldsEscapeSequences(t *testing.T) {
 	require.Len(t, remote.jobLogArgs, 2, "the refused read and its repeat")
 	assert.NotContains(t, remote.jobLogArgs[0], githubAllowEscapesFlag, "an earlier gh knows no such flag")
 	assert.Contains(t, remote.jobLogArgs[1], githubAllowEscapesFlag)
-	engine, planner := nightlyTestSeedKeys()
+	engine, decide := nightlyTestSeedKeys()
 	issues := seedIssuesOf(remote)
 	require.Len(t, issues, 2)
 	assert.Equal(t, seedIssueTitlePrefix+engine, issues[0].title)
-	assert.Equal(t, seedIssueTitlePrefix+planner, issues[1].title)
+	assert.Equal(t, seedIssueTitlePrefix+decide, issues[1].title)
 	require.Len(t, remote.issues, len(issues)+1, "and the nightly issue")
-	assert.Contains(t, remote.issues[0].body, "failed tests: `"+engine+"`, `"+planner+"`")
+	assert.Contains(t, remote.issues[0].body, "failed tests: `"+engine+"`, `"+decide+"`")
 }
 
 // Validates: R-6.10.24
@@ -180,7 +180,7 @@ func TestNightlyReportReadsALogWithAnEarlierGHInOneRequest(t *testing.T) {
 func TestNightlyReportCommentsOnceOnASeedThatFailsAgain(t *testing.T) {
 	t.Parallel()
 
-	engine, planner := nightlyTestSeedKeys()
+	engine, decide := nightlyTestSeedKeys()
 	remote := seedNightlyRemote(t)
 	earlier := withOpenSeedIssue(remote, engine, "The seed failed in the scheduled CI run "+nightlyTestEarlierRun+".\n")
 	runNightlyReport(t, remote, false)
@@ -190,8 +190,8 @@ func TestNightlyReportCommentsOnceOnASeedThatFailsAgain(t *testing.T) {
 	assert.Equal(t, "The seed failed again in the scheduled CI run "+nightlyTestRunURL+".\n", earlier.comments[0])
 	assert.True(t, earlier.open)
 	issues := seedIssuesOf(remote)
-	require.Len(t, issues, 2, "the planner seed's new issue beside the engine seed's old one")
-	assert.Equal(t, seedIssueTitlePrefix+planner, issues[1].title)
+	require.Len(t, issues, 2, "the decision seed's new issue beside the engine seed's old one")
+	assert.Equal(t, seedIssueTitlePrefix+decide, issues[1].title)
 	assert.Empty(t, issues[1].comments, "the second report finds the run named in the issue it opened")
 }
 
@@ -279,12 +279,12 @@ func TestNightlyFailureKeysKeyAFailingSeedByItsReplay(t *testing.T) {
 func TestNightlyCheckClaimsOpenSeedIssues(t *testing.T) {
 	t.Parallel()
 
-	engine, planner := nightlyTestSeedKeys()
+	engine, decide := nightlyTestSeedKeys()
 	replay, ok := parseSeedReplay(testEngineReplay)
 	require.True(t, ok)
 	remote := newClaimRemote(t, checkConclusionSuccess)
 	open := withOpenSeedIssue(remote, engine, renderSeedIssue(failingSeed{replay: replay, jobs: []string{nightlySeedsJob}}, nightlyTestEarlierRun))
-	closed := withOpenSeedIssue(remote, planner, "fixed")
+	closed := withOpenSeedIssue(remote, decide, "fixed")
 	closed.open = false
 
 	out, err := runNightlyCheck(t, remote)
@@ -296,7 +296,7 @@ func TestNightlyCheckClaimsOpenSeedIssues(t *testing.T) {
 	assert.Contains(t, out, "  "+engine+": claimed by this increment; fix it here (new claim)\n"+
 		"      replay: "+testEngineReplay+" (seed issue #"+number+")\n"+
 		"      the pull request that fixes the seed closes seed issue #"+number+": put `Closes #"+number+"` in its body\n")
-	assert.NotContains(t, out, planner)
+	assert.NotContains(t, out, decide)
 }
 
 // Validates: R-6.10.23, R-6.10.25
@@ -328,7 +328,7 @@ func TestNightlyCheckRenewsASeedClaim(t *testing.T) {
 func TestNightlyReportDryRunPrintsTheSeedIssuesItWouldWrite(t *testing.T) {
 	t.Parallel()
 
-	engine, planner := nightlyTestSeedKeys()
+	engine, decide := nightlyTestSeedKeys()
 	remote := seedNightlyRemote(t)
 	out := runNightlyReport(t, remote, true)
 
@@ -336,8 +336,8 @@ func TestNightlyReportDryRunPrintsTheSeedIssuesItWouldWrite(t *testing.T) {
 	assert.Empty(t, remote.issues)
 	assert.Contains(t, out, "would create the label "+seedIssueLabel+"\n")
 	assert.Contains(t, out, "would open an issue \""+seedIssueTitlePrefix+engine+"\" labeled "+seedIssueLabel+" with:\n")
-	assert.Contains(t, out, "would open an issue \""+seedIssueTitlePrefix+planner+"\" labeled "+seedIssueLabel+" with:\n")
-	assert.Contains(t, out, "    "+seedReplayPrefix+testPlannerReplay+"\n")
+	assert.Contains(t, out, "would open an issue \""+seedIssueTitlePrefix+decide+"\" labeled "+seedIssueLabel+" with:\n")
+	assert.Contains(t, out, "    "+seedReplayPrefix+testDecideReplay+"\n")
 
 	manual := seedNightlyRemote(t)
 	manual.jobs = nightlyRunViewOf(t, ciEventWorkflowDispatch, mainBranchName,

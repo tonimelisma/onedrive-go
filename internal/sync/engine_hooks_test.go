@@ -77,7 +77,7 @@ func TestEngineHooks_SetAfterAFlowExistsDoNotReachThatFlow(t *testing.T) {
 		assert.NoError(t, eng.Close(context.WithoutCancel(t.Context())))
 	})
 
-	runner := newOneShotRunner(eng)
+	runner := newEngineFlow(eng.flowInputs())
 
 	manual := syncfixture.NewManualClock(time.Unix(0, 0))
 	waited := false

@@ -65,7 +65,7 @@ type createFileRequest struct {
 // CreateFile creates an empty file named name under parentID. It never
 // replaces: an existing item with that name, or with a name OneDrive treats
 // as the same, fails with ErrConflict. A transient 404 for a just-created
-// parent is retried (QuirkFileCreateTransient404). A failure that leaves open
+// parent is retried (QuirkChildCreateTransient404). A failure that leaves open
 // whether the file was created wraps ErrCreateOutcomeUnknown; one before the
 // create left the client never does.
 func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, name string) (*Item, error) {
@@ -85,13 +85,7 @@ func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, n
 		return nil, err
 	}
 
-	resp, err := doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
-		name:   QuirkFileCreateTransient404,
-		policy: c.policies.freshParent,
-		match:  isTransientItemNotFoundError,
-	}, func() (*http.Response, error) {
-		return c.do(retry.WithReplaySafe(ctx), http.MethodPost, path, bodyBytes)
-	})
+	resp, err := c.postChild(ctx, path, bodyBytes)
 	if err != nil {
 		if createOutcomeUnknown(err) {
 			return nil, fmt.Errorf("graph: creating file %q: %w: %w", name, ErrCreateOutcomeUnknown, err)
@@ -113,6 +107,34 @@ func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, n
 	}
 
 	return c.readCreatedFileByName(ctx, driveID, parentID, name)
+}
+
+type parentNotNewKey struct{}
+
+// WithParentNotNew returns a context whose creates go into a folder the caller
+// knows was not made just now. That such a folder is not there is the answer to
+// the first create; without the mark the create waits out the time a new folder
+// can answer so.
+func WithParentNotNew(ctx context.Context) context.Context {
+	return context.WithValue(ctx, parentNotNewKey{}, true)
+}
+
+// postChild sends the create of a file or a folder to its parent's children
+// route. That route can answer for a while that a folder just made is not
+// there, even when the folder can be read, so exactly that answer is retried,
+// unless the folder is known not to be new (WithParentNotNew).
+func (c *Client) postChild(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	if notNew, ok := ctx.Value(parentNotNewKey{}).(bool); ok && notNew {
+		return c.do(retry.WithReplaySafe(ctx), http.MethodPost, path, body)
+	}
+
+	return doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
+		name:   QuirkChildCreateTransient404,
+		policy: c.policies.freshParent,
+		match:  isTransientItemNotFoundError,
+	}, func() (*http.Response, error) {
+		return c.do(retry.WithReplaySafe(ctx), http.MethodPost, path, body)
+	})
 }
 
 // createOutcomeUnknown reports whether err, the failure of the request that
@@ -269,7 +291,10 @@ func (c *Client) UploadCreating(
 		}
 	}
 
-	item, err := c.chunkedUploadToExistingItem(ctx, driveID, created.ID, created.ETag, content, size, mtime, progress)
+	var item *Item
+	if err = canFillConditionally(created); err == nil {
+		item, err = c.chunkedUploadToExistingItem(ctx, driveID, created.ID, created.ETag, content, size, mtime, progress)
+	}
 	if err != nil {
 		removed := c.removeCreatedPlaceholder(ctx, driveID, created, err)
 		return nil, &CreatedItemError{Item: created, Err: err, Removed: removed}
@@ -291,7 +316,10 @@ func (c *Client) CreateUploadSession(
 		return nil, err
 	}
 
-	session, err := c.CreateUploadSessionForItem(ctx, driveID, created.ID, created.ETag, size, mtime)
+	var session *UploadSession
+	if err = canFillConditionally(created); err == nil {
+		session, err = c.CreateUploadSessionForItem(ctx, driveID, created.ID, created.ETag, size, mtime)
+	}
 	if err != nil {
 		removed := c.removeCreatedPlaceholder(ctx, driveID, created, err)
 		return nil, &CreatedItemError{Item: created, Err: err, Removed: removed}
@@ -299,6 +327,19 @@ func (c *Client) CreateUploadSession(
 	session.CreatedETag = created.ETag
 
 	return session, nil
+}
+
+// errCreatedWithoutETag reports a created file whose eTag OneDrive left out.
+var errCreatedWithoutETag = errors.New("graph: OneDrive created the file without an eTag")
+
+// canFillConditionally refuses to send content to a created file without an
+// eTag: unconditional, it would replace what another device wrote since.
+func canFillConditionally(created *Item) error {
+	if created.ETag == "" {
+		return errCreatedWithoutETag
+	}
+
+	return nil
 }
 
 // placeholderCleanupTimeout bounds the whole removal of the empty item a

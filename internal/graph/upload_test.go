@@ -746,6 +746,8 @@ type sessionUploadRecorder struct {
 	// invalidRequest body, as OneDrive refused a path it counts as too long
 	// (live, 2026-11-02).
 	createStatus int
+	// createAnswersNoETag leaves the created item's eTag out of the answer.
+	createAnswersNoETag bool
 	// sessionLandsThenDrops makes the session request land without an
 	// answer: OneDrive opens the session, which moves the empty item's eTag
 	// to sessionLandedETag, and the connection drops before the response
@@ -818,6 +820,13 @@ func (rec *sessionUploadRecorder) serveCreate(t *testing.T, w http.ResponseWrite
 	if rec.createStatus != 0 {
 		w.WriteHeader(rec.createStatus)
 		writeTestResponse(t, w, `{"error":{"code":"invalidRequest","message":"scripted create refusal"}}`)
+
+		return
+	}
+	if rec.createAnswersNoETag {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		writeTestResponse(t, w, `{"id":"small-item","name":"created","size":0,"file":{}}`)
 
 		return
 	}

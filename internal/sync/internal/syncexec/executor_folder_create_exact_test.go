@@ -29,27 +29,24 @@ func caseInsensitiveFolderCreateExecutor(t *testing.T) (*Executor, string) {
 	t.Helper()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	e.syncTree = e.syncTree.Interpose(synctest.CaseInsensitive)
 
 	return e, syncRoot
 }
 
-func localFolderCreate(path string) *syncdomain.Action {
-	return &syncdomain.Action{
+func localFolderCreate(path string) *ActionForTest {
+	return &ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       path,
 		CreateSide: syncdomain.CreateLocal,
-		View: &syncdomain.PathView{
-			Path:   path,
-			Remote: &syncdomain.RemoteState{ItemID: "folder-" + path, ItemType: syncdomain.ItemTypeFolder, Mtime: folderCreateRemoteMtime().UnixNano()},
-		},
+		Remote:     &ThereForTest{ItemID: "folder-" + path, ItemType: syncdomain.ItemTypeFolder, Mtime: folderCreateRemoteMtime().UnixNano()},
 	}
 }
 
 // A user's folder x2 appeared between the plan and the dispatch of a create
 // of X2 (watch mode), on a volume that folds case. MkdirAll found x2 and
-// called it done: the remote X2's baseline was bound to the user's x2, and
+// called it done: the remote X2's synced state was bound to the user's x2, and
 // X2's content would have been downloaded into it. The create adopts nothing
 // it did not make: it is a stale precondition, so the plan re-observes, and
 // x2 is left exactly as it was.
@@ -64,11 +61,11 @@ func TestExecutor_CreateLocalFolder_CaseVariantOfAnotherFolderIsNotAdopted(t *te
 	before, err := os.Stat(userFolder)
 	require.NoError(t, err)
 
-	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2"))
+	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2").Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
 	assert.Equal(t, []string{"x2"}, syncfixture.LocalNames(t, syncRoot))
 	after, err := os.Stat(userFolder)
 	require.NoError(t, err)
@@ -88,12 +85,12 @@ func TestExecutor_CreateLocalFolder_AdoptsTheFolderACrashedCreateLeft(t *testing
 	e, syncRoot := caseInsensitiveFolderCreateExecutor(t)
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "docs", "X2"), 0o700))
 
-	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("docs/X2"))
+	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("docs/X2").Work())
 
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	identity, err := e.syncTree.IdentityNoFollow(filepath.Join("docs", "X2"))
 	require.NoError(t, err)
-	assert.Equal(t, identity.Inode, o.LocalInode)
+	assert.Equal(t, identity.Inode, o.Facts.Identity.Inode)
 	info, err := os.Stat(filepath.Join(syncRoot, "docs", "X2"))
 	require.NoError(t, err)
 	assert.True(t, info.ModTime().Equal(folderCreateRemoteMtime()), "the adopted folder takes the remote folder's time")
@@ -111,13 +108,13 @@ func TestExecutor_CreateLocalFolder_AdoptsTheNFDSpellingOfItsName(t *testing.T) 
 	nfd := norm.NFD.String("Café")
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, nfd), 0o700))
 
-	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")))
+	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")).Work())
 
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.Equal(t, []string{nfd}, syncfixture.LocalNames(t, syncRoot))
 	identity, err := e.syncTree.IdentityNoFollow(nfd)
 	require.NoError(t, err)
-	assert.Equal(t, identity.Inode, o.LocalInode)
+	assert.Equal(t, identity.Inode, o.Facts.Identity.Inode)
 }
 
 // A file at the folder's name is not the folder: the create is a stale
@@ -130,10 +127,10 @@ func TestExecutor_CreateLocalFolder_FileAtTheNameIsRefused(t *testing.T) {
 	e, syncRoot := caseInsensitiveFolderCreateExecutor(t)
 	syncfixture.WriteExecTestFile(t, syncRoot, "x2", "keep")
 
-	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2"))
+	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2").Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 	requireExecFileContent(t, syncRoot, "x2", "keep")
 	assert.Equal(t, []string{"x2"}, syncfixture.LocalNames(t, syncRoot))
 }
@@ -150,15 +147,15 @@ func TestExecutor_CreateLocalFolder_ANormalizationTwinOnAByteExactVolumeIsRefuse
 	syncfixture.SkipUnlessByteExactNames(t)
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	nfd := norm.NFD.String("Café")
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, nfd), 0o700))
 
-	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")))
+	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")).Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
 	assert.Equal(t, []string{nfd}, syncfixture.LocalNames(t, syncRoot))
 }
 
@@ -181,23 +178,20 @@ func TestExecutor_DownloadNewFile_ANormalizationTwinOnAByteExactVolumeIsRefused(
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	existing, download := norm.NFD.String("Café.txt"), norm.NFC.String("Café.txt")
 	syncfixture.WriteExecTestFile(t, syncRoot, existing, "keep")
 
-	o := e.ExecuteDownload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteDownload(t.Context(), (&ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    download,
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Path:   download,
-			Remote: &syncdomain.RemoteState{ItemID: "item1", ItemType: syncdomain.ItemTypeFile, ETag: "etag1"},
-		},
-	})
+		Remote:  &ThereForTest{ItemID: "item1", ItemType: syncdomain.ItemTypeFile, ETag: "etag1"},
+	}).Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 	assert.False(t, fetched, "nothing is fetched for a name another file holds")
 	requireExecFileContent(t, syncRoot, existing, "keep")
 	assert.Equal(t, []string{existing}, syncfixture.LocalNames(t, syncRoot))

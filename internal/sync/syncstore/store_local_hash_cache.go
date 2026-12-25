@@ -9,13 +9,13 @@ import (
 )
 
 // The local hash cache makes a first scan's work durable as it goes. A file
-// the baseline does not know is hashed in the scan's hash phase, and that
-// hash becomes durable only when the pass commits the file's baseline row:
+// the synced state does not know is hashed in the scan's hash phase, and that
+// hash becomes durable only when the pass commits the file's synced row:
 // a kill, a restart or an OOM during the first scan of a large tree repeated
 // every read. The scan now records each hash it computes for such a file,
 // with the metadata the fast path (R-2.2.4) requires to still match, and the
 // next scan trusts a recorded hash under exactly those conditions (R-2.2.8).
-// Rows leave the cache once the file has a baseline row or is gone.
+// Rows leave the cache once the file has a synced row or is gone.
 
 // storeLocalHashCache is the store's cache: the rows loaded once at scan
 // start, and writes going straight to the table.
@@ -90,13 +90,13 @@ func (c *storeLocalHashCache) Record(ctx context.Context, entries []syncdomain.L
 	return nil
 }
 
-// pruneLocalHashCacheTx drops cached hashes the baseline now owns and those
+// pruneLocalHashCacheTx drops cached hashes the synced state now owns and those
 // of files the committed local snapshot no longer has. It runs inside the
 // snapshot's own transaction, and returns how many it dropped.
 func pruneLocalHashCacheTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
 	result, err := tx.ExecContext(ctx,
 		`DELETE FROM local_hash_cache
-		 WHERE path IN (SELECT path FROM baseline)
+		 WHERE path IN (SELECT path FROM synced)
 		    OR path NOT IN (SELECT path FROM local_state)`)
 	if err != nil {
 		return 0, fmt.Errorf("syncstore: pruning the local hash cache: %w", err)

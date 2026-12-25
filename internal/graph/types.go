@@ -81,6 +81,13 @@ type Item struct {
 	SharedOwnerEmail  string      // sharer email via same fallback chain as SharedOwnerName
 }
 
+// HoldsItems reports whether other items can be in this one: the drive's root, a
+// folder, or a package. A package, such as a OneNote notebook, has no folder
+// facet, and what is in it names it as its parent all the same.
+func (i *Item) HoldsItems() bool {
+	return i.IsRoot || i.IsFolder || i.IsPackage
+}
+
 // DeltaPage holds one page of delta query results.
 type DeltaPage struct {
 	Items     []Item

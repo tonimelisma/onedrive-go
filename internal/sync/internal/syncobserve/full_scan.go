@@ -1,10 +1,13 @@
 package syncobserve
 
 import (
+	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -28,7 +31,7 @@ type fullScan struct {
 	rows   []syncdomain.LocalStateRow
 	// present counts the paths found present, those set aside too.
 	present int
-	// changed holds the rows that are new or differ from the baseline; jobs
+	// changed holds the rows that are new or differ from the synced state; jobs
 	// the files still to be hashed; skipped what the engine records as
 	// observation issues.
 	changed []syncdomain.LocalStateRow
@@ -48,6 +51,8 @@ type fullScan struct {
 	droppedHashJobs map[string]struct{}
 	droppedTrees    []string
 
+	// folders are the folders read so far, for raced.
+	folders []readFolder
 	// dirDevices maps a scanned folder's relative path ("" for the root) to
 	// its device, so a child folder on a different device is a mount point.
 	dirDevices map[string]uint64
@@ -83,7 +88,7 @@ type scannedPath struct {
 	// the scan keeps for it, once hasEntry is set. A second entry with the
 	// same stored path is a Unicode-form twin (admitSyncedEntry). Its fsPath
 	// is empty when it is the stored path below the root, as nearly all are.
-	entry    syncedEntry
+	entry    foundEntry
 	hasEntry bool
 	// hasRow reports that the scan has a row for the path.
 	hasRow bool
@@ -136,10 +141,10 @@ func (s *fullScan) isPresent(p string) bool {
 }
 
 // syncedEntryAt returns the entry kept for the stored path p of a synced item.
-func (s *fullScan) syncedEntryAt(p string) (entry syncedEntry, seen bool) {
+func (s *fullScan) syncedEntryAt(p string) (entry foundEntry, seen bool) {
 	i, known := s.byPath[p]
 	if !known || !s.paths[i].hasEntry {
-		return syncedEntry{}, false
+		return foundEntry{}, false
 	}
 
 	entry = s.paths[i].entry
@@ -151,7 +156,7 @@ func (s *fullScan) syncedEntryAt(p string) (entry syncedEntry, seen bool) {
 }
 
 // keepSyncedEntry makes entry the one kept for the stored path p.
-func (s *fullScan) keepSyncedEntry(p string, entry syncedEntry) {
+func (s *fullScan) keepSyncedEntry(p string, entry foundEntry) {
 	if s.isStoredSpelling(entry.fsPath, p) {
 		entry.fsPath = ""
 	}
@@ -181,15 +186,15 @@ func (s *fullScan) takeRows() []syncdomain.LocalStateRow {
 	return rows
 }
 
-// syncedEntry is the entry a scan keeps for a synced item's stored path.
-type syncedEntry struct {
+// foundEntry is the entry a scan keeps for a synced item's stored path.
+type foundEntry struct {
 	fsPath string
 	isDir  bool
 	// isSynced reports that the entry can be the synced item (isSyncedEntry).
 	isSynced bool
-	// isBaselineInode reports that the entry is the inode the baseline
+	// isSyncedInode reports that the entry is the inode the synced state
 	// recorded: what tells a synced folder from a folder twin.
-	isBaselineInode bool
+	isSyncedInode bool
 	// twinReported is set once the path's collision is recorded.
 	twinReported bool
 }
@@ -200,7 +205,7 @@ type syncedEntry struct {
 // walked next at the same stored paths, is not taken for a twin of it. Its
 // names leave the ones the collision phase compares against too: the twin
 // finding already reports the path, and OneDrive will not receive the entry.
-func (s *fullScan) dropEntry(entry syncedEntry, dbRelPath string) {
+func (s *fullScan) dropEntry(entry foundEntry, dbRelPath string) {
 	s.droppedHashJobs[entry.fsPath] = struct{}{}
 	s.names.removeSpelling(dbRelPath, filepath.Base(entry.fsPath))
 	if !entry.isDir {
@@ -234,12 +239,12 @@ type deviceInode struct {
 	inode  uint64
 }
 
-// identityIndex finds baseline rows by (device, inode), so a skipped entry
+// identityIndex finds synced rows by (device, inode), so a skipped entry
 // can be matched to the synced item it used to be. It is built on first use.
 // The key leaves the birth time out so a side without one still finds its
 // row; the match is then confirmed with SameIdentity.
 type identityIndex struct {
-	rows map[deviceInode][]*syncdomain.BaselineEntry
+	rows map[deviceInode][]*syncdomain.SyncedEntry
 }
 
 // syncedAs returns the synced items that info, the entry at some path, may be:
@@ -249,14 +254,14 @@ type identityIndex struct {
 // tells that from a rename when the kind is the same. A file with other hard
 // links is none either: that is a second name for one that may still be at its
 // synced path, and no evidence that the synced name went away.
-func (x *identityIndex) syncedAs(baseline syncdomain.BaselineView, info fs.FileInfo) []*syncdomain.BaselineEntry {
+func (x *identityIndex) syncedAs(synced syncdomain.SyncedState, info fs.FileInfo) []*syncdomain.SyncedEntry {
 	identity, known := synctree.IdentityFromFileInfo(info)
 	if !known || hasOtherHardLinks(info) {
 		return nil
 	}
 	if x.rows == nil {
-		x.rows = make(map[deviceInode][]*syncdomain.BaselineEntry)
-		baseline.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
+		x.rows = make(map[deviceInode][]*syncdomain.SyncedEntry)
+		synced.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) {
 			if !entry.LocalHasIdentity {
 				return
 			}
@@ -264,7 +269,7 @@ func (x *identityIndex) syncedAs(baseline syncdomain.BaselineView, info fs.FileI
 			x.rows[key] = append(x.rows[key], &entry)
 		})
 	}
-	var entries []*syncdomain.BaselineEntry
+	var entries []*syncdomain.SyncedEntry
 	for _, entry := range x.rows[deviceInode{device: identity.Device, inode: identity.Inode}] {
 		isKind := info.Mode().IsRegular()
 		if entry.ItemType == syncdomain.ItemTypeFolder {
@@ -276,4 +281,77 @@ func (x *identityIndex) syncedAs(baseline syncdomain.BaselineView, info fs.FileI
 	}
 
 	return entries
+}
+
+// readFolder is a folder on disk as it was before the scan read it.
+type readFolder struct {
+	path     string
+	modified time.Time
+}
+
+func (s *fullScan) noteFolder(tree *synctree.Root, rel string) error {
+	info, err := tree.Lstat(rel)
+	if err != nil {
+		return fmt.Errorf("%w: reading the sync folder: %w", syncdomain.ErrMountRootUnavailable, err)
+	}
+	s.folders = append(s.folders, readFolder{path: tree.Path(), modified: info.ModTime()})
+
+	return nil
+}
+
+// raced reports whether a folder that was read has changed or gone since.
+func (s *fullScan) raced(tree *synctree.Root) bool {
+	return slices.ContainsFunc(s.folders, func(folder readFolder) bool {
+		rel, err := filepath.Rel(tree.Path(), folder.path)
+		if err != nil {
+			return true
+		}
+		info, err := tree.Stat(rel) // a folder may be a link that is followed
+
+		return err != nil || !info.ModTime().Equal(folder.modified)
+	})
+}
+
+// missing are the synced paths the scan did not come across, folders first.
+func (s *fullScan) missing(synced syncdomain.SyncedState) []string {
+	var paths []string
+	synced.ForEachPath(func(p string, _ syncdomain.SyncedEntry) {
+		if !s.isPresent(p) {
+			paths = append(paths, p)
+		}
+	})
+	slices.Sort(paths)
+
+	return paths
+}
+
+// keepWhatMayHaveMoved gives the synced items that the scan before found and
+// this one lacks the row of the last sync, and returns how many. They may have
+// moved into a folder that had been read by then. An item found elsewhere has moved, and what is in a folder that is not there
+// is not either.
+func (s *fullScan) keepWhatMayHaveMoved(before *fullScan, synced syncdomain.SyncedState) (kept int) {
+	missing := slices.DeleteFunc(s.missing(synced), func(p string) bool { return !before.isPresent(p) })
+	if len(missing) == 0 {
+		return 0
+	}
+	found := map[deviceInode]synctree.FileIdentity{}
+	for i := range s.rows {
+		if is, known := s.rows[i].FileIdentity(); known {
+			found[deviceInode{device: is.Device, inode: is.Inode}] = is
+		}
+	}
+	for _, p := range missing {
+		entry, _ := synced.GetByPath(p)
+		was, known := entry.FileIdentity()
+		is, taken := found[deviceInode{device: was.Device, inode: was.Inode}]
+		if up := path.Dir(p); known && taken && synctree.SameIdentity(is, was) || up != "." && !s.isPresent(up) {
+			continue
+		}
+		row := syncedLocalStateRow(&entry)
+		s.setRow(&row)
+		s.markPresent(p)
+		kept++
+	}
+
+	return kept
 }

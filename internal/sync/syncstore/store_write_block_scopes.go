@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -36,7 +37,7 @@ func validateBlockScope(block *syncdomain.BlockScope) error {
 		return fmt.Errorf("syncstore: upserting block scope %s: timed scope requires positive trial interval", block.Key.String())
 	}
 	if block.NextTrialAt.IsZero() {
-		return fmt.Errorf("syncstore: upserting block scope %s: timed scope requires next_trial_at", block.Key.String())
+		return fmt.Errorf("syncstore: upserting block scope %s: timed scope requires a next trial", block.Key.String())
 	}
 
 	return nil
@@ -46,10 +47,9 @@ func validateBlockScope(block *syncdomain.BlockScope) error {
 // upsert on the scope_key primary key that updates the row in place, never
 // INSERT OR REPLACE, whose delete of the old row the blocked retry_work rows
 // referencing it would refuse. All fields are serialized: ScopeKey.String() for
-// the key, StoredTimeNano for the trial time (a server's Retry-After can put
-// it past 2262), nanoseconds for Duration.
+// the key, storedWait for the trial time, nanoseconds for Duration.
 func (s *SyncStore) UpsertBlockScope(ctx context.Context, block *syncdomain.BlockScope) error {
-	if err := upsertBlockScopeWithRunner(ctx, s.db, block); err != nil {
+	if err := upsertBlockScopeWithRunner(ctx, s.db, block, s.nowFunc()); err != nil {
 		return err
 	}
 	s.logger.Debug("block scope saved", blockScopeAttrs(block)...)
@@ -67,22 +67,25 @@ func blockScopeAttrs(block *syncdomain.BlockScope) []any {
 	}
 }
 
-func upsertBlockScopeWithRunner(ctx context.Context, runner sqlTxRunner, block *syncdomain.BlockScope) error {
+func upsertBlockScopeWithRunner(ctx context.Context, runner sqlTxRunner, block *syncdomain.BlockScope, now time.Time) error {
 	if err := validateBlockScope(block); err != nil {
 		return err
 	}
 
+	last, wait := storedWait(syncdomain.StoredTimeNano(block.NextTrialAt), now)
 	_, err := runner.ExecContext(ctx,
 		`INSERT INTO block_scopes
-			(scope_key, trial_interval, next_trial_at, slow_start_threshold)
-		VALUES (?, ?, ?, ?)
+			(scope_key, trial_interval, last_try_at, wait, slow_start_threshold)
+		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(scope_key) DO UPDATE SET
 			trial_interval = excluded.trial_interval,
-			next_trial_at = excluded.next_trial_at,
+			last_try_at = excluded.last_try_at,
+			wait = excluded.wait,
 			slow_start_threshold = excluded.slow_start_threshold`,
 		block.Key.String(),
 		int64(block.TrialInterval),
-		syncdomain.StoredTimeNano(block.NextTrialAt),
+		last,
+		wait,
 		block.SlowStartThreshold,
 	)
 	if err != nil {

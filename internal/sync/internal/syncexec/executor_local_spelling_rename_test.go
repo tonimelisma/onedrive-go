@@ -74,21 +74,21 @@ func TestExecutor_LocalMove_SpellingRenameWhoseSecondStepFindsTheNameTakenFails(
 	syncfixture.SkipUnlessNamesCoexist(t, "Notes.txt", "notes.txt")
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "Notes.txt", "content")
 	require.NoError(t, os.Link(filepath.Join(syncRoot, "Notes.txt"), filepath.Join(syncRoot, "notes.txt")))
 	e.syncTree = e.syncTree.Interpose(func(h synctree.Handle) synctree.Handle {
 		return listingHidesName{caseVariantRenameKeepsTheOldSpelling: caseVariantRenameKeepsTheOldSpelling{Handle: h}, hidden: "notes.txt"}
 	})
 
-	o := e.ExecuteMove(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionLocalMove, Path: "notes.txt", OldPath: "Notes.txt", View: &syncdomain.PathView{Path: "notes.txt"},
-	})
+	o := e.ExecuteMove(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionLocalMove, Path: "notes.txt", OldPath: "Notes.txt",
+	}).Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
-	require.NotErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	require.ErrorContains(t, o.Error, "renaming Notes.txt -> notes.txt")
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
+	require.NotErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorContains(t, o.Err, "renaming Notes.txt -> notes.txt")
 	requireExecFileContent(t, syncRoot, "Notes.txt", "content")
 	assert.ElementsMatch(t, []string{"Notes.txt", "notes.txt"}, syncfixture.LocalNames(t, syncRoot), "the entry is back under its old spelling")
 }
@@ -105,11 +105,11 @@ func TestExecutor_RenameLocal_SpellingRenameOntoAnotherFileKeepsBoth(t *testing.
 	syncfixture.SkipUnlessNamesCoexist(t, "Plan.txt", "plan.txt")
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "Plan.txt", "moving\n")
 	syncfixture.WriteExecTestFile(t, syncRoot, "plan.txt", "another file\n")
 
-	_, err := e.renameLocal("Plan.txt", "plan.txt", true)
+	err := e.renameLocal(t.Context(), spellingMove("Plan.txt", "plan.txt"), "Plan.txt", "plan.txt", true)
 
 	require.ErrorIs(t, err, syncdomain.ErrActionPreconditionChanged)
 	require.ErrorIs(t, err, synctree.ErrTargetExists)
@@ -130,20 +130,27 @@ func TestExecutor_RenameLocal_SpellingRenameThatLeavesItsTemporaryNameIsDone(t *
 	synctest.SkipWithoutHardLinks(t)
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	capture, logger := synctest.NewLogCapture()
 	e.logger = logger
-	temporary := syncdomain.SpellingRenameArtifactPrefix + "docs.txt"
+	const temporary = "docs.swap-1.txt"
 	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableNameForTest(temporary)
 	syncfixture.WriteExecTestFile(t, syncRoot, "Docs.txt", "content")
 
-	require.NoError(t, e.respellLocal("docs.txt"))
+	work := spellingMove("Docs.txt", "docs.txt")
+	require.NoError(t, e.respellLocal(t.Context(), work, "docs.txt"))
 	requireExecFileContent(t, syncRoot, "docs.txt", "content")
 	requireExecFileContent(t, syncRoot, temporary, "content")
 	assert.ElementsMatch(t, []string{"docs.txt", temporary}, syncfixture.LocalNames(t, syncRoot))
 	warnings := capture.AtLeast(slog.LevelWarn)
 	require.Len(t, warnings, 1)
 	assert.Contains(t, warnings[0].Message, "could not remove a name it was renamed from")
+	require.NotNil(t, work.nameLeft)
+	assert.Equal(t, temporary, work.nameLeft.Name, "the next sync takes the name for the file's second one")
+}
+
+func spellingMove(from, to string) *StepWork {
+	return (&ActionForTest{Type: syncdomain.ActionLocalMove, Path: to, OldPath: from}).Work()
 }
 
 // Validates: R-2.12.3, R-2.12.4
@@ -156,7 +163,7 @@ func TestExecutor_StoredNameSpelling_TwoKeyEqualEntriesAreAnError(t *testing.T) 
 	syncfixture.SkipUnlessNamesCoexist(t, "Docs.txt", "DOCS.txt")
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "Docs.txt", "first")
 
 	stored, err := e.storedNameSpelling("docs.txt")
@@ -169,7 +176,7 @@ func TestExecutor_StoredNameSpelling_TwoKeyEqualEntriesAreAnError(t *testing.T) 
 	assert.Contains(t, err.Error(), "holds more than one entry OneDrive treats as that name")
 	require.NotErrorIs(t, err, syncdomain.ErrActionPreconditionChanged, "a collision the user sees, not a replan")
 
-	require.Error(t, e.respellLocal("docs.txt"))
+	require.Error(t, e.respellLocal(t.Context(), spellingMove("Docs.txt", "docs.txt"), "docs.txt"))
 	requireExecFileContent(t, syncRoot, "Docs.txt", "first")
 	requireExecFileContent(t, syncRoot, "DOCS.txt", "second")
 	assert.ElementsMatch(t, []string{"Docs.txt", "DOCS.txt"}, syncfixture.LocalNames(t, syncRoot))
@@ -180,44 +187,31 @@ func TestExecutor_StoredNameSpelling_TwoKeyEqualEntriesAreAnError(t *testing.T) 
 	assert.Equal(t, "docs.txt", stored, "the entry spelled so wins over the others")
 }
 
-// Validates: R-2.13.2
+// The temporary name is one nothing has, no longer than a name may be, and
+// keeps the extension, by which a content filter may go.
 //
-// A folder holding two entries of a path's stored form (its NFC and NFD
-// spellings, which a byte-exact filesystem keeps apart) holds the name: the
-// answer stays "exists", and one entry alone is found by either spelling.
-func TestExecutor_ExactLocalPathExists_TwoEntriesOfOneStoredForm(t *testing.T) {
-	t.Parallel()
-	const (
-		nfc = "caf\u00e9.txt"  // LATIN SMALL LETTER E WITH ACUTE
-		nfd = "cafe\u0301.txt" // e and COMBINING ACUTE ACCENT
-	)
-	syncfixture.SkipUnlessNamesCoexist(t, nfc, nfd)
-
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
-
-	assert.False(t, e.exactLocalPathExists(nfc), "no entry")
-	syncfixture.WriteExecTestFile(t, syncRoot, nfd, "decomposed")
-	assert.True(t, e.exactLocalPathExists(nfc), "the NFD entry holds the NFC path")
-	assert.False(t, e.exactLocalPathExists("CAF\u00c9.txt"), "another stored form is another name here")
-	syncfixture.WriteExecTestFile(t, syncRoot, nfc, "composed")
-	assert.True(t, e.exactLocalPathExists(nfc), "two entries of the stored form")
-}
-
-// Validates: R-2.8.10, R-2.13.2
-//
-// What lies in a folder respelled here is not the entry a path below the old
-// spelling names. A filesystem that folds case finds it there all the same,
-// and the deletes planned below the old spelling found their files back on
-// every pass (model test seed 360174).
-func TestExecutor_ExactLocalPathExists_BelowAFolderInAnotherCase(t *testing.T) {
+// Validates: R-2.12.8
+func TestExecutor_FreeNameBeside(t *testing.T) {
 	t.Parallel()
 
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
-	syncfixture.WriteExecTestFile(t, syncRoot, "top/F/sub/in.txt", "in")
+	for _, tc := range []struct{ name, want string }{
+		{name: "docs/A.txt", want: "docs/A.swap-1.txt"},
+		{name: "docs/taken.txt", want: "docs/taken.swap-2.txt"},
+		{name: "Photos", want: "Photos.swap-1"},
+		{name: ".env", want: ".swap-1.env"},
+		{name: strings.Repeat("a", 251) + ".txt", want: strings.Repeat("a", 244) + ".swap-1.txt"},
+		{name: "a." + strings.Repeat("e", 250), want: "a." + strings.Repeat("e", 246) + ".swap-1"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			t.Parallel()
 
-	assert.True(t, e.exactLocalPathExists("top/F/sub/in.txt"), "the entry as it is spelled")
-	assert.False(t, e.exactLocalPathExists("top/f/sub/in.txt"), "a folder on the way is spelled otherwise")
-	assert.False(t, e.exactLocalPathExists("top/F/sub/IN.txt"), "the name itself is spelled otherwise")
+			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+			syncfixture.WriteExecTestFile(t, syncRoot, "docs/taken.swap-1.txt", "the user's")
+
+			free, err := NewExecution(cfg).freeNameBeside(tc.name)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, free)
+		})
+	}
 }

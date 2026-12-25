@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -23,11 +24,11 @@ func TestRecordRetryWorkFailure_KeepsTheConditionItWasRefusedFor(t *testing.T) {
 	delay := func(int) time.Duration { return time.Minute }
 
 	refused := &syncdomain.RetryWorkFailure{
-		Work:          syncdomain.RetryWorkKey{Path: "faults/deep", ActionType: syncdomain.ActionFolderCreate},
+		Work:          syncdomain.RetryWork{Item: syncfixture.ItemAt("faults/deep"), Path: "faults/deep", ActionType: syncdomain.ActionFolderCreate},
 		ConditionType: syncdomain.IssuePathTooLong,
 	}
 	transient := &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{Path: "docs/a.txt", ActionType: syncdomain.ActionUpload},
+		Work: syncdomain.RetryWork{Item: syncfixture.ItemAt("docs/a.txt"), Path: "docs/a.txt", ActionType: syncdomain.ActionUpload},
 	}
 	for range 3 {
 		row, err := store.RecordRetryWorkFailure(ctx, refused, delay)
@@ -76,8 +77,8 @@ func TestProjectStoredConditionGroups_ActionableRetryWorkJoinsItsCondition(t *te
 			{Path: "faults/seven-levels", IssueType: syncdomain.IssuePathTooLong},
 		},
 		ActionableRetryWork: []syncdomain.RetryWorkRow{
-			{Path: "faults/six-levels", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 21},
-			{Path: "perm/ro/into-ro.bin", ActionType: syncdomain.ActionDownload, ConditionType: syncdomain.IssueLocalWriteDenied, AttemptCount: 1},
+			{Item: syncfixture.ItemAt("faults/six-levels"), Path: "faults/six-levels", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 21},
+			{Item: syncfixture.ItemAt("perm/ro/into-ro.bin"), Path: "perm/ro/into-ro.bin", ActionType: syncdomain.ActionDownload, ConditionType: syncdomain.IssueLocalWriteDenied, AttemptCount: 1},
 		},
 	}}
 

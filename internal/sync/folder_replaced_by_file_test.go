@@ -13,86 +13,17 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // A synced folder, with a subfolder, that ends up replaced by a file of the
 // same content on both sides: the subtree is gone everywhere and the file at
 // the folder's path is equal on the two sides, so nothing transfers and the
-// baseline update has to record the file.
+// store has to record the file.
 const (
 	replacedFolderPath      = "notes"
 	replacedFolderChildName = "drafts"
 	replacingFileContent    = "notes, now one file\n"
 )
-
-// A publication records the item its observed sides hold. The type is the
-// observed one, not the one the baseline recorded before the type changed.
-// A hash the view left unknown comes from the baseline only when it holds the
-// same type: a file keeps the hash OneDrive omits for it, and a folder has no
-// hash, whatever the file before it had. An observed eTag stands even when it
-// is empty, since the comparison reads it from current truth.
-//
-// Validates: R-2.17.4
-func TestPublicationMutation_RecordsTheObservedItem(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name     string
-		baseline syncdomain.ItemType
-		observed syncdomain.ItemType
-		// The observed sides' hashes and the remote's eTag; empty is unknown.
-		localHash, remoteHash, remoteETag string
-		wantLocalHash, wantRemoteHash     string
-	}{
-		{
-			name: "folder replaced by a file", baseline: syncdomain.ItemTypeFolder, observed: syncdomain.ItemTypeFile,
-			localHash: "hash-after", remoteHash: "hash-after", remoteETag: "etag-after",
-			wantLocalHash: "hash-after", wantRemoteHash: "hash-after",
-		},
-		{
-			name: "file replaced by a folder", baseline: syncdomain.ItemTypeFile, observed: syncdomain.ItemTypeFolder,
-			remoteETag: "etag-after",
-		},
-		{
-			name: "file whose hash OneDrive omits", baseline: syncdomain.ItemTypeFile, observed: syncdomain.ItemTypeFile,
-			localHash: "hash-before", remoteETag: "etag-after",
-			wantLocalHash: "hash-before", wantRemoteHash: "hash-before",
-		},
-		{
-			name: "file observed without an eTag", baseline: syncdomain.ItemTypeFile, observed: syncdomain.ItemTypeFile,
-			localHash: "hash-after", remoteHash: "hash-after",
-			wantLocalHash: "hash-after", wantRemoteHash: "hash-after",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			action := &syncdomain.Action{
-				Type:    syncdomain.ActionBaselineUpdate,
-				Path:    replacedFolderPath,
-				ItemID:  "item-before",
-				DriveID: driveid.New(syncfixture.EngineTestDriveID),
-				View: &syncdomain.PathView{
-					Baseline: &syncdomain.BaselineEntry{
-						ItemID: "item-before", ItemType: tc.baseline,
-						LocalHash: "hash-before", RemoteHash: "hash-before", ETag: "etag-before",
-					},
-					Remote: &syncdomain.RemoteState{ItemID: "item-after", ItemType: tc.observed, Hash: tc.remoteHash, ETag: tc.remoteETag},
-					Local:  &syncdomain.LocalState{ItemType: tc.observed, Hash: tc.localHash},
-				},
-			}
-
-			mutation, err := syncstore.PublicationMutationFromAction(action, driveid.New(syncfixture.EngineTestDriveID))
-			require.NoError(t, err)
-			assert.Equal(t, tc.observed, mutation.ItemType, "the observed sides decide the type")
-			assert.Equal(t, "item-after", mutation.ItemID)
-			assert.Equal(t, tc.wantLocalHash, mutation.LocalHash, "the local content")
-			assert.Equal(t, tc.wantRemoteHash, mutation.RemoteHash, "the remote content")
-			assert.Equal(t, tc.remoteETag, mutation.ETag, "the observed eTag, even an empty one")
-		})
-	}
-}
 
 // Both sides replace a synced folder with the same file. The first pass
 // transfers nothing and records the file; the second plans nothing.
@@ -116,8 +47,8 @@ func TestRunOnce_AFolderBothSidesReplacedWithTheSameFileConverges(t *testing.T) 
 // OneDrive replaces a synced folder with a file; the sync deletes the local
 // folder and downloads the file, and the process stops right after the
 // download's rename. After a plain crash the restart keeps the local deletes'
-// outcomes, so no baseline row is left at the path. When the WAL is lost too,
-// the restart opens the baseline of before the round: the folder, where both
+// outcomes, so no synced row is left at the path. When the WAL is lost too,
+// the restart opens the synced state of before the round: the folder, where both
 // sides now hold the same file. Either way the first pass after the restart
 // records the file and the second plans nothing.
 //
@@ -160,7 +91,7 @@ func crashAfterTheReplacingDownload(t *testing.T, lostWAL bool) *syncHarness {
 	runScenarioPass(t, h.eng)
 	// The synced folder reaches the main database file; the round's commits
 	// stay in the WAL, which the lost-WAL variant then loses.
-	_, err := syncstoretest.RawDB(t, h.eng.baseline).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
+	_, err := syncstoretest.RawDB(t, h.eng.store).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
 	require.NoError(t, err)
 
 	remote.deleteAt(t, replacedFolderPath)
@@ -184,32 +115,31 @@ func crashAfterTheReplacingDownload(t *testing.T, lostWAL bool) *syncHarness {
 // assertPublishesTheReplacingFileInOnePass runs two passes: the first
 // transfers nothing and publishes the replacing file, as a file with
 // OneDrive's item ID and hash and without the folder's subtree, in the cached
-// baseline and in its stored row; the second plans nothing.
+// synced state and in its stored row; the second plans nothing.
 func assertPublishesTheReplacingFileInOnePass(t *testing.T, eng *testEngine, remote *moveScenarioRemote) {
 	t.Helper()
 
 	report := runScenarioPass(t, eng)
-	assert.Equal(t, 1, report.BaselineUpdates, "the replacing file is published once")
 	assert.Zero(t, report.Uploads+report.Downloads+report.LocalDeletes+report.RemoteDeletes+
 		report.FolderCreates+report.Moves+report.ConflictCopies, "nothing transfers: %+v", report)
 
 	item, ok := remote.itemAt(replacedFolderPath)
 	require.True(t, ok, "OneDrive holds the replacing file")
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath(replacedFolderPath)
-	require.True(t, ok, "the replacing file has a baseline row")
-	assert.Equal(t, syncdomain.ItemTypeFile, entry.ItemType, "the baseline records the file, not the folder it replaced")
+	require.True(t, ok, "the replacing file has a synced row")
+	assert.Equal(t, syncdomain.ItemTypeFile, entry.ItemType, "the synced state records the file, not the folder it replaced")
 	assert.Equal(t, item.ID, entry.ItemID)
 	_, childKept := bl.GetByPath(path.Join(replacedFolderPath, replacedFolderChildName))
-	assert.False(t, childKept, "the folder's subtree left the baseline")
+	assert.False(t, childKept, "the folder's subtree left the synced state")
 
 	var stored struct {
 		itemType   syncdomain.ItemType
 		remoteHash string
 	}
-	require.NoError(t, syncstoretest.RawDB(t, eng.baseline).QueryRowContext(t.Context(),
-		`SELECT item_type, COALESCE(remote_hash, '') FROM baseline WHERE path = ?`, replacedFolderPath).Scan(
+	require.NoError(t, syncstoretest.RawDB(t, eng.store).QueryRowContext(t.Context(),
+		`SELECT item_type, COALESCE(remote_hash, '') FROM synced WHERE path = ?`, replacedFolderPath).Scan(
 		&stored.itemType, &stored.remoteHash))
 	assert.Equal(t, syncdomain.ItemTypeFile, stored.itemType, "the stored row records the file")
 	assert.Equal(t, item.QuickXorHash, stored.remoteHash, "the stored row holds the file's hash")

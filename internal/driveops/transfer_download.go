@@ -101,8 +101,13 @@ type DownloadOpts struct {
 	RemoteSizeKnown bool      // set for a known size of zero
 	// RemoteETag identifies the remote version for a hashless item, so an
 	// interrupted download resumes only against the same version.
-	RemoteETag                 string
-	ValidateTargetBeforeRename func() error
+	RemoteETag string
+	// ReadyToPublish is asked whether partial, the finished download, may take
+	// the target's name: it is the last thing before that rename, and an error
+	// keeps the partial. What the caller has to do beforehand and its check of the
+	// target are both its own, so that nothing comes between the check and the
+	// rename. nil publishes.
+	ReadyToPublish func(partial string) error
 	// Target is the filesystem the download writes through, resolving the
 	// target path. nil means LocalTarget: absolute local paths, missing
 	// parents created.
@@ -135,14 +140,9 @@ func DownloadOptsForItem(item *graph.Item) DownloadOpts {
 
 // DownloadResult reports the outcome of a successful download.
 type DownloadResult struct {
-	LocalHash string
-	Size      int64
-	// EffectiveRemoteHash is the remote hash to record for the item: the one
-	// OneDrive reports, even when the bytes it serves hash differently.
-	// Recording the local hash as the remote one made every later pass see
-	// a remote change and download the file again.
-	EffectiveRemoteHash string
-	HashVerified        bool // the bytes matched OneDrive's hash
+	LocalHash    string
+	Size         int64
+	HashVerified bool // the bytes matched OneDrive's hash
 	// AcceptedMismatch marks accepted server-transformed content: the bytes
 	// differ from OneDrive's metadata in a known, deterministic way (the
 	// iOS HEIC quirk, or the same wrong hash at the reported size on every
@@ -343,8 +343,8 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 		return err
 	}
 
-	if err := validateDownloadTargetBeforeRename(opts); err != nil {
-		tm.logger.Debug("not publishing the download: the target changed, keeping the partial",
+	if err := opts.readyToPublish(partialPath); err != nil {
+		tm.logger.Debug("not publishing the download, keeping the partial",
 			slog.String("target", targetPath),
 			slog.String("partial", partialPath),
 			slog.Any("error", err),
@@ -365,7 +365,7 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 	)
 
 	// The rename is only durable once the directory entry is: without this
-	// a power cut could lose it after the baseline recorded the download.
+	// a power cut could lose it after the synced state recorded the download.
 	// The bytes are already on disk, so a failure here is reported
 	// rather than undone.
 	if err := target.SyncDir(parentDir); err != nil {
@@ -389,7 +389,7 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 // bytes durable before the rename publishes them: the replaced file's
 // permission bits, or 0666 minus the umask for a new file, and an
 // fsync. Without the fsync a power cut after the rename and the
-// baseline commit could leave a zero-filled or empty file that the next pass
+// synced-state commit could leave a zero-filled or empty file that the next pass
 // trusts, or uploads over the good remote copy.
 func (tm *TransferManager) finalizePartial(target TargetFS, partialPath, targetPath string) error {
 	mode, err := tm.downloadedFileMode(target, targetPath)
@@ -452,7 +452,7 @@ func (tm *TransferManager) downloadToVerifiedPartial(
 			continue
 		}
 
-		result := &DownloadResult{LocalHash: localHash, Size: size, EffectiveRemoteHash: opts.RemoteHash}
+		result := &DownloadResult{LocalHash: localHash, Size: size}
 
 		// Only a candidate for the HEIC quirk is inspected: the signature
 		// read costs an open per attempt, and nothing else needs it.
@@ -501,7 +501,7 @@ func (tm *TransferManager) downloadToVerifiedPartial(
 		if attempt == maxHashRetries && acceptsServerTransform(opts, mismatches) {
 			// Same bytes every time at the reported size: this is what
 			// OneDrive serves for the version (an AIP-protected or
-			// server-rewritten file). The baseline records the remote
+			// server-rewritten file). The synced state records the remote
 			// hash OneDrive reports, so the next pass is quiet. Business
 			// and SharePoint rewrite uploads routinely, so there this is
 			// INFO; nothing legitimately rewrites bytes on a personal
@@ -972,12 +972,12 @@ func resumeRefused(err error) bool {
 	return errors.Is(err, graph.ErrRangeResumeRejected) || errors.Is(err, graph.ErrRangeNotSatisfiable)
 }
 
-func validateDownloadTargetBeforeRename(opts DownloadOpts) error {
-	if opts.ValidateTargetBeforeRename == nil {
+func (opts DownloadOpts) readyToPublish(partial string) error {
+	if opts.ReadyToPublish == nil {
 		return nil
 	}
 
-	return opts.ValidateTargetBeforeRename()
+	return opts.ReadyToPublish(partial)
 }
 
 // checkDiskSpace verifies sufficient disk space before a download (R-6.2.6).

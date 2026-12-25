@@ -34,7 +34,7 @@ func TestStoredTimeNano_RemoteModificationTimeWritersAgree(t *testing.T) {
 		time.Date(2025, 6, 15, 12, 0, 0, 123456789, time.UTC),
 	} {
 		item := graph.Item{ID: "item-f", Name: "f.txt", ParentID: "root", DriveID: driveID, ModifiedAt: modified}
-		converter := syncobserve.NewPrimaryConverter(syncfixture.EmptyBaseline(), driveID, synctest.TestLogger(t), nil)
+		converter := syncobserve.NewPrimaryConverter(syncfixture.EmptySyncedState(), driveID, synctest.TestLogger(t), nil)
 		events := converter.ConvertItems(context.Background(), []graph.Item{
 			{ID: "root", IsRoot: true, IsFolder: true, DriveID: driveID},
 			item,
@@ -47,13 +47,12 @@ func TestStoredTimeNano_RemoteModificationTimeWritersAgree(t *testing.T) {
 		}
 		require.NotNil(t, observed, "%s", modified)
 
-		uploaded := (&Executor{}).uploadOutcome(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "f.txt"}, driveID, "root",
-			&driveops.UploadResult{Item: &item, Mtime: modified})
-		live := remoteStateRowFromGraphItem(&item)
+		left := uploaded(&driveops.UploadResult{Item: &item, Mtime: modified})
+		live := liveFacts(&item)
 
 		want := syncdomain.StoredTimeNano(modified)
 		assert.Equal(t, want, observed.Mtime, "converter, %s", modified)
-		assert.Equal(t, want, uploaded.RemoteMtime, "upload outcome, %s", modified)
-		assert.Equal(t, want, live.Mtime, "live precondition row, %s", modified)
+		assert.Equal(t, want, left.Facts.ModTime, "upload outcome, %s", modified)
+		assert.Equal(t, want, live.ModTime, "live precondition facts, %s", modified)
 	}
 }

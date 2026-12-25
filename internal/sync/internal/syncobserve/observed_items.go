@@ -6,8 +6,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// RemoteChange is what one reported item changes, as the planner-wake
-// decision reads it: the path, the path the item moved from, and its kind.
+// RemoteChange is what one reported item changes, as the watch reads it to
+// decide whether to plan again: the path, the path the item moved from, and its kind.
 type RemoteChange struct {
 	Path     string
 	OldPath  string

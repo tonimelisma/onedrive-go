@@ -22,10 +22,10 @@ import (
 // ---------------------------------------------------------------------------
 
 // namesOnDisk is the disk a pure DetectCaseCollisions test describes: every
-// event's entry, and every baseline entry the scan observed (all of them when
+// event's entry, and every synced entry the scan observed (all of them when
 // observed is nil). A second event at one stored path is that name's other
 // Unicode form, spelled decomposed on disk.
-func namesOnDisk(events []syncdomain.LocalStateRow, baseline syncdomain.BaselineView, observed map[string]bool) ScanNames {
+func namesOnDisk(events []syncdomain.LocalStateRow, synced syncdomain.SyncedState, observed map[string]bool) ScanNames {
 	names := make(ScanNames)
 	seen := make(map[string]bool, len(events))
 	for i := range events {
@@ -36,8 +36,8 @@ func namesOnDisk(events []syncdomain.LocalStateRow, baseline syncdomain.Baseline
 		seen[events[i].Path] = true
 		names.Add(events[i].Path, disk)
 	}
-	if baseline != nil {
-		baseline.ForEachPath(func(path string, _ syncdomain.BaselineEntry) {
+	if synced != nil {
+		synced.ForEachPath(func(path string, _ syncdomain.SyncedEntry) {
 			if observed == nil || observed[path] {
 				names.Add(path, filepath.Base(path))
 			}
@@ -172,8 +172,8 @@ func TestFullScan_CaseCollision_InSkippedNotEvents(t *testing.T) {
 	}
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
@@ -216,14 +216,14 @@ func TestFullScan_CaseCollision_NoFalseDeletion(t *testing.T) {
 		t.Skip("case-insensitive filesystem")
 	}
 
-	// Pre-populate baseline with both paths so deletion detection would
+	// Pre-populate the synced state with both paths so deletion detection would
 	// fire if the scan did not mark them present.
-	baseline := syncfixture.BaselineWith(
-		&syncdomain.BaselineEntry{Path: "Doc.pdf", DriveID: driveid.New("d"), ItemID: "id1"},
-		&syncdomain.BaselineEntry{Path: "doc.pdf", DriveID: driveid.New("d"), ItemID: "id2"},
+	synced := syncfixture.SyncedStateWith(
+		&syncdomain.SyncedEntry{Path: "Doc.pdf", DriveID: driveid.New("d"), ItemID: "id1"},
+		&syncdomain.SyncedEntry{Path: "doc.pdf", DriveID: driveid.New("d"), ItemID: "id2"},
 	)
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
@@ -254,10 +254,10 @@ func TestFullScan_CaseCollision_SyncedItemReplacedBySymlinkStillHoldsItsName(t *
 		t.Skip("case-insensitive filesystem")
 	}
 
-	baseline := syncfixture.BaselineWith(
-		&syncdomain.BaselineEntry{Path: "Foo.txt", DriveID: driveid.New("d"), ItemID: "id1", ItemType: syncdomain.ItemTypeFile},
+	synced := syncfixture.SyncedStateWith(
+		&syncdomain.SyncedEntry{Path: "Foo.txt", DriveID: driveid.New("d"), ItemID: "id1", ItemType: syncdomain.ItemTypeFile},
 	)
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
@@ -290,8 +290,8 @@ func TestFullScan_StoresFilesystemIdentityForFilesAndDirectories(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Docs", "report.txt"), []byte("hello"), 0o600))
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
@@ -332,8 +332,8 @@ func TestFullScan_OnlyARegularFileIsReportedAsAnInterruptedRemoval(t *testing.T)
 	require.NoError(t, syscall.Mkfifo(filepath.Join(syncRoot, fifoName), 0o600))
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
@@ -375,8 +375,8 @@ func TestDetectCaseCollisions_CaseInsensitiveFS(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "File.txt"), []byte("content"), 0o600))
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
@@ -393,16 +393,16 @@ func TestDetectCaseCollisions_CaseInsensitiveFS(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// DetectCaseCollisions — baseline cross-check tests (R-2.12.1)
+// DetectCaseCollisions — synced-state cross-check tests (R-2.12.1)
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.12.1
-func TestDetectCaseCollisions_BaselineCrossCheck(t *testing.T) {
+func TestDetectCaseCollisions_SyncedCrossCheck(t *testing.T) {
 	t.Parallel()
 
-	// Baseline has "File.txt" synced. A new event for "file.txt" arrives.
-	// The new file should collide with the baseline entry.
-	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
+	// Synced state has "File.txt" synced. A new event for "file.txt" arrives.
+	// The new file should collide with the synced entry.
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
@@ -410,8 +410,8 @@ func TestDetectCaseCollisions_BaselineCrossCheck(t *testing.T) {
 		{Path: "file.txt"},
 	}
 
-	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, baseline, nil))
-	assert.Empty(t, clean, "new file should be removed — collides with baseline")
+	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, synced, nil))
+	assert.Empty(t, clean, "new file should be removed — collides with the synced state")
 	require.Len(t, collisions, 1)
 	assert.Equal(t, "file.txt", collisions[0].Path)
 	assert.Equal(t, syncdomain.IssueCaseCollision, collisions[0].Reason)
@@ -440,12 +440,12 @@ func TestDetectCaseCollisions_EmojiOnlyDifferenceCollidesAndNamesBothFiles(t *te
 
 	// Manual test: a.txt retried "graph: conflict" forever against a synced
 	// a😀.txt, because OneDrive ignores the emoji when comparing names.
-	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "a\U0001F600.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 	events := []syncdomain.LocalStateRow{{Path: "a.txt"}}
 
-	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, baseline, nil))
+	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, synced, nil))
 	assert.Empty(t, clean)
 	require.Len(t, collisions, 1)
 	assert.Equal(t, "a.txt", collisions[0].Path)
@@ -486,30 +486,30 @@ func TestDetectCaseCollisions_KelvinSignAndMicroSignAreDistinctNames(t *testing.
 func TestDetectCaseCollisions_CaseOnlyRenameIsNotACollision(t *testing.T) {
 	t.Parallel()
 
-	// mv File.txt file.txt: the baseline still names File.txt, but the scan
+	// mv File.txt file.txt: the synced state still names File.txt, but the scan
 	// no longer finds it on disk, so nothing collides.
-	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 	events := []syncdomain.LocalStateRow{
 		{Path: "file.txt"},
 	}
 
-	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, baseline, map[string]bool{"file.txt": true}))
+	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, synced, map[string]bool{"file.txt": true}))
 	assert.Len(t, clean, 1)
 	assert.Empty(t, collisions)
 
-	clean, collisions = DetectCaseCollisions(events, namesOnDisk(events, baseline, map[string]bool{"file.txt": true, "File.txt": true}))
+	clean, collisions = DetectCaseCollisions(events, namesOnDisk(events, synced, map[string]bool{"file.txt": true, "File.txt": true}))
 	assert.Empty(t, clean, "a synced variant still on disk is a real collision")
 	require.Len(t, collisions, 1)
 }
 
 // Validates: R-2.12.1
-func TestDetectCaseCollisions_BaselineExactMatch_NoCollision(t *testing.T) {
+func TestDetectCaseCollisions_SyncedExactMatch_NoCollision(t *testing.T) {
 	t.Parallel()
 
-	// Baseline has "File.txt" synced. Event for "File.txt" (same casing) is NOT a collision.
-	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
+	// Synced state has "File.txt" synced. Event for "File.txt" (same casing) is NOT a collision.
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
@@ -517,19 +517,19 @@ func TestDetectCaseCollisions_BaselineExactMatch_NoCollision(t *testing.T) {
 		{Path: "File.txt"},
 	}
 
-	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, baseline, nil))
+	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, synced, nil))
 	assert.Len(t, clean, 1, "exact match should not be a collision")
 	assert.Empty(t, collisions)
 }
 
 // Validates: R-2.12.1
-func TestDetectCaseCollisions_BaselineAndEventCollision(t *testing.T) {
+func TestDetectCaseCollisions_SyncedAndEventCollision(t *testing.T) {
 	t.Parallel()
 
-	// Baseline has "FILE.txt" synced. Two new events: "File.txt" and "file.txt".
+	// Synced state has "FILE.txt" synced. Two new events: "File.txt" and "file.txt".
 	// All three should be treated as colliders, but only the events are flagged
-	// (baseline entry is already synced and produces no event).
-	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
+	// (synced entry is already synced and produces no event).
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "FILE.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
@@ -538,17 +538,17 @@ func TestDetectCaseCollisions_BaselineAndEventCollision(t *testing.T) {
 		{Path: "file.txt"},
 	}
 
-	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, baseline, nil))
+	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, synced, nil))
 	assert.Empty(t, clean, "both events should be flagged")
-	assert.Len(t, collisions, 2, "both events collide with each other and baseline")
+	assert.Len(t, collisions, 2, "both events collide with each other and the synced state")
 }
 
 // Validates: R-2.12.1
-func TestDetectCaseCollisions_BaselineInSubdir(t *testing.T) {
+func TestDetectCaseCollisions_SyncedInSubdir(t *testing.T) {
 	t.Parallel()
 
-	// Baseline has "docs/Report.md". Event for "docs/report.md" — collision.
-	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
+	// Synced state has "docs/Report.md". Event for "docs/report.md" — collision.
+	synced := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "docs/Report.md", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
@@ -556,17 +556,17 @@ func TestDetectCaseCollisions_BaselineInSubdir(t *testing.T) {
 		{Path: "docs/report.md"},
 	}
 
-	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, baseline, nil))
+	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, synced, nil))
 	assert.Empty(t, clean)
 	require.Len(t, collisions, 1)
 	assert.Contains(t, collisions[0].Detail, "Report.md")
 }
 
 // Validates: R-2.12.1
-func TestDetectCaseCollisions_NilBaseline_NoChange(t *testing.T) {
+func TestDetectCaseCollisions_NilSyncedState_NoChange(t *testing.T) {
 	t.Parallel()
 
-	// nil baseline (backwards compat) — should behave exactly like before.
+	// nil synced state (backwards compat) — should behave exactly like before.
 	events := []syncdomain.LocalStateRow{
 		{Path: "unique.txt"},
 	}

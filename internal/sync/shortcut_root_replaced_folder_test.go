@@ -55,7 +55,7 @@ func TestEngine_AFolderMadeInASharedFoldersPlaceIsNotTakenForIt(t *testing.T) {
 		assert.Equal(t, syncshortcut.ShortcutRootStateWaiting, root.State)
 		assert.Contains(t, root.StateDetail, "move that out of the sync folder")
 		assert.Equal(t, recorded, root.LocalRootIdentity, "the new folder is not taken for the shared one")
-		work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
+		work, err := eng.store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
 		require.NoError(t, err)
 		assert.Empty(t, work.RunCommands, "the shared folder is not synced")
 		assert.Empty(t, deleted)

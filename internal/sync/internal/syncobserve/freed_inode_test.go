@@ -44,7 +44,7 @@ func TestLeftOutEntry_IsASyncedItemOnlyOfItsKind(t *testing.T) {
 			deleted := syncedEntryAt(t, dir, "hidden", tc.synced)
 			deleted.Path, deleted.ItemID, deleted.LocalBirthTime = "b", "item-b", 0
 			obs := NewLocalObserver(&LocalObserverInputs{
-				Baseline: syncfixture.BaselineWith(deleted), Logger: synctest.TestLogger(t),
+				Synced: syncfixture.SyncedStateWith(deleted), Logger: synctest.TestLogger(t),
 				ContentFilter: syncdomain.ContentFilterConfig{IgnoredDirs: []string{"hidden"}, IgnoredPaths: []string{"hidden"}},
 			})
 

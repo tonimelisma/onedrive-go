@@ -17,23 +17,24 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// Live incident, 2026-11-01: a watch runtime whose steady-state replan took
+// Live incident, 2026-11-01: a run whose steady-state replan took
 // ten minutes had its 166-action plan retired by the first safety scan after
 // it was installed, replanned for another ten minutes, had the 466-action
 // plan retired by the next safety scan, and so on: nothing was ever
 // dispatched while `status` said "Up to date". The safety scan had changed no
 // local_state row; its snapshot batch carried `dirty` because the scan's
-// events are counted against the baseline, which includes every change the
+// events are counted against the synced state, which includes every change the
 // plan already covered.
 //
 // Validates: R-2.8.21
 //
 //stress:repeat
-func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
+func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	mock := &syncfixture.EngineMockClient{
+		GetItemFn: itemsAreGone,
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
 			return syncfixture.DeltaPageWithItems([]graph.Item{
 				{ID: "root", IsRoot: true, DriveID: driveID},
@@ -45,11 +46,8 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 
 	synced := "rescan keeps the synced content"
 	syncedHash := syncfixture.HashContentQuickXor(t, synced)
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
+	seedSyncedState(t, eng.store, ctx, []seededItem{{
 		Path:            "edited.txt",
-		DriveID:         driveID,
 		ItemID:          "item-edited",
 		ItemType:        syncdomain.ItemTypeFile,
 		RemoteHash:      syncedHash,
@@ -62,13 +60,13 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	// The local edit the plan is for.
 	syncfixture.WriteLocalFile(t, syncRoot, "edited.txt", "hello, edited")
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-	pipe := &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
+	pipe := &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
 
 	applied, err := rt.runSteadyStateReplan(ctx, pipe)
 	require.NoError(t, err)
@@ -78,11 +76,11 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	require.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "installing the plan leaves no dirty signal behind")
 
 	// The observer's safety scan of the unchanged tree, exactly as watch
-	// mode produces it: a full scan against the baseline, handed over as a
+	// mode produces it: a full scan against the synced state, handed over as a
 	// full snapshot batch.
 	batches := make(chan syncobserve.LocalObservation, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:         bl,
+		Synced:           bl,
 		Logger:           eng.logger,
 		ContentFilter:    eng.contentFilter,
 		ObservationRules: eng.localRules,
@@ -91,7 +89,7 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	})
 	result, err := obs.FullScan(ctx, eng.syncTree)
 	require.NoError(t, err)
-	require.NotEmpty(t, result.Changed, "against the baseline the edit is still an event")
+	require.NotEmpty(t, result.Changed, "against the synced state the edit is still an event")
 
 	obs.TrySendFullLocalSnapshot(ctx, result)
 	snapshot := synctest.ReceiveWithin(t, batches, "safety scan snapshot")
@@ -114,26 +112,26 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 }
 
 // applySnapshot hands a snapshot to the runtime as the watch loop does.
-func applySnapshot(t *testing.T, rt *watchRuntime, snapshot *syncobserve.LocalObservation) {
+func applySnapshot(t *testing.T, rt *engineFlow, snapshot *syncobserve.LocalObservation) {
 	t.Helper()
 
 	snapshot.Kind = syncobserve.LocalSnapshot
 	require.NoError(t, rt.handleWatchLocalObservationBatch(t.Context(), snapshot))
 }
 
-// A full scan's skipped findings are planner input, so a finding that appears
+// A full scan's skipped findings are input of a decision, so a finding that appears
 // or clears replans; the re-report every safety scan makes of a persistent
 // finding does not.
 //
 // Validates: R-2.8.21
 //
 //stress:repeat
-func TestWatchRuntime_SkippedFindingsReplanOnlyWhenTheyChange(t *testing.T) {
+func TestLoop_SkippedFindingsReplanOnlyWhenTheyChange(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	applySnapshot(t, rt, &syncobserve.LocalObservation{})
 	rt.resources.dirtyBuf.FlushImmediate()
@@ -156,17 +154,17 @@ func TestWatchRuntime_SkippedFindingsReplanOnlyWhenTheyChange(t *testing.T) {
 // Validates: R-2.8.21, R-2.8.22
 //
 //stress:repeat
-func TestWatchRuntime_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
+func TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 	t.Parallel()
 
 	const leftoverName = ".onedrive-go.0123456789abcdef.detach"
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	batches := make(chan syncobserve.LocalObservation, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:     syncdomain.NewBaselineSnapshot(nil),
+		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       eng.logger,
 		CheckWorkers: 1,
 		Batches:      batches,
@@ -177,14 +175,14 @@ func TestWatchRuntime_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), tree))
 	applySnapshot(t, rt, forwardedSnapshot(t, batches))
-	require.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.baseline))
+	require.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.store))
 	rt.resources.dirtyBuf.FlushImmediate()
 
 	require.NoError(t, os.Remove(leftover))
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), tree))
 	applySnapshot(t, rt, forwardedSnapshot(t, batches))
 
-	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.baseline))
+	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.store))
 	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "the cleared finding replans")
 }
 
@@ -195,17 +193,17 @@ func TestWatchRuntime_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 // Validates: R-2.8.22, R-6.4.9
 //
 //stress:repeat
-func TestWatchRuntime_FallbackScanRecordsAndClearsFindings(t *testing.T) {
+func TestLoop_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 	t.Parallel()
 
 	const leftoverName = ".onedrive-go.0123456789abcdef.detach"
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 	batches := make(chan syncobserve.LocalObservation, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:     syncdomain.NewBaselineSnapshot(nil),
+		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       eng.logger,
 		CheckWorkers: 1,
 		Batches:      batches,
@@ -217,23 +215,23 @@ func TestWatchRuntime_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 
 	require.True(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
 	applySnapshot(t, rt, forwardedSnapshot(t, batches))
-	assert.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.baseline))
+	assert.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.store))
 
 	require.NoError(t, os.Remove(leftover))
 	require.True(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
 	applySnapshot(t, rt, forwardedSnapshot(t, batches))
-	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.baseline), "the scan that no longer finds it clears it")
+	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.store), "the scan that no longer finds it clears it")
 }
 
 // Validates: R-2.8.8, R-2.8.22
 //
 //stress:repeat
-func TestWatchRuntime_ASnapshotCommitsRowsFindingsAndMountsTogether(t *testing.T) {
+func TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 	snapshot := syncobserve.LocalObservation{
 		Rows:          []syncdomain.LocalStateRow{{Path: "disk", ItemType: syncdomain.ItemTypeFolder}},
@@ -257,19 +255,19 @@ func assertLocalSnapshotStored(t *testing.T, eng *testEngine, rows, findings, mo
 	t.Helper()
 
 	ctx := t.Context()
-	stored, err := eng.baseline.ListLocalState(ctx)
+	stored, err := eng.store.ListLocalState(ctx)
 	require.NoError(t, err)
 	storedRows := make([]string, 0, len(stored))
 	for i := range stored {
 		storedRows = append(storedRows, stored[i].Path)
 	}
-	issues, err := eng.baseline.ListObservationIssues(ctx)
+	issues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	storedFindings := make([]string, 0, len(issues))
 	for i := range issues {
 		storedFindings = append(storedFindings, issues[i].Path)
 	}
-	storedMounts, err := eng.baseline.ListMountBoundaries(ctx)
+	storedMounts, err := eng.store.ListMountBoundaries(ctx)
 	require.NoError(t, err)
 
 	assert.ElementsMatch(t, rows, storedRows, "rows")
@@ -280,14 +278,14 @@ func assertLocalSnapshotStored(t *testing.T, eng *testEngine, rows, findings, mo
 // Validates: R-2.8.22
 //
 //stress:repeat
-func TestWatchRuntime_ASnapshotRefreshesTheObserversMountFlags(t *testing.T) {
+func TestLoop_ASnapshotRefreshesTheObserversMountFlags(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:           syncdomain.NewBaselineSnapshot(nil),
+		Synced:             syncfixture.EmptySyncedState(),
 		Logger:             eng.logger,
 		CheckWorkers:       1,
 		MountBoundaryFlags: nil,

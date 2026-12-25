@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -52,7 +51,7 @@ func requireMovedOnce(t *testing.T, h *syncHarness) {
 }
 
 // A local move whose old name cannot be removed (a link where the system
-// refuses the no-replace flag) leaves that name hidden from the planner, so
+// refuses the no-replace flag) leaves that name hidden from the decision, so
 // none of the run's passes uploads it as a new file, and the next start
 // removes it: it is a second name of the moved file, so nothing goes with it.
 //
@@ -67,9 +66,7 @@ func TestLocalMoveLeftover_TheOldNameIsNeverUploadedAndTheNextStartRemovesIt(t *
 	}
 
 	requireMovedOnce(t, h)
-	intents, err := h.eng.baseline.ListLocalMoveIntents(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, intents, "the settled move's intent is cleared")
+	assert.Zero(t, movesNotedHere(t, h.eng.store), "the settled move is no longer noted")
 }
 
 // The process dies right after the rename that left the old name, before the
@@ -94,52 +91,4 @@ func TestLocalMoveLeftover_ACrashAfterTheRenameStillRemovesTheOldName(t *testing
 	syncHarnessUntilQuiet(t, recovered)
 
 	requireMovedOnce(t, recovered)
-}
-
-// What the next start does with each shape a move's intent can find: a
-// second link of the moved file and a copy of the same content are removed;
-// an old name that now holds other content is the user's and kept, said
-// once; an old name already gone, or a new name that is not there (the
-// process died before the rename), needs nothing. Every intent is settled.
-//
-// Validates: R-2.12.9
-func TestSettleLocalMoveLeftovers_RemovesOnlyANameThatHoldsTheMovedFile(t *testing.T) {
-	t.Parallel()
-	synctest.SkipWithoutHardLinks(t)
-
-	logger, logs := syncfixture.NewCapturedLogger()
-	eng, root := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
-	write := func(rel, content string) {
-		require.NoError(t, os.WriteFile(filepath.Join(root, rel), []byte(content), 0o600))
-	}
-	write("linked-new.txt", "linked\n")
-	require.NoError(t, os.Link(filepath.Join(root, "linked-new.txt"), filepath.Join(root, "linked-old.txt")))
-	write("copy-new.txt", "copied\n")
-	write("copy-old.txt", "copied\n")
-	write("changed-new.txt", "moved\n")
-	write("changed-old.txt", "edited since\n")
-	write("gone-new.txt", "moved\n")
-	write("unmoved-old.txt", "still here\n")
-	for _, pair := range [][2]string{
-		{"linked-old.txt", "linked-new.txt"},
-		{"copy-old.txt", "copy-new.txt"},
-		{"changed-old.txt", "changed-new.txt"},
-		{"gone-old.txt", "gone-new.txt"},
-		{"unmoved-old.txt", "unmoved-new.txt"},
-	} {
-		require.NoError(t, eng.baseline.RecordLocalMoveIntent(t.Context(), pair[0], pair[1]))
-	}
-
-	eng.settleLocalMoveLeftovers(t.Context())
-
-	assert.NoFileExists(t, filepath.Join(root, "linked-old.txt"))
-	assert.NoFileExists(t, filepath.Join(root, "copy-old.txt"))
-	for _, kept := range []string{"linked-new.txt", "copy-new.txt", "changed-old.txt", "changed-new.txt", "gone-new.txt", "unmoved-old.txt"} {
-		assert.FileExists(t, filepath.Join(root, kept), "%s is kept", kept)
-	}
-	assert.Equal(t, 1, syncfixture.CountLevel(logs.String(), "WARN"), logs.String())
-	assert.Contains(t, logs.String(), "Kept changed-old.txt")
-	intents, err := eng.baseline.ListLocalMoveIntents(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, intents)
 }

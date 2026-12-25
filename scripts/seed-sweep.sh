@@ -50,14 +50,14 @@ search() {
   mkdir -p results
   : > "${log}"
   local engine='^(TestModel_WatchModeConverges|TestRunOnce_RandomizedBidirectionalEditsConverge|TestModel_CrashAtSeededPointsRecovers|TestModel_ChaosGraphConverges)$'
-  local planner='^TestPlannerModel_RandomTriplesConverge$'
+  local decide='^TestModel_RandomHistories$'
   if [ -n "${named// /}" ]; then
     local index=0 seed
     for seed in ${named}; do
       if [ $((index % shards)) -eq "${shard}" ]; then
-        export ONEDRIVE_GO_MODEL_SEED="${seed}" ONEDRIVE_GO_PLANNER_SEED="${seed}"
+        export ONEDRIVE_GO_MODEL_SEED="${seed}" ONEDRIVE_GO_DECIDE_SEED="${seed}"
         run -run "${engine}" ./internal/sync
-        run -run "${planner}" ./internal/sync/internal/syncplan
+        run -run "${decide}" ./internal/sync/internal/syncdecide
       fi
       index=$((index + 1))
     done
@@ -66,9 +66,9 @@ search() {
     export ONEDRIVE_GO_MODEL_SEED_START="${first}" ONEDRIVE_GO_MODEL_SEEDS=250
     export ONEDRIVE_GO_WATCH_SEED_START="${first}" ONEDRIVE_GO_WATCH_SEEDS=40
     export ONEDRIVE_GO_CHAOS_SEED_START="${first}" ONEDRIVE_GO_CHAOS_SEEDS=40
-    export ONEDRIVE_GO_PLANNER_SEED_START="${first}" ONEDRIVE_GO_PLANNER_SEEDS=5000
+    export ONEDRIVE_GO_DECIDE_SEED_START="${first}" ONEDRIVE_GO_DECIDE_SEEDS=5000
     run -run "${engine}" ./internal/sync
-    run -run "${planner}" ./internal/sync/internal/syncplan
+    run -run "${decide}" ./internal/sync/internal/syncdecide
   fi
 
   local failing="results/${side}-${shard}.txt"

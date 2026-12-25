@@ -124,7 +124,7 @@ func TestFolderCycle_TwoLinksToOneFolderAreNone(t *testing.T) {
 		require.NoError(t, os.Symlink(target, filepath.Join(root, "new", name)))
 	}
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(), Logger: synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: true},
 	})
 	batches := localBatches(obs, 64)

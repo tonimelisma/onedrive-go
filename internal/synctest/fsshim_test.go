@@ -204,6 +204,30 @@ func TestIdentityShim_ReportsTheRuledIdentityEverywhere(t *testing.T) {
 
 // Validates: R-2.17.1
 //
+// A download's temporary file is the file it becomes, so it reports that one's
+// rule. No other file does.
+func TestIdentityShim_ADownloadHasTheRuleOfItsTarget(t *testing.T) {
+	t.Parallel()
+
+	const reportedBirth = int64(1_700_000_000_000_000_001)
+	shim := NewIdentityShimWithoutBirthTimes(IdentityRule{Path: "dir/a.txt", BirthTime: reportedBirth})
+	tree, _ := shimmedTree(t, shim.Wrap)
+	require.NoError(t, tree.MkdirAllNoFollow("dir"))
+	for name, birth := range map[string]int64{
+		"dir/.onedrive-go.a.txt~v0123456789.partial": reportedBirth, "dir/.onedrive-go.a.txt.b~v0123456789.partial": 0,
+		".onedrive-go.a.txt~v0123456789.partial": 0, "dir/a.txt.partial": 0,
+	} {
+		writeTreeFile(t, tree, name, "a")
+		info, err := tree.Lstat(name)
+		require.NoError(t, err)
+		identity, ok := synctree.IdentityFromFileInfo(info)
+		require.True(t, ok)
+		assert.Equal(t, birth, identity.BirthTime, name)
+	}
+}
+
+// Validates: R-2.17.1
+//
 // The shim without birth times stands for a filesystem that records none:
 // every entry without a rule keeps its real device and inode and reports no
 // birth time, and a ruled entry reports its rule.

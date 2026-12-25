@@ -34,8 +34,8 @@ func TestFullScan_EntryLstatEIOIsReadBoundaryNotDelete(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	scan := newFullScan("/sync", 10, 0)
 
@@ -55,8 +55,8 @@ func TestFullScan_HashEIOProducesNoUploadAndNoDelete(t *testing.T) {
 	dir := t.TempDir()
 	syncfixture.WriteTestFile(t, dir, "a.txt", "content")
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.hooks.HashFile = func(context.Context, string) (string, error) {
 		return "", &fs.PathError{Op: "read", Path: "a.txt", Err: syscall.EIO}
@@ -111,7 +111,7 @@ func TestJudgeMount(t *testing.T) {
 			t.Parallel()
 
 			obs := NewLocalObserver(&LocalObserverInputs{
-				Baseline: syncfixture.EmptyBaseline(), Logger: synctest.TestLogger(t),
+				Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t),
 				ContentFilter:      syncdomain.ContentFilterConfig{CrossFilesystems: tc.crosses},
 				MountBoundaryFlags: tc.recorded,
 			})
@@ -137,7 +137,7 @@ func TestAdmitScannedFolder_RecordsTheMountPoint(t *testing.T) {
 	identity, ok := synctree.IdentityFromFileInfo(info)
 	require.True(t, ok)
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(), Logger: synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t),
 	})
 	scan := newFullScan("", identity.Device+1, 0)
 

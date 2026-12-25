@@ -6,16 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	slashpath "path"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-// The store's test seams: what the tests of the engine, the planner and the
+// The store's test seams: what the tests of the engine, the decision and the
 // observers reach in a store they built. A ...ForTest function is used only by
 // tests and the sync test-helper packages (devtool's test-conventions check).
 
@@ -83,29 +87,18 @@ func (h Hooks) synchronousPragma() string {
 	return "synchronous(FULL)"
 }
 
-// ReloadBaselineCacheForTest reloads the cached baseline from the database.
-func (s *SyncStore) ReloadBaselineCacheForTest(ctx context.Context) error {
-	patch, err := s.reloadPatchTx(ctx, s.db)
-	if err != nil {
-		return err
-	}
-	s.applyBaselineCachePatch(patch)
-
-	return nil
-}
-
 // UpdateObservationStateForTest applies update to the stored observation
 // state in one transaction.
 func (s *SyncStore) UpdateObservationStateForTest(ctx context.Context, update func(*syncdomain.ObservationState)) error {
 	return s.updateObservationState(ctx, update)
 }
 
-// DropBaselineCacheForTest forgets the cached baseline, so the next read
+// DropSyncedCacheForTest forgets the cached synced state, so the next read
 // loads it from the database.
-func (s *SyncStore) DropBaselineCacheForTest() {
-	s.baselineMu.Lock()
-	s.baseline = nil
-	s.baselineMu.Unlock()
+func (s *SyncStore) DropSyncedCacheForTest() {
+	s.syncedMu.Lock()
+	s.synced = nil
+	s.syncedMu.Unlock()
 }
 
 // OpenSyncStoreForTest opens the store at dbPath, applying the schema only
@@ -117,26 +110,9 @@ func OpenSyncStoreForTest(
 	return openSyncStoreWithHooks(ctx, dbPath, logger, ensureSchema, now, hooks)
 }
 
-// UpsertBaselineRowTxForTest writes one baseline row in tx.
-func UpsertBaselineRowTxForTest(ctx context.Context, tx sqlTxRunner, entry *syncdomain.BaselineEntry) error {
-	return upsertBaselineRowTx(ctx, tx, entry)
-}
-
 // CanonicalSchemaSQLForTest is the schema a new store is created with.
 func CanonicalSchemaSQLForTest() string {
 	return canonicalSchemaSQL
-}
-
-// SQLCreatePlannerVisibleLocalStateForTest creates the planner's view of
-// local_state.
-func SQLCreatePlannerVisibleLocalStateForTest() string {
-	return sqlCreatePlannerVisibleLocalState
-}
-
-// SQLCreatePlannerVisibleRemoteStateForTest creates the planner's view of
-// remote_state.
-func SQLCreatePlannerVisibleRemoteStateForTest() string {
-	return sqlCreatePlannerVisibleRemoteState
 }
 
 // ReplaceLocalStateForTest commits rows as a full local snapshot that found
@@ -151,7 +127,7 @@ func (s *SyncStore) ReplaceLocalStateForTest(
 
 // UpsertRetryWorkForTest writes one retry_work row as given (upsertRetryWorkTx).
 func (s *SyncStore) UpsertRetryWorkForTest(ctx context.Context, row *syncdomain.RetryWorkRow) error {
-	return upsertRetryWorkTx(ctx, s.db, row)
+	return upsertRetryWorkTx(ctx, s.db, row, s.nowFunc())
 }
 
 // ReplaceShortcutRootsForTest makes records the recorded shortcut roots.
@@ -163,21 +139,24 @@ func (s *SyncStore) ReplaceShortcutRootsForTest(ctx context.Context, records []s
 	return err
 }
 
-// errBaselineCacheDiverged reports a baseline cache that differs from the
-// baseline table.
-var errBaselineCacheDiverged = errors.New("syncstore: the baseline cache differs from the database")
+// errSyncedCacheDiverged reports a synced-state cache that differs from the
+// `synced` view.
+var errSyncedCacheDiverged = errors.New("syncstore: the synced-state cache differs from the database")
 
 // maxReportedCacheDivergences bounds how many paths a divergence error names.
 const maxReportedCacheDivergences = 5
 
-// CheckCacheConsistencyForTest compares the baseline cache with the baseline table,
-// every field of every entry, and returns errBaselineCacheDiverged naming
+// CheckCacheConsistencyForTest compares the synced-state cache with the `synced` view,
+// every field of every entry, and returns errSyncedCacheDiverged naming
 // the paths that differ. Without a cache there is nothing to compare. The
 // sync invariant suite runs it after every scenario, model round and crash
 // recovery (R-6.5.2).
 func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
-	cache := s.cachedBaseline()
-	if cache == nil {
+	cache := s.cachedSyncedState()
+	s.syncedMu.Lock()
+	stale := s.syncedStale
+	s.syncedMu.Unlock()
+	if cache == nil || stale { // nothing is cached, or the next Load reads it anew
 		return nil
 	}
 
@@ -185,11 +164,11 @@ func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("syncstore: loading content drive for consistency check: %w", err)
 	}
-	entries, err := loadBaselineEntries(ctx, s.db, contentDriveID)
+	entries, err := loadSyncedEntries(ctx, s.db, contentDriveID)
 	if err != nil {
-		return fmt.Errorf("syncstore: reading the baseline for consistency check: %w", err)
+		return fmt.Errorf("syncstore: reading the synced state for consistency check: %w", err)
 	}
-	stored := make(map[string]*syncdomain.BaselineEntry, len(entries))
+	stored := make(map[string]*syncdomain.SyncedEntry, len(entries))
 	for _, entry := range entries {
 		stored[entry.Path] = entry
 	}
@@ -197,7 +176,7 @@ func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 	var diverged []string
 	// The callback reads only the local map: ForEachPath holds the cache's
 	// read lock for its duration.
-	cache.ForEachPath(func(path string, cached syncdomain.BaselineEntry) {
+	cache.ForEachPath(func(path string, cached syncdomain.SyncedEntry) {
 		if row, ok := stored[path]; !ok || *row != cached {
 			diverged = append(diverged, path)
 		}
@@ -213,5 +192,116 @@ func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 	slices.Sort(diverged)
 	shown := diverged[:min(len(diverged), maxReportedCacheDivergences)]
 
-	return fmt.Errorf("%w: %d paths, first %s", errBaselineCacheDiverged, len(diverged), strings.Join(shown, ", "))
+	return fmt.Errorf("%w: %d paths, first %s", errSyncedCacheDiverged, len(diverged), strings.Join(shown, ", "))
+}
+
+// SeedItemForTest makes both sides hold an item at path as they last agreed,
+// with the facts each tells of it; the folders above it must be seeded before.
+func (s *SyncStore) SeedItemForTest(
+	ctx context.Context, path string, itemType syncdomain.ItemType, here, onOneDrive *syncdecide.Facts,
+) error {
+	key, place, err := s.seedPlace(ctx, path)
+	if err != nil {
+		return err
+	}
+	var version syncdecide.Version
+	if itemType == syncdomain.ItemTypeFile {
+		version = 1
+	}
+	item := syncdecide.Item{Key: key, Type: itemType, Agreed: &syncdecide.Agreement{Place: place, Version: version}}
+	for side, facts := range map[syncdecide.Side]*syncdecide.Facts{syncdecide.Here: here, syncdecide.OneDrive: onOneDrive} {
+		item.Sides[side] = syncdecide.Held{Presence: syncdecide.Has, Place: place, Version: version, Facts: *facts}
+	}
+	defer s.forgetCachedSyncedState()
+
+	return saveItemTx(ctx, s.db, &item)
+}
+
+// SeedFileForTest is SeedItemForTest of an empty file at the drive's top, for
+// the packages that cannot name the facts.
+func (s *SyncStore) SeedFileForTest(ctx context.Context, name, itemID string) error {
+	return s.SeedItemForTest(ctx, name, syncdomain.ItemTypeFile, &syncdecide.Facts{}, &syncdecide.Facts{ID: itemID})
+}
+
+// seedPlace is a free key and the place of path among the seeded items.
+func (s *SyncStore) seedPlace(ctx context.Context, path string) (key syncdecide.Key, place syncdecide.Place, err error) {
+	place = syncdecide.Place{Parent: syncdecide.Root, Name: slashpath.Base(path)}
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(key), 0) + 1 FROM items`).Scan(&key); err != nil {
+		return key, place, fmt.Errorf("numbering a seeded item: %w", err)
+	}
+	if dir := slashpath.Dir(path); dir != "." {
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT i.key FROM items i JOIN synced b ON b.item_id = i.r_id WHERE b.path = ?`, dir).Scan(&place.Parent); err != nil {
+			return key, place, fmt.Errorf("finding the folder of seeded %s: %w", path, err)
+		}
+	}
+
+	return key, place, nil
+}
+
+// ChangeLocalFactsForTest changes what the store remembers of synced items as
+// they were here: change is given each one's path, type and facts, and says
+// whether it changed them. It returns how many it changed.
+func (s *SyncStore) ChangeLocalFactsForTest(
+	ctx context.Context, change func(path string, itemType syncdomain.ItemType, f *syncdecide.Facts) bool,
+) (changed int, err error) {
+	bl, err := s.Load(ctx)
+	if err != nil {
+		return 0, err
+	}
+	const update = `UPDATE items SET l_hash = ?, l_size = ?, l_mtime = ?, l_ctime = ?, l_device = ?,
+		l_inode = ?, l_birth = ?, l_has_identity = ? WHERE r_id = ? AND agreed = 1`
+	var entries []syncdomain.SyncedEntry
+	bl.ForEachPath(func(_ string, e syncdomain.SyncedEntry) { entries = append(entries, e) })
+	for i := range entries {
+		e := &entries[i]
+		f := syncdecide.Facts{
+			Hash: e.LocalHash, Size: e.LocalSize, ModTime: e.LocalMtime, ChangeTime: e.LocalCtime, HasIdentity: e.LocalHasIdentity,
+			Identity: synctree.FileIdentity{Device: e.LocalDevice, Inode: e.LocalInode, BirthTime: e.LocalBirthTime},
+		}
+		if !change(e.Path, e.ItemType, &f) {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, update, f.Hash, f.Size, f.ModTime, f.ChangeTime, int64(f.Identity.Device),
+			int64(f.Identity.Inode), f.Identity.BirthTime, f.HasIdentity, e.ItemID); err != nil {
+			return changed, fmt.Errorf("changing what is remembered of %s: %w", e.Path, err)
+		}
+		changed++
+	}
+	s.forgetCachedSyncedState()
+
+	return changed, nil
+}
+
+// SeedCreateForTest leaves the note of a create on OneDrive of a file that was
+// here.
+func (s *SyncStore) SeedCreateForTest(ctx context.Context, pending *syncdomain.PendingCreate) error {
+	key, place, err := s.seedPlace(ctx, pending.Path)
+	if err != nil {
+		return err
+	}
+	item := syncdecide.Item{Key: key, Type: syncdomain.ItemTypeFile}
+	here := &item.Sides[syncdecide.Here]
+	here.Presence, here.Place, here.Version = syncdecide.Has, place, 1
+	item.Sides[syncdecide.OneDrive].Begun = &syncdecide.Begun{
+		Kind: syncdecide.Make, To: place, Version: 1, Facts: syncdecide.Facts{ID: pending.ItemID},
+		At: syncdomain.StoredTimeNano(s.nowFunc()),
+	}
+
+	return saveItemTx(ctx, s.db, &item)
+}
+
+// CreateNotedForTest is the ID OneDrive gave a file or folder named name that
+// a step noted it was making there, with the time of the note.
+func (s *SyncStore) CreateNotedForTest(ctx context.Context, name string) (itemID string, at int64, noted bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(r_begun ->> '$.Facts.ID', ''), r_begun ->> '$.At' FROM items
+		WHERE r_begun IS NOT NULL AND r_begun ->> '$.To.Name' = ? AND r_presence = 0`, name).Scan(&itemID, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, false, nil
+	}
+	if err != nil {
+		return "", 0, false, fmt.Errorf("reading the note of a create: %w", err)
+	}
+
+	return itemID, at, true, nil
 }

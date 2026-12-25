@@ -12,7 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// startDrainLoop creates a real engine with DepGraph, watch-mode scope state,
+// startDrainLoop creates a real engine with watch-mode scope state,
 // dispatchCh, dirty scheduler, and retry/trial timers. The returned stop
 // cancels the loop and waits for it to return; only the loop's goroutine
 // owns the scope ledger, so a test reads the ledger after stop. Calling stop
@@ -21,13 +21,13 @@ func startDrainLoop(t *testing.T) (chan syncdomain.ActionCompletion, func(), *te
 	t.Helper()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	rt.sched.ResetWindows()
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	results := make(chan syncdomain.ActionCompletion, 16)
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		defer rt.stopTrialTimer()
@@ -50,8 +50,8 @@ func startDrainLoop(t *testing.T) (chan syncdomain.ActionCompletion, func(), *te
 
 func runResultDrainLoopForTest(
 	ctx context.Context,
-	rt *watchRuntime,
-	bl syncdomain.BaselineView,
+	rt *engineFlow,
+	bl syncdomain.SyncedState,
 	results <-chan syncdomain.ActionCompletion,
 ) {
 	var outbox []*syncdomain.TrackedAction
@@ -76,8 +76,8 @@ func runResultDrainLoopForTest(
 
 func runResultDrainLoopIdleForTest(
 	ctx context.Context,
-	rt *watchRuntime,
-	bl syncdomain.BaselineView,
+	rt *engineFlow,
+	bl syncdomain.SyncedState,
 	results <-chan syncdomain.ActionCompletion,
 ) ([]*syncdomain.TrackedAction, bool) {
 	select {
@@ -87,11 +87,11 @@ func runResultDrainLoopIdleForTest(
 		}
 		return appendDrainOutcome(rt, ctx, bl, nil, &workerResult)
 	case <-rt.trialTimerChan():
-		released, err := rt.releaseDueHeldWork(ctx, bl, true)
+		released, err := rt.releaseDueHeldWork(ctx, true)
 		mustNoDrainLoopError(err)
 		return released, false
 	case <-rt.retryTimerChan():
-		released, err := rt.releaseDueHeldWork(ctx, bl, false)
+		released, err := rt.releaseDueHeldWork(ctx, false)
 		mustNoDrainLoopError(err)
 		return released, false
 	case <-ctx.Done():
@@ -101,8 +101,8 @@ func runResultDrainLoopIdleForTest(
 
 func runResultDrainLoopWithOutboxForTest(
 	ctx context.Context,
-	rt *watchRuntime,
-	bl syncdomain.BaselineView,
+	rt *engineFlow,
+	bl syncdomain.SyncedState,
 	results <-chan syncdomain.ActionCompletion,
 	outbox []*syncdomain.TrackedAction,
 ) ([]*syncdomain.TrackedAction, bool) {
@@ -115,11 +115,11 @@ func runResultDrainLoopWithOutboxForTest(
 		}
 		return appendDrainOutcome(rt, ctx, bl, outbox, &workerResult)
 	case <-rt.trialTimerChan():
-		released, err := rt.releaseDueHeldWork(ctx, bl, true)
+		released, err := rt.releaseDueHeldWork(ctx, true)
 		mustNoDrainLoopError(err)
 		return append(outbox, released...), false
 	case <-rt.retryTimerChan():
-		released, err := rt.releaseDueHeldWork(ctx, bl, false)
+		released, err := rt.releaseDueHeldWork(ctx, false)
 		mustNoDrainLoopError(err)
 		return append(outbox, released...), false
 	case <-ctx.Done():
@@ -128,9 +128,9 @@ func runResultDrainLoopWithOutboxForTest(
 }
 
 func appendDrainOutcome(
-	rt *watchRuntime,
+	rt *engineFlow,
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	outbox []*syncdomain.TrackedAction,
 	workerResult *syncdomain.ActionCompletion,
 ) ([]*syncdomain.TrackedAction, bool) {

@@ -1,6 +1,7 @@
 package syncexec
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,12 +12,15 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 var (
-	errUnknownActionType         = errors.New("syncexec: unknown action type in worker dispatch")
-	errPublicationOnlyActionType = errors.New("syncexec: publication-only action routed to worker")
+	errUnknownActionType = errors.New("syncexec: unknown action type in worker dispatch")
+	// errActionWithoutStep is an action the engine handed over without the
+	// step it stands for. It is a bug, and nothing runs.
+	errActionWithoutStep = errors.New("syncexec: action without a step routed to worker")
 )
 
 // minWorkers is the floor for total worker count.
@@ -36,17 +40,17 @@ func PoolWorkerCount(requested int, serialize bool) int {
 // WorkerPool spawns goroutines that pull tracked actions from the dispatch
 // channel, execute them, persist success outcomes, and send completions back
 // to the engine.
-// Workers never call DepGraph.Complete(); the engine owns all completion
+// Workers never complete an action; the engine owns all completion
 // decisions (R-6.8.9).
 type WorkerPool struct {
 	cfg           *ExecutorConfig
 	dispatchCh    <-chan *syncdomain.TrackedAction
-	baseline      ExecutorStore
 	logger        *slog.Logger
 	perfCollector *perf.Collector
+	steps         *StepBook
 
 	// completions reports per-action outcomes back to the engine. The engine
-	// reads from this channel, classifies completions, and calls DepGraph.Complete.
+	// reads from this channel, classifies completions, and completes the action.
 	// Failed items are persisted through the engine-owned retry/block-scope
 	// authorities; observation-owned issues are written by observation passes.
 	completions chan syncdomain.ActionCompletion
@@ -72,7 +76,6 @@ type WorkerPoolInputs struct {
 	// Dispatch provides actions ready for execution. Workers exit only when
 	// the owning context is canceled or the channel is closed.
 	Dispatch <-chan *syncdomain.TrackedAction
-	Store    ExecutorStore
 	Logger   *slog.Logger
 	// CompletionBuffer sizes the completions channel: as many as can wait at
 	// once for a one-shot pass, so workers never block, or a generous
@@ -88,6 +91,8 @@ type WorkerPoolInputs struct {
 	// Clock starts the workers' goroutines: the engine's clock, so a test
 	// that owns it owns when they run. Nil is the real clock.
 	Clock syncdomain.SyncClock
+	// Steps are the steps the actions with their IDs stand for.
+	Steps *StepBook
 }
 
 // NewWorkerPool creates a pool without starting any workers.
@@ -97,13 +102,21 @@ func NewWorkerPool(in WorkerPoolInputs) *WorkerPool {
 		clock = syncdomain.RealClock{}
 	}
 
+	cfg := ExecutorConfig{}
+	if in.Config != nil {
+		cfg = *in.Config
+	}
+	if in.Steps != nil {
+		cfg.records = in.Steps.records
+	}
+
 	return &WorkerPool{
 		clock:         clock,
-		cfg:           in.Config,
+		cfg:           &cfg,
 		dispatchCh:    in.Dispatch,
-		baseline:      in.Store,
 		logger:        in.Logger,
 		perfCollector: in.Perf,
+		steps:         in.Steps,
 		serialize:     in.Serialize,
 		completions:   make(chan syncdomain.ActionCompletion, max(in.CompletionBuffer, 1)),
 	}
@@ -194,7 +207,6 @@ func (wp *WorkerPool) safeExecuteAction(ctx context.Context, ta *syncdomain.Trac
 				slog.Int64("action_id", ta.ID))
 			wp.logActionFinished(ctx, ta, started, &actionResult{err: panicErr})
 			wp.sendResult(ctx, ta, nil, panicErr)
-			// NO DepGraph.Complete() — engine owns completion decisions.
 		}
 	}()
 
@@ -202,56 +214,30 @@ func (wp *WorkerPool) safeExecuteAction(ctx context.Context, ta *syncdomain.Trac
 	result := wp.executeAction(ctx, ta)
 	wp.logActionFinished(ctx, ta, started, &result)
 	wp.sendResult(ctx, ta, result.outcome, result.err)
-	// NO DepGraph.Complete() — engine owns completion decisions.
 }
 
 // actionResult is how one action ended: the executor's outcome, or, for an
 // action the executor did not finish and record, a nil outcome with the error
 // and the stage that stopped it.
 type actionResult struct {
-	outcome *syncdomain.ActionOutcome
+	outcome *Outcome
 	err     error
 	stage   string
 }
 
-// executeAction runs a single tracked action: execute and persist success
-// outcomes.
+// executeAction runs the step a tracked action stands for.
 func (wp *WorkerPool) executeAction(ctx context.Context, ta *syncdomain.TrackedAction) actionResult {
 	// actionCtx is canceled when executeAction returns, which stops what the
 	// action started under it.
 	actionCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(ErrActionReturned)
 
-	if freshnessErr := wp.validateActionFreshness(actionCtx, ta); freshnessErr != nil {
-		return actionResult{err: freshnessErr, stage: "check the plan is current"}
+	work, found := wp.steps.work(ta.ID)
+	if !found {
+		return actionResult{err: errActionWithoutStep, stage: "find the step"}
 	}
 
-	// Load baseline (cached after first call).
-	bl, loadErr := wp.baseline.Load(actionCtx)
-	if loadErr != nil {
-		return actionResult{err: loadErr, stage: "load the baseline"}
-	}
-
-	// Execute the action.
-	exec := NewExecution(wp.cfg, bl)
-	outcome := wp.dispatchAction(actionCtx, exec, ta)
-
-	// Persist success outcomes immediately via the store-owned mutation input.
-	// The transfer already happened, so the commit is detached from both the
-	// action and the pool context: a shutdown (Ctrl-C) landing between
-	// transfer completion and commit must not drop the record of work that
-	// is already done. OutcomeCommitTimeout bounds the detached commit so a
-	// wedged store cannot hold shutdown hostage.
-	if outcome.Success {
-		mutation := syncdomain.MutationFromActionOutcome(&outcome)
-		if mutation != nil {
-			if commitErr := wp.commitOutcome(ctx, mutation); commitErr != nil {
-				return actionResult{err: commitErr, stage: "record the finished action"}
-			}
-		}
-	}
-
-	return actionResult{outcome: &outcome, err: outcome.Error}
+	return wp.executeStep(actionCtx, work)
 }
 
 // logActionStarted records an action as a worker takes it: what it is asked
@@ -269,13 +255,15 @@ func (wp *WorkerPool) logActionStarted(ctx context.Context, ta *syncdomain.Track
 	attrs = append(attrs,
 		slog.String("item_id", action.ItemID),
 		slog.String("drive_id", action.DriveID.String()),
-		slog.String("planned_sides", plannedSides(action.View)),
 	)
+	if work, found := wp.steps.work(ta.ID); found {
+		attrs = append(attrs, slog.String("planned_sides", plannedSides(work)))
+		if size := PlannedTransferSize(work); size > 0 {
+			attrs = append(attrs, slog.Int64("size", size))
+		}
+	}
 	if action.Type == syncdomain.ActionFolderCreate {
 		attrs = append(attrs, slog.String("create_side", action.CreateSide.String()))
-	}
-	if size := PlannedTransferSize(action); size > 0 {
-		attrs = append(attrs, slog.Int64("size", size))
 	}
 	if ta.IsTrial {
 		attrs = append(attrs, slog.String("trial_scope", ta.TrialScopeKey.String()))
@@ -284,19 +272,13 @@ func (wp *WorkerPool) logActionStarted(ctx context.Context, ta *syncdomain.Track
 	wp.logger.LogAttrs(ctx, slog.LevelDebug, "action started", attrs...)
 }
 
-// plannedSides names the sides the plan saw an action's path on.
-func plannedSides(view *syncdomain.PathView) string {
-	if view == nil {
-		return ""
-	}
+// plannedSides names the sides that hold the item as the look saw it.
+func plannedSides(work *StepWork) string {
 	var sides []string
-	if view.Baseline != nil {
-		sides = append(sides, "baseline")
-	}
-	if view.Local != nil {
+	if work.here().Presence == syncdecide.Has {
 		sides = append(sides, "local")
 	}
-	if view.Remote != nil {
+	if work.there().Presence == syncdecide.Has {
 		sides = append(sides, "remote")
 	}
 
@@ -305,7 +287,7 @@ func plannedSides(view *syncdomain.PathView) string {
 
 // logActionFinished records how an action ended. Its error is here only when
 // the executor did not report it: the executor's own failures are logged with
-// their error by failedOutcome, and a panic with its stack.
+// their error by failed, and a panic with its stack.
 func (wp *WorkerPool) logActionFinished(
 	ctx context.Context, ta *syncdomain.TrackedAction, started time.Time, result *actionResult,
 ) {
@@ -317,15 +299,12 @@ func (wp *WorkerPool) logActionFinished(
 		slog.Duration("duration", wp.clock.Now().Sub(started)),
 	}
 	if outcome := result.outcome; outcome != nil {
-		attrs = append(attrs, slog.String("item_id", outcome.ItemID))
-		if size, known := outcomeDisplaySize(outcome); known {
-			attrs = append(attrs, slog.Int64("bytes", size))
+		attrs = append(attrs, slog.String("item_id", cmp.Or(outcome.Facts.ID, ta.Action.ItemID)))
+		if outcome.SizeKnown {
+			attrs = append(attrs, slog.Int64("bytes", outcome.Size))
 		}
-		if outcome.FailureCapability != syncdomain.PermissionCapabilityUnknown {
-			attrs = append(attrs, slog.String("failure_capability", string(outcome.FailureCapability)))
-		}
-		if outcome.FailurePath != "" && outcome.FailurePath != ta.Action.Path {
-			attrs = append(attrs, slog.String("failure_path", outcome.FailurePath))
+		if outcome.Capability != syncdomain.PermissionCapabilityUnknown {
+			attrs = append(attrs, slog.String("failure_capability", string(outcome.Capability)))
 		}
 	}
 	if status := ExtractHTTPStatus(result.err); status != 0 {
@@ -341,7 +320,7 @@ func (wp *WorkerPool) logActionFinished(
 // actionOutcomeName is the word the finish record gives an action's end.
 func actionOutcomeName(ctx context.Context, result *actionResult) string {
 	switch {
-	case result.err == nil && result.outcome != nil && result.outcome.Success:
+	case result.err == nil && result.outcome != nil && result.outcome.Err == nil:
 		return "succeeded"
 	case errors.Is(result.err, panicguard.ErrPanic):
 		return "panicked"
@@ -352,14 +331,6 @@ func actionOutcomeName(ctx context.Context, result *actionResult) string {
 	default:
 		return "failed"
 	}
-}
-
-// commitOutcome persists a completed action's baseline mutation detached
-// from the caller's cancellation, bounded by the pool's outcomeCommitBound.
-func (wp *WorkerPool) commitOutcome(ctx context.Context, mutation *syncdomain.BaselineMutation) error {
-	return RunDetachedStoreAccess(ctx, wp.outcomeCommitBound(), func(commitCtx context.Context) error {
-		return wp.baseline.CommitMutation(commitCtx, mutation)
-	})
 }
 
 // RunDetachedStoreAccess runs access on a context that keeps ctx's values but
@@ -542,77 +513,29 @@ func StoreAccessError(accessCtx context.Context, err error) error {
 	return fmt.Errorf("%w: %w", err, syncdomain.ErrStoreAccessTimedOut)
 }
 
-func (wp *WorkerPool) validateActionFreshness(ctx context.Context, ta *syncdomain.TrackedAction) error {
-	if ta == nil {
-		return nil
-	}
-
-	decision, err := EvaluateActionFreshnessFromStore(ctx, wp.baseline, &ta.Action)
-	if err != nil {
-		return err
-	}
-	if decision.Fresh {
-		return nil
-	}
-
-	wp.recordWorkerStartSuperseded(decision)
-	return fmt.Errorf("%w: %s", syncdomain.ErrActionPreconditionChanged, decision.Reason)
-}
-
-func (wp *WorkerPool) recordWorkerStartSuperseded(decision actionFreshnessDecision) {
-	switch decision.Source {
-	case actionFreshnessSourceLocalTruth:
-		wp.collector().RecordSuperseded(perf.SupersededSourceWorkerStartLocalTruth, 1)
-	case actionFreshnessSourceRemoteTruth:
-		wp.collector().RecordSuperseded(perf.SupersededSourceWorkerStartRemoteTruth, 1)
-	case actionFreshnessSourceUnknown:
-		return
-	}
-}
-
-// dispatchAction routes a tracked action to the appropriate executor method.
-func (wp *WorkerPool) dispatchAction(
-	ctx context.Context, exec *Executor, ta *syncdomain.TrackedAction,
-) syncdomain.ActionOutcome {
-	action := &ta.Action
-
-	switch action.Type {
+// dispatchStep runs the operation that carries a step out.
+func dispatchStep(ctx context.Context, exec *Executor, work *StepWork) Outcome {
+	switch work.Type {
 	case syncdomain.ActionFolderCreate:
-		return exec.ExecuteFolderCreate(ctx, action)
-	case syncdomain.ActionConflictCopy:
-		return exec.ExecuteConflictCopy(ctx, action)
-	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove:
-		return exec.ExecuteMove(ctx, action)
+		return exec.ExecuteFolderCreate(ctx, work)
+	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove, syncdomain.ActionConflictCopy:
+		return exec.ExecuteMove(ctx, work)
 	case syncdomain.ActionDownload:
-		return exec.executeTransfer(ctx, action, exec.ExecuteDownload)
+		return exec.executeTransfer(ctx, work, exec.ExecuteDownload)
 	case syncdomain.ActionUpload:
-		return exec.executeTransfer(ctx, action, exec.ExecuteUpload)
+		return exec.executeTransfer(ctx, work, exec.ExecuteUpload)
 	case syncdomain.ActionLocalDelete:
-		return exec.ExecuteLocalDelete(ctx, action)
+		return exec.ExecuteLocalDelete(ctx, work)
 	case syncdomain.ActionRemoteDelete:
-		return exec.ExecuteRemoteDelete(ctx, action)
-	case syncdomain.ActionBaselineUpdate, syncdomain.ActionCleanup:
-		return syncdomain.ActionOutcome{
-			Action:  action.Type,
-			Path:    action.Path,
-			Success: false,
-			Error:   errPublicationOnlyActionType,
-		}
+		return exec.ExecuteRemoteDelete(ctx, work)
 	default:
-		// The plan refuses an action outside the enum before it is admitted
-		// (validatePlannedActions); dispatch fails one rather than run it.
-		return syncdomain.ActionOutcome{
-			Action:  action.Type,
-			Path:    action.Path,
-			Success: false,
-			Error:   fmt.Errorf("%w: %s", errUnknownActionType, syncdomain.OutsideTheEnum(action.Type)),
-		}
+		return Outcome{Err: fmt.Errorf("%w: %s", errUnknownActionType, syncdomain.OutsideTheEnum(work.Type))}
 	}
 }
 
 // Completions returns a read-only channel of per-action completions. The
-// engine reads from this channel, classifies each completion, and calls
-// DepGraph.Complete. Failed items become retry_work, block scopes, or other
+// engine reads from this channel, classifies each completion, and
+// completes its action. Failed items become retry_work, block scopes, or other
 // engine-owned durable control state for held release and scope lifecycle.
 func (wp *WorkerPool) Completions() <-chan syncdomain.ActionCompletion {
 	return wp.completions
@@ -632,7 +555,7 @@ func (wp *WorkerPool) Completions() <-chan syncdomain.ActionCompletion {
 // read it, and says the drop at Debug. One select of both would pick at random
 // once the context has ended, and drop completions the stopping run's drain
 // still reads.
-func (wp *WorkerPool) sendResult(ctx context.Context, ta *syncdomain.TrackedAction, outcome *syncdomain.ActionOutcome, actionErr error) {
+func (wp *WorkerPool) sendResult(ctx context.Context, ta *syncdomain.TrackedAction, outcome *Outcome, actionErr error) {
 	r := CompletionFromTrackedAction(ta, outcome, actionErr)
 	r.RunEnded = syncdomain.RunEnded(ctx, r.Err)
 	wp.recordLivePreconditionSuperseded(&r, outcome)
@@ -653,7 +576,7 @@ func (wp *WorkerPool) sendResult(ctx context.Context, ta *syncdomain.TrackedActi
 	}
 }
 
-func (wp *WorkerPool) recordLivePreconditionSuperseded(r *syncdomain.ActionCompletion, outcome *syncdomain.ActionOutcome) {
+func (wp *WorkerPool) recordLivePreconditionSuperseded(r *syncdomain.ActionCompletion, outcome *Outcome) {
 	if outcome == nil || r == nil || !errors.Is(r.Err, syncdomain.ErrActionPreconditionChanged) {
 		return
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	stdsync "sync"
 	"testing"
 
@@ -28,7 +29,12 @@ const crashTestDBName = "test.db"
 // crashCapture snapshots the running test engine's state the first time its
 // point is reached.
 type crashCapture struct {
-	point   string
+	point string
+	// anyOf, when set, replaces point: the crash comes the skip-th time after
+	// the first that one of them is reached.
+	anyOf []string
+	skip  int
+
 	lostWAL bool
 	srcDir  string
 	dstDir  string
@@ -39,9 +45,16 @@ type crashCapture struct {
 	captured   bool
 	remoteCopy *moveScenarioRemote
 	identities map[synctree.FileIdentity]synctree.FileIdentity
+	births     map[synctree.FileIdentity]copiedBirth
 }
 
 func (c *crashCapture) hook(point string) error {
+	if slices.Contains(c.anyOf, point) {
+		c.skip--
+		if c.skip < 0 {
+			point = c.point
+		}
+	}
 	if point == c.point {
 		c.once.Do(func() { c.err = c.capture() })
 	}
@@ -54,11 +67,11 @@ func (c *crashCapture) capture() error {
 	if err := c.captureDatabase(); err != nil {
 		return err
 	}
-	identities, err := copyTreePreservingLinks(c.srcDir, c.dstDir)
+	copied, err := copyTreePreservingLinks(c.srcDir, c.dstDir)
 	if err != nil {
 		return err
 	}
-	c.identities = identities
+	c.identities, c.births = copied.identities, copied.births
 	c.remoteCopy = c.remote.clone()
 
 	return nil
@@ -90,10 +103,11 @@ func (c *crashCapture) captureDatabase() error {
 // copyTreePreservingLinks copies root to dst, except the state database and
 // its WAL, keeping modes, mtimes and hard links, and returns which new
 // identity each old one became.
-func copyTreePreservingLinks(root, dst string) (map[synctree.FileIdentity]synctree.FileIdentity, error) {
+func copyTreePreservingLinks(root, dst string) (*treeCopier, error) {
 	c := &treeCopier{
 		root: root, dst: dst,
 		identities: map[synctree.FileIdentity]synctree.FileIdentity{},
+		births:     map[synctree.FileIdentity]copiedBirth{},
 		firstPath:  map[synctree.FileIdentity]string{},
 	}
 	if err := filepath.WalkDir(root, c.visit); err != nil {
@@ -104,14 +118,18 @@ func copyTreePreservingLinks(root, dst string) (map[synctree.FileIdentity]synctr
 		return nil, fmt.Errorf("restore folder times under %s: %w", dst, err)
 	}
 
-	return c.identities, nil
+	return c, nil
 }
 
 type treeCopier struct {
 	root, dst  string
 	identities map[synctree.FileIdentity]synctree.FileIdentity
+	births     map[synctree.FileIdentity]copiedBirth
 	firstPath  map[synctree.FileIdentity]string
 }
+
+// copiedBirth are the birth times of a file and of its copy.
+type copiedBirth struct{ old, renewed int64 }
 
 func isCrashTestStateFile(rel string) bool {
 	base := filepath.Base(rel)
@@ -147,6 +165,9 @@ func (c *treeCopier) visit(p string, d fs.DirEntry, walkErr error) error {
 	}
 	if renewed, ok := synctree.IdentityFromFileInfo(copied); ok {
 		c.identities[old] = renewed
+		was, _ := synctree.IdentityFromFileInfo(synctree.AttachBirthTime(info, p))
+		is, _ := synctree.IdentityFromFileInfo(synctree.AttachBirthTime(copied, target))
+		c.births[old] = copiedBirth{old: was.BirthTime, renewed: is.BirthTime}
 	}
 
 	return nil
@@ -211,12 +232,25 @@ func (c *crashCapture) reopen(t *testing.T) *syncHarness {
 	dbPath := filepath.Join(c.dstDir, crashTestDBName)
 	db, err := sql.Open("sqlite", syncstore.SqliteFileURI(dbPath, nil))
 	require.NoError(t, err)
-	for _, update := range []string{
-		`UPDATE baseline SET local_device = ?, local_inode = ?
-			WHERE local_has_identity = 1 AND local_device = ? AND local_inode = ?`,
+	updates := []string{
 		`UPDATE local_state SET local_device = ?, local_inode = ?
 			WHERE local_has_identity = 1 AND local_device = ? AND local_inode = ?`,
-	} {
+	}
+
+	// The copy keeps the birth time too. An item whose own differs is not
+	// the file that has its inode now.
+	for old, birth := range c.births {
+		renewed := c.identities[old]
+		_, err := db.ExecContext(t.Context(), `UPDATE items SET l_device = ?1, l_inode = ?2, l_birth = IIF(l_birth = 0, 0, ?3)
+				WHERE l_has_identity = 1 AND l_device = ?4 AND l_inode = ?5 AND (l_birth = 0 OR l_birth = ?6)`,
+			int64(renewed.Device), int64(renewed.Inode), birth.renewed, int64(old.Device), int64(old.Inode), birth.old)
+		require.NoError(t, err)
+	}
+	updates = append(updates, `UPDATE items SET l_begun = json_set(l_begun,
+				'$.Facts.Identity.Device', ?, '$.Facts.Identity.Inode', ?, '$.Facts.Identity.BirthTime', 0)
+			WHERE l_begun ->> '$.Facts.Identity.Device' = ? AND l_begun ->> '$.Facts.Identity.Inode' = ?`)
+
+	for _, update := range updates {
 		for old, renewed := range c.identities {
 			_, err := db.ExecContext(t.Context(), update,
 				int64(renewed.Device), int64(renewed.Inode), int64(old.Device), int64(old.Inode))
@@ -228,16 +262,27 @@ func (c *crashCapture) reopen(t *testing.T) *syncHarness {
 		placeholders = placeholdersWithoutIntentIn(t, db, c.remoteCopy)
 	}
 	require.NoError(t, db.Close())
-	require.NoError(t, syncstore.RebindSyncRoot(t.Context(), dbPath, syncfixture.TestLogger(t)))
+	rebindSyncRoot(t, dbPath)
 
 	eng, syncRoot := newTestEngineInDir(t, t.Context(), c.remoteCopy.client(t), c.dstDir)
 
 	return &syncHarness{eng: eng, remote: c.remoteCopy, syncRoot: syncRoot, placeholdersWithoutIntent: placeholders}
 }
 
+// rebindSyncRoot is syncstore.RebindSyncRoot.
+func rebindSyncRoot(t *testing.T, dbPath string) {
+	t.Helper()
+
+	store, err := syncstore.OpenSyncStoreForTest(
+		t.Context(), dbPath, syncfixture.TestLogger(t), true, nil, syncstore.Hooks{SkipFsync: true})
+	require.NoError(t, err)
+	require.NoError(t, store.ClearSyncRootIdentity(t.Context()))
+	require.NoError(t, store.Close(t.Context()))
+}
+
 // placeholdersWithoutIntentIn is every empty file of remote, the OneDrive a
-// lost WAL left, that db, the state database it left, has neither a
-// pending-create row nor a baseline row for, by item ID
+// lost WAL left, that db, the state database it left, knows neither
+// as an item nor as a step begun on OneDrive, by item ID
 // (syncHarness.placeholdersWithoutIntent).
 func placeholdersWithoutIntentIn(t *testing.T, db *sql.DB, remote *moveScenarioRemote) map[string]bool {
 	t.Helper()
@@ -246,8 +291,8 @@ func placeholdersWithoutIntentIn(t *testing.T, db *sql.DB, remote *moveScenarioR
 	for p, itemID := range remote.emptyFiles() {
 		var known int
 		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
-			(SELECT COUNT(*) FROM pending_creates WHERE path = ? OR item_id = ?) +
-			(SELECT COUNT(*) FROM baseline WHERE item_id = ?)`, p, itemID, itemID).Scan(&known))
+			(SELECT COUNT(*) FROM items WHERE r_id = ? OR instr(r_begun, ?) > 0 OR instr(r_begun, ?) > 0)`,
+			itemID, itemID, path.Base(p)).Scan(&known))
 		if known == 0 {
 			placeholders[itemID] = true
 		}
@@ -280,7 +325,7 @@ func crashRecoveryScenario(t *testing.T) (*moveScenarioRemote, *syncHarness) {
 	runScenarioPass(t, h.eng)
 	// The synced state reaches the main database file; the round's commits
 	// stay in the WAL, which the lost-WAL variant then loses.
-	_, err := syncstoretest.RawDB(t, h.eng.baseline).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
+	_, err := syncstoretest.RawDB(t, h.eng.store).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
 	require.NoError(t, err)
 
 	require.NoError(t, os.Rename(filepath.Join(h.syncRoot, "docs", "a.txt"), filepath.Join(h.syncRoot, "docs", "a2.txt")))
@@ -346,7 +391,7 @@ func syncHarnessUntilQuiet(t *testing.T, h *syncHarness) {
 		report, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 		require.NoError(t, err)
 		if report.Uploads+report.Downloads+report.LocalDeletes+report.RemoteDeletes+report.FolderCreates+report.Moves+
-			report.ConflictCopies+report.BaselineUpdates+report.Failed+report.HeldLocalDeletes+report.HeldRemoteDeletes == 0 {
+			report.ConflictCopies+report.Failed+report.HeldLocalDeletes+report.HeldRemoteDeletes == 0 {
 			return
 		}
 	}
@@ -389,7 +434,7 @@ func TestCrashRecovery_EveryCrashPointConverges(t *testing.T) {
 // on OneDrive is gone here and in OneDrive's recycle bin;
 // the file deleted locally is deleted on OneDrive exactly once and the
 // recovered engine does not delete it again, re-upload it or bring
-// it back down; and both baseline rows are gone.
+// it back down; and both synced rows are gone.
 //
 // It runs on the production store setting, synchronous=FULL, where every
 // other engine test skips the waits for the disk.
@@ -423,11 +468,11 @@ func TestCrashRecovery_DeleteBoundariesDeleteOnce(t *testing.T) {
 				if point == syncdomain.CrashPointRemoteDeleteDone {
 					assert.Zero(t, recoveredDeletes, "a delete that reached OneDrive is not sent again")
 				}
-				bl, err := recovered.eng.baseline.Load(t.Context())
+				bl, err := recovered.eng.store.Load(t.Context())
 				require.NoError(t, err)
 				for _, p := range []string{crashDeletedRemotelyPath, crashDeletedLocallyPath} {
 					_, found := bl.GetByPath(p)
-					assert.False(t, found, "baseline row for %s is gone", p)
+					assert.False(t, found, "synced row for %s is gone", p)
 				}
 
 				assert.Contains(t, recovered.remote.retainedContents(), crashDeletedRemotelyContent,

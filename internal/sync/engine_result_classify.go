@@ -367,8 +367,6 @@ func issueTypeForSentinelResult(err error) (syncdomain.IssueType, bool) {
 	switch {
 	case errors.Is(err, syncexec.ErrDatabaseInUse):
 		return syncdomain.IssueLocalDatabaseOpen, true
-	case errors.Is(err, syncexec.ErrRemoteFolderTooLargeToVerify):
-		return syncdomain.IssueRemoteFolderUnverifiable, true
 	default:
 		return "", false
 	}
@@ -404,8 +402,7 @@ func effectiveRemotePermissionCapability(r *syncdomain.ActionCompletion) syncdom
 		return syncdomain.PermissionCapabilityRemoteRead
 	case syncdomain.ActionUpload, syncdomain.ActionRemoteDelete, syncdomain.ActionRemoteMove, syncdomain.ActionFolderCreate:
 		return syncdomain.PermissionCapabilityRemoteWrite
-	case syncdomain.ActionConflictCopy, syncdomain.ActionLocalDelete, syncdomain.ActionLocalMove, syncdomain.ActionBaselineUpdate,
-		syncdomain.ActionCleanup:
+	case syncdomain.ActionConflictCopy, syncdomain.ActionLocalDelete, syncdomain.ActionLocalMove:
 		return syncdomain.PermissionCapabilityUnknown
 	default:
 		panic(syncdomain.OutsideTheEnum(r.ActionType))
@@ -427,9 +424,9 @@ func effectiveLocalPermissionCapability(r *syncdomain.ActionCompletion) syncdoma
 	case syncdomain.ActionUpload:
 		return syncdomain.PermissionCapabilityLocalRead
 	case syncdomain.ActionDownload, syncdomain.ActionLocalDelete, syncdomain.ActionLocalMove, syncdomain.ActionFolderCreate,
-		syncdomain.ActionConflictCopy, syncdomain.ActionCleanup:
+		syncdomain.ActionConflictCopy:
 		return syncdomain.PermissionCapabilityLocalWrite
-	case syncdomain.ActionRemoteDelete, syncdomain.ActionRemoteMove, syncdomain.ActionBaselineUpdate:
+	case syncdomain.ActionRemoteDelete, syncdomain.ActionRemoteMove:
 		return syncdomain.PermissionCapabilityUnknown
 	default:
 		panic(syncdomain.OutsideTheEnum(r.ActionType))

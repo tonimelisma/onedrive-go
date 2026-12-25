@@ -19,8 +19,8 @@ func TestFullScan_RootReadDirEIOReturnsError(t *testing.T) {
 
 	syncRoot := t.TempDir()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 
 	scan := newFullScan(syncRoot, 10, 0)

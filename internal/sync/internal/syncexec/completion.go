@@ -26,20 +26,16 @@ import (
 // one changes a completion's error after it is built.
 func CompletionFromTrackedAction(
 	ta *syncdomain.TrackedAction,
-	outcome *syncdomain.ActionOutcome,
+	outcome *Outcome,
 	actionErr error,
 ) syncdomain.ActionCompletion {
-	driveID := ta.Action.DriveID
-	if outcome != nil && !outcome.DriveID.IsZero() {
-		driveID = outcome.DriveID
-	}
-
 	r := syncdomain.ActionCompletion{
+		Item:                 ta.Action.Item,
 		Path:                 ta.Action.Path,
 		OldPath:              ta.Action.OldPath,
-		DriveID:              driveID,
+		DriveID:              ta.Action.DriveID,
 		ActionType:           ta.Action.Type,
-		ItemType:             syncdomain.DeletedItemType(&ta.Action),
+		ItemType:             ta.Action.ItemType,
 		Err:                  actionErr,
 		IsTrial:              ta.IsTrial,
 		TrialScopeKey:        ta.TrialScopeKey,
@@ -48,12 +44,12 @@ func CompletionFromTrackedAction(
 	}
 
 	if outcome != nil {
-		r.Success = outcome.Success
-		r.FailureCapability = outcome.FailureCapability
-		r.Size, r.SizeKnown = outcomeDisplaySize(outcome)
-		if outcome.Error != nil {
-			r.Err = outcome.Error
-			r.ErrMsg = outcome.Error.Error()
+		r.Success = outcome.Err == nil
+		r.FailureCapability = outcome.Capability
+		r.Size, r.SizeKnown = outcome.Size, outcome.SizeKnown
+		if outcome.Err != nil {
+			r.Err = outcome.Err
+			r.ErrMsg = outcome.Err.Error()
 		}
 	} else if actionErr != nil {
 		r.ErrMsg = actionErr.Error()
@@ -71,23 +67,6 @@ func recordServerAnswer(r *syncdomain.ActionCompletion, status int) {
 	r.HTTPStatus = status
 	r.RetryAfter = extractRetryAfter(r.Err)
 	r.ServerAnswer = classifyServerAnswer(status, r.Err)
-}
-
-// outcomeDisplaySize picks the size a user would associate with the action:
-// what arrived for a download, what was sent for an upload.
-func outcomeDisplaySize(outcome *syncdomain.ActionOutcome) (int64, bool) {
-	switch outcome.Action {
-	case syncdomain.ActionDownload:
-		return outcome.RemoteSize, outcome.RemoteSizeKnown
-	case syncdomain.ActionUpload:
-		return outcome.LocalSize, outcome.LocalSizeKnown
-	case syncdomain.ActionLocalDelete, syncdomain.ActionRemoteDelete, syncdomain.ActionLocalMove,
-		syncdomain.ActionRemoteMove, syncdomain.ActionFolderCreate, syncdomain.ActionConflictCopy,
-		syncdomain.ActionBaselineUpdate, syncdomain.ActionCleanup:
-		return 0, false
-	default:
-		panic(syncdomain.OutsideTheEnum(outcome.Action))
-	}
 }
 
 // ExtractHTTPStatus unwraps a graph.GraphError from err and returns its

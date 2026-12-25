@@ -22,8 +22,7 @@ type (
 		ConfirmDeletes bool
 		// ReleaseLocalTree makes the run a removed shared folder's final
 		// drain: its passes create nothing new locally (a remote item with
-		// no baseline row and no local entry is not downloaded,
-		// leaveOutNewLocalItems), and once they leave the local tree free,
+		// no synced row and no local entry is not downloaded), and once they leave the local tree free,
 		// the run takes the tree out of the sync folder by the local delete
 		// rule and reports what stays (engine_shortcut_release.go, R-2.4.8).
 		ReleaseLocalTree bool
@@ -38,7 +37,7 @@ type (
 	// last pass ended in: DeferredByMode, the held deletes, LeftForNextSync,
 	// LastPassFailed, LastPassKeptForRetry, LastPassAwaitingUser, the counts
 	// read from the store after it (UnsyncedIssues, InterruptedRemovals), and
-	// what a release of the local tree did after it (Released, KeptNotOnOneDrive,
+	// what a release of the local tree kept after it (KeptNotOnOneDrive,
 	// KeptNotUploaded, KeptNotWritable, KeptNotRemoved). What the run left
 	// (LeftWork) and whether its local tree may be removed (LocalTreeHolds)
 	// are read from that state alone.
@@ -47,27 +46,24 @@ type (
 		DryRun   bool
 		Duration time.Duration
 
-		FolderCreates   int
-		Moves           int
-		Downloads       int
-		Uploads         int
-		LocalDeletes    int
-		RemoteDeletes   int
-		ConflictCopies  int
-		BaselineUpdates int
-		Cleanups        int
-		DeferredByMode  syncdomain.DeferredCounts
+		FolderCreates  int
+		Moves          int
+		Downloads      int
+		Uploads        int
+		LocalDeletes   int
+		RemoteDeletes  int
+		ConflictCopies int
+		DeferredByMode syncdomain.DeferredCounts
 		// HeldLocalDeletes and HeldRemoteDeletes count the deletes the
 		// delete-safety hold kept for confirmation, by the side they would
 		// remove content from.
 		HeldLocalDeletes  int
 		HeldRemoteDeletes int
-		// LeftForNextSync is the planned work the last pass neither
+		// LeftForNextSync is the items with work the last pass neither
 		// completed nor failed (actions a throttle scope took back and holds
-		// for a trial after the pass ended, or parked retry work), plus the
-		// follow-up work of the plan the run ended on
-		// (PlanFollowUp.LeftWhenTheRunEnds). The summary counts it with the
-		// retryable failures as "will be retried".
+		// for a trial after the pass ended, or parked retry work), plus one
+		// when the last look left something open (lookGaps). The
+		// summary counts it with the retryable failures as "will be retried".
 		LeftForNextSync int
 		// Superseded counts actions the pass gave up on because the truth
 		// they were planned against changed under them (an ETag refused by
@@ -92,11 +88,8 @@ type (
 		// unsynced, so it is not work left, but it keeps the local tree from
 		// being removed (LocalTreeHolds). Read with UnsyncedIssues.
 		InterruptedRemovals int
-		// Released is how many synced files and folders the release of the
-		// local tree (RunOptions.ReleaseLocalTree) took out of the sync
-		// folder, each by the local delete rule.
-		Released int
-		// KeptNotOnOneDrive is what the release found in the tree that sync
+		// KeptNotOnOneDrive is what the release of the local tree
+		// (RunOptions.ReleaseLocalTree) found in the tree that sync
 		// does not sync (a symbolic link, a special file, an entry the
 		// content filter hides or a name sync reserves) and so kept,
 		// KeptNotUploaded the new or changed files it kept because the shared
@@ -116,7 +109,7 @@ type (
 		// Failed is every failed action of every pass. What the run left is
 		// counted from the last pass instead (LastPassFailed).
 		Failed int
-		// LastPassFailed is the failed actions of the run's last pass,
+		// LastPassFailed is the actions whose last try in the run's last pass failed,
 		// LastPassKeptForRetry the part of them the engine keeps as retry work
 		// it runs again by itself (a transient failure, or one a scope holds
 		// until its trial), and LastPassAwaitingUser the part a condition only

@@ -5,9 +5,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// ActivityKind names a user-visible file action. It deliberately omits the
-// bookkeeping action types (baseline updates, cleanups) that change nothing a
-// user would recognize.
+// ActivityKind names a user-visible file action.
 type ActivityKind int
 
 const (
@@ -30,7 +28,7 @@ type Activity struct {
 	Size      int64
 	SizeKnown bool
 	// Folder is whether the item the action touched is a folder, as the
-	// planned action's view says (syncdomain.ResolveItemType), so a summary
+	// planned action says (syncdomain.Action.ItemType), so a summary
 	// counts a deleted folder as a folder rather than as a file.
 	Folder  bool
 	Success bool
@@ -55,29 +53,40 @@ type Activity struct {
 	Err           error
 }
 
-func activityKindFor(t syncdomain.ActionType) (ActivityKind, bool) {
+func activityKindFor(t syncdomain.ActionType) ActivityKind {
 	switch t {
 	case syncdomain.ActionDownload:
-		return ActivityDownload, true
+		return ActivityDownload
 	case syncdomain.ActionUpload:
-		return ActivityUpload, true
+		return ActivityUpload
 	case syncdomain.ActionLocalDelete:
-		return ActivityLocalDelete, true
+		return ActivityLocalDelete
 	case syncdomain.ActionRemoteDelete:
-		return ActivityRemoteDelete, true
+		return ActivityRemoteDelete
 	case syncdomain.ActionLocalMove:
-		return ActivityLocalMove, true
+		return ActivityLocalMove
 	case syncdomain.ActionRemoteMove:
-		return ActivityRemoteMove, true
+		return ActivityRemoteMove
 	case syncdomain.ActionFolderCreate:
-		return ActivityFolderCreate, true
+		return ActivityFolderCreate
 	case syncdomain.ActionConflictCopy:
-		return ActivityConflictCopy, true
-	case syncdomain.ActionBaselineUpdate, syncdomain.ActionCleanup:
-		return 0, false
+		return ActivityConflictCopy
 	default:
 		panic(syncdomain.OutsideTheEnum(t))
 	}
+}
+
+// newActivity names an action the way the user knows it: a conflict copy by
+// the file both versions are kept of.
+func newActivity(actionType syncdomain.ActionType, path, oldPath string, itemType syncdomain.ItemType) Activity {
+	activity := Activity{
+		Kind: activityKindFor(actionType), Path: path, OldPath: oldPath, Folder: itemType == syncdomain.ItemTypeFolder,
+	}
+	if activity.Kind == ActivityConflictCopy {
+		activity.Path, activity.OldPath = oldPath, ""
+	}
+
+	return activity
 }
 
 // emitActivity publishes a classified completion. Shutdown and superseded
@@ -90,19 +99,8 @@ func (e *Engine) emitActivity(r *syncdomain.ActionCompletion, decision *syncdoma
 		return
 	}
 
-	kind, ok := activityKindFor(r.ActionType)
-	if !ok {
-		return
-	}
-
-	activity := Activity{
-		Kind:      kind,
-		Path:      r.Path,
-		OldPath:   r.OldPath,
-		Size:      r.Size,
-		SizeKnown: r.SizeKnown,
-		Folder:    r.ItemType == syncdomain.ItemTypeFolder,
-	}
+	activity := newActivity(r.ActionType, r.Path, r.OldPath, r.ItemType)
+	activity.Size, activity.SizeKnown = r.Size, r.SizeKnown
 
 	switch decision.Class {
 	case errclass.ClassSuccess:
@@ -157,8 +155,8 @@ func (e *Engine) activitySaysConditionStarts(
 // in between, starts it again. Read before the failure is recorded, the
 // activity feed and the log line of the failure read one answer.
 func (flow *engineFlow) conditionStartsWith(decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion) bool {
-	row, held := flow.retryWork.row(syncdomain.RetryWorkKeyForCompletion(r))
-	return !held || row.Blocked || row.ConditionType != decision.ConditionType
+	row, held := flow.retryWork.row(syncdomain.RetryWorkForCompletion(r).Key())
+	return !held || row.Blocked() || row.ConditionType != decision.ConditionType
 }
 
 // failureKeptForRetry reports whether the engine keeps a failure of class as
@@ -187,16 +185,8 @@ func (e *Engine) emitPlannedActivity(plan *syncdomain.ActionPlan) {
 
 	for i := range plan.Actions {
 		action := &plan.Actions[i]
-		kind, ok := activityKindFor(action.Type)
-		if !ok {
-			continue
-		}
-		e.listeners.Activity(Activity{
-			Kind:    kind,
-			Path:    action.Path,
-			OldPath: action.OldPath,
-			Folder:  syncdomain.DeletedItemType(action) == syncdomain.ItemTypeFolder,
-			Planned: true,
-		})
+		activity := newActivity(action.Type, action.Path, action.OldPath, action.ItemType)
+		activity.Planned = true
+		e.listeners.Activity(activity)
 	}
 }

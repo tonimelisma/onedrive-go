@@ -14,21 +14,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// A size OneDrive did not report proves no change of the content: read as
-// zero, every synced file of unknown size looked edited there.
-//
-// Validates: R-2.4.16
-func TestRemoteContentDiffersFromBaseline_AnUnknownSizeProvesNothing(t *testing.T) {
-	t.Parallel()
-
-	synced := &BaselineEntry{ItemType: ItemTypeFile, RemoteSize: 7, RemoteSizeKnown: true}
-
-	assert.False(t, RemoteContentDiffersFromBaseline(&RemoteState{ItemType: ItemTypeFile}, synced))
-	assert.True(t, RemoteContentDiffersFromBaseline(&RemoteState{ItemType: ItemTypeFile, SizeKnown: true}, synced),
-		"a known size of zero is an emptied file")
-	assert.False(t, RemoteContentDiffersFromBaseline(&RemoteState{ItemType: ItemTypeFile, Size: 7, SizeKnown: true}, synced))
-}
-
 // Validates: R-6.5.3
 //
 // Item types are stored as TEXT: each member writes its name and parses back
@@ -60,7 +45,6 @@ func TestEnumStrings_AreTheStoredAndLoggedNames(t *testing.T) {
 		ActionDownload: "download", ActionUpload: "upload", ActionLocalDelete: "local_delete",
 		ActionRemoteDelete: "remote_delete", ActionLocalMove: "local_move", ActionRemoteMove: "remote_move",
 		ActionFolderCreate: "folder_create", ActionConflictCopy: "conflict_copy",
-		ActionBaselineUpdate: "baseline_update", ActionCleanup: "cleanup",
 	} {
 		value, err := member.Value()
 		require.NoError(t, err, name)
@@ -81,33 +65,18 @@ func TestEnumStrings_AreTheStoredAndLoggedNames(t *testing.T) {
 // Validates: R-6.2.16
 //
 // Every decision on the action type names every member, which the
-// exhaustive linter holds. A value outside the enum cannot reach one: the
-// plan refuses it before any rule runs (validatePlannedActions) and the store
-// refuses it on read and write. Should a programming error make one anyway,
+// exhaustive linter holds. A value outside the enum cannot reach one: a step
+// makes only listed types and the store refuses others on read and write.
+// Should a programming error make one anyway,
 // each decision panics with OutsideTheEnum instead of answering with a
-// verdict no case states, as most used to: not blocked, no size. The planner's, the executor's and the engine's decisions have
-// tests of their own (TestPlannerActionTypeDecisions_PanicOnATypeOutsideTheEnum,
-// TestExecutorActionTypeDecisions_PanicOnATypeOutsideTheEnum,
+// verdict no case states, as most used to: not blocked, no size. The executor's and the engine's decisions have
+// tests of their own (TestExecutorActionTypeDecisions_PanicOnATypeOutsideTheEnum,
 // TestEngineActionTypeDecisions_PanicOnATypeOutsideTheEnum).
 func TestActionTypeDecisions_PanicOnATypeOutsideTheEnum(t *testing.T) {
 	t.Parallel()
 
-	const unlisted = ActionCleanup + 1
-	outside := func() *Action {
-		return &Action{
-			Type:    unlisted,
-			Path:    "docs/a.txt",
-			OldPath: "docs",
-			ItemID:  "item-a",
-			View:    &PathView{Path: "docs/a.txt", Baseline: &BaselineEntry{Path: "docs", ItemType: ItemTypeFolder}},
-		}
-	}
-
+	const unlisted = ActionConflictCopy + 1
 	decisions := map[string]func(){
-		"DeletedItemType":              func() { DeletedItemType(outside()) },
-		"DeferredCounts.AddAction":     func() { (&DeferredCounts{}).AddAction(outside()) },
-		"IsPublicationOnlyActionType":  func() { IsPublicationOnlyActionType(unlisted) },
-		"DeleteSafetySideOf":           func() { DeleteSafetySideOf(unlisted) },
 		"localWriteScopeBlocksAction":  func() { localWriteScopeBlocksAction(unlisted) },
 		"RemoteWriteScopeBlocksAction": func() { RemoteWriteScopeBlocksAction(unlisted) },
 	}

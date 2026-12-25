@@ -17,6 +17,10 @@ const FaultCommit = "COMMIT"
 
 var ErrInjectedFault = errors.New("injected fault: disk I/O error (SQLITE_FULL)")
 
+// errNoContextForm says that the driver under the fault driver has only the
+// forms of a prepared statement that database/sql uses without a context.
+var errNoContextForm = errors.New("fault driver: the driver cannot run a prepared statement with a context")
+
 type SqlFault struct {
 	mu    stdsync.Mutex // guards match, skip, err and Hits
 	match string
@@ -159,7 +163,45 @@ func (c *faultConn) PrepareContext(ctx context.Context, query string) (driver.St
 	if err != nil {
 		return nil, fmt.Errorf("fault driver: prepare: %w", err)
 	}
-	return stmt, nil
+	return &faultStmt{Stmt: stmt, query: query, fault: c.fault}, nil
+}
+
+// faultStmt is a prepared statement, which consults the fault each time it
+// runs, as one that is not prepared does.
+type faultStmt struct {
+	driver.Stmt
+	query string
+	fault *SqlFault
+}
+
+func (s *faultStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
+	if err := s.fault.take(s.query); err != nil {
+		return nil, err
+	}
+	execer, ok := s.Stmt.(driver.StmtExecContext)
+	if !ok {
+		return nil, errNoContextForm
+	}
+	result, err := execer.ExecContext(ctx, args)
+	if err != nil {
+		return nil, fmt.Errorf("fault driver: exec prepared: %w", err)
+	}
+	return result, nil
+}
+
+func (s *faultStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
+	if err := s.fault.take(s.query); err != nil {
+		return nil, err
+	}
+	queryer, ok := s.Stmt.(driver.StmtQueryContext)
+	if !ok {
+		return nil, errNoContextForm
+	}
+	rows, err := queryer.QueryContext(ctx, args)
+	if err != nil {
+		return nil, fmt.Errorf("fault driver: query prepared: %w", err)
+	}
+	return rows, nil
 }
 
 func (c *faultConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {

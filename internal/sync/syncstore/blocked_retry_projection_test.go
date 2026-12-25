@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -13,11 +14,11 @@ func TestGroupBlockedRetryWork_GroupsAndNormalizesPaths(t *testing.T) {
 	t.Parallel()
 
 	grouped := GroupBlockedRetryWork([]syncdomain.RetryWorkRow{
-		{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Path: "Shared/Docs/b.txt", Blocked: true},
-		{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Path: "Shared/Docs/a.txt", Blocked: true},
-		{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Path: "Shared/Docs/a.txt", Blocked: true},
-		{ScopeKey: syncdomain.SKService(), Path: "", Blocked: true},
-		{ScopeKey: syncdomain.ScopeKey{}, Path: "ignored.txt", Blocked: true},
+		{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Item: syncfixture.ItemAt("Shared/Docs/b.txt"), Path: "Shared/Docs/b.txt"},
+		{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt"},
+		{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt"},
+		{ScopeKey: syncdomain.SKService(), Path: ""},
+		{ScopeKey: syncdomain.ScopeKey{}, Item: syncfixture.ItemAt("ignored.txt"), Path: "ignored.txt"},
 	})
 
 	assert.Equal(t, map[syncdomain.ScopeKey]blockedRetryGroup{

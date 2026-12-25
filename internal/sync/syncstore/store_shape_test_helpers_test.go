@@ -28,11 +28,11 @@ func testBlockedRetryWorkRow(
 	attemptCount int,
 ) *syncdomain.RetryWorkRow {
 	return &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt(path),
 		Path:         path,
 		OldPath:      oldPath,
 		ActionType:   actionType,
 		ScopeKey:     scopeKey,
-		Blocked:      true,
 		AttemptCount: attemptCount,
 	}
 }

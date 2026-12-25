@@ -31,9 +31,8 @@ func TestEmitActivity_ClassifiesOutcomesForDisplay(t *testing.T) {
 	emit(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: "c.txt", ActionType: syncdomain.ActionRemoteDelete, Err: failure}), errclass.ClassActionable)
 	emit(&syncdomain.ActionCompletion{Path: "d.txt", ActionType: syncdomain.ActionUpload}, errclass.ClassShutdown)
 	emit(&syncdomain.ActionCompletion{Path: "e.txt", ActionType: syncdomain.ActionUpload}, errclass.ClassSuperseded)
-	emit(&syncdomain.ActionCompletion{Path: "f.txt", ActionType: syncdomain.ActionBaselineUpdate}, errclass.ClassSuccess)
 
-	require.Len(t, got, 3, "shutdown, superseded and bookkeeping completions are not user activity")
+	require.Len(t, got, 3, "shutdown and superseded completions are not user activity")
 
 	assert.Equal(t, ActivityDownload, got[0].Kind)
 	assert.True(t, got[0].Success)
@@ -101,7 +100,7 @@ func TestRunOnce_DryRunActivityListsPlannedActions(t *testing.T) {
 }
 
 // A delete of a folder says so on its activity, done and planned, from the
-// planned action's view, and a report counts the folder deletes of a plan
+// planned action, and a report counts the folder deletes of a plan
 // apart, so the console's summary never calls a folder a file.
 //
 // Validates: R-6.6.18, R-6.6.19
@@ -112,17 +111,13 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 	var got []Activity
 	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
 
-	folderView := &syncdomain.PathView{Baseline: &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFolder}}
-	fileView := &syncdomain.PathView{Baseline: &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFile}}
+	const folder, file = syncdomain.ItemTypeFolder, syncdomain.ItemTypeFile
 	actions := []syncdomain.Action{
-		{Type: syncdomain.ActionLocalDelete, Path: "old", View: folderView},
-		{Type: syncdomain.ActionLocalDelete, Path: "old/a.txt", View: fileView},
-		{Type: syncdomain.ActionRemoteDelete, Path: "gone", View: folderView},
-		// OneDrive has a file where the folder deleted here was.
-		{Type: syncdomain.ActionLocalDelete, Path: "replaced", View: &syncdomain.PathView{
-			Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
-			Remote: &syncdomain.RemoteState{ItemType: syncdomain.ItemTypeFile},
-		}},
+		{Type: syncdomain.ActionLocalDelete, Path: "old", ItemType: folder},
+		{Type: syncdomain.ActionLocalDelete, Path: "old/a.txt", ItemType: file},
+		{Type: syncdomain.ActionRemoteDelete, Path: "gone", ItemType: folder},
+		// A file here took the name of the folder deleted on OneDrive.
+		{Type: syncdomain.ActionRemoteDelete, Path: "replaced", ItemType: folder},
 	}
 
 	for _, i := range []int{0, 3} {
@@ -133,9 +128,37 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 
 	require.Len(t, got, 6)
 	assert.True(t, got[0].Folder, "the done delete of a folder")
-	assert.True(t, got[1].Folder, "the done delete of a folder OneDrive has a file for")
+	assert.True(t, got[1].Folder, "the done delete of a folder a file here took the name of")
 	assert.True(t, got[2].Folder, "the planned delete of a folder")
 	assert.False(t, got[3].Folder, "the planned delete of a file")
 	assert.True(t, got[4].Folder, "the planned delete of a folder on OneDrive")
-	assert.True(t, got[5].Folder, "the planned delete of a folder OneDrive has a file for")
+	assert.True(t, got[5].Folder, "the planned delete of a folder a file here took the name of")
+}
+
+// A file that gets out of the way of OneDrive's is kept as a conflict copy:
+// the feed names the file, not a move the user did not make, and the pass
+// counts it apart from the moves.
+//
+// Validates: R-6.6.18, R-2.3.5
+func TestActivity_AConflictCopyIsNoMove(t *testing.T) {
+	t.Parallel()
+
+	eng, syncRoot := newTestEngine(t, newRunOnceBidirectionalMock(driveid.New(syncfixture.EngineTestDriveID)))
+	syncfixture.WriteLocalFile(t, syncRoot, "remote.txt", "made here under the same name")
+	var got []Activity
+	eng.listeners.Activity = func(a Activity) {
+		if a.Kind != ActivityDownload && a.Kind != ActivityUpload {
+			got = append(got, a)
+		}
+	}
+	for _, dryRun := range []bool{true, false} {
+		got = nil
+
+		report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{DryRun: dryRun})
+
+		require.NoError(t, err)
+		assert.Equal(t, []Activity{{Kind: ActivityConflictCopy, Path: "remote.txt", Planned: dryRun, Success: !dryRun}}, got)
+		assert.Equal(t, 1, report.ConflictCopies)
+		assert.Zero(t, report.Moves)
+	}
 }

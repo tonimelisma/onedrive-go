@@ -40,8 +40,8 @@ func TestBuildSyncStateInfo_DefaultsSamplingAndSorting(t *testing.T) {
 	t.Parallel()
 
 	snapshot := &syncstore.DriveStatusSnapshot{
-		BaselineFileCount: 11,
-		RemoteDriftItems:  2,
+		SyncedFileCount:  11,
+		RemoteDriftItems: 2,
 		DriveConditions: syncstore.DriveConditions{
 			RetryingItems: 3,
 			ObservationIssues: []syncdomain.ObservationIssueRow{
@@ -67,14 +67,14 @@ func TestBuildSyncStateInfo_DefaultsSamplingAndSorting(t *testing.T) {
 				},
 			},
 			BlockedRetryWork: []syncdomain.RetryWorkRow{
-				{Path: "Shared/A/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-				{Path: "Shared/A/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-				{Path: "Shared/A/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-				{Path: "Shared/A/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-				{Path: "Shared/B/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
-				{Path: "Shared/B/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
-				{Path: "Shared/B/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
-				{Path: "Shared/B/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
+				{Item: 1, Path: "Shared/A/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
+				{Item: 2, Path: "Shared/A/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
+				{Item: 3, Path: "Shared/A/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
+				{Item: 4, Path: "Shared/A/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
+				{Item: 5, Path: "Shared/B/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B")},
+				{Item: 6, Path: "Shared/B/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B")},
+				{Item: 7, Path: "Shared/B/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B")},
+				{Item: 8, Path: "Shared/B/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B")},
 			},
 		},
 	}
@@ -145,9 +145,9 @@ func TestBuildStatusConditionJSON_UsesCliOwnedPresentationBoundary(t *testing.T)
 			},
 		},
 		BlockedRetryWork: []syncdomain.RetryWorkRow{
-			{Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
+			{Item: 9, Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: 10, Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: 11, Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		},
 	}}, statusStoreRootDrive, false, 2)
 
@@ -260,10 +260,10 @@ func TestProjectStoredConditionGroups_MergesScopeFamiliesAndDedupesPaths(t *test
 			},
 		},
 		BlockedRetryWork: []syncdomain.RetryWorkRow{
-			{Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
-			{Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
+			{Item: 10, Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: 9, Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: 9, Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{Item: 11, Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		},
 	}}
 
@@ -318,6 +318,44 @@ func TestPrintIssueSection_RendersScopePathsAndNext(t *testing.T) {
 		"",
 		buf.String(),
 	)
+}
+
+// Validates: R-2.10.4
+func TestPrintIssueSection_SaysHowManyDeletesWait(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	require.NoError(t, printIssueSection(&buf, "", []statusConditionJSON{
+		{Title: "Local read blocked", Count: 1, Paths: []string{"docs"}, WaitingDeletes: 2},
+	}))
+	assert.Equal(t, ""+
+		"Local read blocked: 1 item\n"+
+		"  Missing here and kept on OneDrive until this is fixed: 2 items that may have been moved there\n"+
+		"\n"+
+		"  docs\n",
+		buf.String(),
+	)
+}
+
+// Validates: R-2.10.4
+func TestBuildStatusConditionJSON_OnlyWhatHidesSomethingHasWaitingDeletes(t *testing.T) {
+	t.Parallel()
+
+	waiting := map[string]int{}
+	for _, condition := range buildStatusConditionJSON(&syncstore.DriveStatusSnapshot{
+		WaitingDeletes: 2,
+		DriveConditions: syncstore.DriveConditions{
+			ObservationIssues: []syncdomain.ObservationIssueRow{
+				{Path: "docs", IssueType: syncdomain.IssueLocalReadDenied, ScopeKey: syncdomain.SKPermLocalRead("docs")},
+			},
+			HeldDeletes: []syncstore.HeldDeleteRow{{Path: "a", Side: "remote", ItemType: syncdomain.ItemTypeFile, ItemID: "id-1"}},
+		},
+	}, statusStoreRootDrive, false, defaultVisiblePaths) {
+		waiting[condition.ConditionType] = condition.WaitingDeletes
+	}
+	assert.Equal(t, map[string]int{
+		string(syncdomain.IssueLocalReadDenied): 2, string(syncdomain.IssueDeletesHeld): 0,
+	}, waiting)
 }
 
 func TestPrintDriveSyncSections_WritesHeadingAndConditions(t *testing.T) {
@@ -737,7 +775,7 @@ func TestRetryingPaths_OneAttemptIsSingular(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{"docs/a.txt (upload, 1 attempt)"}, retryingPaths([]syncdomain.RetryWorkRow{
-		{Path: "docs/a.txt", ActionType: syncdomain.ActionUpload, AttemptCount: 1},
+		{Item: 12, Path: "docs/a.txt", ActionType: syncdomain.ActionUpload, AttemptCount: 1},
 	}, false, 1))
 }
 
@@ -748,9 +786,9 @@ func TestBuildSyncStateInfo_ListsRetryingWork(t *testing.T) {
 	snapshot := &syncstore.DriveStatusSnapshot{DriveConditions: syncstore.DriveConditions{
 		RetryingItems: 3,
 		RetryingWork: []syncdomain.RetryWorkRow{
-			{Path: "docs/a.txt", ActionType: syncdomain.ActionUpload, AttemptCount: 9},
-			{Path: "docs/new.txt", OldPath: "docs/old.txt", ActionType: syncdomain.ActionRemoteMove, AttemptCount: 4},
-			{Path: "docs/c.txt", ActionType: syncdomain.ActionDownload, AttemptCount: 3},
+			{Item: 12, Path: "docs/a.txt", ActionType: syncdomain.ActionUpload, AttemptCount: 9},
+			{Item: 13, Path: "docs/new.txt", OldPath: "docs/old.txt", ActionType: syncdomain.ActionRemoteMove, AttemptCount: 4},
+			{Item: 14, Path: "docs/c.txt", ActionType: syncdomain.ActionDownload, AttemptCount: 3},
 		},
 	}}
 

@@ -153,10 +153,7 @@ func TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart(t *testing.T
 	}, "t2", driveID))
 
 	paths := remoteStatePathsByID(t, mgr)
-	assert.Equal(t, "dst", paths["dst"])
-	assert.Equal(t, "dst/same.txt", paths["d1"])
-	assert.Equal(t, remoteTwinShadowPath("dst", "src"), paths["src"])
-	assert.Equal(t, remoteTwinShadowPath("dst", "src")+"/same.txt", paths["s1"])
+	assert.Equal(t, map[string]string{"dst": "dst", "d1": "dst/same.txt", "src": "dst", "s1": "dst/same.txt"}, paths)
 	assert.Equal(t, []string{"dst"}, twinIssuePaths(t, mgr))
 }
 
@@ -271,48 +268,4 @@ func TestCommitObservation_RepeatedItemInOneWindowUsesItsLastObservation(t *test
 
 	assert.Equal(t, map[string]string{"a": "c.txt", "b": "a.txt"}, remoteStatePathsByID(t, mgr))
 	requireNoTransientTwins(t, mgr, logs)
-}
-
-// A child inside a parked folder that the window reports too, but then does
-// not place (a stale echo of our own placeholder), must not be "restored" to
-// its parked path :park:<folder>/<child> and stay there for good. It goes
-// back under its folder's current path, and no parked path ever survives a
-// window.
-//
-// Validates: R-2.12.7
-func TestCommitObservation_UnplacedChildOfAParkedFolderFollowsTheFolder(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.TestDriveID)
-	mgr, _ := orderTestStore(t)
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-		obsFolder("p", "P"), obsFile("c", "P/c.txt"),
-	}, "t1", driveID))
-	// c is our own upload: the baseline holds its content, and the pending
-	// create remembers the empty placeholder's eTag.
-	_, err := mgr.db.ExecContext(t.Context(), `
-		INSERT INTO baseline (item_id, path, parent_id, item_type, remote_size) VALUES ('c', 'P/c.txt', 'p', 'file', 5);
-		INSERT INTO pending_creates (item_id, path, parent_id) VALUES ('c', 'P/c.txt', 'p')`)
-	require.NoError(t, err)
-
-	stalePlaceholder := obsFile("c", "Q/c.txt")
-	stalePlaceholder.Size = 0
-	stalePlaceholder.ETag = "placeholder-etag"
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-		obsFolder("p", "Q"), stalePlaceholder,
-	}, "t2", driveID))
-
-	assert.Equal(t, map[string]string{"p": "Q", "c": "Q/c.txt"}, remoteStatePathsByID(t, mgr))
-}
-
-// Validates: R-2.12.7
-func TestRequireNoParkedRemoteRows_FailsTheWindow(t *testing.T) {
-	t.Parallel()
-
-	mgr := newTestStore(t)
-	_, err := mgr.db.ExecContext(t.Context(),
-		`INSERT INTO remote_state (drive_id, item_id, path, item_type) VALUES ('', 'x', ':park:x', 'file')`)
-	require.NoError(t, err)
-
-	require.Error(t, requireNoParkedRemoteRowsTx(t.Context(), mgr.db))
 }

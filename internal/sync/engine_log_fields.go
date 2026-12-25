@@ -5,7 +5,8 @@ import (
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -72,53 +73,45 @@ func plannedActionLogFields(action *syncdomain.Action) []any {
 	return fields
 }
 
-// plannedActionReasonFields are the facts the planner decided an action from:
-// what the item is on OneDrive, here and in the baseline. A side that is left
-// out holds no such item.
-func plannedActionReasonFields(action *syncdomain.Action) []any {
-	fields := []any{slog.String("item_id", action.ItemID)}
-	if action.Type == syncdomain.ActionFolderCreate {
-		fields = append(fields, slog.String("create_side", action.CreateSide.String()))
+// plannedActionReasonFields are the facts a step was decided from: what the
+// item is on OneDrive and here, and what took its place here. A side that is
+// left out does not hold the item.
+func plannedActionReasonFields(work *syncexec.StepWork) []any {
+	fields := []any{slog.String("item_id", work.ItemID)}
+	if work.Type == syncdomain.ActionFolderCreate {
+		fields = append(fields, slog.String("create_side", work.CreateSide.String()))
 	}
-	if action.DeleteConfirmed {
-		fields = append(fields, slog.Bool("delete_confirmed", true))
+	step := &work.Step
+	here, there := &step.Before, &step.Source
+	if step.Side == syncdecide.OneDrive {
+		here, there = there, here
 	}
-	view := action.View
-	if view == nil {
-		return fields
-	}
-	if view.Remote != nil {
-		fields = append(fields, slog.Group("remote",
-			slog.String("type", view.Remote.ItemType.String()),
-			slog.Int64("size", view.Remote.Size),
-			slog.String("hash", view.Remote.Hash),
-			slog.Int64("mtime", view.Remote.Mtime),
+	seen := func(name string, held *syncdecide.Held) {
+		if held.Presence != syncdecide.Has {
+			return
+		}
+		fields = append(fields, slog.Group(name,
+			slog.String("type", step.Type.String()),
+			slog.Int64("size", held.Facts.Size),
+			slog.String("hash", held.Facts.Hash),
+			slog.Int64("mtime", held.Facts.ModTime),
 		))
 	}
-	if view.Local != nil {
-		fields = append(fields, slog.Group("local",
-			slog.String("type", view.Local.ItemType.String()),
-			slog.Int64("size", view.Local.Size),
-			slog.String("hash", view.Local.Hash),
-			slog.Int64("mtime", view.Local.Mtime),
-		))
-	}
-	if view.Baseline != nil {
-		fields = append(fields, slog.Group("baseline",
-			slog.String("type", view.Baseline.ItemType.String()),
-			slog.String("remote_hash", view.Baseline.RemoteHash),
-			slog.String("local_hash", view.Baseline.LocalHash),
-			slog.Int64("local_mtime", view.Baseline.LocalMtime),
+	seen("remote", there)
+	seen("local", here)
+	if work.StandsHere != nil {
+		fields = append(fields, slog.Group("replaced_by",
+			slog.String("path", work.StandsHere.Path),
+			slog.String("type", work.StandsHere.Type.String()),
+			slog.Uint64("inode", work.StandsHere.Facts.Identity.Inode),
 		))
 	}
 
 	return fields
 }
 
-// planCountsLogGroup is a plan's actions by type, a type it has none of left
-// out.
-func planCountsLogGroup(actions []syncdomain.Action) slog.Attr {
-	counts := syncplan.CountByType(actions)
+// countsLogGroup is a plan's actions by type, a type it has none of left out.
+func countsLogGroup(counts map[syncdomain.ActionType]int) slog.Attr {
 	types := make([]syncdomain.ActionType, 0, len(counts))
 	for actionType := range counts {
 		types = append(types, actionType)

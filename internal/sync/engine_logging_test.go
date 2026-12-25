@@ -111,7 +111,7 @@ func TestEngineLog_RecordsEachPhaseOfAPassAndNoChangeListPosition(t *testing.T) 
 	capture := runLoggedBidirectionalPass(t)
 
 	for message, count := range map[string]struct{ key, value string }{
-		"sync startup checks complete":      {key: "baseline_entries", value: "0"},
+		"sync startup checks complete":      {key: "synced_entries", value: "0"},
 		"OneDrive state observed and saved": {key: "items", value: "1"},
 		"sync folder observed and saved":    {key: "rows", value: "1"},
 		"plan built":                        {key: "actions", value: "2"},
@@ -176,10 +176,10 @@ func TestEngineLog_FollowsTheWatchLifecycle(t *testing.T) {
 	require.NoError(t, <-done)
 
 	var phases []string
-	for _, record := range capture.With("watch phase changed") {
+	for _, record := range capture.With("run phase changed") {
 		phases = append(phases, record.Attrs["from"]+" "+record.Attrs["to"])
 	}
-	assert.Equal(t, []string{"starting ready", "ready running", "running draining", "draining stopped"}, phases)
+	assert.Equal(t, []string{"starting syncing", "syncing ready", "ready watching", "watching draining", "draining stopped"}, phases)
 	complete := requireOneRecord(t, capture, "bootstrap sync complete: no changes detected", "")
 	assert.NotEmpty(t, complete.Attrs["duration"])
 	requireOneRecord(t, capture, "shutdown drain ended", "")
@@ -195,11 +195,10 @@ func TestEngineLog_NamesEachActionANewPlanRetires(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	eng := newSingleOwnerEngineWith(t, func(inputs *engineInputs) { inputs.Logger = logger })
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
-	queued := rt.sched.AddForTest(&syncdomain.Action{
+	rt := testEngineFlow(t, eng)
+	queued := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionDownload, Path: "old.txt", DriveID: eng.driveID, ItemID: "old-item",
-	}, 7, nil)
-	require.NotNil(t, queued)
+	}, 7)
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
 

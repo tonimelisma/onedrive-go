@@ -33,15 +33,14 @@ func TestEngine_EachRunGetsADistinctRunID(t *testing.T) {
 func TestEngine_FlowInputsCopyTheConfigurationAndHooks(t *testing.T) {
 	t.Parallel()
 
-	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	in := eng.flowInputs()
 
 	assert.Equal(t, eng.driveID, in.cfg.driveID)
-	assert.Equal(t, syncRoot, in.cfg.syncRoot)
 	assert.Equal(t, eng.hooks.workerPoolSize(eng.transferWorkers), in.cfg.poolSize)
 	assert.Same(t, eng.syncTree, in.cfg.syncTree)
 	assert.True(t, in.hooks.assertInvariants, "the test engine's invariant checks are on")
-	assert.Same(t, eng.baseline, in.deps.store)
+	assert.Same(t, eng.store, in.deps.store)
 
 	eng.hooks.assertInvariants = false
 	assert.True(t, newEngineFlow(in).invariantChecksEnabled(), "a running flow keeps the hooks it started with")

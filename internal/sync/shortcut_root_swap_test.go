@@ -60,7 +60,7 @@ func TestEngine_SharedFoldersRenamedOntoEachOthersNamesKeepTheirOwnFolders(t *te
 				placeSharedFolders(t, eng)
 			}
 
-			roots, err := eng.baseline.ListShortcutRoots(t.Context())
+			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			for i := range roots {
 				assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[i].State, roots[i].BindingItemID)
@@ -153,7 +153,7 @@ func renameSharedFoldersOnline(t *testing.T, eng *testEngine, renames ...[2]stri
 	for _, renamed := range renames {
 		upserts = append(upserts, sharedFolderNamed(renamed[0], renamed[1]))
 	}
-	_, err := eng.baseline.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
+	_, err := eng.store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
 		Upserts:     upserts,
@@ -177,7 +177,7 @@ func assertEachSharedFolderIsItsOwn(
 ) {
 	t.Helper()
 
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
+	roots, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 2)
 	for i := range roots {

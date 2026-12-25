@@ -13,7 +13,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 func (flow *engineFlow) failAfterControlStateError(current *syncdomain.TrackedAction, err error) error {
@@ -27,7 +26,7 @@ func (flow *engineFlow) failAfterControlStateError(current *syncdomain.TrackedAc
 func (flow *engineFlow) applyRuntimeCompletionStage(
 	ctx context.Context,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) ([]*syncdomain.TrackedAction, error) {
 	if r == nil {
 		return nil, nil
@@ -64,13 +63,13 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 	if r.IsTrial && !r.TrialScopeKey.IsZero() && flow.sched.HasScope(r.TrialScopeKey) {
 		dispatched, err = flow.applyTrialCompletionDecision(ctx, r.TrialScopeKey, &decision, current, r, bl)
 	} else {
-		dispatched, err = flow.applyNormalCompletionDecision(ctx, &decision, current, r, bl)
+		err = flow.applyNormalCompletionDecision(ctx, &decision, current, r, bl)
 	}
 	if err != nil {
 		return dispatched, err
 	}
 
-	return flow.reduceReadyFrontierStage(ctx, bl, dispatched)
+	return flow.reduceReadyFrontierStage(ctx, dispatched)
 }
 
 func (flow *engineFlow) applyNormalCompletionDecision(
@@ -78,49 +77,47 @@ func (flow *engineFlow) applyNormalCompletionDecision(
 	decision *syncdomain.ResultDecision,
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
-) ([]*syncdomain.TrackedAction, error) {
+	bl syncdomain.SyncedState,
+) error {
 	handled, err := flow.maybeHandlePermissionFailure(ctx, decision, current, r, bl)
 	if err != nil {
-		return nil, flow.failAfterControlStateError(current, err)
+		return flow.failAfterControlStateError(current, err)
 	}
 	if handled {
-		return nil, nil
+		return nil
 	}
 
 	switch decision.Class {
 	case errclass.ClassInvalid:
 		if _, _, err := flow.applyResultPersistence(ctx, decision, r, nil); err != nil {
-			return nil, flow.failAfterControlStateError(current, err)
+			return flow.failAfterControlStateError(current, err)
 		}
 		flow.sched.Finished(current)
-		return nil, errors.New("classify action completion: invalid failure class")
+		return errors.New("classify action completion: invalid failure class")
 	case errclass.ClassSuccess:
-		dispatched, err := flow.applyCompletionSuccess(ctx, current, r)
-		if err != nil {
-			return nil, flow.failAfterControlStateError(nil, err)
+		if err := flow.applyCompletionSuccess(ctx, current, r); err != nil {
+			return flow.failAfterControlStateError(nil, err)
 		}
-		return dispatched, nil
 	case errclass.ClassShutdown:
-		flow.applyCompletedSubtree(current, r.ActionID, "shutdown action completion")
-		return nil, nil
+		flow.endAction(current, r.ActionID, "shutdown action completion")
+		return nil
 	case errclass.ClassSuperseded:
 		if err := flow.applySupersededCompletion(ctx, current, r, "superseded action completion"); err != nil {
-			return nil, flow.failAfterControlStateError(current, err)
+			return flow.failAfterControlStateError(current, err)
 		}
-		return nil, nil
+		return nil
 	case errclass.ClassFatal:
-		flow.applyCompletedSubtree(current, r.ActionID, "fatal action completion")
+		flow.recordError(decision, r) // while the action still has its step
+		flow.endAction(current, r.ActionID, "fatal action completion")
 		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
-		flow.recordError(decision, r)
-		return nil, fatalResultError(r)
+		return fatalResultError(r)
 	case errclass.ClassRetryableTransient, errclass.ClassScopeBlockingTransient, errclass.ClassActionable:
 		if err := flow.applyOrdinaryFailureEffects(ctx, current, decision, r); err != nil {
-			return nil, flow.failAfterControlStateError(current, err)
+			return flow.failAfterControlStateError(current, err)
 		}
 	}
 
-	return nil, nil
+	return nil
 }
 
 func (flow *engineFlow) applyTrialCompletionDecision(
@@ -129,7 +126,7 @@ func (flow *engineFlow) applyTrialCompletionDecision(
 	decision *syncdomain.ResultDecision,
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) ([]*syncdomain.TrackedAction, error) {
 	if decision.Class == errclass.ClassSuperseded {
 		flow.noteProbationMemberFinished(trialScopeKey, r.TrialScopeGeneration)
@@ -155,7 +152,7 @@ func (flow *engineFlow) applyTrialCompletionDecision(
 		}
 		return dispatched, nil
 	case syncsched.TrialOutcomeShutdown:
-		flow.applyCompletedSubtree(current, r.ActionID, "trial shutdown action completion")
+		flow.endAction(current, r.ActionID, "trial shutdown action completion")
 		return nil, nil
 	case syncsched.TrialOutcomeExtend:
 		if err := flow.applyTrialExtendDecision(ctx, current, r, trialScopeKey); err != nil {
@@ -170,9 +167,9 @@ func (flow *engineFlow) applyTrialCompletionDecision(
 		flow.recordError(decision, r)
 		return nil, nil
 	case syncsched.TrialOutcomeFatal:
-		flow.applyCompletedSubtree(current, r.ActionID, "trial fatal action completion")
-		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
 		flow.recordError(decision, r)
+		flow.endAction(current, r.ActionID, "trial fatal action completion")
+		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
 		return nil, fatalResultError(r)
 	}
 
@@ -183,7 +180,7 @@ func (flow *engineFlow) applySupersededCompletion(
 	ctx context.Context,
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
-	depGraphReason string,
+	reason string,
 ) error {
 	if err := flow.forgetRemoteItemProvenGone(ctx, r); err != nil {
 		return err
@@ -192,8 +189,8 @@ func (flow *engineFlow) applySupersededCompletion(
 		return err
 	}
 	flow.results.superseded++
-	if streak := flow.recordSupersede(r); streak >= supersedeParkThreshold {
-		if err := flow.parkWedgedAction(ctx, r, current); err != nil {
+	if streak := flow.recordSupersede(r); streak >= supersedeParkThreshold || flow.isParked(r) {
+		if err := flow.parkWedgedAction(ctx, r, current, streak); err != nil {
 			return err
 		}
 	} else if err := flow.clearRetryWorkOnSuperseded(ctx, r, current); err != nil {
@@ -204,8 +201,8 @@ func (flow *engineFlow) applySupersededCompletion(
 	if r != nil {
 		actionID = r.ActionID
 	}
-	flow.applyCompletedSubtree(current, actionID, depGraphReason)
-	flow.signals.markReplanNeeded()
+	flow.endAction(current, actionID, reason)
+	flow.markReplanNeeded()
 
 	return nil
 }
@@ -216,6 +213,7 @@ func (flow *engineFlow) forgetRemoteItemProvenGone(ctx context.Context, r *syncd
 	if r == nil || !errors.As(r.Err, &gone) || gone.ItemID == "" || flow.deps.store == nil {
 		return nil
 	}
+	flow.steps.goneFromOneDrive(gone.ItemID)
 	if err := flow.deps.store.ForgetRemoteItem(ctx, gone.ItemID); err != nil {
 		return fmt.Errorf("sync: forgetting remote item %s proven gone: %w", gone.ItemID, err)
 	}
@@ -226,7 +224,7 @@ func (flow *engineFlow) forgetRemoteItemProvenGone(ctx context.Context, r *syncd
 }
 
 // forgetLocalCtimeProvenChanged applies a local delete's content check to
-// local truth: the file no longer holds what its baseline row records, so the
+// local truth: the file no longer holds what its synced row records, so the
 // row loses its stored change time and the next scan reads the file instead
 // of trusting the row, and plans the change as the local edit it is.
 func (flow *engineFlow) forgetLocalCtimeProvenChanged(ctx context.Context, r *syncdomain.ActionCompletion) error {
@@ -234,7 +232,7 @@ func (flow *engineFlow) forgetLocalCtimeProvenChanged(ctx context.Context, r *sy
 	if r == nil || !errors.As(r.Err, &changed) || flow.deps.store == nil {
 		return nil
 	}
-	if err := flow.deps.store.ForgetBaselineLocalCtime(ctx, changed.Path); err != nil {
+	if err := flow.deps.store.ForgetSyncedLocalCtime(ctx, changed.Path); err != nil {
 		return fmt.Errorf("sync: recording the changed content of %s: %w", changed.Path, err)
 	}
 	flow.deps.logger.Debug("a file kept from a delete has changed; the next scan reads it",
@@ -247,29 +245,24 @@ func (flow *engineFlow) applyCompletionSuccess(
 	ctx context.Context,
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
-) ([]*syncdomain.TrackedAction, error) {
-	return flow.applyTrackedActionSuccess(ctx, current, r, "successful action completion")
-}
-
-func (flow *engineFlow) applyTrackedActionSuccess(
-	ctx context.Context,
-	current *syncdomain.TrackedAction,
-	r *syncdomain.ActionCompletion,
-	depGraphReason string,
-) ([]*syncdomain.TrackedAction, error) {
+) error {
 	if flow.sched.Finished(current) {
 		flow.noteColdStartSuccess(current)
 	}
 	flow.results.succeeded++
+	if r != nil {
+		delete(flow.results.open, r.ActionID)
+	}
 	flow.clearSupersedeStreak(r)
 	var clearErr error
-	if current != nil {
-		clearErr = flow.clearRetryWorkOnActionSuccess(ctx, &current.Action)
-	} else {
-		clearErr = flow.clearRetryWorkOnSuccess(ctx, r)
+	switch {
+	case current != nil:
+		clearErr = flow.clearRetryWorkOnSuccess(ctx, syncdomain.RetryWorkForAction(&current.Action))
+	case r != nil:
+		clearErr = flow.clearRetryWorkOnSuccess(ctx, syncdomain.RetryWorkForCompletion(r))
 	}
 	if clearErr != nil {
-		return nil, clearErr
+		return clearErr
 	}
 	if r != nil {
 		flow.sched.ObserveSuccess()
@@ -282,10 +275,28 @@ func (flow *engineFlow) applyTrackedActionSuccess(
 	case r != nil:
 		actionID = r.ActionID
 	default:
-		return nil, nil
+		return nil
 	}
+	flow.completeAction(actionID, "successful action completion")
 
-	return flow.admitReadyAfterSuccessfulAction(ctx, actionID, depGraphReason)
+	return nil
+}
+
+// completeAction ends an action and tells the decision how its step ended,
+// which frees the steps that waited for it.
+func (flow *engineFlow) completeAction(actionID int64, reason string) {
+	if !flow.sched.Complete(actionID) {
+		panic(fmt.Sprintf("sync: complete unknown action ID %d during %s", actionID, reason))
+	}
+	flow.steps.done(actionID)
+}
+
+// endAction ends an action that did not succeed and is not kept for a retry.
+func (flow *engineFlow) endAction(current *syncdomain.TrackedAction, actionID int64, reason string) {
+	flow.sched.Finished(current)
+	if current != nil {
+		flow.completeAction(actionID, reason)
+	}
 }
 
 // applyOrdinaryFailureEffects handles post-routing side effects for normal
@@ -364,11 +375,9 @@ func (flow *engineFlow) persistFailureWithScopeEffects(
 		!flow.sched.HasScope(decision.ScopeKey):
 		// The failure names a scope, but detection has not crossed its
 		// window yet (a 507 needs three paths in ten seconds) and no scope
-		// is active: there is nothing to block under. Recorded blocked, the
-		// row would name a scope that does not exist, which nothing ever
-		// trials or releases (R-2.10.33; live on 2026-11-03). It is
-		// timed retry work carrying the scope as evidence; the activation a
-		// later failure brings blocks it then.
+		// is active: there is nothing to block under. It is timed retry
+		// work (R-2.10.33); a scope that a later failure activates holds it
+		// when it is admitted again.
 		persistAs = decisionAsScopeEvidence(decision)
 	}
 
@@ -448,10 +457,10 @@ func (flow *engineFlow) armFailureTimers(
 	persisted bool,
 ) {
 	if decision.Class == errclass.ClassScopeBlockingTransient {
-		flow.signals.armTrialTimer()
+		flow.armTrialTimer()
 	}
 	if persisted {
-		flow.signals.armRetryTimer()
+		flow.armRetryTimer()
 	}
 }
 
@@ -530,103 +539,6 @@ func (flow *engineFlow) applyFatalAuthEffects(
 	)
 }
 
-func (flow *engineFlow) applyPublicationMutation(ctx context.Context, ta *syncdomain.TrackedAction) error {
-	mutation, err := syncstore.PublicationMutationFromAction(&ta.Action, flow.cfg.driveID)
-	if err == nil {
-		err = flow.deps.store.CommitMutation(ctx, mutation)
-	}
-	return err
-}
-
-func partitionPublicationFrontier(ready []*syncdomain.TrackedAction) ([]*syncdomain.TrackedAction, []*syncdomain.TrackedAction) {
-	concrete := make([]*syncdomain.TrackedAction, 0, len(ready))
-	publication := make([]*syncdomain.TrackedAction, 0, len(ready))
-
-	for _, ta := range ready {
-		if ta == nil {
-			continue
-		}
-		if syncdomain.IsPublicationOnlyActionType(ta.Action.Type) {
-			publication = append(publication, ta)
-			continue
-		}
-		concrete = append(concrete, ta)
-	}
-
-	return concrete, publication
-}
-
-func (flow *engineFlow) failPublicationDrainAction(
-	ctx context.Context,
-	bl syncdomain.BaselineView,
-	current *syncdomain.TrackedAction,
-	cause error,
-) ([]*syncdomain.TrackedAction, error) {
-	completion := syncexec.CompletionFromTrackedAction(current, nil, cause)
-	// The engine runs publication-only actions itself, under the run's
-	// context, so it is the one to say whether that run had ended.
-	completion.RunEnded = syncdomain.RunEnded(ctx, cause)
-	return flow.applyRuntimeCompletionStage(ctx, &completion, bl)
-}
-
-func (flow *engineFlow) applyPublicationDrainAction(
-	ctx context.Context,
-	bl syncdomain.BaselineView,
-	current *syncdomain.TrackedAction,
-) ([]*syncdomain.TrackedAction, error) {
-	if err := flow.applyPublicationMutation(ctx, current); err != nil {
-		return flow.failPublicationDrainAction(ctx, bl, current, err)
-	}
-
-	return flow.completePublicationDrainAction(ctx, current)
-}
-
-func (flow *engineFlow) completePublicationDrainAction(
-	ctx context.Context,
-	current *syncdomain.TrackedAction,
-) ([]*syncdomain.TrackedAction, error) {
-	if current == nil {
-		return nil, nil
-	}
-
-	flow.deps.logger.Debug("action completed", append(flow.actionLogFields(current), slog.Bool("success", true))...)
-
-	return flow.applyTrackedActionSuccess(ctx, current, nil, "successful action completion")
-}
-
-// runPublicationDrainStage keeps publication-only actions on the engine/store
-// side of the runtime boundary. It durably applies publication work, routes
-// publication failures through the same runtime completion stage, and returns
-// only the remaining concrete worker frontier. If it returns an error, the
-// returned slice contains exact actions the caller still owns and should
-// complete as shutdown instead of dispatching. A stopping run never gets here
-// (reduceReadyFrontier).
-func (flow *engineFlow) runPublicationDrainStage(
-	ctx context.Context,
-	bl syncdomain.BaselineView,
-	ready []*syncdomain.TrackedAction,
-) ([]*syncdomain.TrackedAction, error) {
-	concrete, publication := partitionPublicationFrontier(ready)
-	queue := append([]*syncdomain.TrackedAction(nil), publication...)
-
-	for len(queue) > 0 {
-		current := queue[0]
-		queue = queue[1:]
-		flow.hooks.recordFrontierStep(frontierPublished, current)
-
-		released, err := flow.applyPublicationDrainAction(ctx, bl, current)
-		if err != nil {
-			return append(concrete, queue...), err
-		}
-
-		nextConcrete, nextPublication := partitionPublicationFrontier(released)
-		concrete = append(concrete, nextConcrete...)
-		queue = append(queue, nextPublication...)
-	}
-
-	return concrete, nil
-}
-
 // recordRetryWork records a failure's retry_work and returns the row the
 // store wrote. activation, when not nil, is the block scope the failure
 // activates; the failure must then be blocked under that scope, and its row is
@@ -665,12 +577,11 @@ func (flow *engineFlow) recordRetryWork(
 	var row *syncdomain.RetryWorkRow
 	var recErr error
 	if blocked {
-		row, recErr = flow.retryWork.recordBlocked(ctx, flow.deps.store, syncdomain.RetryWorkKeyForCompletion(r), scopeKey,
+		row, recErr = flow.retryWork.recordBlocked(ctx, flow.deps.store, syncdomain.RetryWorkForCompletion(r), scopeKey,
 			activation.storeRow())
 	} else {
 		failure := &syncdomain.RetryWorkFailure{
-			Work:     syncdomain.RetryWorkKeyForCompletion(r),
-			ScopeKey: scopeKey,
+			Work: syncdomain.RetryWorkForCompletion(r),
 		}
 		if actionable {
 			failure.ConditionType = decision.ConditionType

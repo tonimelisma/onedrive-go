@@ -160,8 +160,13 @@ func assertStartupWarnsAndStartsWhenTheClearFails(t *testing.T, clearErr error) 
 	assert.Empty(t, signInRequirementOf(t, eng, account), "the next start clears it")
 }
 
-// faultComparisonQuery is a fragment of the planner's comparison query alone.
-const faultComparisonQuery = "FROM comparison_flags\nORDER BY path"
+// planningQuery is a fragment of a query that reads the state a decision is
+// made from alone, and what an error of it says.
+func planningQuery(t *testing.T) (fragment, says string) {
+	t.Helper()
+
+	return "INSERT INTO settled", "finding what is settled"
+}
 
 // A planning-state load error reads the same in a one-shot pass, the watch's
 // bootstrap and a watch replan, keeps its cause, and names the failed query
@@ -171,26 +176,27 @@ const faultComparisonQuery = "FROM comparison_flags\nORDER BY path"
 func TestPlanningLoadError_SameTextInOneShotAndWatch(t *testing.T) {
 	t.Parallel()
 
-	eng, fault := newTestEngineOnFaultStore(t, &syncfixture.EngineMockClient{}, nil)
+	eng, fault := newTestEngineOnFaultStore(t, &syncfixture.EngineMockClient{})
 	ctx := t.Context()
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
-	fault.Arm(faultComparisonQuery, syncfixture.ErrInjectedFault)
-	_, oneShotErr := newOneShotRunner(eng.Engine).runLiveCurrentPlan(ctx, bl, syncdomain.SyncBidirectional, RunOptions{})
+	query, says := planningQuery(t)
+	fault.Arm(query, syncfixture.ErrInjectedFault)
+	_, oneShotErr := newEngineFlow(eng.flowInputs()).runCurrentPlan(ctx, bl, syncdomain.SyncBidirectional, RunOptions{})
 	require.ErrorIs(t, oneShotErr, syncfixture.ErrInjectedFault, "one-shot")
 
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
-	fault.Arm(faultComparisonQuery, syncfixture.ErrInjectedFault)
-	_, bootstrapErr := rt.runBootstrapCurrentPlan(ctx, bl, syncdomain.SyncBidirectional)
+	rt := testEngineFlow(t, eng)
+	fault.Arm(query, syncfixture.ErrInjectedFault)
+	_, bootstrapErr := rt.runCurrentPlan(ctx, bl, syncdomain.SyncBidirectional, RunOptions{})
 	require.ErrorIs(t, bootstrapErr, syncfixture.ErrInjectedFault, "watch bootstrap")
-	fault.Arm(faultComparisonQuery, syncfixture.ErrInjectedFault)
+	fault.Arm(query, syncfixture.ErrInjectedFault)
 	_, replanErr := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncBidirectional, nil)
 	require.ErrorIs(t, replanErr, syncfixture.ErrInjectedFault, "watch replan")
 
 	assert.Equal(t, oneShotErr.Error(), bootstrapErr.Error(), "one-shot and watch bootstrap")
 	assert.Equal(t, oneShotErr.Error(), replanErr.Error(), "one-shot and watch replan")
-	assert.Equal(t, 1, strings.Count(oneShotErr.Error(), "querying comparison state"), oneShotErr.Error())
+	assert.Equal(t, 1, strings.Count(oneShotErr.Error(), says), oneShotErr.Error())
 	assert.Equal(t, 3, fault.Fired(), "each path read the planning state")
 }

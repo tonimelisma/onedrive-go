@@ -47,7 +47,6 @@ func allCrashPoints() []string {
 		CrashPointRemoteDeleteDone,
 		CrashPointCommitObservation,
 		CrashPointCommitOutcome,
-		CrashPointLocalMoveDestinationRemoved,
 	}
 }
 

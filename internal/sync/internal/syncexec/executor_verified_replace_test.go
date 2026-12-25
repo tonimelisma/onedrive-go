@@ -19,28 +19,21 @@ import (
 )
 
 // syncedContent is what the file a local delete test removes holds, as its
-// baseline records it.
+// synced state records it.
 const syncedContent = "synced\n"
 
-// localDeleteActionFor is the local delete of path, a file whose baseline
+// localDeleteActionFor is the local delete of path, a file whose the synced state
 // records syncedContent.
-func localDeleteActionFor(t *testing.T, path string) *syncdomain.Action {
+func localDeleteActionFor(t *testing.T, path string) *ActionForTest {
 	t.Helper()
 
 	hash := syncfixture.HashContentQuickXor(t, syncedContent)
-	return &syncdomain.Action{
+	return &ActionForTest{
 		Type:    syncdomain.ActionLocalDelete,
 		Path:    path,
 		ItemID:  "item-" + path,
 		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Path: path,
-			Baseline: &syncdomain.BaselineEntry{
-				Path: path, ItemID: "item-" + path, ItemType: syncdomain.ItemTypeFile,
-				LocalHash: hash, RemoteHash: hash,
-				LocalSize: int64(len(syncedContent)), LocalSizeKnown: true,
-			},
-		},
+		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFile, Hash: hash, Size: int64(len(syncedContent))},
 	}
 }
 
@@ -51,9 +44,9 @@ func TestDeleteLocalFile_RemovesTheVerifiedFile(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	syncfixture.WriteExecTestFile(t, syncRoot, "docs/a.txt", syncedContent)
 
-	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "docs/a.txt"))
+	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "docs/a.txt").Work())
 
-	syncfixture.RequireOutcomeSuccess(t, &outcome)
+	require.NoError(t, outcome.Err)
 	assert.Empty(t, syncfixture.LocalNames(t, filepath.Join(syncRoot, "docs")), "neither the file nor a set-aside copy is left")
 }
 
@@ -77,10 +70,10 @@ func TestDeleteLocalFile_FileReplacedMidHashSurvives(t *testing.T) {
 		return hash, nil
 	}
 
-	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "a.txt"))
+	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "a.txt").Work())
 
-	syncfixture.RequireOutcomeFailure(t, &outcome)
-	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, outcome.Err)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
 	data, err := os.ReadFile(target) //nolint:gosec // test reads its own temp tree
 	require.NoError(t, err)
 	assert.Equal(t, "new edit\n", string(data), "the new content must survive")
@@ -116,22 +109,22 @@ func TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept(t *testing.T) {
 		return hash, nil
 	}
 
-	o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteDownload(t.Context(), syncfixture.DatabaseDownloadAction())
+	o := NewExecution(cfg).ExecuteDownload(t.Context(), databaseDownload().Work())
 
 	assert.Equal(t, 2, checks, "checked before the download and again before the rename")
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 	requireExecFileContent(t, syncRoot, "app.db", "new edit\n")
 }
 
 // A download may replace a local file only when that file is still the
 // synced version. The plan's local hash is checked when it has one; when it
-// has none, the baseline's local hash stands in, so an edit that kept size and
+// has none, the synced state's local hash stands in, so an edit that kept size and
 // mtime (a `cp -p` or `touch -r` edit) is never overwritten. When neither has
 // one, nothing proves the file was synced and it is kept.
 //
 // Validates: R-2.2.5
-func TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded(t *testing.T) {
+func TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -140,13 +133,11 @@ func TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded(t *testin
 		remote = "remote version"
 	)
 	for _, tt := range []struct {
-		name         string
-		plannedHash  bool
-		noSyncedHash bool
+		name        string
+		plannedHash bool
 	}{
 		{name: "planned hash", plannedHash: true},
 		{name: "no planned hash"},
-		{name: "no hash at all", noSyncedHash: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -162,85 +153,30 @@ func TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded(t *testin
 			info, err := os.Stat(target)
 			require.NoError(t, err)
 
-			syncedHash := syncfixture.TestQuickXor(synced)
-			planned := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Size: info.Size(), Mtime: info.ModTime().UnixNano()}
+			planned := &HereForTest{ItemType: syncdomain.ItemTypeFile, Size: info.Size(), Mtime: info.ModTime().UnixNano()}
 			if tt.plannedHash {
-				// The scan reused the stale baseline hash for the edited file.
-				planned.Hash = syncedHash
+				// The scan reused the stale synced hash for the edited file.
+				planned.Hash = syncfixture.TestQuickXor(synced)
 			}
-			if tt.noSyncedHash {
-				syncedHash = ""
-			}
-			action := &syncdomain.Action{
+			action := &ActionForTest{
 				Type:    syncdomain.ActionDownload,
 				Path:    "doc.txt",
 				ItemID:  "item-doc",
 				DriveID: driveid.New(synctest.TestDriveID),
-				View: &syncdomain.PathView{
-					Local: planned,
-					Remote: &syncdomain.RemoteState{
-						ItemID: "item-doc", ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor(remote),
-						Size: int64(len(remote)), Mtime: 1,
-					},
-					Baseline: &syncdomain.BaselineEntry{
-						Path: "doc.txt", ItemID: "item-doc", ItemType: syncdomain.ItemTypeFile,
-						LocalHash: syncedHash, LocalSize: info.Size(), LocalSizeKnown: true,
-						LocalMtime: info.ModTime().UnixNano(),
-					},
+				Local:   planned,
+				Remote: &ThereForTest{
+					ItemID: "item-doc", ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor(remote),
+					Size: int64(len(remote)), Mtime: 1,
 				},
 			}
 
-			o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteDownload(t.Context(), action)
+			o := NewExecution(cfg).ExecuteDownload(t.Context(), action.Work())
 
-			syncfixture.RequireOutcomeFailure(t, &o)
-			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+			require.Error(t, o.Err)
+			require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 			data, err := os.ReadFile(target) //nolint:gosec // test reads its own temp tree
 			require.NoError(t, err)
 			assert.Equal(t, edited, string(data), "the unsynced local edit survives")
 		})
 	}
-}
-
-// Validates: R-2.17.9
-//
-// A replacing local move checks its source before it touches the destination.
-// A source that is no longer the synced item supersedes the move, and the
-// verified file at the destination stays where it is instead of having been
-// deleted first for a move that then never ran.
-func TestExecutor_LocalMove_StaleSourceLeavesTheReplacedDestinationInPlace(t *testing.T) {
-	t.Parallel()
-
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
-	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "alpha\n")
-	syncfixture.WriteExecTestFile(t, syncRoot, "b.txt", "bravo\n")
-	plannedHash, err := e.hashFile(t.Context(), filepath.Join(syncRoot, "b.txt"))
-	require.NoError(t, err)
-	info, err := os.Stat(filepath.Join(syncRoot, "b.txt"))
-	require.NoError(t, err)
-	source, err := e.syncTree.IdentityNoFollow("a.txt")
-	require.NoError(t, err)
-
-	action := &syncdomain.Action{
-		Type:               syncdomain.ActionLocalMove,
-		Path:               "b.txt",
-		OldPath:            "a.txt",
-		ReplaceLocalTarget: true,
-		View: &syncdomain.PathView{
-			Path:  "b.txt",
-			Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: plannedHash, Size: info.Size()},
-			// The synced item had another inode: a.txt is not it any more.
-			Baseline: &syncdomain.BaselineEntry{
-				Path: "a.txt", ItemType: syncdomain.ItemTypeFile,
-				LocalDevice: source.Device, LocalInode: source.Inode + 1, LocalHasIdentity: true,
-			},
-		},
-	}
-
-	o := e.ExecuteMove(t.Context(), action)
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	data, err := os.ReadFile(filepath.Join(syncRoot, "b.txt")) //nolint:gosec // test reads its own temp tree
-	require.NoError(t, err)
-	assert.Equal(t, "bravo\n", string(data), "the destination is untouched")
 }

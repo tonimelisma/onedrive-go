@@ -16,6 +16,9 @@ type StoredConditionGroup struct {
 	ScopeKey      syncdomain.ScopeKey
 	Count         int
 	Paths         []string
+	// Hides says that what is missing elsewhere here may have been moved to the
+	// paths (DriveStatusSnapshot.WaitingDeletes).
+	Hides bool
 }
 
 type storedConditionGroupKey struct {
@@ -44,6 +47,7 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 			continue
 		}
 		group.Count++
+		group.Hides = group.Hides || issue.HidesWhatIsHere()
 		if issue.Path != "" {
 			group.Paths = append(group.Paths, issue.Path)
 		}

@@ -325,6 +325,7 @@ func printSyncStateSummaryLines(w io.Writer, indent string, ss *syncStateInfo) e
 		{count: ss.FileCount, format: indent + "Files: %d\n"},
 		{count: ss.LocalDrift, format: indent + "Local changes: %s\n"},
 		{count: ss.RemoteDrift, format: indent + "Remote changes: %s\n"},
+		{count: ss.WaitingForOneDrive, format: indent + "Waiting for OneDrive to show: %s\n"},
 		{count: ss.Retrying, format: indent + "Retrying: %s\n"},
 	}
 	for i := range countLines {

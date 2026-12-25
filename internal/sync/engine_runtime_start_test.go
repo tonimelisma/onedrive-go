@@ -18,36 +18,22 @@ func TestStartRuntimeStage_ReleasesDueHeldTrialImmediately(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	ctx := t.Context()
 
-	bl, err := eng.baseline.Load(ctx)
-	require.NoError(t, err)
-
 	scopeKey := syncdomain.SKService()
-	runtime := &runtimePlan{
-		builtCurrentPlan: builtCurrentPlan{
-			Plan: &syncdomain.ActionPlan{
-				Actions: []syncdomain.Action{{
-					Type: syncdomain.ActionUpload,
-					Path: "held.txt",
-					View: &syncdomain.PathView{Path: "held.txt"},
-				}},
-				Deps: [][]int{nil},
-			},
-		},
-		RetryRows: []syncdomain.RetryWorkRow{{
-			Path:         "held.txt",
-			ActionType:   syncdomain.ActionUpload,
-			ScopeKey:     scopeKey,
-			Blocked:      true,
-			AttemptCount: 1,
-		}},
-		BlockScopes: []*syncdomain.BlockScope{{
-			Key:           scopeKey,
-			TrialInterval: 10 * time.Second,
-			NextTrialAt:   eng.nowFunc().Add(-time.Second),
-		}},
-	}
+	runtime := plannedUploads(t, flow, "held.txt")
+	runtime.RetryRows = []syncdomain.RetryWorkRow{{
+		Item:         1,
+		Path:         "held.txt",
+		ActionType:   syncdomain.ActionUpload,
+		ScopeKey:     scopeKey,
+		AttemptCount: 1,
+	}}
+	runtime.BlockScopes = []*syncdomain.BlockScope{{
+		Key:           scopeKey,
+		TrialInterval: 10 * time.Second,
+		NextTrialAt:   eng.nowFunc().Add(-time.Second),
+	}}
 
-	outbox, dispatched, err := flow.startRuntimeStage(ctx, runtime, bl)
+	outbox, dispatched, err := flow.startRuntimeStage(ctx, runtime)
 	require.NoError(t, err)
 	require.True(t, dispatched)
 	require.Len(t, outbox, 1)

@@ -30,7 +30,7 @@ import (
 // through the drive's own items too, comes apart.
 type placement struct {
 	*shortcutRoots
-	bl      syncdomain.BaselineView
+	bl      syncdomain.SyncedState
 	records []syncshortcut.ShortcutRootRecord
 	scan    placementScan
 	// tried is the shared folders for which something failed: not again in this
@@ -349,7 +349,7 @@ func (p *placement) modeHolds(
 }
 
 // isSyncedFolder reports whether found is the folder entry was synced as.
-func isSyncedFolder(entry *syncdomain.BaselineEntry, found synctree.RootIdentity) bool {
+func isSyncedFolder(entry *syncdomain.SyncedEntry, found synctree.RootIdentity) bool {
 	own, known := entry.FileIdentity()
 
 	return known && entry.ItemType == syncdomain.ItemTypeFolder && synctree.SameFolder(
@@ -359,7 +359,7 @@ func isSyncedFolder(entry *syncdomain.BaselineEntry, found synctree.RootIdentity
 // syncedFolderAt is the drive's own synced folder that is at the stored path
 // dir now, nil when that is none. It is known by its identity: the drive's own
 // sync may not have recorded its new path yet.
-func (p *placement) syncedFolderAt(dir string) *syncdomain.BaselineEntry {
+func (p *placement) syncedFolderAt(dir string) *syncdomain.SyncedEntry {
 	found, ok := p.syncTree.FolderAt(dir)
 	if !ok {
 		return nil
@@ -576,9 +576,9 @@ func (p *placement) ownFolderLeaves(ctx context.Context, localPath string, found
 }
 
 // syncedAs is the drive's own synced folder with this identity, nil when none.
-func syncedAs(synced syncdomain.BaselineView, found synctree.RootIdentity) *syncdomain.BaselineEntry {
-	var as *syncdomain.BaselineEntry
-	synced.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
+func syncedAs(synced syncdomain.SyncedState, found synctree.RootIdentity) *syncdomain.SyncedEntry {
+	var as *syncdomain.SyncedEntry
+	synced.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) {
 		if isSyncedFolder(&entry, found) {
 			as = &entry
 		}
@@ -767,9 +767,20 @@ func (p *placement) ownItemLeaves(ctx context.Context, row *syncdomain.RemoteSta
 		}
 		was, synced := p.bl.GetByID(there.ItemID)
 
-		return !synced || syncdomain.RemoteContentDiffersFromBaseline(
-			&syncdomain.RemoteState{Hash: there.Hash, Size: there.Size, SizeKnown: there.SizeKnown}, &was)
+		return !synced || changedOnline(&there, &was)
 	}), nil
+}
+
+// changedOnline reports whether a file on OneDrive has another content than was synced.
+func changedOnline(there *syncdomain.RemoteStateRow, was *syncdomain.SyncedEntry) bool {
+	if there.ItemType != syncdomain.ItemTypeFile {
+		return false
+	}
+	if there.Hash != "" && was.RemoteHash != "" {
+		return there.Hash != was.RemoteHash
+	}
+
+	return there.SizeKnown != was.RemoteSizeKnown || there.Size != was.RemoteSize
 }
 
 // setShortcutAside is setFolderAside for the shortcut. The name it is to have is

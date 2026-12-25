@@ -51,7 +51,8 @@ func TestContentDriveIDForRead_ReadsPersistedValueFromDB(t *testing.T) {
 
 	require.NoError(t, store.CommitObservationCursor(ctx, driveID, "token-from-db"))
 
-	reopened, err := NewSyncStore(ctx, syncStorePathForStoreScopeTest(t, store), synctest.TestLogger(t))
+	reopened, err := OpenSyncStoreForTest(
+		ctx, syncStorePathForStoreScopeTest(t, store), synctest.TestLogger(t), true, nil, Hooks{})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, reopened.Close(context.Background()))

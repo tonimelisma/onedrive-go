@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -26,33 +27,6 @@ const (
 		path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity
 		FROM local_state
 		WHERE path = ?`
-
-	// sqlBackfillBaselineIdentity records the observed filesystem identity on
-	// baseline rows that predate identity tracking, so a later rename of the
-	// same item pairs as a move (R-2.17.1). A folder needs only the same path
-	// and type: it has no content of its own. A file must also still match the
-	// baseline's content facts, so identity is never attached to content the
-	// baseline did not record.
-	sqlBackfillBaselineIdentity = `UPDATE baseline
-		SET local_device = l.local_device,
-			local_inode = l.local_inode,
-			local_birth_time = l.local_birth_time,
-			local_has_identity = 1
-		FROM local_state l
-		WHERE l.path = baseline.path
-			AND baseline.local_has_identity = 0
-			AND l.local_has_identity = 1
-			AND COALESCE(l.item_type, '') = COALESCE(baseline.item_type, '')
-			AND (
-				COALESCE(baseline.item_type, '') = 'folder'
-				OR (
-					COALESCE(baseline.item_type, '') = 'file'
-					AND NULLIF(baseline.local_hash, '') IS NOT NULL
-					AND l.hash = baseline.local_hash
-					AND l.size = baseline.local_size
-					AND l.mtime = baseline.local_mtime
-				)
-			)`
 )
 
 // LocalSnapshotCommit is what one full local scan commits.
@@ -104,18 +78,13 @@ func (s *SyncStore) CommitLocalSnapshot(
 	if err != nil {
 		return result, err
 	}
-	var patch baselineCachePatch
-	if change.identitiesBackfilled > 0 {
-		patch, err = s.reloadPatchTx(ctx, tx)
-		if err != nil {
-			return result, fmt.Errorf("syncstore: reloading baseline cache after identity backfill: %w", err)
-		}
-	}
 
 	if err = tx.Commit(); err != nil {
 		return result, fmt.Errorf("syncstore: committing local_state transaction: %w", err)
 	}
-	s.applyBaselineCachePatch(patch)
+	if change.itemsRenumbered > 0 {
+		s.forgetCachedSyncedState()
+	}
 	// An idle safety scan commits a snapshot that changes nothing, every few
 	// minutes: no record.
 	if change != (localSnapshotChange{}) {
@@ -124,7 +93,7 @@ func (s *SyncStore) CommitLocalSnapshot(
 			slog.Int("upserted", change.upserted),
 			slog.Int("deleted", change.deleted),
 			slog.Bool("findings_changed", change.findingsChanged),
-			slog.Int64("identities_backfilled", change.identitiesBackfilled),
+			slog.Int64("items_renumbered", change.itemsRenumbered),
 			slog.Bool("local_truth_restored", change.truthRestored),
 			slog.Bool("sync_root_bound", change.syncRootBound),
 			slog.Int64("kept_folders_forgotten", change.keptFoldersForgotten),
@@ -147,7 +116,7 @@ type localSnapshotChange struct {
 	findingsChanged      bool
 	truthRestored        bool
 	syncRootBound        bool
-	identitiesBackfilled int64
+	itemsRenumbered      int64
 	keptFoldersForgotten int64
 	cachedHashesDropped  int64
 	mountsRecorded       int64
@@ -207,7 +176,7 @@ func (s *SyncStore) commitLocalSnapshotTx(
 }
 
 // replaceLocalTruthTx writes the snapshot's rows and what follows from them:
-// the prunes, the identity backfill and the complete-truth mark. It adds what
+// the prunes, the device number of the items and the complete-truth mark. It adds what
 // it changed to change.
 func replaceLocalTruthTx(
 	ctx context.Context,
@@ -218,33 +187,20 @@ func replaceLocalTruthTx(
 	if change.upserted, change.deleted, err = replaceLocalStateTx(ctx, tx, rows); err != nil {
 		return err
 	}
-	if change.keptFoldersForgotten, err = pruneKeptLocalFoldersTx(ctx, tx); err != nil {
+	if change.keptFoldersForgotten, err = pruneKeptFolderItemsTx(ctx, tx); err != nil {
 		return err
 	}
 	if change.cachedHashesDropped, err = pruneLocalHashCacheTx(ctx, tx); err != nil {
 		return err
 	}
-	if change.identitiesBackfilled, err = backfillBaselineIdentityTx(ctx, tx); err != nil {
-		return err
+	if change.upserted+change.deleted > 0 { // a device's number is in every row
+		if change.itemsRenumbered, err = renumberDeviceTx(ctx, tx); err != nil {
+			return err
+		}
 	}
 	change.truthRestored, err = markLocalTruthCompleteTx(ctx, tx)
 
 	return err
-}
-
-// backfillBaselineIdentityTx attaches the full snapshot's filesystem identity
-// to baseline rows that lack one and returns how many rows it changed.
-func backfillBaselineIdentityTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
-	result, err := tx.ExecContext(ctx, sqlBackfillBaselineIdentity)
-	if err != nil {
-		return 0, fmt.Errorf("syncstore: backfilling baseline identity: %w", err)
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("syncstore: counting backfilled baseline identities: %w", err)
-	}
-
-	return changed, nil
 }
 
 // ListLocalState returns the durable local snapshot rows in path order.
@@ -569,7 +525,7 @@ func recordMountBoundariesTx(ctx context.Context, tx sqlTxRunner, crossed []stri
 		change.mountsRecorded += changedRows(result)
 	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM mount_boundaries
-		WHERE path NOT IN (SELECT path FROM baseline) AND path NOT IN (SELECT path FROM local_state)`)
+		WHERE path NOT IN (SELECT path FROM synced) AND path NOT IN (SELECT path FROM local_state)`)
 	if err != nil {
 		return fmt.Errorf("syncstore: pruning mount boundaries: %w", err)
 	}
@@ -610,21 +566,21 @@ func queryPathsTx(ctx context.Context, runner sqlTxRunner, query, what string) (
 	return paths, nil
 }
 
-// pruneKeptLocalFoldersTx forgets kept folders (recordKeptLocalFolderTx) that
-// a full snapshot no longer shows as the same folder at the same path: one
-// the user deleted, moved or replaced. The kept row is aliased b so the one
-// SQL identity rule, sqlSameLocalEntryL, decides "the same folder". It returns
-// how many it forgot.
-func pruneKeptLocalFoldersTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
-	result, err := tx.ExecContext(ctx, `DELETE FROM kept_local_folders AS b
-		WHERE NOT EXISTS (
-			SELECT 1 FROM local_state l
-			WHERE l.path = b.path AND l.item_type = 'folder' AND l.local_has_identity = 1
-				AND `+sqlSameLocalEntryL+`
-		)`)
+// pruneKeptFolderItemsTx forgets the kept folders (keepFolderTx) that OneDrive
+// has again or that went here too, and returns how many.
+func pruneKeptFolderItemsTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
+	result, err := tx.ExecContext(ctx, `DELETE FROM kept_local_folders WHERE item NOT IN (
+		SELECT key FROM items WHERE l_presence = ? AND r_presence = ?)`, syncdecide.Has, syncdecide.Gone)
 	if err != nil {
-		return 0, fmt.Errorf("syncstore: pruning kept local folders: %w", err)
+		return 0, fmt.Errorf("syncstore: pruning the folders kept here: %w", err)
 	}
 
 	return changedRows(result), nil
 }
+
+// sqlSameLocalEntryL says that local_state row l and row b are the same entry:
+// the same device and inode, and the same birth time unless either row lacks
+// one (zero): synctree.SameIdentity in SQL. A reused inode number keeps device
+// and inode but not the birth time (R-2.17.1).
+const sqlSameLocalEntryL = `(l.local_device = b.local_device AND l.local_inode = b.local_inode` +
+	` AND (l.local_birth_time = 0 OR b.local_birth_time = 0 OR l.local_birth_time = b.local_birth_time))`

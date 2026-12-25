@@ -14,6 +14,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -122,10 +123,7 @@ func TestSyncStore_AMoveHereTakesTheSharedFoldersBelowAlong(t *testing.T) {
 	beside.BindingItemID, beside.LocalPath = "link-2", "docs-old/Team"
 	require.NoError(t, store.writeSharedFolders([]syncshortcut.ShortcutRootRecord{below, beside}))
 
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action: syncdomain.ActionLocalMove, Success: true, Path: "papers", OldPath: "docs",
-		DriveID: driveid.New(syncfixture.TestDriveID), ItemID: "docs-id", ItemType: syncdomain.ItemTypeFolder,
-	}))
+	commitFolderMoveHere(t, store, "docs", "papers")
 
 	read, err := store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
@@ -134,6 +132,25 @@ func TestSyncStore_AMoveHereTakesTheSharedFoldersBelowAlong(t *testing.T) {
 		at[read[i].BindingItemID] = read[i].LocalPath
 	}
 	assert.Equal(t, map[string]string{"link": "papers/Team", "link-2": "docs-old/Team"}, at)
+}
+
+// commitFolderMoveHere records that a step moved the synced folder from here to to.
+func commitFolderMoveHere(t *testing.T, store *SyncStore, from, to string) {
+	t.Helper()
+	was := syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: from}, Facts: syncdecide.Facts{ID: from + "-id"}}
+	there := was
+	there.Place.Name = to
+	item := syncdecide.Item{
+		Key: 1, Type: syncdomain.ItemTypeFolder, Agreed: &syncdecide.Agreement{Place: was.Place},
+		Sides: [2]syncdecide.Held{syncdecide.Here: was, syncdecide.OneDrive: there},
+	}
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	require.NoError(t, store.CommitStep(t.Context(), &StepCommit{
+		Step: &syncdecide.Step{
+			Kind: syncdecide.Move, Item: item.Key, Type: item.Type, Side: syncdecide.Here, Before: was, Source: there, To: there.Place,
+		},
+		Result: &syncdecide.Result{Facts: was.Facts, At: 1}, DriveID: driveid.New(syncfixture.TestDriveID),
+	}))
 }
 
 // Validates: R-2.5.10

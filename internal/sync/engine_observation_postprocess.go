@@ -35,7 +35,7 @@ func isFatalObserverError(err error) bool {
 	return errors.As(err, &fatal)
 }
 
-func (rt *watchRuntime) applyRemoteObservationBatch(
+func (rt *engineFlow) applyRemoteObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 ) error {
@@ -49,7 +49,7 @@ func (rt *watchRuntime) applyRemoteObservationBatch(
 		commitToken = batch.CursorToken
 	}
 
-	if len(batch.Observed) > 0 || commitToken != "" {
+	if batch.ToCommit() || commitToken != "" {
 		if err := rt.commitObservedItems(ctx, batch, commitToken); err != nil {
 			return fmt.Errorf("commit remote observations: %w", err)
 		}
@@ -97,7 +97,7 @@ func (rt *watchRuntime) applyRemoteObservationBatch(
 // placeObservedShortcuts puts the shared folders where they belong once the
 // observation that told of their shortcuts is saved, and has the drive plan
 // anew when that changed one. A stopping watch leaves that to the next start.
-func (rt *watchRuntime) placeObservedShortcuts(ctx context.Context, observed bool) error {
+func (rt *engineFlow) placeObservedShortcuts(ctx context.Context, observed bool) error {
 	placed := false
 	if observed && ctx.Err() == nil {
 		var err error
@@ -142,14 +142,17 @@ func batchObservationDebugNote(source syncobserve.RemoteObservationBatchSource) 
 	}
 }
 
-func (rt *watchRuntime) handleRemoteObservationBatch(
+func (rt *engineFlow) handleRemoteObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 ) error {
 	if batch.PollOnly {
-		// A poll that returned no items: nothing to commit and nothing to
-		// replan, only the time it began, which may settle create intents.
-		rt.dropGoneCreateIntentsAfterPoll(ctx, batch.PollStartedAt)
+		// A poll that returned no items: nothing to commit, and nothing to
+		// replan but what the last look had to leave open.
+		rt.notePoll(batch.PollStartedAt)
+		if rt.missedOwnWrite && rt.resources.dirtyBuf != nil {
+			rt.resources.dirtyBuf.MarkDirty()
+		}
 		batch.FinishApplied(nil)
 		return nil
 	}
@@ -172,8 +175,7 @@ func (rt *watchRuntime) handleRemoteObservationBatch(
 	if err := rt.applyRemoteObservationBatch(ctx, batch); err != nil {
 		return rt.handleRemoteObservationBatchApplyFailure(ctx, batch, err)
 	}
-	// Committed: every create the poll saw has been claimed by now.
-	rt.dropGoneCreateIntentsAfterPoll(ctx, batch.PollStartedAt)
+	rt.notePoll(batch.PollStartedAt)
 
 	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh {
 		rt.resources.refreshBackoff.Reset()
@@ -200,7 +202,7 @@ func (rt *watchRuntime) handleRemoteObservationBatch(
 	return nil
 }
 
-func (rt *watchRuntime) handleRemoteObservationBatchApplyFailure(
+func (rt *engineFlow) handleRemoteObservationBatchApplyFailure(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 	err error,
@@ -234,12 +236,12 @@ func (rt *watchRuntime) handleRemoteObservationBatchApplyFailure(
 	}
 }
 
-func (rt *watchRuntime) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObservationBatch) {
+func (rt *engineFlow) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObservationBatch) {
 	if rt.resources.dirtyBuf == nil {
 		return
 	}
 
-	replans := rt.remoteBatchHasPlannerVisibleEffects(batch)
+	replans := rt.remoteBatchNeedsReplan(batch)
 	if replans {
 		rt.resources.dirtyBuf.MarkDirty()
 	}
@@ -249,7 +251,7 @@ func (rt *watchRuntime) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObserv
 // logRemoteBatchApplied records a saved batch and whether it asks for a new
 // plan. A batch without items or a full check, which an idle listed shared
 // folder sends on every poll, leaves no record.
-func (rt *watchRuntime) logRemoteBatchApplied(batch *syncobserve.RemoteObservationBatch, replans bool) {
+func (rt *engineFlow) logRemoteBatchApplied(batch *syncobserve.RemoteObservationBatch, replans bool) {
 	if len(batch.Observed)+len(batch.Changes) == 0 && !batch.MarkFullRemoteRefresh && !batch.HasObservationFindings() {
 		return
 	}
@@ -272,24 +274,24 @@ func (rt *watchRuntime) logRemoteBatchApplied(batch *syncobserve.RemoteObservati
 	}
 }
 
-func (rt *watchRuntime) remoteBatchHasPlannerVisibleEffects(batch *syncobserve.RemoteObservationBatch) bool {
+func (rt *engineFlow) remoteBatchNeedsReplan(batch *syncobserve.RemoteObservationBatch) bool {
 	if len(batch.Changes) == 0 {
 		return false
 	}
 
-	return remoteChangesHavePlannerVisibleEffects(rt.cfg.contentFilter, batch.Changes)
+	return remoteChangesNeedReplan(rt.cfg.contentFilter, batch.Changes)
 }
 
-func remoteChangesHavePlannerVisibleEffects(filter syncdomain.ContentFilterConfig, changes []syncobserve.RemoteChange) bool {
+func remoteChangesNeedReplan(filter syncdomain.ContentFilterConfig, changes []syncobserve.RemoteChange) bool {
 	for i := range changes {
-		if remoteChangeHasPlannerVisibleEffect(filter, &changes[i]) {
+		if remoteChangeNeedsReplan(filter, &changes[i]) {
 			return true
 		}
 	}
 	return false
 }
 
-func remoteChangeHasPlannerVisibleEffect(filter syncdomain.ContentFilterConfig, change *syncobserve.RemoteChange) bool {
+func remoteChangeNeedsReplan(filter syncdomain.ContentFilterConfig, change *syncobserve.RemoteChange) bool {
 	visibility := syncdomain.NewContentFilter(filter)
 	if visibility.Visible(change.Path, change.ItemType) {
 		return true

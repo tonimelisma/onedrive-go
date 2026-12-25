@@ -27,7 +27,7 @@ type hashJob struct {
 
 // hashPhase hashes the jobs on at most checkWorkers goroutines and returns a
 // row for every hashed file, the ones whose content differs from the
-// baseline, and the skipped items of files that could not be read or
+// synced state, and the skipped items of files that could not be read or
 // whose hashing panicked: one corrupted file cannot end the scan. It fails
 // only when ctx is canceled before every job has started.
 func (o *LocalObserver) hashPhase(
@@ -159,7 +159,7 @@ func (o *LocalObserver) runHashWorkers(
 }
 
 // hashJobResult hashes one job's file and records its row, also as a
-// change when the content is new or differs from the baseline. A file it cannot read
+// change when the content is new or differs from the synced state. A file it cannot read
 // keeps an empty hash; a read failure other than "not found" is also a
 // skipped item, so the empty hash does not read as a content change.
 func (o *LocalObserver) hashJobResult(
@@ -200,9 +200,9 @@ func (o *LocalObserver) hashJobResult(
 	row := job.row
 	row.Hash = hash
 
-	// For modifies: check if hash matches baseline (no real change).
+	// For modifies: check if hash matches the synced state (no real change).
 	if !job.isNew && hash != "" {
-		if existing, found := o.baseline.GetByPath(job.row.Path); found && hash == existing.LocalHash {
+		if existing, found := o.synced.GetByPath(job.row.Path); found && hash == existing.LocalHash {
 			results.keep(&row, false)
 			o.scanLog.sameContent.Add(1)
 			return
@@ -231,7 +231,7 @@ func (o *LocalObserver) hashJobResult(
 // (Write events guarantee a follow-up), handleCreate and scanNewDirectory emit
 // with empty hash (Create events and directory scans have no guaranteed follow-up).
 //
-// The double os.Stat is intentional: pre-stat captures baseline metadata,
+// The double os.Stat is intentional: pre-stat captures synced-state metadata,
 // post-stat detects changes that occurred during hashing. The caller's earlier
 // stat cannot substitute because time may pass between the caller's stat and
 // the hash operation.

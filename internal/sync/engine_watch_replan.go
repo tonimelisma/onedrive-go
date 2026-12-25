@@ -20,12 +20,12 @@ import (
 //   - local observation failure is recoverable and reports applied=false
 //   - once the engine depends on authoritative local snapshot or runtime state,
 //     failures are fatal to watch
-func (rt *watchRuntime) runSteadyStateReplan(
+func (rt *engineFlow) runSteadyStateReplan(
 	ctx context.Context,
-	p *watchPipeline,
+	p *runPipeline,
 ) (bool, error) {
 	if p.bl == nil {
-		return false, errors.New("sync: steady-state replan requires loaded baseline")
+		return false, errors.New("sync: steady-state replan requires loaded synced state")
 	}
 
 	rt.deps.logger.Debug("processing watch steady-state replan",
@@ -58,16 +58,16 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	rt.upkeep.afterReplan(ctx)
 
 	installStart := rt.deps.now()
-	planned := len(runtime.Plan.Actions) // the install takes the actions out of the plan
-	rt.noteInstalledPlan(runtime.Plan)
-	dispatch, _, err := rt.startRuntimeStage(ctx, runtime, p.bl)
+	planned := runtime.Plan.Count() // the install takes the actions out of the plan
+	rt.noteInstalledPlan(runtime.Gaps)
+	dispatch, _, err := rt.startRuntimeStage(ctx, runtime)
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhaseRuntimeInstall, installStart, rt.totalWorkers())
 	if err != nil {
 		return false, rt.finishSteadyStateReplanStep(ctx, "start_runtime", err)
 	}
 	rt.replaceOutbox(dispatch)
 	rt.loop.postReplanOutbox = len(dispatch) > 0
-	// A plan of publication-only work has already settled.
+	// A plan whose steps ended without a worker has already settled.
 	if err := rt.finishSettledPlan(ctx); err != nil {
 		return false, rt.finishSteadyStateReplanStep(ctx, "finish_settled_plan", err)
 	}
@@ -83,7 +83,7 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	return true, nil
 }
 
-func (rt *watchRuntime) finishSteadyStateReplanStep(
+func (rt *engineFlow) finishSteadyStateReplanStep(
 	ctx context.Context,
 	step string,
 	err error,
@@ -99,7 +99,7 @@ func (rt *watchRuntime) finishSteadyStateReplanStep(
 	return fmt.Errorf("sync: watch replan %s: %w", step, err)
 }
 
-func (rt *watchRuntime) handleSteadyStateLocalRefreshError(
+func (rt *engineFlow) handleSteadyStateLocalRefreshError(
 	ctx context.Context,
 	err error,
 ) (bool, error) {

@@ -112,7 +112,7 @@ func TestUpload_SessionCanceledOnChunkError(t *testing.T) {
 
 		default:
 			w.WriteHeader(http.StatusOK)
-			assert.NoError(t, json.NewEncoder(w).Encode(driveItemResponse{ID: "parent-1"}))
+			assert.NoError(t, json.NewEncoder(w).Encode(driveItemResponse{ID: "parent-1", ETag: createdFileETag}))
 		}
 	})
 

@@ -86,7 +86,7 @@ Check each stream separately, once, at startup:
 ## 5. Message style
 
 - **User vocabulary only at default verbosity.** Say account, drive, folder,
-  file, shared folder. Never mount, scope, baseline, orchestrator, RunOnce,
+  file, shared folder. Never mount, scope, orchestrator, RunOnce,
   actionable set, observer, canonical ID, item ID, or Go error chains.
 - **Paths relative to the sync folder**, the folder itself shown once with `~`.
 - **Human units.** "6 s", "2 min 10 s", "300 MB", never `5.571055002s` or

@@ -1,0 +1,632 @@
+package syncdecide
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
+
+// Entry is one file or folder a look found.
+type Entry struct {
+	// Ref is the look's own name for the entry and Parent the Ref of the
+	// folder it is in, "" for the synced folder: OneDrive's item ID there, any
+	// distinct text here. A Ref here identifies nothing beyond its look.
+	Ref, Parent string
+	Name        string
+	Type        syncdomain.ItemType
+	Facts       Facts
+	// LeftAlone says that sync does not touch the entry nor anything in it:
+	// it is filtered, unreadable, or its name is one a side cannot hold
+	// beside another. It still occupies its name.
+	LeftAlone bool
+	// Shared says that the entry, which is left alone too, belongs to a shared
+	// folder, which another engine syncs: it is none of the drive's own items.
+	Shared bool
+	// Stays says that the folder a shared entry is in is not deleted: the other
+	// side gets it again (R-2.4.26).
+	Stays bool
+	// Reserved says that a shared entry is only a name that is kept free: it shows
+	// neither that the side is there nor that something is in the folder.
+	Reserved bool
+}
+
+// Listing is one reading of a side.
+type Listing struct {
+	// Began orders the looks at the side: when the reading of OneDrive began,
+	// and here a number. What changed up to Lag before may be missing from it.
+	Began int64
+	Lag   int64
+	// TakenAt is when OneDrive's listing is looked at. What sync is said to have
+	// done more than Lag later was dated by a clock that has been set back since,
+	// so nobody knows when it was.
+	TakenAt int64
+	Entries []Entry
+	// Unread is the Began of the look at which the last of the parts that this
+	// one could not read went out of sight, zero when it read everything.
+	Unread int64
+	// Answers are the direct reads Recognize asked for, nil where nothing was
+	// (Now).
+	Answers map[Read]*Entry
+}
+
+// Look is one reading of both sides.
+type Look [sides]Listing
+
+// Read is a question to OneDrive that a listing cannot answer: the item Ref,
+// or, without one, what is called Name in the folder Parent.
+type Read struct{ Ref, Parent, Name string }
+
+// Known is what is remembered between looks. It and the look may be a part of
+// the drive: every item that is not settled, what else has a name in the
+// folders those are in, leave or enter, everything below a folder that is not
+// settled, and the folders up to the root. An item is settled when both sides
+// hold it as agreed, and nothing is begun or left to read about it. What is
+// missing without being counted reads as an item that is gone.
+type Known struct {
+	Items []Item
+	// NextKey is above every key ever used.
+	NextKey Key
+	// Settled counts the settled items left out, and SettledIn how many
+	// entries were left out of each folder that is not, Root included.
+	Settled   int
+	SettledIn map[Key]int
+}
+
+// ErrPart says that the part of the drive that was passed is too small to
+// decide on. Nothing may be saved or run.
+var ErrPart = errors.New("the part of the drive to decide on lacks something it needs")
+
+// row is one item while a look is worked through.
+type row struct {
+	Item
+
+	// was is the item as it was remembered, nil for a new one.
+	was *Item
+	// want is where the item belongs with which content, once decided.
+	want Agreement
+	// lives says that the item belongs on both sides.
+	lives bool
+	// held says that a delete of the item waits for the user.
+	held bool
+	// frozen says that a side did not show the item clearly: no step touches
+	// it or anything in it.
+	frozen bool
+	// anew says that OneDrive has the item under another ID than before.
+	anew bool
+	// leftAlone says on which side the item's entry is one sync leaves alone.
+	leftAlone [sides]bool
+}
+
+// Seen is what the sides hold, by item.
+type Seen struct {
+	known Known
+	rows  []*row
+	by    map[Key]*row
+	// taken are the names that hold something sync leaves alone, and littered the
+	// folders with such a thing in them that no item is known for.
+	taken    [sides]map[slot]bool
+	littered [sides]map[Key]bool
+	// stays are the folders on a side that a shared folder keeps (Entry.Stays).
+	stays [sides]map[Key]bool
+	// empty says that a side showed nothing at all, and vanished that deletes
+	// are held because of it.
+	empty, vanished [sides]bool
+	// began is when OneDrive's listing began.
+	began int64
+	notes []Note
+	// approved are the deletes the user confirmed (Policy).
+	approved map[ItemDelete]bool
+}
+
+// The rules by which a move made here does not stand as it was made.
+const RuleMovedApart, RuleNested, RuleNameTaken = "place: moved on both sides", "place: folders in each other", "name: another has it"
+
+// Note says which rule applied to an item, for the log.
+type Note struct {
+	Item Key
+	Rule string
+}
+
+func (s *Seen) note(key Key, rule string) { s.notes = append(s.notes, Note{Item: key, Rule: rule}) }
+
+func (s *Seen) add(item *Item) *row {
+	r := &row{Item: *item}
+	r.Key = s.known.NextKey
+	s.known.NextKey++
+	s.rows = append(s.rows, r)
+	s.by[r.Key] = r
+
+	return r
+}
+
+// node is one entry of a look with the item it was matched with.
+type node struct {
+	*Entry
+
+	up  *node // nil in the synced folder
+	row *row  // whose entry, or whose second name (reading.of), it is
+}
+
+// place is where the entry stands, unknown below what sync leaves alone.
+func (n *node) place() (Place, bool) {
+	switch {
+	case n.up == nil:
+		return Place{Parent: Root, Name: n.Name}, true
+	case n.up.row == nil:
+		return Place{}, false
+	default:
+		return Place{Parent: n.up.row.Key, Name: n.Name}, true
+	}
+}
+
+// reading matches one side's listing with the items.
+type reading struct {
+	*Seen
+	*Listing
+
+	side  Side
+	nodes []*node // folders above files, parents above children
+	// folders is how many of the nodes are folders.
+	folders int
+	byRef   map[string]*node
+	of      map[Key]*node
+	// halfMoved are the items whose file has two names here.
+	halfMoved map[Key]bool
+	// raced are the entries whose folder went while they were read.
+	raced map[string]bool
+}
+
+// Recognize says which item each entry of the look is, and records on each
+// item what its side holds now. When it needs direct reads first, it returns
+// them and nothing else; the caller answers them all in the look and asks
+// again. known is not changed.
+func Recognize(known Known, look *Look) (*Seen, []Read, error) {
+	known.NextKey = max(known.NextKey, Root+1)
+	s := &Seen{
+		known: known, began: look[OneDrive].Began - look[OneDrive].Lag,
+		rows: make([]*row, len(known.Items)), by: make(map[Key]*row, len(known.Items)),
+	}
+	rows := make([]row, len(known.Items))
+	for i := range known.Items {
+		rows[i].Item, rows[i].was = known.Items[i], &known.Items[i]
+		s.rows[i], s.by[rows[i].Key] = &rows[i], &rows[i]
+	}
+	slices.SortFunc(s.rows, func(a, b *row) int { return cmp.Compare(a.Key, b.Key) })
+	for _, x := range s.rows {
+		for _, folder := range x.folders() { // one that was not passed would count as one that nobody has
+			if up := s.by[folder]; folder != Root && (up == nil || up.isFile()) {
+				return nil, nil, fmt.Errorf("item %d names the folder %d: %w", x.Key, folder, ErrPart)
+			}
+		}
+	}
+	there := newReading(s, OneDrive, &look[OneDrive])
+	if reads := there.believe(); len(reads) > 0 {
+		return nil, reads, nil
+	}
+	// OneDrive first: of two names here of one file, the one OneDrive has the
+	// item at is the item's.
+	here := newReading(s, Here, &look[Here])
+	for _, r := range []*reading{there, here} {
+		if err := r.order(); err != nil {
+			return nil, nil, err
+		}
+		r.match()
+		r.takeIn()
+	}
+	there.dropMakes()
+	if reads := there.meet(here.nodes); len(reads) > 0 {
+		return nil, reads, nil
+	}
+	s.partFromAnew(there.nodes)
+
+	return s, nil, nil
+}
+
+func newReading(s *Seen, side Side, listing *Listing) *reading {
+	r := &reading{
+		Seen: s, Listing: listing, side: side, nodes: make([]*node, 0, len(listing.Entries)),
+		byRef: make(map[string]*node, len(listing.Entries)),
+		of:    make(map[Key]*node, len(s.rows)), halfMoved: map[Key]bool{}, raced: map[string]bool{},
+	}
+	s.taken[side], s.littered[side], s.stays[side] = map[slot]bool{}, map[Key]bool{}, map[Key]bool{}
+	entries := listing.Now()
+	nodes := make([]node, len(entries))
+	for i := range entries {
+		nodes[i].Entry = &entries[i]
+		r.byRef[nodes[i].Ref] = &nodes[i]
+	}
+
+	return r
+}
+
+// order puts the listed entries in order, folders above files and parents above
+// what is in them. An entry that is in nothing listed, or in itself, is refused.
+func (r *reading) order() error {
+	inside := map[string][]*node{}
+	for _, ref := range slices.Sorted(maps.Keys(r.byRef)) {
+		n := r.byRef[ref]
+		n.up = r.byRef[n.Parent]
+		inside[n.Parent] = append(inside[n.Parent], n)
+	}
+	var files []*node
+	for queue := []string{""}; len(queue) > 0; queue = queue[1:] {
+		for _, n := range inside[queue[0]] {
+			if n.Type == syncdomain.ItemTypeFile {
+				files = append(files, n)
+			} else {
+				r.nodes = append(r.nodes, n)
+				queue = append(queue, n.Ref)
+			}
+		}
+	}
+	r.folders = len(r.nodes)
+	if r.nodes = append(r.nodes, files...); len(r.nodes) != len(r.byRef) {
+		return fmt.Errorf("an entry of side %d is in a folder that was not passed: %w", r.side, ErrPart)
+	}
+
+	return nil
+}
+
+// countsAsThere reports whether an entry shows that its side is there: all that is
+// at the root does but what stands under a name sync gave it, and lost+found, the
+// folder fsck keeps at the root of a filesystem. A disk that holds nothing else
+// is empty.
+func (r *reading) countsAsThere(n *node) bool {
+	return n.up == nil && !n.Reserved && n.Name != "lost+found" && (n.row == nil || n.row.Sides[r.side].Aside == "")
+}
+
+// match finds the item of every entry; an entry no item is known for becomes
+// one. Identity comes before place, so an item that moved is found before
+// something else takes its old name for it.
+func (r *reading) match() {
+	folders, files := r.nodes[:r.folders], r.nodes[r.folders:]
+	if r.side == Here {
+		r.matchFileIdentity(folders)
+	} else {
+		for _, x := range r.rows {
+			r.pair(x, r.byRef[x.Sides[OneDrive].ID()])
+		}
+	}
+	at := r.places()
+	for _, n := range folders {
+		r.matchPlace(n, at)
+		r.takeNew(n)
+	}
+	if r.side == Here { // where a file is known only once its folder is
+		r.matchFileIdentity(files)
+	}
+	for _, n := range files {
+		r.matchPlace(n, at)
+	}
+	if r.side == Here {
+		r.matchContent(files)
+	}
+	for _, n := range files {
+		r.takeNew(n)
+	}
+}
+
+// pair gives n and x to each other, unless one of them has another.
+func (r *reading) pair(x *row, n *node) bool {
+	if n == nil || n.row != nil || r.of[x.Key] != nil || n.Type != x.Type {
+		return false
+	}
+	n.row, r.of[x.Key] = x, n
+
+	return true
+}
+
+// places are the items by the names they stood at or were being given, temporary
+// ones included. Who stood there at the last look comes before who had lost the
+// name, and who was only on the way to it comes last.
+func (r *reading) places() map[slot][]*row {
+	at := map[slot][]*row{}
+	for _, presence := range []Presence{Has, Gone, None} {
+		for _, x := range r.rows {
+			held := &x.Sides[r.side]
+			if place, known := held.Stood(); known && held.Presence == presence {
+				at[slotOf(place)] = append(at[slotOf(place)], x)
+			}
+		}
+	}
+	for _, x := range r.rows {
+		if b := x.Sides[r.side].Begun; b.moves() {
+			at[slotOf(b.To)] = append(at[slotOf(b.To)], x)
+		}
+	}
+
+	return at
+}
+
+// matchPlace gives n the item whose name it has.
+func (r *reading) matchPlace(n *node, at map[slot][]*row) {
+	place, _ := n.place()
+	for _, x := range at[slotOf(place)] {
+		if r.isItemAt(x, n) {
+			r.pair(x, n)
+		}
+	}
+}
+
+// takeNew makes n a new item, unless it is one that is known.
+func (r *reading) takeNew(n *node) {
+	place, known := n.place()
+	if n.row != nil || !known { // below something sync leaves alone
+		return
+	}
+	if n.LeftAlone {
+		r.taken[r.side][slotOf(place)] = true
+		if !n.Reserved {
+			r.littered[r.side][place.Parent] = true
+		}
+		if n.Stays {
+			r.stays[r.side][place.Parent] = true
+		}
+
+		return
+	}
+	x := r.add(&Item{Type: n.Type})
+	x.Sides[r.side] = Held{Presence: Has, Place: place, Facts: n.Facts}
+	if x.isFile() {
+		x.Sides[r.side].Version = 1
+	}
+	r.pair(x, n)
+}
+
+// isItemAt reports whether the entry at an item's name is the item. Here a
+// file saved anew at its name is; on OneDrive, where an ID is proof, another
+// ID is another file unless it holds the same content. What sync was making is
+// there with the content meant for it, or on OneDrive with none yet. What was
+// put here after a look had seen the item deleted on OneDrive is newer than
+// the delete.
+func (r *reading) isItemAt(x *row, n *node) bool {
+	held := &x.Sides[r.side]
+	if n.Shared {
+		return false
+	}
+	if r.side == Here && x.was != nil && x.was.Sides[OneDrive].Presence == Gone && isAnotherEntry(&held.Facts, &n.Facts) {
+		return false
+	}
+	if n.LeftAlone || !x.isFile() {
+		return true
+	}
+	if held.Presence == None {
+		return sameKnownContent(&held.Begun.Facts, &n.Facts) || r.side == OneDrive && isEmpty(&n.Facts)
+	}
+
+	return r.side == Here || sameKnownContent(&held.Facts, &n.Facts)
+}
+
+func isEmpty(f *Facts) bool { return !f.SizeUnknown && f.Size == 0 }
+
+// sameKnownContent reports whether two contents are proven equal.
+func sameKnownContent(a, b *Facts) bool {
+	return a.Hash != "" && a.Hash == b.Hash || isEmpty(a) && isEmpty(b)
+}
+
+// takeIn records what the side holds now on every item it holds, held or was
+// about to hold.
+func (r *reading) takeIn() {
+	for _, n := range r.nodes {
+		if n.row == nil || r.of[n.row.Key] != n {
+			continue
+		}
+		place, known := n.place()
+		if n.LeftAlone {
+			n.row.frozen, n.row.leftAlone[r.side] = true, true
+			r.taken[r.side][slotOf(place)] = known
+
+			continue // the side keeps its old facts, its old place among them
+		}
+		r.takeInEntry(n.row, n.Entry, place)
+	}
+	for _, x := range r.rows {
+		if held := &x.Sides[r.side]; r.of[x.Key] == nil && (held.Presence != None || held.Begun != nil) {
+			r.takeInAbsence(x)
+		}
+	}
+	r.empty[r.side] = r.known.SettledIn[Root] == 0 && !slices.ContainsFunc(r.nodes, r.countsAsThere)
+}
+
+func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
+	held := &x.Sides[r.side]
+	x.anew = x.anew || r.side == OneDrive && held.Presence != None && held.Facts.ID != e.Facts.ID
+	if held.Begun != nil && !r.halfMoved[x.Key] {
+		x.settle(r.side, e, place, max(r.Began, r.TakenAt))
+	}
+	if held.Presence == None { // back after both sides had lost it
+		held.Version = x.nextVersion()
+	}
+	held.Presence, held.Missed = Has, 0
+	if held.Aside = e.ifCalled(held.Aside); held.Aside != "" {
+		place.Name = held.Place.Name // a temporary name is never a place
+	}
+	held.Place = place
+	hash := held.Facts.Hash
+	if x.isFile() && contentChanged(r.side, &held.Facts, &e.Facts) {
+		held.Version = x.nextVersion()
+		hash = ""
+	}
+	held.Facts = e.Facts
+	held.Facts.Hash = cmp.Or(e.Facts.Hash, hash) // one OneDrive left out is unknown, not changed
+}
+
+// ifCalled is name if that is what the entry is called, and empty otherwise.
+func (e *Entry) ifCalled(name string) string {
+	if samePlace(Place{Name: name}, Place{Name: e.Name}) {
+		return name
+	}
+
+	return ""
+}
+
+// settle ends a begun step whose result the side shows, so that the result
+// counts as sync's and only what differs from it as the user's. The step can
+// have ended long after it began, and after the listing did when it was read by itself,
+// so it counts as written when it was seen.
+func (x *row) settle(side Side, e *Entry, at Place, seen int64) {
+	i, held := &x.Item, &x.Sides[side]
+	b := held.Begun
+	held.Begun, held.Wrote = nil, max(b.At, seen)
+	switch b.Kind {
+	case Make:
+		// The other side held the item just so when the step began.
+		held.Presence, held.Place, held.Version, held.Facts = Has, b.To, b.Version, b.Facts
+		if i.isFile() && side == OneDrive && !sameKnownContent(&b.Facts, &e.Facts) {
+			// Nothing proves that the content ever got there, so what is there
+			// has not replaced it.
+			held.Version, held.Facts = NoContent, Facts{ID: e.Facts.ID}
+		}
+		i.Agreed = &Agreement{Place: b.To, Version: held.Version}
+	case Write:
+		if sameKnownContent(&b.Facts, &e.Facts) || sameEntry(&b.Facts, &e.Facts) {
+			held.Version, held.Facts = b.Version, b.Facts
+			if i.Agreed != nil {
+				i.Agreed = &Agreement{Place: i.Agreed.Place, Version: b.Version}
+			}
+		}
+	case SetAside:
+		held.Aside = cmp.Or(e.ifCalled(b.To.Name), held.Aside) // the note may be all there was of the step
+	case Move:
+		// The move took it to where the other side had it: both have had it there.
+		if other := &x.was.Sides[side.Other()]; other.Presence == Has && samePlace(at, b.To) && samePlace(other.Place, b.To) {
+			held.Place = b.To
+			i.Agreed = &Agreement{Place: b.To, Version: i.agreed().Version}
+		}
+	case Delete: // where it is says whether it was deleted
+	}
+}
+
+// takeInAbsence records that the side did not show x.
+func (r *reading) takeInAbsence(x *row) {
+	held, begun := &x.Sides[r.side], x.Sides[r.side].Begun
+	hidden, leftAlone := r.hides(held)
+	switch {
+	case leftAlone, r.raced[held.Facts.ID]:
+		x.frozen, x.leftAlone[r.side] = true, leftAlone
+	case held.Presence == None:
+		if r.side == Here { // on OneDrive the request may still arrive (dropMakes)
+			held.Begun = nil
+		}
+	case begun != nil && begun.Kind == Delete:
+		*held = Held{Facts: Facts{ID: held.Facts.ID}, Wrote: begun.At}
+	case hidden:
+		held.Missed, x.frozen = r.missed(held), true
+	default:
+		held.Presence, held.Missed, held.Begun = Gone, 0, nil
+	}
+}
+
+// dropMakes ends the makes on OneDrive of what is no longer here, once a listing
+// that began after them does not show it. Before that nothing there proves
+// nothing: the request may still arrive. Nor does a look that could not tell what
+// is there. Both sides must have been taken in.
+func (r *reading) dropMakes() {
+	for _, x := range r.rows {
+		held := &x.Sides[r.side]
+		if held.Presence == None && held.Begun != nil && !x.frozen && x.Sides[Here].Presence != Has && held.Begun.At < r.Began {
+			held.Begun = nil
+		}
+	}
+}
+
+// hides reports whether an item this look lacks may be there all the same, or is
+// in something sync leaves alone. It, or a folder it is in, may be in a part
+// that went out of sight no earlier than it did. Or it, or the topmost folder
+// that is missing with it, was written by sync so late that OneDrive need not
+// show it yet, not even to a direct read. Anything else that a look lacks is gone.
+func (r *reading) hides(held *Held) (hidden, leftAlone bool) {
+	late := false
+	for range r.rows {
+		has := held.Presence == Has
+		hidden = hidden || has && r.Unread != 0 && r.Unread >= r.missed(held)
+		late = has && r.side == OneDrive && r.mayLack(held)
+		place, _ := held.Stood()
+		up := r.by[place.Parent]
+		if up == nil || r.of[up.Key] != nil {
+			return hidden || late, up != nil && up.leftAlone[r.side]
+		}
+		held = &up.Sides[r.side]
+	}
+
+	return hidden || late, false
+}
+
+// mayLack reports whether sync changed the item, or began to, so late that
+// OneDrive need not show it.
+func (r *reading) mayLack(held *Held) bool {
+	return held.ChangedSince(r.began) && !held.ChangedSince(r.TakenAt+r.Lag+1)
+}
+
+// Late are the IDs of the items OneDrive did not find, also when asked, which it
+// may only not show yet: that answer is none, and what is known of them stands.
+func (s *Seen) Late() map[string]bool {
+	late := map[string]bool{}
+	for _, x := range s.rows {
+		if held := &x.Sides[OneDrive]; held.Missed != 0 {
+			late[held.Facts.ID] = true
+		}
+	}
+
+	return late
+}
+
+// missed is the first look that lacked the item, this one if none did before.
+func (r *reading) missed(held *Held) int64 { return cmp.Or(held.Missed, r.Began) }
+
+// meet returns the direct reads of the files on OneDrive whose name a file here
+// has that is another item yet. The listing can be older than the file here, and
+// show what OneDrive had lost by then: that the two are one file, which OneDrive
+// loses later, is known only when it still had it.
+func (r *reading) meet(here []*node) (reads []Read) {
+	at := map[slot]*row{}
+	for _, n := range r.nodes {
+		place, _ := n.place()
+		at[slotOf(place)] = n.row
+	}
+	folders := map[Key]Key{} // here, and what OneDrive has at the name
+	for _, n := range here {
+		place, known := n.place()
+		place.Parent = cmp.Or(folders[place.Parent], place.Parent)
+		there := at[slotOf(place)]
+		if !known || n.row == nil || there == nil || there == n.row || there.Type != n.row.Type {
+			continue
+		}
+		folders[n.row.Key] = there.Key
+		read := Read{Ref: there.Sides[OneDrive].Facts.ID}
+		if n.row.isFile() && r.Answers[read] == nil && (n.Facts.ChangeTime == 0 || n.Facts.ChangeTime >= r.began) {
+			reads = append(reads, read)
+		}
+	}
+
+	return reads
+}
+
+// partFromAnew makes an item of its own of each that OneDrive has under a new
+// ID, unless this side still has the old one just there: it is then the same
+// file put back. What this side deleted or moved was the one that is gone, which
+// keeps the ID it had.
+func (s *Seen) partFromAnew(there []*node) {
+	for _, n := range there { // folders before what is in them
+		x := n.row
+		if x == nil || !x.anew || x.Sides[Here].Presence == Has && samePlace(x.Sides[Here].Place, x.Sides[OneDrive].Place) {
+			continue
+		}
+		own := s.add(&Item{Type: x.Type})
+		own.Sides[OneDrive] = x.Sides[OneDrive]
+		had := &x.was.Sides[OneDrive]
+		x.Sides[OneDrive] = Held{Presence: Gone, Place: had.Place, Facts: Facts{ID: had.Facts.ID}}
+		for _, inside := range s.rows {
+			if held := &inside.Sides[OneDrive]; held.Presence == Has && held.Place.Parent == x.Key {
+				held.Place.Parent = own.Key
+			}
+		}
+	}
+}
+
+// hidden reports whether neither side lets sync see the item.
+func (x *row) hidden() bool { return x.leftAlone[Here] && x.leftAlone[OneDrive] }

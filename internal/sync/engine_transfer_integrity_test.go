@@ -56,7 +56,7 @@ func TestRunOnce_AcceptedServerTransformIsNotDownloadedAgain(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.served, string(got))
 
-			// The baseline used to record the local hash as the remote one
+			// The synced state used to record the local hash as the remote one
 			// while remote_state kept OneDrive's, so every pass saw a remote
 			// change and downloaded the file again (three times each).
 			second := runScenarioPass(t, eng)
@@ -67,12 +67,12 @@ func TestRunOnce_AcceptedServerTransformIsNotDownloadedAgain(t *testing.T) {
 
 // Validates: R-2.2.1, R-2.2.3, R-5.8.2
 //
-// After an accepted server transform the baseline holds the served bytes'
+// After an accepted server transform the synced state holds the served bytes'
 // hash on the local side and OneDrive's reported hash on the remote side.
 // When the local file then comes to hold exactly the content OneDrive reports,
-// local changed against the baseline and OneDrive did not, but the two sides
+// local changed against the synced state and OneDrive did not, but the two sides
 // are proven equal: nothing transfers. The pass used to upload the file, a new
-// version online for bytes OneDrive already holds. The baseline learns the
+// version online for bytes OneDrive already holds. The synced state learns the
 // new local hash, size, mtime and identity beside the remote facts it had,
 // and planning the same state again is a no-op.
 func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
@@ -91,7 +91,7 @@ func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
 	first := runScenarioPass(t, eng)
 	require.Equal(t, 1, first.Downloads)
 	ctx := t.Context()
-	accepted, err := eng.baseline.Load(ctx)
+	accepted, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	acceptedEntry, ok := accepted.GetByPath(fileName)
 	require.True(t, ok)
@@ -109,17 +109,17 @@ func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
 		size, mtime, ctime, birth int64
 		device, inode             uint64
 	}
-	require.NoError(t, syncstoretest.RawDB(t, eng.baseline).QueryRowContext(ctx,
+	require.NoError(t, syncstoretest.RawDB(t, eng.store).QueryRowContext(ctx,
 		`SELECT hash, size, mtime, ctime, local_birth_time, local_device, local_inode
 		FROM local_state WHERE path = ?`, fileName).Scan(
 		&observed.hash, &observed.size, &observed.mtime, &observed.ctime, &observed.birth, &observed.device, &observed.inode))
 	require.Equal(t, syncfixture.HashContentQuickXor(t, reported), observed.hash)
 
-	updated, err := eng.baseline.Load(ctx)
+	updated, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	after, ok := updated.GetByPath(fileName)
 	require.True(t, ok)
-	assert.Equal(t, observed.hash, after.LocalHash, "the baseline learns the local hash")
+	assert.Equal(t, observed.hash, after.LocalHash, "the synced state learns the local hash")
 	assert.Equal(t, observed.size, after.LocalSize)
 	assert.Equal(t, observed.mtime, after.LocalMtime)
 	assert.Equal(t, observed.ctime, after.LocalCtime)
@@ -133,8 +133,14 @@ func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
 	assert.Equal(t, before.RemoteMtime, after.RemoteMtime)
 	assert.Equal(t, before.ETag, after.ETag)
 
-	assert.Empty(t, planCurrentStateForStore(t, eng.baseline).Actions, "the same state plans nothing, not even a baseline update")
 	requireScenarioQuietPlan(t, eng)
+	runScenarioPass(t, eng)
+	settled, err := eng.store.Load(ctx)
+	require.NoError(t, err)
+	unchanged, ok := settled.GetByPath(fileName)
+	require.True(t, ok)
+	assert.Equal(t, after, unchanged, "the same state changes nothing, not even what is recorded")
+	assert.Zero(t, remote.uploads)
 }
 
 // Validates: R-5.6.12
@@ -161,23 +167,23 @@ func TestExecutor_Download_RecordsObservedLocalMtime(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := syncexec.NewExecution(cfg)
 
 	// No remote mtime to apply: the file keeps the time it was written.
-	o := e.ExecuteDownload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteDownload(t.Context(), (&syncexec.ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "observed.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View:    &syncdomain.PathView{Remote: &syncdomain.RemoteState{}},
-	})
-	syncfixture.RequireOutcomeSuccess(t, &o)
+		Remote:  &syncexec.ThereForTest{},
+	}).Work())
+	require.NoError(t, o.Err)
 
 	// The outcome used to record the intended (here: no) time instead of
 	// what the filesystem holds, so the next scan saw a local change.
 	info, err := os.Stat(filepath.Join(syncRoot, "observed.txt"))
 	require.NoError(t, err)
-	assert.Equal(t, info.ModTime().UnixNano(), o.LocalMtime)
+	assert.Equal(t, info.ModTime().UnixNano(), o.Facts.ModTime)
 }
 
 // Validates: R-6.8.20
@@ -192,8 +198,7 @@ func TestClassifyResult_StalledTransferIsRetryableNotShutdown(t *testing.T) {
 
 	decision := classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: stalled}))
 
-	// A shutdown classification dropped the action and its dependents
-	// without recording anything to retry.
+	// A shutdown classification would record nothing to retry.
 	assert.Equal(t, resultRequeue, decision.Class)
 	assert.Equal(t, syncdomain.PersistRetryWork, decision.Persistence)
 }
@@ -210,19 +215,19 @@ func TestExecutor_Download_KnownEmptyItemRejectsNonEmptyBody(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := syncexec.NewExecution(cfg)
 
 	// remote_state holds a real size of 0 (not NULL) for this hashless item.
-	o := e.ExecuteDownload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteDownload(t.Context(), (&syncexec.ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "empty.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View:    &syncdomain.PathView{Remote: &syncdomain.RemoteState{Size: 0, SizeKnown: true, Mtime: 1}},
-	})
+		Remote:  &syncexec.ThereForTest{Size: 0, SizeKnown: true, Mtime: 1},
+	}).Work())
 
 	// A known size of 0 is not read as "unknown", which would accept any body.
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, driveops.ErrDownloadIntegrity)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, driveops.ErrDownloadIntegrity)
 	assert.NoFileExists(t, filepath.Join(syncRoot, "empty.txt"))
 }

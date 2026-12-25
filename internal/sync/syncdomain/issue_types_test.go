@@ -60,7 +60,7 @@ func TestIssueTypes_EveryTypeIsClassifiedForOneShotExit(t *testing.T) {
 			members: []IssueType{
 				IssueUnauthorized, IssueRemoteWriteDenied, IssueQuotaExceeded, IssueRateLimited,
 				IssueLocalWriteDenied, IssueDiskFull, IssueServiceOutage, IssueFileTooLargeForSpace,
-				IssueLocalNameTooLong, IssueLocalReadOnly, IssueRemoteFolderUnverifiable, IssueLocalFileTooLarge,
+				IssueLocalNameTooLong, IssueLocalReadOnly, IssueLocalFileTooLarge,
 				IssueLocalBusy, IssueLocalCallAbandoned, IssueLocalCrossDevice, IssueUnsupportedOperation, IssueMalwareDetected,
 				IssueLocalDatabaseOpen, IssueUploadVerification, IssueDownloadIntegrity,
 			},
@@ -102,7 +102,7 @@ func TestIssueTypeIsRootReadFailure_EveryMemberIsDecided(t *testing.T) {
 				IssueLocalReadDenied, IssueLocalUnsyncableReplacement, IssueLocalMountBoundary, IssueLocalMountMissing,
 				IssueRemoteNameTwin, IssueUnauthorized, IssueRemoteWriteDenied, IssueQuotaExceeded, IssueRateLimited,
 				IssueLocalWriteDenied, IssueDiskFull, IssueServiceOutage, IssueFileTooLargeForSpace,
-				IssueLocalNameTooLong, IssueLocalReadOnly, IssueRemoteFolderUnverifiable, IssueLocalFileTooLarge,
+				IssueLocalNameTooLong, IssueLocalReadOnly, IssueLocalFileTooLarge,
 				IssueLocalBusy, IssueLocalCallAbandoned, IssueLocalCrossDevice, IssueUnsupportedOperation, IssueMalwareDetected,
 				IssueLocalDatabaseOpen, IssueUploadVerification, IssueDownloadIntegrity,
 			},

@@ -35,10 +35,10 @@ func TestFullDelta_RetriesATimedOutPageUpToItsPolicy(t *testing.T) {
 	server, _ := syncfixture.NewStalledServer(t)
 	client, dispatched := syncfixture.StalledGraphClient(t, server, &http.Client{Timeout: syncfixture.StalledRequestTimeout})
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  client,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: client,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 	var slept []time.Duration
 	obs.clock = &observerTestClock{SyncClock: syncdomain.RealClock{}, sleep: func(_ context.Context, d time.Duration) error {
@@ -66,10 +66,10 @@ func TestRemoteObserverWatch_BacksOffAfterATimedOutPollInsteadOfStopping(t *test
 	server, _ := syncfixture.NewStalledServer(t)
 	client, dispatched := syncfixture.StalledGraphClient(t, server, &http.Client{Timeout: syncfixture.StalledRequestTimeout})
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  client,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: client,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 	policy := retry.DeltaPagePolicy()
 	ctx, stop := context.WithCancel(t.Context())

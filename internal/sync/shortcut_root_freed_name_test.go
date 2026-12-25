@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -72,7 +71,7 @@ func TestEngine_ANewSharedFolderWaitsForTheRemovedOneOfItsName(t *testing.T) {
 			bindTwoSharedFolders(t, eng, syncRoot)
 			applySharedFolderChange(t, eng, "a", [2]string{"new", "Alpha"})
 			placeSharedFolders(t, eng)
-			work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
+			work, err := eng.store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
 			require.NoError(t, err)
 			assert.Len(t, work.RunCommands, 2, "the removed one's last sync and the other shared folder, not the new one")
 			assert.Equal(t, syncshortcut.WaitsForOtherSharedFolder, sharedFolderRecord(t, eng, "new").StateDetail)
@@ -108,7 +107,7 @@ func applySharedFolderChange(t *testing.T, eng *testEngine, removed string, name
 	for _, named := range names {
 		batch.Upserts = append(batch.Upserts, sharedFolderNamed(named[0], named[1]))
 	}
-	_, err := eng.baseline.ApplyShortcutTopology(t.Context(), &batch)
+	_, err := eng.store.ApplyShortcutTopology(t.Context(), &batch)
 	require.NoError(t, err)
 }
 
@@ -143,7 +142,7 @@ func TestEngine_ARemovedShortcutNeverSyncsTheFolderInItsWay(t *testing.T) {
 
 	applySharedFolderChange(t, eng, "new")
 	for range 2 { // before and after the local folders were looked at
-		work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
+		work, err := eng.store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
 		require.NoError(t, err)
 		assert.Empty(t, work.RunCommands, "no last sync runs on the user's folder")
 		assert.Len(t, work.CleanupCommands, 1)
@@ -210,16 +209,16 @@ func TestEngine_ASharedFolderTakesTheNameOfTheUsersOwnFolder(t *testing.T) {
 // Validates: R-2.4.23
 //
 //stress:repeat
-func TestWatchRuntime_ASharedFolderTakesTheNameOnceTheUsersFolderLeft(t *testing.T) {
+func TestLoop_ASharedFolderTakesTheNameOnceTheUsersFolderLeft(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot, published := sharedFolderWaitingForTheUsersOwn(t)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "docs"), filepath.Join(syncRoot, "docs-old")))
 	*published = syncshortcut.ShortcutChildWorkSnapshot{}
 
-	require.NoError(t, rt.finishBootstrapAfterActions(t.Context(), time.Now()))
+	require.NoError(t, rt.finishSettledPlan(t.Context()))
 
 	assert.FileExists(t, filepath.Join(syncRoot, "docs", "of-a"))
 	roots := make([]string, 0, 2)

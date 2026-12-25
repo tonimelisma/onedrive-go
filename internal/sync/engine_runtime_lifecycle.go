@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
@@ -12,30 +11,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// loadActiveScopes refreshes watch runtime scope state from the persisted
-// block_scopes table. The store remains the restart/recovery record; watch
-// mode keeps only the current working set in memory.
-//
-// Watch only: one-shot initializes its scope working set from the current plan.
-func (rt *watchRuntime) loadActiveScopes(ctx context.Context) error {
-	flow := rt.engineFlow
-
-	blocks, err := flow.deps.store.ListBlockScopes(ctx)
-	if err != nil {
-		return fmt.Errorf("sync: listing active scopes: %w", err)
-	}
-
-	activeScopes := make([]syncdomain.ActiveScope, 0, len(blocks))
-	for i := range blocks {
-		activeScopes = append(activeScopes, syncdomain.ActiveScopeFromBlockScopeRow(blocks[i]))
-	}
-	flow.sched.ReplaceScopes(activeScopes)
-
-	return nil
-}
-
 // normalizePersistedScopes removes stale persisted scopes before any admission
-// begins. block_scopes now owns only timed shared blockers for blocked work,
+// begins. block_scopes owns only timed shared blockers for blocked work,
 // so a persisted scope with no blocked retry_work is dead state and must be
 // discarded immediately on startup.
 func (flow *engineFlow) normalizePersistedScopes(
@@ -51,19 +28,6 @@ func (flow *engineFlow) normalizePersistedScopes(
 			ScopeKey: key,
 			Note:     "discarded scope without blocked retry work",
 		})
-	}
-
-	// The converse of the discard above: a blocked row whose scope is not
-	// persisted has nothing that will ever trial or release it (R-2.10.33).
-	// It gets the work back as due retry work.
-	released, err := flow.retryWork.releaseOrphans(ctx, flow.deps.store, flow.deps.now())
-	if err != nil {
-		return fmt.Errorf("sync: releasing blocked retry_work without a scope: %w", err)
-	}
-	if released > 0 {
-		flow.deps.logger.Info("Work was held back for a reason that is no longer recorded; trying it again now",
-			slog.Int("items", released),
-		)
 	}
 
 	flow.mustAssertInvariants(ctx, "normalize persisted scopes")
@@ -179,7 +143,7 @@ func (flow *engineFlow) extendScopeTrial(
 		return fmt.Errorf("extend trial interval for %s: %w", scopeKey.String(), err)
 	}
 
-	flow.signals.armTrialTimer()
+	flow.armTrialTimer()
 
 	return nil
 }
@@ -203,7 +167,7 @@ func (flow *engineFlow) rearmScopeTrial(ctx context.Context, scopeKey syncdomain
 		slog.Duration("interval", block.TrialInterval),
 	)
 
-	flow.signals.armTrialTimer()
+	flow.armTrialTimer()
 
 	return nil
 }
@@ -287,7 +251,7 @@ func (a *blockActivation) storeRow() *syncdomain.BlockScope {
 // scope together with the scope row, and returns the row the store holds.
 func (flow *engineFlow) recordActivatingBlockedRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	activation *blockActivation,
 ) (*syncdomain.RetryWorkRow, error) {
 	return flow.retryWork.recordBlocked(ctx, flow.deps.store, work, activation.update.ScopeKey, activation.row)
@@ -305,7 +269,7 @@ func (flow *engineFlow) applyBlockActivation(ctx context.Context, activation *bl
 
 	flow.logBlockScopeActivated(key, activation.update.ConditionType, activation.interval, activation.wasActive)
 
-	flow.signals.armTrialTimer()
+	flow.armTrialTimer()
 
 	return nil
 }
@@ -393,77 +357,7 @@ func blockScopeActivationLine(
 ) (line string, clearsAutomatically bool) {
 	family, hasFamily := syncdomain.ConditionKeyForIssueType(conditionType)
 
-	return blockScopeActivationWording(key, conditionType, retryIn), hasFamily && syncdomain.ConditionClearsAutomatically(family)
-}
-
-// blockScopeActivationWording words the activation line of a condition's
-// block scope. It decides every IssueType by name (the exhaustive linter
-// holds the switch to that), so a new condition is worded on purpose. The
-// conditions with no wording of their own, like a value outside the enum,
-// are named in words after the scope.
-func blockScopeActivationWording(key syncdomain.ScopeKey, conditionType syncdomain.IssueType, retryIn string) string {
-	switch conditionType {
-	case syncdomain.IssueRateLimited:
-		return "OneDrive is limiting requests; pausing affected transfers and retrying in " + retryIn
-	case syncdomain.IssueServiceOutage:
-		return "OneDrive is temporarily unavailable; pausing transfers and retrying in " + retryIn
-	case syncdomain.IssueQuotaExceeded:
-		return "OneDrive storage is full; uploads are paused until space is freed (checking again in " + retryIn + ")"
-	case syncdomain.IssueDiskFull:
-		// The same scope covers the min_free_space reserve and a real
-		// ENOSPC/EDQUOT write (inodes included); the per-file error names
-		// which one, so this line names both limits.
-		return "The local disk is full or below the min_free_space reserve; downloads are paused " +
-			"until there is room (checking again in " + retryIn + ")"
-	case syncdomain.IssueLocalReadOnly:
-		return "The local filesystem holding " + key.Humanize() + " is read-only; local changes there are " +
-			"paused until it is writable again (checking again in " + retryIn + ")"
-	case syncdomain.IssueInvalidFilename,
-		syncdomain.IssuePathTooLong,
-		syncdomain.IssueFileTooLarge,
-		syncdomain.IssueHashError,
-		syncdomain.IssueUnauthorized,
-		syncdomain.IssueRemoteWriteDenied,
-		syncdomain.IssueRemoteReadDenied,
-		syncdomain.IssueRemoteRootNotFound,
-		syncdomain.IssueLocalReadDenied,
-		syncdomain.IssueLocalWriteDenied,
-		syncdomain.IssueCaseCollision,
-		syncdomain.IssueRemoteNameTwin,
-		syncdomain.IssueFileTooLargeForSpace,
-		syncdomain.IssueLocalNameTooLong,
-		syncdomain.IssueDeletesHeld,
-		syncdomain.IssueLocalUnsyncableReplacement,
-		syncdomain.IssueLocalMountBoundary,
-		syncdomain.IssueLocalMountMissing,
-		syncdomain.IssueRemoteFolderUnverifiable,
-		syncdomain.IssueLocalInterruptedRemoval,
-		syncdomain.IssueRemovedFolderKept,
-		syncdomain.IssueLocalFileTooLarge,
-		syncdomain.IssueLocalBusy,
-		syncdomain.IssueLocalCallAbandoned,
-		syncdomain.IssueLocalCrossDevice,
-		syncdomain.IssueUnsupportedOperation,
-		syncdomain.IssueMalwareDetected,
-		syncdomain.IssueLocalDatabaseOpen,
-		syncdomain.IssueUploadVerification,
-		syncdomain.IssueDownloadIntegrity,
-		syncdomain.IssueRequestTimeout,
-		syncdomain.IssueTransientConflict,
-		syncdomain.IssueTransientNotFound,
-		syncdomain.IssueResourceLocked,
-		syncdomain.IssueTransferURLRejected:
-		return pausedScopeLine(key, conditionType, retryIn)
-	default:
-		return pausedScopeLine(key, conditionType, retryIn)
-	}
-}
-
-// pausedScopeLine is the activation line of a block scope whose condition
-// has no wording of its own: the scope, and the condition in words.
-func pausedScopeLine(key syncdomain.ScopeKey, conditionType syncdomain.IssueType, retryIn string) string {
-	return "Paused syncing " + key.Humanize() + " (" + strings.ReplaceAll(string(conditionType), "_", " ") +
-		"); checking again in " + retryIn
+	return syncdomain.BlockScopeLine(key, conditionType, retryIn), hasFamily && syncdomain.ConditionClearsAutomatically(family)
 }
 
 // discardScope atomically removes the block scope and deletes the retry work
@@ -478,7 +372,7 @@ func (flow *engineFlow) discardScope(ctx context.Context, key syncdomain.ScopeKe
 	}
 	now := flow.deps.now()
 	for _, work := range deleted {
-		if ta := flow.sched.Release(work); ta != nil {
+		if ta := flow.sched.Release(work.Key()); ta != nil {
 			flow.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, now)
 		}
 	}
@@ -488,9 +382,9 @@ func (flow *engineFlow) discardScope(ctx context.Context, key syncdomain.ScopeKe
 		slog.String("scope_key", key.String()),
 		slog.Int("released", len(deleted)),
 	)
-	flow.signals.armTrialTimer()
+	flow.armTrialTimer()
 	if len(deleted) > 0 {
-		flow.signals.armRetryTimer()
+		flow.armRetryTimer()
 	}
 	flow.deps.emit(syncdomain.EngineDebugEvent{
 		Type:     engineDebugEventScopeDiscarded,
@@ -505,7 +399,7 @@ func (flow *engineFlow) discardScope(ctx context.Context, key syncdomain.ScopeKe
 
 func (flow *engineFlow) persistBlockedRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 ) error {
 	if scopeKey.IsZero() {
@@ -518,7 +412,7 @@ func (flow *engineFlow) persistBlockedRetryWork(
 
 func (flow *engineFlow) clearBlockedRetryWorkForScope(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 ) error {
 	if scopeKey.IsZero() {
@@ -539,7 +433,7 @@ func (flow *engineFlow) holdActionFromPersistedRetryState(
 	if current == nil {
 		return
 	}
-	if row.Blocked {
+	if row.Blocked() {
 		flow.sched.Hold(current, syncsched.HeldScope, row.ScopeKey, time.Time{})
 		return
 	}
@@ -561,11 +455,11 @@ func (flow *engineFlow) holdActionUnderScope(
 		return nil
 	}
 
-	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkKeyForCompletion(r), scopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkForCompletion(r), scopeKey); err != nil {
 		return err
 	}
 	flow.sched.Hold(current, syncsched.HeldScope, scopeKey, time.Time{})
-	flow.signals.armHeldTimers()
+	flow.armHeldTimers()
 	return nil
 }
 
@@ -609,6 +503,7 @@ func (flow *engineFlow) drainDueHeldWorkNow(
 		}
 		ta.IsTrial = true
 		ta.TrialScopeKey = held.ScopeKey
+		flow.sched.StartTrial(ta, held.ScopeKey)
 		// The trial is the one request the server-given Retry-After allows
 		// when it is up; it is not jittered.
 		ta.AdmitAt = time.Time{}

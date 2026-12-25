@@ -26,7 +26,7 @@ func stampStoreGeneration(t *testing.T, dbPath string, generation int) {
 
 // A store an older onedrive-go wrote is rebuilt at startup rather than
 // refused: state is a cache of local and remote truth. The rebuilt store has
-// no baseline, so a file deleted here while the old version's state was in
+// no synced state, so a file deleted here while the old version's state was in
 // place is downloaded again, never deleted on OneDrive.
 //
 // Validates: R-2.5.9
@@ -47,15 +47,15 @@ func TestRunOnce_StoreFromAnOlderGenerationIsRebuiltAndDeletesNothing(t *testing
 
 	eng, err = openRootSafetyEngine(t, paths, remote.client(t))
 	require.NoError(t, err, "an older store is rebuilt, not refused")
-	baseline, err := eng.baseline.Load(t.Context())
+	synced, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
-	assert.Zero(t, baseline.Len(), "the rebuilt store starts with no baseline")
+	assert.Zero(t, synced.Len(), "the rebuilt store starts with no synced state")
 
 	runScenarioPass(t, eng)
 	closeRootSafetyEngine(t, eng)
 
 	assert.Empty(t, remote.deletes, "a rebuilt store must not delete anything online")
-	assert.FileExists(t, deleted, "without a baseline the remote file is downloaded again")
+	assert.FileExists(t, deleted, "without a synced state the remote file is downloaded again")
 }
 
 // A store a newer onedrive-go wrote is refused with its own reason and left

@@ -12,13 +12,13 @@ import (
 )
 
 // handleMaintenanceTick processes a periodic watch summary/maintenance tick.
-func (rt *watchRuntime) handleMaintenanceTick(ctx context.Context) {
+func (rt *engineFlow) handleMaintenanceTick(ctx context.Context) {
 	rt.recoverDroppedLocalObservation(ctx)
 	rt.logWatchSummary(ctx)
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventMaintenanceTickHandled})
 }
 
-func (rt *watchRuntime) recoverDroppedLocalObservation(ctx context.Context) {
+func (rt *engineFlow) recoverDroppedLocalObservation(ctx context.Context) {
 	if rt.resources.localObs == nil {
 		return
 	}
@@ -58,13 +58,19 @@ func (rt *watchRuntime) recoverDroppedLocalObservation(ctx context.Context) {
 }
 
 // untilFullRefresh is how long from now the saved deadline of the next full
-// check is away: zero once it has passed, or when none is saved.
+// check is away: zero once it has passed, when none is saved, or when it is
+// further away than one is ever set: the clock has been set back since.
 func untilFullRefresh(state *syncdomain.ObservationState, now time.Time) time.Duration {
 	if !syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) {
 		return 0
 	}
 
-	return max(0, time.Unix(0, state.NextFullRemoteRefreshAt).Sub(now))
+	until := time.Unix(0, state.NextFullRemoteRefreshAt).Sub(now)
+	if until > syncdomain.FullRemoteRefreshInterval {
+		return 0
+	}
+
+	return max(0, until)
 }
 
 func (flow *observation) shouldRunFullRemoteRefresh(ctx context.Context, requested bool) (bool, error) {
@@ -103,7 +109,7 @@ func (flow *observation) logFullRemoteRefreshDecision(full bool, reason string, 
 
 // armFullRefreshTimer arms the next full check of OneDrive at the saved
 // deadline.
-func (rt *watchRuntime) armFullRefreshTimer(ctx context.Context) error {
+func (rt *engineFlow) armFullRefreshTimer(ctx context.Context) error {
 	state, err := rt.deps.store.ReadObservationState(ctx)
 	if err != nil {
 		return fmt.Errorf("sync: reading observation state for remote refresh timer: %w", err)
@@ -124,7 +130,7 @@ func (rt *watchRuntime) armFullRefreshTimer(ctx context.Context) error {
 // would run the check again at once, and without a timer nothing would run it
 // again while the watch lives: the tries back off instead
 // (retry.FullRefreshPolicy), until one succeeds.
-func (rt *watchRuntime) retryFullRefresh() {
+func (rt *engineFlow) retryFullRefresh() {
 	failures := rt.resources.refreshBackoff.Consecutive() + 1
 	delay := rt.resources.refreshBackoff.Next()
 	rt.armFullRefreshIn(delay)
@@ -132,7 +138,7 @@ func (rt *watchRuntime) retryFullRefresh() {
 		slog.Duration("delay", delay), slog.Int("consecutive_failures", failures))
 }
 
-func (rt *watchRuntime) armFullRefreshIn(delay time.Duration) {
+func (rt *engineFlow) armFullRefreshIn(delay time.Duration) {
 	refreshCh, now := rt.resources.refreshCh, rt.deps.now
 	rt.resetRefreshTimer(rt.deps.clock.AfterFunc(delay, func() {
 		select {
@@ -146,7 +152,7 @@ func (rt *watchRuntime) armFullRefreshIn(delay time.Duration) {
 // orphan detection. Non-blocking — the watch loop continues processing events
 // while refresh work runs. The goroutine sends one loop-owned remote batch back
 // to the watch loop; the loop owns durable apply and dirty marking.
-func (rt *watchRuntime) runFullRemoteRefreshAsync(ctx context.Context, bl syncdomain.BaselineView) {
+func (rt *engineFlow) runFullRemoteRefreshAsync(ctx context.Context, bl syncdomain.SyncedState) {
 	if rt.resources.refreshActive {
 		rt.deps.logger.Info("full remote refresh skipped — previous still running")
 		return
@@ -202,7 +208,7 @@ func (rt *observation) recoverFullRemoteRefreshPanic(
 
 func (rt *observation) performFullRemoteRefresh(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) syncobserve.RemoteObservationBatch {
 	result := syncobserve.RemoteObservationBatch{
 		Source: syncobserve.RemoteObservationBatchFullRefresh,
@@ -268,7 +274,7 @@ func finishFullRemoteRefresh(
 	}
 }
 
-func (rt *watchRuntime) applyRemoteRefreshResult(
+func (rt *engineFlow) applyRemoteRefreshResult(
 	ctx context.Context,
 	result *syncobserve.RemoteObservationBatch,
 ) error {
@@ -280,7 +286,7 @@ func (rt *watchRuntime) applyRemoteRefreshResult(
 	return rt.handleRemoteObservationBatch(ctx, result)
 }
 
-func (rt *watchRuntime) dropRemoteRefreshResultOnShutdown() {
+func (rt *engineFlow) dropRemoteRefreshResultOnShutdown() {
 	rt.resources.refreshActive = false
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshDroppedOnShutdown})
 	rt.deps.logger.Debug("full OneDrive check dropped: the sync is stopping; the next sync checks again")

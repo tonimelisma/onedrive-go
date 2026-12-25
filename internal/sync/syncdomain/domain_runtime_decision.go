@@ -41,10 +41,10 @@ type ResultDecision struct {
 	ConditionType     IssueType
 }
 
-// RetryWorkScope is the scope a failure's retry row records. Blocked work is
-// recorded under the scope its decision blocks (ScopeKey), the scope that is
-// activated, so the two can never name different scopes; other work records
-// its evidence, which a later activation of that scope may block.
+// RetryWorkScope is the scope a failure's work is blocked under if that scope
+// is active. A decision that blocks names it itself (ScopeKey), the scope that
+// is activated, so the two can never name different scopes; any other
+// failure's is the one it is evidence of.
 func (decision *ResultDecision) RetryWorkScope() ScopeKey {
 	if decision.Class == errclass.ClassScopeBlockingTransient && !decision.ScopeKey.IsZero() {
 		return decision.ScopeKey

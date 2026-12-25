@@ -7,8 +7,8 @@ import (
 )
 
 // ActionCompletion reports the terminal outcome of one planned action. The
-// engine reads these from the completions channel, classifies them, and calls
-// DepGraph.Complete. Failed items become retry_work, block_scopes, or other
+// engine reads these from the completions channel, classifies them, and
+// completes the action. Failed items become retry_work, block_scopes, or other
 // engine-owned durable control state through the persistence flow.
 //
 // Production builds every completion in one place
@@ -18,12 +18,13 @@ import (
 // read from. Tests build theirs through syncexec.CompletionForTest, which
 // reads them the same way.
 type ActionCompletion struct {
+	Item       int64 // Action.Item
 	Path       string
 	OldPath    string
 	DriveID    driveid.ID
 	ActionType ActionType
-	// ItemType is the kind of item the action touched, as its planned view
-	// says (ResolveItemType): what the activity feed tells a summary.
+	// ItemType is the kind of item the action touched (Action.ItemType): what
+	// the activity feed tells a summary.
 	ItemType          ItemType
 	Success           bool
 	ErrMsg            string
@@ -63,7 +64,7 @@ type ActionCompletion struct {
 	// under (TrackedAction.TrialScopeGeneration).
 	TrialScopeGeneration uint64
 
-	// ActionID is the TrackedAction.ID for the engine to call Complete on
-	// the DepGraph.
+	// ActionID is the TrackedAction.ID, by which the engine completes the
+	// action.
 	ActionID int64
 }

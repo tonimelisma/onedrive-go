@@ -20,7 +20,7 @@ import (
 //
 // names is every entry the scan found on disk (ScanNames). Only on-disk
 // rivals count: a synced name that is gone is the old name of a case-only
-// rename or a delete, which the planner orders, not a collision. An
+// rename or a delete, which the decision orders, not a collision. An
 // unchanged synced entry has no event and gets no finding, so it keeps
 // syncing while the new name beside it waits (R-2.12.2). Two on-disk entries
 // with one stored form (an NFC and an NFD twin) collide even when one of them

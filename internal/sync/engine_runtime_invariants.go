@@ -139,14 +139,14 @@ func (flow *engineFlow) assertWatchRuntimeInvariants() error {
 		}
 	}
 
-	if flow.inspect.isDraining() {
-		if flow.inspect.hasRetryTimer() {
+	if flow.isDraining() {
+		if flow.hasRetryTimer() {
 			return errors.New("draining runtime still has retry timer armed")
 		}
-		if flow.inspect.hasTrialTimer() {
+		if flow.hasTrialTimer() {
 			return errors.New("draining runtime still has trial timer armed")
 		}
-		if flow.inspect.hasAdmitTimer() {
+		if flow.hasAdmitTimer() {
 			return errors.New("draining runtime still has admit timer armed")
 		}
 	}
@@ -157,7 +157,7 @@ func (flow *engineFlow) assertWatchRuntimeInvariants() error {
 func (flow *engineFlow) assertDispatchAdmissionSealed(
 	outbox []*syncdomain.TrackedAction,
 ) error {
-	if !flow.inspect.isDraining() || len(outbox) == 0 {
+	if !flow.isDraining() || len(outbox) == 0 {
 		return nil
 	}
 
@@ -165,7 +165,7 @@ func (flow *engineFlow) assertDispatchAdmissionSealed(
 }
 
 func (flow *engineFlow) assertHeldReleaseAllowed(release string) error {
-	if !flow.inspect.isDraining() {
+	if !flow.isDraining() {
 		return nil
 	}
 
@@ -173,7 +173,7 @@ func (flow *engineFlow) assertHeldReleaseAllowed(release string) error {
 }
 
 func (flow *engineFlow) assertRefreshBookkeepingCleared() error {
-	if !flow.inspect.hasActiveRefresh() {
+	if !flow.hasActiveRefresh() {
 		return nil
 	}
 
@@ -183,7 +183,7 @@ func (flow *engineFlow) assertRefreshBookkeepingCleared() error {
 func (flow *engineFlow) assertObserverExitPhase(
 	shuttingDown bool,
 ) error {
-	if shuttingDown || !flow.inspect.isDraining() {
+	if shuttingDown || !flow.isDraining() {
 		return nil
 	}
 
@@ -237,7 +237,7 @@ func summarizePersistedScopeLinks(retryWork []syncdomain.RetryWorkRow) persisted
 	}
 
 	for i := range retryWork {
-		if retryWork[i].ScopeKey.IsZero() || !retryWork[i].Blocked {
+		if !retryWork[i].Blocked() {
 			continue
 		}
 		links.retryCountByScope[retryWork[i].ScopeKey]++
@@ -272,7 +272,7 @@ func (flow *engineFlow) assertScopeGone(ctx context.Context, key syncdomain.Scop
 		return fmt.Errorf("listing retry_work rows: %w", err)
 	}
 	for i := range retryWork {
-		if retryWork[i].ScopeKey == key && retryWork[i].Blocked {
+		if retryWork[i].ScopeKey == key {
 			return fmt.Errorf("%s scope %s still has blocked retry_work %s", how, key.String(), retryWork[i].Path)
 		}
 	}

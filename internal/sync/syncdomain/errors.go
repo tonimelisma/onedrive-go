@@ -14,7 +14,7 @@ import (
 // ---------------------------------------------------------------------------
 
 // ErrActionPreconditionChanged is returned when executor-time revalidation
-// proves the planner's item-level preconditions no longer hold.
+// proves an action's preconditions no longer hold.
 var ErrActionPreconditionChanged = errors.New("file changed while it was being synced")
 
 // ---------------------------------------------------------------------------
@@ -121,15 +121,6 @@ var ErrRemoteObservationIncomplete = errors.New("OneDrive change list was incomp
 // root is missing or inaccessible. Runtimes treat this as mount lifecycle, not
 // a request to delete remote content below that root.
 var ErrMountRootUnavailable = errors.New("sync folder unavailable")
-
-// ---------------------------------------------------------------------------
-// Planner errors
-// ---------------------------------------------------------------------------
-
-// ErrDependencyCycle indicates that the action plan contains a dependency
-// cycle, making topological ordering impossible. This is a planner bug —
-// well-formed sync actions should always form a DAG.
-var ErrDependencyCycle = errors.New("dependency cycle in the action plan")
 
 // ---------------------------------------------------------------------------
 // Store errors

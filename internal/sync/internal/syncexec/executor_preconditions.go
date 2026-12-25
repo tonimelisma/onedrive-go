@@ -1,6 +1,7 @@
 package syncexec
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,19 +10,15 @@ import (
 	slashpath "path"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
-
-// errRemoteMoveAlreadyApplied reports that the item a remote move targets
-// already sits at the planned destination: the work is done, not stale.
-var errRemoteMoveAlreadyApplied = errors.New("remote move already applied")
 
 // RemoteItemGoneError reports that a live read found a remote item missing:
 // positive evidence it was deleted, even when delta never said so (an item
@@ -45,201 +42,130 @@ func stalePreconditionError(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", syncdomain.ErrActionPreconditionChanged, fmt.Sprintf(format, args...))
 }
 
-func (e *Executor) validateRemoteSourcePrecondition(
-	ctx context.Context,
-	driveID driveid.ID,
-	action *syncdomain.Action,
-	op string,
-) error {
-	_, err := e.remoteSourcePreconditionETag(ctx, driveID, action, op)
-	return err
-}
-
-func (e *Executor) remoteSourcePreconditionETag(
-	ctx context.Context,
-	driveID driveid.ID,
-	action *syncdomain.Action,
-	op string,
-) (string, error) {
-	live, err := e.remoteSourcePrecondition(ctx, driveID, action, op)
-	return live.eTag, err
-}
-
-// liveRemoteSource is what a passed remote source preflight learned about the
-// item. Every field is empty when the action names no item.
-type liveRemoteSource struct {
-	eTag     string
-	hash     string
-	modified time.Time
-}
-
-// remoteSourcePrecondition checks the planned remote source against the live
-// item. errRemoteMoveAlreadyApplied still carries the live facts.
-func (e *Executor) remoteSourcePrecondition(
-	ctx context.Context,
-	driveID driveid.ID,
-	action *syncdomain.Action,
-	op string,
-) (liveRemoteSource, error) {
-	if action.ItemID == "" {
-		return liveRemoteSource{}, nil
+// stillThere asks OneDrive whether the item still is what the step was decided
+// from, and answers with it. The item is empty when the step names none.
+func (e *Executor) stillThere(ctx context.Context, driveID driveid.ID, work *StepWork, op string) (*graph.Item, error) {
+	if work.ItemID == "" {
+		return &graph.Item{}, nil
+	}
+	item, err := e.readItem(ctx, driveID, work, op)
+	if err != nil {
+		return nil, err
 	}
 
-	item, err := e.items.GetItem(ctx, driveID, action.ItemID)
+	return item, work.stillIs(item, op)
+}
+
+func (e *Executor) readItem(ctx context.Context, driveID driveid.ID, work *StepWork, op string) (*graph.Item, error) {
+	item, err := e.items.GetItem(ctx, driveID, work.ItemID)
 	if err != nil {
 		if errors.Is(err, graph.ErrNotFound) {
-			return liveRemoteSource{}, &RemoteItemGoneError{Op: op, ItemID: action.ItemID, Role: "item"}
+			return nil, &RemoteItemGoneError{Op: op, ItemID: work.ItemID, Role: "item"}
 		}
-		return liveRemoteSource{}, fmt.Errorf("checking remote %s precondition for %s: %w", op, action.Path, err)
+		return nil, fmt.Errorf("checking remote %s precondition for %s: %w", op, work.Path, err)
 	}
 
-	row := remoteStateRowFromGraphItem(item)
-	live := liveRemoteSource{eTag: item.ETag, hash: row.Hash, modified: item.ModifiedAt}
-	planned := plannedRemoteStateForPrecondition(action)
-	// Already at the destination with the same identity and content: moving
-	// it (or the parent that carried it) churned its eTag, so eTag is not
-	// compared here.
-	if e.remoteMoveAlreadyApplied(action, item, row, planned) {
-		return live, errRemoteMoveAlreadyApplied
-	}
-	if planned != nil && !remoteRowMatchesLivePreconditionForAction(action, row, planned) {
-		return liveRemoteSource{}, stalePreconditionError("%s remote item %s changed since planning", op, action.ItemID)
-	}
-	if expectedPath := e.expectedRemotePreconditionPath(action); expectedPath != "" {
-		if at, known := e.remoteItemIsAt(item, expectedPath); known && !at {
-			return liveRemoteSource{}, stalePreconditionError("%s remote item %s moved from %s", op, action.ItemID, expectedPath)
-		}
-	}
-
-	return live, nil
+	return item, nil
 }
 
-func (e *Executor) remoteMoveAlreadyApplied(
-	action *syncdomain.Action, item *graph.Item, row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState,
-) bool {
-	if action.Type != syncdomain.ActionRemoteMove {
-		return false
-	}
-	// Mount-root engines plan in another coordinate system; see
-	// expectedRemotePreconditionPath.
-	if e.expectedRemotePreconditionPath(action) == "" {
-		return false
-	}
-	if at, known := e.remoteItemIsAt(item, action.Path); !known || !at {
-		return false
+// heldTo is the eTag a change of a live item on OneDrive is conditional on.
+// Without one the change would also hit what another device writes meanwhile:
+// it is refused, and tried again later.
+func heldTo(item *graph.Item, itemID, op string) (string, error) {
+	if item.ETag == "" {
+		return "", fmt.Errorf("%s: OneDrive's item %s has no eTag", op, itemID)
 	}
 
-	return planned == nil || remoteRowMatchesLivePrecondition(row, planned, false)
+	return item.ETag, nil
 }
 
-// remoteItemIsAt reports whether a live item sits at relPath: relPath's name
-// in NFC, under the parent the baseline records for relPath's folder. When
-// the baseline does not know that parent, the item's verbatim
-// parentReference.path decides (the drive root for a top-level path). known
-// is false when neither can be established, and callers then skip the check.
-//
-// parentReference.path is compared verbatim because Graph does not URL-encode
-// it (L-32): decoded, a folder literally named "a%20b" would read as "a b".
-// Names compare in NFC, so a remote NFD spelling (L-04) is not a move.
-func (e *Executor) remoteItemIsAt(item *graph.Item, relPath string) (at, known bool) {
-	if item == nil || item.Name == "" {
-		return false, false
+// stillIs is nil while the live item is what the step was decided from.
+func (w *StepWork) stillIs(item *graph.Item, op string) error {
+	if differs := w.differsThere(item); differs != "" {
+		return stalePreconditionError("%s remote item %s changed since planning: %s", op, w.ItemID, differs)
 	}
-	if namekey.Stored(item.Name) != namekey.Stored(slashpath.Base(relPath)) {
-		return false, true
+	if name := w.there().On().Name; !sitsAt(item, name, w.In) {
+		return stalePreconditionError("%s remote item %s is no longer %s where it was", op, w.ItemID, name)
 	}
 
-	parentDir := slashpath.Dir(relPath)
-	if parentDir == "." {
-		parentDir = ""
-	}
-	if parentDir != "" && item.ParentID != "" {
-		if parent, ok := e.baseline.GetByPath(parentDir); ok && parent.ItemID != "" {
-			return item.ParentID == parent.ItemID, true
-		}
-	}
-	if !item.ParentPathKnown {
-		return false, false
-	}
-
-	return namekey.StoredPath(item.ParentPath) == namekey.StoredPath(parentDir), true
+	return nil
 }
 
-func remoteRowMatchesLivePreconditionForAction(
-	action *syncdomain.Action, row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState,
-) bool {
-	if plannedPostRemoteMoveContentTransfer(action) {
-		return remoteRowMatchesPostRemoteMoveLivePrecondition(row, planned)
+// movedThere reports whether the live item is known to be where a move on
+// OneDrive takes it, and is otherwise what the step was decided from: an
+// earlier try moved it and its answer was lost. OneDrive's list can go on
+// naming the old place for a while, so until then only this read tells, and
+// the next look would plan the same move again. A move changes the eTag.
+func (w *StepWork) movedThere(item *graph.Item) bool {
+	// The root's own ID is not known here: only the path tells that an item
+	// sits in it.
+	parentKnown := item.ParentID != ""
+	if w.Into == GraphRootID {
+		parentKnown = item.ParentPathKnown
 	}
+	moved := *item
+	moved.ETag = ""
 
-	// A folder's eTag changes whenever anything beneath it changes, so a
-	// folder eTag recorded at planning time (often before its own children
-	// were uploaded) is not evidence that the folder itself changed. Folders
-	// are checked on identity, type and path; comparing their eTag made every
-	// folder move and delete supersede forever.
-	return remoteRowMatchesLivePrecondition(row, planned, planned.ItemType != syncdomain.ItemTypeFolder)
+	return item.Name != "" && parentKnown && w.Into != "" && sitsAt(item, slashpath.Base(w.Path), w.Into) && w.differsThere(&moved) == ""
 }
 
-func remoteRowMatchesPostRemoteMoveLivePrecondition(row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState) bool {
-	return remoteRowMatchesLivePrecondition(row, planned, false)
+// differsThere names the first fact the live item no longer shares with the one
+// the step was decided from, empty when there is none. A folder's eTag changes
+// whenever anything beneath it does, so it is no fact about the folder. A fact
+// either of them lacks differs from nothing.
+func (w *StepWork) differsThere(item *graph.Item) string {
+	live, known := liveFacts(item), &w.there().Facts
+	switch {
+	case liveType(item) != w.Step.Type:
+		return "type"
+	case !item.DriveID.IsZero() && !w.DriveID.IsZero() && item.DriveID != w.DriveID:
+		return "drive"
+	case w.Step.Type == syncdomain.ItemTypeFolder:
+		return ""
+	case differ(live.ETag, known.ETag):
+		return "eTag"
+	case differ(live.Hash, known.Hash):
+		return "hash"
+	case differ(live.Size, known.Size):
+		return factSize
+	case live.Hash != "" && known.Hash != "":
+		return "" // the same content, whatever its time
+	case syncdomain.StoredTimeIsSet(live.ModTime) && syncdomain.StoredTimeIsSet(known.ModTime) && live.ModTime != known.ModTime:
+		return "modification time"
+	}
+
+	return ""
 }
 
-func remoteRowMatchesLivePrecondition(row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState, compareETag bool) bool {
-	if row == nil {
-		return false
-	}
-	if !remoteLiveIdentityMatches(row, planned, compareETag) {
-		return false
-	}
-	if planned.ItemType == syncdomain.ItemTypeFolder {
-		return true
-	}
+// factSize is how a refusal names the size, on either side.
+const factSize = "size"
 
-	return remoteLiveContentMatches(row, planned)
+func differ[T comparable](a, b T) bool {
+	var unknown T
+
+	return a != unknown && b != unknown && a != b
 }
 
-func remoteLiveIdentityMatches(row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState, compareETag bool) bool {
-	if planned.ItemID != "" && row.ItemID != planned.ItemID {
+// sitsAt reports whether a live item has name in the folder parentID. Names
+// compare in NFC, so a remote NFD spelling (L-04) is no other name. The drive
+// root's alias GraphRootID names no item, so there parentReference.path
+// decides. What the answer leaves out differs from nothing.
+func sitsAt(item *graph.Item, name, parentID string) bool {
+	if item.Name != "" && namekey.Stored(item.Name) != namekey.Stored(name) {
 		return false
 	}
-	if !planned.DriveID.IsZero() && !row.DriveID.IsZero() && row.DriveID != planned.DriveID {
-		return false
-	}
-	if row.ItemType != planned.ItemType {
-		return false
-	}
-	if compareETag && planned.ETag != "" && row.ETag != "" && row.ETag != planned.ETag {
-		return false
+	if parentID == GraphRootID {
+		return !item.ParentPathKnown || item.ParentPath == ""
 	}
 
-	return true
-}
-
-func remoteLiveContentMatches(row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState) bool {
-	if row.Hash != "" && planned.Hash != "" {
-		if row.Hash != planned.Hash {
-			return false
-		}
-		if row.Size != 0 && planned.Size != 0 && row.Size != planned.Size {
-			return false
-		}
-		return true
-	}
-	if row.Size != 0 && planned.Size != 0 && row.Size != planned.Size {
-		return false
-	}
-	if syncdomain.StoredTimeIsSet(row.Mtime) && syncdomain.StoredTimeIsSet(planned.Mtime) && row.Mtime != planned.Mtime {
-		return false
-	}
-
-	return true
+	return !differ(item.ParentID, parentID)
 }
 
 func (e *Executor) validateRemoteParentPrecondition(
 	ctx context.Context,
 	driveID driveid.ID,
 	parentID string,
-	action *syncdomain.Action,
+	work *StepWork,
 	op string,
 ) error {
 	if parentID == "" {
@@ -258,7 +184,7 @@ func (e *Executor) validateRemoteParentPrecondition(
 		if errors.Is(err, graph.ErrNotFound) {
 			return &RemoteItemGoneError{Op: op, ItemID: parentID, Role: "parent"}
 		}
-		return fmt.Errorf("checking remote %s parent precondition for %s: %w", op, action.Path, err)
+		return fmt.Errorf("checking remote %s parent precondition for %s: %w", op, work.Path, err)
 	}
 	if !item.IsFolder && !item.IsRoot {
 		return stalePreconditionError("%s remote parent %s is not a folder", op, parentID)
@@ -278,11 +204,11 @@ func (e *Executor) readyRemoteParent(
 	ctx context.Context,
 	driveID driveid.ID,
 	parentID string,
-	action *syncdomain.Action,
+	work *StepWork,
 	op string,
 ) (syncdomain.PermissionCapability, error) {
-	waitErr := e.waitRemoteParentVisible(ctx, action)
-	if err := e.validateRemoteParentPrecondition(ctx, driveID, parentID, action, op); err != nil {
+	waitErr := e.waitRemoteParentVisible(ctx, work)
+	if err := e.validateRemoteParentPrecondition(ctx, driveID, parentID, work, op); err != nil {
 		return syncdomain.PermissionCapabilityRemoteRead, err
 	}
 
@@ -305,133 +231,57 @@ func remoteCreateParentGone(err error, op, parentID string) error {
 	return &RemoteItemGoneError{Op: op, ItemID: parentID, Role: "parent"}
 }
 
-func remoteStateRowFromGraphItem(item *graph.Item) *syncdomain.RemoteStateRow {
-	if item == nil {
-		return nil
-	}
-
-	// NFC, like every path observation stores: OneDrive keeps a name in the
-	// NFD spelling it was uploaded with and refuses to rename it to its NFC
-	// spelling (L-04), so a raw comparison with the NFC action path read an
-	// unchanged NFD item as "moved" and superseded the action forever.
-	path := ""
-	if item.ParentPathKnown {
-		path = item.Name
-		if item.ParentPath != "" {
-			path = slashpath.Join(item.ParentPath, item.Name)
-		}
-		path = namekey.StoredPath(path)
-	}
-
-	resolvedType := syncdomain.ItemTypeFile
+func liveType(item *graph.Item) syncdomain.ItemType {
 	if item.IsFolder || item.IsRoot {
-		resolvedType = syncdomain.ItemTypeFolder
+		return syncdomain.ItemTypeFolder
 	}
 
-	// A negative size is not a size (R-2.4.16).
-	size, sizeKnown := item.Size, item.Size >= 0
-	if !sizeKnown {
-		size = 0
-	}
-
-	return &syncdomain.RemoteStateRow{
-		DriveID:   item.DriveID,
-		ItemID:    item.ID,
-		Path:      path,
-		ItemType:  resolvedType,
-		Hash:      item.QuickXorHash,
-		Size:      size,
-		SizeKnown: sizeKnown,
-		// Compared with the planned remote time, which the item converter
-		// stored: the same encoding.
-		Mtime: syncdomain.StoredTimeNano(item.ModifiedAt),
-		ETag:  item.ETag,
-	}
+	return syncdomain.ItemTypeFile
 }
 
-func plannedRemoteStateForPrecondition(action *syncdomain.Action) *syncdomain.RemoteState {
-	if action.View == nil {
-		return nil
+// liveFacts are what OneDrive tells of an item. A negative size is not a size
+// (R-2.4.16); the time has the encoding the item converter stores.
+func liveFacts(item *graph.Item) syncdecide.Facts {
+	return syncdecide.Facts{
+		ID: item.ID, ETag: item.ETag, Hash: item.QuickXorHash, Size: max(item.Size, 0), SizeUnknown: item.Size < 0,
+		ModTime: syncdomain.StoredTimeNano(item.ModifiedAt),
 	}
-	if action.View.Remote != nil {
-		return action.View.Remote
-	}
-	if action.View.Baseline == nil {
-		return nil
-	}
-
-	baseline := action.View.Baseline
-	return &syncdomain.RemoteState{
-		DriveID:  baseline.DriveID,
-		ItemID:   baseline.ItemID,
-		ItemType: baseline.ItemType,
-		Hash:     baseline.RemoteHash,
-		Size:     baseline.RemoteSize,
-		Mtime:    baseline.RemoteMtime,
-		ETag:     baseline.ETag,
-	}
-}
-
-func (e *Executor) expectedRemotePreconditionPath(action *syncdomain.Action) string {
-	// Graph reports GetItem parentReference paths relative to the drive root.
-	// Mount-root engines plan actions relative to the mounted item, so that path
-	// is a different coordinate system unless observation rematerializes it.
-	if e.remoteRootItemID != "" {
-		return ""
-	}
-	if action.Type == syncdomain.ActionRemoteMove && action.OldPath != "" {
-		return action.OldPath
-	}
-
-	return syncdomain.ActionViewPath(action)
 }
 
 // validateUploadSourcePrecondition requires the file at source, the rooted
-// spelling on disk of action.Path, to still be the file the plan observed.
-func (e *Executor) validateUploadSourcePrecondition(action *syncdomain.Action, source string) error {
+// spelling on disk of work.Path, to still be the file the plan observed.
+func (e *Executor) validateUploadSourcePrecondition(work *StepWork, source string) error {
 	info, err := e.uploadSourceInfo(source)
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return stalePreconditionError("upload source %s is no longer a regular file", action.Path)
+		return stalePreconditionError("upload source %s is no longer a regular file", work.Path)
 	}
 
-	planned := (*syncdomain.LocalState)(nil)
-	if action.View != nil {
-		planned = action.View.Local
-	}
-	if planned == nil {
-		return nil
-	}
-	if planned.ItemType != syncdomain.ItemTypeFile {
-		return stalePreconditionError("upload source %s changed type", action.Path)
-	}
-	if planned.Size != 0 && info.Size() != planned.Size {
-		return stalePreconditionError("upload source %s changed size", action.Path)
-	}
-	if planned.Mtime != 0 && info.ModTime().UnixNano() != planned.Mtime {
-		return stalePreconditionError("upload source %s changed mtime", action.Path)
-	}
-	if plannedCtimeChanged(planned, info) {
-		return stalePreconditionError("upload source %s changed since it was observed", action.Path)
-	}
-	if identity, known := planned.FileIdentity(); known {
-		live, liveKnown := synctree.IdentityFromFileInfo(info)
-		if liveKnown && !synctree.SameIdentity(live, identity) {
-			return stalePreconditionError("upload source %s changed identity", action.Path)
-		}
+	if differs := cmp.Or(work.differsHere(info), work.otherFile(info)); differs != "" {
+		return stalePreconditionError("upload source %s changed %s", work.Path, differs)
 	}
 
 	return nil
 }
 
 // uploadSourceInfo returns the facts of the file an upload is about to read.
+func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
+	info, err := e.statAsObserved(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, stalePreconditionError("upload source %s is missing", path)
+	}
+
+	return info, err
+}
+
+// statAsObserved states a path the way observation did.
 //
 // Uploading reads through a followed alias (R-2.4.6): observation recorded the
 // followed target's facts, and the transfer manager reads the followed path.
-// So when the source itself or any of its ancestors is a symbolic link, the
-// source is stated by following links, exactly as observation stated it.
+// So when the path itself or any of its ancestors is a symbolic link, it is
+// stated by following links, exactly as observation stated it.
 //
 // The rooted sync tree must not answer that question. It refuses every name
 // that resolves outside the sync root, which is the correct answer for a write
@@ -441,7 +291,7 @@ func (e *Executor) validateUploadSourcePrecondition(action *syncdomain.Action, s
 // walk itself is rooted and no-follow, and a path with no link on it is
 // stated through the rooted capability as before. Writes beneath an alias
 // stay refused by validateNoSymlinkBoundary and by synctree.
-func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
+func (e *Executor) statAsObserved(path string) (os.FileInfo, error) {
 	absPath, err := e.syncTree.Abs(path)
 	if err != nil {
 		return nil, normalizeSyncTreePathError(err)
@@ -455,9 +305,6 @@ func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
 	if !readsThroughLink {
 		info, lstatErr := e.syncTree.Lstat(path)
 		if lstatErr != nil {
-			if errors.Is(lstatErr, os.ErrNotExist) {
-				return nil, stalePreconditionError("upload source %s is missing", path)
-			}
 			return nil, normalizeSyncTreePathError(lstatErr)
 		}
 
@@ -466,29 +313,18 @@ func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
 
 	info, err := localpath.Stat(absPath)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, stalePreconditionError("upload source %s target is missing", path)
-		}
-		return nil, fmt.Errorf("stating upload source target %s: %w", path, err)
+		return nil, fmt.Errorf("stating the target of %s: %w", path, err)
 	}
 
 	return info, nil
 }
 
-func expectedUploadHash(action *syncdomain.Action) string {
-	if action.View == nil || action.View.Local == nil {
-		return ""
-	}
-
-	return action.View.Local.Hash
-}
-
 // validateDownloadTargetPrecondition requires target, the rooted path the
 // download writes (downloadTargetSpelling), to still hold what the plan saw.
-// It runs before the download and again right before the finished file is
-// renamed over the target; a save that lands between that check and the rename
-// is the one the rename can still replace.
-func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, action *syncdomain.Action, target string) error {
+// It runs before the download and again as the last thing before the finished
+// file is renamed over the target, after the step's note is written; a save that
+// lands between that check and the rename is the one the rename can still replace.
+func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, work *StepWork, target string) error {
 	info, err := e.syncTree.Lstat(target)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -498,31 +334,26 @@ func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, actio
 			if dbErr := e.refuseLiveDatabaseTarget(target); dbErr != nil {
 				return dbErr
 			}
-			if twinErr := e.refuseDownloadTargetTwin(action, target); twinErr != nil {
+			if twinErr := e.refuseDownloadTargetTwin(work, target); twinErr != nil {
 				return twinErr
 			}
-			if action.View == nil || action.View.Local == nil || actionClearsLocalBeforeDownload(action) {
+			if work.Step.Kind == syncdecide.Make {
 				return nil
 			}
-			return stalePreconditionError("download target %s disappeared", action.Path)
+			return stalePreconditionError("download target %s disappeared", work.Path)
 		}
 		return normalizeSyncTreePathError(err)
 	}
 
-	if actionClearsLocalBeforeDownload(action) {
-		return stalePreconditionError("download target %s appeared", action.Path)
+	if work.Step.Kind == syncdecide.Make {
+		return stalePreconditionError("download target %s appeared", work.Path)
 	}
 
 	if err := e.refuseLiveDatabaseTarget(target); err != nil {
 		return err
 	}
 
-	planned := plannedLocalState(action)
-	if planned == nil {
-		return stalePreconditionError("download target %s appeared", action.Path)
-	}
-
-	return e.validateExistingDownloadTarget(ctx, action, target, info, planned)
+	return e.validateExistingDownloadTarget(ctx, work, target, info)
 }
 
 // refuseDownloadTargetTwin refuses a download whose target, missing as
@@ -534,159 +365,119 @@ func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, actio
 // local collision (R-2.12.3); refused, the path is planned again from what is
 // there, where the observer reads the twin under its stored NFC path. A case
 // variant is left to the scanner's collision detection.
-func (e *Executor) refuseDownloadTargetTwin(action *syncdomain.Action, target string) error {
+func (e *Executor) refuseDownloadTargetTwin(work *StepWork, target string) error {
 	twin, found, err := e.syncTree.NormalizationTwin(target)
 	if err != nil {
-		return fmt.Errorf("checking download target %s: %w", action.Path, normalizeSyncTreePathError(err))
+		return fmt.Errorf("checking download target %s: %w", work.Path, normalizeSyncTreePathError(err))
 	}
 	if found {
-		return stalePreconditionError("download target %s is held by %s, the same name in another Unicode form", action.Path, twin)
+		return stalePreconditionError("download target %s is held by %s, the same name in another Unicode form", work.Path, twin)
 	}
 
 	return nil
 }
 
-func actionClearsLocalBeforeDownload(action *syncdomain.Action) bool {
-	return action.Type == syncdomain.ActionDownload && action.RequireMissingLocalTarget
-}
-
-func plannedLocalState(action *syncdomain.Action) *syncdomain.LocalState {
-	if action.View == nil {
-		return nil
-	}
-
-	return action.View.Local
-}
-
-// Names of the existing file an action is about to replace, for the
-// stale-precondition messages of the check that it is still the version the
-// plan saw.
-const (
-	downloadTargetNoun       = "download target"
-	localMoveDestinationNoun = "local move destination"
-)
-
 func (e *Executor) validateExistingDownloadTarget(
-	ctx context.Context, action *syncdomain.Action, target string, info os.FileInfo, planned *syncdomain.LocalState,
+	ctx context.Context, work *StepWork, target string, info os.FileInfo,
 ) error {
-	if err := validateExistingTargetMetadata(action, info, planned, downloadTargetNoun); err != nil {
+	if err := validateExistingTargetMetadata(work, info); err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
-		return stalePreconditionError("%s %s changed type", downloadTargetNoun, action.Path)
-	}
 
-	err := e.syncTree.VerifyRegularFile(target, e.existingTargetVerifier(ctx, action, planned, downloadTargetNoun))
+	err := e.syncTree.VerifyRegularFile(target, e.existingTargetVerifier(ctx, work))
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, syncdomain.ErrActionPreconditionChanged):
 		return err //nolint:wrapcheck // the verifier's own refusal, which names the file
 	case errors.Is(err, synctree.ErrDetachRaced), errors.Is(err, os.ErrNotExist):
-		return stalePreconditionError("%s %s changed while it was checked", downloadTargetNoun, action.Path)
+		return stalePreconditionError("download target %s changed while it was checked", work.Path)
 	default:
-		return fmt.Errorf("checking %s %s: %w", downloadTargetNoun, action.Path, normalizeSyncTreePathError(err))
+		return fmt.Errorf("checking download target %s: %w", work.Path, normalizeSyncTreePathError(err))
 	}
-}
-
-// expectedDownloadTargetHash is the content a download may replace: the
-// version the plan observed, or, when the plan carries no hash for it, the
-// synced version in the baseline (R-2.2.5). Metadata alone never proves a
-// file is the synced version: an in-place edit can keep size and mtime.
-func expectedDownloadTargetHash(action *syncdomain.Action, planned *syncdomain.LocalState) string {
-	if planned != nil && planned.Hash != "" {
-		return planned.Hash
-	}
-	if action.View == nil || action.View.Baseline == nil || action.View.Baseline.ItemType != syncdomain.ItemTypeFile {
-		return ""
-	}
-
-	return syncedContentHash(action.View.Baseline)
 }
 
 // validateExistingTargetMetadata is the cheap half of the overwrite check:
-// the file the planner saw must still be a file of the same size and mtime.
-// noun names the file in the refusal (downloadTargetNoun,
-// localMoveDestinationNoun).
-func validateExistingTargetMetadata(action *syncdomain.Action, info os.FileInfo, planned *syncdomain.LocalState, noun string) error {
-	if info.IsDir() || planned.ItemType != syncdomain.ItemTypeFile {
-		return stalePreconditionError("%s %s changed type", noun, action.Path)
+// the file the plan saw must still be a file of the same size and mtime.
+func validateExistingTargetMetadata(work *StepWork, info os.FileInfo) error {
+	if !info.Mode().IsRegular() {
+		return stalePreconditionError("download target %s changed type", work.Path)
 	}
-	if planned.Size != 0 && info.Size() != planned.Size {
-		return stalePreconditionError("%s %s changed size", noun, action.Path)
-	}
-	if planned.Mtime != 0 && info.ModTime().UnixNano() != planned.Mtime {
-		return stalePreconditionError("%s %s changed mtime", noun, action.Path)
-	}
-	// The rename that put a moved-into-place download's target there moved
-	// its inode change time; what the download may replace is then proven by
-	// the planned hash alone (expectedDownloadTargetHash), never by metadata.
-	movedHere := movedIntoPlaceDownload(action) && planned.Hash != ""
-	if !movedHere && plannedCtimeChanged(planned, info) {
-		return stalePreconditionError("%s %s changed since it was observed", noun, action.Path)
+	if differs := work.differsHere(info); differs != "" {
+		return stalePreconditionError("download target %s changed %s", work.Path, differs)
 	}
 
 	return nil
 }
 
-// plannedCtimeChanged reports whether the file's inode change time moved since
-// the observation the plan used. An in-place edit that restored size and mtime
-// still moves ctime (R-2.2.4). An unknown planned ctime proves nothing.
-func plannedCtimeChanged(planned *syncdomain.LocalState, info os.FileInfo) bool {
-	if planned == nil || planned.LocalCtime == 0 {
-		return false
+// differsHere names what the file's own facts no longer share with what the
+// step was decided from, empty when there is nothing. An in-place edit that
+// restored size and mtime still moves the inode change time (R-2.2.4).
+func (w *StepWork) differsHere(live os.FileInfo) string {
+	known := &w.here().Facts
+	switch {
+	case known.Size != 0 && live.Size() != known.Size:
+		return factSize
+	case known.ModTime != 0 && live.ModTime().UnixNano() != known.ModTime:
+		return "mtime"
+	case differ(syncdomain.FileChangeTime(live), known.ChangeTime):
+		return "since it was observed"
 	}
-	current := syncdomain.FileChangeTime(info)
 
-	return current != 0 && current != planned.LocalCtime
+	return ""
+}
+
+// otherFile is "identity" when live is not the entry the step was decided from.
+func (w *StepWork) otherFile(live os.FileInfo) string {
+	identity, known := synctree.IdentityFromFileInfo(live)
+	if facts := &w.here().Facts; known && facts.HasIdentity && !synctree.SameIdentity(identity, facts.Identity) {
+		return "identity"
+	}
+
+	return ""
 }
 
 // existingTargetVerifier checks, through the open descriptor, that the file a
-// download or a replacing local move is about to replace is still the
-// version the plan saw; its hash stops when ctx ends. A file whose content the
-// plan cannot prove was synced is refused, since nothing keeps what is
-// replaced. noun names the file in the refusal.
+// download is about to replace is still the version the plan saw; its hash
+// stops when ctx ends. A file whose content the plan cannot prove was synced is
+// refused, since nothing keeps what is replaced.
 func (e *Executor) existingTargetVerifier(
-	ctx context.Context, action *syncdomain.Action, planned *syncdomain.LocalState, noun string,
+	ctx context.Context, work *StepWork,
 ) synctree.VerifyFunc {
 	return func(f *os.File, current os.FileInfo) error {
-		if metaErr := validateExistingTargetMetadata(action, current, planned, noun); metaErr != nil {
+		if metaErr := validateExistingTargetMetadata(work, current); metaErr != nil {
 			return metaErr
 		}
-		expected := expectedDownloadTargetHash(action, planned)
-		if expected == "" {
-			return stalePreconditionError("%s %s cannot be verified: no synced hash", noun, action.Path)
+		known := work.here().Facts.Hash
+		if known == "" {
+			return stalePreconditionError("download target %s cannot be verified: no synced hash", work.Path)
 		}
 		currentHash, hashErr := e.hashOpenFile(ctx, f)
 		if hashErr != nil {
-			return fmt.Errorf("hashing %s %s: %w", noun, action.Path, hashErr)
+			return fmt.Errorf("hashing download target %s: %w", work.Path, hashErr)
 		}
-		if currentHash != expected {
-			return stalePreconditionError("%s %s changed hash", noun, action.Path)
+		if currentHash != known {
+			return stalePreconditionError("download target %s changed hash", work.Path)
 		}
 		return nil
 	}
 }
 
 // validateLocalMovePrecondition checks a local move between source and dest,
-// the rooted spellings on disk of action.OldPath and action.Path.
-func (e *Executor) validateLocalMovePrecondition(ctx context.Context, action *syncdomain.Action, source, dest string) error {
+// the rooted spellings on disk of work.OldPath and work.Path.
+func (e *Executor) validateLocalMovePrecondition(ctx context.Context, work *StepWork, source, dest string) error {
 	info, err := e.syncTree.Lstat(source)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return stalePreconditionError("local move source %s is missing", localMoveSourcePath(action))
+			return stalePreconditionError("local move source %s is missing", localMoveSourcePath(work))
 		}
 		return normalizeSyncTreePathError(err)
 	}
-	if err := e.validateLocalMoveDestinationAbsent(action, dest, info); err != nil {
+	if err := e.validateLocalMoveDestinationAbsent(work, dest, info); err != nil {
 		return err
 	}
 
-	if action.View == nil || action.View.Baseline == nil {
-		return nil
-	}
-
-	return e.validateLocalMoveSource(ctx, source, info, action)
+	return e.validateLocalMoveSource(ctx, source, info, work)
 }
 
 // validateLocalMoveParentExists requires the parent directory of dest (rooted,
@@ -710,41 +501,34 @@ func (e *Executor) validateLocalMoveParentExists(dest string) error {
 	return nil
 }
 
-func (e *Executor) validateLocalDeleteFolderPrecondition(ctx context.Context, action *syncdomain.Action, relPath string) error {
-	if action.View == nil || action.View.Baseline == nil {
-		return nil
-	}
-
+// validateLocalDeleteFolderPrecondition requires the folder at relPath to be
+// the one the look saw, by its identity: a folder with a new inode (rebuilt,
+// restored, its disk renumbered) can be the synced one, and the look has
+// judged that, while another folder swapped in since fails here (R-2.8.10).
+func (e *Executor) validateLocalDeleteFolderPrecondition(work *StepWork, relPath string) error {
 	info, err := e.syncTree.Lstat(relPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return stalePreconditionError("local delete source %s is already absent", action.Path)
+			return stalePreconditionError("local delete source %s is already absent", work.Path)
 		}
 		return normalizeSyncTreePathError(err)
 	}
-
-	if !info.IsDir() || action.View.Baseline.ItemType != syncdomain.ItemTypeFolder || action.View.Local == nil {
-		return e.validateLocalSourceAgainstBaseline(ctx, "local delete", relPath, info, action.View.Baseline)
+	if info.IsDir() != (work.Step.Type == syncdomain.ItemTypeFolder) {
+		return stalePreconditionError("local delete source %s changed type", relPath)
+	}
+	if other := work.otherFile(info); other != "" {
+		return stalePreconditionError("local delete source %s changed %s", relPath, other)
 	}
 
-	// A folder is checked against the folder the plan saw, not the
-	// baseline's identity: the planner already decided, by content, that
-	// a folder with a new inode (rebuilt, restored, its disk renumbered)
-	// is the synced one with nothing changed below it. Checking
-	// the baseline identity refused that decision on every pass. What
-	// R-2.8.10 guards against, a different folder swapped in after
-	// planning, still fails here.
-	planned, known := action.View.Local.FileIdentity()
-
-	return e.validateLocalSourceIdentity("local delete", relPath, planned, known)
+	return nil
 }
 
-func localMoveSourcePath(action *syncdomain.Action) string {
-	if action.OldPath != "" {
-		return action.OldPath
+func localMoveSourcePath(work *StepWork) string {
+	if work.OldPath != "" {
+		return work.OldPath
 	}
 
-	return action.Path
+	return work.Path
 }
 
 // validateLocalMoveDestinationAbsent refuses a move onto an existing entry,
@@ -752,21 +536,15 @@ func localMoveSourcePath(action *syncdomain.Action) string {
 // volume (macOS by default) a remote case-only or Unicode-form-only rename
 // finds its destination already "present" as the same inode, and refusing it
 // left the rename stale on every pass forever. dest is the rooted
-// spelling on disk of action.Path.
-func (e *Executor) validateLocalMoveDestinationAbsent(action *syncdomain.Action, dest string, sourceInfo os.FileInfo) error {
+// spelling on disk of work.Path.
+func (e *Executor) validateLocalMoveDestinationAbsent(work *StepWork, dest string, sourceInfo os.FileInfo) error {
 	destInfo, destErr := e.syncTree.Lstat(dest)
 	if destErr == nil {
-		if isLocalSpellingOnlyMove(localMoveSourcePath(action), action.Path) && synctree.SameFile(sourceInfo, destInfo) {
-			return nil
-		}
-		if action.ReplaceLocalTarget {
-			// Cleared last, by clearLocalMoveDestination, once every other
-			// precondition held: a move superseded after its destination left
-			// would have displaced the file for nothing.
+		if isLocalSpellingOnlyMove(localMoveSourcePath(work), work.Path) && synctree.SameFile(sourceInfo, destInfo) {
 			return nil
 		}
 
-		return stalePreconditionError("local move destination %s already exists", action.Path)
+		return stalePreconditionError("local move destination %s already exists", work.Path)
 	}
 	if !errors.Is(destErr, os.ErrNotExist) {
 		return normalizeSyncTreePathError(destErr)
@@ -775,79 +553,26 @@ func (e *Executor) validateLocalMoveDestinationAbsent(action *syncdomain.Action,
 	return nil
 }
 
-// clearLocalMoveDestination makes way for a replacing local move immediately
-// before its rename, after the source and the parent were validated.
-func (e *Executor) clearLocalMoveDestination(ctx context.Context, action *syncdomain.Action, dest string) error {
-	if !action.ReplaceLocalTarget {
-		return nil
-	}
-	destInfo, err := e.syncTree.Lstat(dest)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return normalizeSyncTreePathError(err)
-	}
-
-	return e.clearReplacedLocalMoveTarget(ctx, action, dest, destInfo)
-}
-
-// clearReplacedLocalMoveTarget makes way for a move that replaces the file at
-// its destination by deleting it the way a local delete does: only while it is
-// still exactly the version the plan saw (a regular file with its observed
-// hash, metadata and ctime), verified through the descriptor of the inode that
-// is deleted. The hash stops when ctx ends. The move's rename then finds the
-// name free and replaces nothing. A file that takes the name between the two
-// is kept: the rename refuses and the move is superseded. A file that left the
-// name on its own leaves nothing to make way for.
-func (e *Executor) clearReplacedLocalMoveTarget(ctx context.Context, action *syncdomain.Action, dest string, destInfo os.FileInfo) error {
-	planned := plannedLocalState(action)
-	if !destInfo.Mode().IsRegular() || planned == nil || planned.Hash == "" {
-		return stalePreconditionError("local move destination %s already exists", action.Path)
-	}
-	if err := e.refuseLiveDatabaseTarget(dest); err != nil {
-		return err
-	}
-
-	err := e.removeVerifiedLocalFile(dest, e.existingTargetVerifier(ctx, action, planned, localMoveDestinationNoun),
-		syncdomain.CrashPointLocalMoveDestinationRemoved)
-	switch {
-	case err == nil, errors.Is(err, os.ErrNotExist):
-		return nil
-	case errors.Is(err, syncdomain.ErrActionPreconditionChanged):
-		return err
-	case errors.Is(err, synctree.ErrDetachRaced):
-		return stalePreconditionError("local move destination %s changed while it was checked", action.Path)
-	default:
-		return fmt.Errorf("making way for the move to %s: %w", action.Path, normalizeSyncTreePathError(err))
-	}
-}
-
 // validateLocalMoveSource requires the source to still be the synced item: the
-// same type and, when known, the same filesystem identity, which is the
-// baseline's or, for a folder made again here, the one the plan saw
-// (MovedLocal).
-// Its content may have changed: a rename carries the bytes unchanged,
-// the move outcome keeps the baseline's content facts, and the next pass
+// same type and, when known, the same filesystem identity. Its content may have changed: a rename carries the bytes unchanged,
+// what is remembered of its content stays, and the next pass
 // uploads the local edit at the destination. Requiring unchanged content
 // would supersede the remote move on every pass and strand the edit.
 func (e *Executor) validateLocalMoveSource(
 	ctx context.Context,
 	source string,
 	info os.FileInfo,
-	action *syncdomain.Action,
+	work *StepWork,
 ) error {
-	baseline := action.View.Baseline
-	if info.IsDir() != (baseline.ItemType == syncdomain.ItemTypeFolder) {
+	if info.IsDir() != (work.Step.Type == syncdomain.ItemTypeFolder) {
 		return stalePreconditionError("local move source %s changed type", source)
 	}
-	planned, known := baseline.FileIdentity()
-	if action.MovedLocal != nil {
-		planned, known = action.MovedLocal.FileIdentity()
+	other := work.otherFile(info)
+	if other == "" {
+		return nil
 	}
-	identityErr := e.validateLocalSourceIdentity("local move", source, planned, known)
-	if identityErr == nil || info.IsDir() || !e.localFileHoldsBaselineContent(ctx, source, info, baseline) {
-		return identityErr
+	if info.IsDir() || !e.localFileHoldsPlannedContent(ctx, source, info, &work.here().Facts) {
+		return stalePreconditionError("local move source %s changed %s", source, other)
 	}
 
 	// A file with a new inode that still holds the synced content is the
@@ -858,12 +583,12 @@ func (e *Executor) validateLocalMoveSource(
 	return nil
 }
 
-// localFileHoldsBaselineContent reports whether the file at source provably
-// holds the synced content: the baseline's size and local hash.
-func (e *Executor) localFileHoldsBaselineContent(
-	ctx context.Context, source string, info os.FileInfo, baseline *syncdomain.BaselineEntry,
+// localFileHoldsPlannedContent reports whether the file at source provably
+// holds the content the look saw there.
+func (e *Executor) localFileHoldsPlannedContent(
+	ctx context.Context, source string, info os.FileInfo, planned *syncdecide.Facts,
 ) bool {
-	if baseline.LocalHash == "" || (baseline.LocalSizeKnown && info.Size() != baseline.LocalSize) {
+	if planned.Hash == "" || (planned.Size != 0 && info.Size() != planned.Size) {
 		return false
 	}
 	absPath, err := e.syncTree.Abs(source)
@@ -872,61 +597,7 @@ func (e *Executor) localFileHoldsBaselineContent(
 	}
 	currentHash, err := e.hashFile(ctx, absPath)
 
-	return err == nil && currentHash == baseline.LocalHash
-}
-
-// validateLocalSourceIdentity requires the entry at source to have the
-// planned filesystem identity, when that is known.
-func (e *Executor) validateLocalSourceIdentity(op, source string, planned synctree.FileIdentity, known bool) error {
-	if !known {
-		return nil
-	}
-	identity, err := e.syncTree.IdentityNoFollow(source)
-	if err == nil && !synctree.SameIdentity(identity, planned) {
-		return stalePreconditionError("%s source %s changed identity", op, source)
-	}
-
-	return nil
-}
-
-func (e *Executor) validateLocalSourceAgainstBaseline(
-	ctx context.Context,
-	op string,
-	source string,
-	info os.FileInfo,
-	baseline *syncdomain.BaselineEntry,
-) error {
-	if info.IsDir() {
-		if baseline.ItemType != syncdomain.ItemTypeFolder {
-			return stalePreconditionError("%s source %s changed type", op, source)
-		}
-	} else {
-		if baseline.ItemType != syncdomain.ItemTypeFile {
-			return stalePreconditionError("%s source %s changed type", op, source)
-		}
-		if baseline.LocalSizeKnown && info.Size() != baseline.LocalSize {
-			return stalePreconditionError("%s source %s changed size", op, source)
-		}
-		if baseline.LocalMtime != 0 && info.ModTime().UnixNano() != baseline.LocalMtime {
-			return stalePreconditionError("%s source %s changed mtime", op, source)
-		}
-		if baseline.LocalHash != "" {
-			absPath, absErr := e.syncTree.Abs(source)
-			if absErr != nil {
-				return normalizeSyncTreePathError(absErr)
-			}
-			currentHash, hashErr := e.hashFile(ctx, absPath)
-			if hashErr != nil {
-				return fmt.Errorf("hashing %s source %s: %w", op, source, hashErr)
-			}
-			if currentHash != baseline.LocalHash {
-				return stalePreconditionError("%s source %s changed hash", op, source)
-			}
-		}
-	}
-	planned, known := baseline.FileIdentity()
-
-	return e.validateLocalSourceIdentity(op, source, planned, known)
+	return err == nil && currentHash == planned.Hash
 }
 
 // SymlinkBoundaryForPath reports the first component of relPath, the final
@@ -1065,7 +736,7 @@ func sqliteLiveSidecarSuffixes() []string {
 
 // refuseLiveDatabaseTarget returns ErrDatabaseInUse when path has a
 // non-empty SQLite sidecar beside it. It runs before the download and again
-// just before the rename (ValidateTargetBeforeRename). Only a sidecar that
+// just before the rename (ReadyToPublish). Only a sidecar that
 // does not exist is "no sidecar": a sidecar that cannot be checked (EACCES,
 // EIO, a name too long) refuses the replacement too, because the download
 // cannot prove the database is closed.

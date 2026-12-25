@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	slashpath "path"
 	"path/filepath"
 	"time"
 
@@ -14,83 +13,82 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // ExecuteDownload downloads a remote file via TransferManager with .partial
 // safety, hash verification with retry, and atomic rename.
-func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
-	target := e.downloadTargetSpelling(action)
+func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome {
+	target := e.downloadTargetSpelling(work)
 
 	// The download itself runs through the rooted sync tree, which refuses
 	// any escape; this check additionally refuses writing through a
 	// symlinked folder that stays inside the root.
 	if err := e.validateLocalWritePath(target, "download"); err != nil {
-		return e.failedOutcomeWithFailure(
-			action,
-			syncdomain.ActionDownload,
-			err,
-			action.Path,
-			syncdomain.PermissionCapabilityLocalWrite,
-		)
+		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
-	driveID := e.resolveDriveID(action)
+	driveID := e.resolveDriveID(work)
 
-	sourcePreconditionErr := e.validateRemoteSourcePrecondition(ctx, driveID, action, "download")
+	_, sourcePreconditionErr := e.stillThere(ctx, driveID, work, "download")
 	if sourcePreconditionErr != nil {
-		return e.failedOutcomeWithFailure(
-			action,
-			syncdomain.ActionDownload,
-			sourcePreconditionErr,
-			action.Path,
-			syncdomain.PermissionCapabilityRemoteRead,
-		)
+		return e.failed(work, sourcePreconditionErr, syncdomain.PermissionCapabilityRemoteRead)
 	}
-	targetPreconditionErr := e.validateDownloadTargetPrecondition(ctx, action, target)
+	targetPreconditionErr := e.validateDownloadTargetPrecondition(ctx, work, target)
 	if targetPreconditionErr != nil {
-		return e.failedOutcomeWithFailure(
-			action,
-			syncdomain.ActionDownload,
-			targetPreconditionErr,
-			action.Path,
-			syncdomain.PermissionCapabilityLocalWrite,
-		)
+		return e.failed(work, targetPreconditionErr, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
+	var placed os.FileInfo
+	remote := &work.there().Facts
 	opts := driveops.DownloadOpts{
+		RemoteHash:      remote.Hash,
+		RemoteMtime:     syncdomain.RemoteModTime(remote.ModTime),
+		RemoteSize:      remote.Size,
+		RemoteSizeKnown: !remote.SizeUnknown,
+		RemoteETag:      remote.ETag,
+
 		Target:   syncDownloadTarget{Root: e.syncTree},
-		Progress: e.transferBytes(action),
-		ValidateTargetBeforeRename: func() error {
-			return e.validateDownloadTargetPrecondition(ctx, action, target)
+		Progress: e.transferBytes(work),
+		ReadyToPublish: func(partial string) error {
+			file, err := e.syncTree.Lstat(partial)
+			if err != nil {
+				return fmt.Errorf("reading the finished download: %w", normalizeSyncTreePathError(err))
+			}
+			placed = file
+			if err := e.notePublishing(ctx, work, file); err != nil {
+				return err
+			}
+
+			return e.validateDownloadTargetPrecondition(ctx, work, target)
 		},
 	}
 
-	if action.View != nil && action.View.Remote != nil {
-		opts.RemoteHash = action.View.Remote.Hash
-		opts.RemoteMtime = syncdomain.RemoteModTime(action.View.Remote.Mtime)
-		opts.RemoteSize, opts.RemoteSizeKnown = action.View.Remote.KnownSize()
-		opts.RemoteETag = action.View.Remote.ETag
-	}
-
-	result, err := e.transferMgr.DownloadToFile(ctx, driveID, action.ItemID, target, opts)
+	result, err := e.transferMgr.DownloadToFile(ctx, driveID, work.ItemID, target, opts)
 	if err != nil {
-		return e.failedOutcomeWithFailure(
-			action,
-			syncdomain.ActionDownload,
-			err,
-			action.Path,
-			downloadTransferFailureCapability(err),
-		)
+		return e.failed(work, err, downloadTransferFailureCapability(err))
 	}
 
 	if crashErr := e.reachCrashPoint(syncdomain.CrashPointDownloadRenamed); crashErr != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionDownload, crashErr, action.Path, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	outcome := e.downloadOutcome(action, target, driveID, result.LocalHash, result.EffectiveRemoteHash, result.Size)
-	return outcome
+	return e.downloaded(work, target, placed, result)
+}
+
+// notePublishing notes the identity of file, the finished download, by which the
+// next look knows it if this process dies once it has its name.
+func (e *Executor) notePublishing(ctx context.Context, work *StepWork, file os.FileInfo) error {
+	identity, known := synctree.IdentityFromFileInfo(file)
+	if !known {
+		return nil
+	}
+	note := work.expected()
+	note.Facts.Identity, note.Facts.HasIdentity = identity, true
+
+	return e.note(ctx, work, note)
 }
 
 // downloadTargetSpelling is the rooted path a download writes. A download over
@@ -99,63 +97,36 @@ func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Actio
 // stored spelling would leave a second, NFC-named file beside it (R-2.13.2).
 // A new file is written under the stored spelling inside its parent folders'
 // spellings on disk, and its own folder is not listed to find it.
-func (e *Executor) downloadTargetSpelling(action *syncdomain.Action) string {
-	if plannedLocalState(action) != nil {
-		return e.syncTree.Spelling(action.Path)
+func (e *Executor) downloadTargetSpelling(work *StepWork) string {
+	if work.Step.Kind == syncdecide.Write {
+		return e.syncTree.Spelling(work.Path)
 	}
 
-	return e.syncTree.SpellingOfParent(action.Path)
+	return e.syncTree.SpellingOfParent(work.Path)
 }
 
-// downloadOutcome builds a successful ActionOutcome after a download wrote
-// target, the rooted spelling on disk of action.Path.
-func (e *Executor) downloadOutcome(
-	action *syncdomain.Action, target string, driveID driveid.ID, localHash, remoteHash string, size int64,
-) syncdomain.ActionOutcome {
-	o := syncdomain.ActionOutcome{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
-		Path:            action.Path,
-		DriveID:         driveID,
-		ItemID:          action.ItemID,
-		ItemType:        syncdomain.ItemTypeFile,
-		LocalHash:       localHash,
-		RemoteHash:      remoteHash,
-		LocalSize:       size,
-		LocalSizeKnown:  true,
-		RemoteSize:      size,
-		RemoteSizeKnown: true,
-	}
+// downloaded is what a download put at target, the rooted spelling on disk of
+// work.Path: the file placed, as it was before it got that name. From then on
+// the user can save another content there, and what stands at the path is no
+// evidence of what was downloaded. Its time is the one the filesystem holds, not
+// the one asked for, since a filesystem with coarse timestamps (FAT, SMB, some
+// FUSE mounts) rounds it, and every later scan would see a local change.
+//
+// Taking the name changes the change time, so that one is read afterwards. A save
+// since then left another time or another file, so the next scan reads what it
+// left (R-2.2.4). Unknown, the change time has the next scan read the file too.
+func (e *Executor) downloaded(work *StepWork, target string, placed os.FileInfo, result *driveops.DownloadResult) Outcome {
+	facts := syncdecide.Facts{Hash: result.LocalHash, Size: result.Size, ModTime: placed.ModTime().UnixNano()}
+	facts.Identity, facts.HasIdentity = synctree.IdentityFromFileInfo(placed)
 
-	if action.View != nil && action.View.Remote != nil {
-		o.ETag = action.View.Remote.ETag
-		// The time the download set is RemoteModTime of the stored value,
-		// whose Unix nanoseconds are that value again.
-		o.LocalMtime = action.View.Remote.Mtime
-		o.RemoteMtime = action.View.Remote.Mtime
-		o.RemoteSize, o.RemoteSizeKnown = action.View.Remote.KnownSize()
-
-		if remoteHash == "" {
-			o.RemoteHash = action.View.Remote.Hash
-		}
-	}
-	// The local half records what the filesystem holds after the download,
-	// not the mtime that was asked for: a filesystem with coarse timestamps
-	// (FAT, SMB, some FUSE mounts) stores a rounded time, and recording the
-	// intended one made every later scan see a local change. A stat
-	// that fails here (the file went away the moment it landed) is dropped on
-	// purpose and keeps the intended mtime: the download succeeded, and the
-	// next scan observes whatever the path holds.
-	if info, statErr := e.syncTree.Stat(target); statErr == nil {
-		o.LocalMtime = info.ModTime().UnixNano()
+	if now, err := e.syncTree.Lstat(target); err == nil {
+		facts.ChangeTime = syncdomain.FileChangeTime(now)
 	} else {
-		e.logger.Debug("downloaded file could not be read back, recording the requested time",
-			slog.String("path", action.Path), slog.Any("error", statErr))
+		e.logger.Debug("change time of the download unavailable",
+			slog.String("path", work.Path), slog.Any("error", err))
 	}
-	o.ParentID = e.resolvedParentIDForOutcome(action, nil)
-	e.observeLocalIdentity(&o, target)
 
-	return o
+	return Outcome{Facts: facts, Size: result.Size, SizeKnown: true}
 }
 
 // ExecuteUpload uploads a local file to OneDrive via TransferManager.
@@ -163,103 +134,77 @@ func (e *Executor) downloadOutcome(
 // A pre-upload freshness check prevents silently overwriting concurrent remote
 // changes. When current remote truth no longer matches the planned overwrite,
 // the upload is aborted as superseded so the engine replans from fresh truth.
-func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
-	driveID := e.resolveDriveID(action)
+func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
+	driveID := e.resolveDriveID(work)
 
 	// Always check the planned remote item against its live state before
 	// overwriting it. Planning is snapshot-based, so execution must defend
 	// against remote drift regardless of whether the current runtime is
 	// one-shot or watch.
-	liveETag, freshnessErr := e.validateRemoteUploadPrecondition(ctx, driveID, action)
+	live, freshnessErr := e.stillThere(ctx, driveID, work, "upload overwrite")
 	if freshnessErr != nil {
-		return e.failedOutcomeWithFailure(
-			action,
-			syncdomain.ActionUpload,
-			freshnessErr,
-			action.Path,
-			syncdomain.PermissionCapabilityRemoteRead,
-		)
+		return e.failed(work, freshnessErr, syncdomain.PermissionCapabilityRemoteRead)
 	}
 	// Read by its spelling on disk, not the stored NFC path (R-2.13.2).
-	source := e.syncTree.Spelling(action.Path)
-	if sourceErr := e.validateUploadSourcePrecondition(action, source); sourceErr != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, sourceErr, action.Path, syncdomain.PermissionCapabilityLocalRead)
+	source := e.syncTree.Spelling(work.Path)
+	if sourceErr := e.validateUploadSourcePrecondition(work, source); sourceErr != nil {
+		return e.failed(work, sourceErr, syncdomain.PermissionCapabilityLocalRead)
 	}
 
 	localPath, err := e.syncTree.Abs(source)
 	if err != nil {
-		return e.failedOutcomeWithFailure(
-			action,
-			syncdomain.ActionUpload,
-			normalizeSyncTreePathError(err),
-			action.Path,
-			syncdomain.PermissionCapabilityUnknown,
-		)
+		return e.failed(work, normalizeSyncTreePathError(err), syncdomain.PermissionCapabilityUnknown)
 	}
 
-	var (
-		parentID string
-		result   *driveops.UploadResult
-	)
-
-	if ShouldOverwriteKnownRemoteItem(action) {
+	var result *driveops.UploadResult
+	if ShouldOverwriteKnownRemoteItem(&work.Action) {
+		eTag, eTagErr := heldTo(live, work.ItemID, "upload overwrite")
+		if eTagErr != nil {
+			return e.failed(work, eTagErr, syncdomain.PermissionCapabilityUnknown)
+		}
 		// Conditional on the eTag the preflight just read: a remote edit made
 		// while a long upload runs answers 412 instead of being replaced
 		// (L-02). Not the planned eTag: a planned remote move bumps it
 		// before this content upload.
-		opts := e.uploadOpts(action, source)
-		opts.IfMatch = liveETag
+		opts := e.uploadOpts(work, source)
+		opts.IfMatch = eTag
 		e.logger.Debug("upload overwrites the synced remote item",
-			slog.String("path", action.Path), slog.String("item_id", action.ItemID), slog.String("etag", liveETag))
-		result, err = e.transferMgr.UploadFileToItem(ctx, driveID, action.ItemID, localPath, opts)
+			slog.String("path", work.Path), slog.String("item_id", work.ItemID), slog.String("etag", eTag))
+		result, err = e.transferMgr.UploadFileToItem(ctx, driveID, work.ItemID, localPath, opts)
 		err = UploadTransferError(err)
 		if err != nil {
-			return e.failedOutcomeWithFailure(
-				action,
-				syncdomain.ActionUpload,
-				err,
-				action.Path,
-				uploadTransferFailureCapability(err),
-			)
+			return e.failed(work, err, uploadTransferFailureCapability(err))
 		}
-		parentID = e.resolvedParentIDForOutcome(action, result.Item)
 	} else {
-		parentID, err = e.ResolveParentID(action.Path)
-		if err != nil {
-			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, err, action.Path, syncdomain.PermissionCapabilityUnknown)
+		parentID, parentErr := work.newParentID()
+		if parentErr != nil {
+			return e.failed(work, parentErr, syncdomain.PermissionCapabilityUnknown)
 		}
-		if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, action, "upload create"); parentErr != nil {
-			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, parentErr, action.Path, capability)
+		if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, work, "upload create"); parentErr != nil {
+			return e.failed(work, parentErr, capability)
 		}
 
 		e.logger.Debug("upload creates a new remote item",
-			slog.String("path", action.Path), slog.String("parent_id", parentID))
-		result, err = e.uploadNewFile(ctx, action, driveID, parentID, source, localPath)
+			slog.String("path", work.Path), slog.String("parent_id", parentID))
+		result, err = e.uploadNewFile(work.creating(ctx), work, driveID, parentID, source, localPath)
 		if gone := remoteCreateParentGone(err, "upload create", parentID); gone != nil {
-			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, gone, action.Path, syncdomain.PermissionCapabilityRemoteRead)
+			return e.failed(work, gone, syncdomain.PermissionCapabilityRemoteRead)
 		}
 		err = UploadTransferError(err)
 		if err != nil {
-			return e.failedOutcomeWithFailure(
-				action,
-				syncdomain.ActionUpload,
-				err,
-				action.Path,
-				uploadTransferFailureCapability(err),
-			)
+			return e.failed(work, err, uploadTransferFailureCapability(err))
 		}
 	}
 
 	if crashErr := e.reachCrashPoint(syncdomain.CrashPointUploadRemoteDone); crashErr != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, crashErr, action.Path, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
 	}
 
 	// No visibility probe of the uploaded path: the upload's own response
 	// carries the item, and nothing in sync reads a file by path afterwards.
 	// Folder creates and moves still probe, because children and later
 	// path-addressed work depend on the path having converged.
-	outcome := e.uploadOutcome(action, driveID, parentID, result)
-	return outcome
+	return uploaded(result)
 }
 
 // syncDownloadTarget is the driveops.TargetFS sync downloads write through:
@@ -348,142 +293,65 @@ func uploadTransferFailureCapability(err error) syncdomain.PermissionCapability 
 	return inferFailureCapabilityFromError(err, syncdomain.PermissionCapabilityLocalRead, syncdomain.PermissionCapabilityRemoteWrite)
 }
 
-func (e *Executor) uploadOutcome(
-	action *syncdomain.Action,
-	driveID driveid.ID,
-	parentID string,
-	result *driveops.UploadResult,
-) syncdomain.ActionOutcome {
-	remoteHash := result.Item.QuickXorHash
-
-	outcome := syncdomain.ActionOutcome{
-		Action:          syncdomain.ActionUpload,
-		Success:         true,
-		Path:            action.Path,
-		DriveID:         driveID,
-		ItemID:          result.Item.ID,
-		ParentID:        parentID,
-		ItemType:        syncdomain.ItemTypeFile,
-		LocalHash:       result.LocalHash,
-		RemoteHash:      remoteHash,
-		LocalSize:       result.Size,
-		LocalSizeKnown:  true,
-		RemoteSize:      max(result.Item.Size, 0),
-		RemoteSizeKnown: result.Item.Size >= 0,
-		LocalMtime:      result.Mtime.UnixNano(),
-		// The encoding the item converter stores for the next observation
-		// of this item, so the two compare equal.
-		RemoteMtime: syncdomain.StoredTimeNano(result.Item.ModifiedAt),
-		ETag:        result.Item.ETag,
-	}
-	if action.View != nil && action.View.Local != nil {
-		outcome.LocalCtime = action.View.Local.LocalCtime
-		outcome.LocalDevice = action.View.Local.LocalDevice
-		outcome.LocalInode = action.View.Local.LocalInode
-		outcome.LocalBirthTime = action.View.Local.LocalBirthTime
-		outcome.LocalHasIdentity = action.View.Local.LocalHasIdentity
-		outcome.LocalIdentityObserved = true
-	}
-	return outcome
+// uploaded is what an upload left on OneDrive.
+func uploaded(result *driveops.UploadResult) Outcome {
+	return Outcome{Facts: liveFacts(result.Item), Size: result.Size, SizeKnown: true}
 }
 
 // uploadOpts are the transfer options of action's upload, whose source is the
 // rooted path source (its spelling on disk).
-func (e *Executor) uploadOpts(action *syncdomain.Action, source string) driveops.UploadOpts {
-	plannedETag := ""
-	if action.View != nil && action.View.Remote != nil {
-		plannedETag = action.View.Remote.ETag
-	}
-
+func (e *Executor) uploadOpts(work *StepWork, source string) driveops.UploadOpts {
 	return driveops.UploadOpts{
-		ExpectedHash:      expectedUploadHash(action),
-		PlannedRemoteETag: plannedETag,
-		Progress:          e.transferBytes(action),
+		ExpectedHash:      work.here().Facts.Hash,
+		PlannedRemoteETag: work.there().Facts.ETag,
+		Progress:          e.transferBytes(work),
 		HashMismatchError: func(_ string, expectedHash, actualHash string) error {
 			return stalePreconditionError(
 				"upload source %s changed hash (expected=%s current=%s)",
-				action.Path,
+				work.Path,
 				expectedHash,
 				actualHash,
 			)
 		},
 		ValidateSourceBeforeRead: func() error {
-			return e.validateUploadSourcePrecondition(action, source)
+			return e.validateUploadSourcePrecondition(work, source)
 		},
 	}
 }
 
-// validateRemoteUploadPrecondition checks an overwrite against live remote
-// truth and returns the eTag it read, which the overwrite then sends as
-// If-Match. A create has nothing to check.
-func (e *Executor) validateRemoteUploadPrecondition(ctx context.Context, driveID driveid.ID, action *syncdomain.Action) (string, error) {
-	if !ShouldOverwriteKnownRemoteItem(action) {
-		return "", nil
-	}
-	return e.remoteSourcePreconditionETag(ctx, driveID, action, "upload overwrite")
-}
-
 func ShouldOverwriteKnownRemoteItem(action *syncdomain.Action) bool {
-	if action.ItemID == "" {
-		return false
-	}
-
-	if action.View != nil && action.View.Remote != nil && action.View.Remote.IsDeleted {
-		return false
-	}
-
-	return true
+	return action.ItemID != ""
 }
 
-// PendingCreateStore is the executor's narrow view of the sync store's
-// pending-create records (store_pending_creates.go).
-type PendingCreateStore interface {
-	RecordPendingCreateIntent(ctx context.Context, pending *syncdomain.PendingCreate) error
-	RecordPendingCreate(ctx context.Context, pending *syncdomain.PendingCreate) error
-	ClearPendingCreateIntent(ctx context.Context, path string) error
-	ForgetRemovedPlaceholder(ctx context.Context, path, itemID string) error
-	PendingCreateAt(ctx context.Context, path string) (syncdomain.PendingCreate, bool, error)
-}
-
-// uploadNewFile creates action's file on OneDrive, with the pending-create
-// records around the request (R-5.6.15): the intent before it, the item
-// once the create hook has seen it (whether the attempt then succeeded or
-// failed), the intent cleared again when the attempt is known to have
-// created nothing or succeeded without the hook (a zero-byte file), and the
-// record dropped when the cleanup after a failure removed the item the
-// create made (graph.CreatedItemError.Removed). A 409 is resolved rather
-// than retried as is.
+// uploadNewFile creates the step's file on OneDrive and keeps the step's note
+// true around the request (R-5.6.15). The note is written before this runs
+// (executeStep); it gets the item's ID once the create hook has seen it, whether
+// the attempt then succeeds or fails, and is taken back when the attempt is
+// known to have created nothing, or the cleanup after a failure removed the
+// item (graph.CreatedItemError.Removed). A 409 is resolved rather than retried
+// as is.
 //
 // An attempt whose create ended without an answer (a dropped connection, a
 // 5xx, a timeout: graph.ErrCreateOutcomeUnknown) is not known to have created
-// nothing, and its intent stays. So does the intent such an earlier attempt
-// left when a later one fails short of a 409 (a 429, a request that never
+// nothing, and its note, the intent, stays. So does the one such an earlier
+// attempt left when a later one fails short of a 409 (a 429, a request that never
 // left): that attempt created nothing, but the earlier one may have. The
 // empty file such a create left is then this client's own: observation adopts it, and a retry that gets 409 on it
 // finishes the upload into it (resolveCreateConflict). When the user renames
-// or deletes the file instead, no retry comes, and the intent is dropped once
-// OneDrive has been observed after the attempt and the file found gone (the
-// step after planning, PrunePendingCreates, or in watch mode the next remote
-// poll, DropGoneCreateIntentsAt), or once it expires. An intent cleared here
+// or deletes the file instead, no retry comes, and the intent goes with
+// the file's item once a listing of OneDrive that began after the attempt
+// lacks the file, or once it expires. An intent cleared here
 // on such an answer made the file read as someone else's: a create conflict,
 // the user's file renamed to a conflict copy and the empty one downloaded in
 // its place (live, 2026-11-11, during a network outage).
 func (e *Executor) uploadNewFile(
-	ctx context.Context, action *syncdomain.Action, driveID driveid.ID, parentID, source, localPath string,
+	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
 ) (*driveops.UploadResult, error) {
-	// Read before this attempt records its own intent, which would otherwise
-	// pass for an earlier one.
-	priorIntent, err := e.priorCreateIntent(ctx, action)
-	if err != nil {
-		return nil, err
-	}
-	opts := e.uploadOpts(action, source)
+	priorIntent := work.lostCreate(e.nowFunc())
+	opts := e.uploadOpts(work, source)
 	created := false
-	opts.OnCreated = e.recordPendingCreate(ctx, action, parentID, &created)
-	if intentErr := e.recordPendingCreateIntent(ctx, action, parentID); intentErr != nil {
-		return nil, intentErr
-	}
-	result, err := e.transferMgr.UploadFile(ctx, driveID, parentID, filepath.Base(action.Path), localPath, opts)
+	opts.OnCreated = e.recordPendingCreate(ctx, work, &created)
+	result, err := e.transferMgr.UploadFile(ctx, driveID, parentID, filepath.Base(work.Path), localPath, opts)
 	keepIntent := false
 	// A 409 is judged by resolveCreateConflict, which says whether the file
 	// holding the name is this client's; any other failure says nothing of it.
@@ -494,15 +362,21 @@ func (e *Executor) uploadNewFile(
 		// item could then not be read is unknown whatever status the read got.
 		keepIntent = true
 		e.logger.Debug("kept the pending create intent of a create whose outcome is unknown",
-			slog.String("path", action.Path), slog.Any("error", err))
+			slog.String("path", work.Path), slog.Any("error", err))
 	case errors.Is(err, graph.ErrConflict):
-		result, keepIntent, err = e.resolveCreateConflict(ctx, action, driveID, parentID, source, localPath, err, priorIntent)
+		result, keepIntent, err = e.resolveCreateConflict(ctx, work, driveID, parentID, source, localPath, err, priorIntent)
 	}
 	var createdErr *graph.CreatedItemError
 	switch {
 	case errors.As(err, &createdErr) && createdErr.Removed && createdErr.Item != nil:
-		e.forgetRemovedPlaceholder(ctx, action, createdErr.Item.ID)
-	case !created && !keepIntent && !keepsEarlierIntent(priorIntent, err, conflictJudged):
+		e.logger.Debug("the empty file of a failed upload is removed",
+			slog.String("path", work.Path), slog.String("item_id", createdErr.Item.ID))
+		e.forgetNote(ctx, work)
+	case err == nil || ctx.Err() != nil:
+		// A create that succeeded ends with the record of its step. One that was
+		// canceled may have been in flight: OneDrive can still make the item
+		// after the client stopped waiting, which is what the note is for.
+	case !created && !keepIntent && (conflictJudged || !priorIntent) && work.placeholder() == "":
 		// An attempt that made nothing clears the intent, unless an earlier
 		// attempt's create may have left its empty file there: a refusal of
 		// this attempt (a 429 or another refusal short of a 409, or a request
@@ -512,46 +386,19 @@ func (e *Executor) uploadNewFile(
 		// user's file and the empty one downloaded in its place. A 409 that
 		// resolveCreateConflict found held by another file does say, and
 		// clears it.
-		e.clearPendingCreateIntent(ctx, action, err == nil)
+		e.forgetNote(ctx, work)
 	}
 
 	return result, err
 }
 
-// keepsEarlierIntent reports whether a failed attempt must leave the intent
-// an earlier attempt left: there was one, this attempt failed, and the
-// failure was not a 409 that resolveCreateConflict judged.
-func keepsEarlierIntent(priorIntent bool, err error, conflictJudged bool) bool {
-	return priorIntent && err != nil && !conflictJudged
-}
+// noteCreated notes the item on OneDrive this step makes or, claimed, one it
+// met at the path and takes for its own.
+func (e *Executor) noteCreated(ctx context.Context, work *StepWork, itemID string, claimed bool) error {
+	note := work.expected()
+	note.Facts.ID, note.Claimed = itemID, claimed
 
-// priorCreateIntent reports whether an earlier attempt left an intent to
-// create action's file that never learned an item ID and is still within
-// PendingCreateIntentTTL: the one state in which an empty file at the path
-// can be that attempt's own (resolveCreateConflict). The store stamps intents
-// with the engine's clock, which is the executor's too.
-func (e *Executor) priorCreateIntent(ctx context.Context, action *syncdomain.Action) (bool, error) {
-	pending, found, err := e.pendingCreates.PendingCreateAt(ctx, action.Path)
-	if err != nil {
-		return false, fmt.Errorf("reading the pending create at %s: %w", action.Path, err)
-	}
-	if !found || pending.ItemID != "" {
-		return false, nil
-	}
-
-	return pending.IntentIsFresh(e.nowFunc()), nil
-}
-
-// recordPendingCreateIntent records that a create at action.Path is about to
-// be requested (R-5.6.15): the one record that survives a process dying with
-// the creating request in flight.
-func (e *Executor) recordPendingCreateIntent(ctx context.Context, action *syncdomain.Action, parentID string) error {
-	pending := &syncdomain.PendingCreate{Path: action.Path, ParentID: parentID}
-	if err := e.pendingCreates.RecordPendingCreateIntent(ctx, pending); err != nil {
-		return fmt.Errorf("recording the intent to create %s: %w", action.Path, err)
-	}
-
-	return nil
+	return e.note(ctx, work, note)
 }
 
 // recordPendingCreate returns the hook that records a create's empty item
@@ -567,17 +414,15 @@ func (e *Executor) recordPendingCreateIntent(ctx context.Context, action *syncdo
 // right after the create would fail the write and leave only the intent (e2e
 // TestE2E_SyncWatch_PauseResume).
 func (e *Executor) recordPendingCreate(
-	ctx context.Context, action *syncdomain.Action, parentID string, created *bool,
+	ctx context.Context, work *StepWork, created *bool,
 ) func(itemID string) error {
 	return func(itemID string) error {
 		*created = true
 		if crashErr := e.reachCrashPoint(syncdomain.CrashPointUploadCreatedUnrecorded); crashErr != nil {
 			return crashErr
 		}
-		pending := &syncdomain.PendingCreate{ItemID: itemID, Path: action.Path, ParentID: parentID}
-
 		return RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(recordCtx context.Context) error {
-			return e.pendingCreates.RecordPendingCreate(recordCtx, pending)
+			return e.noteCreated(recordCtx, work, itemID, false)
 		})
 	}
 }
@@ -593,55 +438,18 @@ func (cfg *ExecutorConfig) detachedStoreBound() time.Duration {
 	return syncdomain.OutcomeCommitTimeout
 }
 
-// clearPendingCreateIntent forgets the intent of an attempt that is known to
-// have created nothing, or that succeeded without the create hook (a
-// zero-byte file is complete as created); uploadNewFile keeps the intent of
-// one whose create ended without an answer. Best effort: a failure here
-// leaves an intent that observation drops when it sees the file synced or
-// with content, and that the step after planning prunes once the file is
-// gone (after a pass that observed OneDrive first) or the intent is past its
-// TTL.
-//
-// A canceled attempt that did not succeed keeps its intent, quietly. The
-// create may have been in flight when the context was canceled, and OneDrive
-// can still make the item after the client stopped waiting: that is the
-// window the intent covers. The write would also fail on the canceled context
-// and warn at a clean shutdown (R-6.6.21). An attempt that succeeded has
-// nothing left in flight, so its intent is cleared on a context detached from
-// the action's and bounded like an outcome's commit (RunDetachedStoreAccess,
-// which keeps a stopping run's one deadline when it runs inside one): kept, it
-// outlived a file that was already synced.
-func (e *Executor) clearPendingCreateIntent(ctx context.Context, action *syncdomain.Action, succeeded bool) {
-	if ctx.Err() != nil && !succeeded {
-		e.logger.Debug("kept the pending create intent of a canceled attempt",
-			slog.String("path", action.Path), slog.Any("error", ctx.Err()))
-		return
-	}
-
-	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(clearCtx context.Context) error {
-		return e.pendingCreates.ClearPendingCreateIntent(clearCtx, action.Path)
-	}); err != nil {
-		e.logger.Warn("Could not clear a pending create intent", slog.String("path", action.Path), slog.Any("error", err))
-	}
-}
-
-// forgetRemovedPlaceholder drops the record of the item action's create made
-// once the cleanup after the failure reported it removed: the item is gone,
-// so it can never receive this client's upload, and nothing of this attempt
-// is left on OneDrive to recognize. On a context detached from the action's
-// and bounded like an outcome's commit (RunDetachedStoreAccess), since the
-// removal already happened whatever became of the action. Best effort: a record left behind ends when
-// observation sees the item's delete.
-func (e *Executor) forgetRemovedPlaceholder(ctx context.Context, action *syncdomain.Action, itemID string) {
+// forgetNote takes the step's note back once nothing of the step is on the
+// side, on a context detached from the action's and bounded like an outcome's
+// commit (RunDetachedStoreAccess): that stays so whatever becomes of the
+// action. Best effort: a note left behind ends when a look sees that nothing
+// of the step is there.
+func (e *Executor) forgetNote(ctx context.Context, work *StepWork) {
 	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(forgetCtx context.Context) error {
-		return e.pendingCreates.ForgetRemovedPlaceholder(forgetCtx, action.Path, itemID)
+		return e.note(forgetCtx, work, nil)
 	}); err != nil {
-		e.logger.Warn("Could not forget the record of a removed placeholder",
-			slog.String("path", action.Path), slog.String("item_id", itemID), slog.Any("error", err))
-		return
+		e.logger.Warn("Could not take back the note of a step that changed nothing",
+			slog.String("path", work.Path), slog.Any("error", err))
 	}
-	e.logger.Debug("forgot the removed placeholder of a failed upload",
-		slog.String("path", action.Path), slog.String("item_id", itemID))
 }
 
 // resolveCreateConflict handles a create that OneDrive refused because the
@@ -650,7 +458,7 @@ func (e *Executor) forgetRemovedPlaceholder(ctx context.Context, action *syncdom
 //   - Our own placeholder from an interrupted earlier attempt (a pending
 //     create at this path whose item is still empty): upload the content
 //     into it by ID, conditional on the eTag just read (not the creation
-//     eTag, which a canceled upload session moves; store_pending_creates.go).
+//     eTag, which a canceled upload session moves).
 //     Read as stale, the same create would be replanned every pass.
 //   - The empty file of an earlier attempt whose create ended without an
 //     answer (priorIntent: this path had an intent without an item ID, within
@@ -674,34 +482,29 @@ func (e *Executor) forgetRemovedPlaceholder(ctx context.Context, action *syncdom
 //
 // keepIntent tells the caller to leave the intent of this path in place.
 func (e *Executor) resolveCreateConflict(
-	ctx context.Context, action *syncdomain.Action, driveID driveid.ID, parentID, source, localPath string,
+	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
 	conflictErr error, priorIntent bool,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
-	pending, recorded, readErr := e.pendingCreates.PendingCreateAt(ctx, action.Path)
-	if readErr != nil {
-		return nil, priorIntent, fmt.Errorf("resolving the refused create of %s: reading its pending create: %w",
-			action.Path, readErr)
-	}
-	if recorded && pending.ItemID != "" {
-		uploaded, finished, uploadErr := e.finishIntoPlaceholder(ctx, action, driveID, parentID, pending.ItemID, source, localPath)
+	if itemID := work.placeholder(); itemID != "" {
+		uploaded, finished, uploadErr := e.finishIntoPlaceholder(ctx, work, driveID, parentID, itemID, source, localPath)
 		if finished {
 			return uploaded, false, uploadErr
 		}
 	}
 
-	name := filepath.Base(action.Path)
+	name := filepath.Base(work.Path)
 	children, listErr := childrenHoldingName(ctx, e.items, driveID, parentID, name)
 	if listErr != nil {
-		return nil, priorIntent, fmt.Errorf("resolving the refused create of %s: %w", action.Path, listErr)
+		return nil, priorIntent, fmt.Errorf("resolving the refused create of %s: %w", work.Path, listErr)
 	}
 	child, found := classifyCreateConflict(children, name)
-	e.logRefusedCreate(action, parentID, child, found, priorIntent)
+	e.logRefusedCreate(work, parentID, child, found, priorIntent)
 	switch found {
 	case createConflictRival:
 		return nil, false, &RemoteNameTakenError{localName: name, remoteName: child.Name, err: conflictErr}
 	case createConflictWanted:
 		if priorIntent && isEmptyLiveFile(child) {
-			return e.claimLostCreate(ctx, action, driveID, parentID, source, localPath, child, conflictErr)
+			return e.claimLostCreate(ctx, work, driveID, parentID, source, localPath, child, conflictErr)
 		}
 
 		return nil, false, conflictErr
@@ -713,10 +516,10 @@ func (e *Executor) resolveCreateConflict(
 
 // logRefusedCreate records what holds the name a create was refused for (409).
 func (e *Executor) logRefusedCreate(
-	action *syncdomain.Action, parentID string, child *graph.Item, found createConflictFound, priorIntent bool,
+	work *StepWork, parentID string, child *graph.Item, found createConflictFound, priorIntent bool,
 ) {
 	attrs := []any{
-		slog.String("path", action.Path),
+		slog.String("path", work.Path),
 		slog.String("parent_id", parentID),
 		slog.String("held_by", found.String()),
 		slog.Bool("prior_intent", priorIntent),
@@ -819,35 +622,41 @@ func classifyCreateConflict(children []graph.Item, name string) (*graph.Item, cr
 // when the item is gone, is no longer an empty live file (isEmptyLiveFile: a
 // folder, a deleted item or a package of size 0 is no placeholder of this
 // client's), or is no longer where this create puts the file
-// (placeholderIsAtCreate): renamed or moved online before observation took
+// (sitsAt): renamed or moved online before observation took
 // its record along, it would receive the user's file under another name or
 // in another folder. A read that fails otherwise is that read's failure,
 // classified by its own answer like every read made while resolving the 409,
 // and it settles the attempt (finished, with the error): taken for "no
 // placeholder", it came back as a stale plan under the 409's status.
 func (e *Executor) finishIntoPlaceholder(
-	ctx context.Context, action *syncdomain.Action, driveID driveid.ID, parentID, itemID, source, localPath string,
+	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, itemID, source, localPath string,
 ) (result *driveops.UploadResult, finished bool, err error) {
 	item, getErr := e.items.GetItem(ctx, driveID, itemID)
 	switch {
 	case errors.Is(getErr, graph.ErrNotFound):
 		e.logger.Debug("placeholder of an earlier create is gone",
-			slog.String("path", action.Path), slog.String("item_id", itemID))
+			slog.String("path", work.Path), slog.String("item_id", itemID))
+		e.forgetNote(ctx, work)
+
 		return nil, false, nil
 	case getErr != nil:
 		return nil, true, fmt.Errorf("resolving the refused create of %s: reading its placeholder %s: %w",
-			action.Path, itemID, getErr)
-	case !isEmptyLiveFile(item), !e.placeholderIsAtCreate(item, action.Path, parentID):
+			work.Path, itemID, getErr)
+	case !isEmptyLiveFile(item), !sitsAt(item, filepath.Base(work.Path), parentID):
 		e.logger.Debug("placeholder of an earlier create now holds content or sits elsewhere",
-			slog.String("path", action.Path), slog.String("item_id", itemID),
+			slog.String("path", work.Path), slog.String("item_id", itemID),
 			slog.String("name", item.Name), slog.Int64("size", item.Size))
 		return nil, false, nil
 	}
+	eTag, err := heldTo(item, itemID, "finish the refused create")
+	if err != nil {
+		return nil, true, err
+	}
 	e.logger.Debug("finishing the upload into its placeholder",
-		slog.String("path", action.Path), slog.String("item_id", itemID))
+		slog.String("path", work.Path), slog.String("item_id", itemID))
 
-	opts := e.uploadOpts(action, source)
-	opts.IfMatch = item.ETag
+	opts := e.uploadOpts(work, source)
+	opts.IfMatch = eTag
 	result, err = e.transferMgr.UploadFileToItem(ctx, driveID, itemID, localPath, opts)
 
 	return result, true, err //nolint:wrapcheck // the action's outcome names the file
@@ -861,45 +670,25 @@ func (e *Executor) finishIntoPlaceholder(
 // empty local file goes the same way: a conditional write of no bytes, then
 // the modification time, which the lost create never got to set.
 //
-// The test is the one observation applies when it claims an intent's file
-// (claimIntendedPlaceholderTx): an empty file at the path within the intent's
-// TTL. An empty file someone else created under that name in that window is
+// The test is an empty file at the path within the intent's TTL. An empty file someone else created under that name in that window is
 // taken for the lost one; it held nothing, and content written to it since it
 // was read changes its eTag and refuses the upload.
 func (e *Executor) claimLostCreate(
-	ctx context.Context, action *syncdomain.Action, driveID driveid.ID, parentID, source, localPath string,
+	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
 	child *graph.Item, conflictErr error,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
-	pending := &syncdomain.PendingCreate{ItemID: child.ID, Path: action.Path, ParentID: parentID, Claimed: true}
-	if recordErr := e.pendingCreates.RecordPendingCreate(ctx, pending); recordErr != nil {
-		return nil, true, fmt.Errorf("claiming the empty file of the lost create of %s: %w", action.Path, recordErr)
+	if recordErr := e.noteCreated(ctx, work, child.ID, true); recordErr != nil {
+		return nil, true, fmt.Errorf("claiming the empty file of the lost create of %s: %w", work.Path, recordErr)
 	}
 	e.logger.Debug("claimed the empty file of a create whose answer was lost",
-		slog.String("path", action.Path), slog.String("item_id", child.ID))
+		slog.String("path", work.Path), slog.String("item_id", child.ID))
 
-	uploaded, finished, uploadErr := e.finishIntoPlaceholder(ctx, action, driveID, parentID, child.ID, source, localPath)
+	uploaded, finished, uploadErr := e.finishIntoPlaceholder(ctx, work, driveID, parentID, child.ID, source, localPath)
 	if finished {
 		return uploaded, false, uploadErr
 	}
 
 	return nil, false, conflictErr
-}
-
-// placeholderIsAtCreate reports whether item sits where the create of relPath
-// under parentID puts the file: relPath's name in NFC, under parentID. The
-// drive root's alias GraphRootID names no item, so an item read back for a
-// create in the drive root is placed by remoteItemIsAt, and only a location
-// it knows to be elsewhere refuses it.
-func (e *Executor) placeholderIsAtCreate(item *graph.Item, relPath, parentID string) bool {
-	if namekey.Stored(item.Name) != namekey.Stored(slashpath.Base(relPath)) {
-		return false
-	}
-	if parentID != "" && parentID != GraphRootID {
-		return item.ParentID == parentID
-	}
-	at, known := e.remoteItemIsAt(item, relPath)
-
-	return at || !known
 }
 
 // isEmptyLiveFile reports whether item, as listed, is a plain file holding no
@@ -918,6 +707,12 @@ type RemoteNameTakenError struct {
 	localName  string
 	remoteName string
 	err        error
+}
+
+// NewRemoteNameTakenError is the error of a create whose name OneDrive is known
+// to hold as remoteName, so that nothing was asked of it.
+func NewRemoteNameTakenError(localName, remoteName string) *RemoteNameTakenError {
+	return &RemoteNameTakenError{localName: localName, remoteName: remoteName, err: graph.ErrConflict}
 }
 
 func (e *RemoteNameTakenError) Error() string {

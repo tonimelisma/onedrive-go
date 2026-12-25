@@ -38,10 +38,10 @@ func pageRetryFixture(t *testing.T, pageErr error, failures int) (*RemoteObserve
 		}
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(syncfixture.EngineTestDriveID),
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveid.New(syncfixture.EngineTestDriveID),
+		Logger:  syncfixture.TestLogger(t),
 	})
 	slept := &[]time.Duration{}
 	obs.clock = &observerTestClock{SyncClock: syncdomain.RealClock{}, sleep: func(_ context.Context, d time.Duration) error {

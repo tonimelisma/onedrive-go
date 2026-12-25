@@ -13,8 +13,8 @@ import (
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -23,19 +23,19 @@ import (
 // step of the child engine's final drain (RunOptions.ReleaseLocalTree,
 // R-2.4.8). The release obeys the rule of a folder deleted on OneDrive and
 // nothing else: a synced file leaves only through the executor's local delete,
-// which verifies its content against the baseline through the descriptor it
+// which verifies its content against the synced state through the descriptor it
 // removes; a synced folder leaves only once empty,
 // with bundled junk disposable under the configured rule. What the rule does
 // not or cannot remove stays, is counted and named in the report, and is
 // recorded as a removed_folder_kept issue that `status` shows. The release
 // deletes nothing on OneDrive and is not a user's delete, so the
 // delete-safety hold neither judges nor counts it. The drain before it
-// creates nothing new locally (leaveOutNewLocalItems), so an entry a release
+// creates nothing new locally (newToTree), so an entry a release
 // removed is never downloaded back by a later drain. The parent engine then
 // removes the shared folder's folder itself, only as an empty directory
 // (removeEmptiedFolder).
 
-// releaseBatchSize is how many baseline rows the release forgets before it
+// releaseBatchSize is how many synced rows the release forgets before it
 // checkpoints the store and removes their entries.
 const releaseBatchSize = 256
 
@@ -47,14 +47,14 @@ const releaseBatchSize = 256
 // removed. Otherwise entries leave deepest
 // first until the local delete refuses one, which ends the release there;
 // what left before it stays gone, since the next drain creates nothing new
-// locally (leaveOutNewLocalItems). A shared folder that can no longer be
-// read gives up what matches the baseline, and what stays is named as not
+// locally (newToTree). A shared folder that can no longer be
+// read gives up what matches the synced state, and what stays is named as not
 // uploaded.
 func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 	if report == nil || report.DryRun {
 		return nil
 	}
-	issues, err := e.baseline.ListObservationIssues(ctx)
+	issues, err := e.store.ListObservationIssues(ctx)
 	if err != nil {
 		return fmt.Errorf("sync: reading issues before releasing the local tree: %w", err)
 	}
@@ -66,9 +66,9 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 		return nil
 	}
 
-	bl, err := e.baseline.Load(ctx)
+	bl, err := e.store.Load(ctx)
 	if err != nil {
-		return fmt.Errorf("sync: loading baseline before releasing the local tree: %w", err)
+		return fmt.Errorf("sync: loading the synced state before releasing the local tree: %w", err)
 	}
 	if !unreachable {
 		survey, surveyErr := e.surveyReleaseTree(bl)
@@ -80,16 +80,15 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 		}
 	}
 
-	released, refused, err := e.releaseBaselineRows(ctx, bl, !unreachable)
-	report.Released = released
+	released, refused, err := e.releaseSyncedRows(ctx, bl, !unreachable)
 	if err != nil {
 		return err
 	}
 	e.logger.Debug("released the local copy of a removed shared folder",
 		slog.Int("released", released), slog.Bool("shared_folder_unreadable", unreachable))
 
-	if bl, err = e.baseline.Load(ctx); err != nil {
-		return fmt.Errorf("sync: loading baseline after releasing the local tree: %w", err)
+	if bl, err = e.store.Load(ctx); err != nil {
+		return fmt.Errorf("sync: loading the synced state after releasing the local tree: %w", err)
 	}
 	survey, err := e.surveyReleaseTree(bl)
 	if err != nil {
@@ -101,7 +100,7 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 	// it is neither filed nor warned about.
 	e.reportReleaseRefusals(survey.addRefused(refused))
 	if !survey.holdsAnything() {
-		if survey, err = e.emptyReleasedRoot(bl); err != nil {
+		if survey, err = e.emptyReleasedRoot(); err != nil {
 			return err
 		}
 	}
@@ -119,7 +118,7 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 // root again before it plans anything.
 func (e *Engine) forgetSharedFolderReadFailure(ctx context.Context, report *Report) error {
 	batch := newRemoteObservationFindingsBatch()
-	if err := e.baseline.ReconcileObservationFindings(ctx, &batch); err != nil {
+	if err := e.store.ReconcileObservationFindings(ctx, &batch); err != nil {
 		return fmt.Errorf("sync: clearing the read failure of a released shared folder: %w", err)
 	}
 
@@ -249,7 +248,7 @@ func (n releaseSurveyNames) accountsFor(storedPath string) bool {
 	return false
 }
 
-// addUnmatched files an entry the baseline does not hold as it is: a visible
+// addUnmatched files an entry the synced state does not hold as it is: a visible
 // one is work for the next drain, a hidden one is content sync does not sync.
 func (s *releaseSurvey) addUnmatched(filter syncdomain.ContentFilter, storedPath string, itemType syncdomain.ItemType) {
 	if filter.Visible(storedPath, itemType) {
@@ -262,26 +261,26 @@ func (s *releaseSurvey) addUnmatched(filter syncdomain.ContentFilter, storedPath
 // surveyReleaseTree walks the tree without following links and files every
 // entry the local delete rule would not remove, and every folder it walks,
 // the sync folder and each synced folder, that cannot be written to. A synced
-// file counts as removable while its stat facts match the baseline
+// file counts as removable while its stat facts match the synced state
 // (releaseFileLooksUnchanged); its content is verified by the delete itself.
-func (e *Engine) surveyReleaseTree(bl syncdomain.BaselineView) (releaseSurvey, error) {
+func (e *Engine) surveyReleaseTree(bl syncdomain.SyncedState) (releaseSurvey, error) {
 	return e.surveyTree(bl, "", "")
 }
 
 // holdsUnsynced reports whether the folder stored at stored, spelled onDisk,
 // holds anything the local delete rule would not remove.
-func (e *Engine) holdsUnsynced(bl syncdomain.BaselineView, stored, onDisk string) (bool, error) {
+func (e *Engine) holdsUnsynced(bl syncdomain.SyncedState, stored, onDisk string) (bool, error) {
 	survey, err := e.surveyTree(bl, stored, onDisk)
 
 	return survey.holdsAnything(), err
 }
 
-func (e *Engine) surveyTree(bl syncdomain.BaselineView, stored, onDisk string) (releaseSurvey, error) {
+func (e *Engine) surveyTree(bl syncdomain.SyncedState, stored, onDisk string) (releaseSurvey, error) {
 	walk := releaseSurveyWalk{
-		engine:   e,
-		exec:     syncexec.NewExecution(e.execCfg, bl),
-		filter:   syncdomain.NewContentFilter(e.contentFilter),
-		baseline: bl,
+		engine: e,
+		exec:   syncexec.NewExecution(e.execCfg),
+		filter: syncdomain.NewContentFilter(e.contentFilter),
+		synced: bl,
 	}
 	if err := walk.dir(stored, onDisk); err != nil {
 		return releaseSurvey{}, err
@@ -291,11 +290,11 @@ func (e *Engine) surveyTree(bl syncdomain.BaselineView, stored, onDisk string) (
 }
 
 type releaseSurveyWalk struct {
-	engine   *Engine
-	exec     *syncexec.Executor
-	filter   syncdomain.ContentFilter
-	baseline syncdomain.BaselineView
-	survey   releaseSurvey
+	engine *Engine
+	exec   *syncexec.Executor
+	filter syncdomain.ContentFilter
+	synced syncdomain.SyncedState
+	survey releaseSurvey
 }
 
 // dir files the entries of the folder stored at stored, spelled onDisk. A
@@ -333,7 +332,7 @@ func (w *releaseSurveyWalk) entry(stored, onDisk, name string) error {
 		}
 		return fmt.Errorf("sync: reading %s before releasing the local tree: %w", storedPath, err)
 	}
-	row, synced := w.baseline.GetByPath(storedPath)
+	row, synced := w.synced.GetByPath(storedPath)
 	switch {
 	case info.Mode()&os.ModeSymlink != 0:
 		// Never removed, followed or not: the release would remove only the
@@ -378,7 +377,7 @@ func (w *releaseSurveyWalk) writable(onDisk string) bool {
 }
 
 // releaseFileLooksUnchanged is the survey's stat test of a synced file. It
-// compares the facts CanReuseBaselineHash compares, size, modification time,
+// compares the facts CanReuseSyncedHash compares, size, modification time,
 // change time and file identity, so an edit that put the modification time
 // back, or another file renamed over this one, is found before anything is
 // removed. A modification or change time the row lacks reads as changed: the
@@ -390,7 +389,7 @@ func (w *releaseSurveyWalk) writable(onDisk string) bool {
 // identity anyway. The local delete still verifies the content. Nor is the
 // racily-clean window applied: it guards trusting a stored hash, and the
 // survey trusts none.
-func releaseFileLooksUnchanged(row *syncdomain.BaselineEntry, info os.FileInfo) bool {
+func releaseFileLooksUnchanged(row *syncdomain.SyncedEntry, info os.FileInfo) bool {
 	if row.LocalSizeKnown && info.Size() != row.LocalSize {
 		return false
 	}
@@ -414,10 +413,10 @@ func displayReleasePath(stored string) string {
 	return stored
 }
 
-// releaseBaselineRows takes the synced entries out of the tree, deepest
+// releaseSyncedRows takes the synced entries out of the tree, deepest
 // first, by the local delete rule, and returns how many left and which
 // synced entries the delete refused and kept. Each batch of rows leaves the
-// baseline first, in the commit any local delete makes, and the store is
+// synced state first, in the commit any local delete makes, and the store is
 // checkpointed before an entry is touched: a crash or a lost write-ahead log
 // can then leave an entry without its row, which the next run adopts or keeps
 // as a conflict copy, but never a row without its entry, which it would read
@@ -428,29 +427,30 @@ func displayReleasePath(stored string) string {
 // ends the release: the rest of its batch gets its rows back, in the same
 // restore as the refused row, and no later batch starts. What left before it
 // stays gone: the next drain creates nothing new locally.
-func (e *Engine) releaseBaselineRows(
+func (e *Engine) releaseSyncedRows(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	stopAtFirstRefusal bool,
 ) (int, []releaseRefusal, error) {
 	rows := releaseRowsDeepestFirst(bl)
 	if len(rows) == 0 {
 		return 0, nil, nil
 	}
-	localRows, err := e.baseline.ListLocalState(ctx)
+	localRows, err := e.store.ListLocalState(ctx)
 	if err != nil {
 		return 0, nil, fmt.Errorf("sync: reading local_state before releasing the local tree: %w", err)
 	}
-	localByPath := make(map[string]*syncdomain.LocalState, len(localRows))
+	localByPath := make(map[string]*syncdecide.Facts, len(localRows))
 	for i := range localRows {
-		localByPath[localRows[i].Path] = syncplan.LocalStateFromSnapshotRow(&localRows[i])
+		localByPath[localRows[i].Path] = releaseLocalState(&localRows[i])
 	}
 
 	run := releaseRun{
 		engine:             e,
-		exec:               syncexec.NewExecution(e.execCfg, bl),
+		exec:               syncexec.NewExecution(e.execCfg),
 		localByPath:        localByPath,
 		stopAtFirstRefusal: stopAtFirstRefusal,
+		items:              make(map[string]syncdecide.Item),
 	}
 	for start := 0; start < len(rows) && !run.stopped; start += releaseBatchSize {
 		if err := run.batch(ctx, rows[start:min(start+releaseBatchSize, len(rows))]); err != nil {
@@ -466,8 +466,9 @@ func (e *Engine) releaseBaselineRows(
 type releaseRun struct {
 	engine             *Engine
 	exec               *syncexec.Executor
-	localByPath        map[string]*syncdomain.LocalState
+	localByPath        map[string]*syncdecide.Facts
 	stopAtFirstRefusal bool
+	items              map[string]syncdecide.Item // what forget took, by OneDrive's ID
 	released           int
 	refused            []releaseRefusal
 	stopped            bool
@@ -487,17 +488,17 @@ type releaseRefusal struct {
 	contentChanged bool
 }
 
-// releaseRowsDeepestFirst copies the baseline's rows below the sync folder,
+// releaseRowsDeepestFirst copies the synced state's rows below the sync folder,
 // children before their folder.
-func releaseRowsDeepestFirst(bl syncdomain.BaselineView) []syncdomain.BaselineEntry {
-	var rows []syncdomain.BaselineEntry
-	bl.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
+func releaseRowsDeepestFirst(bl syncdomain.SyncedState) []syncdomain.SyncedEntry {
+	var rows []syncdomain.SyncedEntry
+	bl.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) {
 		if entry.Path == "" || entry.ItemType == syncdomain.ItemTypeRoot {
 			return
 		}
 		rows = append(rows, entry)
 	})
-	slices.SortFunc(rows, func(a, b syncdomain.BaselineEntry) int {
+	slices.SortFunc(rows, func(a, b syncdomain.SyncedEntry) int {
 		if depth := cmp.Compare(strings.Count(b.Path, "/"), strings.Count(a.Path, "/")); depth != 0 {
 			return depth
 		}
@@ -508,32 +509,32 @@ func releaseRowsDeepestFirst(bl syncdomain.BaselineView) []syncdomain.BaselineEn
 }
 
 // batch forgets a batch of rows, checkpoints the store, then removes their
-// entries (releaseBaselineRows).
-func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.BaselineEntry) error {
+// entries (releaseSyncedRows).
+func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.SyncedEntry) error {
 	e := r.engine
-	forgotten := make([]*syncdomain.BaselineEntry, 0, len(batch))
+	forgotten := make([]*syncdomain.SyncedEntry, 0, len(batch))
 	for i := range batch {
 		row := &batch[i]
 		if releaseRowCrossesSymlink(r.exec, row) {
 			// The survey keeps the link and names it; its rows stay.
 			continue
 		}
-		if err := e.baseline.CommitMutation(ctx, releaseForgetMutation(row)); err != nil {
-			return e.restoreForgottenRows(ctx, forgotten, fmt.Errorf("sync: forgetting %s before its release: %w", row.Path, err))
+		if err := r.forget(ctx, row); err != nil {
+			return r.restoreForgottenRows(ctx, forgotten, fmt.Errorf("sync: forgetting %s before its release: %w", row.Path, err))
 		}
 		forgotten = append(forgotten, row)
 	}
-	if err := e.baseline.Checkpoint(ctx); err != nil {
-		return e.restoreForgottenRows(ctx, forgotten, fmt.Errorf("sync: releasing the local tree: %w", err))
+	if err := e.store.Checkpoint(ctx); err != nil {
+		return r.restoreForgottenRows(ctx, forgotten, fmt.Errorf("sync: releasing the local tree: %w", err))
 	}
 
 	for i, row := range forgotten {
 		if err := ctx.Err(); err != nil {
-			return e.restoreForgottenRows(ctx, forgotten[i:], fmt.Errorf("sync: releasing the local tree: %w", err))
+			return r.restoreForgottenRows(ctx, forgotten[i:], fmt.Errorf("sync: releasing the local tree: %w", err))
 		}
-		action := releaseAction(row, r.localByPath[row.Path])
-		outcome := r.exec.ExecuteLocalDelete(ctx, &action)
-		if outcome.Success && !outcome.KeptLocally {
+		work := releaseAction(row, r.localByPath[row.Path])
+		outcome := r.exec.ExecuteLocalDelete(ctx, work)
+		if outcome.Err == nil && !work.Kept {
 			r.released++
 			e.logger.Debug("released a synced entry", slog.String("path", row.Path))
 			continue
@@ -545,18 +546,18 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.BaselineEntry
 		// Refused (the content changed, the file is immutable, the
 		// folder is not empty) or kept as a folder of ignored content: the
 		// entry stays, and so does its row.
-		e.logger.Debug("release kept a synced entry", slog.String("path", row.Path), slog.Any("error", outcome.Error))
+		e.logger.Debug("release kept a synced entry", slog.String("path", row.Path), slog.Any("error", outcome.Err))
 		var changed *syncexec.LocalContentChangedError
-		refusal := releaseRefusal{path: row.Path, err: outcome.Error, contentChanged: errors.As(outcome.Error, &changed)}
+		refusal := releaseRefusal{path: row.Path, err: outcome.Err, contentChanged: errors.As(outcome.Err, &changed)}
 		r.refused = append(r.refused, refusal)
-		restore := []*syncdomain.BaselineEntry{releaseRowToRestore(row, refusal.contentChanged)}
+		restore := []*syncdomain.SyncedEntry{releaseRowToRestore(row, refusal.contentChanged)}
 		if r.stopAtFirstRefusal {
 			// The rest of the batch comes back in the same restore, so one
 			// row that fails to come back does not keep the others out.
 			r.stopped = true
 			restore = append(restore, forgotten[i+1:]...)
 		}
-		if err := e.restoreForgottenRows(ctx, restore, nil); err != nil {
+		if err := r.restoreForgottenRows(ctx, restore, nil); err != nil {
 			return err
 		}
 		if r.stopped {
@@ -567,10 +568,28 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.BaselineEntry
 	return nil
 }
 
+// forget takes the record of a synced entry out of the store.
+func (r *releaseRun) forget(ctx context.Context, row *syncdomain.SyncedEntry) error {
+	item, err := r.engine.store.TakeItem(ctx, row.ItemID)
+	if err == nil {
+		r.items[row.ItemID] = item
+	}
+
+	return err
+}
+
+// restore puts the record of a synced entry back.
+func (r *releaseRun) restore(ctx context.Context, row *syncdomain.SyncedEntry) error {
+	item := r.items[row.ItemID]
+	item.Sides[syncdecide.Here].Facts.ChangeTime = row.LocalCtime
+
+	return r.engine.store.PutItem(ctx, &item)
+}
+
 // releaseRowToRestore is the row a refused entry gets back: as it was, or
 // without its change time when the delete proved the file's content changed,
 // so the next scan reads the file instead of trusting the row.
-func releaseRowToRestore(row *syncdomain.BaselineEntry, contentChanged bool) *syncdomain.BaselineEntry {
+func releaseRowToRestore(row *syncdomain.SyncedEntry, contentChanged bool) *syncdomain.SyncedEntry {
 	if !contentChanged {
 		return row
 	}
@@ -614,69 +633,33 @@ func (e *Engine) releaseEntryRemains(storedPath string) bool {
 // releaseRowCrossesSymlink reports whether a row's path is, or lies below, a
 // symbolic link. The release never acts on one (surveyReleaseTree). An
 // unreadable path counts as crossing one: its row stays.
-func releaseRowCrossesSymlink(exec *syncexec.Executor, row *syncdomain.BaselineEntry) bool {
+func releaseRowCrossesSymlink(exec *syncexec.Executor, row *syncdomain.SyncedEntry) bool {
 	_, crosses, err := exec.SymlinkBoundaryForPath(exec.SyncTree().Spelling(row.Path))
 
 	return crosses || err != nil
 }
 
-// releaseAction is the local delete of one synced entry, planned from its
-// baseline row and, for a folder, the local truth the drain's last scan saw.
-func releaseAction(row *syncdomain.BaselineEntry, local *syncdomain.LocalState) syncdomain.Action {
-	return syncdomain.Action{
-		Type:    syncdomain.ActionLocalDelete,
-		DriveID: row.DriveID,
-		ItemID:  row.ItemID,
-		Path:    row.Path,
-		View: &syncdomain.PathView{
-			Path:     row.Path,
-			Baseline: row,
-			Local:    local,
+// releaseAction is the local delete of one synced entry: a file must still
+// hold the content its row records, a folder be the one the drain's last scan
+// saw, or the row's when that scan has none.
+func releaseAction(row *syncdomain.SyncedEntry, scanned *syncdecide.Facts) *syncexec.StepWork {
+	facts := scanned
+	if facts == nil || row.ItemType != syncdomain.ItemTypeFolder {
+		facts = &syncdecide.Facts{
+			Hash: cmp.Or(row.LocalHash, row.RemoteHash), Size: row.LocalSize, ModTime: row.LocalMtime, ChangeTime: row.LocalCtime,
+			Identity:    synctree.FileIdentity{Device: row.LocalDevice, Inode: row.LocalInode, BirthTime: row.LocalBirthTime},
+			HasIdentity: row.LocalHasIdentity,
+		}
+	}
+
+	return &syncexec.StepWork{
+		Step: syncdecide.Step{
+			Kind: syncdecide.Delete, Side: syncdecide.Here, Type: row.ItemType,
+			Before: syncdecide.Held{Presence: syncdecide.Has, Facts: *facts},
 		},
-	}
-}
-
-// releaseForgetMutation is the commit a local delete of row makes, made
-// before the entry is removed (releaseBaselineRows). It is exempt from the
-// delete-safety hold: the release is not the user's delete and deletes
-// nothing on OneDrive.
-func releaseForgetMutation(row *syncdomain.BaselineEntry) *syncdomain.BaselineMutation {
-	return &syncdomain.BaselineMutation{
-		Action:               syncdomain.ActionLocalDelete,
-		Success:              true,
-		Path:                 row.Path,
-		DriveID:              row.DriveID,
-		ItemID:               row.ItemID,
-		ItemType:             row.ItemType,
-		ExemptFromDeleteHold: true,
-	}
-}
-
-// releaseRestoreMutation puts a forgotten row back as it was.
-func releaseRestoreMutation(row *syncdomain.BaselineEntry) *syncdomain.BaselineMutation {
-	return &syncdomain.BaselineMutation{
-		Action:                syncdomain.ActionBaselineUpdate,
-		Success:               true,
-		Path:                  row.Path,
-		DriveID:               row.DriveID,
-		ItemID:                row.ItemID,
-		ParentID:              row.ParentID,
-		ItemType:              row.ItemType,
-		LocalHash:             row.LocalHash,
-		RemoteHash:            row.RemoteHash,
-		LocalSize:             row.LocalSize,
-		LocalSizeKnown:        row.LocalSizeKnown,
-		RemoteSize:            row.RemoteSize,
-		RemoteSizeKnown:       row.RemoteSizeKnown,
-		LocalMtime:            row.LocalMtime,
-		RemoteMtime:           row.RemoteMtime,
-		LocalCtime:            row.LocalCtime,
-		LocalDevice:           row.LocalDevice,
-		LocalInode:            row.LocalInode,
-		LocalBirthTime:        row.LocalBirthTime,
-		LocalHasIdentity:      row.LocalHasIdentity,
-		LocalIdentityObserved: true,
-		ETag:                  row.ETag,
+		Action: syncdomain.Action{
+			Type: syncdomain.ActionLocalDelete, ItemType: row.ItemType, DriveID: row.DriveID, ItemID: row.ItemID, Path: row.Path,
+		},
 	}
 }
 
@@ -688,15 +671,15 @@ func releaseRestoreMutation(row *syncdomain.BaselineEntry) *syncdomain.BaselineM
 // a row whose entry stays must not be lost to a shutdown. A row whose entry
 // is gone, or cannot be checked, stays forgotten: an entry without its row is
 // adopted by the next run, a row without its entry is not safe.
-func (e *Engine) restoreForgottenRows(ctx context.Context, rows []*syncdomain.BaselineEntry, cause error) error {
+func (r *releaseRun) restoreForgottenRows(ctx context.Context, rows []*syncdomain.SyncedEntry, cause error) error {
 	errs := []error{cause}
 	accessErr := syncexec.RunDetachedStoreAccess(ctx, syncdomain.OutcomeCommitTimeout, func(restoreCtx context.Context) error {
 		for _, row := range rows {
-			if !e.releaseEntryRemains(row.Path) {
+			if !r.engine.releaseEntryRemains(row.Path) {
 				continue
 			}
-			if err := e.baseline.CommitMutation(restoreCtx, releaseRestoreMutation(row)); err != nil {
-				errs = append(errs, fmt.Errorf("sync: restoring the baseline row of %s: %w", row.Path, err))
+			if err := r.restore(restoreCtx, row); err != nil {
+				errs = append(errs, fmt.Errorf("sync: restoring the synced row of %s: %w", row.Path, err))
 			}
 		}
 
@@ -711,12 +694,12 @@ func (e *Engine) restoreForgottenRows(ctx context.Context, rows []*syncdomain.Ba
 // after a release, under the rule a folder delete applies to junk, and
 // returns what still stands that no survey names: an entry the release could
 // not remove, which keeps the folder like any other.
-func (e *Engine) emptyReleasedRoot(bl syncdomain.BaselineView) (releaseSurvey, error) {
+func (e *Engine) emptyReleasedRoot() (releaseSurvey, error) {
 	entries, err := e.syncTree.ReadDir("")
 	if err != nil {
 		return releaseSurvey{}, fmt.Errorf("sync: reading the sync folder after releasing it: %w", err)
 	}
-	exec := syncexec.NewExecution(e.execCfg, bl)
+	exec := syncexec.NewExecution(e.execCfg)
 	var junk []os.DirEntry
 	var survey releaseSurvey
 	for _, entry := range entries {
@@ -798,7 +781,7 @@ func (e *Engine) recordReleaseKept(
 			IssueType: syncdomain.IssueRemovedFolderKept,
 		})
 	}
-	if err := e.baseline.ReconcileObservationFindings(ctx, &batch); err != nil {
+	if err := e.store.ReconcileObservationFindings(ctx, &batch); err != nil {
 		return fmt.Errorf("sync: recording what the release of the local tree kept: %w", err)
 	}
 	if !sharedFolderUnreachable {
@@ -806,4 +789,14 @@ func (e *Engine) recordReleaseKept(
 	}
 
 	return e.forgetSharedFolderReadFailure(ctx, report)
+}
+
+// releaseLocalState is what the scan saw of an entry, as a local delete checks
+// it.
+func releaseLocalState(row *syncdomain.LocalStateRow) *syncdecide.Facts {
+	return &syncdecide.Facts{
+		Size: row.Size, Hash: row.Hash, ModTime: row.Mtime, ChangeTime: row.Ctime,
+		Identity:    synctree.FileIdentity{Device: row.LocalDevice, Inode: row.LocalInode, BirthTime: row.LocalBirthTime},
+		HasIdentity: row.LocalHasIdentity,
+	}
 }

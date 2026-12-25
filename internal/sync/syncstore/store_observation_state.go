@@ -451,7 +451,7 @@ func bindSyncRootIdentityTx(
 
 // ClearSyncRootIdentity forgets the recorded sync-folder fingerprint and
 // allows the next start to bind the folder it finds even with a non-empty
-// baseline. It is the explicit rebind the user asks for after moving or
+// synced state. It is the explicit rebind the user asks for after moving or
 // restoring the sync folder on purpose.
 // It keeps the recorded mount points (mount_boundaries): they are what tells
 // a disk that is not mounted inside the folder from deleted content, and
@@ -531,13 +531,13 @@ func (s *SyncStore) updateDriveObservationState(
 	return nil
 }
 
-// BaselineEntryCount counts synced (non-root) baseline rows.
-func (s *SyncStore) BaselineEntryCount(ctx context.Context) (int, error) {
+// SyncedEntryCount counts synced (non-root) synced rows.
+func (s *SyncStore) SyncedEntryCount(ctx context.Context) (int, error) {
 	var count int
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM baseline WHERE item_type <> 'root'`,
+		`SELECT COUNT(*) FROM synced WHERE item_type <> 'root'`,
 	).Scan(&count); err != nil {
-		return 0, fmt.Errorf("syncstore: counting baseline rows: %w", err)
+		return 0, fmt.Errorf("syncstore: counting synced rows: %w", err)
 	}
 	return count, nil
 }

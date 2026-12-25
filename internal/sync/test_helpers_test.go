@@ -1,7 +1,7 @@
 package sync
 
 // test_helpers_test.go provides shared test helper functions for the merged
-// sync package's engine, observer, planner, and executor tests.
+// sync package's engine, observer and executor tests.
 
 import (
 	"context"

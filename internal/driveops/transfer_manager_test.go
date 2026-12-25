@@ -674,7 +674,6 @@ func TestTransferManager_DeterministicMismatchAtReportedSize_AcceptedOnce(t *tes
 	// local one (that made every later pass see a remote change).
 	assert.True(t, result.AcceptedMismatch)
 	assert.False(t, result.HashVerified)
-	assert.Equal(t, "reported-hash", result.EffectiveRemoteHash)
 	assert.Equal(t, tmHashBytes(content), result.LocalHash)
 }
 
@@ -900,9 +899,8 @@ func TestTransferManager_HEICMetadataMismatch_AcceptsFirstDownloadQuietly(t *tes
 	assert.Equal(t, 1, downloadCount, "re-downloading cannot fix the server-side HEIC quirk")
 	assert.False(t, result.HashVerified)
 	assert.True(t, result.AcceptedMismatch)
-	// OneDrive's own hash is what the baseline records, so the next pass
+	// OneDrive's own hash is what the synced state records, so the next pass
 	// sees no remote change and does not download the photo again.
-	assert.Equal(t, "definitely-wrong-hash", result.EffectiveRemoteHash)
 	assert.Contains(t, buf.String(), "known OneDrive/iOS metadata mismatch")
 	assert.Contains(t, buf.String(), "accepting download")
 	assert.NotContains(t, buf.String(), "level=WARN")
@@ -951,7 +949,7 @@ func heifSignedBody(payload string) []byte {
 // The HEIC quirk is a smaller HEIF file, nothing else. An error page served
 // with HTTP 200, an empty or truncated body, or a body that is not an ISO
 // BMFF file must not be accepted as the photo on the first attempt: it would
-// be recorded in the baseline as synced, never to be fetched again.
+// be recorded in the synced state as synced, never to be fetched again.
 func TestTransferManager_HEICQuirkRequiresASmallerHEIFBody(t *testing.T) {
 	t.Parallel()
 
@@ -1236,7 +1234,7 @@ func TestTransferManager_Upload_PersonalHashMismatchFails(t *testing.T) {
 	_, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "report.docx", localPath, UploadOpts{})
 
-	// Logged at Info and reported as success before: the baseline then
+	// Logged at Info and reported as success before: the synced state then
 	// recorded different bytes on each side as converged, forever.
 	require.ErrorIs(t, err, ErrUploadVerificationFailed)
 	assert.Equal(t, 1, rereads, "a mismatch is read back once before failing")
@@ -1840,7 +1838,7 @@ func TestDownloadToFile_TargetPreconditionBeforeRenamePreservesPartial(t *testin
 
 	opts := DownloadOpts{
 		RemoteHash: expectedHash,
-		ValidateTargetBeforeRename: func() error {
+		ReadyToPublish: func(string) error {
 			return assert.AnError
 		},
 	}
@@ -2315,7 +2313,7 @@ func TestDownloadToFile_FsyncsBeforeRenameAndSyncsDirAfter(t *testing.T) {
 		DownloadOpts{RemoteHash: tmHashBytes(content), RemoteMtime: time.Now(), Target: target})
 	require.NoError(t, err)
 
-	// The baseline commit follows success, so the bytes and the directory
+	// The synced-state commit follows success, so the bytes and the directory
 	// entry must be on disk first: a power cut used to leave an empty file
 	// the next pass trusted or uploaded over the good remote copy.
 	// The mtime is set before the fsync so the flush makes it durable too.
@@ -2374,7 +2372,7 @@ func TestDownloadToFile_FsyncFailureKeepsTheTargetAbsent(t *testing.T) {
 		DownloadOpts{RemoteHash: tmHashBytes(content), Target: LocalTarget()})
 
 	// A download whose bytes may not be on disk is never published: the
-	// next pass would trust the baseline for a file a power cut can empty.
+	// next pass would trust the synced state for a file a power cut can empty.
 	require.ErrorIs(t, err, syscall.EIO)
 	assert.Contains(t, err.Error(), "flushing the download")
 	assert.NoFileExists(t, targetPath)

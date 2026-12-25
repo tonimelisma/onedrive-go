@@ -20,7 +20,7 @@ import (
 )
 
 // Dispatch-order control for tests. The engine's ready frontier
-// normally leaves in dependency-graph order and runs on a pool of workers, so
+// normally leaves in the order the steps were taken and runs on a pool of workers, so
 // a bug that depends on which ready action runs first could pass by timing.
 // A test can pin the order -- forward, reversed or a seeded shuffle -- and
 // serialize the workers so the order is also the execution order.
@@ -37,9 +37,8 @@ func dispatchOrderForward(frontier []*syncdomain.TrackedAction) []*syncdomain.Tr
 
 // dispatchOrderCanonical sorts a frontier by what its actions do (type,
 // path, old path), then by action ID. A seeded shuffle permutes this order,
-// not plan order: the planner's order of actions that do not depend on each
-// other is not part of its contract, and a shuffle of it replayed one seed
-// differently run to run (chaos seed 50).
+// not the order the steps were taken in, which is not part of a decision's
+// contract.
 func dispatchOrderCanonical(frontier []*syncdomain.TrackedAction) []*syncdomain.TrackedAction {
 	slices.SortStableFunc(frontier, func(a, b *syncdomain.TrackedAction) int {
 		return cmp.Or(

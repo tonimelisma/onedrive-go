@@ -485,9 +485,11 @@ type ManualClock struct {
 	jitterFn func(maxDelay time.Duration) time.Duration
 	// armed, when set, is told the instant of every timer armed, so a test
 	// can drive the clock to it (AutoAdvanceTimers).
-	armed  chan<- time.Time
-	Timers []*manualSyncTimer
-	Ticks  []*manualSyncTicker
+	armed chan<- time.Time
+	// armedWithin is how far ahead a timer may be to be told.
+	armedWithin time.Duration
+	Timers      []*manualSyncTimer
+	Ticks       []*manualSyncTicker
 }
 
 type manualSyncTimer struct {
@@ -532,16 +534,18 @@ func (c *ManualClock) SetJitterFunc(fn func(maxDelay time.Duration) time.Duratio
 	c.jitterFn = fn
 }
 
-// AutoAdvanceTimers moves the clock to every timer armed from now on, as it
-// is armed, until the test ends: for a run that waits on its own timers in
-// virtual time (a one-shot pass parking jittered batch members) with nobody
-// else to advance the clock. The clock only ever moves forward.
-func (c *ManualClock) AutoAdvanceTimers(t *testing.T) {
+// AutoAdvanceTimers moves the clock to every timer armed from now on for at
+// most within ahead, as it is armed, until the test ends: for a run that waits
+// on its own timers in virtual time (a pass parking jittered batch members)
+// with nobody else to advance the clock. A timer further ahead guards against
+// a wait that the test does not make last that long. The clock only ever
+// moves forward.
+func (c *ManualClock) AutoAdvanceTimers(t *testing.T, within time.Duration) {
 	t.Helper()
 
 	armed := make(chan time.Time, 1024)
 	c.Mu.Lock()
-	c.armed = armed
+	c.armed, c.armedWithin = armed, within
 	c.Mu.Unlock()
 
 	done := make(chan struct{})
@@ -585,7 +589,7 @@ func (c *ManualClock) AfterFunc(delay time.Duration, fn func()) syncdomain.SyncT
 		Fn:    fn,
 	}
 	c.Timers = append(c.Timers, timer)
-	if c.armed != nil {
+	if c.armed != nil && delay <= c.armedWithin {
 		select {
 		case c.armed <- timer.at:
 		default:
@@ -840,14 +844,14 @@ const EngineTestDriveID = "0000000000000001"
 // TestDriveID is the canonical drive ID used by engine tests.
 const TestDriveID = synctest.TestDriveID
 
-// EmptyBaseline returns a baseline with no entries.
-func EmptyBaseline() *syncdomain.BaselineSnapshot {
-	return syncdomain.NewBaselineSnapshot(nil)
+// EmptySyncedState returns a synced state with no entries.
+func EmptySyncedState() *SyncedSnapshot {
+	return NewSyncedSnapshot(nil)
 }
 
-// BaselineWith returns a baseline holding the given entries.
-func BaselineWith(entries ...*syncdomain.BaselineEntry) *syncdomain.BaselineSnapshot {
-	return syncdomain.NewBaselineSnapshot(entries)
+// SyncedStateWith returns a synced state holding the given entries.
+func SyncedStateWith(entries ...*syncdomain.SyncedEntry) *SyncedSnapshot {
+	return NewSyncedSnapshot(entries)
 }
 
 // TestLogger returns a *slog.Logger wired to t.Log for clean test output.

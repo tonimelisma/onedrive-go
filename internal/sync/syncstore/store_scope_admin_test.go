@@ -60,10 +60,11 @@ func TestSyncStore_ClearBlockedRetryWork(t *testing.T) {
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 	seedBlockScopeForTest(t, store, scopeKey)
 
-	_, err := store.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWorkKey("blocked.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := store.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWork("blocked.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
 
-	cleared, err := store.ClearBlockedRetryWork(t.Context(), syncdomain.RetryWorkKey{
+	cleared, err := store.ClearBlockedRetryWork(t.Context(), syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("blocked.txt"),
 		Path:       "blocked.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, scopeKey)
@@ -80,35 +81,33 @@ func TestReadDriveStatusSnapshot(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
-		Path:            "ok.txt",
-		DriveID:         driveID,
-		ItemID:          "item-ok",
-		ItemType:        syncdomain.ItemTypeFile,
-		LocalHash:       "abc123",
-		RemoteHash:      "abc123",
-		LocalSize:       12,
-		LocalSizeKnown:  true,
-		RemoteSize:      12,
-		RemoteSizeKnown: true,
-		LocalMtime:      1700000000,
-		RemoteMtime:     1700000000,
-	}))
+	seedSynced(t, store, syncedItem{
+		Path: "ok.txt",
+
+		ItemID:     "item-ok",
+		ItemType:   syncdomain.ItemTypeFile,
+		LocalHash:  "abc123",
+		RemoteHash: "abc123",
+		LocalSize:  12,
+
+		RemoteSize: 12,
+
+		LocalMtime:  1700000000,
+		RemoteMtime: 1700000000,
+	})
 	seedObservationIssueRowForTest(t, store, &syncdomain.ObservationIssue{
 		Path:      "bad:name.txt",
 		DriveID:   driveID,
 		IssueType: syncdomain.IssueInvalidFilename,
 	})
 	require.NoError(t, store.UpsertBlockScope(t.Context(), syncfixture.TestBlockScope(scopeKey, time.Second, time.Unix(2, 0))))
-	_, err := store.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWorkKey("Shared/Docs/a.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := store.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWork("Shared/Docs/a.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
 
 	dbPath := syncStorePathForStoreScopeTest(t, store)
 	snapshot, err := ReadDriveStatusSnapshot(t.Context(), dbPath, syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
-	assert.Equal(t, 1, snapshot.BaselineFileCount)
+	assert.Equal(t, 1, snapshot.SyncedFileCount)
 	require.Len(t, snapshot.ObservationIssues, 1)
 	assert.Equal(t, "bad:name.txt", snapshot.ObservationIssues[0].Path)
 	require.Len(t, snapshot.BlockScopes, 1)
@@ -118,60 +117,53 @@ func TestReadDriveStatusSnapshot(t *testing.T) {
 }
 
 // Validates: R-2.10.48
-func TestReadDriveStatusSnapshot_RemoteDriftUsesPlannerContentTest(t *testing.T) {
+func TestReadDriveStatusSnapshot_RemoteDriftUsesTheDecisionsContentTest(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	driveID := driveid.New(syncfixture.TestDriveID)
 
-	// Baseline never records a folder mtime; Graph always reports one.
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action:   syncdomain.ActionFolderCreate,
-		Success:  true,
-		Path:     "Docs",
-		DriveID:  driveID,
+	// Synced state never records a folder mtime; Graph always reports one.
+	seedSynced(t, store, syncedItem{
+		Path: "Docs",
+
 		ItemID:   "item-docs",
 		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	})
 	for _, file := range []struct{ path, id, hash string }{
 		{path: "same.txt", id: "item-same", hash: "abc"},
 		{path: "changed.txt", id: "item-changed", hash: "abc"},
 		{path: "lost-hash.txt", id: "item-lost-hash", hash: "abc"},
 	} {
-		require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-			Action:          syncdomain.ActionDownload,
-			Success:         true,
-			Path:            file.path,
-			DriveID:         driveID,
-			ItemID:          file.id,
-			ItemType:        syncdomain.ItemTypeFile,
-			LocalHash:       file.hash,
-			RemoteHash:      file.hash,
-			LocalSize:       3,
-			LocalSizeKnown:  true,
-			RemoteSize:      3,
-			RemoteSizeKnown: true,
-			LocalMtime:      1700000000,
-			RemoteMtime:     1700000000,
-		}))
+		seedSynced(t, store, syncedItem{
+			Path: file.path,
+
+			ItemID:     file.id,
+			ItemType:   syncdomain.ItemTypeFile,
+			LocalHash:  file.hash,
+			RemoteHash: file.hash,
+			LocalSize:  3,
+
+			RemoteSize: 3,
+
+			LocalMtime:  1700000000,
+			RemoteMtime: 1700000000,
+		})
 	}
 
-	// The commits above wrote matching remote_state rows; replace them with
-	// what a later remote observation reports.
-	_, err := store.db.ExecContext(t.Context(), `
-		INSERT OR REPLACE INTO remote_state (item_id, path, item_type, hash, size, mtime)
-		VALUES
-			('item-docs', 'Docs', 'folder', NULL, NULL, 1777605693000000000),
-			('item-same', 'same.txt', 'file', 'abc', 3, 1700000999),
-			('item-lost-hash', 'lost-hash.txt', 'file', NULL, 3, 1700000000),
-			('item-changed', 'changed.txt', 'file', 'def', 3, 1700000000)`)
-	require.NoError(t, err)
+	// What a later remote observation reports.
+	seedOneDrive(
+		t, store,
+		syncdomain.ObservedItem{ItemID: "item-docs", Path: "Docs", ItemType: syncdomain.ItemTypeFolder, Mtime: 1777605693000000000},
+		syncdomain.ObservedItem{ItemID: "item-same", Path: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "abc", Size: 3, Mtime: 1700000999},
+		syncdomain.ObservedItem{ItemID: "item-lost-hash", Path: "lost-hash.txt", ItemType: syncdomain.ItemTypeFile, Size: 3, Mtime: 1700000000},
+		syncdomain.ObservedItem{ItemID: "item-changed", Path: "changed.txt", ItemType: syncdomain.ItemTypeFile, Hash: "def", Size: 3, Mtime: 1700000000},
+	)
 
 	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	// Only changed.txt differs: the folder's mtime, same.txt's mtime and the
 	// hash OneDrive no longer gives for lost-hash.txt are not changes when the
-	// planner would not act on them.
+	// decision would not act on them.
 	assert.Equal(t, 1, snapshot.RemoteDriftItems)
 }
 
@@ -266,10 +258,10 @@ func TestSyncStore_ReleaseScopeWork_RemovesTheScopeWithItsLastBlockedRows(t *tes
 	require.NoError(t, store.UpsertBlockScope(ctx, syncfixture.TestBlockScope(scopeKey, 5*time.Second, now)))
 	seedObservationIssueForTest(t, store, "Shared/Docs/bad.txt", syncdomain.IssueRemoteWriteDenied, scopeKey)
 	seedObservationIssueForTest(t, store, "other/problem.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
-	work := []syncdomain.RetryWorkKey{
-		syncfixture.TestRetryWorkKey("Shared/Docs/a.txt", "", syncdomain.ActionUpload),
-		syncfixture.TestRetryWorkKey("Shared/Docs/b.txt", "", syncdomain.ActionUpload),
-		syncfixture.TestRetryWorkKey("Shared/Docs/c.txt", "", syncdomain.ActionUpload),
+	work := []syncdomain.RetryWork{
+		syncfixture.TestRetryWork("Shared/Docs/a.txt", "", syncdomain.ActionUpload),
+		syncfixture.TestRetryWork("Shared/Docs/b.txt", "", syncdomain.ActionUpload),
+		syncfixture.TestRetryWork("Shared/Docs/c.txt", "", syncdomain.ActionUpload),
 	}
 	for _, key := range work {
 		_, err := store.RecordBlockedRetryWork(ctx, key, scopeKey, nil)
@@ -281,7 +273,7 @@ func TestSyncStore_ReleaseScopeWork_RemovesTheScopeWithItsLastBlockedRows(t *tes
 	assert.False(t, removed, "a blocked row remains, so the scope stays")
 	require.Len(t, released, 2, "the two named rows are returned as released")
 	for _, row := range released {
-		assert.False(t, row.Blocked)
+		assert.False(t, row.Blocked())
 		assert.Equal(t, now.UnixNano(), row.NextRetryAt)
 	}
 
@@ -294,16 +286,16 @@ func TestSyncStore_ReleaseScopeWork_RemovesTheScopeWithItsLastBlockedRows(t *tes
 	require.Len(t, retryRows, 3)
 	for _, row := range retryRows {
 		if row.Path == "Shared/Docs/c.txt" {
-			assert.True(t, row.Blocked)
+			assert.True(t, row.Blocked())
 			assert.Zero(t, row.NextRetryAt)
 			continue
 		}
-		assert.False(t, row.Blocked, "%s was named", row.Path)
+		assert.False(t, row.Blocked(), "%s was named", row.Path)
 		assert.Equal(t, now.UnixNano(), row.NextRetryAt)
 	}
 
 	later := now.Add(time.Minute)
-	released, removed, err = store.ReleaseScopeWork(ctx, scopeKey, append([]syncdomain.RetryWorkKey{work[0]}, work[2:]...), later)
+	released, removed, err = store.ReleaseScopeWork(ctx, scopeKey, append([]syncdomain.RetryWork{work[0]}, work[2:]...), later)
 	require.NoError(t, err)
 	assert.True(t, removed, "the last blocked row released removes the scope")
 	require.Len(t, released, 1, "a named row released before is not released again")
@@ -317,7 +309,7 @@ func TestSyncStore_ReleaseScopeWork_RemovesTheScopeWithItsLastBlockedRows(t *tes
 	require.NoError(t, err)
 	require.Len(t, retryRows, 3)
 	for _, row := range retryRows {
-		assert.False(t, row.Blocked)
+		assert.False(t, row.Blocked())
 	}
 
 	rows, err := store.ListObservationIssues(ctx)
@@ -388,23 +380,21 @@ func TestSyncStore_DiscardScope_DeletesBlockedRetryWorkAndPreservesObservationIs
 	)))
 	seedObservationIssueForTest(t, store, "Shared/Docs/bad.txt", syncdomain.IssueRemoteWriteDenied, scopeKey)
 	seedObservationIssueForTest(t, store, "keep.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
-	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWorkKey("Shared/Docs/file.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("Shared/Docs/file.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
-	evidence, err := store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work:     syncfixture.TestRetryWorkKey("Shared/Docs/evidence.txt", "", syncdomain.ActionUpload),
-		ScopeKey: scopeKey,
+	timed, err := store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
+		Work: syncfixture.TestRetryWork("Shared/Docs/timed.txt", "", syncdomain.ActionUpload),
 	}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
-	evidence, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work:     evidence.WorkKey(),
-		ScopeKey: scopeKey,
+	timed, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
+		Work: timed.Work(),
 	}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
-	require.Equal(t, 2, evidence.AttemptCount)
+	require.Equal(t, 2, timed.AttemptCount)
 
 	deleted, err := store.DiscardScope(ctx, scopeKey)
 	require.NoError(t, err)
-	assert.Equal(t, []syncdomain.RetryWorkKey{syncfixture.TestRetryWorkKey("Shared/Docs/file.txt", "", syncdomain.ActionUpload)}, deleted)
+	assert.Equal(t, []syncdomain.RetryWork{syncfixture.TestRetryWork("Shared/Docs/file.txt", "", syncdomain.ActionUpload)}, deleted)
 
 	blocks, err := store.ListBlockScopes(ctx)
 	require.NoError(t, err)
@@ -417,10 +407,10 @@ func TestSyncStore_DiscardScope_DeletesBlockedRetryWorkAndPreservesObservationIs
 
 	retryRows, err := store.ListRetryWork(ctx)
 	require.NoError(t, err)
-	require.Len(t, retryRows, 1, "the unblocked row that names the scope survives")
-	assert.Equal(t, "Shared/Docs/evidence.txt", retryRows[0].Path)
+	require.Len(t, retryRows, 1, "the row with a retry time of its own survives")
+	assert.Equal(t, "Shared/Docs/timed.txt", retryRows[0].Path)
 	assert.Equal(t, 2, retryRows[0].AttemptCount, "with its attempt count")
-	assert.Equal(t, evidence.NextRetryAt, retryRows[0].NextRetryAt, "and its next retry time")
+	assert.Equal(t, timed.NextRetryAt, retryRows[0].NextRetryAt, "and its next retry time")
 }
 
 func TestSyncStore_DiscardScope_RejectsZeroScopeKey(t *testing.T) {
@@ -445,16 +435,19 @@ func TestSyncStore_DiscardScope_IgnoresRowsOfOtherScopes(t *testing.T) {
 	ctx := t.Context()
 	scopeKey := syncdomain.SKService()
 	require.NoError(t, store.UpsertBlockScope(ctx, syncfixture.TestBlockScope(scopeKey, time.Minute, time.Unix(160, 0))))
-	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWorkKey("mine.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("mine.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	require.NoError(t, err)
+	_, err = store.db.ExecContext(ctx,
+		`INSERT INTO block_scopes (scope_key, trial_interval, last_try_at, wait) VALUES ('unknown:scope', 1, 1, 0)`)
 	require.NoError(t, err)
 	_, err = store.db.ExecContext(ctx, `INSERT INTO retry_work
-		(path, old_path, action_type, scope_key, blocked, attempt_count, next_retry_at)
-		VALUES ('other.txt', '', ?, 'unknown:scope', 1, 1, 0)`, syncdomain.ActionUpload.String())
+		(item, path, old_path, action_type, scope_key, attempt_count, last_try_at)
+		VALUES (1, 'other.txt', '', ?, 'unknown:scope', 1, 0)`, syncdomain.ActionUpload.String())
 	require.NoError(t, err)
 
 	deleted, err := store.DiscardScope(ctx, scopeKey)
 	require.NoError(t, err)
-	assert.Equal(t, []syncdomain.RetryWorkKey{syncfixture.TestRetryWorkKey("mine.txt", "", syncdomain.ActionUpload)}, deleted)
+	assert.Equal(t, []syncdomain.RetryWork{syncfixture.TestRetryWork("mine.txt", "", syncdomain.ActionUpload)}, deleted)
 	assert.Equal(t, 1, retryWorkRowCountForStoreScopeTest(t, store, "other.txt"), "the other scope's row stays")
 }
 
@@ -473,6 +466,11 @@ func readPathTruthStatus(
 			return nil, err
 		}
 
-		return syncdomain.NewTruthAvailabilityIndex(rows).StatusByPath(paths), nil
+		status := make(map[string]syncdomain.PathTruthStatus, len(paths))
+		for _, path := range paths {
+			status[path] = syncdomain.NewTruthAvailabilityIndex(rows).StatusForPath(path)
+		}
+
+		return status, nil
 	})
 }

@@ -87,7 +87,7 @@ func downloadRange(
 	_, downloadErr := download(ctx, driveID, itemID, &whole)
 	if int64(whole.Len()) <= offset {
 		if downloadErr == nil {
-			downloadErr = fmt.Errorf("the range starts at %d of %d bytes", offset, whole.Len())
+			downloadErr = fmt.Errorf("%w: it starts at %d of %d bytes", graph.ErrRangeNotSatisfiable, offset, whole.Len())
 		}
 
 		return 0, downloadErr

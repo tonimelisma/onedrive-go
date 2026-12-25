@@ -24,26 +24,36 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 
 	tables, err := listUserTables(ctx, store.db)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{
-		"baseline",
+	want := []string{
+		"items",
 		"block_scopes",
 		"delete_ledger",
 		"held_deletes",
 		"kept_local_folders",
 		"local_hash_cache",
-		"local_move_intents",
 		"local_state",
+		"lost_items",
 		"mount_boundaries",
 		"observation_issues",
 		"observation_state",
-		"pending_creates",
-		"remote_state",
+		"remote_tree",
 		"retry_work",
 		"store_metadata",
-	}, tables)
+		"out_of_sight",
+	}
 
-	columns, err := listTableColumns(ctx, store.db, "observation_state")
+	assert.ElementsMatch(t, want, tables)
+
+	var columns []string
+	rows, err := store.db.QueryContext(ctx, `SELECT name FROM pragma_table_info('observation_state')`)
 	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		columns = append(columns, name)
+	}
+	require.NoError(t, rows.Err())
 	assert.ElementsMatch(t, []string{
 		"content_drive_id",
 		"cursor",
@@ -82,7 +92,6 @@ func requireNewSyncStoreRefusesSchema(t *testing.T, ddl string) {
 	require.Error(t, err)
 	require.Nil(t, store)
 	require.ErrorIs(t, err, errIncompatibleSchema)
-	assert.Contains(t, err.Error(), "current schema")
 }
 
 // Validates: R-2.5.6
@@ -90,18 +99,18 @@ func TestNewSyncStore_RejectsNonCanonicalSchema(t *testing.T) {
 	t.Parallel()
 
 	requireNewSyncStoreRefusesSchema(t, `
-		CREATE TABLE baseline (
+		CREATE TABLE synced (
 			item_id TEXT NOT NULL,
 			path TEXT NOT NULL PRIMARY KEY
 		);
-		CREATE TABLE legacy_shadow (
+		CREATE TABLE unknown_table (
 			path TEXT NOT NULL PRIMARY KEY,
 			value TEXT NOT NULL
 		)`)
 }
 
 // Validates: R-2.5.6
-func TestApplySchema_SeedsObservationStateRowForCurrentSchema(t *testing.T) {
+func TestApplySchema_SeedsTheObservationStateRow(t *testing.T) {
 	t.Parallel()
 
 	dbPath := filepath.Join(t.TempDir(), "state.db")
@@ -111,11 +120,6 @@ func TestApplySchema_SeedsObservationStateRowForCurrentSchema(t *testing.T) {
 		assert.NoError(t, db.Close())
 	})
 
-	_, err = db.ExecContext(t.Context(), CanonicalSchemaSQLForTest())
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), sqlEnsureStoreMetadataRow, currentSyncStoreGeneration)
-	require.NoError(t, err)
-
 	require.NoError(t, applySchema(context.Background(), db))
 
 	var rows int
@@ -124,35 +128,28 @@ func TestApplySchema_SeedsObservationStateRowForCurrentSchema(t *testing.T) {
 	assert.Equal(t, 1, rows)
 }
 
+// The stored generation decides before the shape does: a store of an older
+// version is older, whatever its tables.
+//
 // Validates: R-2.5.6, R-2.5.9
-func TestApplySchema_RejectsGeneration6RemoteStateDriveOwnership(t *testing.T) {
+func TestApplySchema_AnOlderGenerationIsNamedOlderWhateverItsShape(t *testing.T) {
 	t.Parallel()
 
-	dbPath := filepath.Join(t.TempDir(), "state.db")
-	db, err := sql.Open("sqlite", SqliteFileURI(dbPath, nil))
+	db, err := sql.Open("sqlite", SqliteFileURI(filepath.Join(t.TempDir(), "state.db"), nil))
 	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
 
-	legacySchema := strings.Replace(CanonicalSchemaSQLForTest(), "    drive_id      TEXT    NOT NULL DEFAULT '',\n", "", 1)
-	_, err = db.ExecContext(t.Context(), legacySchema)
+	_, err = db.ExecContext(t.Context(), CanonicalSchemaSQLForTest()+`; DROP TABLE mount_boundaries`)
 	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), sqlEnsureStoreMetadataRow, 6)
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), sqlEnsureObservationStateRow)
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), `
-		UPDATE observation_state
-		SET content_drive_id = 'drive-mounted'`)
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), `
-		INSERT INTO remote_state (item_id, path, item_type, hash)
-		VALUES ('legacy-item', 'legacy.txt', 'file', 'legacy-hash')`)
+	_, err = db.ExecContext(t.Context(), sqlEnsureStoreMetadataRow, 28)
 	require.NoError(t, err)
 
 	err = applySchema(t.Context(), db)
 	require.ErrorIs(t, err, errIncompatibleSchema)
 	var generationErr *storeGenerationError
-	require.ErrorAs(t, err, &generationErr, "the stored generation decides before the columns are compared")
-	assert.True(t, generationErr.IsOlder())
+	require.ErrorAs(t, err, &generationErr)
+	assert.True(t, generationErr.IsOlder(), "the engine rebuilds it")
+	assert.Contains(t, err.Error(), "generation 28")
 }
 
 // A store stamped with a generation this version does not know yet was
@@ -216,6 +213,13 @@ func schemaFingerprintByGeneration() map[int]string {
 		33: "59a5c94f6738915e86f42aeceeb835cf692c969bc4f430a3e06250d32958771d",
 		34: "56f72984413a04282bdc90ff7d4fe70c858115a900de6a981bc727a0209b415e",
 		35: "1d3e3c0ff593e0a82bb59a1f3829d7e2d2569e1bbe6f7b649e589c795bbf6c61",
+		36: "ccacdd762e00e9d96846a178af9e0d152c02b073b3316191c596793b91543996",
+		37: "7481d1c174734a0b35414eade5791d5b0c2a40904fb9bba5de6c0f66bcc5cd90",
+		38: "fc7a09321f37b57389b0f9e716fc5d466a692041cb447e676bdcd8786d2208dc",
+		39: "e1cdb5c3736ebdd87f3073e85b3de1bf1a00141d25b177bd8c53e9adc202cf23",
+		40: "8a273022e353e7af671238d49649431449407f4db4d52ead28a67b62a13c3ba1",
+		41: "2a9b1367d0452183895d35dae95ab3aac64b0af1fad928ee645b166d02468960",
+		42: "17fa4159a18b399a075794ef7088ede61ecf3a8dad9db7e47a0b6a1555c244b6",
 	}
 }
 

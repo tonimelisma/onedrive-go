@@ -14,7 +14,7 @@ import (
 // Validates: R-6.3.4
 //
 // CheckCacheConsistencyForTest exists to audit a live in-memory cache against the
-// database, so it runs while the engine is mutating that cache. The baseline's
+// database, so it runs while the engine is mutating that cache. The synced state's
 // maps are mutex-guarded; ranging them directly races the very mutations the
 // check is meant to audit. Run under -race, this fails when the check reads
 // them without the lock.
@@ -39,14 +39,14 @@ func TestCheckCacheConsistency_IsSafeAgainstConcurrentMutation(t *testing.T) {
 		defer wg.Done()
 
 		for i := range rounds {
-			store.baseline.put(&syncdomain.BaselineEntry{
+			store.synced.swap(indexSyncedEntries([]*syncdomain.SyncedEntry{{
 				Path:      "file.txt",
 				ItemID:    "item",
 				DriveID:   driveid.New(syncfixture.TestDriveID),
 				ItemType:  syncdomain.ItemTypeFile,
 				LocalSize: int64(i),
-			})
-			store.baseline.delete("file.txt")
+			}}))
+			store.synced.swap(indexSyncedEntries(nil))
 		}
 	}()
 
@@ -54,7 +54,7 @@ func TestCheckCacheConsistency_IsSafeAgainstConcurrentMutation(t *testing.T) {
 		// The writer changes the cache behind the database's back, so a
 		// reported divergence is expected; the race detector is the check.
 		if checkErr := store.CheckCacheConsistencyForTest(ctx); checkErr != nil {
-			require.ErrorIs(t, checkErr, errBaselineCacheDiverged)
+			require.ErrorIs(t, checkErr, errSyncedCacheDiverged)
 		}
 	}
 

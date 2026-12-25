@@ -61,9 +61,9 @@ const (
 )
 
 // recordUnreadableObservedBoundary marks a path observation could not read as
-// a local read boundary. Its baseline descendants are absent from the observed
+// a local read boundary. Its synced descendants are absent from the observed
 // set, and without the boundary they would look deleted and be removed from
-// OneDrive. With it, the planner treats local truth under the path as
+// OneDrive. With it, the decision treats local truth under the path as
 // unavailable and leaves remote content alone (R-2.4.12). A path that no
 // longer exists is a real deletion and gets no boundary.
 func recordUnreadableObservedBoundary(skipped *[]syncdomain.SkippedItem, dbRelPath string, err error, detail string) {

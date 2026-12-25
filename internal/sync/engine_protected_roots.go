@@ -101,7 +101,7 @@ func (s *protectedRootSet) refresh(ctx context.Context) error {
 // nothing is known of the folder it is in. synced is whether the drive's own
 // sync has made that folder; before, the path is the one it will have.
 func (s *protectedRootSet) onlinePath(
-	ctx context.Context, bl syncdomain.BaselineView, place syncshortcut.Place,
+	ctx context.Context, bl syncdomain.SyncedState, place syncshortcut.Place,
 ) (localPath string, synced bool, err error) {
 	if place.ParentItemID == "" {
 		return place.Name, true, nil
@@ -152,22 +152,42 @@ func (s *protectedRootSet) letGoOnline(deleted []syncdomain.HeldDelete) {
 	}
 }
 
-// parentFolders is the folders that hold a shared folder which stays in them:
-// on OneDrive, by item ID, its shortcut, and here, by path, its folder.
-func (s *protectedRootSet) parentFolders() (online, here map[string]bool) {
-	online, here = map[string]bool{}, map[string]bool{}
+// asLookedAt is what a look at the drive has of the shared folders: the names kept
+// for them here, and the shortcuts on OneDrive. gone is those whose folder the scan
+// found nowhere, by record ID.
+func (s *protectedRootSet) asLookedAt(gone map[string]bool) (map[string]syncstore.ProtectedPath, []syncstore.LookShortcut) {
+	here := map[string]syncstore.ProtectedPath{}
+	var online []syncstore.LookShortcut
 	roots := s.current()
 	for i := range roots {
 		root := &roots[i]
 		if root.StaysOnline {
-			online[root.Online.ParentItemID] = true
+			online = append(online, syncstore.LookShortcut{ID: root.BindingID, In: root.Online.ParentItemID, Name: root.Online.Name})
 		}
-		if root.StaysHere {
-			here[path.Dir(root.LocalPath)] = true
+		if root.OnlinePath != "" {
+			if _, kept := here[root.OnlinePath]; !kept {
+				here[root.OnlinePath] = syncstore.ProtectedPath{}
+			}
+		}
+		if root.LocalPath != "" {
+			here[root.LocalPath] = syncstore.ProtectedPath{There: root.Identity != nil && !gone[root.ID()], Stays: root.StaysHere}
 		}
 	}
 
-	return online, here
+	return here, online
+}
+
+// folderOnline is the ID of the folder on OneDrive that the shortcut is in, ""
+// for the synced folder.
+func (s *protectedRootSet) folderOnline(bindingID string) string {
+	roots := s.current()
+	for i := range roots {
+		if roots[i].BindingID == bindingID {
+			return roots[i].Online.ParentItemID
+		}
+	}
+
+	return ""
 }
 
 // holdsDirectory reports whether info, found at relPath, is the local folder

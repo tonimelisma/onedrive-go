@@ -50,7 +50,7 @@ func TestStartObservers_LocalSetupFailureStartsNoObserver(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	eng, fault := newTestEngineOnFaultStore(t, mock, nil)
+	eng, fault := newTestEngineOnFaultStore(t, mock)
 	recorder := attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
 		if event.Type == engineDebugEventBootstrapQuiesced {
 			fault.Arm("FROM mount_boundaries ORDER BY path", syncfixture.ErrInjectedFault)
@@ -166,9 +166,9 @@ func TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree(t *testing.T) {
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
 	seedRemovedSharedFolders(t, eng.Engine, syncRoot)
 	setupWatchEngine(t, eng)
-	rt := testWatchRuntime(t, eng)
+	rt := testEngineFlow(t, eng)
 	t.Cleanup(func() { rt.resources.goroutines.stop(rt.deps.clock, rt.deps.logger) })
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 
 	record := sharedFolderRecord(t, eng, "binding-1")

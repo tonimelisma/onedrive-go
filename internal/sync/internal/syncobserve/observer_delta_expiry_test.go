@@ -51,10 +51,10 @@ func TestWatch_DeltaExpiredRecoversThroughTheFullRefresh(t *testing.T) {
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	fetcher := &tokenRecordingFetcher{gone: syncfixture.DeltaGone("resyncChangesUploadDifferences")}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveID,
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  syncfixture.EmptySyncedState(),
+		DriveID: driveID,
+		Logger:  syncfixture.TestLogger(t),
 	})
 	// Every watch sleep lasts until the test cancels: the loop stops after
 	// the recovery instead of polling on.

@@ -27,6 +27,9 @@ one (checked 2026-10-25 against `git log -S` and the current `e2e/` tree).
 "No direct replacement" means the incident's regression coverage now rests on
 the product fix and the broader tests named, not on a dedicated test.
 
+What the entries call the baseline is the synced state: what both sides last
+agreed on, today the `synced` view of the store.
+
 | Historical name | Removed in | Current coverage |
 | --- | --- | --- |
 | `TestE2E_FileOps_Whoami`, `_LsRoot`, `_LsFolder`, `_Mkdir`, `_Put`, `_Stat`, `_Get`, `_RmFile`, `_RmSubfolder`, `_RmPermanent`, `_Status` | #487 (`bc9913f8`), fast-lane smoke reset | `TestE2E_FileOpsSmokeCRUD` (fast lane) and `TestE2E_FileOps_RoundTrip` subtests (full suite) |
@@ -220,7 +223,7 @@ the product fix and the broader tests named, not on a dedicated test.
   plan that the next pass replaces, which is right, but the executor reported
   it as a failure, and no test compared the two.
 - Resolution / mitigation: a parent folder without a baseline row supersedes
-  the action (`ResolveParentID`), so the same run plans it again. The model
+  the action (`StepWork.newParentID`), so the same run plans it again. The model
   also runs plans with the last ready action first.
 - Promoted docs: [sync-execution.md](../design/sync-execution.md)
 
@@ -258,7 +261,7 @@ the product fix and the broader tests named, not on a dedicated test.
   The remote delete's absence check would also have refused to run while an
   entry stood at the path.
 - Fix: such a file is deleted on OneDrive before the move, when OneDrive holds
-  it unchanged (`markReplacedHere`, `DeletesReplacedHere`); the delete runs only
+  it unchanged (`StepWork.StandsHere`); the delete runs only
   while the entry here has the moved item's planned identity
   (`TestPlannerPairs_AFileMovedHereOntoAFileDeletedHereWhileOneDriveRespelledIt`,
   `TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt`,
@@ -1339,7 +1342,7 @@ also run on the emulated volume: the two failures in every tier
 every RunOnce scenario in the exhaustive tier
 (`TestCaseInsensitiveVolume_RunOnceScenariosPass`, sampled like the reversed
 re-run), so Linux CI meets what macOS's volume does.
-Promoted docs: [sync-planning.md](../design/sync-planning.md) (`Dropped`).
+Promoted docs: `sync-planning.md` (`Dropped`).
 
 ## LI-20261124-01: An observer's exit event came before the watch counted it stopped
 
@@ -1435,7 +1438,7 @@ First seen: 2026-11-23
 Last seen: 2026-11-23
 Area: `internal/sync` watch runtime tests
 Suite / test: the push-to-`main` `verify-race` job on `af131d7`
-(`internal/sync.TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction`)
+(`internal/sync.TestLoop_PendingReplanRetiresDependentsReleasedByRunningAction`)
 Classification: test bug
 Status: fixed
 Recurring: no
@@ -1985,7 +1988,7 @@ Evidence:
 - Reproduced 2 failures in 48 runs under `-race -count=50`. Two later probe
   runs (50 and 60 iterations) reproduced nothing, so the window is narrow
   enough that added work in the loop hides it.
-- `beginWatchDrain` emits `ShutdownStarted` and logs
+- `beginDrain` emits `ShutdownStarted` and logs
   `graceful shutdown: sealing new work admission` together under one
   `enterDraining()` guard. Neither appears in a failing run, so the drain
   genuinely never ran rather than the event being missed.
@@ -1993,7 +1996,7 @@ Evidence:
   observers started, and before the test called `cancel()`. `RunWatch`
   therefore returned on its own with a live context; the test then waited the
   full ten seconds for a shutdown that could no longer happen.
-- `runWatchLoopStep` calls `beginWatchDrainIfCanceled` at the top of every
+- `runLoopStep` calls `beginWatchDrainIfCanceled` at the top of every
   iteration, so a loop that iterated even once after cancellation would have
   drained. It did not, and the select cannot be the blocking point because
   `<-ctx.Done()` is one of its cases.
@@ -2616,7 +2619,7 @@ Evidence:
 - After preserving `RemoteRootItemID`, the same focused re-sync still failed with
   two conflict copies plus two download actions targeted at folders. A new
   regression test,
-  [`TestQueryReconciliationState_FolderMetadataChurnIsNoop`](../../internal/sync/syncstore/sqlite_compare_test.go),
+  `TestQueryReconciliationState_FolderMetadataChurnIsNoop`,
   reproduced that `baseline + local_state + remote_state` folder rows with only
   size/mtime/ETag churn were classified as `diverged` / `conflict_edit_edit`
   instead of `unchanged` / `noop`.
@@ -2636,7 +2639,7 @@ truth, ignoring folder size/mtime/ETag churn so clean re-syncs stay `noop`
 instead of expanding into conflict/download work. Focused reruns of
 `TestE2E_Sync_IdempotentReSync` and `TestE2E_Sync_BidirectionalMerge` both
 passed after those repairs.
-Promoted docs: [config.md](../design/config.md), [cli.md](../design/cli.md), [drive-transfers.md](../design/drive-transfers.md), [sync-planning.md](../design/sync-planning.md)
+Promoted docs: [config.md](../design/config.md), [cli.md](../design/cli.md), [drive-transfers.md](../design/drive-transfers.md), `sync-planning.md`
 
 ## LI-20260422-03: Shared-drive sync startup still aborted when `sync_dir` did not exist yet
 
@@ -2993,9 +2996,9 @@ Evidence:
   on `shared.txt`, because the test expected download-only to overwrite the
   divergent local edit and end clean.
 - Repository inspection showed
-  [`docs/design/sync-planning.md`](../design/sync-planning.md),
-  [`internal/sync/internal/syncplan/planner.go`](../../internal/sync/internal/syncplan/planner.go), and
-  [`internal/sync/internal/syncexec/executor_conflict.go`](../../internal/sync/internal/syncexec/executor_conflict.go)
+  `docs/design/sync-planning.md`,
+  `internal/sync/internal/syncplan/planner.go`, and
+  `internal/sync/internal/syncexec/executor_conflict.go`
   already treating EF5 edit/edit, EF9 edit/delete, and EF12 create/create as
   conflict flows regardless of directional mode.
 - The stale tests were
@@ -3012,7 +3015,7 @@ conflict regressions for edit/edit, edit/delete, and create/create. Planner
 regression coverage now also asserts that those conflict classes expand into
 concrete conflict-copy plus resolved upload/download work in bidirectional,
 download-only, and upload-only modes.
-Promoted docs: [sync.md](../requirements-sync.md), [sync-planning.md](../design/sync-planning.md), [sync-execution.md](../design/sync-execution.md)
+Promoted docs: [sync.md](../requirements-sync.md), `sync-planning.md`, [sync-execution.md](../design/sync-execution.md)
 
 ## LI-20260413-01: Directional one-shot sync reported deferred remote drift as `No changes detected`
 
@@ -3585,7 +3588,7 @@ Current policy (historical note): new files are no longer created through
 `createUploadSession` or a simple upload. `graph.Client.CreateFile` creates
 each one by body (`POST /items/{parent}/children`), and it is that request
 whose fresh-parent `404 itemNotFound` is retried, as quirk
-`file-create-transient-404` (`graph.QuirkFileCreateTransient404`) with
+`child-create-transient-404` (`graph.QuirkChildCreateTransient404`) with
 `retry.FreshParentPolicy()`.
 Promoted docs: [graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes](graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes), [system.md](../design/system.md), [graph-client.md](../design/graph-client.md), [drive-transfers.md](../design/drive-transfers.md), [sync-execution.md](../design/sync-execution.md)
 

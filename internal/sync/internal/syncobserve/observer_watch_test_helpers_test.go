@@ -14,26 +14,23 @@ import (
 )
 
 type watchObserverTestOptions struct {
-	Baseline              syncdomain.BaselineView
+	Synced                syncdomain.SyncedState
 	WriteCoalesceCooldown time.Duration
 	HashFunc              func(ctx context.Context, path string) (string, error)
 	AfterFunc             func(time.Duration, func()) syncdomain.SyncTimer
 	AfterSafetyScan       func()
 	TickCh                <-chan time.Time
-	// DebugEvents is the observer's debug event sink, the one the watch
-	// runtime installs (a DebugEventRecorder's record in tests).
-	DebugEvents func(syncdomain.EngineDebugEvent)
 }
 
 func newWatchTestObserver(t *testing.T, watcher FsWatcher, opts watchObserverTestOptions) *LocalObserver {
 	t.Helper()
 
-	baseline := opts.Baseline
-	if baseline == nil {
-		baseline = syncfixture.EmptyBaseline()
+	synced := opts.Synced
+	if synced == nil {
+		synced = syncfixture.EmptySyncedState()
 	}
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 
 	// One clock value, not a set of independently overridable function fields:
 	// a never-firing tick and an instant sleep by default, with the real clock
@@ -62,7 +59,6 @@ func newWatchTestObserver(t *testing.T, watcher FsWatcher, opts watchObserverTes
 	if opts.TickCh != nil {
 		clock.tickCh = opts.TickCh
 	}
-	obs.debugEvents = opts.DebugEvents
 
 	return obs
 }

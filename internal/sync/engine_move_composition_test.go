@@ -17,9 +17,8 @@ import (
 // Validates: R-2.17.6
 //
 // The same rename on both sides (or a crash after the move ran on one side
-// and before its outcome was recorded) leaves baseline P with the item at L
-// on both sides. Paired as a remote move P→L, freshness found L occupied and
-// superseded it on every pass.
+// and before its outcome was recorded) leaves the synced state P with the item at L
+// on both sides. No move is made: the store only records where the item is.
 func TestRunOnce_BothSidesRenamedIdenticallyConverges(t *testing.T) {
 	t.Parallel()
 
@@ -42,7 +41,7 @@ func TestRunOnce_BothSidesRenamedIdenticallyConverges(t *testing.T) {
 	assert.Empty(t, remote.moves, "the item is already where both sides want it")
 	assert.Zero(t, remote.uploads)
 
-	requireScenarioBaselineMoved(t, eng,
+	requireScenarioSyncedMoved(t, eng,
 		[]string{"a.txt", "dir", "dir/child.txt"},
 		[]string{"b.txt", "renamed-dir", "renamed-dir/child.txt"})
 	requireScenarioQuietPlan(t, eng)
@@ -51,11 +50,8 @@ func TestRunOnce_BothSidesRenamedIdenticallyConverges(t *testing.T) {
 // Validates: R-2.17.6, R-2.1.7
 //
 // Both sides renamed a folder the same way and a new folder was made here at
-// its old path. The plan re-keys the renamed folder's baseline row and makes
-// the new folder on OneDrive; the re-key is publication-only, committed
-// through the store before the create is dispatched, so the create records
-// the new folder at the path the row left and the children's rows follow
-// the renamed folder. One pass converges, and the next plan is empty.
+// its old path. The rename needs no step, the new folder is made on OneDrive,
+// and what was in the renamed folder stays in it. One pass converges, and the next plan is empty.
 func TestRunOnce_AFolderRenamedTheSameOnBothSidesWithANewFolderAtItsOldPathConverges(t *testing.T) {
 	t.Parallel()
 
@@ -78,14 +74,14 @@ func TestRunOnce_AFolderRenamedTheSameOnBothSidesWithANewFolderAtItsOldPathConve
 	assert.Equal(t, "item-dir", requireScenarioRemoteID(t, remote, "renamed-dir"))
 	assert.NotEqual(t, "item-dir", requireScenarioRemoteID(t, remote, "dir"))
 
-	requireScenarioBaselineMoved(t, eng, []string{"dir/child.txt"}, []string{"dir", "renamed-dir", "renamed-dir/child.txt"})
+	requireScenarioSyncedMoved(t, eng, []string{"dir/child.txt"}, []string{"dir", "renamed-dir", "renamed-dir/child.txt"})
 	requireScenarioQuietPlan(t, eng)
 }
 
 // Validates: R-2.17.6, R-2.1.7
 //
 // Both sides renamed the file to the same name, and OneDrive also edited it.
-// Re-keying the baseline must publish only the path: the remote edit stays
+// Re-keying the synced state must publish only the path: the remote edit stays
 // pending and is downloaded, not recorded as already synced. The download is
 // planned by the pass after the re-key, which the same sync runs.
 func TestRunOnce_BothSidesRenamedIdenticallyKeepsTheRemoteEditPending(t *testing.T) {
@@ -136,7 +132,7 @@ func TestRunOnce_RemoteFolderRenameWithNewSubfolderConverges(t *testing.T) {
 	assert.DirExists(t, filepath.Join(syncRoot, "x", "x", "photos"))
 	assert.FileExists(t, filepath.Join(syncRoot, "x", "x", "b.txt"))
 	assert.NoDirExists(t, filepath.Join(syncRoot, "x", "photos"))
-	requireScenarioBaselineMoved(t, eng,
+	requireScenarioSyncedMoved(t, eng,
 		[]string{"x/photos", "x/photos/photos", "x/photos/b.txt"},
 		[]string{"x/x", "x/x/photos", "x/x/b.txt"})
 	requireScenarioQuietPlan(t, eng)
@@ -171,7 +167,7 @@ func TestRunOnce_HardLinkUploadsAsANewFile(t *testing.T) {
 // A hard link synced as its own file shares the inode of the synced file it
 // names. When the link's name is deleted here and OneDrive moves the link's
 // item, the inode is still at the other file's own path, where that file's
-// baseline holds the same identity. That is the other file in its place, not
+// synced state holds the same identity. That is the other file in its place, not
 // the link's item moved onto a path its owner freed: paired as such a move,
 // the divergent rename moved the other file here to OneDrive's name of the
 // link and the next pass deleted the other file on OneDrive (model test seed
@@ -415,9 +411,9 @@ func TestRunOnce_RemoteFolderRenameWithChildRenameAndMoveInConverges(t *testing.
 
 // Validates: R-2.17.6
 //
-// The user renamed a populated folder and a file inside it: one
-// remote folder move, then the child's rename addressed through the folder's
-// new path in the same pass.
+// The user renamed a populated folder and a file inside it: one move each on
+// OneDrive in the same pass. Both name their item by its ID, so neither waits
+// for the other and either may be there first.
 func TestRunOnce_LocalFolderRenameWithChildRenameConvergesInOnePass(t *testing.T) {
 	t.Parallel()
 
@@ -435,7 +431,7 @@ func TestRunOnce_LocalFolderRenameWithChildRenameConvergesInOnePass(t *testing.T
 
 	runScenarioPass(t, eng)
 
-	assert.Equal(t, []string{"item-docs->archive", "item-old->new.txt"}, remote.moves)
+	assert.ElementsMatch(t, []string{"item-docs->archive", "item-old->new.txt"}, remote.moves)
 	assert.Equal(t, map[string]string{
 		"archive":          "/",
 		"archive/new.txt":  "old\n",
@@ -632,12 +628,9 @@ func TestRunOnce_RemoteMoveOverLocallyEditedFileKeepsTheEdit(t *testing.T) {
 
 // Validates: R-2.17.9
 //
-// A replacing remote move onto a file with identical content: SQLite sees the
-// destination unchanged with a new eTag and plans a metadata baseline update
-// for it, recording the moved item at the destination with the replaced
-// file's local identity. Composition moves the item there itself; the
-// competing publication is dropped, so one pass leaves the baseline exactly
-// as the disk is.
+// A move on OneDrive that replaces a file with identical content: the file
+// here moves too, and is not taken for the one it replaced, so one pass
+// leaves the store exactly as the disk is.
 func TestRunOnce_RemoteMoveOverIdenticalFileConvergesInOnePass(t *testing.T) {
 	t.Parallel()
 
@@ -654,16 +647,15 @@ func TestRunOnce_RemoteMoveOverIdenticalFileConvergesInOnePass(t *testing.T) {
 	remote.deleteRemotely("item-b")
 	remote.move("item-a", "root", "b.txt")
 
-	// The move pass alone: a follow-up pass would refresh the baseline from
+	// The move pass alone: a follow-up pass would refresh the synced state from
 	// the disk and hide what the move published.
 	eng.hooks.oneShotPassLimit = 1
 	report := runScenarioPass(t, eng)
 	assert.Equal(t, 1, report.Moves)
-	assert.Zero(t, report.BaselineUpdates, "no competing publication for the destination")
 	assert.NoFileExists(t, filepath.Join(syncRoot, "a.txt"))
 	assert.Equal(t, map[string]string{"b.txt": "same\n", "keep.txt": "keep\n"}, remote.tree())
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("b.txt")
 	require.True(t, ok)
@@ -672,7 +664,7 @@ func TestRunOnce_RemoteMoveOverIdenticalFileConvergesInOnePass(t *testing.T) {
 	require.NoError(t, err)
 	identity, ok := synctree.IdentityFromFileInfo(info)
 	require.True(t, ok)
-	assert.Equal(t, identity.Inode, entry.LocalInode, "the baseline records the moved file's identity")
+	assert.Equal(t, identity.Inode, entry.LocalInode, "the synced state records the moved file's identity")
 	assert.Equal(t, moved.Inode, identity.Inode, "b.txt is the moved file itself")
 	requireScenarioQuietPlan(t, eng)
 	assert.Zero(t, remote.uploads)

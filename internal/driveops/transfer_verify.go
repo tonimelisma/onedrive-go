@@ -16,11 +16,11 @@ import (
 
 // ErrUploadVerificationFailed reports an upload whose stored item does not
 // match the bytes that were sent, outside the known server-enrichment class.
-// It is never reported as a success: a baseline recording "local = what we
+// It is never reported as a success: a synced state recording "local = what we
 // sent, remote = what OneDrive stored" would leave neither side differing from
 // its half again, a silent, permanent divergence. Interactive put/cp
 // fails, and sync keeps the action as retry work without committing a
-// converged baseline.
+// converged synced state.
 var ErrUploadVerificationFailed = errors.New("OneDrive stored different content than was uploaded")
 
 // uploadTarget names where an upload's item lives: by item ID for an
@@ -244,7 +244,7 @@ func (tm *TransferManager) settleUploadedItem(
 		return item, nil
 	case transferEnrichedKnown:
 		// Debug only: SharePoint rewrites these on every upload, with
-		// nothing for the user to do. The baseline records the stored facts
+		// nothing for the user to do. The synced state records the stored facts
 		// per side, so the next pass is quiet.
 		tm.logger.Debug("OneDrive enriched the uploaded file",
 			slog.String("path", localPath),

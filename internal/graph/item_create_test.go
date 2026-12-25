@@ -187,6 +187,44 @@ func TestUpload_NewFileContentGoesByIDConditionalOnTheCreatedETag(t *testing.T) 
 	assert.Empty(t, rec.deleteIfMatch)
 }
 
+// Validates: R-5.6.14, R-5.6.2
+//
+// Without the eTag of the file it made, a client cannot send the content so
+// that another device's edit in between stays: it sends none, and removes the
+// empty file under the eTag it reads.
+func TestUpload_ACreatedFileWithoutAnETagGetsNoContent(t *testing.T) {
+	content := []byte("hello")
+	for _, tc := range []struct {
+		name   string
+		upload func(c *Client) error
+	}{
+		{name: "in one go", upload: func(c *Client) error {
+			_, err := c.Upload(t.Context(), driveid.New("d"), "parent", "a.txt", bytes.NewReader(content), int64(len(content)), time.Time{}, nil)
+			return err
+		}},
+		{name: "through a session of its own", upload: func(c *Client) error {
+			_, err := c.CreateUploadSession(t.Context(), driveid.New("d"), "parent", "a.txt", int64(len(content)), time.Time{})
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &sessionUploadRecorder{createAnswersNoETag: true}
+			srv := newSessionUploadServer(t, rec, http.StatusOK)
+			defer srv.Close()
+
+			err := tc.upload(newTestClient(t, srv.URL))
+
+			require.ErrorIs(t, err, errCreatedWithoutETag)
+			var created *CreatedItemError
+			require.ErrorAs(t, err, &created)
+			assert.True(t, created.Removed)
+			assert.Empty(t, rec.sessionURLs)
+			assert.Empty(t, rec.chunkBodies)
+			assert.Equal(t, []string{createdFileETag}, rec.deleteIfMatch)
+		})
+	}
+}
+
 // Validates: R-5.6.14
 func TestUpload_FailedContentStepRemovesItsEmptyItemConditionally(t *testing.T) {
 	rec := &sessionUploadRecorder{}
@@ -659,6 +697,75 @@ func answerWithEmptyListing(t *testing.T, w http.ResponseWriter, _ *http.Request
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	writeTestResponse(t, w, `{"value":[]}`)
+}
+
+// Validates: R-1.5, R-5.3.1
+//
+// The children route of a folder just made can answer that there is no such
+// folder for a while. A create in it, a folder's as a file's, is sent again.
+func TestCreate_InAFolderJustMadeIsSentAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, create := range map[string]func(c *Client) (*Item, error){
+		"a file":   func(c *Client) (*Item, error) { return c.CreateFile(t.Context(), driveid.New("d"), "fresh", "new") },
+		"a folder": func(c *Client) (*Item, error) { return c.CreateFolder(t.Context(), driveid.New("d"), "fresh", "new") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/drives/000000000000000d/items/fresh/children", r.URL.Path)
+				if calls.Add(1) < 3 {
+					w.WriteHeader(http.StatusNotFound)
+					writeTestResponse(t, w, `{"error":{"code":"itemNotFound","message":"not found"}}`)
+
+					return
+				}
+				w.WriteHeader(http.StatusCreated)
+				writeTestResponse(t, w, `{"id":"made","name":"new"}`)
+			}))
+			defer srv.Close()
+
+			item, err := create(newTestClient(t, srv.URL))
+			require.NoError(t, err)
+			assert.Equal(t, "made", item.ID)
+			assert.Equal(t, int32(3), calls.Load())
+		})
+	}
+}
+
+// Validates: R-5.6.14
+//
+// Only a folder just made is waited for: that one known not to be new is not
+// there is the answer to the first create into it.
+func TestCreate_InAFolderThatIsNotNewTakesTheFirstNotFound(t *testing.T) {
+	t.Parallel()
+
+	for name, create := range map[string]func(ctx context.Context, c *Client) (*Item, error){
+		"a file": func(ctx context.Context, c *Client) (*Item, error) {
+			return c.CreateFile(ctx, driveid.New("d"), "old", "new")
+		},
+		"a folder": func(ctx context.Context, c *Client) (*Item, error) {
+			return c.CreateFolder(ctx, driveid.New("d"), "old", "new")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusNotFound)
+				writeTestResponse(t, w, `{"error":{"code":"itemNotFound","message":"not found"}}`)
+			}))
+			defer srv.Close()
+
+			_, err := create(WithParentNotNew(t.Context()), newTestClient(t, srv.URL))
+			require.ErrorIs(t, err, ErrNotFound)
+			assert.Equal(t, int32(1), calls.Load())
+		})
+	}
 }
 
 // Validates: R-5.6.15

@@ -21,8 +21,8 @@ func TestSendRow_ChannelAvailable_SendsThePatch(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	batches := localBatches(obs, 1)
 	ctx := t.Context()
@@ -49,8 +49,8 @@ func TestSendRow_ChannelFull_DropsThePatch(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	batches := localBatches(obs, 1)
 	ctx := t.Context()
@@ -81,8 +81,8 @@ func TestSendRow_ContextCanceled_NoDrop(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	batches := localBatches(obs, 1)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -104,8 +104,8 @@ func TestSendRemoved_RemovesTheSubtree(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	batches := localBatches(obs, 1)
 
