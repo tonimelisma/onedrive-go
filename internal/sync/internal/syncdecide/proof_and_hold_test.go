@@ -372,3 +372,20 @@ func TestDecide_NotFoundWhereItIsLeftAloneIsNoDelete(t *testing.T) {
 		require.Len(t, OpenWork(d, syncdomain.SyncBidirectional).Ready(), deletes, "%v are not found", missing)
 	}
 }
+
+// Validates: R-2.4.20
+//
+// An item can be read by two names while it is moved, and by its ID. The
+// newest answer stands under its ID, whatever the names said before.
+func TestListingNow_TheNewestAnswerAboutAnItemStands(t *testing.T) {
+	t.Parallel()
+
+	older := &Entry{Ref: "x", Name: "older", Type: syncdomain.ItemTypeFile}
+	newer := &Entry{Ref: "x", Name: "newer", Type: syncdomain.ItemTypeFile}
+	for range 50 { // a map has no order
+		l := Listing{Answers: map[Read]*Entry{{Name: "older"}: older, {Name: "newer"}: newer, {Ref: "x"}: newer}}
+		require.Equal(t, []Entry{*newer}, l.Now())
+		l.Answers[Read{Ref: "x"}] = nil
+		require.Empty(t, l.Now(), "it was gone when it was read last")
+	}
+}
