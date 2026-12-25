@@ -136,7 +136,7 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 				return err
 			}
 			if c.Kept {
-				return keepFolderTx(ctx, tx, &item)
+				return keepFolderTx(ctx, tx, &item, c.Step.Before.Facts.ModTime)
 			}
 
 			if anothers, err = c.isAnothers(ctx, tx); err != nil {
@@ -233,9 +233,10 @@ func (s *SyncStore) commitStepTx(ctx context.Context, tx sqlTxRunner, c *StepCom
 }
 
 // keepFolderTx records a folder that could not go. The item stays, gone from
-// OneDrive alone, and the folder is remembered as holding something ignored. A
-// folder without an identity cannot be told from a new one, so it is not.
-func keepFolderTx(ctx context.Context, tx sqlTxRunner, item *syncdecide.Item) error {
+// OneDrive alone, and the folder is remembered as holding something ignored
+// until it is no longer as the decision saw it, at mtime: what it stayed for may
+// be gone. A folder without an identity cannot be told from a new one, so it is not.
+func keepFolderTx(ctx context.Context, tx sqlTxRunner, item *syncdecide.Item, mtime int64) error {
 	held := &item.Sides[syncdecide.Here]
 	held.Begun = nil
 	if err := saveItemTx(ctx, tx, item); err != nil {
@@ -244,7 +245,7 @@ func keepFolderTx(ctx context.Context, tx sqlTxRunner, item *syncdecide.Item) er
 	if !held.Facts.HasIdentity {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO kept_local_folders (item) VALUES (?)`, item.Key); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO kept_local_folders (item, mtime) VALUES (?, ?)`, item.Key, mtime); err != nil {
 		return fmt.Errorf("syncstore: remembering folder %d, which stayed here: %w", item.Key, err)
 	}
 

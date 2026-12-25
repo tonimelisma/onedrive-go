@@ -105,6 +105,33 @@ func TestSteps_AFolderKeptHereIsKeptWhereItsParentGoes(t *testing.T) {
 	assert.Zero(t, kept)
 }
 
+// Validates: R-2.17.2
+//
+// Such a folder goes once what sync ignored in it is gone.
+func TestSteps_AFolderKeptHereGoesOnceNothingIsLeftInIt(t *testing.T) {
+	t.Parallel()
+
+	remote := newEvidenceRemote()
+	remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+	remote.addFolder("item-x", "root", "X")
+	eng, root := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+		in.ContentFilter = syncdomain.ContentFilterConfig{IgnoreDotfiles: true}
+	})
+	runScenarioPass(t, eng)
+	for _, name := range []string{".a", ".b"} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "X", name), []byte("local only\n"), 0o600))
+	}
+	remote.deleteRemotely("item-x")
+	for _, name := range []string{".a", ".b"} {
+		runScenarioPass(t, eng)
+		requireScenarioQuietPlan(t, eng)
+		require.NoError(t, os.Remove(filepath.Join(root, "X", name)))
+	}
+	runScenarioPass(t, eng)
+	assert.NoDirExists(t, filepath.Join(root, "X"))
+	assert.NotContains(t, remote.tree(), "X")
+}
+
 // Validates: R-6.6.42
 //
 // What becomes of an item moved on both sides, or here onto a name that

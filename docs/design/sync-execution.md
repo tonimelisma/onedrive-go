@@ -521,7 +521,8 @@ filter (an ignored directory, a dotfile under `ignore_dotfiles`, junk under
 removing anything: the folder and its ignored content stay. The outcome is
 marked `KeptLocally`, and the store records the item in `kept_local_folders`
 (`StepWork.Kept`), so that no decision re-creates it, empty, online: the deletion on OneDrive stands (R-2.17.2).
-Once the folder holds something sync sees it is ordinary local content again,
+Once something has come or gone in the folder the delete is tried again, and it
+goes when it is empty. Once it holds something sync sees it is ordinary local content again,
 and it is created online with that content.
 Mount-root engines do not use raw `GetItem` parent-reference paths as
 staleness proof because Graph reports those paths relative to the drive root

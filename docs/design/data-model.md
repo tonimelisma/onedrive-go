@@ -61,7 +61,7 @@ rebuildable runtime facts:
 | `delete_ledger` | Deletes sync ran without confirmation, by side and commit time, for the proportional hold's 24-hour window | zero or more rows |
 | `local_hash_cache` | Hashes a full scan computed for files no item has, with the metadata that must still match (R-2.2.8) | zero or more rows |
 | `mount_boundaries` | Folders crossed into another filesystem under `cross_filesystems` | `path` |
-| `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item` |
+| `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item`, `mtime` |
 | `out_of_sight` | Paths here whose truth the last scan could not record, and since which look | `path` |
 
 What is remembered about an item (`retry_work`, `held_deletes`,
@@ -290,8 +290,11 @@ next scan recognises the empty folder as a disk that is not mounted.
 longer has and that stayed here because they hold only content sync ignores.
 The step that deletes such a folder writes the row. While it is there, the
 folder is neither new here nor deleted, so sync does not make it on OneDrive
-again, empty (R-2.17.2). A row goes when the folder is gone, or holds something
-sync sees.
+again, empty (R-2.17.2). It holds while the folder is as the decision to delete
+it saw it, at `mtime`: once anything has come or gone in the folder, the delete is
+tried again, and the folder goes when nothing is left in it
+(`TestSteps_AFolderKeptHereGoesOnceNothingIsLeftInIt`). A row goes when the
+folder is gone, or holds something sync sees.
 
 ## `held_deletes`
 
