@@ -137,8 +137,9 @@ func notRead(read syncdecide.Read, known syncdecide.Known, look *syncdecide.Look
 	entry := &syncdecide.Entry{Ref: read.Ref, Name: "unread:" + read.Ref, Type: syncdomain.ItemTypeFolder, LeftAlone: true}
 	parent := syncdecide.Root
 	for i := range known.Items {
-		if there := &known.Items[i].Sides[syncdecide.OneDrive]; there.Facts.ID == read.Ref {
-			entry.Name, entry.Type, parent = there.On().Name, known.Items[i].Type, there.Place.Parent
+		if there := &known.Items[i].Sides[syncdecide.OneDrive]; there.ID() == read.Ref {
+			place, _ := there.Stood()
+			entry.Name, entry.Type, parent = place.Name, known.Items[i].Type, place.Parent
 		}
 	}
 	for i := range known.Items {

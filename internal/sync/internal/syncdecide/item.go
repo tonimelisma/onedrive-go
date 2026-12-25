@@ -253,8 +253,8 @@ func PathOf(item func(Key) (*Item, error), side Side, place Place) (string, erro
 	return namekey.StoredPath(path), nil
 }
 
-// id is OneDrive's ID of the item, or of what sync was making of it.
-func (h *Held) id() string {
+// ID is OneDrive's ID of the item, or of what sync was making of it.
+func (h *Held) ID() string {
 	if h.Begun != nil && h.Begun.Facts.ID != "" {
 		return h.Begun.Facts.ID
 	}
@@ -278,8 +278,8 @@ func (h *Held) SecondName() (Place, bool) {
 	return h.Begun.To, true
 }
 
-// stood is where the side last had the item, or was being given it.
-func (h *Held) stood() (Place, bool) {
+// Stood is where the side last had the item, or was being given it.
+func (h *Held) Stood() (Place, bool) {
 	if h.Presence != None {
 		return h.On(), true
 	}

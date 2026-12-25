@@ -288,7 +288,7 @@ func (r *reading) match() {
 		r.matchFileIdentity(folders)
 	} else {
 		for _, x := range r.rows {
-			r.pair(x, r.byRef[x.Sides[OneDrive].id()])
+			r.pair(x, r.byRef[x.Sides[OneDrive].ID()])
 		}
 	}
 	at := r.places()
@@ -328,7 +328,7 @@ func (r *reading) places() map[slot][]*row {
 	for _, presence := range []Presence{Has, Gone, None} {
 		for _, x := range r.rows {
 			held := &x.Sides[r.side]
-			if place, known := held.stood(); known && held.Presence == presence {
+			if place, known := held.Stood(); known && held.Presence == presence {
 				at[slotOf(place)] = append(at[slotOf(place)], x)
 			}
 		}
@@ -538,7 +538,7 @@ func (r *reading) hides(held *Held) (hidden, leftAlone bool) {
 		has := held.Presence == Has
 		hidden = hidden || has && r.Unread != 0 && r.Unread >= r.missed(held)
 		late = has && r.side == OneDrive && r.mayLack(held)
-		place, _ := held.stood()
+		place, _ := held.Stood()
 		up := r.by[place.Parent]
 		if up == nil || r.of[up.Key] != nil {
 			return hidden || late, up != nil && up.leftAlone[r.side]

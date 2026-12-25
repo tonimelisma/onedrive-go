@@ -116,7 +116,7 @@ func (r *reading) doubt(x *row, open map[*row]bool, ask func(Read) bool) bool {
 
 // question is what to ask about an item, and whether there is need to.
 func (r *reading) question(held *Held) (Read, bool) {
-	b, id := held.Begun, held.id()
+	b, id := held.Begun, held.ID()
 	begun := b != nil // when it ended, if it did, is not known
 	n := r.byRef[id]
 	answer, asked := r.Answers[Read{Ref: id}]

@@ -118,7 +118,7 @@ const (
 func (x *row) likeness(n *node) likeness {
 	held := &x.Sides[Here]
 	place, _ := n.place()
-	stood, _ := held.stood()
+	stood, _ := held.Stood()
 	switch b := held.Begun; {
 	case samePlace(stood, place) && held.Presence == Has:
 		return atItsName
