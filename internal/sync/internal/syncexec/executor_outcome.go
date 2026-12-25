@@ -10,47 +10,38 @@ import (
 	"os"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// failedOutcome builds an ActionOutcome for a failed action.
+// Outcome is how an operation ended: Facts are what the side it changed holds
+// of the item now, or Err why it did not happen.
+type Outcome struct {
+	Facts syncdecide.Facts
+	// Size is the bytes an upload or a download moved.
+	Size      int64
+	SizeKnown bool
+
+	Err error
+	// Capability is what was missing or no longer true where Err says so.
+	Capability syncdomain.PermissionCapability
+}
+
+// failed is the outcome of an operation that did not happen.
 //
 // The failure is logged at Debug only. Its user-facing report is the sync
 // console's activity line ("Failed to upload X: reason", or the --verbose
 // "will retry" line), which also knows to hide superseded and retried
 // failures; a Warn here printed every failure a second time.
-func (e *Executor) failedOutcome(work *StepWork, actionType syncdomain.ActionType, err error) syncdomain.ActionOutcome {
+func (e *Executor) failed(work *StepWork, err error, capability syncdomain.PermissionCapability) Outcome {
 	e.logger.Debug("action failed",
-		slog.String("action", actionType.String()),
+		slog.String("action", work.Type.String()),
 		slog.String("path", work.Path),
 		slog.Any("error", err),
 	)
 
-	return syncdomain.ActionOutcome{
-		Action:  actionType,
-		Success: false,
-		Error:   err,
-		Path:    work.Path,
-		DriveID: e.resolveDriveID(work),
-		ItemID:  work.ItemID,
-	}
-}
-
-func (e *Executor) failedOutcomeWithFailure(
-	work *StepWork,
-	actionType syncdomain.ActionType,
-	err error,
-	failurePath string,
-	failureCapability syncdomain.PermissionCapability,
-) syncdomain.ActionOutcome {
-	outcome := e.failedOutcome(work, actionType, err)
-	if failurePath != "" {
-		outcome.FailurePath = failurePath
-	}
-	outcome.FailureCapability = failureCapability
-
-	return outcome
+	return Outcome{Err: err, Capability: capability}
 }
 
 func inferFailureCapabilityFromError(
@@ -70,56 +61,20 @@ func inferFailureCapabilityFromError(
 	}
 }
 
-// folderOutcome builds a successful ActionOutcome for a local folder create
-// of folder, the rooted spelling on disk of work.Path.
-func (e *Executor) folderOutcome(work *StepWork, folder string) syncdomain.ActionOutcome {
-	o := syncdomain.ActionOutcome{
-		Action:  syncdomain.ActionFolderCreate,
-		Success: true,
-		Path:    work.Path,
-		DriveID: e.resolveDriveID(work),
-		ItemID:  work.ItemID,
-		ETag:    work.there().Facts.ETag,
-	}
-	e.observeLocalIdentity(&o, folder)
-
-	return o
-}
-
-// observeLocalIdentity records the filesystem identity and ctime of the entry
-// this executor just materialized at o.Path, so a later local rename of it can
-// pair as a move and the next scan can trust the recorded hash (R-2.2.4). A
-// failed lookup leaves them unknown, which forces a re-read.
-// local is the entry's rooted spelling on disk (R-2.13.2).
-func (e *Executor) observeLocalIdentity(o *syncdomain.ActionOutcome, local string) {
+// seeHere adds to facts the filesystem identity and change time of the entry
+// this executor just made at local, its rooted spelling on disk (R-2.13.2), so
+// a later local rename of it can pair as a move and the next scan can trust the
+// recorded hash (R-2.2.4). A failed lookup leaves them unknown, which forces a
+// re-read.
+func (e *Executor) seeHere(facts *syncdecide.Facts, work *StepWork, local string) {
 	info, err := e.syncTree.Lstat(local)
 	if err != nil {
 		e.logger.Debug("local identity unavailable after materializing entry",
-			slog.String("path", o.Path),
+			slog.String("path", work.Path),
 			slog.Any("error", err),
 		)
 		return
 	}
-	o.LocalCtime = syncdomain.FileChangeTime(info)
-	identity, ok := synctree.IdentityFromFileInfo(info)
-	if !ok {
-		return
-	}
-	o.LocalDevice = identity.Device
-	o.LocalInode = identity.Inode
-	o.LocalBirthTime = identity.BirthTime
-	o.LocalHasIdentity = true
-}
-
-// moveOutcome builds a successful ActionOutcome for a move action. What the
-// move left of the item is added by the side it ran on: the eTag of a move on
-// OneDrive, the change time of a move here.
-func (e *Executor) moveOutcome(work *StepWork) syncdomain.ActionOutcome {
-	return syncdomain.ActionOutcome{
-		Action:  work.Type,
-		Success: true,
-		Path:    work.Path,
-		DriveID: e.resolveDriveID(work),
-		ItemID:  work.ItemID,
-	}
+	facts.ChangeTime = syncdomain.FileChangeTime(info)
+	facts.Identity, facts.HasIdentity = synctree.IdentityFromFileInfo(info)
 }

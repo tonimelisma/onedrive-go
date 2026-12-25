@@ -334,11 +334,11 @@ func TestExecuteUpload_LookupFailureAfterACreateIsNotAGoneParent(t *testing.T) {
 	work := newFileUploadAction("doc.txt").Work()
 	outcome := e.ExecuteUpload(t.Context(), work)
 
-	syncfixture.RequireOutcomeFailure(t, &outcome)
+	require.Error(t, outcome.Err)
 	var gone *syncexec.RemoteItemGoneError
-	require.NotErrorAs(t, outcome.Error, &gone, "a failed lookup of the created item says nothing about its parent")
+	require.NotErrorAs(t, outcome.Err, &gone, "a failed lookup of the created item says nothing about its parent")
 	var created *graph.CreatedItemError
-	require.ErrorAs(t, outcome.Error, &created)
+	require.ErrorAs(t, outcome.Err, &created)
 	assert.Equal(t, "new-item", created.Item.ID)
 	require.NotNil(t, work.Step.Before.Begun, "the outcome is unknown: the created item may hold the content")
 	assert.Equal(t, "new-item", work.Step.Before.Begun.Facts.ID)

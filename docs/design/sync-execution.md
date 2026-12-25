@@ -127,11 +127,11 @@ while, and superseded, the same move would be planned again until the list
 catches up (`TestRunOnce_ALostMoveAnswerIsNotAskedTwice`).
 
 A step records only what was observed or proven (R-2.17.3,
-`StepWork.resultOf`). A move here keeps what is known of the file: the
+`Outcome.Facts`). A move here keeps what is known of the file: the
 precondition proved the source, and a rename preserves content, size, mtime and
 identity. The one fact a rename changes is a file's inode change time (Linux
 filesystems update it), so the executor reads it again at the destination when
-that entry still has the moved file's identity (`movedLocalChangeTime`,
+that entry still has the moved file's identity (`movedHere`,
 `TestRunOnce_AppliedMoveLeavesTheSyncedStateCurrent`). A move on OneDrive says
 nothing about content, so an edit waiting on either side still waits after it.
 
@@ -524,9 +524,9 @@ blocks. Any other entry there is the item back again.
 A local folder delete whose only remaining children are hidden by the content
 filter (an ignored directory, a dotfile under `ignore_dotfiles`, junk under
 `ignore_junk_files`) succeeds without
-removing anything: the folder and its ignored content stay. The outcome is
-marked `KeptLocally`, and the store records the item in `kept_local_folders`
-(`StepWork.Kept`), so that no decision re-creates it, empty, online: the deletion on OneDrive stands (R-2.17.2).
+removing anything: the folder and its ignored content stay. The step is
+marked `StepWork.Kept`, and the store records the item in `kept_local_folders`,
+so that no decision re-creates it, empty, online: the deletion on OneDrive stands (R-2.17.2).
 Once something has come or gone in the folder the delete is tried again, and it
 goes when it is empty. Once it holds something sync sees it is ordinary local content again,
 and it is created online with that content.

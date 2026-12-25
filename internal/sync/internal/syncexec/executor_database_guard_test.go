@@ -71,8 +71,8 @@ func TestExecutor_Download_DatabaseOpenedDuringDownloadIsNotReplaced(t *testing.
 
 	o := NewExecution(cfg).ExecuteDownload(t.Context(), databaseDownload().Work())
 
-	require.False(t, o.Success)
-	require.ErrorIs(t, o.Error, ErrDatabaseInUse, "the check before the rename catches it")
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, ErrDatabaseInUse, "the check before the rename catches it")
 	data, err := localpath.ReadFile(filepath.Join(syncRoot, "app.db"))
 	require.NoError(t, err)
 	assert.Equal(t, "old", string(data))
@@ -98,8 +98,8 @@ func TestExecutor_Download_RefusesNewDatabaseBesideALiveWAL(t *testing.T) {
 
 	o := NewExecution(cfg).ExecuteDownload(t.Context(), action.Work())
 
-	require.False(t, o.Success)
-	require.ErrorIs(t, o.Error, ErrDatabaseInUse)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, ErrDatabaseInUse)
 	assert.Zero(t, downloads)
 	assert.NoFileExists(t, filepath.Join(syncRoot, "app.db"))
 }

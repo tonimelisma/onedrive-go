@@ -177,13 +177,13 @@ func TestExecutor_Download_RecordsObservedLocalMtime(t *testing.T) {
 		DriveID: driveid.New(synctest.TestDriveID),
 		Remote:  &syncexec.ThereForTest{},
 	}).Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	// The outcome used to record the intended (here: no) time instead of
 	// what the filesystem holds, so the next scan saw a local change.
 	info, err := os.Stat(filepath.Join(syncRoot, "observed.txt"))
 	require.NoError(t, err)
-	assert.Equal(t, info.ModTime().UnixNano(), o.LocalMtime)
+	assert.Equal(t, info.ModTime().UnixNano(), o.Facts.ModTime)
 }
 
 // Validates: R-6.8.20
@@ -227,7 +227,7 @@ func TestExecutor_Download_KnownEmptyItemRejectsNonEmptyBody(t *testing.T) {
 	}).Work())
 
 	// A known size of 0 is not read as "unknown", which would accept any body.
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, driveops.ErrDownloadIntegrity)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, driveops.ErrDownloadIntegrity)
 	assert.NoFileExists(t, filepath.Join(syncRoot, "empty.txt"))
 }

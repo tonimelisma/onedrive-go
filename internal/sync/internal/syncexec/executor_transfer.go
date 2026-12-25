@@ -1,7 +1,6 @@
 package syncexec
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,43 +20,25 @@ import (
 
 // ExecuteDownload downloads a remote file via TransferManager with .partial
 // safety, hash verification with retry, and atomic rename.
-func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) syncdomain.ActionOutcome {
+func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome {
 	target := e.downloadTargetSpelling(work)
 
 	// The download itself runs through the rooted sync tree, which refuses
 	// any escape; this check additionally refuses writing through a
 	// symlinked folder that stays inside the root.
 	if err := e.validateLocalWritePath(target, "download"); err != nil {
-		return e.failedOutcomeWithFailure(
-			work,
-			syncdomain.ActionDownload,
-			err,
-			work.Path,
-			syncdomain.PermissionCapabilityLocalWrite,
-		)
+		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
 	driveID := e.resolveDriveID(work)
 
 	_, sourcePreconditionErr := e.stillThere(ctx, driveID, work, "download")
 	if sourcePreconditionErr != nil {
-		return e.failedOutcomeWithFailure(
-			work,
-			syncdomain.ActionDownload,
-			sourcePreconditionErr,
-			work.Path,
-			syncdomain.PermissionCapabilityRemoteRead,
-		)
+		return e.failed(work, sourcePreconditionErr, syncdomain.PermissionCapabilityRemoteRead)
 	}
 	targetPreconditionErr := e.validateDownloadTargetPrecondition(ctx, work, target)
 	if targetPreconditionErr != nil {
-		return e.failedOutcomeWithFailure(
-			work,
-			syncdomain.ActionDownload,
-			targetPreconditionErr,
-			work.Path,
-			syncdomain.PermissionCapabilityLocalWrite,
-		)
+		return e.failed(work, targetPreconditionErr, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
 	remote := &work.there().Facts
@@ -82,21 +63,14 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) syncdoma
 
 	result, err := e.transferMgr.DownloadToFile(ctx, driveID, work.ItemID, target, opts)
 	if err != nil {
-		return e.failedOutcomeWithFailure(
-			work,
-			syncdomain.ActionDownload,
-			err,
-			work.Path,
-			downloadTransferFailureCapability(err),
-		)
+		return e.failed(work, err, downloadTransferFailureCapability(err))
 	}
 
 	if crashErr := e.reachCrashPoint(syncdomain.CrashPointDownloadRenamed); crashErr != nil {
-		return e.failedOutcomeWithFailure(work, syncdomain.ActionDownload, crashErr, work.Path, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	outcome := e.downloadOutcome(work, target, driveID, result.LocalHash, result.EffectiveRemoteHash, result.Size)
-	return outcome
+	return e.downloaded(work, target, result)
 }
 
 // downloadTargetSpelling is the rooted path a download writes. A download over
@@ -113,32 +87,14 @@ func (e *Executor) downloadTargetSpelling(work *StepWork) string {
 	return e.syncTree.SpellingOfParent(work.Path)
 }
 
-// downloadOutcome builds a successful ActionOutcome after a download wrote
-// target, the rooted spelling on disk of work.Path.
-func (e *Executor) downloadOutcome(
-	work *StepWork, target string, driveID driveid.ID, localHash, remoteHash string, size int64,
-) syncdomain.ActionOutcome {
-	remote := &work.there().Facts
-	o := syncdomain.ActionOutcome{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
-		Path:            work.Path,
-		DriveID:         driveID,
-		ItemID:          work.ItemID,
-		LocalHash:       localHash,
-		RemoteHash:      cmp.Or(remoteHash, remote.Hash),
-		LocalSize:       size,
-		LocalSizeKnown:  true,
-		RemoteSize:      remote.Size,
-		RemoteSizeKnown: !remote.SizeUnknown,
-		ETag:            remote.ETag,
-		// The time the download set is RemoteModTime of the stored value,
-		// whose Unix nanoseconds are that value again.
-		LocalMtime:  remote.ModTime,
-		RemoteMtime: remote.ModTime,
-	}
+// downloaded is what a download left at target, the rooted spelling on disk of
+// work.Path.
+func (e *Executor) downloaded(work *StepWork, target string, result *driveops.DownloadResult) Outcome {
+	// The time the download set is RemoteModTime of the stored value, whose
+	// Unix nanoseconds are that value again.
+	facts := syncdecide.Facts{Hash: result.LocalHash, Size: result.Size, ModTime: work.there().Facts.ModTime}
 
-	// The local half records what the filesystem holds after the download,
+	// What is recorded is what the filesystem holds after the download,
 	// not the mtime that was asked for: a filesystem with coarse timestamps
 	// (FAT, SMB, some FUSE mounts) stores a rounded time, and recording the
 	// intended one made every later scan see a local change. A stat
@@ -146,14 +102,14 @@ func (e *Executor) downloadOutcome(
 	// purpose and keeps the intended mtime: the download succeeded, and the
 	// next scan observes whatever the path holds.
 	if info, statErr := e.syncTree.Stat(target); statErr == nil {
-		o.LocalMtime = info.ModTime().UnixNano()
+		facts.ModTime = info.ModTime().UnixNano()
 	} else {
 		e.logger.Debug("downloaded file could not be read back, recording the requested time",
 			slog.String("path", work.Path), slog.Any("error", statErr))
 	}
-	e.observeLocalIdentity(&o, target)
+	e.seeHere(&facts, work, target)
 
-	return o
+	return Outcome{Facts: facts, Size: result.Size, SizeKnown: true}
 }
 
 // ExecuteUpload uploads a local file to OneDrive via TransferManager.
@@ -161,7 +117,7 @@ func (e *Executor) downloadOutcome(
 // A pre-upload freshness check prevents silently overwriting concurrent remote
 // changes. When current remote truth no longer matches the planned overwrite,
 // the upload is aborted as superseded so the engine replans from fresh truth.
-func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) syncdomain.ActionOutcome {
+func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 	driveID := e.resolveDriveID(work)
 
 	// Always check the planned remote item against its live state before
@@ -170,29 +126,17 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) syncdomain
 	// one-shot or watch.
 	live, freshnessErr := e.stillThere(ctx, driveID, work, "upload overwrite")
 	if freshnessErr != nil {
-		return e.failedOutcomeWithFailure(
-			work,
-			syncdomain.ActionUpload,
-			freshnessErr,
-			work.Path,
-			syncdomain.PermissionCapabilityRemoteRead,
-		)
+		return e.failed(work, freshnessErr, syncdomain.PermissionCapabilityRemoteRead)
 	}
 	// Read by its spelling on disk, not the stored NFC path (R-2.13.2).
 	source := e.syncTree.Spelling(work.Path)
 	if sourceErr := e.validateUploadSourcePrecondition(work, source); sourceErr != nil {
-		return e.failedOutcomeWithFailure(work, syncdomain.ActionUpload, sourceErr, work.Path, syncdomain.PermissionCapabilityLocalRead)
+		return e.failed(work, sourceErr, syncdomain.PermissionCapabilityLocalRead)
 	}
 
 	localPath, err := e.syncTree.Abs(source)
 	if err != nil {
-		return e.failedOutcomeWithFailure(
-			work,
-			syncdomain.ActionUpload,
-			normalizeSyncTreePathError(err),
-			work.Path,
-			syncdomain.PermissionCapabilityUnknown,
-		)
+		return e.failed(work, normalizeSyncTreePathError(err), syncdomain.PermissionCapabilityUnknown)
 	}
 
 	var result *driveops.UploadResult
@@ -208,50 +152,38 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) syncdomain
 		result, err = e.transferMgr.UploadFileToItem(ctx, driveID, work.ItemID, localPath, opts)
 		err = UploadTransferError(err)
 		if err != nil {
-			return e.failedOutcomeWithFailure(
-				work,
-				syncdomain.ActionUpload,
-				err,
-				work.Path,
-				uploadTransferFailureCapability(err),
-			)
+			return e.failed(work, err, uploadTransferFailureCapability(err))
 		}
 	} else {
 		parentID, parentErr := work.newParentID()
 		if parentErr != nil {
-			return e.failedOutcomeWithFailure(work, syncdomain.ActionUpload, parentErr, work.Path, syncdomain.PermissionCapabilityUnknown)
+			return e.failed(work, parentErr, syncdomain.PermissionCapabilityUnknown)
 		}
 		if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, work, "upload create"); parentErr != nil {
-			return e.failedOutcomeWithFailure(work, syncdomain.ActionUpload, parentErr, work.Path, capability)
+			return e.failed(work, parentErr, capability)
 		}
 
 		e.logger.Debug("upload creates a new remote item",
 			slog.String("path", work.Path), slog.String("parent_id", parentID))
 		result, err = e.uploadNewFile(ctx, work, driveID, parentID, source, localPath)
 		if gone := remoteCreateParentGone(err, "upload create", parentID); gone != nil {
-			return e.failedOutcomeWithFailure(work, syncdomain.ActionUpload, gone, work.Path, syncdomain.PermissionCapabilityRemoteRead)
+			return e.failed(work, gone, syncdomain.PermissionCapabilityRemoteRead)
 		}
 		err = UploadTransferError(err)
 		if err != nil {
-			return e.failedOutcomeWithFailure(
-				work,
-				syncdomain.ActionUpload,
-				err,
-				work.Path,
-				uploadTransferFailureCapability(err),
-			)
+			return e.failed(work, err, uploadTransferFailureCapability(err))
 		}
 	}
 
 	if crashErr := e.reachCrashPoint(syncdomain.CrashPointUploadRemoteDone); crashErr != nil {
-		return e.failedOutcomeWithFailure(work, syncdomain.ActionUpload, crashErr, work.Path, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
 	}
 
 	// No visibility probe of the uploaded path: the upload's own response
 	// carries the item, and nothing in sync reads a file by path afterwards.
 	// Folder creates and moves still probe, because children and later
 	// path-addressed work depend on the path having converged.
-	return e.uploadOutcome(work, driveID, result)
+	return uploaded(result)
 }
 
 // syncDownloadTarget is the driveops.TargetFS sync downloads write through:
@@ -361,30 +293,9 @@ func uploadTransferFailureCapability(err error) syncdomain.PermissionCapability 
 	return inferFailureCapabilityFromError(err, syncdomain.PermissionCapabilityLocalRead, syncdomain.PermissionCapabilityRemoteWrite)
 }
 
-func (e *Executor) uploadOutcome(
-	work *StepWork,
-	driveID driveid.ID,
-	result *driveops.UploadResult,
-) syncdomain.ActionOutcome {
-	remoteHash := result.Item.QuickXorHash
-
-	return syncdomain.ActionOutcome{
-		Action:          syncdomain.ActionUpload,
-		Success:         true,
-		Path:            work.Path,
-		DriveID:         driveID,
-		ItemID:          result.Item.ID,
-		LocalHash:       result.LocalHash,
-		RemoteHash:      remoteHash,
-		LocalSize:       result.Size,
-		LocalSizeKnown:  true,
-		RemoteSize:      max(result.Item.Size, 0),
-		RemoteSizeKnown: result.Item.Size >= 0,
-		// The encoding the item converter stores for the next observation
-		// of this item, so the two compare equal.
-		RemoteMtime: syncdomain.StoredTimeNano(result.Item.ModifiedAt),
-		ETag:        result.Item.ETag,
-	}
+// uploaded is what an upload left on OneDrive.
+func uploaded(result *driveops.UploadResult) Outcome {
+	return Outcome{Facts: liveFacts(result.Item), Size: result.Size, SizeKnown: true}
 }
 
 // uploadOpts are the transfer options of action's upload, whose source is the

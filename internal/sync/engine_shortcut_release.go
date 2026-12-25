@@ -532,8 +532,9 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.SyncedEntry) 
 		if err := ctx.Err(); err != nil {
 			return r.restoreForgottenRows(ctx, forgotten[i:], fmt.Errorf("sync: releasing the local tree: %w", err))
 		}
-		outcome := r.exec.ExecuteLocalDelete(ctx, releaseAction(row, r.localByPath[row.Path]))
-		if outcome.Success && !outcome.KeptLocally {
+		work := releaseAction(row, r.localByPath[row.Path])
+		outcome := r.exec.ExecuteLocalDelete(ctx, work)
+		if outcome.Err == nil && !work.Kept {
 			r.released++
 			e.logger.Debug("released a synced entry", slog.String("path", row.Path))
 			continue
@@ -545,9 +546,9 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.SyncedEntry) 
 		// Refused (the content changed, the file is immutable, the
 		// folder is not empty) or kept as a folder of ignored content: the
 		// entry stays, and so does its row.
-		e.logger.Debug("release kept a synced entry", slog.String("path", row.Path), slog.Any("error", outcome.Error))
+		e.logger.Debug("release kept a synced entry", slog.String("path", row.Path), slog.Any("error", outcome.Err))
 		var changed *syncexec.LocalContentChangedError
-		refusal := releaseRefusal{path: row.Path, err: outcome.Error, contentChanged: errors.As(outcome.Error, &changed)}
+		refusal := releaseRefusal{path: row.Path, err: outcome.Err, contentChanged: errors.As(outcome.Err, &changed)}
 		r.refused = append(r.refused, refusal)
 		restore := []*syncdomain.SyncedEntry{releaseRowToRestore(row, refusal.contentChanged)}
 		if r.stopAtFirstRefusal {

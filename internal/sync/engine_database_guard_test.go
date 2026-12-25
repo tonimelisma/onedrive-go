@@ -40,13 +40,13 @@ func TestExecutor_Download_RefusesToReplaceDatabaseWithLiveWAL(t *testing.T) {
 
 			o := syncexec.NewExecution(cfg).ExecuteDownload(t.Context(), databaseDownload().Work())
 
-			require.False(t, o.Success)
-			require.ErrorIs(t, o.Error, syncexec.ErrDatabaseInUse)
+			require.Error(t, o.Err)
+			require.ErrorIs(t, o.Err, syncexec.ErrDatabaseInUse)
 			assert.Zero(t, downloads, "nothing is fetched for an open database")
 			data, err := localpath.ReadFile(filepath.Join(syncRoot, "app.db"))
 			require.NoError(t, err)
 			assert.Equal(t, "old", string(data))
-			assert.Equal(t, syncdomain.IssueLocalDatabaseOpen, classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Error})).ConditionType)
+			assert.Equal(t, syncdomain.IssueLocalDatabaseOpen, classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Err})).ConditionType)
 		})
 	}
 }

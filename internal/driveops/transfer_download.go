@@ -135,14 +135,9 @@ func DownloadOptsForItem(item *graph.Item) DownloadOpts {
 
 // DownloadResult reports the outcome of a successful download.
 type DownloadResult struct {
-	LocalHash string
-	Size      int64
-	// EffectiveRemoteHash is the remote hash to record for the item: the one
-	// OneDrive reports, even when the bytes it serves hash differently.
-	// Recording the local hash as the remote one made every later pass see
-	// a remote change and download the file again.
-	EffectiveRemoteHash string
-	HashVerified        bool // the bytes matched OneDrive's hash
+	LocalHash    string
+	Size         int64
+	HashVerified bool // the bytes matched OneDrive's hash
 	// AcceptedMismatch marks accepted server-transformed content: the bytes
 	// differ from OneDrive's metadata in a known, deterministic way (the
 	// iOS HEIC quirk, or the same wrong hash at the reported size on every
@@ -452,7 +447,7 @@ func (tm *TransferManager) downloadToVerifiedPartial(
 			continue
 		}
 
-		result := &DownloadResult{LocalHash: localHash, Size: size, EffectiveRemoteHash: opts.RemoteHash}
+		result := &DownloadResult{LocalHash: localHash, Size: size}
 
 		// Only a candidate for the HEIC quirk is inspected: the signature
 		// read costs an open per attempt, and nothing else needs it.

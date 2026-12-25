@@ -41,8 +41,8 @@ type TransferProgress struct {
 func (e *Executor) executeTransfer(
 	ctx context.Context,
 	work *StepWork,
-	execute func(context.Context, *StepWork) syncdomain.ActionOutcome,
-) syncdomain.ActionOutcome {
+	execute func(context.Context, *StepWork) Outcome,
+) Outcome {
 	if e.progress == nil {
 		return execute(ctx, work)
 	}
@@ -55,7 +55,7 @@ func (e *Executor) executeTransfer(
 	defer func() { e.progress(event) }()
 
 	outcome := execute(ctx, work)
-	event.Succeeded = outcome.Success
+	event.Succeeded = outcome.Err == nil
 
 	return outcome
 }

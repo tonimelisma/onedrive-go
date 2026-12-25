@@ -1,6 +1,7 @@
 package syncexec
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -219,7 +220,7 @@ func (wp *WorkerPool) safeExecuteAction(ctx context.Context, ta *syncdomain.Trac
 // action the executor did not finish and record, a nil outcome with the error
 // and the stage that stopped it.
 type actionResult struct {
-	outcome *syncdomain.ActionOutcome
+	outcome *Outcome
 	err     error
 	stage   string
 }
@@ -286,7 +287,7 @@ func plannedSides(work *StepWork) string {
 
 // logActionFinished records how an action ended. Its error is here only when
 // the executor did not report it: the executor's own failures are logged with
-// their error by failedOutcome, and a panic with its stack.
+// their error by failed, and a panic with its stack.
 func (wp *WorkerPool) logActionFinished(
 	ctx context.Context, ta *syncdomain.TrackedAction, started time.Time, result *actionResult,
 ) {
@@ -298,15 +299,12 @@ func (wp *WorkerPool) logActionFinished(
 		slog.Duration("duration", wp.clock.Now().Sub(started)),
 	}
 	if outcome := result.outcome; outcome != nil {
-		attrs = append(attrs, slog.String("item_id", outcome.ItemID))
-		if size, known := outcomeDisplaySize(outcome); known {
-			attrs = append(attrs, slog.Int64("bytes", size))
+		attrs = append(attrs, slog.String("item_id", cmp.Or(outcome.Facts.ID, ta.Action.ItemID)))
+		if outcome.SizeKnown {
+			attrs = append(attrs, slog.Int64("bytes", outcome.Size))
 		}
-		if outcome.FailureCapability != syncdomain.PermissionCapabilityUnknown {
-			attrs = append(attrs, slog.String("failure_capability", string(outcome.FailureCapability)))
-		}
-		if outcome.FailurePath != "" && outcome.FailurePath != ta.Action.Path {
-			attrs = append(attrs, slog.String("failure_path", outcome.FailurePath))
+		if outcome.Capability != syncdomain.PermissionCapabilityUnknown {
+			attrs = append(attrs, slog.String("failure_capability", string(outcome.Capability)))
 		}
 	}
 	if status := ExtractHTTPStatus(result.err); status != 0 {
@@ -322,7 +320,7 @@ func (wp *WorkerPool) logActionFinished(
 // actionOutcomeName is the word the finish record gives an action's end.
 func actionOutcomeName(ctx context.Context, result *actionResult) string {
 	switch {
-	case result.err == nil && result.outcome != nil && result.outcome.Success:
+	case result.err == nil && result.outcome != nil && result.outcome.Err == nil:
 		return "succeeded"
 	case errors.Is(result.err, panicguard.ErrPanic):
 		return "panicked"
@@ -516,7 +514,7 @@ func StoreAccessError(accessCtx context.Context, err error) error {
 }
 
 // dispatchStep runs the operation that carries a step out.
-func dispatchStep(ctx context.Context, exec *Executor, work *StepWork) syncdomain.ActionOutcome {
+func dispatchStep(ctx context.Context, exec *Executor, work *StepWork) Outcome {
 	switch work.Type {
 	case syncdomain.ActionFolderCreate:
 		return exec.ExecuteFolderCreate(ctx, work)
@@ -531,16 +529,7 @@ func dispatchStep(ctx context.Context, exec *Executor, work *StepWork) syncdomai
 	case syncdomain.ActionRemoteDelete:
 		return exec.ExecuteRemoteDelete(ctx, work)
 	default:
-		return unknownActionOutcome(&work.Action)
-	}
-}
-
-// unknownActionOutcome fails an action no operation carries out.
-func unknownActionOutcome(action *syncdomain.Action) syncdomain.ActionOutcome {
-	return syncdomain.ActionOutcome{
-		Action: action.Type,
-		Path:   action.Path,
-		Error:  fmt.Errorf("%w: %s", errUnknownActionType, syncdomain.OutsideTheEnum(action.Type)),
+		return Outcome{Err: fmt.Errorf("%w: %s", errUnknownActionType, syncdomain.OutsideTheEnum(work.Type))}
 	}
 }
 
@@ -566,7 +555,7 @@ func (wp *WorkerPool) Completions() <-chan syncdomain.ActionCompletion {
 // read it, and says the drop at Debug. One select of both would pick at random
 // once the context has ended, and drop completions the stopping run's drain
 // still reads.
-func (wp *WorkerPool) sendResult(ctx context.Context, ta *syncdomain.TrackedAction, outcome *syncdomain.ActionOutcome, actionErr error) {
+func (wp *WorkerPool) sendResult(ctx context.Context, ta *syncdomain.TrackedAction, outcome *Outcome, actionErr error) {
 	r := CompletionFromTrackedAction(ta, outcome, actionErr)
 	r.RunEnded = syncdomain.RunEnded(ctx, r.Err)
 	wp.recordLivePreconditionSuperseded(&r, outcome)
@@ -587,7 +576,7 @@ func (wp *WorkerPool) sendResult(ctx context.Context, ta *syncdomain.TrackedActi
 	}
 }
 
-func (wp *WorkerPool) recordLivePreconditionSuperseded(r *syncdomain.ActionCompletion, outcome *syncdomain.ActionOutcome) {
+func (wp *WorkerPool) recordLivePreconditionSuperseded(r *syncdomain.ActionCompletion, outcome *Outcome) {
 	if outcome == nil || r == nil || !errors.Is(r.Err, syncdomain.ErrActionPreconditionChanged) {
 		return
 	}

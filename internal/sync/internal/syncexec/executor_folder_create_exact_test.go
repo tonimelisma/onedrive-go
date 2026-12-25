@@ -63,9 +63,9 @@ func TestExecutor_CreateLocalFolder_CaseVariantOfAnotherFolderIsNotAdopted(t *te
 
 	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2").Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
 	assert.Equal(t, []string{"x2"}, syncfixture.LocalNames(t, syncRoot))
 	after, err := os.Stat(userFolder)
 	require.NoError(t, err)
@@ -87,10 +87,10 @@ func TestExecutor_CreateLocalFolder_AdoptsTheFolderACrashedCreateLeft(t *testing
 
 	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("docs/X2").Work())
 
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	identity, err := e.syncTree.IdentityNoFollow(filepath.Join("docs", "X2"))
 	require.NoError(t, err)
-	assert.Equal(t, identity.Inode, o.LocalInode)
+	assert.Equal(t, identity.Inode, o.Facts.Identity.Inode)
 	info, err := os.Stat(filepath.Join(syncRoot, "docs", "X2"))
 	require.NoError(t, err)
 	assert.True(t, info.ModTime().Equal(folderCreateRemoteMtime()), "the adopted folder takes the remote folder's time")
@@ -110,11 +110,11 @@ func TestExecutor_CreateLocalFolder_AdoptsTheNFDSpellingOfItsName(t *testing.T) 
 
 	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")).Work())
 
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.Equal(t, []string{nfd}, syncfixture.LocalNames(t, syncRoot))
 	identity, err := e.syncTree.IdentityNoFollow(nfd)
 	require.NoError(t, err)
-	assert.Equal(t, identity.Inode, o.LocalInode)
+	assert.Equal(t, identity.Inode, o.Facts.Identity.Inode)
 }
 
 // A file at the folder's name is not the folder: the create is a stale
@@ -129,8 +129,8 @@ func TestExecutor_CreateLocalFolder_FileAtTheNameIsRefused(t *testing.T) {
 
 	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2").Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 	requireExecFileContent(t, syncRoot, "x2", "keep")
 	assert.Equal(t, []string{"x2"}, syncfixture.LocalNames(t, syncRoot))
 }
@@ -153,9 +153,9 @@ func TestExecutor_CreateLocalFolder_ANormalizationTwinOnAByteExactVolumeIsRefuse
 
 	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")).Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
 	assert.Equal(t, []string{nfd}, syncfixture.LocalNames(t, syncRoot))
 }
 
@@ -190,8 +190,8 @@ func TestExecutor_DownloadNewFile_ANormalizationTwinOnAByteExactVolumeIsRefused(
 		Remote:  &ThereForTest{ItemID: "item1", ItemType: syncdomain.ItemTypeFile, ETag: "etag1"},
 	}).Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 	assert.False(t, fetched, "nothing is fetched for a name another file holds")
 	requireExecFileContent(t, syncRoot, existing, "keep")
 	assert.Equal(t, []string{existing}, syncfixture.LocalNames(t, syncRoot))

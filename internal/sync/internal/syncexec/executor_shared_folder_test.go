@@ -25,7 +25,7 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		action ActionForTest
-		run    func(*Executor, context.Context, *StepWork) syncdomain.ActionOutcome
+		run    func(*Executor, context.Context, *StepWork) Outcome
 	}{
 		{
 			name: "a folder create that would adopt it",
@@ -78,9 +78,9 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 
 			outcome := tc.run(NewExecution(cfg), t.Context(), tc.action.Work())
 
-			syncfixture.RequireOutcomeFailure(t, &outcome)
-			require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
-			assert.Contains(t, outcome.Error.Error(), "a/pics is a shared folder's local folder now")
+			require.Error(t, outcome.Err)
+			require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+			assert.Contains(t, outcome.Err.Error(), "a/pics is a shared folder's local folder now")
 			entries, err := os.ReadDir(filepath.Join(syncRoot, "a", "pics"))
 			require.NoError(t, err)
 			require.Len(t, entries, 1)

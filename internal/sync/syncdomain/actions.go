@@ -59,36 +59,3 @@ type ActionPlan struct {
 
 // Count is how many actions the plan has.
 func (p *ActionPlan) Count() int { return len(p.Actions) + p.Unlisted }
-
-// ActionOutcome is the result of executing a single action. Self-contained —
-// has everything the SyncStore needs to update the database.
-type ActionOutcome struct {
-	Action            ActionType
-	Success           bool
-	Error             error
-	Path              string
-	FailurePath       string
-	DriveID           driveid.ID
-	ItemID            string // from API response after upload
-	FailureCapability PermissionCapability
-	LocalHash         string
-	RemoteHash        string
-	LocalSize         int64
-	LocalSizeKnown    bool
-	LocalCtime        int64 // local inode change time; recorded with identity
-	LocalDevice       uint64
-	LocalInode        uint64
-	LocalBirthTime    int64 // entry birth time (Unix nanoseconds); zero means unknown
-	LocalHasIdentity  bool
-	RemoteSize        int64
-	RemoteSizeKnown   bool
-	LocalMtime        int64 // local mtime at sync time
-	RemoteMtime       int64 // remote mtime at sync time; zero means unknown
-	ETag              string
-	// KeptLocally marks a local folder delete that removed the synced
-	// folder from the synced state but left the folder on disk because it holds
-	// only content sync ignores. The local identity fields describe
-	// that folder, so the store can tell it from a new folder later created
-	// at the path.
-	KeptLocally bool
-}

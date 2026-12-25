@@ -47,13 +47,12 @@ func TestStoredTimeNano_RemoteModificationTimeWritersAgree(t *testing.T) {
 		}
 		require.NotNil(t, observed, "%s", modified)
 
-		uploaded := (&Executor{}).uploadOutcome((&ActionForTest{Type: syncdomain.ActionUpload, Path: "f.txt"}).Work(), driveID,
-			&driveops.UploadResult{Item: &item, Mtime: modified})
+		left := uploaded(&driveops.UploadResult{Item: &item, Mtime: modified})
 		live := liveFacts(&item)
 
 		want := syncdomain.StoredTimeNano(modified)
 		assert.Equal(t, want, observed.Mtime, "converter, %s", modified)
-		assert.Equal(t, want, uploaded.RemoteMtime, "upload outcome, %s", modified)
+		assert.Equal(t, want, left.Facts.ModTime, "upload outcome, %s", modified)
 		assert.Equal(t, want, live.ModTime, "live precondition facts, %s", modified)
 	}
 }

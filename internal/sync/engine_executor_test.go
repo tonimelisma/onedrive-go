@@ -48,10 +48,10 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 
 	// It is not accepted after three attempts and renamed into place with the
 	// local hash recorded as the remote one.
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, driveops.ErrDownloadIntegrity)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, driveops.ErrDownloadIntegrity)
 	assert.Equal(t, 3, callCount, "1 initial + 2 retries")
-	assert.Equal(t, syncdomain.IssueDownloadIntegrity, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Error})))
+	assert.Equal(t, syncdomain.IssueDownloadIntegrity, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Err})))
 
 	assert.NoFileExists(t, filepath.Join(syncRoot, "hash-reject.txt"), "the error page is never renamed into place")
 }
@@ -81,7 +81,7 @@ func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitSyncedState(t *testing.
 
 	// Before: a success outcome recording local=5 bytes and remote=2 bytes
 	// as one converged synced row, never differing from either half again.
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, driveops.ErrUploadVerificationFailed)
-	assert.Equal(t, syncdomain.IssueUploadVerification, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Error})))
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, driveops.ErrUploadVerificationFailed)
+	assert.Equal(t, syncdomain.IssueUploadVerification, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Err})))
 }

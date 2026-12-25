@@ -85,10 +85,10 @@ func TestExecutor_LocalMove_SpellingRenameWhoseSecondStepFindsTheNameTakenFails(
 		Type: syncdomain.ActionLocalMove, Path: "notes.txt", OldPath: "Notes.txt",
 	}).Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
-	require.NotErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	require.ErrorContains(t, o.Error, "renaming Notes.txt -> notes.txt")
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
+	require.NotErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorContains(t, o.Err, "renaming Notes.txt -> notes.txt")
 	requireExecFileContent(t, syncRoot, "Notes.txt", "content")
 	assert.ElementsMatch(t, []string{"Notes.txt", "notes.txt"}, syncfixture.LocalNames(t, syncRoot), "the entry is back under its old spelling")
 }

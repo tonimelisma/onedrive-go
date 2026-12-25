@@ -55,8 +55,8 @@ func TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent(t
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 
 	contents, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-unhashed.txt"))
 	require.NoError(t, err)
@@ -95,11 +95,11 @@ func TestExecutor_LocalDelete_SizeAndTimeProveNothing(t *testing.T) {
 			o := NewExecution(cfg).ExecuteLocalDelete(t.Context(), action.Work())
 
 			if tc.deleted {
-				syncfixture.RequireOutcomeSuccess(t, &o)
+				require.NoError(t, o.Err)
 				assert.NoFileExists(t, absPath)
 				return
 			}
-			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 			requireExecFileContent(t, syncRoot, "unhashed.txt", "same")
 		})
 	}
@@ -121,7 +121,7 @@ func TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent(t *testing.
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 
 	contents, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-no-evidence.txt"))
 	require.NoError(t, err)

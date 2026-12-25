@@ -99,9 +99,9 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 				Local: &HereForTest{ItemType: entry.itemType},
 			}).Work())
 
-			syncfixture.RequireOutcomeFailure(t, &o)
-			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-			require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
+			require.Error(t, o.Err)
+			require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
 			entry.requireAtSource(t, syncRoot)
 			if entry.itemType == syncdomain.ItemTypeFile {
 				requireExecFileContent(t, syncRoot, entry.dst, "appeared\n")
@@ -140,9 +140,7 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt",
 	}).Work())
 
-	syncfixture.RequireOutcomeSuccess(t, &o)
-	assert.Equal(t, syncdomain.ActionLocalMove, o.Action)
-	assert.Equal(t, "b.txt", o.Path)
+	require.NoError(t, o.Err)
 	requireExecFileContent(t, syncRoot, "b.txt", "moving\n")
 	assert.Equal(t, moving, syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "b.txt")))
 	assert.Equal(t, moving, syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt")), "the old name is a second name of the moved file")
@@ -190,16 +188,16 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	moved := e.ExecuteMove(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt",
 	}).Work())
-	syncfixture.RequireOutcomeSuccess(t, &moved)
+	require.NoError(t, moved.Err)
 	refused := e.ExecuteMove(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "taken.txt", OldPath: "b.txt",
 	}).Work())
-	assert.False(t, refused.Success, "the destination is taken")
+	require.Error(t, refused.Err, "the destination is taken")
 	folder := e.ExecuteMove(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "Moved", OldPath: "Folder",
 		Local: &HereForTest{ItemType: syncdomain.ItemTypeFolder},
 	}).Work())
-	syncfixture.RequireOutcomeSuccess(t, &folder)
+	require.NoError(t, folder.Err)
 
 	assert.Equal(t, 1, notes.written, "the file move recorded its intent; the refused move stopped before its rename, the folder recorded none")
 	assert.Zero(t, notes.takenBack, "the record of the finished step ends its note")
@@ -210,7 +208,7 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	late := e.ExecuteMove(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "appeared.txt", OldPath: "b.txt",
 	}).Work())
-	require.ErrorIs(t, late.Error, synctree.ErrTargetExists)
+	require.ErrorIs(t, late.Err, synctree.ErrTargetExists)
 	assert.Equal(t, 2, notes.written)
 	assert.Equal(t, 1, notes.takenBack, "the rename did not happen, so nothing is left for its note")
 }

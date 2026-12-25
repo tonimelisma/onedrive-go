@@ -29,14 +29,14 @@ func TestCompletionFromTrackedAction_RecordsTheServerAnswer(t *testing.T) {
 	quota := &graph.GraphError{StatusCode: http.StatusForbidden, Code: "quotaLimitReached", Err: graph.ErrForbidden}
 
 	for name, tc := range map[string]struct {
-		outcome    *syncdomain.ActionOutcome
+		outcome    *Outcome
 		actionErr  error
 		want       syncdomain.ServerAnswer
 		wantStatus int
 		wantRetry  time.Duration
 	}{
-		"success":            {outcome: &syncdomain.ActionOutcome{Action: syncdomain.ActionUpload, Success: true}, want: syncdomain.ServerAnswerNone},
-		"outcome throttled":  {outcome: &syncdomain.ActionOutcome{Action: syncdomain.ActionUpload, Error: fmt.Errorf("upload: %w", throttled)}, want: syncdomain.ServerAnswerThrottled, wantStatus: 429, wantRetry: 30 * time.Second},
+		"success":            {outcome: &Outcome{}, want: syncdomain.ServerAnswerNone},
+		"outcome throttled":  {outcome: &Outcome{Err: fmt.Errorf("upload: %w", throttled)}, want: syncdomain.ServerAnswerThrottled, wantStatus: 429, wantRetry: 30 * time.Second},
 		"action error quota": {actionErr: quota, want: syncdomain.ServerAnswerQuota, wantStatus: 403},
 		"local failure":      {actionErr: errors.New("disk on fire"), want: syncdomain.ServerAnswerNone},
 	} {

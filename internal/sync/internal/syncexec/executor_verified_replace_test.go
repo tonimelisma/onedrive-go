@@ -46,7 +46,7 @@ func TestDeleteLocalFile_RemovesTheVerifiedFile(t *testing.T) {
 
 	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "docs/a.txt").Work())
 
-	syncfixture.RequireOutcomeSuccess(t, &outcome)
+	require.NoError(t, outcome.Err)
 	assert.Empty(t, syncfixture.LocalNames(t, filepath.Join(syncRoot, "docs")), "neither the file nor a set-aside copy is left")
 }
 
@@ -72,8 +72,8 @@ func TestDeleteLocalFile_FileReplacedMidHashSurvives(t *testing.T) {
 
 	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "a.txt").Work())
 
-	syncfixture.RequireOutcomeFailure(t, &outcome)
-	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, outcome.Err)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
 	data, err := os.ReadFile(target) //nolint:gosec // test reads its own temp tree
 	require.NoError(t, err)
 	assert.Equal(t, "new edit\n", string(data), "the new content must survive")
@@ -112,8 +112,8 @@ func TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept(t *testing.T) {
 	o := NewExecution(cfg).ExecuteDownload(t.Context(), databaseDownload().Work())
 
 	assert.Equal(t, 2, checks, "checked before the download and again before the rename")
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 	requireExecFileContent(t, syncRoot, "app.db", "new edit\n")
 }
 
@@ -172,8 +172,8 @@ func TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded(t *testing.
 
 			o := NewExecution(cfg).ExecuteDownload(t.Context(), action.Work())
 
-			syncfixture.RequireOutcomeFailure(t, &o)
-			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+			require.Error(t, o.Err)
+			require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 			data, err := os.ReadFile(target) //nolint:gosec // test reads its own temp tree
 			require.NoError(t, err)
 			assert.Equal(t, edited, string(data), "the unsynced local edit survives")

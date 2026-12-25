@@ -85,8 +85,8 @@ func TestExecutor_Download_SymlinkedAncestorIsBlocked(t *testing.T) {
 	}
 
 	o := f.exec.ExecuteDownload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	assert.Contains(t, o.Error.Error(), "won't download alias/victim.txt: alias is a symbolic link")
+	require.Error(t, o.Err)
+	assert.Contains(t, o.Err.Error(), "won't download alias/victim.txt: alias is a symbolic link")
 	f.requireTargetIntact(t, "victim.txt")
 }
 
@@ -105,8 +105,8 @@ func TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked(t *testing.T) {
 	}
 
 	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	assert.Contains(t, o.Error.Error(), "alias is a symbolic link")
+	require.Error(t, o.Err)
+	assert.Contains(t, o.Err.Error(), "alias is a symbolic link")
 	f.requireTargetIntact(t, "src.txt")
 }
 
@@ -126,8 +126,8 @@ func TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked(t *testing.T) 
 	}
 
 	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	assert.Contains(t, o.Error.Error(), "alias is a symbolic link")
+	require.Error(t, o.Err)
+	assert.Contains(t, o.Err.Error(), "alias is a symbolic link")
 	f.requireTargetIntact(t, "victim.txt")
 	assert.FileExists(t, filepath.Join(f.syncRoot, "src.txt"))
 }
@@ -146,8 +146,8 @@ func TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked(t *testing.T) {
 	}
 
 	o := f.exec.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	assert.Contains(t, o.Error.Error(), "won't create folder alias/newdir: alias is a symbolic link")
+	require.Error(t, o.Err)
+	assert.Contains(t, o.Err.Error(), "won't create folder alias/newdir: alias is a symbolic link")
 	assert.NoDirExists(t, filepath.Join(f.outside, "target", "newdir"))
 }
 
@@ -167,7 +167,7 @@ func TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink(t *testing.T
 	}
 
 	o := f.exec.ExecuteLocalDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.NoFileExists(t, filepath.Join(f.syncRoot, "alias"))
 	f.requireTargetIntact(t, "keep.txt")
 }
@@ -189,7 +189,7 @@ func TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds(t *testing.T) {
 	}
 
 	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.FileExists(t, filepath.Join(f.syncRoot, "plain", "dst.txt"))
 }
 
@@ -250,8 +250,8 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds(t *testing.T) {
 	}
 
 	o := f.exec.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
-	assert.Equal(t, "uploaded-under-alias", o.ItemID)
+	require.NoError(t, o.Err)
+	assert.Equal(t, "uploaded-under-alias", o.Facts.ID)
 	assert.Equal(t, outsideContent, uploaded)
 
 	f.requireTargetIntact(t, "photo.txt")
@@ -290,9 +290,9 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget(t *test
 	}
 
 	o := f.exec.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Contains(t, o.Error.Error(), "upload source alias/photo.txt changed size")
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Contains(t, o.Err.Error(), "upload source alias/photo.txt changed size")
 }
 
 // Validates: R-2.4.6
@@ -321,7 +321,7 @@ func TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused
 		Local:   plannedLocalStateFor(t, targetPath, ""),
 	}
 	uploadOutcome := f.exec.ExecuteUpload(t.Context(), upload.Work())
-	syncfixture.RequireOutcomeSuccess(t, &uploadOutcome)
+	require.NoError(t, uploadOutcome.Err)
 
 	download := &ActionForTest{
 		Type:   syncdomain.ActionDownload,
@@ -329,8 +329,8 @@ func TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused
 		ItemID: "uploaded-under-alias",
 	}
 	downloadOutcome := f.exec.ExecuteDownload(t.Context(), download.Work())
-	syncfixture.RequireOutcomeFailure(t, &downloadOutcome)
-	assert.Contains(t, downloadOutcome.Error.Error(), "won't download alias/photo.txt: alias is a symbolic link")
+	require.Error(t, downloadOutcome.Err)
+	assert.Contains(t, downloadOutcome.Err.Error(), "won't download alias/photo.txt: alias is a symbolic link")
 	f.requireTargetIntact(t, "photo.txt")
 }
 
@@ -351,7 +351,7 @@ func TestExecutor_Upload_PathLeavingSyncRootIsRefused(t *testing.T) {
 	}
 
 	o := f.exec.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, errPathEscapesSyncRoot)
-	require.ErrorIs(t, o.Error, synctree.ErrUnsafePath)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, errPathEscapesSyncRoot)
+	require.ErrorIs(t, o.Err, synctree.ErrUnsafePath)
 }

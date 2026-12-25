@@ -719,9 +719,9 @@ transform is accepted (`acceptsServerTransform`: the same bytes at the
 reported size every time, with a hash to differ from); anything else fails
 with `ErrDownloadIntegrity`, which sync reports as `download_integrity`, and
 the existing local file is never replaced (R-5.5.1, R-5.8.2).
-An accepted transform sets `DownloadResult.AcceptedMismatch` and keeps
-OneDrive's reported hash as `EffectiveRemoteHash`: recording the local hash
-there made every later pass see a remote change and download the file again.
+An accepted transform sets `DownloadResult.AcceptedMismatch`. Sync records the
+local hash for this side alone and keeps the hash OneDrive reports for its own,
+or every later pass would see a remote change and download the file again.
 It is reported once per file, at INFO on a Business or SharePoint drive
 (`isBusinessLikeDriveID`: those rewrite uploads routinely) and at WARN with
 the path on a personal drive, where nothing legitimately rewrites bytes.

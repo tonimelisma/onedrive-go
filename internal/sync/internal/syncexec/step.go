@@ -207,11 +207,10 @@ func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionRes
 		}
 		outcome = dispatchStep(ctx, exec, work)
 	}
-	if !outcome.Success {
-		return actionResult{outcome: &outcome, err: outcome.Error}
+	if outcome.Err != nil {
+		return actionResult{outcome: &outcome, err: outcome.Err}
 	}
-	work.Kept = outcome.KeptLocally
-	result := work.resultOf(&outcome, syncdomain.StoredTimeNano(exec.nowFunc()))
+	result := work.result(outcome.Facts, syncdomain.StoredTimeNano(exec.nowFunc()))
 	if work.oldNameLeft {
 		left := work.Step.Before.On()
 		result.NameLeft = &left
@@ -233,17 +232,16 @@ func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionRes
 // takeSecondNameAway comes before the step's own note: until that name is gone,
 // only the note of the move that left it tells it from a file of the user's. It
 // reports whether the step has ended with that.
-func (e *Executor) takeSecondNameAway(ctx context.Context, work *StepWork) (outcome syncdomain.ActionOutcome, ended bool) {
+func (e *Executor) takeSecondNameAway(ctx context.Context, work *StepWork) (outcome Outcome, ended bool) {
 	if work.SecondName == "" {
 		return outcome, false
 	}
 	finished, err := e.finishHalfMove(ctx, work)
 	if err != nil {
-		return e.failedOutcomeWithFailure(work, work.Type, err, work.Path, syncdomain.PermissionCapabilityLocalWrite), true
+		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite), true
 	}
 	if finished {
-		outcome = e.moveOutcome(work)
-		outcome.LocalCtime = e.movedLocalChangeTime(work, e.syncTree.Spelling(work.Path))
+		outcome = e.movedHere(work, e.syncTree.Spelling(work.Path))
 	}
 
 	return outcome, finished
@@ -272,36 +270,6 @@ func (e *Executor) finishHalfMove(ctx context.Context, work *StepWork) (finished
 	return finished, err
 }
 
-// resultOf is what the side the step changed holds of the item now.
-func (w *StepWork) resultOf(o *syncdomain.ActionOutcome, at int64) *syncdecide.Result {
-	result := &syncdecide.Result{Facts: w.Step.Before.Facts, Version: w.Step.Version, At: at}
-	facts := &result.Facts
-	switch {
-	case w.Step.Kind == syncdecide.Delete:
-		result.Facts = syncdecide.Facts{}
-	case w.Step.Kind == syncdecide.Move || w.Step.Kind == syncdecide.SetAside:
-		result.Version = w.Step.Before.Version
-		if w.Step.Side == syncdecide.OneDrive {
-			facts.ETag = cmp.Or(o.ETag, facts.ETag)
-		} else if o.LocalCtime != 0 {
-			facts.ChangeTime = o.LocalCtime
-		}
-	case w.Step.Side == syncdecide.OneDrive:
-		result.Facts = syncdecide.Facts{
-			ID: o.ItemID, ETag: o.ETag, Hash: o.RemoteHash, Size: o.RemoteSize,
-			SizeUnknown: w.Step.Type == syncdomain.ItemTypeFile && !o.RemoteSizeKnown, ModTime: o.RemoteMtime,
-		}
-	default:
-		result.Facts = syncdecide.Facts{
-			Hash: o.LocalHash, Size: o.LocalSize, ModTime: o.LocalMtime, ChangeTime: o.LocalCtime,
-			Identity:    synctree.FileIdentity{Device: o.LocalDevice, Inode: o.LocalInode, BirthTime: o.LocalBirthTime},
-			HasIdentity: o.LocalHasIdentity,
-		}
-	}
-
-	return result
-}
-
 // RemoteEntry is an item of OneDrive as a look sees it. rootID is the synced
 // folder's own ID.
 func RemoteEntry(item *graph.Item, rootID string) *syncdecide.Entry {
@@ -313,4 +281,14 @@ func RemoteEntry(item *graph.Item, rootID string) *syncdecide.Entry {
 	return &syncdecide.Entry{
 		Ref: item.ID, Parent: parent, Name: item.Name, Type: liveType(item), Facts: liveFacts(item),
 	}
+}
+
+// result is what the store records of a step that left facts on its side.
+func (w *StepWork) result(facts syncdecide.Facts, at int64) *syncdecide.Result {
+	result := &syncdecide.Result{Facts: facts, Version: w.Step.Version, At: at}
+	if w.Step.Kind == syncdecide.Move || w.Step.Kind == syncdecide.SetAside {
+		result.Version = w.Step.Before.Version // a move says nothing about content
+	}
+
+	return result
 }

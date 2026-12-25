@@ -130,8 +130,8 @@ func TestExecutor_CreateRemoteFolder_ListingFailureAfterAConflictIsClassifiedByI
 				Type: syncdomain.ActionFolderCreate, Path: "photos", DriveID: driveID, CreateSide: syncdomain.CreateRemote,
 			}).Work())
 
-			syncfixture.RequireOutcomeFailure(t, &o)
-			requireClassifiedAsTheRead(t, read, syncdomain.ActionFolderCreate, driveID, o.Error)
+			require.Error(t, o.Err)
+			requireClassifiedAsTheRead(t, read, syncdomain.ActionFolderCreate, driveID, o.Err)
 		})
 	}
 }

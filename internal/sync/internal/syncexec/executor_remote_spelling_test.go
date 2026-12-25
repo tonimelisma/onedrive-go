@@ -46,7 +46,7 @@ func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 		Type: syncdomain.ActionUpload, Path: "café.txt", ItemID: "nfd-item",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}).Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 }
 
 // Validates: R-6.7.3, R-6.7.23
@@ -68,7 +68,7 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 			},
 		}
 	}
-	upload := func(t *testing.T, items *syncfixture.ExecutorMockItemClient) syncdomain.ActionOutcome {
+	upload := func(t *testing.T, items *syncfixture.ExecutorMockItemClient) Outcome {
 		t.Helper()
 		ul := &syncfixture.ExecutorMockUploader{
 			UploadToItemFn: func(_ context.Context, _ driveid.ID, _, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
@@ -87,10 +87,10 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 	}
 
 	o := upload(t, live("folder-a"))
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	// Same name and same verbatim path, but under another folder ID: moved.
 	o = upload(t, live("another-folder"))
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 }

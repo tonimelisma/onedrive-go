@@ -15,7 +15,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
 )
 
@@ -97,16 +96,4 @@ func WriteExecTestFile(t *testing.T, dir, relPath, content string) string {
 	require.NoError(t, os.WriteFile(absPath, []byte(content), 0o600))
 
 	return absPath
-}
-
-func RequireOutcomeSuccess(t *testing.T, o *syncdomain.ActionOutcome) {
-	t.Helper()
-
-	require.True(t, o.Success, "expected success but got error: %v", o.Error)
-}
-
-func RequireOutcomeFailure(t *testing.T, o *syncdomain.ActionOutcome) {
-	t.Helper()
-
-	require.False(t, o.Success, "expected failure but got success")
 }

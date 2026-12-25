@@ -340,7 +340,7 @@ func TestNewEngine_PropagatesPathConvergence(t *testing.T) {
 		Path:       "photos",
 		CreateSide: syncdomain.CreateRemote,
 	}).Work())
-	require.True(t, outcome.Success, "expected remote folder create to succeed: %v", outcome.Error)
+	require.NoError(t, outcome.Err)
 	assert.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
 }
 

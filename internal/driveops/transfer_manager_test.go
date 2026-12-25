@@ -674,7 +674,6 @@ func TestTransferManager_DeterministicMismatchAtReportedSize_AcceptedOnce(t *tes
 	// local one (that made every later pass see a remote change).
 	assert.True(t, result.AcceptedMismatch)
 	assert.False(t, result.HashVerified)
-	assert.Equal(t, "reported-hash", result.EffectiveRemoteHash)
 	assert.Equal(t, tmHashBytes(content), result.LocalHash)
 }
 
@@ -902,7 +901,6 @@ func TestTransferManager_HEICMetadataMismatch_AcceptsFirstDownloadQuietly(t *tes
 	assert.True(t, result.AcceptedMismatch)
 	// OneDrive's own hash is what the synced state records, so the next pass
 	// sees no remote change and does not download the photo again.
-	assert.Equal(t, "definitely-wrong-hash", result.EffectiveRemoteHash)
 	assert.Contains(t, buf.String(), "known OneDrive/iOS metadata mismatch")
 	assert.Contains(t, buf.String(), "accepting download")
 	assert.NotContains(t, buf.String(), "level=WARN")

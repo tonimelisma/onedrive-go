@@ -12,6 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -300,7 +301,7 @@ func NewExecution(cfg *ExecutorConfig) *Executor {
 }
 
 // ExecuteFolderCreate dispatches to local or remote folder creation.
-func (e *Executor) ExecuteFolderCreate(ctx context.Context, work *StepWork) syncdomain.ActionOutcome {
+func (e *Executor) ExecuteFolderCreate(ctx context.Context, work *StepWork) Outcome {
 	if work.CreateSide == syncdomain.CreateLocal {
 		return e.createLocalFolder(work)
 	}
@@ -319,38 +320,23 @@ func (e *Executor) ExecuteFolderCreate(ctx context.Context, work *StepWork) sync
 // made between plan and dispatch in watch mode, an entry the plan never
 // saw), so the create is a stale
 // precondition and the path is planned again from what is there.
-func (e *Executor) createLocalFolder(work *StepWork) syncdomain.ActionOutcome {
+func (e *Executor) createLocalFolder(work *StepWork) Outcome {
 	// The stored name inside its parents' spellings on disk (R-2.13.2):
 	// creating the stored spelling of an NFD-named parent would make a
 	// second, NFC-named parent beside it.
 	folder := e.syncTree.SpellingOfParent(work.Path)
 	if err := e.validateLocalWritePath(folder, "create folder"); err != nil {
-		return e.failedOutcomeWithFailure(
-			work,
-			syncdomain.ActionFolderCreate,
-			err,
-			work.Path,
-			syncdomain.PermissionCapabilityLocalWrite,
-		)
+		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
 	folder, err := e.syncTree.MkdirExact(folder)
 	if errors.Is(err, synctree.ErrTargetExists) {
-		return e.failedOutcomeWithFailure(
-			work,
-			syncdomain.ActionFolderCreate,
-			fmt.Errorf("%w: local folder %s is held by an entry the plan did not see: %w",
-				syncdomain.ErrActionPreconditionChanged, work.Path, err),
-			work.Path,
-			syncdomain.PermissionCapabilityLocalWrite,
-		)
+		return e.failed(work, fmt.Errorf("%w: local folder %s is held by an entry the plan did not see: %w",
+			syncdomain.ErrActionPreconditionChanged, work.Path, err), syncdomain.PermissionCapabilityLocalWrite)
 	}
 	if err != nil {
-		return e.failedOutcomeWithFailure(
-			work,
-			syncdomain.ActionFolderCreate,
-			fmt.Errorf("creating local folder %s: %w", work.Path, normalizeSyncTreePathError(err)),
-			work.Path,
+		return e.failed(
+			work, fmt.Errorf("creating local folder %s: %w", work.Path, normalizeSyncTreePathError(err)),
 			syncdomain.PermissionCapabilityLocalWrite,
 		)
 	}
@@ -367,7 +353,10 @@ func (e *Executor) createLocalFolder(work *StepWork) syncdomain.ActionOutcome {
 
 	e.logger.Debug("created local folder", slog.String("path", work.Path))
 
-	return e.folderOutcome(work, folder)
+	made := Outcome{}
+	e.seeHere(&made.Facts, work, folder)
+
+	return made
 }
 
 // adoptExistingRemoteFolder handles a 409 on a folder create, by what the
@@ -418,15 +407,15 @@ func (e *Executor) adoptExistingRemoteFolder(
 
 // createRemoteFolder creates a folder on OneDrive. Its step is ready only once
 // the folder it goes into is made and recorded.
-func (e *Executor) createRemoteFolder(ctx context.Context, work *StepWork) syncdomain.ActionOutcome {
+func (e *Executor) createRemoteFolder(ctx context.Context, work *StepWork) Outcome {
 	parentID, err := work.newParentID()
 	if err != nil {
-		return e.failedOutcomeWithFailure(work, syncdomain.ActionFolderCreate, err, work.Path, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
 	}
 
 	driveID := e.resolveDriveID(work)
 	if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, work, "folder create"); parentErr != nil {
-		return e.failedOutcomeWithFailure(work, syncdomain.ActionFolderCreate, parentErr, work.Path, capability)
+		return e.failed(work, parentErr, capability)
 	}
 	name := filepath.Base(work.Path)
 
@@ -435,14 +424,11 @@ func (e *Executor) createRemoteFolder(ctx context.Context, work *StepWork) syncd
 		item, err = e.adoptExistingRemoteFolder(ctx, driveID, parentID, name, err)
 	}
 	if gone := remoteCreateParentGone(err, "folder create", parentID); gone != nil {
-		return e.failedOutcomeWithFailure(work, syncdomain.ActionFolderCreate, gone, work.Path, syncdomain.PermissionCapabilityRemoteRead)
+		return e.failed(work, gone, syncdomain.PermissionCapabilityRemoteRead)
 	}
 	if err != nil {
-		return e.failedOutcomeWithFailure(
-			work,
-			syncdomain.ActionFolderCreate,
-			fmt.Errorf("creating remote folder %s: %w", work.Path, err),
-			work.Path,
+		return e.failed(
+			work, fmt.Errorf("creating remote folder %s: %w", work.Path, err),
 			inferFailureCapabilityFromError(err, syncdomain.PermissionCapabilityUnknown, syncdomain.PermissionCapabilityRemoteWrite),
 		)
 	}
@@ -454,15 +440,7 @@ func (e *Executor) createRemoteFolder(ctx context.Context, work *StepWork) syncd
 
 	e.confirmRemotePathVisible(ctx, work)
 
-	return syncdomain.ActionOutcome{
-		Action:     syncdomain.ActionFolderCreate,
-		Success:    true,
-		Path:       work.Path,
-		DriveID:    driveID,
-		ItemID:     item.ID,
-		RemoteHash: item.QuickXorHash,
-		ETag:       item.ETag,
-	}
+	return Outcome{Facts: syncdecide.Facts{ID: item.ID, ETag: item.ETag, Hash: item.QuickXorHash}}
 }
 
 // ---------------------------------------------------------------------------

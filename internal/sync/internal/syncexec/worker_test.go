@@ -724,7 +724,6 @@ func TestDispatchStep_ATypeOutsideTheEnumIsAnError(t *testing.T) {
 	outcome := dispatchStep(t.Context(), nil,
 		&StepWork{Action: syncdomain.Action{Type: unlisted, Path: "a.txt"}})
 
-	require.ErrorIs(t, outcome.Error, errUnknownActionType)
-	require.ErrorContains(t, outcome.Error, syncdomain.OutsideTheEnum(unlisted))
-	assert.False(t, outcome.Success)
+	require.ErrorIs(t, outcome.Err, errUnknownActionType)
+	require.ErrorContains(t, outcome.Err, syncdomain.OutsideTheEnum(unlisted))
 }

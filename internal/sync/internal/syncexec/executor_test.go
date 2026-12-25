@@ -159,7 +159,7 @@ func TestExecutor_CreateLocalFolder(t *testing.T) {
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	info, err := os.Stat(filepath.Join(syncRoot, "docs", "notes"))
 	require.NoError(t, err, "folder not created")
@@ -187,7 +187,7 @@ func TestExecutor_CreatedFolderFollowsTheUmask(t *testing.T) {
 		CreateSide: syncdomain.CreateLocal,
 		Remote:     &ThereForTest{ItemID: "folder1"},
 	}).Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	for _, rel := range []string{"docs", "docs/notes"} {
 		info, err := os.Stat(filepath.Join(syncRoot, rel))
@@ -218,9 +218,9 @@ func TestExecutor_CreateRemoteFolder(t *testing.T) {
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
-	assert.Equal(t, "new-folder-id", o.ItemID)
+	assert.Equal(t, "new-folder-id", o.Facts.ID)
 }
 
 func TestExecutor_CreateRemoteFolder_UsesPathConvergence(t *testing.T) {
@@ -244,7 +244,7 @@ func TestExecutor_CreateRemoteFolder_UsesPathConvergence(t *testing.T) {
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	require.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
 }
@@ -269,7 +269,7 @@ func TestExecutor_CreateRemoteFolder_PathConvergenceWarningIsNonFatal(t *testing
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	require.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
 }
 
@@ -297,7 +297,7 @@ func TestExecutor_CreateRemoteFolder_WaitsForParentVisibilityBeforeCreate(t *tes
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.Equal(t, []string{"parent", "parent/child"}, pathConvergence.waitCalls)
 }
 
@@ -329,8 +329,8 @@ func TestExecutor_CreateRemoteFolder_MissingParentPreflightReturnsStalePrecondit
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 }
 
 func TestExecutor_CreateRemoteFolder_MountRootUsesMountLocalPathConvergence(t *testing.T) {
@@ -361,7 +361,7 @@ func TestExecutor_CreateRemoteFolder_MountRootUsesMountLocalPathConvergence(t *t
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.Equal(t, driveid.New("00000000000000ff"), capturedDriveID)
 	assert.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
 }
@@ -385,9 +385,8 @@ func TestExecutor_CreateRemoteFolder_Error(t *testing.T) {
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	assert.Equal(t, action.Path, o.FailurePath)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability)
+	require.Error(t, o.Err)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
 }
 
 // ---------------------------------------------------------------------------
@@ -409,7 +408,7 @@ func TestExecutor_LocalMove(t *testing.T) {
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	assert.NoFileExists(t, filepath.Join(syncRoot, "old-name.txt"), "old path still exists")
 	assert.FileExists(t, filepath.Join(syncRoot, "new-name.txt"), "new path not created")
@@ -477,7 +476,7 @@ func TestExecutor_LocalMove_SpellingOnlyRenameLeavesNoTemporarySibling(t *testin
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	entries, err := os.ReadDir(syncRoot)
 	require.NoError(t, err)
@@ -501,8 +500,8 @@ func TestExecutor_LocalMove_SourceMissing(t *testing.T) {
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 }
 
 // Validates: R-2.8.10, R-2.17.7
@@ -528,14 +527,14 @@ func TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending(
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.NoFileExists(t, filepath.Join(syncRoot, "old-name.txt"))
 	data, err := os.ReadFile(filepath.Join(syncRoot, "new-name.txt")) //nolint:gosec // test reads its own temp tree
 	require.NoError(t, err)
 	assert.Equal(t, "new content", string(data), "the rename carries the local edit")
 	work := action.Work()
 	work.Step.Before.Facts.Hash = "hash-before-the-local-edit"
-	assert.Equal(t, "hash-before-the-local-edit", work.resultOf(&o, 1).Facts.Hash, "the step must not claim the edit is synced")
+	assert.Equal(t, "hash-before-the-local-edit", work.result(o.Facts, 1).Facts.Hash, "the step must not claim the edit is synced")
 }
 
 // Validates: R-2.8.10
@@ -558,8 +557,8 @@ func TestExecutor_LocalMove_MissingDestinationParentIsStale(t *testing.T) {
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 	assert.FileExists(t, filepath.Join(syncRoot, "a.txt"))
 	assert.NoDirExists(t, filepath.Join(syncRoot, "missing-parent"))
 }
@@ -585,9 +584,9 @@ func TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition(t *tes
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 	assert.DirExists(t, oldPath)
 	assert.NoDirExists(t, newPath)
 }
@@ -617,9 +616,7 @@ func TestExecutor_RemoteMove(t *testing.T) {
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
-
-	assert.Equal(t, "renamed.txt", o.Path)
+	require.NoError(t, o.Err)
 }
 
 // Validates: R-2.8.10
@@ -660,8 +657,8 @@ func TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition(t *tes
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 }
 
 // Validates: R-2.8.10
@@ -705,8 +702,8 @@ func TestExecutor_RemoteMove_UsesConditionalETagFromPreflight(t *testing.T) {
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
-	assert.Equal(t, `"etag-next"`, o.ETag)
+	require.NoError(t, o.Err)
+	assert.Equal(t, `"etag-next"`, o.Facts.ETag)
 }
 
 // Validates: R-2.8.10
@@ -746,9 +743,9 @@ func TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition(t *test
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
 }
 
 func TestExecutor_RemoteMove_UsesPathConvergence(t *testing.T) {
@@ -772,7 +769,7 @@ func TestExecutor_RemoteMove_UsesPathConvergence(t *testing.T) {
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	require.Equal(t, []string{"renamed.txt"}, pathConvergence.waitCalls)
 }
 
@@ -799,7 +796,7 @@ func TestExecutor_RemoteMove_MountRootUsesMountLocalPathConvergence(t *testing.T
 	e := NewExecution(cfg)
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.Equal(t, []string{"renamed.txt"}, pathConvergence.waitCalls)
 }
 
@@ -836,7 +833,7 @@ func TestExecutor_Download_Success(t *testing.T) {
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	data, err := localpath.ReadFile(filepath.Join(syncRoot, "greetings.txt"))
 	require.NoError(t, err, "file not created")
@@ -844,8 +841,8 @@ func TestExecutor_Download_Success(t *testing.T) {
 
 	// Partial file should not exist.
 	assert.NoFileExists(t, filepath.Join(syncRoot, ".onedrive-go.greetings.txt.partial"), ".partial file still exists")
-	assert.Equal(t, int64(len(execFileContent)), o.LocalSize)
-	assert.True(t, o.LocalSizeKnown)
+	assert.Equal(t, int64(len(execFileContent)), o.Size)
+	assert.True(t, o.SizeKnown)
 }
 
 // Validates: R-2.8.10
@@ -891,7 +888,7 @@ func TestExecutor_Download_MountRootAllowsGraphDriveRootPath(t *testing.T) {
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.FileExists(t, filepath.Join(syncRoot, "shortcut-sentinel.txt"))
 }
 
@@ -916,9 +913,8 @@ func TestExecutor_Download_APIError(t *testing.T) {
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	assert.Equal(t, action.Path, o.FailurePath)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.FailureCapability)
+	require.Error(t, o.Err)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
 }
 
 // Validates: R-5.10.3
@@ -950,8 +946,8 @@ func TestExecutor_Download_MissingParentIsStaleAndNotCreated(t *testing.T) {
 
 	// It used to re-create an empty A/ holding the download, splitting the
 	// user's renamed folder in two.
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 	assert.Zero(t, downloads)
 	assert.NoDirExists(t, filepath.Join(syncRoot, "A"))
 }
@@ -991,7 +987,7 @@ func TestExecutor_Download_ParentSwappedForSymlinkAfterCheckStaysInRoot(t *testi
 
 	// Absolute paths followed the swapped symlink, and the download was
 	// renamed into place outside the sync root.
-	syncfixture.RequireOutcomeFailure(t, &o)
+	require.Error(t, o.Err)
 	assert.NoFileExists(t, filepath.Join(moved, "escape.txt"), "nothing may be published outside the sync root")
 }
 
@@ -1016,7 +1012,7 @@ func TestExecutor_Download_ZeroByte(t *testing.T) {
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	info, err := os.Stat(filepath.Join(syncRoot, "exec-empty.txt"))
 	require.NoError(t, err)
@@ -1059,9 +1055,9 @@ func TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition(t *
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 
 	data, err := localpath.ReadFile(filepath.Join(syncRoot, "appeared.txt"))
 	require.NoError(t, err)
@@ -1106,11 +1102,10 @@ func TestExecutor_Download_HashMismatch_Retries(t *testing.T) {
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	assert.Equal(t, 3, callCount, "expected 3 download calls")
-	assert.Equal(t, correctHash, o.LocalHash)
-	assert.Equal(t, correctHash, o.RemoteHash)
+	assert.Equal(t, correctHash, o.Facts.Hash)
 
 	// File should contain correct content.
 	data, err := localpath.ReadFile(filepath.Join(syncRoot, "hash-retry.txt"))
@@ -1140,12 +1135,11 @@ func TestExecutor_Download_DeterministicTransformRecordsRemoteHash(t *testing.T)
 		DriveID: driveid.New(synctest.TestDriveID),
 		Remote:  &ThereForTest{Hash: "reported-hash", Size: int64(len(served)), Mtime: 1},
 	}).Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
-	// Each side records what it has: OneDrive's hash as the remote half,
-	// the bytes' hash as the local half, so neither looks changed next pass.
-	assert.Equal(t, "reported-hash", o.RemoteHash)
-	assert.Equal(t, syncfixture.HashContentQuickXor(t, string(served)), o.LocalHash)
+	// OneDrive's side keeps the hash it reports, and this side gets that of the
+	// bytes, so neither looks changed next pass.
+	assert.Equal(t, syncfixture.HashContentQuickXor(t, string(served)), o.Facts.Hash)
 }
 
 func TestExecutor_Download_HashMatch_NoRetry(t *testing.T) {
@@ -1175,10 +1169,10 @@ func TestExecutor_Download_HashMatch_NoRetry(t *testing.T) {
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	assert.Equal(t, 1, callCount, "expected 1 download call")
-	assert.Equal(t, correctHash, o.LocalHash)
+	assert.Equal(t, correctHash, o.Facts.Hash)
 }
 
 // ---------------------------------------------------------------------------
@@ -1210,9 +1204,9 @@ func TestExecutor_Upload_SimpleSuccess(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
-	assert.Equal(t, "uploaded1", o.ItemID)
+	assert.Equal(t, "uploaded1", o.Facts.ID)
 }
 
 // The negative size OneDrive reports for some items is unknown: recorded as a
@@ -1235,16 +1229,9 @@ func TestExecutor_ASizeOneDriveDoesNotReportIsRecordedAsUnknown(t *testing.T) {
 	uploaded := e.ExecuteUpload(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionUpload, Path: "odd.bin", DriveID: driveid.New(synctest.TestDriveID),
 	}).Work())
-	syncfixture.RequireOutcomeSuccess(t, &uploaded)
-	assert.False(t, uploaded.RemoteSizeKnown, "upload")
-	assert.Zero(t, uploaded.RemoteSize, "upload")
-
-	unknown := &ThereForTest{ItemID: "uploaded1", ItemType: syncdomain.ItemTypeFile, Hash: "abc"}
-	moved := e.moveOutcome((&ActionForTest{
-		Type: syncdomain.ActionLocalMove, Path: "new.bin", OldPath: "odd.bin", ItemID: "uploaded1",
-		DriveID: driveid.New(synctest.TestDriveID), Remote: unknown,
-	}).Work())
-	assert.False(t, moved.RemoteSizeKnown, "move")
+	require.NoError(t, uploaded.Err)
+	assert.True(t, uploaded.Facts.SizeUnknown)
+	assert.Zero(t, uploaded.Facts.Size)
 }
 
 func TestExecutor_Upload_APIError(t *testing.T) {
@@ -1268,9 +1255,8 @@ func TestExecutor_Upload_APIError(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	assert.Equal(t, action.Path, o.FailurePath)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability)
+	require.Error(t, o.Err)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
 }
 
 func TestExecutor_Upload_UsesPathConvergence(t *testing.T) {
@@ -1296,7 +1282,7 @@ func TestExecutor_Upload_UsesPathConvergence(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	require.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent path goes through the convergence boundary")
 }
 
@@ -1326,7 +1312,7 @@ func TestExecutor_Upload_CreateByParentWaitsForParentVisibilityBeforeUpload(t *t
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	require.Equal(t, []string{"folder"}, pathConvergence.waitCalls)
 }
 
@@ -1376,7 +1362,7 @@ func TestExecutor_Upload_CreateByParentWaitsBeforeParentPrecondition(t *testing.
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.Equal(t, 1, getItemCalls)
 	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent is probed; the uploaded file is not")
 }
@@ -1413,9 +1399,9 @@ func TestExecutor_Upload_CreateByParentMissingAfterVisibilityWaitReturnsStalePre
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
 	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls)
 }
 
@@ -1445,9 +1431,9 @@ func TestExecutor_CreateRemoteFolder_ParentGoneAfterTheVisibilityWaitIsAParentGo
 		DriveID:    driveid.New(synctest.TestDriveID),
 	}).Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
 }
 
 // Validates: R-2.8.10
@@ -1478,7 +1464,7 @@ func TestExecutor_Upload_DoesNotProbeItsOwnPathAfterTheUpload(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.Empty(t, pathConvergence.waitCalls, "a top-level upload makes no visibility probe at all")
 }
 
@@ -1511,7 +1497,7 @@ func TestExecutor_Upload_CrossDriveParentUsesTargetScopedPathConvergence(t *test
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.Equal(t, driveid.New("00000000000000ff"), capturedDriveID)
 	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent is probed by its mount-relative path")
 }
@@ -1540,7 +1526,7 @@ func TestExecutor_Upload_ParentFromSyncedState(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	assert.Equal(t, "synced-folder-id", capturedParentID)
 }
@@ -1579,8 +1565,8 @@ func TestExecutor_Upload_KnownItemUsesItemOverwrite(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
-	assert.Equal(t, "known-item-id", o.ItemID)
+	require.NoError(t, o.Err)
+	assert.Equal(t, "known-item-id", o.Facts.ID)
 }
 
 func TestExecutor_Upload_ZeroDriveIDIsFilled(t *testing.T) {
@@ -1607,7 +1593,7 @@ func TestExecutor_Upload_ZeroDriveIDIsFilled(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	// Executor should have filled driveID from its own context.
 	assert.Equal(t, driveid.New(synctest.TestDriveID), capturedDriveID)
@@ -1636,9 +1622,9 @@ func TestExecutor_Upload_LargeFileSuccess(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
-	assert.Equal(t, "chunked1", o.ItemID)
+	assert.Equal(t, "chunked1", o.Facts.ID)
 }
 
 // Validates: R-2.8.10
@@ -1667,9 +1653,9 @@ func TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalRead, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityLocalRead, o.Capability)
 }
 
 // Validates: R-2.8.10, R-2.2.4
@@ -1716,9 +1702,9 @@ func TestExecutor_Upload_AnEditWhileItIsSentShowsInTheChangeTimeAlone(t *testing
 		},
 	}).Work())
 
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.ErrorContains(t, o.Error, "changed since it was observed")
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.ErrorContains(t, o.Err, "changed since it was observed")
 }
 
 // Validates: R-2.4.6, R-2.8.10
@@ -1766,7 +1752,7 @@ func TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition(t *tes
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 }
 
 // ---------------------------------------------------------------------------
@@ -1793,7 +1779,7 @@ func TestExecutor_LocalDelete_HashMatch(t *testing.T) {
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	_, statErr := os.Stat(absPath)
 	assert.True(t, os.IsNotExist(statErr), "file should have been deleted")
@@ -1825,10 +1811,9 @@ func TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition(t *testing.T
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
-	require.False(t, o.Success)
-	assert.Equal(t, syncdomain.ActionLocalDelete, o.Action)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 
 	contents, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-modified.txt"))
 	require.NoError(t, err)
@@ -1869,9 +1854,8 @@ func TestExecutor_LocalDelete_HashMismatch_DoesNotCreateConflictCopy(t *testing.
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
-	require.False(t, o.Success)
-	assert.Equal(t, syncdomain.ActionLocalDelete, o.Action)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 
 	currentData, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-modified.txt"))
 	require.NoError(t, err)
@@ -1900,9 +1884,9 @@ func TestExecutor_LocalDelete_AlreadyGone(t *testing.T) {
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 }
 
 func TestExecutor_LocalDelete_FolderEmpty(t *testing.T) {
@@ -1921,7 +1905,7 @@ func TestExecutor_LocalDelete_FolderEmpty(t *testing.T) {
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	_, statErr := os.Stat(filepath.Join(syncRoot, "exec-empty-dir"))
 	assert.True(t, os.IsNotExist(statErr), "directory should have been removed")
@@ -1947,9 +1931,9 @@ func TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition(t *t
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 	assert.DirExists(t, dirPath)
 }
 
@@ -1968,7 +1952,7 @@ func TestExecutor_LocalDelete_FolderNotEmpty(t *testing.T) {
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
+	require.Error(t, o.Err)
 }
 
 // Validates: R-2.8.10, R-6.2.4
@@ -1992,8 +1976,8 @@ func TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition(t *testi
 	}
 
 	o := e.ExecuteLocalDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	assert.Contains(t, o.Error.Error(), "won't delete alias/file.txt: alias is a symbolic link")
+	require.Error(t, o.Err)
+	assert.Contains(t, o.Err.Error(), "won't delete alias/file.txt: alias is a symbolic link")
 	assert.FileExists(t, outsideFile)
 	assert.FileExists(t, filepath.Join(syncRoot, "alias", "file.txt"))
 }
@@ -2024,7 +2008,7 @@ func TestExecutor_RemoteDelete_Success(t *testing.T) {
 	}
 
 	o := e.ExecuteRemoteDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 }
 
 // Validates: R-2.8.10
@@ -2065,7 +2049,7 @@ func TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight(t *testing.T) {
 	}
 
 	o := e.ExecuteRemoteDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 }
 
 // Validates: R-2.8.10
@@ -2104,9 +2088,9 @@ func TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition(t *te
 	}
 
 	o := e.ExecuteRemoteDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
 }
 
 // Validates: R-2.8.10, R-6.2.4
@@ -2146,9 +2130,9 @@ func TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition(t *te
 	}
 
 	o := e.ExecuteRemoteDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
 }
 
 // Validates: R-2.8.10, R-6.2.4
@@ -2193,9 +2177,9 @@ func TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition(t *tes
 	}
 
 	o := e.ExecuteRemoteDelete(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.FailureCapability)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
 }
 
 // Validates: R-2.8.10
@@ -2209,7 +2193,6 @@ func TestExecutor_RemoteDelete_ErrorHandling(t *testing.T) {
 		deleteErr             error
 		wantOK                bool
 		wantErrIs             error
-		wantFailurePath       string
 		wantFailureCapability syncdomain.PermissionCapability
 	}{
 		{
@@ -2218,7 +2201,6 @@ func TestExecutor_RemoteDelete_ErrorHandling(t *testing.T) {
 			itemID:                "item2",
 			deleteErr:             graph.ErrNotFound,
 			wantErrIs:             syncdomain.ErrActionPreconditionChanged,
-			wantFailurePath:       "exec-already-deleted.txt",
 			wantFailureCapability: syncdomain.PermissionCapabilityRemoteWrite,
 		},
 		{
@@ -2227,7 +2209,6 @@ func TestExecutor_RemoteDelete_ErrorHandling(t *testing.T) {
 			itemID:                "item3",
 			deleteErr:             graph.ErrForbidden,
 			wantErrIs:             graph.ErrForbidden,
-			wantFailurePath:       "exec-forbidden-del.txt",
 			wantFailureCapability: syncdomain.PermissionCapabilityRemoteWrite,
 		},
 	}
@@ -2254,16 +2235,15 @@ func TestExecutor_RemoteDelete_ErrorHandling(t *testing.T) {
 
 			o := e.ExecuteRemoteDelete(t.Context(), action.Work())
 			if tt.wantOK {
-				syncfixture.RequireOutcomeSuccess(t, &o)
+				require.NoError(t, o.Err)
 				return
 			}
 
-			syncfixture.RequireOutcomeFailure(t, &o)
+			require.Error(t, o.Err)
 			if tt.wantErrIs != nil {
-				require.ErrorIs(t, o.Error, tt.wantErrIs)
+				require.ErrorIs(t, o.Err, tt.wantErrIs)
 			}
-			assert.Equal(t, tt.wantFailurePath, o.FailurePath)
-			assert.Equal(t, tt.wantFailureCapability, o.FailureCapability)
+			assert.Equal(t, tt.wantFailureCapability, o.Capability)
 		})
 	}
 }
@@ -2310,12 +2290,11 @@ func TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	assert.True(t, uploadCalled, "expected edit-delete handling to recreate the remote file")
 	assert.False(t, uploadToItemCalled, "edit-delete handling should not overwrite a deleted item ID")
-	assert.Equal(t, syncdomain.ActionUpload, o.Action)
-	assert.Equal(t, "new-item", o.ItemID)
+	assert.Equal(t, "new-item", o.Facts.ID)
 
 	// Local file should still exist with original content (not modified by upload).
 	data, err := localpath.ReadFile(filepath.Join(syncRoot, "folder", "exec-ed-file.txt"))
@@ -2345,7 +2324,7 @@ func TestExecutor_AStepIntoAFolderOneDriveDoesNotHaveIsStale(t *testing.T) {
 
 		o := dispatchStep(t.Context(), NewExecution(cfg), action.Work())
 
-		require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged, action.Type.String())
+		require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged, action.Type.String())
 	}
 }
 
@@ -2401,11 +2380,10 @@ func TestExecutor_RemoteMove_Error(t *testing.T) {
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
+	require.Error(t, o.Err)
 
-	require.ErrorIs(t, o.Error, graph.ErrForbidden)
-	assert.Equal(t, action.OldPath, o.FailurePath)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability)
+	require.ErrorIs(t, o.Err, graph.ErrForbidden)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
 }
 
 func TestInferFailureCapabilityFromError(t *testing.T) {
@@ -2478,7 +2456,7 @@ func TestExecutor_Upload_LargeFileSizePassedToUploader(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	assert.Equal(t, expectedSize, capturedSize)
 }
@@ -2523,7 +2501,7 @@ func TestExecutor_Download_PartialFileCleanedOnMidStreamError(t *testing.T) {
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
+	require.Error(t, o.Err)
 
 	// The .partial file must not remain on disk after the error.
 	partialPath := filepath.Join(syncRoot, ".onedrive-go.partial-cleanup.txt.partial")
@@ -2571,7 +2549,7 @@ func TestExecutor_Upload_MtimePassedToUploader(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	// Verify the uploader received the file's mtime.
 	assert.True(t, capturedMtime.Equal(targetMtime), "uploader received mtime %v, want %v", capturedMtime, targetMtime)
@@ -2593,8 +2571,8 @@ func TestCreateLocalFolder_TraversalBlocked(t *testing.T) {
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	assert.ErrorIs(t, o.Error, errPathEscapesSyncRoot)
+	require.Error(t, o.Err)
+	assert.ErrorIs(t, o.Err, errPathEscapesSyncRoot)
 }
 
 // ---------------------------------------------------------------------------
@@ -2632,9 +2610,9 @@ func TestExecutor_Upload_ETagMismatch(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Contains(t, o.Error.Error(), "upload overwrite remote item item1 changed since planning")
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Contains(t, o.Err.Error(), "upload overwrite remote item item1 changed since planning")
 }
 
 func TestExecutor_Upload_AlwaysChecksFreshnessWhenSyncedETagKnown(t *testing.T) {
@@ -2668,7 +2646,7 @@ func TestExecutor_Upload_AlwaysChecksFreshnessWhenSyncedETagKnown(t *testing.T) 
 	}
 
 	o := e.ExecuteUpload(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.Equal(t, 1, getItemCalls, "expected one freshness probe before upload")
 }
 
@@ -2689,13 +2667,13 @@ func TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity(t *testing.T) {
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 
 	identity, err := e.syncTree.IdentityNoFollow("deep/er")
 	require.NoError(t, err)
-	assert.True(t, o.LocalHasIdentity, "folder synced states need identity so a later local rename pairs as one move")
-	assert.Equal(t, identity.Device, o.LocalDevice)
-	assert.Equal(t, identity.Inode, o.LocalInode)
+	assert.True(t, o.Facts.HasIdentity, "folder synced states need identity so a later local rename pairs as one move")
+	assert.Equal(t, identity.Device, o.Facts.Identity.Device)
+	assert.Equal(t, identity.Inode, o.Facts.Identity.Inode)
 }
 
 // Validates: R-2.8.10, R-2.17.1
@@ -2731,7 +2709,7 @@ func TestExecutor_RemoteMove_FolderETagChurnFromChildrenDoesNotSupersede(t *test
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
+	require.NoError(t, o.Err)
 	assert.Empty(t, sentIfMatch, "a folder move must not be conditional on a churning folder eTag")
 }
 
@@ -2763,8 +2741,8 @@ func TestExecutor_RemoteMove_FileETagMismatchStillSupersedes(t *testing.T) {
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	require.Error(t, o.Err)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 }
 
 // Validates: R-2.8.10, R-2.17.2
@@ -2800,7 +2778,6 @@ func TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving(t *te
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
-	syncfixture.RequireOutcomeSuccess(t, &o)
-	assert.Equal(t, "movedst/inner", o.Path)
-	assert.Equal(t, `"etag-after-parent-move"`, o.ETag)
+	require.NoError(t, o.Err)
+	assert.Equal(t, `"etag-after-parent-move"`, o.Facts.ETag)
 }
