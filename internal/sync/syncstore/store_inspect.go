@@ -67,14 +67,14 @@ const (
 // The content test is sqlRemoteContentChanged; folders
 // change only by path or type. Folder mtimes are not compared: the synced state never
 // records them, so every remote folder would count as drift on a fully synced
-// drive.
+// drive. What sync leaves alone waits for nothing.
 const sqlListRemoteDriftItems = `
 SELECT path, item_type FROM (
 	SELECT r.item_id, r.path, r.item_type
 	FROM remote_state r
 	LEFT JOIN synced b
 	  ON b.item_id = r.item_id
-	WHERE (
+	WHERE r.left_alone = 0 AND (
 		b.item_id IS NULL OR
 		b.path <> r.path OR
 		b.item_type <> r.item_type OR

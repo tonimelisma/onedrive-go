@@ -182,7 +182,10 @@ func (r *directReader) answer(ctx context.Context, read syncdecide.Read) (*syncd
 		}
 	}
 
-	return syncexec.RemoteEntry(item, r.rootID), nil
+	entry := syncexec.RemoteEntry(item, r.rootID)
+	entry.LeftAlone = item.SpecialKind() != "" // as the change list has it
+
+	return entry, nil
 }
 
 func (r *directReader) get(ctx context.Context, read syncdecide.Read) (*graph.Item, error) {

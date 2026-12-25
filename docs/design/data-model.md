@@ -100,8 +100,9 @@ reads the synced state by path (the scanner, `status`, verification).
 ## `remote_tree`
 
 What remote observation last saw of each manageable item: `item_id`,
-`drive_id`, `parent_id`, `name`, `item_type`, `hash`, `size`, `mtime` and
-`etag`.
+`drive_id`, `parent_id`, `name`, `item_type`, `hash`, `size`, `mtime`, `etag`
+and `left_alone`, which marks a vault, a notebook or an album: sync touches
+neither it nor anything in it. One has a row once something synced is in it.
 
 The row's `drive_id` is the drive that owns the item. In a shared folder it can
 differ from the drive the mount is on.
@@ -113,7 +114,8 @@ Filters do not delete rows here. They are applied when a look is read, so a
 filter that is taken away shows what OneDrive had without a new listing
 (R-2.4.2).
 
-`remote_state` is a view over it, by path. Two items OneDrive has at one name
+`remote_state` is a view over it, by path, where `left_alone` also
+marks all that is in what is left alone. Two items OneDrive has at one name
 both appear, at the same path (R-2.12.6).
 
 ## `local_state`

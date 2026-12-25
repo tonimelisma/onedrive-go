@@ -76,7 +76,7 @@ const (
 			  AND i.l_missed = 0 AND i.r_missed = 0
 			  AND i.l_aside = '' AND i.r_aside = '' AND i.l_begun IS NULL AND i.r_begun IS NULL
 			  AND r.item_id NOT IN (SELECT rid FROM answered)
-			  AND r.item_type = i.item_type AND l.item_type = i.item_type
+			  AND r.item_type = i.item_type AND l.item_type = i.item_type AND r.left_alone = 0
 			  AND i.r_hash = COALESCE(r.hash, '') AND i.l_hash = COALESCE(l.hash, '')
 			  AND (i.item_type = 'folder' OR i.r_etag = COALESCE(r.etag, '')
 			    AND i.r_size = COALESCE(r.size, 0) AND i.r_size_unknown = (r.size IS NULL) AND i.r_mtime = COALESCE(r.mtime, 0)
@@ -99,7 +99,7 @@ const (
 			SELECT s.parent FROM up JOIN settled s ON s.key = up.key WHERE s.parent > 0
 		)
 		SELECT key FROM up`
-	sqlRemoteTreeColumns = `r.item_id, r.parent_id, r.name, r.item_type, r.hash, r.size, r.mtime, r.etag`
+	sqlRemoteTreeColumns = `r.item_id, r.parent_id, r.name, r.item_type, r.hash, r.size, r.mtime, r.etag, r.left_alone`
 	sqlLocalColumns      = `path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity`
 )
 
@@ -290,7 +290,7 @@ func scanRemoteEntry(rows *sql.Rows) (syncdecide.Entry, error) {
 		hash, etag  sql.NullString
 		size, mtime sql.NullInt64
 	)
-	if err := rows.Scan(&e.Ref, &e.Parent, &e.Name, &e.Type, &hash, &size, &mtime, &etag); err != nil {
+	if err := rows.Scan(&e.Ref, &e.Parent, &e.Name, &e.Type, &hash, &size, &mtime, &etag, &e.LeftAlone); err != nil {
 		return e, fmt.Errorf("syncstore: reading a remote item: %w", err)
 	}
 	e.Facts = syncdecide.Facts{
@@ -379,8 +379,9 @@ func (l *lookReader) nameFolders(ctx context.Context) error {
 	return nil
 }
 
-// leaveAlone marks the entries sync leaves alone, and adds one for each name
-// that is known to hold such a thing while the listing shows nothing there.
+// leaveAlone marks the entries sync leaves alone, with all that is in them,
+// and adds one for each name that is known to hold such a thing while the
+// listing shows nothing there.
 func (l *lookReader) leaveAlone() {
 	twins := l.layAnswers()
 	for _, side := range []syncdecide.Side{syncdecide.Here, syncdecide.OneDrive} {
@@ -389,41 +390,32 @@ func (l *lookReader) leaveAlone() {
 		for i := range entries {
 			byRef[entries[i].Ref] = i
 		}
-		paths := map[string]string{"": ""} // of each Ref
-		var pathOf func(ref string, depth int) (string, bool)
-		pathOf = func(ref string, depth int) (string, bool) {
-			if path, known := paths[ref]; known {
-				return path, true
+		paths, alone := map[string]string{"": ""}, map[string]bool{} // of each Ref
+		var place func(ref string, depth int) bool
+		place = func(ref string, depth int) (known bool) {
+			if _, known = paths[ref]; known {
+				return true
 			}
 			i, listed := byRef[ref]
-			if !listed || depth > len(entries) {
-				return "", false
+			if !listed || depth > len(entries) || !place(entries[i].Parent, depth+1) {
+				return false
 			}
-			up, known := pathOf(entries[i].Parent, depth+1)
-			if !known {
-				return "", false
-			}
-			paths[ref] = slashpath.Join(up, entries[i].Name)
+			e := &entries[i]
+			paths[ref] = slashpath.Join(paths[e.Parent], e.Name)
+			e.LeftAlone = e.LeftAlone || alone[e.Parent] || side == syncdecide.OneDrive && twins[ref] || l.isHidden(side, paths[ref], e.Type)
+			alone[ref] = e.LeftAlone
 
-			return paths[ref], true
+			return true
 		}
-		refs := map[string]string{} // by path
-		alone := map[string]bool{}
+		refs := map[string]string{"": ""} // by path
 		for i := range entries {
-			path, known := pathOf(entries[i].Ref, 0)
-			if !known {
-				continue
-			}
-			refs[path] = entries[i].Ref
-			if l.isHidden(side, path, entries[i].Type) || side == syncdecide.OneDrive && twins[entries[i].Ref] {
-				entries[i].LeftAlone = true
-				alone[entries[i].Ref] = true
+			if place(entries[i].Ref, 0) {
+				refs[paths[entries[i].Ref]] = entries[i].Ref
 			}
 		}
-		refs[""] = ""
 		l.addUnseen(side, byRef, refs, alone)
 		if side == syncdecide.OneDrive {
-			l.addShortcuts(byRef, refs, alone, pathOf)
+			l.addShortcuts(paths, refs, alone)
 		}
 	}
 	there := &l.look[syncdecide.OneDrive]
@@ -496,9 +488,7 @@ func (l *lookReader) addUnseen(side syncdecide.Side, byRef map[string]int, refs 
 // whose name another item is listed at, which the listing may be late with, has a name
 // of its own. So has one at the top whose folder the look has not, settled or not on
 // OneDrive any more: with a shortcut on it, OneDrive has not vanished.
-func (l *lookReader) addShortcuts(
-	byRef map[string]int, refs map[string]string, alone map[string]bool, pathOf func(string, int) (string, bool),
-) {
+func (l *lookReader) addShortcuts(paths, refs map[string]string, alone map[string]bool) {
 	for _, shortcut := range l.options.Shortcuts {
 		if alone[shortcut.In] {
 			continue
@@ -507,12 +497,9 @@ func (l *lookReader) addShortcuts(
 			Ref: "shared:" + shortcut.ID, Parent: shortcut.In, Name: shortcut.Name, Type: syncdomain.ItemTypeFolder,
 			LeftAlone: true, Shared: true, Stays: true,
 		}
-		in, known := "", shortcut.In == ""
-		if _, listed := byRef[shortcut.In]; listed {
-			in, known = pathOf(shortcut.In, 0)
-		}
+		in, known := paths[shortcut.In]
 		if !known {
-			e.Parent, in = "", ""
+			e.Parent = ""
 		}
 		if _, taken := refs[slashpath.Join(in, e.Name)]; taken || !known {
 			e.Name = e.Ref

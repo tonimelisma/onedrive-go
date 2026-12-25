@@ -30,7 +30,7 @@ what each side was last seen to hold of it, so that a decision
 | Table | Holds |
 |---|---|
 | `items` | one row per file or folder under its own number: the agreement, and per side (`l_`, `r_`) presence, place, version, temporary name, facts and begun step |
-| `remote_tree` | what OneDrive was last seen to hold, by OneDrive's ID and parent ID |
+| `remote_tree` | what OneDrive was last seen to hold, by OneDrive's ID and parent ID; `left_alone` marks what sync touches neither itself nor in it |
 | `local_state` | what the last scan and the watcher saw here, by path |
 | `out_of_sight` | the paths here whose truth the last scan could not record, with the look at which each went out of sight |
 | `synced`, `remote_state` | views over `items` and `remote_tree`, by path, for what reads the synced state by path |

@@ -25,8 +25,7 @@ type inflightParent struct {
 	ParentID      string
 	ParentDriveID driveid.ID // drive containing this item's parent
 	IsRoot        bool
-	IsVault       bool // true for Personal Vault folder
-	IsPackage     bool // true for OneNote packages and bundles (albums), which sync never manages
+	IsLeftAlone   bool // sync touches neither it nor anything in it
 
 	// HasUnmaterializableName marks a folder whose Graph name cannot be one
 	// local path segment (see unmaterializableRemoteNameReason). Its children
@@ -480,16 +479,15 @@ func (c *itemConverter) registerInflight(item *graph.Item, inflight map[string]i
 		ParentID:      parentID,
 		ParentDriveID: parentDriveID,
 		IsRoot:        item.IsRoot,
-		IsVault:       item.SpecialFolderName == specialFolderVault,
-		IsPackage:     item.IsPackage || item.IsBundle,
+		IsLeftAlone:   item.SpecialKind() != "",
 
 		HasUnmaterializableName: name != "" && unmaterializableRemoteNameReason(name) != "",
 	}
 }
 
 // ClassifyItem converts a single graph.Item into a RemoteItem. Returns nil
-// for items that should be skipped (root, vault descendants, mount root,
-// embedded shared-folder items).
+// for items that should be skipped (root, what sync leaves alone and never
+// synced, mount root, embedded shared-folder items).
 func (c *itemConverter) ClassifyItem(item *graph.Item, inflight map[string]inflightParent) *syncdomain.RemoteItem {
 	itemDriveID := c.resolveItemDriveID(item)
 
@@ -544,12 +542,7 @@ func (c *itemConverter) ClassifyItem(item *graph.Item, inflight map[string]infli
 		return nil
 	}
 
-	if c.isCompoundProviderItem(item, inflight) {
-		c.Logger.Debug("skipping package item",
-			slog.String("item_id", item.ID),
-			slog.String("name", item.Name),
-		)
-
+	if c.isLeftOut(item, existing, inflight) {
 		return nil
 	}
 
@@ -566,20 +559,7 @@ func (c *itemConverter) ClassifyItem(item *graph.Item, inflight map[string]infli
 		return nil
 	}
 
-	// Personal Vault exclusion: skip the vault folder itself and
-	// any items whose parent chain includes a vault folder.
-	if c.shouldSkipVaultItem(item, inflight) {
-		return nil
-	}
-
 	return c.classifyAndConvert(item, inflight, itemDriveID, existing)
-}
-
-// isCompoundProviderItem reports OneNote/package items, bundles (albums) and
-// their descendants: valid Graph objects, but compound provider objects
-// rather than normal file/folder content sync can manage (R-2.4.16).
-func (c *itemConverter) isCompoundProviderItem(item *graph.Item, inflight map[string]inflightParent) bool {
-	return item.IsPackage || item.IsBundle || c.isDescendantOfPackage(item, inflight)
 }
 
 // hasUnmaterializableName reports, with a warning, an item whose Graph name
@@ -699,6 +679,7 @@ func (c *itemConverter) classifyAndConvert(
 		Hash:      hash,
 		Mtime:     syncdomain.StoredTimeNano(item.ModifiedAt),
 		ETag:      item.ETag,
+		LeftAlone: !item.IsDeleted && item.SpecialKind() != "",
 		IsDeleted: item.IsDeleted,
 	}}
 	if !c.normalizeRemoteFacts(&ev, item, existing) {
@@ -1065,77 +1046,45 @@ func (c *itemConverter) folderInWindowAbove(stored string, inflight map[string]i
 	return id, strings.TrimPrefix(stored, nearest+"/"), id != ""
 }
 
-func (c *itemConverter) shouldSkipVaultItem(
-	item *graph.Item, inflight map[string]inflightParent,
-) bool {
-	isVault := item.SpecialFolderName == specialFolderVault
-	if !isVault && !c.isDescendantOfVault(item, inflight) {
+// isLeftOut reports whether an item is one that sync leaves alone and has
+// nothing stored of. A synced item is stored where it is now all the same: left
+// at its old place, it would be changed and deleted there, by its ID, in the
+// vault. What is stored in a vault or a notebook goes when that itself is deleted.
+func (c *itemConverter) isLeftOut(item *graph.Item, existing *syncdomain.SyncedEntry, inflight map[string]inflightParent) bool {
+	reason := c.leftAloneIn(item, inflight)
+	switch {
+	case reason == "", item.IsDeleted && item.SpecialKind() != "", existing != nil && !item.IsDeleted:
 		return false
 	}
-
-	c.Logger.Debug("skipping vault item",
+	c.Logger.Debug("leaving a OneDrive item alone",
 		slog.String("item_id", item.ID),
 		slog.String("name", item.Name),
+		slog.String("reason", reason),
 	)
 
 	return true
 }
 
-// isDescendantOfVault walks the parent chain in the inflight map to check
-// whether any ancestor is a vault folder.
-func (c *itemConverter) isDescendantOfVault(
-	item *graph.Item, inflight map[string]inflightParent,
-) bool {
-	parentID := item.ParentID
-
-	for range maxPathDepth {
-		if parentID == "" {
-			return false
-		}
-
-		p, ok := inflight[parentID]
-		if !ok {
-			return false
-		}
-
-		if p.IsVault {
-			return true
-		}
-
-		if p.IsRoot {
-			return false
-		}
-
-		parentID = p.ParentID
+// leftAloneIn is why sync leaves an item alone, itself or for a folder it is
+// in, "" when it does not. A parent fetched as a missing ancestor counts like
+// one of the window's own.
+func (c *itemConverter) leftAloneIn(item *graph.Item, inflight map[string]inflightParent) string {
+	if reason := item.SpecialKind(); reason != "" {
+		return reason
 	}
-
-	return false
-}
-
-// isDescendantOfPackage reports whether an item sits inside a package (a
-// OneNote notebook, for example). Packages are skipped, so their contents
-// must be too: resolveMissingAncestors can now place such a child by
-// fetching the package as its parent, and without this check the notebook's
-// sections would sync as ordinary files.
-func (c *itemConverter) isDescendantOfPackage(
-	item *graph.Item, inflight map[string]inflightParent,
-) bool {
 	parentID := item.ParentID
-
 	for range maxPathDepth {
 		p, ok := inflight[parentID]
 		if parentID == "" || !ok || p.IsRoot {
-			return false
+			return ""
 		}
-
-		if p.IsPackage {
-			return true
+		if p.IsLeftAlone {
+			return "inside " + p.Name
 		}
-
 		parentID = p.ParentID
 	}
 
-	return false
+	return ""
 }
 
 // resolveItemDriveID returns the normalized driveID for an item, falling
