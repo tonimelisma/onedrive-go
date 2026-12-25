@@ -67,9 +67,9 @@ func TestRunWatch_BeatsOnEveryIterationAndWhileIdle(t *testing.T) {
 	orch.now = clock.now
 	orch.reconcileTicks = func(time.Duration) (<-chan time.Time, func()) { return nil, func() {} }
 	beats := make(chan time.Time)
-	var interval time.Duration
+	intervals := make(chan time.Duration, 1)
 	orch.heartbeatTicks = func(d time.Duration) (<-chan time.Time, func()) {
-		interval = d
+		intervals <- d
 		return beats, func() {}
 	}
 	orch.engineFactory = func(context.Context, engineFactoryRequest) (engineRunner, error) {
@@ -84,9 +84,19 @@ func TestRunWatch_BeatsOnEveryIterationAndWhileIdle(t *testing.T) {
 	cancel, done := runWatchInBackground(t, orch)
 	defer synctest.StopWatch(t, cancel, done)
 
+	requireBeat := func(msg string) {
+		require.Eventually(t, func() bool {
+			ok, step, _ := orch.LoopAlive()
+			return ok && step == ""
+		}, synctest.EventWait, time.Millisecond, msg)
+	}
+	assert.Equal(t, loopHeartbeatInterval, synctest.ReceiveWithin(t, intervals, "the loop to ask for its ticks"))
+	requireBeat("the loop's first iteration ends the step it started in")
+
 	// The loop is idle; each tick it takes is a beat at the top of the next
-	// iteration, so a clock advanced past the silence limit between ticks
-	// still reads alive once the tick has been taken.
+	// iteration, so with the clock past the silence limit the loop reads alive
+	// again only once that beat is made. The clock moves on only after it: a
+	// beat still to come would take the later time.
 	for range 3 {
 		clock.advance(loopSilenceLimit + time.Second)
 		select {
@@ -94,20 +104,8 @@ func TestRunWatch_BeatsOnEveryIterationAndWhileIdle(t *testing.T) {
 		case <-time.After(synctest.EventWait):
 			require.FailNow(t, "the watch loop did not take its heartbeat tick")
 		}
-		// The send hands the tick over; the next send can happen only
-		// after the loop has gone round and beaten, which the next
-		// iteration of this loop waits for.
+		requireBeat("a tick taken is a beat")
 	}
-	select {
-	case beats <- clock.now():
-	case <-time.After(synctest.EventWait):
-		require.FailNow(t, "the watch loop did not take its heartbeat tick")
-	}
-	require.Eventually(t, func() bool {
-		ok, step, _ := orch.LoopAlive()
-		return ok && step == ""
-	}, synctest.EventWait, 10*time.Millisecond)
-	assert.Equal(t, loopHeartbeatInterval, interval)
 
 	clock.advance(loopSilenceLimit + time.Second)
 	ok, _, _ := orch.LoopAlive()
