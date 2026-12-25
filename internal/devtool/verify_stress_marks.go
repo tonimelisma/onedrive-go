@@ -12,11 +12,13 @@ import (
 	"strings"
 )
 
-// stressMark, a line of its doc comment, marks a test of the sync tree the
-// stress lane runs fifty times under the race detector. When in doubt a test
-// is marked: a one-shot pass that runs the worker pool is, whatever its
-// subject. The multisync package needs no mark: every one of its tests is
-// repeated.
+// stressMark, a line of its doc comment, marks a test of stressMarkedTargets
+// that the stress lane runs fifty times under the race detector: one of what
+// goroutines do to each other, as in a watch, a reload, the control socket, the
+// fan-out to workers, drives or shared folders, a panic boundary, a
+// cancellation or a shutdown. When in doubt a test is marked. A one-shot sync
+// checked by the state it ends in is not, though workers run in it: the
+// full race tier runs it once a night.
 const (
 	stressMarkPrefix = "//stress:"
 	stressMark       = stressMarkPrefix + "repeat"
@@ -25,11 +27,10 @@ const (
 // readStressMarks reads the marks of the repository's test files, whatever
 // their build constraints: the names of the tests marked to repeat, sorted,
 // one name once, and an error that names, by file and line, each mark that is
-// misspelled or stands on no test of the sync tree.
+// misspelled or stands on no test of stressMarkedTargets.
 func readStressMarks(repoRoot string) ([]string, error) {
 	var repeated []string
 	var problems []error
-	tree := strings.TrimSuffix(strings.TrimPrefix(syncTestTree, "./"), "...")
 	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
 		if !strings.HasSuffix(rel, "_test.go") {
 			return nil
@@ -38,7 +39,9 @@ func readStressMarks(repoRoot string) ([]string, error) {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", rel, err)
 		}
-		inTree := strings.HasPrefix(rel, tree)
+		inTree := slices.ContainsFunc(stressMarkedTargets(), func(target string) bool {
+			return strings.HasPrefix(rel, strings.TrimSuffix(strings.TrimPrefix(target, "./"), "..."))
+		})
 		if !inTree && !bytes.Contains(source, []byte("\n"+stressMarkPrefix)) {
 			return nil
 		}
@@ -86,7 +89,7 @@ func stressMarksOfFile(fset *token.FileSet, file *ast.File, inTree bool) (repeat
 		for _, mark := range stressMarksIn(group) {
 			if !onTest[mark] {
 				problems = append(problems, fmt.Errorf("%s: a stress mark stands in the doc comment of a test of %s only",
-					fset.Position(mark.Pos()), syncTestTree))
+					fset.Position(mark.Pos()), strings.Join(stressMarkedTargets(), " or ")))
 			}
 		}
 	}

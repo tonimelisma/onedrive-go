@@ -63,6 +63,8 @@ func TestRunOnce_ANameThatIsNoUnicodeHasNoSharedFolderForgotten(t *testing.T) {
 //
 // The record goes, or cannot be read any more, while a sync runs. That sync plans
 // nothing from it, and the next begins with none.
+//
+//stress:repeat
 func TestRunOnce_ARecordThatGoesDuringASyncEndsIt(t *testing.T) {
 	for name, lose := range map[string]func(file string) error{
 		"it is removed": os.Remove,

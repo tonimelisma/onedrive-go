@@ -49,8 +49,8 @@ func TestStressMarksOfTheRepositoryAreWhole(t *testing.T) {
 // Validates: R-6.10.8
 //
 // The tests the lane repeats are the ones marked so, over every package of
-// the tree, each name once and in name order, build constraints aside. A name
-// alone selects nothing.
+// the sync tree and the multisync package, each name once and in name order,
+// build constraints aside. A name alone selects nothing.
 func TestReadStressMarksListsTheTestsMarkedToRepeat(t *testing.T) {
 	t.Parallel()
 
@@ -62,11 +62,14 @@ func TestReadStressMarksListsTheTestsMarkedToRepeat(t *testing.T) {
 	plantStressTests(t, root, "internal/sync/inner/a_darwin_test.go",
 		"//stress:repeat", "func TestA_StopsOnCancel(t *testing.T) {}",
 		"", "//stress:repeat", "func TestZ_Holds(t *testing.T) {}")
+	plantStressTests(t, root, "internal/multisync/runner_test.go",
+		"//stress:repeat", "func TestM_Drains(t *testing.T) {}",
+		"", "func TestRunWatch_Unmarked(t *testing.T) {}")
 	plantStressTests(t, root, "internal/synctree/other_test.go", "func TestWatchElsewhere(t *testing.T) {}")
 
 	repeated, err := readStressMarks(root)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"TestA_StopsOnCancel", "TestZ_Holds"}, repeated)
+	assert.Equal(t, []string{"TestA_StopsOnCancel", "TestM_Drains", "TestZ_Holds"}, repeated)
 }
 
 // Validates: R-6.10.8
@@ -86,7 +89,7 @@ func TestReadStressMarksNamesAMarkItCannotRead(t *testing.T) {
 		},
 		"a mark on a helper": {
 			lines: []string{"//stress:repeat", "func gizmo() {}"},
-			want:  "a stress mark stands in the doc comment of a test of ./internal/sync/... only",
+			want:  "a stress mark stands in the doc comment of a test of ./internal/sync/... or ./internal/multisync/... only",
 		},
 		"a mark cut off from its test": {
 			lines: []string{"//stress:repeat", "", "func TestGizmo(t *testing.T) {}"},

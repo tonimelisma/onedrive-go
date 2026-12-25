@@ -64,9 +64,9 @@ every scenario, the reconcile matrix); the race detector and the coverage gate d
 Every push to `main` also runs `verify race`, the `./internal/sync/...` tree
 under the race detector and unshortened, so a data race in the sync packages
 fails the push that brought it. The full tier (`verify public` on both
-platforms, `stress` over `./internal/multisync` and the `./internal/sync/...`
-tree, `verify seeds`, and the full live suite) runs nightly and on manual
-dispatch, so a data race elsewhere or a coverage drop can reach `main` and be
+platforms, `stress` over the `./internal/sync/...` tree and the marked tests
+of `./internal/multisync/...`, `verify seeds`, and the full live suite) runs
+nightly and on manual dispatch, so a data race elsewhere or a coverage drop can reach `main` and be
 caught by the next nightly run. `verify seeds` runs the seeded model tests
 without the race detector on a seed range that advances every day; a failing
 seed prints a `seed-replay:` line whose command reruns it (run it at the

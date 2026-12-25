@@ -180,11 +180,11 @@ func failedStepLog(
 	return output + record
 }
 
-// stressStepLog is failedStepLog of the stress lane's multisync step.
+// stressStepLog is failedStepLog of the stress lane's repeated step.
 func stressStepLog(t *testing.T, output string, overBudget ...stressTestKey) string {
 	t.Helper()
 
-	return failedStepLog(t, VerifyStress, stressMultisyncRaceStepName, output, overBudget...)
+	return failedStepLog(t, VerifyStress, stressSyncConcurrencyRaceStepName, output, overBudget...)
 }
 
 // nightlyE2EFailureLog is the e2e job's log when one test failed: the raw

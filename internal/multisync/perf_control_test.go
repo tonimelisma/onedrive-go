@@ -109,6 +109,8 @@ func assertContextPerfMetricsAtEveryLevel(
 // received; the engine's half is held in internal/sync.
 //
 // Validates: R-6.6.15
+//
+//stress:repeat
 func TestOrchestrator_MountPerfIncludesContextRecordedMetrics(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:perf-watch-context-example-com", "PerfWatchContext")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -147,6 +149,8 @@ func TestOrchestrator_MountPerfIncludesContextRecordedMetrics(t *testing.T) {
 // hands each engine its mount's collector as the watch runner does.
 //
 // Validates: R-6.6.15
+//
+//stress:repeat
 func TestOrchestrator_OneShotMountPerfIncludesContextRecordedMetrics(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:perf-oneshot-context-example-com", "PerfOneShotContext")
 	cfg := testOrchestratorConfig(t, rd)
@@ -188,6 +192,8 @@ func TestOrchestrator_OneShotMountPerfIncludesContextRecordedMetrics(t *testing.
 }
 
 // Validates: R-6.6.15, R-6.6.16
+//
+//stress:repeat
 func TestOrchestrator_OneShotControlSocket_PerfStatusAndCapture(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:perf-control-example-com", "PerfControl")
 	cfg := testOrchestratorConfig(t, rd)
@@ -262,6 +268,8 @@ func TestOrchestrator_OneShotControlSocket_PerfStatusAndCapture(t *testing.T) {
 }
 
 // Validates: R-6.6.16
+//
+//stress:repeat
 func TestOrchestrator_OneShotControlSocket_PerfCaptureRejectsInvalidDuration(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:perf-invalid-example-com", "PerfInvalid")
 	cfg := testOrchestratorConfig(t, rd)

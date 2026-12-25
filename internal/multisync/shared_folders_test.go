@@ -448,7 +448,10 @@ func TestRunOnce_ADamagedRecordIsMadeAnew(t *testing.T) {
 // Validates: R-2.4.19, R-2.4.22, R-2.5.5
 //
 // Two folders have each other's names when what is recorded is lost, or the user
-// moves the sync folder. The names say the opposite of what is in them.
+// moves the sync folder. The names say the opposite of what is in them,
+// and the two sync side by side.
+//
+//stress:repeat
 func TestRunOnce_NoFriendsFilesGoToAnother(t *testing.T) {
 	for name, tc := range map[string]struct {
 		lose            func(s *sharedFolders)

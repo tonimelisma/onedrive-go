@@ -18,6 +18,8 @@ import (
 // The end of a watch leaves why it ended.
 //
 // Validates: R-6.6.42
+//
+//stress:repeat
 func TestRunWatch_LogsWhyItStopped(t *testing.T) {
 	for _, tc := range []struct {
 		name string

@@ -73,6 +73,8 @@ func requireNoTrigger(t *testing.T, triggers <-chan string, ticks chan<- time.Ti
 // an unchanged file does not reload reads the triggers of polls that ended.
 //
 // Validates: R-4.4.3, R-6.10.10
+//
+//stress:repeat
 func TestWatchConfigReloadTriggers_FileEditsAndSIGHUP(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, os.WriteFile(path, []byte("# v1\n"), 0o600))
@@ -106,6 +108,8 @@ func TestWatchConfigReloadTriggers_FileEditsAndSIGHUP(t *testing.T) {
 // A watch injects no ticks, so its watcher polls on a ticker of its interval.
 //
 // Validates: R-4.4.3
+//
+//stress:repeat
 func TestWatchConfigReloadTriggers_PollsOnItsIntervalWithoutInjectedTicks(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, os.WriteFile(path, []byte("# v1\n"), 0o600))

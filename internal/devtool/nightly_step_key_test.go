@@ -56,7 +56,7 @@ func TestNightlyFailureKeysKeyAPackageFailureWithoutATestByItsStep(t *testing.T)
 
 	assert.Equal(t, []string{
 		"internal/multisync.TestWatchSoak",
-		"step-stress-multisync-race-repeated",
+		"step-stress-sync-concurrency-race-repeated",
 	}, nightlyTestFailures(t, remote))
 }
 
@@ -73,7 +73,7 @@ func TestNightlyFailureKeysReadOnlyRecordsOfTheClosedSets(t *testing.T) {
 
 	const lint = `{"profile":"public","step":"lint","unnamed":true}`
 	named := func(field string) string {
-		return verifyStepFailedPrefix + `{"profile":"stress","step":"multisync-race-repeated",` + field + "}\n"
+		return verifyStepFailedPrefix + `{"profile":"stress","step":"sync-concurrency-race-repeated",` + field + "}\n"
 	}
 	for name, log := range map[string]string{
 		"an unknown step":          verifyStepFailedPrefix + `{"profile":"stress","step":"not-a-step","unnamed":true}` + "\n",
