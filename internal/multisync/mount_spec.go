@@ -105,13 +105,13 @@ type runtimeWorkSet struct {
 	CleanupScopeAllParents bool
 }
 
-func filterMountSpecsByProjection(
+func filterMountSpecsByKind(
 	mounts []*mountSpec,
-	kind MountProjectionKind,
+	kind MountKind,
 ) []*mountSpec {
 	filtered := make([]*mountSpec, 0, len(mounts))
 	for _, mount := range mounts {
-		if mount.projectionKind() != kind {
+		if mount.kind() != kind {
 			continue
 		}
 		filtered = append(filtered, mount)
@@ -260,9 +260,9 @@ func validateChildRunCommand(command *syncshortcut.ShortcutChildRunCommand) (str
 
 func (m *mountSpec) identity() MountIdentity {
 	return MountIdentity{
-		MountID:        m.id().String(),
-		ProjectionKind: m.projectionKind(),
-		CanonicalID:    m.parentCanonicalID(),
+		MountID:     m.id().String(),
+		Kind:        m.kind(),
+		CanonicalID: m.parentCanonicalID(),
 	}
 }
 
@@ -281,12 +281,12 @@ func (m *mountSpec) common() *mountRuntimeCommon {
 
 func (m *mountSpec) id() mountID { return m.common().mountID }
 
-func (m *mountSpec) projectionKind() MountProjectionKind {
+func (m *mountSpec) kind() MountKind {
 	switch {
 	case m.parent != nil:
-		return MountProjectionStandalone
+		return MountKindStandalone
 	case m.child != nil:
-		return MountProjectionChild
+		return MountKindChild
 	default:
 		return ""
 	}

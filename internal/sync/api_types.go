@@ -137,28 +137,31 @@ type engineInputs struct {
 	AccountCanonicalID       driveid.CanonicalID
 	RemoteRootItemID         string
 	RemoteRootDeltaCapable   bool
-	ExpectedSyncRootIdentity *synctree.FileIdentity
-	Fetcher                  DeltaFetcher
-	SocketIOFetcher          SocketIOEndpointFetcher
-	Items                    ItemClient
-	Downloads                driveops.Downloader
-	Uploads                  driveops.Uploader
-	PathConvergence          driveops.PathConvergence
-	DriveVerifier            DriveVerifier
-	FolderDelta              FolderDeltaFetcher
-	RecursiveLister          RecursiveLister
-	PermChecker              PermissionChecker
-	Logger                   *slog.Logger
-	ContentFilter            syncdomain.ContentFilterConfig
-	LocalRules               syncdomain.LocalObservationRules
-	ShortcutNamespaceID      string
-	ShortcutChildWorkSink    syncshortcut.ShortcutChildWorkSink
-	EnableWebsocket          bool
-	TransferWorkers          int
-	CheckWorkers             int
-	MinFreeSpace             int64
-	PerfCollector            *perf.Collector
-	Listeners                Listeners
+	ExpectedSyncRootIdentity *synctree.RootIdentity
+	// OtherSharedFolders is the folders of the shared folders beside the one this
+	// engine syncs, which it leaves alone where it meets one.
+	OtherSharedFolders    []synctree.RootIdentity
+	Fetcher               DeltaFetcher
+	SocketIOFetcher       SocketIOEndpointFetcher
+	Items                 ItemClient
+	Downloads             driveops.Downloader
+	Uploads               driveops.Uploader
+	PathConvergence       driveops.PathConvergence
+	DriveVerifier         DriveVerifier
+	FolderDelta           FolderDeltaFetcher
+	RecursiveLister       RecursiveLister
+	PermChecker           PermissionChecker
+	Logger                *slog.Logger
+	ContentFilter         syncdomain.ContentFilterConfig
+	LocalRules            syncdomain.LocalObservationRules
+	ShortcutNamespaceID   string
+	ShortcutChildWorkSink syncshortcut.ShortcutChildWorkSink
+	EnableWebsocket       bool
+	TransferWorkers       int
+	CheckWorkers          int
+	MinFreeSpace          int64
+	PerfCollector         *perf.Collector
+	Listeners             Listeners
 
 	// hooks are the engine's test seams; the zero value is production.
 	hooks engineHooks

@@ -70,7 +70,7 @@ func (a engineRunnerAdapter) ConfirmHeldDeletes(ctx context.Context, confirmatio
 }
 
 func shortcutParentAckHandleForMount(mount *mountSpec, engine engineRunner) shortcutChildAckHandle {
-	if mount.projectionKind() != MountProjectionStandalone || engine == nil {
+	if mount.kind() != MountKindStandalone || engine == nil {
 		return nil
 	}
 	return engine.ShortcutChildAckHandle()
@@ -139,7 +139,7 @@ type Orchestrator struct {
 	statusMu      gosync.RWMutex
 	controlMounts []string
 	// shortcutCleanupDiagnostics is transient executor status for control
-	// clients. Durable recovery remains in parent shortcut_roots.
+	// clients. Durable recovery remains in the parent's record of its shared folders.
 	shortcutCleanupDiagnostics []synccontrol.ShortcutCleanupDiagnostic
 	reconcileTicks             func(time.Duration) (<-chan time.Time, func())
 	// heartbeat is the loop's progress for the watchdog (LoopAlive);

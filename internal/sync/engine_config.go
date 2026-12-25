@@ -10,6 +10,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Listeners are the callbacks an engine reports to while it runs. They are
@@ -40,7 +41,8 @@ type EngineMountConfig struct {
 	AccountEmail             string
 	RemoteRootItemID         string
 	RemoteRootDeltaCapable   bool
-	ExpectedSyncRootIdentity *syncshortcut.ShortcutRootIdentity
+	ExpectedSyncRootIdentity *synctree.RootIdentity
+	OtherSharedFolders       []synctree.RootIdentity
 	EnableWebsocket          bool
 	ContentFilter            syncdomain.ContentFilterConfig
 	LocalRules               syncdomain.LocalObservationRules
@@ -95,7 +97,8 @@ func NewMountEngine(
 		AccountCanonicalID:       mountCfg.AccountCanonicalID,
 		RemoteRootItemID:         mountCfg.RemoteRootItemID,
 		RemoteRootDeltaCapable:   mountCfg.RemoteRootDeltaCapable,
-		ExpectedSyncRootIdentity: syncshortcut.ShortcutRootIdentityToFileIdentity(mountCfg.ExpectedSyncRootIdentity),
+		ExpectedSyncRootIdentity: mountCfg.ExpectedSyncRootIdentity,
+		OtherSharedFolders:       mountCfg.OtherSharedFolders,
 		Fetcher:                  session.Meta,
 		SocketIOFetcher:          session.Meta,
 		DriveVerifier:            session.Meta,

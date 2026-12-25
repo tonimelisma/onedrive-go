@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -55,6 +56,11 @@ type fullScan struct {
 	// cross_filesystems, which the engine records (mount_boundaries).
 	mountBoundaryFlags map[string]struct{}
 	crossedMounts      []string
+
+	// sharedFolders are the shared folders as they were when the scan started,
+	// and sharedFoldersSeen those the walk met, by record ID.
+	sharedFolders     []syncshortcut.ProtectedRoot
+	sharedFoldersSeen map[string]syncshortcut.FolderSighting
 }
 
 // newFullScan starts a scan of root, which held about expected entries when it

@@ -53,7 +53,10 @@ type moveScenarioRemote struct {
 	driveID  driveid.ID
 	items    map[string]*graph.Item // by item ID, as GetItem sees them live
 	contents map[string]string      // file content by item ID
-	etagSeq  int
+	// shared is the files in the friends' folders that shortcuts lead to, by
+	// the folder's ID and the file's name.
+	shared  map[string]map[string]string
+	etagSeq int
 	// idCounts counts the items named per kind, parent and name (nextID),
 	// so an item's ID follows from what it names, not from how many items
 	// any other request created before it.
@@ -149,6 +152,7 @@ func newMoveScenarioRemote(driveID driveid.ID) *moveScenarioRemote {
 			"root": {ID: "root", IsRoot: true, IsFolder: true, DriveID: driveID},
 		},
 		contents:            map[string]string{},
+		shared:              map[string]map[string]string{"target-1": {"friends.txt": friendsContent}},
 		observedFolderETags: map[string]string{},
 		changedAt:           map[string]int{},
 		tombstones:          map[string]deletedScenarioItem{},
@@ -570,6 +574,17 @@ func (r *moveScenarioRemote) client(t *testing.T) *syncfixture.EngineMockClient 
 		},
 		ListChildrenFn: func(_ context.Context, _ driveid.ID, parentID string) ([]graph.Item, error) {
 			return r.listChildren(parentID), nil
+		},
+		ListChildrenRecursiveFn: func(_ context.Context, _ driveid.ID, folderID string) ([]graph.Item, error) {
+			var files []graph.Item
+			for name, content := range r.shared[folderID] {
+				files = append(files, graph.Item{
+					ID: folderID + "/" + name, Name: name, ParentID: folderID,
+					Size: int64(len(content)), QuickXorHash: syncfixture.HashContentQuickXor(t, content),
+				})
+			}
+
+			return files, nil
 		},
 		DownloadFn: func(_ context.Context, _ driveid.ID, itemID string, w io.Writer) (int64, error) {
 			return r.download(itemID, w)

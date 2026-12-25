@@ -1,7 +1,6 @@
 package multisync
 
 import (
-	"database/sql"
 	"log/slog"
 	"path/filepath"
 	gosync "sync"
@@ -14,7 +13,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
-	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 
 	_ "modernc.org/sqlite"
 )
@@ -30,9 +29,9 @@ func testCanonicalID(t *testing.T, s string) driveid.CanonicalID {
 
 func testStandaloneMountIdentity(cid driveid.CanonicalID) MountIdentity {
 	return MountIdentity{
-		MountID:        cid.String(),
-		ProjectionKind: MountProjectionStandalone,
-		CanonicalID:    cid,
+		MountID:     cid.String(),
+		Kind:        MountKindStandalone,
+		CanonicalID: cid,
 	}
 }
 
@@ -48,27 +47,12 @@ func testShortcutChildAckRef(t *testing.T, bindingItemID string) syncshortcut.Sh
 		require.NoError(t, store.Close(ctx))
 	})
 
-	db, err := sql.Open("sqlite", synctest.SQLiteFileURI(dbPath, nil))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, db.Close())
-	})
-	_, err = db.ExecContext(ctx, `
-		INSERT INTO shortcut_roots (
-			namespace_id, binding_item_id, relative_local_path, local_alias,
-			remote_drive_id, remote_item_id, remote_is_folder, state,
-			protected_paths_json
-		) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-		namespaceID,
-		bindingItemID,
-		"Shortcuts/"+bindingItemID,
-		bindingItemID,
-		"remote-drive",
-		"remote-root",
-		"active",
-		`["Shortcuts/`+bindingItemID+`"]`,
-	)
-	require.NoError(t, err)
+	require.NoError(t, store.ReplaceShortcutRootsForTest(ctx, []syncshortcut.ShortcutRootRecord{{
+		NamespaceID: namespaceID, BindingItemID: bindingItemID, Online: syncshortcut.Place{Name: bindingItemID},
+		RemoteDriveID: driveid.New("remote-drive"), RemoteItemID: "remote-root", RemoteIsFolder: true,
+		LocalPath: bindingItemID, LocalRootIdentity: &synctree.RootIdentity{Device: 1, Inode: 1},
+		State: syncshortcut.ShortcutRootStateActive,
+	}}))
 
 	snapshot, err := store.ShortcutChildWorkSnapshot(ctx, namespaceID, t.TempDir(), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)

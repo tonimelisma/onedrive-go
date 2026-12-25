@@ -292,6 +292,9 @@ type moveOccupancy struct {
 	// file's local move destination is renamed aside as a conflict copy
 	// (newFolderMeetsAFile).
 	localFolders map[string]bool
+	// keptHere holds the folders here that hold a shared folder, which no row
+	// names (PlannerMountContext.KeptHere).
+	keptHere map[string]bool
 }
 
 type moveComposer struct {

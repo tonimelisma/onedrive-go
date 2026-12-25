@@ -485,8 +485,11 @@ func (e *moveEmitter) emptyNewFolderGivesWay(n *moveNode, isNode bool, p string)
 // folder in it, while OneDrive moved x into p). A folder OneDrive moves onto
 // a new folder here outside a cycle never comes here: SQLite binds the item
 // to the new folder and moves what the old one holds into it.
+//
+// A new folder that holds a shared folder stays: renamed, it would take the
+// shared folder along, as if the user had moved it.
 func (e *moveEmitter) newEntryAtAnUndonePlace(n *moveNode, isNode bool, p string) bool {
-	return n.itemType == syncdomain.ItemTypeFolder && !isNode && e.cycleUndone[n.key] &&
+	return n.itemType == syncdomain.ItemTypeFolder && !isNode && e.cycleUndone[n.key] && !e.holdsASharedFolderHere(p) &&
 		(e.occupancy.localFolders[p] || e.occupancy.localFiles[p])
 }
 

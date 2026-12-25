@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 34
+	currentSyncStoreGeneration = 35
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -178,23 +178,6 @@ CREATE TABLE IF NOT EXISTS block_scopes (
     trial_interval       INTEGER NOT NULL,
     next_trial_at        INTEGER NOT NULL,
     slow_start_threshold INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS shortcut_roots (
-    binding_item_id                  TEXT    NOT NULL PRIMARY KEY,
-    namespace_id                     TEXT    NOT NULL DEFAULT '',
-    relative_local_path              TEXT    NOT NULL DEFAULT '',
-    local_alias                      TEXT    NOT NULL DEFAULT '',
-    remote_drive_id                  TEXT    NOT NULL DEFAULT '',
-    remote_item_id                   TEXT    NOT NULL DEFAULT '',
-    remote_is_folder                 INTEGER NOT NULL DEFAULT 0 CHECK(remote_is_folder IN (0, 1)),
-    state                            TEXT    NOT NULL DEFAULT '',
-    protected_paths_json             TEXT    NOT NULL DEFAULT '[]',
-    blocked_detail                   TEXT    NOT NULL DEFAULT '',
-    local_root_device                INTEGER NOT NULL DEFAULT 0,
-    local_root_inode                 INTEGER NOT NULL DEFAULT 0,
-    local_root_birth_time            INTEGER NOT NULL DEFAULT 0,
-    local_root_has_identity          INTEGER NOT NULL DEFAULT 0 CHECK(local_root_has_identity IN (0, 1))
 );`
 )
 
@@ -257,12 +240,6 @@ func canonicalSyncStoreColumns() map[string][]string {
 		},
 		"block_scopes": {
 			"scope_key", "trial_interval", "next_trial_at", "slow_start_threshold",
-		},
-		"shortcut_roots": {
-			"binding_item_id", "namespace_id", "relative_local_path", "local_alias",
-			"remote_drive_id", "remote_item_id", "remote_is_folder", "state",
-			"protected_paths_json", "blocked_detail", "local_root_device", "local_root_inode",
-			"local_root_birth_time", "local_root_has_identity",
 		},
 	}
 }

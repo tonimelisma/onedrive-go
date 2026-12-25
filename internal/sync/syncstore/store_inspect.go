@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // storeInspector is a read-only sync-state boundary for CLI status and other
@@ -122,9 +124,28 @@ func ReadDriveStatusSnapshot(
 	logger *slog.Logger,
 	filter syncdomain.ContentFilterConfig,
 ) (DriveStatusSnapshot, error) {
+	// A newer version's record of the shared folders stops the drive as its database does.
+	if _, err := readSharedFolders(config.SharedFoldersPath(dbPath)); IsStateStoreIncompatible(err) {
+		return DriveStatusSnapshot{}, err
+	}
+
 	return readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) (DriveStatusSnapshot, error) {
 		return inspector.ReadDriveStatusSnapshot(ctx, filter)
 	})
+}
+
+// ReadSyncedItems reads, through a read-only inspector, what the store at dbPath of the
+// drive driveID has recorded as synced, its root left out.
+func ReadSyncedItems(
+	ctx context.Context, dbPath string, driveID driveid.ID, logger *slog.Logger,
+) ([]*syncdomain.BaselineEntry, error) {
+	entries, err := readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) ([]*syncdomain.BaselineEntry, error) {
+		return loadBaselineEntries(ctx, inspector.db, driveID)
+	})
+
+	return slices.DeleteFunc(entries, func(entry *syncdomain.BaselineEntry) bool {
+		return entry.ItemType == syncdomain.ItemTypeRoot
+	}), err
 }
 
 // countVisibleRemoteDrift counts the remote drift rows the filter lets the
@@ -431,18 +452,6 @@ func (i *storeInspector) readDriveConditionsTx(ctx context.Context, runner sqlTx
 	}
 
 	return conditions, nil
-}
-
-func (i *storeInspector) ReadShortcutRootStatusSnapshot(
-	ctx context.Context,
-	namespaceID string,
-	parentSyncRoot string,
-) ([]syncshortcut.ShortcutRootStatusView, error) {
-	records, err := queryShortcutRootRecords(ctx, i.db, "read shortcut root status rows", "iterate shortcut root status rows")
-	if err != nil {
-		return nil, err
-	}
-	return syncshortcut.ShortcutRootStatusViewsFromRecords(records, namespaceID, parentSyncRoot), nil
 }
 
 func readCount(ctx context.Context, runner sqlTxRunner, query string) (int, error) {

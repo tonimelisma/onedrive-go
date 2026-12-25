@@ -19,8 +19,8 @@ import (
 // execute ordinary Engine.RunOnce work. State machine:
 // parent registered -> exact snapshot accepted -> parent safe point reached ->
 // child work started -> final-drain/artifact cleanup acked. If the context is
-// canceled before the safe point, no child work starts; parent shortcut_roots
-// plus child artifacts remain the recovery source.
+// canceled before the safe point, no child work starts; the parent's record of its
+// shared folders and the child artifacts remain the recovery source.
 type oneShotChildRuns struct {
 	orchestrator *Orchestrator
 	mode         syncdomain.SyncMode
@@ -74,7 +74,7 @@ func (c *oneShotChildRuns) registerParents(work []indexedMountWork) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, item := range work {
-		if item.work.mount.projectionKind() != MountProjectionStandalone {
+		if item.work.mount.kind() != MountKindStandalone {
 			continue
 		}
 		parentID := item.work.mount.id()
@@ -205,7 +205,7 @@ func (c *oneShotChildRuns) runChildrenForParent(
 		return
 	}
 
-	childMounts := filterMountSpecsByProjection(decisions.Mounts, MountProjectionChild)
+	childMounts := filterMountSpecsByKind(decisions.Mounts, MountKindChild)
 	childWork, childStartup, childReports := c.orchestrator.prepareRunOnceWork(
 		ctx,
 		c.mode,
@@ -216,7 +216,7 @@ func (c *oneShotChildRuns) runChildrenForParent(
 	)
 	c.appendStartup(childStartup.Results...)
 	runIndexedMountWork(ctx, childWork, childReports, nil)
-	stuckErr := c.orchestrator.closeRunOnceEngines(ctx, childWork, MountProjectionChild)
+	stuckErr := c.orchestrator.closeRunOnceEngines(ctx, childWork, MountKindChild)
 	c.appendReports(childReports...)
 	if stuckErr != nil {
 		// A shortcut whose engine may still be writing its store gets no

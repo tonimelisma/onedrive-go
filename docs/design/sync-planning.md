@@ -32,12 +32,11 @@ other stage depends on planning to use them.
 the action set from reconciliation rows already loaded into Go. The SQL half of
 planning is the store's: `sqlite_compare.go` and the planner-visible projection.
 
-Shortcut-root lifecycle planning follows the same functional-core rule inside
-`internal/sync`: remote shortcut topology observations and local alias identity
-facts enter deterministic shortcut-root planner helpers, while Graph,
-filesystem, SQLite, logging, clocks, and goroutines stay in the engine shell.
-The output is parent-owned shortcut-root state plus child work snapshot
-intent; multisync receives only that child work intent.
+Where a shared folder goes is decided by the same functional-core rule in
+`syncshortcut` ([sync-shortcut.md](sync-shortcut.md)); its effects are the engine's.
+The planner knows of shared folders only which folders hold one
+(`PlannerMountContext.KeptOnline`, `KeptHere`), so that it makes such a folder
+again where it was deleted (R-2.4.26).
 
 ## Ownership Contract
 
@@ -1324,7 +1323,11 @@ had moved away, the folder was out of reach of every later move into it, as
      (`mkdir p`) gives way: it is deleted here and the folder lands in its
      place (`emptyNewFolderGivesWay`, `moveDisplaceEmptyFolder`), the delete
      naming no synced item, so its commit records nothing
-     (`Action.DeletesUnsyncedEntry`)
+     (`Action.DeletesUnsyncedEntry`). A shared folder is in no row of the
+     drive, so the planner is told which folders here hold one
+     (`PlannerMountContext.KeptHere`): such a folder is neither empty nor renamed aside
+     (`TestRunOnce_AFolderHoldingOnlyASharedFolderIsNotDeletedForAFolderMovedThere`,
+     `TestMoveEmitter_AFolderThatHoldsASharedFolderIsNotRenamedAside`)
    (`TestPlannerPairs_ARotationThroughNestingSplitAcrossTheSidesConverges`,
    `TestBuildDependencies_AMoveLandingInNothingADestinationHoldsRunsFirst`,
    `TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges`,
@@ -2066,6 +2069,14 @@ enumeration). So, per direction (R-6.2.5):
   and only a confirmation tells the two apart
   (`TestDeleteSafetyHold_DeletesOfAMissingMountPointAreHeldWhateverTheirNumber`,
   `TestRunOnce_ARebindOntoAFolderWithoutAMountPointHoldsItsDeletes`).
+
+The shortcuts whose shared folder's folder the user deleted are deletes toward
+OneDrive too, one item each (`DeleteSafetyInput.Shortcuts`), and the shared folders
+with a folder here count as items. They are judged with the plan's own, so an
+emptied sync folder holds them all, and one of them held takes the folder it is in
+with it. The plan does not carry them out: the engine's placement of shared folders
+does ([sync-shortcut.md](sync-shortcut.md),
+`TestDeleteSafetyHold_ShortcutsAreJudgedWithTheOtherDeletes`).
 
 Moves never count. A held delete is removed from the plan together with
 every action that depends on it, directly or transitively (the create half of

@@ -37,20 +37,20 @@ func TestEngine_ASharedFolderTakesTheNameOfOneRemovedInTheSameChange(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 			own := bindTwoSharedFolders(t, eng, syncRoot)
 			applySharedFolderChange(t, eng, "a", [2]string{"b", "Alpha"})
-			reconcileSharedFolders(t, eng)
+			placeSharedFolders(t, eng)
 			assertEachSharedFolderIsItsOwn(t, eng, syncRoot, own, 0)
 			tc.later(t, eng)
-			reconcileSharedFolders(t, eng)
+			placeSharedFolders(t, eng)
 			assertEachSharedFolderIsItsOwn(t, eng, syncRoot, own, 1)
 
 			finishRemovedSharedFolder(t, eng, syncRoot, "Alpha", "a")
 
 			root := sharedFolderRecord(t, eng, "b")
 			assert.Equal(t, syncshortcut.ShortcutRootStateActive, root.State)
-			assert.Equal(t, tc.wantDir, root.RelativeLocalPath)
+			assert.Equal(t, tc.wantDir, root.LocalPath)
 			assert.FileExists(t, filepath.Join(syncRoot, tc.wantDir, "of-b"))
 			assert.Equal(t, []string{tc.wantDir}, syncfixture.LocalNames(t, syncRoot))
 		})
@@ -68,16 +68,17 @@ func TestEngine_ANewSharedFolderWaitsForTheRemovedOneOfItsName(t *testing.T) {
 		t.Run(map[bool]string{false: "it stays", true: "it is removed before its turn"}[removedFirst], func(t *testing.T) {
 			t.Parallel()
 
-			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 			bindTwoSharedFolders(t, eng, syncRoot)
 			applySharedFolderChange(t, eng, "a", [2]string{"new", "Alpha"})
-			reconcileSharedFolders(t, eng)
+			placeSharedFolders(t, eng)
 			work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
 			require.NoError(t, err)
 			assert.Len(t, work.RunCommands, 2, "the removed one's last sync and the other shared folder, not the new one")
+			assert.Equal(t, syncshortcut.WaitsForOtherSharedFolder, sharedFolderRecord(t, eng, "new").StateDetail)
 			if removedFirst {
 				applySharedFolderChange(t, eng, "new")
-				reconcileSharedFolders(t, eng)
+				placeSharedFolders(t, eng)
 			}
 
 			finishRemovedSharedFolder(t, eng, syncRoot, "Alpha", "a")
@@ -111,22 +112,13 @@ func applySharedFolderChange(t *testing.T, eng *testEngine, removed string, name
 	require.NoError(t, err)
 }
 
-func reconcileSharedFolders(t *testing.T, eng *testEngine) {
-	t.Helper()
-
-	_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
-	require.NoError(t, err)
-}
-
 // finishRemovedSharedFolder is the end of a removed shared folder's last sync:
 // its engine has released what name held, and says so.
 func finishRemovedSharedFolder(t *testing.T, eng *testEngine, syncRoot, name, binding string) {
 	t.Helper()
 
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, name, "of-"+binding)))
-	_, err := eng.ShortcutChildAckHandle().AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
-		Ref: syncshortcut.NewShortcutChildAckRefForTest(binding),
-	})
+	_, err := acknowledgeFinalSync(t, eng, binding)
 	require.NoError(t, err)
 }
 
@@ -138,14 +130,16 @@ func finishRemovedSharedFolder(t *testing.T, eng *testEngine, syncRoot, name, bi
 func TestEngine_ARemovedShortcutNeverSyncsTheFolderInItsWay(t *testing.T) {
 	t.Parallel()
 
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	mine := filepath.Join(syncRoot, "docs", "mine.txt")
 	require.NoError(t, os.Mkdir(filepath.Dir(mine), 0o700))
 	require.NoError(t, os.WriteFile(mine, []byte("mine\n"), 0o600))
 	bindSyncFolder(t, eng)
 	applySharedFolderChange(t, eng, "", [2]string{"new", "docs"})
-	reconcileSharedFolders(t, eng)
-	require.Equal(t, syncshortcut.ShortcutRootStateBlockedPath, onlyShortcutRoot(t, eng).State)
+	placeSharedFolders(t, eng)
+	waiting := onlyShortcutRoot(t, eng)
+	require.Equal(t, syncshortcut.ShortcutRootStateWaiting, waiting.State)
+	assert.Equal(t, syncshortcut.WaitsForContent("docs", "docs/mine.txt"), waiting.StateDetail)
 
 	applySharedFolderChange(t, eng, "new")
 	for range 2 { // before and after the local folders were looked at
@@ -153,7 +147,7 @@ func TestEngine_ARemovedShortcutNeverSyncsTheFolderInItsWay(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, work.RunCommands, "no last sync runs on the user's folder")
 		assert.Len(t, work.CleanupCommands, 1)
-		reconcileSharedFolders(t, eng)
+		placeSharedFolders(t, eng)
 	}
 	assert.FileExists(t, mine)
 }
@@ -166,17 +160,16 @@ func TestEngine_ARemovedShortcutNeverSyncsTheFolderInItsWay(t *testing.T) {
 func TestEngine_AFolderRemovedWhileItWaitsForItsNameDrainsWhereItIs(t *testing.T) {
 	t.Parallel()
 
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	own := bindTwoSharedFolders(t, eng, syncRoot)
 	applySharedFolderChange(t, eng, "a", [2]string{"b", "Alpha"})
-	reconcileSharedFolders(t, eng)
+	placeSharedFolders(t, eng)
 	applySharedFolderChange(t, eng, "b")
-	reconcileSharedFolders(t, eng)
+	placeSharedFolders(t, eng)
 
 	root := sharedFolderRecord(t, eng, "b")
 	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedFinalDrain, root.State)
-	assert.Equal(t, "Beta", root.RelativeLocalPath)
-	assert.Contains(t, root.ProtectedPaths, "Beta")
+	assert.Equal(t, "Beta", root.LocalPath)
 	assertEachSharedFolderIsItsOwn(t, eng, syncRoot, own, 2)
 
 	finishRemovedSharedFolder(t, eng, syncRoot, "Alpha", "a")
@@ -197,16 +190,14 @@ func TestEngine_ASharedFolderTakesTheNameOfTheUsersOwnFolder(t *testing.T) {
 	eng, syncRoot, _ := sharedFolderWaitingForTheUsersOwn(t)
 
 	root := sharedFolderRecord(t, eng, "a")
-	assert.Equal(t, syncshortcut.ShortcutRootStateOwnFolderLeaving, root.State)
-	protected := make([]string, 0, 1)
-	for _, kept := range eng.protectedRoots.current() {
-		protected = append(protected, kept.Path)
-	}
+	assert.Equal(t, syncshortcut.ShortcutRootStateActive, root.State, "it syncs where it is")
+	assert.Equal(t, syncshortcut.WaitsForOwnItem, root.StateDetail)
+	protected := syncshortcut.ProtectedRootPaths(eng.protectedRoots.current())
 	assert.Contains(t, protected, "Alpha", "the drive never syncs the shared folder's files as its own")
 	assert.NotContains(t, protected, "docs", "the drive's sync takes the user's folder away")
 
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "docs"), filepath.Join(syncRoot, "docs-old")))
-	reconcileSharedFolders(t, eng)
+	placeSharedFolders(t, eng)
 
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, sharedFolderRecord(t, eng, "a").State)
 	assert.FileExists(t, filepath.Join(syncRoot, "docs", "of-a"))
@@ -244,7 +235,7 @@ func TestWatchRuntime_ASharedFolderTakesTheNameOnceTheUsersFolderLeft(t *testing
 func sharedFolderWaitingForTheUsersOwn(t *testing.T) (*testEngine, string, *syncshortcut.ShortcutChildWorkSnapshot) {
 	t.Helper()
 
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	published := &syncshortcut.ShortcutChildWorkSnapshot{}
 	eng.shortcutChildWorkSink = func(_ context.Context, snapshot syncshortcut.ShortcutChildWorkSnapshot) error {
 		*published = snapshot
@@ -255,7 +246,7 @@ func sharedFolderWaitingForTheUsersOwn(t *testing.T) (*testEngine, string, *sync
 	ownSyncedFolder(t, eng, "docs", "docs", "docs-old")
 	bindSyncFolder(t, eng)
 	renameSharedFoldersOnline(t, eng, [2]string{"a", "docs"})
-	reconcileSharedFolders(t, eng)
+	placeSharedFolders(t, eng)
 
 	return eng, syncRoot, published
 }

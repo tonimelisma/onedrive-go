@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	unreferencedTestDrive = "personal:user-example-com"
-	unreferencedTestOther = "personal:other-example-com"
+	unreferencedTestDrive  = "personal:user-example-com"
+	unreferencedTestOther  = "personal:other-example-com"
+	unreferencedTestFriend = "00000000000000ff"
 )
 
 // unreferencedStateFixture is a data directory with a drive that records the
@@ -43,8 +44,8 @@ func newUnreferencedStateFixture(t *testing.T) *unreferencedStateFixture {
 	require.NoError(t, os.MkdirAll(cfg.DataDir, 0o700))
 	fixture := &unreferencedStateFixture{
 		dataDir: cfg.DataDir, cfg: cfg,
-		kept:   config.MountStatePathForDataDir(cfg.DataDir, config.ChildMountID(unreferencedTestDrive, "kept")),
-		orphan: config.MountStatePathForDataDir(cfg.DataDir, config.ChildMountID(unreferencedTestDrive, "forgotten")),
+		kept:   unreferencedSharedFolderState(cfg.DataDir, unreferencedTestDrive, "kept"),
+		orphan: unreferencedSharedFolderState(cfg.DataDir, unreferencedTestDrive, "forgotten"),
 	}
 	fixture.writeDriveStore(t, unreferencedTestDrive, "cursor", "kept")
 	writeEmptyStore(t, fixture.kept)
@@ -52,6 +53,16 @@ func newUnreferencedStateFixture(t *testing.T) *unreferencedStateFixture {
 	require.NoError(t, os.WriteFile(fixture.orphan+"-wal", nil, 0o600))
 
 	return fixture
+}
+
+// unreferencedSharedFolderState is where the shared folder that drive's shortcut
+// binding leads to has its state.
+func unreferencedSharedFolderState(dataDir, drive, binding string) string {
+	record := syncshortcut.ShortcutRootRecord{
+		BindingItemID: binding, RemoteDriveID: driveid.New(unreferencedTestFriend), RemoteItemID: "remote-" + binding,
+	}
+
+	return config.MountStatePathForDataDir(dataDir, config.ChildMountID(drive, record.ID()))
 }
 
 // writeDriveStore makes the store of drive as an observation that ended at
@@ -64,8 +75,8 @@ func (f *unreferencedStateFixture) writeDriveStore(t *testing.T, drive, cursor s
 	topology := syncshortcut.ShortcutTopologyBatch{NamespaceID: drive}
 	for _, binding := range bindings {
 		topology.Upserts = append(topology.Upserts, syncshortcut.ShortcutBindingUpsert{
-			BindingItemID: binding, RelativeLocalPath: binding, LocalAlias: binding,
-			RemoteDriveID: "00000000000000ff", RemoteItemID: "remote-" + binding, RemoteIsFolder: true,
+			BindingItemID: binding, Online: syncshortcut.Place{Name: binding},
+			RemoteDriveID: unreferencedTestFriend, RemoteItemID: "remote-" + binding, RemoteIsFolder: true,
 		})
 	}
 	_, err = store.ApplyShortcutTopology(t.Context(), topology)
@@ -159,7 +170,7 @@ func TestSyncStart_KeepsStateWhoseSharedFolderADriveMayStillHave(t *testing.T) {
 		{name: "a drive no longer configured records it", prepare: func(t *testing.T, f *unreferencedStateFixture) {
 			t.Helper()
 			f.writeDriveStore(t, unreferencedTestOther, "cursor", "theirs")
-			f.orphan = config.MountStatePathForDataDir(f.dataDir, config.ChildMountID(unreferencedTestOther, "theirs"))
+			f.orphan = unreferencedSharedFolderState(f.dataDir, unreferencedTestOther, "theirs")
 			writeEmptyStore(t, f.orphan)
 		}},
 		{name: "an engine has it open", prepare: func(t *testing.T, f *unreferencedStateFixture) {

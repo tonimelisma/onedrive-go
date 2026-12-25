@@ -484,9 +484,23 @@ func StateDBFamily(dbPath string) []string {
 	return append(family, dbPath)
 }
 
+// sharedFoldersSuffix ends the name of a drive's record of its shared folders.
+const sharedFoldersSuffix = ".shared-folders.json"
+
+// SharedFoldersPath is the file beside the state DB at dbPath that says which
+// folder here is which shared folder's. It is no part of the store's family: a
+// store that is made anew keeps it (ADR 0027).
+func SharedFoldersPath(dbPath string) string {
+	return strings.TrimSuffix(dbPath, stateDBSuffix) + sharedFoldersSuffix
+}
+
 // stateDBOfFamilyFile is the file name of the state DB that the file named
-// name belongs to: name itself, or name without its sidecar suffix.
+// name belongs to: name itself, or name without its sidecar suffix, or the one
+// beside which a record of shared folders is.
 func stateDBOfFamilyFile(name string) string {
+	if trimmed, isRecord := strings.CutSuffix(name, sharedFoldersSuffix); isRecord {
+		return trimmed + stateDBSuffix
+	}
 	for _, suffix := range stateDBSidecarSuffixes() {
 		if trimmed, isSidecar := strings.CutSuffix(name, suffix); isSidecar {
 			return trimmed
@@ -497,7 +511,8 @@ func stateDBOfFamilyFile(name string) string {
 }
 
 // DiscoverAccountStateDBs scans the data directory for the state DBs of the
-// account's drives: every store with any file of its family on disk, returned
+// account's drives: every store with any file of its family, or its record of
+// shared folders, on disk, returned
 // once by its database path, whether or not the database file itself is
 // there. A log or journal left without its database (a database deleted by
 // hand) is still retained state to purge. A data directory that cannot be

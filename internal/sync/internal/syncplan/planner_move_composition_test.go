@@ -2998,3 +2998,22 @@ func TestDropCreatesOntoComposedItems_RemoteCreateOntoAnItemAFolderMoveCarriesWa
 	assert.True(t, contents["remote edit"], "OneDrive's edit survives: %v", local)
 	assert.True(t, contents["local inside"], "the new folder's content survives: %v", local)
 }
+
+// Validates: R-2.17.13
+//
+// A folder made here at the place that a synced folder goes back to is renamed to a
+// conflict copy to make room, but for one that holds a shared folder, at any depth.
+func TestMoveEmitter_AFolderThatHoldsASharedFolderIsNotRenamedAside(t *testing.T) {
+	t.Parallel()
+
+	for held, aside := range map[string]bool{"other": true, "docs2": true, "docs": false, "docs/in/deep": false} {
+		emitter := &moveEmitter{moveComposer: &moveComposer{
+			occupancy:   moveOccupancy{localFolders: map[string]bool{"docs": true}, keptHere: map[string]bool{held: true}},
+			cycleUndone: map[string]bool{"item": true},
+		}}
+		node := &moveNode{key: "item", itemType: syncdomain.ItemTypeFolder}
+
+		assert.Equal(t, aside, emitter.newEntryAtAnUndonePlace(node, false, "docs"), held)
+		assert.Equal(t, !aside, emitter.holdsAnythingHere("docs"), held)
+	}
+}

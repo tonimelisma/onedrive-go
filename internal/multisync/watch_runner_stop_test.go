@@ -175,7 +175,7 @@ func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.
 
 	var normalMount *mountSpec
 	for i := range oldDecisions.Mounts {
-		if oldDecisions.Mounts[i].projectionKind() == MountProjectionChild {
+		if oldDecisions.Mounts[i].kind() == MountKindChild {
 			normalMount = oldDecisions.Mounts[i]
 		}
 	}
@@ -355,10 +355,10 @@ func newStuckStopFixture(t *testing.T, paused bool) *stuckStopFixture {
 	decisions, err := f.orch.buildRuntimeWorkSet(cfg.StandaloneMounts, nil, f.childWork)
 	require.NoError(t, err)
 	for _, mount := range decisions.Mounts {
-		switch mount.projectionKind() {
-		case MountProjectionStandalone:
+		switch mount.kind() {
+		case MountKindStandalone:
 			f.parent = mount
-		case MountProjectionChild:
+		case MountKindChild:
 			f.child = mount
 		}
 	}

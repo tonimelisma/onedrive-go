@@ -35,7 +35,7 @@ func (rt *watchRuntime) startPrimaryRootWatch(
 		Baseline:            bl,
 		Logger:              rt.deps.logger,
 		ShortcutNamespaceID: rt.cfg.shortcutNamespaceID,
-		ProtectedRoots:      rt.roots.current(),
+		ProtectedRoots:      rt.roots.current,
 		DeltaExpiredRecovery: func(ctx context.Context, kind syncdomain.ResyncKind) (syncobserve.RemoteObservationBatch, error) {
 			batch, err := obs.executeDriveRootFullObservation(ctx, bl, kind)
 			if err != nil {

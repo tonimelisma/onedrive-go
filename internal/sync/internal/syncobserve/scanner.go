@@ -28,6 +28,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -46,6 +47,8 @@ type ScanResult struct {
 	// CrossedMounts are mount points this scan crossed under
 	// cross_filesystems; the engine remembers them (mount_boundaries).
 	CrossedMounts []string
+	// SharedFolders is what the scan says of the shared folders' folders.
+	SharedFolders []syncshortcut.FolderSighting
 }
 
 // Constants for the local scanner.
@@ -89,12 +92,13 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	}
 	scan := newFullScan(syncRoot, rootDevice, o.baseline.Len())
 	scan.startNano = o.clock.Now().UnixNano()
+	scan.sharedFolders = o.protectedRoots()
 	if flags := o.mountBoundaryFlags.Load(); flags != nil {
 		scan.mountBoundaryFlags = *flags
 	}
 
 	// Phase 1: Walk — collect observed paths, new folders, hash jobs, and skipped items.
-	if err := tree.WalkDir(o.makeWalkFunc(ctx, scan)); err != nil {
+	if err = tree.WalkDir(o.makeWalkFunc(ctx, scan)); err != nil {
 		if ctx.Err() != nil {
 			return ScanResult{}, fmt.Errorf("syncobserve: local scan canceled: %w", ctx.Err())
 		}
@@ -114,9 +118,9 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	// recovered and converted to SkippedItems (defensive coding).
 	scan.discardDroppedHashJobs()
 	if len(scan.jobs) > 0 {
-		hashed, err := o.hashPhase(ctx, scan.jobs)
-		if err != nil {
-			return ScanResult{}, err
+		hashed, hashErr := o.hashPhase(ctx, scan.jobs)
+		if hashErr != nil {
+			return ScanResult{}, hashErr
 		}
 
 		scan.changed = append(scan.changed, hashed.changed...)
@@ -136,11 +140,16 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	o.logNameCollisions(caseSkipped)
 
 	o.logMissing(scan)
+	sharedFolders, err := o.sharedFolderSightings(ctx, scan)
+	if err != nil {
+		return ScanResult{}, err
+	}
 	result := ScanResult{
 		Changed:       scan.changed,
 		Rows:          scan.takeRows(),
 		Skipped:       scan.skipped,
 		CrossedMounts: scan.crossedMounts,
+		SharedFolders: sharedFolders,
 	}
 	o.logScanDone(ctx, &result, scan.present, len(scan.jobs))
 
@@ -211,8 +220,8 @@ func (o *LocalObserver) makeWalkFunc(
 			return o.walkFollowedLink(ctx, fsPath, dbRelPath, scan)
 		}
 
-		// The rules that need no stat come first.
-		switch named := o.admitName(dbRelPath, isSymlink, dirEntryKind(d)); named.verdict {
+		// The rules on what it is and is called come first.
+		switch named := o.admitName(fsPath, dbRelPath, isSymlink, dirEntryKind(d), d.Info); named.verdict {
 		case entryIsSymlink:
 			o.recordSyncedPathReplaced(scan, dbRelPath, "a symbolic link")
 			o.observeSetAside(scan, dbRelPath, fsPath)
@@ -221,9 +230,16 @@ func (o *LocalObserver) makeWalkFunc(
 			return skipEntry(d)
 		case entryIsFiltered:
 			o.setAsideFilteredEntry(scan, dbRelPath, &named, d.Type().IsRegular(), d.Info)
+			if d.IsDir() && o.entersFolder(dbRelPath, &named) {
+				return nil
+			}
 
 			return skipEntry(d)
-		case entryAdmitted, entryIsProtectedRoot, entryIsSpecialFile, entryIsOversized, entryIsUnreadable:
+		case entryIsProtectedRoot:
+			o.sawSharedFolder(scan, dbRelPath, fsPath, &named)
+
+			return skipEntry(d)
+		case entryAdmitted, entryIsSpecialFile, entryIsOversized, entryIsUnreadable:
 		}
 
 		return o.processEntry(fsPath, dbRelPath, d, scan)
@@ -453,7 +469,7 @@ func (o *LocalObserver) processObservedInfo(
 		return false, nil
 	}
 
-	if admitted := o.admitInfo(dbRelPath, info); admitted.verdict != entryAdmitted {
+	if admitted := admitInfo(info); admitted.verdict != entryAdmitted {
 		o.recordLeftOut(scan, fsPath, dbRelPath, info, &admitted)
 		return false, nil
 	}
@@ -486,22 +502,6 @@ func (o *LocalObserver) recordLeftOut(
 	scan *fullScan, fsPath, dbRelPath string, info fs.FileInfo, left *admission,
 ) {
 	switch left.verdict {
-	case entryIsProtectedRoot:
-		identity := left.protectedRoot.FileIdentity()
-		if currentIdentity, hasIdentity := synctree.IdentityFromFileInfo(info); hasIdentity {
-			identity = currentIdentity
-		}
-		o.observeSetAside(scan, dbRelPath, fsPath)
-		scan.setRow(&syncdomain.LocalStateRow{
-			Path:             dbRelPath,
-			ItemType:         syncdomain.ItemTypeFolder,
-			Size:             info.Size(),
-			Mtime:            info.ModTime().UnixNano(),
-			LocalDevice:      identity.Device,
-			LocalInode:       identity.Inode,
-			LocalBirthTime:   identity.BirthTime,
-			LocalHasIdentity: true,
-		})
 	case entryIsSpecialFile:
 		// A synced file that one replaced must not read as deleted here.
 		o.recordSyncedPathReplaced(scan, dbRelPath, "a FIFO, socket or device file")
@@ -512,7 +512,7 @@ func (o *LocalObserver) recordLeftOut(
 			Reason: syncdomain.IssueFileTooLarge,
 			Detail: fmt.Sprintf("file is %d GB; OneDrive allows at most 250 GB", info.Size()/bytesPerGB),
 		})
-	case entryAdmitted, entryIsSymlink, entryIsFiltered, entryIsUnreadable:
+	case entryAdmitted, entryIsSymlink, entryIsFiltered, entryIsProtectedRoot, entryIsUnreadable:
 	}
 	o.reportLeftOut(dbRelPath, left, info)
 }

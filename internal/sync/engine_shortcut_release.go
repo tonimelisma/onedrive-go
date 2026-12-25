@@ -32,8 +32,8 @@ import (
 // delete-safety hold neither judges nor counts it. The drain before it
 // creates nothing new locally (leaveOutNewLocalItems), so an entry a release
 // removed is never downloaded back by a later drain. The parent engine then
-// removes the alias root only as an empty directory
-// (shortcut_root_lifecycle.go).
+// removes the shared folder's folder itself, only as an empty directory
+// (removeEmptiedFolder).
 
 // releaseBatchSize is how many baseline rows the release forgets before it
 // checkpoints the store and removes their entries.

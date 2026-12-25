@@ -28,3 +28,4 @@ One ADR per decision that shapes the code, in MADR 4 form (template: [0000-templ
 - [0024. A debug log and an activity log are kept on disk by default](0024-logs-on-disk-by-default.md)
 - [0025. OneDrive's recycle bin is the trash: no local copy of what sync removes](0025-onedrives-recycle-bin-is-the-trash.md)
 - [0026. An account has a permanent ID, and its address is one attribute](0026-accounts-have-a-permanent-id.md)
+- [0027. Where a shared folder is has a record of its own](0027-where-a-shared-folder-is-has-its-own-record.md)

@@ -21,6 +21,11 @@ type PlannerMountContext struct {
 	// (RunOptions.ReleaseLocalTree), whose run ends by releasing the local
 	// tree: its plan creates nothing new locally (leaveOutNewLocalItems).
 	ReleasesLocalTree bool
+	// KeptOnline is the folders on OneDrive, by item ID, that hold a shared
+	// folder's shortcut, and KeptHere the folders here, by path, that hold its
+	// folder. The rows the plan is made from have neither, since the shared
+	// folder's own sync handles what is in it.
+	KeptOnline, KeptHere map[string]bool
 }
 
 // NewPlanner creates a planner with the given logger.
@@ -140,8 +145,21 @@ func makeFolderCreate(view *syncdomain.PathView, side syncdomain.FolderCreateSid
 	return a
 }
 
-func preserveParentFoldersForRunnableDescendants(actions []syncdomain.Action, mode syncdomain.SyncMode) []syncdomain.Action {
+// preserveParentFoldersForRunnableDescendants makes a folder one side deleted
+// again there when something below it on the other side stays: an action that
+// needs it, or a shared folder (PlannerMountContext.KeptOnline, KeptHere).
+func preserveParentFoldersForRunnableDescendants(
+	actions []syncdomain.Action, mount PlannerMountContext, mode syncdomain.SyncMode,
+) []syncdomain.Action {
 	preserved := append([]syncdomain.Action(nil), actions...)
+	for i := range preserved {
+		switch action := &preserved[i]; {
+		case action.Type == syncdomain.ActionRemoteDelete && mount.KeptOnline[action.ItemID]:
+			preserved[i] = makeFolderCreate(action.View, syncdomain.CreateLocal)
+		case action.Type == syncdomain.ActionLocalDelete && mount.KeptHere[action.Path]:
+			preserved[i] = makeFolderCreate(action.View, syncdomain.CreateRemote)
+		}
+	}
 	for i := range preserved {
 		action := &preserved[i]
 		if !isFolderDelete(action) || deletesAFolderOneDriveGaveAway(action) || deletesAnUnsyncedFolder(action) ||
