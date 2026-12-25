@@ -190,18 +190,22 @@ func TestOneShotEngineLoop_ACanceledPassRecordsTheCompletionsItDrains(t *testing
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 	completions := closedCompletions(stoppingRunCompletions(t, eng, runner.sched))
 
 	err := synctest.RunWithin(t, stoppedContext(t), "the canceled pass to drain its completions", func(ctx context.Context) error {
-		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, completions, nil)
+		run, end := runner.begin(ctx)
+		defer end()
+		err := runner.runWatchUntilQuiescent(run, &watchPipeline{completions: completions}, nil)
+		assert.Eventually(t, func() bool { return runner.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
+			"the run records its cancel, which its stop's bound starts at")
+
+		return err
 	})
 	require.NoError(t, err)
 
 	requireStoppingRunRecorded(t, eng)
-	require.Eventually(t, func() bool { return runner.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
-		"the pass records its cancel, which its stop's bound starts at")
 }
 
 // A watch that stops records each result that already happened among the
@@ -373,12 +377,12 @@ func TestOneShotEngineLoop_ACanceledPassSealsItsOutbox(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
 	admitted := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("queued.txt"), Path: "queued.txt"}, 1)
 
 	err := synctest.RunWithin(t, stoppedContext(t), "the canceled pass to seal its outbox", func(ctx context.Context) error {
-		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, make(chan syncdomain.ActionCompletion), []*syncdomain.TrackedAction{admitted})
+		return runner.runWatchUntilQuiescent(ctx, &watchPipeline{completions: closedCompletions(nil)}, []*syncdomain.TrackedAction{admitted})
 	})
 	require.NoError(t, err)
 
@@ -656,7 +660,7 @@ func TestEngineFlow_ALiveCompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	completions := failedUploads(runner.sched, "report.txt")
 
 	_, err := runner.applyLiveCompletion(runStoppedAt(t, runner.engineFlow), &completions[0], syncdomain.NewSyncedSnapshot(nil))

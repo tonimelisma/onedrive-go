@@ -9,7 +9,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -28,19 +27,14 @@ const (
 	// change before it plans a pass for it.
 	DefaultDebounce     = 5 * time.Second
 	watchObservationBuf = 256
-	watchDispatchBuf    = 0
-	// watchCompletionBuf is the buffer size for the action completion channel in
-	// watch mode. It stays independent from dispatch buffering so workers can
-	// report results without letting old work escape engine-owned outbox control.
-	watchCompletionBuf = 4096
 
 	// maintenanceInterval is how often the watch loop runs summary logging and
 	// maintenance bookkeeping that is independent of action dispatch.
 	maintenanceInterval = 10 * time.Second
 )
 
-// quiescenceLogInterval is how often bootstrapSync logs while waiting
-// for in-flight actions to complete.
+// quiescenceLogInterval is how often a pass logs that it waits for its last
+// actions.
 const quiescenceLogInterval = 30 * time.Second
 
 // RunWatch runs a continuous sync loop: bootstrap sync through the watch
@@ -48,10 +42,8 @@ const quiescenceLogInterval = 30 * time.Second
 // steady-state replan path.
 // Blocks until the context is canceled, returning nil on clean shutdown.
 //
-// Flow: runStartup → initWatchInfra → bootstrapSync →
+// Flow: runStartup → startWorkers → bootstrapSync → startReplans →
 // startObservers → runWatchLoop.
-// bootstrapSync dispatches through the same scheduler, active scope
-// working set and worker pool that the steady-state watch loop uses.
 // A timer callback that panics ends the watch with an error wrapping
 // panicguard.ErrPanic (beginRun).
 func (e *Engine) RunWatch(ctx context.Context, mode syncdomain.SyncMode, opts WatchOptions) (err error) {
@@ -71,11 +63,8 @@ func (e *Engine) RunWatch(ctx context.Context, mode syncdomain.SyncMode, opts Wa
 	return e.runWatch(runCtx, newWatchRuntime(e), mode, opts)
 }
 
-// runWatch is the watch RunWatch runs on rt. The watch has a context of its
-// own under ctx, which its first failure ends too (endAfter). Its end is
-// recorded for the whole watch (noteRunCancel), so the stop's bound starts at
-// the cancel. An error that is only ctx's end coming back is the stop the
-// caller asked for.
+// runWatch is the watch RunWatch runs on rt. An error that is only ctx's end
+// coming back is the stop the caller asked for.
 func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain.SyncMode, opts WatchOptions) error {
 	e.logger.Info("watch mode starting",
 		slog.String("run_id", rt.runID),
@@ -84,13 +73,9 @@ func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain
 		slog.Duration("debounce", resolveDebounce(opts)),
 	)
 
-	runCtx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	rt.cancelRun = cancel
-	stopNoting := rt.noteRunCancel(runCtx)
-	defer stopNoting()
-
-	err := e.watch(rt.withRunStop(runCtx), rt, mode, opts)
+	runCtx, end := rt.begin(ctx)
+	defer end()
+	err := e.watch(runCtx, rt, mode, opts)
 	if isWatchObserverStartupStopped(ctx, err) {
 		return nil
 	}
@@ -106,16 +91,18 @@ func (e *Engine) watch(ctx context.Context, rt *watchRuntime, mode syncdomain.Sy
 		return err
 	}
 
-	// Step 1: Set up watch infrastructure (no observers yet).
-	pipe, err := rt.initWatchInfra(ctx, mode, opts)
-	if err != nil {
-		return err
-	}
+	pipe := rt.startWorkers(ctx, mode)
 	pipe.bl = bl
-	defer pipe.cleanup()
+	defer func() {
+		pipe.cleanup()
+		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventWatchStopped})
+		rt.deps.logger.Info("watch mode stopped")
+	}()
+	maintenance := rt.deps.clock.NewTicker(maintenanceInterval)
+	defer syncdomain.StopTicker(maintenance)
+	pipe.maintenanceC = syncdomain.TickerChan(maintenance)
 
-	// Step 2: Bootstrap — observe, plan, execute through watch pipeline.
-	if err := rt.bootstrapSync(ctx, mode, pipe); err != nil {
+	if err := rt.bootstrapSync(ctx, pipe); err != nil {
 		return fmt.Errorf("sync: initial sync: %w", err)
 	}
 	if rt.isDraining() {
@@ -123,8 +110,9 @@ func (e *Engine) watch(ctx context.Context, rt *watchRuntime, mode syncdomain.Sy
 		// no observer starts.
 		return nil
 	}
+	rt.startReplans(ctx, pipe, opts)
 
-	// Step 3: Start observers AFTER bootstrap — they see the post-bootstrap synced state.
+	// The observers start after bootstrap, so they see the synced state it left.
 	if err := rt.roots.refresh(ctx); err != nil {
 		return fmt.Errorf("sync: refresh shortcut protected roots before watch observers: %w", err)
 	}
@@ -132,7 +120,6 @@ func (e *Engine) watch(ctx context.Context, rt *watchRuntime, mode syncdomain.Sy
 		return err
 	}
 
-	// Step 4: Run the watch loop.
 	return rt.runWatchLoop(ctx, pipe)
 }
 
@@ -167,8 +154,9 @@ func isWatchShutdownError(ctx context.Context, err error) bool {
 	return syncdomain.RunEnded(ctx, err) && isCancellationEcho(err) && !errors.Is(err, syncdomain.ErrStoreAccessTimedOut)
 }
 
-// watchPipeline holds watch-loop dependencies that are not already runtime-owned.
-// Created by initWatchInfra; cleaned up by its cleanup method.
+// watchPipeline holds the loop's inputs that are not already runtime-owned.
+// startWorkers creates it; cleanup ends what the run started. replanReady and
+// maintenanceC are a watch's, nil in a one-shot sync.
 type watchPipeline struct {
 	bl           syncdomain.SyncedState
 	replanReady  <-chan syncobserve.DirtyBatch
@@ -182,187 +170,70 @@ type socketIOWakeSourceRunner interface {
 	Run(ctx context.Context, wakes chan<- struct{}) error
 }
 
-// initWatchInfra sets up watch-mode infrastructure: watchRuntime, the
-// worker pool, dirty scheduler, persisted scope state, and tickers. Does NOT load
-// the synced state or start observers — those happen in bootstrapSync and RunWatch.
+// bootstrapSync is the watch's first sync: the passes a one-shot sync makes.
+// What they leave is the running watch's.
 //
-// Key differences from one-shot mode:
-//   - Active scopes are loaded from DB into engine-owned runtime state
-//   - Workers exit only via ctx.Done(); the watch runtime owns settle/draintime
-//     instead of relying on every action to complete
-//   - Retrier and trials are handled by the watch control flow itself
-//   - DirtyBuffer, not buffered events, decides when snapshots are refreshed
-//     and the current actionable set is rebuilt.
-func (rt *watchRuntime) initWatchInfra(
-	ctx context.Context,
-	mode syncdomain.SyncMode,
-	opts WatchOptions,
-) (*watchPipeline, error) {
-	// Active scope state is loaded from the persisted block_scopes table into
-	// watch-owned runtime state.
-	if err := rt.loadActiveScopes(ctx); err != nil {
-		return nil, fmt.Errorf("sync: loading active scopes: %w", err)
-	}
-
-	rt.sched.ResetWindows()
-
-	// dispatchCh feeds admitted actions to workers. Watch mode keeps this
-	// unbuffered so not-yet-started work remains engine-owned until a worker is
-	// actually ready to receive it.
-	rt.dispatchCh = make(chan *syncdomain.TrackedAction, watchDispatchBuf)
-
-	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{
-		Config:           rt.exec,
-		Dispatch:         rt.dispatchCh,
-		Logger:           rt.deps.logger,
-		CompletionBuffer: watchCompletionBuf,
-		Perf:             rt.deps.perf,
-		Serialize:        rt.hooks.serializeWorkers,
-		Clock:            rt.deps.clock,
-		Steps:            rt.stepBook,
-	})
-	pool.Start(ctx, rt.cfg.transferWorkers)
-
-	// DirtyBuffer is the watch scheduler boundary. Observation marks coarse
-	// dirty signals only; snapshot refresh and planning happen
-	// after debounce.
-	dirtyBuf := syncobserve.NewDirtyBufferOn(rt.deps.logger, rt.deps.clock)
-	rt.resources.dirtyBuf = dirtyBuf
-	replanReady := dirtyBuf.FlushDebounced(ctx, resolveDebounce(opts))
-
-	// Tickers/timers.
-	rt.resetRefreshTimer(nil)
-	maintenanceTicker := rt.deps.clock.NewTicker(maintenanceInterval)
-
-	// Arm the retry timer from the store: it picks up the items an earlier run left.
-	rt.kickRetryHeldReleaseNow()
-	rt.armTrialTimer()
-
-	pipe := &watchPipeline{
-		replanReady:  replanReady,
-		completions:  pool.Completions(),
-		maintenanceC: syncdomain.TickerChan(maintenanceTicker),
-		mode:         mode,
-	}
-
-	pipe.cleanup = func() {
-		rt.resources.goroutines.stop(rt.deps.clock, rt.deps.logger)
-
-		syncdomain.StopTicker(maintenanceTicker)
-		rt.resetRefreshTimer(nil)
-
-		rt.stopRetryTimer()
-		rt.stopTrialTimer()
-		rt.stopAdmitTimer()
-		rt.stopLookTimer()
-		pool.Stop() // closes completions channel after workers exit
-		rt.resources.observerErrs = nil
-		rt.resources.localBatches = nil
-		rt.resources.remoteBatches = nil
-		rt.resources.activeObservers = 0
-		rt.resources.localObs = nil
-		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventWatchStopped})
-		rt.deps.logger.Info("watch mode stopped")
-	}
-
-	return pipe, nil
-}
-
-// bootstrapSync performs the initial sync using the watch pipeline. It
-// observes current truth, builds the current plan, reconciles runtime state,
-// and starts the shared runtime through the
-// shared current-plan stage sequence, then dispatches through the same
-// scheduler, active scope working set and worker pool that the
-// steady-state watch loop uses. Blocks until all bootstrap actions due now complete.
-//
-// Must be called after startup + initWatchInfra and before startObservers.
-func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncMode, pipe *watchPipeline) error {
+// Must be called after startup and startWorkers and before startObservers.
+func (rt *watchRuntime) bootstrapSync(ctx context.Context, pipe *watchPipeline) error {
 	start := rt.deps.now()
-	rt.deps.logger.Info("bootstrap sync starting", slog.String("run_id", rt.runID), slog.String("mode", mode.String()))
-
+	rt.deps.logger.Info("bootstrap sync starting", slog.String("run_id", rt.runID), slog.String("mode", pipe.mode.String()))
 	if pipe.bl == nil {
 		return errors.New("sync: bootstrap requires startup synced state")
 	}
 
-	runtime, err := rt.runBootstrapCurrentPlan(ctx, pipe.bl, mode)
+	fullRefresh, err := rt.shouldRunFullRemoteRefresh(ctx, false)
 	if err != nil {
+		return fmt.Errorf("sync: deciding whether to rescan OneDrive: %w", err)
+	}
+	done := &passes{}
+	if err := rt.runPasses(ctx, pipe, RunOptions{FullReconcile: fullRefresh}, done); err != nil || rt.isDraining() {
 		return err
 	}
-	if _, publishErr := rt.shortcuts.publishChildWork(ctx); publishErr != nil {
-		return publishErr
+
+	return rt.finishBootstrap(ctx, done, start)
+}
+
+// finishBootstrap does what follows the watch's first sync, whose passes came
+// to done.
+func (rt *watchRuntime) finishBootstrap(ctx context.Context, done *passes, start time.Time) error {
+	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventBootstrapQuiesced})
+	if done.executed {
+		rt.upkeep.afterSync(ctx, false)
 	}
-	rt.noteInstalledPlan(runtime.Gaps)
-	if runtime.Plan.Count() == 0 {
-		return rt.finishBootstrapWithoutActions(ctx, runtime.PendingRemoteObservation, start)
+	if err := rt.armFullRefreshTimer(ctx); err != nil {
+		return fmt.Errorf("sync: arming full remote refresh timer: %w", err)
 	}
 
-	// Commit the deferred delta token before dispatching bootstrap actions.
-	_, cursorCommitErr := rt.commitPendingRemoteObservation(ctx, runtime.PendingRemoteObservation)
-	if cursorCommitErr != nil {
-		return cursorCommitErr
-	}
-	// Dispatch through the watch runtime (same frontier path steady-state uses).
-	initialOutbox, _, err := rt.startRuntimeStage(ctx, runtime)
-	if err != nil {
-		return fmt.Errorf("starting transfers: %w", err)
-	}
-
-	// Wait for all bootstrap actions to complete.
-	if err := rt.runWatchUntilQuiescent(ctx, pipe, initialOutbox); err != nil {
-		return fmt.Errorf("finishing transfers: %w", err)
-	}
-	if rt.isDraining() {
-		// Bootstrap ended by draining, not by settling: nothing to arm.
+	if !done.executed {
+		rt.deps.logger.Info("bootstrap sync complete: no changes detected",
+			slog.String("run_id", rt.runID),
+			slog.Duration("duration", rt.deps.since(start)),
+		)
 		return nil
-	}
-
-	return rt.finishBootstrapAfterActions(ctx, start)
-}
-
-func (rt *watchRuntime) finishBootstrapWithoutActions(
-	ctx context.Context,
-	pendingRemoteObservation *syncobserve.RemoteObservationBatch,
-	start time.Time,
-) error {
-	if _, err := rt.commitPendingRemoteObservation(ctx, pendingRemoteObservation); err != nil {
-		return err
-	}
-	if err := rt.transition(watchEventBootstrapSettled); err != nil {
-		return err
-	}
-	rt.lookAgain()
-	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventBootstrapQuiesced})
-	if err := rt.armFullRefreshTimer(ctx); err != nil {
-		return fmt.Errorf("sync: arming full remote refresh timer: %w", err)
-	}
-	rt.deps.logger.Info("bootstrap sync complete: no changes detected",
-		slog.String("run_id", rt.runID),
-		slog.Duration("duration", rt.deps.since(start)),
-	)
-	return nil
-}
-
-func (rt *watchRuntime) finishBootstrapAfterActions(
-	ctx context.Context,
-	start time.Time,
-) error {
-	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventBootstrapQuiesced})
-	if err := rt.finishSettledPlan(ctx); err != nil {
-		return err
-	}
-	rt.upkeep.afterSync(ctx, false)
-	if err := rt.armFullRefreshTimer(ctx); err != nil {
-		return fmt.Errorf("sync: arming full remote refresh timer: %w", err)
 	}
 	rt.deps.logger.Info("bootstrap sync complete",
 		slog.String("run_id", rt.runID),
-		slog.Int("succeeded", rt.results.succeeded),
-		slog.Int("failed", rt.results.failed),
-		slog.Int("superseded", rt.results.superseded),
+		slog.Int("succeeded", done.report.Succeeded),
+		slog.Int("failed", done.report.Failed),
+		slog.Int("superseded", done.report.Superseded),
 		slog.Int("held", rt.sched.HeldCount()),
 		slog.Duration("duration", rt.deps.since(start)),
 	)
+
 	return nil
+}
+
+// startReplans gives the loop the dirty signals a running watch replans on.
+// Observation marks coarse dirty signals only; the snapshot refresh and the
+// plan come after the debounce. What the start's passes could not finish is
+// the first of them.
+func (rt *watchRuntime) startReplans(ctx context.Context, pipe *watchPipeline, opts WatchOptions) {
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferOn(rt.deps.logger, rt.deps.clock)
+	pipe.replanReady = rt.resources.dirtyBuf.FlushDebounced(ctx, resolveDebounce(opts))
+	if rt.results.superseded > 0 {
+		rt.markReplanNeeded()
+	}
+	rt.lookAgain()
 }
 
 // startObservers launches remote and local observer goroutines and stores

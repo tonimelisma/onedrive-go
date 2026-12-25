@@ -24,10 +24,6 @@ type failureSummaryEntry struct {
 // member has it and no store holds it.
 const noConditionSummaryGroup = "transient_failure"
 
-// overdueTrialDelay is the wait armed for a trial that is already due: it
-// fires at once, through the same timer and channel as every other trial.
-const overdueTrialDelay = time.Millisecond
-
 // armRetryTimer arms the retry timer for the next held-retry release. It
 // queries the earliest held retry deadline from the current runtime and sets
 // the timer. If the retry timer channel is already signaled (non-blocking send
@@ -182,7 +178,7 @@ func (flow *engineFlow) logFailureSummary() {
 	for _, name := range names {
 		g := groups[name]
 		if len(g.items) > aggregateThreshold {
-			flow.deps.logger.Info("Some files will be retried on the next sync",
+			flow.deps.logger.Info("Some files will be retried",
 				slog.String("condition_type", name),
 				slog.Int("count", len(g.items)),
 				slog.Any("sample_paths", g.samplePaths),
@@ -253,7 +249,9 @@ func (rt *watchRuntime) armTrialTimer() {
 
 	delay := earliest.Sub(rt.deps.now())
 	if delay <= 0 {
-		delay = overdueTrialDelay
+		rt.resetTrialTimer(nil)
+		signalTimerChannel(rt.timers.trialCh)
+		return
 	}
 
 	// Non-blocking send to the buffered(1) channel. If a signal is already

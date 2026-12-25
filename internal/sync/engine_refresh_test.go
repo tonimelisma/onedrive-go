@@ -778,9 +778,7 @@ func TestWatchPipelineCleanup_KeepsRefreshResultChannelUsable(t *testing.T) {
 	eng := newSingleOwnerEngine(t)
 	rt := testWatchRuntime(t, eng)
 
-	pipe, err := rt.initWatchInfra(t.Context(), syncdomain.SyncDownloadOnly, WatchOptions{})
-	require.NoError(t, err)
-	pipe.cleanup()
+	rt.startWorkers(t.Context(), syncdomain.SyncDownloadOnly).cleanup()
 
 	done := make(chan struct{})
 	go func() {

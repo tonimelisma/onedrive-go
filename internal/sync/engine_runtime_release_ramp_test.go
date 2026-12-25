@@ -308,7 +308,7 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
 	runner.sched.ResetWindows()
 	ctx := t.Context()
@@ -326,7 +326,7 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 	runner.sched.Queued(other)
 	runner.outbox = []*syncdomain.TrackedAction{pending, other}
 
-	err := runner.handleOneShotCompletion(ctx, nil, nil, nil, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+	err := runner.handleWatchActionCompletion(ctx, &watchPipeline{}, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   1,
 		Item:       syncfixture.ItemAt("failing.txt"),
 		Path:       "failing.txt",

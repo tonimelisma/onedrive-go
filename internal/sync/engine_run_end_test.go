@@ -3,7 +3,9 @@ package sync
 import (
 	"context"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -63,4 +65,31 @@ func TestRun_AResultThatEndsTheRunLosesNoOtherResult(t *testing.T) {
 			assert.Equal(t, []string{"late.txt"}, retryWorkPaths(t, eng.store))
 		})
 	}
+}
+
+// A watch's start is the sync a one-shot run makes: work that only another
+// pass over both sides can finish is finished before the observers start, not
+// by a replan after them.
+//
+// Validates: R-2.1.7, R-2.1.2
+//
+//stress:repeat
+func TestRunWatch_ItsStartPassesUntilNothingIsLeftToDoNow(t *testing.T) {
+	t.Parallel()
+
+	eng, remote, _, _ := supersededMoveTestEngine(t, func(string) error { return nil })
+	var atStart []string
+	started := make(chan struct{})
+	attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
+		if event.Type == engineDebugEventBootstrapQuiesced {
+			atStart = slices.Collect(maps.Keys(remote.tree()))
+			close(started)
+		}
+	})
+
+	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncBidirectional, quietWatchOptions())
+	synctest.ReceiveWithin(t, started, "the watch's first sync to end")
+	synctest.StopWatch(t, cancel, done)
+
+	assert.Contains(t, atStart, "dir-moved/a.txt", "the move OneDrive refused once is made by the start's next pass")
 }

@@ -43,7 +43,7 @@ func TestRunWatch_HousekeepingRunsBeforeTheFirstRefreshTimerIsArmed(t *testing.T
 		},
 	}
 
-	require.NoError(t, rt.finishBootstrapAfterActions(t.Context(), rt.deps.now()))
+	require.NoError(t, rt.finishBootstrap(t.Context(), &passes{executed: true, report: &Report{}}, rt.deps.now()))
 	t.Cleanup(func() { rt.resetRefreshTimer(nil) })
 
 	require.Len(t, armedWithPartial, 1, "the bootstrap arms one full remote refresh")

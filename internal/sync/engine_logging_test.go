@@ -179,7 +179,7 @@ func TestEngineLog_FollowsTheWatchLifecycle(t *testing.T) {
 	for _, record := range capture.With("watch phase changed") {
 		phases = append(phases, record.Attrs["from"]+" "+record.Attrs["to"])
 	}
-	assert.Equal(t, []string{"starting ready", "ready running", "running draining", "draining stopped"}, phases)
+	assert.Equal(t, []string{"starting bootstrap", "bootstrap ready", "ready running", "running draining", "draining stopped"}, phases)
 	complete := requireOneRecord(t, capture, "bootstrap sync complete: no changes detected", "")
 	assert.NotEmpty(t, complete.Attrs["duration"])
 	requireOneRecord(t, capture, "shutdown drain ended", "")

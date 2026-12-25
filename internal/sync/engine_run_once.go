@@ -6,20 +6,11 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
-
-// oneShotMaxPasses bounds the passes one RunOnce makes, and the follow-up
-// replans watch schedules by itself in a row. A plan made from a look that missed something leaves
-// work for the pass after it (lookGaps), and that work normally
-// finishes in the second pass. The bound only stops a run whose look is never
-// whole from looping; whatever is left is the next sync's work.
-const oneShotMaxPasses = 4
 
 // RunOnce executes a one-shot sync: a pass, and further passes while the
 // previous one left work for the next (R-2.1.7). Each pass:
@@ -64,64 +55,57 @@ func (e *Engine) RunOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 // runOnce is the one-shot sync RunOnce runs under its bound context.
 func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts RunOptions) (*Report, error) {
 	start := e.nowFunc()
-	runner := newOneShotRunner(e)
+	rt := newWatchRuntime(e)
 
-	runner.logPassStarting(1, mode, opts)
+	rt.logPassStarting(1, mode, opts)
 
-	bl, err := e.runStartup(ctx, runner.engineFlow)
+	bl, err := e.runStartup(ctx, rt.engineFlow)
 	if err != nil {
 		return nil, err
 	}
-
-	fullReconcile, err := runner.shouldRunFullRemoteRefresh(ctx, opts.FullReconcile)
-	if err != nil {
+	if opts.FullReconcile, err = rt.shouldRunFullRemoteRefresh(ctx, opts.FullReconcile); err != nil {
 		return nil, err
 	}
-	opts.FullReconcile = fullReconcile
 
 	if opts.DryRun {
-		return e.runOnceDryRun(ctx, runner, bl, mode, opts, start)
+		return e.runOnceDryRun(ctx, rt, bl, mode, opts, start)
 	}
 
-	var total *Report
-	var last oneShotPass
-	executed := false
-	for pass := 1; ; pass++ {
-		result, err := e.runOneShotLivePass(ctx, runner, bl, mode, opts)
-		total = total.withPass(result.report)
-		if total != nil {
-			total.Duration = e.since(start)
-		}
-		if err != nil {
-			return total, err
-		}
-		executed = executed || result.executed
-		last = result
-
-		if !runner.anotherPass(ctx, pass, &result) {
-			break
-		}
-
-		// A follow-up pass is an ordinary pass over freshly observed truth.
-		// It decides the full refresh again (the first pass's request is
-		// done) and never releases held deletes: those were confirmed by
-		// the first pass, and any held since are judged by the hold again.
-		runner = newOneShotRunner(e)
-		if bl, err = e.store.Load(ctx); err != nil {
-			return total, fmt.Errorf("sync: loading the synced state for follow-up pass: %w", err)
-		}
-		if opts.FullReconcile, err = runner.shouldRunFullRemoteRefresh(ctx, false); err != nil {
-			return total, err
-		}
-		opts.ConfirmDeletes = false
-		runner.logPassStarting(pass+1, mode, opts)
+	done := &passes{}
+	err = rt.syncOnce(ctx, bl, mode, opts, done)
+	if done.report != nil {
+		done.report.Duration = e.since(start)
+	}
+	if err != nil {
+		return done.report, err
 	}
 
-	if endErr := e.endOneShotRun(ctx, runner, opts, total, last, executed); endErr != nil {
-		return total, endErr
-	}
+	return done.report, e.endOneShotRun(ctx, rt, opts, done)
+}
 
-	return total, nil
+// syncOnce makes passes until nothing is left that another one can finish,
+// waiting out a pause OneDrive asked for that ends soon: a one-shot sync has
+// no later in which the loop could release what the pause holds.
+func (rt *watchRuntime) syncOnce(
+	ctx context.Context, bl syncdomain.SyncedState, mode syncdomain.SyncMode, opts RunOptions, done *passes,
+) error {
+	ctx, end := rt.begin(ctx)
+	defer end()
+	p := rt.startWorkers(ctx, mode)
+	defer p.cleanup()
+	p.bl = bl
+
+	for {
+		if err := rt.runPasses(ctx, p, opts, done); err != nil {
+			return err
+		}
+		if done.next != nextLookAt || !rt.waitOutPause(ctx, done.pauseEnds) {
+			return nil
+		}
+		if err := rt.prepareAnotherPass(ctx, p, &opts); err != nil {
+			return err
+		}
+	}
 }
 
 // endOneShotRun ends a live run after its last pass: the post-sync
@@ -131,38 +115,36 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 // keep the tree on every drain.
 func (e *Engine) endOneShotRun(
 	ctx context.Context,
-	runner *oneShotRunner,
+	rt *watchRuntime,
 	opts RunOptions,
-	total *Report,
-	last oneShotPass,
-	executed bool,
+	done *passes,
 ) error {
-	if executed || opts.ReleaseLocalTree {
-		runner.upkeep.afterSync(ctx, opts.ReleaseLocalTree)
+	if done.executed || opts.ReleaseLocalTree {
+		rt.upkeep.afterSync(ctx, opts.ReleaseLocalTree)
 	}
-	if err := e.reportWhatTheRunLeft(ctx, total, last); err != nil {
+	if err := e.reportWhatTheRunLeft(ctx, done); err != nil {
 		return err
 	}
 	if !opts.ReleaseLocalTree {
 		return nil
 	}
 
-	return e.releaseLocalTree(ctx, total)
+	return e.releaseLocalTree(ctx, done.report)
 }
 
 // reportWhatTheRunLeft adds to a live run's report the issues the store holds
 // after it (readIssuesTheRunLeft), and warns of what its last look missed,
 // which that pass counted: it may have planned nothing and logged no changes.
-func (e *Engine) reportWhatTheRunLeft(ctx context.Context, total *Report, last oneShotPass) error {
-	if total == nil {
+func (e *Engine) reportWhatTheRunLeft(ctx context.Context, done *passes) error {
+	if done.report == nil {
 		return nil
 	}
 
-	if last.gaps.any() {
+	if done.gaps.any() {
 		e.logger.Warn("sync ended with work left for the next sync")
 	}
 
-	return e.readIssuesTheRunLeft(ctx, total)
+	return e.readIssuesTheRunLeft(ctx, done.report)
 }
 
 // readIssuesTheRunLeft reads, from the snapshot `status` reads and with
@@ -189,41 +171,6 @@ func (e *Engine) readIssuesTheRunLeft(ctx context.Context, report *Report) error
 	return nil
 }
 
-// oneShotPass is what one live pass of RunOnce did.
-type oneShotPass struct {
-	gaps     lookGaps
-	left     leftSteps
-	report   *Report
-	executed bool
-}
-
-// anotherPass decides whether RunOnce runs another pass after this one, and
-// waits out a pause first that OneDrive asked for.
-func (r *oneShotRunner) anotherPass(ctx context.Context, pass int, result *oneShotPass) bool {
-	state := passState{
-		gaps: result.gaps, left: result.left, succeeded: result.report.Succeeded, superseded: result.report.Superseded,
-		pass: pass, maxPasses: r.hooks.oneShotPasses(), pauseEnds: r.pauseEnds(ctx),
-	}
-	next := state.whatNext()
-	again := ctx.Err() == nil && (next == nextLookNow || next == nextLookAt && r.waitOutPause(ctx, state.pauseEnds))
-	r.deps.logger.Debug("what follows a sync pass",
-		slog.String("run_id", r.runID),
-		slog.Int("pass", pass),
-		slog.String("next", string(next)),
-		slog.Bool("another_pass", again),
-		slog.Bool("canceled", ctx.Err() != nil),
-		slog.Bool("pass_limit_reached", pass >= state.maxPasses),
-		slog.Bool("look_missed_something", state.gaps.missed),
-		slog.Bool("shared_folder_covered", state.gaps.covered),
-		slog.Int("succeeded", state.succeeded),
-		slog.Int("superseded", state.superseded),
-		slog.Int("failed", state.left.failures()),
-		slog.Int("undone", state.left.undone),
-	)
-
-	return again
-}
-
 // oneShotScopeWaitLimit is the longest a one-shot sync waits for a paused
 // scope's next trial before it leaves the work to the next sync. A 429's
 // Retry-After is usually seconds; a pause of hours is the next sync's.
@@ -233,142 +180,47 @@ const oneShotScopeWaitLimit = 10 * time.Minute
 // A 429 or a 503 with Retry-After pauses the drive and, by design, ends the
 // pass with the remaining work taken back; a pause of seconds is no reason to
 // leave that work to the next sync (R-2.1.7).
-func (r *oneShotRunner) waitOutPause(ctx context.Context, ends time.Time) bool {
-	wait := ends.Sub(r.deps.now())
+func (rt *watchRuntime) waitOutPause(ctx context.Context, ends time.Time) bool {
+	wait := ends.Sub(rt.deps.now())
 	switch {
 	case wait > oneShotScopeWaitLimit:
-		r.deps.logger.Info("OneDrive paused this drive for longer than a sync waits; the remaining work is the next sync's",
+		rt.deps.logger.Info("OneDrive paused this drive for longer than a sync waits; the remaining work is the next sync's",
 			slog.Duration("pause", wait.Round(time.Second)))
 		return false
 	case wait <= 0:
 		return true
 	}
-	r.deps.logger.Info("OneDrive asked for a pause; waiting before the next pass", slog.Duration("pause", wait.Round(time.Second)))
-	if err := r.waitFor(ctx, wait); err != nil {
-		r.deps.logger.Debug("the wait for OneDrive's pause to end was cut short", slog.Any("error", err))
+	rt.deps.logger.Info("OneDrive asked for a pause; waiting before the next pass", slog.Duration("pause", wait.Round(time.Second)))
+	if err := rt.waitFor(ctx, wait); err != nil {
+		rt.deps.logger.Debug("the wait for OneDrive's pause to end was cut short", slog.Any("error", err))
 		return false
 	}
 
 	return true
 }
 
-// pauseEnds is when the soonest trial of a pause is due that holds work back,
-// zero when none does.
-func (r *oneShotRunner) pauseEnds(ctx context.Context) time.Time {
-	trialAt, paused := r.sched.EarliestPauseTrialAt()
-	if !paused || r.countWorkBlockedUnderPause(ctx) == 0 {
-		return time.Time{}
-	}
-
-	return trialAt
-}
-
-// countWorkBlockedUnderPause is how many retry rows a pause scope holds: the
-// requests the pause refused, which the report counts as failed, plus any
-// the pass never dispatched. A store error counts as nothing held: the next
-// sync picks the rows up as before the wait existed.
-func (r *oneShotRunner) countWorkBlockedUnderPause(ctx context.Context) int {
-	rows, err := r.deps.store.ListBlockedRetryWork(ctx)
-	if err != nil {
-		r.deps.logger.Debug("listing blocked retry work for the one-shot pause wait", slog.Any("error", err))
-		return 0
-	}
-	count := 0
-	for i := range rows {
-		if syncsched.IsPauseScope(rows[i].ScopeKey) {
-			count++
-		}
-	}
-
-	return count
-}
-
 // waitFor blocks for d or until ctx ends, through the run's wait seam so
 // tests advance their clock instead of sleeping, else on the run's clock.
-func (r *oneShotRunner) waitFor(ctx context.Context, d time.Duration) error {
-	if r.hooks.wait != nil {
-		return r.hooks.wait(ctx, d)
+func (rt *watchRuntime) waitFor(ctx context.Context, d time.Duration) error {
+	if rt.hooks.wait != nil {
+		return rt.hooks.wait(ctx, d)
 	}
-	if err := r.deps.clock.Sleep(ctx, d); err != nil {
+	if err := rt.deps.clock.Sleep(ctx, d); err != nil {
 		return fmt.Errorf("sync: one-shot pause wait: %w", err)
 	}
 
 	return nil
 }
 
-// runOneShotLivePass observes both sides, plans and executes one pass.
-func (e *Engine) runOneShotLivePass(
-	ctx context.Context,
-	runner *oneShotRunner,
-	bl syncdomain.SyncedState,
-	mode syncdomain.SyncMode,
-	opts RunOptions,
-) (oneShotPass, error) {
-	passStart := e.nowFunc()
-
-	runtime, err := runner.runLiveCurrentPlan(ctx, bl, mode, opts)
-	if err != nil {
-		return oneShotPass{}, err
-	}
-	if _, publishErr := runner.shortcuts.publishChildWork(ctx); publishErr != nil {
-		return oneShotPass{}, publishErr
-	}
-
-	// The decision is made: the deferred observation progress is committed.
-	if _, err = runner.commitPendingRemoteObservation(ctx, runtime.PendingRemoteObservation); err != nil {
-		return oneShotPass{}, err
-	}
-
-	plan := runtime.Plan
-	report := runtime.Report
-	planned := plan.Count() // the run takes the actions out of the plan
-
-	if planned == 0 {
-		return e.passWithoutActions(passStart, mode, opts, runtime), nil
-	}
-
-	// Execute plan: run workers, drain results (failures, 403s, upload issues).
-	executeStart := e.nowFunc()
-	err = runner.executePreparedPlan(ctx, runtime, bl)
-	runner.logPlanExecuted(report, planned, e.since(executeStart), err)
-	if err != nil {
-		report.Duration = e.since(passStart)
-		e.collector().RecordExecute(planned, report.Succeeded, report.Failed, e.since(executeStart))
-		return oneShotPass{report: report}, err
-	}
-	e.collector().RecordExecute(planned, report.Succeeded, report.Failed, e.since(executeStart))
-
-	report.Duration = e.since(passStart)
-	e.logRunOnceCompletion(report)
-
-	return oneShotPass{report: report, gaps: runtime.Gaps, left: runner.leftSteps(), executed: true}, nil
-}
-
-// passWithoutActions is the pass of a plan with nothing to execute. It keeps
-// that the plan is unfinished: what its look missed is still the next sync's.
-func (e *Engine) passWithoutActions(passStart time.Time, mode syncdomain.SyncMode, opts RunOptions, runtime *runtimePlan) oneShotPass {
-	report := runtime.Report
-	if report.DeferredByMode.Total() == 0 && report.HeldLocalDeletes+report.HeldRemoteDeletes == 0 {
-		report = e.completeRunOnceWithoutChanges(passStart, mode, opts)
-	} else {
-		report.Duration = e.since(passStart)
-		e.logRunOnceCompletion(report)
-	}
-
-	report.recordLeft(leftSteps{}, runtime.Gaps)
-
-	return oneShotPass{report: report, gaps: runtime.Gaps}
-}
-
 func (e *Engine) runOnceDryRun(
 	ctx context.Context,
-	runner *oneShotRunner,
+	rt *watchRuntime,
 	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 	start time.Time,
 ) (*Report, error) {
-	runtime, err := runner.runDryRunCurrentPlan(ctx, bl, mode, opts)
+	runtime, err := rt.runDryRunCurrentPlan(ctx, bl, mode, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -376,100 +228,6 @@ func (e *Engine) runOnceDryRun(
 	e.emitPlannedActivity(runtime.Plan)
 
 	return e.completeDryRunReport(start, runtime.Report), nil
-}
-
-func (r *oneShotRunner) executePreparedPlan(
-	ctx context.Context,
-	runtime *runtimePlan,
-	bl syncdomain.SyncedState,
-) error {
-	plan := runtime.Plan
-	report := runtime.Report
-	if plan.Count() == 0 {
-		return nil
-	}
-
-	// Reset engine counters for this pass.
-	r.resetResultStats()
-	// Unbuffered like watch's: admitted work stays engine-owned, in the
-	// results loop's outbox, until a worker actually takes it, so a scope
-	// that activates can still take it back (R-6.8.24).
-	r.dispatchCh = make(chan *syncdomain.TrackedAction)
-	initialOutbox, done, err := r.dispatchInitialReadyActions(ctx, runtime)
-	if err != nil {
-		return err
-	}
-	if done {
-		return nil
-	}
-
-	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{
-		Config:           r.exec,
-		Dispatch:         r.dispatchCh,
-		Logger:           r.deps.logger,
-		CompletionBuffer: r.completionBuffer(),
-		Perf:             r.deps.perf,
-		Serialize:        r.hooks.serializeWorkers,
-		Clock:            r.deps.clock,
-		Steps:            r.stepBook,
-	})
-	// The pass's context is the workers' run: a fatal completion ends it, and
-	// with it the run, so what it interrupts completes as a shutdown.
-	// Its stop has one deadline (withRunStop), which the workers' detached
-	// store writes after the cancel share.
-	runCtx, cancelPass := context.WithCancelCause(ctx)
-	defer cancelPass(errOneShotPassEnded)
-	runCtx = r.withRunStop(runCtx)
-	pool.Start(runCtx, r.cfg.transferWorkers)
-
-	// Process completions until the engine-owned runtime settles. Held retry/scope
-	// actions stay in flight, so an action in flight need not be with a worker.
-	failPass := func() { cancelPass(errOneShotPassFailed) }
-	drainErr := r.runResultsLoopWithInitialOutbox(runCtx, failPass, bl, pool.Completions(), initialOutbox)
-	pool.Stop()
-	if drainErr != nil {
-		r.recordPassCounts(report, runtime.Gaps)
-		report.Errors = append(report.Errors, drainErr)
-		return drainErr
-	}
-
-	// End-of-pass failure summary — aggregates failures by issue type so
-	// bulk sync produces WARN summaries instead of per-item noise (R-6.6.12).
-	r.logFailureSummary()
-
-	r.recordPassCounts(report, runtime.Gaps)
-	return nil
-}
-
-// completionBuffer is the size of the completions channel of a one-shot pass:
-// one place for each worker and one more, which is as many completions as can
-// wait at once. The results loop hands out an action only after it found the
-// channel empty (runResultsLoopWithOutbox), when no more than the workers'
-// own actions can still finish. So a worker never waits to report, and none of
-// its reports is dropped when the pass is canceled.
-func (r *oneShotRunner) completionBuffer() int {
-	return syncexec.PoolWorkerCount(r.cfg.transferWorkers, r.hooks.serializeWorkers) + 1
-}
-
-func (r *oneShotRunner) dispatchInitialReadyActions(
-	ctx context.Context,
-	runtime *runtimePlan,
-) ([]*syncdomain.TrackedAction, bool, error) {
-	report := runtime.Report
-	initialOutbox, dispatched, err := r.startRuntimeStage(ctx, runtime)
-	if err != nil {
-		r.recordPassCounts(report, runtime.Gaps)
-		report.Errors = append(report.Errors, err)
-		return nil, true, err
-	}
-
-	if !dispatched {
-		r.logFailureSummary()
-		r.recordPassCounts(report, runtime.Gaps)
-		return nil, true, nil
-	}
-
-	return initialOutbox, false, nil
 }
 
 // buildReportFromCounts populates a Report with plan counts and directionally
@@ -680,12 +438,3 @@ func markOrphansForReupload(orphans []syncdomain.RemoteItem) {
 		orphans[i].ReuploadLocal = true
 	}
 }
-
-// The causes of a one-shot pass context's cancel: a completion that failed
-// the pass (which RunOnce then returns), or the pass's end.
-//
-//nolint:gosec // G101 reads "Pass" in the names as a password; these are cancel causes, not credentials
-const (
-	errOneShotPassFailed syncdomain.CancelCauseError = "sync: one-shot pass failed"
-	errOneShotPassEnded  syncdomain.CancelCauseError = "sync: one-shot pass ended"
-)

@@ -163,8 +163,7 @@ func TestCancelCauses_AnswerToCanceledAndNameTheirCancel(t *testing.T) {
 	}{
 		{name: "action returned", cause: syncexec.ErrActionReturned},
 		{name: "worker pool stopped", cause: syncexec.ErrWorkerPoolStopped},
-		{name: "one-shot pass failed", cause: errOneShotPassFailed},
-		{name: "one-shot pass ended", cause: errOneShotPassEnded},
+		{name: "the run failed", cause: errRunFailed},
 	} {
 		require.ErrorIs(t, tc.cause, context.Canceled, tc.name)
 		require.NotErrorIs(t, tc.cause, context.DeadlineExceeded, tc.name)

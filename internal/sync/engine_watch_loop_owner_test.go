@@ -494,7 +494,7 @@ func TestWatchRuntime_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *test
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestWatchRuntime_InitWatchInfraUsesUnbufferedDispatch(t *testing.T) {
+func TestWatchRuntime_StartWorkersUsesUnbufferedDispatch(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -502,17 +502,15 @@ func TestWatchRuntime_InitWatchInfraUsesUnbufferedDispatch(t *testing.T) {
 	rt := newWatchRuntime(eng.Engine)
 	ctx, cancel := context.WithCancel(t.Context())
 
-	pipe, err := rt.initWatchInfra(ctx, syncdomain.SyncBidirectional, WatchOptions{})
-	require.NoError(t, err)
+	pipe := rt.startWorkers(ctx, syncdomain.SyncBidirectional)
 	require.NotNil(t, pipe)
 	defer func() {
 		cancel()
 		pipe.cleanup()
 	}()
 
-	assert.Equal(t, watchDispatchBuf, cap(rt.dispatchCh))
 	assert.Equal(t, 0, cap(rt.dispatchCh), "watch dispatch must stay unbuffered so queued work remains engine-owned")
-	assert.Equal(t, watchCompletionBuf, cap(pipe.completions))
+	assert.Equal(t, rt.cfg.poolSize+1, cap(pipe.completions), "a worker never waits to report")
 }
 
 // Validates: R-2.4.8

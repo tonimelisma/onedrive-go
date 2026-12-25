@@ -62,9 +62,8 @@ func distinctJitter() func(time.Duration) time.Duration {
 // A released ramp batch reached the drive in one instant. Its members must
 // be admitted at distinct instants spread over syncsched.ReleaseBatchAdmissionWindow
 // of the release, on the engine clock; the trial that honors the
-// server-given Retry-After is not jittered; and a one-shot pass, which has
-// no runtime signals, waits for its parked members in-loop and still
-// completes the backlog.
+// server-given Retry-After is not jittered; and a one-shot pass waits for its
+// parked members and still completes the backlog.
 func TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow(t *testing.T) {
 	t.Parallel()
 
@@ -72,7 +71,10 @@ func TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow(t *testing.T) {
 		files        = 20
 		workers      = 4
 		windowBudget = 3
-		window       = time.Second
+		// The server's window, and so the wait between trials, is far longer
+		// than the admission window the clock follows: a trial's own timer,
+		// which guards against one that never ends, moves nothing.
+		window = time.Minute
 	)
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -107,7 +109,7 @@ func TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow(t *testing.T) {
 	limiter.setBudget(1000)
 	clock.Advance(block.NextTrialAt.Sub(clock.Now()))
 	trialAt := clock.Now()
-	clock.AutoAdvanceTimers(t)
+	clock.AutoAdvanceTimers(t, syncsched.ReleaseBatchAdmissionWindow)
 	trace.beginPass()
 	_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)

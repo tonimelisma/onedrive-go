@@ -7,12 +7,12 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// logPassStarting opens a one-shot pass. Whether the pass checks the whole of
+// logPassStarting opens a pass. Whether the pass checks the whole of
 // OneDrive is decided after the first one starts, so full_reconcile is what
 // the run asked for there and what was decided on a follow-up pass.
-func (r *oneShotRunner) logPassStarting(pass int, mode syncdomain.SyncMode, opts RunOptions) {
-	r.deps.logger.Info("sync pass starting",
-		slog.String("run_id", r.runID),
+func (rt *watchRuntime) logPassStarting(pass int, mode syncdomain.SyncMode, opts RunOptions) {
+	rt.deps.logger.Info("sync pass starting",
+		slog.String("run_id", rt.runID),
 		slog.Int("pass", pass),
 		slog.String("mode", mode.String()),
 		slog.Bool("dry_run", opts.DryRun),
@@ -24,9 +24,9 @@ func (r *oneShotRunner) logPassStarting(pass int, mode syncdomain.SyncMode, opts
 
 // logPlanExecuted closes the run of a plan's actions. The caller of the run
 // reports err; the record only says the actions did not all run.
-func (r *oneShotRunner) logPlanExecuted(report *Report, actions int, duration time.Duration, err error) {
-	r.deps.logger.Debug("plan executed",
-		slog.String("run_id", r.runID),
+func (rt *watchRuntime) logPlanExecuted(report *Report, actions int, duration time.Duration, err error) {
+	rt.deps.logger.Debug("plan executed",
+		slog.String("run_id", rt.runID),
 		slog.Bool("completed", err == nil),
 		slog.Int("actions", actions),
 		slog.Int("succeeded", report.Succeeded),
@@ -35,24 +35,6 @@ func (r *oneShotRunner) logPlanExecuted(report *Report, actions int, duration ti
 		slog.Int("left_for_next_sync", report.LeftForNextSync),
 		slog.Duration("duration", duration),
 	)
-}
-
-func (e *Engine) completeRunOnceWithoutChanges(
-	start time.Time,
-	mode syncdomain.SyncMode,
-	opts RunOptions,
-) *Report {
-	e.logger.Info("sync pass complete: no changes detected",
-		slog.Duration("duration", e.since(start)),
-	)
-
-	report := &Report{
-		Mode:     mode,
-		DryRun:   opts.DryRun,
-		Duration: e.since(start),
-	}
-
-	return report
 }
 
 func (e *Engine) completeDryRunReport(start time.Time, report *Report) *Report {
@@ -71,12 +53,14 @@ func (e *Engine) completeDryRunReport(start time.Time, report *Report) *Report {
 	return report
 }
 
-func (e *Engine) logRunOnceCompletion(report *Report) {
-	if report == nil {
+// logPassComplete closes a pass whose plan has settled.
+func (rt *watchRuntime) logPassComplete(report *Report, planned int) {
+	if planned == 0 && report.DeferredByMode.Total() == 0 && report.HeldLocalDeletes+report.HeldRemoteDeletes == 0 {
+		rt.deps.logger.Info("sync pass complete: no changes detected", slog.Duration("duration", report.Duration))
 		return
 	}
 
-	e.logger.Info("sync pass complete",
+	rt.deps.logger.Info("sync pass complete",
 		slog.Duration("duration", report.Duration),
 		slog.Int("succeeded", report.Succeeded),
 		slog.Int("failed", report.Failed),

@@ -28,15 +28,15 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 16)
 
 	for _, actionID := range []int64{1, 2, 3} {
-		runner.sched.Track(&syncdomain.Action{
+		runner.sched.Running(runner.sched.Track(&syncdomain.Action{
 			Item: syncfixture.ItemAt("action.txt"),
 			Path: "action.txt",
 			Type: syncdomain.ActionUpload,
-		}, actionID)
+		}, actionID))
 	}
 
 	results := make(chan syncdomain.ActionCompletion, 3)
@@ -68,7 +68,7 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 	close(results)
 
 	err := synctest.RunWithin(t, t.Context(), "the results loop to finish its closed channel", func(ctx context.Context) error {
-		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, results, nil)
+		return runner.runWatchUntilQuiescent(ctx, &watchPipeline{completions: results}, nil)
 	})
 	require.NoError(t, err)
 
@@ -84,24 +84,24 @@ func TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady(t *testing
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
 
-	runner.sched.Track(&syncdomain.Action{
+	runner.sched.Running(runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("root.txt"),
 		Path: "root.txt",
-	}, 1)
+	}, 1))
 	queued := runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("queued.txt"),
 		Path: "queued.txt",
 	}, 2)
-	runner.sched.Track(&syncdomain.Action{
+	runner.sched.Running(runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionDownload,
 		Item: syncfixture.ItemAt("auth.txt"),
 		Path: "auth.txt",
-	}, 3)
+	}, 3))
 
 	results := make(chan syncdomain.ActionCompletion, 2)
 	results <- syncdomain.ActionCompletion{
@@ -123,7 +123,7 @@ func TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady(t *testing
 	close(results)
 
 	err := synctest.RunWithin(t, t.Context(), "the results loop to stop on the unauthorized completion", func(ctx context.Context) error {
-		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, results, []*syncdomain.TrackedAction{queued})
+		return runner.runWatchUntilQuiescent(ctx, &watchPipeline{completions: results}, []*syncdomain.TrackedAction{queued})
 	})
 	require.ErrorIs(t, err, graph.ErrUnauthorized)
 	assert.Equal(t, 0, runner.sched.InFlight())
@@ -206,7 +206,7 @@ func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry(t *testing.
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 
 	root := runner.sched.Track(&syncdomain.Action{
@@ -216,11 +216,9 @@ func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry(t *testing.
 	}, 1)
 	runner.sched.Running(root)
 
-	err := runner.handleOneShotCompletion(
+	err := runner.handleWatchActionCompletion(
 		t.Context(),
-		nil,
-		nil,
-		nil,
+		&watchPipeline{},
 		syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 			ActionID:   1,
 			Item:       syncfixture.ItemAt("root.txt"),
@@ -266,11 +264,11 @@ func TestEngineFlow_CompleteOutboxAsShutdown_CompletesTrackedActions(t *testing.
 // Validates: R-2.10.5, R-6.8
 //
 //stress:repeat
-func TestOneShotRunner_HandleOneShotCompletion_AfterFatalReleasesNothing(t *testing.T) {
+func TestHandleWatchActionCompletion_AfterFatalReleasesNothing(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 
 	runner.sched.Track(&syncdomain.Action{
@@ -286,11 +284,10 @@ func TestOneShotRunner_HandleOneShotCompletion_AfterFatalReleasesNothing(t *test
 	}, 2)
 	runner.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
-	err := runner.handleOneShotCompletion(
+	require.True(t, runner.endAfter(t.Context(), assert.AnError))
+	_, err := runner.handleDrainingCompletion(
 		t.Context(),
-		nil,
-		nil,
-		assert.AnError,
+		&watchPipeline{},
 		&syncdomain.ActionCompletion{
 			ActionID:   1,
 			Item:       syncfixture.ItemAt("root.txt"),
@@ -298,9 +295,11 @@ func TestOneShotRunner_HandleOneShotCompletion_AfterFatalReleasesNothing(t *test
 			ActionType: syncdomain.ActionUpload,
 			Success:    true,
 		},
+		true,
 	)
 
-	require.ErrorIs(t, err, assert.AnError)
+	require.NoError(t, err)
+	require.ErrorIs(t, runner.loop.failed, assert.AnError)
 	assert.Empty(t, runner.outbox, "a stopping run dispatches nothing")
 	assert.Equal(t, 1, runner.sched.InFlight(), "the work that is due stays held for the next sync")
 	assert.True(t, runner.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&held.Action).Key()))
@@ -309,11 +308,11 @@ func TestOneShotRunner_HandleOneShotCompletion_AfterFatalReleasesNothing(t *test
 // Validates: R-2.10.5, R-6.8
 //
 //stress:repeat
-func TestOneShotRunner_HandleOneShotCompletion_AfterCancelReleasesNothing(t *testing.T) {
+func TestHandleWatchActionCompletion_AfterCancelReleasesNothing(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 
 	runner.sched.Track(&syncdomain.Action{
@@ -332,11 +331,10 @@ func TestOneShotRunner_HandleOneShotCompletion_AfterCancelReleasesNothing(t *tes
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := runner.handleOneShotCompletion(
+	runner.beginWatchDrain(ctx)
+	_, err := runner.handleDrainingCompletion(
 		ctx,
-		nil,
-		nil,
-		nil,
+		&watchPipeline{},
 		&syncdomain.ActionCompletion{
 			ActionID:   1,
 			Item:       syncfixture.ItemAt("root.txt"),
@@ -344,6 +342,7 @@ func TestOneShotRunner_HandleOneShotCompletion_AfterCancelReleasesNothing(t *tes
 			ActionType: syncdomain.ActionUpload,
 			Success:    true,
 		},
+		true,
 	)
 
 	require.NoError(t, err)
@@ -355,11 +354,11 @@ func TestOneShotRunner_HandleOneShotCompletion_AfterCancelReleasesNothing(t *tes
 // Validates: R-2.10.33
 //
 //stress:repeat
-func TestOneShotRunner_RunResultsLoopIdle_ReleasesDueHeldWorkBeforeBlocking(t *testing.T) {
+func TestRunWatchUntilQuiescent_ReleasesDueHeldWorkBeforeBlocking(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 
 	action := runner.sched.Track(&syncdomain.Action{
@@ -390,7 +389,7 @@ func TestOneShotRunner_RunResultsLoopIdle_ReleasesDueHeldWorkBeforeBlocking(t *t
 	})
 
 	err := synctest.RunWithin(t, ctx, "the one-shot results loop to release due held work while idle", func(loopCtx context.Context) error {
-		return runner.runResultsLoopWithInitialOutbox(loopCtx, nil, nil, results, nil)
+		return runner.runWatchUntilQuiescent(loopCtx, &watchPipeline{completions: results}, nil)
 	})
 	require.NoError(t, err)
 

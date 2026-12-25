@@ -13,56 +13,17 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-func (r *oneShotRunner) runLiveCurrentPlan(
+// runCurrentPlan observes both sides and plans on what they hold.
+func (rt *watchRuntime) runCurrentPlan(
 	ctx context.Context,
 	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 ) (*runtimePlan, error) {
-	observeStart := r.deps.now()
-	pendingRemoteObservation, err := r.observeAndCommitCurrentState(ctx, bl, opts.FullReconcile)
-	if err != nil {
-		return nil, err
-	}
-	observation, err := r.loadCommittedCurrentObservation(ctx, pendingRemoteObservation)
-	if err != nil {
-		return nil, err
-	}
-	r.deps.perf.RecordObserve(observation.observedPaths, r.deps.since(observeStart))
-
-	return r.buildRuntimePlan(ctx, mode, opts, observation)
-}
-
-func (r *oneShotRunner) runDryRunCurrentPlan(
-	ctx context.Context,
-	bl syncdomain.SyncedState,
-	mode syncdomain.SyncMode,
-	opts RunOptions,
-) (*runtimePlan, error) {
-	observeStart := r.deps.now()
-	observation, err := r.loadDryRunCurrentObservation(ctx, bl, opts.FullReconcile)
-	if err != nil {
-		return nil, err
-	}
-	r.deps.perf.RecordObserve(observation.observedPaths, r.deps.since(observeStart))
-
-	return r.buildPlan(ctx, mode, opts, observation)
-}
-
-func (rt *watchRuntime) runBootstrapCurrentPlan(
-	ctx context.Context,
-	bl syncdomain.SyncedState,
-	mode syncdomain.SyncMode,
-) (*runtimePlan, error) {
-	fullRefresh, err := rt.shouldRunFullRemoteRefresh(ctx, false)
-	if err != nil {
-		return nil, fmt.Errorf("sync: deciding whether to rescan OneDrive: %w", err)
-	}
-
 	observeStart := rt.deps.now()
-	pendingRemoteObservation, err := rt.observeAndCommitCurrentState(ctx, bl, fullRefresh)
+	pendingRemoteObservation, err := rt.observeAndCommitCurrentState(ctx, bl, opts.FullReconcile)
 	if err != nil {
-		return nil, fmt.Errorf("checking for changes: %w", err)
+		return nil, err
 	}
 	observation, err := rt.loadCommittedCurrentObservation(ctx, pendingRemoteObservation)
 	if err != nil {
@@ -70,7 +31,23 @@ func (rt *watchRuntime) runBootstrapCurrentPlan(
 	}
 	rt.deps.perf.RecordObserve(observation.observedPaths, rt.deps.since(observeStart))
 
-	return rt.buildRuntimePlan(ctx, mode, RunOptions{}, observation)
+	return rt.buildRuntimePlan(ctx, mode, opts, observation)
+}
+
+func (rt *watchRuntime) runDryRunCurrentPlan(
+	ctx context.Context,
+	bl syncdomain.SyncedState,
+	mode syncdomain.SyncMode,
+	opts RunOptions,
+) (*runtimePlan, error) {
+	observeStart := rt.deps.now()
+	observation, err := rt.loadDryRunCurrentObservation(ctx, bl, opts.FullReconcile)
+	if err != nil {
+		return nil, err
+	}
+	rt.deps.perf.RecordObserve(observation.observedPaths, rt.deps.since(observeStart))
+
+	return rt.buildPlan(ctx, mode, opts, observation)
 }
 
 // runSteadyStateCurrentPlan plans on the local truth the replan just

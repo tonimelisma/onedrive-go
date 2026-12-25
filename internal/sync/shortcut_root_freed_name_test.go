@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -228,7 +227,7 @@ func TestWatchRuntime_ASharedFolderTakesTheNameOnceTheUsersFolderLeft(t *testing
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "docs"), filepath.Join(syncRoot, "docs-old")))
 	*published = syncshortcut.ShortcutChildWorkSnapshot{}
 
-	require.NoError(t, rt.finishBootstrapAfterActions(t.Context(), time.Now()))
+	require.NoError(t, rt.finishSettledPlan(t.Context()))
 
 	assert.FileExists(t, filepath.Join(syncRoot, "docs", "of-a"))
 	roots := make([]string, 0, 2)

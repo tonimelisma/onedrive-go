@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -30,7 +31,7 @@ type passState struct {
 	succeeded, superseded int
 	// left is what is not done; its failures wait for their retry.
 	left leftSteps
-	// pass counts the passes in a row that sync made by itself, this one
+	// pass counts the passes in a row that the run made by itself, this one
 	// included. Past oneShotMaxPasses whatever is left waits.
 	pass, maxPasses int
 	// pauseEnds is when a pause OneDrive asked for ends that holds some of the
@@ -56,9 +57,9 @@ const (
 	nextUser nextStep = "wait for the user"
 )
 
-// whatNext decides whether a sync is done, looks again, or waits. A one-shot
-// run makes the next pass or ends by it, and a watch looks again at once or
-// arms its timer by it.
+// whatNext decides whether a sync is done, looks again, or waits. The passes of
+// a one-shot sync and of a watch's start go on or end by it (runPasses), and a
+// running watch looks again at once or arms its timer by it (lookAgain).
 //
 // Another pass has to be able to finish something: a superseded step meets the
 // fresh truth, and a look that missed an item is worth repeating at once only
@@ -81,6 +82,23 @@ func (p *passState) whatNext() nextStep {
 		return nextUser
 	default:
 		return nextDone
+	}
+}
+
+// logFields are what a record of the decision next says it was made from.
+func (p *passState) logFields(runID string, next nextStep) []any {
+	return []any{
+		slog.String("run_id", runID),
+		slog.String("next", string(next)),
+		slog.Int("pass", p.pass),
+		slog.Bool("running", p.running),
+		slog.Bool("pass_limit_reached", p.pass >= p.maxPasses),
+		slog.Bool("look_missed_something", p.gaps.missed),
+		slog.Bool("shared_folder_covered", p.gaps.covered),
+		slog.Int("succeeded", p.succeeded),
+		slog.Int("superseded", p.superseded),
+		slog.Int("failed", p.left.failures()),
+		slog.Int("undone", p.left.undone),
 	}
 }
 

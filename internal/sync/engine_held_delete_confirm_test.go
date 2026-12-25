@@ -49,11 +49,15 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 	}
 
 	ctx, end := eng.beginRun(t.Context())
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	require.NoError(t, runner.acceptHeldDeleteConfirmation(ctx, shown))
 	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
-	pass, err := eng.runOneShotLivePass(ctx, runner, bl, syncdomain.SyncBidirectional, RunOptions{})
+	p := runner.startWorkers(ctx, syncdomain.SyncBidirectional)
+	p.bl = bl
+	pass := &passes{}
+	err = runner.runPass(ctx, p, RunOptions{}, pass)
+	p.cleanup()
 	require.NoError(t, end(err))
 	require.NotNil(t, pass.report)
 
@@ -66,7 +70,7 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 
 	// The first set is gone; confirming it again names a set that is not
 	// the one held now.
-	stale := newOneShotRunner(eng.Engine)
+	stale := newWatchRuntime(eng.Engine)
 	err = stale.acceptHeldDeleteConfirmation(t.Context(), shown)
 	require.ErrorIs(t, err, ErrHeldDeletesChanged)
 	assert.Contains(t, err.Error(), "70 were shown, 70 are held now")

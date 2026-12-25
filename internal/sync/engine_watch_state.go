@@ -58,11 +58,8 @@ type watchLoopState struct {
 type watchLookState struct {
 	// gaps is empty once the loop has done what follows the plan.
 	gaps lookGaps
-	// succeededAt and supersededAt are the runtime's result counters when the
-	// plan was installed.
-	succeededAt, supersededAt int
-	// queued: the loop asked for the next replan itself; streak counts the
-	// consecutive ones, bounded like the passes of a one-shot sync.
+	// queued: the run asked for the next plan itself; streak counts the
+	// consecutive ones, bounded by oneShotMaxPasses.
 	queued bool
 	streak int
 }
@@ -567,9 +564,9 @@ func (rt *watchRuntime) hasActiveRefresh() bool {
 	return rt.resources.refreshActive
 }
 
-// noteInstalledPlan records what the look of a newly installed plan did not
-// settle. A replan the loop queued itself extends the streak; any other
-// starts a new one.
+// noteInstalledPlan starts the counts of a newly installed plan and records
+// what its look did not settle. A plan the run asked for itself extends the
+// streak; any other starts a new one.
 func (rt *watchRuntime) noteInstalledPlan(gaps lookGaps) {
 	look := &rt.loop.look
 	if look.queued {
@@ -579,39 +576,39 @@ func (rt *watchRuntime) noteInstalledPlan(gaps lookGaps) {
 	}
 	look.queued = false
 	look.gaps = gaps
-	look.succeededAt, look.supersededAt = rt.results.succeeded, rt.results.superseded
-	rt.results.open = nil // the retired plan's
+	rt.logFailureSummary() // the retired plan's
+	rt.resetResultStats()
 	rt.stopLookTimer()
 	if !gaps.any() {
 		rt.timers.lookBackoff.Reset()
 	}
 }
 
-// lookAgain does what follows the installed plan when its look left something
-// open. While the plan's steps run, and when they cannot have been what the
-// look lacked, the timer asks for the next look; long transfers do not keep an
-// unanswered item waiting.
+// passState is what the installed plan came to so far.
+func (rt *watchRuntime) passState() passState {
+	return passState{
+		gaps: rt.loop.look.gaps, running: !rt.canPrepareNow(),
+		succeeded: rt.results.succeeded, superseded: rt.results.superseded, left: rt.leftSteps(),
+		pass: rt.loop.look.streak + 1, maxPasses: rt.hooks.oneShotPasses(),
+	}
+}
+
+// lookAgain does what follows the installed plan of a running watch when its
+// look left something open. While the plan's steps run, and when they cannot
+// have been what the look lacked, the timer asks for the next look; long
+// transfers do not keep an unanswered item waiting.
 func (rt *watchRuntime) lookAgain() {
 	look := &rt.loop.look
 	buf := rt.resources.dirtyBuf
 	if !look.gaps.any() || buf == nil || rt.isDraining() {
 		return
 	}
-	state := passState{
-		gaps: look.gaps, running: len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0,
-		succeeded: rt.results.succeeded - look.succeededAt, superseded: rt.results.superseded - look.supersededAt,
-		pass: look.streak + 1, maxPasses: oneShotMaxPasses,
-	}
-	if state.running && rt.timers.lookTimer != nil {
+	if !rt.canPrepareNow() && rt.timers.lookTimer != nil {
 		return
 	}
-	state.left = rt.leftSteps()
+	state := rt.passState()
 	next := state.whatNext()
-	attrs := []any{
-		slog.String("run_id", rt.runID), slog.String("next", string(next)), slog.Int("pass", state.pass),
-		slog.Bool("running", state.running), slog.Int("succeeded", state.succeeded),
-		slog.Int("superseded", state.superseded), slog.Int("failed", state.left.failures()),
-	}
+	attrs := state.logFields(rt.runID, next)
 	if next == nextLookNow {
 		look.queued = true
 		buf.MarkDirty()

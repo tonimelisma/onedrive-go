@@ -31,19 +31,21 @@ import (
 // before it, stops as a run that is asked to stop does, and reports the work it planned and neither completed
 // nor failed as left for the next sync, by the same count as every other end
 // of a pass.
-func TestExecutePreparedPlan_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *testing.T) {
+func TestCarryOut_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	runtime := plannedUploads(t, runner.engineFlow, "a.txt", "b.txt")
 	report := runtime.Report
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	planned := len(runtime.Plan.Actions)
-	err := runner.executePreparedPlan(ctx, runtime, syncdomain.NewSyncedSnapshot(nil))
-	require.NoError(t, err)
+	p := runner.startWorkers(ctx, syncdomain.SyncUploadOnly)
+	defer p.cleanup()
+	require.NoError(t, runner.carryOut(ctx, p, runtime))
+	runner.recordPassCounts(report, runtime.Gaps)
 	assert.Empty(t, runtime.Plan.Actions, "the steps carry the plan out, the plan no second copy")
 	assert.Zero(t, report.Succeeded+report.Failed, "%+v", report)
 	assert.Equal(t, planned, report.LeftForNextSync, "neither completed nor failed: left")

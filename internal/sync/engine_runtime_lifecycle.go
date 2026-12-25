@@ -11,28 +11,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// loadActiveScopes refreshes watch runtime scope state from the persisted
-// block_scopes table. The store remains the restart/recovery record; watch
-// mode keeps only the current working set in memory.
-//
-// Watch only: one-shot initializes its scope working set from the current plan.
-func (rt *watchRuntime) loadActiveScopes(ctx context.Context) error {
-	flow := rt.engineFlow
-
-	blocks, err := flow.deps.store.ListBlockScopes(ctx)
-	if err != nil {
-		return fmt.Errorf("sync: listing active scopes: %w", err)
-	}
-
-	activeScopes := make([]syncdomain.ActiveScope, 0, len(blocks))
-	for i := range blocks {
-		activeScopes = append(activeScopes, syncdomain.ActiveScopeFromBlockScopeRow(blocks[i]))
-	}
-	flow.sched.ReplaceScopes(activeScopes)
-
-	return nil
-}
-
 // normalizePersistedScopes removes stale persisted scopes before any admission
 // begins. block_scopes now owns only timed shared blockers for blocked work,
 // so a persisted scope with no blocked retry_work is dead state and must be

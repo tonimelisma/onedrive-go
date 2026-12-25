@@ -23,18 +23,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-func assertRuntimePlanEqual(t *testing.T, expected *runtimePlan, actual *runtimePlan) {
-	t.Helper()
-
-	require.NotNil(t, expected)
-	require.NotNil(t, actual)
-	assert.Equal(t, expected.PendingRemoteObservation, actual.PendingRemoteObservation)
-	assert.Equal(t, expected.Report, actual.Report)
-	assert.Equal(t, expected.Plan, actual.Plan)
-	assert.Equal(t, expected.RetryRows, actual.RetryRows)
-	assert.Equal(t, expected.BlockScopes, actual.BlockScopes)
-}
-
 func seedStaleRetryAndBlockScopeForCurrentPlanTest(t *testing.T, ctx context.Context, eng *testEngine) {
 	t.Helper()
 
@@ -186,49 +174,6 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 }
 
 // Validates: R-2.10.5
-func TestRunBootstrapCurrentPlan_MatchesOneShotLiveCurrentPlan(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	mock := &syncfixture.EngineMockClient{
-		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
-			return syncfixture.DeltaPageWithItems([]graph.Item{
-				{ID: "root", IsRoot: true, DriveID: driveID},
-				{
-					ID:           "item-1",
-					Name:         "newfile.txt",
-					DriveID:      driveID,
-					ParentID:     "root",
-					Size:         10,
-					QuickXorHash: "hash-1",
-				},
-			}, "token-current-plan"), nil
-		},
-	}
-
-	oneShotEng, _ := newTestEngine(t, mock)
-	watchEng, _ := newTestEngine(t, mock)
-	ctx := t.Context()
-
-	oneShotSyncedState, err := oneShotEng.store.Load(ctx)
-	require.NoError(t, err)
-	fullReconcile, err := observationOf(oneShotEng.Engine).shouldRunFullRemoteRefresh(ctx, false)
-	require.NoError(t, err)
-	oneShotRuntime, err := newOneShotRunner(oneShotEng.Engine).runLiveCurrentPlan(ctx, oneShotSyncedState, syncdomain.SyncDownloadOnly, RunOptions{
-		FullReconcile: fullReconcile,
-	})
-	require.NoError(t, err)
-
-	setupWatchEngine(t, watchEng)
-	watchSyncedState, err := watchEng.store.Load(ctx)
-	require.NoError(t, err)
-	watchRuntimePlan, err := testWatchRuntime(t, watchEng).runBootstrapCurrentPlan(ctx, watchSyncedState, syncdomain.SyncDownloadOnly)
-	require.NoError(t, err)
-
-	assertRuntimePlanEqual(t, oneShotRuntime, watchRuntimePlan)
-}
-
-// Validates: R-2.10.5
 func TestRunStartupStage_OneShotAndWatchShareStartupNormalization(t *testing.T) {
 	t.Parallel()
 
@@ -247,7 +192,7 @@ func TestRunStartupStage_OneShotAndWatchShareStartupNormalization(t *testing.T) 
 		NextTrialAt:   watchEng.nowFunc().Add(time.Minute),
 	}))
 
-	oneShotSyncedState, err := oneShotEng.runStartup(ctx, newOneShotRunner(oneShotEng.Engine).engineFlow)
+	oneShotSyncedState, err := oneShotEng.runStartup(ctx, newWatchRuntime(oneShotEng.Engine).engineFlow)
 	require.NoError(t, err)
 	require.NotNil(t, oneShotSyncedState)
 
@@ -302,7 +247,7 @@ func TestRunLiveCurrentPlan_FailsClosedWhenRemoteObservationReconcileFails(t *te
 
 	fullReconcile, err := observationOf(eng.Engine).shouldRunFullRemoteRefresh(ctx, false)
 	require.NoError(t, err)
-	_, err = newOneShotRunner(eng.Engine).runLiveCurrentPlan(ctx, bl, syncdomain.SyncDownloadOnly, RunOptions{
+	_, err = newWatchRuntime(eng.Engine).runCurrentPlan(ctx, bl, syncdomain.SyncDownloadOnly, RunOptions{
 		FullReconcile: fullReconcile,
 	})
 	require.Error(t, err)
@@ -347,7 +292,7 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 	})
 
 	err = synctest.RunWithin(t, ctx, "bootstrap to fail on the closed store", func(runCtx context.Context) error {
-		return rt.bootstrapSync(runCtx, syncdomain.SyncDownloadOnly, &watchPipeline{
+		return rt.bootstrapSync(runCtx, &watchPipeline{
 			bl:          bl,
 			completions: make(chan syncdomain.ActionCompletion),
 		})
@@ -363,7 +308,7 @@ func TestBootstrapSync_RequiresStartupSyncedState(t *testing.T) {
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 
-	err := testWatchRuntime(t, eng).bootstrapSync(t.Context(), syncdomain.SyncDownloadOnly, &watchPipeline{
+	err := testWatchRuntime(t, eng).bootstrapSync(t.Context(), &watchPipeline{
 		completions: make(chan syncdomain.ActionCompletion),
 	})
 	require.Error(t, err)
@@ -393,7 +338,7 @@ func TestRunSteadyStateReplan_PrunesStaleDurableRuntimeStateLikeBootstrapCurrent
 	setupWatchEngine(t, bootstrapEng)
 	bootstrapSyncedState, err := bootstrapEng.store.Load(ctx)
 	require.NoError(t, err)
-	bootstrapRuntime, err := testWatchRuntime(t, bootstrapEng).runBootstrapCurrentPlan(ctx, bootstrapSyncedState, syncdomain.SyncBidirectional)
+	bootstrapRuntime, err := testWatchRuntime(t, bootstrapEng).runCurrentPlan(ctx, bootstrapSyncedState, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, bootstrapRuntime.RetryRows)
 	assert.Empty(t, bootstrapRuntime.BlockScopes)
@@ -468,7 +413,7 @@ func TestBuildPlan_ADryRunLeavesDurableRuntimeStateUntouched(t *testing.T) {
 	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
-	runner := newOneShotRunner(eng.Engine)
+	runner := newWatchRuntime(eng.Engine)
 	observed, err := runner.loadDryRunCurrentObservation(ctx, bl, false)
 	require.NoError(t, err)
 

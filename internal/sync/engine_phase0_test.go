@@ -373,7 +373,7 @@ func TestBootstrapSync_NoChanges(t *testing.T) {
 	ctx := t.Context()
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncBidirectional, 1)
 
-	err := testWatchRuntime(t, eng).bootstrapSync(ctx, syncdomain.SyncBidirectional, pipe)
+	err := testWatchRuntime(t, eng).bootstrapSync(ctx, pipe)
 	require.NoError(t, err)
 }
 
@@ -403,7 +403,7 @@ func TestBootstrapSync_WithChanges(t *testing.T) {
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncDownloadOnly, 2)
 
 	err := synctest.RunWithin(t, ctx, "bootstrap to finish the download", func(runCtx context.Context) error {
-		return testWatchRuntime(t, eng).bootstrapSync(runCtx, syncdomain.SyncDownloadOnly, pipe)
+		return testWatchRuntime(t, eng).bootstrapSync(runCtx, pipe)
 	})
 	require.NoError(t, err)
 
@@ -452,7 +452,7 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncBidirectional, 1)
 
 	err := synctest.RunWithin(t, ctx, "bootstrap to finish the local delete", func(runCtx context.Context) error {
-		return testWatchRuntime(t, eng).bootstrapSync(runCtx, syncdomain.SyncDownloadOnly, pipe)
+		return testWatchRuntime(t, eng).bootstrapSync(runCtx, pipe)
 	})
 	require.NoError(t, err)
 

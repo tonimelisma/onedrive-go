@@ -12,11 +12,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-// runWatchUntilQuiescent drives the bootstrap watch loop until all work due
-// now has drained through the shared runtime. Future-held retry/scope work may
-// stay in flight, so bootstrap quiescence is engine-owned
-// rather than defined by nothing in flight. It ends in Ready when bootstrap
-// settled and in Stopped when a stop overtook it.
+// runWatchUntilQuiescent runs the loop until the installed plan has settled:
+// nothing is admitted or running, and no held work is due. Work held for later
+// stays held. It ends in Ready then, and in Stopped when a stop overtook it.
 func (rt *watchRuntime) runWatchUntilQuiescent(
 	ctx context.Context,
 	p *watchPipeline,
@@ -29,7 +27,6 @@ func (rt *watchRuntime) runWatchUntilQuiescent(
 		return err
 	}
 	rt.replaceOutbox(initialOutbox)
-	rt.lookAgain()
 
 	return rt.runLoopSteps(ctx, p, syncdomain.TickerChan(ticker), true)
 }
@@ -107,6 +104,11 @@ func (rt *watchRuntime) endAfter(ctx context.Context, err error) bool {
 	if !isWatchShutdownError(ctx, err) {
 		rt.loop.failed = err
 	}
+	rt.deps.logger.Debug("a failure ends the run; the actions still queued do not run",
+		slog.String("run_id", rt.runID),
+		slog.Int("queued", len(rt.outbox)),
+		slog.Int("running", rt.sched.RunningCount()),
+	)
 	rt.cancelRun(errRunFailed)
 	rt.beginWatchDrain(ctx)
 
@@ -232,7 +234,17 @@ func (rt *watchRuntime) runNonDrainingWatchStep(
 	default:
 	}
 
+	if now := rt.deps.now(); rt.canPrepareNow() && rt.sched.HasDueHeldWork(now) {
+		return false, rt.releaseHeldFrontier(ctx, len(rt.sched.DueRetries(now)) == 0)
+	}
+
 	dispatchCh, next := rt.dispatchChannelForOutbox()
+	if next < 0 && len(rt.outbox) > 0 && rt.sched.RunningCount() == 0 && !rt.hasPendingReplan() && !rt.hasAdmitTimer() {
+		// Every queued action is held back by the slow start, yet nothing
+		// is in flight to finish and make room: the in-flight accounting is
+		// broken. Said loudly rather than waited on forever.
+		return false, fmt.Errorf("sync: dispatch stalled: %d queued actions, none admissible, nothing in flight", len(rt.outbox))
+	}
 	phase := rt.phase()
 	observe := watchInputOn(phase, watchInputObservations)
 
@@ -264,9 +276,9 @@ func (rt *watchRuntime) runNonDrainingWatchStep(
 	case observerErr, ok := <-recvIf(watchInputOn(phase, watchInputObserverErrs), rt.resources.observerErrs):
 		return rt.handleWatchObserverErrorSignal(ctx, observerErr, ok)
 	case <-rt.trialTimerChan():
-		return false, rt.handleWatchHeldReleaseSignal(ctx, true)
+		return false, rt.handleWatchHeldRelease(ctx, true)
 	case <-rt.retryTimerChan():
-		return false, rt.handleWatchHeldReleaseSignal(ctx, false)
+		return false, rt.handleWatchHeldRelease(ctx, false)
 	case <-rt.admitTimerChan():
 		// A parked outbox entry is due; the next step dispatches it.
 		return false, nil
@@ -419,17 +431,6 @@ func (rt *watchRuntime) handleWatchObserverErrorSignal(
 	}
 
 	return false, rt.handleWatchObserverError(ctx, observerErr)
-}
-
-func (rt *watchRuntime) handleWatchHeldReleaseSignal(
-	ctx context.Context,
-	trial bool,
-) error {
-	if rt.phase() == watchPhaseBootstrap {
-		return rt.releaseHeldFrontier(ctx, trial)
-	}
-
-	return rt.handleWatchHeldRelease(ctx, trial)
 }
 
 func (rt *watchRuntime) appendReadyFrontier(ready []*syncdomain.TrackedAction) {

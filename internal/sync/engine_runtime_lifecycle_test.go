@@ -340,7 +340,7 @@ func TestEngineFlow_NormalizePersistedScopes_DiscardsEmptyScopeWithoutBlockedWor
 }
 
 // Validates: R-2.10.5
-func TestEngineFlow_LoadActiveScopes_PopulatesRuntimeLifecycleWorkingSet(t *testing.T) {
+func TestEngineFlow_InitializeRuntimeState_TakesUpTheSavedScopes(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -354,7 +354,9 @@ func TestEngineFlow_LoadActiveScopes_PopulatesRuntimeLifecycleWorkingSet(t *test
 		NextTrialAt:   now.Add(time.Minute),
 	}))
 
-	require.NoError(t, rt.loadActiveScopes(t.Context()))
+	rows, scopes, err := rt.loadRuntimeState(t.Context())
+	require.NoError(t, err)
+	rt.initializeRuntimeState(&runtimePlan{RetryRows: rows, BlockScopes: scopes})
 
 	assert.True(t, rt.sched.HasScope(scopeKey))
 	activeScopes := rt.sched.Scopes()

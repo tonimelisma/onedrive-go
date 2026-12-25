@@ -135,7 +135,6 @@ func TestRuntimeArchitecture_NoRunStateHoldsTheEngine(t *testing.T) {
 	}
 	for _, root := range []reflect.Type{
 		reflect.TypeFor[watchRuntime](),
-		reflect.TypeFor[oneShotRunner](),
 		reflect.TypeFor[engineFlow](),
 		reflect.TypeFor[observation](),
 		reflect.TypeFor[flowInputs](),

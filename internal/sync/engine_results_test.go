@@ -46,7 +46,7 @@ func TestEngineFlow_LogFailureSummary_AggregatesRetryWorkBelowWarn(t *testing.T)
 	flow.logFailureSummary()
 
 	output := logBuf.String()
-	assert.Contains(t, output, "level=INFO msg=\"Some files will be retried on the next sync\"")
+	assert.Contains(t, output, "level=INFO msg=\"Some files will be retried\"")
 	assert.Equal(t, 11, strings.Count(output, "level=DEBUG msg=\"sync retry work\""))
 	assert.NotContains(t, output, "level=WARN",
 		"the sync console reports each failed file; the summary must not repeat it at WARN")

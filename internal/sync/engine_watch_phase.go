@@ -91,7 +91,6 @@ func (e watchEvent) String() string {
 var watchTransitions = map[watchPhase]map[watchEvent]watchPhase{ //nolint:gochecknoglobals // the fixed lifecycle table, never written
 	watchPhaseStarting: {
 		watchEventBootstrapPlanned:  watchPhaseBootstrap,
-		watchEventBootstrapSettled:  watchPhaseReady,
 		watchEventShutdownRequested: watchPhaseDraining,
 	},
 	watchPhaseBootstrap: {
@@ -99,6 +98,7 @@ var watchTransitions = map[watchPhase]map[watchEvent]watchPhase{ //nolint:gochec
 		watchEventShutdownRequested: watchPhaseDraining,
 	},
 	watchPhaseReady: {
+		watchEventBootstrapPlanned:  watchPhaseBootstrap,
 		watchEventObserversStarted:  watchPhaseRunning,
 		watchEventShutdownRequested: watchPhaseDraining,
 	},

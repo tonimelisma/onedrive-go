@@ -196,11 +196,3 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 	}
 	return flow
 }
-
-type oneShotRunner struct {
-	*engineFlow
-}
-
-func newOneShotRunner(engine *Engine) *oneShotRunner {
-	return &oneShotRunner{engineFlow: newEngineFlow(engine.flowInputs())}
-}
