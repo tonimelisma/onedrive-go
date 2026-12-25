@@ -303,6 +303,9 @@ restored without its contents, a wrong but complete answer of OneDrive
   nor does what is in it, nor what stands under a temporary name of sync's.
   OneDrive empty of files that were all changed here has nothing to delete, so
   nothing waits.
+  The side may only be away, so what is known of an item gone from it stays
+  known until something is there again, also of an item no other side has
+  (`isAway`, `TestModel_Seed730016364_ATemporaryNameOnADiskThatWasAwayIsStillKnown`).
 - **Too many.** More than `max(50, 30%)` of the synced items, folders counted
   like files (`DeleteLimit`), would go on one side: all of them wait. The
   deletes sync ran on that side in the last 24 hours without a confirmation

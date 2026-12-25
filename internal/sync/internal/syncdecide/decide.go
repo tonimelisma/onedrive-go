@@ -58,7 +58,7 @@ type Decision struct {
 func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 	d := &decider{Seen: seen, Decision: Decision{seen: seen}, policy: policy}
 	for _, x := range slices.Clone(d.rows) {
-		x.agree()
+		d.agree(x)
 		d.merge(x)
 	}
 	d.holdDeletes()
@@ -76,7 +76,7 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 	}
 	d.Notes, d.approved = d.notes, policy.Approved
 	for _, x := range d.rows {
-		x.agree()
+		d.agree(x)
 		if x.was == nil || !reflect.DeepEqual(*x.was, x.Item) {
 			d.Items = append(d.Items, &x.Item)
 		}
@@ -322,18 +322,24 @@ func (d *decider) prune() {
 	})
 }
 
+// agree is Item.agree for what no side that may only be away has lost.
+func (d *decider) agree(x *row) {
+	if !d.isAway(x) {
+		x.agree()
+	}
+}
+
+// isAway reports whether the item is gone from a side that shows nothing. That
+// side may only be away: what is known of the item, what the other side deleted
+// meanwhile and a temporary name with it, is remembered until the side is back.
+func (d *decider) isAway(x *row) bool {
+	return d.empty[Here] && x.Sides[Here].Presence == Gone || d.empty[OneDrive] && x.Sides[OneDrive].Presence == Gone
+}
+
 // isOpen reports whether a later look may still say something of an item that
 // is on no side.
 func (d *decider) isOpen(x *row) bool {
-	for side := range x.Sides {
-		// A side that shows nothing may only be away: what the other side
-		// deleted meanwhile is remembered until it is back.
-		if held := &x.Sides[side]; held.Begun != nil || d.empty[side] && held.Presence == Gone {
-			return true
-		}
-	}
-
-	return x.Sides[OneDrive].ChangedSince(d.began)
+	return d.isAway(x) || x.Sides[Here].Begun != nil || x.Sides[OneDrive].Begun != nil || x.Sides[OneDrive].ChangedSince(d.began)
 }
 
 // folders are the folders the item names.

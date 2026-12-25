@@ -277,3 +277,14 @@ func TestModel_Seed310052410_AnUnreadableFolderMovedIntoAnotherIsMissingSinceThe
 
 	playSeed(t, "everything", 310052410)
 }
+
+// Validates: R-2.12.9
+//
+// A file that is only here stood under a temporary name when the disk showed
+// nothing for one look. Once the disk is back the name is still known as one of
+// sync's.
+func TestModel_Seed730016364_ATemporaryNameOnADiskThatWasAwayIsStillKnown(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "everything", 730016364)
+}
