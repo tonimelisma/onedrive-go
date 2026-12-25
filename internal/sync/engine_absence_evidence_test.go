@@ -286,12 +286,13 @@ func TestSteps_WhatSyncJustWroteIsNotSeenYet(t *testing.T) {
 
 				a.listed, a.notFound = before, idAt(t, a.remote, name)
 				for range 2 {
-					a.sync(time.Second, full)
+					left := a.sync(time.Second, full).LeftForNextSync
 					a.requireBoth(want)
 					assert.Equal(t, full, a.waiting() == 1, "only a full listing lacks it, and status says so")
+					assert.Equal(t, full, left == 1, "the run says that it is for a later look")
 				}
 				a.listed, a.notFound = nil, ""
-				a.sync(time.Second, full)
+				assert.Zero(t, a.sync(time.Second, full).LeftForNextSync)
 				a.requireBoth(want)
 				assert.Zero(t, a.waiting())
 
@@ -564,16 +565,41 @@ func TestWatch_APollIsDatedByTheRunsClock(t *testing.T) {
 			setupWatchEngine(t, eng)
 			rt := testEngineFlow(t, eng)
 			require.NoError(t, eng.store.CommitObservationCursor(t.Context(), eng.driveID, "saved"))
-			bl, err := eng.store.Load(t.Context())
-			require.NoError(t, err)
 
 			ctx, cancel := context.WithCancel(t.Context())
 			batches, errs := make(chan syncobserve.RemoteObservationBatch), make(chan error, 1)
-			rt.startPrimaryRootWatch(ctx, bl, batches, errs, time.Hour)
+			rt.startPrimaryRootWatch(ctx, batches, errs, time.Hour)
 			batch := synctest.ReceiveWithin(t, batches, "the first poll")
 			assert.Equal(t, clock.Now(), batch.PollStartedAt)
 			cancel()
 			require.NoError(t, synctest.ReceiveWithin(t, errs, "the observer to end"))
 		})
 	}
+}
+
+// Validates: R-2.4.12
+//
+// OneDrive is asked once about each item its full listing lacks, and once about a
+// missing folder, whatever was in it.
+func TestSteps_AMissingItemCostsOneRead(t *testing.T) {
+	t.Parallel()
+
+	const files = 5
+	a := newAbsence(t, 0, func(remote *moveScenarioRemote) {
+		remote.addFolder("item-d", "root", "d")
+		for i := range files {
+			n := strconv.Itoa(i)
+			remote.addFile(t, "item-top"+n, "root", n, "top")
+			remote.addFile(t, "item-in"+n, "item-d", n, "in d")
+		}
+	})
+	a.sync(0, false)
+	a.remote.deleteRemotely("item-d")
+	for i := range files {
+		a.remote.deleteRemotely("item-top" + strconv.Itoa(i))
+	}
+	a.reads.Store(0)
+	a.sync(aDay, true)
+	assert.Equal(t, int64(files+1), a.reads.Load())
+	a.requireBoth(map[string]string{})
 }

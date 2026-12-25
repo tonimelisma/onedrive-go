@@ -811,7 +811,7 @@ func (r *modelRun) takeConcurrentEdits() []syncfixture.ModelEdit {
 // empty item existed. The run asserts that the seed still draws both, so a
 // change that renumbers what a seed does cannot quietly drop them. It is the
 // first seed that draws both.
-const chaosRaceSeed = 81
+const chaosRaceSeed = 30
 
 // The draws are those of a byte-exact volume, as Linux's are: the model's
 // case-variant creates are one entry on a case-insensitive volume (macOS by

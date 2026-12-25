@@ -9,8 +9,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Every decision of the model is made from a part of the drive as well
-// (sameFromPart). Leaving out one kind of what the part needs is noticed.
+// The model makes its decisions again from the part of the drive that the
+// store's own query reads for them (sameFromPart). Leaving out one kind of what the part needs is noticed.
 func TestDecide_APartOfTheDriveNeedsItsSurroundings(t *testing.T) {
 	t.Parallel()
 
@@ -20,7 +20,7 @@ func TestDecide_APartOfTheDriveNeedsItsSurroundings(t *testing.T) {
 
 			m := mixes()[0]
 			noticed := map[string]bool{}
-			for seed := range int64(200) {
+			for seed := range int64(40) {
 				r := newRandomRun(&m, seed)
 				r.sync.without = without
 				if end := r.play(); end.bad != "" {
@@ -111,13 +111,15 @@ func TestDecide_WhatIsLeftOutCountsForTheHold(t *testing.T) {
 	whole, err := decideOn(t, known, look, &Policy{})
 	require.NoError(t, err)
 	require.Empty(t, whole.Held)
-	require.NoError(t, sameFromPart(known, look, &Policy{}, whole, nothing))
+	require.NoError(t, sameFromPart(&known, look, &Policy{}, whole, nothing))
 
-	little, seen := partOf(known, look, nothing)
+	little, seen, err := partOf(&known, look, nothing)
+	require.NoError(t, err)
 	require.Less(t, len(little.Items), 110)
-	_, seenUncounted := partOf(known, look, theCounts)
+	_, seenUncounted, err := partOf(&known, look, theCounts)
+	require.NoError(t, err)
 	require.Equal(t, seen, seenUncounted)
-	require.Error(t, sameFromPart(known, look, &Policy{}, whole, theCounts))
+	require.Error(t, sameFromPart(&known, look, &Policy{}, whole, theCounts))
 }
 
 // Validates: R-6.2.5

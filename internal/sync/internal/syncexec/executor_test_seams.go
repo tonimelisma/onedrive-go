@@ -75,12 +75,6 @@ func (cfg *ExecutorConfig) NowForTest() time.Time {
 	return cfg.nowFunc()
 }
 
-// PathConvergenceForTest is the path convergence the executor checks
-// remote paths with.
-func (cfg *ExecutorConfig) PathConvergenceForTest() driveops.PathConvergence {
-	return cfg.pathConvergence
-}
-
 // UploadNewFileForTest uploads localPath as a new item (uploadNewFile).
 func (e *Executor) UploadNewFileForTest(
 	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
@@ -150,7 +144,7 @@ type ActionForTest struct {
 	Item       int64
 	Path       string
 	OldPath    string
-	RemotePath string // where OneDrive has it, empty when that is Path
+	RemotePath string // where OneDrive will have it, empty when that is Path
 	CreateSide syncdomain.FolderCreateSide
 	Local      *HereForTest
 	Remote     *ThereForTest
@@ -204,7 +198,7 @@ func (a *ActionForTest) Work() *StepWork {
 		}
 	}
 	at := cmp.Or(a.RemotePath, a.Path)
-	work := &StepWork{RemotePath: a.RemotePath}
+	work := &StepWork{}
 	step := &work.Step
 	step.Version, step.Side, step.Kind = 1, syncdecide.Here, syncdecide.Move
 	switch a.Type {

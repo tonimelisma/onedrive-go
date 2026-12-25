@@ -17,7 +17,7 @@ import (
 func TestStoreItems_ALookHasTheSharedFolders(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
-	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"), folderThere("hidden", "", "hidden"))
+	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "f"), folderThere("hidden", "", "hidden"))
 	_, look, err := d.ReadLook(t.Context(), &LookOptions{
 		Began: d.tick(),
 		Protected: map[string]ProtectedPath{
@@ -65,7 +65,7 @@ func TestStoreItems_ALookHasTheSharedFolders(t *testing.T) {
 func TestGetRemoteStateByPath_FindsTheItemByItsStoredName(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
-	d.observe(folderThere("dir", "", "e\u0301"), fileThere("f", "dir", "e\u0301/a\u0308"), fileThere("g", "", "a\u0308"))
+	d.observe(folderThere("dir", "", "e\u0301"), fileThere("f", "dir", "a\u0308"), fileThere("g", "", "a\u0308"))
 
 	for path, want := range map[string]string{"\u00e9": "dir", "\u00e9/\u00e4": "f", "\u00e4": "g", "\u00e9/none": "", "none/\u00e4": "", "\u00c9": ""} {
 		row, found, err := d.GetRemoteStateByPath(t.Context(), path, driveid.ID{})

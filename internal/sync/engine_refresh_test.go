@@ -18,56 +18,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
-
-// ---------------------------------------------------------------------------
-// ProjectRemoteObservations projection tests
-// ---------------------------------------------------------------------------
-
-func TestProjectRemoteObservations_MapsAllFields(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.TestDriveID)
-	events := []syncdomain.RemoteItem{
-		{ObservedItem: syncdomain.ObservedItem{
-			ItemID:    "item1",
-			ParentID:  "parent1",
-			DriveID:   driveID,
-			Path:      "docs/file.txt",
-			ItemType:  syncdomain.ItemTypeFile,
-			Hash:      "qxh1",
-			Size:      1024,
-			Mtime:     123456789,
-			ETag:      "etag1",
-			IsDeleted: false,
-		}},
-		{ObservedItem: syncdomain.ObservedItem{
-			ItemID:    "item2",
-			DriveID:   driveID,
-			Path:      "docs/folder",
-			ItemType:  syncdomain.ItemTypeFolder,
-			IsDeleted: true,
-		}},
-	}
-
-	items := syncobserve.ProjectRemoteObservations(slog.Default(), events).Observed
-	require.Len(t, items, 2)
-
-	assert.Equal(t, driveID, items[0].DriveID)
-	assert.Equal(t, "item1", items[0].ItemID)
-	assert.Equal(t, "docs/file.txt", items[0].Path)
-	assert.Equal(t, syncdomain.ItemTypeFile, items[0].ItemType)
-	assert.Equal(t, "qxh1", items[0].Hash)
-	assert.Equal(t, int64(1024), items[0].Size)
-	assert.Equal(t, int64(123456789), items[0].Mtime)
-	assert.Equal(t, "etag1", items[0].ETag)
-	assert.False(t, items[0].IsDeleted)
-
-	assert.Equal(t, syncdomain.ItemTypeFolder, items[1].ItemType)
-	assert.True(t, items[1].IsDeleted)
-}
 
 // ---------------------------------------------------------------------------
 // Zero-event guard tests (Step 1)
@@ -110,13 +62,9 @@ func TestObserveAndCommitRemote_ZeroEvents_NoTokenAdvance(t *testing.T) {
 	// Seed a known delta token.
 	syncstoretest.SaveObservationCursorForTest(t, e.store, ctx, driveID.String(), "old-token")
 
-	bl, err := e.store.Load(ctx)
-	require.NoError(t, err)
-
 	// observeAndCommitRemoteCurrentState with no change (only root, which is skipped).
 	pendingCursor, err := testEngineFlow(t, e).observeAndCommitRemoteCurrentState(
 		ctx,
-		bl,
 		false,
 	)
 	require.NoError(t, err)
@@ -167,13 +115,9 @@ func TestObserveAndCommitRemote_WithEvents_TokenDeferred(t *testing.T) {
 	// Seed a known delta token.
 	syncstoretest.SaveObservationCursorForTest(t, e.store, ctx, driveID.String(), "old-token")
 
-	bl, err := e.store.Load(ctx)
-	require.NoError(t, err)
-
 	// observeAndCommitRemoteCurrentState with one change (root is skipped).
 	pendingCursor, err := testEngineFlow(t, e).observeAndCommitRemoteCurrentState(
 		ctx,
-		bl,
 		false,
 	)
 	require.NoError(t, err)
@@ -192,152 +136,6 @@ func TestObserveAndCommitRemote_WithEvents_TokenDeferred(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Full reconciliation tests (Step 2)
 // ---------------------------------------------------------------------------
-
-// Validates: R-2.1.6, R-2.8.4
-func TestFindOrphans_DetectsDeletedItems(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.TestDriveID)
-
-	bl := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
-		{Path: "a.txt", DriveID: driveID, ItemID: "id-a", ItemType: syncdomain.ItemTypeFile},
-		{Path: "b.txt", DriveID: driveID, ItemID: "id-b", ItemType: syncdomain.ItemTypeFile},
-		{Path: "c.txt", DriveID: driveID, ItemID: "id-c", ItemType: syncdomain.ItemTypeFile},
-	})
-
-	// Seen set has 2 of 3 items — id-b is missing (orphan).
-	seen := map[string]struct{}{
-		"id-a": {},
-		"id-c": {},
-	}
-
-	orphans := syncstore.FindSyncedOrphans(bl, seen, driveID)
-	require.Len(t, orphans, 1, "should detect 1 orphan")
-	assert.Equal(t, "b.txt", orphans[0].Path)
-	assert.Equal(t, "id-b", orphans[0].ItemID)
-	assert.True(t, orphans[0].IsDeleted)
-	assert.Empty(t, orphans[0].OldPath)
-}
-
-// Validates: R-2.1.6
-func TestFindOrphans_NoOrphans(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.TestDriveID)
-
-	bl := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
-		{Path: "a.txt", DriveID: driveID, ItemID: "id-a", ItemType: syncdomain.ItemTypeFile},
-		{Path: "b.txt", DriveID: driveID, ItemID: "id-b", ItemType: syncdomain.ItemTypeFile},
-	})
-
-	// All synced items are in the seen set.
-	seen := map[string]struct{}{
-		"id-a": {},
-		"id-b": {},
-	}
-
-	orphans := syncstore.FindSyncedOrphans(bl, seen, driveID)
-	assert.Empty(t, orphans, "should find no orphans when all items are in seen set")
-}
-
-// Validates: R-2.1.6
-func TestFindOrphans_IgnoresOtherDrives(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.TestDriveID)
-	otherDrive := driveid.New("0000000000000002")
-
-	bl := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
-		{Path: "a.txt", DriveID: driveID, ItemID: "id-a", ItemType: syncdomain.ItemTypeFile},
-		{Path: "other.txt", DriveID: otherDrive, ItemID: "id-other", ItemType: syncdomain.ItemTypeFile},
-	})
-
-	// Empty seen set — only driveID's items should be orphaned.
-	seen := map[string]struct{}{}
-
-	orphans := syncstore.FindSyncedOrphans(bl, seen, driveID)
-	require.Len(t, orphans, 1, "should only detect orphans for the specified drive")
-	assert.Equal(t, "a.txt", orphans[0].Path)
-}
-
-// Validates: R-2.1.6, R-2.8.4
-func TestObserveRemoteFull_IntegratesOrphans(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.TestDriveID)
-
-	// Full delta returns 2 items (root + file1). Synced state has file1 + file2.
-	// file2 should be detected as an orphan.
-	mock := fullRefreshOneFileMock(driveID)
-
-	dbPath := filepath.Join(t.TempDir(), "test.db")
-	syncDir := t.TempDir()
-	logger := syncfixture.TestLogger(t)
-
-	rawEngine, err := newEngine(t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncDir,
-		DriveID:   driveID,
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
-	})
-	require.NoError(t, err)
-	e := newFlowBackedTestEngine(rawEngine)
-	defer e.Close(t.Context())
-
-	ctx := t.Context()
-
-	// Seed the synced state with 2 files (file1 + file2).
-	bl := syncfixture.SyncedStateWith(
-		&syncdomain.SyncedEntry{Path: "file1.txt", DriveID: driveID, ItemID: "f1", ItemType: syncdomain.ItemTypeFile},
-		&syncdomain.SyncedEntry{Path: "file2.txt", DriveID: driveID, ItemID: "f2", ItemType: syncdomain.ItemTypeFile},
-	)
-
-	full, err := testEngineFlow(t, e).observeRemoteFullWithShortcutTopology(ctx, bl, syncdomain.ResyncKindApplyDifferences)
-	require.NoError(t, err)
-	assert.Equal(t, "full-token", full.token)
-
-	// Should hold file1's row (it exists in the synced state) and the orphan
-	// delete of file2.
-	var live, deletes int
-	for _, ev := range full.items {
-		if !ev.IsDeleted {
-			live++
-			assert.Equal(t, "file1.txt", ev.Path)
-			continue
-		}
-		deletes++
-		assert.Equal(t, "file2.txt", ev.Path, "orphan should be file2.txt")
-		assert.Equal(t, "f2", ev.ItemID)
-	}
-
-	assert.Equal(t, 1, live, "should hold file1's row (file1 exists in the synced state)")
-	assert.Equal(t, 1, deletes, "should have 1 orphan delete")
-}
-
-// ---------------------------------------------------------------------------
-// ProjectRemoteObservations — empty ItemID guard
-// ---------------------------------------------------------------------------
-
-// Validates: R-6.7.28
-func TestProjectRemoteObservations_SkipsEmptyItemID(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.TestDriveID)
-	events := []syncdomain.RemoteItem{
-		{ObservedItem: syncdomain.ObservedItem{ItemID: "valid-1", Path: "a.txt", DriveID: driveID}},
-		{ObservedItem: syncdomain.ObservedItem{ItemID: "", Path: "bad.txt", DriveID: driveID}},
-		{ObservedItem: syncdomain.ObservedItem{ItemID: "valid-2", Path: "b.txt", DriveID: driveID}},
-	}
-
-	items := syncobserve.ProjectRemoteObservations(slog.Default(), events).Observed
-	require.Len(t, items, 2, "empty ItemID event should be skipped")
-	assert.Equal(t, "valid-1", items[0].ItemID)
-	assert.Equal(t, "valid-2", items[1].ItemID)
-}
 
 // Validates: R-2.8.4
 func TestShouldRunFullRemoteRefresh_NoCursor(t *testing.T) {
@@ -444,19 +242,14 @@ func TestObserveAndCommitRemoteFull(t *testing.T) {
 	ctx := t.Context()
 
 	// Seed the synced state with file1 + file2 (file2 will become an orphan).
-	bl := syncfixture.SyncedStateWith(
-		&syncdomain.SyncedEntry{Path: "file1.txt", DriveID: driveID, ItemID: "f1", ItemType: syncdomain.ItemTypeFile},
-		&syncdomain.SyncedEntry{Path: "file2.txt", DriveID: driveID, ItemID: "f2", ItemType: syncdomain.ItemTypeFile},
-	)
 
 	require.NoError(t, e.store.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "f1", Path: "file1.txt", ItemType: syncdomain.ItemTypeFile},
-		{DriveID: driveID, ItemID: "f2", Path: "file2.txt", ItemType: syncdomain.ItemTypeFile},
+		{DriveID: driveID, ItemID: "f1", Name: "file1.txt", ItemType: syncdomain.ItemTypeFile},
+		{DriveID: driveID, ItemID: "f2", Name: "file2.txt", ItemType: syncdomain.ItemTypeFile},
 	}, "", driveID))
 
 	pendingCursor, err := testEngineFlow(t, e).observeAndCommitRemoteCurrentState(
 		ctx,
-		bl,
 		true,
 	)
 	require.NoError(t, err)
@@ -508,12 +301,9 @@ func TestObserveAndCommitRemoteTruth_RemoteReadDeniedPersistsObservationFindings
 	defer e.Close(t.Context())
 
 	ctx := t.Context()
-	bl, err := e.store.Load(ctx)
-	require.NoError(t, err)
 
 	pendingCursor, err := testEngineFlow(t, e).observeAndCommitRemoteCurrentState(
 		ctx,
-		bl,
 		false,
 	)
 	require.NoError(t, err)
@@ -592,9 +382,6 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 	ctx := t.Context()
 
 	// Seed the synced state matching delta exactly — no orphans.
-	bl := syncfixture.SyncedStateWith(
-		&syncdomain.SyncedEntry{Path: "file1.txt", DriveID: driveID, ItemID: "f1", ItemType: syncdomain.ItemTypeFile},
-	)
 
 	ready := setupWatchEngine(t, e)
 	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
@@ -602,7 +389,7 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 	// Full reconciliation always hands observed changes back through the watch
 	// dirty scheduler, even when the later pass reduces them to a no-op. The
 	// important boundary here is "no direct dispatch from the goroutine."
-	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
+	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 	waitForRefreshDone(t, t.Context(), e)
 
 	select {
@@ -618,8 +405,8 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 // Validates: R-2.8.4
 //
 // A full check that fails runs again after a minute, twice as long after each
-// further failure, and asks for no plan. So does one that OneDrive refuses,
-// whose saved deadline has passed too. The first one that
+// further failure, and changes no item. So does one that OneDrive refuses: it
+// ran again at once, for as long as the refusal lasted. The first one that
 // succeeds brings the daily cadence back, and the next failure starts at a
 // minute again.
 func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T) {
@@ -643,15 +430,13 @@ func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T)
 				},
 			})
 			ctx := t.Context()
-			bl, err := eng.store.Load(ctx)
-			require.NoError(t, err)
 			setupWatchEngine(t, eng)
 			clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
 			installManualClockForTestEngine(eng, clock)
 			rt := testEngineFlow(t, eng)
 			rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 			refresh := func() {
-				runFullRemoteRefreshAsyncForTest(t, eng, ctx, bl)
+				runFullRemoteRefreshAsyncForTest(t, eng, ctx)
 				waitForRefreshDone(t, ctx, eng)
 			}
 
@@ -690,8 +475,6 @@ func TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved(t *t
 		},
 	})
 	ctx := t.Context()
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
@@ -699,7 +482,7 @@ func TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved(t *t
 	ended, end := context.WithCancel(ctx)
 	end()
 
-	runFullRemoteRefreshAsyncForTest(t, eng, ctx, bl)
+	runFullRemoteRefreshAsyncForTest(t, eng, ctx)
 	result := synctest.ReceiveWithin(t, rt.resources.refreshResults, "the full check's result")
 	require.ErrorIs(t, rt.listing.Take(ended), context.Canceled, "no poll lists OneDrive before the result is saved")
 
@@ -727,14 +510,11 @@ func TestRunFullReconciliationAsync_NonBlocking(t *testing.T) {
 	e, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	bl, err := e.store.Load(ctx)
-	require.NoError(t, err)
-
 	setupWatchEngine(t, e)
 	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
 
 	// Call should return immediately — goroutine is blocked in deltaFn.
-	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
+	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 
 	// refreshActive should be true while delta is blocked.
 	assert.True(t, testEngineFlow(t, e).resources.refreshActive, "refreshActive should be true while goroutine runs")
@@ -761,16 +541,13 @@ func TestRunFullRemoteRefreshAsync_SkipsIfRunning(t *testing.T) {
 	e, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	bl, err := e.store.Load(ctx)
-	require.NoError(t, err)
-
 	setupWatchEngine(t, e)
 	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
 
 	// Pre-set refreshActive — simulates a full remote refresh already in progress.
 	testEngineFlow(t, e).resources.refreshActive = true
 
-	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
+	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 
 	// deltaFn should not have been invoked.
 	assert.False(t, deltaCalled, "deltaFn should not be called when full remote refresh is already running")
@@ -840,44 +617,16 @@ func TestRunFullRemoteRefreshAsync_FeedsBuffer(t *testing.T) {
 
 	ctx := t.Context()
 
-	bl, err := e.store.Load(ctx)
-	require.NoError(t, err)
-
 	setupWatchEngine(t, e)
 	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
 
 	// Synced state is empty — delta returns a new file and the watch loop gets
 	// a coarse dirty signal back from the remote refresh.
-	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
+	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 	waitForRefreshDone(t, t.Context(), e)
 
 	batch := testEngineFlow(t, e).resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch, "dirty scheduler should contain a coarse dirty signal from reconciliation")
-}
-
-// Validates: R-2.1.2
-//
-//stress:repeat
-func TestWatchDirtyScheduling_PathFanoutStillProducesOneCoarseDirtySignal(t *testing.T) {
-	t.Parallel()
-
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-
-	require.NoError(t, rt.handleWatchLocalObservationBatch(t.Context(), &syncobserve.LocalObservation{Dirty: true}))
-	rt.markDirtyFromRemoteBatch(&syncobserve.RemoteObservationBatch{
-		Changes: []syncobserve.RemoteChange{
-			{Path: "alpha.txt"},
-			{OldPath: "beta.txt"},
-			{Path: "gamma.txt", OldPath: "delta.txt"},
-		},
-	})
-
-	batch := rt.resources.dirtyBuf.FlushImmediate()
-	require.NotNil(t, batch)
-	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate())
 }
 
 // Validates: R-2.8.4
@@ -992,13 +741,10 @@ func TestRunFullRemoteRefreshAsync_ShutdownAfterCommit(t *testing.T) {
 		}
 	})
 
-	bl, err := e.store.Load(t.Context())
-	require.NoError(t, err)
-
 	setupWatchEngine(t, e)
 	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
 
-	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
+	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 	waitForRefreshDone(t, ctx, e)
 
 	// Verify observations WERE committed to SQLite — proving we took
@@ -1032,15 +778,12 @@ func TestRunFullReconciliationAsync_SkipLogPromotedToInfo(t *testing.T) {
 	e, _ := newTestEngineWithLogger(t, mock, logger)
 	ctx := t.Context()
 
-	bl, err := e.store.Load(ctx)
-	require.NoError(t, err)
-
 	setupWatchEngine(t, e)
 
 	// Pre-set refreshActive — simulates a full remote refresh already in progress.
 	testEngineFlow(t, e).resources.refreshActive = true
 
-	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
+	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 
 	// The skip message should appear in the Info-level log buffer.
 	// If it were still at Debug level, the Info-level handler would exclude it.
@@ -1094,12 +837,9 @@ func TestRunFullRemoteRefreshAsync_DurationInCompletionLog(t *testing.T) {
 
 	ctx := t.Context()
 
-	bl, err := e.store.Load(ctx)
-	require.NoError(t, err)
-
 	setupWatchEngine(t, e)
 
-	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
+	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 	waitForRefreshDone(t, t.Context(), e)
 
 	logOutput := logBuf.String()
@@ -1110,13 +850,13 @@ func TestRunFullRemoteRefreshAsync_DurationInCompletionLog(t *testing.T) {
 }
 
 // Validates: R-6.6.14
-func TestRunFullRemoteRefreshAsync_DurationInNoChangesLog(t *testing.T) {
+func TestRunFullRemoteRefreshAsync_LogsTheDurationOfACheckThatReportsNothing(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	// Return only root item — FullDelta produces 0 events (root is skipped),
-	// so the function takes the "no changes" path.
+	// so the check reports nothing.
 	mock := &syncfixture.EngineMockClient{
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
 			return &graph.DeltaPage{
@@ -1128,7 +868,7 @@ func TestRunFullRemoteRefreshAsync_DurationInNoChangesLog(t *testing.T) {
 		},
 	}
 
-	// Capture logs to verify duration in the "no changes" completion path.
+	// Capture logs to verify the duration of a check that reports nothing.
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
@@ -1153,19 +893,15 @@ func TestRunFullRemoteRefreshAsync_DurationInNoChangesLog(t *testing.T) {
 
 	ctx := t.Context()
 
-	bl, err := e.store.Load(ctx)
-	require.NoError(t, err)
-
 	setupWatchEngine(t, e)
 
-	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
+	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 	waitForRefreshDone(t, t.Context(), e)
 
 	logOutput := logBuf.String()
-	assert.Contains(t, logOutput, "no changes",
-		"should have no-changes completion message")
+	assert.Contains(t, logOutput, "nothing reported")
 	assert.Contains(t, logOutput, "duration=",
-		"no-changes completion log must also include duration field")
+		"the completion record holds the duration")
 }
 
 // fullRefreshOneFileMock enumerates the root and file1 only; any other item

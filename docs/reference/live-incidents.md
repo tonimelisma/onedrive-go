@@ -383,10 +383,8 @@ agreed on, today the `synced` view of the store.
   That was due after 15 minutes, the spacing meant for bursts of folder deletes.
   Until then the new item at the path was held as a second item of the same
   name.
-- Fix: the next full refresh comes after a minute, and the wait doubles while
-  the question keeps failing, up to a day
-  (`TestFullRefresh_UndecidedOrphanPullsTheNextRescanForward`,
-  `TestFullRefresh_PermanentlyUndecidedOrphanBacksOff`).
+- Fix: every pass asks about the item until OneDrive answers, without another
+  full refresh (`TestFullRefresh_AnItemNobodyCouldAskAboutIsAskedAboutInTheNextPass`).
 
 ## LI-20261221-14: An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once
 

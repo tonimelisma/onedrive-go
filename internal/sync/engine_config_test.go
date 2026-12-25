@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,17 +16,12 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
-
-type configTestPathConvergenceStub struct {
-	waitCalls []string
-}
 
 func testEngineMountConfig(syncDir string) *EngineMountConfig {
 	return &EngineMountConfig{
@@ -56,19 +50,6 @@ func testEngineSession() *driveops.Session {
 		Transfer: &graph.Client{},
 		DriveID:  driveid.New("session-drive-id"),
 	}
-}
-
-func (s *configTestPathConvergenceStub) WaitPathVisible(_ context.Context, remotePath string) (*graph.Item, error) {
-	s.waitCalls = append(s.waitCalls, remotePath)
-	return &graph.Item{ID: "visible-item-id"}, nil
-}
-
-func (s *configTestPathConvergenceStub) DeleteResolvedPath(_ context.Context, _, _ string) error {
-	return nil
-}
-
-func (s *configTestPathConvergenceStub) PermanentDeleteResolvedPath(_ context.Context, _, _ string) error {
-	return nil
 }
 
 func TestNewMountEngine_PropagatesOrdinaryMountConfig(t *testing.T) {
@@ -251,10 +232,6 @@ func TestNewMountEngine_UsesMountConfigNotSessionResolvedFields(t *testing.T) {
 	assert.False(t, eng.enableWebsocket)
 	assert.False(t, eng.localRules.RejectSharePointRootForms)
 	assert.NotEqual(t, session.DriveID, eng.driveID)
-
-	mountSession, ok := eng.execCfg.PathConvergenceForTest().(*driveops.MountSession)
-	require.True(t, ok)
-	assert.Equal(t, mountCfg.RemoteRootItemID, mountSession.RemoteRootItemID)
 }
 
 func TestNewMountEngine_RequiresItsPaths(t *testing.T) {
@@ -286,47 +263,6 @@ func TestNewMountEngine_RequiresDriveID(t *testing.T) {
 	_, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "drive ID is required")
-}
-
-func TestNewEngine_PropagatesPathConvergence(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-
-	logger := syncfixture.TestLogger(t)
-	syncDir := filepath.Join(t.TempDir(), "sync")
-	require.NoError(t, os.MkdirAll(syncDir, 0o700))
-
-	pathConvergence := &configTestPathConvergenceStub{}
-	mock := &syncfixture.EngineMockClient{
-		CreateFolderFn: func(_ context.Context, _ driveid.ID, _, _ string) (*graph.Item, error) {
-			return &graph.Item{ID: "created-folder-id"}, nil
-		},
-	}
-
-	eng, err := newEngine(t.Context(), &engineInputs{
-		DBPath:          filepath.Join(t.TempDir(), "test.db"),
-		SyncRoot:        syncDir,
-		DriveID:         driveid.New("abc123"),
-		Fetcher:         mock,
-		SocketIOFetcher: mock,
-		Items:           mock,
-		Downloads:       mock,
-		Uploads:         mock,
-		PathConvergence: pathConvergence,
-		Logger:          logger,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		assert.NoError(t, eng.Close(t.Context()))
-	})
-
-	executor := syncexec.NewExecution(eng.execCfg)
-	outcome := executor.ExecuteFolderCreate(t.Context(), (&syncexec.ActionForTest{
-		Type:       syncdomain.ActionFolderCreate,
-		Path:       "photos",
-		CreateSide: syncdomain.CreateRemote,
-	}).Work())
-	require.NoError(t, outcome.Err)
-	assert.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
 }
 
 // Validates: R-6.8.10

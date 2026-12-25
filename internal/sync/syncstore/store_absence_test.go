@@ -16,7 +16,7 @@ import (
 func folderBothSidesHave(t *testing.T) *itemDrive {
 	t.Helper()
 	d := newItemDrive(t, 1)
-	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"))
+	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "f"))
 	for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
 	}
 	d.requireSame()
@@ -39,7 +39,7 @@ func (d *itemDrive) wroteThere() (wrote []int64) {
 // Validates: R-2.4.12
 //
 // A listing may lack what sync wrote a moment ago. When OneDrive reports a
-// delete, that is over for the item and all that is in it. An item a full
+// delete, that is over for the item, and what is in it goes with it. An item a full
 // listing lacks was reported by nobody.
 func TestStoreItems_AReportedDeleteIsNewerThanWhatSyncWrote(t *testing.T) {
 	t.Parallel()
@@ -47,16 +47,17 @@ func TestStoreItems_AReportedDeleteIsNewerThanWhatSyncWrote(t *testing.T) {
 		d := folderBothSidesHave(t)
 		wrote := d.wroteThere()
 		require.NotContains(t, wrote, int64(0))
-		gone := folderThere("dir", "", "dir")
-		gone.IsDeleted, gone.Missing = true, missing
-		d.observe(gone)
 		if missing {
+			d.list(syncdomain.ExtentWhole)
 			assert.Equal(t, wrote, d.wroteThere())
 			_, _, look, _ := d.answeredLook(&LookOptions{Began: d.tick()})
 			require.NotNil(t, look)
 			assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}), "not seen yet")
 			assert.Len(t, d.rowsHere(), 2)
 		} else {
+			gone := folderThere("dir", "", "dir")
+			gone.IsDeleted = true
+			d.observe(gone)
 			assert.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}))
 			assert.Empty(t, d.rowsHere())
 		}
@@ -71,30 +72,31 @@ func TestStoreItems_AFolderDeletedOnOneDriveHidesDeletes(t *testing.T) {
 	t.Parallel()
 	drive := driveid.New(itemTestDrive)
 	tombstone := func(id string, itemType syncdomain.ItemType) syncdomain.ObservedItem {
-		return syncdomain.ObservedItem{ItemID: id, Path: "gone", ItemType: itemType, IsDeleted: true}
+		return syncdomain.ObservedItem{ItemID: id, Name: "gone", ItemType: itemType, IsDeleted: true}
 	}
 	for name, c := range map[string]struct {
 		item syncdomain.ObservedItem
 		want bool
 	}{
-		"a folder never seen":                 {tombstone("new", syncdomain.ItemTypeFolder), true},
-		"a folder":                            {tombstone("dir", syncdomain.ItemTypeFolder), true},
-		"a folder reported without its type":  {tombstone("dir", syncdomain.ItemTypeFile), true},
-		"a file":                              {tombstone("f", syncdomain.ItemTypeFile), false},
-		"a folder only a full listing lacked": {syncdomain.ObservedItem{ItemID: "dir", Path: "dir", ItemType: syncdomain.ItemTypeFolder, IsDeleted: true, Missing: true}, false},
+		"a folder never seen":                {tombstone("new", syncdomain.ItemTypeFolder), true},
+		"a folder":                           {tombstone("dir", syncdomain.ItemTypeFolder), true},
+		"a folder reported without its type": {tombstone("dir", syncdomain.ItemTypeFile), true},
+		"a file":                             {tombstone("f", syncdomain.ItemTypeFile), false},
 	} {
 		d := folderBothSidesHave(t)
-		hides, err := d.CommitObservationWindow(t.Context(), []syncdomain.ObservedItem{c.item}, nil, "", drive)
+		did, err := d.CommitObservationWindow(t.Context(), &ObservationWindow{Items: []syncdomain.ObservedItem{c.item}, DriveID: drive})
 		require.NoError(t, err, name)
-		assert.Equal(t, c.want, hides, name)
+		assert.Equal(t, c.want, did.MissingDelete, name)
 	}
 
 	d := folderBothSidesHave(t)
 	require.NoError(t, d.ApplyLocalStatePatch(t.Context(), nil, []string{"dir", "dir/f"}))
 	require.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}))
-	hides, err := d.CommitObservationWindow(t.Context(), []syncdomain.ObservedItem{tombstone("dir", syncdomain.ItemTypeFolder)}, nil, "", drive)
+	did, err := d.CommitObservationWindow(t.Context(), &ObservationWindow{
+		Items: []syncdomain.ObservedItem{tombstone("dir", syncdomain.ItemTypeFolder)}, DriveID: drive,
+	})
 	require.NoError(t, err)
-	assert.False(t, hides, "sync deleted it")
+	assert.False(t, did.MissingDelete, "sync deleted it")
 }
 
 // Validates: R-2.17.13

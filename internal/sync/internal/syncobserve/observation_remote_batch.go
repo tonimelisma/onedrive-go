@@ -23,10 +23,14 @@ const (
 // to apply. It lives with observation rather than the engine because
 // observation produces it; the loop is only its consumer.
 type RemoteObservationBatch struct {
-	Source                RemoteObservationBatchSource
-	ObservationMode       syncdomain.RemoteObservationMode
-	Observed              []syncdomain.ObservedItem
-	Changes               []RemoteChange
+	Source          RemoteObservationBatchSource
+	ObservationMode syncdomain.RemoteObservationMode
+	Observed        []syncdomain.ObservedItem
+	// Covers says what an item that is not among Observed is.
+	Covers syncdomain.Extent
+	// Changed says, once the items are saved, that an item sync looks at is
+	// another, elsewhere or gone, so that there is something to decide.
+	Changed               bool
 	CursorToken           string
 	MarkFullRemoteRefresh bool
 	// FullRefreshDueSoon pulls the full remote refresh forward to
@@ -34,12 +38,10 @@ type RemoteObservationBatch struct {
 	// only a full enumeration can complete, the delete of a folder or an
 	// item at another one's path (commitObservedItems).
 	FullRefreshDueSoon bool
-	// OrphansUndecided marks a full refresh that kept an orphan, or a shortcut, it
-	// could not confirm: the next one is due on the undecided-refresh backoff
-	// (SyncStore.RecordFullRefreshOrphans).
-	OrphansUndecided bool
-	// Unanswered are what a listing of everything left open, nil for any other batch.
-	Unanswered          *syncdomain.Unanswered
+	// ShortcutsUndecided marks a full refresh that lacked a shortcut it could not
+	// ask about: the next one is due on the undecided-refresh backoff
+	// (SyncStore.RecordUndecidedRefresh).
+	ShortcutsUndecided  bool
 	Findings            syncdomain.ObservationFindingsBatch
 	ShortcutTopology    syncshortcut.ShortcutTopologyBatch
 	ArmFullRefreshTimer bool
@@ -55,9 +57,8 @@ type RemoteObservationBatch struct {
 	// before its first page was asked for: the primary watch's on the
 	// observer's clock, a mount-root engine's on the run's; zero for a batch
 	// no such poll produced (a full refresh). Once the batch is applied, the
-	// watch loop drops the fresh create intent of a file that is gone when
-	// the last create attempt at its path ended before this time
-	// (watchCreateAttempts).
+	// watch loop takes this time as OneDrive's last listing, unless a create
+	// was under way or failed since (watchCreateAttempts).
 	PollStartedAt time.Time
 	// PollOnly marks the batch of a primary watch poll that returned no items:
 	// it carries pollStartedAt and nothing to apply, neither items nor a
@@ -77,7 +78,7 @@ var errToldAgain = errors.New("syncobserve: the change list is to be read from t
 // refresh is due soon.
 func (batch *RemoteObservationBatch) AskAgain() {
 	if batch.MarkFullRemoteRefresh {
-		batch.OrphansUndecided = true
+		batch.ShortcutsUndecided = true
 
 		return
 	}
@@ -113,7 +114,7 @@ func (batch *RemoteObservationBatch) FinishApplied(err error) {
 
 // ToCommit reports whether the store has something to learn of the batch's items.
 func (batch *RemoteObservationBatch) ToCommit() bool {
-	return len(batch.Observed) > 0 || batch.Unanswered != nil
+	return len(batch.Observed) > 0 || batch.Covers != syncdomain.ExtentChanges
 }
 
 func (batch *RemoteObservationBatch) HasObservationFindings() bool {
@@ -126,15 +127,14 @@ func (batch *RemoteObservationBatch) DeferredProgress() *RemoteObservationBatch 
 		(batch.CursorToken == "" &&
 			!batch.MarkFullRemoteRefresh &&
 			!batch.FullRefreshDueSoon &&
-			!batch.OrphansUndecided &&
+			!batch.ShortcutsUndecided &&
 			batch.ObservationMode != syncdomain.RemoteObservationModeEnumerate) {
 		return nil
 	}
 
 	clone := *batch
 	clone.Source = ""
-	clone.Observed, clone.Unanswered = nil, nil
-	clone.Changes = nil
+	clone.Observed = nil
 	clone.Findings = syncdomain.ObservationFindingsBatch{}
 	clone.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{}
 	clone.ArmFullRefreshTimer = false

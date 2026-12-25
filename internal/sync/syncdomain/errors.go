@@ -42,10 +42,13 @@ const (
 	ResyncKindUploadDifferences
 )
 
-// OrphansAreDeletes reports whether the enumeration that follows this resync
-// may turn a confirmed-missing synced item into a delete.
-func (k ResyncKind) OrphansAreDeletes() bool {
-	return k == ResyncKindApplyDifferences
+// Extent is what the full listing that follows this resync covers.
+func (k ResyncKind) Extent() Extent {
+	if k == ResyncKindApplyDifferences {
+		return ExtentWhole
+	}
+
+	return ExtentWholeAfterLoss
 }
 
 // DeltaExpiredError is ErrDeltaExpired with the resync flavor the 410 named.
@@ -60,8 +63,7 @@ type DeltaExpiredError struct {
 
 // NewCursorUnusableError is the recovery this client decides on for a delta
 // cursor it cannot continue. It is a full refresh like any other the client
-// starts, so confirmed orphans are deletes (subject to the delete-safety
-// hold).
+// starts, so what is gone was deleted (subject to the delete-safety hold).
 func NewCursorUnusableError(reason string, cause error) *DeltaExpiredError {
 	return &DeltaExpiredError{kind: ResyncKindApplyDifferences, cause: cause, reason: reason}
 }

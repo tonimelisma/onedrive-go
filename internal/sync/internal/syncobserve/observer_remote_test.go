@@ -3,7 +3,6 @@ package syncobserve
 import (
 	"context"
 	"errors"
-	"path"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -20,12 +19,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
-)
-
-// The fixture clients are pinned to the item read the observers make.
-var (
-	_ ItemReader = (*syncfixture.TestMockItemClient)(nil)
-	_ ItemReader = (*syncfixture.EngineMockClient)(nil)
 )
 
 // ---------------------------------------------------------------------------
@@ -121,7 +114,6 @@ func TestFullDelta_NewFiles(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -135,302 +127,12 @@ func TestFullDelta_NewFiles(t *testing.T) {
 	// First file.
 	e := events[0]
 	assert.False(t, e.IsDeleted)
-	assert.Empty(t, e.OldPath)
-	assert.Equal(t, "hello.txt", e.Path)
+	assert.Equal(t, "hello.txt", e.Name)
 	assert.Equal(t, "qxh1", e.Hash)
 	assert.Equal(t, int64(100), e.Size)
 
 	// Second file.
-	assert.Equal(t, "world.txt", path.Base(events[1].Path))
-}
-
-// Validates: R-6.7.3
-func TestFullDelta_ModifiedFile(t *testing.T) {
-	t.Parallel()
-
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "docs/readme.md", DriveID: driveid.New(synctest.TestDriveID), ItemID: "f1",
-		ParentID: "folder1", ItemType: syncdomain.ItemTypeFile, RemoteHash: "old-hash",
-	})
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					{ID: "folder1", Name: "docs", ParentID: "root", DriveID: driveid.New(synctest.TestDriveID), IsFolder: true},
-					{
-						ID: "f1", Name: "readme.md", ParentID: "folder1", DriveID: driveid.New(synctest.TestDriveID),
-						QuickXorHash: "new-hash", Size: 512,
-					},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "prev-token")
-	require.NoError(t, err, "FullDelta")
-
-	// Root and folder produce events too (folder is classified).
-	// Find the file event.
-	var fileEvent *syncdomain.RemoteItem
-	for i := range events {
-		if events[i].ItemID == sharedTestFileItemID {
-			fileEvent = &events[i]
-
-			break
-		}
-	}
-
-	require.NotNil(t, fileEvent, "file event not found")
-	assert.False(t, fileEvent.IsDeleted)
-	assert.Empty(t, fileEvent.OldPath)
-	assert.Equal(t, "docs/readme.md", fileEvent.Path)
-	assert.Equal(t, "new-hash", fileEvent.Hash)
-}
-
-// Validates: R-2.4.17
-func TestFullDelta_DeletedFile(t *testing.T) {
-	t.Parallel()
-
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "photos/cat.jpg", DriveID: driveid.New(synctest.TestDriveID), ItemID: "f1",
-		ItemType: syncdomain.ItemTypeFile,
-	})
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "f1", Name: "cat.jpg", DriveID: driveid.New(synctest.TestDriveID), IsDeleted: true},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "token")
-	require.NoError(t, err, "FullDelta")
-
-	require.Len(t, events, 1)
-
-	e := events[0]
-	assert.True(t, e.IsDeleted)
-	assert.True(t, e.IsDeleted)
-	assert.Equal(t, "photos/cat.jpg", e.Path)
-}
-
-// Validates: R-6.7.29
-func TestFullDelta_ModifiedFile_SparseFieldsRecoveredFromSyncedState(t *testing.T) {
-	t.Parallel()
-
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "docs/readme.md", DriveID: driveid.New(synctest.TestDriveID), ItemID: "f1",
-		ParentID: "folder1", ItemType: syncdomain.ItemTypeFile, RemoteHash: "old-hash",
-	})
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{
-						ID: sharedTestFileItemID, Name: "", ParentID: "", DriveID: driveid.New(synctest.TestDriveID),
-						QuickXorHash: "new-hash", Size: 512,
-					},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "prev-token")
-	require.NoError(t, err, "FullDelta")
-
-	require.Len(t, events, 1)
-	assert.False(t, events[0].IsDeleted)
-	assert.Empty(t, events[0].OldPath)
-	assert.Equal(t, "docs/readme.md", events[0].Path)
-	assert.Equal(t, "readme.md", path.Base(events[0].Path))
-	assert.Equal(t, "new-hash", events[0].Hash)
-}
-
-// Validates: R-6.7.3
-func TestFullDelta_MovedFile(t *testing.T) {
-	t.Parallel()
-
-	synced := syncfixture.SyncedStateWith(
-		&syncdomain.SyncedEntry{
-			Path: "old-folder", DriveID: driveid.New(synctest.TestDriveID), ItemID: "folder-old",
-			ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-		},
-		&syncdomain.SyncedEntry{
-			Path: "old-folder/doc.txt", DriveID: driveid.New(synctest.TestDriveID), ItemID: "f1",
-			ParentID: "folder-old", ItemType: syncdomain.ItemTypeFile,
-		},
-		&syncdomain.SyncedEntry{
-			Path: "new-folder", DriveID: driveid.New(synctest.TestDriveID), ItemID: "folder-new",
-			ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-		},
-	)
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					// File moved from old-folder to new-folder.
-					{ID: sharedTestFileItemID, Name: "doc.txt", ParentID: "folder-new", DriveID: driveid.New(synctest.TestDriveID)},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "token")
-	require.NoError(t, err, "FullDelta")
-
-	var moveEvent *syncdomain.RemoteItem
-	for i := range events {
-		if events[i].ItemID == sharedTestFileItemID {
-			moveEvent = &events[i]
-
-			break
-		}
-	}
-
-	require.NotNil(t, moveEvent, "move event not found")
-	assert.NotEmpty(t, moveEvent.OldPath)
-	assert.Equal(t, "new-folder/doc.txt", moveEvent.Path)
-	assert.Equal(t, "old-folder/doc.txt", moveEvent.OldPath)
-}
-
-// Validates: R-6.7.29
-func TestFullDelta_MovedFile_SparseNameRecoveredFromSyncedState(t *testing.T) {
-	t.Parallel()
-
-	synced := syncfixture.SyncedStateWith(
-		&syncdomain.SyncedEntry{
-			Path: "old-folder", DriveID: driveid.New(synctest.TestDriveID), ItemID: "folder-old",
-			ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-		},
-		&syncdomain.SyncedEntry{
-			Path: "old-folder/doc.txt", DriveID: driveid.New(synctest.TestDriveID), ItemID: "f1",
-			ParentID: "folder-old", ItemType: syncdomain.ItemTypeFile,
-		},
-		&syncdomain.SyncedEntry{
-			Path: "new-folder", DriveID: driveid.New(synctest.TestDriveID), ItemID: "folder-new",
-			ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-		},
-	)
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: sharedTestFileItemID, Name: "", ParentID: "folder-new", DriveID: driveid.New(synctest.TestDriveID)},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "token")
-	require.NoError(t, err, "FullDelta")
-
-	require.Len(t, events, 1)
-	assert.NotEmpty(t, events[0].OldPath)
-	assert.Equal(t, "new-folder/doc.txt", events[0].Path)
-	assert.Equal(t, "old-folder/doc.txt", events[0].OldPath)
-	assert.Equal(t, "doc.txt", path.Base(events[0].Path))
-}
-
-// Validates: R-6.7.29
-func TestFullDelta_DescendantFollowsSparseRenamedParentWithOmittedParentReference(t *testing.T) {
-	t.Parallel()
-
-	synced := syncfixture.SyncedStateWith(
-		&syncdomain.SyncedEntry{
-			Path: "Team", DriveID: driveid.New(synctest.TestDriveID), ItemID: "team",
-			ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-		},
-		&syncdomain.SyncedEntry{
-			Path: "Team/Reports", DriveID: driveid.New(synctest.TestDriveID), ItemID: "reports",
-			ParentID: "team", ItemType: syncdomain.ItemTypeFolder,
-		},
-		&syncdomain.SyncedEntry{
-			Path: "Team/Reports/q1.txt", DriveID: driveid.New(synctest.TestDriveID), ItemID: "f1",
-			ParentID: "reports", ItemType: syncdomain.ItemTypeFile,
-		},
-	)
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					// Descendant arrives in the same sparse batch as its renamed parent.
-					{ID: sharedTestFileItemID, Name: "q1.txt", ParentID: "reports", DriveID: driveid.New(synctest.TestDriveID), QuickXorHash: "new-hash"},
-					// Parent name changed, but Graph omits unchanged parentReference.
-					{ID: "reports", Name: "Statements", ParentID: "", DriveID: driveid.New(synctest.TestDriveID), IsFolder: true},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "token")
-	require.NoError(t, err, "FullDelta")
-
-	var fileEvent *syncdomain.RemoteItem
-	for i := range events {
-		if events[i].ItemID == sharedTestFileItemID {
-			fileEvent = &events[i]
-			break
-		}
-	}
-
-	require.NotNil(t, fileEvent, "descendant event not found")
-	assert.NotEmpty(t, fileEvent.OldPath)
-	assert.Equal(t, "Team/Statements/q1.txt", fileEvent.Path,
-		"descendant should keep the renamed parent's synced ancestry when parentReference is omitted")
-	assert.Equal(t, "Team/Reports/q1.txt", fileEvent.OldPath)
+	assert.Equal(t, "world.txt", events[1].Name)
 }
 
 // Validates: R-2.1.2
@@ -443,7 +145,6 @@ func TestFullDelta_MultiPage(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -469,7 +170,6 @@ func TestFullDelta_EmptyDelta(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -492,7 +192,6 @@ func TestFullDelta_DeltaExpired(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -513,7 +212,6 @@ func TestFullDelta_FetchError(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -539,7 +237,6 @@ func TestFullDelta_SkipsRootItem(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -547,170 +244,6 @@ func TestFullDelta_SkipsRootItem(t *testing.T) {
 	require.NoError(t, err, "FullDelta")
 
 	assert.Empty(t, events, "root should be skipped")
-}
-
-// Validates: R-6.7.3
-func TestFullDelta_PathMaterialization_InFlight(t *testing.T) {
-	t.Parallel()
-
-	// Folder on page 1, file inside it on page 2. Both new.
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{
-			{
-				page: &graph.DeltaPage{
-					Items: []graph.Item{
-						{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-						{ID: "d1", Name: "Documents", ParentID: "root", DriveID: driveid.New(synctest.TestDriveID), IsFolder: true},
-					},
-					NextLink: "next-page",
-				},
-			},
-			{
-				page: &graph.DeltaPage{
-					Items: []graph.Item{
-						{ID: sharedTestFileItemID, Name: "report.pdf", ParentID: "d1", DriveID: driveid.New(synctest.TestDriveID)},
-					},
-					DeltaLink: "delta-link",
-				},
-			},
-		},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err, "FullDelta")
-
-	// Find file event.
-	var fileEvent *syncdomain.RemoteItem
-	for i := range events {
-		if events[i].ItemID == sharedTestFileItemID {
-			fileEvent = &events[i]
-
-			break
-		}
-	}
-
-	require.NotNil(t, fileEvent, "file event not found")
-	assert.Equal(t, "Documents/report.pdf", fileEvent.Path)
-}
-
-// Validates: R-6.7.3
-func TestFullDelta_PathMaterialization_SyncedState(t *testing.T) {
-	t.Parallel()
-
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "Projects/GoApp", DriveID: driveid.New(synctest.TestDriveID), ItemID: "folder1",
-		ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-	})
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "f1", Name: "main.go", ParentID: "folder1", DriveID: driveid.New(synctest.TestDriveID)},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "token")
-	require.NoError(t, err, "FullDelta")
-
-	require.Len(t, events, 1)
-	assert.Equal(t, "Projects/GoApp/main.go", events[0].Path)
-}
-
-// Validates: R-6.7.3
-func TestFullDelta_PathMaterialization_Mixed(t *testing.T) {
-	t.Parallel()
-
-	// Existing folder in the synced state, new subfolder in inflight.
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "Documents", DriveID: driveid.New(synctest.TestDriveID), ItemID: "docs",
-		ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-	})
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					// New subfolder under existing Documents.
-					{ID: "sub1", Name: "Reports", ParentID: "docs", DriveID: driveid.New(synctest.TestDriveID), IsFolder: true},
-					// New file under new subfolder.
-					{ID: "f1", Name: "q1.pdf", ParentID: "sub1", DriveID: driveid.New(synctest.TestDriveID)},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "token")
-	require.NoError(t, err, "FullDelta")
-
-	var fileEvent *syncdomain.RemoteItem
-	for i := range events {
-		if events[i].ItemID == sharedTestFileItemID {
-			fileEvent = &events[i]
-
-			break
-		}
-	}
-
-	require.NotNil(t, fileEvent, "file event not found")
-	assert.Equal(t, "Documents/Reports/q1.pdf", fileEvent.Path)
-}
-
-// Validates: R-2.4.17
-func TestFullDelta_DeletedItem_MissingName(t *testing.T) {
-	t.Parallel()
-
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "work/budget.xlsx", DriveID: driveid.New(synctest.TestDriveID), ItemID: "f1",
-		ItemType: syncdomain.ItemTypeFile,
-	})
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					// Business API: deleted item with empty Name.
-					{ID: "f1", Name: "", DriveID: driveid.New(synctest.TestDriveID), IsDeleted: true},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "token")
-	require.NoError(t, err, "FullDelta")
-
-	require.Len(t, events, 1)
-	assert.Equal(t, "budget.xlsx", path.Base(events[0].Path), "recovered from the synced state")
-	assert.Equal(t, "work/budget.xlsx", events[0].Path)
 }
 
 // Validates: R-6.7.2
@@ -734,7 +267,6 @@ func TestFullDelta_DriveIDNormalization(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(rawDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -774,7 +306,6 @@ func TestFullDelta_NFCNormalization(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -782,8 +313,7 @@ func TestFullDelta_NFCNormalization(t *testing.T) {
 	require.NoError(t, err, "FullDelta")
 
 	require.Len(t, events, 1)
-	assert.Equal(t, nfc, path.Base(events[0].Path), "NFC-normalized")
-	assert.Equal(t, nfc, events[0].Path, "NFC-normalized")
+	assert.Equal(t, nfc, events[0].Name, "NFC-normalized")
 }
 
 // Validates: R-2.2.1
@@ -808,7 +338,6 @@ func TestFullDelta_CarriesTheContentHash(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -840,7 +369,6 @@ func TestFullDelta_TimestampConversion(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -868,7 +396,6 @@ func TestFullDelta_ZeroTimestampRemainsUnknown(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -896,7 +423,6 @@ func TestFullDelta_FolderEvent(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -923,7 +449,6 @@ func TestFullDelta_ContextCanceled(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -974,6 +499,7 @@ func TestClassifyItemType(t *testing.T) {
 	}{
 		{"file", graph.Item{}, syncdomain.ItemTypeFile},
 		{"folder", graph.Item{IsFolder: true}, syncdomain.ItemTypeFolder},
+		{"package", graph.Item{IsPackage: true}, syncdomain.ItemTypeFolder},
 		{"root", graph.Item{IsRoot: true}, syncdomain.ItemTypeRoot},
 		{"root takes precedence", graph.Item{IsRoot: true, IsFolder: true}, syncdomain.ItemTypeRoot},
 	}
@@ -986,218 +512,6 @@ func TestClassifyItemType(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
-}
-
-// Validates: R-6.7.28
-func TestFullDelta_OrphanedItem(t *testing.T) {
-	t.Parallel()
-
-	// Item whose parent is not in the inflight map or the synced state.
-	// Observer should fail the batch instead of fabricating a root-level path
-	// or advancing the cursor past incomplete provider truth.
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "f1", Name: "orphan.txt", ParentID: "unknown-parent", DriveID: driveid.New(synctest.TestDriveID)},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, token, err := obs.FullDelta(t.Context(), "")
-	require.ErrorIs(t, err, syncdomain.ErrRemoteObservationIncomplete)
-
-	assert.Empty(t, events)
-	assert.Empty(t, token)
-}
-
-// Validates: R-6.7.3
-func TestFullDelta_DeletedItem_NotInSyncedState(t *testing.T) {
-	t.Parallel()
-
-	// Item created and deleted between syncs — appears as deleted in delta
-	// but has no synced entry. The observer should still materialize a path
-	// from the delta payload instead of emitting an empty-path delete.
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "f1", Name: "ephemeral.txt", DriveID: driveid.New(synctest.TestDriveID), IsDeleted: true},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "token")
-	require.NoError(t, err, "FullDelta")
-
-	require.Len(t, events, 1)
-	assert.True(t, events[0].IsDeleted)
-	assert.Equal(t, "ephemeral.txt", events[0].Path)
-	assert.Equal(t, "ephemeral.txt", path.Base(events[0].Path))
-}
-
-// Validates: R-6.7.3
-func TestFullDelta_SkipsUnrecoverableDeletedItemAbsentFromSyncedState(t *testing.T) {
-	t.Parallel()
-
-	// Unrelated live-drive activity can create and delete an item outside this
-	// isolated store's synced state. If Graph omits both the deleted name and a
-	// recoverable parent chain, there is no local path to mutate; the observer
-	// should skip the delete without failing the whole delta batch.
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{
-						ID:        "deleted-untracked",
-						ParentID:  "unknown-parent",
-						DriveID:   driveid.New(synctest.TestDriveID),
-						IsDeleted: true,
-					},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, token, err := obs.FullDelta(t.Context(), "saved-token")
-	require.NoError(t, err, "FullDelta")
-
-	assert.Empty(t, events)
-	assert.Equal(t, "delta-link", token)
-}
-
-// Validates: R-6.7.28
-func TestFullDelta_SkipsUntrackedDeletedItemWithKnownParentButEmptyName(t *testing.T) {
-	t.Parallel()
-
-	// A deleted item absent from the synced state still needs its own name before the
-	// observer can identify the child path. A known parent proves only where
-	// the item used to live, not which child should be deleted.
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					{ID: "folder", Name: "Projects", ParentID: "root", DriveID: driveid.New(synctest.TestDriveID), IsFolder: true},
-					{
-						ID:        "deleted-child",
-						ParentID:  "folder",
-						DriveID:   driveid.New(synctest.TestDriveID),
-						IsDeleted: true,
-					},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, token, err := obs.FullDelta(t.Context(), "saved-token")
-	require.NoError(t, err, "FullDelta")
-
-	require.Len(t, events, 1)
-	assert.False(t, events[0].IsDeleted)
-	assert.Empty(t, events[0].OldPath)
-	assert.Equal(t, "Projects", events[0].Path)
-	assert.Equal(t, "delta-link", token)
-}
-
-func fullDeltaSingleItem(t *testing.T, item *graph.Item) []syncdomain.RemoteItem {
-	t.Helper()
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					*item,
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err, "FullDelta")
-
-	return events
-}
-
-// Validates: R-6.7.28
-func TestFullDelta_SkipsItemWithEmptyItemID(t *testing.T) {
-	t.Parallel()
-
-	events := fullDeltaSingleItem(t, &graph.Item{
-		ID:       "",
-		Name:     "bad.txt",
-		ParentID: "root",
-		DriveID:  driveid.New(synctest.TestDriveID),
-	})
-
-	assert.Empty(t, events, "items without ItemID should be skipped")
-}
-
-// Validates: R-6.7.28
-func TestFullDelta_NonDeletedItem_MissingNameSkipped(t *testing.T) {
-	t.Parallel()
-
-	events := fullDeltaSingleItem(t, &graph.Item{
-		ID:       "f1",
-		Name:     "",
-		ParentID: "root",
-		DriveID:  driveid.New(synctest.TestDriveID),
-	})
-
-	assert.Empty(t, events, "non-deleted items without a name should be skipped")
-}
-
-// Validates: R-6.7.28
-func TestFullDelta_DeletedItem_WithoutRecoverablePathSkipped(t *testing.T) {
-	t.Parallel()
-
-	events := fullDeltaSingleItem(t, &graph.Item{
-		ID:        "gone",
-		Name:      "",
-		ParentID:  "",
-		DriveID:   driveid.New(synctest.TestDriveID),
-		IsDeleted: true,
-	})
-
-	assert.Empty(t, events, "deletes without recoverable path data should be skipped")
 }
 
 // Validates: R-2.4.3, R-2.4.8
@@ -1228,7 +542,6 @@ func TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent(t 
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher:             fetcher,
-		Synced:              syncfixture.EmptySyncedState(),
 		DriveID:             driveID,
 		Logger:              synctest.TestLogger(t),
 		ShortcutNamespaceID: "personal:owner-example-com",
@@ -1237,8 +550,8 @@ func TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent(t 
 	events, token, topology, err := obs.FullDeltaWithShortcutTopology(t.Context(), "")
 	require.NoError(t, err)
 	assert.Equal(t, "delta-link", token)
-	require.Len(t, events, 1)
-	assert.Equal(t, "Shortcuts", events[0].Path)
+	require.Len(t, events, 1, "the shared folder's record says where its shortcut is, not the tree")
+	assert.Equal(t, "Shortcuts", events[0].Name)
 	assert.Equal(t, "personal:owner-example-com", topology.NamespaceID)
 	assert.Equal(t, syncshortcut.ShortcutTopologyObservationComplete, topology.Kind)
 	require.Len(t, topology.Upserts, 1)
@@ -1273,28 +586,10 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 		}},
 	}
 
-	itemClient := &syncfixture.TestMockItemClient{
-		GetItemFn: func(_ context.Context, gotDriveID driveid.ID, itemID string) (*graph.Item, error) {
-			assert.Equal(t, driveID, gotDriveID)
-			assert.Equal(t, "binding-1", itemID)
-			return &graph.Item{
-				ID:             "binding-1",
-				Name:           "Docs",
-				ParentID:       "container",
-				DriveID:        driveID,
-				RemoteDriveID:  "remote-drive",
-				RemoteItemID:   "remote-root",
-				RemoteIsFolder: true,
-			}, nil
-		},
-	}
-
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher:             fetcher,
-		Synced:              syncfixture.EmptySyncedState(),
 		DriveID:             driveID,
 		Logger:              synctest.TestLogger(t),
-		Items:               itemClient,
 		ShortcutNamespaceID: "personal:owner-example-com",
 		ProtectedRoots: func() []syncshortcut.ProtectedRoot {
 			return []syncshortcut.ProtectedRoot{{
@@ -1310,12 +605,12 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 	require.NoError(t, err)
 	assert.Equal(t, "delta-link", token)
 	require.Len(t, events, 1)
-	assert.Equal(t, "Moved", events[0].Path)
+	assert.Equal(t, "Moved", events[0].Name)
 	require.Len(t, topology.Upserts, 1)
 	assert.Equal(t, syncshortcut.ShortcutBindingUpsert{
 		BindingItemID:  "binding-1",
 		Online:         syncshortcut.Place{ParentItemID: "container", Name: "Docs"},
-		RemoteDriveID:  "remote-drive",
+		RemoteDriveID:  driveid.New("remote-drive").String(),
 		RemoteItemID:   "remote-root",
 		RemoteIsFolder: true,
 	}, topology.Upserts[0])
@@ -1340,7 +635,6 @@ func TestFullDeltaWithShortcutTopology_ReportsTheDeletionOfAShortcutAddedSinceTh
 			},
 			DeltaLink: "delta-link",
 		}}}},
-		Synced:              syncfixture.EmptySyncedState(),
 		DriveID:             driveID,
 		Logger:              synctest.TestLogger(t),
 		ShortcutNamespaceID: "personal:owner-example-com",
@@ -1385,7 +679,6 @@ func TestWatch_TopologyApplyFailureDoesNotAdvanceCursor(t *testing.T) {
 	applyErr := errors.New("persist topology")
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher:             fetcher,
-		Synced:              syncfixture.EmptySyncedState(),
 		DriveID:             driveID,
 		Logger:              synctest.TestLogger(t),
 		ShortcutNamespaceID: "personal:owner-example-com",
@@ -1433,7 +726,6 @@ func TestWatch_ChangesThatAreToBeToldAgainKeepThePosition(t *testing.T) {
 	}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: &sequentialFetcher{pages: []mockDeltaPage{page("token-1"), page("token-2")}},
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveID,
 		Logger:  synctest.TestLogger(t),
 	})
@@ -1480,7 +772,7 @@ func TestRemoteObservationBatch_AFullRefreshThatLeftSomethingUndecidedIsDueAgain
 	batch.AskAgain()
 
 	assert.Equal(t, "token-1", batch.CursorToken, "the next change list repeats nothing that is missing from a full one")
-	assert.True(t, batch.OrphansUndecided)
+	assert.True(t, batch.ShortcutsUndecided)
 }
 
 // Validates: R-2.4.3, R-2.4.8
@@ -1504,7 +796,6 @@ func TestWatch_EmptyCompleteTopologyApplyFailureDoesNotAdvanceCursor(t *testing.
 	applyErr := errors.New("persist topology")
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher:             fetcher,
-		Synced:              syncfixture.EmptySyncedState(),
 		DriveID:             driveID,
 		Logger:              synctest.TestLogger(t),
 		ShortcutNamespaceID: "personal:owner-example-com",
@@ -1541,18 +832,18 @@ func noopSleep(_ context.Context, _ time.Duration) error {
 }
 
 // startTestRemoteBatchDrain plays the watch runtime for a remote observer's
-// batches: it forwards each batch's changes, applies the batch with apply
+// batches: it forwards each batch's items, applies the batch with apply
 // (nil applies nothing) and acknowledges it. It runs in the background until
-// ctx ends (synctest.RunInBackground), and its changes channel closes then.
+// ctx ends (synctest.RunInBackground), and its item channel closes then.
 func startTestRemoteBatchDrain(
 	t *testing.T,
 	ctx context.Context,
 	batches <-chan RemoteObservationBatch,
 	apply func(RemoteObservationBatch) error,
-) <-chan RemoteChange {
+) <-chan syncdomain.ObservedItem {
 	t.Helper()
 
-	events := make(chan RemoteChange, 32)
+	events := make(chan syncdomain.ObservedItem, 32)
 	synctest.RunInBackground(t, ctx, func(drainCtx context.Context) error {
 		defer close(events)
 
@@ -1563,9 +854,9 @@ func startTestRemoteBatchDrain(
 					return nil
 				}
 
-				for i := range batch.Changes {
+				for i := range batch.Observed {
 					select {
-					case events <- batch.Changes[i]:
+					case events <- batch.Observed[i]:
 					case <-drainCtx.Done():
 						return nil
 					}
@@ -1588,16 +879,14 @@ func startTestRemoteBatchDrain(
 func testPrimaryWatchBatchHandler(driveID driveid.ID) remoteWatchBatchHandler {
 	return func(
 		_ context.Context,
-		events []syncdomain.RemoteItem,
+		events []syncdomain.ObservedItem,
 		newToken string,
 		topology syncshortcut.ShortcutTopologyBatch,
 	) (RemoteObservationBatch, error) {
-		projected := ProjectRemoteObservations(nil, events)
 		return RemoteObservationBatch{
 			Source:           RemoteObservationBatchPrimaryWatch,
 			ObservationMode:  syncdomain.RemoteObservationModeDelta,
-			Observed:         projected.Observed,
-			Changes:          projected.Changes,
+			Observed:         events,
 			CursorToken:      newToken,
 			ShortcutTopology: topology,
 			ApplyAck:         make(chan error, 1),
@@ -1687,7 +976,6 @@ func TestWatch_PollsAtInterval(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -1734,7 +1022,6 @@ func TestWatch_WakeSignalTriggersImmediatePoll(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveID,
 		Logger:  synctest.TestLogger(t),
 	})
@@ -1787,7 +1074,6 @@ func TestWatch_WakeSignalsCoalesce(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveID,
 		Logger:  synctest.TestLogger(t),
 	})
@@ -1855,7 +1141,6 @@ func TestWatch_BackoffWithAWakeChannelWaitsOnTheRunClock(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -1896,7 +1181,6 @@ func TestWatch_BackoffOnError(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -1941,7 +1225,6 @@ func TestWatch_ZeroEvents_NoTokenAdvanceAfterWake(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveID,
 		Logger:  synctest.TestLogger(t),
 	})
@@ -2003,7 +1286,6 @@ func TestWatch_CurrentDeltaToken(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -2053,7 +1335,6 @@ func TestWatch_IntervalClamping(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -2077,60 +1358,6 @@ func TestWatch_IntervalClamping(t *testing.T) {
 	assert.Equal(t, syncdomain.MinPollInterval, actualSleepDuration, "clamped from 0")
 }
 
-// Validates: R-6.7.24
-func TestFullDelta_RenameInPlace(t *testing.T) {
-	t.Parallel()
-
-	// File renamed within the same parent folder (same parent, new name).
-	synced := syncfixture.SyncedStateWith(
-		&syncdomain.SyncedEntry{
-			Path: "docs", DriveID: driveid.New(synctest.TestDriveID), ItemID: "folder1",
-			ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-		},
-		&syncdomain.SyncedEntry{
-			Path: "docs/old-name.txt", DriveID: driveid.New(synctest.TestDriveID), ItemID: "f1",
-			ParentID: "folder1", ItemType: syncdomain.ItemTypeFile,
-		},
-	)
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					// Same parent (folder1), different name.
-					{ID: "f1", Name: "new-name.txt", ParentID: "folder1", DriveID: driveid.New(synctest.TestDriveID)},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "token")
-	require.NoError(t, err, "FullDelta")
-
-	var renameEvent *syncdomain.RemoteItem
-	for i := range events {
-		if events[i].ItemID == "f1" {
-			renameEvent = &events[i]
-
-			break
-		}
-	}
-
-	require.NotNil(t, renameEvent, "rename event not found")
-	assert.NotEmpty(t, renameEvent.OldPath)
-	assert.Equal(t, "docs/new-name.txt", renameEvent.Path)
-	assert.Equal(t, "docs/old-name.txt", renameEvent.OldPath)
-	assert.Equal(t, "new-name.txt", path.Base(renameEvent.Path))
-}
-
 // A change list read to its end counts as one completed poll, the count the
 // observer logs when it stops.
 func TestRemoteObserver_CountsACompletedPoll(t *testing.T) {
@@ -2151,7 +1378,6 @@ func TestRemoteObserver_CountsACompletedPoll(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(synctest.TestDriveID),
 		Logger:  synctest.TestLogger(t),
 	})
@@ -2160,281 +1386,6 @@ func TestRemoteObserver_CountsACompletedPoll(t *testing.T) {
 	require.NoError(t, err, "FullDelta")
 
 	assert.Equal(t, int64(1), obs.stats.pollsCompleted.Load())
-}
-
-// Validates: R-6.7.21
-// TestFullDelta_CrossDriveItems verifies path resolution for items that
-// reference a different drive than the observer's primary drive, e.g., shared
-// items where the item's DriveID differs from the observer's driveID.
-func TestFullDelta_CrossDriveItems(t *testing.T) {
-	t.Parallel()
-
-	primaryDrive := driveid.New("0000000000000001")
-	sharedDrive := driveid.New("0000000000000099")
-
-	// Synced state has the root of the primary drive.
-	synced := syncfixture.SyncedStateWith(
-		&syncdomain.SyncedEntry{
-			Path: "shared-folder", DriveID: primaryDrive, ItemID: "sf1",
-			ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-		},
-	)
-
-	// Delta response includes an item from sharedDrive appearing under
-	// the primary drive's folder. The item's DriveID differs from the
-	// observer's driveID, and its ParentDriveID points back to the primary.
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: primaryDrive},
-					// Cross-drive item: lives on sharedDrive but parent is on primaryDrive.
-					{
-						ID: "shared-f1", Name: "shared-doc.txt",
-						DriveID:       sharedDrive,
-						ParentID:      "sf1",
-						ParentDriveID: primaryDrive,
-						Size:          512,
-						QuickXorHash:  "xhash-shared",
-					},
-				},
-				DeltaLink: "delta-cross-drive",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  synced,
-		DriveID: primaryDrive,
-		Logger:  synctest.TestLogger(t),
-	})
-
-	events, _, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err, "FullDelta")
-
-	require.Len(t, events, 1)
-
-	ev := events[0]
-
-	// The item should use sharedDrive as its DriveID.
-	assert.Equal(t, sharedDrive, ev.DriveID, "DriveID = %v, want %v (shared drive)", ev.DriveID, sharedDrive)
-
-	// Path should be resolved through the primary drive's synced state.
-	assert.Equal(t, "shared-folder/shared-doc.txt", ev.Path)
-
-	// Since the item is new (not in the synced state), it should be a Create.
-	assert.False(t, ev.IsDeleted)
-	assert.Empty(t, ev.OldPath)
-}
-
-// Validates: R-2.4.7
-// TestFullDelta_PersonalVaultExcluded verifies that items with
-// specialFolder.name == "vault" are excluded from delta processing by default,
-// preventing data-loss from vault lock/unlock transitions.
-func TestFullDelta_PersonalVaultExcluded(t *testing.T) {
-	t.Parallel()
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					// Vault folder.
-					{
-						ID: "vault-folder", Name: "Personal Vault",
-						ParentID: "root", DriveID: driveid.New(synctest.TestDriveID),
-						IsFolder: true, SpecialFolderName: "vault",
-					},
-					// File inside vault.
-					{
-						ID: "vault-file", Name: "secret.pdf",
-						ParentID: "vault-folder", DriveID: driveid.New(synctest.TestDriveID),
-						Size: 1024, QuickXorHash: "vhash",
-					},
-					// Normal file outside vault.
-					{
-						ID: "normal-file", Name: "readme.txt",
-						ParentID: "root", DriveID: driveid.New(synctest.TestDriveID),
-						Size: 256, QuickXorHash: "nhash",
-					},
-				},
-				DeltaLink: "delta-vault",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-
-	events, _, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err, "FullDelta")
-
-	// Only the normal file should produce an event — vault items are excluded.
-	require.Len(t, events, 1, "vault excluded")
-	assert.Equal(t, "readme.txt", path.Base(events[0].Path))
-}
-
-// TestFullDelta_VaultChildBeforeParent verifies that vault descendants are
-// correctly skipped even when the Graph API returns the child BEFORE the
-// vault parent in the same delta page. Without two-pass processing, the
-// child's parent is not yet in the inflight map when isDescendantOfVault
-// runs, causing it to be emitted as a normal file — data loss when the
-// vault re-locks.
-// Validates: R-2.4.7, R-6.7.1
-func TestFullDelta_VaultChildBeforeParent(t *testing.T) {
-	t.Parallel()
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					// Child appears BEFORE its vault parent.
-					{
-						ID: "vault-file", Name: "secret.pdf",
-						ParentID: "vault-folder", DriveID: driveid.New(synctest.TestDriveID),
-						Size: 1024, QuickXorHash: "vhash",
-					},
-					// Vault folder appears after its child.
-					{
-						ID: "vault-folder", Name: "Personal Vault",
-						ParentID: "root", DriveID: driveid.New(synctest.TestDriveID),
-						IsFolder: true, SpecialFolderName: "vault",
-					},
-					// Normal file outside vault.
-					{
-						ID: "normal-file", Name: "readme.txt",
-						ParentID: "root", DriveID: driveid.New(synctest.TestDriveID),
-						Size: 256, QuickXorHash: "nhash",
-					},
-				},
-				DeltaLink: "delta-vault-reorder",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-
-	events, _, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err, "FullDelta")
-
-	// Only the normal file should produce an event — vault child must be
-	// skipped regardless of ordering within the delta page.
-	require.Len(t, events, 1, "vault child skipped despite ordering")
-	assert.Equal(t, "readme.txt", path.Base(events[0].Path))
-}
-
-// ---------------------------------------------------------------------------
-// Remote observer trusts server — no name filtering
-// ---------------------------------------------------------------------------
-
-// Validates: R-2.4.2
-// TestClassifyItem_RemoteDoesNotApplyProductJunkFiltering validates that raw
-// remote observation keeps manageable provider rows; sync visibility filtering
-// happens later when the store is read.
-func TestClassifyItem_RemoteDoesNotApplyProductJunkFiltering(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	bl := syncfixture.EmptySyncedState()
-
-	inflight := map[string]inflightParent{
-		"root": {Name: "", IsRoot: true},
-	}
-
-	tests := []struct {
-		name      string
-		itemName  string
-		isDeleted bool
-		wantEvent bool
-	}{
-		// Product junk policy is not applied inside raw remote observation.
-		{".tmp file", "data.tmp", false, true},
-		{".partial file", "download.partial", false, true},
-		{"tilde backup", "~backup.txt", false, true},
-		{"dot-tilde lock", ".~lock.file", false, true},
-		{".swp file", "file.swp", false, true},
-		{".crdownload", "file.crdownload", false, true},
-		{"reserved name CON", "CON", false, true},
-		{"trailing dot", "file.", false, true},
-		{"trailing space", "file ", false, true},
-		{"tilde-dollar", "~$document.docx", false, true},
-
-		// Valid names produce events as before.
-		{"normal file", "hello.txt", false, true},
-		{"db file", "data.db", false, true},
-		{"pdf file", "report.pdf", false, true},
-
-		// Deleted junk items are still raw remote facts.
-		{"deleted .tmp", "data.tmp", true, true},
-		{"deleted tilde", "~backup.txt", true, true},
-		{"deleted .partial", "download.partial", true, true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			// A converter is owned by one goroutine.
-			obs := NewRemoteObserver(&RemoteObserverInputs{
-				Fetcher: nil,
-				Synced:  bl,
-				DriveID: driveID,
-				Logger:  synctest.TestLogger(t),
-			})
-			item := &graph.Item{
-				ID:        "item-" + tt.itemName,
-				Name:      tt.itemName,
-				ParentID:  "root",
-				DriveID:   driveID,
-				IsDeleted: tt.isDeleted,
-			}
-
-			ev := obs.Converter.ClassifyItem(item, inflight)
-			if tt.wantEvent {
-				assert.NotNil(t, ev, "remote observer must produce event for %q", tt.itemName)
-				return
-			}
-
-			assert.Nil(t, ev, "remote observer unexpectedly produced event for %q", tt.itemName)
-		})
-	}
-}
-
-// Validates: R-2.1.2, R-2.4.7
-func TestClassifyItem_SkipsPackageItemsForSync(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: nil,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-	})
-	inflight := map[string]inflightParent{
-		"root": {Name: "", IsRoot: true},
-	}
-
-	ev := obs.Converter.ClassifyItem(&graph.Item{
-		ID:        "notebook-1",
-		Name:      "Notebook",
-		ParentID:  "root",
-		DriveID:   driveID,
-		IsPackage: true,
-	}, inflight)
-
-	assert.Nil(t, ev)
 }
 
 // Validates: R-2.1.2, R-2.4.2
@@ -2461,7 +1412,6 @@ func TestWatch_CommitsObservations(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveID,
 		Logger:  synctest.TestLogger(t),
 	})
@@ -2525,7 +1475,6 @@ func TestWatch_BatchHandlerError_ReturnsError(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveID,
 		Logger:  synctest.TestLogger(t),
 	})
@@ -2537,7 +1486,7 @@ func TestWatch_BatchHandlerError_ReturnsError(t *testing.T) {
 	err := synctest.RunWithin(t, ctx, "the batch policy failure to end the watch", func(watchCtx context.Context) error {
 		return obs.Watch(watchCtx, "", batches, time.Millisecond, nil, func(
 			context.Context,
-			[]syncdomain.RemoteItem,
+			[]syncdomain.ObservedItem,
 			string,
 			syncshortcut.ShortcutTopologyBatch,
 		) (RemoteObservationBatch, error) {
@@ -2570,7 +1519,6 @@ func TestWatch_ZeroEvents_NoTokenAdvance(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveID,
 		Logger:  synctest.TestLogger(t),
 	})
@@ -2598,8 +1546,7 @@ func TestWatch_ZeroEvents_NoTokenAdvance(t *testing.T) {
 	handed := <-batches
 	assert.True(t, handed.PollOnly)
 	assert.Equal(t, polledAt, handed.PollStartedAt)
-	assert.Empty(t, handed.Observed, "nothing to commit")
-	assert.Empty(t, handed.Changes, "nothing to replan")
+	assert.Empty(t, handed.Observed, "nothing to commit, and nothing to replan")
 	assert.Empty(t, handed.CursorToken, "no token to save")
 	assert.Equal(t, "old-token", obs.CurrentDeltaToken(), "token should not advance when 0 events returned")
 }
@@ -2628,7 +1575,6 @@ func TestWatch_EveryPollHandsOverTheTimeItBegan(t *testing.T) {
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveID,
 		Logger:  synctest.TestLogger(t),
 	})
@@ -2697,7 +1643,6 @@ func TestWatch_OnlyUnrecoverableDeletes_AdvancesToken(t *testing.T) {
 
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveID,
 		Logger:  synctest.TestLogger(t),
 	})
@@ -2728,584 +1673,9 @@ func TestWatch_OnlyUnrecoverableDeletes_AdvancesToken(t *testing.T) {
 		"the advanced token must be committed so a restart does not replay the window")
 }
 
-// Regression: an incremental window can carry a change inside a folder that
-// is neither in the window nor in the synced state (a suppressed OneNote package,
-// or a folder whose own download has not succeeded yet). That orphan used to
-// mark the window incomplete on every poll, so the cursor never advanced and
-// remote sync stalled forever. The observer now reads the missing ancestor by
-// ID, places the item, and advances.
-//
-// Validates: R-2.1.2
-//
-//stress:repeat
-func TestWatch_OrphanWithReadableParent_AdvancesToken(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{
-			{page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveID},
-					{ID: "f1", Name: "notes.txt", ParentID: "unsynced-folder", DriveID: driveID},
-				},
-				DeltaLink: "token-after-orphan",
-			}},
-		},
-	}
-
-	var fetchedIDs []string
-	itemClient := &syncfixture.TestMockItemClient{
-		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
-			fetchedIDs = append(fetchedIDs, itemID)
-			require.Equal(t, "unsynced-folder", itemID)
-
-			return &graph.Item{ID: "unsynced-folder", Name: "Docs", ParentID: "root", DriveID: driveID, IsFolder: true}, nil
-		},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-		Items:   itemClient,
-	})
-	token, emitted := runSingleWatchPoll(t, obs, driveID)
-
-	assert.Equal(t, []string{"unsynced-folder"}, fetchedIDs, "only the missing parent is read")
-	assert.Equal(t, "token-after-orphan", token, "a resolved orphan must not hold the cursor")
-	require.Len(t, emitted, 1, "the fetched parent is path context, not an event")
-	assert.Equal(t, "Docs/notes.txt", emitted[0].Path)
-}
-
-// Safety: resolving a missing parent must not smuggle Personal Vault content
-// into sync. A change inside the vault arrives without the (suppressed) vault
-// folder; once the fetched ancestor shows it is the vault, the child stays
-// excluded exactly as if the vault had been in the window (R-2.4.7).
-//
-// Validates: R-2.4.7, R-2.1.2
-//
-//stress:repeat
-func TestWatch_OrphanUnderFetchedVaultStaysExcluded(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{
-			{page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveID},
-					{ID: "secret", Name: "passport.pdf", ParentID: "vault-folder", DriveID: driveID},
-				},
-				DeltaLink: "token-after-vault",
-			}},
-		},
-	}
-
-	itemClient := &syncfixture.TestMockItemClient{
-		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
-			require.Equal(t, "vault-folder", itemID)
-
-			return &graph.Item{
-				ID: "vault-folder", Name: "Personal Vault", ParentID: "root", DriveID: driveID,
-				IsFolder: true, SpecialFolderName: "vault",
-			}, nil
-		},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-		Items:   itemClient,
-	})
-	token, emitted := runSingleWatchPoll(t, obs, driveID)
-
-	assert.Equal(t, "token-after-vault", token, "the window still advances")
-	assert.Empty(t, emitted, "vault content must never become a sync event")
-}
-
-// Safety: a change inside a OneNote notebook (a package, which sync skips)
-// must stay skipped once its parent package is fetched to place it.
-//
-// Validates: R-2.1.2
-//
-//stress:repeat
-func TestWatch_OrphanUnderFetchedPackageStaysExcluded(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{
-			{page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveID},
-					{ID: "section", Name: "Meetings.one", ParentID: "notebook", DriveID: driveID},
-				},
-				DeltaLink: "token-after-package",
-			}},
-		},
-	}
-
-	itemClient := &syncfixture.TestMockItemClient{
-		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
-			require.Equal(t, "notebook", itemID)
-
-			return &graph.Item{ID: "notebook", Name: "Work Notebook", ParentID: "root", DriveID: driveID, IsPackage: true}, nil
-		},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-		Items:   itemClient,
-	})
-	token, emitted := runSingleWatchPoll(t, obs, driveID)
-
-	assert.Equal(t, "token-after-package", token)
-	assert.Empty(t, emitted, "a notebook's sections must not sync as ordinary files")
-}
-
-// Regression: when Graph says the orphan's parent no longer exists (or is not
-// readable), no replay can ever place the item. It is skipped and the window
-// advances instead of stalling every later poll.
-//
-// Validates: R-2.1.2
-//
-//stress:repeat
-func TestWatch_OrphanWithUnreachableParent_AdvancesToken(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{
-			{page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveID},
-					{ID: "f1", Name: "notes.txt", ParentID: "gone-folder", DriveID: driveID},
-					{ID: "f2", Name: "kept.txt", ParentID: "root", DriveID: driveID},
-				},
-				DeltaLink: "token-after-orphan",
-			}},
-		},
-	}
-
-	itemClient := &syncfixture.TestMockItemClient{
-		GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
-			return nil, graph.ErrNotFound
-		},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-		Items:   itemClient,
-	})
-	token, emitted := runSingleWatchPoll(t, obs, driveID)
-
-	assert.Equal(t, "token-after-orphan", token, "an unplaceable orphan must not hold the cursor")
-	require.Len(t, emitted, 1, "the rest of the window still syncs")
-	assert.Equal(t, "kept.txt", emitted[0].Path)
-}
-
-// A transient failure reading the missing parent keeps the safe
-// behavior: the window is incomplete and is retried, never committed with
-// the orphan's create silently dropped.
-//
-// Validates: R-2.1.2
-func TestFullDelta_OrphanParentReadTransientFailure_StaysIncomplete(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "f1", Name: "notes.txt", ParentID: "unsynced-folder", DriveID: driveID},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-		Items: &syncfixture.TestMockItemClient{
-			GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
-				return nil, errors.New("connection reset")
-			},
-		},
-	})
-	events, token, err := obs.FullDelta(t.Context(), "saved-token")
-	require.ErrorIs(t, err, syncdomain.ErrRemoteObservationIncomplete)
-	assert.Empty(t, events)
-	assert.Empty(t, token)
-}
-
-// runSingleWatchPoll runs one Watch poll against a fresh store, commits the
-// batch it produces, and returns the committed cursor and emitted events.
-func runSingleWatchPoll(t *testing.T, obs *RemoteObserver, driveID driveid.ID) (string, []RemoteChange) {
-	t.Helper()
-
-	store := syncstoretest.NewTestStore(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	obs.clock = &observerTestClock{SyncClock: syncdomain.RealClock{}, sleep: func(ctx context.Context, _ time.Duration) error {
-		cancel()
-		return ctx.Err()
-	}}
-
-	var emitted []RemoteChange
-	batches := make(chan RemoteObservationBatch, 10)
-	_ = startTestRemoteBatchDrain(t, ctx, batches, func(batch RemoteObservationBatch) error {
-		emitted = append(emitted, batch.Changes...)
-		return store.CommitObservation(context.WithoutCancel(ctx), batch.Observed, batch.CursorToken, driveID)
-	})
-	err := synctest.RunWithin(t, ctx, "the poll's sleep to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "old-token", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(driveID))
-	})
-	require.NoError(t, err)
-
-	assert.Equal(t, obs.CurrentDeltaToken(), syncfixture.ReadObservationCursor(t, syncstoretest.RawDB(t, store), driveID.String()),
-		"the in-memory cursor must match the committed one")
-
-	return obs.CurrentDeltaToken(), emitted
-}
-
-// ---------------------------------------------------------------------------
-// Embedded shared-folder link handling
-// ---------------------------------------------------------------------------
-
-// Validates: R-2.4.3
-func TestClassifyItem_RegularFileNoRemoteDriveID(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	bl := syncfixture.EmptySyncedState()
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: nil,
-		Synced:  bl,
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-	})
-
-	inflight := map[string]inflightParent{
-		"root": {Name: "", IsRoot: true},
-	}
-
-	item := &graph.Item{
-		ID:           "regular-file-1",
-		Name:         "document.docx",
-		ParentID:     "root",
-		DriveID:      driveID,
-		IsFolder:     false,
-		QuickXorHash: "hash123",
-	}
-
-	ev := obs.Converter.ClassifyItem(item, inflight)
-	require.NotNil(t, ev, "regular file should produce an event")
-
-	assert.False(t, ev.IsDeleted, "a regular file without RemoteDriveID is no delete")
-	assert.Empty(t, ev.OldPath, "a regular file without RemoteDriveID is no move")
-}
-
-// Validates: R-2.4.3
-func TestClassifyItem_EmbeddedSharedPlaceholdersIgnored(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: nil,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-	})
-
-	inflight := map[string]inflightParent{
-		"root": {Name: "", IsRoot: true},
-	}
-
-	tests := []struct {
-		name string
-		item graph.Item
-	}{
-		{
-			name: "top level folder-shaped shared link",
-			item: graph.Item{
-				ID:            "shared-link-1",
-				Name:          "TeamDocs",
-				ParentID:      "root",
-				DriveID:       driveID,
-				IsFolder:      true,
-				IsDeleted:     true,
-				RemoteDriveID: "source-drive-abc",
-				RemoteItemID:  "source-item-123",
-			},
-		},
-		{
-			name: "remote folder shortcut placeholder",
-			item: graph.Item{
-				ID:             "shortcut-placeholder-1",
-				Name:           "TeamDocs",
-				ParentID:       "root",
-				DriveID:        driveID,
-				IsFolder:       false,
-				RemoteIsFolder: true,
-				RemoteDriveID:  "source-drive-abc",
-				RemoteItemID:   "source-item-123",
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			item := tt.item
-			ev := obs.Converter.ClassifyItem(&item, inflight)
-			assert.Nil(t, ev, "embedded shared placeholders should be ignored inside the content engine")
-		})
-	}
-}
-
-// Validates: R-2.4.3
-func TestFullDelta_EmbeddedSharedLinksIgnored(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveID},
-					{
-						ID: "f1", Name: "myfile.txt", ParentID: "root", DriveID: driveID,
-						QuickXorHash: "hash1", Size: 100,
-					},
-					{
-						ID: "sc-1", Name: "SharedFolder", ParentID: "root", DriveID: driveID,
-						IsFolder: true, RemoteDriveID: "remote-drive-1", RemoteItemID: "remote-item-1",
-					},
-				},
-				DeltaLink: "https://graph.microsoft.com/delta?token=tok",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err)
-
-	require.Len(t, events, 1)
-	assert.Equal(t, "f1", events[0].ItemID)
-	assert.Equal(t, "myfile.txt", events[0].Path)
-}
-
-// Validates: R-2.11.9
-func TestFullDelta_RejectsUnmaterializableRemoteNames(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveID},
-					{ID: "dotdot", Name: "..", ParentID: "root", DriveID: driveID, IsFolder: true},
-					{ID: "escaped-child", Name: "secret.txt", ParentID: "dotdot", DriveID: driveID},
-					{ID: "dot", Name: ".", ParentID: "root", DriveID: driveID},
-					{ID: "slash", Name: "x/y.txt", ParentID: "root", DriveID: driveID},
-					{ID: "nul", Name: "a\x00b.txt", ParentID: "root", DriveID: driveID},
-					{ID: "badutf8", Name: "caf\xe9.txt", ParentID: "root", DriveID: driveID},
-					{ID: "ok", Name: "a%2Fb.txt", ParentID: "root", DriveID: driveID},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-	})
-	events, token, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err, "an unmaterializable name must not stall the window")
-	assert.Equal(t, "delta-link", token)
-
-	require.Len(t, events, 1, "only the literal percent name is materializable")
-	assert.Equal(t, "ok", events[0].ItemID)
-	assert.Equal(t, "a%2Fb.txt", events[0].Path)
-}
-
-// Validates: R-2.11.9
-func TestFullDelta_ItemWithoutParentReferenceIsNotPlacedAtRoot(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(synctest.TestDriveID)
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveID},
-					{ID: "parentless", Name: "stray.txt", DriveID: driveID},
-					{ID: "placed", Name: "kept.txt", ParentID: "root", DriveID: driveID},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err)
-
-	require.Len(t, events, 1)
-	assert.Equal(t, "kept.txt", events[0].Path)
-}
-
-// Validates: R-6.7.3
-func TestFullDelta_ParentIDChainWinsOverParentReferencePath(t *testing.T) {
-	t.Parallel()
-
-	// parentReference.path is URL-encoded, so a folder literally named
-	// "a%20b" decodes to "a b" there. The ID chain names it exactly.
-	driveID := driveid.New(synctest.TestDriveID)
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveID},
-					{ID: "d1", Name: "a%20b", ParentID: "root", DriveID: driveID, IsFolder: true},
-					{
-						ID: sharedTestFileItemID, Name: "c.txt", ParentID: "d1", DriveID: driveID,
-						ParentPath: "a b", ParentPathKnown: true,
-					},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveID,
-		Logger:  synctest.TestLogger(t),
-	})
-	events, _, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err)
-
-	var child *syncdomain.RemoteItem
-	for i := range events {
-		if events[i].ItemID == sharedTestFileItemID {
-			child = &events[i]
-		}
-	}
-	require.NotNil(t, child)
-	assert.Equal(t, "a%20b/c.txt", child.Path)
-}
-
-// Validates: R-2.11.9, R-6.7.23
-func TestFullDelta_ParentReferencePathFallbackChecksEverySegment(t *testing.T) {
-	t.Parallel()
-
-	// The parent chain cannot be resolved here (the parent is in neither the
-	// window nor the synced state), so placement falls back to the verbatim
-	// parentReference.path. A ".." segment there must not climb out, and a
-	// folder literally named "a%20b" keeps its name (L-32).
-	driveID := driveid.New(synctest.TestDriveID)
-	place := func(parentPath string) ([]syncdomain.RemoteItem, error) {
-		fetcher := &mockDeltaFetcher{pages: []mockDeltaPage{{page: &graph.DeltaPage{
-			Items: []graph.Item{{
-				ID: "child", Name: "x.txt", ParentID: "unknown-parent", DriveID: driveID,
-				ParentPath: parentPath, ParentPathKnown: true,
-			}},
-			DeltaLink: "delta-link",
-		}}}}
-		events, _, err := NewRemoteObserver(&RemoteObserverInputs{
-			Fetcher: fetcher,
-			Synced:  syncfixture.EmptySyncedState(),
-			DriveID: driveID,
-			Logger:  synctest.TestLogger(t),
-		}).FullDelta(t.Context(), "")
-		return events, err
-	}
-
-	events, err := place("docs/../..")
-	if err != nil {
-		require.ErrorIs(t, err, syncdomain.ErrRemoteObservationIncomplete)
-	}
-	assert.Empty(t, events)
-
-	events, err = place("a%20b")
-	require.NoError(t, err)
-	require.Len(t, events, 1)
-	assert.Equal(t, "a%20b/x.txt", events[0].Path)
-}
-
-// A tombstone with neither name nor parent for an item the synced state does not
-// hold is placed by the path the client's own remote_state row stores, so the
-// row is retired instead of lingering (R-2.4.17).
-//
-// Validates: R-2.4.17
-func TestFullDelta_PlacesNamelessUntrackedDeleteByItsRemoteStatePath(t *testing.T) {
-	t.Parallel()
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					{ID: "deleted-child", DriveID: driveid.New(synctest.TestDriveID), IsDeleted: true},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-		RemotePathLookup: func(itemID string) (string, bool) {
-			if itemID == "deleted-child" {
-				return "Projects/old.txt", true
-			}
-			return "", false
-		},
-	})
-	events, _, err := obs.FullDelta(t.Context(), "saved-token")
-	require.NoError(t, err, "FullDelta")
-
-	require.Len(t, events, 1)
-	assert.True(t, events[0].IsDeleted)
-	assert.Equal(t, "Projects/old.txt", events[0].Path)
-	assert.Equal(t, "old.txt", path.Base(events[0].Path))
-}
-
 // FullDelta fetches all delta pages and returns the accumulated reported items
 // plus the new delta token (DeltaLink URL) for the next sync pass, without the shortcut topology.
-func (o *RemoteObserver) FullDelta(ctx context.Context, savedToken string) ([]syncdomain.RemoteItem, string, error) {
+func (o *RemoteObserver) FullDelta(ctx context.Context, savedToken string) ([]syncdomain.ObservedItem, string, error) {
 	events, token, _, err := o.FullDeltaWithShortcutTopology(ctx, savedToken)
 	return events, token, err
 }

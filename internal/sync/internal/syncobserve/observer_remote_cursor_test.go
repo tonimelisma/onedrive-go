@@ -29,7 +29,6 @@ func TestFullDelta_RepeatedNextLinkIsCursorUnusable(t *testing.T) {
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})
@@ -95,7 +94,6 @@ func TestFullDelta_ALinkBackToAPageAskedForIsCursorUnusable(t *testing.T) {
 			}}
 			obs := NewRemoteObserver(&RemoteObserverInputs{
 				Fetcher: fetcher,
-				Synced:  syncfixture.EmptySyncedState(),
 				DriveID: driveid.New(syncfixture.EngineTestDriveID),
 				Logger:  syncfixture.TestLogger(t),
 			})
@@ -121,7 +119,6 @@ func TestFullDelta_ASavedTokenThatIsNotALinkIsCursorUnusable(t *testing.T) {
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})
@@ -145,7 +142,6 @@ func TestFullDelta_RepeatedPageItemsIsCursorUnusable(t *testing.T) {
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})
@@ -171,7 +167,6 @@ func TestFullDelta_EmptyPageWithNextLinkContinues(t *testing.T) {
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})
@@ -207,7 +202,6 @@ func TestFullDelta_SavedTokenRejectedTwiceIsCursorUnusable(t *testing.T) {
 			}}
 			obs := NewRemoteObserver(&RemoteObserverInputs{
 				Fetcher: fetcher,
-				Synced:  syncfixture.EmptySyncedState(),
 				DriveID: driveid.New(syncfixture.EngineTestDriveID),
 				Logger:  syncfixture.TestLogger(t),
 			})
@@ -244,7 +238,6 @@ func TestFullDelta_OneRejectionOfASavedTokenIsRetried(t *testing.T) {
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})
@@ -272,7 +265,6 @@ func TestWatch_TransientErrorRetriesAndKeepsToken(t *testing.T) {
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})
@@ -313,7 +305,6 @@ func TestWatch_SustainedServerErrorsOnTheCursorResetIt(t *testing.T) {
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})
@@ -360,7 +351,6 @@ func TestWatch_RepeatedlyFailingRecoveryBacksOff(t *testing.T) {
 	}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})

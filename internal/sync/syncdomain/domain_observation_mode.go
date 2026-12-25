@@ -33,9 +33,24 @@ const FullRemoteRefreshInterval = 24 * time.Hour
 // instead of the 24-hour cadence.
 const FullRefreshAfterFolderDeleteDelay = 15 * time.Minute
 
-// UndecidedOrphanRefreshDelay is how soon a full remote refresh follows one
-// that could not ask OneDrive whether an item missing from the listing is
-// gone. Until it runs, the item stays here, and one OneDrive made since at its
-// path waits; the question usually fails for a moment only. The store doubles
-// it per consecutive such refresh, up to FullRemoteRefreshInterval.
-const UndecidedOrphanRefreshDelay = time.Minute
+// UndecidedRefreshDelay is how soon a full remote refresh follows one that could
+// not ask OneDrive whether a shortcut missing from the listing is gone. Until it
+// runs, the shared folder stays as it is; the question usually fails for a moment
+// only. The store doubles it per consecutive such refresh, up to
+// FullRemoteRefreshInterval.
+const UndecidedRefreshDelay = time.Minute
+
+// Extent is how much of OneDrive a report of it covers.
+type Extent int
+
+const (
+	// ExtentChanges is what changed since the saved position. What it does not
+	// name is as it was.
+	ExtentChanges Extent = iota
+	// ExtentWhole is every item there is. One it lacks is gone once OneDrive says
+	// so when asked about it: a listing can skip an item for a moment.
+	ExtentWhole
+	// ExtentWholeAfterLoss is every item OneDrive still has after it lost
+	// changes. One it lacks goes up again once OneDrive says that it is gone.
+	ExtentWholeAfterLoss
+)

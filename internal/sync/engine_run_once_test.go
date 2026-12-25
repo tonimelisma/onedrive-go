@@ -48,8 +48,8 @@ func newRunOnceBidirectionalMock(driveID driveid.ID) *syncfixture.EngineMockClie
 				found := file
 
 				return &found, nil
-			case "root":
-				return &graph.Item{ID: "root", IsRoot: true, DriveID: driveID}, nil
+			case scenarioRootID:
+				return &graph.Item{ID: scenarioRootID, IsRoot: true, DriveID: driveID}, nil
 			default:
 				return nil, graph.ErrNotFound
 			}
@@ -479,7 +479,7 @@ func TestBuildDryRunCurrentActionPlan_UsesScratchCommittedSnapshots(t *testing.T
 		Mtime:    11,
 	}}))
 	syncstoretest.SeedOneDrive(t, eng.store, syncdomain.ObservedItem{
-		ItemID: "stale-remote", Path: "stale-remote.txt", ItemType: syncdomain.ItemTypeFile,
+		ItemID: "stale-remote", Name: "stale-remote.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: "stale-remote-hash", Size: 6, Mtime: time.Now().UnixNano(), ETag: "etag-stale",
 	})
 	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-live-before-dry-run"))
@@ -492,9 +492,9 @@ func TestBuildDryRunCurrentActionPlan_UsesScratchCommittedSnapshots(t *testing.T
 	result, err := flow.loadDryRunCurrentObservation(ctx, bl, false)
 	require.NoError(t, err)
 
-	seen := seenByObservation(result)
-	assert.Equal(t, []string{"fresh-local.txt"}, seen.here)
-	assert.Contains(t, seen.oneDrive, "remote-preview.txt")
+	planned := plannedByObservation(t, flow, result)
+	assert.Equal(t, []string{"fresh-local.txt"}, planned.oneDrive)
+	assert.Contains(t, planned.here, "remote-preview.txt")
 
 	liveLocalRows, err := eng.store.ListLocalState(ctx)
 	require.NoError(t, err)
@@ -587,7 +587,7 @@ func TestLoadDryRunCurrentObservation_LocalObservationFindingsStayScratchOnly(t 
 	result, err := flow.loadDryRunCurrentObservation(ctx, bl, false)
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"CON"}, seenByObservation(result).leftAlone)
+	assert.Equal(t, plannedPaths{}, plannedByObservation(t, flow, result), "a name OneDrive refuses is left alone")
 
 	liveObservationIssues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
@@ -1301,7 +1301,7 @@ func TestRunOnce_ReconcilesRemoteMirrorDownloadDriftWithoutFreshDelta(t *testing
 	ctx := t.Context()
 
 	syncstoretest.SeedOneDrive(t, eng.store, syncdomain.ObservedItem{
-		ItemID: "item-dl", Path: "retry-download.txt", ItemType: syncdomain.ItemTypeFile, Size: 18, Mtime: time.Now().UnixNano(),
+		ItemID: "item-dl", Name: "retry-download.txt", ItemType: syncdomain.ItemTypeFile, Size: 18, Mtime: time.Now().UnixNano(),
 	})
 	// A saved cursor makes this an incremental run: without one the first
 	// run is a full enumeration, which is authoritative and would rightly
@@ -1381,7 +1381,7 @@ func TestRunOnce_UploadOnly_ReportsDeferredRemoteMirrorDriftWithoutFreshDelta(t 
 	}, "")
 
 	syncstoretest.SeedOneDrive(t, eng.store, syncdomain.ObservedItem{
-		ItemID: "item-edit", Path: "remote-edit.txt", ItemType: syncdomain.ItemTypeFile,
+		ItemID: "item-edit", Name: "remote-edit.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: "remote-hash-new", Size: 19, Mtime: time.Now().UnixNano(), ETag: "etag-edit-new",
 	})
 	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-current"))
@@ -1443,7 +1443,7 @@ func TestRunOnce_DownloadOnly_DoesNotOverrideLocalDeleteWhenRemoteAlsoChanged(t 
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "retry-download.txt")))
 
 	syncstoretest.SeedOneDrive(t, eng.store, syncdomain.ObservedItem{
-		ItemID: "item-dl", Path: "retry-download.txt", ItemType: syncdomain.ItemTypeFile,
+		ItemID: "item-dl", Name: "retry-download.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: downloadHash, Size: 18, Mtime: time.Now().UnixNano(), ETag: "etag-dl",
 	})
 	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-current"))
@@ -1514,7 +1514,7 @@ func TestRunOnce_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T) {
 
 // Regression: a remote_state row for an item that was never synced (here one
 // whose name the local filesystem cannot store) outlived the item on
-// OneDrive, because a full rescan only looked for orphans in the synced state.
+// OneDrive, because a full rescan only looked at what was synced.
 // status showed "Syncing" with a phantom remote change indefinitely.
 //
 // Validates: R-2.17.2
@@ -1535,8 +1535,8 @@ func TestRunOnce_FullRescanDropsUnsyncedRemoteStateOrphans(t *testing.T) {
 	ctx := t.Context()
 
 	syncstoretest.SeedOneDrive(t, eng.store,
-		syncdomain.ObservedItem{ItemID: "ghost-folder", Path: "gone", ItemType: syncdomain.ItemTypeFolder},
-		syncdomain.ObservedItem{ItemID: "ghost", Path: "gone/never-synced.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1, Mtime: 1})
+		syncdomain.ObservedItem{ItemID: "ghost-folder", Name: "gone", ItemType: syncdomain.ItemTypeFolder},
+		syncdomain.ObservedItem{ItemID: "ghost", Name: "never-synced.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1, Mtime: 1})
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{FullReconcile: true})
 	require.NoError(t, err)
@@ -1549,30 +1549,35 @@ func TestRunOnce_FullRescanDropsUnsyncedRemoteStateOrphans(t *testing.T) {
 
 // Validates: R-2.15.3, R-6.2.2
 //
-// A shared-folder mount syncing by folder delta has the drive root's problem:
-// a complete enumeration that keeps an orphan it could not confirm saves a
-// position that never reports the orphan again. The next complete
-// enumeration is pulled forward on the undecided-refresh backoff here too.
-func TestRunOnce_MountRootUndecidedOrphanPullsTheNextRescanForward(t *testing.T) {
+// A shared folder's position never again reports an item its full listing
+// lacked, as the drive's does not. The next pass asks about it once more.
+func TestRunOnce_AMountRootItemNobodyCouldAskAboutIsAskedAboutInTheNextPass(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	dataHash := syncfixture.HashContentQuickXor(t, "data")
+	const goneID = "remote-gone"
 	both, failLookup := true, false
 	item := func(id, name string) graph.Item {
 		return graph.Item{ID: id, Name: name, ParentID: "mount-root-root", DriveID: driveID, Size: 4, QuickXorHash: dataHash}
 	}
 	mock := &syncfixture.EngineMockClient{
-		FolderDeltaFn: func(_ context.Context, _ driveid.ID, _, _ string) ([]graph.Item, string, error) {
+		FolderDeltaFn: func(_ context.Context, _ driveid.ID, _, token string) ([]graph.Item, string, error) {
+			if token != "" {
+				return nil, token, nil
+			}
 			items := []graph.Item{item("remote-keep", "keep.txt")}
 			if both {
-				items = append(items, item("remote-gone", "gone.txt"))
+				items = append(items, item(goneID, "gone.txt"))
 			}
 			return items, "scoped-token", nil
 		},
 		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
-			if itemID == "remote-gone" && failLookup {
+			if itemID == goneID && failLookup {
 				return nil, &graph.GraphError{StatusCode: http.StatusServiceUnavailable, Err: graph.ErrServerError}
+			}
+			if itemID == goneID && !both {
+				return nil, graph.ErrNotFound
 			}
 			found := item(itemID, strings.TrimPrefix(itemID, "remote-")+".txt")
 			return &found, nil
@@ -1615,10 +1620,10 @@ func TestRunOnce_MountRootUndecidedOrphanPullsTheNextRescanForward(t *testing.T)
 	_, err = eng.RunOnce(t.Context(), syncdomain.SyncDownloadOnly, RunOptions{FullReconcile: true})
 	require.NoError(t, err)
 
-	state, err := eng.store.ReadObservationState(t.Context())
+	assert.FileExists(t, filepath.Join(syncRoot, "gone.txt"), "nobody said that it is gone")
+
+	failLookup = false
+	_, err = eng.RunOnce(t.Context(), syncdomain.SyncDownloadOnly, RunOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, 1, state.UndecidedRefreshStreak)
-	assert.LessOrEqual(t, state.NextFullRemoteRefreshAt, clock.Now().Add(syncdomain.UndecidedOrphanRefreshDelay).UnixNano(),
-		"the next complete enumeration is pulled forward")
-	assert.FileExists(t, filepath.Join(syncRoot, "gone.txt"), "an undecided orphan is kept")
+	assert.NoFileExists(t, filepath.Join(syncRoot, "gone.txt"))
 }

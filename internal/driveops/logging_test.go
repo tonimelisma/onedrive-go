@@ -221,7 +221,7 @@ func TestCleanStalePartials_LeavesItsRemovalsAndOutcome(t *testing.T) {
 }
 
 // Validates: R-6.6.42
-func TestMountSession_PathConvergenceLeavesItsWaitsAndOutcome(t *testing.T) {
+func TestMountSession_WaitPathVisibleLeavesItsWaitsAndOutcome(t *testing.T) {
 	t.Parallel()
 
 	reads := 0

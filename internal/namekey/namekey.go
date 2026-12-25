@@ -138,6 +138,28 @@ func EqualPath(a, b string) bool {
 	return a == b || OfPath(a) == OfPath(b)
 }
 
+// Recorded is the name under which an item of OneDrive is recorded: its stored
+// form, or, when the name cannot be exactly one local path segment, a name of
+// its own, and why. OneDrive itself rejects all such names, so they only arrive
+// from a malformed or hostile response. Joined to a path, ".." would be the
+// folder above.
+func Recorded(name, id string) (stored, unusable string) {
+	switch {
+	case name == "." || name == "..":
+		unusable = "is a dot segment"
+	case strings.ContainsRune(name, '/'):
+		unusable = "contains a slash"
+	case strings.ContainsRune(name, 0):
+		unusable = "contains NUL"
+	case !utf8.ValidString(name):
+		unusable = "is invalid UTF-8"
+	default:
+		return Stored(name), ""
+	}
+
+	return "unusable name of " + id, unusable
+}
+
 // Stored returns the form of a name this client stores and compares local
 // spellings by: its NFC form (R-2.13.1). It is not a comparison of OneDrive
 // names by itself: two names of one stored form can be two names on

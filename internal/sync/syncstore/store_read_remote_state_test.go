@@ -20,11 +20,12 @@ func TestSyncStore_GetRemoteStateByID(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "docs", Path: "docs", ItemType: syncdomain.ItemTypeFolder},
+		{DriveID: driveID, ItemID: "docs", Name: "docs", ItemType: syncdomain.ItemTypeFolder},
 		{
 			DriveID:  driveID,
 			ItemID:   "item-1",
-			Path:     "docs/report.txt",
+			ParentID: "docs",
+			Name:     "report.txt",
 			ItemType: syncdomain.ItemTypeFile,
 			Hash:     "hash-1",
 			Size:     42,

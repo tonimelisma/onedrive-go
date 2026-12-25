@@ -122,14 +122,11 @@ func TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing(t *testing.T
 	e, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	bl, err := e.store.Load(ctx)
-	require.NoError(t, err)
-
 	setupWatchEngine(t, e)
 	rt := testEngineFlow(t, e)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
 
-	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
+	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 
 	select {
 	case result := <-rt.resources.refreshResults:

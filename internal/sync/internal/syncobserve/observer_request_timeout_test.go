@@ -36,7 +36,6 @@ func TestFullDelta_RetriesATimedOutPageUpToItsPolicy(t *testing.T) {
 	client, dispatched := syncfixture.StalledGraphClient(t, server, &http.Client{Timeout: syncfixture.StalledRequestTimeout})
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: client,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})
@@ -67,7 +66,6 @@ func TestRemoteObserverWatch_BacksOffAfterATimedOutPollInsteadOfStopping(t *test
 	client, dispatched := syncfixture.StalledGraphClient(t, server, &http.Client{Timeout: syncfixture.StalledRequestTimeout})
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: client,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		Logger:  syncfixture.TestLogger(t),
 	})

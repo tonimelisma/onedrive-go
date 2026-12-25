@@ -272,7 +272,7 @@ The graph boundary intentionally stops at those exact request/response quirks.
 It does not own post-success path convergence such as "mutation succeeded, but
 path lookup is still briefly not readable" or "delete-by-ID briefly reports
 404 even though the path just resolved." Those behaviors belong to
-`driveops.PathConvergence`.
+`driveops.MountSession`.
 
 Hashless-file handling is split intentionally across boundaries: `graph` keeps
 size, mtime, and eTag truthful when Graph omits hashes, but it does not decide

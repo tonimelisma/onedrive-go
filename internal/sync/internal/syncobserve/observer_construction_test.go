@@ -44,23 +44,15 @@ func TestNewLocalObserver_KeepsItsOwnCopyOfItsInputs(t *testing.T) {
 }
 
 // Validates: R-6.10.29
-func TestNewRemoteObserver_WiresTheConverterFromItsInputs(t *testing.T) {
+func TestNewRemoteObserver_KeepsItsOwnCopyOfItsInputs(t *testing.T) {
 	t.Parallel()
 
-	items := &syncfixture.EngineMockClient{}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Synced:              syncfixture.EmptySyncedState(),
 		DriveID:             driveid.New(syncfixture.EngineTestDriveID),
 		Logger:              synctest.TestLogger(t),
-		Items:               items,
-		RemotePathLookup:    func(string) (string, bool) { return "known.txt", true },
 		ShortcutNamespaceID: "namespace-1",
 	})
 
-	assert.Same(t, items, obs.Converter.Items)
-	path, found := obs.Converter.RemotePathByID("gone")
-	assert.True(t, found)
-	assert.Equal(t, "known.txt", path)
 	assert.Equal(t, "namespace-1", obs.shortcutNamespaceID)
 	assert.Equal(t, syncdomain.RealClock{}, obs.clock, "no clock given is the real clock")
 }

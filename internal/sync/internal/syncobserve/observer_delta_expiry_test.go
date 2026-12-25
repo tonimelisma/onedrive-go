@@ -52,7 +52,6 @@ func TestWatch_DeltaExpiredRecoversThroughTheFullRefresh(t *testing.T) {
 	fetcher := &tokenRecordingFetcher{gone: syncfixture.DeltaGone("resyncChangesUploadDifferences")}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
 		Fetcher: fetcher,
-		Synced:  syncfixture.EmptySyncedState(),
 		DriveID: driveID,
 		Logger:  syncfixture.TestLogger(t),
 	})
@@ -64,12 +63,11 @@ func TestWatch_DeltaExpiredRecoversThroughTheFullRefresh(t *testing.T) {
 	}}
 
 	recovered := make(chan syncdomain.ResyncKind, 1)
-	orphan := syncdomain.RemoteItem{ObservedItem: syncdomain.ObservedItem{ItemID: "gone", Path: "gone.txt", IsDeleted: true, ReuploadLocal: true}}
 	obs.recoverExpiredDelta = func(_ context.Context, kind syncdomain.ResyncKind) (RemoteObservationBatch, error) {
 		recovered <- kind
 		return RemoteObservationBatch{
-			Observed:              []syncdomain.ObservedItem{orphan.ObservedItem},
-			Changes:               remoteChangesOf([]syncdomain.RemoteItem{orphan}),
+			Observed:              []syncdomain.ObservedItem{{ItemID: "kept", Name: "kept.txt"}},
+			Covers:                kind.Extent(),
 			CursorToken:           "token-after-full-refresh",
 			MarkFullRemoteRefresh: true,
 		}, nil
@@ -90,14 +88,14 @@ func TestWatch_DeltaExpiredRecoversThroughTheFullRefresh(t *testing.T) {
 	assert.Equal(t, syncdomain.ResyncKindUploadDifferences, synctest.ReceiveWithin(t, recovered, "the delta-expired recovery to run"),
 		"the resync flavor reaches the full refresh")
 	emitted := synctest.ReceiveWithin(t, events, "the full refresh's change")
-	assert.Equal(t, "gone.txt", emitted.Path)
+	assert.Equal(t, "kept.txt", emitted.Name)
 	handed := synctest.ReceiveWithin(t, applied, "the full refresh's batch")
 	require.Len(t, handed.Observed, 1)
-	assert.True(t, handed.Observed[0].ReuploadLocal, "the full refresh's batch, orphans included, is what watch emits")
+	assert.Equal(t, syncdomain.ExtentWholeAfterLoss, handed.Covers, "the full refresh's batch is what watch emits")
 	require.Eventually(t, func() bool { return obs.CurrentDeltaToken() == "token-after-full-refresh" },
 		synctest.EventWait, time.Millisecond)
 	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, []string{"expired-token"}, fetcher.seen(),
-		"watch never re-enumerates on its own, without orphan detection")
+		"watch never lists everything on its own")
 }
