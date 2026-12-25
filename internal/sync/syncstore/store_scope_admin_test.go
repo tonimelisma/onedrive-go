@@ -153,10 +153,10 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesTheDecisionsContentTest(t *testi
 	// What a later remote observation reports.
 	seedOneDrive(
 		t, store,
-		syncdomain.ObservedItem{ItemID: "item-docs", Path: "Docs", ItemType: syncdomain.ItemTypeFolder, Mtime: 1777605693000000000},
-		syncdomain.ObservedItem{ItemID: "item-same", Path: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "abc", Size: 3, Mtime: 1700000999},
-		syncdomain.ObservedItem{ItemID: "item-lost-hash", Path: "lost-hash.txt", ItemType: syncdomain.ItemTypeFile, Size: 3, Mtime: 1700000000},
-		syncdomain.ObservedItem{ItemID: "item-changed", Path: "changed.txt", ItemType: syncdomain.ItemTypeFile, Hash: "def", Size: 3, Mtime: 1700000000},
+		syncdomain.ObservedItem{ItemID: "item-docs", Name: "Docs", ItemType: syncdomain.ItemTypeFolder, Mtime: 1777605693000000000},
+		syncdomain.ObservedItem{ItemID: "item-same", Name: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "abc", Size: 3, Mtime: 1700000999},
+		syncdomain.ObservedItem{ItemID: "item-lost-hash", Name: "lost-hash.txt", ItemType: syncdomain.ItemTypeFile, Size: 3, Mtime: 1700000000},
+		syncdomain.ObservedItem{ItemID: "item-changed", Name: "changed.txt", ItemType: syncdomain.ItemTypeFile, Hash: "def", Size: 3, Mtime: 1700000000},
 	)
 
 	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})

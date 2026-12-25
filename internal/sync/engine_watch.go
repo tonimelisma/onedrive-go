@@ -260,7 +260,7 @@ func (rt *engineFlow) startObservers(
 	}
 
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventObserverStarted, Observer: syncdomain.EngineDebugObserverRemote})
-	rt.startPrimaryRootWatch(ctx, bl, remoteBatches, errs, resolvePollInterval(opts))
+	rt.startPrimaryRootWatch(ctx, remoteBatches, errs, resolvePollInterval(opts))
 
 	rt.resources.localObs = localObs
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventObserverStarted, Observer: engineDebugObserverLocal})

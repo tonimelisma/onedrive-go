@@ -168,11 +168,9 @@ func TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	t.Cleanup(func() { rt.resources.goroutines.stop(rt.deps.clock, rt.deps.logger) })
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 
 	record := sharedFolderRecord(t, eng, "binding-1")
-	runFullRemoteRefreshAsyncForTest(t, eng, t.Context(), bl)
+	runFullRemoteRefreshAsyncForTest(t, eng, t.Context())
 	_, ackErr := eng.ShortcutChildAckHandle().AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
 		Ref: syncshortcut.NewShortcutChildAckRefForTest(&record),
 	})

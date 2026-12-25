@@ -294,3 +294,17 @@ func TestFindStored_TwoEntriesAreAmbiguous(t *testing.T) {
 	assert.Equal(t, -1, got.Index)
 	assert.False(t, got.Found())
 }
+
+// Validates: R-2.11.9
+func TestRecorded_ANameThatIsNoPathSegmentIsNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{".", "..", "a/b", "a\x00b", "a\xffb"} {
+		stored, unusable := Recorded(name, "id-1")
+		assert.Equal(t, "unusable name of id-1", stored, "%q", name)
+		assert.NotEmpty(t, unusable, "%q", name)
+	}
+	stored, unusable := Recorded("e\u0301..txt", "id-1")
+	assert.Equal(t, "\u00e9..txt", stored)
+	assert.Empty(t, unusable)
+}

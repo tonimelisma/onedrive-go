@@ -164,7 +164,7 @@ func TestLoop_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t *testin
 	require.NoError(t, rt.handleRemoteObservationBatch(ctx, &syncobserve.RemoteObservationBatch{
 		Source: syncobserve.RemoteObservationBatchPrimaryWatch,
 		Observed: []syncdomain.ObservedItem{{
-			DriveID: driveID, ItemID: landed.ID, ParentID: "root", Path: "doc.txt", ItemType: syncdomain.ItemTypeFile,
+			DriveID: driveID, ItemID: landed.ID, ParentID: "", Name: "doc.txt", ItemType: syncdomain.ItemTypeFile,
 			Hash: landed.QuickXorHash, Size: 0, Mtime: landed.ModifiedAt.UnixNano(), ETag: landed.ETag,
 		}},
 	}))

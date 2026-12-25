@@ -32,7 +32,7 @@ to the running watch, which refuses it if the set changed since it was shown.`,
 	cmd.Flags().Bool("upload-only", false, "only upload local changes")
 	cmd.Flags().Bool("dry-run", false, "preview sync actions without executing")
 	cmd.Flags().Bool("watch", false, "continuously sync changes (watch mode)")
-	cmd.Flags().Bool("full", false, "run full remote refresh (enumerate all remote items, detect orphans)")
+	cmd.Flags().Bool("full", false, "run full remote refresh (list every item on OneDrive and ask about each one missing)")
 	cmd.Flags().Bool("confirm-deletes", false,
 		"apply deletes that sync held for confirmation because more was deleted than looks intended")
 	cmd.Flags().String(heldSetFlag, "",

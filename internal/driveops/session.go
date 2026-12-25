@@ -31,8 +31,6 @@ type Session struct {
 	sleepFunc              func(context.Context, time.Duration) error
 }
 
-var _ PathConvergence = (*MountSession)(nil)
-
 // MountSession adds mount-root path semantics to an authenticated Session.
 // Direct file commands use this wrapper because their path operations are
 // relative to the configured mount root, not necessarily the Graph drive root.

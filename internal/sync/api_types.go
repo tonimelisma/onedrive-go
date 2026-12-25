@@ -15,7 +15,7 @@ import (
 type (
 	RunOptions struct {
 		DryRun        bool
-		FullReconcile bool // when true, runs a full delta enumeration + orphan detection
+		FullReconcile bool // when true, lists everything OneDrive has instead of what changed
 		// ConfirmDeletes releases the deletes the delete-safety hold
 		// recorded before this pass (`sync --confirm-deletes`); deletes that
 		// appeared since are judged by the hold again.
@@ -143,7 +143,6 @@ type engineInputs struct {
 	Items                 ItemClient
 	Downloads             driveops.Downloader
 	Uploads               driveops.Uploader
-	PathConvergence       driveops.PathConvergence
 	DriveVerifier         DriveVerifier
 	FolderDelta           FolderDeltaFetcher
 	RecursiveLister       RecursiveLister

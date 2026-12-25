@@ -13,7 +13,7 @@ func DecideSeedVars() SeedVars {
 }
 
 // DecideModelSeeds is the decision model's seeds: the ones the environment
-// names, else the first 300, which cost about five seconds with all its mixes.
+// names, else the first 300, which cost about ten seconds with all its mixes.
 // A run of one is one goroutine, so the race detector sees all it can in a few.
 func DecideModelSeeds(t *testing.T) []uint64 {
 	t.Helper()

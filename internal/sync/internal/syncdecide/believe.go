@@ -54,6 +54,7 @@ func (r *reading) believe() []Read {
 		}
 		at[name] = ref
 	}
+	r.askForLoops(ask)
 	r.askForFolders(ask)
 
 	return slices.SortedFunc(maps.Keys(need), func(a, b Read) int {
@@ -149,6 +150,31 @@ func (r *reading) refOf(key Key) (string, bool) {
 	}
 
 	return "", key == Root
+}
+
+// askForLoops reads the folders that are in each other as listed: the listing has
+// one of two moves already. What is in itself after that was caught in the middle
+// of a change too.
+func (r *reading) askForLoops(ask func(Read) bool) {
+	followed := map[string]bool{}
+	for _, n := range r.byRef {
+		var way []string
+		for ; n != nil && n.Type != syncdomain.ItemTypeFile && !followed[n.Ref]; n = r.byRef[n.Parent] {
+			followed[n.Ref] = true
+			way = append(way, n.Ref)
+		}
+		if n == nil || !slices.Contains(way, n.Ref) {
+			continue
+		}
+		open := false
+		for _, ref := range way[slices.Index(way, n.Ref):] {
+			open = ask(Read{Ref: ref}) || open
+		}
+		if !open {
+			delete(r.byRef, n.Ref)
+			r.raced[n.Ref] = true
+		}
+	}
 }
 
 // askForFolders reads the entries whose folder the listing lacks (R-2.4.20),

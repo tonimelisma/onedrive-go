@@ -527,7 +527,7 @@ func wedgedCommitCompletion(t *testing.T) syncdomain.ActionCompletion {
 		Step: syncdecide.Step{
 			Kind: syncdecide.Make, Item: item.Key, Type: item.Type, Side: syncdecide.OneDrive, To: item.Sides[syncdecide.Here].Place,
 		},
-		Action: action, RemotePath: action.Path, Into: syncexec.GraphRootID,
+		Action: action, Into: syncexec.GraphRootID,
 	})
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: steps})
 	pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: action})

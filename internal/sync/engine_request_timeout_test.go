@@ -251,7 +251,7 @@ func TestWatch_MountRootPollThatTimedOutBacksOffAndPollsAgain(t *testing.T) {
 	backoffEnds := w.clock.Now().Add(backoff)
 	batches := make(chan syncobserve.RemoteObservationBatch)
 	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
-		return w.rt.watchMountRootRemote(ctx, w.bl, batches, syncdomain.MinPollInterval)
+		return w.rt.watchMountRootRemote(ctx, batches, syncdomain.MinPollInterval)
 	})
 
 	require.Eventually(t, func() bool { return w.clock.HasPendingTimerAt(backoffEnds) }, synctest.EventWait, time.Millisecond,

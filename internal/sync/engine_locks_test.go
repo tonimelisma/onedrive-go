@@ -36,7 +36,6 @@ func secondEngineInputs(t *testing.T, syncRoot string, logger *slog.Logger) *eng
 		Items:           mock,
 		Downloads:       mock,
 		Uploads:         mock,
-		PathConvergence: &enginePathConvergenceStub{},
 		FolderDelta:     mock,
 		RecursiveLister: mock,
 		PermChecker:     mock,

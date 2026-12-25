@@ -267,7 +267,7 @@ func (rt *engineFlow) runLiveStep(
 	case batch, ok := <-recvIf(observe, rt.resources.remoteBatches):
 		return rt.handleWatchRemoteBatchSignal(ctx, &batch, ok)
 	case <-recvIf(runInputOn(phase, runInputRefreshTick), rt.resources.refreshCh):
-		rt.runFullRemoteRefreshAsync(ctx, p.bl)
+		rt.runFullRemoteRefreshAsync(ctx)
 		return false, nil
 	case result, ok := <-rt.resources.refreshResults:
 		return rt.handleWatchRefreshResultSignal(ctx, &result, ok)

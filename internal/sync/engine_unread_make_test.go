@@ -11,7 +11,7 @@ import (
 )
 
 // A file was made on OneDrive and the record of it lost, it is gone here since,
-// and OneDrive neither lists it nor answers about it. What stands for
+// and OneDrive neither says where it is nor answers about it. What stands for
 // the missing answer is that file, so its make is not given up: once OneDrive
 // answers, the file is deleted there and does not come back here.
 //
@@ -33,6 +33,7 @@ func TestNotRead_WhatSyncWasMakingStandsWhereItWasMade(t *testing.T) {
 	look := &syncdecide.Look{}
 	look[syncdecide.OneDrive] = syncdecide.Listing{Began: 9, TakenAt: 9, Entries: []syncdecide.Entry{
 		{Ref: "item-dir", Name: "d", Type: syncdomain.ItemTypeFolder, Facts: folder.Sides[syncdecide.OneDrive].Facts},
+		{Ref: id, Parent: "?", Name: id, Type: syncdomain.ItemTypeFile, Facts: syncdecide.Facts{ID: id}},
 	}}
 
 	entry := notRead(syncdecide.Read{Ref: id}, known, look)

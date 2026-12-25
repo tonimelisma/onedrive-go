@@ -114,13 +114,12 @@ func TestRemoteObserverWatch_AFailedBatchEndsTheWatchUnlessItsRunEnded(t *testin
 			}}
 			obs := syncobserve.NewRemoteObserver(&syncobserve.RemoteObserverInputs{
 				Fetcher: fetcher,
-				Synced:  syncfixture.EmptySyncedState(),
 				DriveID: driveid.New(syncfixture.EngineTestDriveID),
 				Logger:  syncfixture.TestLogger(t),
 			})
 			runCtx, endRun := context.WithCancel(t.Context())
 			defer endRun()
-			handle := func(context.Context, []syncdomain.RemoteItem, string, syncshortcut.ShortcutTopologyBatch) (syncobserve.RemoteObservationBatch, error) {
+			handle := func(context.Context, []syncdomain.ObservedItem, string, syncshortcut.ShortcutTopologyBatch) (syncobserve.RemoteObservationBatch, error) {
 				if tc.endRun {
 					endRun()
 				}

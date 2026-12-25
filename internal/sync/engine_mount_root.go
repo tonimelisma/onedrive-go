@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
@@ -23,19 +22,16 @@ func (flow *observation) hasRemoteMountRoot() bool {
 
 // mountRootObservation is what one mount-root observation saw.
 type mountRootObservation struct {
-	items []syncdomain.RemoteItem
+	items []syncdomain.ObservedItem
 	token string
 	mode  syncdomain.RemoteObservationMode
-	// complete marks a whole-folder enumeration (a delta without a token,
-	// after a requested refresh or an expired token).
-	complete bool
-	// unanswered are the orphans a complete enumeration could not confirm.
-	unanswered *syncdomain.Unanswered
+	// covers is the whole folder for a listing and for a delta without a token,
+	// after a requested refresh or an expired position.
+	covers syncdomain.Extent
 }
 
 func (flow *observation) observeMountRootRemote(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (mountRootObservation, error) {
 	if !flow.hasRemoteMountRoot() {
@@ -60,9 +56,12 @@ func (flow *observation) observeMountRootRemote(
 			slog.Bool("full_check", fullReconcile),
 		)
 		items, newToken, err := flow.remote.folderDelta.DeltaFolderAll(ctx, flow.cfg.driveID, flow.cfg.remoteRootItemID, token)
-		orphanKind := syncdomain.ResyncKindApplyDifferences
+		covers := syncdomain.ExtentChanges
+		if fullReconcile {
+			covers = syncdomain.ExtentWhole
+		}
 		if kind, unusable := unusableMountRootCursor(err); unusable && !fullReconcile {
-			orphanKind = kind
+			covers = kind.Extent()
 			// Self-healing: the next call re-enumerates the shared folder from
 			// scratch, so nothing needs the user's attention.
 			flow.deps.logger.Info("Change history for a shared folder expired; rescanning the folder",
@@ -71,15 +70,13 @@ func (flow *observation) observeMountRootRemote(
 			)
 
 			items, newToken, err = flow.remote.folderDelta.DeltaFolderAll(ctx, flow.cfg.driveID, flow.cfg.remoteRootItemID, "")
-			fullReconcile = true
 		}
 		if err == nil {
 			flow.remote.deltaFallbackReported.Store(false)
-			observed, unanswered := flow.remote.mountRootItems(ctx, items, bl, fullReconcile, orphanKind)
 
 			return mountRootObservation{
-				items: observed, token: newToken, mode: syncdomain.RemoteObservationModeDelta,
-				complete: fullReconcile, unanswered: unanswered,
+				items: flow.remote.sharedFolderItems(items), token: newToken,
+				mode: syncdomain.RemoteObservationModeDelta, covers: covers,
 			}, nil
 		}
 
@@ -118,11 +115,9 @@ func (flow *observation) observeMountRootRemote(
 		return mountRootObservation{mode: syncdomain.RemoteObservationModeEnumerate}, err
 	}
 
-	// A listing keeps no position: an undecided orphan is judged again by
-	// the next listing, every pass, so it needs no refresh pulled forward.
-	observed, unanswered := flow.remote.mountRootItems(ctx, items, bl, true, syncdomain.ResyncKindApplyDifferences)
-
-	return mountRootObservation{items: observed, mode: syncdomain.RemoteObservationModeEnumerate, complete: true, unanswered: unanswered}, nil
+	return mountRootObservation{
+		items: flow.remote.sharedFolderItems(items), mode: syncdomain.RemoteObservationModeEnumerate, covers: syncdomain.ExtentWhole,
+	}, nil
 }
 
 // unusableMountRootCursor reports whether err says the saved change-list
@@ -144,33 +139,8 @@ func unusableMountRootCursor(err error) (syncdomain.ResyncKind, bool) {
 	}
 }
 
-func convertMountRootItems(
-	ctx context.Context,
-	items []graph.Item,
-	remoteRootItemID string,
-	remoteDriveID driveid.ID,
-	bl syncdomain.SyncedState,
-	logger *slog.Logger,
-	itemClient ItemClient,
-	remotePathByID func(itemID string) (string, bool),
-) []syncdomain.RemoteItem {
-	converter := syncobserve.NewPrimaryConverter(bl, remoteDriveID, logger, itemClient)
-	converter.RemoteRootItemID = remoteRootItemID
-	converter.RemotePathByID = remotePathByID
-	return converter.ConvertItems(ctx, items)
-}
-
 func shouldFallbackMountRootDelta(err error) bool {
 	return errors.Is(err, graph.ErrMethodNotAllowed) || errors.Is(err, graph.ErrNotFound)
-}
-
-func detectMountRootOrphans(items []graph.Item, remoteDriveID driveid.ID, bl syncdomain.SyncedState) []syncdomain.RemoteItem {
-	seen := make(map[string]struct{}, len(items))
-	for i := range items {
-		seen[items[i].ID] = struct{}{}
-	}
-
-	return syncstore.FindSyncedOrphans(bl, seen, remoteDriveID)
 }
 
 // validateMountRootListingParents rejects a recursive listing whose items do
@@ -199,6 +169,14 @@ func validateMountRootListingParents(items []graph.Item, remoteRootItemID string
 	return nil
 }
 
+// window is what the store is told of a batch.
+func (flow *engineFlow) window(batch *syncobserve.RemoteObservationBatch, token string) *syncstore.ObservationWindow {
+	return &syncstore.ObservationWindow{
+		Items: batch.Observed, Covers: batch.Covers, Cursor: token, DriveID: flow.cfg.driveID,
+		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter),
+	}
+}
+
 // commitObservedItems commits a batch's items. A window of changes that misses
 // a delete makes the full refresh due soon; a listing of everything finds what
 // is gone by itself.
@@ -207,11 +185,12 @@ func (flow *engineFlow) commitObservedItems(
 	batch *syncobserve.RemoteObservationBatch,
 	token string,
 ) error {
-	missingDelete, err := flow.deps.store.CommitObservationWindow(ctx, batch.Observed, batch.Unanswered, token, flow.cfg.driveID)
+	did, err := flow.deps.store.CommitObservationWindow(ctx, flow.window(batch, token))
 	if err != nil {
 		return fmt.Errorf("sync: committing observations: %w", err)
 	}
-	if missingDelete && batch.ObservationMode == syncdomain.RemoteObservationModeDelta && !batch.MarkFullRemoteRefresh {
+	batch.Changed = did.Changed
+	if did.MissingDelete && batch.Covers == syncdomain.ExtentChanges {
 		batch.FullRefreshDueSoon = true
 	}
 
@@ -220,7 +199,6 @@ func (flow *engineFlow) commitObservedItems(
 
 func (rt *observation) watchMountRootRemote(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	batches chan<- syncobserve.RemoteObservationBatch,
 	interval time.Duration,
 ) error {
@@ -233,7 +211,7 @@ func (rt *observation) watchMountRootRemote(
 	var outage syncobserve.PollOutageLog
 
 	for {
-		pollErr, err := rt.pollMountRoot(ctx, bl, batches, &outage)
+		pollErr, err := rt.pollMountRoot(ctx, batches, &outage)
 		if err != nil {
 			if syncdomain.RunEnded(ctx, err) {
 				return nil
@@ -260,7 +238,6 @@ func (rt *observation) watchMountRootRemote(
 // listing, which the watch retries; err ends the watch.
 func (rt *observation) pollMountRoot(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	batches chan<- syncobserve.RemoteObservationBatch,
 	outage *syncobserve.PollOutageLog,
 ) (pollErr, err error) {
@@ -270,14 +247,14 @@ func (rt *observation) pollMountRoot(
 	defer rt.listing.Give()
 
 	// When the poll began, before its first page was asked for: once the
-	// batch is applied, the watch loop judges create intents by it, as it
+	// batch is applied, the watch loop takes it as the last listing, as it
 	// does the primary watch's (RemoteObservationBatch.PollStartedAt). A
 	// poll that saw no events still hands over a batch: its findings
 	// manage the read-denied issue type, to clear it, so
 	// shouldSkipMountRootWatchBatch does not skip it, and a create
 	// attempt ends here the same way as after the primary watch's polls.
 	pollStartedAt := rt.deps.now()
-	batch, pollErr := rt.executeMountRootObservation(ctx, bl, false)
+	batch, pollErr := rt.executeMountRootObservation(ctx, false)
 	if pollErr != nil {
 		return pollErr, nil
 	}
@@ -294,7 +271,7 @@ func (rt *observation) pollMountRoot(
 }
 
 func shouldSkipMountRootWatchBatch(batch *syncobserve.RemoteObservationBatch) bool {
-	return len(batch.Changes) == 0 &&
+	return len(batch.Observed) == 0 &&
 		!batch.HasObservationFindings() &&
 		batch.DeferredProgress() == nil &&
 		batch.ObservationMode != syncdomain.RemoteObservationModeEnumerate

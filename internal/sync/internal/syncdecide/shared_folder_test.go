@@ -175,7 +175,7 @@ func TestDecide_TheFolderOfAHeldShortcutWaits(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Len(t, d.Held, 1)
-	work := openWork(d, syncdomain.SyncBidirectional)
+	work := OpenWork(d, syncdomain.SyncBidirectional)
 	for steps := work.Ready(); len(steps) > 0; steps = work.Ready() {
 		for _, step := range steps {
 			require.NotEqual(t, known.Items[folder].Key, step.Item, "OneDrive's folder stays for the shortcut")

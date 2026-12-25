@@ -42,8 +42,7 @@ type ItemClient interface {
 }
 
 // ExecutorConfig holds the configuration every per-action executor shares.
-// NewExecutorConfig builds it whole and no run changes it, except
-// parentChecks, which guards itself and is reset for each plan.
+// NewExecutorConfig builds it whole and no run changes it.
 type ExecutorConfig struct {
 	items           ItemClient
 	syncTree        *synctree.Root
@@ -69,8 +68,7 @@ type ExecutorConfig struct {
 	// progress follows the transfers (ExecutorInputs.Progress); nil for none.
 	progress func(TransferProgress)
 
-	nowFunc         func() time.Time
-	pathConvergence driveops.PathConvergence
+	nowFunc func() time.Time
 
 	// isSharedFolder is ExecutorInputs.IsSharedFolder; nil for none.
 	isSharedFolder func(relPath string, info fs.FileInfo) bool
@@ -78,16 +76,12 @@ type ExecutorConfig struct {
 	// records is where steps are written down (NewWorkerPool). An operation of
 	// no step, a release of a tree, makes and moves nothing.
 	records StepRecords
-
-	// parentChecks remembers the remote parents already read live for the
-	// plan being executed, so sibling creates do not read them again.
-	parentChecks *remoteParentChecks
 }
 
 // Executor runs single steps against the Graph API and the local filesystem,
 // producing outcomes. Created per step via NewExecution.
-// Thread-safe: its own state is per-call, and the one mutable member of the
-// shared ExecutorConfig, parentChecks, guards itself.
+// Thread-safe: its own state is per-call, and the shared ExecutorConfig does
+// not change.
 type Executor struct {
 	*ExecutorConfig
 }
@@ -110,7 +104,6 @@ type ExecutorInputs struct {
 	// before acting on local absence. It is shared, not copied, so a
 	// binding made after startup is seen here too.
 	SyncRootIdentity *syncdomain.SyncRootIdentity
-	PathConvergence  driveops.PathConvergence
 	// Now is the executor's clock, the engine's run clock in production.
 	Now func() time.Time
 	// IsSharedFolder, when set, reports whether the directory found at a
@@ -141,12 +134,10 @@ func NewExecutorConfig(in *ExecutorInputs) (*ExecutorConfig, error) {
 		ignoreJunkFiles:  in.ContentFilter.IgnoreJunkFiles,
 		contentFilter:    syncdomain.NewContentFilter(syncdomain.CloneContentFilterConfig(in.ContentFilter)),
 		syncRootIdentity: in.SyncRootIdentity,
-		pathConvergence:  in.PathConvergence,
 		nowFunc:          in.Now,
 		isSharedFolder:   in.IsSharedFolder,
 		hooks:            in.Hooks,
 		progress:         in.Progress,
-		parentChecks:     newRemoteParentChecks(),
 	}, nil
 }
 
@@ -212,88 +203,6 @@ func (cfg *ExecutorConfig) DropUploadSessions(ctx context.Context, relPaths []st
 // uploadPathSpellings is how many absolute paths DropUploadSessions tries for
 // one relative path.
 const uploadPathSpellings = 3
-
-func (e *Executor) confirmRemotePathVisible(ctx context.Context, work *StepWork) {
-	pathConvergence, remotePath, ok := e.pathConvergenceForPath(work.onOneDrive())
-	if !ok {
-		return
-	}
-
-	started := e.nowFunc()
-	_, err := pathConvergence.WaitPathVisible(ctx, remotePath)
-	if err == nil {
-		e.logger.Debug("remote path visible after mutation",
-			slog.String("path", work.Path),
-			slog.String("target_path", remotePath),
-			slog.Duration("waited", e.nowFunc().Sub(started)),
-		)
-		// A folder just created or moved here is now a parent its
-		// children's creates need not probe again this plan.
-		e.parentChecks.markPathVisible(remotePath)
-		return
-	}
-
-	message := "post-mutation remote visibility probe failed"
-	if errors.Is(err, driveops.ErrPathNotVisible) {
-		message = "remote path still not visible after mutation"
-	}
-
-	// Debug: the mutation itself succeeded; Graph's eventual consistency
-	// only delays when the new path is listable, and nothing is asked of
-	// the user.
-	e.logger.Debug(message,
-		slog.String("path", work.Path),
-		slog.String("target_path", remotePath),
-		slog.Any("error", err),
-	)
-}
-
-func (e *Executor) pathConvergenceForPath(actionPath string) (driveops.PathConvergence, string, bool) {
-	if e.pathConvergence == nil {
-		return nil, "", false
-	}
-
-	cleanPath := filepath.ToSlash(actionPath)
-	if cleanPath == "" || cleanPath == "." {
-		return nil, "", false
-	}
-
-	return e.pathConvergence, cleanPath, true
-}
-
-// waitRemoteParentVisible blocks parent-based remote creates until the already
-// known parent path becomes readable through the shared convergence boundary.
-// This keeps sync from spending a freshly created parent item ID on child
-// create/upload routes before Graph has converged the parent path.
-func (e *Executor) waitRemoteParentVisible(ctx context.Context, work *StepWork) error {
-	parentPath := filepath.Dir(work.onOneDrive())
-	if parentPath == "." || parentPath == "" {
-		return nil
-	}
-
-	pathConvergence, remotePath, ok := e.pathConvergenceForPath(parentPath)
-	if !ok || remotePath == "" {
-		return nil
-	}
-	if e.parentChecks.pathVisible(remotePath) {
-		// A sibling's create, or the folder's own create, already waited
-		// for this parent in this plan.
-		return nil
-	}
-
-	started := e.nowFunc()
-	if _, err := pathConvergence.WaitPathVisible(ctx, remotePath); err != nil {
-		return fmt.Errorf("confirm parent folder %s is on OneDrive: %w", parentPath, err)
-	}
-	e.logger.Debug("parent folder visible on OneDrive",
-		slog.String("path", work.Path),
-		slog.String("parent_path", remotePath),
-		slog.Duration("waited", e.nowFunc().Sub(started)),
-	)
-	e.parentChecks.markPathVisible(remotePath)
-
-	return nil
-}
 
 // NewExecution creates an ephemeral Executor for a single step.
 func NewExecution(cfg *ExecutorConfig) *Executor {
@@ -414,16 +323,13 @@ func (e *Executor) createRemoteFolder(ctx context.Context, work *StepWork) Outco
 	}
 
 	driveID := e.resolveDriveID(work)
-	if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, work, "folder create"); parentErr != nil {
-		return e.failed(work, parentErr, capability)
-	}
 	name := filepath.Base(work.Path)
 
 	item, err := e.items.CreateFolder(work.creating(ctx), driveID, parentID, name)
 	if errors.Is(err, graph.ErrConflict) {
 		item, err = e.adoptExistingRemoteFolder(ctx, driveID, parentID, name, err)
 	}
-	if gone := remoteCreateParentGone(err, "folder create", parentID); gone != nil {
+	if gone := remoteParentGone(err, "folder create", parentID); gone != nil {
 		return e.failed(work, gone, syncdomain.PermissionCapabilityRemoteRead)
 	}
 	if err != nil {
@@ -437,8 +343,6 @@ func (e *Executor) createRemoteFolder(ctx context.Context, work *StepWork) Outco
 		slog.String("path", work.Path),
 		slog.String("item_id", item.ID),
 	)
-
-	e.confirmRemotePathVisible(ctx, work)
 
 	return Outcome{Facts: syncdecide.Facts{ID: item.ID, ETag: item.ETag, Hash: item.QuickXorHash}}
 }
