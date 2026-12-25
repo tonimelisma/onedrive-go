@@ -14,8 +14,10 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // absence is a drive on which the time, and how far behind OneDrive's answers
@@ -492,6 +494,47 @@ func TestSteps_AFileMadeTwiceAndNeverHeardOfIsSyncsOwn(t *testing.T) {
 			a.listed = nil
 			a.sync(time.Hour, false)
 			a.requireBoth(map[string]string{"doc": "my words"})
+		})
+	}
+}
+
+// Validates: R-2.4.12, R-2.8.4
+//
+// A poll of a running watch is dated by the clock that dates what sync does, or
+// what sync did by a clock ahead of the poll's stays newer than every listing.
+func TestWatch_APollIsDatedByTheRunsClock(t *testing.T) {
+	t.Parallel()
+
+	for name, client := range map[string]*syncfixture.EngineMockClient{
+		"a poll": {},
+		"a rescan in a poll's place": {DeltaFn: func(_ context.Context, _ driveid.ID, token string) (*graph.DeltaPage, error) {
+			if token != "" {
+				return nil, graph.ErrGone
+			}
+
+			return syncfixture.DeltaPageWithItems([]graph.Item{
+				{ID: "root", IsRoot: true, DriveID: driveid.New(syncfixture.EngineTestDriveID)},
+			}, "fresh"), nil
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			clock := syncfixture.NewManualClock(time.Now().Add(30 * aDay))
+			eng, _ := newTestEngineInDirWith(t, t.Context(), client, t.TempDir(), func(in *engineInputs) { in.hooks.clock = clock })
+			setupWatchEngine(t, eng)
+			rt := testEngineFlow(t, eng)
+			require.NoError(t, eng.store.CommitObservationCursor(t.Context(), eng.driveID, "saved"))
+			bl, err := eng.store.Load(t.Context())
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			batches, errs := make(chan syncobserve.RemoteObservationBatch), make(chan error, 1)
+			rt.startPrimaryRootWatch(ctx, bl, batches, errs, time.Hour)
+			batch := synctest.ReceiveWithin(t, batches, "the first poll")
+			assert.Equal(t, clock.Now(), batch.PollStartedAt)
+			cancel()
+			require.NoError(t, synctest.ReceiveWithin(t, errs, "the observer to end"))
 		})
 	}
 }

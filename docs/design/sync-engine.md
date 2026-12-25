@@ -141,6 +141,10 @@ clock (`wallClock`, which is that value unless a test replaced it through `engin
 safety-scan ticks, retry sleeps, and write-coalesce timers. A pass's full local
 scan, which runs no timer, measures its racily-clean window (R-2.2.4) on the
 run's clock (`TestObserveLocal_MeasuresTheRacilyCleanWindowOnTheRunsClock`).
+A poll of the watch is dated on it too (`RemoteObserverInputs.Now`): the
+listing's date is compared with the dates of what sync did itself, and with
+those from a clock ahead of the poll's an item missing from OneDrive would read
+as not shown yet for good (`TestWatch_APollIsDatedByTheRunsClock`).
 The observers stay on the real clock even when a test replaces the run's: a
 timer callback's panic ends the run only on the clock that reports to the
 engine's timer panics (below), and a test clock has none. A test that needs

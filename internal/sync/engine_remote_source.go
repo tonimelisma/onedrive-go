@@ -37,7 +37,7 @@ type remoteSource struct {
 	remoteRootItemID string
 	rootDeltaCapable bool
 	logger           *slog.Logger
-	// clock is the engine's real clock, which every observer runs on.
+	// clock is the engine's real clock, which every observer waits on.
 	clock syncdomain.RealClock
 
 	// deltaFallbackReported is the engine's: set once the engine has

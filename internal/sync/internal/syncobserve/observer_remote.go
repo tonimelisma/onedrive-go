@@ -73,6 +73,7 @@ type RemoteObserver struct {
 	shortcutNamespaceID string
 	protectedRoots      []syncshortcut.ProtectedRoot
 	clock               syncdomain.SyncClock
+	now                 func() time.Time // RemoteObserverInputs.Now, nil for clock
 
 	// mu protects deltaToken for concurrent reads via CurrentDeltaToken().
 	// The watch loop is the only writer; helper calls may read concurrently.
@@ -119,6 +120,10 @@ type RemoteObserverInputs struct {
 	Logger  *slog.Logger
 	// Clock is the observer's time capability; nil is the real clock.
 	Clock syncdomain.SyncClock
+	// Now dates the watch's polls (RemoteObservationBatch.PollStartedAt), which
+	// the run compares with what it did itself: it is the clock the run dates
+	// that by. Nil is Clock.
+	Now func() time.Time
 	// Items resolves an item the window did not carry (a parent folder);
 	// nil leaves such an item unresolved.
 	Items ItemReader
@@ -153,6 +158,7 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 		shortcutNamespaceID: in.ShortcutNamespaceID,
 		protectedRoots:      roots,
 		clock:               clock,
+		now:                 in.Now,
 		recoverExpiredDelta: in.DeltaExpiredRecovery,
 		debugEvents:         in.DebugEvents,
 		turn:                in.Turn,
@@ -162,6 +168,15 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 	obs.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(roots)
 
 	return obs
+}
+
+// pollDate is the time now by the clock that dates the polls.
+func (o *RemoteObserver) pollDate() time.Time {
+	if o.now != nil {
+		return o.now()
+	}
+
+	return o.clock.Now()
 }
 
 func (o *RemoteObserver) FullDeltaWithShortcutTopology(
@@ -373,7 +388,7 @@ func (o *RemoteObserver) Watch(
 		// Taken before the first page is asked for: a create that ended before
 		// this time can be in what the poll sees, and the watch loop judges
 		// create intents by it (RemoteObservationBatch.PollStartedAt).
-		pollStartedAt := o.clock.Now()
+		pollStartedAt := o.pollDate()
 		polledItems, newToken, topology, windowItems, err := o.fullDelta(ctx, token, nil)
 		if stuck.observe(o.clock.Now(), token, err) {
 			o.logger.Warn("OneDrive has failed every check of the saved change-list position for hours; rescanning the whole drive",
@@ -456,7 +471,7 @@ func (o *RemoteObserver) handleWatchBatch(
 	o.setDeltaToken(newToken)
 	o.logger.Debug("remote changes applied, the change-list position moved on",
 		slog.Int("items", windowItems), slog.Int("events", len(polledItems)),
-		slog.Duration("elapsed", o.clock.Now().Sub(pollStartedAt)))
+		slog.Duration("elapsed", o.pollDate().Sub(pollStartedAt)))
 	bo.Reset()
 
 	return o.sleepWatch(ctx, interval, "interval", wakeCh)
@@ -517,6 +532,7 @@ func (o *RemoteObserver) recoverExpiredDeltaInWatch(
 		}
 	}
 	*lastRecovery = o.clock.Now()
+	startedAt := o.pollDate()
 
 	// Info: self-healing, the full refresh re-enumerates the drive.
 	o.logger.Info("OneDrive change history expired; rescanning the whole drive (this may take a while)",
@@ -528,7 +544,7 @@ func (o *RemoteObserver) recoverExpiredDeltaInWatch(
 	}
 	// The full refresh stands in for this poll: it observed OneDrive from the
 	// time it began.
-	batch.PollStartedAt = *lastRecovery
+	batch.PollStartedAt = startedAt
 	if emitErr := o.emitWatchBatch(ctx, batches, &batch); emitErr != nil {
 		if syncdomain.RunEnded(ctx, emitErr) {
 			return watchStepResult{stop: true}
