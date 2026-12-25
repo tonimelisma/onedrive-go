@@ -618,51 +618,60 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 // Validates: R-2.8.4
 //
 // A full check that fails runs again after a minute, twice as long after each
-// further failure, and plans nothing: it changed nothing. The first one that
+// further failure, and asks for no plan. So does one that OneDrive refuses,
+// whose saved deadline has passed too. The first one that
 // succeeds brings the daily cadence back, and the next failure starts at a
 // minute again.
 func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T) {
 	t.Parallel()
 
-	fail := true
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{
-		DeltaFn: func(_ context.Context, driveID driveid.ID, _ string) (*graph.DeltaPage, error) {
-			if fail {
-				return nil, errors.New("delta unavailable")
+	for name, failure := range map[string]error{
+		"no answer": errors.New("delta unavailable"), "forbidden": graph.ErrForbidden, "not found": graph.ErrNotFound,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fail := true
+			eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{
+				DeltaFn: func(_ context.Context, driveID driveid.ID, _ string) (*graph.DeltaPage, error) {
+					if fail {
+						return nil, failure
+					}
+					return &graph.DeltaPage{
+						Items: []graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}, DeltaLink: "token",
+					}, nil
+				},
+			})
+			ctx := t.Context()
+			bl, err := eng.store.Load(ctx)
+			require.NoError(t, err)
+			setupWatchEngine(t, eng)
+			clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
+			installManualClockForTestEngine(eng, clock)
+			rt := testEngineFlow(t, eng)
+			rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+			refresh := func() {
+				runFullRemoteRefreshAsyncForTest(t, eng, ctx, bl)
+				waitForRefreshDone(t, ctx, eng)
 			}
-			return &graph.DeltaPage{
-				Items: []graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}, DeltaLink: "token",
-			}, nil
-		},
-	})
-	ctx := t.Context()
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-	setupWatchEngine(t, eng)
-	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
-	installManualClockForTestEngine(eng, clock)
-	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-	refresh := func() {
-		runFullRemoteRefreshAsyncForTest(t, eng, ctx, bl)
-		waitForRefreshDone(t, ctx, eng)
+
+			for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+				refresh()
+				require.True(t, clock.HasPendingTimerAt(clock.Now().Add(wait)), "the failed check is due again in %s", wait)
+				assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a failed check asks for no plan")
+				clock.Advance(wait)
+				synctest.ReceiveWithin(t, rt.resources.refreshCh, "the failed check's next try")
+			}
+
+			fail = false
+			refresh()
+			assert.True(t, clock.HasPendingTimerAt(clock.Now().Add(syncdomain.FullRemoteRefreshInterval)), "the daily cadence is back")
+
+			fail = true
+			refresh()
+			assert.True(t, clock.HasPendingTimerAt(clock.Now().Add(time.Minute)), "a new run of failures starts over")
+		})
 	}
-
-	for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
-		refresh()
-		require.True(t, clock.HasPendingTimerAt(clock.Now().Add(wait)), "the failed check is due again in %s", wait)
-		assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a failed check asks for no plan")
-		clock.Advance(wait)
-		synctest.ReceiveWithin(t, rt.resources.refreshCh, "the failed check's next try")
-	}
-
-	fail = false
-	refresh()
-	assert.True(t, clock.HasPendingTimerAt(clock.Now().Add(syncdomain.FullRemoteRefreshInterval)), "the daily cadence is back")
-
-	fail = true
-	refresh()
-	assert.True(t, clock.HasPendingTimerAt(clock.Now().Add(time.Minute)), "a new run of failures starts over")
 }
 
 // Validates: R-2.8.4

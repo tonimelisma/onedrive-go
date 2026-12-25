@@ -178,7 +178,11 @@ func (rt *engineFlow) handleRemoteObservationBatch(
 	rt.notePoll(batch.PollStartedAt)
 
 	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh {
-		rt.resources.refreshBackoff.Reset()
+		if batch.ArmFullRefreshTimer {
+			rt.resources.refreshBackoff.Reset()
+		} else if ctx.Err() == nil {
+			rt.retryFullRefresh()
+		}
 		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshCommitted})
 	}
 

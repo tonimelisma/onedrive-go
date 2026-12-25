@@ -619,8 +619,9 @@ returns no delta cursor. The engine still advances the persisted cadence in
 `observation_state` so enumerate-only and mount-root sessions do not fall
 into back-to-back expensive full refreshes.
 
-A periodic refresh that fails, or whose result cannot be saved, is armed again
-by the loop (`retryFullRefresh`) on `retry.FullRefreshPolicy`: after 1 minute,
+A periodic refresh that fails, that OneDrive refuses (forbidden or not found,
+which its issue tells), or whose result cannot be saved, is armed again by the
+loop (`retryFullRefresh`) on `retry.FullRefreshPolicy`: after 1 minute,
 doubling to 1 hour, reset by the first one that succeeds. Its saved deadline
 has passed, so arming at that would run it again at once; and only a success
 arms the daily timer, so without this a watch that failed once checked nothing
