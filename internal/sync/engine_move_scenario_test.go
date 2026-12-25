@@ -20,6 +20,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -698,6 +699,46 @@ func TestRunOnce_LocalFolderWithChildrenReplacedByFileConverges(t *testing.T) {
 
 	assert.Equal(t, map[string]string{"photos": "now a file\n", "keep.txt": "keep\n"}, remote.tree())
 	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.8.10, R-2.17.1
+//
+// `rm -r out; mv new out`: a file of the deleted folder has the name of one in
+// the folder that took its name. That file is no sign of the deleted one, and
+// OneDrive follows in one sync, on a disk that numbers no files too.
+func TestRunOnce_AFolderReplacedByAnotherWithFilesOfTheSameNamesConverges(t *testing.T) {
+	t.Parallel()
+
+	for _, numbered := range []bool{true, false} {
+		t.Run(fmt.Sprintf("files_have_identities_%v", numbered), func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			for _, folder := range []string{"out", "new"} {
+				remote.addFolder("item-"+folder, "root", folder)
+				remote.addFile(t, "index-"+folder, "item-"+folder, "index", folder+"\n")
+				remote.addFolder("sub-"+folder, "item-"+folder, "sub")
+				remote.addFile(t, "page-"+folder, "sub-"+folder, "page", "page of "+folder+"\n")
+			}
+			remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+				if !numbered {
+					in.hooks.interposeSyncTree = synctest.NewIdentityShimWithoutIdentities().Wrap
+				}
+			})
+			runScenarioPass(t, eng)
+
+			require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "out")))
+			require.NoError(t, os.Rename(filepath.Join(syncRoot, "new"), filepath.Join(syncRoot, "out")))
+			report := runScenarioPass(t, eng)
+
+			assert.Zero(t, report.Superseded, "no step meets the newcomer as the deleted item")
+			assert.Equal(t, map[string]string{
+				"out": "/", "out/index": "new\n", "out/sub": "/", "out/sub/page": "page of new\n", "keep.txt": "keep\n",
+			}, remote.tree())
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
 }
 
 // Validates: R-2.17.1

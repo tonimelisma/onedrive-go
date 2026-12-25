@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"os"
 	slashpath "path"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -416,84 +414,33 @@ func NamedWithMore(count int, named []string) string {
 	return listed
 }
 
-// validateRemoteDeleteLocalAbsence is the remote-delete mirror of S4: a
-// delete on OneDrive is planned from local absence, so the absence must still
-// hold when it runs: the path holds nothing, or the other item the look saw
-// there. The item may have come back (a restore, a
-// lone MOVED_FROM that was really a move within the folder), and the sync
-// folder itself must still be the one the state belongs to, or "absent"
-// means nothing.
+// validateRemoteDeleteLocalAbsence asks whether the item can have come back
+// here since the look that found it gone (a restore, a lone MOVED_FROM that was
+// really a move within the folder): its path must hold what the look saw there,
+// or nothing. An entry the look knew is no sign of the item, one it did not know
+// may be. The sync folder itself must still be the one the state belongs to, or
+// "absent" means nothing.
 func (e *Executor) validateRemoteDeleteLocalAbsence(work *StepWork) error {
 	if err := e.syncRootIdentity.Validate(e.syncTree); err != nil {
 		return err
 	}
-
-	// Absence is judged by the spelling on disk: on a byte-exact filesystem
-	// an NFD-named file that came back is missing only under its stored NFC
-	// spelling (R-2.13.2).
-	local := e.syncTree.Spelling(work.Path)
-	info, err := e.syncTree.Lstat(local)
-	if errors.Is(err, os.ErrNotExist) || err != nil && e.hasRegularFileAncestor(local) { // nothing can exist below a file
+	if known := work.StandsHere; known != nil {
+		if info, err := e.statAsObserved(e.syncTree.Spelling(known.Path)); err == nil && known.isStill(info) {
+			return nil
+		}
+	}
+	// Judged by the spelling on disk: on a byte-exact filesystem an NFD-named
+	// file that came back is missing only under its stored NFC spelling
+	// (R-2.13.2).
+	_, err := e.syncTree.Lstat(e.syncTree.Spelling(work.Path))
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return normalizeSyncTreePathError(err)
 	}
-	if work.StandsHere.isStill(info) {
-		return nil
-	}
-	// On a case-insensitive volume, Lstat also finds a differently-cased
-	// name, which is the rename this delete belongs to, and what lies in a
-	// differently-cased folder, which is not the entry the delete names.
-	if !e.exactLocalPathExists(local) {
-		return nil
-	}
 
 	return stalePreconditionError("remote delete source %s exists locally again", work.Path)
-}
-
-// hasRegularFileAncestor reports whether a parent component of relPath is a
-// regular file (not a link), checked from the sync root down.
-func (e *Executor) hasRegularFileAncestor(relPath string) bool {
-	parts := strings.Split(filepath.Clean(relPath), string(filepath.Separator))
-	current := ""
-	for _, part := range parts[:len(parts)-1] {
-		current = filepath.Join(current, part)
-		info, err := e.syncTree.Lstat(current)
-		if err != nil {
-			return false
-		}
-		if info.Mode().IsRegular() {
-			return true
-		}
-		if !info.IsDir() {
-			return false
-		}
-	}
-
-	return false
-}
-
-// exactLocalPathExists reports whether every component of relPath is an entry
-// of its stored form (namekey.FindStored) in the folder above it. Two such
-// entries, a local name collision, are an entry there too.
-func (e *Executor) exactLocalPathExists(relPath string) bool {
-	dir := "."
-	for component := range strings.SplitSeq(filepath.Clean(relPath), string(filepath.Separator)) {
-		entries, err := e.syncTree.ReadDir(dir)
-		if err != nil {
-			// Unknown: keep the conservative answer that the path is occupied.
-			return true
-		}
-		match := namekey.FindStored(entries, namekey.Stored(component),
-			func(entry *fs.DirEntry) string { return (*entry).Name() })
-		if !match.Found() && !match.Ambiguous {
-			return false
-		}
-		dir = filepath.Join(dir, component)
-	}
-
-	return true
 }
 
 // validateRemoteFolderIsEmpty refuses to delete a folder on OneDrive that

@@ -27,8 +27,8 @@ type StepWork struct {
 	// In is OneDrive's ID of the folder that has the item there, and Into of
 	// the one the step puts it into. Empty is a folder OneDrive does not have.
 	In, Into string
-	// StandsHere is, for a delete on OneDrive, the other item the look saw at
-	// Action.Path here: it is no sign that the deleted item came back.
+	// StandsHere is, for a delete on OneDrive, what is known to stand at
+	// Action.Path here, or the file at a folder above it. Nil is nothing.
 	StandsHere *Standing
 	// SecondName is the other name a half-done move left the file here.
 	SecondName string
@@ -49,6 +49,7 @@ type StepWork struct {
 
 // Standing is an entry here as the look saw it.
 type Standing struct {
+	Path  string
 	Type  syncdomain.ItemType
 	Facts syncdecide.Facts
 }
@@ -56,7 +57,7 @@ type Standing struct {
 // isStill reports whether live is that entry. A disk that numbers no files
 // tells entries apart by their facts.
 func (s *Standing) isStill(live os.FileInfo) bool {
-	if s == nil || live.IsDir() != (s.Type == syncdomain.ItemTypeFolder) {
+	if live.IsDir() != (s.Type == syncdomain.ItemTypeFolder) {
 		return false
 	}
 	if identity, known := synctree.IdentityFromFileInfo(live); known && s.Facts.HasIdentity {

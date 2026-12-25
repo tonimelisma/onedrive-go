@@ -101,6 +101,7 @@ func plannedActionReasonFields(work *syncexec.StepWork) []any {
 	seen("local", here)
 	if work.StandsHere != nil {
 		fields = append(fields, slog.Group("replaced_by",
+			slog.String("path", work.StandsHere.Path),
 			slog.String("type", work.StandsHere.Type.String()),
 			slog.Uint64("inode", work.StandsHere.Facts.Identity.Inode),
 		))

@@ -267,11 +267,21 @@ func (e *Executor) validateUploadSourcePrecondition(work *StepWork, source strin
 }
 
 // uploadSourceInfo returns the facts of the file an upload is about to read.
+func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
+	info, err := e.statAsObserved(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, stalePreconditionError("upload source %s is missing", path)
+	}
+
+	return info, err
+}
+
+// statAsObserved states a path the way observation did.
 //
 // Uploading reads through a followed alias (R-2.4.6): observation recorded the
 // followed target's facts, and the transfer manager reads the followed path.
-// So when the source itself or any of its ancestors is a symbolic link, the
-// source is stated by following links, exactly as observation stated it.
+// So when the path itself or any of its ancestors is a symbolic link, it is
+// stated by following links, exactly as observation stated it.
 //
 // The rooted sync tree must not answer that question. It refuses every name
 // that resolves outside the sync root, which is the correct answer for a write
@@ -281,7 +291,7 @@ func (e *Executor) validateUploadSourcePrecondition(work *StepWork, source strin
 // walk itself is rooted and no-follow, and a path with no link on it is
 // stated through the rooted capability as before. Writes beneath an alias
 // stay refused by validateNoSymlinkBoundary and by synctree.
-func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
+func (e *Executor) statAsObserved(path string) (os.FileInfo, error) {
 	absPath, err := e.syncTree.Abs(path)
 	if err != nil {
 		return nil, normalizeSyncTreePathError(err)
@@ -295,9 +305,6 @@ func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
 	if !readsThroughLink {
 		info, lstatErr := e.syncTree.Lstat(path)
 		if lstatErr != nil {
-			if errors.Is(lstatErr, os.ErrNotExist) {
-				return nil, stalePreconditionError("upload source %s is missing", path)
-			}
 			return nil, normalizeSyncTreePathError(lstatErr)
 		}
 
@@ -306,10 +313,7 @@ func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
 
 	info, err := localpath.Stat(absPath)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, stalePreconditionError("upload source %s target is missing", path)
-		}
-		return nil, fmt.Errorf("stating upload source target %s: %w", path, err)
+		return nil, fmt.Errorf("stating the target of %s: %w", path, err)
 	}
 
 	return info, nil

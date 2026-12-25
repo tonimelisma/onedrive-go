@@ -2,6 +2,7 @@ package syncexec
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -157,10 +158,10 @@ func TestHandleDelete_PathThatStillExistsEmitsNoDelete(t *testing.T) {
 	assert.Empty(t, drainLocalPatches(batches), "a delete event for a path that still exists must not become a delete")
 }
 
-// Below a regular file nothing can exist, and an entry of the other kind at
-// the path is a type-change replacement; a file in a folder spelled in another
-// case is at another path. None is the deleted item back, so none blocks its
-// remote delete.
+// What the look saw at the path of a deleted item, or in place of a folder
+// above it, is not the item back, so it does not block its remote delete: a file
+// below which nothing can exist, an entry of the other kind, a file in a folder
+// that took the name of the item's own.
 //
 // Validates: R-2.8.10
 func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *testing.T) {
@@ -170,7 +171,7 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 	cases := map[string]struct {
 		path   string
 		local  func(t *testing.T, syncRoot string)
-		stands *HereForTest // what the look saw at the path
+		stands string // where the look saw something
 	}{
 		"folder replaced by a file": {
 			path: "X/a.txt",
@@ -178,6 +179,7 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 				t.Helper()
 				syncfixture.WriteExecTestFile(t, syncRoot, "X", "now a file\n")
 			},
+			stands: "X",
 		},
 		"file replaced by a folder": {
 			path: "a.txt",
@@ -185,7 +187,7 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 				t.Helper()
 				require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "a.txt"), 0o700))
 			},
-			stands: &HereForTest{ItemType: syncdomain.ItemTypeFolder},
+			stands: "a.txt",
 		},
 		// Where the filesystem folds case, x/a.txt opens X/a.txt.
 		"folder replaced by one spelled in another case": {
@@ -194,6 +196,15 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 				t.Helper()
 				syncfixture.WriteExecTestFile(t, syncRoot, "X/a.txt", "in the new folder\n")
 			},
+			stands: "x/a.txt",
+		},
+		"file of the same name in the folder that took its folder's": {
+			path: "X/a.txt",
+			local: func(t *testing.T, syncRoot string) {
+				t.Helper()
+				syncfixture.WriteExecTestFile(t, syncRoot, "X/a.txt", "in the new folder\n")
+			},
+			stands: "X/a.txt",
 		},
 	}
 	for name, tc := range cases {
@@ -214,7 +225,7 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 			tc.local(t, syncRoot)
 			action := &ActionForTest{
 				Type: syncdomain.ActionRemoteDelete, Path: tc.path, ItemID: "item-a", DriveID: driveID,
-				ReplacedBy: tc.stands, Folders: map[string]string{"X": "parent", "x": "parent"},
+				ReplacedBy: seenHere(t, syncRoot, tc.stands), Folders: map[string]string{"X": "parent", "x": "parent"},
 				Remote: &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 			}
 
@@ -224,6 +235,49 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 			assert.Equal(t, []string{"item-a"}, deleted)
 		})
 	}
+}
+
+// seenHere is an entry as a look sees it on a disk that numbers no files.
+func seenHere(t *testing.T, syncRoot, at string) *HereForTest {
+	t.Helper()
+
+	info, err := os.Lstat(filepath.Join(syncRoot, at))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // where the filesystem does not fold case
+	}
+	require.NoError(t, err)
+	seen := &HereForTest{At: at, ItemType: syncdomain.ItemTypeFile, Size: info.Size(), Mtime: info.ModTime().UnixNano()}
+	if info.IsDir() {
+		seen.ItemType = syncdomain.ItemTypeFolder
+	}
+
+	return seen
+}
+
+// Validates: R-2.8.10
+//
+// A file that took a folder's name after the look, or that changed since on a
+// disk that numbers no files, is for the next look to judge.
+func TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence(t *testing.T) {
+	t.Parallel()
+
+	items := &syncfixture.ExecutorMockItemClient{
+		DeleteItemIfMatchFn: func(context.Context, driveid.ID, string, string) error {
+			assert.Fail(t, "nothing is deleted while an unknown entry holds the path")
+			return nil
+		},
+	}
+	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	syncfixture.WriteExecTestFile(t, syncRoot, "X/a.txt", "in the new folder\n")
+	seen := seenHere(t, syncRoot, "X/a.txt")
+	syncfixture.WriteExecTestFile(t, syncRoot, "X/a.txt", "written again since\n")
+
+	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionRemoteDelete, Path: "X/a.txt", ItemID: "item-a", DriveID: driveid.New(synctest.TestDriveID),
+		ReplacedBy: seen,
+	}).Work())
+
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 }
 
 // Validates: R-2.8.10, R-2.17.6

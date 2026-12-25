@@ -35,6 +35,9 @@ type IdentityShim struct {
 	// withoutBirthTimes makes every path without a rule report no birth
 	// time, as a filesystem that records none (ext2/3, FAT, NFS) does.
 	withoutBirthTimes bool
+	// withoutIdentities makes every path report no identity at all, as a disk
+	// that does not number its files does.
+	withoutIdentities bool
 }
 
 // NewIdentityShim returns a shim applying rules.
@@ -53,6 +56,15 @@ func NewIdentityShim(rules ...IdentityRule) *IdentityShim {
 func NewIdentityShimWithoutBirthTimes(rules ...IdentityRule) *IdentityShim {
 	shim := NewIdentityShim(rules...)
 	shim.withoutBirthTimes = true
+
+	return shim
+}
+
+// NewIdentityShimWithoutIdentities returns a shim for a disk that does not
+// number its files: no path reports an identity.
+func NewIdentityShimWithoutIdentities() *IdentityShim {
+	shim := NewIdentityShim()
+	shim.withoutIdentities = true
 
 	return shim
 }
@@ -83,6 +95,9 @@ func (s *IdentityShim) rule(name string) (IdentityRule, bool) {
 
 // report applies the rule for name, if any, to info.
 func (s *IdentityShim) report(name string, info fs.FileInfo) fs.FileInfo {
+	if s.withoutIdentities && info != nil {
+		return unnumberedInfo{FileInfo: info}
+	}
 	rule, ok := s.rule(name)
 	if !ok || info == nil {
 		return info
@@ -113,6 +128,11 @@ func (i ruledInfo) Sys() any {
 func (i ruledInfo) BirthTime() (int64, bool) {
 	return i.rule.BirthTime, i.rule.BirthTime != 0
 }
+
+// unnumberedInfo is a FileInfo with nothing to tell an identity from.
+type unnumberedInfo struct{ fs.FileInfo }
+
+func (unnumberedInfo) Sys() any { return nil }
 
 type identityHandle struct {
 	synctree.Handle

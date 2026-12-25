@@ -618,8 +618,8 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 		work.In = s.folderID(there.On().Parent)
 	}
 	if step.Side == syncdecide.OneDrive && step.Kind == syncdecide.Delete {
-		if other := s.Item(s.StandsHere(x.Sides[syncdecide.Here].On())); other != nil && other != x {
-			work.StandsHere = &syncexec.Standing{Type: other.Type, Facts: other.Sides[syncdecide.Here].Facts}
+		if known, at := s.StandsHere(work.Path); known != nil && known != x {
+			work.StandsHere = &syncexec.Standing{Path: at, Type: known.Type, Facts: known.Sides[syncdecide.Here].Facts}
 		}
 	} else if step.Side == syncdecide.OneDrive {
 		work.RemotePath, work.Into = paths.at(syncdecide.OneDrive, step.To), s.folderID(step.To.Parent)

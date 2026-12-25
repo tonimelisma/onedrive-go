@@ -511,13 +511,18 @@ added after the listing still turns the DELETE into a 412.
 
 A remote delete is planned from local absence, so before acting it re-checks
 that absence (`validateRemoteDeleteLocalAbsence`): the sync folder must
-still match the identity the engine validated, and an entry at the exact name
-supersedes the delete, unless it is the other item the look saw there
-(`StepWork.StandsHere`): a new entry of the other type, or a synced item that
-took the path. On a case-insensitive volume a differently-cased name is the
-rename the delete belongs to, and what lies in a differently-cased folder is at
-another path (`exactLocalPathExists` compares every component), so neither
-blocks. Any other entry there is the item back again.
+still match the identity the engine validated, and the path must hold what the
+look saw there, or nothing. The decision knows by item that the item is gone;
+the only question left is whether the world changed since. What the look saw at
+a path is read off the items' places, from the sync folder down
+(`syncdecide.Work.StandsHere`), so a folder that took the name of the deleted
+item's folder answers with its own file of that name, and a file that took it
+with itself, since nothing can be below a file. The entry is told by its
+identity, and by type, size and time on a disk that numbers no files
+(`Standing.isStill`), stated the way observation stated it. An entry the look
+did not see may be the item back again: it supersedes the delete
+(`TestRunOnce_AFolderReplacedByAnotherWithFilesOfTheSameNamesConverges`,
+`TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence`).
 
 A local folder delete whose only remaining children are hidden by the content
 filter (an ignored directory, a dotfile under `ignore_dotfiles`, junk under

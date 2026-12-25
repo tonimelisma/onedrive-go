@@ -142,7 +142,7 @@ func (NoRecordsForTest) RecordStep(ctx context.Context, _ *StepWork) error {
 
 // ActionForTest is a step as a test writes it down: the operation, what the
 // look saw of the item here (Local) and on OneDrive (Remote), what else it saw
-// at Path here (ReplacedBy), and OneDrive's IDs of the folders by path.
+// at Path here or above it (ReplacedBy), and OneDrive's IDs of the folders by path.
 type ActionForTest struct {
 	Type       syncdomain.ActionType
 	DriveID    driveid.ID
@@ -166,6 +166,7 @@ func NotedCreateForTest(at time.Time) *syncdecide.Begun {
 
 // HereForTest is what a look saw of an item here.
 type HereForTest struct {
+	At               string // where it stands, empty when that is Path
 	ItemType         syncdomain.ItemType
 	Size             int64
 	Hash             string
@@ -239,7 +240,9 @@ func (a *ActionForTest) Work() *StepWork {
 	work.earlier = work.begunMake()
 	work.In, work.Into = a.folder(at), a.folder(cmp.Or(a.RemotePath, a.Path))
 	if a.ReplacedBy != nil {
-		work.StandsHere = &Standing{Type: a.ReplacedBy.ItemType, Facts: localFactsForTest(a.ReplacedBy)}
+		work.StandsHere = &Standing{
+			Path: cmp.Or(a.ReplacedBy.At, a.Path), Type: a.ReplacedBy.ItemType, Facts: localFactsForTest(a.ReplacedBy),
+		}
 	}
 	work.Action = syncdomain.Action{
 		Type: a.Type, Item: a.Item, ItemType: itemType, DriveID: a.DriveID, ItemID: a.ItemID,

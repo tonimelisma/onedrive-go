@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -250,13 +251,26 @@ func (w *Work) Item(key Key) *Item {
 	return nil
 }
 
-// StandsHere is the item with a place here, Root when none has it.
-func (w *Work) StandsHere(place Place) Key {
-	if x := w.at[Here][slotOf(place)]; x != nil {
-		return x.Key
+// StandsHere is the item known to stand at a path here, or else the file that
+// stands at one of the folders above it, below which nothing can be, with the
+// path it stands at. It is nil when nothing known is there. What is not here
+// any more has no say: a folder deleted here can have left its name to another.
+func (w *Work) StandsHere(path string) (*Item, string) {
+	parent, end := Root, 0
+	for name := range strings.SplitSeq(path, "/") {
+		end += len(name)
+		x := w.at[Here][slotOf(Place{Parent: parent, Name: name})]
+		if x == nil {
+			return nil, ""
+		}
+		if x.isFile() || end == len(path) {
+			return &x.Item, path[:end]
+		}
+		parent = x.Key
+		end++ // the slash
 	}
 
-	return Root
+	return nil, ""
 }
 
 func (w *Work) sorted() []ItemSide {
