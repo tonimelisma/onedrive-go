@@ -105,6 +105,79 @@ func TestRunOnce_DeltaExpiredUploadDifferencesKeepsAndReuploadsLocal(t *testing.
 	}
 }
 
+// The expired change list of a shared folder says what the listing after it
+// means, whether it is read by the change list or, where OneDrive has none to
+// give, folder by folder.
+//
+// Validates: R-2.15.3
+func TestRunOnce_ASharedFoldersExpiryDecidesWhatIsMissing(t *testing.T) {
+	t.Parallel()
+
+	const folder = "mount"
+	for _, code := range []string{"resyncChangesUploadDifferences", "", "resyncChangesApplyDifferences"} {
+		for answer, refused := range map[string]error{"the change list": nil, "not found": graph.ErrNotFound, "not allowed": graph.ErrMethodNotAllowed} {
+			t.Run(code+", then "+answer, func(t *testing.T) {
+				t.Parallel()
+
+				remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+				remote.addFolder(folder, "root", "m")
+				remote.addFile(t, "item-gone", folder, "gone.txt", "missing online")
+				remote.addFile(t, "item-keep", folder, "keep.txt", "kept")
+				remote.addFile(t, "item-more", folder, "more.txt", "more")
+				client := remote.client(t)
+				drive := client.DeltaFn
+				list := func(ctx context.Context, driveID driveid.ID, _ string) ([]graph.Item, error) {
+					page, err := drive(ctx, driveID, "")
+					if err != nil {
+						return nil, err
+					}
+
+					return slices.DeleteFunc(page.Items, func(item graph.Item) bool { return item.ParentID != folder }), nil
+				}
+				const before, after = "https://graph.example/delta?token=1", "https://graph.example/delta?token=2"
+				expired, position := false, before
+				client.ListChildrenRecursiveFn = list
+				client.FolderDeltaFn = func(ctx context.Context, driveID driveid.ID, folderID, token string) ([]graph.Item, string, error) {
+					switch {
+					case expired && token == before:
+						return nil, "", syncfixture.DeltaGone(code)
+					case expired && refused != nil:
+						return nil, "", refused
+					}
+					items, err := list(ctx, driveID, folderID)
+
+					return items, position, err
+				}
+				eng, root := newTestEngine(t, client)
+				eng.remoteRootItemID, eng.remoteRootDeltaCapable = folder, true
+				eng.permHandler.remoteRootItemID = folder
+				require.Equal(t, 3, runScenarioPass(t, eng).Downloads)
+
+				remote.removeUnreported("item-gone")
+				expired, position = true, after
+				_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+				require.NoError(t, err)
+				want := map[string]string{"gone.txt": "missing online", "keep.txt": "kept", "more.txt": "more"}
+				if code == "resyncChangesApplyDifferences" {
+					delete(want, "gone.txt") // OneDrive says that it was deleted
+				}
+				assert.Equal(t, want, harnessLocalTree(t, root))
+
+				if refused == nil {
+					return // the fake's change list tells of no delete
+				}
+				runScenarioPass(t, eng) // what was lost is on OneDrive again
+				remote.deleteRemotely("item-keep")
+				delete(want, "keep.txt")
+				for range 2 {
+					runScenarioPass(t, eng)
+				}
+				assert.Equal(t, want, harnessLocalTree(t, root), "a delete after the loss is a delete")
+			})
+		}
+	}
+}
+
 // Validates: R-2.15.3
 func TestNewDeltaExpiredError_ParsesTheResyncFlavor(t *testing.T) {
 	t.Parallel()
