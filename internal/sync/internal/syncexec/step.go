@@ -254,11 +254,12 @@ func (e *Executor) takeSecondNameAway(ctx context.Context, work *StepWork) (outc
 // finishHalfMove takes away the name that is one too many of a file whose
 // move here was cut between giving it the new name and taking the old one
 // away: the old name when the file belongs at the second, else the second.
-// It reports whether the file stands where the step moves it.
+// It reports whether the file stands where the step moves it. When one of the names no
+// longer is the file's, the step ends: the next look finds what is left by the note.
 func (e *Executor) finishHalfMove(ctx context.Context, work *StepWork) (finished bool, err error) {
 	first, second := e.syncTree.Spelling(localMoveSourcePath(work)), e.syncTree.Spelling(work.SecondName)
 	if !e.namesOneLocalEntry(first, second) {
-		return false, nil // one of the names is gone, or is another file now
+		return false, stalePreconditionError("%s and %s are no longer two names of one file", first, second)
 	}
 	remove := second
 	if finished = work.OldPath != "" && work.SecondName == work.Path; finished {

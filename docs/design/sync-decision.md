@@ -247,7 +247,10 @@ a link and an unlink has two names for a time, which the note tells; when the ol
 stays, the result says so (`Result.NameLeft`), and that item waits for the next
 look. Until the second name is gone, that note alone tells it from a file of the
 user's, so a later step takes the name away before it writes its own note
-(`TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote`).
+(`TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote`). When the two are no
+longer names of one file, the step ends without a note, and the next look finds
+what is left
+(`TestWorkerPool_AStepKeepsTheNoteOfASecondNameItCannotTakeAway`).
 
 A one-way run runs no step on the side it does not change. An upload-only run
 therefore leaves a conflict as it found it: the copy cannot be renamed here, and

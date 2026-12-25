@@ -174,6 +174,26 @@ func TestModel_Seed73011531_AFolderThatGaveWayGoesOnBothSides(t *testing.T) {
 	playSeed(t, "both sides", 73011531)
 }
 
+// Validates: R-2.12.9
+//
+// A cut move left a file under a temporary name too, and the user moved its other
+// name away just before the next step. That step's note must not replace the one that
+// knows the temporary name, which would stay for good.
+func TestModel_Seed21134696_ATemporaryNameLeftAloneIsStillKnown(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "crashes", 21134696)
+}
+
+// Validates: R-2.12.9
+//
+// As above, but the user swapped the file with another one, which has its name now.
+func TestModel_Seed61082353_ATemporaryNameOfASwappedFileIsStillKnown(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "everything", 61082353)
+}
+
 // Validates: R-2.8.10
 //
 // The user swapped two folders just before one was to be moved. The other one, which

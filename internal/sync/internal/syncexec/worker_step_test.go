@@ -427,3 +427,61 @@ func TestWorkerPool_AMadeFileStaysNotedUntilItsContentIsThere(t *testing.T) {
 		})
 	}
 }
+
+// Validates: R-2.12.9
+//
+// A move that was cut left a file under a second name, a temporary one, and since the
+// look the user has moved one of the two away. The next step of the file ends before it
+// writes its own note over the one that knows the temporary name: without that note the
+// file there would be taken for a new one of the user's.
+func TestWorkerPool_AStepKeepsTheNoteOfASecondNameItCannotTakeAway(t *testing.T) {
+	t.Parallel()
+
+	const temporary = ".swap-1-doc.txt"
+	for _, tt := range []struct {
+		name    string
+		changed func(t *testing.T, path, second string)
+	}{
+		{"the first name is gone", func(t *testing.T, path, _ string) {
+			t.Helper()
+			require.NoError(t, os.Remove(path))
+		}},
+		{"another file has the first name", func(t *testing.T, path, _ string) {
+			t.Helper()
+			require.NoError(t, os.Remove(path))
+			require.NoError(t, os.WriteFile(path, []byte("another"), 0o600))
+		}},
+		{"the temporary name is elsewhere", func(t *testing.T, _, second string) {
+			t.Helper()
+			require.NoError(t, os.Rename(second, second+".moved"))
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, syncRoot := newWorkerTestSetup(t)
+			path, second := filepath.Join(syncRoot, "doc.txt"), filepath.Join(syncRoot, temporary)
+			require.NoError(t, os.WriteFile(path, []byte("synced"), 0o600))
+			require.NoError(t, os.Link(path, second))
+			tt.changed(t, path, second)
+			log := &stepLog{recorded: map[string]*syncdecide.Result{}}
+			action := ActionForTest{
+				Type: syncdomain.ActionDownload, Path: "doc.txt", DriveID: driveid.New(syncfixture.TestDriveID), ItemID: "file-id",
+			}
+			work := action.Work()
+			work.SecondName = temporary
+			book := NewStepBook(log)
+			book.Put(0, work)
+			acts := newTestActions()
+			acts.Add(&action, 0)
+			pool := NewWorkerPool(WorkerPoolInputs{
+				Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book,
+			})
+			results := runPoolWithDrain(t, t.Context(), pool, acts)
+
+			require.Len(t, results, 1)
+			require.ErrorIs(t, results[0].Err, syncdomain.ErrActionPreconditionChanged)
+			assert.Empty(t, log.noted, "the note that knows the temporary name stands")
+		})
+	}
+}

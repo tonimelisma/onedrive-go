@@ -480,8 +480,11 @@ func (m *modelSync) begin(step *runningStep) {
 	m.trace("begin %v %d %v to %v", step.Kind, step.Item, step.Side, step.To)
 	if second, has := step.Before.SecondName(); has && second != step.To {
 		// As an executor, before the step's own note replaces the one that names it.
-		if id, known := m.idOf(step.Item, step.Side); known && m.w.sides[step.Side].things[id] != nil {
-			m.removeOtherHalf(step, m.w.sides[step.Side].things[id])
+		id, known := m.idOf(step.Item, step.Side)
+		if t := m.w.sides[step.Side].things[id]; !known || t == nil || !m.removeOtherHalf(step, t) {
+			step.acted = true // it ends here, and leaves the note that knows the second name
+
+			return
 		}
 	}
 	step.halves = step.Kind == Move && step.Side == Here && step.Type == syncdomain.ItemTypeFile && !m.w.noIdentity && m.w.rnd.Intn(4) == 0
@@ -610,17 +613,21 @@ func (s *fakeSide) takeForEqual(t *thing, item int) {
 	}
 }
 
-// removeOtherHalf takes away the second name a half-done move left.
-func (m *modelSync) removeOtherHalf(step *runningStep, t *thing) {
+// removeOtherHalf takes away the second name a half-done move left, if it is there.
+func (m *modelSync) removeOtherHalf(step *runningStep, t *thing) bool {
 	second, has := step.Before.SecondName()
 	if !has {
-		return
+		return false
 	}
 	s := m.w.sides[step.Side]
 	parent, known := m.idOf(second.Parent, step.Side)
-	if other := s.at(parent, second.Name); known && other != nil && other != t && other.body == t.body {
-		s.remove(other.id)
+	other := s.at(parent, second.Name)
+	if !known || other == nil || other == t || other.body != t.body {
+		return false
 	}
+	s.remove(other.id)
+
+	return true
 }
 
 // isAsBefore is the live check: the item is where and what sync last knew. As the
