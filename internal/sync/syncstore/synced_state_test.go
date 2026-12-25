@@ -896,6 +896,34 @@ func TestSyncStore_CheckpointReportsFailure(t *testing.T) {
 	assert.Contains(t, err.Error(), "checkpoint sync store WAL")
 }
 
+// Validates: R-2.4.8, R-6.2.4
+//
+// SQLite answers a checkpoint that a reader keeps from finishing without an
+// error. It has not happened all the same: a release must not remove anything
+// on the word of a mark that is in the log alone.
+func TestSyncStore_CheckpointAReaderKeepsFromFinishingIsAFailure(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "test.db")
+	mgr, err := NewSyncStore(t.Context(), path, synctest.TestLogger(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, mgr.Close(context.WithoutCancel(t.Context()))) })
+	_, err = mgr.db.ExecContext(t.Context(), `PRAGMA busy_timeout = 1`)
+	require.NoError(t, err)
+	db, err := sql.Open(SqliteDriverName, SqliteFileURI(path, nil))
+	require.NoError(t, err)
+	reader, err := db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	var rows int
+	require.NoError(t, reader.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM items`).Scan(&rows))
+
+	require.ErrorIs(t, mgr.StartRelease(t.Context()), errCheckpointBlocked)
+
+	require.NoError(t, reader.Rollback())
+	require.NoError(t, db.Close())
+	require.NoError(t, mgr.StartRelease(t.Context()))
+}
+
 // Validates: R-6.3.4
 //
 //stress:repeat

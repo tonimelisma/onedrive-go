@@ -138,6 +138,16 @@ out.
    what is synced, so OneDrive's copy goes to the recycle bin and the file stays
    here
    (`TestSteps_WhatMovedIntoAnIgnoredFolderStaysHere`).
+
+   In the tree of a removed shared folder that is being let go of
+   (`Known.Releasing`), what is missing here counts as never having been here,
+   whoever removed it and also where it only cannot be seen: no delete on
+   OneDrive follows. An entry elsewhere is not taken for such an item but is a new
+   one, whether it is a copy, has a used inode number or is the file itself,
+   moved by the user: a move on OneDrive would follow
+   (`TestDecide_WhatIsMissingInATreeBeingLetGoOfWasLetGo`). Only a name spelled
+   otherwise in its place (`a.txt` as `A.txt`) is still the item's, and is spelled
+   so on OneDrive.
 4. **An old answer does not count.** A listing is asked about where it is no
    evidence: an item it lacks, one it shows otherwise than sync left it since the
    listing began, one with a begun step, and two items at one name, where OneDrive

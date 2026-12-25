@@ -74,6 +74,12 @@ type Known struct {
 	// entries were left out of each folder that is not, Root included.
 	Settled   int
 	SettledIn map[Key]int
+	// Releasing says that sync is letting go of the tree here, or was when it last
+	// ran: what is missing here was let go, whoever removed it, and counts as
+	// never having been here, so that nothing follows from it on OneDrive. An
+	// entry elsewhere is a new one: where the user puts things here moves nothing
+	// there.
+	Releasing bool
 }
 
 // ErrPart says that the part of the drive that was passed is too small to
@@ -302,7 +308,7 @@ func (r *reading) match() {
 	for _, n := range files {
 		r.matchPlace(n, at)
 	}
-	if r.side == Here {
+	if r.side == Here && !r.letsGo() {
 		r.matchContent(files)
 	}
 	for _, n := range files {
@@ -391,7 +397,10 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 	if r.side == Here && x.was != nil && x.was.Sides[OneDrive].Presence == Gone && isAnotherEntry(&held.Facts, &n.Facts) {
 		return false
 	}
-	if n.LeftAlone || !x.isFile() {
+	if n.LeftAlone {
+		return !r.letsGo()
+	}
+	if !x.isFile() {
 		return true
 	}
 	if held.Presence == None {
@@ -501,11 +510,16 @@ func (x *row) settle(side Side, e *Entry, at Place, seen int64) {
 	}
 }
 
+// letsGo reports whether what the side lacks was let go (Known.Releasing).
+func (r *reading) letsGo() bool { return r.side == Here && r.known.Releasing }
+
 // takeInAbsence records that the side did not show x.
 func (r *reading) takeInAbsence(x *row) {
 	held, begun := &x.Sides[r.side], x.Sides[r.side].Begun
 	hidden, leftAlone := r.hides(held)
 	switch {
+	case r.letsGo():
+		x.Agreed, *held = nil, Held{}
 	case leftAlone, r.raced[held.Facts.ID]:
 		x.frozen, x.leftAlone[r.side] = true, leftAlone
 	case held.Presence == None:

@@ -1406,6 +1406,24 @@ folder deleted on OneDrive and nothing else:
   crashed release already took is not downloaded back
   (`TestRunOnce_ACrashDuringTheReleaseResumesWithNoRemoteDelete`, both crash
   models);
+- first the store records, checkpointed, that the tree is being let go of
+  (`StartRelease`), also when the release then keeps all of it: the user may clear
+  it away by hand. An older version's store that was cut in the middle of a release
+  is rebuilt and gets the mark in its first release
+  (`TestRunOnce_ADeleteHereAfterAReleaseKeptTheTreeIsNotSentToOneDrive`). From then on what is missing here was let go,
+  whoever removed it, and no delete or move on OneDrive follows from it
+  (sync-decision.md, Recognize): not after a crash at any removal
+  (`TestRunOnce_AReleaseKilledAtAnyRemovalTakesNothingFromOneDrive`), and not
+  for what the user deletes here meanwhile
+  (`TestRunOnce_ADeleteHereAfterAReleaseBeganIsNotSentToOneDrive`,
+  `TestRunOnce_WhatTheUserDoesDuringAReleaseIsNeitherLostNorSentAsADelete`).
+  What is changed here still goes up, and what is moved here goes up as new and
+  stays where it was on OneDrive
+  (`TestRunOnce_AMoveHereAfterAReleaseBeganMovesNothingOnOneDrive`). The mark ends with the first decision an
+  ordinary sync of the folder saves, which is one of a folder shared again
+  (`EndRelease`): that sync gets back what is missing, and a delete here is a
+  delete again after it
+  (`TestSync_ASharedFolderSharedAgainAfterItsReleaseBeganGetsItsFilesBack`);
 - while the shared folder can be read, a survey of the tree comes first and
   what it can see blocks the whole release: it files everything the rule
   would not remove (by kind, and a synced file by the stat facts the scan's
