@@ -141,6 +141,10 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 
 	var result *driveops.UploadResult
 	if ShouldOverwriteKnownRemoteItem(&work.Action) {
+		if live.ETag == "" { // unconditional, the content would replace what another device writes meanwhile
+			return e.failed(work, fmt.Errorf("uploading %s: OneDrive's file %s has no eTag", work.Path, work.ItemID),
+				syncdomain.PermissionCapabilityUnknown)
+		}
 		// Conditional on the eTag the preflight just read: a remote edit made
 		// while a long upload runs answers 412 instead of being replaced
 		// (L-02). Not the planned eTag: a planned remote move bumps it

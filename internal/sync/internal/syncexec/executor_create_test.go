@@ -88,7 +88,7 @@ func TestExecutor_Upload_OverwriteRaceWithARemoteEditIsAStalePrecondition(t *tes
 			return nil, &graph.GraphError{StatusCode: http.StatusPreconditionFailed, Err: graph.ErrPreconditionFailed}
 		},
 	}
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
+	cfg, syncRoot := newTestExecutorConfig(t, readsWithETag(), &syncfixture.ExecutorMockDownloader{}, ul)
 	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "known.txt", "content")
 

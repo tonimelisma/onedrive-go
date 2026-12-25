@@ -17,6 +17,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
+// liveETag is the version OneDrive names of the files read here.
+const liveETag = "e1"
+
 // Validates: R-2.12.5
 func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 	t.Parallel()
@@ -32,6 +35,7 @@ func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 	items := &syncfixture.ExecutorMockItemClient{
 		GetItemFn: func(_ context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
 			item := syncfixture.DefaultMockGetItem(driveID, itemID)
+			item.ETag = liveETag
 			item.Name = "café.txt"
 			item.ParentPath = ""
 			item.ParentPathKnown = true
@@ -60,7 +64,7 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 		return &syncfixture.ExecutorMockItemClient{
 			GetItemFn: func(_ context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
 				item := syncfixture.DefaultMockGetItem(driveID, itemID)
-				item.Name = "x.txt"
+				item.Name, item.ETag = "x.txt", liveETag
 				item.ParentID = parentID
 				item.ParentPath = "a%20b"
 				item.ParentPathKnown = true

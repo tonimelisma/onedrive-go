@@ -1160,6 +1160,7 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
+	hash := syncfixture.HashContentQuickXor(t, "hello")
 
 	// Seed a synced entry that matches the delta response exactly.
 	// The decision has nothing to do, so the plan is empty.
@@ -1169,7 +1170,7 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 				{ID: "root", IsRoot: true, DriveID: driveID},
 				{
 					ID: "f1", Name: "unchanged.txt", ParentID: "root",
-					DriveID: driveID, Size: 5, QuickXorHash: "matchhash",
+					DriveID: driveID, Size: 5, QuickXorHash: hash,
 				},
 			}, "token-empty"), nil
 		},
@@ -1183,8 +1184,8 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 		Path:            "unchanged.txt",
 		ItemID:          "f1",
 		ItemType:        syncdomain.ItemTypeFile,
-		RemoteHash:      "matchhash",
-		LocalHash:       "matchhash",
+		RemoteHash:      hash,
+		LocalHash:       hash,
 		LocalSize:       5,
 		LocalSizeKnown:  true,
 		RemoteSize:      5,
@@ -1214,6 +1215,7 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 
 	require.NoError(t, runErr, "RunOnce")
 	assert.Equal(t, 0, report.Failed, "failed")
+	assert.Zero(t, report.Uploads+report.Downloads+report.LocalDeletes+report.RemoteDeletes, "the plan is empty")
 }
 
 // Validates: R-2.15.1

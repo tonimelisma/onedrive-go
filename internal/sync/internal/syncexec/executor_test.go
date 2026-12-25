@@ -1531,6 +1531,18 @@ func TestExecutor_Upload_ParentFromSyncedState(t *testing.T) {
 	assert.Equal(t, "synced-folder-id", capturedParentID)
 }
 
+// readsWithETag is OneDrive with a file under every ID asked for.
+func readsWithETag() *syncfixture.ExecutorMockItemClient {
+	return &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(_ context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
+			item := syncfixture.DefaultMockGetItem(driveID, itemID)
+			item.ETag = "e1"
+
+			return item, nil
+		},
+	}
+}
+
 func TestExecutor_Upload_KnownItemUsesItemOverwrite(t *testing.T) {
 	t.Parallel()
 
@@ -1551,7 +1563,7 @@ func TestExecutor_Upload_KnownItemUsesItemOverwrite(t *testing.T) {
 		},
 	}
 
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
+	cfg, syncRoot := newTestExecutorConfig(t, readsWithETag(), &syncfixture.ExecutorMockDownloader{}, ul)
 	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "known.txt", "known content")
@@ -1567,6 +1579,36 @@ func TestExecutor_Upload_KnownItemUsesItemOverwrite(t *testing.T) {
 	o := e.ExecuteUpload(t.Context(), action.Work())
 	require.NoError(t, o.Err)
 	assert.Equal(t, "known-item-id", o.Facts.ID)
+}
+
+// Sent without a condition, the content would replace what another device
+// writes meanwhile. No answer on record leaves the eTag of a file out, so the
+// upload is tried again later.
+//
+// Validates: R-5.6.2
+func TestExecutor_Upload_AFileReadWithoutAnETagIsNotOverwritten(t *testing.T) {
+	t.Parallel()
+
+	uploads := 0
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+			return &graph.Item{ID: itemID, Name: "exists.txt"}, nil
+		},
+	}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{
+		UploadToItemFn: func(context.Context, driveid.ID, string, string, io.ReaderAt, int64, time.Time, graph.ProgressFunc) (*graph.Item, error) {
+			uploads++
+			return &graph.Item{ID: "item-existing", ETag: "e2"}, nil
+		},
+	})
+	syncfixture.WriteExecTestFile(t, syncRoot, "exists.txt", "overwrite")
+
+	o := NewExecution(cfg).ExecuteUpload(t.Context(), (&ActionForTest{
+		Type: syncdomain.ActionUpload, Path: "exists.txt", ItemID: "item-existing", DriveID: driveid.New(synctest.TestDriveID),
+	}).Work())
+
+	require.ErrorContains(t, o.Err, "has no eTag")
+	require.NotErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged, "tried again later, not decided again at once")
+	assert.Zero(t, uploads)
 }
 
 func TestExecutor_Upload_ZeroDriveIDIsFilled(t *testing.T) {

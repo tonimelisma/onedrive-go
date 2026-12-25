@@ -491,7 +491,10 @@ move unsafe; a folder delete keeps the condition, so a child appearing after
 the preflight still stops the delete. If Graph returns 412 after the
 explicit preflight, the executor treats that as a post-preflight stale
 precondition with remote-write capability and does not report ordinary retry
-work for that exact old action. An overwrite upload is conditional on the
+work for that exact old action. A file OneDrive names no eTag for is not
+overwritten: the content is not sent, and the upload is tried again later
+(`TestExecutor_Upload_AFileReadWithoutAnETagIsNotOverwritten`). An overwrite
+upload is conditional on the
 preflight eTag the same way (R-5.6.2): its 412, a create's 409 resolved as
 stale and an invalidated upload session are stale preconditions with
 remote-write capability (`UploadTransferError`; a changed upload source stays
