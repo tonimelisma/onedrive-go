@@ -16,7 +16,8 @@ import (
 type SyncHistory struct {
 	Name string `json:"name"`
 	// Needs are the filesystem's traits the history depends on: birth-times,
-	// no-birth-times or folds-case.
+	// no-birth-times, folds-case, or tells-case, for one with two names in a
+	// folder that differ in case only.
 	Needs []string `json:"needs,omitempty"`
 	Start string   `json:"start"`
 	Steps []string `json:"steps"`

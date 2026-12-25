@@ -216,6 +216,9 @@ func (p *historyPlay) play() *historyPlay {
 func newHistoryPlay(t *testing.T, h *syncfixture.SyncHistory, refusal int) *historyPlay {
 	t.Helper()
 
+	if slices.Contains(h.Needs, "tells-case") && !localFSIsCaseSensitive(t.TempDir()) {
+		t.Skip("two names that differ in case only cannot be beside each other on this disk")
+	}
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	p := &historyPlay{
 		t: t, h: h, refusal: refusal, result: &historyResult{Failures: map[string]string{}},

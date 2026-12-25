@@ -223,7 +223,10 @@ out.
    shared folder cannot follow a new name, unless something left alone could not
    come along (`goesInto`). A folder with nothing in it gives
    way to another folder. Otherwise the one that has the name on OneDrive keeps
-   it and the other gets a conflict name (R-2.3.1).
+   it and the other gets a conflict name (R-2.3.1). An item left alone on
+   OneDrive, as in the vault, has its old name there no more: what is new at that
+   name keeps it, gives way to nothing, and comes here once the name is free here
+   (`TestRunOnce_TheNameALeftAloneItemHadIsFreeOnOneDrive`).
 7. **Hold.** Deletes wait for the user when a side shows nothing at all, when
    there are too many (R-6.2.5), or when a mount point is missing. Meanwhile no
    folder gives way, and nothing is made on the side that shows nothing.
@@ -240,7 +243,9 @@ Every item and side that is not as decided has one step: make, move, set aside,
 write or delete. It waits for one other item and side:
 
 1. a move or a make for its folder, and a folder that moves into its own child
-   for that child to leave;
+   for that child to leave. A folder being moved counts as being both where it
+   was and where it goes, since of two moves that run at once either can end
+   first, and each alone can be right while both put two folders into each other;
 2. for whoever has its name;
 3. a make for the other side to have the item at its final place;
 4. a file's delete for every file with the same content that is still to be made
@@ -333,6 +338,11 @@ restored without its contents, a wrong but complete answer of OneDrive
   disk the user let go of or a sync folder restored without it, and only the
   user can say which
   (`TestRunOnce_ARebindOntoAFolderWithoutAMountPointHoldsItsDeletes`).
+
+The delete here of what sync leaves alone on OneDrive, as in the vault or a
+notebook, is no delete to hold: no step would carry it out, confirmed or not
+(`TestRunOnce_ADeleteOfWhatIsLeftAloneIsNotHeld`). Once the item is out of there it
+is judged like any other.
 
 The shortcuts whose shared folder's folder the user deleted are deletes on
 OneDrive too, one item each (`Policy.Shortcuts`), and the shared folders with a

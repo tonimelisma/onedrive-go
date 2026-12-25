@@ -151,13 +151,14 @@ func dropFoundItemsTx(ctx context.Context, tx sqlTxRunner) error {
 }
 
 // replace takes out of the tree every item a listing of everything does not
-// have. The next look asks OneDrive about those that are remembered
+// have, but for those that were last seen in what sync leaves alone
+// (inLeftAloneTx) while that is still listed. The next look asks OneDrive about those that are remembered
 // (syncdecide, question), as often as it takes to get an answer.
 func (w *treeWindow) replace(ctx context.Context, listed map[string]bool) error {
 	var lacking []*syncdomain.ObservedItem
-	if err := forEachRow(ctx, w.tx, `SELECT item_id, name, item_type FROM remote_tree`, nil, func(rows *sql.Rows) error {
+	if err := forEachRow(ctx, w.tx, `SELECT item_id, parent_id, name, item_type FROM remote_tree`, nil, func(rows *sql.Rows) error {
 		item := syncdomain.ObservedItem{IsDeleted: true}
-		if err := rows.Scan(&item.ItemID, &item.Name, &item.ItemType); err != nil {
+		if err := rows.Scan(&item.ItemID, &item.ParentID, &item.Name, &item.ItemType); err != nil {
 			return fmt.Errorf("syncstore: reading a remote item: %w", err)
 		}
 		if _, isListed := listed[item.ItemID]; !isListed {
@@ -168,18 +169,43 @@ func (w *treeWindow) replace(ctx context.Context, listed map[string]bool) error 
 	}); err != nil {
 		return err
 	}
+	gone := make([]*syncdomain.ObservedItem, 0, len(lacking))
+	var unseen []*syncdomain.ObservedItem
 	for _, item := range lacking {
 		if err := w.look(ctx, item.ItemID, item.ItemType); err != nil {
 			return err
 		}
+		if stays, err := inLeftAloneTx(ctx, w.tx, item.ParentID); err != nil {
+			return err
+		} else if stays {
+			unseen = append(unseen, item)
+		} else {
+			gone = append(gone, item)
+		}
 	}
-	for _, item := range lacking {
+	if err := w.takeOut(ctx, gone); err != nil {
+		return err
+	}
+	gone = gone[:0]
+	for _, item := range unseen { // where the vault or notebook itself is gone
+		if path, _, err := remotePathTx(ctx, w.tx, item.ItemID); err != nil {
+			return err
+		} else if path == "" {
+			gone = append(gone, item)
+		}
+	}
+
+	return w.takeOut(ctx, gone)
+}
+
+func (w *treeWindow) takeOut(ctx context.Context, items []*syncdomain.ObservedItem) error {
+	for _, item := range items {
 		if _, err := w.tx.ExecContext(ctx, `DELETE FROM remote_tree WHERE item_id = ?`, item.ItemID); err != nil {
 			return fmt.Errorf("syncstore: taking out remote item %s: %w", item.ItemID, err)
 		}
 	}
-	w.changed = append(w.changed, lacking...)
-	w.lacking = len(lacking)
+	w.changed = append(w.changed, items...)
+	w.lacking += len(items)
 
 	return nil
 }
@@ -268,6 +294,9 @@ func (w *treeWindow) remove(ctx context.Context, item *syncdomain.ObservedItem) 
 	if err != nil || !known {
 		return err
 	}
+	if stays, err := inLeftAloneTx(ctx, w.tx, was.Parent); err != nil || stays {
+		return err
+	}
 	if err := w.look(ctx, item.ItemID, was.Type); err != nil {
 		return err
 	}
@@ -348,6 +377,16 @@ func remotePathTx(ctx context.Context, tx sqlTxRunner, itemID string) (path stri
 	}
 
 	return path, alone, nil
+}
+
+// inLeftAloneTx reports whether a folder is one sync leaves alone, or in one. What
+// vanishes from there stays recorded as it was last seen: a locked vault shows
+// nothing of what it holds (R-2.4.7), so that is no delete, and the copy here has
+// to stay. Only when the vault or notebook itself goes does all in it go too.
+func inLeftAloneTx(ctx context.Context, tx sqlTxRunner, folderID string) (bool, error) {
+	_, alone, err := remotePathTx(ctx, tx, folderID)
+
+	return alone, err
 }
 
 // upsertRemoteTreeTx records an item, by the spelling of its name

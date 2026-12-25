@@ -36,7 +36,7 @@ func (rt *engineFlow) startPrimaryRootWatch(
 		ProtectedRoots:      rt.roots.current,
 		Now:                 rt.deps.now,
 		DeltaExpiredRecovery: func(ctx context.Context, kind syncdomain.ResyncKind) (syncobserve.RemoteObservationBatch, error) {
-			batch, err := obs.executeDriveRootFullObservation(ctx, kind.Extent())
+			batch, err := obs.executeDriveRootFullObservation(ctx, syncdomain.NewDeltaExpiredError(kind, nil))
 			if err != nil {
 				return syncobserve.RemoteObservationBatch{}, err
 			}
