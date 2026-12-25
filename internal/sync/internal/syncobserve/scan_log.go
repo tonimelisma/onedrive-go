@@ -174,11 +174,9 @@ func (o *LocalObserver) logScanChange(msg, path, content string, attrs ...slog.A
 // logMissing records the synced items the scan did not come across: deleted,
 // moved away, or below something it could not read or skipped.
 func (o *LocalObserver) logMissing(scan *fullScan) {
-	o.synced.ForEachPath(func(path string, _ syncdomain.SyncedEntry) {
-		if !scan.isPresent(path) {
-			o.logScanChange("a synced item was not found on disk", path, "")
-		}
-	})
+	for _, path := range scan.missing(o.synced) {
+		o.logScanChange("a synced item was not found on disk", path, "")
+	}
 }
 
 func (o *LocalObserver) logItem(msg, path string, attrs []slog.Attr) {

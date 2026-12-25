@@ -40,7 +40,6 @@ func (flow *engineFlow) readItemLook(ctx context.Context, store *syncstore.SyncS
 	options := &syncstore.LookOptions{
 		Began: flow.remoteBegan, Answers: map[syncdecide.Read]*syncdecide.Entry{},
 		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected,
-		Raced: flow.scanRaced,
 	}
 	reader := directReader{source: flow.remote, rootID: flow.cfg.remoteRootItemID}
 	unread := false
@@ -269,9 +268,8 @@ func (flow *engineFlow) buildPlan(
 			}
 		}
 	}
-	flow.askAgain = anyMissing(syncdecide.OneDrive, observation.items.known.Items, decision.Items)
-	if observation.items.unread || observation.items.covered || flow.askAgain ||
-		flow.scanRaced && anyMissing(syncdecide.Here, observation.items.known.Items, decision.Items) {
+	flow.askAgain = anyLate(observation.items.known.Items, decision.Items)
+	if observation.items.unread || observation.items.covered || flow.askAgain {
 		plan.Unfinished = true
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
@@ -303,10 +301,10 @@ func (flow *engineFlow) buildPlan(
 	}, nil
 }
 
-// anyMissing reports whether the look missed an item on the side without proving
-// it gone.
-func anyMissing(side syncdecide.Side, known []syncdecide.Item, decided []*syncdecide.Item) bool {
-	isMissing := func(x *syncdecide.Item) bool { return x.Sides[side].Missed != 0 }
+// anyLate reports whether the look missed an item on OneDrive that sync wrote so
+// late that it need not be shown yet.
+func anyLate(known []syncdecide.Item, decided []*syncdecide.Item) bool {
+	isMissing := func(x *syncdecide.Item) bool { return x.Sides[syncdecide.OneDrive].Missed != 0 }
 	for i := range known {
 		if isMissing(&known[i]) {
 			return true

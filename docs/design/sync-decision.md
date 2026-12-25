@@ -84,9 +84,8 @@ out.
    An item that a look lacks is gone, unless it may be there all the same
    (`reading.hides`). Everything needed to tell has a date:
    - Here, a part can be out of sight: a folder without permission or with an
-     I/O error, a disk that is not mounted, a folder that changed while it was
-     read, a name OneDrive refuses, a file that is too large, a mount point sync
-     does not cross. `Listing.Unread` is the look at which the newest part that
+     I/O error, a disk that is not mounted, a name OneDrive refuses, a file that
+     is too large, a mount point sync does not cross. `Listing.Unread` is the look at which the newest part that
      still is went out of sight, and `Held.Missed` the first look that lacked
      the item. What went missing no later than the part did may have gone with
      it: it is neither there nor gone. Later, the part says nothing about it, so

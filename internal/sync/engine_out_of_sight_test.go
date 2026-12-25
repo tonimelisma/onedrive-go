@@ -216,6 +216,27 @@ func TestSteps_WhatMovedDuringTheScanIsNotDeleted(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.12
+//
+// A folder in which files come and go at every scan keeps no delete back.
+func TestSteps_AFolderThatNeverRestsKeepsNoDeleteBack(t *testing.T) {
+	t.Parallel()
+
+	remote := sightRemote(t)
+	hook := &openHook{name: "z", always: true} // docs has been read then
+	eng, root := newTestEngineOnFS(t, remote.client(t), hook.wrap)
+	runScenarioPass(t, eng)
+	hook.arm(func() {
+		passing := filepath.Join(root, "docs", "passing")
+		assert.NoError(t, os.WriteFile(passing, nil, 0o600))
+		assert.NoError(t, os.Remove(passing))
+	})
+	require.NoError(t, os.Remove(filepath.Join(root, "a.txt")))
+	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"item-a"}, remote.deletes)
+}
+
 // Validates: R-2.4.1
 //
 // What moved into a folder sync ignores left the synced tree. OneDrive's copy
@@ -352,6 +373,8 @@ type openHook struct {
 	name  string
 	then  func()
 	opens int
+	// always has it happen at every opening, not at the second one alone.
+	always bool
 }
 
 func (o *openHook) arm(then func()) {
@@ -379,7 +402,10 @@ func (f openHookFS) Open(name string) (fs.File, error) {
 		f.hook.mu.Lock()
 		var then func()
 		f.hook.opens++
-		if f.hook.opens == 2 {
+		switch {
+		case f.hook.always:
+			then = f.hook.then
+		case f.hook.opens == 2:
 			then, f.hook.then = f.hook.then, nil
 		}
 		f.hook.mu.Unlock()

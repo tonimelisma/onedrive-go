@@ -717,7 +717,6 @@ func (o *LocalObserver) TrySendFullLocalSnapshot(ctx context.Context, result Sca
 		Rows:          result.Rows,
 		Findings:      result.Skipped,
 		CrossedMounts: result.CrossedMounts,
-		Raced:         result.Raced,
 	})
 }
 

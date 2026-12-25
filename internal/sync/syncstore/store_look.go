@@ -24,8 +24,6 @@ type LookOptions struct {
 	Answers map[syncdecide.Read]*syncdecide.Entry
 	// Filter says which paths sync looks at.
 	Filter syncdomain.ContentFilter
-	// Raced says that something changed during the last full scan here.
-	Raced bool
 	// Protected are the folders another engine syncs.
 	Protected []string
 }
@@ -558,9 +556,6 @@ func (l *lookReader) dateHere(ctx context.Context) error {
 	here.Began = look
 	for _, since := range hidden {
 		here.Unread = max(here.Unread, since)
-	}
-	if l.options.Raced {
-		here.Unread = look
 	}
 
 	return nil

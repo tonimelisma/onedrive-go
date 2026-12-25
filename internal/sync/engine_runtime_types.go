@@ -74,8 +74,6 @@ type engineFlow struct {
 	steps       *stepWork
 	stepBook    *syncexec.StepBook
 	remoteBegan int64
-	// scanRaced says that something changed during the last full scan here.
-	scanRaced bool
 	// askAgain says that the last look missed an item sync had only just written
 	// on OneDrive, which a later one may still find.
 	askAgain bool

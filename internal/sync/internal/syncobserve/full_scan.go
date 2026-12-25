@@ -3,6 +3,7 @@ package syncobserve
 import (
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -49,7 +50,7 @@ type fullScan struct {
 	droppedHashJobs map[string]struct{}
 	droppedTrees    []string
 
-	// folders are the folders read so far, when races are noted.
+	// folders are the folders read so far, for raced.
 	folders []readFolder
 	// dirDevices maps a scanned folder's relative path ("" for the root) to
 	// its device, so a child folder on a different device is a mount point.
@@ -303,4 +304,48 @@ func (s *fullScan) raced(tree *synctree.Root) bool {
 
 		return err != nil || !info.ModTime().Equal(folder.modified)
 	})
+}
+
+// missing are the synced paths the scan did not come across, folders first.
+func (s *fullScan) missing(synced syncdomain.SyncedState) []string {
+	var paths []string
+	synced.ForEachPath(func(p string, _ syncdomain.SyncedEntry) {
+		if !s.isPresent(p) {
+			paths = append(paths, p)
+		}
+	})
+	slices.Sort(paths)
+
+	return paths
+}
+
+// keepWhatMayHaveMoved gives the synced items that the scan before found and
+// this one lacks the row of the last sync, and returns how many. They may have
+// moved into a folder that had been read by then. An item found elsewhere has moved, and what is in a folder that is not there
+// is not either.
+func (s *fullScan) keepWhatMayHaveMoved(before *fullScan, synced syncdomain.SyncedState) (kept int) {
+	missing := slices.DeleteFunc(s.missing(synced), func(p string) bool { return !before.isPresent(p) })
+	if len(missing) == 0 {
+		return 0
+	}
+	found := map[deviceInode]synctree.FileIdentity{}
+	for i := range s.rows {
+		if is, known := s.rows[i].FileIdentity(); known {
+			found[deviceInode{device: is.Device, inode: is.Inode}] = is
+		}
+	}
+	for _, p := range missing {
+		entry, _ := synced.GetByPath(p)
+		was, known := entry.FileIdentity()
+		is, taken := found[deviceInode{device: was.Device, inode: was.Inode}]
+		if up := path.Dir(p); known && taken && synctree.SameIdentity(is, was) || up != "." && !s.isPresent(up) {
+			continue
+		}
+		row := syncedLocalStateRow(&entry)
+		s.setRow(&row)
+		s.markPresent(p)
+		kept++
+	}
+
+	return kept
 }

@@ -46,9 +46,6 @@ type ScanResult struct {
 	// CrossedMounts are mount points this scan crossed under
 	// cross_filesystems; the engine remembers them (mount_boundaries).
 	CrossedMounts []string
-	// Raced says that a folder changed after its row was made: what moved out
-	// of it or into it meanwhile may be in no row.
-	Raced bool
 }
 
 // Constants for the local scanner.
@@ -76,6 +73,7 @@ const (
 //  1. Walk (sequential): collect the paths found and their rows, list new folders,
 //     classify files that need hashing into a hashJob slice. Collects
 //     SkippedItems for invalid names, too-long paths, and too-large files.
+//     Twice when folders change meanwhile (findEntries).
 //  2. Hash (parallel): at most checkWorkers clock-started workers hash files concurrently.
 //  3. Case collision detection (sequential) over the new and changed entries.
 func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (ScanResult, error) {
@@ -86,34 +84,9 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	if err := o.validateFullScanRoot(tree, syncRoot); err != nil {
 		return ScanResult{}, err
 	}
-	rootDevice, err := rootDeviceForScan(tree)
+	scan, err := o.findEntries(ctx, tree)
 	if err != nil {
 		return ScanResult{}, err
-	}
-	scan := newFullScan(syncRoot, rootDevice, o.synced.Len())
-	scan.startNano = o.clock.Now().UnixNano()
-	if err := scan.noteFolder(tree, "."); err != nil {
-		return ScanResult{}, err
-	}
-	if flags := o.mountBoundaryFlags.Load(); flags != nil {
-		scan.mountBoundaryFlags = *flags
-	}
-
-	// Phase 1: Walk — collect observed paths, new folders, hash jobs, and skipped items.
-	if err := tree.WalkDir(o.makeWalkFunc(ctx, scan)); err != nil {
-		if ctx.Err() != nil {
-			return ScanResult{}, fmt.Errorf("syncobserve: local scan canceled: %w", ctx.Err())
-		}
-
-		return ScanResult{}, fmt.Errorf("syncobserve: walking %s: %w", syncRoot, err)
-	}
-
-	// Debug: unreadable entries are recorded as skipped items, which the
-	// engine reports once when first found and `status` lists.
-	if scan.unreadable > 0 {
-		o.logger.Debug("full scan: skipped entries due to walk errors",
-			slog.Int("count", scan.unreadable),
-			slog.String("sync_root", syncRoot))
 	}
 
 	// Phase 2: Hash — parallel file hashing. Panics in hash goroutines are
@@ -147,11 +120,75 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		Rows:          scan.takeRows(),
 		Skipped:       scan.skipped,
 		CrossedMounts: scan.crossedMounts,
-		Raced:         scan.raced(tree),
 	}
 	o.logScanDone(ctx, &result, scan.present, len(scan.jobs))
 
 	return result, nil
+}
+
+// findEntries walks the tree. What moved from a folder not yet read into one
+// already read is in no row, and is not gone. So a walk during which a folder
+// changed proves no item gone by itself: when it lacks one, the tree is walked
+// once more. What both walks lack is gone, however busy a folder is. What only
+// the second one lacks may have moved in the same way, and keeps its place until
+// the next scan.
+func (o *LocalObserver) findEntries(ctx context.Context, tree *synctree.Root) (*fullScan, error) {
+	first, err := o.walk(ctx, tree)
+	if err != nil {
+		return nil, err
+	}
+	missing := len(first.missing(o.synced))
+	if missing == 0 || !first.raced(tree) {
+		return first, nil
+	}
+	o.logger.Debug("a folder changed while the sync folder was read, and synced items are missing: reading it again",
+		slog.Int("missing", missing))
+	o.scanLog.unchanged, o.scanLog.cachedHashes = 0, 0
+	second, err := o.walk(ctx, tree)
+	if err != nil {
+		return nil, err
+	}
+	if kept := second.keepWhatMayHaveMoved(first, o.synced); kept > 0 {
+		o.logger.Debug("synced items went missing while the sync folder was read again: the next scan says where they are",
+			slog.Int("kept", kept))
+	}
+
+	return second, nil
+}
+
+// walk is the first phase of a scan: it collects the paths found, new folders,
+// hash jobs, and skipped items.
+func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullScan, error) {
+	syncRoot := tree.Path()
+	rootDevice, err := rootDeviceForScan(tree)
+	if err != nil {
+		return nil, err
+	}
+	scan := newFullScan(syncRoot, rootDevice, o.synced.Len())
+	scan.startNano = o.clock.Now().UnixNano()
+	if err := scan.noteFolder(tree, "."); err != nil {
+		return nil, err
+	}
+	if flags := o.mountBoundaryFlags.Load(); flags != nil {
+		scan.mountBoundaryFlags = *flags
+	}
+	if err := tree.WalkDir(o.makeWalkFunc(ctx, scan)); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("syncobserve: local scan canceled: %w", ctx.Err())
+		}
+
+		return nil, fmt.Errorf("syncobserve: walking %s: %w", syncRoot, err)
+	}
+
+	// Debug: unreadable entries are recorded as skipped items, which the
+	// engine reports once when first found and `status` lists.
+	if scan.unreadable > 0 {
+		o.logger.Debug("full scan: skipped entries due to walk errors",
+			slog.Int("count", scan.unreadable),
+			slog.String("sync_root", syncRoot))
+	}
+
+	return scan, nil
 }
 
 func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot string) error {

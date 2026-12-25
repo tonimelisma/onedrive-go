@@ -295,7 +295,6 @@ func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 	if err != nil {
 		return syncobserve.ScanResult{}, localCurrentRefreshFailure(localCurrentRefreshStepSnapshotCommit, err)
 	}
-	flow.scanRaced = localResult.Raced
 	flow.deps.logger.Debug("sync folder observed and saved",
 		slog.String("run_id", flow.runID),
 		slog.Int("rows", len(localResult.Rows)),

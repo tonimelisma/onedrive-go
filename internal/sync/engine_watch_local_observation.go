@@ -86,7 +86,6 @@ func (rt *watchRuntime) applyLocalSnapshot(ctx context.Context, batch *syncobser
 		}
 	} else {
 		result, err = rt.commitLocalScan(ctx, batch.Rows, batch.Findings, batch.CrossedMounts)
-		rt.scanRaced = batch.Raced
 	}
 	if err != nil && isWatchShutdownError(ctx, err) {
 		rt.deps.logger.Debug("local scan not saved: the sync is stopping", slog.Any("error", err))
