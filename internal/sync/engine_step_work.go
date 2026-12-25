@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	slashpath "path"
 	"slices"
 
@@ -49,13 +50,15 @@ func (flow *engineFlow) readItemLook(ctx context.Context, store *syncstore.SyncS
 		if err != nil {
 			return nil, fmt.Errorf(errReadingPlanningState, err)
 		}
-		_, reads, err := syncdecide.Recognize(known, look)
+		seen, reads, err := syncdecide.Recognize(known, look)
 		if err != nil {
 			return nil, fmt.Errorf("sync: recognizing the items: %w", err)
 		}
 		if len(reads) == 0 {
+			late := seen.Late()
+			maps.DeleteFunc(learned, func(read syncdecide.Read, found *syncdecide.Entry) bool { return found == nil && late[read.Ref] })
 			if len(learned) > 0 {
-				err = store.SaveAnswers(ctx, flow.cfg.driveID, learned, flow.remoteBegan)
+				err = store.SaveAnswers(ctx, flow.cfg.driveID, learned)
 			}
 
 			return &itemLook{known: known, look: look, unread: unread, covered: covers(protected, look)}, err

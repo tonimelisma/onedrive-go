@@ -102,10 +102,16 @@ out.
    - On OneDrive, what sync wrote or began to write within `Listing.Lag` before
      the listing began need not be shown yet, not even to a direct read
      (`TestRecognize_NotFoundWithinTheLagIsNotSeenYet`,
-     `TestSteps_WhatSyncJustWroteIsNotSeenYet`). The run looks again once that
-     time is over. What the user did there, and what OneDrive reports as
-     deleted, waits for nothing
-     (`TestSteps_ADeleteOneDriveReportsIsBelievedAtOnce`).
+     `TestSteps_WhatSyncJustWroteIsNotSeenYet`). That excuses the item while the
+     folder it was written into is there, or may itself be late: only the topmost
+     folder that is missing with it is asked for its time. Once that folder is
+     proven gone, an item that is not found either, when read by itself, went with
+     it. The run looks again once the time is over, and `status` counts what waits
+     (`DriveStatusSnapshot.WaitingForOneDrive`). What the user did there waits for
+     nothing. What OneDrive reports as deleted waits for nothing either: the
+     store ends the time of the item (`sqlOutdateWrites`,
+     `TestStoreItems_AReportedDeleteEndsTheTimeOfAWrite`,
+     `TestSteps_ADeleteOneDriveReportsIsBelievedAtOnce`).
 
    What holds for a folder holds for what is in it. `status` names the part that
    cannot be read and says how many items wait

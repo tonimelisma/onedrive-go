@@ -92,7 +92,8 @@ func (l *Listing) Now() []Entry {
 
 // doubt asks about x where the listing is no evidence of what became of it,
 // and reports whether an answer is open. The answer about a folder comes
-// before the questions about what is in it.
+// before the questions about what is in it, and answers them, except for what
+// sync has just written there: it may have left the folder in time.
 func (r *reading) doubt(x *row, open map[*row]bool, ask func(Read) bool) bool {
 	if is, known := open[x]; known {
 		return is
@@ -103,7 +104,7 @@ func (r *reading) doubt(x *row, open map[*row]bool, ask func(Read) bool) bool {
 	wentWithIt := up != nil && up.Sides[OneDrive].Presence == Has && r.byRef[up.Sides[OneDrive].Facts.ID] == nil
 	if up != nil && r.doubt(up, open, ask) {
 		open[x] = true
-	} else if read, isDoubtful := r.question(held); isDoubtful && !wentWithIt {
+	} else if read, isDoubtful := r.question(held); isDoubtful && (!wentWithIt || held.changedSince(r.began)) {
 		open[x] = ask(read)
 	}
 

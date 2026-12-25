@@ -25,14 +25,11 @@ const (
 			SELECT r.item_id FROM gone JOIN remote_tree r ON r.parent_id = gone.item_id
 		)
 		DELETE FROM remote_tree WHERE item_id IN (SELECT item_id FROM gone)`
-	// sqlOutdateWrites ends the time in which a listing may lack what sync wrote:
-	// OneDrive itself reported the item, or a folder it is in, as gone since.
-	sqlOutdateWrites = `WITH RECURSIVE gone(item_id) AS (
-			SELECT ?
-			UNION
-			SELECT r.item_id FROM gone JOIN remote_tree r ON r.parent_id = gone.item_id
-		)
-		UPDATE items SET r_wrote = 0 WHERE r_id <> '' AND r_id IN (SELECT item_id FROM gone) AND r_presence = 1`
+	// sqlOutdateWrites ends the time in which OneDrive may lack what sync wrote:
+	// it reported the item itself as gone since. What is in a folder goes with it.
+	sqlOutdateWrites = `UPDATE items SET r_wrote = 0,
+			r_begun = CASE WHEN r_begun IS NOT NULL THEN json_set(r_begun, '$.At', 0) END
+		WHERE r_id = ? AND r_id <> '' AND r_presence = 1`
 	// sqlHidesDeletes asks whether an item reported gone is a folder, by its own
 	// report or by what was seen of it, and was not gone already, as it is after
 	// sync deleted it.

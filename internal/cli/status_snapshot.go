@@ -164,16 +164,18 @@ type syncStateInfo struct {
 	// StoreVersion is storeVersionOlder or storeVersionNewer when another
 	// onedrive-go version wrote the state database; the counts below are then
 	// unknown, not zero.
-	StoreVersion   string                `json:"store_version,omitempty"`
-	FileCount      int                   `json:"file_count"`
-	ConditionCount int                   `json:"issue_count,omitempty"`
-	RemoteDrift    int                   `json:"remote_changes,omitempty"`
-	LocalDrift     int                   `json:"local_changes,omitempty"`
-	Retrying       int                   `json:"retrying"`
-	RetryingPaths  []string              `json:"retrying_paths,omitempty"`
-	Conditions     []statusConditionJSON `json:"issues,omitempty"`
-	ExamplesLimit  int                   `json:"examples_limit,omitempty"`
-	Verbose        bool                  `json:"verbose,omitempty"`
+	StoreVersion   string `json:"store_version,omitempty"`
+	FileCount      int    `json:"file_count"`
+	ConditionCount int    `json:"issue_count,omitempty"`
+	RemoteDrift    int    `json:"remote_changes,omitempty"`
+	LocalDrift     int    `json:"local_changes,omitempty"`
+	// WaitingForOneDrive counts what sync has just written and OneDrive does not show yet.
+	WaitingForOneDrive int                   `json:"waiting_for_onedrive,omitempty"`
+	Retrying           int                   `json:"retrying"`
+	RetryingPaths      []string              `json:"retrying_paths,omitempty"`
+	Conditions         []statusConditionJSON `json:"issues,omitempty"`
+	ExamplesLimit      int                   `json:"examples_limit,omitempty"`
+	Verbose            bool                  `json:"verbose,omitempty"`
 	// NeverSynced is a state database that is missing or has not completed a
 	// sync yet (no delta cursor, empty synced state): its zero counts mean "unknown".
 	NeverSynced           bool           `json:"never_synced,omitempty"`
@@ -504,6 +506,14 @@ func possessive(name string) string {
 	return name + "'s"
 }
 
+// isConverging reports whether something is still to come. Local drift is work
+// the engine owes (a plan, an upload, a local delete): a drive is not up to date
+// while local_state and the synced state disagree (R-2.10.50), nor while OneDrive
+// does not show what sync wrote.
+func (ss *syncStateInfo) isConverging() bool {
+	return ss.RemoteDrift > 0 || ss.LocalDrift > 0 || ss.Retrying > 0 || ss.WaitingForOneDrive > 0
+}
+
 func finalizeStatusDriveState(drive *statusDrive) {
 	if drive.State == driveStateUnavailable || drive.SyncState == nil {
 		return
@@ -533,15 +543,11 @@ func finalizeStatusDriveState(drive *statusDrive) {
 		drive.State = driveStateIssues
 		return
 	}
-	// Local drift is work the engine still owes (a plan, an upload, a local
-	// delete): a drive is not up to date while local_state and the synced state
-	// disagree (R-2.10.50).
-	converging := drive.SyncState.RemoteDrift > 0 || drive.SyncState.LocalDrift > 0 || drive.SyncState.Retrying > 0
-	if drive.RuntimeState == statusRuntimeStateActive && converging {
+	if drive.RuntimeState == statusRuntimeStateActive && drive.SyncState.isConverging() {
 		drive.State = driveStateSyncing
 		return
 	}
-	if converging {
+	if drive.SyncState.isConverging() {
 		drive.State = driveStatePending
 	}
 }

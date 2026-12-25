@@ -111,14 +111,15 @@ func buildSyncStateInfo(
 	examplesLimit int,
 ) syncStateInfo {
 	info := syncStateInfo{
-		FileCount:     snapshot.SyncedFileCount,
-		RemoteDrift:   snapshot.RemoteDriftItems,
-		LocalDrift:    snapshot.LocalDriftItems,
-		Retrying:      snapshot.RetryingItems,
-		Conditions:    buildStatusConditionJSON(snapshot, root, verbose, examplesLimit),
-		ExamplesLimit: examplesLimit,
-		Verbose:       verbose,
-		NeverSynced:   snapshot.NeverSynced,
+		FileCount:          snapshot.SyncedFileCount,
+		RemoteDrift:        snapshot.RemoteDriftItems,
+		LocalDrift:         snapshot.LocalDriftItems,
+		WaitingForOneDrive: snapshot.WaitingForOneDrive,
+		Retrying:           snapshot.RetryingItems,
+		Conditions:         buildStatusConditionJSON(snapshot, root, verbose, examplesLimit),
+		ExamplesLimit:      examplesLimit,
+		Verbose:            verbose,
+		NeverSynced:        snapshot.NeverSynced,
 	}
 
 	info.RetryingPaths = retryingPaths(snapshot.RetryingWork, verbose, examplesLimit)

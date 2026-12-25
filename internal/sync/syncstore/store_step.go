@@ -328,15 +328,10 @@ func sidePathTx(ctx context.Context, tx sqlTxRunner, side syncdecide.Side, place
 	return path, nil
 }
 
-// sqlIsLate asks whether sync wrote OneDrive's item so late that a read which
-// does not find it proves nothing.
-const sqlIsLate = `SELECT EXISTS (SELECT 1 FROM items WHERE r_id = ? AND r_id <> '' AND r_presence = 1
-	AND max(r_wrote, COALESCE(r_begun ->> '$.At', 0)) >= ?)`
-
 // SaveAnswers records what direct reads of OneDrive found, so that the next
-// look starts from them. began is when its listing began (LookOptions).
+// look starts from them.
 func (s *SyncStore) SaveAnswers(
-	ctx context.Context, driveID driveid.ID, answers map[syncdecide.Read]*syncdecide.Entry, began int64,
+	ctx context.Context, driveID driveid.ID, answers map[syncdecide.Read]*syncdecide.Entry,
 ) (err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
@@ -357,13 +352,6 @@ func (s *SyncStore) SaveAnswers(
 	// What was read in a folder that a later read found gone went with it.
 	for read, e := range answers {
 		if e != nil || read.Ref == "" { // nothing has the name that was asked for
-			continue
-		}
-		var late bool
-		if err = tx.QueryRowContext(ctx, sqlIsLate, read.Ref, began-int64(listingLag)).Scan(&late); err != nil {
-			return fmt.Errorf("syncstore: looking for the item of a direct read: %w", err)
-		}
-		if late {
 			continue
 		}
 		if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref); err != nil {

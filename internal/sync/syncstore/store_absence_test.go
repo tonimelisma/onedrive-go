@@ -57,7 +57,6 @@ func TestStoreItems_AReportedDeleteIsNewerThanWhatSyncWrote(t *testing.T) {
 			assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}), "not seen yet")
 			assert.Len(t, d.rowsHere(), 2)
 		} else {
-			assert.Equal(t, []int64{0, 0}, d.wroteThere())
 			assert.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}))
 			assert.Empty(t, d.rowsHere())
 		}
@@ -96,21 +95,6 @@ func TestStoreItems_AFolderDeletedOnOneDriveHidesDeletes(t *testing.T) {
 	hides, err := d.CommitObservationWindow(t.Context(), []syncdomain.ObservedItem{tombstone("dir", syncdomain.ItemTypeFolder)}, "", drive)
 	require.NoError(t, err)
 	assert.False(t, hides, "sync deleted it")
-}
-
-// Validates: R-2.4.12
-//
-// A direct read that does not find what sync wrote a moment ago is no answer
-// yet, and the store keeps what it knows of the item.
-func TestStoreItems_NotFoundIsNoAnswerWithinTheLag(t *testing.T) {
-	t.Parallel()
-	d := folderBothSidesHave(t)
-	unfound := map[syncdecide.Read]*syncdecide.Entry{{Ref: "f"}: nil}
-	drive := driveid.New(itemTestDrive)
-	require.NoError(t, d.SaveAnswers(t.Context(), drive, unfound, d.now))
-	assert.Equal(t, []string{"dir", "dir/f"}, d.pathsThere())
-	require.NoError(t, d.SaveAnswers(t.Context(), drive, unfound, d.now+int64(listingLag)+1))
-	assert.Equal(t, []string{"dir"}, d.pathsThere())
 }
 
 // Validates: R-2.17.13

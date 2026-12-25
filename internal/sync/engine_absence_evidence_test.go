@@ -27,9 +27,11 @@ type absence struct {
 	// notFound the item a direct read does not find.
 	listed   *moveScenarioRemote
 	notFound string
-	eng      *testEngine
-	root     string
-	clock    *syncfixture.ManualClock
+	// reads counts the direct reads.
+	reads int
+	eng   *testEngine
+	root  string
+	clock *syncfixture.ManualClock
 }
 
 // newAbsence starts the clock ahead of the time the files here get.
@@ -52,6 +54,7 @@ func newAbsence(t *testing.T, ahead time.Duration, setup func(remote *moveScenar
 	}
 	getItem := client.GetItemFn
 	client.GetItemFn = func(ctx context.Context, drive driveid.ID, itemID string) (*graph.Item, error) {
+		a.reads++
 		if itemID == a.notFound {
 			return nil, graph.ErrNotFound
 		}
@@ -72,6 +75,15 @@ func (a *absence) sync(wait time.Duration, full bool) *Report {
 	require.NoError(a.t, err)
 
 	return report
+}
+
+// waiting is how many items status says wait for OneDrive to show them.
+func (a *absence) waiting() int {
+	a.t.Helper()
+	snapshot, err := a.eng.store.ReadDriveStatusSnapshot(a.t.Context())
+	require.NoError(a.t, err)
+
+	return snapshot.WaitingForOneDrive
 }
 
 func (a *absence) write(name, content string) {
@@ -270,10 +282,12 @@ func TestSteps_WhatSyncJustWroteIsNotSeenYet(t *testing.T) {
 				for range 2 {
 					a.sync(time.Second, full)
 					a.requireBoth(want)
+					assert.Equal(t, full, a.waiting() == 1, "only a full listing lacks it, and status says so")
 				}
 				a.listed, a.notFound = nil, ""
 				a.sync(time.Second, full)
 				a.requireBoth(want)
+				assert.Zero(t, a.waiting())
 
 				a.remote.removeUnreported(idAt(t, a.remote, name)) // the listing never says so
 				a.sync(aDay, true)
@@ -283,6 +297,36 @@ func TestSteps_WhatSyncJustWroteIsNotSeenYet(t *testing.T) {
 			})
 		}
 	}
+}
+
+// Validates: R-2.4.12
+//
+// A folder sync has just moved is not found for a moment. What is known of what is
+// in it stands, so that nothing in it has to be read by itself afterwards.
+func TestSteps_AFolderNotFoundYetCostsNoReadOfWhatIsInIt(t *testing.T) {
+	t.Parallel()
+
+	const folder = "item-late"
+	a := newAbsence(t, 0, func(remote *moveScenarioRemote) {
+		remote.addFolder(folder, "root", "d")
+		for i := range 5 {
+			remote.addFile(t, folder+strconv.Itoa(i), folder, strconv.Itoa(i), "in d")
+		}
+	})
+	a.sync(0, false)
+	before := a.remote.clone()
+	moveHere(t, a.root, "d", "e")
+	a.sync(aDay, false)
+	a.listed, a.notFound = before, folder
+	a.sync(time.Second, true)
+	a.listed, a.notFound, a.reads = nil, "", 0
+	a.sync(time.Second, false)
+	assert.LessOrEqual(t, a.reads, 1)
+	want := map[string]string{"e": "/"}
+	for i := range 5 {
+		want["e/"+strconv.Itoa(i)] = "in d"
+	}
+	a.requireBoth(want)
 }
 
 func idAt(t *testing.T, remote *moveScenarioRemote, name string) string {

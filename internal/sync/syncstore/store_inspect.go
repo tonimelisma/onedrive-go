@@ -130,6 +130,10 @@ type DriveStatusSnapshot struct {
 	// because they may have been moved to where sync could not see
 	// (syncdecide.Held.Missed).
 	WaitingDeletes int
+	// WaitingForOneDrive is how many items sync has just written to OneDrive,
+	// which does not show them yet: neither side is changed until it does, or
+	// had the time to.
+	WaitingForOneDrive int
 }
 
 // DriveConditions is what keeps a drive's items from syncing. Its rows are as
@@ -402,6 +406,9 @@ func (i *storeInspector) readAtOneMoment(ctx context.Context, read func(sqlTxRun
 // sqlCountWaitingDeletes counts the items DriveStatusSnapshot.WaitingDeletes speaks of.
 const sqlCountWaitingDeletes = `SELECT COUNT(*) FROM items WHERE agreed = 1 AND l_presence = ? AND l_missed <> 0 AND r_presence = ?`
 
+// sqlCountWaitingForOneDrive counts the items DriveStatusSnapshot.WaitingForOneDrive speaks of.
+const sqlCountWaitingForOneDrive = `SELECT COUNT(*) FROM items WHERE r_presence = ? AND r_missed <> 0`
+
 // sqlCountSyncedFiles counts the files the synced state records as synced.
 const sqlCountSyncedFiles = `SELECT COUNT(*) FROM synced WHERE item_type = 'file'`
 
@@ -435,6 +442,10 @@ func readDriveStatusCounts(ctx context.Context, runner sqlTxRunner, filter syncd
 	snapshot.WaitingDeletes, err = readCount(ctx, runner, sqlCountWaitingDeletes, syncdecide.Has, syncdecide.Has)
 	if err != nil {
 		return DriveStatusSnapshot{}, fmt.Errorf("read drive status waiting deletes: %w", err)
+	}
+	snapshot.WaitingForOneDrive, err = readCount(ctx, runner, sqlCountWaitingForOneDrive, syncdecide.Has)
+	if err != nil {
+		return DriveStatusSnapshot{}, fmt.Errorf("read drive status waiting for OneDrive: %w", err)
 	}
 
 	return snapshot, nil

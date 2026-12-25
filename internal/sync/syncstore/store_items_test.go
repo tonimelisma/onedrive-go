@@ -181,7 +181,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 		d.parts++
 	}
 	if d.unlisted != nil {
-		require.NoError(d.t, d.SaveAnswers(ctx, driveid.New(itemTestDrive), o.Answers, o.Began))
+		require.NoError(d.t, d.SaveAnswers(ctx, driveid.New(itemTestDrive), o.Answers))
 	}
 	require.NoError(d.t, d.SaveDecision(ctx, decision))
 
@@ -974,18 +974,45 @@ func TestStoreItems_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 		{DriveID: drive, ItemID: "a", ParentID: "root", Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
 	}, "link", drive))
 
-	require.NoError(t, store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{{Name: "b.txt"}: nil}, 0))
+	require.NoError(t, store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{{Name: "b.txt"}: nil}))
 	rows, err := store.ListRemoteState(ctx)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 
 	require.NoError(t, store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{
 		{Ref: "twin"}: {Ref: "twin", Name: "a.txt", Type: syncdomain.ItemTypeFile, Facts: syncdecide.Facts{ID: "twin", Size: 2}},
-	}, 0))
+	}))
 	issues, err := store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	require.Len(t, issues, 1)
 	require.Equal(t, syncdomain.IssueRemoteNameTwin, issues[0].IssueType)
+}
+
+// Validates: R-2.4.12
+//
+// A delete that OneDrive reports is no silence of a listing. It ends the time in
+// which the item may only be late, also when sync had just begun to write it.
+func TestStoreItems_AReportedDeleteEndsTheTimeOfAWrite(t *testing.T) {
+	t.Parallel()
+
+	d := newItemDrive(t, 1)
+	d.observe(fileThere("a", "root", "a"), fileThere("b", "root", "b"))
+	d.syncOnce(&LookOptions{Began: d.tick()})
+	d.inTx(func(tx sqlTxRunner) error {
+		_, err := tx.ExecContext(t.Context(), `UPDATE items SET r_wrote = 7, r_begun = '{"Kind":"write","At":8}'`)
+
+		return err //nolint:wrapcheck // a test
+	})
+	gone := fileThere("a", "root", "a")
+	gone.IsDeleted = true
+	d.observe(gone)
+	for _, item := range d.allItems() {
+		held, want := &item.Sides[syncdecide.OneDrive], []int64{7, 8}
+		if held.Facts.ID == "a" {
+			want = []int64{0, 0}
+		}
+		assert.Equal(t, want, []int64{held.Wrote, held.Begun.At}, held.Facts.ID)
+	}
 }
 
 // Validates: R-2.10.33, R-5.6.13

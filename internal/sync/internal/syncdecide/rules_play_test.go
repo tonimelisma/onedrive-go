@@ -324,7 +324,8 @@ func TestRecognize_APartHidesOnlyWhatWentWithIt(t *testing.T) {
 //
 // OneDrive need not show what sync wrote a moment ago, nor what is in a folder
 // that sync wrote then, and not to a direct read either. After that time it is
-// gone. A step that was begun, and may have ended, counts like one that did.
+// gone. A step that was begun, and may have ended, counts like one that did. What
+// was written into a folder that has since gone went with it.
 func TestRecognize_NotFoundWithinTheLagIsNotSeenYet(t *testing.T) {
 	t.Parallel()
 
@@ -333,16 +334,22 @@ func TestRecognize_NotFoundWithinTheLagIsNotSeenYet(t *testing.T) {
 		name string
 		do   func(file, folder *Item, at int64)
 		age  int64
-		want Presence
+		// folderToo says that the folder of the file is not found either.
+		folderToo bool
+		want      Presence
 	}{
-		{"just written", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, lag, Has},
-		{"written before", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, lag + 1, Gone},
-		{"in a folder just written", func(_, folder *Item, at int64) { folder.Sides[OneDrive].Wrote = at }, lag, Has},
-		{"in a folder written before", func(_, folder *Item, at int64) { folder.Sides[OneDrive].Wrote = at }, lag + 1, Gone},
+		{"just written", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, lag, false, Has},
+		{"written before", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, lag + 1, false, Gone},
+		{"in a folder just written", func(_, folder *Item, at int64) { folder.Sides[OneDrive].Wrote = at }, lag, true, Has},
+		{"in a folder written before", func(_, folder *Item, at int64) { folder.Sides[OneDrive].Wrote = at }, lag + 1, true, Gone},
+		{"just written into a folder that has gone", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, lag, true, Gone},
+		{"just written with its folder", func(file, folder *Item, at int64) {
+			file.Sides[OneDrive].Wrote, folder.Sides[OneDrive].Wrote = at, at
+		}, lag, true, Has},
 		{"a write just begun", func(file, _ *Item, at int64) {
 			file.Sides[OneDrive].Begun = &Begun{Kind: Write, To: file.Sides[OneDrive].Place, Version: 2, Facts: Facts{ID: file.Sides[OneDrive].Facts.ID, Hash: "new"}, At: at}
-		}, lag, Has},
-		{"here it says nothing", func(file, _ *Item, at int64) { file.Sides[Here].Wrote = at }, lag, Gone},
+		}, lag, false, Has},
+		{"here it says nothing", func(file, _ *Item, at int64) { file.Sides[Here].Wrote = at }, lag, false, Gone},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -358,7 +365,7 @@ func TestRecognize_NotFoundWithinTheLagIsNotSeenYet(t *testing.T) {
 				side = Here
 			}
 			look[side].Entries = slices.DeleteFunc(look[side].Entries, func(e Entry) bool {
-				return e.Ref == file.Sides[OneDrive].Facts.ID || c.age == lag && folder.Sides[OneDrive].Wrote != 0 &&
+				return e.Ref == file.Sides[OneDrive].Facts.ID || c.folderToo &&
 					(e.Ref == folder.Sides[OneDrive].Facts.ID || e.Parent == folder.Sides[OneDrive].Facts.ID)
 			})
 			seen, reads, err := Recognize(known, look)
@@ -372,6 +379,9 @@ func TestRecognize_NotFoundWithinTheLagIsNotSeenYet(t *testing.T) {
 			require.Equal(t, c.want, held.Presence)
 			require.Equal(t, c.want == Has, held.Missed != 0)
 			require.Equal(t, c.want == Has, seen.by[file.Key].frozen)
+			if file.Sides[OneDrive].Wrote != 0 {
+				require.Contains(t, look[OneDrive].Answers, Read{Ref: file.Sides[OneDrive].Facts.ID}, "it may have left the folder in time")
+			}
 		})
 	}
 }

@@ -498,22 +498,37 @@ func (r *reading) takeInAbsence(x *row) {
 
 // hides reports whether an item this look lacks may be there all the same, or is
 // in something sync leaves alone. It, or a folder it is in, may be in a part
-// that went out of sight no earlier than it did, or be written by sync so late
-// that OneDrive need not show it yet, not even to a direct read. Anything else
-// that a look lacks is gone.
+// that went out of sight no earlier than it did. Or it, or the topmost folder
+// that is missing with it, was written by sync so late that OneDrive need not
+// show it yet, not even to a direct read. Anything else that a look lacks is gone.
 func (r *reading) hides(held *Held) (hidden, leftAlone bool) {
+	late := false
 	for range r.rows {
-		unread, late := r.Unread != 0 && r.Unread >= r.missed(held), r.side == OneDrive && held.changedSince(r.began)
-		hidden = hidden || held.Presence == Has && (unread || late)
+		has := held.Presence == Has
+		hidden = hidden || has && r.Unread != 0 && r.Unread >= r.missed(held)
+		late = has && r.side == OneDrive && held.changedSince(r.began)
 		place, _ := held.stood()
 		up := r.by[place.Parent]
 		if up == nil || up.leftAlone[r.side] || r.of[up.Key] != nil {
-			return hidden, up != nil && up.leftAlone[r.side]
+			return hidden || late, up != nil && up.leftAlone[r.side]
 		}
 		held = &up.Sides[r.side]
 	}
 
-	return hidden, false
+	return hidden || late, false
+}
+
+// Late are the IDs of the items OneDrive did not find, also when asked, which it
+// may only not show yet: that answer is none, and what is known of them stands.
+func (s *Seen) Late() map[string]bool {
+	late := map[string]bool{}
+	for _, x := range s.rows {
+		if held := &x.Sides[OneDrive]; held.Missed != 0 {
+			late[held.Facts.ID] = true
+		}
+	}
+
+	return late
 }
 
 // missed is the first look that lacked the item, this one if none did before.

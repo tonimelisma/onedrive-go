@@ -128,6 +128,7 @@ func (ss *syncStateInfo) hasPersistentStatusData() bool {
 		len(ss.Conditions) > 0 ||
 		ss.RemoteDrift > 0 ||
 		ss.LocalDrift > 0 ||
+		ss.WaitingForOneDrive > 0 ||
 		ss.Retrying > 0
 }
 

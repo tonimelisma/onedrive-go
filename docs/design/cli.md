@@ -1171,7 +1171,9 @@ Drive rows expose `kind`, `name`, `folder`, `state`, optional `storage`,
 optional lifecycle fields, optional `sync_state`, and optional
 `shared_folders`. User-facing states are `up_to_date`, `syncing`, `pending`,
 `paused`, `not_synced`, `issues`, and `unavailable`, and the summary counts each. Text output uses `Folder`, `Storage`,
-`Files`, `Local changes`, `Remote changes`, `Retrying`, and `Issues` labels
+`Files`, `Local changes`, `Remote changes`, `Waiting for OneDrive to show`
+(`waiting_for_onedrive` in JSON: what sync has just written and OneDrive does
+not show yet, which also makes a drive `syncing` or `pending`), `Retrying`, and `Issues` labels
 (`local_changes` and `remote_changes` in JSON; either count makes a drive
 `syncing` while a sync owner runs and `pending` otherwise, R-2.10.48,
 R-2.10.50; the remote count is read under the drive's content filter,
