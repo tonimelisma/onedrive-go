@@ -94,8 +94,8 @@ const (
 	// IssueLocalCallAbandoned marks a file whose last transfer gave up on a
 	// read (upload) or write (download) of the local file that stopped
 	// moving and left the stuck call behind, freeing its worker
-	// (graph.ErrLocalCallAbandoned, R-6.8.32). It is retried as
-	// IssueLocalBusy is; only what the user is told differs.
+	// (graph.ErrLocalCallAbandoned, R-6.8.32). Unlike an IssueLocalBusy it
+	// waits on the durable curve, under its condition from the first failure.
 	IssueLocalCallAbandoned   IssueType = "local_call_abandoned"
 	IssueLocalCrossDevice     IssueType = "local_cross_device"
 	IssueUnsupportedOperation IssueType = "unsupported_operation"
