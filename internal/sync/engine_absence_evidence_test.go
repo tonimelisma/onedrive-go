@@ -2,9 +2,11 @@ package sync
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -534,6 +536,42 @@ func TestSteps_AFileMadeTwiceAndNeverHeardOfIsSyncsOwn(t *testing.T) {
 			a.requireBoth(map[string]string{"doc": "my words"})
 		})
 	}
+}
+
+// Validates: R-5.6.15, R-2.8.4
+//
+// A look that found an item by its name has read it: it does not ask for it by
+// its ID too. With both, a second answer that failed was laid over the first in
+// one run and under it in the next, so what sync did was chance (chaos seed 30).
+func TestSteps_WhatWasFoundByNameIsNotAskedForByID(t *testing.T) {
+	t.Parallel()
+
+	a := newAbsence(t, 0, func(*moveScenarioRemote) {})
+	a.sync(0, false)
+	a.write("doc", "my words")
+	loseCreateAnswers(a.remote, true)
+	a.sync(0, false)
+	loseCreateAnswers(a.remote, false)
+	made, ok := a.remote.itemAt("doc")
+	require.True(t, ok, "made, and never heard of")
+	a.remote.mu.Lock()
+	a.remote.setContent(t, made.ID, "their words")
+	a.remote.mu.Unlock()
+
+	getItem, byID := a.client.GetItemFn, 0
+	a.client.GetItemFn = func(ctx context.Context, drive driveid.ID, itemID string) (*graph.Item, error) {
+		if itemID == made.ID {
+			byID++
+		}
+
+		return getItem(ctx, drive, itemID)
+	}
+	a.sync(0, false)
+
+	assert.Equal(t, 1, byID, "by the download before it begins, not by the look")
+	assert.Equal(t, "their words", a.remote.tree()["doc"])
+	assert.ElementsMatch(t, []string{"x", "their words", "my words"}, slices.Collect(maps.Values(harnessLocalTree(t, a.root))),
+		"both files are kept, in this pass")
 }
 
 // Validates: R-2.4.12, R-2.8.4

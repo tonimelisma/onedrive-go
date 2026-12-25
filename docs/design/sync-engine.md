@@ -880,7 +880,10 @@ one-shot pass, a dry run's scratch store and every watch replan alike.
 - **A look** (`readItemLook`). Observation runs as always. The store gives the
   part of the drive that changed, `Recognize` names the items it needs OneDrive
   to answer about directly, and those are read one by one until nothing is
-  open. `remoteBegan` is when the last listing in the store began, a watch's
+  open. What a read by name finds is the answer about that item's ID too, so an
+  item has one answer in a look and is not asked for twice
+  (`TestSteps_WhatWasFoundByNameIsNotAskedForByID`). `remoteBegan` is when the
+  last listing in the store began, a watch's
   polls included. When OneDrive does not answer, those items and what else was asked are
   left alone for this pass, and the next look asks again.
 - **The plan** (`forecastPlan`). The report, the dry run and the retry records
