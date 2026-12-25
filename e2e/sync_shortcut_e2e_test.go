@@ -18,7 +18,7 @@ func TestE2E_ShortcutSmoke_DownloadOnlyProjectsChildMount(t *testing.T) {
 
 	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
+	cfgPath, env := writeShortcutConfig(t, fixture, syncDir, "")
 
 	record, syncOut := syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, fixture.ShortcutName)
 	assert.Contains(t, syncOut, "(download only)")

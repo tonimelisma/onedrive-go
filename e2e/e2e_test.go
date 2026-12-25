@@ -41,9 +41,9 @@ var (
 	suiteNames *testutil.NameRecorder
 
 	// suiteShortcuts are the paths of the shortcuts on each test drive, read
-	// before the first test. A test of the account's own files leaves them out
-	// of its sync (driveSection): what they point to is another account's, and
-	// that account may be gone.
+	// before the first test. A test of the account's own files leaves them all
+	// out of its sync (driveSection), a test of a shortcut all but its own
+	// (writeShortcutConfig).
 	suiteShortcuts = map[string][]string{}
 )
 
