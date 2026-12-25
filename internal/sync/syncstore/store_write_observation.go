@@ -34,7 +34,9 @@ type ObservationWindow struct {
 	Items []syncdomain.ObservedItem
 	// Covers says what an item the window does not name is.
 	Covers syncdomain.Extent
-	// Cursor is the change-list position after the window, "" to leave it.
+	// Cursor is the change-list position after the window, "" to leave it. After a
+	// loss there is none to leave: OneDrive refused it, and what it told of the
+	// loss is saved with the window. Kept, it would make a loss of every later delete.
 	Cursor  string
 	DriveID driveid.ID
 	// Filter says which paths sync looks at.
@@ -144,7 +146,7 @@ func (s *SyncStore) commitObservationTx(
 		return false, err
 	}
 
-	if window.Cursor != "" {
+	if window.Cursor != "" || window.Covers == syncdomain.ExtentWholeAfterLoss {
 		cursorMoved = state.Cursor != window.Cursor
 		state.Cursor = window.Cursor
 		if saveErr := s.writeObservationStateTx(ctx, tx, state); saveErr != nil {

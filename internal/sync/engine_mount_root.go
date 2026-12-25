@@ -39,6 +39,8 @@ func (flow *observation) observeMountRootRemote(
 			errors.New("sync: mount-root observation requires a remote root item ID")
 	}
 
+	// whole is what a listing of the folder covers, by the change list or not.
+	whole := syncdomain.ExtentWhole
 	if flow.remote.preferredMountRootObservationMode() == syncdomain.RemoteObservationModeDelta {
 		token := ""
 		if !fullReconcile {
@@ -58,10 +60,11 @@ func (flow *observation) observeMountRootRemote(
 		items, newToken, err := flow.remote.folderDelta.DeltaFolderAll(ctx, flow.cfg.driveID, flow.cfg.remoteRootItemID, token)
 		covers := syncdomain.ExtentChanges
 		if fullReconcile {
-			covers = syncdomain.ExtentWhole
+			covers = whole
 		}
 		if kind, unusable := unusableMountRootCursor(err); unusable && !fullReconcile {
-			covers = kind.Extent()
+			whole = kind.Extent()
+			covers = whole
 			// Self-healing: the next call re-enumerates the shared folder from
 			// scratch, so nothing needs the user's attention.
 			flow.deps.logger.Info("Change history for a shared folder expired; rescanning the folder",
@@ -116,7 +119,7 @@ func (flow *observation) observeMountRootRemote(
 	}
 
 	return mountRootObservation{
-		items: flow.remote.sharedFolderItems(items), mode: syncdomain.RemoteObservationModeEnumerate, covers: syncdomain.ExtentWhole,
+		items: flow.remote.sharedFolderItems(items), mode: syncdomain.RemoteObservationModeEnumerate, covers: whole,
 	}, nil
 }
 
