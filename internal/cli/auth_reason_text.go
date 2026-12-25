@@ -1,6 +1,9 @@
 package cli
 
-import "github.com/tonimelisma/onedrive-go/internal/authstate"
+import (
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
 
 // The sign-in states of an account.
 const (
@@ -48,11 +51,9 @@ func authReasonTextFor(reason authstate.Reason) authReasonText {
 			Action: "Check that the data directory is readable, then run 'onedrive-go status' again.",
 		}
 	case authstate.ReasonSyncAuthRejected:
-		return authReasonText{
-			Title:  "Authentication required",
-			Reason: "OneDrive rejected the saved login for this account.",
-			Action: "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.",
-		}
+		// Sync found it, and status says the same where it lists sync's conditions.
+		rejected := describeStatusCondition(syncdomain.ConditionAuthenticationRequired)
+		return authReasonText{Title: "Authentication required", Reason: rejected.Reason, Action: rejected.Action}
 	case authstate.ReasonInvalidSavedLogin:
 	}
 

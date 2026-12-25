@@ -64,10 +64,10 @@ The docs and code stay aligned through a small number of explicit classifier
 entry points:
 
 - `internal/errclass`: the `Class` type
-- `internal/sync/syncdomain/condition_keys.go`: shared `ConditionKey` normalization and
-  canonical condition-family ordering helpers
-- `internal/cli/status_condition_descriptors.go`: CLI-owned rendering tables for
-  `ConditionKey` values until the status-surface naming sweep lands
+- `internal/sync/syncdomain/issue_table.go`: one row per kind of issue, with
+  everything decided and said by the kind alone (sync-domain.md)
+- `internal/sync/syncdomain/condition_keys.go`: the condition family and order of a
+  stored condition, read from that table
 - `internal/config/failure_class.go`: mark failures only the configuration can fix
 - `internal/sync/internal/syncexec/executor_preconditions.go`: translate stale live local/remote
   side-effect checks into `ErrActionPreconditionChanged`

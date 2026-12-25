@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,24 +28,20 @@ func TestFormatWatchConditionBreakdown_UsesUserWords(t *testing.T) {
 	)
 }
 
-// Every declared condition key is named in user words on purpose. The label
-// table was a map with a fallback that would have worded a key it lacked by
-// the key's own name, with nothing to notice; the fallback now answers only a
-// key no constant declares.
+// Every declared condition key is named in user words on purpose. A key
+// the table lacks is worded by its own name, which only a key no constant
+// declares may be.
 // Validates: R-6.6.30
 func TestConditionLabel_EveryDeclaredKeyHasALabel(t *testing.T) {
 	t.Parallel()
 
 	for name, value := range syncfixture.StringConstantsOfType(t, "condition_keys.go", "ConditionKey") {
-		label, ok := conditionLabelText(syncdomain.ConditionKey(value))
-		assert.True(t, ok, "%s has no label", name)
+		label := syncdomain.WordsOfCondition(syncdomain.ConditionKey(value)).Label
 		assert.NotEmpty(t, label, "%s has an empty label", name)
+		assert.NotEqual(t, "with "+strings.ReplaceAll(value, "_", " "), label, "%s has no label", name)
 		assert.NotContains(t, label, "_", "%s is labeled in words, not by its key", name)
 	}
 
-	label, ok := conditionLabelText(syncfixture.ConditionKeyOutsideTheSet)
-	assert.False(t, ok)
-	assert.Empty(t, label)
 	assert.Equal(t, "files with not a condition key", conditionLabel(syncfixture.ConditionKeyOutsideTheSet, 2))
 	assert.Equal(t, "file waiting for sign-in", conditionLabel(syncdomain.ConditionAuthenticationRequired, 1))
 }

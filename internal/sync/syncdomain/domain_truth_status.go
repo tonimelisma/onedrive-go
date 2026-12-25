@@ -86,7 +86,7 @@ type observationIssueTruthVerdict struct {
 	boundsRemoteSubtree bool
 }
 
-// truthVerdictForIssueType is the truth verdict of an issue type (issueFactsOf).
+// truthVerdictForIssueType is the truth verdict of an issue type (issueTable).
 func truthVerdictForIssueType(issueType IssueType) observationIssueTruthVerdict {
 	facts, _ := issueFactsOf(issueType)
 

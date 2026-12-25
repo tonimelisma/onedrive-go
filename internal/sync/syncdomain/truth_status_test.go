@@ -49,7 +49,7 @@ func TestTruthAvailabilityIndex_StatusForPath_UsesObservationEvidence(t *testing
 // The verdict of every issue type on the truth of the path its observation
 // issue names, and on OneDrive's truth beneath it. The groups must name every
 // declared member, so a new member gets a deliberate verdict here as well as
-// in the exhaustive switch.
+// in its row.
 // Validates: R-6.2.14, R-6.2.15, R-2.12.6
 func TestObservationIssueBlocksTruth_VerdictForEveryIssueType(t *testing.T) {
 	t.Parallel()

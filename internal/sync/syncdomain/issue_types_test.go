@@ -33,7 +33,7 @@ func TestIssueType_EveryDeclaredConstantIsAMemberAndParses(t *testing.T) {
 // left, and its one-shot sync exits 1. Only a deliberate hold, or a report
 // that keeps no file from syncing, is not counted. The groups must name every
 // declared member, so a new member is decided here as well as in the
-// exhaustive switch.
+// its row.
 func TestIssueTypes_EveryTypeIsClassifiedForOneShotExit(t *testing.T) {
 	t.Parallel()
 
@@ -84,7 +84,7 @@ func TestIssueTypes_EveryTypeIsClassifiedForOneShotExit(t *testing.T) {
 //
 // Only OneDrive's two refusals to read the root, "forbidden" and "not found",
 // make a whole tree unreadable. The groups must name every declared member,
-// so a new member is decided here as well as in the exhaustive switch.
+// so a new member is decided here as well as in its row.
 func TestIssueTypeIsRootReadFailure_EveryMemberIsDecided(t *testing.T) {
 	t.Parallel()
 

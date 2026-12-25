@@ -470,8 +470,8 @@ has, an empty `issue_type` included, fails the read naming the row, because
 truth availability has no verdict for it and guessing one could read a path
 as absent; an empty `condition_type` is a transient failure and reads as no
 condition. A write refuses the same values, so a row the read would refuse is
-never written. What an issue says about truth is one exhaustive switch,
-`truthVerdictForIssueType` (`domain_truth_status.go`), read through
+never written. What an issue says about truth is in its row of the issue
+table (`truthVerdictForIssueType`, sync-domain.md), read through
 `ObservationIssueBlocksLocalTruth` and `observationIssueBlocksRemoteTruth`:
 every member has a stated verdict on the local and the OneDrive side of its
 path, and on OneDrive's side of everything beneath it (only `remote_name_twin`
@@ -614,7 +614,7 @@ durable state and must not overwrite a stored row owner on read.
 `synced` and `remote_state`. The store must not own grouping or rendering
 policy for `status` or watch summaries, and it keeps no last-sync history table.
 Shared condition-family grouping and ordering belong to
-`internal/sync/syncdomain/condition_keys.go`, while raw grouped projection over durable
+`internal/sync/syncdomain` (`condition_keys.go`, `issue_table.go`), while raw grouped projection over durable
 authorities belongs to `internal/sync/syncstore/condition_projection.go`; neither
 responsibility belongs to store query helpers.
 Store maintenance must also keep `block_scopes` honest:

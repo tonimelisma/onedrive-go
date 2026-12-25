@@ -101,7 +101,7 @@ const ConditionKeyOutsideTheSet = "not_a_condition_key"
 // against want, a table that must give every constant of the string type
 // typeName that file declares its verdict and name nothing else. A new member
 // fails the test until it is decided on purpose, here as well as in the
-// decision's exhaustive switch.
+// kind's row (issueTable).
 func requireEveryConstantDecided[K ~string, V any](t *testing.T, file, typeName string, want map[K]V, decide func(K) V) {
 	t.Helper()
 

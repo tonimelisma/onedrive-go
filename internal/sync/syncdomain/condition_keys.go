@@ -59,15 +59,27 @@ func ConditionKeyForStoredCondition(conditionType IssueType, scopeKey ScopeKey) 
 // watch condition summary a warning. A key outside the set is not known to
 // clear by itself, so it is reported as something the user may need to act on.
 func ConditionClearsAutomatically(key ConditionKey) bool {
-	return key == ConditionRateLimited || key == ConditionServiceOutage
+	facts, _ := conditionFactsOf(key)
+
+	return facts.clearsByItself
+}
+
+// ConditionUserCannotClear reports whether nothing the user does clears a
+// condition of this family, while its retry may succeed: a transfer OneDrive
+// answered with other bytes than its own facts describe (an upload not stored
+// as sent, a download that does not match).
+func ConditionUserCannotClear(key ConditionKey) bool {
+	facts, _ := conditionFactsOf(key)
+
+	return facts.userCannotClear
 }
 
 // ConditionKeyLess reports whether left should sort before right in stable
-// user-facing condition output. Known condition families use a fixed sync-owned
-// display order; unknown keys fall back to lexical order after the known set.
+// user-facing condition output. Known condition families have the order
+// of issueTable; unknown keys fall back to lexical order after the known set.
 func ConditionKeyLess(left, right ConditionKey) bool {
-	leftRank := conditionKeyRank(left)
-	rightRank := conditionKeyRank(right)
+	_, leftRank := conditionFactsOf(left)
+	_, rightRank := conditionFactsOf(right)
 	if leftRank != rightRank {
 		return leftRank < rightRank
 	}
@@ -98,57 +110,6 @@ func conditionKeyForIssueTypeOrScope(
 	}
 
 	return ""
-}
-
-func conditionKeyRank(key ConditionKey) int {
-	ordered := [...]ConditionKey{
-		ConditionDeletesHeld,
-		ConditionAuthenticationRequired,
-		ConditionQuotaExceeded,
-		ConditionServiceOutage,
-		ConditionRateLimited,
-		ConditionRemoteWriteDenied,
-		ConditionRemoteReadDenied,
-		ConditionRemoteRootNotFound,
-		ConditionLocalReadDenied,
-		ConditionLocalWriteDenied,
-		ConditionInvalidFilename,
-		ConditionPathTooLong,
-		ConditionFileTooLarge,
-		ConditionCaseCollision,
-		ConditionRemoteNameTwin,
-		ConditionDiskFull,
-		ConditionHashError,
-		ConditionFileTooLargeForSpace,
-		ConditionLocalNameTooLong,
-		ConditionLocalReadOnly,
-		ConditionLocalUnsyncable,
-		ConditionLocalMountBoundary,
-		ConditionLocalMountMissing,
-		ConditionLocalInterrupted,
-		ConditionRemovedFolderKept,
-		ConditionLocalFileTooLarge,
-		ConditionLocalBusy,
-		ConditionLocalCallAbandoned,
-		ConditionLocalCrossDevice,
-		ConditionUnsupportedOperation,
-		ConditionMalwareDetected,
-		ConditionLocalDatabaseOpen,
-		ConditionUploadVerification,
-		ConditionDownloadIntegrity,
-		ConditionUnexpectedCondition,
-	}
-
-	for i := range ordered {
-		if ordered[i] == key {
-			return i
-		}
-	}
-	if key == "" {
-		return len(ordered) + 1
-	}
-
-	return len(ordered)
 }
 
 // ConditionKeyForIssueType is the condition family an issue type belongs to.

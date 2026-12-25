@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -138,7 +137,9 @@ func aggregateSkippedText(reason syncdomain.IssueType, items []syncdomain.Skippe
 		return fmt.Sprintf("%d files: %s", len(items), strings.ReplaceAll(string(reason), "_", " "))
 	}
 
-	return fmt.Sprintf("%s: %s", humanunit.Count(len(items), conditionNoun(key)), shared)
+	words := syncdomain.WordsOfCondition(key)
+
+	return fmt.Sprintf("%d %s: %s", len(items), conditionNoun(&words, len(items)), shared)
 }
 
 // skippedItemReasonText is the user-facing reason for a skipped file: the

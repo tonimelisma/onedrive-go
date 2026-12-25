@@ -50,10 +50,10 @@ func TestConditionKeyForStoredCondition_ValueOutsideTheEnumIsUnexpectedUnderAnyS
 func TestConditionKeyRank_EveryDeclaredKeyHasItsOwnRank(t *testing.T) {
 	t.Parallel()
 
-	undeclaredRank := conditionKeyRank(conditionKeyOutsideTheSet)
+	_, undeclaredRank := conditionFactsOf(conditionKeyOutsideTheSet)
 	nameByRank := make(map[int]string)
 	for name, value := range stringConstantsOfType(t, "condition_keys.go", "ConditionKey") {
-		rank := conditionKeyRank(ConditionKey(value))
+		_, rank := conditionFactsOf(ConditionKey(value))
 		assert.Less(t, rank, undeclaredRank, "%s has no rank in the display order", name)
 		other, shared := nameByRank[rank]
 		assert.False(t, shared, "%s and %s share a rank", name, other)
