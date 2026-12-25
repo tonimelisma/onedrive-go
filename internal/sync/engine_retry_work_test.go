@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -77,9 +77,9 @@ func TestEngineFlow_DiscardScope_LeavesNoCachedRowTheStoreDeleted(t *testing.T) 
 	require.NoError(t, rt.discardScope(ctx, key))
 
 	assertRetryCacheEqualsStore(t, eng, rt)
-	_, cached := rt.retryWork.row(syncdomain.RetryWorkForAction(&held.Action).Key())
+	_, cached := rt.retryWork.row(held.RetryWork().Key())
 	assert.False(t, cached, "the deleted blocked row left the cache")
-	heldNow, ok := rt.sched.HeldWork(syncdomain.RetryWorkForAction(&held.Action).Key())
+	heldNow, ok := rt.sched.HeldWork(held.RetryWork().Key())
 	require.True(t, ok, "the action is held again, now as retry work")
 	assert.Equal(t, syncsched.HeldRetry, heldNow.Reason)
 	assert.True(t, heldNow.NextRetry.Equal(clock.Now()), "due at once")
@@ -103,7 +103,7 @@ func TestEngineFlow_ReleaseScopeBatch_CacheEqualsStore(t *testing.T) {
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc().Add(-time.Second)})
 	held := holdBlockedUploadsForTest(t, eng, rt, key, 10, 3)
 	retryAt := syncdomain.StoredTimeNano(eng.nowFunc().Add(time.Hour))
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow(held[1].Action.Path, "", syncdomain.ActionUpload, 1, retryAt)))
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow(held[1].Path, "", syncdomain.ActionUpload, 1, retryAt)))
 	installRetryCacheFromStore(t, eng, rt)
 	scope, active := rt.sched.Scope(key)
 	require.True(t, active)
@@ -113,7 +113,7 @@ func TestEngineFlow_ReleaseScopeBatch_CacheEqualsStore(t *testing.T) {
 	require.NotEmpty(t, released)
 
 	assertRetryCacheEqualsStore(t, eng, rt)
-	row, ok := rt.retryWork.row(syncdomain.RetryWorkForAction(&held[1].Action).Key())
+	row, ok := rt.retryWork.row(held[1].RetryWork().Key())
 	require.True(t, ok)
 	assert.False(t, row.Blocked())
 	assert.Equal(t, retryAt, row.NextRetryAt, "the row the store did not release keeps its own timing")
@@ -128,8 +128,8 @@ func TestEngineFlow_ResolveWithoutStoreRow_ClearsTheCachedRow(t *testing.T) {
 
 	eng, rt, _, _ := rampTestEngine(t, 2)
 	ctx := t.Context()
-	ta := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("gone.txt"), Path: "gone.txt", DriveID: eng.driveID}, 1)
-	work := syncdomain.RetryWorkForAction(&ta.Action)
+	ta := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("gone.txt")), Path: "gone.txt", DriveID: eng.driveID})
+	work := ta.RetryWork()
 	rt.retryWork.rows[work.Key()] = *syncfixture.TestDelayedRetryWorkRow(work.Path, "", syncdomain.ActionUpload, 1, syncdomain.StoredTimeNano(eng.nowFunc().Add(time.Minute)))
 	rt.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(time.Minute))
 

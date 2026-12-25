@@ -269,11 +269,11 @@ func newDownloadDeltaMock(driveID driveid.ID, item *graph.Item, token string, co
 
 // setupWatchEngine gives eng a new run whose loop the test drives, and returns the channel its
 // actions are dispatched on.
-func setupWatchEngine(t *testing.T, eng *testEngine) <-chan *syncdomain.TrackedAction {
+func setupWatchEngine(t *testing.T, eng *testEngine) <-chan *syncexec.StepWork {
 	t.Helper()
 
 	rt := newEngineFlow(eng.flowInputs())
-	rt.dispatchCh = make(chan *syncdomain.TrackedAction, 1024)
+	rt.dispatchCh = make(chan *syncexec.StepWork, 1024)
 	rt.sched.ResetWindows()
 	eng.runtime = rt
 	eng.flow = rt
@@ -578,13 +578,27 @@ func plannedUploads(t *testing.T, flow *engineFlow, names ...string) *runtimePla
 	open := func() *stepWork {
 		return newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
 	}
-	var actions []syncdomain.Action
-	require.NoError(t, open().forecast(func(work *syncexec.StepWork) { actions = append(actions, work.Action) }))
+	var actions []*syncexec.StepWork
+	require.NoError(t, open().forecast(func(work *syncexec.StepWork) { actions = append(actions, work) }))
 	require.Len(t, actions, len(names))
 
-	return &runtimePlan{Plan: &syncdomain.ActionPlan{Actions: actions}, Report: &Report{}, Steps: open()}
+	return &runtimePlan{Plan: &stepPlan{Steps: actions}, Report: &Report{}, Steps: open()}
 }
 
 // deletesNeverHeld is how many deletes a sync carries out without asking,
 // however few files the drive has (R-6.2.5).
 const deletesNeverHeld = 50
+
+// endedForTest takes up the step of r, which a worker has just run.
+func endedForTest(flow *engineFlow, r *syncexec.Completion) *syncexec.Completion {
+	flow.sched.Track(r.StepWork)
+
+	return r
+}
+
+// trialForTest is work as the trial of scope.
+func trialForTest(work *syncexec.StepWork, scope syncdomain.ScopeKey) *syncexec.StepWork {
+	work.Trial = scope
+
+	return work
+}

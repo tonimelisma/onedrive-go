@@ -2,21 +2,24 @@ package sync
 
 import (
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // ActivityKind names a user-visible file action.
-type ActivityKind int
+type ActivityKind string
 
+// The kinds, in the words of `sync --json`.
 const (
-	ActivityDownload ActivityKind = iota + 1
-	ActivityUpload
-	ActivityLocalDelete
-	ActivityRemoteDelete
-	ActivityLocalMove
-	ActivityRemoteMove
-	ActivityFolderCreate
-	ActivityConflictCopy
+	ActivityDownload     ActivityKind = "download"
+	ActivityUpload       ActivityKind = "upload"
+	ActivityLocalDelete  ActivityKind = "delete_local"
+	ActivityRemoteDelete ActivityKind = "delete_remote"
+	ActivityLocalMove    ActivityKind = "move_local"
+	ActivityRemoteMove   ActivityKind = "move_remote"
+	ActivityFolderCreate ActivityKind = "create_folder"
+	ActivityConflictCopy ActivityKind = "conflict_copy"
 )
 
 // Activity reports that one user-visible file action finished. Paths are
@@ -28,7 +31,7 @@ type Activity struct {
 	Size      int64
 	SizeKnown bool
 	// Folder is whether the item the action touched is a folder, as the
-	// planned action says (syncdomain.Action.ItemType), so a summary
+	// step says, so a summary
 	// counts a deleted folder as a folder rather than as a file.
 	Folder  bool
 	Success bool
@@ -53,37 +56,34 @@ type Activity struct {
 	Err           error
 }
 
-func activityKindFor(t syncdomain.ActionType) ActivityKind {
-	switch t {
-	case syncdomain.ActionDownload:
-		return ActivityDownload
-	case syncdomain.ActionUpload:
-		return ActivityUpload
-	case syncdomain.ActionLocalDelete:
-		return ActivityLocalDelete
-	case syncdomain.ActionRemoteDelete:
-		return ActivityRemoteDelete
-	case syncdomain.ActionLocalMove:
-		return ActivityLocalMove
-	case syncdomain.ActionRemoteMove:
-		return ActivityRemoteMove
-	case syncdomain.ActionFolderCreate:
-		return ActivityFolderCreate
-	case syncdomain.ActionConflictCopy:
+// activityOf is what the user is told a step does.
+func activityOf(step *syncdecide.Step) ActivityKind {
+	here, there := ActivityLocalMove, ActivityRemoteMove
+	switch {
+	case step.IsConflictCopy():
 		return ActivityConflictCopy
-	default:
-		panic(syncdomain.OutsideTheEnum(t))
+	case step.MovesContent():
+		here, there = ActivityDownload, ActivityUpload
+	case step.Kind == syncdecide.Make:
+		return ActivityFolderCreate
+	case step.Kind == syncdecide.Delete:
+		here, there = ActivityLocalDelete, ActivityRemoteDelete
 	}
+	if step.Side == syncdecide.Here {
+		return here
+	}
+
+	return there
 }
 
-// newActivity names an action the way the user knows it: a conflict copy by
-// the file both versions are kept of.
-func newActivity(actionType syncdomain.ActionType, path, oldPath string, itemType syncdomain.ItemType) Activity {
+// newActivity names a step the way the user knows it: a conflict copy by the
+// file both versions are kept of.
+func newActivity(work *syncexec.StepWork) Activity {
 	activity := Activity{
-		Kind: activityKindFor(actionType), Path: path, OldPath: oldPath, Folder: itemType == syncdomain.ItemTypeFolder,
+		Kind: activityOf(&work.Step), Path: work.Path, OldPath: work.OldPath, Folder: work.Step.Type == syncdomain.ItemTypeFolder,
 	}
 	if activity.Kind == ActivityConflictCopy {
-		activity.Path, activity.OldPath = oldPath, ""
+		activity.Path, activity.OldPath = work.OldPath, ""
 	}
 
 	return activity
@@ -94,12 +94,12 @@ func newActivity(actionType syncdomain.ActionType, path, oldPath string, itemTyp
 // on request or was replaced by newer truth. conditionStarts is whether the
 // condition the failure is refused for starts with it (conditionStartsWith);
 // the activity carries it with that condition.
-func (e *Engine) emitActivity(r *syncdomain.ActionCompletion, decision *syncdomain.ResultDecision, conditionStarts bool) {
+func (e *Engine) emitActivity(r *syncexec.Completion, decision *syncdomain.ResultDecision, conditionStarts bool) {
 	if e.listeners.Activity == nil || r == nil || decision == nil {
 		return
 	}
 
-	activity := newActivity(r.ActionType, r.Path, r.OldPath, r.ItemType)
+	activity := newActivity(r.StepWork)
 	activity.Size, activity.SizeKnown = r.Size, r.SizeKnown
 
 	switch decision.Class {
@@ -132,7 +132,7 @@ func (e *Engine) emitActivity(r *syncdomain.ActionCompletion, decision *syncdoma
 // user does clears it, and its retry may succeed. The activity feed's
 // condition and a pass's count of such failures (Report.LastPassAwaitingUser)
 // both read it, so the two cannot disagree.
-func failureAwaitsUser(decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion) bool {
+func failureAwaitsUser(decision *syncdomain.ResultDecision, r *syncexec.Completion) bool {
 	return decision.Class == errclass.ClassActionable && decision.Persistence == syncdomain.PersistRetryWork &&
 		decision.ConditionType != "" && decision.ConditionKey != "" &&
 		decision.ConditionKey != syncdomain.ConditionUploadVerification && decision.ConditionKey != syncdomain.ConditionDownloadIntegrity &&
@@ -144,7 +144,7 @@ func failureAwaitsUser(decision *syncdomain.ResultDecision, r *syncdomain.Action
 // (failureAwaitsUser and conditionStarts): sync's output then says it to the
 // user in the words `status` uses.
 func (e *Engine) activitySaysConditionStarts(
-	decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion, conditionStarts bool,
+	decision *syncdomain.ResultDecision, r *syncexec.Completion, conditionStarts bool,
 ) bool {
 	return conditionStarts && e.listeners.Activity != nil && decision != nil && failureAwaitsUser(decision, r)
 }
@@ -154,8 +154,8 @@ func (e *Engine) activitySaysConditionStarts(
 // yet. A path whose retry work the plan dropped, with no activity of the path
 // in between, starts it again. Read before the failure is recorded, the
 // activity feed and the log line of the failure read one answer.
-func (flow *engineFlow) conditionStartsWith(decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion) bool {
-	row, held := flow.retryWork.row(syncdomain.RetryWorkForCompletion(r).Key())
+func (flow *engineFlow) conditionStartsWith(decision *syncdomain.ResultDecision, r *syncexec.Completion) bool {
+	row, held := flow.retryWork.row(r.RetryWork().Key())
 	return !held || row.Blocked() || row.ConditionType != decision.ConditionType
 }
 
@@ -178,14 +178,13 @@ func failureKeptForRetry(class errclass.Class) bool {
 
 // emitPlannedActivity lists what a dry run would do, one activity per
 // user-visible planned action.
-func (e *Engine) emitPlannedActivity(plan *syncdomain.ActionPlan) {
+func (e *Engine) emitPlannedActivity(plan *stepPlan) {
 	if e.listeners.Activity == nil || plan == nil {
 		return
 	}
 
-	for i := range plan.Actions {
-		action := &plan.Actions[i]
-		activity := newActivity(action.Type, action.Path, action.OldPath, action.ItemType)
+	for _, work := range plan.Steps {
+		activity := newActivity(work)
 		activity.Planned = true
 		e.listeners.Activity(activity)
 	}

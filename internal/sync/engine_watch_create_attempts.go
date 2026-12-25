@@ -3,8 +3,8 @@ package sync
 import (
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // watchCreateAttempts is the watch loop's memory of the file creates it ran,
@@ -13,30 +13,29 @@ import (
 // is handled, which is never before the attempt really ended. The loop
 // goroutine owns it.
 type watchCreateAttempts struct {
-	// inFlight are the dispatched creates, by action ID.
+	// inFlight are the dispatched creates, by step ID.
 	inFlight map[int64]bool
 	// failedAt is when the last create that did not succeed ended.
 	failedAt time.Time
 }
 
-// dispatched notes ta when it is the create of a new file: an upload with no
-// remote item to overwrite.
-func (a *watchCreateAttempts) dispatched(ta *syncdomain.TrackedAction) {
-	if ta == nil || ta.Action.Type != syncdomain.ActionUpload || syncexec.ShouldOverwriteKnownRemoteItem(&ta.Action) {
+// dispatched notes work when it is the create of a new file on OneDrive.
+func (a *watchCreateAttempts) dispatched(work *syncexec.StepWork) {
+	if step := &work.Step; step.Kind != syncdecide.Make || step.Side != syncdecide.OneDrive || !step.MovesContent() {
 		return
 	}
 	if a.inFlight == nil {
 		a.inFlight = make(map[int64]bool)
 	}
-	a.inFlight[ta.ID] = true
+	a.inFlight[work.ID] = true
 }
 
 // completed notes the end, at now, of the create c completes.
-func (a *watchCreateAttempts) completed(c *syncdomain.ActionCompletion, now time.Time) {
-	if a.inFlight[c.ActionID] && !c.Success {
+func (a *watchCreateAttempts) completed(c *syncexec.Completion, now time.Time) {
+	if a.inFlight[c.ID] && !c.Success {
 		a.failedAt = now
 	}
-	delete(a.inFlight, c.ActionID)
+	delete(a.inFlight, c.ID)
 }
 
 // notePoll is noteListing for a poll. One during which a create was still under

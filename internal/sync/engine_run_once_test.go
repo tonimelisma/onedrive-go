@@ -14,18 +14,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/synctest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // ---------------------------------------------------------------------------
@@ -366,10 +366,9 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 		AttemptCount: 1,
 	}))
 
-	err := flow.reconcileRuntimeState(ctx, &syncdomain.ActionPlan{
-		Actions: []syncdomain.Action{{
-			Type: syncdomain.ActionUpload,
-			Item: syncfixture.ItemAt("keep.txt"),
+	err := flow.reconcileRuntimeState(ctx, &stepPlan{
+		Steps: []*syncexec.StepWork{{
+			Step: syncexec.UploadForTest(syncfixture.ItemAt("keep.txt")),
 			Path: "keep.txt",
 		}},
 	})

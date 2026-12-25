@@ -9,6 +9,8 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -17,16 +19,16 @@ import (
 // server-answer table, not the bare 403, so a full drive (403
 // quotaLimitReached) goes to the quota scope and blocked content (403
 // malwareDetected) stays a per-file issue instead of a probed write boundary.
-func shouldHandleRemote403Permission(r *syncdomain.ActionCompletion) bool {
-	return r != nil && r.ServerAnswer == syncdomain.ServerAnswerForbidden && syncdomain.RemoteWriteScopeBlocksAction(r.ActionType)
+func shouldHandleRemote403Permission(r *syncexec.Completion) bool {
+	return r.ServerAnswer == syncdomain.ServerAnswerForbidden && r.Step.Side == syncdecide.OneDrive
 }
 
 // shouldHandleLocalPermission selects completions the local probe owns:
 // permission denials, and EROFS, which is not os.ErrPermission but is the
 // same "this subtree cannot be written" fact at a filesystem boundary.
-func shouldHandleLocalPermission(r *syncdomain.ActionCompletion) bool {
-	return r != nil && (errors.Is(r.Err, os.ErrPermission) ||
-		driveops.ClassifyLocalError(r.Err) == driveops.LocalErrorReadOnly)
+func shouldHandleLocalPermission(r *syncexec.Completion) bool {
+	return errors.Is(r.Err, os.ErrPermission) ||
+		driveops.ClassifyLocalError(r.Err) == driveops.LocalErrorReadOnly
 }
 
 // maybeHandlePermissionFailure hands a failure to the permission probes when
@@ -37,8 +39,7 @@ func shouldHandleLocalPermission(r *syncdomain.ActionCompletion) bool {
 func (flow *engineFlow) maybeHandlePermissionFailure(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
-	current *syncdomain.TrackedAction,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 	bl syncdomain.SyncedState,
 ) (bool, error) {
 	if decision.Class == errclass.ClassSuperseded {
@@ -49,7 +50,7 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 		return false, err
 	}
 
-	if err := flow.applyPermissionFailureEvidence(ctx, current, r, evidence); err != nil {
+	if err := flow.applyPermissionFailureEvidence(ctx, r, evidence); err != nil {
 		return true, err
 	}
 	flow.armHeldTimers()
@@ -60,15 +61,14 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 
 func (flow *engineFlow) applyPermissionFailureEvidence(
 	ctx context.Context,
-	current *syncdomain.TrackedAction,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 	evidence permissionEvidence,
 ) error {
-	work := syncdomain.RetryWorkForCompletion(r)
+	work := r.RetryWork()
 
 	if evidence.Kind == permissionEvidenceKnownActiveBoundary {
-		if blocking := flow.sched.BlockingScope(current); !blocking.IsZero() {
-			return flow.holdActionUnderScope(ctx, current, r, blocking)
+		if blocking := flow.sched.BlockingScope(r.StepWork); !blocking.IsZero() {
+			return flow.holdActionUnderScope(ctx, r, blocking)
 		}
 		return nil
 	}
@@ -77,7 +77,7 @@ func (flow *engineFlow) applyPermissionFailureEvidence(
 		return err
 	}
 
-	flow.holdActionFromPersistedRetryState(current, row)
+	flow.holdActionFromPersistedRetryState(r.StepWork, row)
 
 	return nil
 }
@@ -88,7 +88,7 @@ func (flow *engineFlow) applyPermissionFailureEvidence(
 // persisted is false, with no row, when it did not.
 func (flow *engineFlow) applyTrialPermissionReclassification(
 	ctx context.Context,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 	bl syncdomain.SyncedState,
 ) (row *syncdomain.RetryWorkRow, persisted bool, err error) {
 	evidence, err := flow.permissionEvidenceForCompletion(ctx, r, bl)
@@ -96,12 +96,12 @@ func (flow *engineFlow) applyTrialPermissionReclassification(
 		return nil, false, err
 	}
 
-	work := syncdomain.RetryWorkForCompletion(r)
-	if clearErr := flow.clearBlockedRetryWorkForScope(ctx, work, r.TrialScopeKey); clearErr != nil {
+	work := r.RetryWork()
+	if clearErr := flow.clearBlockedRetryWorkForScope(ctx, work, r.Trial); clearErr != nil {
 		return nil, false, clearErr
 	}
 
-	row, err = flow.applyTrialPermissionEvidence(ctx, work, r.TrialScopeKey, evidence, r.ErrMsg)
+	row, err = flow.applyTrialPermissionEvidence(ctx, work, r.Trial, evidence, r.ErrMsg)
 	if err != nil {
 		return nil, false, err
 	}
@@ -116,7 +116,7 @@ func (flow *engineFlow) applyTrialPermissionReclassification(
 // failure as the retry work it is, and leaves the probe to the next sync.
 func (flow *engineFlow) permissionEvidenceForCompletion(
 	ctx context.Context,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 	bl syncdomain.SyncedState,
 ) (permissionEvidence, error) {
 	switch {
@@ -130,7 +130,7 @@ func (flow *engineFlow) permissionEvidenceForCompletion(
 	case shouldHandleLocalPermission(r):
 		evidence := flow.perms.handleLocalPermission(ctx, r)
 		flow.deps.logger.Debug("judged a local permission failure",
-			slog.Int64("action_id", r.ActionID),
+			slog.Int64("action_id", r.ID),
 			slog.String("path", r.Path),
 			slog.String("condition_type", string(evidence.IssueType)),
 			slog.Bool("blocks_folder", evidence.Kind == permissionEvidenceBoundaryDenied),

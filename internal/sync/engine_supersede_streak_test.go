@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -22,7 +23,7 @@ func TestRecordSupersede_WarnsOnceWhenTheSameActionKeepsGoingStale(t *testing.T)
 		observation:      observation{deps: runtimeDeps{logger: slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))}},
 		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
 	}
-	move := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "movesrc", Item: syncfixture.ItemAt("movedst"), Path: "movedst", ErrMsg: "remote item changed"}
+	move := &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.RemoteMoveForTest(syncfixture.ItemAt("movedst")), OldPath: "movesrc", Path: "movedst"}, ErrMsg: "remote item changed"}
 
 	for range supersedeStreakWarnThreshold + 2 {
 		flow.recordSupersede(move)
@@ -61,16 +62,16 @@ func TestApplySupersededCompletion_ParksTheSameActionAfterAStreak(t *testing.T) 
 
 	eng := newSingleOwnerEngine(t)
 	flow, store := testEngineFlow(t, eng), eng.store
-	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "movesrc", Item: syncfixture.ItemAt("movedst"), Path: "movedst", ErrMsg: "remote item changed"}
+	stale := &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.RemoteMoveForTest(syncfixture.ItemAt("movedst")), OldPath: "movesrc", Path: "movedst"}, ErrMsg: "remote item changed"}
 
 	for range supersedeParkThreshold - 1 {
-		require.NoError(t, flow.applySupersededCompletion(t.Context(), nil, stale, "test"))
+		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, stale), "test"))
 	}
 	rows, err := store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, rows, "below the threshold a supersede keeps no retry work")
 
-	require.NoError(t, flow.applySupersededCompletion(t.Context(), nil, stale, "test"))
+	require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, stale), "test"))
 	rows, err = store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
@@ -87,15 +88,15 @@ func TestPruneSupersedeStreaks_ForgetsActionsTheNewPlanLacks(t *testing.T) {
 
 	flow := &engineFlow{supersedeStreaks: make(map[syncdomain.RetryWorkKey]int)}
 	flow.deps.logger = syncfixture.TestLogger(t)
-	kept := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Item: syncfixture.ItemAt("kept.txt"), Path: "kept.txt"}
-	dropped := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "a", Item: syncfixture.ItemAt("b"), Path: "b"}
+	kept := &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("kept.txt")), Path: "kept.txt"}}
+	dropped := &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.RemoteMoveForTest(syncfixture.ItemAt("b")), OldPath: "a", Path: "b"}}
 	flow.recordSupersede(kept)
 	flow.recordSupersede(dropped)
 
-	flow.pruneSupersedeStreaks(&syncdomain.ActionPlan{Actions: []syncdomain.Action{{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("kept.txt"), Path: "kept.txt"}}})
+	flow.pruneSupersedeStreaks(&stepPlan{Steps: []*syncexec.StepWork{{Step: syncexec.UploadForTest(syncfixture.ItemAt("kept.txt")), Path: "kept.txt"}}})
 
-	assert.Equal(t, 1, flow.supersedeStreaks[syncdomain.RetryWorkForCompletion(kept).Key()])
-	assert.NotContains(t, flow.supersedeStreaks, syncdomain.RetryWorkForCompletion(dropped).Key())
+	assert.Equal(t, 1, flow.supersedeStreaks[kept.RetryWork().Key()])
+	assert.NotContains(t, flow.supersedeStreaks, dropped.RetryWork().Key())
 }
 
 // Validates: R-2.8.11
@@ -106,11 +107,11 @@ func TestStartRuntimeStage_AnEmptyPlanForgetsTheStreaks(t *testing.T) {
 	t.Parallel()
 
 	flow := testEngineFlow(t, newSingleOwnerEngine(t))
-	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Item: syncfixture.ItemAt("busy.txt"), Path: "busy.txt"}
+	stale := &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("busy.txt")), Path: "busy.txt"}}
 	flow.recordSupersede(stale)
 
 	runtime := &runtimePlan{}
-	runtime.Plan = &syncdomain.ActionPlan{}
+	runtime.Plan = &stepPlan{}
 	_, running, err := flow.startRuntimeStage(t.Context(), runtime)
 	require.NoError(t, err)
 	assert.False(t, running)

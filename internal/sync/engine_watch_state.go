@@ -10,6 +10,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -87,7 +88,7 @@ type loopTimers struct {
 	retryTimerCh chan struct{} // persistent, buffered(1)
 
 	// Admit timer — wakes the loop when the earliest parked outbox entry
-	// (TrackedAction.AdmitAt, a jittered ramp batch member) becomes due.
+	// (StepWork.AdmitAt, a jittered ramp batch member) becomes due.
 	// admitTimerAt is the instant the armed timer fires at, so a step that
 	// finds the same parked head does not re-arm it.
 	admitTimer   syncdomain.SyncTimer
@@ -210,11 +211,11 @@ func (rt *engineFlow) enterDraining() bool {
 	return true
 }
 
-func (rt *engineFlow) currentOutbox() []*syncdomain.TrackedAction {
+func (rt *engineFlow) currentOutbox() []*syncexec.StepWork {
 	return rt.outbox
 }
 
-func (rt *engineFlow) replaceOutbox(outbox []*syncdomain.TrackedAction) {
+func (rt *engineFlow) replaceOutbox(outbox []*syncexec.StepWork) {
 	if len(outbox) == 0 {
 		rt.outbox = nil
 		return
@@ -266,7 +267,7 @@ func (rt *engineFlow) pendingReplanStartedAt() time.Time {
 
 // outboxEntry returns outbox entry i, or nil for the "nothing to dispatch"
 // index.
-func (rt *engineFlow) outboxEntry(i int) *syncdomain.TrackedAction {
+func (rt *engineFlow) outboxEntry(i int) *syncexec.StepWork {
 	if i < 0 || i >= len(rt.outbox) {
 		return nil
 	}
@@ -284,9 +285,9 @@ func (rt *engineFlow) retireOutboxForPendingReplan() {
 	}
 
 	rt.emitRuntimeDebugEvent(engineDebugEventDispatchPausedForReplan, "", len(outbox), rt.pendingReplanStartedAt())
-	for _, ta := range outbox {
+	for _, work := range outbox {
 		// They stay in flight; the plan that replaces theirs drops them.
-		rt.sched.Finished(ta)
+		rt.sched.Finished(work)
 	}
 	rt.logRetiredForReplan(outbox)
 	rt.replaceOutbox(nil)
@@ -297,21 +298,21 @@ func (rt *engineFlow) retireOutboxForPendingReplan() {
 	}
 }
 
-func (rt *engineFlow) retireReadyFrontierForPendingReplan(ready []*syncdomain.TrackedAction) {
+func (rt *engineFlow) retireReadyFrontierForPendingReplan(ready []*syncexec.StepWork) {
 	if len(ready) == 0 {
 		return
 	}
-	for _, ta := range ready {
-		rt.sched.Finished(ta)
+	for _, work := range ready {
+		rt.sched.Finished(work)
 	}
 	rt.logRetiredForReplan(ready)
 	rt.deps.perf.RecordSuperseded(perf.SupersededSourcePendingReplanRetirement, len(ready))
 	rt.emitRuntimeDebugEvent(engineDebugEventOldOutboxRetired, "released_ready_frontier", len(ready), rt.pendingReplanStartedAt())
 }
 
-func (rt *engineFlow) logRetiredForReplan(actions []*syncdomain.TrackedAction) {
-	for _, ta := range actions {
-		rt.deps.logger.Debug("action not run: a new plan replaces the one it is from", rt.actionLogFields(ta)...)
+func (rt *engineFlow) logRetiredForReplan(actions []*syncexec.StepWork) {
+	for _, work := range actions {
+		rt.deps.logger.Debug("action not run: a new plan replaces the one it is from", rt.actionLogFields(work)...)
 	}
 }
 

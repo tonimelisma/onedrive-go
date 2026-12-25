@@ -38,8 +38,8 @@ func TestStartRuntimeStage_ReleasesDueHeldTrialImmediately(t *testing.T) {
 	require.True(t, dispatched)
 	require.Len(t, outbox, 1)
 
-	assert.Equal(t, "held.txt", outbox[0].Action.Path)
-	assert.True(t, outbox[0].IsTrial)
-	assert.Equal(t, scopeKey, outbox[0].TrialScopeKey)
+	assert.Equal(t, "held.txt", outbox[0].Path)
+	assert.False(t, outbox[0].Trial.IsZero())
+	assert.Equal(t, scopeKey, outbox[0].Trial)
 	assert.Zero(t, flow.sched.HeldCount())
 }

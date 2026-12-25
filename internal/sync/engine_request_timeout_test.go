@@ -89,7 +89,7 @@ func TestRunOnce_ACancelWhileTheRunGoesOnIsRetriedAndSaid(t *testing.T) {
 	assert.Equal(t, 1, report.LastPassKeptForRetry, "errors: %v", report.Errors)
 	output := logs.String()
 	assert.Equal(t, 1, strings.Count(output, "Syncing deep was canceled while the sync went on"), output)
-	assert.Contains(t, output, "action_type=folder_create")
+	assert.Contains(t, output, `step="make on OneDrive"`)
 	assert.Equal(t, 1, syncfixture.CountLevel(output, "WARN"), output)
 }
 

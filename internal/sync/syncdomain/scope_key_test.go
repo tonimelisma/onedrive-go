@@ -172,58 +172,59 @@ func TestScopeKey_Humanize(t *testing.T) {
 	assert.Equal(t, "Shared/TeamDocs", SKPermRemoteRead("Shared/TeamDocs").Humanize())
 }
 
-// Validates: R-2.10
-func TestScopeKey_BlocksAction(t *testing.T) {
+// Validates: R-2.10, R-2.14.1
+//
+// A folder made on one side is a write on that side alone, so a folder that
+// cannot be written on the other holds nothing up.
+func TestScopeKey_Blocks(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name           string
-		key            ScopeKey
-		path           string
-		throttleTarget string
-		actionType     ActionType
-		want           bool
+	type does struct{ onOneDrive, content bool }
+	upload, download := does{onOneDrive: true, content: true}, does{content: true}
+	// A delete, a move or a folder made.
+	there, here := does{onOneDrive: true}, does{}
+	driveOne := SKThrottleDrive(driveid.New("0000000000000001"))
+	for _, tt := range []struct {
+		name   string
+		key    ScopeKey
+		path   string
+		target string
+		does   does
+		want   bool
 	}{
 		// Global scopes block everything.
-		{"drive throttle blocks matching drive", SKThrottleDrive(driveid.New("0000000000000001")), "/a.txt", "drive:0000000000000001", ActionUpload, true},
-		{"drive throttle passes other drive", SKThrottleDrive(driveid.New("0000000000000001")), "/a.txt", "drive:0000000000000002", ActionUpload, false},
-		{"service blocks all", SKService(), "/a.txt", "", ActionUpload, true},
+		{"drive throttle blocks matching drive", driveOne, "/a.txt", "drive:0000000000000001", upload, true},
+		{"drive throttle passes other drive", driveOne, "/a.txt", "drive:0000000000000002", upload, false},
+		{"service blocks all", SKService(), "/a.txt", "", upload, true},
+		{"service blocks what only this computer does", SKService(), "/a.txt", "", here, true},
 
-		// Disk:local blocks downloads only.
-		{"disk blocks download", SKDiskLocal(), "/a.txt", "", ActionDownload, true},
-		{"disk passes upload", SKDiskLocal(), "/a.txt", "", ActionUpload, false},
+		{"disk blocks download", SKDiskLocal(), "/a.txt", "", download, true},
+		{"disk passes upload", SKDiskLocal(), "/a.txt", "", upload, false},
+		{"disk passes a write without content", SKDiskLocal(), "/a", "", here, false},
 
-		// Quota blocks uploads regardless of the configured remote root.
-		{"quota blocks upload", SKQuotaOwn(), "/a.txt", "", ActionUpload, true},
-		{"quota passes download", SKQuotaOwn(), "/a.txt", "", ActionDownload, false},
+		{"quota blocks upload", SKQuotaOwn(), "/a.txt", "", upload, true},
+		{"quota passes download", SKQuotaOwn(), "/a.txt", "", download, false},
+		{"quota passes a write without content", SKQuotaOwn(), "/a", "", there, false},
 
 		// Observation-owned read boundaries do not participate in runtime scope admission.
-		{"perm local read boundary does not block exact dir", SKPermLocalRead("Private"), "Private", "", ActionUpload, false},
-		{"perm local read boundary does not block subpath", SKPermLocalRead("Private"), "Private/secret.txt", "", ActionDownload, false},
-		{"perm local read boundary passes outside", SKPermLocalRead("Private"), "Public/readme.txt", "", ActionUpload, false},
+		{"perm local read boundary does not block exact dir", SKPermLocalRead("Private"), "Private", "", upload, false},
+		{"perm local read boundary does not block subpath", SKPermLocalRead("Private"), "Private/secret.txt", "", download, false},
+		{"perm remote read boundary does not block upload", SKPermRemoteRead("Team"), "Team/file.txt", "", upload, false},
+		{"perm remote read boundary does not block download", SKPermRemoteRead("Team"), "Team/file.txt", "", download, false},
 
-		// Local write blocks local mutations only.
-		{"perm local write blocks download", SKPermLocalWrite("Private"), "Private", "", ActionDownload, true},
-		{"perm local write blocks local delete", SKPermLocalWrite("Private"), "Private/secret.txt", "", ActionLocalDelete, true},
-		{"perm local write passes upload", SKPermLocalWrite("Private"), "Private/secret.txt", "", ActionUpload, false},
-		{"perm local write passes outside", SKPermLocalWrite("Private"), "Public/readme.txt", "", ActionUpload, false},
+		{"perm local write blocks download", SKPermLocalWrite("Private"), "Private", "", download, true},
+		{"perm local write blocks a write without content", SKPermLocalWrite("Private"), "Private/secret.txt", "", here, true},
+		{"perm local write passes upload", SKPermLocalWrite("Private"), "Private/secret.txt", "", upload, false},
+		{"perm local write passes a write on OneDrive", SKPermLocalWrite("Private"), "Private/new", "", there, false},
+		{"perm local write passes outside", SKPermLocalWrite("Private"), "Public/readme.txt", "", download, false},
 
-		// Perm:remote blocks remote mutations recursively, but still allows downloads/local-only work.
-		{"perm remote write blocks upload", SKPermRemoteWrite("Shared/TeamDocs"), "Shared/TeamDocs/file.txt", "", ActionUpload, true},
-		{"perm remote write blocks nested remote delete", SKPermRemoteWrite("Shared/TeamDocs"), "Shared/TeamDocs/nested/file.txt", "", ActionRemoteDelete, true},
-		{"perm remote write blocks folder create", SKPermRemoteWrite("Shared/TeamDocs"), "Shared/TeamDocs/newdir", "", ActionFolderCreate, true},
-		{"perm remote write passes download", SKPermRemoteWrite("Shared/TeamDocs"), "Shared/TeamDocs/file.txt", "", ActionDownload, false},
-		{"perm remote write passes local delete", SKPermRemoteWrite("Shared/TeamDocs"), "Shared/TeamDocs/file.txt", "", ActionLocalDelete, false},
-		{"perm remote write passes outside", SKPermRemoteWrite("Shared/TeamDocs"), "Shared/Other/file.txt", "", ActionUpload, false},
-
-		// Observation-owned remote read boundaries do not participate in runtime scope admission.
-		{"perm remote read boundary does not block upload", SKPermRemoteRead("Shared/TeamDocs"), "Shared/TeamDocs/file.txt", "", ActionUpload, false},
-		{"perm remote read boundary does not block download", SKPermRemoteRead("Shared/TeamDocs"), "Shared/TeamDocs/file.txt", "", ActionDownload, false},
-		{"perm remote read boundary passes outside", SKPermRemoteRead("Shared/TeamDocs"), "Shared/Other/file.txt", "", ActionUpload, false},
-	}
-
-	for _, tt := range tests {
-		got := tt.key.BlocksAction(tt.path, tt.throttleTarget, tt.actionType)
+		{"perm remote write blocks upload", SKPermRemoteWrite("Team"), "Team/file.txt", "", upload, true},
+		{"perm remote write blocks a nested write without content", SKPermRemoteWrite("Team"), "Team/nested/new", "", there, true},
+		{"perm remote write passes download", SKPermRemoteWrite("Team"), "Team/file.txt", "", download, false},
+		{"perm remote write passes a write here", SKPermRemoteWrite("Team"), "Team/new", "", here, false},
+		{"perm remote write passes outside", SKPermRemoteWrite("Team"), "Other/file.txt", "", upload, false},
+	} {
+		got := tt.key.Blocks(&Touch{Target: tt.target, OneDrive: tt.does.onOneDrive, Content: tt.does.content, Paths: []string{tt.path}})
 		assert.Equal(t, tt.want, got, tt.name)
 	}
 }

@@ -81,8 +81,10 @@ func TestExecutor_LocalMove_SpellingRenameWhoseSecondStepFindsTheNameTakenFails(
 		return listingHidesName{caseVariantRenameKeepsTheOldSpelling: caseVariantRenameKeepsTheOldSpelling{Handle: h}, hidden: "notes.txt"}
 	})
 
-	o := e.ExecuteMove(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionLocalMove, Path: "notes.txt", OldPath: "Notes.txt",
+	o := e.ExecuteMove(t.Context(), (&StepForTest{
+		Does:    LocalMoveForTest,
+		Path:    "notes.txt",
+		OldPath: "Notes.txt",
 	}).Work())
 
 	require.Error(t, o.Err)
@@ -150,7 +152,7 @@ func TestExecutor_RenameLocal_SpellingRenameThatLeavesItsTemporaryNameIsDone(t *
 }
 
 func spellingMove(from, to string) *StepWork {
-	return (&ActionForTest{Type: syncdomain.ActionLocalMove, Path: to, OldPath: from}).Work()
+	return (&StepForTest{Does: LocalMoveForTest, Path: to, OldPath: from}).Work()
 }
 
 // Validates: R-2.12.3, R-2.12.4

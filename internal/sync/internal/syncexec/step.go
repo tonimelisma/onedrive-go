@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	stdsync "sync"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -15,12 +15,32 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// StepWork is one step of a decision as the executor runs it: the operation,
-// with the paths it has now, and what became of it. The engine owns it until
+// StepWork is one step of a decision as it is scheduled and run: the paths it
+// has now, what holds it, and what became of it. The engine owns it until
 // it is dispatched and again from its completion on; the worker in between.
 type StepWork struct {
+	// ID numbers the steps a run took up (syncsched.Scheduler.Track).
+	ID   int64
 	Step syncdecide.Step
-	syncdomain.Action
+	// DriveID is the drive its requests go to.
+	DriveID driveid.ID
+	// Path is where the item is, or goes, as the user knows it, and OldPath
+	// where a move takes it from.
+	Path, OldPath string
+
+	// Trial is the block scope the step is let through to test (R-2.10.5),
+	// zero for a step that is no trial, and TrialGeneration that scope's
+	// Generation then. A success from an earlier generation (the scope
+	// blocked again while it ran) is an ordinary success and releases nothing.
+	Trial           syncdomain.ScopeKey
+	TrialGeneration uint64
+	// AdmitAt is the engine-clock instant before which the dispatch loops
+	// keep the admitted step in the outbox: a member of a released ramp
+	// batch is spread over ReleaseBatchAdmissionWindow rather than sent in
+	// the instant of the release (R-6.8.24). Zero means now. Cleared when
+	// the step is dispatched or held.
+	AdmitAt time.Time
+
 	// In is OneDrive's ID of the folder that has the item there, and Into of
 	// the one the step puts it into. Empty is a folder OneDrive does not have.
 	In, Into string
@@ -28,11 +48,11 @@ type StepWork struct {
 	// still answer that it is not there.
 	IntoIsNew bool
 	// StandsHere is, for a delete on OneDrive, what is known to stand at
-	// Action.Path here, or the file at a folder above it. Nil is nothing.
+	// Path here, or the file at a folder above it. Nil is nothing.
 	StandsHere *Standing
 	// SecondName is the other name a half-done move left the file here.
 	SecondName string
-	// Clash is why the step cannot run at all, and what its action ends with.
+	// Clash is why the step cannot run at all, and what it ends with.
 	Clash error
 
 	// Result is what the step left, nil when it did not end.
@@ -105,43 +125,62 @@ type StepRecords interface {
 	RecordStep(ctx context.Context, work *StepWork) error
 }
 
-// StepBook holds the steps that are with a worker, by action ID.
-type StepBook struct {
-	records StepRecords
-
-	// mu guards works.
-	mu    stdsync.Mutex
-	works map[int64]*StepWork
-}
-
-// NewStepBook is an empty book over the store's records.
-func NewStepBook(records StepRecords) *StepBook {
-	return &StepBook{records: records, works: map[int64]*StepWork{}}
-}
-
-// Put hands the step of an action to the workers.
-func (b *StepBook) Put(actionID int64, work *StepWork) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.works[actionID] = work
-}
-
-func (b *StepBook) work(actionID int64) (*StepWork, bool) {
-	if b == nil {
-		return nil, false
+// ItemID is OneDrive's ID of the item, empty for one the step makes there.
+func (w *StepWork) ItemID() string {
+	if w.Step.Kind == syncdecide.Make && w.Step.Side == syncdecide.OneDrive {
+		return ""
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	work, found := b.works[actionID]
 
-	return work, found
+	return w.there().Facts.ID
 }
 
-// Drop forgets the step of an action that ended.
-func (b *StepBook) Drop(actionID int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	delete(b.works, actionID)
+// ThrottleTarget is the narrowest remote boundary a 429 to the step blocks,
+// empty for a step that names no drive.
+func (w *StepWork) ThrottleTarget() string {
+	if w.DriveID.IsZero() {
+		return ""
+	}
+
+	return syncdomain.SKThrottleDrive(w.DriveID).Param
+}
+
+// RetryWork is the step as the retry records know it.
+func (w *StepWork) RetryWork() syncdomain.RetryWork {
+	return syncdomain.RetryWork{Item: int64(w.Step.Item), Path: w.Path, OldPath: w.OldPath, ActionType: retryType(&w.Step)}
+}
+
+func retryType(step *syncdecide.Step) syncdomain.ActionType {
+	here := step.Side == syncdecide.Here
+	switch {
+	case step.MovesContent() && here:
+		return syncdomain.ActionDownload
+	case step.MovesContent():
+		return syncdomain.ActionUpload
+	case step.Kind == syncdecide.Make:
+		return syncdomain.ActionFolderCreate
+	case step.Kind == syncdecide.Delete && here:
+		return syncdomain.ActionLocalDelete
+	case step.Kind == syncdecide.Delete:
+		return syncdomain.ActionRemoteDelete
+	case step.IsConflictCopy():
+		return syncdomain.ActionConflictCopy
+	case here:
+		return syncdomain.ActionLocalMove
+	default:
+		return syncdomain.ActionRemoteMove
+	}
+}
+
+// BlockedBy reports whether the scope stops the step.
+func (w *StepWork) BlockedBy(scope syncdomain.ScopeKey) bool {
+	paths := []string{w.Path}
+	if w.OldPath != "" {
+		paths = append(paths, w.OldPath)
+	}
+
+	return scope.Blocks(&syncdomain.Touch{
+		Target: w.ThrottleTarget(), OneDrive: w.Step.Side == syncdecide.OneDrive, Content: w.Step.MovesContent(), Paths: paths,
+	})
 }
 
 // note writes the step down on its item, before it runs and as more of what it

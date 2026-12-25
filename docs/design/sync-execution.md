@@ -6,18 +6,16 @@ Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2
 
 ## Overview
 
-Execution takes the actions of a decision, each with the step it stands for,
-runs them on workers, and reports one
-`ActionCompletion` per finished action, built in one place
-(`CompletionFromTrackedAction`, `completion.go`): the worker, and the engine's
-admission, build theirs there. It is where a
+Execution takes the steps of a decision (`StepWork`, `step.go`), runs them on
+workers, and reports one `Completion` per finished step, which carries that
+step. The worker builds it in one place (`NewCompletion`, `completion.go`). It is where a
 Graph failure becomes the facts a completion records -- the status, the
 server's Retry-After and the server's answer (`classifyServerAnswer`, the one
 table from status, Graph code and message to `syncdomain.ServerAnswer`) --
 read once from the error the completion carries; the request-timeout and
 unreached families the engine's classifier reads (`IsRequestTimeout`,
 `IsServiceUnreached`) live beside it, because the executor is the package that
-reads Graph's errors (`TestCompletionFromTrackedAction_RecordsTheServerAnswer`).
+reads Graph's errors (`TestNewCompletion_RecordsTheServerAnswer`).
 The engine makes the decision and its actions (`engine_current_plan.go`,
 `engine_step_work.go`), and `engine_runtime_start.go` hands them over
 (sync-engine.md, "Carrying Out A Decision").
@@ -75,7 +73,7 @@ The configuration's required inputs (item client, downloader, uploader,
 transfer manager, sync tree, drive, logger, clock) are refused when zero, naming the field
 (R-6.10.30, `TestNewExecutorConfig_RejectsEachMissingRequiredField`);
 nothing changes either after it is built, so no worker can see a
-configuration half set up. A pool adds the records of its `StepBook`, where the
+configuration half set up. A pool adds its `StepRecords`, where the
 steps it runs are written down; an executor no pool runs has none. The engine builds the configuration once in
 `newEngine`, and a pool per pass (one-shot) or per watch session, passing its
 perf collector and its serialize test seam into the pool's inputs.
@@ -94,7 +92,7 @@ When a replan signal is already ready, the watch loop consumes it before
 enabling the dispatch send for the current step, so the old outbox is retired
 instead of racing an idle worker receive.
 
-Each action comes with its step (`StepWork` in the `StepBook`, `step.go`):
+Of each step (`StepWork`, `step.go`):
 
 - Every step is written down before it changes its side
   (`StepRecords.NoteStep`), a move once its checks have passed. The note is the step's
@@ -144,7 +142,7 @@ the save as the download
 (`TestRunOnce_ASaveOverADownloadJustPutInPlaceIsUploaded`).
 
 Executor live-precondition rejections carry
-their failure capability through `ActionCompletion`, so the worker boundary can
+their failure capability through `Completion`, so the worker boundary can
 record local-vs-remote live-precondition superseded counters without parsing
 logs or paths. The worker metric boundary does not infer live-precondition
 source from action type; ambiguous outcomes must be fixed at the executor
@@ -932,7 +930,7 @@ Every action a worker runs leaves two Debug records, `action started` with its
 inputs (type, paths, item, sides planned from, size) and `action finished` with
 its outcome (`succeeded`, `failed`, `superseded`, `canceled` or `panicked`),
 duration and bytes
-(`TestWorkerLogsStartAndOutcomeOfEveryActionType`). An error is in the
+(`TestWorkerLogsStartAndOutcomeOfEveryKindOfStep`). An error is in the
 executor's own `action failed` record; the finish record carries it, with the
 stage, only when the executor never saw it: the synced state could not be loaded or
 the outcome could not be committed

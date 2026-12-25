@@ -8,18 +8,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-func makeTrackedAction(actionType syncdomain.ActionType, path string) *syncdomain.TrackedAction {
-	return &syncdomain.TrackedAction{
-		Action: syncdomain.Action{
-			Type:    actionType,
-			Path:    path,
-			DriveID: driveid.New("d"),
-			ItemID:  "item1",
-		},
-		ID: 1,
+func stepAt(makes syncexec.StepMakerForTest, path string) *syncexec.StepWork {
+	return &syncexec.StepWork{
+		ID:      1,
+		Step:    makes(0, "item1"),
+		Path:    path,
+		DriveID: driveid.New("d"),
 	}
 }
 
@@ -32,7 +30,7 @@ func TestFindBlockingScope_TargetThrottlePriorityWins(t *testing.T) {
 		{Key: syncdomain.SKThrottleDrive(driveid.New("d"))},
 	}
 
-	got := FindBlockingScope(blocks, makeTrackedAction(syncdomain.ActionUpload, "file.txt"))
+	got := FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "file.txt"))
 	assert.Equal(t, syncdomain.SKThrottleDrive(driveid.New("d")), got)
 }
 
@@ -56,7 +54,7 @@ func TestFindBlockingScope_PermDirPrefixMatch(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := FindBlockingScope(blocks, makeTrackedAction(syncdomain.ActionDownload, tt.path))
+			got := FindBlockingScope(blocks, stepAt(syncexec.DownloadForTest, tt.path))
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -73,27 +71,27 @@ func TestFindBlockingScope_PermRemote_IsRecursiveDownloadOnly(t *testing.T) {
 
 	tests := []struct {
 		name string
-		ta   *syncdomain.TrackedAction
+		ta   *syncexec.StepWork
 		want syncdomain.ScopeKey
 	}{
 		{
 			name: "nested upload blocked",
-			ta:   makeTrackedAction(syncdomain.ActionUpload, "Shared/TeamDocs/nested/file.txt"),
+			ta:   stepAt(syncexec.UploadForTest, "Shared/TeamDocs/nested/file.txt"),
 			want: scopeKey,
 		},
 		{
 			name: "nested delete blocked",
-			ta:   makeTrackedAction(syncdomain.ActionRemoteDelete, "Shared/TeamDocs/nested/file.txt"),
+			ta:   stepAt(syncexec.RemoteDeleteForTest, "Shared/TeamDocs/nested/file.txt"),
 			want: scopeKey,
 		},
 		{
 			name: "download allowed",
-			ta:   makeTrackedAction(syncdomain.ActionDownload, "Shared/TeamDocs/nested/file.txt"),
+			ta:   stepAt(syncexec.DownloadForTest, "Shared/TeamDocs/nested/file.txt"),
 			want: syncdomain.ScopeKey{},
 		},
 		{
 			name: "outside subtree allowed",
-			ta:   makeTrackedAction(syncdomain.ActionUpload, "Shared/Other/file.txt"),
+			ta:   stepAt(syncexec.UploadForTest, "Shared/Other/file.txt"),
 			want: syncdomain.ScopeKey{},
 		},
 	}
@@ -115,10 +113,10 @@ func TestFindBlockingScope_QuotaRouting(t *testing.T) {
 
 	assert.Equal(t,
 		syncdomain.SKQuotaOwn(),
-		FindBlockingScope(blocks, makeTrackedAction(syncdomain.ActionUpload, "own.txt")),
+		FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "own.txt")),
 	)
 	assert.True(t,
-		FindBlockingScope(blocks, makeTrackedAction(syncdomain.ActionDownload, "own.txt")).IsZero(),
+		FindBlockingScope(blocks, stepAt(syncexec.DownloadForTest, "own.txt")).IsZero(),
 	)
 }
 
@@ -133,7 +131,7 @@ func TestFindBlockingScope_PrefersMoreSpecificPermissionBoundary(t *testing.T) {
 		{Key: child},
 	}
 
-	got := FindBlockingScope(blocks, makeTrackedAction(syncdomain.ActionUpload, "Shared/TeamDocs/file.txt"))
+	got := FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "Shared/TeamDocs/file.txt"))
 	assert.Equal(t, child, got, "nested permission scopes should pick the most specific matching boundary")
 }
 
@@ -142,8 +140,8 @@ func TestFindBlockingScope_MoveSourceInsideBlockedSubtreeBlocksMove(t *testing.T
 	t.Parallel()
 
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Blocked")
-	action := makeTrackedAction(syncdomain.ActionRemoteMove, "Shared/Allowed/destination.txt")
-	action.Action.OldPath = "Shared/Blocked/source.txt"
+	action := stepAt(syncexec.RemoteMoveForTest, "Shared/Allowed/destination.txt")
+	action.OldPath = "Shared/Blocked/source.txt"
 
 	got := FindBlockingScope([]syncdomain.ActiveScope{{Key: scopeKey}}, action)
 	assert.Equal(t, scopeKey, got)
@@ -180,18 +178,18 @@ func TestFindBlockingScope_DiskLocal_DownloadsOnly(t *testing.T) {
 	}
 
 	tests := []struct {
-		actionType  syncdomain.ActionType
+		makes       syncexec.StepMakerForTest
 		wantBlocked bool
 	}{
-		{actionType: syncdomain.ActionDownload, wantBlocked: true},
-		{actionType: syncdomain.ActionUpload, wantBlocked: false},
-		{actionType: syncdomain.ActionRemoteDelete, wantBlocked: false},
-		{actionType: syncdomain.ActionLocalMove, wantBlocked: false},
+		{makes: syncexec.DownloadForTest, wantBlocked: true},
+		{makes: syncexec.UploadForTest, wantBlocked: false},
+		{makes: syncexec.RemoteDeleteForTest, wantBlocked: false},
+		{makes: syncexec.LocalMoveForTest, wantBlocked: false},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.actionType.String(), func(t *testing.T) {
-			got := FindBlockingScope(blocks, makeTrackedAction(tt.actionType, "file.txt"))
+		t.Run(stepAt(tt.makes, "").Step.String(), func(t *testing.T) {
+			got := FindBlockingScope(blocks, stepAt(tt.makes, "file.txt"))
 			if tt.wantBlocked {
 				assert.Equal(t, syncdomain.SKDiskLocal(), got)
 			} else {

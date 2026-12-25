@@ -50,7 +50,7 @@ func actionLogClients() (*syncfixture.ExecutorMockItemClient, *syncfixture.Execu
 
 // runLoggedAction runs action as a worker does and returns what it logged.
 func runLoggedAction(
-	t *testing.T, ctx context.Context, records *stepLog, action *ActionForTest, prepare func(root string),
+	t *testing.T, ctx context.Context, records *stepLog, action *StepForTest, prepare func(root string),
 ) *synctest.LogCapture {
 	t.Helper()
 
@@ -67,11 +67,10 @@ func runLoggedAction(
 		prepare(root)
 	}
 	records.recorded = map[string]*syncdecide.Result{}
-	book := NewStepBook(records)
 	work := action.Work()
-	book.Put(7, work)
-	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Logger: logger, CompletionBuffer: 1, Steps: book})
-	pool.ExecuteActionForTest(ctx, &syncdomain.TrackedAction{ID: 7, Action: work.Action})
+	work.ID = 7
+	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Logger: logger, CompletionBuffer: 1, Records: records})
+	pool.ExecuteStepForTest(ctx, work)
 	<-pool.Completions()
 
 	return capture
@@ -90,7 +89,7 @@ func requireOneRecord(t *testing.T, capture *synctest.LogCapture, message string
 // loggedAction is an action that succeeds, and what its records say.
 type loggedAction struct {
 	name    string
-	action  ActionForTest
+	action  StepForTest
 	prepare func(string)
 	started map[string]string
 	ended   map[string]string
@@ -122,43 +121,54 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 	return []loggedAction{
 		{
 			name: "download",
-			action: ActionForTest{
-				Type: syncdomain.ActionDownload, Path: "a.txt", ItemID: "item1", DriveID: driveID,
+			action: StepForTest{
+				Does:    DownloadForTest,
+				Path:    "a.txt",
+				ItemID:  "item1",
+				DriveID: driveID,
 				Remote: &ThereForTest{
 					ItemID: "item1", ItemType: syncdomain.ItemTypeFile, Size: 10, SizeKnown: true,
 				},
 			},
-			started: map[string]string{"action": "download", "planned_sides": "remote", "size": "10"},
+			started: map[string]string{"step": "make here", "planned_sides": "remote", "size": "10"},
 			ended:   map[string]string{"bytes": "10", "item_id": "item1"},
 			did:     "download published",
 		},
 		{
 			name: "upload",
-			action: ActionForTest{
-				Type: syncdomain.ActionUpload, Path: "a.txt", DriveID: driveID,
+			action: StepForTest{
+				Does:    UploadForTest,
+				Path:    "a.txt",
+				DriveID: driveID,
 			},
 			prepare: localFile(t, "local"),
-			started: map[string]string{"action": "upload", "planned_sides": ""},
+			started: map[string]string{"step": "make on OneDrive", "planned_sides": ""},
 			ended:   map[string]string{"bytes": "5", "item_id": "uploaded-a.txt"},
 			did:     "upload creates a new remote item",
 		},
 		{
 			name: "local delete",
-			action: ActionForTest{
-				Type: syncdomain.ActionLocalDelete, Path: "a.txt", ItemID: "item1", DriveID: driveID,
-				Local: &HereForTest{Hash: contentHash("synced")},
+			action: StepForTest{
+				Does:    LocalDeleteForTest,
+				Path:    "a.txt",
+				ItemID:  "item1",
+				DriveID: driveID,
+				Local:   &HereForTest{Hash: contentHash("synced")},
 			},
 			prepare: localFile(t, "synced"),
-			started: map[string]string{"action": "local_delete", "planned_sides": "local"},
+			started: map[string]string{"step": "delete here", "planned_sides": "local"},
 			ended:   map[string]string{"item_id": "item1"},
 			did:     "deleted local file",
 		},
 		{
 			name: "remote delete",
-			action: ActionForTest{
-				Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item1", DriveID: driveID,
+			action: StepForTest{
+				Does:    RemoteDeleteForTest,
+				Path:    "a.txt",
+				ItemID:  "item1",
+				DriveID: driveID,
 			},
-			started: map[string]string{"action": "remote_delete", "item_id": "item1"},
+			started: map[string]string{"step": "delete on OneDrive", "item_id": "item1"},
 			ended:   map[string]string{"item_id": "item1"},
 			did:     "deleted remote item",
 		},
@@ -173,40 +183,51 @@ func loggedMovesAndCreates(t *testing.T) []loggedAction {
 	return []loggedAction{
 		{
 			name: "local move",
-			action: ActionForTest{
-				Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt", ItemID: "item1", DriveID: driveID,
+			action: StepForTest{
+				Does:    LocalMoveForTest,
+				Path:    "b.txt",
+				OldPath: "a.txt",
+				ItemID:  "item1",
+				DriveID: driveID,
 			},
 			prepare: localFile(t, "x"),
-			started: map[string]string{"action": "local_move", "old_path": "a.txt"},
+			started: map[string]string{"step": "move here", "old_path": "a.txt"},
 			ended:   map[string]string{"item_id": "item1"},
 			did:     "local move complete",
 		},
 		{
 			name: "remote move",
-			action: ActionForTest{
-				Type: syncdomain.ActionRemoteMove, Path: "b.txt", OldPath: "a.txt", ItemID: "item1", DriveID: driveID,
+			action: StepForTest{
+				Does:    RemoteMoveForTest,
+				Path:    "b.txt",
+				OldPath: "a.txt",
+				ItemID:  "item1",
+				DriveID: driveID,
 			},
-			started: map[string]string{"action": "remote_move", "old_path": "a.txt"},
+			started: map[string]string{"step": "move on OneDrive", "old_path": "a.txt"},
 			ended:   map[string]string{"item_id": "item1"},
 			did:     "remote move complete",
 		},
 		{
 			name: "local folder create",
-			action: ActionForTest{
-				Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "dir", ItemID: "item1",
+			action: StepForTest{
+				Does:    LocalFolderForTest,
+				Path:    "dir",
+				ItemID:  "item1",
 				DriveID: driveID,
 			},
-			started: map[string]string{"action": "folder_create", "create_side": syncdomain.CreateLocal.String()},
+			started: map[string]string{"step": "make here"},
 			ended:   map[string]string{"item_id": "item1"},
 			did:     "created local folder",
 		},
 		{
 			name: "remote folder create",
-			action: ActionForTest{
-				Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateRemote, Path: "dir",
+			action: StepForTest{
+				Does:    RemoteFolderForTest,
+				Path:    "dir",
 				DriveID: driveID,
 			},
-			started: map[string]string{"action": "folder_create", "create_side": syncdomain.CreateRemote.String()},
+			started: map[string]string{"step": "make on OneDrive"},
 			ended:   map[string]string{"item_id": "created-dir"},
 			did:     "created remote folder",
 		},
@@ -214,7 +235,7 @@ func loggedMovesAndCreates(t *testing.T) []loggedAction {
 }
 
 // Validates: R-6.6.42
-func TestWorkerLogsStartAndOutcomeOfEveryActionType(t *testing.T) {
+func TestWorkerLogsStartAndOutcomeOfEveryKindOfStep(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range append(loggedTransfersAndDeletes(t), loggedMovesAndCreates(t)...) {
@@ -250,16 +271,17 @@ func TestWorkerLogsHowAnUnfinishedActionEnded(t *testing.T) {
 	t.Parallel()
 
 	errStore := errors.New("store is closed")
-	folder := ActionForTest{
-		Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "dir",
+	folder := StepForTest{
+		Does: LocalFolderForTest,
+		Path: "dir",
 	}
-	gone := ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "gone.txt"}
+	gone := StepForTest{Does: LocalDeleteForTest, Path: "gone.txt"}
 
 	tests := []struct {
 		name    string
 		stopped bool
 		store   *stepLog
-		action  ActionForTest
+		action  StepForTest
 		outcome string
 		stage   string
 		err     string

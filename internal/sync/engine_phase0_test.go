@@ -40,7 +40,7 @@ func newBootstrapWatchPipelineForTest(
 	bl, err := eng.runStartup(ctx, rt)
 	require.NoError(t, err)
 
-	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Steps: rt.stepBook})
+	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Records: &stepRecords{SyncStore: eng.store, driveID: eng.driveID}})
 	pool.Start(ctx, workers)
 	t.Cleanup(pool.Stop)
 
@@ -341,13 +341,11 @@ func TestWaitForQuiescence_ContextCancel(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 
-	rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Item:    syncfixture.ItemAt("stuck.txt"),
+	rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("stuck.txt"), "stuck-item"),
 		Path:    "stuck.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
-		ItemID:  "stuck-item",
-	}, 1)
+	})
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -479,26 +477,18 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 		NextTrialAt:   eng.nowFunc().Add(30 * time.Millisecond),
 	})
 
-	rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Item:    syncfixture.ItemAt("trial.txt"),
+	rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("trial.txt"), "trial-item"),
 		Path:    "trial.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
-		ItemID:  "trial-item",
-	}, 99)
+	})
 
-	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID:      99,
-		Item:          syncfixture.ItemAt("trial.txt"),
-		Path:          "trial.txt",
-		ActionType:    syncdomain.ActionDownload,
-		DriveID:       driveid.New(syncfixture.EngineTestDriveID),
-		Success:       false,
-		HTTPStatus:    http.StatusInternalServerError,
-		Err:           graph.ErrServerError,
-		ErrMsg:        "trial failure",
-		IsTrial:       true,
-		TrialScopeKey: syncdomain.SKService(),
+	results <- *syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{ID: 99, Step: syncexec.DownloadForTest(syncfixture.ItemAt("trial.txt")), Trial: syncdomain.SKService(), Path: "trial.txt", DriveID: driveid.New(syncfixture.EngineTestDriveID)},
+		Success:    false,
+		HTTPStatus: http.StatusInternalServerError,
+		Err:        graph.ErrServerError,
+		ErrMsg:     "trial failure",
 	})
 
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
@@ -545,32 +535,22 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 	})
 	_, err := eng.store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork(blockedPath, "", syncdomain.ActionDownload), testThrottleScope(), nil)
 	require.NoError(t, err)
-	blocked := rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Item:    syncfixture.ItemAt(blockedPath),
+	blocked := rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.DownloadForTest(syncfixture.ItemAt(blockedPath), "blocked-item"),
 		Path:    blockedPath,
 		DriveID: driveID,
-		ItemID:  "blocked-item",
-	}, 2)
+	})
 	rt.sched.Hold(blocked, syncsched.HeldScope, testThrottleScope(), time.Time{})
 
-	rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionUpload,
-		Item:    syncfixture.ItemAt("trial.txt"),
+	rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.UploadForTest(syncfixture.ItemAt("trial.txt"), "trial-item"),
 		Path:    "trial.txt",
 		DriveID: driveID,
-		ItemID:  "trial-item",
-	}, 1)
+	})
 
-	results <- syncdomain.ActionCompletion{
-		ActionID:      1,
-		Item:          syncfixture.ItemAt("trial.txt"),
-		Path:          "trial.txt",
-		ActionType:    syncdomain.ActionUpload,
-		DriveID:       driveID,
-		Success:       true,
-		IsTrial:       true,
-		TrialScopeKey: testThrottleScope(),
+	results <- syncexec.Completion{
+		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("trial.txt")), Trial: testThrottleScope(), Path: "trial.txt", DriveID: driveID},
+		Success:  true,
 	}
 
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
@@ -578,9 +558,9 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 	}, "trial success released blocked scope")
 
 	retried := readReadyAction(t, rt.dispatchCh)
-	require.Equal(t, blockedPath, retried.Action.Path,
+	require.Equal(t, blockedPath, retried.Path,
 		"trial success should re-dispatch blocked retry work without external observation")
-	assert.Equal(t, syncdomain.ActionDownload, retried.Action.Type)
+	assert.Equal(t, "make here", retried.Step.String())
 
 	cancel()
 	assert.False(t, isTestBlockScopeed(eng, testThrottleScope()),
@@ -637,23 +617,17 @@ func TestPhase0_ABlockScopeFailureKeepsItsActionAlone(t *testing.T) {
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 
-	parent := rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionUpload,
-		Item:    syncfixture.ItemAt("parent.txt"),
+	parent := rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.UploadForTest(syncfixture.ItemAt("parent.txt"), "parent-item"),
 		Path:    "parent.txt",
 		DriveID: driveID,
-		ItemID:  "parent-item",
-	}, 1)
+	})
 
 	rt.dispatchCh <- parent
 	readReady(t, rt.dispatchCh)
 
-	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID:   1,
-		Item:       syncfixture.ItemAt("parent.txt"),
-		Path:       "parent.txt",
-		ActionType: syncdomain.ActionUpload,
-		DriveID:    driveID,
+	results <- *syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("parent.txt")), Path: "parent.txt", DriveID: driveID},
 		Success:    false,
 		HTTPStatus: http.StatusTooManyRequests,
 		RetryAfter: 25 * time.Millisecond,
@@ -711,7 +685,7 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 
 	select {
 	case ta := <-ready:
-		require.Failf(t, "reconciliation dispatched directly", "unexpected action %s", ta.Action.Path)
+		require.Failf(t, "reconciliation dispatched directly", "unexpected action %s", ta.Path)
 	default:
 	}
 

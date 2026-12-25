@@ -49,7 +49,7 @@ func (s *Scheduler) IsQueuedForTest(id int64) bool {
 }
 
 // SetOwnerCheckForTest installs the check every scope accessor and every
-// method on tracked actions runs first; nil removes it.
+// method on steps taken up runs first; nil removes it.
 func (s *Scheduler) SetOwnerCheckForTest(check func()) {
 	s.ownerCheck = check
 }

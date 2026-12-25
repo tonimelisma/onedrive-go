@@ -36,6 +36,20 @@ type Step struct {
 	Confirmed bool
 }
 
+// MovesContent reports whether the step brings the side the content of a file.
+func (s *Step) MovesContent() bool {
+	return s.Type == syncdomain.ItemTypeFile && (s.Kind == Make || s.Kind == Write)
+}
+
+// IsConflictCopy tells a conflict copy from a move: what OneDrive does not have
+// moves here only to get out of the way.
+func (s *Step) IsConflictCopy() bool {
+	return s.Kind == Move && s.Side == Here && s.Source.Presence != Has
+}
+
+// String is what the step does and where, for a log.
+func (s *Step) String() string { return string(s.Kind) + " " + s.Side.String() }
+
 // Result is what a step left on its side.
 type Result struct {
 	Facts Facts

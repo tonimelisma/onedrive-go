@@ -304,7 +304,7 @@ func (e *Executor) ExecuteRemoteDelete(ctx context.Context, work *StepWork) Outc
 		return e.failed(work, childErr, syncdomain.PermissionCapabilityRemoteRead)
 	}
 
-	eTag, err := heldTo(live, work.ItemID, "remote delete")
+	eTag, err := heldTo(live, work.ItemID(), "remote delete")
 	if err != nil {
 		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
 	}
@@ -315,17 +315,17 @@ func (e *Executor) ExecuteRemoteDelete(ctx context.Context, work *StepWork) Outc
 		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
-	err = e.items.DeleteItemIfMatch(ctx, driveID, work.ItemID, eTag)
+	err = e.items.DeleteItemIfMatch(ctx, driveID, work.ItemID(), eTag)
 	if err != nil {
 		if errors.Is(err, graph.ErrNotFound) {
 			return e.failed(
-				work, stalePreconditionError("remote delete item %s disappeared", work.ItemID),
+				work, stalePreconditionError("remote delete item %s disappeared", work.ItemID()),
 				syncdomain.PermissionCapabilityRemoteWrite,
 			)
 		}
 		if errors.Is(err, graph.ErrPreconditionFailed) {
 			return e.failed(
-				work, stalePreconditionError("remote delete item %s changed before mutation", work.ItemID),
+				work, stalePreconditionError("remote delete item %s changed before mutation", work.ItemID()),
 				syncdomain.PermissionCapabilityRemoteWrite,
 			)
 		}
@@ -340,7 +340,7 @@ func (e *Executor) ExecuteRemoteDelete(ctx context.Context, work *StepWork) Outc
 		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	e.logger.Debug("deleted remote item", slog.String("path", work.Path), slog.String("item_id", work.ItemID))
+	e.logger.Debug("deleted remote item", slog.String("path", work.Path), slog.String("item_id", work.ItemID()))
 
 	return Outcome{}
 }
@@ -471,7 +471,7 @@ func (e *Executor) validateRemoteFolderIsEmpty(ctx context.Context, driveID driv
 	}
 
 	held := ""
-	err := e.items.ListChildrenPages(ctx, driveID, work.ItemID, func(children []graph.Item) bool {
+	err := e.items.ListChildrenPages(ctx, driveID, work.ItemID(), func(children []graph.Item) bool {
 		if len(children) > 0 {
 			held = children[0].Name
 		}

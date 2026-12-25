@@ -227,7 +227,7 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		decision   syncdomain.ResultDecision
-		action     syncdomain.ActionType
+		action     syncexec.StepMakerForTest
 		httpStatus int
 		err        error
 		awaits     bool
@@ -259,14 +259,14 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 		{
 			name:       "a write denial the remote permission probe owns",
 			decision:   actionableDecision(syncdomain.IssueRemoteWriteDenied, syncdomain.ConditionRemoteWriteDenied),
-			action:     syncdomain.ActionUpload,
+			action:     syncexec.UploadForTest,
 			httpStatus: http.StatusForbidden,
 			err:        &graph.GraphError{StatusCode: http.StatusForbidden, Message: "Access denied", Err: graph.ErrForbidden},
 		},
 		{
 			name:     "an upload OneDrive stored differently than it was sent",
 			decision: actionableDecision(syncdomain.IssueUploadVerification, syncdomain.ConditionUploadVerification),
-			action:   syncdomain.ActionUpload,
+			action:   syncexec.UploadForTest,
 			err:      fmt.Errorf("upload: %w", driveops.ErrUploadVerificationFailed),
 		},
 		{
@@ -277,8 +277,10 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 	} {
 		flow.resetResultStats()
 		activities = nil
-		// The zero action is ActionDownload.
-		completion := syncexec.CompletionForTest(&syncdomain.ActionCompletion{ActionType: tc.action, Path: "a.txt", HTTPStatus: tc.httpStatus, Err: tc.err})
+		if tc.action == nil {
+			tc.action = syncexec.DownloadForTest
+		}
+		completion := syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: tc.action(0), Path: "a.txt"}, HTTPStatus: tc.httpStatus, Err: tc.err})
 		require.Equal(t, tc.httpStatus == http.StatusForbidden, shouldHandleRemote403Permission(completion), tc.name)
 
 		eng.emitActivity(completion, &tc.decision, true)

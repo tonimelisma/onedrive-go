@@ -43,14 +43,14 @@ type engineFlow struct {
 
 	// outbox is the admitted work the loop has not handed to a worker yet.
 	// A block scope that activates takes back what it blocks (R-6.8.24).
-	outbox []*syncdomain.TrackedAction
+	outbox []*syncexec.StepWork
 
 	// One goroutine owns all the run state below (engine_runtime_owners.go).
 	// sched is the run's scheduling state (syncsched): the actions taken up,
 	// the queued and running sets, the slow start, the held work and the
 	// active block scopes. dispatchCh is the loop's channel to the workers.
 	sched      *syncsched.Scheduler
-	dispatchCh chan *syncdomain.TrackedAction
+	dispatchCh chan *syncexec.StepWork
 	// retryWork is the run's one path to the retry_work table and its cache.
 	retryWork retryWork
 	results   runResults
@@ -70,10 +70,9 @@ type engineFlow struct {
 	// the goroutine that runs the flow.
 	confirmedHeldDeletes []syncdomain.HeldDelete
 
-	// steps carries out the current plan, nil before the first one starts, and
-	// stepBook is where the workers find its steps. remoteBegan is when the last committed listing of OneDrive began.
+	// steps carries out the current plan, nil before the first one starts.
+	// remoteBegan is when the last committed listing of OneDrive began.
 	steps       *stepWork
-	stepBook    *syncexec.StepBook
 	remoteBegan int64
 
 	// cancelRun ends the run's context, and with it everything the run started:
@@ -192,7 +191,6 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow)},
 
 		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
-		stepBook:         syncexec.NewStepBook(&stepRecords{SyncStore: in.deps.store, driveID: in.cfg.driveID}),
 
 		loop: loopState{
 			phase:             runPhaseStarting,

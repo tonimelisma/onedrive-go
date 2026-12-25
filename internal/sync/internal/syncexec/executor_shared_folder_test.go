@@ -26,38 +26,46 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 
 	for _, tc := range []struct {
 		name   string
-		action ActionForTest
+		action StepForTest
 		run    func(*Executor, context.Context, *StepWork) Outcome
 	}{
 		{
 			name: "a folder create that would adopt it",
-			action: ActionForTest{
-				Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "a/pics", ItemID: "item1",
+			action: StepForTest{
+				Does:   LocalFolderForTest,
+				Path:   "a/pics",
+				ItemID: "item1",
 			},
 			run: (*Executor).ExecuteFolderCreate,
 		},
 		{
 			name:   "a download",
-			action: ActionForTest{Type: syncdomain.ActionDownload, Path: "a/pics/new.txt", ItemID: "item1"},
+			action: StepForTest{Does: DownloadForTest, Path: "a/pics/new.txt", ItemID: "item1"},
 			run:    (*Executor).ExecuteDownload,
 		},
 		{
 			name: "a move in",
-			action: ActionForTest{
-				Type: syncdomain.ActionLocalMove, OldPath: "own.txt", Path: "a/pics/own.txt", ItemID: "item1",
+			action: StepForTest{
+				Does:    LocalMoveForTest,
+				OldPath: "own.txt",
+				Path:    "a/pics/own.txt",
+				ItemID:  "item1",
 			},
 			run: (*Executor).ExecuteLocalMove,
 		},
 		{
 			name: "a move out",
-			action: ActionForTest{
-				Type: syncdomain.ActionLocalMove, OldPath: "a/pics/friends.txt", Path: "taken.txt", ItemID: "item1",
+			action: StepForTest{
+				Does:    LocalMoveForTest,
+				OldPath: "a/pics/friends.txt",
+				Path:    "taken.txt",
+				ItemID:  "item1",
 			},
 			run: (*Executor).ExecuteLocalMove,
 		},
 		{
 			name:   "a delete",
-			action: ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "a/pics/friends.txt", ItemID: "item1"},
+			action: StepForTest{Does: LocalDeleteForTest, Path: "a/pics/friends.txt", ItemID: "item1"},
 			run:    (*Executor).ExecuteLocalDelete,
 		},
 	} {
@@ -125,8 +133,8 @@ func TestExecuteRemoteDelete_ASharedFolderAtThePathIsNotTheDeletedItem(t *testin
 			syncfixture.WriteExecTestFile(t, syncRoot, folder+"/a.txt", "friend's")
 			cfg.isSharedFolder = func(relPath string, _ fs.FileInfo) bool { return relPath == folder }
 
-			action := ActionForTest{
-				Type: syncdomain.ActionRemoteDelete, Path: path, ItemID: itemID,
+			action := StepForTest{
+				Does: RemoteDeleteForTest, Path: path, ItemID: itemID,
 				Remote: &ThereForTest{ItemID: itemID, ItemType: itemType},
 			}
 			outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())

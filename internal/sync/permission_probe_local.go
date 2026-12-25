@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -13,7 +14,7 @@ import (
 // EROFS and returns a file-level retry row or a boundary-scoped local block.
 func (ph *permissionHandler) handleLocalPermission(
 	_ context.Context,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 ) permissionEvidence {
 	if driveops.ClassifyLocalError(r.Err) == driveops.LocalErrorReadOnly {
 		return ph.readOnlyFilesystemEvidence(r)
@@ -122,7 +123,7 @@ func (ph *permissionHandler) deepestDeniedBoundary(parentDir string) string {
 	}
 }
 
-func localPermissionIssueType(r *syncdomain.ActionCompletion) syncdomain.IssueType {
+func localPermissionIssueType(r *syncexec.Completion) syncdomain.IssueType {
 	if r == nil {
 		return syncdomain.IssueLocalReadDenied
 	}
@@ -138,7 +139,7 @@ func localPermissionIssueType(r *syncdomain.ActionCompletion) syncdomain.IssueTy
 // mount point, or the sync root itself when the whole folder is read-only.
 // The scope is revalidated by the normal timed write trial, so a remount
 // read-write resumes syncing without user action.
-func (ph *permissionHandler) readOnlyFilesystemEvidence(r *syncdomain.ActionCompletion) permissionEvidence {
+func (ph *permissionHandler) readOnlyFilesystemEvidence(r *syncexec.Completion) permissionEvidence {
 	fileEvidence := localFilePermissionEvidence(r.Path, syncdomain.IssueLocalReadOnly)
 
 	absPath, err := ph.syncTree.Abs(ph.syncTree.Spelling(r.Path))

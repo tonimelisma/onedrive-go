@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -457,8 +458,8 @@ func (r *modelRun) recordf(format string, args ...any) {
 // recordFrontierStep keeps every action a pass dispatches in the
 // transcript, so a failing seed's kept log shows each pass, one with a single
 // action included.
-func (r *modelRun) recordFrontierStep(action *syncdomain.Action) {
-	r.recordf("%s %s <- %s", action.Type, action.Path, action.OldPath)
+func (r *modelRun) recordFrontierStep(action *syncexec.StepWork) {
+	r.recordf("%s %s <- %s", &action.Step, action.Path, action.OldPath)
 	select {
 	case r.dispatched <- struct{}{}:
 	default:

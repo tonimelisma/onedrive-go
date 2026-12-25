@@ -241,11 +241,12 @@ linters:
             - "!$test"
           allow:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncdomain$
+            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec$
           deny:
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync$
-              desc: the scheduler imports the vocabulary alone
+              desc: the scheduler imports the vocabulary and the executor's step, which is what it schedules
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
-              desc: the scheduler imports the vocabulary alone
+              desc: the scheduler imports the vocabulary and the executor's step, which is what it schedules
         sync-engine-no-test-helpers:
           list-mode: lax
           files:

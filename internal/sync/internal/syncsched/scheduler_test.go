@@ -22,16 +22,19 @@ func newTestScheduler(t *testing.T, now time.Time) *Scheduler {
 	return New(func() time.Time { return now }, synctest.TestLogger(t), nil)
 }
 
-func upload(id int64, p string) *syncdomain.TrackedAction {
-	return &syncdomain.TrackedAction{ID: id, Action: syncdomain.Action{
-		Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(p), Path: p, DriveID: driveid.New(testDriveID),
-	}}
+func upload(id int64, p string) *syncexec.StepWork {
+	return &syncexec.StepWork{
+		ID:      id,
+		Step:    syncexec.UploadForTest(syncfixture.ItemAt(p)),
+		Path:    p,
+		DriveID: driveid.New(testDriveID),
+	}
 }
 
 // Installing a plan starts every per-plan structure over: nothing queued,
 // running or held, the slow start reset to the new pool size, and the
-// active scopes the plan brings. The scope-detection windows and the action
-// ID counter outlive the plan.
+// active scopes the plan brings. The scope-detection windows and the
+// step numbers outlive the plan.
 //
 // Validates: R-6.8.25, R-6.8.24
 func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
@@ -40,18 +43,18 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	s := newTestScheduler(t, now)
 	s.Install(8, nil)
-	ids := s.AllocateIDs(3)
-	require.Equal(t, []int64{0, 1, 2}, ids)
-
-	queued, running, held := upload(ids[0], "q.txt"), upload(ids[1], "r.txt"), upload(ids[2], "h.txt")
-	s.Track(&queued.Action, queued.ID)
+	queued, running, held := upload(0, "q.txt"), upload(0, "r.txt"), upload(0, "h.txt")
+	for i, work := range []*syncexec.StepWork{queued, running, held} {
+		require.EqualValues(t, i+1, s.Track(work).ID)
+	}
 	s.Queued(queued)
 	s.Running(running)
 	s.Hold(held, HeldScope, syncdomain.SKService(), time.Time{})
 	s.PutScope(&syncdomain.ActiveScope{Key: syncdomain.SKService(), NextTrialAt: now})
-	s.ObserveFailure(syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		Item: syncfixture.ItemAt("a.txt"),
-		Path: "a.txt", ActionType: syncdomain.ActionUpload, HTTPStatus: 500, Err: assert.AnError,
+	s.ObserveFailure(syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("a.txt")), Path: "a.txt"},
+		HTTPStatus: 500,
+		Err:        assert.AnError,
 	}))
 	require.True(t, s.HasWindowForTest(syncdomain.SKService()))
 	require.Equal(t, 1, s.RunningCount())
@@ -69,7 +72,7 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	assert.Equal(t, 4, s.ColdStartCeiling())
 	assert.Equal(t, []syncdomain.ActiveScope{throttle}, s.Scopes())
 	assert.True(t, s.HasWindowForTest(syncdomain.SKService()), "the windows outlive the plan")
-	assert.Equal(t, []int64{3}, s.AllocateIDs(1), "action IDs keep counting")
+	assert.EqualValues(t, 4, s.Track(upload(0, "next.txt")).ID, "step numbers keep counting")
 }
 
 // Admission joins the durable retry row and the active scopes: the row's
@@ -137,8 +140,7 @@ func TestScheduler_Admit(t *testing.T) {
 			s.Install(8, tc.active)
 			ta := upload(1, "a.txt")
 			if !tc.trial.IsZero() {
-				ta.IsTrial = true
-				ta.TrialScopeKey = tc.trial
+				ta.Trial = tc.trial
 			}
 			rows := func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool) {
 				if tc.row == nil {
@@ -153,7 +155,7 @@ func TestScheduler_Admit(t *testing.T) {
 			assert.Equal(t, tc.scope, got.ScopeKey)
 			assert.True(t, tc.retryAt.Equal(got.NextRetryAt), "retry at %v, want %v", got.NextRetryAt, tc.retryAt)
 			assert.Equal(t, tc.clearKey, got.ClearScopeKey)
-			assert.Equal(t, syncdomain.RetryWorkForAction(&ta.Action), got.RetryWork)
+			assert.Same(t, ta, got.Work)
 		})
 	}
 }
@@ -200,10 +202,10 @@ func TestScheduler_HeldWorkReleasesInOrder(t *testing.T) {
 	s.Hold(first, HeldScope, syncdomain.SKService(), time.Time{})
 	s.Hold(second, HeldScope, syncdomain.SKService(), time.Time{})
 
-	work := func(ta *syncdomain.TrackedAction) syncdomain.RetryWork {
-		return syncdomain.RetryWorkForAction(&ta.Action)
+	work := func(ta *syncexec.StepWork) syncdomain.RetryWork {
+		return ta.RetryWork()
 	}
-	key := func(ta *syncdomain.TrackedAction) syncdomain.RetryWorkKey { return work(ta).Key() }
+	key := func(ta *syncexec.StepWork) syncdomain.RetryWorkKey { return work(ta).Key() }
 	assert.True(t, s.HasDueHeldWork(now))
 	assert.Equal(t, []syncdomain.RetryWorkKey{key(early), key(late), key(same)}, s.DueRetries(now))
 	assert.Equal(t, []syncdomain.RetryWorkKey{key(first)}, s.DueTrials(now))
@@ -237,7 +239,7 @@ func TestScheduler_ARunningTrialIsTheOnlyOneForAnInterval(t *testing.T) {
 
 	s.StartTrial(trial, scope.Key)
 	s.Queued(trial)
-	for _, step := range []func(*syncdomain.TrackedAction){func(*syncdomain.TrackedAction) {}, s.Running} {
+	for _, step := range []func(*syncexec.StepWork){func(*syncexec.StepWork) {}, s.Running} {
 		step(trial)
 		assert.Empty(t, s.DueTrials(now))
 		assert.False(t, s.HasDueHeldWork(now))
@@ -257,19 +259,13 @@ func TestScheduler_AnActionIsInFlightUntilItCompletes(t *testing.T) {
 	t.Parallel()
 
 	s := newTestScheduler(t, time.Now())
-	ta := s.Track(&syncdomain.Action{Item: syncfixture.ItemAt("a.txt"), Path: "a.txt"}, 7)
-	require.Equal(t, int64(7), ta.ID)
-	got, ok := s.Tracked(7)
-	require.True(t, ok)
-	require.Same(t, ta, got)
-	require.Same(t, ta, s.TrackedForCompletion(&syncdomain.ActionCompletion{ActionID: 7}))
+	work := s.Track(&syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("a.txt")), Path: "a.txt"})
 	require.Equal(t, 1, s.InFlight())
 
-	assert.False(t, s.Complete(8), "no such action")
-	assert.True(t, s.Complete(7))
-	assert.False(t, s.Complete(7), "it ended")
+	assert.False(t, s.Complete(upload(8, "b.txt")), "no such step")
+	assert.True(t, s.Complete(work))
+	assert.False(t, s.Complete(work), "it ended")
 	assert.Zero(t, s.InFlight())
-	assert.Nil(t, s.TrackedForCompletion(&syncdomain.ActionCompletion{ActionID: 7}))
 }
 
 // The owner check runs on every scope accessor and every method on tracked actions, so
@@ -283,12 +279,10 @@ func TestScheduler_OwnerCheckRunsOnScopesAndActions(t *testing.T) {
 	calls := 0
 	s.SetOwnerCheckForTest(func() { calls++ })
 	s.HasScope(syncdomain.SKService())
-	s.Track(&syncdomain.Action{}, 1)
-	s.Tracked(1)
+	s.Complete(s.Track(&syncexec.StepWork{}))
 	s.InFlight()
-	s.Complete(1)
 
-	assert.Equal(t, 5, calls)
+	assert.Equal(t, 4, calls)
 }
 
 // isRunning reports whether action id is with a worker.

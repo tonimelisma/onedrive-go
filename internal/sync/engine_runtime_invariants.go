@@ -47,7 +47,7 @@ func (flow *engineFlow) mustAssertDiscardedScope(ctx context.Context, key syncdo
 }
 
 func (flow *engineFlow) mustAssertDispatchAdmissionSealed(
-	outbox []*syncdomain.TrackedAction,
+	outbox []*syncexec.StepWork,
 	stage string,
 ) {
 	if !flow.invariantChecksEnabled() {
@@ -155,7 +155,7 @@ func (flow *engineFlow) assertWatchRuntimeInvariants() error {
 }
 
 func (flow *engineFlow) assertDispatchAdmissionSealed(
-	outbox []*syncdomain.TrackedAction,
+	outbox []*syncexec.StepWork,
 ) error {
 	if !flow.isDraining() || len(outbox) == 0 {
 		return nil

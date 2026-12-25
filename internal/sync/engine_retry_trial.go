@@ -20,7 +20,7 @@ const (
 func (rt *engineFlow) releaseDueHeldWork(
 	ctx context.Context,
 	trial bool,
-) ([]*syncdomain.TrackedAction, error) {
+) ([]*syncexec.StepWork, error) {
 	started, completed := engineDebugEventRetryHeldReleaseStarted, engineDebugEventRetryHeldReleaseCompleted
 	if trial {
 		started, completed = engineDebugEventTrialHeldReleaseStarted, engineDebugEventTrialHeldReleaseCompleted
@@ -63,27 +63,6 @@ func (flow *engineFlow) clearRetryWorkOnSuccess(ctx context.Context, work syncdo
 	}
 
 	return nil
-}
-
-func (flow *engineFlow) clearRetryWorkOnSuperseded(
-	ctx context.Context, r *syncdomain.ActionCompletion, current *syncdomain.TrackedAction,
-) error {
-	if current != nil {
-		return flow.resolveRetryWorkAndLogResolution(
-			ctx,
-			syncdomain.RetryWorkForAction(&current.Action),
-			retryResolutionSourceActionSuperseded,
-		)
-	}
-	if r == nil {
-		return nil
-	}
-
-	return flow.resolveRetryWorkAndLogResolution(
-		ctx,
-		syncdomain.RetryWorkForCompletion(r),
-		retryResolutionSourceActionSuperseded,
-	)
 }
 
 func (flow *engineFlow) resolveRetryWorkAndLogResolution(

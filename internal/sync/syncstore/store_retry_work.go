@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -469,8 +470,8 @@ func (s *SyncStore) PruneRetryWorkToCurrentActions(
 	work []syncdomain.RetryWork,
 ) (pruned []syncdomain.RetryWork, err error) {
 	keep := make(map[syncdomain.RetryWorkKey]syncdomain.RetryWork, len(work))
-	for i := range work {
-		keep[work[i].Key()] = work[i]
+	for _, w := range slices.Backward(work) { // so that the first of a key names it
+		keep[w.Key()] = w
 	}
 
 	tx, err := beginPerfTx(ctx, s.db)

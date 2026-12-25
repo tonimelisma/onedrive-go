@@ -57,27 +57,6 @@ const (
 	syncJSONStatusStillOpen = "still_open"
 )
 
-func activityJSONAction(kind syncengine.ActivityKind) string {
-	switch kind {
-	case syncengine.ActivityDownload, syncengine.ActivityUpload:
-		return activityVerb(kind)
-	case syncengine.ActivityLocalDelete:
-		return "delete_local"
-	case syncengine.ActivityRemoteDelete:
-		return "delete_remote"
-	case syncengine.ActivityLocalMove:
-		return "move_local"
-	case syncengine.ActivityRemoteMove:
-		return "move_remote"
-	case syncengine.ActivityFolderCreate:
-		return "create_folder"
-	case syncengine.ActivityConflictCopy:
-		return "conflict_copy"
-	}
-
-	return "other"
-}
-
 func syncModeJSON(mode syncdomain.SyncMode) string {
 	switch mode {
 	case syncdomain.SyncDownloadOnly:
@@ -127,7 +106,7 @@ func activityJSONEvent(ma *multisync.MountActivity, errorText func(error) string
 	event := &syncJSONEvent{
 		Event:   "activity",
 		Drive:   ma.DisplayName,
-		Action:  activityJSONAction(a.Kind),
+		Action:  string(a.Kind),
 		Path:    a.Path,
 		OldPath: a.OldPath,
 		Folder:  a.Folder,
@@ -205,7 +184,7 @@ func (c *syncConsole) summaryJSONEvents(
 		event.Counts = make(map[string]int, len(tally.counts))
 		for kind, n := range tally.counts {
 			if n > 0 {
-				event.Counts[activityJSONAction(kind)] = n
+				event.Counts[string(kind)] = n
 			}
 		}
 		for kind, n := range tally.folders {
@@ -213,7 +192,7 @@ func (c *syncConsole) summaryJSONEvents(
 				if event.FolderCounts == nil {
 					event.FolderCounts = make(map[string]int, len(tally.folders))
 				}
-				event.FolderCounts[activityJSONAction(kind)] = n
+				event.FolderCounts[string(kind)] = n
 			}
 		}
 		events = append(events, event)

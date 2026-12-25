@@ -19,12 +19,15 @@ import (
 // The completion records what the server answered when it is built, read
 // from the error the outcome carries, so classification and scope detection
 // read one recorded answer.
-func TestCompletionFromTrackedAction_RecordsTheServerAnswer(t *testing.T) {
+func TestNewCompletion_RecordsTheServerAnswer(t *testing.T) {
 	t.Parallel()
 
-	ta := &syncdomain.TrackedAction{ID: 7, Action: syncdomain.Action{
-		Type: syncdomain.ActionUpload, Path: "a.txt", DriveID: driveid.New("0000000000000001"),
-	}}
+	ta := &StepWork{
+		ID:      7,
+		Step:    UploadForTest(0),
+		Path:    "a.txt",
+		DriveID: driveid.New("0000000000000001"),
+	}
 	throttled := &graph.GraphError{StatusCode: http.StatusTooManyRequests, RetryAfter: 30 * time.Second, Err: graph.ErrThrottled}
 	quota := &graph.GraphError{StatusCode: http.StatusForbidden, Code: "quotaLimitReached", Err: graph.ErrForbidden}
 
@@ -40,7 +43,7 @@ func TestCompletionFromTrackedAction_RecordsTheServerAnswer(t *testing.T) {
 		"action error quota": {actionErr: quota, want: syncdomain.ServerAnswerQuota, wantStatus: 403},
 		"local failure":      {actionErr: errors.New("disk on fire"), want: syncdomain.ServerAnswerNone},
 	} {
-		r := CompletionFromTrackedAction(ta, tc.outcome, tc.actionErr)
+		r := NewCompletion(ta, tc.outcome, tc.actionErr)
 		assert.Equal(t, tc.want, r.ServerAnswer, name)
 		assert.Equal(t, tc.wantStatus, r.HTTPStatus, name)
 		assert.Equal(t, tc.wantRetry, r.RetryAfter, name)
@@ -55,13 +58,13 @@ func TestCompletionForTest_ReadsTheAnswerAsProductionDoes(t *testing.T) {
 	t.Parallel()
 
 	ge := &graph.GraphError{StatusCode: http.StatusServiceUnavailable, RetryAfter: time.Minute, Err: graph.ErrServerError}
-	built := CompletionFromTrackedAction(&syncdomain.TrackedAction{}, nil, ge)
-	byHand := CompletionForTest(&syncdomain.ActionCompletion{Err: ge})
+	built := NewCompletion(&StepWork{}, nil, ge)
+	byHand := CompletionForTest(&Completion{Err: ge})
 	assert.Equal(t, built.ServerAnswer, byHand.ServerAnswer)
 	assert.Equal(t, built.HTTPStatus, byHand.HTTPStatus)
 	assert.Equal(t, built.RetryAfter, byHand.RetryAfter)
 
-	named := CompletionForTest(&syncdomain.ActionCompletion{HTTPStatus: http.StatusTooManyRequests, Err: errors.New("x")})
+	named := CompletionForTest(&Completion{HTTPStatus: http.StatusTooManyRequests, Err: errors.New("x")})
 	assert.Equal(t, syncdomain.ServerAnswerThrottled, named.ServerAnswer)
 }
 

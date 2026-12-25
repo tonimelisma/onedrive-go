@@ -53,7 +53,7 @@ func followUpReadFailures() []followUpReadFailure {
 // precondition, not the 409 or 412 the read followed, and classified by the
 // read's own answer.
 func requireClassifiedAsTheRead(
-	t *testing.T, read followUpReadFailure, actionType syncdomain.ActionType, driveID driveid.ID, err error,
+	t *testing.T, read followUpReadFailure, actionType syncexec.StepMakerForTest, driveID driveid.ID, err error,
 ) {
 	t.Helper()
 
@@ -61,9 +61,10 @@ func requireClassifiedAsTheRead(
 	require.NotErrorIs(t, err, syncdomain.ErrActionPreconditionChanged, "a failed read proves nothing about the plan")
 	require.NotErrorIs(t, err, graph.ErrConflict)
 	require.NotErrorIs(t, err, graph.ErrPreconditionFailed)
-	decision := classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		Path: "read-failed", ActionType: actionType, DriveID: driveID,
-		Err: err, HTTPStatus: syncexec.ExtractHTTPStatus(err),
+	decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{Step: actionType(0), Path: "read-failed", DriveID: driveID},
+		Err:        err,
+		HTTPStatus: syncexec.ExtractHTTPStatus(err),
 	}))
 	assert.Equal(t, read.class, decision.Class)
 	assert.Equal(t, read.evidence(driveID), decision.ScopeEvidence)
@@ -92,10 +93,10 @@ func TestExecutor_Upload_ListingFailureAfterACreateConflictIsClassifiedByItsOwnA
 			e, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "mine\n")
 
-			_, err := e.UploadNewFileForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}).Work(),
+			_, err := e.UploadNewFileForTest(t.Context(), (&syncexec.StepForTest{Does: syncexec.UploadForTest, Path: "doc.txt"}).Work(),
 				remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 
-			requireClassifiedAsTheRead(t, read, syncdomain.ActionUpload, remote.driveID, syncexec.UploadTransferError(err))
+			requireClassifiedAsTheRead(t, read, syncexec.UploadForTest, remote.driveID, syncexec.UploadTransferError(err))
 			assert.Equal(t, map[string]string{"doc.txt": "theirs\n"}, remote.tree(), "nothing was written")
 		})
 	}
@@ -126,12 +127,14 @@ func TestExecutor_CreateRemoteFolder_ListingFailureAfterAConflictIsClassifiedByI
 			e := syncexec.NewExecution(cfg)
 			driveID := driveid.New(synctest.TestDriveID)
 
-			o := e.ExecuteFolderCreate(t.Context(), (&syncexec.ActionForTest{
-				Type: syncdomain.ActionFolderCreate, Path: "photos", DriveID: driveID, CreateSide: syncdomain.CreateRemote,
+			o := e.ExecuteFolderCreate(t.Context(), (&syncexec.StepForTest{
+				Does:    syncexec.RemoteFolderForTest,
+				Path:    "photos",
+				DriveID: driveID,
 			}).Work())
 
 			require.Error(t, o.Err)
-			requireClassifiedAsTheRead(t, read, syncdomain.ActionFolderCreate, driveID, o.Err)
+			requireClassifiedAsTheRead(t, read, syncexec.LocalFolderForTest, driveID, o.Err)
 		})
 	}
 }
@@ -172,7 +175,7 @@ func TestUploadTransferError_AFailedOutcomeLookupIsNotAStalePrecondition(t *test
 				_, err := transfers.UploadFileToItem(t.Context(), driveID, "item-doc", localPath,
 					driveops.UploadOpts{IfMatch: "etag-planned"})
 
-				requireClassifiedAsTheRead(t, read, syncdomain.ActionUpload, driveID, syncexec.UploadTransferError(err))
+				requireClassifiedAsTheRead(t, read, syncexec.UploadForTest, driveID, syncexec.UploadTransferError(err))
 			})
 		}
 	}

@@ -64,8 +64,8 @@ func TestExecuteDownload_AnEqualFileSwappedInIsNotReplaced(t *testing.T) {
 		require.NoError(t, os.Rename(path, other))
 	}
 
-	outcome := NewExecution(cfg).ExecuteDownload(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionDownload, Path: "a.txt", DriveID: driveid.New(synctest.TestDriveID), ItemID: "item-a",
+	outcome := NewExecution(cfg).ExecuteDownload(t.Context(), (&StepForTest{
+		Does: DownloadForTest, Path: "a.txt", DriveID: driveid.New(synctest.TestDriveID), ItemID: "item-a",
 		Local: &HereForTest{
 			ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.HashContentQuickXor(t, "equal\n"),
 			Size: before.Size(), Mtime: before.ModTime().UnixNano(), LocalCtime: syncdomain.FileChangeTime(before),
@@ -138,9 +138,12 @@ func TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "back again\n")
 
-	action := &ActionForTest{
-		Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
-		Remote: &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+	action := &StepForTest{
+		Does:    RemoteDeleteForTest,
+		Path:    "a.txt",
+		ItemID:  "item-a",
+		DriveID: driveID,
+		Remote:  &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
 	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
 
@@ -168,9 +171,12 @@ func TestDeleteLocalFolder_OnlyIgnoredChildrenConverges(t *testing.T) {
 	setTestContentFilter(cfg, syncdomain.ContentFilterConfig{IgnoreDotfiles: true})
 	syncfixture.WriteExecTestFile(t, syncRoot, "X/.env", "secret\n")
 
-	action := &ActionForTest{
-		Type: syncdomain.ActionLocalDelete, Path: "X", ItemID: "folder-x", DriveID: driveid.New(synctest.TestDriveID),
-		Local: &HereForTest{ItemType: syncdomain.ItemTypeFolder},
+	action := &StepForTest{
+		Does:    LocalDeleteForTest,
+		Path:    "X",
+		ItemID:  "folder-x",
+		DriveID: driveid.New(synctest.TestDriveID),
+		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFolder},
 	}
 	work := action.Work()
 	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), work)
@@ -264,10 +270,14 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 			}
 			cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			tc.local(t, syncRoot)
-			action := &ActionForTest{
-				Type: syncdomain.ActionRemoteDelete, Path: tc.path, ItemID: "item-a", DriveID: driveID,
-				ReplacedBy: seenHere(t, syncRoot, tc.stands), Folders: map[string]string{"X": "parent", "x": "parent"},
-				Remote: &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+			action := &StepForTest{
+				Does:       RemoteDeleteForTest,
+				Path:       tc.path,
+				ItemID:     "item-a",
+				DriveID:    driveID,
+				ReplacedBy: seenHere(t, syncRoot, tc.stands),
+				Folders:    map[string]string{"X": "parent", "x": "parent"},
+				Remote:     &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 			}
 
 			outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
@@ -317,8 +327,8 @@ func TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence(t *testing
 	seen := seenHere(t, syncRoot, "X/a.txt")
 	syncfixture.WriteExecTestFile(t, syncRoot, "X/a.txt", "written again since\n")
 
-	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionRemoteDelete, Path: "X/a.txt", ItemID: "item-a", DriveID: driveID,
+	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), (&StepForTest{
+		Does: RemoteDeleteForTest, Path: "X/a.txt", ItemID: "item-a", DriveID: driveID,
 		ReplacedBy: seen,
 		Remote:     &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}).Work())
@@ -351,8 +361,11 @@ func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsTh
 	moved, err := tree.IdentityNoFollow("a.txt")
 	require.NoError(t, err)
 
-	action := &ActionForTest{
-		Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
+	action := &StepForTest{
+		Does:    RemoteDeleteForTest,
+		Path:    "a.txt",
+		ItemID:  "item-a",
+		DriveID: driveID,
 		ReplacedBy: &HereForTest{
 			ItemType: syncdomain.ItemTypeFile, LocalDevice: moved.Device, LocalInode: moved.Inode,
 			LocalBirthTime: moved.BirthTime, LocalHasIdentity: true,
@@ -377,14 +390,14 @@ func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsTh
 	assert.Equal(t, []string{"item-a"}, deleted, "the planned item holds the path, so the replaced file goes")
 }
 
-func remoteFolderDelete() *ActionForTest {
+func remoteFolderDelete() *StepForTest {
 	const (
 		path   = "X"
 		itemID = "folder-x"
 	)
 	driveID := driveid.New(synctest.TestDriveID)
-	return &ActionForTest{
-		Type:    syncdomain.ActionRemoteDelete,
+	return &StepForTest{
+		Does:    RemoteDeleteForTest,
 		Path:    path,
 		ItemID:  itemID,
 		DriveID: driveID,
@@ -413,8 +426,8 @@ func TestExecuteRemoteDelete_AnEntryOfAnotherTypeNoLookSawIsSuperseded(t *testin
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "a.txt"), 0o700))
 
-	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
+	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), (&StepForTest{
+		Does: RemoteDeleteForTest, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
 		Remote: &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}).Work())
 

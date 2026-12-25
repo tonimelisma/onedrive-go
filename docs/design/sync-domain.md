@@ -1,6 +1,6 @@
 # Sync Domain
 
-GOVERNS: internal/sync/syncdomain/actions.go, internal/sync/syncdomain/condition_keys.go, internal/sync/syncdomain/content_filter.go, internal/sync/syncdomain/core_types.go, internal/sync/syncdomain/domain_synced_state.go, internal/sync/syncdomain/crash_points.go, internal/sync/syncdomain/domain_clock.go, internal/sync/syncdomain/domain_debug_events.go, internal/sync/syncdomain/domain_delete_safety.go, internal/sync/syncdomain/domain_server_answer.go, internal/sync/syncdomain/domain_observation_mode.go, internal/sync/syncdomain/domain_path_kind.go, internal/sync/syncdomain/domain_path_relation.go, internal/sync/syncdomain/domain_runtime_decision.go, internal/sync/syncdomain/domain_worker.go, internal/sync/syncdomain/enums.go, internal/sync/syncdomain/errors.go, internal/sync/syncdomain/issue_types.go, internal/sync/syncdomain/permission_capability.go, internal/sync/syncdomain/retry_work.go, internal/sync/syncdomain/scope_block.go, internal/sync/syncdomain/scope_key.go, internal/sync/syncdomain/scope_semantics.go, internal/sync/syncdomain/tracked_action.go, internal/sync/syncdomain/worker_result.go, internal/sync/syncdomain/domain_conflict_stem.go, internal/sync/syncdomain/domain_file_change_time.go, internal/sync/syncdomain/domain_local_hash_cache.go, internal/sync/syncdomain/domain_observation_findings.go, internal/sync/syncdomain/domain_observation_state.go, internal/sync/syncdomain/domain_pending_create.go, internal/sync/syncdomain/domain_poll_interval.go, internal/sync/syncdomain/domain_stored_time.go, internal/sync/syncdomain/domain_sync_root_identity.go, internal/sync/syncdomain/domain_row_types.go, internal/sync/syncdomain/domain_truth_status.go, internal/sync/syncdomain/domain_local_rules.go, internal/sync/syncdomain/doc.go
+GOVERNS: internal/sync/syncdomain/condition_keys.go, internal/sync/syncdomain/content_filter.go, internal/sync/syncdomain/core_types.go, internal/sync/syncdomain/domain_synced_state.go, internal/sync/syncdomain/crash_points.go, internal/sync/syncdomain/domain_clock.go, internal/sync/syncdomain/domain_debug_events.go, internal/sync/syncdomain/domain_delete_safety.go, internal/sync/syncdomain/domain_server_answer.go, internal/sync/syncdomain/domain_observation_mode.go, internal/sync/syncdomain/domain_path_kind.go, internal/sync/syncdomain/domain_path_relation.go, internal/sync/syncdomain/domain_runtime_decision.go, internal/sync/syncdomain/domain_worker.go, internal/sync/syncdomain/enums.go, internal/sync/syncdomain/errors.go, internal/sync/syncdomain/issue_types.go, internal/sync/syncdomain/permission_capability.go, internal/sync/syncdomain/retry_work.go, internal/sync/syncdomain/scope_block.go, internal/sync/syncdomain/scope_key.go, internal/sync/syncdomain/scope_semantics.go, internal/sync/syncdomain/deferred_counts.go, internal/sync/syncdomain/domain_conflict_stem.go, internal/sync/syncdomain/domain_file_change_time.go, internal/sync/syncdomain/domain_local_hash_cache.go, internal/sync/syncdomain/domain_observation_findings.go, internal/sync/syncdomain/domain_observation_state.go, internal/sync/syncdomain/domain_pending_create.go, internal/sync/syncdomain/domain_poll_interval.go, internal/sync/syncdomain/domain_stored_time.go, internal/sync/syncdomain/domain_sync_root_identity.go, internal/sync/syncdomain/domain_row_types.go, internal/sync/syncdomain/domain_truth_status.go, internal/sync/syncdomain/domain_local_rules.go, internal/sync/syncdomain/doc.go
 
 Implements: R-2.1
 
@@ -43,16 +43,14 @@ a reason: the members of a shared enum stay with it; the encoding pairs
 (`StoredTimeNano` and `RemoteModTime`, which decodes it) stay together; a
 decision over every member of `IssueType` or `ConditionKey`
 (`IssueTypeIsRootReadFailure`, `ConditionClearsAutomatically`) stays with the
-enum and its completeness test; the two derivations of
-retry work (`RetryWorkForAction`, `RetryWorkForCompletion`) must agree, so they
-stand side by side here; what the e2e suite reads (`ConflictStemExt`) stays
+enum and its completeness test; what the e2e suite reads (`ConflictStemExt`) stays
 where it can import it, beside the rule that names a conflict copy
 (`ConflictName`); and the names of what a Graph failure means
 (`ServerAnswer`) are read by the engine, the scheduler and the completion
 record. Reading that meaning off an error is not the vocabulary's: the
 executor, the package that talks to Graph, reads it once when it builds a
-completion (`syncexec.CompletionFromTrackedAction`, the one production
-constructor) and records it as `ActionCompletion.ServerAnswer`, beside the
+completion (`syncexec.NewCompletion`, the one production
+constructor) and records it as `Completion.ServerAnswer`, beside the
 status and Retry-After it read from the same error; no one changes a
 completion's error after that. Tests build their completions through
 `syncexec.CompletionForTest`, which reads the answer the same way. This
@@ -70,27 +68,17 @@ bag would be exactly that. This family clears that bar because the types own
 their invariants rather than merely carrying fields.
 
 `ScopeKey` is the clearest case: it decides `PersistsInBlockScopes()`,
-`BlocksAction()`, `CoveredPath()`, `IsGlobal()`, and its own human rendering --
+`Blocks()`, `CoveredPath()`, `IsGlobal()`, and its own human rendering --
 policy that would otherwise be duplicated across the store
 and the runtime. `ActionType` answers `IsMember()` and `Value()`.
 `PermissionCapability` answers `IsLocal()`. Moving these apart from their data
 is what would produce an anemic model.
 
-`ActionType` (`enums.go`) is held by the `exhaustive` linter: every switch on
-it names every member and none carries a `//nolint:exhaustive`, so lint
-passes only once a new member is decided in each. `IsMember()` is the
-membership list; `Value()` refuses a value outside it, and
-`parseActionType` refuses a stored name outside it, so no store row carries
-one, and the engine makes an action only from a step it knows (`checkStep`,
-[sync-engine.md](sync-engine.md), R-6.2.16). No decision can
-therefore meet such a value. Where one returns a plain value, its default
-panics with `OutsideTheEnum`; where one returns an error, its default is one
-built with `OutsideTheEnum`. The linter sees only the member lists, so
-`TestActionTypeSwitches_EveryDefaultRefuses` holds the defaults: it reads the
-package's product files, takes every switch whose case clauses name a
-constant of `ActionType` or `FolderCreateSide`, and fails when its default
-does not end in a panic or a return that calls `OutsideTheEnum`, or when it
-has none; `String()` and `IsMember()` are its named exceptions. The local observer reports the rows it stores,
+`ActionType` (`enums.go`) is the word a retry_work row has for a step
+(`StepWork.RetryWork`). `Value()` refuses a value outside the enum, and
+`parseActionType` a stored name outside it, so no store row carries one.
+
+The local observer reports the rows it stores,
 `LocalStateRow` values; the remote side reports `ObservedItem` values, by ID.
 
 `IssueType` (`issue_types.go`) names every sync condition: the issue type of
@@ -175,8 +163,7 @@ section in [system.md](system.md).
 
 | Behavior | Evidence |
 | --- | --- |
-| Scope keys own their own blocking, path-coverage, and rendering policy rather than exporting raw fields for callers to interpret. | `TestScopeKey_BlocksAction`, `TestScopeKey_CoveredPath`, `TestScopeKey_Humanize`, `TestScopeKey_IsGlobal`, `TestDescribeScopeKey_Service` |
-| Every decision on the action type panics on a value outside the enum instead of answering it, and every one that returns an error refuses such a value with one (the row value, worker dispatch). | `TestActionTypeDecisions_PanicOnATypeOutsideTheEnum`, `TestEngineActionTypeDecisions_PanicOnATypeOutsideTheEnum`, `TestActionTypeSwitches_EveryDefaultRefuses` |
+| Scope keys own their own blocking, path-coverage, and rendering policy rather than exporting raw fields for callers to interpret. | `TestScopeKey_Blocks`, `TestScopeKey_CoveredPath`, `TestScopeKey_Humanize`, `TestScopeKey_IsGlobal`, `TestDescribeScopeKey_Service` |
 | Every declared `IssueType` constant is a member and parses back to itself, with no two sharing a value; any other stored string, the empty one included, does not parse. | `TestIssueType_EveryDeclaredConstantIsAMemberAndParses`, `TestParseIssueType_RefusesAValueNoMemberHas` |
 | Every issue type, read from source, has a stated condition family or none (the transient runtime members, whose retried results then carry no `condition_key` rather than the unexpected one); a value outside the enum is the unexpected condition under any scope, never "no family"; every declared condition key has a display rank of its own. The engine's per-issue-type decisions are held the same way (sync-engine.md). | `TestConditionKeyForIssueType_EveryMemberIsDecided`, `TestConditionKeyForStoredCondition_ValueOutsideTheEnumIsUnexpectedUnderAnyScope`, `TestRuntimeConditionKey_TransientConditionsHaveNoFamily`, `TestConditionKeyRank_EveryDeclaredKeyHasItsOwnRank`, `TestConditionClearsAutomatically_EveryKeyIsDecided` |
 | Code outside the store holds the synced state as `SyncedState`, whose lookups return entries by value, so no holder can change what another reads; the store alone writes its cache (`syncedCache`: unexported maps and mutators). The cache copies entries under its read lock, so an observer can read them while workers commit outcomes (R-6.3.4). The synced state holds no name index: case collisions are judged against the names on disk (`syncobserve.DirNames`). | `TestSyncedCache_GetByPathCopyIsSafeAgainstAConcurrentReload` |

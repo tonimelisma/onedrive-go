@@ -244,7 +244,7 @@ func (e *Engine) runOnceDryRun(
 // buildReportFromCounts populates a Report with plan counts and directionally
 // work left to the other direction.
 func buildReportFromCounts(
-	counts map[syncdomain.ActionType]int,
+	counts map[ActivityKind]int,
 	deferred syncdomain.DeferredCounts,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
@@ -252,13 +252,13 @@ func buildReportFromCounts(
 	return &Report{
 		Mode:           mode,
 		DryRun:         opts.DryRun,
-		FolderCreates:  counts[syncdomain.ActionFolderCreate],
-		Moves:          counts[syncdomain.ActionLocalMove] + counts[syncdomain.ActionRemoteMove],
-		Downloads:      counts[syncdomain.ActionDownload],
-		Uploads:        counts[syncdomain.ActionUpload],
-		LocalDeletes:   counts[syncdomain.ActionLocalDelete],
-		RemoteDeletes:  counts[syncdomain.ActionRemoteDelete],
-		ConflictCopies: counts[syncdomain.ActionConflictCopy],
+		FolderCreates:  counts[ActivityFolderCreate],
+		Moves:          counts[ActivityLocalMove] + counts[ActivityRemoteMove],
+		Downloads:      counts[ActivityDownload],
+		Uploads:        counts[ActivityUpload],
+		LocalDeletes:   counts[ActivityLocalDelete],
+		RemoteDeletes:  counts[ActivityRemoteDelete],
+		ConflictCopies: counts[ActivityConflictCopy],
 		DeferredByMode: deferred,
 	}
 }

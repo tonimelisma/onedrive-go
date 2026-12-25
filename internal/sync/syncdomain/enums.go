@@ -7,26 +7,11 @@ import (
 	"fmt"
 )
 
-// OutsideTheEnum describes a value none of an enum's constants has: the panic
-// value of a decision that met one, and the text of the error a decision that
-// returns errors refuses one with. Neither enum it is used for can carry one
-// to a decision: an action is made from a step the engine checked first
-// (checkStep), and the store refuses an action type outside the enum on read
-// and on write (parseActionType, Value). Reaching it is a programming error, so the
-// decision stops rather than answer with a verdict no case states.
-// TestActionTypeSwitches_EveryDefaultRefuses holds every switch on the two
-// enums to it.
-func OutsideTheEnum(value fmt.Stringer) string {
-	return value.String() + " is outside its enum"
-}
-
 // string constants for enum serialization (shared by String() and Parse*).
 // Most are used only in this file; StrFile, StrFolder and StrRoot are
 // exported for the packages that spell item types, and StrDownload with them
 // so the action-type group reads as one set.
 const (
-	strRemote       = "remote"
-	strLocal        = "local"
 	StrFile         = "file"
 	StrFolder       = "folder"
 	StrRoot         = "root"
@@ -223,33 +208,4 @@ func (a ActionType) Value() (driver.Value, error) {
 	}
 
 	return a.String(), nil
-}
-
-// FolderCreateSide specifies where a new folder should be created.
-type FolderCreateSide int
-
-const (
-	CreateLocal FolderCreateSide = iota
-	CreateRemote
-)
-
-// IsMember reports whether s is one of the constants above.
-func (s FolderCreateSide) IsMember() bool {
-	switch s {
-	case CreateLocal, CreateRemote:
-		return true
-	default:
-		return false
-	}
-}
-
-func (s FolderCreateSide) String() string {
-	switch s {
-	case CreateLocal:
-		return strLocal
-	case CreateRemote:
-		return strRemote
-	default:
-		return fmt.Sprintf("FolderCreateSide(%d)", int(s))
-	}
 }

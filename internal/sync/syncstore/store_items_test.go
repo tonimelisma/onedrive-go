@@ -1339,3 +1339,26 @@ func TestReadLook_WhatElseIsNotSettled(t *testing.T) {
 		})
 	}
 }
+
+// An item can have two steps of one kind on a side, a move out of the way and
+// the move to its place: the retry row names the one that comes first.
+//
+// Validates: R-2.10.33
+func TestPruneRetryWork_TheFirstStepOfAKeyNamesTheRow(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	work := func(path, from string) syncdomain.RetryWork {
+		return syncdomain.RetryWork{Item: 1, Path: path, OldPath: from, ActionType: syncdomain.ActionLocalMove}
+	}
+	_, err := store.RecordRetryWorkFailure(t.Context(), &syncdomain.RetryWorkFailure{Work: work("old", "a")}, func(int) time.Duration { return time.Minute })
+	require.NoError(t, err)
+
+	_, err = store.PruneRetryWorkToCurrentActions(t.Context(), []syncdomain.RetryWork{work("aside", "a"), work("b", "aside")})
+	require.NoError(t, err)
+
+	rows, err := store.ListRetryWork(t.Context())
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "aside", rows[0].Path)
+}

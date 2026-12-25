@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -90,19 +91,23 @@ func (e *Executor) FinishIntoPlaceholderForTest(
 	return e.finishIntoPlaceholder(ctx, work, driveID, parentID, itemID, source, localPath)
 }
 
-// ExecuteActionForTest runs one action on the calling goroutine, as a worker
+// ExecuteStepForTest runs one step on the calling goroutine, as a worker
 // does (safeExecuteAction).
-func (wp *WorkerPool) ExecuteActionForTest(ctx context.Context, ta *syncdomain.TrackedAction) {
-	wp.safeExecuteAction(ctx, ta)
+func (wp *WorkerPool) ExecuteStepForTest(ctx context.Context, work *StepWork) {
+	wp.safeExecuteAction(ctx, work)
 }
 
 // CompletionForTest is the one way a test builds a completion by hand: it
 // fills in, on c, what the worker reads from the error when it builds a
-// completion (CompletionFromTrackedAction), so a hand-built completion carries
+// completion (NewCompletion), so a hand-built completion carries
 // the server answer production would record, and returns c. The status is the
 // one the test names, or else the one Err's Graph answer carries; the
-// Retry-After is Err's unless the test names one.
-func CompletionForTest(c *syncdomain.ActionCompletion) *syncdomain.ActionCompletion {
+// Retry-After is Err's unless the test names one. A test that does not care
+// what the step was leaves it out.
+func CompletionForTest(c *Completion) *Completion {
+	if c.StepWork == nil {
+		c.StepWork = &StepWork{}
+	}
 	status := c.HTTPStatus
 	if status == 0 {
 		status = ExtractHTTPStatus(c.Err)
@@ -134,18 +139,86 @@ func (NoRecordsForTest) RecordStep(ctx context.Context, _ *StepWork) error {
 	return ctx.Err() //nolint:wrapcheck // stands in for the store
 }
 
-// ActionForTest is a step as a test writes it down: the operation, what the
+// StepMakerForTest makes a step as a decision hands it out, of the item with
+// that number; id is OneDrive's ID of the item, when it has one.
+type StepMakerForTest func(item int64, id ...string) syncdecide.Step
+
+func stepForTest(side syncdecide.Side, kind syncdecide.StepKind, of syncdomain.ItemType, item int64, id []string) syncdecide.Step {
+	step := syncdecide.Step{Item: syncdecide.Key(item), Version: 1, Side: side, Kind: kind, Type: of}
+	there := &step.Source
+	if side == syncdecide.OneDrive {
+		there = &step.Before
+	}
+	there.Facts.ID = strings.Join(id, "")
+
+	return step
+}
+
+// UploadForTest makes the file on OneDrive, or writes the one with the ID.
+func UploadForTest(item int64, id ...string) syncdecide.Step {
+	step := stepForTest(syncdecide.OneDrive, syncdecide.Make, syncdomain.ItemTypeFile, item, id)
+	if step.Before.Facts.ID != "" {
+		step.Kind = syncdecide.Write
+	}
+
+	return step
+}
+
+// DownloadForTest makes the file here.
+func DownloadForTest(item int64, id ...string) syncdecide.Step {
+	return stepForTest(syncdecide.Here, syncdecide.Make, syncdomain.ItemTypeFile, item, id)
+}
+
+// LocalFolderForTest makes the folder here.
+func LocalFolderForTest(item int64, id ...string) syncdecide.Step {
+	return stepForTest(syncdecide.Here, syncdecide.Make, syncdomain.ItemTypeFolder, item, id)
+}
+
+// RemoteFolderForTest makes the folder on OneDrive.
+func RemoteFolderForTest(item int64, id ...string) syncdecide.Step {
+	return stepForTest(syncdecide.OneDrive, syncdecide.Make, syncdomain.ItemTypeFolder, item, id)
+}
+
+// LocalMoveForTest moves the file here.
+func LocalMoveForTest(item int64, id ...string) syncdecide.Step {
+	step := ConflictCopyForTest(item, id...)
+	step.Source.Presence = syncdecide.Has
+
+	return step
+}
+
+// RemoteMoveForTest moves the file on OneDrive.
+func RemoteMoveForTest(item int64, id ...string) syncdecide.Step {
+	return stepForTest(syncdecide.OneDrive, syncdecide.Move, syncdomain.ItemTypeFile, item, id)
+}
+
+// ConflictCopyForTest moves the file here, which OneDrive has no more, to the
+// name of a conflict copy.
+func ConflictCopyForTest(item int64, id ...string) syncdecide.Step {
+	return stepForTest(syncdecide.Here, syncdecide.Move, syncdomain.ItemTypeFile, item, id)
+}
+
+// LocalDeleteForTest deletes the file here.
+func LocalDeleteForTest(item int64, id ...string) syncdecide.Step {
+	return stepForTest(syncdecide.Here, syncdecide.Delete, syncdomain.ItemTypeFile, item, id)
+}
+
+// RemoteDeleteForTest deletes the file on OneDrive.
+func RemoteDeleteForTest(item int64, id ...string) syncdecide.Step {
+	return stepForTest(syncdecide.OneDrive, syncdecide.Delete, syncdomain.ItemTypeFile, item, id)
+}
+
+// StepForTest is a step as a test writes it down: what it does, what the
 // look saw of the item here (Local) and on OneDrive (Remote), what else it saw
 // at Path here or above it (ReplacedBy), and OneDrive's IDs of the folders by path.
-type ActionForTest struct {
-	Type       syncdomain.ActionType
+type StepForTest struct {
+	Does       StepMakerForTest
 	DriveID    driveid.ID
 	ItemID     string
 	Item       int64
 	Path       string
 	OldPath    string
 	RemotePath string // where OneDrive will have it, empty when that is Path
-	CreateSide syncdomain.FolderCreateSide
 	Local      *HereForTest
 	Remote     *ThereForTest
 	ReplacedBy *HereForTest
@@ -185,51 +258,28 @@ type ThereForTest struct {
 }
 
 // Work is the step the engine would hand to a worker.
-func (a *ActionForTest) Work() *StepWork {
-	here, there := syncdecide.Held{Facts: localFactsForTest(a.Local)}, syncdecide.Held{Facts: syncdecide.Facts{SizeUnknown: true}}
-	itemType := syncdomain.ItemTypeFile
+func (a *StepForTest) Work() *StepWork {
+	work := &StepWork{Step: a.Does(a.Item, a.ItemID), DriveID: a.DriveID, Path: a.Path, OldPath: a.OldPath}
+	step, here, there := &work.Step, work.here(), work.there()
+	here.Facts = localFactsForTest(a.Local)
 	if a.Local != nil {
-		itemType, here.Presence = a.Local.ItemType, syncdecide.Has
+		step.Type, here.Presence = a.Local.ItemType, syncdecide.Has
 	}
+	there.Facts.SizeUnknown = true
 	if r := a.Remote; r != nil {
-		itemType, there.Presence = r.ItemType, syncdecide.Has
+		step.Type, there.Presence = r.ItemType, syncdecide.Has
 		there.Facts = syncdecide.Facts{
-			ID: r.ItemID, ETag: r.ETag, Hash: r.Hash, Size: r.Size, SizeUnknown: !r.SizeKnown, ModTime: r.Mtime,
+			ID: cmp.Or(a.ItemID, r.ItemID), ETag: r.ETag, Hash: r.Hash, Size: r.Size, SizeUnknown: !r.SizeKnown, ModTime: r.Mtime,
 		}
+	}
+	if step.MovesContent() && step.Side == syncdecide.Here && a.Local != nil {
+		step.Kind = syncdecide.Write
 	}
 	at := cmp.Or(a.RemotePath, a.Path)
-	work := &StepWork{}
-	step := &work.Step
-	step.Version, step.Side, step.Kind = 1, syncdecide.Here, syncdecide.Move
-	switch a.Type {
-	case syncdomain.ActionDownload:
-		step.Kind = syncdecide.Write
-		if a.Local == nil {
-			step.Kind = syncdecide.Make
-		}
-	case syncdomain.ActionUpload:
-		step.Side, step.Kind = syncdecide.OneDrive, syncdecide.Write
-		if a.ItemID == "" {
-			step.Kind = syncdecide.Make
-		}
-	case syncdomain.ActionFolderCreate:
-		itemType, step.Kind = syncdomain.ItemTypeFolder, syncdecide.Make
-		if a.CreateSide == syncdomain.CreateRemote {
-			step.Side = syncdecide.OneDrive
-		}
-	case syncdomain.ActionRemoteMove:
-		step.Side, at = syncdecide.OneDrive, cmp.Or(a.OldPath, at)
-	case syncdomain.ActionRemoteDelete:
-		step.Side, step.Kind = syncdecide.OneDrive, syncdecide.Delete
-	case syncdomain.ActionLocalDelete:
-		step.Kind = syncdecide.Delete
-	case syncdomain.ActionLocalMove, syncdomain.ActionConflictCopy:
+	if step.Side == syncdecide.OneDrive && a.OldPath != "" {
+		at = a.OldPath
 	}
 	there.Place.Name, step.To.Name = path.Base(at), path.Base(cmp.Or(a.RemotePath, a.Path))
-	step.Type, step.Before, step.Source = itemType, here, there
-	if step.Side == syncdecide.OneDrive {
-		step.Before, step.Source = there, here
-	}
 	step.Before.Begun = a.Begun
 	work.earlier = work.begunMake()
 	work.In, work.Into = a.folder(at), a.folder(cmp.Or(a.RemotePath, a.Path))
@@ -238,15 +288,11 @@ func (a *ActionForTest) Work() *StepWork {
 			Path: cmp.Or(a.ReplacedBy.At, a.Path), Type: a.ReplacedBy.ItemType, Facts: localFactsForTest(a.ReplacedBy),
 		}
 	}
-	work.Action = syncdomain.Action{
-		Type: a.Type, Item: a.Item, ItemType: itemType, DriveID: a.DriveID, ItemID: a.ItemID,
-		Path: a.Path, OldPath: a.OldPath, CreateSide: a.CreateSide,
-	}
 
 	return work
 }
 
-func (a *ActionForTest) folder(of string) string {
+func (a *StepForTest) folder(of string) string {
 	if dir := path.Dir(of); dir != "." {
 		return a.Folders[dir]
 	}

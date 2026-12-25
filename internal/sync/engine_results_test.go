@@ -31,10 +31,10 @@ func TestEngineFlow_LogFailureSummary_AggregatesRetryWorkBelowWarn(t *testing.T)
 		flow.recordError(&syncdomain.ResultDecision{
 			Persistence:   syncdomain.PersistRetryWork,
 			ConditionType: syncdomain.IssueServiceOutage,
-		}, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			Path:   fmt.Sprintf("retry-%02d.txt", i),
-			Err:    errors.New("boom"),
-			ErrMsg: "boom",
+		}, syncexec.CompletionForTest(&syncexec.Completion{
+			StepWork: &syncexec.StepWork{Path: fmt.Sprintf("retry-%02d.txt", i)},
+			Err:      errors.New("boom"),
+			ErrMsg:   "boom",
 		}))
 	}
 
@@ -77,9 +77,9 @@ func TestEngineFlow_LogFailureSummary_GroupsFailuresWithNoConditionApart(t *test
 		flow.recordError(&syncdomain.ResultDecision{
 			Persistence:   syncdomain.PersistRetryWork,
 			ConditionType: condition,
-		}, &syncdomain.ActionCompletion{
-			Path:   fmt.Sprintf("unclassified-%02d.txt", i),
-			ErrMsg: "connection reset",
+		}, &syncexec.Completion{
+			StepWork: &syncexec.StepWork{Path: fmt.Sprintf("unclassified-%02d.txt", i)},
+			ErrMsg:   "connection reset",
 		})
 	}
 	flow.logFailureSummary()
@@ -99,13 +99,10 @@ func TestLoop_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T) {
 	eng := newSingleOwnerEngine(t)
 	rt := testEngineFlow(t, eng)
 	now := eng.nowFunc()
-	rt.sched.Hold(&syncdomain.TrackedAction{
-		Action: syncdomain.Action{
-			Path: "due.txt",
-			Item: 1,
-			Type: syncdomain.ActionUpload,
-		},
-		ID: 1,
+	rt.sched.Hold(&syncexec.StepWork{
+		ID:   1,
+		Step: syncexec.UploadForTest(1),
+		Path: "due.txt",
 	}, syncsched.HeldRetry, syncdomain.ScopeKey{}, now.Add(-time.Second))
 
 	rt.armRetryTimer()
@@ -129,13 +126,10 @@ func TestLoop_ArmRetryTimer_FiresAfterDelay(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	now := clock.Now()
 
-	rt.sched.Hold(&syncdomain.TrackedAction{
-		Action: syncdomain.Action{
-			Path: "later.txt",
-			Item: 1,
-			Type: syncdomain.ActionUpload,
-		},
-		ID: 1,
+	rt.sched.Hold(&syncexec.StepWork{
+		ID:   1,
+		Step: syncexec.UploadForTest(1),
+		Path: "later.txt",
 	}, syncsched.HeldRetry, syncdomain.ScopeKey{}, now.Add(30*time.Second))
 
 	rt.armRetryTimer()

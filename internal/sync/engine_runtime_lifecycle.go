@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -422,19 +423,16 @@ func (flow *engineFlow) clearBlockedRetryWorkForScope(
 	return flow.retryWork.clearBlocked(ctx, flow.deps.store, work, scopeKey)
 }
 
-// holdActionFromPersistedRetryState holds current as the retry_work row the
+// holdActionFromPersistedRetryState holds work as the retry_work row the
 // store just wrote for it says: blocked under its scope, or waiting for its
 // retry time. The row is the one the store mutator returned, never a cache
 // read, so the hold cannot disagree with what was persisted.
 func (flow *engineFlow) holdActionFromPersistedRetryState(
-	current *syncdomain.TrackedAction,
+	work *syncexec.StepWork,
 	row *syncdomain.RetryWorkRow,
 ) {
-	if current == nil {
-		return
-	}
 	if row.Blocked() {
-		flow.sched.Hold(current, syncsched.HeldScope, row.ScopeKey, time.Time{})
+		flow.sched.Hold(work, syncsched.HeldScope, row.ScopeKey, time.Time{})
 		return
 	}
 
@@ -442,41 +440,35 @@ func (flow *engineFlow) holdActionFromPersistedRetryState(
 	if syncdomain.StoredTimeIsSet(row.NextRetryAt) {
 		nextRetry = time.Unix(0, row.NextRetryAt)
 	}
-	flow.sched.Hold(current, syncsched.HeldRetry, syncdomain.ScopeKey{}, nextRetry)
+	flow.sched.Hold(work, syncsched.HeldRetry, syncdomain.ScopeKey{}, nextRetry)
 }
 
 func (flow *engineFlow) holdActionUnderScope(
 	ctx context.Context,
-	current *syncdomain.TrackedAction,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 	scopeKey syncdomain.ScopeKey,
 ) error {
-	if current == nil {
-		return nil
-	}
-
-	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkForCompletion(r), scopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, r.RetryWork(), scopeKey); err != nil {
 		return err
 	}
-	flow.sched.Hold(current, syncsched.HeldScope, scopeKey, time.Time{})
+	flow.sched.Hold(r.StepWork, syncsched.HeldScope, scopeKey, time.Time{})
 	flow.armHeldTimers()
 	return nil
 }
 
 func (flow *engineFlow) drainDueHeldWorkNow(
 	ctx context.Context,
-) ([]*syncdomain.TrackedAction, error) {
+) ([]*syncexec.StepWork, error) {
 	now := flow.deps.now()
-	var ready []*syncdomain.TrackedAction
+	var ready []*syncexec.StepWork
 
 	for _, key := range flow.sched.DueRetries(now) {
 		ta := flow.sched.Release(key)
 		if ta == nil {
 			continue
 		}
-		ta.IsTrial = false
-		ta.TrialScopeKey = syncdomain.ScopeKey{}
-		ta.TrialScopeGeneration = 0
+		ta.Trial = syncdomain.ScopeKey{}
+		ta.TrialGeneration = 0
 		ta.AdmitAt = time.Time{}
 		ready = append(ready, ta)
 	}
@@ -499,10 +491,9 @@ func (flow *engineFlow) drainDueHeldWorkNow(
 				scope.BatchOutstanding = 0
 				flow.sched.PutScope(&scope)
 			}
-			ta.TrialScopeGeneration = scope.Generation
+			ta.TrialGeneration = scope.Generation
 		}
-		ta.IsTrial = true
-		ta.TrialScopeKey = held.ScopeKey
+		ta.Trial = held.ScopeKey
 		flow.sched.StartTrial(ta, held.ScopeKey)
 		// The trial is the one request the server-given Retry-After allows
 		// when it is up; it is not jittered.

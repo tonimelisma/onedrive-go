@@ -21,13 +21,3 @@ type RetryWork struct {
 func (w RetryWork) Key() RetryWorkKey {
 	return RetryWorkKey{Item: w.Item, ActionType: w.ActionType}
 }
-
-func RetryWorkForAction(action *Action) RetryWork {
-	return RetryWork{Item: action.Item, Path: action.Path, OldPath: action.OldPath, ActionType: action.Type}
-}
-
-func RetryWorkForCompletion(completion *ActionCompletion) RetryWork {
-	return RetryWork{
-		Item: completion.Item, Path: completion.Path, OldPath: completion.OldPath, ActionType: completion.ActionType,
-	}
-}

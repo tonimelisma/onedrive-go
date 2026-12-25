@@ -14,6 +14,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -132,10 +133,10 @@ func TestLoop_TimerCallbacksTouchOnlyChannels(t *testing.T) {
 	due := clock.Now().Add(time.Minute)
 
 	rt.sched.PutScope(&syncdomain.ActiveScope{Key: syncdomain.SKService(), TrialInterval: time.Minute, NextTrialAt: due})
-	rt.sched.Hold(&syncdomain.TrackedAction{Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "scoped.txt", Item: 1}},
+	rt.sched.Hold(&syncexec.StepWork{Step: syncexec.UploadForTest(1), Path: "scoped.txt"},
 		syncsched.HeldScope, syncdomain.SKService(), time.Time{})
 	rt.armTrialTimer()
-	rt.sched.Hold(&syncdomain.TrackedAction{Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "held.txt", Item: 2}},
+	rt.sched.Hold(&syncexec.StepWork{Step: syncexec.UploadForTest(2), Path: "held.txt"},
 		syncsched.HeldRetry, syncdomain.ScopeKey{}, due)
 	rt.armRetryTimer()
 	rt.armAdmitTimer(due)

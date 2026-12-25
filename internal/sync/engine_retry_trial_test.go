@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -18,19 +19,18 @@ func TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	rt := testEngineFlow(t, eng)
-	ta := rt.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("retry.txt"),
+	ta := rt.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("retry.txt")),
 		Path: "retry.txt",
-	}, 1)
+	})
 
 	rt.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
 	outbox, err := rt.releaseDueHeldWork(t.Context(), false)
 	require.NoError(t, err)
 	require.Len(t, outbox, 1)
-	assert.Equal(t, "retry.txt", outbox[0].Action.Path)
-	assert.False(t, outbox[0].IsTrial)
+	assert.Equal(t, "retry.txt", outbox[0].Path)
+	assert.True(t, outbox[0].Trial.IsZero())
 	assert.Zero(t, rt.sched.HeldCount())
 }
 
@@ -73,16 +73,14 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 		TrialInterval: 10 * time.Second,
 	})
 
-	first := rt.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("first.txt"),
+	first := rt.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("first.txt")),
 		Path: "first.txt",
-	}, 1)
-	second := rt.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionDownload,
-		Item: syncfixture.ItemAt("second.txt"),
+	})
+	second := rt.sched.Track(&syncexec.StepWork{
+		Step: syncexec.DownloadForTest(syncfixture.ItemAt("second.txt")),
 		Path: "second.txt",
-	}, 2)
+	})
 	require.NotNil(t, first)
 	require.NotNil(t, second)
 
@@ -92,12 +90,12 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
 	require.NoError(t, err)
 	require.Len(t, outbox, 1)
-	assert.Equal(t, "first.txt", outbox[0].Action.Path)
-	assert.True(t, outbox[0].IsTrial)
-	assert.Equal(t, scopeKey, outbox[0].TrialScopeKey)
+	assert.Equal(t, "first.txt", outbox[0].Path)
+	assert.False(t, outbox[0].Trial.IsZero())
+	assert.Equal(t, scopeKey, outbox[0].Trial)
 
 	require.Equal(t, 1, rt.sched.HeldCount())
-	assert.True(t, rt.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&second.Action).Key()))
+	assert.True(t, rt.sched.IsHeldForTest(second.RetryWork().Key()))
 
 	again, err := rt.releaseDueHeldWork(t.Context(), true)
 	require.NoError(t, err)
@@ -199,6 +197,6 @@ func TestClearRetryWorkOnSuccess_StoreFailureIsReturned(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "clear retry work after success")
 
-	err = flow.clearRetryWorkOnSuccess(t.Context(), syncdomain.RetryWorkForAction(&syncdomain.Action{Item: syncfixture.ItemAt("done.txt"), Path: "done.txt", Type: syncdomain.ActionUpload}))
+	err = flow.clearRetryWorkOnSuccess(t.Context(), (&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("done.txt")), Path: "done.txt"}).RetryWork())
 	require.Error(t, err)
 }

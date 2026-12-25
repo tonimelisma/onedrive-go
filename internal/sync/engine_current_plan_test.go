@@ -272,7 +272,7 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 	err = synctest.RunWithin(t, ctx, "bootstrap to fail on the closed store", func(runCtx context.Context) error {
 		return rt.bootstrapSync(runCtx, &runPipeline{
 			bl:          bl,
-			completions: make(chan syncdomain.ActionCompletion),
+			completions: make(chan syncexec.Completion),
 		})
 	})
 	require.Error(t, err)
@@ -287,7 +287,7 @@ func TestBootstrapSync_RequiresStartupSyncedState(t *testing.T) {
 	setupWatchEngine(t, eng)
 
 	err := testEngineFlow(t, eng).bootstrapSync(t.Context(), &runPipeline{
-		completions: make(chan syncdomain.ActionCompletion),
+		completions: make(chan syncexec.Completion),
 	})
 	require.Error(t, err)
 	require.ErrorContains(t, err, "bootstrap requires startup synced state")

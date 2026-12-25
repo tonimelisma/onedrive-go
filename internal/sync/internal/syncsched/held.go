@@ -5,12 +5,13 @@ import (
 	"sort"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Held is one action waiting for a retry deadline or a blocked scope.
 type Held struct {
-	Tracked   *syncdomain.TrackedAction
+	Work      *syncexec.StepWork
 	Reason    HeldReason
 	ScopeKey  syncdomain.ScopeKey
 	NextRetry time.Time
@@ -27,16 +28,16 @@ const (
 	HeldScope HeldReason = "scope"
 )
 
-// Hold takes ta out of the queued and running sets and holds it under its
+// Hold takes work out of the queued and running sets and holds it under its
 // retry-work key, for reason, under scope (zero for none) until nextRetry
 // (zero for none). Holding a key again replaces the earlier hold.
-func (s *Scheduler) Hold(ta *syncdomain.TrackedAction, reason HeldReason, scope syncdomain.ScopeKey, nextRetry time.Time) {
-	s.Finished(ta)
-	ta.AdmitAt = time.Time{}
-	key := syncdomain.RetryWorkForAction(&ta.Action).Key()
+func (s *Scheduler) Hold(work *syncexec.StepWork, reason HeldReason, scope syncdomain.ScopeKey, nextRetry time.Time) {
+	s.Finished(work)
+	work.AdmitAt = time.Time{}
+	key := work.RetryWork().Key()
 	s.nextHeldOrder++
 	s.held[key] = &Held{
-		Tracked:   ta,
+		Work:      work,
 		Reason:    reason,
 		ScopeKey:  scope,
 		NextRetry: nextRetry,
@@ -45,7 +46,7 @@ func (s *Scheduler) Hold(ta *syncdomain.TrackedAction, reason HeldReason, scope 
 	if !scope.IsZero() {
 		s.heldByScope[scope] = append(s.heldByScope[scope], key)
 	}
-	s.logHeld("holding action", ta, s.held[key])
+	s.logHeld("holding action", work, s.held[key])
 }
 
 // heldLogLimit is how many holds and releases of one plan are logged each. An
@@ -53,8 +54,8 @@ func (s *Scheduler) Hold(ta *syncdomain.TrackedAction, reason HeldReason, scope 
 // would push everything else out of the log.
 const heldLogLimit = 1000
 
-// logHeld records that ta was held, or that its hold ended.
-func (s *Scheduler) logHeld(message string, ta *syncdomain.TrackedAction, held *Held) {
+// logHeld records that work was held, or that its hold ended.
+func (s *Scheduler) logHeld(message string, work *syncexec.StepWork, held *Held) {
 	if s.heldLogged > heldLogLimit {
 		return
 	}
@@ -66,9 +67,9 @@ func (s *Scheduler) logHeld(message string, ta *syncdomain.TrackedAction, held *
 	}
 
 	attrs := []any{
-		slog.Int64("action_id", ta.ID),
-		slog.String("action", ta.Action.Type.String()),
-		slog.String("path", ta.Action.Path),
+		slog.Int64("action_id", work.ID),
+		slog.String("step", work.Step.String()),
+		slog.String("path", work.Path),
 		slog.String("reason", string(held.Reason)),
 	}
 	if !held.ScopeKey.IsZero() {
@@ -82,7 +83,7 @@ func (s *Scheduler) logHeld(message string, ta *syncdomain.TrackedAction, held *
 
 // Release takes the action held under key out of the held work and returns
 // it; nil when nothing is held under key.
-func (s *Scheduler) Release(key syncdomain.RetryWorkKey) *syncdomain.TrackedAction {
+func (s *Scheduler) Release(key syncdomain.RetryWorkKey) *syncexec.StepWork {
 	held, ok := s.held[key]
 	if !ok || held == nil {
 		return nil
@@ -104,9 +105,9 @@ func (s *Scheduler) Release(key syncdomain.RetryWorkKey) *syncdomain.TrackedActi
 		}
 	}
 
-	s.logHeld("released held action", held.Tracked, held)
+	s.logHeld("released held action", held.Work, held)
 
-	return held.Tracked
+	return held.Work
 }
 
 // HeldWork is the hold under key, if any.
@@ -148,15 +149,15 @@ func (s *Scheduler) EarliestHeldRetryAt() (time.Time, bool) {
 	return earliest, found
 }
 
-// startedTrial is a trial that was released, by its action.
+// startedTrial is a trial that was released, by its step.
 type startedTrial struct {
 	id        int64
 	startedAt time.Time
 }
 
-// StartTrial records that ta is released now as the trial of scope.
-func (s *Scheduler) StartTrial(ta *syncdomain.TrackedAction, scope syncdomain.ScopeKey) {
-	s.trials[scope] = startedTrial{id: ta.ID, startedAt: s.now()}
+// StartTrial records that work is released now as the trial of scope.
+func (s *Scheduler) StartTrial(work *syncexec.StepWork, scope syncdomain.ScopeKey) {
+	s.trials[scope] = startedTrial{id: work.ID, startedAt: s.now()}
 }
 
 // TrialDueAt is when the next trial of scope is due: at its deadline, or, while
@@ -260,7 +261,7 @@ func (s *Scheduler) HeldBatch(scope syncdomain.ScopeKey, limit int) []syncdomain
 			break
 		}
 		if held := s.held[key]; held != nil && held.Reason == HeldScope {
-			batch = append(batch, syncdomain.RetryWorkForAction(&held.Tracked.Action))
+			batch = append(batch, held.Work.RetryWork())
 		}
 	}
 
