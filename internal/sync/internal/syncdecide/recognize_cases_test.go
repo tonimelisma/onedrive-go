@@ -172,21 +172,26 @@ func TestRecognize_ABegunDeleteThatWasDone(t *testing.T) {
 // Validates: R-2.12.9
 //
 // Whether a create that OneDrive does not show may still come is known only
-// once a listing began after it.
+// once a listing began after it. The look that finds the file gone here too ends
+// such a create at once.
 func TestRecognize_ACreateOlderThanTheListingMayStillCome(t *testing.T) {
 	t.Parallel()
 
-	for after, open := range map[int64]bool{-1: false, 0: true} {
+	for _, c := range []struct {
+		after      int64
+		remembered Presence
+		open       bool
+	}{{-1, Gone, false}, {-1, Has, false}, {0, Gone, true}, {0, Has, true}} {
 		known, look, x, e := oneFile(OneDrive)
-		x.Sides[OneDrive] = Held{Begun: &Begun{Kind: Make, To: x.Agreed.Place, Version: 1, At: look[OneDrive].Began + after}}
-		x.Sides[Here].Presence, x.Agreed = Gone, nil
+		x.Sides[OneDrive] = Held{Begun: &Begun{Kind: Make, To: x.Agreed.Place, Version: 1, At: look[OneDrive].Began + c.after}}
+		x.Sides[Here].Presence, x.Agreed = c.remembered, nil
 		look[OneDrive].Answers = map[Read]*Entry{{Parent: e.Parent, Name: e.Name}: nil}
 		look[OneDrive].drop(e.Ref)
 		look[Here].drop(look[Here].Entries[benchFile].Ref)
 		d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
 		require.NoError(t, err)
-		if !open {
-			require.Equal(t, []Key{x.Key}, d.Removed)
+		if !c.open {
+			require.Equal(t, []Key{x.Key}, d.Removed, "%+v", c)
 
 			continue
 		}
@@ -195,6 +200,27 @@ func TestRecognize_ACreateOlderThanTheListingMayStillCome(t *testing.T) {
 		require.True(t, wants)
 		require.Equal(t, Gone, d.seen.by[x.Key].Sides[Here].Presence, "should it come, it is deleted")
 	}
+}
+
+// Validates: R-2.12.9
+//
+// A create whose answer was lost, and what it made gone here since, is not given
+// up by a look that OneDrive did not answer: what it made may be there.
+func TestRecognize_ACreateIsNotGivenUpWithoutAnAnswer(t *testing.T) {
+	t.Parallel()
+
+	known, look, x, e := oneFile(OneDrive)
+	x.Sides[OneDrive] = Held{Begun: &Begun{Kind: Make, To: x.Agreed.Place, Version: 1, At: look[OneDrive].Began - 1}}
+	x.Agreed = nil
+	look[OneDrive].Answers = map[Read]*Entry{{Parent: e.Parent, Name: e.Name}: {
+		Ref: "unread", Parent: e.Parent, Name: e.Name, Type: e.Type, LeftAlone: true,
+	}}
+	look[OneDrive].drop(e.Ref)
+	look[Here].drop(look[Here].Entries[benchFile].Ref)
+	d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
+	require.NoError(t, err)
+	require.Empty(t, d.Removed)
+	require.NotNil(t, d.seen.by[x.Key].Sides[OneDrive].Begun)
 }
 
 // Validates: R-2.12.9

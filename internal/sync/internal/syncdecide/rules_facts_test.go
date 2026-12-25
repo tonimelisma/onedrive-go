@@ -307,11 +307,7 @@ func TestRecognize_ACreateThatIsNotThereMayStillCome(t *testing.T) {
 	look[OneDrive].Lag = look[OneDrive].Began
 	d, err = decideOn(t, known, look, &Policy{Now: modelNow()})
 	require.NoError(t, err)
-	require.Len(t, d.Items, 1, "a listing that may lag is enough with a direct read")
-	*x = *d.Items[0]
-	d, err = decideOn(t, known, look, &Policy{Now: modelNow()})
-	require.NoError(t, err)
-	require.Equal(t, []Key{x.Key}, d.Removed, "gone here, and OneDrive looked at since: it ends")
+	require.Equal(t, []Key{x.Key}, d.Removed, "gone here, it ends: a listing that may lag is enough with a direct read")
 }
 
 // deleteHere takes files out of what this computer shows.

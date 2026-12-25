@@ -529,8 +529,10 @@ What a look makes of a begun make (`Recognize`, sync-decision.md):
   (R-2.3.5).
 - Nothing there proves nothing while the request may still arrive. The make
   stays begun as long as this side has the file and, once it has not, until a
-  listing that began after the request ended does not show it
-  (`TestRunOnce_CreateIntentOfAFileRenamedAwayIsDropped`,
+  listing that began after the request ended does not show it. That is judged
+  once both sides are taken in, so the look that finds the file gone here ends it
+  (`TestRecognize_ACreateOlderThanTheListingMayStillCome`,
+  `TestRunOnce_CreateIntentOfAFileRenamedAwayIsDropped`,
   `TestLoop_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile`,
   `TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll`). A watch
   knows that from its polls: one counts when no create was under way at its

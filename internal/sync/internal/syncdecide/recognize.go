@@ -217,6 +217,7 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 		r.match()
 		r.takeIn()
 	}
+	there.dropMakes()
 	if reads := there.meet(here.nodes); len(reads) > 0 {
 		return nil, reads, nil
 	}
@@ -501,9 +502,7 @@ func (r *reading) takeInAbsence(x *row) {
 	case leftAlone, r.raced[held.Facts.ID]:
 		x.frozen, x.leftAlone[r.side] = true, leftAlone
 	case held.Presence == None:
-		// Nothing there proves nothing while the request may still arrive: the
-		// step stays begun as long as there is something to make.
-		if r.side == Here || x.Sides[Here].Presence != Has && begun.At < r.Began {
+		if r.side == Here { // on OneDrive the request may still arrive (dropMakes)
 			held.Begun = nil
 		}
 	case begun != nil && begun.Kind == Delete:
@@ -512,6 +511,19 @@ func (r *reading) takeInAbsence(x *row) {
 		held.Missed, x.frozen = r.missed(held), true
 	default:
 		held.Presence, held.Missed, held.Begun = Gone, 0, nil
+	}
+}
+
+// dropMakes ends the makes on OneDrive of what is no longer here, once a listing
+// that began after them does not show it. Before that nothing there proves
+// nothing: the request may still arrive. Nor does a look that could not tell what
+// is there. Both sides must have been taken in.
+func (r *reading) dropMakes() {
+	for _, x := range r.rows {
+		held := &x.Sides[r.side]
+		if held.Presence == None && held.Begun != nil && !x.frozen && x.Sides[Here].Presence != Has && held.Begun.At < r.Began {
+			held.Begun = nil
+		}
 	}
 }
 
