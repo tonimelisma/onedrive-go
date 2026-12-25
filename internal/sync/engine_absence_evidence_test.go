@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,8 +30,8 @@ type absence struct {
 	// notFound the item a direct read does not find.
 	listed   *moveScenarioRemote
 	notFound string
-	// reads counts the direct reads.
-	reads int
+	// reads counts the direct reads, the workers' among them.
+	reads atomic.Int64
 	eng   *testEngine
 	root  string
 	clock *syncfixture.ManualClock
@@ -56,7 +57,7 @@ func newAbsence(t *testing.T, ahead time.Duration, setup func(remote *moveScenar
 	}
 	getItem := client.GetItemFn
 	client.GetItemFn = func(ctx context.Context, drive driveid.ID, itemID string) (*graph.Item, error) {
-		a.reads++
+		a.reads.Add(1)
 		if itemID == a.notFound {
 			return nil, graph.ErrNotFound
 		}
@@ -356,9 +357,10 @@ func TestSteps_AFolderNotFoundYetCostsNoReadOfWhatIsInIt(t *testing.T) {
 	a.sync(aDay, false)
 	a.listed, a.notFound = before, folder
 	a.sync(time.Second, true)
-	a.listed, a.notFound, a.reads = nil, "", 0
+	a.listed, a.notFound = nil, ""
+	a.reads.Store(0)
 	a.sync(time.Second, false)
-	assert.LessOrEqual(t, a.reads, 1)
+	assert.LessOrEqual(t, a.reads.Load(), int64(1))
 	want := map[string]string{"e": "/"}
 	for i := range 5 {
 		want["e/"+strconv.Itoa(i)] = "in d"
