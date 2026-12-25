@@ -55,11 +55,16 @@ func (d *decider) holdDeletes() {
 }
 
 // deletesOn are the items a side has and the other lost, without those the
-// user confirmed, and how many of them would be deleted as things stand.
+// user confirmed, and how many of them would be deleted as things stand. A
+// folder here that OneDrive never had, which is why it has no ID, gave way to
+// another (join, givesWay): nobody deleted it.
 func (d *decider) deletesOn(on Side) (gone []*row, deletes int) {
 	for _, x := range d.rows {
 		if x.Sides[on.Other()].Presence != Gone || x.Sides[on].Presence != Has ||
 			d.policy.Approved[ItemSide{Item: x.Key, Side: on}] {
+			continue
+		}
+		if on == Here && x.Sides[OneDrive].Facts.ID == "" {
 			continue
 		}
 		gone = append(gone, x)

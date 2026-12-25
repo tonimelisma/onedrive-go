@@ -282,3 +282,72 @@ func TestDecide_AHeldDeleteOfAReplacedFileHasTheIDItHad(t *testing.T) {
 	require.GreaterOrEqual(t, at, 0)
 	require.Equal(t, had, d.seen.by[d.Held[at].Item].Sides[OneDrive].Facts.ID)
 }
+
+// Validates: R-6.2.5
+//
+// A folder that only this side has goes when another takes its place: that is
+// what sync decided, and nobody deleted it. OneDrive never had it, so it has no
+// ID, and a hold of other deletes at a later look does not take it in.
+func TestDecide_AFolderThatGaveWayHereIsNoDeleteToHold(t *testing.T) {
+	t.Parallel()
+
+	const top, folder, deleted = 0, 1, 130
+	for _, c := range []struct {
+		name string
+		make func(known *Known, look *Look) (goes string)
+	}{
+		{"an empty new one", func(_ *Known, look *Look) string {
+			look[OneDrive].Entries[folder].Name = newID
+			look[Here].Entries = append(look[Here].Entries, Entry{
+				Ref: newID, Parent: look[Here].Entries[top].Ref, Name: newID, Type: syncdomain.ItemTypeFolder,
+			})
+
+			return newID
+		}},
+		{"the old one of an item that is another here now", func(known *Known, look *Look) string {
+			at := Place{Parent: Root, Name: "renamed there"}
+			item := Item{Key: known.NextKey, Type: syncdomain.ItemTypeFolder, Agreed: &Agreement{Place: at}}
+			known.NextKey++
+			item.Sides[Here] = Held{Presence: Has, Place: at}
+			item.Sides[OneDrive] = Held{Presence: Has, Place: at, Facts: Facts{ID: at.Name}}
+			known.Items = append(known.Items, item)
+			look[OneDrive].Entries = append(look[OneDrive].Entries, Entry{
+				Ref: at.Name, Name: newID, Type: syncdomain.ItemTypeFolder, Facts: Facts{ID: at.Name},
+			})
+			for _, name := range []string{at.Name, newID} {
+				look[Here].Entries = append(look[Here].Entries, Entry{Ref: name, Name: name, Type: syncdomain.ItemTypeFolder})
+			}
+
+			return at.Name
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			known, look := benchDrive(400)
+			goes := c.make(&known, look)
+			goesNow := func(d *Decision) bool {
+				return slices.ContainsFunc(openWork(d, syncdomain.SyncBidirectional).Ready(), func(step Step) bool {
+					return step.Kind == Delete && step.Side == Here && step.Before.Place.Name == goes
+				})
+			}
+			first := decideAnswered(t, known, look)
+			require.Empty(t, first.Held)
+			require.True(t, goesNow(first))
+
+			for _, x := range first.Items {
+				at := slices.IndexFunc(known.Items, func(was Item) bool { return was.Key == x.Key })
+				if at < 0 {
+					at = len(known.Items)
+					known.Items = append(known.Items, Item{})
+				}
+				known.Items[at] = *x
+			}
+			known.NextKey = first.nextKey()
+			deleteThere(look, deleted)
+			next := decideAnswered(t, known, look)
+			require.Len(t, next.Held, deleted)
+			require.True(t, goesNow(next))
+		})
+	}
+}

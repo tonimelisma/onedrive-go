@@ -299,7 +299,10 @@ restored without its contents, a wrong but complete answer of OneDrive
   user can say which
   (`TestRunOnce_ARebindOntoAFolderWithoutAMountPointHoldsItsDeletes`).
 
-Moves never count. The rest of the sync runs. The hold is worked out on every
+Moves never count, nor does a folder here that gave way to another without
+ever having been on OneDrive: nobody deleted it
+(`TestDecide_AFolderThatGaveWayHereIsNoDeleteToHold`). So each delete that waits
+is of an item with an ID on OneDrive. The rest of the sync runs. The hold is worked out on every
 look, so it ends by itself when the files are back.
 
 The engine writes what waits to `held_deletes`, for `status` (condition
