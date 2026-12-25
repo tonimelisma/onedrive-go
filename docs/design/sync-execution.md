@@ -705,7 +705,13 @@ path and reports the boundary it finds in the stored form.
 
 Local delete keeps the ordinary per-item safety rule:
 
-- if the file still hashes to the synced hash, delete it
+- if the file is the one the look saw, by its identity, and still hashes to
+  the synced hash, delete it
+- if another file was put at the name since, keep it, also when it has the same
+  content: it is newer than the delete ([sync-decision.md](sync-decision.md)),
+  and may be the only one the user has left
+  (`TestExecutor_LocalDelete_AnEqualFilePutThereSinceIsKept`). A disk that tells
+  no file identities leaves the content alone to judge by
 - if the file changed after planning, do **not** delete newer local content;
   return a stale-precondition/superseded outcome so the engine replans from
   current truth without retrying that exact old delete

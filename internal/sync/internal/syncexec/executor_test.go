@@ -1871,6 +1871,33 @@ func TestExecutor_LocalDelete_HashMatch(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr), "file should have been deleted")
 }
 
+// Validates: R-2.17.2, R-6.2.4, R-6.4.9
+//
+// What the user put at the name since the look is newer than the delete, also
+// with the content of the file that was there.
+func TestExecutor_LocalDelete_AnEqualFilePutThereSinceIsKept(t *testing.T) {
+	t.Parallel()
+
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	e := NewExecution(cfg)
+	absPath := syncfixture.WriteExecTestFile(t, syncRoot, "report.txt", "content")
+	hash, err := driveops.ComputeQuickXorHashContext(t.Context(), absPath)
+	require.NoError(t, err)
+	looked, err := e.syncTree.IdentityNoFollow("report.txt")
+	require.NoError(t, err)
+	action := &ActionForTest{
+		Type:   syncdomain.ActionLocalDelete,
+		Path:   "report.txt",
+		ItemID: "item1",
+		Local:  &HereForTest{Hash: hash, LocalDevice: looked.Device, LocalInode: looked.Inode, LocalBirthTime: looked.BirthTime, LocalHasIdentity: true},
+	}
+	require.NoError(t, os.Rename(syncfixture.WriteExecTestFile(t, syncRoot, "copy.txt", "content"), absPath))
+
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.FileExists(t, absPath)
+}
+
 // Validates: R-6.2.4, R-6.4.1, R-2.8.10
 func TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition(t *testing.T) {
 	t.Parallel()

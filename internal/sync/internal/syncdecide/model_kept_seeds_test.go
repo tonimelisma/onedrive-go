@@ -288,3 +288,13 @@ func TestModel_Seed730016364_ATemporaryNameOnADiskThatWasAwayIsStillKnown(t *tes
 
 	playSeed(t, "everything", 730016364)
 }
+
+// Validates: R-2.17.2, R-6.4.9
+//
+// A file was deleted on OneDrive and here, and the user put their last file with
+// its content at its name before sync carried out the delete. That one stays.
+func TestModel_Seed740056091_AnEqualFilePutThereSinceIsKept(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "clock set back", 740056091)
+}

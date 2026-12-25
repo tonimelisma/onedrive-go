@@ -629,9 +629,9 @@ func (m *modelSync) tryToAct(step *runningStep) (Facts, Version, bool) {
 }
 
 // takeForEqual lets t be the file of the item that is deleted when the user put
-// it where an equal one of that item was, which is still there too. A delete
-// proves the content, which is what a file is (ADR 0004), and not which of two
-// equal files it takes.
+// it where an equal one of that item was, which is still there too. On a disk that
+// does not tell the two apart a delete proves the content, which is what a file is
+// (ADR 0004), and not which of two equal files it takes.
 func (s *fakeSide) takeForEqual(t *thing, item int) {
 	for _, id := range slices.Sorted(maps.Keys(s.things)) {
 		if other := s.things[id]; !t.folder && !other.folder && t.origin != item && other.origin == item && other.content == t.content {
@@ -658,14 +658,14 @@ func (m *modelSync) removeOtherHalf(step *runningStep, t *thing) bool {
 }
 
 // isAsBefore is the live check: the item is where and what sync last knew. As the
-// executor does, it refuses another folder that was put at the name of a known one, and a
+// executor does, it refuses another entry that was put at the name of a known one, and a
 // file here whose inode changed since, unless it is to be deleted: its content decides then.
 func (m *modelSync) isAsBefore(step *runningStep, t *thing) bool {
 	s := m.w.sides[step.Side]
 	place := step.Before.On()
 	parent, known := m.idOf(place.Parent, step.Side)
 	was, is := &step.Before.Facts, s.facts(t, t.body)
-	if t.folder && was.HasIdentity && is.HasIdentity && !synctree.SameIdentity(was.Identity, is.Identity) {
+	if was.HasIdentity && is.HasIdentity && !synctree.SameIdentity(was.Identity, is.Identity) {
 		return false
 	}
 	if !t.folder && step.Side == Here && step.Kind != Delete && was.ChangeTime != is.ChangeTime {

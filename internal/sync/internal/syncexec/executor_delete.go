@@ -233,7 +233,9 @@ func (e *Executor) DeleteLocalFile(ctx context.Context, work *StepWork, local st
 }
 
 // verifyLocalDeleteContent is S4, read through the descriptor that will be
-// removed: the file must hash to the content the action names. Without a hash
+// removed: the file must be the one the look saw and hash to the content the
+// action names. Another file put there since is newer than the delete, also with
+// the same content: it may be the only one the user has left. Without a hash
 // nothing is proven, however well size and mtime agree, since an in-place edit
 // can keep both: the file is kept.
 func (e *Executor) verifyLocalDeleteContent(ctx context.Context, work *StepWork, f *os.File, info os.FileInfo) error {
@@ -241,6 +243,10 @@ func (e *Executor) verifyLocalDeleteContent(ctx context.Context, work *StepWork,
 	if expected == "" {
 		return fmt.Errorf("%w: local delete unverifiable for %s (no synced hash; size=%d mtime=%d)",
 			syncdomain.ErrActionPreconditionChanged, work.Path, info.Size(), info.ModTime().UnixNano())
+	}
+
+	if other := work.otherFile(info); other != "" {
+		return stalePreconditionError("local delete source %s changed %s", work.Path, other)
 	}
 
 	currentHash, err := e.hashOpenFile(ctx, f)
