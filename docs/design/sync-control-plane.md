@@ -100,7 +100,7 @@ resolves configured drives and compiles them into
 
 One-shot and watch startup bind the owner control socket before parent engines
 start. Each run owns its parent child-work snapshot cache; those snapshots are
-discarded with the one-shot/run instead of living on the
+discarded with the run instead of living on the
 `Orchestrator`. On startup, reload, and parent snapshot events the control
 plane:
 

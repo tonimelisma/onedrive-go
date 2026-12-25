@@ -38,6 +38,14 @@ func (ph *permissionHandler) handleLocalPermission(
 
 	ph.rootInaccessibleReported.Store(false)
 
+	if issueType == syncdomain.IssueLocalReadDenied {
+		// A folder that cannot be read is observation's: the next look finds it
+		// and leaves what is in it alone, and only a look that reads it again ends
+		// that (R-2.10.13). No block scope stands for it here, and work blocked
+		// without one would never be tried again.
+		return localFilePermissionEvidence(r.Path, issueType)
+	}
+
 	// Probed by the spelling on disk, which on a byte-exact filesystem can
 	// differ from the stored NFC path (R-2.13.2); the boundary found is
 	// reported back in the stored form.
@@ -53,7 +61,7 @@ func (ph *permissionHandler) handleLocalPermission(
 	parentDir := filepath.Dir(absPath)
 
 	if isDirAccessible(ph.syncTree, parentDir) {
-		if issueType == syncdomain.IssueLocalWriteDenied && !isDirWritable(parentDir) {
+		if !isDirWritable(parentDir) {
 			// Listable but not writable: every write into this directory
 			// fails, so it is one boundary with a timed write trial, not a
 			// per-file denial that only the file's own retry revisits

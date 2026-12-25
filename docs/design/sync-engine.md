@@ -1857,8 +1857,11 @@ Ownership splits by access kind:
   normal reconcile backoff; they are not promoted into `block_scopes` unless a
   later probe proves a subtree-wide boundary
 
-Permission handling may still tag blocked `retry_work` with a read-boundary
-`ScopeKey` for derived truth and reporting, but only
+Work an action finds unreadable is the file's own failure, whether the file or
+a folder above it cannot be read: retry work with the condition
+`local_read_denied` and a retry of its own, never blocked under the folder, for
+which no scope stands whose trial could end the block
+(`TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork`). Only
 `ScopeKey.PersistsInBlockScopes()` outcomes may materialize `block_scopes`
 rows.
 

@@ -104,34 +104,49 @@ func TestPermissionApply_ActivateTimedRemoteWriteScope_PersistsRetryWorkAndScope
 	assert.Equal(t, scopeKey, blockScopes[0].Key)
 }
 
-// Validates: R-2.14.1
-func TestPermissionApply_ReadBoundaryScope_DoesNotPersistBlockScopeRow(t *testing.T) {
+// Validates: R-2.10.13, R-2.14.1
+//
+// A folder that turned unreadable after the scan refuses the action, and by
+// the next look it is readable again: the action waits for its retry, not for
+// a scope that no trial ends.
+func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a folder without read permission, so nothing is denied")
+	}
 
-	eng := newSingleOwnerEngine(t)
+	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+	setupWatchEngine(t, eng)
 	flow := testEngineFlow(t, eng)
-	scopeKey := syncdomain.SKPermLocalRead("Private")
+	folder := filepath.Join(syncRoot, "Private")
+	require.NoError(t, os.Mkdir(folder, 0o000))
+	current := flow.sched.Track(&syncdomain.Action{
+		Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("Private/file.txt"), Path: "Private/file.txt",
+	}, 1)
 
-	require.NoError(t, flow.applyPermissionFailureEvidence(t.Context(), nil, &syncdomain.ActionCompletion{
-		Item:       syncfixture.ItemAt("Private/file.txt"),
-		Path:       "Private/file.txt",
-		ActionType: syncdomain.ActionDownload,
-	}, permissionEvidence{
-		Kind:         permissionEvidenceBoundaryDenied,
-		BoundaryPath: "Private",
-		TriggerPath:  "Private/file.txt",
-		IssueType:    syncdomain.IssueLocalReadDenied,
-	}))
+	handled, err := flow.maybeHandlePermissionFailure(t.Context(), &syncdomain.ResultDecision{}, current,
+		syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+			Item:       syncfixture.ItemAt("Private/file.txt"),
+			Path:       "Private/file.txt",
+			ActionType: syncdomain.ActionUpload,
+			Err:        os.ErrPermission,
+			ErrMsg:     "permission denied",
+		}), syncdomain.NewSyncedSnapshot(nil))
+	require.NoError(t, err)
+	require.True(t, handled)
 
-	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
-	require.Len(t, retryRows, 1)
-	assert.Equal(t, "Private/file.txt", retryRows[0].Path)
-	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked)
-
+	rows := listRetryWorkForTest(t, eng.store, t.Context())
+	require.Len(t, rows, 1)
+	assert.False(t, rows[0].Blocked, "no block scope covers the folder, so nothing would ever try it again")
+	assert.Equal(t, syncdomain.IssueLocalReadDenied, rows[0].ConditionType, "status says why it waits")
+	assert.NotZero(t, rows[0].NextRetryAt)
 	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, blockScopes, "read-boundary outcomes must not materialize block_scopes rows")
+	assert.Empty(t, blockScopes)
+
+	require.NoError(t, os.Chmod(folder, 0o700)) //nolint:gosec // a folder the test's own user may read and enter
+	assert.Equal(t, []syncdomain.RetryWorkKey{rows[0].Work().Key()},
+		flow.sched.DueRetries(time.Unix(0, rows[0].NextRetryAt)), "the action runs again when its retry is due")
 }
 
 // Validates: R-2.10.33, R-2.14.1

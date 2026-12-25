@@ -150,10 +150,15 @@ func TestPermHandler_HandleLocalPermission_SyncRootInaccessible(t *testing.T) {
 	assert.Equal(t, syncdomain.IssueLocalReadDenied, decision.IssueType)
 }
 
-func TestPermHandler_HandleLocalPermission_DirectoryLevel(t *testing.T) {
+// Validates: R-2.10.13
+//
+// A folder that cannot be read is observation's to find and to clear. A
+// failure under it is the file's own, tried again on its own curve: a block
+// under a folder that no block scope covers is one nothing ever tries again.
+func TestPermHandler_HandleLocalPermission_AnUnreadableFolderIsTheFilesOwnDenial(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
-		t.Skip("root reads a folder without read permission, so no boundary is denied")
+		t.Skip("root reads a folder without read permission, so nothing is denied")
 	}
 
 	ph, syncRoot := newTestPermHandler(t, nil)
@@ -161,18 +166,23 @@ func TestPermHandler_HandleLocalPermission_DirectoryLevel(t *testing.T) {
 	subDir := filepath.Join(syncRoot, "blocked")
 	require.NoError(t, os.MkdirAll(subDir, 0o750))
 	require.NoError(t, os.Chmod(subDir, 0o000))
-	r := &syncdomain.ActionCompletion{
+
+	read := ph.handleLocalPermission(t.Context(), &syncdomain.ActionCompletion{
 		Path:       "blocked/file.txt",
-		ActionType: syncdomain.ActionDownload,
+		ActionType: syncdomain.ActionUpload,
 		ErrMsg:     "permission denied",
-	}
+	})
+	assert.Equal(t, localFilePermissionEvidence("blocked/file.txt", syncdomain.IssueLocalReadDenied), read)
 
-	decision := ph.handleLocalPermission(t.Context(), r)
-
-	require.NotEqual(t, permissionEvidenceNone, decision.Kind)
-	assert.Equal(t, permissionEvidenceBoundaryDenied, decision.Kind)
-	assert.Equal(t, syncdomain.IssueLocalReadDenied, decision.IssueType)
-	assert.Equal(t, "blocked", decision.BoundaryPath)
+	write := ph.handleLocalPermission(t.Context(), &syncdomain.ActionCompletion{
+		Path:              "blocked/file.txt",
+		ActionType:        syncdomain.ActionDownload,
+		ErrMsg:            "permission denied",
+		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
+	})
+	assert.Equal(t,
+		localDirectoryPermissionEvidence("blocked", "blocked/file.txt", syncdomain.IssueLocalWriteDenied), write,
+		"a write into it is refused for the whole folder, whose block scope tries again")
 }
 
 func TestPermHandler_HandleLocalPermission_FileLevel(t *testing.T) {

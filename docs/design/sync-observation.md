@@ -431,7 +431,7 @@ drive's compiled `contentFilter`. The filter is product visibility policy only:
 structural exclusions or OneDrive admissibility validation.
 
 Full local observation persists the current visible local snapshot to
-`local_state`. A filter change causes the run mount to restart; the
+`local_state`. A filter change causes the watched mount to restart; the
 startup/full local observation then rewrites `local_state` under the new
 visibility rules. Local observation also uses the filter early to avoid walking,
 hashing, watching, and reporting issues for ignored or out-of-include paths.

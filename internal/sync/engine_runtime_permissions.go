@@ -252,33 +252,24 @@ func (flow *engineFlow) recordPermissionRetryWork(
 }
 
 // recordPermissionBoundaryDenied records work blocked under the boundary a
-// permission probe found. A write boundary is kept in block_scopes: its scope
-// row is written with the blocked row, in one transaction, and the scope is
-// then activated. A read boundary is observation's (it has no block_scopes
-// row), so the work is only recorded blocked under it.
+// permission probe found: its scope row is written with the blocked row, in
+// one transaction, and the scope is then activated.
 func (flow *engineFlow) recordPermissionBoundaryDenied(
 	ctx context.Context,
 	work syncdomain.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 ) (*syncdomain.RetryWorkRow, error) {
-	var activation *blockActivation
-	if scopeKey.PersistsInBlockScopes() {
-		prepared, err := flow.prepareBlockActivation(syncdomain.ScopeUpdateResult{
-			Block:         true,
-			ScopeKey:      scopeKey,
-			ConditionType: scopeKey.ConditionType(),
-		})
-		if err != nil {
-			return nil, err
-		}
-		activation = prepared
+	activation, err := flow.prepareBlockActivation(syncdomain.ScopeUpdateResult{
+		Block:         true,
+		ScopeKey:      scopeKey,
+		ConditionType: scopeKey.ConditionType(),
+	})
+	if err != nil {
+		return nil, err
 	}
 	row, err := flow.recordPermissionBlockedRetry(ctx, work, scopeKey, activation)
 	if err != nil {
 		return nil, fmt.Errorf("record permission retry_work for %s: %w", work.Path, err)
-	}
-	if activation == nil {
-		return row, nil
 	}
 	if err := flow.applyBlockActivation(ctx, activation); err != nil {
 		return nil, err
