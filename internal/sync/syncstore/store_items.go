@@ -60,12 +60,20 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 			return fmt.Errorf("syncstore: removing item %d: %w", key, err)
 		}
 	}
-	for _, named := range []bool{false, true} { // an item gives its ID up before another gets it
+	// A first look saves every item of the drive: the statement is read once.
+	save, err := tx.PrepareContext(ctx, sqlSaveItem())
+	if err != nil {
+		return fmt.Errorf("syncstore: preparing to save items: %w", err)
+	}
+	defer save.Close() //nolint:errcheck // statement handle release; the write itself is checked at Exec
+
+	// An item gives its ID up before another gets it.
+	for _, named := range []bool{false, true} {
 		for _, item := range d.Items {
 			if (item.Sides[syncdecide.OneDrive].Facts.ID != "") != named {
 				continue
 			}
-			err = saveItemTx(ctx, tx, item)
+			err = saveItem(item, func(args []any) (sql.Result, error) { return save.ExecContext(ctx, args...) })
 			if err != nil {
 				return err
 			}
@@ -181,11 +189,16 @@ func sqlSaveItem() string {
 }
 
 func saveItemTx(ctx context.Context, tx sqlTxRunner, item *syncdecide.Item) error {
+	return saveItem(item, func(args []any) (sql.Result, error) { return tx.ExecContext(ctx, sqlSaveItem(), args...) })
+}
+
+// saveItem has exec run sqlSaveItem for item.
+func saveItem(item *syncdecide.Item, exec func(args []any) (sql.Result, error)) error {
 	args, err := itemArgs(item)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, sqlSaveItem(), args...); err != nil {
+	if _, err := exec(args); err != nil {
 		return fmt.Errorf("syncstore: saving item %d: %w", item.Key, err)
 	}
 
