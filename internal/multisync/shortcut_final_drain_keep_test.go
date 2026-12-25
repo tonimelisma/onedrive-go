@@ -118,6 +118,8 @@ func TestClassifyShortcutChildDrainReport_CleanOnlyWhenTheLocalTreeMayGo(t *test
 // A final drain whose child run left work without a failed action keeps the
 // removed shared folder's local copy: the parent is not told the drain
 // finished, so it releases nothing, and the child's state is not purged.
+//
+//stress:repeat
 func TestRunOnce_FinalDrainChildThatLeftWorkKeepsItsLocalCopy(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

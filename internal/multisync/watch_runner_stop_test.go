@@ -81,6 +81,8 @@ func finalDrainMount(t *testing.T, parent *StandaloneMountConfig, bindingID stri
 // describes the old runner and must not touch the new one.
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestHandleWatchRunnerEvent_EventFromReplacedRunnerIsIgnored(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:replaced-runner-example-com", "Replaced")
 	setupXDGIsolation(t, rd.CanonicalID)
@@ -116,6 +118,8 @@ func TestHandleWatchRunnerEvent_EventFromReplacedRunnerIsIgnored(t *testing.T) {
 // final drain's result.
 //
 // Validates: R-6.3.9, R-2.4.8
+//
+//stress:repeat
 func TestHandleWatchRunnerEvent_EventFromReplacedFinalDrainChildIsIgnored(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -151,6 +155,8 @@ func TestHandleWatchRunnerEvent_EventFromReplacedFinalDrainChildIsIgnored(t *tes
 // runner kept running and the drain never started.
 //
 // Validates: R-6.3.9, R-2.4.8
+//
+//stress:repeat
 func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:normal-to-drain-example-com", "NormalToDrain")
 	setupXDGIsolation(t, parent.CanonicalID)
@@ -233,6 +239,8 @@ func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.
 // goroutine's stack, the stuck one's included.
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestRetireWatchRunner_TimeoutFailsClosed(t *testing.T) {
 	h := newBackoffHarness(t)
 	release := make(chan struct{})
@@ -282,6 +290,8 @@ func TestRetireWatchRunner_TimeoutFailsClosed(t *testing.T) {
 // closed the same way a stop does.
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestRetireWatchRunner_EngineCloseTimeoutFailsClosed(t *testing.T) {
 	h := newBackoffHarness(t)
 	release := make(chan struct{})
@@ -412,6 +422,8 @@ func (f *stuckStopFixture) handle(ctx context.Context, runners map[mountID]*watc
 // each of these waited on the runner's done channel with no limit.
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestWatchRunnerStopPaths_ARunnerThatDoesNotStopFailsClosed(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -508,6 +520,8 @@ func TestWatchRunnerStopPaths_ARunnerThatDoesNotStopFailsClosed(t *testing.T) {
 // shutdown stays inside the service manager's stop timeout.
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestRetireAllWatchRunners_StuckDrivesShareOneStopBound(t *testing.T) {
 	f := newStuckStopFixture(t, false)
 	clock := newTestClock()
@@ -589,6 +603,8 @@ func (w *stuckWatch) result(t *testing.T) error {
 // client the sync is stopping, and starts nothing in the drive's place.
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestRunWatch_StuckRunnerOnReloadEndsTheWatchWithAnError(t *testing.T) {
 	w := startStuckWatch(t, "personal:stuck-reload-example-com", "StuckReload")
 
@@ -610,6 +626,8 @@ func TestRunWatch_StuckRunnerOnReloadEndsTheWatchWithAnError(t *testing.T) {
 // rather than 130 and a service manager restarts it.
 //
 // Validates: R-6.3.9, R-6.6.27
+//
+//stress:repeat
 func TestRunWatch_StuckRunnerOnShutdownEndsTheWatchWithAnError(t *testing.T) {
 	w := startStuckWatch(t, "personal:stuck-shutdown-example-com", "StuckShutdown")
 
@@ -627,6 +645,8 @@ func TestRunWatch_StuckRunnerOnShutdownEndsTheWatchWithAnError(t *testing.T) {
 // for its done channel.
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestStartWatchRunner_CancelledRunnerDoesNotBlockOnAFullEventChannel(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -748,6 +768,8 @@ func receiveBeforeReturn[T any](t *testing.T, ch <-chan T, returned <-chan error
 // drive's included.
 //
 // Validates: R-6.3.9, R-2.9.4, R-6.10.10
+//
+//stress:repeat
 func TestRunWatch_OwnerLockHeldUntilRunnersDrain(t *testing.T) {
 	first := testStandaloneMount(t, "personal:lock-drain-example-com", "LockDrain")
 	second := testStandaloneMount(t, "personal:lock-drain-second-example-com", "LockDrainSecond")

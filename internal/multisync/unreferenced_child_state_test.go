@@ -104,6 +104,8 @@ func (f *unreferencedStateFixture) runOnce(t *testing.T, opts syncengine.RunOpti
 // drive still has, and no file that only looks like state.
 //
 // Validates: R-2.4.25
+//
+//stress:repeat
 func TestSyncStart_RemovesTheStateOfASharedFolderNoDriveHas(t *testing.T) {
 	for _, tc := range []struct {
 		name string

@@ -287,13 +287,13 @@ func TestNightlyReportIssueNamesTheFailedStepsOfAJobWithoutAFailedTest(t *testin
 	remote := newClaimRemote(t, "")
 	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure}, nightlyReportJobEntry())
 	remote.jobLogs["13"] = stressStepLog(t, "upload stalled\n") +
-		failedStepLog(t, VerifyStress, stressSyncConcurrencyRaceStepName, "")
+		failedStepLog(t, VerifyStress, stressSyncRaceStepName, "")
 
 	runNightlyReport(t, remote, false)
 	require.Len(t, remote.issues, 1)
 	body := remote.issues[0].body
 	assert.Contains(t, body, "- `stress`: failed; failed steps: "+
-		"`step-stress-multisync-race-repeated`, `step-stress-sync-concurrency-race-repeated`\n")
+		"`step-stress-sync-concurrency-race-repeated`, `step-stress-sync-tree-race-repeated`\n")
 	assert.NotContains(t, body, "upload stalled")
 }
 

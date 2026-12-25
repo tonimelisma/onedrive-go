@@ -107,20 +107,24 @@ agreed on, today the `synced` view of the store.
   form of
   [LI-20261115-02](#li-20261115-02-the-stress-lanes-race-runs-of-the-sync-tree-ran-past-a-fixed-40-minute-deadline)
 - Seen: step `multisync-race-repeated` of job `stress`, run 51774495367 on
-  `a77190d5`.
+  `a77190d5`, and again, after a first fix, in run 51798138058.
 - Evidence: the step ended at its deadline after 5 to 6 passes, 4 to 5 minutes
   each. The test that ran then was 3 s old. Fifty passes had taken 8m50s in
-  run 51569659682 of the day before.
-- Cause: #1373 added 56 tests of shared folders, each a series of real syncs:
-  916 a pass, one test after another, since each set `XDG_DATA_HOME` for the
-  whole process. They wait for nothing: a CPU profile shows SQLite preparing
-  statements, and about 30% of it in `checkptr`, which `-race` turns on.
-- Fix: the tests hand their data folder to the orchestrator and run in
-  parallel. A synced start takes one sync instead of three, since the second
-  and third changed nothing in any of the 89 starts of a pass: 738 syncs are
-  left. The repeated steps build SQLite without `checkptr`, which took a pass
-  from 527 to 250 core-seconds. What is left is the syncs themselves, so one
-  pass may take 60 seconds on a runner and the step 75 minutes.
+  run 51569659682 of the day before. In the second run the step ended at a
+  deadline of 75 minutes after 38 passes, about 117 s each.
+- Cause: the lane repeated the marked tests of the sync tree, but every test of
+  the multisync package, concurrent or not. #1373 added 56 tests of shared
+  folders there, each a series of real one-shot syncs checked by the state they
+  end in. Repeating them looks for nothing that one race run of them does not,
+  and it cost nearly all of the step.
+- Fix: one rule for both trees. One step, `sync-concurrency-race-repeated`,
+  repeats the tests marked `//stress:repeat` in the sync tree and in multisync,
+  where the mark stands on the tests of what goroutines do to each other. The
+  full tier still runs every test under the race detector once a night.
+- First fix, which did not hold: the shared-folder tests run in parallel and
+  start from one sync instead of three, which stays, and the step got 60 seconds
+  a pass, 75 minutes in all, and SQLite without `checkptr`, which are gone. The
+  60 seconds were an estimate from another host, never seen on a runner.
 - Tried and dropped: SQLite without the race detector. It reported 13 races
   inside `encoding/json` that are none, because the linker kept that build's
   copy of the generic code in `sync.Map`.
@@ -1639,13 +1643,12 @@ deadline come from it. The deadline is that many times the race profile's
 deadline for the host's cores (`raceSyncTimeoutForCores`): 90 minutes on a
 CI runner, 360 on a 2-core host
 (`TestRunVerifyStressSyncRaceStepTakesTheRaceDeadlineOncePerRun`). The
-fifty-times sync step runs declared members, not a name pattern, the
-multisync step every test of its package, and each deadline is the step's
-stated budget for one pass times the fifty runs times a margin: 25 minutes
-for multisync and 75 for the sync members on a runner
-(`TestStressRepeatedStepsDeadlinesFollowFromTheirPassBudget`). The
-`stress` job's `timeout-minutes` is 200, the three steps' deadlines on a
-runner (25 + 75 + 90 minutes) plus setup
+fifty-times step runs marked tests, not a name pattern, and its deadline is
+its stated budget for one pass times the fifty runs times a margin: 75
+minutes on a runner
+(`TestStressRepeatedStepDeadlineFollowsFromItsPassBudget`). The
+`stress` job's `timeout-minutes` is 175, the two steps' deadlines on a
+runner (75 + 90 minutes) plus setup
 (`TestCIJobTimeoutsCoverEveryGoTestDeadline`).
 Promoted docs: [system.md](../design/system.md)
 

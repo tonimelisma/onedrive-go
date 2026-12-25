@@ -342,6 +342,8 @@ func controlTestClient(socketPath string) *http.Client {
 }
 
 // Validates: R-2.9.1
+//
+//stress:repeat
 func TestControlSocketServer_PermissionsStaleCleanupAndRuntimeDirRemoval(t *testing.T) {
 	t.Parallel()
 
@@ -520,6 +522,8 @@ func TestRunOnce_ZeroMounts(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestRunOnce_OneMount_Success(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:test-example-com", "Test")
 	cfg := testOrchestratorConfig(t, rd)
@@ -584,6 +588,8 @@ func occupyControlSocket(t *testing.T, path string) (release func()) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestRunOnce_TwoMounts_OneFailsOneSucceeds(t *testing.T) {
 	rd1 := testStandaloneMount(t, "personal:fail-example-com", "Failing")
 	rd2 := testStandaloneMount(t, "personal:ok-example-com", "Working")
@@ -628,6 +634,7 @@ func TestRunOnce_TwoMounts_OneFailsOneSucceeds(t *testing.T) {
 // Validates: R-2.4.8
 //
 //nolint:funlen // Final-drain regression keeps parent and child lifecycle setup in one scenario.
+//stress:repeat
 func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSuccess(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -775,6 +782,8 @@ func TestBuildEngineWork_FinalDrainChildPreservesDryRunOption(t *testing.T) {
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_AFailedLastSyncKeepsTheSharedFoldersPath(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -822,6 +831,8 @@ func TestRunOnce_AFailedLastSyncKeepsTheSharedFoldersPath(t *testing.T) {
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -866,6 +877,8 @@ func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testin
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_DropsStaleChildSkipAfterParentPublishesRunnableChild(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -918,6 +931,8 @@ func TestRunOnce_DropsStaleChildSkipAfterParentPublishesRunnableChild(t *testing
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -966,6 +981,8 @@ func TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip(t *testing.T) 
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestRunOnce_InitialStartupFailureDoesNotBlockRunnableMount(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:healthy-example-com", "Healthy")
 	cfg := testOrchestratorConfig(t, rd)
@@ -995,6 +1012,8 @@ func TestRunOnce_InitialStartupFailureDoesNotBlockRunnableMount(t *testing.T) {
 }
 
 // Validates: R-2.4, R-6.8
+//
+//stress:repeat
 func TestRunOnce_PanicRecovery(t *testing.T) {
 	rd1 := testStandaloneMount(t, "personal:panic-example-com", "Panicking")
 	rd2 := testStandaloneMount(t, "personal:stable-example-com", "Stable")
@@ -1074,6 +1093,8 @@ func TestPrepareMountWork_ThreadsWebsocketConfig(t *testing.T) {
 }
 
 // Validates: R-2.8.5
+//
+//stress:repeat
 func TestStartWatchRunner_ThreadsWebsocketConfig(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:watch-websocket-example-com", "WatchWebsocket")
 	rd.EnableWebsocket = true
@@ -1125,6 +1146,8 @@ func TestStartWatchRunner_ThreadsWebsocketConfig(t *testing.T) {
 // just have deleted. A catalog that cannot be read starts nothing either.
 //
 // Validates: R-3.7.5
+//
+//stress:repeat
 func TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:watch-signed-out-example-com", "Signed out")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -1170,6 +1193,8 @@ func TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds(t *testi
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -1236,6 +1261,8 @@ func TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile(t *testin
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -1301,6 +1328,8 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 // keeps the other's local copy.
 //
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestHandleFinalDrainWatchRunnerEvent_SaysNothingOfADrainStillRunning(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -1338,6 +1367,8 @@ func TestHandleFinalDrainWatchRunnerEvent_SaysNothingOfADrainStillRunning(t *tes
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestRunOnce_ContextCanceled(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:cancel-example-com", "Cancel")
 	cfg := testOrchestratorConfig(t, rd)
@@ -1375,6 +1406,8 @@ func TestRunOnce_EngineFactoryError(t *testing.T) {
 }
 
 // Validates: R-6.10.7
+//
+//stress:repeat
 func TestRunOnce_EngineFactoryError_IsolatesAffectedMount(t *testing.T) {
 	rd1 := testStandaloneMount(t, "personal:storefail-example-com", "StoreFail")
 	rd2 := testStandaloneMount(t, "personal:healthy-example-com", "Healthy")
@@ -1421,6 +1454,8 @@ func TestRunOnce_EngineFactoryError_IsolatesAffectedMount(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:bootstrap-example-com", "Bootstrap")
 	setupXDGIsolation(t, parent.CanonicalID)
@@ -1487,6 +1522,8 @@ func TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *testi
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents(t *testing.T) {
 	parentA := testStandaloneMount(t, "personal:parent-a-example-com", "ParentA")
 	parentB := testStandaloneMount(t, "personal:parent-b-example-com", "ParentB")
@@ -1553,6 +1590,8 @@ func TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents(t *testing.T)
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:parent-publishing-example-com", "Parent")
 	setupXDGIsolation(t, parent.CanonicalID)
@@ -1615,6 +1654,8 @@ func TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint(t *testing.T
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_EmptySnapshotDoesNotConsumeOneShotChildStart(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:empty-then-child-example-com", "Parent")
 	setupXDGIsolation(t, parent.CanonicalID)
@@ -1669,6 +1710,8 @@ func TestRunOnce_EmptySnapshotDoesNotConsumeOneShotChildStart(t *testing.T) {
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestRunOnce_DelaysFinalDrainAckUntilPublishingParentSafePoint(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -1742,6 +1785,8 @@ func TestRunOnce_DelaysFinalDrainAckUntilPublishingParentSafePoint(t *testing.T)
 }
 
 // Validates: R-2.4.8, R-6.3.4
+//
+//stress:repeat
 func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -1806,6 +1851,8 @@ func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:watch-bootstrap-example-com", "WatchBootstrap")
 	cfgPath := writeTestConfig(t, parent.CanonicalID)
@@ -1869,6 +1916,8 @@ func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *test
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestRunWatch_ReconcilesChildRunnersFromLiveParentSnapshot(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:watch-live-pub-example-com", "WatchLivePub")
 	cfgPath := writeTestConfig(t, parent.CanonicalID)
@@ -2026,6 +2075,8 @@ func shortcutSnapshot(
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
 	firstParent := testStandaloneMount(t, "personal:watch-scope-a-example-com", "ScopeA")
 	secondParent := testStandaloneMount(t, "personal:watch-scope-b-example-com", "ScopeB")
@@ -2120,6 +2171,8 @@ func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestHandleWatchRunnerEvent_IgnoresStaleParentSnapshotEvents(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:watch-stale-event-example-com", "WatchStaleEvent")
 	setupXDGIsolation(t, parent.CanonicalID)
@@ -2214,6 +2267,8 @@ func TestHandleWatchRunnerEvent_IgnoresStaleParentSnapshotEvents(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:watch-replace-example-com", "WatchReplace")
 	setupXDGIsolation(t, parent.CanonicalID)
@@ -2293,6 +2348,8 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:watch-parent-restart-example-com", "WatchRestart")
 	setupXDGIsolation(t, parent.CanonicalID)
@@ -2387,6 +2444,8 @@ func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t 
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:parent-exit-example-com", "ParentExit")
 	setupXDGIsolation(t, parent.CanonicalID)
@@ -2535,6 +2594,8 @@ func TestRunOnce_ZeroDriveID_ReportsError(t *testing.T) {
 }
 
 // Validates: R-2.9.1
+//
+//stress:repeat
 func TestRunOnce_ControlSocketBlocksWatchOwner(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:owner-lock-example-com", "OwnerLock")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -2581,6 +2642,8 @@ func TestRunOnce_ControlSocketBlocksWatchOwner(t *testing.T) {
 //
 // A pass that finds the control socket taken builds no engine, a dry run
 // included.
+//
+//stress:repeat
 func TestRunOnce_BindsControlSocketBeforeEngineStartup(t *testing.T) {
 	for name, opts := range map[string]syncengine.RunOptions{"a pass": {}, "a dry run": {DryRun: true}} {
 		t.Run(name, func(t *testing.T) {
@@ -2612,6 +2675,8 @@ func TestRunOnce_BindsControlSocketBeforeEngineStartup(t *testing.T) {
 }
 
 // Validates: R-2.9.1
+//
+//stress:repeat
 func TestRunWatch_BindsControlSocketBeforeEngineStartup(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:watch-owner-lock-first-example-com", "WatchOwnerLockFirst")
 	setupXDGIsolation(t, rd.CanonicalID)
@@ -2735,6 +2800,8 @@ func (h mockShortcutChildAckHandle) AcknowledgeChildArtifactsPurged(
 // --- RunWatch ---
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestOrchestrator_RunWatch_SingleMount(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:watch1-example-com", "Watch1")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -2764,6 +2831,8 @@ func TestOrchestrator_RunWatch_SingleMount(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestOrchestrator_RunWatch_MultiMount(t *testing.T) {
 	rd1 := testStandaloneMount(t, "personal:multi1-example-com", "Multi1")
 	rd2 := testStandaloneMount(t, "personal:multi2-example-com", "Multi2")
@@ -2795,6 +2864,7 @@ func TestOrchestrator_RunWatch_MultiMount(t *testing.T) {
 	synctest.StopWatch(t, cancel, done)
 }
 
+//stress:repeat
 func TestOrchestrator_RunWatch_SkipsIncompatibleStoreMountWhenAnotherMountStarts(t *testing.T) {
 	rd1 := testStandaloneMount(t, "personal:healthy-example-com", "Healthy")
 	rd2 := testStandaloneMount(t, "personal:reset-example-com", "Reset")
@@ -2836,6 +2906,7 @@ func TestOrchestrator_RunWatch_SkipsIncompatibleStoreMountWhenAnotherMountStarts
 	synctest.StopWatch(t, cancel, done)
 }
 
+//stress:repeat
 func TestOrchestrator_RunWatch_ReturnsStartupFailureWhenNoMountStarts(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:reset-example-com", "Reset")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -2863,6 +2934,8 @@ func TestOrchestrator_RunWatch_ReturnsStartupFailureWhenNoMountStarts(t *testing
 // wrapper restarted it every interval until a resume. It must start, report
 // the paused state as ready, idle, and start the drive when a reload finds
 // it resumed.
+//
+//stress:repeat
 func TestOrchestrator_RunWatch_IdlesWhenAllMountsPausedUntilOneIsResumed(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:paused-example-com", "Paused")
 	rd.Paused = true
@@ -2911,6 +2984,8 @@ func TestOrchestrator_RunWatch_IdlesWhenAllMountsPausedUntilOneIsResumed(t *test
 }
 
 // Validates: R-2.9.1
+//
+//stress:repeat
 func TestOrchestrator_RunWatch_ClosesControlSocketWhenStartupValidationFails(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:reset-close-example-com", "ResetClose")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -2929,6 +3004,8 @@ func TestOrchestrator_RunWatch_ClosesControlSocketWhenStartupValidationFails(t *
 }
 
 // Validates: R-2.9.1, R-2.9.2
+//
+//stress:repeat
 func TestOrchestrator_ControlSocket_StatusAndStop(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:control-example-com", "Control")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -3019,6 +3096,8 @@ func postControlConfirmDeletes(t *testing.T, socketPath string, body string) (in
 // does not sync, or one that names no held set, confirms nothing.
 //
 // Validates: R-6.2.17, R-2.9.2, R-2.9.3
+//
+//stress:repeat
 func TestOrchestrator_ControlSocket_ConfirmDeletesReachesTheDrivesEngine(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:confirm-example-com", "Confirm")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -3090,6 +3169,8 @@ func TestOrchestrator_ControlSocket_ConfirmDeletesReachesTheDrivesEngine(t *test
 // A watch whose control server stopped would sync on with no way to pause,
 // reload or query it. The watch ends with the error instead, so the CLI
 // exits 1 and a service manager restarts it.
+//
+//stress:repeat
 func TestRunWatch_ControlServerExitEndsTheWatch(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:control-exit-example-com", "ControlExit")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -3132,6 +3213,8 @@ func TestRunWatch_ControlServerExitEndsTheWatch(t *testing.T) {
 }
 
 // Validates: R-2.9.1
+//
+//stress:repeat
 func TestOrchestrator_OneShotControlSocket_StatusAndRejectsNonStatus(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:oneshot-example-com", "OneShot")
 	cfg := testOrchestratorConfig(t, rd)
@@ -3169,6 +3252,8 @@ func TestOrchestrator_OneShotControlSocket_StatusAndRejectsNonStatus(t *testing.
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestOrchestrator_Reload_AddDrive(t *testing.T) {
 	rd1 := testStandaloneMount(t, "personal:existing-example-com", "Existing")
 	rd2CID := driveid.MustCanonicalID("personal:added-example-com")
@@ -3215,6 +3300,8 @@ func TestOrchestrator_Reload_AddDrive(t *testing.T) {
 }
 
 // Validates: R-2.4.1, R-2.4.2
+//
+//stress:repeat
 func TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount(t *testing.T) {
 	rd1 := testUnnamedMount(t, "personal:filter-reload-a-example-com")
 	rd2 := testUnnamedMount(t, "personal:filter-reload-b-example-com")
@@ -3282,6 +3369,8 @@ func TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount(t *tes
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestOrchestrator_Reload_RemoveMount(t *testing.T) {
 	rd1 := testStandaloneMount(t, "personal:keep-example-com", "Keep")
 	rd2 := testStandaloneMount(t, "personal:remove-example-com", "Remove")
@@ -3326,6 +3415,8 @@ func TestOrchestrator_Reload_RemoveMount(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestOrchestrator_Reload_PausedMount(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:pausetest-example-com", "PauseTest")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -3369,6 +3460,8 @@ func TestOrchestrator_Reload_PausedMount(t *testing.T) {
 }
 
 // Validates: R-2.4, R-2.9.3
+//
+//stress:repeat
 func TestOrchestrator_Reload_InvalidConfig(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:invalidcfg-example-com", "InvalidCfg")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -3418,6 +3511,8 @@ func TestOrchestrator_Reload_InvalidConfig(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestOrchestrator_Reload_EmitsMountLocalCompilationFailures(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:reload-healthy-example-com", "ReloadHealthy")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -3478,6 +3573,8 @@ func TestOrchestrator_Reload_EmitsMountLocalCompilationFailures(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestOrchestrator_Reload_TimedPauseExpiry(t *testing.T) {
 	rd := testUnnamedMount(t, "personal:timedpause-example-com")
 
@@ -3541,6 +3638,8 @@ func TestOrchestrator_Reload_TimedPauseExpiry(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestOrchestrator_RunWatch_ZeroMounts(t *testing.T) {
 	cfg := testOrchestratorConfig(t)
 	orch := NewOrchestrator(cfg)
@@ -3610,6 +3709,8 @@ func writeTestConfigMulti(t *testing.T, cfgPath string, cid1 driveid.CanonicalID
 // A drive whose shared folders cannot be set up has two startup results, its
 // own and the setup failure; it is still one selected drive, so a sentence
 // that counts what the user selected says one drive.
+//
+//stress:repeat
 func TestRunOnce_DriveWhoseSharedFoldersCannotBeSetUpIsOneSelectedDrive(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:setup-failure-example-com", "SetupFailure")
 	setupXDGIsolation(t, parent.CanonicalID)

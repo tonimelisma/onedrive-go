@@ -24,6 +24,8 @@ func nextLifecycleEvent(t *testing.T, events <-chan WatchLifecycleEvent) WatchLi
 }
 
 // Validates: R-6.6.32
+//
+//stress:repeat
 func TestRunWatch_ReportsLifecycleTransitions(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:lifecycle-example-com", "Lifecycle")
 	// XDG isolation so reload mount compilation finds catalog drive identity.
@@ -83,6 +85,8 @@ func TestRunWatch_ReportsLifecycleTransitions(t *testing.T) {
 }
 
 // Validates: R-6.6.32
+//
+//stress:repeat
 func TestRunWatch_StartupFailureIsNotReady(t *testing.T) {
 	// A real startup failure, not a paused drive: a selection in which every
 	// drive is paused starts and idles as ready (R-3.4.2,

@@ -63,6 +63,8 @@ func TestMountRunner_Run_Error(t *testing.T) {
 }
 
 // Validates: R-6.8
+//
+//stress:repeat
 func TestMountRunner_Run_Panic(t *testing.T) {
 	cid := testCanonicalID(t, "personal:panic-example-com")
 	dr := &MountRunner{
@@ -85,6 +87,8 @@ func TestMountRunner_Run_Panic(t *testing.T) {
 }
 
 // Validates: R-6.8
+//
+//stress:repeat
 func TestMountRunner_Run_PanicWithError(t *testing.T) {
 	cid := testCanonicalID(t, "personal:panic-err-example-com")
 	dr := &MountRunner{
@@ -108,6 +112,8 @@ func TestMountRunner_Run_PanicWithError(t *testing.T) {
 // to the log below WARN so default and --quiet consoles are not flooded.
 //
 // Validates: R-6.8
+//
+//stress:repeat
 func TestMountRunner_Run_PanicIsLoggedAtErrorWithStack(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	dr := &MountRunner{
@@ -132,6 +138,8 @@ func TestMountRunner_Run_PanicIsLoggedAtErrorWithStack(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestMountRunner_Run_ContextCanceled(t *testing.T) {
 	cid := testCanonicalID(t, "personal:cancel-example-com")
 	dr := &MountRunner{

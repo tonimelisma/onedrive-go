@@ -60,8 +60,8 @@ const (
 
 // Go test deadlines of the live profiles; the race and seeds profiles keep
 // theirs beside their steps (verify_race.go, verify_seeds.go), the stress
-// lane's repeated steps derive theirs from a budget for one pass
-// (stressRepeatedStep.timeout), its race runs of the sync tree take the race
+// lane's repeated step derives its own from a budget for one pass
+// (stressRepeatedCommand), its race runs of the sync tree take the race
 // profile's once per run (stressSyncRaceTimeout), and the unit tiers', the
 // race profile's and the linter's scale with the cores (deadlineForCores).
 // Every go test a profile starts names its own, and the deadlines one CI
@@ -956,7 +956,6 @@ func verifyStepNames() []verifyStepName {
 		fullE2ESerialSyncBucketName,
 		fullE2ESerialWatchSharedBucketName,
 		integrationStepName,
-		stressMultisyncRaceStepName,
 		stressSyncConcurrencyRaceStepName,
 		stressSyncRaceStepName,
 		raceStepName,
@@ -976,7 +975,7 @@ func (name verifyStepName) runsGoTest() bool {
 	switch name {
 	case unitTestsStepName, shortUnitTestsStepName, changedUnitTestsStepName, authPreflightStepName, fastFixturePreflightStepName,
 		fastE2EStepName, fullFixturePreflightStepName, fullE2EParallelMiscBucketName, fullE2ESerialSyncBucketName,
-		fullE2ESerialWatchSharedBucketName, integrationStepName, stressMultisyncRaceStepName,
+		fullE2ESerialWatchSharedBucketName, integrationStepName,
 		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName, seedsStepName, failedTestRerunStepName:
 		return true
 	case formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,

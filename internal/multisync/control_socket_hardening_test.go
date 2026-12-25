@@ -197,6 +197,8 @@ func sendControlRequest(t *testing.T, socketPath, method, path string) (int, syn
 }
 
 // Validates: R-2.9.7
+//
+//stress:repeat
 func TestControlSocketServer_SetsReadIdleAndHeaderLimits(t *testing.T) {
 	t.Parallel()
 
@@ -230,6 +232,8 @@ func TestControlSocketServer_SetsReadIdleAndHeaderLimits(t *testing.T) {
 //
 // A client that sends its headers and then only part of the body it promised
 // used to hold a handler and a connection for as long as it liked.
+//
+//stress:repeat
 func TestControlSocket_SlowBodyIsCutOff(t *testing.T) {
 	t.Parallel()
 
@@ -259,6 +263,8 @@ func TestControlSocket_SlowBodyIsCutOff(t *testing.T) {
 // A loop that does not take a command (it is applying a long reload, or
 // stuck) used to leave the handler waiting for as long as the client stayed.
 // Now the owner answers busy, and nothing was changed.
+//
+//stress:repeat
 func TestHandleControlRequest_LoopNotAcceptingAnswersBusy(t *testing.T) {
 	t.Parallel()
 
@@ -289,6 +295,8 @@ func TestHandleControlRequest_LoopNotAcceptingAnswersBusy(t *testing.T) {
 // A reload the loop took is applied whether or not the client is still
 // waiting, so the honest answer past the deadline is "in progress", never a
 // silence the client reads as a failure.
+//
+//stress:repeat
 func TestHandleControlRequest_SlowReloadAnswersInProgress(t *testing.T) {
 	t.Parallel()
 
@@ -315,6 +323,8 @@ func TestHandleControlRequest_SlowReloadAnswersInProgress(t *testing.T) {
 // read timeout needs no move: net/http clears the read deadline when the
 // handler starts, and a handler that set one shorter than its wait would
 // have its request context canceled under it.
+//
+//stress:repeat
 func TestHandleControlRequest_LongWaitOutlivesTheServerTimeouts(t *testing.T) {
 	t.Parallel()
 
@@ -336,6 +346,8 @@ func TestHandleControlRequest_LongWaitOutlivesTheServerTimeouts(t *testing.T) {
 // A watch owner whose control server stopped could no longer be paused,
 // reloaded or queried, and said so in one warning. The end of Serve now goes
 // to the owner's fatal channel.
+//
+//stress:repeat
 func TestStartControlSocketServer_UnexpectedServeEndIsFatal(t *testing.T) {
 	t.Parallel()
 

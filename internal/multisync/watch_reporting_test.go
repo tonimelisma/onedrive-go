@@ -59,6 +59,8 @@ func stopTestRunners(t *testing.T, runners map[mountID]*watchRunner) {
 // the drive has started in between.
 //
 // Validates: R-2.8.11
+//
+//stress:repeat
 func TestReconcileWatchRunners_AnnouncesEachStartFailureOnceUntilItChanges(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:start-fail-example-com", "StartFail")
 	setupXDGIsolation(t, rd.CanonicalID)
@@ -196,6 +198,8 @@ func (h *backoffHarness) stopWarnings() []string {
 // every time the same failure repeats.
 //
 // Validates: R-2.8.11
+//
+//stress:repeat
 func TestHandleWatchRunnerEvent_BacksOffAndWarnsOncePerDistinctRunnerFailure(t *testing.T) {
 	h := newBackoffHarness(t)
 
@@ -237,6 +241,8 @@ func TestHandleWatchRunnerEvent_BacksOffAndWarnsOncePerDistinctRunnerFailure(t *
 // the wait starts over and the error is reported again.
 //
 // Validates: R-2.8.11
+//
+//stress:repeat
 func TestHandleWatchRunnerEvent_HealthyRunResetsBackoff(t *testing.T) {
 	h := newBackoffHarness(t)
 	failure := errors.New("sync: initial sync failed: database is locked")
@@ -262,6 +268,8 @@ func TestHandleWatchRunnerEvent_HealthyRunResetsBackoff(t *testing.T) {
 // again: at once, with the first wait, and its failure is news.
 //
 // Validates: R-2.8.11
+//
+//stress:repeat
 func TestHandleWatchRunnerEvent_ADriveRemovedWhileItWaitsStartsClean(t *testing.T) {
 	h := newBackoffHarness(t)
 	failure := errors.New("sync: initial sync failed: database is locked")
@@ -286,6 +294,8 @@ func TestHandleWatchRunnerEvent_ADriveRemovedWhileItWaitsStartsClean(t *testing.
 // for the next five-minute reconcile tick.
 //
 // Validates: R-2.8.11
+//
+//stress:repeat
 func TestRunWatch_RestartsFailedRunnerWhenBackoffTimerFires(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:backoff-loop-example-com", "BackoffLoop")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -353,6 +363,8 @@ func TestRunWatch_RestartsFailedRunnerWhenBackoffTimerFires(t *testing.T) {
 // nothing current: it must not warn, and must not restart anything.
 //
 // Validates: R-2.8.11
+//
+//stress:repeat
 func TestHandleWatchRunnerEvent_IgnoresEventFromAlreadyStoppedRunner(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:stale-event-example-com", "StaleEvent")
 	setupXDGIsolation(t, rd.CanonicalID)
@@ -385,6 +397,8 @@ func TestHandleWatchRunnerEvent_IgnoresEventFromAlreadyStoppedRunner(t *testing.
 // and must not reach the event loop, where it used to become a warning.
 //
 // Validates: R-2.8.11, R-2.4.8
+//
+//stress:repeat
 func TestStartWatchRunner_CanceledFinalDrainSendsNoEvent(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
@@ -434,6 +448,8 @@ func TestStartWatchRunner_CanceledFinalDrainSendsNoEvent(t *testing.T) {
 // gives the way out instead of the socket path.
 //
 // Validates: R-2.9.1, R-2.8.2
+//
+//stress:repeat
 func TestRunOnce_ControlSocketInUseIsReportedOnceForAllDrives(t *testing.T) {
 	rd1 := testStandaloneMount(t, "personal:in-use-1-example-com", "InUse1")
 	rd2 := testStandaloneMount(t, "personal:in-use-2-example-com", "InUse2")
@@ -493,6 +509,8 @@ func TestWarnOnChange_RepeatsOfTheSameFailureStayBelowWarn(t *testing.T) {
 // other mount with it.
 //
 // Validates: R-6.3.8
+//
+//stress:repeat
 func TestRunWatch_RunnerPanicFailsOnlyThatMountAndRestartsIt(t *testing.T) {
 	capture := runFailingFirstWatchBesideASibling(t, func(*slog.Logger) error {
 		panic("watch loop exploded")
@@ -511,6 +529,8 @@ func TestRunWatch_RunnerPanicFailsOnlyThatMountAndRestartsIt(t *testing.T) {
 // usual backoff, its sibling keeps running, and the panic is not logged again.
 //
 // Validates: R-6.3.8, R-6.3.10
+//
+//stress:repeat
 func TestRunWatch_ARunEndingInAPanicErrorFailsOnlyThatMountAndRestartsIt(t *testing.T) {
 	capture := runFailingFirstWatchBesideASibling(t, func(logger *slog.Logger) error {
 		return panicguard.Recovered(logger, "in a sync timer callback", "timer exploded")
@@ -665,6 +685,8 @@ func unsavedSignInErrors(t *testing.T, capture *synctest.LogCapture) []string {
 // could not save: each distinct failure is logged once at ERROR, the
 // lifecycle hook hears when the set of unsaved files changes (the service
 // status names them while it is set), and the drives keep syncing.
+//
+//stress:repeat
 func TestRunWatch_UnsavedSignInIsLoggedOncePerDistinctFailure(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:unsaved-sign-in-example-com", "UnsavedSignIn")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -741,6 +763,8 @@ func TestRunWatch_UnsavedSignInIsLoggedOncePerDistinctFailure(t *testing.T) {
 // file was there.
 //
 // Validates: R-2.4.8, R-2.8.11
+//
+//stress:repeat
 func TestHandleWatchRunnerEvent_AFinalDrainThatLeavesSomethingWaitsBeforeItRunsAgain(t *testing.T) {
 	h := newBackoffHarness(t)
 	parent := h.orch.cfg.StandaloneMounts[0]

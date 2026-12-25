@@ -308,14 +308,14 @@ jobs:
 
   stress:
     runs-on: ubuntu-latest
-    # The sum of the stress steps' go test deadlines on a runner (75m + 75m +
-    # 90m: the two repeated steps' pass budgets times their fifty runs times
-    # the margin, then the race profile's 30 minutes once per race run of the
+    # The sum of the stress steps' go test deadlines on a runner (75m +
+    # 90m: the repeated step's pass budget times its fifty runs times the
+    # margin, then the race profile's 30 minutes once per race run of the
     # sync tree) plus 10 minutes of setup, so a hung test ends at its own
     # deadline, with a goroutine dump and a summary, not at the job's
     # (TestCIJobTimeoutsCoverEveryGoTestDeadline). Everything outside the
     # verify step took 9 seconds on 2026-11-15.
-    timeout-minutes: 250
+    timeout-minutes: 175
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

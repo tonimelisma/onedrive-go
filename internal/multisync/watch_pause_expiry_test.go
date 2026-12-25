@@ -24,6 +24,8 @@ import (
 // pause still held three minutes later). The watch loop now arms a wake-up
 // for the earliest timed pause; the reload it triggers clears the expired
 // pause from the config and starts the drive.
+//
+//stress:repeat
 func TestRunWatch_TimedPauseExpiresWithoutAReload(t *testing.T) {
 	w := newTimedPauseWatch(t)
 
@@ -61,6 +63,8 @@ func TestRunWatch_TimedPauseExpiresWithoutAReload(t *testing.T) {
 // of the loop. A loop woken inside that second, by a `status` command or a
 // tick, read the pause as over and armed nothing, so the drive stayed paused
 // for good (LI-20261220-02).
+//
+//stress:repeat
 func TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt(t *testing.T) {
 	w := newTimedPauseWatch(t)
 	ticks := make(chan time.Time)
@@ -92,6 +96,8 @@ func TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt(t *testing.T) {
 //
 // A reload that could not read the config leaves the expired pause in force.
 // The wake tries again a minute later, however often the loop runs until then.
+//
+//stress:repeat
 func TestWatchPauseExpiryWake_AReloadThatKeptThePauseIsRetried(t *testing.T) {
 	w := newTimedPauseWatch(t)
 	wake := watchPauseExpiryWake{loopWake: loopWake{orchestrator: w.orch}}

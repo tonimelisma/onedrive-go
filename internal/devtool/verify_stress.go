@@ -20,61 +20,46 @@ const millisecondsPerSecond = 1000
 // stays under them instead of silently leaving their lanes.
 const syncTestTree = "./internal/sync/..."
 
-// stressMultisyncTarget is the multisync step's package.
-const stressMultisyncTarget = "./internal/multisync"
+// stressMarkedTargets are where a test may be marked to repeat, and the
+// targets of the repeated step: the sync tree, and the package that runs
+// several of its engines at once.
+func stressMarkedTargets() []string {
+	return []string{syncTestTree, "./internal/multisync/..."}
+}
 
-// stressRepeatRuns is how many times each of the stress lane's two repeated
-// steps runs its members, as the -count of its one go test. The steps'
-// arguments, status lines and deadlines take it from here.
+// stressRepeatRuns is how many times the stress lane's repeated step runs its
+// members, as the -count of its go test. The step's arguments, status line and
+// deadline take it from here.
 const stressRepeatRuns = 50
 
-// stressUncheckedPointers builds the SQLite library of the repeated steps
-// without checkptr, the pointer check that -race turns on. The library is C
-// translated to Go, all pointer arithmetic, and the check is half of what one
-// pass of the multisync tests costs. The race detector stays on in every
-// package, the library included: with it off there, the linker may keep the
-// library's copy of shared generic code (sync.Map's), and the detector then
-// reports races that are none. The race runs of the sync tree and the full
-// tier check the library's pointers.
-const stressUncheckedPointers = "-gcflags=modernc.org/...=-d=checkptr=0"
-
-// A repeated step's go test deadline follows from what one pass of its
-// members may cost: that budget for the cores, times stressRepeatRuns, times
-// stressRepeatMargin. On a host with fewer cores than unitTestReferenceCores a
-// budget is its small-host core time divided by the cores, the rule of every
-// core-scaled deadline (deadlineForCores). The budget of one member's run
-// bounds each member the same way: a member fails its step when the slowest
-// run of the member itself or of one of its subtests is over the budget, by
-// name, instead of eating the step's deadline unseen. A step's members are the
-// tests it repeats: the marked ones, or every test of its target.
+// The repeated step's go test deadline follows from what one pass of its
+// members, the tests marked to repeat, may cost: that budget for the cores,
+// times stressRepeatRuns, times stressRepeatMargin. On a host with fewer cores
+// than unitTestReferenceCores a budget is its small-host core time divided by
+// the cores, the rule of every core-scaled deadline (deadlineForCores). The
+// budget of one member's run bounds each member the same way: a member fails
+// the step when the slowest run of the member itself or of one of its subtests
+// is over the budget, by name, instead of eating the step's deadline unseen.
 const (
-	// stressRepeatMargin is the room a repeated step's deadline leaves above
+	// stressRepeatMargin is the room the repeated step's deadline leaves above
 	// its stated cost: the same 244 sync tests took 29.5 and 39.4 minutes for
 	// fifty passes on two CI runs of 2026-11-15, a third apart.
 	stressRepeatMargin = 1.5
 
-	// stressMultisyncPassBudget is one pass of every multisync test on a CI
-	// runner. Nearly all of it is the shared-folder tests' real syncs, 738 of
-	// them. One pass took 250 core-seconds on a shared 4-core host on
-	// 2026-12-25, which is 63 s of its four cores. The small-host budget is
-	// about twice the measured core time.
-	stressMultisyncPassBudget              = 60 * time.Second
-	stressMultisyncPassSmallHostCoreBudget = 480 * time.Second
-
-	// stressSyncConcurrencyPassBudget is one pass of the sync step's members
-	// on a CI runner: fifty passes of a selection of 244 tests took 39m23s in
+	// stressRepeatPassBudget is one pass of the marked tests on a CI
+	// runner: fifty passes of a selection of 244 sync tests took 39m23s in
 	// the scheduled run of 2026-11-15, 47.3 s a pass. Two race passes of that
 	// selection on a shared 2-core host that day, 245 tests there, took 182.4
 	// and 139.7 s, and the members among them took 99% of their summed time in
 	// each; the small-host budget, 360 s a pass on 2 cores, is about twice the
 	// slower.
-	stressSyncConcurrencyPassBudget              = 60 * time.Second
-	stressSyncConcurrencyPassSmallHostCoreBudget = 720 * time.Second
+	stressRepeatPassBudget              = 60 * time.Second
+	stressRepeatPassSmallHostCoreBudget = 720 * time.Second
 
 	// stressMemberRunBudget is the longest one run of one member, or of one
-	// of its subtests, may take on a CI runner, half a pass of the sync step's
-	// members. The slowest member took 25.3 and 10.6 s in the two passes on
-	// the 2-core host, where its budget is 90 s.
+	// of its subtests, may take on a CI runner, half a pass of them all.
+	// The slowest member took 25.3 and 10.6 s in the two passes on the 2-core
+	// host, where its budget is 90 s.
 	stressMemberRunBudget              = 30 * time.Second
 	stressMemberRunSmallHostCoreBudget = 180 * time.Second
 )
@@ -84,79 +69,29 @@ func stressMemberRunBudgetFor(cores int) time.Duration {
 	return deadlineForCores(cores, stressMemberRunBudget, stressMemberRunSmallHostCoreBudget)
 }
 
-// stressRepeatedStep is one of the stress lane's two repeated steps: the
-// go test target it runs, which of its tests it runs, and what one pass of
-// them may cost.
-type stressRepeatedStep struct {
-	name   verifyStepName
-	target string
-	// marked says that the step runs the tests of its target marked to
-	// repeat (readStressMarks). A step without it runs every test of its
-	// target.
-	marked bool
-	// passBudget is one pass on a host with unitTestReferenceCores cores or
-	// more, and passSmallHostCoreBudget one pass below that, as core time.
-	passBudget              time.Duration
-	passSmallHostCoreBudget time.Duration
-}
-
-// stressRepeatedSteps are the two repeated steps, in the order they run: every
-// test of the multisync package, whose orchestrator, runners, control socket
-// and panic boundaries are concurrent throughout, and the sync tree's
-// tests marked to repeat.
-func stressRepeatedSteps() []stressRepeatedStep {
-	return []stressRepeatedStep{
-		{
-			name:                    stressMultisyncRaceStepName,
-			target:                  stressMultisyncTarget,
-			passBudget:              stressMultisyncPassBudget,
-			passSmallHostCoreBudget: stressMultisyncPassSmallHostCoreBudget,
-		},
-		{
-			name:                    stressSyncConcurrencyRaceStepName,
-			target:                  syncTestTree,
-			marked:                  true,
-			passBudget:              stressSyncConcurrencyPassBudget,
-			passSmallHostCoreBudget: stressSyncConcurrencyPassSmallHostCoreBudget,
-		},
-	}
-}
-
-// passBudgetFor is what one pass of the step's members may cost on the cores.
-func (s *stressRepeatedStep) passBudgetFor(cores int) time.Duration {
-	return deadlineForCores(cores, s.passBudget, s.passSmallHostCoreBudget)
-}
-
-// timeout is go test's deadline for the step on the cores.
-func (s *stressRepeatedStep) timeout(cores int) time.Duration {
-	return time.Duration(float64(s.passBudgetFor(cores)) * stressRepeatRuns * stressRepeatMargin)
-}
-
-// command is the step's one go test for the cores: the tests marked to
-// repeat, anchored, or every test of its target, run stressRepeatRuns times under the
-// race detector in shuffled order, through `go test -json`, so each member's
-// runs can be timed against the budget of one run. The status line names the
-// step and the number of the marked tests in place of their pattern,
-// which runs to thousands of characters.
-func (s *stressRepeatedStep) command(cores int, markedTests []string) stressCommandSpec {
-	args := []string{
-		"test", "-json", "-race", stressUncheckedPointers,
+// stressRepeatedCommand is the repeated step's one go test for the cores: the
+// marked tests, anchored, run stressRepeatRuns times under the race detector in
+// shuffled order, through `go test -json`, so each member's runs can be timed
+// against the budget of one run. The status line gives the number of the
+// marked tests in place of their pattern, which runs to thousands of
+// characters.
+func stressRepeatedCommand(cores int, markedTests []string) stressCommandSpec {
+	pass := deadlineForCores(cores, stressRepeatPassBudget, stressRepeatPassSmallHostCoreBudget)
+	timeout := time.Duration(float64(pass) * stressRepeatRuns * stressRepeatMargin)
+	head := []string{
+		"test", "-json", "-race",
 		"-count=" + strconv.Itoa(stressRepeatRuns),
 		"-shuffle=on",
-		"-timeout=" + s.timeout(cores).String(),
+		"-timeout=" + timeout.String(),
+		"-run",
 	}
-	shown := slices.Clone(args)
-	if s.marked {
-		args = append(args, "-run", "^("+strings.Join(markedTests, "|")+")$")
-		shown = append(shown, "-run", fmt.Sprintf("<tests marked %s: %d>", stressMark, len(markedTests)))
-	}
-	args = append(args, s.target)
-	shown = append(shown, s.target)
+	shown := slices.Concat(head,
+		[]string{fmt.Sprintf("<tests marked %s: %d>", stressMark, len(markedTests))}, stressMarkedTargets())
 
 	return stressCommandSpec{
-		stepName:        s.name,
+		stepName:        stressSyncConcurrencyRaceStepName,
 		statusLine:      "==> go " + strings.Join(shown, " ") + "\n",
-		args:            args,
+		args:            slices.Concat(head, []string{"^(" + strings.Join(markedTests, "|") + ")$"}, stressMarkedTargets()),
 		memberRunBudget: stressMemberRunBudgetFor(cores),
 	}
 }
@@ -177,7 +112,6 @@ func stressSyncRaceTimeout(cores int) time.Duration {
 // The stress lane's steps, in the order they run. A name holds no count, so
 // a change to how often a step repeats its tests renames no nightly key.
 const (
-	stressMultisyncRaceStepName       verifyStepName = "multisync-race-repeated"
 	stressSyncConcurrencyRaceStepName verifyStepName = "sync-concurrency-race-repeated"
 	stressSyncRaceStepName            verifyStepName = "sync-tree-race-repeated"
 )
@@ -235,26 +169,22 @@ func runStress(
 	// verify-race job on 2026-11-15; three took 31.3 minutes in this lane on
 	// 2026-11-14 and had not finished at a fixed 40-minute deadline on
 	// 2026-11-15. So fifty no longer fit any budget, and the few runs of the
-	// tree take the race profile's deadline once per run. Every test of the
-	// multisync package and the tree's marked tests of the watch, one-shot,
-	// worker-pool, cancellation and shutdown code (where the 1-in-50 flakes
-	// have come from) still run fifty times, within a budget. Every step
-	// shuffles test order, so each repetition also varies what runs beside
+	// tree take the race profile's deadline once per run. The tests marked in
+	// the tree and in the multisync package, those of the watch, worker-pool,
+	// fan-out, control socket, cancellation and shutdown code (where the
+	// 1-in-50 flakes have come from), run fifty times, within a budget. Every
+	// step shuffles test order, so each repetition also varies what runs beside
 	// what.
 	marked, err := readStressMarks(repoRoot)
 	if err != nil {
 		return wrapStressError(err)
 	}
-	repeated := stressRepeatedSteps()
-	stressCommands := make([]stressCommandSpec, 0, len(repeated)+1)
-	for i := range repeated {
-		stressCommands = append(stressCommands, repeated[i].command(cores, marked))
-	}
-	stressCommands = append(stressCommands, stressSyncRaceCommand(cores))
+	stressCommands := []stressCommandSpec{stressRepeatedCommand(cores, marked), stressSyncRaceCommand(cores)}
 
-	// Every step runs whatever an earlier one returned: a multisync flake says
-	// nothing about the sync tree, and the nightly is the only run of this
-	// lane, so stopping would hide the other steps' state for a day.
+	// Every step runs whatever an earlier one returned: a flake in fifty
+	// runs says nothing about the rest of the tree, and the nightly is the
+	// only run of this lane, so stopping would hide the other step's state for
+	// a day.
 	var stepErrs []error
 	for _, command := range stressCommands {
 		err := collector.runStepWithOutcome(command.stepName, func() (stepOutcome, error) {
@@ -273,10 +203,9 @@ func runStress(
 // (goTestTextWriter): package lines as they come, so a hang shows how far the
 // packages got, and a test's output once it failed or its package ended
 // without it. Every step fails when no package of its target ran a test, with
-// or without a -run pattern: a multisync or sync tree that lost its tests
-// verifies nothing either. Once go test exits, the step reads the captured
-// events once for each test's runs: it prints and records the slowest, and a
-// step with a budget for one member's run fails for each member that took
+// or without a -run pattern: a tree that lost its tests verifies nothing
+// either. Once go test exits, the step reads the captured events once for each
+// test's runs: it prints and records the slowest, and a step with a budget for one member's run fails for each member that took
 // longer, beside any test failure.
 func runStressCommand(
 	ctx context.Context,
