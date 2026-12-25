@@ -116,6 +116,8 @@ func TestLeftSteps_CountsEachItemOnce(t *testing.T) {
 //
 // A watch whose first look got no answer from OneDrive about an item, and had
 // nothing else to do, looks again by itself.
+//
+//stress:repeat
 func TestRunWatch_LooksAgainAfterAnUnansweredFirstLookWithNothingToDo(t *testing.T) {
 	t.Parallel()
 

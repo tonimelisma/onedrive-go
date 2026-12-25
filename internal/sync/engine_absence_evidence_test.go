@@ -539,6 +539,8 @@ func TestSteps_AFileMadeTwiceAndNeverHeardOfIsSyncsOwn(t *testing.T) {
 //
 // A poll of a running watch is dated by the clock that dates what sync does, or
 // what sync did by a clock ahead of the poll's stays newer than every listing.
+//
+//stress:repeat
 func TestWatch_APollIsDatedByTheRunsClock(t *testing.T) {
 	t.Parallel()
 
