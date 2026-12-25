@@ -38,8 +38,9 @@ func (flow *engineFlow) readItemLook(ctx context.Context, store *syncstore.SyncS
 	for _, root := range flow.roots.current() {
 		protected = append(protected, root.Path)
 	}
+	now := syncdomain.StoredTimeNano(flow.deps.now())
 	options := &syncstore.LookOptions{
-		Began: flow.remoteBegan, Answers: map[syncdecide.Read]*syncdecide.Entry{},
+		Began: flow.remoteBegan, Now: now, Answers: map[syncdecide.Read]*syncdecide.Entry{},
 		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected,
 	}
 	reader := directReader{source: flow.remote, rootID: flow.cfg.remoteRootItemID}

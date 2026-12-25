@@ -649,7 +649,9 @@ poll waits out a refresh that is running
 
 That cadence is capability-driven, not websocket-driven:
 
-- delta-based observation schedules the next full remote refresh 24 hours out
+- delta-based observation schedules the next full remote refresh 24 hours out;
+  a deadline further away than that was set by a clock that has been set back
+  since, and is due (`TestUntilFullRefresh_UsesTheSavedDeadline`)
 - enumerate-only observation schedules it 1 hour out
 
 Websocket wakeups are additive only. They wake delta polling sooner, but they

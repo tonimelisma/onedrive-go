@@ -409,6 +409,7 @@ func TestUntilFullRefresh_UsesTheSavedDeadline(t *testing.T) {
 	assert.Equal(t, time.Hour, untilFullRefresh(state, clock.Now()))
 	assert.Zero(t, untilFullRefresh(state, clock.Now().Add(2*time.Hour)), "a passed deadline is due now")
 	assert.Zero(t, untilFullRefresh(&syncdomain.ObservationState{}, clock.Now()), "none saved is due now")
+	assert.Zero(t, untilFullRefresh(state, clock.Now().Add(-24*time.Hour)), "no check is ever set so far ahead: the clock was set back")
 }
 
 // Full remote observation

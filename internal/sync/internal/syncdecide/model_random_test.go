@@ -26,6 +26,9 @@ type mix struct {
 	crash, meddle float64
 	modes, holds, holes, stale, refuses, alters, losesStore,
 	links, reuses, noBirthTimes, noIdentity bool
+	// setsBack has the clock set back before the last round by far more than
+	// the rounds that round may take.
+	setsBack bool
 }
 
 func mixes() []mix {
@@ -46,6 +49,7 @@ func mixes() []mix {
 		{name: "no identity", noIdentity: true},
 		{name: "one side, links", oneSide: true, links: true, reuses: true},
 		{name: "one side, altered", oneSide: true, alters: true},
+		{name: "clock set back", crash: 0.05, meddle: 0.1, stale: true, setsBack: true},
 	}
 }
 
@@ -82,6 +86,7 @@ const (
 	randomEdits  = 4
 	pRefuse      = 0.1
 	pLoseStore   = 0.02
+	clockSetBack = 100 * maxRounds
 )
 
 func newRandomRun(m *mix, seed int64) *randomRun {
@@ -95,6 +100,9 @@ func newRandomRun(m *mix, seed int64) *randomRun {
 	r.sync.onLook = r.user.looked
 	r.sync.onCut = func(step *runningStep) { r.user.cut[step.origin] = true }
 	r.sync.stable = m.isCalm()
+	if m.setsBack {
+		r.w.clock += clockSetBack
+	}
 
 	return r
 }
@@ -143,6 +151,11 @@ func (r *randomRun) edits(side Side) {
 
 //nolint:gocyclo // one switch per kind of trouble
 func (r *randomRun) round(last bool) error {
+	if last && r.setsBack {
+		r.trace("the clock is set back")
+		r.w.clock -= clockSetBack
+		r.w.sides[OneDrive].past, r.sync.lastSeen = nil, 0 // the numbers of before order nothing now
+	}
 	r.edits(Here)
 	r.edits(OneDrive)
 	noisy := !last

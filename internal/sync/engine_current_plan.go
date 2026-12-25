@@ -219,10 +219,11 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 }
 
 // noteListing records that everything a listing of OneDrive begun at began
-// had is in the store (remoteBegan).
+// had is in the store (remoteBegan). It is the last listing, not the latest
+// date: the clock can be set back between two.
 func (flow *engineFlow) noteListing(began time.Time) {
 	if !began.IsZero() {
-		flow.remoteBegan = max(flow.remoteBegan, syncdomain.StoredTimeNano(began))
+		flow.remoteBegan = syncdomain.StoredTimeNano(began)
 	}
 }
 

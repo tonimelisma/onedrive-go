@@ -340,6 +340,8 @@ func TestRecognize_NotFoundWithinTheLagIsNotSeenYet(t *testing.T) {
 	}{
 		{"just written", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, lag, false, Has},
 		{"written before", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, lag + 1, false, Gone},
+		{"written by a clock a little ahead", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, -lag, false, Has},
+		{"written before the clock was set back", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, -lag - 1, false, Gone},
 		{"in a folder just written", func(_, folder *Item, at int64) { folder.Sides[OneDrive].Wrote = at }, lag, true, Has},
 		{"in a folder written before", func(_, folder *Item, at int64) { folder.Sides[OneDrive].Wrote = at }, lag + 1, true, Gone},
 		{"just written into a folder that has gone", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, lag, true, Gone},
@@ -358,7 +360,7 @@ func TestRecognize_NotFoundWithinTheLagIsNotSeenYet(t *testing.T) {
 			at := slices.IndexFunc(known.Items, func(x Item) bool { return x.Type == syncdomain.ItemTypeFile })
 			file := &known.Items[at]
 			folder := &known.Items[slices.IndexFunc(known.Items, func(x Item) bool { return x.Key == file.Agreed.Place.Parent })]
-			look[OneDrive].Lag, look[OneDrive].Answers = lag, map[Read]*Entry{}
+			look[OneDrive].Lag, look[OneDrive].TakenAt, look[OneDrive].Answers = lag, look[OneDrive].Began, map[Read]*Entry{}
 			c.do(file, folder, look[OneDrive].Began-c.age)
 			side := OneDrive
 			if file.Sides[Here].Wrote != 0 {

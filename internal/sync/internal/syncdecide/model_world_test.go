@@ -254,7 +254,7 @@ func (s *fakeSide) entry(t *thing, b *body) Entry {
 
 // list reads the side as it is now.
 func (s *fakeSide) list() Listing {
-	l := Listing{Began: s.w.clock + 1, Answers: map[Read]*Entry{}}
+	l := Listing{Began: s.w.clock + 1, TakenAt: s.w.clock + 1, Answers: map[Read]*Entry{}}
 	for _, id := range slices.Sorted(maps.Keys(s.things)) {
 		if t := s.things[id]; !s.isDark(id) {
 			l.Entries = append(l.Entries, s.entry(t, t.body))
@@ -268,7 +268,7 @@ func (s *fakeSide) list() Listing {
 // remembered moment.
 func (s *fakeSide) listOld(i int) Listing {
 	past := s.past[i]
-	l := Listing{Began: past.at + 1, Answers: map[Read]*Entry{}}
+	l := Listing{Began: past.at + 1, TakenAt: s.w.clock + 1, Answers: map[Read]*Entry{}}
 	for _, id := range slices.Sorted(maps.Keys(past.things)) {
 		t, b := past.things[id], past.bodies[id]
 		l.Entries = append(l.Entries, s.entry(&t, &b))

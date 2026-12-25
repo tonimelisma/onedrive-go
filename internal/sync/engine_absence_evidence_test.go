@@ -299,6 +299,41 @@ func TestSteps_WhatSyncJustWroteIsNotSeenYet(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.12, R-2.8.4
+//
+// The clock was a month ahead when sync wrote a file, and has been set right. What
+// is dated in the future is not recent, and neither the delete nor the next full
+// check waits until that date comes.
+func TestSteps_AClockThatIsSetBackHoldsNothingUp(t *testing.T) {
+	t.Parallel()
+
+	a := newAbsence(t, 30*aDay, func(*moveScenarioRemote) {})
+	a.sync(0, false)
+	a.write("n", "N")
+	a.sync(aDay, false)
+	a.requireBoth(map[string]string{"n": "N"})
+	a.remote.removeUnreported(idAt(t, a.remote, "n"))
+	a.sync(-30*aDay, false)
+	a.requireBoth(map[string]string{})
+}
+
+// Validates: R-2.4.12
+//
+// What sync writes after the clock was set back is newer than a listing from
+// before, but not than the next one.
+func TestNoteListing_TheLastListingCountsNotTheLatestDate(t *testing.T) {
+	t.Parallel()
+
+	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
+	setupWatchEngine(t, eng)
+	rt := testWatchRuntime(t, eng)
+	now := time.Unix(3_000, 0)
+	rt.noteListing(now.Add(aDay))
+	rt.noteListing(now)
+	rt.noteListing(time.Time{})
+	assert.Equal(t, now.UnixNano(), rt.remoteBegan)
+}
+
 // Validates: R-2.4.12
 //
 // A folder sync has just moved is not found for a moment. What is known of what is

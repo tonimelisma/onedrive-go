@@ -29,8 +29,12 @@ type Entry struct {
 type Listing struct {
 	// Began orders the looks at the side: when the reading of OneDrive began,
 	// and here a number. What changed up to Lag before may be missing from it.
-	Began   int64
-	Lag     int64
+	Began int64
+	Lag   int64
+	// TakenAt is when OneDrive's listing is looked at. What sync is said to have
+	// done more than Lag later was dated by a clock that has been set back since,
+	// so nobody knows when it was.
+	TakenAt int64
 	Entries []Entry
 	// Unread is the Began of the look at which the last of the parts that this
 	// one could not read went out of sight, zero when it read everything.
@@ -506,7 +510,7 @@ func (r *reading) hides(held *Held) (hidden, leftAlone bool) {
 	for range r.rows {
 		has := held.Presence == Has
 		hidden = hidden || has && r.Unread != 0 && r.Unread >= r.missed(held)
-		late = has && r.side == OneDrive && held.changedSince(r.began)
+		late = has && r.side == OneDrive && r.mayLack(held)
 		place, _ := held.stood()
 		up := r.by[place.Parent]
 		if up == nil || up.leftAlone[r.side] || r.of[up.Key] != nil {
@@ -516,6 +520,12 @@ func (r *reading) hides(held *Held) (hidden, leftAlone bool) {
 	}
 
 	return hidden || late, false
+}
+
+// mayLack reports whether sync changed the item, or began to, so late that
+// OneDrive need not show it.
+func (r *reading) mayLack(held *Held) bool {
+	return held.changedSince(r.began) && !held.changedSince(r.TakenAt+r.Lag+1)
 }
 
 // Late are the IDs of the items OneDrive did not find, also when asked, which it

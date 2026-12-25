@@ -106,7 +106,11 @@ out.
      folder it was written into is there, or may itself be late: only the topmost
      folder that is missing with it is asked for its time. Once that folder is
      proven gone, an item that is not found either, when read by itself, went with
-     it. The run looks again once the time is over, and `status` counts what waits
+     it. A date more than `Listing.Lag` after the look itself comes from a clock that
+     was set back since, and excuses nothing
+     (`TestSteps_AClockThatIsSetBackHoldsNothingUp`; the random histories set the
+     clock back too, and fail when a wait outlasts its reason).
+     The run looks again once the time is over, and `status` counts what waits
      (`DriveStatusSnapshot.WaitingForOneDrive`). What the user did there waits for
      nothing. What OneDrive reports as deleted waits for nothing either: the
      store ends the time of the item (`sqlOutdateWrites`,

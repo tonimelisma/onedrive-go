@@ -20,6 +20,8 @@ import (
 type LookOptions struct {
 	// Began is when OneDrive's listing began.
 	Began int64
+	// Now is when the look is made.
+	Now int64
 	// Answers are the direct reads of OneDrive made for this look so far.
 	Answers map[syncdecide.Read]*syncdecide.Entry
 	// Filter says which paths sync looks at.
@@ -259,8 +261,9 @@ func (l *lookReader) readEntries(ctx context.Context, paths, ids string) error {
 	}); err != nil {
 		return err
 	}
-	l.look[syncdecide.OneDrive].Began, l.look[syncdecide.OneDrive].Lag = l.options.Began, int64(listingLag)
-	l.look[syncdecide.OneDrive].Answers = l.options.Answers
+	listing := &l.look[syncdecide.OneDrive]
+	listing.Began, listing.Lag, listing.TakenAt = l.options.Began, int64(listingLag), l.options.Now
+	listing.Answers = l.options.Answers
 
 	return nil
 }

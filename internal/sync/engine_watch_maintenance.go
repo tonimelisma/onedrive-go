@@ -58,13 +58,19 @@ func (rt *watchRuntime) recoverDroppedLocalObservation(ctx context.Context) {
 }
 
 // untilFullRefresh is how long from now the saved deadline of the next full
-// check is away: zero once it has passed, or when none is saved.
+// check is away: zero once it has passed, when none is saved, or when it is
+// further away than one is ever set: the clock has been set back since.
 func untilFullRefresh(state *syncdomain.ObservationState, now time.Time) time.Duration {
 	if !syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) {
 		return 0
 	}
 
-	return max(0, time.Unix(0, state.NextFullRemoteRefreshAt).Sub(now))
+	until := time.Unix(0, state.NextFullRemoteRefreshAt).Sub(now)
+	if until > syncdomain.FullRemoteRefreshInterval {
+		return 0
+	}
+
+	return max(0, until)
 }
 
 func (flow *observation) shouldRunFullRemoteRefresh(ctx context.Context, requested bool) (bool, error) {
