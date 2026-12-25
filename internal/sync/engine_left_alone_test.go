@@ -296,3 +296,58 @@ func TestRunOnce_ADeleteOfWhatIsLeftAloneIsNotHeld(t *testing.T) {
 		})
 	}
 }
+
+// What is new on OneDrive at the name a left-alone item had there has that name
+// and keeps it: whoever made it could not see why it is renamed, or deleted as an
+// empty folder that gives way. It comes here once the name is free here.
+//
+// Validates: R-2.3.1, R-2.4.7, R-2.4.16
+func TestRunOnce_TheNameALeftAloneItemHadIsFreeOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	for _, place := range leftAlonePlaces {
+		for name, makeNew := range map[string]func(remote *moveScenarioRemote, at string){
+			"a file":          func(remote *moveScenarioRemote, at string) { remote.addFile(t, "new", "root", at, "new\n") },
+			"an empty folder": func(remote *moveScenarioRemote, at string) { remote.addFolder("new", "root", at) },
+			"a folder": func(remote *moveScenarioRemote, at string) {
+				remote.addFolder("new", "root", at)
+				remote.addFile(t, "new-in", "new", "in.txt", "in\n")
+			},
+		} {
+			for _, at := range []string{"a.txt", "d"} {
+				t.Run(fmt.Sprintf("%s, %s at %s", place.name, name, at), func(t *testing.T) {
+					t.Parallel()
+
+					remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+					remote.addFile(t, "item-a", "root", "a.txt", "a\n")
+					remote.addFolder("item-d", "root", "d")
+					remote.addFile(t, "item-x", "item-d", "x.txt", "x\n")
+					remote.addFolder("item-place", "root", "place")
+					place.make(remote.items["item-place"])
+					eng, root := newTestEngine(t, remote.client(t))
+					runScenarioPass(t, eng)
+					remote.move("item-a", "item-place", "a.txt")
+					remote.move("item-d", "item-place", "d")
+					runScenarioPass(t, eng)
+					here := harnessLocalTree(t, root)
+
+					makeNew(remote, at)
+					there := remote.tree()
+					for range 3 {
+						runScenarioPass(t, eng)
+						require.Equal(t, there, remote.tree(), "on OneDrive all is as it was made")
+						require.Equal(t, here, harnessLocalTree(t, root), "nothing here moves away for it")
+					}
+
+					require.NoError(t, os.Rename(filepath.Join(root, at), filepath.Join(root, "mine")))
+					runScenarioPass(t, eng)
+					runScenarioPass(t, eng)
+					require.Equal(t, there, remote.tree())
+					now := harnessLocalTree(t, root)
+					assert.Equal(t, there[at], now[at], "it is here now")
+					assert.Equal(t, here[at], now["mine"], "and what had its name here still is")
+				})
+			}
+		}
+	}
+}

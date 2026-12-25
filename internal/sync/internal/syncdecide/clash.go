@@ -58,9 +58,10 @@ func (d *decider) nameApart() {
 	}
 }
 
-// claim orders those who want one name: who has it on OneDrive comes first.
+// claim orders those who want one name: who has it on OneDrive comes first. What
+// sync leaves alone there is known by the place it had before, and has it no more.
 func claim(x *row, at slot) int {
-	if there := &x.Sides[OneDrive]; there.Presence == Has && slotOf(there.Place) == at {
+	if there := &x.Sides[OneDrive]; there.Presence == Has && !x.leftAlone[OneDrive] && slotOf(there.Place) == at {
 		return 0
 	}
 
@@ -161,9 +162,9 @@ func (d *decider) join(there, here *row) []*row {
 }
 
 // givesWay lets x go when it is a folder with nothing in it and another folder
-// has its name.
+// has its name. Neither may be frozen: x would go, and to not come in its place.
 func (d *decider) givesWay(x, to *row) bool {
-	if x.isFile() || to.isFile() || x.frozen || d.inUse(x.Key, belongsIn) {
+	if x.isFile() || to.isFile() || x.frozen || to.frozen || d.inUse(x.Key, belongsIn) {
 		return false
 	}
 	has, lacks := &x.Sides[Here], &x.Sides[OneDrive]
