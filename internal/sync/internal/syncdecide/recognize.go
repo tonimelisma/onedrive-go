@@ -259,16 +259,10 @@ func (r *reading) order() error {
 	return nil
 }
 
-// countsAsThere reports whether an entry shows that its side is there. What sync
-// itself left does not, nor does lost+found, the folder fsck keeps at the root of
-// a filesystem: a disk that holds nothing else is empty.
-func (r *reading) countsAsThere(n *node) bool {
-	top := n
-	for ; top.up != nil; top = top.up {
-	}
-
-	return (n.row == nil || n.row.Sides[r.side].Aside == "") && top.Name != "lost+found"
-}
+// countsAsThere reports whether an entry shows that its side is there: all that is
+// at the root does but lost+found, the folder fsck keeps at the root of a
+// filesystem. A disk that holds nothing else is empty.
+func countsAsThere(n *node) bool { return n.up == nil && n.Name != "lost+found" }
 
 // match finds the item of every entry; an entry no item is known for becomes
 // one. Identity comes before place, so an item that moved is found before
@@ -311,9 +305,9 @@ func (r *reading) pair(x *row, n *node) bool {
 	return true
 }
 
-// places are the items by the names they stood at or were being made
-// at, temporary ones included. Who stood there at the last look comes before
-// who had lost the name, and who was aside from it comes last.
+// places are the items by the names they stood at or were being given, temporary
+// ones included. Who stood there at the last look comes before who had lost the
+// name, and who was only on the way to it comes last.
 func (r *reading) places() map[slot][]*row {
 	at := map[slot][]*row{}
 	for _, presence := range []Presence{Has, Gone, None} {
@@ -325,11 +319,7 @@ func (r *reading) places() map[slot][]*row {
 		}
 	}
 	for _, x := range r.rows {
-		held := &x.Sides[r.side]
-		if held.Aside != "" {
-			at[slotOf(held.Place)] = append(at[slotOf(held.Place)], x)
-		}
-		if b := held.Begun; b.moves() {
+		if b := x.Sides[r.side].Begun; b.moves() {
 			at[slotOf(b.To)] = append(at[slotOf(b.To)], x)
 		}
 	}
@@ -382,8 +372,7 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 		return true
 	}
 	if held.Presence == None {
-		return !isAnotherEntry(&held.Begun.Facts, &n.Facts) &&
-			(sameKnownContent(&held.Begun.Facts, &n.Facts) || r.side == OneDrive && isEmpty(&n.Facts))
+		return sameKnownContent(&held.Begun.Facts, &n.Facts) || r.side == OneDrive && isEmpty(&n.Facts)
 	}
 
 	return r.side == Here || sameKnownContent(&held.Facts, &n.Facts)
@@ -417,7 +406,7 @@ func (r *reading) takeIn() {
 			r.takeInAbsence(x)
 		}
 	}
-	r.empty[r.side] = r.known.Settled == 0 && !slices.ContainsFunc(r.nodes, r.countsAsThere)
+	r.empty[r.side] = r.known.SettledIn[Root] == 0 && !slices.ContainsFunc(r.nodes, countsAsThere)
 }
 
 func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
@@ -428,7 +417,6 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 	}
 	if held.Presence == None { // back after both sides had lost it
 		held.Version = x.nextVersion()
-		held.Facts = e.Facts
 	}
 	held.Presence, held.Missed = Has, 0
 	if held.Aside != "" && samePlace(Place{Name: held.Aside}, Place{Name: e.Name}) {
@@ -452,12 +440,9 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 func (i *Item) settle(side Side, e *Entry, seen int64) {
 	held := &i.Sides[side]
 	b := held.Begun
-	held.Begun, held.Wrote = nil, max(held.Wrote, b.At, seen)
+	held.Begun, held.Wrote = nil, max(b.At, seen)
 	switch b.Kind {
 	case Make:
-		if held.Presence != None {
-			return
-		}
 		// The other side held the item just so when the step began.
 		held.Presence, held.Place, held.Version, held.Facts = Has, b.To, b.Version, b.Facts
 		if i.isFile() && side == OneDrive && !sameKnownContent(&b.Facts, &e.Facts) {
@@ -467,7 +452,7 @@ func (i *Item) settle(side Side, e *Entry, seen int64) {
 		}
 		i.Agreed = &Agreement{Place: b.To, Version: held.Version}
 	case Write:
-		if sameKnownContent(&b.Facts, &e.Facts) || side == Here && sameEntry(&b.Facts, &e.Facts) {
+		if sameKnownContent(&b.Facts, &e.Facts) || sameEntry(&b.Facts, &e.Facts) {
 			held.Version, held.Facts = b.Version, b.Facts
 			if i.Agreed != nil {
 				i.Agreed = &Agreement{Place: i.Agreed.Place, Version: b.Version}
@@ -484,7 +469,7 @@ func (r *reading) takeInAbsence(x *row) {
 	held, begun := &x.Sides[r.side], x.Sides[r.side].Begun
 	hidden, leftAlone := r.hides(held)
 	switch {
-	case leftAlone, held.Facts.ID != "" && r.raced[held.Facts.ID]:
+	case leftAlone, r.raced[held.Facts.ID]:
 		x.frozen, x.leftAlone[r.side] = true, leftAlone
 	case held.Presence == None:
 		// Nothing there proves nothing while the request may still arrive: the
@@ -492,7 +477,7 @@ func (r *reading) takeInAbsence(x *row) {
 		if r.side == Here || x.Sides[Here].Presence != Has && begun.At < r.Began {
 			held.Begun = nil
 		}
-	case begun != nil && begun.Kind == Delete && x.Sides[r.side.Other()].Presence != Has:
+	case begun != nil && begun.Kind == Delete:
 		*held = Held{Facts: Facts{ID: held.Facts.ID}, Wrote: begun.At}
 	case hidden:
 		held.Missed, x.frozen = r.missed(held), true
@@ -514,7 +499,7 @@ func (r *reading) hides(held *Held) (hidden, leftAlone bool) {
 		late = has && r.side == OneDrive && r.mayLack(held)
 		place, _ := held.stood()
 		up := r.by[place.Parent]
-		if up == nil || up.leftAlone[r.side] || r.of[up.Key] != nil {
+		if up == nil || r.of[up.Key] != nil {
 			return hidden || late, up != nil && up.leftAlone[r.side]
 		}
 		held = &up.Sides[r.side]
@@ -583,8 +568,8 @@ func (s *Seen) partFromAnew(there []*node) {
 			continue
 		}
 		own := s.add(&Item{Type: x.Type})
-		own.Sides[OneDrive], own.frozen = x.Sides[OneDrive], x.frozen
-		x.Sides[OneDrive] = Held{Presence: Gone, Place: x.was.Sides[OneDrive].Place, Version: x.was.Sides[OneDrive].Version}
+		own.Sides[OneDrive] = x.Sides[OneDrive]
+		x.Sides[OneDrive] = Held{Presence: Gone, Place: x.was.Sides[OneDrive].Place}
 		for _, inside := range s.rows {
 			if held := &inside.Sides[OneDrive]; held.Presence == Has && held.Place.Parent == x.Key {
 				held.Place.Parent = own.Key

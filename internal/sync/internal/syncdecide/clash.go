@@ -123,7 +123,6 @@ func (d *decider) join(there, here *row) []*row {
 	// What this computer had is the start, so OneDrive's spelling stands.
 	there.Agreed = nil // until both sides spell its name alike, nothing is agreed
 	there.frozen = there.frozen || here.frozen
-	d.littered[Here][there.Key] = d.littered[Here][there.Key] || d.littered[Here][here.Key]
 	d.note(there.Key, "one item: made on both sides")
 	here.lives = false
 	here.Sides = [sides]Held{}
@@ -137,8 +136,6 @@ func (d *decider) join(there, here *row) []*row {
 			}
 		}
 	}
-	d.refs[there.Key] = append(d.refs[there.Key], d.refs[here.Key]...)
-	delete(d.refs, here.Key)
 
 	return inside
 }
@@ -154,8 +151,7 @@ func (d *decider) givesWay(x, to *row) bool {
 		has, lacks = lacks, has
 	}
 	if lacks.Presence == None {
-		*lacks = Held{Presence: Gone, Place: has.Place, Wrote: lacks.Wrote}
-		x.Agreed = &Agreement{Place: x.want.Place}
+		*lacks = Held{Presence: Gone, Place: has.Place}
 	}
 	x.lives = false
 	d.note(x.Key, "gave way: a folder with nothing in it")

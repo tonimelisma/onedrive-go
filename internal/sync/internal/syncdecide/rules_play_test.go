@@ -491,13 +491,16 @@ func TestRecognize_LeftAlone(t *testing.T) {
 		t.Parallel()
 
 		const name = "a" + syncdomain.ConflictMark + "20260102-030405"
-		p := newPlay(t, 1, "a")
-		p.step("here: put " + name + " =mine; put a =L")
-		leave(p, Here, name)
-		p.step("onedrive: put a =R")
-		p.settle()
-		require.Equal(t, readTree("a=R "+name+"=mine "+name+"-2=L"), p.w.sides[Here].tree())
-		require.Equal(t, readTree("a=R "+name+"-2=L"), p.w.sides[OneDrive].tree())
+		for side, word := range map[Side]string{Here: "here", OneDrive: "onedrive"} {
+			p := newPlay(t, 1, "a")
+			p.step(word + ": put " + name + " =mine")
+			leave(p, side, name)
+			p.step("here: put a =L")
+			p.step("onedrive: put a =R")
+			p.settle()
+			require.Equal(t, readTree("a=R "+name+"=mine "+name+"-2=L"), p.w.sides[side].tree())
+			require.Equal(t, readTree("a=R "+name+"-2=L"), p.w.sides[side.Other()].tree())
+		}
 	})
 	t.Run("it keeps its folder", func(t *testing.T) {
 		t.Parallel()
@@ -676,7 +679,9 @@ func TestRecognize_BegunSteps(t *testing.T) {
 func TestDecide_AVanishedSide(t *testing.T) {
 	t.Parallel()
 
-	for _, disk := range []string{"", "mkdir lost+found"} {
+	for disk, end := range map[string]string{
+		"": "", "mkdir lost+found": "lost+found/", "mkdir lost+found; put lost+found/f =f": "lost+found/f=f",
+	} {
 		p := newPlay(t, 1, "a b c")
 		p.sync.confirm = false
 		p.step("here: rm a; rm b; rm c")
@@ -691,7 +696,7 @@ func TestDecide_AVanishedSide(t *testing.T) {
 		require.Contains(t, p.reasons(), HeldBack)
 		p.sync.confirm = true
 		p.settle()
-		require.Equal(t, readTree("n=new "+strings.ReplaceAll(disk, "mkdir lost+found", "lost+found/")), p.w.sides[OneDrive].tree())
+		require.Equal(t, readTree("n=new "+end), p.w.sides[OneDrive].tree())
 	}
 
 	p := newPlay(t, 1, "a b")

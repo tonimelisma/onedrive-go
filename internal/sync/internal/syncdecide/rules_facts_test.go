@@ -82,7 +82,7 @@ func TestRecognize_AtANameWhoHadItComesFirst(t *testing.T) {
 	known.Items[has].Sides[Here].Place, known.Items[has].Sides[OneDrive] = place, Held{}
 	known.Items[has].Agreed = nil
 	look[OneDrive].Entries = slices.Delete(look[OneDrive].Entries, has, has+1)
-	look[Here].Entries[has].Name = place.Name
+	look[Here].Entries[has].Name, look[Here].Entries[has].Facts.Hash = place.Name, otherContent // so its content does not tell
 	look[Here].Entries = slices.Delete(look[Here].Entries, lost, lost+1)
 	for i := range known.Items {
 		known.Items[i].Sides[Here].Facts.HasIdentity = false

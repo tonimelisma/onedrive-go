@@ -163,3 +163,13 @@ func TestModel_Seed39008718_ATemporaryNameSeenLateIsTakenAway(t *testing.T) {
 
 	playSeed(t, "everything", 39008718)
 }
+
+// Validates: R-2.17.13
+//
+// A folder that gave way is deleted on both sides. Between the two deletes the
+// second one is still decided.
+func TestModel_Seed73011531_AFolderThatGaveWayGoesOnBothSides(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "both sides", 73011531)
+}

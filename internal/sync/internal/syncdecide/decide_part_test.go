@@ -122,27 +122,32 @@ func TestDecide_WhatIsLeftOutCountsForTheHold(t *testing.T) {
 
 // Validates: R-6.2.5
 //
-// A side of which only what changed is passed has not vanished.
+// A side of which only what changed is passed has not vanished: all it holds may
+// be what was left out at its root.
 func TestDecide_ASideWithSettledItemsLeftOutIsNotEmpty(t *testing.T) {
 	t.Parallel()
 
-	known, look := benchDrive(400)
-	last := len(known.Items) - 1
-	part := Known{Items: known.Items[last:], NextKey: known.NextKey}
-	part.Items[0].Sides[Here].Place.Parent = Root
-	part.Items[0].Sides[OneDrive].Place.Parent = Root
-	part.Items[0].Agreed = &Agreement{Place: part.Items[0].Sides[Here].Place, Version: 1}
-	seen := &Look{Here: {Began: look[Here].Began}, OneDrive: {Began: look[OneDrive].Began, Entries: look[OneDrive].Entries[last:]}}
-	seen[OneDrive].Entries[0].Parent = ""
-
-	vanished, err := decideOn(t, part, seen, &Policy{})
+	known, look := benchDrive(benchFilesPerFolder * 2)
+	folder, file := known.Items[benchFolder], known.Items[benchFile]
+	top := Place{Parent: Root, Name: "lost+found"}
+	folder.Agreed, file.Sides[Here].Presence = &Agreement{Place: top}, Gone
+	seen := &Look{Here: {Began: look[Here].Began}, OneDrive: {Began: look[OneDrive].Began}}
+	for side := range seen {
+		folder.Sides[side].Place = top
+		shown := look[side].Entries[benchFolder]
+		shown.Parent, shown.Name = "", top.Name
+		seen[side].Entries = []Entry{shown}
+	}
+	seen[OneDrive].Entries = append(seen[OneDrive].Entries, look[OneDrive].Entries[benchFile])
+	part := Known{Items: []Item{folder, file}, NextKey: known.NextKey, Settled: 1, SettledIn: map[Key]int{folder.Key: 1}}
+	seenPart, _, err := Recognize(part, seen)
 	require.NoError(t, err)
-	require.Len(t, vanished.Held, 1)
+	require.True(t, seenPart.empty[Here], "what is in lost+found does not count, passed or left out")
 
-	part.Settled = 1
-	deleted, err := decideOn(t, part, seen, &Policy{})
+	part.SettledIn[Root] = 1
+	seenPart, _, err = Recognize(part, seen)
 	require.NoError(t, err)
-	require.Empty(t, deleted.Held)
+	require.False(t, seenPart.empty[Here])
 }
 
 // Validates: R-6.2.5

@@ -279,8 +279,8 @@ restored without its contents, a wrong but complete answer of OneDrive
 (R-6.2.5). `holdDeletes` judges each side's deletes together:
 
 - **A side shows nothing.** Every delete on the other side waits, however few.
-  `lost+found`, which stays at the root of a disk, and what sync left itself do
-  not count as something. OneDrive empty of files that were all changed here
+  `lost+found`, which stays at the root of a disk, does not count as something,
+  nor does what is in it. OneDrive empty of files that were all changed here
   has nothing to delete, so nothing waits.
 - **Too many.** More than `max(50, 30%)` of the synced items, folders counted
   like files (`DeleteLimit`), would go on one side: all of them wait. The

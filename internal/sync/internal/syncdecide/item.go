@@ -148,9 +148,16 @@ func (i *Item) nextVersion() Version {
 	return next + 1
 }
 
-// agree records what both sides have in common now.
+// agree records what both sides have in common now. A delete that sync carried
+// out on the other side is answered: who has the item again has it anew.
 func (i *Item) agree() {
 	here, there := &i.Sides[Here], &i.Sides[OneDrive]
+	for side := range i.Sides {
+		held, other := &i.Sides[side], &i.Sides[Side(side).Other()]
+		if held.Presence == Gone && other.Presence == None && other.Begun == nil {
+			*held = Held{Facts: Facts{ID: held.Facts.ID}, Wrote: held.Wrote}
+		}
+	}
 	if here.Presence != Has || there.Presence != Has {
 		return
 	}

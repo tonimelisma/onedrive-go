@@ -25,7 +25,7 @@ func BenchmarkRecognizeAndDecide(b *testing.B) {
 			known, look := benchDrive(items)
 			for side, renamed := range [sides]string{"local-rename", "remote-rename"} {
 				if shape == renamed {
-					look[side].Entries[0].Name = "renamed"
+					look[side].Entries[0].Name = otherName
 				}
 			}
 			policy := &Policy{Now: time.Unix(1_700_000_000, 0)}
