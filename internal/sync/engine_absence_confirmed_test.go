@@ -371,7 +371,7 @@ func TestFullRefresh_AShortcutNobodyCouldAskAboutBringsTheNextOneForward(t *test
 }
 
 // Validates: R-6.2.2
-func TestFullRefresh_OrphanStillLiveOnOneDriveIsNotDeleted(t *testing.T) {
+func TestFullRefresh_AnItemTheListingOmitsIsNotDeleted(t *testing.T) {
 	t.Parallel()
 
 	const fileID = "item-a"
