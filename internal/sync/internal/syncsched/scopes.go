@@ -2,6 +2,7 @@ package syncsched
 
 import (
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
@@ -95,12 +96,28 @@ func (s *Scheduler) Scopes() []syncdomain.ActiveScope {
 	return blocks
 }
 
-// BlockingScope is the active scope that blocks work, the most specific one
-// when several do; zero when none does.
+// BlockingScope is the active scope work waits for now; zero when none blocks it
+// (FindBlockingScope).
 func (s *Scheduler) BlockingScope(work *syncexec.StepWork) syncdomain.ScopeKey {
 	s.checkOwner()
 
-	return FindBlockingScope(s.active, work)
+	return FindBlockingScope(s.active, work, s.now())
+}
+
+// MoveHeldTo holds under key the work held under other scopes that waits for key
+// now, since its time became later than theirs. Work left where it was would come
+// due there and only then be held under key, one step at a time.
+func (s *Scheduler) MoveHeldTo(key syncdomain.ScopeKey) {
+	for _, scope := range s.Scopes() {
+		if scope.Key == key {
+			continue
+		}
+		for _, task := range slices.Clone(s.heldByScope[scope.Key]) {
+			if work := s.held[task].Work; s.BlockingScope(work) == key {
+				s.Hold(work, HeldScope, key, time.Time{})
+			}
+		}
+	}
 }
 
 // EarliestPauseTrialAt is the soonest next trial among the active scopes

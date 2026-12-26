@@ -153,6 +153,34 @@ func TestEngineFlow_ProcessNormalDecision_ServiceRetryAfterBlocksTheTriggeringWo
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
 }
 
+// A step that a worker already had when its scope closed fails the same way. It
+// waits for the scope like what the scope holds back: it counts no try of its own
+// and has no retry time, which would send it again beside the scope's trial.
+//
+// Validates: R-2.10.33
+func TestEngineFlow_ProcessNormalDecision_AFailureUnderAnActiveScopeIsNoTryOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	eng := newSingleOwnerEngine(t)
+	flow := testEngineFlow(t, eng)
+	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService()})
+	before, _ := flow.sched.Scope(syncdomain.SKService())
+	completion := syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("late.txt")), Path: "late.txt"},
+		HTTPStatus: http.StatusBadGateway,
+		ErrMsg:     "bad gateway",
+	})
+	decision := classifyResult(completion)
+
+	_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, completion), nil)
+
+	require.NoError(t, err)
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()), "it did not fail by itself")
+	assert.Equal(t, map[string]syncdomain.ScopeKey{"late.txt": syncdomain.SKService()}, waitingForTest(t, eng))
+	after, _ := flow.sched.Scope(syncdomain.SKService())
+	assert.Equal(t, before, after, "one failure closes nothing again")
+}
+
 // Validates: R-2.10.5
 //
 // A scope-blocking decision names its scope twice, as the scope it blocks
@@ -730,7 +758,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackKeepsOriginalScopeWithRemaining
 	other := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.UploadForTest(syncfixture.ItemAt("other.txt")),
 		Path:    "other.txt",
-		DriveID: eng.driveID,
+		DriveID: driveid.New("other-drive"), // which the throttle does not block
 	})
 	rt.sched.Hold(other, syncsched.HeldScope, trialScopeKey, time.Time{})
 

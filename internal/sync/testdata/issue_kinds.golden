@@ -1,0 +1,981 @@
+== "case_collision"
+member: true
+condition: "case_collision" true
+condition under a service scope: case_collision
+label: file whose names OneDrive treats as the same name | files whose names OneDrive treats as the same name
+skipped, one detail: 2 files: why
+skipped, two details: 2 files whose names OneDrive treats as the same name
+scope line: Paused syncing Shared/A (case collision); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: true
+truth at its path: {Local:case_collision Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: true, with a read boundary true
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "deletes_held"
+member: true
+condition: "deletes_held" true
+condition under a service scope: deletes_held
+label: file whose deletion is held until you confirm it | files whose deletion is held until you confirm it
+skipped, one detail: 2 files: why
+skipped, two details: 2 files whose deletion is held until you confirm it
+scope line: Paused syncing Shared/A (deletes held); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: false
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "disk_full"
+member: true
+condition: "disk_full" true
+condition under a service scope: disk_full
+label: file waiting for local disk space | files waiting for local disk space
+skipped, one detail: 2 files: why
+skipped, two details: 2 files waiting for local disk space
+scope line: The local disk is full or below the min_free_space reserve; downloads are paused until there is room (checking again in 1m)
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "download_integrity"
+member: true
+condition: "download_integrity" true
+condition under a service scope: download_integrity
+label: file that OneDrive served differently than it describes | files that OneDrive served differently than it describes
+skipped, one detail: 2 files: why
+skipped, two details: 2 files that OneDrive served differently than it describes
+scope line: Paused syncing Shared/A (download integrity); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: false
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "file_too_large"
+member: true
+condition: "file_too_large" true
+condition under a service scope: file_too_large
+label: file too large for OneDrive | files too large for OneDrive
+skipped, one detail: 2 files: why
+skipped, two details: 2 files too large for OneDrive
+scope line: Paused syncing Shared/A (file too large); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local:file_too_large Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: true, with a read boundary true
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "file_too_large_for_space"
+member: true
+condition: "file_too_large_for_space" true
+condition under a service scope: file_too_large_for_space
+label: file waiting for local disk space | files waiting for local disk space
+skipped, one detail: 2 files: why
+skipped, two details: 2 files waiting for local disk space
+scope line: Paused syncing Shared/A (file too large for space); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "hash_error"
+member: true
+condition: "hash_error" true
+condition under a service scope: hash_error
+label: file that could not be checked | files that could not be checked
+skipped, one detail: 2 files: why
+skipped, two details: 2 files that could not be checked
+scope line: Paused syncing Shared/A (hash error); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local:hash_error Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: false, with a read boundary true
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "invalid_filename"
+member: true
+condition: "invalid_filename" true
+condition under a service scope: invalid_filename
+label: file with names OneDrive does not allow | files with names OneDrive does not allow
+skipped, one detail: 2 files: why
+skipped, two details: 2 files with names OneDrive does not allow
+scope line: Paused syncing Shared/A (invalid filename); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local:invalid_filename Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: true, with a read boundary true
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "local_busy"
+member: true
+condition: "local_busy" true
+condition under a service scope: local_busy
+label: file busy on this computer | files busy on this computer
+skipped, one detail: 2 files: why
+skipped, two details: 2 files busy on this computer
+scope line: Paused syncing Shared/A (local busy); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "local_call_abandoned"
+member: true
+condition: "local_call_abandoned" true
+condition under a service scope: local_call_abandoned
+label: file whose local disk stopped responding | files whose local disk stopped responding
+skipped, one detail: 2 files: why
+skipped, two details: 2 files whose local disk stopped responding
+scope line: Paused syncing Shared/A (local call abandoned); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "local_cross_device"
+member: true
+condition: "local_cross_device" true
+condition under a service scope: local_cross_device
+label: file that would move across a mount point | files that would move across a mount point
+skipped, one detail: 2 files: why
+skipped, two details: 2 files that would move across a mount point
+scope line: Paused syncing Shared/A (local cross device); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "local_database_open"
+member: true
+condition: "local_database_open" true
+condition under a service scope: local_database_open
+label: file that are databases open in an application | files that are databases open in an application
+skipped, one detail: 2 files: why
+skipped, two details: 2 files that are databases open in an application
+scope line: Paused syncing Shared/A (local database open); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "local_file_too_large"
+member: true
+condition: "local_file_too_large" true
+condition under a service scope: local_file_too_large
+label: file too large for the local filesystem | files too large for the local filesystem
+skipped, one detail: 2 files: why
+skipped, two details: 2 files too large for the local filesystem
+scope line: Paused syncing Shared/A (local file too large); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "local_interrupted_removal"
+member: true
+condition: "local_interrupted_removal" true
+condition under a service scope: local_interrupted_removal
+label: file left set aside by an interrupted removal | files left set aside by an interrupted removal
+skipped, one detail: 2 files: why
+skipped, two details: 2 files left set aside by an interrupted removal
+scope line: Paused syncing Shared/A (local interrupted removal); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: false
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "local_mount_boundary"
+member: true
+condition: "local_mount_boundary" true
+condition under a service scope: local_mount_boundary
+label: folder on another filesystem inside the sync folder | folders on another filesystem inside the sync folder
+skipped, one detail: 2 folders: why
+skipped, two details: 2 folders on another filesystem inside the sync folder
+scope line: Paused syncing Shared/A (local mount boundary); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local:local_mount_boundary Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: true, with a read boundary true
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "local_mount_missing"
+member: true
+condition: "local_mount_missing" true
+condition under a service scope: local_mount_missing
+label: folder whose disk is not mounted | folders whose disk is not mounted
+skipped, one detail: 2 folders: why
+skipped, two details: 2 folders whose disk is not mounted
+scope line: Paused syncing Shared/A (local mount missing); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local:local_mount_missing Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: false, with a read boundary true
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "local_name_too_long"
+member: true
+condition: "local_name_too_long" true
+condition under a service scope: local_name_too_long
+label: file with names too long for this computer | files with names too long for this computer
+skipped, one detail: 2 files: why
+skipped, two details: 2 files with names too long for this computer
+scope line: Paused syncing Shared/A (local name too long); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "local_permission_denied"
+member: true
+condition: "local_permission_denied" true
+condition under a service scope: local_permission_denied
+label: file that cannot be written locally | files that cannot be written locally
+skipped, one detail: 2 files: why
+skipped, two details: 2 files that cannot be written locally
+scope line: Paused syncing Shared/A (local permission denied); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: perm:dir:write:a/b
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "local_read_denied"
+member: true
+condition: "local_read_denied" true
+condition under a service scope: local_read_denied
+label: file that cannot be read locally | files that cannot be read locally
+skipped, one detail: 2 files: why
+skipped, two details: 2 files that cannot be read locally
+scope line: Paused syncing Shared/A (local read denied); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: perm:dir:read:a/b
+first retry on the durable curve: false
+truth at its path: {Local:local_read_denied Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: false, with a read boundary true
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "local_read_only"
+member: true
+condition: "local_read_only" true
+condition under a service scope: local_read_only
+label: file on a read-only local filesystem | files on a read-only local filesystem
+skipped, one detail: 2 files: why
+skipped, two details: 2 files on a read-only local filesystem
+scope line: The local filesystem holding Shared/A is read-only; local changes there are paused until it is writable again (checking again in 1m)
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: local:read-only:a/b
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "local_unsyncable_replacement"
+member: true
+condition: "local_unsyncable_replacement" true
+condition under a service scope: local_unsyncable_replacement
+label: file renamed or replaced into something sync cannot use | files renamed or replaced into something sync cannot use
+skipped, one detail: 2 files: why
+skipped, two details: 2 files renamed or replaced into something sync cannot use
+scope line: Paused syncing Shared/A (local unsyncable replacement); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local:local_unsyncable_replacement Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: true, with a read boundary true
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "malware_detected"
+member: true
+condition: "malware_detected" true
+condition under a service scope: malware_detected
+label: file that OneDrive flagged as malware | files that OneDrive flagged as malware
+skipped, one detail: 2 files: why
+skipped, two details: 2 files that OneDrive flagged as malware
+scope line: Paused syncing Shared/A (malware detected); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "path_too_long"
+member: true
+condition: "path_too_long" true
+condition under a service scope: path_too_long
+label: file with paths too long for OneDrive | files with paths too long for OneDrive
+skipped, one detail: 2 files: why
+skipped, two details: 2 files with paths too long for OneDrive
+scope line: Paused syncing Shared/A (path too long); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local:path_too_long Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: true, with a read boundary true
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "quota_exceeded"
+member: true
+condition: "quota_exceeded" true
+condition under a service scope: quota_exceeded
+label: file waiting for OneDrive storage space | files waiting for OneDrive storage space
+skipped, one detail: 2 files: why
+skipped, two details: 2 files waiting for OneDrive storage space
+scope line: OneDrive storage is full; uploads are paused until space is freed (checking again in 1m)
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "rate_limited"
+member: true
+condition: "rate_limited" true
+condition under a service scope: rate_limited
+label: file waiting while OneDrive limits requests | files waiting while OneDrive limits requests
+skipped, one detail: 2 files: why
+skipped, two details: 2 files waiting while OneDrive limits requests
+scope line: OneDrive is limiting requests; pausing affected transfers and retrying in 1m
+scope line at Info: true
+clears by itself: true
+a new one makes the watch summary a warning: false
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "remote_name_twin"
+member: true
+condition: "remote_name_twin" true
+condition under a service scope: remote_name_twin
+label: file that OneDrive keeps as two items under one name here | files that OneDrive keeps as two items under one name here
+skipped, one detail: 2 files: why
+skipped, two details: 2 files that OneDrive keeps as two items under one name here
+scope line: Paused syncing Shared/A (remote name twin); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:remote_name_twin}
+truth beneath it: {Local: Remote:remote_name_twin}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "remote_read_denied"
+member: true
+condition: "remote_read_denied" true
+condition under a service scope: remote_read_denied
+label: file in OneDrive folders you cannot read | files in OneDrive folders you cannot read
+skipped, one detail: 2 files: why
+skipped, two details: 2 files in OneDrive folders you cannot read
+scope line: Paused syncing Shared/A (remote read denied); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: true
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:remote_read_denied}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: true
+
+== "remote_root_not_found"
+member: true
+condition: "remote_root_not_found" true
+condition under a service scope: remote_root_not_found
+label: file in OneDrive folders that were not found | files in OneDrive folders that were not found
+skipped, one detail: 2 files: why
+skipped, two details: 2 files in OneDrive folders that were not found
+scope line: Paused syncing Shared/A (remote root not found); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: true
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:remote_root_not_found}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: true
+
+== "remote_write_denied"
+member: true
+condition: "remote_write_denied" true
+condition under a service scope: remote_write_denied
+label: file in read-only shared folders | files in read-only shared folders
+skipped, one detail: 2 files: why
+skipped, two details: 2 files in read-only shared folders
+scope line: Paused syncing Shared/A (remote write denied); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: perm:remote:write:a/b
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "removed_folder_kept"
+member: true
+condition: "removed_folder_kept" true
+condition under a service scope: removed_folder_kept
+label: file kept in the local folder of a removed shared folder | files kept in the local folder of a removed shared folder
+skipped, one detail: 2 files: why
+skipped, two details: 2 files kept in the local folder of a removed shared folder
+scope line: Paused syncing Shared/A (removed folder kept); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: false
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: true
+cleared by a root observation: false
+
+== "request_timeout"
+member: true
+condition: "" false
+condition under a service scope: service_outage
+label: file with  | files with 
+skipped, one detail: 2 files: why
+skipped, two details: 2 files: request timeout
+scope line: Paused syncing Shared/A (request timeout); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: false
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "resource_locked"
+member: true
+condition: "" false
+condition under a service scope: service_outage
+label: file with  | files with 
+skipped, one detail: 2 files: why
+skipped, two details: 2 files: resource locked
+scope line: Paused syncing Shared/A (resource locked); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: false
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "service_outage"
+member: true
+condition: "service_outage" true
+condition under a service scope: service_outage
+label: file waiting for OneDrive to become available | files waiting for OneDrive to become available
+skipped, one detail: 2 files: why
+skipped, two details: 2 files waiting for OneDrive to become available
+scope line: OneDrive is temporarily unavailable; pausing transfers and retrying in 1m
+scope line at Info: true
+clears by itself: true
+a new one makes the watch summary a warning: false
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "transfer_url_rejected"
+member: true
+condition: "" false
+condition under a service scope: service_outage
+label: file with  | files with 
+skipped, one detail: 2 files: why
+skipped, two details: 2 files: transfer url rejected
+scope line: Paused syncing Shared/A (transfer url rejected); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: false
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "transient_conflict"
+member: true
+condition: "" false
+condition under a service scope: service_outage
+label: file with  | files with 
+skipped, one detail: 2 files: why
+skipped, two details: 2 files: transient conflict
+scope line: Paused syncing Shared/A (transient conflict); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: false
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "transient_not_found"
+member: true
+condition: "" false
+condition under a service scope: service_outage
+label: file with  | files with 
+skipped, one detail: 2 files: why
+skipped, two details: 2 files: transient not found
+scope line: Paused syncing Shared/A (transient not found); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: false
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "unauthorized"
+member: true
+condition: "authentication_required" true
+condition under a service scope: authentication_required
+label: file waiting for sign-in | files waiting for sign-in
+skipped, one detail: 2 files: why
+skipped, two details: 2 files waiting for sign-in
+scope line: Paused syncing Shared/A (unauthorized); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "unsupported_operation"
+member: true
+condition: "unsupported_operation" true
+condition under a service scope: unsupported_operation
+label: file that OneDrive refuses to handle | files that OneDrive refuses to handle
+skipped, one detail: 2 files: why
+skipped, two details: 2 files that OneDrive refuses to handle
+scope line: Paused syncing Shared/A (unsupported operation); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "upload_verification_failed"
+member: true
+condition: "upload_verification_failed" true
+condition under a service scope: upload_verification_failed
+label: file that OneDrive stored differently than uploaded | files that OneDrive stored differently than uploaded
+skipped, one detail: 2 files: why
+skipped, two details: 2 files that OneDrive stored differently than uploaded
+scope line: Paused syncing Shared/A (upload verification failed); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: false
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== "not_an_issue_type"
+member: false
+condition: "unexpected_condition" true
+condition under a service scope: unexpected_condition
+label: file with unexpected errors | files with unexpected errors
+skipped, one detail: 2 files: why
+skipped, two details: 2 files with unexpected errors
+scope line: Paused syncing Shared/A (not an issue type); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: true
+truth at its path: {Local:not_an_issue_type Remote:not_an_issue_type}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: false, with a read boundary true
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== ""
+member: false
+condition: "" false
+condition under a service scope: service_outage
+label: file with  | files with 
+skipped, one detail: 2 files: why
+skipped, two details: 2 files: 
+scope line: Paused syncing Shared/A (); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: false
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: true
+hides what is here: false, with a read boundary true
+cleared by a full local scan: false
+cleared by a root observation: false
+
+== display order
+"deletes_held"
+"authentication_required"
+"quota_exceeded"
+"service_outage"
+"rate_limited"
+"remote_write_denied"
+"remote_read_denied"
+"remote_root_not_found"
+"local_read_denied"
+"local_permission_denied"
+"invalid_filename"
+"path_too_long"
+"file_too_large"
+"case_collision"
+"remote_name_twin"
+"disk_full"
+"hash_error"
+"file_too_large_for_space"
+"local_name_too_long"
+"local_read_only"
+"local_unsyncable_replacement"
+"local_mount_boundary"
+"local_mount_missing"
+"local_interrupted_removal"
+"removed_folder_kept"
+"local_file_too_large"
+"local_busy"
+"local_call_abandoned"
+"local_cross_device"
+"unsupported_operation"
+"malware_detected"
+"local_database_open"
+"upload_verification_failed"
+"download_integrity"
+"unexpected_condition"
+"not_a_condition_key"
+""
