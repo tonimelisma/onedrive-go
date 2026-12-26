@@ -161,11 +161,17 @@ func (o *LocalObserver) walkObservedEntries(
 	chain folderChain,
 	stage string,
 ) error {
+	if err := o.watchScannedFolder(fsPath, dbRelPath); err != nil {
+		return err
+	}
 	entries, err := localpath.ReadDir(fsPath)
 	if err != nil {
 		o.logSkip("read dir failed "+stage, dbRelPath, slog.Any("error", err))
 		recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableDirectoryDetail)
 		return nil
+	}
+	if err := o.countWatchedEntries(scan, len(entries)); err != nil {
+		return err
 	}
 
 	for _, entry := range entries {
@@ -311,7 +317,7 @@ func (o *LocalObserver) addObservedDirWatches(
 		return nil
 	}
 
-	if addErr := o.addObservedWatch(watcher, fsPath, info, counts, session); addErr != nil {
+	if addErr := o.addObservedWatch(watcher, fsPath, counts, session); addErr != nil {
 		return addErr
 	}
 
@@ -321,17 +327,15 @@ func (o *LocalObserver) addObservedDirWatches(
 func (o *LocalObserver) addObservedWatch(
 	watcher FsWatcher,
 	fsPath string,
-	info os.FileInfo,
 	counts *watchSetupCounts,
 	session *watchAddSession,
 ) error {
 	cleanPath := filepath.Clean(fsPath)
 	alreadyWatched := o.watchedDirs.has(cleanPath)
 
-	addErr := watcher.Add(fsPath)
+	addErr := o.watchFolder(watcher, fsPath)
 	if addErr == nil {
 		counts.watched++
-		o.watchedDirs.add(cleanPath, info)
 		if !alreadyWatched {
 			session.record(cleanPath)
 		}
@@ -375,7 +379,7 @@ func (o *LocalObserver) addObservedDirChildrenWatches(
 	}
 
 	counts.entries += len(entries)
-	if err := o.checkWatchDescriptorBudget(counts); err != nil {
+	if err := o.checkWatchDescriptorBudget(counts.entries); err != nil {
 		return err
 	}
 
@@ -392,20 +396,16 @@ func (o *LocalObserver) addObservedDirChildrenWatches(
 	return nil
 }
 
-// checkWatchDescriptorBudget stops watch setup before kqueue would hold more
-// descriptors than the budget. kqueue keeps one open descriptor per
-// watched directory and per file inside one, so watching a large tree used
-// to exhaust the process's open-file limit; hashing, uploads and SQLite then
-// failed with EMFILE while parts of the tree silently went unwatched. Over
+// checkWatchDescriptorBudget refuses to watch folders that hold entries before
+// kqueue has more descriptors open than the budget. kqueue keeps one for each
+// watched directory and each file inside one, so watching a large tree would
+// exhaust the process's open-file limit; hashing, uploads and SQLite would then
+// fail with EMFILE while parts of the tree silently went unwatched. Over
 // budget, the runtime falls back to periodic full scans instead. A budget of
 // zero means the backend holds no per-watch descriptors (inotify).
-func (o *LocalObserver) checkWatchDescriptorBudget(counts *watchSetupCounts) error {
-	if o.descriptorBudget <= 0 {
-		return nil
-	}
-
-	projected := counts.entries + 1 // +1: the sync root's own watch
-	if projected <= o.descriptorBudget {
+func (o *LocalObserver) checkWatchDescriptorBudget(entries int) error {
+	projected := entries + 1 // +1: the sync root's own watch
+	if o.descriptorBudget <= 0 || projected <= o.descriptorBudget {
 		return nil
 	}
 
@@ -414,6 +414,18 @@ func (o *LocalObserver) checkWatchDescriptorBudget(counts *watchSetupCounts) err
 		err: fmt.Errorf("watching needs more than %d open files; the budget is %d (half the open-file limit)",
 			projected, o.descriptorBudget),
 	}
+}
+
+// countWatchedEntries adds entries of folders that a full scan reads and has
+// watched, and ends the watching, and with it the scan, over the budget.
+func (o *LocalObserver) countWatchedEntries(scan *fullScan, entries int) error {
+	scan.entries += entries
+	if o.activeWatcher == nil {
+		return nil
+	}
+	o.watchUnavailable = o.checkWatchDescriptorBudget(scan.entries)
+
+	return o.watchUnavailable
 }
 
 func (o *LocalObserver) addObservedChildWatch(

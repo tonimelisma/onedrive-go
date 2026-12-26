@@ -16,6 +16,10 @@ import (
 // checked separately.
 func checkInotifyCapacity(_ int, _ *slog.Logger) {}
 
+// oneWatchPerFolder: kqueue watches an open descriptor, and fsnotify opens one
+// for each path.
+const oneWatchPerFolder = false
+
 // watchCreateEMFILECause: without inotify, EMFILE from watcher creation is the
 // open-file limit.
 const watchCreateEMFILECause = watchCauseFileLimit
