@@ -18,12 +18,15 @@ import (
 // caseInsensitiveShortcutEngine is a parent engine on the emulated
 // case-insensitive volume with one shared folder at X2 that has no
 // folder here yet.
-func caseInsensitiveShortcutEngine(t *testing.T) (*testEngine, string) {
+func caseInsensitiveShortcutEngine(t *testing.T, configure ...func(*engineInputs)) (*testEngine, string) {
 	t.Helper()
 
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
 		withTestShortcutNamespace(inputs)
 		inputs.hooks.interposeSyncTree = synctest.CaseInsensitive
+		for _, change := range configure {
+			change(inputs)
+		}
 	})
 	recordSharedFolders(t, eng, sharedFolderAt("binding-1", "X2", nil))
 

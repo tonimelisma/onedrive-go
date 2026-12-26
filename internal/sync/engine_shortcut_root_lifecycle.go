@@ -81,21 +81,8 @@ func (s *shortcutRoots) recordRootChange(
 
 		return false, nil
 	}
-	s.logRootChange(before, after)
 
 	return true, nil
-}
-
-// logRootChange logs what one shared folder's record became.
-func (s *shortcutRoots) logRootChange(before, after *syncshortcut.ShortcutRootRecord) {
-	s.logger.Debug("shared folder state changed",
-		slog.String("binding_id", after.BindingItemID),
-		slog.String("path", after.DisplayPath()),
-		slog.String("old_path", before.DisplayPath()),
-		slog.String("from", string(before.State)),
-		slog.String("to", string(after.State)),
-		slog.String("detail", after.StateDetail),
-	)
 }
 
 // shortcutRootOnDisk returns a stored (NFC) shortcut-root path as the

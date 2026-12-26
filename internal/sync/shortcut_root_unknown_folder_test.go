@@ -493,3 +493,52 @@ func TestRunOnce_AFolderPutThereWhileItsPlaceIsComparedIsNotTaken(t *testing.T) 
 	assertSharedFolderWaits(t, remote, eng, syncshortcut.FolderReplaced.Sentence("Team", false))
 	assert.Equal(t, []string{"own.txt"}, entryNames(t, team))
 }
+
+// Validates: R-2.4.22, R-6.6.30, R-6.6.42
+//
+// The user deletes the shared folder's folder and makes an empty one of that name, before
+// a sync or after one that held the delete back. Nothing tells that the shared folder is
+// not wanted any more, so it waits, and status, the log and a watch say what to do.
+func TestRunOnce_ANewFolderAtADeletedSharedFoldersPlaceIsSaidToBeInItsWay(t *testing.T) {
+	t.Parallel()
+
+	for name, held := range map[string]bool{"before a sync": false, "after the delete was held": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			capture, logger := synctest.NewLogCapture()
+			remote, eng, syncRoot := syncedSharedFolder(t, "root", func(inputs *engineInputs) { inputs.Logger = logger })
+			watch := testEngineFlow(t, eng)
+			team, why := filepath.Join(syncRoot, "Team"), syncshortcut.FolderReplaced.Sentence("Team", false)
+			require.NoError(t, os.RemoveAll(team))
+			if held {
+				require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "docs")))
+				runScenarioPass(t, eng)
+				require.Contains(t, onlyShortcutRoot(t, eng).StateDetail, "--confirm-deletes")
+				watch.logWatchSummary(t.Context())
+			}
+			require.NoError(t, os.Mkdir(team, 0o700))
+			runScenarioPassTwice(t, eng)
+
+			assertSharedFolderWaits(t, remote, eng, why)
+			changes := capture.With("shared folder state changed")
+			require.NotEmpty(t, changes)
+			assert.Equal(t, why, changes[len(changes)-1].Attrs["detail"])
+
+			for range 2 {
+				watch.logWatchSummary(t.Context())
+			}
+			assert.Len(t, capture.With("Shared folder Team: "+why), 1)
+
+			require.NoError(t, os.Remove(team))
+			runScenarioPassTwice(t, eng)
+			watch.logWatchSummary(t.Context())
+			if held {
+				assert.Contains(t, onlyShortcutRoot(t, eng).StateDetail, "--confirm-deletes", "nothing was confirmed")
+			} else {
+				assert.NotContains(t, remote.items, "binding-1", "the shared folder is deleted now")
+				assert.Len(t, capture.With("Shared folder Team is not held up any more"), 1)
+			}
+		})
+	}
+}

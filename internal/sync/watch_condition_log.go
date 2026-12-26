@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
+	"github.com/tonimelisma/onedrive-go/internal/loglevel"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // logWatchSummary logs a periodic one-liner summary of active sync conditions
@@ -18,6 +20,10 @@ import (
 // step instead: a warning per failure streak, repeats at Debug.
 func (rt *engineFlow) logWatchSummary(ctx context.Context) {
 	conditions, err := rt.deps.store.ReadDriveConditions(ctx)
+	var sharedFolders []syncshortcut.ShortcutRootRecord
+	if err == nil {
+		sharedFolders, err = rt.deps.store.ListShortcutRoots(ctx)
+	}
 	if err != nil {
 		// The next tick reads again. A failure warns once per failure streak
 		// and logs its repeats at Debug (R-6.6.30).
@@ -34,6 +40,7 @@ func (rt *engineFlow) logWatchSummary(ctx context.Context) {
 		rt.loop.summaryReadFailing = false
 		rt.deps.logger.Info("reading the sync conditions for the watch summary works again")
 	}
+	rt.logHeldUpSharedFolders(ctx, sharedFolders)
 	summary := buildWatchConditionSummary(&conditions)
 	rt.logRemoteBlockedChanges(summary.RemoteBlocked)
 
@@ -77,6 +84,29 @@ func (rt *engineFlow) logWatchSummary(ctx context.Context) {
 	}
 
 	rt.deps.logger.Info("Sync conditions: "+breakdown+". Run 'onedrive-go status' for details.", total)
+}
+
+// logHeldUpSharedFolders says of each shared folder that something nobody asked for keeps
+// from its place, or from syncing, what `status` says of it: once, and again when that
+// changes. It is a notice and no warning, since some of it passes by itself.
+func (rt *engineFlow) logHeldUpSharedFolders(ctx context.Context, folders []syncshortcut.ShortcutRootRecord) {
+	heldUp := make(map[string]string)
+	for i := range folders {
+		path, why := folders[i].DisplayPath(), folders[i].StateDetail
+		if why == "" || !folders[i].LeavesWork() {
+			continue
+		}
+		heldUp[path] = why
+		if rt.loop.lastHeldUpFolders[path] != why {
+			rt.deps.logger.Log(ctx, loglevel.Notice, "Shared folder "+path+": "+why)
+		}
+	}
+	for path := range rt.loop.lastHeldUpFolders {
+		if _, still := heldUp[path]; !still {
+			rt.deps.logger.Log(ctx, loglevel.Notice, "Shared folder "+path+" is not held up any more")
+		}
+	}
+	rt.loop.lastHeldUpFolders = heldUp
 }
 
 // watchConditionSummaryFingerprint is the churn-suppression key for one raw
