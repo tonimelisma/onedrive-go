@@ -156,14 +156,14 @@ func TestMatchDrive_NoMatch_Error(t *testing.T) {
 
 func TestBuildResolvedDrive_GlobalDefaults(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.LogLevel = logLevelDebug
+	cfg.LogLevel = "error"
 
 	drive := &Drive{SyncDir: "~/OneDrive"}
 	resolved := buildResolvedDrive(cfg, catalogForTest(cfg), driveid.MustCanonicalID("personal:user-outlook-com"), drive, testLogger(t))
 
 	assert.Equal(t, driveid.MustCanonicalID("personal:user-outlook-com"), resolved.CanonicalID)
 	assert.False(t, resolved.Paused)
-	assert.Equal(t, logLevelDebug, resolved.LogLevel)
+	assert.Equal(t, "error", resolved.LogLevel)
 	assert.Equal(t, cfg.PollInterval, resolved.PollInterval)
 }
 

@@ -3,7 +3,11 @@ package config
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/tonimelisma/onedrive-go/internal/loglevel"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Validation range constants.
@@ -13,7 +17,6 @@ const (
 	minCheckWorkers    = 1
 	maxCheckWorkers    = 16
 	minLogRetention    = 1
-	minPollInterval    = 30 * time.Second
 )
 
 func validateTransfers(t *TransfersConfig) []error {
@@ -47,7 +50,7 @@ func validateSafety(s *SafetyConfig) []error {
 func validateSync(s *SyncConfig) []error {
 	var errs []error
 
-	errs = append(errs, validateDuration("poll_interval", s.PollInterval, minPollInterval)...)
+	errs = append(errs, validateDuration("poll_interval", s.PollInterval, syncdomain.MinPollInterval)...)
 
 	return errs
 }
@@ -79,27 +82,25 @@ func validateLogging(l *LoggingConfig) []error {
 	return errs
 }
 
+// The console's formats, as log_format names them.
 const (
-	logLevelDebug = "debug"
-	logLevelInfo  = "info"
-	logLevelWarn  = "warn"
-	logLevelError = "error"
-	logFormatAuto = "auto"
-	logFormatText = "text"
-	logFormatJSON = "json"
+	LogFormatAuto = "auto"
+	LogFormatText = "text"
+	LogFormatJSON = "json"
 )
 
 func validateLogLevel(level string) []error {
-	if !slices.Contains([]string{logLevelDebug, logLevelInfo, logLevelWarn, logLevelError}, level) {
-		return []error{fmt.Errorf("log_level: must be one of debug, info, warn, error; got %q", level)}
+	if _, known := loglevel.Parse(level); !known {
+		return []error{fmt.Errorf("log_level: must be one of %s; got %q", strings.Join(loglevel.Names(), ", "), level)}
 	}
 
 	return nil
 }
 
 func validateLogFormat(format string) []error {
-	if !slices.Contains([]string{logFormatAuto, logFormatText, logFormatJSON}, format) {
-		return []error{fmt.Errorf("log_format: must be one of auto, text, json; got %q", format)}
+	formats := []string{LogFormatAuto, LogFormatText, LogFormatJSON}
+	if !slices.Contains(formats, format) {
+		return []error{fmt.Errorf("log_format: must be one of %s; got %q", strings.Join(formats, ", "), format)}
 	}
 
 	return nil

@@ -13,7 +13,7 @@ const (
 	defaultMinFreeSpace     = "1GB"
 	defaultPollInterval     = "5m"
 	defaultLogLevel         = "debug"
-	defaultLogFormat        = "auto"
+	defaultLogFormat        = LogFormatAuto
 	defaultLogRetentionDays = 30
 	defaultActivityLog      = true
 )

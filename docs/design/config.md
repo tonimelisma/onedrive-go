@@ -300,10 +300,10 @@ This table is the authoritative config-package view of the current schema.
 | `transfer_workers` | `int` | `8` | `4..64` | `sync`, `transfer commands` | Shared transfer worker-pool size. |
 | `check_workers` | `int` | `4` | `1..16` | `sync` | Parallel local hashing worker count. |
 | `min_free_space` | `string` | `1GB` | parseable size string; `0` disables | `sync`, `get`, shared download commands | Disk reservation floor for downloads. |
-| `poll_interval` | `string` | `5m` | duration `>= 30s` | `sync --watch` | Remote observation fallback poll cadence. |
+| `poll_interval` | `string` | `5m` | duration `>= 30s` | `sync --watch` | Remote observation fallback poll cadence. The minimum is `syncdomain.MinPollInterval`. |
 | `websocket` | `bool` | `false` | boolean | `sync --watch` | Enables Socket.IO remote wakeups where supported. |
 | `dry_run` | `bool` | `false` | boolean | `sync` | Config-owned default for dry-run sync. CLI flag may override. |
-| `log_level` | `string` | `debug` | `debug`, `info`, `warn`, `error` | `all CLI` | File-log verbosity. Console verbosity is owned by `--verbose`, `--debug`, and `--quiet`. |
+| `log_level` | `string` | `debug` | `debug`, `info`, `warn`, `error` | `all CLI` | File-log verbosity; `loglevel.Names` lists the names. Console verbosity is owned by `--verbose`, `--debug`, and `--quiet`. |
 | `log_file` | `string` | `<data dir>/logs/onedrive-go.log` | path string; `~/` is expanded | `all CLI` | Where the log file goes (`LoggingConfig.LogFilePath`). Empty disables file logging. |
 | `log_format` | `string` | `auto` | `auto`, `json`, `text` | `all CLI` | Console log format. `auto` is human text: plain "Warning: …" lines at default verbosity, timestamped key=value with `--verbose`/`--debug`, and `<N>`-prefixed lines under the systemd journal. `text` forces key=value, `json` forces JSON. File logs are structured JSON. |
 | `log_retention_days` | `int` | `30` | `>= 1` | `all CLI` | Log rotation retention window. |
