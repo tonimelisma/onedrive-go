@@ -295,7 +295,8 @@ func (s *SyncStore) ListShortcutRoots(ctx context.Context) ([]syncshortcut.Short
 
 // changeShortcutRoots is the one way the recorded shortcut roots change: it reads
 // them, lets plan answer the records to keep and whether they differ, and writes
-// those, all under one lock. It refuses a change of state no shared folder can make.
+// those, all under one lock. It refuses a change of state no shared folder can make, and
+// logs what became of each shared folder, whoever changed it.
 func (s *SyncStore) changeShortcutRoots(
 	ctx context.Context,
 	plan func(current []syncshortcut.ShortcutRootRecord) (next []syncshortcut.ShortcutRootRecord, changed bool),
@@ -312,6 +313,7 @@ func (s *SyncStore) changeShortcutRoots(
 		return false, nil
 	}
 	states := make(map[string]int)
+	was := make([]syncshortcut.ShortcutRootRecord, len(records))
 	for i := range records {
 		states[string(syncshortcut.NormalizeShortcutRootRecord(&records[i]).State)]++
 		for j := range before {
@@ -321,6 +323,7 @@ func (s *SyncStore) changeShortcutRoots(
 			if err := syncshortcut.ValidateShortcutRootChange(&before[j], &records[i]); err != nil {
 				return false, fmt.Errorf("syncstore: %w", err)
 			}
+			was[i] = before[j]
 		}
 	}
 	if err := s.writeSharedFolders(records); err != nil {
@@ -331,6 +334,19 @@ func (s *SyncStore) changeShortcutRoots(
 		slog.Int("roots", len(records)),
 		slog.Any("states", states),
 	)
+	for i := range records {
+		if syncshortcut.ShortcutRootRecordsEqual(&was[i], &records[i]) {
+			continue
+		}
+		s.logger.Debug("shared folder state changed",
+			slog.String("binding_id", records[i].BindingItemID),
+			slog.String("path", records[i].DisplayPath()),
+			slog.String("old_path", was[i].DisplayPath()),
+			slog.String("from", string(was[i].State)),
+			slog.String("to", string(records[i].State)),
+			slog.String("detail", records[i].StateDetail),
+		)
+	}
 
 	return true, nil
 }

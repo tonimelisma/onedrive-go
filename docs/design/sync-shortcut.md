@@ -174,7 +174,8 @@ UTF-8 either (`FolderNameUnusable`).
 
 The drive's `SyncStore` is its one owner. Every change reads the file, plans, checks the
 change of state and replaces the file atomically, under one lock
-(`changeShortcutRoots`). A second process is kept out by the store's own lock
+(`changeShortcutRoots`), and logs of each record that differs what it was, what it is and
+the sentence that says why, whoever changed it: a placement, a listing or a scan. A second process is kept out by the store's own lock
 ([sync-store.md](sync-store.md)); `status`
 reads whichever whole file is there. No transaction covers the file and the database, so
 the order is fixed, and a stop between the two has the same told again:

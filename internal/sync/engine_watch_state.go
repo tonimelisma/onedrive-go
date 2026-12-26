@@ -25,11 +25,13 @@ type loopState struct {
 	postReplanOutbox              bool
 
 	// Deduplication for the watch summaries: the set of condition kinds last
-	// reported, the breakdown last written, and per-scope shared-folder
-	// child-set signatures.
+	// reported, the breakdown last written, per-scope shared-folder
+	// child-set signatures, and what was last said of each shared folder that
+	// is held up, by path.
 	lastSummarySignature string
 	lastSummaryBreakdown string
 	lastRemoteBlocked    map[syncdomain.ScopeKey]string
+	lastHeldUpFolders    map[string]string
 	// summaryReadFailing is set while the reads of the conditions for the
 	// watch summary fail: the streak's first failure warns, its recovery is
 	// noted once.

@@ -2196,7 +2196,11 @@ reports each fact once (R-6.6.21, R-6.6.22, R-6.6.30):
   a failing read of the conditions for it warns once per failure streak,
   repeats at Debug and notes its recovery at Info,
   `TestWatchConditionSummary_AFailedReadIsLoggedOnce`),
-  and the inotify limit once with its fix. A
+  and the inotify limit once with its fix. A shared folder that is held up is no store
+  condition, so the summary's tick reads the shared folders' records too and logs what
+  `status` says of each that leaves work, at Notice, when that starts, changes or ends
+  (`logHeldUpSharedFolders`,
+  `TestRunOnce_ANewFolderAtADeletedSharedFoldersPlaceIsSaidToBeInItsWay`). A
   blocked shared-folder cleanup is persisted and warned once when it first
   blocks (or its reason changes), retried quietly after that, and never
   returned as a pass error. A failing rescan after dropped watch events warns
