@@ -181,7 +181,7 @@ func TestRunVerifyLintRunsTheDeadCodeCheckInOnePass(t *testing.T) {
 			Stdout:   &bytes.Buffer{},
 			Stderr:   &bytes.Buffer{},
 		})
-		assert.Equal(t, tc.want, runner.deadCodeRuns, "%s %s (%v)", tc.profile, tc.pass, runErr)
+		assert.Equal(t, 2*tc.want, runner.deadCodeRuns, "%s %s asks what programs and what tests reach (%v)", tc.profile, tc.pass, runErr)
 	}
 }
 

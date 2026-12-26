@@ -152,7 +152,7 @@ func twinIssuePaths(t *testing.T, mgr *SyncStore) []string {
 	return paths
 }
 
-// walDonor creates a WAL-mode database in dir whose one table lives only in
+// walDonor (no copy: only this package's tests need it) creates a WAL-mode database in dir whose one table lives only in
 // its write-ahead log (no checkpoint has run), and returns the database's
 // path. The donor stays open until the test ends, so its files can be copied
 // as an interrupted writer would leave them.
@@ -173,8 +173,8 @@ func walDonor(t *testing.T, dir string) string {
 	return donorPath
 }
 
-// openPlainSQLite opens the database at dbPath as SQLite does by default,
-// without the store's schema or pragmas.
+// openPlainSQLite (no copy either) opens the database at dbPath as SQLite does
+// by default, without the store's schema or pragmas.
 func openPlainSQLite(t *testing.T, dbPath string) *sql.DB {
 	t.Helper()
 
