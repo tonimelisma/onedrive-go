@@ -414,3 +414,81 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	assert.Equal(t, now.Add(30*time.Second), scope.NextTrialAt, "a 429 during probation is the deadline")
 	assert.Zero(t, scope.ReleaseAllowance)
 }
+
+// rampBatchForTest is the first batch of a throttle scope that held count uploads,
+// with workers that take all of it: its trial succeeded.
+func rampBatchForTest(t *testing.T, eng *testEngine, rt *engineFlow, key syncdomain.ScopeKey, count int) []*syncexec.StepWork {
+	t.Helper()
+
+	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc()})
+	holdBlockedUploadsForTest(t, eng, rt, key, 1, count)
+	trials := rt.drainDueHeldWorkNow(t.Context())
+	require.Len(t, trials, 1)
+	rt.sched.Running(trials[0])
+	batch, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(trials[0]), syncfixture.EmptySyncedState())
+	require.NoError(t, err)
+	for _, work := range batch {
+		rt.sched.Running(work)
+	}
+
+	return batch
+}
+
+// Members of a batch end after another one closed the scope again. One that says
+// nothing about the scope does not re-arm it: the scope has the time OneDrive
+// gave, and a trial an interval from now would go out before it.
+//
+// Validates: R-6.8.24, R-2.10.5
+func TestEngineFlow_AMemberFromBeforeTheScopeClosedAgainMovesNoDeadline(t *testing.T) {
+	t.Parallel()
+
+	eng, rt, _, clock := rampTestEngine(t, 4)
+	key := syncdomain.SKThrottleDrive(eng.driveID)
+	batch := rampBatchForTest(t, eng, rt, key, 10)
+	throttled := func(work *syncexec.StepWork, retryAfter time.Duration) *syncexec.Completion {
+		return syncexec.CompletionForTest(&syncexec.Completion{
+			StepWork: work, HTTPStatus: http.StatusTooManyRequests, RetryAfter: retryAfter, Err: graph.ErrThrottled, ErrMsg: "rate limited",
+		})
+	}
+	ends := clock.Now().Add(time.Hour)
+
+	for _, completion := range []*syncexec.Completion{
+		throttled(batch[0], time.Hour),
+		throttled(batch[1], time.Second),
+		syncexec.CompletionForTest(&syncexec.Completion{StepWork: batch[2], Err: syncdomain.ErrActionPreconditionChanged}),
+	} {
+		ready, err := rt.applyRuntimeCompletionStage(t.Context(), completion, syncfixture.EmptySyncedState())
+		require.NoError(t, err)
+		assert.Empty(t, ready)
+		scope, active := rt.sched.Scope(key)
+		require.True(t, active)
+		assert.Equal(t, ends, scope.NextTrialAt)
+	}
+}
+
+// Two members of a batch run longer than the interval, so the ramp stalled and
+// the scope is tried again. That trial's success goes on with the ramp: it does
+// not wait for the two.
+//
+// Validates: R-6.8.24
+func TestEngineFlow_ATrialAfterAStalledBatchReleasesTheNextOne(t *testing.T) {
+	t.Parallel()
+
+	eng, rt, _, clock := rampTestEngine(t, 2)
+	key := syncdomain.SKThrottleDrive(eng.driveID)
+	batch := rampBatchForTest(t, eng, rt, key, 20)
+	require.Len(t, batch, 4)
+	for _, member := range batch[:2] {
+		_, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(member), syncfixture.EmptySyncedState())
+		require.NoError(t, err)
+	}
+	clock.Advance(time.Minute)
+
+	trials := rt.drainDueHeldWorkNow(t.Context())
+	require.Len(t, trials, 1)
+	rt.sched.Running(trials[0])
+	next, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(trials[0]), syncfixture.EmptySyncedState())
+
+	require.NoError(t, err)
+	assert.Len(t, next, 8)
+}
