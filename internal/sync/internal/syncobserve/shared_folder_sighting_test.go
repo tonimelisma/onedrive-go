@@ -200,6 +200,81 @@ func TestFullScan_SeesWhereASharedFoldersFolderIs(t *testing.T) {
 	}
 }
 
+// What is at a name kept for a shared folder is seen only when it is known to be an item
+// of the drive's own. Anything else there may be the shared folder's: a copy of its
+// folder is another folder than that, and holds a friend's files all the same.
+//
+// Validates: R-2.4.21, R-2.4.22
+func TestFullScan_OnlyWhatIsTheDrivesOwnIsSeenAtAKeptName(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		make  func(t *testing.T, root string)
+		isOwn bool
+		seen  []string
+	}{
+		"a copy of the shared folder's folder": {make: func(t *testing.T, root string) {
+			t.Helper()
+			require.NoError(t, os.CopyFS(filepath.Join(root, "Place"), os.DirFS(filepath.Join(root, sharedFolderWas))))
+		}},
+		"a folder that never synced": {make: func(t *testing.T, root string) {
+			t.Helper()
+			syncfixture.WriteTestFile(t, root, "Place/mine.txt", "mine")
+		}},
+		"a folder of the drive's own": {make: func(t *testing.T, root string) {
+			t.Helper()
+			syncfixture.WriteTestFile(t, root, "Place/in/mine.txt", "mine")
+		}, isOwn: true, seen: []string{"Place", "Place/in", "Place/in/mine.txt"}},
+		"a file of the drive's own": {make: func(t *testing.T, root string) {
+			t.Helper()
+			syncfixture.WriteTestFile(t, root, "Place", "mine")
+		}, isOwn: true, seen: []string{"Place"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			syncfixture.WriteTestFile(t, root, sharedFolderWas+"/report.txt", "the friend's")
+			tree := syncfixture.MustOpenSyncTree(t, root)
+			identity, err := tree.FolderIdentity(sharedFolderWas)
+			require.NoError(t, err)
+			tc.make(t, root)
+			info, _, err := statObservedPath(filepath.Join(root, "Place"))
+			require.NoError(t, err)
+			at, known := synctree.IdentityFromFileInfo(info)
+			require.True(t, known)
+			asked := 0
+			obs := NewLocalObserver(&LocalObserverInputs{
+				Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t),
+				ProtectedRoots: func() []syncshortcut.ProtectedRoot {
+					return []syncshortcut.ProtectedRoot{{
+						BindingID: "binding", LocalPath: sharedFolderWas, OnlinePath: "Place", Identity: &identity,
+					}}
+				},
+				IsOwn: func(is synctree.FileIdentity, isFolder bool) bool {
+					asked++
+					assert.Equal(t, at, is)
+					assert.Equal(t, info.IsDir(), isFolder)
+
+					return tc.isOwn
+				},
+			})
+
+			result, err := obs.FullScan(t.Context(), tree)
+
+			require.NoError(t, err)
+			var seen []string
+			for i := range result.Rows {
+				if result.Rows[i].Path != "Shared" {
+					seen = append(seen, result.Rows[i].Path)
+				}
+			}
+			assert.ElementsMatch(t, tc.seen, seen)
+			assert.Equal(t, 1, asked, "asked once for all that is in it")
+		})
+	}
+}
+
 // A folder that goes from where the look has not been to where it has been is met
 // nowhere. That what it went into changed since is all that says so.
 //

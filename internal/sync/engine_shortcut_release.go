@@ -269,25 +269,13 @@ func (s *releaseSurvey) addUnmatched(filter syncdomain.ContentFilter, storedPath
 // file counts as removable while its stat facts match the synced state
 // (releaseFileLooksUnchanged); its content is verified by the delete itself.
 func (e *Engine) surveyReleaseTree(bl syncdomain.SyncedState) (releaseSurvey, error) {
-	return e.surveyTree(bl, "", "")
-}
-
-// holdsUnsynced reports whether the folder stored at stored, spelled onDisk,
-// holds anything the local delete rule would not remove.
-func (e *Engine) holdsUnsynced(bl syncdomain.SyncedState, stored, onDisk string) (bool, error) {
-	survey, err := e.surveyTree(bl, stored, onDisk)
-
-	return survey.holdsAnything(), err
-}
-
-func (e *Engine) surveyTree(bl syncdomain.SyncedState, stored, onDisk string) (releaseSurvey, error) {
 	walk := releaseSurveyWalk{
 		engine: e,
 		exec:   syncexec.NewExecution(e.execCfg),
 		filter: syncdomain.NewContentFilter(e.contentFilter),
 		synced: bl,
 	}
-	if err := walk.dir(stored, onDisk); err != nil {
+	if err := walk.dir("", ""); err != nil {
 		return releaseSurvey{}, err
 	}
 

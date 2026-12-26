@@ -309,6 +309,7 @@ func (rt *engineFlow) buildWatchLocalObserver(
 		HashCache:        hashCache,
 		ContentFilter:    rt.cfg.contentFilter,
 		ProtectedRoots:   rt.roots.current,
+		IsOwn:            rt.isOwn(ctx),
 		ObservationRules: rt.cfg.localRules,
 		ProtectedRootEvents: func(event syncshortcut.ProtectedRootEvent) {
 			select {

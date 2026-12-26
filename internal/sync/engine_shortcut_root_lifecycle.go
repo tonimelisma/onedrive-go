@@ -31,7 +31,6 @@ type shortcutRoots struct {
 	namespaceID   string
 	sink          syncshortcut.ShortcutChildWorkSink
 	contentFilter syncdomain.ContentFilterConfig
-	holdsUnsynced func(bl syncdomain.SyncedState, stored, onDisk string) (bool, error)
 	// changes and lister list a shared folder, to know its folder here by what is in it.
 	changes   FolderDeltaFetcher
 	lister    RecursiveLister
@@ -56,7 +55,6 @@ func (e *Engine) shortcutRoots() *shortcutRoots {
 		namespaceID:   e.shortcutNamespaceID,
 		sink:          e.shortcutChildWorkSink,
 		contentFilter: e.contentFilter,
-		holdsUnsynced: e.holdsUnsynced,
 		lister:        e.recursiveLister,
 		changes:       e.folderDelta,
 		nameRules:     e.localRules,
