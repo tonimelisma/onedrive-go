@@ -459,15 +459,15 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testing.T) {
 	t.Parallel()
 
-	results, cancel, eng := startDrainLoop(t)
-	defer cancel()
+	results, start, eng := newDrainLoop(t)
 	recorder := attachDebugEventRecorder(eng)
 	rt := testEngineFlow(t, eng)
 
+	const firstWait = 30 * time.Millisecond
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
-		TrialInterval: 30 * time.Millisecond,
-		NextTrialAt:   eng.nowFunc().Add(30 * time.Millisecond),
+		TrialInterval: firstWait,
+		NextTrialAt:   eng.nowFunc().Add(firstWait),
 	})
 
 	rt.sched.Track(&syncexec.StepWork{
@@ -475,6 +475,8 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 		Path:    "trial.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 	})
+	stop := start()
+	defer stop()
 
 	results <- *syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork:   &syncexec.StepWork{ID: 99, Step: syncexec.DownloadForTest(syncfixture.ItemAt("trial.txt")), Trial: syncdomain.SKService(), Path: "trial.txt", DriveID: driveid.New(syncfixture.EngineTestDriveID)},
@@ -485,9 +487,9 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 	})
 
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventHeldTimerArmed
-	}, "timer re-armed after trial failure")
-	cancel()
+		return event.Type == engineDebugEventWakeSet && event.Delay > firstWait
+	}, "the next trial is waited for after the failed one")
+	stop()
 
 	block, ok := getTestBlockScope(eng, syncdomain.SKService())
 	require.True(t, ok, "service scope should remain blocked after trial failure")
@@ -504,8 +506,7 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 
 	const blockedPath = "blocked.txt"
 
-	results, cancel, eng := startDrainLoop(t)
-	defer cancel()
+	results, start, eng := newDrainLoop(t)
 	recorder := attachDebugEventRecorder(eng)
 	rt := testEngineFlow(t, eng)
 
@@ -538,6 +539,8 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 		Path:    "trial.txt",
 		DriveID: driveID,
 	})
+	stop := start()
+	defer stop()
 
 	results <- syncexec.Completion{
 		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("trial.txt")), Trial: testThrottleScope(), Path: "trial.txt", DriveID: driveID},
@@ -553,7 +556,7 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 		"trial success should re-dispatch blocked retry work without external observation")
 	assert.Equal(t, "make here", retried.Step.String())
 
-	cancel()
+	stop()
 	assert.False(t, isTestBlockScopeed(eng, testThrottleScope()),
 		"trial success should clear the block scope")
 }
@@ -658,7 +661,7 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	rt.runFullRemoteRefreshAsync(ctx)
+	require.NoError(t, rt.runFullRemoteRefreshAsync(ctx))
 	waitForRefreshDone(t, t.Context(), eng)
 
 	select {

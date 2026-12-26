@@ -434,11 +434,11 @@ func TestRunWatch_BusyRuntimeQueuesPendingReplanInsteadOfOverlappingPrepare(t *t
 	rt := testEngineFlow(t, eng)
 	rt.sched.Running(&syncexec.StepWork{ID: 1 << 40, Step: syncexec.UploadForTest(0), Path: "running.txt"})
 
-	err = rt.handleWatchReplanReady(ctx, &runPipeline{
-		bl:   bl,
-		mode: syncdomain.SyncBidirectional,
-	})
+	_, err = rt.handleWatchReplanSignal(ctx, true)
 	require.NoError(t, err)
+	replanned, err := rt.runPendingWatchReplan(ctx, &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+	require.NoError(t, err)
+	assert.False(t, replanned)
 	assert.Empty(t, rt.currentOutbox())
 	assert.True(t, rt.hasPendingReplan())
 
@@ -592,7 +592,7 @@ func TestRunWatch_ShutdownStopsRetryAndTrialTimers(t *testing.T) {
 		},
 	}, "local observer start, shutdown, and watch stop should occur in order")
 	for _, forbidden := range []syncdomain.EngineDebugEventType{
-		engineDebugEventHeldTimerFired,
+		engineDebugEventWakeFired,
 		engineDebugEventHeldReleaseStarted,
 	} {
 		recorder.RequireNoEventAfter(t, func(event syncdomain.EngineDebugEvent) bool {

@@ -175,46 +175,36 @@ func TestLoop_ParkedBatchMembersWaitForTheirAdmitInstant(t *testing.T) {
 	actions[2].AdmitAt = now.Add(300 * time.Millisecond)
 	rt.replaceOutbox(actions)
 
-	ch, next := rt.dispatchChannelForOutbox()
+	ch, next, admitAt := rt.dispatchChannelForOutbox()
 	require.NotNil(t, ch)
+	assert.Zero(t, admitAt, "nothing to wait for while there is something to hand over")
 	assert.Equal(t, 3, next, "the due entry behind the parked ones goes first")
 	rt.handleDispatch(next)
 
-	ch, next = rt.dispatchChannelForOutbox()
+	ch, next, admitAt = rt.dispatchChannelForOutbox()
 	assert.Nil(t, ch)
 	assert.Equal(t, -1, next)
-	assert.True(t, rt.hasAdmitTimer())
-	assert.True(t, clock.HasPendingTimerAt(now.Add(100*time.Millisecond)), "the loop wakes at the earliest admission instant")
-	select {
-	case <-rt.admitTimerChan():
-		require.Fail(t, "nothing is due yet")
-	default:
-	}
+	assert.Equal(t, now.Add(100*time.Millisecond), rt.nextWait(admitAt).at, "the loop wakes at the earliest admission instant")
 
 	clock.Advance(100 * time.Millisecond)
-	select {
-	case <-rt.admitTimerChan():
-	default:
-		require.Fail(t, "the admit timer must wake the loop when the member is due")
-	}
-	ch, next = rt.dispatchChannelForOutbox()
+	ch, next, _ = rt.dispatchChannelForOutbox()
 	require.NotNil(t, ch)
 	assert.Equal(t, actions[0], rt.outboxEntry(next))
 	rt.handleDispatch(next)
 	assert.Zero(t, actions[0].AdmitAt, "dispatch clears the admission instant")
 
-	ch, _ = rt.dispatchChannelForOutbox()
+	ch, _, admitAt = rt.dispatchChannelForOutbox()
 	assert.Nil(t, ch)
-	assert.True(t, clock.HasPendingTimerAt(now.Add(200*time.Millisecond)))
+	assert.Equal(t, now.Add(200*time.Millisecond), admitAt)
 
 	clock.Advance(200 * time.Millisecond)
 	for range 2 {
-		ch, next = rt.dispatchChannelForOutbox()
+		ch, next, _ = rt.dispatchChannelForOutbox()
 		require.NotNil(t, ch, "both remaining members are due")
 		rt.handleDispatch(next)
 	}
-	ch, _ = rt.dispatchChannelForOutbox()
+	ch, _, admitAt = rt.dispatchChannelForOutbox()
 	assert.Nil(t, ch)
 	assert.Empty(t, rt.currentOutbox())
-	assert.False(t, rt.hasAdmitTimer(), "an empty outbox needs no wake-up")
+	assert.Zero(t, admitAt, "an empty outbox needs no wake-up")
 }

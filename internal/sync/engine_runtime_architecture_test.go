@@ -85,13 +85,11 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	rt.beginDrain(ctx)
 	require.NoError(t, eng.store.Close(context.Background()))
 
-	done, err := rt.handleDrainingCompletion(ctx, p, syncexec.CompletionForTest(&syncexec.Completion{
+	drainCompletionForTest(t, rt, ctx, p, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(1), Path: "drain.txt"},
 		Err:      assert.AnError,
 		ErrMsg:   "retry later",
-	}), true)
-	require.NoError(t, err)
-	assert.False(t, done)
+	}))
 	assert.True(t, rt.isDraining())
 	assert.Empty(t, rt.currentOutbox(), "shutdown drain must stay sealed after suppressed completion bookkeeping errors")
 	// The phase table, not nil-ed channels, turns the intake off.

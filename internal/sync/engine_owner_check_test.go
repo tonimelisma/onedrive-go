@@ -14,7 +14,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -63,7 +62,7 @@ func installOwnerCheck(t *testing.T, rt *engineFlow) {
 		assert.Fail(t, "a run-owned structure was used off the run's goroutine")
 	})
 	rt.sched.SetOwnerCheckForTest(check)
-	rt.timers.ownerCheck = check
+	rt.wake.ownerCheck = check
 	rt.sched.SetOwnerCheckForTest(check)
 }
 
@@ -100,28 +99,27 @@ func TestOwnerCheck_SchedulerScopesCatchASecondGoroutine(t *testing.T) {
 }
 
 // Validates: R-6.3.4
-func TestOwnerCheck_WatchTimersCatchASecondGoroutine(t *testing.T) {
+func TestOwnerCheck_TheLoopsTimerCatchesASecondGoroutine(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	assertOwnerCheckFires(t,
-		func(check func()) { rt.timers.ownerCheck = check },
-		func() { rt.hasHeldTimer() },
+		func(check func()) { rt.wake.ownerCheck = check },
+		func() { rt.wake.stop() },
 	)
 }
 
-// Every watch timer's callback runs on a goroutine of its own and only
-// signals the channel it was handed: the loop's goroutine arms the three
-// timers, a second goroutine fires them through the manual clock, and none
-// of the callbacks touches the ledger, the timers or the graph (the owner
-// check would fail the test) while the loop's goroutine is parked.
+// The callback of the loop's timer runs on a goroutine of its own and only
+// signals the loop: a second goroutine fires it through the manual clock while
+// the loop's goroutine is parked, and the owner check would fail the test if it
+// touched the scheduler or the timer.
 //
 // Validates: R-6.3.4
 //
 //stress:repeat
-func TestLoop_TimerCallbacksTouchOnlyChannels(t *testing.T) {
+func TestLoop_TheTimersCallbackTouchesOnlyItsChannel(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -130,29 +128,16 @@ func TestLoop_TimerCallbacksTouchOnlyChannels(t *testing.T) {
 	installManualClockForTestEngine(eng, clock)
 	rt := testEngineFlow(t, eng)
 	installOwnerCheck(t, rt)
-	due := clock.Now().Add(time.Minute)
-
-	rt.sched.PutScope(&syncdomain.ActiveScope{Key: syncdomain.SKService(), TrialInterval: time.Minute, NextTrialAt: due})
-	rt.sched.Hold(&syncexec.StepWork{Step: syncexec.UploadForTest(1), Path: "scoped.txt"},
-		syncsched.HeldScope, syncdomain.SKService(), time.Time{})
-	rt.sched.Hold(&syncexec.StepWork{Step: syncexec.UploadForTest(2), Path: "held.txt"},
-		syncsched.HeldRetry, syncdomain.ScopeKey{}, due)
-	rt.armHeldTimer()
-	rt.armAdmitTimer(due)
-	require.NoError(t, rt.armFullRefreshTimer(t.Context()))
-	require.True(t, rt.hasHeldTimer())
-	require.True(t, rt.hasAdmitTimer())
+	rt.setWake(clock.Now().Add(time.Minute))
 
 	fired := make(chan struct{})
 	go func() {
 		defer close(fired)
-		clock.Advance(syncdomain.FullRemoteRefreshInterval + time.Minute)
+		clock.Advance(time.Minute)
 	}()
-	synctest.ReceiveWithin(t, fired, "the second goroutine to fire the timers")
+	synctest.ReceiveWithin(t, fired, "the second goroutine to fire the timer")
 
-	synctest.ReceiveWithin(t, rt.timers.heldCh, "the held work's signal")
-	synctest.ReceiveWithin(t, rt.timers.admitCh, "the admit timer's signal")
-	synctest.ReceiveWithin(t, rt.resources.refreshCh, "the full refresh timer's signal")
+	synctest.ReceiveWithin(t, rt.wake.ch, "the timer's signal")
 }
 
 // runOwnership counts, for an engine whose runs carry an owner check, the
@@ -171,7 +156,7 @@ func ownerOfCheck() string {
 	frames := runtime.CallersFrames(pcs[:runtime.Callers(ownerCheckCallerSkip, pcs)])
 	for {
 		frame, more := frames.Next()
-		for _, owner := range []string{"(*Scheduler)", "(*loopTimers)"} {
+		for _, owner := range []string{"(*Scheduler)", "(*loopWake)"} {
 			if strings.Contains(frame.Function, owner) {
 				return owner
 			}
@@ -269,5 +254,5 @@ func TestRunWatch_UsesRunStateOnlyFromItsGoroutine(t *testing.T) {
 		return event.Type == engineDebugEventBootstrapQuiesced
 	}, "bootstrap quiesced")
 	synctest.StopWatch(t, cancel, done)
-	ownership.assertRunOwned(t, "(*Scheduler)", "(*loopTimers)")
+	ownership.assertRunOwned(t, "(*Scheduler)", "(*loopWake)")
 }

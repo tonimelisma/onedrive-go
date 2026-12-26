@@ -201,8 +201,8 @@ func (rt *engineFlow) finishBootstrap(ctx context.Context, done *passes, start t
 	if done.executed {
 		rt.upkeep.afterSync(ctx, false)
 	}
-	if err := rt.armFullRefreshTimer(ctx); err != nil {
-		return fmt.Errorf("sync: arming full remote refresh timer: %w", err)
+	if err := rt.scheduleFullRefresh(ctx); err != nil {
+		return err
 	}
 
 	if !done.executed {
