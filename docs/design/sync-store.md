@@ -36,6 +36,11 @@ what each side was last seen to hold of it, so that a decision
 [data-model.md](data-model.md) names every table and column. A begun step is
 JSON: nothing asks for a part of it.
 
+A statement that looks a table up by something no index holds makes SQLite read
+the whole table to build one each time it runs. When a test of `syncstore` ends,
+every statement its store was sent is explained, and one that does so fails the
+test (`requireNoIndexIsMissing`, `missing_index_test.go`).
+
 ### A tree of rows
 
 `store_remote_tree.go` keeps OneDrive's side, each item under its ID with the ID

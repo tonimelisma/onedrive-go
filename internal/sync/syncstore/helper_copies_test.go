@@ -28,14 +28,14 @@ import (
 
 // registerFaultDriver registers the fault driver under FaultDriverName, once
 // per test binary.
-func registerFaultDriver(t *testing.T) {
-	t.Helper()
+func registerFaultDriver(tb testing.TB) {
+	tb.Helper()
 
 	syncfixture.FaultDriverOnce.Do(func() {
 		probe, err := sql.Open(SqliteDriverName, ":memory:")
-		require.NoError(t, err)
+		require.NoError(tb, err)
 		inner := probe.Driver()
-		require.NoError(t, probe.Close())
+		require.NoError(tb, probe.Close())
 		sql.Register(syncfixture.FaultDriverName, &syncfixture.FaultDriver{Inner: inner})
 	})
 }
@@ -278,10 +278,12 @@ func newTestStore(tb testing.TB) *SyncStore {
 	ctx := synctest.TestContext(tb)
 	require.NoError(tb, os.WriteFile(dbPath, loadTestStoreTemplate(tb), 0o600), "WriteFile(%q)", dbPath)
 
-	mgr, err := OpenSyncStoreForTest(ctx, dbPath, synctest.TestLogger(tb), false, nil, Hooks{})
+	registerFaultDriver(tb)
+	mgr, err := OpenSyncStoreForTest(ctx, dbPath, synctest.TestLogger(tb), false, nil, Hooks{Driver: syncfixture.FaultDriverName})
 	require.NoError(tb, err, "NewSyncStore(%q)", dbPath)
 
 	tb.Cleanup(func() {
+		requireNoIndexIsMissing(tb, dbPath)
 		assert.NoError(tb, mgr.Close(context.Background()), "Close()")
 	})
 
