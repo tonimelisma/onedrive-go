@@ -792,3 +792,7 @@ func TestSessionStore_ConcurrentSaveLoadDelete(t *testing.T) {
 
 	wg.Wait()
 }
+
+func textLogger(buf *bytes.Buffer) *slog.Logger {
+	return slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}

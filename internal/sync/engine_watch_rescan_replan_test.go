@@ -91,7 +91,7 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, result.Changed, "against the synced state the edit is still an event")
 
-	obs.TrySendFullLocalSnapshot(ctx, result)
+	obs.TrySendFullLocalSnapshot(ctx, &result)
 	snapshot := synctest.ReceiveWithin(t, batches, "safety scan snapshot")
 	require.Equal(t, syncobserve.LocalSnapshot, snapshot.Kind)
 	require.NoError(t, rt.handleWatchLocalObservationBatch(ctx, &snapshot))

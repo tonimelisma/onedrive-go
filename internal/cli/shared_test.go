@@ -642,7 +642,7 @@ func TestRunGet_ASharedFileThatFailsNamesTheSelectorOnce(t *testing.T) {
 	_, details, found := strings.Cut(commandErrorText(err, true), "\nDetails: ")
 	require.True(t, found)
 	assert.Regexp(t, `^downloading "`+regexp.QuoteMeta(selector)+
-		`": creating the partial file: opening ro/\.onedrive-go\.b\.txt[^ ]*\.partial: permission denied$`, details)
+		`": creating the partial file: opening ro/\.onedrive-go-get\.b\.txt[^ ]*\.partial: permission denied$`, details)
 	assert.Equal(t, 1, strings.Count(details, selector), details)
 }
 

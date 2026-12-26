@@ -398,7 +398,7 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 	require.Len(t, activeScopes, 1)
 	assert.Equal(t, syncdomain.SKService(), activeScopes[0].Key)
 
-	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncBidirectional, nil)
+	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncBidirectional, localLook{})
 	require.NoError(t, err)
 	assert.Empty(t, plannedActions(t, runtime), "read-denied observation findings should suppress planning without reloading active scopes")
 }

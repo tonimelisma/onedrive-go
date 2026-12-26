@@ -49,6 +49,9 @@ type ScanResult struct {
 	CrossedMounts []string
 	// SharedFolders is what the scan says of the shared folders' folders.
 	SharedFolders []syncshortcut.FolderSighting
+	// Partials are the partial files of the client's downloads the scan met, by
+	// their stored paths.
+	Partials []string
 }
 
 // Constants for the local scanner.
@@ -129,6 +132,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		Skipped:       scan.skipped,
 		CrossedMounts: scan.crossedMounts,
 		SharedFolders: sharedFolders,
+		Partials:      scan.partials,
 	}
 	o.logScanDone(ctx, &result, scan.present, len(scan.jobs))
 
@@ -322,6 +326,9 @@ func (o *LocalObserver) setAsideFilteredEntry(
 		scan.skipped = append(scan.skipped, *left.filtered)
 	}
 	o.reportLeftOut(dbRelPath, left, nil)
+	if synctree.IsSyncTransferArtifactName(path.Base(dbRelPath)) && isRegular {
+		scan.partials = append(scan.partials, dbRelPath)
+	}
 	if synctree.IsDetachArtifactName(path.Base(dbRelPath)) && isRegular {
 		// A file set aside by a removal a crash interrupted: user content
 		// left under a hidden name. Report it every scan until the user

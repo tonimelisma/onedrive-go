@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -359,7 +360,7 @@ func (flow *engineFlow) buildPlan(
 
 	return &runtimePlan{
 		Plan: plan, Report: report, Steps: steps, Progress: forecast.progress, Gaps: gaps,
-		Shortcuts: observation.shortcuts,
+		Shortcuts: observation.shortcuts, Leftovers: forecast.partialsToRemove(),
 	}, nil
 }
 
@@ -751,9 +752,15 @@ type planForecast struct {
 	progress Progress
 	// leftOut are the items a tree being released does not get.
 	leftOut map[syncdecide.Key]bool
+	// leftovers are the partial files the look met, by what each is a partial of,
+	// without those a step goes on from.
+	leftovers map[string][]string
 }
 
 func (f *planForecast) add(work *syncexec.StepWork, listed bool) {
+	if len(f.leftovers) > 0 {
+		delete(f.leftovers, driveops.PartialOf(work.Partial()))
+	}
 	f.counts[activityOf(&work.Step)]++
 	f.progress.plan(work)
 	if !listed {
@@ -762,6 +769,22 @@ func (f *planForecast) add(work *syncexec.StepWork, listed bool) {
 		return
 	}
 	f.plan.Steps = append(f.plan.Steps, work)
+}
+
+// partialsToRemove are the partial files nothing wants any more: the file
+// changed, moved or went on OneDrive. A plan whose direction left downloads out
+// says nothing about them.
+func (f *planForecast) partialsToRemove() []string {
+	if f.plan.DeferredByMode.Downloads > 0 {
+		return nil
+	}
+
+	var remove []string
+	for _, met := range f.leftovers {
+		remove = append(remove, met...)
+	}
+
+	return remove
 }
 
 func (flow *engineFlow) forecastPlan(
@@ -774,6 +797,11 @@ func (flow *engineFlow) forecastPlan(
 	}
 	f := &planForecast{
 		plan: &stepPlan{}, counts: map[ActivityKind]int{}, progress: Progress{Kind: ProgressPlanned},
+		leftovers: map[string][]string{},
+	}
+	for _, met := range observation.partials {
+		of := driveops.PartialOf(met)
+		f.leftovers[of] = append(f.leftovers[of], met)
 	}
 	if opts.ReleaseLocalTree {
 		f.leftOut = newToTree(known, decision)

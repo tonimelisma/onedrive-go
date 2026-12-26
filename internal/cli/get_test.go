@@ -181,7 +181,7 @@ func TestRunGet_AnUnwritableFileIsNamedOnce(t *testing.T) {
 	assert.Equal(t, "Error: Permission denied for ro. Check its file permissions.", plain,
 		"the sentence names the folder the hidden partial file could not be made in, as the user gave it")
 	assert.Regexp(t,
-		`^downloading "/b\.txt": creating the partial file: opening ro/\.onedrive-go\.b\.txt[^ ]*\.partial: permission denied$`,
+		`^downloading "/b\.txt": creating the partial file: opening ro/\.onedrive-go-get\.b\.txt[^ ]*\.partial: permission denied$`,
 		details)
 	assert.Equal(t, 1, strings.Count(details, `"/b.txt"`), details)
 	assert.NotContains(t, details, parent, "the absolute path is not printed")

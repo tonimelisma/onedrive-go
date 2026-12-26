@@ -192,7 +192,7 @@ func TestPlanningLoadError_SameTextInOneShotAndWatch(t *testing.T) {
 	_, bootstrapErr := rt.runCurrentPlan(ctx, bl, syncdomain.SyncBidirectional, RunOptions{})
 	require.ErrorIs(t, bootstrapErr, syncfixture.ErrInjectedFault, "watch bootstrap")
 	fault.Arm(query, syncfixture.ErrInjectedFault)
-	_, replanErr := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncBidirectional, nil)
+	_, replanErr := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncBidirectional, localLook{})
 	require.ErrorIs(t, replanErr, syncfixture.ErrInjectedFault, "watch replan")
 
 	assert.Equal(t, oneShotErr.Error(), bootstrapErr.Error(), "one-shot and watch bootstrap")

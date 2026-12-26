@@ -28,13 +28,13 @@ func TestFault_PartialFileCleanup(t *testing.T) {
 	partialPath := filepath.Join(syncRoot, ".onedrive-go.doc.txt.partial")
 	require.NoError(t, os.WriteFile(partialPath, []byte("partial data"), 0o600))
 
-	// CleanTransferArtifacts should remove it.
-	result := driveops.CleanTransferArtifacts(
-		syncfixture.MustOpenSyncTree(t, syncRoot), nil, syncfixture.TestLogger(t), driveops.TransferArtifactCleanupOptions{},
+	// CleanStalePartials should remove it.
+	removed, err := driveops.CleanStalePartials(
+		syncfixture.MustOpenSyncTree(t, syncRoot), syncfixture.TestLogger(t), driveops.PartialCleanupOptions{},
 	)
-	require.NoError(t, result.PartialsErr)
-	assert.Equal(t, 1, result.PartialsRemoved)
+	require.NoError(t, err)
+	assert.Equal(t, 1, removed)
 
-	_, err := os.Stat(partialPath)
+	_, err = os.Stat(partialPath)
 	assert.True(t, os.IsNotExist(err), ".partial file should be cleaned up")
 }
