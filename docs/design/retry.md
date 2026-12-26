@@ -255,9 +255,6 @@ engine.
 ### Per-item transient retry
 
 - transient exact work is persisted in `retry_work`
-- delayed exact retry rows use the store's retry-failure helper; blocked scope
-  rows use the store's blocked-retry helper, but both land in the same durable
-  `retry_work` table
 - the wait after the last try is computed from the number of tries by
   `ReconcilePolicy()`
 - no date is trusted that the clock has not reached: a last try in the future was
@@ -278,9 +275,9 @@ engine.
 
 ### Scope retry via trial actions
 
-When the engine activates a block scope, blocked descendants remain in
-`retry_work` with its `scope_key`. Recovery happens
-through trial actions:
+When the engine activates a block scope, the work it
+blocks is held, and saved as `waiting_work`. It did not fail, so it has no
+attempt and no retry time for it. Recovery happens through trial actions:
 
 - only dependency-ready exact actions enter held blocked runtime state, so a
   due trial always chooses from actions that are runnable if the scope is
@@ -304,16 +301,12 @@ through trial actions:
 - matching-scope persistence evidence extends the scope, resets the ramp,
   and takes back the admitted work the scope blocks before a worker reaches it
 - inconclusive outcomes re-arm the current interval without inventing a new
-  blocker row, but only while blocked `retry_work` still exists for the scope
-- a batch release makes exactly those blocked retry rows ready in store and
-  admits the matching held runtime entries in one step
-- once a scope has no blocked `retry_work`, the engine discards the empty
-  `block_scopes` row immediately instead of preserving timing with no work;
-  the release of the last blocked rows deletes the row in the same transaction
+  blocker row, but only while something still waits for the scope
+- a scope whose time has passed and that nothing waits for is
+  discarded; until its time it stays, since a `Retry-After` is about the drive
+  and not about the work that met it
 
-Blocked retry rows use one engine-owned durable shape no matter which runtime
-path persisted them: the exact `scope_key` and no retry time, since the scope's
-trial decides when the work runs again. Condition family, HTTP status, and error
+Condition family, HTTP status, and error
 text stay in runtime classification and logs rather than durable retry rows.
 
 `block_scopes` remains the only durable owner of shared trial timing.
@@ -334,20 +327,21 @@ Startup normalization applies persisted-scope policy before admission begins:
 - current-plan preparation prunes stale `retry_work` against the latest
   actionable set before runtime startup
 - active `block_scopes` are reloaded and may become immediate trials when due,
-  but empty scopes are pruned during startup normalization
+  but a scope past its time that nothing waits for is pruned during startup
+  normalization
 - observation-owned read boundaries are re-derived only from current
   observation, not from persisted `block_scopes`
 - account-auth state remains catalog-owned, not a retry scope
 
 Timer release never revalidates current truth. Once startup preparation has
-loaded surviving `retry_work` / `block_scopes`, held exact work is released
+loaded surviving `retry_work`, `block_scopes` and `waiting_work`, held exact work is released
 only from runtime-owned held state. Released exact work re-enters the engine's
 ready frontier reduction before any worker dispatch; timer callbacks do not own
 or append directly to a worker queue. In code, the shared current-truth
 observe/load/build/reconcile pipeline lives in `engine_current_plan.go`,
 startup normalization lives in `engine_startup.go`, runtime admission and
 publication drain live in `engine_runtime_start.go`, and completion-time
-persistence, held release, and trial reclassification now live in one
+persistence, held release, and the end of a trial live in one
 `engine_runtime_*` family rather than being spread across controller-shaped
 helpers.
 
@@ -362,7 +356,8 @@ The target sync engine does not carry:
 
 The durable model is:
 
-- `retry_work` for pending retryable or blocked work
+- `retry_work` for work that failed and is tried again
+- `waiting_work` for the work that waits for a scope
 - `block_scopes` for shared trial timing and blocker lifecycle
 - `observation_issues` for durable current-truth/content problems
 - engine-owned retry/trial loops

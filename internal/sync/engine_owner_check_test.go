@@ -108,12 +108,12 @@ func TestOwnerCheck_WatchTimersCatchASecondGoroutine(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	assertOwnerCheckFires(t,
 		func(check func()) { rt.timers.ownerCheck = check },
-		func() { rt.hasTrialTimer() },
+		func() { rt.hasHeldTimer() },
 	)
 }
 
 // Every watch timer's callback runs on a goroutine of its own and only
-// signals the channel it was handed: the loop's goroutine arms the four
+// signals the channel it was handed: the loop's goroutine arms the three
 // timers, a second goroutine fires them through the manual clock, and none
 // of the callbacks touches the ledger, the timers or the graph (the owner
 // check would fail the test) while the loop's goroutine is parked.
@@ -135,14 +135,12 @@ func TestLoop_TimerCallbacksTouchOnlyChannels(t *testing.T) {
 	rt.sched.PutScope(&syncdomain.ActiveScope{Key: syncdomain.SKService(), TrialInterval: time.Minute, NextTrialAt: due})
 	rt.sched.Hold(&syncexec.StepWork{Step: syncexec.UploadForTest(1), Path: "scoped.txt"},
 		syncsched.HeldScope, syncdomain.SKService(), time.Time{})
-	rt.armTrialTimer()
 	rt.sched.Hold(&syncexec.StepWork{Step: syncexec.UploadForTest(2), Path: "held.txt"},
 		syncsched.HeldRetry, syncdomain.ScopeKey{}, due)
-	rt.armRetryTimer()
+	rt.armHeldTimer()
 	rt.armAdmitTimer(due)
 	require.NoError(t, rt.armFullRefreshTimer(t.Context()))
-	require.True(t, rt.hasTrialTimer())
-	require.True(t, rt.hasRetryTimer())
+	require.True(t, rt.hasHeldTimer())
 	require.True(t, rt.hasAdmitTimer())
 
 	fired := make(chan struct{})
@@ -152,8 +150,7 @@ func TestLoop_TimerCallbacksTouchOnlyChannels(t *testing.T) {
 	}()
 	synctest.ReceiveWithin(t, fired, "the second goroutine to fire the timers")
 
-	synctest.ReceiveWithin(t, rt.timers.trialCh, "the trial timer's signal")
-	synctest.ReceiveWithin(t, rt.timers.retryTimerCh, "the retry timer's signal")
+	synctest.ReceiveWithin(t, rt.timers.heldCh, "the held work's signal")
 	synctest.ReceiveWithin(t, rt.timers.admitCh, "the admit timer's signal")
 	synctest.ReceiveWithin(t, rt.resources.refreshCh, "the full refresh timer's signal")
 }

@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"context"
 	"math"
 	"os"
 	"path/filepath"
@@ -12,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -86,176 +84,83 @@ func TestBlockScopeActivationLine_AgreesWithTheFamilyVerdict(t *testing.T) {
 	}
 }
 
+// Whatever holds a step under a scope, the store then says that the step waits
+// for it, by the step's own paths, and the step stays in flight.
+//
 // Validates: R-2.10.5
-func TestEngineFlow_RecordBlockedRetryWork_KeepsTheActionInFlight(t *testing.T) {
+func TestEngineFlow_WhateverHoldsAStepUnderAScope_TheStoreSaysItWaits(t *testing.T) {
 	t.Parallel()
 
-	eng := newSingleOwnerEngine(t)
-	rt := testEngineFlow(t, eng)
-	scopeKey := syncdomain.SKQuotaOwn()
-	flow := testEngineFlow(t, eng)
-
-	root := rt.sched.Track(&syncexec.StepWork{
-		Step:    syncexec.LocalFolderForTest(syncfixture.ItemAt("dir")),
-		Path:    "dir",
-		DriveID: driveid.New("drive1"),
-	})
-
-	seedBlockScopeRowForTest(t, eng, scopeKey)
-	require.NoError(t, flow.recordBlockedRetryWork(t.Context(), root, scopeKey))
-
-	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
-	require.Len(t, retryRows, 1)
-	assert.Equal(t, "dir", retryRows[0].Path)
-	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked())
-	assert.Equal(t, 1, rt.sched.InFlight(), "a blocked action stays in flight until it is released")
-}
-
-// Validates: R-2.10.5
-func TestEngineFlow_PersistBlockedRetryWork_CanonicalizesRowsAcrossRuntimePaths(t *testing.T) {
-	t.Parallel()
-
-	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
-
-	type persistCase struct {
-		name    string
-		persist func(t *testing.T, eng *testEngine, flow *engineFlow, rt *engineFlow)
+	const boundary = "Shared/Docs"
+	scopeKey := syncdomain.SKPermRemoteWrite(boundary)
+	newStep := func(flow *engineFlow) *syncexec.StepWork {
+		return flow.sched.Track(&syncexec.StepWork{
+			Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")), Path: "Shared/Docs/file.txt", OldPath: "Shared/Docs/old.txt",
+		})
 	}
-
-	normalize := func(row syncstore.RetryWorkRow) syncstore.RetryWorkRow {
-		row.AttemptCount = 0
-		return row
-	}
-
-	cases := []persistCase{
-		{
-			name:    "admission",
-			persist: persistBlockedRetryViaAdmission(scopeKey),
+	for name, hold := range map[string]func(t *testing.T, eng *testEngine, flow *engineFlow){
+		"admission": func(t *testing.T, eng *testEngine, flow *engineFlow) {
+			t.Helper()
+			setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc().Add(time.Minute)})
+			assert.Empty(t, flow.admitReady(t.Context(), []*syncexec.StepWork{newStep(flow)}))
 		},
-		{
-			name:    "hold under scope",
-			persist: persistBlockedRetryViaHeldScope(scopeKey),
+		"taken back from the outbox": func(t *testing.T, eng *testEngine, flow *engineFlow) {
+			t.Helper()
+			work := newStep(flow)
+			flow.sched.Queued(work)
+			flow.replaceOutbox([]*syncexec.StepWork{work})
+			setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc().Add(time.Minute)})
+			flow.retireAdmittedWorkBlockedBy(scopeKey)
+			assert.Empty(t, flow.currentOutbox())
 		},
-		{
-			name:    "trial rehome",
-			persist: persistBlockedRetryViaTrialRehome(scopeKey),
+		"a denied folder": func(t *testing.T, _ *testEngine, flow *engineFlow) {
+			t.Helper()
+			denyRemoteWriteForTest(t, flow, newStep(flow), boundary)
 		},
-		{
-			name:    "permission evidence",
-			persist: persistBlockedRetryViaPermissionEvidence(scopeKey),
-		},
-	}
-
-	want := normalize(syncstore.RetryWorkRow{
-		RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/file.txt"), "make on OneDrive", "Shared/Docs/file.txt", "Shared/Docs/old.txt"),
-		ScopeKey:  scopeKey,
-	})
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			eng := newSingleOwnerEngine(t)
-			rt := testEngineFlow(t, eng)
 			flow := testEngineFlow(t, eng)
 
-			tc.persist(t, eng, flow, rt)
+			hold(t, eng, flow)
+			require.NoError(t, flow.saveScopes(t.Context()))
 
-			retryRows := listRetryWorkForTest(t, eng.store, t.Context())
-			require.Len(t, retryRows, 1)
-			got := normalize(retryRows[0])
-			assert.Equal(t, scopeKey, got.ScopeKey)
-			assert.True(t, got.Blocked())
-			assert.Equal(t, int64(0), got.NextRetryAt)
-			assert.Equal(t, want, got)
+			waiting, err := eng.store.ListWaitingWork(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, []syncstore.WaitingWork{{
+				RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/file.txt"), "make on OneDrive", "Shared/Docs/file.txt", "Shared/Docs/old.txt"),
+				ScopeKey:  scopeKey,
+			}}, waiting)
+			assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()), "it did not fail by itself")
+			assert.Equal(t, 1, flow.sched.InFlight(), "it stays in flight until it is released")
 		})
-	}
-}
-
-func persistBlockedRetryViaAdmission(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *engineFlow) {
-	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *engineFlow) {
-		t.Helper()
-		seedBlockScopeRowForTest(t, eng, scopeKey)
-		action := &syncexec.StepWork{
-			Step:    syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")),
-			Path:    "Shared/Docs/file.txt",
-			OldPath: "Shared/Docs/old.txt",
-			DriveID: driveid.New("drive1"),
-		}
-		require.NoError(t, flow.recordBlockedRetryWork(t.Context(), action, scopeKey))
-	}
-}
-
-func persistBlockedRetryViaHeldScope(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *engineFlow) {
-	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *engineFlow) {
-		t.Helper()
-		seedBlockScopeRowForTest(t, eng, scopeKey)
-		current := rt.sched.Track(&syncexec.StepWork{
-			Step:    syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")),
-			Path:    "Shared/Docs/file.txt",
-			OldPath: "Shared/Docs/old.txt",
-			DriveID: driveid.New("drive1"),
-		})
-		require.NoError(t, flow.holdActionUnderScope(t.Context(), syncexec.CompletionForTest(&syncexec.Completion{
-			StepWork:   current,
-			HTTPStatus: 403,
-		}), scopeKey))
-	}
-}
-
-func persistBlockedRetryViaTrialRehome(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *engineFlow) {
-	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *engineFlow) {
-		t.Helper()
-		seedBlockScopeRowForTest(t, eng, scopeKey)
-		require.NoError(t, flow.persistBlockedRetryWork(t.Context(), retryWorkOf(&syncexec.StepWork{
-			Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")), Path: "Shared/Docs/file.txt", OldPath: "Shared/Docs/old.txt",
-		}), scopeKey))
-	}
-}
-
-func persistBlockedRetryViaPermissionEvidence(scopeKey syncdomain.ScopeKey) func(*testing.T, *testEngine, *engineFlow, *engineFlow) {
-	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *engineFlow) {
-		t.Helper()
-		err := flow.applyPermissionFailureEvidence(t.Context(), &syncexec.Completion{
-			StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")), Path: "Shared/Docs/file.txt", OldPath: "Shared/Docs/old.txt"},
-		}, permissionEvidence{
-			Kind:         permissionEvidenceBoundaryDenied,
-			BoundaryPath: "Shared/Docs",
-			TriggerPath:  "Shared/Docs/file.txt",
-			IssueType:    syncdomain.IssueRemoteWriteDenied,
-		})
-		require.NoError(t, err)
 	}
 }
 
 // Validates: R-2.10.5
-func TestEngineFlow_ApplyTrialReclassification_RehomesDiskScopeRetryWork(t *testing.T) {
+func TestEngineFlow_ATrialThatMeetsAFullDisk_RehomesDiskScopeRetryWork(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	row, persisted, err := flow.applyTrialReclassification(t.Context(), &syncdomain.ResultDecision{
-		Class:    errclass.ClassScopeBlockingTransient,
-		ScopeKey: syncdomain.SKDiskLocal(),
-	}, &syncexec.Completion{
-		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("disk.txt")), Path: "disk.txt"},
+	_, err := flow.applyCompletionForTest(t.Context(), &syncdomain.ResultDecision{
+		Class:       errclass.ClassScopeBlockingTransient,
+		ScopeKey:    syncdomain.SKDiskLocal(),
+		Persistence: syncdomain.PersistRetryWork,
+	}, endedForTest(flow, &syncexec.Completion{
+		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("disk.txt")), Trial: syncdomain.SKService(), Path: "disk.txt"},
 		ErrMsg:   "disk full",
-	}, nil)
+	}), nil)
 	require.NoError(t, err)
-	require.True(t, persisted, "the evidence reclassified the trial")
-	require.NotNil(t, row, "the reclassification returns the row the store wrote")
-	assert.True(t, row.Blocked())
-	assert.Equal(t, syncdomain.SKDiskLocal(), row.ScopeKey)
 
 	assert.True(t, isTestBlockScopeed(eng, syncdomain.SKDiskLocal()))
-	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
-	require.Len(t, retryRows, 1)
-	assert.Equal(t, "disk.txt", retryRows[0].Path)
-	assert.Equal(t, syncdomain.SKDiskLocal(), retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked())
+	assert.Equal(t, map[string]syncdomain.ScopeKey{"disk.txt": syncdomain.SKDiskLocal()}, waitingForTest(t, eng))
 }
 
 // Validates: R-2.10.5, R-2.10.33, R-2.14.1
-func TestEngineFlow_ApplyTrialReclassification_LocalFilePermissionReusesPermissionEvidencePath(t *testing.T) {
+func TestEngineFlow_ATrialThatIsDeniedAFile_RecordsTheFileAlone(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -266,27 +171,21 @@ func TestEngineFlow_ApplyTrialReclassification_LocalFilePermissionReusesPermissi
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "accessible"), 0o750))
 	syncstoretest.SeedObservationIssueForTest(t, eng.store, "keep.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
 	seedBlockScopeRowForTest(t, eng, scopeKey)
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
-		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("accessible/file.txt"), "make here", "accessible/file.txt", ""),
-		ScopeKey:     scopeKey,
-		AttemptCount: 1,
-	}))
+	seedWaitingForTest(t, eng, testRetryWork("accessible/file.txt", "", "make here"), scopeKey)
 
-	row, persisted, err := flow.applyTrialReclassification(t.Context(), &syncdomain.ResultDecision{}, syncexec.CompletionForTest(&syncexec.Completion{
+	_, err := flow.applyCompletionForTest(t.Context(), &syncdomain.ResultDecision{
+		Class: errclass.ClassActionable,
+	}, endedForTest(flow, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("accessible/file.txt")), Trial: scopeKey, Path: "accessible/file.txt"},
 		Err:      os.ErrPermission,
 		ErrMsg:   "permission denied",
-	}), nil)
+	})), nil)
 	require.NoError(t, err)
-	require.True(t, persisted, "the evidence reclassified the trial")
-	require.NotNil(t, row, "the reclassification returns the row the store wrote")
-	assert.False(t, row.Blocked())
 
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "accessible/file.txt", retryRows[0].Path)
-	assert.True(t, retryRows[0].ScopeKey.IsZero())
-	assert.False(t, retryRows[0].Blocked())
+	assert.Empty(t, waitingForTest(t, eng))
 	assert.NotZero(t, retryRows[0].NextRetryAt)
 
 	observationIssues, err := eng.store.ListObservationIssues(t.Context())
@@ -303,10 +202,10 @@ func TestEngineFlow_NormalizePersistedScopes_DiscardsEmptyScopeWithoutBlockedWor
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(t.Context(), &syncdomain.BlockScope{
 		Key:           syncdomain.SKDiskLocal(),
 		TrialInterval: time.Minute,
-		NextTrialAt:   eng.nowFunc().Add(time.Minute),
+		NextTrialAt:   eng.nowFunc(),
 	}))
 
 	require.NoError(t, flow.normalizePersistedScopes(t.Context()))
@@ -324,15 +223,13 @@ func TestEngineFlow_InitializeRuntimeState_TakesUpTheSavedScopes(t *testing.T) {
 	scopeKey := syncdomain.SKQuotaOwn()
 	now := eng.nowFunc()
 
-	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(t.Context(), &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
 		NextTrialAt:   now.Add(time.Minute),
 	}))
 
-	rows, scopes, err := rt.loadRuntimeState(t.Context())
-	require.NoError(t, err)
-	rt.initializeRuntimeState(&runtimePlan{RetryRows: rows, BlockScopes: scopes})
+	installSavedStateForTest(t, rt)
 
 	assert.True(t, rt.sched.HasScope(scopeKey))
 	activeScopes := rt.sched.Scopes()
@@ -349,10 +246,10 @@ func TestEngineFlow_NormalizePersistedScopes_RemovesStaleScopeAndPreservesReadyR
 	scopeKey := syncdomain.SKDiskLocal()
 	now := eng.nowFunc()
 
-	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(t.Context(), &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
-		NextTrialAt:   now.Add(time.Minute),
+		NextTrialAt:   now,
 	}))
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
 		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("retry-now.txt"), "make here", "retry-now.txt", ""),
@@ -367,24 +264,6 @@ func TestEngineFlow_NormalizePersistedScopes_RemovesStaleScopeAndPreservesReadyR
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "retry-now.txt", retryRows[0].Path)
-	assert.False(t, retryRows[0].Blocked())
-}
-
-// Validates: R-2.10.5
-func TestEngineFlow_ClearBlockedRetryWorkForScope_RemovesScopedRetryWork(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	flow := testEngineFlow(t, eng)
-	scopeKey := syncdomain.SKService()
-	seedBlockScopeRowForTest(t, eng, scopeKey)
-
-	_, err := eng.store.RecordBlockedRetryWork(t.Context(), testRetryWork("blocked.txt", "", "make on OneDrive"), scopeKey, nil)
-	require.NoError(t, err)
-
-	require.NoError(t, flow.clearBlockedRetryWorkForScope(t.Context(), syncstore.RetryWorkForTest(syncfixture.ItemAt("blocked.txt"), "make on OneDrive", "blocked.txt", ""), scopeKey))
-
-	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 }
 
 // Validates: R-2.10.5
@@ -408,25 +287,21 @@ func TestEngineFlow_AdmitReady_BlocksNormalActionUnderActiveScope(t *testing.T) 
 		DriveID: eng.driveID,
 	})
 
-	dispatched, err := flow.admitReady(t.Context(), []*syncexec.StepWork{ready})
-	require.NoError(t, err)
+	dispatched := flow.admitReady(t.Context(), []*syncexec.StepWork{ready})
+	require.NoError(t, flow.saveScopes(t.Context()))
 
 	assert.Empty(t, dispatched)
 	assert.Equal(t, 1, rt.sched.InFlight())
 
-	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
-	require.Len(t, retryRows, 1)
-	assert.Equal(t, "blocked.txt", retryRows[0].Path)
-	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked())
+	assert.Equal(t, map[string]syncdomain.ScopeKey{"blocked.txt": scopeKey}, waitingForTest(t, eng))
 }
 
 // Validates: R-2.10.5
 //
 // A scope's trial that a higher-priority scope also blocks is held under that
 // scope instead, and its work moves there; the scope it left, with no blocked
-// work remaining, is discarded rather than left as dead state that fails the
-// persisted invariants (found by the chaos Graph layer).
+// work remaining and its time passed, is discarded rather than left as dead
+// state (found by the chaos Graph layer).
 func TestEngineFlow_AdmitReady_RehomedWorkDoesNotStrandItsOldScope(t *testing.T) {
 	t.Parallel()
 
@@ -434,14 +309,10 @@ func TestEngineFlow_AdmitReady_RehomedWorkDoesNotStrandItsOldScope(t *testing.T)
 	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 
-	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService()})
+	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService(), NextTrialAt: eng.nowFunc()})
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: testThrottleScope()})
-	movedKey := testRetryWork("moved.txt", "", "make here")
-	moved, err := eng.store.RecordBlockedRetryWork(t.Context(), movedKey, syncdomain.SKService(), nil)
-	require.NoError(t, err)
-	flow.retryWork.rows[movedKey.Task] = *moved
-	_, err = eng.store.RecordBlockedRetryWork(t.Context(), testRetryWork("other.txt", "", "make here"), testThrottleScope(), nil)
-	require.NoError(t, err)
+	seedWaitingForTest(t, eng, testRetryWork("moved.txt", "", "make here"), syncdomain.SKService())
+	seedWaitingForTest(t, eng, testRetryWork("other.txt", "", "make here"), testThrottleScope())
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
 
 	ready := rt.sched.Track(&syncexec.StepWork{
@@ -452,81 +323,45 @@ func TestEngineFlow_AdmitReady_RehomedWorkDoesNotStrandItsOldScope(t *testing.T)
 	ready.Trial = syncdomain.SKService()
 	require.Equal(t, testThrottleScope(), rt.sched.BlockingScope(ready), "the throttle scope outranks the service scope")
 
-	dispatched, err := flow.admitReady(t.Context(), []*syncexec.StepWork{ready})
-	require.NoError(t, err)
+	dispatched := flow.admitReady(t.Context(), []*syncexec.StepWork{ready})
+	require.NoError(t, flow.saveScopes(t.Context()))
 
 	assert.Empty(t, dispatched)
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
 	assert.False(t, rt.sched.HasScope(syncdomain.SKService()), "the emptied service scope is discarded")
-	for _, row := range listRetryWorkForTest(t, eng.store, t.Context()) {
-		assert.Equal(t, testThrottleScope(), row.ScopeKey, "%s", row.Path)
-		assert.True(t, row.Blocked(), "%s", row.Path)
-	}
+	assert.Equal(t, map[string]syncdomain.ScopeKey{"moved.txt": testThrottleScope(), "other.txt": testThrottleScope()}, waitingForTest(t, eng))
 }
 
+// A scope's trial is handed out though the scope blocks it, and waits for the
+// scope until its answer: a run that ends before leaves the store saying so.
+//
 // Validates: R-2.10.5
-func TestEngineFlow_AdmitReady_TrialCandidateClearsStaleBlockedRetryWhenScopeNoLongerMatches(t *testing.T) {
+func TestEngineFlow_AdmitReady_ATrialIsHandedOutAndStillWaits(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
-	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKQuotaOwn()
-	seedBlockScopeRowForTest(t, eng, scopeKey)
+	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
+	seedWaitingForTest(t, eng, testRetryWork("trial.txt", "", "make on OneDrive"), scopeKey)
 
-	_, err := eng.store.RecordBlockedRetryWork(t.Context(), testRetryWork("trial.txt", "", "make here"), scopeKey, nil)
-	require.NoError(t, err)
-
-	ready := rt.sched.Track(&syncexec.StepWork{
-		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("trial.txt")),
-		Path:    "trial.txt",
-		DriveID: eng.driveID,
-	})
-	ready.Trial = scopeKey
-
-	dispatched, err := flow.admitReady(t.Context(), []*syncexec.StepWork{ready})
-	require.NoError(t, err)
-
-	require.Len(t, dispatched, 1)
-	assert.Equal(t, int64(1), dispatched[0].ID)
-	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
-}
-
-// Validates: R-2.10.5
-func TestEngineFlow_AdmitReady_TrialCandidateStillMatchingScopeDispatchesWithoutClearingRetryWork(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	rt := testEngineFlow(t, eng)
-	flow := testEngineFlow(t, eng)
-	scopeKey := syncdomain.SKQuotaOwn()
-	seedBlockScopeRowForTest(t, eng, scopeKey)
-
-	_, err := eng.store.RecordBlockedRetryWork(t.Context(), testRetryWork("trial.txt", "", "make on OneDrive"), scopeKey, nil)
-	require.NoError(t, err)
-
-	ready := rt.sched.Track(&syncexec.StepWork{
+	ready := flow.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.UploadForTest(syncfixture.ItemAt("trial.txt")),
 		Path:    "trial.txt",
 		DriveID: eng.driveID,
 	})
 	ready.Trial = scopeKey
 
-	dispatched, err := flow.admitReady(t.Context(), []*syncexec.StepWork{ready})
-	require.NoError(t, err)
+	dispatched := flow.admitReady(t.Context(), []*syncexec.StepWork{ready})
+	require.NoError(t, flow.saveScopes(t.Context()))
 
-	require.Len(t, dispatched, 1)
-	assert.Equal(t, int64(1), dispatched[0].ID)
-
-	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
-	require.Len(t, retryRows, 1)
-	assert.Equal(t, "trial.txt", retryRows[0].Path)
-	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked())
+	assert.Equal(t, []*syncexec.StepWork{ready}, dispatched)
+	assert.True(t, flow.sched.HasScope(scopeKey), "its trial keeps the scope whose time has passed")
+	assert.Equal(t, map[string]syncdomain.ScopeKey{"trial.txt": scopeKey}, waitingForTest(t, eng))
 }
 
 // Validates: R-6.8
-func TestEngineFlow_AdmitReady_FailsClosedWhenBlockedRetryWorkPersistenceFails(t *testing.T) {
+func TestReduceReadyFrontier_FailsClosedWhenWhatWaitsCannotBeSaved(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -548,19 +383,16 @@ func TestEngineFlow_AdmitReady_FailsClosedWhenBlockedRetryWorkPersistenceFails(t
 
 	require.NoError(t, eng.store.Close(t.Context()))
 
-	dispatched, err := flow.admitReady(t.Context(), []*syncexec.StepWork{ready})
-	require.Error(t, err)
-	require.ErrorContains(t, err, "blocked retry_work")
+	dispatched, err := flow.reduceReadyFrontierStage(t.Context(), flow.admitReady(t.Context(), []*syncexec.StepWork{ready}))
+	require.ErrorContains(t, err, "saving the block scopes")
 	assert.Empty(t, dispatched)
-	assert.Zero(t, rt.sched.HeldCount(), "admission must not create in-memory held work when the blocked retry row was not durably recorded")
 	assert.Equal(t, 1, rt.sched.InFlight())
 }
 
 // A stored retry time at either end of the stored range is a time: the one
-// before 1678 is due and arms the retry timer at once, the one past 2262
-// holds the work in the far future. Only zero means no time.
+// before 1678 is due and its work goes at once, the one past 2262 holds the work in the far future. Only zero means no time.
 // Validates: R-2.10.33
-func TestEngineFlow_HoldFromPersistedRetryState_ReadsBothEndsOfTheStoredRange(t *testing.T) {
+func TestEngineFlow_AdmitReady_ReadsBothEndsOfTheStoredRange(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -578,95 +410,22 @@ func TestEngineFlow_HoldFromPersistedRetryState_ReadsBothEndsOfTheStoredRange(t 
 			eng := newSingleOwnerEngine(t)
 			rt := testEngineFlow(t, eng)
 			flow := testEngineFlow(t, eng)
-			held := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("retry.txt")), Path: "retry.txt", DriveID: eng.driveID})
-			work := retryWorkOf(held)
-			flow.holdActionFromPersistedRetryState(held, &syncstore.RetryWorkRow{
-				RetryWork:    work,
-				AttemptCount: 1,
-				NextRetryAt:  tc.stored,
-			})
+			ready := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("retry.txt")), Path: "retry.txt", DriveID: eng.driveID})
+			require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+				RetryWork: retryWorkOf(ready), AttemptCount: 1, NextRetryAt: tc.stored,
+			}))
+			installRetryCacheFromStore(t, eng, flow)
 
-			nextRetry, timed := flow.sched.EarliestHeldRetryAt()
-			require.True(t, timed, "the held retry has a time the retry timer arms for")
+			dispatched := flow.admitReady(t.Context(), []*syncexec.StepWork{ready})
+
+			nextRetry := flow.sched.NextDue()
+			require.Equal(t, tc.wantDue, nextRetry.IsZero(), "what is not due has a time the timer arms for")
+			if tc.wantDue {
+				assert.Equal(t, []*syncexec.StepWork{ready}, dispatched)
+				return
+			}
+			assert.Empty(t, dispatched)
 			assert.Equal(t, time.Unix(0, tc.stored), nextRetry)
-			assert.Equal(t, tc.wantDue, flow.sched.HasDueHeldWork(eng.nowFunc()))
 		})
 	}
-}
-
-// The hold is taken from the row the store mutator returned, not from the
-// run's retry cache: with no cached row for the work, the action is still
-// held as the returned row says, blocked under its scope or timed.
-// Validates: R-2.10.33
-func TestEngineFlow_HoldFromPersistedRetryState_UsesTheReturnedRowNotTheCache(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	rt := testEngineFlow(t, eng)
-	flow := testEngineFlow(t, eng)
-	scopeKey := syncdomain.SKService()
-
-	blockedAction := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("blocked.txt")), Path: "blocked.txt", DriveID: eng.driveID})
-	blockedWork := retryWorkOf(blockedAction)
-	timedAction := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("timed.txt")), Path: "timed.txt", DriveID: eng.driveID})
-	timedWork := retryWorkOf(timedAction)
-	nextRetry := eng.nowFunc().Add(time.Hour)
-
-	_, cachedBlocked := flow.retryWork.row(blockedWork.Task)
-	_, cachedTimed := flow.retryWork.row(timedWork.Task)
-	require.False(t, cachedBlocked, "the cache holds no row for the blocked work")
-	require.False(t, cachedTimed, "the cache holds no row for the timed work")
-
-	flow.holdActionFromPersistedRetryState(blockedAction, &syncstore.RetryWorkRow{
-		RetryWork:    blockedWork,
-		ScopeKey:     scopeKey,
-		AttemptCount: 1,
-	})
-	flow.holdActionFromPersistedRetryState(timedAction, &syncstore.RetryWorkRow{
-		RetryWork:    timedWork,
-		AttemptCount: 1,
-		NextRetryAt:  nextRetry.UnixNano(),
-	})
-
-	assert.Equal(t, 2, flow.sched.HeldCount(), "both actions are held from the returned rows")
-	assert.Equal(t, 1, flow.sched.HeldUnderScope(scopeKey), "the blocked row holds its action under its scope")
-	earliest, timed := flow.sched.EarliestHeldRetryAt()
-	require.True(t, timed, "the timed row's retry time arms the retry timer")
-	assert.Equal(t, time.Unix(0, nextRetry.UnixNano()), earliest)
-	assert.False(t, flow.sched.HasDueHeldWork(eng.nowFunc()), "neither held action is due now")
-}
-
-// Validates: R-2.10.33
-func TestEngineFlow_ScopeHasBlockedRetryWork_AnswersForOneScope(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	flow := testEngineFlow(t, eng)
-	ctx := t.Context()
-	seedBlockScopeRowForTest(t, eng, syncdomain.SKService())
-	_, err := eng.store.RecordBlockedRetryWork(ctx, testRetryWork("held.txt", "", "make on OneDrive"), syncdomain.SKService(), nil)
-	require.NoError(t, err)
-	_, err = eng.store.RecordRetryWorkFailure(ctx,
-		&syncstore.RetryWorkFailure{Work: testRetryWork("timed.txt", "", "make on OneDrive")},
-		func(int) time.Duration { return time.Minute })
-	require.NoError(t, err)
-
-	blocked, err := flow.scopeHasBlockedRetryWork(ctx, syncdomain.SKService())
-	require.NoError(t, err)
-	assert.True(t, blocked, "a blocked row under the scope")
-
-	blocked, err = flow.scopeHasBlockedRetryWork(ctx, syncdomain.SKQuotaOwn())
-	require.NoError(t, err)
-	assert.False(t, blocked, "a delayed row is blocked under no scope")
-
-	blocked, err = flow.scopeHasBlockedRetryWork(ctx, testThrottleScope())
-	require.NoError(t, err)
-	assert.False(t, blocked, "no row under the scope")
-}
-
-// recordBlockedRetryWork records retry_work for an action that is currently
-// blocked by an active scope. Blocked rows have no retry timing until the
-// scope is released or trialed.
-func (flow *engineFlow) recordBlockedRetryWork(ctx context.Context, action *syncexec.StepWork, scopeKey syncdomain.ScopeKey) error {
-	return flow.persistBlockedRetryWork(ctx, retryWorkOf(action), scopeKey)
 }

@@ -796,13 +796,13 @@ func runUnitTests(
 const (
 	// unitTestBaseTimeout is go test's per-package deadline in the full verify
 	// profiles (race detector on, every exhaustive test running) on a host
-	// with at least unitTestReferenceCores cores. It was 20 minutes until
-	// internal/sync outgrew it on the Linux nightly runner.
-	unitTestBaseTimeout = 30 * time.Minute
+	// with at least unitTestReferenceCores cores. internal/sync takes 30
+	// minutes on the macOS runner and 20 on the Linux one.
+	unitTestBaseTimeout = 50 * time.Minute
 
 	// unitTestReferenceCores is the core count the base deadline was set on:
 	// GitHub's macOS runner, which has 3 cores and is where internal/sync
-	// under -race outgrew go test's 10-minute default. The verify-full job's
+	// takes longest under -race. The verify-full job's
 	// timeout-minutes sits above the base deadline; a larger reference would
 	// push the macOS deadline past it and let the job, not go test, end a
 	// hang, without the goroutine dump.

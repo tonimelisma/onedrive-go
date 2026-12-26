@@ -37,12 +37,13 @@ func (flow *engineFlow) startRuntimeStage(
 // reduceReadyFrontierStage owns the runtime handoff from "actions now ready"
 // to "worker-dispatchable frontier": it takes the steps that can run now and
 // releases the held retry and trial work that is due. Every frontier leaves
-// through the engine's dispatch order.
+// through the engine's dispatch order, once what waits for a scope is saved.
 func (flow *engineFlow) reduceReadyFrontierStage(
 	ctx context.Context,
 	ready []*syncexec.StepWork,
 ) ([]*syncexec.StepWork, error) {
-	frontier, err := flow.reduceReadyFrontier(ctx, ready)
+	frontier := flow.reduceReadyFrontier(ctx, ready)
+	err := flow.saveScopes(ctx)
 	if flow.hooks.dispatchOrder != nil && len(frontier) > 1 {
 		frontier = flow.hooks.dispatchOrder(frontier)
 	}
@@ -62,20 +63,11 @@ func (flow *engineFlow) reduceReadyFrontierStage(
 // held work that is due. A stopping run does neither (isStoppingRun): the
 // ready set comes back as it is, for the caller to complete as shutdown, and
 // held work stays held for the next sync.
-func (flow *engineFlow) reduceReadyFrontier(
-	ctx context.Context,
-	ready []*syncexec.StepWork,
-) ([]*syncexec.StepWork, error) {
+func (flow *engineFlow) reduceReadyFrontier(ctx context.Context, ready []*syncexec.StepWork) []*syncexec.StepWork {
 	if isStoppingRun(ctx) {
-		return ready, nil
+		return ready
 	}
+	ready = append(ready, flow.admitReady(ctx, flow.steps.take())...)
 
-	freed, err := flow.admitReady(ctx, flow.steps.take())
-	ready = append(ready, freed...)
-	if err != nil {
-		return ready, err
-	}
-	dueHeld, err := flow.drainDueHeldWorkNow(ctx)
-
-	return append(ready, dueHeld...), err
+	return append(ready, flow.drainDueHeldWorkNow(ctx)...)
 }

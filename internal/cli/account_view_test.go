@@ -249,7 +249,7 @@ func touchStateDBForAccount(t *testing.T, cid driveid.CanonicalID) error {
 		require.NoError(t, store.Close(t.Context()))
 	}()
 
-	if err := store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	if err := store.UpsertBlockScopeForTest(t.Context(), &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: 5 * time.Second,
 		NextTrialAt:   time.Date(2026, 4, 3, 8, 0, 5, 0, time.UTC),

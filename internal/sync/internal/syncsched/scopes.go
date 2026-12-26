@@ -104,7 +104,7 @@ func (s *Scheduler) BlockingScope(work *syncexec.StepWork) syncdomain.ScopeKey {
 }
 
 // EarliestPauseTrialAt is the soonest next trial among the active scopes
-// that are a server pause still blocking work: a target throttle (429) or
+// that are a server pause work is held under: a target throttle (429) or
 // the service scope (503), with no release allowance yet. Permission and
 // quota scopes are not pauses: waiting does not clear them.
 func (s *Scheduler) EarliestPauseTrialAt() (time.Time, bool) {
@@ -114,7 +114,7 @@ func (s *Scheduler) EarliestPauseTrialAt() (time.Time, bool) {
 	found := false
 	for i := range s.active {
 		scope := &s.active[i]
-		if !IsPauseScope(scope.Key) || scope.ReleaseAllowance > 0 {
+		if !IsPauseScope(scope.Key) || scope.ReleaseAllowance > 0 || len(s.heldByScope[scope.Key]) == 0 {
 			continue
 		}
 		if !found || scope.NextTrialAt.Before(earliest) {

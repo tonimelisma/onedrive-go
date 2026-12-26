@@ -3,11 +3,9 @@ package sync
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -106,7 +104,8 @@ func (rt *engineFlow) runPasses(ctx context.Context, p *runPipeline, opts RunOpt
 		}
 
 		state := rt.passState()
-		state.pauseEnds = rt.pauseEnds(ctx)
+		// The soonest trial of a pause that holds work back, zero when none does.
+		state.pauseEnds, _ = rt.sched.EarliestPauseTrialAt()
 		done.next, done.pauseEnds = state.whatNext(), state.pauseEnds
 		rt.deps.logger.Debug("what follows a sync pass", state.logFields(rt.runID, done.next)...)
 		if done.next != nextLookNow {
@@ -200,35 +199,4 @@ func (rt *engineFlow) carryOut(ctx context.Context, p *runPipeline, runtime *run
 	}
 
 	return rt.finishSettledPlan(ctx)
-}
-
-// pauseEnds is when the soonest trial of a pause is due that holds work back,
-// zero when none does.
-func (rt *engineFlow) pauseEnds(ctx context.Context) time.Time {
-	trialAt, paused := rt.sched.EarliestPauseTrialAt()
-	if !paused || rt.countWorkBlockedUnderPause(ctx) == 0 {
-		return time.Time{}
-	}
-
-	return trialAt
-}
-
-// countWorkBlockedUnderPause is how many retry rows a pause scope holds: the
-// requests the pause refused, which the report counts as failed, plus any
-// the pass never dispatched. A store error counts as nothing held: the next
-// sync picks the rows up as before the wait existed.
-func (rt *engineFlow) countWorkBlockedUnderPause(ctx context.Context) int {
-	rows, err := rt.deps.store.ListBlockedRetryWork(ctx)
-	if err != nil {
-		rt.deps.logger.Debug("listing blocked retry work for the pause's end", slog.Any("error", err))
-		return 0
-	}
-	count := 0
-	for i := range rows {
-		if syncsched.IsPauseScope(rows[i].ScopeKey) {
-			count++
-		}
-	}
-
-	return count
 }

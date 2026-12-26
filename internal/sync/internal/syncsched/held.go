@@ -2,6 +2,7 @@ package syncsched
 
 import (
 	"log/slog"
+	"slices"
 	"sort"
 	"time"
 
@@ -36,6 +37,7 @@ func (s *Scheduler) Hold(work *syncexec.StepWork, reason HeldReason, scope syncd
 	s.Finished(work)
 	work.AdmitAt = time.Time{}
 	key := work.Step.Task()
+	s.Release(key)
 	s.nextHeldOrder++
 	s.held[key] = &Held{
 		Work:      work,
@@ -47,6 +49,7 @@ func (s *Scheduler) Hold(work *syncexec.StepWork, reason HeldReason, scope syncd
 	if !scope.IsZero() {
 		s.heldByScope[scope] = append(s.heldByScope[scope], key)
 	}
+	s.waits(work, scope)
 	s.logHeld("holding action", work, s.held[key])
 }
 
@@ -131,23 +134,28 @@ func (s *Scheduler) HeldUnderScope(scope syncdomain.ScopeKey) int {
 	return len(s.heldByScope[scope])
 }
 
-// EarliestHeldRetryAt is the soonest retry deadline of the work held for a
-// retry; ok is false when none is.
-func (s *Scheduler) EarliestHeldRetryAt() (time.Time, bool) {
-	var earliest time.Time
-	found := false
-
-	for _, held := range s.held {
-		if held == nil || held.Reason != HeldRetry || held.NextRetry.IsZero() {
-			continue
+// NextDue is when held work is due next: a retry at its time, and work held
+// under a scope at that scope's next trial. It is zero when nothing is held.
+func (s *Scheduler) NextDue() time.Time {
+	var next time.Time
+	sooner := func(at time.Time) {
+		if next.IsZero() || at.Before(next) {
+			next = at
 		}
-		if !found || held.NextRetry.Before(earliest) {
-			earliest = held.NextRetry
-			found = true
+	}
+	for _, held := range s.held {
+		if held.Reason == HeldRetry {
+			sooner(held.NextRetry)
+		}
+	}
+	scopes := s.Scopes()
+	for i := range scopes {
+		if s.HeldUnderScope(scopes[i].Key) > 0 {
+			sooner(s.TrialDueAt(&scopes[i]))
 		}
 	}
 
-	return earliest, found
+	return next
 }
 
 // startedTrial is a trial that was released, by its step.
@@ -179,30 +187,11 @@ func (s *Scheduler) TrialDueAt(scope *syncdomain.ActiveScope) time.Time {
 	return scope.NextTrialAt
 }
 
-// HasDueHeldWork reports whether a held retry is due at now, or an active
-// scope whose trial is due holds work.
+// HasDueHeldWork reports whether held work is due at now.
 func (s *Scheduler) HasDueHeldWork(now time.Time) bool {
-	for _, held := range s.held {
-		if held == nil {
-			continue
-		}
-		if held.Reason == HeldRetry && !held.NextRetry.After(now) {
-			return true
-		}
-	}
+	next := s.NextDue()
 
-	scopes := s.Scopes()
-	for i := range scopes {
-		scope := &scopes[i]
-		if s.TrialDueAt(scope).After(now) {
-			continue
-		}
-		if len(s.heldByScope[scope.Key]) > 0 {
-			return true
-		}
-	}
-
-	return false
+	return !next.IsZero() && !next.After(now)
 }
 
 // DueRetries is the keys of the held retries due at now, soonest deadline
@@ -253,17 +242,17 @@ func (s *Scheduler) DueTrials(now time.Time) []syncdecide.Task {
 	return keys
 }
 
-// HeldBatch is the first limit actions held under scope, in held order: a
-// release ramp's next batch.
-func (s *Scheduler) HeldBatch(scope syncdomain.ScopeKey, limit int) []*syncexec.StepWork {
-	batch := make([]*syncexec.StepWork, 0, limit)
-	for _, key := range s.heldByScope[scope] {
-		if len(batch) == limit {
-			break
-		}
-		if held := s.held[key]; held != nil && held.Reason == HeldScope {
-			batch = append(batch, held.Work)
-		}
+// ReleaseBatch takes the first limit actions held under scope, in held order,
+// out of the held work: a release ramp's next batch. They wait for the scope no
+// more.
+func (s *Scheduler) ReleaseBatch(scope syncdomain.ScopeKey, limit int) []*syncexec.StepWork {
+	keys := s.heldByScope[scope]
+	keys = slices.Clone(keys[:min(limit, len(keys))])
+	batch := make([]*syncexec.StepWork, 0, len(keys))
+	for _, key := range keys {
+		work := s.Release(key)
+		s.waits(work, syncdomain.ScopeKey{})
+		batch = append(batch, work)
 	}
 
 	return batch

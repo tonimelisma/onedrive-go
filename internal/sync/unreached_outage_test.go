@@ -92,7 +92,6 @@ func TestClassifyResult_EveryUnreachedRequestIsOutageEvidenceLikeA504(t *testing
 			assert.Equal(t, syncdomain.ConditionServiceOutage, got.ConditionKey)
 			assert.Equal(t, gatewayTimeout.ScopeEvidence, got.ScopeEvidence, "the scope a 504 is evidence of")
 			assert.Equal(t, gatewayTimeout.RunScopeDetection, got.RunScopeDetection)
-			assert.Equal(t, gatewayTimeout.TrialHint, got.TrialHint)
 			assert.Equal(t, syncsched.ServiceWindowThreshold, completionsToBlockTheService(t, request.err), "the window a 504 crosses")
 
 			stopped := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: request.err, RunEnded: true}))
@@ -168,6 +167,6 @@ func TestRunOnce_OneRefusedConnectionOpensNoOutageScope(t *testing.T) {
 	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.False(t, rows[0].Blocked(), "there is no scope to block under")
+	assert.Empty(t, waitingForTest(t, eng), "there is no scope to block under")
 	assert.Positive(t, rows[0].NextRetryAt, "timed retry work has a due time")
 }

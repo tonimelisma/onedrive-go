@@ -82,21 +82,21 @@ func (h *housekeeper) afterReplan(ctx context.Context) {
 	h.transfers.ForgetPartialsBeyond(resumes)
 }
 
-// partialsStillDue returns which partials belong to a download that failed
-// and is recorded to be tried again. With the record unreadable every partial
-// counts as one, so none is lost, and the error says so.
+// partialsStillDue returns which partials belong to a download that failed or
+// waits for a block scope, and is recorded to be tried again. With the record
+// unreadable every partial counts as one, so none is lost, and the error says so.
 func (h *housekeeper) partialsStillDue(ctx context.Context) (func(partialPath string) bool, error) {
 	if h.store == nil {
 		return driveops.ResumesDownloadsOf(nil), nil
 	}
-	rows, err := h.store.ListRetryWork(ctx)
+	saved, err := h.store.ListSavedWork(ctx)
 	if err != nil {
 		return func(string) bool { return true }, fmt.Errorf("read the downloads still due: %w", err)
 	}
 	var targets []string
-	for i := range rows {
-		if rows[i].Side == syncdecide.Here && (rows[i].Kind == syncdecide.Make || rows[i].Kind == syncdecide.Write) {
-			targets = append(targets, rows[i].Path)
+	for i := range saved {
+		if saved[i].Side == syncdecide.Here && (saved[i].Kind == syncdecide.Make || saved[i].Kind == syncdecide.Write) {
+			targets = append(targets, saved[i].Path)
 		}
 	}
 

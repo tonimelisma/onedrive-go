@@ -973,14 +973,14 @@ func TestQuerySyncState_CountsAuthAndRemoteBlockedScopesAsConditions(t *testing.
 	}()
 
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
-	require.NoError(t, store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, store.UpsertBlockScopeForTest(ctx, &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 	}))
-	_, err = store.RecordBlockedRetryWork(ctx, syncstore.RetryWorkForTest(3, "make on OneDrive", "/blocked/a.txt", ""), scopeKey, nil)
+	err = store.SaveWaitingWorkForTest(ctx, syncstore.RetryWorkForTest(3, "make on OneDrive", "/blocked/a.txt", ""), scopeKey)
 	require.NoError(t, err)
-	_, err = store.RecordBlockedRetryWork(ctx, syncstore.RetryWorkForTest(4, "make on OneDrive", "/blocked/b.txt", ""), scopeKey, nil)
+	err = store.SaveWaitingWorkForTest(ctx, syncstore.RetryWorkForTest(4, "make on OneDrive", "/blocked/b.txt", ""), scopeKey)
 	require.NoError(t, err)
 	seedObservationIssueForStatusTest(t, store, &syncdomain.ObservationIssue{
 		Path:      "/actionable.txt",
@@ -1055,14 +1055,14 @@ func TestQuerySyncState_PreservesConditionScopeContext(t *testing.T) {
 		DriveID:   driveid.New("test-drive-id"),
 		IssueType: syncdomain.IssueInvalidFilename,
 	})
-	require.NoError(t, store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, store.UpsertBlockScopeForTest(ctx, &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 	}))
-	_, err = store.RecordBlockedRetryWork(ctx, syncstore.RetryWorkForTest(3, "make on OneDrive", "/blocked/a.txt", ""), scopeKey, nil)
+	err = store.SaveWaitingWorkForTest(ctx, syncstore.RetryWorkForTest(3, "make on OneDrive", "/blocked/a.txt", ""), scopeKey)
 	require.NoError(t, err)
-	_, err = store.RecordBlockedRetryWork(ctx, syncstore.RetryWorkForTest(4, "make on OneDrive", "/blocked/b.txt", ""), scopeKey, nil)
+	err = store.SaveWaitingWorkForTest(ctx, syncstore.RetryWorkForTest(4, "make on OneDrive", "/blocked/b.txt", ""), scopeKey)
 	require.NoError(t, err)
 
 	info := queryLiveSyncState(t.Context(), dbPath, logger)

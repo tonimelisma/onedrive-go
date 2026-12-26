@@ -33,7 +33,7 @@ func (rt *engineFlow) runUntilSettled(
 }
 
 // runLoop owns steady-state watch execution. The same goroutine handles
-// observed replans, action completions, retry/trial timers, reconcile
+// observed replans, action completions, the held work's timer, reconcile
 // completions, and outbox draining.
 func (rt *engineFlow) runLoop(
 	ctx context.Context,
@@ -235,8 +235,8 @@ func (rt *engineFlow) runLiveStep(
 	default:
 	}
 
-	if now := rt.deps.now(); rt.canPrepareNow() && rt.sched.HasDueHeldWork(now) {
-		return false, rt.releaseHeldFrontier(ctx, len(rt.sched.DueRetries(now)) == 0)
+	if rt.canPrepareNow() && rt.sched.HasDueHeldWork(rt.deps.now()) {
+		return false, rt.releaseHeldFrontier(ctx)
 	}
 
 	dispatchCh, next := rt.dispatchChannelForOutbox()
@@ -277,10 +277,8 @@ func (rt *engineFlow) runLiveStep(
 		return false, nil
 	case observerErr, ok := <-recvIf(runInputOn(phase, runInputObserverErrs), rt.resources.observerErrs):
 		return rt.handleWatchObserverErrorSignal(ctx, observerErr, ok)
-	case <-rt.trialTimerChan():
-		return false, rt.handleHeldRelease(ctx, true)
-	case <-rt.retryTimerChan():
-		return false, rt.handleHeldRelease(ctx, false)
+	case <-rt.timers.heldCh:
+		return false, rt.handleHeldRelease(ctx)
 	case <-rt.admitTimerChan():
 		// A parked outbox entry is due; the next step dispatches it.
 		return false, nil
@@ -422,11 +420,8 @@ func (rt *engineFlow) appendReadyFrontier(ready []*syncexec.StepWork) {
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventReadyFrontierAppended})
 }
 
-func (rt *engineFlow) releaseHeldFrontier(
-	ctx context.Context,
-	trial bool,
-) error {
-	released, err := rt.releaseDueHeldWork(ctx, trial)
+func (rt *engineFlow) releaseHeldFrontier(ctx context.Context) error {
+	released, err := rt.releaseDueHeldWork(ctx)
 	if err != nil {
 		rt.completeOutboxAsShutdown(released)
 		return err
@@ -594,16 +589,13 @@ func (rt *engineFlow) handleWatchObserverError(ctx context.Context, observerErr 
 	return nil
 }
 
-func (rt *engineFlow) handleHeldRelease(
-	ctx context.Context,
-	trial bool,
-) error {
+func (rt *engineFlow) handleHeldRelease(ctx context.Context) error {
 	if rt.hasPendingReplan() {
-		rt.deps.logger.Debug("held work is due, but a new plan is coming; the plan decides it again", slog.Bool("trial", trial))
+		rt.deps.logger.Debug("held work is due, but a new plan is coming; the plan decides it again")
 		return nil
 	}
 
-	return rt.releaseHeldFrontier(ctx, trial)
+	return rt.releaseHeldFrontier(ctx)
 }
 
 // logPassWait is the periodic progress line while a pass

@@ -16,12 +16,8 @@ import (
 func seedBlockScopeForTest(t *testing.T, store *SyncStore, key syncdomain.ScopeKey) {
 	t.Helper()
 
-	require.NoError(t, store.UpsertBlockScope(t.Context(),
+	require.NoError(t, store.UpsertBlockScopeForTest(t.Context(),
 		syncfixture.TestBlockScope(key, time.Minute, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))))
-}
-
-func testBlockedRetryWorkRow(path, oldPath, does string, scopeKey syncdomain.ScopeKey, attempts int) *RetryWorkRow {
-	return &RetryWorkRow{RetryWork: testRetryWork(path, oldPath, does), ScopeKey: scopeKey, AttemptCount: attempts}
 }
 
 func testObservationState(

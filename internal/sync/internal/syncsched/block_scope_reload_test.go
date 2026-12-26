@@ -33,7 +33,7 @@ func TestUpsertBlockScope_SaturatedTrialSurvivesAReload(t *testing.T) {
 
 	store, err := syncstore.NewSyncStore(ctx, dbPath, logger)
 	require.NoError(t, err)
-	require.NoError(t, store.UpsertBlockScope(ctx, syncfixture.TestBlockScope(key, trialInterval, now.Add(trialInterval))))
+	require.NoError(t, store.UpsertBlockScopeForTest(ctx, syncfixture.TestBlockScope(key, trialInterval, now.Add(trialInterval))))
 	require.NoError(t, store.Close(ctx))
 
 	reopened, err := syncstore.NewSyncStore(ctx, dbPath, logger)

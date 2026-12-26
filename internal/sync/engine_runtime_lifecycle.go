@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
@@ -14,21 +15,21 @@ import (
 )
 
 // normalizePersistedScopes removes stale persisted scopes before any admission
-// begins. block_scopes owns only timed shared blockers for blocked work,
-// so a persisted scope with no blocked retry_work is dead state and must be
-// discarded immediately on startup.
+// begins: one whose time has passed and that blocks no work has nothing to
+// trial. One whose time is still to come is kept, whatever became of the work
+// that waited for it.
 func (flow *engineFlow) normalizePersistedScopes(
 	ctx context.Context,
 ) error {
-	pruned, err := flow.deps.store.PruneBlockScopesWithoutBlockedWork(ctx)
+	pruned, err := flow.deps.store.PruneBlockScopesWithoutWork(ctx, flow.deps.now())
 	if err != nil {
-		return fmt.Errorf("sync: dropping block scopes without blocked work: %w", err)
+		return fmt.Errorf("sync: dropping block scopes nothing waits for: %w", err)
 	}
 	for _, key := range pruned {
 		flow.deps.emit(syncdomain.EngineDebugEvent{
 			Type:     engineDebugEventStartupScopeNormalized,
 			ScopeKey: key,
-			Note:     "discarded scope without blocked retry work",
+			Note:     "discarded scope nothing waits for",
 		})
 	}
 
@@ -37,32 +38,39 @@ func (flow *engineFlow) normalizePersistedScopes(
 	return nil
 }
 
-func (flow *engineFlow) activateScope(ctx context.Context, block *syncdomain.ActiveScope) error {
-	if err := flow.persistActiveScope(ctx, block); err != nil {
-		return fmt.Errorf("sync: activating scope %s: %w", block.Key.String(), err)
+// saveScopes writes the active scopes and what waits for them when either
+// changed since they were last saved: after every completion, plan and timer,
+// before anything new goes to a worker. A run reads them back when it starts,
+// and status while it goes on. A scope whose trial time has passed and that
+// nothing waits for ends first. Until that time it stays, for work that is not
+// there yet: a Retry-After is about the drive.
+func (flow *engineFlow) saveScopes(ctx context.Context) error {
+	var blocks []syncdomain.BlockScope
+	for _, scope := range flow.sched.Scopes() {
+		if flow.sched.WaitingUnder(scope.Key) == 0 && !scope.NextTrialAt.After(flow.deps.now()) {
+			flow.sched.DropScope(scope.Key)
+			flow.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventScopeDiscarded, ScopeKey: scope.Key})
+			continue
+		}
+		blocks = append(blocks, blockScopeRowFromActiveScope(&scope))
 	}
-
-	flow.deps.emit(syncdomain.EngineDebugEvent{
-		Type:     engineDebugEventScopeActivated,
-		ScopeKey: block.Key,
-	})
-
-	flow.mustAssertInvariants(ctx, "activate scope")
-
-	return nil
-}
-
-// persistActiveScope writes a scope's timing to both authorities, the store
-// row and the ledger, without announcing an activation.
-func (flow *engineFlow) persistActiveScope(ctx context.Context, block *syncdomain.ActiveScope) error {
-	persisted, err := blockScopeRowFromActiveScope(*block)
-	if err != nil {
-		return err
+	changes := flow.sched.TakeWaitingChanges()
+	if len(changes) == 0 && slices.Equal(blocks, flow.savedScopes) {
+		return nil
 	}
-	if err := flow.deps.store.UpsertBlockScope(ctx, persisted); err != nil {
-		return err
+	waiting := make([]syncstore.WaitingWork, 0, len(changes))
+	for i := range changes {
+		c := &changes[i]
+		waiting = append(waiting, syncstore.WaitingWork{
+			RetryWork: syncstore.RetryWork{Task: c.Task, Path: c.Path, OldPath: c.OldPath}, ScopeKey: c.ScopeKey,
+		})
 	}
-	flow.sched.PutScope(block)
+	if err := flow.deps.store.SaveScopes(ctx, blocks, waiting); err != nil {
+		return fmt.Errorf("sync: saving the block scopes: %w", err)
+	}
+	flow.savedScopes = blocks
+	flow.armHeldTimer()
+	flow.mustAssertInvariants(ctx, "save scopes")
 
 	return nil
 }
@@ -108,212 +116,43 @@ func latestTrialDeadline(current *syncdomain.ActiveScope, requested time.Time) t
 	return requested
 }
 
-func (flow *engineFlow) extendScopeTrial(
-	ctx context.Context,
-	scopeKey syncdomain.ScopeKey,
-	retryAfter time.Duration,
-) error {
-	block, ok := flow.sched.Scope(scopeKey)
-	if !ok {
-		return nil
+// rearmAfterTrial ends a trial that said nothing about its scope: the scope is
+// tried again an interval from now while something waits for it, and otherwise
+// ends with its time (saveScopes). A scope that was closed again
+// meanwhile, by this failure or another one, has its deadline. Nothing is
+// released for a member of a batch that ends so: a batch whose last member did
+// not succeed waits for the next due trial, which continues the ramp.
+func (flow *engineFlow) rearmAfterTrial(r *syncexec.Completion) {
+	scope, active := flow.sched.Scope(r.Trial)
+	if !active || scope.Generation != r.TrialGeneration {
+		return
 	}
-
-	newInterval := syncsched.TrialInterval(retryAfter)
-	nextAt := flow.deps.now().Add(newInterval)
-
-	flow.deps.logger.Debug("extending trial interval",
-		slog.String("scope_key", scopeKey.String()),
-		slog.Duration("new_interval", newInterval),
-		slog.Duration("retry_after", retryAfter),
-	)
-
-	// A 429 from a trial or a probation member is a re-block: the ramp
-	// starts over, remembering where it was stopped, and the admitted work
-	// the scope blocks is taken back.
-	block.NextTrialAt = latestTrialDeadline(&block, nextAt)
-	block.TrialInterval = newInterval
-	block.SlowStartThreshold = syncsched.SlowStartThresholdAfterThrottle(
-		flow.cfg.transferWorkers, block.ReleaseAllowance, block.SlowStartThreshold)
-	block.ReleaseAllowance = 0
-	block.BatchOutstanding = 0
-	block.Generation++
-	if err := flow.activateScope(ctx, &block); err != nil {
-		return fmt.Errorf("extend trial interval for %s: %w", scopeKey.String(), err)
+	scope.BatchOutstanding = max(scope.BatchOutstanding-1, 0)
+	if flow.sched.WaitingUnder(scope.Key) > 0 {
+		scope.NextTrialAt = flow.deps.now().Add(scope.TrialInterval)
+		flow.deps.logger.Debug("the trial said nothing about its scope; trying again after the interval",
+			slog.String("scope_key", scope.Key.String()),
+			slog.Duration("interval", scope.TrialInterval),
+		)
 	}
-	flow.handOverColdStart(scopeKey)
-	if err := flow.retireAdmittedWorkBlockedBy(ctx, scopeKey); err != nil {
-		return fmt.Errorf("extend trial interval for %s: %w", scopeKey.String(), err)
-	}
-
-	flow.armTrialTimer()
-
-	return nil
+	flow.sched.PutScope(&scope)
+	flow.armHeldTimer()
 }
 
-func (flow *engineFlow) rearmScopeTrial(ctx context.Context, scopeKey syncdomain.ScopeKey) error {
-	block, ok := flow.sched.Scope(scopeKey)
-	if !ok {
-		return nil
-	}
-	if block.TrialInterval <= 0 {
-		return nil
-	}
-
-	block.NextTrialAt = flow.deps.now().Add(block.TrialInterval)
-	if err := flow.activateScope(ctx, &block); err != nil {
-		return fmt.Errorf("rearm trial interval for %s: %w", scopeKey.String(), err)
-	}
-
-	flow.deps.logger.Debug("rearming trial interval",
-		slog.String("scope_key", scopeKey.String()),
-		slog.Duration("interval", block.TrialInterval),
-	)
-
-	flow.armTrialTimer()
-
-	return nil
-}
-
-// scopeHasBlockedRetryWork asks the store whether any retry_work row is
-// blocked under scopeKey: a count of that scope's rows, not a listing of
-// every blocked row.
-func (flow *engineFlow) scopeHasBlockedRetryWork(ctx context.Context, scopeKey syncdomain.ScopeKey) (bool, error) {
-	hasBlockedWork, err := flow.deps.store.ScopeHasBlockedRetryWork(ctx, scopeKey)
-	if err != nil {
-		return false, fmt.Errorf("sync: checking blocked retry work for scope %s: %w", scopeKey.String(), err)
-	}
-
-	return hasBlockedWork, nil
-}
-
-// rearmOrDiscardScope tries the scope again an interval from now while it
-// still blocks work, and drops it otherwise: a scope that blocks nothing has
-// nothing to trial or release.
-func (flow *engineFlow) rearmOrDiscardScope(ctx context.Context, scopeKey syncdomain.ScopeKey) error {
-	if scopeKey.IsZero() {
-		return nil
-	}
-
-	hasBlockedWork, err := flow.scopeHasBlockedRetryWork(ctx, scopeKey)
-	if err != nil {
-		return fmt.Errorf("rearm or discard scope %s: %w", scopeKey.String(), err)
-	}
-
-	if hasBlockedWork {
-		return flow.rearmScopeTrial(ctx, scopeKey)
-	}
-
-	return flow.discardScope(ctx, scopeKey)
-}
-
-// blockActivation is a block scope a failure activates, prepared before the
-// failure's work is recorded blocked under it: the store writes the scope row
-// and the blocked row in one transaction (RecordBlockedRetryWork), so a crash
-// between them cannot leave a scope with nothing to trial or a blocked row
-// that references no scope. It uses the same timing policy as trial extension
-// and rearm.
-type blockActivation struct {
-	update    syncdomain.ScopeUpdateResult
-	block     *syncdomain.ActiveScope
-	row       *syncdomain.BlockScope
-	interval  time.Duration
-	wasActive bool
-}
-
-// prepareBlockActivation is the activation sr calls for, before anything is
-// written. It changes no state.
-func (flow *engineFlow) prepareBlockActivation(sr syncdomain.ScopeUpdateResult) (*blockActivation, error) {
-	interval := syncsched.TrialInterval(sr.RetryAfter)
-	block := flow.newBlockActivation(sr.ScopeKey, interval, flow.deps.now())
-	row, err := blockScopeRowFromActiveScope(*block)
-	if err != nil {
-		return nil, fmt.Errorf("sync: activating scope %s: %w", sr.ScopeKey.String(), err)
-	}
-
-	return &blockActivation{
-		update:    sr,
-		block:     block,
-		row:       row,
-		interval:  interval,
-		wasActive: flow.sched.HasScope(sr.ScopeKey),
-	}, nil
-}
-
-// storeRow is the scope row the blocked row's transaction writes: none for
-// no activation.
-func (a *blockActivation) storeRow() *syncdomain.BlockScope {
-	if a == nil {
-		return nil
-	}
-
-	return a.row
-}
-
-// recordActivatingBlockedRetryWork records work blocked under activation's
-// scope together with the scope row, and returns the row the store holds.
-func (flow *engineFlow) recordActivatingBlockedRetryWork(
-	ctx context.Context,
-	work syncstore.RetryWork,
-	activation *blockActivation,
-) (*syncstore.RetryWorkRow, error) {
-	return flow.retryWork.recordBlocked(ctx, flow.deps.store, work, activation.update.ScopeKey, activation.row)
-}
-
-// applyBlockActivation makes a prepared activation, whose scope row the store
-// wrote with its first blocked row, active: the ledger takes the scope, the
+// closeScope makes the scope a failure closes active, or active again: the
 // admitted work it blocks is taken back, and its trial is armed.
-func (flow *engineFlow) applyBlockActivation(ctx context.Context, activation *blockActivation) error {
-	key := activation.update.ScopeKey
-	if err := flow.putActivatedScope(ctx, activation); err != nil {
-		return err
-	}
-	flow.mustAssertInvariants(ctx, "activate scope")
-
-	flow.logBlockScopeActivated(key, activation.update.ConditionType, activation.interval, activation.wasActive)
-
-	flow.armTrialTimer()
-
-	return nil
-}
-
-// putActivatedScope puts a scope in the ledger and takes back the admitted
-// work it blocks.
-func (flow *engineFlow) putActivatedScope(ctx context.Context, activation *blockActivation) error {
-	key := activation.update.ScopeKey
-	flow.sched.PutScope(activation.block)
+func (flow *engineFlow) closeScope(sr *syncdomain.ScopeUpdateResult) {
+	key, wasActive := sr.ScopeKey, flow.sched.HasScope(sr.ScopeKey)
+	interval := syncsched.TrialInterval(sr.RetryAfter)
+	flow.sched.PutScope(flow.newBlockActivation(key, interval, flow.deps.now()))
 	flow.deps.emit(syncdomain.EngineDebugEvent{
 		Type:     engineDebugEventScopeActivated,
 		ScopeKey: key,
 	})
 	flow.handOverColdStart(key)
-
-	return flow.retireAdmittedWorkBlockedBy(ctx, key)
-}
-
-// transitionTrialScopeToPersistedBlock moves a failed trial from its scope to
-// the scope its failure activated, whose row the store wrote with the trial's
-// blocked row: the new scope becomes active, and the trial's scope is rearmed
-// while it still has blocked work, or discarded.
-func (flow *engineFlow) transitionTrialScopeToPersistedBlock(
-	ctx context.Context,
-	from syncdomain.ScopeKey,
-	activation *blockActivation,
-) error {
-	to := activation.update.ScopeKey
-	if err := flow.putActivatedScope(ctx, activation); err != nil {
-		return fmt.Errorf("transition blocked scope %s -> %s: %w", from.String(), to.String(), err)
-	}
-
-	if from != to && !from.IsZero() {
-		if err := flow.rearmOrDiscardScope(ctx, from); err != nil {
-			return fmt.Errorf("transition blocked scope %s -> %s: %w", from.String(), to.String(), err)
-		}
-	}
-
-	flow.logBlockScopeActivated(to, activation.update.ConditionType, activation.interval, activation.wasActive)
-
-	flow.mustAssertInvariants(ctx, "transition blocked scope")
-	return nil
+	flow.retireAdmittedWorkBlockedBy(key)
+	flow.logBlockScopeActivated(key, sr.ConditionType, interval, wasActive)
+	flow.armHeldTimer()
 }
 
 // logBlockScopeActivated reports a block scope once, when it starts. Every
@@ -362,100 +201,9 @@ func blockScopeActivationLine(
 	return syncdomain.BlockScopeLine(key, conditionType, retryIn), hasFamily && syncdomain.ConditionClearsAutomatically(family)
 }
 
-// discardScope atomically removes the block scope and deletes the retry work
-// blocked under it; work that only names the scope keeps its row. A held
-// action whose row the store deleted goes back to admission. Used when the
-// blocked subtree itself disappears, and when a scope's last blocked work
-// moved under another scope.
-func (flow *engineFlow) discardScope(ctx context.Context, key syncdomain.ScopeKey) error {
-	deleted, err := flow.retryWork.discardScope(ctx, flow.deps.store, key)
-	if err != nil {
-		return fmt.Errorf("sync: %w", err)
-	}
-	now := flow.deps.now()
-	for _, work := range deleted {
-		if ta := flow.sched.Release(work.Task); ta != nil {
-			flow.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, now)
-		}
-	}
-
-	flow.sched.DropScope(key)
-	flow.deps.logger.Debug("block scope ended without a successful trial; its work is retried on its own",
-		slog.String("scope_key", key.String()),
-		slog.Int("released", len(deleted)),
-	)
-	flow.armTrialTimer()
-	if len(deleted) > 0 {
-		flow.armRetryTimer()
-	}
-	flow.deps.emit(syncdomain.EngineDebugEvent{
-		Type:     engineDebugEventScopeDiscarded,
-		ScopeKey: key,
-	})
-
-	flow.mustAssertDiscardedScope(ctx, key, "discard scope")
-	flow.mustAssertInvariants(ctx, "discard scope")
-
-	return nil
-}
-
-func (flow *engineFlow) persistBlockedRetryWork(
-	ctx context.Context,
-	work syncstore.RetryWork,
-	scopeKey syncdomain.ScopeKey,
-) error {
-	if scopeKey.IsZero() {
-		return fmt.Errorf("persist blocked retry_work for %s: missing scope key", work.Path)
-	}
-
-	_, err := flow.retryWork.recordBlocked(ctx, flow.deps.store, work, scopeKey, nil)
-	return err
-}
-
-func (flow *engineFlow) clearBlockedRetryWorkForScope(
-	ctx context.Context,
-	work syncstore.RetryWork,
-	scopeKey syncdomain.ScopeKey,
-) error {
-	if scopeKey.IsZero() {
-		return nil
-	}
-
-	return flow.retryWork.clearBlocked(ctx, flow.deps.store, work, scopeKey)
-}
-
-// holdActionFromPersistedRetryState holds work as the retry_work row the
-// store just wrote for it says: blocked under its scope, or waiting for its
-// retry time. The row is the one the store mutator returned, never a cache
-// read, so the hold cannot disagree with what was persisted.
-func (flow *engineFlow) holdActionFromPersistedRetryState(
-	work *syncexec.StepWork,
-	row *syncstore.RetryWorkRow,
-) {
-	if row.Blocked() {
-		flow.sched.Hold(work, syncsched.HeldScope, row.ScopeKey, time.Time{})
-		return
-	}
-
-	flow.sched.Hold(work, syncsched.HeldRetry, syncdomain.ScopeKey{}, row.Due())
-}
-
-func (flow *engineFlow) holdActionUnderScope(
-	ctx context.Context,
-	r *syncexec.Completion,
-	scopeKey syncdomain.ScopeKey,
-) error {
-	if err := flow.persistBlockedRetryWork(ctx, retryWorkOf(r.StepWork), scopeKey); err != nil {
-		return err
-	}
-	flow.sched.Hold(r.StepWork, syncsched.HeldScope, scopeKey, time.Time{})
-	flow.armHeldTimers()
-	return nil
-}
-
-func (flow *engineFlow) drainDueHeldWorkNow(
-	ctx context.Context,
-) ([]*syncexec.StepWork, error) {
+// drainDueHeldWorkNow admits the held retries that are due, and the first step
+// held under each scope whose trial is, as that trial.
+func (flow *engineFlow) drainDueHeldWorkNow(ctx context.Context) []*syncexec.StepWork {
 	now := flow.deps.now()
 	var ready []*syncexec.StepWork
 
@@ -499,7 +247,7 @@ func (flow *engineFlow) drainDueHeldWorkNow(
 	}
 
 	if len(ready) == 0 {
-		return nil, nil
+		return nil
 	}
 
 	for _, ta := range ready {
@@ -509,18 +257,11 @@ func (flow *engineFlow) drainDueHeldWorkNow(
 	return flow.admitReady(ctx, ready)
 }
 
-func blockScopeRowFromActiveScope(scope syncdomain.ActiveScope) (*syncdomain.BlockScope, error) {
-	if syncdomain.DescribeScopeKey(scope.Key).IsZero() {
-		return nil, fmt.Errorf("sync: unknown scope key %q", scope.Key.String())
-	}
-	if !scope.Key.PersistsInBlockScopes() {
-		return nil, fmt.Errorf("sync: scope key %q is not a timed block scope", scope.Key.String())
-	}
-
-	return &syncdomain.BlockScope{
+func blockScopeRowFromActiveScope(scope *syncdomain.ActiveScope) syncdomain.BlockScope {
+	return syncdomain.BlockScope{
 		Key:                scope.Key,
 		TrialInterval:      scope.TrialInterval,
 		NextTrialAt:        scope.NextTrialAt,
 		SlowStartThreshold: scope.SlowStartThreshold,
-	}, nil
+	}
 }

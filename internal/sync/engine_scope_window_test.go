@@ -58,7 +58,7 @@ func TestRunOnce_AQuotaRefusalBelowTheWindowIsTimedRetryWorkNotABlock(t *testing
 	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.False(t, rows[0].Blocked(), "below the window there is no scope to block under")
+	assert.Empty(t, waitingForTest(t, eng), "below the window there is no scope to block under")
 	assert.Positive(t, rows[0].NextRetryAt, "timed retry work has a due time")
 
 	scopes, err := eng.store.ListBlockScopes(t.Context())
@@ -92,14 +92,9 @@ func TestRunOnce_ThreeQuotaRefusalsActivateTheScopeAndBlockTheRows(t *testing.T)
 	require.Len(t, scopes, 1, "the third refusal crossed the window")
 	assert.Equal(t, syncdomain.SKQuotaOwn().String(), scopes[0].Key.String())
 
-	rows, err := eng.store.ListRetryWork(t.Context())
-	require.NoError(t, err)
-	blocked := 0
-	for _, row := range rows {
-		if row.Blocked() {
-			blocked++
-			assert.Equal(t, syncdomain.SKQuotaOwn().String(), row.ScopeKey.String())
-		}
+	waiting := waitingForTest(t, eng)
+	assert.NotEmpty(t, waiting, "an active scope has work to try")
+	for path, scope := range waiting {
+		assert.Equal(t, syncdomain.SKQuotaOwn(), scope, path)
 	}
-	assert.Positive(t, blocked, "an active scope has blocked work to trial: %+v", rows)
 }

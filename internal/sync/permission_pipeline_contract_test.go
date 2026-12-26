@@ -3,6 +3,7 @@ package sync
 import (
 	"bytes"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/errclass"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -72,28 +75,39 @@ func TestPermissionProbe_HandlePermissionCheckError_DoesNotPersistDurableState(t
 	assertNoDurablePermissionPipelineState(t, ph.store)
 }
 
+// denyRemoteWriteForTest lets OneDrive refuse work for its rights: folder, the
+// synced folder it is in, does not take writes, and the one above does.
+func denyRemoteWriteForTest(t *testing.T, flow *engineFlow, work *syncexec.StepWork, folder string) {
+	t.Helper()
+
+	flow.perms.remoteRootItemID = "shared-root"
+	flow.perms.permChecker = &mockPermChecker{perms: map[string][]graph.Permission{
+		flow.perms.driveID.String() + ":denied": {{Roles: []string{"read"}}},
+	}}
+	handled, err := flow.maybeHandlePermissionFailure(t.Context(), &syncdomain.ResultDecision{}, syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork: work, HTTPStatus: http.StatusForbidden, Err: graph.ErrForbidden, ErrMsg: "forbidden",
+	}), syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+		{Path: folder, DriveID: flow.perms.driveID, ItemID: "denied", ItemType: syncdomain.ItemTypeFolder},
+	}))
+	require.NoError(t, err)
+	require.True(t, handled)
+}
+
 // Validates: R-2.14.1
-func TestPermissionApply_ActivateTimedRemoteWriteScope_PersistsRetryWorkAndScope(t *testing.T) {
+func TestPermissionApply_ActivateTimedRemoteWriteScope_SavesTheScopeAndWhatWaits(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
-	require.NoError(t, flow.applyPermissionFailureEvidence(t.Context(), &syncexec.Completion{
-		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")), Path: "Shared/Docs/file.txt"},
-	}, permissionEvidence{
-		Kind:         permissionEvidenceBoundaryDenied,
-		BoundaryPath: "Shared/Docs",
-		TriggerPath:  "Shared/Docs/file.txt",
-		IssueType:    syncdomain.IssueRemoteWriteDenied,
-	}))
+	denyRemoteWriteForTest(t, flow, flow.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")), Path: "Shared/Docs/file.txt",
+	}), "Shared/Docs")
+	require.NoError(t, flow.saveScopes(t.Context()))
 
-	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
-	require.Len(t, retryRows, 1)
-	assert.Equal(t, "Shared/Docs/file.txt", retryRows[0].Path)
-	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
-	assert.True(t, retryRows[0].Blocked())
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+	assert.Equal(t, map[string]syncdomain.ScopeKey{"Shared/Docs/file.txt": scopeKey}, waitingForTest(t, eng))
 
 	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
@@ -132,7 +146,7 @@ func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
-	assert.False(t, rows[0].Blocked(), "no block scope covers the folder, so nothing would ever try it again")
+	assert.Empty(t, waitingForTest(t, eng), "no block scope covers the folder, so nothing would ever try it again")
 	assert.Equal(t, syncdomain.IssueLocalReadDenied, rows[0].ConditionType, "status says why it waits")
 	assert.NotZero(t, rows[0].NextRetryAt)
 	blockScopes, err := eng.store.ListBlockScopes(t.Context())
@@ -145,31 +159,27 @@ func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 }
 
 // Validates: R-2.10.33, R-2.14.1
-func TestPermissionApply_KnownActiveBoundary_DoesNotPersistOrArmRetryTimer(t *testing.T) {
+func TestPermissionApply_KnownActiveBoundary_WaitsAndArmsNoRetryTimer(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
-	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	setTestBlockScope(t, eng, &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(61, 0),
-	}))
+	})
 
-	require.NoError(t, flow.applyPermissionFailureEvidence(t.Context(), &syncexec.Completion{
-		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")), Path: "Shared/Docs/file.txt"},
-	}, permissionEvidence{
-		Kind:         permissionEvidenceKnownActiveBoundary,
-		BoundaryPath: "Shared/Docs",
-		TriggerPath:  "Shared/Docs/file.txt",
-		IssueType:    syncdomain.IssueRemoteWriteDenied,
-	}))
-	assert.False(t, rt.hasRetryTimer())
+	denyRemoteWriteForTest(t, flow, flow.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")), Path: "Shared/Docs/file.txt",
+	}), "Shared/Docs")
+	require.NoError(t, flow.saveScopes(t.Context()))
+	requireNextDueIsTheTrialForTest(t, flow, scopeKey)
 	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+	assert.Equal(t, map[string]syncdomain.ScopeKey{"Shared/Docs/file.txt": scopeKey}, waitingForTest(t, eng))
 
 	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
@@ -201,14 +211,9 @@ func TestPermissionFailure_TheTrialSaysTheSameAsAnOrdinaryFailure(t *testing.T) 
 
 		if trial {
 			completion.Trial = syncdomain.SKService()
-			_, persisted, err := flow.applyTrialPermissionReclassification(t.Context(), completion, nil)
-			require.NoError(t, err)
-			require.True(t, persisted)
-		} else {
-			handled, err := flow.maybeHandlePermissionFailure(t.Context(), &syncdomain.ResultDecision{}, endedForTest(flow, completion), nil)
-			require.NoError(t, err)
-			require.True(t, handled)
 		}
+		_, err := flow.applyCompletionForTest(t.Context(), &syncdomain.ResultDecision{Class: errclass.ClassActionable}, endedForTest(flow, completion), nil)
+		require.NoError(t, err)
 
 		assert.Contains(t, logs.String(), "Not syncing a.txt: open a.txt: permission denied", "trial: %t", trial)
 	}

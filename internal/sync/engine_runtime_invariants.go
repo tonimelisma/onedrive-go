@@ -25,28 +25,6 @@ func (flow *engineFlow) mustAssertInvariants(ctx context.Context, stage string) 
 	}
 }
 
-func (flow *engineFlow) mustAssertReleasedScope(ctx context.Context, key syncdomain.ScopeKey, stage string) {
-	if !flow.invariantChecksEnabled() {
-		return
-	}
-	checkCtx, cancel := detachedInvariantCheckContext(ctx)
-	defer cancel()
-	if err := flow.assertScopeGone(checkCtx, key, "released"); err != nil {
-		panic(fmt.Sprintf("%s: %v", stage, err))
-	}
-}
-
-func (flow *engineFlow) mustAssertDiscardedScope(ctx context.Context, key syncdomain.ScopeKey, stage string) {
-	if !flow.invariantChecksEnabled() {
-		return
-	}
-	checkCtx, cancel := detachedInvariantCheckContext(ctx)
-	defer cancel()
-	if err := flow.assertScopeGone(checkCtx, key, "discarded"); err != nil {
-		panic(fmt.Sprintf("%s: %v", stage, err))
-	}
-}
-
 func (flow *engineFlow) mustAssertDispatchAdmissionSealed(
 	outbox []*syncexec.StepWork,
 	stage string,
@@ -141,11 +119,8 @@ func (flow *engineFlow) assertWatchRuntimeInvariants() error {
 	}
 
 	if flow.isDraining() {
-		if flow.hasRetryTimer() {
-			return errors.New("draining runtime still has retry timer armed")
-		}
-		if flow.hasTrialTimer() {
-			return errors.New("draining runtime still has trial timer armed")
+		if flow.hasHeldTimer() {
+			return errors.New("draining runtime still has the held work's timer armed")
 		}
 		if flow.hasAdmitTimer() {
 			return errors.New("draining runtime still has admit timer armed")
@@ -191,84 +166,45 @@ func (flow *engineFlow) assertObserverExitPhase(
 	return errors.New("draining runtime must not treat observer exit as fatal outside shutdown")
 }
 
-// assertPersistedInvariants checks what the database does not hold itself.
-// The schema refuses an empty path, an attempt count below one, retry timing
-// on a blocked row or none on a ready one, a blocked row without a scope,
-// a blocked row under a block_scopes scope whose row is missing, and a
-// duplicate or empty scope key (schema.go, generation 29); what is left is a
-// known action type, the retry cache agreeing with the store, and every
-// scope row having blocked work to trial.
+// assertPersistedInvariants checks what the database does not hold itself:
+// that the retry cache agrees with the store. It holds between two completions,
+// plans or timers.
 func (flow *engineFlow) assertPersistedInvariants(ctx context.Context) error {
-	blocks, err := flow.deps.store.ListBlockScopes(ctx)
-	if err != nil {
-		return fmt.Errorf("listing block scopes: %w", err)
-	}
-
 	retryWork, err := flow.deps.store.ListRetryWork(ctx)
 	if err != nil {
 		return fmt.Errorf("listing retry_work rows: %w", err)
 	}
-	if cacheErr := flow.retryWork.matchesStore(retryWork); cacheErr != nil {
-		return cacheErr
+	if err := flow.retryWork.matchesStore(retryWork); err != nil {
+		return err
 	}
-	links := summarizePersistedScopeLinks(retryWork)
-
-	for i := range blocks {
-		if !links.hasRelatedRows(blocks[i].Key) {
-			return fmt.Errorf("persisted block scope %s has no related blocked retry_work rows", blocks[i].Key.String())
-		}
+	if !flow.retryWork.installed {
+		return nil
 	}
 
-	return nil
+	return flow.assertScopesSaved(ctx)
 }
 
-type persistedScopeLinks struct {
-	retryCountByScope map[syncdomain.ScopeKey]int
-}
-
-func summarizePersistedScopeLinks(retryWork []syncstore.RetryWorkRow) persistedScopeLinks {
-	links := persistedScopeLinks{
-		retryCountByScope: make(map[syncdomain.ScopeKey]int),
-	}
-
-	for i := range retryWork {
-		if !retryWork[i].Blocked() {
-			continue
-		}
-		links.retryCountByScope[retryWork[i].ScopeKey]++
-	}
-
-	return links
-}
-
-func (links persistedScopeLinks) hasRelatedRows(key syncdomain.ScopeKey) bool {
-	return links.retryCountByScope[key] > 0
-}
-
-// assertScopeGone fails when anything of a scope is left once it was released
-// or discarded, which how says.
-func (flow *engineFlow) assertScopeGone(ctx context.Context, key syncdomain.ScopeKey, how string) error {
-	if flow.sched.HasScope(key) {
-		return fmt.Errorf("%s scope %s still active in runtime state", how, key.String())
-	}
-
+// assertScopesSaved checks that the store has the active scopes, and as much
+// waiting for each as the run does.
+func (flow *engineFlow) assertScopesSaved(ctx context.Context) error {
 	blocks, err := flow.deps.store.ListBlockScopes(ctx)
 	if err != nil {
 		return fmt.Errorf("listing block scopes: %w", err)
 	}
-	for i := range blocks {
-		if blocks[i] != nil && blocks[i].Key == key {
-			return fmt.Errorf("%s scope %s still persisted", how, key.String())
-		}
-	}
-
-	retryWork, err := flow.deps.store.ListRetryWork(ctx)
+	waiting, err := flow.deps.store.ListWaitingWork(ctx)
 	if err != nil {
-		return fmt.Errorf("listing retry_work rows: %w", err)
+		return fmt.Errorf("listing waiting_work rows: %w", err)
 	}
-	for i := range retryWork {
-		if retryWork[i].ScopeKey == key {
-			return fmt.Errorf("%s scope %s still has blocked retry_work %s", how, key.String(), retryWork[i].Path)
+	if active := flow.sched.Scopes(); len(active) != len(blocks) {
+		return fmt.Errorf("%d scopes are active, the store has %d", len(active), len(blocks))
+	}
+	saved := syncstore.GroupWaitingWork(waiting)
+	for _, block := range blocks {
+		if !flow.sched.HasScope(block.Key) {
+			return fmt.Errorf("saved scope %s is not active", block.Key.String())
+		}
+		if under := flow.sched.WaitingUnder(block.Key); under != saved[block.Key].Count {
+			return fmt.Errorf("%d steps wait for scope %s, the store has %d", under, block.Key.String(), saved[block.Key].Count)
 		}
 	}
 

@@ -1225,6 +1225,7 @@ The target `status` surface projects the full sync model directly from:
 
 - `observation_issues`
 - `retry_work`
+- `waiting_work`
 - `block_scopes`
 - `synced` / `remote_state` counts and drift facts
 - account/auth/degraded overlays

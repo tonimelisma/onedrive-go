@@ -245,13 +245,12 @@ func seedDurableRecoveryTruth(
 		AttemptCount: 2,
 		NextRetryAt:  now.Add(time.Minute).UnixNano(),
 	}))
-	require.NoError(t, mgr.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, mgr.UpsertBlockScopeForTest(ctx, &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
 		NextTrialAt:   now.Add(time.Minute),
 	}))
-	_, err := mgr.RecordBlockedRetryWork(ctx, RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/blocked.txt"), "make on OneDrive", "Shared/Docs/blocked.txt", ""), scopeKey, nil)
-	require.NoError(t, err)
+	require.NoError(t, mgr.SaveWaitingWorkForTest(ctx, RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/blocked.txt"), "make on OneDrive", "Shared/Docs/blocked.txt", ""), scopeKey))
 }
 
 func assertDurableRecoveryTruth(t *testing.T, ctx context.Context, store *SyncStore, scopeKey syncdomain.ScopeKey) {
@@ -287,9 +286,9 @@ func assertDurableRecoveryTruth(t *testing.T, ctx context.Context, store *SyncSt
 
 	retryRows, err := store.ListRetryWork(ctx)
 	require.NoError(t, err)
-	require.Len(t, retryRows, 2)
+	require.Len(t, retryRows, 1)
 
-	blockedRows, err := store.ListBlockedRetryWork(ctx)
+	blockedRows, err := store.ListWaitingWork(ctx)
 	require.NoError(t, err)
 	require.Len(t, blockedRows, 1)
 	assert.Equal(t, scopeKey, blockedRows[0].ScopeKey)

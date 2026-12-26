@@ -25,64 +25,33 @@ type failureSummaryEntry struct {
 // member has it and no store holds it.
 const noConditionSummaryGroup = "transient_failure"
 
-// armRetryTimer arms the retry timer for the next held-retry release. It
-// queries the earliest held retry deadline from the current runtime and sets
-// the timer. If the retry timer channel is already signaled (non-blocking send
-// to buffered(1) channel), the next owning loop iteration processes it. A
-// draining runtime arms nothing: its drain records the retry work a stopping
-// run's failures leave and releases none of it, which the next sync does.
-func (rt *engineFlow) armRetryTimer() {
+// armHeldTimer sets the timer that wakes the run when held work is due next: a
+// retry, or the trial of a scope that holds work (R-2.10.5). It is called
+// whenever what is held or a scope's time changed. What is due already signals
+// the loop at once; a signal that is pending absorbs another, and the loop
+// releases everything due when it takes it. A draining runtime arms nothing:
+// what a stopping run's drain records is for the next sync to try.
+func (rt *engineFlow) armHeldTimer() {
 	if rt.isDraining() {
 		return
 	}
-
-	earliest, ok := rt.sched.EarliestHeldRetryAt()
-	if !ok {
-		rt.resetRetryTimer(nil)
+	rt.resetHeldTimer(nil)
+	due := rt.sched.NextDue()
+	if due.IsZero() {
 		return
 	}
-
-	delay := earliest.Sub(rt.deps.now())
+	heldCh, emit := rt.timers.heldCh, rt.deps.emit
+	delay := due.Sub(rt.deps.now())
 	if delay <= 0 {
-		rt.kickRetryHeldReleaseNow()
+		signalTimerChannel(heldCh)
 		return
 	}
 
-	rt.deps.emit(syncdomain.EngineDebugEvent{
-		Type:  engineDebugEventRetryTimerArmed,
-		Delay: delay,
-	})
-	retryCh, emit := rt.timers.retryTimerCh, rt.deps.emit
-	rt.resetRetryTimer(rt.deps.clock.AfterFunc(delay, func() {
-		emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRetryTimerFired})
-		if signalTimerChannel(retryCh) {
-			emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRetryKicked})
-		}
+	emit(syncdomain.EngineDebugEvent{Type: engineDebugEventHeldTimerArmed, Delay: delay})
+	rt.resetHeldTimer(rt.deps.clock.AfterFunc(delay, func() {
+		emit(syncdomain.EngineDebugEvent{Type: engineDebugEventHeldTimerFired})
+		signalTimerChannel(heldCh)
 	}))
-}
-
-func (rt *engineFlow) armHeldTimers() {
-	rt.armRetryTimer()
-	rt.armTrialTimer()
-}
-
-func (rt *engineFlow) stopRetryTimer() {
-	rt.resetRetryTimer(nil)
-}
-
-// kickRetryHeldReleaseNow is the single immediate wakeup path for the
-// watch-mode held-retry release loop. Centralizing the non-blocking send keeps
-// retry timer ownership explicit and avoids scattering direct channel writes
-// across the engine.
-func (rt *engineFlow) kickRetryHeldReleaseNow() {
-	if signalTimerChannel(rt.timers.retryTimerCh) {
-		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRetryKicked})
-	}
-}
-
-// retryTimerChan returns the persistent retry notification channel.
-func (rt *engineFlow) retryTimerChan() <-chan struct{} {
-	return rt.timers.retryTimerCh
 }
 
 // recordError counts a failed try and keeps it as the action's open failure
@@ -222,56 +191,4 @@ func (flow *engineFlow) resetResultStats() {
 	flow.results.superseded = 0
 	flow.results.errors = nil
 	flow.results.summaries = nil
-}
-
-// armTrialTimer sets (or resets) the trial timer to fire at the earliest
-// NextTrialAt across all block scopes. Uses time.AfterFunc to send to the
-// persistent trialCh channel, avoiding a race where the watch loop's select
-// watches the old timer's channel after replacement. Called after block scopes
-// are created, trials dispatched, or trial results processed (R-2.10.5). A
-// draining runtime arms nothing, as for the retry timer: the scopes its drain
-// records are trialed by the next sync.
-func (rt *engineFlow) armTrialTimer() {
-	if rt.isDraining() {
-		return
-	}
-
-	earliest, ok := rt.earliestTrialAt()
-	if !ok {
-		rt.resetTrialTimer(nil)
-		return
-	}
-
-	delay := earliest.Sub(rt.deps.now())
-	if delay <= 0 {
-		rt.resetTrialTimer(nil)
-		signalTimerChannel(rt.timers.trialCh)
-		return
-	}
-
-	// Non-blocking send to the buffered(1) channel. If a signal is already
-	// pending, the new one is coalesced (dropped). This is self-healing:
-	// the watch loop calls DueTrials, so even if a second AfterFunc
-	// fires while a signal is pending, all due scopes are still processed
-	// on the next loop iteration.
-	rt.deps.emit(syncdomain.EngineDebugEvent{
-		Type:  engineDebugEventTrialTimerArmed,
-		Delay: delay,
-	})
-	trialCh, emit := rt.timers.trialCh, rt.deps.emit
-	rt.resetTrialTimer(rt.deps.clock.AfterFunc(delay, func() {
-		emit(syncdomain.EngineDebugEvent{Type: engineDebugEventTrialTimerFired})
-		signalTimerChannel(trialCh)
-	}))
-}
-
-// trialTimerChan returns the persistent trial notification channel.
-// time.AfterFunc sends to this channel when a trial timer fires.
-func (rt *engineFlow) trialTimerChan() <-chan struct{} {
-	return rt.timers.trialCh
-}
-
-// stopTrialTimer stops and clears the trial timer. Called on shutdown.
-func (rt *engineFlow) stopTrialTimer() {
-	rt.resetTrialTimer(nil)
 }
