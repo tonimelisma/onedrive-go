@@ -52,6 +52,17 @@ var ErrSourceNotRemoved = errors.New("the file is in place but the original coul
 // it is copied. The rename's own failure takes the rule of every rooted
 // operation (normalizeNotExist) on srcRel.
 func (r *Root) RenameNoReplace(srcRel, dstRel string) error {
+	return r.moveNoReplaceThen(srcRel, dstRel, r.flush)
+}
+
+// moveNoReplace is RenameNoReplace without the flush, for one step of a rename
+// that takes several.
+func (r *Root) moveNoReplace(srcRel, dstRel string) error {
+	return r.moveNoReplaceThen(srcRel, dstRel, func(...*os.File) error { return nil })
+}
+
+// moveNoReplaceThen moves the entry and then calls moved with its two parent folders.
+func (r *Root) moveNoReplaceThen(srcRel, dstRel string, moved func(parents ...*os.File) error) error {
 	srcClean, err := cleanEntryName(srcRel)
 	if err != nil {
 		return err
@@ -72,6 +83,11 @@ func (r *Root) RenameNoReplace(srcRel, dstRel string) error {
 	defer closeDirectory(dstParent)
 
 	err = r.renameNoReplaceAt(srcParent, filepath.Base(srcClean), dstParent, filepath.Base(dstClean))
+	if err == nil || errors.Is(err, ErrSourceNotRemoved) {
+		if flushErr := moved(srcParent, dstParent); flushErr != nil {
+			return fmt.Errorf("renaming %s to %s: %w", srcClean, dstClean, flushErr)
+		}
+	}
 	if err != nil && !errors.Is(err, os.ErrExist) && !errors.Is(err, ErrSourceNotRemoved) {
 		err = r.normalizeDescriptorFailure(srcClean, err)
 	}

@@ -38,6 +38,24 @@ func TestHooks_ZeroValueIsProduction(t *testing.T) {
 	assert.Equal(t, sqliteSynchronousFull, storeSynchronous(t, plain), "a store opened without hooks commits with synchronous=FULL")
 }
 
+// A commit is on the disk when it returns, not in the disk's own cache: on macOS
+// that takes F_FULLFSYNC, which SQLite sends only when it is told to. A step is
+// written down before it runs, and that record must not be lost while what the
+// step did survives. The setting reads the same on every system.
+//
+// Validates: R-6.5.2
+func TestNewSyncStore_ACommitReachesTheDiskItself(t *testing.T) {
+	t.Parallel()
+
+	store, err := NewSyncStore(synctest.TestContext(t), filepath.Join(t.TempDir(), "state.db"), synctest.TestLogger(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, store.Close(context.WithoutCancel(t.Context()))) })
+
+	var full bool
+	require.NoError(t, store.db.QueryRowContext(t.Context(), "PRAGMA fullfsync").Scan(&full))
+	assert.True(t, full)
+}
+
 // SkipFsync, the tests' setting, is the only way to a store that does not
 // wait for the disk.
 //

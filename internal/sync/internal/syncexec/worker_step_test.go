@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ type stepLog struct {
 	kept     *syncdecide.Facts
 	recorded map[string]*syncdecide.Result
 	onNote   func()
+	onRecord func()
 	// noteErr and recordErr are what the store answers, when set.
 	noteErr, recordErr error
 }
@@ -59,6 +61,9 @@ func (l *stepLog) RecordStep(ctx context.Context, work *StepWork) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.recorded[work.Path] = work.Result
+	if l.onRecord != nil {
+		l.onRecord()
+	}
 
 	return nil
 }
@@ -239,6 +244,97 @@ func TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote(t *testing.T) {
 			assert.NotNil(t, work.Result)
 			assert.NoFileExists(t, second)
 			assert.NoFileExists(t, here)
+		})
+	}
+}
+
+// Validates: R-6.5.2
+//
+// What a step changed here is on the disk before the step is recorded as done. A
+// power loss that undid the change and kept the record would leave the old name as
+// one the user gave, or a folder just made as one the user deleted.
+func TestWorkerPool_AChangeHereIsOnTheDiskBeforeItIsRecorded(t *testing.T) {
+	t.Parallel()
+
+	const content = "content\n"
+	file := func(at string) *HereForTest {
+		return &HereForTest{At: at, ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor(content), Size: int64(len(content))}
+	}
+	folder := func(at string) *HereForTest { return &HereForTest{At: at, ItemType: syncdomain.ItemTypeFolder} }
+	for _, c := range []struct {
+		name    string
+		action  StepForTest
+		folders []string
+	}{
+		{"make a folder", StepForTest{Does: LocalFolderForTest, Path: "to/new"}, []string{"to"}},
+		{"download a file", StepForTest{Does: DownloadForTest, Path: "to/c.txt", ItemID: "c"}, []string{"to"}},
+		{"move a file", StepForTest{Does: LocalMoveForTest, OldPath: "from/a.txt", Path: "to/b.txt", Local: file("from/a.txt")}, []string{"from", "to"}},
+		{"move a folder", StepForTest{Does: LocalMoveForTest, OldPath: "from/d", Path: "d", Local: folder("from/d")}, []string{"from", "."}},
+		{"rename a file", StepForTest{Does: LocalMoveForTest, OldPath: "from/a.txt", Path: "from/b.txt", Local: file("from/a.txt")}, []string{"from"}},
+		{"delete a file", StepForTest{Does: LocalDeleteForTest, Path: "from/a.txt", Local: file("")}, []string{"from"}},
+		{"delete a folder", StepForTest{Does: LocalDeleteForTest, Path: "from/d", Local: folder("")}, []string{"from"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, syncRoot := newWorkerTestSetup(t)
+			var synced []string
+			cfg.syncTree = cfg.syncTree.WithDirSyncForTest(func(dir string) error {
+				rel, err := filepath.Rel(syncRoot, dir)
+				synced = append(synced, rel)
+
+				return err //nolint:wrapcheck // the test's own
+			})
+			require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "from", "d"), 0o700))
+			require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "to"), 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "from", "a.txt"), []byte(content), 0o600))
+			log := &stepLog{recorded: map[string]*syncdecide.Result{}}
+			log.onRecord = func() { assert.ElementsMatch(t, c.folders, synced) }
+			work := c.action.Work()
+			pool := NewWorkerPool(WorkerPoolInputs{
+				Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: log,
+			})
+			pool.ExecuteStepForTest(t.Context(), work)
+			assert.Len(t, log.recorded, 1, "the step is recorded")
+		})
+	}
+}
+
+// Validates: R-6.5.2
+//
+// A change that may not be on the disk is not recorded as done: the step's note
+// stands, and the next look finds what it left. A filesystem that cannot flush a
+// folder at all does not hold sync up.
+func TestWorkerPool_AChangeHereThatCannotBeFlushedIsNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		answer   error
+		recorded bool
+	}{{syscall.EIO, false}, {syscall.EINVAL, true}} {
+		t.Run(c.answer.Error(), func(t *testing.T) {
+			t.Parallel()
+
+			cfg, syncRoot := newWorkerTestSetup(t)
+			cfg.syncTree = cfg.syncTree.WithDirSyncForTest(func(string) error { return c.answer })
+			log := &stepLog{recorded: map[string]*syncdecide.Result{}}
+			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "a.txt"), nil, 0o600))
+			work := (&StepForTest{
+				Does: LocalMoveForTest, OldPath: "a.txt", Path: "b.txt",
+				Local: &HereForTest{At: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor("")},
+			}).Work()
+			pool := NewWorkerPool(WorkerPoolInputs{
+				Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: log,
+			})
+			pool.ExecuteStepForTest(t.Context(), work)
+			assert.FileExists(t, filepath.Join(syncRoot, "b.txt"))
+			assert.Equal(t, c.recorded, len(log.recorded) == 1)
+			result := <-pool.completions
+			assert.Equal(t, c.recorded, result.Success)
+			if !c.recorded {
+				require.ErrorIs(t, result.Err, c.answer)
+				assert.NotNil(t, log.kept, "the note by which the next look knows the move")
+			}
 		})
 	}
 }
