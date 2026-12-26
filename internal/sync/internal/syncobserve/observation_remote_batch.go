@@ -15,7 +15,6 @@ type RemoteObservationBatchSource string
 
 const (
 	RemoteObservationBatchPrimaryWatch RemoteObservationBatchSource = "primary_watch"
-	RemoteObservationBatchMountRoot    RemoteObservationBatchSource = "mount_root_watch"
 	RemoteObservationBatchFullRefresh  RemoteObservationBatchSource = "full_refresh"
 )
 
@@ -41,10 +40,9 @@ type RemoteObservationBatch struct {
 	// ShortcutsUndecided marks a full refresh that lacked a shortcut it could not
 	// ask about: the next one is due on the undecided-refresh backoff
 	// (SyncStore.RecordUndecidedRefresh).
-	ShortcutsUndecided  bool
-	Findings            syncdomain.ObservationFindingsBatch
-	ShortcutTopology    syncshortcut.ShortcutTopologyBatch
-	ArmFullRefreshTimer bool
+	ShortcutsUndecided bool
+	Findings           syncdomain.ObservationFindingsBatch
+	ShortcutTopology   syncshortcut.ShortcutTopologyBatch
 	// RefreshFailed marks a full refresh that listed nothing: the loop only
 	// arms its next try.
 	RefreshFailed bool
@@ -53,18 +51,13 @@ type RemoteObservationBatch struct {
 	// loop returns it instead of applying the batch, so the mount fails the
 	// way an observer panic fails it (recoverObserverPanic).
 	FatalErr error
-	// PollStartedAt is when the watch poll that produced the batch began,
-	// before its first page was asked for: the primary watch's on the
-	// observer's clock, a mount-root engine's on the run's; zero for a batch
-	// no such poll produced (a full refresh). Once the batch is applied, the
-	// watch loop takes this time as OneDrive's last listing, unless a create
-	// was under way or failed since (watchCreateAttempts).
+	// PollStartedAt is when the watch poll that produced the batch began, on the
+	// run's clock, before its first page was asked for; zero for a batch no such
+	// poll produced (a full refresh). Once the batch is applied, the watch loop
+	// takes this time as OneDrive's last listing, unless a create was under way
+	// or failed since (watchCreateAttempts).
 	PollStartedAt time.Time
-	// PollOnly marks the batch of a primary watch poll that returned no items:
-	// it carries pollStartedAt and nothing to apply, neither items nor a
-	// token, so it commits nothing and replans nothing.
-	PollOnly bool
-	// toldAgain is whether the observer is to keep its position (AskAgain).
+	// toldAgain is whether the watch is to keep its position (AskAgain).
 	toldAgain bool
 }
 
@@ -137,7 +130,6 @@ func (batch *RemoteObservationBatch) DeferredProgress() *RemoteObservationBatch 
 	clone.Observed = nil
 	clone.Findings = syncdomain.ObservationFindingsBatch{}
 	clone.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{}
-	clone.ArmFullRefreshTimer = false
 	clone.ApplyAck = nil
 
 	return &clone

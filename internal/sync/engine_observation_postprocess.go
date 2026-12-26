@@ -61,7 +61,7 @@ func (rt *engineFlow) applyRemoteObservationBatch(
 
 	// The run's own time of the next full check follows the saved one, which
 	// what is committed here can move.
-	reschedule := batch.ArmFullRefreshTimer
+	reschedule := batch.MarkFullRemoteRefresh
 	if deferredProgress := progress.DeferredProgress(); deferredProgress != nil {
 		deadlineChanged, err := rt.commitPendingRemoteObservation(ctx, deferredProgress)
 		if err != nil {
@@ -70,13 +70,7 @@ func (rt *engineFlow) applyRemoteObservationBatch(
 		reschedule = reschedule || deadlineChanged
 	}
 
-	findings := batch.Findings
-	if err := rt.applyObservationFindingsBatch(
-		ctx,
-		&findings,
-		batchObservationFailureMessage(batch.Source),
-		batchObservationDebugNote(batch.Source),
-	); err != nil {
+	if err := rt.saveRootFindings(ctx, &batch.Findings); err != nil {
 		return err
 	}
 
@@ -111,48 +105,10 @@ func (rt *engineFlow) placeObservedShortcuts(ctx context.Context, observed bool)
 	return nil
 }
 
-// recordSkippedOneDriveItems prefixes a failure to persist the skipped-item
-// findings of a remote observation batch.
-const recordSkippedOneDriveItems = "record skipped OneDrive items"
-
-func batchObservationFailureMessage(source syncobserve.RemoteObservationBatchSource) string {
-	switch source {
-	case syncobserve.RemoteObservationBatchPrimaryWatch:
-		return recordSkippedOneDriveItems
-	case syncobserve.RemoteObservationBatchMountRoot:
-		return "record skipped shared folder items"
-	case syncobserve.RemoteObservationBatchFullRefresh:
-		return "record skipped items from the full OneDrive check"
-	default:
-		return recordSkippedOneDriveItems
-	}
-}
-
-func batchObservationDebugNote(source syncobserve.RemoteObservationBatchSource) string {
-	switch source {
-	case syncobserve.RemoteObservationBatchPrimaryWatch:
-		return engineDebugNotePrimaryWatch
-	case syncobserve.RemoteObservationBatchMountRoot:
-		return engineDebugNoteMountRootWatch
-	case syncobserve.RemoteObservationBatchFullRefresh:
-		return engineDebugNoteFullRefresh
-	default:
-		return ""
-	}
-}
-
 func (rt *engineFlow) handleRemoteObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 ) error {
-	if batch.PollOnly {
-		// A poll that returned no items: nothing to commit and nothing to
-		// replan. What the last look had to leave open has its timer.
-		rt.notePoll(batch.PollStartedAt)
-		batch.FinishApplied(nil)
-		return nil
-	}
-
 	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh {
 		defer func() {
 			rt.resources.refreshActive = false
@@ -174,7 +130,7 @@ func (rt *engineFlow) handleRemoteObservationBatch(
 	rt.notePoll(batch.PollStartedAt)
 
 	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh {
-		if batch.ArmFullRefreshTimer {
+		if batch.MarkFullRemoteRefresh {
 			rt.resources.refreshBackoff.Reset()
 		} else if ctx.Err() == nil {
 			rt.retryFullRefresh()
@@ -208,7 +164,7 @@ func (rt *engineFlow) handleRemoteObservationBatchApplyFailure(
 	err error,
 ) error {
 	switch batch.Source {
-	case syncobserve.RemoteObservationBatchPrimaryWatch, syncobserve.RemoteObservationBatchMountRoot:
+	case syncobserve.RemoteObservationBatchPrimaryWatch:
 		batch.FinishApplied(err)
 		if ctx.Err() != nil {
 			return err

@@ -250,19 +250,19 @@ func TestWatch_MountRootPollThatTimedOutBacksOffAndPollsAgain(t *testing.T) {
 	backoff := bo.Next()
 	backoffEnds := w.clock.Now().Add(backoff)
 	batches := make(chan syncobserve.RemoteObservationBatch)
-	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
-		return w.rt.watchMountRootRemote(ctx, batches, syncdomain.MinPollInterval)
-	})
+	errs := make(chan error, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w.rt.startPrimaryRootWatch(ctx, batches, errs, syncdomain.MinPollInterval)
 
 	require.Eventually(t, func() bool { return w.clock.HasPendingTimerAt(backoffEnds) }, synctest.EventWait, time.Millisecond,
 		"the watch waits out one backoff after the timed-out poll")
 	assert.Equal(t, polledBefore+1, w.polls.Load(), "the timed-out poll")
 	w.clock.Advance(backoff)
-	batch := synctest.ReceiveWithin(t, batches, "the batch of the poll after the backoff")
+	synctest.ReceiveWithin(t, batches, "the batch of the poll after the backoff")
 
-	assert.Equal(t, syncobserve.RemoteObservationBatchMountRoot, batch.Source)
 	assert.Equal(t, polledBefore+2, w.polls.Load())
-	synctest.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, errs)
 }
 
 // An observer whose request timed out while the run goes on has stopped

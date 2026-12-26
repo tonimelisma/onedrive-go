@@ -199,7 +199,7 @@ func (rt *observation) performFullRemoteRefresh(ctx context.Context) syncobserve
 
 	rt.deps.logger.Info("periodic full remote refresh starting")
 
-	observationBatch, err := rt.executePrimaryRootObservation(ctx, true)
+	observationBatch, err := rt.observeCurrentRoot(ctx, true)
 	if err != nil {
 		if ctx.Err() == nil {
 			// Warn, not Error: the loop arms the next try (retryFullRefresh).
@@ -220,7 +220,6 @@ func (rt *observation) performFullRemoteRefresh(ctx context.Context) syncobserve
 		rt.deps.logger.Debug("full check of OneDrive refused; it will run again")
 		return result
 	}
-	result.ArmFullRefreshTimer = true
 	if len(result.Observed) == 0 {
 		rt.deps.logger.Info("periodic full remote refresh complete: nothing reported",
 			slog.Duration("duration", rt.deps.since(start)),

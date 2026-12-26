@@ -28,7 +28,7 @@ const FullRemoteRefreshInterval = 24 * time.Hour
 // this much, rather than running at once, lets one burst of folder deletions share one enumeration
 // and keeps refreshes at least this far apart, so a tool churning folders
 // cannot cost a whole-drive enumeration per poll. It matches the spacing of
-// expired-delta recoveries (expiredDeltaRecoveryMinInterval): at most four
+// the listings that stand in for an unusable position (syncobserve.relistMinInterval): at most four
 // enumerations an hour, and a missed delete resolved within a quarter hour
 // instead of the 24-hour cadence.
 const FullRefreshAfterFolderDeleteDelay = 15 * time.Minute

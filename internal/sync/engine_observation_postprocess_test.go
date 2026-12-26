@@ -45,14 +45,9 @@ func testMountRootWatchBatch(
 	cursorToken string,
 	findings syncdomain.ObservationFindingsBatch,
 ) syncobserve.RemoteObservationBatch {
-	batch := buildRemoteObservationBatch(
-		mode,
-		events,
-		cursorToken,
-		false,
-		findings,
-	)
-	batch.Source = syncobserve.RemoteObservationBatchMountRoot
+	batch := syncobserve.RemoteObservationBatch{
+		Source: syncobserve.RemoteObservationBatchPrimaryWatch, ObservationMode: mode, Observed: events, CursorToken: cursorToken, Findings: findings,
+	}
 	batch.ApplyAck = make(chan error, 1)
 
 	return batch
@@ -369,15 +364,11 @@ func TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain(t
 	ctx := t.Context()
 	require.NoError(t, eng.store.Close(ctx))
 
-	batch := buildRemoteObservationBatch(
-		syncdomain.RemoteObservationModeDelta,
-		nil,
-		"",
-		true,
-		rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied),
-	)
-	batch.Source = syncobserve.RemoteObservationBatchFullRefresh
-	batch.ArmFullRefreshTimer = true
+	batch := syncobserve.RemoteObservationBatch{
+		Source:                syncobserve.RemoteObservationBatchFullRefresh,
+		MarkFullRemoteRefresh: true,
+		Findings:              rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied),
+	}
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
 	installManualClockForTestEngine(eng, clock)
 	err := rt.handleRemoteObservationBatch(ctx, &batch)

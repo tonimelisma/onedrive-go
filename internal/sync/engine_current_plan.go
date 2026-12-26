@@ -181,7 +181,7 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 	fullReconcile bool,
 ) (*syncobserve.RemoteObservationBatch, error) {
 	start := flow.deps.now()
-	observationBatch, err := flow.executePrimaryRootObservation(ctx, fullReconcile)
+	observationBatch, err := flow.observeCurrentRoot(ctx, fullReconcile)
 	if err != nil {
 		return nil, err
 	}
@@ -196,12 +196,7 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 		}
 	}
 	flow.noteListing(start)
-	if err := flow.applyObservationFindingsBatch(
-		ctx,
-		&observationBatch.Findings,
-		recordSkippedOneDriveItems,
-		engineDebugNoteRemoteCurrent,
-	); err != nil {
+	if err := flow.saveRootFindings(ctx, &observationBatch.Findings); err != nil {
 		return nil, err
 	}
 
@@ -352,37 +347,6 @@ func (flow *engineFlow) scanAndCommitLocal(
 	return localResult, committed.SharedFolders, nil
 }
 
-func (flow *observation) observeRemoteWithShortcutTopology(
-	ctx context.Context,
-) ([]syncdomain.ObservedItem, string, syncshortcut.ShortcutTopologyBatch, error) {
-	state, err := flow.deps.store.ReadObservationState(ctx)
-	if err != nil {
-		return nil, "", syncshortcut.ShortcutTopologyBatch{}, fmt.Errorf("sync: reading observation state: %w", err)
-	}
-	savedToken := state.Cursor
-
-	if refreshErr := flow.roots.refresh(ctx); refreshErr != nil {
-		return nil, "", syncshortcut.ShortcutTopologyBatch{}, fmt.Errorf("sync: refresh shortcut protected roots: %w", refreshErr)
-	}
-	obs := flow.remote.observer(&syncobserve.RemoteObserverInputs{
-		Logger:              flow.deps.logger,
-		ShortcutNamespaceID: flow.cfg.shortcutNamespaceID,
-		ProtectedRoots:      flow.roots.current,
-	})
-
-	events, token, topology, err := obs.FullDeltaWithShortcutTopology(ctx, savedToken)
-	if err != nil {
-		if errors.Is(err, syncdomain.ErrDeltaExpired) {
-			// The caller recovers through the full refresh (R-2.15.3); keep
-			// the resync flavor in the chain.
-			return nil, "", syncshortcut.ShortcutTopologyBatch{}, err
-		}
-		return nil, "", syncshortcut.ShortcutTopologyBatch{}, fmt.Errorf("sync: observing remote delta: %w", err)
-	}
-
-	return events, token, topology, nil
-}
-
 // observeLocal scans the local filesystem for changes and collects skipped
 // items (invalid names, path too long, file too large) for failure recording.
 // The observer also receives platform-derived naming rules from the engine so
@@ -446,7 +410,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 ) (result *currentObservation, err error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
 	flow.noteListing(flow.deps.now())
-	observationBatch, err := flow.executePrimaryRootObservation(ctx, fullReconcile)
+	observationBatch, err := flow.observeCurrentRoot(ctx, fullReconcile)
 	if err != nil {
 		return nil, err
 	}

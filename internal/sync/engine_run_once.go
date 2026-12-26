@@ -8,7 +8,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
@@ -348,39 +347,4 @@ func (flow *engineFlow) commitPendingRemoteObservation(
 	}
 
 	return false, nil
-}
-
-// fullRemoteObservation is what a full enumeration observed.
-type fullRemoteObservation struct {
-	items    []syncdomain.ObservedItem
-	token    string
-	topology syncshortcut.ShortcutTopologyBatch
-}
-
-// observeRemoteFullWithShortcutTopology lists the whole drive: for the
-// periodic and requested full refreshes and for every recovery of a position
-// OneDrive no longer continues (R-2.15.3).
-func (flow *observation) observeRemoteFullWithShortcutTopology(ctx context.Context) (fullRemoteObservation, error) {
-	start := flow.deps.now()
-	flow.deps.logger.Debug("full OneDrive rescan starting", slog.String("drive_id", flow.cfg.driveID.String()))
-	if err := flow.roots.refresh(ctx); err != nil {
-		return fullRemoteObservation{}, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
-	}
-	obs := flow.remote.observer(&syncobserve.RemoteObserverInputs{
-		Logger:              flow.deps.logger,
-		ShortcutNamespaceID: flow.cfg.shortcutNamespaceID,
-		ProtectedRoots:      flow.roots.current,
-	})
-
-	// No token: OneDrive lists every item of the drive.
-	events, token, topology, err := obs.FullDeltaWithShortcutTopology(ctx, "")
-	if err != nil {
-		return fullRemoteObservation{}, fmt.Errorf("sync: full remote refresh delta: %w", err)
-	}
-	flow.deps.logger.Info(fmt.Sprintf("Full OneDrive rescan complete: %d items", len(events)),
-		slog.Int("total_events", len(events)),
-		slog.Duration("duration", flow.deps.since(start)),
-	)
-
-	return fullRemoteObservation{items: events, token: token, topology: topology}, nil
 }
