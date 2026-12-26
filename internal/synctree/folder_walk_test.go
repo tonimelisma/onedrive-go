@@ -22,9 +22,6 @@ func folderWalks() map[string]func(tree *synctree.Root) error {
 			_, err := tree.MkdirExact(filepath.Join("a", "b", "c", "new"))
 			return err //nolint:wrapcheck // the error under test
 		},
-		"MkdirAllNoFollow": func(tree *synctree.Root) error {
-			return tree.MkdirAllNoFollow(filepath.Join("a", "b", "c"))
-		},
 		checkAncestors: func(tree *synctree.Root) error {
 			return tree.ValidateNoSymlinkAncestors(filepath.Join("a", "b", "c", "new"))
 		},

@@ -345,16 +345,6 @@ func (s *SyncStore) Checkpoint(ctx context.Context) error {
 // finishing, which SQLite does not report as an error.
 var errCheckpointBlocked = errors.New("another process is reading the store")
 
-// cachedSyncedState returns the in-memory cache of the synced state populated by the most
-// recent Load or commit. Returns nil before the first one. Used by tests to
-// inspect synced state without a round-trip through Load().
-func (s *SyncStore) cachedSyncedState() *syncedCache {
-	s.syncedMu.Lock()
-	defer s.syncedMu.Unlock()
-
-	return s.synced
-}
-
 // ---------------------------------------------------------------------------
 // Nullable helpers. Strings use empty = NULL. Integers are split by
 // semantics: optional values use 0 = NULL, while known values preserve 0.

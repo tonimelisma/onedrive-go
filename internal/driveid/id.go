@@ -10,8 +10,6 @@
 package driveid
 
 import (
-	"database/sql"
-	"database/sql/driver"
 	"encoding"
 	"fmt"
 	"strings"
@@ -68,43 +66,9 @@ func (id *ID) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Scan implements sql.Scanner for reading drive IDs from SQLite. SQL NULL
-// produces the zero ID.
-func (id *ID) Scan(src any) error {
-	if src == nil {
-		*id = ID{}
-		return nil
-	}
-
-	switch v := src.(type) {
-	case string:
-		*id = New(v)
-		return nil
-	case []byte:
-		*id = New(string(v))
-		return nil
-	default:
-		return fmt.Errorf("driveid.ID.Scan: unsupported type %T", src)
-	}
-}
-
-// Value implements driver.Valuer for writing drive IDs to SQLite. The zero
-// ID writes SQL NULL to match the Scan behavior.
-func (id ID) Value() (driver.Value, error) {
-	if id.IsZero() {
-		// driver.Valuer uses (nil, nil) to represent SQL NULL.
-		//nolint:nilnil // driver.Valuer uses (nil, nil) to encode SQL NULL.
-		return nil, nil
-	}
-
-	return id.value, nil
-}
-
 // Compile-time interface assertions.
 var (
 	_ encoding.TextMarshaler   = ID{}
 	_ encoding.TextUnmarshaler = (*ID)(nil)
 	_ fmt.Stringer             = ID{}
-	_ driver.Valuer            = ID{}
-	_ sql.Scanner              = (*ID)(nil)
 )

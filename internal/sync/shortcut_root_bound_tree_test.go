@@ -28,7 +28,8 @@ func TestEngine_ASharedFoldersEngineNeverTouchesAnotherFolderAtItsPath(t *testin
 		require.NoError(t, err)
 		inputs.ExpectedSyncRootIdentity = &identity
 	})
-	require.NoError(t, eng.syncTree.MkdirAllNoFollow("ours"), "its own folder is its to change")
+	_, mkdirErr := eng.syncTree.MkdirExact("ours")
+	require.NoError(t, mkdirErr, "its own folder is its to change")
 
 	require.NoError(t, os.Rename(syncRoot, syncRoot+"-moved"))
 	require.NoError(t, os.Mkdir(syncRoot, 0o700))

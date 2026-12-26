@@ -599,7 +599,7 @@ existing folder is never chmodded
 (`TestExecutor_CreatedFolderFollowsTheUmask`).
 
 A local folder create never adopts an entry it did not create (R-2.12.10).
-`MkdirExact` makes the parents as `MkdirAllNoFollow` does (real folders, a
+`MkdirExact` makes the parents (real folders, a
 symbolic link refused) and the folder itself with `mkdir`, which fails on an
 existing name; a volume that folds case or Unicode form fails it where
 another spelling holds the name. Only then is the parent listed, and the
