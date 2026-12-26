@@ -4,8 +4,6 @@ GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/
 
 Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.8.8, R-2.8.17, R-2.12.7, R-2.10.33, R-2.10.48, R-2.10.50, R-2.10.49, R-2.15.1, R-6.5.1, R-6.5.2
 
-## Verification Counts Only What It Compared
-
 ## Overview
 
 `SyncStore` is the sole durable owner of per-mount sync state. It owns:
@@ -611,8 +609,8 @@ Read-only store helpers are intentionally narrow:
 - derived read helpers that compose only those durable authorities into
   query-scoped debug views such as per-path truth availability
 
-`remote_state` reads return the durable per-row `drive_id` from the table
-itself. Fallback content drive IDs exist only for empty stores or absent per-row
+`remote_state` reads return the durable per-row `drive_id` of
+`remote_tree`. Fallback content drive IDs exist only for empty stores or absent per-row
 durable state and must not overwrite a stored row owner on read.
 
 `status` composes directly from those authorities plus counts derived from

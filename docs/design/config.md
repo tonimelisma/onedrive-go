@@ -191,7 +191,7 @@ An account is in one of these situations, read from the durable facts above
 | sign-in missing | known account metadata/state remains but no usable saved login exists |
 | sign-in unusable | token file exists but what it holds is no login (`invalid_saved_login`), or the token file cannot be read (auth reason `saved_login_unreadable`, whose action names the data directory rather than `login`) |
 | sign-in rejected by a sync | usable saved login plus a persisted catalog auth requirement |
-| `absent` | no durable account facts remain |
+| absent | no durable account facts remain |
 
 ### Derived Drive Inventory States
 
@@ -201,10 +201,10 @@ account currently has a usable saved login.
 
 | State | Durable facts |
 | --- | --- |
-| `configured` | drive section exists in `config.toml` |
-| `retained_state` | no drive section, but a retained state DB still exists |
-| `known_catalog_only` | the catalog knows the drive, but no config section or retained state DB exists |
-| `absent` | no durable drive fact exists |
+| configured | drive section exists in `config.toml` |
+| state kept | no drive section, but a retained state DB still exists |
+| known to the catalog alone | the catalog knows the drive, but no config section or retained state DB exists |
+| absent | no durable drive fact exists |
 
 ### Transition Summary
 

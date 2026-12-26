@@ -99,7 +99,7 @@ func TestFormatStartupResultMessage_ChildIncompatibleStoreUsesMountStatePath(t *
 func TestFormatWatchStartupError_ExitStatusFollowsSharedCause(t *testing.T) {
 	t.Parallel()
 
-	signIn := fmt.Errorf("session: %w", graph.ErrNotLoggedIn)
+	signIn := fmt.Errorf("create drive session: %w", graph.ErrNotLoggedIn)
 	badConfig := fmt.Errorf("validate sync config: %w", config.ErrInvalidConfig)
 	transient := fmt.Errorf("list: %w", graph.ErrServerError)
 	newerStore := &syncstore.StateStoreIncompatibleError{Reason: syncstore.StateStoreIncompatibleReasonNewerVersion}
@@ -139,9 +139,9 @@ func TestFormatWatchStartupError_ExitStatusFollowsSharedCause(t *testing.T) {
 		assert.NotContains(t, formatted.Error(), "%!", tt.name)
 	}
 
-	assert.Equal(t, "Drive 0 could not start syncing: session: graph: not logged in",
-		startupErr(signIn).Error(), "the multisync summary text is unchanged")
-	assert.Equal(t, "session: graph: not logged in; run 'onedrive-go login' first", formatWatchStartupError(startupErr(signIn)).Error())
+	assert.Equal(t, "Drive 0 could not start syncing: create drive session: graph: not logged in",
+		startupErr(signIn).Error(), "the multisync summary names the drive and the cause")
+	assert.Equal(t, "create drive session: graph: not logged in; run 'onedrive-go login' first", formatWatchStartupError(startupErr(signIn)).Error())
 }
 
 // A drive without its ID on OneDrive is named, with the one command that asks
@@ -156,14 +156,14 @@ func TestUnknownDriveError_NamesTheDriveAndTheCommandThatSetsItUp(t *testing.T) 
 		"business:user-example-com":                    "onedrive-go login --account user@example.com",
 		"sharepoint:user-example-com:harbor:Documents": "onedrive-go drive add 'sharepoint:user-example-com:harbor:Documents'",
 	} {
-		err := fmt.Errorf("session: %w", &driveops.UnknownDriveError{
+		err := fmt.Errorf("create drive session: %w", &driveops.UnknownDriveError{
 			Drive: driveid.MustCanonicalID(drive), AccountEmail: "user@example.com",
 		})
 		startupErr := &multisync.WatchStartupError{Summary: multisync.StartupSelectionSummary{
 			Results: []multisync.MountStartupResult{{Status: multisync.MountStartupFatal, Err: err}},
 		}}
 
-		assert.Equal(t, "session: no OneDrive drive ID is recorded for "+drive+"; to set it up again, run: "+command,
+		assert.Equal(t, "create drive session: no OneDrive drive ID is recorded for "+drive+"; to set it up again, run: "+command,
 			formatWatchStartupError(startupErr).Error())
 		assert.Equal(t, "Error: onedrive-go doesn't know the drive ID OneDrive gave "+drive+
 			". To set it up again, run: "+command, commandErrorText(err, false))
@@ -179,7 +179,7 @@ func TestUnknownDriveError_NamesTheDriveAndTheCommandThatSetsItUp(t *testing.T) 
 func TestFormatWatchStartupError_KeepsAPanicTheErrorCarries(t *testing.T) {
 	t.Parallel()
 
-	signIn := fmt.Errorf("session: %w", graph.ErrNotLoggedIn)
+	signIn := fmt.Errorf("create drive session: %w", graph.ErrNotLoggedIn)
 	startupErr := &multisync.WatchStartupError{Summary: multisync.StartupSelectionSummary{
 		Results: []multisync.MountStartupResult{{
 			SelectionIndex: 0,

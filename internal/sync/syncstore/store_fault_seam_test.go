@@ -17,9 +17,9 @@ import (
 // store opened through it behaves exactly like production until a test arms
 // one failure: the next statement containing a SQL fragment, or the next
 // transaction commit, fails with the armed error. Every
-// `fmt.Errorf("sync: …: %w")` branch of the store was otherwise unreachable,
-// and the invariant that a failed write leaves the database and the
-// in-memory cache of the synced state agreeing was unproven.
+// `fmt.Errorf("syncstore: …: %w")` branch of the store that only a failing
+// database takes can be reached so, and a test can prove that a failed write
+// leaves the database and the in-memory cache of the synced state agreeing.
 
 // newFaultStore opens a fresh store through the fault driver and returns the
 // fault that governs its connections.

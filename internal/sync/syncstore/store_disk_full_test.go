@@ -37,7 +37,7 @@ func TestIsLocalDiskFull_RecognizesRealSQLiteFull(t *testing.T) {
 	_, writeErr := db.ExecContext(t.Context(), "INSERT INTO t (v) VALUES (?)", []byte(strings.Repeat("x", 1<<20)))
 	require.Error(t, writeErr)
 
-	wrapped := fmt.Errorf("sync: commit outcome: %w", writeErr)
+	wrapped := fmt.Errorf("syncstore: commit outcome: %w", writeErr)
 	assert.True(t, IsLocalDiskFull(wrapped), "SQLITE_FULL is a full local disk: %v", writeErr)
 }
 

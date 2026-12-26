@@ -1060,7 +1060,7 @@ func TestRunSyncCommand_MultiDriveCountsTheDrivesThatLeftWork(t *testing.T) {
 func TestRunSyncCommand_ADriveErrorWinsOverLeftWork(t *testing.T) {
 	_, err := runOneShotWithReports(t,
 		oneShotDrive{account: "left-example-com", report: &syncengine.Report{Uploads: 1, Failed: 1, LastPassFailed: 1}},
-		oneShotDrive{account: "signin-example-com", err: fmt.Errorf("session: %w", graph.ErrNotLoggedIn)},
+		oneShotDrive{account: "signin-example-com", err: fmt.Errorf("create drive session: %w", graph.ErrNotLoggedIn)},
 	)
 
 	require.Error(t, err)

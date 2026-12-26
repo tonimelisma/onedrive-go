@@ -31,8 +31,8 @@ const FilePerms = 0o600
 // DirPerms is used when creating the tokens directory.
 const DirPerms = 0o700
 
-// File is the on-disk format for token files. Contains only the OAuth token.
-// Old bare oauth2.Token files are not supported — re-login is required.
+// File is the on-disk format for token files. It holds the OAuth token
+// alone, under a name: a file without it is no login.
 type File struct {
 	Token *oauth2.Token `json:"token"`
 }
@@ -40,8 +40,6 @@ type File struct {
 // Load reads a saved token file from disk. Returns the OAuth token.
 // Returns ErrNotFound if the file does not exist, ErrInvalid if what it holds
 // is no login.
-// Old bare oauth2.Token files (without the "token" wrapper) will fail with
-// "missing token field" — re-login is required.
 func Load(path string) (*oauth2.Token, error) {
 	root, name, err := fsroot.OpenPath(path)
 	if err != nil {
