@@ -173,6 +173,28 @@ func TestBatchStorm_EndsWhileTheWatchIsStillStarting(t *testing.T) {
 	assert.False(t, weather.on)
 }
 
+// Validates: R-6.10.25
+//
+// An edit of a watch run never deletes the last that a side has: those deletes
+// would wait for a confirmation that a watch cannot give.
+func TestModelRun_AWatchRunDeletesNotAllOfASide(t *testing.T) {
+	t.Parallel()
+
+	folder := syncfixture.ModelFolderSentinel
+	for _, watch := range []bool{true, false} {
+		run := &modelRun{t: t, rng: rand.New(rand.NewPCG(1, 1)), noWipe: watch} //nolint:gosec // deterministic test RNG
+		picked := map[string]bool{}
+		for range 100 {
+			picked[run.pickDelete(map[string]string{"docs": folder, "docs/a.txt": "a"})] = true
+		}
+		assert.True(t, picked["docs/a.txt"])
+		assert.Equal(t, !watch, picked["docs"])
+		if watch {
+			assert.Contains(t, []string{"docs", "b.txt"}, run.pickDelete(map[string]string{"docs": folder, "b.txt": "b"}))
+		}
+	}
+}
+
 // watchModelOptions are the options of every watch model run.
 func watchModelOptions() modelOptions {
 	batches := modelWatchBatches
