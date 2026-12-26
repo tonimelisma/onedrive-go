@@ -388,7 +388,7 @@ func TestWatch_RepeatedlyFailingRecoveryBacksOff(t *testing.T) {
 
 	require.Len(t, recoveredAt, attempts)
 	for i := 1; i < attempts; i++ {
-		assert.GreaterOrEqual(t, recoveredAt[i].Sub(recoveredAt[i-1]), relistMinInterval,
+		assert.GreaterOrEqual(t, recoveredAt[i].Sub(recoveredAt[i-1]), 15*time.Minute,
 			"recovery %d ran too soon after the last one", i)
 	}
 	assert.Positive(t, slept, "a failed recovery sleeps")
