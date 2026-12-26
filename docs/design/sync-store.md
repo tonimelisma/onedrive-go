@@ -1,6 +1,6 @@
 # Sync Store
 
-GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_waits.go, internal/sync/syncstore/retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/synced_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
+GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/waiting_work_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_waits.go, internal/sync/syncstore/retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/synced_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
 
 Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.8.8, R-2.8.17, R-2.12.7, R-2.10.33, R-2.10.48, R-2.10.50, R-2.10.49, R-2.15.1, R-6.5.1, R-6.5.2
 
@@ -160,8 +160,8 @@ artifacts, not a multisync cache.
 | A shortcut is moved or deleted only by the parent engine, by binding item ID; the placement that did it records the outcome. | `TestRunOnce_AShortcutFollowsItsFolderRenamedHere`, `TestEngine_ASharedFolderDeletedHereLosesItsShortcutOnly`, `TestEngine_AShortcutDeleteThatWasNotRecordedIsFinishedNextTime` |
 | An issue type or condition type that no `IssueType` member names is refused at the store boundary on read and on write (R-2.5.6); every member has a stated verdict on local and remote truth and on the remote subtree, and a value outside the enum leaves both sides of its path unavailable; a remote twin's subtree is unavailable on OneDrive's side by its type alone. | `TestSyncStore_ListObservationIssues_RefusesUnknownStoredIssueType`, `TestSyncStore_ReconcileObservationFindings_RefusesToWriteAnUnknownIssueType`, `TestScanRetryWorkRow_ConditionTypeMustBeEmptyOrAMember`, `TestUpsertRetryWork_RefusesAConditionTypeNoMemberHas`, `TestObservationIssueBlocksTruth_VerdictForEveryIssueType`, `TestObservationIssueBlocksLocalTruth_ValueOutsideTheEnumIsUnavailable`, `TestObservationIssueBlocksRemoteTruth_ValueOutsideTheEnumIsUnavailable`, `TestTruthAvailabilityIndex_OnlyASubtreeBoundingTypeBlocksDescendants` |
 | An observation findings batch replaces the stored issues of exactly the types it manages, and a batch that reports an issue of a type it does not manage is refused before anything is written, naming the type and the path: such a row would outlive every later batch that stops reporting it, as an interrupted removal's report outlived the file (R-2.10.10, R-6.4.9). | `TestBuildObservationReconcilePlan_RefusesAnIssueOfATypeTheBatchDoesNotManage`, `TestSyncStore_ReconcileObservationFindings_RefusesAnIssueOfATypeTheBatchDoesNotManage`, `TestSyncStore_ReconcileObservationFindings_OnlyClearsManagedFamilies`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover` |
-| The schema refuses malformed retry/block durable state (an empty path, no attempt, retry timing on a blocked row or none on a ready one, a blocked row without its scope row, a scope row deleted under its blocked work); the debug invariant checks reject what it cannot, a scope row with no blocked work. | `TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert`, `TestRetryWorkSchema_BlockedRowsReferenceTheirScopeRow`, `TestRecordBlockedRetryWork_RefusesABlockedRowWithoutItsScope`, `TestBlockScopeRows_CannotGoWhileBlockedWorkReferencesThem`, `TestEngineFlow_AssertPersistedInvariants_RejectsOrphanBlockScope`, `TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkWithTiming`, `TestEngineFlow_AssertPersistedInvariants_AllowsBlockedRetryWorkBackedBlockScope` |
-| Stored times compared by order saturate at the ends of the int64 range, so a trial a saturated `Retry-After` puts past 2262 is not due after a restart; readers take only zero as "no time". | `TestStoredTimeNano_SaturatesAtBothEndsOfTheRange`, `TestUpsertBlockScope_SaturatedTrialSurvivesAReload`, `TestEngineFlow_HoldFromPersistedRetryState_ReadsBothEndsOfTheStoredRange`, `TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkAtBothEndsOfTheStoredRange` |
+| The schema refuses malformed retry/block durable state (an empty path, no attempt, failed work without a retry time, work that waits for a scope without its scope row, a scope row deleted under the work that waits for it). | `TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert`, `TestWaitingWorkSchema_RowsReferenceTheirScopeRow`, `TestSaveScopes_SavesAllOrNothing`, `TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkWithTiming`, `TestEngineFlow_AssertPersistedInvariants_AllowsAScopeWorkWaitsFor` |
+| Stored times compared by order saturate at the ends of the int64 range, so a trial a saturated `Retry-After` puts past 2262 is not due after a restart; readers take only zero as "no time". | `TestStoredTimeNano_SaturatesAtBothEndsOfTheRange`, `TestUpsertBlockScope_SaturatedTrialSurvivesAReload`, `TestEngineFlow_AdmitReady_ReadsBothEndsOfTheStoredRange`, `TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkAtBothEndsOfTheStoredRange` |
 | The store and the inspector open the file they name when its folder's name holds `?` or `#`, with every pragma applied. | `TestSyncStore_ReopensAStoreInAFolderNamedWithURIDelimiters`, `TestSQLiteFileURI_EscapesTheDatabasePath` |
 | Remote modification times saturate through the same encoder at every writer and come back through one decoder, so an item dated 2300 or 1601 is downloaded with the last or first storable time and the next pass plans nothing; a time re-dated to the epoch on either side converges. | `TestStoredTimeNano_RemoteModificationTimeWritersAgree`, `TestRunOnce_ARemoteFileDated2300DownloadsWithTheLastStorableTime`, `TestRunOnce_ARemoteFileDated1601DownloadsWithTheFirstStorableTime`, `TestRunOnce_AFileRedatedToTheEpochConverges`, `TestStoredTimes_EveryDecodeIsDeclared` |
 
@@ -169,23 +169,25 @@ artifacts, not a multisync cache.
 
 ### Retry and block state invariants
 
-`retry_work` rows are exact retry obligations. The schema refuses the
-malformed ones (`schema.go`): a row carries a non-empty path and
-a positive attempt count, and either `last_try_at` or `scope_key`, never both
-and never neither: work waits for a time of its own or for a block scope to
-end. `scope_key` is the one column that says a row is blocked
-(`RetryWorkRow.Blocked`), and a foreign key to `block_scopes(scope_key)`, so
-no row waits for a scope that nothing will trial or release. A read boundary
-is observation's and has no scope row, so work is never blocked under one. The
-key has no cascade, so a scope row
-cannot be deleted while blocked work references it: `DiscardScope` deletes
-the blocked rows first, a release clears the key of each row it makes ready,
-and `UpsertBlockScope` updates a scope row in place rather than replacing it.
-What the database cannot hold, every persisted block
-scope having at least one blocked row, the engine debug invariant pass
-asserts (`TestRetryWorkSchema_BlockedRowsReferenceTheirScopeRow`,
+`retry_work` is the exact work that failed, and when it is tried again. The
+schema refuses a malformed row (`schema.go`): each carries a non-empty path, a
+positive attempt count and a `last_try_at`, after which `wait` has to pass.
+
+That work is blocked is not a fact of its own. The run works it out from the
+open scopes when it needs it (`Scheduler.BlockingScope`), and nothing it decides
+is read from a stored answer. `waiting_work` is what the run last worked out:
+which work waits for which scope. `status` and the watch summary show it, a new
+run keeps a scope for it until its plan takes that work up, and the plan prunes
+it. Each row has a foreign key to `block_scopes(scope_key)` with no cascade, so
+none waits for a scope that nothing will trial. A read boundary is
+observation's and has no scope row, so no work waits for one. `SaveScopes`
+writes the scopes and what changed of the work that waits for them in one
+transaction and updates a scope row in place rather than replacing it, so
+neither is ever stored without the other. Work that failed earlier and waits now
+has a row in both tables: the wait changes neither its attempts nor its time
+(`TestWaitingWorkSchema_RowsReferenceTheirScopeRow`,
 `TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert`,
-`TestBlockScopeRows_CannotGoWhileBlockedWorkReferencesThem`).
+`TestSyncStore_SaveScopes`, `TestSaveScopes_SavesAllOrNothing`).
 
 This is the store's only foreign key. The other references between tables
 (`items` and `remote_tree`, `held_deletes`, `kept_local_folders`, `lost_items`,
@@ -194,14 +196,8 @@ not keys, each for a reason the sync model depends on
 ([ADR 0021](../adr/0021-foreign-keys-only-where-asserted.md)).
 
 A failure whose scope
-detection has not crossed its window is written as a delayed row. The failure
-that activates a scope is recorded blocked
-under it in the transaction that writes the scope row
-(`RecordBlockedRetryWork` with the activation), so neither is ever stored
-without the other
-(`TestRecordBlockedRetryWork_AFailedBlockedRowLeavesNoScopeRow`,
-`TestRecordBlockedRetryWork_RefusesAReadBoundary`). The status
-snapshot read in the same pass carries `NeverSynced`, a store with no delta
+detection has not crossed its window is written as a failure with a retry time.
+The status snapshot read in the same pass carries `NeverSynced`, a store with no delta
 cursor and an empty synced state, which status shows as not synced yet
 (`TestReadDriveStatusSnapshot_AFreshStoreIsNeverSynced`,
 `TestDriveStatusSnapshot_NeverSyncedClearsAfterTheFirstPass`).
@@ -238,7 +234,7 @@ restart the trial was due at once
 | Column | Time it holds | Bounded |
 | --- | --- | --- |
 | `block_scopes.last_try_at` | the clock; with `wait` after it, a server-given wait or a local 60 s, the next trial | only without `wait` |
-| `retry_work.last_try_at` | the clock; `wait` after it is a backoff of at most an hour (75 minutes with jitter), or 0 at a release | yes |
+| `retry_work.last_try_at` | the clock; `wait` after it is a backoff of at most an hour (75 minutes with jitter) | yes |
 | `observation_state.next_full_remote_refresh_at` | the clock plus the refresh cadence or the undecided-shortcut backoff, or a clamp to the clock plus a fixed delay | yes |
 | `delete_ledger.committed_at`, and the window bounds compared to it | the clock, and the clock less the 24-hour `DeleteSafetyWindow` | yes |
 | `remote_tree.mtime`, `items.r_mtime` | the item's `lastModifiedDateTime` | no |
@@ -250,12 +246,10 @@ far future, and `time.Unix(0, math.MinInt64)` is 1677, long past. Every
 reader converts with `time.Unix` and compares or subtracts as `time.Time`,
 which saturates, or compares the stored integers. Zero, and only zero, is
 "no time" (`StoredTimeIsSet`, and `<> 0` in SQL): a time before 1970 is
-negative and a time like any other. Read as none, the runtime hold of
-persisted retry work armed no retry timer, the debug invariant refused the
-row, and admission dispatched a pre-1970 retry at once
-(`TestEngineFlow_HoldFromPersistedRetryState_ReadsBothEndsOfTheStoredRange`,
-`TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkAtBothEndsOfTheStoredRange`,
-`TestScheduler_ADelayedRowTimedBefore1970IsHeldUntilItsTime`).
+negative and a time like any other. Read as none, the debug invariant would
+refuse the row
+(`TestEngineFlow_AdmitReady_ReadsBothEndsOfTheStoredRange`,
+`TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkAtBothEndsOfTheStoredRange`).
 
 Remote modification times are written by the item converter, the upload
 outcome and the live row an executor precondition compares with the decided
@@ -399,7 +393,7 @@ in between ends in the next one
 The store persists three durable control authorities:
 
 - `observation_issues` for durable current-truth/content problems
-- `retry_work` for exact delayed work
+- `retry_work` for exact work that failed, and when it is tried again
 - `block_scopes` for shared blockers and trial timing, plus
   `slow_start_threshold`, the release ramp's memory of where the last 429
   stopped it (sync-engine.md "Release ramps", R-6.8.24): a one-shot pass and
@@ -409,34 +403,16 @@ Supporting outcome mutations should stay separate by owner:
 
 - observation-findings reconciliation that replaces the stored issues of the
   batch's managed issue types in one transaction
-- exact retry-work upsert/delete helpers
-- retry-work rearm helpers that reschedule exact held work without inventing
-  new planning or observation authority
-- scope release/discard/extend helpers that mutate `block_scopes` and linked
-  blocked `retry_work` in one transaction. Release is by explicit rows
-  (`ReleaseScopeWork`): the engine names the blocked rows of one ramp batch
-  in its held order (the store has no held-order column, and blocked rows all
-  carry `last_try_at = 0`, so there is nothing store-side to order by);
-  the store marks exactly those rows ready now and deletes the scope row in
-  the same transaction when no blocked row remains under it, so a
-  probationary scope is never persisted without blocked work (R-6.8.24). It
-  returns the rows it released, as they are afterwards, beside whether the
-  scope row went. A discard (`DiscardScope`) deletes the rows blocked under
-  the scope, then the scope row, and returns the deleted keys; a row that only
-  names the scope (released work, or work that recorded it as evidence) keeps
-  its attempt count and next retry time. `ClearBlockedRetryWork` reports
-  whether it deleted a row. The engine's retry cache is written from these
-  results alone (`engine_retry_work.go`, sync-engine.md)
-- retry-resolution helpers that delete exact `retry_work` and return the
-  resolved `retry_work` row for engine-owned cleanup decisions
+- the failure of exact work (`RecordRetryWorkFailure`) and its end
+  (`ResolveRetryWork`, which returns the row it deleted for engine-owned cleanup
+  decisions). The engine's retry cache is written from these results alone
+  (`engine_retry_work.go`, sync-engine.md)
+- the open scopes and what waits for them, in one transaction (`SaveScopes`)
+- the prune of both work tables to the current plan
+  (`PruneRetryWorkToCurrentActions`), which moves a row with its item
 
-`retry_work` is the single durable lane for exact pending work. Admission, completion, held-release, and
-direct permission handlers all act on that same durable lane; the store owns
-the rows, while the engine owns the policy around them. Delayed exact retries
-and blocked scope retries now use separate store helpers, but they still land
-in the same `retry_work` table shape. Blocked rows are canonicalized
-engine-side: all runtime paths persist the exact `scope_key` and no retry
-time. Condition family, HTTP status, and error
+The store owns the rows, while the engine owns the policy around them.
+Condition family, HTTP status, and error
 text remain runtime/log concerns instead of durable retry-row columns.
 Reading the look and preparing a dry run's scratch store
 for that policy live in `engine_current_plan.go`, while startup/runtime
@@ -625,7 +601,7 @@ Read-only store helpers are intentionally narrow:
 - raw/narrow reads for `local_state`, `observation_state` and the views
   `remote_state` and `synced`
 - raw/narrow reads for `observation_issues`
-- raw/narrow reads for `retry_work`
+- raw/narrow reads for `retry_work` and `waiting_work`, and for the work of both
 - raw/narrow reads for `block_scopes`
 - derived read helpers that compose only those durable authorities into
   query-scoped debug views such as per-path truth availability
@@ -643,21 +619,17 @@ authorities belongs to `internal/sync/syncstore/condition_projection.go`; neithe
 responsibility belongs to store query helpers.
 Store maintenance must also keep `block_scopes` honest:
 
-- timed scopes may exist only while blocked `retry_work` still exists for the
-  same `scope_key`
-- no persisted scope row may be orphaned from blocked `retry_work`; if blocked
-  work no longer references the `scope_key`, the row is durable garbage and
-  invariant checks must fail loudly
+- a scope stays until its next trial is due, whether or not anything is blocked
+  under it: a `Retry-After` is about the drive, so the file that waited for it
+  can go and what is there in its place waits as long
+- past that time a scope that nothing waits for has nothing to trial, and
+  `PruneBlockScopesWithoutWork` deletes it
 
-That liveness rule is shared with engine startup normalization and runtime
-scope release/rearm handling. The store does not invent a separate notion of
-when an empty timed scope may survive; it applies the same "blocked work or
-discard" policy the engine uses during normal current-plan build/runtime-state
-reconcile.
+The engine ends a scope by the same rule (`saveScopes`). A scope that
+holds nothing up is not shown: `ProjectStoredConditionGroups` skips it.
 
-Pruning an empty scope removes only the scope row. Ready `retry_work` that no
-longer depends on that scope must survive pruning; only explicit discard of a
-still-blocked scope may delete the blocked work under it.
+Pruning a scope removes only the scope row; `retry_work` names no scope and is
+left alone.
 
 `block_scopes` persists only:
 
@@ -665,7 +637,7 @@ still-blocked scope may delete the blocked work under it.
 - `trial_interval`
 - `last_try_at` and `wait`, whose sum is the next trial
 
-`scope_key` remains the durable identity used by `retry_work`, while in-memory
+`scope_key` remains the durable identity used by `waiting_work`, while in-memory
 scope semantics are reconstructed from `DescribeScopeKey` during read/write
 validation. The shared raw block-scope read path therefore validates the
 durable key once and returns a canonical `BlockScope` shape without storing a
@@ -723,8 +695,8 @@ plan a livelocked watch loop never dispatched would read as "Up to date" for an 
 transaction, so a writer that commits between two of its queries is seen in
 full or not at all, never as an issue without the retry row committed with it
 (`TestReadDriveStatusSnapshot_AWriteBetweenItsReadsIsNotSeenHalf`).
-`sqlListRetryWorkRetrying` is the one definition of "Retrying": unblocked rows
-no user-clearable condition refused, with at least three attempts, and
+`sqlListRetryWorkRetrying` is the one definition of "Retrying": rows of work that
+waits for no scope and that no user-clearable condition refused, with at least three attempts, and
 `RetryingItems` is the number of rows it lists
 (`TestReadDriveStatusSnapshot_RetryingIgnoresBlockedAndLowAttemptRows`).
 `SyncedFileCount`, the number a rebind of the sync folder asks to confirm, is

@@ -66,7 +66,7 @@ func TestBuildSyncStateInfo_DefaultsSamplingAndSorting(t *testing.T) {
 					NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 				},
 			},
-			BlockedRetryWork: []syncstore.RetryWorkRow{
+			WaitingWork: []syncstore.WaitingWork{
 				{RetryWork: syncstore.RetryWorkForTest(1, "make on OneDrive", "Shared/A/d.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
 				{RetryWork: syncstore.RetryWorkForTest(2, "make on OneDrive", "Shared/A/c.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
 				{RetryWork: syncstore.RetryWorkForTest(3, "make on OneDrive", "Shared/A/b.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A")},
@@ -144,7 +144,7 @@ func TestBuildStatusConditionJSON_UsesCliOwnedPresentationBoundary(t *testing.T)
 				NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 			},
 		},
-		BlockedRetryWork: []syncstore.RetryWorkRow{
+		WaitingWork: []syncstore.WaitingWork{
 			{RetryWork: syncstore.RetryWorkForTest(9, "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 			{RetryWork: syncstore.RetryWorkForTest(10, "make on OneDrive", "Shared/Docs/b.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 			{RetryWork: syncstore.RetryWorkForTest(11, "make on OneDrive", "Shared/Docs/c.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
@@ -259,7 +259,7 @@ func TestProjectStoredConditionGroups_MergesScopeFamiliesAndDedupesPaths(t *test
 				NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 			},
 		},
-		BlockedRetryWork: []syncstore.RetryWorkRow{
+		WaitingWork: []syncstore.WaitingWork{
 			{RetryWork: syncstore.RetryWorkForTest(10, "make on OneDrive", "Shared/Docs/b.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 			{RetryWork: syncstore.RetryWorkForTest(9, "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 			{RetryWork: syncstore.RetryWorkForTest(9, "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},

@@ -276,16 +276,12 @@ func TestPhase0_RunWatch_DueTrialDrainsDuringBootstrapBeforeObserversStart(t *te
 	eng, syncRoot := newTestEngine(t, mock)
 	syncfixture.WriteLocalFile(t, syncRoot, "trial-held.txt", "trial upload")
 	now := eng.nowFunc()
-	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(t.Context(), &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: 10 * time.Second,
 		NextTrialAt:   now.Add(-time.Second),
 	}))
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
-		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("trial-held.txt"), "make on OneDrive", "trial-held.txt", ""),
-		ScopeKey:     scopeKey,
-		AttemptCount: 1,
-	}))
+	require.NoError(t, eng.store.SaveWaitingWorkForTest(t.Context(), testRetryWork("trial-held.txt", "", "make on OneDrive"), scopeKey))
 
 	recorder := attachDebugEventRecorder(eng)
 	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncUploadOnly, quietWatchOptions())
@@ -489,8 +485,8 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 	})
 
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventTrialTimerArmed
-	}, "trial timer re-armed after trial failure")
+		return event.Type == engineDebugEventHeldTimerArmed
+	}, "timer re-armed after trial failure")
 	cancel()
 
 	block, ok := getTestBlockScope(eng, syncdomain.SKService())
@@ -530,8 +526,6 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 		TrialInterval: 10 * time.Millisecond,
 		NextTrialAt:   eng.nowFunc().Add(10 * time.Millisecond),
 	})
-	_, err := eng.store.RecordBlockedRetryWork(ctx, testRetryWork(blockedPath, "", "make here"), testThrottleScope(), nil)
-	require.NoError(t, err)
 	blocked := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.DownloadForTest(syncfixture.ItemAt(blockedPath), "blocked-item"),
 		Path:    blockedPath,
@@ -606,44 +600,31 @@ func TestPhase0_ObserveLocalChanges_ClearsResolvedFilePermissionIssueWithoutDele
 func TestPhase0_ABlockScopeFailureKeepsItsActionAlone(t *testing.T) {
 	t.Parallel()
 
-	results, cancel, eng := startDrainLoop(t)
-	defer cancel()
-	recorder := attachDebugEventRecorder(eng)
-	rt := testEngineFlow(t, eng)
-
-	ctx := t.Context()
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-
-	parent := rt.sched.Track(&syncexec.StepWork{
-		Step:    syncexec.UploadForTest(syncfixture.ItemAt("parent.txt"), "parent-item"),
-		Path:    "parent.txt",
-		DriveID: driveID,
+	eng := newSingleOwnerEngine(t)
+	flow := testEngineFlow(t, eng)
+	flow.sched.ResetWindows()
+	refused := flow.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("refused.txt")), Path: "refused.txt", DriveID: eng.driveID,
 	})
+	other := flow.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("other.txt")), Path: "other.txt", DriveID: eng.driveID,
+	})
+	flow.sched.Running(refused)
+	flow.sched.Running(other)
 
-	rt.dispatchCh <- parent
-	readReady(t, rt.dispatchCh)
-
-	results <- *syncexec.CompletionForTest(&syncexec.Completion{
-		StepWork:   &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("parent.txt")), Path: "parent.txt", DriveID: driveID},
-		Success:    false,
+	ready, err := flow.applyRuntimeCompletionStage(t.Context(), syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   refused,
 		HTTPStatus: http.StatusTooManyRequests,
 		RetryAfter: 25 * time.Millisecond,
 		Err:        graph.ErrThrottled,
 		ErrMsg:     "rate limited",
-	})
-
-	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventScopeActivated && event.ScopeKey == testThrottleScope()
-	}, "block scope activated from action completion")
-
-	cancel()
-	assert.True(t, isTestBlockScopeed(eng, testThrottleScope()),
-		"block scope should be activated from the action completion")
-
-	retryRows, err := eng.store.ListRetryWork(ctx)
+	}), nil)
 	require.NoError(t, err)
-	assert.Len(t, retryRows, 1, "only the exact failed action should persist retry_work")
-	assert.Equal(t, "parent.txt", retryRows[0].Path)
+
+	assert.Empty(t, ready)
+	assert.True(t, isTestBlockScopeed(eng, testThrottleScope()))
+	assert.Equal(t, map[string]syncdomain.ScopeKey{"refused.txt": testThrottleScope()}, waitingForTest(t, eng),
+		"the step a worker still has does not wait")
 }
 
 // Validates: R-2.1.6

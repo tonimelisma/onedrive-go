@@ -92,10 +92,12 @@ func TestRunOnce_LeavesWorkBehindAPauseLongerThanTenMinutes(t *testing.T) {
 	// The work the pause holds is still in the store when the run ends, and
 	// each of its rows is an action the report already counts as failed or
 	// left for the next sync (R-6.6.28).
-	blocked, err := eng.store.ListBlockedRetryWork(t.Context())
-	require.NoError(t, err)
-	assert.NotEmpty(t, blocked, "the pause holds blocked work")
+	unfinished := waitingForTest(t, eng)
+	assert.NotEmpty(t, unfinished, "the pause holds blocked work")
 	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
-	assert.LessOrEqual(t, len(rows), report.LastPassFailed+report.LeftForNextSync)
+	for _, row := range rows {
+		unfinished[row.Path] = syncdomain.ScopeKey{}
+	}
+	assert.LessOrEqual(t, len(unfinished), report.LastPassFailed+report.LeftForNextSync)
 }

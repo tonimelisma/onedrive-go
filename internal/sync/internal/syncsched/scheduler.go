@@ -44,6 +44,11 @@ type Scheduler struct {
 	held          map[syncdecide.Task]*Held
 	heldByScope   map[syncdomain.ScopeKey][]syncdecide.Task
 	nextHeldOrder uint64
+	// What waits for a scope to end (waiting.go), how much waits for each, and
+	// what of that changed since it was last saved.
+	waiting        map[syncdecide.Task]syncdomain.ScopeKey
+	waitingUnder   map[syncdomain.ScopeKey]int
+	waitingChanged map[syncdecide.Task]Waiting
 	// trials is the last trial released for each scope (StartTrial).
 	trials map[syncdomain.ScopeKey]startedTrial
 	// heldLogged counts the holds and releases of the current plan that got
@@ -81,6 +86,9 @@ func (s *Scheduler) resetPlanState() {
 	s.held = make(map[syncdecide.Task]*Held)
 	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdecide.Task)
 	s.nextHeldOrder = 0
+	s.waiting = make(map[syncdecide.Task]syncdomain.ScopeKey)
+	s.waitingUnder = make(map[syncdomain.ScopeKey]int)
+	s.waitingChanged = make(map[syncdecide.Task]Waiting)
 	s.trials = make(map[syncdomain.ScopeKey]startedTrial)
 	s.heldLogged = 0
 }
@@ -141,8 +149,12 @@ func (s *Scheduler) InFlight() int {
 	return len(s.tracked)
 }
 
-// Queued records that work was admitted and waits for a worker.
+// Queued records that work was admitted and waits for a worker. Only a trial
+// still waits for a scope then: its own.
 func (s *Scheduler) Queued(work *syncexec.StepWork) {
+	if work.Trial.IsZero() {
+		s.waits(work, syncdomain.ScopeKey{})
+	}
 	s.queued[work.ID] = struct{}{}
 }
 

@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -48,10 +47,10 @@ func holdBlockedUploadsForTest(t *testing.T, eng *testEngine, rt *engineFlow, ke
 			Path:    fmt.Sprintf("blocked-%02d.txt", id),
 			DriveID: eng.driveID,
 		})
-		require.NoError(t, rt.persistBlockedRetryWork(t.Context(), retryWorkOf(ta), key))
 		rt.sched.Hold(ta, syncsched.HeldScope, key, time.Time{})
 		held = append(held, ta)
 	}
+	require.NoError(t, rt.saveScopes(t.Context()))
 
 	return held
 }
@@ -60,8 +59,8 @@ func blockedRetryRowsForTest(t *testing.T, eng *testEngine, key syncdomain.Scope
 	t.Helper()
 
 	blocked := 0
-	for _, row := range listRetryWorkForTest(t, eng.store, t.Context()) {
-		if row.Blocked() && row.ScopeKey == key {
+	for _, scope := range waitingForTest(t, eng) {
+		if scope == key {
 			blocked++
 		}
 	}
@@ -230,8 +229,7 @@ func requireNextTrialRampsFromTheFirstBatch(
 
 	scope, _ := rt.sched.Scope(key)
 	clock.Advance(scope.NextTrialAt.Sub(clock.Now()))
-	trials, err := rt.drainDueHeldWorkNow(t.Context())
-	require.NoError(t, err)
+	trials := rt.drainDueHeldWorkNow(t.Context())
 	require.Len(t, trials, 1)
 	assert.Equal(t, generation, trials[0].TrialGeneration)
 	rt.sched.Running(trials[0])
@@ -340,7 +338,7 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 // Validates: R-2.8.5, R-6.8.24
 //
 // A scope with nothing blocked under it is removed by its first release, and
-// its trial timer with it.
+// its timer with it.
 func TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedWithItsTimer(t *testing.T) {
 	t.Parallel()
 
@@ -353,12 +351,12 @@ func TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedWithItsTimer(t *testi
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	})
-	flow.resetTrialTimer(flow.deps.clock.AfterFunc(time.Minute, func() {}))
-	released, err := flow.releaseScopeBatch(context.WithoutCancel(t.Context()), key, 0)
-	require.NoError(t, err)
+	flow.resetHeldTimer(flow.deps.clock.AfterFunc(time.Minute, func() {}))
 
-	assert.Empty(t, released)
-	assert.False(t, flow.hasTrialTimer(), "nothing is left to try")
+	assert.Empty(t, flow.releaseScopeBatch(t.Context(), key, 0))
+	require.NoError(t, flow.saveScopes(t.Context()))
+
+	assert.False(t, flow.hasHeldTimer(), "nothing is left to try")
 	assert.False(t, flow.sched.HasScope(key))
 	assert.False(t, isTestBlockScopeed(eng, key))
 }
@@ -374,7 +372,6 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	t.Parallel()
 
 	eng, rt, _, clock := rampTestEngine(t, 4)
-	ctx := t.Context()
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	now := clock.Now()
 
@@ -390,11 +387,15 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	assert.Equal(t, now.Add(40*time.Second), scope.NextTrialAt, "a re-activation keeps the later deadline")
 	assert.Equal(t, uint64(2), scope.Generation, "and is still a new activation")
 
-	require.NoError(t, rt.extendScopeTrial(ctx, key, 20*time.Second))
+	activateScopeForTest(t, rt, testRetryWork("third-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
+		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 20 * time.Second,
+	})
 	scope, _ = rt.sched.Scope(key)
-	assert.Equal(t, now.Add(40*time.Second), scope.NextTrialAt, "an extension keeps the later deadline too")
+	assert.Equal(t, now.Add(40*time.Second), scope.NextTrialAt, "a second one keeps the later deadline too")
 
-	require.NoError(t, rt.extendScopeTrial(ctx, key, 60*time.Second))
+	activateScopeForTest(t, rt, testRetryWork("fourth-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
+		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 60 * time.Second,
+	})
 	scope, _ = rt.sched.Scope(key)
 	assert.Equal(t, now.Add(60*time.Second), scope.NextTrialAt, "a later deadline moves the trial out")
 
@@ -407,7 +408,9 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	scope.ReleaseAllowance = 4
 	scope.NextTrialAt = now.Add(5 * time.Minute)
 	rt.sched.PutScope(&scope)
-	require.NoError(t, rt.extendScopeTrial(ctx, key, 30*time.Second))
+	activateScopeForTest(t, rt, testRetryWork("fifth-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
+		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 30 * time.Second,
+	})
 	scope, _ = rt.sched.Scope(key)
 	assert.Equal(t, now.Add(30*time.Second), scope.NextTrialAt, "a 429 during probation is the deadline")
 	assert.Zero(t, scope.ReleaseAllowance)

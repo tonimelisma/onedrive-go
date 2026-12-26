@@ -55,47 +55,11 @@ func TestEngineFlow_RetryCacheMatchesStoreAfterEveryCompletion(t *testing.T) {
 	require.ErrorContains(t, rt.assertCurrentInvariants(ctx), "retry_work cache")
 }
 
-// Discarding a scope deletes only the rows blocked under it. A row with
-// a retry time of its own keeps its attempt count, in the store and the cache;
-// the deleted blocked row leaves the cache, and its held action goes back to
-// admission as due retry work.
-//
-// Validates: R-2.10.33, R-2.5.2
-func TestEngineFlow_DiscardScope_LeavesNoCachedRowTheStoreDeleted(t *testing.T) {
-	t.Parallel()
-
-	eng, rt, _, clock := rampTestEngine(t, 2)
-	ctx := t.Context()
-	key := syncdomain.SKThrottleDrive(eng.driveID)
-	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute})
-	held := holdBlockedUploadsForTest(t, eng, rt, key, 1, 1)[0]
-	timed := &syncstore.RetryWorkFailure{Work: testRetryWork("timed.txt", "", "make on OneDrive")}
-	delay := func(int) time.Duration { return time.Minute }
-	_, err := rt.retryWork.recordFailure(ctx, eng.store, timed, delay)
-	require.NoError(t, err)
-	installRetryCacheFromStore(t, eng, rt)
-
-	require.NoError(t, rt.discardScope(ctx, key))
-
-	assertRetryCacheEqualsStore(t, eng, rt)
-	_, cached := rt.retryWork.row(held.Step.Task())
-	assert.False(t, cached, "the deleted blocked row left the cache")
-	heldNow, ok := rt.sched.HeldWork(held.Step.Task())
-	require.True(t, ok, "the action is held again, now as retry work")
-	assert.Equal(t, syncsched.HeldRetry, heldNow.Reason)
-	assert.True(t, heldNow.NextRetry.Equal(clock.Now()), "due at once")
-
-	row, err := rt.retryWork.recordFailure(ctx, eng.store, timed, delay)
-	require.NoError(t, err)
-	assert.Equal(t, 2, row.AttemptCount, "the timed row kept its attempt count")
-}
-
-// A release batch whose member is no longer blocked in the store, and a key
-// the store released with no held action: the cache takes exactly the rows
-// the store released.
+// What a scope blocks waits for it beside its retry_work row: a failure from
+// before keeps its attempts and its time while the work waits and once it goes.
 //
 // Validates: R-6.8.24, R-2.10.33
-func TestEngineFlow_ReleaseScopeBatch_CacheEqualsStore(t *testing.T) {
+func TestEngineFlow_ReleaseScopeBatch_KeepsWhatFailedBefore(t *testing.T) {
 	t.Parallel()
 
 	eng, rt, _, _ := rampTestEngine(t, 2)
@@ -103,21 +67,21 @@ func TestEngineFlow_ReleaseScopeBatch_CacheEqualsStore(t *testing.T) {
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc().Add(-time.Second)})
 	held := holdBlockedUploadsForTest(t, eng, rt, key, 10, 3)
-	retryAt := syncdomain.StoredTimeNano(eng.nowFunc().Add(time.Hour))
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, testDelayedRetryWorkRow(held[1].Path, "", "make on OneDrive", 1, retryAt)))
+	retryAt := syncdomain.StoredTimeNano(eng.nowFunc().Add(-time.Hour))
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, testDelayedRetryWorkRow(held[1].Path, "", "make on OneDrive", 2, retryAt)))
 	installRetryCacheFromStore(t, eng, rt)
 	scope, active := rt.sched.Scope(key)
 	require.True(t, active)
 
-	released, err := rt.releaseScopeBatch(ctx, key, scope.Generation)
-	require.NoError(t, err)
-	require.NotEmpty(t, released)
+	require.Len(t, rt.releaseScopeBatch(ctx, key, scope.Generation), 3)
+	require.NoError(t, rt.saveScopes(ctx))
 
 	assertRetryCacheEqualsStore(t, eng, rt)
 	row, ok := rt.retryWork.row(held[1].Step.Task())
 	require.True(t, ok)
-	assert.False(t, row.Blocked())
-	assert.Equal(t, retryAt, row.NextRetryAt, "the row the store did not release keeps its own timing")
+	assert.Equal(t, 2, row.AttemptCount)
+	assert.Equal(t, retryAt, row.NextRetryAt)
+	assert.Empty(t, waitingForTest(t, eng))
 }
 
 // An action that succeeds drops its cached row and its hold even when the
@@ -171,8 +135,7 @@ func TestEngineFlow_Prune_AnUploadThatGoesOnIsNotGivenUp(t *testing.T) {
 // retryWorkMutators are the store's methods that change retry_work.
 func retryWorkMutators() []string {
 	return []string{
-		"RecordRetryWorkFailure", "RecordBlockedRetryWork", "ResolveRetryWork", "ClearBlockedRetryWork",
-		"ReleaseScopeWork", "DiscardScope", "PruneRetryWorkToCurrentActions",
+		"RecordRetryWorkFailure", "ResolveRetryWork", "PruneRetryWorkToCurrentActions",
 		"UpsertRetryWorkForTest",
 	}
 }

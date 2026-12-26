@@ -40,18 +40,18 @@ func buildWatchConditionSummary(conditions *syncstore.DriveConditions) watchCond
 }
 
 func buildWatchRemoteBlockedGroups(conditions *syncstore.DriveConditions) []watchRemoteBlockedGroup {
-	blockedByScope := syncstore.GroupBlockedRetryWork(conditions.BlockedRetryWork)
+	waitingByScope := syncstore.GroupWaitingWork(conditions.WaitingWork)
 	var remoteGroups []watchRemoteBlockedGroup
 
 	for i := range conditions.BlockScopes {
 		block := conditions.BlockScopes[i]
-		if block == nil || !block.Key.IsPermRemoteWrite() {
+		if block == nil || !block.Key.IsPermRemoteWrite() || waitingByScope[block.Key].Count == 0 {
 			continue
 		}
 
 		remoteGroups = append(remoteGroups, watchRemoteBlockedGroup{
 			ScopeKey:     block.Key,
-			BlockedPaths: append([]string(nil), blockedByScope[block.Key].Paths...),
+			BlockedPaths: append([]string(nil), waitingByScope[block.Key].Paths...),
 		})
 	}
 

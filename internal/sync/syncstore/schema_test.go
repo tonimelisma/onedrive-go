@@ -40,6 +40,7 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 		"retry_work",
 		"store_metadata",
 		"out_of_sight",
+		"waiting_work",
 	}
 
 	assert.ElementsMatch(t, want, tables)
@@ -225,6 +226,7 @@ func schemaFingerprintByGeneration() map[int]string {
 		44: "701e0fd0b8ea8b7662a4fe654da988dbdca76ebf3ef32f6877898b3f41f602bd",
 		45: "b2c5a46d9dce0c7700d1bb219f10de1758584cae18b71222152f0a6d1163e5d1",
 		46: "e744883b2a24371a01cdd1611363080043b698dfef36bb739f74e79ab2def000",
+		47: "56283bfc872900aa57ec187e7bd5d2572fa4f8b9c119f92b90c215f45e3c9f28",
 	}
 }
 
