@@ -143,6 +143,9 @@ type rootOps struct {
 	// without extended attributes.
 	getRootMark func(dir *os.File) (string, error)
 	setRootMark func(dir *os.File, token string) error
+	// syncDir flushes a folder already open; a seam because nothing else tells
+	// that it was done.
+	syncDir func(dir *os.File) error
 }
 
 func defaultRootOps() rootOps {
@@ -174,10 +177,14 @@ func defaultRootOps() rootOps {
 		lstatEntry:      lstatEntryAt,
 		getRootMark:     getRootMarkXattr,
 		setRootMark:     setRootMarkXattr,
+		syncDir:         (*os.File).Sync,
 	}
 }
 
-// Root is a rooted capability for sync-runtime filesystem operations.
+// Root is a rooted capability for sync-runtime filesystem operations. What it
+// changes in a folder, a name made, taken away or given to another entry, is on
+// the disk when the operation returns (flush), so a caller may write down at once
+// that it is done.
 type Root struct {
 	dir string
 	ops rootOps
@@ -525,7 +532,7 @@ func (r *Root) MkdirExact(rel string) (string, error) {
 	}
 	defer root.Close() //nolint:errcheck // rooted handle release; mutation errors are reported by the operation itself
 
-	if err := walkFolders(root, filepath.Dir(clean), true); err != nil {
+	if err := walkFolders(root, filepath.Dir(clean), r.makeFolder); err != nil {
 		return "", err
 	}
 
@@ -533,7 +540,7 @@ func (r *Root) MkdirExact(rel string) (string, error) {
 		return "", err
 	}
 
-	mkdirErr := root.Mkdir(clean, localpath.UserTreeDirPerm)
+	mkdirErr := r.makeFolder(root, clean)
 	if mkdirErr == nil {
 		return clean, nil
 	}
@@ -704,7 +711,7 @@ func (r *Root) ValidateNoSymlinkAncestors(rel string) error {
 	}
 	defer root.Close() //nolint:errcheck // rooted handle release; mutation errors are reported by the operation itself
 
-	return walkFolders(root, parent, false)
+	return walkFolders(root, parent, nil)
 }
 
 // MkdirAllNoFollow creates rel and any missing parents inside the sync root,
@@ -723,14 +730,18 @@ func (r *Root) MkdirAllNoFollow(rel string) error {
 	}
 	defer root.Close() //nolint:errcheck // rooted handle release; mutation errors are reported by the operation itself
 
-	return walkFolders(root, clean, true)
+	return walkFolders(root, clean, r.makeFolder)
 }
 
 // Remove deletes a single entry inside the sync root. Paths that resolve
 // outside the root fail closed.
 func (r *Root) Remove(rel string) error {
 	return r.withRoot(rel, "removing %s", func(root Handle, clean string) error {
-		return r.ops.remove(root, clean)
+		if err := r.ops.remove(root, clean); err != nil {
+			return err
+		}
+
+		return r.flushParents(root, clean)
 	})
 }
 
@@ -748,7 +759,11 @@ func (r *Root) RemoveEmptyDirNoFollow(rel string) error {
 	}
 
 	return r.withRoot(rel, "removing empty directory %s", func(root Handle, clean string) error {
-		return r.ops.rmdir(root, clean)
+		if err := r.ops.rmdir(root, clean); err != nil {
+			return err
+		}
+
+		return r.flushParents(root, clean)
 	})
 }
 
@@ -759,7 +774,11 @@ func (r *Root) RemoveEmptyDirNoFollow(rel string) error {
 // delete, one entry at a time.
 func (r *Root) RemoveAll(rel string) error {
 	return r.withRoot(rel, "removing tree %s", func(root Handle, clean string) error {
-		return root.RemoveAll(clean)
+		if err := root.RemoveAll(clean); err != nil {
+			return err //nolint:wrapcheck // withRoot names the path
+		}
+
+		return r.flushParents(root, clean)
 	})
 }
 
@@ -774,7 +793,11 @@ func (r *Root) Rename(srcRel, dstRel string) error {
 	}
 
 	return r.withRoot(srcRel, "renaming %s to %s", func(root Handle, srcClean string) error {
-		return r.ops.rename(root, srcClean, dstClean)
+		if err := r.ops.rename(root, srcClean, dstClean); err != nil {
+			return err
+		}
+
+		return r.flushParents(root, srcClean, dstClean)
 	}, r.nameForMessage(dstClean))
 }
 
@@ -821,7 +844,11 @@ func (r *Root) RenameWithTemporarySibling(srcRel, dstRel, tempStem string, attem
 		return errors.New("temporary rename stem is empty")
 	}
 
-	dstClean, err := cleanRelative(dstRel)
+	srcClean, err := cleanEntryName(srcRel)
+	if err != nil {
+		return err
+	}
+	dstClean, err := cleanEntryName(dstRel)
 	if err != nil {
 		return err
 	}
@@ -830,9 +857,16 @@ func (r *Root) RenameWithTemporarySibling(srcRel, dstRel, tempStem string, attem
 		return firstErr
 	}
 
-	secondErr := r.RenameNoReplace(tempRel, dstRel)
+	secondErr := r.moveNoReplace(tempRel, dstClean)
 	if secondErr != nil && !errors.Is(secondErr, ErrSourceNotRemoved) {
 		return r.putBackFromTemporarySibling(tempRel, srcRel, secondErr, firstErr)
+	}
+
+	flushErr := r.withRoot(dstRel, "renaming to %s", func(root Handle, _ string) error {
+		return r.flushParents(root, srcClean, dstClean)
+	})
+	if flushErr != nil {
+		return flushErr
 	}
 
 	return localpath.JoinOnOneLine(firstErr, secondErr)
@@ -853,7 +887,7 @@ func (r *Root) putBackFromTemporarySibling(tempRel, srcRel string, stepErr, firs
 		result = fmt.Errorf("%w; %s was left too: %s", result, srcRel, firstLeft.Error())
 	}
 
-	putBackErr := r.RenameNoReplace(tempRel, srcRel)
+	putBackErr := r.moveNoReplace(tempRel, srcRel)
 	switch {
 	case putBackErr == nil:
 		return result
@@ -885,7 +919,7 @@ func (r *Root) renameToTemporarySibling(srcRel, parent, tempStem string, attempt
 			name = fmt.Sprintf("%s-%d", tempStem, i)
 		}
 		candidate := filepath.Join(parent, name)
-		err := r.RenameNoReplace(srcRel, candidate)
+		err := r.moveNoReplace(srcRel, candidate)
 		if err == nil || errors.Is(err, ErrSourceNotRemoved) {
 			return candidate, err
 		}
@@ -903,28 +937,6 @@ func (r *Root) Chtimes(rel string, atime time.Time, mtime time.Time) error {
 	return r.withRoot(rel, "setting times on %s", func(root Handle, clean string) error {
 		return root.Chtimes(clean, atime, mtime)
 	})
-}
-
-// SyncDir flushes a directory inside the sync root to stable storage, so a
-// rename into it survives a power cut.
-func (r *Root) SyncDir(rel string) error {
-	dir, err := r.Open(rel)
-	if err != nil {
-		return err
-	}
-
-	syncErr := dir.Sync()
-	closeErr := dir.Close()
-
-	if syncErr != nil {
-		return fmt.Errorf("syncing directory %s: %w", rel, syncErr)
-	}
-
-	if closeErr != nil {
-		return fmt.Errorf("closing directory %s: %w", rel, closeErr)
-	}
-
-	return nil
 }
 
 // WalkDir walks the sync tree and calls fn with each entry's path relative to
@@ -1030,10 +1042,9 @@ func (r *Root) openRootNoFollow() (Handle, error) {
 
 // walkFolders goes down the cleaned folder path rel from the sync root and
 // refuses the first component that is a symbolic link or not a folder. A
-// missing component ends the walk, or, with create, is made with the user-tree
-// folder mode and then checked like any other: whatever stands there after the
+// missing component ends the walk, or, with create, is made and then checked like any other: whatever stands there after the
 // mkdir, made by it or put there meanwhile, is what the next step goes through.
-func walkFolders(root Handle, rel string, create bool) error {
+func walkFolders(root Handle, rel string, create func(root Handle, name string) error) error {
 	if rel == "." {
 		return nil
 	}
@@ -1043,10 +1054,10 @@ func walkFolders(root Handle, rel string, create bool) error {
 		current = filepath.Join(current, component)
 		info, err := root.Lstat(current)
 		if errors.Is(err, os.ErrNotExist) {
-			if !create {
+			if create == nil {
 				return nil
 			}
-			if mkdirErr := root.Mkdir(current, localpath.UserTreeDirPerm); mkdirErr != nil && !errors.Is(mkdirErr, os.ErrExist) {
+			if mkdirErr := create(root, current); mkdirErr != nil && !errors.Is(mkdirErr, os.ErrExist) {
 				return fmt.Errorf("creating directory %s: %w", current, mkdirErr)
 			}
 			info, err = root.Lstat(current)

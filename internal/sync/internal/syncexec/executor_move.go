@@ -67,14 +67,18 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 		return e.failed(work, fmt.Errorf("recording the move of %s: %w", work.OldPath, err), syncdomain.PermissionCapabilityUnknown)
 	}
 	err := e.renameLocal(ctx, work, source, dest, isLocalSpellingOnlyMove(work.OldPath, work.Path))
-	if err != nil && work.Step.Before.Begun == note {
-		e.forgetNote(ctx, work) // the entry is still where it was
-	}
 	if err != nil {
 		if errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
 			// The rename found the destination taken: an entry took it after
 			// the precondition checked it. It is kept, and the move is
-			// replanned from what is there now.
+			// replanned from what is there now. Nothing moved, so the note of the
+			// move goes: it would take that entry, another link of the file, for
+			// the move's. After any other failure the note stays, since the entry
+			// can have moved all the same.
+			if work.Step.Before.Begun == note {
+				e.forgetNote(ctx, work)
+			}
+
 			return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 		}
 		return e.failed(

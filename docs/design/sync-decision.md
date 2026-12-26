@@ -271,7 +271,7 @@ another wants is set aside under a temporary name. Whatever cannot run says why
 (`Work.Left`); an empty `Left` is a finished sync. A finished step makes the
 work look again only at what waited for it.
 
-Every step is written down before it changes its side (`Held.Begun`), because
+Every step of an item is written down before it changes its side (`Held.Begun`), because
 the next look could not tell its result from the user's work. A rename whose
 answer was lost is sync's own that way, and the name the user gives the item next
 wins over it (`TestRunOnce_ARenameAfterALostMoveAnswerWins`). A local move done as
