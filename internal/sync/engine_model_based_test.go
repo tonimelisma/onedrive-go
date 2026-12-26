@@ -235,8 +235,9 @@ type modelRun struct {
 	transcriptMu stdsync.Mutex
 	transcript   []string
 
-	// noWipe keeps applyBatchEdits from wiping a side: a watch cannot
-	// confirm the held deletes a wipe needs.
+	// noWipe keeps applyBatchEdits from emptying a side, by a wipe or by a
+	// delete of the last it has: a watch cannot confirm the held deletes that
+	// needs.
 	noWipe bool
 	// unsyncedFolderDeleted is set when OneDrive deleted a folder no pass had
 	// synced (deleteRemotely).
@@ -984,7 +985,7 @@ func (r *modelRun) localBasicEdit(kind string, tree map[string]string) (syncfixt
 		r.logf("local create %s", p)
 		return syncfixture.ModelEdit{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpCreateFile, Path: p, Content: content}, true
 	case syncfixture.ModelOpDelete:
-		p := r.pick(append(modelEntriesOf(tree, false), modelEntriesOf(tree, true)...))
+		p := r.pickDelete(tree)
 		if p == "" {
 			return syncfixture.ModelEdit{}, false
 		}
@@ -1018,6 +1019,22 @@ func (r *modelRun) localMove(tree map[string]string) (syncfixture.ModelEdit, boo
 	return syncfixture.ModelEdit{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpMove, Path: from, To: to}, true
 }
 
+// pickDelete picks an entry of a side to delete, "" for none. In a run without
+// wipes it is none when nothing would be left on that side.
+func (r *modelRun) pickDelete(tree map[string]string) string {
+	p := r.pick(append(modelEntriesOf(tree, false), modelEntriesOf(tree, true)...))
+	if !r.noWipe {
+		return p
+	}
+	for other := range tree {
+		if other != p && !strings.HasPrefix(other, p+"/") {
+			return p
+		}
+	}
+
+	return ""
+}
+
 // remoteBasicEdit is one of the original remote operations.
 func (r *modelRun) remoteBasicEdit(kind string, tree map[string]string) (syncfixture.ModelEdit, bool) {
 	switch kind {
@@ -1035,7 +1052,7 @@ func (r *modelRun) remoteBasicEdit(kind string, tree map[string]string) (syncfix
 	case syncfixture.ModelOpEditFile:
 		return r.remoteEditFile(tree)
 	case syncfixture.ModelOpDelete:
-		p := r.pick(append(modelEntriesOf(tree, false), modelEntriesOf(tree, true)...))
+		p := r.pickDelete(tree)
 		if p == "" {
 			return syncfixture.ModelEdit{}, false
 		}
