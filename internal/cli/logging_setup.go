@@ -26,32 +26,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sharelink"
 )
 
-// Log format constants for the log_format config setting.
-const (
-	logFormatText = "text"
-	logFormatJSON = "json"
-	logFormatAuto = "auto"
-)
-
-// parseLogLevel maps a config log_level string to the corresponding
-// slog.Level. Returns (level, true) for recognized values, (0, false)
-// otherwise. Uses a switch instead of a map to avoid package-level
-// mutable state — only 4 entries, so a switch is clearer and faster.
-func parseLogLevel(s string) (slog.Level, bool) {
-	switch s {
-	case "debug":
-		return slog.LevelDebug, true
-	case "info":
-		return slog.LevelInfo, true
-	case "warn":
-		return slog.LevelWarn, true
-	case "error":
-		return slog.LevelError, true
-	default:
-		return 0, false
-	}
-}
-
 func (cc *CLIContext) replaceCommandLogger(logger *slog.Logger, closer io.Closer) error {
 	if err := cc.closeCommandLogger(); err != nil {
 		if closer != nil {
@@ -111,7 +85,7 @@ func (cc *CLIContext) warnAboutLogging(logging config.LoggingConfig, logFileOpen
 	if _, known := consoleLogFormat(logging); !known {
 		cc.warnf("Warning: unknown log_format %q in the config; using auto.\n", logging.LogFormat)
 	}
-	if _, known := parseLogLevel(logging.LogLevel); logFileOpen && logging.LogLevel != "" && !known {
+	if _, known := loglevel.Parse(logging.LogLevel); logFileOpen && logging.LogLevel != "" && !known {
 		cc.warnf("Warning: unknown log_level %q in the config; logging to the log file at info.\n", logging.LogLevel)
 	}
 }
@@ -128,7 +102,7 @@ func (cc *CLIContext) applyFileLogLevel(level string) {
 		cc.setFileLogLevel(slog.LevelInfo)
 		return
 	}
-	mapped, ok := parseLogLevel(level)
+	mapped, ok := loglevel.Parse(level)
 	if !ok {
 		if cc.lastBadLogLevel != level {
 			cc.lastBadLogLevel = level
@@ -334,7 +308,7 @@ func resolveConsoleLogLevel(flags CLIFlags) slog.Level {
 // resolveFileLogLevel is the log file's level: the config's log_level, or
 // info when it is empty or names no level (useLoggingConfig warns about it).
 func resolveFileLogLevel(logging config.LoggingConfig) slog.Level {
-	if mapped, ok := parseLogLevel(logging.LogLevel); ok {
+	if mapped, ok := loglevel.Parse(logging.LogLevel); ok {
 		return mapped
 	}
 
@@ -348,9 +322,9 @@ func resolveFileLogLevel(logging config.LoggingConfig) slog.Level {
 func buildHandlerWithStatusWriter(w io.Writer, logging config.LoggingConfig, opts *slog.HandlerOptions) slog.Handler {
 	format, _ := consoleLogFormat(logging)
 	switch format {
-	case logFormatJSON:
+	case config.LogFormatJSON:
 		return slog.NewJSONHandler(w, withLevelNames(opts))
-	case logFormatText:
+	case config.LogFormatText:
 		return slog.NewTextHandler(w, withLevelNames(opts))
 	default:
 		return autoConsoleHandler(w, opts)
@@ -364,11 +338,11 @@ func buildHandlerWithStatusWriter(w io.Writer, logging config.LoggingConfig, opt
 func consoleLogFormat(logging config.LoggingConfig) (format string, known bool) {
 	switch logging.LogFormat {
 	case "":
-		return logFormatAuto, true
-	case logFormatJSON, logFormatText, logFormatAuto:
+		return config.LogFormatAuto, true
+	case config.LogFormatJSON, config.LogFormatText, config.LogFormatAuto:
 		return logging.LogFormat, true
 	default:
-		return logFormatAuto, false
+		return config.LogFormatAuto, false
 	}
 }
 

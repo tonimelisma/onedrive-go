@@ -1,7 +1,27 @@
-// Package loglevel defines the log levels the program adds to log/slog.
+// Package loglevel defines the log levels the program adds to log/slog, and
+// the names a user gives a level by.
 package loglevel
 
-import "log/slog"
+import (
+	"log/slog"
+	"slices"
+)
+
+// Names are the levels log_level can name, the most detailed first.
+func Names() []string {
+	return []string{"debug", "info", "warn", "error"}
+}
+
+// Parse returns the level name stands for, and whether it is one of Names.
+// slog would also read "INFO" and "warn+1", which log_level does not take.
+func Parse(name string) (slog.Level, bool) {
+	var level slog.Level
+	if !slices.Contains(Names(), name) || level.UnmarshalText([]byte(name)) != nil {
+		return 0, false
+	}
+
+	return level, true
+}
 
 // Notice is for a record a person should see at default verbosity although
 // nothing is wrong: chiefly the all-clear after a warning, such as OneDrive
