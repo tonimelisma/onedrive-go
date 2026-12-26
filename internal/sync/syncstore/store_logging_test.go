@@ -97,7 +97,7 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 
 	at := time.Unix(1_700_000_000, 0).UTC()
 	scope := syncdomain.SKService()
-	work := syncdomain.RetryWork{Item: syncfixture.ItemAt("docs/a.txt"), Path: "docs/a.txt", ActionType: syncdomain.ActionUpload}
+	work := RetryWorkForTest(syncfixture.ItemAt("docs/a.txt"), "make on OneDrive", "docs/a.txt", "")
 	block := &syncdomain.BlockScope{Key: scope, TrialInterval: time.Minute, NextTrialAt: at}
 	blocked := func(t *testing.T, store *SyncStore) {
 		t.Helper()
@@ -118,12 +118,12 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 			name:  "a failure scheduled for a retry",
 			setup: func(_ *testing.T, store *SyncStore) { setStoreTestNow(store, at) },
 			act: func(ctx context.Context, store *SyncStore) error {
-				_, err := store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{Work: work},
+				_, err := store.RecordRetryWorkFailure(ctx, &RetryWorkFailure{Work: work},
 					func(int) time.Duration { return time.Minute })
 				return err
 			},
 			want: []storeLogRecord{{message: "retry_work row saved", attrs: map[string]string{
-				"path": work.Path, "action_type": work.ActionType.String(), "attempt_count": "1", "blocked": "false",
+				"path": work.Path, "step": work.String(), "attempt_count": "1", "blocked": "false",
 				"next_retry_at": slog.TimeValue(time.Unix(0, at.Add(time.Minute).UnixNano())).String(),
 			}}},
 		},
@@ -141,7 +141,7 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 		{
 			name: "a scope released", setup: blocked,
 			act: func(ctx context.Context, store *SyncStore) error {
-				_, _, err := store.ReleaseScopeWork(ctx, scope, []syncdomain.RetryWork{work}, at)
+				_, _, err := store.ReleaseScopeWork(ctx, scope, []RetryWork{work}, at)
 				return err
 			},
 			want: []storeLogRecord{{message: "blocked work released", attrs: map[string]string{

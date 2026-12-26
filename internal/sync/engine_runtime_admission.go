@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -17,8 +18,8 @@ import (
 // work that will not run.
 func (flow *engineFlow) admitReady(
 	ctx context.Context,
-	ready []*syncdomain.TrackedAction,
-) ([]*syncdomain.TrackedAction, error) {
+	ready []*syncexec.StepWork,
+) ([]*syncexec.StepWork, error) {
 	if isStoppingRun(ctx) {
 		return ready, nil
 	}
@@ -28,16 +29,12 @@ func (flow *engineFlow) admitReady(
 
 func (flow *engineFlow) decideAdmission(
 	now time.Time,
-	ready []*syncdomain.TrackedAction,
+	ready []*syncexec.StepWork,
 ) []syncsched.Admission {
 	decisions := make([]syncsched.Admission, 0, len(ready))
 
-	for _, ta := range ready {
-		if ta == nil {
-			continue
-		}
-
-		decisions = append(decisions, flow.sched.Admit(now, ta, flow.retryWork.row))
+	for _, work := range ready {
+		decisions = append(decisions, flow.sched.Admit(now, work, flow.retryWork.hold))
 	}
 
 	return decisions
@@ -46,32 +43,28 @@ func (flow *engineFlow) decideAdmission(
 func (flow *engineFlow) applyAdmissionDecisions(
 	ctx context.Context,
 	decisions []syncsched.Admission,
-) ([]*syncdomain.TrackedAction, error) {
-	var dispatch []*syncdomain.TrackedAction
+) ([]*syncexec.StepWork, error) {
+	var dispatch []*syncexec.StepWork
 
 	for i := range decisions {
 		decision := &decisions[i]
-		ta := decision.Action
-		if ta == nil {
-			continue
-		}
-
+		work := decision.Work
 		if err := flow.applyAdmissionScopeClear(ctx, decision); err != nil {
 			return dispatch, err
 		}
 
 		switch decision.Kind {
 		case syncsched.AdmitNow:
-			flow.sched.Queued(ta)
-			dispatch = append(dispatch, ta)
-			flow.deps.logger.Debug("action admitted", flow.actionLogFields(ta)...)
+			flow.sched.Queued(work)
+			dispatch = append(dispatch, work)
+			flow.deps.logger.Debug("action admitted", flow.actionLogFields(work)...)
 		case syncsched.HoldForRetry:
-			flow.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, decision.NextRetryAt)
+			flow.sched.Hold(work, syncsched.HeldRetry, syncdomain.ScopeKey{}, decision.NextRetryAt)
 		case syncsched.HoldForScope:
 			if err := flow.persistHeldScopeDecision(ctx, decision); err != nil {
 				return dispatch, err
 			}
-			flow.sched.Hold(ta, syncsched.HeldScope, decision.ScopeKey, time.Time{})
+			flow.sched.Hold(work, syncsched.HeldScope, decision.ScopeKey, time.Time{})
 		}
 	}
 
@@ -89,12 +82,12 @@ func (flow *engineFlow) applyAdmissionScopeClear(
 	}
 
 	flow.deps.logger.Debug("the block scope an action was held under does not cover it; the action leaves the scope",
-		slog.String("path", decision.RetryWork.Path),
-		slog.String("action_type", decision.RetryWork.ActionType.String()),
+		slog.String("path", decision.Work.Path),
+		slog.String("step", decision.Work.Step.String()),
 		slog.String("scope_key", decision.ClearScopeKey.String()),
 	)
 
-	return flow.clearBlockedRetryWorkForScope(ctx, decision.RetryWork, decision.ClearScopeKey)
+	return flow.clearBlockedRetryWorkForScope(ctx, retryWorkOf(decision.Work), decision.ClearScopeKey)
 }
 
 func (flow *engineFlow) persistHeldScopeDecision(
@@ -105,12 +98,12 @@ func (flow *engineFlow) persistHeldScopeDecision(
 		return nil
 	}
 
-	row, ok := flow.retryWork.row(decision.RetryWork.Key())
+	row, ok := flow.retryWork.row(decision.Work.Step.Task())
 	if ok && row.ScopeKey == decision.ScopeKey {
 		return nil
 	}
 
-	if err := flow.persistBlockedRetryWork(ctx, decision.RetryWork, decision.ScopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, retryWorkOf(decision.Work), decision.ScopeKey); err != nil {
 		return err
 	}
 	if !ok || !row.Blocked() || row.ScopeKey == decision.ScopeKey {

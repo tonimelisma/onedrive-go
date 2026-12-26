@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -33,9 +34,8 @@ func TestPermHandler_HandleLocalPermission_UnwritableParentIsAWriteBoundary(t *t
 		assert.NoError(t, os.Chmod(subDir, 0o700)) //nolint:gosec // restoring the folder so the temp dir can be removed
 	})
 
-	write := &syncdomain.ActionCompletion{
-		Path:              "ro/into-ro.bin",
-		ActionType:        syncdomain.ActionDownload,
+	write := &syncexec.Completion{
+		StepWork:          &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "ro/into-ro.bin"},
 		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
 		ErrMsg:            "permission denied",
 	}
@@ -45,9 +45,8 @@ func TestPermHandler_HandleLocalPermission_UnwritableParentIsAWriteBoundary(t *t
 	assert.Equal(t, "ro", evidence.BoundaryPath)
 	assert.Equal(t, "ro/into-ro.bin", evidence.TriggerPath)
 
-	read := &syncdomain.ActionCompletion{
-		Path:              "ro/secret.bin",
-		ActionType:        syncdomain.ActionUpload,
+	read := &syncexec.Completion{
+		StepWork:          &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "ro/secret.bin"},
 		FailureCapability: syncdomain.PermissionCapabilityLocalRead,
 		ErrMsg:            "permission denied",
 	}

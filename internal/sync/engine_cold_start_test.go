@@ -14,6 +14,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -474,19 +475,18 @@ func TestLoop_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
 	rt.sched.ResetColdStart(eng.hooks.workerPoolSize(eng.transferWorkers))
 	ctx := t.Context()
 
-	uploads := make([]*syncdomain.TrackedAction, 0, 7)
+	uploads := make([]*syncexec.StepWork, 0, 7)
 	for i := range 7 {
-		ta := rt.sched.Track(&syncdomain.Action{
-			Type:    syncdomain.ActionUpload,
+		ta := rt.sched.Track(&syncexec.StepWork{
+			Step:    syncexec.UploadForTest(int64(i + 1)),
 			Path:    fmt.Sprintf("file-%d.txt", i),
-			Item:    int64(i + 1),
 			DriveID: eng.driveID,
-		}, int64(i+1))
+		})
 		uploads = append(uploads, ta)
 	}
 	rt.replaceOutbox(uploads)
 
-	dispatch := func() *syncdomain.TrackedAction {
+	dispatch := func() *syncexec.StepWork {
 		ch, next := rt.dispatchChannelForOutbox()
 		if ch == nil {
 			return nil
@@ -495,7 +495,7 @@ func TestLoop_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
 		rt.handleDispatch(next)
 		return ta
 	}
-	complete := func(ta *syncdomain.TrackedAction) {
+	complete := func(ta *syncexec.StepWork) {
 		t.Helper()
 		ready, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(ta), syncfixture.EmptySyncedState())
 		require.NoError(t, err)
@@ -567,15 +567,16 @@ func TestMarkDispatched_KeepsTheOrderOfTheRest(t *testing.T) {
 
 // localFolderCreatesForDispatch is an outbox of n folder creates on this
 // computer, which send nothing to a drive, so no allowance gates them.
-func localFolderCreatesForDispatch(t *testing.T, rt *engineFlow, n int) []*syncdomain.TrackedAction {
+func localFolderCreatesForDispatch(t *testing.T, rt *engineFlow, n int) []*syncexec.StepWork {
 	t.Helper()
 
-	outbox := make([]*syncdomain.TrackedAction, 0, n)
+	outbox := make([]*syncexec.StepWork, 0, n)
 	for i := range n {
 		path := fmt.Sprintf("folder-%d", i)
-		ta := rt.sched.Track(&syncdomain.Action{
-			Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: path, Item: int64(i + 1),
-		}, int64(i+1))
+		ta := rt.sched.Track(&syncexec.StepWork{
+			Step: syncexec.LocalFolderForTest(int64(i + 1)),
+			Path: path,
+		})
 		outbox = append(outbox, ta)
 	}
 

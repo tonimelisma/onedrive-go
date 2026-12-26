@@ -20,21 +20,8 @@ func seedBlockScopeForTest(t *testing.T, store *SyncStore, key syncdomain.ScopeK
 		syncfixture.TestBlockScope(key, time.Minute, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))))
 }
 
-func testBlockedRetryWorkRow(
-	path string,
-	oldPath string,
-	actionType syncdomain.ActionType,
-	scopeKey syncdomain.ScopeKey,
-	attemptCount int,
-) *syncdomain.RetryWorkRow {
-	return &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt(path),
-		Path:         path,
-		OldPath:      oldPath,
-		ActionType:   actionType,
-		ScopeKey:     scopeKey,
-		AttemptCount: attemptCount,
-	}
+func testBlockedRetryWorkRow(path, oldPath, does string, scopeKey syncdomain.ScopeKey, attempts int) *RetryWorkRow {
+	return &RetryWorkRow{RetryWork: testRetryWork(path, oldPath, does), ScopeKey: scopeKey, AttemptCount: attempts}
 }
 
 func testObservationState(
@@ -47,4 +34,13 @@ func testObservationState(
 		Cursor:                  cursor,
 		NextFullRemoteRefreshAt: nextFullRemoteRefreshAt,
 	}
+}
+
+// testRetryWork is the work does says (syncstore.RetryWorkForTest) of the item at path.
+func testRetryWork(path, oldPath, does string) RetryWork {
+	return RetryWorkForTest(syncfixture.ItemAt(path), does, path, oldPath)
+}
+
+func testDelayedRetryWorkRow(path, oldPath, does string, attempts int, nextRetryAt int64) *RetryWorkRow {
+	return &RetryWorkRow{RetryWork: testRetryWork(path, oldPath, does), AttemptCount: attempts, NextRetryAt: nextRetryAt}
 }

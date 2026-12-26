@@ -36,7 +36,7 @@ type Outcome struct {
 // failures; a Warn here printed every failure a second time.
 func (e *Executor) failed(work *StepWork, err error, capability syncdomain.PermissionCapability) Outcome {
 	e.logger.Debug("action failed",
-		slog.String("action", work.Type.String()),
+		slog.String("step", work.Step.String()),
 		slog.String("path", work.Path),
 		slog.Any("error", err),
 	)

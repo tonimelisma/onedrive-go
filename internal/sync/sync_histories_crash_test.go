@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -41,7 +42,7 @@ func playUnrecorded(t *testing.T, h *syncfixture.SyncHistory) {
 func (p *historyPlay) linkDuringSync(step string) {
 	edits := strings.TrimPrefix(step, "here: ")
 	var once stdsync.Once
-	p.sync.eng.hooks.recordFrontier = func(*syncdomain.Action) {
+	p.sync.eng.hooks.recordFrontier = func(*syncexec.StepWork) {
 		once.Do(func() {
 			for edit := range strings.SplitSeq(edits, "; ") {
 				if words := strings.Fields(edit); words[0] == historyLink {

@@ -66,7 +66,7 @@ func TestFault_RetryWorkPruneThatFailsMidwayDeletesNothing(t *testing.T) {
 	store, fault := newFaultStore(t)
 	ctx := t.Context()
 	for _, path := range []string{"a.txt", "b.txt", "c.txt"} {
-		require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow(path, "", syncdomain.ActionUpload, 1, 1)))
+		require.NoError(t, store.UpsertRetryWorkForTest(ctx, testDelayedRetryWorkRow(path, "", "make on OneDrive", 1, 1)))
 	}
 
 	fault.ArmAfter(`DELETE FROM retry_work`+sqlWhereRetryWork, 1, syncfixture.ErrInjectedFault)

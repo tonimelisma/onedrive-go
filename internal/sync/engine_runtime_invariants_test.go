@@ -10,6 +10,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-2.10.33
@@ -43,7 +44,7 @@ func TestEngineFlow_AssertPersistedInvariants_AllowsBlockedRetryWorkBackedBlockS
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	}))
-	_, err := eng.store.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWork("Shared/Docs/file.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := eng.store.RecordBlockedRetryWork(t.Context(), testRetryWork("Shared/Docs/file.txt", "", "make on OneDrive"), scopeKey, nil)
 	require.NoError(t, err)
 
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
@@ -59,10 +60,8 @@ func TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkAtBothEndsOf
 	flow := testEngineFlow(t, eng)
 
 	for path, stored := range map[string]int64{"before.txt": math.MinInt64, "past.txt": math.MaxInt64} {
-		require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-			Item:         syncfixture.ItemAt(path),
-			Path:         path,
-			ActionType:   syncdomain.ActionUpload,
+		require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+			RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt(path), "make on OneDrive", path, ""),
 			AttemptCount: 1,
 			NextRetryAt:  stored,
 		}))
@@ -78,10 +77,8 @@ func TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkWithTiming(t
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("delayed.txt"),
-		Path:         "delayed.txt",
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("delayed.txt"), "make on OneDrive", "delayed.txt", ""),
 		AttemptCount: 1,
 		NextRetryAt:  eng.nowFunc().Add(time.Minute).UnixNano(),
 	}))

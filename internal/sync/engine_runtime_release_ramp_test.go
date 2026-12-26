@@ -37,19 +37,18 @@ func rampTestEngine(t *testing.T, workers int) (*testEngine, *engineFlow, *syncf
 
 // holdBlockedUploadsForTest registers count uploads of the engine's drive,
 // persisted blocked under key and held for its trial, in held order.
-func holdBlockedUploadsForTest(t *testing.T, eng *testEngine, rt *engineFlow, key syncdomain.ScopeKey, firstID int64, count int) []*syncdomain.TrackedAction {
+func holdBlockedUploadsForTest(t *testing.T, eng *testEngine, rt *engineFlow, key syncdomain.ScopeKey, firstID int64, count int) []*syncexec.StepWork {
 	t.Helper()
 
-	held := make([]*syncdomain.TrackedAction, 0, count)
+	held := make([]*syncexec.StepWork, 0, count)
 	for i := range count {
 		id := firstID + int64(i)
-		ta := rt.sched.Track(&syncdomain.Action{
-			Type:    syncdomain.ActionUpload,
-			Item:    syncfixture.ItemAt(fmt.Sprintf("blocked-%02d.txt", id)),
+		ta := rt.sched.Track(&syncexec.StepWork{
+			Step:    syncexec.UploadForTest(syncfixture.ItemAt(fmt.Sprintf("blocked-%02d.txt", id))),
 			Path:    fmt.Sprintf("blocked-%02d.txt", id),
 			DriveID: eng.driveID,
-		}, id)
-		require.NoError(t, rt.persistBlockedRetryWork(t.Context(), syncdomain.RetryWorkForAction(&ta.Action), key))
+		})
+		require.NoError(t, rt.persistBlockedRetryWork(t.Context(), retryWorkOf(ta), key))
 		rt.sched.Hold(ta, syncsched.HeldScope, key, time.Time{})
 		held = append(held, ta)
 	}
@@ -70,17 +69,10 @@ func blockedRetryRowsForTest(t *testing.T, eng *testEngine, key syncdomain.Scope
 	return blocked
 }
 
-func trialSuccessForTest(ta *syncdomain.TrackedAction) *syncdomain.ActionCompletion {
-	return &syncdomain.ActionCompletion{
-		ActionID:             ta.ID,
-		Item:                 syncfixture.ItemAt(ta.Action.Path),
-		Path:                 ta.Action.Path,
-		ActionType:           ta.Action.Type,
-		DriveID:              ta.Action.DriveID,
-		Success:              true,
-		IsTrial:              true,
-		TrialScopeKey:        ta.TrialScopeKey,
-		TrialScopeGeneration: ta.TrialScopeGeneration,
+func trialSuccessForTest(ta *syncexec.StepWork) *syncexec.Completion {
+	return &syncexec.Completion{
+		StepWork: ta,
+		Success:  true,
 	}
 }
 
@@ -99,8 +91,8 @@ func TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation(t *
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc().Add(-time.Second)})
 	held := holdBlockedUploadsForTest(t, eng, rt, key, 1, 10)
 
-	trial := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("trial.txt"), Path: "trial.txt", DriveID: eng.driveID}, 99)
-	trial.IsTrial, trial.TrialScopeKey = true, key
+	trial := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("trial.txt")), Path: "trial.txt", DriveID: eng.driveID})
+	trial.Trial = key
 	rt.sched.Running(trial)
 
 	batch, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trial), syncfixture.EmptySyncedState())
@@ -108,8 +100,8 @@ func TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation(t *
 	require.Len(t, batch, 4, "two workers ramp from the minimum batch of four")
 	for i, ta := range batch {
 		assert.Same(t, held[i], ta, "the batch is released in held order")
-		assert.True(t, ta.IsTrial, "a batch member is a trial of the scope")
-		assert.Equal(t, key, ta.TrialScopeKey)
+		assert.False(t, ta.Trial.IsZero(), "a batch member is a trial of the scope")
+		assert.Equal(t, key, ta.Trial)
 	}
 	scope, active := rt.sched.Scope(key)
 	require.True(t, active, "the scope stays on probation")
@@ -124,7 +116,7 @@ func TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation(t *
 	for _, member := range batch[:3] {
 		ready, memberErr := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(member), syncfixture.EmptySyncedState())
 		require.NoError(t, memberErr)
-		assert.Empty(t, ready, "%s finishing does not release the next batch yet", member.Action.Path)
+		assert.Empty(t, ready, "%s finishing does not release the next batch yet", member.Path)
 	}
 	scope, _ = rt.sched.Scope(key)
 	assert.Equal(t, 1, scope.BatchOutstanding)
@@ -163,13 +155,13 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc().Add(-time.Second)})
 	holdBlockedUploadsForTest(t, eng, rt, key, 1, 10)
 
-	trial := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("trial.txt"), Path: "trial.txt", DriveID: eng.driveID}, 99)
-	trial.IsTrial, trial.TrialScopeKey = true, key
+	trial := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("trial.txt")), Path: "trial.txt", DriveID: eng.driveID})
+	trial.Trial = key
 	rt.sched.Running(trial)
 	batch, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trial), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	require.Len(t, batch, 4)
-	generation := batch[0].TrialScopeGeneration
+	generation := batch[0].TrialGeneration
 
 	// The loop appends the batch to its outbox and a worker takes the head.
 	rt.appendReadyFrontier(batch)
@@ -196,8 +188,8 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 	assert.Equal(t, clock.Now().Add(30*time.Second), scope.NextTrialAt)
 	assert.Empty(t, rt.currentOutbox(), "admitted members the scope blocks are taken back")
 	for _, ta := range batch[1:] {
-		heldEntry, _ := rt.sched.HeldWork(syncdomain.RetryWorkForAction(&ta.Action).Key())
-		require.NotNil(t, heldEntry, "%s is held again", ta.Action.Path)
+		heldEntry, _ := rt.sched.HeldWork(ta.Step.Task())
+		require.NotNil(t, heldEntry, "%s is held again", ta.Path)
 		assert.Equal(t, syncsched.HeldScope, heldEntry.Reason)
 		assert.Equal(t, key, heldEntry.ScopeKey)
 	}
@@ -217,8 +209,8 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 func requireStaleSuccessReleasesNothing(t *testing.T, eng *testEngine, rt *engineFlow, key syncdomain.ScopeKey, generation uint64) {
 	t.Helper()
 
-	stale := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("stale.txt"), Path: "stale.txt", DriveID: eng.driveID}, 98)
-	stale.IsTrial, stale.TrialScopeKey, stale.TrialScopeGeneration = true, key, generation
+	stale := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("stale.txt")), Path: "stale.txt", DriveID: eng.driveID})
+	stale.Trial, stale.TrialGeneration = key, generation
 	rt.sched.Running(stale)
 	ready, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(stale), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
@@ -241,7 +233,7 @@ func requireNextTrialRampsFromTheFirstBatch(
 	trials, err := rt.drainDueHeldWorkNow(t.Context())
 	require.NoError(t, err)
 	require.Len(t, trials, 1)
-	assert.Equal(t, generation, trials[0].TrialScopeGeneration)
+	assert.Equal(t, generation, trials[0].TrialGeneration)
 	rt.sched.Running(trials[0])
 	batch, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(trials[0]), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
@@ -267,24 +259,24 @@ func TestLoop_ScopeActivationRetiresAdmittedWorkItBlocks(t *testing.T) {
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	otherDrive := driveid.New("0000000000000002")
 
-	first := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("first.txt"), Path: "first.txt", DriveID: eng.driveID}, 1)
-	other := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt("other.txt"), Path: "other.txt", DriveID: otherDrive, ItemID: "other-item"}, 2)
-	second := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("second.txt"), Path: "second.txt", DriveID: eng.driveID}, 3)
-	for _, ta := range []*syncdomain.TrackedAction{first, other, second} {
+	first := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("first.txt")), Path: "first.txt", DriveID: eng.driveID})
+	other := rt.sched.Track(&syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("other.txt"), "other-item"), Path: "other.txt", DriveID: otherDrive})
+	second := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("second.txt")), Path: "second.txt", DriveID: eng.driveID})
+	for _, ta := range []*syncexec.StepWork{first, other, second} {
 		require.NotNil(t, ta)
 		rt.sched.Queued(ta)
 	}
-	rt.replaceOutbox([]*syncdomain.TrackedAction{first, other, second})
+	rt.replaceOutbox([]*syncexec.StepWork{first, other, second})
 
 	// The failure that activates the scope is persisted blocked with it.
-	activateScopeForTest(t, rt, syncfixture.TestRetryWork("failed.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
+	activateScopeForTest(t, rt, testRetryWork("failed.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
 		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 10 * time.Second,
 	})
 
-	require.Equal(t, []*syncdomain.TrackedAction{other}, rt.currentOutbox(), "only work the scope does not block stays admitted")
-	for _, ta := range []*syncdomain.TrackedAction{first, second} {
-		heldEntry, _ := rt.sched.HeldWork(syncdomain.RetryWorkForAction(&ta.Action).Key())
-		require.NotNil(t, heldEntry, "%s is held under the scope", ta.Action.Path)
+	require.Equal(t, []*syncexec.StepWork{other}, rt.currentOutbox(), "only work the scope does not block stays admitted")
+	for _, ta := range []*syncexec.StepWork{first, second} {
+		heldEntry, _ := rt.sched.HeldWork(ta.Step.Task())
+		require.NotNil(t, heldEntry, "%s is held under the scope", ta.Path)
 		assert.Equal(t, syncsched.HeldScope, heldEntry.Reason)
 		assert.Equal(t, key, heldEntry.ScopeKey)
 		queued := rt.sched.IsQueuedForTest(ta.ID)
@@ -309,29 +301,25 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	runner := newEngineFlow(eng.flowInputs())
-	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
+	runner.dispatchCh = make(chan *syncexec.StepWork)
 	runner.sched.ResetWindows()
 	ctx := t.Context()
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	otherDrive := driveid.New("0000000000000002")
 
-	failing := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("failing.txt"), Path: "failing.txt", DriveID: eng.driveID}, 1)
-	pending := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("pending.txt"), Path: "pending.txt", DriveID: eng.driveID}, 2)
-	other := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt("other.txt"), Path: "other.txt", DriveID: otherDrive, ItemID: "other-item"}, 3)
+	failing := runner.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("failing.txt")), Path: "failing.txt", DriveID: eng.driveID})
+	pending := runner.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("pending.txt")), Path: "pending.txt", DriveID: eng.driveID})
+	other := runner.sched.Track(&syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("other.txt"), "other-item"), Path: "other.txt", DriveID: otherDrive})
 	require.NotNil(t, failing)
 	require.NotNil(t, pending)
 	require.NotNil(t, other)
 	runner.sched.Running(failing)
 	runner.sched.Queued(pending)
 	runner.sched.Queued(other)
-	runner.outbox = []*syncdomain.TrackedAction{pending, other}
+	runner.outbox = []*syncexec.StepWork{pending, other}
 
-	err := runner.handleActionCompletion(ctx, &runPipeline{}, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID:   1,
-		Item:       syncfixture.ItemAt("failing.txt"),
-		Path:       "failing.txt",
-		ActionType: syncdomain.ActionUpload,
-		DriveID:    eng.driveID,
+	err := runner.handleCompletion(ctx, &runPipeline{}, syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("failing.txt")), Path: "failing.txt", DriveID: eng.driveID},
 		HTTPStatus: http.StatusTooManyRequests,
 		RetryAfter: 10 * time.Second,
 		Err:        graph.ErrThrottled,
@@ -339,8 +327,8 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 	}))
 	require.NoError(t, err)
 
-	assert.Equal(t, []*syncdomain.TrackedAction{other}, runner.outbox)
-	heldEntry, _ := runner.sched.HeldWork(syncdomain.RetryWorkForAction(&pending.Action).Key())
+	assert.Equal(t, []*syncexec.StepWork{other}, runner.outbox)
+	heldEntry, _ := runner.sched.HeldWork(pending.Step.Task())
 	require.NotNil(t, heldEntry)
 	assert.Equal(t, syncsched.HeldScope, heldEntry.Reason)
 	assert.Equal(t, key, heldEntry.ScopeKey)
@@ -390,11 +378,11 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	now := clock.Now()
 
-	activateScopeForTest(t, rt, syncfixture.TestRetryWork("first-429.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
+	activateScopeForTest(t, rt, testRetryWork("first-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
 		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 40 * time.Second,
 	})
 	holdBlockedUploadsForTest(t, eng, rt, key, 1, 3)
-	activateScopeForTest(t, rt, syncfixture.TestRetryWork("second-429.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
+	activateScopeForTest(t, rt, testRetryWork("second-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
 		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 10 * time.Second,
 	})
 	scope, active := rt.sched.Scope(key)

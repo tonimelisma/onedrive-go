@@ -46,16 +46,19 @@ func TestExecutor_Download_RefusesToReplaceDatabaseWithLiveWAL(t *testing.T) {
 			data, err := localpath.ReadFile(filepath.Join(syncRoot, "app.db"))
 			require.NoError(t, err)
 			assert.Equal(t, "old", string(data))
-			assert.Equal(t, syncdomain.IssueLocalDatabaseOpen, classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Err})).ConditionType)
+			assert.Equal(t, syncdomain.IssueLocalDatabaseOpen, classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: o.Err})).ConditionType)
 		})
 	}
 }
 
 // databaseDownload is a download that replaces the synced app.db.
-func databaseDownload() *syncexec.ActionForTest {
-	return &syncexec.ActionForTest{
-		Type: syncdomain.ActionDownload, Path: "app.db", ItemID: "item-db", DriveID: driveid.New(synctest.TestDriveID),
-		Local:  &syncexec.HereForTest{ItemType: syncdomain.ItemTypeFile, Size: 3, Hash: syncfixture.TestQuickXor("old")},
-		Remote: &syncexec.ThereForTest{ItemID: "item-db", ETag: "etag-db"},
+func databaseDownload() *syncexec.StepForTest {
+	return &syncexec.StepForTest{
+		Does:    syncexec.DownloadForTest,
+		Path:    "app.db",
+		ItemID:  "item-db",
+		DriveID: driveid.New(synctest.TestDriveID),
+		Local:   &syncexec.HereForTest{ItemType: syncdomain.ItemTypeFile, Size: 3, Hash: syncfixture.TestQuickXor("old")},
+		Remote:  &syncexec.ThereForTest{ItemID: "item-db", ETag: "etag-db"},
 	}
 }

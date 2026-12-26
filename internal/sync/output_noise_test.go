@@ -13,6 +13,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
@@ -40,10 +41,9 @@ func TestEngineFlow_FatalAuth_ReturnedOnceNotLogged(t *testing.T) {
 		TrialHint:    syncdomain.TrialHintFatal,
 	}
 	for _, path := range []string{"first.txt", "second.txt", "third.txt"} {
-		err := flow.applyNormalCompletionDecision(t.Context(), decision, nil, &syncdomain.ActionCompletion{
-			Path:       path,
-			ActionType: syncdomain.ActionUpload,
-		}, nil)
+		err := flow.applyNormalCompletionDecision(t.Context(), decision, endedForTest(flow, &syncexec.Completion{
+			StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: path},
+		}), nil)
 
 		var fatalErr *fatalCompletionError
 		require.ErrorAs(t, err, &fatalErr, "the sign-in failure is returned for the CLI to print")
@@ -65,7 +65,7 @@ func TestEngineFlow_SuppressedShutdownCompletionError_QuietForCancellationAndRep
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	flow := testEngineFlow(t, eng)
-	completion := &syncdomain.ActionCompletion{Path: "a.txt", ActionType: syncdomain.ActionUpload}
+	completion := &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "a.txt"}}
 
 	flow.logSuppressedShutdownCompletionError(completion, fmt.Errorf("commit outcome: %w", context.Canceled))
 	flow.logSuppressedShutdownCompletionError(completion, fatalResultError(completion))
@@ -336,8 +336,8 @@ func TestEngineFlow_BlockScope_ReportedOnceWhenItStarts(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 
 	// Each failure is recorded blocked under the scope it (re)activates.
-	blockedWork := func(key syncdomain.ScopeKey) syncdomain.RetryWork {
-		return syncfixture.TestRetryWork("blocked-"+key.String()+".txt", "", syncdomain.ActionUpload)
+	blockedWork := func(key syncdomain.ScopeKey) syncstore.RetryWork {
+		return testRetryWork("blocked-"+key.String()+".txt", "", "make on OneDrive")
 	}
 
 	throttle := syncdomain.SKThrottleDrive(eng.driveID)

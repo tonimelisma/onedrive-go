@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // frontierRecorder collects what the recordFrontier hook is told, by
@@ -18,7 +18,7 @@ type frontierRecorder struct {
 	lines []string
 }
 
-func (r *frontierRecorder) record(action *syncdomain.Action) {
+func (r *frontierRecorder) record(action *syncexec.StepWork) {
 	r.lines = append(r.lines, action.Path)
 }
 
@@ -33,14 +33,13 @@ func TestRecordFrontier_OneActionPassLeavesItsRecord(t *testing.T) {
 	recorder := &frontierRecorder{}
 	rt.hooks.recordFrontier = recorder.record
 
-	only := rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
+	only := rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.DownloadForTest(0, "only-item"),
 		Path:    "only.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
-		ItemID:  "only-item",
-	}, 1)
+	})
 
-	frontier, err := rt.reduceReadyFrontierStage(ctx, []*syncdomain.TrackedAction{only})
+	frontier, err := rt.reduceReadyFrontierStage(ctx, []*syncexec.StepWork{only})
 	require.NoError(t, err)
 	require.Len(t, frontier, 1)
 	assert.Equal(t, []string{"only.txt"}, recorder.lines,
@@ -60,22 +59,21 @@ func TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn(t *testing.T) {
 	rt.hooks.dispatchOrder = dispatchOrderReverse
 	rt.hooks.recordFrontier = recorder.record
 
-	var ready []*syncdomain.TrackedAction
-	for i, name := range []string{"a.txt", "b.txt"} {
-		ta := rt.sched.Track(&syncdomain.Action{
-			Type:    syncdomain.ActionDownload,
+	var ready []*syncexec.StepWork
+	for _, name := range []string{"a.txt", "b.txt"} {
+		ta := rt.sched.Track(&syncexec.StepWork{
+			Step:    syncexec.DownloadForTest(0, name+"-item"),
 			Path:    name,
 			DriveID: driveID,
-			ItemID:  name + "-item",
-		}, int64(i+1))
+		})
 		ready = append(ready, ta)
 	}
 
 	frontier, err := rt.reduceReadyFrontierStage(ctx, ready)
 	require.NoError(t, err)
 	require.Len(t, frontier, 2)
-	assert.Equal(t, "b.txt", frontier[0].Action.Path)
-	assert.Equal(t, "a.txt", frontier[1].Action.Path)
+	assert.Equal(t, "b.txt", frontier[0].Path)
+	assert.Equal(t, "a.txt", frontier[1].Path)
 	assert.Equal(t, []string{"b.txt", "a.txt"}, recorder.lines,
 		"the record is the order the frontier leaves in, after the dispatch order")
 }

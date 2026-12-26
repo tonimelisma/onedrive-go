@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -134,7 +135,7 @@ func currentLocalRefreshStep(err error) (localCurrentRefreshStep, bool) {
 
 // runtimePlan is a decision as the engine carries it out.
 type runtimePlan struct {
-	Plan                     *syncdomain.ActionPlan
+	Plan                     *stepPlan
 	Report                   *Report
 	PendingRemoteObservation *syncobserve.RemoteObservationBatch
 	// Steps carries out the decision the plan lists.
@@ -148,7 +149,7 @@ type runtimePlan struct {
 	Shortcuts placementScan
 	// RetryRows and BlockScopes are the saved retry state the plan left. A dry
 	// run has none.
-	RetryRows   []syncdomain.RetryWorkRow
+	RetryRows   []syncstore.RetryWorkRow
 	BlockScopes []*syncdomain.BlockScope
 }
 
@@ -558,11 +559,11 @@ func (flow *engineFlow) buildRuntimePlan(
 	return runtime, nil
 }
 
-func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *syncdomain.ActionPlan) error {
+func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *stepPlan) error {
 	if err := flow.deps.store.ReplaceHeldDeletes(ctx, plan.HeldDeletes); err != nil {
 		return fmt.Errorf("sync: recording held deletes: %w", err)
 	}
-	prunedUploads, err := flow.retryWork.prune(ctx, flow.deps.store, retryWorkForActions(plan.Actions))
+	prunedUploads, err := flow.retryWork.prune(ctx, flow.deps.store, allRetryWorkOf(plan.Steps))
 	if err != nil {
 		return fmt.Errorf("sync: pruning retry_work to current actions: %w", err)
 	}
@@ -589,7 +590,7 @@ func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *syncdom
 // its retry resumes. A failure to read the session store is logged and costs
 // only the server session's quota until it expires: it is no reason to fail
 // the pass.
-func (flow *engineFlow) dropGivenUpUploadSessions(ctx context.Context, plan *syncdomain.ActionPlan, prunedUploads []string) {
+func (flow *engineFlow) dropGivenUpUploadSessions(ctx context.Context, plan *stepPlan, prunedUploads []string) {
 	if len(prunedUploads) == 0 || plan.DeferredByMode.Uploads > 0 {
 		return
 	}
@@ -607,7 +608,7 @@ func (flow *engineFlow) dropGivenUpUploadSessions(ctx context.Context, plan *syn
 	}
 }
 
-func (flow *engineFlow) loadRuntimeState(ctx context.Context) ([]syncdomain.RetryWorkRow, []*syncdomain.BlockScope, error) {
+func (flow *engineFlow) loadRuntimeState(ctx context.Context) ([]syncstore.RetryWorkRow, []*syncdomain.BlockScope, error) {
 	retryRows, err := flow.deps.store.ListRetryWork(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("sync: listing retry_work for runtime-state handoff: %w", err)
@@ -621,20 +622,18 @@ func (flow *engineFlow) loadRuntimeState(ctx context.Context) ([]syncdomain.Retr
 	return retryRows, blockScopes, nil
 }
 
-func retryWorkForActions(actions []syncdomain.Action) []syncdomain.RetryWork {
-	keys := make([]syncdomain.RetryWork, 0, len(actions))
-	seen := make(map[syncdomain.RetryWorkKey]struct{}, len(actions))
+// retryWorkOf is a step as the retry records know it.
+func retryWorkOf(work *syncexec.StepWork) syncstore.RetryWork {
+	return syncstore.RetryWork{Task: work.Step.Task(), Path: work.Path, OldPath: work.OldPath}
+}
 
-	for i := range actions {
-		key := syncdomain.RetryWorkForAction(&actions[i])
-		if _, ok := seen[key.Key()]; ok {
-			continue
-		}
-		seen[key.Key()] = struct{}{}
-		keys = append(keys, key)
+func allRetryWorkOf(steps []*syncexec.StepWork) []syncstore.RetryWork {
+	all := make([]syncstore.RetryWork, 0, len(steps))
+	for _, work := range steps {
+		all = append(all, retryWorkOf(work))
 	}
 
-	return keys
+	return all
 }
 
 // logDeleteSafetyHold reports a pass whose deletes were held. Info, not Warn:

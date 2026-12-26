@@ -45,7 +45,7 @@ func stalePreconditionError(format string, args ...any) error {
 // stillThere asks OneDrive whether the item still is what the step was decided
 // from, and answers with it. The item is empty when the step names none.
 func (e *Executor) stillThere(ctx context.Context, driveID driveid.ID, work *StepWork, op string) (*graph.Item, error) {
-	if work.ItemID == "" {
+	if work.ItemID() == "" {
 		return &graph.Item{}, nil
 	}
 	item, err := e.readItem(ctx, driveID, work, op)
@@ -57,10 +57,10 @@ func (e *Executor) stillThere(ctx context.Context, driveID driveid.ID, work *Ste
 }
 
 func (e *Executor) readItem(ctx context.Context, driveID driveid.ID, work *StepWork, op string) (*graph.Item, error) {
-	item, err := e.items.GetItem(ctx, driveID, work.ItemID)
+	item, err := e.items.GetItem(ctx, driveID, work.ItemID())
 	if err != nil {
 		if errors.Is(err, graph.ErrNotFound) {
-			return nil, &RemoteItemGoneError{Op: op, ItemID: work.ItemID, Role: "item"}
+			return nil, &RemoteItemGoneError{Op: op, ItemID: work.ItemID(), Role: "item"}
 		}
 		return nil, fmt.Errorf("checking remote %s precondition for %s: %w", op, work.Path, err)
 	}
@@ -82,10 +82,10 @@ func heldTo(item *graph.Item, itemID, op string) (string, error) {
 // stillIs is nil while the live item is what the step was decided from.
 func (w *StepWork) stillIs(item *graph.Item, op string) error {
 	if differs := w.differsThere(item); differs != "" {
-		return stalePreconditionError("%s remote item %s changed since planning: %s", op, w.ItemID, differs)
+		return stalePreconditionError("%s remote item %s changed since planning: %s", op, w.ItemID(), differs)
 	}
 	if name := w.there().On().Name; !sitsAt(item, name, w.In) {
-		return stalePreconditionError("%s remote item %s is no longer %s where it was", op, w.ItemID, name)
+		return stalePreconditionError("%s remote item %s is no longer %s where it was", op, w.ItemID(), name)
 	}
 
 	return nil

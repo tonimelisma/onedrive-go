@@ -164,7 +164,7 @@ func storedConditionListed(conditionType syncdomain.IssueType, scopeKey syncdoma
 func projectActionableRetryWork(
 	groups *[]StoredConditionGroup,
 	groupIndex map[storedConditionGroupKey]int,
-	rows []syncdomain.RetryWorkRow,
+	rows []RetryWorkRow,
 ) {
 	for i := range rows {
 		row := rows[i]

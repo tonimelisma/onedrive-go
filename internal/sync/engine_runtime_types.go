@@ -12,6 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -43,14 +44,14 @@ type engineFlow struct {
 
 	// outbox is the admitted work the loop has not handed to a worker yet.
 	// A block scope that activates takes back what it blocks (R-6.8.24).
-	outbox []*syncdomain.TrackedAction
+	outbox []*syncexec.StepWork
 
 	// One goroutine owns all the run state below (engine_runtime_owners.go).
 	// sched is the run's scheduling state (syncsched): the actions taken up,
 	// the queued and running sets, the slow start, the held work and the
 	// active block scopes. dispatchCh is the loop's channel to the workers.
 	sched      *syncsched.Scheduler
-	dispatchCh chan *syncdomain.TrackedAction
+	dispatchCh chan *syncexec.StepWork
 	// retryWork is the run's one path to the retry_work table and its cache.
 	retryWork retryWork
 	results   runResults
@@ -62,7 +63,7 @@ type engineFlow struct {
 	// superseded action leaves no retry row and no user-facing output, so an
 	// action that is superseded on every replan would otherwise stall
 	// silently (as a folder move did, on a churning folder eTag).
-	supersedeStreaks map[syncdomain.RetryWorkKey]int
+	supersedeStreaks map[syncdecide.Task]int
 
 	// confirmedHeldDeletes is the held set a running watch's user confirmed
 	// (acceptHeldDeleteConfirmation), which the run's next plan releases and
@@ -70,10 +71,9 @@ type engineFlow struct {
 	// the goroutine that runs the flow.
 	confirmedHeldDeletes []syncdomain.HeldDelete
 
-	// steps carries out the current plan, nil before the first one starts, and
-	// stepBook is where the workers find its steps. remoteBegan is when the last committed listing of OneDrive began.
+	// steps carries out the current plan, nil before the first one starts.
+	// remoteBegan is when the last committed listing of OneDrive began.
 	steps       *stepWork
-	stepBook    *syncexec.StepBook
 	remoteBegan int64
 
 	// cancelRun ends the run's context, and with it everything the run started:
@@ -189,10 +189,9 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		cancelRun: func(error) {},
 		runID:     in.runID,
 		sched:     syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
-		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow)},
+		retryWork: retryWork{rows: make(map[syncdecide.Task]syncstore.RetryWorkRow)},
 
-		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
-		stepBook:         syncexec.NewStepBook(&stepRecords{SyncStore: in.deps.store, driveID: in.cfg.driveID}),
+		supersedeStreaks: make(map[syncdecide.Task]int),
 
 		loop: loopState{
 			phase:             runPhaseStarting,

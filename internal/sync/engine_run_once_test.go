@@ -14,18 +14,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/synctest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // ---------------------------------------------------------------------------
@@ -334,17 +334,13 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	ctx := t.Context()
 
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("keep.txt"),
-		Path:         "keep.txt",
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("keep.txt"), "make on OneDrive", "keep.txt", ""),
 		AttemptCount: 1,
 		NextRetryAt:  time.Unix(100, 0).UnixNano(),
 	}))
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("drop.txt"),
-		Path:         "drop.txt",
-		ActionType:   syncdomain.ActionDownload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("drop.txt"), "make here", "drop.txt", ""),
 		AttemptCount: 1,
 		NextRetryAt:  time.Unix(100, 0).UnixNano(),
 	}))
@@ -358,18 +354,15 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(260, 0),
 	}))
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("blocked.txt"),
-		Path:         "blocked.txt",
-		ActionType:   syncdomain.ActionRemoteDelete,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("blocked.txt"), "delete on OneDrive", "blocked.txt", ""),
 		ScopeKey:     syncdomain.SKService(),
 		AttemptCount: 1,
 	}))
 
-	err := flow.reconcileRuntimeState(ctx, &syncdomain.ActionPlan{
-		Actions: []syncdomain.Action{{
-			Type: syncdomain.ActionUpload,
-			Item: syncfixture.ItemAt("keep.txt"),
+	err := flow.reconcileRuntimeState(ctx, &stepPlan{
+		Steps: []*syncexec.StepWork{{
+			Step: syncexec.UploadForTest(syncfixture.ItemAt("keep.txt")),
 			Path: "keep.txt",
 		}},
 	})

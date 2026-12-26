@@ -23,14 +23,14 @@ func TestEmitActivity_ClassifiesOutcomesForDisplay(t *testing.T) {
 	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
 
 	failure := errors.New("boom")
-	emit := func(r *syncdomain.ActionCompletion, class errclass.Class) {
+	emit := func(r *syncexec.Completion, class errclass.Class) {
 		eng.emitActivity(r, &syncdomain.ResultDecision{Class: class}, true)
 	}
-	emit(&syncdomain.ActionCompletion{Path: "a.txt", ActionType: syncdomain.ActionDownload, Size: 5, SizeKnown: true}, errclass.ClassSuccess)
-	emit(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: "b.txt", ActionType: syncdomain.ActionUpload, Err: failure}), errclass.ClassRetryableTransient)
-	emit(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: "c.txt", ActionType: syncdomain.ActionRemoteDelete, Err: failure}), errclass.ClassActionable)
-	emit(&syncdomain.ActionCompletion{Path: "d.txt", ActionType: syncdomain.ActionUpload}, errclass.ClassShutdown)
-	emit(&syncdomain.ActionCompletion{Path: "e.txt", ActionType: syncdomain.ActionUpload}, errclass.ClassSuperseded)
+	emit(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "a.txt"}, Size: 5, SizeKnown: true}, errclass.ClassSuccess)
+	emit(syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "b.txt"}, Err: failure}), errclass.ClassRetryableTransient)
+	emit(syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.RemoteDeleteForTest(0), Path: "c.txt"}, Err: failure}), errclass.ClassActionable)
+	emit(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "d.txt"}}, errclass.ClassShutdown)
+	emit(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "e.txt"}}, errclass.ClassSuperseded)
 
 	require.Len(t, got, 3, "shutdown and superseded completions are not user activity")
 
@@ -111,20 +111,22 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 	var got []Activity
 	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
 
-	const folder, file = syncdomain.ItemTypeFolder, syncdomain.ItemTypeFile
-	actions := []syncdomain.Action{
-		{Type: syncdomain.ActionLocalDelete, Path: "old", ItemType: folder},
-		{Type: syncdomain.ActionLocalDelete, Path: "old/a.txt", ItemType: file},
-		{Type: syncdomain.ActionRemoteDelete, Path: "gone", ItemType: folder},
+	actions := []*syncexec.StepWork{
+		{Step: syncexec.LocalDeleteForTest(0), Path: "old"},
+		{Step: syncexec.LocalDeleteForTest(0), Path: "old/a.txt"},
+		{Step: syncexec.RemoteDeleteForTest(0), Path: "gone"},
 		// A file here took the name of the folder deleted on OneDrive.
-		{Type: syncdomain.ActionRemoteDelete, Path: "replaced", ItemType: folder},
+		{Step: syncexec.RemoteDeleteForTest(0), Path: "replaced"},
+	}
+	for _, i := range []int{0, 2, 3} {
+		actions[i].Step.Type = syncdomain.ItemTypeFolder
 	}
 
 	for _, i := range []int{0, 3} {
-		completion := syncexec.CompletionFromTrackedAction(&syncdomain.TrackedAction{Action: actions[i]}, nil, nil)
+		completion := syncexec.NewCompletion(actions[i], nil, nil)
 		eng.emitActivity(&completion, &syncdomain.ResultDecision{Class: errclass.ClassSuccess}, false)
 	}
-	eng.emitPlannedActivity(&syncdomain.ActionPlan{Actions: actions})
+	eng.emitPlannedActivity(&stepPlan{Steps: actions})
 
 	require.Len(t, got, 6)
 	assert.True(t, got[0].Folder, "the done delete of a folder")

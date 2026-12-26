@@ -6,20 +6,22 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 const (
 	sqlInsertRetryWork = `INSERT INTO retry_work
-		(item, path, old_path, action_type, scope_key, attempt_count, last_try_at, wait, condition_type)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	sqlSelectRetryWorkCols  = `path, old_path, action_type, scope_key, attempt_count, last_try_at, wait, condition_type, item`
+		(item, path, old_path, side, kind, scope_key, attempt_count, last_try_at, wait, condition_type)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	sqlSelectRetryWorkCols  = `path, old_path, side, kind, scope_key, attempt_count, last_try_at, wait, condition_type, item`
 	sqlListRetryWorkBlocked = `SELECT ` + sqlSelectRetryWorkCols + `
 		FROM retry_work
 		WHERE scope_key IS NOT NULL
-		ORDER BY scope_key, path, old_path, action_type`
+		ORDER BY scope_key, path, old_path, side, kind`
 	// sqlListRetryWorkRetrying is the one definition of what status counts as
 	// "Retrying": timed retries of transient failures from the third attempt.
 	// The count is the rows it lists (DriveStatusSnapshot.RetryingItems). Work
@@ -28,18 +30,18 @@ const (
 	sqlListRetryWorkRetrying = `SELECT ` + sqlSelectRetryWorkCols + `
 		FROM retry_work
 		WHERE scope_key IS NULL AND attempt_count >= 3 AND condition_type = ''
-		ORDER BY path, old_path, action_type`
+		ORDER BY path, old_path, side, kind`
 	// sqlListRetryWorkActionable lists the work a condition only the user can
 	// clear refused, from its first attempt: status shows it under that
 	// condition's issue the way it shows the scanner's own findings.
 	sqlListRetryWorkActionable = `SELECT ` + sqlSelectRetryWorkCols + `
 		FROM retry_work
 		WHERE scope_key IS NULL AND condition_type <> ''
-		ORDER BY condition_type, path, old_path, action_type`
+		ORDER BY condition_type, path, old_path, side, kind`
 )
 
 // upsertRetryWorkTx replaces the row of the same work.
-func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *syncdomain.RetryWorkRow, now time.Time) error {
+func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *RetryWorkRow, now time.Time) error {
 	if row == nil {
 		return errors.New("syncstore: upserting retry_work: nil row")
 	}
@@ -51,12 +53,13 @@ func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *syncdomain.
 		return fmt.Errorf("syncstore: upserting retry_work for %s: unknown condition type %q", row.Path, row.ConditionType)
 	}
 
-	if err := deleteRetryWorkByWorkTx(ctx, runner, row.Work()); err != nil {
+	if err := deleteRetryWorkByWorkTx(ctx, runner, row.RetryWork); err != nil {
 		return err
 	}
 	last, wait := storedWait(row.NextRetryAt, now)
 	if _, err := runner.ExecContext(ctx, sqlInsertRetryWork,
-		row.Item, row.Path, row.OldPath, row.ActionType.String(), sql.NullString{String: row.ScopeKey.String(), Valid: row.Blocked()},
+		int64(row.Item), row.Path, row.OldPath, int64(row.Side), string(row.Kind),
+		sql.NullString{String: row.ScopeKey.String(), Valid: row.Blocked()},
 		row.AttemptCount, last, wait, string(row.ConditionType),
 	); err != nil {
 		return fmt.Errorf("syncstore: upserting retry_work for %s: %w", row.Path, err)
@@ -65,15 +68,15 @@ func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *syncdomain.
 	return nil
 }
 
-// sqlWhereRetryWork finds the row of one work, by its key (retryWorkKeyArgs).
-const sqlWhereRetryWork = ` WHERE item = ? AND action_type = ?`
+// sqlWhereRetryWork finds the row of one work, by its task (retryWorkKeyArgs).
+const sqlWhereRetryWork = ` WHERE item = ? AND side = ? AND kind = ?`
 
-func retryWorkKeyArgs(key syncdomain.RetryWorkKey) []any {
-	return []any{key.Item, key.ActionType.String()}
+func retryWorkKeyArgs(task syncdecide.Task) []any {
+	return []any{int64(task.Item), int64(task.Side), string(task.Kind)}
 }
 
-func deleteRetryWorkByWorkTx(ctx context.Context, runner sqlTxRunner, work syncdomain.RetryWork) error {
-	if _, err := runner.ExecContext(ctx, `DELETE FROM retry_work`+sqlWhereRetryWork, retryWorkKeyArgs(work.Key())...); err != nil {
+func deleteRetryWorkByWorkTx(ctx context.Context, runner sqlTxRunner, work RetryWork) error {
+	if _, err := runner.ExecContext(ctx, `DELETE FROM retry_work`+sqlWhereRetryWork, retryWorkKeyArgs(work.Task)...); err != nil {
 		return fmt.Errorf("syncstore: deleting retry_work for %s: %w", work.Path, err)
 	}
 
@@ -85,10 +88,10 @@ func deleteRetryWorkByWorkTx(ctx context.Context, runner sqlTxRunner, work syncd
 // another scope never takes part.
 func deleteBlockedRetryWorkByScopeTx(
 	ctx context.Context, runner sqlTxRunner, scopeKey string,
-) ([]syncdomain.RetryWork, error) {
+) ([]RetryWork, error) {
 	rows, err := runner.QueryContext(ctx, `SELECT `+sqlSelectRetryWorkCols+` FROM retry_work
 		WHERE scope_key = ?
-		ORDER BY path, old_path, action_type`, scopeKey)
+		ORDER BY path, old_path, side, kind`, scopeKey)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: listing blocked retry_work for scope %s: %w", scopeKey, err)
 	}
@@ -97,9 +100,9 @@ func deleteBlockedRetryWorkByScopeTx(
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: reading blocked retry_work for scope %s: %w", scopeKey, err)
 	}
-	deleted := make([]syncdomain.RetryWork, 0, len(blocked))
+	deleted := make([]RetryWork, 0, len(blocked))
 	for i := range blocked {
-		deleted = append(deleted, blocked[i].Work())
+		deleted = append(deleted, blocked[i].RetryWork)
 	}
 	if _, err := runner.ExecContext(ctx,
 		`DELETE FROM retry_work WHERE scope_key = ?`, scopeKey,
@@ -118,14 +121,14 @@ func markRetryWorkReadyTx(
 	ctx context.Context,
 	runner sqlTxRunner,
 	scopeKey string,
-	work []syncdomain.RetryWork,
+	work []RetryWork,
 	nowNano int64,
-) ([]syncdomain.RetryWorkRow, error) {
-	var released []syncdomain.RetryWorkRow
+) ([]RetryWorkRow, error) {
+	var released []RetryWorkRow
 	for i := range work {
 		result, err := runner.ExecContext(ctx,
 			`UPDATE retry_work SET scope_key = NULL, last_try_at = ?, wait = 0`+sqlWhereRetryWork+` AND scope_key = ?`,
-			append(append([]any{nowNano}, retryWorkKeyArgs(work[i].Key())...), scopeKey)...,
+			append(append([]any{nowNano}, retryWorkKeyArgs(work[i].Task)...), scopeKey)...,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("syncstore: setting retry_work ready for %s under %s: %w", work[i].Path, scopeKey, err)
@@ -162,17 +165,14 @@ func countBlockedRetryWorkForScopeTx(ctx context.Context, runner sqlTxRunner, sc
 
 func (s *SyncStore) RecordRetryWorkFailure(
 	ctx context.Context,
-	failure *syncdomain.RetryWorkFailure,
+	failure *RetryWorkFailure,
 	delayFn func(int) time.Duration,
-) (row *syncdomain.RetryWorkRow, err error) {
+) (row *RetryWorkRow, err error) {
 	if failure == nil {
 		return nil, errors.New("syncstore: record retry_work failure: nil failure")
 	}
 	if failure.Work.Path == "" {
 		return nil, errors.New("syncstore: record retry_work failure: missing path")
-	}
-	if _, valueErr := failure.Work.ActionType.Value(); valueErr != nil {
-		return nil, fmt.Errorf("syncstore: record retry_work failure for %s: invalid action type: %w", failure.Work.Path, valueErr)
 	}
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
@@ -187,11 +187,8 @@ func (s *SyncStore) RecordRetryWorkFailure(
 		return nil, err
 	}
 
-	row = &syncdomain.RetryWorkRow{
-		Item:          failure.Work.Item,
-		Path:          failure.Work.Path,
-		OldPath:       failure.Work.OldPath,
-		ActionType:    failure.Work.ActionType,
+	row = &RetryWorkRow{
+		RetryWork:     failure.Work,
 		AttemptCount:  1,
 		ConditionType: failure.ConditionType,
 	}
@@ -220,15 +217,12 @@ func (s *SyncStore) RecordRetryWorkFailure(
 // database refuses blocked work whose scope row is missing.
 func (s *SyncStore) RecordBlockedRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work RetryWork,
 	scopeKey syncdomain.ScopeKey,
 	activates *syncdomain.BlockScope,
-) (row *syncdomain.RetryWorkRow, err error) {
+) (row *RetryWorkRow, err error) {
 	if work.Path == "" {
 		return nil, errors.New("syncstore: record blocked retry_work: missing path")
-	}
-	if _, valueErr := work.ActionType.Value(); valueErr != nil {
-		return nil, fmt.Errorf("syncstore: record blocked retry_work for %s: invalid action type: %w", work.Path, valueErr)
 	}
 	if scopeKey.IsZero() {
 		return nil, fmt.Errorf("syncstore: record blocked retry_work for %s: missing scope key", work.Path)
@@ -257,11 +251,8 @@ func (s *SyncStore) RecordBlockedRetryWork(
 		return nil, err
 	}
 
-	row = &syncdomain.RetryWorkRow{
-		Item:         work.Item,
-		Path:         work.Path,
-		OldPath:      work.OldPath,
-		ActionType:   work.ActionType,
+	row = &RetryWorkRow{
+		RetryWork:    work,
 		ScopeKey:     scopeKey,
 		AttemptCount: 1,
 	}
@@ -285,10 +276,10 @@ func (s *SyncStore) RecordBlockedRetryWork(
 
 // retryWorkAttrs are the log attributes of a stored retry_work row: when it
 // is due, or the scope that has to end before it is.
-func retryWorkAttrs(row *syncdomain.RetryWorkRow) []any {
+func retryWorkAttrs(row *RetryWorkRow) []any {
 	attrs := []any{
 		slog.String("path", row.Path),
-		slog.String("action_type", row.ActionType.String()),
+		slog.String("step", row.String()),
 		slog.Int("attempt_count", row.AttemptCount),
 		slog.Bool("blocked", row.Blocked()),
 	}
@@ -311,11 +302,11 @@ func retryWorkAttrs(row *syncdomain.RetryWorkRow) []any {
 func loadRetryWorkByWorkTx(
 	ctx context.Context,
 	runner sqlTxRunner,
-	work syncdomain.RetryWork,
-) (*syncdomain.RetryWorkRow, bool, error) {
-	row := &syncdomain.RetryWorkRow{}
+	work RetryWork,
+) (*RetryWorkRow, bool, error) {
+	row := &RetryWorkRow{}
 	scanErr := scanRetryWorkRow(runner.QueryRowContext(ctx,
-		`SELECT `+sqlSelectRetryWorkCols+` FROM retry_work`+sqlWhereRetryWork, retryWorkKeyArgs(work.Key())...), row)
+		`SELECT `+sqlSelectRetryWorkCols+` FROM retry_work`+sqlWhereRetryWork, retryWorkKeyArgs(work.Task)...), row)
 	switch {
 	case scanErr == nil:
 		return row, true, nil
@@ -328,8 +319,8 @@ func loadRetryWorkByWorkTx(
 
 func (s *SyncStore) ResolveRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWork,
-) (row *syncdomain.RetryWorkRow, found bool, err error) {
+	work RetryWork,
+) (row *RetryWorkRow, found bool, err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
 		return nil, false, fmt.Errorf("syncstore: beginning resolve retry_work for %s: %w", work.Path, err)
@@ -357,7 +348,7 @@ func (s *SyncStore) ResolveRetryWork(
 // scopeKey, and reports whether it deleted one.
 func (s *SyncStore) ClearBlockedRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work RetryWork,
 	scopeKey syncdomain.ScopeKey,
 ) (cleared bool, err error) {
 	tx, err := beginPerfTx(ctx, s.db)
@@ -370,7 +361,7 @@ func (s *SyncStore) ClearBlockedRetryWork(
 
 	result, execErr := tx.ExecContext(ctx,
 		`DELETE FROM retry_work`+sqlWhereRetryWork+` AND scope_key = ?`,
-		append(retryWorkKeyArgs(work.Key()), scopeKey.String())...)
+		append(retryWorkKeyArgs(work.Task), scopeKey.String())...)
 	if execErr != nil {
 		return false, fmt.Errorf("syncstore: deleting blocked retry_work for %s: %w", work.Path, execErr)
 	}
@@ -386,7 +377,7 @@ func (s *SyncStore) ClearBlockedRetryWork(
 	if deleted > 0 {
 		s.logger.Debug("blocked retry_work row deleted",
 			slog.String("path", work.Path),
-			slog.String("action_type", work.ActionType.String()),
+			slog.String("step", work.String()),
 			slog.String("scope_key", scopeKey.String()),
 		)
 	}
@@ -394,12 +385,12 @@ func (s *SyncStore) ClearBlockedRetryWork(
 	return deleted > 0, nil
 }
 
-func (s *SyncStore) ListRetryWork(ctx context.Context) ([]syncdomain.RetryWorkRow, error) {
+func (s *SyncStore) ListRetryWork(ctx context.Context) ([]RetryWorkRow, error) {
 	return listRetryWork(ctx, s.db)
 }
 
-func listRetryWork(ctx context.Context, runner sqlTxRunner) ([]syncdomain.RetryWorkRow, error) {
-	rows, err := runner.QueryContext(ctx, `SELECT `+sqlSelectRetryWorkCols+` FROM retry_work ORDER BY path, old_path, action_type`)
+func listRetryWork(ctx context.Context, runner sqlTxRunner) ([]RetryWorkRow, error) {
+	rows, err := runner.QueryContext(ctx, `SELECT `+sqlSelectRetryWorkCols+` FROM retry_work ORDER BY path, old_path, side, kind`)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: querying retry_work: %w", err)
 	}
@@ -411,7 +402,7 @@ func listRetryWork(ctx context.Context, runner sqlTxRunner) ([]syncdomain.RetryW
 func queryBlockedRetryWorkRowsWithRunner(
 	ctx context.Context,
 	runner sqlTxRunner,
-) ([]syncdomain.RetryWorkRow, error) {
+) ([]RetryWorkRow, error) {
 	rows, err := runner.QueryContext(ctx, sqlListRetryWorkBlocked)
 	if err != nil {
 		return nil, fmt.Errorf("query blocked retry_work rows: %w", err)
@@ -426,7 +417,7 @@ func queryBlockedRetryWorkRowsWithRunner(
 func queryActionableRetryWorkRowsWithRunner(
 	ctx context.Context,
 	runner sqlTxRunner,
-) ([]syncdomain.RetryWorkRow, error) {
+) ([]RetryWorkRow, error) {
 	rows, err := runner.QueryContext(ctx, sqlListRetryWorkActionable)
 	if err != nil {
 		return nil, fmt.Errorf("query actionable retry_work rows: %w", err)
@@ -439,7 +430,7 @@ func queryActionableRetryWorkRowsWithRunner(
 func queryRetryingRetryWorkRowsWithRunner(
 	ctx context.Context,
 	runner sqlTxRunner,
-) ([]syncdomain.RetryWorkRow, error) {
+) ([]RetryWorkRow, error) {
 	rows, err := runner.QueryContext(ctx, sqlListRetryWorkRetrying)
 	if err != nil {
 		return nil, fmt.Errorf("query retrying retry_work rows: %w", err)
@@ -449,7 +440,7 @@ func queryRetryingRetryWorkRowsWithRunner(
 	return scanRetryWorkRows(rows)
 }
 
-func (s *SyncStore) ListBlockedRetryWork(ctx context.Context) ([]syncdomain.RetryWorkRow, error) {
+func (s *SyncStore) ListBlockedRetryWork(ctx context.Context) ([]RetryWorkRow, error) {
 	rows, err := s.db.QueryContext(ctx, sqlListRetryWorkBlocked)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: querying blocked retry_work rows: %w", err)
@@ -466,11 +457,11 @@ func (s *SyncStore) ListBlockedRetryWork(ctx context.Context) ([]syncdomain.Retr
 // end what the work held outside the store for its path (an upload's session).
 func (s *SyncStore) PruneRetryWorkToCurrentActions(
 	ctx context.Context,
-	work []syncdomain.RetryWork,
-) (pruned []syncdomain.RetryWork, err error) {
-	keep := make(map[syncdomain.RetryWorkKey]syncdomain.RetryWork, len(work))
-	for i := range work {
-		keep[work[i].Key()] = work[i]
+	work []RetryWork,
+) (pruned []RetryWork, err error) {
+	keep := make(map[syncdecide.Task]RetryWork, len(work))
+	for _, w := range slices.Backward(work) { // so that the first of a key names it
+		keep[w.Task] = w
 	}
 
 	tx, err := beginPerfTx(ctx, s.db)
@@ -487,8 +478,8 @@ func (s *SyncStore) PruneRetryWorkToCurrentActions(
 	}
 	moved := 0
 	for i := range rows {
-		key := rows[i].Work()
-		current, planned := keep[key.Key()]
+		key := rows[i].RetryWork
+		current, planned := keep[key.Task]
 		if planned && current == key {
 			continue
 		}
@@ -527,14 +518,15 @@ type retryWorkScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanRetryWorkRow(scanner retryWorkScanner, row *syncdomain.RetryWorkRow) error {
+func scanRetryWorkRow(scanner retryWorkScanner, row *RetryWorkRow) error {
 	var scopeKey sql.NullString
 	var conditionType string
 	var last, wait int64
 	if err := scanner.Scan(
 		&row.Path,
 		&row.OldPath,
-		&row.ActionType,
+		&row.Side,
+		&row.Kind,
 		&scopeKey,
 		&row.AttemptCount,
 		&last,
@@ -560,10 +552,10 @@ func scanRetryWorkRow(scanner retryWorkScanner, row *syncdomain.RetryWorkRow) er
 	return nil
 }
 
-func scanRetryWorkRows(rows *sql.Rows) ([]syncdomain.RetryWorkRow, error) {
-	var result []syncdomain.RetryWorkRow
+func scanRetryWorkRows(rows *sql.Rows) ([]RetryWorkRow, error) {
+	var result []RetryWorkRow
 	for rows.Next() {
-		var row syncdomain.RetryWorkRow
+		var row RetryWorkRow
 		if err := scanRetryWorkRow(rows, &row); err != nil {
 			return nil, fmt.Errorf("syncstore: scanning retry_work row: %w", err)
 		}

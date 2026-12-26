@@ -93,9 +93,9 @@ func (flow *engineFlow) stopDrainBound() time.Duration {
 // counted in the stop's one warning (endStopDrain), not returned.
 func (flow *engineFlow) applyLiveCompletion(
 	ctx context.Context,
-	completion *syncdomain.ActionCompletion,
+	completion *syncexec.Completion,
 	bl syncdomain.SyncedState,
-) ([]*syncdomain.TrackedAction, error) {
+) ([]*syncexec.StepWork, error) {
 	completionCtx, release := syncexec.DetachedAtStopContext(ctx)
 	defer release()
 
@@ -223,7 +223,7 @@ func unrecordedResultsMessage(count int) string {
 // short is counted for endStopDrain to say, not returned.
 func (flow *engineFlow) processShutdownCompletion(
 	ctx context.Context,
-	completion *syncdomain.ActionCompletion,
+	completion *syncexec.Completion,
 	bl syncdomain.SyncedState,
 ) error {
 	flow.beginStopDrain()
@@ -244,33 +244,29 @@ func (flow *engineFlow) processShutdownCompletion(
 	return nil
 }
 
-func (flow *engineFlow) completeOutboxAsShutdown(outbox []*syncdomain.TrackedAction) {
-	for _, ta := range outbox {
-		flow.completeTrackedActionAsShutdown(ta)
+func (flow *engineFlow) completeOutboxAsShutdown(outbox []*syncexec.StepWork) {
+	for _, work := range outbox {
+		flow.completeStepAsShutdown(work)
 	}
 }
 
-func (flow *engineFlow) completeTrackedActionAsShutdown(ta *syncdomain.TrackedAction) {
-	if ta == nil {
-		return
-	}
-
-	flow.sched.Finished(ta)
-	flow.completeAction(ta.ID, "shutdown")
-	flow.deps.logger.Debug("action not run: the sync is stopping", flow.actionLogFields(ta)...)
+func (flow *engineFlow) completeStepAsShutdown(work *syncexec.StepWork) {
+	flow.sched.Finished(work)
+	flow.completeAction(work, "shutdown")
+	flow.deps.logger.Debug("action not run: the sync is stopping", flow.actionLogFields(work)...)
 }
 
 func (flow *engineFlow) logSuppressedShutdownCompletionError(
-	completion *syncdomain.ActionCompletion,
+	completion *syncexec.Completion,
 	err error,
 ) {
-	if completion == nil || err == nil {
+	if err == nil {
 		return
 	}
 
 	fields := []any{
 		slog.String("path", completion.Path),
-		slog.String("action_type", completion.ActionType.String()),
+		slog.String("step", completion.Step.String()),
 		slog.Any("error", err),
 	}
 

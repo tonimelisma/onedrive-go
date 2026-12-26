@@ -370,12 +370,12 @@ func recordCreate(ctx context.Context, store *syncstore.SyncStore, pending *sync
 
 // plannedActions are the actions of a plan, which counts them and has them in
 // its steps. It uses the steps up.
-func plannedActions(t *testing.T, runtime *runtimePlan) []syncdomain.Action {
+func plannedActions(t *testing.T, runtime *runtimePlan) []*syncexec.StepWork {
 	t.Helper()
 
-	var actions []syncdomain.Action
+	var actions []*syncexec.StepWork
 	require.NoError(t, runtime.Steps.forecast(func(work *syncexec.StepWork) {
-		actions = append(actions, work.Action)
+		actions = append(actions, work)
 	}))
 	require.Len(t, actions, runtime.Plan.Count())
 

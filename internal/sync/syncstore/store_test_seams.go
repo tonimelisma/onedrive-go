@@ -11,12 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
-
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // The store's test seams: what the tests of the engine, the decision and the
@@ -126,7 +125,7 @@ func (s *SyncStore) ReplaceLocalStateForTest(
 }
 
 // UpsertRetryWorkForTest writes one retry_work row as given (upsertRetryWorkTx).
-func (s *SyncStore) UpsertRetryWorkForTest(ctx context.Context, row *syncdomain.RetryWorkRow) error {
+func (s *SyncStore) UpsertRetryWorkForTest(ctx context.Context, row *RetryWorkRow) error {
 	return upsertRetryWorkTx(ctx, s.db, row, s.nowFunc())
 }
 
@@ -304,4 +303,19 @@ func (s *SyncStore) CreateNotedForTest(ctx context.Context, name string) (itemID
 	}
 
 	return itemID, at, true, nil
+}
+
+// RetryWorkForTest is the work of an item in the words status has for it:
+// "make on OneDrive", "delete here".
+func RetryWorkForTest(item int64, does, path, oldPath string) RetryWork {
+	for _, side := range []syncdecide.Side{syncdecide.Here, syncdecide.OneDrive} {
+		if kind, found := strings.CutSuffix(does, " "+side.String()); found {
+			return RetryWork{
+				Task: syncdecide.Task{Item: syncdecide.Key(item), Side: side, Kind: syncdecide.StepKind(kind)},
+				Path: path, OldPath: oldPath,
+			}
+		}
+	}
+
+	panic("syncstore: no such work: " + does)
 }

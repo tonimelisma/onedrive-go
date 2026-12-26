@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 )
 
 // TransferStage is where a transfer is in its life.
@@ -25,8 +25,9 @@ const (
 // TransferStarted is followed by one TransferEnded of the same path.
 type TransferProgress struct {
 	Stage TransferStage
-	Type  syncdomain.ActionType // ActionUpload or ActionDownload
-	Path  string
+	// Side is the side the file goes to.
+	Side syncdecide.Side
+	Path string
 	// Done is the file's bytes moved so far; it goes back when a part of the
 	// file is sent or fetched again. Total is the file's size, 0 when it is
 	// not known.
@@ -47,7 +48,7 @@ func (e *Executor) executeTransfer(
 		return execute(ctx, work)
 	}
 
-	event := TransferProgress{Stage: TransferStarted, Type: work.Type, Path: work.Path, Total: PlannedTransferSize(work)}
+	event := TransferProgress{Stage: TransferStarted, Side: work.Step.Side, Path: work.Path, Total: PlannedTransferSize(work)}
 	e.progress(event)
 
 	event.Stage = TransferEnded
@@ -68,19 +69,24 @@ func (e *Executor) transferBytes(work *StepWork) graph.ProgressFunc {
 	}
 
 	return func(done, total int64) {
-		e.progress(TransferProgress{Stage: TransferMoved, Type: work.Type, Path: work.Path, Done: done, Total: total})
+		e.progress(TransferProgress{Stage: TransferMoved, Side: work.Step.Side, Path: work.Path, Done: done, Total: total})
 	}
 }
 
 // PlannedTransferSize is the size of the file an upload or download moves as
 // the plan saw it, 0 when it is not known.
 func PlannedTransferSize(work *StepWork) int64 {
-	if work.Type == syncdomain.ActionUpload {
-		return work.here().Facts.Size
-	}
-	if work.Type == syncdomain.ActionDownload {
-		return work.there().Facts.Size
+	if work.Step.MovesContent() {
+		return work.Step.Source.Facts.Size
 	}
 
 	return 0
+}
+
+func (e *Executor) download(ctx context.Context, work *StepWork) Outcome {
+	return e.executeTransfer(ctx, work, e.ExecuteDownload)
+}
+
+func (e *Executor) upload(ctx context.Context, work *StepWork) Outcome {
+	return e.executeTransfer(ctx, work, e.ExecuteUpload)
 }

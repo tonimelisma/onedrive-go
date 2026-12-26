@@ -46,8 +46,10 @@ func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "café.txt", "content")
 
-	o := e.ExecuteUpload(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionUpload, Path: "café.txt", ItemID: "nfd-item",
+	o := e.ExecuteUpload(t.Context(), (&StepForTest{
+		Does:    UploadForTest,
+		Path:    "café.txt",
+		ItemID:  "nfd-item",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}).Work())
 	require.NoError(t, o.Err)
@@ -84,9 +86,12 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 		require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "a%20b"), 0o700))
 		syncfixture.WriteExecTestFile(t, syncRoot, "a%20b/x.txt", "content")
 
-		return e.ExecuteUpload(t.Context(), (&ActionForTest{
-			Type: syncdomain.ActionUpload, Path: "a%20b/x.txt", ItemID: "x-item",
-			DriveID: driveid.New(synctest.TestDriveID), Folders: map[string]string{"a%20b": "folder-a"},
+		return e.ExecuteUpload(t.Context(), (&StepForTest{
+			Does:    UploadForTest,
+			Path:    "a%20b/x.txt",
+			ItemID:  "x-item",
+			DriveID: driveid.New(synctest.TestDriveID),
+			Folders: map[string]string{"a%20b": "folder-a"},
 		}).Work())
 	}
 

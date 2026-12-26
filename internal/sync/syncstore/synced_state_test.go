@@ -129,9 +129,9 @@ func TestCheckpoint_PreservesObservationIssuesAndRetryWork(t *testing.T) {
 	// retry_work is no longer timestamp-diagnostic storage and is likewise not
 	// checkpoint-pruned.
 	_, err = mgr.db.ExecContext(ctx,
-		`INSERT INTO retry_work (item, path, old_path, action_type, attempt_count, last_try_at)
-		 VALUES (1, ?, ?, ?, ?, ?)`,
-		"/pending-issue.txt", "", "upload", 1, oldTime)
+		`INSERT INTO retry_work (item, path, old_path, side, kind, attempt_count, last_try_at)
+		 VALUES (1, ?, ?, 1, 'make', ?, ?)`,
+		"/pending-issue.txt", "", 1, oldTime)
 	require.NoError(t, err)
 
 	require.NoError(t, mgr.Checkpoint(ctx))
@@ -240,10 +240,8 @@ func seedDurableRecoveryTruth(
 		}},
 		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueInvalidFilename},
 	}))
-	require.NoError(t, mgr.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("retry-later.txt"),
-		Path:         "retry-later.txt",
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, mgr.UpsertRetryWorkForTest(ctx, &RetryWorkRow{
+		RetryWork:    RetryWorkForTest(syncfixture.ItemAt("retry-later.txt"), "make on OneDrive", "retry-later.txt", ""),
 		AttemptCount: 2,
 		NextRetryAt:  now.Add(time.Minute).UnixNano(),
 	}))
@@ -252,11 +250,7 @@ func seedDurableRecoveryTruth(
 		TrialInterval: time.Minute,
 		NextTrialAt:   now.Add(time.Minute),
 	}))
-	_, err := mgr.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
-		Item:       syncfixture.ItemAt("Shared/Docs/blocked.txt"),
-		Path:       "Shared/Docs/blocked.txt",
-		ActionType: syncdomain.ActionUpload,
-	}, scopeKey, nil)
+	_, err := mgr.RecordBlockedRetryWork(ctx, RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/blocked.txt"), "make on OneDrive", "Shared/Docs/blocked.txt", ""), scopeKey, nil)
 	require.NoError(t, err)
 }
 
@@ -495,14 +489,18 @@ func TestSchemaBootstrap_Idempotent(t *testing.T) {
 func TestSyncStore_RefusesAnOutcomeWithoutAnItemID(t *testing.T) {
 	t.Parallel()
 
-	for _, action := range []syncdomain.ActionType{
-		syncdomain.ActionUpload, syncdomain.ActionDownload, syncdomain.ActionFolderCreate, syncdomain.ActionRemoteMove,
+	for _, tc := range []struct {
+		kind     syncdecide.StepKind
+		itemType syncdomain.ItemType
+	}{
+		{syncdecide.Make, syncdomain.ItemTypeFile},
+		{syncdecide.Make, syncdomain.ItemTypeFolder},
+		{syncdecide.Move, syncdomain.ItemTypeFile},
 	} {
-		t.Run(action.String(), func(t *testing.T) {
+		t.Run(string(tc.kind)+" "+tc.itemType.String(), func(t *testing.T) {
 			t.Parallel()
 
-			mgr := newTestStore(t)
-			requireStepWithoutIDRefused(t, mgr, action)
+			requireStepWithoutIDRefused(t, newTestStore(t), tc.kind, tc.itemType)
 		})
 	}
 }
@@ -510,19 +508,15 @@ func TestSyncStore_RefusesAnOutcomeWithoutAnItemID(t *testing.T) {
 // requireStepWithoutIDRefused records a step that made or moved something on
 // OneDrive without saying which item it is. It would be the row "" of what
 // OneDrive holds, which is the synced folder, and the next one would rewrite it.
-func requireStepWithoutIDRefused(t *testing.T, store *SyncStore, action syncdomain.ActionType) {
+func requireStepWithoutIDRefused(t *testing.T, store *SyncStore, kind syncdecide.StepKind, itemType syncdomain.ItemType) {
 	t.Helper()
 
 	step := &syncdecide.Step{
-		Kind: syncdecide.Make, Item: 1, Type: syncdomain.ItemTypeFile, Side: syncdecide.OneDrive,
+		Kind: kind, Item: 1, Type: itemType, Side: syncdecide.OneDrive,
 		To: syncdecide.Place{Name: "no-id.txt"}, Version: 1,
 	}
 	item := syncdecide.Item{Key: 1, Type: step.Type}
-	switch action { //nolint:exhaustive // the others make nothing
-	case syncdomain.ActionFolderCreate:
-		step.Type, item.Type = syncdomain.ItemTypeFolder, syncdomain.ItemTypeFolder
-	case syncdomain.ActionRemoteMove:
-		step.Kind = syncdecide.Move
+	if kind == syncdecide.Move {
 		step.Before = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "old.txt"}, Version: 1}
 		item.Sides[syncdecide.OneDrive] = step.Before
 	}

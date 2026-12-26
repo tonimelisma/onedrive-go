@@ -23,11 +23,11 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 				Key: syncdomain.SKPermRemoteWrite("Shared/Docs"),
 			},
 		},
-		BlockedRetryWork: []syncdomain.RetryWorkRow{
-			{Item: syncfixture.ItemAt("Shared/Docs/b.txt"), Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
-			{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
-			{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
-			{Item: syncfixture.ItemAt("Shared/Docs/c.txt"), Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+		BlockedRetryWork: []RetryWorkRow{
+			{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/b.txt"), "make on OneDrive", "Shared/Docs/b.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/c.txt"), "make on OneDrive", "Shared/Docs/c.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		},
 	})
 
@@ -60,9 +60,9 @@ func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHo
 
 	snapshot := &DriveStatusSnapshot{DriveConditions: DriveConditions{
 		RetryingItems: 1,
-		RetryingWork:  []syncdomain.RetryWorkRow{{Item: syncfixture.ItemAt("a.txt"), Path: "a.txt", ActionType: syncdomain.ActionUpload, AttemptCount: 3}},
-		ActionableRetryWork: []syncdomain.RetryWorkRow{
-			{Item: syncfixture.ItemAt("deep"), Path: "deep", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1},
+		RetryingWork:  []RetryWorkRow{{RetryWork: RetryWorkForTest(syncfixture.ItemAt("a.txt"), "make on OneDrive", "a.txt", ""), AttemptCount: 3}},
+		ActionableRetryWork: []RetryWorkRow{
+			{RetryWork: RetryWorkForTest(syncfixture.ItemAt("deep"), "make on OneDrive", "deep", ""), ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1},
 		},
 		ObservationIssues: []syncdomain.ObservationIssueRow{
 			{Path: "CON", IssueType: syncdomain.IssueInvalidFilename},
@@ -70,7 +70,7 @@ func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHo
 			{Path: "Docs/.interrupted-removal", IssueType: syncdomain.IssueLocalInterruptedRemoval},
 		},
 		BlockScopes:      []*syncdomain.BlockScope{{Key: syncdomain.SKPermRemoteWrite("Shared/Docs")}},
-		BlockedRetryWork: []syncdomain.RetryWorkRow{{Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")}},
+		BlockedRetryWork: []RetryWorkRow{{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")}},
 		HeldDeletes:      []HeldDeleteRow{{Path: "gone-1.txt", Side: string(syncdomain.DeleteSafetySideRemote)}},
 	}}
 

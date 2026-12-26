@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -123,7 +124,7 @@ func (rt *engineFlow) drainLoopDone(p *runPipeline) bool {
 func (rt *engineFlow) handleDrainingCompletion(
 	ctx context.Context,
 	p *runPipeline,
-	completion *syncdomain.ActionCompletion,
+	completion *syncexec.Completion,
 	ok bool,
 ) (bool, error) {
 	if !ok {

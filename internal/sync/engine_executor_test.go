@@ -36,8 +36,8 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
 	e := syncexec.NewExecution(cfg)
 
-	action := &syncexec.ActionForTest{
-		Type:    syncdomain.ActionDownload,
+	action := &syncexec.StepForTest{
+		Does:    syncexec.DownloadForTest,
 		Path:    "hash-reject.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
@@ -51,7 +51,7 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, driveops.ErrDownloadIntegrity)
 	assert.Equal(t, 3, callCount, "1 initial + 2 retries")
-	assert.Equal(t, syncdomain.IssueDownloadIntegrity, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Err})))
+	assert.Equal(t, syncdomain.IssueDownloadIntegrity, issueTypeForResult(syncexec.CompletionForTest(&syncexec.Completion{Err: o.Err})))
 
 	assert.NoFileExists(t, filepath.Join(syncRoot, "hash-reject.txt"), "the error page is never renamed into place")
 }
@@ -73,8 +73,8 @@ func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitSyncedState(t *testing.
 	e := syncexec.NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "short.txt", "hello")
 
-	o := e.ExecuteUpload(t.Context(), (&syncexec.ActionForTest{
-		Type:    syncdomain.ActionUpload,
+	o := e.ExecuteUpload(t.Context(), (&syncexec.StepForTest{
+		Does:    syncexec.UploadForTest,
 		Path:    "short.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}).Work())
@@ -83,5 +83,5 @@ func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitSyncedState(t *testing.
 	// as one converged synced row, never differing from either half again.
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, driveops.ErrUploadVerificationFailed)
-	assert.Equal(t, syncdomain.IssueUploadVerification, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Err})))
+	assert.Equal(t, syncdomain.IssueUploadVerification, issueTypeForResult(syncexec.CompletionForTest(&syncexec.Completion{Err: o.Err})))
 }

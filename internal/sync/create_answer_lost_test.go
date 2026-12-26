@@ -87,7 +87,7 @@ func TestUploadNewFile_CreateWhoseAnswerWasLostIsFinishedByTheRetry(t *testing.T
 			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 			e, syncRoot := newScenarioCreateExecutor(t, remote)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", tc.content)
-			action := &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}
+			action := &syncexec.StepForTest{Does: syncexec.UploadForTest, Path: "doc.txt"}
 
 			loseCreateAnswers(remote, true)
 			action.Begun = syncexec.NotedCreateForTest(time.Now())
@@ -142,7 +142,7 @@ func TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate(t *testin
 			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 			e, syncRoot := newScenarioCreateExecutorOn(t, remote, remote.client(t), now)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "watch-4.txt", "the words the user wrote\n")
-			action := &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "watch-4.txt"}
+			action := &syncexec.StepForTest{Does: syncexec.UploadForTest, Path: "watch-4.txt"}
 			upload := func() (*driveops.UploadResult, error) {
 				clock = clock.Add(time.Second)
 				if action.Begun == nil {
@@ -195,7 +195,7 @@ func TestUploadNewFile_ConflictOnAFileNotListedYetKeepsThePriorIntent(t *testing
 	client := remote.client(t)
 	e, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
-	action := &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}
+	action := &syncexec.StepForTest{Does: syncexec.UploadForTest, Path: "doc.txt"}
 	loseCreateAnswers(remote, true)
 	action.Begun = syncexec.NotedCreateForTest(time.Now())
 	_, lostErr := tryNewFile(t.Context(), e, action, remote.driveID, local)
@@ -268,7 +268,7 @@ func TestUploadNewFile_ConflictNeverClaimsAFileThatIsNotItsOwnEmptyCreate(t *tes
 			now := func() time.Time { return clock }
 			e, syncRoot := newScenarioCreateExecutorOn(t, remote, remote.client(t), now)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
-			action := &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}
+			action := &syncexec.StepForTest{Does: syncexec.UploadForTest, Path: "doc.txt"}
 			if tc.priorIntent {
 				action.Begun = syncexec.NotedCreateForTest(clock)
 			}
@@ -317,7 +317,7 @@ func TestUploadNewFile_ClaimNeverOverwritesContentWrittenMeanwhile(t *testing.T)
 			client := remote.client(t)
 			e, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
-			action := &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}
+			action := &syncexec.StepForTest{Does: syncexec.UploadForTest, Path: "doc.txt"}
 			loseCreateAnswers(remote, true)
 			action.Begun = syncexec.NotedCreateForTest(time.Now())
 			_, lostErr := tryNewFile(t.Context(), e, action, remote.driveID, local)

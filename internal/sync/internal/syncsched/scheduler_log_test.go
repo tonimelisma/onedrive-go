@@ -20,9 +20,10 @@ func TestSchedulerLogsHoldsAndScopes(t *testing.T) {
 
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	service := syncdomain.SKService()
-	failure := syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		Item: syncfixture.ItemAt("a.txt"),
-		Path: "a.txt", ActionType: syncdomain.ActionUpload, HTTPStatus: 500, Err: assert.AnError,
+	failure := syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("a.txt")), Path: "a.txt"},
+		HTTPStatus: 500,
+		Err:        assert.AnError,
 	})
 	tests := []struct {
 		name    string
@@ -40,7 +41,7 @@ func TestSchedulerLogsHoldsAndScopes(t *testing.T) {
 			name:    "held for a retry",
 			run:     func(s *Scheduler) { s.Hold(upload(3, "a.txt"), HeldRetry, syncdomain.ScopeKey{}, now) },
 			message: "holding action",
-			attrs:   map[string]string{"action_id": "3", "action": "upload", "path": "a.txt", "reason": "retry", "next_retry": now.String()},
+			attrs:   map[string]string{"action_id": "3", "step": "make on OneDrive", "path": "a.txt", "reason": "retry", "next_retry": now.String()},
 		},
 		{
 			name:    "held under a scope",
@@ -53,7 +54,7 @@ func TestSchedulerLogsHoldsAndScopes(t *testing.T) {
 			run: func(s *Scheduler) {
 				ta := upload(3, "a.txt")
 				s.Hold(ta, HeldScope, service, time.Time{})
-				s.Release(syncdomain.RetryWorkForAction(&ta.Action).Key())
+				s.Release(ta.Step.Task())
 			},
 			message: "released held action",
 			attrs:   map[string]string{"path": "a.txt", "scope_key": service.String()},

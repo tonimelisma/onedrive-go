@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -43,10 +44,8 @@ func TestPermissionProbe_HandleLocalPermission_DoesNotPersistDurableState(t *tes
 	ph, syncRoot := newTestPermHandler(t, nil)
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "accessible"), 0o750))
 
-	evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		Item:              syncfixture.ItemAt("accessible/file.txt"),
-		Path:              "accessible/file.txt",
-		ActionType:        syncdomain.ActionDownload,
+	evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:          &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("accessible/file.txt")), Path: "accessible/file.txt"},
 		Err:               os.ErrPermission,
 		ErrMsg:            "permission denied",
 		FailureCapability: syncdomain.PermissionCapabilityLocalRead,
@@ -81,10 +80,8 @@ func TestPermissionApply_ActivateTimedRemoteWriteScope_PersistsRetryWorkAndScope
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
-	require.NoError(t, flow.applyPermissionFailureEvidence(t.Context(), nil, &syncdomain.ActionCompletion{
-		Item:       syncfixture.ItemAt("Shared/Docs/file.txt"),
-		Path:       "Shared/Docs/file.txt",
-		ActionType: syncdomain.ActionUpload,
+	require.NoError(t, flow.applyPermissionFailureEvidence(t.Context(), &syncexec.Completion{
+		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")), Path: "Shared/Docs/file.txt"},
 	}, permissionEvidence{
 		Kind:         permissionEvidenceBoundaryDenied,
 		BoundaryPath: "Shared/Docs",
@@ -120,18 +117,16 @@ func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	folder := filepath.Join(syncRoot, "Private")
 	require.NoError(t, os.Mkdir(folder, 0o000))
-	current := flow.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("Private/file.txt"), Path: "Private/file.txt",
-	}, 1)
+	current := flow.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("Private/file.txt")),
+		Path: "Private/file.txt",
+	})
 
-	handled, err := flow.maybeHandlePermissionFailure(t.Context(), &syncdomain.ResultDecision{}, current,
-		syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			Item:       syncfixture.ItemAt("Private/file.txt"),
-			Path:       "Private/file.txt",
-			ActionType: syncdomain.ActionUpload,
-			Err:        os.ErrPermission,
-			ErrMsg:     "permission denied",
-		}), syncfixture.EmptySyncedState())
+	handled, err := flow.maybeHandlePermissionFailure(t.Context(), &syncdomain.ResultDecision{}, syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork: current,
+		Err:      os.ErrPermission,
+		ErrMsg:   "permission denied",
+	}), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	require.True(t, handled)
 
@@ -145,7 +140,7 @@ func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 	assert.Empty(t, blockScopes)
 
 	require.NoError(t, os.Chmod(folder, 0o700)) //nolint:gosec // a folder the test's own user may read and enter
-	assert.Equal(t, []syncdomain.RetryWorkKey{rows[0].Work().Key()},
+	assert.Equal(t, []syncdecide.Task{rows[0].Task},
 		flow.sched.DueRetries(time.Unix(0, rows[0].NextRetryAt)), "the action runs again when its retry is due")
 }
 
@@ -165,10 +160,8 @@ func TestPermissionApply_KnownActiveBoundary_DoesNotPersistOrArmRetryTimer(t *te
 		NextTrialAt:   time.Unix(61, 0),
 	}))
 
-	require.NoError(t, flow.applyPermissionFailureEvidence(t.Context(), nil, &syncdomain.ActionCompletion{
-		Item:       syncfixture.ItemAt("Shared/Docs/file.txt"),
-		Path:       "Shared/Docs/file.txt",
-		ActionType: syncdomain.ActionUpload,
+	require.NoError(t, flow.applyPermissionFailureEvidence(t.Context(), &syncexec.Completion{
+		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Docs/file.txt")), Path: "Shared/Docs/file.txt"},
 	}, permissionEvidence{
 		Kind:         permissionEvidenceKnownActiveBoundary,
 		BoundaryPath: "Shared/Docs",
@@ -200,18 +193,19 @@ func TestPermissionFailure_TheTrialSaysTheSameAsAnOrdinaryFailure(t *testing.T) 
 			slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
 		require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "a.txt"), []byte("a"), 0o600))
 		flow := testEngineFlow(t, eng)
-		completion := &syncdomain.ActionCompletion{
-			Item: syncfixture.ItemAt("a.txt"),
-			Path: "a.txt", ActionType: syncdomain.ActionUpload, Err: os.ErrPermission, ErrMsg: "open a.txt: permission denied",
+		completion := &syncexec.Completion{
+			StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("a.txt")), Path: "a.txt"},
+			Err:      os.ErrPermission,
+			ErrMsg:   "open a.txt: permission denied",
 		}
 
 		if trial {
-			completion.TrialScopeKey = syncdomain.SKService()
+			completion.Trial = syncdomain.SKService()
 			_, persisted, err := flow.applyTrialPermissionReclassification(t.Context(), completion, nil)
 			require.NoError(t, err)
 			require.True(t, persisted)
 		} else {
-			handled, err := flow.maybeHandlePermissionFailure(t.Context(), &syncdomain.ResultDecision{}, nil, completion, nil)
+			handled, err := flow.maybeHandlePermissionFailure(t.Context(), &syncdomain.ResultDecision{}, endedForTest(flow, completion), nil)
 			require.NoError(t, err)
 			require.True(t, handled)
 		}

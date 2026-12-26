@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-2.10.5, R-6.8.9
@@ -20,13 +21,7 @@ func TestStartRuntimeStage_ReleasesDueHeldTrialImmediately(t *testing.T) {
 
 	scopeKey := syncdomain.SKService()
 	runtime := plannedUploads(t, flow, "held.txt")
-	runtime.RetryRows = []syncdomain.RetryWorkRow{{
-		Item:         1,
-		Path:         "held.txt",
-		ActionType:   syncdomain.ActionUpload,
-		ScopeKey:     scopeKey,
-		AttemptCount: 1,
-	}}
+	runtime.RetryRows = []syncstore.RetryWorkRow{{RetryWork: syncstore.RetryWorkForTest(1, "make on OneDrive", "held.txt", ""), ScopeKey: scopeKey, AttemptCount: 1}}
 	runtime.BlockScopes = []*syncdomain.BlockScope{{
 		Key:           scopeKey,
 		TrialInterval: 10 * time.Second,
@@ -38,8 +33,8 @@ func TestStartRuntimeStage_ReleasesDueHeldTrialImmediately(t *testing.T) {
 	require.True(t, dispatched)
 	require.Len(t, outbox, 1)
 
-	assert.Equal(t, "held.txt", outbox[0].Action.Path)
-	assert.True(t, outbox[0].IsTrial)
-	assert.Equal(t, scopeKey, outbox[0].TrialScopeKey)
+	assert.Equal(t, "held.txt", outbox[0].Path)
+	assert.False(t, outbox[0].Trial.IsZero())
+	assert.Equal(t, scopeKey, outbox[0].Trial)
 	assert.Zero(t, flow.sched.HeldCount())
 }

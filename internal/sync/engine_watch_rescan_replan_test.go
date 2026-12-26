@@ -72,7 +72,7 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, applied)
 	require.Len(t, rt.currentOutbox(), 1, "the edit is planned as one upload")
-	require.Equal(t, syncdomain.ActionUpload, rt.currentOutbox()[0].Action.Type)
+	require.Equal(t, "make on OneDrive", rt.currentOutbox()[0].Step.String())
 	require.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "installing the plan leaves no dirty signal behind")
 
 	// The observer's safety scan of the unchanged tree, exactly as watch
@@ -107,7 +107,7 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	dispatchCh, next := rt.dispatchChannelForOutbox()
 	require.GreaterOrEqual(t, next, 0, "the admitted upload is still dispatchable")
 	assert.NotNil(t, dispatchCh)
-	assert.Equal(t, "edited.txt", rt.currentOutbox()[next].Action.Path)
+	assert.Equal(t, "edited.txt", rt.currentOutbox()[next].Path)
 	assert.Equal(t, 0, eng.collector().Snapshot().SupersededPendingReplanRetirementCount)
 }
 

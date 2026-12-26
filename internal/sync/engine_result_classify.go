@@ -8,6 +8,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -22,10 +23,10 @@ const (
 	resultFatal      = errclass.ClassFatal
 )
 
-// classifyResult is a pure function that maps an ActionCompletion to a
+// classifyResult is a pure function that maps a Completion to a
 // single ResultDecision. No side effects — classification is separate from
 // routing.
-func classifyResult(r *syncdomain.ActionCompletion) syncdomain.ResultDecision {
+func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 	if r.Success {
 		return withRuntimeSummary(&syncdomain.ResultDecision{
 			Class:     resultSuccess,
@@ -120,11 +121,11 @@ func classifyResult(r *syncdomain.ActionCompletion) syncdomain.ResultDecision {
 
 // isLiveRunCancel reports an action canceled while its run went on: something
 // narrower than the run canceled it.
-func isLiveRunCancel(r *syncdomain.ActionCompletion) bool {
+func isLiveRunCancel(r *syncexec.Completion) bool {
 	return !r.RunEnded && errors.Is(r.Err, context.Canceled)
 }
 
-func classifyHTTPResult(r *syncdomain.ActionCompletion) (syncdomain.ResultDecision, bool) {
+func classifyHTTPResult(r *syncexec.Completion) (syncdomain.ResultDecision, bool) {
 	answer := r.ServerAnswer
 	scopeEvidence := deriveScopeKey(r)
 	conditionType := issueTypeForResult(r)
@@ -188,7 +189,7 @@ func retryWithScopeEvidence(scopeEvidence syncdomain.ScopeKey, conditionType syn
 	})
 }
 
-func classifyLocalResult(r *syncdomain.ActionCompletion) syncdomain.ResultDecision {
+func classifyLocalResult(r *syncexec.Completion) syncdomain.ResultDecision {
 	conditionType := issueTypeForResult(r)
 
 	switch driveops.ClassifyLocalError(r.Err) {
@@ -251,11 +252,11 @@ func withRuntimeSummary(decision *syncdomain.ResultDecision) syncdomain.ResultDe
 // ScopeKeyForResult, the single source of truth for server answer -> scope
 // key. Returns the zero-value ScopeKey for answers that are not scope
 // evidence.
-func deriveScopeKey(r *syncdomain.ActionCompletion) syncdomain.ScopeKey {
+func deriveScopeKey(r *syncexec.Completion) syncdomain.ScopeKey {
 	return syncdomain.ScopeKeyForResult(r.ServerAnswer, r.DriveID)
 }
 
-func issueTypeForResult(r *syncdomain.ActionCompletion) syncdomain.IssueType {
+func issueTypeForResult(r *syncexec.Completion) syncdomain.IssueType {
 	if issueType, ok := issueTypeForHTTPResult(r); ok {
 		return issueType
 	}
@@ -266,7 +267,7 @@ func issueTypeForResult(r *syncdomain.ActionCompletion) syncdomain.IssueType {
 	return ""
 }
 
-func issueTypeForHTTPResult(r *syncdomain.ActionCompletion) (syncdomain.IssueType, bool) {
+func issueTypeForHTTPResult(r *syncexec.Completion) (syncdomain.IssueType, bool) {
 	if r == nil {
 		return "", false
 	}
@@ -301,7 +302,7 @@ func serverAnswerIssueTypes() map[syncdomain.ServerAnswer]syncdomain.IssueType {
 	}
 }
 
-func issueTypeForForbiddenResult(r *syncdomain.ActionCompletion) syncdomain.IssueType {
+func issueTypeForForbiddenResult(r *syncexec.Completion) syncdomain.IssueType {
 	switch effectiveRemotePermissionCapability(r) {
 	case syncdomain.PermissionCapabilityRemoteRead:
 		return syncdomain.IssueRemoteReadDenied
@@ -315,7 +316,7 @@ func issueTypeForForbiddenResult(r *syncdomain.ActionCompletion) syncdomain.Issu
 	}
 }
 
-func issueTypeForFilesystemResult(r *syncdomain.ActionCompletion) (syncdomain.IssueType, bool) {
+func issueTypeForFilesystemResult(r *syncexec.Completion) (syncdomain.IssueType, bool) {
 	if r == nil {
 		return "", false
 	}
@@ -372,7 +373,7 @@ func issueTypeForSentinelResult(err error) (syncdomain.IssueType, bool) {
 	}
 }
 
-func issueTypeForLocalPermissionResult(r *syncdomain.ActionCompletion) syncdomain.IssueType {
+func issueTypeForLocalPermissionResult(r *syncexec.Completion) syncdomain.IssueType {
 	switch effectiveLocalPermissionCapability(r) {
 	case syncdomain.PermissionCapabilityLocalRead:
 		return syncdomain.IssueLocalReadDenied
@@ -386,59 +387,34 @@ func issueTypeForLocalPermissionResult(r *syncdomain.ActionCompletion) syncdomai
 	}
 }
 
-func effectiveRemotePermissionCapability(r *syncdomain.ActionCompletion) syncdomain.PermissionCapability {
-	if r == nil {
-		return syncdomain.PermissionCapabilityUnknown
-	}
-	if r.FailureCapability == syncdomain.PermissionCapabilityRemoteRead || r.FailureCapability == syncdomain.PermissionCapabilityRemoteWrite {
+// effectiveRemotePermissionCapability is what OneDrive refused the step: what the
+// executor says, or else what a step on its side does there.
+func effectiveRemotePermissionCapability(r *syncexec.Completion) syncdomain.PermissionCapability {
+	switch {
+	case r.FailureCapability == syncdomain.PermissionCapabilityRemoteRead || r.FailureCapability == syncdomain.PermissionCapabilityRemoteWrite:
 		return r.FailureCapability
-	}
-	if !hasPermissionActionContext(r) {
-		return syncdomain.PermissionCapabilityUnknown
-	}
-
-	switch r.ActionType {
-	case syncdomain.ActionDownload:
-		return syncdomain.PermissionCapabilityRemoteRead
-	case syncdomain.ActionUpload, syncdomain.ActionRemoteDelete, syncdomain.ActionRemoteMove, syncdomain.ActionFolderCreate:
+	case r.Step.Side == syncdecide.OneDrive:
 		return syncdomain.PermissionCapabilityRemoteWrite
-	case syncdomain.ActionConflictCopy, syncdomain.ActionLocalDelete, syncdomain.ActionLocalMove:
-		return syncdomain.PermissionCapabilityUnknown
-	default:
-		panic(syncdomain.OutsideTheEnum(r.ActionType))
+	case r.Step.MovesContent():
+		return syncdomain.PermissionCapabilityRemoteRead
 	}
+
+	return syncdomain.PermissionCapabilityUnknown
 }
 
-func effectiveLocalPermissionCapability(r *syncdomain.ActionCompletion) syncdomain.PermissionCapability {
-	if r == nil {
-		return syncdomain.PermissionCapabilityUnknown
-	}
-	if r.FailureCapability == syncdomain.PermissionCapabilityLocalRead || r.FailureCapability == syncdomain.PermissionCapabilityLocalWrite {
+// effectiveLocalPermissionCapability is what this computer refused the step, as
+// effectiveRemotePermissionCapability tells it of OneDrive.
+func effectiveLocalPermissionCapability(r *syncexec.Completion) syncdomain.PermissionCapability {
+	switch {
+	case r.FailureCapability == syncdomain.PermissionCapabilityLocalRead || r.FailureCapability == syncdomain.PermissionCapabilityLocalWrite:
 		return r.FailureCapability
-	}
-	if !hasPermissionActionContext(r) {
-		return syncdomain.PermissionCapabilityUnknown
-	}
-
-	switch r.ActionType {
-	case syncdomain.ActionUpload:
-		return syncdomain.PermissionCapabilityLocalRead
-	case syncdomain.ActionDownload, syncdomain.ActionLocalDelete, syncdomain.ActionLocalMove, syncdomain.ActionFolderCreate,
-		syncdomain.ActionConflictCopy:
+	case r.Step.Side == syncdecide.Here:
 		return syncdomain.PermissionCapabilityLocalWrite
-	case syncdomain.ActionRemoteDelete, syncdomain.ActionRemoteMove:
-		return syncdomain.PermissionCapabilityUnknown
-	default:
-		panic(syncdomain.OutsideTheEnum(r.ActionType))
-	}
-}
-
-func hasPermissionActionContext(r *syncdomain.ActionCompletion) bool {
-	if r == nil {
-		return false
+	case r.Step.MovesContent():
+		return syncdomain.PermissionCapabilityLocalRead
 	}
 
-	return r.ActionID != 0 || r.Path != "" || !r.DriveID.IsZero()
+	return syncdomain.PermissionCapabilityUnknown
 }
 
 // conditionKeyForRuntimeResult maps one execution-time classified result into

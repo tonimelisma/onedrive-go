@@ -129,7 +129,7 @@ func buildSyncStateInfo(
 
 // retryingPaths names the work behind the "Retrying" count, which on its own
 // gave no way to find out what kept failing.
-func retryingPaths(rows []syncdomain.RetryWorkRow, verbose bool, limit int) []string {
+func retryingPaths(rows []syncstore.RetryWorkRow, verbose bool, limit int) []string {
 	paths := make([]string, 0, len(rows))
 	for i := range rows {
 		if !verbose && len(paths) >= limit {
@@ -139,7 +139,7 @@ func retryingPaths(rows []syncdomain.RetryWorkRow, verbose bool, limit int) []st
 		if rows[i].OldPath != "" && rows[i].OldPath != rows[i].Path {
 			path = rows[i].OldPath + " -> " + rows[i].Path
 		}
-		paths = append(paths, fmt.Sprintf("%s (%s, %s)", path, rows[i].ActionType.String(), humanunit.Count(rows[i].AttemptCount, "attempt")))
+		paths = append(paths, fmt.Sprintf("%s (%s, %s)", path, rows[i].String(), humanunit.Count(rows[i].AttemptCount, "attempt")))
 	}
 
 	return paths

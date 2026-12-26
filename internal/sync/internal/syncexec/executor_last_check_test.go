@@ -38,8 +38,8 @@ func TestExecuteDownload_ASaveWhileTheStepIsWrittenDownIsKept(t *testing.T) {
 				},
 			}, &syncfixture.ExecutorMockUploader{})
 			path := filepath.Join(root, "a.txt")
-			action := &ActionForTest{
-				Type: syncdomain.ActionDownload, Path: "a.txt", DriveID: driveid.New(synctest.TestDriveID), ItemID: "item-a",
+			action := &StepForTest{
+				Does: DownloadForTest, Path: "a.txt", DriveID: driveid.New(synctest.TestDriveID), ItemID: "item-a",
 			}
 			if synced != "" {
 				syncfixture.WriteExecTestFile(t, root, "a.txt", synced)
@@ -87,8 +87,8 @@ func TestExecuteRemoteDelete_AnEntryBackWhileOneDriveIsAskedIsSuperseded(t *test
 			return nil
 		},
 	}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	action := &ActionForTest{
-		Type: syncdomain.ActionRemoteDelete, Path: "d", DriveID: driveID, ItemID: "item-d",
+	action := &StepForTest{
+		Does: RemoteDeleteForTest, Path: "d", DriveID: driveID, ItemID: "item-d",
 		Remote: &ThereForTest{ItemID: "item-d", DriveID: driveID, ItemType: syncdomain.ItemTypeFolder, ETag: "e1"},
 	}
 

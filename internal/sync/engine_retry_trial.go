@@ -7,6 +7,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 const (
@@ -20,7 +21,7 @@ const (
 func (rt *engineFlow) releaseDueHeldWork(
 	ctx context.Context,
 	trial bool,
-) ([]*syncdomain.TrackedAction, error) {
+) ([]*syncexec.StepWork, error) {
 	started, completed := engineDebugEventRetryHeldReleaseStarted, engineDebugEventRetryHeldReleaseCompleted
 	if trial {
 		started, completed = engineDebugEventTrialHeldReleaseStarted, engineDebugEventTrialHeldReleaseCompleted
@@ -44,7 +45,7 @@ func (rt *engineFlow) releaseDueHeldWork(
 // failure is returned like any other store write failure in the completion
 // path: left behind, the row keeps `status` listing a file that just synced
 // as retrying and schedules a redundant retry.
-func (flow *engineFlow) clearRetryWorkOnSuccess(ctx context.Context, work syncdomain.RetryWork) error {
+func (flow *engineFlow) clearRetryWorkOnSuccess(ctx context.Context, work syncstore.RetryWork) error {
 	// The action has already succeeded, so recording that is bookkeeping of
 	// a finished effect: like the outcome commit it runs detached from
 	// cancellation, or a shutdown that lands between the effect and this
@@ -65,30 +66,9 @@ func (flow *engineFlow) clearRetryWorkOnSuccess(ctx context.Context, work syncdo
 	return nil
 }
 
-func (flow *engineFlow) clearRetryWorkOnSuperseded(
-	ctx context.Context, r *syncdomain.ActionCompletion, current *syncdomain.TrackedAction,
-) error {
-	if current != nil {
-		return flow.resolveRetryWorkAndLogResolution(
-			ctx,
-			syncdomain.RetryWorkForAction(&current.Action),
-			retryResolutionSourceActionSuperseded,
-		)
-	}
-	if r == nil {
-		return nil
-	}
-
-	return flow.resolveRetryWorkAndLogResolution(
-		ctx,
-		syncdomain.RetryWorkForCompletion(r),
-		retryResolutionSourceActionSuperseded,
-	)
-}
-
 func (flow *engineFlow) resolveRetryWorkAndLogResolution(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work syncstore.RetryWork,
 	resolutionSource string,
 ) error {
 	row, found, err := flow.retryWork.resolve(ctx, flow.deps.store, work)
@@ -96,7 +76,7 @@ func (flow *engineFlow) resolveRetryWorkAndLogResolution(
 		return err
 	}
 	// The work succeeded: whatever the store had, nothing holds it any more.
-	flow.sched.Release(work.Key())
+	flow.sched.Release(work.Task)
 	if !found || row == nil {
 		return nil
 	}
@@ -105,7 +85,7 @@ func (flow *engineFlow) resolveRetryWorkAndLogResolution(
 		slog.String("path", row.Path),
 		slog.String("condition_type", string(row.ConditionType)),
 		slog.String("scope_key", row.ScopeKey.String()),
-		slog.String("action_type", row.ActionType.String()),
+		slog.String("step", row.String()),
 		slog.Int("attempt_count", row.AttemptCount),
 		slog.String("resolution_source", resolutionSource),
 	)

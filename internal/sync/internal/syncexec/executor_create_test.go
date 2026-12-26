@@ -41,8 +41,10 @@ func TestExecutor_Upload_CreateConflictIsAStalePrecondition(t *testing.T) {
 	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "x.docx", "mine")
 
-	o := e.ExecuteUpload(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionUpload, Path: "x.docx", DriveID: driveid.New(synctest.TestDriveID),
+	o := e.ExecuteUpload(t.Context(), (&StepForTest{
+		Does:    UploadForTest,
+		Path:    "x.docx",
+		DriveID: driveid.New(synctest.TestDriveID),
 	}).Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
@@ -71,8 +73,10 @@ func TestExecutor_Upload_OverwriteIsConditionalOnThePreflightETag(t *testing.T) 
 	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "known.txt", "content")
 
-	o := e.ExecuteUpload(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionUpload, Path: "known.txt", ItemID: "known-item-id",
+	o := e.ExecuteUpload(t.Context(), (&StepForTest{
+		Does:    UploadForTest,
+		Path:    "known.txt",
+		ItemID:  "known-item-id",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}).Work())
 	require.NoError(t, o.Err)
@@ -92,8 +96,10 @@ func TestExecutor_Upload_OverwriteRaceWithARemoteEditIsAStalePrecondition(t *tes
 	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "known.txt", "content")
 
-	o := e.ExecuteUpload(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionUpload, Path: "known.txt", ItemID: "known-item-id",
+	o := e.ExecuteUpload(t.Context(), (&StepForTest{
+		Does:    UploadForTest,
+		Path:    "known.txt",
+		ItemID:  "known-item-id",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}).Work())
 	require.Error(t, o.Err)
@@ -120,8 +126,9 @@ func TestExecutor_CreateRemoteFolder_ConflictAdoptsTheSameNamedFolder(t *testing
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
 
-	o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
+	o := e.ExecuteFolderCreate(t.Context(), (&StepForTest{
+		Does: RemoteFolderForTest,
+		Path: "photos",
 	}).Work())
 	require.NoError(t, o.Err)
 	assert.Equal(t, "existing-folder", o.Facts.ID)
@@ -145,8 +152,9 @@ func TestExecutor_CreateRemoteFolder_ConflictWithAnotherSpellingIsADurableCollis
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
 
-	o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
+	o := e.ExecuteFolderCreate(t.Context(), (&StepForTest{
+		Does: RemoteFolderForTest,
+		Path: "photos",
 	}).Work())
 	require.Error(t, o.Err)
 	var taken *RemoteNameTakenError
@@ -251,8 +259,9 @@ func TestExecutor_CreateRemoteFolder_ConflictBesideATwinAdoptsNothing(t *testing
 			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			e := NewExecution(cfg)
 
-			o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
-				Type: syncdomain.ActionFolderCreate, Path: "K", CreateSide: syncdomain.CreateRemote,
+			o := e.ExecuteFolderCreate(t.Context(), (&StepForTest{
+				Does: RemoteFolderForTest,
+				Path: "K",
 			}).Work())
 			require.Error(t, o.Err)
 			assert.NotEqual(t, "twin", o.Facts.ID)
@@ -365,8 +374,9 @@ func TestExecutor_CreateRemoteFolder_ConflictReadsTheNameBeforeListing(t *testin
 			cfg, _ := newTestExecutorConfig(t, paged.itemClient(), &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			e := NewExecution(cfg)
 
-			o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
-				Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
+			o := e.ExecuteFolderCreate(t.Context(), (&StepForTest{
+				Does: RemoteFolderForTest,
+				Path: "photos",
 			}).Work())
 			assert.Equal(t, int32(1), paged.reads.Load(), "one read of the name")
 			assert.Equal(t, tc.wantPages, paged.pages.Load(), "the listing stops at the page that holds the name")
@@ -429,8 +439,10 @@ func TestExecutor_Upload_CreateConflictReadsTheNameBeforeListing(t *testing.T) {
 			e := NewExecution(cfg)
 			syncfixture.WriteExecTestFile(t, syncRoot, "x.docx", "mine")
 
-			o := e.ExecuteUpload(t.Context(), (&ActionForTest{
-				Type: syncdomain.ActionUpload, Path: "x.docx", DriveID: driveid.New(synctest.TestDriveID),
+			o := e.ExecuteUpload(t.Context(), (&StepForTest{
+				Does:    UploadForTest,
+				Path:    "x.docx",
+				DriveID: driveid.New(synctest.TestDriveID),
 			}).Work())
 			require.Error(t, o.Err)
 			assert.Equal(t, int32(1), paged.reads.Load(), "one read of the name")

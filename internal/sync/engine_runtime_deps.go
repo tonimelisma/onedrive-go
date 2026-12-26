@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -28,8 +29,8 @@ type runtimeDeps struct {
 	// activity feed, and activityListens reports whether that feed says a
 	// condition starts with a failure (Engine.emitActivity,
 	// Engine.activitySaysConditionStarts); nil publishes nothing.
-	activityFeed    func(*syncdomain.ActionCompletion, *syncdomain.ResultDecision, bool)
-	activityListens func(*syncdomain.ResultDecision, *syncdomain.ActionCompletion, bool) bool
+	activityFeed    func(*syncexec.Completion, *syncdomain.ResultDecision, bool)
+	activityListens func(*syncdomain.ResultDecision, *syncexec.Completion, bool) bool
 	// progressFeed publishes live progress (Engine.emitProgress); nil
 	// publishes nothing.
 	progressFeed func(Progress)
@@ -52,7 +53,7 @@ func newRuntimeDeps(engine *Engine, hooks *engineHooks) runtimeDeps {
 }
 
 // activity publishes a classified completion to the activity feed.
-func (d runtimeDeps) activity(r *syncdomain.ActionCompletion, decision *syncdomain.ResultDecision, conditionStarts bool) {
+func (d runtimeDeps) activity(r *syncexec.Completion, decision *syncdomain.ResultDecision, conditionStarts bool) {
 	if d.activityFeed != nil {
 		d.activityFeed(r, decision, conditionStarts)
 	}
@@ -61,7 +62,7 @@ func (d runtimeDeps) activity(r *syncdomain.ActionCompletion, decision *syncdoma
 // activitySaysConditionStarts reports whether the activity feed tells its
 // consumer that the condition that refused this failure starts with it.
 func (d runtimeDeps) activitySaysConditionStarts(
-	decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion, conditionStarts bool,
+	decision *syncdomain.ResultDecision, r *syncexec.Completion, conditionStarts bool,
 ) bool {
 	return d.activityListens != nil && d.activityListens(decision, r, conditionStarts)
 }

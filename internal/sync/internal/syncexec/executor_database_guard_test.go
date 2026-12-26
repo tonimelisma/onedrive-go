@@ -105,10 +105,13 @@ func TestExecutor_Download_RefusesNewDatabaseBesideALiveWAL(t *testing.T) {
 }
 
 // databaseDownload is a download that replaces the synced app.db.
-func databaseDownload() *ActionForTest {
-	return &ActionForTest{
-		Type: syncdomain.ActionDownload, Path: "app.db", ItemID: "item-db", DriveID: driveid.New(synctest.TestDriveID),
-		Local:  &HereForTest{ItemType: syncdomain.ItemTypeFile, Size: 3, Hash: syncfixture.TestQuickXor("old")},
-		Remote: &ThereForTest{ItemID: "item-db", ETag: "etag-db"},
+func databaseDownload() *StepForTest {
+	return &StepForTest{
+		Does:    DownloadForTest,
+		Path:    "app.db",
+		ItemID:  "item-db",
+		DriveID: driveid.New(synctest.TestDriveID),
+		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFile, Size: 3, Hash: syncfixture.TestQuickXor("old")},
+		Remote:  &ThereForTest{ItemID: "item-db", ETag: "etag-db"},
 	}
 }
