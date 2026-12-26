@@ -1466,9 +1466,11 @@ folder deleted on OneDrive and nothing else:
   (`TestRunOnce_AReleaseRefusedForAnUnseenChangeUploadsItOnTheNextDrain`). A
   crash or a lost write-ahead log can then leave an entry without its row,
   which the next run adopts or keeps as a conflict copy, but never a row
-  without its entry, which it
-  would read as a local delete and delete in the shared folder; an entry the
-  crashed release already took is not downloaded back
+  without its entry. The mark below keeps such a row from planning a delete in
+  the shared folder, but not a file the user then puts at its name from reading
+  as an edit of the shared one and replacing it, so rows are not taken after their entries
+  (`TestRunOnce_AFilePutWhereAKilledReleaseRemovedOneDoesNotReplaceTheSharedOne`);
+  an entry the crashed release already took is not downloaded back
   (`TestRunOnce_ACrashDuringTheReleaseResumesWithNoRemoteDelete`, both crash
   models);
 - first the store records, checkpointed, that the tree is being let go of

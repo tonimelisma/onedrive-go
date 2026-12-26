@@ -5,5 +5,6 @@
 // them. It is pure decisions and bookkeeping: no store, no timers, no
 // channels, no goroutines and no locks. The engine's loop goroutine is its
 // one caller and applies the effects (store writes, timers, dispatch).
-// It imports only syncdomain.
+// Of the other sync packages it imports syncdomain, and syncdecide and syncexec
+// for the steps it is handed.
 package syncsched

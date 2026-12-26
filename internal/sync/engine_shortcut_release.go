@@ -412,8 +412,9 @@ func displayReleasePath(stored string) string {
 // synced state first, in the commit any local delete makes, and the store is
 // checkpointed before an entry is touched: a crash or a lost write-ahead log
 // can then leave an entry without its row, which the next run adopts or keeps
-// as a conflict copy, but never a row without its entry, which it would read
-// as deleted here and delete in the shared folder. An entry the delete
+// as a conflict copy, but never a row without its entry. Such a row plans no
+// delete in the shared folder (StartRelease), but a file the user puts at its
+// name would read as an edit of the shared one and replace it. An entry the delete
 // refused gets its row back, without its change time when the delete proved
 // its content changed (LocalContentChangedError), so the next scan reads it.
 // With stopAtFirstRefusal (the shared folder can be read), the first refusal

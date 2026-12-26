@@ -23,7 +23,7 @@ place. Each record holds:
 | --- | --- | --- |
 | The shortcut's place on OneDrive | `Online` | the change list, and this client's own move of the shortcut once OneDrive answered |
 | The shared folder's folder here | `LocalPath`, `LocalRootIdentity` | the local scan, wherever it finds that folder; this client's own create or move of it; a move of a folder above it, as for every synced item (`moveSharedFolders`). `LocalPath` is where it was last seen, and stays until it is seen elsewhere. Both are cleared only once a scan found that the folder is gone, or nowhere (`ShortcutRootRecord.Gone`, `Nowhere`). No identity means that there is none yet |
-| Whether that folder is asked for | `Unfound` | set by the first scan of another sync folder or with another store that did not meet it; cleared once it is met or another is put there |
+| Whether that folder is asked for | `Doubt`, as `FolderUnfound` | set by the first scan of another sync folder or with another store that did not meet it; cleared once it is met or another is put there |
 | The place both last had | `Agreed` | set when the two are the same place |
 
 A record is of one shortcut and one shared folder (`ShortcutRootRecord.ID`), and the

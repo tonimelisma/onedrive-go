@@ -180,6 +180,52 @@ func assertReleaseKilledTakesNothing(t *testing.T, recovered *syncHarness, then 
 	assert.Empty(t, releaseSyncedPaths(t, recovered.eng))
 }
 
+// Validates: R-2.4.8, R-6.5.2
+//
+// A file the user puts at the name of one that a killed release had removed is a
+// new file, not an edit of the shared one, which sync removed here and not the
+// user: both are kept, also when the last log pages of the store are lost.
+func TestRunOnce_AFilePutWhereAKilledReleaseRemovedOneDoesNotReplaceTheSharedOne(t *testing.T) {
+	t.Parallel()
+
+	const put = "another file of the user\n"
+	removed := []string{releaseFileB, releaseFileA, releaseFileTop} // in the order of the release
+	for i := range removed {
+		for _, lostWAL := range []bool{false, true} {
+			for _, sharedAgain := range []bool{false, true} {
+				name := crashCaseName(syncdomain.CrashPointLocalDeleteDone, lostWAL)
+				t.Run(fmt.Sprintf("%s/%d/shared again=%t", name, i+1, sharedAgain), func(t *testing.T) {
+					t.Parallel()
+
+					_, recovered := crashDuringRelease(t, syncdomain.CrashPointLocalDeleteDone, i+1, lostWAL)
+					shared := recovered.remote.tree()
+					for _, file := range removed[:i+1] {
+						require.NoFileExists(t, filepath.Join(recovered.syncRoot, filepath.FromSlash(file)))
+						syncfixture.WriteLocalFile(t, recovered.syncRoot, file, put)
+					}
+
+					if sharedAgain {
+						runScenarioPass(t, recovered.eng)
+					} else {
+						runReleaseDrain(t, recovered.eng)
+					}
+
+					assertNothingGoneOnOneDrive(t, recovered.remote)
+					after := recovered.remote.tree()
+					for path, content := range shared {
+						assert.Equal(t, content, after[path], "%s is as it was", path)
+						delete(after, path)
+					}
+					assert.Len(t, after, i+1, "each file the user put there goes up beside the shared one")
+					for path, content := range after {
+						assert.Equal(t, put, content, path)
+					}
+				})
+			}
+		}
+	}
+}
+
 // Validates: R-2.4.8
 //
 // What the user does here between two removals of a release is not lost and takes
