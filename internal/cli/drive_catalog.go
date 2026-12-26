@@ -321,12 +321,8 @@ func sortSharePointGaps(gaps *sharePointGaps) {
 
 // The reasons sharePointGapReason chooses from.
 const (
-	gapReasonSignIn         = "sign-in required"
-	gapReasonReadOnly       = "OneDrive is temporarily read-only"
 	gapReasonDenied         = "access denied"
 	gapReasonNotFound       = "not found"
-	gapReasonThrottled      = "OneDrive is limiting requests"
-	gapReasonServerProblem  = "OneDrive had a temporary server problem"
 	gapReasonStatusFormat   = "OneDrive answered HTTP %d"
 	gapReasonTimeoutFormat  = "%s did not answer in time"
 	gapReasonNetworkFormat  = "the connection to %s failed"
@@ -343,18 +339,13 @@ func sharePointGapReason(err error) string {
 	var graphErr *graph.GraphError
 	switch {
 	case authErrorMessage(err) != "":
-		return gapReasonSignIn
-	// A read-only window arrives as 403 accessDenied, so it goes first.
-	case errors.Is(err, graph.ErrProviderReadOnly):
-		return gapReasonReadOnly
+		return signInRequiredReason
+	case oneDriveStateReason(err) != "":
+		return oneDriveStateReason(err)
 	case errors.Is(err, graph.ErrForbidden):
 		return gapReasonDenied
 	case errors.Is(err, graph.ErrNotFound):
 		return gapReasonNotFound
-	case errors.Is(err, graph.ErrThrottled):
-		return gapReasonThrottled
-	case errors.Is(err, graph.ErrServerError):
-		return gapReasonServerProblem
 	case errors.As(err, &graphErr):
 		return fmt.Sprintf(gapReasonStatusFormat, graphErr.StatusCode)
 	case errors.Is(err, context.DeadlineExceeded), isTimeout(err):

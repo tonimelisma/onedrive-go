@@ -237,7 +237,7 @@ func (s *syncNotifier) watchingStatus(event multisync.WatchLifecycleEvent) strin
 		otherSkipped++
 	}
 	if len(signIn) > 0 {
-		status += "; sign-in required for " + strings.Join(signIn, ", ")
+		status += "; " + signInRequiredReason + " for " + strings.Join(signIn, ", ")
 	}
 	if otherSkipped > 0 {
 		status += "; " + humanunit.Count(otherSkipped, "drive") + " could not start"

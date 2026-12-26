@@ -45,8 +45,7 @@ func startupSignInAdvice(err error) string {
 	var unknown *driveops.UnknownDriveError
 	switch {
 	case errors.As(err, &unknown):
-		return "; run 'onedrive-go login --account " + unknown.AccountEmail + "' to set it up again" +
-			", or 'onedrive-go drive add' with the drive's ID if it is a SharePoint library"
+		return "; run " + setUpDriveCommands(unknown)
 	case isSignInRequired(err):
 		return "; run 'onedrive-go login' first"
 	default:

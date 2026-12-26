@@ -242,6 +242,26 @@ func notImplementedMessage(err error) string {
 	return "the request is not supported"
 }
 
+// signInRequiredReason is the few words for an account that must sign in.
+const signInRequiredReason = "sign-in required"
+
+// oneDriveStateReason says in a few words, for a note or a line that already
+// names its subject, that OneDrive itself is not serving right now, "" for an
+// answer about the request. A read-only window arrives as a 403 and a refusal
+// of what OneDrive cannot do as a 5xx, so the status alone does not tell.
+func oneDriveStateReason(err error) string {
+	switch {
+	case errors.Is(err, graph.ErrProviderReadOnly):
+		return "OneDrive is temporarily read-only"
+	case errors.Is(err, graph.ErrThrottled):
+		return "OneDrive is limiting requests"
+	case errors.Is(err, graph.ErrServerError) && !graph.IsNotSupported(err):
+		return "OneDrive had a temporary server problem"
+	default:
+		return ""
+	}
+}
+
 // remoteFailureText turns the OneDrive failures a user can understand into
 // one sentence with a next step, naming the path when the command recorded
 // one. It returns "" for failures it does not recognize.
@@ -341,8 +361,13 @@ func unknownDriveText(err error) string {
 	}
 
 	return "onedrive-go doesn't know which OneDrive to use for " + unknown.AccountEmail +
-		". Run 'onedrive-go login --account " + unknown.AccountEmail + "' to set it up again" +
-		", or 'onedrive-go drive add' with the drive's ID if it is a SharePoint library."
+		". Run " + setUpDriveCommands(unknown) + "."
+}
+
+// setUpDriveCommands names the commands that record which OneDrive a drive is.
+func setUpDriveCommands(unknown *driveops.UnknownDriveError) string {
+	return "'onedrive-go login --account " + unknown.AccountEmail + "' to set it up again" +
+		", or 'onedrive-go drive add' with the drive's ID if it is a SharePoint library"
 }
 
 // commandErrorText is what main prints for a failed command: one plain line
