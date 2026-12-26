@@ -8,68 +8,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
-
-// The full live suite's buckets, each a step of the e2e-full profile. Which
-// tests a bucket runs is what discovery places in it (fullE2EFamilyBuckets).
-const (
-	fullE2EParallelMiscBucketName      verifyStepName = "full-parallel-misc"
-	fullE2ESerialSyncBucketName        verifyStepName = "full-serial-sync"
-	fullE2ESerialWatchSharedBucketName verifyStepName = "full-serial-watch-shared"
-)
-
-// fullE2EDiscoveryStepName names the e2e-full step that discovers the full
-// tier and places its tests in their buckets, before the profile's first
-// live call.
-const fullE2EDiscoveryStepName verifyStepName = "e2e-full-discovery"
-
-// runFullE2EDiscovery runs the discovery step and returns the buckets every
-// later step of the e2e-full profile uses, the records of buckets that do not
-// run included. When it fails nothing live has started: the buckets are
-// recorded as not run, with no tests, and its error is returned.
-func runFullE2EDiscovery(collector *verifySummaryCollector, repoRoot string, stdout io.Writer) ([]fullE2EBucketSpec, error) {
-	var buckets []fullE2EBucketSpec
-	err := collector.runStep(fullE2EDiscoveryStepName, func() error {
-		if err := writeStatus(stdout, "==> discover the full e2e tier's buckets\n"); err != nil {
-			return fmt.Errorf("write status: %w", err)
-		}
-
-		var discoverErr error
-		buckets, discoverErr = discoverFullE2EBuckets(repoRoot)
-
-		return discoverErr
-	})
-	if err != nil {
-		collector.recordBucketsNotRun(fullE2EBucketShapes(), "full e2e discovery failed")
-		return nil, err
-	}
-
-	return buckets, nil
-}
-
-// fullE2EBucketCommandArgs is the go test command of one bucket. Its -run
-// pattern names each of the bucket's tests exactly, never a prefix: the fast
-// tier's tests compile into the full binary too, and a prefix such as
-// TestE2E_Sync_ would run TestE2E_Sync_UploadOnly a second time.
-func fullE2EBucketCommandArgs(bucket fullE2EBucketSpec) []string {
-	return []string{
-		"test",
-		"-tags=e2e e2e_full",
-		"-race",
-		"-v",
-		"-run=" + fullE2EBucketRunPattern(bucket.TestNames),
-		"-parallel",
-		strconv.Itoa(bucket.Parallel),
-		"-timeout=" + bucket.Timeout,
-		"./e2e/...",
-	}
-}
-
-func fullE2EBucketRunPattern(testNames []string) string {
-	return "^(" + strings.Join(testNames, "|") + ")$"
-}
 
 func resetE2EArtifacts(logDir string) error {
 	if logDir == "" {
@@ -239,114 +181,144 @@ const fixturePreflightSkippedNotice = "verify: fixture preflight skipped: the ru
 // goTestSkipPrefix starts go test's line for a skipped test.
 const goTestSkipPrefix = "--- SKIP: "
 
-func authE2EPreflightArgs() []string {
-	return []string{
-		"test", "-tags=e2e", "-run=" + authE2EPreflightPattern, "-count=1", "-v",
-		"-timeout=" + e2ePreflightTimeout, "./e2e/...",
-	}
-}
+// The live suite's directory under the repository root, and the build tags of
+// its two tiers. A file's build line is its tier: `e2e` is the lane of every
+// pull request, `e2e && e2e_full` adds the nightly's tests to it.
+const (
+	e2eDirName       = "e2e"
+	fastE2EBuildTags = "e2e"
+	fullE2EBuildTags = "e2e e2e_full"
+)
 
-func fastE2EPreflightArgs() []string {
-	return []string{
-		"test", "-tags=e2e", "-run=" + fastE2EPreflightPattern, "-count=1", "-v",
-		"-timeout=" + e2ePreflightTimeout, "./e2e/...",
-	}
-}
-
-func fullE2EPreflightArgs() []string {
-	return []string{
-		"test", "-tags=e2e e2e_full", "-run=" + fullE2EPreflightPattern, "-count=1", "-v",
-		"-timeout=" + e2ePreflightTimeout, "./e2e/...",
-	}
-}
-
-// The fast live lane's steps, in the order they run.
+// The live lanes' steps, in the order they run: the preflights, then the one
+// suite of the lane.
 const (
 	authPreflightStepName        verifyStepName = "auth-preflight"
 	fastFixturePreflightStepName verifyStepName = "fast-fixture-preflight"
+	fullFixturePreflightStepName verifyStepName = "full-fixture-preflight"
 	fastE2EStepName              verifyStepName = "fast-e2e"
+	fullE2EStepName              verifyStepName = "full-e2e"
 )
 
-func runE2E(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-) error {
-	authEnv := append([]string{}, env...)
-	authEnv = append(authEnv, e2eRunAuthPreflightEnvVar+"=1")
-	if err := runE2EPreflightAuth(
-		ctx,
-		runner,
-		repoRoot,
-		authEnv,
-		collector,
-		stdout,
-		stderr,
-	); err != nil {
-		return err
-	}
-
-	fastFixtureEnv := append([]string{}, env...)
-	fastFixtureEnv = append(
-		fastFixtureEnv,
-		e2eRunFastFixturePreflightEnvVar+"=1",
-		e2eSkipSuiteScrubEnvVar+"=1",
-	)
-	if err := runE2EPreflightFast(ctx, runner, repoRoot, fastFixtureEnv, collector, stdout, stderr); err != nil {
-		return err
-	}
-
-	fastSuiteEnv := append([]string{}, env...)
-	fastSuiteEnv = append(fastSuiteEnv, e2eSkipSuiteScrubEnvVar+"=1")
-
-	return runFastE2ESuite(ctx, runner, repoRoot, fastSuiteEnv, collector, stdout, stderr)
+// e2ePreflight is one step ahead of a live suite: one test that shows whether
+// the account or the fixtures can be used at all.
+type e2ePreflight struct {
+	stepName verifyStepName
+	args     []string
+	env      []string
+	// skippedNotice is the one line printed when the test skipped.
+	skippedNotice string
 }
 
-func runFastE2ESuite(
+// e2ePreflights are the preflights of a lane. The first scrubs the test drives
+// of what earlier runs left, so everything after it skips the scrub.
+func e2ePreflights(full bool) []e2ePreflight {
+	preflights := []e2ePreflight{{
+		stepName:      authPreflightStepName,
+		args:          e2ePreflightArgs(fastE2EBuildTags, authPreflightTestName),
+		env:           []string{e2eRunAuthPreflightEnvVar + "=1"},
+		skippedNotice: authPreflightSkippedNotice,
+	}, {
+		stepName:      fastFixturePreflightStepName,
+		args:          e2ePreflightArgs(fastE2EBuildTags, fastE2EFixturePreflight),
+		env:           []string{e2eRunFastFixturePreflightEnvVar + "=1", e2eSkipSuiteScrubEnvVar + "=1"},
+		skippedNotice: fixturePreflightSkippedNotice,
+	}}
+	if full {
+		preflights = append(preflights, e2ePreflight{
+			stepName:      fullFixturePreflightStepName,
+			args:          e2ePreflightArgs(fullE2EBuildTags, fullE2EFixturePreflight),
+			env:           []string{e2eSkipSuiteScrubEnvVar + "=1"},
+			skippedNotice: fixturePreflightSkippedNotice,
+		})
+	}
+
+	return preflights
+}
+
+func e2ePreflightArgs(tags, test string) []string {
+	return []string{
+		"test", "-tags=" + tags, "-run=^" + test + "$", "-count=1", "-v",
+		"-timeout=" + e2ePreflightTimeout, "./e2e/...",
+	}
+}
+
+func fastE2EArgs() []string {
+	return []string{
+		"test", "-tags=" + fastE2EBuildTags, "-v",
+		"-parallel", strconv.Itoa(e2eParallel), "-timeout=" + fastE2EPackageTimeout, "./e2e/...",
+	}
+}
+
+// fullE2EArgs runs both tiers as one suite. go test runs the tests one after
+// another and then, beside each other, those that call t.Parallel(), so each
+// test says itself whether it may share the account. The full fixture
+// preflight has run already.
+func fullE2EArgs() []string {
+	return []string{
+		"test", "-tags=" + fullE2EBuildTags, "-race", "-v", "-skip=^" + fullE2EFixturePreflight + "$",
+		"-parallel", strconv.Itoa(e2eParallel), "-timeout=" + fullE2EPackageTimeout, "./e2e/...",
+	}
+}
+
+// runLiveVerification runs a live lane: its preflights, then its suite. A
+// preflight that fails stops the lane, because the account or the fixtures
+// are unusable; the suite is then recorded as not run.
+func runLiveVerification(
 	ctx context.Context,
 	runner commandRunner,
 	repoRoot string,
 	env []string,
+	full bool,
 	collector *verifySummaryCollector,
 	stdout, stderr io.Writer,
 ) error {
-	return collector.runStep(fastE2EStepName, func() error {
-		if err := writeStatus(stdout, "==> go test -tags=e2e\n"); err != nil {
+	stepName, args := fastE2EStepName, fastE2EArgs()
+	if full {
+		stepName, args = fullE2EStepName, fullE2EArgs()
+	}
+	for _, preflight := range e2ePreflights(full) {
+		if err := runE2EPreflight(ctx, runner, repoRoot, env, collector, stdout, stderr, preflight); err != nil {
+			collector.recordStepNotRun(stepName, string(preflight.stepName)+" failed")
+			return err
+		}
+	}
+
+	return collector.runStep(stepName, func() error {
+		if err := writeStatus(stdout, "==> "+string(stepName)+"\n"); err != nil {
 			return fmt.Errorf("write status: %w", err)
 		}
-
-		_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e", fastE2EArgs()...)
+		suiteEnv := slices.Concat(env, []string{e2eSkipSuiteScrubEnvVar + "=1"})
+		_, err := runGoTestMatching(ctx, runner, repoRoot, suiteEnv, stdout, stderr, string(stepName), args...)
 
 		return err
 	})
 }
 
-// runE2EPreflightAuth runs the auth preflight.
-func runE2EPreflightAuth(
+// runE2EPreflight runs one preflight; its failure wraps errE2EPreflight.
+func runE2EPreflight(
 	ctx context.Context,
 	runner commandRunner,
 	repoRoot string,
 	env []string,
 	collector *verifySummaryCollector,
 	stdout, stderr io.Writer,
+	preflight e2ePreflight,
 ) error {
-	return collector.runStepWithOutcome(authPreflightStepName, func() (stepOutcome, error) {
-		if err := writeStatus(stdout, "==> go test -tags=e2e auth preflight\n"); err != nil {
+	return collector.runStepWithOutcome(preflight.stepName, func() (stepOutcome, error) {
+		if err := writeStatus(stdout, "==> "+string(preflight.stepName)+"\n"); err != nil {
 			return stepOutcome{}, fmt.Errorf("write status: %w", err)
 		}
 
-		output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e auth preflight", authE2EPreflightArgs()...)
+		output, err := runGoTestMatching(ctx, runner, repoRoot, slices.Concat(env, preflight.env), stdout, stderr,
+			string(preflight.stepName), preflight.args...)
 		if err != nil {
 			return stepOutcome{}, fmt.Errorf("%w: %w", errE2EPreflight, err)
 		}
 		if !preflightSkipped(output) {
 			return stepOutcome{}, nil
 		}
-
-		if err := writeStatus(stdout, authPreflightSkippedNotice+"\n"); err != nil {
+		if err := writeStatus(stdout, preflight.skippedNotice+"\n"); err != nil {
 			return stepOutcome{}, fmt.Errorf("write status: %w", err)
 		}
 
@@ -365,151 +337,4 @@ func preflightSkipped(output string) bool {
 	}
 
 	return false
-}
-
-func runE2EPreflightFast(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-) error {
-	return runE2EPreflight(ctx, runner, repoRoot, env, collector, stdout, stderr, e2ePreflightSpec{
-		stepName:    fastFixturePreflightStepName,
-		status:      "==> go test -tags=e2e fixture preflight\n",
-		description: "fast e2e fixture preflight",
-		args:        fastE2EPreflightArgs(),
-	})
-}
-
-// e2ePreflightSpec is one fixture preflight step.
-type e2ePreflightSpec struct {
-	stepName    verifyStepName
-	status      string
-	description string
-	args        []string
-}
-
-// runE2EPreflight runs one fixture preflight; its failure wraps
-// errE2EPreflight, which stops the live lane.
-func runE2EPreflight(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-	spec e2ePreflightSpec,
-) error {
-	return collector.runStepWithOutcome(spec.stepName, func() (stepOutcome, error) {
-		if err := writeStatus(stdout, spec.status); err != nil {
-			return stepOutcome{}, fmt.Errorf("write status: %w", err)
-		}
-
-		output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, spec.description, spec.args...)
-		if err != nil {
-			return stepOutcome{}, fmt.Errorf("%w: %w", errE2EPreflight, err)
-		}
-		if !preflightSkipped(output) {
-			return stepOutcome{}, nil
-		}
-		if err := writeStatus(stdout, fixturePreflightSkippedNotice+"\n"); err != nil {
-			return stepOutcome{}, fmt.Errorf("write status: %w", err)
-		}
-
-		return stepOutcome{skipped: true}, nil
-	})
-}
-
-// runE2EFull runs the full fixture preflight, then every one of the buckets
-// discovery built (runFullE2EDiscovery).
-func runE2EFull(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	buckets []fullE2EBucketSpec,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-) error {
-	if err := runE2EPreflightFull(ctx, runner, repoRoot, env, collector, stdout, stderr); err != nil {
-		collector.recordBucketsNotRun(buckets, "full fixture preflight failed")
-		return err
-	}
-
-	bucketEnv := append([]string{}, env...)
-	bucketEnv = append(bucketEnv, e2eSkipSuiteScrubEnvVar+"=1")
-
-	// Every bucket runs whatever an earlier one returned: a failure in one
-	// says nothing about the others, and stopping would hide their state for
-	// the night (CLAUDE.md: collect, report, continue).
-	var bucketErrs []error
-	notRun := 0
-	for _, bucket := range buckets {
-		if ctx.Err() != nil {
-			collector.recordBucketsNotRun([]fullE2EBucketSpec{bucket}, "run canceled")
-			notRun++
-			continue
-		}
-
-		if err := collector.runBucket(bucket, func() error {
-			return runFullE2EBucket(ctx, runner, repoRoot, bucketEnv, bucket, stdout, stderr)
-		}); err != nil {
-			bucketErrs = append(bucketErrs, fmt.Errorf("bucket %s: %w", bucket.Name, err))
-		}
-	}
-	if notRun > 0 {
-		bucketErrs = append(bucketErrs, fmt.Errorf("full e2e: %d buckets not run: %w", notRun, ctx.Err()))
-	}
-
-	return errors.Join(bucketErrs...)
-}
-
-func fastE2EArgs() []string {
-	return []string{
-		"test",
-		"-tags=e2e",
-		"-v",
-		"-parallel",
-		strconv.Itoa(fastE2EParallel),
-		"-timeout=" + fastE2EPackageTimeout,
-		"./e2e/...",
-	}
-}
-
-func runFullE2EBucket(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	bucket fullE2EBucketSpec,
-	stdout, stderr io.Writer,
-) error {
-	if err := writeStatus(stdout, fmt.Sprintf("==> go test -tags='e2e e2e_full' %s\n", bucket.Name)); err != nil {
-		return fmt.Errorf("write status: %w", err)
-	}
-
-	_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "full e2e", fullE2EBucketCommandArgs(bucket)...)
-
-	return err
-}
-
-// fullFixturePreflightStepName names the full live suite's fixture preflight.
-const fullFixturePreflightStepName verifyStepName = "full-fixture-preflight"
-
-func runE2EPreflightFull(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-) error {
-	return runE2EPreflight(ctx, runner, repoRoot, env, collector, stdout, stderr, e2ePreflightSpec{
-		stepName:    fullFixturePreflightStepName,
-		status:      "==> go test -tags='e2e e2e_full' fixture preflight\n",
-		description: "full e2e fixture preflight",
-		args:        fullE2EPreflightArgs(),
-	})
 }

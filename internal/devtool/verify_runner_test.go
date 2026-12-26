@@ -138,11 +138,11 @@ func TestRunVerifyE2ERunsThePreflightsThenTheFastSuite(t *testing.T) {
 
 	require.Len(t, runner.runCommands, verifyE2ECommandCount)
 	assert.Equal(t,
-		[]string{"test", "-tags=e2e", "-run=" + authE2EPreflightPattern, "-count=1", "-v", "-timeout=10m", "./e2e/..."},
+		[]string{"test", "-tags=e2e", "-run=^TestE2E_AuthPreflight_Fast$", "-count=1", "-v", "-timeout=10m", "./e2e/..."},
 		runner.runCommands[cmdE2EAuthPreflight].args,
 	)
 	assert.Equal(t,
-		[]string{"test", "-tags=e2e", "-run=" + fastE2EPreflightPattern, "-count=1", "-v", "-timeout=10m", "./e2e/..."},
+		[]string{"test", "-tags=e2e", "-run=^TestE2E_FixturePreflight_Fast$", "-count=1", "-v", "-timeout=10m", "./e2e/..."},
 		runner.runCommands[cmdE2EFastPreflight].args,
 	)
 	assert.Equal(t,
@@ -284,7 +284,7 @@ func TestRunVerifyPublicRunsExpectedSteps(t *testing.T) {
 func TestRunVerifyE2EFullRunsPreflightsBeforeSuites(t *testing.T) {
 	t.Parallel()
 
-	repoRoot := newFakeE2ERepo(t)
+	repoRoot := t.TempDir()
 	runner := &fakeRunner{}
 	stdout := &bytes.Buffer{}
 	logDir := filepath.Join(repoRoot, "e2e-logs")
@@ -298,33 +298,32 @@ func TestRunVerifyE2EFullRunsPreflightsBeforeSuites(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.Len(t, runner.runCommands, 7)
-	assert.Equal(t, []string{"test", "-tags=e2e", "-run=" + authE2EPreflightPattern, "-count=1", "-v", "-timeout=10m", "./e2e/..."}, runner.runCommands[0].args)
-	assert.Equal(t, []string{"test", "-tags=e2e", "-run=" + fastE2EPreflightPattern, "-count=1", "-v", "-timeout=10m", "./e2e/..."}, runner.runCommands[1].args)
-	assert.Equal(t, []string{"test", "-tags=e2e", "-v", "-parallel", "5", "-timeout=10m", "./e2e/..."}, runner.runCommands[2].args)
-	assert.Equal(t, []string{"test", "-tags=e2e e2e_full", "-run=" + fullE2EPreflightPattern, "-count=1", "-v", "-timeout=10m", "./e2e/..."}, runner.runCommands[3].args)
-	assert.Equal(t, fullE2EBucketCommandArgs(fakeFullE2EBucket(t, fullE2EParallelMiscBucketName)), runner.runCommands[4].args)
-	assert.Equal(t, fullE2EBucketCommandArgs(fakeFullE2EBucket(t, fullE2ESerialSyncBucketName)), runner.runCommands[5].args)
-	assert.Equal(t, fullE2EBucketCommandArgs(fakeFullE2EBucket(t, fullE2ESerialWatchSharedBucketName)), runner.runCommands[6].args)
+	require.Len(t, runner.runCommands, 4)
+	assert.Equal(t, []string{"test", "-tags=e2e", "-run=^TestE2E_AuthPreflight_Fast$", "-count=1", "-v", "-timeout=10m", "./e2e/..."}, runner.runCommands[0].args)
+	assert.Equal(t, []string{"test", "-tags=e2e", "-run=^TestE2E_FixturePreflight_Fast$", "-count=1", "-v", "-timeout=10m", "./e2e/..."}, runner.runCommands[1].args)
+	assert.Equal(t, []string{"test", "-tags=e2e e2e_full", "-run=^TestE2E_FixturePreflight_Full$", "-count=1", "-v", "-timeout=10m", "./e2e/..."}, runner.runCommands[2].args)
+	assert.Equal(t, []string{
+		"test", "-tags=e2e e2e_full", "-race", "-v", "-skip=^TestE2E_FixturePreflight_Full$", "-parallel", "5", "-timeout=105m", "./e2e/...",
+	}, runner.runCommands[3].args)
 	assertCommandHasEnvVar(t, runner.runCommands[0], e2eRunAuthPreflightEnvVar+"=1")
 	assertCommandLacksEnvVar(t, runner.runCommands[0], e2eRunFastFixturePreflightEnvVar+"=1")
 	assertCommandLacksSkipSuiteScrubEnvVar(t, runner.runCommands[0])
 	assertCommandHasEnvVar(t, runner.runCommands[1], e2eRunFastFixturePreflightEnvVar+"=1")
 	assertCommandLacksEnvVar(t, runner.runCommands[1], e2eRunAuthPreflightEnvVar+"=1")
-	assertCommandHasEnvVar(t, runner.runCommands[1], e2eSkipSuiteScrubEnvVar+"=1")
-	assertCommandHasEnvVar(t, runner.runCommands[2], e2eSkipSuiteScrubEnvVar+"=1")
-	assertCommandHasEnvVar(t, runner.runCommands[3], "E2E_LOG_DIR="+logDir)
-	assertCommandLacksSkipSuiteScrubEnvVar(t, runner.runCommands[3])
-	assertCommandHasEnvVar(t, runner.runCommands[4], "E2E_LOG_DIR="+logDir)
-	assertCommandHasEnvVar(t, runner.runCommands[4], e2eSkipSuiteScrubEnvVar+"=1")
-	assertCommandHasEnvVar(t, runner.runCommands[5], e2eSkipSuiteScrubEnvVar+"=1")
-	assertCommandHasEnvVar(t, runner.runCommands[6], e2eSkipSuiteScrubEnvVar+"=1")
+	for i, command := range runner.runCommands {
+		assertCommandHasEnvVar(t, command, "E2E_LOG_DIR="+logDir)
+		if i > 0 {
+			assertCommandHasEnvVar(t, command, e2eSkipSuiteScrubEnvVar+"=1")
+		}
+	}
+	assertCommandLacksEnvVar(t, runner.runCommands[3], e2eRunAuthPreflightEnvVar+"=1")
+	assertCommandLacksEnvVar(t, runner.runCommands[3], e2eRunFastFixturePreflightEnvVar+"=1")
 	assert.Contains(t, stdout.String(), "verify summary")
-	assert.Contains(t, stdout.String(), "full-parallel-misc")
+	assert.Contains(t, stdout.String(), "full-e2e")
 }
 
 func TestRunVerifyE2EFullWithoutExplicitLogDirNormalizesDefaultLogDir(t *testing.T) {
-	repoRoot := newFakeE2ERepo(t)
+	repoRoot := t.TempDir()
 	tmpRoot := t.TempDir()
 	t.Setenv("TMPDIR", tmpRoot)
 
@@ -342,7 +341,7 @@ func TestRunVerifyE2EFullWithoutExplicitLogDirNormalizesDefaultLogDir(t *testing
 	})
 	require.NoError(t, err)
 
-	require.Len(t, runner.runCommands, 7)
+	require.Len(t, runner.runCommands, 4)
 	for i := range runner.runCommands {
 		assertCommandHasEnvVar(t, runner.runCommands[i], "E2E_LOG_DIR="+logDir)
 	}
@@ -351,9 +350,7 @@ func TestRunVerifyE2EFullWithoutExplicitLogDirNormalizesDefaultLogDir(t *testing
 	assertCommandHasEnvVar(t, runner.runCommands[1], e2eRunFastFixturePreflightEnvVar+"=1")
 	assertCommandHasEnvVar(t, runner.runCommands[1], e2eSkipSuiteScrubEnvVar+"=1")
 	assertCommandHasEnvVar(t, runner.runCommands[2], e2eSkipSuiteScrubEnvVar+"=1")
-	assertCommandHasEnvVar(t, runner.runCommands[4], e2eSkipSuiteScrubEnvVar+"=1")
-	assertCommandHasEnvVar(t, runner.runCommands[5], e2eSkipSuiteScrubEnvVar+"=1")
-	assertCommandHasEnvVar(t, runner.runCommands[6], e2eSkipSuiteScrubEnvVar+"=1")
+	assertCommandHasEnvVar(t, runner.runCommands[3], e2eSkipSuiteScrubEnvVar+"=1")
 
 	_, eventsErr := os.Stat(filepath.Join(logDir, e2eTimingEventsFileName))
 	require.ErrorIs(t, eventsErr, os.ErrNotExist)
@@ -402,78 +399,22 @@ func TestRunVerifyE2EWithoutExplicitLogDirNormalizesDefaultLogDir(t *testing.T) 
 	require.ErrorIs(t, quirkSummaryErr, os.ErrNotExist)
 }
 
-// Validates: R-6.10.26
-//
-// A fast-suite failure is red and is not rerun, and does not end the profile: a
-// fast test failing says nothing about the full buckets, which still run.
-func TestRunVerifyE2EFullRunsTheBucketsAfterAFastSuiteFailure(t *testing.T) {
-	t.Parallel()
-
-	fastKey := goCommandKey(fastE2EArgs())
-	runner := &fakeRunner{
-		runErrByKey: map[string]error{fastKey: assert.AnError},
-		runStdoutFunc: func(args []string) string {
-			if goCommandKey(args) != fastKey {
-				return passingGoTestOutput(args)
-			}
-
-			return rawFailLines("TestE2E_Sync_DeletePropagation")
-		},
-	}
-
-	summary, _, err := runE2EFullForTest(t, runner)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "fast e2e")
-	assert.Empty(t, runner.combinedCommands)
-	require.Len(t, runner.runCommands, e2eFullCommandsBeforeBuckets+len(fullE2EBucketShapes()))
-	assert.Equal(t,
-		[]string{verifySummaryStatusPass, verifySummaryStatusPass, verifySummaryStatusPass},
-		bucketStatuses(summary))
-	fast := requireVerifySummaryStep(t, summary, fastE2EStepName)
-	assert.Equal(t, verifySummaryStatusFail, fast.Status)
-	assert.Equal(t, []string{"TestE2E_Sync_DeletePropagation"}, fast.FailedTests)
-}
-
-func TestRunVerifyE2EFullReportsAWatchSharedFailure(t *testing.T) {
-	t.Parallel()
-
-	watchKey := goCommandKey(fullE2EBucketCommandArgs(fakeFullE2EBucket(t, fullE2ESerialWatchSharedBucketName)))
-	runner := &fakeRunner{
-		runErrByKey: map[string]error{watchKey: assert.AnError},
-		runStdoutFunc: func(args []string) string {
-			if goCommandKey(args) != watchKey {
-				return passingGoTestOutput(args)
-			}
-
-			return rawFailLines("TestE2E_Orchestrator_WatchSimultaneous")
-		},
-	}
-
-	summary, _, err := runE2EFullForTest(t, runner)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "full e2e")
-	assert.Empty(t, runner.combinedCommands)
-	require.Len(t, runner.runCommands, e2eFullCommandsBeforeBuckets+len(fullE2EBucketShapes()), "a failed test is not rerun")
-	require.Len(t, summary.E2EFullBuckets, len(fullE2EBucketShapes()))
-	assert.Equal(t, []string{"TestE2E_Orchestrator_WatchSimultaneous"}, summary.E2EFullBuckets[2].FailedTests)
-}
-
 func TestRunVerifyE2EStopsAfterFastPreflightFailure(t *testing.T) {
 	t.Parallel()
 
-	assertVerifyStopsAfterPreflightFailure(t, VerifyE2E, goCommandKey(fastE2EPreflightArgs()), 2, "preflight")
+	assertVerifyStopsAfterPreflightFailure(t, VerifyE2E, goCommandKey(e2ePreflightArgs(fastE2EBuildTags, fastE2EFixturePreflight)), 2, "preflight")
 }
 
 func TestRunVerifyE2EStopsAfterAuthPreflightFailure(t *testing.T) {
 	t.Parallel()
 
-	assertVerifyStopsAfterPreflightFailure(t, VerifyE2E, goCommandKey(authE2EPreflightArgs()), 1, "auth preflight")
+	assertVerifyStopsAfterPreflightFailure(t, VerifyE2E, goCommandKey(e2ePreflightArgs(fastE2EBuildTags, authPreflightTestName)), 1, "auth-preflight")
 }
 
 func TestRunVerifyE2EFullStopsAfterFullPreflightFailure(t *testing.T) {
 	t.Parallel()
 
-	assertVerifyStopsAfterPreflightFailure(t, VerifyE2EFull, goCommandKey(fullE2EPreflightArgs()), 4, "preflight")
+	assertVerifyStopsAfterPreflightFailure(t, VerifyE2EFull, goCommandKey(e2ePreflightArgs(fullE2EBuildTags, fullE2EFixturePreflight)), 3, "preflight")
 }
 
 func TestRunVerifyWritesSummaryJSONOnSuccess(t *testing.T) {
@@ -557,12 +498,11 @@ func TestVerifySummaryCollectorFinalize_AnUnreadableQuirkFileKeepsTheSummary(t *
 func TestRunVerifyWritesSummaryJSONOnFailure(t *testing.T) {
 	t.Parallel()
 
-	repoRoot := newFakeE2ERepo(t)
+	repoRoot := t.TempDir()
 	summaryPath := filepath.Join(t.TempDir(), "verify-summary.json")
-	bucketArgs := fullE2EBucketCommandArgs(fakeFullE2EBucket(t, fullE2ESerialSyncBucketName))
 	runner := &fakeRunner{
 		runErrByKey: map[string]error{
-			"go " + strings.Join(bucketArgs, " "): assert.AnError,
+			goCommandKey(fullE2EArgs()): assert.AnError,
 		},
 	}
 
@@ -576,36 +516,23 @@ func TestRunVerifyWritesSummaryJSONOnFailure(t *testing.T) {
 		Stderr:          &bytes.Buffer{},
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "full e2e")
+	assert.Contains(t, err.Error(), "full-e2e")
 
 	var summary VerifySummary
 	readVerifySummaryFile(t, summaryPath, &summary)
 	assert.Equal(t, string(VerifyE2EFull), summary.Profile)
 	assert.Equal(t, verifySummaryStatusFail, summary.Status)
-	assertVerifySummaryHasStep(t, summary, fastE2EStepName)
-	assertVerifyBucketSummary(t, summary, fullE2EParallelMiscBucketName, verifySummaryStatusPass)
-	assertVerifyBucketSummary(t, summary, fullE2ESerialSyncBucketName, verifySummaryStatusFail)
-	// The bucket after the failing one still ran.
-	assertVerifyBucketSummary(t, summary, fullE2ESerialWatchSharedBucketName, verifySummaryStatusPass)
 	assert.Contains(t, stdout.String(), "verify summary")
-	assert.Contains(t, stdout.String(), fullE2ESerialSyncBucketName)
 
-	// The failed bucket kept its output and the summary names the file; the
-	// buckets that passed left none (R-6.10.36).
-	bucketLog := filepath.Join(repoRoot, defaultVerifyLogDirName,
-		string(VerifyE2EFull)+"-"+string(fullE2ESerialSyncBucketName)+".log")
-	for i := range summary.E2EFullBuckets {
-		bucket := summary.E2EFullBuckets[i]
-		if bucket.Name == string(fullE2ESerialSyncBucketName) {
-			assert.Equal(t, bucketLog, bucket.LogPath)
-			continue
-		}
-		assert.Empty(t, bucket.LogPath, bucket.Name)
-	}
+	// The failed suite kept its output and the summary names the file; the
+	// preflights that passed left none (R-6.10.36).
+	suiteLog := filepath.Join(repoRoot, defaultVerifyLogDirName, "e2e-full-full-e2e.log")
+	assert.Equal(t, suiteLog, requireVerifySummaryStep(t, summary, fullE2EStepName).LogPath)
+	assert.Empty(t, requireVerifySummaryStep(t, summary, authPreflightStepName).LogPath)
 	logs, err := os.ReadDir(filepath.Join(repoRoot, defaultVerifyLogDirName))
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
-	assert.Equal(t, filepath.Base(bucketLog), logs[0].Name())
+	assert.Equal(t, filepath.Base(suiteLog), logs[0].Name())
 }
 
 // Validates: R-6.10.22
@@ -662,7 +589,7 @@ func assertVerifyStopsAfterPreflightFailure(
 ) {
 	t.Helper()
 
-	repoRoot := newFakeE2ERepo(t)
+	repoRoot := t.TempDir()
 	runner := &fakeRunner{
 		runErrByKey: map[string]error{
 			commandKey: assert.AnError,

@@ -461,7 +461,7 @@ func TestDODPostMergeRefusesABranchThatIsNotThePRsHead(t *testing.T) {
 		"gh api " + githubRepoPath + "/pulls/7": []byte(`{"state":"open","head":{"ref":"fix/the-head","sha":"head-sha"}}`),
 	}}
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot:  writeWorkflowFixture(t, nightlyBoundWorkflow),
+		RepoRoot:  testDodRepoRoot,
 		DOD:       true,
 		DODStage:  DODStagePostMerge,
 		DODPR:     7,
@@ -490,7 +490,7 @@ func TestDODPostMergeRefusesACheckoutWithChanges(t *testing.T) {
 		"git status --porcelain --untracked-files=all": []byte("?? notes.txt\n"),
 	}}
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot: writeWorkflowFixture(t, nightlyBoundWorkflow),
+		RepoRoot: testDodRepoRoot,
 		DOD:      true,
 		DODStage: DODStagePostMerge,
 		DODPR:    7,
@@ -565,7 +565,7 @@ func TestDODPostMergeRefusesABranchAheadOfThePRsHead(t *testing.T) {
 		"git rev-parse refs/heads/fix/the-head":        []byte("local-sha\n"),
 	}}
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot: writeWorkflowFixture(t, nightlyBoundWorkflow),
+		RepoRoot: testDodRepoRoot,
 		DOD:      true,
 		DODStage: DODStagePostMerge,
 		DODPR:    7,
@@ -605,7 +605,7 @@ func TestDODPostMergeRunAgainGoesOnWithTheWaitForMainsCI(t *testing.T) {
 			}
 		}}
 		err := RunVerify(context.Background(), runner, &VerifyOptions{
-			RepoRoot:  writeWorkflowFixture(t, nightlyBoundWorkflow),
+			RepoRoot:  testDodRepoRoot,
 			DOD:       true,
 			DODStage:  DODStagePostMerge,
 			DODPR:     7,
@@ -719,12 +719,16 @@ func TestDODMergeSquashesOverRESTAndReadsTheServerState(t *testing.T) {
 }
 
 // Validates: R-6.10.16
+//
+// A merge GitHub refuses is the end of the stage, in GitHub's words.
 func TestDODMergeFailsWhenTheServerSaysItIsNotMerged(t *testing.T) {
 	t.Parallel()
 
+	requests := 0
 	runner := &fakeRunner{outputFunc: func(_ string, _ []string, name string, args ...string) ([]byte, error) {
 		switch key := name + " " + strings.Join(args, " "); key {
 		case mergeRequestKey:
+			requests++
 			return nil, ghFailure("HTTP 409: Head branch was modified. Review and try the merge again.")
 		case "gh api " + githubRepoPath + "/pulls/682":
 			// An open pull request carries the merge commit of its test merge:
@@ -739,62 +743,7 @@ func TestDODMergeFailsWhenTheServerSaysItIsNotMerged(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Head branch was modified")
 	assert.Contains(t, err.Error(), "server state is not merged")
-}
-
-// Validates: R-6.10.16
-//
-// GitHub's ruleset can still count the required check as running when its run
-// has ended, and refuses the merge with a 405 that says so. Nothing was
-// merged, so the merge is asked for again; a check that stays so ends the
-// stage with GitHub's answer.
-func TestDODMergeAsksAgainWhileGitHubCountsTheCheckAsRunning(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name     string
-		refusals int
-		merged   bool
-	}{
-		{name: "settles", refusals: 2, merged: true},
-		{name: "never settles", refusals: mergeAttempts},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			requests, waited := 0, time.Duration(0)
-			runner := &fakeRunner{outputFunc: func(_ string, _ []string, name string, args ...string) ([]byte, error) {
-				switch key := name + " " + strings.Join(args, " "); key {
-				case mergeRequestKey:
-					requests++
-					if requests <= tc.refusals {
-						return nil, ghFailure("gh: Repository rule violations found\n\nRequired status check \"CI gate\" is in progress.\n\n (HTTP 405)")
-					}
-					return []byte(`{"merged":true}`), nil
-				case "gh api " + githubRepoPath + "/pulls/682":
-					if requests > tc.refusals {
-						return []byte(`{"state":"closed","merged":true,"merged_at":"2026-04-30T04:15:18Z","merge_commit_sha":"merge-sha"}`), nil
-					}
-					return []byte(`{"state":"open","merged":false}`), nil
-				default:
-					return nil, errors.New("unscripted: " + key)
-				}
-			}}
-			gh := newGHClient(runner, func(_ context.Context, wait time.Duration) error {
-				waited += wait
-				return nil
-			})
-
-			_, err := mergePR(t.Context(), gh, testDodRepoRoot, 682, mergeTestPR())
-			if tc.merged {
-				require.NoError(t, err)
-				assert.Equal(t, tc.refusals+1, requests)
-				return
-			}
-			require.ErrorContains(t, err, "is in progress")
-			assert.Equal(t, mergeAttempts, requests)
-			assert.Equal(t, (mergeAttempts-1)*mergeRetryWait, waited)
-		})
-	}
+	assert.Equal(t, 1, requests)
 }
 
 func jsonUnmarshalString(data string, v any) error {

@@ -18,27 +18,15 @@ const (
 	ciWaitTimeout = 5 * time.Hour
 
 	ciWaitListCommand = "gh run list --workflow ci.yml --event pull_request --commit head-sha --limit 1 " +
-		"--json attempt,conclusion,databaseId,status,url"
-	ciWaitViewCommand  = "gh run view 111 --json jobs"
-	ciWaitRerunCommand = "gh run rerun 111 --failed"
+		"--json conclusion,databaseId,status,url"
 
 	ciWaitRunURL = "https://github.com/o/r/actions/runs/111"
 )
 
 // ciWaitRun is GitHub's list of the commit's one run, as gh prints it.
-func ciWaitRun(attempt int, status, conclusion string) string {
-	return fmt.Sprintf(`[{"attempt":%d,"conclusion":%q,"databaseId":111,"status":%q,"url":%q}]`,
-		attempt, conclusion, status, ciWaitRunURL)
-}
-
-// ciWaitJobs is a run's jobs as gh prints them, from their conclusions.
-func ciWaitJobs(conclusions map[string]string) string {
-	jobs := []string{}
-	for name, conclusion := range conclusions {
-		jobs = append(jobs, fmt.Sprintf(`{"name":%q,"conclusion":%q}`, name, conclusion))
-	}
-
-	return `{"jobs":[` + strings.Join(jobs, ",") + `]}`
+func ciWaitRun(status, conclusion string) string {
+	return fmt.Sprintf(`[{"conclusion":%q,"databaseId":111,"status":%q,"url":%q}]`,
+		conclusion, status, ciWaitRunURL)
 }
 
 // ghScript answers gh commands from a list of answers per command. Each call
@@ -101,8 +89,8 @@ func TestCIWait_EndsWhenTheCommitsRunSucceeds(t *testing.T) {
 
 	script, out, err := runScriptedCIWait(t.Context(), map[string][]string{
 		ciWaitListCommand: {
-			"[]", ghScriptFailure + "HTTP 502: Bad Gateway", ciWaitRun(1, "queued", ""), ciWaitRun(1, "queued", ""),
-			ciWaitRun(1, checkStatusCompleted, checkConclusionSuccess),
+			"[]", ghScriptFailure + "HTTP 502: Bad Gateway", ciWaitRun("queued", ""), ciWaitRun("queued", ""),
+			ciWaitRun(checkStatusCompleted, checkConclusionSuccess),
 		},
 	})
 	require.NoError(t, err)
@@ -113,87 +101,18 @@ func TestCIWait_EndsWhenTheCommitsRunSucceeds(t *testing.T) {
 
 // Validates: R-6.10.16
 //
-// A run that failed only because a runner canceled a job is rerun once. The
-// first attempt still shows for a poll after the request and is not rerun
-// again; the second attempt decides.
-func TestCIWait_RerunsACanceledRunOnce(t *testing.T) {
+// A run that ended in anything but success ends the wait at once and names
+// the run; nothing asks GitHub to run it again.
+func TestCIWait_ARunThatDidNotSucceedEndsTheWait(t *testing.T) {
 	t.Parallel()
 
-	for name, tc := range map[string]struct {
-		rerun     []string
-		second    string
-		wantError string
-	}{
-		"the rerun passes": {rerun: []string{""}, second: checkConclusionSuccess},
-		// GitHub can start a rerun and still answer 502; the repeat is refused.
-		"GitHub answers 502 and starts it": {
-			rerun: []string{
-				ghScriptFailure + "HTTP 502: Bad Gateway",
-				ghScriptFailure + "HTTP 403: This workflow is already running",
-			},
-			second: checkConclusionSuccess,
-		},
-		"the rerun is canceled too": {rerun: []string{""}, second: checkConclusionFailure, wantError: "canceled: e2e"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			script, out, err := runScriptedCIWait(t.Context(), map[string][]string{
-				ciWaitListCommand: {
-					ciWaitRun(1, checkStatusCompleted, checkConclusionFailure), ciWaitRun(1, checkStatusCompleted, checkConclusionFailure),
-					ciWaitRun(2, "queued", ""), ciWaitRun(2, checkStatusCompleted, tc.second),
-				},
-				// The jobs that need the canceled one fail with it.
-				ciWaitViewCommand: {ciWaitJobs(map[string]string{
-					"verify-lint": checkConclusionSuccess, "verify-full": checkConclusionSkipped, "e2e": checkConclusionCancelled,
-					ciGateJob: checkConclusionFailure,
-				})},
-				ciWaitRerunCommand: tc.rerun,
-			})
-			if tc.wantError == "" {
-				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, tc.wantError)
-			}
-			assert.Equal(t, len(tc.rerun), script.calls[ciWaitRerunCommand])
-			assert.Contains(t, out, ciWaitRunURL+" was asked to rerun its canceled jobs\n")
+	for _, conclusion := range []string{checkConclusionFailure, checkConclusionCancelled, checkConclusionTimedOut} {
+		script, _, err := runScriptedCIWait(t.Context(), map[string][]string{
+			ciWaitListCommand: {ciWaitRun("in_progress", ""), ciWaitRun(checkStatusCompleted, conclusion)},
 		})
-	}
-}
-
-// Validates: R-6.10.16
-//
-// A job that failed for real ends the wait under its name, a canceled job
-// beside it or not, and so does a run that did not succeed without any
-// canceled job. None is rerun.
-func TestCIWait_ARealFailureIsNeverRerun(t *testing.T) {
-	t.Parallel()
-
-	for name, tc := range map[string]struct {
-		jobs map[string]string
-		want string
-	}{
-		"a failed job": {
-			jobs: map[string]string{
-				"verify-lint": checkConclusionFailure, "e2e": checkConclusionCancelled, ciGateJob: checkConclusionFailure,
-			},
-			want: "failed: verify-lint; canceled: e2e",
-		},
-		"a timed-out job": {
-			jobs: map[string]string{"e2e": checkConclusionTimedOut}, want: "failed: e2e; canceled: none",
-		},
-		"a run that started no job": {want: "concluded failure (failed: none; canceled: none)"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			_, _, err := runScriptedCIWait(t.Context(), map[string][]string{
-				ciWaitListCommand: {ciWaitRun(1, checkStatusCompleted, checkConclusionFailure)},
-				ciWaitViewCommand: {ciWaitJobs(tc.jobs)},
-			})
-			require.ErrorContains(t, err, tc.want)
-			assert.NotContains(t, err.Error(), "unscripted", "no rerun is asked for")
-		})
+		require.EqualError(t, err, "dod pre-merge PR CI: "+ciWaitRunURL+" concluded "+conclusion+
+			"; `gh run view 111` names the jobs")
+		assert.Equal(t, 2, script.calls[ciWaitListCommand])
 	}
 }
 
@@ -202,8 +121,8 @@ func TestCIWait_TimesOutSayingWhereTheRunStands(t *testing.T) {
 	t.Parallel()
 
 	for answer, want := range map[string]string{
-		"[]":                       "timed out after 5h0m0s: no run of head-sha yet",
-		ciWaitRun(1, "queued", ""): "timed out after 5h0m0s: " + ciWaitRunURL + " is queued",
+		"[]":                    "timed out after 5h0m0s: no run of head-sha yet",
+		ciWaitRun("queued", ""): "timed out after 5h0m0s: " + ciWaitRunURL + " is queued",
 	} {
 		_, _, err := runScriptedCIWait(t.Context(), map[string][]string{ciWaitListCommand: {answer}})
 		require.ErrorContains(t, err, want)
@@ -224,7 +143,7 @@ func TestCIWait_AConflictingPullRequestWithoutARunEndsTheWait(t *testing.T) {
 
 	// A run that started before the conflict still decides.
 	_, _, err = runScriptedCIWaitFor(t.Context(), target, map[string][]string{
-		ciWaitListCommand: {ciWaitRun(1, checkStatusCompleted, checkConclusionSuccess)},
+		ciWaitListCommand: {ciWaitRun(checkStatusCompleted, checkConclusionSuccess)},
 	})
 	require.NoError(t, err)
 }
@@ -251,7 +170,7 @@ func TestCIWait_EndsWithItsContext(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err := runScriptedCIWait(ctx, map[string][]string{ciWaitListCommand: {ciWaitRun(1, "queued", "")}})
+	_, _, err := runScriptedCIWait(ctx, map[string][]string{ciWaitListCommand: {ciWaitRun("queued", "")}})
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -275,7 +194,7 @@ func TestDODCIWaits_FollowTheHeadAndTheMergeCommit(t *testing.T) {
 		}
 		lists = append(lists, strings.Join(args[4:8], " "))
 		if len(lists) == 1 {
-			return []byte(ciWaitRun(1, "queued", "")), nil
+			return []byte(ciWaitRun("queued", "")), nil
 		}
 
 		return nil, stop

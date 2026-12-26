@@ -34,9 +34,14 @@ const (
 // are off: neither is installed on a developer host or assumed in CI, and
 // actionlint uses them whenever they are on PATH, so a runner that happened to
 // have one would lint by another policy. -oneline prints each finding on one
-// `<file>:<line>:<column>: <message> [<rule>]` line.
+// `<file>:<line>:<column>: <message> [<rule>]` line. GitHub takes `queue` in a
+// concurrency group and actionlint does not know the key yet, so that one
+// finding is ignored.
 func actionlintArgs() []string {
-	return []string{"run", actionlintModule, "-shellcheck=", "-pyflakes=", "-oneline"}
+	return []string{
+		"run", actionlintModule, "-shellcheck=", "-pyflakes=", "-oneline",
+		"-ignore", `unexpected key "queue" for "concurrency" section`,
+	}
 }
 
 // actionlintFindingPattern matches one -oneline finding.

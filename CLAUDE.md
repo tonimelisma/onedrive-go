@@ -273,8 +273,8 @@ more specific pattern wins.
 5. **Docs** in the same PR (Where docs live). After a boundary move, grep for the deleted names
    and remove every stale reference.
 6. **Land**: push, open the PR, then `go run ./cmd/devtool verify --dod --stage pre-merge --pr
-   <N>`: it waits for CI (reruns jobs a runner cancelled), posts the classified review-thread
-   replies, resolves handled threads and requires none unresolved. Don't wait for automatic
+   <N>`: it waits for CI, posts the classified review-thread replies, resolves handled threads and
+   requires none unresolved. Don't wait for automatic
    review comments that never arrive; a late actionable one is fixed in a follow-up PR. Then
    `go run ./cmd/devtool verify --dod --stage post-merge --pr <N>` on the clean branch: it
    squash-merges over REST pinned to the head it checked, with the attribution trailer, marks the
@@ -322,7 +322,7 @@ and its fix: pre-merge refuses a body that misses a key the branch holds.
 ## Verification tiers
 
 What each profile and CI lane runs, its deadlines and how they scale with the cores, sharding,
-the nightly lanes, stress membership, seeds and the live buckets are specified in
+the nightly lanes, stress membership, seeds and the live lanes are specified in
 [system.md](docs/design/system.md), Verification Policy (R-6.10.22). What you do:
 
 - Before a push: the pre-pr stage (`pr` profile), the seconds-long checks and the touched
@@ -342,12 +342,10 @@ the nightly lanes, stress membership, seeds and the live buckets are specified i
   committed and never GitHub variables: CI reads the test drives and the allowlist from Azure
   Key Vault, masks them, writes `.testdata/` and exports the test-account variables;
   `TestE2E_TrackedFilesNameNoTestAccount` fails when a tracked file spells a configured account.
-  The `e2e` tag is the PR smoke lane, its tests listed in `fastE2ELiveTestNames`. The `e2e_full`
-  tag is the nightly suite, run only through `go run ./cmd/devtool verify e2e-full`: a full-tier
-  test's name `TestE2E_<Family>_<Case>` places it through the family table
-  `fullE2EFamilyBuckets` (`internal/devtool/verify_e2e_tiers.go`), and a name the table cannot
-  place stops the run before its first live call (R-6.10.28). A family joins
-  `full-parallel-misc` only when each of its tests is safe beside every test of that bucket.
+  A live test's file says its lane in its build line: `e2e` runs on every pull request and in the
+  nightly, `e2e && e2e_full` in the nightly alone, through
+  `go run ./cmd/devtool verify e2e-full` only (R-6.10.28). A live test calls `t.Parallel()` only
+  when it is safe beside every other live test that does.
 
 ## Where work happens
 

@@ -136,9 +136,8 @@ head it checked with the pull request's body plus the attribution trailer as
 the message, marks the branch's nightly claims fixed, checks out a fresh
 `main` and deletes the merged branch locally (it is never reused), waits for the push-to-`main` CI run
 of the merge commit to succeed, prunes the merged builder worktrees, and ends
-with the read-only cleanup audit. How the two CI waits decide that CI has
-stalled, which cancelled jobs they rerun and how GitHub requests are retried
-is in the Verification Policy of
+with the read-only cleanup audit. How the two CI waits end and how GitHub
+requests are retried is in the Verification Policy of
 [system.md](docs/design/system.md).
 
 ## Releases

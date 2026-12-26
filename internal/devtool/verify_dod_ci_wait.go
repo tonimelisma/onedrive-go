@@ -6,9 +6,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
-	"strings"
 	"time"
+)
+
+// The events of the CI workflow that devtool asks about: a DoD wait follows
+// a pull request's run before merge and the push run of the merge commit
+// after it; the nightly check and report read the scheduled run.
+const (
+	ciEventPullRequest = "pull_request"
+	ciEventPush        = "push"
+	ciEventSchedule    = "schedule"
 )
 
 const (
@@ -18,10 +25,6 @@ const (
 	DefaultDODCITimeout = 6 * time.Hour
 
 	checkConclusionCancelled = "cancelled" //nolint:misspell // GitHub's spelling of the conclusion
-
-	// ciGateJob is the required status check, the job that needs every other
-	// job of a pull request's or a push's run.
-	ciGateJob = "CI gate"
 
 	prCILabel        = "dod pre-merge PR CI"
 	postMergeCILabel = "dod post-merge CI"
@@ -81,12 +84,10 @@ func waitForPostMergeCI(ctx context.Context, gh ghClient, opts *VerifyOptions, m
 	}).run(ctx)
 }
 
-// run polls until the commit's newest run succeeds. A run that failed only
-// because jobs of its first attempt were canceled is rerun once. Every change
-// of what the wait sees is one line of output.
+// run polls until the commit's newest run ends, which only success passes.
+// Every change of what the wait sees is one line of output.
 func (w *ciWait) run(ctx context.Context) error {
 	deadline := w.now().Add(w.timeout)
-	rerunOf := int64(0)
 	last := ""
 	for {
 		run, commit, err := w.newestRun(ctx)
@@ -94,23 +95,15 @@ func (w *ciWait) run(ctx context.Context) error {
 			return err
 		}
 
-		var state string
-		switch {
-		case run == nil:
-			state = "no run of " + shortSHA(commit) + " yet"
-		case run.Status != checkStatusCompleted:
-			state = fmt.Sprintf("%s is %s", run.URL, run.Status)
-		case run.Conclusion == checkConclusionSuccess:
-			return nil
-		default:
-			// The first attempt still shows until GitHub starts the rerun.
-			if run.Attempt > 1 || rerunOf != run.DatabaseID {
-				if err := w.rerunIfCanceled(ctx, run); err != nil {
-					return err
-				}
-				rerunOf = run.DatabaseID
+		state := "no run of " + shortSHA(commit) + " yet"
+		if run != nil {
+			if run.Conclusion == checkConclusionSuccess {
+				return nil
 			}
-			state = run.URL + " was asked to rerun its canceled jobs"
+			if run.Status == checkStatusCompleted {
+				return fmt.Errorf("%s: %s concluded %s; `gh run view %d` names the jobs", w.label, run.URL, run.Conclusion, run.DatabaseID)
+			}
+			state = fmt.Sprintf("%s is %s", run.URL, run.Status)
 		}
 
 		if state != last {
@@ -140,7 +133,7 @@ func (w *ciWait) newestRun(ctx context.Context) (*githubRun, string, error) {
 		return nil, "", fmt.Errorf("%s: GitHub names no commit to wait for", w.label)
 	}
 	out, err := w.gh.output(ctx, w.repoRoot, w.label+" run list", "run", "list", "--workflow", ciWorkflowFile,
-		"--event", w.event, "--commit", target.commit, "--limit", "1", "--json", "attempt,conclusion,databaseId,status,url")
+		"--event", w.event, "--commit", target.commit, "--limit", "1", "--json", "conclusion,databaseId,status,url")
 	if err != nil {
 		return nil, "", err
 	}
@@ -157,50 +150,6 @@ func (w *ciWait) newestRun(ctx context.Context) (*githubRun, string, error) {
 	default:
 		return nil, target.commit, nil
 	}
-}
-
-// rerunIfCanceled asks GitHub to rerun the canceled jobs of a finished run
-// that did not succeed. It fails, naming the jobs, when one failed for real
-// or the run is a rerun already.
-func (w *ciWait) rerunIfCanceled(ctx context.Context, run *githubRun) error {
-	id := strconv.FormatInt(run.DatabaseID, 10)
-	out, err := w.gh.output(ctx, w.repoRoot, w.label+" run view "+id, "run", "view", id, "--json", "jobs")
-	if err != nil {
-		return err
-	}
-	var view githubRun
-	if err = json.Unmarshal(out, &view); err != nil {
-		return fmt.Errorf("decode %s run view %s: %w", w.label, id, err)
-	}
-
-	var failed, canceled []string
-	for _, job := range view.Jobs {
-		switch job.Conclusion {
-		case checkConclusionSuccess, checkConclusionSkipped:
-		case checkConclusionCancelled:
-			canceled = append(canceled, job.Name)
-		default:
-			// The gate fails with any job it needs.
-			if job.Name != ciGateJob {
-				failed = append(failed, job.Name)
-			}
-		}
-	}
-	if len(failed) > 0 || len(canceled) == 0 || run.Attempt > 1 {
-		return fmt.Errorf("%s: %s concluded %s (failed: %s; canceled: %s)", w.label, run.URL, run.Conclusion,
-			cmp.Or(strings.Join(failed, ", "), "none"), cmp.Or(strings.Join(canceled, ", "), "none"))
-	}
-
-	_, err = w.gh.outputUnlessDone(ctx, w.repoRoot, w.label+" rerun run "+id, isRerunAlreadyRunning,
-		"run", "rerun", id, "--failed")
-
-	return err
-}
-
-// isRerunAlreadyRunning recognizes GitHub's refusal to rerun a run that is
-// running: "This workflow is already running".
-func isRerunAlreadyRunning(err error) bool {
-	return strings.Contains(strings.ToLower(err.Error()), "already running")
 }
 
 // sleepContext waits for d or until ctx ends, whichever comes first.

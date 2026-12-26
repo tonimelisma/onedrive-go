@@ -3,38 +3,16 @@ package devtool
 import (
 	"bytes"
 	"context"
+	"go/build"
+	"io/fs"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// e2eFullCommandsBeforeBuckets is how many go test commands the e2e-full
-// profile starts before its first bucket: the auth
-// preflight, the fast fixture preflight, the fast suite and the full fixture
-// preflight.
-const e2eFullCommandsBeforeBuckets = 4
-
-// bucketFailureOutput returns a fake go test stdout that prints a `--- FAIL:`
-// line for each test named for the bucket of fakeFullE2EBuckets whose command
-// runs; every other command, and a bucket with no test named, passes.
-func bucketFailureOutput(t *testing.T, failedByBucket map[verifyStepName][]string) func(args []string) string {
-	t.Helper()
-
-	buckets := fakeFullE2EBuckets(t)
-	return func(args []string) string {
-		for _, bucket := range buckets {
-			failed := failedByBucket[bucket.Name]
-			if len(failed) > 0 && slices.Equal(args, fullE2EBucketCommandArgs(bucket)) {
-				return rawFailLines(failed...)
-			}
-		}
-
-		return passingGoTestOutput(args)
-	}
-}
 
 func runE2EFullForTest(t *testing.T, runner *fakeRunner) (VerifySummary, string, error) {
 	t.Helper()
@@ -42,7 +20,7 @@ func runE2EFullForTest(t *testing.T, runner *fakeRunner) (VerifySummary, string,
 	summaryPath := filepath.Join(t.TempDir(), "verify-summary.json")
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot:        newFakeE2ERepo(t),
+		RepoRoot:        t.TempDir(),
 		Profile:         VerifyE2EFull,
 		E2ELogDir:       filepath.Join(t.TempDir(), "e2e-logs"),
 		SummaryJSONPath: summaryPath,
@@ -58,52 +36,72 @@ func runE2EFullForTest(t *testing.T, runner *fakeRunner) (VerifySummary, string,
 	return summary, stdout.String(), err
 }
 
-// Validates: R-6.10.26
+// Validates: R-6.10.28
 //
-// A failure in the first bucket used to end the profile, so the state of the
-// other two buckets stayed unknown that night, and a fix claimed for a test in
-// them read as confirmed although the test never ran.
-func TestRunVerifyE2EFullRunsEveryBucketAfterOneFails(t *testing.T) {
+// A test file's build line is its lane, and the nightly's suite holds both
+// lanes: a test file of e2e/ that its build leaves out would hold tests
+// nobody runs.
+func TestEveryE2ETestFileIsBuiltForTheFullSuite(t *testing.T) {
 	t.Parallel()
 
-	misc := fakeFullE2EBucket(t, fullE2EParallelMiscBucketName)
-	runner := &fakeRunner{
-		runErrByKey:   map[string]error{goCommandKey(fullE2EBucketCommandArgs(misc)): assert.AnError},
-		runStdoutFunc: bucketFailureOutput(t, map[verifyStepName][]string{misc.Name: {"TestE2E_Edge_RapidFileChurn"}}),
-	}
+	fullBuild := build.Default
+	fullBuild.BuildTags = strings.Fields(fullE2EBuildTags)
+	fullBuild.ToolTags = append(slices.Clone(build.Default.ToolTags), "race")
+	files := 0
+	require.NoError(t, filepath.WalkDir(filepath.Join(repoRootForTest(t), e2eDirName),
+		func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			files++
+			built, matchErr := fullBuild.MatchFile(filepath.Dir(path), entry.Name())
+			require.NoError(t, matchErr)
+			assert.True(t, built, "the full suite's build leaves out %s", entry.Name())
 
-	summary, _, err := runE2EFullForTest(t, runner)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), string(misc.Name))
-
-	buckets := fakeFullE2EBuckets(t)
-	require.Len(t, runner.runCommands, e2eFullCommandsBeforeBuckets+len(buckets))
-	for i, bucket := range buckets {
-		assert.Equal(t, fullE2EBucketCommandArgs(bucket), runner.runCommands[e2eFullCommandsBeforeBuckets+i].args)
-	}
-
-	assert.Equal(t, verifySummaryStatusFail, summary.Status)
-	require.Len(t, summary.E2EFullBuckets, len(buckets))
-	assert.Equal(t,
-		[]string{verifySummaryStatusFail, verifySummaryStatusPass, verifySummaryStatusPass},
-		bucketStatuses(summary))
-	assert.Equal(t, []string{"TestE2E_Edge_RapidFileChurn"}, summary.E2EFullBuckets[0].FailedTests)
+			return nil
+		}))
+	assert.Positive(t, files)
 }
 
 // Validates: R-6.10.26
 //
-// A bucket's -run pattern names its tests, and the fast suite runs the smoke
-// tests; one that ran none of them passed while verifying nothing, which go
-// test reports as success.
+// A failed suite is red under the names of its failed tests and is not rerun.
+func TestRunVerifyE2EFullNamesEveryFailedTestOfTheSuite(t *testing.T) {
+	t.Parallel()
+
+	failed := []string{"TestE2E_Edge_RapidFileChurn", "TestE2E_SyncWatch_PauseResume"}
+	runner := &fakeRunner{
+		runErrByKey: map[string]error{goCommandKey(fullE2EArgs()): assert.AnError},
+		runStdoutFunc: func(args []string) string {
+			if slices.Equal(args, fullE2EArgs()) {
+				return rawFailLines(failed...)
+			}
+
+			return passingGoTestOutput(args)
+		},
+	}
+
+	summary, stdout, err := runE2EFullForTest(t, runner)
+	require.ErrorContains(t, err, string(fullE2EStepName))
+	require.Len(t, runner.runCommands, len(e2ePreflights(true))+1)
+	assert.Equal(t, verifySummaryStatusFail, summary.Status)
+	assert.Equal(t, failed, requireVerifySummaryStep(t, summary, fullE2EStepName).FailedTests)
+	for _, test := range failed {
+		assert.Contains(t, stdout, "failed test: "+test)
+	}
+}
+
+// Validates: R-6.10.26
+//
+// A suite that ran no test passed while verifying nothing, which go test
+// reports as success.
 func TestRunVerifyE2EFullFailsASuiteThatRanNoTests(t *testing.T) {
 	t.Parallel()
 
-	serial := fakeFullE2EBucket(t, fullE2ESerialSyncBucketName)
-	emptyRun := "testing: warning: no tests to run\nPASS\nok  \t" + testE2EPackage + "\t0.101s [no tests to run]\n"
 	runner := &fakeRunner{
 		runStdoutFunc: func(args []string) string {
-			if slices.Equal(args, fullE2EBucketCommandArgs(serial)) || slices.Equal(args, fastE2EArgs()) {
-				return emptyRun
+			if slices.Equal(args, fullE2EArgs()) {
+				return "testing: warning: no tests to run\nPASS\nok  \t" + testE2EPackage + "\t0.101s [no tests to run]\n"
 			}
 
 			return passingGoTestOutput(args)
@@ -111,86 +109,31 @@ func TestRunVerifyE2EFullFailsASuiteThatRanNoTests(t *testing.T) {
 	}
 
 	summary, _, err := runE2EFullForTest(t, runner)
-	require.ErrorContains(t, err, "fast e2e matched no tests")
-	require.ErrorContains(t, err, "bucket "+string(serial.Name)+": full e2e matched no tests")
-	assert.Equal(t,
-		[]string{verifySummaryStatusPass, verifySummaryStatusFail, verifySummaryStatusPass},
-		bucketStatuses(summary))
-	assert.Equal(t, verifySummaryStatusFail, requireVerifySummaryStep(t, summary, fastE2EStepName).Status)
-}
-
-// Validates: R-6.10.26
-func TestRunVerifyE2EFullReportsEveryFailingBucket(t *testing.T) {
-	t.Parallel()
-
-	misc := fakeFullE2EBucket(t, fullE2EParallelMiscBucketName)
-	watch := fakeFullE2EBucket(t, fullE2ESerialWatchSharedBucketName)
-	runner := &fakeRunner{
-		runErrByKey: map[string]error{
-			goCommandKey(fullE2EBucketCommandArgs(misc)):  assert.AnError,
-			goCommandKey(fullE2EBucketCommandArgs(watch)): assert.AnError,
-		},
-		runStdoutFunc: bucketFailureOutput(t, map[verifyStepName][]string{
-			misc.Name:  {"TestE2E_Edge_RapidFileChurn", "TestE2E_Edge_InvalidFilenameRejection"},
-			watch.Name: {"TestE2E_SyncWatch_PauseResume"},
-		}),
-	}
-
-	summary, stdout, err := runE2EFullForTest(t, runner)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), string(misc.Name))
-	assert.Contains(t, err.Error(), string(watch.Name))
-
-	require.Len(t, summary.E2EFullBuckets, len(fullE2EBucketShapes()))
-	assert.Equal(t,
-		[]string{verifySummaryStatusFail, verifySummaryStatusPass, verifySummaryStatusFail},
-		bucketStatuses(summary))
-	assert.Equal(t,
-		[]string{"TestE2E_Edge_RapidFileChurn", "TestE2E_Edge_InvalidFilenameRejection"},
-		summary.E2EFullBuckets[0].FailedTests)
-	assert.Empty(t, summary.E2EFullBuckets[1].FailedTests)
-	assert.Equal(t, []string{"TestE2E_SyncWatch_PauseResume"}, summary.E2EFullBuckets[2].FailedTests)
-	assert.Contains(t, stdout, "failed test: TestE2E_Edge_InvalidFilenameRejection")
-	assert.Contains(t, stdout, "failed test: TestE2E_SyncWatch_PauseResume")
+	require.ErrorContains(t, err, "full-e2e matched no tests")
+	assert.Equal(t, verifySummaryStatusFail, requireVerifySummaryStep(t, summary, fullE2EStepName).Status)
 }
 
 // Validates: R-6.10.26
 //
 // A preflight failure means the account or the fixtures are unusable, so the
-// buckets do not run; the summary still lists all three, as not run and with
-// the tests discovery placed in each, so a reader can tell "did not run" from
-// "absent".
-func TestRunVerifyE2EFullRecordsBucketsNotRunAfterPreflightFailure(t *testing.T) {
+// suite does not run; the summary still lists it, as not run and with the
+// reason, so a reader can tell "did not run" from "absent".
+func TestRunVerifyE2EFullRecordsTheSuiteNotRunAfterAPreflightFailure(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		name        string
-		failing     []string
-		commandsRun int
-	}{
-		{name: "auth preflight", failing: authE2EPreflightArgs(), commandsRun: 1},
-		{name: "fast fixture preflight", failing: fastE2EPreflightArgs(), commandsRun: 2},
-		{name: "full fixture preflight", failing: fullE2EPreflightArgs(), commandsRun: e2eFullCommandsBeforeBuckets},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	for i, preflight := range e2ePreflights(true) {
+		t.Run(string(preflight.stepName), func(t *testing.T) {
 			t.Parallel()
 
-			runner := &fakeRunner{runErrByKey: map[string]error{goCommandKey(tc.failing): assert.AnError}}
+			runner := &fakeRunner{runErrByKey: map[string]error{goCommandKey(preflight.args): assert.AnError}}
 
 			summary, stdout, err := runE2EFullForTest(t, runner)
 			require.ErrorIs(t, err, errE2EPreflight)
-			require.Len(t, runner.runCommands, tc.commandsRun)
-
-			buckets := fakeFullE2EBuckets(t)
-			require.Len(t, summary.E2EFullBuckets, len(buckets))
-			for i, bucket := range buckets {
-				assert.Equal(t, string(bucket.Name), summary.E2EFullBuckets[i].Name)
-				assert.Equal(t, fullE2EBucketRunPattern(bucket.TestNames), summary.E2EFullBuckets[i].RunPattern)
-				assert.Equal(t, verifySummaryStatusNotRun, summary.E2EFullBuckets[i].Status)
-				assert.Contains(t, summary.E2EFullBuckets[i].Error, "preflight")
-			}
-			assert.Contains(t, stdout, string(buckets[0].Name)+": "+verifySummaryStatusNotRun)
+			require.Len(t, runner.runCommands, i+1)
+			suite := requireVerifySummaryStep(t, summary, fullE2EStepName)
+			assert.Equal(t, verifySummaryStatusNotRun, suite.Status)
+			assert.Equal(t, string(preflight.stepName)+" failed", suite.Error)
+			assert.Contains(t, stdout, "full-e2e: "+verifySummaryStatusNotRun)
 		})
 	}
 }
@@ -203,7 +146,7 @@ func TestRunVerifyE2EFullRecordsBucketsNotRunAfterPreflightFailure(t *testing.T)
 func TestRunVerifyRecordsASkippedAuthPreflightAsSkipped(t *testing.T) {
 	t.Parallel()
 
-	authKey := goCommandKey(authE2EPreflightArgs())
+	authKey := goCommandKey(e2ePreflightArgs(fastE2EBuildTags, authPreflightTestName))
 	runner := &fakeRunner{
 		runStdoutFunc: func(args []string) string {
 			if goCommandKey(args) != authKey {
@@ -242,7 +185,7 @@ func TestRunVerifyRecordsASkippedAuthPreflightAsSkipped(t *testing.T) {
 func TestRunVerifyRecordsASkippedFixturePreflightAsSkipped(t *testing.T) {
 	t.Parallel()
 
-	fixtureKey := goCommandKey(fastE2EPreflightArgs())
+	fixtureKey := goCommandKey(e2ePreflightArgs(fastE2EBuildTags, fastE2EFixturePreflight))
 	ranTheSuite := false
 	runner := &fakeRunner{
 		runStdoutFunc: func(args []string) string {

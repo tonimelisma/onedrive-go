@@ -772,8 +772,8 @@ func TestNightlyRequiredJobsExistInWorkflow(t *testing.T) {
 		report.blockEntries(ciJobPermissionsKey),
 		"a permissions block sets every permission it does not name to none: the job reads the code and the run, "+
 			"and writes statuses and issues, nothing else")
-	assert.ElementsMatch(t, []string{"group: " + nightlyReportJob, "cancel-in-progress: false"},
-		report.blockEntries(ciJobConcurrencyKey), "one report runs at a time, and a running report is never canceled")
+	assert.ElementsMatch(t, []string{"group: " + nightlyReportJob, "cancel-in-progress: false", ciConcurrencyQueue},
+		report.blockEntries(ciJobConcurrencyKey), "one report runs at a time, and none is canceled")
 	assertNightlyReportDryRun(t, report)
 
 	for _, line := range report.lines {
@@ -857,8 +857,8 @@ func TestCIWorkflowGroupsRunsPerEventAndTheLiveJobPerAccount(t *testing.T) {
 		_, inGroup, groupErr := job.concurrencyGroup()
 		require.NoError(t, groupErr, "the live job's group is a plain name, the same on every event")
 		require.True(t, inGroup, "live job %s has no concurrency group", job.name)
-		assert.Contains(t, job.blockEntries(ciJobConcurrencyKey), "cancel-in-progress: false",
-			"a running live suite is never canceled by the next one")
+		assert.Subset(t, job.blockEntries(ciJobConcurrencyKey), []string{"cancel-in-progress: false", ciConcurrencyQueue},
+			"neither a running live suite nor a waiting one is canceled by the next")
 	}
 	assert.Equal(t, []string{"e2e"}, live, "every live test runs on one account, so one job runs them all")
 }
