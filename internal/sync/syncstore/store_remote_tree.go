@@ -30,7 +30,7 @@ const (
 			FROM up JOIN remote_tree r ON r.item_id = up.id WHERE up.depth < 4096
 		)
 		SELECT path, alone FROM up WHERE id = ''`
-	// sqlDeleteRemoteSubtree deletes an item and all that is in it.
+	// sqlDeleteRemoteSubtree deletes an item and all that is in it (deleteRemoteSubtreeTx).
 	sqlDeleteRemoteSubtree = `WITH RECURSIVE gone(item_id) AS (
 			SELECT ?
 			UNION
@@ -301,7 +301,7 @@ func (w *treeWindow) remove(ctx context.Context, item *syncdomain.ObservedItem) 
 		return err
 	}
 	w.changed = append(w.changed, item)
-	if _, err := w.tx.ExecContext(ctx, sqlDeleteRemoteSubtree, item.ItemID); err != nil {
+	if err := deleteRemoteSubtreeTx(ctx, w.tx, item.ItemID); err != nil {
 		return fmt.Errorf("syncstore: deleting remote item %s: %w", item.ItemID, err)
 	}
 
@@ -392,10 +392,27 @@ func inLeftAloneTx(ctx context.Context, tx sqlTxRunner, folderID string) (bool, 
 // upsertRemoteTreeTx records an item, by the spelling of its name
 // paths are stored by: two items this computer stores as one are twins.
 func upsertRemoteTreeTx(ctx context.Context, tx sqlTxRunner, driveID string, e *syncdecide.Entry) error {
+	if e.Ref == "" {
+		return errors.New("syncstore: recording a remote item that has no ID")
+	}
 	f := &e.Facts
 	if _, err := tx.ExecContext(ctx, sqlUpsertRemoteTree, e.Ref, driveID, e.Parent, namekey.Stored(e.Name), e.Type,
 		nullString(f.Hash), nullKnownInt64(f.Size, !f.SizeUnknown), nullOptionalInt64(f.ModTime), nullString(f.ETag), e.LeftAlone); err != nil {
 		return fmt.Errorf("syncstore: recording remote item %s: %w", e.Ref, err)
+	}
+
+	return nil
+}
+
+// deleteRemoteSubtreeTx takes an item and all that is in it out of the tree. It
+// refuses an item without an ID: "" is the folder of what is at the top of the
+// drive, so all of the tree would go, and sync take it for deleted on OneDrive.
+func deleteRemoteSubtreeTx(ctx context.Context, tx sqlTxRunner, itemID string) error {
+	if itemID == "" {
+		return errors.New("syncstore: taking out a remote item that has no ID")
+	}
+	if _, err := tx.ExecContext(ctx, sqlDeleteRemoteSubtree, itemID); err != nil {
+		return fmt.Errorf("syncstore: taking out remote item %s: %w", itemID, err)
 	}
 
 	return nil

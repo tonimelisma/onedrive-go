@@ -48,7 +48,10 @@ of its folder. A folder that moves is one row, so
 an observation window (`treeWindow`) needs no order: where every live item is
 goes in first, then the deletes, each with what is still in it. What a report
 leaves out is as an earlier one had it
-(`TestCommitObservation_ASparseReportKeepsWhatItLeavesOut`). An item whose folder has no row
+(`TestCommitObservation_ASparseReportKeepsWhatItLeavesOut`). What is at the top of
+the drive has an empty ID for its folder, so nothing may use an empty ID for an
+item: taking one out would take all out, and is refused, as is recording one
+(`TestStoreItems_AnItemWithoutAnIDChangesNothingInTheTree`). An item whose folder has no row
 is kept as reported. What sync leaves alone has a row too, so that what is in it
 is recognized whenever it comes, but a look loads neither its contents nor,
 while the folder around it is settled, the thing itself
