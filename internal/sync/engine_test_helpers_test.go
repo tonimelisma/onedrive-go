@@ -229,7 +229,6 @@ func seedTestEngineAccount(t *testing.T, ctx context.Context, dataDir string, ac
 		record := config.CatalogAccount{
 			CanonicalID: account.String(),
 			Email:       engineTestEmail,
-			DriveType:   account.DriveType(),
 		}
 		catalog.UpsertAccount(&record)
 		return nil

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
 
@@ -83,7 +82,6 @@ func TestLogoutCommand_PreservesOfflineState(t *testing.T) {
 	})
 	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = "drive-123"
-		drive.CachedAt = time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
 	})
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice-contoso-com.json")
 	seedAuthScope(t, cid)

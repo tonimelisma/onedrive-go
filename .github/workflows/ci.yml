@@ -493,6 +493,12 @@ jobs:
         shell: bash
         run: go run ./testutil/carrysignins
 
+      # The first step that prints through testutil/redact. The filter fails it
+      # when it lacks a value it has to hide, and so the job before its first
+      # live call: a later step's commands run whatever the filter finds.
+      - name: Check that the log filter knows what to hide
+        run: echo "the log filter has its values"
+
       # The Graph client's own live tests, on the same account and sign-in. The
       # E2E tests run whatever they find.
       - name: Run integration tests

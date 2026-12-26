@@ -100,7 +100,7 @@ func TestCarry_NamesEveryAccountOfTheBundleByItsID(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, catalog.Accounts, 2, "an account without a user ID is left out")
 	assert.Equal(t, "planted.one@example.test", catalog.AccountEmail(driveid.MustCanonicalID(personal)))
-	assert.Equal(t, personal, catalog.Accounts[personal].PrimaryDriveCanonical)
+	assert.Equal(t, "00a1b2c3d4e5f607", catalog.Drives[personal].RemoteDriveID)
 	assert.Equal(t, "planted-user-2", catalog.Accounts[business].UserID)
 	shared := "shared:" + businessID + ":b!other:01ITEM"
 	assert.ElementsMatch(t, []string{personal, business, shared}, catalog.SortedDriveKeys())
@@ -140,6 +140,22 @@ func TestCarry_NamesEveryAccountOfTheBundleByItsID(t *testing.T) {
 	}
 	assert.NotContains(t, stdout.String(), "example.test")
 	assert.Len(t, lines, 3, "nothing but the masks and a count is printed: %s", stdout)
+}
+
+// Validates: R-6.10.27
+//
+// A drive ID that only the account's record of an old bundle holds is carried
+// into the drive's record, where the log filter finds it.
+func TestCarry_KeepsADriveIDOnlyTheAccountHas(t *testing.T) {
+	catalog := strings.Replace(plantedCatalog, `"display_name":"x","remote_drive_id":"00a1b2c3d4e5f607"`, `"display_name":"x"`, 1)
+	require.NotEqual(t, plantedCatalog, catalog)
+	j, _, _ := bundleForTest(t, catalog)
+
+	require.NoError(t, carry(t.Context(), j))
+
+	carried, err := config.LoadCatalogForDataDir(j.dir)
+	require.NoError(t, err)
+	assert.Equal(t, "00a1b2c3d4e5f607", carried.Drives["personal:"+idForTest(t, "personal", "planted-user-1")].RemoteDriveID)
 }
 
 // Validates: R-6.10.27

@@ -517,11 +517,15 @@ const (
 	// values are complete, and ciCarryCommand what completes them.
 	ciPlainShell   = "        shell: bash"
 	ciCarryCommand = "go run ./testutil/carrysignins"
+	// ciFilterCheck does nothing but print through the filter, which fails
+	// the step, and so the job, when it lacks a value it has to hide.
+	ciFilterCheck = `echo "the log filter has its values"`
 )
 
 // ciUnfilteredSteps lists the steps of a live job that print to the public log
 // without the filter: every step does without the job's shell, and a step with
-// a shell of its own once the credentials are complete.
+// a shell of its own once the credentials are complete. The step that follows
+// those must check the filter, before any live call.
 func ciUnfilteredSteps(job ciWorkflowJob, steps [][]string) []string {
 	if !strings.Contains(strings.Join(job.lines, "\n"), ciLiveShell+"\n") {
 		return []string{job.name + ": the steps do not print through " + ciLiveShellScript}
@@ -532,6 +536,9 @@ func ciUnfilteredSteps(job ciWorkflowJob, steps [][]string) []string {
 	}
 
 	var problems []string
+	if carry+1 == len(steps) || strings.TrimSpace(ciStepRun(steps[carry+1])) != ciFilterCheck {
+		problems = append(problems, job.name+": the filter is not checked before the first step that can make a live call")
+	}
 	for i, step := range steps {
 		hasOwnShell := slices.ContainsFunc(step, func(line string) bool {
 			return strings.HasPrefix(line, "        shell:") || strings.HasPrefix(line, "      - shell:")

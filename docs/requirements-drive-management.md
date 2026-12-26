@@ -87,8 +87,9 @@ The system shall support all four drive types:
   delete the state database. This works both for configured drives (removing
   config section and state database) and for available drives that retain a
   state database from a previous removal (deleting only the state database).
-  The account token and sync directory are always preserved; the catalog drive
-  record is removed only when no longer needed as retained inventory. The
+  The account token and sync directory are always preserved; the catalog
+  record of a SharePoint library or shared folder is removed, that of an
+  account's own drive stays. The
   state database is deleted, with its whole file family, only after the config
   section is removed and a running watch was told; one a sync still has open
   is kept, and the command fails naming the rerun that finishes.

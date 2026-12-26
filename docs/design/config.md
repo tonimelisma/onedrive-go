@@ -89,7 +89,7 @@ TOML configuration with flat global settings and per-drive sections. Drive secti
 | Child mount state DB path derivation is stable, collision-resistant, and bounded by common basename limits. | `TestMountStatePath_UsesManagedMountPrefix`, `TestMountStatePath_EncodesManagedMountIDWithoutCollisions`, `TestMountStatePath_LongIDUsesBoundedFilename` |
 | State-database discovery treats a missing data directory as empty and an unreadable one as a Warn plus an error naming the directory, never as "nothing found". | `TestDiscoverAccountStateDBs_ReadDirError` |
 | Config writes are locked across processes, and an append refuses a section that is already there. | `TestAppendDriveSection_CrossProcessCreatesPreserveAllSections`, `TestAppendDriveSection_RefusesASectionThatIsThere` |
-| The catalog is refused whole when a record key, a record's `canonical_id` or an account's `primary_drive_canonical_id` is not a canonical drive ID, with an error naming the file, the record and the field and saying how to recover (R-4.1.4, R-4.1.5). | `TestDecodeCatalog_RefusesAMalformedCanonicalID`, `TestUpdateCatalog_RefusesToStoreAMalformedCanonicalID`, `TestDecodeCatalog_AcceptsWhatTheWritersWrite` |
+| The catalog is refused whole when a record's key is not a canonical drive ID, with an error naming the file and the record and saying how to recover (R-4.1.4, R-4.1.5). | `TestDecodeCatalog_RefusesAMalformedCanonicalID`, `TestUpdateCatalog_RefusesToStoreAMalformedCanonicalID`, `TestDecodeCatalog_AcceptsWhatTheWritersWrite` |
 | The config structs' `toml` tags are the one list of config keys and value kinds (`tomlFields`): the reader, its suggestions for an unknown key and the section writer read it, and tests hold the first-login template, the user documentation and the field reference below to it, the defaults included. Drive-section values are written as the kind the `Drive` struct gives their key, a value the key cannot hold is refused with the file unchanged, and a section name keeps a quote or a backslash through append, find, set and delete (R-4.2.2). | `TestSetDriveKey_StringKeyGivenTrueLoadsBackAsAString`, `TestSetDriveKey_RefusesAValueItsKeyCannotHold`, `TestTOMLFields_ReadsEmbeddedStructs`, `TestConfigDocs_NameExactlyTheKeysAndTheirDefaults`, `TestDriveSection_NameWithQuoteAndBackslashRoundTrips`, `TestParseSectionHeader_ReadsEveryHeaderForm`, `TestTOMLString_EveryValueLoadsBackUnchanged` |
 | Enrolling a drive (`AddDrive`, for `drive add` and `login`) is one transaction under the config lock and then the catalog lock: a failure at any step, a held lock included, leaves config and catalog as they were; a failed catalog restore is reported and leaves what a rerun completes; a rerun completes each partial state and reports it; a complete enrollment writes nothing; a shared folder's section is one write; two processes adding one drive add one section; one directory for config and data is one lock; a config that would not load is never written (R-3.3.5, R-3.3.1, R-4.4.4). | `TestAddDrive_FailureAtEachStepLeavesConfigAndCatalogUnchanged`, `TestAddDrive_FailedCatalogRestoreLeavesWhatARerunCompletes`, `TestAddDrive_RerunCompletesEachPartialState`, `TestAddDrive_CompleteEnrollmentWritesNothing`, `TestAddDrive_SharedSectionIsOneWrite`, `TestAddDrive_CrossProcessSameDriveAddsOneSection`, `TestAddDrive_SameDirectoryForConfigAndDataDoesNotSelfDeadlock`, `TestAddDrive_RefusesAConfigThatWouldNotLoad` |
 | A config or catalog change waits at most `configLockTimeout` (10 s, polled every 50 ms) for another holder and then fails with `ErrConfigLocked` naming the locked directory, without running the change; a holder that lets go within the wait is waited for; catalog read-modify-writes run under the same lock, so concurrent updates from two processes both survive (R-4.4.4). A directory whose filesystem cannot flock (flock answers one of the errnos `filelock.IsUnsupported` names, ENOLCK, EOPNOTSUPP or ENOSYS among them: some NFS and FUSE mounts) takes the lock file `.onedrive-go.lock` instead (`mutation_lock_file.go`): created with `O_CREATE|O_EXCL`, which NFS version 3 and later and FUSE carry out atomically, so one process creates it; it records the holder's pid, host and start, is private to the user, and is removed when the change is done; nothing is written unlocked. A lock file another process holds is waited for the same `configLockTimeout` and never taken over, not even one whose holder has stopped, because two processes that both judged it stale could each remove the lock the other had just taken; the wait ends with `ErrConfigLocked` naming the holder and, for a process of this host that no longer runs (signal 0), the file to remove. The sync engine's own locks take another choice (warn and run, `engine_locks.go`) because they guard no file write. | `TestWithConfigMutationLock_AFilesystemWithoutFlockChangesUnderTheLockFile`, `TestWithConfigMutationLock_AHeldLockFileIsWaitedForAndNamesItsHolder`, `TestWithConfigMutationLock_ALockFileRecordsItsHolder`, `TestWithConfigMutationLock_HeldLockTimesOutWithTheDirectoryNamed`, `TestWithConfigMutationLock_AcquiresWhenTheHolderReleases`, `TestSetDriveKey_CrossProcessHolderIsNotWaitedForForever`, `TestUpdateCatalog_CrossProcessUpdatesAreNotLost` |
@@ -213,7 +213,7 @@ account currently has a usable saved login.
 | `login` | write saved login, then one enrollment transaction: upsert account/primary-drive catalog records (ending the account's persisted auth requirement), append (or complete) the primary drive section |
 | `drive add` | one enrollment transaction: register the drive in the catalog and append (or complete) one drive section |
 | `drive remove` | delete one drive section only |
-| `drive remove --purge` | delete one drive section, then (after a running watch is told) drive-owned retained state under the store lock; prune the catalog drive record when no longer needed, and keep it while a kept store remains |
+| `drive remove --purge` | delete one drive section, then (after a running watch is told) drive-owned retained state under the store lock; prune the catalog drive record, except that of the account's own drive, and keep it while a kept store remains |
 | `logout` | delete saved login and all configured drive sections for the selected account |
 | `logout --purge` | `logout` durable mutations plus delete retained state DBs (after a running watch is told, under the store lock) and purge the selected account/drives from the catalog, using best-effort recovery when validated state cannot load |
 | external token deletion | removes saved login only; catalog/state may still keep the account known |
@@ -480,32 +480,39 @@ there, so a record of shared folders, a log or a journal that outlived its datab
 
 ### Catalog JSON Policy
 
-`catalog.json` is the durable authority for accounts and drives, so decode is
-strict:
+`catalog.json` is the durable authority for accounts and drives, so nothing in
+it is guessed:
 
-- unknown JSON fields are rejected
 - `schema_version` is required
 - only the exact supported version is accepted; another is refused before any
   other field is read, naming the file and saying to remove it and run
   `onedrive-go login` for each account
-  (`TestLoadCatalog_RejectsAFileItDoesNotKnow`)
+  (`TestLoadCatalog_RejectsAFileItDoesNotKnow`). It costs everybody their
+  logins, so the version changes only when an older file cannot be read right,
+  or for a new field that must survive a write by an older version
+- a field this version does not know is left unread, and the next write leaves
+  it out (`TestLoadCatalog_KeepsEveryLoginOfAFileWithFieldsItDoesNotKnow`).
+  Only the program writes the file, so such a field is no misspelling a person
+  has to be told of (in `config.toml` it is), but a fact another version wrote;
+  refusing it would stop every command
 - the decoder must reach EOF after the first top-level object, so trailing JSON
   or garbage is rejected
 - every account and drive key must be a canonical drive ID exactly as
   `CanonicalID.String` renders it (a SharePoint ID with an empty site or
   library, or a trailing colon, parses but renders differently, and every
-  lookup goes through the rendering), each record's `canonical_id` must equal
-  its key, and an account's `primary_drive_canonical_id` must be a rendered
-  canonical drive ID when set
-  (`checkCanonicalIDs`). One that is not refuses the whole catalog, with an
-  error naming the file, the record and the field and saying to correct or
+  lookup goes through the rendering) (`checkCanonicalIDs`). One that is not refuses the whole catalog, with an
+  error naming the file and the record and saying to correct or
   remove that entry, or remove the file and run `onedrive-go login` for each
   account. Writing runs the same check: a write that would store such a value
   fails with that error and leaves the file as it was, so a catalog on disk
   holds one only when it was edited by hand or written by another program.
-  Readers parse a record's ID and its references in one place
-  (`CatalogAccount.ID`, `CatalogAccount.PrimaryDrive`)
+  Readers parse a record's ID in one place (`parseCatalogID`)
   and never meet one they would have to skip
+- a record holds only what nothing else in the file says. Its key is its ID,
+  and with it the type of the drive and the account it belongs to; an account's
+  own drive is the drive record under the account's key, which alone holds the
+  drive's ID on OneDrive
+  (`TestAddDrive_LoginRecordsAccountAndPrimaryDrive`)
 - every save is a full atomic rewrite of the file
 - every read-modify-write (`UpdateCatalog`, `UpdateCatalogForDataDir`, and so
   every catalog writer in the CLI and the running sync) loads, updates and

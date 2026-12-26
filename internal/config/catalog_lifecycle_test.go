@@ -25,9 +25,7 @@ func TestClearAccountAuthRequirement_ClearsAuthRequirementAndPreservesInventory(
 		account.DisplayName = catalogLifecycleDisplayName
 		account.AuthRequirementReason = authstate.ReasonSyncAuthRejected
 	})
-	seedCatalogDrive(t, accountCID, func(drive *CatalogDrive) {
-		drive.PrimaryForAccount = true
-	})
+	seedCatalogDrive(t, accountCID, func(drive *CatalogDrive) { drive.RemoteDriveID = "drive-1" })
 
 	require.NoError(t, ClearAccountAuthRequirement(t.Context(), DefaultDataDir(), accountCID))
 
@@ -37,7 +35,7 @@ func TestClearAccountAuthRequirement_ClearsAuthRequirementAndPreservesInventory(
 
 	drive, found := loadCatalogDrive(t, accountCID)
 	require.True(t, found)
-	assert.True(t, drive.PrimaryForAccount)
+	assert.Equal(t, "drive-1", drive.RemoteDriveID)
 }
 
 // Validates: R-3.1.5, R-3.5.2
@@ -49,8 +47,8 @@ func TestApplyPurgeLogout_LeavesTheOtherAccountAtTheSameAddress(t *testing.T) {
 	atOneAddress := func(account *CatalogAccount) { account.Email = "one@example.com" }
 	seedCatalogAccount(t, personal, atOneAddress)
 	seedCatalogAccount(t, business, atOneAddress)
-	seedCatalogDrive(t, personal, func(drive *CatalogDrive) { drive.PrimaryForAccount = true })
-	seedCatalogDrive(t, business, func(drive *CatalogDrive) { drive.PrimaryForAccount = true })
+	seedCatalogDrive(t, personal, nil)
+	seedCatalogDrive(t, business, nil)
 
 	require.NoError(t, ApplyPurgeLogout(t.Context(), DefaultDataDir(), business))
 
@@ -75,9 +73,7 @@ func TestApplyPurgeLogout_RemovesAccountAndOwnedDrives(t *testing.T) {
 
 	seedCatalogAccount(t, accountCID, nil)
 	seedCatalogAccount(t, otherCID, nil)
-	seedCatalogDrive(t, accountCID, func(drive *CatalogDrive) {
-		drive.PrimaryForAccount = true
-	})
+	seedCatalogDrive(t, accountCID, nil)
 	seedCatalogDrive(t, ownedDriveCID, nil)
 	seedCatalogDrive(t, otherDriveCID, nil)
 
@@ -105,20 +101,15 @@ func TestPruneDriveAfterPurge_KeepsPrimaryDriveButDeletesNonPrimaryDrive(t *test
 	primaryCID := driveid.MustCanonicalID("business:user-example-com")
 	secondaryCID := driveid.MustCanonicalID("sharepoint:user-example-com:site-123:Docs")
 
-	seedCatalogAccount(t, accountCID, func(account *CatalogAccount) {
-		account.PrimaryDriveCanonical = primaryCID.String()
-	})
-	seedCatalogDrive(t, primaryCID, func(drive *CatalogDrive) {
-		drive.PrimaryForAccount = true
-	})
+	seedCatalogAccount(t, accountCID, nil)
+	seedCatalogDrive(t, primaryCID, nil)
 	seedCatalogDrive(t, secondaryCID, nil)
 
 	require.NoError(t, PruneDriveAfterPurge(t.Context(), DefaultDataDir(), primaryCID))
 	require.NoError(t, PruneDriveAfterPurge(t.Context(), DefaultDataDir(), secondaryCID))
 
-	primaryDrive, found := loadCatalogDrive(t, primaryCID)
-	require.True(t, found, "the primary drive stays as the account's inventory anchor")
-	assert.True(t, primaryDrive.PrimaryForAccount)
+	_, found := loadCatalogDrive(t, primaryCID)
+	assert.True(t, found, "the account's own drive keeps the ID only a sign-in learns")
 
 	_, found = loadCatalogDrive(t, secondaryCID)
 	assert.False(t, found)

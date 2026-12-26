@@ -109,38 +109,6 @@ func TestLoadValidatedState_RejectsDriveOwnerMissingCatalogAccount(t *testing.T)
 	assert.Contains(t, err.Error(), "missing from the catalog")
 }
 
-// Validates: R-3.1.5
-func TestLoadValidatedState_RejectsPrimaryDriveOwnedByDifferentAccount(t *testing.T) {
-	setConfigTestHome(t)
-
-	accountCID := driveid.MustCanonicalID("personal:user-example-com")
-	otherCID := driveid.MustCanonicalID("personal:other-example-com")
-	seedCatalogAccount(t, accountCID, func(account *CatalogAccount) {
-		account.UserID = validatedStateTestUserID
-		account.DisplayName = validatedStateTestUser
-		account.PrimaryDriveID = validatedStateTestDriveUser
-	})
-	seedCatalogAccount(t, otherCID, func(account *CatalogAccount) {
-		account.UserID = "user-other"
-		account.DisplayName = "Other"
-	})
-	require.NoError(t, UpdateCatalog(t.Context(), func(catalog *Catalog) error {
-		account, found := catalog.AccountByCanonicalID(accountCID)
-		require.True(t, found)
-		account.PrimaryDriveCanonical = otherCID.String()
-		catalog.UpsertAccount(&account)
-		return nil
-	}))
-	seedCatalogDrive(t, otherCID, func(drive *CatalogDrive) {
-		drive.RemoteDriveID = validatedStateTestDriveUser
-	})
-
-	_, _, err := LoadValidatedState(filepath.Join(t.TempDir(), "missing-config.toml"), testConfigLogger())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "primary drive")
-	assert.Contains(t, err.Error(), "is another account's")
-}
-
 // Validates: R-4.8.3, R-4.8.4
 //
 // The lenient load behind status, drive list and shared warns once about a

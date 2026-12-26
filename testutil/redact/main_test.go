@@ -66,12 +66,13 @@ func plantBundle(t *testing.T) string {
 	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), bundle, func(catalog *config.Catalog) error {
 		catalog.UpsertAccount(&config.CatalogAccount{
 			CanonicalID: firstDrive, Email: firstEmail, UserID: firstUserID, DisplayName: firstPerson,
-			PrimaryDriveID: firstGraphID,
 		})
+		catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: firstDrive, RemoteDriveID: firstGraphID})
 		catalog.UpsertAccount(&config.CatalogAccount{
 			CanonicalID: secondDrive, Email: secondEmail, UserID: secondUserID, DisplayName: secondPerson,
-			OrgName: organization, PrimaryDriveID: secondGraphID,
+			OrgName: organization,
 		})
+		catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: secondDrive, RemoteDriveID: secondGraphID})
 
 		return nil
 	}))
@@ -294,6 +295,10 @@ func TestRun_PrintsNothingWithoutItsValues(t *testing.T) {
 			t.Helper()
 			t.Setenv("ONEDRIVE_TEST_DRIVE_2", allowedDrive)
 		}},
+		{name: "a test account's own drive has no recorded ID", spoil: func(t *testing.T, bundle string) {
+			t.Helper()
+			forgetDriveID(t, bundle, secondDrive)
+		}},
 		{name: "the recorded names are damaged", spoil: func(t *testing.T, bundle string) {
 			t.Helper()
 			require.NoError(t, os.WriteFile(filepath.Join(bundle, "recorded-names"), []byte(firstPerson+"\n"), 0o600))
@@ -317,6 +322,41 @@ func TestRun_PrintsNothingWithoutItsValues(t *testing.T) {
 
 			err = run(root, folder, nil, nil)
 			require.Error(t, err, "nor is a folder taken for clean")
+			assertHoldsNone(t, err.Error(), "the error")
+		})
+	}
+}
+
+// forgetDriveID takes the drive ID out of a drive's record in the bundle.
+func forgetDriveID(t *testing.T, bundle, drive string) {
+	t.Helper()
+
+	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), bundle, func(catalog *config.Catalog) error {
+		catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: drive})
+		return nil
+	}))
+}
+
+// Validates: R-6.10.27
+//
+// An account's own drive without a recorded ID is named by its role, one that
+// no variable names too: the filter could not hide an ID it does not know.
+func TestLoadLiveValues_NamesTheRoleOfADriveWithoutARecordedID(t *testing.T) {
+	for name, tc := range map[string]struct {
+		drive, second, role string
+	}{
+		"the first drive":            {drive: firstDrive, second: secondDrive, role: "drive-1"},
+		"the second drive":           {drive: secondDrive, second: secondDrive, role: "drive-2"},
+		"a drive the job never uses": {drive: secondDrive, role: "drive-3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := plantBundle(t)
+			t.Setenv("ONEDRIVE_TEST_DRIVE_2", tc.second)
+			forgetDriveID(t, filepath.Join(root, ".testdata"), tc.drive)
+
+			_, err := testutil.LoadLiveValues(root)
+
+			require.ErrorContains(t, err, "has no drive ID of "+tc.role+",")
 			assertHoldsNone(t, err.Error(), "the error")
 		})
 	}

@@ -79,7 +79,7 @@ func newSharedFolders(t *testing.T) *sharedFolders {
 	cfg.Runtime.Visibility = retry.Policy{MaxAttempts: 2, Base: time.Millisecond, Max: time.Millisecond}
 	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), cfg.DataDir, func(catalog *config.Catalog) error {
 		catalog.UpsertAccount(&config.CatalogAccount{
-			CanonicalID: mount.TokenOwnerCanonical.String(), Email: mount.AccountEmail, DriveType: "personal",
+			CanonicalID: mount.TokenOwnerCanonical.String(), Email: mount.AccountEmail,
 		})
 
 		return nil

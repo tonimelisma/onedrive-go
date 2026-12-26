@@ -41,7 +41,6 @@ func seedAuthScope(t *testing.T, cid driveid.CanonicalID) {
 		account := config.CatalogAccount{
 			CanonicalID:           accountCID.String(),
 			Email:                 emailForTest(accountCID),
-			DriveType:             accountCID.DriveType(),
 			AuthRequirementReason: authstate.ReasonSyncAuthRejected,
 		}
 		if existing, found := catalog.AccountByCanonicalID(accountCID); found {

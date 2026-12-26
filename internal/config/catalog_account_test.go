@@ -29,7 +29,6 @@ func TestCatalogAccountFields_RoundTrip(t *testing.T) {
 		account.UserID = catalogAccountTestUser123
 		account.DisplayName = "Alice Smith"
 		account.OrgName = ""
-		account.PrimaryDriveID = catalogAccountTestDriveABC123
 	})
 
 	loaded, found := loadCatalogAccount(t, cid)
@@ -37,7 +36,6 @@ func TestCatalogAccountFields_RoundTrip(t *testing.T) {
 	assert.Equal(t, catalogAccountTestUser123, loaded.UserID)
 	assert.Equal(t, "Alice Smith", loaded.DisplayName)
 	assert.Empty(t, loaded.OrgName)
-	assert.Equal(t, catalogAccountTestDriveABC123, loaded.PrimaryDriveID)
 }
 
 func TestCatalogAccount_NotFound(t *testing.T) {
@@ -57,7 +55,6 @@ func TestCatalogAccount_BusinessFields(t *testing.T) {
 		account.UserID = "u456"
 		account.DisplayName = catalogAccountTestBobJones
 		account.OrgName = catalogAccountTestContosoLtd
-		account.PrimaryDriveID = "biz789"
 	})
 
 	loaded, found := loadCatalogAccount(t, cid)
@@ -72,12 +69,10 @@ func TestCatalogAccount_Overwrites(t *testing.T) {
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = catalogAccountTestOld
 		account.DisplayName = "Old Name"
-		account.PrimaryDriveID = "old-id"
 	})
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = catalogAccountTestNew
 		account.DisplayName = "New Name"
-		account.PrimaryDriveID = "new-id"
 	})
 
 	loaded, found := loadCatalogAccount(t, cid)
@@ -93,7 +88,6 @@ func TestCatalogAccount_CreatesDirectory(t *testing.T) {
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = catalogAccountTestUser123
 		account.DisplayName = catalogAccountTestAlice
-		account.PrimaryDriveID = catalogAccountTestDriveD123
 	})
 
 	_, statErr := os.Stat(CatalogPathForDataDir(DefaultDataDir()))

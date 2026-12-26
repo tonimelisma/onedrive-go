@@ -320,54 +320,58 @@ func TestLogoutCommand_PurgeFallsBackWhenValidatedStateIsBroken(t *testing.T) {
 
 // Validates: R-3.3.8, R-3.1.5
 func TestDriveRemove_PurgePreservesCatalogAccount(t *testing.T) {
-	setTestDriveHome(t)
+	account := driveid.MustCanonicalID("business:alice-contoso-com")
+	for _, cid := range []driveid.CanonicalID{account, driveid.MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs")} {
+		t.Run(cid.DriveType(), func(t *testing.T) {
+			setTestDriveHome(t)
 
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("business:alice-contoso-com")
-	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
-	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
-		account.DisplayName = snapshotTestDisplayNameAliceSmith
-		account.OrgName = workflowTestOrgContoso
-	})
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice-contoso-com.json")
-	require.NoError(t, os.WriteFile(config.DriveStatePath(cid), []byte("fake-db"), 0o600))
-	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {
-		drive.RemoteDriveID = workflowTestDriveID
-	})
+			cfgPath := filepath.Join(t.TempDir(), "config.toml")
+			require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
+			seedCatalogAccount(t, account, func(record *config.CatalogAccount) {
+				record.DisplayName = snapshotTestDisplayNameAliceSmith
+				record.OrgName = workflowTestOrgContoso
+			})
+			writeTestTokenFile(t, config.DefaultDataDir(), "token_business_alice-contoso-com.json")
+			require.NoError(t, os.WriteFile(config.DriveStatePath(cid), []byte("fake-db"), 0o600))
+			seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {
+				drive.RemoteDriveID = workflowTestDriveID
+			})
 
-	var out bytes.Buffer
-	cc := newCommandContext(&out, cfgPath)
-	cc.Flags.Drive = []string{cid.String()}
+			var out bytes.Buffer
+			cc := newCommandContext(&out, cfgPath)
+			cc.Flags.Drive = []string{cid.String()}
 
-	require.NoError(t, runDriveRemoveWithContext(t.Context(), cc, true))
+			require.NoError(t, runDriveRemoveWithContext(t.Context(), cc, true))
 
-	cfg, err := config.LoadOrDefault(cfgPath, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-	assert.Empty(t, cfg.Drives, "drive remove --purge should delete only the drive config section")
+			cfg, err := config.LoadOrDefault(cfgPath, slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			assert.Empty(t, cfg.Drives, "drive remove --purge should delete only the drive config section")
 
-	_, stateErr := os.Stat(config.DriveStatePath(cid))
-	assert.True(t, os.IsNotExist(stateErr), "drive remove --purge should remove the drive state DB")
+			_, stateErr := os.Stat(config.DriveStatePath(cid))
+			assert.True(t, os.IsNotExist(stateErr), "drive remove --purge should remove the drive state DB")
 
-	identity, found := loadCatalogDrive(t, cid)
-	assert.False(t, found, "drive remove --purge should remove drive catalog metadata")
-	assert.Empty(t, identity)
+			_, found := loadCatalogDrive(t, cid)
+			assert.Equal(t, cid == account, found,
+				"only an account's own drive keeps its record: a sign-in alone learns its ID on OneDrive, and drive add needs it")
 
-	_, tokenErr := os.Stat(config.DriveTokenPath(cid))
-	require.NoError(t, tokenErr, "drive remove --purge must preserve the account token")
+			_, tokenErr := os.Stat(config.DriveTokenPath(account))
+			require.NoError(t, tokenErr, "drive remove --purge must preserve the account token")
 
-	profile, found := loadCatalogAccount(t, cid)
-	require.True(t, found, "drive remove --purge must preserve the catalog account")
-	assert.Equal(t, "Alice Smith", profile.DisplayName)
+			profile, found := loadCatalogAccount(t, account)
+			require.True(t, found, "drive remove --purge must preserve the catalog account")
+			assert.Equal(t, "Alice Smith", profile.DisplayName)
 
-	stored, err := config.LoadCatalog()
-	require.NoError(t, err)
-	views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
-	require.NoError(t, err)
-	entry := requireAccountViewByEmail(t, views, "alice@contoso.com")
-	assert.False(t, entry.Configured)
-	assert.Equal(t, "Alice Smith", entry.DisplayName)
-	assert.Empty(t, entry.SignIn)
-	assert.Contains(t, out.String(), "Sync directory untouched")
+			stored, err := config.LoadCatalog()
+			require.NoError(t, err)
+			views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
+			require.NoError(t, err)
+			entry := requireAccountViewByEmail(t, views, "alice@contoso.com")
+			assert.False(t, entry.Configured)
+			assert.Equal(t, "Alice Smith", entry.DisplayName)
+			assert.Empty(t, entry.SignIn)
+			assert.Contains(t, out.String(), "Sync directory untouched")
+		})
+	}
 }
 
 // Validates: R-2.6

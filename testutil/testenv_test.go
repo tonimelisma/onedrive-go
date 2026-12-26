@@ -361,7 +361,7 @@ func TestLoadLiveTestConfig_AnUnreadableBundleCatalogIsNotQuoted(t *testing.T) {
 	dir := filepath.Join(moduleRoot, testBundleDir)
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, testBundleCatalogFile),
-		[]byte(`{"schema_version":2,"accounts":{"planted.one@example.test":{}}}`), 0o600))
+		[]byte(`{"schema_version":3,"accounts":{"planted.one@example.test":{}}}`), 0o600))
 
 	_, err := LoadLiveTestConfig(moduleRoot)
 	require.ErrorContains(t, err, "scripts/bootstrap-test-credentials.sh")
@@ -511,17 +511,15 @@ func TestCopyCatalogFile_CopiesManagedCatalog(t *testing.T) {
 	dstDir := t.TempDir()
 
 	catalog := `{
-  "schema_version": 2,
+  "schema_version": 3,
   "accounts": {
     "personal:aliceaccount": {
-      "canonical_id": "personal:aliceaccount",
-      "display_name": "Alice Example",
-      "primary_drive_id": "drive-alice"
+      "email": "alice@example.com",
+      "display_name": "Alice Example"
     }
   },
   "drives": {
     "personal:aliceaccount": {
-      "canonical_id": "personal:aliceaccount",
       "remote_drive_id": "drive-alice"
     }
 	}

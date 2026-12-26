@@ -3,13 +3,16 @@ package config
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,7 +76,6 @@ func newEnrollFixture(t *testing.T, withFiles bool) enrollFixture {
 				catalog.UpsertAccount(&CatalogAccount{
 					CanonicalID: cid.String(),
 					Email:       emailForTest(cid),
-					DriveType:   cid.DriveType(),
 					OrgName:     enrollTestOrgName,
 				})
 			}
@@ -811,16 +813,25 @@ func TestAddDrive_LoginRecordsAccountAndPrimaryDrive(t *testing.T) {
 	assert.Equal(t, enrollTestUserID, account.UserID)
 	assert.Equal(t, enrollTestUserName, account.DisplayName)
 	assert.Equal(t, enrollTestOrgName, account.OrgName)
-	assert.Equal(t, driveid.New(enrollTestPrimaryID).String(), account.PrimaryDriveID)
-	assert.Equal(t, req.Drive.String(), account.PrimaryDriveCanonical)
 
 	drive, found := catalog.DriveByCanonicalID(req.Drive)
 	require.True(t, found)
 	assert.Equal(t, emailForTest(req.Drive), account.Email)
-	assert.Equal(t, driveid.DriveTypePersonal, drive.DriveType)
-	assert.True(t, drive.PrimaryForAccount)
 	assert.Equal(t, driveid.New(enrollTestPrimaryID).String(), drive.RemoteDriveID)
-	assert.NotEmpty(t, drive.CachedAt)
+	assert.Equal(t, req.Drive.String(), account.CanonicalID, "a record read knows its key")
+	assert.Equal(t, req.Drive.String(), drive.CanonicalID)
+
+	// What a record's key or another record says is not in the file again.
+	data, err := localpath.ReadFile(f.catalogPath)
+	require.NoError(t, err)
+	var file struct {
+		Accounts map[string]map[string]any `json:"accounts"`
+		Drives   map[string]map[string]any `json:"drives"`
+	}
+	require.NoError(t, json.Unmarshal(data, &file))
+	assert.ElementsMatch(t, []string{"email", "user_id", "display_name", "org_name", "identity_check_due_at"},
+		slices.Collect(maps.Keys(file.Accounts[req.Drive.String()])))
+	assert.Equal(t, map[string]any{"remote_drive_id": drive.RemoteDriveID}, file.Drives[req.Drive.String()])
 }
 
 // Validates: R-3.1.5, R-3.3.5
@@ -829,7 +840,6 @@ func TestAddDrive_RecordsTheDrivesOwner(t *testing.T) {
 		name        string
 		request     func(f enrollFixture) AddDriveRequest
 		wantOwner   string
-		wantType    string
 		wantName    func(cid driveid.CanonicalID) string
 		wantSyncDir string
 	}{
@@ -839,7 +849,6 @@ func TestAddDrive_RecordsTheDrivesOwner(t *testing.T) {
 				return f.request("sharepoint:enroll-example-com:site-123:Docs")
 			},
 			wantOwner:   enrollTestOwnedDrive,
-			wantType:    driveid.DriveTypeSharePoint,
 			wantName:    func(driveid.CanonicalID) string { return "site-123 / Docs" },
 			wantSyncDir: "~/SharePoint - site-123 - Docs",
 		},
@@ -847,7 +856,6 @@ func TestAddDrive_RecordsTheDrivesOwner(t *testing.T) {
 			name:        "a shared folder",
 			request:     enrollFixture.sharedRequest,
 			wantOwner:   enrollTestSharedOwner,
-			wantType:    driveid.DriveTypeShared,
 			wantName:    func(driveid.CanonicalID) string { return enrollTestSharedName },
 			wantSyncDir: "~/OneDrive-Shared/" + enrollTestSharedName,
 		},
@@ -865,11 +873,8 @@ func TestAddDrive_RecordsTheDrivesOwner(t *testing.T) {
 
 			catalog, err := LoadCatalogForDataDir(f.dataDir)
 			require.NoError(t, err)
-			drive, found := catalog.DriveByCanonicalID(req.Drive)
-			require.True(t, found)
+			assert.Contains(t, catalog.Drives, req.Drive.String())
 			assert.Equal(t, tc.wantOwner, catalog.OwnerOf(req.Drive).String())
-			assert.Equal(t, tc.wantType, drive.DriveType)
-			assert.False(t, drive.PrimaryForAccount)
 		})
 	}
 }
