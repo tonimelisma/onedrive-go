@@ -154,29 +154,10 @@ func validateMountRootListingParents(items []graph.Item, remoteRootItemID string
 }
 
 // window is what the store is told of a batch.
-func (flow *engineFlow) window(batch *syncobserve.RemoteObservationBatch, token string) *syncstore.ObservationWindow {
+func (flow *engineFlow) window(batch *syncobserve.RemoteObservationBatch) *syncstore.ObservationWindow {
 	return &syncstore.ObservationWindow{
-		Items: batch.Observed, Covers: batch.Covers, Cursor: token, DriveID: flow.cfg.driveID,
+		Items: batch.Observed, Covers: batch.Covers, Cursor: batch.CursorToken, DriveID: flow.cfg.driveID,
+		Mode: batch.ObservationMode, At: flow.deps.now(), Undecided: batch.ShortcutsUndecided,
 		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter),
 	}
-}
-
-// commitObservedItems commits a batch's items. A window of changes that misses
-// a delete makes the full refresh due soon; a listing of everything finds what
-// is gone by itself.
-func (flow *engineFlow) commitObservedItems(
-	ctx context.Context,
-	batch *syncobserve.RemoteObservationBatch,
-	token string,
-) error {
-	did, err := flow.deps.store.CommitObservationWindow(ctx, flow.window(batch, token))
-	if err != nil {
-		return fmt.Errorf("sync: committing observations: %w", err)
-	}
-	batch.Changed = did.Changed
-	if did.MissingDelete && batch.Covers == syncdomain.ExtentChanges {
-		batch.FullRefreshDueSoon = true
-	}
-
-	return nil
 }

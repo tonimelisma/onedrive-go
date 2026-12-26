@@ -246,7 +246,10 @@ commands to `internal/multisync`:
 If the parent sync store cannot durably accept a topology batch, the parent
 engine does not commit its remote observation cursor. The same Graph facts
 replay later from the parent engine, preserving the one-observer ownership
-boundary without letting the control plane rediscover remote state.
+boundary without letting the control plane rediscover remote state. Once the
+batch is recorded the cursor is saved, and a hand-over of the child work that
+failed is made by the next run, from the record
+(`TestRunOnce_ASharedFoldersWorkThatWasNotHandedOverIsHandedOverByTheNextRun`).
 
 Parent shortcut lifecycle transition decisions are centralized in
 `syncshortcut`. The parent shell consumes remote shortcut observations,

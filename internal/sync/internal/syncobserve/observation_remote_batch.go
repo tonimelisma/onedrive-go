@@ -10,36 +10,19 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-// RemoteObservationBatchSource says which observation produced a batch.
-type RemoteObservationBatchSource string
-
-const (
-	RemoteObservationBatchPrimaryWatch RemoteObservationBatchSource = "primary_watch"
-	RemoteObservationBatchFullRefresh  RemoteObservationBatchSource = "full_refresh"
-)
-
 // RemoteObservationBatch is the value remote observation hands the watch loop
 // to apply. It lives with observation rather than the engine because
 // observation produces it; the loop is only its consumer.
 type RemoteObservationBatch struct {
-	Source          RemoteObservationBatchSource
 	ObservationMode syncdomain.RemoteObservationMode
 	Observed        []syncdomain.ObservedItem
 	// Covers says what an item that is not among Observed is.
 	Covers syncdomain.Extent
-	// Changed says, once the items are saved, that an item sync looks at is
-	// another, elsewhere or gone, so that there is something to decide.
-	Changed               bool
-	CursorToken           string
-	MarkFullRemoteRefresh bool
-	// FullRefreshDueSoon pulls the full remote refresh forward to
-	// FullRefreshAfterFolderDeleteDelay from now: the window holds a fact
-	// only a full enumeration can complete, the delete of a folder or an
-	// item at another one's path (commitObservedItems).
-	FullRefreshDueSoon bool
-	// ShortcutsUndecided marks a full refresh that lacked a shortcut it could not
-	// ask about: the next one is due on the undecided-refresh backoff
-	// (SyncStore.RecordUndecidedRefresh).
+	// CursorToken is the position after Observed, "" to keep the saved one.
+	CursorToken string
+	// ShortcutsUndecided marks a listing of everything that lacked a shortcut
+	// that could not be asked about: the next one is due soon
+	// (syncstore.ObservationWindow.Undecided).
 	ShortcutsUndecided bool
 	Findings           syncdomain.ObservationFindingsBatch
 	ShortcutTopology   syncshortcut.ShortcutTopologyBatch
@@ -70,7 +53,7 @@ var errToldAgain = errors.New("syncobserve: the change list is to be read from t
 // it again. That of a full refresh does not repeat what is missing, so the next full
 // refresh is due soon.
 func (batch *RemoteObservationBatch) AskAgain() {
-	if batch.MarkFullRemoteRefresh {
+	if batch.Covers != syncdomain.ExtentChanges {
 		batch.ShortcutsUndecided = true
 
 		return
@@ -103,34 +86,4 @@ func (batch *RemoteObservationBatch) FinishApplied(err error) {
 	case batch.ApplyAck <- err:
 	default:
 	}
-}
-
-// ToCommit reports whether the store has something to learn of the batch's items.
-func (batch *RemoteObservationBatch) ToCommit() bool {
-	return len(batch.Observed) > 0 || batch.Covers != syncdomain.ExtentChanges
-}
-
-func (batch *RemoteObservationBatch) HasObservationFindings() bool {
-	return len(batch.Findings.Issues) > 0 ||
-		len(batch.Findings.ManagedIssueTypes) > 0
-}
-
-func (batch *RemoteObservationBatch) DeferredProgress() *RemoteObservationBatch {
-	if batch == nil ||
-		(batch.CursorToken == "" &&
-			!batch.MarkFullRemoteRefresh &&
-			!batch.FullRefreshDueSoon &&
-			!batch.ShortcutsUndecided &&
-			batch.ObservationMode != syncdomain.RemoteObservationModeEnumerate) {
-		return nil
-	}
-
-	clone := *batch
-	clone.Source = ""
-	clone.Observed = nil
-	clone.Findings = syncdomain.ObservationFindingsBatch{}
-	clone.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{}
-	clone.ApplyAck = nil
-
-	return &clone
 }

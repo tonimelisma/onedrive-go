@@ -14,13 +14,22 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func SaveObservationCursorForTest(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, driveID string, cursor string) {
 	t.Helper()
-	require.NoError(t, mgr.CommitObservationCursor(ctx, driveid.New(driveID), cursor))
+	require.NoError(t, mgr.CommitObservation(ctx, nil, cursor, driveid.New(driveID)))
+}
+
+// SaveNextFullCheckForTest makes the next full check of OneDrive due at.
+func SaveNextFullCheckForTest(t *testing.T, mgr *syncstore.SyncStore, at time.Time) {
+	t.Helper()
+	require.NoError(t, mgr.UpdateObservationStateForTest(t.Context(), func(state *syncdomain.ObservationState) {
+		state.NextFullRemoteRefreshAt = syncdomain.StoredTimeNano(at)
+	}))
 }
 
 func ReadObservationCursorForTest(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, expectedDriveID string) string {

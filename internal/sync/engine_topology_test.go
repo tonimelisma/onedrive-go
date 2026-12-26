@@ -106,28 +106,47 @@ func TestRunOncePublishesEmptyCompleteChildChildWorkSnapshotBeforeCommittingCurs
 	assert.Equal(t, "cursor-empty-complete", syncstoretest.ReadObservationCursorForTest(t, eng.store, t.Context(), eng.driveID.String()))
 }
 
+// What OneDrive says of the shortcuts is recorded before the position after it is
+// saved. A run that could not hand the shared folders' work over fails, and the next
+// one hands it over from the record, though the change list tells of it no more.
+//
 // Validates: R-2.4.3, R-2.4.8
-func TestRunOnceChildChildWorkSnapshotPublishFailureDoesNotCommitCursor(t *testing.T) {
+func TestRunOnce_ASharedFoldersWorkThatWasNotHandedOverIsHandedOverByTheNextRun(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
+	var asked []string
 	mock := &syncfixture.EngineMockClient{
-		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
-			return syncfixture.DeltaPageWithItems([]graph.Item{
-				{ID: "root", IsRoot: true, DriveID: driveID},
-			}, "cursor-empty-complete"), nil
+		DeltaFn: func(_ context.Context, _ driveid.ID, position string) (*graph.DeltaPage, error) {
+			asked = append(asked, position)
+			items := []graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}
+			if position == "" {
+				items = append(items, graph.Item{
+					ID: "binding", Name: "Docs", ParentID: "root", DriveID: driveID,
+					RemoteDriveID: "drive-theirs", RemoteItemID: "theirs", RemoteIsFolder: true,
+				})
+			}
+
+			return syncfixture.DeltaPageWithItems(items, "after-the-shortcut"), nil
 		},
 	}
 	eng, _ := newSharedFolderEngine(t, mock)
-	applyErr := errors.New("persist topology")
-	eng.shortcutChildWorkSink = func(_ context.Context, _ syncshortcut.ShortcutChildWorkSnapshot) error {
-		return applyErr
+	refused := errors.New("the orchestrator is gone")
+	eng.shortcutChildWorkSink = func(context.Context, syncshortcut.ShortcutChildWorkSnapshot) error { return refused }
+	refreshTestFlowInputs(eng)
+	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.ErrorIs(t, err, refused)
+
+	var work syncshortcut.ShortcutChildWorkSnapshot
+	eng.shortcutChildWorkSink = func(_ context.Context, got syncshortcut.ShortcutChildWorkSnapshot) error {
+		work = got
+		return nil
 	}
 	refreshTestFlowInputs(eng)
-
-	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-	require.ErrorIs(t, err, applyErr)
-	assert.Empty(t, syncstoretest.ReadObservationCursorForTest(t, eng.store, t.Context(), eng.driveID.String()))
+	_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"", "after-the-shortcut"}, asked)
+	assert.Len(t, work.RunCommands, 1)
 }
 
 // takeShortcutTopology is what a sync does with the shortcuts of one change

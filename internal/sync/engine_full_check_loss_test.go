@@ -382,7 +382,9 @@ func TestFullCheck_WithoutASavedPosition(t *testing.T) {
 	inABubble(t, "no position", func(t *testing.T, shared bool) {
 		t.Helper()
 		d := newLossyDrive(t, shared, 10)
-		require.NoError(t, d.eng.store.CommitObservationCursor(t.Context(), d.eng.driveID, ""))
+		require.NoError(t, d.eng.store.UpdateObservationStateForTest(t.Context(), func(state *syncdomain.ObservationState) {
+			state.Cursor = ""
+		}))
 		d.vanish(4)
 		require.NoError(t, d.run(false))
 		require.NoError(t, d.run(false))

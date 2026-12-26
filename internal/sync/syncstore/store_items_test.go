@@ -752,7 +752,7 @@ func TestCommitObservationWindow_AListingOfEverythingReplacesTheTree(t *testing.
 	d := newItemDrive(t, 1)
 	d.observe(folderThere("dir", "", "dir"), fileThere("in", "dir", "in"), fileThere("stays", "", "stays"), fileThere("goes", "", "goes"))
 	did := d.list(syncdomain.ExtentWhole, fileThere("in", "dir", "in"), fileThere("stays", "", "stays"))
-	assert.Equal(t, ObservedWindow{Changed: true}, did)
+	assert.Equal(t, ObservedWindow{Changed: true, FullCheckMoved: true}, did)
 	assert.Equal(t, []string{"stays"}, d.pathsThere())
 	_, _, known, err := remoteEntryTx(t.Context(), d.db, "in")
 	require.NoError(t, err)

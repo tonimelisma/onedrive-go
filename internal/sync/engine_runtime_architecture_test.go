@@ -35,14 +35,15 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	require.NoError(t, rt.commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
+	_, _, err := rt.saveObservation(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "item-1",
 		Name:     "remote.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "hash-1",
 		Size:     10,
-	}}}, ""))
+	}}})
+	require.NoError(t, err)
 	rt.noteListing(rt.deps.now())
 
 	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncDownloadOnly, nil)

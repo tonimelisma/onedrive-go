@@ -773,7 +773,7 @@ func TestWatch_ChangesThatAreToBeToldAgainKeepThePosition(t *testing.T) {
 // Validates: R-2.1.2, R-2.4.8
 func TestRemoteObservationBatch_AFullRefreshThatLeftSomethingUndecidedIsDueAgainSoon(t *testing.T) {
 	t.Parallel()
-	batch := RemoteObservationBatch{CursorToken: "token-1", MarkFullRemoteRefresh: true}
+	batch := RemoteObservationBatch{CursorToken: "token-1", Covers: syncdomain.ExtentWhole}
 
 	batch.AskAgain()
 

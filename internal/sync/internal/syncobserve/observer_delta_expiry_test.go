@@ -75,10 +75,9 @@ func TestWatch_DeltaExpiredRecoversThroughTheFullRefresh(t *testing.T) {
 			relist := func(lacks syncdomain.Extent) (RemoteObservationBatch, error) {
 				recovered <- lacks
 				return RemoteObservationBatch{
-					Observed:              []syncdomain.ObservedItem{{ItemID: "kept", Name: "kept.txt"}},
-					Covers:                lacks,
-					CursorToken:           "token-after-full-refresh",
-					MarkFullRemoteRefresh: true,
+					Observed:    []syncdomain.ObservedItem{{ItemID: "kept", Name: "kept.txt"}},
+					Covers:      lacks,
+					CursorToken: "token-after-full-refresh",
 				}, nil
 			}
 

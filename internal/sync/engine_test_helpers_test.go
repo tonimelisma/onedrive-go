@@ -523,7 +523,7 @@ func seedSyncedState(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context
 	}
 
 	if deltaToken != "" {
-		require.NoError(t, mgr.CommitObservationCursor(ctx, driveid.New(syncfixture.EngineTestDriveID), deltaToken), "seed CommitObservationCursor")
+		require.NoError(t, mgr.CommitObservation(ctx, nil, deltaToken, driveid.New(syncfixture.EngineTestDriveID)), "seed CommitObservationCursor")
 	}
 }
 
@@ -678,7 +678,6 @@ func drainCompletionForTest(
 // buildPrimaryWatchBatch is what a poll of the synced root hands the loop.
 func buildPrimaryWatchBatch(items []syncdomain.ObservedItem, position string) syncobserve.RemoteObservationBatch {
 	batch := syncobserve.RemoteObservationBatch{
-		Source:          syncobserve.RemoteObservationBatchPrimaryWatch,
 		ObservationMode: syncdomain.RemoteObservationModeDelta,
 		Observed:        items,
 		Findings:        newRemoteObservationFindingsBatch(),

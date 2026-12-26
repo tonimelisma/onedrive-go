@@ -568,9 +568,14 @@ sync-tree mutators and remote Graph content mutators; the allowed side effects
 are operational setup/housekeeping and scratch artifacts, not local or
 remote content mutation. Live, dry-run, watch bootstrap, and steady-state watch
 replans all use that same current-plan pipeline; they differ only in how they
-collected the observed state, whether the executor runs, and whether a
-deferred cursor commit is present. A one-shot pass and a watch's start do not
-differ at all (`runCurrentPlan`).
+collected the observed state and whether the executor runs. A one-shot pass
+and a watch's start do not differ at all (`runCurrentPlan`).
+Every listing of OneDrive is saved in one way (`saveObservation`): what it says
+of the shortcuts first, then its items, the position after them and the time of
+the next full check in one transaction (`CommitObservationWindow`). A run that
+ends before that reads the same window again; one that ends after it goes on
+from the position, since what it has yet to decide is read from the store
+(`TestRunOnce_ARunThatEndsAfterItsListingGoesOnFromIt`).
 The top-level coordinators should stay at that stage level rather than
 inlining store reads, durable prune/load logic, or runtime-start
 bookkeeping. The same rule applies to the explicit runtime-start and
@@ -1619,7 +1624,7 @@ each delivers the panic through the error path it already had:
 - The full-refresh goroutine (`runFullRemoteRefreshAsync`) recovers in
   `recoverFullRemoteRefreshPanic` and sends a refresh result carrying
   `fatalErr` over `refreshResults`, the channel a finished refresh uses, so
-  the loop learns of it in order. `applyRemoteRefreshResult` marks the refresh
+  the loop learns of it in order. `applyFullRefresh` marks the refresh
   finished and returns that error, which fails the mount: the same reasoning
   as the observer case, since the ordinary retry-when-idle path would repeat
   the bug at every refresh interval while the mount's status read healthy.

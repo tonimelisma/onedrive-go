@@ -83,7 +83,6 @@ func (flow *observation) observeRoot(
 	if !whole {
 		return batch, nil
 	}
-	batch.MarkFullRemoteRefresh = true
 	flow.deps.logger.Info(fmt.Sprintf("Full OneDrive rescan complete: %d items", len(batch.Observed)),
 		slog.Duration("duration", flow.deps.since(start)))
 

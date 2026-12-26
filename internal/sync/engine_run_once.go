@@ -6,9 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // RunOnce executes a one-shot sync: a pass, and further passes while the
@@ -260,91 +258,4 @@ func buildReportFromCounts(
 		ConflictCopies: counts[ActivityConflictCopy],
 		DeferredByMode: deferred,
 	}
-}
-
-// commitPendingRemoteObservation advances the deferred primary observation
-// cursor after the decision is made. Full remote refreshes also
-// persist the restart-safe full-remote cadence timestamp here.
-func (flow *engineFlow) commitPendingRemoteObservation(
-	ctx context.Context,
-	observation *syncobserve.RemoteObservationBatch,
-) (bool, error) {
-	if observation == nil {
-		return false, nil
-	}
-
-	if observation.CursorToken != "" {
-		if err := flow.deps.store.CommitObservationCursor(
-			ctx,
-			flow.cfg.driveID,
-			observation.CursorToken,
-		); err != nil {
-			return false, fmt.Errorf("sync: committing primary observation cursor: %w", err)
-		}
-		flow.deps.logger.Debug("saved the OneDrive change-list position",
-			slog.String("run_id", flow.runID),
-			slog.String("observation_mode", string(observation.ObservationMode)),
-		)
-	}
-	if observation.MarkFullRemoteRefresh {
-		if err := flow.deps.store.MarkFullRemoteRefresh(
-			ctx,
-			flow.cfg.driveID,
-			flow.deps.now(),
-			observation.ObservationMode,
-		); err != nil {
-			return false, fmt.Errorf("sync: marking full remote refresh: %w", err)
-		}
-		// A shortcut the refresh could not ask about needs another full listing
-		// (the saved position never tells of it again), sooner than the normal
-		// cadence but backing off while it stays undecided.
-		deadlineChanged, err := flow.deps.store.RecordUndecidedRefresh(
-			ctx, flow.cfg.driveID, flow.deps.now(), observation.ShortcutsUndecided,
-		)
-		if err != nil {
-			return false, fmt.Errorf("sync: recording an undecided full check: %w", err)
-		}
-		flow.deps.logger.Debug("recorded a full OneDrive check",
-			slog.String("run_id", flow.runID),
-			slog.String("observation_mode", string(observation.ObservationMode)),
-			slog.Bool("shortcuts_undecided", observation.ShortcutsUndecided),
-			slog.Bool("deadline_changed", deadlineChanged),
-		)
-		if !observation.FullRefreshDueSoon {
-			return deadlineChanged, nil
-		}
-	}
-	if observation.FullRefreshDueSoon {
-		deadlineChanged, err := flow.deps.store.ClampFullRemoteRefreshDeadline(
-			ctx,
-			flow.cfg.driveID,
-			// Deferred, not now: one burst of folder deletions shares one
-			// enumeration, and a deadline only ever moves earlier, so
-			// refreshes stay this far apart.
-			flow.deps.now().Add(syncdomain.FullRefreshAfterFolderDeleteDelay),
-		)
-		if err != nil {
-			return false, fmt.Errorf("sync: pulling full remote refresh forward: %w", err)
-		}
-		flow.deps.logger.Debug("OneDrive may have deleted an item without reporting it; the next full check comes soon",
-			slog.Duration("within", syncdomain.FullRefreshAfterFolderDeleteDelay),
-			slog.Bool("deadline_changed", deadlineChanged),
-		)
-
-		return deadlineChanged, nil
-	}
-	if observation.ObservationMode == syncdomain.RemoteObservationModeEnumerate {
-		deadlineChanged, err := flow.deps.store.ClampFullRemoteRefreshDeadline(
-			ctx,
-			flow.cfg.driveID,
-			flow.deps.now().Add(syncstore.RemoteRefreshEnumerateInterval),
-		)
-		if err != nil {
-			return false, fmt.Errorf("sync: clamping full remote refresh: %w", err)
-		}
-
-		return deadlineChanged, nil
-	}
-
-	return false, nil
 }

@@ -151,7 +151,7 @@ func (w *RootWatch) poll(ctx context.Context, interval time.Duration) (time.Dura
 	w.backoff.Reset()
 	w.outage.Recovered(ctx, w.in.Logger, "Checking "+w.in.Subject+" for changes works again")
 
-	batch.Source, batch.ApplyAck = RemoteObservationBatchPrimaryWatch, make(chan error, 1)
+	batch.ApplyAck = make(chan error, 1)
 	select {
 	case w.in.Batches <- *batch:
 	case <-ctx.Done():

@@ -2,7 +2,9 @@ package sync
 
 import (
 	"context"
+	"io"
 	"net/http"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -50,6 +52,20 @@ func (r *listedRoot) list(position string) ([]graph.Item, string, error) {
 func watchedRootForTest(t *testing.T, r *listedRoot, sharedFolder bool) (*testEngine, *engineFlow) {
 	t.Helper()
 
+	eng, _ := oneShotRootForTest(t, r, sharedFolder, "")
+	setupWatchEngine(t, eng)
+	rt := testEngineFlow(t, eng)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+
+	return eng, rt
+}
+
+// oneShotRootForTest is an engine whose synced root is r, a shared folder or a
+// drive, with the position savedBefore and no full check due. Every download
+// gives content.
+func oneShotRootForTest(t *testing.T, r *listedRoot, sharedFolder bool, content string) (eng *testEngine, syncRoot string) {
+	t.Helper()
+
 	mock := &syncfixture.EngineMockClient{
 		DeltaFn: func(_ context.Context, driveID driveid.ID, position string) (*graph.DeltaPage, error) {
 			items, next, err := r.list(position)
@@ -63,19 +79,23 @@ func watchedRootForTest(t *testing.T, r *listedRoot, sharedFolder bool) (*testEn
 		FolderDeltaFn: func(_ context.Context, _ driveid.ID, _, position string) ([]graph.Item, string, error) {
 			return r.list(position)
 		},
+		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
+			n, err := io.WriteString(w, content)
+			return int64(n), err
+		},
 	}
-	eng, _ := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(inputs *engineInputs) {
+	eng, syncRoot = newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(inputs *engineInputs) {
 		if sharedFolder {
 			inputs.RemoteRootItemID = listedRootID
 			inputs.RemoteRootDeltaCapable = true
 		}
 	})
 	require.NoError(t, eng.store.CommitObservation(t.Context(), nil, savedBefore, eng.driveID))
-	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	require.NoError(t, eng.store.UpdateObservationStateForTest(t.Context(), func(state *syncdomain.ObservationState) {
+		state.NextFullRemoteRefreshAt = time.Now().Add(syncdomain.FullRemoteRefreshInterval).UnixNano()
+	}))
 
-	return eng, rt
+	return eng, syncRoot
 }
 
 // watchRootForTest watches rt's root for d and saves what the polls hand over,
@@ -88,7 +108,7 @@ func watchRootForTest(t *testing.T, rt *engineFlow, d time.Duration) {
 	batches, errs := make(chan syncobserve.RemoteObservationBatch), make(chan error, 1)
 	rt.startPrimaryRootWatch(ctx, batches, errs, 5*time.Minute)
 	for batch := range batches {
-		require.NoError(t, rt.handleRemoteObservationBatch(t.Context(), &batch))
+		require.NoError(t, rt.applyPoll(t.Context(), &batch))
 	}
 	require.NoError(t, <-errs)
 }
@@ -218,6 +238,50 @@ func TestWatch_VirtualTime_ARootThatMayNotBeReadIsAnIssueUntilItMay(t *testing.T
 				assert.Empty(t, issues())
 				assert.Equal(t, []string{savedBefore}, r.asked)
 			})
+		})
+	}
+}
+
+// A run that ends after it saved what changed on OneDrive has saved the position
+// after it too: the next run goes on from there, and downloads what the one
+// before only heard of.
+//
+// Validates: R-2.15.2, R-2.8.3
+func TestRunOnce_ARunThatEndsAfterItsListingGoesOnFromIt(t *testing.T) {
+	t.Parallel()
+
+	for name, sharedFolder := range map[string]bool{"a drive": false, "a shared folder": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			const content = "from OneDrive"
+			root := &listedRoot{}
+			root.answer = func(position string) ([]graph.Item, string, error) {
+				if position != savedBefore {
+					return nil, secondAfter, nil
+				}
+
+				return []graph.Item{{
+					ID: "new", Name: "new.txt", ParentID: listedRootID, DriveID: driveid.New(syncfixture.EngineTestDriveID),
+					Size: int64(len(content)), QuickXorHash: syncfixture.HashContentQuickXor(t, content),
+				}}, firstAfter, nil
+			}
+			eng, syncRoot := oneShotRootForTest(t, root, sharedFolder, content)
+			ctx, stop := context.WithCancel(t.Context())
+			eng.listeners.Progress = func(p Progress) {
+				if p.Kind == ProgressCheckingLocal {
+					stop()
+				}
+			}
+			_, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
+			require.ErrorIs(t, err, context.Canceled)
+			require.NoFileExists(t, filepath.Join(syncRoot, "new.txt"))
+
+			eng.listeners.Progress = nil
+			_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+			assert.Equal(t, []string{savedBefore, firstAfter}, root.asked)
+			assert.FileExists(t, filepath.Join(syncRoot, "new.txt"))
 		})
 	}
 }

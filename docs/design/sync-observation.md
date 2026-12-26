@@ -249,11 +249,12 @@ ordinary zero-event delta polls from advancing observation progress.
 
 A full refresh that lacked a shortcut and could not ask about it brings the next
 full refresh forward, since no later change list tells of that shortcut again
-(`RecordUndecidedRefresh`). The delay starts at a minute and doubles for each such
+(`moveOn`). The delay starts at a minute and doubles for each such
 refresh in a row, up to the daily cadence
 (`observation_state.undecided_refresh_streak`), so a lookup that keeps failing does
 not have the drive listed every minute; a refresh that decides every shortcut
-resets it (`TestFullRefresh_AShortcutNobodyCouldAskAboutBringsTheNextOneForward`).
+resets it (`TestFullRefresh_AShortcutNobodyCouldAskAboutBringsTheNextOneForward`,
+`TestCommitObservationWindow_SavesWhenTheNextFullCheckIsDue`).
 Nothing else needs that: the look asks about every other item a listing lacks.
 
 Separately configured shared folders and managed shortcut child mounts use the

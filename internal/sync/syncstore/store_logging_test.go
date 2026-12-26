@@ -190,7 +190,7 @@ func TestSyncStore_LogsObservationChanges(t *testing.T) {
 		}
 	}
 	cursor := func(ctx context.Context, store *SyncStore) error {
-		return store.CommitObservationCursor(ctx, drive, "delta-link")
+		return store.CommitObservation(ctx, nil, "delta-link", drive)
 	}
 
 	runStoreLogCases(t, []storeLogCase{
@@ -216,15 +216,18 @@ func TestSyncStore_LogsObservationChanges(t *testing.T) {
 		},
 		{
 			name: "the remote position", act: cursor, quiet: cursor,
-			want: []storeLogRecord{{message: "observation cursor saved", attrs: map[string]string{"drive_id": drive.String(), "first": "true"}}},
+			want: []storeLogRecord{{message: "observations committed", attrs: map[string]string{"drive_id": drive.String(), "cursor_moved": "true"}}},
 		},
 		{
 			name: "a full refresh",
 			act: func(ctx context.Context, store *SyncStore) error {
-				return store.MarkFullRemoteRefresh(ctx, drive, at, syncdomain.RemoteObservationModeDelta)
+				_, err := store.CommitObservationWindow(ctx, &ObservationWindow{
+					DriveID: drive, Covers: syncdomain.ExtentWhole, Mode: syncdomain.RemoteObservationModeDelta, At: at,
+				})
+				return err
 			},
 			want: []storeLogRecord{
-				{message: "full remote refresh recorded", attrs: map[string]string{"mode": "delta"}},
+				{message: "observations committed", attrs: map[string]string{"mode": "delta", "full_check": "true"}},
 			},
 		},
 		{
@@ -324,7 +327,7 @@ func TestSyncStore_NeverLogsTheRemotePosition(t *testing.T) {
 	const position = "https://graph.example/delta?token=secret-position"
 	store, capture := newLoggedTestStore(t)
 	drive := driveid.New(syncfixture.TestDriveID)
-	require.NoError(t, store.CommitObservationCursor(t.Context(), drive, position))
+	require.NoError(t, store.CommitObservation(t.Context(), nil, position, drive))
 	require.NoError(t, store.CommitObservation(t.Context(), nil, position+"-2", drive))
 
 	require.NotEmpty(t, capture.Records())
