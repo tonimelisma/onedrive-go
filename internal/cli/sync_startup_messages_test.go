@@ -145,10 +145,12 @@ func TestFormatWatchStartupError_ExitStatusFollowsSharedCause(t *testing.T) {
 
 	unknown := fmt.Errorf("session: %w", &driveops.UnknownDriveError{AccountEmail: "user@example.com"})
 	assert.Equal(t, "session: no OneDrive drive ID is recorded for user@example.com; "+
-		"run 'onedrive-go login --account user@example.com' to set it up again",
+		"run 'onedrive-go login --account user@example.com' to set it up again, "+
+		"or 'onedrive-go drive add' with the drive's ID if it is a SharePoint library",
 		formatWatchStartupError(startupErr(unknown)).Error())
 	assert.Equal(t, "Error: onedrive-go doesn't know which OneDrive to use for user@example.com. "+
-		"Run 'onedrive-go login --account user@example.com' to set it up again.", commandErrorText(unknown, false))
+		"Run 'onedrive-go login --account user@example.com' to set it up again, "+
+		"or 'onedrive-go drive add' with the drive's ID if it is a SharePoint library.", commandErrorText(unknown, false))
 }
 
 // A panic the error carries survives the startup error's presentation: a

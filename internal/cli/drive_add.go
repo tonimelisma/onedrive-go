@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
@@ -56,7 +56,7 @@ func runDriveAddWithContext(ctx context.Context, cc *CLIContext, args []string) 
 		return finishDriveAdd(ctx, cc, result, addErr)
 	}
 
-	result, addErr := addOwnDrive(ctx, cc.resultWriter(), cc.CfgPath, cid, cc.Logger)
+	result, addErr := addOwnDrive(ctx, cc, cid)
 	return finishDriveAdd(ctx, cc, result, addErr)
 }
 
@@ -132,8 +132,9 @@ func finishDriveAdd(ctx context.Context, cc *CLIContext, result driveAddResult, 
 
 // addOwnDrive enrolls one of a signed-in account's own drives (its primary
 // drive or a SharePoint library) through config.AddDrive. The account's
-// token must exist.
-func addOwnDrive(ctx context.Context, w io.Writer, cfgPath string, cid driveid.CanonicalID, logger *slog.Logger) (driveAddResult, error) {
+// token must exist. A library's ID on OneDrive is looked up first when the
+// catalog does not have it.
+func addOwnDrive(ctx context.Context, cc *CLIContext, cid driveid.CanonicalID) (driveAddResult, error) {
 	stored, err := config.LoadCatalog()
 	if err != nil {
 		return driveAddResult{}, fmt.Errorf("loading catalog: %w", err)
@@ -142,17 +143,87 @@ func addOwnDrive(ctx context.Context, w io.Writer, cfgPath string, cid driveid.C
 		return driveAddResult{}, loginErr
 	}
 
+	var remoteID driveid.ID
+	if record, _ := stored.DriveByCanonicalID(cid); cid.IsSharePoint() && record.RemoteDriveID == "" {
+		if remoteID, err = findSharePointLibrary(ctx, cc, stored, cid); err != nil {
+			return driveAddResult{}, fmt.Errorf("adding drive %s: %w", cid, err)
+		}
+	}
+
 	enrolled, err := config.AddDrive(ctx, &config.AddDriveRequest{
-		ConfigPath:  cfgPath,
-		DataDir:     config.DefaultDataDir(),
-		Drive:       cid,
-		MakeSyncDir: materializeDriveSyncDir,
-	}, logger)
+		ConfigPath:    cc.CfgPath,
+		DataDir:       config.DefaultDataDir(),
+		Drive:         cid,
+		RemoteDriveID: remoteID,
+		MakeSyncDir:   materializeDriveSyncDir,
+	}, cc.Logger)
 	if err != nil {
 		return driveAddResult{}, fmt.Errorf("adding drive %s: %w", cid, err)
 	}
 
-	return reportDriveAdd(w, cid, &enrolled)
+	return reportDriveAdd(cc.resultWriter(), cid, &enrolled)
+}
+
+// findSharePointLibrary asks OneDrive for the drive ID of the SharePoint
+// library cid, which names it by its site's URL name and its own name. A site
+// directly under /sites/ or /teams/ is read by its path; the search, which need
+// not give every site of the name, adds one elsewhere, below another site. Two
+// libraries can go by the same two names, and then neither is chosen.
+func findSharePointLibrary(
+	ctx context.Context, cc *CLIContext, stored *config.Catalog, cid driveid.CanonicalID,
+) (driveid.ID, error) {
+	account := accountView{AccountCanonicalID: stored.OwnerOf(cid), Email: stored.AccountLabel(cid)}
+	client, err := cc.runtime().BootstrapClient(config.DriveTokenPath(account.AccountCanonicalID))
+	if err != nil {
+		return driveid.ID{}, fmt.Errorf("load sign-in to find the SharePoint library: %w", err)
+	}
+	attachAccountAuthProof(client, newAuthProofRecorder(cc.Logger), account.AccountCanonicalID, "drive-add")
+
+	sites, err := client.SitesAtName(ctx, cid.Site())
+	if err != nil {
+		return driveid.ID{}, fmt.Errorf("find SharePoint site %s: %w", cid.Site(), err)
+	}
+	searched, err := client.SearchSites(ctx, cid.Site(), sharePointSearchLimit)
+	if err != nil {
+		return driveid.ID{}, fmt.Errorf("find SharePoint site %s: %w", cid.Site(), err)
+	}
+	for _, site := range searched {
+		if !slices.ContainsFunc(sites, func(known graph.Site) bool { return known.ID == site.ID }) {
+			sites = append(sites, site)
+		}
+	}
+	sites = slices.DeleteFunc(sites, func(site graph.Site) bool { return site.Name != cid.Site() })
+
+	libraries, unlisted, err := listSiteLibraries(ctx, client, &account, sites, cc.Logger)
+	if err != nil {
+		return driveid.ID{}, err
+	}
+	// One site can come in two spellings of its ID, and then its library twice.
+	found := make(map[driveid.ID]bool)
+	libraries = slices.DeleteFunc(libraries, func(library siteLibrary) bool {
+		if library.cid != cid || found[library.driveID] {
+			return true
+		}
+		found[library.driveID] = true
+
+		return false
+	})
+	cc.Logger.Debug("SharePoint library looked up", "drive", cid.String(),
+		"sites", len(sites), "libraries", len(libraries), "sites_unlisted", len(unlisted))
+
+	switch {
+	case len(unlisted) > 0:
+		return driveid.ID{}, fmt.Errorf("could not list the libraries of SharePoint site %s: %s",
+			unlisted[0].SiteName, unlisted[0].Error)
+	case len(libraries) == 0:
+		return driveid.ID{}, fmt.Errorf("found no library %s in a SharePoint site %s; "+
+			"run 'onedrive-go drive search' to see the libraries there are", cid.Library(), cid.Site())
+	case len(libraries) > 1:
+		return driveid.ID{}, fmt.Errorf("more than one library is named %s in a SharePoint site named %s, "+
+			"and onedrive-go cannot tell them apart", cid.Library(), cid.Site())
+	}
+
+	return libraries[0].driveID, nil
 }
 
 // requireSavedLogin fails unless the token file at tokenPath holds a login:

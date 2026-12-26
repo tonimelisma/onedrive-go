@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -75,6 +76,62 @@ func (c *Client) fetchSitesPage(ctx context.Context, path string) (*sitesListRes
 	}
 
 	return &slr, nil
+}
+
+// SitesAtName reads the sites whose URL name is name directly under one of
+// the two paths SharePoint creates sites at (/sites/{name} and /teams/{name}) on the
+// organization's host, which the root site's address gives. Uses
+// GET /sites/root and GET /sites/{hostname}:/{path}. A site that is not there,
+// or that the account may not open, is left out; so are all when the root site
+// is closed to it. A site below another one is at neither path.
+func (c *Client) SitesAtName(ctx context.Context, name string) ([]Site, error) {
+	if err := refuseUnaddressableNames(name); err != nil {
+		return nil, err
+	}
+
+	root, found, err := c.openSite(ctx, "root")
+	if err != nil || !found {
+		return nil, err
+	}
+	address, err := url.Parse(root.WebURL)
+	if err != nil || address.Hostname() == "" {
+		return nil, fmt.Errorf("graph: the root site's address names no host: %q", root.WebURL)
+	}
+
+	var sites []Site
+	for _, parent := range []string{"/sites/", "/teams/"} {
+		site, found, err := c.openSite(ctx, address.Hostname()+":"+parent+url.PathEscape(name))
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			sites = append(sites, site)
+		}
+	}
+	c.logger.Info("read SharePoint sites by path", slog.String("name", name), slog.Int("count", len(sites)))
+
+	return sites, nil
+}
+
+// openSite reads the site at address, an address below /sites/. It is not
+// found when there is none or the account may not open it.
+func (c *Client) openSite(ctx context.Context, address string) (site Site, found bool, err error) {
+	resp, err := c.do(ctx, http.MethodGet, "/sites/"+address+"?$select=id,displayName,name,webUrl", nil)
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrForbidden) {
+		c.logger.Debug("no SharePoint site the account can open", slog.String("address", address), slog.Any("error", err))
+		return Site{}, false, nil
+	}
+	if err != nil {
+		return Site{}, false, err
+	}
+	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
+
+	var sr siteResponse
+	if err := json.NewDecoder(resp.Body).Decode(&sr); err != nil {
+		return Site{}, false, fmt.Errorf("graph: decoding site response: %w", err)
+	}
+
+	return sr.toSite(), true, nil
 }
 
 // SiteDrives lists document libraries (drives) for a SharePoint site.
