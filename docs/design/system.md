@@ -421,7 +421,7 @@ Static verification is a first-class architectural constraint, not a best-effort
   clock moves only when every goroutine of the run is durably blocked, and
   then straight to the next instant one waits for, so a storm's 30-second
   Retry-After, a retry backoff and a ramp's admission instant cost no wall
-  time and the host's speed no longer decides which goroutine runs next.
+  time and the host's speed does not decide which goroutine runs next.
   Every goroutine of the run is in the bubble: the engine's, the store's
   (modernc SQLite is Go over file syscalls), the in-process fake OneDrive's
   and the chaos layer's; the observers wait on the engine's real clock,
@@ -457,8 +457,8 @@ Static verification is a first-class architectural constraint, not a best-effort
   fail a fragment in the middle of a session
   (`TestChaosGraph_FragmentFaultLeavesAPartUploadedSessionToResume`). The
   model writes no file above the 4 MiB session threshold yet. An upload a
-  fault interrupts mid-session whose path a conflict then takes no longer
-  leaves its persisted session record behind: sync drops the record of an
+  fault interrupts mid-session whose path a conflict then takes leaves no
+  persisted session record behind: sync drops the record of an
   upload it gave up and cancels its session (drive-transfers.md, Session
   Lifecycle; `TestRunOnce_ConflictOverAnInterruptedLargeUploadDropsItsSession`),
   so large writes can join the model. Which create failures carry
@@ -780,17 +780,14 @@ Static verification is a first-class architectural constraint, not a best-effort
   definition of an unsafe path, and callers classify on that sentinel to tell a
   permanent path problem from a transient one: shortcut-root planning treats it
   as blocked and needing the user, and everything else as unavailable and worth
-  retrying. Without the sentinel a path that escapes the root read as merely
-  unavailable and was retried forever instead of surfacing. The executor's
-  translation to its own escape sentinel matched on message text before this,
-  which is fragile across a package boundary and could only recognize the two
-  phrasings it happened to know.
+  retrying. Without the sentinel a path that escapes the root would read as
+  merely unavailable and be retried forever instead of surfacing.
 - Synctree refusals are `treeRefusalError` values: `errors.Is` matches
   `ErrUnsafePath` or `ErrUnsupportedTreeEntry`, but the error has no `Unwrap`
   and its message is the detail alone ("a/b is a symbolic link", "parent
-  folder a is not a folder"). Wrapping the sentinel with `%w` made the bare
+  folder a is not a folder"). Wrapping the sentinel with `%w` would make the bare
   sentinel the innermost error, and the sync console, which reports the
-  innermost error as the reason, printed "sync tree path is unsafe" and
+  innermost error as the reason, would print "sync tree path is unsafe" and
   dropped the part that named the path. Evidence:
   `TestRootRefusals_KeepSentinelAndShowTheDetailAsInnermostError`.
 - Requirement traceability is checked in both directions, and the reverse

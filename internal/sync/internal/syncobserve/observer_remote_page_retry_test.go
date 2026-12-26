@@ -53,8 +53,8 @@ func pageRetryFixture(t *testing.T, pageErr error, failures int) (*RemoteObserve
 
 // Validates: R-2.15.5
 //
-// One 504 on page 2 of a change list used to fail the whole one-shot run
-// (fault round of 2026-11-03); the page is retried after a short backoff.
+// One 504 on page 2 of a change list does not fail the whole one-shot run: the
+// page is retried after a short backoff.
 func TestFullDelta_RetriesAServerErrorOnAPage(t *testing.T) {
 	t.Parallel()
 

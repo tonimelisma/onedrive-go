@@ -710,8 +710,8 @@ One-shot sync exposes status plus the direct perf endpoints above. Durable
 control requests still return a busy response with
 `code="foreground_sync_running"` because a foreground one-shot sync is already
 the active owner. The CLI probes the owner boundary to decide whether live
-control requests can be sent at all, but there is no parallel direct-DB
-mutation path for sync decisions anymore.
+control requests can be sent at all; there is no parallel direct-DB
+mutation path for sync decisions.
 
 Error responses have the shape `{status, code, message}`. Stable codes are
 `invalid_request`, `foreground_sync_running`, `capture_unavailable`,

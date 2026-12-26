@@ -17,8 +17,8 @@ import (
 // A pass wrote OneDrive's version of a file here, and a crash lost the
 // store's record of it, while the user kept the old file under a name of
 // their own, renamed or hard-linked: that name has the synced file's
-// identity and was read as the item's move, and OneDrive's content was
-// written over it (model test seed 360159). It is a new file of theirs.
+// identity, but it is a new file of theirs (model test seed 360159): read as the
+// item's move, it would get OneDrive's content written over it.
 func TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept(t *testing.T) {
 	t.Parallel()
 

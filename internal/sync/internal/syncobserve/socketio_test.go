@@ -289,8 +289,7 @@ func TestSocketIOWakeSource_ReconnectsAfterDisconnect(t *testing.T) {
 
 // The refresh runs on the source's clock, so the test drives it by advancing
 // a manual clock: nothing refreshes a nanosecond before the deadline, and the
-// refresh happens exactly at it, however slowly the host runs. It used to wait
-// for a 400 ms wall-clock timer, which a loaded host could miss.
+// refresh happens exactly at it, however slowly the host runs.
 //
 // Validates: R-2.8.5
 func TestSocketIOWakeSource_RefreshesEndpointBeforeExpiry(t *testing.T) {

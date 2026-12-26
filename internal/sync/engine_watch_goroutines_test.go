@@ -37,8 +37,8 @@ func bootstrapThenHoldDeltaMock(observe func(ctx context.Context) error) *syncfi
 }
 
 // A store read the local observer needs fails after the bootstrap. The watch
-// fails with it and starts no observer: the remote one used to start before
-// that read and kept polling after the watch had returned.
+// fails with it and starts no observer: a remote one started before that read would
+// keep polling after the watch has returned.
 //
 // Validates: R-6.3.4
 func TestStartObservers_LocalSetupFailureStartsNoObserver(t *testing.T) {

@@ -833,7 +833,7 @@ func ciDispatchInput(workflow string, name string) []string {
 
 // Validates: R-6.10.24
 //
-// A push run and a scheduled run of one commit no longer queue behind or
+// A push run and a scheduled run of one commit neither queue behind nor
 // cancel each other: the workflow's concurrency group is per event. The
 // one live job keeps one fixed group across events, because two live suites
 // on one account break each other.
@@ -878,9 +878,9 @@ func TestREADMEBadgeShowsTheScheduledRunOfMain(t *testing.T) {
 // Validates: R-6.10.24
 //
 // The report's issue says only that a log could not be read, in its own
-// words. Why the read failed went nowhere, so a failure in CI could not be
-// diagnosed from the run: the report's job log, which only the run's
-// readers see, now carries gh's own words, one line per job, with every
+// words. Why the read failed is in the report's job log, which only the run's
+// readers see and from which a failure in CI is diagnosed: it carries gh's own
+// words, one line per job, with every
 // URL's query cut, since a log's redirect carries a signed token.
 func TestNightlyReportPrintsWhyAJobLogCouldNotBeRead(t *testing.T) {
 	t.Parallel()

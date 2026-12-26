@@ -1364,8 +1364,8 @@ pending one, and the process keeps one source for the sign-in
 `status` says, on stderr, when a sync holds the socket but its live state is
 missing: "the running sync did not answer in time" for an unresponsive owner,
 "could not read the running sync's live state (...)" for another probe
-failure. It used to drop the overlay silently, so a drive the watch was
-syncing read as pending with no reason given. `status` probes the control
+failure. Without the reason, a drive the watch is syncing would read as
+pending for no cause the user can see. `status` probes the control
 socket once (`runStatusCommand`) and gives the probe to both overlays, the
 runtime one and, with `--perf`, the performance one, so a watch too busy to
 answer costs one probe timeout, not two
@@ -1468,7 +1468,7 @@ prints each drive as `(paused)` and "All drives are paused; waiting until one
 is resumed", reports READY with the status "All drives are paused; run
 'onedrive-go resume' to continue", and idles until the config reload (a
 `resume`, an expired timed pause, a config edit) starts a drive or it is
-stopped (R-3.4.2). It used to exit 1, which made a `Restart=on-failure` unit
+stopped (R-3.4.2). An exit 1 would make a `Restart=on-failure` unit
 restart it every interval until the resume. One-shot `sync` with every
 selected drive paused still refuses: there is nothing to do once, and the
 message names `resume`.

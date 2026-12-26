@@ -19,9 +19,9 @@ import (
 //
 // OneDrive renamed a folder while the user edited a file inside it (the
 // two-writer live test). The rename is applied locally first and the edit is
-// planned only once the move has been made, so one `sync` used to apply the
-// rename, report success and leave the edit unuploaded until the next run.
-// One RunOnce now finishes it.
+// planned only once the move has been made, so a `sync` that ended with the
+// rename would report success and leave the edit for the next run. One RunOnce
+// finishes both.
 func TestRunOnce_OneShotUploadsLocalEditInsideFolderRenamedOnline(t *testing.T) {
 	t.Parallel()
 

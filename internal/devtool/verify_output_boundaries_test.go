@@ -52,10 +52,9 @@ func writeOutputBoundaryFixture(t *testing.T, repoRoot string, rel string, conte
 
 // Validates: R-6.10.5
 //
-// Regression: flattened with err.Error(), an "error" attribute was shown on
-// the default console as its whole wrap chain (the remote observer's outage
-// warning printed the delta URL with its cursor). Logged as an error value it
-// renders as a plain reason.
+// Flattened with err.Error(), an "error" attribute would show on the default
+// console as its whole wrap chain. Logged as an error value it renders as a
+// plain reason.
 func TestFindOutputBoundaryViolationsRejectsFlattenedErrorAttrs(t *testing.T) {
 	t.Parallel()
 

@@ -83,7 +83,7 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 func requireNewSyncStoreRefusesSchema(t *testing.T, ddl string) {
 	t.Helper()
 
-	dbPath := filepath.Join(t.TempDir(), "legacy.db")
+	dbPath := filepath.Join(t.TempDir(), "other.db")
 	db, err := sql.Open("sqlite", SqliteFileURI(dbPath, nil))
 	require.NoError(t, err)
 	_, err = db.ExecContext(t.Context(), ddl)

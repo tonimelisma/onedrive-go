@@ -25,9 +25,9 @@ import (
 )
 
 // A complete enumeration returned the item, but the converter dropped it (it
-// now carries a package facet the client does not sync). Building the full
-// refresh's seen set from converted events read that as "gone online" and
-// synthesized a local delete.
+// now carries a package facet the client does not sync). Seen in the answer is
+// not gone: a seen set built from the converted events would read it as "gone
+// online" and make a local delete of it.
 //
 // Validates: R-6.2.2
 func TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete(t *testing.T) {

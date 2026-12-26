@@ -403,9 +403,9 @@ func expireRetryWork(t *testing.T, eng *testEngine) {
 //
 // A folder create onto a name OneDrive holds spelled differently is the same
 // durable collision as an upload's: the user renamed nothing, so retrying it
-// is pointless. It was a superseded precondition instead, so every pass
-// planned and refused it again (model test seed 95: OneDrive re-created
-// docs as Docs while the user kept editing inside docs).
+// is pointless. As a superseded precondition every pass would plan and refuse it
+// again (model test seed 95: OneDrive re-created docs as Docs while the user
+// kept editing inside docs).
 func TestRunOnce_UploadOnlyFolderCreateOntoADifferentlySpelledRemoteNameIsADurableCollision(t *testing.T) {
 	t.Parallel()
 

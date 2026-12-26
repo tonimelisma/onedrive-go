@@ -13,9 +13,8 @@ import (
 // Validates: R-2.10.48
 //
 // A drive synced with included_dirs still observes the whole drive's change
-// list, so remote_state holds every item; status counted all of them as
-// pending remote changes forever (6,345 on a drive limited to one folder,
-// fault round of 2026-11-03). The count applies the drive's filter.
+// list, so remote_state holds every item. The count of pending remote changes
+// applies the drive's filter.
 func TestReadDriveStatusSnapshot_RemoteDriftCountsOnlyTheSyncScope(t *testing.T) {
 	t.Parallel()
 

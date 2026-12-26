@@ -247,11 +247,10 @@ func TestDODReviewThreadMutationCommands(t *testing.T) {
 	}, buildResolveThreadArgs("thread-1"))
 }
 
-// Regression: a manifest left in the root checkout still said a May thread
-// was open, so every later pre-merge run replied "Addressed in #<PR>" to that
-// long-resolved thread again, crediting whichever PR was merging. Replies now
-// go only to threads GitHub still shows open, and each answered thread is
-// marked resolved in the manifest.
+// Replies go only to threads GitHub still shows open, and each answered thread
+// is marked resolved in the manifest: a manifest left in the root checkout may
+// still call a long-resolved thread open, and a reply would credit whichever PR
+// is merging.
 //
 // Validates: R-6.10.16
 func TestReplyToManifestThreads_SkipsThreadsAlreadyResolvedOnGitHub(t *testing.T) {

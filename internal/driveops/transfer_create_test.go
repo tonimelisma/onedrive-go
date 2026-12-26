@@ -280,11 +280,10 @@ func TestSessionUpload_RetryOfAnInterruptedCreateReusesItsItem(t *testing.T) {
 // A large new file is created and given its session in one Graph call. When
 // the session request fails after the empty item exists (a shutdown cancels
 // it: live, e2e TestE2E_SyncWatch_PauseResume), Graph names the item in a
-// CreatedItemError and tries to remove it. The record hook ran only once a
-// session was open, so the item went unrecorded and sync cleared its intent:
-// when the removal failed too, the empty file read on the next pass as
-// someone else's. The hook now runs for the item the error names, once, and
-// the upload still fails with the session's error.
+// CreatedItemError and tries to remove it. The record hook runs for the item the
+// error names, once, and the upload still fails with the session's error: were
+// the item unrecorded and its removal failed too, the empty file would read on
+// the next pass as someone else's.
 func TestSessionUpload_FailedSessionRecordsTheItemTheCreateMade(t *testing.T) {
 	t.Parallel()
 

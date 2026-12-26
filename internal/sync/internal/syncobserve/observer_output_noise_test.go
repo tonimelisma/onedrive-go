@@ -13,9 +13,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// A file that stats but cannot be opened used to warn "hash computation
-// failed" on every safety scan forever. It is now a skipped local_read_denied
-// item (reported once, listed by status) and the scan logs nothing at WARN.
+// A file that stats but cannot be opened is a skipped local_read_denied item
+// (reported once, listed by status), and the scan logs nothing at WARN, which
+// every safety scan would repeat.
 //
 // Validates: R-6.6.30
 func TestFullScan_UnreadableFileIsSkippedItemNotWarning(t *testing.T) {

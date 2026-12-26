@@ -43,7 +43,7 @@ type fullScan struct {
 	// unreadable counts the entries the walk itself could not read.
 	unreadable int
 
-	// synced finds the synced item a skipped entry used to be.
+	// synced finds the synced item a skipped entry was.
 	synced identityIndex
 	// droppedHashJobs and droppedTrees are the on-disk paths of twins, and
 	// of folder twins' subtrees, whose hash jobs the walk queued before the
@@ -240,7 +240,7 @@ type deviceInode struct {
 }
 
 // identityIndex finds synced rows by (device, inode), so a skipped entry
-// can be matched to the synced item it used to be. It is built on first use.
+// can be matched to the synced item it was. It is built on first use.
 // The key leaves the birth time out so a side without one still finds its
 // row; the match is then confirmed with SameIdentity.
 type identityIndex struct {

@@ -51,8 +51,8 @@ func TestRunOnce_EmptyItemACrashLeftUnrecordedIsFinishedNotConflicted(t *testing
 // A create ended without an answer before it reached OneDrive (a connection
 // reset), so its intent was kept for a create that might still land. The
 // user then renamed the file away: no create at the old path is retried, no
-// item appears there, and the intent stayed for good (model test, chaos seeds
-// 9 and 11). The next pass, whose complete local scan finds nothing at the
+// item appears there, and nothing else would ever end the intent (model test,
+// chaos seeds 9 and 11). The next pass, whose complete local scan finds nothing at the
 // path, drops it.
 func TestRunOnce_CreateIntentOfAFileRenamedAwayIsDropped(t *testing.T) {
 	t.Parallel()

@@ -169,8 +169,8 @@ func TestRunOnce_HardLinkUploadsAsANewFile(t *testing.T) {
 // item, the inode is still at the other file's own path, where that file's
 // synced state holds the same identity. That is the other file in its place, not
 // the link's item moved onto a path its owner freed: paired as such a move,
-// the divergent rename moved the other file here to OneDrive's name of the
-// link and the next pass deleted the other file on OneDrive (model test seed
+// the divergent rename would move the other file here to OneDrive's name of the
+// link and the next pass would delete the other file on OneDrive (model test seed
 // 328009, where the link's name went with its folder replaced by a file and
 // OneDrive renamed the link's folders in case only).
 func TestRunOnce_AHardLinkDeletedHereAndMovedOnOneDriveLeavesTheOtherNameInPlace(t *testing.T) {

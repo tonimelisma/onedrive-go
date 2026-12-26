@@ -80,9 +80,9 @@ func TestConsoleLogHandler_HumanStyleHidesSupersedeDiagnostics(t *testing.T) {
 		buf.String())
 }
 
-// Regression: the watch console showed "Can't check OneDrive for changes" but
-// never its recovery (logged at INFO, below the default WARN console), and the
-// warning carried the whole error chain with the delta URL and its cursor.
+// A console that shows "Can't check OneDrive for changes" shows the recovery
+// too, and the warning names the plain reason, not the whole error chain with
+// the delta URL and its cursor.
 //
 // Validates: R-6.6.30
 func TestConsoleLogHandler_DefaultConsoleShowsOutageAndItsRecoveryPlainly(t *testing.T) {

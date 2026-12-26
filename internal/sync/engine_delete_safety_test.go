@@ -272,10 +272,10 @@ func TestRunOnce_ConfirmDeletesKeepsDeletesThatAppearedAfterTheUserLooked(t *tes
 // Validates: R-6.2.5
 //
 // A process removing files below the threshold per pass (a failing disk, a
-// misbehaving app, a cron job) used to empty the drive one small batch at a
-// time: every plan judged only its own deletes against a synced state the
-// previous passes had already shrunk. The unconfirmed deletes run within the
-// window now count with the next plan's.
+// misbehaving app, a cron job) must not empty the drive one small batch at a
+// time: the unconfirmed deletes run within the window count with the next
+// plan's, which alone are judged against a synced state the previous passes
+// have already shrunk.
 func TestRunOnce_SlowDeletionAcrossPassesIsHeldWithinTheWindow(t *testing.T) {
 	t.Parallel()
 

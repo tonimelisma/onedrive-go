@@ -1238,8 +1238,8 @@ func TestTransferManager_Upload_PersonalHashMismatchFails(t *testing.T) {
 	_, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "report.docx", localPath, UploadOpts{})
 
-	// Logged at Info and reported as success before: the synced state then
-	// recorded different bytes on each side as converged, forever.
+	// Reported as a success, the synced state would record different bytes on
+	// each side as converged, forever.
 	require.ErrorIs(t, err, ErrUploadVerificationFailed)
 	assert.Equal(t, 1, rereads, "a mismatch is read back once before failing")
 }
@@ -2347,8 +2347,8 @@ func TestDownloadToFile_FsyncsBeforeRenameAndSyncsDirAfter(t *testing.T) {
 	require.NoError(t, err)
 
 	// The synced-state commit follows success, so the bytes and the directory
-	// entry must be on disk first: a power cut used to leave an empty file
-	// the next pass trusted or uploaded over the good remote copy.
+	// entry must be on disk first: after a power cut the next pass would
+	// trust an empty file, or upload it over the good remote copy.
 	// The mtime is set before the fsync so the flush makes it durable too.
 	partial := downloadPartialName("f.txt", partialVersionTag(DownloadOpts{RemoteHash: tmHashBytes(content)}))
 	// The first open looks for a partial to resume, the second makes one.
@@ -2479,7 +2479,7 @@ func TestSessionUpload_FinalFragmentFailureAdoptsCommittedItem(t *testing.T) {
 	result, err := newTestTM(&tmMockDownloader{}, ul, store).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
 
-	// It used to fail, and the next attempt's resume got 404 and uploaded
+	// Were this a failure, the next attempt's resume would get 404 and upload
 	// the whole file again, possibly forever for a slow commit.
 	require.NoError(t, err)
 	assert.Equal(t, "landed", result.Item.ID)

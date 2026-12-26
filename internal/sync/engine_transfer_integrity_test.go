@@ -57,9 +57,9 @@ func TestRunOnce_AcceptedServerTransformIsNotDownloadedAgain(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.served, string(got))
 
-			// The synced state used to record the local hash as the remote one
-			// while remote_state kept OneDrive's, so every pass saw a remote
-			// change and downloaded the file again (three times each).
+			// The synced state records OneDrive's hash as the remote one: with
+			// the local hash there, every pass would see a remote change and
+			// download the file again.
 			second := runScenarioPass(t, eng)
 			assert.Zero(t, second.Downloads+second.Uploads, "an accepted transform is converged")
 		})
@@ -103,8 +103,8 @@ func TestRunOnce_AcceptedServerTransformWarnsOnlyForAPersonalAccount(t *testing.
 // hash on the local side and OneDrive's reported hash on the remote side.
 // When the local file then comes to hold exactly the content OneDrive reports,
 // local changed against the synced state and OneDrive did not, but the two sides
-// are proven equal: nothing transfers. The pass used to upload the file, a new
-// version online for bytes OneDrive already holds. The synced state learns the
+// are proven equal: nothing transfers, since an upload would only make a
+// new version of bytes OneDrive already holds. The synced state learns the
 // new local hash, size, mtime and identity beside the remote facts it had,
 // and planning the same state again is a no-op.
 func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
@@ -211,8 +211,8 @@ func TestExecutor_Download_RecordsObservedLocalMtime(t *testing.T) {
 	}).Work())
 	require.NoError(t, o.Err)
 
-	// The outcome used to record the intended (here: no) time instead of
-	// what the filesystem holds, so the next scan saw a local change.
+	// The outcome records the time the filesystem holds, not the intended one
+	// (here: none), which the next scan would read as a local change.
 	info, err := os.Stat(filepath.Join(syncRoot, "observed.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, info.ModTime().UnixNano(), o.Facts.ModTime)
