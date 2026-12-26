@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
@@ -406,6 +405,7 @@ func (q *liveSyncStateQuerier) QuerySyncState(
 func buildStatusAccountsFromViews(
 	ctx context.Context,
 	cfg *config.Config,
+	stored *config.Catalog,
 	shortcutRoots map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView,
 	views []accountView,
 	syncQ syncStateQuerier,
@@ -426,7 +426,7 @@ func buildStatusAccountsFromViews(
 
 		for _, cid := range view.ConfiguredDriveIDs {
 			d := cfg.Drives[cid]
-			drive := buildConfiguredStatusDrive(ctx, cfg, cid, &d, &acct, syncQ)
+			drive := buildConfiguredStatusDrive(ctx, cfg, stored, cid, &d, syncQ)
 			roots := sortedShortcutRoots(shortcutRoots[cid])
 			for j := range roots {
 				drive.SharedFolders = append(drive.SharedFolders, buildChildStatusDrive(ctx, cid, &d, &roots[j], syncQ))
@@ -463,44 +463,6 @@ func statusDriveKind(cid driveid.CanonicalID) string {
 	default:
 		return statusDriveKindGeneric
 	}
-}
-
-func statusConfiguredDriveName(cid driveid.CanonicalID, drive *config.Drive, acct *statusAccount) string {
-	switch {
-	case drive.DisplayName != "":
-		return drive.DisplayName
-	case cid.IsPersonal():
-		return possessive(accountDisplayName(acct)) + " personal OneDrive"
-	case cid.IsBusiness():
-		if acct.OrgName != "" {
-			return "OneDrive - " + acct.OrgName
-		}
-		return possessive(accountDisplayName(acct)) + " work OneDrive"
-	case cid.IsShared():
-		return statusDriveNameSharedFolder
-	default:
-		return config.DefaultDisplayName(cid, acct.Email)
-	}
-}
-
-func accountDisplayName(acct *statusAccount) string {
-	if acct.DisplayName != "" {
-		return acct.DisplayName
-	}
-	if acct.Email != "" {
-		return acct.Email
-	}
-	return "This account"
-}
-
-func possessive(name string) string {
-	if name == "" {
-		return "This account's"
-	}
-	if strings.HasSuffix(name, "s") || strings.HasSuffix(name, "S") {
-		return name + "'"
-	}
-	return name + "'s"
 }
 
 // isConverging reports whether something is still to come. Local drift is work
@@ -596,14 +558,14 @@ func sortedShortcutRoots(roots []syncshortcut.ShortcutRootStatusView) []syncshor
 func buildConfiguredStatusDrive(
 	ctx context.Context,
 	cfg *config.Config,
+	stored *config.Catalog,
 	cid driveid.CanonicalID,
 	drive *config.Drive,
-	acct *statusAccount,
 	syncQ syncStateQuerier,
 ) statusDrive {
 	status := configuredDriveState(ctx, cid, drive, syncQ)
 	status.Kind = statusDriveKind(cid)
-	status.Name = statusConfiguredDriveName(cid, drive, acct)
+	status.Name = stored.DriveDisplayName(cid, drive)
 	status.Folder = shownSyncDir(cfg, cid, slog.New(slog.DiscardHandler))
 	status.MountRef = config.MountRef(cid.String())
 	if status.StateReason == syncStateFromNewerVersionReason {

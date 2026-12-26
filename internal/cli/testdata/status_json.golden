@@ -8,7 +8,7 @@
         {
           "mount_ref": "EzTCJLZx-FFLf_G1sJ4MhVaWsmPeuphmApXU5ys-xBk",
           "kind": "personal_onedrive",
-          "name": "Alice Example's personal OneDrive",
+          "name": "alice@example.com",
           "folder": "/Users/alice/OneDrive",
           "state": "issues",
           "sync_state": {
@@ -79,7 +79,7 @@
         {
           "mount_ref": "0F504IcHNA1DMoiGIbXFfvSMOAMLiu_wNmqiL_rrpQ4",
           "kind": "business_onedrive",
-          "name": "OneDrive - Example Corp",
+          "name": "bob@example.com",
           "folder": "/Users/bob/WorkDrive",
           "state": "paused"
         }

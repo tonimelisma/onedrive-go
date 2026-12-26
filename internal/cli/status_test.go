@@ -57,19 +57,23 @@ func statusAccountsThroughViews(t *testing.T, cfg *config.Config) []statusAccoun
 	views, err := buildAccountViews(cfg, stored, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
-	return buildStatusAccountsFromViews(t.Context(), cfg, nil, views, &mockSyncStateQuerier{})
+	return buildStatusAccountsFromViews(t.Context(), cfg, stored, nil, views, &mockSyncStateQuerier{})
 }
 
 // seedConfiguredStatusDrives records every configured drive and the account
 // that owns it in the catalog, as login and drive add do. A SharePoint
-// library's owner is the work or school account it names.
+// library's owner is the work or school account it names, a shared folder's the
+// personal one.
 func seedConfiguredStatusDrives(t *testing.T, cfg *config.Config) {
 	t.Helper()
 
 	for cid := range cfg.Drives {
 		owner := cid
-		if cid.IsSharePoint() {
+		switch {
+		case cid.IsSharePoint():
 			owner = driveid.MustCanonicalID(driveid.DriveTypeBusiness + ":" + cid.AccountID())
+		case cid.IsShared():
+			owner = driveid.MustCanonicalID(driveid.DriveTypePersonal + ":" + cid.AccountID())
 		}
 		seedCatalogAccount(t, owner, nil)
 		seedCatalogDrive(t, cid, nil)
@@ -381,7 +385,7 @@ func TestBuildStatusAccountsFromViews_NestsChildMountsUnderParent(t *testing.T) 
 		parentCID: {child},
 	}
 
-	accounts := buildStatusAccountsFromViews(t.Context(), cfg, shortcutRoots,
+	accounts := buildStatusAccountsFromViews(t.Context(), cfg, config.DefaultCatalog(), shortcutRoots,
 		[]accountView{statusAccountView("", parentCID)}, &mockSyncStateQuerier{})
 
 	require.Len(t, accounts, 1)
@@ -514,7 +518,7 @@ func TestBuildStatusAccountsFromViews_NeverSyncedDriveIsNotUpToDate(t *testing.T
 	cfg := &config.Config{Drives: map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "~/OneDrive"}}}
 	views := []accountView{statusAccountView(authTestDisplayNameAlice, cid)}
 	build := func() string {
-		accounts := buildStatusAccountsFromViews(t.Context(), cfg, nil, views, &mockSyncStateQuerier{})
+		accounts := buildStatusAccountsFromViews(t.Context(), cfg, config.DefaultCatalog(), nil, views, &mockSyncStateQuerier{})
 		require.Len(t, accounts, 1)
 		require.Len(t, accounts[0].Drives, 1)
 		return accounts[0].Drives[0].State
@@ -661,7 +665,7 @@ func TestBuildStatusAccountsFromViews_EmptySyncDir(t *testing.T) {
 		Drives: map[driveid.CanonicalID]config.Drive{cid: {SyncDir: ""}},
 	}
 
-	accounts := buildStatusAccountsFromViews(t.Context(), cfg, nil,
+	accounts := buildStatusAccountsFromViews(t.Context(), cfg, config.DefaultCatalog(), nil,
 		[]accountView{statusAccountView("", cid)}, &mockSyncStateQuerier{})
 
 	require.Len(t, accounts, 1)
@@ -734,20 +738,23 @@ func TestInspectSavedLogin_InvalidTokenFileReturnsInvalidSavedLogin(t *testing.T
 	assert.Equal(t, authstate.ReasonInvalidSavedLogin, state)
 }
 
-// status names a drive by its display_name, and by its owner when the config
-// gives it none.
+// status names a drive as every other command does: by its display_name, and
+// by what its account and its ID give when the config has none.
+//
+// Validates: R-2.3.3
 func TestBuildStatusAccountsFromViews_DisplayNameNamesTheDrive(t *testing.T) {
-	setTestDriveHome(t)
-
 	for _, tc := range []struct {
 		name, cid, displayName, want string
 	}{
 		{"personal named", "personal:alice-example-com", "My Home Drive", "My Home Drive"},
-		{"personal unnamed", "personal:alice-example-com", "", "Alice's personal OneDrive"},
+		{"personal unnamed", "personal:alice-example-com", "", "alice@example.com"},
 		{"business named", "business:alice-example-com", "Work Files", "Work Files"},
-		{"business unnamed", "business:alice-example-com", "", "Alice's work OneDrive"},
+		{"business unnamed", "business:alice-example-com", "", "alice@example.com"},
+		{"library unnamed", "sharepoint:alice-example-com:marketing:Docs", "", "marketing / Docs"},
+		{"shared folder unnamed", "shared:alice-example-com:drv1:item1", "", "Shared from alice@example.com"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			setTestDriveHome(t)
 			cid := driveid.MustCanonicalID(tc.cid)
 			cfg := &config.Config{
 				Drives: map[driveid.CanonicalID]config.Drive{
@@ -755,11 +762,16 @@ func TestBuildStatusAccountsFromViews_DisplayNameNamesTheDrive(t *testing.T) {
 				},
 			}
 
-			accounts := buildStatusAccountsFromViews(t.Context(), cfg, nil,
-				[]accountView{statusAccountView(authTestDisplayNameAlice, cid)}, &mockSyncStateQuerier{})
+			seedConfiguredStatusDrives(t, cfg)
+
+			accounts := statusAccountsThroughViews(t, cfg)
+			listed := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
 
 			require.Len(t, accounts, 1)
+			require.Len(t, accounts[0].Drives, 1)
 			assert.Equal(t, tc.want, accounts[0].Drives[0].Name)
+			require.Len(t, listed, 1)
+			assert.Equal(t, tc.want, listed[0].DisplayName, "drive list")
 		})
 	}
 }
@@ -808,7 +820,7 @@ func TestBuildStatusAccountsFromViews_SyncStatePopulated(t *testing.T) {
 		ConditionCount: 2,
 	}
 
-	accounts := buildStatusAccountsFromViews(t.Context(), cfg, nil,
+	accounts := buildStatusAccountsFromViews(t.Context(), cfg, config.DefaultCatalog(), nil,
 		[]accountView{statusAccountView("", cid)},
 		&mockSyncStateQuerier{state: syncState})
 
@@ -829,7 +841,7 @@ func TestBuildStatusAccountsFromViews_NilSyncState(t *testing.T) {
 		Drives: map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "~/OneDrive"}},
 	}
 
-	accounts := buildStatusAccountsFromViews(t.Context(), cfg, nil,
+	accounts := buildStatusAccountsFromViews(t.Context(), cfg, config.DefaultCatalog(), nil,
 		[]accountView{statusAccountView("", cid)},
 		&mockSyncStateQuerier{state: nil})
 
@@ -1405,7 +1417,7 @@ func TestPrintStatusText_HealthySingleDriveIsUserFacing(t *testing.T) {
 			Drives: []statusDrive{
 				{
 					Kind:   statusDriveKindPersonalOneDrive,
-					Name:   "Test User's personal OneDrive",
+					Name:   "user@example.com",
 					Folder: "~/OneDrive",
 					State:  driveStateReady,
 					Storage: &statusStorage{
@@ -1425,7 +1437,7 @@ func TestPrintStatusText_HealthySingleDriveIsUserFacing(t *testing.T) {
 
 	assert.Equal(t, ""+
 		"Account: Test User <user@example.com>\n"+
-		"  Test User's personal OneDrive\n"+
+		"  user@example.com\n"+
 		"    Folder: ~/OneDrive\n"+
 		"    Storage: 135.0 KB of 5.0 GB used\n"+
 		"    Status: Up to date\n"+
@@ -1982,7 +1994,7 @@ func TestBuildConfiguredStatusDrive_ReportsDefaultSyncDirWhenUnset(t *testing.T)
 	cfg.Drives = map[driveid.CanonicalID]config.Drive{cid: {}}
 
 	drive := cfg.Drives[cid]
-	got := buildConfiguredStatusDrive(t.Context(), cfg, cid, &drive, &statusAccount{}, &mockSyncStateQuerier{})
+	got := buildConfiguredStatusDrive(t.Context(), cfg, config.DefaultCatalog(), cid, &drive, &mockSyncStateQuerier{})
 
 	assert.Equal(t, "~/OneDrive", got.Folder, "the default is shown in the form login writes to the config")
 }
@@ -1996,7 +2008,7 @@ func TestBuildConfiguredStatusDrive_PrefersConfiguredSyncDir(t *testing.T) {
 	cfg.Drives = map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "/explicit/path"}}
 
 	drive := cfg.Drives[cid]
-	got := buildConfiguredStatusDrive(t.Context(), cfg, cid, &drive, &statusAccount{}, &mockSyncStateQuerier{})
+	got := buildConfiguredStatusDrive(t.Context(), cfg, config.DefaultCatalog(), cid, &drive, &mockSyncStateQuerier{})
 
 	assert.Equal(t, "/explicit/path", got.Folder)
 }

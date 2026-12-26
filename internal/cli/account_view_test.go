@@ -213,7 +213,7 @@ func TestStatus_TwoAccountsAtOneAddressAreTwoRowsAndTwoAuthEntries(t *testing.T)
 	views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
 	require.NoError(t, err)
 
-	accounts := buildStatusAccountsFromViews(t.Context(), config.DefaultConfig(), nil, views, &mockSyncStateQuerier{})
+	accounts := buildStatusAccountsFromViews(t.Context(), config.DefaultConfig(), config.DefaultCatalog(), nil, views, &mockSyncStateQuerier{})
 	var jsonOut bytes.Buffer
 	require.NoError(t, printStatusJSON(&jsonOut, accounts))
 	var document statusOutput
