@@ -36,39 +36,21 @@ func TestMatchDrive_MultipleDrives_NoSelector_Error(t *testing.T) {
 	assert.Contains(t, err.Error(), "several drives are configured")
 }
 
-func TestMatchDrive_NoDrives_NoSelector_NoTokens(t *testing.T) {
-	// Override HOME so DiscoverTokens finds no real tokens on disk.
-	setConfigTestHome(t)
+// Without a drive every selector gets the one answer, which names both ways to
+// get a drive.
+//
+// Validates: R-6.6.31
+func TestMatchDrive_NoDrives(t *testing.T) {
+	t.Parallel()
 
 	cfg := DefaultConfig()
-
-	_, _, err := MatchDrive(cfg, catalogForTest(cfg), "", testLogger(t))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no accounts")
-}
-
-func TestMatchDrive_NoDrives_CanonicalSelector_Error(t *testing.T) {
-	// A canonical ID selector with no drives configured should return an error.
-	// Config is mandatory — users must run "login" and "drive add" first.
-	setConfigTestHome(t)
-
-	cfg := DefaultConfig()
-
-	_, _, err := MatchDrive(cfg, catalogForTest(cfg), "personal:user-outlook-com", testLogger(t))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "login")
-}
-
-func TestMatchDrive_NoDrives_NonCanonicalSelector_Error(t *testing.T) {
-	// A non-canonical selector (no ":") with no drives can't match anything.
-	// Override HOME to ensure no tokens on disk.
-	setConfigTestHome(t)
-
-	cfg := DefaultConfig()
-
-	_, _, err := MatchDrive(cfg, catalogForTest(cfg), "home", testLogger(t))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "login")
+	for _, selector := range []string{"", "personal:user-outlook-com", "home"} {
+		_, _, err := MatchDrive(cfg, catalogForTest(cfg), selector, testLogger(t))
+		require.ErrorIs(t, err, ErrNoDrives, selector)
+		require.ErrorIs(t, err, ErrInvalidConfig, selector)
+		require.ErrorContains(t, err, "drive add")
+		require.ErrorContains(t, err, "login")
+	}
 }
 
 // Validates: R-3.5.1
@@ -497,99 +479,6 @@ display_name = "work"
 	assert.Equal(t, driveid.MustCanonicalID("business:alice-contoso-com"), resolved.CanonicalID)
 }
 
-// --- discoverCIDFiles by file name ---
-
-func TestDiscoverCIDFiles_NonexistentDir(t *testing.T) {
-	ids, err := discoverCIDFiles("/nonexistent/path", testLogger(t))
-	require.NoError(t, err)
-	assert.Nil(t, ids)
-}
-
-func TestDiscoverCIDFiles_OneToken(t *testing.T) {
-	dir := t.TempDir()
-	writeTokenFile(t, dir, "token_personal_user-example-com.json")
-
-	ids, err := discoverCIDFiles(dir, testLogger(t))
-	require.NoError(t, err)
-	require.Len(t, ids, 1)
-	assert.Equal(t, driveid.MustCanonicalID("personal:user-example-com"), ids[0])
-}
-
-func TestDiscoverCIDFiles_TwoTokens_Sorted(t *testing.T) {
-	dir := t.TempDir()
-	writeTokenFile(t, dir, "token_personal_zack-example-com.json")
-	writeTokenFile(t, dir, "token_business_alice-contoso-com.json")
-
-	ids, err := discoverCIDFiles(dir, testLogger(t))
-	require.NoError(t, err)
-	require.Len(t, ids, 2)
-	// Should be sorted alphabetically.
-	assert.Equal(t, driveid.MustCanonicalID("business:alice-contoso-com"), ids[0])
-	assert.Equal(t, driveid.MustCanonicalID("personal:zack-example-com"), ids[1])
-}
-
-func TestDiscoverCIDFiles_IgnoresNonTokenFiles(t *testing.T) {
-	dir := t.TempDir()
-	writeTokenFile(t, dir, "token_personal_user-example-com.json")
-	writeTokenFile(t, dir, "state_personal_user-example-com.db")
-	writeTokenFile(t, dir, "config.toml")
-	writeTokenFile(t, dir, "random.json")
-
-	ids, err := discoverCIDFiles(dir, testLogger(t))
-	require.NoError(t, err)
-	require.Len(t, ids, 1)
-	assert.Equal(t, driveid.MustCanonicalID("personal:user-example-com"), ids[0])
-}
-
-func TestDiscoverCIDFiles_SkipsMalformed(t *testing.T) {
-	dir := t.TempDir()
-	writeTokenFile(t, dir, "token_personal_user-example-com.json") // valid
-	writeTokenFile(t, dir, "token_.json")                          // empty inner
-	writeTokenFile(t, dir, "token_nounderscore.json")              // no type/email separator
-
-	ids, err := discoverCIDFiles(dir, testLogger(t))
-	require.NoError(t, err)
-	require.Len(t, ids, 1)
-	assert.Equal(t, driveid.MustCanonicalID("personal:user-example-com"), ids[0])
-}
-
-func TestDiscoverCIDFiles_IgnoresDirectories(t *testing.T) {
-	dir := t.TempDir()
-	writeTokenFile(t, dir, "token_personal_user-example-com.json")
-
-	// Create a subdirectory that matches the token naming pattern.
-	require.NoError(t, os.Mkdir(filepath.Join(dir, "token_personal_dir-example-com.json"), 0o700))
-
-	ids, err := discoverCIDFiles(dir, testLogger(t))
-	require.NoError(t, err)
-	require.Len(t, ids, 1)
-	assert.Equal(t, driveid.MustCanonicalID("personal:user-example-com"), ids[0])
-}
-
-// --- MatchDrive smart error messages ---
-
-func TestMatchDrive_NoDrives_NoSelector_TokensExist_SuggestsDriveAdd(t *testing.T) {
-	dataDir := setTestDataDir(t)
-	writeTokenFile(t, dataDir, "token_personal_user-example-com.json")
-
-	cfg := DefaultConfig()
-
-	_, _, err := MatchDrive(cfg, catalogForTest(cfg), "", testLogger(t))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "drive add")
-}
-
-func TestMatchDrive_NoDrives_NoSelector_NoTokens_SuggestsLogin(t *testing.T) {
-	// Override HOME so DiscoverTokens finds no real tokens on disk.
-	setTestDataDir(t) // creates empty data dir
-
-	cfg := DefaultConfig()
-
-	_, _, err := MatchDrive(cfg, catalogForTest(cfg), "", testLogger(t))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "login")
-}
-
 // --- otherSyncDirs ---
 
 // readOtherSyncDirs is otherSyncDirs with the names of the stored catalog.
@@ -631,16 +520,13 @@ func TestOtherSyncDirs_ComputesBaseForEmptySyncDir(t *testing.T) {
 }
 
 func TestOtherSyncDirs_WithCatalogAccount(t *testing.T) {
-	dataDir := setTestDataDir(t)
+	setTestDataDir(t)
 
 	bizCID := driveid.MustCanonicalID("business:alice-contoso-com")
 	seedCatalogAccount(t, bizCID, func(account *CatalogAccount) {
 		account.OrgName = "Contoso Ltd"
 		account.DisplayName = catalogAccountTestAlice
 	})
-
-	// Also create a token file so discovery sees the account.
-	writeTokenFile(t, dataDir, "token_business_alice-contoso-com.json")
 
 	cfg := DefaultConfig()
 	selfID := driveid.MustCanonicalID("personal:self-example-com")
@@ -688,15 +574,12 @@ func TestOtherSyncDirs_SkipsEmptyBaseName(t *testing.T) {
 // --- cleanup-correctness tests (no token metadata fallback) ---
 
 func TestBuildResolvedDrive_DriveIDFromCatalogDriveOnly(t *testing.T) {
-	dataDir := setTestDataDir(t)
+	setTestDataDir(t)
 	cid := driveid.MustCanonicalID("personal:meta-example-com")
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
 		drive.RemoteDriveID = "abcdef0123456789"
 	})
-
-	// Also need a token file for discovery.
-	writeTokenFile(t, dataDir, "token_personal_meta-example-com.json")
 
 	cfg := DefaultConfig()
 	d := Drive{SyncDir: "~/sync"}
@@ -717,11 +600,8 @@ func TestBuildResolvedDrive_NoCatalogDrive_DriveIDStaysZero(t *testing.T) {
 }
 
 func TestOtherSyncDirs_NoFallback(t *testing.T) {
-	dataDir := setTestDataDir(t)
+	setTestDataDir(t)
 	cid := driveid.MustCanonicalID("business:noprofile-example-com")
-
-	// Create a token so the drive is discoverable.
-	writeTokenFile(t, dataDir, "token_business_noprofile-example-com.json")
 
 	cfg := DefaultConfig()
 	selfID := driveid.MustCanonicalID("personal:self-example-com")
@@ -797,17 +677,9 @@ func TestDiscoverAccountStateDBs_FindsAStoreByAnyFileOfItsFamily(t *testing.T) {
 
 // --- test helpers ---
 
-// writeTokenFile creates a minimal valid token file with the given name in dir.
-func writeTokenFile(t *testing.T, dir, name string) {
-	t.Helper()
-
-	err := os.WriteFile(filepath.Join(dir, name), []byte(`{"token":{"access_token":"test","token_type":"Bearer"}}`), 0o600)
-	require.NoError(t, err)
-}
-
 // setTestDataDir gives the test its own home so DefaultDataDir() returns a temp
-// directory, creates that directory, and returns its path. This isolates token
-// discovery tests from real tokens on the developer's machine.
+// directory, creates that directory, and returns its path. This keeps tests off
+// the real data directory of the developer's machine.
 func setTestDataDir(t *testing.T) string {
 	t.Helper()
 

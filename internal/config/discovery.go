@@ -1,7 +1,6 @@
 package config
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,83 +11,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
-
-// A token file is named token_{type}_{account ID}.json for the account it signs in.
-const (
-	tokenFilePrefix = "token_"
-	tokenFileSuffix = ".json"
-)
-
-// discoverCIDFiles scans dir for token files matching
-// "token_{type}_{account ID}.json" and returns the canonical IDs extracted from
-// filenames. A data directory that does not exist holds no files; one that
-// cannot be listed is an error, never "no files".
-func discoverCIDFiles(dir string, logger *slog.Logger) ([]driveid.CanonicalID, error) {
-	return discoverCIDFilesWithIO(dir, logger, defaultConfigIO())
-}
-
-func discoverCIDFilesWithIO(dir string, logger *slog.Logger, io configIO) ([]driveid.CanonicalID, error) {
-	entries, err := readDataDirForDiscovery(dir, logger, io, "token")
-	if err != nil || entries == nil {
-		return nil, err
-	}
-
-	var ids []driveid.CanonicalID
-
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-
-		name := e.Name()
-		if !strings.HasPrefix(name, tokenFilePrefix) || !strings.HasSuffix(name, tokenFileSuffix) {
-			continue
-		}
-
-		inner := strings.TrimPrefix(name, tokenFilePrefix)
-		driveType, accountID, _ := strings.Cut(strings.TrimSuffix(inner, tokenFileSuffix), "_")
-
-		cid, err := driveid.Construct(driveType, accountID)
-		if err != nil {
-			logger.Debug("skipping a file that names no account", "name", name, "error", err)
-
-			continue
-		}
-
-		ids = append(ids, cid)
-	}
-
-	slices.SortFunc(ids, func(a, b driveid.CanonicalID) int {
-		return cmp.Compare(a.String(), b.String())
-	})
-	logger.Debug("file discovery complete", "dir", dir, "count", len(ids))
-
-	return ids, nil
-}
-
-// readDataDirForDiscovery lists the data directory for one discovery kind. A
-// missing directory is the ordinary first-run state and yields no entries. Any
-// other failure (permission denied, I/O error, a file where the directory
-// should be) is reported once here, at Warn, and returned, so callers
-// say that the data directory could not be read instead of reading it as "no
-// accounts" or "no state databases".
-func readDataDirForDiscovery(dir string, logger *slog.Logger, io configIO, kind string) ([]fs.DirEntry, error) {
-	entries, err := io.readManagedDir(dir)
-	if err == nil {
-		return entries, nil
-	}
-	if errors.Is(err, fs.ErrNotExist) {
-		logger.Debug("data directory does not exist yet; nothing to discover",
-			"dir", dir, "kind", kind)
-
-		return nil, nil
-	}
-
-	logger.Warn("cannot read the data directory",
-		"dir", dir, "kind", kind, "error", err)
-
-	return nil, fmt.Errorf("cannot read the data directory %s: %w", dir, err)
-}
 
 // discoverAccountStateDBs is DiscoverAccountStateDBs over io and dir.
 func discoverAccountStateDBs(
@@ -101,9 +23,16 @@ func discoverAccountStateDBs(
 		return nil, nil
 	}
 
-	entries, err := readDataDirForDiscovery(dir, logger, io, stateDBPrefix+"*"+stateDBSuffix)
-	if err != nil || entries == nil {
-		return nil, err
+	entries, err := io.readManagedDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		logger.Debug("data directory does not exist yet; it holds no state databases", "dir", dir)
+
+		return nil, nil
+	}
+	if err != nil {
+		logger.Warn("cannot read the data directory", "dir", dir, "error", err)
+
+		return nil, fmt.Errorf("cannot read the data directory %s: %w", dir, err)
 	}
 
 	var paths []string

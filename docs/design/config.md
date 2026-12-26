@@ -87,7 +87,7 @@ TOML configuration with flat global settings and per-drive sections. Drive secti
 | Token-owner resolution stays config-owned for shared and business-derived drives. | `TestTokenAccount_OfEveryDriveKind` |
 | Control-socket path derivation keeps the socket under the data dir when possible, falls back to a stable hashed runtime dir when necessary, and fails explicitly when neither path can satisfy the Unix socket length budget. | `TestControlSocketPath_UsesDataDirWhenShortEnough`, `TestControlSocketPath_UsesShortRuntimePathWhenDataDirIsTooLong`, `TestControlSocketPath_ReturnsErrorWhenFallbackStillExceedsLimit` |
 | Child mount state DB path derivation is stable, collision-resistant, and bounded by common basename limits. | `TestMountStatePath_UsesManagedMountPrefix`, `TestMountStatePath_EncodesManagedMountIDWithoutCollisions`, `TestMountStatePath_LongIDUsesBoundedFilename` |
-| Token and state-database discovery treats a missing data directory as empty and an unreadable one as a Warn plus an error naming the directory, never as "nothing found". | `TestDiscoverCIDFiles_ReadDirError`, `TestDiscoverCIDFiles_MissingDataDirIsNotAnError`, `TestDiscoverCIDFiles_NonexistentDir` |
+| State-database discovery treats a missing data directory as empty and an unreadable one as a Warn plus an error naming the directory, never as "nothing found". | `TestDiscoverAccountStateDBs_ReadDirError` |
 | Config writes are locked across processes, and an append refuses a section that is already there. | `TestAppendDriveSection_CrossProcessCreatesPreserveAllSections`, `TestAppendDriveSection_RefusesASectionThatIsThere` |
 | The catalog is refused whole when a record key, a record's `canonical_id` or an account's `primary_drive_canonical_id` is not a canonical drive ID, with an error naming the file, the record and the field and saying how to recover (R-4.1.4, R-4.1.5). | `TestDecodeCatalog_RefusesAMalformedCanonicalID`, `TestUpdateCatalog_RefusesToStoreAMalformedCanonicalID`, `TestDecodeCatalog_AcceptsWhatTheWritersWrite` |
 | The config structs' `toml` tags are the one list of config keys and value kinds (`tomlFields`): the reader, its suggestions for an unknown key and the section writer read it, and tests hold the first-login template, the user documentation and the field reference below to it, the defaults included. Drive-section values are written as the kind the `Drive` struct gives their key, a value the key cannot hold is refused with the file unchanged, and a section name keeps a quote or a backslash through append, find, set and delete (R-4.2.2). | `TestSetDriveKey_StringKeyGivenTrueLoadsBackAsAString`, `TestSetDriveKey_RefusesAValueItsKeyCannotHold`, `TestTOMLFields_ReadsEmbeddedStructs`, `TestConfigDocs_NameExactlyTheKeysAndTheirDefaults`, `TestDriveSection_NameWithQuoteAndBackslashRoundTrips`, `TestParseSectionHeader_ReadsEveryHeaderForm`, `TestTOMLString_EveryValueLoadsBackUnchanged` |
@@ -610,15 +610,15 @@ manager stops restarting a run that would fail the same way (R-6.6.31).
 Removing a drive or logging out an account deletes the relevant drive sections
 through `DeleteDriveSection()`, but it does not delete `config.toml` itself.
 
-When no config file exists, `DiscoverTokens()` scans the data dir for `token_*.json` files and extracts canonical IDs from filenames. One token → auto-select. Multiple → prompt with list.
+A config without a drive is `ErrNoDrives` for every command and for `sync`. Its
+text names both ways to get a drive, `drive add` and `login`, and guesses
+neither from the sign-in files: that one lies there does not say that its
+account is signed in (`TestMatchDrive_NoDrives`).
 
-Discovery (`discovery.go`: `DiscoverTokens`, `DiscoverAccountStateDBs`)
-distinguishes a data directory that does not exist yet, which has nothing in
+`DiscoverAccountStateDBs` (`discovery.go`) distinguishes a data directory that does not exist yet, which has nothing in
 it, from one that cannot be listed, which is reported once at Warn and
 returned as an error naming the directory. Callers never read that error as
-"no accounts" or "no state databases": `MatchDrive` with no configured drives
-says the data directory cannot be read instead of sending the user to
-`login`, and the CLI account snapshot fails with the same message.
+"no state databases": the CLI account snapshot fails with it.
 
 ### Rationale
 

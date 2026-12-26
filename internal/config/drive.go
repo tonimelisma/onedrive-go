@@ -44,8 +44,7 @@ func (rd *ResolvedDrive) StatePath() string {
 // default, which for an account's own drive is its address) > a part of either.
 // If selector is empty, auto-selects when exactly one drive is configured.
 //
-// When no drives are configured, provides smart error messages: checks for
-// existing tokens on disk and suggests "drive add" or "login" accordingly.
+// A config without a drive is ErrNoDrives.
 func MatchDrive(cfg *Config, catalog *Catalog, selector string, logger *slog.Logger) (driveid.CanonicalID, Drive, error) {
 	var (
 		canonicalID driveid.CanonicalID
@@ -55,7 +54,7 @@ func MatchDrive(cfg *Config, catalog *Catalog, selector string, logger *slog.Log
 
 	switch {
 	case len(cfg.Drives) == 0:
-		err = matchNoDrives(logger)
+		err = ErrNoDrives
 	case selector == "":
 		canonicalID, drive, err = matchSingleDrive(cfg, catalog, logger)
 	default:
@@ -65,23 +64,10 @@ func MatchDrive(cfg *Config, catalog *Catalog, selector string, logger *slog.Log
 	return canonicalID, drive, markInvalidConfig(err)
 }
 
-// matchNoDrives handles drive matching when no drives are configured.
-// Always returns an error with context-aware guidance based on whether
-// tokens exist on disk (suggests "drive add") or not (suggests "login").
-func matchNoDrives(logger *slog.Logger) error {
-	// Check for tokens on disk to provide a more helpful error message. When
-	// the data directory cannot be read, that is the problem to report:
-	// "no accounts configured" would send the user to sign in again.
-	tokens, err := DiscoverTokens(logger)
-	if err != nil {
-		return fmt.Errorf("checking for saved logins: %w", err)
-	}
-	if len(tokens) > 0 {
-		return errors.New("no drives configured — run 'onedrive-go drive add' to add a drive")
-	}
-
-	return errors.New("no accounts configured — run 'onedrive-go login' to get started")
-}
+// ErrNoDrives is a config without a drive. It does not guess whether the user
+// has signed in: it says what to run in either case.
+var ErrNoDrives = markInvalidConfig(errors.New("no drives configured — run 'onedrive-go drive add' to add a drive, " +
+	"or 'onedrive-go login' first if you are not signed in"))
 
 // matchSingleDrive auto-selects when exactly one drive is configured.
 func matchSingleDrive(cfg *Config, catalog *Catalog, logger *slog.Logger) (driveid.CanonicalID, Drive, error) {
@@ -418,15 +404,6 @@ func ExpandTilde(path string) string {
 	}
 
 	return filepath.Join(home, path[2:])
-}
-
-// DiscoverTokens lists token files in the default data directory and returns
-// canonical drive IDs extracted from filenames. Token files follow the naming
-// convention: token_{type}_{account ID}.json (e.g., token_personal_4x4liijxfons.json).
-// Used for smart error messages and drive list. A missing data directory
-// has no tokens; a data directory that cannot be listed is an error.
-func DiscoverTokens(logger *slog.Logger) ([]driveid.CanonicalID, error) {
-	return discoverCIDFiles(DefaultDataDir(), logger)
 }
 
 // DriveStatePath returns the state DB path for a canonical drive ID.

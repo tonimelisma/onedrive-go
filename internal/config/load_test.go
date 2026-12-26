@@ -291,7 +291,6 @@ func TestResolveDrive_EmptyDriveSection_UsesResolvedSyncDirDefault(t *testing.T)
 }
 
 func TestResolveDrive_NoDrives_Error(t *testing.T) {
-	// Override HOME so token discovery finds nothing on disk.
 	setConfigTestHome(t)
 
 	path := writeTestConfig(t, `log_level = "debug"`)
@@ -301,7 +300,7 @@ func TestResolveDrive_NoDrives_Error(t *testing.T) {
 		testLogger(t),
 	)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no accounts")
+	assert.ErrorIs(t, err, ErrNoDrives)
 }
 
 func TestResolveDrive_MultipleDrives_NoDriveFlag_Error(t *testing.T) {
@@ -377,7 +376,6 @@ func TestResolveDrive_InvalidConfigFile(t *testing.T) {
 }
 
 func TestResolveDrive_NoConfigFile(t *testing.T) {
-	// Override HOME so token discovery finds nothing on disk.
 	setConfigTestHome(t)
 
 	_, err := ResolveDrive(
@@ -386,7 +384,7 @@ func TestResolveDrive_NoConfigFile(t *testing.T) {
 		testLogger(t),
 	)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no accounts")
+	assert.ErrorIs(t, err, ErrNoDrives)
 }
 
 // Validates: R-4.3
