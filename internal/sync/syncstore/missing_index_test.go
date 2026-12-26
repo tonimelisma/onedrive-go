@@ -3,6 +3,7 @@ package syncstore
 import (
 	"context"
 	"database/sql"
+	"path/filepath"
 	"regexp"
 	stdsync "sync"
 	"testing"
@@ -25,23 +26,50 @@ var explainedStatements stdsync.Map
 
 var readsOrWrites = regexp.MustCompile(`(?i)^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|REPLACE)\b`)
 
+// ofATest is a statement on a table that a test added to its store.
+var ofATest = regexp.MustCompile(`\btest_\w`)
+
 // requireNoIndexIsMissing fails the test when a statement the store at dbPath ran
-// makes SQLite build an index on a table of the schema.
+// makes SQLite build an index on a table of the schema. It asks an empty store of
+// its own. The one at dbPath can be locked: database/sql closes the connection of
+// an interrupted transaction in its own time, and SQLite takes the file for itself
+// when its last connection closes.
 func requireNoIndexIsMissing(tb testing.TB, dbPath string) {
 	tb.Helper()
 
-	db, err := sql.Open(SqliteDriverName, SqliteFileURI(dbPath, nil))
+	db, err := sql.Open(SqliteDriverName, ":memory:")
 	require.NoError(tb, err)
-	db.SetMaxOpenConns(1) // which has the temporary tables of a look
+	db.SetMaxOpenConns(1) // each connection has a database of its own
 	defer func() { require.NoError(tb, db.Close()) }()
+	require.NoError(tb, createSchema(context.Background(), db))
 	_, err = db.ExecContext(context.Background(), sqlMakeLookTables)
 	require.NoError(tb, err)
 	for query, args := range syncfixture.FaultForPath(dbPath).Ran() {
-		if _, known := explainedStatements.LoadOrStore(query, true); known || !readsOrWrites.MatchString(query) {
+		if _, known := explainedStatements.LoadOrStore(query, true); known ||
+			!readsOrWrites.MatchString(query) || ofATest.MatchString(query) {
 			continue
 		}
 		require.False(tb, indexesATable(tb, db, query, args), "an index is missing for %s", query)
 	}
+}
+
+func TestRequireNoIndexIsMissing_AsksWhileTheStoreIsLocked(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "test.db")
+	store := openStoreAt(t, path)
+	_, err := store.db.ExecContext(t.Context(), `DELETE FROM remote_tree WHERE 'asked by this test alone' = ''`)
+	require.NoError(t, err)
+	require.NoError(t, store.Close(t.Context()))
+
+	db, err := sql.Open(SqliteDriverName, SqliteFileURI(path, nil))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	db.SetMaxOpenConns(1) // which holds the lock
+	_, err = db.ExecContext(t.Context(), `PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE`)
+	require.NoError(t, err)
+
+	requireNoIndexIsMissing(t, path)
 }
 
 // indexesATable reports whether SQLite fills an index of its own from a table when
