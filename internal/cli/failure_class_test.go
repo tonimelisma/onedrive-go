@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
@@ -235,6 +236,41 @@ func TestMainWithWriters_SignInRequiredExits77(t *testing.T) {
 	assert.Equal(t, exitSignInRequired, exitCode, stderr.String())
 	assert.Empty(t, stdout.String())
 	assert.Contains(t, stderr.String(), "onedrive-go login")
+}
+
+// A file command names the drive whose drive ID is not recorded, and a command
+// that works as it stands: without the catalog the account's address is not known
+// either, and then the sign-in is named without one.
+//
+// Validates: R-6.6.11, R-6.6.22
+func TestMainWithWriters_NamesTheDriveWithoutADriveID(t *testing.T) {
+	for name, tt := range map[string]struct {
+		noCatalog bool
+		command   string
+	}{
+		"no record of the drive": {command: "onedrive-go login --account user@example.com"},
+		"no catalog":             {noCatalog: true, command: "onedrive-go login"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setTestDriveHome(t)
+			drive := driveid.MustCanonicalID("personal:user-example-com")
+			writeTestTokenFile(t, config.DefaultDataDir(), filepath.Base(config.DriveTokenPath(drive)))
+			if tt.noCatalog {
+				require.NoError(t, os.Remove(config.CatalogPathForDataDir(config.DefaultDataDir())))
+			}
+			dir := t.TempDir()
+			cfgPath := filepath.Join(dir, "config.toml")
+			require.NoError(t, os.WriteFile(cfgPath,
+				[]byte(fmt.Sprintf("[%q]\nsync_dir = %q\n", drive, filepath.Join(dir, "OneDrive"))), 0o600))
+
+			var stdout, stderr bytes.Buffer
+			exitCode := mainWithWriters([]string{"--config", cfgPath, "ls", "/"}, &stdout, &stderr)
+
+			assert.Equal(t, exitFailure, exitCode)
+			assert.Equal(t, "Error: onedrive-go doesn't know the drive ID OneDrive gave personal:user-example-com. "+
+				"To set it up again, run: "+tt.command+"\n", stderr.String())
+		})
+	}
 }
 
 // testPanicError is the error a boundary makes of a recovered panic.
