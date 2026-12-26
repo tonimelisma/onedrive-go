@@ -699,7 +699,7 @@ func TestCreateFolder_EmptySuccessBodyReadsBackCreatedFolder(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv.URL)
-	client.policies.createFolderReadback = testRetryPolicy()
+	client.policies.visibility = testRetryPolicy()
 
 	item, err := client.CreateFolder(t.Context(), driveid.New("d"), "parent", "New Folder")
 	require.NoError(t, err)
@@ -727,7 +727,7 @@ func TestCreateFolder_AnAnswerWithoutAnIDIsReadBack(t *testing.T) {
 	}))
 	defer srv.Close()
 	client := newTestClient(t, srv.URL)
-	client.policies.createFolderReadback = testRetryPolicy()
+	client.policies.visibility = testRetryPolicy()
 
 	item, err := client.CreateFolder(t.Context(), driveid.New("d"), "parent", "New Folder")
 
@@ -761,7 +761,7 @@ func TestCreateFolder_EmptySuccessBodyReadbackFailure(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv.URL)
-	client.policies.createFolderReadback = testRetryPolicy()
+	client.policies.visibility = testRetryPolicy()
 
 	item, err := client.CreateFolder(t.Context(), driveid.New("d"), "parent", "Missing Folder")
 	require.Error(t, err)
@@ -811,7 +811,7 @@ func TestCreateFolder_EmptySuccessBodyReadsTheFolderBackByItsName(t *testing.T) 
 			t.Cleanup(srv.Close)
 
 			client := newNoRetryTestClient(t, srv.URL)
-			client.policies.createFolderReadback = testRetryPolicy()
+			client.policies.visibility = testRetryPolicy()
 
 			item, err := client.CreateFolder(t.Context(), driveid.New("d"), "parent", tc.name)
 			assert.Equal(t, tc.wantReads, folder.reads.Load())
@@ -824,6 +824,43 @@ func TestCreateFolder_EmptySuccessBodyReadsTheFolderBackByItsName(t *testing.T) 
 			require.NoError(t, err)
 			assert.Equal(t, "created-id", item.ID)
 			assert.True(t, item.IsFolder)
+		})
+	}
+}
+
+// The read-back waits only for a folder OneDrive does not show yet. Any other
+// answer is the outcome, asked for once: a rate limit is not asked again
+// inside the wait OneDrive named.
+//
+// Validates: R-1.5.2, R-6.7.33
+func TestCreateFolder_TheReadBackWaitsOnlyForAFolderNotShownYet(t *testing.T) {
+	t.Parallel()
+
+	for status, want := range map[int]error{
+		http.StatusForbidden:       ErrForbidden,
+		http.StatusTooManyRequests: ErrThrottled,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+
+			var reads atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					w.WriteHeader(http.StatusCreated)
+					return
+				}
+				reads.Add(1)
+				w.Header().Set("Retry-After", "60")
+				w.WriteHeader(status)
+			}))
+			t.Cleanup(srv.Close)
+			client := newNoRetryTestClient(t, srv.URL)
+			client.policies.visibility = testRetryPolicy()
+
+			_, err := client.CreateFolder(t.Context(), driveid.New("d"), "parent", "New Folder")
+
+			require.ErrorIs(t, err, want)
+			assert.Equal(t, int32(1), reads.Load(), "reads of the new folder")
 		})
 	}
 }
@@ -2169,6 +2206,45 @@ func TestCopyItem_TransientDestinationVisibilityRetry(t *testing.T) {
 
 	assert.Equal(t, int32(3), atomic.LoadInt32(&attempts))
 	assert.Equal(t, "https://operations.contoso.sharepoint.com/status/retried", result.MonitorURL)
+}
+
+// A folder OneDrive answers is not there may be new or really gone, and the
+// client does not know which: a create or a copy into it is tried as often as
+// FreshParentPolicy says, not for as long as a change known to have been made.
+//
+// Validates: R-6.7.14
+func TestWritesIntoAFolderNotShown_TakeTheirOwnShorterWait(t *testing.T) {
+	t.Parallel()
+
+	for name, write := range map[string]func(*Client) error{
+		"create": func(c *Client) error {
+			_, err := c.CreateFolder(t.Context(), driveid.New("d"), "gone-id", "new")
+			return err
+		},
+		"copy": func(c *Client) error {
+			_, err := c.CopyItem(t.Context(), driveid.New("d"), "item-id", "gone-id", "copy.txt")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				w.WriteHeader(http.StatusNotFound)
+				writeTestResponse(t, w, `{"error":{"code":"itemNotFound","message":"Failed to verify the existence of destination location"}}`)
+			}))
+			defer srv.Close()
+
+			client := newNoRetryTestClient(t, srv.URL)
+			client.policies.freshParent = retry.Policy{MaxAttempts: 2}
+			client.policies.visibility = retry.Policy{MaxAttempts: 5}
+
+			require.ErrorIs(t, write(client), ErrNotFound)
+			assert.Equal(t, int32(2), requests.Load())
+		})
+	}
 }
 
 func TestPollCopyStatus_Completed(t *testing.T) {

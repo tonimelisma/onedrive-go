@@ -90,41 +90,26 @@ func (c *Client) readBackCreatedFolder(
 		slog.String("name", name),
 	)
 
-	var lastErr error
+	item, err := retry.Repeat(ctx, c.policies.visibility, c.retryJitter, retry.TimeSleep,
+		func(failure retry.Failure) bool {
+			c.logger.Debug("the created folder is not read back",
+				slog.String("drive_id", driveID.String()),
+				slog.String("parent_id", parentID),
+				slog.String("name", name),
+				slog.Int("attempt", failure.Attempt),
+				slog.Int("max_attempts", c.policies.visibility.MaxAttempts),
+				slog.Any("error", failure.Err),
+			)
 
-	for attempt := range c.policies.createFolderReadback.MaxAttempts {
-		item, err := c.createdFolderNamed(ctx, driveID, parentID, name)
-		if err == nil {
-			c.logItem("created folder", item)
-			return item, nil
-		}
-		lastErr = err
-
-		if attempt >= c.policies.createFolderReadback.MaxAttempts-1 {
-			break
-		}
-
-		backoff := c.policies.createFolderReadback.Delay(attempt, c.retryJitter)
-		c.logger.Debug("waiting to confirm the created folder",
-			slog.String("drive_id", driveID.String()),
-			slog.String("parent_id", parentID),
-			slog.String("name", name),
-			slog.Int("attempt", attempt+1),
-			slog.Int("max_attempts", c.policies.createFolderReadback.MaxAttempts),
-			slog.Duration("backoff", backoff),
-			slog.Any("error", err),
-		)
-
-		if sleepErr := retry.TimeSleep(ctx, backoff); sleepErr != nil {
-			return nil, fmt.Errorf("graph: create folder read-back canceled: %w", sleepErr)
-		}
+			return NotShownYet(failure.Err)
+		},
+		func() (*Item, error) { return c.createdFolderNamed(ctx, driveID, parentID, name) })
+	if err != nil {
+		return nil, fmt.Errorf("graph: create folder empty success response: %w", err)
 	}
+	c.logItem("created folder", item)
 
-	if lastErr == nil {
-		lastErr = ErrNotFound
-	}
-
-	return nil, fmt.Errorf("graph: create folder empty success response: %w", lastErr)
+	return item, nil
 }
 
 // createdFolderNamed is one attempt to find the folder a create of name made

@@ -49,12 +49,11 @@ func NewClient(
 		stallTimeout:         defaultStallTimeout,
 		abandonedLocal:       newAbandonedLocalCalls(maxAbandonedLocalCalls),
 		policies: retryPolicies{
-			driveDiscovery:       retry.DriveDiscoveryPolicy(),
-			rootChildren:         retry.RootChildrenPolicy(),
-			downloadMetadata:     retry.DownloadMetadataPolicy(),
-			createFolderReadback: retry.PathVisibilityPolicy(),
-			simpleUploadMtime:    retry.SimpleUploadMtimePatchPolicy(),
-			freshParent:          retry.FreshParentPolicy(),
+			driveDiscovery:   retry.DriveDiscoveryPolicy(),
+			rootChildren:     retry.RootChildrenPolicy(),
+			downloadMetadata: retry.DownloadMetadataPolicy(),
+			visibility:       retry.VisibilityPolicy(),
+			freshParent:      retry.FreshParentPolicy(),
 		},
 		validators: newURLValidators(baseURL),
 	}

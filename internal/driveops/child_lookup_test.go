@@ -17,6 +17,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/retry"
 )
 
 // namedChild is one item a folder of namedFolders holds.
@@ -664,8 +665,8 @@ func disagreeingSession(t *testing.T, fake *disagreeingDrive, onSleep func()) *M
 	t.Helper()
 
 	session := NewMountSession(newTestSession(t, http.HandlerFunc(fake.serve)), "")
-	session.visibilityWaitSchedule = []time.Duration{time.Nanosecond, time.Nanosecond}
-	session.sleepFunc = func(context.Context, time.Duration) error {
+	session.visibility = retry.Policy{MaxAttempts: 3}
+	session.sleep = func(context.Context, time.Duration) error {
 		onSleep()
 		return nil
 	}
@@ -779,7 +780,7 @@ func TestMountSession_DeleteResolvedPathStopsWhereAnswersNameDifferentFolders(t 
 
 				fake := &disagreeingDrive{t: t, answers: answers}
 				session := NewMountSession(newTestSession(t, http.HandlerFunc(fake.serve)), "")
-				session.visibilityWaitSchedule = []time.Duration{0}
+				session.visibility = retry.Policy{MaxAttempts: 2}
 
 				err := deletePath(session, t.Context(), "a/b/c/f.txt", "right-f")
 				requireAnswersDisagree(t, err)

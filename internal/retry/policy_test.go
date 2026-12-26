@@ -113,9 +113,8 @@ func TestNamedPolicies_RequestPathPolicies(t *testing.T) {
 func TestNamedPolicies_UploadAndVisibilityPolicies(t *testing.T) {
 	t.Parallel()
 
-	assertPolicyShape(t, SimpleUploadMtimePatchPolicy(), 8, 250*time.Millisecond, 16*time.Second, 0.0)
 	assertPolicyShape(t, FreshParentPolicy(), 9, 250*time.Millisecond, 8*time.Second, 0.0)
-	assertPolicyShape(t, PathVisibilityPolicy(), 10, 250*time.Millisecond, 32*time.Second, 0.0)
+	assertPolicyShape(t, VisibilityPolicy(), 10, 250*time.Millisecond, 32*time.Second, 0.0)
 }
 
 // Validates: R-6.8.2

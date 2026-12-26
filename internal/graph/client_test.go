@@ -111,8 +111,7 @@ func newTestClient(t *testing.T, url string) *Client {
 	client.policies.driveDiscovery = testRetryPolicy()
 	client.policies.rootChildren = testRetryPolicy()
 	client.policies.downloadMetadata = testRetryPolicy()
-	client.policies.createFolderReadback = testRetryPolicy()
-	client.policies.simpleUploadMtime = testRetryPolicy()
+	client.policies.visibility = testRetryPolicy()
 	client.policies.freshParent = testRetryPolicy()
 
 	return client

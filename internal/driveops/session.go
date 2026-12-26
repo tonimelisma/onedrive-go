@@ -26,9 +26,11 @@ type Session struct {
 	Transfer *graph.Client // uploads/downloads (no client-level timeout)
 	DriveID  driveid.ID
 
-	logger                 *slog.Logger
-	visibilityWaitSchedule []time.Duration
-	sleepFunc              func(context.Context, time.Duration) error
+	logger *slog.Logger
+	// visibility is how long the session waits for OneDrive to show a change
+	// (retry.VisibilityPolicy), and sleep how it does.
+	visibility retry.Policy
+	sleep      retry.SleepFunc
 }
 
 // MountSession adds mount-root path semantics to an authenticated Session.
@@ -96,11 +98,10 @@ type SessionRuntime struct {
 	logger       *slog.Logger
 	GraphBaseURL string
 
-	// VisibilityWaitSchedule, when not empty, replaces the delays
-	// retry.PathVisibilityPolicy gives the visibility wait and the delete
-	// convergence of every session the runtime builds. Exported for test
+	// Visibility is how long every session the runtime builds waits for
+	// OneDrive to show a change: retry.VisibilityPolicy. Exported for test
 	// injection, as TokenSourceFn is.
-	VisibilityWaitSchedule []time.Duration
+	Visibility retry.Policy
 
 	// TokenSourceFn creates a TokenSource from a token file path. Exported
 	// for test injection; defaults to graph.TokenSourceFromPath with authHTTP.
@@ -163,6 +164,7 @@ func NewSessionRuntime(userAgent string, logger *slog.Logger) *SessionRuntime {
 		authHTTP:           graphtransport.AuthClient(),
 		retryNotices:       &retry.Notices{},
 		retryJitter:        retry.NewEntropyJitter(),
+		Visibility:         retry.VisibilityPolicy(),
 		tokenSources:       make(map[string]*tokenSourceLoad),
 		bootstrapMeta:      make(map[string]*http.Client),
 		interactiveClients: make(map[string]graphtransport.ClientSet),
@@ -248,11 +250,12 @@ func (r *SessionRuntime) session(
 	)
 
 	return &Session{
-		Meta:                   meta,
-		Transfer:               transfer,
-		DriveID:                mount.DriveID,
-		logger:                 r.logger,
-		visibilityWaitSchedule: slices.Clone(r.VisibilityWaitSchedule),
+		Meta:       meta,
+		Transfer:   transfer,
+		DriveID:    mount.DriveID,
+		logger:     r.logger,
+		visibility: r.Visibility,
+		sleep:      retry.TimeSleep,
 	}, nil
 }
 
@@ -657,53 +660,49 @@ func (s *MountSession) ResolveDeleteTarget(ctx context.Context, remotePath strin
 // the disagreement as its cause.
 func (s *MountSession) WaitPathVisible(ctx context.Context, remotePath string) (*graph.Item, error) {
 	started := time.Now()
-	item, _, err := s.resolveConvergingPath(ctx, remotePath)
-	if err == nil {
-		return item, nil
-	}
-	if !visibilityMaySettle(err) {
-		return nil, err
-	}
-
-	for attempt, delay := range s.visibilitySchedule() {
-		s.logger.Debug("the changed path is not visible yet, waiting",
-			slog.String("path", remotePath),
-			slog.Int("attempt", attempt+1),
-			slog.Duration("wait", delay),
-			slog.Any("error", err),
-		)
-		if sleepErr := s.sleep(ctx, delay); sleepErr != nil {
-			return nil, fmt.Errorf("wait for path %q visibility: %w", remotePath, sleepErr)
-		}
-
-		item, _, err = s.resolveConvergingPath(ctx, remotePath)
-		if err == nil {
-			s.logger.Debug("the changed path became visible",
+	waited := false
+	item, err := retry.Repeat(ctx, s.visibility, nil, s.waitToConverge(remotePath),
+		func(failure retry.Failure) bool {
+			waited = true
+			s.logger.Debug("the changed path is not visible yet",
 				slog.String("path", remotePath),
-				slog.String("item_id", item.ID),
-				slog.Duration("duration", time.Since(started)),
+				slog.Int("attempt", failure.Attempt),
+				slog.Any("error", failure.Err),
 			)
 
-			return item, nil
-		}
-		if !visibilityMaySettle(err) {
-			return nil, err
-		}
+			return graph.NotShownYet(failure.Err)
+		},
+		func() (*graph.Item, error) {
+			item, _, err := s.resolveConvergingPath(ctx, remotePath)
+
+			return item, err
+		})
+	switch {
+	case err == nil && waited:
+		s.logger.Debug("the changed path became visible",
+			slog.String("path", remotePath),
+			slog.String("item_id", item.ID),
+			slog.Duration("duration", time.Since(started)),
+		)
+	case errors.Is(err, graph.ErrPathAnswersDisagree):
+		return nil, &PathNotVisibleError{Path: remotePath, Cause: err}
+	case errors.Is(err, graph.ErrNotFound):
+		return nil, &PathNotVisibleError{Path: remotePath}
 	}
 
-	notVisible := &PathNotVisibleError{Path: remotePath}
-	if errors.Is(err, graph.ErrPathAnswersDisagree) {
-		notVisible.Cause = err
-	}
-
-	return nil, notVisible
+	return item, err //nolint:wrapcheck // Repeat hands back the error of the function it ran
 }
 
-// visibilityMaySettle reports whether a failed resolution of a path can still
-// turn into the item as OneDrive converges after a mutation: nothing found
-// yet, or answers that disagree.
-func visibilityMaySettle(err error) bool {
-	return errors.Is(err, graph.ErrNotFound) || errors.Is(err, graph.ErrPathAnswersDisagree)
+// waitToConverge sleeps before remotePath is asked about again.
+func (s *MountSession) waitToConverge(remotePath string) retry.SleepFunc {
+	return func(ctx context.Context, delay time.Duration) error {
+		s.logger.Debug("waiting for OneDrive to show the change", slog.String("path", remotePath), slog.Duration("wait", delay))
+		if err := s.sleep(ctx, delay); err != nil {
+			return fmt.Errorf("wait for OneDrive to show the change to %q: %w", remotePath, err)
+		}
+
+		return nil
+	}
 }
 
 // resolveConvergingPath reads remotePath by path and, when that read finds
@@ -797,106 +796,48 @@ func (s *MountSession) ListChildren(ctx context.Context, remotePath string) ([]g
 	return items, nil
 }
 
-func (s *Session) visibilitySchedule() []time.Duration {
-	if len(s.visibilityWaitSchedule) == 0 {
-		policy := retry.PathVisibilityPolicy()
-		delayCount := 0
-		if policy.MaxAttempts > 0 {
-			delayCount = policy.MaxAttempts - 1
-		}
-		schedule := make([]time.Duration, 0, delayCount)
-		for attempt := range policy.MaxAttempts - 1 {
-			// The visibility policy has no jitter, so no source is drawn.
-			schedule = append(schedule, policy.Delay(attempt, nil))
-		}
-
-		return schedule
-	}
-
-	return s.visibilityWaitSchedule
-}
-
-func (s *Session) sleep(ctx context.Context, delay time.Duration) error {
-	if delay <= 0 {
-		if ctx.Err() != nil {
-			return fmt.Errorf("wait for path visibility: %w", ctx.Err())
-		}
-
-		return nil
-	}
-	if s.sleepFunc != nil {
-		return s.sleepFunc(ctx, delay)
-	}
-
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("wait for path visibility: %w", ctx.Err())
-	case <-timer.C:
-		return nil
-	}
-}
-
 func (s *MountSession) deleteResolvedPath(
 	ctx context.Context,
 	remotePath string,
 	itemID string,
 	deleteByID func(context.Context, string) error,
 ) error {
-	currentID := itemID
-	err := deleteByID(ctx, currentID)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, graph.ErrNotFound) {
-		return err
-	}
+	attempts, onlyListed := 0, false
+	_, err := retry.Repeat(ctx, s.visibility, nil, s.waitToConverge(remotePath),
+		func(failure retry.Failure) bool { return errors.Is(failure.Err, graph.ErrNotFound) },
+		func() (struct{}, error) {
+			attempts++
+			if attempts > 1 {
+				item, listed, err := s.resolveConvergingPath(ctx, remotePath)
+				if errors.Is(err, graph.ErrNotFound) {
+					s.logger.Debug("the path is gone, so the delete is done", slog.String("path", remotePath))
+					return struct{}{}, nil
+				}
+				if err != nil {
+					return struct{}{}, fmt.Errorf("confirm delete path %q state: %w", remotePath, err)
+				}
+				itemID, onlyListed = item.ID, listed
+			}
+			s.logger.Debug("deleting the item at a path",
+				slog.String("path", remotePath),
+				slog.String("item_id", itemID),
+				slog.Int("attempt", attempts),
+			)
 
-	onlyListed := false
-	for attempt, delay := range s.visibilitySchedule() {
-		s.logger.Debug("the delete found no item, checking the path again",
-			slog.String("path", remotePath),
-			slog.String("item_id", currentID),
-			slog.Int("attempt", attempt+1),
-			slog.Duration("wait", delay),
-		)
-		if sleepErr := s.sleep(ctx, delay); sleepErr != nil {
-			return fmt.Errorf("wait for delete path %q convergence: %w", remotePath, sleepErr)
-		}
-
-		item, listed, resolveErr := s.resolveConvergingPath(ctx, remotePath)
-		if errors.Is(resolveErr, graph.ErrNotFound) {
-			s.logger.Debug("the path is gone, so the delete is done", slog.String("path", remotePath))
-			return nil
-		}
-		if resolveErr != nil {
-			return fmt.Errorf("confirm delete path %q state: %w", remotePath, resolveErr)
-		}
-		currentID, onlyListed = item.ID, listed
-
-		err = deleteByID(ctx, currentID)
-		if err == nil {
-			return nil
-		}
-		if !errors.Is(err, graph.ErrNotFound) {
-			return err
-		}
-	}
-
+			return struct{}{}, deleteByID(ctx, itemID)
+		})
 	// A final exact-path miss plus parent-list-only hit that also deletes as
 	// itemNotFound is stale positive evidence, not authoritative existence.
-	if onlyListed {
+	if onlyListed && errors.Is(err, graph.ErrNotFound) {
 		s.logger.Debug("only a stale listing still holds the path, so the delete is done",
 			slog.String("path", remotePath),
-			slog.String("item_id", currentID),
+			slog.String("item_id", itemID),
 		)
 
 		return nil
 	}
 
-	return err
+	return err //nolint:wrapcheck // Repeat hands back the error of the function it ran
 }
 
 // DeleteItem moves an item to the recycle bin.

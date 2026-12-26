@@ -1,6 +1,6 @@
 # Retry
 
-GOVERNS: internal/retry/backoff.go, internal/retry/doc.go, internal/retry/jitter.go, internal/retry/named.go, internal/retry/notices.go, internal/retry/policy.go, internal/retry/retry_after.go, internal/retry/throttle_gate.go, internal/retry/transport.go, internal/retry/unreached.go
+GOVERNS: internal/retry/backoff.go, internal/retry/doc.go, internal/retry/jitter.go, internal/retry/named.go, internal/retry/notices.go, internal/retry/policy.go, internal/retry/repeat.go, internal/retry/retry_after.go, internal/retry/throttle_gate.go, internal/retry/transport.go, internal/retry/unreached.go
 
 Implements: R-6.8.1, R-6.8.2, R-6.8.6, R-6.8.7, R-6.8.8, R-6.8.19, R-6.8.10, R-6.8.11, R-6.6.8, R-2.10.3, R-2.10.5, R-2.10.6, R-2.10.7, R-2.10.8, R-2.10.14, R-6.8.16, R-6.10.6, R-6.10.35
 
@@ -55,9 +55,8 @@ rely on transport-level retry loops for action execution.
 | `DriveDiscoveryPolicy()` | Drive enumeration retry | 5 | 1s | 60s |
 | `RootChildrenPolicy()` | Exact `root/children` quirk retry | 3 | 250ms | 1s |
 | `DownloadMetadataPolicy()` | Exact item-by-ID download metadata quirk retry | 6 | 250ms | 4s |
-| `SimpleUploadMtimePatchPolicy()` | Exact post-simple-upload `UpdateFileSystemInfo` retry | 8 | 250ms | 16s |
-| `FreshParentPolicy()` | Transient 404 quirk retry of a write into a new folder: a new file's or folder's create (`CreateFile`, `CreateFolder`) and a server-side copy's destination | 9 | 250ms | 8s |
-| `PathVisibilityPolicy()` | Post-success path-read/delete convergence at the CLI/session boundary | 10 | 250ms | 32s |
+| `VisibilityPolicy()` | Every wait for OneDrive to show a change it accepted (below) | 10 | 250ms | 32s |
+| `FreshParentPolicy()` | Transient 404 quirk retry of a write into a folder that may be new: a new file's or folder's create (`CreateFile`, `CreateFolder`) and a server-side copy's destination | 9 | 250ms | 8s |
 | `WatchLocalPolicy()` | Local observer error recovery | 0 (infinite) | 1s | 30s |
 | `ReconcilePolicy()` | Engine-owned durable retry timing for `retry_work` | 0 (infinite) | 1s | 1h |
 | `WatchRemotePolicy()` | Remote observer error recovery | 0 (infinite) | 5s | 5m |
@@ -65,6 +64,24 @@ rely on transport-level retry loops for action execution.
 
 `MaxAttempts` counts every attempt, the first included, for every consumer:
 `RetryTransport`, the graph quirk retries, and the driveops visibility waits.
+
+## Waiting For OneDrive To Show A Change
+
+OneDrive accepts a change before every route shows it. Each wait for that is one
+loop, `Repeat`, on one policy, `VisibilityPolicy`: the changed path
+(`driveops.WaitPathVisible`), a deleted item gone from its path
+(`DeleteResolvedPath`), the folder a create named no item for, and the time set on a
+file just uploaded. What differs is
+only which answer means "not yet": `graph.NotShownYet` for a read, and the exact
+answer of each write (`doDocumentedGraphQuirkRetry`). Any other answer ends the
+wait at once, a 429 included, so none of them asks again inside the wait that
+OneDrive named (`TestRepeat_EndsAtAnAnswerAnotherFailureOrTheLastAttempt`,
+`TestCreateFolder_TheReadBackWaitsOnlyForAFolderNotShownYet`).
+
+The waits are long (about 96 s) because each is about something known to have been
+done. A download's read of its item, a listing of the root, and a create or copy
+into a folder are not: what they ask for may really be gone, so they keep shorter
+policies of their own.
 
 `ReconcilePolicy()` is the single retry curve for durable transient work in the
 sync engine. The engine computes the wait after the last try from that policy

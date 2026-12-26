@@ -691,6 +691,7 @@ func newTestSession(t *testing.T, handler http.Handler) *Session {
 		Meta:    client,
 		DriveID: driveid.New("abcdef0123456789"),
 		logger:  slog.New(slog.DiscardHandler),
+		sleep:   retry.TimeSleep,
 	}
 }
 
@@ -748,7 +749,7 @@ func TestMountSession_WaitPathVisible_TransientNotFoundThenSuccess(t *testing.T)
 
 		writeTestResponsef(t, w, `{"id":"doc-id","name":"file.txt","parentReference":{"id":"docs-id","path":"/drive/root:/Documents"}}`)
 	}))
-	s.visibilityWaitSchedule = []time.Duration{0, 0}
+	s.visibility = retry.Policy{MaxAttempts: 3}
 
 	item, err := s.WaitPathVisible(t.Context(), "Documents/file.txt")
 	require.NoError(t, err)
@@ -794,7 +795,7 @@ func TestMountSession_WaitPathVisible_FailsImmediatelyOnNonNotFound(t *testing.T
 		w.WriteHeader(http.StatusForbidden)
 		writeTestResponsef(t, w, `{"error":{"code":"accessDenied","message":"denied"}}`)
 	}))
-	s.visibilityWaitSchedule = []time.Duration{0, 0}
+	s.visibility = retry.Policy{MaxAttempts: 3}
 
 	_, err := s.WaitPathVisible(t.Context(), "Documents/file.txt")
 	require.Error(t, err)
@@ -812,7 +813,7 @@ func TestMountSession_WaitPathVisible_ExhaustsNotFoundBudget(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 		writeTestResponsef(t, w, `{"error":{"code":"itemNotFound","message":"still settling"}}`)
 	}))
-	s.visibilityWaitSchedule = []time.Duration{0, 0}
+	s.visibility = retry.Policy{MaxAttempts: 3}
 
 	_, err := s.WaitPathVisible(t.Context(), "Documents/file.txt")
 	require.Error(t, err)
@@ -827,7 +828,7 @@ func TestMountSession_WaitPathVisible_ExhaustsNotFoundBudgetReturnsTypedError(t 
 		w.WriteHeader(http.StatusNotFound)
 		writeTestResponsef(t, w, `{"error":{"code":"itemNotFound","message":"still settling"}}`)
 	}))
-	s.visibilityWaitSchedule = []time.Duration{0}
+	s.visibility = retry.Policy{MaxAttempts: 2}
 
 	_, err := s.WaitPathVisible(t.Context(), "Documents/file.txt")
 	require.Error(t, err)
@@ -1001,7 +1002,7 @@ func TestMountSession_DeleteResolvedPath_RetriesAfterTransientDeleteNotFound(t *
 			http.Error(w, "unexpected request", http.StatusInternalServerError)
 		}
 	}))
-	s.visibilityWaitSchedule = []time.Duration{0}
+	s.visibility = retry.Policy{MaxAttempts: 2}
 
 	err := s.DeleteResolvedPath(t.Context(), "Documents/file.txt", "item-to-delete")
 	require.NoError(t, err)
@@ -1035,7 +1036,7 @@ func TestMountSession_DeleteResolvedPath_ExactPathFalseNegativeStillRetriesViaPa
 			http.Error(w, "unexpected request", http.StatusInternalServerError)
 		}
 	}))
-	s.visibilityWaitSchedule = []time.Duration{0}
+	s.visibility = retry.Policy{MaxAttempts: 2}
 
 	err := s.DeleteResolvedPath(t.Context(), "Documents/file.txt", "item-to-delete")
 	require.NoError(t, err)
@@ -1071,7 +1072,7 @@ func TestMountSession_DeleteResolvedPath_TreatsMissingPathAsSuccess(t *testing.T
 			http.Error(w, "unexpected request", http.StatusInternalServerError)
 		}
 	}))
-	s.visibilityWaitSchedule = []time.Duration{0}
+	s.visibility = retry.Policy{MaxAttempts: 2}
 
 	err := s.DeleteResolvedPath(t.Context(), "Documents/file.txt", "item-to-delete")
 	require.NoError(t, err)
@@ -1110,7 +1111,7 @@ func TestMountSession_DeleteResolvedPath_StaleParentListingAfterExactPathMissing
 			http.Error(w, "unexpected request", http.StatusInternalServerError)
 		}
 	}))
-	s.visibilityWaitSchedule = []time.Duration{0}
+	s.visibility = retry.Policy{MaxAttempts: 2}
 
 	err := s.DeleteResolvedPath(t.Context(), "Documents/file.txt", "item-to-delete")
 	require.NoError(t, err)
@@ -1121,6 +1122,34 @@ func TestMountSession_DeleteResolvedPath_StaleParentListingAfterExactPathMissing
 		"GET " + testDeleteParentPath,
 		"DELETE " + testDeleteRetryItemPath,
 	}, gotMethods)
+}
+
+// A delete OneDrive refuses is not done, also where only the parent's listing
+// showed the item, and it is not sent again.
+//
+// Validates: R-6.7.14
+func TestMountSession_DeleteResolvedPath_ARefusedDeleteOfAListedItemIsAnError(t *testing.T) {
+	t.Parallel()
+
+	refused := 0
+	s := newTestDriveRootMountSession(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == testDeleteParentPath:
+			writeTestResponsef(t, w, testDeleteParentListing)
+		case r.Method == http.MethodDelete && r.URL.Path == testDeleteRetryItemPath:
+			refused++
+			w.WriteHeader(http.StatusForbidden)
+			writeTestResponsef(t, w, `{"error":{"code":"accessDenied","message":"no"}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			writeTestResponsef(t, w, `{"error":{"code":"itemNotFound","message":"not shown"}}`)
+		}
+	}))
+	s.visibility = retry.Policy{MaxAttempts: 4}
+
+	err := s.DeleteResolvedPath(t.Context(), "Documents/file.txt", "item-to-delete")
+	require.ErrorIs(t, err, graph.ErrForbidden)
+	assert.Equal(t, 1, refused)
 }
 
 // Validates: R-6.7.14
@@ -1146,7 +1175,7 @@ func TestMountSession_PermanentDeleteResolvedPath_UsesPermanentDeleteRoute(t *te
 			http.Error(w, "unexpected request", http.StatusInternalServerError)
 		}
 	}))
-	s.visibilityWaitSchedule = []time.Duration{0}
+	s.visibility = retry.Policy{MaxAttempts: 2}
 
 	err := s.PermanentDeleteResolvedPath(t.Context(), "Documents/file.txt", "item-to-delete")
 	require.NoError(t, err)

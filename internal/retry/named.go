@@ -5,37 +5,34 @@ import "time"
 // Canonical retry constants. Kept local to this package so callers consume the
 // fully shaped Policy values rather than piecing them together themselves.
 const (
-	transportAttempts          = 6
-	deltaPageAttempts          = 4
-	deltaPageBaseDelay         = 2 * time.Second
-	deltaPageMaxDelay          = 8 * time.Second
-	driveDiscoveryAttempts     = 5
-	rootChildrenAttempts       = 3
-	downloadMetadataAttempts   = 6
-	simpleUploadMtimeAttempts  = 8
-	freshParentAttempts        = 9
-	pathVisibilityAttempts     = 10
-	infiniteAttempts           = 0
-	standardMultiplier         = 2.0
-	standardJitter             = 0.25
-	noJitter                   = 0.0
-	defaultBaseDelay           = 1 * time.Second
-	rootChildrenBaseDelay      = 250 * time.Millisecond
-	rootChildrenMaxDelay       = 1 * time.Second
-	downloadMetadataBaseDelay  = 250 * time.Millisecond
-	downloadMetadataMaxDelay   = 4 * time.Second
-	simpleUploadMtimeBaseDelay = 250 * time.Millisecond
-	simpleUploadMtimeMaxDelay  = 16 * time.Second
-	freshParentBaseDelay       = 250 * time.Millisecond
-	freshParentMaxDelay        = 8 * time.Second
-	pathVisibilityBaseDelay    = 250 * time.Millisecond
-	pathVisibilityMaxDelay     = 32 * time.Second
-	transportMaxDelay          = 60 * time.Second
-	watchLocalMaxDelay         = 30 * time.Second
-	watchRemoteBaseDelay       = 5 * time.Second
-	watchRemoteMaxDelay        = 5 * time.Minute
-	fullRefreshBaseDelay       = 1 * time.Minute
-	fullRefreshMaxDelay        = 1 * time.Hour
+	transportAttempts         = 6
+	deltaPageAttempts         = 4
+	deltaPageBaseDelay        = 2 * time.Second
+	deltaPageMaxDelay         = 8 * time.Second
+	driveDiscoveryAttempts    = 5
+	rootChildrenAttempts      = 3
+	downloadMetadataAttempts  = 6
+	visibilityAttempts        = 10
+	freshParentAttempts       = 9
+	infiniteAttempts          = 0
+	standardMultiplier        = 2.0
+	standardJitter            = 0.25
+	noJitter                  = 0.0
+	defaultBaseDelay          = 1 * time.Second
+	rootChildrenBaseDelay     = 250 * time.Millisecond
+	rootChildrenMaxDelay      = 1 * time.Second
+	downloadMetadataBaseDelay = 250 * time.Millisecond
+	downloadMetadataMaxDelay  = 4 * time.Second
+	visibilityBaseDelay       = 250 * time.Millisecond
+	visibilityMaxDelay        = 32 * time.Second
+	freshParentBaseDelay      = 250 * time.Millisecond
+	freshParentMaxDelay       = 8 * time.Second
+	transportMaxDelay         = 60 * time.Second
+	watchLocalMaxDelay        = 30 * time.Second
+	watchRemoteBaseDelay      = 5 * time.Second
+	watchRemoteMaxDelay       = 5 * time.Minute
+	fullRefreshBaseDelay      = 1 * time.Minute
+	fullRefreshMaxDelay       = 1 * time.Hour
 )
 
 // DeltaPagePolicy is the bounded retry for one page of the change list when
@@ -80,7 +77,7 @@ func DriveDiscoveryPolicy() Policy {
 // RootChildrenPolicy is the quick-retry policy for the documented transient
 // 404 misfire on GET /drives/{id}/items/root/children. It is short because root
 // listing is a hot path for both CLI commands and sync observation, and because
-// PathVisibilityPolicy's wait lists the root again on each of its attempts, so
+// VisibilityPolicy's wait lists the root again on each of its attempts, so
 // the two budgets multiply.
 func RootChildrenPolicy() Policy {
 	return Policy{
@@ -107,30 +104,12 @@ func DownloadMetadataPolicy() Policy {
 	}
 }
 
-// SimpleUploadMtimePatchPolicy is the bounded retry policy for transient
-// immediate post-simple-upload UpdateFileSystemInfo failures after Graph has
-// already accepted the file content. It covers the documented item-not-found
-// visibility race and the transient 502/503/504 gateway/service failures we
-// have seen on that same finalization edge. It is longer than the other
-// item-ID readback policies because freshly created mount-root uploads can lag
-// patch visibility for well over ten seconds even after the upload itself
-// succeeded.
-func SimpleUploadMtimePatchPolicy() Policy {
-	return Policy{
-		MaxAttempts: simpleUploadMtimeAttempts,
-		Base:        simpleUploadMtimeBaseDelay,
-		Max:         simpleUploadMtimeMaxDelay,
-		Multiplier:  standardMultiplier,
-		Jitter:      noJitter,
-	}
-}
-
-// FreshParentPolicy is the retry of a write into a folder OneDrive reports as
-// missing just after the folder was made: the create of a new file or folder and
-// the start of a server-side copy. Every new item goes through such a create, so
-// the budget covers the longest a new folder has taken in the live tests
-// (about 32 s scheduled), while staying bounded for a folder that is really
-// gone. A permission denial is a 403 and is not retried.
+// FreshParentPolicy is the retry of a write into a folder OneDrive answers is not
+// there: the create of a new file or folder and the start of a server-side copy.
+// The folder may have been made a moment ago, or it may really be gone, and the
+// client does not know which, so the budget is the longest a new folder has taken
+// in the live tests, about 32 s, and not VisibilityPolicy's. A permission denial
+// is a 403 and is not retried.
 func FreshParentPolicy() Policy {
 	return Policy{
 		MaxAttempts: freshParentAttempts,
@@ -141,15 +120,18 @@ func FreshParentPolicy() Policy {
 	}
 }
 
-// PathVisibilityPolicy is the bounded post-mutation visibility wait for
-// ordinary path reads after Graph has already acknowledged a create, upload, or
-// move. The schedule is intentionally deterministic because callers use it as a
-// user-facing readiness gate rather than a best-effort background retry.
-func PathVisibilityPolicy() Policy {
+// VisibilityPolicy is the one wait for OneDrive to show a change it has
+// accepted: the changed path, a deleted item gone from it, the folder a create
+// named no item for, and the time set on a file just uploaded. The folder a put
+// goes into waits by it too, since a command before this one may have made it.
+// The wait is as long as OneDrive has been seen to take, over a minute and a
+// half.
+// It has no jitter: callers use it as a user-facing readiness gate.
+func VisibilityPolicy() Policy {
 	return Policy{
-		MaxAttempts: pathVisibilityAttempts,
-		Base:        pathVisibilityBaseDelay,
-		Max:         pathVisibilityMaxDelay,
+		MaxAttempts: visibilityAttempts,
+		Base:        visibilityBaseDelay,
+		Max:         visibilityMaxDelay,
 		Multiplier:  standardMultiplier,
 		Jitter:      noJitter,
 	}

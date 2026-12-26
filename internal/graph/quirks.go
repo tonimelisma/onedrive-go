@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 )
@@ -40,50 +41,45 @@ type documentedGraphQuirkSpec struct {
 // all (at least one). Any other failure is returned at once; the last matched failure
 // is returned as a *QuirkRetryError carrying every attempt's evidence.
 func doDocumentedGraphQuirkRetry[T any](ctx context.Context, c *Client, spec documentedGraphQuirkSpec, op func() (T, error)) (T, error) {
-	var zero T
-	attempts := make([]QuirkRetryAttempt, 0, spec.policy.MaxAttempts)
-
-	for attempt := 0; ; attempt++ {
-		value, err := op()
-		if err == nil {
-			if attempt > 0 {
-				c.logger.Debug("documented graph quirk passed",
-					slog.String("quirk", spec.name),
-					slog.Int("attempts", attempt+1),
-				)
+	var attempts []QuirkRetryAttempt
+	exhausted := false
+	value, err := retry.Repeat(ctx, spec.policy, c.retryJitter,
+		func(ctx context.Context, wait time.Duration) error {
+			last := attempts[len(attempts)-1]
+			c.logger.Debug("retrying after documented graph quirk",
+				slog.String("quirk", spec.name),
+				slog.Int("attempt", last.Attempt),
+				slog.Int("max_attempts", spec.policy.MaxAttempts),
+				slog.Duration("backoff", wait),
+				slog.String("request_id", last.RequestID),
+			)
+			if sleepErr := retry.TimeSleep(ctx, wait); sleepErr != nil {
+				// The retry never left; the attempt before it got the quirk's answer.
+				return fmt.Errorf("graph: %s retry canceled: %w: %w", spec.name, errRequestNotSent, sleepErr)
 			}
 
-			return value, nil
-		}
+			return nil
+		},
+		func(failure retry.Failure) bool {
+			graphErr, matched := spec.match(failure.Err)
+			if matched {
+				attempts = append(attempts, buildQuirkRetryAttempt(failure.Attempt, graphErr))
+			}
+			exhausted = matched && failure.Attempt >= spec.policy.MaxAttempts
 
-		graphErr, retryable := spec.match(err)
-		if !retryable {
-			return zero, err
-		}
-		attempts = append(attempts, buildQuirkRetryAttempt(attempt+1, graphErr))
-
-		if attempt+1 >= spec.policy.MaxAttempts {
-			return zero, c.quirkRetryExhausted(spec.name, attempts, err)
-		}
-
-		backoff := spec.policy.Delay(attempt, c.retryJitter)
-		attrs := []any{
-			slog.String("quirk", spec.name),
-			slog.Int("attempt", attempt+1),
-			slog.Int("max_attempts", spec.policy.MaxAttempts),
-			slog.Duration("backoff", backoff),
-		}
-		if graphErr != nil && graphErr.RequestID != "" {
-			attrs = append(attrs, slog.String("request_id", graphErr.RequestID))
-		}
-
-		c.logger.Debug("retrying after documented graph quirk", attrs...)
-
-		if sleepErr := retry.TimeSleep(ctx, backoff); sleepErr != nil {
-			// The retry never left; the attempt before it got the quirk's answer.
-			return zero, fmt.Errorf("graph: %s retry canceled: %w: %w", spec.name, errRequestNotSent, sleepErr)
-		}
+			return matched
+		}, op)
+	if exhausted {
+		return value, c.quirkRetryExhausted(spec.name, attempts, err)
 	}
+	if err == nil && len(attempts) > 0 {
+		c.logger.Debug("documented graph quirk passed",
+			slog.String("quirk", spec.name),
+			slog.Int("attempts", len(attempts)+1),
+		)
+	}
+
+	return value, err //nolint:wrapcheck // Repeat hands back the error of the function it ran
 }
 
 // quirkRetryExhausted wraps the last matched failure of an exhausted quirk

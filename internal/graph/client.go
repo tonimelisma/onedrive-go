@@ -76,16 +76,15 @@ type TokenSource interface {
 }
 
 // retryPolicies is the per-call-site retry configuration. It is one value
-// rather than seven fields because the seven are configured together and read
+// rather than five fields because the five are configured together and read
 // together: as separate fields, a caller could set three and silently inherit
 // defaults for the rest, and nothing in the type said they were a set.
 type retryPolicies struct {
-	driveDiscovery       retry.Policy
-	rootChildren         retry.Policy
-	downloadMetadata     retry.Policy
-	createFolderReadback retry.Policy
-	simpleUploadMtime    retry.Policy
-	freshParent          retry.Policy
+	driveDiscovery   retry.Policy
+	rootChildren     retry.Policy
+	downloadMetadata retry.Policy
+	visibility       retry.Policy
+	freshParent      retry.Policy
 }
 
 // urlValidators guard the server-supplied URLs the client will follow. They are
