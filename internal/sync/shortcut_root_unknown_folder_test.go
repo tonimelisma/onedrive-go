@@ -333,6 +333,35 @@ func TestRunOnce_AFolderFoundWithoutCreationTimes(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.22
+//
+// The user deleted a shared folder's folder here, and one of their own got its number on a
+// disk that keeps no creation times. What status says to do with their own brings it to
+// their own drive.
+func TestRunOnce_AnOwnFolderWithTheNumberOfASharedOneComesBackAsTheirs(t *testing.T) {
+	t.Parallel()
+
+	shim := synctest.NewIdentityShimWithoutBirthTimes()
+	remote, eng, syncRoot := syncedSharedFolder(t, "root", func(inputs *engineInputs) {
+		inputs.hooks.interposeSyncTree = shim.Wrap
+	})
+	own, aside := filepath.Join(syncRoot, "Mine"), filepath.Join(t.TempDir(), "Mine")
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "Team"), own))
+	require.NoError(t, os.Remove(filepath.Join(own, "friends.txt")))
+	syncfixture.WriteTestFile(t, syncRoot, "Mine/mine.txt", "mine\n")
+	runScenarioPassTwice(t, eng)
+	assertSharedFolderWaits(t, remote, eng, syncshortcut.FolderMaybeAt.Sentence("Mine", false))
+	assert.Contains(t, onlyShortcutRoot(t, eng).StateDetail,
+		"if it is your own, move it out of the sync folder and put it back after the next sync")
+
+	require.NoError(t, os.Rename(own, aside))
+	runScenarioPass(t, eng)
+	require.NoError(t, os.Rename(aside, own))
+	runScenarioPassTwice(t, eng)
+
+	assert.Contains(t, remote.tree(), "Mine/mine.txt")
+}
+
 // Validates: R-2.4.8, R-2.4.22
 //
 // A shared folder is removed on OneDrive after the user moved its folder where

@@ -31,6 +31,15 @@ const (
 	WaitsForNameOfShortcut = "A sync that was cut off left its shortcut on OneDrive under a temporary name; rename the shortcut there."
 )
 
+// What the user is told of a folder that may be the shared folder's or their own. It is
+// remembered by which folder it is, so another name alone changes nothing: once a sync
+// ran without it, it is the user's own under any name that is free. Nobody is told to
+// put what is in it into the shared folder, which others see.
+const (
+	ownFolderComesBack = " If it is your own, put it back under another name after the next sync, and it syncs to your own OneDrive."
+	othersSeeIt        = " Everyone the shared folder is shared with sees what is put into it."
+)
+
 // WaitsForOccupant names what the user has to move away.
 func WaitsForOccupant(localPath string) string {
 	return fmt.Sprintf("Another file or folder is at %s, and neither syncs there; move or rename that one.", localPath)
@@ -48,8 +57,9 @@ func WaitsForName(localPath, refusal string) string {
 
 // WaitsForListing says that nothing can tell yet whose the folder at localPath is.
 func WaitsForListing(localPath string) string {
-	return fmt.Sprintf("What is in it on OneDrive could not be read, so nothing tells whether %s is its folder; "+
-		"the next sync tries again.", localPath)
+	return fmt.Sprintf("What is in it on OneDrive could not be read, so nothing tells whether %s is its folder "+
+		"or one of your own; the next sync tries again. If it is your own, you can also move it out of the sync folder now.",
+		localPath) + ownFolderComesBack + othersSeeIt
 }
 
 // waitsForFolderBack asks the user which folder here is the shared folder's, which was
@@ -57,31 +67,34 @@ func WaitsForListing(localPath string) string {
 // there now.
 func (r *ShortcutRootRecord) waitsForFolderBack(isThere bool) string {
 	at := r.LocalPath
+	ownOrTheirs := ownFolderComesBack + othersSeeIt
 	var ask string
 	switch {
 	case r.Agreed == Place{}:
-		ask = fmt.Sprintf("A folder that may be its folder was at %s, and sync cannot tell which one that is in this sync folder. "+
-			"Move that one out of the sync folder, whatever its name is now, and put an empty folder at %s to have the shared folder "+
-			"downloaded, or remove the shortcut in OneDrive.", at, at)
+		ask = fmt.Sprintf("A folder that may be its folder, or one of your own, was at %s, and sync cannot tell which one that is "+
+			"in this sync folder. Move that one out of the sync folder, whatever its name is now, and put an empty folder at %s to have "+
+			"the shared folder downloaded, or remove the shortcut in OneDrive.", at, at)
 	case isThere:
-		ask = fmt.Sprintf("Its folder was at %s, and sync cannot tell that what is at %s now is that folder. If it is, undo the changes "+
+		ask = fmt.Sprintf("Its folder was at %s, and sync cannot tell that what is at %s now is that folder: "+
+			"it may be one of your own. If it is that folder, undo the changes "+
 			"in it and put back what is missing. If it is not, move it out of the sync folder, and put its folder there, or an empty "+
 			"folder to have it downloaded again. Or remove the shortcut in OneDrive.", at, at)
 	default:
 		ask = fmt.Sprintf("Its folder was at %s, and sync does not find it in this sync folder. Put it there, or an empty folder to "+
 			"have it downloaded again, or remove the shortcut in OneDrive.", at)
+		ownOrTheirs = "" // nothing is there to be told apart
 	}
 
-	return ask + nothingSyncsUntilThen
+	return ask + nothingSyncsUntilThen + ownOrTheirs
 }
 
 // waitsForClosedFolderBack is waitsForFolderBack for a shared folder that OneDrive does
 // not open: nothing of it can be downloaded.
 func (r *ShortcutRootRecord) waitsForClosedFolderBack() string {
 	if r.Agreed == (Place{}) {
-		return fmt.Sprintf("A folder that may be its folder was at %s, and sync cannot tell which one that is in this sync folder. "+
-			"Move that one out of the sync folder, whatever its name is now, and remove the shortcut in OneDrive.", r.LocalPath) +
-			nothingSyncsUntilThen
+		return fmt.Sprintf("A folder that may be its folder, or one of your own, was at %s, and sync cannot tell which one that is "+
+			"in this sync folder. Move that one out of the sync folder, whatever its name is now, and remove the shortcut in OneDrive.",
+			r.LocalPath) + nothingSyncsUntilThen + ownFolderComesBack
 	}
 
 	return fmt.Sprintf("Its folder was at %s, and sync does not find it in this sync folder, or cannot tell that what is there is that "+
@@ -99,9 +112,9 @@ func WaitsForDuplicate(localPath string) string {
 // people the folder is shared with. The folder is remembered under any name here,
 // so it has to go out of the sync folder.
 func WaitsForContent(localPath, extra string) string {
-	return fmt.Sprintf("%s here may be its folder, but %s is not in it on OneDrive, or differs there. Move %s out of the "+
-		"sync folder: the next sync makes the folder anew from OneDrive, and you can copy your changes into that.",
-		localPath, extra, localPath)
+	return fmt.Sprintf("%s here may be its folder, or one of your own: %s is not in it on OneDrive, or differs there. "+
+		"Until sync can tell, nothing in %s syncs. Move %s out of the sync folder, whichever it is; a new name alone does not help. "+
+		"The next sync downloads the shared folder again.", localPath, extra, localPath, localPath) + ownFolderComesBack + othersSeeIt
 }
 
 // FolderUnsure is why nobody can say where a shared folder's folder is.
@@ -136,8 +149,9 @@ func (u FolderUnsure) Sentence(at string, removed bool) string {
 		fact = "Its folder here is now at " + at + ", where this drive's sync does not look"
 		remedy = "move it back"
 	case FolderMaybeAt:
-		fact = at + " may be its folder here, but this disk keeps no creation times to tell"
-		remedy = "give it its earlier name back"
+		fact = at + " may be its folder here or one of your own, and this disk keeps no creation times to tell"
+		remedy = "if it is the shared folder, give it its earlier name back, and everyone it is shared with sees what is in it; " +
+			"if it is your own, move it out of the sync folder and put it back after the next sync"
 	case FolderPathUnread:
 		fact = "Its folder here was not found, and " + at + " could not be looked into"
 		remedy = "make that readable"
