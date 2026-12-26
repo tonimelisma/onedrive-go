@@ -92,6 +92,43 @@ func TestObservationCommit_ScansNoTablePerWindow(t *testing.T) {
 	}
 }
 
+// The views that build a path from the names above it find what is in a folder by
+// that folder's index in whatever statement they stand. SQLite takes an index of its
+// own making on "is agreed" instead when it expects to read the view often, as below
+// an OR, and then reads every item once for each item: with 100,000 files the first
+// scan of a watch that had one cached hash took minutes.
+//
+// Validates: R-6.1.3
+func TestPathViews_FindAFoldersItemsByIndex(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	prune := queryPlan(t, store, sqlPruneLocalHashCache)
+	assert.Contains(t, prune, "SEARCH i USING INDEX idx_items_agreed_parent (agreed_parent=?)")
+
+	prune = queryPlan(t, store, strings.ReplaceAll(sqlPruneLocalHashCache, "synced", "remote_state"))
+	assert.Contains(t, prune, "SEARCH r USING INDEX idx_remote_tree_place (parent_id=?)")
+}
+
+// What joins a side's table to one of these views by the path looks each path up. A
+// path that is put together has no type of its own, and SQLite then read the whole
+// view once for each row here: with 100,000 files status took more than 25 s.
+//
+// Validates: R-6.1.3
+func TestPathViews_AreJoinedByPathThroughAnIndex(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	for _, query := range []string{
+		sqlCountLocalDriftItems,
+		`SELECT l.path FROM local_state l LEFT JOIN remote_state b ON b.path = l.path`,
+	} {
+		plan := strings.Split(queryPlan(t, store, query), "\n")
+		assert.NotContains(t, plan, "SCAN b LEFT-JOIN", query)
+		assert.Contains(t, plan, "SEARCH b USING AUTOMATIC COVERING INDEX (path=?) LEFT-JOIN", query)
+	}
+}
+
 // queryPlan is SQLite's plan for query, one step a line.
 func queryPlan(t *testing.T, store *SyncStore, query string, args ...any) string {
 	t.Helper()
