@@ -30,7 +30,7 @@ func SeedObservationIssueRowForTest(t *testing.T, store *syncstore.SyncStore, is
 		}
 		batch.Issues = append(batch.Issues, syncdomain.ObservationIssue{
 			Path:      rows[i].Path,
-			DriveID:   rows[i].DriveID,
+			DriveID:   issue.DriveID,
 			IssueType: rows[i].IssueType,
 			ScopeKey:  rows[i].ScopeKey,
 		})

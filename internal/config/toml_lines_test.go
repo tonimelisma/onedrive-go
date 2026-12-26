@@ -96,16 +96,15 @@ func TestParseLine_KeyValue(t *testing.T) {
 		name          string
 		raw           string
 		key           string
-		value         string
 		inlineComment string
 	}{
-		{"standard", `sync_dir = "~/OneDrive"`, "sync_dir", `"~/OneDrive"`, ""},
-		{"no spaces", `paused=true`, "paused", "true", ""},
-		{"extra spaces", `  sync_dir  =  "~/OneDrive"  `, "sync_dir", `"~/OneDrive"`, ""},
-		{"boolean", `paused = true`, "paused", "true", ""},
-		{"inline comment", `paused = true # temporarily`, "paused", "true", "# temporarily"},
-		{"hash in quoted value", `sync_dir = "~/path#with#hash"`, "sync_dir", `"~/path#with#hash"`, ""},
-		{"hash in quoted value with inline comment", `sync_dir = "~/path#hash" # real comment`, "sync_dir", `"~/path#hash"`, "# real comment"},
+		{"standard", `sync_dir = "~/OneDrive"`, "sync_dir", ""},
+		{"no spaces", `paused=true`, "paused", ""},
+		{"extra spaces", `  sync_dir  =  "~/OneDrive"  `, "sync_dir", ""},
+		{"boolean", `paused = true`, "paused", ""},
+		{"inline comment", `paused = true # temporarily`, "paused", "# temporarily"},
+		{"hash in quoted value", `sync_dir = "~/path#with#hash"`, "sync_dir", ""},
+		{"hash in quoted value with inline comment", `sync_dir = "~/path#hash" # real comment`, "sync_dir", "# real comment"},
 	}
 
 	for _, tt := range tests {
@@ -115,7 +114,6 @@ func TestParseLine_KeyValue(t *testing.T) {
 			pl := parseLine(tt.raw)
 			assert.Equal(t, lineKeyValue, pl.kind, "kind")
 			assert.Equal(t, tt.key, pl.key, "key")
-			assert.Equal(t, tt.value, pl.value, "value")
 			assert.Equal(t, tt.inlineComment, pl.inlineComment, "inlineComment")
 			assert.Equal(t, tt.raw, pl.raw, "raw preserved")
 		})
@@ -281,45 +279,40 @@ paused = true`)
 	assert.Equal(t, 2, idx, "should match 'paused' exactly, not 'paused_until'")
 }
 
-// --- splitInlineComment ---
+// --- inlineCommentOf ---
 
-func TestSplitInlineComment_NoComment(t *testing.T) {
+func TestInlineCommentOf_NoComment(t *testing.T) {
 	t.Parallel()
 
-	value, comment := splitInlineComment(`"~/OneDrive"`)
-	assert.Equal(t, `"~/OneDrive"`, value)
+	comment := inlineCommentOf(`"~/OneDrive"`)
 	assert.Empty(t, comment)
 }
 
-func TestSplitInlineComment_WithComment(t *testing.T) {
+func TestInlineCommentOf_WithComment(t *testing.T) {
 	t.Parallel()
 
-	value, comment := splitInlineComment(`true # temporarily`)
-	assert.Equal(t, "true", value)
+	comment := inlineCommentOf(`true # temporarily`)
 	assert.Equal(t, "# temporarily", comment)
 }
 
-func TestSplitInlineComment_HashInsideQuotes(t *testing.T) {
+func TestInlineCommentOf_HashInsideQuotes(t *testing.T) {
 	t.Parallel()
 
-	value, comment := splitInlineComment(`"path#with#hash"`)
-	assert.Equal(t, `"path#with#hash"`, value)
+	comment := inlineCommentOf(`"path#with#hash"`)
 	assert.Empty(t, comment)
 }
 
-func TestSplitInlineComment_HashInsideQuotesWithRealComment(t *testing.T) {
+func TestInlineCommentOf_HashInsideQuotesWithRealComment(t *testing.T) {
 	t.Parallel()
 
-	value, comment := splitInlineComment(`"path#hash" # real comment`)
-	assert.Equal(t, `"path#hash"`, value)
+	comment := inlineCommentOf(`"path#hash" # real comment`)
 	assert.Equal(t, "# real comment", comment)
 }
 
-func TestSplitInlineComment_EscapedQuoteInValue(t *testing.T) {
+func TestInlineCommentOf_EscapedQuoteInValue(t *testing.T) {
 	t.Parallel()
 
-	value, comment := splitInlineComment(`"escaped\"quote" # comment`)
-	assert.Equal(t, `"escaped\"quote"`, value)
+	comment := inlineCommentOf(`"escaped\"quote" # comment`)
 	assert.Equal(t, "# comment", comment)
 }
 

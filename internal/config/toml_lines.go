@@ -31,7 +31,6 @@ type parsedLine struct {
 	kind          lineKind
 	raw           string // original text — round-trip preserved
 	key           string // for lineKeyValue: parsed TOML key
-	value         string // for lineKeyValue: text after "=" (trimmed)
 	inlineComment string // for lineKeyValue: trailing "# ..." if present
 	sectionName   string // for lineSection: unquoted header name
 }
@@ -52,12 +51,11 @@ func parseLine(raw string) parsedLine {
 		return parsedLine{kind: lineSection, raw: raw, sectionName: name}
 	}
 
-	if key, value, comment, ok := parseKeyValue(trimmed); ok {
+	if key, comment, ok := parseKeyValue(trimmed); ok {
 		return parsedLine{
 			kind:          lineKeyValue,
 			raw:           raw,
 			key:           key,
-			value:         value,
 			inlineComment: comment,
 		}
 	}
@@ -179,14 +177,14 @@ func tomlString(s string) string {
 	return b.String()
 }
 
-// parseKeyValue splits a line into key, value, and inline comment.
+// parseKeyValue splits a line into key and inline comment.
 // Handles both "key = value" and "key=value" forms, and a quoted key, which
 // TOML takes for the same key as the bare one. Returns false if the line is
 // not a valid key-value pair.
-func parseKeyValue(trimmed string) (key, value, inlineComment string, ok bool) {
+func parseKeyValue(trimmed string) (key, inlineComment string, ok bool) {
 	eqIdx := strings.Index(trimmed, "=")
 	if eqIdx < 1 {
-		return "", "", "", false
+		return "", "", false
 	}
 
 	key = strings.TrimSpace(trimmed[:eqIdx])
@@ -194,7 +192,7 @@ func parseKeyValue(trimmed string) (key, value, inlineComment string, ok bool) {
 	if quoted := strings.HasPrefix(key, `"`) || strings.HasPrefix(key, "'"); quoted {
 		name, rest, valid := cutHeaderName(key)
 		if !valid || rest != "" {
-			return "", "", "", false
+			return "", "", false
 		}
 		key = name
 	}
@@ -202,20 +200,17 @@ func parseKeyValue(trimmed string) (key, value, inlineComment string, ok bool) {
 	// Keys must be bare or quoted identifiers — reject lines where the
 	// "key" part contains spaces (likely a comment or something else).
 	if strings.ContainsAny(key, " \t") {
-		return "", "", "", false
+		return "", "", false
 	}
 
 	rest := strings.TrimSpace(trimmed[eqIdx+1:])
 
-	// Extract inline comment, but only if the '#' is outside a quoted string.
-	value, inlineComment = splitInlineComment(rest)
-
-	return key, value, inlineComment, true
+	return key, inlineCommentOf(rest), true
 }
 
-// splitInlineComment separates a TOML value from any trailing inline comment.
-// Handles quoted strings correctly — '#' inside quotes is not a comment.
-func splitInlineComment(rest string) (value, comment string) {
+// inlineCommentOf is the comment that trails a TOML value, "" when there is
+// none. A '#' inside quotes is not a comment.
+func inlineCommentOf(rest string) string {
 	inQuote := false
 	escaped := false
 
@@ -239,11 +234,11 @@ func splitInlineComment(rest string) (value, comment string) {
 		}
 
 		if ch == '#' && !inQuote {
-			return strings.TrimSpace(rest[:i]), strings.TrimSpace(rest[i:])
+			return strings.TrimSpace(rest[i:])
 		}
 	}
 
-	return rest, ""
+	return ""
 }
 
 // parseLines splits content into lines and classifies each one.

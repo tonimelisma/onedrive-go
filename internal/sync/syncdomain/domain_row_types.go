@@ -30,7 +30,6 @@ type ObservationFindingsBatch struct {
 // ObservationIssueRow represents a row from the observation_issues table.
 type ObservationIssueRow struct {
 	Path      string
-	DriveID   driveid.ID
 	IssueType IssueType
 	ScopeKey  ScopeKey
 }

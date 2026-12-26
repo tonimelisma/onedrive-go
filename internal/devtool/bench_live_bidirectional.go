@@ -89,7 +89,6 @@ type benchBidirectionalRuntime struct {
 }
 
 type benchSyncPlanCounts struct {
-	FolderCreates  int
 	Downloads      int
 	Uploads        int
 	LocalDeletes   int
@@ -893,7 +892,5 @@ func countBenchPlannedActionLine(counts *benchSyncPlanCounts, line string) {
 		counts.RemoteDeletes++
 	case strings.HasPrefix(line, "Would keep both versions of "):
 		counts.ConflictCopies++
-	case strings.HasPrefix(line, "Would create folder "):
-		counts.FolderCreates++
 	}
 }

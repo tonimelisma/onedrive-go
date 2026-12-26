@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -104,11 +103,6 @@ func queryObservationIssueRowsWithRunner(
 	ctx context.Context,
 	runner sqlTxRunner,
 ) ([]syncdomain.ObservationIssueRow, error) {
-	contentDriveID, err := contentDriveIDForDB(ctx, runner)
-	if err != nil {
-		return nil, err
-	}
-
 	rows, err := runner.QueryContext(ctx,
 		`SELECT `+sqlSelectObservationIssueCols+` FROM observation_issues
 		ORDER BY path`)
@@ -117,23 +111,16 @@ func queryObservationIssueRowsWithRunner(
 	}
 	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
 
-	return scanObservationIssueRows(rows, contentDriveID)
+	return scanObservationIssueRows(rows)
 }
 
 func (s *SyncStore) ListObservationIssues(ctx context.Context) ([]syncdomain.ObservationIssueRow, error) {
-	contentDriveID, err := s.contentDriveIDForRead(ctx, driveid.ID{})
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: reading content drive for observation issues: %w", err)
-	}
-
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+sqlSelectObservationIssueCols+` FROM observation_issues ORDER BY path`)
+	issues, err := queryObservationIssueRowsWithRunner(ctx, s.db)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: listing observation issues: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
 
-	return scanObservationIssueRows(rows, contentDriveID)
+	return issues, nil
 }
 
 type observationIssueScanner interface {
@@ -226,7 +213,6 @@ func deleteObservationIssuesTx(
 func scanObservationIssueRow(
 	scanner observationIssueScanner,
 	row *syncdomain.ObservationIssueRow,
-	contentDriveID driveid.ID,
 ) error {
 	var issueType, scopeKey string
 	if err := scanner.Scan(
@@ -245,17 +231,16 @@ func scanObservationIssueRow(
 	}
 
 	row.IssueType = parsed
-	row.DriveID = contentDriveID
 	row.ScopeKey = syncdomain.ParseScopeKey(scopeKey)
 	return nil
 }
 
-func scanObservationIssueRows(rows *sql.Rows, contentDriveID driveid.ID) ([]syncdomain.ObservationIssueRow, error) {
+func scanObservationIssueRows(rows *sql.Rows) ([]syncdomain.ObservationIssueRow, error) {
 	var result []syncdomain.ObservationIssueRow
 
 	for rows.Next() {
 		var row syncdomain.ObservationIssueRow
-		if err := scanObservationIssueRow(rows, &row, contentDriveID); err != nil {
+		if err := scanObservationIssueRow(rows, &row); err != nil {
 			return nil, fmt.Errorf("syncstore: scanning observation issue row: %w", err)
 		}
 		result = append(result, row)
