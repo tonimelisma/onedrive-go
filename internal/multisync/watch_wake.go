@@ -2,8 +2,6 @@ package multisync
 
 import (
 	"time"
-
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // loopWake is one timer of the RunWatch loop: the loop selects on ch, which is
@@ -109,17 +107,4 @@ func (o *Orchestrator) nextPauseExpiryDelay(lastFired time.Time) (time.Duration,
 	}
 
 	return max(0, next.Sub(o.clockNow())), true
-}
-
-func reconcileWatchInterval(pollInterval time.Duration) time.Duration {
-	const defaultReconcileInterval = 5 * time.Minute
-
-	if pollInterval <= 0 {
-		return defaultReconcileInterval
-	}
-	if pollInterval < syncdomain.MinPollInterval {
-		return syncdomain.MinPollInterval
-	}
-
-	return pollInterval
 }
