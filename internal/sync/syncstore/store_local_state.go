@@ -377,12 +377,8 @@ func markLocalTruthCompleteTx(ctx context.Context, tx sqlTxRunner) (bool, error)
 }
 
 func listLocalStateRows(ctx context.Context, runner sqlTxRunner) ([]syncdomain.LocalStateRow, error) {
-	return listLocalStateRowsWithQuery(ctx, runner, sqlListLocalState)
-}
-
-func listLocalStateRowsWithQuery(ctx context.Context, runner sqlTxRunner, query string) ([]syncdomain.LocalStateRow, error) {
 	var result []syncdomain.LocalStateRow
-	err := forEachLocalStateRow(ctx, runner, query, func(row *syncdomain.LocalStateRow) error {
+	err := forEachLocalStateRow(ctx, runner, sqlListLocalState, func(row *syncdomain.LocalStateRow) error {
 		result = append(result, *row)
 		return nil
 	})
@@ -476,29 +472,11 @@ func (s *SyncStore) ListMountBoundaries(ctx context.Context) ([]string, error) {
 }
 
 func listMountBoundariesTx(ctx context.Context, runner sqlTxRunner) ([]string, error) {
-	return queryPathsTx(ctx, runner, `SELECT path FROM mount_boundaries ORDER BY path`, "mount boundaries")
-}
-
-// queryPathsTx runs a query whose one column is a path and returns the
-// paths in the query's order. what names the rows in its errors.
-func queryPathsTx(ctx context.Context, runner sqlTxRunner, query, what string) ([]string, error) {
-	rows, err := runner.QueryContext(ctx, query)
+	paths, err := collectRows(ctx, runner, `SELECT path FROM mount_boundaries ORDER BY path`, nil, scanOne[string])
 	if err != nil {
-		return nil, fmt.Errorf("syncstore: listing %s: %w", what, err)
+		return nil, fmt.Errorf("syncstore: listing mount boundaries: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
 
-	var paths []string
-	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
-			return nil, fmt.Errorf("syncstore: reading %s: %w", what, err)
-		}
-		paths = append(paths, path)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: listing %s: %w", what, err)
-	}
 	return paths, nil
 }
 

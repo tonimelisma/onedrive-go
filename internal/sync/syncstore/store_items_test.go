@@ -380,7 +380,7 @@ func (d *itemDrive) changeHere() {
 			if err := deleteLocalStatePathTx(ctx, tx, row.Path); err != nil {
 				return err
 			}
-			if err := repathSubtreeTx(ctx, tx, "local_state", row.Path, to); err != nil {
+			if err := repathSubtreeTx(ctx, tx, row.Path, to); err != nil {
 				return err
 			}
 			row.Path, row.Ctime = to, d.tick()

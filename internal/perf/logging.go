@@ -16,7 +16,6 @@ import (
 // updates, and the summary Complete writes.
 type Session struct {
 	name      string
-	kind      string
 	collector *Collector
 
 	// mu guards logger, which SetLogger replaces while the updates read it.
@@ -41,7 +40,6 @@ type Session struct {
 func NewSession(
 	ctx context.Context,
 	logger *slog.Logger,
-	kind string,
 	name string,
 	interval time.Duration,
 ) (*Session, context.Context) {
@@ -49,7 +47,6 @@ func NewSession(
 	collector := NewCollector(nil)
 	session := &Session{
 		name:      name,
-		kind:      kind,
 		collector: collector,
 		logger:    logger,
 		doneCh:    make(chan struct{}),
@@ -122,7 +119,6 @@ func (s *Session) log(ctx context.Context, message string) {
 	snapshot := s.collector.Snapshot()
 	logger := s.currentLogger()
 	attrs := append([]slog.Attr{
-		slog.String("perf_kind", s.kind),
 		slog.String("perf_name", s.name),
 	}, SnapshotAttrs(&snapshot)...)
 	logger.LogAttrs(ctx, slog.LevelInfo, message, attrs...)

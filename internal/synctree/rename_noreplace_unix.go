@@ -92,7 +92,7 @@ func (r *Root) moveNoReplaceThen(srcRel, dstRel string, moved func(parents ...*o
 		err = r.normalizeDescriptorFailure(srcClean, err)
 	}
 
-	return noReplaceResult("renaming", srcClean, dstClean, err)
+	return noReplaceResult(srcClean, dstClean, err)
 }
 
 // parentFolderFlags open a parent folder only as a folder: O_DIRECTORY fails
@@ -148,14 +148,14 @@ func cleanEntryName(rel string) (string, error) {
 	return clean, nil
 }
 
-func noReplaceResult(verb, src, dst string, err error) error {
+func noReplaceResult(src, dst string, err error) error {
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, os.ErrExist):
-		return fmt.Errorf("%s %s to %s: %w", verb, src, dst, ErrTargetExists)
+		return fmt.Errorf("renaming %s to %s: %w", src, dst, ErrTargetExists)
 	default:
-		return fmt.Errorf("%s %s to %s: %w", verb, src, dst, err)
+		return fmt.Errorf("renaming %s to %s: %w", src, dst, err)
 	}
 }
 

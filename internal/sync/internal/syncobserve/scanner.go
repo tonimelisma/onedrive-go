@@ -174,7 +174,7 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullSca
 	}
 	scan := newFullScan(syncRoot, rootDevice, o.synced.Len())
 	scan.startNano = o.clock.Now().UnixNano()
-	if err := scan.noteFolder(tree, "."); err != nil {
+	if err := scan.noteRoot(tree); err != nil {
 		return nil, err
 	}
 	if flags := o.mountBoundaryFlags.Load(); flags != nil {

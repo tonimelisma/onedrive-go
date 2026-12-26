@@ -28,7 +28,7 @@ type MountRunner struct {
 // Engine reference so tests can exercise panic isolation without a real
 // engine stack.
 func (dr *MountRunner) run(ctx context.Context, fn func(context.Context) (*syncengine.Report, error)) (result *MountReport) {
-	result = dr.report(nil, nil)
+	result = dr.report(nil)
 
 	defer func() {
 		r := recover()
@@ -69,13 +69,12 @@ func (dr *MountRunner) name() string {
 	return dr.identity.MountID
 }
 
-// report is this mount's report of one outcome.
-func (dr *MountRunner) report(report *syncengine.Report, err error) *MountReport {
+// report is this mount's report of a run that gave none of its own.
+func (dr *MountRunner) report(err error) *MountReport {
 	return &MountReport{
 		SelectionIndex: dr.selectionIndex,
 		Identity:       dr.identity,
 		DisplayName:    dr.displayName,
-		Report:         report,
 		Err:            err,
 	}
 }

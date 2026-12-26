@@ -37,7 +37,7 @@ const (
 	stderrUploadSessionExpired  = "upload session expired"
 	stderrDownloadPartialResume = "resuming download from partial file"
 	// stderrSyncEnded is in the record every command logs as it ends.
-	stderrSyncEnded         = "perf_kind=command"
+	stderrSyncEnded         = "perf_name="
 	uploadSessionsSubdir    = "upload-sessions"
 	uploadSessionRecordGlob = "*.json"
 	downloadPartialGlob     = ".onedrive-go.*.partial"

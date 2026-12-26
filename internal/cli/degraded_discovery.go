@@ -95,10 +95,10 @@ func printAccountNotice(w io.Writer, displayName, email, details, what, action s
 	return nil
 }
 
-func degradedDiscoveryLogAttrs(account, endpoint string, err error) []any {
+func degradedDiscoveryLogAttrs(account string, err error) []any {
 	attrs := []any{
 		"account", account,
-		"endpoint", endpoint,
+		"endpoint", graphMeDrivesEndpoint,
 		"error", err,
 	}
 

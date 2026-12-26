@@ -302,7 +302,7 @@ func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was s
 			return moved, err
 		}
 		if c.Step.Type == syncdomain.ItemTypeFolder {
-			if err := repathSubtreeTx(ctx, tx, "local_state", was, path); err != nil {
+			if err := repathSubtreeTx(ctx, tx, was, path); err != nil {
 				return moved, err
 			}
 			moved = folderMove{from: was, to: path}

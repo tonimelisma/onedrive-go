@@ -825,7 +825,7 @@ func newCommandPerfSession(
 		interval = watchCommandPerfUpdateInterval
 	}
 
-	return perf.NewSession(ctx, logger, "command", cmd.CommandPath(), interval)
+	return perf.NewSession(ctx, logger, cmd.CommandPath(), interval)
 }
 
 func completeRootCommandPerf(cmd *cobra.Command, err error) {

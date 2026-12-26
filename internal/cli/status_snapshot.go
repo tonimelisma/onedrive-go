@@ -399,7 +399,15 @@ type liveSyncStateQuerier struct {
 func (q *liveSyncStateQuerier) QuerySyncState(
 	ctx context.Context, statePath string, root statusStoreRoot, filter syncdomain.ContentFilterConfig,
 ) *syncStateInfo {
-	return querySyncStateWithOptions(ctx, statePath, q.logger, root, filter, q.verbose, defaultVisiblePaths)
+	snapshot, err := readDriveStatusSnapshot(ctx, statePath, q.logger, filter)
+	info := buildSyncStateInfo(&snapshot, root, q.verbose, defaultVisiblePaths)
+	if storeVersion := storeVersionOf(err); storeVersion != "" {
+		info.StoreVersion = storeVersion
+	} else if err != nil {
+		info.ReadError = err.Error()
+	}
+
+	return &info
 }
 
 func buildStatusAccountsFromViews(
@@ -656,23 +664,4 @@ func buildChildStatusDrive(
 	finalizeStatusDriveState(&status)
 
 	return status
-}
-
-func querySyncStateWithOptions(
-	ctx context.Context,
-	statePath string,
-	logger *slog.Logger,
-	root statusStoreRoot,
-	filter syncdomain.ContentFilterConfig,
-	verbose bool,
-	examplesLimit int,
-) *syncStateInfo {
-	snapshot, err := readDriveStatusSnapshot(ctx, statePath, logger, filter)
-	info := buildSyncStateInfo(&snapshot, root, verbose, examplesLimit)
-	if storeVersion := storeVersionOf(err); storeVersion != "" {
-		info.StoreVersion = storeVersion
-	} else if err != nil {
-		info.ReadError = err.Error()
-	}
-	return &info
 }

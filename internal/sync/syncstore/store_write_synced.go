@@ -37,19 +37,18 @@ func prefixBounds(prefix string) (lo, hi string) {
 	return prefix, string(upper)
 }
 
-// repathSubtreeTx rewrites every path strictly below oldPath to sit below
+// repathSubtreeTx rewrites every local_state path strictly below oldPath to sit below
 // newPath. Prefix matching uses SQLite's own length() on the bound prefix so
 // multi-byte names cut at the same character boundary they are matched on.
-// table is always a fixed internal table name, never input.
-func repathSubtreeTx(ctx context.Context, tx sqlTxRunner, table, oldPath, newPath string) error {
+func repathSubtreeTx(ctx context.Context, tx sqlTxRunner, oldPath, newPath string) error {
 	oldPrefix := oldPath + "/"
 	newPrefix := newPath + "/"
 	lo, hi := prefixBounds(oldPrefix)
-	query := `UPDATE ` + table + `
+	query := `UPDATE local_state
 		SET path = ? || substr(path, length(?) + 1)
 		WHERE path >= ? AND path < ?`
 	if _, err := tx.ExecContext(ctx, query, newPrefix, oldPrefix, lo, hi); err != nil {
-		return fmt.Errorf("syncstore: moving %s subtree %s -> %s: %w", table, oldPath, newPath, err)
+		return fmt.Errorf("syncstore: moving local_state subtree %s -> %s: %w", oldPath, newPath, err)
 	}
 
 	return nil

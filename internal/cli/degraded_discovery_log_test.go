@@ -61,7 +61,7 @@ func TestDiscoverAccessibleDrives_LogsQuirkRetryEvidenceWhenDriveDiscoveryDegrad
 func TestDegradedDiscoveryLogAttrs_NonQuirkErrorsStayPlain(t *testing.T) {
 	t.Parallel()
 
-	attrs := degradedDiscoveryLogAttrs("user@example.com", "/me/drives", graph.ErrForbidden)
+	attrs := degradedDiscoveryLogAttrs("user@example.com", graph.ErrForbidden)
 
 	assert.Equal(t, []any{
 		"account", "user@example.com",

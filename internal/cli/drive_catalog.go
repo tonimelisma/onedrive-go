@@ -207,11 +207,10 @@ func discoverAccessibleDrives(
 			return nil, accountFinding{SignIn: reason}
 		}
 		logger.Warn("degrading drive-list live discovery after /me/drives failure",
-			degradedDiscoveryLogAttrs(tokenCID.String(), graphMeDrivesEndpoint, err)...,
+			degradedDiscoveryLogAttrs(tokenCID.String(), err)...,
 		)
 
-		entries := appendPrimaryDriveFallbackEntry(ctx, nil, client, cfg, tokenCID, logger)
-		return entries, accountFinding{Degraded: driveCatalogUnavailableReason}
+		return primaryDriveFallback(ctx, client, cfg, tokenCID, logger), accountFinding{Degraded: driveCatalogUnavailableReason}
 	}
 
 	var entries []driveListEntry
@@ -252,9 +251,10 @@ func appendAvailableCatalogDrive(
 	})
 }
 
-func appendPrimaryDriveFallbackEntry(
+// primaryDriveFallback lists an account's own drive alone, for when its list
+// of drives did not come.
+func primaryDriveFallback(
 	ctx context.Context,
-	entries []driveListEntry,
 	client accessibleDriveCatalogClient,
 	cfg *config.Config,
 	account driveid.CanonicalID,
@@ -266,10 +266,10 @@ func appendPrimaryDriveFallbackEntry(
 			"account", account.String(),
 			"error", err,
 		)
-		return entries
+		return nil
 	}
 
-	return appendAvailableCatalogDrive(entries, cfg, account, *primary, logger)
+	return appendAvailableCatalogDrive(nil, cfg, account, *primary, logger)
 }
 
 // unlistedSite is a SharePoint site whose document libraries could not be

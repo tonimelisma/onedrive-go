@@ -243,17 +243,17 @@ func (r *Root) setAsideVerified(v *verifiedFile, rel string) (string, error) {
 }
 
 func detachTempName() (string, error) {
-	return randomName(detachTempPrefix, detachTempSuffix)
+	return detachedName(detachTempSuffix)
 }
 
-// randomName is prefix, detachRandomBytes random bytes in hex, and suffix: a
+// detachedName is detachTempPrefix, detachRandomBytes random bytes in hex, and suffix: a
 // name no other entry of a folder holds unless a run that died left it.
-func randomName(prefix, suffix string) (string, error) {
+func detachedName(suffix string) (string, error) {
 	var random [detachRandomBytes]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return "", fmt.Errorf("naming a temporary file: %w", err)
 	}
-	return prefix + hex.EncodeToString(random[:]) + suffix, nil
+	return detachTempPrefix + hex.EncodeToString(random[:]) + suffix, nil
 }
 
 func withFd(f *os.File, fn func(fd int) error) error {

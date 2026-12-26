@@ -17,7 +17,7 @@ import (
 
 const (
 	benchBidirectionalDeltaPollTimeout = 3 * time.Minute
-	benchDefaultFixtureSlotCount       = 6
+	benchFixtureSlotCount              = 6
 )
 
 type benchBidirectionalFixtureManifest struct {
@@ -165,7 +165,7 @@ func normalizeBenchFixtureSlot(slot string) (string, error) {
 		return benchDefaultFixtureSlot, nil
 	}
 
-	for _, valid := range benchFixtureSlotIDs(benchDefaultFixtureSlotCount) {
+	for _, valid := range benchFixtureSlotIDs() {
 		if slot == valid {
 			return slot, nil
 		}
@@ -174,13 +174,13 @@ func normalizeBenchFixtureSlot(slot string) (string, error) {
 	return "", fmt.Errorf(
 		"unknown fixture slot %q (known: %s)",
 		slot,
-		strings.Join(benchFixtureSlotIDs(benchDefaultFixtureSlotCount), ", "),
+		strings.Join(benchFixtureSlotIDs(), ", "),
 	)
 }
 
-func benchFixtureSlotIDs(count int) []string {
-	slots := make([]string, 0, count)
-	for i := 0; i < count; i++ {
+func benchFixtureSlotIDs() []string {
+	slots := make([]string, 0, benchFixtureSlotCount)
+	for i := range benchFixtureSlotCount {
 		slots = append(slots, fmt.Sprintf("slot-%02d", i))
 	}
 

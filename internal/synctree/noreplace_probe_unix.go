@@ -60,7 +60,7 @@ func (s NoReplaceSupport) PutBackCanReplace() bool {
 func (r *Root) ProbeNoReplaceSupport() (support NoReplaceSupport, err error) {
 	var names [probeNameCount]string
 	for i := range names {
-		if names[i], err = randomName(detachTempPrefix, probeArtifactSuffix); err != nil {
+		if names[i], err = detachedName(probeArtifactSuffix); err != nil {
 			return NoReplaceSupport{}, err
 		}
 	}

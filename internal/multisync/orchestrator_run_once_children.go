@@ -205,11 +205,11 @@ func (c *oneShotChildRuns) runChildrenForParent(
 		return
 	}
 
-	childMounts := filterMountSpecsByKind(decisions.Mounts, MountKindChild)
+	children := childMounts(decisions.Mounts)
 	childWork, childStartup, childReports := c.orchestrator.prepareRunOnceWork(
 		ctx,
 		c.mode,
-		childMounts,
+		children,
 		decisions.Skipped,
 		c.opts,
 		nil,

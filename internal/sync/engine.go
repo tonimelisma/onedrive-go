@@ -504,7 +504,7 @@ func (e *Engine) Close(ctx context.Context) error {
 	// it is reported at Warn with the count removed, as after a sync pass: a
 	// session file that cannot be removed would otherwise go unseen.
 	if e.upkeep != nil && e.upkeep.sessionStore != nil {
-		if n, err := e.upkeep.sessionStore.CleanStale(driveops.StaleSessionAge); err != nil {
+		if n, err := e.upkeep.sessionStore.CleanStale(); err != nil {
 			e.logger.Warn("failed to clean stale sessions on close",
 				slog.Int("deleted", n),
 				slog.Any("error", err),
