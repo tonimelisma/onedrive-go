@@ -138,6 +138,7 @@ func (flow *engineFlow) recordPermissionRetryWork(
 	conditionType syncdomain.IssueType,
 	errMsg string,
 ) (*syncstore.RetryWorkRow, error) {
+	starts := flow.retryWork.startsCondition(work.Task, conditionType)
 	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, &syncstore.RetryWorkFailure{
 		Work:          work,
 		ConditionType: conditionType,
@@ -145,7 +146,7 @@ func (flow *engineFlow) recordPermissionRetryWork(
 	if err != nil {
 		return nil, err
 	}
-	if row.AttemptCount == 1 {
+	if starts {
 		flow.deps.logger.Warn("Not syncing "+work.Path+": "+errMsg,
 			slog.String("condition_type", string(conditionType)),
 		)

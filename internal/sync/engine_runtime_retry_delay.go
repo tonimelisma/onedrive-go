@@ -1,5 +1,5 @@
 // The delays a completion records: the retry curve for each failure decision
-// and condition, and the supersede streaks that park a wedged action.
+// and condition, and the count that has a step refused as stale wait.
 
 package sync
 
@@ -11,7 +11,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -66,7 +65,7 @@ func reconcileRetryDelay(jitter retry.JitterSource) func(int) time.Duration {
 }
 
 // durableRecheckRetryDelay is the durable curve, by attempt from 0: it doubles
-// from durableRecheckDelay to an hour. A wedged action is parked on it too.
+// from durableRecheckDelay to an hour. A step that keeps going stale waits on it too.
 func durableRecheckRetryDelay(attempt int) time.Duration {
 	delay := durableRecheckDelay
 	for range attempt {
@@ -79,118 +78,61 @@ func durableRecheckRetryDelay(attempt int) time.Duration {
 	return delay
 }
 
-// supersedeParkThreshold is how many consecutive identical supersedes of one
-// action make it wedged. Below it a supersede replans at once and
-// keeps no retry work (R-2.8.10), as truth moving on between the look and
-// execution should. From it on the action is parked in retry_work with
-// exponential backoff: a precondition that can never hold costs one attempt
-// per backoff step instead of a hot replan loop in watch mode, the parked
-// action shows in status as a retrying item, and the park outlives the run.
-const supersedeParkThreshold = supersedeStreakWarnThreshold
+// staleTriesAtOnce is how often a step may be tried in vain, stale or failed,
+// and still be decided again at once when it turns out to be stale: truth moved on
+// between the look and the step, and the next look absorbs it. From then on it
+// waits: a precondition that can never hold costs one try per wait instead of a hot
+// loop in a watch, and status lists it as retrying.
+const staleTriesAtOnce = 2
 
-// isParked reports whether the action was tried in vain as often as a parked
-// one: one more supersede is the next step of its backoff, not the first of a new
-// streak, which would hide it from status and start the backoff over.
-func (flow *engineFlow) isParked(r *syncexec.Completion) bool {
-	row, held := flow.retryWork.row(r.Step.Task())
-
-	return held && row.ConditionType == "" && row.AttemptCount >= supersedeParkThreshold
-}
-
-// parkedRetryDelay is the durable curve from the attempt an action is parked at.
-func parkedRetryDelay(attempt int) time.Duration {
-	return durableRecheckRetryDelay(attempt + 1 - supersedeParkThreshold)
-}
-
-// parkWedgedAction persists a wedged action in retry_work, the durable owner
-// of per-action retry timing. The row is keyed by the action, so a replan that
-// plans something else prunes it and a success resolves it. Each supersede of
-// the streak was an attempt, so status lists the action from the first park on.
-func (flow *engineFlow) parkWedgedAction(
-	ctx context.Context, r *syncexec.Completion, streak int,
-) error {
-	work := retryWorkOf(r.StepWork)
-	failure := &syncstore.RetryWorkFailure{Work: work, Refusals: streak}
-	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, failure, parkedRetryDelay)
-	if err != nil {
-		return fmt.Errorf("park wedged action %s: %w", r.Path, err)
+// staleRetryDelay is the wait of a step refused as stale, by attempt from 0: none,
+// and then the durable curve.
+func staleRetryDelay(attempt int) time.Duration {
+	if attempt < staleTriesAtOnce {
+		return 0
 	}
-	flow.deps.logger.Debug("parked an action that keeps going stale",
-		slog.String("run_id", flow.runID),
-		slog.String("path", work.Path),
-		slog.String("step", r.Step.String()),
-		slog.Int("attempt_count", row.AttemptCount),
-		slog.Time("next_retry_at", row.Due()),
-	)
 
-	return nil
+	return durableRecheckRetryDelay(attempt - staleTriesAtOnce)
 }
 
-// supersedeStreakWarnThreshold is how many consecutive supersedes of the same
-// action make the stall visible at Warn. One or two are ordinary: truth moved
-// on between planning and execution and the replan absorbs it.
-const supersedeStreakWarnThreshold = 3
-
-// recordSupersede logs every superseded completion at Debug and warns once
-// when the same action keeps being superseded, so a precondition that can
-// never hold is visible instead of a silent stall.
-func (flow *engineFlow) recordSupersede(r *syncexec.Completion) int {
-	key := r.Step.Task()
-	flow.supersedeStreaks[key]++
-	streak := flow.supersedeStreaks[key]
-
+// recordStaleTry counts a try that was refused as stale in the step's retry work,
+// as any failure is, so a plan without the step forgets it and its success resolves
+// it. Each is logged at Debug, and the first of a run that has the step wait is warned about.
+func (flow *engineFlow) recordStaleTry(ctx context.Context, r *syncexec.Completion) error {
+	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store,
+		&syncstore.RetryWorkFailure{Work: retryWorkOf(r.StepWork)}, staleRetryDelay)
+	if err != nil {
+		return fmt.Errorf("record stale try of %s: %w", r.Path, err)
+	}
 	reason := r.ErrMsg
 	if r.Err != nil {
 		reason = r.Err.Error()
 	}
-	logger := flow.deps.logger
-	logger.Debug("action superseded; replanning",
+	flow.deps.logger.Debug("action superseded; replanning",
+		slog.String("run_id", flow.runID),
 		slog.String("step", r.Step.String()),
 		slog.String("path", r.Path),
 		slog.String("old_path", r.OldPath),
-		slog.Int("consecutive", streak),
+		slog.Int("attempt_count", row.AttemptCount),
+		slog.Time("next_retry_at", row.Due()),
 		slog.String("reason", reason),
 	)
-	if streak == supersedeStreakWarnThreshold {
-		// Once per streak: a file that is rewritten continuously also lands
-		// here, and it must not warn on every pass.
-		// The console shows the path and a plain reason; the raw chain (with
-		// item IDs) and the classification travel as internal fields that
-		// only the log file and --verbose show.
-		attrs := []any{slog.String("path", r.Path)}
-		if r.OldPath != "" && r.OldPath != r.Path {
-			attrs = append(attrs, slog.String("from", r.OldPath))
-		}
-		attrs = append(attrs,
+	if !flow.retryWork.startsToWaitAsStale(row) {
+		return nil
+	}
+	// The console shows the path and a plain reason; the raw chain (with item IDs)
+	// and the rest travel as internal fields that only the log file and --verbose show.
+	attrs := []any{slog.String("path", r.Path)}
+	if r.OldPath != "" && r.OldPath != r.Path {
+		attrs = append(attrs, slog.String("from", r.OldPath))
+	}
+	flow.deps.logger.Warn("A planned change keeps going stale before it can run; sync parks it and retries with backoff",
+		append(attrs,
 			slog.String("reason", "it no longer matches what sync planned"),
 			slog.String("step", r.Step.String()),
-			slog.Int("supersede_streak", streak),
+			slog.Int("attempt_count", row.AttemptCount),
 			slog.String("error_detail", reason),
-		)
-		logger.Warn("A planned change keeps going stale before it can run; sync parks it and retries with backoff", attrs...)
-	}
+		)...)
 
-	return streak
-}
-
-// pruneSupersedeStreaks forgets the streaks of actions a new plan no longer
-// contains, an empty plan included: a plan that dropped the action means its
-// supersedes were not consecutive, so it cannot be wedged.
-func (flow *engineFlow) pruneSupersedeStreaks(plan *stepPlan) {
-	if len(flow.supersedeStreaks) == 0 {
-		return
-	}
-	planned := map[syncdecide.Task]bool{}
-	for _, work := range plan.Steps {
-		planned[work.Step.Task()] = true
-	}
-	for key := range flow.supersedeStreaks {
-		if !planned[key] {
-			delete(flow.supersedeStreaks, key)
-		}
-	}
-}
-
-func (flow *engineFlow) clearSupersedeStreak(r *syncexec.Completion) {
-	delete(flow.supersedeStreaks, r.Step.Task())
+	return nil
 }

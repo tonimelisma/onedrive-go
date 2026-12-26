@@ -167,14 +167,16 @@ tagged boundary fact to block descendants.
 
 ## `retry_work`
 
-`retry_work` is the durable ledger for exact work that failed, aligned with the
-work of the latest plan:
+`retry_work` is the durable ledger for exact work that was tried in vain, aligned
+with the work of the latest plan:
 
 - what the work is: `item`, and the step on it: `side` and `kind`
 - where it was at its last attempt or plan, for `status`: `path`, `old_path`
 - when it is tried again: `last_try_at`, when the last try was, and `wait`, how
   long after it the next one is due
-- `attempt_count`, which sets the next wait and says when `status` lists it
+- `attempt_count`, the tries in vain since the last success, failed or refused as
+  stale, which sets the next wait and says when `status` lists it. A count belongs to
+  what holds the work up: another `condition_type`, or none, starts another count
 - `condition_type`, the condition only the user can clear that refused it
 
 An item has one row for a kind of step on a side, so a file whose folder is renamed
