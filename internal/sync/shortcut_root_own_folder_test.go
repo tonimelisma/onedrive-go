@@ -51,6 +51,7 @@ func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 			t.Parallel()
 
 			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{
+				GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) { return nil, graph.ErrNotFound },
 				ListChildrenRecursiveFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) {
 					return []graph.Item{{
 						ID: "f", Name: "friends.txt", Size: int64(len("mine\n")), QuickXorHash: syncfixture.HashContentQuickXor(t, "mine\n"),

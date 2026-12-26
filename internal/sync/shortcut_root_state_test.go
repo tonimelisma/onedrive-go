@@ -114,7 +114,7 @@ func TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain(t *testing.T) 
 	for range 3 {
 		changed, placeErr := eng.shortcutRoots().place(t.Context(), placementScan{})
 		require.NoError(t, placeErr, "a blocked cleanup is durable state, not a pass failure")
-		assert.False(t, changed)
+		assert.False(t, changed.changed)
 	}
 	assert.Equal(t, 1, strings.Count(logBuf.String(), "level=WARN"), "only the change warns")
 	assert.Contains(t, logBuf.String(), "Could not remove the local copy of removed shared folder Docs")

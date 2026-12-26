@@ -1369,7 +1369,9 @@ changes only the drive's own store.
 and its shortcut to the same place: it reads the records, takes the step
 `syncshortcut.NextPlaceStep` gives for each, and records what became of it. It
 runs before the plan and again after the plan's actions, since those free names
-and make or move the folders above. In a watch, a change of a shared folder's
+and make or move the folders above. Whether an item of the drive's own leaves a
+name is read from the decision and never worked out here
+([sync-shortcut.md](sync-shortcut.md)). In a watch, a change of a shared folder's
 folder asks for a new plan like any other change here, and the plan's scan and
 its delete hold come before the placement. Only the parent engine makes, moves or
 removes these folders and moves or deletes the shortcuts, by binding item ID;

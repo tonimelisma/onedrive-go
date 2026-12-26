@@ -298,7 +298,11 @@ func (flow *engineFlow) buildPlan(
 	ctx context.Context, mode syncdomain.SyncMode, opts RunOptions, observation *currentObservation,
 ) (*runtimePlan, error) {
 	start := flow.deps.now()
-	policy, approved, err := flow.itemPolicy(ctx, opts, observation)
+	approved, err := flow.approvedHeldDeletes(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	policy, err := flow.itemPolicy(ctx, approved, observation)
 	if err != nil {
 		return nil, err
 	}
@@ -359,24 +363,21 @@ func (flow *engineFlow) buildPlan(
 	}, nil
 }
 
-// itemPolicy is what a decision needs besides the look.
+// itemPolicy is what a decision needs besides the look. approved are the deletes the
+// user confirmed.
 func (flow *engineFlow) itemPolicy(
-	ctx context.Context, opts RunOptions, observation *currentObservation,
-) (*syncdecide.Policy, []syncdomain.HeldDelete, error) {
+	ctx context.Context, approved []syncdomain.HeldDelete, observation *currentObservation,
+) (*syncdecide.Policy, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, fmt.Errorf("sync: building current plan from observed state: %w", err)
-	}
-	approved, err := flow.approvedHeldDeletes(ctx, opts)
-	if err != nil {
-		return nil, nil, err
+		return nil, fmt.Errorf("sync: building current plan from observed state: %w", err)
 	}
 	recent, err := flow.deps.store.RecentUnconfirmedDeletes(ctx, flow.deps.now().Add(-syncdomain.DeleteSafetyWindow))
 	if err != nil {
-		return nil, nil, fmt.Errorf("sync: reading the recent deletes the hold counts: %w", err)
+		return nil, fmt.Errorf("sync: reading the recent deletes the hold counts: %w", err)
 	}
 	boundaries, err := flow.deps.store.ListMountBoundaries(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("sync: reading the recorded mount points the hold guards: %w", err)
+		return nil, fmt.Errorf("sync: reading the recorded mount points the hold guards: %w", err)
 	}
 	policy := &syncdecide.Policy{
 		Approved: map[syncdecide.ItemDelete]bool{}, MountPoints: map[syncdecide.Key]bool{},
@@ -395,14 +396,14 @@ func (flow *engineFlow) itemPolicy(
 		policy.Approved[syncdecide.ItemDelete{ID: approved[i].ItemID, From: decideSide(approved[i].Side)}] = true
 	}
 	if len(boundaries) == 0 {
-		return policy, approved, nil
+		return policy, nil
 	}
 	items := knownItems(&observation.items.known)
 	for _, boundary := range boundaries {
 		for key, x := range items {
 			path, err := syncdecide.PathOf(items.find, syncdecide.Here, x.Sides[syncdecide.Here].On())
 			if err != nil {
-				return nil, nil, fmt.Errorf("sync: looking for the item at mount point %s: %w", boundary, err)
+				return nil, fmt.Errorf("sync: looking for the item at mount point %s: %w", boundary, err)
 			}
 			if path == boundary {
 				policy.MountPoints[key] = true
@@ -410,7 +411,7 @@ func (flow *engineFlow) itemPolicy(
 		}
 	}
 
-	return policy, approved, nil
+	return policy, nil
 }
 
 func decideSide(side syncdomain.DeleteSafetySide) syncdecide.Side {

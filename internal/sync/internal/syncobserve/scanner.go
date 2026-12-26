@@ -81,6 +81,7 @@ const (
 //  3. Case collision detection (sequential) over the new and changed entries.
 func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (ScanResult, error) {
 	syncRoot := tree.Path()
+	o.syncRootPath, o.atKept = syncRoot, nil
 	o.logScanStart(ctx, syncRoot)
 	defer func() { o.scanLog.active = false }()
 
