@@ -2,7 +2,7 @@ Status: 2 drives, 1 shared folder: 1 paused, 1 with issues, 1 account needs sign
 
 Account: Alice Example <alice@example.com>
   Organization: Contoso
-  Alice Example's personal OneDrive
+  alice@example.com
     Folder: /Users/alice/OneDrive
     Status: Issues
     Files: 42
@@ -39,6 +39,6 @@ Account: Bob Example <bob@example.com>
   Organization: Example Corp
   Sign-in required: The saved login for this account is invalid or unreadable.
   Action: Run 'onedrive-go login' to sign in.
-  OneDrive - Example Corp
+  bob@example.com
     Folder: /Users/bob/WorkDrive
     Status: Paused

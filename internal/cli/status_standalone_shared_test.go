@@ -31,7 +31,7 @@ func TestBuildConfiguredStatusDrive_StandaloneSharedFolderIsItsOwnDrive(t *testi
 	cid := sharedFolderCID(t)
 	drive := &config.Drive{SyncDir: "/tmp/shared-root", DisplayName: "Alice Smith's Docs"}
 
-	status := buildConfiguredStatusDrive(t.Context(), &config.Config{}, cid, drive, nil, &mockSyncStateQuerier{})
+	status := buildConfiguredStatusDrive(t.Context(), &config.Config{}, config.DefaultCatalog(), cid, drive, &mockSyncStateQuerier{})
 
 	assert.Empty(t, status.NamespaceID,
 		"a separately configured shared folder is a standalone drive, not one inside a drive")
@@ -52,7 +52,7 @@ func TestBuildConfiguredStatusDrive_StandaloneSharedFolderShowsUserFacingIdentit
 	cid := sharedFolderCID(t)
 	drive := &config.Drive{SyncDir: "/tmp/shared-root", DisplayName: "Alice Smith's Docs"}
 
-	status := buildConfiguredStatusDrive(t.Context(), &config.Config{}, cid, drive, nil, &mockSyncStateQuerier{})
+	status := buildConfiguredStatusDrive(t.Context(), &config.Config{}, config.DefaultCatalog(), cid, drive, &mockSyncStateQuerier{})
 
 	assert.Equal(t, "Alice Smith's Docs", status.Name)
 	assert.NotContains(t, status.Name, "srcdrive",
@@ -69,7 +69,7 @@ func TestBuildConfiguredStatusDrive_SharedFolderWithoutANameFallsBackToReadableN
 
 	cid := sharedFolderCID(t)
 
-	status := buildConfiguredStatusDrive(t.Context(), &config.Config{}, cid, &config.Drive{SyncDir: "/tmp/x"}, nil, &mockSyncStateQuerier{})
+	status := buildConfiguredStatusDrive(t.Context(), &config.Config{}, config.DefaultCatalog(), cid, &config.Drive{SyncDir: "/tmp/x"}, &mockSyncStateQuerier{})
 
 	assert.NotEmpty(t, status.Name)
 	assert.NotEqual(t, cid.String(), status.Name,

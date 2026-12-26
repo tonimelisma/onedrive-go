@@ -134,7 +134,7 @@ func TestBuildConfiguredDriveEntries_StateMatchesStatus(t *testing.T) {
 		entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), syncQ, testDriveLogger(t))
 		require.Len(t, entries, 1)
 
-		status := buildConfiguredStatusDrive(t.Context(), cfg, cid, &drive, &statusAccount{}, syncQ)
+		status := buildConfiguredStatusDrive(t.Context(), cfg, config.DefaultCatalog(), cid, &drive, syncQ)
 		assert.Equal(t, status.State, entries[0].State, name)
 	}
 
