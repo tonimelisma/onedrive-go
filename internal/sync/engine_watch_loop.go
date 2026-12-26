@@ -268,7 +268,7 @@ func (rt *engineFlow) runLiveStep(
 	case batch, ok := <-recvIf(observe, rt.resources.remoteBatches):
 		return rt.handleWatchRemoteBatchSignal(ctx, &batch, ok)
 	case result := <-rt.resources.refreshResults:
-		return false, rt.applyRemoteRefreshResult(ctx, &result)
+		return false, rt.applyFullRefresh(ctx, &result)
 	case <-p.maintenanceC:
 		rt.handleMaintenanceTick(ctx)
 		return false, nil
@@ -377,7 +377,7 @@ func (rt *engineFlow) handleWatchRemoteBatchSignal(
 		return false, nil
 	}
 
-	return false, rt.handleRemoteObservationBatch(ctx, batch)
+	return false, rt.applyPoll(ctx, batch)
 }
 
 func (rt *engineFlow) appendReadyFrontier(ready []*syncexec.StepWork) {

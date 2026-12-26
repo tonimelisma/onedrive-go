@@ -254,8 +254,8 @@ func TestRunOnce_DownloadOnly_DefersEditDeleteRecreateUpload(t *testing.T) {
 	}}, "")
 
 	syncfixture.WriteLocalFile(t, syncRoot, "edit-delete.txt", "locally modified content")
-	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-current"))
-	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
+	require.NoError(t, eng.store.CommitObservation(ctx, nil, "token-current", driveID))
+	syncstoretest.SaveNextFullCheckForTest(t, eng.store, time.Now().Add(syncdomain.FullRemoteRefreshInterval))
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncDownloadOnly, RunOptions{})
 	require.NoError(t, err, "RunOnce")
@@ -472,7 +472,7 @@ func TestBuildDryRunCurrentActionPlan_UsesScratchCommittedSnapshots(t *testing.T
 		ItemID: "stale-remote", Name: "stale-remote.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: "stale-remote-hash", Size: 6, Mtime: time.Now().UnixNano(), ETag: "etag-stale",
 	})
-	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-live-before-dry-run"))
+	require.NoError(t, eng.store.CommitObservation(ctx, nil, "token-live-before-dry-run", driveID))
 
 	syncfixture.WriteLocalFile(t, syncRoot, "fresh-local.txt", "fresh-local")
 
@@ -1128,7 +1128,7 @@ func TestRunOnce_DeltaExpired_AutoRetry(t *testing.T) {
 		ItemID: "seed-1",
 	}}
 	seedSyncedState(t, eng.store, ctx, seedOutcomes, "stale-token")
-	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
+	syncstoretest.SaveNextFullCheckForTest(t, eng.store, time.Now().Add(syncdomain.FullRemoteRefreshInterval))
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err, "RunOnce")
@@ -1374,8 +1374,8 @@ func TestRunOnce_UploadOnly_ReportsDeferredRemoteMirrorDriftWithoutFreshDelta(t 
 		ItemID: "item-edit", Name: "remote-edit.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: "remote-hash-new", Size: 19, Mtime: time.Now().UnixNano(), ETag: "etag-edit-new",
 	})
-	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-current"))
-	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
+	require.NoError(t, eng.store.CommitObservation(ctx, nil, "token-current", driveID))
+	syncstoretest.SaveNextFullCheckForTest(t, eng.store, time.Now().Add(syncdomain.FullRemoteRefreshInterval))
 
 	report, runErr := eng.RunOnce(ctx, syncdomain.SyncUploadOnly, RunOptions{})
 	require.NoError(t, runErr, "RunOnce")
@@ -1436,8 +1436,8 @@ func TestRunOnce_DownloadOnly_DoesNotOverrideLocalDeleteWhenRemoteAlsoChanged(t 
 		ItemID: "item-dl", Name: "retry-download.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: downloadHash, Size: 18, Mtime: time.Now().UnixNano(), ETag: "etag-dl",
 	})
-	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-current"))
-	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
+	require.NoError(t, eng.store.CommitObservation(ctx, nil, "token-current", driveID))
+	syncstoretest.SaveNextFullCheckForTest(t, eng.store, time.Now().Add(syncdomain.FullRemoteRefreshInterval))
 
 	report, runErr := eng.RunOnce(ctx, syncdomain.SyncDownloadOnly, RunOptions{})
 	require.NoError(t, runErr, "RunOnce")

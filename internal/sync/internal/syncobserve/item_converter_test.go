@@ -293,10 +293,11 @@ func TestFullDelta_AShortcutIsToldToItsRecordAndNotToTheTree(t *testing.T) {
 				DriveID: driveid.New(synctest.TestDriveID), Logger: synctest.TestLogger(t), ShortcutNamespaceID: "me",
 				ProtectedRoots: func() []syncshortcut.ProtectedRoot { return []syncshortcut.ProtectedRoot{known} },
 			})
-			items, _, topology, err := obs.FullDeltaWithShortcutTopology(t.Context(), "saved")
+			window, err := obs.ChangeList(t.Context(), "saved")
 			require.NoError(t, err)
-			require.Len(t, items, 1)
-			assert.Equal(t, "docs", items[0].ItemID)
+			require.Len(t, window.Items, 1)
+			assert.Equal(t, "docs", window.Items[0].ItemID)
+			topology := window.Topology
 			assert.Equal(t, c.upserts, topology.Upserts)
 			assert.Equal(t, c.deletes, topology.Deletes)
 			assert.Empty(t, topology.Unavailable)

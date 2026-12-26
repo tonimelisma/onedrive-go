@@ -568,9 +568,14 @@ sync-tree mutators and remote Graph content mutators; the allowed side effects
 are operational setup/housekeeping and scratch artifacts, not local or
 remote content mutation. Live, dry-run, watch bootstrap, and steady-state watch
 replans all use that same current-plan pipeline; they differ only in how they
-collected the observed state, whether the executor runs, and whether a
-deferred cursor commit is present. A one-shot pass and a watch's start do not
-differ at all (`runCurrentPlan`).
+collected the observed state and whether the executor runs. A one-shot pass
+and a watch's start do not differ at all (`runCurrentPlan`).
+Every listing of OneDrive is saved in one way (`saveObservation`): what it says
+of the shortcuts first, then its items, the position after them and the time of
+the next full check in one transaction (`CommitObservationWindow`). A run that
+ends before that reads the same window again; one that ends after it goes on
+from the position, since what it has yet to decide is read from the store
+(`TestRunOnce_ARunThatEndsAfterItsListingGoesOnFromIt`).
 The top-level coordinators should stay at that stage level rather than
 inlining store reads, durable prune/load logic, or runtime-start
 bookkeeping. The same rule applies to the explicit runtime-start and
@@ -816,13 +821,13 @@ it, and `directReader` reads it by its ID.
 A 410 means a stretch of changes will never be reported, deletes included. So
 every recovery is the full refresh above, not a token-less enumeration
 that adds to the stored tree: what was deleted while the token aged out is only
-missing from a listing. One-shot drive-root observation falls through to
-`executeDriveRootFullObservation`, watch mode's remote observer calls the same
-function through `RemoteObserverInputs.DeltaExpiredRecovery` and continues from its token, and
-mount-root delta lists the whole folder again. The recovery is marked as a
+missing from a listing. A drive and a shared folder are listed by one function,
+`observeRoot`, from a position or, without one, whole. It says when it cannot go
+on from the position, and who asked lists everything instead: a one-shot look at
+once (`observeCurrentRoot`), the watch no sooner than `relistMinInterval`
+(15 min) after the last time (`RootWatch`). The recovery is marked as a
 full refresh, so the cadence restarts from it (R-2.15.3). In watch mode a recovery
-that fails backs off like any failed poll and keeps the expired token, and
-recoveries are at least `expiredDeltaRecoveryMinInterval` (15 min) apart, so
+that fails backs off like any failed poll and keeps the expired token, so
 one that fails the same way every time cannot re-enumerate the drive in a hot
 loop (`TestWatch_RepeatedlyFailingRecoveryBacksOff`). A
 one-shot run's own poll never gives up a token on sustained 5xx; only watch mode
@@ -1092,17 +1097,11 @@ listing showing it yet, so its note stays until a listing that began after the
 attempt ended lacks the item ([sync-store.md](sync-store.md), Files begun on
 OneDrive). A steady-state replan observes the local tree only, so the watch
 says when its last listing began (`noteListing`, `remoteBegan`): every batch of
-the primary watch carries the time its poll began (`pollStartedAt`, read from
-the observer's clock before the first page is asked for), and a poll that
-returned no items sends a batch that carries only that time (`PollOnly`: no items
-and no token, so it commits nothing and replans nothing;
-[sync-observation.md](sync-observation.md)). A poll counts only when no create
+the watch of the synced root carries the time its poll began (`PollStartedAt`,
+read from the run's clock before the first page is asked for), one that returned
+no items too ([sync-observation.md](sync-observation.md)). A poll counts only when no create
 was under way at its start and it began after the last failed one ended
 (`watchCreateAttempts`, `notePoll`), which the loop goroutine keeps in memory.
-A mount-root engine's poll goroutine stamps its batches the same way, from
-the run's clock (`watchMountRootRemote`); a mount-root poll that saw no
-events already hands over a whole batch, since its findings manage the
-read-denied issue type it clears, so it needs no poll-only batch.
 The next look then drops a note whose file is gone here, and an empty file that
 did land is deleted, or filled when its file is still here
 (`TestLoop_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile`,
@@ -1625,7 +1624,7 @@ each delivers the panic through the error path it already had:
 - The full-refresh goroutine (`runFullRemoteRefreshAsync`) recovers in
   `recoverFullRemoteRefreshPanic` and sends a refresh result carrying
   `fatalErr` over `refreshResults`, the channel a finished refresh uses, so
-  the loop learns of it in order. `applyRemoteRefreshResult` marks the refresh
+  the loop learns of it in order. `applyFullRefresh` marks the refresh
   finished and returns that error, which fails the mount: the same reasoning
   as the observer case, since the ordinary retry-when-idle path would repeat
   the bug at every refresh interval while the mount's status read healthy.

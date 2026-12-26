@@ -21,6 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -522,7 +523,7 @@ func seedSyncedState(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context
 	}
 
 	if deltaToken != "" {
-		require.NoError(t, mgr.CommitObservationCursor(ctx, driveid.New(syncfixture.EngineTestDriveID), deltaToken), "seed CommitObservationCursor")
+		require.NoError(t, mgr.CommitObservation(ctx, nil, deltaToken, driveid.New(syncfixture.EngineTestDriveID)), "seed CommitObservationCursor")
 	}
 }
 
@@ -672,4 +673,19 @@ func drainCompletionForTest(
 	done, err := rt.takeDrainStep(ctx, p)
 	require.NoError(t, err)
 	assert.False(t, done)
+}
+
+// buildPrimaryWatchBatch is what a poll of the synced root hands the loop.
+func buildPrimaryWatchBatch(items []syncdomain.ObservedItem, position string) syncobserve.RemoteObservationBatch {
+	batch := syncobserve.RemoteObservationBatch{
+		ObservationMode: syncdomain.RemoteObservationModeDelta,
+		Observed:        items,
+		Findings:        newRemoteObservationFindingsBatch(),
+		ApplyAck:        make(chan error, 1),
+	}
+	if len(items) > 0 {
+		batch.CursorToken = position
+	}
+
+	return batch
 }

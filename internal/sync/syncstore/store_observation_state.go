@@ -51,10 +51,6 @@ func remoteRefreshIntervalForMode(mode syncdomain.RemoteObservationMode) time.Du
 	}
 }
 
-func applyRemoteRefreshSchedule(state *syncdomain.ObservationState, at time.Time, mode syncdomain.RemoteObservationMode) {
-	state.NextFullRemoteRefreshAt = syncdomain.StoredTimeNano(at.Add(remoteRefreshIntervalForMode(mode)))
-}
-
 func (s *SyncStore) contentDriveIDForRead(
 	ctx context.Context,
 	fallback driveid.ID,
@@ -119,104 +115,6 @@ func (s *SyncStore) ReadObservationState(ctx context.Context) (*syncdomain.Obser
 	return state, nil
 }
 
-func (s *SyncStore) CommitObservationCursor(
-	ctx context.Context,
-	driveID driveid.ID,
-	cursor string,
-) error {
-	previousCursor := ""
-	err := s.updateDriveObservationState(ctx, driveID, "observation cursor", func(state *syncdomain.ObservationState) {
-		previousCursor = state.Cursor
-		state.Cursor = cursor
-	})
-	if err != nil {
-		return err
-	}
-	// The cursor is a delta link, which can carry a token: never its value.
-	if previousCursor != cursor {
-		s.logger.Debug("observation cursor saved",
-			slog.String("drive_id", driveID.String()),
-			slog.Bool("first", previousCursor == ""),
-		)
-	}
-
-	return nil
-}
-
-func (s *SyncStore) MarkFullRemoteRefresh(
-	ctx context.Context,
-	driveID driveid.ID,
-	at time.Time,
-	mode syncdomain.RemoteObservationMode,
-) error {
-	var nextRefresh int64
-	err := s.updateDriveObservationState(ctx, driveID, "full remote refresh",
-		func(state *syncdomain.ObservationState) {
-			applyRemoteRefreshSchedule(state, at, mode)
-			nextRefresh = state.NextFullRemoteRefreshAt
-		},
-	)
-	if err != nil {
-		return err
-	}
-	s.logger.Debug("full remote refresh recorded",
-		slog.String("drive_id", driveID.String()),
-		slog.String("mode", string(mode)),
-		storedTimeAttr("next_refresh_at", nextRefresh),
-	)
-
-	return nil
-}
-
-// RecordUndecidedRefresh records whether a full refresh lacked a shortcut it
-// could not ask about, after MarkFullRemoteRefresh. One that did makes the next
-// full refresh due after undecidedRefreshDelay of the streak of such refreshes, so
-// a question that keeps failing does not have the drive listed every minute
-// forever; a refresh that decides every shortcut ends the streak. It reports
-// whether the deadline moved.
-func (s *SyncStore) RecordUndecidedRefresh(
-	ctx context.Context,
-	driveID driveid.ID,
-	at time.Time,
-	undecided bool,
-) (bool, error) {
-	changed := false
-	var streakBefore, streak int
-	var nextRefresh int64
-	err := s.updateDriveObservationState(ctx, driveID, "undecided refresh",
-		func(state *syncdomain.ObservationState) {
-			streakBefore = state.UndecidedRefreshStreak
-			if !undecided {
-				state.UndecidedRefreshStreak = 0
-				return
-			}
-			state.UndecidedRefreshStreak++
-			streak = state.UndecidedRefreshStreak
-			deadline := syncdomain.StoredTimeNano(at.Add(undecidedRefreshDelay(state.UndecidedRefreshStreak)))
-			if !syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) || state.NextFullRemoteRefreshAt > deadline {
-				state.NextFullRemoteRefreshAt = deadline
-				changed = true
-			}
-			nextRefresh = state.NextFullRemoteRefreshAt
-		},
-	)
-	if err != nil {
-		return changed, err
-	}
-	switch {
-	case undecided:
-		s.logger.Debug("full remote refresh left a shortcut undecided",
-			slog.Int("streak", streak),
-			slog.Bool("deadline_moved", changed),
-			storedTimeAttr("next_refresh_at", nextRefresh),
-		)
-	case streakBefore > 0:
-		s.logger.Debug("full remote refresh decided every shortcut", slog.Int("ended_streak", streakBefore))
-	}
-
-	return changed, nil
-}
-
 // undecidedRefreshDelay is how soon a full refresh follows the streak-th
 // consecutive one that left a shortcut undecided: UndecidedRefreshDelay,
 // doubling per refresh, up to the normal cadence.
@@ -230,35 +128,6 @@ func undecidedRefreshDelay(streak int) time.Duration {
 	}
 
 	return delay
-}
-
-func (s *SyncStore) ClampFullRemoteRefreshDeadline(
-	ctx context.Context,
-	driveID driveid.ID,
-	notAfter time.Time,
-) (bool, error) {
-	if notAfter.IsZero() {
-		return false, nil
-	}
-
-	deadline := syncdomain.StoredTimeNano(notAfter)
-	changed := false
-	err := s.updateDriveObservationState(ctx, driveID, "full remote refresh clamp",
-		func(state *syncdomain.ObservationState) {
-			if !syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) || state.NextFullRemoteRefreshAt > deadline {
-				state.NextFullRemoteRefreshAt = deadline
-				changed = true
-			}
-		},
-	)
-	if err == nil && changed {
-		s.logger.Debug("full remote refresh pulled forward",
-			slog.String("drive_id", driveID.String()),
-			storedTimeAttr("next_refresh_at", deadline),
-		)
-	}
-
-	return changed, err
 }
 
 func (s *SyncStore) contentDriveID() driveid.ID {
@@ -517,41 +386,25 @@ func (s *SyncStore) setReleasing(ctx context.Context, releasing bool) error {
 func (s *SyncStore) updateObservationState(
 	ctx context.Context,
 	update func(*syncdomain.ObservationState),
-) error {
-	return s.updateDriveObservationState(ctx, driveid.ID{}, "observation state", update)
-}
-
-// updateDriveObservationState is updateObservationState for a caller that
-// knows the content drive: a store that belongs to another drive refuses the
-// change, and one that names none yet records it. what names the change in
-// an error.
-func (s *SyncStore) updateDriveObservationState(
-	ctx context.Context,
-	driveID driveid.ID,
-	what string,
-	update func(*syncdomain.ObservationState),
 ) (err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
-		return fmt.Errorf("syncstore: begin %s update: %w", what, err)
+		return fmt.Errorf("syncstore: begin observation state update: %w", err)
 	}
 	defer func() {
-		err = finalizeTxRollback(err, tx, "syncstore: rollback "+what+" update")
+		err = finalizeTxRollback(err, tx, "syncstore: rollback observation state update")
 	}()
 
 	state, err := readObservationStateFromTx(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if ensureErr := s.ensureContentDriveIDTx(ctx, tx, driveID, state); ensureErr != nil {
-		return ensureErr
-	}
 	update(state)
 	if writeErr := s.writeObservationStateTx(ctx, tx, state); writeErr != nil {
 		return writeErr
 	}
 	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: commit %s update: %w", what, err)
+		return fmt.Errorf("syncstore: commit observation state update: %w", err)
 	}
 
 	return nil

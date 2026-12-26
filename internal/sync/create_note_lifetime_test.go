@@ -622,6 +622,7 @@ func newPollWatchTestWith(t *testing.T, placeholder string) *pollWatchTest {
 	}))
 
 	judgeCreates(t, rt, bl) // sees that the file is gone here
+	rt.rootReadable = true  // as the look a watch begins with left it
 
 	return &pollWatchTest{remote: remote, eng: eng, rt: rt, bl: bl, clock: clock, root: root}
 }
@@ -632,12 +633,12 @@ func newPollWatchTestWith(t *testing.T, placeholder string) *pollWatchTest {
 func (w *pollWatchTest) poll(t *testing.T, startedAt time.Time, withEvents bool) int {
 	t.Helper()
 
-	batch := syncobserve.RemoteObservationBatch{Source: syncobserve.RemoteObservationBatchPrimaryWatch, PollStartedAt: startedAt, PollOnly: true}
+	batch := syncobserve.RemoteObservationBatch{PollStartedAt: startedAt, Findings: newRemoteObservationFindingsBatch()}
 	if withEvents {
 		keep, ok := w.remote.itemAt("keep.txt")
 		require.True(t, ok)
 		batch = syncobserve.RemoteObservationBatch{
-			Source: syncobserve.RemoteObservationBatchPrimaryWatch, PollStartedAt: startedAt,
+			PollStartedAt: startedAt,
 			Observed: []syncdomain.ObservedItem{{
 				DriveID: w.remote.driveID, ItemID: keep.ID, ParentID: "", Name: "keep.txt",
 				ItemType: syncdomain.ItemTypeFile, Hash: keep.QuickXorHash, Size: keep.Size,
@@ -646,7 +647,7 @@ func (w *pollWatchTest) poll(t *testing.T, startedAt time.Time, withEvents bool)
 		}
 	}
 	collector := perf.NewCollector(nil)
-	require.NoError(t, w.rt.handleRemoteObservationBatch(perf.WithCollector(t.Context(), collector), &batch))
+	require.NoError(t, w.rt.applyPoll(perf.WithCollector(t.Context(), collector), &batch))
 
 	return collector.Snapshot().DBTransactionCount
 }
@@ -774,20 +775,20 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 			polledAt := w.clock.Now()
 
 			batches := make(chan syncobserve.RemoteObservationBatch)
-			cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
-				return w.rt.watchMountRootRemote(ctx, batches, syncdomain.MinPollInterval)
-			})
+			errs := make(chan error, 1)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			w.rt.startPrimaryRootWatch(ctx, batches, errs, syncdomain.MinPollInterval)
 			batch := synctest.ReceiveWithin(t, batches, "the mount-root poll's batch")
 
-			assert.Equal(t, syncobserve.RemoteObservationBatchMountRoot, batch.Source)
 			assert.Equal(t, polledAt, batch.PollStartedAt, "stamped when the poll began")
 			assert.True(t, batch.PollStartedAt.After(endedAt))
 			assert.NotNil(t, batch.ApplyAck, "a whole batch, whose apply the poll waits for")
 			ended, end := context.WithCancel(t.Context())
 			end()
 			require.ErrorIs(t, w.rt.listing.Take(ended), context.Canceled, "no full check lists the folder before the batch is saved")
-			require.NoError(t, w.rt.handleRemoteObservationBatch(t.Context(), &batch))
-			synctest.StopWatch(t, cancel, done)
+			require.NoError(t, w.rt.applyPoll(t.Context(), &batch))
+			synctest.StopWatch(t, cancel, errs)
 
 			judgeCreates(t, w.rt, w.bl)
 			_, found, err := pendingCreateAt(t.Context(), w.eng.store, "doc.txt")
