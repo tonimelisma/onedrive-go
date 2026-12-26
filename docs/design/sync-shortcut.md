@@ -197,9 +197,16 @@ identity as one that may be its folder (`ShortcutRootRecord.MayBe`, `FolderDiffe
 then on it is known by which folder it is, as the taken ones are: the drive's own sync leaves it
 alone wherever it goes, also when the shortcut is renamed meanwhile, `status` names it and the
 first file that differs, and no sync of the shared folder runs in it. The rule above takes it
-once nothing differs, and the wait ends when it is gone, which deletes nothing. A folder of
-the user's own, never synced, at the place of a new shared folder waits the same way, since nothing tells it from a
-copy whose record was lost: out of the sync folder and back under another name, it is theirs
+once nothing differs, and the wait ends when it is gone, which deletes nothing. What
+was the drive's own stays its own for as long as it is here, also when OneDrive deleted it and
+gave its name to the shared folder (`SyncStore.HasOwnAt`, `SyncStore.HasOwnFolder`): it is in the
+way, and the user is asked to move or rename it, never to copy what is in it. Its old path is
+not its own once it has gone to another name here, or was deleted here and has another name on OneDrive. The items alone know this, so three folders are
+not known as the drive's own: one kept here when the store was rebuilt, one that the user's filters
+left out while OneDrive deleted it, and a copy of one at the place of another shared folder. They
+wait like a folder that was never synced. A folder of the user's own, never synced, at the place of
+a new shared folder waits the same way, since nothing tells it from a copy whose record was lost:
+out of the sync folder and back under another name, it is theirs
 (`TestRunOnce_TheUsersOwnFolderAtANewShortcutsPlaceComesBackAsTheirs`).
 
 So wherever sync cannot tell whose a folder is, `status` says that it may be the shared folder's or
@@ -319,8 +326,8 @@ types: in the engine, they would make both depend on it.
 `ProtectedRoot` is one shared folder as the drive's own sync must treat it,
 worked out from the records before each use and never stored: the folder with
 that identity, wherever it is; the path where it was last seen; and the path of
-the shortcut's place, unless the drive has synced an item of its own there,
-which is still on its way out. The engine of a shared folder leaves out the
+the shortcut's place, unless an item of the drive's own is there, on its way out
+or kept here. The engine of a shared folder leaves out the
 drive's other shared folders in the same way (`OtherSharedFolders`), by identity:
 one that the user moved into it is not uploaded to the wrong friend. The look that
 the drive's sync decides from has the shared folders and the shortcuts as entries
@@ -357,6 +364,9 @@ delete is asked for when the shortcut has the ID of the folder it leads to.
 | Of two shortcuts to one shared folder one syncs it (R-2.4.10). | `TestSyncedBy`, `TestRunOnce_ASecondShortcutToASharedFolderWaitsForTheFirst` |
 | A shortcut that is merely new looks at its own place alone (R-2.4.23). | `TestRunOnce_ANewShortcutLeavesTheUsersFoldersAlone` |
 | The advice for a folder that waits ends the wait, and a shared folder that OneDrive refuses holds nothing (R-2.4.22). | `TestRunOnce_TheAdviceForAWaitingFolderEndsTheWait`, `TestRunOnce_ASharedFolderThatIsClosedHoldsNothing` |
+| The drive's own folder that OneDrive deleted and the sync kept here is never said to be the shared folder's, in any later sync, and goes to the user's own drive under another name (R-2.4.22, R-2.4.23). | `TestRunOnce_AnOwnFolderKeptWhenOneDriveDeletedItStaysTheUsersOwn`, `TestRunWatch_AnOwnFolderKeptWhenOneDriveDeletedItStaysTheUsersOwn`, `TestSyncStore_WhatIsTheDrivesOwn` |
+| Once that folder has another name here, the shared folder at its old name syncs on, also after the sync folder was copied, the shared folder's folder was replaced by a copy or its record was lost (R-2.4.22, R-2.4.23). | `TestRunOnce_APlaceTheUsersOwnFolderLeftIsTheSharedFolders`, `TestRunOnce_AnOwnFolderDeletedHereAndRenamedOnOneDriveHasNoClaimToItsOldName` |
+| A folder that the user's filters left out while OneDrive deleted it waits, and is the user's own after a sync without it (R-2.4.22, R-2.4.23). | `TestRunOnce_AFolderThatWasLeftOutMeanwhileWaits` |
 | What is put at the place while it is compared is not taken (R-2.4.22). | `TestRunOnce_AFolderPutThereWhileItsPlaceIsComparedIsNotTaken` |
 | A removed shared folder's folder that sync does not reach is never the user's own (R-2.4.18). | `TestRunOnce_AFolderLeftWhereSyncDoesNotLookIsNeverUploaded`, `TestRunOnce_AShortcutAddedAgainFindsTheFolderThatWasLeft` |
 | A folder is forgotten only once it was seen gone, also when its shortcut went away and came back meanwhile. | `TestRunOnce_ASharedFolderNotFoundWhileItsShortcutWasAwayIsStillKnown`, `TestRunOnce_ASharedFolderBehindALinkThatLeadsNowhereIsNotGone`, `TestFolderLook_AFolderMovedBehindTheLookIsNotGone`, `TestFullScan_APlaceNobodyCanReadIsNotCalledTaken` |
