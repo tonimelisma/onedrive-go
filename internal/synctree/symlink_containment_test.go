@@ -214,7 +214,8 @@ func TestRoot_MutationsWithinRootStillSucceed(t *testing.T) {
 	root, err := Open(dir)
 	require.NoError(t, err)
 
-	require.NoError(t, root.MkdirAllNoFollow("a/b"))
+	_, err = root.MkdirExact("a/b")
+	require.NoError(t, err)
 	assert.DirExists(t, filepath.Join(dir, "a", "b"))
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "a", "b", "f.txt"), []byte("data"), 0o600))

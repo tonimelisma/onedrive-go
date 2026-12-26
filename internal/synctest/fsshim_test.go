@@ -51,7 +51,8 @@ func TestCaseInsensitive_VariantNamesAreTheStoredEntry(t *testing.T) {
 	t.Parallel()
 
 	tree, dir := shimmedTree(t, CaseInsensitive)
-	require.NoError(t, tree.MkdirAllNoFollow("Docs"))
+	_, mkdirErr := tree.MkdirExact("Docs")
+	require.NoError(t, mkdirErr)
 	writeTreeFile(t, tree, "Docs/Readme.txt", "first")
 
 	upper, err := tree.Lstat("DOCS/README.TXT")
@@ -153,7 +154,8 @@ func TestIdentityShim_ReportsTheRuledIdentityEverywhere(t *testing.T) {
 	)
 	shim := NewIdentityShim(IdentityRule{Path: "dir/new.txt", Inode: reportedInode, BirthTime: reportedBirth})
 	tree, dir := shimmedTree(t, shim.Wrap)
-	require.NoError(t, tree.MkdirAllNoFollow("dir"))
+	_, mkdirErr := tree.MkdirExact("dir")
+	require.NoError(t, mkdirErr)
 	writeTreeFile(t, tree, "dir/new.txt", "new")
 	writeTreeFile(t, tree, "dir/other.txt", "other")
 
@@ -212,7 +214,8 @@ func TestIdentityShim_ADownloadHasTheRuleOfItsTarget(t *testing.T) {
 	const reportedBirth = int64(1_700_000_000_000_000_001)
 	shim := NewIdentityShimWithoutBirthTimes(IdentityRule{Path: "dir/a.txt", BirthTime: reportedBirth})
 	tree, _ := shimmedTree(t, shim.Wrap)
-	require.NoError(t, tree.MkdirAllNoFollow("dir"))
+	_, mkdirErr := tree.MkdirExact("dir")
+	require.NoError(t, mkdirErr)
 	for name, birth := range map[string]int64{
 		"dir/.onedrive-go.a.txt~v0123456789.partial": reportedBirth, "dir/.onedrive-go.a.txt.b~v0123456789.partial": 0,
 		".onedrive-go.a.txt~v0123456789.partial": 0, "dir/a.txt.partial": 0,

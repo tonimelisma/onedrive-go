@@ -30,15 +30,12 @@ func TestRoot_CreatedFoldersFollowTheUmask(t *testing.T) {
 
 	_, err = root.MkdirExact(filepath.Join("a", "b"))
 	require.NoError(t, err)
-	require.NoError(t, root.MkdirAllNoFollow(filepath.Join("c", "d")))
 	_, err = root.MkdirExact(filepath.Join("existing", "new"))
 	require.NoError(t, err)
 
 	modes := map[string]os.FileMode{
 		"a":            0o775,
 		"a/b":          0o775,
-		"c":            0o775,
-		"c/d":          0o775,
 		"existing":     0o700,
 		"existing/new": 0o775,
 	}

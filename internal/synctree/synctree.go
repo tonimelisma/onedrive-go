@@ -492,8 +492,7 @@ func (r *Root) DirEmptyNoFollow(rel string) (bool, error) {
 // MkdirExact creates the folder rel inside the sync root, and any parent it
 // is missing, and returns the name the folder has on disk. It never adopts
 // an entry it did not create: the parents are made or found as
-// MkdirAllNoFollow makes them (real folders, never a symbolic link), and the
-// folder itself is made with mkdir, so a volume that folds case or Unicode
+// real folders, never a symbolic link, and the folder itself is made with mkdir, so a volume that folds case or Unicode
 // form answers EEXIST where another entry already holds an equivalent name.
 // Only then is the parent listed, and the entry adopted is the one spelled
 // exactly so, else the only one whose stored (NFC) form is rel's
@@ -712,25 +711,6 @@ func (r *Root) ValidateNoSymlinkAncestors(rel string) error {
 	defer root.Close() //nolint:errcheck // rooted handle release; mutation errors are reported by the operation itself
 
 	return walkFolders(root, parent, nil)
-}
-
-// MkdirAllNoFollow creates rel and any missing parents inside the sync root,
-// refusing any component that is a symbolic link or not a folder, even one
-// that stays inside the root. Like MkdirExact, each new folder asks for
-// localpath.UserTreeDirPerm (R-5.10.2) and an existing one keeps its mode.
-func (r *Root) MkdirAllNoFollow(rel string) error {
-	clean, err := cleanRelative(rel)
-	if err != nil {
-		return err
-	}
-
-	root, err := r.openRootNoFollow()
-	if err != nil {
-		return err
-	}
-	defer root.Close() //nolint:errcheck // rooted handle release; mutation errors are reported by the operation itself
-
-	return walkFolders(root, clean, r.makeFolder)
 }
 
 // Remove deletes a single entry inside the sync root. Paths that resolve

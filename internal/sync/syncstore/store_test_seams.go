@@ -141,6 +141,15 @@ func (s *SyncStore) ReplaceShortcutRootsForTest(ctx context.Context, records []s
 	return err
 }
 
+// cachedSyncedState is the cache of the synced state as it stands, nil before
+// the first Load.
+func (s *SyncStore) cachedSyncedState() *syncedCache {
+	s.syncedMu.Lock()
+	defer s.syncedMu.Unlock()
+
+	return s.synced
+}
+
 // errSyncedCacheDiverged reports a synced-state cache that differs from the
 // `synced` view.
 var errSyncedCacheDiverged = errors.New("syncstore: the synced-state cache differs from the database")
