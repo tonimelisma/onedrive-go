@@ -1130,8 +1130,9 @@ condition keys remain private implementation details.
   account whose `/me` failed for a reason other than sign-in, or whose
   storage lookups the budget cut short or OneDrive throttled or failed with a
   server error, keeps what did arrive and carries `Unanswered`, the reason in
-  plain words: an answer OneDrive gave first (a throttle, "OneDrive had a
-  temporary server problem", OneDrive's own message for a refusal), then
+  plain words: an answer OneDrive gave first (a throttle, a read-only
+  window or a server problem in the words of `oneDriveStateReason`, which
+  `drive list` uses too, or OneDrive's own message for a refusal), then
   "OneDrive did not answer within 10 s" when the budget ran out, otherwise
   `plainErrorReason`. `runStatusCommand` prints one stderr line per such
   account ("Note: showing what is known locally for <account>: <reason>."),

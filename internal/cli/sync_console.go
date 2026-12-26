@@ -754,7 +754,7 @@ func plainErrorReason(err error) string {
 	}
 
 	if authMessage := authErrorMessage(err); authMessage != "" {
-		return "sign-in required"
+		return signInRequiredReason
 	}
 
 	return innermostErrorText(err)

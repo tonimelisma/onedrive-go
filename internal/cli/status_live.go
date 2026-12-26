@@ -169,10 +169,8 @@ func statusLiveUnansweredReason(ctx, askCtx context.Context, err error) string {
 
 	var graphErr *graph.GraphError
 	switch {
-	case errors.Is(err, graph.ErrThrottled):
-		return "OneDrive is limiting requests"
-	case errors.Is(err, graph.ErrServerError):
-		return "OneDrive had a temporary server problem"
+	case oneDriveStateReason(err) != "":
+		return oneDriveStateReason(err)
 	case errors.As(err, &graphErr) && graphErr.Message != "":
 		// The note ends the sentence, so OneDrive's own full stop goes.
 		return "OneDrive refused the request: " + strings.TrimRight(graphErr.Message, ".")
