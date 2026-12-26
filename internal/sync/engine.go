@@ -238,6 +238,7 @@ func newEngineTransfers(cfg *engineInputs, sessionStore *driveops.SessionStore, 
 	return driveops.NewTransferManager(cfg.Downloads, cfg.Uploads, sessionStore, cfg.Logger,
 		driveops.WithDiskCheck(cfg.MinFreeSpace, driveops.DiskAvailable),
 		driveops.WithSessionMount(cfg.MountID),
+		driveops.WithAccount(cfg.AccountCanonicalID),
 		driveops.WithClock(now),
 	)
 }

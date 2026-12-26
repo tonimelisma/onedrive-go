@@ -31,7 +31,12 @@ func runSharedPut(cmd *cobra.Command, args []string, cc *CLIContext, fi os.FileI
 		)
 	}
 
-	result, err := newUploadManager(clients.Transfer, cc.Logger).UploadFileToItem(
+	tm, err := newUploadManager(cc, clients.Transfer)
+	if err != nil {
+		return err
+	}
+
+	result, err := tm.UploadFileToItem(
 		ctx,
 		driveid.New(cc.SharedTarget.ID.SourceDriveID()),
 		cc.SharedTarget.ID.SourceItemID(),

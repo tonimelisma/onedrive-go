@@ -1022,20 +1022,24 @@ func TestTransferManager_HEICQuirkRequiresASmallerHEIFBody(t *testing.T) {
 // Validates: R-5.8.2
 //
 // A deterministic server transform is accepted either way, but how it is
-// reported depends on the drive: Business and SharePoint rewrite uploads
-// (property promotion, media metadata), so there it is routine and logged at
-// INFO; nothing legitimately rewrites bytes on a personal drive, so there the
-// user is warned, with the path.
+// reported depends on the account: Business and SharePoint rewrite uploads
+// (property promotion, media metadata), so for a business account it is
+// routine and logged at INFO; nothing legitimately rewrites bytes on a
+// personal drive, so a personal account's user is warned, with the path. The
+// form of the drive's ID says nothing.
 func TestTransferManager_AcceptedTransformWarnsOnlyOnPersonalDrives(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name      string
+		account   string
 		driveID   string
 		wantLevel string
 	}{
-		{name: "business drive logs at INFO", driveID: "b!business-drive", wantLevel: "level=INFO"},
-		{name: "personal drive warns", driveID: "0123456789abcdef", wantLevel: "level=WARN"},
+		{name: "business account logs at INFO", account: "business:7qk2m5vxj3wd", driveID: "b!business-drive", wantLevel: "level=INFO"},
+		{name: "business account, plain drive ID", account: "business:7qk2m5vxj3wd", driveID: "0123456789abcdef", wantLevel: "level=INFO"},
+		{name: "personal account warns", account: "personal:4x4liijxfons", driveID: "0123456789abcdef", wantLevel: "level=WARN"},
+		{name: "personal account, b! drive ID", account: "personal:4x4liijxfons", driveID: "b!personal-drive", wantLevel: "level=WARN"},
 	}
 
 	for _, tt := range tests {
@@ -1053,7 +1057,7 @@ func TestTransferManager_AcceptedTransformWarnsOnlyOnPersonalDrives(t *testing.T
 				},
 			}
 
-			tm := NewTransferManager(dl, &tmMockUploader{}, nil, logger)
+			tm := NewTransferManager(dl, &tmMockUploader{}, nil, logger, WithAccount(driveid.MustCanonicalID(tt.account)))
 			targetPath := filepath.Join(t.TempDir(), "file.txt")
 
 			result, err := tm.DownloadToFile(t.Context(), driveid.New(tt.driveID), "item1", targetPath, DownloadOpts{
@@ -1294,6 +1298,36 @@ func TestTransferManager_Upload_WarnsOnHashMismatch(t *testing.T) {
 	assert.Same(t, enriched, result.Item)
 	assert.Contains(t, buf.String(), "OneDrive enriched the uploaded file")
 	assert.NotContains(t, buf.String(), "level=WARN")
+}
+
+// An answer without the drive's type is judged by the account that uploads: a
+// business account's drives rewrite documents, a personal account's do not,
+// whatever the drive's ID looks like.
+//
+// Validates: R-5.5.2
+func TestTransferManager_Upload_AnswerWithoutDriveTypeIsJudgedByTheAccount(t *testing.T) {
+	t.Parallel()
+
+	rewritten := &graph.Item{ID: "item-1", Size: 4096, QuickXorHash: tmHashBytes([]byte("rewritten"))}
+	ul := &tmMockUploader{
+		uploadFn: func(_ context.Context, _ driveid.ID, _, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
+			return rewritten, nil
+		},
+		getItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) { return rewritten, nil },
+	}
+	localPath := filepath.Join(t.TempDir(), "report.docx")
+	require.NoError(t, os.WriteFile(localPath, []byte("upload data"), 0o600))
+
+	upload := func(account, driveID string) error {
+		tm := NewTransferManager(&tmMockDownloader{}, ul, nil, slog.New(slog.DiscardHandler),
+			WithAccount(driveid.MustCanonicalID(account)))
+		_, err := tm.UploadFile(t.Context(), driveid.New(driveID), "parent1", "report.docx", localPath, UploadOpts{})
+
+		return err
+	}
+
+	require.NoError(t, upload("business:7qk2m5vxj3wd", "0123456789abcdef"))
+	require.ErrorIs(t, upload("personal:4x4liijxfons", "b!personal-drive"), ErrUploadVerificationFailed)
 }
 
 // Validates: R-5.5.2

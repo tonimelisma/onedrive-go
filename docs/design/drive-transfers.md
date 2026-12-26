@@ -292,7 +292,8 @@ QuickXorHash is the only comparable digest (the only one computed locally,
 and it covers the length); without it the size is the only evidence. It
 returns `transferVerified`, `transferEnrichedKnown` (Office documents and media on a drive
 whose `parentReference.driveType` is `business` or `documentLibrary`, or
-whose ID starts `b!` when Graph omits the type, and only when the stored
+on any drive of a business account when Graph omits the type
+(`driveops.WithAccount`), and only when the stored
 item is non-empty and at least as large as what was sent: enrichment adds
 metadata, it never empties a file) or `transferMismatch`. A mismatch is
 read back by ID once, because server processing can briefly show pre-commit
@@ -721,9 +722,10 @@ the existing local file is never replaced (R-5.5.1, R-5.8.2).
 An accepted transform sets `DownloadResult.AcceptedMismatch`. Sync records the
 local hash for this side alone and keeps the hash OneDrive reports for its own,
 or every later pass would see a remote change and download the file again.
-It is reported once per file, at INFO on a Business or SharePoint drive
-(`isBusinessLikeDriveID`: those rewrite uploads routinely) and at WARN with
-the path on a personal drive, where nothing legitimately rewrites bytes.
+It is reported once per file, at INFO for a business account (`WithAccount`:
+its drives rewrite uploads routinely) and at WARN with the path for a personal
+one, on whose drives nothing legitimately rewrites bytes. No transfer runs
+without knowing the account: a session needs the account's sign-in.
 
 The HEIC quirk (R-5.8.1, R-5.8.2) is a smaller post-processed HEIF file, and
 only that shape is accepted: a `.heic` whose served size is non-zero and

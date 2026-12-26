@@ -60,13 +60,13 @@ const (
 // is accepted only for the documented SharePoint/Business enrichment class
 // (Office documents and media get server-side metadata); anything else is a
 // mismatch.
-func verifyTransfer(sent uploadedContent, item *graph.Item) transferVerdict {
+func (tm *TransferManager) verifyTransfer(sent uploadedContent, item *graph.Item) transferVerdict {
 	switch {
 	case item.QuickXorHash != "" && item.QuickXorHash == sent.quickXorHash:
 		return transferVerified
 	case item.QuickXorHash == "" && item.Size == sent.size:
 		return transferVerified
-	case serverEnrichesContent(item, sent.name) && item.Size > 0 && item.Size >= sent.size:
+	case tm.serverEnrichesContent(item, sent.name) && item.Size > 0 && item.Size >= sent.size:
 		// Enrichment adds metadata: it never empties or shrinks the file.
 		// An empty or smaller answer gets the single read-back a mismatch
 		// gets.
@@ -82,11 +82,6 @@ const (
 	driveTypeBusiness        = "business"
 	driveTypeDocumentLibrary = "documentLibrary"
 )
-
-// businessDriveIDPrefix starts every Business and SharePoint drive ID; a
-// Personal drive ID is hex. It identifies the drive when Graph omits
-// parentReference.driveType.
-const businessDriveIDPrefix = "b!"
 
 // isEnrichedExtension reports the file types SharePoint/Business is known to
 // rewrite after upload (property promotion into Office documents, metadata
@@ -106,28 +101,24 @@ func isEnrichedExtension(ext string) bool {
 	}
 }
 
-func serverEnrichesContent(item *graph.Item, name string) bool {
-	if !isBusinessLikeDrive(item) {
+func (tm *TransferManager) serverEnrichesContent(item *graph.Item, name string) bool {
+	if !tm.isBusinessLikeDrive(item) {
 		return false
 	}
 
 	return isEnrichedExtension(strings.ToLower(filepath.Ext(name)))
 }
 
-func isBusinessLikeDrive(item *graph.Item) bool {
+// isBusinessLikeDrive reports whether the item's drive is a Business or
+// SharePoint one: OneDrive says so on the item, and where an answer leaves the
+// type out, the account does.
+func (tm *TransferManager) isBusinessLikeDrive(item *graph.Item) bool {
 	if item.ParentDriveType != "" {
 		return strings.EqualFold(item.ParentDriveType, driveTypeBusiness) ||
 			strings.EqualFold(item.ParentDriveType, driveTypeDocumentLibrary)
 	}
 
-	return isBusinessLikeDriveID(item.DriveID)
-}
-
-// isBusinessLikeDriveID tells a Business or SharePoint drive from a personal
-// one by its ID alone, for callers that have no item to read the drive type
-// from.
-func isBusinessLikeDriveID(driveID driveid.ID) bool {
-	return strings.HasPrefix(driveID.String(), businessDriveIDPrefix)
+	return tm.businessAccount
 }
 
 // uploadOutcomeUnknownError is an upload whose answer left its outcome open
@@ -239,7 +230,7 @@ func (tm *TransferManager) settleUploadedItem(
 		item = looked
 	}
 
-	switch verifyTransfer(sent, item) {
+	switch tm.verifyTransfer(sent, item) {
 	case transferVerified:
 		return item, nil
 	case transferEnrichedKnown:
@@ -257,7 +248,7 @@ func (tm *TransferManager) settleUploadedItem(
 	}
 
 	reread, err := tm.lookupUploadTarget(ctx, uploadTarget{driveID: target.driveID, itemID: item.ID})
-	if err == nil && verifyTransfer(sent, reread) != transferMismatch {
+	if err == nil && tm.verifyTransfer(sent, reread) != transferMismatch {
 		tm.logger.Debug("the uploaded file matches on a second read",
 			slog.String("path", localPath),
 			slog.String("item_id", reread.ID),

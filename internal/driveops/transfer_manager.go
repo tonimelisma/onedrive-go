@@ -9,6 +9,8 @@ import (
 	gosync "sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
 // TransferManager provides unified download/upload with resume, shared between
@@ -38,6 +40,10 @@ type TransferManager struct {
 	// minFreeSpace is the minimum free disk space (bytes) required before
 	// downloads. Zero disables the check (R-6.4.7). Configured via WithDiskCheck.
 	minFreeSpace int64
+
+	// businessAccount says that the account the transfers sign in as is a
+	// business one (WithAccount), whose drives rewrite documents and media.
+	businessAccount bool
 
 	// diskAvailableFunc queries available disk space. nil = skip disk check.
 	// Injected via WithDiskCheck to allow testing without real statfs calls.
@@ -91,6 +97,15 @@ func WithDiskCheck(minFreeSpace int64, fn func(string) (uint64, error)) Option {
 func WithSessionMount(mountID string) Option {
 	return func(tm *TransferManager) {
 		tm.sessionMountID = strings.TrimSpace(mountID)
+	}
+}
+
+// WithAccount names the account whose sign-in the transfers use. A business
+// account's drives rewrite documents and media as they store them; a personal
+// account's never do.
+func WithAccount(account driveid.CanonicalID) Option {
+	return func(tm *TransferManager) {
+		tm.businessAccount = account.IsBusiness()
 	}
 }
 

@@ -426,7 +426,7 @@ func (tm *TransferManager) adoptLandedUpload(
 	}
 
 	adopted := false
-	switch verdict := verifyTransfer(sent, item); {
+	switch verdict := tm.verifyTransfer(sent, item); {
 	case item.QuickXorHash != "" && verdict == transferVerified:
 		adopted = true
 	case verdict == transferVerified || verdict == transferEnrichedKnown:
