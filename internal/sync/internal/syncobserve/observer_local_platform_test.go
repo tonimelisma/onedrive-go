@@ -19,7 +19,7 @@ import (
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.18
-func TestAddWatchesRecursive_OverDescriptorBudgetFallsBackBeforeExhaustingFiles(t *testing.T) {
+func TestWatch_OverDescriptorBudgetFallsBackBeforeExhaustingFiles(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -36,17 +36,16 @@ func TestAddWatchesRecursive_OverDescriptorBudgetFallsBackBeforeExhaustingFiles(
 	// kqueue would hold root + sub + six files = eight descriptors.
 	obs.descriptorBudget = 5
 
-	err := obs.AddWatchesRecursive(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, root))
+	err := watchUntilUnavailable(t, obs, watcher, syncfixture.MustOpenSyncTree(t, root))
 
 	require.ErrorIs(t, err, errLocalWatchUnavailable)
 	cause, ok := WatchUnavailableCauseOf(err)
 	require.True(t, ok)
 	assert.Equal(t, watchCauseDescriptorBudget, cause)
-	assert.Empty(t, obs.watchedDirs.paths(), "watches added before the budget was exceeded are rolled back")
 }
 
 // Validates: R-2.8.18
-func TestAddWatchesRecursive_WithinDescriptorBudgetWatches(t *testing.T) {
+func TestWatchTree_WithinDescriptorBudgetWatches(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -58,7 +57,7 @@ func TestAddWatchesRecursive_WithinDescriptorBudgetWatches(t *testing.T) {
 	})
 	obs.descriptorBudget = 100
 
-	require.NoError(t, obs.AddWatchesRecursive(t.Context(), syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, root)))
+	require.NoError(t, watchTree(t, obs, syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, root)))
 	assert.Contains(t, obs.watchedDirs.paths(), filepath.Join(root, "sub"))
 }
 
@@ -86,7 +85,7 @@ func TestWatch_NetworkRootShortensSafetyScanInterval(t *testing.T) {
 		return filesystemInfo{kind: "cifs", remote: true}, nil
 	}
 
-	cancel, done := startMockWatch(t, obs, watcher, dir)
+	cancel, done := startMockWatch(t, obs, dir)
 
 	require.Eventually(t, func() bool { return manualTickerIntervals(clock) != nil }, synctest.EventWait, time.Millisecond)
 	assert.Equal(t, []time.Duration{networkSafetyScanInterval}, manualTickerIntervals(clock),
@@ -157,7 +156,7 @@ func TestAdaptToRootFilesystem_NonDefaultIntervalIsNeverOverridden(t *testing.T)
 }
 
 // Validates: R-2.8.18
-func TestAddWatchesRecursive_DescriptorProjectionCountsSubdirectoriesOnce(t *testing.T) {
+func TestWatchTree_DescriptorProjectionCountsSubdirectoriesOnce(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -173,7 +172,7 @@ func TestAddWatchesRecursive_DescriptorProjectionCountsSubdirectoriesOnce(t *tes
 	// watch on sub reuses the descriptor of sub's entry in root).
 	obs.descriptorBudget = 8
 
-	require.NoError(t, obs.AddWatchesRecursive(t.Context(), syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, root)),
+	require.NoError(t, watchTree(t, obs, syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, root)),
 		"a tree that fits the budget exactly is watched")
 }
 

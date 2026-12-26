@@ -240,217 +240,28 @@ func (o *LocalObserver) walkObservedEntry(
 	return nil
 }
 
-type watchSetupCounts struct {
-	watched int
-	failed  int
-	// excluded counts the symlinks and folders left unwatched because sync
-	// skips them; the scan logs each.
-	excluded int
-	// entries counts the directory entries seen under watched directories.
-	// The kqueue backend opens one descriptor for every entry of a watched
-	// directory, files and subdirectories alike (a watched subdirectory's own
-	// watch reuses its entry's descriptor), so entries plus the root's own
-	// descriptor projects what watching will hold.
-	entries int
-}
-
-type watchAddSession struct {
-	added []string
-}
-
-func newWatchAddSession() *watchAddSession {
-	return &watchAddSession{}
-}
-
-func (s *watchAddSession) record(path string) {
-	s.added = append(s.added, path)
-}
-
-func (o *LocalObserver) addObservedDirWatches(
-	ctx context.Context,
-	watcher FsWatcher,
-	fsPath string,
-	dbRelPath string,
-	counts *watchSetupCounts,
-	above folderChain,
-	session *watchAddSession,
-) error {
-	if ctx.Err() != nil {
-		return fmt.Errorf("watch setup context: %w", ctx.Err())
-	}
-
-	// Per-directory watch setup failures are Debug: unreadable folders are
-	// already recorded by the scanner as skipped items, and the setup
-	// summary counts failures.
-	info, isSymlink, err := statObservedPath(fsPath)
-	if err != nil {
-		o.logger.Debug("stat failed during watch setup",
-			slog.String("path", fsPath),
-			slog.Any("error", err))
+// countWatchedEntries adds entries of folders the scan reads and watches, and
+// ends the watching before kqueue holds more descriptors than the budget.
+// kqueue keeps one open descriptor per watched directory and per file inside
+// one, so watching a large tree would exhaust the process's open-file limit;
+// hashing, uploads and SQLite would then fail with EMFILE while parts of the
+// tree silently went unwatched. Over budget, the runtime falls back to
+// periodic full scans instead. A watched subdirectory reuses its entry's
+// descriptor. A budget of zero means the backend holds no per-watch
+// descriptors (inotify).
+func (o *LocalObserver) countWatchedEntries(scan *fullScan, entries int) error {
+	scan.entries += entries
+	projected := scan.entries + 1 // +1: the sync root's own watch
+	if o.activeWatcher == nil || o.descriptorBudget <= 0 || projected <= o.descriptorBudget {
 		return nil
 	}
-
-	if !info.IsDir() {
-		return nil
-	}
-
-	if dbRelPath != "." {
-		if named := o.admitName(fsPath, dbRelPath, isSymlink, syncdomain.ObservedKindDir, knownInfo(info)); named.verdict != entryAdmitted {
-			counts.excluded++
-			return nil
-		}
-	}
-
-	if dbRelPath != "." && !o.judgeWatchedMount(fsPath, dbRelPath, info).isEntered() {
-		counts.excluded++
-		return nil
-	}
-	chain, enter, err := o.enterFolder(above, fsPath, dbRelPath)
-	if err != nil {
-		o.logger.Debug("failed to resolve watched directory",
-			slog.String("path", fsPath),
-			slog.Any("error", err))
-		return nil
-	}
-	if !enter {
-		counts.excluded++
-		return nil
-	}
-
-	if addErr := o.addObservedWatch(watcher, fsPath, counts, session); addErr != nil {
-		return addErr
-	}
-
-	return o.addObservedDirChildrenWatches(ctx, watcher, fsPath, dbRelPath, counts, chain, session)
-}
-
-func (o *LocalObserver) addObservedWatch(
-	watcher FsWatcher,
-	fsPath string,
-	counts *watchSetupCounts,
-	session *watchAddSession,
-) error {
-	cleanPath := filepath.Clean(fsPath)
-	alreadyWatched := o.watchedDirs.has(cleanPath)
-
-	addErr := o.watchFolder(watcher, fsPath)
-	if addErr == nil {
-		counts.watched++
-		if !alreadyWatched {
-			session.record(cleanPath)
-		}
-		return nil
-	}
-
-	if cause, ok := classifyWatchAddError(addErr); ok {
-		// Debug: the caller falls back to periodic scans and reports the
-		// limit once with the fix.
-		o.logger.Debug("watch resource limit reached during setup",
-			slog.String("path", fsPath),
-			slog.Int("watches_added", counts.watched),
-			slog.Any("error", addErr),
-		)
-
-		return &localWatchUnavailableError{cause: cause, err: addErr}
-	}
-
-	counts.failed++
-	o.logger.Debug("failed to add watch",
-		slog.String("path", fsPath),
-		slog.Any("error", addErr))
-	return nil
-}
-
-func (o *LocalObserver) addObservedDirChildrenWatches(
-	ctx context.Context,
-	watcher FsWatcher,
-	fsPath string,
-	dbRelPath string,
-	counts *watchSetupCounts,
-	above folderChain,
-	session *watchAddSession,
-) error {
-	entries, err := localpath.ReadDir(fsPath)
-	if err != nil {
-		o.logger.Debug("read dir failed during watch setup",
-			slog.String("path", fsPath),
-			slog.Any("error", err))
-		return nil
-	}
-
-	counts.entries += len(entries)
-	if err := o.checkWatchDescriptorBudget(counts.entries); err != nil {
-		return err
-	}
-
-	for _, entry := range entries {
-		if ctx.Err() != nil {
-			return fmt.Errorf("watch setup context: %w", ctx.Err())
-		}
-
-		if err := o.addObservedChildWatch(ctx, watcher, fsPath, dbRelPath, entry, counts, above, session); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// checkWatchDescriptorBudget refuses to watch folders that hold entries before
-// kqueue has more descriptors open than the budget. kqueue keeps one for each
-// watched directory and each file inside one, so watching a large tree would
-// exhaust the process's open-file limit; hashing, uploads and SQLite would then
-// fail with EMFILE while parts of the tree silently went unwatched. Over
-// budget, the runtime falls back to periodic full scans instead. A budget of
-// zero means the backend holds no per-watch descriptors (inotify).
-func (o *LocalObserver) checkWatchDescriptorBudget(entries int) error {
-	projected := entries + 1 // +1: the sync root's own watch
-	if o.descriptorBudget <= 0 || projected <= o.descriptorBudget {
-		return nil
-	}
-
-	return &localWatchUnavailableError{
+	o.watchUnavailable = &localWatchUnavailableError{
 		cause: watchCauseDescriptorBudget,
 		err: fmt.Errorf("watching needs more than %d open files; the budget is %d (half the open-file limit)",
 			projected, o.descriptorBudget),
 	}
-}
-
-// countWatchedEntries adds entries of folders that a full scan reads and has
-// watched, and ends the watching, and with it the scan, over the budget.
-func (o *LocalObserver) countWatchedEntries(scan *fullScan, entries int) error {
-	scan.entries += entries
-	if o.activeWatcher == nil {
-		return nil
-	}
-	o.watchUnavailable = o.checkWatchDescriptorBudget(scan.entries)
 
 	return o.watchUnavailable
-}
-
-func (o *LocalObserver) addObservedChildWatch(
-	ctx context.Context,
-	watcher FsWatcher,
-	parentFsPath string,
-	parentRelPath string,
-	entry os.DirEntry,
-	counts *watchSetupCounts,
-	above folderChain,
-	session *watchAddSession,
-) error {
-	childFsPath := filepath.Join(parentFsPath, entry.Name())
-	childRelPath := joinObservedPath(parentRelPath, namekey.Stored(entry.Name()))
-	isSymlink := entry.Type()&fs.ModeSymlink != 0
-	if !entry.IsDir() && !isSymlink {
-		o.forgetExcludedSymlink(childRelPath)
-		return nil
-	}
-	if named := o.admitName(childFsPath, childRelPath, isSymlink, syncdomain.ObservedKindDir, entry.Info); named.verdict != entryAdmitted {
-		counts.excluded++
-		return nil
-	}
-
-	return o.addObservedDirWatches(ctx, watcher, childFsPath, childRelPath, counts, above, session)
 }
 
 // processSymlinkPath records a link the drive follows as what it points to,

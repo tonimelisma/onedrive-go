@@ -147,7 +147,7 @@ func watchChanges() []watchChange {
 	}
 }
 
-// newWatchedTree is a watch of the tree watchChange describes, after its setup.
+// newWatchedTree is a watch of the tree watchChange describes, after its first scan.
 func newWatchedTree(t *testing.T, followLinks bool) (watch *inotifyWatch, elsewhere string) {
 	t.Helper()
 
@@ -181,11 +181,6 @@ func TestWatch_EveryFolderIsWatchedAfterEveryChange(t *testing.T) {
 		"scan first": func(t *testing.T, w *inotifyWatch) {
 			t.Helper()
 			w.fullScan(t)
-			w.handleUpTo(t, "changed")
-		},
-		"setup first": func(t *testing.T, w *inotifyWatch) {
-			t.Helper()
-			w.setUp(t)
 			w.handleUpTo(t, "changed")
 		},
 		"events lost": func(t *testing.T, w *inotifyWatch) {

@@ -6,11 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 type watchObserverTestOptions struct {
@@ -214,16 +216,45 @@ func patchRowPaths(patches []LocalObservation) []string {
 	return paths
 }
 
+// watchTree has obs watch every folder of tree through watcher, as Watch's
+// first scan does, and returns why watching is not possible.
+func watchTree(t *testing.T, obs *LocalObserver, watcher FsWatcher, tree *synctree.Root) error {
+	t.Helper()
+
+	obs.activeWatcher = watcher
+	obs.runSafetyScan(t.Context(), tree)
+
+	return obs.watchUnavailable
+}
+
+// watchUntilUnavailable runs Watch on tree, whose watches watcher cannot all
+// give, and returns why it ended. Watch leaves no watch behind: it closed the
+// watcher, which gives up every one.
+func watchUntilUnavailable(t *testing.T, obs *LocalObserver, watcher FsWatcher, tree *synctree.Root) error {
+	t.Helper()
+
+	obs.hooks.WatcherFactory = func() (FsWatcher, error) { return watcher, nil }
+	_, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+		return obs.Watch(ctx, tree)
+	})
+	err := synctest.ReceiveWithin(t, done, "the watch to end")
+	_, open := <-watcher.Events()
+	assert.False(t, open, "the watcher is closed")
+
+	return err
+}
+
 // startMockWatch runs obs.Watch on dir in the background (synctest.RunInBackground)
-// and returns once the mock watcher has its first directory.
+// and returns once its first scan is done.
 func startMockWatch(
 	t *testing.T,
 	obs *LocalObserver,
-	watcher *syncfixture.MockFsWatcher,
 	dir string,
 ) (context.CancelFunc, <-chan error) {
 	t.Helper()
 
+	watching := make(chan struct{})
+	obs.hooks.BeforeWatchLoop = func() { close(watching) }
 	tree := syncfixture.MustOpenSyncTree(t, dir)
 	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		return obs.Watch(ctx, tree)
@@ -232,9 +263,9 @@ func startMockWatch(
 	select {
 	case err := <-done:
 		require.FailNow(t, "watch exited before becoming ready", "returned %v", err)
-	case <-watcher.Added():
+	case <-watching:
 	case <-time.After(synctest.EventWait):
-		require.FailNow(t, "timed out waiting for mock watch setup")
+		require.FailNow(t, "timed out waiting for the first scan")
 	}
 
 	return cancel, done

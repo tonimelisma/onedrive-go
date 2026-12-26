@@ -1,6 +1,6 @@
 // Admission: which entries of the sync folder observation takes, one set of
 // rules for every way it comes across an entry (a full scan, a create event,
-// the scan of a new folder, a deferred hash and the watch setup).
+// the scan of a new folder and a deferred hash).
 
 package syncobserve
 

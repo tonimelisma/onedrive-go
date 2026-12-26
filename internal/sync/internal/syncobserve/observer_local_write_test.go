@@ -100,7 +100,7 @@ func TestHandleWrite_DifferentPathsNotCoalesced(t *testing.T) {
 	})
 
 	batches := localBatches(obs, 10)
-	cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+	cancel, done := startMockWatch(t, obs, dir)
 
 	// Write new content to both files.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "fileA.txt"), []byte("newA"), 0o600))
@@ -171,7 +171,7 @@ func TestHandleWrite_DeleteClearsTimer(t *testing.T) {
 	})
 
 	batches := localBatches(obs, 10)
-	cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+	cancel, done := startMockWatch(t, obs, dir)
 
 	// Modify and send Write event (starts 200ms timer).
 	require.NoError(t, os.WriteFile(filePath, []byte("modified"), 0o600))
@@ -239,7 +239,7 @@ func TestCancelPendingTimers(t *testing.T) {
 	})
 
 	batches := localBatches(obs, 10)
-	cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+	cancel, done := startMockWatch(t, obs, dir)
 
 	// Send Write events for two paths (creates timers with 5s cooldown).
 	mockWatcher.EventsCh <- fsnotify.Event{
