@@ -32,7 +32,7 @@ func newMockFsWatcher() *syncfixture.MockFsWatcher {
 	}
 }
 
-// sleepRecorder captures durations passed to sleepFunc.
+// sleepRecorder captures the durations the observer sleeps for.
 type sleepRecorder struct {
 	mu       stdsync.Mutex
 	calls    []time.Duration

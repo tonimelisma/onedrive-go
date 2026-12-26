@@ -66,7 +66,6 @@ func testRetryPolicy() retry.Policy {
 }
 
 // retryHTTPClient wraps an http.Client with a fast RetryTransport for tests.
-// This replaces the old approach of injecting sleepFunc on the graph.Client.
 func retryHTTPClient(inner *http.Client, policy retry.Policy) *http.Client {
 	transport := inner.Transport
 	if transport == nil {
@@ -745,9 +744,8 @@ func TestNewClient_Defaults(t *testing.T) {
 
 // Validates: R-6.8.27
 //
-// A missing HTTP client used to become http.DefaultClient, which has no
-// timeout at all; every caller owns a tuned client, so a nil one is a bug to
-// report, not a default to fill in.
+// Every caller owns a tuned client, so a nil one is a bug to report, not a
+// default to fill in: http.DefaultClient has no timeout at all.
 func TestNewClient_NilHTTPClientIsAnError(t *testing.T) {
 	c, err := NewClient(DefaultBaseURL, nil, staticToken("tok"), nil, "")
 	require.Error(t, err)

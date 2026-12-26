@@ -110,7 +110,7 @@ func TestBuildConfiguredDriveEntries_WithStateDB_IsUpToDate(t *testing.T) {
 
 // drive list and status derive a drive's state the same way, so a drive with
 // recorded issues reads "issues" in drive list exactly when status says
-// "Issues" (drive list used to say "up to date" for it).
+// "Issues".
 //
 // Validates: R-6.6.25
 func TestBuildConfiguredDriveEntries_StateMatchesStatus(t *testing.T) {

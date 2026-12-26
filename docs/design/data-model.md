@@ -35,7 +35,7 @@ of its own beside it ([sync-shortcut.md](sync-shortcut.md), Where that is kept).
 The sync store intentionally does not persist several tempting history or
 rebuildable runtime facts:
 
-- `sync_status`-style last-sync history. Status and watch summaries read
+- a last-sync history. Status and watch summaries read
   current durable authorities directly instead of treating old success/error
   snapshots as sync truth.
 - local watch refresh modes or timestamps. Local degraded/healthy scan cadence

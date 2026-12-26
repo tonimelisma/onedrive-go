@@ -328,9 +328,9 @@ func TestShutdownContext_CancelReleasesSignalGoroutine(t *testing.T) {
 //
 // After a first signal the goroutine waits for a second one. The command
 // context is already canceled by then and the parent is context.Background()
-// at the real entry point, so only the stop call can release it; before this
-// test, a command interrupted once left its goroutine and its signal
-// registration behind for the rest of the process.
+// at the real entry point, so only the stop call can release it. Without that a
+// command interrupted once leaves its goroutine and its signal registration
+// behind for the rest of the process.
 func TestShutdownContext_StopAfterFirstSignalReleasesSignalGoroutine(t *testing.T) {
 	// Not parallel: sends a real SIGINT to the process.
 

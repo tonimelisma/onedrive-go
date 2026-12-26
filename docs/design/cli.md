@@ -1177,8 +1177,7 @@ The JSON surface follows the user model:
 - healthy account auth omits auth fields; `sign_in_required` appears only when
   the user needs to sign in
 - public JSON omits `mount_id`, `namespace_id`, `canonical_id`,
-  `drive_id`, `user_id`, `auth_state: ready`, and
-  `live_drives`
+  `drive_id`, `user_id`, and `auth_state: ready`
 
 Drive rows expose `kind`, `name`, `folder`, `state`, optional `storage`,
 optional lifecycle fields, optional `sync_state`, and optional

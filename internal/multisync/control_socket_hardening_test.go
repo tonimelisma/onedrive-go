@@ -230,8 +230,8 @@ func TestControlSocketServer_SetsReadIdleAndHeaderLimits(t *testing.T) {
 
 // Validates: R-2.9.7
 //
-// A client that sends its headers and then only part of the body it promised
-// used to hold a handler and a connection for as long as it liked.
+// A client that sends its headers and then only part of the body it promised is
+// cut off: it cannot hold a handler and a connection for as long as it likes.
 //
 //stress:repeat
 func TestControlSocket_SlowBodyIsCutOff(t *testing.T) {
@@ -260,9 +260,8 @@ func TestControlSocket_SlowBodyIsCutOff(t *testing.T) {
 
 // Validates: R-2.9.3, R-2.9.7
 //
-// A loop that does not take a command (it is applying a long reload, or
-// stuck) used to leave the handler waiting for as long as the client stayed.
-// Now the owner answers busy, and nothing was changed.
+// When the loop does not take a command (it is applying a long reload, or
+// stuck), the owner answers busy, and nothing was changed.
 //
 //stress:repeat
 func TestHandleControlRequest_LoopNotAcceptingAnswersBusy(t *testing.T) {
@@ -343,9 +342,8 @@ func TestHandleControlRequest_LongWaitOutlivesTheServerTimeouts(t *testing.T) {
 
 // Validates: R-2.9.7
 //
-// A watch owner whose control server stopped could no longer be paused,
-// reloaded or queried, and said so in one warning. The end of Serve now goes
-// to the owner's fatal channel.
+// A watch owner whose control server stopped cannot be paused, reloaded or
+// queried, so the end of Serve goes to the owner's fatal channel.
 //
 //stress:repeat
 func TestStartControlSocketServer_UnexpectedServeEndIsFatal(t *testing.T) {

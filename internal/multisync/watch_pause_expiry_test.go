@@ -18,12 +18,10 @@ import (
 
 // Validates: R-2.8.12
 //
-// `pause 30s` writes paused_until into the config. Nothing used to re-read
-// the config when that time came, so the drive stayed paused until a
-// `resume` or an unrelated reload (seen live on 2026-11-02: a one-minute
-// pause still held three minutes later). The watch loop now arms a wake-up
-// for the earliest timed pause; the reload it triggers clears the expired
-// pause from the config and starts the drive.
+// `pause 30s` writes paused_until into the config. The watch loop arms a
+// wake-up for the earliest timed pause; the reload it triggers clears the
+// expired pause from the config and starts the drive, with no `resume` or other
+// reload.
 //
 //stress:repeat
 func TestRunWatch_TimedPauseExpiresWithoutAReload(t *testing.T) {

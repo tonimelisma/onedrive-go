@@ -1584,8 +1584,7 @@ func TestResumeUpload_SessionExpired(t *testing.T) {
 // Only the session status answered 404 says the session is gone. The expired
 // error keeps that answer (its request ID is what support asks for), and any
 // other failure of the status request, such as the session URL's own
-// credential refused or a server error, leaves the session as it was. The 404
-// used to come back as the bare sentinel, without the answer.
+// credential refused or a server error, leaves the session as it was.
 func TestResumeUpload_OnlyAGoneSessionIsExpired(t *testing.T) {
 	tests := []struct {
 		name    string

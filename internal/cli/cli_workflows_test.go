@@ -466,8 +466,7 @@ func TestResumeCommand_ClearsPausedKeys(t *testing.T) {
 	assert.Contains(t, out.String(), "resumed")
 }
 
-// Resume used to name the drive by canonical ID even when pause, for the
-// same drive, used its display name.
+// Resume names a drive by its display name, as pause does.
 //
 // Validates: R-2.6.5
 func TestResumeCommand_NamesDriveByDisplayName(t *testing.T) {

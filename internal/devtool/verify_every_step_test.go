@@ -16,9 +16,9 @@ import (
 
 // Validates: R-6.10.26
 //
-// The format step used to rewrite the tree and return nil, so a nightly that
-// formats before it lints could never be red on format. With --check-format
-// it lists what each formatter would change and fails when anything would.
+// The format step rewrites the tree and passes, so a nightly that formats
+// before it lints could never be red on format. With --check-format it lists
+// what each formatter would change and fails when anything would.
 func TestRunVerifyCheckFormatFailsOnUnformattedFiles(t *testing.T) {
 	t.Parallel()
 
@@ -85,8 +85,8 @@ func TestRunVerifyRejectsCheckFormatWithoutAFormatStep(t *testing.T) {
 
 // Validates: R-6.10.26
 //
-// A lint failure used to end the public profile before the unit tests, so the
-// nightly reported one failure and hid the state of every test.
+// A lint failure does not end the public profile before the unit tests, so the
+// nightly reports the state of every test beside it.
 func TestRunVerifyPublicRunsUnitTestsAfterLintFails(t *testing.T) {
 	t.Parallel()
 

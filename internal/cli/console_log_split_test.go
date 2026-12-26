@@ -194,8 +194,8 @@ func TestAutoConsoleHandler_JournalKeepsSchemaFieldsOnlyWhenVerbose(t *testing.T
 // Validates: R-6.6.1, R-6.6.14
 //
 // Commands that skip the strict config load (drive, status, auth, sync, ...)
-// used to keep the bootstrap logger, which has no log file, so their
-// performance summary never reached the configured log file.
+// log to the configured log file too, their performance summary included, and
+// not only to the bootstrap logger, which has none.
 func TestMainWithWriters_SkipConfigCommandLogsPerfSummaryToLogFile(t *testing.T) {
 	setTestDriveHome(t)
 
@@ -233,9 +233,8 @@ func TestUseLoggingConfig_SameSettingsKeepTheLogger(t *testing.T) {
 
 // Validates: R-6.6.1, R-6.6.21
 //
-// The records logged while the config file is still being found used to go
-// through a separate flag-only logger: never into the log file, and in a
-// different format from the rest of the run when log_format was set.
+// The records logged while the config file is still being found go into the log
+// file and have the format of the rest of the run.
 func TestMainWithWriters_BootstrapRecordsFollowTheCommandLogger(t *testing.T) {
 	setTestDriveHome(t)
 
@@ -279,8 +278,8 @@ func TestBootstrapLogBuffer_ReplaysOnlyWhatTheTargetAccepts(t *testing.T) {
 
 // Validates: R-6.6.21, R-6.6.22
 //
-// multisync's "Stopped syncing <drive>; retrying in ..." warning used to put
-// the raw error chain on the default console.
+// The default console shows no raw error chain, as in multisync's "Stopped
+// syncing <drive>; retrying in ..." warning; every other output has it whole.
 func TestCommandLogger_ErrorValueIsPlainOnDefaultConsoleAndFullElsewhere(t *testing.T) {
 	t.Parallel()
 

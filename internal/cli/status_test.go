@@ -1766,8 +1766,8 @@ func assertStatusDriveSyncStateUnreadable(t *testing.T, drive *statusDrive, sync
 
 // Validates: R-6.6.25, R-6.6.28
 //
-// A state database that exists but is not SQLite used to collapse to an empty
-// sync snapshot: "Up to date", zero files, no issues. It is unavailable.
+// A state database that exists but is not SQLite is unavailable, never an empty
+// sync snapshot: "Up to date", zero files, no issues.
 func TestStatusCommand_UnreadableStateStoreIsReportedAsUnavailable(t *testing.T) {
 	cid, cfgPath := seedDamagedStatusDrive(t)
 	require.NoError(t, os.WriteFile(config.DriveStatePath(cid), []byte("not a sqlite database"), 0o600))
