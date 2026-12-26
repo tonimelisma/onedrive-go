@@ -731,9 +731,12 @@ re-report every full scan makes of a persistent finding (R-2.8.21,
 
 Whether something is the drive's own is asked of `items` alone (`HasOwnAt` by path, `HasOwnFolder`
 by identity): both sides have had it, and one has it still. By path, an item counts only
-where the side that has it has it now, this one first. `HasOwnFolder` has no index and reads all items, so it is asked only of a folder found
-at the place of a shared folder whose own folder is not known. The `synced` view leaves out an item that
-OneDrive deleted and the drive keeps here, so it is not asked
+where the side that has it has it now, this one first. `HasOwnFolder` has no index and reads
+all items, so it is asked only of a folder found at the place of a shared folder whose own
+folder is not known. `IsProvenOwn` reads the same and asks for more, a creation time for a
+folder: the scan and the watch ask it once for what they find at a name kept for a shared
+folder. The `synced` view leaves out an item that OneDrive deleted and the drive keeps here,
+so it is not asked
 (`TestSyncStore_WhatIsTheDrivesOwn`).
 
 ## State-DB Diagnosis And Reset

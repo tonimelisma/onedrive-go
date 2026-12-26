@@ -271,9 +271,7 @@ func (l *lookReader) isHidden(side syncdecide.Side, path string, itemType syncdo
 	}
 	truth := l.truth(path)
 	if side == syncdecide.Here {
-		_, shared := l.options.Protected[path]
-
-		return shared || truth.Local != ""
+		return l.options.Protected[path].There || truth.Local != ""
 	}
 
 	return truth.Remote != ""
@@ -506,7 +504,7 @@ func (l *lookReader) addUnseen(side syncdecide.Side, byRef map[string]int, refs 
 	for _, path := range slices.Sorted(maps.Keys(unseen)) {
 		e := unseen[path]
 		parent, placed := refs[parentPath(path)]
-		if _, seen := refs[path]; seen || !placed || alone[parent] || !l.isHidden(side, path, e.Type) {
+		if _, seen := refs[path]; seen || !placed || alone[parent] || !e.Reserved && !l.isHidden(side, path, e.Type) {
 			continue
 		}
 		if e.Ref == "" || side == syncdecide.Here {
