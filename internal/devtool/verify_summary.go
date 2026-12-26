@@ -24,7 +24,7 @@ func newVerifySummaryCollector(
 	}
 }
 
-// keepStepLogs makes the collector keep the output of every go test step in
+// keepStepLogs makes the collector keep the output of every step in
 // logs, and returns the writers the profile hands its steps in place of
 // stdout and stderr. The collector's own lines, the failure records and the
 // summary, go to the unteed writers it was built with.
@@ -43,19 +43,18 @@ type stepOutcome struct {
 	// skipped means the step's tests skipped, so it verified nothing.
 	skipped bool
 	// failedTests names a failed step's failed top-level tests and logPath is
-	// the file that kept its output; the collector fills both in from what a
-	// go test step printed.
+	// the file that kept its output; the collector fills both in from what
+	// the step printed.
 	failedTests []string
 	logPath     string
 }
 
-// run is the one runner of every step a profile runs: it runs fn and times it, and when fn fails it prints
-// the step's failure record on stderr, after everything the step printed
-// (verifyStepFailure). A step that passes or skips prints none. A step that
-// runs go test also writes what it prints to its log file (stepLogs), which a
-// failed step keeps, names on the line after its record, and has its failed
-// tests read from. runStepWithOutcome records what it returns in
-// the summary.
+// run is the one runner of every step a profile runs: it runs fn, times it
+// and writes what the step prints to its log file (stepLogs). When fn fails it
+// prints the step's failure record on stderr, after everything the step
+// printed (verifyStepFailure), and on the next line the log it kept, from which
+// it reads the failed tests. A step that passes or skips prints none.
+// runStepWithOutcome records what it returns in the summary.
 func (c *verifySummaryCollector) run(name verifyStepName, fn func() (stepOutcome, error)) (stepOutcome, int64, error) {
 	startedAt := time.Now()
 	outcome, logPath, err := c.runLogged(name, fn)
@@ -89,16 +88,11 @@ func (c *verifySummaryCollector) run(name verifyStepName, fn func() (stepOutcome
 	return outcome, elapsedMS, err
 }
 
-// runLogged runs fn with the step's log open when the step runs go test and
-// the collector keeps step logs. It returns the path of a log it kept.
+// runLogged runs fn with the step's log open. It returns the path of a log it
+// kept.
 func (c *verifySummaryCollector) runLogged(
 	name verifyStepName, fn func() (stepOutcome, error),
 ) (stepOutcome, string, error) {
-	if c.stepLogs == nil || !name.runsGoTest() {
-		outcome, err := fn()
-		return outcome, "", err
-	}
-
 	logPath, err := c.stepLogs.open(name)
 	if err != nil {
 		return stepOutcome{}, "", err

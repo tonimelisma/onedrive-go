@@ -128,6 +128,9 @@ The log file alone must say what a command did (R-6.6.42):
 
 ## Log Rotation
 
+What the logs promise a user is R-4.7 in
+[requirements-configuration.md](../requirements-configuration.md).
+
 `logfile.File` rotates before a write that would pass `Limits.MaxBytes`: the log
 becomes `.1`, each rotation moves one on, the oldest is dropped. A watch and
 every other command append to one log at once, so once a second, and before it
@@ -383,6 +386,9 @@ an abstract `@name` (Go maps the leading `@` to the abstract namespace), a
 bounded write per message, `STATUS=` flattened to one line, and
 `MONOTONIC_USEC=` from `CLOCK_MONOTONIC`. A nil `*Notifier` is the no-op used
 outside systemd, so callers do not branch.
+
+The watch whose life it reports is in
+[sync-control-plane.md](sync-control-plane.md).
 
 `runSyncWatch` opens the notifier (through the `notifyGetenv` seam, `os.Getenv`
 in production) and closes it; an unusable socket logs one warning and sync

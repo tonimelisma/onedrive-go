@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -156,151 +155,22 @@ func TestSpecGoverns_SkipsProseGovernsEntries(t *testing.T) {
 	require.NoError(t, f.run(t))
 }
 
-// Validates: R-6.10.13
-//
-// A requirement marked verified on the strength of a test that no longer
-// exists is a false claim, so citations are checked too.
-func TestSpecGoverns_RejectsCitationOfMissingTest(t *testing.T) {
-	t.Parallel()
-
-	f := newGovernsFixture(t)
-	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
-	f.writeGo(t, "internal/thing/thing_test.go", "package thing\n\nfunc TestRealOne(t *testing.T) {}\n")
-	f.writeDoc(t, "thing.md",
-		"# Thing\n\nGOVERNS: internal/thing/thing.go\n\n| Behavior | Evidence |\n| a | `TestRealOne`, `TestGoneAway` |\n")
-
-	err := f.run(t)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "cites test TestGoneAway, which does not exist")
-	assert.NotContains(t, err.Error(), "TestRealOne")
-}
-
-// Validates: R-6.10.13
-func TestSpecGoverns_AcceptsCitationOfExistingTest(t *testing.T) {
-	t.Parallel()
-
-	f := newGovernsFixture(t)
-	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
-	f.writeGo(t, "internal/thing/thing_test.go", "package thing\n\nfunc TestRealOne(t *testing.T) {}\n")
-	f.writeDoc(t, "thing.md", "# Thing\n\nGOVERNS: internal/thing/thing.go\n\nEvidence: `TestRealOne`\n")
-
-	require.NoError(t, f.run(t))
-}
-
-// writeRoutingTable writes the repository guide: a title line, then the
-// routing table's heading and body.
-func (f governsFixture) writeRoutingTable(t *testing.T, body string) {
-	t.Helper()
-
-	guide := "# Thing\n" + routingTableHeading + "\n" + body
-	require.NoError(t, writeFile(filepath.Join(f.root, routingTableDoc), []byte(guide)))
-}
-
 // Validates: R-6.10.5
 //
-// CLAUDE.md's routing table is the first thing a contributor reads to find the
-// governing doc for the code they are about to touch, so a reference that no
-// longer resolves sends them nowhere. The failure names the guide's line.
-func TestSpecGoverns_RejectsDeadRoutingTableReference(t *testing.T) {
+// The lookup answers with the doc the check holds to be the owner, the
+// narrower pattern's, and names a file no doc governs.
+func TestPrintGoverningDocs_NamesTheOneOwnerOfEachFile(t *testing.T) {
 	t.Parallel()
 
 	f := newGovernsFixture(t)
-	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
-	f.writeDoc(t, "thing.md", "# Thing\n\nGOVERNS: internal/thing/*.go\n")
-	f.writeRoutingTable(t, "| `internal/thing/thing.go` | `docs/design/thing.md` |\n"+
-		"| `internal/thing/gone.go` | `docs/design/thing.md` |\n")
+	f.writeGo(t, "internal/cli/root.go", "package cli\n")
+	f.writeGo(t, "internal/cli/drive_add.go", "package cli\n")
+	f.writeGo(t, "internal/other/other.go", "package other\n")
+	f.writeDoc(t, "cli.md", "# CLI\n\nGOVERNS: internal/cli/*.go\n")
+	f.writeDoc(t, "drive.md", "# Drive\n\nGOVERNS: internal/cli/drive_*.go\n")
 
-	err := f.run(t)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `CLAUDE.md: line 4: routing table references "internal/thing/gone.go", which matches no file`)
-	assert.NotContains(t, err.Error(), "thing.go\", which matches no file")
-}
-
-// Validates: R-6.10.5
-func TestSpecGoverns_AcceptsResolvableRoutingTable(t *testing.T) {
-	t.Parallel()
-
-	f := newGovernsFixture(t)
-	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
-	f.writeDoc(t, "thing.md", "# Thing\n\nGOVERNS: internal/thing/*.go\n")
-	f.writeRoutingTable(t, "| `internal/thing/*.go` | `docs/design/thing.md` |\n")
-
-	require.NoError(t, f.run(t))
-}
-
-// Validates: R-6.10.5
-//
-// A row indented by spaces is still a row, as markdown renders it, so its
-// references are checked too.
-func TestSpecGoverns_ReadsARowIndentedBySpaces(t *testing.T) {
-	t.Parallel()
-
-	f := newGovernsFixture(t)
-	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
-	f.writeDoc(t, "thing.md", "# Thing\n\nGOVERNS: internal/thing/*.go\n")
-	f.writeRoutingTable(t, "   | `internal/thing/gone.go` | `docs/design/thing.md` |\n")
-
-	require.ErrorContains(t, f.run(t),
-		`CLAUDE.md: line 3: routing table references "internal/thing/gone.go", which matches no file`)
-}
-
-// Validates: R-6.10.5
-//
-// The check reads the routing table's rows, the lines that start with `|`
-// under its heading, and nothing else of the guide: prose under the table and
-// any later section may name a path-like text, a git ref prefix or a
-// directory that is not in the tree, without failing the check.
-func TestSpecGoverns_ChecksOnlyTheRoutingTableRows(t *testing.T) {
-	t.Parallel()
-
-	f := newGovernsFixture(t)
-	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
-	f.writeDoc(t, "thing.md", "# Thing\n\nGOVERNS: internal/thing/*.go\n")
-	f.writeRoutingTable(t, "| `internal/thing/*.go` | `docs/design/thing.md` |\n\n"+
-		"Prose under the table naming `internal/gone/` and `docs/gone.md`.\n\n"+
-		"## Dev Process\n\n"+
-		"Release tags live under `refs/tags/`.\n"+
-		"| `internal/elsewhere/gone.go` | a table in another section |\n")
-
-	require.NoError(t, f.run(t))
-}
-
-// Validates: R-6.10.5
-//
-// The check finds the real guide's routing table and reads every row of it,
-// counted a second way, so neither a renamed heading nor a partial read can
-// turn it into a check of less than the table.
-func TestSpecGoverns_ReadsTheRealGuidesRoutingTable(t *testing.T) {
-	t.Parallel()
-
-	guide, err := readFile(filepath.Join(repoRootForTest(t), routingTableDoc))
-	require.NoError(t, err)
-
-	rows := routingTableRows(string(guide))
-	references := 0
-	for _, row := range rows {
-		references += len(routingPathPattern.FindAllStringSubmatch(row.text, -1))
-	}
-	assert.Positive(t, references, "the guide's routing table holds no path the check reads")
-	assert.Len(t, rows, countRoutingTableRows(t, string(guide)), "the check reads every row of the guide's routing table")
-}
-
-// countRoutingTableRows counts the rows of a guide's routing table apart from
-// routingTableRows: it cuts the text from the table's heading to the next
-// heading of its level, and counts the lines there that start with `|` after
-// any spaces.
-func countRoutingTableRows(t *testing.T, guide string) int {
-	t.Helper()
-
-	_, section, found := strings.Cut(guide, "\n"+routingTableHeading+"\n")
-	require.True(t, found, "the guide has no %q heading", routingTableHeading)
-	section, _, _ = strings.Cut(section, "\n"+routingSectionStart)
-	rows := 0
-	for line := range strings.Lines(section) {
-		if strings.HasPrefix(strings.TrimLeft(line, " "), routingRowStart) {
-			rows++
-		}
-	}
-
-	return rows
+	var out bytes.Buffer
+	err := PrintGoverningDocs(f.root, []string{"internal/other/other.go", "./internal/cli/root.go", "internal/cli/drive_add.go"}, &out)
+	require.EqualError(t, err, "no design doc's GOVERNS: line names internal/other/other.go")
+	assert.Equal(t, "./internal/cli/root.go: docs/design/cli.md\ninternal/cli/drive_add.go: docs/design/drive.md\n", out.String())
 }

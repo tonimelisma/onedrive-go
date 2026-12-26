@@ -714,8 +714,8 @@ use this:
 
 When you pick up a task, use this checklist:
 
-1. Find the owning package from the routing table in `AGENTS.md` / `CLAUDE.md`.
-2. Read the governing requirement and design doc first.
+1. Find the governing design doc with `go run ./cmd/devtool governs <file>...`.
+2. Read it and the requirements it implements first.
 3. Decide whether the task is primarily CLI, Graph, transfer, control-plane,
    sync-runtime, or store work.
 4. Open the relevant package tests before changing code.

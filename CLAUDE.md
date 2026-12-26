@@ -81,7 +81,7 @@ Repository-specific:
 - **No ghost architecture.** A rename, move or deletion updates every comment, doc, `GOVERNS:`
   line, verifier rule, error prefix and test name in the same change (comments and error prefixes
   name the package that owns the code now); `internal/sync` is split
-  along its authority boundaries (the routing table below) with no re-export layer.
+  along its authority boundaries ([ADR 0015](docs/adr/0015-sync-split-by-authority.md)) with no re-export layer.
 - **Say what the code really does.** "Pure" only for code that neither logs, mutates nor does I/O;
   otherwise "deterministic".
 - **Simple until measured.** Bottlenecks here are usually Graph latency, filesystem I/O or
@@ -195,36 +195,10 @@ go run ./cmd/devtool verify --dod --stage start | pre-merge --pr <N> | post-merg
   per-PR readiness or report files, session state or resume files, ledgers of merged PRs, program
   notebooks. That information belongs in the PR body, its comments and GitHub issues.
 
-## Routing Table
+## Finding the design doc
 
-| When modifying... | Read first | Also consult |
-|-------------------|-----------|--------------|
-| `internal/graph/` | `docs/design/graph-client.md` | `docs/reference/graph-api-quirks.md` |
-| `internal/graphtransport/` | `docs/design/graph-client.md` | |
-| `internal/tokenfile/` | `docs/design/graph-client.md` | |
-| `internal/config/` | `docs/design/config.md` | |
-| `internal/cli/drive_reset_sync_state.go`, `internal/cli/drive_rebind_root.go` | `docs/design/drive-identity.md` | `docs/design/sync-store.md`, `docs/design/sync-engine.md`, `docs/design/data-model.md` |
-| `internal/driveid/`, `internal/cli/drive*.go`, `internal/cli/purge.go` | `docs/design/drive-identity.md` | |
-| `internal/driveops/`, `internal/cli/get.go`, `internal/cli/put.go` | `docs/design/drive-transfers.md` | |
-| `pkg/quickxorhash/` | `docs/design/drive-transfers.md` | |
-| `internal/retry/` | `docs/design/retry.md` | |
-| `internal/errclass/` | `docs/design/error-model.md` | `docs/design/system.md` (carries its `GOVERNS:` line) |
-| `internal/localpath/`, `internal/fsroot/`, `internal/namekey/`, `internal/sharelink/`, `internal/authstate/`, `internal/synctest/`, `internal/sync/internal/syncfixture/`, `internal/sync/internal/syncstoretest/`, `internal/panicguard/`, `internal/filelock/`, `internal/humanunit/` | `docs/design/system.md` | `docs/design/sync-observation.md` (name keys, root identity) |
-| `internal/loglevel/` | `docs/design/cli.md` | `docs/reference/cli-output-guidelines.md` |
-| `internal/perf/` | `docs/design/system.md` | `docs/design/cli.md`, `docs/design/sync-control-plane.md` |
-| `internal/devtool/` | `docs/design/system.md` | |
-| `internal/synctree/` | `docs/design/system.md` | `docs/design/sync-engine.md`, `docs/design/sync-observation.md`, `docs/design/drive-transfers.md` |
-| `internal/logfile/` | `docs/design/cli.md` | `docs/requirements-configuration.md` |
-| `internal/sdnotify/`, `internal/cli/sync_notify.go` | `docs/design/cli.md` | `docs/design/sync-control-plane.md`, `docs/reference/cli-output-guidelines.md` |
-| `internal/sync/internal/syncobserve/` | `docs/design/sync-observation.md` | `docs/reference/onedrive-sync-behavior.md` |
-| `internal/sync/syncdomain/` | `docs/design/sync-domain.md` | `docs/design/sync-decision.md`, `docs/design/sync-store.md` |
-| `internal/sync/internal/syncdecide/` | `docs/design/sync-decision.md` | `docs/design/sync-domain.md` |
-| `internal/sync/internal/syncexec/` | `docs/design/sync-execution.md` | |
-| `internal/sync/` (the files directly in it: the engine), `internal/cli/sync_flow.go`, `internal/cli/sync_runtime.go` | `docs/design/sync-engine.md` | |
-| `internal/sync/syncshortcut/`, `internal/sync/syncstore/store_shortcut_roots.go`, `internal/sync/syncstore/store_shortcut_root_status_read.go` | `docs/design/sync-shortcut.md` | `docs/design/sync-engine.md`, `docs/design/sync-store.md` |
-| `internal/multisync/`, `internal/synccontrol/`, `internal/cli/sync.go` | `docs/design/sync-control-plane.md` | `docs/design/sync-engine.md`, `docs/design/config.md` |
-| `internal/sync/syncstore/`, `internal/cli/status.go`, `internal/cli/status_snapshot.go` | `docs/design/sync-store.md` | `docs/design/data-model.md`, `docs/design/sync-execution.md`, `docs/design/sync-engine.md` |
-| `internal/cli/root.go`, `internal/cli/format.go`, `internal/cli/signal.go`, `internal/cli/auth*.go`, `internal/cli/account_lifecycle.go`, `internal/cli/account_view*.go`, `internal/cli/identity_check.go`, `internal/cli/shared*.go`, `internal/cli/get_shared.go`, `internal/cli/put_shared.go`, `internal/cli/ls.go`, `internal/cli/rm.go`, `internal/cli/mkdir.go`, `internal/cli/mv.go`, `internal/cli/cp.go`, `internal/cli/stat.go`, `internal/cli/replace_destination.go`, `internal/cli/pause.go`, `internal/cli/resume.go`, `internal/cli/sync_pause_resume.go`, `internal/cli/recycle_bin.go`, `internal/cli/recycle_bin_flow.go`, `internal/cli/status*.go`, `internal/cli/perf.go`, `internal/cli/cleanup.go`, `internal/cli/failure_class.go`, `internal/cli/error_presentation.go`, `internal/cli/json_output.go`, `internal/cli/journal.go`, `internal/cli/console_log*.go`, `internal/cli/control_client.go`, `internal/cli/degraded_discovery.go`, `internal/cli/sync_console*.go`, `internal/cli/sync_render.go`, `internal/cli/sync_dir.go`, `internal/cli/sync_startup_messages.go`, `internal/cli/sync_debug_events.go`, `main.go` | `docs/design/cli.md` | |
+`go run ./cmd/devtool governs <file>...` names the design doc to read before changing each file, given
+from the repository root: the one whose `GOVERNS:` line names it. That doc links what else to consult.
 
 | Working on capability... | Requirements | Design docs |
 |--------------------------|-------------|-------------|
@@ -237,11 +211,10 @@ go run ./cmd/devtool verify --dod --stage start | pre-merge --pr <N> | post-merg
 | R-7 Live Interfaces | `docs/requirements-interfaces.md` | `docs/design/sync-control-plane.md`, `docs/design/cli.md` |
 
 Every production `.go` file under `internal/`, `pkg/`, and `cmd/` must be named
-by exactly one design doc's `GOVERNS:` line, every `` `TestXxx` `` cited as
-evidence in a design doc must exist, and every path referenced in the routing
-table above must resolve. All three are enforced by
-`go run ./cmd/devtool verify public`; when two docs claim the same file, the
-more specific pattern wins.
+by exactly one design doc's `GOVERNS:` line, and every `` `TestXxx` `` cited as
+evidence in a design doc must exist. Both are enforced by every profile of
+`go run ./cmd/devtool verify` that runs the repository rules; when two docs claim
+the same file, the more specific pattern wins.
 
 ## Increment lifecycle
 
@@ -257,7 +230,7 @@ more specific pattern wins.
    `seed-replay: <command>`: replay it at the commit the run tested, keep the seed as a named
    test, and close its `seed-failure` issue with `Closes #N`. For a live failure, search
    [live-incidents.md](docs/reference/live-incidents.md) first. Read the open issues, the
-   governing design doc and requirements (routing table), and fix any drift between docs and
+   governing design doc (`devtool governs`) and requirements, and fix any drift between docs and
    code before building on it.
 2. **Ready**: write the Definition of Ready in the PR body (below); if discovery later changes
    the scope, owner, regression or verification plan or the safety profile, update it.
@@ -268,7 +241,7 @@ more specific pattern wins.
    touches (the repository's own for a workflow, script or doc). Never
    run the full suite (`verify quick`, `verify public`) locally as a pre-push gate: push, open
    the PR and let CI run it; do the docs while it runs. Reproduce a CI failure locally with only
-   the failing test. A failed go test step keeps its full output under `.verify-logs/` and names
+   the failing test. A failed step keeps its full output under `.verify-logs/` and names
    the file.
 5. **Docs** in the same PR (Where docs live). After a boundary move, grep for the deleted names
    and remove every stale reference.
@@ -440,7 +413,7 @@ An increment is done when every line holds; the final report marks each âœ… or â
       `CI gate` is green on the final commit, fast e2e included.
 - [ ] Coverage and the exhaustive tier: run in-session with `verify public` on a host that can
       finish it, or left to the nightly and said so.
-- [ ] Repository rules green (requirements, `GOVERNS:`, routing table, doc links) and the PR
+- [ ] Repository rules green (requirements, `GOVERNS:`, doc links) and the PR
       body check green.
 - [ ] Docs and CLAUDE.md are updated in the same PR; no stale reference to a deleted package,
       file or boundary remains.

@@ -23,7 +23,7 @@ turn:
 3. `OpenWork` hands out the steps that are safe now, and takes their results.
 
 The package does no I/O, reads no clock and logs nothing. Of the sync tree it
-imports the vocabulary alone. An error it returns ends the pass before any step
+imports the vocabulary alone ([sync-domain.md](sync-domain.md)). An error it returns ends the pass before any step
 runs.
 
 ### Files

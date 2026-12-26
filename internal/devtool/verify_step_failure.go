@@ -55,7 +55,7 @@ var verifyTestKeyPattern = regexp.MustCompile(
 	`^(\(unknown-package\)|\(module-root\)|[A-Za-z0-9_][A-Za-z0-9_./~+-]*)\.Test[\p{L}\p{N}_]*(/[A-Z][A-Z0-9_]*=[0-9]+)?$`)
 
 // newVerifyStepFailure is the record of a failed step of profile that printed
-// output, empty for a step that runs no go test, and whose members overBudget
+// output and whose members overBudget
 // ran over the budget of one run.
 func newVerifyStepFailure(
 	profile string, step verifyStepName, output string, overBudget []stressTestKey,

@@ -312,7 +312,7 @@ func collectValidatesRefs(repoRoot string) ([]requirementRef, error) {
 	var refs []requirementRef
 
 	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
-		if !strings.HasSuffix(filepath.Base(rel), ".go") || isRequirementRuleOwnFile(filepath.Base(rel)) {
+		if !strings.HasSuffix(rel, ".go") {
 			return nil
 		}
 
@@ -330,13 +330,6 @@ func collectValidatesRefs(repoRoot string) ([]requirementRef, error) {
 	}
 
 	return refs, nil
-}
-
-// isRequirementRuleOwnFile reports whether a file defines this rule. Its
-// fixtures must cite requirement ids that deliberately do not exist, so
-// scanning it would flag the rule itself.
-func isRequirementRuleOwnFile(name string) bool {
-	return name == "verify_requirements_test.go"
 }
 
 func scanFileForValidatesRefs(repoRoot string, path string) ([]requirementRef, error) {

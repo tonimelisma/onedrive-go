@@ -14,7 +14,9 @@ remote cursor, remote full-refresh cadence, and local-truth confidence; local
 watch safety-scan cadence is rebuildable run state. Observation
 produces wake signals, dirty path/scope hints, observation findings, direct
 local-snapshot rows for `local_state`, and scoped local observation batches
-that the engine applies to `local_state`.
+that the engine applies to `local_state`. What OneDrive itself does to a delta,
+a name or a rename is in
+[onedrive-sync-behavior.md](../reference/onedrive-sync-behavior.md).
 
 In watch mode, that ownership is explicit: local observers emit engine-applied
 `LocalObservation` values (a patch, a snapshot, or a suspect-truth statement), while remote observers and full-refresh workers

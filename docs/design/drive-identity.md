@@ -227,6 +227,12 @@ writes the catalog record and the section in the same transaction. A config writ
 transaction read, so a pre-existing catalog record from an earlier session
 survives a failed add (`TestAddSharedDrive_ConfigWriteFailurePreservesPreExistingCatalogDrive`).
 
+`drive reset-sync-state` (`drive_reset_sync_state.go`) and `drive rebind-root`
+(`drive_rebind_root.go`) change a drive's store with no engine running: the
+store is described in [sync-store.md](sync-store.md), the recorded root in
+[data-model.md](data-model.md), `observation_state`, and the lock and the
+next run's use of both in [sync-engine.md](sync-engine.md).
+
 `drive forget-mount <path>` (`drive_forget_mount.go`) follows `drive
 rebind-root`'s pattern: it resolves one `--drive`, refuses while a sync owner
 holds it, shows what it accepts and asks for a typed FORGET (or `--yes`), and

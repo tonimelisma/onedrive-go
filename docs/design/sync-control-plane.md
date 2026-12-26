@@ -279,7 +279,8 @@ child's report says nothing holds its local tree (`Report.LocalTreeHolds`
 holds nothing: its last pass left no work, it was not a dry run, it holds no
 delete of a local file and no file an interrupted removal set aside, and the
 release that ends the drain, `RunOptions.ReleaseLocalTree`, took the whole
-tree out of the sync folder by the local delete rule, sync-engine.md), and the
+tree out of the sync folder by the local delete rule,
+[sync-engine.md](sync-engine.md)), and the
 state detail says in counts what holds it and names what the release kept:
 content sync does not sync in the folder-not-empty sentence of an ordinary
 folder delete, a folder that cannot be written to in a sentence of its own
@@ -458,7 +459,7 @@ boundary a loop panic would end the process with Go's exit status 2 (the
 usage-error status), nothing in the log file and no failure status for
 systemd.
 
-Pause semantics come from `config.Drive.IsPaused()` and
+Pause semantics ([config.md](config.md)) come from `config.Drive.IsPaused()` and
 `config.ClearExpiredPauses()` for configured parents. Managed child mounts
 inherit the parent drive state and have no independent pause state. The control
 plane consumes those rules; it does not redefine them inside the engine.

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -1316,4 +1317,44 @@ func TestResolveVerifyPlanRejectsUnknownProfile(t *testing.T) {
 	_, err := resolveVerifyPlan("weird")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "usage")
+}
+
+// Validates: R-6.10.17, R-6.10.26
+//
+// The integration tier selects its tests by package and name, so a test of a
+// file of the integration tag would never run in another package, under another
+// name or beside a second tag, and the tier would not say so.
+func TestEveryIntegrationTestIsOneTheTierRuns(t *testing.T) {
+	t.Parallel()
+
+	root := repoRootForTest(t)
+	tests := 0
+	require.NoError(t, walkRepositoryFiles(root, func(path, rel string) error {
+		if !strings.HasSuffix(rel, "_test.go") {
+			return nil
+		}
+		source, err := os.ReadFile(path)
+		require.NoError(t, err)
+		line := regexp.MustCompile(`(?m)^//go:build .*\b` + integrationBuildTag + `\b.*$`).FindString(string(source))
+		if line == "" {
+			return nil
+		}
+		assert.Equal(t, "//go:build "+integrationBuildTag, line,
+			"%s: the integration tier builds with that one tag", rel)
+
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			fn, isFunc := decl.(*ast.FuncDecl)
+			if !isFunc || fn.Recv != nil || !isGoTestName(fn.Name.Name) || fn.Name.Name == testMainName {
+				continue
+			}
+			tests++
+			assert.True(t, strings.HasPrefix(rel, integrationTestDir+"/") && strings.HasPrefix(fn.Name.Name, integrationTestPrefix),
+				"%s: the integration tier never runs %s", rel, fn.Name.Name)
+		}
+
+		return nil
+	}))
+	assert.Positive(t, tests)
 }
