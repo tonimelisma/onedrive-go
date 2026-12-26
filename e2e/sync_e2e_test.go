@@ -83,11 +83,9 @@ func writeIsolatedSharedRootSyncConfigWithOptions(
 	return cfgPath, env
 }
 
-// isolatedSharedRoot is a fresh remote folder synced as a shared root: its
-// canonical drive ID and owning remote drive.
+// isolatedSharedRoot is a fresh remote folder synced as a shared root.
 type isolatedSharedRoot struct {
-	canonicalID   string
-	remoteDriveID string
+	canonicalID string
 }
 
 // writeIsolatedSharedRootWriterConfig writes a per-writer config (its own
@@ -110,10 +108,7 @@ func writeIsolatedSharedRootWriterConfig(
 	}
 
 	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), dataDir, func(catalog *config.Catalog) error {
-		catalog.UpsertDrive(&config.CatalogDrive{
-			CanonicalID:   root.canonicalID,
-			RemoteDriveID: root.remoteDriveID,
-		})
+		catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: root.canonicalID})
 		return nil
 	}))
 
@@ -160,10 +155,7 @@ func createIsolatedSharedRoot(t *testing.T, dataDir string) *isolatedSharedRoot 
 	sharedCID, err := driveid.ConstructShared(ownerCID.AccountID(), ownerDrive.RemoteDriveID, stat.ID)
 	require.NoError(t, err)
 
-	return &isolatedSharedRoot{
-		canonicalID:   sharedCID.String(),
-		remoteDriveID: ownerDrive.RemoteDriveID,
-	}
+	return &isolatedSharedRoot{canonicalID: sharedCID.String()}
 }
 
 // compareWithSyncedState hashes every file the state database holds a synced hash
