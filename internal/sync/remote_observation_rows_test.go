@@ -4,10 +4,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 )
 
 // Validates: R-2.1.2
@@ -17,9 +16,21 @@ import (
 func TestRemoteBatch_AWindowOfChangesMovesTheCursor(t *testing.T) {
 	t.Parallel()
 
-	driveID := driveid.New(syncfixture.TestDriveID)
-	changed := buildPrimaryWatchBatch([]syncdomain.ObservedItem{{DriveID: driveID, ItemID: "gone", IsDeleted: true}}, "token")
+	for _, sharedFolder := range []bool{false, true} {
+		r := &listedRoot{answer: func(position string) ([]graph.Item, string, error) {
+			if position == savedBefore {
+				return []graph.Item{{ID: "gone", IsDeleted: true}}, firstAfter, nil
+			}
 
-	assert.Equal(t, "token", changed.CursorToken)
-	assert.Empty(t, buildPrimaryWatchBatch(nil, "token").CursorToken)
+			return nil, secondAfter, nil
+		}}
+		_, rt := watchedRootForTest(t, r, sharedFolder)
+
+		changed, err := rt.observeRoot(t.Context(), savedBefore, false, nil)
+		require.NoError(t, err)
+		assert.Equal(t, firstAfter, changed.CursorToken)
+		same, err := rt.observeRoot(t.Context(), firstAfter, false, nil)
+		require.NoError(t, err)
+		assert.Empty(t, same.CursorToken)
+	}
 }

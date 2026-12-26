@@ -24,11 +24,11 @@ func (rt *engineFlow) runCurrentPlan(
 	opts RunOptions,
 ) (*runtimePlan, error) {
 	observeStart := rt.deps.now()
-	pendingRemoteObservation, gone, err := rt.observeAndCommitCurrentState(ctx, bl, opts.FullReconcile)
+	gone, err := rt.observeAndCommitCurrentState(ctx, bl, opts.FullReconcile)
 	if err != nil {
 		return nil, err
 	}
-	observation, err := rt.loadCommittedCurrentObservation(ctx, pendingRemoteObservation, gone)
+	observation, err := rt.readCurrentObservation(ctx, rt.deps.store, gone)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func (rt *engineFlow) runSteadyStateCurrentPlan(
 	mode syncdomain.SyncMode,
 	gone map[string]bool,
 ) (*runtimePlan, error) {
-	observation, err := rt.loadCommittedCurrentObservation(ctx, nil, gone)
+	observation, err := rt.readCurrentObservation(ctx, rt.deps.store, gone)
 	if err != nil {
 		return nil, err
 	}
@@ -72,9 +72,8 @@ func (rt *engineFlow) runSteadyStateCurrentPlan(
 
 type currentObservation struct {
 	// items is the look the decision is made from.
-	items                    *itemLook
-	observedPaths            int
-	pendingRemoteObservation *syncobserve.RemoteObservationBatch
+	items         *itemLook
+	observedPaths int
 	// shortcuts is what the placement of the shared folders is to know of the look,
 	// and deletedShortcuts the shortcuts whose shared folder's folder the user
 	// deleted, of the sharedFolders that had one here.
@@ -135,9 +134,8 @@ func currentLocalRefreshStep(err error) (localCurrentRefreshStep, bool) {
 
 // runtimePlan is a decision as the engine carries it out.
 type runtimePlan struct {
-	Plan                     *stepPlan
-	Report                   *Report
-	PendingRemoteObservation *syncobserve.RemoteObservationBatch
+	Plan   *stepPlan
+	Report *Report
 	// Steps carries out the decision the plan lists.
 	Steps *stepWork
 	// Progress is what the plan transfers.
@@ -158,64 +156,74 @@ func (flow *engineFlow) observeAndCommitCurrentState(
 	ctx context.Context,
 	bl syncdomain.SyncedState,
 	fullReconcile bool,
-) (pending *syncobserve.RemoteObservationBatch, gone map[string]bool, err error) {
+) (gone map[string]bool, err error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
-	pending, err = flow.observeAndCommitRemoteCurrentState(ctx, fullReconcile)
-	if err != nil {
-		return nil, nil, err
+	if remoteErr := flow.observeAndCommitRemoteCurrentState(ctx, fullReconcile); remoteErr != nil {
+		return nil, remoteErr
 	}
 
 	flow.deps.progress(Progress{Kind: ProgressCheckingLocal})
-	_, gone, err = flow.refreshAndCommitLocalCurrentState(ctx, bl)
-	if err != nil {
-		return nil, nil, err
+	if _, gone, err = flow.refreshAndCommitLocalCurrentState(ctx, bl); err != nil {
+		return nil, err
 	}
 
 	flow.deps.progress(Progress{Kind: ProgressPlanning})
 
-	return pending, gone, nil
+	return gone, nil
 }
 
-func (flow *engineFlow) observeAndCommitRemoteCurrentState(
-	ctx context.Context,
-	fullReconcile bool,
-) (*syncobserve.RemoteObservationBatch, error) {
+func (flow *engineFlow) observeAndCommitRemoteCurrentState(ctx context.Context, fullReconcile bool) error {
 	start := flow.deps.now()
-	observationBatch, err := flow.executePrimaryRootObservation(ctx, fullReconcile)
+	batch, err := flow.observeCurrentRoot(ctx, fullReconcile)
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	if _, err := flow.recordShortcutTopology(ctx, &observationBatch); err != nil {
-		return nil, err
-	}
-
-	if observationBatch.ToCommit() {
-		if err := flow.commitObservedItems(ctx, &observationBatch, ""); err != nil {
-			return nil, err
-		}
+	if _, _, err := flow.saveObservation(ctx, &batch); err != nil {
+		return err
 	}
 	flow.noteListing(start)
-	if err := flow.applyObservationFindingsBatch(
-		ctx,
-		&observationBatch.Findings,
-		recordSkippedOneDriveItems,
-		engineDebugNoteRemoteCurrent,
-	); err != nil {
-		return nil, err
-	}
-
 	flow.deps.logger.Debug("OneDrive state observed and saved",
 		slog.String("run_id", flow.runID),
-		slog.String("observation_mode", string(observationBatch.ObservationMode)),
-		slog.Bool("full_check", observationBatch.MarkFullRemoteRefresh),
-		slog.Int("items", len(observationBatch.Observed)),
-		slog.Bool("changed", observationBatch.Changed),
-		slog.Int("issues", len(observationBatch.Findings.Issues)),
+		slog.Int("items", len(batch.Observed)),
 		slog.Duration("duration", flow.deps.since(start)),
 	)
 
-	return observationBatch.DeferredProgress(), nil
+	return nil
+}
+
+// saveObservation saves one listing of the synced root: the only way what
+// OneDrive holds gets into the store. What it says of the shortcuts comes first,
+// and the position with the items: a run that ends before either is saved reads
+// the same window again, and one that ends after decides from what is saved.
+// shortcuts reports whether there was anything to record of them.
+func (flow *engineFlow) saveObservation(
+	ctx context.Context, batch *syncobserve.RemoteObservationBatch,
+) (did syncstore.ObservedWindow, shortcuts bool, err error) {
+	if shortcuts, err = flow.recordShortcutTopology(ctx, batch); err != nil {
+		return did, false, fmt.Errorf("sync: recording shortcuts: %w", err)
+	}
+	fullCheck := batch.Covers != syncdomain.ExtentChanges
+	if len(batch.Observed) > 0 || fullCheck || batch.CursorToken != "" {
+		if did, err = flow.deps.store.CommitObservationWindow(ctx, flow.window(batch)); err != nil {
+			return did, shortcuts, fmt.Errorf("sync: committing observations: %w", err)
+		}
+	}
+	if err := flow.saveRootFindings(ctx, &batch.Findings); err != nil {
+		return did, shortcuts, err
+	}
+	// An idle poll leaves no record.
+	if len(batch.Observed) > 0 || did.Changed || len(batch.Findings.Issues) > 0 {
+		flow.deps.logger.Debug("OneDrive changes saved",
+			slog.String("run_id", flow.runID),
+			slog.String("observation_mode", string(batch.ObservationMode)),
+			slog.Bool("full_check", fullCheck),
+			slog.Int("items", len(batch.Observed)),
+			slog.Int("issues", len(batch.Findings.Issues)),
+			slog.Bool("changed", did.Changed),
+		)
+	}
+
+	return did, shortcuts, nil
 }
 
 // noteListing records that everything a listing of OneDrive begun at began
@@ -352,37 +360,6 @@ func (flow *engineFlow) scanAndCommitLocal(
 	return localResult, committed.SharedFolders, nil
 }
 
-func (flow *observation) observeRemoteWithShortcutTopology(
-	ctx context.Context,
-) ([]syncdomain.ObservedItem, string, syncshortcut.ShortcutTopologyBatch, error) {
-	state, err := flow.deps.store.ReadObservationState(ctx)
-	if err != nil {
-		return nil, "", syncshortcut.ShortcutTopologyBatch{}, fmt.Errorf("sync: reading observation state: %w", err)
-	}
-	savedToken := state.Cursor
-
-	if refreshErr := flow.roots.refresh(ctx); refreshErr != nil {
-		return nil, "", syncshortcut.ShortcutTopologyBatch{}, fmt.Errorf("sync: refresh shortcut protected roots: %w", refreshErr)
-	}
-	obs := flow.remote.observer(&syncobserve.RemoteObserverInputs{
-		Logger:              flow.deps.logger,
-		ShortcutNamespaceID: flow.cfg.shortcutNamespaceID,
-		ProtectedRoots:      flow.roots.current,
-	})
-
-	events, token, topology, err := obs.FullDeltaWithShortcutTopology(ctx, savedToken)
-	if err != nil {
-		if errors.Is(err, syncdomain.ErrDeltaExpired) {
-			// The caller recovers through the full refresh (R-2.15.3); keep
-			// the resync flavor in the chain.
-			return nil, "", syncshortcut.ShortcutTopologyBatch{}, err
-		}
-		return nil, "", syncshortcut.ShortcutTopologyBatch{}, fmt.Errorf("sync: observing remote delta: %w", err)
-	}
-
-	return events, token, topology, nil
-}
-
 // observeLocal scans the local filesystem for changes and collects skipped
 // items (invalid names, path too long, file too large) for failure recording.
 // The observer also receives platform-derived naming rules from the engine so
@@ -446,7 +423,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 ) (result *currentObservation, err error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
 	flow.noteListing(flow.deps.now())
-	observationBatch, err := flow.executePrimaryRootObservation(ctx, fullReconcile)
+	observationBatch, err := flow.observeCurrentRoot(ctx, fullReconcile)
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +447,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 		}
 	}()
 
-	_, commitErr := scratchStore.CommitObservationWindow(ctx, flow.window(&observationBatch, ""))
+	_, commitErr := scratchStore.CommitObservationWindow(ctx, flow.window(&observationBatch))
 	if commitErr != nil {
 		return nil, fmt.Errorf("sync: committing dry-run remote snapshot to scratch store: %w", commitErr)
 	}
@@ -487,22 +464,13 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 		return nil, fmt.Errorf("sync: committing dry-run local snapshot to scratch store: %w", commitErr)
 	}
 
-	return flow.readCurrentObservation(ctx, scratchStore, nil, nil)
-}
-
-func (flow *engineFlow) loadCommittedCurrentObservation(
-	ctx context.Context,
-	pendingRemoteObservation *syncobserve.RemoteObservationBatch,
-	goneFolders map[string]bool,
-) (*currentObservation, error) {
-	return flow.readCurrentObservation(ctx, flow.deps.store, pendingRemoteObservation, goneFolders)
+	return flow.readCurrentObservation(ctx, scratchStore, nil)
 }
 
 // readCurrentObservation reads from store what a plan is made from. goneFolders is
 // the shared folders whose folder the scan before it found nowhere, by record ID.
 func (flow *engineFlow) readCurrentObservation(
-	ctx context.Context, store *syncstore.SyncStore, pendingRemoteObservation *syncobserve.RemoteObservationBatch,
-	goneFolders map[string]bool,
+	ctx context.Context, store *syncstore.SyncStore, goneFolders map[string]bool,
 ) (*currentObservation, error) {
 	shortcuts := placementScan{gone: goneFolders}
 	deletedShortcuts, sharedFolders, err := flow.shortcuts.deletedHere(ctx, shortcuts)
@@ -516,7 +484,7 @@ func (flow *engineFlow) readCurrentObservation(
 	}
 
 	return &currentObservation{
-		items: items, observedPaths: len(items.known.Items), pendingRemoteObservation: pendingRemoteObservation,
+		items: items, observedPaths: len(items.known.Items),
 		shortcuts: shortcuts, deletedShortcuts: deletedShortcuts, sharedFolders: sharedFolders,
 	}, nil
 }

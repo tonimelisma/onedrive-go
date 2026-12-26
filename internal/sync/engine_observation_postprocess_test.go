@@ -45,14 +45,9 @@ func testMountRootWatchBatch(
 	cursorToken string,
 	findings syncdomain.ObservationFindingsBatch,
 ) syncobserve.RemoteObservationBatch {
-	batch := buildRemoteObservationBatch(
-		mode,
-		events,
-		cursorToken,
-		false,
-		findings,
-	)
-	batch.Source = syncobserve.RemoteObservationBatchMountRoot
+	batch := syncobserve.RemoteObservationBatch{
+		ObservationMode: mode, Observed: events, CursorToken: cursorToken, Findings: findings,
+	}
 	batch.ApplyAck = make(chan error, 1)
 
 	return batch
@@ -88,7 +83,7 @@ func TestHandleRemoteObservationBatch_AShortcutIsStoredWhenHandingItOverFails(t 
 		Upserts:     []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "Alpha")},
 	}
 
-	require.ErrorIs(t, rt.handleRemoteObservationBatch(t.Context(), &batch), refused)
+	require.ErrorIs(t, rt.applyPoll(t.Context(), &batch), refused)
 
 	work, err := eng.shortcutRoots().readChildWork(t.Context())
 	require.NoError(t, err)
@@ -115,7 +110,7 @@ func TestHandleRemoteObservationBatch_AShortcutThatCannotBeStoredLeavesTheCursor
 		Upserts:     []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "Alpha")},
 	}
 
-	require.ErrorContains(t, rt.handleRemoteObservationBatch(t.Context(), &batch), "the record of the shared folders")
+	require.ErrorContains(t, rt.applyPoll(t.Context(), &batch), "the record of the shared folders")
 
 	assert.Empty(t, syncstoretest.ReadObservationCursorForTest(t, eng.store, t.Context(), eng.driveID.String()))
 }
@@ -132,7 +127,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchCommitsObservedRowsAndCursor(t
 	batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{
 		testRemoteCreateItem("primary-watch.txt", "item-primary", eng.driveID.String()),
 	}, "cursor-primary")
-	err := rt.handleRemoteObservationBatch(ctx, &batch)
+	err := rt.applyPoll(ctx, &batch)
 	require.NoError(t, err)
 
 	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, eng.driveID, "item-primary")
@@ -159,7 +154,7 @@ func TestHandleRemoteObservationBatch_FilteredPrimaryWatchDoesNotMarkDirty(t *te
 	file := testRemoteCreateItem("hidden/remote.txt", "item-hidden", eng.driveID.String())
 	file.ParentID = folder.ItemID
 	batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{folder, file}, "cursor-hidden")
-	err := rt.handleRemoteObservationBatch(ctx, &batch)
+	err := rt.applyPoll(ctx, &batch)
 	require.NoError(t, err)
 
 	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, eng.driveID, "item-hidden")
@@ -188,7 +183,7 @@ func TestHandleRemoteObservationBatch_MountRootWatchCommitsObservedRowsAndPendin
 		pendingCursor,
 		newRemoteObservationFindingsBatch(),
 	)
-	err := rt.handleRemoteObservationBatch(ctx, &batch)
+	err := rt.applyPoll(ctx, &batch)
 	require.NoError(t, err)
 
 	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, eng.driveID, "item-shared")
@@ -210,13 +205,8 @@ func TestHandleRemoteObservationBatch_MountRootEnumerateClampBringsTheNextFullCh
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
 	installManualClockForTestEngine(eng, clock)
 
-	require.NoError(t, eng.store.CommitObservationCursor(ctx, eng.driveID, "cursor-shared"))
-	require.NoError(t, eng.store.MarkFullRemoteRefresh(
-		ctx,
-		eng.driveID,
-		clock.Now(),
-		syncdomain.RemoteObservationModeDelta,
-	))
+	require.NoError(t, eng.store.CommitObservation(ctx, nil, "cursor-shared", eng.driveID))
+	syncstoretest.SaveNextFullCheckForTest(t, eng.store, clock.Now().Add(syncdomain.FullRemoteRefreshInterval))
 	require.NoError(t, rt.scheduleFullRefresh(ctx))
 
 	initialDueAt := clock.Now().Add(syncdomain.FullRemoteRefreshInterval)
@@ -229,7 +219,8 @@ func TestHandleRemoteObservationBatch_MountRootEnumerateClampBringsTheNextFullCh
 		"",
 		newRemoteObservationFindingsBatch(),
 	)
-	err := rt.handleRemoteObservationBatch(ctx, &batch)
+	batch.Covers = syncdomain.ExtentWhole
+	err := rt.applyPoll(ctx, &batch)
 	require.NoError(t, err)
 
 	state, err := eng.store.ReadObservationState(ctx)
@@ -253,7 +244,7 @@ func TestHandleRemoteObservationBatch_MountRootReconcilesRemoteReadDeniedFinding
 		"",
 		rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied),
 	)
-	err := rt.handleRemoteObservationBatch(ctx, &batch)
+	err := rt.applyPoll(ctx, &batch)
 	require.NoError(t, err)
 
 	issues, err := eng.store.ListObservationIssues(ctx)
@@ -283,7 +274,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchClearsRemoteReadDeniedFindings
 	batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{
 		testRemoteCreateItem("primary-watch.txt", "item-primary", eng.driveID.String()),
 	}, "cursor-primary")
-	err := rt.handleRemoteObservationBatch(ctx, &batch)
+	err := rt.applyPoll(ctx, &batch)
 	require.NoError(t, err)
 
 	issues, err := eng.store.ListObservationIssues(ctx)
@@ -311,7 +302,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchCanceledContextReturnsCommitEr
 	batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{
 		testRemoteCreateItem("primary-canceled.txt", "item-canceled", eng.driveID.String()),
 	}, "cursor-canceled")
-	err := rt.handleRemoteObservationBatch(ctx, &batch)
+	err := rt.applyPoll(ctx, &batch)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, context.Canceled)
 }
@@ -330,7 +321,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchReconcileFailureIsFatal(t *tes
 	batch := buildPrimaryWatchBatch(nil, "")
 	batch.Findings = rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied)
 
-	err := rt.handleRemoteObservationBatch(ctx, &batch)
+	err := rt.applyPoll(ctx, &batch)
 	require.Error(t, err)
 	assert.True(t, isFatalObserverError(err))
 }
@@ -369,19 +360,13 @@ func TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain(t
 	ctx := t.Context()
 	require.NoError(t, eng.store.Close(ctx))
 
-	batch := buildRemoteObservationBatch(
-		syncdomain.RemoteObservationModeDelta,
-		nil,
-		"",
-		true,
-		rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied),
-	)
-	batch.Source = syncobserve.RemoteObservationBatchFullRefresh
-	batch.ArmFullRefreshTimer = true
+	batch := syncobserve.RemoteObservationBatch{
+		Covers:   syncdomain.ExtentWhole,
+		Findings: rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied),
+	}
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
 	installManualClockForTestEngine(eng, clock)
-	err := rt.handleRemoteObservationBatch(ctx, &batch)
-	require.NoError(t, err)
+	require.NoError(t, rt.applyFullRefresh(ctx, &batch))
 
 	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
 	assert.Equal(t, clock.Now().Add(time.Minute), rt.resources.refreshAt)
@@ -407,7 +392,7 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 
 	batch := buildPrimaryWatchBatch(nil, "")
 	batch.Findings = rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied)
-	require.NoError(t, rt.handleRemoteObservationBatch(ctx, &batch))
+	require.NoError(t, rt.applyPoll(ctx, &batch))
 
 	activeScopes := rt.sched.Scopes()
 	require.Len(t, activeScopes, 1)
@@ -443,7 +428,7 @@ func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForwa
 			rt := testEngineFlow(t, eng)
 			ctx := t.Context()
 			now := eng.nowFunc()
-			require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, eng.driveID, now, syncdomain.RemoteObservationModeDelta))
+			syncstoretest.SaveNextFullCheckForTest(t, eng.store, now.Add(syncdomain.FullRemoteRefreshInterval))
 
 			if tc.inStore {
 				require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{
@@ -457,7 +442,7 @@ func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForwa
 				ItemType:  syncdomain.ItemTypeFile,
 				IsDeleted: true,
 			}}, "cursor-after-delete")
-			require.NoError(t, rt.handleRemoteObservationBatch(ctx, &batch))
+			require.NoError(t, rt.applyPoll(ctx, &batch))
 
 			state, err := eng.store.ReadObservationState(ctx)
 			require.NoError(t, err)
@@ -497,7 +482,7 @@ func TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshFor
 			setupWatchEngine(t, eng)
 			rt := testEngineFlow(t, eng)
 			ctx := t.Context()
-			require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, eng.driveID, clock.Now(), syncdomain.RemoteObservationModeDelta))
+			syncstoretest.SaveNextFullCheckForTest(t, eng.store, clock.Now().Add(syncdomain.FullRemoteRefreshInterval))
 			item := func(id string) syncdomain.ObservedItem {
 				return syncdomain.ObservedItem{DriveID: eng.driveID, ItemID: id, ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: id, Size: 1}
 			}
@@ -505,9 +490,9 @@ func TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshFor
 
 			batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{item("new")}, "cursor-new")
 			if tc.fullRefresh {
-				batch.MarkFullRemoteRefresh, batch.Covers = true, syncdomain.ExtentWhole
+				batch.Covers = syncdomain.ExtentWhole
 			}
-			require.NoError(t, rt.handleRemoteObservationBatch(ctx, &batch))
+			require.NoError(t, rt.applyPoll(ctx, &batch))
 
 			state, err := eng.store.ReadObservationState(ctx)
 			require.NoError(t, err)

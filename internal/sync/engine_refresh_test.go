@@ -63,12 +63,7 @@ func TestObserveAndCommitRemote_ZeroEvents_NoTokenAdvance(t *testing.T) {
 	syncstoretest.SaveObservationCursorForTest(t, e.store, ctx, driveID.String(), "old-token")
 
 	// observeAndCommitRemoteCurrentState with no change (only root, which is skipped).
-	pendingCursor, err := testEngineFlow(t, e).observeAndCommitRemoteCurrentState(
-		ctx,
-		false,
-	)
-	require.NoError(t, err)
-	require.Nil(t, pendingCursor, "no pending cursor when the window holds no change")
+	require.NoError(t, testEngineFlow(t, e).observeAndCommitRemoteCurrentState(ctx, false))
 
 	// Token should NOT have been advanced.
 	savedToken := syncstoretest.ReadObservationCursorForTest(t, e.store, ctx, driveID.String())
@@ -76,7 +71,7 @@ func TestObserveAndCommitRemote_ZeroEvents_NoTokenAdvance(t *testing.T) {
 }
 
 // Validates: R-2.15.1
-func TestObserveAndCommitRemote_WithEvents_TokenDeferred(t *testing.T) {
+func TestObserveAndCommitRemote_WithEvents_SavesThePositionWithThem(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.TestDriveID)
@@ -116,21 +111,13 @@ func TestObserveAndCommitRemote_WithEvents_TokenDeferred(t *testing.T) {
 	syncstoretest.SaveObservationCursorForTest(t, e.store, ctx, driveID.String(), "old-token")
 
 	// observeAndCommitRemoteCurrentState with one change (root is skipped).
-	pendingCursor, err := testEngineFlow(t, e).observeAndCommitRemoteCurrentState(
-		ctx,
-		false,
-	)
-	require.NoError(t, err)
+	require.NoError(t, testEngineFlow(t, e).observeAndCommitRemoteCurrentState(ctx, false))
 	remoteRows, err := e.store.ListRemoteState(ctx)
 	require.NoError(t, err)
 	assert.Len(t, remoteRows, 1, "the one changed item is committed (root is skipped)")
 
-	require.NotNil(t, pendingCursor)
-	assert.Equal(t, "new-token", pendingCursor.CursorToken, "pending cursor should be returned")
-
 	savedToken := syncstoretest.ReadObservationCursorForTest(t, e.store, ctx, driveID.String())
-	assert.Equal(t, "old-token", savedToken,
-		"cursor should NOT be committed to DB by observeAndCommitRemoteCurrentState — it is deferred")
+	assert.Equal(t, "new-token", savedToken)
 }
 
 // ---------------------------------------------------------------------------
@@ -155,13 +142,8 @@ func TestShouldRunFullRemoteRefresh_Overdue(t *testing.T) {
 	e, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	clock := syncfixture.NewManualClock(time.Unix(1_000, 0))
 	installManualClockForTestEngine(e, clock)
-	require.NoError(t, e.store.CommitObservationCursor(t.Context(), e.driveID, "token-1"))
-	require.NoError(t, e.store.MarkFullRemoteRefresh(
-		t.Context(),
-		e.driveID,
-		clock.Now().Add(-syncdomain.FullRemoteRefreshInterval-time.Minute),
-		syncdomain.RemoteObservationModeDelta,
-	))
+	require.NoError(t, e.store.CommitObservation(t.Context(), nil, "token-1", e.driveID))
+	syncstoretest.SaveNextFullCheckForTest(t, e.store, clock.Now().Add(-time.Minute))
 
 	shouldRun, err := observationOf(e.Engine).shouldRunFullRemoteRefresh(t.Context(), false)
 	require.NoError(t, err)
@@ -175,13 +157,8 @@ func TestShouldRunFullRemoteRefresh_WithinCadence(t *testing.T) {
 	e, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	clock := syncfixture.NewManualClock(time.Unix(2_000, 0))
 	installManualClockForTestEngine(e, clock)
-	require.NoError(t, e.store.CommitObservationCursor(t.Context(), e.driveID, "token-1"))
-	require.NoError(t, e.store.MarkFullRemoteRefresh(
-		t.Context(),
-		e.driveID,
-		clock.Now().Add(-23*time.Hour),
-		syncdomain.RemoteObservationModeDelta,
-	))
+	require.NoError(t, e.store.CommitObservation(t.Context(), nil, "token-1", e.driveID))
+	syncstoretest.SaveNextFullCheckForTest(t, e.store, clock.Now().Add(time.Hour))
 
 	shouldRun, err := observationOf(e.Engine).shouldRunFullRemoteRefresh(t.Context(), false)
 	require.NoError(t, err)
@@ -195,12 +172,7 @@ func TestUntilFullRefresh_UsesTheSavedDeadline(t *testing.T) {
 	e, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	clock := syncfixture.NewManualClock(time.Unix(3_000, 0))
 	installManualClockForTestEngine(e, clock)
-	require.NoError(t, e.store.MarkFullRemoteRefresh(
-		t.Context(),
-		e.driveID,
-		clock.Now().Add(-23*time.Hour),
-		syncdomain.RemoteObservationModeDelta,
-	))
+	syncstoretest.SaveNextFullCheckForTest(t, e.store, clock.Now().Add(time.Hour))
 
 	state, err := e.store.ReadObservationState(t.Context())
 	require.NoError(t, err)
@@ -248,11 +220,7 @@ func TestObserveAndCommitRemoteFull(t *testing.T) {
 		{DriveID: driveID, ItemID: "f2", Name: "file2.txt", ItemType: syncdomain.ItemTypeFile},
 	}, "", driveID))
 
-	pendingCursor, err := testEngineFlow(t, e).observeAndCommitRemoteCurrentState(
-		ctx,
-		true,
-	)
-	require.NoError(t, err)
+	require.NoError(t, testEngineFlow(t, e).observeAndCommitRemoteCurrentState(ctx, true))
 
 	// file1 is still there; file2 is not listed and went.
 	remoteRows, err := e.store.ListRemoteState(ctx)
@@ -262,13 +230,9 @@ func TestObserveAndCommitRemoteFull(t *testing.T) {
 		remotePaths = append(remotePaths, remoteRows[i].Path)
 	}
 	assert.Equal(t, []string{"file1.txt"}, remotePaths)
-	require.NotNil(t, pendingCursor)
-
-	// Cursor should be returned as pending — NOT committed to DB.
-	assert.Equal(t, "full-token", pendingCursor.CursorToken, "pending cursor should be returned")
 
 	savedToken := syncstoretest.ReadObservationCursorForTest(t, e.store, ctx, driveID.String())
-	assert.Empty(t, savedToken, "cursor should NOT be committed to DB by observeAndCommitRemoteCurrentState — it is deferred")
+	assert.Equal(t, "full-token", savedToken)
 }
 
 // Validates: R-2.10.4
@@ -302,12 +266,7 @@ func TestObserveAndCommitRemoteTruth_RemoteReadDeniedPersistsObservationFindings
 
 	ctx := t.Context()
 
-	pendingCursor, err := testEngineFlow(t, e).observeAndCommitRemoteCurrentState(
-		ctx,
-		false,
-	)
-	require.NoError(t, err)
-	assert.Nil(t, pendingCursor)
+	require.NoError(t, testEngineFlow(t, e).observeAndCommitRemoteCurrentState(ctx, false))
 
 	issues, err := e.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
@@ -335,7 +294,7 @@ func waitForRefreshDone(t *testing.T, ctx context.Context, eng *testEngine) {
 
 	select {
 	case result := <-rt.resources.refreshResults:
-		require.NoError(t, rt.applyRemoteRefreshResult(ctx, &result))
+		require.NoError(t, rt.applyFullRefresh(ctx, &result))
 	case <-time.After(synctest.EventWait):
 		require.Fail(t, "refresh result was not delivered")
 	}
@@ -485,7 +444,7 @@ func TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved(t *t
 	result := synctest.ReceiveWithin(t, rt.resources.refreshResults, "the full check's result")
 	require.ErrorIs(t, rt.listing.Take(ended), context.Canceled, "no poll lists OneDrive before the result is saved")
 
-	require.NoError(t, rt.applyRemoteRefreshResult(ctx, &result))
+	require.NoError(t, rt.applyFullRefresh(ctx, &result))
 	free, cancel := context.WithTimeout(ctx, synctest.EventWait)
 	defer cancel()
 	require.NoError(t, rt.listing.Take(free), "the turn is handed back once the result is saved")
@@ -828,7 +787,8 @@ func TestRunFullRemoteRefreshAsync_LogsTheDurationOfACheckThatReportsNothing(t *
 	waitForRefreshDone(t, t.Context(), e)
 
 	logOutput := logBuf.String()
-	assert.Contains(t, logOutput, "nothing reported")
+	assert.Contains(t, logOutput, "periodic full remote refresh complete")
+	assert.Contains(t, logOutput, "items=0")
 	assert.Contains(t, logOutput, "duration=",
 		"the completion record holds the duration")
 }

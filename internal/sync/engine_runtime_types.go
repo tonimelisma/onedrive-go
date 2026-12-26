@@ -77,6 +77,9 @@ type engineFlow struct {
 	// remoteBegan is when the last committed listing of OneDrive began.
 	steps       *stepWork
 	remoteBegan int64
+	// rootReadable is whether the store was last told, by this run, that
+	// OneDrive lets the synced root be read.
+	rootReadable bool
 
 	// cancelRun ends the run's context, and with it everything the run started:
 	// how the run stops itself. It does nothing until the run sets it.

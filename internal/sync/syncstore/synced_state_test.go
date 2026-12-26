@@ -368,21 +368,6 @@ func TestReadObservationState_EmptyCursor(t *testing.T) {
 	assert.Empty(t, state.Cursor)
 }
 
-// Validates: R-2.2
-func TestMarkFullRemoteRefresh_PersistsNextRefreshAt(t *testing.T) {
-	t.Parallel()
-
-	mgr := newTestStore(t)
-	ctx := t.Context()
-	at := time.Unix(20_000, 0)
-
-	require.NoError(t, mgr.MarkFullRemoteRefresh(ctx, driveid.New("drive-1"), at, syncdomain.RemoteObservationModeDelta))
-
-	state, err := mgr.ReadObservationState(ctx)
-	require.NoError(t, err)
-	assert.Equal(t, at.Add(24*time.Hour).UnixNano(), state.NextFullRemoteRefreshAt)
-}
-
 // ---------------------------------------------------------------------------
 // Cache Of The Synced State tests
 // ---------------------------------------------------------------------------
@@ -567,7 +552,7 @@ func TestCommitObservationCursor(t *testing.T) {
 
 	mgr.nowFunc = func() time.Time { return time.Date(2026, 2, 20, 10, 0, 0, 0, time.UTC) }
 
-	require.NoError(t, mgr.CommitObservationCursor(ctx, driveid.New("d"), "token-abc"))
+	require.NoError(t, mgr.CommitObservation(ctx, nil, "token-abc", driveid.New("d")))
 
 	token := readObservationCursorForTest(t, mgr, ctx, "d")
 	assert.Equal(t, "token-abc", token)
@@ -582,8 +567,8 @@ func TestCommitObservationCursor_Update(t *testing.T) {
 
 	mgr.nowFunc = func() time.Time { return time.Date(2026, 2, 20, 10, 0, 0, 0, time.UTC) }
 
-	require.NoError(t, mgr.CommitObservationCursor(ctx, driveid.New("d"), "token-1"))
-	require.NoError(t, mgr.CommitObservationCursor(ctx, driveid.New("d"), "token-2"))
+	require.NoError(t, mgr.CommitObservation(ctx, nil, "token-1", driveid.New("d")))
+	require.NoError(t, mgr.CommitObservation(ctx, nil, "token-2", driveid.New("d")))
 
 	token := readObservationCursorForTest(t, mgr, ctx, "d")
 	assert.Equal(t, "token-2", token)
@@ -770,7 +755,7 @@ func TestConsolidatedSchema_AllTablesCreated(t *testing.T) {
 		assert.Equal(t, table, name)
 	}
 
-	require.NoError(t, mgr.CommitObservationCursor(ctx, driveid.New("d!abc123"), "primary-token"))
+	require.NoError(t, mgr.CommitObservation(ctx, nil, "primary-token", driveid.New("d!abc123")))
 
 	state, err := mgr.ReadObservationState(ctx)
 	require.NoError(t, err)

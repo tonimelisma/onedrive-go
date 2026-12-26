@@ -5,11 +5,8 @@ import (
 )
 
 const (
-	engineDebugNoteRemoteCurrent  = "remote_current"
-	engineDebugNoteLocalSkipped   = "local_skipped"
-	engineDebugNotePrimaryWatch   = "primary_watch"
-	engineDebugNoteMountRootWatch = "mount_root_watch"
-	engineDebugNoteFullRefresh    = "full_refresh"
+	engineDebugNoteRemoteCurrent = "remote_current"
+	engineDebugNoteLocalSkipped  = "local_skipped"
 )
 
 // emitDebugEvent stamps event with the engine's clock and drive and hands it
