@@ -27,11 +27,9 @@ func repoWalkSkippedDirs() []string {
 	}
 }
 
-// plantRepoWalkSources writes into dir a production file and an
-// integration-tagged test file that break every repository rule: a
-// flattened error attribute and an ungoverned file,
-// and a test without the integration prefix whose name and Validates line
-// carry the folder's index.
+// plantRepoWalkSources writes into dir a production file that breaks two
+// repository rules, a flattened error attribute and an ungoverned file, and a
+// test whose name and Validates line carry the folder's index.
 func plantRepoWalkSources(t *testing.T, root string, dir string, index int) {
 	t.Helper()
 
@@ -41,9 +39,7 @@ import "log/slog"
 
 func logIt(err error) slog.Attr { return slog.String("error", err.Error()) }
 `
-	test := fmt.Sprintf(`//go:build integration
-
-package planted
+	test := fmt.Sprintf(`package planted
 
 import "testing"
 
@@ -84,13 +80,6 @@ func TestRepositoryRuleWalksSkipTheSameFolders(t *testing.T) {
 		assert.True(t, inRead(violation.Location), "output boundaries read %s", violation.Location)
 	}
 
-	conventions, err := findTestConventionViolations(root)
-	require.NoError(t, err)
-	require.NotEmpty(t, conventions)
-	for _, violation := range conventions {
-		assert.True(t, inRead(violation.Location), "test conventions read %s", violation.Location)
-	}
-
 	refs, err := collectValidatesRefs(root)
 	require.NoError(t, err)
 	require.NotEmpty(t, refs)
@@ -102,11 +91,16 @@ func TestRepositoryRuleWalksSkipTheSameFolders(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{repoWalkReadDir + "/planted.go"}, governed, "spec ownership")
 
-	tests, err := collectTestFunctionNames(root)
+	var cited strings.Builder
+	for i := range len(repoWalkSkippedDirs()) + 1 {
+		fmt.Fprintf(&cited, "`TestPlanted%d`\n", i)
+	}
+	require.NoError(t, writeFile(filepath.Join(root, designDocsDir, "planted.md"), []byte(cited.String())))
+	dead, err := findDeadNames(root)
 	require.NoError(t, err)
-	assert.Contains(t, tests, "TestPlanted0")
-	for i := range repoWalkSkippedDirs() {
-		assert.NotContains(t, tests, fmt.Sprintf("TestPlanted%d", i+1), "spec test citations")
+	require.Len(t, dead, len(repoWalkSkippedDirs()), "named identifiers")
+	for i, name := range dead {
+		assert.Equal(t, fmt.Sprintf("TestPlanted%d", i+1), name.Detail)
 	}
 }
 

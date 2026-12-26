@@ -55,7 +55,7 @@ func execute(ctx context.Context, root *cobra.Command, stderr io.Writer) int {
 func newRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "devtool",
-		Short: "Development tooling for verification, the nightly run and worktree cleanup",
+		Short: "Development tooling for verification, the nightly run, worktree cleanup and design docs",
 		// Nothing runs devtool from an interactive shell that would complete
 		// it, so cobra's generated completion command is left out.
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
@@ -66,6 +66,7 @@ func newRootCmd() *cobra.Command {
 		newBenchCmd(defaultCWD, defaultBench),
 		newWorktreeCmd(defaultCWD, defaultPruneMergedWorktrees),
 		newNightlyCmd(defaultCWD, defaultNightly),
+		newGovernsCmd(defaultCWD),
 	)
 	silenceRunErrorUsage(cmd)
 
@@ -316,7 +317,7 @@ func (f *verifyFlags) registerProfileFlags(cmd *cobra.Command) {
 		&f.verifyLogDir,
 		"verify-log-dir",
 		"",
-		"directory where a failed go test step keeps its full output; default .verify-logs under the repository root",
+		"directory where a failed step keeps its full output; default .verify-logs under the repository root",
 	)
 	cmd.Flags().StringVar(&f.failedTestLog, "failed-log", "", "CI go-test log to parse for verify failed-test")
 	cmd.Flags().Uint64Var(
@@ -436,6 +437,22 @@ func newWorktreePruneMergedCmd(getwd cwdLookup, pruneMerged worktreePruneFunc) *
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "list what would be removed and remove nothing")
 
 	return cmd
+}
+
+func newGovernsCmd(getwd cwdLookup) *cobra.Command {
+	return &cobra.Command{
+		Use:   "governs <file>...",
+		Short: "Name the design doc that governs each file, given relative to the repository root",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			repoRoot, err := getwd()
+			if err != nil {
+				return fmt.Errorf("get working directory: %w", err)
+			}
+
+			return devtool.PrintGoverningDocs(repoRoot, args, cmd.OutOrStdout())
+		},
+	}
 }
 
 func requireFlag(cmd *cobra.Command, name string) {

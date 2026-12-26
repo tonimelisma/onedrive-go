@@ -22,6 +22,9 @@ var (
 	// letter or digit. A single word is as likely prose or a column.
 	goNamePattern = regexp.MustCompile(`^[A-Za-z0-9_]*[a-z0-9][A-Z][A-Za-z0-9]*$`)
 	lowerPairs    = regexp.MustCompile(`[a-z]{2}`)
+	// goTestNamePattern is the name of a test, a benchmark or a fuzz target,
+	// whatever follows the prefix: design docs cite them as evidence.
+	goTestNamePattern = regexp.MustCompile(`^(?:Test|Benchmark|Fuzz)[A-Z0-9_][A-Za-z0-9_]*$`)
 
 	// docNamePattern is a code span that is one name, qualified or not, with
 	// or without the pointer's star and the call's parentheses.
@@ -56,7 +59,8 @@ func runNamedIdentifiers(
 type sourceNames struct {
 	// known are the identifiers of every Go file, and the words of the
 	// strings (addStringWords): a Graph field, an error code or a column is
-	// written there, not declared.
+	// written there, not declared. A test's name in a string is not its
+	// declaration, so it is no evidence that the test exists.
 	known map[string]bool
 	// foreign are the packages of other modules, by the name they are
 	// qualified with: their identifiers are not this repository's to hold.
@@ -150,7 +154,9 @@ func (n *sourceNames) addStringWords(rel, literal string) {
 		}
 	}
 	for _, word := range words {
-		n.known[word] = true
+		if !goTestNamePattern.MatchString(word) {
+			n.known[word] = true
+		}
 	}
 }
 
@@ -168,8 +174,7 @@ func (n *sourceNames) addForeignPackages(rel string, source []byte) {
 	}
 }
 
-// deadIn returns the names pattern finds in text that no Go file holds. A
-// test's name is left to the check of cited tests (spec-governs).
+// deadIn returns the names pattern finds in text that no Go file holds.
 func (n *sourceNames) deadIn(text namedText, pattern *regexp.Regexp) []checkViolation {
 	var dead []checkViolation
 	for _, at := range pattern.FindAllStringSubmatchIndex(text.text, -1) {
@@ -182,7 +187,7 @@ func (n *sourceNames) deadIn(text namedText, pattern *regexp.Regexp) []checkViol
 			continue
 		}
 		for _, name := range parts {
-			if n.known[name] || !goNamePattern.MatchString(name) || !lowerPairs.MatchString(name) || isTestName(name) {
+			if n.known[name] || !namesGoCode(name) {
 				continue
 			}
 			line := text.line + strings.Count(text.text[:start], "\n")
@@ -193,6 +198,7 @@ func (n *sourceNames) deadIn(text namedText, pattern *regexp.Regexp) []checkViol
 	return dead
 }
 
-func isTestName(name string) bool {
-	return citedTestPattern.MatchString("`" + name + "`")
+// namesGoCode reports whether a word can only be meant as a Go name.
+func namesGoCode(name string) bool {
+	return goTestNamePattern.MatchString(name) || goNamePattern.MatchString(name) && lowerPairs.MatchString(name)
 }

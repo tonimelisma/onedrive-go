@@ -12,8 +12,8 @@ Definition of Done checklists, are in [CLAUDE.md](CLAUDE.md) (also available as
 - [System architecture](docs/design/system.md).
 - [Requirements](docs/requirements.md): what each capability must do and
   its status (`verified`, `implemented`, `designed`, `planned`, `future`).
-- The routing table in [CLAUDE.md](CLAUDE.md) names the design doc to read
-  before changing each package.
+- `go run ./cmd/devtool governs <file>...` names the design doc to read before
+  changing each file.
 
 ## Reporting bugs and asking for features
 
@@ -100,8 +100,8 @@ Builder subagents work in worktrees the harness makes under
 Every change keeps the specs honest:
 
 - Every production `.go` file is named by exactly one design doc's `GOVERNS:`
-  line, every test cited as evidence in a design doc exists, and every path in
-  the CLAUDE.md routing table resolves. `devtool verify` enforces all three.
+  line, and every test cited as evidence in a design doc exists.
+  `devtool verify` enforces both.
 - Tests use testify (`assert`/`require`) and carry a `// Validates: R-x.y.z`
   comment naming the requirement they prove.
 - Bug fixes come with a regression test that fails without the fix.

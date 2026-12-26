@@ -35,7 +35,7 @@ func TestFindRequirementViolations_ResolvedReferencesPass(t *testing.T) {
 	root := writeRequirementFixture(t,
 		"## R-1 Group\n\n- R-1.1: does a thing. [verified]\n",
 		"Implements: R-1\n",
-		"package demo\n\n// Validates: R-1.1\nfunc TestThing() {}\n")
+		"package demo\n\n// "+validatesMarker+" R-1.1\nfunc TestThing() {}\n")
 
 	violations, err := findRequirementViolations(root)
 	require.NoError(t, err)
@@ -51,7 +51,7 @@ func TestFindRequirementViolations_DanglingValidatesReferenceFails(t *testing.T)
 	root := writeRequirementFixture(t,
 		"- R-1.1: does a thing. [verified]\n",
 		"Implements: R-1.1\n",
-		"package demo\n\n// Validates: R-9.9.9\nfunc TestThing() {}\n")
+		"package demo\n\n// "+validatesMarker+" R-9.9.9\nfunc TestThing() {}\n")
 
 	violations, err := findRequirementViolations(root)
 	require.NoError(t, err)
@@ -65,7 +65,7 @@ func TestFindRequirementViolations_DanglingImplementsReferenceFails(t *testing.T
 	root := writeRequirementFixture(t,
 		"- R-1.1: does a thing. [verified]\n",
 		"Implements: R-1.1, R-8.8\n",
-		"package demo\n\n// Validates: R-1.1\nfunc TestThing() {}\n")
+		"package demo\n\n// "+validatesMarker+" R-1.1\nfunc TestThing() {}\n")
 
 	violations, err := findRequirementViolations(root)
 	require.NoError(t, err)
@@ -81,7 +81,7 @@ func TestFindRequirementViolations_VerifiedWithoutEvidenceFails(t *testing.T) {
 	root := writeRequirementFixture(t,
 		"- R-1.1: does a thing. [verified]\n- R-2.1: does another. [verified]\n",
 		"Implements: R-1.1\n",
-		"package demo\n\n// Validates: R-1.1\nfunc TestThing() {}\n")
+		"package demo\n\n// "+validatesMarker+" R-1.1\nfunc TestThing() {}\n")
 
 	violations, err := findRequirementViolations(root)
 	require.NoError(t, err)
@@ -130,7 +130,7 @@ func TestRequirementTraceability_RefusesAnIDDefinedTwice(t *testing.T) {
 	root := writeRequirementFixture(t,
 		"## R-1 Group\n\n- R-1.1: does a thing. [verified]\n- R-1.2: does another. [planned]\n",
 		"Implements: R-1\n",
-		"package demo\n\n// Validates: R-1.1\nfunc TestThing() {}\n")
+		"package demo\n\n// "+validatesMarker+" R-1.1\nfunc TestThing() {}\n")
 	require.NoError(t, os.WriteFile(
 		filepath.Join(root, "docs", "requirements-more.md"),
 		[]byte("## R-2 Other\n\n- R-1.1: does a different thing. [planned]\n"), 0o600))

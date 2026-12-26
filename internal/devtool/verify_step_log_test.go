@@ -47,7 +47,7 @@ func runFailingRaceProfile(t *testing.T, repoRoot string, logDir string) (string
 
 // Validates: R-6.10.36
 //
-// A failed go test step keeps everything it printed, stdout and stderr, in
+// A failed step keeps everything it printed, stdout and stderr, in
 // <repo>/.verify-logs/<profile>-<step>.log, and names the file on the line
 // after its failure record, in the text summary and in the summary JSON.
 func TestRunVerifyKeepsTheFullOutputOfAFailedGoTestStep(t *testing.T) {
@@ -78,7 +78,7 @@ func TestRunVerifyKeepsTheFullOutputOfAFailedGoTestStep(t *testing.T) {
 
 // Validates: R-6.10.36
 //
-// A go test step that passes removes its log, so a passing run leaves no
+// A step that passes removes its log, so a passing run leaves no
 // file behind, and the summary names none.
 func TestRunVerifyRemovesTheLogOfAPassingGoTestStep(t *testing.T) {
 	t.Parallel()
@@ -146,21 +146,25 @@ func TestStepLogPathNamesTheProfileTheStepAndTheShard(t *testing.T) {
 
 // Validates: R-6.10.36
 //
-// A step that runs no go test keeps no log, even when it fails.
-func TestRunVerifyKeepsNoLogForAStepThatRunsNoGoTest(t *testing.T) {
+// A check that runs no go test keeps its log too, and what it found stands in
+// it although the check prints nothing itself.
+func TestRunVerifyKeepsTheFindingsOfAFailedCheck(t *testing.T) {
 	t.Parallel()
 
 	repoRoot := t.TempDir()
+	require.NoError(t, writeFile(filepath.Join(repoRoot, "guide.md"), []byte("[gone](gone.md)\n")))
 	stderr := &bytes.Buffer{}
-	err := RunVerify(context.Background(), &fakeRunner{runErr: assert.AnError}, &VerifyOptions{
+	err := RunVerify(context.Background(), &fakeRunner{}, &VerifyOptions{
 		RepoRoot: repoRoot,
-		Profile:  VerifyLint,
+		Profile:  VerifyQuick,
 		Stdout:   &bytes.Buffer{},
 		Stderr:   stderr,
 	})
-	require.Error(t, err)
-	assert.NotContains(t, stderr.String(), verifyStepLogPrefix)
+	require.ErrorContains(t, err, "markdown link check failed")
 
-	_, err = os.Stat(filepath.Join(repoRoot, defaultVerifyLogDirName))
-	require.ErrorIs(t, err, os.ErrNotExist)
+	logPath := filepath.Join(repoRoot, defaultVerifyLogDirName, "quick-markdown-links.log")
+	assert.Contains(t, stderr.String(), `"step":"markdown-links","unnamed":true}`+"\n"+verifyStepLogPrefix+logPath+"\n")
+	data, err := readFile(logPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "guide.md:1: ")
 }

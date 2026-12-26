@@ -14,7 +14,7 @@ const (
 	// root when --verify-log-dir names none. .gitignore lists it.
 	defaultVerifyLogDirName = ".verify-logs"
 
-	// verifyStepLogPrefix starts the line a failed go test step prints on
+	// verifyStepLogPrefix starts the line a failed step prints on
 	// stderr after its failure record: the prefix and the path of the file
 	// that kept the step's output. It is a line of its own because the record
 	// is public and holds no path (verifyStepFailure).
@@ -23,7 +23,7 @@ const (
 	verifyStepLogFilePerm = 0o600
 )
 
-// stepLogs keeps the output of each go test step of one profile in a file of
+// stepLogs keeps the output of each step of one profile in a file of
 // its own. Output that only streamed is lost when the run's output was piped
 // through head or tail or cut off by a scrollback, so a failure would leave
 // nothing to diagnose; the file is kept when its step fails and removed when
@@ -38,8 +38,7 @@ type stepLogs struct {
 	shard   verifyShard
 
 	mu sync.Mutex // guards file and writeErr
-	// file is the open log of the running go test step, nil between steps
-	// and while a step that runs no go test runs.
+	// file is the open log of the running step, nil between steps.
 	file *os.File
 	// writeErr is the first write to file that failed; closing the log
 	// reports it.
@@ -114,7 +113,7 @@ func (l *stepLogs) copyToFile(p []byte) {
 	}
 }
 
-// open starts the log of a go test step, replacing the file an earlier run
+// open starts the log of a step, replacing the file an earlier run
 // of the same step left. Writes append, so a run killed mid-step leaves a
 // readable partial log.
 func (l *stepLogs) open(step verifyStepName) (string, error) {
@@ -136,8 +135,9 @@ func (l *stepLogs) open(step verifyStepName) (string, error) {
 	return path, nil
 }
 
-// finish closes the open log and keeps it when the step failed (stepErr is
-// not nil) and removes it when it passed. It returns whether the file was
+// finish closes the open log and keeps it when the step failed, with the
+// step's error (stepErr) at its end, since a check that prints nothing says
+// what it found there only, and removes it when the step passed. It returns whether the file was
 // kept, and any failure to write, close or remove it; a log that could not
 // be written in full is kept, since it is all there is of the step's output.
 func (l *stepLogs) finish(path string, stepErr error) (bool, error) {
@@ -150,8 +150,13 @@ func (l *stepLogs) finish(path string, stepErr error) (bool, error) {
 
 	var logErr error
 	if file != nil {
+		if stepErr != nil {
+			if _, err := fmt.Fprintf(file, "%v\n", stepErr); err != nil {
+				logErr = fmt.Errorf("write step log %s: %w", path, err)
+			}
+		}
 		if err := file.Close(); err != nil {
-			logErr = fmt.Errorf("close step log %s: %w", path, err)
+			logErr = errors.Join(logErr, fmt.Errorf("close step log %s: %w", path, err))
 		}
 	}
 	logErr = errors.Join(writeErr, logErr)
@@ -166,7 +171,7 @@ func (l *stepLogs) finish(path string, stepErr error) (bool, error) {
 	return false, nil
 }
 
-// stepLogLine is the line a failed go test step prints after its failure record.
+// stepLogLine is the line a failed step prints after its failure record.
 func stepLogLine(path string) string {
 	return verifyStepLogPrefix + path + "\n"
 }
