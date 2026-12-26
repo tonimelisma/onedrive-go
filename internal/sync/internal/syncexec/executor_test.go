@@ -476,7 +476,6 @@ func TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition(t *tes
 		ItemID:  "item1",
 		DriveID: driveID,
 		Remote: &ThereForTest{
-			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
 			ETag:     "etag-planned",
@@ -521,7 +520,6 @@ func TestExecutor_RemoteMove_UsesConditionalETagFromPreflight(t *testing.T) {
 		ItemID:  "item1",
 		DriveID: driveID,
 		Remote: &ThereForTest{
-			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
 			ETag:     `"etag-current"`,
@@ -562,7 +560,6 @@ func TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition(t *test
 		ItemID:  "item1",
 		DriveID: driveID,
 		Remote: &ThereForTest{
-			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
 			ETag:     `"etag-current"`,
@@ -655,7 +652,6 @@ func TestExecutor_Download_MountRootAllowsGraphDriveRootPath(t *testing.T) {
 		ItemID:  "item1",
 		DriveID: driveID,
 		Remote: &ThereForTest{
-			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
 			Size:     int64(len(execHelloWorldContent)),
@@ -826,7 +822,7 @@ func TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition(t *
 		Path:    "appeared.txt",
 		ItemID:  "item1",
 		DriveID: driveID,
-		Remote:  &ThereForTest{DriveID: driveID, ItemID: "item1", ItemType: syncdomain.ItemTypeFile},
+		Remote:  &ThereForTest{ItemID: "item1", ItemType: syncdomain.ItemTypeFile},
 	}
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
@@ -1203,7 +1199,7 @@ func TestExecutor_AnItemReadWithoutAnETagIsNotChangedOnOneDrive(t *testing.T) {
 			if tt.folder {
 				itemType = syncdomain.ItemTypeFolder
 			}
-			action.Remote = &ThereForTest{DriveID: driveID, ItemID: "item-existing", ItemType: itemType}
+			action.Remote = &ThereForTest{ItemID: "item-existing", ItemType: itemType}
 
 			if step := action.Does(0); step.MovesContent() {
 				syncfixture.WriteExecTestFile(t, syncRoot, path, "overwrite")
@@ -1724,7 +1720,6 @@ func TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight(t *testing.T) {
 		ItemID:  "item1",
 		DriveID: driveID,
 		Remote: &ThereForTest{
-			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
 			ETag:     `"etag-current"`,
@@ -1763,7 +1758,6 @@ func TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition(t *te
 		ItemID:  "item1",
 		DriveID: driveID,
 		Remote: &ThereForTest{
-			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
 			ETag:     `"etag-current"`,
@@ -1805,7 +1799,6 @@ func TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition(t *te
 		ItemID:  "item1",
 		DriveID: plannedDriveID,
 		Remote: &ThereForTest{
-			DriveID:  plannedDriveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
 			ETag:     `"etag-current"`,
@@ -1839,7 +1832,7 @@ func TestExecutor_RemoteDelete_AFolderThatBecameANotebookStays(t *testing.T) {
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	action := &StepForTest{
 		Does: RemoteDeleteForTest, Path: "Notes", ItemID: "item1", DriveID: driveID,
-		Remote: &ThereForTest{DriveID: driveID, ItemID: "item1", ItemType: syncdomain.ItemTypeFolder},
+		Remote: &ThereForTest{ItemID: "item1", ItemType: syncdomain.ItemTypeFolder},
 	}
 
 	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
@@ -1881,7 +1874,6 @@ func TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition(t *tes
 		ItemID:  "item1",
 		DriveID: driveID,
 		Remote: &ThereForTest{
-			DriveID:  driveID,
 			ItemID:   "item1",
 			ItemType: syncdomain.ItemTypeFile,
 			ETag:     `"etag-current"`,
@@ -2411,9 +2403,7 @@ func TestExecutor_RemoteMove_FolderETagChurnFromChildrenDoesNotSupersede(t *test
 		OldPath: "movesrc",
 		ItemID:  "item-dir",
 		DriveID: driveID,
-		Remote: &ThereForTest{
-			DriveID: driveID, ItemID: "item-dir", ItemType: syncdomain.ItemTypeFolder, ETag: `"etag-at-create"`,
-		},
+		Remote:  &ThereForTest{ItemID: "item-dir", ItemType: syncdomain.ItemTypeFolder, ETag: `"etag-at-create"`},
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
@@ -2445,7 +2435,7 @@ func TestExecutor_RemoteMove_FileETagMismatchStillSupersedes(t *testing.T) {
 		OldPath: "a.txt",
 		ItemID:  "item-file",
 		DriveID: driveID,
-		Remote:  &ThereForTest{DriveID: driveID, ItemID: "item-file", ItemType: syncdomain.ItemTypeFile, ETag: `"etag-planned"`},
+		Remote:  &ThereForTest{ItemID: "item-file", ItemType: syncdomain.ItemTypeFile, ETag: `"etag-planned"`},
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())
@@ -2482,7 +2472,7 @@ func TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving(t *te
 		OldPath: "movesrc/inner",
 		ItemID:  "item-inner",
 		DriveID: driveID,
-		Remote:  &ThereForTest{DriveID: driveID, ItemID: "item-inner", ItemType: syncdomain.ItemTypeFolder, ETag: `"etag-planned"`},
+		Remote:  &ThereForTest{ItemID: "item-inner", ItemType: syncdomain.ItemTypeFolder, ETag: `"etag-planned"`},
 	}
 
 	o := e.ExecuteMove(t.Context(), action.Work())

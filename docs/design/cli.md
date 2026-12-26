@@ -391,9 +391,8 @@ outside systemd, so callers do not branch.
 The watch whose life it reports is in
 [sync-control-plane.md](sync-control-plane.md).
 
-`runSyncWatch` opens the notifier (through the `notifyGetenv` seam, `os.Getenv`
-in production) and closes it; an unusable socket logs one warning and sync
-continues. `runSyncDaemon` hands `syncNotifier.lifecycle` to
+`runSyncWatch` opens the notifier and closes it; an unusable socket logs one
+warning and sync continues. `runSyncDaemon` hands `syncNotifier.lifecycle` to
 `multisync.OrchestratorConfig.WatchLifecycle`, which the watch loop calls on
 its own goroutine:
 

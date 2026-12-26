@@ -319,9 +319,8 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "slow-id",
 			Remote: &ThereForTest{
-				ItemID:  "slow-id",
-				DriveID: driveid.New("0000000000000001"),
-				Size:    100,
+				ItemID: "slow-id",
+				Size:   100,
 			},
 		},
 	}
@@ -393,10 +392,9 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "fail-id",
 			Remote: &ThereForTest{
-				ItemID:  "fail-id",
-				DriveID: driveid.New("0000000000000001"),
-				Size:    10,
-				Hash:    "somehash",
+				ItemID: "fail-id",
+				Size:   10,
+				Hash:   "somehash",
 			},
 		},
 	}
@@ -451,9 +449,8 @@ func TestWorkerPool_PanicRecovery(t *testing.T) {
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "panic-id",
 			Remote: &ThereForTest{
-				ItemID:  "panic-id",
-				DriveID: driveid.New("0000000000000001"),
-				Size:    10,
+				ItemID: "panic-id",
+				Size:   10,
 			},
 		},
 	}
@@ -550,9 +547,8 @@ func TestCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "throttled-id",
 			Remote: &ThereForTest{
-				ItemID:  "throttled-id",
-				DriveID: driveid.New("0000000000000001"),
-				Size:    10,
+				ItemID: "throttled-id",
+				Size:   10,
 			},
 		},
 	}

@@ -27,8 +27,6 @@ type Hooks struct {
 	// CrashAt is called at each crash point (crash_points.go): an error
 	// stops the operation there as a crash would.
 	CrashAt func(point string) error
-	// HashFile replaces the QuickXorHash of a file by path.
-	HashFile func(ctx context.Context, filePath string) (string, error)
 	// HashReader replaces the QuickXorHash of an open descriptor, which
 	// destructive actions verify the exact inode they then remove or
 	// replace through.
@@ -39,16 +37,6 @@ type Hooks struct {
 	// OutcomeCommitTimeout, when positive, shortens the bound of a worker's
 	// detached commit of a completed action's outcome.
 	OutcomeCommitTimeout time.Duration
-}
-
-// hashFile hashes the file at filePath. It stops when ctx ends.
-func (cfg *ExecutorConfig) hashFile(ctx context.Context, filePath string) (string, error) {
-	hash := cfg.hooks.HashFile
-	if hash == nil {
-		hash = driveops.ComputeQuickXorHashContext
-	}
-
-	return hash(ctx, filePath)
 }
 
 // hashOpenFile hashes an open descriptor. It stops when ctx ends.
@@ -248,7 +236,6 @@ type HereForTest struct {
 // ThereForTest is what a look saw of an item on OneDrive.
 type ThereForTest struct {
 	ItemID    string
-	DriveID   driveid.ID
 	ItemType  syncdomain.ItemType
 	Size      int64
 	SizeKnown bool // Size is what OneDrive reported, zero included

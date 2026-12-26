@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
@@ -542,7 +543,7 @@ func (e *Executor) localFileHoldsPlannedContent(
 	if err != nil {
 		return false
 	}
-	currentHash, err := e.hashFile(ctx, absPath)
+	currentHash, err := driveops.ComputeQuickXorHashContext(ctx, absPath)
 
 	return err == nil && currentHash == planned.Hash
 }

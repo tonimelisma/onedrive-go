@@ -80,10 +80,7 @@ type cliSeams struct {
 	syncWatch              syncWatchRunner
 	syncRunOnce            syncRunOnceRunner
 	syncDaemonOrchestrator syncDaemonOrchestratorFactory
-	// notifyGetenv replaces os.Getenv for the systemd notify environment
-	// ($NOTIFY_SOCKET, $WATCHDOG_USEC) of `sync --watch`.
-	notifyGetenv      func(string) string
-	statusLiveOverlay func(context.Context, *CLIContext, accountViewSnapshot) map[string]statusAccountLiveOverlay
+	statusLiveOverlay      func(context.Context, *CLIContext, accountViewSnapshot) map[string]statusAccountLiveOverlay
 	// statusLiveBudgetContext replaces the context that ends when the live
 	// overlay's budget (statusLiveBudget) runs out, so a test ends the budget
 	// itself instead of waiting 10 s or racing a shorter clock.

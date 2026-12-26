@@ -186,7 +186,6 @@ func TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNot
 		ItemID:  "remote-item-id",
 		DriveID: driveID,
 		Remote: &ThereForTest{
-			DriveID:  driveID,
 			ItemID:   "remote-item-id",
 			ItemType: syncdomain.ItemTypeFile,
 			ETag:     "etag-1",
@@ -227,7 +226,6 @@ func TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoe
 		ItemID:  "remote-item-id",
 		DriveID: driveID,
 		Remote: &ThereForTest{
-			DriveID:  driveID,
 			ItemID:   "remote-item-id",
 			ItemType: syncdomain.ItemTypeFile,
 			ETag:     "etag-planned",
@@ -264,7 +262,6 @@ func TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure(t *testi
 		ItemID:  "remote-item-id",
 		DriveID: driveID,
 		Remote: &ThereForTest{
-			DriveID:  driveID,
 			ItemID:   "remote-item-id",
 			ItemType: syncdomain.ItemTypeFile,
 			ETag:     "etag-planned",
