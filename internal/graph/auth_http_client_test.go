@@ -48,6 +48,7 @@ const (
 // test can prove which HTTP client a sign-in flow used.
 type signInStandIn struct {
 	target *url.URL
+	local  http.RoundTripper
 
 	mu        sync.Mutex // guards addressed
 	addressed []string   // host and path of each request, as the flow built it
@@ -59,7 +60,7 @@ func newSignInStandIn(t *testing.T, srv *httptest.Server) *signInStandIn {
 	target, err := url.Parse(srv.URL)
 	require.NoError(t, err)
 
-	return &signInStandIn{target: target}
+	return &signInStandIn{target: target, local: srv.Client().Transport}
 }
 
 func (s *signInStandIn) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -72,7 +73,7 @@ func (s *signInStandIn) RoundTrip(req *http.Request) (*http.Response, error) {
 	local.URL.Host = s.target.Host
 	local.Host = s.target.Host
 
-	resp, err := http.DefaultTransport.RoundTrip(local)
+	resp, err := s.local.RoundTrip(local)
 	if err != nil {
 		return nil, fmt.Errorf("deliver sign-in request to the local stand-in: %w", err)
 	}
@@ -107,8 +108,13 @@ func offlineAuthClient(t *testing.T) *http.Client {
 
 // testAuthClient is the sign-in client of tests whose sign-in endpoints are
 // local httptest servers the flow addresses directly.
-func testAuthClient() *http.Client {
-	return &http.Client{Timeout: testSignInTimeout}
+func testAuthClient(t *testing.T) *http.Client {
+	t.Helper()
+
+	client := ownHTTPClient(t)
+	client.Timeout = testSignInTimeout
+
+	return client
 }
 
 // writeExpiredSignIn saves a sign-in whose access token has expired, so the
@@ -318,7 +324,7 @@ func TestLoginWithBrowser_UsesTheInjectedAuthClient(t *testing.T) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, callback, http.NoBody)
 		require.NoError(t, err)
 
-		resp, err := doLocalTestRequest(http.DefaultClient, req)
+		resp, err := doLocalTestRequest(ownHTTPClient(t), req)
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
 

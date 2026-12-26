@@ -33,7 +33,7 @@ func TestDo_AThrottleWaitPastTheDeadlineIsNotSent(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	transport := &retry.RetryTransport{
-		Inner:  http.DefaultTransport,
+		Inner:  ownHTTPClient(t).Transport,
 		Policy: testRetryPolicy(),
 		Logger: slog.New(slog.DiscardHandler),
 		Sleep:  noopSleep,

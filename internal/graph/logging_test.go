@@ -236,7 +236,7 @@ func TestClient_OperationsLeaveTheirStartDecisionAndOutcome(t *testing.T) {
 			t.Parallel()
 
 			capture, logger := synctest.NewLogCapture()
-			client := mustNewClient(loggingServer(t).URL, http.DefaultClient, staticToken(loggedSecret), logger, "test-agent")
+			client := mustNewClient(loggingServer(t).URL, ownHTTPClient(t), staticToken(loggedSecret), logger, "test-agent")
 
 			err := tc.run(t.Context(), client)
 			if tc.fail {

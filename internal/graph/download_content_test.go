@@ -121,7 +121,7 @@ func TestDownload_ContentRedirectToUntrustedHostRefused(t *testing.T) {
 func TestDownload_ContentEndpoint401ForcesRefresh(t *testing.T) {
 	graphSrv, contentAuth := contentFallbackServersWith(t, "abcdefgh", false, "revoked-early")
 	token := &forcingToken{current: "revoked-early", next: "fresh"}
-	client := mustNewClient(normalizeTestBaseURL(graphSrv.URL), http.DefaultClient, token, slog.Default(), "test-agent")
+	client := mustNewClient(normalizeTestBaseURL(graphSrv.URL), ownHTTPClient(t), token, slog.Default(), "test-agent")
 	allowAnyContentHost(client)
 
 	var buf bytes.Buffer

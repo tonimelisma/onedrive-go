@@ -322,7 +322,7 @@ func TestDo_ATokenRefreshCutByTheContextIsNotSent(t *testing.T) {
 
 	held := newHeldSignIn(t)
 	ts, _ := tokenSourceVia(t, held, testSignInTimeout)
-	client := mustNewClient(graphSrv.URL, http.DefaultClient, ts, slog.New(slog.DiscardHandler), "test-agent")
+	client := mustNewClient(graphSrv.URL, ownHTTPClient(t), ts, slog.New(slog.DiscardHandler), "test-agent")
 
 	ctx, abandon := context.WithCancelCause(t.Context())
 	doErr := make(chan error, 1)

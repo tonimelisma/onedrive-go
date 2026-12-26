@@ -106,7 +106,7 @@ func newIntegrationClient(t *testing.T) *Client {
 	}
 	require.NoError(t, err, "loading token for drive %q", drive)
 
-	httpClient := retryHTTPClient(http.DefaultClient, retry.TransportPolicy())
+	httpClient := retryHTTPClient(ownHTTPClient(t), retry.TransportPolicy())
 
 	client := mustNewClient(DefaultBaseURL, httpClient, ts, logger, "onedrive-go/test")
 	client.policies.driveDiscovery = integrationDriveDiscoveryPolicy()
@@ -402,7 +402,7 @@ func TestIntegration_RemoveEmptyItem_AfterAbandonedUploadSession(t *testing.T) {
 	client := newIntegrationClient(t)
 	driveID := driveIDForTest(t)
 
-	counter := &refusedDeleteCounter{next: http.DefaultTransport}
+	counter := &refusedDeleteCounter{next: ownHTTPClient(t).Transport}
 	client.httpClient = retryHTTPClient(&http.Client{Transport: counter}, retry.TransportPolicy())
 
 	ctx, cancel := context.WithTimeout(t.Context(), integrationTimeout)

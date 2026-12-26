@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -65,17 +66,24 @@ func testRetryPolicy() retry.Policy {
 	}
 }
 
+// ownHTTPClient is an HTTP client whose connections are this test's own. Go's
+// default transport is every test's: any httptest server that closes also
+// closes its idle connections, under the request of whichever test uses one.
+func ownHTTPClient(t *testing.T) *http.Client {
+	t.Helper()
+
+	transport := &http.Transport{}
+	t.Cleanup(transport.CloseIdleConnections)
+
+	return &http.Client{Transport: transport}
+}
+
 // retryHTTPClient wraps an http.Client with a fast RetryTransport for tests.
 func retryHTTPClient(inner *http.Client, policy retry.Policy) *http.Client {
-	transport := inner.Transport
-	if transport == nil {
-		transport = http.DefaultTransport
-	}
-
 	return &http.Client{
 		Timeout: inner.Timeout,
 		Transport: &retry.RetryTransport{
-			Inner:  transport,
+			Inner:  inner.Transport,
 			Policy: policy,
 			Logger: slog.Default(),
 			Sleep:  noopSleep,
@@ -106,7 +114,7 @@ func newBareTestClient() *Client {
 func newTestClient(t *testing.T, url string) *Client {
 	t.Helper()
 
-	client := mustNewClient(normalizeTestBaseURL(url), retryHTTPClient(http.DefaultClient, testRetryPolicy()), staticToken("test-token"), slog.Default(), "test-agent")
+	client := mustNewClient(normalizeTestBaseURL(url), retryHTTPClient(ownHTTPClient(t), testRetryPolicy()), staticToken("test-token"), slog.Default(), "test-agent")
 	client.policies.driveDiscovery = testRetryPolicy()
 	client.policies.rootChildren = testRetryPolicy()
 	client.policies.downloadMetadata = testRetryPolicy()
@@ -116,11 +124,47 @@ func newTestClient(t *testing.T, url string) *Client {
 	return client
 }
 
+// Closing any httptest server closes the idle connections of Go's default
+// transport, so a test client that shared it would lose a request to another
+// test that ends at that moment.
+func TestTestClientsKeepTheirConnectionsWhenAnotherServerCloses(t *testing.T) {
+	t.Parallel()
+
+	for name, newClient := range map[string]func(*testing.T, string) *Client{
+		"retry": newTestClient, "no retry": newNoRetryTestClient,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var connections atomic.Int32
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				writeTestResponse(t, w, `{"id":"user"}`)
+			}))
+			srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+				if state == http.StateNew {
+					connections.Add(1)
+				}
+			}
+			srv.Start()
+			t.Cleanup(srv.Close)
+			client := newClient(t, srv.URL)
+
+			_, err := client.Me(t.Context())
+			require.NoError(t, err)
+			httptest.NewServer(http.NotFoundHandler()).Close()
+			_, err = client.Me(t.Context())
+			require.NoError(t, err)
+
+			assert.Equal(t, int32(1), connections.Load(), "the second request goes out on the first one's connection")
+		})
+	}
+}
+
 // newNoRetryTestClient creates a Client with no retry — for testing single-request behavior.
 func newNoRetryTestClient(t *testing.T, url string) *Client {
 	t.Helper()
 
-	client := mustNewClient(normalizeTestBaseURL(url), http.DefaultClient, staticToken("test-token"), slog.Default(), "test-agent")
+	client := mustNewClient(normalizeTestBaseURL(url), ownHTTPClient(t), staticToken("test-token"), slog.Default(), "test-agent")
 
 	return client
 }
@@ -492,7 +536,7 @@ func TestDo_AuthorizationHeader(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := mustNewClient(srv.URL, http.DefaultClient, staticToken("my-secret-token"), slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), staticToken("my-secret-token"), slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodGet, "/auth", nil)
 	require.NoError(t, err)
@@ -510,7 +554,7 @@ func TestDo_DebugLogsNeverExposeBearerToken(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := mustNewClient(srv.URL, http.DefaultClient, staticToken("my-secret-token"), logger, "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), staticToken("my-secret-token"), logger, "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodGet, "/auth", nil)
 	require.NoError(t, err)
@@ -602,7 +646,7 @@ func TestDo_ContentTypeForBody(t *testing.T) {
 }
 
 func TestDo_TokenError(t *testing.T) {
-	client := mustNewClient("http://localhost", http.DefaultClient, failingToken{}, slog.Default(), "test-agent")
+	client := mustNewClient("http://localhost", ownHTTPClient(t), failingToken{}, slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodGet, "/test", nil)
 	closeClientTestResponse(t, resp)
@@ -880,7 +924,7 @@ func TestDo_PostDoesNotUseGenericTransportRetry(t *testing.T) {
 func TestDo_NetworkError_MaxRetries(t *testing.T) {
 	// Point the client at an unreachable address and verify that all retries
 	// are exhausted before returning an error.
-	client := mustNewClient("http://127.0.0.1:1", retryHTTPClient(http.DefaultClient, testRetryPolicy()), staticToken("tok"), slog.Default(), "test-agent")
+	client := mustNewClient("http://127.0.0.1:1", retryHTTPClient(ownHTTPClient(t), testRetryPolicy()), staticToken("tok"), slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodGet, "/unreachable", nil)
 	closeClientTestResponse(t, resp)
@@ -1027,7 +1071,7 @@ func TestDo_CustomPolicy_LimitsAttempts(t *testing.T) {
 			Jitter:      0.0,
 		}
 
-		client := mustNewClient(srv.URL, retryHTTPClient(http.DefaultClient, twoRetryPolicy), staticToken("tok"), slog.Default(), "test-agent")
+		client := mustNewClient(srv.URL, retryHTTPClient(ownHTTPClient(t), twoRetryPolicy), staticToken("tok"), slog.Default(), "test-agent")
 
 		resp, err := client.do(t.Context(), http.MethodGet, "/fail", nil)
 		closeClientTestResponse(t, resp)
@@ -1196,7 +1240,7 @@ func TestDoOnce_401_RefreshSucceeds(t *testing.T) {
 			defer srv.Close()
 
 			ts := &switchingToken{oldTok: "expired-token", newTok: "refreshed-token"}
-			client := mustNewClient(srv.URL, http.DefaultClient, ts, slog.Default(), "test-agent")
+			client := mustNewClient(srv.URL, ownHTTPClient(t), ts, slog.Default(), "test-agent")
 
 			resp, err := client.do(t.Context(), tt.method, "/me", nil)
 			require.NoError(t, err)
@@ -1248,7 +1292,7 @@ func TestDoOnce_401_RefreshSucceedsWithBodyAndQueryPreserved(t *testing.T) {
 	defer srv.Close()
 
 	ts := &switchingToken{oldTok: "expired-token", newTok: "refreshed-token"}
-	client := mustNewClient(srv.URL, http.DefaultClient, ts, slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), ts, slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodPatch, "/items/item-1?"+expectedQuery, []byte(expectedBody))
 	require.NoError(t, err)
@@ -1276,7 +1320,7 @@ func TestDoOnce_401_RefreshStillUnauthorizedReturnsFatal(t *testing.T) {
 	defer srv.Close()
 
 	ts := &switchingToken{oldTok: "expired-token", newTok: "refreshed-token"}
-	client := mustNewClient(srv.URL, http.DefaultClient, ts, slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), ts, slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodGet, "/me", nil)
 	closeClientTestResponse(t, resp)
@@ -1300,7 +1344,7 @@ func TestDoOnce_401_SameToken_Returns401(t *testing.T) {
 	defer srv.Close()
 
 	// Static token — second Token() call returns the same value, so no refresh.
-	client := mustNewClient(srv.URL, http.DefaultClient, staticToken("same-token"), slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), staticToken("same-token"), slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodGet, "/me", nil)
 	closeClientTestResponse(t, resp)
@@ -1358,7 +1402,7 @@ func TestDo_401RetrySendsTheBytesOfTheFirstRequest(t *testing.T) {
 	body := buffer[len(alreadyRead):]
 
 	ts := &switchingToken{oldTok: staleToken, newTok: freshToken}
-	client := mustNewClient(srv.URL, http.DefaultClient, ts, slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), ts, slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodPatch, "/items/item-1", body)
 	require.NoError(t, err)

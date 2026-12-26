@@ -110,7 +110,7 @@ func TestCallbackServer_HandlerPanicIsLoggedAndShutdownWaitsForServe(t *testing.
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/boom", port), http.NoBody)
 	require.NoError(t, err)
-	response, err := http.DefaultClient.Do(request)
+	response, err := ownHTTPClient(t).Do(request)
 	if err == nil {
 		require.NoError(t, response.Body.Close())
 	}
