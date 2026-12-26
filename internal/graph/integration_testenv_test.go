@@ -210,7 +210,7 @@ func verifyIntegrationIsolation(tempRoot string) {
 		}
 	}
 
-	// 3. DefaultDataDir/ConfigDir must resolve under temp.
+	// 3. DefaultDataDir and DefaultConfigDir must resolve under temp.
 	// Integration tests CAN import internal/config.
 	for name, fn := range map[string]func() string{
 		"DefaultDataDir":   config.DefaultDataDir,

@@ -12,9 +12,9 @@ import (
 )
 
 // The store owns the schema and every read the engine plans from
-// (sync-store.md, ReadPlanningSnapshot): no production file of the engine
-// package carries SQL text, so a read the engine needs is a store method, not
-// a query the engine runs.
+// (sync-store.md, ReadLook): no production file of the engine package carries
+// SQL text, so a read the engine needs is a store method, not a query the
+// engine runs.
 //
 // Validates: R-2.1.3
 func TestEngineSources_CarryNoSQL(t *testing.T) {

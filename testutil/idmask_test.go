@@ -226,7 +226,7 @@ func TestRedactMasksAnyAddressShapedWord(t *testing.T) {
 //
 // A catalog account's display name teaches the masks its first name too, as
 // shared discovery labels a folder with it ("<first name>'s <folder>"); a
-// first name shorter than minLearnedNameLength characters is reported by its
+// first name shorter than minLearnedLength characters is reported by its
 // role, never learned, and a name without a space is one name.
 func TestAccountNameIdentities_LearnTheFirstName(t *testing.T) {
 	t.Parallel()

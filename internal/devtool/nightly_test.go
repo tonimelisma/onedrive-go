@@ -987,9 +987,9 @@ func TestNightlyJobOutcomeNamesEveryResult(t *testing.T) {
 
 // Validates: R-6.10.23
 //
-// GitHub answers a share of requests with a 5xx, and one such answer to a
-// job-log fetch used to end the DoD start stage. The fetch is repeated after
-// a backoff and the check goes on.
+// GitHub answers a share of requests with a 5xx. One such answer to a job-log
+// fetch does not end the DoD start stage: the fetch is repeated after a backoff
+// and the check goes on.
 func TestNightlyCheck_RetriesAJobLog5xxThenSucceeds(t *testing.T) {
 	t.Parallel()
 

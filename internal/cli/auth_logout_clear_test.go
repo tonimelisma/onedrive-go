@@ -18,14 +18,12 @@ import (
 
 // Validates: R-6.7.31
 //
-// Plain logout used to clear the persisted auth requirement through its own
-// copy of the clearing logic. It now goes through the single owner, so this
-// pins the behavior that copy provided: after logout the account keeps its
-// catalog record but carries no auth requirement, which is what lets a later
-// re-login start clean instead of inheriting a stale "needs auth" state. The
-// account is the one whose token the logout deleted: another account at the
-// same address (a personal and a work or school account can share one) keeps
-// its own requirement, whichever of the two sorts first.
+// After a plain logout the account keeps its catalog record but carries no auth
+// requirement, which lets a later login start clean instead of inheriting a
+// stale "needs auth" state. The account is the one whose token the logout
+// deleted: another account at the same address (a personal and a work or school
+// account can share one) keeps its own requirement, whichever of the two sorts
+// first.
 func TestExecutePlainLogout_ClearsPersistedAuthRequirement(t *testing.T) {
 	personal := driveid.MustCanonicalID("personal:logout-user-example-com")
 	business := driveid.MustCanonicalID("business:work-logout-user-example-com")

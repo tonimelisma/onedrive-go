@@ -1268,9 +1268,8 @@ func TestRunVerifyFailedTestRerunsAFailingSeedAsItsReplayLineSays(t *testing.T) 
 
 // Validates: R-6.10.26
 //
-// go test exits 0 when -run selects nothing, so the rerun of a test renamed
-// or deleted since the failing run used to report success while running
-// nothing.
+// go test exits 0 when -run selects nothing. The rerun of a test renamed or
+// deleted since the failing run is a failure all the same: it ran nothing.
 func TestRunFailedTestVerification_PatternThatSelectsNothingFails(t *testing.T) {
 	t.Parallel()
 

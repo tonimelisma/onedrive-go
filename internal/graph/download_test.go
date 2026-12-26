@@ -561,9 +561,8 @@ func (w cancelOnWrite) Write(p []byte) (int, error) {
 // Validates: R-6.6.21, R-6.6.22
 //
 // A transfer interrupted by shutdown returns its error to the caller, which
-// treats cancellation as shutdown. The graph client used to log the failure
-// at ERROR as well, so a clean Ctrl-C printed an error line per active
-// transfer, even under --quiet.
+// treats cancellation as shutdown. The graph client logs nothing above Debug
+// for it, so a clean Ctrl-C prints no error line per active transfer.
 func TestTransfersCanceledMidFlightLogNothingAboveDebug(t *testing.T) {
 	t.Parallel()
 
@@ -741,12 +740,11 @@ func TestDownload_ErrorDocumentWithStatus200IsRejected(t *testing.T) {
 
 // Validates: R-6.8.22
 //
-// @microsoft.graph.downloadUrl is server-supplied. The client used to dispatch
-// it as given, so a spoofed or hostile metadata answer could point the
-// unauthenticated download request anywhere. The default validator holds it
-// to HTTPS on the Microsoft content hosts, the refusal happens before any
-// request is sent, and its text never echoes the URL, whose query carries
-// the credential.
+// @microsoft.graph.downloadUrl is server-supplied, and a spoofed or hostile
+// metadata answer could point the unauthenticated download request anywhere.
+// The default validator holds it to HTTPS on the Microsoft content hosts, the
+// refusal happens before any request is sent, and its text never echoes the
+// URL, whose query carries the credential.
 func TestDownload_RejectsUntrustedDownloadURL(t *testing.T) {
 	var contentRequests atomic.Int32
 	contentSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

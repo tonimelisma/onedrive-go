@@ -1234,9 +1234,8 @@ func warnMessages(t *testing.T, logOutput []byte) []string {
 
 // Validates: R-6.6.8
 //
-// Concurrent workers in one outage all fail at once. Each used to print its
-// own "can't reach OneDrive" warning; the shared notice makes it one line per
-// outage, even across separate transports.
+// Concurrent workers in one outage all fail at once. The shared notice makes
+// "can't reach OneDrive" one line per outage, even across separate transports.
 func TestRetryTransport_OutageIsAnnouncedOncePerProcessAcrossConcurrentRequests(t *testing.T) {
 	t.Parallel()
 
