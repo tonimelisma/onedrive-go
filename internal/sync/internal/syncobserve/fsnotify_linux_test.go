@@ -122,7 +122,7 @@ func TestWatch_FoldersMovedAwayAndDeletedWhileTheLoopIsBusy(t *testing.T) {
 //
 // A watched folder takes the place of another before fsnotify reads either
 // move. The add finds the folder watched under its old name and leaves the
-// new one without a watch, and removing that ended the program.
+// new one without a watch, and removing that ended the drive's watching.
 func TestFsnotifyWatcher_RemovesAPathWhoseWatchWentToAnother(t *testing.T) {
 	t.Parallel()
 

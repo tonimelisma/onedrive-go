@@ -27,9 +27,9 @@ func (o *LocalObserver) observeCreatedDirectory(
 
 	// A Create for a directory already registered with the same
 	// identity is a duplicate (fsnotify's event racing the new-directory
-	// scan, or a directory that left and came back as the same inode):
-	// its watches are valid, so its subtree is not dropped, re-added and
-	// re-hashed.
+	// scan, or one that a full scan found first). Both watch a folder before
+	// they read it, so nothing in it was missed, and its subtree is not
+	// dropped, re-added and re-hashed.
 	if o.isRegisteredSameDirectory(fsPath, info) {
 		o.logger.Debug("watch: folder is already watched, not scanning it again", slog.String("path", dbRelPath))
 		o.sendRow(ctx, &row)
@@ -38,11 +38,11 @@ func (o *LocalObserver) observeCreatedDirectory(
 	}
 
 	// A directory created at a path that still has watched descendants
-	// replaced one that was deleted or moved away while watched: the
-	// delete event was ignored because the path exists again, or has not
-	// arrived yet. Those descendant registrations belong to the old
-	// inodes, so they are dropped before the new tree is registered; the
-	// scan below re-adds whatever the new directory holds.
+	// replaced one that was deleted or moved away while watched, and whose
+	// delete event was lost or has not arrived yet. Those descendant
+	// registrations belong to the old inodes, so they are dropped before the
+	// new tree is registered; the scan below re-adds whatever the new
+	// directory holds.
 	o.forgetWatchedDescendants(watcher, fsPath, dbRelPath)
 
 	chain, enter, err := o.enterFolder(above, fsPath, dbRelPath)
@@ -56,10 +56,8 @@ func (o *LocalObserver) observeCreatedDirectory(
 		return false
 	}
 
-	if addErr := watcher.Add(fsPath); addErr != nil {
+	if addErr := o.watchFolder(watcher, fsPath); addErr != nil {
 		o.reportWatchAddFailure("failed to add watch on new directory", dbRelPath, addErr)
-	} else {
-		o.watchedDirs.add(fsPath, info)
 	}
 
 	// The directory's own row goes out before its contents are scanned.

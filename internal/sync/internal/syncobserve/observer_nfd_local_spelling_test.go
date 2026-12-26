@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -43,7 +42,7 @@ func TestWatchRechecks_FindTheNFDNamedLocalFile(t *testing.T) {
 // A full scan's rows carry the stored NFC path; the watch on an NFD-named
 // folder is added on its spelling on disk. Adding the NFC spelling failed
 // with ENOENT on every scan and left the folder unwatched.
-func TestRewatchUnwatchedDirectories_WatchesTheNFDNamedFolder(t *testing.T) {
+func TestFullScan_WatchesTheNFDNamedFolder(t *testing.T) {
 	t.Parallel()
 	syncfixture.SkipUnlessByteExactNames(t)
 
@@ -57,7 +56,8 @@ func TestRewatchUnwatchedDirectories_WatchesTheNFDNamedFolder(t *testing.T) {
 	})
 	obs.activeWatcher = watcher
 
-	obs.rewatchUnwatchedDirectories(syncfixture.MustOpenSyncTree(t, dir), []syncdomain.LocalStateRow{{Path: syncfixture.NfcCafe + " dir", ItemType: syncdomain.ItemTypeFolder}})
+	_, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
+	require.NoError(t, err)
 
 	assert.Contains(t, watcher.addedPaths(), onDisk)
 	assert.NotContains(t, watcher.addedPaths(), filepath.Join(dir, syncfixture.NfcCafe+" dir"))
