@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"strings"
 	stdsync "sync"
@@ -22,12 +23,14 @@ var ErrInjectedFault = errors.New("injected fault: disk I/O error (SQLITE_FULL)"
 var errNoContextForm = errors.New("fault driver: the driver cannot run a prepared statement with a context")
 
 type SqlFault struct {
-	mu    stdsync.Mutex // guards match, skip, err and Hits
+	mu    stdsync.Mutex // guards match, skip, err, Hits and ran
 	match string
 	// skip is how many matching statements still run before the fault fires.
 	skip int
 	err  error
 	Hits int
+	// ran are the statements that were run, with the number of arguments of each.
+	ran map[string]int
 }
 
 // Arm makes the next statement whose SQL contains match (or the next commit,
@@ -42,6 +45,26 @@ func (f *SqlFault) ArmAfter(match string, skip int, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.match, f.skip, f.err = match, skip, err
+}
+
+// Ran are the statements that were run on the database, with the number of
+// arguments of each.
+func (f *SqlFault) Ran() map[string]int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return maps.Clone(f.ran)
+}
+
+func (f *SqlFault) run(query string, args []driver.NamedValue) error {
+	f.mu.Lock()
+	if f.ran == nil {
+		f.ran = map[string]int{}
+	}
+	f.ran[query] = len(args)
+	f.mu.Unlock()
+
+	return f.take(query)
 }
 
 func (f *SqlFault) take(query string) error {
@@ -118,7 +141,7 @@ type faultConn struct {
 }
 
 func (c *faultConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	if err := c.fault.take(query); err != nil {
+	if err := c.fault.run(query, args); err != nil {
 		return nil, err
 	}
 	execer, ok := c.Conn.(driver.ExecerContext)
@@ -133,7 +156,7 @@ func (c *faultConn) ExecContext(ctx context.Context, query string, args []driver
 }
 
 func (c *faultConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	if err := c.fault.take(query); err != nil {
+	if err := c.fault.run(query, args); err != nil {
 		return nil, err
 	}
 	queryer, ok := c.Conn.(driver.QueryerContext)
@@ -175,7 +198,7 @@ type faultStmt struct {
 }
 
 func (s *faultStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
-	if err := s.fault.take(s.query); err != nil {
+	if err := s.fault.run(s.query, args); err != nil {
 		return nil, err
 	}
 	execer, ok := s.Stmt.(driver.StmtExecContext)
@@ -190,7 +213,7 @@ func (s *faultStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (
 }
 
 func (s *faultStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
-	if err := s.fault.take(s.query); err != nil {
+	if err := s.fault.run(s.query, args); err != nil {
 		return nil, err
 	}
 	queryer, ok := s.Stmt.(driver.StmtQueryContext)

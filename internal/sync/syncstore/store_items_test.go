@@ -45,9 +45,15 @@ func itemTestStart() time.Time { return time.Unix(0, 1) }
 
 func openStoreAt(t *testing.T, path string) *SyncStore {
 	t.Helper()
-	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, itemTestStart, Hooks{SkipFsync: true})
+	registerFaultDriver(t)
+	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, itemTestStart, Hooks{
+		SkipFsync: true, Driver: syncfixture.FaultDriverName,
+	})
 	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, store.Close(context.WithoutCancel(t.Context()))) })
+	t.Cleanup(func() {
+		requireNoIndexIsMissing(t, path)
+		assert.NoError(t, store.Close(context.WithoutCancel(t.Context())))
+	})
 
 	return store
 }
