@@ -220,13 +220,17 @@ func TestBuildResolvedDrive_SharedCanonicalSetsRootItem(t *testing.T) {
 	assert.True(t, resolved.RemoteRootDeltaCapable)
 }
 
-func TestBuildResolvedDrive_SharedCatalogDrivePreservesRootItem(t *testing.T) {
+// The ID of a shared drive names the drive and the folder. A record that says
+// otherwise does not move the sync to another drive.
+//
+// Validates: R-3.2.4
+func TestBuildResolvedDrive_ASharedDriveIsTheFolderItsIDNames(t *testing.T) {
 	dataDir := setTestDataDir(t)
 	sharedCID := driveid.MustCanonicalID("shared:user-example-com:b!drive123:item456")
 	require.NoError(t, UpdateCatalogForDataDir(t.Context(), dataDir, func(catalog *Catalog) error {
 		catalog.UpsertDrive(&CatalogDrive{
 			CanonicalID:   sharedCID.String(),
-			RemoteDriveID: "b!drive123",
+			RemoteDriveID: "b!another",
 		})
 		return nil
 	}))
