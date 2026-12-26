@@ -28,7 +28,7 @@ type (
 		ReleaseLocalTree bool
 	}
 	WatchOptions struct {
-		PollInterval time.Duration // remote delta polling interval (0 -> 5m)
+		PollInterval time.Duration // remote delta polling interval, at least syncdomain.MinPollInterval
 		Debounce     time.Duration // local/remote observation debounce window before replanning (0 -> 5s)
 	}
 	// Report is what one RunOnce did, over all its passes (withPass). The

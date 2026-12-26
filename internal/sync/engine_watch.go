@@ -23,7 +23,6 @@ const periodicScanJitterDivisor = 10
 
 // Default watch intervals.
 const (
-	defaultPollInterval = 5 * time.Minute
 	// DefaultDebounce is the quiet time a watch waits after the last local
 	// change before it plans a pass for it.
 	DefaultDebounce     = 5 * time.Second
@@ -70,7 +69,7 @@ func (e *Engine) runWatch(ctx context.Context, rt *engineFlow, mode syncdomain.S
 	e.logger.Info("watch mode starting",
 		slog.String("run_id", rt.runID),
 		slog.String("mode", mode.String()),
-		slog.Duration("poll_interval", resolvePollInterval(opts)),
+		slog.Duration("poll_interval", opts.PollInterval),
 		slog.Duration("debounce", resolveDebounce(opts)),
 	)
 
@@ -261,7 +260,7 @@ func (rt *engineFlow) startObservers(
 	}
 
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventObserverStarted, Observer: syncdomain.EngineDebugObserverRemote})
-	rt.startPrimaryRootWatch(ctx, remoteBatches, errs, resolvePollInterval(opts))
+	rt.startPrimaryRootWatch(ctx, remoteBatches, errs, opts.PollInterval)
 
 	rt.resources.localObs = localObs
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventObserverStarted, Observer: engineDebugObserverLocal})
@@ -275,7 +274,7 @@ func (rt *engineFlow) startObservers(
 	rt.deps.logger.Debug("watch observers started",
 		slog.String("run_id", rt.runID),
 		slog.String("drive_id", rt.cfg.driveID.String()),
-		slog.Duration("poll_interval", resolvePollInterval(opts)),
+		slog.Duration("poll_interval", opts.PollInterval),
 	)
 	return nil
 }
@@ -589,15 +588,6 @@ func (rt *observation) runFallbackScan(
 	})
 
 	return true
-}
-
-// resolvePollInterval returns the configured poll interval or the default.
-func resolvePollInterval(opts WatchOptions) time.Duration {
-	if opts.PollInterval > 0 {
-		return opts.PollInterval
-	}
-
-	return defaultPollInterval
 }
 
 // resolveDebounce returns the configured debounce or the default.

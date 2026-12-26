@@ -80,7 +80,7 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 	defer o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchStopping}, nil, nil)
 	o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchReady}, runners, startResults)
 
-	reconcileTickCh, stopReconcileTicks := o.reconcileTicks(reconcileWatchInterval(opts.PollInterval))
+	reconcileTickCh, stopReconcileTicks := o.reconcileTicks(max(opts.PollInterval, syncdomain.MinPollInterval))
 	defer stopReconcileTicks()
 
 	restarts := watchRestartWake{loopWake: loopWake{orchestrator: o}}
