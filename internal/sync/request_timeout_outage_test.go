@@ -399,14 +399,12 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService(), NextTrialAt: eng.nowFunc()})
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("dir"),
-		Path:         "dir",
-		ActionType:   syncdomain.ActionFolderCreate,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("dir"), "make on OneDrive", "dir", ""),
 		ScopeKey:     syncdomain.SKService(),
 		AttemptCount: 1,
 	}))
-	current := rt.sched.Track(&syncexec.StepWork{Step: syncexec.LocalFolderForTest(syncfixture.ItemAt("dir")), Path: "dir", DriveID: eng.driveID})
+	current := rt.sched.Track(&syncexec.StepWork{Step: syncexec.RemoteFolderForTest(syncfixture.ItemAt("dir")), Path: "dir", DriveID: eng.driveID})
 
 	timedOut := stalledGraphRequestError(t, clientTimeoutKind())
 	completion := syncexec.CompletionForTest(&syncexec.Completion{

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -139,7 +140,7 @@ func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 	assert.Empty(t, blockScopes)
 
 	require.NoError(t, os.Chmod(folder, 0o700)) //nolint:gosec // a folder the test's own user may read and enter
-	assert.Equal(t, []syncdomain.RetryWorkKey{rows[0].Work().Key()},
+	assert.Equal(t, []syncdecide.Task{rows[0].Task},
 		flow.sched.DueRetries(time.Unix(0, rows[0].NextRetryAt)), "the action runs again when its retry is due")
 }
 

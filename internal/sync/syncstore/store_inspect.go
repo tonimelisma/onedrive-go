@@ -144,14 +144,14 @@ type DriveStatusSnapshot struct {
 // go through every item.
 type DriveConditions struct {
 	RetryingItems int
-	RetryingWork  []syncdomain.RetryWorkRow
+	RetryingWork  []RetryWorkRow
 	// ActionableRetryWork is the work a condition only the user can clear
 	// refused at execution (R-2.10.71); status lists it under that condition
 	// next to the scanner's own findings.
-	ActionableRetryWork []syncdomain.RetryWorkRow
+	ActionableRetryWork []RetryWorkRow
 	ObservationIssues   []syncdomain.ObservationIssueRow
 	BlockScopes         []*syncdomain.BlockScope
-	BlockedRetryWork    []syncdomain.RetryWorkRow
+	BlockedRetryWork    []RetryWorkRow
 	// HeldDeletes are the deletes the delete-safety hold keeps until the
 	// user runs `sync --confirm-deletes`.
 	HeldDeletes []HeldDeleteRow

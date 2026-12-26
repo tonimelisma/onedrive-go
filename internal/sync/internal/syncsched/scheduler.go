@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -40,8 +41,8 @@ type Scheduler struct {
 
 	// Held work (held.go): the actions held for a retry deadline or a
 	// blocked scope, by retry-work key and by scope, in held order.
-	held          map[syncdomain.RetryWorkKey]*Held
-	heldByScope   map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey
+	held          map[syncdecide.Task]*Held
+	heldByScope   map[syncdomain.ScopeKey][]syncdecide.Task
 	nextHeldOrder uint64
 	// trials is the last trial released for each scope (StartTrial).
 	trials map[syncdomain.ScopeKey]startedTrial
@@ -77,8 +78,8 @@ func (s *Scheduler) resetPlanState() {
 	s.tracked = make(map[int64]struct{})
 	s.queued = make(map[int64]struct{})
 	s.running = make(map[int64]*syncexec.StepWork)
-	s.held = make(map[syncdomain.RetryWorkKey]*Held)
-	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey)
+	s.held = make(map[syncdecide.Task]*Held)
+	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdecide.Task)
 	s.nextHeldOrder = 0
 	s.trials = make(map[syncdomain.ScopeKey]startedTrial)
 	s.heldLogged = 0

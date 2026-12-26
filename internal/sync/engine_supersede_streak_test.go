@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Validates: R-2.8.10
@@ -21,7 +21,7 @@ func TestRecordSupersede_WarnsOnceWhenTheSameActionKeepsGoingStale(t *testing.T)
 	var logBuf bytes.Buffer
 	flow := &engineFlow{
 		observation:      observation{deps: runtimeDeps{logger: slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))}},
-		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
+		supersedeStreaks: make(map[syncdecide.Task]int),
 	}
 	move := &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.RemoteMoveForTest(syncfixture.ItemAt("movedst")), OldPath: "movesrc", Path: "movedst"}, ErrMsg: "remote item changed"}
 
@@ -86,7 +86,7 @@ func TestApplySupersededCompletion_ParksTheSameActionAfterAStreak(t *testing.T) 
 func TestPruneSupersedeStreaks_ForgetsActionsTheNewPlanLacks(t *testing.T) {
 	t.Parallel()
 
-	flow := &engineFlow{supersedeStreaks: make(map[syncdomain.RetryWorkKey]int)}
+	flow := &engineFlow{supersedeStreaks: make(map[syncdecide.Task]int)}
 	flow.deps.logger = syncfixture.TestLogger(t)
 	kept := &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("kept.txt")), Path: "kept.txt"}}
 	dropped := &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.RemoteMoveForTest(syncfixture.ItemAt("b")), OldPath: "a", Path: "b"}}
@@ -95,8 +95,8 @@ func TestPruneSupersedeStreaks_ForgetsActionsTheNewPlanLacks(t *testing.T) {
 
 	flow.pruneSupersedeStreaks(&stepPlan{Steps: []*syncexec.StepWork{{Step: syncexec.UploadForTest(syncfixture.ItemAt("kept.txt")), Path: "kept.txt"}}})
 
-	assert.Equal(t, 1, flow.supersedeStreaks[kept.RetryWork().Key()])
-	assert.NotContains(t, flow.supersedeStreaks, dropped.RetryWork().Key())
+	assert.Equal(t, 1, flow.supersedeStreaks[kept.Step.Task()])
+	assert.NotContains(t, flow.supersedeStreaks, dropped.Step.Task())
 }
 
 // Validates: R-2.8.11

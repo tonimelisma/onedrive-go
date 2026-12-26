@@ -1193,11 +1193,11 @@ func TestStoreItems_ARetryRowFollowsItsItem(t *testing.T) {
 	t.Parallel()
 
 	d, ctx := newItemDrive(t, 1), t.Context()
-	key := func(item int64, path string) syncdomain.RetryWork {
-		return syncdomain.RetryWork{Item: item, Path: path, ActionType: syncdomain.ActionUpload}
+	key := func(item int64, path string) RetryWork {
+		return RetryWorkForTest(item, "make on OneDrive", path, "")
 	}
-	fail := func(work syncdomain.RetryWork) *syncdomain.RetryWorkRow {
-		row, err := d.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{Work: work}, func(int) time.Duration { return time.Minute })
+	fail := func(work RetryWork) *RetryWorkRow {
+		row, err := d.RecordRetryWorkFailure(ctx, &RetryWorkFailure{Work: work}, func(int) time.Duration { return time.Minute })
 		require.NoError(t, err)
 
 		return row
@@ -1205,16 +1205,16 @@ func TestStoreItems_ARetryRowFollowsItsItem(t *testing.T) {
 	fail(key(1, "a"))
 	fail(key(2, "b"))
 	fail(key(3, "c"))
-	pruned, err := d.PruneRetryWorkToCurrentActions(ctx, []syncdomain.RetryWork{key(1, "b"), key(3, "c")})
+	pruned, err := d.PruneRetryWorkToCurrentActions(ctx, []RetryWork{key(1, "b"), key(3, "c")})
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []syncdomain.RetryWork{key(1, "a"), key(2, "b")}, pruned)
+	assert.ElementsMatch(t, []RetryWork{key(1, "a"), key(2, "b")}, pruned)
 
 	assert.Equal(t, 2, fail(key(1, "e")).AttemptCount, "wherever it is")
 	rows, err := d.ListRetryWork(ctx)
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
-	assert.Equal(t, key(3, "c"), rows[0].Work())
-	assert.Equal(t, key(1, "e"), rows[1].Work())
+	assert.Equal(t, key(3, "c"), rows[0].RetryWork)
+	assert.Equal(t, key(1, "e"), rows[1].RetryWork)
 }
 
 // Validates: R-6.2.17
@@ -1348,13 +1348,13 @@ func TestPruneRetryWork_TheFirstStepOfAKeyNamesTheRow(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	work := func(path, from string) syncdomain.RetryWork {
-		return syncdomain.RetryWork{Item: 1, Path: path, OldPath: from, ActionType: syncdomain.ActionLocalMove}
+	work := func(path, from string) RetryWork {
+		return RetryWorkForTest(1, "move here", path, from)
 	}
-	_, err := store.RecordRetryWorkFailure(t.Context(), &syncdomain.RetryWorkFailure{Work: work("old", "a")}, func(int) time.Duration { return time.Minute })
+	_, err := store.RecordRetryWorkFailure(t.Context(), &RetryWorkFailure{Work: work("old", "a")}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
 
-	_, err = store.PruneRetryWorkToCurrentActions(t.Context(), []syncdomain.RetryWork{work("aside", "a"), work("b", "aside")})
+	_, err = store.PruneRetryWorkToCurrentActions(t.Context(), []RetryWork{work("aside", "a"), work("b", "aside")})
 	require.NoError(t, err)
 
 	rows, err := store.ListRetryWork(t.Context())

@@ -10,6 +10,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // normalizePersistedScopes removes stale persisted scopes before any admission
@@ -252,9 +253,9 @@ func (a *blockActivation) storeRow() *syncdomain.BlockScope {
 // scope together with the scope row, and returns the row the store holds.
 func (flow *engineFlow) recordActivatingBlockedRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work syncstore.RetryWork,
 	activation *blockActivation,
-) (*syncdomain.RetryWorkRow, error) {
+) (*syncstore.RetryWorkRow, error) {
 	return flow.retryWork.recordBlocked(ctx, flow.deps.store, work, activation.update.ScopeKey, activation.row)
 }
 
@@ -373,7 +374,7 @@ func (flow *engineFlow) discardScope(ctx context.Context, key syncdomain.ScopeKe
 	}
 	now := flow.deps.now()
 	for _, work := range deleted {
-		if ta := flow.sched.Release(work.Key()); ta != nil {
+		if ta := flow.sched.Release(work.Task); ta != nil {
 			flow.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, now)
 		}
 	}
@@ -400,7 +401,7 @@ func (flow *engineFlow) discardScope(ctx context.Context, key syncdomain.ScopeKe
 
 func (flow *engineFlow) persistBlockedRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work syncstore.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 ) error {
 	if scopeKey.IsZero() {
@@ -413,7 +414,7 @@ func (flow *engineFlow) persistBlockedRetryWork(
 
 func (flow *engineFlow) clearBlockedRetryWorkForScope(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work syncstore.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 ) error {
 	if scopeKey.IsZero() {
@@ -429,18 +430,14 @@ func (flow *engineFlow) clearBlockedRetryWorkForScope(
 // read, so the hold cannot disagree with what was persisted.
 func (flow *engineFlow) holdActionFromPersistedRetryState(
 	work *syncexec.StepWork,
-	row *syncdomain.RetryWorkRow,
+	row *syncstore.RetryWorkRow,
 ) {
 	if row.Blocked() {
 		flow.sched.Hold(work, syncsched.HeldScope, row.ScopeKey, time.Time{})
 		return
 	}
 
-	nextRetry := time.Time{}
-	if syncdomain.StoredTimeIsSet(row.NextRetryAt) {
-		nextRetry = time.Unix(0, row.NextRetryAt)
-	}
-	flow.sched.Hold(work, syncsched.HeldRetry, syncdomain.ScopeKey{}, nextRetry)
+	flow.sched.Hold(work, syncsched.HeldRetry, syncdomain.ScopeKey{}, row.Due())
 }
 
 func (flow *engineFlow) holdActionUnderScope(
@@ -448,7 +445,7 @@ func (flow *engineFlow) holdActionUnderScope(
 	r *syncexec.Completion,
 	scopeKey syncdomain.ScopeKey,
 ) error {
-	if err := flow.persistBlockedRetryWork(ctx, r.RetryWork(), scopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, retryWorkOf(r.StepWork), scopeKey); err != nil {
 		return err
 	}
 	flow.sched.Hold(r.StepWork, syncsched.HeldScope, scopeKey, time.Time{})

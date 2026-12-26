@@ -11,8 +11,10 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // durableRecheckDelay is the first wait before an action refused by a
@@ -90,7 +92,7 @@ const supersedeParkThreshold = supersedeStreakWarnThreshold
 // one: one more supersede is the next step of its backoff, not the first of a new
 // streak, which would hide it from status and start the backoff over.
 func (flow *engineFlow) isParked(r *syncexec.Completion) bool {
-	row, held := flow.retryWork.row(r.RetryWork().Key())
+	row, held := flow.retryWork.row(r.Step.Task())
 
 	return held && !row.Blocked() && row.ConditionType == "" && row.AttemptCount >= supersedeParkThreshold
 }
@@ -107,8 +109,8 @@ func parkedRetryDelay(attempt int) time.Duration {
 func (flow *engineFlow) parkWedgedAction(
 	ctx context.Context, r *syncexec.Completion, streak int,
 ) error {
-	work := r.RetryWork()
-	failure := &syncdomain.RetryWorkFailure{Work: work, Refusals: streak}
+	work := retryWorkOf(r.StepWork)
+	failure := &syncstore.RetryWorkFailure{Work: work, Refusals: streak}
 	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, failure, parkedRetryDelay)
 	if err != nil {
 		return fmt.Errorf("park wedged action %s: %w", r.Path, err)
@@ -118,7 +120,7 @@ func (flow *engineFlow) parkWedgedAction(
 		slog.String("path", work.Path),
 		slog.String("step", r.Step.String()),
 		slog.Int("attempt_count", row.AttemptCount),
-		slog.Time("next_retry_at", time.Unix(0, row.NextRetryAt)),
+		slog.Time("next_retry_at", row.Due()),
 	)
 	flow.armRetryTimer()
 
@@ -134,7 +136,7 @@ const supersedeStreakWarnThreshold = 3
 // when the same action keeps being superseded, so a precondition that can
 // never hold is visible instead of a silent stall.
 func (flow *engineFlow) recordSupersede(r *syncexec.Completion) int {
-	key := r.RetryWork().Key()
+	key := r.Step.Task()
 	flow.supersedeStreaks[key]++
 	streak := flow.supersedeStreaks[key]
 
@@ -179,9 +181,9 @@ func (flow *engineFlow) pruneSupersedeStreaks(plan *stepPlan) {
 	if len(flow.supersedeStreaks) == 0 {
 		return
 	}
-	planned := map[syncdomain.RetryWorkKey]bool{}
+	planned := map[syncdecide.Task]bool{}
 	for _, work := range plan.Steps {
-		planned[work.RetryWork().Key()] = true
+		planned[work.Step.Task()] = true
 	}
 	for key := range flow.supersedeStreaks {
 		if !planned[key] {
@@ -191,5 +193,5 @@ func (flow *engineFlow) pruneSupersedeStreaks(plan *stepPlan) {
 }
 
 func (flow *engineFlow) clearSupersedeStreak(r *syncexec.Completion) {
-	delete(flow.supersedeStreaks, r.RetryWork().Key())
+	delete(flow.supersedeStreaks, r.Step.Task())
 }

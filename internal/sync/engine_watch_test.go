@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -558,10 +559,10 @@ func TestRunWatch_ShutdownStopsRetryAndTrialTimers(t *testing.T) {
 		TrialInterval: 5 * time.Second,
 		NextTrialAt:   eng.nowFunc().Add(5 * time.Second),
 	})
-	_, err := eng.store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("held.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), nil)
+	_, err := eng.store.RecordBlockedRetryWork(ctx, testRetryWork("held.txt", "", "make on OneDrive"), syncdomain.SKService(), nil)
 	require.NoError(t, err)
 
-	_, err = eng.store.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("retry.txt", "", syncdomain.ActionDownload), func(_ int) time.Duration {
+	_, err = eng.store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{Work: testRetryWork("retry.txt", "", "make here")}, func(_ int) time.Duration {
 		return 5 * time.Second
 	})
 	require.NoError(t, err)

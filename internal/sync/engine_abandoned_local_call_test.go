@@ -67,7 +67,7 @@ func TestRunOnce_AnUploadWhoseLocalReadWasLeftBehindIsAConditionStatusReads(t *t
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "hung.bin", rows[0].Path)
-	assert.Equal(t, syncdomain.ActionUpload, rows[0].ActionType, "an upload: the read hung")
+	assert.Equal(t, "make on OneDrive", rows[0].String(), "an upload: the read hung")
 	assert.Equal(t, syncdomain.IssueLocalCallAbandoned, rows[0].ConditionType, "the store keeps what was left behind")
 	assert.GreaterOrEqual(t, rows[0].NextRetryAt-clock.Now().UnixNano(), int64(durableRecheckDelay),
 		"a hung disk is not tried again the next second")

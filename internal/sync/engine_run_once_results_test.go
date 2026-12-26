@@ -273,7 +273,7 @@ func TestHandleCompletion_AfterFatalReleasesNothing(t *testing.T) {
 	require.ErrorIs(t, runner.loop.failed, assert.AnError)
 	assert.Empty(t, runner.outbox, "a stopping run dispatches nothing")
 	assert.Equal(t, 1, runner.sched.InFlight(), "the work that is due stays held for the next sync")
-	assert.True(t, runner.sched.IsHeldForTest(held.RetryWork().Key()))
+	assert.True(t, runner.sched.IsHeldForTest(held.Step.Task()))
 }
 
 // Validates: R-2.10.5, R-6.8
@@ -314,7 +314,7 @@ func TestHandleCompletion_AfterCancelReleasesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, runner.outbox, "a stopping run dispatches nothing")
 	assert.Equal(t, 1, runner.sched.InFlight(), "the work that is due stays held for the next sync")
-	assert.True(t, runner.sched.IsHeldForTest(held.RetryWork().Key()))
+	assert.True(t, runner.sched.IsHeldForTest(held.Step.Task()))
 }
 
 // Validates: R-2.10.33

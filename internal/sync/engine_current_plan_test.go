@@ -20,6 +20,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -27,7 +28,7 @@ import (
 func seedStaleRetryAndBlockScopeForCurrentPlanTest(t *testing.T, ctx context.Context, eng *testEngine) {
 	t.Helper()
 
-	_, err := eng.store.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("stale.txt", "", syncdomain.ActionUpload), func(int) time.Duration { return time.Minute })
+	_, err := eng.store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{Work: testRetryWork("stale.txt", "", "make on OneDrive")}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
 	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),

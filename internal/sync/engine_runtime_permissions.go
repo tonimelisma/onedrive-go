@@ -12,6 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // shouldHandleRemote403Permission selects completions the remote permission
@@ -64,7 +65,7 @@ func (flow *engineFlow) applyPermissionFailureEvidence(
 	r *syncexec.Completion,
 	evidence permissionEvidence,
 ) error {
-	work := r.RetryWork()
+	work := retryWorkOf(r.StepWork)
 
 	if evidence.Kind == permissionEvidenceKnownActiveBoundary {
 		if blocking := flow.sched.BlockingScope(r.StepWork); !blocking.IsZero() {
@@ -90,13 +91,13 @@ func (flow *engineFlow) applyTrialPermissionReclassification(
 	ctx context.Context,
 	r *syncexec.Completion,
 	bl syncdomain.SyncedState,
-) (row *syncdomain.RetryWorkRow, persisted bool, err error) {
+) (row *syncstore.RetryWorkRow, persisted bool, err error) {
 	evidence, err := flow.permissionEvidenceForCompletion(ctx, r, bl)
 	if err != nil || evidence.Kind == permissionEvidenceNone {
 		return nil, false, err
 	}
 
-	work := r.RetryWork()
+	work := retryWorkOf(r.StepWork)
 	if clearErr := flow.clearBlockedRetryWorkForScope(ctx, work, r.Trial); clearErr != nil {
 		return nil, false, clearErr
 	}
@@ -145,11 +146,11 @@ func (flow *engineFlow) permissionEvidenceForCompletion(
 
 func (flow *engineFlow) applyTrialPermissionEvidence(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work syncstore.RetryWork,
 	trialScopeKey syncdomain.ScopeKey,
 	evidence permissionEvidence,
 	errMsg string,
-) (*syncdomain.RetryWorkRow, error) {
+) (*syncstore.RetryWorkRow, error) {
 	if evidence.Kind != permissionEvidenceKnownActiveBoundary {
 		return flow.recordPermissionDenied(ctx, work, evidence, errMsg)
 	}
@@ -171,10 +172,10 @@ func (flow *engineFlow) applyTrialPermissionEvidence(
 // whose denial covers it.
 func (flow *engineFlow) recordPermissionDenied(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work syncstore.RetryWork,
 	evidence permissionEvidence,
 	errMsg string,
-) (*syncdomain.RetryWorkRow, error) {
+) (*syncstore.RetryWorkRow, error) {
 	switch evidence.Kind {
 	case permissionEvidenceFileDenied:
 		row, err := flow.recordPermissionRetryWork(ctx, work, evidence.IssueType, errMsg)
@@ -223,11 +224,11 @@ func (flow *engineFlow) logPermissionBoundary(
 // its condition, on the durable curve, said once when it starts.
 func (flow *engineFlow) recordPermissionRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work syncstore.RetryWork,
 	conditionType syncdomain.IssueType,
 	errMsg string,
-) (*syncdomain.RetryWorkRow, error) {
-	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, &syncdomain.RetryWorkFailure{
+) (*syncstore.RetryWorkRow, error) {
+	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, &syncstore.RetryWorkFailure{
 		Work:          work,
 		ConditionType: conditionType,
 	}, durableRecheckRetryDelay)
@@ -256,9 +257,9 @@ func (flow *engineFlow) recordPermissionRetryWork(
 // one transaction, and the scope is then activated.
 func (flow *engineFlow) recordPermissionBoundaryDenied(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work syncstore.RetryWork,
 	scopeKey syncdomain.ScopeKey,
-) (*syncdomain.RetryWorkRow, error) {
+) (*syncstore.RetryWorkRow, error) {
 	activation, err := flow.prepareBlockActivation(syncdomain.ScopeUpdateResult{
 		Block:         true,
 		ScopeKey:      scopeKey,
@@ -280,10 +281,10 @@ func (flow *engineFlow) recordPermissionBoundaryDenied(
 
 func (flow *engineFlow) recordPermissionBlockedRetry(
 	ctx context.Context,
-	work syncdomain.RetryWork,
+	work syncstore.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 	activation *blockActivation,
-) (*syncdomain.RetryWorkRow, error) {
+) (*syncstore.RetryWorkRow, error) {
 	row, err := flow.retryWork.recordBlocked(ctx, flow.deps.store, work, scopeKey, activation.storeRow())
 	if err != nil {
 		return nil, err

@@ -144,33 +144,6 @@ func (w *StepWork) ThrottleTarget() string {
 	return syncdomain.SKThrottleDrive(w.DriveID).Param
 }
 
-// RetryWork is the step as the retry records know it.
-func (w *StepWork) RetryWork() syncdomain.RetryWork {
-	return syncdomain.RetryWork{Item: int64(w.Step.Item), Path: w.Path, OldPath: w.OldPath, ActionType: retryType(&w.Step)}
-}
-
-func retryType(step *syncdecide.Step) syncdomain.ActionType {
-	here := step.Side == syncdecide.Here
-	switch {
-	case step.MovesContent() && here:
-		return syncdomain.ActionDownload
-	case step.MovesContent():
-		return syncdomain.ActionUpload
-	case step.Kind == syncdecide.Make:
-		return syncdomain.ActionFolderCreate
-	case step.Kind == syncdecide.Delete && here:
-		return syncdomain.ActionLocalDelete
-	case step.Kind == syncdecide.Delete:
-		return syncdomain.ActionRemoteDelete
-	case step.IsConflictCopy():
-		return syncdomain.ActionConflictCopy
-	case here:
-		return syncdomain.ActionLocalMove
-	default:
-		return syncdomain.ActionRemoteMove
-	}
-}
-
 // BlockedBy reports whether the scope stops the step.
 func (w *StepWork) BlockedBy(scope syncdomain.ScopeKey) bool {
 	paths := []string{w.Path}

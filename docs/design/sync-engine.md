@@ -1162,7 +1162,7 @@ account details.
 Retry/trial decides nothing about items. Timer-driven follow-up only
 re-releases exact held actions that are already part of the current runtime.
 The engine holds exact work in memory, keyed by exact
-`RetryWorkKey` and grouped by `ScopeKey` for blocked scopes. Timer ticks do
+`syncdecide.Task` and grouped by `ScopeKey` for blocked scopes. Timer ticks do
 not rebuild subset plans and do not revalidate stale rows. Stale-row cleanup belongs only to normal
 current-plan build/runtime-state reconcile. What waits for what is the
 decision's (`syncdecide.Work`); the engine owns quiescence.

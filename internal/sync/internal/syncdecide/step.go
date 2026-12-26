@@ -47,8 +47,26 @@ func (s *Step) IsConflictCopy() bool {
 	return s.Kind == Move && s.Side == Here && s.Source.Presence != Has
 }
 
+// Task is what a step does, to which item, wherever the item is by now. Two
+// steps of one task are two tries at the same thing.
+type Task struct {
+	Item Key
+	Side Side
+	Kind StepKind
+}
+
+// Task is what the step is a try at.
+func (s *Step) Task() Task { return Task{Item: s.Item, Side: s.Side, Kind: s.Kind} }
+
+// Sends reports whether the task sends OneDrive something new: a file, its
+// content, or a folder.
+func (t Task) Sends() bool { return t.Side == OneDrive && (t.Kind == Make || t.Kind == Write) }
+
+// String is what is done and where.
+func (t Task) String() string { return string(t.Kind) + " " + t.Side.String() }
+
 // String is what the step does and where, for a log.
-func (s *Step) String() string { return string(s.Kind) + " " + s.Side.String() }
+func (s *Step) String() string { return s.Task().String() }
 
 // Result is what a step left on its side.
 type Result struct {

@@ -34,7 +34,7 @@ func (flow *engineFlow) decideAdmission(
 	decisions := make([]syncsched.Admission, 0, len(ready))
 
 	for _, work := range ready {
-		decisions = append(decisions, flow.sched.Admit(now, work, flow.retryWork.row))
+		decisions = append(decisions, flow.sched.Admit(now, work, flow.retryWork.hold))
 	}
 
 	return decisions
@@ -87,7 +87,7 @@ func (flow *engineFlow) applyAdmissionScopeClear(
 		slog.String("scope_key", decision.ClearScopeKey.String()),
 	)
 
-	return flow.clearBlockedRetryWorkForScope(ctx, decision.Work.RetryWork(), decision.ClearScopeKey)
+	return flow.clearBlockedRetryWorkForScope(ctx, retryWorkOf(decision.Work), decision.ClearScopeKey)
 }
 
 func (flow *engineFlow) persistHeldScopeDecision(
@@ -98,12 +98,12 @@ func (flow *engineFlow) persistHeldScopeDecision(
 		return nil
 	}
 
-	row, ok := flow.retryWork.row(decision.Work.RetryWork().Key())
+	row, ok := flow.retryWork.row(decision.Work.Step.Task())
 	if ok && row.ScopeKey == decision.ScopeKey {
 		return nil
 	}
 
-	if err := flow.persistBlockedRetryWork(ctx, decision.Work.RetryWork(), decision.ScopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, retryWorkOf(decision.Work), decision.ScopeKey); err != nil {
 		return err
 	}
 	if !ok || !row.Blocked() || row.ScopeKey == decision.ScopeKey {

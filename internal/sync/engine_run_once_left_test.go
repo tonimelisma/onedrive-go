@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-6.6.19, R-6.8.24
@@ -92,10 +93,8 @@ func TestRunOnce_ReportCountsUnresolvedWork(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "deep"), 0o750))
 	syncfixture.WriteLocalFile(t, syncRoot, "CON", "a name OneDrive reserves")
 	syncfixture.WriteLocalFile(t, syncRoot, "waiting.txt", "failed three times before")
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         2, // after the folder
-		Path:         "waiting.txt",
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(2, "make on OneDrive", "waiting.txt", ""), // after the folder
 		AttemptCount: syncfixture.UnresolvedTestRetryingAttempts,
 		NextRetryAt:  clock.Now().Add(time.Hour).UnixNano(),
 	}))
@@ -137,10 +136,10 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 		TrialInterval: time.Hour,
 		NextTrialAt:   time.Now().Add(time.Hour),
 	}))
-	for _, row := range []*syncdomain.RetryWorkRow{
-		{Item: syncfixture.ItemAt("gone/retrying.txt"), Path: "gone/retrying.txt", ActionType: syncdomain.ActionUpload, AttemptCount: syncfixture.UnresolvedTestRetryingAttempts, NextRetryAt: future},
-		{Item: syncfixture.ItemAt("gone/blocked.txt"), Path: "gone/blocked.txt", ActionType: syncdomain.ActionUpload, ScopeKey: scope, AttemptCount: 1},
-		{Item: syncfixture.ItemAt("gone/deep"), Path: "gone/deep", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1, NextRetryAt: future},
+	for _, row := range []*syncstore.RetryWorkRow{
+		{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("gone/retrying.txt"), "make on OneDrive", "gone/retrying.txt", ""), AttemptCount: syncfixture.UnresolvedTestRetryingAttempts, NextRetryAt: future},
+		{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("gone/blocked.txt"), "make on OneDrive", "gone/blocked.txt", ""), ScopeKey: scope, AttemptCount: 1},
+		{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("gone/deep"), "make on OneDrive", "gone/deep", ""), ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1, NextRetryAt: future},
 	} {
 		require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, row))
 	}
@@ -246,10 +245,8 @@ func TestRunOnce_DryRunLeavesUnresolvedZero(t *testing.T) {
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	syncfixture.WriteLocalFile(t, syncRoot, "waiting.txt", "failed three times before")
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("waiting.txt"),
-		Path:         "waiting.txt",
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("waiting.txt"), "make on OneDrive", "waiting.txt", ""),
 		AttemptCount: syncfixture.UnresolvedTestRetryingAttempts,
 		NextRetryAt:  time.Now().Add(time.Hour).UnixNano(),
 	}))

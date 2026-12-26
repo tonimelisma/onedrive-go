@@ -3,6 +3,7 @@ package syncsched
 import (
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -31,14 +32,14 @@ type Admission struct {
 }
 
 // Admit decides, at now, whether an action that can run dispatches or is
-// held: its durable retry row (row, which reports the row the run holds for
-// a key) holds it under the scope that blocked it or until its retry
-// deadline, and an active scope that blocks it holds it under that scope. A
+// held: its durable retry row (hold, which reports the scope a task waits for
+// or the time it is due) holds it under the scope that blocked it or until its
+// retry deadline, and an active scope that blocks it holds it under that scope. A
 // trial passes the scope it is the trial of.
 func (s *Scheduler) Admit(
 	now time.Time,
 	work *syncexec.StepWork,
-	row func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool),
+	hold func(syncdecide.Task) (syncdomain.ScopeKey, time.Time),
 ) Admission {
 	decision := Admission{
 		Work: work,
@@ -48,7 +49,7 @@ func (s *Scheduler) Admit(
 		decision.ClearScopeKey = work.Trial
 	}
 
-	admitPersisted(now, work, &decision, row)
+	admitPersisted(now, work, &decision, hold)
 	s.admitActiveScope(work, &decision)
 
 	return decision
@@ -58,23 +59,16 @@ func admitPersisted(
 	now time.Time,
 	work *syncexec.StepWork,
 	decision *Admission,
-	rowFor func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool),
+	hold func(syncdecide.Task) (syncdomain.ScopeKey, time.Time),
 ) {
-	row, ok := rowFor(work.RetryWork().Key())
-	if !ok || (!decision.ClearScopeKey.IsZero() && row.ScopeKey == decision.ClearScopeKey) {
-		return
-	}
-
+	scope, due := hold(work.Step.Task())
 	switch {
-	case row.Blocked() && row.ScopeKey != work.Trial:
+	case !scope.IsZero() && scope != work.Trial:
 		decision.Kind = HoldForScope
-		decision.ScopeKey = row.ScopeKey
-	case syncdomain.StoredTimeIsSet(row.NextRetryAt):
-		nextRetryAt := time.Unix(0, row.NextRetryAt)
-		if nextRetryAt.After(now) {
-			decision.Kind = HoldForRetry
-			decision.NextRetryAt = nextRetryAt
-		}
+		decision.ScopeKey = scope
+	case due.After(now):
+		decision.Kind = HoldForRetry
+		decision.NextRetryAt = due
 	}
 }
 

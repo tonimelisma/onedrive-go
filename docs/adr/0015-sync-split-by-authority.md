@@ -36,7 +36,7 @@
 
 ## Decision
 
-Cut by authority: vocabulary in `syncdomain`, the shortcut-root state machine in `syncshortcut`, the one store in `syncstore`, the planner, observers and executor private under `internal/sync/internal/`, scheduling in `syncsched`, and the engine in `internal/sync` the only package that wires stages to the store. No stage imports the store, and there is no re-export layer. No stage imports another, with one exception: a step is one value from the scheduler to its completion (`syncexec.StepWork`, `syncexec.Completion`), so `syncsched` imports `syncexec` for those two types rather than keep a description of its own that has to be translated. It calls nothing of the executor.
+Cut by authority: vocabulary in `syncdomain`, the shortcut-root state machine in `syncshortcut`, the one store in `syncstore`, the planner, observers and executor private under `internal/sync/internal/`, scheduling in `syncsched`, and the engine in `internal/sync` the only package that wires stages to the store. No stage imports the store, and there is no re-export layer. No stage imports another, with one exception: a step is one value from the scheduler to its completion (`syncexec.StepWork`, `syncexec.Completion`), so `syncsched` imports `syncexec` for those two types, and `syncdecide` for what a step is, rather than keep a description of its own that has to be translated. It calls nothing of the executor.
 
 ## Consequences
 

@@ -281,7 +281,7 @@ func TestLoop_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 	succeeded := []string{"first.txt", "second.txt"}
 	completions := make([]syncexec.Completion, 0, len(succeeded))
 	for i, path := range succeeded {
-		_, err := eng.store.RecordRetryWorkFailure(t.Context(), syncfixture.TestRetryWorkFailure(path, "", syncdomain.ActionUpload),
+		_, err := eng.store.RecordRetryWorkFailure(t.Context(), &syncstore.RetryWorkFailure{Work: testRetryWork(path, "", "make on OneDrive")},
 			retryDelayForDecision(nil, nil))
 		require.NoError(t, err)
 		id := int64(i + 1)
@@ -459,9 +459,9 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
-	blocked := &syncdomain.RetryWorkRow{Item: syncfixture.ItemAt(trialPath), Path: trialPath, ActionType: syncdomain.ActionUpload, ScopeKey: scopeKey, AttemptCount: 1}
+	blocked := &syncstore.RetryWorkRow{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt(trialPath), "make on OneDrive", trialPath, ""), ScopeKey: scopeKey, AttemptCount: 1}
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), blocked))
-	flow.retryWork.rows[blocked.Work().Key()] = *blocked
+	flow.retryWork.rows[blocked.Task] = *blocked
 	flow.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt(trialPath)), Path: trialPath})
 	refused := *syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork:   &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt(trialPath)), Trial: scopeKey, Path: trialPath},
@@ -545,9 +545,9 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
-	blocked := &syncdomain.RetryWorkRow{Item: syncfixture.ItemAt(trialPath), Path: trialPath, ActionType: syncdomain.ActionDownload, ScopeKey: scopeKey, AttemptCount: 1}
+	blocked := &syncstore.RetryWorkRow{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt(trialPath), "make here", trialPath, ""), ScopeKey: scopeKey, AttemptCount: 1}
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), blocked))
-	flow.retryWork.rows[blocked.Work().Key()] = *blocked
+	flow.retryWork.rows[blocked.Task] = *blocked
 	flow.sched.Track(&syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt(trialPath)), Path: trialPath})
 	refused := *syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork:          &syncexec.StepWork{ID: 1, Step: syncexec.DownloadForTest(syncfixture.ItemAt(trialPath)), Trial: scopeKey, Path: trialPath},
@@ -602,7 +602,7 @@ func TestEngineFlow_AStoppingRunReleasesNoHeldWork(t *testing.T) {
 	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &completions[0], syncfixture.EmptySyncedState()))
 	require.NoError(t, flow.endStopDrain())
 
-	assert.True(t, flow.sched.IsHeldForTest(held.RetryWork().Key()), "the due action stays held")
+	assert.True(t, flow.sched.IsHeldForTest(held.Step.Task()), "the due action stays held")
 }
 
 // runStoppedAt returns the context of a run that stopped, as the run marks it

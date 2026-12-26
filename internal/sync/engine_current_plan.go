@@ -149,7 +149,7 @@ type runtimePlan struct {
 	Shortcuts placementScan
 	// RetryRows and BlockScopes are the saved retry state the plan left. A dry
 	// run has none.
-	RetryRows   []syncdomain.RetryWorkRow
+	RetryRows   []syncstore.RetryWorkRow
 	BlockScopes []*syncdomain.BlockScope
 }
 
@@ -563,7 +563,7 @@ func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *stepPla
 	if err := flow.deps.store.ReplaceHeldDeletes(ctx, plan.HeldDeletes); err != nil {
 		return fmt.Errorf("sync: recording held deletes: %w", err)
 	}
-	prunedUploads, err := flow.retryWork.prune(ctx, flow.deps.store, retryWorkOf(plan.Steps))
+	prunedUploads, err := flow.retryWork.prune(ctx, flow.deps.store, allRetryWorkOf(plan.Steps))
 	if err != nil {
 		return fmt.Errorf("sync: pruning retry_work to current actions: %w", err)
 	}
@@ -608,7 +608,7 @@ func (flow *engineFlow) dropGivenUpUploadSessions(ctx context.Context, plan *ste
 	}
 }
 
-func (flow *engineFlow) loadRuntimeState(ctx context.Context) ([]syncdomain.RetryWorkRow, []*syncdomain.BlockScope, error) {
+func (flow *engineFlow) loadRuntimeState(ctx context.Context) ([]syncstore.RetryWorkRow, []*syncdomain.BlockScope, error) {
 	retryRows, err := flow.deps.store.ListRetryWork(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("sync: listing retry_work for runtime-state handoff: %w", err)
@@ -622,13 +622,18 @@ func (flow *engineFlow) loadRuntimeState(ctx context.Context) ([]syncdomain.Retr
 	return retryRows, blockScopes, nil
 }
 
-func retryWorkOf(steps []*syncexec.StepWork) []syncdomain.RetryWork {
-	work := make([]syncdomain.RetryWork, 0, len(steps))
-	for _, step := range steps {
-		work = append(work, step.RetryWork())
+// retryWorkOf is a step as the retry records know it.
+func retryWorkOf(work *syncexec.StepWork) syncstore.RetryWork {
+	return syncstore.RetryWork{Task: work.Step.Task(), Path: work.Path, OldPath: work.OldPath}
+}
+
+func allRetryWorkOf(steps []*syncexec.StepWork) []syncstore.RetryWork {
+	all := make([]syncstore.RetryWork, 0, len(steps))
+	for _, work := range steps {
+		all = append(all, retryWorkOf(work))
 	}
 
-	return work
+	return all
 }
 
 // logDeleteSafetyHold reports a pass whose deletes were held. Info, not Warn:

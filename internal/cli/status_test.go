@@ -13,20 +13,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/authstate"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 	_ "modernc.org/sqlite"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
 
@@ -911,60 +910,32 @@ func TestQuerySyncState_RemoteDriftAndConditions(t *testing.T) {
 	}
 	require.NoError(t, store.CommitObservation(ctx, seen, "", testDriveID))
 
-	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWork{
-			Item:       1,
-			Path:       "/x.txt",
-			ActionType: syncdomain.ActionUpload,
-		},
+	_, err = store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{
+		Work: syncstore.RetryWorkForTest(1, "make on OneDrive", "/x.txt", ""),
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
-	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWork{
-			Item:       1,
-			Path:       "/x.txt",
-			ActionType: syncdomain.ActionUpload,
-		},
+	_, err = store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{
+		Work: syncstore.RetryWorkForTest(1, "make on OneDrive", "/x.txt", ""),
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
-	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWork{
-			Item:       1,
-			Path:       "/x.txt",
-			ActionType: syncdomain.ActionUpload,
-		},
+	_, err = store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{
+		Work: syncstore.RetryWorkForTest(1, "make on OneDrive", "/x.txt", ""),
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
-	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWork{
-			Item:       2,
-			Path:       "/y.txt",
-			ActionType: syncdomain.ActionUpload,
-		},
+	_, err = store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{
+		Work: syncstore.RetryWorkForTest(2, "make on OneDrive", "/y.txt", ""),
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
-	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWork{
-			Item:       2,
-			Path:       "/y.txt",
-			ActionType: syncdomain.ActionUpload,
-		},
+	_, err = store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{
+		Work: syncstore.RetryWorkForTest(2, "make on OneDrive", "/y.txt", ""),
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
-	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWork{
-			Item:       2,
-			Path:       "/y.txt",
-			ActionType: syncdomain.ActionUpload,
-		},
+	_, err = store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{
+		Work: syncstore.RetryWorkForTest(2, "make on OneDrive", "/y.txt", ""),
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
-	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWork{
-			Item:       2,
-			Path:       "/y.txt",
-			ActionType: syncdomain.ActionUpload,
-		},
+	_, err = store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{
+		Work: syncstore.RetryWorkForTest(2, "make on OneDrive", "/y.txt", ""),
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	seedObservationIssueForStatusTest(t, store, &syncdomain.ObservationIssue{
@@ -1007,17 +978,9 @@ func TestQuerySyncState_CountsAuthAndRemoteBlockedScopesAsConditions(t *testing.
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 	}))
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
-		Item:       3,
-		Path:       "/blocked/a.txt",
-		ActionType: syncdomain.ActionUpload,
-	}, scopeKey, nil)
+	_, err = store.RecordBlockedRetryWork(ctx, syncstore.RetryWorkForTest(3, "make on OneDrive", "/blocked/a.txt", ""), scopeKey, nil)
 	require.NoError(t, err)
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
-		Item:       4,
-		Path:       "/blocked/b.txt",
-		ActionType: syncdomain.ActionUpload,
-	}, scopeKey, nil)
+	_, err = store.RecordBlockedRetryWork(ctx, syncstore.RetryWorkForTest(4, "make on OneDrive", "/blocked/b.txt", ""), scopeKey, nil)
 	require.NoError(t, err)
 	seedObservationIssueForStatusTest(t, store, &syncdomain.ObservationIssue{
 		Path:      "/actionable.txt",
@@ -1097,17 +1060,9 @@ func TestQuerySyncState_PreservesConditionScopeContext(t *testing.T) {
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 	}))
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
-		Item:       3,
-		Path:       "/blocked/a.txt",
-		ActionType: syncdomain.ActionUpload,
-	}, scopeKey, nil)
+	_, err = store.RecordBlockedRetryWork(ctx, syncstore.RetryWorkForTest(3, "make on OneDrive", "/blocked/a.txt", ""), scopeKey, nil)
 	require.NoError(t, err)
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
-		Item:       4,
-		Path:       "/blocked/b.txt",
-		ActionType: syncdomain.ActionUpload,
-	}, scopeKey, nil)
+	_, err = store.RecordBlockedRetryWork(ctx, syncstore.RetryWorkForTest(4, "make on OneDrive", "/blocked/b.txt", ""), scopeKey, nil)
 	require.NoError(t, err)
 
 	info := queryLiveSyncState(t.Context(), dbPath, logger)

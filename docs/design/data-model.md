@@ -56,7 +56,7 @@ rebuildable runtime facts:
 | `local_state` | Latest admissible local snapshot truth | `path` |
 | `remote_tree` | What OneDrive was last seen to hold | `item_id` |
 | `observation_issues` | Durable current-truth/content problems | stable issue identity per path/boundary |
-| `retry_work` | Exact delayed retry or blocked work | `(item, action_type)` |
+| `retry_work` | Exact delayed retry or blocked work | `(item, side, kind)` |
 | `block_scopes` | Shared blocker timing and lifecycle | `scope_key` |
 | `observation_state` | Content drive owner, primary cursor, and remote refresh cadence | zero-or-one row |
 | `held_deletes` | Deletes that wait for the user's confirmation | `(item_id, side)` |
@@ -169,7 +169,7 @@ tagged boundary fact to block descendants.
 `retry_work` is the durable ledger for exact delayed work aligned with the
 work of the latest plan:
 
-- what the work is: `item`, `action_type`
+- what the work is: `item`, and the step on it: `side` and `kind`
 - where it was at its last attempt or plan, for `status`: `path`, `old_path`
 - what it waits for, exactly one of: `scope_key`, the block scope that has to
   end, or a time of its own: `last_try_at`, when the last try was, and `wait`,
@@ -177,10 +177,10 @@ work of the latest plan:
 - `attempt_count`, which sets the next wait and says when `status` lists it
 - `condition_type`, the condition only the user can clear that refused it
 
-An item has one row for a kind of action, so a file whose folder is renamed
+An item has one row for a kind of step on a side, so a file whose folder is renamed
 keeps its attempts and its backoff. The store
-refuses work that names no item. Each plan prunes the rows it no longer has an
-action for.
+refuses work that names no item. Each plan prunes the rows it no longer has a
+step for.
 
 ## `block_scopes`
 

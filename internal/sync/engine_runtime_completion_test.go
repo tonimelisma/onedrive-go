@@ -21,6 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-2.10.5
@@ -233,15 +234,13 @@ func TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWork(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	now := eng.nowFunc()
 
-	row := syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("sync.txt"),
-		Path:         "sync.txt",
-		ActionType:   syncdomain.ActionDownload,
+	row := syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("sync.txt"), "make here", "sync.txt", ""),
 		AttemptCount: 1,
 		NextRetryAt:  now.Add(time.Minute).UnixNano(),
 	}
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &row))
-	rt.initializeRuntimeState(&runtimePlan{RetryRows: []syncdomain.RetryWorkRow{row}})
+	rt.initializeRuntimeState(&runtimePlan{RetryRows: []syncstore.RetryWorkRow{row}})
 
 	current := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("sync.txt"), "sync-item"),
@@ -269,18 +268,16 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry(t *tes
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	flow := testEngineFlow(t, eng)
 
-	row := syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("stale.txt"),
-		Path:         "stale.txt",
-		ActionType:   syncdomain.ActionUpload,
+	row := syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("stale.txt"), "make on OneDrive", "stale.txt", ""),
 		AttemptCount: 1,
 		NextRetryAt:  eng.nowFunc().UnixNano(),
 	}
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &row))
-	flow.retryWork.rows[row.Work().Key()] = row
+	flow.retryWork.rows[row.Task] = row
 
 	current := rt.sched.Track(&syncexec.StepWork{
-		Step:    syncexec.UploadForTest(syncfixture.ItemAt("stale.txt"), "stale-item"),
+		Step:    syncexec.UploadForTest(syncfixture.ItemAt("stale.txt")),
 		Path:    "stale.txt",
 		DriveID: eng.driveID,
 	})
@@ -599,15 +596,13 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 		NextTrialAt:   eng.nowFunc(),
 	})
 
-	blockedRow := &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("file.txt"),
-		Path:         "file.txt",
-		ActionType:   syncdomain.ActionUpload,
+	blockedRow := &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("file.txt"), "make on OneDrive", "file.txt", ""),
 		ScopeKey:     scopeKey,
 		AttemptCount: 1,
 	}
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), blockedRow))
-	flow.retryWork.rows[blockedRow.Work().Key()] = *blockedRow
+	flow.retryWork.rows[blockedRow.Task] = *blockedRow
 
 	current := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.UploadForTest(syncfixture.ItemAt("file.txt")),
@@ -684,10 +679,8 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc(),
 	})
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("file.txt"),
-		Path:         "file.txt",
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("file.txt"), "make on OneDrive", "file.txt", ""),
 		ScopeKey:     trialScopeKey,
 		AttemptCount: 1,
 	}))
@@ -730,10 +723,8 @@ func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork
 	trialScopeKey := syncdomain.SKThrottleDrive(eng.driveID)
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: trialScopeKey, NextTrialAt: eng.nowFunc()})
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("file.txt"),
-		Path:         "file.txt",
-		ActionType:   syncdomain.ActionDownload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("file.txt"), "make here", "file.txt", ""),
 		ScopeKey:     trialScopeKey,
 		AttemptCount: 1,
 	}))
@@ -799,7 +790,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackKeepsOriginalScopeWithRemaining
 		"trial retry fallback should activate the newly classified blocked scope")
 	assert.True(t, rt.sched.HasScope(trialScopeKey),
 		"the original scope must stay active while unrelated blocked work still remains under it")
-	assert.True(t, rt.sched.IsHeldForTest(other.RetryWork().Key()),
+	assert.True(t, rt.sched.IsHeldForTest(other.Step.Task()),
 		"existing blocked work under the original scope must remain held in the runtime")
 
 	rowsByPath := retryRowsByPathForTest(t, eng)
@@ -832,15 +823,13 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 		NextTrialAt:   eng.nowFunc(),
 	})
 
-	row := syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("trial-stale.txt"),
-		Path:         "trial-stale.txt",
-		ActionType:   syncdomain.ActionUpload,
+	row := syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("trial-stale.txt"), "make on OneDrive", "trial-stale.txt", ""),
 		ScopeKey:     trialScopeKey,
 		AttemptCount: 1,
 	}
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &row))
-	flow.retryWork.rows[row.Work().Key()] = row
+	flow.retryWork.rows[row.Task] = row
 
 	current := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.UploadForTest(syncfixture.ItemAt("trial-stale.txt")),
@@ -870,22 +859,20 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 func upsertBlockedRetryWorkForTest(t *testing.T, eng *testEngine, path string, scopeKey syncdomain.ScopeKey) {
 	t.Helper()
 
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt(path),
-		Path:         path,
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt(path), "make on OneDrive", path, ""),
 		ScopeKey:     scopeKey,
 		AttemptCount: 1,
 	}))
 }
 
-func retryRowsByPathForTest(t *testing.T, eng *testEngine) map[string]syncdomain.RetryWorkRow {
+func retryRowsByPathForTest(t *testing.T, eng *testEngine) map[string]syncstore.RetryWorkRow {
 	t.Helper()
 
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 2)
 
-	rowsByPath := make(map[string]syncdomain.RetryWorkRow, len(retryRows))
+	rowsByPath := make(map[string]syncstore.RetryWorkRow, len(retryRows))
 	for i := range retryRows {
 		row := retryRows[i]
 		rowsByPath[row.Path] = row

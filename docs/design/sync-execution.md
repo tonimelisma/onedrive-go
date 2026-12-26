@@ -145,7 +145,7 @@ Executor live-precondition rejections carry
 their failure capability through `Completion`, so the worker boundary can
 record local-vs-remote live-precondition superseded counters without parsing
 logs or paths. The worker metric boundary does not infer live-precondition
-source from action type; ambiguous outcomes must be fixed at the executor
+source from the kind of step; ambiguous outcomes must be fixed at the executor
 boundary instead of guessed during result reporting. Delete-side stale
 preconditions follow that same rule: local delete missing/hash-mismatch races
 carry local-write capability, and remote delete not-found-after-preflight races
@@ -817,9 +817,9 @@ A conflict is several steps of ordinary kinds, and the decision gives them
 
 Both versions are kept:
 
-1. an `ActionConflictCopy` renames the file here to `<stem>.conflict-<timestamp><ext>`
-2. an `ActionDownload` brings OneDrive's version to the path
-3. an `ActionUpload` takes the copy up as a file of its own
+1. a `SetAside` here renames the file to `<stem>.conflict-<timestamp><ext>`
+2. a `Make` here brings OneDrive's version to the path
+3. a `Make` on OneDrive takes the copy up as a file of its own
 
 The download makes a new file (`syncdecide.Make`) and expects nothing at
 the path. A file that appears there before the download runs, or before its final
@@ -835,7 +835,7 @@ If the download fails, the conflict copy stays and the download is tried again
 
 ### Edit/delete
 
-A file edited here and deleted on OneDrive is an `ActionUpload` without an item
+A file edited here and deleted on OneDrive is a `Make` on OneDrive, without an item
 ID, which the executor runs as any new file:
 
 1. keep the local file in place

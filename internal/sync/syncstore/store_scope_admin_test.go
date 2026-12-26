@@ -60,14 +60,10 @@ func TestSyncStore_ClearBlockedRetryWork(t *testing.T) {
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 	seedBlockScopeForTest(t, store, scopeKey)
 
-	_, err := store.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWork("blocked.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := store.RecordBlockedRetryWork(t.Context(), testRetryWork("blocked.txt", "", "make on OneDrive"), scopeKey, nil)
 	require.NoError(t, err)
 
-	cleared, err := store.ClearBlockedRetryWork(t.Context(), syncdomain.RetryWork{
-		Item:       syncfixture.ItemAt("blocked.txt"),
-		Path:       "blocked.txt",
-		ActionType: syncdomain.ActionUpload,
-	}, scopeKey)
+	cleared, err := store.ClearBlockedRetryWork(t.Context(), RetryWorkForTest(syncfixture.ItemAt("blocked.txt"), "make on OneDrive", "blocked.txt", ""), scopeKey)
 	require.NoError(t, err)
 	assert.True(t, cleared)
 	assert.Zero(t, retryWorkRowCountForStoreScopeTest(t, store, "blocked.txt"))
@@ -101,7 +97,7 @@ func TestReadDriveStatusSnapshot(t *testing.T) {
 		IssueType: syncdomain.IssueInvalidFilename,
 	})
 	require.NoError(t, store.UpsertBlockScope(t.Context(), syncfixture.TestBlockScope(scopeKey, time.Second, time.Unix(2, 0))))
-	_, err := store.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWork("Shared/Docs/a.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := store.RecordBlockedRetryWork(t.Context(), testRetryWork("Shared/Docs/a.txt", "", "make on OneDrive"), scopeKey, nil)
 	require.NoError(t, err)
 
 	dbPath := syncStorePathForStoreScopeTest(t, store)
@@ -258,10 +254,10 @@ func TestSyncStore_ReleaseScopeWork_RemovesTheScopeWithItsLastBlockedRows(t *tes
 	require.NoError(t, store.UpsertBlockScope(ctx, syncfixture.TestBlockScope(scopeKey, 5*time.Second, now)))
 	seedObservationIssueForTest(t, store, "Shared/Docs/bad.txt", syncdomain.IssueRemoteWriteDenied, scopeKey)
 	seedObservationIssueForTest(t, store, "other/problem.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
-	work := []syncdomain.RetryWork{
-		syncfixture.TestRetryWork("Shared/Docs/a.txt", "", syncdomain.ActionUpload),
-		syncfixture.TestRetryWork("Shared/Docs/b.txt", "", syncdomain.ActionUpload),
-		syncfixture.TestRetryWork("Shared/Docs/c.txt", "", syncdomain.ActionUpload),
+	work := []RetryWork{
+		testRetryWork("Shared/Docs/a.txt", "", "make on OneDrive"),
+		testRetryWork("Shared/Docs/b.txt", "", "make on OneDrive"),
+		testRetryWork("Shared/Docs/c.txt", "", "make on OneDrive"),
 	}
 	for _, key := range work {
 		_, err := store.RecordBlockedRetryWork(ctx, key, scopeKey, nil)
@@ -295,7 +291,7 @@ func TestSyncStore_ReleaseScopeWork_RemovesTheScopeWithItsLastBlockedRows(t *tes
 	}
 
 	later := now.Add(time.Minute)
-	released, removed, err = store.ReleaseScopeWork(ctx, scopeKey, append([]syncdomain.RetryWork{work[0]}, work[2:]...), later)
+	released, removed, err = store.ReleaseScopeWork(ctx, scopeKey, append([]RetryWork{work[0]}, work[2:]...), later)
 	require.NoError(t, err)
 	assert.True(t, removed, "the last blocked row released removes the scope")
 	require.Len(t, released, 1, "a named row released before is not released again")
@@ -353,7 +349,7 @@ func TestPruneBlockScopesWithoutBlockedWork(t *testing.T) {
 		time.Unix(360, 0),
 	)))
 
-	require.NoError(t, store.UpsertRetryWorkForTest(ctx, testBlockedRetryWorkRow("blocked.txt", "", syncdomain.ActionUpload, syncdomain.SKService(), 1)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, testBlockedRetryWorkRow("blocked.txt", "", "make on OneDrive", syncdomain.SKService(), 1)))
 
 	pruned, err := store.PruneBlockScopesWithoutBlockedWork(ctx)
 	require.NoError(t, err)
@@ -380,21 +376,21 @@ func TestSyncStore_DiscardScope_DeletesBlockedRetryWorkAndPreservesObservationIs
 	)))
 	seedObservationIssueForTest(t, store, "Shared/Docs/bad.txt", syncdomain.IssueRemoteWriteDenied, scopeKey)
 	seedObservationIssueForTest(t, store, "keep.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
-	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("Shared/Docs/file.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := store.RecordBlockedRetryWork(ctx, testRetryWork("Shared/Docs/file.txt", "", "make on OneDrive"), scopeKey, nil)
 	require.NoError(t, err)
-	timed, err := store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncfixture.TestRetryWork("Shared/Docs/timed.txt", "", syncdomain.ActionUpload),
+	timed, err := store.RecordRetryWorkFailure(ctx, &RetryWorkFailure{
+		Work: testRetryWork("Shared/Docs/timed.txt", "", "make on OneDrive"),
 	}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
-	timed, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: timed.Work(),
+	timed, err = store.RecordRetryWorkFailure(ctx, &RetryWorkFailure{
+		Work: timed.RetryWork,
 	}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
 	require.Equal(t, 2, timed.AttemptCount)
 
 	deleted, err := store.DiscardScope(ctx, scopeKey)
 	require.NoError(t, err)
-	assert.Equal(t, []syncdomain.RetryWork{syncfixture.TestRetryWork("Shared/Docs/file.txt", "", syncdomain.ActionUpload)}, deleted)
+	assert.Equal(t, []RetryWork{testRetryWork("Shared/Docs/file.txt", "", "make on OneDrive")}, deleted)
 
 	blocks, err := store.ListBlockScopes(ctx)
 	require.NoError(t, err)
@@ -435,19 +431,19 @@ func TestSyncStore_DiscardScope_IgnoresRowsOfOtherScopes(t *testing.T) {
 	ctx := t.Context()
 	scopeKey := syncdomain.SKService()
 	require.NoError(t, store.UpsertBlockScope(ctx, syncfixture.TestBlockScope(scopeKey, time.Minute, time.Unix(160, 0))))
-	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("mine.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := store.RecordBlockedRetryWork(ctx, testRetryWork("mine.txt", "", "make on OneDrive"), scopeKey, nil)
 	require.NoError(t, err)
 	_, err = store.db.ExecContext(ctx,
 		`INSERT INTO block_scopes (scope_key, trial_interval, last_try_at, wait) VALUES ('unknown:scope', 1, 1, 0)`)
 	require.NoError(t, err)
 	_, err = store.db.ExecContext(ctx, `INSERT INTO retry_work
-		(item, path, old_path, action_type, scope_key, attempt_count, last_try_at)
-		VALUES (1, 'other.txt', '', ?, 'unknown:scope', 1, 0)`, syncdomain.ActionUpload.String())
+		(item, path, old_path, side, kind, scope_key, attempt_count, last_try_at)
+		VALUES (1, 'other.txt', '', 1, 'make', 'unknown:scope', 1, 0)`)
 	require.NoError(t, err)
 
 	deleted, err := store.DiscardScope(ctx, scopeKey)
 	require.NoError(t, err)
-	assert.Equal(t, []syncdomain.RetryWork{syncfixture.TestRetryWork("mine.txt", "", syncdomain.ActionUpload)}, deleted)
+	assert.Equal(t, []RetryWork{testRetryWork("mine.txt", "", "make on OneDrive")}, deleted)
 	assert.Equal(t, 1, retryWorkRowCountForStoreScopeTest(t, store, "other.txt"), "the other scope's row stays")
 }
 

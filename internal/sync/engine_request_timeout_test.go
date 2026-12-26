@@ -59,7 +59,7 @@ func TestRunOnce_TimedOutRequestIsKeptForRetryAndLeftWork(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "deep", rows[0].Path)
-	assert.Equal(t, syncdomain.ActionFolderCreate, rows[0].ActionType)
+	assert.Equal(t, "make on OneDrive", rows[0].String())
 	assert.Equal(t, 1, rows[0].AttemptCount)
 }
 

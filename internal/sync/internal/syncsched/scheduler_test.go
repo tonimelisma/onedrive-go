@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -90,7 +91,8 @@ func TestScheduler_Admit(t *testing.T) {
 	tests := []struct {
 		name     string
 		trial    syncdomain.ScopeKey
-		row      *syncdomain.RetryWorkRow
+		waits    syncdomain.ScopeKey // the scope of its row
+		due      time.Time           // when its row is due
 		active   []syncdomain.ActiveScope
 		kind     AdmissionKind
 		scope    syncdomain.ScopeKey
@@ -99,19 +101,19 @@ func TestScheduler_Admit(t *testing.T) {
 	}{
 		{name: "nothing holds it", kind: AdmitNow},
 		{
-			name: "a blocked row holds it under its scope", row: &syncdomain.RetryWorkRow{ScopeKey: quota},
+			name: "a blocked row holds it under its scope", waits: quota,
 			kind: HoldForScope, scope: quota,
 		},
 		{
 			name: "a trial of the row's scope passes it", trial: quota,
-			row: &syncdomain.RetryWorkRow{ScopeKey: quota}, kind: AdmitNow,
+			waits: quota, kind: AdmitNow,
 		},
 		{
-			name: "a future retry time holds it", row: &syncdomain.RetryWorkRow{NextRetryAt: syncdomain.StoredTimeNano(now.Add(time.Minute))},
+			name: "a future retry time holds it", due: now.Add(time.Minute),
 			kind: HoldForRetry, retryAt: now.Add(time.Minute),
 		},
 		{
-			name: "a past retry time does not", row: &syncdomain.RetryWorkRow{NextRetryAt: syncdomain.StoredTimeNano(now.Add(-time.Minute))},
+			name: "a past retry time does not", due: now.Add(-time.Minute),
 			kind: AdmitNow,
 		},
 		{
@@ -124,11 +126,11 @@ func TestScheduler_Admit(t *testing.T) {
 		},
 		{
 			name: "a trial of a scope that no longer blocks it clears its row", trial: syncdomain.SKPermRemoteWrite("elsewhere"),
-			row:  &syncdomain.RetryWorkRow{ScopeKey: syncdomain.SKPermRemoteWrite("elsewhere")},
-			kind: AdmitNow, clearKey: syncdomain.SKPermRemoteWrite("elsewhere"),
+			waits: syncdomain.SKPermRemoteWrite("elsewhere"),
+			kind:  AdmitNow, clearKey: syncdomain.SKPermRemoteWrite("elsewhere"),
 		},
 		{
-			name: "a retry time before 1970 is still a time", row: &syncdomain.RetryWorkRow{NextRetryAt: syncdomain.StoredTimeNano(moon)},
+			name: "a retry time before 1970 is still a time", due: moon,
 			kind: AdmitNow,
 		},
 	}
@@ -142,14 +144,9 @@ func TestScheduler_Admit(t *testing.T) {
 			if !tc.trial.IsZero() {
 				ta.Trial = tc.trial
 			}
-			rows := func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool) {
-				if tc.row == nil {
-					return syncdomain.RetryWorkRow{}, false
-				}
-				return *tc.row, true
-			}
+			hold := func(syncdecide.Task) (syncdomain.ScopeKey, time.Time) { return tc.waits, tc.due }
 
-			got := s.Admit(now, ta, rows)
+			got := s.Admit(now, ta, hold)
 
 			assert.Equal(t, tc.kind, got.Kind)
 			assert.Equal(t, tc.scope, got.ScopeKey)
@@ -171,11 +168,7 @@ func TestScheduler_ADelayedRowTimedBefore1970IsHeldUntilItsTime(t *testing.T) {
 	due := now.Add(time.Hour)
 	s := newTestScheduler(t, now)
 	held := upload(1, "moon.txt")
-	rows := func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool) {
-		return syncdomain.RetryWorkRow{Item: syncfixture.ItemAt("moon.txt"), Path: "moon.txt", AttemptCount: 1, NextRetryAt: syncdomain.StoredTimeNano(due)}, true
-	}
-
-	decision := s.Admit(now, held, rows)
+	decision := s.Admit(now, held, func(syncdecide.Task) (syncdomain.ScopeKey, time.Time) { return syncdomain.ScopeKey{}, due })
 
 	assert.Equal(t, HoldForRetry, decision.Kind, "held as delayed work, not dispatched at once")
 	assert.True(t, decision.NextRetryAt.Equal(due))
@@ -202,14 +195,11 @@ func TestScheduler_HeldWorkReleasesInOrder(t *testing.T) {
 	s.Hold(first, HeldScope, syncdomain.SKService(), time.Time{})
 	s.Hold(second, HeldScope, syncdomain.SKService(), time.Time{})
 
-	work := func(ta *syncexec.StepWork) syncdomain.RetryWork {
-		return ta.RetryWork()
-	}
-	key := func(ta *syncexec.StepWork) syncdomain.RetryWorkKey { return work(ta).Key() }
+	key := func(work *syncexec.StepWork) syncdecide.Task { return work.Step.Task() }
 	assert.True(t, s.HasDueHeldWork(now))
-	assert.Equal(t, []syncdomain.RetryWorkKey{key(early), key(late), key(same)}, s.DueRetries(now))
-	assert.Equal(t, []syncdomain.RetryWorkKey{key(first)}, s.DueTrials(now))
-	assert.Equal(t, []syncdomain.RetryWork{work(first), work(second)}, s.HeldBatch(syncdomain.SKService(), 5))
+	assert.Equal(t, []syncdecide.Task{key(early), key(late), key(same)}, s.DueRetries(now))
+	assert.Equal(t, []syncdecide.Task{key(first)}, s.DueTrials(now))
+	assert.Equal(t, []*syncexec.StepWork{first, second}, s.HeldBatch(syncdomain.SKService(), 5))
 	earliest, ok := s.EarliestHeldRetryAt()
 	require.True(t, ok)
 	assert.True(t, earliest.Equal(now.Add(-time.Minute)))

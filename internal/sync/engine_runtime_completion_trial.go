@@ -7,6 +7,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // applyTrialReleaseDecision is a successful trial: it releases the next ramp
@@ -33,7 +34,7 @@ func (flow *engineFlow) applyTrialExtendDecision(
 	trialScopeKey syncdomain.ScopeKey,
 ) error {
 	flow.sched.Finished(r.StepWork)
-	if err := flow.persistBlockedRetryWork(ctx, r.RetryWork(), trialScopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, retryWorkOf(r.StepWork), trialScopeKey); err != nil {
 		return err
 	}
 	if err := flow.holdActionUnderScope(ctx, r, trialScopeKey); err != nil {
@@ -136,7 +137,7 @@ func (flow *engineFlow) applyTrialReclassification(
 	decision *syncdomain.ResultDecision,
 	r *syncexec.Completion,
 	bl syncdomain.SyncedState,
-) (row *syncdomain.RetryWorkRow, persisted bool, err error) {
+) (row *syncstore.RetryWorkRow, persisted bool, err error) {
 	row, persisted, err = flow.applyTrialPermissionReclassification(ctx, r, bl)
 	if err != nil || persisted {
 		return row, persisted, err
@@ -151,7 +152,7 @@ func (flow *engineFlow) applyTrialReclassification(
 		if err != nil {
 			return nil, false, err
 		}
-		row, err := flow.recordActivatingBlockedRetryWork(ctx, r.RetryWork(), activation)
+		row, err := flow.recordActivatingBlockedRetryWork(ctx, retryWorkOf(r.StepWork), activation)
 		if err != nil {
 			return nil, false, err
 		}

@@ -65,7 +65,7 @@ func TestRunOnce_FolderOneDriveRefusesAsTooLongIsAConditionNotAnonymousRetryWork
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "deep", rows[0].Path)
-	assert.Equal(t, syncdomain.ActionFolderCreate, rows[0].ActionType)
+	assert.Equal(t, "make on OneDrive", rows[0].String())
 	assert.Equal(t, syncdomain.IssuePathTooLong, rows[0].ConditionType, "the refusal is kept with the row")
 	assert.GreaterOrEqual(t, rows[0].NextRetryAt-clock.Now().UnixNano(), int64(durableRecheckDelay),
 		"a condition the user must clear waits on the durable curve")

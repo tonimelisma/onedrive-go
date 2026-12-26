@@ -13,6 +13,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 func (flow *engineFlow) failAfterControlStateError(r *syncexec.Completion, err error) error {
@@ -185,7 +186,7 @@ func (flow *engineFlow) applySupersededCompletion(
 		if err := flow.parkWedgedAction(ctx, r, streak); err != nil {
 			return err
 		}
-	} else if err := flow.resolveRetryWorkAndLogResolution(ctx, r.RetryWork(), retryResolutionSourceActionSuperseded); err != nil {
+	} else if err := flow.resolveRetryWorkAndLogResolution(ctx, retryWorkOf(r.StepWork), retryResolutionSourceActionSuperseded); err != nil {
 		return err
 	}
 
@@ -239,7 +240,7 @@ func (flow *engineFlow) applyCompletionSuccess(
 	flow.results.succeeded++
 	delete(flow.results.open, r.ID)
 	flow.clearSupersedeStreak(r)
-	if err := flow.clearRetryWorkOnSuccess(ctx, r.RetryWork()); err != nil {
+	if err := flow.clearRetryWorkOnSuccess(ctx, retryWorkOf(r.StepWork)); err != nil {
 		return err
 	}
 	flow.sched.ObserveSuccess()
@@ -510,7 +511,7 @@ func (flow *engineFlow) recordRetryWork(
 	r *syncexec.Completion,
 	delayFn func(int) time.Duration,
 	activation *blockActivation,
-) (*syncdomain.RetryWorkRow, error) {
+) (*syncstore.RetryWorkRow, error) {
 	scopeKey := decision.RetryWorkScope()
 	blocked := flow.retryWorkShouldBeBlocked(decision.Class, scopeKey)
 	if activation != nil && (!blocked || activation.update.ScopeKey != scopeKey) {
@@ -535,14 +536,14 @@ func (flow *engineFlow) recordRetryWork(
 	actionable := decision.Class == errclass.ClassActionable && decision.ConditionType != ""
 	// Read before the failure is recorded below, as the activity feed read it.
 	conditionStarts := flow.conditionStartsWith(decision, r)
-	var row *syncdomain.RetryWorkRow
+	var row *syncstore.RetryWorkRow
 	var recErr error
 	if blocked {
-		row, recErr = flow.retryWork.recordBlocked(ctx, flow.deps.store, r.RetryWork(), scopeKey,
+		row, recErr = flow.retryWork.recordBlocked(ctx, flow.deps.store, retryWorkOf(r.StepWork), scopeKey,
 			activation.storeRow())
 	} else {
-		failure := &syncdomain.RetryWorkFailure{
-			Work: r.RetryWork(),
+		failure := &syncstore.RetryWorkFailure{
+			Work: retryWorkOf(r.StepWork),
 		}
 		if actionable {
 			failure.ConditionType = decision.ConditionType
@@ -575,8 +576,8 @@ func (flow *engineFlow) recordRetryWork(
 		slog.Bool("blocked", blocked),
 	)
 	fields = append(fields, slog.Int("attempt_count", row.AttemptCount))
-	if syncdomain.StoredTimeIsSet(row.NextRetryAt) {
-		fields = append(fields, slog.Time("next_retry_at", time.Unix(0, row.NextRetryAt)))
+	if due := row.Due(); !due.IsZero() {
+		fields = append(fields, slog.Time("next_retry_at", due))
 	}
 	flow.deps.logger.Debug("retry_work recorded", fields...)
 
@@ -608,7 +609,7 @@ func (flow *engineFlow) applyResultPersistence(
 	decision *syncdomain.ResultDecision,
 	r *syncexec.Completion,
 	activation *blockActivation,
-) (row *syncdomain.RetryWorkRow, persisted bool, err error) {
+) (row *syncstore.RetryWorkRow, persisted bool, err error) {
 	switch decision.Persistence {
 	case syncdomain.PersistNone:
 		return nil, false, nil

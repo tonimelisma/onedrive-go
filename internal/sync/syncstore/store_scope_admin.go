@@ -23,9 +23,9 @@ import (
 func (s *SyncStore) ReleaseScopeWork(
 	ctx context.Context,
 	scopeKey syncdomain.ScopeKey,
-	work []syncdomain.RetryWork,
+	work []RetryWork,
 	now time.Time,
-) (released []syncdomain.RetryWorkRow, scopeRemoved bool, err error) {
+) (released []RetryWorkRow, scopeRemoved bool, err error) {
 	wire := scopeKey.String()
 	nowNano := syncdomain.StoredTimeNano(now)
 
@@ -74,7 +74,7 @@ func (s *SyncStore) ReleaseScopeWork(
 // mount root disappears. Discarding differs from release: retry work blocked
 // under the scope is deleted instead of made retryable. Work that waits for its
 // own retry time is under no scope and is left alone.
-func (s *SyncStore) DiscardScope(ctx context.Context, scopeKey syncdomain.ScopeKey) (deleted []syncdomain.RetryWork, err error) {
+func (s *SyncStore) DiscardScope(ctx context.Context, scopeKey syncdomain.ScopeKey) (deleted []RetryWork, err error) {
 	if scopeKey.IsZero() {
 		return nil, errors.New("syncstore: discard scope: missing scope key")
 	}

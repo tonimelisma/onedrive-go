@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -29,12 +30,12 @@ const (
 )
 
 // Hold takes work out of the queued and running sets and holds it under its
-// retry-work key, for reason, under scope (zero for none) until nextRetry
-// (zero for none). Holding a key again replaces the earlier hold.
+// task, for reason, under scope (zero for none) until nextRetry
+// (zero for none). Holding a task again replaces the earlier hold.
 func (s *Scheduler) Hold(work *syncexec.StepWork, reason HeldReason, scope syncdomain.ScopeKey, nextRetry time.Time) {
 	s.Finished(work)
 	work.AdmitAt = time.Time{}
-	key := work.RetryWork().Key()
+	key := work.Step.Task()
 	s.nextHeldOrder++
 	s.held[key] = &Held{
 		Work:      work,
@@ -83,7 +84,7 @@ func (s *Scheduler) logHeld(message string, work *syncexec.StepWork, held *Held)
 
 // Release takes the action held under key out of the held work and returns
 // it; nil when nothing is held under key.
-func (s *Scheduler) Release(key syncdomain.RetryWorkKey) *syncexec.StepWork {
+func (s *Scheduler) Release(key syncdecide.Task) *syncexec.StepWork {
 	held, ok := s.held[key]
 	if !ok || held == nil {
 		return nil
@@ -111,7 +112,7 @@ func (s *Scheduler) Release(key syncdomain.RetryWorkKey) *syncexec.StepWork {
 }
 
 // HeldWork is the hold under key, if any.
-func (s *Scheduler) HeldWork(key syncdomain.RetryWorkKey) (Held, bool) {
+func (s *Scheduler) HeldWork(key syncdecide.Task) (Held, bool) {
 	held, ok := s.held[key]
 	if !ok || held == nil {
 		return Held{}, false
@@ -206,8 +207,8 @@ func (s *Scheduler) HasDueHeldWork(now time.Time) bool {
 
 // DueRetries is the keys of the held retries due at now, soonest deadline
 // first and in held order among equal ones.
-func (s *Scheduler) DueRetries(now time.Time) []syncdomain.RetryWorkKey {
-	keys := make([]syncdomain.RetryWorkKey, 0)
+func (s *Scheduler) DueRetries(now time.Time) []syncdecide.Task {
+	keys := make([]syncdecide.Task, 0)
 	for key, held := range s.held {
 		if held.Reason == HeldRetry && !held.NextRetry.After(now) {
 			keys = append(keys, key)
@@ -226,7 +227,7 @@ func (s *Scheduler) DueRetries(now time.Time) []syncdomain.RetryWorkKey {
 // DueTrials is, for each active scope whose trial is due at now (soonest
 // first, then by key), the first action held under it: the one its trial
 // runs.
-func (s *Scheduler) DueTrials(now time.Time) []syncdomain.RetryWorkKey {
+func (s *Scheduler) DueTrials(now time.Time) []syncdecide.Task {
 	activeScopes := s.Scopes()
 	sort.Slice(activeScopes, func(i, j int) bool {
 		if !activeScopes[i].NextTrialAt.Equal(activeScopes[j].NextTrialAt) {
@@ -235,7 +236,7 @@ func (s *Scheduler) DueTrials(now time.Time) []syncdomain.RetryWorkKey {
 		return activeScopes[i].Key.String() < activeScopes[j].Key.String()
 	})
 
-	var keys []syncdomain.RetryWorkKey
+	var keys []syncdecide.Task
 	for i := range activeScopes {
 		scope := &activeScopes[i]
 		if s.TrialDueAt(scope).After(now) {
@@ -254,14 +255,14 @@ func (s *Scheduler) DueTrials(now time.Time) []syncdomain.RetryWorkKey {
 
 // HeldBatch is the first limit actions held under scope, in held order: a
 // release ramp's next batch.
-func (s *Scheduler) HeldBatch(scope syncdomain.ScopeKey, limit int) []syncdomain.RetryWork {
-	batch := make([]syncdomain.RetryWork, 0, limit)
+func (s *Scheduler) HeldBatch(scope syncdomain.ScopeKey, limit int) []*syncexec.StepWork {
+	batch := make([]*syncexec.StepWork, 0, limit)
 	for _, key := range s.heldByScope[scope] {
 		if len(batch) == limit {
 			break
 		}
 		if held := s.held[key]; held != nil && held.Reason == HeldScope {
-			batch = append(batch, held.Work.RetryWork())
+			batch = append(batch, held.Work)
 		}
 	}
 

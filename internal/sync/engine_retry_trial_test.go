@@ -11,6 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-2.10.33
@@ -42,10 +43,8 @@ func TestReleaseDueHeldRetriesNow_DoesNotConsultDurableRetryRowsWithoutHeldRunti
 	rt := testEngineFlow(t, eng)
 	now := eng.nowFunc()
 
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("retry.txt"),
-		Path:         "retry.txt",
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("retry.txt"), "make on OneDrive", "retry.txt", ""),
 		AttemptCount: 1,
 		NextRetryAt:  now.Add(-time.Second).UnixNano(),
 	}))
@@ -95,7 +94,7 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 	assert.Equal(t, scopeKey, outbox[0].Trial)
 
 	require.Equal(t, 1, rt.sched.HeldCount())
-	assert.True(t, rt.sched.IsHeldForTest(second.RetryWork().Key()))
+	assert.True(t, rt.sched.IsHeldForTest(second.Step.Task()))
 
 	again, err := rt.releaseDueHeldWork(t.Context(), true)
 	require.NoError(t, err)
@@ -138,7 +137,7 @@ func TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHel
 		NextTrialAt:   eng.nowFunc().Add(-time.Second),
 		TrialInterval: 10 * time.Second,
 	})
-	_, err := eng.store.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWork("blocked.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := eng.store.RecordBlockedRetryWork(t.Context(), testRetryWork("blocked.txt", "", "make on OneDrive"), scopeKey, nil)
 	require.NoError(t, err)
 
 	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
@@ -159,19 +158,13 @@ func TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	now := eng.nowFunc().UnixNano()
 
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("done.txt"),
-		Path:         "done.txt",
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("done.txt"), "make on OneDrive", "done.txt", ""),
 		AttemptCount: 2,
 		NextRetryAt:  now,
 	}))
 
-	require.NoError(t, flow.clearRetryWorkOnSuccess(t.Context(), syncdomain.RetryWork{
-		Item:       syncfixture.ItemAt("done.txt"),
-		Path:       "done.txt",
-		ActionType: syncdomain.ActionUpload,
-	}))
+	require.NoError(t, flow.clearRetryWorkOnSuccess(t.Context(), syncstore.RetryWorkForTest(syncfixture.ItemAt("done.txt"), "make on OneDrive", "done.txt", "")))
 
 	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 }
@@ -189,14 +182,10 @@ func TestClearRetryWorkOnSuccess_StoreFailureIsReturned(t *testing.T) {
 		observation: observation{deps: runtimeDeps{store: closedTestStore(t), logger: syncfixture.TestLogger(t)}},
 	}
 
-	err := flow.clearRetryWorkOnSuccess(t.Context(), syncdomain.RetryWork{
-		Item:       syncfixture.ItemAt("done.txt"),
-		Path:       "done.txt",
-		ActionType: syncdomain.ActionUpload,
-	})
+	err := flow.clearRetryWorkOnSuccess(t.Context(), syncstore.RetryWorkForTest(syncfixture.ItemAt("done.txt"), "make on OneDrive", "done.txt", ""))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "clear retry work after success")
 
-	err = flow.clearRetryWorkOnSuccess(t.Context(), (&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("done.txt")), Path: "done.txt"}).RetryWork())
+	err = flow.clearRetryWorkOnSuccess(t.Context(), retryWorkOf(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("done.txt")), Path: "done.txt"}))
 	require.Error(t, err)
 }

@@ -3,6 +3,7 @@ package syncsched
 import (
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -32,7 +33,7 @@ func (s *Scheduler) WindowPathCountForTest(key syncdomain.ScopeKey, now time.Tim
 }
 
 // IsHeldForTest reports whether an action is held under key.
-func (s *Scheduler) IsHeldForTest(key syncdomain.RetryWorkKey) bool {
+func (s *Scheduler) IsHeldForTest(key syncdecide.Task) bool {
 	_, ok := s.HeldWork(key)
 	return ok
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -219,10 +220,8 @@ func TestPhase0_RunWatch_BootstrapQuiescesWithFutureHeldRetryWork(t *testing.T) 
 	eng, syncRoot := newTestEngine(t, mock)
 	syncfixture.WriteLocalFile(t, syncRoot, "retry-later.txt", "retry me later")
 	now := eng.nowFunc()
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         1,
-		Path:         "retry-later.txt",
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(1, "make on OneDrive", "retry-later.txt", ""),
 		AttemptCount: 1,
 		NextRetryAt:  now.Add(time.Hour).UnixNano(),
 	}))
@@ -282,10 +281,8 @@ func TestPhase0_RunWatch_DueTrialDrainsDuringBootstrapBeforeObserversStart(t *te
 		TrialInterval: 10 * time.Second,
 		NextTrialAt:   now.Add(-time.Second),
 	}))
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("trial-held.txt"),
-		Path:         "trial-held.txt",
-		ActionType:   syncdomain.ActionUpload,
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
+		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("trial-held.txt"), "make on OneDrive", "trial-held.txt", ""),
 		ScopeKey:     scopeKey,
 		AttemptCount: 1,
 	}))
@@ -533,7 +530,7 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 		TrialInterval: 10 * time.Millisecond,
 		NextTrialAt:   eng.nowFunc().Add(10 * time.Millisecond),
 	})
-	_, err := eng.store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork(blockedPath, "", syncdomain.ActionDownload), testThrottleScope(), nil)
+	_, err := eng.store.RecordBlockedRetryWork(ctx, testRetryWork(blockedPath, "", "make here"), testThrottleScope(), nil)
 	require.NoError(t, err)
 	blocked := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.DownloadForTest(syncfixture.ItemAt(blockedPath), "blocked-item"),
@@ -583,7 +580,7 @@ func TestPhase0_ObserveLocalChanges_ClearsResolvedFilePermissionIssueWithoutDele
 		IssueType: syncdomain.IssueLocalReadDenied,
 	})
 
-	retryRow := syncfixture.TestRetryWorkRow("docs/file.txt", "", syncdomain.ActionUpload)
+	retryRow := syncstore.RetryWorkRow{RetryWork: testRetryWork("docs/file.txt", "", "make on OneDrive")}
 	retryRow.AttemptCount = 3
 	retryRow.NextRetryAt = eng.nowFunc().Add(time.Minute).UnixNano()
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &retryRow))
@@ -602,7 +599,7 @@ func TestPhase0_ObserveLocalChanges_ClearsResolvedFilePermissionIssueWithoutDele
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "docs/file.txt", rows[0].Path)
-	assert.Equal(t, syncdomain.ActionUpload, rows[0].ActionType)
+	assert.Equal(t, "make on OneDrive", rows[0].String())
 }
 
 // Validates: R-2.10.5

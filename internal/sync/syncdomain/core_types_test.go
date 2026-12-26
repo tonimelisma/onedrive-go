@@ -29,24 +29,9 @@ func TestItemType_StoredNamesRoundTrip(t *testing.T) {
 
 // Validates: R-6.5.3
 //
-// Action type names are a stored format (retry_work.action_type), which
-// startup reads back: each member writes its name and scans back as itself.
-// The other enums' names are what logs and status print.
-func TestEnumStrings_AreTheStoredAndLoggedNames(t *testing.T) {
+// The names are what logs and status print.
+func TestEnumStrings_AreTheLoggedNames(t *testing.T) {
 	t.Parallel()
-
-	for member, name := range map[ActionType]string{
-		ActionDownload: "download", ActionUpload: "upload", ActionLocalDelete: "local_delete",
-		ActionRemoteDelete: "remote_delete", ActionLocalMove: "local_move", ActionRemoteMove: "remote_move",
-		ActionFolderCreate: "folder_create", ActionConflictCopy: "conflict_copy",
-	} {
-		value, err := member.Value()
-		require.NoError(t, err, name)
-		assert.Equal(t, name, value)
-		var scanned ActionType
-		require.NoError(t, scanned.Scan(name))
-		assert.Equal(t, member, scanned, name)
-	}
 
 	for value, name := range map[fmt.Stringer]string{
 		SyncBidirectional: "bidirectional", SyncDownloadOnly: "download-only", SyncUploadOnly: "upload-only",

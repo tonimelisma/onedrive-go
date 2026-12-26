@@ -12,6 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -62,7 +63,7 @@ type engineFlow struct {
 	// superseded action leaves no retry row and no user-facing output, so an
 	// action that is superseded on every replan would otherwise stall
 	// silently (as a folder move did, on a churning folder eTag).
-	supersedeStreaks map[syncdomain.RetryWorkKey]int
+	supersedeStreaks map[syncdecide.Task]int
 
 	// confirmedHeldDeletes is the held set a running watch's user confirmed
 	// (acceptHeldDeleteConfirmation), which the run's next plan releases and
@@ -188,9 +189,9 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		cancelRun: func(error) {},
 		runID:     in.runID,
 		sched:     syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
-		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow)},
+		retryWork: retryWork{rows: make(map[syncdecide.Task]syncstore.RetryWorkRow)},
 
-		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
+		supersedeStreaks: make(map[syncdecide.Task]int),
 
 		loop: loopState{
 			phase:             runPhaseStarting,

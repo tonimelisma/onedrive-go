@@ -48,7 +48,7 @@ func holdBlockedUploadsForTest(t *testing.T, eng *testEngine, rt *engineFlow, ke
 			Path:    fmt.Sprintf("blocked-%02d.txt", id),
 			DriveID: eng.driveID,
 		})
-		require.NoError(t, rt.persistBlockedRetryWork(t.Context(), ta.RetryWork(), key))
+		require.NoError(t, rt.persistBlockedRetryWork(t.Context(), retryWorkOf(ta), key))
 		rt.sched.Hold(ta, syncsched.HeldScope, key, time.Time{})
 		held = append(held, ta)
 	}
@@ -188,7 +188,7 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 	assert.Equal(t, clock.Now().Add(30*time.Second), scope.NextTrialAt)
 	assert.Empty(t, rt.currentOutbox(), "admitted members the scope blocks are taken back")
 	for _, ta := range batch[1:] {
-		heldEntry, _ := rt.sched.HeldWork(ta.RetryWork().Key())
+		heldEntry, _ := rt.sched.HeldWork(ta.Step.Task())
 		require.NotNil(t, heldEntry, "%s is held again", ta.Path)
 		assert.Equal(t, syncsched.HeldScope, heldEntry.Reason)
 		assert.Equal(t, key, heldEntry.ScopeKey)
@@ -269,13 +269,13 @@ func TestLoop_ScopeActivationRetiresAdmittedWorkItBlocks(t *testing.T) {
 	rt.replaceOutbox([]*syncexec.StepWork{first, other, second})
 
 	// The failure that activates the scope is persisted blocked with it.
-	activateScopeForTest(t, rt, syncfixture.TestRetryWork("failed.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
+	activateScopeForTest(t, rt, testRetryWork("failed.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
 		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 10 * time.Second,
 	})
 
 	require.Equal(t, []*syncexec.StepWork{other}, rt.currentOutbox(), "only work the scope does not block stays admitted")
 	for _, ta := range []*syncexec.StepWork{first, second} {
-		heldEntry, _ := rt.sched.HeldWork(ta.RetryWork().Key())
+		heldEntry, _ := rt.sched.HeldWork(ta.Step.Task())
 		require.NotNil(t, heldEntry, "%s is held under the scope", ta.Path)
 		assert.Equal(t, syncsched.HeldScope, heldEntry.Reason)
 		assert.Equal(t, key, heldEntry.ScopeKey)
@@ -328,7 +328,7 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []*syncexec.StepWork{other}, runner.outbox)
-	heldEntry, _ := runner.sched.HeldWork(pending.RetryWork().Key())
+	heldEntry, _ := runner.sched.HeldWork(pending.Step.Task())
 	require.NotNil(t, heldEntry)
 	assert.Equal(t, syncsched.HeldScope, heldEntry.Reason)
 	assert.Equal(t, key, heldEntry.ScopeKey)
@@ -378,11 +378,11 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	now := clock.Now()
 
-	activateScopeForTest(t, rt, syncfixture.TestRetryWork("first-429.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
+	activateScopeForTest(t, rt, testRetryWork("first-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
 		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 40 * time.Second,
 	})
 	holdBlockedUploadsForTest(t, eng, rt, key, 1, 3)
-	activateScopeForTest(t, rt, syncfixture.TestRetryWork("second-429.txt", "", syncdomain.ActionUpload), syncdomain.ScopeUpdateResult{
+	activateScopeForTest(t, rt, testRetryWork("second-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
 		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 10 * time.Second,
 	})
 	scope, active := rt.sched.Scope(key)

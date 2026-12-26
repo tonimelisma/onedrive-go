@@ -54,7 +54,7 @@ func TestSchedulerLogsHoldsAndScopes(t *testing.T) {
 			run: func(s *Scheduler) {
 				ta := upload(3, "a.txt")
 				s.Hold(ta, HeldScope, service, time.Time{})
-				s.Release(ta.RetryWork().Key())
+				s.Release(ta.Step.Task())
 			},
 			message: "released held action",
 			attrs:   map[string]string{"path": "a.txt", "scope_key": service.String()},

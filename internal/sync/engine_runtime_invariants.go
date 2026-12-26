@@ -7,6 +7,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // invariantChecksEnabled gates expensive invariant assertions used by tests
@@ -218,12 +219,6 @@ func (flow *engineFlow) assertPersistedInvariants(ctx context.Context) error {
 		}
 	}
 
-	for i := range retryWork {
-		if _, valueErr := retryWork[i].ActionType.Value(); valueErr != nil {
-			return fmt.Errorf("retry_work %s has invalid action type: %w", retryWork[i].Path, valueErr)
-		}
-	}
-
 	return nil
 }
 
@@ -231,7 +226,7 @@ type persistedScopeLinks struct {
 	retryCountByScope map[syncdomain.ScopeKey]int
 }
 
-func summarizePersistedScopeLinks(retryWork []syncdomain.RetryWorkRow) persistedScopeLinks {
+func summarizePersistedScopeLinks(retryWork []syncstore.RetryWorkRow) persistedScopeLinks {
 	links := persistedScopeLinks{
 		retryCountByScope: make(map[syncdomain.ScopeKey]int),
 	}

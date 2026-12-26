@@ -117,23 +117,18 @@ func (flow *engineFlow) releaseScopeBatch(
 
 	now := flow.deps.now()
 	allowance := syncsched.NextReleaseAllowance(flow.cfg.transferWorkers, scope.ReleaseAllowance, scope.SlowStartThreshold)
-	batchKeys := flow.sched.HeldBatch(key, allowance)
+	batch := flow.sched.HeldBatch(key, allowance)
 
-	_, removed, err := flow.retryWork.releaseScope(ctx, flow.deps.store, key, batchKeys, now)
+	_, removed, err := flow.retryWork.releaseScope(ctx, flow.deps.store, key, allRetryWorkOf(batch), now)
 	if err != nil {
-		return nil, fmt.Errorf("sync: releasing %d blocked actions under %s: %w", len(batchKeys), key.String(), err)
+		return nil, fmt.Errorf("sync: releasing %d blocked actions under %s: %w", len(batch), key.String(), err)
 	}
 
-	batch := make([]*syncexec.StepWork, 0, len(batchKeys))
-	for _, work := range batchKeys {
-		ta := flow.sched.Release(work.Key())
-		if ta == nil {
-			continue
-		}
-		ta.Trial = key
-		ta.TrialGeneration = scope.Generation
-		ta.AdmitAt = now.Add(flow.deps.clock.Jitter(syncsched.ReleaseBatchAdmissionWindow))
-		batch = append(batch, ta)
+	for _, work := range batch {
+		flow.sched.Release(work.Step.Task())
+		work.Trial = key
+		work.TrialGeneration = scope.Generation
+		work.AdmitAt = now.Add(flow.deps.clock.Jitter(syncsched.ReleaseBatchAdmissionWindow))
 	}
 
 	if removed {
