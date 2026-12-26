@@ -383,13 +383,8 @@ func baseSyncDir(cid driveid.CanonicalID, orgName, displayName string) string {
 
 		return "~/OneDrive - Business"
 	case driveTypeSharePoint:
-		site, lib := cid.Site(), cid.Library()
-		if site != "" && lib != "" {
-			return fmt.Sprintf("~/SharePoint - %s - %s",
-				sanitizePathComponent(site), sanitizePathComponent(lib))
-		}
-
-		return "~/SharePoint"
+		return fmt.Sprintf("~/SharePoint - %s - %s",
+			sanitizePathComponent(cid.Site()), sanitizePathComponent(cid.Library()))
 	case driveTypeShared:
 		if displayName != "" {
 			return "~/OneDrive-Shared/" + sanitizePathComponent(displayName)

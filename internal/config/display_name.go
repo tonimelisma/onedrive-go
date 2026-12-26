@@ -9,8 +9,7 @@ import (
 // (AccountLabel):
 //
 //   - personal/business: the account (e.g., "me@outlook.com")
-//   - sharepoint with site+library: "site / library" (e.g., "marketing / Docs")
-//   - sharepoint without site+library: the account
+//   - sharepoint: "site / library" (e.g., "marketing / Docs")
 //   - shared: a placeholder with the account (drive add writes the
 //     folder's own name into the section)
 //
@@ -18,7 +17,7 @@ import (
 // address the catalog has.
 func DefaultDisplayName(cid driveid.CanonicalID, account string) string {
 	switch {
-	case cid.IsSharePoint() && cid.Site() != "" && cid.Library() != "":
+	case cid.IsSharePoint():
 		return cid.Site() + " / " + cid.Library()
 
 	case cid.IsShared():
