@@ -23,9 +23,6 @@ type RetryWorkFailure struct {
 	// ConditionType is set when a condition only the user can clear refused
 	// the work; the row then shows under that condition in status.
 	ConditionType syncdomain.IssueType
-	// Refusals is how many tries in a row the failure stands for when they were
-	// not recorded one by one, zero for the one that failed now.
-	Refusals int
 }
 
 // RetryWorkRow represents a row from the retry_work table.

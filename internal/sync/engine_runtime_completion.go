@@ -43,11 +43,6 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 	}
 	flow.deps.logger.Debug("action completed", fields...)
 	flow.deps.activity(r, &decision, flow.conditionStartsWith(&decision, r))
-	if decision.Class != errclass.ClassSuperseded {
-		// The action ran: whatever came of it, its supersedes were not
-		// consecutive, so a wedge streak starts over.
-		flow.clearSupersedeStreak(r)
-	}
 
 	released, err := flow.applyCompletion(ctx, &decision, r, bl)
 	if err != nil {
@@ -120,11 +115,7 @@ func (flow *engineFlow) applySupersededCompletion(
 	}
 	flow.results.superseded++
 	flow.sched.EndWait(r.StepWork)
-	if streak := flow.recordSupersede(r); streak >= supersedeParkThreshold || flow.isParked(r) {
-		if err := flow.parkWedgedAction(ctx, r, streak); err != nil {
-			return err
-		}
-	} else if err := flow.resolveRetryWorkAndLogResolution(ctx, retryWorkOf(r.StepWork), retryResolutionSourceActionSuperseded); err != nil {
+	if err := flow.recordStaleTry(ctx, r); err != nil {
 		return err
 	}
 
@@ -178,7 +169,6 @@ func (flow *engineFlow) applyCompletionSuccess(
 	flow.results.succeeded++
 	delete(flow.results.open, r.ID)
 	flow.sched.EndWait(r.StepWork)
-	flow.clearSupersedeStreak(r)
 	if err := flow.clearRetryWorkOnSuccess(ctx, retryWorkOf(r.StepWork)); err != nil {
 		return err
 	}
@@ -359,7 +349,7 @@ func (flow *engineFlow) recordRetryWork(
 	if err != nil {
 		return nil, fmt.Errorf("record retry_work for %s: %w", r.Path, err)
 	}
-	if failure.ConditionType != "" && row.AttemptCount == 1 {
+	if failure.ConditionType != "" && conditionStarts {
 		// Said once, when the condition starts (R-6.6.30): the retries that
 		// follow are on the durable curve and change nothing the user can
 		// see. Status keeps listing the path under the condition meanwhile.

@@ -183,7 +183,7 @@ func TestRunOnce_TheSignInRequirementIsTheSyncedAccountsAloneOfTwoAtOneAddress(t
 // Validates: R-2.8.7, R-2.10.5
 //
 //stress:repeat
-func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry(t *testing.T) {
+func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoFailure(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -210,7 +210,7 @@ func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry(t *testing.
 	assert.Empty(t, runner.outbox)
 	assert.Equal(t, 0, runner.sched.InFlight())
 	assert.Equal(t, 0, runner.sched.RunningCount())
-	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+	requireStaleTriesForTest(t, eng, "root.txt", 1)
 
 	succeeded, failed, errs := runner.resultStats()
 	assert.Equal(t, 0, succeeded)

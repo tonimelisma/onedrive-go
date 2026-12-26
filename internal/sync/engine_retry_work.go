@@ -3,9 +3,11 @@ package sync
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
@@ -22,6 +24,9 @@ type retryWork struct {
 	// cache holds only what this run wrote, so it is not compared with the
 	// store (matchesStore).
 	installed bool
+	// waitsAsStale is the work this run has warned about: it keeps going stale and
+	// waits (recordStaleTry). It is forgotten with the row.
+	waitsAsStale map[syncdecide.Task]bool
 }
 
 // install replaces the cache with the rows the store listed for a plan.
@@ -33,10 +38,11 @@ func (w *retryWork) install(rows []syncstore.RetryWorkRow) {
 	}
 }
 
-// row is the cached row of key.
-func (w *retryWork) row(key syncdecide.Task) (syncstore.RetryWorkRow, bool) {
-	row, ok := w.rows[key]
-	return row, ok
+// startsCondition reports whether a failure of task for condition is the first: the
+// retry work does not hold that condition yet.
+func (w *retryWork) startsCondition(task syncdecide.Task, condition syncdomain.IssueType) bool {
+	row, held := w.rows[task]
+	return !held || row.ConditionType != condition
 }
 
 // due is when the work of task is due again, no time without a row.
@@ -77,6 +83,20 @@ func (w *retryWork) recordFailure(
 	return row, nil
 }
 
+// startsToWaitAsStale reports whether row, of a try refused as stale, is the first
+// in this run that has the step wait.
+func (w *retryWork) startsToWaitAsStale(row *syncstore.RetryWorkRow) bool {
+	if row.AttemptCount <= staleTriesAtOnce || w.waitsAsStale[row.Task] {
+		return false
+	}
+	if w.waitsAsStale == nil {
+		w.waitsAsStale = map[syncdecide.Task]bool{}
+	}
+	w.waitsAsStale[row.Task] = true
+
+	return true
+}
+
 // resolve deletes work's row after its action succeeded, and drops the
 // cached row whether or not the store had one.
 func (w *retryWork) resolve(
@@ -87,6 +107,7 @@ func (w *retryWork) resolve(
 		return nil, false, fmt.Errorf("resolve retry_work for %s: %w", work.Path, err)
 	}
 	delete(w.rows, work.Task)
+	delete(w.waitsAsStale, work.Task)
 
 	return row, found, nil
 }
@@ -109,6 +130,7 @@ func (w *retryWork) prune(ctx context.Context, store *syncstore.SyncStore, keep 
 		}
 	}
 	w.rows = kept
+	maps.DeleteFunc(w.waitsAsStale, func(task syncdecide.Task, _ bool) bool { _, planned := kept[task]; return !planned })
 	// The step of an upload changes when OneDrive gets the file it did not have.
 	uploads := map[string]bool{}
 	for _, key := range keep {

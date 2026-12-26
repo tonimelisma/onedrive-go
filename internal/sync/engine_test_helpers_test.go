@@ -689,3 +689,17 @@ func buildPrimaryWatchBatch(items []syncdomain.ObservedItem, position string) sy
 
 	return batch
 }
+
+// requireStaleTriesForTest checks that the store counts tries refused as stale for
+// the step at path, which is due again at once and has no condition: it did not fail
+// for anything that the user or a scope could clear.
+func requireStaleTriesForTest(t *testing.T, eng *testEngine, path string, tries int) {
+	t.Helper()
+
+	rows := listRetryWorkForTest(t, eng.store, t.Context())
+	require.Len(t, rows, 1)
+	assert.Equal(t, path, rows[0].Path)
+	assert.Equal(t, tries, rows[0].AttemptCount)
+	assert.Empty(t, rows[0].ConditionType)
+	assert.False(t, rows[0].Due().After(eng.nowFunc()), "it is due at once")
+}
