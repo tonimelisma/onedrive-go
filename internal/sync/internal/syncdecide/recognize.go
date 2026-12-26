@@ -598,7 +598,8 @@ func (r *reading) missed(held *Held) int64 { return cmp.Or(held.Missed, r.Began)
 // has that is another item yet. The listing can be older than the file here, and
 // show what OneDrive had lost by then: that the two are one file, which OneDrive
 // loses later, is known only when it still had it. What stands for an item that
-// could not be read has no ID to ask about.
+// could not be read has no ID to ask about. An item that was not found and stands all
+// the same is in a folder that is left alone: another read would say no more.
 func (r *reading) meet(here []*node) (reads []Read) {
 	at := map[slot]*row{}
 	for _, n := range r.nodes {
@@ -615,7 +616,8 @@ func (r *reading) meet(here []*node) (reads []Read) {
 		}
 		folders[n.row.Key] = there.Key
 		read := Read{Ref: there.Sides[OneDrive].Facts.ID}
-		if n.row.isFile() && read.Ref != "" && r.Answers[read] == nil && (n.Facts.ChangeTime == 0 || n.Facts.ChangeTime >= r.began) {
+		_, answered := r.Answers[read]
+		if n.row.isFile() && read.Ref != "" && !answered && (n.Facts.ChangeTime == 0 || n.Facts.ChangeTime >= r.began) {
 			reads = append(reads, read)
 		}
 	}
