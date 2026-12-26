@@ -125,18 +125,21 @@ func (flow *engineFlow) logSkippedObservationFindings(
 // files with names OneDrive does not allow"): one file's detail does not speak
 // for the others.
 func aggregateSkippedText(reason syncdomain.IssueType, items []syncdomain.SkippedItem) string {
+	key, hasFamily := syncdomain.ConditionKeyForIssueType(reason)
 	shared := skippedItemReasonText(&items[0])
 	for i := 1; i < len(items); i++ {
 		if skippedItemReasonText(&items[i]) == shared {
 			continue
 		}
-		if key, ok := syncdomain.ConditionKeyForIssueType(reason); ok {
+		if hasFamily {
 			return fmt.Sprintf("%d %s", len(items), conditionLabel(key, len(items)))
 		}
 		return fmt.Sprintf("%d files: %s", len(items), strings.ReplaceAll(string(reason), "_", " "))
 	}
 
-	return fmt.Sprintf("%d files: %s", len(items), shared)
+	words := syncdomain.WordsOfCondition(key)
+
+	return fmt.Sprintf("%d %s: %s", len(items), conditionNoun(&words, len(items)), shared)
 }
 
 // skippedItemReasonText is the user-facing reason for a skipped file: the

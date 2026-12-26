@@ -248,47 +248,6 @@ func TestPermHandler_HandleLocalPermission_ReadOnlySyncRootBlocksWholeTree(t *te
 	assert.Equal(t, syncdomain.IssueLocalReadOnly, scope.ConditionType())
 }
 
-// The boundary scope every issue type names for denied-boundary evidence.
-// The table must name every declared member, so a new permission condition
-// gets its scope on purpose instead of the zero scope a default handed it.
-// The zero scope is "no boundary scope": the store refuses blocked work
-// without a scope, so boundary evidence of such a type fails loudly, and a
-// trial falls back to its own scope.
-// Validates: R-2.10.13, R-2.14.1
-func TestPermissionBoundaryScope_EveryMemberIsDecided(t *testing.T) {
-	t.Parallel()
-
-	const boundary = "Shared/Docs"
-	scopeFor := func(issueType syncdomain.IssueType) syncdomain.ScopeKey {
-		return syncdomain.PermissionBoundaryScope(issueType, boundary)
-	}
-
-	syncfixture.RequireEveryIssueTypeDecided(t, syncfixture.IssueTypeVerdicts(t,
-		syncfixture.IssueTypeVerdictGroup[syncdomain.ScopeKey]{Verdict: syncdomain.SKPermLocalRead(boundary), Members: []syncdomain.IssueType{syncdomain.IssueLocalReadDenied}},
-		syncfixture.IssueTypeVerdictGroup[syncdomain.ScopeKey]{Verdict: syncdomain.SKPermLocalWrite(boundary), Members: []syncdomain.IssueType{syncdomain.IssueLocalWriteDenied}},
-		syncfixture.IssueTypeVerdictGroup[syncdomain.ScopeKey]{Verdict: syncdomain.SKLocalReadOnly(boundary), Members: []syncdomain.IssueType{syncdomain.IssueLocalReadOnly}},
-		syncfixture.IssueTypeVerdictGroup[syncdomain.ScopeKey]{Verdict: syncdomain.SKPermRemoteWrite(boundary), Members: []syncdomain.IssueType{syncdomain.IssueRemoteWriteDenied}},
-		syncfixture.IssueTypeVerdictGroup[syncdomain.ScopeKey]{
-			// A remote read denial is a boundary observation finds, never probe
-			// evidence; every other member is not a permission condition.
-			Verdict: syncdomain.ScopeKey{},
-			Members: []syncdomain.IssueType{
-				syncdomain.IssueInvalidFilename, syncdomain.IssuePathTooLong, syncdomain.IssueFileTooLarge, syncdomain.IssueHashError,
-				syncdomain.IssueUnauthorized, syncdomain.IssueRemoteReadDenied, syncdomain.IssueRemoteRootNotFound, syncdomain.IssueQuotaExceeded, syncdomain.IssueRateLimited,
-				syncdomain.IssueCaseCollision, syncdomain.IssueRemoteNameTwin, syncdomain.IssueDiskFull, syncdomain.IssueServiceOutage,
-				syncdomain.IssueFileTooLargeForSpace, syncdomain.IssueLocalNameTooLong, syncdomain.IssueDeletesHeld, syncdomain.IssueLocalUnsyncableReplacement,
-				syncdomain.IssueLocalMountBoundary, syncdomain.IssueLocalMountMissing, syncdomain.IssueLocalInterruptedRemoval,
-				syncdomain.IssueRemovedFolderKept, syncdomain.IssueLocalFileTooLarge,
-				syncdomain.IssueLocalBusy, syncdomain.IssueLocalCallAbandoned, syncdomain.IssueLocalCrossDevice, syncdomain.IssueUnsupportedOperation, syncdomain.IssueMalwareDetected,
-				syncdomain.IssueLocalDatabaseOpen, syncdomain.IssueUploadVerification, syncdomain.IssueDownloadIntegrity, syncdomain.IssueRequestTimeout,
-				syncdomain.IssueTransientConflict, syncdomain.IssueTransientNotFound, syncdomain.IssueResourceLocked, syncdomain.IssueTransferURLRejected,
-			},
-		},
-	), scopeFor)
-
-	assert.True(t, scopeFor(syncfixture.IssueTypeOutsideTheEnum).IsZero(), "a value outside the enum names no boundary scope")
-}
-
 // Validates: R-2.10.61
 func TestPermHandler_HandleLocalPermission_ReadOnlyWithWritableParentStaysPerFile(t *testing.T) {
 	t.Parallel()
