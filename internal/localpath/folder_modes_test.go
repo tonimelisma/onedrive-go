@@ -76,16 +76,9 @@ const (
 	unnamedReceiver = "(receiver)"
 )
 
-// syncTreeFolderCreators are the functions that make every folder the sync
-// tree creates: Root.MkdirExact for the folder it is asked for, and
-// walkFolders for each parent it makes and each folder
-// Root.MkdirAllNoFollow makes.
-func syncTreeFolderCreators() []string {
-	return []string{
-		syncTreePackage + "." + syncTreeRoot + ".MkdirExact",
-		syncTreePackage + ".walkFolders",
-	}
-}
+// syncTreeFolderCreator is the function that makes every folder the sync tree
+// creates.
+const syncTreeFolderCreator = syncTreePackage + "." + syncTreeRoot + ".makeFolder"
 
 // folderCreatingNames are the calls that create a folder whose mode is their
 // last argument, as os spells them. A function that passes one of its own
@@ -220,11 +213,9 @@ func TestFolderModes_TheSyncTreeCreatesOnlyUserTreeFolders(t *testing.T) {
 	for _, use := range folderModeUses(files, index) {
 		byFunction[use.function] = append(byFunction[use.function], use)
 	}
-	for _, creator := range syncTreeFolderCreators() {
-		require.NotEmpty(t, byFunction[creator], "%s creates no folder any more", creator)
-		for _, use := range byFunction[creator] {
-			assert.Equal(t, userTreeModeHome, use.mode, "%s: %s", use.at, use.expr)
-		}
+	require.NotEmpty(t, byFunction[syncTreeFolderCreator], "%s creates no folder any more", syncTreeFolderCreator)
+	for _, use := range byFunction[syncTreeFolderCreator] {
+		assert.Equal(t, userTreeModeHome, use.mode, "%s: %s", use.at, use.expr)
 	}
 }
 

@@ -2286,11 +2286,6 @@ func (r *recordingTarget) Rename(oldName, newName string) error {
 	return r.TargetFS.Rename(oldName, newName) //nolint:wrapcheck // test pass-through
 }
 
-func (r *recordingTarget) SyncDir(dir string) error {
-	r.steps = append(r.steps, "syncdir:"+filepath.Base(dir))
-	return r.TargetFS.SyncDir(dir) //nolint:wrapcheck // test pass-through
-}
-
 // Validates: R-5.10.1
 func TestDownloadToFile_FsyncsBeforeRenameAndSyncsDirAfter(t *testing.T) {
 	t.Parallel()
@@ -2298,7 +2293,11 @@ func TestDownloadToFile_FsyncsBeforeRenameAndSyncsDirAfter(t *testing.T) {
 	content := []byte("durable")
 	dir := filepath.Join(t.TempDir(), "folder")
 	require.NoError(t, os.Mkdir(dir, 0o700))
-	target := &recordingTarget{TargetFS: LocalTarget()}
+	target := &recordingTarget{}
+	target.TargetFS = localTarget{syncDir: func(dir string) error {
+		target.steps = append(target.steps, "syncdir:"+filepath.Base(dir))
+		return localpath.SyncDir(dir)
+	}}
 	tm := newTestTM(tmDownloadWriting(content), &tmMockUploader{}, nil)
 	// TargetFS hands out real files, so the fsync itself is recorded through
 	// the manager's seam: a mutation that drops f.Sync() left the old
@@ -3094,14 +3093,6 @@ func TestLookupUploadTarget_MatchesNameAcrossCaseAndNormalization(t *testing.T) 
 	assert.Equal(t, "found", item.ID)
 }
 
-// failingDirSyncTarget answers SyncDir with an injected error.
-type failingDirSyncTarget struct {
-	TargetFS
-	err error
-}
-
-func (f failingDirSyncTarget) SyncDir(string) error { return f.err }
-
 // Validates: R-5.10.1
 func TestDownloadToFile_DirSyncUnsupportedIsBestEffort(t *testing.T) {
 	t.Parallel()
@@ -3125,7 +3116,7 @@ func TestDownloadToFile_DirSyncUnsupportedIsBestEffort(t *testing.T) {
 			targetPath := filepath.Join(t.TempDir(), "f.txt")
 			_, err := newTestTM(tmDownloadWriting(content), &tmMockUploader{}, nil).DownloadToFile(
 				t.Context(), driveid.New("d1"), "item1", targetPath,
-				DownloadOpts{RemoteHash: tmHashBytes(content), Target: failingDirSyncTarget{TargetFS: LocalTarget(), err: tt.err}})
+				DownloadOpts{RemoteHash: tmHashBytes(content), Target: localTarget{syncDir: func(string) error { return tt.err }}})
 
 			// Filesystems that cannot fsync a directory (FUSE, SMB) failed
 			// every download whose file was already in place.

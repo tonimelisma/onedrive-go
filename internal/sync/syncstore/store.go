@@ -202,6 +202,10 @@ func openSyncStoreWithHooks(
 	db, err := sql.Open(hooks.driverName(), SqliteFileURI(dbPath, url.Values{SqlitePragmaParam: {
 		"journal_mode(WAL)",
 		hooks.synchronousPragma(),
+		// On macOS fsync leaves what it writes in the disk's own cache, from which
+		// a power loss can take a commit and leave what was done after it. This
+		// makes SQLite sync there as os.File.Sync does, and elsewhere does nothing.
+		"fullfsync(ON)",
 		"foreign_keys(ON)",
 		fmt.Sprintf("busy_timeout(%d)", storeBusyTimeout.Milliseconds()),
 		fmt.Sprintf("journal_size_limit(%d)", storeJournalSizeLimitBytes),
