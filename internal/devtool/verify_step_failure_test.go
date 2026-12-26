@@ -24,17 +24,6 @@ import (
 // digits joined by hyphens.
 var verifyStepNameForm = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// recordedSteps are the steps of the failure records output holds, in order.
-func recordedSteps(output string) []verifyStepName {
-	steps := []verifyStepName{}
-	failures := stepFailuresInLog(output)
-	for i := range failures {
-		steps = append(steps, failures[i].Step)
-	}
-
-	return steps
-}
-
 // Validates: R-6.10.23, R-6.10.26
 //
 // A failed step prints one record on standard error, after what the step
@@ -129,8 +118,8 @@ func TestRunVerifyPublicPrintsARecordForEveryFailedStepInOrder(t *testing.T) {
 //
 // Step names are a closed set: each is a constant of type verifyStepName,
 // lower-case words joined by hyphens, and verifyStepNames lists exactly the
-// declared ones. Every step and bucket every profile runs is named from the
-// set, every name of the set is a step or bucket some profile runs, and no
+// declared ones. Every step every profile runs is named from the
+// set, every name of the set is a step some profile runs, and no
 // profile names two of its steps alike, so a failed step's record and its
 // nightly key always say which step it was, and the reader accepts no name
 // that no step prints.
@@ -156,7 +145,7 @@ func TestVerifyProfilesNameEveryStepOnceFromTheClosedSet(t *testing.T) {
 		}
 	}
 	assert.ElementsMatch(t, verifyStepNames(), slices.Collect(maps.Keys(run)),
-		"every name of the set is a step or bucket some profile runs")
+		"every name of the set is a step some profile runs")
 }
 
 // Validates: R-6.10.23
@@ -171,8 +160,8 @@ func TestVerifyStepNamesSayWhetherTheyRunGoTest(t *testing.T) {
 
 	goTestSteps := []verifyStepName{
 		unitTestsStepName, shortUnitTestsStepName, changedUnitTestsStepName, authPreflightStepName,
-		fastFixturePreflightStepName, fastE2EStepName, fullFixturePreflightStepName, fullE2EParallelMiscBucketName,
-		fullE2ESerialSyncBucketName, fullE2ESerialWatchSharedBucketName, integrationStepName,
+		fastFixturePreflightStepName, fastE2EStepName, fullFixturePreflightStepName, fullE2EStepName,
+		integrationStepName,
 		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName,
 		seedsStepName, failedTestRerunStepName,
 	}
@@ -180,7 +169,7 @@ func TestVerifyStepNamesSayWhetherTheyRunGoTest(t *testing.T) {
 		formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,
 		specGovernsStepName,
 		requirementTraceabilityStepName, markdownLinksStepName, namedIdentifiersStepName, buildStepName,
-		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName,
+		taggedVetStepName, coverageStepName, fullE2ECompileStepName,
 	}
 	assert.ElementsMatch(t, declaredVerifyStepNames(t), append(slices.Clone(goTestSteps), otherSteps...),
 		"every declared step name is in exactly one group")
@@ -242,12 +231,12 @@ func declaredVerifyStepNames(t *testing.T) []verifyStepName {
 }
 
 // profileStepNames runs one profile against a fake runner on which every
-// command passes and returns the names of the steps and buckets its summary
+// command passes and returns the names of the steps its summary
 // records, in order.
 func profileStepNames(t *testing.T, profile VerifyProfile) []verifyStepName {
 	t.Helper()
 
-	repoRoot := newFakeE2ERepo(t)
+	repoRoot := t.TempDir()
 	writeCoverageRequirement(t, repoRoot, testCoverageRequirement)
 	coverFile := filepath.Join(repoRoot, "cover.out")
 	failedLog := filepath.Join(repoRoot, "ci.log")
@@ -279,9 +268,6 @@ func profileStepNames(t *testing.T, profile VerifyProfile) []verifyStepName {
 	names := []verifyStepName{}
 	for _, step := range summary.Steps {
 		names = append(names, verifyStepName(step.Name))
-	}
-	for i := range summary.E2EFullBuckets {
-		names = append(names, verifyStepName(summary.E2EFullBuckets[i].Name))
 	}
 
 	return names

@@ -124,14 +124,13 @@ func nightlyQueuedE2EJob() map[string]any {
 }
 
 // nightlyListedRun is one scheduled run of a stand-in `gh run list`: its id,
-// status and conclusion, how long before nightlyTestNow it was created and, when its latest attempt started later, how long before
-// nightlyTestNow that attempt started.
+// status and conclusion, and how long before nightlyTestNow it was
+// created.
 type nightlyListedRun struct {
 	id         int64
 	status     string
 	conclusion string
 	age        time.Duration
-	attemptAge time.Duration
 }
 
 func nightlyRunList(t *testing.T, runs ...nightlyListedRun) string {
@@ -147,17 +146,12 @@ func nightlyRunListAt(t *testing.T, now time.Time, runs ...nightlyListedRun) str
 
 	listed := make([]map[string]any, 0, len(runs))
 	for _, run := range runs {
-		started := run.age
-		if run.attemptAge > 0 {
-			started = run.attemptAge
-		}
 		listed = append(listed, map[string]any{
 			"databaseId": run.id,
 			"status":     run.status,
 			"conclusion": run.conclusion,
 			"headSha":    nightlyTestRunHead,
 			"createdAt":  now.Add(-run.age).UTC().Format(time.RFC3339),
-			"startedAt":  now.Add(-started).UTC().Format(time.RFC3339),
 			"url":        nightlyTestRunURL,
 		})
 	}
@@ -727,17 +721,9 @@ func failingNightlyRemote(t *testing.T) *claimRemote {
 func runNightlyCheck(t *testing.T, remote *claimRemote) (string, error) {
 	t.Helper()
 
-	return runNightlyCheckIn(t, remote, "/repo")
-}
-
-// runNightlyCheckIn runs the check from repoRoot, which holds the workflow
-// when a test needs a scheduled run's bound.
-func runNightlyCheckIn(t *testing.T, remote *claimRemote, repoRoot string) (string, error) {
-	t.Helper()
-
 	var stdout bytes.Buffer
 	err := RunNightly(t.Context(), remote, NightlyOptions{
-		RepoRoot: repoRoot,
+		RepoRoot: "/repo",
 		Action:   NightlyActionCheck,
 		Branch:   nightlyTestOwner,
 		Stdout:   &stdout,
@@ -1118,145 +1104,68 @@ func TestNightlyCheckClaimsUnownedFailure(t *testing.T) {
 		"\n```\n", remote.ledger.comments[0], "a record is public and names no machine")
 }
 
-// nightlyBoundWorkflow is a workflow whose scheduled run can take at most
-// 380 minutes: the e2e job waits up to one 180-minute run of its group, runs
-// up to 180 minutes, and the report job after it up to 10, plus the margin.
-const nightlyBoundWorkflow = `jobs:
-  verify-unit:
-    timeout-minutes: 20
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
-  verify-full:
-    timeout-minutes: 45
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-  verify:
-    timeout-minutes: 5
-    needs: [verify-unit, verify-full]
-    if: always()
-  e2e:
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 40 || 180 }}
-    concurrency:
-      group: live-account-e2e
-      cancel-in-progress: false
-    if: needs.tested.outputs.tested != 'true' && github.event_name != 'push'
-  nightly-report:
-    timeout-minutes: 10
-    needs: [verify, e2e]
-    if: always() && github.event_name == 'schedule' || always() && github.event_name == 'workflow_dispatch'
-`
-
-// nightlyTestBound is nightlyBoundWorkflow's bound.
-const nightlyTestBound = 380 * time.Minute
-
 // Validates: R-6.10.23
 //
-// The bound on a scheduled run is read from the workflow: the longest chain
-// of jobs that run on the schedule, linked by needs:, each waiting a whole
-// run of its concurrency group and then running to its timeout.
-func TestNightlyRunBoundIsTheLongestScheduledChain(t *testing.T) {
-	t.Parallel()
-
-	bound, err := nightlyRunBound(ciWorkflowJobs(nightlyBoundWorkflow))
-	require.NoError(t, err)
-	assert.Equal(t, nightlyTestBound, bound)
-
-	jobs, err := readCIWorkflowJobs(repoRootForTest(t))
-	require.NoError(t, err)
-	repoBound, err := nightlyRunBound(jobs)
-	require.NoError(t, err)
-	assert.Greater(t, repoBound, 3*time.Hour, "the repository's nightly e2e job alone runs up to three hours")
-}
-
-// Validates: R-6.10.23
-//
-// A newer scheduled run that is still within its bound has no verdict yet;
-// the newest completed run decides, whatever its conclusion.
+// A scheduled run that is still running, a rerun of an earlier night included,
+// has no verdict yet; the newest completed run decides, whatever its
+// conclusion.
 func TestNightlyCheckReadsTheNewestCompletedRun(t *testing.T) {
 	t.Parallel()
 
-	remote := failingNightlyRemote(t)
-	remote.runs = nightlyRunList(t,
-		nightlyListedRun{id: 5000, status: nightlyInProgress, age: time.Hour},
-		nightlyListedRun{id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionCancelled, age: 25 * time.Hour},
-	)
+	cases := map[string][2]time.Duration{
+		"tonight's run is running":   {time.Hour, 25 * time.Hour},
+		"last night's run was rerun": {20 * time.Hour, 44 * time.Hour},
+	}
+	for name, ages := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	out, err := runNightlyCheckIn(t, remote, writeWorkflowFixture(t, nightlyBoundWorkflow))
-	require.NoError(t, err)
+			remote := failingNightlyRemote(t)
+			remote.runs = nightlyRunList(t,
+				nightlyListedRun{id: 5000, status: nightlyInProgress, age: ages[0]},
+				nightlyListedRun{id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionCancelled, age: ages[1]},
+			)
 
-	assert.Contains(t, out, fmt.Sprintf("run %d", nightlyTestRunID))
-	claimed := slices.Contains(remote.claimKeys(), nightlyTestKey)
-	assert.True(t, claimed)
+			out, err := runNightlyCheck(t, remote)
+			require.NoError(t, err)
+
+			assert.Contains(t, out, fmt.Sprintf("run %d", nightlyTestRunID))
+			assert.Contains(t, remote.claimKeys(), nightlyTestKey)
+		})
+	}
 }
 
 // Validates: R-6.10.23
 //
-// A scheduled run still running past the longest a scheduled run can take
-// has no verdict and will not get one in time: the check says so in one
-// sentence and fails, instead of reading an older verdict as current.
-func TestNightlyCheckFindsARunStillRunningPastItsBound(t *testing.T) {
+// A nightly without a completed run of the last 48 hours is itself a finding,
+// whether it stopped running or never finishes: it must not read as a nightly
+// that passed, nor an old verdict as a current one.
+func TestNightlyCheckFindsNoRunOfTheLast48HoursThatFinished(t *testing.T) {
 	t.Parallel()
 
-	remote := failingNightlyRemote(t)
-	remote.runs = nightlyRunList(t,
-		nightlyListedRun{id: 5000, status: nightlyInProgress, age: nightlyTestBound + time.Minute},
-		nightlyListedRun{id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionFailure, age: 30 * time.Hour},
-	)
-
-	_, err := runNightlyCheckIn(t, remote, writeWorkflowFixture(t, nightlyBoundWorkflow))
-	require.Error(t, err)
-
-	assert.Contains(t, err.Error(), "run 5000")
-	assert.Contains(t, err.Error(), "still running")
-	assert.NotContains(t, err.Error(), "\n")
-	assert.Empty(t, remote.ledgerWrites(), "a run without a verdict claims nothing")
-}
-
-// Validates: R-6.10.23
-//
-// A rerun puts a scheduled run back to running and keeps the time the run was
-// created: the bound counts from the start of its latest attempt, so a rerun
-// started within it is passed over and the older completed run decides.
-func TestNightlyCheckPassesOverARerunStartedWithinItsBound(t *testing.T) {
-	t.Parallel()
-
-	remote := failingNightlyRemote(t)
-	remote.runs = nightlyRunList(t,
-		nightlyListedRun{id: 5000, status: nightlyInProgress, age: 30 * time.Hour, attemptAge: time.Hour},
-		nightlyListedRun{id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionFailure, age: 34 * time.Hour},
-	)
-
-	out, err := runNightlyCheckIn(t, remote, writeWorkflowFixture(t, nightlyBoundWorkflow))
-	require.NoError(t, err)
-
-	assert.Contains(t, out, fmt.Sprintf("run %d", nightlyTestRunID))
-	claimed := slices.Contains(remote.claimKeys(), nightlyTestKey)
-	assert.True(t, claimed, "the older completed run decides")
-}
-
-// Validates: R-6.10.23
-//
-// No scheduled run in the last 36 hours is itself a finding: a nightly that
-// stopped running must not read as a nightly that passed.
-func TestNightlyCheckFindsNoScheduledRunInTheLast36Hours(t *testing.T) {
-	t.Parallel()
-
+	old := nightlyListedRun{
+		id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionFailure,
+		age: nightlyStaleAfter + time.Minute,
+	}
 	cases := map[string]string{
-		"the newest run is old": nightlyRunList(t, nightlyListedRun{
-			id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionSuccess,
-			age: nightlyStaleAfter + time.Minute,
-		}),
+		"the newest run is old": nightlyRunList(t, old),
+		"the newer run is still running": nightlyRunList(t,
+			nightlyListedRun{id: 5000, status: nightlyInProgress, age: 25 * time.Hour}, old),
+		"no run finished": nightlyRunList(t, nightlyListedRun{id: 5000, status: nightlyInProgress, age: time.Hour}),
 		"there is no run": "[]",
 	}
 	for name, runs := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			remote := newClaimRemote(t, checkConclusionSuccess)
+			remote := failingNightlyRemote(t)
 			remote.runs = runs
 
 			_, err := runNightlyCheck(t, remote)
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), "36 hours")
+			assert.Contains(t, err.Error(), "48 hours")
 			assert.NotContains(t, err.Error(), "\n")
+			assert.Empty(t, remote.ledgerWrites(), "a nightly without a verdict claims nothing")
 		})
 	}
 }

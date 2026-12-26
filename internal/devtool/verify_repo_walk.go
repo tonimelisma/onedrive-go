@@ -27,10 +27,9 @@ const (
 // requirement-traceability walks. It also leaves out defaultVerifyLogDirName,
 // where verify keeps the output of failed go test steps: verify's own output,
 // which may quote any source, and, written by root, unreadable to the test
-// user `--as-user` runs the walks' tests as. Two walks follow the go command's own
-// pattern rules instead, on purpose: the e2e tier's list of test files
-// (e2eTestFiles) and the lint-pass check (filesNoLintPassBuilds) ask what
-// `go test ./e2e/...` and `./...` build, and the go command skips testdata
+// user `--as-user` runs the walks' tests as. The lint-pass check
+// (filesNoLintPassBuilds) follows the go command's own pattern rules instead,
+// on purpose: it asks what `./...` builds, and the go command skips testdata
 // and every folder whose name starts with `.` or `_`, the dot folders above
 // among them.
 func skipRepositoryRuleDir(name string) bool {

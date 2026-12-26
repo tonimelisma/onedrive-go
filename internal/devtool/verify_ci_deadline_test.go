@@ -93,7 +93,7 @@ func TestCILintJobTimeoutCoversTheLintersDeadline(t *testing.T) {
 func profileGoTestDeadlines(t *testing.T, runner *fakeRunner, profile VerifyProfile) time.Duration {
 	t.Helper()
 
-	repoRoot := newFakeE2ERepo(t)
+	repoRoot := t.TempDir()
 	writeCoverageRequirement(t, repoRoot, testCoverageRequirement)
 	coverFile := filepath.Join(repoRoot, "cover.out")
 	runner.outputs = map[string][]byte{
@@ -150,8 +150,7 @@ func goTestDeadline(t *testing.T, args []string) time.Duration {
 	return 0
 }
 
-// ciJobTimeout reads one job's timeout-minutes for an event through the
-// reader the nightly's bound uses.
+// ciJobTimeout reads one job's timeout-minutes for an event.
 func ciJobTimeout(t *testing.T, workflow string, job string, event string) time.Duration {
 	t.Helper()
 

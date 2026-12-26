@@ -120,9 +120,6 @@ func checkNightly(
 	if verdict.finding != "" {
 		return errors.New(verdict.finding)
 	}
-	if !verdict.found {
-		return writeStatus(stdout, "nightly: none of the newest scheduled runs has finished yet; nothing to claim\n")
-	}
 	run := &verdict.run
 	if attributeErr := attributeNightlyFailures(ctx, gh, repoRoot, verdict.reports); attributeErr != nil {
 		return attributeErr

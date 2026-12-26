@@ -188,21 +188,6 @@ func requireVerifySummaryStep(t *testing.T, summary VerifySummary, name verifySt
 	return VerifyStepSummary{}
 }
 
-func assertVerifyBucketSummary(t *testing.T, summary VerifySummary, name verifyStepName, status string) {
-	t.Helper()
-
-	for i := range summary.E2EFullBuckets {
-		if summary.E2EFullBuckets[i].Name != string(name) {
-			continue
-		}
-
-		assert.Equal(t, status, summary.E2EFullBuckets[i].Status)
-		return
-	}
-
-	require.Failf(t, "missing bucket summary", "bucket %q not found", name)
-}
-
 // testE2EPackage is the import path go test reports for the live suite.
 const testE2EPackage = "github.com/tonimelisma/onedrive-go/e2e"
 
@@ -265,16 +250,6 @@ func rawFailLines(tests ...string) string {
 	builder.WriteString("FAIL\nFAIL\t" + testE2EPackage + "\t1.100s\n")
 
 	return builder.String()
-}
-
-// bucketStatuses lists the summary's full-suite bucket statuses in run order.
-func bucketStatuses(summary VerifySummary) []string {
-	statuses := make([]string, 0, len(summary.E2EFullBuckets))
-	for i := range summary.E2EFullBuckets {
-		statuses = append(statuses, summary.E2EFullBuckets[i].Status)
-	}
-
-	return statuses
 }
 
 func assertCommandHasEnvVar(t *testing.T, cmd recordedCommand, want string) {

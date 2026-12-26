@@ -49,14 +49,13 @@ type stepOutcome struct {
 	logPath     string
 }
 
-// run is the one runner of every step a profile runs, a bucket of the full
-// live suite included: it runs fn and times it, and when fn fails it prints
+// run is the one runner of every step a profile runs: it runs fn and times it, and when fn fails it prints
 // the step's failure record on stderr, after everything the step printed
 // (verifyStepFailure). A step that passes or skips prints none. A step that
 // runs go test also writes what it prints to its log file (stepLogs), which a
 // failed step keeps, names on the line after its record, and has its failed
-// tests read from. runStepWithOutcome and runBucket record what
-// it returns in the summary.
+// tests read from. runStepWithOutcome records what it returns in
+// the summary.
 func (c *verifySummaryCollector) run(name verifyStepName, fn func() (stepOutcome, error)) (stepOutcome, int64, error) {
 	startedAt := time.Now()
 	outcome, logPath, err := c.runLogged(name, fn)
@@ -154,47 +153,6 @@ func (c *verifySummaryCollector) recordStepNotRun(name verifyStepName, reason st
 	})
 }
 
-// runBucket runs one full-suite bucket through run and records it in the
-// summary's buckets.
-func (c *verifySummaryCollector) runBucket(bucket fullE2EBucketSpec, fn func() error) error {
-	outcome, elapsedMS, err := c.run(bucket.Name, func() (stepOutcome, error) {
-		return stepOutcome{}, fn()
-	})
-
-	summary := newE2EBucketSummary(bucket)
-	summary.Status = verifySummaryStatusPass
-	summary.DurationMS = elapsedMS
-	if err != nil {
-		summary.Status = verifySummaryStatusFail
-		summary.Error = err.Error()
-		summary.FailedTests = outcome.failedTests
-		summary.LogPath = outcome.logPath
-	}
-
-	c.summary.E2EFullBuckets = append(c.summary.E2EFullBuckets, summary)
-	return err
-}
-
-// recordBucketsNotRun records buckets the profile did not start, and why, so
-// the summary lists every bucket and "did not run" never reads as absent.
-func (c *verifySummaryCollector) recordBucketsNotRun(buckets []fullE2EBucketSpec, reason string) {
-	for _, bucket := range buckets {
-		summary := newE2EBucketSummary(bucket)
-		summary.Status = verifySummaryStatusNotRun
-		summary.Error = reason
-		c.summary.E2EFullBuckets = append(c.summary.E2EFullBuckets, summary)
-	}
-}
-
-func newE2EBucketSummary(bucket fullE2EBucketSpec) E2EBucketSummary {
-	return E2EBucketSummary{
-		Name:       string(bucket.Name),
-		RunPattern: fullE2EBucketRunPattern(bucket.TestNames),
-		Parallel:   bucket.Parallel,
-		Timeout:    bucket.Timeout,
-	}
-}
-
 // finalize prints the run's summary and writes it as JSON. A quirk count it
 // cannot read fails the run and costs none of the rest.
 func (c *verifySummaryCollector) finalize(runErr error) error {
@@ -242,20 +200,6 @@ func (c *verifySummaryCollector) renderText() string {
 		builder.WriteString(renderSlowTestLines(step.SlowTests))
 		builder.WriteString(renderFailedTestLines(step.FailedTests))
 		builder.WriteString(renderStepLogLine(step.LogPath))
-	}
-	for i := range c.summary.E2EFullBuckets {
-		bucket := &c.summary.E2EFullBuckets[i]
-		errorText := bucket.Error
-		if bucket.Parallel > 0 {
-			if errorText == "" {
-				errorText = fmt.Sprintf("parallel=%d", bucket.Parallel)
-			} else {
-				errorText = fmt.Sprintf("%s; parallel=%d", errorText, bucket.Parallel)
-			}
-		}
-		builder.WriteString(renderSummaryLine(bucket.Name, bucket.Status, bucket.DurationMS, errorText))
-		builder.WriteString(renderFailedTestLines(bucket.FailedTests))
-		builder.WriteString(renderStepLogLine(bucket.LogPath))
 	}
 	fmt.Fprintf(&builder, "quirk events: %d\n", c.summary.QuirkEventCount)
 

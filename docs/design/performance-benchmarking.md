@@ -620,9 +620,8 @@ The live scenario runs only in CI, on manual dispatch of
 the same workflow (R-6.10.15): never on a push, a pull request or
 the schedule, and never in a verify profile. Its job `bench` runs on the e2e test
 drive, so it joins the e2e jobs' concurrency group `live-account-e2e` and never
-runs beside them (cancel-in-progress off); GitHub keeps at most one waiting job
-per group, so a dispatch while an e2e job already waits replaces the waiting
-one (the DoD wait reruns a canceled e2e check). It receives the drive the way
+runs beside them (cancel-in-progress off); a dispatch while an e2e job runs or
+waits takes its turn after it (`queue: max`). It receives the drive the way
 every live job does: the masking script first, the Azure OIDC login with one
 retry, the Key Vault downloads of the catalog and the drive's token into
 `.testdata/`, and the rotated token saved back at the end. Those steps are the
@@ -635,8 +634,8 @@ inputs passed through `env`, then replaces every masked spelling in
 `/tmp/bench-results` and uploads it as the `bench-result` artifact (30 days).
 Its permissions are `contents: read` and `id-token: write`; its 180-minute
 timeout covers the default three-sample run and is no longer than the group's
-longest ci.yml job, which the DoD wait and the nightly bound read as the
-longest a queued e2e check waits. `TestBenchWorkflowHoldsItsContract` holds the
+longest ci.yml job, so it delays a queued e2e check no longer than another e2e
+job does. `TestBenchWorkflowHoldsItsContract` holds the
 file to all of it.
 
 Dispatch it from `main` (inputs optional; `runs` and `warmup` take `-1` for the

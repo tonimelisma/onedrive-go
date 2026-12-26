@@ -34,8 +34,8 @@ const (
 // schedule; its live job joins the e2e jobs' concurrency group without
 // canceling a run, has only the token it needs (read the code, federate
 // with Azure), and times out within the longest run of that group that
-// ci.yml states, which the DoD wait and the nightly bound read as the
-// longest a queued e2e check waits; it gets the e2e job's test drive the
+// ci.yml states, so it delays a queued e2e check no longer than another
+// e2e job does; it gets the e2e job's test drive the
 // way every live job does (masked first, redacted before upload); it runs
 // `devtool bench` with the dispatched scenario, whose choices are the
 // registry's and whose default is the canonical live one, and writes the
@@ -66,7 +66,7 @@ func TestBenchWorkflowHoldsItsContract(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, inGroup)
 	assert.Equal(t, liveAccountE2EGroup, group)
-	assert.Contains(t, job.blockEntries(ciJobConcurrencyKey), "cancel-in-progress: false")
+	assert.Subset(t, job.blockEntries(ciJobConcurrencyKey), []string{"cancel-in-progress: false", ciConcurrencyQueue})
 	assert.ElementsMatch(t, []string{"contents: read", "id-token: write"}, job.blockEntries(ciJobPermissionsKey))
 
 	timeout, err := job.longestTimeout()

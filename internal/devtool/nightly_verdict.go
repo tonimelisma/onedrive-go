@@ -28,9 +28,10 @@ const (
 	// skips it.
 	ciRaceJob           = "verify-race"
 	nightlyRunListLimit = "10"
-	// nightlyStaleAfter ends a nightly verdict's life: the schedule is daily,
-	// and GitHub has started scheduled runs up to ten hours late.
-	nightlyStaleAfter = 36 * time.Hour
+	// nightlyStaleAfter ends a nightly verdict's life. The schedule is daily,
+	// GitHub has started scheduled runs up to ten hours late, and a run takes
+	// about three, so last night's run still decides 37 hours after it began.
+	nightlyStaleAfter = 48 * time.Hour
 
 	// A failed test's key is its package as go test names it, relative to the
 	// module, a dot and its top-level name; a failing model seed's adds `/`,
@@ -50,7 +51,7 @@ const (
 
 	checkConclusionTimedOut = "timed_out"
 
-	nightlyRunListFields = "databaseId,status,conclusion,headSha,createdAt,startedAt,url"
+	nightlyRunListFields = "databaseId,status,conclusion,headSha,createdAt,url"
 	nightlyRunViewFields = "databaseId,event,headBranch,headSha,url,jobs"
 )
 
@@ -383,10 +384,8 @@ func nightlyStepKey(job string, step verifyStepName) string {
 
 // nightlyVerdict is what the scheduled runs say about main now.
 type nightlyVerdict struct {
-	// run is the newest completed scheduled run, its jobs included; found is
-	// false when every listed run is still within its bound.
-	run   githubRun
-	found bool
+	// run is the newest completed scheduled run, its jobs included.
+	run githubRun
 	// reports are run's jobs under the verdict rule.
 	reports []nightlyJobReport
 	// finding is set when the nightly has no verdict to act on: one plain
@@ -395,43 +394,35 @@ type nightlyVerdict struct {
 }
 
 // loadNightlyVerdict reads the newest completed scheduled run of ci.yml on
-// main and its jobs. A newer run still running within the longest a
-// scheduled run can take, counted from the start of its latest attempt, has
-// no verdict yet and is passed over; one running past it, and no scheduled
-// run started in the last nightlyStaleAfter, are findings. The workflow is
-// read only when a run is still running.
+// main and its jobs; a newer run has no verdict until it completes. When the
+// newest completed run was created longer than nightlyStaleAfter ago, or there
+// is none, that is the finding: a rerun of an old run does not make the
+// nightly current, so its creation counts.
 func loadNightlyVerdict(ctx context.Context, gh ghClient, repoRoot string, now time.Time) (nightlyVerdict, error) {
 	runs, err := listNightlyRuns(ctx, gh, repoRoot)
 	if err != nil {
 		return nightlyVerdict{}, err
 	}
 
-	if finding, staleErr := nightlyStaleFinding(runs, now); staleErr != nil || finding != "" {
-		return nightlyVerdict{finding: finding}, staleErr
-	}
-	bound := time.Duration(0)
-	for i := range runs {
-		if strings.EqualFold(runs[i].Status, checkStatusCompleted) {
-			return loadNightlyVerdictOf(ctx, gh, repoRoot, &runs[i])
-		}
-		if bound == 0 {
-			if bound, err = readNightlyRunBound(repoRoot); err != nil {
-				return nightlyVerdict{}, err
-			}
-		}
-		started, startedAt, parseErr := parseAttemptStart(&runs[i])
+	newest := ""
+	completed := slices.IndexFunc(runs, func(run githubRun) bool {
+		return strings.EqualFold(run.Status, checkStatusCompleted)
+	})
+	if completed >= 0 {
+		run := &runs[completed]
+		created, parseErr := parseRunCreated(run)
 		if parseErr != nil {
 			return nightlyVerdict{}, parseErr
 		}
-		if running := now.Sub(started); running > bound {
-			return nightlyVerdict{finding: fmt.Sprintf(
-				"nightly: scheduled run %d (%s) started at %s and is still running after %s, "+
-					"longer than a scheduled run can take (%s), so the nightly has no verdict",
-				runs[i].DatabaseID, runs[i].URL, startedAt, running.Round(time.Minute), bound)}, nil
+		if now.Sub(created) <= nightlyStaleAfter {
+			return loadNightlyVerdictOf(ctx, gh, repoRoot, run)
 		}
+		newest = fmt.Sprintf(" (the newest that finished, run %d, started at %s)", run.DatabaseID, run.CreatedAt)
 	}
 
-	return nightlyVerdict{}, nil
+	return nightlyVerdict{finding: fmt.Sprintf(
+		"nightly: no scheduled run of %s on %s started in the last %d hours has finished%s, so the nightly has no verdict",
+		ciWorkflowFile, mainBranchName, int(nightlyStaleAfter.Hours()), newest)}, nil
 }
 
 // listNightlyRuns lists at most limit scheduled runs of ci.yml on main,
@@ -461,44 +452,6 @@ func listNightlyRuns(ctx context.Context, gh ghClient, repoRoot string) ([]githu
 	return runs, nil
 }
 
-// parseAttemptStart is when a run's latest attempt started, and the time as
-// GitHub wrote it: a rerun keeps the run's creation time and starts a new
-// attempt, so the bound on a running run counts from the attempt. A run that
-// names no start is read from its creation.
-func parseAttemptStart(run *githubRun) (time.Time, string, error) {
-	startedAt := run.StartedAt
-	if startedAt == "" {
-		startedAt = run.CreatedAt
-	}
-	started, err := time.Parse(time.RFC3339, startedAt)
-	if err != nil {
-		return time.Time{}, "", fmt.Errorf("nightly run %d attempt start %q: %w", run.DatabaseID, startedAt, err)
-	}
-
-	return started, startedAt, nil
-}
-
-// nightlyStaleFinding is the finding that no scheduled run started in the
-// last nightlyStaleAfter, or "" when one did; runs are newest first. A
-// scheduled run starts when it is created, and a rerun of an old one does
-// not make the nightly current, so the run's creation counts.
-func nightlyStaleFinding(runs []githubRun, now time.Time) (string, error) {
-	newest := ""
-	if len(runs) > 0 {
-		created, err := parseRunCreated(&runs[0])
-		if err != nil {
-			return "", err
-		}
-		if now.Sub(created) <= nightlyStaleAfter {
-			return "", nil
-		}
-		newest = fmt.Sprintf(" (the newest, run %d, started at %s)", runs[0].DatabaseID, runs[0].CreatedAt)
-	}
-
-	return fmt.Sprintf("nightly: no scheduled run of %s on %s started in the last %d hours%s, so the nightly has no verdict",
-		ciWorkflowFile, mainBranchName, int(nightlyStaleAfter.Hours()), newest), nil
-}
-
 func parseRunCreated(run *githubRun) (time.Time, error) {
 	created, err := time.Parse(time.RFC3339, run.CreatedAt)
 	if err != nil {
@@ -517,7 +470,7 @@ func loadNightlyVerdictOf(ctx context.Context, gh ghClient, repoRoot string, lis
 	run := *listed
 	run.Jobs = viewed.Jobs
 
-	return nightlyVerdict{run: run, found: true, reports: nightlyJobReports(run.Jobs, "")}, nil
+	return nightlyVerdict{run: run, reports: nightlyJobReports(run.Jobs, "")}, nil
 }
 
 // loadNightlyRun reads one workflow run with the jobs of its latest attempt.
@@ -557,116 +510,4 @@ func writeNightlyRunVerdict(b *strings.Builder, run *githubRun, reports []nightl
 		}
 		b.WriteString("\n")
 	}
-}
-
-// readNightlyRunBound reads the bound on a scheduled run from repoRoot's
-// workflow.
-func readNightlyRunBound(repoRoot string) (time.Duration, error) {
-	jobs, err := readCIWorkflowJobs(repoRoot)
-	if err != nil {
-		return 0, fmt.Errorf("nightly run bound: %w", err)
-	}
-
-	return nightlyRunBound(jobs)
-}
-
-// nightlyRunMargin is what nightlyRunBound adds for a run that ends at its
-// last job's timeout.
-const nightlyRunMargin = 10 * time.Minute
-
-// nightlyRunBound is the longest a scheduled run can take: the longest chain
-// of jobs that run on the schedule, linked by needs:, in which each job first
-// waits one whole run of its concurrency group (the longest timeout any job
-// of the group has on any event) and then runs to its timeout, plus
-// nightlyRunMargin. A job that does not run on the schedule is skipped at once.
-// A run still running past it has gone wrong and gives no verdict in time.
-func nightlyRunBound(jobs []ciWorkflowJob) (time.Duration, error) {
-	chain := nightlyJobChain{
-		jobs:         map[string]ciWorkflowJob{},
-		groupLongest: map[string]time.Duration{},
-		finish:       map[string]time.Duration{},
-		visiting:     map[string]bool{},
-	}
-	for _, job := range jobs {
-		chain.jobs[job.name] = job
-		group, inGroup, err := job.concurrencyGroup()
-		if err != nil {
-			return 0, fmt.Errorf("nightly run bound: %w", err)
-		}
-		if !inGroup {
-			continue
-		}
-		longest, err := job.longestTimeout()
-		if err != nil {
-			return 0, fmt.Errorf("nightly run bound: %w", err)
-		}
-		chain.groupLongest[group] = max(chain.groupLongest[group], longest)
-	}
-
-	longest := time.Duration(0)
-	for _, job := range jobs {
-		finish, err := chain.finishOf(job.name)
-		if err != nil {
-			return 0, err
-		}
-		longest = max(longest, finish)
-	}
-
-	return longest + nightlyRunMargin, nil
-}
-
-// nightlyJobChain computes, job by job, the latest a scheduled run's job can
-// finish.
-type nightlyJobChain struct {
-	jobs         map[string]ciWorkflowJob
-	groupLongest map[string]time.Duration
-	finish       map[string]time.Duration
-	visiting     map[string]bool
-}
-
-func (c *nightlyJobChain) finishOf(name string) (time.Duration, error) {
-	if finish, done := c.finish[name]; done {
-		return finish, nil
-	}
-	job, exists := c.jobs[name]
-	if !exists {
-		return 0, fmt.Errorf("nightly run bound: %s: a job needs %s, which is not a job of it", ciWorkflowPath, name)
-	}
-	if c.visiting[name] {
-		return 0, fmt.Errorf("nightly run bound: %s: job %s needs itself", ciWorkflowPath, name)
-	}
-	c.visiting[name] = true
-	defer delete(c.visiting, name)
-
-	runs, err := job.runsOn(ciEventSchedule)
-	if err != nil || !runs {
-		return 0, err
-	}
-	needs, err := job.needs()
-	if err != nil {
-		return 0, err
-	}
-	start := time.Duration(0)
-	for _, need := range needs {
-		finish, needErr := c.finishOf(need)
-		if needErr != nil {
-			return 0, needErr
-		}
-		start = max(start, finish)
-	}
-	timeout, err := job.timeoutOn(ciEventSchedule)
-	if err != nil {
-		return 0, err
-	}
-	group, inGroup, err := job.concurrencyGroup()
-	if err != nil {
-		return 0, err
-	}
-	queue := time.Duration(0)
-	if inGroup {
-		queue = c.groupLongest[group]
-	}
-	c.finish[name] = start + queue + timeout
-
-	return c.finish[name], nil
 }

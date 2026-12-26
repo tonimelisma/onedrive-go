@@ -234,15 +234,15 @@ func TestGHClient_RateLimitsAreFinal(t *testing.T) {
 
 // Validates: R-6.10.16
 //
-// GitHub can carry out a rerun and still answer the request with a 5xx. The
-// repeat is then refused because the run is already running; that refusal
-// means the first attempt worked. The same refusal to a first attempt is a
-// plain failure: nothing this wait sent started the run.
+// GitHub can carry out a request and still answer it with a 5xx. The repeat is
+// then refused because the change is in place; that refusal means the first
+// attempt worked. The same refusal to a first attempt is a plain failure:
+// nothing this call sent made the change.
 func TestGHClient_RefusalAfterA5xxMeansTheRequestTookEffect(t *testing.T) {
 	t.Parallel()
 
-	const alreadyRunning = "HTTP 403: This workflow is already running (https://api.github.com/repos/o/r/actions/runs/1/rerun-failed-jobs)"
-	answers := []error{githubBadGateway(), ghFailure(alreadyRunning)}
+	const alreadyExists = "HTTP 422: label with name \"red\" already exists"
+	answers := []error{githubBadGateway(), ghFailure(alreadyExists)}
 	calls := 0
 	runner := &fakeRunner{outputFunc: func(string, []string, string, ...string) ([]byte, error) {
 		calls++
@@ -251,13 +251,13 @@ func TestGHClient_RefusalAfterA5xxMeansTheRequestTookEffect(t *testing.T) {
 	}}
 
 	done, err := newGHClient(runner, (&recordedSleeps{}).sleep).outputUnlessDone(
-		t.Context(), "/repo", "dod rerun run 1", isRerunAlreadyRunning, "run", "rerun", "1", "--failed")
+		t.Context(), "/repo", "label create", ghRefusedAs("already exists"), "label", "create", "red")
 	require.NoError(t, err)
 	assert.True(t, done, "the refusal of the repeat reports that the first attempt took effect")
 	assert.Equal(t, 2, calls)
 
 	calls = 1
 	_, err = newGHClient(runner, (&recordedSleeps{}).sleep).outputUnlessDone(
-		t.Context(), "/repo", "dod rerun run 1", isRerunAlreadyRunning, "run", "rerun", "1", "--failed")
-	require.ErrorContains(t, err, "already running")
+		t.Context(), "/repo", "label create", ghRefusedAs("already exists"), "label", "create", "red")
+	require.ErrorContains(t, err, "already exists")
 }

@@ -161,6 +161,10 @@ func filesNoLintPassBuilds(repoRoot string) ([]string, error) {
 	return unread, nil
 }
 
+// goTestdataDirName is the directory name the go command ignores in a package
+// pattern.
+const goTestdataDirName = "testdata"
+
 // skipsGoPackageDir reports whether the go command's `./...` pattern leaves
 // out a directory of this name.
 func skipsGoPackageDir(name string) bool {
