@@ -177,6 +177,9 @@ Important properties:
   resync flavor from the error's inner code; recovery is the engine's full
   refresh, in watch mode too (`RemoteObserverInputs.DeltaExpiredRecovery`,
   `sync-engine.md` "An Expired Token Is A Full Refresh", R-2.15.3)
+- a full refresh asks about the saved position once everything is listed
+  (`RemoteObserver.AskPosition`): one page, with the retries and the refusals of
+  any other, for a drive and a shared folder alike (R-2.15.6)
 - a cursor the client cannot continue takes the same recovery, through
   `NewCursorUnusableError` (R-2.15.2): `deltaLoopGuard` stops a window whose
   next link returns to a page already asked for, the window's first request
@@ -317,7 +320,13 @@ It owns:
   `/`, NUL, invalid UTF-8; R-2.11.9). Such a name is not recorded
   (`namekey.Recorded`) and gets a warning. A direct read of an item marks it by
   the same two (`syncexec.RemoteEntry`). What is in it is reported with its
-  place like any item, and the look passes the mark down
+  place like any item, and the look passes the mark down. What vanishes from
+  there stays recorded where it was last seen (`inLeftAloneTx`, `Listing.Now`),
+  whether a window, a full listing or a direct read lacks it: a locked vault
+  shows nothing of what it holds, so that is no delete, and the copy here stays.
+  All of it goes when the vault or notebook itself is gone
+  (`TestRunOnce_WhatVanishesWhereItIsLeftAloneStaysHere`). The price is that a
+  synced file moved into a notebook and deleted there also stays here
   (`TestRunOnce_NothingIsSyncedIntoWhatIsLeftAlone`,
   `TestRunOnce_WhatIsInAFolderIsLeftAloneWithIt`). Names are otherwise
   opaque: the Graph client never URL-decodes them

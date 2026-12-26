@@ -31,8 +31,9 @@ var ErrDeltaExpired = errors.New("OneDrive change history expired")
 type ResyncKind int
 
 const (
-	// ResyncKindUnknown is a 410 without a recognized flavor. It is
-	// treated like ResyncKindUploadDifferences: when unsure, never delete.
+	// ResyncKindUnknown is a 410 without a recognized flavor, or a position that
+	// cannot be used for another reason. It is treated like
+	// ResyncKindUploadDifferences: when unsure, never delete.
 	ResyncKindUnknown ResyncKind = iota
 	// ResyncKindApplyDifferences: the server's view is current; an item it
 	// no longer returns was deleted, and the local copy may follow.
@@ -62,10 +63,10 @@ type DeltaExpiredError struct {
 }
 
 // NewCursorUnusableError is the recovery this client decides on for a delta
-// cursor it cannot continue. It is a full refresh like any other the client
-// starts, so what is gone was deleted (subject to the delete-safety hold).
+// cursor it cannot continue. OneDrive did not say what an item that the full
+// refresh lacks is, so its kind is ResyncKindUnknown.
 func NewCursorUnusableError(reason string, cause error) *DeltaExpiredError {
-	return &DeltaExpiredError{kind: ResyncKindApplyDifferences, cause: cause, reason: reason}
+	return &DeltaExpiredError{cause: cause, reason: reason}
 }
 
 // NewDeltaExpiredError is the 410 cause with the resync flavor it named
@@ -115,8 +116,9 @@ func ResyncKindOf(err error) ResyncKind {
 	return ResyncKindUnknown
 }
 
-// ErrRemoteObservationIncomplete is returned when remote observation cannot
-// materialize a provider item safely enough to advance the delta cursor.
+// ErrRemoteObservationIncomplete says that a listing of a shared folder is no
+// picture of it: an item in it hangs off a folder that is not listed. What such a
+// listing lacks proves nothing.
 var ErrRemoteObservationIncomplete = errors.New("OneDrive change list was incomplete")
 
 // ErrMountRootUnavailable is returned when the sync root for a mounted content

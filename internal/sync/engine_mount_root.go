@@ -25,9 +25,12 @@ type mountRootObservation struct {
 	items []syncdomain.ObservedItem
 	token string
 	mode  syncdomain.RemoteObservationMode
-	// covers is the whole folder for a listing and for a delta without a token,
-	// after a requested refresh or an expired position.
-	covers syncdomain.Extent
+	// whole says that items is everything in the folder: a listing, or a change
+	// list read from its start for a requested refresh or an expired position.
+	whole bool
+	// refused is what OneDrive said of the saved position when that is why the
+	// folder was read as a whole (wholeListingCovers).
+	refused error
 }
 
 func (flow *observation) observeMountRootRemote(
@@ -39,6 +42,7 @@ func (flow *observation) observeMountRootRemote(
 			errors.New("sync: mount-root observation requires a remote root item ID")
 	}
 
+	var refused error
 	if flow.remote.preferredMountRootObservationMode() == syncdomain.RemoteObservationModeDelta {
 		token := ""
 		if !fullReconcile {
@@ -56,12 +60,10 @@ func (flow *observation) observeMountRootRemote(
 			slog.Bool("full_check", fullReconcile),
 		)
 		items, newToken, err := flow.remote.folderDelta.DeltaFolderAll(ctx, flow.cfg.driveID, flow.cfg.remoteRootItemID, token)
-		covers := syncdomain.ExtentChanges
-		if fullReconcile {
-			covers = syncdomain.ExtentWhole
+		if !fullReconcile {
+			refused = mountRootCursorRefusal(err)
 		}
-		if kind, unusable := unusableMountRootCursor(err); unusable && !fullReconcile {
-			covers = kind.Extent()
+		if refused != nil {
 			// Self-healing: the next call re-enumerates the shared folder from
 			// scratch, so nothing needs the user's attention.
 			flow.deps.logger.Info("Change history for a shared folder expired; rescanning the folder",
@@ -76,7 +78,7 @@ func (flow *observation) observeMountRootRemote(
 
 			return mountRootObservation{
 				items: flow.remote.sharedFolderItems(items), token: newToken,
-				mode: syncdomain.RemoteObservationModeDelta, covers: covers,
+				mode: syncdomain.RemoteObservationModeDelta, whole: fullReconcile || refused != nil, refused: refused,
 			}, nil
 		}
 
@@ -116,26 +118,27 @@ func (flow *observation) observeMountRootRemote(
 	}
 
 	return mountRootObservation{
-		items: flow.remote.sharedFolderItems(items), mode: syncdomain.RemoteObservationModeEnumerate, covers: syncdomain.ExtentWhole,
+		items: flow.remote.sharedFolderItems(items),
+		mode:  syncdomain.RemoteObservationModeEnumerate, whole: true, refused: refused,
 	}, nil
 }
 
-// unusableMountRootCursor reports whether err says the saved change-list
-// position of a shared folder cannot be continued, and the resync it is
-// recovered as: an expired one as expired, one that is not a link or whose
-// pages never end as a cursor this client gave up on.
-func unusableMountRootCursor(err error) (syncdomain.ResyncKind, bool) {
+// mountRootCursorRefusal is what err says of the saved change-list position of
+// a shared folder that cannot be continued, nil when it says no such thing: an
+// expired one as expired, one that is not a link or whose pages never end as a
+// cursor this client gave up on.
+func mountRootCursorRefusal(err error) error {
 	switch {
 	case errors.Is(err, graph.ErrDeltaTokenNotALink):
-		return syncdomain.ResyncKindOf(syncdomain.NewCursorUnusableError("the saved position is not a link", err)), true
+		return syncdomain.NewCursorUnusableError("the saved position is not a link", err)
 	case errors.Is(err, graph.ErrPagingNeverEnds):
 		// The graph client follows a shared folder's pages itself, so its
 		// guard, not the observer's, sees a list that leads back.
-		return syncdomain.ResyncKindOf(syncdomain.NewCursorUnusableError("the change list leads back on itself", err)), true
+		return syncdomain.NewCursorUnusableError("the change list leads back on itself", err)
 	case errors.Is(err, graph.ErrGone):
-		return syncobserve.ResyncKindOfGone(err), true
+		return syncdomain.NewDeltaExpiredError(syncobserve.ResyncKindOfGone(err), err)
 	default:
-		return syncdomain.ResyncKindApplyDifferences, false
+		return nil
 	}
 }
 

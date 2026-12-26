@@ -446,7 +446,7 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 		RemoteSizeKnown: true,
 		LocalMtime:      time.Now().UnixNano(),
 		RemoteMtime:     time.Now().UnixNano(),
-	}}, "")
+	}}, "token-0")
 
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncBidirectional, 1)
 

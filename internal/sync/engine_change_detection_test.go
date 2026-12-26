@@ -113,8 +113,7 @@ func TestRunOnce_TransfersRecordLocalCtimeAndIdentity(t *testing.T) {
 	}
 }
 
-// A full rescan lists the replacement at the path and only afterwards
-// synthesizes the old item's orphan delete. The replacement must simply take
+// A full rescan lists the replacement at the path and lacks the old item. The replacement must simply take
 // the path, without passing through a remote name twin.
 //
 // Validates: R-2.12.7, R-2.17.2

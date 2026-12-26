@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -152,4 +153,41 @@ func TestCommitObservationWindow_LogsWhatChanged(t *testing.T) {
 	done := capture.With("observations committed")
 	require.Len(t, done, 2)
 	assert.Equal(t, []string{"3", "2"}, []string{done[1].Attrs["items"], done[1].Attrs["changed"]})
+}
+
+// Validates: R-2.4.7, R-2.4.16
+//
+// What a direct read does not find where sync leaves things alone stays
+// recorded, until the folder left alone is itself not found.
+func TestSaveAnswers_NotFoundWhereItIsLeftAloneIsNoDelete(t *testing.T) {
+	t.Parallel()
+	mgr := newTestStore(t)
+	vault := obsFolder("vault", "Vault")
+	vault.LeftAlone = true
+	commitWindow(t, mgr, syncdomain.ContentFilterConfig{}, vault, obsFolder("in", "vault/in"), obsFile("deep", "in/deep"))
+	for _, step := range []struct {
+		missing string
+		stays   bool
+	}{{"deep", true}, {"in", true}, {"vault", false}} {
+		_, err := mgr.SaveAnswers(t.Context(), driveid.New(syncfixture.TestDriveID), map[syncdecide.Read]*syncdecide.Entry{{Ref: step.missing}: nil})
+		require.NoError(t, err)
+		_, _, known, err := remoteEntryTx(t.Context(), mgr.db, "deep")
+		require.NoError(t, err)
+		assert.Equal(t, step.stays, known, "%s is not found", step.missing)
+	}
+}
+
+// Validates: R-2.4.20
+func TestSaveAnswers_TheNewestAnswerAboutAnItemStands(t *testing.T) {
+	t.Parallel()
+	mgr := newTestStore(t)
+	older := &syncdecide.Entry{Ref: "x", Name: "older", Type: syncdomain.ItemTypeFile}
+	newer := &syncdecide.Entry{Ref: "x", Name: "newer", Type: syncdomain.ItemTypeFile}
+	for range 20 { // a map has no order
+		_, err := mgr.SaveAnswers(t.Context(), driveid.New(syncfixture.TestDriveID), map[syncdecide.Read]*syncdecide.Entry{
+			{Name: "older"}: older, {Name: "newer"}: newer, {Ref: "x"}: newer,
+		})
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{"x": "newer"}, remoteStatePathsByID(t, mgr))
+	}
 }

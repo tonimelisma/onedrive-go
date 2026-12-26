@@ -99,7 +99,8 @@ func TestSteps_AnUnreadableFolderHoldsTheNameItWasGiven(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, os.Chmod(renamed, 0o700)) }) //nolint:gosec // a folder
 	remote.mkdirAt(t, "new")
 	runScenarioPass(t, eng)
-	assert.NoDirExists(t, filepath.Join(root, "new"))
+	assert.Contains(t, syncfixture.LocalNames(t, root), "New")
+	assert.NotContains(t, syncfixture.LocalNames(t, root), "new", "as listed: some disks take the two for one")
 	require.NoError(t, os.Chmod(renamed, 0o700)) //nolint:gosec // a folder
 	runScenarioPass(t, eng)
 	assert.Contains(t, remote.tree(), "New")

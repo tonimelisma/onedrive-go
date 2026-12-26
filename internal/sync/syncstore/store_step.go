@@ -343,8 +343,9 @@ func (s *SyncStore) SaveAnswers(
 		return false, fmt.Errorf("syncstore: beginning to record direct reads: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback direct reads") }()
-	placed := make([]string, 0, len(answers))
-	for _, e := range answers {
+	items := syncdecide.ByItem(answers)
+	placed := make([]string, 0, len(items))
+	for _, e := range items {
 		if e == nil {
 			continue
 		}
@@ -355,14 +356,11 @@ func (s *SyncStore) SaveAnswers(
 		}
 	}
 	// What was read in a folder that a later read found gone went with it.
-	for read, e := range answers {
-		if e != nil || read.Ref == "" { // nothing has the name that was asked for
+	for ref, e := range items {
+		if e != nil {
 			continue
 		}
-		if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref); err != nil {
-			return false, fmt.Errorf("syncstore: recording a direct read: %w", err)
-		}
-		lost, lostErr := takeLostItemTx(ctx, tx, read.Ref)
+		lost, lostErr := recordNotFoundTx(ctx, tx, ref)
 		if lostErr != nil {
 			return false, lostErr
 		}
@@ -379,6 +377,23 @@ func (s *SyncStore) SaveAnswers(
 	}
 
 	return forgot, nil
+}
+
+// recordNotFoundTx records that a direct read did not find an item, unless it was
+// last seen in what sync leaves alone (inLeftAloneTx).
+func recordNotFoundTx(ctx context.Context, tx sqlTxRunner, itemID string) (lost bool, err error) {
+	was, _, _, err := remoteEntryTx(ctx, tx, itemID)
+	if err != nil {
+		return false, err
+	}
+	if stays, aloneErr := inLeftAloneTx(ctx, tx, was.Parent); aloneErr != nil || stays {
+		return false, aloneErr
+	}
+	if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, itemID); err != nil {
+		return false, fmt.Errorf("syncstore: recording a direct read: %w", err)
+	}
+
+	return takeLostItemTx(ctx, tx, itemID)
 }
 
 // takeLostItemTx forgets that OneDrive had an item that is gone, when it is one

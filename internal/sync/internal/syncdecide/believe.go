@@ -62,9 +62,29 @@ func (r *reading) believe() []Read {
 	})
 }
 
+// ByItem are the answers of direct reads by the item they are about, nil for
+// one that was not found. An item that moves meanwhile can be found under several
+// names. The answer under its ID is the last one and stands.
+func ByItem(answers map[Read]*Entry) map[string]*Entry {
+	items := make(map[string]*Entry, len(answers))
+	for _, entry := range answers {
+		if entry != nil {
+			items[entry.Ref] = entry
+		}
+	}
+	for read, entry := range answers {
+		if read.Ref != "" {
+			items[read.Ref] = entry
+		}
+	}
+
+	return items
+}
+
 // Now are the entries with what was read directly in the place of what was
 // listed. What the listing has in a folder that is not there is not there
-// either.
+// either. A read that does not find what is in something left alone, such as a
+// vault that was locked since, says nothing: only that itself can be gone.
 func (l *Listing) Now() []Entry {
 	if len(l.Answers) == 0 {
 		return l.Entries
@@ -75,9 +95,10 @@ func (l *Listing) Now() []Entry {
 		now[l.Entries[i].Ref] = l.Entries[i]
 	}
 	var gone []string
-	for read, entry := range l.Answers {
-		if entry == nil && read.Ref != "" {
-			gone = append(gone, read.Ref)
+	answers := ByItem(l.Answers)
+	for ref, entry := range answers {
+		if entry == nil && !now[now[ref].Parent].LeftAlone {
+			gone = append(gone, ref)
 		}
 	}
 	for ; len(gone) > 0; gone = gone[1:] {
@@ -85,9 +106,9 @@ func (l *Listing) Now() []Entry {
 		gone = append(gone, inside[gone[0]]...)
 		delete(inside, gone[0]) // once, also where folders are in each other
 	}
-	for _, entry := range l.Answers {
+	for ref, entry := range answers {
 		if entry != nil {
-			now[entry.Ref] = *entry
+			now[ref] = *entry
 		}
 	}
 
