@@ -1,8 +1,8 @@
 package sync
 
 import (
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // ProgressKind names one kind of live progress event.
@@ -71,7 +71,7 @@ func (e *Engine) emitTransferProgress(t syncexec.TransferProgress) {
 		kind = ProgressTransferEnded
 	}
 	activity := ActivityDownload
-	if t.Type == syncdomain.ActionUpload {
+	if t.Side == syncdecide.OneDrive {
 		activity = ActivityUpload
 	}
 
@@ -89,13 +89,14 @@ func (d runtimeDeps) progress(p Progress) {
 
 // plan counts a planned step.
 func (p *Progress) plan(work *syncexec.StepWork) {
-	//nolint:exhaustive // Only the two transfers have bytes to follow.
-	switch work.Type {
-	case syncdomain.ActionUpload:
+	switch activityOf(&work.Step) {
+	case ActivityUpload:
 		p.Uploads++
 		p.UploadBytes += syncexec.PlannedTransferSize(work)
-	case syncdomain.ActionDownload:
+	case ActivityDownload:
 		p.Downloads++
 		p.DownloadBytes += syncexec.PlannedTransferSize(work)
+	case ActivityLocalDelete, ActivityRemoteDelete, ActivityLocalMove, ActivityRemoteMove,
+		ActivityFolderCreate, ActivityConflictCopy: // no bytes to follow
 	}
 }

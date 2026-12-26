@@ -8,6 +8,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -94,7 +95,7 @@ func (h *housekeeper) partialsStillDue(ctx context.Context) (func(partialPath st
 	}
 	var targets []string
 	for i := range rows {
-		if rows[i].ActionType == syncdomain.ActionDownload {
+		if rows[i].Side == syncdecide.Here && (rows[i].Kind == syncdecide.Make || rows[i].Kind == syncdecide.Write) {
 			targets = append(targets, rows[i].Path)
 		}
 	}

@@ -28,14 +28,18 @@ func TestExecutor_IntoAFolderThatIsGone(t *testing.T) {
 	driveID := driveid.New(synctest.TestDriveID)
 	for name, tt := range map[string]struct {
 		execute func(*Executor, context.Context, *StepWork) Outcome
-		action  ActionForTest
+		action  StepForTest
 	}{
-		"an upload": {(*Executor).ExecuteUpload, ActionForTest{Type: syncdomain.ActionUpload, Path: "folder/new.txt"}},
-		"a folder create": {(*Executor).ExecuteFolderCreate, ActionForTest{
-			Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateRemote, Path: "folder/new",
+		"an upload": {(*Executor).ExecuteUpload, StepForTest{Does: UploadForTest, Path: "folder/new.txt"}},
+		"a folder create": {(*Executor).ExecuteFolderCreate, StepForTest{
+			Does: RemoteFolderForTest,
+			Path: "folder/new",
 		}},
-		"a move": {(*Executor).ExecuteRemoteMove, ActionForTest{
-			Type: syncdomain.ActionRemoteMove, OldPath: "old.txt", Path: "folder/new.txt", ItemID: "moved-id",
+		"a move": {(*Executor).ExecuteRemoteMove, StepForTest{
+			Does:    RemoteMoveForTest,
+			OldPath: "old.txt",
+			Path:    "folder/new.txt",
+			ItemID:  "moved-id",
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {

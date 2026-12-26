@@ -7,37 +7,13 @@ import (
 	"fmt"
 )
 
-// OutsideTheEnum describes a value none of an enum's constants has: the panic
-// value of a decision that met one, and the text of the error a decision that
-// returns errors refuses one with. Neither enum it is used for can carry one
-// to a decision: an action is made from a step the engine checked first
-// (checkStep), and the store refuses an action type outside the enum on read
-// and on write (parseActionType, Value). Reaching it is a programming error, so the
-// decision stops rather than answer with a verdict no case states.
-// TestActionTypeSwitches_EveryDefaultRefuses holds every switch on the two
-// enums to it.
-func OutsideTheEnum(value fmt.Stringer) string {
-	return value.String() + " is outside its enum"
-}
-
 // string constants for enum serialization (shared by String() and Parse*).
-// Most are used only in this file; StrFile, StrFolder and StrRoot are
-// exported for the packages that spell item types, and StrDownload with them
-// so the action-type group reads as one set.
+// StrFile, StrFolder and StrRoot are exported for the packages that spell item
+// types.
 const (
-	strRemote       = "remote"
-	strLocal        = "local"
-	StrFile         = "file"
-	StrFolder       = "folder"
-	StrRoot         = "root"
-	StrDownload     = "download"
-	strUpload       = "upload"
-	strLocalDelete  = "local_delete"
-	strRemoteDelete = "remote_delete"
-	strLocalMove    = "local_move"
-	strRemoteMove   = "remote_move"
-	strFolderCreate = "folder_create"
-	strConflictCopy = "conflict_copy"
+	StrFile   = "file"
+	StrFolder = "folder"
+	StrRoot   = "root"
 )
 
 // ItemType classifies the kind of item (file, folder, or drive root).
@@ -121,135 +97,5 @@ func (m SyncMode) String() string {
 		return "upload-only"
 	default:
 		return fmt.Sprintf("SyncMode(%d)", int(m))
-	}
-}
-
-// ActionType classifies what the executor should do for a given action.
-type ActionType int
-
-const (
-	ActionDownload ActionType = iota
-	ActionUpload
-	ActionLocalDelete
-	ActionRemoteDelete
-	ActionLocalMove
-	ActionRemoteMove
-	ActionFolderCreate
-	ActionConflictCopy
-)
-
-func (a ActionType) String() string {
-	switch a {
-	case ActionDownload:
-		return StrDownload
-	case ActionUpload:
-		return strUpload
-	case ActionLocalDelete:
-		return strLocalDelete
-	case ActionRemoteDelete:
-		return strRemoteDelete
-	case ActionLocalMove:
-		return strLocalMove
-	case ActionRemoteMove:
-		return strRemoteMove
-	case ActionFolderCreate:
-		return strFolderCreate
-	case ActionConflictCopy:
-		return strConflictCopy
-	default:
-		return fmt.Sprintf("ActionType(%d)", int(a))
-	}
-}
-
-// IsMember reports whether a is one of the constants above. The exhaustive
-// linter holds this switch, like every other switch on the action type, to
-// every member, so lint passes only once a new member is decided everywhere.
-func (a ActionType) IsMember() bool {
-	switch a {
-	case ActionDownload, ActionUpload, ActionLocalDelete, ActionRemoteDelete,
-		ActionLocalMove, ActionRemoteMove, ActionFolderCreate, ActionConflictCopy:
-		return true
-	default:
-		return false
-	}
-}
-
-// parseActionType converts the SQLite wire value back into an ActionType.
-func parseActionType(s string) (ActionType, error) {
-	switch s {
-	case StrDownload:
-		return ActionDownload, nil
-	case strUpload:
-		return ActionUpload, nil
-	case strLocalDelete:
-		return ActionLocalDelete, nil
-	case strRemoteDelete:
-		return ActionRemoteDelete, nil
-	case strLocalMove:
-		return ActionLocalMove, nil
-	case strRemoteMove:
-		return ActionRemoteMove, nil
-	case strFolderCreate:
-		return ActionFolderCreate, nil
-	case strConflictCopy:
-		return ActionConflictCopy, nil
-	default:
-		return 0, fmt.Errorf("syncdomain: invalid ActionType %q", s)
-	}
-}
-
-// Scan implements sql.Scanner for ActionType TEXT columns.
-func (a *ActionType) Scan(src any) error {
-	s, ok := src.(string)
-	if !ok {
-		return fmt.Errorf("syncdomain: ActionType.Scan: expected string, got %T", src)
-	}
-
-	parsed, err := parseActionType(s)
-	if err != nil {
-		return err
-	}
-
-	*a = parsed
-
-	return nil
-}
-
-// Value implements driver.Valuer for ActionType TEXT columns. A value outside
-// the enum is refused, so no store row can carry one.
-func (a ActionType) Value() (driver.Value, error) {
-	if !a.IsMember() {
-		return nil, fmt.Errorf("syncdomain: invalid ActionType %d", a)
-	}
-
-	return a.String(), nil
-}
-
-// FolderCreateSide specifies where a new folder should be created.
-type FolderCreateSide int
-
-const (
-	CreateLocal FolderCreateSide = iota
-	CreateRemote
-)
-
-// IsMember reports whether s is one of the constants above.
-func (s FolderCreateSide) IsMember() bool {
-	switch s {
-	case CreateLocal, CreateRemote:
-		return true
-	default:
-		return false
-	}
-}
-
-func (s FolderCreateSide) String() string {
-	switch s {
-	case CreateLocal:
-		return strLocal
-	case CreateRemote:
-		return strRemote
-	default:
-		return fmt.Sprintf("FolderCreateSide(%d)", int(s))
 	}
 }

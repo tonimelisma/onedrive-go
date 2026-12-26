@@ -60,7 +60,7 @@ func (rt *engineFlow) begin(ctx context.Context) (context.Context, func()) {
 // to report, and none of its reports is dropped when the run is canceled.
 func (rt *engineFlow) startWorkers(ctx context.Context, mode syncdomain.SyncMode) *runPipeline {
 	rt.sched.ResetWindows()
-	rt.dispatchCh = make(chan *syncdomain.TrackedAction)
+	rt.dispatchCh = make(chan *syncexec.StepWork)
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{
 		Config:           rt.exec,
 		Dispatch:         rt.dispatchCh,
@@ -69,7 +69,7 @@ func (rt *engineFlow) startWorkers(ctx context.Context, mode syncdomain.SyncMode
 		Perf:             rt.deps.perf,
 		Serialize:        rt.hooks.serializeWorkers,
 		Clock:            rt.deps.clock,
-		Steps:            rt.stepBook,
+		Records:          &stepRecords{SyncStore: rt.deps.store, driveID: rt.cfg.driveID},
 	})
 	pool.Start(ctx, rt.cfg.transferWorkers)
 

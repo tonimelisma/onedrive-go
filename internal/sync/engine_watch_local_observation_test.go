@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
@@ -295,7 +296,7 @@ func TestLoop_BootstrapWaitLogsOnlyWhenCountsChange(t *testing.T) {
 	}
 	assert.Equal(t, 1, strings.Count(logBuf.String(), "Waiting for the remaining changes to finish"))
 
-	rt.sched.Running(&syncdomain.TrackedAction{ID: 1 << 40, Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "running.txt"}})
+	rt.sched.Running(&syncexec.StepWork{ID: 1 << 40, Step: syncexec.UploadForTest(0), Path: "running.txt"})
 	rt.logPassWait(t.Context())
 	assert.Equal(t, 2, strings.Count(logBuf.String(), "Waiting for the remaining changes to finish"))
 }

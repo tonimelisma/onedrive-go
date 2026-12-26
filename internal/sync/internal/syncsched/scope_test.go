@@ -21,10 +21,9 @@ func TestScope_429FallbackInterval(t *testing.T) {
 	ss := NewScopeState(clock, discardLogger())
 
 	// 429 without Retry-After asks for no interval of its own.
-	r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		Path:       "/file-a.txt",
+	r := *syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{Path: "/file-a.txt", DriveID: driveid.New("0000000000000001")},
 		HTTPStatus: 429,
-		DriveID:    driveid.New("0000000000000001"),
 	})
 	result := ss.UpdateScope(&r)
 
@@ -68,11 +67,10 @@ func TestScope_ImmediateRetryAfterBlocks(t *testing.T) {
 			clock, _ := controllableClock()
 			ss := NewScopeState(clock, discardLogger())
 
-			result := ss.UpdateScope(syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-				Path:       tt.path,
+			result := ss.UpdateScope(syncexec.CompletionForTest(&syncexec.Completion{
+				StepWork:   &syncexec.StepWork{Path: tt.path, DriveID: driveid.New("0000000000000001")},
 				HTTPStatus: tt.status,
 				RetryAfter: tt.retryAfter,
-				DriveID:    driveid.New("0000000000000001"),
 			}))
 
 			require.True(t, result.Block, "Retry-After should force an immediate block scope")
@@ -92,8 +90,8 @@ func TestScope_503WithoutRetryAfter(t *testing.T) {
 
 	// A 503 without Retry-After should feed the service sliding window,
 	// not trigger an immediate block (it falls into the >= 500 case).
-	r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		Path:       "/doc.docx",
+	r := *syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{Path: "/doc.docx"},
 		HTTPStatus: 503,
 	})
 	result := ss.UpdateScope(&r)
@@ -111,8 +109,8 @@ func TestScope_507OwnDrive(t *testing.T) {
 	// Three unique paths within the quota window should trigger quota:own.
 	paths := []string{"/a.txt", "/b.txt", "/c.txt"}
 	for i, p := range paths {
-		r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			Path:       p,
+		r := *syncexec.CompletionForTest(&syncexec.Completion{
+			StepWork:   &syncexec.StepWork{Path: p},
 			HTTPStatus: 507,
 		})
 		result := ss.UpdateScope(&r)
@@ -138,8 +136,8 @@ func TestScope_5xxSlidingWindow(t *testing.T) {
 	// Five unique paths with 5xx within 30s must trigger a service block.
 	paths := []string{"/a.txt", "/b.txt", "/c.txt", "/d.txt", "/e.txt"}
 	for i, p := range paths {
-		r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			Path:       p,
+		r := *syncexec.CompletionForTest(&syncexec.Completion{
+			StepWork:   &syncexec.StepWork{Path: p},
 			HTTPStatus: 500,
 		})
 		result := ss.UpdateScope(&r)
@@ -166,7 +164,7 @@ func TestScope_5xxWindowExpiry(t *testing.T) {
 	// failure after expiry must NOT trigger a block because the earlier
 	// entries have aged out.
 	for _, p := range []string{"/a.txt", "/b.txt", "/c.txt", "/d.txt"} {
-		r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: p, HTTPStatus: 500})
+		r := *syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Path: p}, HTTPStatus: 500})
 		result := ss.UpdateScope(&r)
 		assert.False(t, result.Block)
 		advance(1 * time.Second)
@@ -175,7 +173,7 @@ func TestScope_5xxWindowExpiry(t *testing.T) {
 	// Advance past the 30s window so the first entries expire.
 	advance(30 * time.Second)
 
-	r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: "/e.txt", HTTPStatus: 500})
+	r := *syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Path: "/e.txt"}, HTTPStatus: 500})
 	result := ss.UpdateScope(&r)
 	assert.False(t, result.Block, "entries from before the window should have expired")
 }
@@ -189,7 +187,7 @@ func TestScope_SuccessResetsWindow(t *testing.T) {
 
 	// Accumulate two 507 failures on own drive.
 	for _, p := range []string{"/a.txt", "/b.txt"} {
-		r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: p, HTTPStatus: 507})
+		r := *syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Path: p}, HTTPStatus: 507})
 		result := ss.UpdateScope(&r)
 		assert.False(t, result.Block)
 		advance(1 * time.Second)
@@ -202,14 +200,14 @@ func TestScope_SuccessResetsWindow(t *testing.T) {
 	// The next failure (3rd unique path overall but 1st after reset)
 	// must NOT trigger.
 	for i, p := range []string{"/c.txt", "/d.txt"} {
-		r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: p, HTTPStatus: 507})
+		r := *syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Path: p}, HTTPStatus: 507})
 		result := ss.UpdateScope(&r)
 		assert.False(t, result.Block, "after reset, path %d should not trigger", i)
 		advance(1 * time.Second)
 	}
 
 	// Third unique path after reset should trigger.
-	r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: "/e.txt", HTTPStatus: 507})
+	r := *syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Path: "/e.txt"}, HTTPStatus: 507})
 	result := ss.UpdateScope(&r)
 	require.True(t, result.Block, "third unique path after reset should trigger quota:own")
 	assert.Equal(t, syncdomain.SKQuotaOwn(), result.ScopeKey)
@@ -227,8 +225,8 @@ func TestScope_SameFileDoesNotEscalate(t *testing.T) {
 
 	// Feed 10 failures on the same path — should never trigger.
 	for i := range 10 {
-		r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			Path:       "/same-file.txt",
+		r := *syncexec.CompletionForTest(&syncexec.Completion{
+			StepWork:   &syncexec.StepWork{Path: "/same-file.txt"},
 			HTTPStatus: 507,
 		})
 		result := ss.UpdateScope(&r)
@@ -260,7 +258,7 @@ func TestScope_NonScopeStatusReturnsEmpty(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: "/file.txt", HTTPStatus: tc.status})
+			r := *syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Path: "/file.txt"}, HTTPStatus: tc.status})
 			result := ss.UpdateScope(&r)
 			assert.False(t, result.Block, "status %d should not trigger a block scope", tc.status)
 			assert.Empty(t, result.ScopeKey)
@@ -280,7 +278,7 @@ func TestScope_SuccessResetsServiceWindow(t *testing.T) {
 
 	// Four 5xx failures — one short of triggering.
 	for _, p := range []string{"/a.txt", "/b.txt", "/c.txt", "/d.txt"} {
-		r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: p, HTTPStatus: 500})
+		r := *syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Path: p}, HTTPStatus: 500})
 		result := ss.UpdateScope(&r)
 		assert.False(t, result.Block)
 		advance(1 * time.Second)
@@ -291,7 +289,7 @@ func TestScope_SuccessResetsServiceWindow(t *testing.T) {
 
 	// Now we need five fresh unique paths to trigger again.
 	// The next failure (5th overall but 1st after reset) must not trigger.
-	r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: "/e.txt", HTTPStatus: 500})
+	r := *syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Path: "/e.txt"}, HTTPStatus: 500})
 	result := ss.UpdateScope(&r)
 	assert.False(t, result.Block, "first failure after service window reset should not trigger")
 }
@@ -304,8 +302,8 @@ func TestScope_FiveRefusalsSetNoServiceScope(t *testing.T) {
 	ss := NewScopeState(clock, discardLogger())
 
 	for _, p := range []string{"/a", "/b", "/c", "/d", "/e", "/f"} {
-		result := ss.UpdateScope(syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			Path:       p,
+		result := ss.UpdateScope(syncexec.CompletionForTest(&syncexec.Completion{
+			StepWork:   &syncexec.StepWork{Path: p},
 			HTTPStatus: 501,
 			Err: &graph.GraphError{
 				StatusCode: 501, Code: "notImplemented", Err: graph.ErrServerError,
@@ -318,8 +316,8 @@ func TestScope_FiveRefusalsSetNoServiceScope(t *testing.T) {
 
 	// A notSupported code under another 5xx is a refusal too.
 	for _, p := range []string{"/g", "/h", "/i", "/j", "/k"} {
-		result := ss.UpdateScope(syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			Path:       p,
+		result := ss.UpdateScope(syncexec.CompletionForTest(&syncexec.Completion{
+			StepWork:   &syncexec.StepWork{Path: p},
 			HTTPStatus: 500,
 			Err:        &graph.GraphError{StatusCode: 500, Code: "notSupported", Err: graph.ErrServerError},
 		}))
@@ -352,7 +350,7 @@ func TestScope_QuotaRecognizedOutsideStatus507(t *testing.T) {
 			ss := NewScopeState(clock, discardLogger())
 			var last syncdomain.ScopeUpdateResult
 			for _, p := range []string{"/a", "/b", "/c"} {
-				last = ss.UpdateScope(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: p, HTTPStatus: tt.err.StatusCode, Err: tt.err}))
+				last = ss.UpdateScope(syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Path: p}, HTTPStatus: tt.err.StatusCode, Err: tt.err}))
 				advance(time.Second)
 			}
 

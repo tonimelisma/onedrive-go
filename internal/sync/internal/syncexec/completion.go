@@ -18,30 +18,53 @@ import (
 // so it is the one that reads Graph's errors; the vocabulary records what
 // they meant and imports no transport.
 
-// CompletionFromTrackedAction builds the completion of one exact tracked
-// action: the one constructor of every production completion. Workers and the
-// engine's admission and publication-drain stages all build theirs here, so
-// classification and persistence see one consistent action identity, and the
-// server's answer is read once, from the error the completion carries. No
-// one changes a completion's error after it is built.
-func CompletionFromTrackedAction(
-	ta *syncdomain.TrackedAction,
-	outcome *Outcome,
-	actionErr error,
-) syncdomain.ActionCompletion {
-	r := syncdomain.ActionCompletion{
-		Item:                 ta.Action.Item,
-		Path:                 ta.Action.Path,
-		OldPath:              ta.Action.OldPath,
-		DriveID:              ta.Action.DriveID,
-		ActionType:           ta.Action.Type,
-		ItemType:             ta.Action.ItemType,
-		Err:                  actionErr,
-		IsTrial:              ta.IsTrial,
-		TrialScopeKey:        ta.TrialScopeKey,
-		TrialScopeGeneration: ta.TrialScopeGeneration,
-		ActionID:             ta.ID,
-	}
+// Completion reports how a step ended. The engine reads these from the
+// completions channel, classifies them, and completes the step. Failed steps
+// become retry_work, block_scopes, or other engine-owned durable control state
+// through the persistence flow.
+//
+// NewCompletion builds every one of production's and reads the Graph facts
+// (HTTPStatus, RetryAfter, ServerAnswer) from Err once; no one changes Err
+// after that, so the recorded answer cannot disagree with the error it was
+// read from. Tests build theirs through CompletionForTest, which reads them the
+// same way.
+type Completion struct {
+	// StepWork is the step that ended, the engine's again.
+	*StepWork
+
+	Success           bool
+	ErrMsg            string
+	HTTPStatus        int // the Graph answer's status, 0 if Err carries none
+	FailureCapability syncdomain.PermissionCapability
+
+	// Size is the transferred file size for display, when the outcome knows it.
+	Size      int64
+	SizeKnown bool
+
+	// Err is the full error for classification (os.ErrPermission, a Graph
+	// answer, a timed-out request and so on).
+	Err error
+
+	// ServerAnswer is what Err's Graph failure means (ServerAnswerNone when
+	// it carries none).
+	ServerAnswer syncdomain.ServerAnswer
+
+	// RunEnded is whether the run the step ran under had ended when it
+	// returned (syncdomain.RunEnded): the one fact that makes a failure a
+	// shutdown. Set by whoever ran the step, from the run's context; the
+	// classifier reads it and no context.
+	RunEnded bool
+
+	// RetryAfter is the server-mandated wait duration from the Retry-After
+	// header on 429/503 responses. Zero when absent. Used by block scopes
+	// for initial trial timing (R-2.10.7, R-2.10.8).
+	RetryAfter time.Duration
+}
+
+// NewCompletion builds the completion of a step: the one constructor of every
+// production completion.
+func NewCompletion(work *StepWork, outcome *Outcome, actionErr error) Completion {
+	r := Completion{StepWork: work, Err: actionErr}
 
 	if outcome != nil {
 		r.Success = outcome.Err == nil
@@ -63,7 +86,7 @@ func CompletionFromTrackedAction(
 // recordServerAnswer sets the facts a completion keeps of its Graph failure:
 // the status it was answered with, the server's Retry-After and what the two
 // mean together.
-func recordServerAnswer(r *syncdomain.ActionCompletion, status int) {
+func recordServerAnswer(r *Completion, status int) {
 	r.HTTPStatus = status
 	r.RetryAfter = extractRetryAfter(r.Err)
 	r.ServerAnswer = classifyServerAnswer(status, r.Err)

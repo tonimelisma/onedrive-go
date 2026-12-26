@@ -58,7 +58,7 @@ type consoleLogHandler struct {
 // console it is kilobytes nobody reads.
 func isInternalLogField(key string) bool {
 	switch key {
-	case "run_id", "action_id", "action_type", "condition_key", "condition_total", "failure_class",
+	case "run_id", "action_id", "step", "condition_key", "condition_total", "failure_class",
 		"log_owner", "scope_key", "trial_scope_key", "drive_id", "http_status",
 		"supersede_streak", "error_detail", "consecutive_errors", "stack":
 		return true

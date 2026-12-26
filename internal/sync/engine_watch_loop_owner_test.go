@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
@@ -105,14 +106,12 @@ func TestLoop_RunNonDrainingWatchStep_BootstrapDispatchUsesSharedHandler(t *test
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 
-	action := rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Item:    syncfixture.ItemAt("bootstrap.txt"),
+	action := rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("bootstrap.txt"), "bootstrap-item"),
 		Path:    "bootstrap.txt",
 		DriveID: eng.driveID,
-		ItemID:  "bootstrap-item",
-	}, 1)
-	rt.replaceOutbox([]*syncdomain.TrackedAction{action})
+	})
+	rt.replaceOutbox([]*syncexec.StepWork{action})
 	setWatchPhase(rt, runPhaseSyncing)
 
 	done, err := rt.runLiveStep(t.Context(), &runPipeline{}, nil)
@@ -264,21 +263,19 @@ func TestLoop_RunNonDrainingWatchStep_ConsumesReplanReady(t *testing.T) {
 func TestLoop_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch(t *testing.T) {
 	t.Parallel()
 
-	for attempt := range 32 {
+	for range 32 {
 		eng := newSingleOwnerEngine(t)
 		rt := testEngineFlow(t, eng)
 		replanReady := make(chan syncobserve.DirtyBatch, 1)
 		replanReady <- syncobserve.DirtyBatch{}
 
-		queued := rt.sched.Track(&syncdomain.Action{
-			Type:    syncdomain.ActionDownload,
-			Item:    syncfixture.ItemAt("old.txt"),
+		queued := rt.sched.Track(&syncexec.StepWork{
+			Step:    syncexec.DownloadForTest(syncfixture.ItemAt("old.txt"), "old-item"),
 			Path:    "old.txt",
 			DriveID: eng.driveID,
-			ItemID:  "old-item",
-		}, int64(attempt+1))
+		})
 		rt.sched.Queued(queued)
-		rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
+		rt.replaceOutbox([]*syncexec.StepWork{queued})
 
 		done, err := rt.runLiveStep(t.Context(), &runPipeline{
 			replanReady: replanReady,
@@ -311,15 +308,13 @@ func TestLoop_PendingReplanLocalObservationFailureReschedulesDirtySignal(t *test
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 
-	queued := rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Item:    syncfixture.ItemAt("old.txt"),
+	queued := rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("old.txt"), "old-item"),
 		Path:    "old.txt",
 		DriveID: eng.driveID,
-		ItemID:  "old-item",
-	}, 1)
+	})
 	rt.sched.Queued(queued)
-	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
+	rt.replaceOutbox([]*syncexec.StepWork{queued})
 	rt.queuePendingReplan()
 	require.Empty(t, rt.currentOutbox())
 	require.Zero(t, rt.sched.QueuedCountForTest())
@@ -381,15 +376,13 @@ func TestLoop_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 
-	queued := rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Item:    syncfixture.ItemAt("old.txt"),
+	queued := rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("old.txt"), "old-item"),
 		Path:    "old.txt",
 		DriveID: eng.driveID,
-		ItemID:  "old-item",
-	}, 1)
+	})
 	rt.sched.Queued(queued)
-	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
+	rt.replaceOutbox([]*syncexec.StepWork{queued})
 
 	rt.queuePendingReplan()
 
@@ -438,32 +431,24 @@ func TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *testing.T) {
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 
-	root := rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Item:    syncfixture.ItemAt("running.txt"),
+	root := rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("running.txt"), "running-item"),
 		Path:    "running.txt",
 		DriveID: eng.driveID,
-		ItemID:  "running-item",
-	}, 1)
-	held := rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Item:    syncfixture.ItemAt("held.txt"),
+	})
+	held := rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("held.txt"), "held-item"),
 		Path:    "held.txt",
 		DriveID: eng.driveID,
-		ItemID:  "held-item",
-	}, 2)
+	})
 	rt.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, clock.Now().Add(5*time.Millisecond))
 	rt.sched.Running(root)
 	rt.queuePendingReplan()
 	advance(10 * time.Millisecond)
 
-	err = rt.handleActionCompletion(t.Context(), &runPipeline{bl: bl}, &syncdomain.ActionCompletion{
-		Item:       syncfixture.ItemAt("running.txt"),
-		Path:       "running.txt",
-		DriveID:    eng.driveID,
-		ActionType: syncdomain.ActionDownload,
-		Success:    true,
-		ActionID:   1,
+	err = rt.handleCompletion(t.Context(), &runPipeline{bl: bl}, &syncexec.Completion{
+		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.DownloadForTest(syncfixture.ItemAt("running.txt")), Path: "running.txt", DriveID: eng.driveID},
+		Success:  true,
 	})
 
 	require.NoError(t, err)
@@ -656,11 +641,13 @@ func TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun(t *testing.T) {
 			setupWatchEngine(t, eng)
 			rt := testEngineFlow(t, eng)
 			setWatchPhase(rt, phase)
-			upload := func(id int64) *syncdomain.TrackedAction {
+			upload := func(id int64) *syncexec.StepWork {
 				name := fmt.Sprintf("file-%d.txt", id)
-				return rt.sched.Track(&syncdomain.Action{
-					Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(name), Path: name, DriveID: eng.driveID,
-				}, id)
+				return rt.sched.Track(&syncexec.StepWork{
+					Step:    syncexec.UploadForTest(syncfixture.ItemAt(name)),
+					Path:    name,
+					DriveID: eng.driveID,
+				})
 			}
 
 			// The two that the slow start allows ended as another drive's, so
@@ -669,11 +656,11 @@ func TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun(t *testing.T) {
 			for id := range int64(syncsched.ColdStartInitialAllowance) {
 				ta := upload(id + 1)
 				rt.sched.Running(ta)
-				ta.Action.DriveID = driveid.New("0000000000000099")
+				ta.DriveID = driveid.New("0000000000000099")
 				require.True(t, rt.sched.Finished(ta))
-				require.True(t, rt.sched.Complete(ta.ID))
+				require.True(t, rt.sched.Complete(ta))
 			}
-			rt.replaceOutbox([]*syncdomain.TrackedAction{upload(3)})
+			rt.replaceOutbox([]*syncexec.StepWork{upload(3)})
 
 			err := synctest.RunWithin(t, t.Context(), "the run to end", func(ctx context.Context) error {
 				return rt.runLoopSteps(ctx, &runPipeline{}, nil, phase == runPhaseSyncing)

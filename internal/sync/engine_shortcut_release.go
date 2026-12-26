@@ -662,9 +662,7 @@ func releaseAction(row *syncdomain.SyncedEntry, scanned *syncdecide.Facts) *sync
 			Kind: syncdecide.Delete, Side: syncdecide.Here, Type: row.ItemType,
 			Before: syncdecide.Held{Presence: syncdecide.Has, Facts: *facts},
 		},
-		Action: syncdomain.Action{
-			Type: syncdomain.ActionLocalDelete, ItemType: row.ItemType, DriveID: row.DriveID, ItemID: row.ItemID, Path: row.Path,
-		},
+		Path: row.Path,
 	}
 }
 

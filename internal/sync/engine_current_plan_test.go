@@ -20,6 +20,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -27,7 +28,7 @@ import (
 func seedStaleRetryAndBlockScopeForCurrentPlanTest(t *testing.T, ctx context.Context, eng *testEngine) {
 	t.Helper()
 
-	_, err := eng.store.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("stale.txt", "", syncdomain.ActionUpload), func(int) time.Duration { return time.Minute })
+	_, err := eng.store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{Work: testRetryWork("stale.txt", "", "make on OneDrive")}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
 	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
@@ -272,7 +273,7 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 	err = synctest.RunWithin(t, ctx, "bootstrap to fail on the closed store", func(runCtx context.Context) error {
 		return rt.bootstrapSync(runCtx, &runPipeline{
 			bl:          bl,
-			completions: make(chan syncdomain.ActionCompletion),
+			completions: make(chan syncexec.Completion),
 		})
 	})
 	require.Error(t, err)
@@ -287,7 +288,7 @@ func TestBootstrapSync_RequiresStartupSyncedState(t *testing.T) {
 	setupWatchEngine(t, eng)
 
 	err := testEngineFlow(t, eng).bootstrapSync(t.Context(), &runPipeline{
-		completions: make(chan syncdomain.ActionCompletion),
+		completions: make(chan syncexec.Completion),
 	})
 	require.Error(t, err)
 	require.ErrorContains(t, err, "bootstrap requires startup synced state")

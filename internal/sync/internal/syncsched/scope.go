@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -70,7 +71,7 @@ func NewScopeState(nowFunc func() time.Time, logger *slog.Logger) *ScopeState {
 //   - outage 5xx (no Retry-After), or a request OneDrive never answered (its
 //     server answer is the outage's) → sliding window service (5 unique
 //     paths / 30s); 501/505 refusals are excluded
-func (ss *ScopeState) UpdateScope(r *syncdomain.ActionCompletion) syncdomain.ScopeUpdateResult {
+func (ss *ScopeState) UpdateScope(r *syncexec.Completion) syncdomain.ScopeUpdateResult {
 	answer := r.ServerAnswer
 	switch {
 	case answer == syncdomain.ServerAnswerThrottled:

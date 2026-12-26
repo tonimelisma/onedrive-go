@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -88,27 +89,21 @@ func (rt *engineFlow) retryTimerChan() <-chan struct{} {
 // until a later try goes through (leftSteps), preserves the raw error for the
 // final Report, and records a failure kept as retry work for the end-of-pass
 // summary (logFailureSummary).
-func (flow *engineFlow) recordError(decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion) {
+func (flow *engineFlow) recordError(decision *syncdomain.ResultDecision, r *syncexec.Completion) {
 	flow.results.failed++
-	if r != nil {
-		if flow.results.open == nil {
-			flow.results.open = map[int64]openFailure{}
-		}
-		flow.results.open[r.ActionID] = openFailure{
-			item:       flow.steps.itemOf(r.ActionID),
-			kept:       decision != nil && failureKeptForRetry(decision.Class),
-			awaitsUser: decision != nil && failureAwaitsUser(decision, r),
-		}
+	if flow.results.open == nil {
+		flow.results.open = map[int64]openFailure{}
 	}
-	if r == nil {
-		return
+	flow.results.open[r.ID] = openFailure{
+		item:       r.Step.Item,
+		kept:       failureKeptForRetry(decision.Class),
+		awaitsUser: failureAwaitsUser(decision, r),
 	}
-
 	if r.Err != nil {
 		flow.results.errors = append(flow.results.errors, r.Err)
 	}
 
-	if decision == nil || decision.Persistence != syncdomain.PersistRetryWork {
+	if decision.Persistence != syncdomain.PersistRetryWork {
 		return
 	}
 

@@ -5,7 +5,9 @@ import (
 	"fmt"
 
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // applyTrialReleaseDecision is a successful trial: it releases the next ramp
@@ -15,29 +17,27 @@ import (
 // leaving it queued.
 func (flow *engineFlow) applyTrialReleaseDecision(
 	ctx context.Context,
-	current *syncdomain.TrackedAction,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 	trialScopeKey syncdomain.ScopeKey,
-) ([]*syncdomain.TrackedAction, error) {
-	batch, err := flow.releaseScopeBatch(ctx, trialScopeKey, r.TrialScopeGeneration)
+) ([]*syncexec.StepWork, error) {
+	batch, err := flow.releaseScopeBatch(ctx, trialScopeKey, r.TrialGeneration)
 	if err != nil {
 		return batch, err
 	}
 
-	return batch, flow.applyCompletionSuccess(ctx, current, r)
+	return batch, flow.applyCompletionSuccess(ctx, r)
 }
 
 func (flow *engineFlow) applyTrialExtendDecision(
 	ctx context.Context,
-	current *syncdomain.TrackedAction,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 	trialScopeKey syncdomain.ScopeKey,
 ) error {
-	flow.sched.Finished(current)
-	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkForCompletion(r), trialScopeKey); err != nil {
+	flow.sched.Finished(r.StepWork)
+	if err := flow.persistBlockedRetryWork(ctx, retryWorkOf(r.StepWork), trialScopeKey); err != nil {
 		return err
 	}
-	if err := flow.holdActionUnderScope(ctx, current, r, trialScopeKey); err != nil {
+	if err := flow.holdActionUnderScope(ctx, r, trialScopeKey); err != nil {
 		return err
 	}
 
@@ -46,21 +46,20 @@ func (flow *engineFlow) applyTrialExtendDecision(
 
 func (flow *engineFlow) applyTrialRearmOrDiscardDecision(
 	ctx context.Context,
-	current *syncdomain.TrackedAction,
 	decision *syncdomain.ResultDecision,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 	bl syncdomain.SyncedState,
 	trialScopeKey syncdomain.ScopeKey,
 ) error {
-	flow.sched.Finished(current)
+	flow.sched.Finished(r.StepWork)
 	reclassified, persisted, err := flow.applyTrialReclassification(ctx, decision, r, bl)
 	if err != nil {
 		return err
 	}
 	if !persisted {
-		return flow.applyTrialRetryFallback(ctx, current, decision, r, trialScopeKey)
+		return flow.applyTrialRetryFallback(ctx, decision, r, trialScopeKey)
 	}
-	flow.holdActionFromPersistedRetryState(current, reclassified)
+	flow.holdActionFromPersistedRetryState(r.StepWork, reclassified)
 
 	return flow.rearmOrDiscardScope(ctx, trialScopeKey)
 }
@@ -76,9 +75,8 @@ func (flow *engineFlow) applyTrialRearmOrDiscardDecision(
 // rearmed or discarded.
 func (flow *engineFlow) applyTrialRetryFallback(
 	ctx context.Context,
-	current *syncdomain.TrackedAction,
 	decision *syncdomain.ResultDecision,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 	trialScopeKey syncdomain.ScopeKey,
 ) error {
 	if decision.Persistence != syncdomain.PersistRetryWork {
@@ -108,7 +106,7 @@ func (flow *engineFlow) applyTrialRetryFallback(
 		activation = prepared
 	}
 
-	persisted, err := flow.persistAndHoldFailure(ctx, current, persistAs, r, activation)
+	persisted, err := flow.persistAndHoldFailure(ctx, persistAs, r, activation)
 	if err != nil {
 		return err
 	}
@@ -137,9 +135,9 @@ func shouldTransitionTrialFallbackScope(decision *syncdomain.ResultDecision) boo
 func (flow *engineFlow) applyTrialReclassification(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
-	r *syncdomain.ActionCompletion,
+	r *syncexec.Completion,
 	bl syncdomain.SyncedState,
-) (row *syncdomain.RetryWorkRow, persisted bool, err error) {
+) (row *syncstore.RetryWorkRow, persisted bool, err error) {
 	row, persisted, err = flow.applyTrialPermissionReclassification(ctx, r, bl)
 	if err != nil || persisted {
 		return row, persisted, err
@@ -154,7 +152,7 @@ func (flow *engineFlow) applyTrialReclassification(
 		if err != nil {
 			return nil, false, err
 		}
-		row, err := flow.recordActivatingBlockedRetryWork(ctx, syncdomain.RetryWorkForCompletion(r), activation)
+		row, err := flow.recordActivatingBlockedRetryWork(ctx, retryWorkOf(r.StepWork), activation)
 		if err != nil {
 			return nil, false, err
 		}

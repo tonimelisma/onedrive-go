@@ -1,5 +1,7 @@
 package syncdomain
 
+import "slices"
+
 type scopeFamily string
 
 const (
@@ -225,69 +227,35 @@ func (d scopeDescriptor) Humanize() string {
 	}
 }
 
-func (d scopeDescriptor) BlocksAction(
-	path string,
-	throttleTargetKey string,
-	actionType ActionType,
-) bool {
+// Touch is what a scope must know of a step to say whether it stops it.
+type Touch struct {
+	// Target is the drive its requests go to (ThrottleTarget).
+	Target string
+	// OneDrive is whether it changes OneDrive, not this computer.
+	OneDrive bool
+	// Content is whether it moves the content of a file to the side it changes.
+	Content bool
+	// Paths are where it takes the item from and puts it.
+	Paths []string
+}
+
+func (d scopeDescriptor) blocks(t *Touch) bool {
+	within := func(path string) bool { return PathInScope(path, d.SubjectValue) }
 	switch d.Family {
-	case scopeFamilyUnknown:
-		return false
 	case scopeFamilyService:
 		return true
 	case scopeFamilyThrottleTarget:
-		return throttleTargetKey != "" && throttleTargetKey == d.SubjectValue
+		return t.Target != "" && t.Target == d.SubjectValue
 	case scopeFamilyDiskLocal:
-		return actionType == ActionDownload
-	case scopeFamilyDeleteSafety:
-		return false
+		return t.Content && !t.OneDrive
 	case scopeFamilyQuotaOwn:
-		return actionType == ActionUpload
+		return t.Content && t.OneDrive
 	case scopeFamilyPermDir:
-		if d.Access == scopeAccessRead {
-			return false
-		}
-		return PathInScope(path, d.SubjectValue) && localWriteScopeBlocksAction(actionType)
+		return d.Access != scopeAccessRead && !t.OneDrive && slices.ContainsFunc(t.Paths, within)
 	case scopeFamilyPermRemote:
-		if d.Access == scopeAccessRead {
-			return false
-		}
-		return PathInScope(path, d.SubjectValue) && RemoteWriteScopeBlocksAction(actionType)
-	default:
-		return false
+		return d.Access != scopeAccessRead && t.OneDrive && slices.ContainsFunc(t.Paths, within)
+	case scopeFamilyUnknown, scopeFamilyDeleteSafety:
 	}
-}
 
-func localWriteScopeBlocksAction(actionType ActionType) bool {
-	switch actionType {
-	case ActionDownload,
-		ActionLocalDelete,
-		ActionLocalMove,
-		ActionConflictCopy,
-		ActionFolderCreate:
-		return true
-	case ActionUpload,
-		ActionRemoteDelete,
-		ActionRemoteMove:
-		return false
-	default:
-		panic(OutsideTheEnum(actionType))
-	}
-}
-
-func RemoteWriteScopeBlocksAction(actionType ActionType) bool {
-	switch actionType {
-	case ActionUpload,
-		ActionRemoteDelete,
-		ActionRemoteMove,
-		ActionFolderCreate:
-		return true
-	case ActionDownload,
-		ActionLocalDelete,
-		ActionLocalMove,
-		ActionConflictCopy:
-		return false
-	default:
-		panic(OutsideTheEnum(actionType))
-	}
+	return false
 }

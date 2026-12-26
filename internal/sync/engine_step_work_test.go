@@ -35,36 +35,11 @@ func openNewItem(t *testing.T, itemType syncdomain.ItemType) *stepWork {
 func TestForecast_RefusesAnItemOfAnUnknownType(t *testing.T) {
 	t.Parallel()
 
-	for itemType, wants := range map[syncdomain.ItemType]error{
-		syncdomain.ItemTypeFile: nil, syncdomain.ItemTypeFolder: nil, syncdomain.ItemType(99): errUnknownStep,
-	} {
-		err := openNewItem(t, itemType).forecast(func(*syncexec.StepWork) {})
-		require.ErrorIs(t, err, wants, "%s", itemType)
-		if wants != nil {
-			require.ErrorContains(t, err, "new.txt")
-		}
-	}
-}
-
-// Validates: R-6.2.16
-func TestCheckStep_RefusesWhatNoOperationCarriesOut(t *testing.T) {
-	t.Parallel()
-
-	steps := openNewItem(t, syncdomain.ItemTypeFile)
-	for name, step := range map[string]syncdecide.Step{
-		"an unknown kind":            {Item: 1, Kind: "copy", Side: syncdecide.Here},
-		"an unknown side":            {Item: 1, Kind: syncdecide.Make, Side: 7},
-		"a folder with file content": {Item: 1, Kind: syncdecide.Write, Side: syncdecide.Here, Type: syncdomain.ItemTypeFolder},
-	} {
-		err := steps.checkStep(&step)
-		require.ErrorIs(t, err, errUnknownStep, name)
-		require.ErrorContains(t, err, "new.txt", name)
-	}
-	for _, kind := range []syncdecide.StepKind{syncdecide.Make, syncdecide.Move, syncdecide.SetAside, syncdecide.Write, syncdecide.Delete} {
-		for _, side := range []syncdecide.Side{syncdecide.Here, syncdecide.OneDrive} {
-			require.NoError(t, steps.checkStep(&syncdecide.Step{Item: 1, Kind: kind, Side: side}), "%s on %d", kind, side)
-		}
-	}
+	ignore := func(*syncexec.StepWork) {}
+	require.NoError(t, openNewItem(t, syncdomain.ItemTypeFile).forecast(ignore))
+	require.NoError(t, openNewItem(t, syncdomain.ItemTypeFolder).forecast(ignore))
+	require.EqualError(t, openNewItem(t, syncdomain.ItemType(99)).forecast(ignore),
+		`sync: "new.txt": no operation carries this step out: make here, of a ItemType(99)`)
 }
 
 // A folder is named to OneDrive by its ID there, the synced folder itself by

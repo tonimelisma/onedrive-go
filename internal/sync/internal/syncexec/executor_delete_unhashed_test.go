@@ -15,9 +15,9 @@ import (
 
 // localDeleteAction is the delete of path here, planned for what planned says
 // of it: a file whose hashing failed has no hash.
-func localDeleteAction(path string, planned *HereForTest) *ActionForTest {
-	return &ActionForTest{
-		Type:   syncdomain.ActionLocalDelete,
+func localDeleteAction(path string, planned *HereForTest) *StepForTest {
+	return &StepForTest{
+		Does:   LocalDeleteForTest,
 		Path:   path,
 		ItemID: "item1",
 		Local:  planned,

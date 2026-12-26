@@ -1,6 +1,6 @@
 # Sync Store
 
-GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_waits.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/synced_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
+GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_waits.go, internal/sync/syncstore/retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/synced_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
 
 Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.8.8, R-2.8.17, R-2.12.7, R-2.10.33, R-2.10.48, R-2.10.50, R-2.10.49, R-2.15.1, R-6.5.1, R-6.5.2
 
@@ -83,7 +83,7 @@ been proven the same (`TestSteps_ANewDeviceNumberDeletesNothing`).
 ### What goes where the item goes
 
 What is remembered about an item is keyed by it. `retry_work` has one row for
-an item and a kind of action (`RetryWorkKey`): a file whose folder gets
+a step on an item (`syncdecide.Task`: the item, the side, the kind): a file whose folder gets
 another name keeps its attempts and its backoff
 (`TestSteps_ARetryFollowsItsItem`). Its paths say where the work was last, for
 `status`, and the prune against a plan gives back those that changed, so that an
@@ -181,7 +181,7 @@ key has no cascade, so a scope row
 cannot be deleted while blocked work references it: `DiscardScope` deletes
 the blocked rows first, a release clears the key of each row it makes ready,
 and `UpsertBlockScope` updates a scope row in place rather than replacing it.
-What the database cannot hold, a valid `ActionType` and every persisted block
+What the database cannot hold, every persisted block
 scope having at least one blocked row, the engine debug invariant pass
 asserts (`TestRetryWorkSchema_BlockedRowsReferenceTheirScopeRow`,
 `TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert`,

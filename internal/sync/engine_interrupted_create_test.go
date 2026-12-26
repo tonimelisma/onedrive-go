@@ -264,7 +264,7 @@ func TestRunOnce_RefusedCreateWaitsOnTheDurableCurveAndClearsItsIntent(t *testin
 			rows, err := eng.store.ListRetryWork(t.Context())
 			require.NoError(t, err)
 			require.Len(t, rows, 1)
-			assert.Equal(t, syncdomain.ActionUpload, rows[0].ActionType)
+			assert.Equal(t, "make on OneDrive", rows[0].String())
 			assert.Equal(t, tc.condition, rows[0].ConditionType)
 			assert.GreaterOrEqual(t, rows[0].NextRetryAt-clock.Now().UnixNano(), int64(durableRecheckDelay),
 				"a refusal waits on the durable curve")

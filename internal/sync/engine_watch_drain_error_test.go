@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Validates: R-2.11, R-6.10.10
@@ -77,7 +77,7 @@ func TestRunLoopSteps_ReturnsTheFailureThatEndedTheRun(t *testing.T) {
 	setWatchPhase(rt, runPhaseWatching)
 	replanReady := make(chan syncobserve.DirtyBatch)
 	close(replanReady)
-	completions := make(chan syncdomain.ActionCompletion)
+	completions := make(chan syncexec.Completion)
 	close(completions)
 
 	err := rt.runLoopSteps(t.Context(), &runPipeline{replanReady: replanReady, completions: completions}, nil, false)

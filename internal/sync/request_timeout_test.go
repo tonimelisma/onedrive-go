@@ -6,18 +6,17 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/synctest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // stalledGraphRequestError is the error graph returns for one item request
@@ -54,12 +53,12 @@ func TestClassifyResult_TransportTimeoutIsARequestTimeoutUntilTheRunEnds(t *test
 			err := stalledGraphRequestError(t, kind)
 			require.ErrorIs(t, err, context.DeadlineExceeded, "the transport's timeout has the shape of a deadline")
 
-			live := classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: err, HTTPStatus: syncexec.ExtractHTTPStatus(err)}))
+			live := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: err, HTTPStatus: syncexec.ExtractHTTPStatus(err)}))
 			assert.Equal(t, resultRequeue, live.Class, "%v", err)
 			assert.Equal(t, syncdomain.PersistRetryWork, live.Persistence)
 			assert.Equal(t, syncdomain.IssueRequestTimeout, live.ConditionType)
 
-			ended := classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: err, HTTPStatus: syncexec.ExtractHTTPStatus(err), RunEnded: true}))
+			ended := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: err, HTTPStatus: syncexec.ExtractHTTPStatus(err), RunEnded: true}))
 			assert.Equal(t, resultShutdown, ended.Class)
 		})
 	}

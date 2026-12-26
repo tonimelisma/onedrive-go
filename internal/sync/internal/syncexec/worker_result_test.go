@@ -19,16 +19,18 @@ func TestWorkerPool_SendResultCountsLivePreconditionSupersededByCapability(t *te
 	collector := perf.NewCollector(nil)
 	pool := NewWorkerPool(WorkerPoolInputs{Logger: syncfixture.TestLogger(t), CompletionBuffer: 2, Perf: collector})
 
-	pool.sendResult(t.Context(), &syncdomain.TrackedAction{
-		ID:     1,
-		Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "local.txt"},
+	pool.sendResult(t.Context(), &StepWork{
+		ID:   1,
+		Step: UploadForTest(0),
+		Path: "local.txt",
 	}, &Outcome{
 		Err:        stalePreconditionError("upload source changed"),
 		Capability: syncdomain.PermissionCapabilityLocalRead,
 	}, syncdomain.ErrActionPreconditionChanged)
-	pool.sendResult(t.Context(), &syncdomain.TrackedAction{
-		ID:     2,
-		Action: syncdomain.Action{Type: syncdomain.ActionRemoteDelete, Path: "remote.txt"},
+	pool.sendResult(t.Context(), &StepWork{
+		ID:   2,
+		Step: RemoteDeleteForTest(0),
+		Path: "remote.txt",
 	}, &Outcome{
 		Err:        stalePreconditionError("remote source changed"),
 		Capability: syncdomain.PermissionCapabilityRemoteRead,
@@ -51,15 +53,17 @@ func TestWorkerPool_SendResultDoesNotGuessLivePreconditionSourceWithoutCapabilit
 	collector := perf.NewCollector(nil)
 	pool := NewWorkerPool(WorkerPoolInputs{Logger: syncfixture.TestLogger(t), CompletionBuffer: 2, Perf: collector})
 
-	pool.sendResult(t.Context(), &syncdomain.TrackedAction{
-		ID:     1,
-		Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "local.txt"},
+	pool.sendResult(t.Context(), &StepWork{
+		ID:   1,
+		Step: UploadForTest(0),
+		Path: "local.txt",
 	}, &Outcome{
 		Err: stalePreconditionError("upload source changed"),
 	}, syncdomain.ErrActionPreconditionChanged)
-	pool.sendResult(t.Context(), &syncdomain.TrackedAction{
-		ID:     2,
-		Action: syncdomain.Action{Type: syncdomain.ActionDownload, Path: "remote.txt"},
+	pool.sendResult(t.Context(), &StepWork{
+		ID:   2,
+		Step: DownloadForTest(0),
+		Path: "remote.txt",
 	}, &Outcome{
 		Err: stalePreconditionError("download target changed"),
 	}, syncdomain.ErrActionPreconditionChanged)

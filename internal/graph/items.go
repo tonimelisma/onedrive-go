@@ -265,8 +265,7 @@ func (d *driveItemResponse) toItem(logger *slog.Logger) Item {
 	//
 	// Both DriveID and ParentDriveID come from parentReference.driveId — the
 	// Graph API only provides one drive identifier per item. For same-drive
-	// items these are always equal. Cross-drive resolution (e.g. shared items)
-	// happens at a higher layer (sync's resolveParentDriveID).
+	// items these are always equal.
 	if d.ParentReference != nil {
 		item.DriveID = driveid.New(d.ParentReference.DriveID)
 		item.ParentID = itemID(d.ParentReference.ID)

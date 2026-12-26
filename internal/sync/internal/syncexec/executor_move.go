@@ -24,7 +24,7 @@ import (
 // ExecuteMove renames an entry here, a conflict copy included, or moves the
 // item on OneDrive.
 func (e *Executor) ExecuteMove(ctx context.Context, work *StepWork) Outcome {
-	if work.Type == syncdomain.ActionRemoteMove {
+	if work.Step.Side == syncdecide.OneDrive {
 		return e.ExecuteRemoteMove(ctx, work)
 	}
 
@@ -312,7 +312,7 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) Outcom
 	// would otherwise keep failing the move. Files keep the conditional.
 	sourceETag := ""
 	if !folder {
-		if sourceETag, err = heldTo(live, work.ItemID, "remote move"); err != nil {
+		if sourceETag, err = heldTo(live, work.ItemID(), "remote move"); err != nil {
 			return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
 		}
 	}
@@ -322,7 +322,7 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) Outcom
 	}
 	// The live modification time rides along: a rename on OneDrive otherwise
 	// resets it to now, and the next comparison would see a change.
-	item, err := e.items.MoveItemIfMatch(ctx, driveID, work.ItemID, newParentID, newName, graph.MoveOptions{
+	item, err := e.items.MoveItemIfMatch(ctx, driveID, work.ItemID(), newParentID, newName, graph.MoveOptions{
 		IfMatch:      sourceETag,
 		KeepModified: live.ModifiedAt,
 	})
@@ -335,7 +335,7 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) Outcom
 			e.forgetNote(ctx, work)
 
 			return e.failed(
-				work, stalePreconditionError("remote move item %s changed before mutation", work.ItemID),
+				work, stalePreconditionError("remote move item %s changed before mutation", work.ItemID()),
 				syncdomain.PermissionCapabilityRemoteWrite,
 			)
 		}

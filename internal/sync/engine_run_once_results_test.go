@@ -29,41 +29,31 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	runner := newEngineFlow(eng.flowInputs())
-	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 16)
+	runner.dispatchCh = make(chan *syncexec.StepWork, 16)
 
-	for _, actionID := range []int64{1, 2, 3} {
-		runner.sched.Running(runner.sched.Track(&syncdomain.Action{
-			Item: syncfixture.ItemAt("action.txt"),
+	for range 3 {
+		runner.sched.Running(runner.sched.Track(&syncexec.StepWork{
+			Step: syncexec.UploadForTest(syncfixture.ItemAt("action.txt")),
 			Path: "action.txt",
-			Type: syncdomain.ActionUpload,
-		}, actionID))
+		}))
 	}
 
-	results := make(chan syncdomain.ActionCompletion, 3)
-	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID:   1,
-		Item:       syncfixture.ItemAt("a.txt"),
-		Path:       "a.txt",
-		ActionType: syncdomain.ActionUpload,
+	results := make(chan syncexec.Completion, 3)
+	results <- *syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("a.txt")), Path: "a.txt"},
 		HTTPStatus: http.StatusBadGateway,
 		Err:        graph.ErrServerError,
 		ErrMsg:     "fail-1",
 	})
-	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID:   2,
-		Item:       syncfixture.ItemAt("b.txt"),
-		Path:       "b.txt",
-		ActionType: syncdomain.ActionUpload,
+	results <- *syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{ID: 2, Step: syncexec.UploadForTest(syncfixture.ItemAt("b.txt")), Path: "b.txt"},
 		HTTPStatus: http.StatusBadGateway,
 		Err:        graph.ErrServerError,
 		ErrMsg:     "fail-2",
 	})
-	results <- syncdomain.ActionCompletion{
-		ActionID:   3,
-		Item:       syncfixture.ItemAt("c.txt"),
-		Path:       "c.txt",
-		ActionType: syncdomain.ActionDownload,
-		Success:    true,
+	results <- syncexec.Completion{
+		StepWork: &syncexec.StepWork{ID: 3, Step: syncexec.DownloadForTest(syncfixture.ItemAt("c.txt")), Path: "c.txt"},
+		Success:  true,
 	}
 	close(results)
 
@@ -85,37 +75,28 @@ func TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady(t *testing
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	runner := newEngineFlow(eng.flowInputs())
-	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
+	runner.dispatchCh = make(chan *syncexec.StepWork)
 
-	runner.sched.Running(runner.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("root.txt"),
+	runner.sched.Running(runner.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")),
 		Path: "root.txt",
-	}, 1))
-	queued := runner.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("queued.txt"),
+	}))
+	queued := runner.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("queued.txt")),
 		Path: "queued.txt",
-	}, 2)
-	runner.sched.Running(runner.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionDownload,
-		Item: syncfixture.ItemAt("auth.txt"),
+	})
+	runner.sched.Running(runner.sched.Track(&syncexec.StepWork{
+		Step: syncexec.DownloadForTest(syncfixture.ItemAt("auth.txt")),
 		Path: "auth.txt",
-	}, 3))
+	}))
 
-	results := make(chan syncdomain.ActionCompletion, 2)
-	results <- syncdomain.ActionCompletion{
-		ActionID:   1,
-		Item:       syncfixture.ItemAt("root.txt"),
-		Path:       "root.txt",
-		ActionType: syncdomain.ActionUpload,
-		Success:    true,
+	results := make(chan syncexec.Completion, 2)
+	results <- syncexec.Completion{
+		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
+		Success:  true,
 	}
-	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID:   3,
-		Item:       syncfixture.ItemAt("auth.txt"),
-		Path:       "auth.txt",
-		ActionType: syncdomain.ActionDownload,
+	results <- *syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork:   &syncexec.StepWork{ID: 3, Step: syncexec.DownloadForTest(syncfixture.ItemAt("auth.txt")), Path: "auth.txt"},
 		HTTPStatus: http.StatusUnauthorized,
 		Err:        graph.ErrUnauthorized,
 		ErrMsg:     "unauthorized",
@@ -123,7 +104,7 @@ func TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady(t *testing
 	close(results)
 
 	err := synctest.RunWithin(t, t.Context(), "the results loop to stop on the unauthorized completion", func(ctx context.Context) error {
-		return runner.runUntilSettled(ctx, &runPipeline{completions: results}, []*syncdomain.TrackedAction{queued})
+		return runner.runUntilSettled(ctx, &runPipeline{completions: results}, []*syncexec.StepWork{queued})
 	})
 	require.ErrorIs(t, err, graph.ErrUnauthorized)
 	assert.Equal(t, 0, runner.sched.InFlight())
@@ -207,25 +188,21 @@ func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry(t *testing.
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	runner := newEngineFlow(eng.flowInputs())
-	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
+	runner.dispatchCh = make(chan *syncexec.StepWork, 1)
 
-	root := runner.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("root.txt"),
+	root := runner.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")),
 		Path: "root.txt",
-	}, 1)
+	})
 	runner.sched.Running(root)
 
-	err := runner.handleActionCompletion(
+	err := runner.handleCompletion(
 		t.Context(),
 		&runPipeline{},
-		syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			ActionID:   1,
-			Item:       syncfixture.ItemAt("root.txt"),
-			Path:       "root.txt",
-			ActionType: syncdomain.ActionUpload,
-			Err:        syncdomain.ErrActionPreconditionChanged,
-			ErrMsg:     "source changed",
+		syncexec.CompletionForTest(&syncexec.Completion{
+			StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
+			Err:      syncdomain.ErrActionPreconditionChanged,
+			ErrMsg:   "source changed",
 		}),
 	)
 
@@ -244,19 +221,18 @@ func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry(t *testing.
 // Validates: R-2.10.5
 //
 //stress:repeat
-func TestEngineFlow_CompleteOutboxAsShutdown_CompletesTrackedActions(t *testing.T) {
+func TestEngineFlow_CompleteOutboxAsShutdown_CompletesEveryStep(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	root := flow.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("root.txt"),
+	root := flow.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")),
 		Path: "root.txt",
-	}, 1)
+	})
 
-	flow.completeOutboxAsShutdown([]*syncdomain.TrackedAction{root})
+	flow.completeOutboxAsShutdown([]*syncexec.StepWork{root})
 
 	assert.Equal(t, 0, flow.sched.InFlight())
 }
@@ -264,36 +240,31 @@ func TestEngineFlow_CompleteOutboxAsShutdown_CompletesTrackedActions(t *testing.
 // Validates: R-2.10.5, R-6.8
 //
 //stress:repeat
-func TestHandleActionCompletion_AfterFatalReleasesNothing(t *testing.T) {
+func TestHandleCompletion_AfterFatalReleasesNothing(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	runner := newEngineFlow(eng.flowInputs())
-	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
+	runner.dispatchCh = make(chan *syncexec.StepWork, 1)
 
-	runner.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("root.txt"),
+	runner.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")),
 		Path: "root.txt",
-	}, 1)
+	})
 
-	held := runner.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("held.txt"),
+	held := runner.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("held.txt")),
 		Path: "held.txt",
-	}, 2)
+	})
 	runner.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
 	require.True(t, runner.endAfter(t.Context(), assert.AnError))
 	_, err := runner.handleDrainingCompletion(
 		t.Context(),
 		&runPipeline{},
-		&syncdomain.ActionCompletion{
-			ActionID:   1,
-			Item:       syncfixture.ItemAt("root.txt"),
-			Path:       "root.txt",
-			ActionType: syncdomain.ActionUpload,
-			Success:    true,
+		&syncexec.Completion{
+			StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
+			Success:  true,
 		},
 		true,
 	)
@@ -302,30 +273,28 @@ func TestHandleActionCompletion_AfterFatalReleasesNothing(t *testing.T) {
 	require.ErrorIs(t, runner.loop.failed, assert.AnError)
 	assert.Empty(t, runner.outbox, "a stopping run dispatches nothing")
 	assert.Equal(t, 1, runner.sched.InFlight(), "the work that is due stays held for the next sync")
-	assert.True(t, runner.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&held.Action).Key()))
+	assert.True(t, runner.sched.IsHeldForTest(held.Step.Task()))
 }
 
 // Validates: R-2.10.5, R-6.8
 //
 //stress:repeat
-func TestHandleActionCompletion_AfterCancelReleasesNothing(t *testing.T) {
+func TestHandleCompletion_AfterCancelReleasesNothing(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	runner := newEngineFlow(eng.flowInputs())
-	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
+	runner.dispatchCh = make(chan *syncexec.StepWork, 1)
 
-	runner.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("root.txt"),
+	runner.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")),
 		Path: "root.txt",
-	}, 1)
+	})
 
-	held := runner.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("held.txt"),
+	held := runner.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("held.txt")),
 		Path: "held.txt",
-	}, 2)
+	})
 	runner.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -335,12 +304,9 @@ func TestHandleActionCompletion_AfterCancelReleasesNothing(t *testing.T) {
 	_, err := runner.handleDrainingCompletion(
 		ctx,
 		&runPipeline{},
-		&syncdomain.ActionCompletion{
-			ActionID:   1,
-			Item:       syncfixture.ItemAt("root.txt"),
-			Path:       "root.txt",
-			ActionType: syncdomain.ActionUpload,
-			Success:    true,
+		&syncexec.Completion{
+			StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
+			Success:  true,
 		},
 		true,
 	)
@@ -348,7 +314,7 @@ func TestHandleActionCompletion_AfterCancelReleasesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, runner.outbox, "a stopping run dispatches nothing")
 	assert.Equal(t, 1, runner.sched.InFlight(), "the work that is due stays held for the next sync")
-	assert.True(t, runner.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&held.Action).Key()))
+	assert.True(t, runner.sched.IsHeldForTest(held.Step.Task()))
 }
 
 // Validates: R-2.10.33
@@ -359,28 +325,24 @@ func TestRunUntilSettled_ReleasesDueHeldWorkBeforeBlocking(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	runner := newEngineFlow(eng.flowInputs())
-	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
+	runner.dispatchCh = make(chan *syncexec.StepWork, 1)
 
-	action := runner.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Item: syncfixture.ItemAt("retry.txt"),
+	action := runner.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("retry.txt")),
 		Path: "retry.txt",
-	}, 1)
+	})
 	runner.sched.Hold(action, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
 	ctx, cancel := context.WithCancel(t.Context())
-	results := make(chan syncdomain.ActionCompletion, 1)
+	results := make(chan syncexec.Completion, 1)
 
 	synctest.RunInBackground(t, ctx, func(workerCtx context.Context) error {
 		defer close(results)
 		select {
 		case dispatched := <-runner.dispatchCh:
-			results <- syncdomain.ActionCompletion{
-				ActionID:   dispatched.ID,
-				Item:       syncfixture.ItemAt(dispatched.Action.Path),
-				Path:       dispatched.Action.Path,
-				ActionType: dispatched.Action.Type,
-				Success:    true,
+			results <- syncexec.Completion{
+				StepWork: dispatched,
+				Success:  true,
 			}
 			cancel()
 		case <-workerCtx.Done():

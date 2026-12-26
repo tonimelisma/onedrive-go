@@ -14,7 +14,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -61,7 +60,7 @@ func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T
 	e, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
-	work := (&ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
+	work := (&StepForTest{Does: UploadForTest, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
 	_, uploadErr := e.UploadNewFileForTest(actionCtx, work,
 		driveid.New(syncfixture.TestDriveID), GraphRootID, "doc.txt", local)
 	require.ErrorIs(t, uploadErr, context.Canceled)
@@ -91,7 +90,7 @@ func TestUploadNewFile_CanceledCreateKeepsItsIntentQuietly(t *testing.T) {
 	e, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
-	work := (&ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
+	work := (&StepForTest{Does: UploadForTest, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
 	_, uploadErr := e.UploadNewFileForTest(actionCtx, work,
 		driveid.New(syncfixture.TestDriveID), GraphRootID, "doc.txt", local)
 	require.ErrorIs(t, uploadErr, context.Canceled)

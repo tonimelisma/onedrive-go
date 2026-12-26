@@ -211,7 +211,7 @@ func NewExecution(cfg *ExecutorConfig) *Executor {
 
 // ExecuteFolderCreate dispatches to local or remote folder creation.
 func (e *Executor) ExecuteFolderCreate(ctx context.Context, work *StepWork) Outcome {
-	if work.CreateSide == syncdomain.CreateLocal {
+	if work.Step.Side == syncdecide.Here {
 		return e.createLocalFolder(work)
 	}
 

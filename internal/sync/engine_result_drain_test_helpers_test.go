@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -17,7 +18,7 @@ import (
 // cancels the loop and waits for it to return; only the loop's goroutine
 // owns the scope ledger, so a test reads the ledger after stop. Calling stop
 // again does nothing.
-func startDrainLoop(t *testing.T) (chan syncdomain.ActionCompletion, func(), *testEngine) {
+func startDrainLoop(t *testing.T) (chan syncexec.Completion, func(), *testEngine) {
 	t.Helper()
 
 	eng := newSingleOwnerEngine(t)
@@ -25,7 +26,7 @@ func startDrainLoop(t *testing.T) (chan syncdomain.ActionCompletion, func(), *te
 	rt.sched.ResetWindows()
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	results := make(chan syncdomain.ActionCompletion, 16)
+	results := make(chan syncexec.Completion, 16)
 
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
@@ -52,9 +53,9 @@ func runResultDrainLoopForTest(
 	ctx context.Context,
 	rt *engineFlow,
 	bl syncdomain.SyncedState,
-	results <-chan syncdomain.ActionCompletion,
+	results <-chan syncexec.Completion,
 ) {
-	var outbox []*syncdomain.TrackedAction
+	var outbox []*syncexec.StepWork
 
 	for {
 		if len(outbox) == 0 {
@@ -78,8 +79,8 @@ func runResultDrainLoopIdleForTest(
 	ctx context.Context,
 	rt *engineFlow,
 	bl syncdomain.SyncedState,
-	results <-chan syncdomain.ActionCompletion,
-) ([]*syncdomain.TrackedAction, bool) {
+	results <-chan syncexec.Completion,
+) ([]*syncexec.StepWork, bool) {
 	select {
 	case workerResult, ok := <-results:
 		if !ok {
@@ -103,9 +104,9 @@ func runResultDrainLoopWithOutboxForTest(
 	ctx context.Context,
 	rt *engineFlow,
 	bl syncdomain.SyncedState,
-	results <-chan syncdomain.ActionCompletion,
-	outbox []*syncdomain.TrackedAction,
-) ([]*syncdomain.TrackedAction, bool) {
+	results <-chan syncexec.Completion,
+	outbox []*syncexec.StepWork,
+) ([]*syncexec.StepWork, bool) {
 	select {
 	case rt.dispatchCh <- outbox[0]:
 		return outbox[1:], false
@@ -131,9 +132,9 @@ func appendDrainOutcome(
 	rt *engineFlow,
 	ctx context.Context,
 	bl syncdomain.SyncedState,
-	outbox []*syncdomain.TrackedAction,
-	workerResult *syncdomain.ActionCompletion,
-) ([]*syncdomain.TrackedAction, bool) {
+	outbox []*syncexec.StepWork,
+	workerResult *syncexec.Completion,
+) ([]*syncexec.StepWork, bool) {
 	ready, completionErr := rt.applyRuntimeCompletionStage(ctx, workerResult, bl)
 	if completionErr != nil {
 		return outbox, true
@@ -148,9 +149,9 @@ func mustNoDrainLoopError(err error) {
 	}
 }
 
-// readReadyAction reads one TrackedAction from the ready channel with a
+// readReadyAction reads one step from the ready channel with a
 // race-detector-friendly timeout.
-func readReadyAction(t *testing.T, ready <-chan *syncdomain.TrackedAction) *syncdomain.TrackedAction {
+func readReadyAction(t *testing.T, ready <-chan *syncexec.StepWork) *syncexec.StepWork {
 	t.Helper()
 
 	select {
@@ -163,7 +164,7 @@ func readReadyAction(t *testing.T, ready <-chan *syncdomain.TrackedAction) *sync
 	return nil
 }
 
-func readReady(t *testing.T, ready <-chan *syncdomain.TrackedAction) {
+func readReady(t *testing.T, ready <-chan *syncexec.StepWork) {
 	t.Helper()
 	_ = readReadyAction(t, ready)
 }

@@ -248,10 +248,9 @@ func TestPermHandler_HandleLocalPermission_ProbesTheNFDNamedFolder(t *testing.T)
 		ph, syncRoot := newTestPermHandler(t, nil)
 		require.NoError(t, os.Mkdir(filepath.Join(syncRoot, syncfixture.NfdCafe), 0o750))
 
-		evidence := ph.handleLocalPermission(t.Context(), &syncdomain.ActionCompletion{
-			Path:       syncfixture.NfcCafe + "/file.txt",
-			ActionType: syncdomain.ActionDownload,
-			ErrMsg:     "permission denied",
+		evidence := ph.handleLocalPermission(t.Context(), &syncexec.Completion{
+			StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: syncfixture.NfcCafe + "/file.txt"},
+			ErrMsg:   "permission denied",
 		})
 
 		assert.Equal(t, permissionEvidenceFileDenied, evidence.Kind)
@@ -268,10 +267,9 @@ func TestPermHandler_HandleLocalPermission_ProbesTheNFDNamedFolder(t *testing.T)
 			return absDir == mount || strings.HasPrefix(absDir, mount+string(filepath.Separator))
 		})
 
-		evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-			Path:       syncfixture.NfcCafe + "/photos/a.jpg",
-			ActionType: syncdomain.ActionDownload,
-			Err:        &os.PathError{Op: "open", Path: "a.jpg", Err: syscall.EROFS},
+		evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncexec.Completion{
+			StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: syncfixture.NfcCafe + "/photos/a.jpg"},
+			Err:      &os.PathError{Op: "open", Path: "a.jpg", Err: syscall.EROFS},
 		}))
 
 		assert.Equal(t, permissionEvidenceBoundaryDenied, evidence.Kind)
@@ -303,9 +301,12 @@ func TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	syncfixture.WriteExecTestFile(t, syncRoot, syncfixture.NfdCafe+".txt", "back again\n")
 
-	action := &syncexec.ActionForTest{
-		Type: syncdomain.ActionRemoteDelete, Path: stored, ItemID: "item-a", DriveID: driveID,
-		Remote: &syncexec.ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+	action := &syncexec.StepForTest{
+		Does:    syncexec.RemoteDeleteForTest,
+		Path:    stored,
+		ItemID:  "item-a",
+		DriveID: driveID,
+		Remote:  &syncexec.ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
 	outcome := syncexec.NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
 

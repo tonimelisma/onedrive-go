@@ -18,6 +18,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-2.1.7
@@ -88,7 +89,7 @@ func TestRunOnce_AStepThatStaysStaleIsLeftWorkAndShownAsRetrying(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, client)
 	runScenarioPass(t, eng)
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "a.txt"), filepath.Join(syncRoot, "b.txt")))
-	retrying := func() []syncdomain.RetryWorkRow {
+	retrying := func() []syncstore.RetryWorkRow {
 		snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 		require.NoError(t, err)
 		return snapshot.RetryingWork

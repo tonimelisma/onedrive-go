@@ -13,12 +13,12 @@ import (
 func TestGroupBlockedRetryWork_GroupsAndNormalizesPaths(t *testing.T) {
 	t.Parallel()
 
-	grouped := GroupBlockedRetryWork([]syncdomain.RetryWorkRow{
-		{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Item: syncfixture.ItemAt("Shared/Docs/b.txt"), Path: "Shared/Docs/b.txt"},
-		{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt"},
-		{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt"},
-		{ScopeKey: syncdomain.SKService(), Path: ""},
-		{ScopeKey: syncdomain.ScopeKey{}, Item: syncfixture.ItemAt("ignored.txt"), Path: "ignored.txt"},
+	grouped := GroupBlockedRetryWork([]RetryWorkRow{
+		{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/b.txt"), "make on OneDrive", "Shared/Docs/b.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+		{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+		{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+		{ScopeKey: syncdomain.SKService()},
+		{RetryWork: RetryWorkForTest(syncfixture.ItemAt("ignored.txt"), "make on OneDrive", "ignored.txt", ""), ScopeKey: syncdomain.ScopeKey{}},
 	})
 
 	assert.Equal(t, map[syncdomain.ScopeKey]blockedRetryGroup{

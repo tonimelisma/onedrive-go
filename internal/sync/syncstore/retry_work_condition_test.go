@@ -23,12 +23,12 @@ func TestRecordRetryWorkFailure_KeepsTheConditionItWasRefusedFor(t *testing.T) {
 	ctx := t.Context()
 	delay := func(int) time.Duration { return time.Minute }
 
-	refused := &syncdomain.RetryWorkFailure{
-		Work:          syncdomain.RetryWork{Item: syncfixture.ItemAt("faults/deep"), Path: "faults/deep", ActionType: syncdomain.ActionFolderCreate},
+	refused := &RetryWorkFailure{
+		Work:          RetryWorkForTest(syncfixture.ItemAt("faults/deep"), "make on OneDrive", "faults/deep", ""),
 		ConditionType: syncdomain.IssuePathTooLong,
 	}
-	transient := &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWork{Item: syncfixture.ItemAt("docs/a.txt"), Path: "docs/a.txt", ActionType: syncdomain.ActionUpload},
+	transient := &RetryWorkFailure{
+		Work: RetryWorkForTest(syncfixture.ItemAt("docs/a.txt"), "make on OneDrive", "docs/a.txt", ""),
 	}
 	for range 3 {
 		row, err := store.RecordRetryWorkFailure(ctx, refused, delay)
@@ -40,7 +40,7 @@ func TestRecordRetryWorkFailure_KeepsTheConditionItWasRefusedFor(t *testing.T) {
 
 	rows, err := store.ListRetryWork(ctx)
 	require.NoError(t, err)
-	byPath := make(map[string]syncdomain.RetryWorkRow, len(rows))
+	byPath := make(map[string]RetryWorkRow, len(rows))
 	for _, row := range rows {
 		byPath[row.Path] = row
 	}
@@ -76,9 +76,9 @@ func TestProjectStoredConditionGroups_ActionableRetryWorkJoinsItsCondition(t *te
 		ObservationIssues: []syncdomain.ObservationIssueRow{
 			{Path: "faults/seven-levels", IssueType: syncdomain.IssuePathTooLong},
 		},
-		ActionableRetryWork: []syncdomain.RetryWorkRow{
-			{Item: syncfixture.ItemAt("faults/six-levels"), Path: "faults/six-levels", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 21},
-			{Item: syncfixture.ItemAt("perm/ro/into-ro.bin"), Path: "perm/ro/into-ro.bin", ActionType: syncdomain.ActionDownload, ConditionType: syncdomain.IssueLocalWriteDenied, AttemptCount: 1},
+		ActionableRetryWork: []RetryWorkRow{
+			{RetryWork: RetryWorkForTest(syncfixture.ItemAt("faults/six-levels"), "make on OneDrive", "faults/six-levels", ""), ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 21},
+			{RetryWork: RetryWorkForTest(syncfixture.ItemAt("perm/ro/into-ro.bin"), "make here", "perm/ro/into-ro.bin", ""), ConditionType: syncdomain.IssueLocalWriteDenied, AttemptCount: 1},
 		},
 	}}
 

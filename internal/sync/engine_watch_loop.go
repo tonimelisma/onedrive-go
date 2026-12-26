@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -18,7 +19,7 @@ import (
 func (rt *engineFlow) runUntilSettled(
 	ctx context.Context,
 	p *runPipeline,
-	initialOutbox []*syncdomain.TrackedAction,
+	initialOutbox []*syncexec.StepWork,
 ) error {
 	ticker := rt.deps.clock.NewTicker(quiescenceLogInterval)
 	defer syncdomain.StopTicker(ticker)
@@ -324,14 +325,14 @@ func (rt *engineFlow) handleWatchReplanSignal(
 func (rt *engineFlow) handleCompletionSignal(
 	ctx context.Context,
 	p *runPipeline,
-	completion *syncdomain.ActionCompletion,
+	completion *syncexec.Completion,
 	ok bool,
 ) (bool, error) {
 	if !ok {
 		return false, rt.handleCompletionsClosed(ctx, p)
 	}
 
-	return false, rt.handleActionCompletion(ctx, p, completion)
+	return false, rt.handleCompletion(ctx, p, completion)
 }
 
 func (rt *engineFlow) handleWatchLocalObservationBatchSignal(
@@ -411,7 +412,7 @@ func (rt *engineFlow) handleWatchObserverErrorSignal(
 	return false, rt.handleWatchObserverError(ctx, observerErr)
 }
 
-func (rt *engineFlow) appendReadyFrontier(ready []*syncdomain.TrackedAction) {
+func (rt *engineFlow) appendReadyFrontier(ready []*syncexec.StepWork) {
 	if rt.hasPendingReplan() {
 		rt.retireReadyFrontierForPendingReplan(ready)
 		return
@@ -495,7 +496,7 @@ func observerExitError(observerName string, err error) error {
 // every entry's target full under the slow start (R-6.8.25; a completion
 // wakes the loop), or every due entry parked on its admission instant
 // (R-6.8.24; the admit timer wakes the loop).
-func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncdomain.TrackedAction, int) {
+func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncexec.StepWork, int) {
 	outbox := rt.currentOutbox()
 	if len(outbox) == 0 {
 		rt.stopAdmitTimer()
@@ -538,10 +539,10 @@ func (rt *engineFlow) handleWatchReplanReady(
 	return nil
 }
 
-func (rt *engineFlow) handleActionCompletion(
+func (rt *engineFlow) handleCompletion(
 	ctx context.Context,
 	p *runPipeline,
-	completion *syncdomain.ActionCompletion,
+	completion *syncexec.Completion,
 ) error {
 	rt.loop.createAttempts.completed(completion, rt.deps.now())
 	hadPendingReplan := rt.hasPendingReplan()

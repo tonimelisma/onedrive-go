@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-2.10.33, R-6.8.10
@@ -42,7 +43,7 @@ func TestSteps_ARetryFollowsItsItem(t *testing.T) {
 	runScenarioPass(t, eng)
 	require.NoError(t, os.Mkdir(filepath.Join(root, "d", "new"), 0o750))
 
-	attempt := func() syncdomain.RetryWorkRow {
+	attempt := func() syncstore.RetryWorkRow {
 		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 		require.NoError(t, err)
 		rows, err := eng.store.ListRetryWork(t.Context())

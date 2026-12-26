@@ -3,6 +3,8 @@ package syncsched
 import (
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -20,77 +22,63 @@ const (
 
 // Admission is admission's decision for one ready action. ClearScopeKey is
 // the scope a trial no longer belongs to, whose blocked row the caller
-// clears; RetryWork is the action's work.
+// clears.
 type Admission struct {
-	Action        *syncdomain.TrackedAction
+	Work          *syncexec.StepWork
 	Kind          AdmissionKind
 	ScopeKey      syncdomain.ScopeKey
 	NextRetryAt   time.Time
 	ClearScopeKey syncdomain.ScopeKey
-	RetryWork     syncdomain.RetryWork
 }
 
 // Admit decides, at now, whether an action that can run dispatches or is
-// held: its durable retry row (row, which reports the row the run holds for
-// a key) holds it under the scope that blocked it or until its retry
-// deadline, and an active scope that blocks it holds it under that scope. A
+// held: its durable retry row (hold, which reports the scope a task waits for
+// or the time it is due) holds it under the scope that blocked it or until its
+// retry deadline, and an active scope that blocks it holds it under that scope. A
 // trial passes the scope it is the trial of.
 func (s *Scheduler) Admit(
 	now time.Time,
-	ta *syncdomain.TrackedAction,
-	row func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool),
+	work *syncexec.StepWork,
+	hold func(syncdecide.Task) (syncdomain.ScopeKey, time.Time),
 ) Admission {
 	decision := Admission{
-		Action:    ta,
-		Kind:      AdmitNow,
-		RetryWork: syncdomain.RetryWorkForAction(&ta.Action),
+		Work: work,
+		Kind: AdmitNow,
 	}
-	if ta.IsTrial && !ta.TrialScopeKey.IsZero() &&
-		!ta.TrialScopeKey.BlocksAction(ta.Action.Path, ta.Action.ThrottleTargetKey(), ta.Action.Type) {
-		decision.ClearScopeKey = ta.TrialScopeKey
+	if !work.Trial.IsZero() && !work.BlockedBy(work.Trial) {
+		decision.ClearScopeKey = work.Trial
 	}
 
-	admitPersisted(now, ta, &decision, row)
-	s.admitActiveScope(ta, &decision)
+	admitPersisted(now, work, &decision, hold)
+	s.admitActiveScope(work, &decision)
 
 	return decision
 }
 
 func admitPersisted(
 	now time.Time,
-	ta *syncdomain.TrackedAction,
+	work *syncexec.StepWork,
 	decision *Admission,
-	rowFor func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool),
+	hold func(syncdecide.Task) (syncdomain.ScopeKey, time.Time),
 ) {
-	row, ok := rowFor(decision.RetryWork.Key())
-	if !ok || (!decision.ClearScopeKey.IsZero() && row.ScopeKey == decision.ClearScopeKey) {
-		return
-	}
-
+	scope, due := hold(work.Step.Task())
 	switch {
-	case row.Blocked() &&
-		(!ta.IsTrial || ta.TrialScopeKey.IsZero() || row.ScopeKey != ta.TrialScopeKey):
+	case !scope.IsZero() && scope != work.Trial:
 		decision.Kind = HoldForScope
-		decision.ScopeKey = row.ScopeKey
-	case syncdomain.StoredTimeIsSet(row.NextRetryAt):
-		nextRetryAt := time.Unix(0, row.NextRetryAt)
-		if nextRetryAt.After(now) {
-			decision.Kind = HoldForRetry
-			decision.NextRetryAt = nextRetryAt
-		}
+		decision.ScopeKey = scope
+	case due.After(now):
+		decision.Kind = HoldForRetry
+		decision.NextRetryAt = due
 	}
 }
 
-func (s *Scheduler) admitActiveScope(ta *syncdomain.TrackedAction, decision *Admission) {
+func (s *Scheduler) admitActiveScope(work *syncexec.StepWork, decision *Admission) {
 	if decision.Kind != AdmitNow {
 		return
 	}
 
-	scopeKey := s.BlockingScope(ta)
-	if scopeKey.IsZero() {
-		return
-	}
-	if ta.IsTrial && !ta.TrialScopeKey.IsZero() && scopeKey == ta.TrialScopeKey {
+	scopeKey := s.BlockingScope(work)
+	if scopeKey.IsZero() || scopeKey == work.Trial {
 		return
 	}
 

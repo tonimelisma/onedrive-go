@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -56,12 +57,12 @@ func TestEngineLog_FollowsEachActionFromThePlanToItsResult(t *testing.T) {
 
 	capture := runLoggedBidirectionalPass(t)
 
-	for path, want := range map[string]struct{ actionType, side string }{
-		"local.txt":  {actionType: "upload", side: "local"},
-		"remote.txt": {actionType: "download", side: "remote"},
+	for path, want := range map[string]struct{ step, side string }{
+		"local.txt":  {step: "make on OneDrive", side: "local"},
+		"remote.txt": {step: "make here", side: "remote"},
 	} {
 		planned := requireOneRecord(t, capture, "action planned", path)
-		assert.Equal(t, want.actionType, planned.Attrs["action_type"])
+		assert.Equal(t, want.step, planned.Attrs["step"])
 		assert.Contains(t, planned.Attrs[want.side], "type=file", "the side that holds the file is the reason")
 		for _, message := range []string{"action admitted", "action dispatched", "action completed"} {
 			record := requireOneRecord(t, capture, message, path)
@@ -196,17 +197,19 @@ func TestEngineLog_NamesEachActionANewPlanRetires(t *testing.T) {
 	eng := newSingleOwnerEngineWith(t, func(inputs *engineInputs) { inputs.Logger = logger })
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	queued := rt.sched.Track(&syncdomain.Action{
-		Type: syncdomain.ActionDownload, Path: "old.txt", DriveID: eng.driveID, ItemID: "old-item",
-	}, 7)
+	queued := rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.DownloadForTest(0, "old-item"),
+		Path:    "old.txt",
+		DriveID: eng.driveID,
+	})
 	rt.sched.Queued(queued)
-	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
+	rt.replaceOutbox([]*syncexec.StepWork{queued})
 
 	rt.queuePendingReplan()
 
 	retired := requireOneRecord(t, capture, "action not run: a new plan replaces the one it is from", "old.txt")
-	assert.Equal(t, "7", retired.Attrs["action_id"])
-	assert.Equal(t, "download", retired.Attrs["action_type"])
+	assert.Equal(t, "1", retired.Attrs["action_id"])
+	assert.Equal(t, "make here", retired.Attrs["step"])
 }
 
 // A shared folder whose state changes says what it was, what it is and why.

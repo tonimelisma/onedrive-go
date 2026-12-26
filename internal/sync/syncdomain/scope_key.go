@@ -215,14 +215,8 @@ func (sk ScopeKey) Humanize() string {
 	return DescribeScopeKey(sk).Humanize()
 }
 
-// BlocksAction returns true if this scope key blocks the given action.
-func (sk ScopeKey) BlocksAction(
-	path string,
-	throttleTargetKey string,
-	actionType ActionType,
-) bool {
-	return DescribeScopeKey(sk).BlocksAction(path, throttleTargetKey, actionType)
-}
+// Blocks returns true if this scope key stops a step.
+func (sk ScopeKey) Blocks(step *Touch) bool { return DescribeScopeKey(sk).blocks(step) }
 
 // ScopeKeyForResult maps one action completion's server answer and target
 // drive to a ScopeKey. Returns the zero value for answers that are not scope

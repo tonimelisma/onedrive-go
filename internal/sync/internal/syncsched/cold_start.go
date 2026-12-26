@@ -1,6 +1,9 @@
 package syncsched
 
-import "github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+import (
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
 
 // A fresh plan opens into its backlog slowly (R-6.8.25). Measured on a
 // personal OneDrive on 2026-11-01: a cold start with eight transfer workers
@@ -25,7 +28,7 @@ import "github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 const ColdStartInitialAllowance = 2
 
 // coldStartRamp is one target's position in the slow start of the current
-// plan. A target is the drive a request goes to (Action.ThrottleTargetKey),
+// plan. A target is the drive a request goes to (StepWork.ThrottleTarget),
 // the unit Microsoft meters and the unit a throttle scope blocks.
 type coldStartRamp struct {
 	// allowance is how many of the target's actions may be in flight.
@@ -39,16 +42,6 @@ type coldStartRamp struct {
 	// handedOver is set once a block scope owns admission to the target:
 	// the allowance no longer gates, the scope's ramp does.
 	handedOver bool
-}
-
-// ColdStartTarget is the ramp key of an action: its throttle target, or ""
-// for an action that sends nothing to a drive, which no ramp gates.
-func ColdStartTarget(ta *syncdomain.TrackedAction) string {
-	if ta == nil {
-		return ""
-	}
-
-	return ta.Action.ThrottleTargetKey()
 }
 
 // ResetColdStart starts the slow start over for a fresh plan, with the
@@ -91,8 +84,8 @@ func (s *Scheduler) coldStartRampFor(target string) *coldStartRamp {
 // ColdStartAdmits reports whether the target's allowance has room for one
 // more action in flight. A scheduler with no ceiling (no plan installed) and
 // an action with no target are never gated.
-func (s *Scheduler) ColdStartAdmits(ta *syncdomain.TrackedAction) bool {
-	target := ColdStartTarget(ta)
+func (s *Scheduler) ColdStartAdmits(work *syncexec.StepWork) bool {
+	target := work.ThrottleTarget()
 	if target == "" || s.coldStartCeiling <= 0 {
 		return true
 	}
@@ -104,8 +97,8 @@ func (s *Scheduler) ColdStartAdmits(ta *syncdomain.TrackedAction) bool {
 // NoteSuccess counts a successful completion of an action a worker ran
 // toward the target's round and reports the raised allowance when the round
 // completes (zero when it did not, or the ramp is over).
-func (s *Scheduler) NoteSuccess(ta *syncdomain.TrackedAction) int {
-	target := ColdStartTarget(ta)
+func (s *Scheduler) NoteSuccess(work *syncexec.StepWork) int {
+	target := work.ThrottleTarget()
 	if target == "" || s.coldStartCeiling <= 0 {
 		return 0
 	}

@@ -152,7 +152,7 @@ func TestUploadTransferError_InvalidatedSessionIsAStalePlan(t *testing.T) {
 	// Another writer changed the item mid-upload: re-observe and replan,
 	// never upload over the change.
 	require.ErrorIs(t, err, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, resultSuperseded, classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: err})).Class)
+	assert.Equal(t, resultSuperseded, classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: err})).Class)
 }
 
 // Validates: R-6.7.34
@@ -170,8 +170,8 @@ func TestExecutor_Download_RecordsObservedLocalMtime(t *testing.T) {
 	e := syncexec.NewExecution(cfg)
 
 	// No remote mtime to apply: the file keeps the time it was written.
-	o := e.ExecuteDownload(t.Context(), (&syncexec.ActionForTest{
-		Type:    syncdomain.ActionDownload,
+	o := e.ExecuteDownload(t.Context(), (&syncexec.StepForTest{
+		Does:    syncexec.DownloadForTest,
 		Path:    "observed.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
@@ -196,7 +196,7 @@ func TestClassifyResult_StalledTransferIsRetryableNotShutdown(t *testing.T) {
 	// even if a caller wrapped it with a cancellation, it is retry work.
 	stalled := fmt.Errorf("downloading a.bin: %w: %w", graph.ErrTransferStalled, context.Canceled)
 
-	decision := classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: stalled}))
+	decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: stalled}))
 
 	// A shutdown classification would record nothing to retry.
 	assert.Equal(t, resultRequeue, decision.Class)
@@ -218,8 +218,8 @@ func TestExecutor_Download_KnownEmptyItemRejectsNonEmptyBody(t *testing.T) {
 	e := syncexec.NewExecution(cfg)
 
 	// remote_state holds a real size of 0 (not NULL) for this hashless item.
-	o := e.ExecuteDownload(t.Context(), (&syncexec.ActionForTest{
-		Type:    syncdomain.ActionDownload,
+	o := e.ExecuteDownload(t.Context(), (&syncexec.StepForTest{
+		Does:    syncexec.DownloadForTest,
 		Path:    "empty.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),

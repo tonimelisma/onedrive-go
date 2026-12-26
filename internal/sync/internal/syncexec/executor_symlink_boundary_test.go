@@ -78,8 +78,8 @@ func TestExecutor_Download_SymlinkedAncestorIsBlocked(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "victim.txt")
 
-	action := &ActionForTest{
-		Type:   syncdomain.ActionDownload,
+	action := &StepForTest{
+		Does:   DownloadForTest,
 		Path:   "alias/victim.txt",
 		ItemID: "item1",
 	}
@@ -97,8 +97,8 @@ func TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "src.txt")
 
-	action := &ActionForTest{
-		Type:    syncdomain.ActionLocalMove,
+	action := &StepForTest{
+		Does:    LocalMoveForTest,
 		OldPath: "alias/src.txt",
 		Path:    "moved.txt",
 		ItemID:  "item1",
@@ -118,8 +118,8 @@ func TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked(t *testing.T) 
 	f.writeTarget(t, "victim.txt")
 	syncfixture.WriteExecTestFile(t, f.syncRoot, "src.txt", "SOURCE")
 
-	action := &ActionForTest{
-		Type:    syncdomain.ActionLocalMove,
+	action := &StepForTest{
+		Does:    LocalMoveForTest,
 		OldPath: "src.txt",
 		Path:    "alias/victim.txt",
 		ItemID:  "item1",
@@ -138,11 +138,10 @@ func TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked(t *testing.T) {
 
 	f := newSymlinkBoundaryFixture(t)
 
-	action := &ActionForTest{
-		Type:       syncdomain.ActionFolderCreate,
-		CreateSide: syncdomain.CreateLocal,
-		Path:       "alias/newdir",
-		ItemID:     "item1",
+	action := &StepForTest{
+		Does:   LocalFolderForTest,
+		Path:   "alias/newdir",
+		ItemID: "item1",
 	}
 
 	o := f.exec.ExecuteFolderCreate(t.Context(), action.Work())
@@ -160,8 +159,8 @@ func TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink(t *testing.T
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "keep.txt")
 
-	action := &ActionForTest{
-		Type:   syncdomain.ActionLocalDelete,
+	action := &StepForTest{
+		Does:   LocalDeleteForTest,
 		Path:   "alias",
 		ItemID: "item1",
 	}
@@ -181,8 +180,8 @@ func TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	syncfixture.WriteExecTestFile(t, f.syncRoot, "plain/src.txt", "SOURCE")
 
-	action := &ActionForTest{
-		Type:    syncdomain.ActionLocalMove,
+	action := &StepForTest{
+		Does:    LocalMoveForTest,
 		OldPath: "plain/src.txt",
 		Path:    "plain/dst.txt",
 		ItemID:  "item1",
@@ -241,8 +240,8 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds(t *testing.T) {
 	before, err := os.Stat(targetPath)
 	require.NoError(t, err)
 
-	action := &ActionForTest{
-		Type:    syncdomain.ActionUpload,
+	action := &StepForTest{
+		Does:    UploadForTest,
 		Path:    "alias/photo.txt",
 		Folders: map[string]string{"alias": "alias-folder-id"},
 		DriveID: driveid.New(synctest.TestDriveID),
@@ -281,8 +280,8 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget(t *test
 	planned := plannedLocalStateFor(t, targetPath, "")
 	require.NoError(t, os.WriteFile(targetPath, []byte(outsideContent+" and more"), 0o600))
 
-	action := &ActionForTest{
-		Type:    syncdomain.ActionUpload,
+	action := &StepForTest{
+		Does:    UploadForTest,
 		Path:    "alias/photo.txt",
 		Folders: map[string]string{"alias": "alias-folder-id"},
 		DriveID: driveid.New(synctest.TestDriveID),
@@ -313,8 +312,8 @@ func TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused
 	f.writeTarget(t, "photo.txt")
 	targetPath := filepath.Join(f.outside, "target", "photo.txt")
 
-	upload := &ActionForTest{
-		Type:    syncdomain.ActionUpload,
+	upload := &StepForTest{
+		Does:    UploadForTest,
 		Path:    "alias/photo.txt",
 		Folders: map[string]string{"alias": "alias-folder-id"},
 		DriveID: driveid.New(synctest.TestDriveID),
@@ -323,8 +322,8 @@ func TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused
 	uploadOutcome := f.exec.ExecuteUpload(t.Context(), upload.Work())
 	require.NoError(t, uploadOutcome.Err)
 
-	download := &ActionForTest{
-		Type:   syncdomain.ActionDownload,
+	download := &StepForTest{
+		Does:   DownloadForTest,
 		Path:   "alias/photo.txt",
 		ItemID: "uploaded-under-alias",
 	}
@@ -344,8 +343,8 @@ func TestExecutor_Upload_PathLeavingSyncRootIsRefused(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "photo.txt")
 
-	action := &ActionForTest{
-		Type:    syncdomain.ActionUpload,
+	action := &StepForTest{
+		Does:    UploadForTest,
 		Path:    "../photo.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}

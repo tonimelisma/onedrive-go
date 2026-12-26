@@ -16,7 +16,7 @@ type blockedRetryGroup struct {
 
 // GroupBlockedRetryWork groups blocked retry_work rows by scope key, keeping a
 // stable path list for downstream watch/status projections.
-func GroupBlockedRetryWork(rows []syncdomain.RetryWorkRow) map[syncdomain.ScopeKey]blockedRetryGroup {
+func GroupBlockedRetryWork(rows []RetryWorkRow) map[syncdomain.ScopeKey]blockedRetryGroup {
 	grouped := make(map[syncdomain.ScopeKey]blockedRetryGroup)
 	for i := range rows {
 		scopeKey := rows[i].ScopeKey

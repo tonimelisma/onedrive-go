@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -94,12 +95,12 @@ func (s *Scheduler) Scopes() []syncdomain.ActiveScope {
 	return blocks
 }
 
-// BlockingScope is the active scope that blocks ta, the most specific one
+// BlockingScope is the active scope that blocks work, the most specific one
 // when several do; zero when none does.
-func (s *Scheduler) BlockingScope(ta *syncdomain.TrackedAction) syncdomain.ScopeKey {
+func (s *Scheduler) BlockingScope(work *syncexec.StepWork) syncdomain.ScopeKey {
 	s.checkOwner()
 
-	return FindBlockingScope(s.active, ta)
+	return FindBlockingScope(s.active, work)
 }
 
 // EarliestPauseTrialAt is the soonest next trial among the active scopes
@@ -134,7 +135,7 @@ func IsPauseScope(key syncdomain.ScopeKey) bool {
 // ObserveFailure feeds a completion into scope detection and reports whether
 // a block scope should activate. Before any plan is installed there are no
 // windows and nothing activates.
-func (s *Scheduler) ObserveFailure(r *syncdomain.ActionCompletion) syncdomain.ScopeUpdateResult {
+func (s *Scheduler) ObserveFailure(r *syncexec.Completion) syncdomain.ScopeUpdateResult {
 	if s.windows == nil {
 		return syncdomain.ScopeUpdateResult{}
 	}
