@@ -23,7 +23,7 @@ func (e *Engine) runStartup(
 		return nil, err
 	}
 	if hasAccountAuthRequirement {
-		e.logger.Debug("the last sync recorded that sign-in is required; this start checks whether it still is")
+		e.logger.Debug("the catalog records that sign-in is required; this start checks whether it still is")
 	}
 
 	proof, proofErr := e.proveDriveIdentity(ctx)

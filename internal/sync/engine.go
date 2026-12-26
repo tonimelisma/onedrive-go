@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
@@ -573,24 +572,20 @@ func (e *Engine) logVerifiedDrive(proof driveIdentityProof) {
 }
 
 // hasPersistedAccountAuthRequirement reports whether the catalog record of
-// the engine's own account, found by its canonical ID, holds the requirement a
-// sync's 401 left: another account at the same address is not this one.
+// the engine's own account, found by its canonical ID, holds a requirement,
+// whether a sync's 401 or status recorded it: another account at the same
+// address is not this one.
 func (e *Engine) hasPersistedAccountAuthRequirement() (bool, error) {
 	if e == nil || e.accountCanonicalID.IsZero() {
 		return false, nil
 	}
 
-	stored, err := config.LoadCatalogForDataDir(e.dataDir)
+	required, err := config.LoadHasPersistedAccountAuthRequirement(e.dataDir, e.accountCanonicalID)
 	if err != nil {
 		return false, fmt.Errorf("sync: loading catalog: %w", err)
 	}
 
-	accountEntry, found := stored.AccountByCanonicalID(e.accountCanonicalID)
-	if !found {
-		return false, nil
-	}
-
-	return accountEntry.AuthRequirementReason == authstate.ReasonSyncAuthRejected, nil
+	return required, nil
 }
 
 func (e *Engine) normalizePersistedAccountAuthRequirement(

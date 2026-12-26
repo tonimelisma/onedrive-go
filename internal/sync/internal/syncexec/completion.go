@@ -189,8 +189,13 @@ func classifyServerAnswer(status int, err error) syncdomain.ServerAnswer {
 
 // unansweredServerAnswer is the meaning of a failure that carries no status:
 // a request that did not reach OneDrive or got no answer is the service's
-// silence, the outage a 5xx says out loud; any other carries no answer.
+// silence, the outage a 5xx says out loud; one whose token could not be had
+// because the saved login ended (graph.SignInReason) is the refusal a 401
+// says out loud; any other carries no answer.
 func unansweredServerAnswer(err error) syncdomain.ServerAnswer {
+	if graph.SignInReason(err) != "" {
+		return syncdomain.ServerAnswerUnauthorized
+	}
 	if IsServiceUnreached(err) {
 		return syncdomain.ServerAnswerServiceOutage
 	}

@@ -160,7 +160,7 @@ func discoverDrivesForAccount(
 	if err != nil {
 		logger.Debug("skipping token for drive discovery", "token", tokenCID.String(), "error", err)
 
-		return nil, accountFinding{SignIn: signInFailureReason(err)}, sharePointGaps{}
+		return nil, accountFinding{SignIn: savedLoginReason(err)}, sharePointGaps{}
 	}
 	attachAccountAuthProof(client, recorder, tokenCID, "drive-list")
 
@@ -203,8 +203,8 @@ func discoverAccessibleDrives(
 	if err != nil {
 		logger.Debug("failed to list drives for token", "token", tokenCID.String(), "error", err)
 
-		if errors.Is(err, graph.ErrUnauthorized) {
-			return nil, accountFinding{SignIn: signInFailureReason(err)}
+		if reason := graph.SignInReason(err); reason != "" {
+			return nil, accountFinding{SignIn: reason}
 		}
 		logger.Warn("degrading drive-list live discovery after /me/drives failure",
 			degradedDiscoveryLogAttrs(tokenCID.String(), graphMeDrivesEndpoint, err)...,

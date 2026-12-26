@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -324,7 +324,7 @@ func (flow *engineFlow) applyFatalAuthEffects(
 		// lose it, under the one detached-wait helper and a bound past the
 		// catalog lock's own wait.
 		if err := syncexec.RunDetachedStoreAccess(ctx, authRequirementMarkTimeout, func(markCtx context.Context) error {
-			return config.MarkAccountAuthRequired(markCtx, flow.cfg.dataDir, account, authstate.ReasonSyncAuthRejected)
+			return config.MarkAccountAuthRequired(markCtx, flow.cfg.dataDir, account, graph.SignInReason(r.Err))
 		}); err != nil {
 			fields := append([]any{}, logFields...)
 			fields = append(fields,

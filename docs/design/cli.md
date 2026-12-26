@@ -226,7 +226,7 @@ scripts and service managers:
 | 1 | any other failure, transient or not, a one-shot `sync` that finished but left a file unsynced, a `sync` (one-shot or a stopped watch) that did its work but whose stdout refused a line of its report (R-6.6.37), a recovered panic, also one that ended a stop the user asked for or travels with a sign-in or configuration failure, a command that worked but could not write to stderr, and a command (a stopped watch included) that worked but holds a refreshed sign-in it could not save | default (`errSyncLeftWork` carries no sentinel); `panicguard.ErrPanic` is checked first, before usage, sign-in, configuration and cancellation; a refused stderr write turns 0 into 1 (`exitCodeAfterStatusStream`); an unsaved sign-in replaces a nil or canceled result (`withTokenSaveFailure`) |
 | 2 | command-line mistake | `*usageError` |
 | 65 (EX_DATAERR) | a drive's saved sync state needs the user: a newer version wrote it, it is damaged, or nothing says which version wrote it (an older one is rebuilt and never gets here, R-2.5.9) | `syncstore.IsStateStoreIncompatible` |
-| 77 (EX_NOPERM) | sign-in required | `graph.ErrNotLoggedIn` or `graph.ErrUnauthorized` (`ErrLoginExpired` travels with it) |
+| 77 (EX_NOPERM) | sign-in required | `graph.SignInReason` names a reason: no saved login, one whose file is damaged, one Microsoft expired, or a request OneDrive rejected |
 | 78 (EX_CONFIG) | invalid configuration | `config.ErrInvalidConfig` |
 | 130 | stopped by the user | shutdown context done and the error is a cancellation |
 
@@ -1071,8 +1071,9 @@ condition keys remain private implementation details.
 - an account whose token file cannot be checked carries the auth reason
   `saved_login_unreadable`, whose action points at the data directory, not at
   `login`: signing in again would write to the same unreadable place
-- why a sign-in failed has one owner: `signInFailureReason` maps the error of a
-  token load or a request to a reason, and `authReasonTextFor`
+- why a sign-in failed has one owner: `graph.SignInReason` maps the error of a
+  token load or a request to a reason, empty for an error no sign-in mends
+  (`isSignInRequired`), and `authReasonTextFor`
   words it, for `status`, `drive list`, `drive search`, `shared`, the
   `Issues:` section and the error a command ends with
 - a live discovery returns one finding per account (why its saved login failed,
@@ -1427,12 +1428,13 @@ missing file or a missing parent (including a parent, or any folder above it,
 that is a file, which `fsroot` itself reports as absent) is absent.
 Permission denied, an I/O error or a symlink loop is an error that
 each caller handles as "cannot check", never as absent, because reading those
-as absent made an unreadable data directory look like one with no login
-("Run 'onedrive-go login'"), no state database ("Not synced yet") and nothing
-to add (`drive add`: "no token file"). The callers: status renders the drive
-unavailable; `inspectSavedLogin` reports `saved_login_unreadable`;
-`drive add`, `drive list` (`annotateStateDB`) and
-`logout --purge` return the error. Token and state-database discovery in
+as absent made an unreadable data directory look like one with
+no state database ("Not synced yet"). The callers: status renders the drive
+unavailable; `drive list` (`annotateStateDB`) and
+`logout --purge` return the error. A saved login is not only looked for but
+read (`graph.CheckSavedLogin`), with the same rule: `inspectSavedLogin`
+reports one that cannot be read as `saved_login_unreadable`, and `drive add`
+returns the error. Token and state-database discovery in
 `config` follows the same rule for the directory listing itself: a data
 directory that does not exist yet has nothing in it, one that cannot be read is
 a Warn and an error naming the directory, so a command says "cannot read the

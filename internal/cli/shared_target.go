@@ -160,7 +160,7 @@ func sharedLinkAccount(selector string) (driveid.CanonicalID, error) {
 
 	switch len(accounts) {
 	case 0:
-		return driveid.CanonicalID{}, errors.New("no authenticated accounts found — run 'onedrive-go login' first")
+		return driveid.CanonicalID{}, fmt.Errorf("choose the account of the share link: %w", graph.ErrNotLoggedIn)
 	case 1:
 		return accounts[0], nil
 	default:

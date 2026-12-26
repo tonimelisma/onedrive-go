@@ -9,7 +9,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
-	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -47,7 +46,7 @@ func startupSignInAdvice(err error) string {
 	switch {
 	case errors.As(err, &unknown):
 		return "; run 'onedrive-go login --account " + unknown.AccountEmail + "' to set it up again"
-	case errors.Is(err, graph.ErrNotLoggedIn):
+	case isSignInRequired(err):
 		return "; run 'onedrive-go login' first"
 	default:
 		return ""

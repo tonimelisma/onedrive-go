@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -21,6 +22,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -1862,6 +1865,82 @@ func TestInspectSavedLogin_UnreadableTokenIsNotMissingLogin(t *testing.T) {
 	require.NotNil(t, required)
 	assert.NotEqual(t, authReasonTextFor(authstate.ReasonMissingLogin).Action, required.Action)
 	assert.Contains(t, required.Action, "data directory")
+}
+
+// A saved login that is there but cannot be read is unreadable too, whether
+// the check fails on the folder or on the file.
+//
+// Validates: R-6.6.28
+func TestInspectSavedLogin_AFileThatCannotBeReadIsUnreadable(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
+	require.NoError(t, os.MkdirAll(config.DriveTokenPath(cid), 0o700))
+
+	assert.Equal(t, authstate.ReasonSavedLoginUnreadable, inspectSavedLogin(cid, slog.New(slog.DiscardHandler)))
+}
+
+// Every command says of a damaged saved login what status says, and exits as
+// one that needs a sign-in.
+//
+// Validates: R-6.6.31, R-6.6.22
+func TestDamagedSavedLogin_IsSignInRequiredForEveryCommand(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
+	tokenPath := config.DriveTokenPath(cid)
+	require.NoError(t, os.MkdirAll(filepath.Dir(tokenPath), 0o700))
+	for name, content := range map[string]string{
+		"not JSON": "{invalid-json", "empty document": "{}", "empty login": `{"token":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(tokenPath, []byte(content), 0o600))
+
+			err := fmt.Errorf("session: %w", graph.CheckSavedLogin(tokenPath))
+			assert.Equal(t, exitSignInRequired, commandExitCode(err, false))
+			said := authReasonTextFor(inspectSavedLogin(cid, slog.New(slog.DiscardHandler)))
+			assert.Equal(t, said.Title+": "+said.Reason+" "+said.Action, commandErrorText(err, false))
+		})
+	}
+}
+
+// drive add without a saved login exits as every command that needs one.
+//
+// Validates: R-6.6.31
+func TestRequireSavedLogin_FailsAsSignInRequired(t *testing.T) {
+	t.Parallel()
+
+	err := requireSavedLogin(filepath.Join(t.TempDir(), "token.json"), "alice@example.com")
+	require.ErrorContains(t, err, "alice@example.com")
+	assert.Equal(t, exitSignInRequired, commandExitCode(err, false))
+}
+
+// Without any signed-in account a share link names none, which is a sign-in
+// to make like any other.
+//
+// Validates: R-6.6.31
+func TestSharedLinkAccount_WithoutASavedLoginIsSignInRequired(t *testing.T) {
+	setTestDriveHome(t)
+
+	_, err := sharedLinkAccount("")
+	assert.Equal(t, exitSignInRequired, commandExitCode(err, false))
+}
+
+// A drive that cannot start says to sign in whatever ended its login.
+//
+// Validates: R-6.6.22, R-6.6.23
+func TestFormatStartupResultMessage_SaysToSignInForEveryReason(t *testing.T) {
+	t.Parallel()
+
+	for _, err := range []error{
+		graph.ErrNotLoggedIn,
+		graph.ErrUnauthorized,
+		fmt.Errorf("refreshing access token: %w: %w", graph.ErrLoginExpired, graph.ErrUnauthorized),
+	} {
+		assert.Contains(t, formatStartupResultMessage(&multisync.MountStartupResult{
+			Status: multisync.MountStartupFatal, Err: err,
+		}), "; run 'onedrive-go login' first", err.Error())
+	}
 }
 
 func TestComputeSummary_AggregatesPendingAndRetrying(t *testing.T) {

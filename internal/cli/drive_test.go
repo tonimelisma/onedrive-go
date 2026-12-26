@@ -927,8 +927,7 @@ func TestAddOwnDrive_NoToken(t *testing.T) {
 	cid := driveid.MustCanonicalID("personal:nobody-example-com")
 
 	_, err := addOwnDrive(t.Context(), io.Discard, cfgPath, cid, testDriveLogger(t))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no token file")
+	require.ErrorIs(t, err, graph.ErrNotLoggedIn)
 }
 
 // Validates: R-3.3.5
@@ -1197,8 +1196,7 @@ func TestAddSharedDrive_NoToken(t *testing.T) {
 	require.NoError(t, os.WriteFile(cfgPath, []byte(""), 0o600))
 
 	_, err := addSharedDriveForTest(t, cfgPath, io.Discard, cid, driveid.MustCanonicalID("personal:nobody-example-com"), "")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no token file")
+	require.ErrorIs(t, err, graph.ErrNotLoggedIn)
 }
 
 // Two shared folders of one name and no known owner get two names, so each
