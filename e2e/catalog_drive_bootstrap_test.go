@@ -46,7 +46,6 @@ func TestEnsureCatalogDriveRecords_SkipsExistingRecord(t *testing.T) {
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 		catalog.UpsertDrive(&config.CatalogDrive{
 			CanonicalID:   cid.String(),
-			DriveType:     cid.DriveType(),
 			RemoteDriveID: "existing-drive",
 		})
 		return nil

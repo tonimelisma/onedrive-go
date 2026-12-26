@@ -1288,7 +1288,6 @@ func TestAddSharedDrive_ConfigWriteFailurePreservesPreExistingCatalogDrive(t *te
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 		catalog.UpsertDrive(&config.CatalogDrive{
 			CanonicalID:   sharedCID.String(),
-			DriveType:     sharedCID.DriveType(),
 			RemoteDriveID: "shared-remote-id",
 		})
 		return nil
@@ -1391,7 +1390,6 @@ func writeTestTokenFile(t *testing.T, dir, name string) {
 		account := config.CatalogAccount{
 			CanonicalID: cid.String(),
 			Email:       emailForTest(cid),
-			DriveType:   cid.DriveType(),
 		}
 		if existing, found := catalog.AccountByCanonicalID(cid); found {
 			account = existing

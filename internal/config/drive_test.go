@@ -226,7 +226,6 @@ func TestBuildResolvedDrive_SharedCatalogDrivePreservesRootItem(t *testing.T) {
 	require.NoError(t, UpdateCatalogForDataDir(t.Context(), dataDir, func(catalog *Catalog) error {
 		catalog.UpsertDrive(&CatalogDrive{
 			CanonicalID:   sharedCID.String(),
-			DriveType:     driveid.DriveTypeShared,
 			RemoteDriveID: "b!drive123",
 		})
 		return nil
@@ -253,7 +252,6 @@ func assertRemoteRootDeltaCapabilityForOwner(t *testing.T, ownerCanonical string
 		}
 		catalog.UpsertDrive(&CatalogDrive{
 			CanonicalID:   sharedCID.String(),
-			DriveType:     driveid.DriveTypeShared,
 			RemoteDriveID: "b!drive123",
 		})
 		return nil

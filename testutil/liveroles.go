@@ -38,8 +38,8 @@ type LiveValues struct {
 }
 
 // LoadLiveValues reads the values of the module at moduleRoot. Without the
-// bundle's catalog, its fixtures or a configured drive's account it fails:
-// whoever asks is about to print. Its errors name files and variables, never
+// bundle's catalog, its fixtures, a configured drive's account or the drive ID
+// of an account's own drive it fails: whoever asks is about to print. Its errors name files and variables, never
 // a value.
 func LoadLiveValues(moduleRoot string) (*LiveValues, error) {
 	bundle := filepath.Join(moduleRoot, testBundleDir)
@@ -71,6 +71,12 @@ func LoadLiveValues(moduleRoot string) (*LiveValues, error) {
 	for _, driveID := range others {
 		if driveID = strings.TrimSpace(driveID); driveID != "" && !slices.Contains(values.drives, driveID) {
 			values.drives = append(values.drives, driveID)
+		}
+	}
+	for i, driveID := range values.drives {
+		if _, isAccount := catalog.Accounts[driveID]; isAccount && catalog.Drives[driveID].RemoteDriveID == "" {
+			return nil, fmt.Errorf("the credential bundle's %s has no drive ID of %s%d, which no log may show; "+
+				"run scripts/bootstrap-test-credentials.sh to make a new bundle", testBundleCatalogFile, driveRolePrefix, i+1)
 		}
 	}
 	values.identities = append(catalogIdentities(catalog, values.drives), FixtureIdentities(&cfg.Fixtures)...)
@@ -243,7 +249,7 @@ func catalogIdentities(catalog *config.Catalog, driveIDs []string) []IdentityRol
 		if account, found := catalog.AccountByCanonicalID(accountCID); found {
 			accountRole := role + driveAccountSuffix
 			identities = append(identities,
-				IdentityRole{Value: account.PrimaryDriveID, Role: role + "-id"},
+				IdentityRole{Value: catalog.Drives[accountCID.String()].RemoteDriveID, Role: role + "-id"},
 				IdentityRole{Value: account.UserID, Role: accountRole + "-id"},
 				IdentityRole{Value: account.Email, Role: accountRole},
 				IdentityRole{Value: account.OrgName, Role: accountRole + "-org", IsName: true},

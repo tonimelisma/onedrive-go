@@ -208,12 +208,10 @@ func TestUpdateCatalog_CrossProcessUpdatesAreNotLost(t *testing.T) {
 	holderAccount := CatalogAccount{
 		CanonicalID: "personal:holder-example-com",
 		Email:       "holder@example.com",
-		DriveType:   driveTypePersonal,
 	}
 	waiterAccount := CatalogAccount{
 		CanonicalID: "personal:waiter-example-com",
 		Email:       "waiter@example.com",
-		DriveType:   driveTypePersonal,
 	}
 
 	// The test plays the other process: it holds the lock and has read the
