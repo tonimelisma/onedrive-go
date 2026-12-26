@@ -161,7 +161,7 @@ func TestUploadChunk_RetryAfterLongerThanStallTimeoutIsNotAStall(t *testing.T) {
 		}
 	}
 	httpClient := &http.Client{Transport: &retry.RetryTransport{
-		Inner: http.DefaultTransport, Policy: testRetryPolicy(), Logger: slog.Default(), Sleep: sleepLongerThanStall,
+		Inner: ownHTTPClient(t).Transport, Policy: testRetryPolicy(), Logger: slog.Default(), Sleep: sleepLongerThanStall,
 	}}
 	client := mustNewClient(normalizeTestBaseURL(srv.URL), httpClient, staticToken("t"), slog.Default(), "test-agent")
 	client.stallTimeout = stallTimeout

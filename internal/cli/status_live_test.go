@@ -494,6 +494,7 @@ func TestStatus_OneAccountsThrottleLeavesTheOtherAlone(t *testing.T) {
 // every request to a local server in place of the identity platform.
 type statusSignInRedirect struct {
 	target *url.URL
+	local  http.RoundTripper
 }
 
 func (s statusSignInRedirect) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -502,7 +503,7 @@ func (s statusSignInRedirect) RoundTrip(req *http.Request) (*http.Response, erro
 	local.URL.Host = s.target.Host
 	local.Host = s.target.Host
 
-	resp, err := http.DefaultTransport.RoundTrip(local)
+	resp, err := s.local.RoundTrip(local)
 	if err != nil {
 		return nil, fmt.Errorf("deliver sign-in request to the local stand-in: %w", err)
 	}
@@ -530,7 +531,9 @@ func TestStatus_ASlowTokenRefreshIsCutByTheBudget(t *testing.T) {
 	})
 	signInTarget, err := url.Parse(signInSrv.URL)
 	require.NoError(t, err)
-	authHTTP := &http.Client{Timeout: statusLiveTestSignInTimeout, Transport: statusSignInRedirect{target: signInTarget}}
+	authHTTP := &http.Client{Timeout: statusLiveTestSignInTimeout, Transport: statusSignInRedirect{
+		target: signInTarget, local: signInSrv.Client().Transport,
+	}}
 
 	run := newStatusLiveRun(t, graphSrv.URL, budget, statusLiveTestEmailA)
 	require.NoError(t, tokenfile.Save(config.DriveTokenPath(personalAccountAt(statusLiveTestEmailA)), &oauth2.Token{

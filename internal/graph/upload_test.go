@@ -102,7 +102,7 @@ func TestUploadToItem_AnEmptyOverwriteRefreshesARefusedToken(t *testing.T) {
 		writeTestResponse(t, w, `{"id":"item-123","name":"upload.txt","size":0,"file":{}}`)
 	}))
 	defer srv.Close()
-	client := mustNewClient(srv.URL, http.DefaultClient, &forcingToken{current: "revoked", next: "fresh"}, slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), &forcingToken{current: "revoked", next: "fresh"}, slog.Default(), "test-agent")
 
 	item, err := client.UploadToItem(t.Context(), driveid.New("d"), "item-123", `"etag-1"`, strings.NewReader(""), 0, time.Time{}, nil)
 

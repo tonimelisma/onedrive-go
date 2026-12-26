@@ -223,7 +223,7 @@ func TestTokenBridge_ForceRefreshIsSaved(t *testing.T) {
 	require.NoError(t, tokenfile.Save(path, cached))
 
 	cfg := &oauth2.Config{ClientID: "test", Endpoint: oauth2.Endpoint{TokenURL: refreshingSignIn(t).URL + "/token"}}
-	bridge := newTokenBridge(cfg, testAuthClient(), path, cached, slog.New(slog.DiscardHandler))
+	bridge := newTokenBridge(cfg, testAuthClient(t), path, cached, slog.New(slog.DiscardHandler))
 
 	got, err := bridge.ForceRefresh(t.Context())
 	require.NoError(t, err)
@@ -271,7 +271,7 @@ func TestMovedSignIn_ARefreshWritesOnlyTheNewPath(t *testing.T) {
 	}
 	require.NoError(t, tokenfile.Save(pending, cached))
 	cfg := &oauth2.Config{ClientID: "test", Endpoint: oauth2.Endpoint{TokenURL: refreshingSignIn(t).URL + "/token"}}
-	login := newTokenBridge(cfg, testAuthClient(), pending, cached, slog.New(slog.DiscardHandler))
+	login := newTokenBridge(cfg, testAuthClient(t), pending, cached, slog.New(slog.DiscardHandler))
 
 	undo, err := tokenfile.Install(t.Context(), pending, final)
 	require.NoError(t, err)

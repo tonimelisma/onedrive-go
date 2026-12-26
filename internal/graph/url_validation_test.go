@@ -243,8 +243,8 @@ func TestValidateDownloadURL(t *testing.T) {
 func TestNewClient_LoopbackBaseURLAcceptsLoopbackPreAuthURLs(t *testing.T) {
 	t.Parallel()
 
-	loopbackClient := mustNewClient("http://127.0.0.1:8080", http.DefaultClient, staticToken("t"), slog.Default(), "test-agent")
-	productionClient := mustNewClient(DefaultBaseURL, http.DefaultClient, staticToken("t"), slog.Default(), "test-agent")
+	loopbackClient := mustNewClient("http://127.0.0.1:8080", &http.Client{}, staticToken("t"), slog.Default(), "test-agent")
+	productionClient := mustNewClient(DefaultBaseURL, &http.Client{}, staticToken("t"), slog.Default(), "test-agent")
 
 	loopback, err := url.Parse("http://127.0.0.1:8080/download")
 	require.NoError(t, err)

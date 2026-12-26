@@ -141,7 +141,7 @@ func TestUploadChunk_AFullRecordOfAbandonedCallsMakesTheTransferWait(t *testing.
 
 	logger, waiting := newSignalingLogger(
 		"a local file stopped moving and too many stuck calls are already left behind; waiting for it")
-	client := mustNewClient(normalizeTestBaseURL(srv.URL), http.DefaultClient, staticToken("t"), logger, "test-agent")
+	client := mustNewClient(normalizeTestBaseURL(srv.URL), ownHTTPClient(t), staticToken("t"), logger, "test-agent")
 	client.stallTimeout = testStallTimeout
 	record, _ := newTestAbandonedLocalCalls(1)
 	require.True(t, record.adopt(&localIO{}, abandonedLocalCall{path: "elsewhere", side: localSideRead}))

@@ -110,7 +110,9 @@ func signInTimedOutError(t *testing.T) error {
 	server, _ := syncfixture.NewStalledServer(t)
 	refresh, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL, http.NoBody)
 	require.NoError(t, err)
-	resp, refreshErr := (&http.Client{Timeout: syncfixture.StalledRequestTimeout}).Do(refresh)
+	refreshHTTP := server.Client()
+	refreshHTTP.Timeout = syncfixture.StalledRequestTimeout
+	resp, refreshErr := refreshHTTP.Do(refresh)
 	if resp != nil {
 		require.NoError(t, resp.Body.Close())
 	}

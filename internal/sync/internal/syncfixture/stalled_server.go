@@ -54,7 +54,7 @@ func StalledGraphClient(
 
 	next := httpClient.Transport
 	if next == nil {
-		next = http.DefaultTransport
+		next = server.Client().Transport
 	}
 	counter := &dispatchCounter{next: next}
 	counted := *httpClient

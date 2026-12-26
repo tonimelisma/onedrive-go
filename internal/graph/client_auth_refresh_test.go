@@ -71,7 +71,7 @@ func TestDoOnce_401_ForcesRefreshWhenCachedTokenIsUnchanged(t *testing.T) {
 	srv := unauthorizedServer(t, "fresh", `{"error":{"code":"InvalidAuthenticationToken","message":"revoked"}}`, "")
 	defer srv.Close()
 	token := &forcingToken{current: "revoked-early", next: "fresh"}
-	client := mustNewClient(srv.URL, http.DefaultClient, token, slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), token, slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodGet, "/me", nil)
 	require.NoError(t, err)
@@ -86,7 +86,7 @@ func TestDoOnce_401_RPSAfterForcedRefreshIsTransient(t *testing.T) {
 	srv := unauthorizedServer(t, "", `{"error":{"code":"InvalidAuthenticationToken","message":"Unable to initialize RPS"}}`, "")
 	defer srv.Close()
 	token := &forcingToken{current: "cached", next: "fresh"}
-	client := mustNewClient(srv.URL, http.DefaultClient, token, slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), token, slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodGet, "/me", nil)
 	closeClientTestResponse(t, resp)
@@ -126,7 +126,7 @@ func TestDoOnce_401_TransientSignatures(t *testing.T) {
 
 			srv := unauthorizedServer(t, "", tt.body, tt.header)
 			defer srv.Close()
-			client := mustNewClient(srv.URL, http.DefaultClient, &forcingToken{current: "a", next: "b"}, slog.Default(), "test-agent")
+			client := mustNewClient(srv.URL, ownHTTPClient(t), &forcingToken{current: "a", next: "b"}, slog.Default(), "test-agent")
 
 			resp, err := client.do(t.Context(), http.MethodGet, "/me", nil)
 			closeClientTestResponse(t, resp)
@@ -146,7 +146,7 @@ func TestDoOnce_401_RPSWithoutForcedRefreshStaysUnauthorized(t *testing.T) {
 	// keeps the conservative sign-in answer.
 	srv := unauthorizedServer(t, "", `{"error":{"code":"x","message":"Unable to initialize RPS"}}`, "")
 	defer srv.Close()
-	client := mustNewClient(srv.URL, http.DefaultClient, staticToken("same"), slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), staticToken("same"), slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodGet, "/me", nil)
 	closeClientTestResponse(t, resp)
@@ -160,7 +160,7 @@ func TestDoOnce_401_ForcedRefreshInvalidGrantIsFatal(t *testing.T) {
 	srv := unauthorizedServer(t, "", `{"error":{"code":"InvalidAuthenticationToken","message":"Unable to initialize RPS"}}`, "")
 	defer srv.Close()
 	token := &forcingToken{current: "a", forceErr: errors.Join(ErrLoginExpired, ErrUnauthorized)}
-	client := mustNewClient(srv.URL, http.DefaultClient, token, slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), token, slog.Default(), "test-agent")
 
 	resp, err := client.do(t.Context(), http.MethodGet, "/me", nil)
 	closeClientTestResponse(t, resp)
@@ -190,7 +190,7 @@ func TestTokenBridge_ForceRefreshRedeemsRefreshTokenOncePerBurst(t *testing.T) {
 	cached := &oauth2.Token{AccessToken: "cached", RefreshToken: "rt", Expiry: time.Now().Add(time.Hour)}
 	var clock atomic.Int64
 	clock.Store(time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC).UnixNano())
-	bridge := newTokenBridge(cfg, testAuthClient(), savedSignInPath(t, cached), cached, slog.Default())
+	bridge := newTokenBridge(cfg, testAuthClient(t), savedSignInPath(t, cached), cached, slog.Default())
 	bridge.now = func() time.Time { return time.Unix(0, clock.Load()) }
 
 	got, err := bridge.Token(t.Context())
@@ -253,7 +253,7 @@ func TestTokenBridge_InteractionRequiredIsPlainSignInRequired(t *testing.T) {
 
 	cfg := &oauth2.Config{ClientID: "test", Endpoint: oauth2.Endpoint{TokenURL: tokenSrv.URL + "/token"}}
 	tok := &oauth2.Token{AccessToken: "old", RefreshToken: "rt", Expiry: time.Now().Add(-time.Hour)}
-	bridge := newTokenBridge(cfg, testAuthClient(), savedSignInPath(t, tok), tok, slog.Default())
+	bridge := newTokenBridge(cfg, testAuthClient(t), savedSignInPath(t, tok), tok, slog.Default())
 
 	_, err := bridge.Token(t.Context())
 	require.ErrorIs(t, err, ErrLoginInteractionRequired)
@@ -290,7 +290,7 @@ func TestDoPreAuth_401IsURLRejectedNotSignIn(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer srv.Close()
-	client := mustNewClient(srv.URL, http.DefaultClient, staticToken("t"), slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, ownHTTPClient(t), staticToken("t"), slog.Default(), "test-agent")
 
 	resp, err := client.doPreAuth(t.Context(), "upload chunk", func() (*http.Request, error) {
 		return http.NewRequestWithContext(t.Context(), http.MethodPut, srv.URL+"/upload", http.NoBody)
