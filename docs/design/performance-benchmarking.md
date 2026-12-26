@@ -1,6 +1,6 @@
 # Performance Benchmarking
 
-GOVERNS: README.md (Representative Performance section), cmd/devtool/main.go, internal/devtool/bench*.go
+GOVERNS: README.md (Representative Performance section), internal/devtool/bench*.go
 
 Implements: R-6.1.6, R-6.1.7, R-6.1.8, R-6.1.9, R-6.1.10, R-6.10.6, R-6.10.14, R-6.10.15
 
@@ -36,11 +36,11 @@ The implementation should stay deliberately small:
 
 ## Ownership Contract
 
-- Owns: Named benchmark scenario definitions, benchmark result schema, benchmark report generation, benchmark publication policy, and the repo-owned `cmd/devtool` entrypoint that runs representative benchmark scenarios.
+- Owns: Named benchmark scenario definitions, benchmark result schema, benchmark report generation, benchmark publication policy, and `devtool bench`, which runs the representative scenarios.
 - Does Not Own: Production perf counter collection, sync-engine correctness, Graph transport semantics, or the user-facing `status --perf` / `perf capture` runtime surfaces.
 - Source of Truth: The benchmark scenario registry plus the generated machine-readable benchmark result artifacts for each run.
 - Allowed Side Effects: Creating benchmark fixtures under explicit temp/work directories, invoking repo-owned CLI flows, capturing machine/process metrics, writing benchmark result artifacts, and generating Markdown summary reports.
-- Mutable Runtime Owner: The `cmd/devtool` benchmark runner owns mutable benchmark-run state for one invocation. Production runtime state remains owned by the product command or daemon being measured.
+- Mutable Runtime Owner: The benchmark runner behind `devtool bench` owns mutable benchmark-run state for one invocation. Production runtime state remains owned by the product command or daemon being measured.
 - Error Boundary: The benchmark runner translates fixture-setup, command-execution, environment, and artifact-write failures into benchmark-run outcomes. Product/runtime failures remain product failures and are captured as benchmark evidence rather than being hidden behind benchmark-specific retry or fallback behavior.
 
 ## Verified By
@@ -407,8 +407,9 @@ Any published representative number must include or link to:
 
 ## Benchmark Runner Ownership
 
-`cmd/devtool` owns benchmark orchestration and publication because benchmarking
-is a repo verification/reporting concern, not a product CLI concern.
+`devtool bench` owns benchmark orchestration and publication because
+benchmarking is a repo verification/reporting concern, not a product CLI
+concern.
 
 Planned responsibilities for the benchmark runner:
 

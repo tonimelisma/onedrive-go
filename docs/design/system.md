@@ -1,6 +1,6 @@
 # System Architecture
 
-GOVERNS: internal/synctree/*.go, internal/fsroot/*.go, internal/localpath/*.go, internal/perf/*.go, internal/devtool/*.go, internal/errclass/*.go, internal/sharelink/*.go, internal/authstate/*.go, internal/synctest/*.go, internal/namekey/*.go, internal/panicguard/*.go, internal/filelock/*.go, internal/humanunit/*.go, internal/sync/internal/syncfixture/*.go, internal/sync/internal/syncstoretest/*.go
+GOVERNS: cmd/devtool/main.go, internal/synctree/*.go, internal/fsroot/*.go, internal/localpath/*.go, internal/perf/*.go, internal/devtool/*.go, internal/errclass/*.go, internal/sharelink/*.go, internal/authstate/*.go, internal/synctest/*.go, internal/namekey/*.go, internal/panicguard/*.go, internal/filelock/*.go, internal/humanunit/*.go, internal/sync/internal/syncfixture/*.go, internal/sync/internal/syncstoretest/*.go
 
 Implements: R-6.2.2, R-6.3.1, R-6.6.17, R-6.10.1, R-6.10.32, R-6.10.33, R-6.10.34, R-6.10.36, R-6.10.37, R-6.10.38, R-6.10.39, R-6.10.40, R-6.10.41, R-6.10.42, R-6.10.43, R-6.10.46, R-6.10.2, R-6.10.5, R-6.10.7, R-6.10.8, R-6.10.9, R-6.10.11, R-6.10.12, R-6.10.13, R-6.10.16, R-6.10.17, R-6.10.22, R-6.10.23, R-6.10.24, R-6.10.25, R-6.10.26, R-6.10.27, R-6.10.28, R-6.10.29, R-6.3.10, R-6.6.38
 
