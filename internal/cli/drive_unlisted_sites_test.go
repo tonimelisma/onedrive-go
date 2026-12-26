@@ -844,6 +844,7 @@ func TestSharePointGapReason_SaysTheKindOfFailureInItsOwnWords(t *testing.T) {
 		"not found":            {answer(http.StatusNotFound, graph.ErrNotFound), "not found"},
 		"throttled":            {answer(http.StatusTooManyRequests, graph.ErrThrottled), "OneDrive is limiting requests"},
 		"server problem":       {answer(http.StatusServiceUnavailable, graph.ErrServerError), "OneDrive had a temporary server problem"},
+		"not supported":        {answer(http.StatusNotImplemented, graph.ErrServerError), "OneDrive answered HTTP 501"},
 		"status, no sentinel":  {answer(http.StatusUnsupportedMediaType, nil), "OneDrive answered HTTP 415"},
 		"other 4xx":            {answer(http.StatusBadRequest, graph.ErrBadRequest), "OneDrive answered HTTP 400"},
 		"timeout":              {beforeTheAnswer(headerTimeoutError{}), "OneDrive did not answer in time"},
