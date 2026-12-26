@@ -246,7 +246,7 @@ func TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWork(t *testing.T) {
 }
 
 // Validates: R-2.8.7, R-2.10.5
-func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry(t *testing.T) {
+func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoFailure(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -281,7 +281,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry(t *tes
 	assert.Equal(t, 0, rt.sched.RunningCount())
 	assert.Zero(t, rt.sched.RunningCount())
 	assert.Equal(t, 0, rt.sched.InFlight())
-	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+	requireStaleTriesForTest(t, eng, "stale.txt", 2)
 
 	succeeded, failed, errs := flow.resultStats()
 	assert.Equal(t, 0, succeeded)
@@ -350,7 +350,7 @@ func TestEngineFlow_ProcessNormalDecision_StaleCompletionIsNeverProbedForPermiss
 			require.NoError(t, err)
 			assert.Equal(t, 1, flow.results.superseded)
 			assert.Zero(t, probes.Load(), "no remote permission probe")
-			assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+			requireStaleTriesForTest(t, eng, r.Path, 1)
 			blockScopes, err := eng.store.ListBlockScopes(t.Context())
 			require.NoError(t, err)
 			assert.Empty(t, blockScopes)
@@ -762,7 +762,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackKeepsOriginalScopeWithRemaining
 }
 
 // Validates: R-2.8.7, R-2.10.5
-func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEmptyScope(t *testing.T) {
+func TestEngineFlow_ProcessTrialDecision_SupersededDiscardsTheEmptyScope(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -797,7 +797,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 	assert.Empty(t, ready)
 	assert.Equal(t, 0, rt.sched.InFlight())
 	assert.Equal(t, 0, rt.sched.RunningCount())
-	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+	requireStaleTriesForTest(t, eng, "trial-stale.txt", 1)
 	assert.Empty(t, waitingForTest(t, eng))
 	assert.False(t, isTestBlockScopeed(eng, trialScopeKey), "empty trial scope should be discarded, not extended")
 
