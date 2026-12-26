@@ -230,7 +230,6 @@ func (flow *engineFlow) applyFailure(
 	if closes.Block {
 		flow.closeScope(&closes)
 	}
-	flow.armHeldTimer()
 	flow.recordError(decision, r)
 
 	return nil

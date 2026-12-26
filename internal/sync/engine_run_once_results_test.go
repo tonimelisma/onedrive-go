@@ -322,17 +322,11 @@ func TestHandleCompletion_AfterFatalReleasesNothing(t *testing.T) {
 	runner.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
 	require.True(t, runner.endAfter(t.Context(), assert.AnError))
-	_, err := runner.handleDrainingCompletion(
-		t.Context(),
-		&runPipeline{},
-		&syncexec.Completion{
-			StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
-			Success:  true,
-		},
-		true,
-	)
+	drainCompletionForTest(t, runner, t.Context(), &runPipeline{}, &syncexec.Completion{
+		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
+		Success:  true,
+	})
 
-	require.NoError(t, err)
 	require.ErrorIs(t, runner.loop.failed, assert.AnError)
 	assert.Empty(t, runner.outbox, "a stopping run dispatches nothing")
 	assert.Equal(t, 1, runner.sched.InFlight(), "the work that is due stays held for the next sync")
@@ -364,17 +358,11 @@ func TestHandleCompletion_AfterCancelReleasesNothing(t *testing.T) {
 	cancel()
 
 	runner.beginDrain(ctx)
-	_, err := runner.handleDrainingCompletion(
-		ctx,
-		&runPipeline{},
-		&syncexec.Completion{
-			StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
-			Success:  true,
-		},
-		true,
-	)
+	drainCompletionForTest(t, runner, ctx, &runPipeline{}, &syncexec.Completion{
+		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
+		Success:  true,
+	})
 
-	require.NoError(t, err)
 	assert.Empty(t, runner.outbox, "a stopping run dispatches nothing")
 	assert.Equal(t, 1, runner.sched.InFlight(), "the work that is due stays held for the next sync")
 	assert.True(t, runner.sched.IsHeldForTest(held.Step.Task()))

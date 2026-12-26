@@ -65,7 +65,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
   writes through injected boundaries.
 - Mutable Runtime Owner: `engineFlow` is the single per-run mutable owner.
   One-shot and watch both execute through that same runtime state and the same
-  loop; watch keeps it alive across timer ticks and observation batches. The `Engine` itself is
+  loop; watch keeps it alive across waits and observation batches. The `Engine` itself is
   fixed after construction apart from the owners it holds: the protected
   roots are a `protectedRootSet` (`engine_protected_roots.go`) that guards
   itself, read through `current` (a copy: by every observer build, which the
@@ -93,9 +93,9 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | One page of the change list is fetched through `fetchDeltaPageWithRetry` (`retry.DeltaPagePolicy`, four attempts, 2 s doubling to 8 s on the observer's clock): a 5xx, a transport failure (a request that timed out among them, R-6.8.29) or a 429 with a Retry-After within `deltaPageRetryAfterLimit` (two minutes, waited as given) is tried again before `fetchPage` returns the error; other 4xx, an expired cursor and a longer Retry-After surface at once, and the loop stops only when its run has ended (`RunEnded`). The sync client set dispatches once by design, which is right for actions the engine retries itself but made one 504 on page 2 of 32 fail a whole one-shot run (R-2.15.5). | `TestFullDelta_RetriesAServerErrorOnAPage`, `TestFullDelta_WaitsAShortRetryAfterOnAPage`, `TestFullDelta_ALongRetryAfterOnAPageIsLeftToTheCaller`, `TestFullDelta_AClientErrorOnAPageIsNotRetried`, `TestFullDelta_GivesUpAPageAfterItsAttempts`, `TestFullDelta_RetriesATimedOutPageUpToItsPolicy` |
 | The local permission probe makes a folder that can be listed but not written (mode 0555, an ACL) the boundary of a write denial into it (`isDirWritable`), so the directory gets one scope with a timed write trial instead of each file its own retry; a per-file denial is recorded with its condition, on the durable curve, and said once (R-2.10.13, R-2.10.71). | `TestPermHandler_HandleLocalPermission_UnwritableParentIsAWriteBoundary` |
 | Three things the engine does follow the issue type alone and come from its row (`issueFactsOf`, sync-domain.md): the retry curve (`retryDelayForCondition`: a name collision waits on the durable curve whatever its class, every other member keeps the reconcile curve or is made durable by `ClassActionable`, and a value outside the enum waits on the durable curve), the boundary scope permission evidence names (`PermissionBoundaryScope`: the two local permission denials, a read-only filesystem and a remote write denial; every other member and a non-member name none, which the store refuses for blocked work), and the wording a block scope starts with (`BlockScopeLine`: throttling, an outage, a full drive, a full disk and a read-only filesystem in their own words, every other condition in words after the scope). Whether a condition clears without the user is decided by its key (`ConditionClearsAutomatically`: throttling and an outage), which sets the block-scope line's level (Info, else Warn; `blockScopeActivationLine` derives it from the issue type's family) and keeps the watch condition summary below a warning (`watchConditionSummaryAddsActionable`); every condition key is labeled in user words by a switch over every key (`conditionLabelText`), and only a key outside the set is worded by its name. A failure kept as retry work with no condition is summarized under `transient_failure` (`noConditionSummaryGroup`), a log value and not an issue type (R-2.10.71, R-2.10.13, R-6.6.30, R-6.6.12). | `TestRetryDelayForCondition_EveryMemberIsDecided`, `TestPermissionBoundaryScope_EveryMemberIsDecided`, `TestBlockScopeActivationLine_EveryMemberIsDecided`, `TestBlockScopeActivationLine_AgreesWithTheFamilyVerdict`, `TestConditionClearsAutomatically_EveryKeyIsDecided`, `TestConditionLabel_EveryDeclaredKeyHasALabel`, `TestEngineFlow_LogFailureSummary_GroupsFailuresWithNoConditionApart` |
-| One-shot and watch share the same admission/runtime contract, while watch alone keeps the runtime alive for future timer release. | `TestLoop_ArmHeldTimer_KicksImmediatelyWhenRetryIsDue`, `TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly`, `TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial`, `TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjectableWithoutExternalObservation` |
-| After a throttle, re-admission ramps from a bounded batch released in held order, a further 429 re-blocks and restarts the ramp, admitted work a scope activation blocks is taken back from the outbox, and a one-shot pass that ends with such work still held reports it as left for the next sync (`Report.LeftForNextSync`, the planned work neither completed nor failed; the summary counts it as "will be retried"), the scope row is deleted once nothing waits for it, and the 429s an episode costs stay bounded by the transfers in flight (R-6.8.24). | `TestRunOnce_ThrottledBacklogRampsInsteadOfFlooding`, `TestNextReleaseAllowance_RampsFromTheWorkerCountAndDoubles`, `TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation`, `TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndResetsTheRamp`, `TestLoop_ScopeActivationRetiresAdmittedWorkItBlocks`, `TestOneShotRunner_ScopeActivationRetiresPendingOutbox`, `TestSyncStore_SaveScopes`, `TestSlowStartThresholdAfterThrottle_RemembersHalfTheBatchThatDrewThe429`, `TestSyncStore_BlockScope_Roundtrip`, `TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedWithItsTimer` |
-| A released ramp batch's members are admitted at distinct instants spread over a one-second window on the engine clock, the trial at the Retry-After deadline is not jittered, the loop wakes for a parked member by its admit timer, so a one-shot pass waits for its parked members and still completes (R-6.8.24). | `TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow`, `TestReleaseJitter_OneShotBatchUnderReverseDispatch`, `TestLoop_ParkedBatchMembersWaitForTheirAdmitInstant` |
+| One-shot and watch share the same admission/runtime contract, while watch alone keeps the runtime alive until held work is due. | `TestLoop_VirtualTime_EverythingIsDoneAtItsTime`, `TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly`, `TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial`, `TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjectableWithoutExternalObservation` |
+| After a throttle, re-admission ramps from a bounded batch released in held order, a further 429 re-blocks and restarts the ramp, admitted work a scope activation blocks is taken back from the outbox, and a one-shot pass that ends with such work still held reports it as left for the next sync (`Report.LeftForNextSync`, the planned work neither completed nor failed; the summary counts it as "will be retried"), the scope row is deleted once nothing waits for it, and the 429s an episode costs stay bounded by the transfers in flight (R-6.8.24). | `TestRunOnce_ThrottledBacklogRampsInsteadOfFlooding`, `TestNextReleaseAllowance_RampsFromTheWorkerCountAndDoubles`, `TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation`, `TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndResetsTheRamp`, `TestLoop_ScopeActivationRetiresAdmittedWorkItBlocks`, `TestOneShotRunner_ScopeActivationRetiresPendingOutbox`, `TestSyncStore_SaveScopes`, `TestSlowStartThresholdAfterThrottle_RemembersHalfTheBatchThatDrewThe429`, `TestSyncStore_BlockScope_Roundtrip`, `TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedAndNotWaitedFor` |
+| A released ramp batch's members are admitted at distinct instants spread over a one-second window on the engine clock, the trial at the Retry-After deadline is not jittered, the loop wakes for a parked member at its instant, so a one-shot pass waits for its parked members and still completes (R-6.8.24). | `TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow`, `TestReleaseJitter_OneShotBatchUnderReverseDispatch`, `TestLoop_ParkedBatchMembersWaitForTheirAdmitInstant` |
 | A fresh plan opens into its backlog with two of a drive's actions in flight, doubling per round of successful completions up to the worker pool size; a 429 during the slow start hands the drive to the throttle scope, a plan that starts under a persisted scope is the scope's from the start, and the next fresh plan starts over (R-6.8.25). | `TestColdStart_OneShotRampsInFlightFromTwo`, `TestColdStart_OneShotHandsOverToTheThrottleScopeAndResetsPerPlan`, `TestLoop_DispatchIsGatedByTheColdStartAllowance`, `TestColdStart_AllowanceDoublesPerRoundToThePoolSize`, `TestColdStart_HandOverOpensTheTargetToTheScope` |
 | Superseded action completions end the action without success, ordinary retry or blocker mutation, and what waited for its step stays for the next look. | `TestClassifyResult_LocalPersistenceAndScopeRouting`, `TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry`, `TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEmptyScope`, `TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry` |
 | A stopping run's completion, a scope trial's included, makes no permission probe and takes up nothing (`isStoppingRun`): the steps that could run next stay for the next sync, and its due held work stays held. | `TestHandleCompletion_AfterCancelReleasesNothing`, `TestEngineFlow_AStoppingRunAsksOneDriveNothing`, `TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial`, `TestEngineFlow_AStoppingRunReleasesNoHeldWork` |
@@ -113,7 +113,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | Every request that did not reach OneDrive is one family with the timeouts (R-2.10.3): `syncexec.IsServiceUnreached` is `IsRequestTimeout` and `retry.IsUnreached` (a name the resolver does not find, a connection refused, a host or network that cannot be reached, a connection reset, each read off the `*net.OpError` or `*net.DNSError` net/http returns, never off a chain that holds a local `*fs.PathError`). The server-answer table reads every member as `ServerAnswerServiceOutage`, and `classifyResult` makes each retry work with `SKService` evidence in the service window while the run goes on, and retry work with no evidence once it has ended. A timeout's condition stays `request_timeout`; the others carry `service_outage`, so none is an issue that names the file. A cause that is plainly local (no route, network unreachable) gets the same scope and the same line, "OneDrive is temporarily unavailable": the remedy is the same and the scope's trial finds the network back either way. Until 2026-11-23 these were a per-file `unexpected_condition` a user was asked to act on, so a dead link or a laptop waking from sleep split one outage into a scope and a list of files with nothing wrong. | `TestIsUnreached_Table`, `TestClassifyResult_EveryUnreachedRequestIsOutageEvidenceLikeA504`, `TestRunOnce_RefusedConnectionsOpenOneOutageScopeAndNoFileIssue`, `TestRunOnce_OneRefusedConnectionOpensNoOutageScope` |
 | A stale precondition is classified before any server answer its error chain also carries (only shutdown, a request that timed out, a durable name collision and a cancel with a live run come first), so a create's 409 resolved as stale, a conditional overwrite's 412 or any other status is superseded and replanned in the same run, not held as retry work; and a superseded completion never reaches the permission probes. (R-2.8.7, R-5.6.2). | `TestClassifyResult_StalePreconditionIsSupersededWhateverStatusItCarries`, `TestEngineFlow_ProcessNormalDecision_StaleCompletionIsNeverProbedForPermissions`, `TestRunOnce_OverwriteRefusedWithA412IsReplannedInTheSameRun` |
 | The run records aggregate stale-work perf counters without exposing paths or IDs. | `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestSnapshotAttrs_IncludesStaleWorkAndObservationCounters` |
-| Watch shutdown enters drain before accepting cancellation-closed intake channels as terminal, and non-canceled scheduler closure is fatal instead of a clean stop, so retry and trial timers stop at the observable shutdown boundary. | `TestLoop_RunNonDrainingWatchStep_CanceledClosedReplanStartsDrain`, `TestLoop_RunWatchLoop_CanceledClosedReplanDrainsBeforeReturn`, `TestLoop_RunWatchLoop_CanceledClosedReplanDrainsFromBootstrapPhase`, `TestLoop_RunNonDrainingWatchStep_ClosedReplanWithoutCancelErrors`, `TestRunWatch_ShutdownStopsRetryAndTrialTimers` |
+| Watch shutdown enters drain before accepting cancellation-closed intake channels as terminal, and non-canceled scheduler closure is fatal instead of a clean stop, so the loop's timer stops at the observable shutdown boundary. | `TestLoop_RunNonDrainingWatchStep_CanceledClosedReplanStartsDrain`, `TestLoop_RunWatchLoop_CanceledClosedReplanDrainsBeforeReturn`, `TestLoop_RunWatchLoop_CanceledClosedReplanDrainsFromBootstrapPhase`, `TestLoop_RunNonDrainingWatchStep_ClosedReplanWithoutCancelErrors`, `TestRunWatch_ShutdownStopsRetryAndTrialTimers` |
 | The observer-backed watch loop starts through an explicit phase boundary after the start has settled, so a stale syncing phase cannot make a running watch exit cleanly without observer intake. | `TestLoop_BeginObserverBackedRunningStartsFromASettledBootstrap`, `TestLoop_BeginObserverBackedRunningRejectsDrainingOrDuplicateObservers`, `TestLoop_RunWatchLoop_BootstrapPhaseQuiescesToReady`, `TestRunWatchLoop_SteadyStateCompletionWithoutDrainingIsAnError`, `TestRunUntilSettled_BootstrapCompletionStaysClean`, `TestStartObservers_RefusalDuringDrainClassifiesAsShutdown` |
 | A panic inside a watch observer, the full-refresh goroutine or the debounce loop fails its mount instead of terminating the process, a panic in the socket.io wake source leaves watch polling on its interval, a worker's panic fails that action, and each is logged once at Error with its stack (`panicguard.Recovered`) so the failure stays diagnosable after the goroutine is gone (R-6.3.8, R-6.3.10). | `TestRecoverObserverPanic_DeliversPanicAsObserverError`, `TestRecoverObserverPanic_CleanExitReportsNothing`, `TestRecoverObserverPanic_FullChannelDoesNotBlock`, `TestRunWatch_LocalObserverPanicFailsMountInsteadOfCrashing`, `TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing`, `TestRunWatch_SocketIOWakeSourcePanicKeepsWatchRunning`, `TestDirtyBuffer_DebounceLoopPanicClosesTheBatchChannel`, `TestWorkerPool_PanicRecovery`, `TestEveryGoroutineHasAPanicBoundary` |
 | A timer callback's panic ends the run `RunOnce` or `RunWatch` bound with an error wrapping `panicguard.ErrPanic`, its actions in flight ending as at a stop; a panic while no run is bound is only logged; every observer the engine builds runs on its one real clock (R-6.3.10). | `TestRunOnce_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown`, `TestRunWatch_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown`, `TestRealClock_ATimerPanicWithNoRunBoundIsOnlyLogged`, `TestEngineBuildsOneRealClockAndEveryObserverRunsOnIt` |
@@ -129,7 +129,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | A startup proof that cannot clear a stored sign-in requirement because another process holds the catalog (by flock, or by the lock file a filesystem without flock uses), logs one Warn, keeps the requirement and starts; nothing is written without the lock, since the clear is a best-effort mark; the next start that can lock clears it (R-2.10.46). | `TestEngineStartup_LockedCatalogWarnsAndStarts` |
 | A planning-state load error reads the same in a one-shot pass, the watch bootstrap and a watch replan, and names the failed query once (R-6.2.16). | `TestPlanningLoadError_SameTextInOneShotAndWatch` |
 | A watch starts no observer before its fallible set-up has succeeded, returns only after the goroutines it started beside its loop have exited, and names, after one bound on the engine clock, a goroutine that ignores its context (R-6.3.4, R-6.3.9). | `TestStartObservers_LocalSetupFailureStartsNoObserver`, `TestRunWatch_ReturnsOnlyAfterObserversHaveExited`, `TestRunWatch_ObserverThatIgnoresItsContextIsNamedAfterTheBound`, `TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree` |
-| The scheduler's scopes and actions and the watch timers are owned by the run's goroutine without a lock; each accessor runs a test-installed owner check, and timer callbacks touch only their channels (R-6.3.4). | `TestScheduler_OwnerCheckRunsOnScopesAndActions`, `TestOwnerCheck_SchedulerScopesCatchASecondGoroutine`, `TestOwnerCheck_WatchTimersCatchASecondGoroutine`, `TestLoop_TimerCallbacksTouchOnlyChannels`, `TestRunOnce_UsesRunStateOnlyFromItsGoroutine`, `TestRunWatch_UsesRunStateOnlyFromItsGoroutine` |
+| The scheduler's scopes and actions and the loop's timer are owned by the run's goroutine without a lock; each accessor runs a test-installed owner check, and the timer's callback touches only its channel (R-6.3.4). | `TestScheduler_OwnerCheckRunsOnScopesAndActions`, `TestOwnerCheck_SchedulerScopesCatchASecondGoroutine`, `TestOwnerCheck_TheLoopsTimerCatchesASecondGoroutine`, `TestLoop_TheTimersCallbackTouchesOnlyItsChannel`, `TestRunOnce_UsesRunStateOnlyFromItsGoroutine`, `TestRunWatch_UsesRunStateOnlyFromItsGoroutine` |
 | The run's retry cache is written only from store results, in `engine_retry_work.go`: it equals the store after every completion, a scope's end or a release batch changes no row, and a resolve clears the cached row and the hold whether or not the store had a row (R-2.10.33). | `TestEngineFlow_RetryCacheMatchesStoreAfterEveryCompletion`, `TestEngineFlow_ReleaseScopeBatch_KeepsWhatFailedBefore`, `TestEngineFlow_ResolveWithoutStoreRow_ClearsTheCachedRow`, `TestRetryWork_IsTheOnlyEngineWriterOfRetryWork` |
 
 ## The Engine Clock Is One Capability
@@ -353,11 +353,11 @@ test holds the sources to the one write path
 held until the time in the row the store returned for it.
 
 One goroutine, the one running `RunOnce` or `RunWatch`, owns all of them, and
-none has a lock -- the scheduler's scopes, the watch timers and the dependency
+none has a lock -- the scheduler's scopes, the loop's timer and the dependency
 graph included -- so the race detector reports the first access from a second
 goroutine (R-6.3.4). Each carries an `ownerCheck` hook, nil in
 production; a test sets `engineHooks.ownerCheckFactory`, which `beginRun` calls on
-the run's goroutine, and the run's scheduler, timers and every dependency
+the run's goroutine, and the run's scheduler, timer and every dependency
 graph it builds carry the check it returns, which counts a call from another
 goroutine. The
 engine's housekeeping streak flags (owned by its
@@ -383,11 +383,9 @@ question about what the runtime does, not about where its fields live.
 
 `engineFlow` holds what the loop alone changes in three named fields: `loop`
 (phase, pending replan, what the last look left open), `resources` (observer
-streams, refresh channels, the goroutines a watch starts beside its loop), and
-`timers` (the retry, trial, admit and look timers; the loop alone arms and reads
-them, and each timer callback only signals the channel it was handed when it
-was armed). They are not embedded, so each method's reach is visible at its
-call sites. A one-shot sync has the same three; it starts no observers, so its
+streams, the full check, the goroutines a watch starts beside its loop), and
+`wake` (the one timer: What The Loop Waits For, below). They are not embedded,
+so each method's reach is visible at its call sites. A one-shot sync has the same three; it starts no observers, so its
 `resources` stay empty.
 
 ## Run Capabilities Are Passed, Not Reached For
@@ -480,12 +478,12 @@ The loop, not its caller, owns these rules:
 
 - a plan has settled when nothing is queued or running and no held work is due.
   Work held for a time still ahead does not keep it: a one-shot sync leaves it
-  to the next one, and a watch has its timers;
-- held work that is due is released before the loop waits for anything;
+  to the next one, and a watch waits for its time;
+- what is due is done before the loop waits for anything;
 - finished actions are taken in before more are handed out;
 - the run's own context ends with the caller's or with the run's first failure
   (`endAfter`). Either starts the drain: what is queued stays for the next
-  sync, no timer releases anything, and the loop ends when every worker has
+  sync, nothing held is released, and the loop ends when every worker has
   left and what they finished is recorded, under the stop's one bound
   (`stopDrain`). A failure is then what the run returns;
 - when work is queued, none of it may start and nothing runs that could change
@@ -515,7 +513,7 @@ the user. Another pass runs in four cases:
   away (`lookGaps.covered`);
 - a throttle or service pause holds work and ends within ten minutes
   (`oneShotScopeWaitLimit`): a one-shot run waits it out first (`waitOutPause`,
-  `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`); a watch's timer
+  `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`); a watch's loop
   does it.
 
 It stops when the context is done, or after `oneShotMaxPasses` (4) passes, after
@@ -619,12 +617,11 @@ returns no delta cursor. The engine still advances the persisted cadence in
 into back-to-back expensive full refreshes.
 
 A periodic refresh that fails, that OneDrive refuses (forbidden or not found,
-which its issue tells), or whose result cannot be saved, is armed again by the
-loop (`retryFullRefresh`) on `retry.FullRefreshPolicy`: after 1 minute,
+which its issue tells), or whose result cannot be saved, is due again
+(`retryFullRefresh`) on `retry.FullRefreshPolicy`: after 1 minute,
 doubling to 1 hour, reset by the first one that succeeds. Its saved deadline
-has passed, so arming at that would run it again at once; and only a success
-arms the daily timer, so without this a watch that failed once checked nothing
-again while it ran. A failed refresh asks for no replan, as it changed nothing
+has passed, so at that it would run again at once, and only a success brings
+the daily one back. A failed refresh asks for no replan, as it changed nothing
 (`TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff`,
 `TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain`).
 
@@ -775,8 +772,8 @@ separate Info with the count, failure or not:
   neither a failure nor counted
   (`TestPostSyncHousekeeping_WarnsOncePerStreakWhenLeftoversCannotBeRemoved`,
   `TestCleanStalePartials_ReturnsEveryPartialItCannotRemove`)
-- a watch's bootstrap runs `afterSync` before it arms its first full remote
-  refresh timer (`TestRunWatch_HousekeepingRunsBeforeTheFirstRefreshTimerIsArmed`)
+- a watch's bootstrap runs `afterSync` before its loop can make the
+  first full check (`TestRunWatch_HousekeepingRunsBeforeTheFirstFullCheck`)
 
 `Engine.Close` removes expired upload sessions too. A session it cannot
 remove does not stop the close, but it is one Warn with the count removed: an
@@ -890,10 +887,10 @@ What is assumed of OneDrive here is in
 | A full refresh never treats an enumerated item as gone, only a live 404, deleted or moved-out answer is absence, a lookup that failed is made again by the next look, a listing with an unlisted parent is incomplete, and an omitted shortcut drains only on a confirmed removal. | `TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete`, `TestDirectReader_OnlyProofOfAbsenceSaysThatASharedItemIsGone`, `TestFullRefresh_AnItemNobodyCouldAskAboutIsAskedAboutInTheNextPass`, `TestValidateMountRootListingParents_ChildUnderUnlistedFolderAbortsListing`, `TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive`, `TestFullRefresh_AnItemTheListingOmitsIsNotDeleted` |
 
 If watch mode shortens `observation_state.next_full_remote_refresh_at` after
-startup, it must rearm the in-memory timer in that same control path.
-Mount-root enumerate fallback therefore clamps the persisted deadline and
-immediately rebuilds the active timer instead of waiting for a later full
-refresh commit.
+startup, the run's own time of the next check (`refreshAt`) follows it in the
+same step (`scheduleFullRefresh`), as when a mount root falls back to
+enumeration
+(`TestHandleRemoteObservationBatch_MountRootEnumerateClampBringsTheNextFullCheckForwardAtOnce`).
 
 In this increment, "degraded" means exactly "running without delta." The main
 drive-root watch path remains delta-based. Mount-root watch chooses its
@@ -958,11 +955,31 @@ side has the folder at.
 - snapshot refresh and decisions
 - action admission and dispatch
 - action completion drain
-- the timer of held work: one, set to whichever is due next, a retry or a
-  scope's trial (`armHeldTimer`, `Scheduler.NextDue`)
+- whatever only the passing of time ends, on one timer (What The Loop Waits
+  For, below)
 - periodic maintenance ticks and full remote refresh
 
 Its stop is the loop's (One Loop, above).
+
+### What The Loop Waits For
+
+Four things wait for a time and nothing else: a parked member of a release
+batch, held work (a retry or a scope's trial), another look, and the next full
+check of OneDrive. Each owner keeps only when that is. Before a step blocks, the
+loop asks `nextWait` for the soonest: when its time has come the step does it, and
+otherwise sets the one timer to it (`doOrWait`, `setWake`). So no code that
+changes such a time has to think of a timer, and the drain stops one.
+
+What is due but cannot be done yet is not counted, or the loop would come back
+to it at once and without end: held work while a new plan is coming, which
+decides it again, and a full check while one runs or before the observers do.
+The event that ends each of these wakes the loop
+(`TestLoop_NextWaitIsTheSoonestThingThatCanBeDone`,
+`TestLoop_SetWakeKeepsOneTimer`,
+`TestLoop_VirtualTime_EverythingIsDoneAtItsTime`,
+`TestLoop_VirtualTime_DueWorkThatMustWaitDoesNotKeepTheLoopBusy`). The
+maintenance tick and the progress line of a pass are tickers: they are not work
+that waits.
 
 `RunWatch` starts with the same shared startup boundary one-shot uses.
 That startup boundary owns persisted-scope normalization, account-auth
@@ -980,7 +997,7 @@ follow the same single-owner rule:
 watch observers and full-refresh goroutines emit one loop-applied
 `RemoteObservationBatch` value, and the loop itself owns projected remote
 observation commits, cursor commits, observation-finding reconciliation, dirty
-marking, and refresh-timer re-arm.
+marking, and when the next full check is due.
 Observer lifecycle follows that same runtime-owned model. `startObservers`
 populates the run's observer error stream, local-observation stream,
 remote-batch stream, refresh channels, and active-observer
@@ -1030,7 +1047,7 @@ runner stop bound (45 s), so the engine names its own slow goroutine first.
 Cancellation wins over non-draining intake, including a dirty-buffer
 `replanReady` channel that closes because its context was canceled. The watch
 loop must enter drain and emit `shutdown_started` before it accepts any
-closed-input shortcut as terminal, otherwise the held work's timer can outlive the
+closed-input shortcut as terminal, otherwise its timer can outlive the
 observable shutdown boundary. If the dirty scheduler closes without
 cancellation, the watch loop reports it as an unexpected scheduler stop rather
 than treating the closed channel as a clean watch-mode exit.
@@ -1048,7 +1065,7 @@ retirement, running-drain, local-observation, planning, new-plan, and
 first-post-replan-dispatch stages. Each event carries outbox, running, and idle
 worker counts so production/debug traces can distinguish workers waiting on
 legitimate replanning from coordinator stalls.
-Refresh timer callbacks and full-refresh goroutines signal through stable
+The timer's callback and full-refresh goroutines signal through stable
 runtime-owned channels for the lifetime of the watch session. The watch loop
 disables select cases by phase instead of mutating those channel pointers
 mid-shutdown, so asynchronous senders never race the single-owner runtime over
@@ -1104,8 +1121,10 @@ fact that a watch's observers do not start until its start has settled.
 
 Watch runtime replacement is linear: one current runtime graph at a time.
 Dirty observation while work is still queued or running sets a pending replan
-flag instead of appending a second graph into the current runtime. Setting that
-flag retires not-yet-dispatched old outbox actions as superseded runtime work:
+flag instead of appending a second graph into the current runtime, and an idle
+loop does the same: the plan is made at the head of the first step that finds
+nothing queued or running (`runPendingWatchReplan`), the one place that makes
+it. Setting the flag retires not-yet-dispatched old outbox actions as superseded runtime work:
 the engine removes them from queued state, does not mark them successful,
 takes up no step that waited for them, and does not create ordinary retry rows for them. A
 replan signal that is already ready is consumed before the watch loop enables
@@ -1142,12 +1161,12 @@ completion, and when the start's passes end, with or without work,
 actions have settled (empty outbox, nothing running) it looks again at once when
 the plan made progress and failed nothing, since the end of that work may be
 what the look lacked, or when a place was taken (R-2.1.7). Otherwise, and while
-actions still run, a timer asks for the next look (`keepLookTimer`). The delay
+actions still run, the next look comes after a delay (`keepLookWait`). The delay
 grows when the look it asked for lacks the same again. A plan made because
 something else changed neither postpones that look nor lengthens the delay, and
 an item missed for the first time starts it anew
 (`TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer`). What
-failed or is held has its own timer. Consecutive self-scheduled replans are
+failed or is held has a time of its own. Consecutive self-scheduled replans are
 bounded by the same `oneShotMaxPasses`; a replan from an observed change
 starts a new streak.
 
@@ -1195,7 +1214,7 @@ about truth.
 
 Watch replan failure policy is also explicit. Pre-authority local observation
 failure is recoverable and reports that no replacement runtime was applied; the
-pending-replan and direct-idle callers reschedule the same replan
+loop asks for the same replan again
 through `DirtyBuffer` rather than restoring retired work or dropping the
 trigger. Once the engine starts depending on authoritative current-truth writes
 or runtime state, failure is fatal to the current watch session: remote
@@ -1966,7 +1985,7 @@ Remote `403` handling is intentionally narrow:
 
 ### Retry and trial release
 
-Retry and trial release is retry-owned and never replans on a timer. Current-plan preparation prunes stale `retry_work` against the
+Retry and trial release is retry-owned and never replans. Current-plan preparation prunes stale `retry_work` against the
 latest actionable set, loads the surviving `retry_work`, `block_scopes` and
 `waiting_work`, and initializes the current runtime's held-work indexes. Admission then decides,
 for each action that can run, whether it dispatches now, stays held
@@ -2117,11 +2136,9 @@ Two follow-ups measured on the same live account after the ramp landed.
   engine clock's `Jitter`, so a batch of 32 does not reach the drive as one
   spike and tests stay deterministic on the manual clock. The trial itself,
   released by `drainDueHeldWorkNow` at the server-given `Retry-After`, has no
-  jitter: it is the one request that deadline allows. The watch loop's
-  picker arms an admit timer for the earliest parked member and wakes on
-  it; a one-shot pass has no runtime signals by design, so its results loop
-  waits in-loop on the same clock, bounded by the window and interrupted by
-  any completion, rather than ending the pass with members parked. A
+  jitter: it is the one request that deadline allows. The loop, a
+  one-shot pass's and a watch's alike, wakes at the instant of the earliest
+  parked member. A
   queued action held back with nothing in flight to make room is a broken
   invariant and ends the pass with an error rather than a hang.
 

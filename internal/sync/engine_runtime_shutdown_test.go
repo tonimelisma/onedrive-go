@@ -138,17 +138,17 @@ func stoppedContext(t *testing.T) context.Context {
 
 // runDrain runs the drain steps of rt on ctx until the drain is done and
 // returns the step's error. It takes at most one step per completion in
-// p.completions and one for its close, so a drain that never finishes is an
-// error instead of a spin.
+// p.completions, one for its close and one that sees that nothing is left, so a
+// drain that never finishes is an error instead of a spin.
 func runDrain(ctx context.Context, rt *engineFlow, p *runPipeline) error {
-	for range len(p.completions) + 1 {
+	for range len(p.completions) + 2 {
 		done, err := rt.runDrainStep(ctx, p)
 		if err != nil || done {
 			return err
 		}
 	}
 
-	return errors.New("the drain did not finish within one step per completion")
+	return errors.New("the drain took more steps than it had things to do")
 }
 
 // holdStoreConnection takes the store's one connection, so every access of
@@ -297,11 +297,9 @@ func TestLoop_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 	rt.beginDrain(stopped)
 
 	release := holdStoreConnection(t, eng.store)
-	_, err := rt.handleDrainingCompletion(stopped, p, &completions[0], true)
-	require.NoError(t, err)
+	drainCompletionForTest(t, rt, stopped, p, &completions[0])
 	release()
-	_, err = rt.handleDrainingCompletion(stopped, p, &completions[1], true)
-	require.NoError(t, err)
+	drainCompletionForTest(t, rt, stopped, p, &completions[1])
 
 	assert.ElementsMatch(t, succeeded, retryWorkPaths(t, eng.store), "no clear ran past the stop's one bound")
 	require.ErrorIs(t, rt.endStopDrain(), syncdomain.ErrStoreAccessTimedOut)

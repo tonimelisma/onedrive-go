@@ -442,19 +442,18 @@ func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T)
 
 			for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
 				refresh()
-				require.True(t, clock.HasPendingTimerAt(clock.Now().Add(wait)), "the failed check is due again in %s", wait)
+				require.Equal(t, clock.Now().Add(wait), rt.resources.refreshAt, "the failed check is due again in %s", wait)
 				assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a failed check asks for no plan")
 				clock.Advance(wait)
-				synctest.ReceiveWithin(t, rt.resources.refreshCh, "the failed check's next try")
 			}
 
 			fail = false
 			refresh()
-			assert.True(t, clock.HasPendingTimerAt(clock.Now().Add(syncdomain.FullRemoteRefreshInterval)), "the daily cadence is back")
+			assert.Equal(t, clock.Now().Add(syncdomain.FullRemoteRefreshInterval), rt.resources.refreshAt, "the daily cadence is back")
 
 			fail = true
 			refresh()
-			assert.True(t, clock.HasPendingTimerAt(clock.Now().Add(time.Minute)), "a new run of failures starts over")
+			assert.Equal(t, clock.Now().Add(time.Minute), rt.resources.refreshAt, "a new run of failures starts over")
 		})
 	}
 }
@@ -522,37 +521,6 @@ func TestRunFullReconciliationAsync_NonBlocking(t *testing.T) {
 	// Unblock delta and wait for completion.
 	close(unblock)
 	waitForRefreshDone(t, t.Context(), e)
-}
-
-// Validates: R-2.8.4
-func TestRunFullRemoteRefreshAsync_SkipsIfRunning(t *testing.T) {
-	t.Parallel()
-
-	deltaCalled := false
-
-	mock := &syncfixture.EngineMockClient{
-		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
-			deltaCalled = true
-			require.Fail(t, "deltaFn should not be called when full remote refresh is already running")
-			return nil, assert.AnError
-		},
-	}
-
-	e, _ := newTestEngine(t, mock)
-	ctx := t.Context()
-
-	setupWatchEngine(t, e)
-	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
-
-	// Pre-set refreshActive — simulates a full remote refresh already in progress.
-	testEngineFlow(t, e).resources.refreshActive = true
-
-	runFullRemoteRefreshAsyncForTest(t, e, ctx)
-
-	// deltaFn should not have been invoked.
-	assert.False(t, deltaCalled, "deltaFn should not be called when full remote refresh is already running")
-
-	testEngineFlow(t, e).resources.refreshActive = false
 }
 
 // Validates: R-2.8.3
@@ -659,20 +627,17 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 
 	ready := setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	// The refresh tick is read only once observers run.
+	// A full check is made only once observers run.
 	setWatchPhase(rt, runPhaseWatching)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	refreshC := make(chan time.Time, 1)
-	rt.resources.refreshCh = refreshC
+	rt.resources.refreshAt = eng.nowFunc()
 	_, done := synctest.RunInBackground(t, ctx, func(loopCtx context.Context) error {
 		return rt.runLoop(loopCtx, &runPipeline{
 			bl:   bl,
 			mode: syncdomain.SyncBidirectional,
 		})
 	})
-
-	refreshC <- time.Now()
 
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventRemoteRefreshApplied
@@ -756,42 +721,6 @@ func TestRunFullRemoteRefreshAsync_ShutdownAfterCommit(t *testing.T) {
 
 	batch := testEngineFlow(t, e).resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch, "shutdown-aware early exit should request a fresh replan")
-}
-
-func TestRunFullReconciliationAsync_SkipLogPromotedToInfo(t *testing.T) {
-	t.Parallel()
-
-	// Capture logs at Info level — if the skip message were still Debug,
-	// it would NOT appear in the output.
-	var logBuf bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
-	}))
-
-	mock := &syncfixture.EngineMockClient{
-		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
-			require.Fail(t, "deltaFn should not be called when full remote refresh is already running")
-			return nil, assert.AnError
-		},
-	}
-
-	e, _ := newTestEngineWithLogger(t, mock, logger)
-	ctx := t.Context()
-
-	setupWatchEngine(t, e)
-
-	// Pre-set refreshActive — simulates a full remote refresh already in progress.
-	testEngineFlow(t, e).resources.refreshActive = true
-
-	runFullRemoteRefreshAsyncForTest(t, e, ctx)
-
-	// The skip message should appear in the Info-level log buffer.
-	// If it were still at Debug level, the Info-level handler would exclude it.
-	logOutput := logBuf.String()
-	assert.Contains(t, logOutput, "full remote refresh skipped",
-		"skip message should be logged at Info level (not Debug)")
-
-	testEngineFlow(t, e).resources.refreshActive = false
 }
 
 // Validates: R-6.6.14

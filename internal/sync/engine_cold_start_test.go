@@ -487,7 +487,7 @@ func TestLoop_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
 	rt.replaceOutbox(uploads)
 
 	dispatch := func() *syncexec.StepWork {
-		ch, next := rt.dispatchChannelForOutbox()
+		ch, next, _ := rt.dispatchChannelForOutbox()
 		if ch == nil {
 			return nil
 		}
