@@ -116,7 +116,6 @@ func overlayConfiguredTestMount(mount *StandaloneMountConfig, configured *Standa
 
 	original := *mount
 	mount.SyncRoot = configured.SyncRoot
-	mount.StatePath = configured.StatePath
 	mount.TokenOwnerCanonical = configured.TokenOwnerCanonical
 	mount.AccountEmail = configured.AccountEmail
 	mount.Paused = configured.Paused
@@ -209,7 +208,6 @@ func testStandaloneMountsFromConfig(cfg *config.Config) (StandaloneMountSelectio
 			CanonicalID:            cid,
 			DisplayName:            displayName,
 			SyncRoot:               drive.SyncDir,
-			StatePath:              config.DriveStatePath(cid),
 			RemoteDriveID:          remoteDriveID,
 			RemoteRootItemID:       cid.SourceItemID(),
 			TokenOwnerCanonical:    tokenOwner,
@@ -399,7 +397,6 @@ func testStandaloneMount(t *testing.T, cidStr, displayName string) StandaloneMou
 		CanonicalID:            cid,
 		DisplayName:            displayName,
 		SyncRoot:               t.TempDir(),
-		StatePath:              config.DriveStatePath(cid),
 		RemoteDriveID:          driveid.New("test-drive-id"),
 		TokenOwnerCanonical:    tokenOwner,
 		AccountEmail:           testAccountEmail,
@@ -1067,7 +1064,7 @@ func TestPrepareMountWork_ThreadsWebsocketConfig(t *testing.T) {
 		return &mockEngine{report: &syncengine.Report{}}, nil
 	}
 
-	mounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	mounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 
 	work, summary, reports := orch.prepareRunOnceWork(
@@ -1120,7 +1117,7 @@ func TestStartWatchRunner_ThreadsWebsocketConfig(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{rd})
+	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{rd}, t.TempDir())
 	require.NoError(t, err)
 
 	wr, err := orch.startWatchRunner(ctx, mounts[0], 1, syncdomain.SyncDownloadOnly, syncengine.WatchOptions{}, nil)
@@ -1150,7 +1147,7 @@ func TestStartWatchRunner_ThreadsWebsocketConfig(t *testing.T) {
 func TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:watch-signed-out-example-com", "Signed out")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
-	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{rd})
+	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{rd}, t.TempDir())
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -1276,7 +1273,7 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 	childWork := newParentChildWorkSnapshots()
 	seedShortcutChildRunCommand(childWork, &parent, &child)
 
-	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	decisions, err := buildRuntimeWorkForParents(parentMounts, childWork.forParents(parentMounts), cfg.DataDir)
 	require.NoError(t, err)
@@ -1347,7 +1344,7 @@ func TestHandleFinalDrainWatchRunnerEvent_SaysNothingOfADrainStillRunning(t *tes
 	childWork := newParentChildWorkSnapshots()
 	childWork.receive(parentID, processSnapshotForParent(&parent, ended, running))
 
-	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	decisions, err := buildRuntimeWorkForParents(parentMounts, childWork.forParents(parentMounts), cfg.DataDir)
 	require.NoError(t, err)
@@ -1797,7 +1794,7 @@ func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.
 	cfg := testOrchestratorConfig(t, parent)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	orch := NewOrchestrator(cfg)
-	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	require.Len(t, parentMounts, 1)
 
@@ -2092,7 +2089,7 @@ func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
 	childWork.receive(mountID(firstParent.CanonicalID.String()), processSnapshot(firstParent.CanonicalID.String(), firstOld))
 	childWork.receive(mountID(secondParent.CanonicalID.String()), processSnapshot(secondParent.CanonicalID.String(), secondChild))
 
-	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	initialDecisions, err := buildRuntimeWorkForParents(
 		parentMounts,
@@ -2182,7 +2179,7 @@ func TestHandleWatchRunnerEvent_IgnoresStaleParentSnapshotEvents(t *testing.T) {
 	staleSnapshot := shortcutSnapshot(t, parentID.String(), "binding-stale", "Stale")
 	currentSnapshot := shortcutSnapshot(t, parentID.String(), "binding-current", "Current")
 
-	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	require.Len(t, parentMounts, 1)
 	parentMount := parentMounts[0]
@@ -2276,7 +2273,7 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	orch := NewOrchestrator(cfg)
 
-	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	child := testPublishedShortcutChild(t)
 	child.Engine.LocalRootIdentity = &synctree.RootIdentity{Device: 1, Inode: 2}
@@ -2285,7 +2282,7 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 
 	nextChild := child
 	nextChild.Engine.LocalRootIdentity = &synctree.RootIdentity{Device: 3, Inode: 4}
-	nextParentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	nextParentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	newDecisions, err := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, nextChild), t.TempDir())
 	require.NoError(t, err)
@@ -2571,7 +2568,6 @@ func TestRunOnce_ZeroDriveID_ReportsError(t *testing.T) {
 		CanonicalID:         cid,
 		DisplayName:         "ZeroID",
 		SyncRoot:            t.TempDir(),
-		StatePath:           config.DriveStatePath(cid),
 		TokenOwnerCanonical: tokenOwner,
 		AccountEmail:        testAccountEmail,
 		// RemoteDriveID intentionally zero — should produce an error, not trigger discovery.

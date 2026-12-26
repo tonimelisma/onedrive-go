@@ -27,7 +27,6 @@ type StandaloneMountConfig struct {
 	CanonicalID            driveid.CanonicalID
 	DisplayName            string
 	SyncRoot               string
-	StatePath              string
 	RemoteDriveID          driveid.ID
 	RemoteRootItemID       string
 	TokenOwnerCanonical    driveid.CanonicalID
@@ -86,11 +85,9 @@ type childMountRuntime struct {
 }
 
 type parentMountRuntime struct {
-	common                    mountRuntimeCommon
-	canonicalID               driveid.CanonicalID
-	driveType                 string
-	rejectSharePointRootForms bool
-	childWorkSink             syncshortcut.ShortcutChildWorkSink
+	common        mountRuntimeCommon
+	canonicalID   driveid.CanonicalID
+	childWorkSink syncshortcut.ShortcutChildWorkSink
 }
 
 type runtimeWorkSet struct {
@@ -119,10 +116,17 @@ func filterMountSpecsByKind(
 	return filtered
 }
 
-func buildStandaloneMountSpecs(configs []StandaloneMountConfig) ([]*mountSpec, error) {
+// buildStandaloneMountSpecs is the mounts of the drives configs, whose sync
+// state is in dataDir. Every run and every reload starts here, so what follows
+// need not ask again whether there is a data directory.
+func buildStandaloneMountSpecs(configs []StandaloneMountConfig, dataDir string) ([]*mountSpec, error) {
+	if dataDir == "" {
+		return nil, errors.New("no data directory is configured")
+	}
+
 	mounts := make([]*mountSpec, 0, len(configs))
 	for i := range configs {
-		mount, err := buildStandaloneMountSpec(&configs[i])
+		mount, err := buildStandaloneMountSpec(&configs[i], dataDir)
 		if err != nil {
 			return nil, err
 		}
@@ -175,12 +179,9 @@ func buildChildMountSpecs(
 	return children, nil
 }
 
-func buildStandaloneMountSpec(cfg *StandaloneMountConfig) (*mountSpec, error) {
+func buildStandaloneMountSpec(cfg *StandaloneMountConfig, dataDir string) (*mountSpec, error) {
 	if cfg.CanonicalID.IsZero() {
 		return nil, errors.New("standalone mount canonical ID is required")
-	}
-	if cfg.StatePath == "" {
-		return nil, fmt.Errorf("state path is required for %s", cfg.CanonicalID)
 	}
 
 	return &mountSpec{parent: &parentMountRuntime{
@@ -189,7 +190,7 @@ func buildStandaloneMountSpec(cfg *StandaloneMountConfig) (*mountSpec, error) {
 			selectionIndex:         cfg.SelectionIndex,
 			displayName:            cfg.DisplayName,
 			syncRoot:               cfg.SyncRoot,
-			statePath:              cfg.StatePath,
+			statePath:              config.DriveStatePathForDataDir(dataDir, cfg.CanonicalID),
 			remoteDriveID:          cfg.RemoteDriveID,
 			remoteRootItemID:       cfg.RemoteRootItemID,
 			tokenOwnerCanonical:    cfg.TokenOwnerCanonical,
@@ -202,9 +203,7 @@ func buildStandaloneMountSpec(cfg *StandaloneMountConfig) (*mountSpec, error) {
 			minFreeSpace:           cfg.MinFreeSpaceBytes,
 			contentFilter:          syncdomain.CloneContentFilterConfig(cfg.ContentFilter),
 		},
-		canonicalID:               cfg.CanonicalID,
-		driveType:                 cfg.CanonicalID.DriveType(),
-		rejectSharePointRootForms: cfg.CanonicalID.IsSharePoint(),
+		canonicalID: cfg.CanonicalID,
 	}}, nil
 }
 
@@ -217,11 +216,6 @@ func buildChildMountFromCommand(
 	if err != nil {
 		return nil, err
 	}
-	statePath := config.MountStatePathForDataDir(dataDir, childMountID)
-	if statePath == "" {
-		return nil, fmt.Errorf("state path is required for child mount %s", childMountID)
-	}
-
 	tokenOwner := parent.tokenOwnerCanonical()
 
 	return &mountSpec{child: &childMountRuntime{
@@ -230,7 +224,7 @@ func buildChildMountFromCommand(
 			selectionIndex:         parent.selectionIndex(),
 			displayName:            command.DisplayName,
 			syncRoot:               command.Engine.LocalRoot,
-			statePath:              statePath,
+			statePath:              config.MountStatePathForDataDir(dataDir, childMountID),
 			remoteDriveID:          driveid.New(command.Engine.RemoteDriveID),
 			remoteRootItemID:       command.Engine.RemoteItemID,
 			tokenOwnerCanonical:    tokenOwner,
@@ -331,17 +325,6 @@ func (m *mountSpec) parentCanonicalID() driveid.CanonicalID {
 	return m.parent.canonicalID
 }
 
-func (m *mountSpec) parentDriveType() string {
-	if m.parent == nil {
-		return ""
-	}
-	return m.parent.driveType
-}
-
-func (m *mountSpec) rejectSharePointRootForms() bool {
-	return m.parent != nil && m.parent.rejectSharePointRootForms
-}
-
 func (m *mountSpec) shortcutChildWorkSink() syncshortcut.ShortcutChildWorkSink {
 	if m.parent == nil {
 		return nil
@@ -387,8 +370,8 @@ func (m *mountSpec) label() string {
 	if name := m.displayName(); name != "" {
 		return name
 	}
-	identity := m.identity()
-	return identity.Label()
+
+	return m.id().String()
 }
 
 func (m *mountSpec) syncSessionConfig() *driveops.MountSessionConfig {

@@ -29,7 +29,6 @@ func testParentMountSpec() *mountSpec {
 				syncRoot:            "/tmp/parent",
 			},
 			canonicalID: driveid.MustCanonicalID("personal:owner-example-com"),
-			driveType:   "personal",
 		},
 	}
 }

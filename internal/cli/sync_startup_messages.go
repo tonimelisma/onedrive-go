@@ -85,28 +85,12 @@ func formatStateStoreIncompatibleMessage(identity *multisync.MountIdentity, err 
 		)
 	}
 
-	label := identity.Label()
-	if label == "" {
-		label = "managed child mount"
-	}
-	statePath := ""
-	if identity.MountID != "" {
-		statePath = config.MountStatePath(identity.MountID)
-	}
-	if statePath != "" {
-		return fmt.Sprintf(
-			"%s. Managed shortcut mount %s is controlled by its parent drive and OneDrive shortcut. "+
-				"Inspect its state DB at %s, or remove/recreate the shortcut if this persists.",
-			incompatibleErr.Error(),
-			label,
-			statePath,
-		)
-	}
-
 	return fmt.Sprintf(
-		"%s. Managed shortcut mount %s is controlled by its parent drive and OneDrive shortcut.",
+		"%s. Managed shortcut mount %s is controlled by its parent drive and OneDrive shortcut. "+
+			"Inspect its state DB at %s, or remove/recreate the shortcut if this persists.",
 		incompatibleErr.Error(),
-		label,
+		identity.MountID,
+		config.MountStatePath(identity.MountID),
 	)
 }
 
@@ -209,5 +193,5 @@ func startupResultLabel(result *multisync.MountStartupResult) string {
 		return result.DisplayName
 	}
 
-	return result.Identity.Label()
+	return result.Identity.MountID
 }

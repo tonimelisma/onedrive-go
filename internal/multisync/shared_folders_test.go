@@ -67,7 +67,6 @@ func newSharedFolders(t *testing.T) *sharedFolders {
 
 	mount := testStandaloneMount(t, "personal:owner-example-com", "Own")
 	dataDir := t.TempDir()
-	mount.StatePath = config.DriveStatePathForDataDir(dataDir, mount.CanonicalID)
 	mount.RemoteDriveID = driveid.New(ownDrive)
 	mount.RemoteRootDeltaCapable = true
 	mount.ContentFilter.IgnoredDirs = []string{"private"}
@@ -185,12 +184,17 @@ func (s *sharedFolders) here() string {
 	return strings.Join(words, " ")
 }
 
+// driveStatePath is the drive's sync state database.
+func (s *sharedFolders) driveStatePath() string {
+	return config.DriveStatePathForDataDir(s.cfg.DataDir, s.cfg.StandaloneMounts[0].CanonicalID)
+}
+
 // told is what status says of the shared folder whose shortcut has that name.
 func (s *sharedFolders) told(name string) string {
 	s.t.Helper()
 	mount := s.cfg.StandaloneMounts[0]
 	views, err := syncstore.ReadShortcutRootStatusSnapshot(
-		mount.StatePath, mount.CanonicalID.String(), mount.SyncRoot)
+		s.driveStatePath(), mount.CanonicalID.String(), mount.SyncRoot)
 	require.NoError(s.t, err)
 	for i := range views {
 		if views[i].DisplayName == name {
@@ -206,7 +210,7 @@ func (s *sharedFolders) told(name string) string {
 // folders stays.
 func (s *sharedFolders) loseStores() {
 	s.t.Helper()
-	require.NoError(s.t, syncstore.RemoveStateDBFiles(s.cfg.StandaloneMounts[0].StatePath))
+	require.NoError(s.t, syncstore.RemoveStateDBFiles(s.driveStatePath()))
 	children, err := filepath.Glob(filepath.Join(s.cfg.DataDir, "*.db*"))
 	require.NoError(s.t, err)
 	for _, store := range children {
@@ -218,7 +222,7 @@ func (s *sharedFolders) loseStores() {
 func (s *sharedFolders) loseDataDir() {
 	s.t.Helper()
 	s.loseStores()
-	require.NoError(s.t, os.Remove(config.SharedFoldersPath(s.cfg.StandaloneMounts[0].StatePath)))
+	require.NoError(s.t, os.Remove(config.SharedFoldersPath(s.driveStatePath())))
 }
 
 // moveSyncFolder copies the sync folder, as to another disk, and says so to sync.
@@ -228,7 +232,7 @@ func (s *sharedFolders) moveSyncFolder() {
 	require.NoError(s.t, os.RemoveAll(root+"-old"))
 	require.NoError(s.t, os.Rename(root, root+"-old"))
 	require.NoError(s.t, os.CopyFS(root, os.DirFS(root+"-old")))
-	require.NoError(s.t, syncstore.RebindSyncRoot(s.t.Context(), s.cfg.StandaloneMounts[0].StatePath, s.cfg.Logger))
+	require.NoError(s.t, syncstore.RebindSyncRoot(s.t.Context(), s.driveStatePath(), s.cfg.Logger))
 }
 
 // Validates: R-2.4.22, R-2.5.5
@@ -429,7 +433,7 @@ func TestRunOnce_ADamagedRecordIsMadeAnew(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSyncedSharedFolders(t)
-			file := config.SharedFoldersPath(s.cfg.StandaloneMounts[0].StatePath)
+			file := config.SharedFoldersPath(s.driveStatePath())
 			record, err := os.ReadFile(file) //nolint:gosec // a file in the test's own data folder
 			require.NoError(t, err)
 			damaged := damage(string(record))
@@ -466,7 +470,7 @@ func TestRunOnce_NoFriendsFilesGoToAnother(t *testing.T) {
 			lose: func(s *sharedFolders) {
 				require.NoError(s.t, os.Rename(s.at(""), s.at("")+"-new"))
 				s.cfg.StandaloneMounts[0].SyncRoot += "-new"
-				require.NoError(s.t, syncstore.RebindSyncRoot(s.t.Context(), s.cfg.StandaloneMounts[0].StatePath, s.cfg.Logger))
+				require.NoError(s.t, syncstore.RebindSyncRoot(s.t.Context(), s.driveStatePath(), s.cfg.Logger))
 			},
 			redFolder: "Blue",
 			here:      "Blue/ Blue/red.txt=of-red Red/ Red/blue.txt=of-blue docs/ docs/a.txt=own",
@@ -1054,7 +1058,7 @@ func TestRunOnce_AFolderLeftWhereSyncDoesNotLookIsNeverUploaded(t *testing.T) {
 	assert.Equal(t, "Blue-> docs/ docs/a.txt=own", s.cloud.tree(ownRoot))
 	assert.Equal(t, "new.txt=red-new red.txt=of-red", s.cloud.tree("red"))
 
-	views, err := syncstore.ReadShortcutRootStatusSnapshot(s.cfg.StandaloneMounts[0].StatePath,
+	views, err := syncstore.ReadShortcutRootStatusSnapshot(s.driveStatePath(),
 		s.cfg.StandaloneMounts[0].CanonicalID.String(), s.at(""))
 	require.NoError(t, err)
 	assert.Len(t, views, 1, "only Blue is left")

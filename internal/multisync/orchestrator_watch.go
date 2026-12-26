@@ -232,7 +232,7 @@ func (o *Orchestrator) startWatchRuntime(
 	}
 	*control = server
 
-	drives, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts)
+	drives, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts, o.cfg.DataDir)
 	if err != nil {
 		return nil, err
 	}

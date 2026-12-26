@@ -25,21 +25,13 @@ const (
 	MountKindChild      MountKind = "child"
 )
 
+// MountIdentity names a drive or a shared folder. The zero one is a failure's
+// that stopped the run before any drive started.
 type MountIdentity struct {
+	// MountID is a drive's canonical ID, or a shared folder's own ID.
 	MountID     string
 	Kind        MountKind
 	CanonicalID driveid.CanonicalID
-}
-
-func (id *MountIdentity) Label() string {
-	if id.MountID != "" {
-		return id.MountID
-	}
-	if !id.CanonicalID.IsZero() {
-		return id.CanonicalID.String()
-	}
-
-	return ""
 }
 
 func (id *MountIdentity) IsStandalone() bool {
@@ -190,7 +182,7 @@ func (e *WatchStartupError) Error() string {
 		failure := failures[0]
 		name := failure.DisplayName
 		if name == "" {
-			name = failure.Identity.Label()
+			name = failure.Identity.MountID
 		}
 		return fmt.Sprintf("%s could not start syncing: %v", name, failure.Err)
 	}

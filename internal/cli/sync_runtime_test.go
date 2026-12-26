@@ -82,7 +82,6 @@ func TestStandaloneMountSelectionFromResolvedDrives_PreservesMountBoundaryFields
 	assert.Equal(t, first.CanonicalID, mounts[0].CanonicalID)
 	assert.Equal(t, first.DisplayName, mounts[0].DisplayName)
 	assert.Equal(t, first.SyncDir, mounts[0].SyncRoot)
-	assert.Equal(t, first.StatePath(), mounts[0].StatePath)
 	assert.Equal(t, first.DriveID, mounts[0].RemoteDriveID)
 	assert.Equal(t, first.RemoteRootItemID, mounts[0].RemoteRootItemID)
 	assert.Equal(t, first.CanonicalID, mounts[0].TokenOwnerCanonical)
