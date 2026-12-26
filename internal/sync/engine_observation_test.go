@@ -20,12 +20,8 @@ func TestObservation_OffLoopGoroutinesNeverHoldTheRuntime(t *testing.T) {
 	for _, source := range synctest.ProductSources(t, ".") {
 		ast.Inspect(source.File, func(n ast.Node) bool {
 			for _, arg := range offLoopCallbacks(n) {
-				lit, ok := arg.(*ast.FuncLit)
-				if !ok {
-					continue
-				}
 				checked++
-				ast.Inspect(lit.Body, func(m ast.Node) bool {
+				ast.Inspect(arg, func(m ast.Node) bool {
 					if id, ok := m.(*ast.Ident); ok {
 						assert.NotContains(t, []string{"rt", "flow"}, id.Name,
 							"%s: an off-loop goroutine names %q", source.Fset.Position(id.Pos()), id.Name)
@@ -36,22 +32,22 @@ func TestObservation_OffLoopGoroutinesNeverHoldTheRuntime(t *testing.T) {
 			return true
 		})
 	}
-	assert.GreaterOrEqual(t, checked, 7,
-		"the observation goroutines, the delta-expiry callback and the protected-root event sink were found")
+	assert.GreaterOrEqual(t, checked, 6,
+		"the observation goroutines, the watch's listing and the protected-root event sink were found")
 }
 
 // offLoopCallbacks are the expressions of n that run off the loop goroutine:
-// the arguments of a goroutine start, and the observer callbacks the
+// the function of a goroutine start, and the observer callbacks the
 // observers' inputs carry.
 func offLoopCallbacks(n ast.Node) []ast.Expr {
 	switch node := n.(type) {
 	case *ast.CallExpr:
 		if sel, ok := node.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "start" {
-			return node.Args
+			return node.Args[len(node.Args)-1:]
 		}
 	case *ast.KeyValueExpr:
 		if key, ok := node.Key.(*ast.Ident); ok &&
-			(key.Name == "DeltaExpiredRecovery" || key.Name == "ProtectedRootEvents") {
+			(key.Name == "Observe" || key.Name == "ProtectedRootEvents") {
 			return []ast.Expr{node.Value}
 		}
 	}

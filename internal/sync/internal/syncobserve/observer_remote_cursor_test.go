@@ -280,18 +280,20 @@ func TestWatch_TransientErrorRetriesAndKeepsToken(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}}
-	obs.recoverExpiredDelta = func(context.Context, syncdomain.ResyncKind) (RemoteObservationBatch, error) {
+	relist := func(syncdomain.Extent) (RemoteObservationBatch, error) {
 		return RemoteObservationBatch{}, errors.New("a transient failure must not reset the cursor")
 	}
 	batches := make(chan RemoteObservationBatch, 4)
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
 
+	watch := rootWatchForTest(obs, "kept-token", batches, time.Hour, nil)
+	relistsWith(watch, relist)
 	require.NoError(t, synctest.RunWithin(t, ctx, "the third sleep to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "kept-token", batches, time.Hour, nil, testPrimaryWatchBatchHandler(obs.driveID))
+		return watch.Run(watchCtx)
 	}))
 
 	assert.Equal(t, []string{"kept-token", "kept-token", "kept-token"}, fetcher.Seen())
-	assert.Equal(t, "kept-token", obs.CurrentDeltaToken())
+	assert.Equal(t, "kept-token", watch.position)
 }
 
 // Validates: R-2.15.2
@@ -316,7 +318,7 @@ func TestWatch_SustainedServerErrorsOnTheCursorResetIt(t *testing.T) {
 		return nil
 	}}
 	recovered := make(chan struct{})
-	obs.recoverExpiredDelta = func(context.Context, syncdomain.ResyncKind) (RemoteObservationBatch, error) {
+	relist := func(syncdomain.Extent) (RemoteObservationBatch, error) {
 		close(recovered)
 		cancel()
 		return RemoteObservationBatch{}, context.Canceled
@@ -324,8 +326,10 @@ func TestWatch_SustainedServerErrorsOnTheCursorResetIt(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 4)
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
 
+	watch := rootWatchForTest(obs, "stuck-token", batches, time.Minute, nil)
+	relistsWith(watch, relist)
 	require.NoError(t, synctest.RunWithin(t, ctx, "the cursor reset's re-enumeration to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "stuck-token", batches, time.Minute, nil, testPrimaryWatchBatchHandler(obs.driveID))
+		return watch.Run(watchCtx)
 	}))
 
 	select {
@@ -366,7 +370,7 @@ func TestWatch_RepeatedlyFailingRecoveryBacksOff(t *testing.T) {
 	}}
 	const attempts = 5
 	var recoveredAt []time.Time
-	obs.recoverExpiredDelta = func(context.Context, syncdomain.ResyncKind) (RemoteObservationBatch, error) {
+	relist := func(syncdomain.Extent) (RemoteObservationBatch, error) {
 		recoveredAt = append(recoveredAt, clock.Now())
 		if len(recoveredAt) == attempts {
 			cancel()
@@ -376,13 +380,15 @@ func TestWatch_RepeatedlyFailingRecoveryBacksOff(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 4)
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
 
+	watch := rootWatchForTest(obs, "expired", batches, time.Minute, nil)
+	relistsWith(watch, relist)
 	require.NoError(t, synctest.RunWithin(t, ctx, "the last recovery attempt to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "expired", batches, time.Minute, nil, testPrimaryWatchBatchHandler(obs.driveID))
+		return watch.Run(watchCtx)
 	}))
 
 	require.Len(t, recoveredAt, attempts)
 	for i := 1; i < attempts; i++ {
-		assert.GreaterOrEqual(t, recoveredAt[i].Sub(recoveredAt[i-1]), expiredDeltaRecoveryMinInterval,
+		assert.GreaterOrEqual(t, recoveredAt[i].Sub(recoveredAt[i-1]), 15*time.Minute,
 			"recovery %d ran too soon after the last one", i)
 	}
 	assert.Positive(t, slept, "a failed recovery sleeps")

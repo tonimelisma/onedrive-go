@@ -35,232 +35,84 @@ func isFatalObserverError(err error) bool {
 	return errors.As(err, &fatal)
 }
 
-func (rt *engineFlow) applyRemoteObservationBatch(
-	ctx context.Context,
-	batch *syncobserve.RemoteObservationBatch,
-) error {
-	shortcutsObserved, err := rt.recordShortcutTopology(ctx, batch)
+// applyObservation saves a listing of the watch, and has its changes planned.
+func (rt *engineFlow) applyObservation(ctx context.Context, batch *syncobserve.RemoteObservationBatch) error {
+	did, shortcuts, err := rt.saveObservation(ctx, batch)
 	if err != nil {
-		return fmt.Errorf("record shortcuts: %w", err)
-	}
-
-	commitToken := ""
-	if batch.Source == syncobserve.RemoteObservationBatchPrimaryWatch && !batch.MarkFullRemoteRefresh {
-		commitToken = batch.CursorToken
-	}
-
-	if batch.ToCommit() || commitToken != "" {
-		if err := rt.commitObservedItems(ctx, batch, commitToken); err != nil {
-			return fmt.Errorf("commit remote observations: %w", err)
-		}
-	}
-	progress := *batch
-	if commitToken != "" {
-		progress.CursorToken = ""
-	}
-
-	// The run's own time of the next full check follows the saved one, which
-	// what is committed here can move.
-	reschedule := batch.ArmFullRefreshTimer
-	if deferredProgress := progress.DeferredProgress(); deferredProgress != nil {
-		deadlineChanged, err := rt.commitPendingRemoteObservation(ctx, deferredProgress)
-		if err != nil {
-			return err
-		}
-		reschedule = reschedule || deadlineChanged
-	}
-
-	findings := batch.Findings
-	if err := rt.applyObservationFindingsBatch(
-		ctx,
-		&findings,
-		batchObservationFailureMessage(batch.Source),
-		batchObservationDebugNote(batch.Source),
-	); err != nil {
 		return err
 	}
-
-	if err := rt.placeObservedShortcuts(ctx, shortcutsObserved); err != nil {
-		return err
-	}
-
-	if reschedule {
-		if err := rt.scheduleFullRefresh(ctx); err != nil {
-			return err
+	if did.FullCheckMoved {
+		if scheduleErr := rt.scheduleFullRefresh(ctx); scheduleErr != nil {
+			return scheduleErr
 		}
 	}
-
-	return nil
-}
-
-// placeObservedShortcuts puts the shared folders where they belong once the
-// observation that told of their shortcuts is saved, and has the drive plan
-// anew when that changed one. A stopping watch leaves that to the next start.
-func (rt *engineFlow) placeObservedShortcuts(ctx context.Context, observed bool) error {
 	placed := false
-	if observed && ctx.Err() == nil {
-		var err error
+	if shortcuts && ctx.Err() == nil { // a stopping watch leaves it to the next start
 		if placed, err = rt.placeSharedFolders(ctx, placementScan{}, true); err != nil {
 			return fmt.Errorf("place shared folders: %w", err)
 		}
 	}
-	if placed && rt.resources.dirtyBuf != nil {
+	if (did.Changed || placed) && rt.resources.dirtyBuf != nil {
 		rt.resources.dirtyBuf.MarkDirty()
 	}
 
 	return nil
 }
 
-// recordSkippedOneDriveItems prefixes a failure to persist the skipped-item
-// findings of a remote observation batch.
-const recordSkippedOneDriveItems = "record skipped OneDrive items"
-
-func batchObservationFailureMessage(source syncobserve.RemoteObservationBatchSource) string {
-	switch source {
-	case syncobserve.RemoteObservationBatchPrimaryWatch:
-		return recordSkippedOneDriveItems
-	case syncobserve.RemoteObservationBatchMountRoot:
-		return "record skipped shared folder items"
-	case syncobserve.RemoteObservationBatchFullRefresh:
-		return "record skipped items from the full OneDrive check"
-	default:
-		return recordSkippedOneDriveItems
-	}
-}
-
-func batchObservationDebugNote(source syncobserve.RemoteObservationBatchSource) string {
-	switch source {
-	case syncobserve.RemoteObservationBatchPrimaryWatch:
-		return engineDebugNotePrimaryWatch
-	case syncobserve.RemoteObservationBatchMountRoot:
-		return engineDebugNoteMountRootWatch
-	case syncobserve.RemoteObservationBatchFullRefresh:
-		return engineDebugNoteFullRefresh
-	default:
-		return ""
-	}
-}
-
-func (rt *engineFlow) handleRemoteObservationBatch(
-	ctx context.Context,
-	batch *syncobserve.RemoteObservationBatch,
-) error {
-	if batch.PollOnly {
-		// A poll that returned no items: nothing to commit and nothing to
-		// replan. What the last look had to leave open has its timer.
+// applyPoll applies what a poll of the synced root saw. One that cannot be
+// saved ends the watch.
+func (rt *engineFlow) applyPoll(ctx context.Context, batch *syncobserve.RemoteObservationBatch) error {
+	err := rt.applyObservation(ctx, batch)
+	batch.FinishApplied(err)
+	switch {
+	case err == nil:
 		rt.notePoll(batch.PollStartedAt)
-		batch.FinishApplied(nil)
 		return nil
+	case ctx.Err() != nil:
+		return err
+	default:
+		return newFatalObserverError(fmt.Errorf("save what a check of OneDrive saw: %w", err))
 	}
+}
 
-	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh {
-		defer func() {
-			rt.resources.refreshActive = false
-		}()
+// applyFullRefresh applies the result of a full check. One that failed, that
+// OneDrive refused, or that cannot be saved, runs again later.
+func (rt *engineFlow) applyFullRefresh(ctx context.Context, batch *syncobserve.RemoteObservationBatch) error {
+	rt.resources.refreshActive = false
+	if batch.FatalErr != nil {
+		return batch.FatalErr
 	}
-
-	if batch.RefreshFailed {
-		if ctx.Err() == nil {
-			rt.retryFullRefresh()
-		}
-		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshApplied})
-		batch.FinishApplied(nil)
-		return nil
-	}
-
-	if err := rt.applyRemoteObservationBatch(ctx, batch); err != nil {
-		return rt.handleRemoteObservationBatchApplyFailure(ctx, batch, err)
-	}
-	rt.notePoll(batch.PollStartedAt)
-
-	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh {
-		if batch.ArmFullRefreshTimer {
-			rt.resources.refreshBackoff.Reset()
-		} else if ctx.Err() == nil {
-			rt.retryFullRefresh()
-		}
-		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshCommitted})
-	}
-
-	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh && ctx.Err() != nil {
-		rt.deps.logger.Debug("full OneDrive check saved while stopping; the next sync plans from it")
-		if rt.resources.dirtyBuf != nil {
-			rt.resources.dirtyBuf.MarkDirty()
-		}
+	defer func() {
 		batch.FinishApplied(nil)
 		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshApplied})
-		return nil
+	}()
+
+	if !batch.RefreshFailed {
+		err := rt.applyObservation(ctx, batch)
+		if err == nil {
+			rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshCommitted})
+			if batch.Covers != syncdomain.ExtentChanges {
+				rt.resources.refreshBackoff.Reset()
+				return nil
+			}
+		} else {
+			rt.fullRefreshNotSaved(ctx, err)
+		}
 	}
-
-	rt.markDirtyFromRemoteBatch(batch)
-	batch.FinishApplied(nil)
-
-	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh {
-		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshApplied})
+	if ctx.Err() == nil { // no retry for a check the end of the run cut off
+		rt.retryFullRefresh()
 	}
 
 	return nil
 }
 
-func (rt *engineFlow) handleRemoteObservationBatchApplyFailure(
-	ctx context.Context,
-	batch *syncobserve.RemoteObservationBatch,
-	err error,
-) error {
-	switch batch.Source {
-	case syncobserve.RemoteObservationBatchPrimaryWatch, syncobserve.RemoteObservationBatchMountRoot:
-		batch.FinishApplied(err)
-		if ctx.Err() != nil {
-			return err
-		}
-
-		return newFatalObserverError(fmt.Errorf("apply %s batch: %w", batch.Source, err))
-	case syncobserve.RemoteObservationBatchFullRefresh:
-		// The full refresh is armed again, so this is a Warn, and a Ctrl-C
-		// landing during its commit is not reported.
-		if ctx.Err() == nil {
-			rt.deps.logger.Warn("Could not save the result of the full OneDrive check; will retry",
-				slog.Any("error", err),
-			)
-			rt.retryFullRefresh()
-		}
-		if rt.resources.dirtyBuf != nil {
-			rt.resources.dirtyBuf.MarkDirty()
-		}
-		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshApplied})
-		batch.FinishApplied(nil)
-		return nil
-	default:
-		batch.FinishApplied(err)
-		return err
-	}
-}
-
-func (rt *engineFlow) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObservationBatch) {
-	if rt.resources.dirtyBuf == nil {
-		return
-	}
-
-	if batch.Changed {
+// fullRefreshNotSaved has what was saved of a full check planned, and says that
+// the rest was not. The end of the run is no failure.
+func (rt *engineFlow) fullRefreshNotSaved(ctx context.Context, err error) {
+	if rt.resources.dirtyBuf != nil {
 		rt.resources.dirtyBuf.MarkDirty()
 	}
-	rt.logRemoteBatchApplied(batch)
-}
-
-// logRemoteBatchApplied records a saved batch and whether it asks for a new
-// plan. A batch without items or a full check, which an idle listed shared
-// folder sends on every poll, leaves no record.
-func (rt *engineFlow) logRemoteBatchApplied(batch *syncobserve.RemoteObservationBatch) {
-	if len(batch.Observed) == 0 && !batch.MarkFullRemoteRefresh && !batch.HasObservationFindings() {
-		return
+	if ctx.Err() == nil {
+		rt.deps.logger.Warn("Could not save the result of the full OneDrive check; will retry", slog.Any("error", err))
 	}
-	rt.deps.logger.Debug("OneDrive changes saved",
-		slog.String("run_id", rt.runID),
-		slog.String("source", string(batch.Source)),
-		slog.String("observation_mode", string(batch.ObservationMode)),
-		slog.Bool("full_check", batch.MarkFullRemoteRefresh),
-		slog.Int("items", len(batch.Observed)),
-		slog.Int("issues", len(batch.Findings.Issues)),
-		slog.Bool("replans", batch.Changed),
-	)
 }

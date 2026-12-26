@@ -1,6 +1,6 @@
 # Sync Observation
 
-GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
+GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
 
 Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.4.20, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
 
@@ -89,7 +89,7 @@ except that the type had once been public.
 | A watch Remove or Rename event becomes a delete only when the exact name is really gone, so a lone MOVED_FROM, an atomic save or a misattributed event never deletes a file that is still there. | `TestHandleDelete_PathThatStillExistsEmitsNoDelete`, `TestHandleFsEvent_DeletePassesFsPath` |
 | Whole-drive observation emits normalized observation facts and direct local snapshot rows for `local_state` without writing the sync DB directly, including filesystem identity for files and directories when available. | `TestFullScan_NonexistentSyncRoot_ReturnsError`, `TestFullScan_StoresFilesystemIdentityForFilesAndDirectories`, `TestFullScan_NosyncMarkerIsAnOrdinaryItem`, `TestResolveDebounce_DefaultIsFiveSeconds` |
 | Watch-mode local observation emits scoped engine-applied batches: exact file rows, subtree deletes for every removed path, full safety-scan snapshots, and suspect-local-truth recovery signals. The run applies those batches to `local_state` and `observation_state`. | `TestSendRow_ChannelAvailable_SendsThePatch`, `TestSendRemoved_RemovesTheSubtree`, `TestHandleDelete_UnwatchedNewDirectoryRemovesSubtreeRows`, `TestHandleDelete_FileDeleteKeepsSiblingsThatShareItsNamePrefix`, `TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch`, `TestLoop_LocalObservationBatchUpsertsScopedRows`, `TestLoop_LocalObservationBatchDeletesDirectoryPrefix`, `TestLoop_LocalObservationBatchFullSnapshotReplacesLocalTruth`, `TestLoop_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation` |
-| Normal drive content observation suppresses embedded shared-folder shortcut placeholders from content events, including Graph items whose local placeholder is not a folder but whose `remoteItem.folder` target is a folder. Parent drive engines convert those placeholders into parent-owned shortcut-root state before publishing child work commands to the control plane. | `TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent`, `TestFullDelta_WhereItemsAre`, `internal/sync/remote_state_mirror_test.go` |
+| Normal drive content observation suppresses embedded shared-folder shortcut placeholders from content events, including Graph items whose local placeholder is not a folder but whose `remoteItem.folder` target is a folder. Parent drive engines convert those placeholders into parent-owned shortcut-root state before publishing child work commands to the control plane. | `TestChangeList_EmitsShortcutFactsAndSuppressesContent`, `TestFullDelta_WhereItemsAre`, `internal/sync/remote_state_mirror_test.go` |
 | Mount-root runtimes still support remote observation rooted at their configured remote root. Separately configured shared folders and managed shortcut child mounts use this path when their content root is below the backing drive root. | `internal/sync/engine_phase0_test.go` (`TestBootstrapSync_WithChanges`, `TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta`), `internal/sync/internal/syncobserve/observer_remote_test.go` |
 | A watcher that cannot be created or extended because of an operating-system limit (inotify watches or instances, open files, kernel memory) degrades to periodic full scans with one warning naming the limit and its fix; a descriptor-limit failure after startup stops watching so the watcher's descriptors are released (R-2.8.22). | `TestClassifyWatchAddError_ResourceLimitsAreWatchUnavailable`, `TestClassifyWatcherCreateError_ResourceLimits`, `TestAddWatchesRecursive_EMFILEReturnsWatchUnavailable`, `TestRunWatch_WatcherCreateEMFILEFallsBackToPeriodicScan`, `TestWatch_NewDirectoryEMFILEStopsWatchingForFallback`, `TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval`, `TestRunWatch_WatchFallbackRetriesTheWatcher` |
 | Known-missed local changes (kernel queue overflow, watcher errors, dropped batches or hash requests) arm one coalesced recovery rescan instead of waiting for the periodic safety scan. | `TestWatch_EventOverflowRunsRecoveryScan`, `TestWatch_RecoveryRequestsCoalesceIntoOneArmedScan`, `TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm`, `TestCancelRecoveryScan_StaleTimerFiringIsIgnored`, `TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan`, `TestRewatchUnwatchedDirectories_FailedAddIsRetriedAtNextScan`, `TestTrySendLocalObservationBatch_DropRequestsRecoveryScan` |
@@ -104,21 +104,24 @@ except that the type had once been public.
 | On kqueue platforms watch setup projects its descriptor use (watched directories plus their entries) and falls back to periodic scans above half the open-file limit. | `TestAddWatchesRecursive_OverDescriptorBudgetFallsBackBeforeExhaustingFiles`, `TestAddWatchesRecursive_WithinDescriptorBudgetWatches`, `TestAddWatchesRecursive_DescriptorProjectionCountsSubdirectoriesOnce` |
 | A network or FUSE sync root is identified with statfs, warned about once, and rescanned every two minutes. | `TestWatch_NetworkRootShortensSafetyScanInterval`, `TestAdaptToRootFilesystem_LocalRootKeepsInterval`, `TestAdaptToRootFilesystem_NonDefaultIntervalIsNeverOverridden`, `TestMountFilesystemType_DistinguishesFuseblkFromNetworkFuse`, `TestLocalFilesystemKind_ReadsTheRealFilesystem` |
 | The replan debounce is bounded by a max wait that later observations do not push back. | `TestDirtyBuffer_FlushDebounced_ContinuousSignalsFlushAtMaxWait`, `TestDirtyMaxWait_ScalesWithLongDebounce` |
-| A delta cursor that loops, is refused twice with a non-transient 4xx, or fails with 5xx for hours in watch mode is recovered through the full refresh; a single refusal is retried, empty pages with a nextLink continue, and a transient failure keeps the token (R-2.15.2). | `TestFullDelta_RepeatedNextLinkIsCursorUnusable`, `TestFullDelta_RepeatedPageItemsIsCursorUnusable`, `TestFullDelta_EmptyPageWithNextLinkContinues`, `TestFullDelta_SavedTokenRejectedTwiceIsCursorUnusable`, `TestFullDelta_OneRejectionOfASavedTokenIsRetried`, `TestWatch_TransientErrorRetriesAndKeepsToken`, `TestWatch_SustainedServerErrorsOnTheCursorResetIt`, `TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated` |
+| A delta cursor that loops, is refused twice with a non-transient 4xx, or fails with 5xx for hours in watch mode is recovered through the full refresh; a single refusal is retried, empty pages with a nextLink continue, and a transient failure keeps the token (R-2.15.2). | `TestFullDelta_RepeatedNextLinkIsCursorUnusable`, `TestFullDelta_RepeatedPageItemsIsCursorUnusable`, `TestFullDelta_EmptyPageWithNextLinkContinues`, `TestFullDelta_SavedTokenRejectedTwiceIsCursorUnusable`, `TestFullDelta_OneRejectionOfASavedTokenIsRetried`, `TestWatch_TransientErrorRetriesAndKeepsToken`, `TestWatch_SustainedServerErrorsOnTheCursorResetIt`, `TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated`, `TestWatch_VirtualTime_ADriveAndASharedFolderAreWatchedAlike` |
 | An item delta reports without a type facet keeps the kind it is stored with; a new one has no known place, so the next look reads it; bundles, packages and the vault are left alone with all that is in them; a negative size is unknown (R-2.4.16). | `TestFullDelta_WhatAReportLeavesOut`, `TestFullDelta_WhereItemsAre`, `TestToItem_BundleAndMissingTypeFacet` |
 | Items may come in any order, and one in a folder nobody reported neither stops the window nor holds the cursor: the next look reads the folder (R-2.15.4), and both of two folders reported in each other (`askForLoops`). | `TestRecognize_FoldersListedInEachOther`, `TestFullDelta_WhereItemsAre`, `TestRunOnce_AFileInAFolderNobodyReported`, `TestStoreItems_APartWithAnUnknownFolderDecidesAsTheWholeDoes` |
 | Watch re-checks address an NFD-named entry by its spelling on disk on byte-exact filesystems: a delete event for a file that still exists is not a delete, an identity match is not a move while the synced file is still there, a full scan re-adds the watch of an NFD-named folder on its own spelling (R-2.13.2). | `TestWatchRechecks_FindTheNFDNamedLocalFile`, `TestRewatchUnwatchedDirectories_WatchesTheNFDNamedFolder` |
 | Local watch prefiltering keeps unknown-kind include-root and include-ancestor events observable until stat/type-aware observation can decide the exact item kind. | `TestContentFilter_ShouldObserveUnknownKindIncludesDirectoryCapablePaths` |
-| A watch observer that drops an input by decision reports the drop as one debug event through the sink the run hands it (`debugEvents`, the engine's own hook): wake signals waiting when a poll begins, which that poll covers (`remote_wakes_coalesced`, R-2.8.5). A test waits for the report, then asserts that nothing was emitted, instead of waiting out a window (system.md, Verification Policy). Watch mode drops nothing for a case collision: the replan's scan judges it (R-2.12.2). | `TestWatch_WakeSignalsCoalesce`, `TestLocalCollisions_ScanJudgesTheNamesOnDisk` |
+| A watch observer that drops an input by decision reports the drop as one debug event through the sink the run hands it (`DebugEvents`, the engine's own hook): wake signals waiting when a poll begins, which that poll covers (`remote_wakes_coalesced`, R-2.8.5). A test waits for the report, then asserts that nothing was emitted, instead of waiting out a window (system.md, Verification Policy). Watch mode drops nothing for a case collision: the replan's scan judges it (R-2.12.2). | `TestWatch_WakeSignalsCoalesce`, `TestLocalCollisions_ScanJudgesTheNamesOnDisk` |
 | A failed websocket dial is reported without the URL that was dialed: `net/http` embeds it in `*url.Error` and it carries the notification URL's `snthgk` credential, so `connect` strips it to host, operation and cause before the retry log line and the lifecycle event see it (R-6.8.17). | `TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL` |
 
 ## Remote Observation
 
-`RemoteObserver` supports:
+The synced root, a drive or a shared folder, is read in one way: `observeRoot`
+lists what changed since a position, or everything. Only what it asks differs: a
+drive's change list (`RemoteObserver.ChangeList`), or a shared folder's change list
+or, where there is none, its contents (`listSharedFolder`). `RootWatch` polls it,
+and alone knows how long to wait, when a position is given up and when a listing is
+handed to the loop. A drive's polls can also be woken:
 
-- a one-shot pass over the change list (`FullDeltaWithShortcutTopology`)
-- watch-mode polling
-- optional Socket.IO wakeups that tell the observer to poll sooner. The wake source dials the notification URL Graph returned, rewritten to `wss://…/socket.io/?EIO=4&transport=websocket` with its `snthgk` credential kept in the query. A dial that fails comes back from `coder/websocket` wrapping the HTTP client's `*url.Error`, whose text is the whole URL; `socketIODialError` rebuilds the failure from host, operation and cause so the credential never reaches the first-retry Info line or the lifecycle event (`TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL`)
+- optional Socket.IO wakeups that tell the watch to poll sooner. The wake source dials the notification URL Graph returned, rewritten to `wss://…/socket.io/?EIO=4&transport=websocket` with its `snthgk` credential kept in the query. A dial that fails comes back from `coder/websocket` wrapping the HTTP client's `*url.Error`, whose text is the whole URL; `socketIODialError` rebuilds the failure from host, operation and cause so the credential never reaches the first-retry Info line or the lifecycle event (`TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL`)
 
 Important properties:
 
@@ -127,13 +130,12 @@ Important properties:
   advance the saved cursor; the old token replays the empty window at no cost
   while a recent delete may still be propagating
   ([graph-api-quirks.md](../reference/graph-api-quirks.md)). Such a poll
-  still hands the loop a batch that carries only the time the poll began
-  (`PollOnly`): no items and no token, so it commits nothing and replans
-  nothing
+  still hands the loop a batch, which says when the poll began and that the root
+  can be read. The run saved that already, so it costs no store access
+  (`saveRootFindings`) and no replan
 - every batch of a watch poll carries the time the poll began
-  (`RemoteObservationBatch.pollStartedAt`, read from the observer's clock
-  before the first page is asked for, or, for a mount-root engine's poll,
-  from the run's clock), so the watch loop can drop the create
+  (`RemoteObservationBatch.PollStartedAt`, read from the run's clock
+  before the first page is asked for), so the watch loop can drop the create
   intent of a file that is gone once a poll that began after the last create
   attempt at its path has been applied ([sync-engine.md](sync-engine.md);
   `TestWatch_EveryPollHandsOverTheTimeItBegan`,
@@ -174,8 +176,8 @@ Important properties:
   (`TestFullRefresh_AnItemNobodyCouldAskAboutIsAskedAboutInTheNextPass`,
   `TestRunOnce_AMountRootItemNobodyCouldAskAboutIsAskedAboutInTheNextPass`)
 - HTTP 410 delta expiry is surfaced as `DeltaExpiredError`, which carries the
-  resync flavor from the error's inner code; recovery is the engine's full
-  refresh, in watch mode too (`RemoteObserverInputs.DeltaExpiredRecovery`,
+  resync flavor from the error's inner code; recovery is a listing of
+  everything, in watch mode too (`RootWatch`,
   `sync-engine.md` "An Expired Token Is A Full Refresh", R-2.15.3)
 - a full refresh asks about the saved position once everything is listed
   (`RemoteObserver.AskPosition`): one page, with the retries and the refusals of
@@ -198,13 +200,13 @@ Important properties:
   `TestRunOnce_AMountRootPositionThatIsNotALinkIsRecoveredByAFullEnumeration`).
   A shared folder's folder delta follows its pages inside the graph client,
   whose paging guard ends a list that leads back, or runs past the page cap,
-  with `graph.ErrPagingNeverEnds`; the mount-root observer reads that as a
+  with `graph.ErrPagingNeverEnds`; `listSharedFolder` reads that as a
   position that cannot be continued and enumerates the folder again from no
   token in the same pass
   (`TestRunOnce_AMountRootPositionWhoseChangeListLeadsBackIsRecoveredByAFullEnumeration`);
-  `fetchPageRetryingRejection` retries a token
+  `AskTwice` retries a token
   refused with a non-transient 4xx once and gives up on the second refusal;
-  and watch mode's `cursorServerErrorTracker` gives up on a token that has
+  and `RootWatch` gives up on a token that has
   failed with 5xx for `cursorServerErrorResetAfter` (6 h). Every other failure
   keeps the token and backs off
 - what a report leaves out is as an earlier one had it, and a delete needs the
@@ -247,11 +249,12 @@ ordinary zero-event delta polls from advancing observation progress.
 
 A full refresh that lacked a shortcut and could not ask about it brings the next
 full refresh forward, since no later change list tells of that shortcut again
-(`RecordUndecidedRefresh`). The delay starts at a minute and doubles for each such
+(`moveOn`). The delay starts at a minute and doubles for each such
 refresh in a row, up to the daily cadence
 (`observation_state.undecided_refresh_streak`), so a lookup that keeps failing does
 not have the drive listed every minute; a refresh that decides every shortcut
-resets it (`TestFullRefresh_AShortcutNobodyCouldAskAboutBringsTheNextOneForward`).
+resets it (`TestFullRefresh_AShortcutNobodyCouldAskAboutBringsTheNextOneForward`,
+`TestCommitObservationWindow_SavesWhenTheNextFullCheckIsDue`).
 Nothing else needs that: the look asks about every other item a listing lacks.
 
 Separately configured shared folders and managed shortcut child mounts use the

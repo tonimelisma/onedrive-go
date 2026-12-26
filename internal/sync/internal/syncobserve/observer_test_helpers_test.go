@@ -60,3 +60,42 @@ func (c *observerTestClock) AfterFunc(delay time.Duration, fn func()) syncdomain
 
 	return c.SyncClock.AfterFunc(delay, fn)
 }
+
+// rootWatchForTest is a watch of the drive obs reads, as the engine builds one.
+func rootWatchForTest(
+	obs *RemoteObserver, position string, batches chan<- RemoteObservationBatch, interval time.Duration, wake <-chan struct{},
+) *RootWatch {
+	return NewRootWatch(&RootWatchInputs{
+		Observe: func(ctx context.Context, position string, whole bool, refused error) (RemoteObservationBatch, error) {
+			window, err := obs.ChangeList(ctx, position)
+			batch := RemoteObservationBatch{Observed: window.Items, ShortcutTopology: window.Topology}
+			if whole {
+				batch.Covers = syncdomain.ResyncKindOf(refused).Extent()
+			}
+			if window.Reported > 0 || window.Topology.ShouldApply() {
+				batch.CursorToken = window.Position
+			}
+
+			return batch, err
+		},
+		Position: position,
+		Batches:  batches,
+		Interval: interval,
+		Wake:     wake,
+		Subject:  "OneDrive",
+		Logger:   obs.logger,
+		Clock:    obs.clock,
+	})
+}
+
+// relistsWith has watch list everything with relist.
+func relistsWith(watch *RootWatch, relist func(syncdomain.Extent) (RemoteObservationBatch, error)) {
+	observe := watch.in.Observe
+	watch.in.Observe = func(ctx context.Context, position string, whole bool, refused error) (RemoteObservationBatch, error) {
+		if whole {
+			return relist(syncdomain.ResyncKindOf(refused).Extent())
+		}
+
+		return observe(ctx, position, whole, refused)
+	}
+}

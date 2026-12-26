@@ -181,17 +181,11 @@ func (rt *observation) recoverFullRemoteRefreshPanic(
 	}
 
 	panicErr := panicguard.Recovered(rt.deps.logger, "in the full remote refresh", r)
-	result := syncobserve.RemoteObservationBatch{
-		Source:   syncobserve.RemoteObservationBatchFullRefresh,
-		FatalErr: fmt.Errorf("sync: %w", panicErr),
-	}
+	result := syncobserve.RemoteObservationBatch{FatalErr: fmt.Errorf("sync: %w", panicErr)}
 	finishFullRemoteRefresh(ctx, out, &result)
 }
 
-func (rt *observation) performFullRemoteRefresh(ctx context.Context) syncobserve.RemoteObservationBatch {
-	result := syncobserve.RemoteObservationBatch{
-		Source: syncobserve.RemoteObservationBatchFullRefresh,
-	}
+func (rt *observation) performFullRemoteRefresh(ctx context.Context) (result syncobserve.RemoteObservationBatch) {
 	start := rt.deps.now()
 	defer func() {
 		rt.deps.perf.RecordRefresh(len(result.Observed), rt.deps.since(start))
@@ -199,8 +193,8 @@ func (rt *observation) performFullRemoteRefresh(ctx context.Context) syncobserve
 
 	rt.deps.logger.Info("periodic full remote refresh starting")
 
-	observationBatch, err := rt.executePrimaryRootObservation(ctx, true)
-	if err != nil {
+	var err error
+	if result, err = rt.observeCurrentRoot(ctx, true); err != nil {
 		if ctx.Err() == nil {
 			// Warn, not Error: the loop arms the next try (retryFullRefresh).
 			rt.deps.logger.Warn("Full check of OneDrive for changes failed; will retry",
@@ -209,25 +203,14 @@ func (rt *observation) performFullRemoteRefresh(ctx context.Context) syncobserve
 		} else {
 			rt.deps.logger.Debug("periodic full remote refresh canceled", slog.Any("error", err))
 		}
-		result.RefreshFailed = true
-		return result
-	}
 
-	observationBatch.Source = syncobserve.RemoteObservationBatchFullRefresh
-	result = observationBatch
+		return syncobserve.RemoteObservationBatch{RefreshFailed: true}
+	}
 	if result.Covers == syncdomain.ExtentChanges {
 		// OneDrive refused, which only an issue says. The check has yet to run.
 		rt.deps.logger.Debug("full check of OneDrive refused; it will run again")
 		return result
 	}
-	result.ArmFullRefreshTimer = true
-	if len(result.Observed) == 0 {
-		rt.deps.logger.Info("periodic full remote refresh complete: nothing reported",
-			slog.Duration("duration", rt.deps.since(start)),
-		)
-		return result
-	}
-
 	rt.deps.logger.Info("periodic full remote refresh complete",
 		slog.Int("items", len(result.Observed)),
 		slog.Duration("duration", rt.deps.since(start)),
@@ -239,9 +222,7 @@ func (rt *observation) performFullRemoteRefresh(ctx context.Context) syncobserve
 // canceledFullRemoteRefresh is the result of a full check the end of the run
 // stopped before it began. The loop counts on one result for each check.
 func canceledFullRemoteRefresh() *syncobserve.RemoteObservationBatch {
-	return &syncobserve.RemoteObservationBatch{
-		Source: syncobserve.RemoteObservationBatchFullRefresh, RefreshFailed: true,
-	}
+	return &syncobserve.RemoteObservationBatch{RefreshFailed: true}
 }
 
 // finishFullRemoteRefresh hands a refresh's result to the loop on out.
@@ -256,18 +237,6 @@ func finishFullRemoteRefresh(
 		default:
 		}
 	}
-}
-
-func (rt *engineFlow) applyRemoteRefreshResult(
-	ctx context.Context,
-	result *syncobserve.RemoteObservationBatch,
-) error {
-	if result.FatalErr != nil {
-		rt.resources.refreshActive = false
-		return result.FatalErr
-	}
-
-	return rt.handleRemoteObservationBatch(ctx, result)
 }
 
 func (rt *engineFlow) dropRemoteRefreshResultOnShutdown() {

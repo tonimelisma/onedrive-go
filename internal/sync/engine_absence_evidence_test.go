@@ -602,7 +602,7 @@ func TestWatch_APollIsDatedByTheRunsClock(t *testing.T) {
 			eng, _ := newTestEngineInDirWith(t, t.Context(), client, t.TempDir(), func(in *engineInputs) { in.hooks.clock = clock })
 			setupWatchEngine(t, eng)
 			rt := testEngineFlow(t, eng)
-			require.NoError(t, eng.store.CommitObservationCursor(t.Context(), eng.driveID, "saved"))
+			require.NoError(t, eng.store.CommitObservation(t.Context(), nil, "saved", eng.driveID))
 
 			ctx, cancel := context.WithCancel(t.Context())
 			batches, errs := make(chan syncobserve.RemoteObservationBatch), make(chan error, 1)
