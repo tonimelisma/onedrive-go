@@ -225,29 +225,14 @@ func buildResolvedDrive(
 	}
 
 	if canonicalID.IsShared() {
+		resolved.DriveID = driveid.New(canonicalID.SourceDriveID())
 		resolved.RemoteRootItemID = canonicalID.SourceItemID()
 		// An account the catalog does not have counts as capable, and the
 		// runtime's fallback proves otherwise.
 		resolved.RemoteRootDeltaCapable = RemoteRootDeltaCapableForTokenOwner(catalog.OwnerOf(canonicalID))
-	}
-
-	// Two-source drive ID resolution: prefer the catalog-backed drive record
-	// (per-drive, accurate for SharePoint libraries and shared drives), then
-	// the explicit shared-drive canonical ID payload. Otherwise DriveID
-	// stays zero.
-	if drive, found := catalog.DriveByCanonicalID(canonicalID); found && drive.RemoteDriveID != "" {
-		resolved.DriveID = driveid.New(drive.RemoteDriveID)
-		logger.Debug("resolved drive ID from catalog drive record",
-			"drive_id", resolved.DriveID.String(),
-			"canonical_id", canonicalID.String(),
-		)
-	} else if canonicalID.IsShared() {
-		// Shared drives embed the remote drive ID in the canonical ID.
-		resolved.DriveID = driveid.New(canonicalID.SourceDriveID())
-		logger.Debug("resolved drive ID from canonical ID",
-			"drive_id", resolved.DriveID.String(),
-			"canonical_id", canonicalID.String(),
-		)
+	} else if record, found := catalog.DriveByCanonicalID(canonicalID); found {
+		// Stays zero while the record holds none.
+		resolved.DriveID = driveid.New(record.RemoteDriveID)
 	}
 
 	logResolvedDrive(resolved, logger)

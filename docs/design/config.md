@@ -81,7 +81,7 @@ TOML configuration with flat global settings and per-drive sections. Drive secti
 | The config file is written owner-only, because the comments on its sections name the signed-in accounts (R-6.8.23). | `TestAtomicWriteFile_SetsPermissions` |
 | Drive resolution applies pause semantics consistently, including expired timed pauses. | `TestResolveDrives_ExcludesPausedByDefault`, `TestResolveDrives_IncludePausedWhenRequested`, `TestClearExpiredPauses_ClearsExpired` |
 | `buildResolvedDrive` owns defaulting and per-drive override materialization for sync callers. | `TestBuildResolvedDrive_GlobalDefaults`, `TestBuildResolvedDrive_NoPerDriveOverridesBeyondDriveFields`, `TestBuildResolvedDrive_TimedPauseExpired` |
-| Standalone shared-folder drives always preserve the canonical remote root item even when the backing drive ID comes from the catalog. | `TestBuildResolvedDrive_SharedCanonicalSetsRootItem`, `TestBuildResolvedDrive_SharedCatalogDrivePreservesRootItem` |
+| A standalone shared-folder drive is the drive and folder its canonical ID names, whatever its catalog record says. | `TestBuildResolvedDrive_SharedCanonicalSetsRootItem`, `TestBuildResolvedDrive_ASharedDriveIsTheFolderItsIDNames` |
 | Mount-root delta capability is resolved in config from the type of the account a shared drive is reached through before sync engine construction. | `TestBuildResolvedDrive_SharedBusinessOwnerDisablesFolderDelta`, `TestBuildResolvedDrive_SharedUnknownOwnerDefaultsFolderDeltaCapable`, `TestStandaloneMountSelectionFromResolvedDrives_PreservesMountBoundaryFields` |
 | Managed shortcut children keep stable child mount IDs and retained state DB paths without becoming synthetic configured drives. The lifecycle state of a shared folder lives in the parent's record beside its sync store, while multisync owns child-artifact purge using config path/catalog primitives only. | `TestMountStatePath_UsesManagedMountPrefix`, `TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts`, `TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID`, `internal/multisync/shortcut_child_work_test.go`, `internal/sync/shortcut_root_state_test.go` |
 | Token-owner resolution stays config-owned for shared and business-derived drives. | `TestTokenAccount_OfEveryDriveKind` |
@@ -374,11 +374,9 @@ canonical ID before command-specific validation runs. Drive resolution
 (case-insensitive) → substring. Ambiguous matches produce an error with
 suggestions.
 
-For `shared:<account ID>:<drive ID>:<item ID>` drives, `buildResolvedDrive`
-always preserves `RemoteRootItemID` from the canonical ID even when `DriveID` is
-resolved from a catalog drive record. Catalog-backed shared drives therefore
-keep the configured mount-root observation boundary instead of silently
-falling back to whole-drive observation.
+A `shared:<account ID>:<drive ID>:<item ID>` drive takes both its drive ID and
+its `RemoteRootItemID` from the canonical ID. Every other drive's ID on
+OneDrive is in its catalog record, and stays empty while the record has none.
 
 `buildResolvedDrive` also resolves `ResolvedDrive.RemoteRootDeltaCapable`.
 That boolean is derived once from token-owner identity facts through the shared
