@@ -1409,7 +1409,11 @@ func (s staticTokenSource) Token(context.Context) (string, error) { return "test
 func newTestGraphClient(t *testing.T, baseURL string) *graph.Client {
 	t.Helper()
 
-	client, err := graph.NewClient(baseURL, http.DefaultClient, staticTokenSource{}, slog.Default(), "test")
+	// Its own connections: any httptest server that closes also closes the idle
+	// ones of Go's default transport.
+	transport := &http.Transport{}
+	t.Cleanup(transport.CloseIdleConnections)
+	client, err := graph.NewClient(baseURL, &http.Client{Transport: transport}, staticTokenSource{}, slog.Default(), "test")
 	require.NoError(t, err)
 
 	return client

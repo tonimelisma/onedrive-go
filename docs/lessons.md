@@ -62,6 +62,10 @@ measurements and analyses behind these rules are dated records in [research/](in
   1,760 s to 720 s.
 - **A differential harness finds what exhaustive tables miss:** run the same generated steps
   against `main` and the fix, and compare convergence, final trees and superseded counts.
+- **A test's HTTP client has its own transport.** `httptest.Server.Close` closes the idle
+  connections of `http.DefaultTransport`, so a parallel test that shares it can lose a request
+  with "http: CloseIdleConnections called". Use the server's `Client()`, or `ownHTTPClient` in
+  `internal/graph`.
 - **Run the repository self-checks explicitly.** Removing a test can delete the last citation of
   an identifier; run the `RealRepoIsClean` tests in `internal/devtool`, which a targeted `-run`
   skips. The pre-pr stage runs them for a change to a doc, a workflow or a script.

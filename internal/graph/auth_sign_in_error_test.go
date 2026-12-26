@@ -42,7 +42,7 @@ func TestSignInRequestError_MarksEveryRequestToTheSignInService(t *testing.T) {
 	t.Run("token refresh inside a Graph request", func(t *testing.T) {
 		ts, err := TokenSourceFromPath(writeExpiredSignIn(t), offlineSignInClient(), logger)
 		require.NoError(t, err)
-		client := mustNewClient("http://localhost", http.DefaultClient, ts, logger, "test-agent")
+		client := mustNewClient("http://localhost", ownHTTPClient(t), ts, logger, "test-agent")
 
 		resp, err := client.do(t.Context(), http.MethodGet, "/me", nil)
 		closeClientTestResponse(t, resp)

@@ -107,7 +107,7 @@ func TestDoLogin_Success(t *testing.T) {
 	cfg := testOAuthConfig(t, endpoint)
 
 	var displayed DeviceAuth
-	ts, err := doLogin(t.Context(), tokenPath, testAuthClient(), cfg, func(da DeviceAuth) {
+	ts, err := doLogin(t.Context(), tokenPath, testAuthClient(t), cfg, func(da DeviceAuth) {
 		displayed = da
 	}, slog.Default())
 	require.NoError(t, err)
@@ -157,7 +157,7 @@ func TestDoLogin_TokenEndpointErrors(t *testing.T) {
 			_, err := doLoginWithFlow(
 				t.Context(),
 				tokenPath,
-				testAuthClient(),
+				testAuthClient(t),
 				cfg,
 				noopDisplay,
 				slog.Default(),
@@ -199,7 +199,7 @@ func TestDoLogin_UserSideOAuthOutcomesArePlain(t *testing.T) {
 			_, err := doLoginWithFlow(
 				t.Context(),
 				tokenPath,
-				testAuthClient(),
+				testAuthClient(t),
 				cfg,
 				noopDisplay,
 				slog.Default(),
@@ -245,7 +245,7 @@ func TestDoLogin_ContextCancel(t *testing.T) {
 	_, err := doLoginWithFlow(
 		ctx,
 		tokenPath,
-		testAuthClient(),
+		testAuthClient(t),
 		cfg,
 		noopDisplay,
 		slog.Default(),
@@ -270,7 +270,7 @@ func TestDoLogin_ExchangeSuccess(t *testing.T) {
 	ts, err := doLoginWithFlow(
 		t.Context(),
 		tokenPath,
-		testAuthClient(),
+		testAuthClient(t),
 		cfg,
 		func(da DeviceAuth) {
 			displayed = da
@@ -398,7 +398,7 @@ func TestTokenBridge_Error(t *testing.T) {
 		Endpoint: oauth2.Endpoint{TokenURL: tokenURL},
 	}
 
-	bridge := newTokenBridge(cfg, testAuthClient(), savedSignInPath(t, tok), tok, slog.Default())
+	bridge := newTokenBridge(cfg, testAuthClient(t), savedSignInPath(t, tok), tok, slog.Default())
 
 	_, err := bridge.Token(t.Context())
 	require.Error(t, err)
@@ -423,7 +423,7 @@ func TestTokenBridge_InvalidGrantIsLoginExpired(t *testing.T) {
 		Endpoint: oauth2.Endpoint{TokenURL: tokenSrv.URL + "/token"},
 	}
 	tok := &oauth2.Token{AccessToken: "expired", RefreshToken: "stale", Expiry: time.Now().Add(-time.Hour)}
-	bridge := newTokenBridge(cfg, testAuthClient(), savedSignInPath(t, tok), tok, slog.Default())
+	bridge := newTokenBridge(cfg, testAuthClient(t), savedSignInPath(t, tok), tok, slog.Default())
 
 	_, err := bridge.Token(t.Context())
 	require.Error(t, err)
@@ -452,7 +452,7 @@ func TestDoLogin_SaveError(t *testing.T) {
 	tokenPath := filepath.Join(blocker, "tokens", "test.json")
 	cfg := testOAuthConfig(t, endpoint)
 
-	_, err := doLogin(t.Context(), tokenPath, testAuthClient(), cfg, noopDisplay, slog.Default())
+	_, err := doLogin(t.Context(), tokenPath, testAuthClient(t), cfg, noopDisplay, slog.Default())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "saving token")
 }
@@ -474,7 +474,7 @@ func TestDoLogin_DeviceAuthError(t *testing.T) {
 		},
 	}
 
-	_, err := doLogin(t.Context(), tokenPath, testAuthClient(), cfg, noopDisplay, slog.Default())
+	_, err := doLogin(t.Context(), tokenPath, testAuthClient(t), cfg, noopDisplay, slog.Default())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "device auth request failed")
 }
@@ -489,7 +489,7 @@ func TestLogin_Success(t *testing.T) {
 	// oauthConfig internally, we test via doLogin (which is what Login delegates to).
 	cfg := testOAuthConfig(t, endpoint)
 
-	ts, err := doLogin(t.Context(), tokenPath, testAuthClient(), cfg, noopDisplay, slog.Default())
+	ts, err := doLogin(t.Context(), tokenPath, testAuthClient(t), cfg, noopDisplay, slog.Default())
 	require.NoError(t, err)
 	require.NotNil(t, ts)
 
@@ -566,7 +566,7 @@ func simulateBrowserCallback(t *testing.T) func(context.Context, string) error {
 		callbackReq, err := http.NewRequestWithContext(ctx, http.MethodGet, location, http.NoBody)
 		require.NoError(t, err, "failed to create callback request")
 
-		callbackResp, err := doLocalTestRequest(http.DefaultClient, callbackReq)
+		callbackResp, err := doLocalTestRequest(ownHTTPClient(t), callbackReq)
 		require.NoError(t, err, "failed to hit callback")
 		require.NoError(t, callbackResp.Body.Close())
 
@@ -582,7 +582,7 @@ func TestDoAuthCodeLogin_Success(t *testing.T) {
 	cfg := testOAuthConfig(t, endpoint)
 	openURL := simulateBrowserCallback(t)
 
-	ts, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
+	ts, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(t), cfg, openURL, slog.Default())
 	require.NoError(t, err)
 	require.NotNil(t, ts)
 
@@ -627,7 +627,7 @@ func TestDoAuthCodeLogin_InvalidState(t *testing.T) {
 	cfg := testOAuthConfig(t, endpoint)
 	openURL := simulateBrowserCallback(t)
 
-	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
+	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(t), cfg, openURL, slog.Default())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "state mismatch")
 }
@@ -667,7 +667,7 @@ func TestDoAuthCodeLogin_ContextCancel(t *testing.T) {
 			return fmt.Errorf("build authorize request: %w", err)
 		}
 
-		resp, err := doLocalTestRequest(http.DefaultClient, req)
+		resp, err := doLocalTestRequest(ownHTTPClient(t), req)
 		if err == nil {
 			require.NoError(t, resp.Body.Close())
 		}
@@ -675,7 +675,7 @@ func TestDoAuthCodeLogin_ContextCancel(t *testing.T) {
 		return nil
 	}
 
-	_, err := doAuthCodeLogin(ctx, tokenPath, testAuthClient(), cfg, openURL, slog.Default())
+	_, err := doAuthCodeLogin(ctx, tokenPath, testAuthClient(t), cfg, openURL, slog.Default())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "browser auth canceled")
 }
@@ -709,7 +709,7 @@ func TestDoAuthCodeLogin_MissingCode(t *testing.T) {
 	cfg := testOAuthConfig(t, endpoint)
 	openURL := simulateBrowserCallback(t)
 
-	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
+	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(t), cfg, openURL, slog.Default())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "missing authorization code")
 }
@@ -728,7 +728,7 @@ func TestDoAuthCodeLogin_ExchangeError(t *testing.T) {
 	cfg := testOAuthConfig(t, endpoint)
 	openURL := simulateBrowserCallback(t)
 
-	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
+	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(t), cfg, openURL, slog.Default())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "token exchange failed")
 }
@@ -746,7 +746,7 @@ func TestDoAuthCodeLogin_SaveError(t *testing.T) {
 	cfg := testOAuthConfig(t, endpoint)
 	openURL := simulateBrowserCallback(t)
 
-	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
+	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(t), cfg, openURL, slog.Default())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "saving token")
 }
@@ -772,7 +772,7 @@ func TestDoAuthCodeLogin_OpenURLFails(t *testing.T) {
 		return errors.New("browser open failed")
 	}
 
-	ts, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
+	ts, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(t), cfg, openURL, slog.Default())
 	require.NoError(t, err)
 	require.NotNil(t, ts)
 

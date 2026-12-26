@@ -26,7 +26,7 @@ func TestUserAgent_DecoratedFormOnEveryRequest(t *testing.T) {
 	defer srv.Close()
 
 	for _, agent := range []string{UserAgent("1.2.3"), ""} {
-		client := mustNewClient(srv.URL, http.DefaultClient, staticToken("t"), slog.Default(), agent)
+		client := mustNewClient(srv.URL, ownHTTPClient(t), staticToken("t"), slog.Default(), agent)
 		resp, err := client.do(t.Context(), http.MethodGet, "/me", nil)
 		require.NoError(t, err)
 		closeClientTestResponse(t, resp)
