@@ -464,7 +464,7 @@ func itemSitsIn(item *Item, driveID driveid.ID, parentID string) bool {
 	}
 
 	return parentID == driveRootAlias && item.ParentPathKnown && item.ParentPath == "" &&
-		(item.ParentDriveID.IsZero() || item.ParentDriveID == driveID)
+		(item.DriveID.IsZero() || item.DriveID == driveID)
 }
 
 // childPathRoute is the route of the item at encodedPath, a path of escaped

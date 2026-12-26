@@ -141,7 +141,7 @@ func TestFullDelta_WhereItemsAre(t *testing.T) {
 			// Validates: R-6.7.21
 			"of another drive",
 			[][]graph.Item{{rootItem(), folderItem("docs", "root", "Docs"), without(fileItem("f", "docs", "a.txt"), func(i *graph.Item) {
-				i.DriveID, i.ParentDriveID = driveid.New("0000000000000099"), driveid.New(synctest.TestDriveID)
+				i.DriveID = driveid.New("0000000000000099")
 			})}},
 			map[string]string{"docs": "Docs", "f": "Docs/a.txt"},
 		},
