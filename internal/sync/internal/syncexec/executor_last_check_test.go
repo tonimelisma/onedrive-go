@@ -89,7 +89,7 @@ func TestExecuteRemoteDelete_AnEntryBackWhileOneDriveIsAskedIsSuperseded(t *test
 	}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	action := &StepForTest{
 		Does: RemoteDeleteForTest, Path: "d", DriveID: driveID, ItemID: "item-d",
-		Remote: &ThereForTest{ItemID: "item-d", DriveID: driveID, ItemType: syncdomain.ItemTypeFolder, ETag: "e1"},
+		Remote: &ThereForTest{ItemID: "item-d", ItemType: syncdomain.ItemTypeFolder, ETag: "e1"},
 	}
 
 	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())

@@ -209,11 +209,7 @@ func runSyncWatch(
 		logger = withConsoleTimestamps(logger, console.now)
 	}
 
-	getenv := os.Getenv
-	if cc.seams.notifyGetenv != nil {
-		getenv = cc.seams.notifyGetenv
-	}
-	notifier := openSyncNotifier(getenv, logger)
+	notifier := openSyncNotifier(os.Getenv, logger)
 	defer func() {
 		if closeErr := notifier.Close(); closeErr != nil {
 			logger.Debug("close systemd notify socket", slog.Any("error", closeErr))

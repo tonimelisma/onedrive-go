@@ -92,14 +92,6 @@ func (s *SyncStore) UpdateObservationStateForTest(ctx context.Context, update fu
 	return s.updateObservationState(ctx, update)
 }
 
-// DropSyncedCacheForTest forgets the cached synced state, so the next read
-// loads it from the database.
-func (s *SyncStore) DropSyncedCacheForTest() {
-	s.syncedMu.Lock()
-	s.synced = nil
-	s.syncedMu.Unlock()
-}
-
 // OpenSyncStoreForTest opens the store at dbPath, applying the schema only
 // when ensureSchema is set (a test copies a template database in), on the
 // clock now (nil is the wall clock) and with hooks.

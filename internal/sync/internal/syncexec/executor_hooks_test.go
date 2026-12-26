@@ -15,7 +15,7 @@ import (
 )
 
 // An executor configuration built with zero hooks behaves as production
-// does: QuickXorHash for files and open descriptors, the full store-access
+// does: QuickXorHash for open descriptors, the full store-access
 // and outcome-commit bounds, and crash points that do nothing.
 //
 // Validates: R-6.10.29
@@ -30,9 +30,6 @@ func TestHooks_ZeroValueIsProduction(t *testing.T) {
 
 	want, err := driveops.ComputeQuickXorHashContext(t.Context(), path)
 	require.NoError(t, err)
-	byPath, err := cfg.hashFile(t.Context(), path)
-	require.NoError(t, err)
-	assert.Equal(t, want, byPath, "a file hashes with QuickXorHash")
 	byReader, err := cfg.hashOpenFile(t.Context(), bytes.NewReader(content))
 	require.NoError(t, err)
 	assert.Equal(t, want, byReader, "an open descriptor hashes with QuickXorHash")

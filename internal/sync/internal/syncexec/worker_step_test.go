@@ -119,7 +119,7 @@ func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Renamed"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Renamed", "doc.txt"), []byte("upload content"), 0o600))
 
-	remote := &ThereForTest{ItemID: "folder-id", DriveID: driveID, ItemType: syncdomain.ItemTypeFolder}
+	remote := &ThereForTest{ItemID: "folder-id", ItemType: syncdomain.ItemTypeFolder}
 	actions := []StepForTest{
 		{
 			Does: LocalFolderForTest, Path: "New", DriveID: driveID, ItemID: "folder-id",
@@ -389,7 +389,7 @@ func TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves(t *testing.T
 				ItemID:  "moved-id",
 				DriveID: driveID,
 				Remote: &ThereForTest{
-					DriveID: driveID, ItemID: "moved-id", ItemType: syncdomain.ItemTypeFile, ETag: tt.planned.ETag, Hash: tt.planned.Hash,
+					ItemID: "moved-id", ItemType: syncdomain.ItemTypeFile, ETag: tt.planned.ETag, Hash: tt.planned.Hash,
 				},
 			}).Work()
 			work.Step.Before.Facts = tt.planned

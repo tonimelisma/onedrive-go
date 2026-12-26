@@ -3,7 +3,6 @@ package syncstore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -23,10 +22,6 @@ const (
 		path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity
 		FROM local_state
 		ORDER BY path`
-	sqlSelectLocalStateByPath = `SELECT
-		path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity
-		FROM local_state
-		WHERE path = ?`
 )
 
 // LocalSnapshotCommit is what one full local scan commits.
@@ -206,20 +201,6 @@ func replaceLocalTruthTx(
 // ListLocalState returns the durable local snapshot rows in path order.
 func (s *SyncStore) ListLocalState(ctx context.Context) ([]syncdomain.LocalStateRow, error) {
 	return listLocalStateRows(ctx, s.db)
-}
-
-// GetLocalStateByPath returns the durable local_state row for path, or nil
-// when the path is absent from the committed local snapshot.
-func (s *SyncStore) GetLocalStateByPath(ctx context.Context, path string) (*syncdomain.LocalStateRow, bool, error) {
-	row, err := scanLocalStateRow(ctx, s.db, sqlSelectLocalStateByPath, path)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("syncstore: reading local_state row for %s: %w", path, err)
-	}
-
-	return row, true, nil
 }
 
 func (s *SyncStore) ApplyLocalStatePatch(
@@ -465,51 +446,6 @@ func forEachLocalStateRow(
 	}
 
 	return nil
-}
-
-func scanLocalStateRow(
-	ctx context.Context,
-	runner sqlTxRunner,
-	query string,
-	args ...any,
-) (*syncdomain.LocalStateRow, error) {
-	var (
-		row              syncdomain.LocalStateRow
-		hash             sql.NullString
-		size             sql.NullInt64
-		mtime            sql.NullInt64
-		localDevice      int64
-		localInode       int64
-		localHasIdentity int
-	)
-	err := runner.QueryRowContext(ctx, query, args...).Scan(
-		&row.Path,
-		&row.ItemType,
-		&hash,
-		&size,
-		&mtime,
-		&row.Ctime,
-		&localDevice,
-		&localInode,
-		&row.LocalBirthTime,
-		&localHasIdentity,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: scanning local_state row: %w", err)
-	}
-
-	row.Hash = hash.String
-	if size.Valid {
-		row.Size = size.Int64
-	}
-	if mtime.Valid {
-		row.Mtime = mtime.Int64
-	}
-	row.LocalDevice = uint64(localDevice)
-	row.LocalInode = uint64(localInode)
-	row.LocalHasIdentity = localHasIdentity != 0
-
-	return &row, nil
 }
 
 // recordMountBoundariesTx remembers folders a scan crossed into another

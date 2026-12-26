@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -234,7 +235,7 @@ func TestExecutor_Download_TargetHashStopsWhenTheContextEnds(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "b.txt", "bravo\n")
-	planned := plannedDestination(t, e, syncRoot, "b.txt")
+	planned := plannedDestination(t, syncRoot, "b.txt")
 	file, err := localpath.OpenRegular(filepath.Join(syncRoot, "b.txt"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, file.Close()) })
@@ -249,10 +250,10 @@ func TestExecutor_Download_TargetHashStopsWhenTheContextEnds(t *testing.T) {
 }
 
 // plannedDestination is the local state a plan saw of the file at rel.
-func plannedDestination(t *testing.T, e *Executor, syncRoot, rel string) *HereForTest {
+func plannedDestination(t *testing.T, syncRoot, rel string) *HereForTest {
 	t.Helper()
 
-	hash, err := e.hashFile(t.Context(), filepath.Join(syncRoot, rel))
+	hash, err := driveops.ComputeQuickXorHashContext(t.Context(), filepath.Join(syncRoot, rel))
 	require.NoError(t, err)
 	info, err := os.Stat(filepath.Join(syncRoot, rel))
 	require.NoError(t, err)

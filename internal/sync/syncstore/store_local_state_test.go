@@ -133,10 +133,9 @@ func TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath(t *testing.T) {
 		},
 	}, nil))
 
-	kept, found, err := store.GetLocalStateByPath(ctx, "kept.txt")
+	rows, err := store.ListLocalState(ctx)
 	require.NoError(t, err)
-	require.True(t, found)
-	require.NotNil(t, kept)
+	require.Len(t, rows, 2)
 	assert.Equal(t, syncdomain.LocalStateRow{
 		Path:             "kept.txt",
 		ItemType:         syncdomain.ItemTypeFile,
@@ -146,15 +145,11 @@ func TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath(t *testing.T) {
 		LocalDevice:      33,
 		LocalInode:       44,
 		LocalHasIdentity: true,
-	}, *kept)
+	}, rows[1])
 
 	require.NoError(t, store.ApplyLocalStatePatch(ctx, nil, []string{"kept.txt"}))
-	kept, found, err = store.GetLocalStateByPath(ctx, "kept.txt")
-	require.NoError(t, err)
-	assert.False(t, found)
-	assert.Nil(t, kept)
 
-	rows, err := store.ListLocalState(ctx)
+	rows, err = store.ListLocalState(ctx)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "added.txt", rows[0].Path)

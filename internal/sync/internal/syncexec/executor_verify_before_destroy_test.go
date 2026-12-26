@@ -143,7 +143,7 @@ func TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded(t *testing.T) {
 		Path:    "a.txt",
 		ItemID:  "item-a",
 		DriveID: driveID,
-		Remote:  &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+		Remote:  &ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
 	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
 
@@ -277,7 +277,7 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 				DriveID:    driveID,
 				ReplacedBy: seenHere(t, syncRoot, tc.stands),
 				Folders:    map[string]string{"X": "parent", "x": "parent"},
-				Remote:     &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+				Remote:     &ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 			}
 
 			outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
@@ -330,7 +330,7 @@ func TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence(t *testing
 	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), (&StepForTest{
 		Does: RemoteDeleteForTest, Path: "X/a.txt", ItemID: "item-a", DriveID: driveID,
 		ReplacedBy: seen,
-		Remote:     &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+		Remote:     &ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}).Work())
 
 	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
@@ -370,7 +370,7 @@ func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsTh
 			ItemType: syncdomain.ItemTypeFile, LocalDevice: moved.Device, LocalInode: moved.Inode,
 			LocalBirthTime: moved.BirthTime, LocalHasIdentity: true,
 		},
-		Remote: &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+		Remote: &ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
 
 	// Another entry took the path since planning: the file is back.
@@ -401,7 +401,7 @@ func remoteFolderDelete() *StepForTest {
 		Path:    path,
 		ItemID:  itemID,
 		DriveID: driveID,
-		Remote:  &ThereForTest{DriveID: driveID, ItemID: itemID, ItemType: syncdomain.ItemTypeFolder, ETag: "etag-folder"},
+		Remote:  &ThereForTest{ItemID: itemID, ItemType: syncdomain.ItemTypeFolder, ETag: "etag-folder"},
 		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFolder},
 	}
 }
@@ -428,7 +428,7 @@ func TestExecuteRemoteDelete_AnEntryOfAnotherTypeNoLookSawIsSuperseded(t *testin
 
 	o := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), (&StepForTest{
 		Does: RemoteDeleteForTest, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
-		Remote: &ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+		Remote: &ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}).Work())
 
 	require.Error(t, o.Err)

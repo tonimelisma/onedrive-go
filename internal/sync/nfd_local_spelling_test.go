@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -306,7 +307,7 @@ func TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded(t *testing.T) {
 		Path:    stored,
 		ItemID:  "item-a",
 		DriveID: driveID,
-		Remote:  &syncexec.ThereForTest{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+		Remote:  &syncexec.ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
 	outcome := syncexec.NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
 
@@ -405,9 +406,9 @@ func TestHandleDelete_UnicodeFormTwinKeepsTheSyncedFilesRow(t *testing.T) {
 	h := syncedFileWithRemovedTwin(t)
 
 	assert.Empty(t, handleTwinDelete(t, h), "the stored path still names the synced file")
-	_, found, err := h.eng.store.GetLocalStateByPath(t.Context(), syncfixture.TwinSyncedName)
+	rows, err := h.eng.store.ListLocalState(t.Context())
 	require.NoError(t, err)
-	assert.True(t, found)
+	assert.True(t, slices.ContainsFunc(rows, func(row syncdomain.LocalStateRow) bool { return row.Path == syncfixture.TwinSyncedName }))
 }
 
 // Validates: R-2.13.2
