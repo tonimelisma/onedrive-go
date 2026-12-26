@@ -85,8 +85,12 @@ func (s *protectedRootSet) refresh(ctx context.Context) error {
 			if pathErr != nil {
 				return pathErr
 			}
-			// A path the drive has synced as its own is its own until it left.
-			if _, own := bl.GetByPath(online); !own {
+			// A path of an item of the drive's own is its own until that left.
+			own, ownErr := s.store.HasOwnAt(ctx, online)
+			if ownErr != nil {
+				return ownErr
+			}
+			if !own {
 				root.OnlinePath = online
 			}
 		}

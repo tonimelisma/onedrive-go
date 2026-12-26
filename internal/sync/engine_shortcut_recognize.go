@@ -46,8 +46,11 @@ func (p *placement) recognize(ctx context.Context, i int) error {
 		at = online
 	}
 	found, there := p.syncTree.FolderAt(at)
-	if !there || p.excluded(at) || !p.isNobodys(i, at, found) {
+	if !there || p.excluded(at) {
 		return nil
+	}
+	if nobodys, err := p.isNobodys(ctx, i, at, found); err != nil || !nobodys {
+		return err
 	}
 	if empty, err := p.syncTree.DirEmptyNoFollow(p.shortcutRootOnDisk(at)); err == nil && empty {
 		if had && record.Doubt == "" {
@@ -156,21 +159,25 @@ func (s *shortcutRoots) unfound(ctx context.Context) error {
 
 // isNobodys reports whether the folder found at the path at, the i-th shared folder's
 // place, is known neither as the drive's own nor as a shared folder's.
-func (p *placement) isNobodys(i int, at string, found synctree.RootIdentity) bool {
+func (p *placement) isNobodys(ctx context.Context, i int, at string, found synctree.RootIdentity) (bool, error) {
 	// On a volume that folds case, a folder of another name answers too.
-	named, err := p.syncTree.HoldsName(p.shortcutRootOnDisk(at))
-	_, own := p.bl.GetByPath(at)
-	if err != nil || !named || own || syncedAs(p.bl, found) != nil {
-		return false
+	if named, err := p.syncTree.HoldsName(p.shortcutRootOnDisk(at)); err != nil || !named {
+		return false, nil //nolint:nilerr // a place that cannot be read is not known to be nobody's
+	}
+	if own, err := p.store.HasOwnAt(ctx, at); err != nil || own {
+		return false, err
+	}
+	if own, err := p.store.HasOwnFolder(ctx, found); err != nil || own {
+		return false, err
 	}
 	for j := range p.records {
 		known := p.records[j].LocalRootIdentity
 		if known != nil && synctree.MayBeFolder(*known, found) && (j != i || p.records[j].Doubt != syncshortcut.FolderDiffers) {
-			return false
+			return false, nil
 		}
 	}
 
-	return true
+	return true, nil
 }
 
 // listTheirs is what is in the shared folder on OneDrive, by path below it. Its
