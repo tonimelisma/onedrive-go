@@ -77,7 +77,7 @@ func TestEngineFlow_ReleaseScopeBatch_KeepsWhatFailedBefore(t *testing.T) {
 	require.NoError(t, rt.saveScopes(ctx))
 
 	assertRetryCacheEqualsStore(t, eng, rt)
-	row, ok := rt.retryWork.row(held[1].Step.Task())
+	row, ok := rt.retryWork.rows[held[1].Step.Task()]
 	require.True(t, ok)
 	assert.Equal(t, 2, row.AttemptCount)
 	assert.Equal(t, retryAt, row.NextRetryAt)
@@ -98,9 +98,9 @@ func TestEngineFlow_ResolveWithoutStoreRow_ClearsTheCachedRow(t *testing.T) {
 	rt.retryWork.rows[work.Task] = *testDelayedRetryWorkRow(work.Path, "", "make on OneDrive", 1, syncdomain.StoredTimeNano(eng.nowFunc().Add(time.Minute)))
 	rt.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(time.Minute))
 
-	require.NoError(t, rt.resolveRetryWorkAndLogResolution(ctx, work, retryResolutionSourceActionSuperseded))
+	require.NoError(t, rt.resolveRetryWork(ctx, work))
 
-	_, cached := rt.retryWork.row(work.Task)
+	_, cached := rt.retryWork.rows[work.Task]
 	assert.False(t, cached, "the cached row is gone")
 	assert.False(t, rt.sched.IsHeldForTest(work.Task), "and so is the hold")
 }

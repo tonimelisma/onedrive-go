@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // ruleCase is a history for one rule that the 14 cases and the past bugs do
@@ -443,6 +444,37 @@ func TestRecognize_ANewFileMeetsWhatAnOldListingShows(t *testing.T) {
 			require.Contains(t, steps, "a")
 		})
 	}
+}
+
+// Validates: R-2.4.12
+//
+// The answer to an upload was lost, so sync has no ID for the file, and OneDrive did
+// not tell what is at its name either. Meanwhile the file moved here and another took
+// the name: there is no item to ask about, and nothing goes to that name.
+func TestRecognize_ANewFileMeetsWhatCouldNotBeRead(t *testing.T) {
+	t.Parallel()
+
+	inode := func(n uint64) Facts {
+		return Facts{Hash: "h", Size: 1, ModTime: 1, ChangeTime: 1, Identity: synctree.FileIdentity{Inode: n}, HasIdentity: true}
+	}
+	at := Place{Parent: Root, Name: "a"}
+	sent := Item{Key: 2, Type: syncdomain.ItemTypeFile, Sides: [2]Held{
+		Here:     {Presence: Has, Place: at, Version: 1, Facts: inode(1)},
+		OneDrive: {Begun: &Begun{Kind: Make, To: at, Version: 1, Facts: Facts{Hash: "h", Size: 1}, At: 1}},
+	}}
+	unread := &Entry{Ref: "unread:/a", Name: "a", Type: syncdomain.ItemTypeFile, LeftAlone: true}
+	seen, reads, err := Recognize(Known{NextKey: 3, Items: []Item{sent}}, &Look{
+		Here: {Began: 2, Entries: []Entry{
+			{Ref: "1", Name: "b", Type: syncdomain.ItemTypeFile, Facts: inode(1)},
+			{Ref: "2", Name: "a", Type: syncdomain.ItemTypeFile, Facts: Facts{Hash: "other", Size: 2, ChangeTime: 2, Identity: synctree.FileIdentity{Inode: 2}, HasIdentity: true}},
+		}},
+		OneDrive: {Began: 2, Answers: map[Read]*Entry{{Name: "a"}: unread}},
+	})
+	require.NoError(t, err)
+	require.Empty(t, reads)
+	decision, err := Decide(seen, &Policy{})
+	require.NoError(t, err)
+	require.Empty(t, OpenWork(decision, syncdomain.SyncBidirectional).Ready())
 }
 
 // Validates: R-2.12.2

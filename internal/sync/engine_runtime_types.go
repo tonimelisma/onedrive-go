@@ -60,12 +60,6 @@ type engineFlow struct {
 
 	// savedScopes are the block scopes as the store has them (saveScopes).
 	savedScopes []syncdomain.BlockScope
-	// supersedeStreaks counts consecutive superseded completions per action
-	// key (type, old path, path) and resets when that action succeeds. A
-	// superseded action leaves no retry row and no user-facing output, so an
-	// action that is superseded on every replan would otherwise stall
-	// silently (as a folder move did, on a churning folder eTag).
-	supersedeStreaks map[syncdecide.Task]int
 
 	// confirmedHeldDeletes is the held set a running watch's user confirmed
 	// (acceptHeldDeleteConfirmation), which the run's next plan releases and
@@ -195,8 +189,6 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		runID:     in.runID,
 		sched:     syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
 		retryWork: retryWork{rows: make(map[syncdecide.Task]syncstore.RetryWorkRow)},
-
-		supersedeStreaks: make(map[syncdecide.Task]int),
 
 		loop: loopState{
 			phase:             runPhaseStarting,
