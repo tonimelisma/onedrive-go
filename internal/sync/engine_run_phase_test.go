@@ -80,8 +80,8 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 		phase runPhase
 		reads map[string]bool
 	}{
-		{runPhaseSyncing, map[string]bool{"local": false, "remote": false, "refreshTick": false, "observerErrs": false, "log": true}},
-		{runPhaseWatching, map[string]bool{"local": true, "remote": true, "refreshTick": true, "observerErrs": true, "log": false}},
+		{runPhaseSyncing, map[string]bool{"local": false, "remote": false, "observerErrs": false, "log": true}},
+		{runPhaseWatching, map[string]bool{"local": true, "remote": true, "observerErrs": true, "log": false}},
 	} {
 		t.Run(tc.phase.String(), func(t *testing.T) {
 			t.Parallel()
@@ -104,11 +104,6 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 			rt.resources.protectedRootEvents = make(chan syncshortcut.ProtectedRootEvent)
 			rt.resources.observerErrs = errs
 			rt.resources.activeObservers = 2
-			// A refresh tick starts a real refresh, so only the phase that
-			// must ignore it is given one.
-			if !tc.reads["refreshTick"] {
-				rt.resources.refreshCh <- time.Time{}
-			}
 
 			// The loop runs until every enabled input has been read and it
 			// blocks; an input the phase disables is still full by then.
@@ -133,9 +128,6 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 
 			assert.Equal(t, tc.reads["local"], len(local) == 0, "local batches")
 			assert.Equal(t, tc.reads["remote"], len(remote) == 0, "remote batches")
-			if !tc.reads["refreshTick"] {
-				assert.Len(t, rt.resources.refreshCh, 1, "refresh tick")
-			}
 			assert.Equal(t, tc.reads["observerErrs"], len(errs) == 0, "observer errors")
 			assert.Equal(t, tc.reads["log"], len(logC) == 0, "bootstrap log tick")
 		})

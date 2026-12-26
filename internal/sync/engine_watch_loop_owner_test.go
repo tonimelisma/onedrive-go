@@ -245,15 +245,16 @@ func TestLoop_RunNonDrainingWatchStep_ConsumesReplanReady(t *testing.T) {
 	replanReady := make(chan syncobserve.DirtyBatch, 1)
 	replanReady <- syncobserve.DirtyBatch{}
 
-	var done bool
-	err := synctest.RunWithin(t, t.Context(), "runLiveStep to consume replanReady while idle", func(ctx context.Context) error {
-		var stepErr error
-		done, stepErr = rt.runLiveStep(ctx, &runPipeline{
-			replanReady: replanReady,
-		}, nil)
-		return stepErr
-	})
-	assert.False(t, done)
+	setWatchPhase(rt, runPhaseWatching)
+	pipe := &runPipeline{replanReady: replanReady}
+	step := func(ctx context.Context) error {
+		done, err := rt.runLoopStep(ctx, pipe, nil)
+		assert.False(t, done)
+		return err
+	}
+	require.NoError(t, synctest.RunWithin(t, t.Context(), "a step to take the wish for a plan", step))
+	assert.True(t, rt.hasPendingReplan())
+	err := synctest.RunWithin(t, t.Context(), "the next step to make the plan", step)
 	require.ErrorContains(t, err, "steady-state replan requires loaded synced state")
 }
 
@@ -349,7 +350,9 @@ func TestLoop_IdleReplanLocalObservationFailureReschedulesDirtySignal(t *testing
 	require.NoError(t, err)
 	require.NoError(t, os.RemoveAll(syncRoot))
 
-	err = rt.handleWatchReplanReady(t.Context(), &runPipeline{
+	_, err = rt.handleWatchReplanSignal(t.Context(), true)
+	require.NoError(t, err)
+	_, err = rt.runPendingWatchReplan(t.Context(), &runPipeline{
 		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
 	})

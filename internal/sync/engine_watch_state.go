@@ -1,7 +1,7 @@
 package sync
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -65,40 +65,14 @@ type lookState struct {
 	// consecutive ones, bounded by oneShotMaxPasses.
 	queued bool
 	streak int
-}
 
-// loopTimers has no lock: only the watch loop's goroutine arms, stops
-// and reads the timers. Timer callbacks run on goroutines of their own and
-// touch nothing but the channel they were handed when the timer was armed
-// (and the debug event sink, which has its own lock).
-type loopTimers struct {
-	// ownerCheck, when set, runs at the top of every timer accessor; nil in
-	// production. Tests install a check that fails when a timer is armed or
-	// read from a goroutine other than the loop's (installOwnerCheck).
-	ownerCheck func()
-
-	// Held timer — wakes the loop when held work is due (armHeldTimer). The
-	// channels stay persistent, so a callback only signals the loop and never
-	// mutates its state.
-	heldTimer syncdomain.SyncTimer
-	heldCh    chan struct{} // persistent, buffered(1)
-
-	// Admit timer — wakes the loop when the earliest parked outbox entry
-	// (StepWork.AdmitAt, a jittered ramp batch member) becomes due.
-	// admitTimerAt is the instant the armed timer fires at, so a step that
-	// finds the same parked head does not re-arm it.
-	admitTimer   syncdomain.SyncTimer
-	admitTimerAt time.Time
-	admitCh      chan struct{} // persistent, buffered(1)
-
-	// Look timer asks for a new plan when only another look can settle what
-	// the last one did not and nothing says when. lookAt is when it fires, and
-	// lookFor what the looks have lacked since one last had everything: its
-	// backoff is theirs (keepLookTimer).
-	lookTimer   syncdomain.SyncTimer
-	lookAt      time.Time
-	lookFor     map[syncdecide.Read]bool
-	lookBackoff *retry.Backoff
+	// at is when to ask for a new plan because only another look can settle
+	// what the last one did not and nothing says when, zero for never. lacked
+	// is what the looks have lacked since one last had everything: backoff, the
+	// wait before at, is theirs (keepLookWait).
+	at      time.Time
+	lacked  map[syncdecide.Read]bool
+	backoff *retry.Backoff
 }
 
 type watchResources struct {
@@ -132,16 +106,15 @@ type watchResources struct {
 	// for them before the watch returns.
 	goroutines watchGoroutines
 
-	// Full remote refresh is started by the watch loop and hands one loop-applied
-	// remote observation batch back over refreshResults. These channels stay
-	// stable for the runtime lifetime because timer callbacks and refresh
-	// goroutines send through them asynchronously; the loop disables select cases
-	// by phase instead of racing those senders by niling channel fields.
+	// A full check of OneDrive is started by the watch loop and hands one
+	// loop-applied batch back over refreshResults. The channel stays the same
+	// for the runtime's lifetime, because the check's goroutine sends on it
+	// whatever the loop's phase is.
 	refreshActive bool
-	refreshTimer  syncdomain.SyncTimer
+	// refreshAt is when the next one is due.
+	refreshAt time.Time
 	// refreshBackoff spaces the tries of a full refresh that keeps failing.
 	refreshBackoff *retry.Backoff
-	refreshCh      chan time.Time
 	refreshResults chan syncobserve.RemoteObservationBatch
 
 	// heldDeleteConfirms is the engine's confirmation channel
@@ -231,7 +204,7 @@ func (rt *engineFlow) queuePendingReplan() {
 		rt.loop.pendingReplanAt = rt.deps.now()
 		rt.startPendingReplanDrainIdleTracking(rt.loop.pendingReplanAt)
 		rt.emitRuntimeDebugEvent(engineDebugEventPendingReplanSet, "", 0, time.Time{})
-		rt.deps.logger.Debug("a new plan waits for the running actions to finish",
+		rt.deps.logger.Debug("a new plan is made once no action runs",
 			slog.String("run_id", rt.runID),
 			slog.Int("running", rt.sched.RunningCount()),
 			slog.Int("queued", len(rt.currentOutbox())),
@@ -344,15 +317,6 @@ func (rt *engineFlow) advancePendingReplanDrainIdleTracking() {
 	rt.loop.pendingReplanDrainIdleWorkers = rt.idleWorkers()
 }
 
-func (rt *engineFlow) rescheduleReplanIntent() error {
-	if rt.resources.dirtyBuf == nil {
-		return errors.New("sync: reschedule watch replan: dirty buffer not initialized")
-	}
-	rt.deps.logger.Debug("the new plan was not made; trying again")
-	rt.resources.dirtyBuf.MarkDirty()
-	return nil
-}
-
 // totalWorkers is how many workers the run's pools run, the count the pool
 // itself uses (workerPoolSize), so the idle count the replan reports matches
 // the workers there are.
@@ -388,88 +352,6 @@ func (rt *engineFlow) emitRuntimeDebugEvent(
 	rt.deps.emit(event)
 }
 
-// checkOwner runs the timers' owner check, if a test installed one.
-func (t *loopTimers) checkOwner() {
-	if t.ownerCheck != nil {
-		t.ownerCheck()
-	}
-}
-
-// signalTimerChannel is what a timer callback does: a non-blocking send on
-// the buffered(1) channel it was handed. A signal already pending absorbs
-// this one; the loop handles everything due when it takes the signal.
-func signalTimerChannel(ch chan<- struct{}) {
-	select {
-	case ch <- struct{}{}:
-	default:
-	}
-}
-
-func (rt *engineFlow) resetHeldTimer(next syncdomain.SyncTimer) {
-	rt.timers.checkOwner()
-
-	if rt.timers.heldTimer != nil {
-		rt.timers.heldTimer.Stop()
-	}
-	rt.timers.heldTimer = next
-}
-
-func (rt *engineFlow) hasHeldTimer() bool {
-	rt.timers.checkOwner()
-
-	return rt.timers.heldTimer != nil
-}
-
-// armAdmitTimer wakes the loop at `at`, when the earliest parked outbox
-// entry becomes due; the zero time stops the timer. A timer already armed
-// for that instant is kept.
-func (rt *engineFlow) armAdmitTimer(at time.Time) {
-	rt.timers.checkOwner()
-
-	if rt.timers.admitTimer != nil && rt.timers.admitTimerAt.Equal(at) {
-		return
-	}
-	if rt.timers.admitTimer != nil {
-		rt.timers.admitTimer.Stop()
-		rt.timers.admitTimer = nil
-	}
-	rt.timers.admitTimerAt = at
-	if at.IsZero() {
-		return
-	}
-	admitCh := rt.timers.admitCh
-	rt.timers.admitTimer = rt.deps.clock.AfterFunc(at.Sub(rt.deps.now()), func() {
-		signalTimerChannel(admitCh)
-	})
-}
-
-func (rt *engineFlow) stopAdmitTimer() {
-	rt.armAdmitTimer(time.Time{})
-}
-
-func (rt *engineFlow) hasAdmitTimer() bool {
-	rt.timers.checkOwner()
-
-	return rt.timers.admitTimer != nil
-}
-
-// admitTimerChan is the loop's wake-up for a parked outbox entry that has
-// become due; the step that follows re-evaluates dispatch.
-func (rt *engineFlow) admitTimerChan() <-chan struct{} {
-	return rt.timers.admitCh
-}
-
-func (rt *engineFlow) resetRefreshTimer(next syncdomain.SyncTimer) {
-	rt.timers.checkOwner()
-
-	if rt.resources.refreshTimer != nil {
-		rt.resources.refreshTimer.Stop()
-		rt.resources.refreshTimer = nil
-	}
-
-	rt.resources.refreshTimer = next
-}
-
 // markReplanNeeded says that committed truth changed under the current plan,
 // so the debounce buffer should schedule a replan. A one-shot sync, and a
 // watch until it has started, has no buffer: whatNext reads what its plan came
@@ -500,26 +382,22 @@ func (rt *engineFlow) noteInstalledPlan(gaps lookGaps) {
 	look.gaps = gaps
 	rt.logFailureSummary() // the retired plan's
 	rt.resetResultStats()
-	rt.keepLookTimer(gaps)
+	look.keepLookWait(gaps)
 }
 
-// keepLookTimer decides what the look of a newly installed plan means for the
-// timer. One that lacks something for the first time, or nothing, starts the
-// wait anew. One the timer asked for has met the same again, and the next wait
-// is longer. Any other, made because something else changed, leaves it running.
-func (rt *engineFlow) keepLookTimer(gaps lookGaps) {
-	timers := &rt.timers
+// keepLookWait decides what the look of a newly installed plan means for the
+// next one. A look that lacks something for the first time, or nothing, starts
+// the wait anew. Any other made before the wait was over, because something else
+// changed, leaves it as it is.
+func (l *lookState) keepLookWait(gaps lookGaps) {
 	if !gaps.any() {
-		clear(timers.lookFor)
+		clear(l.lacked)
 	}
-	known := len(timers.lookFor)
-	maps.Copy(timers.lookFor, gaps.missed)
-	anew := !gaps.any() || len(timers.lookFor) > known
-	if anew {
-		timers.lookBackoff.Reset()
-	}
-	if anew || !timers.lookAt.After(rt.deps.now()) {
-		rt.stopLookTimer()
+	known := len(l.lacked)
+	maps.Copy(l.lacked, gaps.missed)
+	if !gaps.any() || len(l.lacked) > known {
+		l.backoff.Reset()
+		l.at = time.Time{}
 	}
 }
 
@@ -534,15 +412,14 @@ func (rt *engineFlow) passState() passState {
 
 // lookAgain does what follows the installed plan of a running watch when its
 // look left something open. While the plan's steps run, and when they cannot
-// have been what the look lacked, the timer asks for the next look; long
+// have been what the look lacked, it is looked again after a while; long
 // transfers do not keep an unanswered item waiting.
 func (rt *engineFlow) lookAgain() {
 	look := &rt.loop.look
-	buf := rt.resources.dirtyBuf
-	if !look.gaps.any() || buf == nil || rt.isDraining() {
+	if !look.gaps.any() || rt.resources.dirtyBuf == nil || rt.isDraining() {
 		return
 	}
-	if !rt.canPrepareNow() && rt.timers.lookTimer != nil {
+	if !rt.canPrepareNow() && !look.at.IsZero() {
 		return
 	}
 	state := rt.passState()
@@ -550,12 +427,10 @@ func (rt *engineFlow) lookAgain() {
 	attrs := state.logFields(rt.runID, next)
 	if next == nextLookNow {
 		look.queued = true
-		buf.MarkDirty()
-	} else if rt.timers.lookTimer == nil {
-		delay := rt.timers.lookBackoff.Next()
-		rt.timers.lookAt = rt.deps.now().Add(delay)
-		rt.timers.lookTimer = rt.deps.clock.AfterFunc(delay, buf.MarkDirty)
-		attrs = append(attrs, slog.Duration("delay", delay))
+		rt.markReplanNeeded()
+	} else if look.at.IsZero() {
+		look.at = rt.deps.now().Add(look.backoff.Next())
+		attrs = append(attrs, slog.Time("look_at", look.at))
 	}
 	rt.deps.logger.Debug("the last look left something open", attrs...)
 	if !state.running {
@@ -563,10 +438,11 @@ func (rt *engineFlow) lookAgain() {
 	}
 }
 
-func (rt *engineFlow) stopLookTimer() {
-	rt.timers.checkOwner()
-	if rt.timers.lookTimer != nil {
-		rt.timers.lookTimer.Stop()
-		rt.timers.lookTimer = nil
-	}
+// askForLook asks for the look that was waited for. What the last one lacked is
+// that look's to settle. If it lacks the same, the next wait is longer.
+func (rt *engineFlow) askForLook(context.Context) error {
+	rt.loop.look.at, rt.loop.look.gaps = time.Time{}, lookGaps{}
+	rt.markReplanNeeded()
+
+	return nil
 }

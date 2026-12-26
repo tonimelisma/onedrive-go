@@ -40,7 +40,7 @@ type engineFlow struct {
 	// embedded ones, so a method's reach is visible at its call sites.
 	loop      loopState
 	resources watchResources
-	timers    loopTimers
+	wake      loopWake
 
 	// outbox is the admitted work the loop has not handed to a worker yet.
 	// A block scope that activates takes back what it blocks (R-6.8.24).
@@ -198,16 +198,12 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		loop: loopState{
 			phase:             runPhaseStarting,
 			lastRemoteBlocked: make(map[syncdomain.ScopeKey]string),
+			look: lookState{
+				lacked: map[syncdecide.Read]bool{}, backoff: retry.NewBackoff(retry.ReconcilePolicy(), nil),
+			},
 		},
-		timers: loopTimers{
-			ownerCheck:  in.ownerCheck,
-			heldCh:      make(chan struct{}, 1),
-			lookFor:     map[syncdecide.Read]bool{},
-			lookBackoff: retry.NewBackoff(retry.ReconcilePolicy(), nil),
-			admitCh:     make(chan struct{}, 1),
-		},
+		wake: loopWake{ownerCheck: in.ownerCheck, ch: make(chan struct{}, 1)},
 		resources: watchResources{
-			refreshCh:          make(chan time.Time, 1),
 			refreshBackoff:     retry.NewBackoff(retry.FullRefreshPolicy(), nil),
 			refreshResults:     make(chan syncobserve.RemoteObservationBatch, 1),
 			heldDeleteConfirms: in.heldDeleteConfirms,

@@ -107,57 +107,37 @@ func (flow *observation) logFullRemoteRefreshDecision(full bool, reason string, 
 		append([]any{slog.Bool("full_check", full), slog.String("reason", reason)}, attrs...)...)
 }
 
-// armFullRefreshTimer arms the next full check of OneDrive at the saved
+// scheduleFullRefresh makes the next full check of OneDrive due at the saved
 // deadline.
-func (rt *engineFlow) armFullRefreshTimer(ctx context.Context) error {
+func (rt *engineFlow) scheduleFullRefresh(ctx context.Context) error {
 	state, err := rt.deps.store.ReadObservationState(ctx)
 	if err != nil {
-		return fmt.Errorf("sync: reading observation state for remote refresh timer: %w", err)
+		return fmt.Errorf("sync: reading when the next full check is due: %w", err)
 	}
-
-	delay := untilFullRefresh(state, rt.deps.now())
-	rt.armFullRefreshIn(delay)
-	rt.deps.logger.Debug("full remote refresh armed",
-		slog.Duration("delay", delay),
-		slog.Time("due_at", time.Unix(0, state.NextFullRemoteRefreshAt)),
-	)
+	now := rt.deps.now()
+	rt.resources.refreshAt = now.Add(untilFullRefresh(state, now))
+	rt.deps.logger.Debug("next full check of OneDrive scheduled", slog.Time("due_at", rt.resources.refreshAt))
 
 	return nil
 }
 
-// retryFullRefresh arms the next try of a full check that failed or whose
-// result could not be saved. The saved deadline has passed, so arming at it
-// would run the check again at once, and without a timer nothing would run it
-// again while the watch lives: the tries back off instead
+// retryFullRefresh schedules the next try of a full check that failed or whose
+// result could not be saved. The saved deadline has passed, so at that one the
+// check would run again at once: the tries back off instead
 // (retry.FullRefreshPolicy), until one succeeds.
 func (rt *engineFlow) retryFullRefresh() {
 	failures := rt.resources.refreshBackoff.Consecutive() + 1
-	delay := rt.resources.refreshBackoff.Next()
-	rt.armFullRefreshIn(delay)
-	rt.deps.logger.Debug("full remote refresh armed again after a failure",
-		slog.Duration("delay", delay), slog.Int("consecutive_failures", failures))
-}
-
-func (rt *engineFlow) armFullRefreshIn(delay time.Duration) {
-	refreshCh, now := rt.resources.refreshCh, rt.deps.now
-	rt.resetRefreshTimer(rt.deps.clock.AfterFunc(delay, func() {
-		select {
-		case refreshCh <- now():
-		default:
-		}
-	}))
+	rt.resources.refreshAt = rt.deps.now().Add(rt.resources.refreshBackoff.Next())
+	rt.deps.logger.Debug("full check of OneDrive scheduled again after a failure",
+		slog.Time("due_at", rt.resources.refreshAt), slog.Int("consecutive_failures", failures))
 }
 
 // runFullRemoteRefreshAsync spawns a goroutine for a full enumeration.
 // Non-blocking — the watch loop continues processing events
 // while refresh work runs. The goroutine sends one loop-owned remote batch back
 // to the watch loop; the loop owns durable apply and dirty marking.
-func (rt *engineFlow) runFullRemoteRefreshAsync(ctx context.Context) {
-	if rt.resources.refreshActive {
-		rt.deps.logger.Info("full remote refresh skipped — previous still running")
-		return
-	}
-	rt.resources.refreshActive = true
+func (rt *engineFlow) runFullRemoteRefreshAsync(ctx context.Context) error {
+	rt.resources.refreshActive, rt.resources.refreshAt = true, time.Time{}
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshStarted})
 
 	// The goroutine holds the observation and the send side of the result
@@ -180,6 +160,8 @@ func (rt *engineFlow) runFullRemoteRefreshAsync(ctx context.Context) {
 			obs.deps.logger.Debug("full OneDrive check was not saved: the sync is stopping", slog.Any("error", err))
 		}
 	})
+
+	return nil
 }
 
 // recoverFullRemoteRefreshPanic is the panic boundary of the refresh
