@@ -85,7 +85,7 @@ const syncTreeFolderCreator = syncTreePackage + "." + syncTreeRoot + ".makeFolde
 // parameters on as such a mode creates folders too, and its callers are
 // checked at that parameter.
 func folderCreatingNames() []string {
-	return []string{"Mkdir", "MkdirAll", "MkdirAllNoFollow"}
+	return []string{"Mkdir", "MkdirAll"}
 }
 
 // productFile is one parsed production Go file.

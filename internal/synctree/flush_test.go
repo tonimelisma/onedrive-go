@@ -34,7 +34,7 @@ func TestRoot_WhatItChangesIsOnTheDiskWhenItReturns(t *testing.T) {
 	}{
 		{"make a folder", mkdir("to/new"), []string{"to"}},
 		{"make a folder and those above", mkdir("to/b/c"), []string{"to", "to/b"}},
-		{"make all folders", func(r *synctree.Root) error { return r.MkdirAllNoFollow("b/c") }, []string{".", "b"}},
+		{"make a folder and all above", mkdir("b/c"), []string{".", "b"}},
 		{"remove", func(r *synctree.Root) error { return r.Remove("from/a.txt") }, []string{"from"}},
 		{"remove an empty folder", func(r *synctree.Root) error { return r.RemoveEmptyDirNoFollow("from/d") }, []string{"from"}},
 		{"remove a tree", func(r *synctree.Root) error { return r.RemoveAll("from") }, []string{"."}},

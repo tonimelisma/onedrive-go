@@ -105,7 +105,8 @@ func TestRoot_FileLifecycleOperations(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, dir, root.Path())
 
-	require.NoError(t, root.MkdirAllNoFollow("nested"))
+	_, err = root.MkdirExact("nested")
+	require.NoError(t, err)
 
 	file, err := root.OpenFile(filepath.Join("nested", "file.txt"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
@@ -145,18 +146,19 @@ func TestRoot_PathStateNoFollow_ReportsSymlinkAsUnsafeDirectory(t *testing.T) {
 }
 
 // Validates: R-2.10, R-6.2
-func TestRoot_MkdirAllNoFollow_CreatesComponents(t *testing.T) {
+func TestRoot_MkdirExact_CreatesComponents(t *testing.T) {
 	dir := t.TempDir()
 	root, err := Open(dir)
 	require.NoError(t, err)
 
-	require.NoError(t, root.MkdirAllNoFollow(filepath.Join("shortcuts", "docs")))
+	_, err = root.MkdirExact(filepath.Join("shortcuts", "docs"))
+	require.NoError(t, err)
 
 	assert.DirExists(t, filepath.Join(dir, "shortcuts", "docs"))
 }
 
 // Validates: R-2.10, R-6.2
-func TestRoot_MkdirAllNoFollow_RejectsSymlinkedAncestor(t *testing.T) {
+func TestRoot_MkdirExact_RejectsSymlinkedAncestor(t *testing.T) {
 	dir := t.TempDir()
 	root, err := Open(dir)
 	require.NoError(t, err)
@@ -166,7 +168,7 @@ func TestRoot_MkdirAllNoFollow_RejectsSymlinkedAncestor(t *testing.T) {
 		t.Skipf("symlink not available on this filesystem: %v", symlinkErr)
 	}
 
-	err = root.MkdirAllNoFollow(filepath.Join("linked", "docs"))
+	_, err = root.MkdirExact(filepath.Join("linked", "docs"))
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrUnsafePath)
 	assert.NoDirExists(t, filepath.Join(outside, "docs"))
@@ -275,7 +277,8 @@ func TestRoot_RemoveAllAndChtimes(t *testing.T) {
 	root, err := Open(dir)
 	require.NoError(t, err)
 
-	require.NoError(t, root.MkdirAllNoFollow(filepath.Join("nested", "child")))
+	_, err = root.MkdirExact(filepath.Join("nested", "child"))
+	require.NoError(t, err)
 
 	file, err := root.OpenFile(filepath.Join("nested", "child", "file.txt"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	require.NoError(t, err)
