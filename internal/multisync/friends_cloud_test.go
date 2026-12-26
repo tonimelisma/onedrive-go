@@ -255,6 +255,11 @@ func (c *friendsCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if id, ok := strings.CutPrefix(r.URL.Path, "/upload/"); ok {
+		if r.Method == http.MethodDelete { // the upload is given up
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
 		c.write(w, r, c.items[id], "content")
 
 		return

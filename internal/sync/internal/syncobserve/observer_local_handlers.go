@@ -318,7 +318,7 @@ func (o *LocalObserver) HandleFsEvent(
 	dbRelPath := syncdomain.StoredPathOf(relPath)
 	name := namekey.Stored(filepath.Base(fsEvent.Name))
 
-	if reservation, reserved, ok := syncshortcut.ProtectedRootPathReservation(dbRelPath, o.protectedRoots()); ok {
+	if reservation, reserved, ok := o.keptFor(dbRelPath); ok {
 		o.logIgnoredEvent("watch: change at a shortcut's folder, which its own sync handles", fsEvent, dbRelPath, "")
 		if reserved == dbRelPath {
 			o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{

@@ -1,6 +1,6 @@
 # Sync Decision
 
-GOVERNS: internal/sync/internal/syncdecide/doc.go, internal/sync/internal/syncdecide/item.go, internal/sync/internal/syncdecide/step.go, internal/sync/internal/syncdecide/recognize.go, internal/sync/internal/syncdecide/recognize_here.go, internal/sync/internal/syncdecide/believe.go, internal/sync/internal/syncdecide/decide.go, internal/sync/internal/syncdecide/clash.go, internal/sync/internal/syncdecide/hold.go, internal/sync/internal/syncdecide/check.go, internal/sync/internal/syncdecide/work.go
+GOVERNS: internal/sync/internal/syncdecide/doc.go, internal/sync/internal/syncdecide/item.go, internal/sync/internal/syncdecide/step.go, internal/sync/internal/syncdecide/recognize.go, internal/sync/internal/syncdecide/recognize_here.go, internal/sync/internal/syncdecide/believe.go, internal/sync/internal/syncdecide/decide.go, internal/sync/internal/syncdecide/clash.go, internal/sync/internal/syncdecide/hold.go, internal/sync/internal/syncdecide/check.go, internal/sync/internal/syncdecide/work.go, internal/sync/internal/syncdecide/leaving.go
 
 Implements: R-2.1.3, R-2.1.4, R-2.1.7, R-2.2, R-2.3.1, R-2.12.9, R-2.14.2, R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.8, R-2.17.11, R-2.17.12, R-2.17.13, R-6.2.1, R-6.2.5, R-6.2.11, R-6.2.16, R-6.4.2
 
@@ -37,6 +37,7 @@ runs.
 | `hold.go` | deletes that wait for the user |
 | `check.go` | the last check, and the check that enough was passed |
 | `work.go` | steps, what each waits for, rings, temporary names |
+| `leaving.go` | whether an item gives up the name it has on a side |
 
 ## What Is Remembered
 
@@ -314,6 +315,28 @@ the reason and what it waits for, up to 100 a run and then their number
 Info with the three paths (`stepWork.logMoveNotice`): OneDrive moved the item
 elsewhere, the folders would be in each other, or something else has the name
 and the moved item gets a conflict name.
+
+### Whether a name becomes free
+
+A shared folder is no item, and an item can have the name it is to get. Whether that
+item leaves its name is this decision's to say, and nobody else works it out:
+`Work.LeavingHere` and `Work.LeavingOneDrive` answer for the item at a path here or
+with an ID on OneDrive, before anything is carried out.
+
+| Answer | When |
+|---|---|
+| `Leaves` | it is to move or to be deleted, and nothing keeps it from that |
+| `Unconfirmed` | its delete, or one it waits for, is held |
+| `Stays` | it is where it belongs, something sync leaves alone is in it, or such a thing has the name it is to get |
+| `Unseen` | it, a folder around it or what it waits for could not be read |
+
+The answer follows what the item waits for, and in a folder that goes all that is in
+it. A name that a shared folder has counts as free, since that one makes room, and a
+ring comes apart
+(`TestWork_WhetherAnItemLeavesItsName`,
+`TestWork_WhatLeavesIsGoneFromItsNameOnceSynced`, which holds the answers to what the
+sync then does in every history of `TestDecide_Rules`). The mode of the run has no
+say: it keeps steps from being carried out, not from being wanted.
 
 ## Deletes That Wait for the User
 

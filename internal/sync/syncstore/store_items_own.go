@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -26,8 +28,8 @@ const (
 	sqlOwnAt = `SELECT key, ` + sqlIsOwn + ` AND ` + sqlStandsThere + `
 		FROM items WHERE agreed = 1 AND agreed_parent = ? AND agreed_name = ?`
 
-	sqlOwnFolders = `SELECT l_device, l_inode, l_birth FROM items
-		WHERE item_type = 'folder' AND l_has_identity = 1 AND l_inode = ? AND ` + sqlIsOwn
+	sqlOwnIdentities = `SELECT l_device, l_inode, l_birth FROM items
+		WHERE item_type = ? AND l_has_identity = 1 AND l_inode = ? AND ` + sqlIsOwn
 )
 
 // HasOwnAt reports whether an item of the drive's own is at path: it stands there, or it
@@ -59,25 +61,41 @@ func (s *SyncStore) HasOwnAt(ctx context.Context, path string) (bool, error) {
 	return own, nil
 }
 
-// HasOwnFolder reports whether the folder that found names is one of the drive's own.
+// HasOwnFolder reports whether the folder that found names may be one of the drive's own.
 func (s *SyncStore) HasOwnFolder(ctx context.Context, found synctree.RootIdentity) (bool, error) {
-	folders, err := collectRows(ctx, s.db, sqlOwnFolders, []any{int64(found.Inode)},
-		func(rows *sql.Rows) (synctree.RootIdentity, error) {
+	folders, err := s.ownWithInode(ctx, syncdomain.ItemTypeFolder, found.Inode)
+
+	return slices.ContainsFunc(folders, func(own synctree.FileIdentity) bool {
+		return synctree.SameFolder(synctree.RootIdentity{Device: own.Device, Inode: own.Inode, BirthTime: own.BirthTime}, found)
+	}), err
+}
+
+// IsProvenOwn reports whether identity is certain to be that of an item of the drive's
+// own. The number of a deleted folder is used again, also by a copy of a shared folder,
+// so a folder needs its creation time for it. A file is no shared folder's folder.
+func (s *SyncStore) IsProvenOwn(ctx context.Context, identity synctree.FileIdentity, isFolder bool) (bool, error) {
+	itemType, same := syncdomain.ItemTypeFile, synctree.SameIdentity
+	if isFolder {
+		itemType, same = syncdomain.ItemTypeFolder, synctree.IdentityProvesSameEntry
+	}
+	items, err := s.ownWithInode(ctx, itemType, identity.Inode)
+
+	return slices.ContainsFunc(items, func(own synctree.FileIdentity) bool { return same(own, identity) }), err
+}
+
+func (s *SyncStore) ownWithInode(ctx context.Context, itemType syncdomain.ItemType, inode uint64) ([]synctree.FileIdentity, error) {
+	items, err := collectRows(ctx, s.db, sqlOwnIdentities, []any{itemType.String(), int64(inode)},
+		func(rows *sql.Rows) (synctree.FileIdentity, error) {
 			var device, inode, birth int64
 			if err := rows.Scan(&device, &inode, &birth); err != nil {
-				return synctree.RootIdentity{}, fmt.Errorf("scanning a folder's identity: %w", err)
+				return synctree.FileIdentity{}, fmt.Errorf("scanning an item's identity: %w", err)
 			}
 
-			return synctree.RootIdentity{Device: uint64(device), Inode: uint64(inode), BirthTime: birth}, nil
+			return synctree.FileIdentity{Device: uint64(device), Inode: uint64(inode), BirthTime: birth}, nil
 		})
 	if err != nil {
-		return false, fmt.Errorf("syncstore: reading whether a folder is the drive's own: %w", err)
-	}
-	for _, own := range folders {
-		if synctree.SameFolder(own, found) {
-			return true, nil
-		}
+		return nil, fmt.Errorf("syncstore: reading which items are the drive's own: %w", err)
 	}
 
-	return false, nil
+	return items, nil
 }

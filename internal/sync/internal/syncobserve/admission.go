@@ -15,6 +15,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // admissionVerdict is what the rules say about one entry.
@@ -83,11 +84,12 @@ func (o *LocalObserver) admitName(
 }
 
 // entersFolder reports whether a full scan goes into the folder at dbRelPath
-// that named is about: one it admits, and the user's own at a shared folder's
-// place, which may hold that shared folder, or another.
+// that named is about: one it admits, and what stands at a shared folder's place,
+// which may hold that shared folder, or another. An item known as the drive's own
+// that is left out there is left out with all that is in it, like any other.
 func (o *LocalObserver) entersFolder(dbRelPath string, named *admission) bool {
 	if named.verdict == entryIsFiltered {
-		_, _, kept := syncshortcut.ProtectedRootPathReservation(dbRelPath, o.protectedRoots())
+		_, _, kept := o.keptFor(dbRelPath)
 
 		return kept
 	}
@@ -188,8 +190,67 @@ func LeavesOut(
 // filterPath is shouldObserveWithFilter with the observer's own rules, for a
 // stored path.
 func (o *LocalObserver) filterPath(dbRelPath string, kind syncdomain.ObservedKind) *syncdomain.SkippedItem {
+	roots := o.protectedRoots()
+	if _, _, kept := o.keptFor(dbRelPath); !kept {
+		roots = nil
+	}
+
 	return shouldObserveWithFilter(
-		path.Base(dbRelPath), dbRelPath, kind, o.filterConfig, o.protectedRoots(), o.observationRules)
+		path.Base(dbRelPath), dbRelPath, kind, o.filterConfig, roots, o.observationRules)
+}
+
+// keptFor is a shared folder that keeps the path at or above dbRelPath, and that path.
+// A path where an item of the drive's own stands is kept for nobody: the item, and what
+// is in it, is seen like any other, but for what is at another kept path in it. It has
+// to be proven by its identity. What is not may be the shared folder's all the same,
+// such as a copy of its folder.
+func (o *LocalObserver) keptFor(dbRelPath string) (root syncshortcut.ProtectedRoot, reserved string, kept bool) {
+	roots := o.protectedRoots()
+	for i := range roots {
+		for _, at := range roots[i].Paths() {
+			if syncdomain.PathAtOrBelow(dbRelPath, at) && !o.ownStandsAt(at) {
+				return roots[i], at, true
+			}
+		}
+	}
+
+	return syncshortcut.ProtectedRoot{}, "", false
+}
+
+// standing is what was found at a path kept for a shared folder.
+type standing struct {
+	identity synctree.FileIdentity
+	isFolder bool
+	own      bool
+}
+
+// ownStandsAt reports whether what is at the kept path now is an item of the drive's
+// own. It is asked once for each thing found there, until the next full scan.
+func (o *LocalObserver) ownStandsAt(reserved string) bool {
+	if o.isOwn == nil || o.syncRootPath == "" {
+		return false
+	}
+	info, isSymlink, err := statObservedPath(filepath.Join(o.syncRootPath, filepath.FromSlash(reserved)))
+	if err != nil || isSymlink {
+		return false
+	}
+	identity, known := synctree.IdentityFromFileInfo(info)
+	if !known {
+		return false
+	}
+	now := standing{identity: identity, isFolder: info.IsDir()}
+	if was, asked := o.atKept[reserved]; asked && was.identity == now.identity && was.isFolder == now.isFolder {
+		return was.own
+	}
+	now.own = o.isOwn(now.identity, now.isFolder)
+	if o.atKept == nil {
+		o.atKept = map[string]standing{}
+	}
+	o.atKept[reserved] = now
+	o.logger.Debug("looked whether what is at a shared folder's name is the drive's own",
+		slog.String("path", reserved), slog.Bool("folder", now.isFolder), slog.Bool("own", now.own))
+
+	return now.own
 }
 
 // shouldObserveWithFilter says why an entry is left out for its name or path,

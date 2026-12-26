@@ -73,6 +73,24 @@ func TestSyncStore_WhatIsTheDrivesOwn(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.own, own, "by which folder it is")
 
+			own, err = store.IsProvenOwn(t.Context(), synctree.FileIdentity{Device: 1, Inode: 8, BirthTime: 8}, true)
+			require.NoError(t, err)
+			assert.Equal(t, tc.own, own, "proven by which folder it is")
+
+			for what, other := range map[string]struct {
+				is     synctree.FileIdentity
+				folder bool
+			}{
+				"another folder that got its number":     {synctree.FileIdentity{Device: 1, Inode: 8, BirthTime: 9}, true},
+				"a folder without a creation time":       {synctree.FileIdentity{Device: 1, Inode: 8}, true},
+				"a file":                                 {synctree.FileIdentity{Device: 1, Inode: 8, BirthTime: 8}, false},
+				"a folder of its number on another disk": {synctree.FileIdentity{Device: 2, Inode: 8, BirthTime: 8}, true},
+			} {
+				own, err = store.IsProvenOwn(t.Context(), other.is, other.folder)
+				require.NoError(t, err)
+				assert.False(t, own, what)
+			}
+
 			own, err = store.HasOwnFolder(t.Context(), synctree.RootIdentity{Device: 1, Inode: 8, BirthTime: 9})
 			require.NoError(t, err)
 			assert.False(t, own, "another folder that got its number")
