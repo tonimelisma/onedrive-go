@@ -507,6 +507,14 @@ func firstNonEmptyRawMessage(values ...json.RawMessage) json.RawMessage {
 	return nil
 }
 
+// NotShownYet reports whether err, a read of an item a change just made or
+// moved, can still turn into the item as OneDrive comes to show the change:
+// nothing found, or answers for its path that disagree. Whatever waits for a
+// change to be shown reads again on these errors and ends on every other.
+func NotShownYet(err error) bool {
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrPathAnswersDisagree)
+}
+
 // classifyStatus maps an HTTP status code to a sentinel error.
 // Returns nil for 2xx success codes.
 func classifyStatus(code int) error {

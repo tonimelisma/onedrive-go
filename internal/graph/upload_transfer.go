@@ -241,7 +241,7 @@ func (c *Client) finalizeSimpleUpload(
 
 	patched, patchErr := doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
 		name:   QuirkSimpleUploadMtimeTransient404,
-		policy: c.policies.simpleUploadMtime,
+		policy: c.policies.visibility,
 		match:  isTransientSimpleUploadMtimeError,
 	}, func() (*Item, error) {
 		return c.UpdateFileSystemInfo(ctx, driveID, item.ID, mtime)

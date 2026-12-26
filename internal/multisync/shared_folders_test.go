@@ -16,6 +16,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/retry"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -75,7 +76,7 @@ func newSharedFolders(t *testing.T) *sharedFolders {
 	cfg.Logger = slog.New(slog.DiscardHandler)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Runtime.GraphBaseURL = server.URL
-	cfg.Runtime.VisibilityWaitSchedule = []time.Duration{time.Millisecond}
+	cfg.Runtime.Visibility = retry.Policy{MaxAttempts: 2, Base: time.Millisecond, Max: time.Millisecond}
 	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), cfg.DataDir, func(catalog *config.Catalog) error {
 		catalog.UpsertAccount(&config.CatalogAccount{
 			CanonicalID: mount.TokenOwnerCanonical.String(), Email: mount.AccountEmail, DriveType: "personal",

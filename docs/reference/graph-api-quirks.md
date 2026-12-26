@@ -366,8 +366,8 @@ Runtime policy:
 - only the immediate post-simple-upload mtime PATCH gets the retry
 - retry remains narrow: only HTTP 404 `itemNotFound` or transient 502/503/504
   server failures, and only on the simple-upload finalization path
-- the current production retry budget is 8 total attempts with 250ms base, 2x
-  multiplier, no jitter, and 16s max
+- the budget is `retry.VisibilityPolicy()`, the one of every wait for a change
+  to show
 - direct `UpdateFileSystemInfo()` calls outside simple-upload finalization stay
   strict; callers should not assume all metadata PATCH paths are retried
 

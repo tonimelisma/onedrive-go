@@ -1098,7 +1098,7 @@ func TestUpload_ZeroByteMtimePatchTransientRetries(t *testing.T) {
 			defer srv.Close()
 
 			client := newTestClient(t, srv.URL)
-			client.policies.simpleUploadMtime = testRetryPolicy()
+			client.policies.visibility = testRetryPolicy()
 
 			item, err := client.Upload(t.Context(), driveid.New("d"), "parent", "retry.txt",
 				bytes.NewReader(nil), 0, mtime, nil)
@@ -1144,9 +1144,9 @@ func TestUpload_ZeroByteMtimePatchTransientNotFoundRetriesAcrossLongerLag(t *tes
 	defer srv.Close()
 
 	client := newTestClient(t, srv.URL)
-	client.policies.simpleUploadMtime = retry.SimpleUploadMtimePatchPolicy()
-	client.policies.simpleUploadMtime.Base = 1 * time.Millisecond
-	client.policies.simpleUploadMtime.Max = 8 * time.Millisecond
+	client.policies.visibility = retry.VisibilityPolicy()
+	client.policies.visibility.Base = 1 * time.Millisecond
+	client.policies.visibility.Max = 8 * time.Millisecond
 
 	item, err := client.Upload(t.Context(), driveid.New("d"), "parent", "lag.txt",
 		bytes.NewReader(nil), 0, mtime, nil)

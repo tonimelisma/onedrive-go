@@ -11,7 +11,6 @@ import (
 	"strings"
 	stdsync "sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/retry"
 )
 
 // disagreeingDriveRoute is the drive part of every route disagreeingDrive
@@ -126,7 +126,7 @@ func disagreeingDriveContext(t *testing.T, fake *disagreeingDrive) *CLIContext {
 	logger := slog.New(slog.DiscardHandler)
 	runtime := driveops.NewSessionRuntime("test-agent", logger)
 	runtime.GraphBaseURL = srv.URL
-	runtime.VisibilityWaitSchedule = []time.Duration{0}
+	runtime.Visibility = retry.Policy{MaxAttempts: 2}
 	runtime.TokenSourceFn = func(string, *slog.Logger) (graph.TokenSource, error) {
 		return staticTokenSource{}, nil
 	}

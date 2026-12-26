@@ -296,7 +296,8 @@ The client owns its safety guards and Graph-specific request metadata:
 - `DriveDiscoveryPolicy`: transient 403 retry policy for `/me/drives`
 - `RootChildrenPolicy`: transient 404 retry policy for `root/children`
 - `DownloadMetadataPolicy`: transient 404 retry policy for item-by-ID download metadata lookup
-- `FreshParentPolicy`: transient 404 retry policy for writes into a freshly created folder, the create of a new file or folder (`CreateFile`, `CreateFolder`) and the copy requests whose destination Graph's copy verifier does not accept yet; a create does not use it when the caller says the folder is not new (`WithParentNotNew`)
+- `VisibilityPolicy`: the wait for OneDrive to show a change (`retry.md`), here for the folder an empty create answer named no item for and for the time set on a file just uploaded
+- `FreshParentPolicy`: transient 404 retry policy for writes into a folder that may be new, the create of a new file or folder (`CreateFile`, `CreateFolder`) and the copy requests whose destination Graph's copy verifier does not accept yet; a create does not use it when the caller says the folder is not new (`WithParentNotNew`)
 - `deltaPreferHeader`: prebuilt alias-ID delta header plus `Include-Feature=AddToOneDrive`
 - `childrenPreferHeader`: prebuilt `Include-Feature=AddToOneDrive` header for child listing
 
@@ -342,7 +343,8 @@ GetItem, ListChildren and ListChildrenPages (see Paged Listings), CreateFolder, 
 returns a success status for `POST .../children` but the body is empty, the
 client does not resend the create. Instead it reads the new folder back by
 name, then from its parent's listing, under the same bounded post-mutation
-visibility budget, because a replay after a success it already has would turn
+visibility budget and only while OneDrive does not show it yet (`NotShownYet`;
+`TestCreateFolder_TheReadBackWaitsOnlyForAFolderNotShownYet`), because a replay after a success it already has would turn
 that success into a `nameAlreadyExists` conflict. (A transient failure is
 different: there the outcome is unknown, and the retrying transport resends
 the create, whose 409 the caller resolves by looking the name up; R-6.8.21.)

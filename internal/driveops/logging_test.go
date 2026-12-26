@@ -9,13 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/retry"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -236,14 +236,14 @@ func TestMountSession_WaitPathVisibleLeavesItsWaitsAndOutcome(t *testing.T) {
 	}))
 	capture, logger := synctest.NewLogCapture()
 	s.logger = logger
-	s.visibilityWaitSchedule = []time.Duration{0, 0}
+	s.visibility = retry.Policy{MaxAttempts: 3}
 
 	_, err := s.WaitPathVisible(t.Context(), "Documents/file.txt")
 	require.NoError(t, err)
 
 	requireRecords(t, capture,
 		synctest.WantRecord{Message: "the read by path found nothing, looking in the parent's listing", Attrs: map[string]string{"path": "Documents/file.txt"}},
-		synctest.WantRecord{Message: "the changed path is not visible yet, waiting", Attrs: map[string]string{"attempt": "1", "error": synctest.AnyValue}},
+		synctest.WantRecord{Message: "the changed path is not visible yet", Attrs: map[string]string{"attempt": "1", "error": synctest.AnyValue}},
 		synctest.WantRecord{Message: "the changed path became visible", Attrs: map[string]string{"item_id": "doc-id", "duration": synctest.AnyValue}},
 	)
 }
