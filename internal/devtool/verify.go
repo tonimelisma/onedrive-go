@@ -233,7 +233,7 @@ func RunVerify(ctx context.Context, runner commandRunner, opts *VerifyOptions) (
 	}
 
 	if opts.DOD {
-		if err := RunVerifyDOD(ctx, runner, opts); err != nil {
+		if err := runVerifyDOD(ctx, runner, opts); err != nil {
 			return fmt.Errorf("run dod verify: %w", err)
 		}
 

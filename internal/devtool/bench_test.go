@@ -32,16 +32,16 @@ func TestRunBenchRequiresRepoRootAndScenario(t *testing.T) {
 func TestBenchRegistriesAreSortedAndIncludeBuiltins(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{DefaultBenchSubjectID}, BenchSubjectIDs())
+	assert.Equal(t, []string{DefaultBenchSubjectID}, benchSubjectIDs())
 	assert.Equal(t, []string{
 		"engine-first-sync-100k", "engine-first-sync-10k",
 		"engine-idle-watch-100k", "engine-idle-watch-10k",
 		"engine-quiet-sync-100k", "engine-quiet-sync-10k",
 		startupEmptyConfigScenarioID,
 		syncBidirectionalCatchup100MID,
-	}, BenchScenarioIDs())
-	assert.IsIncreasing(t, BenchScenarioIDs())
-	for _, id := range BenchScenarioIDs() {
+	}, benchScenarioIDs())
+	assert.IsIncreasing(t, benchScenarioIDs())
+	for _, id := range benchScenarioIDs() {
 		def, lookupErr := lookupBenchScenarioDefinition(id)
 		require.NoError(t, lookupErr)
 		assert.Equal(t, id, def.Spec.ID)

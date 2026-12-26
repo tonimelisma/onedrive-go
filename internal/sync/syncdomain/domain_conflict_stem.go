@@ -16,8 +16,8 @@ const MaxLocalNameBytes = 255
 // it is a copy of.
 const minConflictStemBytes = 16
 
-// ConflictStampLayout is the second a conflict copy's name carries.
-const ConflictStampLayout = "20060102-150405"
+// conflictStampLayout is the second a conflict copy's name carries.
+const conflictStampLayout = "20060102-150405"
 
 // ConflictMark stands between the stem and the second in a conflict copy's
 // name.
@@ -29,7 +29,7 @@ const ConflictMark = ".conflict-"
 // the mark, the ordinal and the extension leave, and so is an extension too
 // long to leave any.
 func ConflictName(stem, ext string, now time.Time, ordinal int) string {
-	mark := ConflictMark + now.Format(ConflictStampLayout)
+	mark := ConflictMark + now.Format(conflictStampLayout)
 	if ordinal > 1 {
 		mark += "-" + strconv.Itoa(ordinal)
 	}

@@ -12,10 +12,10 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/fsroot"
 )
 
-// LockSuffix names the lock file of a sign-in file, beside it:
+// lockSuffix names the lock file of a sign-in file, beside it:
 // token_personal_x.json -> token_personal_x.json.lock. Token discovery takes
 // only names ending in ".json", so it never reads a lock file as a sign-in.
-const LockSuffix = ".lock"
+const lockSuffix = ".lock"
 
 // lockPoll is the pause between attempts while another process holds the
 // lock: a refresh holds it for one sign-in request, so a few tries a second
@@ -42,7 +42,7 @@ var ErrLockWaitEnded = errors.New("another onedrive-go process is refreshing the
 func AcquireLock(ctx context.Context, tokenPath string) (release func() error, err error) {
 	noop := func() error { return nil }
 
-	root, name, err := fsroot.OpenPath(tokenPath + LockSuffix)
+	root, name, err := fsroot.OpenPath(tokenPath + lockSuffix)
 	if err != nil {
 		return noop, fmt.Errorf("tokenfile: opening lock root: %w", err)
 	}
@@ -51,7 +51,7 @@ func AcquireLock(ctx context.Context, tokenPath string) (release func() error, e
 	}
 	file, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE, FilePerms)
 	if err != nil {
-		return noop, fmt.Errorf("tokenfile: opening lock %s%s: %w", tokenPath, LockSuffix, err)
+		return noop, fmt.Errorf("tokenfile: opening lock %s%s: %w", tokenPath, lockSuffix, err)
 	}
 
 	fd := int(file.Fd())
@@ -81,7 +81,7 @@ func AcquireLock(ctx context.Context, tokenPath string) (release func() error, e
 // RemoveLock deletes the lock file of tokenPath, for a purge that removes
 // everything an account left. A missing one is not an error.
 func RemoveLock(tokenPath string) error {
-	root, name, err := fsroot.OpenPath(tokenPath + LockSuffix)
+	root, name, err := fsroot.OpenPath(tokenPath + lockSuffix)
 	if err != nil {
 		return fmt.Errorf("tokenfile: opening lock root: %w", err)
 	}

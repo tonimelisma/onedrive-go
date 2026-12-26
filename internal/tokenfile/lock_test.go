@@ -27,7 +27,7 @@ func TestAcquireLock_ExcludesAnotherHandleUntilReleased(t *testing.T) {
 
 	release, err := AcquireLock(t.Context(), path)
 	require.NoError(t, err)
-	lockInfo, statErr := os.Stat(path + LockSuffix)
+	lockInfo, statErr := os.Stat(path + lockSuffix)
 	require.NoError(t, statErr)
 	assert.Equal(t, fs.FileMode(FilePerms), lockInfo.Mode().Perm())
 
@@ -53,7 +53,7 @@ func TestRemoveLock_RemovesTheLockFile(t *testing.T) {
 	require.NoError(t, release())
 
 	require.NoError(t, RemoveLock(path))
-	_, statErr := os.Stat(path + LockSuffix)
+	_, statErr := os.Stat(path + lockSuffix)
 	require.ErrorIs(t, statErr, fs.ErrNotExist)
 	require.NoError(t, RemoveLock(path))
 }

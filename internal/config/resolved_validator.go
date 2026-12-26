@@ -9,11 +9,11 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
-// ValidateResolved checks the folder of a resolved drive, the config file's
+// validateResolved checks the folder of a resolved drive, the config file's
 // after the override chain (defaults -> file -> env -> CLI) and its default
 // were applied. A folder that is not there yet is fine: the engine's startup
 // owns whether the root is available, and reports that per mount.
-func ValidateResolved(rd *ResolvedDrive) error {
+func validateResolved(rd *ResolvedDrive) error {
 	if rd.SyncDir == "" {
 		return nil
 	}
@@ -34,7 +34,7 @@ func ValidateResolved(rd *ResolvedDrive) error {
 	}
 }
 
-// ValidateResolvedForSync is ValidateResolved for a drive that is about to
+// ValidateResolvedForSync is validateResolved for a drive that is about to
 // sync: it needs a folder, and never one that meets a folder the client keeps
 // for itself. Config load refuses a configured sync_dir that does. The config
 // holds no default, so sync refuses a default here, on the resolved drive;
@@ -44,7 +44,7 @@ func ValidateResolvedForSync(rd *ResolvedDrive) error {
 	if rd.SyncDir == "" {
 		return invalidDrive(rd, fmt.Sprintf("has no sync_dir — set sync_dir in config or run 'drive add %s'", rd.CanonicalID))
 	}
-	if err := ValidateResolved(rd); err != nil {
+	if err := validateResolved(rd); err != nil {
 		return err
 	}
 

@@ -288,7 +288,7 @@ What an open scope blocks is worked out, not stored: `Scheduler.BlockingScope`
 answers it for a step from the open scopes. OneDrive can answer 429 and 503 at
 once, each with its own `Retry-After`, and a step that several scopes block waits
 for the one whose time is the last to come, whatever their ranks
-(`FindBlockingScope`). So a due trial, or a member of a ramp's batch, does not go
+(`findBlockingScope`). So a due trial, or a member of a ramp's batch, does not go
 out while another scope that blocks it has its time to come, and a one-shot sync
 sleeps until the last of them
 (`TestEngineFlow_NothingGoesOutBeforeTheLatestTimeOneDriveGave`,

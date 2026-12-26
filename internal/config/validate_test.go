@@ -172,7 +172,7 @@ func TestValidate_MultipleErrors(t *testing.T) {
 	assert.Contains(t, errStr, "log_level")
 }
 
-// --- ValidateResolved tests ---
+// --- validateResolved tests ---
 
 func TestValidateResolved_SyncDirExistsButIsFile(t *testing.T) {
 	// Create a regular file where sync_dir points.
@@ -180,7 +180,7 @@ func TestValidateResolved_SyncDirExistsButIsFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(f, []byte("data"), 0o600))
 
 	rd := &ResolvedDrive{SyncDir: f}
-	err := ValidateResolved(rd)
+	err := validateResolved(rd)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "sync_dir")
 	assert.Contains(t, err.Error(), "not a directory")
@@ -189,19 +189,19 @@ func TestValidateResolved_SyncDirExistsButIsFile(t *testing.T) {
 func TestValidateResolved_SyncDirDoesNotExist_OK(t *testing.T) {
 	// Non-existent path is fine — sync will create it.
 	rd := &ResolvedDrive{SyncDir: filepath.Join(t.TempDir(), "nonexistent")}
-	err := ValidateResolved(rd)
+	err := validateResolved(rd)
 	assert.NoError(t, err)
 }
 
 func TestValidateResolved_AbsoluteSyncDir(t *testing.T) {
 	rd := &ResolvedDrive{SyncDir: "/absolute/path"}
-	err := ValidateResolved(rd)
+	err := validateResolved(rd)
 	assert.NoError(t, err)
 }
 
 func TestValidateResolved_RelativeSyncDir(t *testing.T) {
 	rd := &ResolvedDrive{SyncDir: "relative/path"}
-	err := ValidateResolved(rd)
+	err := validateResolved(rd)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "sync_dir")
 	assert.Contains(t, err.Error(), "absolute")
@@ -209,7 +209,7 @@ func TestValidateResolved_RelativeSyncDir(t *testing.T) {
 
 func TestValidateResolved_EmptySyncDir(t *testing.T) {
 	rd := &ResolvedDrive{SyncDir: ""}
-	err := ValidateResolved(rd)
+	err := validateResolved(rd)
 	assert.NoError(t, err)
 }
 
@@ -217,7 +217,7 @@ func TestValidateResolved_SyncDirStatError(t *testing.T) {
 	notADir := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(notADir, nil, 0o600))
 	rd := &ResolvedDrive{SyncDir: filepath.Join(notADir, "sync")}
-	err := ValidateResolved(rd)
+	err := validateResolved(rd)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "sync_dir")

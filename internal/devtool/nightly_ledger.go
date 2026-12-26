@@ -34,11 +34,11 @@ const (
 	nightlyRecordFence    = "```json"
 	nightlyRecordFenceEnd = "```"
 
-	// NightlyClaimLease is how long a claim blocks other increments without
+	// nightlyClaimLease is how long a claim blocks other increments without
 	// being renewed. A nightly check by the holder renews each claim whose
 	// key fails in the run it reads; the holder's pre-pr and pre-merge stages
 	// renew every claim it holds.
-	NightlyClaimLease = 24 * time.Hour
+	nightlyClaimLease = 24 * time.Hour
 )
 
 // nightlyEvent is what a record says happened to its keys.
@@ -82,7 +82,7 @@ func (c *nightlyClaim) openTo(owner string, runCreated time.Time, at time.Time) 
 		return runCreated.After(c.At)
 	}
 
-	return c.Owner == owner || at.Sub(c.At) >= NightlyClaimLease
+	return c.Owner == owner || at.Sub(c.At) >= nightlyClaimLease
 }
 
 // nightlyLedger is what the ledger says now.

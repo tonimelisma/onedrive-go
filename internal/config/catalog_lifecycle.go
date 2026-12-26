@@ -190,10 +190,10 @@ func PruneDriveAfterPurge(ctx context.Context, dataDir string, cid driveid.Canon
 	})
 }
 
-// HasPersistedAccountAuthRequirement reports whether the catalog currently
+// hasPersistedAccountAuthRequirement reports whether the catalog currently
 // marks the account, named by its canonical ID (see MarkAccountAuthRequired),
 // as requiring re-authentication.
-func HasPersistedAccountAuthRequirement(catalog *Catalog, account driveid.CanonicalID) bool {
+func hasPersistedAccountAuthRequirement(catalog *Catalog, account driveid.CanonicalID) bool {
 	record, found := catalog.AccountByCanonicalID(account)
 	if !found {
 		return false
@@ -208,5 +208,5 @@ func LoadHasPersistedAccountAuthRequirement(dataDir string, account driveid.Cano
 		return false, err
 	}
 
-	return HasPersistedAccountAuthRequirement(catalog, account), nil
+	return hasPersistedAccountAuthRequirement(catalog, account), nil
 }
