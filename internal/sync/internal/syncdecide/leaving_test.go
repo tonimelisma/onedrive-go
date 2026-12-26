@@ -85,6 +85,66 @@ func TestWork_WhetherAnItemLeavesItsName(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.19, R-2.4.23, R-2.8.6
+//
+// While a transfer runs, the names it takes or reads and what it transfers are in use:
+// here, on OneDrive before any listing told of the new file, and in a folder that goes.
+// An item that stays, or waits for the user, does so all the same.
+func TestWork_ARunningTransferKeepsItsNames(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name  string
+		steps []string
+		run   Step // Item is that at the path of, when that is set
+		of    string
+		at    string
+		want  Leaving
+	}{
+		{name: "a new file comes down", run: Step{Side: Here, Kind: Make, To: Place{Name: "x"}}, at: "here x", want: InTransfer},
+		{name: "a new file comes down elsewhere", run: Step{Side: Here, Kind: Make, To: Place{Name: "y"}}, at: "here x", want: Stays},
+		{name: "a new file comes down, another folder", run: Step{Side: Here, Kind: Make, To: Place{Name: "x"}}, at: "here d/x", want: Stays},
+		{name: "a new file goes up", run: Step{Side: OneDrive, Kind: Make, To: Place{Name: "x"}}, at: "onedrive x", want: InTransfer},
+		{name: "a new file goes up elsewhere", run: Step{Side: OneDrive, Kind: Make, To: Place{Name: "y"}}, at: "onedrive x", want: Stays},
+		{name: "what is sent is read here", run: Step{Side: OneDrive, Kind: Write, Source: Held{Place: Place{Name: "x"}}}, at: "here x", want: InTransfer},
+		{name: "it is renamed there", steps: []string{"onedrive: mv f g"}, run: Step{Side: Here, Kind: Write}, of: "f", at: "here f", want: InTransfer},
+		{name: "it is renamed here", steps: []string{"here: mv f g"}, run: Step{Side: Here, Kind: Write}, of: "g", at: "onedrive f", want: InTransfer},
+		{name: "it is in a folder that goes", steps: []string{"onedrive: rm d"}, run: Step{Side: OneDrive, Kind: Write}, of: "d/a", at: "here d", want: InTransfer},
+		{name: "another one is transferred", steps: []string{"onedrive: mv f g; put d/a =n"}, run: Step{Side: Here, Kind: Write}, of: "d/a", at: "here f", want: Leaves},
+		{name: "it stays", steps: []string{"onedrive: put f =n"}, run: Step{Side: Here, Kind: Write}, of: "f", at: "here f", want: Stays},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newPlay(t, 1, "d/a f")
+			for _, step := range c.steps {
+				p.step(step)
+			}
+			d, err := p.sync.workOut()
+			require.NoError(t, err)
+			work := OpenWork(d, syncdomain.SyncBidirectional)
+			c.run.Item = 1000
+			if c.of != "" {
+				item, _ := work.StandsHere(c.of)
+				require.NotNil(t, item)
+				c.run.Item = item.Key
+				c.run.To, c.run.Source.Place = Place{Parent: Root, Name: "elsewhere"}, Place{Parent: Root, Name: "elsewhere"}
+			}
+			work.Transfers([]*Step{&c.run})
+
+			side, at, _ := strings.Cut(c.at, " ")
+			switch found := p.w.sides[OneDrive].find(at); {
+			case side == Here.String():
+				require.Equal(t, c.want, work.LeavingHere(at))
+			case found != nil:
+				require.Equal(t, c.want, work.LeavingOneDrive(found.id))
+			default:
+				require.Equal(t, c.want, work.LeavingPlaceOneDrive("", at))
+			}
+		})
+	}
+}
+
 // Validates: R-2.4.19, R-2.4.23
 //
 // What the decision says beforehand of each name is what the sync does then.

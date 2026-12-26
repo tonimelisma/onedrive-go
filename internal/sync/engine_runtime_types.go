@@ -52,6 +52,8 @@ type engineFlow struct {
 	// active block scopes. dispatchCh is the loop's channel to the workers.
 	sched      *syncsched.Scheduler
 	dispatchCh chan *syncexec.StepWork
+	// gate keeps the workers' changes and the looks apart.
+	gate *syncexec.ChangeGate
 	// retryWork is the run's one path to the retry_work table and its cache.
 	retryWork retryWork
 	results   runResults
@@ -187,6 +189,7 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		upkeep:    in.upkeep,
 		cancelRun: func(error) {},
 		runID:     in.runID,
+		gate:      syncexec.NewChangeGate(),
 		sched:     syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
 		retryWork: retryWork{rows: make(map[syncdecide.Task]syncstore.RetryWorkRow)},
 

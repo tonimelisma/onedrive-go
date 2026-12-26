@@ -40,6 +40,18 @@ type UploadOpts struct {
 	OnCreated                func(itemID string) error
 	HashMismatchError        func(localPath, expectedHash, actualHash string) error
 	ValidateSourceBeforeRead func() error
+	// Changes, when set, is told true before a request that changes OneDrive is
+	// made or its last byte sent, and false when content is sent that changes
+	// nothing there yet. An error ends the upload. Calls can repeat.
+	Changes func(changes bool) error
+}
+
+func (opts *UploadOpts) changes(changes bool) error {
+	if opts.Changes == nil {
+		return nil
+	}
+
+	return opts.Changes(changes)
 }
 
 // UploadResult reports the outcome of a successful upload.
@@ -58,12 +70,16 @@ const persistedSessionMinSize = 4 * 1024 * 1024
 
 type validatingReaderAt struct {
 	io.ReaderAt
-	Validate func() error
+	opts *UploadOpts
+	size int64
 }
 
 func (r validatingReaderAt) ReadAt(p []byte, off int64) (int, error) {
-	if r.Validate != nil {
-		if err := r.Validate(); err != nil {
+	if err := r.opts.changes(off+int64(len(p)) >= r.size); err != nil {
+		return 0, err
+	}
+	if r.opts.ValidateSourceBeforeRead != nil {
+		if err := r.opts.ValidateSourceBeforeRead(); err != nil {
 			return 0, fmt.Errorf("validating upload source before read: %w", err)
 		}
 	}
@@ -303,9 +319,14 @@ func (tm *TransferManager) upload(
 	}
 	defer file.Close() //nolint:errcheck // the file is opened read-only for upload; there is nothing buffered to flush
 
+	if target.itemID == "" || sent.size == 0 {
+		if changeErr := opts.changes(true); changeErr != nil {
+			return nil, changeErr
+		}
+	}
 	item, err := tm.send(ctx, &upload{
 		target: target, localPath: localPath, opts: opts, sent: sent,
-		content: validatingReaderAt{ReaderAt: file, Validate: opts.ValidateSourceBeforeRead},
+		content: validatingReaderAt{ReaderAt: file, opts: &opts, size: sent.size},
 	})
 	item, err = tm.settleUploadedItem(ctx, target, sent, localPath, item, err)
 	if err != nil {

@@ -45,7 +45,7 @@ func runSeedsProfile(t *testing.T, runner *fakeRunner, seedStart uint64) (string
 
 // Validates: R-6.10.25
 //
-// The seeds profile runs the five families' tests over the sync tree, without
+// The seeds profile runs the six families' tests over the sync tree, without
 // the race detector, every family from the night's start seed with its
 // count, and the single-seed variables emptied so a seed in the caller's
 // environment cannot replace the range. The start comes from the UTC date,
@@ -114,7 +114,7 @@ func TestNightlySeedStrideCoversEveryCount(t *testing.T) {
 		assert.GreaterOrEqual(t, nightlySeedStride, count, "%s=%d overlaps the next night", name, count)
 		assert.Positive(t, count, name)
 	}
-	assert.Len(t, seedsCounts(), 4, "engine and crash, decisions, chaos, watch")
+	assert.Len(t, seedsCounts(), 4, "engine and crash, decisions, chaos, both watches")
 }
 
 // Validates: R-6.10.25
@@ -124,10 +124,10 @@ func TestNightlySeedStrideCoversEveryCount(t *testing.T) {
 func TestSeedsRunPatternNamesExistingTests(t *testing.T) {
 	t.Parallel()
 
-	const testCount = 5
+	const testCount = 6
 	sources := syncTestSources(t)
 	names := strings.Split(strings.TrimSuffix(strings.TrimPrefix(seedsRunPattern(), "^("), ")$"), "|")
-	require.Len(t, names, testCount, "watch, engine, crash, decisions, chaos")
+	require.Len(t, names, testCount, "watch, slow watch, engine, crash, decisions, chaos")
 	for _, name := range names {
 		assert.Regexp(t, `(?m)^func `+regexp.QuoteMeta(name)+`\(t \*testing\.T\) \{$`, sources,
 			"the seeds pattern names %s, which the sync tree does not define", name)

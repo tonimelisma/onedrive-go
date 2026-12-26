@@ -320,6 +320,35 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoFailure(t *t
 	require.NotNil(t, batch)
 }
 
+// Validates: R-2.8.6
+//
+// A failed step that ran on from an earlier plan is tried again as a new plan has
+// it: what it knows is older than the last look. Any other failed step waits for
+// its time in the plan that made it.
+func TestEngineFlow_AFailedStepOfAnEarlierPlanAsksForANewOne(t *testing.T) {
+	t.Parallel()
+
+	for _, takenOver := range []bool{false, true} {
+		eng := newSingleOwnerEngine(t)
+		setupWatchEngine(t, eng)
+		rt := testEngineFlow(t, eng)
+		rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+		work := rt.sched.Track(&syncexec.StepWork{
+			Step: syncexec.UploadForTest(syncfixture.ItemAt("long.bin")), Path: "long.bin", DriveID: eng.driveID, TakenOver: takenOver,
+		})
+		rt.sched.Running(work)
+		failed := syncexec.CompletionForTest(&syncexec.Completion{StepWork: work, Err: assert.AnError, ErrMsg: assert.AnError.Error()})
+		decision := classifyResult(failed)
+		_, err := rt.applyCompletionForTest(t.Context(), &decision, failed, nil)
+		require.NoError(t, err)
+
+		assert.Equal(t, !takenOver, rt.sched.HeldCount() == 1)
+		assert.Equal(t, !takenOver, rt.sched.InFlight() == 1)
+		assert.Len(t, listRetryWorkForTest(t, eng.store, t.Context()), 1, "the new plan waits for its time too")
+		assert.Equal(t, takenOver, rt.resources.dirtyBuf.FlushImmediate() != nil)
+	}
+}
+
 // Validates: R-2.8.7
 //
 // A superseded completion never reaches the permission probes, whatever its

@@ -142,7 +142,7 @@ func (h *housekeeper) refreshRoots(ctx context.Context) bool {
 }
 
 // removePartials removes the partial files at paths, which the plan just made
-// wants no more, before its downloads start: no step holds one.
+// wants no more, before the next downloads start.
 func (h *housekeeper) removePartials(paths []string) {
 	removed := 0
 	var failures []error

@@ -204,7 +204,7 @@ func (rt *engineFlow) queuePendingReplan() {
 		rt.loop.pendingReplanAt = rt.deps.now()
 		rt.startPendingReplanDrainIdleTracking(rt.loop.pendingReplanAt)
 		rt.emitRuntimeDebugEvent(engineDebugEventPendingReplanSet, "", 0, time.Time{})
-		rt.deps.logger.Debug("a new plan is made once no action runs",
+		rt.deps.logger.Debug("a new plan is made once no action changes a side",
 			slog.String("run_id", rt.runID),
 			slog.Int("running", rt.sched.RunningCount()),
 			slog.Int("queued", len(rt.currentOutbox())),
@@ -217,17 +217,11 @@ func (rt *engineFlow) hasPendingReplan() bool {
 	return rt.loop.hasPendingReplan
 }
 
-func (rt *engineFlow) takePendingReplan() bool {
-	if !rt.hasPendingReplan() {
-		return false
-	}
-
+func (rt *engineFlow) takePendingReplan() {
 	rt.loop.hasPendingReplan = false
 	rt.loop.pendingReplanAt = time.Time{}
 	rt.loop.pendingReplanDrainIdleAt = time.Time{}
 	rt.loop.pendingReplanDrainIdleWorkers = 0
-
-	return true
 }
 
 func (rt *engineFlow) pendingReplanStartedAt() time.Time {

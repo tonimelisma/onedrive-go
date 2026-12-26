@@ -2,6 +2,8 @@ package syncsched
 
 import (
 	"log/slog"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -35,7 +37,9 @@ type Scheduler struct {
 	// ramp per throttle target, the worker pool size they double toward
 	// (zero until a plan is installed, which disables gating), and whether a
 	// service-wide scope took every target over.
-	coldStart                  map[string]*coldStartRamp
+	coldStart map[string]*coldStartRamp
+	// countedIn is the ramp that counts each running step of the current plan.
+	countedIn                  map[int64]*coldStartRamp
 	coldStartCeiling           int
 	coldStartServiceHandedOver bool
 
@@ -83,6 +87,7 @@ func (s *Scheduler) resetPlanState() {
 	s.tracked = make(map[int64]struct{})
 	s.queued = make(map[int64]struct{})
 	s.running = make(map[int64]*syncexec.StepWork)
+	s.countedIn = make(map[int64]*coldStartRamp)
 	s.held = make(map[syncdecide.Task]*Held)
 	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdecide.Task)
 	s.nextHeldOrder = 0
@@ -97,10 +102,19 @@ func (s *Scheduler) resetPlanState() {
 // tracked, queued and running actions, the held work, the slow start with poolSize as
 // the ceiling its allowances double toward) and the active scopes become
 // scopes. The
-// scope-detection windows and the step numbers outlive the plan.
+// scope-detection windows, the step numbers and the running steps, with the
+// trials among them, outlive the plan. The slow start counts none of those: two
+// long transfers would leave the new plan no room to begin.
 func (s *Scheduler) Install(poolSize int, scopes []syncdomain.ActiveScope) {
+	running, trials := s.running, s.trials
 	s.resetPlanState()
 	s.ResetColdStart(poolSize)
+	for id, work := range running {
+		s.tracked[id], s.running[id] = struct{}{}, work
+		if trial, is := trials[work.Trial]; is && trial.id == id {
+			s.trials[work.Trial] = trial
+		}
+	}
 	s.ReplaceScopes(scopes)
 	if s.windows == nil {
 		s.windows = NewScopeState(s.now, s.logger)
@@ -167,7 +181,9 @@ func (s *Scheduler) Running(work *syncexec.StepWork) {
 	}
 	s.running[work.ID] = work
 	if target := work.ThrottleTarget(); target != "" && s.coldStartCeiling > 0 {
-		s.coldStartRampFor(target).inFlight++
+		ramp := s.coldStartRampFor(target)
+		ramp.inFlight++
+		s.countedIn[work.ID] = ramp
 	}
 }
 
@@ -179,8 +195,9 @@ func (s *Scheduler) Finished(work *syncexec.StepWork) bool {
 	_, wasRunning := s.running[work.ID]
 	if wasRunning {
 		delete(s.running, work.ID)
-		if ramp, ok := s.coldStart[work.ThrottleTarget()]; ok && ramp.inFlight > 0 {
+		if ramp := s.countedIn[work.ID]; ramp != nil {
 			ramp.inFlight--
+			delete(s.countedIn, work.ID)
 		}
 	}
 	delete(s.queued, work.ID)
@@ -191,6 +208,11 @@ func (s *Scheduler) Finished(work *syncexec.StepWork) bool {
 // RunningCount is how many actions are with a worker.
 func (s *Scheduler) RunningCount() int {
 	return len(s.running)
+}
+
+// RunningSteps are the steps with a worker.
+func (s *Scheduler) RunningSteps() []*syncexec.StepWork {
+	return slices.Collect(maps.Values(s.running))
 }
 
 // AnyRunning reports whether a worker has a step that matches.

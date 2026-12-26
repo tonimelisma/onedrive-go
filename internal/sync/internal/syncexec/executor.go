@@ -76,6 +76,9 @@ type ExecutorConfig struct {
 	// records is where steps are written down (NewWorkerPool). An operation of
 	// no step, a release of a tree, makes and moves nothing.
 	records StepRecords
+	// gate keeps the steps and the looks apart (NewWorkerPool); nil where no look
+	// is made beside a step.
+	gate *ChangeGate
 }
 
 // Executor runs single steps against the Graph API and the local filesystem,

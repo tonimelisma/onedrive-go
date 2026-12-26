@@ -60,6 +60,8 @@ type Work struct {
 	refused map[ItemSide]StepKind
 	// busy are the running steps by the name here each uses (Step.nameHere).
 	busy map[slot]ItemSide
+	// transfers are the steps of an earlier decision that run (Transfers).
+	transfers []*Step
 }
 
 // state is what became of one open item and side.
@@ -87,6 +89,23 @@ func OpenWork(d *Decision, mode syncdomain.SyncMode) *Work {
 	w.rows, w.known = nil, Known{} // by has what is still needed
 
 	return w
+}
+
+// Resume takes over a step that an earlier decision began, which moves content
+// and has changed nothing yet, before the first Ready. It holds its item and its
+// name until it is Done. wanted is false when the content does not belong on the
+// side any more, or not into the file that it is written to, which is gone: the step
+// has to be ended, and then looked again.
+func (w *Work) Resume(step *Step) (wanted bool) {
+	at := ItemSide{Item: step.Item, Side: step.Side}
+	s, open := w.open[at]
+	x := w.by[at.Item]
+	wanted = open && s.reason != HeldBack && s.reason != Vanished &&
+		x.lives && x.want.Version == step.Version && (step.Kind != Write || x.Sides[at.Side].Presence == Has)
+	w.open[at] = state{kind: step.Kind, reason: Running}
+	w.busy[step.nameHere()] = at
+
+	return wanted
 }
 
 // isDone reports whether the side is as decided.

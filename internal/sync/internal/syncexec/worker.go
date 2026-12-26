@@ -87,6 +87,9 @@ type WorkerPoolInputs struct {
 	Clock syncdomain.SyncClock
 	// Records is where the workers write their steps down.
 	Records StepRecords
+	// Gate keeps the steps apart from the looks made while they run; nil when
+	// none is.
+	Gate *ChangeGate
 }
 
 // NewWorkerPool creates a pool without starting any workers.
@@ -103,6 +106,8 @@ func NewWorkerPool(in WorkerPoolInputs) *WorkerPool {
 	if in.Records != nil {
 		cfg.records = in.Records
 	}
+
+	cfg.gate = in.Gate
 
 	return &WorkerPool{
 		clock:         clock,
@@ -223,8 +228,15 @@ type actionResult struct {
 func (wp *WorkerPool) executeAction(ctx context.Context, work *StepWork) actionResult {
 	actionCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(ErrActionReturned)
+	work.cancel = cancel
 
-	return wp.executeStep(actionCtx, work)
+	result := wp.executeStep(actionCtx, work)
+	if result.err != nil && errors.Is(context.Cause(actionCtx), errNoLongerWanted) {
+		result.err = fmt.Errorf("%w: %s", syncdomain.ErrActionPreconditionChanged, errNoLongerWanted.Error())
+		result.outcome = nil
+	}
+
+	return result
 }
 
 // logActionStarted records an action as a worker takes it: what it is asked

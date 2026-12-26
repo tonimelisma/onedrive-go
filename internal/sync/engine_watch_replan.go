@@ -17,7 +17,8 @@ import (
 // payload itself.
 //
 // Failure policy is explicit:
-//   - local observation failure is recoverable and reports applied=false
+//   - local observation failure is recoverable and reports applied=false, as
+//     does a transfer that has to end first
 //   - once the engine depends on authoritative local snapshot or runtime state,
 //     failures are fatal to watch
 func (rt *engineFlow) runSteadyStateReplan(
@@ -51,6 +52,9 @@ func (rt *engineFlow) runSteadyStateReplan(
 	rt.emitRuntimeDebugEvent(engineDebugEventPlanningStarted, "", 0, replanStart)
 	runtime, err := rt.runSteadyStateCurrentPlan(ctx, p.mode, localLook{goneFolders: gone, partials: localResult.Partials})
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhasePlanning, planStart, rt.totalWorkers())
+	if errors.Is(err, errTransfersEnding) {
+		return false, nil
+	}
 	if err != nil {
 		return false, rt.finishSteadyStateReplanStep(ctx, "build_current_plan", err)
 	}

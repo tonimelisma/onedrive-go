@@ -94,6 +94,9 @@ type moveScenarioRemote struct {
 	versions []string
 
 	uploads int
+	// begunUploads are the items that an upload of a file with content has made: one
+	// that is empty is waiting for its content, or the upload failed.
+	begunUploads map[string]bool
 	// downloads counts the file contents OneDrive served.
 	downloads int
 	// interruptCreates stops every create after its empty item exists.
@@ -896,6 +899,13 @@ func (r *moveScenarioRemote) deleteItem(itemID, ifMatch string) error {
 	return nil
 }
 
+func (r *moveScenarioRemote) uploadBegunLocked(id string) {
+	if r.begunUploads == nil {
+		r.begunUploads = map[string]bool{}
+	}
+	r.begunUploads[id] = true
+}
+
 // upload follows the client's create by body with conflictBehavior=fail
 // (R-5.6.14): any item OneDrive treats as having that name, file or folder,
 // refuses the create with 409 nameAlreadyExists (live probe L-01).
@@ -947,6 +957,9 @@ func (r *moveScenarioRemote) uploadCreating(
 	r.uploads++
 	id := r.nextID("created", parentID, name)
 	r.addFile(t, id, parentID, name, "")
+	if size > 0 {
+		r.uploadBegunLocked(id)
+	}
 	created := *r.items[id]
 	interrupt := r.interruptCreates
 	churn := r.churnInterruptedCreates

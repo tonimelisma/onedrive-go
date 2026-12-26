@@ -90,6 +90,10 @@ type SyncStore struct {
 	contentDriveMu       stdsync.RWMutex
 	cachedContentDriveID driveid.ID
 
+	// takenBack has the IDs of the items that sync made on OneDrive and removed
+	// again, until OneDrive reports them gone. An answer that still has one was
+	// given before. Workers add to it, and the engine's loop reads it.
+	takenBack stdsync.Map
 	// stepWrites are the writes of steps that wait for a transaction.
 	stepWrites stepWrites
 

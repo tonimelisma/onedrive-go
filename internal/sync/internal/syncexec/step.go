@@ -63,6 +63,10 @@ type StepWork struct {
 	// earlier is the note an earlier try to make the item left. The note this
 	// try writes is no evidence of an earlier one.
 	earlier *syncdecide.Begun
+	// TakenOver marks a step that runs on from an earlier plan.
+	TakenOver bool
+	// cancel ends the step's context. The ChangeGate has it while the step is out.
+	cancel context.CancelCauseFunc
 	// nameLeft is a name a move here could not take away.
 	nameLeft *syncdecide.Place
 }
@@ -234,6 +238,9 @@ func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionRes
 	}
 	if outcome.Err != nil {
 		return actionResult{outcome: &outcome, err: outcome.Err}
+	}
+	if err := exec.comeIn(ctx, work); err != nil { // an upload can end without sending its last byte
+		return actionResult{err: err, stage: "record the finished step"}
 	}
 	result := work.result(outcome.Facts, syncdomain.StoredTimeNano(exec.nowFunc()))
 	result.NameLeft = work.nameLeft

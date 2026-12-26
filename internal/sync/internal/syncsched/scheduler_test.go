@@ -32,12 +32,12 @@ func upload(id int64, p string) *syncexec.StepWork {
 	}
 }
 
-// Installing a plan starts every per-plan structure over: nothing queued,
-// running or held, the slow start reset to the new pool size, and the
-// active scopes the plan brings. The scope-detection windows and the
-// step numbers outlive the plan.
+// Installing a plan starts every per-plan structure over: nothing queued or
+// held, the slow start reset to the new pool size, and the
+// active scopes the plan brings. The scope-detection windows, the
+// step numbers and the running steps outlive the plan.
 //
-// Validates: R-6.8.25, R-6.8.24
+// Validates: R-6.8.25, R-6.8.24, R-2.8.6
 func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	t.Parallel()
 
@@ -64,16 +64,50 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	throttle := syncdomain.ActiveScope{Key: syncdomain.SKThrottleDrive(driveid.New(testDriveID)), NextTrialAt: now}
 	s.Install(4, []syncdomain.ActiveScope{throttle})
 
-	assert.Zero(t, s.InFlight())
 	assert.Zero(t, s.QueuedCountForTest())
-	assert.Zero(t, s.RunningCount())
-	assert.False(t, s.isRunning(running.ID))
+	assert.Equal(t, []*syncexec.StepWork{running}, s.RunningSteps())
+	assert.Equal(t, 1, s.InFlight())
 	assert.Zero(t, s.HeldCount())
 	assert.Zero(t, s.HeldUnderScope(syncdomain.SKService()))
 	assert.Equal(t, 4, s.ColdStartCeiling())
 	assert.Equal(t, []syncdomain.ActiveScope{throttle}, s.Scopes())
 	assert.True(t, s.HasWindowForTest(syncdomain.SKService()), "the windows outlive the plan")
 	assert.EqualValues(t, 4, s.Track(upload(0, "next.txt")).ID, "step numbers keep counting")
+}
+
+// The steps that run on from an earlier plan take nothing of the new plan's slow
+// start, neither while they run nor when they end, and a trial among them is
+// still the scope's only one.
+//
+// Validates: R-6.8.25, R-2.10.5, R-2.8.6
+func TestScheduler_WhatRunsOnLeavesTheNewPlanItsSlowStart(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	s := newTestScheduler(t, now)
+	scope := syncdomain.ActiveScope{Key: syncdomain.SKService(), NextTrialAt: now, TrialInterval: time.Minute}
+	s.Install(8, []syncdomain.ActiveScope{scope})
+	long, trial := upload(1, "long.bin"), upload(2, "trial.bin")
+	trial.Trial = scope.Key
+	s.Track(long)
+	s.StartTrial(s.Track(trial), scope.Key)
+	s.Running(long)
+	s.Running(trial)
+	next := s.Track(upload(0, "next.txt"))
+	require.False(t, s.ColdStartAdmits(next), "two are the slow start's first round")
+
+	s.Install(8, []syncdomain.ActiveScope{scope})
+	assert.Equal(t, now.Add(time.Minute), s.TrialDueAt(&scope))
+	for _, name := range []string{"a.txt", "b.txt"} {
+		work := s.Track(upload(0, name))
+		require.True(t, s.ColdStartAdmits(work), name)
+		s.Running(work)
+	}
+	require.False(t, s.ColdStartAdmits(next))
+	s.Finished(long)
+	assert.False(t, s.ColdStartAdmits(next), "it was never counted")
+	s.Finished(trial)
+	assert.Equal(t, now, s.TrialDueAt(&scope))
 }
 
 // Held work comes back in order: due retries soonest first, then held
@@ -231,12 +265,6 @@ func TestScheduler_OwnerCheckRunsOnScopesAndActions(t *testing.T) {
 	s.InFlight()
 
 	assert.Equal(t, 4, calls)
-}
-
-// isRunning reports whether action id is with a worker.
-func (s *Scheduler) isRunning(id int64) bool {
-	_, ok := s.running[id]
-	return ok
 }
 
 // Held work is due at the soonest of the retries' times and the trials of the

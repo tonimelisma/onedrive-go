@@ -319,6 +319,10 @@ func (flow *engineFlow) buildPlan(
 	if plan.DeferredByMode, err = flow.forecastDeferred(decision, mode); err != nil {
 		return nil, err
 	}
+	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, forecast.leftOut)
+	if endingErr := flow.resumeRunning(steps); endingErr != nil {
+		return nil, endingErr
+	}
 	if !opts.DryRun {
 		if err = flow.deps.store.SaveDecision(ctx, decision); err != nil {
 			return nil, fmt.Errorf("sync: saving a decision: %w", err)
@@ -353,7 +357,6 @@ func (flow *engineFlow) buildPlan(
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
 	observation.items = nil // the steps have what they need of it
-	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, forecast.leftOut)
 	if steps.clashes, err = steps.takenNames(); err != nil {
 		return nil, err
 	}
@@ -362,6 +365,25 @@ func (flow *engineFlow) buildPlan(
 		Plan: plan, Report: report, Steps: steps, Progress: forecast.progress, Gaps: gaps,
 		Shortcuts: observation.shortcuts, Leftovers: forecast.partialsToRemove(),
 	}, nil
+}
+
+// errTransfersEnding: the look met transfers that are not wanted any more. They
+// are being ended, which may change what it saw.
+var errTransfersEnding = errors.New("sync: a transfer that is no longer wanted is being ended")
+
+// resumeRunning takes the running transfers over into steps, or ends those that
+// the decision does not want.
+func (flow *engineFlow) resumeRunning(steps *stepWork) (err error) {
+	for _, work := range flow.sched.RunningSteps() {
+		if !steps.Resume(&work.Step) {
+			flow.gate.Drop(work)
+			flow.deps.logger.Debug("ending a transfer that is no longer wanted", flow.actionLogFields(work)...)
+			err = errTransfersEnding
+		}
+		work.TakenOver = true
+	}
+
+	return err
 }
 
 // itemPolicy is what a decision needs besides the look. approved are the deletes the
@@ -753,7 +775,7 @@ type planForecast struct {
 	// leftOut are the items a tree being released does not get.
 	leftOut map[syncdecide.Key]bool
 	// leftovers are the partial files the look met, by what each is a partial of,
-	// without those a step goes on from.
+	// without those a step goes on from or a running one writes.
 	leftovers map[string][]string
 }
 
@@ -802,6 +824,10 @@ func (flow *engineFlow) forecastPlan(
 	for _, met := range observation.partials {
 		of := driveops.PartialOf(met)
 		f.leftovers[of] = append(f.leftovers[of], met)
+	}
+	for _, work := range flow.sched.RunningSteps() { // whose file or folder may have another name by now
+		name := slashpath.Base(driveops.PartialOf(work.Partial()))
+		maps.DeleteFunc(f.leftovers, func(of string, _ []string) bool { return slashpath.Base(of) == name })
 	}
 	if opts.ReleaseLocalTree {
 		f.leftOut = newToTree(known, decision)

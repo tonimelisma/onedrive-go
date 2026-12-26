@@ -1,6 +1,6 @@
 # Sync Execution
 
-GOVERNS: internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/step.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
+GOVERNS: internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/step.go, internal/sync/internal/syncexec/change_gate.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
 
 Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.10.30, R-6.7.37, R-2.12.8, R-2.12.9, R-2.12.10
 
@@ -108,6 +108,16 @@ Of each step (`StepWork`, `step.go`):
   shared folder is no item: it is made or renamed first and its own record is
   written after, and until then the next scan finds it by its identity
   ([sync-shortcut.md](sync-shortcut.md)).
+- A transfer tells the `ChangeGate` when it only moves bytes (`goOut`) and comes
+  in again before it changes a side: a download when its file is ready to take its
+  name, an upload before the request with its last byte
+  (`driveops.UploadOpts.Changes`). While a look is made nobody comes in
+  (`TestChangeGate_ALookAndAChangeNeverMeet`). A look settles the notes it finds, so
+  a step that one has met writes its note again as it comes in
+  (`TestExecutor_WritesItsNoteAgainAfterALook`). One that the new decision does not
+  want is ended while it is out, so it changes nothing any more; it ends as
+  superseded and may take back the empty item it had made
+  (`TestChangeGate_WhatIsEndedStaysOut`).
 - An operation finds folders on OneDrive by the IDs the step names
   (`StepWork.In` and `Into`), not by a synced state.
 - The worker records what a step left (`RecordStep`) before it reports the

@@ -1,6 +1,7 @@
 package syncexec
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -51,6 +52,9 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 			return fmt.Errorf("reading the finished download: %w", normalizeSyncTreePathError(err))
 		}
 		placed = file
+		if err := e.comeIn(ctx, work); err != nil {
+			return err
+		}
 		if err := e.notePublishing(ctx, work, file); err != nil {
 			return err
 		}
@@ -58,6 +62,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 		return e.validateDownloadTargetPrecondition(ctx, work, target)
 	}
 
+	e.goOut(work)
 	result, err := e.transferMgr.DownloadToFile(ctx, driveID, work.ItemID(), target, opts)
 	if err != nil {
 		return e.failed(work, err, downloadTransferFailureCapability(err))
@@ -181,8 +186,9 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 		// while a long upload runs answers 412 instead of being replaced
 		// (L-02). Not the planned eTag: a planned remote move bumps it
 		// before this content upload.
-		opts := e.uploadOpts(work, source)
+		opts := e.uploadOpts(ctx, work, source)
 		opts.IfMatch = eTag
+		e.goOut(work)
 		e.logger.Debug("upload overwrites the synced remote item",
 			slog.String("path", work.Path), slog.String("item_id", work.ItemID()), slog.String("etag", eTag))
 		result, err = e.transferMgr.UploadFileToItem(ctx, driveID, work.ItemID(), localPath, opts)
@@ -308,8 +314,16 @@ func uploaded(result *driveops.UploadResult) Outcome {
 
 // uploadOpts are the transfer options of action's upload, whose source is the
 // rooted path source (its spelling on disk).
-func (e *Executor) uploadOpts(work *StepWork, source string) driveops.UploadOpts {
+func (e *Executor) uploadOpts(ctx context.Context, work *StepWork, source string) driveops.UploadOpts {
 	return driveops.UploadOpts{
+		Changes: func(changes bool) error {
+			if !changes {
+				e.goOut(work)
+				return nil
+			}
+
+			return e.comeIn(ctx, work)
+		},
 		ExpectedHash:      work.here().Facts.Hash,
 		PlannedRemoteETag: work.there().Facts.ETag,
 		Progress:          e.transferBytes(work),
@@ -352,15 +366,19 @@ func (e *Executor) uploadNewFile(
 	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
 ) (*driveops.UploadResult, error) {
 	priorIntent := work.lostCreate(e.nowFunc())
-	opts := e.uploadOpts(work, source)
+	opts := e.uploadOpts(ctx, work, source)
 	created := false
 	opts.OnCreated = e.recordPendingCreate(ctx, work, &created)
+	e.goOut(work)
 	result, err := e.transferMgr.UploadFile(ctx, driveID, parentID, filepath.Base(work.Path), localPath, opts)
+	inErr := e.comeIn(ctx, work)
+	err = cmp.Or(err, inErr)
 	keepIntent := false
 	// A 409 is judged by resolveCreateConflict, which says whether the file
 	// holding the name is this client's; any other failure says nothing of it.
 	conflictJudged := errors.Is(err, graph.ErrConflict)
 	switch {
+	case inErr != nil: // the step ends here
 	case errors.Is(err, graph.ErrCreateOutcomeUnknown):
 		// Before the conflict case: a create that was answered 2xx and whose
 		// item could then not be read is unknown whatever status the read got.
@@ -659,7 +677,7 @@ func (e *Executor) finishIntoPlaceholder(
 	e.logger.Debug("finishing the upload into its placeholder",
 		slog.String("path", work.Path), slog.String("item_id", itemID))
 
-	opts := e.uploadOpts(work, source)
+	opts := e.uploadOpts(ctx, work, source)
 	opts.IfMatch = eTag
 	result, err = e.transferMgr.UploadFileToItem(ctx, driveID, itemID, localPath, opts)
 

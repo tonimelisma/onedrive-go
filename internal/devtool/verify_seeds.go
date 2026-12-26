@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// The seeds profile searches new seeds of the five seeded model families of
+// The seeds profile searches new seeds of the six seeded model families of
 // internal/sync every night, without the race detector, where a seed costs a
 // fraction of what it costs under it. The night's start seed is a function of
 // the UTC date alone, so a rerun on the same UTC day runs the same seeds; a
@@ -74,7 +74,7 @@ type seededFamily struct {
 	pkg     string
 }
 
-// seededFamilies are the five families, the one table of them devtool holds,
+// seededFamilies are the six families, the one table of them devtool holds,
 // the primary one, the watch model, first:
 // the seeds profile runs their tests, the replay reader accepts their
 // variables, and a failing subtest of one names its seed
@@ -84,6 +84,7 @@ type seededFamily struct {
 func seededFamilies() []seededFamily {
 	return []seededFamily{
 		{test: "TestModel_WatchModeConverges", seedEnv: seedsModelSeedEnv, pkg: seedEnginePackage},
+		{test: "TestModel_WatchWithSlowTransfersConverges", seedEnv: seedsModelSeedEnv, pkg: seedEnginePackage},
 		{test: "TestRunOnce_RandomizedBidirectionalEditsConverge", seedEnv: seedsModelSeedEnv, pkg: seedEnginePackage},
 		{test: "TestModel_CrashAtSeededPointsRecovers", seedEnv: seedsModelSeedEnv, pkg: seedEnginePackage},
 		{test: "TestModel_RandomHistories", seedEnv: seedsDecideSeedEnv, pkg: seedDecidePackage},
@@ -117,7 +118,7 @@ func seededFamilyOf(test string) (seededFamily, bool) {
 	return seededFamily{}, false
 }
 
-// seedsRunPattern selects the five families' tests, and nothing else.
+// seedsRunPattern selects the six families' tests, and nothing else.
 func seedsRunPattern() string {
 	tests := make([]string, 0, len(seededFamilies()))
 	for _, family := range seededFamilies() {
@@ -177,8 +178,8 @@ func seedsEnv(env []string, start uint64) []string {
 	return seeded
 }
 
-// runSeedsVerification runs the seeds profile: the five families' tests
-// over the sync tree, without -short (four of them are exhaustive tests),
+// runSeedsVerification runs the seeds profile: the six families' tests
+// over the sync tree, without -short (five of them are exhaustive tests),
 // without the race detector and never from go test's cache, through the empty-run guard. It
 // prints its start seed and counts before go test starts, so a later rerun
 // of the night can pass that start, and the seeds that failed at the end,

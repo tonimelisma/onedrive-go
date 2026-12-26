@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -239,6 +240,8 @@ type modelRun struct {
 	// delete of the last it has: a watch cannot confirm the held deletes that
 	// needs.
 	noWipe bool
+	// slow is modelOptions.slow.
+	slow bool
 	// unsyncedFolderDeleted is set when OneDrive deleted a folder no pass had
 	// synced (deleteRemotely).
 	unsyncedFolderDeleted bool
@@ -275,6 +278,9 @@ type modelOptions struct {
 	// (watchBatch): the edits arrive while the watch runs, and the batch
 	// ends when the watch alone has converged.
 	watch bool
+	// slow makes a watch's transfers take time, runs them side by side, and
+	// makes edits to what is being transferred (longFileEdits).
+	slow bool
 }
 
 // batchCount is how many batches a run under o makes.
@@ -313,6 +319,16 @@ func runModelSeed(t *testing.T, seed uint64, opts modelOptions, report *modelSee
 	var chaos *chaosGraph
 	if opts.chaos {
 		chaos = newChaosGraph(seed)
+	}
+	if opts.slow {
+		slow := newSlowness(seed)
+		slowTransfers(t, client, remote, func(ctx context.Context, _ int64) error {
+			return errors.Join(slow.wait(ctx), chaos.before(chaos.call(chaosOpContent, ""), chaosOpContent))
+		}, func() bool {
+			return chaos.before(chaos.call(chaosOpRemove, ""), chaosOpRemove) != nil
+		})
+	}
+	if chaos != nil {
 		client = chaos.wrap(client)
 		report.setChaos(chaos)
 	}
@@ -324,6 +340,7 @@ func runModelSeed(t *testing.T, seed uint64, opts modelOptions, report *modelSee
 		clock:         newModelClock(seed),
 		chaos:         chaos,
 		noWipe:        opts.watch,
+		slow:          opts.slow,
 		dispatched:    make(chan struct{}, 1),
 	}
 	if opts.watch {
@@ -350,7 +367,6 @@ func runModelSeed(t *testing.T, seed uint64, opts modelOptions, report *modelSee
 			edits = run.watchBatch(label, run.faults.storm(batch))
 		} else {
 			edits = run.applyBatchEdits(label)
-			run.harness.recordCopiedPlaceholders(t)
 			var capture *crashCapture
 			if crashes {
 				capture = run.armCrash(crashRng)
@@ -374,7 +390,8 @@ func runModelSeed(t *testing.T, seed uint64, opts modelOptions, report *modelSee
 	return run
 }
 
-// adoptEngine makes eng the model's engine: the model's clock, one worker,
+// adoptEngine makes eng the model's engine: the model's clock, one worker
+// (unless transfers are slow),
 // the seed's dispatch order, and a record of every dispatch.
 func (r *modelRun) adoptEngine(eng *testEngine) {
 	r.eng = eng
@@ -383,7 +400,7 @@ func (r *modelRun) adoptEngine(eng *testEngine) {
 	if order == nil {
 		order = dispatchOrderShuffle(r.seed)
 	}
-	eng.hooks.serializeWorkers = true
+	eng.hooks.serializeWorkers = !r.slow
 	// One hash worker: the bubble fixes time, not the order in which
 	// goroutines that run at one instant reach a shared step, and a scan's
 	// parallel hash workers are such goroutines.

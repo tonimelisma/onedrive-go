@@ -3,7 +3,6 @@ package syncstore
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,24 +24,26 @@ type StepCommit struct {
 
 // NoteStep records that a step is about to run, or what more is known of what
 // it makes, and without a note that nothing of it is on the side. The next look
-// settles from it what an unrecorded step did.
+// settles from it what an unrecorded step did. The decision of a look made while
+// the step ran can have removed the item, or the folder that it goes into: the step
+// is then stale, and a note that names the folder would end every later look.
 func (s *SyncStore) NoteStep(ctx context.Context, step *syncdecide.Step, note *syncdecide.Begun) error {
 	if note == nil {
-		s.logStep("note of a step taken back", step, step.Before.Facts.ID)
-	} else {
-		s.logStep("step noted", step, note.Facts.ID)
+		return s.takeBack(ctx, step)
 	}
+	s.logStep("step noted", step, note.Facts.ID)
 	begun, err := begunColumn(note)
 	if err != nil {
 		return err
 	}
-	query := `UPDATE items SET r_begun = ? WHERE key = ?`
+	query := `UPDATE items SET r_begun = ?1 `
 	if step.Side == syncdecide.Here {
-		query = `UPDATE items SET l_begun = ? WHERE key = ?`
+		query = `UPDATE items SET l_begun = ?1 `
 	}
+	query += `WHERE key = ?2 AND (?3 = 0 OR EXISTS (SELECT 1 FROM items WHERE key = ?3))` // 0 is the root
 
 	return s.shareTx(&stepWrite{ctx: ctx, write: func(ctx context.Context, tx sqlTxRunner) error {
-		result, err := tx.ExecContext(ctx, query, begun, step.Item)
+		result, err := tx.ExecContext(ctx, query, begun, step.Item, note.To.Parent)
 		if err != nil {
 			return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
 		}
@@ -51,10 +52,48 @@ func (s *SyncStore) NoteStep(ctx context.Context, step *syncdecide.Step, note *s
 			return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
 		}
 		if changed == 0 {
-			return fmt.Errorf("syncstore: noting a step: item %d is gone: %w", step.Item, sql.ErrNoRows)
+			return fmt.Errorf("%w: item %d or its folder %d is gone from the sync state",
+				syncdomain.ErrActionPreconditionChanged, step.Item, note.To.Parent)
 		}
 
 		return nil
+	}})
+}
+
+// takeBack ends a step that left nothing on the side, on the item and in what was
+// last seen of OneDrive. A look or a listing made while the step ran may have met
+// what it had made so far.
+func (s *SyncStore) takeBack(ctx context.Context, step *syncdecide.Step) error {
+	s.logStep("note of a step taken back", step, step.Before.Facts.ID)
+	defer s.forgetCachedSyncedState()
+	made := "" // stays so when the step made nothing
+	if note := step.Before.Begun; step.Kind == syncdecide.Make && step.Side == syncdecide.OneDrive && note != nil {
+		made = note.Facts.ID
+	}
+	if made != "" {
+		s.takenBack.Store(made, true)
+	}
+
+	return s.shareTx(&stepWrite{ctx: ctx, write: func(ctx context.Context, tx sqlTxRunner) error {
+		item, err := itemTx(ctx, tx, step.Item)
+		if err != nil {
+			return err
+		}
+		held := &item.Sides[step.Side]
+		if step.Kind == syncdecide.Make && held.Presence == syncdecide.Has {
+			*held = step.Before
+			if held.Presence == syncdecide.None {
+				item.Agreed = nil
+			}
+		}
+		held.Begun = nil
+		if made != "" {
+			if err := deleteRemoteSubtreeTx(ctx, tx, made); err != nil {
+				return err
+			}
+		}
+
+		return saveItemTx(ctx, tx, &item)
 	}})
 }
 

@@ -49,7 +49,7 @@ search() {
   log="${work}/sweep.log"
   mkdir -p results
   : > "${log}"
-  local engine='^(TestModel_WatchModeConverges|TestRunOnce_RandomizedBidirectionalEditsConverge|TestModel_CrashAtSeededPointsRecovers|TestModel_ChaosGraphConverges)$'
+  local engine='^(TestModel_WatchModeConverges|TestModel_WatchWithSlowTransfersConverges|TestRunOnce_RandomizedBidirectionalEditsConverge|TestModel_CrashAtSeededPointsRecovers|TestModel_ChaosGraphConverges)$'
   local decide='^TestModel_RandomHistories$'
   if [ -n "${named// /}" ]; then
     local index=0 seed

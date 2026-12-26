@@ -289,6 +289,7 @@ func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementSc
 	if flow.shortcuts == nil {
 		return placed{}, nil
 	}
+	scan.transfers = flow.sched.RunningCount() > 0
 	did, err := flow.shortcuts.place(ctx, scan)
 	if err != nil || !did.changed && !publish {
 		return did, err
@@ -326,12 +327,21 @@ func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (
 			return nil, fmt.Errorf("sync: deciding what is at the shared folders' places: %w", err)
 		}
 
+		work := syncdecide.OpenWork(decision, syncdomain.SyncBidirectional)
+		running := flow.sched.RunningSteps()
+		transfers := make([]*syncdecide.Step, len(running))
+		for i := range running {
+			transfers[i] = &running[i].Step
+		}
+		work.Transfers(transfers)
+
 		flow.deps.logger.Debug("asked what becomes of the items at the shared folders' places",
 			slog.String("run_id", flow.runID),
 			slog.Int("held_deletes", len(decision.Held)),
+			slog.Int("transfers", len(transfers)),
 			slog.Duration("duration", flow.deps.since(start)))
 
-		return syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), nil
+		return work, nil
 	}
 }
 

@@ -7,6 +7,7 @@ import "fmt"
 const (
 	WaitsForOtherSharedFolder = "Another shared folder is still at its place."
 	WaitsForOwnItem           = "Something of this drive is still at its place; it leaves with the next sync."
+	WaitsForTransfer          = "A file of this drive that is being transferred has its place; it waits until that has ended."
 	WaitsForHeldDelete        = "Something of this drive that was deleted on the other side is still at its place. " +
 		"Its delete waits until you run 'onedrive-go sync --confirm-deletes'."
 	WaitsForUnseenItem = "Something of this drive is at its place, and sync cannot see yet whether it leaves. " +

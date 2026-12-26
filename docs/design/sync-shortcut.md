@@ -112,7 +112,11 @@ parent drive's sync leaves alone), so the two cannot disagree
 `TestRunOnce_AnOwnItemAtTheShortcutsNewNameLeavesForItsOwn`). While the delete of the
 item is held, nothing steps aside or goes back, and the reason for the user says that
 the delete waits for a confirmation
-(`TestRunOnce_ANameWaitsForTheConfirmationOfADelete`). A placement without a scan just
+(`TestRunOnce_ANameWaitsForTheConfirmationOfADelete`). The same holds while a transfer
+runs that uses the name, or whose item leaves the name after it: that can take hours, and
+no shortcut has a temporary name for so long. The decision is asked then also when nothing
+stands at the place yet, since a folder put there would have a whole download thrown away
+(`TestRunWatch_ASharedFolderWaitsForTheNameOfAFileThatIsBeingTransferred`). A placement without a scan just
 before it (after a listing of OneDrive, after the plan's actions, after a removed
 shared folder's last sync, in a watch's own scan) has no decision to ask. It leaves a
 shared folder with an item in its way as it is, its reason too, and the next plan
@@ -359,7 +363,7 @@ it, and nothing seems to be missing because it could be in there
 `TestRunWatch_AnOwnFolderThatStaysAtAKeptNameSyncs`,
 `TestRunOnce_AKeptOwnFolderAtTheShortcutsNewNameStaysTheUsersOwn`,
 `TestRunOnce_AKeptOwnFolderThatComesBackToItsNameStaysTheUsersOwn`). It has to be proven
-to be one, by its identity (`SyncStore.IsProvenOwn`). That it is another folder than the
+to be one, by its identity (`SyncStore.IsProvenOwn`); a file on its way up for the first time is one. That it is another folder than the
 shared one proves nothing: so is a copy of that, or one restored from a backup or in a
 copied sync folder, and to see one would upload a friend's files to the user's own drive
 (`TestFullScan_OnlyWhatIsTheDrivesOwnIsSeenAtAKeptName`), and an own folder says nothing of

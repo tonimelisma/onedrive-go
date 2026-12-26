@@ -66,7 +66,8 @@ type syncHarness struct {
 	// lost WAL took. Nothing then tells the item from another client's empty
 	// file, so the restart keeps it beside the local file as two files created
 	// at one name (R-2.3.5) and downloads it, empty. A plain crash keeps the
-	// intent, so it adds nothing here.
+	// intent, so it adds nothing here. The empty file of an upload that failed
+	// is one too, when another client has renamed it (modelRun.allowRenamedPlaceholder).
 	placeholdersWithoutIntent map[string]bool
 
 	// copiedPlaceholders are the empty files here, by identity, once a
