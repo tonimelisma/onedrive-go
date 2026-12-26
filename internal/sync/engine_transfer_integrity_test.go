@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -61,6 +62,37 @@ func TestRunOnce_AcceptedServerTransformIsNotDownloadedAgain(t *testing.T) {
 			// change and downloaded the file again (three times each).
 			second := runScenarioPass(t, eng)
 			assert.Zero(t, second.Downloads+second.Uploads, "an accepted transform is converged")
+		})
+	}
+}
+
+// The engine tells its transfers which account it syncs with: a file served with
+// other bytes than OneDrive reports is routine for a business account and a
+// warning for a personal one.
+//
+// Validates: R-5.8.2
+func TestRunOnce_AcceptedServerTransformWarnsOnlyForAPersonalAccount(t *testing.T) {
+	t.Parallel()
+
+	for driveType, level := range map[string]string{
+		driveid.DriveTypeBusiness: "level=INFO",
+		driveid.DriveTypePersonal: "level=WARN",
+	} {
+		t.Run(driveType, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFile(t, "item-1", "root", "plan.docx", "unprotected")
+			remote.contents["item-1"] = "protected!!"
+
+			var log syncfixture.SyncLockedBuffer
+			eng, _ := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(inputs *engineInputs) {
+				inputs.Logger = slog.New(slog.NewTextHandler(&log, nil))
+				inputs.AccountCanonicalID = driveid.MustCanonicalID(driveType + ":" + engineTestAccountID)
+			})
+			require.Equal(t, 1, runScenarioPass(t, eng).Downloads)
+
+			assert.Contains(t, log.String(), level+` msg="OneDrive serves this file with a different checksum`)
 		})
 	}
 }

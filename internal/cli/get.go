@@ -248,6 +248,21 @@ func downloadFolder(
 	})
 }
 
+// transferAccount is the account the command's transfers sign in as: the
+// shared item's, or the drive's.
+func (cc *CLIContext) transferAccount() (driveid.CanonicalID, error) {
+	if cc.SharedTarget != nil {
+		return cc.SharedTarget.Account, nil
+	}
+
+	account, err := config.TokenAccountCanonicalID(cc.Cfg.CanonicalID)
+	if err != nil {
+		return driveid.CanonicalID{}, fmt.Errorf("resolve token owner for drive %s: %w", cc.Cfg.CanonicalID, err)
+	}
+
+	return account, nil
+}
+
 // newDownloadManager is the transfer manager of a get: downloads through
 // client, checking first that the disk keeps the drive's min_free_space
 // (R-6.2.6).
@@ -257,7 +272,13 @@ func newDownloadManager(cc *CLIContext, client *graph.Client) (*driveops.Transfe
 		return nil, err
 	}
 
+	account, err := cc.transferAccount()
+	if err != nil {
+		return nil, err
+	}
+
 	return driveops.NewTransferManager(client, client, nil, cc.Logger,
 		driveops.WithDiskCheck(minFree, driveops.DiskAvailable),
+		driveops.WithAccount(account),
 	), nil
 }

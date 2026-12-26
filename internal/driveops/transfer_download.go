@@ -488,7 +488,7 @@ func (tm *TransferManager) downloadToVerifiedPartial(
 			// INFO; nothing legitimately rewrites bytes on a personal
 			// drive, so there the user is warned, once per file.
 			level := slog.LevelWarn
-			if isBusinessLikeDriveID(driveID) {
+			if tm.businessAccount {
 				level = slog.LevelInfo
 			}
 			tm.logger.Log(ctx, level, "OneDrive serves this file with a different checksum than it reports; keeping the download",

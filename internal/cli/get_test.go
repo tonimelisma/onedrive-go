@@ -368,3 +368,32 @@ func TestRunGet_APathReadAnswered400IsWalkedFromTheRootAlias(t *testing.T) {
 	assert.Equal(t, 2, nameReads, "one read of each name, the first under the root's alias")
 	assert.Zero(t, listings, "an answer read under the alias is taken, not looked for in a listing")
 }
+
+// A file OneDrive serves with other bytes than it reports is routine on the
+// drives of a business account and a warning on a personal one's: the command
+// tells the transfer which account it signs in as.
+//
+// Validates: R-5.8.2
+func TestRunGet_ARewrittenFileIsAWarningOnlyForAPersonalAccount(t *testing.T) {
+	for account, level := range map[string]string{
+		"business:user-example-com": "level=INFO",
+		jsonContractDrive:           "level=WARN",
+	} {
+		t.Run(account, func(t *testing.T) {
+			setTestDriveHome(t)
+			cc, fake := jsonContractFileContext(t)
+			cc.Cfg.CanonicalID = driveid.MustCanonicalID(account)
+			var log bytes.Buffer
+			cc.Logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelInfo}))
+			id := addFakeItem(fake, fakeGraphRootID, "plan.docx", false, "rewritten")
+			fake.mu.Lock()
+			fake.items[id].QuickXorHash = "b3RoZXIgYnl0ZXM="
+			fake.mu.Unlock()
+			t.Chdir(t.TempDir())
+
+			require.NoError(t, runFileCommand(t, getCommand, cc, false, "/plan.docx").err)
+
+			assert.Contains(t, log.String(), level+` msg="OneDrive serves this file with a different checksum`)
+		})
+	}
+}
