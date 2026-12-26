@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // runCurrentPlan observes both sides and plans on what they hold.
@@ -271,23 +272,69 @@ func (flow *engineFlow) recordShortcutTopology(ctx context.Context, batch *synco
 
 // placeSharedFolders puts the shared folders where they belong and publishes
 // their work when that changed a record, or when publish says that something
-// before it did. It reports whether a record changed.
-func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementScan, publish bool) (bool, error) {
+// before it did.
+func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementScan, publish bool) (placed, error) {
 	if flow.shortcuts == nil {
-		return false, nil
+		return placed{}, nil
 	}
-	changed, err := flow.shortcuts.place(ctx, scan)
-	if err != nil || !changed && !publish {
-		return changed, err
+	did, err := flow.shortcuts.place(ctx, scan)
+	if err != nil || !did.changed && !publish {
+		return did, err
 	}
-	if !changed {
+	if !did.changed {
 		if err = flow.roots.refresh(ctx); err != nil {
-			return false, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
+			return did, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
 		}
 	}
 	_, err = flow.shortcuts.publishChildWork(ctx)
 
-	return changed, err
+	return did, err
+}
+
+// decideAsLookedAt makes the decision that the plan will be made of, to be asked: only
+// what OneDrive answered for it is saved, and none of it is carried out. gone is the
+// shared folders whose folder the scan found nowhere. A delete that the user has just
+// confirmed counts as held until the plan has taken the confirmation.
+func (flow *engineFlow) decideAsLookedAt(gone map[string]bool) func(context.Context) (*syncdecide.Work, error) {
+	return func(ctx context.Context) (*syncdecide.Work, error) {
+		start := flow.deps.now()
+		if err := flow.roots.refresh(ctx); err != nil {
+			return nil, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
+		}
+		observation, err := flow.readCurrentObservation(ctx, flow.deps.store, gone)
+		if err != nil {
+			return nil, err
+		}
+		policy, err := flow.itemPolicy(ctx, nil, observation)
+		if err != nil {
+			return nil, err
+		}
+		decision, err := syncdecide.Decide(observation.items.seen, policy)
+		if err != nil {
+			return nil, fmt.Errorf("sync: deciding what is at the shared folders' places: %w", err)
+		}
+
+		flow.deps.logger.Debug("asked what becomes of the items at the shared folders' places",
+			slog.String("run_id", flow.runID),
+			slog.Int("held_deletes", len(decision.Held)),
+			slog.Duration("duration", flow.deps.since(start)))
+
+		return syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), nil
+	}
+}
+
+// isOwn is the question of the scan and the watch whether what stands at a name kept for
+// a shared folder is the drive's own. What cannot be read is not known to be.
+func (flow *engineFlow) isOwn(ctx context.Context) func(synctree.FileIdentity, bool) bool {
+	return func(identity synctree.FileIdentity, isFolder bool) bool {
+		own, err := flow.deps.store.IsProvenOwn(ctx, identity, isFolder)
+		if err != nil && ctx.Err() == nil {
+			flow.deps.logger.Warn("Could not read whether an item at a shared folder's name is the drive's own; it is left alone",
+				slog.Any("error", err))
+		}
+
+		return own
+	}
 }
 
 func (flow *engineFlow) observeLocalCurrentState(
@@ -316,11 +363,13 @@ func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 	if err != nil {
 		return syncobserve.ScanResult{}, nil, err
 	}
-	placed, err := flow.placeSharedFolders(ctx, scanned(&seen), seen.Changed)
+	scan := scanned(&seen)
+	scan.decide = flow.decideAsLookedAt(seen.Gone)
+	shared, err := flow.placeSharedFolders(ctx, scan, seen.Changed)
 	if err != nil {
 		return syncobserve.ScanResult{}, nil, err
 	}
-	if placed {
+	if shared.changed {
 		if localResult, seen, err = flow.scanAndCommitLocal(ctx, bl); err != nil {
 			return syncobserve.ScanResult{}, nil, err
 		}
@@ -399,6 +448,7 @@ func (flow *engineFlow) observeLocal(
 		HashCache:          cache,
 		ContentFilter:      flow.cfg.contentFilter,
 		ProtectedRoots:     flow.roots.current,
+		IsOwn:              flow.isOwn(ctx),
 		ObservationRules:   flow.cfg.localRules,
 		MountBoundaryFlags: mountFlags,
 	})

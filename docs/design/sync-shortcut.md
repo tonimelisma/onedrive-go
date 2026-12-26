@@ -99,7 +99,29 @@ place this one has now, this one steps aside under a temporary name. So a ring o
 any length comes apart, one through the user's own folders too, and nothing else
 gets a temporary name. A folder steps aside only for the place its shortcut has,
 and a shortcut only once both sides agreed on a place, so the name it is to have
-is always known. A containing folder that is not here yet, or not on OneDrive
+is always known.
+
+Whether an item of the drive's own leaves is the decision's to say
+([sync-decision.md](sync-decision.md), Whether a name becomes free). The placement
+comes before the plan, so it has the decision made ahead of it
+(`decideAsLookedAt`), only when such an item is in the way, and once for all shared
+folders. That one is asked and not carried out. It is made from the same look as the
+plan, an item of the drive's own at a name kept for a shared folder included (What the
+parent drive's sync leaves alone), so the two cannot disagree
+(`TestRunOnce_ASharedFolderSwapsNamesWithAnItemOfTheUsers`,
+`TestRunOnce_AnOwnItemAtTheShortcutsNewNameLeavesForItsOwn`). While the delete of the
+item is held, nothing steps aside or goes back, and the reason for the user says that
+the delete waits for a confirmation
+(`TestRunOnce_ANameWaitsForTheConfirmationOfADelete`). A placement without a scan just
+before it (after a listing of OneDrive, after the plan's actions, after a removed
+shared folder's last sync, in a watch's own scan) has no decision to ask. It leaves a
+shared folder with an item in its way as it is, its reason too, and the next plan
+decides, which a listing or a watch's scan then asks for. One after which nothing
+changed and nothing is undecided asks for none
+(`TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan`,
+`TestLoop_AListingWithAShortcutAsItWasAsksForNoPlan`).
+
+A containing folder that is not at its place here yet, or not on OneDrive
 yet, is the drive's own sync to make, and nothing is done until then. When
 OneDrive has given the shortcut's new place to an item that stays, that side wins
 and the folder here goes back (R-2.4.21). One whose agreed place was lost with
@@ -327,7 +349,26 @@ types: in the engine, they would make both depend on it.
 worked out from the records before each use and never stored: the folder with
 that identity, wherever it is; the path where it was last seen; and the path of
 the shortcut's place, unless an item of the drive's own is there, on its way out
-or kept here. The engine of a shared folder leaves out the
+or kept here.
+
+The two paths are kept by name only from what is not known. An item of the drive's own
+that stands there is seen by the scan and the watch like any other, with all that is in
+it, and nothing seems to be missing because it could be in there
+(`TestRunOnce_AnOwnItemAtTheSharedFoldersNameHidesNoDelete`,
+`TestRunWatch_AnOwnItemAtTheSharedFoldersNameHidesNoDelete`,
+`TestRunWatch_AnOwnFolderThatStaysAtAKeptNameSyncs`,
+`TestRunOnce_AKeptOwnFolderAtTheShortcutsNewNameStaysTheUsersOwn`,
+`TestRunOnce_AKeptOwnFolderThatComesBackToItsNameStaysTheUsersOwn`). It has to be proven
+to be one, by its identity (`SyncStore.IsProvenOwn`). That it is another folder than the
+shared one proves nothing: so is a copy of that, or one restored from a backup or in a
+copied sync folder, and to see one would upload a friend's files to the user's own drive
+(`TestFullScan_OnlyWhatIsTheDrivesOwnIsSeenAtAKeptName`), and an own folder says nothing of
+another kept path in it (`TestFullScan_AFolderKeptForOneIsNotSeenBecauseTheOneAboveItIsOwn`). On a disk that keeps no
+creation times no folder is proven, since the number of a deleted one is used again: an
+own folder at such a name stays out of sight there, and what is missing meanwhile waits,
+until it has another name.
+
+The engine of a shared folder leaves out the
 drive's other shared folders in the same way (`OtherSharedFolders`), by identity:
 one that the user moved into it is not uploaded to the wrong friend. The look that
 the drive's sync decides from has the shared folders and the shortcuts as entries
@@ -388,7 +429,7 @@ delete is asked for when the shortcut has the ID of the folder it leads to.
 | A shared folder's engine works only in its own folder (R-2.4.19). The parent moves folders while the engines run, so another folder can come to an engine's path. The engine's tree is bound to the identity the parent issued (`synctree.Root.BoundTo`), and every operation checks it. | `TestEngine_ASharedFoldersEngineNeverTouchesAnotherFolderAtItsPath` |
 | The parent drive never writes into a shared folder's folder (R-2.4.21): the executor asks about each directory on the way to a local write, by identity (`holdsDirectory`), and supersedes the action. | `TestRunOnce_ADrivesOwnFilesNeverLandInARenamedSharedFolder`, `TestRunOnce_ASharedFolderWaitsForItsFolderToComeBackToItsPlace`, `TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder` |
 | A folder found where a shared folder's was is never taken for it (R-2.4.22): taken over, what it lacks would be deleted for everyone and what it holds uploaded to them.  | `TestEngine_AFolderMadeInASharedFoldersPlaceIsNotTakenForIt`, `TestRunOnce_ASharedFolderWaitsForTheFolderAroundItToGiveUpItsName`, `TestEngine_ARebindRecognizesTheSharedFoldersOfAMovedSyncFolder` |
-| A shared folder without a folder yet takes only one that is empty at its place, or holds nothing but the shared folder's own files (R-2.4.23). The drive's own folder that OneDrive moved or deleted leaves with the next plan; any other stays until the user moves it. | `TestEngine_ANewSharedFolderNeverTakesAFolderInUse`, `TestEngine_ASharedFolderTakesTheNameOfTheUsersOwnFolder`, `TestLoop_ASharedFolderTakesTheNameOnceTheUsersFolderLeft`, `TestEngine_ARemovedShortcutNeverSyncsTheFolderInItsWay` |
+| A shared folder without a folder yet takes only one that is empty at its place, or holds nothing but the shared folder's own files (R-2.4.23). The drive's own folder that OneDrive moved or deleted leaves with the next plan, or once its held delete is confirmed; any other stays until the user moves it. | `TestEngine_ANewSharedFolderNeverTakesAFolderInUse`, `TestEngine_ASharedFolderTakesTheNameOfTheUsersOwnFolder`, `TestLoop_ASharedFolderTakesTheNameOnceTheUsersFolderLeft`, `TestEngine_ARemovedShortcutNeverSyncsTheFolderInItsWay` |
 | A shortcut the filters exclude is left untouched and leaves no work behind (R-2.4.18): no folder, no change of the shortcut, no run command; one that was removed has only its sync data deleted, since no engine runs for a last sync. | `TestSyncStore_ShortcutChildWorkSnapshotFollowsTheParentsFilter`, `TestEngine_ShortcutTheFiltersExcludeLeavesNoFolderAndNoWork`, `TestEngine_ShortcutTheFiltersExcludeLeavesAFolderAlreadyThereAlone`, `TestEngine_ShortcutTheFiltersExcludeIsNotReadAsItsFolderDeleted`, `TestEngine_ARemovedShortcutTheFiltersExcludeDoesNotWaitForADrainForEver` |
 | A shortcut that OneDrive answers for otherwise than expected, or a share that is withdrawn, loses nothing. | `TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive`, `TestRunOnce_AShortcutThatIsAnotherItemOnceItMovedLosesNothing`, `TestRunOnce_ASharedFolderThatIsSharedNoMoreKeepsWhatIsHere` |
 | A folder that cannot be removed after its last sync stays `removed_release_pending` with the reason, reported once and tried again on every pass, never a pass error. One that still holds something goes back to its last sync, since only its own engine may judge that content. | `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain`, `TestShortcutRootRecord_Released` |

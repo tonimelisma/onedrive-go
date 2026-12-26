@@ -109,14 +109,14 @@ func (rt *engineFlow) applyLocalSnapshot(ctx context.Context, batch *syncobserve
 		rt.resources.localObs.ReplaceMountBoundaryFlags(result.MountBoundaries)
 	}
 
-	placed := false
+	var shared placed
 	if result.SharedFolders.ToPlace {
-		if placed, err = rt.placeSharedFolders(ctx, scanned(&result.SharedFolders), true); err != nil {
+		if shared, err = rt.placeSharedFolders(ctx, scanned(&result.SharedFolders), true); err != nil {
 			return false, err
 		}
 	}
 
-	return result.RowsChanged || result.FindingsChanged || placed, nil
+	return result.RowsChanged || result.FindingsChanged || shared.asksForPlan(), nil
 }
 
 func (rt *engineFlow) applyLocalPatch(ctx context.Context, batch *syncobserve.LocalObservation) (bool, error) {

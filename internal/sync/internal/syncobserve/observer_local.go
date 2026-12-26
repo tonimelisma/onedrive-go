@@ -464,6 +464,12 @@ type LocalObserver struct {
 	watchIdentityLookup  *identityIndex
 	watchIdentityBuiltAt time.Time
 	protectedRootEvents  syncshortcut.ProtectedRootEventSink
+	// isOwn is LocalObserverInputs.IsOwn. atKept is what it said of what stands at the
+	// paths kept for shared folders, since the last full scan began. syncRootPath is the
+	// sync folder of the scan or watch that runs.
+	isOwn        func(identity synctree.FileIdentity, isFolder bool) bool
+	atKept       map[string]standing
+	syncRootPath string
 	// hooks are the observer's test seams; the zero value is production.
 	hooks Hooks
 
@@ -549,6 +555,9 @@ type LocalObserverInputs struct {
 	// each use, from any goroutine: a folder can be shared with the user while
 	// the observer runs. Nil protects nothing.
 	ProtectedRoots func() []syncshortcut.ProtectedRoot
+	// IsOwn reports whether an identity is proven to be that of an item of the drive's
+	// own. Nil knows of none.
+	IsOwn func(identity synctree.FileIdentity, isFolder bool) bool
 	// ProtectedRootEvents receives protected-root lifecycle facts for the
 	// parent watch runtime. The observer never mutates those roots; it only
 	// reports that the parent engine should reconcile. Nil reports nothing.
@@ -606,6 +615,7 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		},
 		protectedRoots:      protectedRootsOrNone(in.ProtectedRoots),
 		protectedRootEvents: in.ProtectedRootEvents,
+		isOwn:               in.IsOwn,
 		observationRules:    in.ObservationRules,
 		expectedRoot:        in.RootIdentity,
 		hooks:               in.Hooks,
@@ -859,6 +869,7 @@ func (o *LocalObserver) EstimateDirCount() int {
 // recovery scan is requested, which replaces local truth with a full snapshot.
 func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 	syncRoot := tree.Path()
+	o.syncRootPath = syncRoot
 	o.logger.Info("local observer starting watch",
 		slog.String("sync_root", syncRoot),
 	)

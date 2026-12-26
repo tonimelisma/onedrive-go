@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -35,10 +36,20 @@ type placement struct {
 	scan    placementScan
 	// tried is the shared folders for which something failed: not again in this
 	// pass, by index.
-	tried   []bool
-	moved   bool
-	changed bool
+	tried []bool
+	// own is what decided found, nil before it was asked.
+	own   *syncdecide.Work
+	moved bool
+	placed
 }
+
+// placed is what a placement came to: whether a record changed, and whether a shared
+// folder stayed as it is only because nothing was decided about what is at its place.
+type placed struct{ changed, undecided bool }
+
+// asksForPlan reports whether there is something for a plan to do: to take in what
+// changed, or to decide.
+func (p placed) asksForPlan() bool { return p.changed || p.undecided }
 
 // placementScan is what the caller of a placement knows from the scan before it.
 type placementScan struct {
@@ -49,35 +60,35 @@ type placementScan struct {
 	// deletes is the verdict of the delete-safety hold on the shortcuts of those,
 	// by item ID: whether they may be removed. One without a verdict stays.
 	deletes map[string]bool
+	// decide decides about the drive's own items (placement.decided), nil when no
+	// scan was just made.
+	decide func(ctx context.Context) (*syncdecide.Work, error)
 }
 
-// place runs one placement and reports whether a record changed. Every step is
+// place runs one placement and reports what it came to. Every step is
 // safe to repeat: a stop between an effect and its record leaves places the next
 // scan and the next change list tell again.
-func (s *shortcutRoots) place(ctx context.Context, scan placementScan) (bool, error) {
+func (s *shortcutRoots) place(ctx context.Context, scan placementScan) (placed, error) {
 	if s == nil || s.store == nil {
-		return false, nil
+		return placed{}, nil
 	}
 	p, err := s.newPlacement(ctx, scan)
 	if err != nil || len(p.records) == 0 {
-		return false, err
+		return placed{}, err
 	}
 	for i := range p.records {
 		if err := p.recognize(ctx, i); err != nil {
-			return p.changed, err
+			return p.placed, err
 		}
 	}
-	if err := p.settleAll(ctx); err != nil {
-		return p.changed, err
-	}
-	if !p.changed {
-		return false, nil
+	if err := p.settleAll(ctx); err != nil || !p.changed {
+		return p.placed, err
 	}
 	if err := s.roots.refresh(ctx); err != nil {
-		return true, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
+		return p.placed, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
 	}
 
-	return true, nil
+	return p.placed, nil
 }
 
 // settleAll settles every shared folder until none moves any more.
@@ -85,14 +96,17 @@ func (p *placement) settleAll(ctx context.Context) error {
 	// Each round but the last moves something, and nothing moves more than
 	// aside and home.
 	for range 2*len(p.records) + 1 {
-		p.moved = false
+		p.moved, p.undecided = false, false
 		// The removed ones first: they leave places free.
 		for _, removed := range []bool{true, false} {
 			for i := range p.records {
 				if p.records[i].Removed() != removed || p.tried[i] {
 					continue
 				}
-				if err := p.settle(ctx, i); err != nil {
+				err := p.settle(ctx, i)
+				if errors.Is(err, errNotDecided) { // it stays as it is: the next look decides
+					p.undecided = true
+				} else if err != nil {
 					return err
 				}
 			}
@@ -521,13 +535,13 @@ func (p *placement) inTheWay(ctx context.Context, i int, target string) (why str
 	if !occupied {
 		return "", false, nil
 	}
-	if found, isFolder := p.syncTree.FolderAt(target); isFolder {
-		if leaves, err = p.ownFolderLeaves(ctx, target, found); err != nil || leaves {
-			return syncshortcut.WaitsForOwnItem, leaves, err
-		}
+	decided, err := p.decided(ctx)
+	if err != nil {
+		return "", false, err
 	}
+	own, leaves := waitsForOwn(decided.LeavingHere(target))
 
-	return why, false, nil
+	return cmp.Or(own, why), leaves, nil
 }
 
 // occupied reports whether anything is at the stored path localPath, or it
@@ -554,25 +568,40 @@ func (s *shortcutRoots) occupied(localPath string) (occupied bool, why string) {
 	return holds, syncshortcut.WaitsForOccupant(localPath)
 }
 
-// ownFolderLeaves reports whether the folder found at localPath is the drive's own
-// synced folder, which OneDrive has elsewhere now, or deleted with all it holds
-// here. One that holds something unsynced stays, under a name OneDrive gives the
-// shortcut, until the user renames it.
-func (p *placement) ownFolderLeaves(ctx context.Context, localPath string, found synctree.RootIdentity) (bool, error) {
-	entry, ok := p.bl.GetByPath(localPath)
-	if !ok || !isSyncedFolder(&entry, found) {
-		return false, nil
-	}
-	_, online, err := p.store.GetRemoteStateByID(ctx, driveid.ID{}, entry.ItemID)
-	if err != nil {
-		return false, fmt.Errorf("sync: read the folder at a shared folder's place on OneDrive: %w", err)
-	}
-	if online {
-		return true, nil
-	}
-	stays, err := p.holdsUnsynced(p.bl, localPath, p.shortcutRootOnDisk(localPath))
+// errNotDecided says that only a decision about the drive's own items can tell whether
+// what is in the way of a shared folder leaves, and that the placement has none.
+var errNotDecided = errors.New("sync: nothing is decided about what is at a shared folder's place")
 
-	return !stays, err
+// decided is the decision about the drive's own items, as the store and the scan have
+// them, to be asked and not carried out: the plan is made once the shared folders are
+// placed. It alone says whether an own item gives up its name.
+func (p *placement) decided(ctx context.Context) (*syncdecide.Work, error) {
+	if p.own != nil {
+		return p.own, nil
+	}
+	if p.scan.decide == nil {
+		return nil, errNotDecided
+	}
+	own, err := p.scan.decide(ctx)
+	p.own = own
+
+	return own, err
+}
+
+// waitsForOwn is what a shared folder waits for at a place that an own item has, empty
+// when the item stays, and whether that goes by itself.
+func waitsForOwn(own syncdecide.Leaving) (why string, leaves bool) {
+	switch own {
+	case syncdecide.Leaves:
+		return syncshortcut.WaitsForOwnItem, true
+	case syncdecide.Unconfirmed:
+		return syncshortcut.WaitsForHeldDelete, false
+	case syncdecide.Unseen:
+		return syncshortcut.WaitsForUnseenItem, false
+	case syncdecide.Stays:
+	}
+
+	return "", false
 }
 
 // syncedAs is the drive's own synced folder with this identity, nil when none.
@@ -729,58 +758,13 @@ func (p *placement) inTheWayOnline(ctx context.Context, i int, place syncshortcu
 	if err != nil || !known {
 		return "", false, err
 	}
-	if leaves, err = p.ownItemLeaves(ctx, row); err != nil || leaves {
-		return syncshortcut.WaitsForOwnItem, leaves, err
-	}
-
-	return syncshortcut.WaitsForNameOnOneDrive, false, nil
-}
-
-// ownItemLeaves reports whether the drive's sync is to move or delete row on
-// OneDrive, as it is not here any more where it was synced. One that still is, is
-// to come to the place OneDrive gave it, and one deleted here comes back when
-// OneDrive has something in it that was never here.
-func (p *placement) ownItemLeaves(ctx context.Context, row *syncdomain.RemoteStateRow) (bool, error) {
-	entry, synced := p.bl.GetByID(row.ItemID)
-	if !synced {
-		return false, nil
-	}
-	here, err := p.store.ListLocalState(ctx)
+	decided, err := p.decided(ctx)
 	if err != nil {
-		return false, fmt.Errorf("sync: read the scanned items to place a shared folder: %w", err)
+		return "", false, err
 	}
-	own, known := entry.FileIdentity()
-	if at := slices.IndexFunc(here, func(local syncdomain.LocalStateRow) bool {
-		return known && local.LocalHasIdentity && local.LocalInode == own.Inode &&
-			(local.LocalBirthTime == own.BirthTime || own.BirthTime == 0 || local.LocalBirthTime == 0)
-	}); at >= 0 {
-		return here[at].Path != entry.Path, nil
-	}
-	online, err := p.store.ListRemoteState(ctx)
-	if err != nil {
-		return false, fmt.Errorf("sync: read the drive's items to place a shared folder: %w", err)
-	}
+	own, leaves := waitsForOwn(decided.LeavingOneDrive(row.ItemID))
 
-	return !slices.ContainsFunc(online, func(there syncdomain.RemoteStateRow) bool {
-		if !syncdomain.PathAtOrBelow(there.Path, row.Path) {
-			return false
-		}
-		was, synced := p.bl.GetByID(there.ItemID)
-
-		return !synced || changedOnline(&there, &was)
-	}), nil
-}
-
-// changedOnline reports whether a file on OneDrive has another content than was synced.
-func changedOnline(there *syncdomain.RemoteStateRow, was *syncdomain.SyncedEntry) bool {
-	if there.ItemType != syncdomain.ItemTypeFile {
-		return false
-	}
-	if there.Hash != "" && was.RemoteHash != "" {
-		return there.Hash != was.RemoteHash
-	}
-
-	return there.SizeKnown != was.RemoteSizeKnown || there.Size != was.RemoteSize
+	return cmp.Or(own, syncshortcut.WaitsForNameOnOneDrive), leaves, nil
 }
 
 // setShortcutAside is setFolderAside for the shortcut. The name it is to have is

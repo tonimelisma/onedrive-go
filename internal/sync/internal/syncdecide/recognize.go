@@ -116,6 +116,8 @@ type Seen struct {
 	// folders with such a thing in them that no item is known for.
 	taken    [sides]map[slot]bool
 	littered [sides]map[Key]bool
+	// shared are the taken names that a shared folder has, or that are kept for one.
+	shared [sides]map[slot]bool
 	// stays are the folders on a side that a shared folder keeps (Entry.Stays).
 	stays [sides]map[Key]bool
 	// empty says that a side showed nothing at all, and vanished that deletes
@@ -239,6 +241,7 @@ func newReading(s *Seen, side Side, listing *Listing) *reading {
 		of:    make(map[Key]*node, len(s.rows)), halfMoved: map[Key]bool{}, raced: map[string]bool{},
 	}
 	s.taken[side], s.littered[side], s.stays[side] = map[slot]bool{}, map[Key]bool{}, map[Key]bool{}
+	s.shared[side] = map[slot]bool{}
 	entries := listing.Now()
 	nodes := make([]node, len(entries))
 	for i := range entries {
@@ -368,6 +371,7 @@ func (r *reading) takeNew(n *node) {
 	}
 	if n.LeftAlone {
 		r.taken[r.side][slotOf(place)] = true
+		r.shared[r.side][slotOf(place)] = n.Shared
 		if !n.Reserved {
 			r.littered[r.side][place.Parent] = true
 		}

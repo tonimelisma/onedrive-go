@@ -7,20 +7,24 @@ import "fmt"
 const (
 	WaitsForOtherSharedFolder = "Another shared folder is still at its place."
 	WaitsForOwnItem           = "Something of this drive is still at its place; it leaves with the next sync."
-	WaitsForUnreadablePath    = "Its place here cannot be read."
-	WaitsForMakeFolder        = "Its folder here could not be made."
-	WaitsForMoveFolder        = "Its folder here could not be moved to where its shortcut is."
-	WaitsForMoveShortcut      = "OneDrive did not move its shortcut to where its folder is now."
-	WaitsForNameOnOneDrive    = "Something else on OneDrive has the name its shortcut should have; rename that one."
-	WaitsForRemoveShortcut    = "Its folder here was deleted, and OneDrive could not remove the shortcut yet."
-	WaitsForDeletes           = "Its folder here was deleted; the next sync removes the shortcut on OneDrive."
-	WaitsForConfirmation      = "Its folder here was deleted along with much else, so its shortcut on OneDrive stays " +
+	WaitsForHeldDelete        = "Something of this drive that was deleted on the other side is still at its place. " +
+		"Its delete waits until you run 'onedrive-go sync --confirm-deletes'."
+	WaitsForUnseenItem = "Something of this drive is at its place, and sync cannot see yet whether it leaves. " +
+		"The next sync looks again."
+	WaitsForUnreadablePath = "Its place here cannot be read."
+	WaitsForMakeFolder     = "Its folder here could not be made."
+	WaitsForMoveFolder     = "Its folder here could not be moved to where its shortcut is."
+	WaitsForMoveShortcut   = "OneDrive did not move its shortcut to where its folder is now."
+	WaitsForNameOnOneDrive = "Something else on OneDrive has the name its shortcut should have; rename that one."
+	WaitsForRemoveShortcut = "Its folder here was deleted, and OneDrive could not remove the shortcut yet."
+	WaitsForDeletes        = "Its folder here was deleted; the next sync removes the shortcut on OneDrive."
+	WaitsForConfirmation   = "Its folder here was deleted along with much else, so its shortcut on OneDrive stays " +
 		"until you run 'onedrive-go sync --confirm-deletes'."
 	WaitsForRemoveFolder = "Its folder here could not be removed; move or delete what is in the way."
 	WaitsForUploads      = "Its folder here was deleted, and a download-only sync removes no shortcut on OneDrive."
 	WaitsForDownloads    = "It has no folder here yet, and an upload-only sync makes none."
 	WaitsForTwoWaySync   = "Its folder here stays as it is until a two-way sync uploads its last changes and removes it."
-	WaitsForFolderHere   = "The folder its shortcut is in is not here yet."
+	WaitsForFolderHere   = "The folder its shortcut is in is not at its place here yet."
 	WaitsForLeftFolder   = "Its folder here is where this drive's settings keep sync out, so it stays; delete it if you do not need it."
 	WaitsForFolderOnline = "The folder it is in here is not on OneDrive yet."
 	// nothingSyncsUntilThen ends what the user is asked while the whole drive stops.

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
@@ -226,6 +227,86 @@ func TestLoop_ASharedFolderTakesTheNameOnceTheUsersFolderLeft(t *testing.T) {
 		roots = append(roots, published.RunCommands[i].Engine.LocalRoot)
 	}
 	assert.Contains(t, roots, filepath.Join(syncRoot, "docs"), "its sync starts there")
+}
+
+// Where a listing or a watch's own scan shows a shared folder at the name of an item of
+// the user's, nothing is decided about that item yet. Nothing moves, nothing is said of
+// it, and the next plan is asked for.
+//
+// Validates: R-2.4.19, R-2.4.23, R-2.8.21
+func TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan(t *testing.T) {
+	t.Parallel()
+
+	for name, see := range map[string]func(t *testing.T, eng *testEngine, rt *engineFlow, at func(string) string){
+		"a listing": func(t *testing.T, eng *testEngine, rt *engineFlow, _ func(string) string) {
+			t.Helper()
+			batch := buildPrimaryWatchBatch(nil, "cursor")
+			batch.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{
+				NamespaceID: eng.shortcutNamespaceID, Kind: syncshortcut.ShortcutTopologyObservationIncremental,
+				Upserts: []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "docs")},
+			}
+			require.NoError(t, rt.applyPoll(t.Context(), &batch))
+			assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a plan is asked for")
+		},
+		"a scan": func(t *testing.T, eng *testEngine, rt *engineFlow, at func(string) string) {
+			t.Helper()
+			bl, err := eng.store.Load(t.Context())
+			require.NoError(t, err)
+			_, _, err = rt.scanAndCommitLocal(t.Context(), bl) // the rows are not what changes
+			require.NoError(t, err)
+			require.NoError(t, os.RemoveAll(at("docs")))
+			require.NoError(t, eng.store.ApplyLocalStatePatch(t.Context(), nil, []string{"docs"}))
+			require.NoError(t, os.Rename(at("Alpha"), at("docs")))
+			seen, err := rt.observeLocalCurrentState(t.Context(), bl, true)
+			require.NoError(t, err)
+			ask, err := rt.applyLocalSnapshot(t.Context(), &syncobserve.LocalObservation{Rows: seen.Rows, SharedFolders: seen.SharedFolders})
+			require.NoError(t, err)
+			assert.True(t, ask, "a plan is asked for")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
+			bindTwoSharedFolders(t, eng, syncRoot)
+			at := func(name string) string { return filepath.Join(syncRoot, name) }
+			require.NoError(t, os.Mkdir(at("docs"), 0o700))
+			ownSyncedFolder(t, eng, "docs", "docs", "docs")
+			setupWatchEngine(t, eng)
+			rt := testEngineFlow(t, eng)
+			rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+
+			see(t, eng, rt, at)
+
+			record := sharedFolderRecord(t, eng, "a")
+			assert.Empty(t, record.StateDetail)
+			assert.FileExists(t, at(record.LocalPath+"/of-a"))
+			assert.False(t, record.SetAside())
+			assert.Contains(t, []string{"Alpha", "docs"}, record.Online.Name)
+		})
+	}
+}
+
+// A listing that has a shortcut, and says nothing new of it, asks for no plan.
+//
+// Validates: R-2.4.23, R-2.8.21
+func TestLoop_AListingWithAShortcutAsItWasAsksForNoPlan(t *testing.T) {
+	t.Parallel()
+
+	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
+	bindTwoSharedFolders(t, eng, syncRoot)
+	setupWatchEngine(t, eng)
+	rt := testEngineFlow(t, eng)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	batch := buildPrimaryWatchBatch(nil, "cursor")
+	batch.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{
+		NamespaceID: eng.shortcutNamespaceID, Kind: syncshortcut.ShortcutTopologyObservationIncremental,
+		Upserts: []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "Alpha")},
+	}
+
+	require.NoError(t, rt.applyPoll(t.Context(), &batch))
+
+	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "nothing is new, so nothing is planned")
 }
 
 // sharedFolderWaitingForTheUsersOwn is a drive with the shared folders of

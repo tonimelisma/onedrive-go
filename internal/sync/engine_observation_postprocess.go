@@ -46,13 +46,13 @@ func (rt *engineFlow) applyObservation(ctx context.Context, batch *syncobserve.R
 			return scheduleErr
 		}
 	}
-	placed := false
+	var shared placed
 	if shortcuts && ctx.Err() == nil { // a stopping watch leaves it to the next start
-		if placed, err = rt.placeSharedFolders(ctx, placementScan{}, true); err != nil {
+		if shared, err = rt.placeSharedFolders(ctx, placementScan{}, true); err != nil {
 			return fmt.Errorf("place shared folders: %w", err)
 		}
 	}
-	if (did.Changed || placed) && rt.resources.dirtyBuf != nil {
+	if (did.Changed || shared.asksForPlan()) && rt.resources.dirtyBuf != nil {
 		rt.resources.dirtyBuf.MarkDirty()
 	}
 
