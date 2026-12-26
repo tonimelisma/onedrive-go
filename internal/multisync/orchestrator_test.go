@@ -2585,7 +2585,7 @@ func TestRunOnce_ZeroDriveID_ReportsError(t *testing.T) {
 	require.Error(t, result.Startup.SkippedResults()[0].Err)
 	var unknown *driveops.UnknownDriveError
 	require.ErrorAs(t, result.Startup.SkippedResults()[0].Err, &unknown)
-	assert.Equal(t, testAccountEmail, unknown.AccountEmail)
+	assert.Equal(t, driveops.UnknownDriveError{Drive: cid, AccountEmail: testAccountEmail}, *unknown)
 }
 
 // Validates: R-2.9.1

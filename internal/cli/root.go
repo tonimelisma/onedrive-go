@@ -257,6 +257,7 @@ func (cc *CLIContext) Session(ctx context.Context) (*driveops.MountSession, erro
 	}
 
 	session, err := runtime.InteractiveSession(&driveops.MountSessionConfig{
+		Drive:               cc.Cfg.CanonicalID,
 		TokenOwnerCanonical: owner,
 		DriveID:             cc.Cfg.DriveID,
 		RemoteRootItemID:    cc.Cfg.RemoteRootItemID,
