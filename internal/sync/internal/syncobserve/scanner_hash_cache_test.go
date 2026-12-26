@@ -74,7 +74,7 @@ func scanWithCache(t *testing.T, syncRoot string, cache syncdomain.LocalHashCach
 	return result
 }
 
-func hashesByPath(result ScanResult) map[string]string {
+func hashesByPath(result *ScanResult) map[string]string {
 	out := map[string]string{}
 	for i := range result.Rows {
 		if result.Rows[i].ItemType == syncdomain.ItemTypeFile {
@@ -110,7 +110,7 @@ func TestFullScan_RecordedHashesSpareTheNextScanTheRead(t *testing.T) {
 	reads.Store(0)
 	second := scanWithCache(t, syncRoot, cache, &reads)
 	assert.Zero(t, reads.Load(), "the second scan reads nothing")
-	assert.Equal(t, hashesByPath(first), hashesByPath(second), "and reports the same hashes")
+	assert.Equal(t, hashesByPath(&first), hashesByPath(&second), "and reports the same hashes")
 	assert.Len(t, second.Changed, 4, "three new files and a new folder, as before")
 
 	// An edit that moves the mtime, and a same-size rewrite that keeps it
@@ -124,9 +124,9 @@ func TestFullScan_RecordedHashesSpareTheNextScanTheRead(t *testing.T) {
 	reads.Store(0)
 	third := scanWithCache(t, syncRoot, cache, &reads)
 	assert.Equal(t, int32(2), reads.Load(), "only the two changed files are read")
-	assert.NotEqual(t, hashesByPath(second)["a.txt"], hashesByPath(third)["a.txt"])
-	assert.NotEqual(t, hashesByPath(second)["b.txt"], hashesByPath(third)["b.txt"], "a rewrite with a restored mtime is not trusted")
-	assert.Equal(t, hashesByPath(second)["Docs/c.txt"], hashesByPath(third)["Docs/c.txt"])
+	assert.NotEqual(t, hashesByPath(&second)["a.txt"], hashesByPath(&third)["a.txt"])
+	assert.NotEqual(t, hashesByPath(&second)["b.txt"], hashesByPath(&third)["b.txt"], "a rewrite with a restored mtime is not trusted")
+	assert.Equal(t, hashesByPath(&second)["Docs/c.txt"], hashesByPath(&third)["Docs/c.txt"])
 }
 
 // Validates: R-2.2.8

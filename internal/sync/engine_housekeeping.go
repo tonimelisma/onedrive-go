@@ -2,27 +2,24 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
-	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// housekeeper runs the engine's non-critical cleanup: leftover download
-// files and expired upload session files, after each sync pass. It owns the
+// housekeeper runs the engine's non-critical cleanup: the leftover download
+// files each look finds, and expired upload session files. It owns the
 // failure streak of each step. Only the goroutine running the engine's
 // RunOnce or RunWatch calls it, so its state is plain fields.
 type housekeeper struct {
 	syncTree      *synctree.Root
-	transfers     *driveops.TransferManager // the downloads whose partials a watch drops; nil keeps none
-	store         *syncstore.SyncStore      // the downloads still due; nil has none
 	sessionStore  *driveops.SessionStore
 	contentFilter syncdomain.ContentFilterConfig
 	roots         *protectedRootSet
@@ -42,65 +39,23 @@ type housekeeper struct {
 // run's goroutine, so a one-shot sync that runs it has cleaned up before
 // RunOnce returns.
 //
-// The transfer-artifact cleanup walks everything but the protected roots, and
-// removes the owned partials it finds but those of downloads still due; with
-// releasing, before a removed shared folder's tree is released, it removes
-// every one. It runs only when the protected-root list was refreshed for this
-// pass: a stale list could let the parent delete a child mount's in-flight
-// partials.
+// With releasing, before a removed shared folder's tree is released, it removes
+// every partial of the client but those in the protected roots, and only when
+// their list was refreshed for this pass: a stale one could let the parent
+// delete a child mount's in-flight partials.
 func (h *housekeeper) afterSync(ctx context.Context, releasing bool) {
 	start := h.now()
 	h.logger.Debug("housekeeping starting")
-	refreshed := h.refreshRoots(ctx)
-	if refreshed {
-		resumes, err := h.partialsStillDue(ctx)
-		if releasing {
-			resumes, err = nil, nil
-		}
-		h.cleanTransferArtifacts(resumes, err)
+	if releasing && h.refreshRoots(ctx) {
+		h.reportPartials(driveops.CleanStalePartials(h.syncTree, h.logger, driveops.PartialCleanupOptions{
+			SkipDirs:     partialCleanupSkipDirs(h.contentFilter, h.roots.current()),
+			IncludedDirs: h.contentFilter.IncludedDirs,
+		}))
 	}
+	h.cleanSessions()
 	h.logger.Debug("housekeeping complete",
-		slog.Bool("checked_transfer_leftovers", refreshed),
 		slog.Duration("duration", h.now().Sub(start)),
 	)
-}
-
-// afterReplan removes the partials a running watch keeps for downloads the
-// plan just built no longer holds: the file changed hands, moved or went on
-// OneDrive since the attempt that left the partial. It walks the tree only
-// when there is one, since a folder that moved took its partials along. No
-// action runs while the watch replans, so no download holds a partial.
-func (h *housekeeper) afterReplan(ctx context.Context) {
-	if h.transfers == nil || !h.transfers.KeepsPartialsBeyond(nil) {
-		return
-	}
-	resumes, err := h.partialsStillDue(ctx)
-	if err != nil || !h.transfers.KeepsPartialsBeyond(resumes) || !h.refreshRoots(ctx) {
-		return
-	}
-	h.cleanTransferArtifacts(resumes, nil)
-	h.transfers.ForgetPartialsBeyond(resumes)
-}
-
-// partialsStillDue returns which partials belong to a download that failed or
-// waits for a block scope, and is recorded to be tried again. With the record
-// unreadable every partial counts as one, so none is lost, and the error says so.
-func (h *housekeeper) partialsStillDue(ctx context.Context) (func(partialPath string) bool, error) {
-	if h.store == nil {
-		return driveops.ResumesDownloadsOf(nil), nil
-	}
-	saved, err := h.store.ListSavedWork(ctx)
-	if err != nil {
-		return func(string) bool { return true }, fmt.Errorf("read the downloads still due: %w", err)
-	}
-	var targets []string
-	for i := range saved {
-		if saved[i].Side == syncdecide.Here && (saved[i].Kind == syncdecide.Make || saved[i].Kind == syncdecide.Write) {
-			targets = append(targets, saved[i].Path)
-		}
-	}
-
-	return driveops.ResumesDownloadsOf(targets), nil
 }
 
 // streakReport names one repeated step's failure streak and the three lines
@@ -186,44 +141,57 @@ func (h *housekeeper) refreshRoots(ctx context.Context) bool {
 	return err == nil
 }
 
-// cleanTransferArtifacts removes leftover download files from the sync tree
-// and expired upload session files from the session store. Neither can fail
-// a pass. Each of the two reports everything it could not remove in one line,
-// once per streak (R-6.6.30): what cannot be removed now is still there the
-// next time. What it did remove is said whenever there was something. It
-// reads the protected roots through their set's lock: a parent's final-drain
-// acknowledgement can rederive them from the orchestrator's goroutine while
-// this runs. The partials resumes names stay; dueErr is why that is every one.
-func (h *housekeeper) cleanTransferArtifacts(resumes func(partialPath string) bool, dueErr error) {
-	result := driveops.CleanTransferArtifacts(h.syncTree, h.sessionStore, h.logger,
-		driveops.TransferArtifactCleanupOptions{
-			SkipDirs:     transferArtifactCleanupSkipDirs(h.contentFilter, h.roots.current()),
-			IncludedDirs: h.contentFilter.IncludedDirs,
-			Resumes:      resumes,
-		},
-	)
+// removePartials removes the partial files at paths, which the plan just made
+// wants no more, before its downloads start: no step holds one.
+func (h *housekeeper) removePartials(paths []string) {
+	removed := 0
+	var failures []error
+	for _, path := range paths {
+		err := h.syncTree.Remove(h.syncTree.Spelling(path))
+		switch {
+		case err == nil:
+			h.logger.Debug("deleted stale partial file", slog.String("path", path))
+			removed++
+		case !errors.Is(err, fs.ErrNotExist): // one gone since the look is nobody's concern
+			failures = append(failures, fmt.Errorf("leftover download file: %w", err))
+		}
+	}
+	h.reportPartials(removed, errors.Join(failures...))
+}
 
+// reportPartials says what a cleanup of leftover download files did. It cannot
+// fail a pass, and says everything it could not remove in one line, once
+// per streak (R-6.6.30): that is still there the next time.
+func (h *housekeeper) reportPartials(removed int, err error) {
 	reportStreakOutcome(h.logger, streakReport{
 		failing:   &h.partialCleanupFailing,
 		warn:      "Could not remove every leftover download file; the rest stay until this is fixed",
 		repeat:    "could not remove every leftover download file (still failing)",
 		recovered: "leftover download files can be removed again",
-	}, localpath.JoinOnOneLine(result.PartialsErr, dueErr))
-	if result.PartialsRemoved > 0 {
-		h.logger.Info("cleaned stale partial files", slog.Int("count", result.PartialsRemoved))
+	}, err)
+	if removed > 0 {
+		h.logger.Info("cleaned stale partial files", slog.Int("count", removed))
 	}
+}
 
+// cleanSessions removes expired upload session files, and reports like
+// reportPartials.
+func (h *housekeeper) cleanSessions() {
+	if h.sessionStore == nil {
+		return
+	}
+	removed, err := h.sessionStore.CleanStale()
 	reportStreakOutcome(h.logger, streakReport{
 		failing:   &h.sessionCleanupFailing,
 		warn:      "Could not remove every expired upload session file; the rest stay until this is fixed",
 		repeat:    "could not remove every expired upload session file (still failing)",
 		recovered: "expired upload session files can be removed again",
-	}, result.SessionsErr)
-	if result.SessionsRemoved > 0 {
-		h.logger.Info("cleaned stale upload sessions", slog.Int("count", result.SessionsRemoved))
+	}, err)
+	if removed > 0 {
+		h.logger.Info("cleaned stale upload sessions", slog.Int("count", removed))
 	}
 }
 
-func transferArtifactCleanupSkipDirs(filter syncdomain.ContentFilterConfig, protectedRoots []syncshortcut.ProtectedRoot) []string {
+func partialCleanupSkipDirs(filter syncdomain.ContentFilterConfig, protectedRoots []syncshortcut.ProtectedRoot) []string {
 	return append(syncshortcut.ProtectedRootPaths(protectedRoots), filter.IgnoredDirs...)
 }

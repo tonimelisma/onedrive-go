@@ -42,28 +42,20 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 	}
 
 	var placed os.FileInfo
-	remote := &work.there().Facts
-	opts := driveops.DownloadOpts{
-		RemoteHash:      remote.Hash,
-		RemoteMtime:     syncdomain.RemoteModTime(remote.ModTime),
-		RemoteSize:      remote.Size,
-		RemoteSizeKnown: !remote.SizeUnknown,
-		RemoteETag:      remote.ETag,
+	opts := work.download()
+	opts.Target = syncDownloadTarget{Root: e.syncTree}
+	opts.Progress = e.transferBytes(work)
+	opts.ReadyToPublish = func(partial string) error {
+		file, err := e.syncTree.Lstat(partial)
+		if err != nil {
+			return fmt.Errorf("reading the finished download: %w", normalizeSyncTreePathError(err))
+		}
+		placed = file
+		if err := e.notePublishing(ctx, work, file); err != nil {
+			return err
+		}
 
-		Target:   syncDownloadTarget{Root: e.syncTree},
-		Progress: e.transferBytes(work),
-		ReadyToPublish: func(partial string) error {
-			file, err := e.syncTree.Lstat(partial)
-			if err != nil {
-				return fmt.Errorf("reading the finished download: %w", normalizeSyncTreePathError(err))
-			}
-			placed = file
-			if err := e.notePublishing(ctx, work, file); err != nil {
-				return err
-			}
-
-			return e.validateDownloadTargetPrecondition(ctx, work, target)
-		},
+		return e.validateDownloadTargetPrecondition(ctx, work, target)
 	}
 
 	result, err := e.transferMgr.DownloadToFile(ctx, driveID, work.ItemID(), target, opts)
@@ -76,6 +68,29 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 	}
 
 	return e.downloaded(work, target, placed, result)
+}
+
+// download is what a download of the step's file is to bring.
+func (w *StepWork) download() driveops.DownloadOpts {
+	remote := &w.there().Facts
+
+	return driveops.DownloadOpts{
+		RemoteHash:      remote.Hash,
+		RemoteMtime:     syncdomain.RemoteModTime(remote.ModTime),
+		RemoteSize:      remote.Size,
+		RemoteSizeKnown: !remote.SizeUnknown,
+		RemoteETag:      remote.ETag,
+	}
+}
+
+// Partial is the partial file the step's download goes on from, by rooted path,
+// or empty when the step downloads nothing.
+func (w *StepWork) Partial() string {
+	if w.Step.Side != syncdecide.Here || w.Step.Kind != syncdecide.Make && w.Step.Kind != syncdecide.Write {
+		return ""
+	}
+
+	return driveops.DownloadPartialPath(w.Path, w.download())
 }
 
 // notePublishing notes the identity of file, the finished download, by which the

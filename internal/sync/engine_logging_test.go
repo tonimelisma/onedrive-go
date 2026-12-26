@@ -118,12 +118,12 @@ func TestEngineLog_RecordsEachPhaseOfAPassAndNoChangeListPosition(t *testing.T) 
 		"plan built":                        {key: "actions", value: "2"},
 		"plan executed":                     {key: "succeeded", value: "2"},
 		"sync pass complete":                {key: "succeeded", value: "2"},
-		"housekeeping complete":             {key: "checked_transfer_leftovers", value: "true"},
 	} {
 		record := requireOneRecord(t, capture, message, "")
 		assert.Equal(t, count.value, record.Attrs[count.key], message)
 		assert.NotEmpty(t, record.Attrs["duration"], message)
 	}
+	assert.NotEmpty(t, requireOneRecord(t, capture, "housekeeping complete", "").Attrs["duration"])
 	decision := requireOneRecord(t, capture, "chose between a full check of OneDrive and its change list", "")
 	assert.Equal(t, "no saved change-list position", decision.Attrs["reason"])
 

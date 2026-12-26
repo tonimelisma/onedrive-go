@@ -751,13 +751,14 @@ but a removed shared folder's final drain is clean only when
 ### Post-Sync Housekeeping
 
 The engine's `housekeeper` (`engine_housekeeping.go`) owns this cleanup and
-every step's failure streak. Its `afterSync` runs once when a one-shot
-run that executed something ends, once when a final drain that releases its
-tree ends, executed or not, so a partial an earlier run left never keeps the
-tree (`TestRunOnce_FinalDrainRemovesALeftoverDownloadPartialFirst`), and once
-when a watch's bootstrap sync settles: the transfer-artifact cleanup
-(`driveops.CleanTransferArtifacts`, owned partials and expired upload
-sessions). All of it is best effort, and an engine can run a step many times, so a
+every step's failure streak. Leftover partial files go with the plan of the look
+that met them (`removePartials`, drive-transfers.md, Cleanup). `afterSync`
+removes expired upload sessions, once when a one-shot run that executed
+something ends and once when a watch's bootstrap sync settles; and once when a
+final drain that releases its tree ends, executed or not, it also removes every
+partial left in the tree, so none keeps it
+(`TestRunOnce_FinalDrainRemovesALeftoverDownloadPartialFirst`).
+All of it is best effort, and an engine can run a step many times, so a
 failure that stays would warn each time. Each step therefore reports a
 persistent failure once per streak (R-6.6.30) through one helper,
 `reportStreakOutcome`, which the release of a removed shared folder's
@@ -765,26 +766,22 @@ local copy uses too: one Warn when the streak starts, Debug on
 repeats, Info once when the step works again. What a step did remove is a
 separate Info with the count, failure or not:
 
-- the artifact cleanup removes only owned partials: another program's
+- only partials of the client are removed: another program's
   `*.partial` is junk to sync under `ignore_junk_files` but never the
   cleanup's to delete
   (`TestPostSyncHousekeeping_KeepsOtherProgramsPartialsWithJunkFilterOn`)
-- the artifact cleanup keeps the partials of downloads still due
-  (drive-transfers.md, Cleanup) and removes every other owned one outside the
-  protected roots, whatever its age; before a removed shared folder's tree is
-  released it removes them all. It runs only when the protected-root refresh succeeded for this pass. A refresh failure
-  skips the cleanup for the pass instead of walking with a stale list, which
-  could delete a child mount's in-flight partials
+- a look does not enter the folders of the shared folders, so a plan removes no
+  partial of theirs. The walk before a release skips them by the protected-root
+  list, and runs only when that was refreshed for this pass: a stale one could
+  let it delete a child mount's in-flight partials
   (`housekeeper.rootRefreshFailing`)
-- the partial cleanup and the session cleanup each go on past what they cannot
-  remove and hand every failure back, joined, beside the count they did
-  remove; `driveops` logs no failure itself, because only the engine knows
-  whether one is new (`housekeeper.partialCleanupFailing`,
-  `housekeeper.sessionCleanupFailing`). The partial cleanup used to warn once per
-  stuck file and return nothing; each cleanup is now one line with every
-  failure joined. A partial that is gone by the time the cleanup reaches it is
-  neither a failure nor counted
+- each cleanup goes on past what it cannot remove and reports every failure in
+  one line, beside the count it did remove
+  (`housekeeper.partialCleanupFailing`, `housekeeper.sessionCleanupFailing`). A
+  partial that is gone by the time the cleanup reaches it is neither a failure
+  nor counted
   (`TestPostSyncHousekeeping_WarnsOncePerStreakWhenLeftoversCannotBeRemoved`,
+  `TestHousekeeper_RemovePartialsWarnsOncePerStreak`,
   `TestCleanStalePartials_ReturnsEveryPartialItCannotRemove`)
 - a watch's bootstrap runs `afterSync` before its loop can make the
   first full check (`TestRunWatch_HousekeepingRunsBeforeTheFirstFullCheck`)

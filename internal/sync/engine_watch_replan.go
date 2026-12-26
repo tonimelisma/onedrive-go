@@ -49,13 +49,12 @@ func (rt *engineFlow) runSteadyStateReplan(
 
 	planStart := rt.deps.now()
 	rt.emitRuntimeDebugEvent(engineDebugEventPlanningStarted, "", 0, replanStart)
-	runtime, err := rt.runSteadyStateCurrentPlan(ctx, p.mode, gone)
+	runtime, err := rt.runSteadyStateCurrentPlan(ctx, p.mode, localLook{goneFolders: gone, partials: localResult.Partials})
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhasePlanning, planStart, rt.totalWorkers())
 	if err != nil {
 		return false, rt.finishSteadyStateReplanStep(ctx, "build_current_plan", err)
 	}
 	rt.emitRuntimeDebugEvent(engineDebugEventPlanningFinished, "", 0, planStart)
-	rt.upkeep.afterReplan(ctx)
 
 	installStart := rt.deps.now()
 	planned := runtime.Plan.Count() // the install takes the actions out of the plan

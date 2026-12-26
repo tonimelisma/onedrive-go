@@ -207,7 +207,6 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	}
 	e.upkeep = &housekeeper{
 		syncTree:      syncTree,
-		store:         bm,
 		sessionStore:  sessionStore,
 		contentFilter: cfg.ContentFilter,
 		roots:         e.protectedRoots,
@@ -221,7 +220,6 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 
 	e.permHandler = newEnginePermissionHandler(e, cfg, syncTree)
 	transfers := newEngineTransfers(cfg, sessionStore, e.nowFunc)
-	e.upkeep.transfers = transfers
 	execCfg, execErr := newEngineExecutorConfig(cfg, syncTree, transfers, rootIdentity, e)
 	if execErr != nil {
 		return nil, execErr

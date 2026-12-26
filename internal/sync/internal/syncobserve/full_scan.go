@@ -37,6 +37,8 @@ type fullScan struct {
 	changed []syncdomain.LocalStateRow
 	jobs    []hashJob
 	skipped []syncdomain.SkippedItem
+	// partials are the partial files met of the client's own downloads.
+	partials []string
 	// names is every entry the walk accepts, under its on-disk spelling: the
 	// collision phase compares new and changed entries against it.
 	names ScanNames

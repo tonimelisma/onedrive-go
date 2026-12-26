@@ -733,7 +733,7 @@ func (o *LocalObserver) TrySendLocalTruthSuspect(ctx context.Context, reason str
 // hint retired the admitted plan at every safety scan during a backlog
 // (R-2.8.21) and, with a replan slower than the safety interval, starved
 // dispatch entirely.
-func (o *LocalObserver) TrySendFullLocalSnapshot(ctx context.Context, result ScanResult) {
+func (o *LocalObserver) TrySendFullLocalSnapshot(ctx context.Context, result *ScanResult) {
 	o.TrySendLocalObservationBatch(ctx, &LocalObservation{
 		Kind:          LocalSnapshot,
 		Rows:          result.Rows,

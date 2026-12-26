@@ -2166,19 +2166,22 @@ func TestTransferManager_DiskSpaceCheck(t *testing.T) {
 func TestDownloadPartialName_FitsLocalNameLimit(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, ".onedrive-go.report.pdf.partial", downloadPartialName("report.pdf", ""))
+	assert.Equal(t, ".onedrive-go.report.pdf.partial", downloadPartialName("report.pdf", "", DownloadOpts{}))
 
 	long := strings.Repeat("w", 246) + ".txt" // 250 bytes: valid locally
-	partial := downloadPartialName(long, "")
+	partial := downloadPartialName(long, "", DownloadOpts{})
 	assert.LessOrEqual(t, len(partial), maxLocalNameBytes)
 	assert.True(t, synctree.IsOwnedTransferArtifactName(partial))
-	assert.Equal(t, partial, downloadPartialName(long, ""), "deterministic, so a resume finds the same partial")
-	assert.NotEqual(t, partial, downloadPartialName(strings.Repeat("w", 246)+".TXT", ""), "different names never share a partial")
+	assert.Equal(t, partial, downloadPartialName(long, "", DownloadOpts{}), "deterministic, so a resume finds the same partial")
+	assert.NotEqual(t, partial, downloadPartialName(strings.Repeat("w", 246)+".TXT", "", DownloadOpts{}), "different names never share a partial")
 
 	japanese := strings.Repeat("日本", 42) // 252 bytes of multi-byte runes
-	partial = downloadPartialName(japanese, "")
+	partial = downloadPartialName(japanese, "", DownloadOpts{})
 	assert.LessOrEqual(t, len(partial), maxLocalNameBytes)
 	assert.True(t, utf8.ValidString(partial), "truncation keeps whole runes")
+
+	assert.Equal(t, ".onedrive-go-get.report.pdf.partial", downloadPartialName("report.pdf", "", DownloadOpts{ForCommand: true}),
+		"no sync takes a command's partial for its own")
 }
 
 // Validates: R-5.6.5
@@ -2350,7 +2353,7 @@ func TestDownloadToFile_FsyncsBeforeRenameAndSyncsDirAfter(t *testing.T) {
 	// entry must be on disk first: after a power cut the next pass would
 	// trust an empty file, or upload it over the good remote copy.
 	// The mtime is set before the fsync so the flush makes it durable too.
-	partial := downloadPartialName("f.txt", partialVersionTag(DownloadOpts{RemoteHash: tmHashBytes(content)}))
+	partial := DownloadPartialPath("f.txt", DownloadOpts{RemoteHash: tmHashBytes(content)})
 	// The first open looks for a partial to resume, the second makes one.
 	assert.Equal(t, []string{"open-partial", "open-partial", "chtimes", "reopen-partial", "fsync:" + partial, "rename", "syncdir:folder"}, target.steps)
 }
@@ -2819,39 +2822,6 @@ func TestDownloadToFile_AnInterruptedFirstAttemptKeepsItsPartial(t *testing.T) {
 			assert.Equal(t, "first half", string(got))
 		})
 	}
-}
-
-// A file that changes on OneDrive after its download was interrupted leaves
-// no partial of the old version once the new one arrived.
-//
-// Validates: R-5.2.2
-func TestDownloadToFile_AnotherVersionReplacesTheInterruptedOnesPartial(t *testing.T) {
-	t.Parallel()
-
-	interrupted := true
-	dl := &tmMockDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
-		n, err := io.WriteString(w, "content")
-		if err == nil && interrupted {
-			err = io.ErrUnexpectedEOF
-		}
-
-		return int64(n), err
-	}}
-	tm := newTestTM(dl, &tmMockUploader{}, nil)
-	dir := t.TempDir()
-	targetPath := filepath.Join(dir, "a.txt")
-	_, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, DownloadOpts{RemoteETag: "v1"})
-	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
-	require.FileExists(t, DownloadPartialPath(targetPath, DownloadOpts{RemoteETag: "v1"}))
-
-	interrupted = false
-	_, err = tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, DownloadOpts{RemoteETag: "v2"})
-
-	require.NoError(t, err)
-	entries, err := os.ReadDir(dir)
-	require.NoError(t, err)
-	require.Len(t, entries, 1)
-	assert.Equal(t, "a.txt", entries[0].Name())
 }
 
 // refusingDisk is a partial on a disk with no room left.

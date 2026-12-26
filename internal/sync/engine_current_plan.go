@@ -25,11 +25,11 @@ func (rt *engineFlow) runCurrentPlan(
 	opts RunOptions,
 ) (*runtimePlan, error) {
 	observeStart := rt.deps.now()
-	gone, err := rt.observeAndCommitCurrentState(ctx, bl, opts.FullReconcile)
+	seen, err := rt.observeAndCommitCurrentState(ctx, bl, opts.FullReconcile)
 	if err != nil {
 		return nil, err
 	}
-	observation, err := rt.readCurrentObservation(ctx, rt.deps.store, gone)
+	observation, err := rt.readCurrentObservation(ctx, rt.deps.store, seen)
 	if err != nil {
 		return nil, err
 	}
@@ -56,14 +56,13 @@ func (rt *engineFlow) runDryRunCurrentPlan(
 
 // runSteadyStateCurrentPlan plans on the local truth the replan just
 // refreshed and the remote truth the observers committed before it: this pass
-// observed the local tree only, and gone is the shared folders whose folder it found
-// nowhere.
+// observed the local tree only, and seen is what it found there.
 func (rt *engineFlow) runSteadyStateCurrentPlan(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
-	gone map[string]bool,
+	seen localLook,
 ) (*runtimePlan, error) {
-	observation, err := rt.readCurrentObservation(ctx, rt.deps.store, gone)
+	observation, err := rt.readCurrentObservation(ctx, rt.deps.store, seen)
 	if err != nil {
 		return nil, err
 	}
@@ -81,6 +80,16 @@ type currentObservation struct {
 	shortcuts        placementScan
 	deletedShortcuts []syncdomain.HeldDelete
 	sharedFolders    int
+	// partials are the partial files of downloads the look met.
+	partials []string
+}
+
+// localLook is what a look at the sync folder found that is not in the store:
+// the shared folders whose folder it found nowhere, by record ID, and the partial
+// files of downloads it met.
+type localLook struct {
+	goneFolders map[string]bool
+	partials    []string
 }
 
 // heldShortcut is the held delete of one of the deleted shortcuts.
@@ -143,6 +152,8 @@ type runtimePlan struct {
 	Progress Progress
 	// Gaps is what another look may settle.
 	Gaps lookGaps
+	// Leftovers are the partial files no download of the plan goes on from.
+	Leftovers []string
 	// Shortcuts is what the delete-safety hold said of the shortcuts whose shared
 	// folders' folders the user deleted.
 	Shortcuts placementScan
@@ -157,20 +168,21 @@ func (flow *engineFlow) observeAndCommitCurrentState(
 	ctx context.Context,
 	bl syncdomain.SyncedState,
 	fullReconcile bool,
-) (gone map[string]bool, err error) {
+) (localLook, error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
-	if remoteErr := flow.observeAndCommitRemoteCurrentState(ctx, fullReconcile); remoteErr != nil {
-		return nil, remoteErr
+	if err := flow.observeAndCommitRemoteCurrentState(ctx, fullReconcile); err != nil {
+		return localLook{}, err
 	}
 
 	flow.deps.progress(Progress{Kind: ProgressCheckingLocal})
-	if _, gone, err = flow.refreshAndCommitLocalCurrentState(ctx, bl); err != nil {
-		return nil, err
+	result, gone, err := flow.refreshAndCommitLocalCurrentState(ctx, bl)
+	if err != nil {
+		return localLook{}, err
 	}
 
 	flow.deps.progress(Progress{Kind: ProgressPlanning})
 
-	return gone, nil
+	return localLook{goneFolders: gone, partials: result.Partials}, nil
 }
 
 func (flow *engineFlow) observeAndCommitRemoteCurrentState(ctx context.Context, fullReconcile bool) error {
@@ -292,16 +304,16 @@ func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementSc
 }
 
 // decideAsLookedAt makes the decision that the plan will be made of, to be asked: only
-// what OneDrive answered for it is saved, and none of it is carried out. gone is the
-// shared folders whose folder the scan found nowhere. A delete that the user has just
-// confirmed counts as held until the plan has taken the confirmation.
-func (flow *engineFlow) decideAsLookedAt(gone map[string]bool) func(context.Context) (*syncdecide.Work, error) {
+// what OneDrive answered for it is saved, and none of it is carried out. seen is what the
+// scan before it found. A delete that the user has just confirmed counts as held until
+// the plan has taken the confirmation.
+func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (*syncdecide.Work, error) {
 	return func(ctx context.Context) (*syncdecide.Work, error) {
 		start := flow.deps.now()
 		if err := flow.roots.refresh(ctx); err != nil {
 			return nil, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
 		}
-		observation, err := flow.readCurrentObservation(ctx, flow.deps.store, gone)
+		observation, err := flow.readCurrentObservation(ctx, flow.deps.store, seen)
 		if err != nil {
 			return nil, err
 		}
@@ -364,7 +376,7 @@ func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 		return syncobserve.ScanResult{}, nil, err
 	}
 	scan := scanned(&seen)
-	scan.decide = flow.decideAsLookedAt(seen.Gone)
+	scan.decide = flow.decideAsLookedAt(localLook{goneFolders: seen.Gone, partials: localResult.Partials})
 	shared, err := flow.placeSharedFolders(ctx, scan, seen.Changed)
 	if err != nil {
 		return syncobserve.ScanResult{}, nil, err
@@ -514,28 +526,28 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 		return nil, fmt.Errorf("sync: committing dry-run local snapshot to scratch store: %w", commitErr)
 	}
 
-	return flow.readCurrentObservation(ctx, scratchStore, nil)
+	return flow.readCurrentObservation(ctx, scratchStore, localLook{})
 }
 
-// readCurrentObservation reads from store what a plan is made from. goneFolders is
-// the shared folders whose folder the scan before it found nowhere, by record ID.
+// readCurrentObservation reads from store what a plan is made from, after
+// the look at the sync folder that found seen.
 func (flow *engineFlow) readCurrentObservation(
-	ctx context.Context, store *syncstore.SyncStore, goneFolders map[string]bool,
+	ctx context.Context, store *syncstore.SyncStore, seen localLook,
 ) (*currentObservation, error) {
-	shortcuts := placementScan{gone: goneFolders}
+	shortcuts := placementScan{gone: seen.goneFolders}
 	deletedShortcuts, sharedFolders, err := flow.shortcuts.deletedHere(ctx, shortcuts)
 	if err != nil {
 		return nil, err
 	}
 	flow.roots.letGoOnline(deletedShortcuts)
-	items, err := flow.readItemLook(ctx, store, goneFolders)
+	items, err := flow.readItemLook(ctx, store, seen.goneFolders)
 	if err != nil {
 		return nil, err
 	}
 
 	return &currentObservation{
 		items: items, observedPaths: len(items.known.Items),
-		shortcuts: shortcuts, deletedShortcuts: deletedShortcuts, sharedFolders: sharedFolders,
+		shortcuts: shortcuts, deletedShortcuts: deletedShortcuts, sharedFolders: sharedFolders, partials: seen.partials,
 	}, nil
 }
 
@@ -558,6 +570,7 @@ func (flow *engineFlow) buildRuntimePlan(
 	if reconcileErr := flow.reconcileRuntimeState(ctx, runtime.Plan); reconcileErr != nil {
 		return nil, reconcileErr
 	}
+	flow.upkeep.removePartials(runtime.Leftovers)
 	if len(runtime.Shortcuts.deletes) > 0 {
 		if _, placeErr := flow.placeSharedFolders(ctx, runtime.Shortcuts, true); placeErr != nil {
 			return nil, placeErr

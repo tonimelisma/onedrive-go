@@ -598,8 +598,8 @@ func TestRunOnce_FinalDrainRemovesBundledJunkUnderTheConfiguredRule(t *testing.T
 // Validates: R-2.4.8
 //
 // A download partial an earlier run left is the transfer machinery's own, one
-// a later download could resume included, and the post-sync artifact cleanup removes it before the release, even in a
-// drain that executed nothing; otherwise it would keep the tree on every
+// a later download could resume and one of a command included, and the drain removes it before the
+// release, even when it executed nothing; otherwise it would keep the tree on every
 // drain as a name sync reserves.
 //
 //stress:repeat
@@ -608,6 +608,7 @@ func TestRunOnce_FinalDrainRemovesALeftoverDownloadPartialFirst(t *testing.T) {
 
 	_, eng, syncRoot := newReleaseScenario(t, nil)
 	syncfixture.WriteLocalFile(t, syncRoot, "Docs/.onedrive-go.a.txt~v0123456789ab.partial", "half a download\n")
+	syncfixture.WriteLocalFile(t, syncRoot, "Docs/.onedrive-go-get.a.txt~v0123456789ab.partial", "half a get\n")
 
 	report := runReleaseDrain(t, eng)
 
