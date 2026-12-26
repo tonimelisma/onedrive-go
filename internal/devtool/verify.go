@@ -111,7 +111,7 @@ type VerifyOptions struct {
 	Cores           int
 	E2ELogDir       string
 	SummaryJSONPath string
-	// VerifyLogDir is where a failed go test step keeps its full output
+	// VerifyLogDir is where a failed step keeps its full output
 	// (--verify-log-dir). Empty is .verify-logs under RepoRoot.
 	VerifyLogDir       string
 	DOD                bool
@@ -159,7 +159,7 @@ type VerifyStepSummary struct {
 	SlowTests  []StressSlowTestSummary `json:"slow_tests,omitempty"`
 	// FailedTests names the top-level tests of a failed step.
 	FailedTests []string `json:"failed_tests,omitempty"`
-	// LogPath is the file that kept the full output of a failed go test step.
+	// LogPath is the file that kept the full output of a failed step.
 	LogPath string `json:"log_path,omitempty"`
 }
 
@@ -179,7 +179,7 @@ type verifySummaryCollector struct {
 	summaryJSONPath string
 	e2eLogDir       string
 	startedAt       time.Time
-	// stepLogs keeps the output of every go test step; nil keeps none.
+	// stepLogs keeps the output of every step.
 	stepLogs *stepLogs
 }
 
@@ -866,7 +866,6 @@ func verifyStepNames() []verifyStepName {
 		workflowLintStepName,
 		deadCodeStepName,
 		outputBoundariesStepName,
-		testConventionsStepName,
 		specGovernsStepName,
 		requirementTraceabilityStepName,
 		markdownLinksStepName,
@@ -890,28 +889,6 @@ func verifyStepNames() []verifyStepName {
 		seedsStepName,
 		failedTestRerunStepName,
 	}
-}
-
-// runsGoTest reports whether the step runs go test, whose output is kept in a
-// log of its own and names the step's failed tests. A step that runs no go
-// test (the format, lint and rule checks, the builds, the tagged vet, the
-// coverage gate, the compile of the full live suite) fails in a way no test
-// names. The switch names every step of the set, so a new step must say which
-// it is (TestVerifyStepNamesSayWhetherTheyRunGoTest); a name outside the set
-// runs none.
-func (name verifyStepName) runsGoTest() bool {
-	switch name {
-	case unitTestsStepName, shortUnitTestsStepName, changedUnitTestsStepName, authPreflightStepName, fastFixturePreflightStepName,
-		fastE2EStepName, fullFixturePreflightStepName, fullE2EStepName, integrationStepName,
-		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName, seedsStepName, failedTestRerunStepName:
-		return true
-	case formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,
-		specGovernsStepName, requirementTraceabilityStepName, markdownLinksStepName, namedIdentifiersStepName, buildStepName,
-		taggedVetStepName, coverageStepName, fullE2ECompileStepName:
-		return false
-	}
-
-	return false
 }
 
 // verifyStep is one named step of a verify profile, recorded in the summary
@@ -959,7 +936,6 @@ func everyLintSteps(passes []lintPass, scope lintScope) []verifyStep {
 // The repository rules' steps.
 const (
 	outputBoundariesStepName        verifyStepName = "output-boundaries"
-	testConventionsStepName         verifyStepName = "test-conventions"
 	specGovernsStepName             verifyStepName = "spec-governs"
 	requirementTraceabilityStepName verifyStepName = "requirement-traceability"
 	markdownLinksStepName           verifyStepName = "markdown-links"
@@ -967,13 +943,12 @@ const (
 )
 
 // repoRuleSteps are the repository's static rules that lint cannot state: the
-// flattened-error-attribute, integration-test-name, spec-ownership,
-// traceability, Markdown-link and named-identifier checks. They
-// take seconds, so every profile that builds the tree runs them.
+// flattened-error-attribute, spec-ownership, traceability, Markdown-link and
+// named-identifier checks. They take seconds, so every profile that builds
+// the tree runs them.
 func repoRuleSteps() []verifyStep {
 	return []verifyStep{
 		{name: outputBoundariesStepName, run: runOutputBoundaries},
-		{name: testConventionsStepName, run: runTestConventions},
 		{name: specGovernsStepName, run: runSpecGoverns},
 		{name: requirementTraceabilityStepName, run: runRequirementTraceability},
 		{name: markdownLinksStepName, run: runMarkdownLinks},
@@ -1033,12 +1008,13 @@ func runEveryVerifyStep(
 }
 
 // The integration tier's build tag and the name prefix of its tests. The tier
-// runs `-run=^TestIntegration_`, and the test-convention check holds every
-// test of a file built with the tag to the prefix, so the pattern cannot
-// silently leave a new integration test out.
+// runs `-run=^TestIntegration_` over one package, and
+// TestEveryIntegrationTestIsOneTheTierRuns holds every test of a file built
+// with the tag to both, so the tier cannot silently leave a new one out.
 const (
 	integrationBuildTag   = "integration"
 	integrationTestPrefix = "TestIntegration_"
+	integrationTestDir    = "internal/graph"
 )
 
 // integrationStepName names the integration tier's one step.
@@ -1059,8 +1035,7 @@ func runIntegration(
 
 		// The integration tests only: graph's untagged unit tests belong to
 		// the unit tiers, and running them here would pass the tier when no
-		// integration test ran. The test-convention check keeps every test of
-		// an integration-tagged file under the prefix this pattern selects.
+		// integration test ran.
 		_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "integration tests",
 			"test",
 			"-tags="+integrationBuildTag,
@@ -1068,7 +1043,7 @@ func runIntegration(
 			"-v",
 			"-run=^"+integrationTestPrefix,
 			"-timeout="+integrationTimeout,
-			"./internal/graph/...",
+			"./"+integrationTestDir+"/...",
 		)
 
 		return err

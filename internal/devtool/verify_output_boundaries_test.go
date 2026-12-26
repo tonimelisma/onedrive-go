@@ -10,36 +10,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// outputBoundaryAllowedSamples is a file of every kind outputBoundaryFileAllowed
-// allows: the CLI's two writer files, a test, the verification tool, the live
-// suite and testutil.
-func outputBoundaryAllowedSamples() []string {
-	return []string{
-		"internal/cli/root.go", "internal/cli/format.go", "internal/config/write_test.go",
-		"internal/devtool/verify.go", "cmd/devtool/main.go", "e2e/helpers.go", "testutil/testenv.go",
-	}
-}
-
-// outputBoundaryBoundSamples are product files outputBoundaryFileAllowed does
-// not allow: the filesystem packages, and paths that hold an allowed folder's
-// name below the repository's top.
-func outputBoundaryBoundSamples() []string {
-	return []string{
-		"main.go", "internal/config/write.go", "internal/cli/status.go", "internal/synctest/logcapture.go",
-		"internal/fsroot/root.go", "internal/synctree/root.go", "internal/localpath/atomic.go",
-		"pkg/quickxorhash/quickxorhash.go", "internal/graph/e2e/fixture.go", "internal/cli/testutil/fake.go",
-	}
-}
-
 // Validates: R-6.10.5
 //
-// The CLI's writer files, tests, the verification tool, the live suite and
-// testutil are not held to the product's logging rule; every other file is.
-func TestFindOutputBoundaryViolationsAllowsCLIOwnedWritersAndTests(t *testing.T) {
+// Only a test may flatten an error; no other file is exempt by its name.
+func TestFindOutputBoundaryViolations_ReadsEveryFileButTests(t *testing.T) {
 	t.Parallel()
 
+	read := []string{
+		"main.go", "internal/cli/root.go", "internal/config/write.go", "internal/devtool/verify.go", "cmd/devtool/main.go",
+		"e2e/helpers.go", "testutil/testenv.go", "pkg/quickxorhash/quickxorhash.go",
+	}
 	repoRoot := t.TempDir()
-	for _, rel := range append(outputBoundaryAllowedSamples(), outputBoundaryBoundSamples()...) {
+	for _, rel := range append([]string{"internal/config/write_test.go", "e2e/sync_e2e_test.go"}, read...) {
 		writeOutputBoundaryFixture(t, repoRoot, rel, `package sample
 
 import "log/slog"
@@ -57,7 +39,7 @@ func attrs(logger *slog.Logger, err error) {
 	for _, violation := range violations {
 		reported = append(reported, strings.TrimRight(violation.Location, ":0123456789"))
 	}
-	assert.ElementsMatch(t, outputBoundaryBoundSamples(), reported)
+	assert.ElementsMatch(t, read, reported)
 }
 
 func writeOutputBoundaryFixture(t *testing.T, repoRoot string, rel string, content string) {

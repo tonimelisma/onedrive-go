@@ -54,7 +54,8 @@ func TestRunVerifyPrintsOneRecordForAFailedStepAndNoneForAPassingOne(t *testing.
 	require.ErrorContains(t, err, "build")
 
 	assert.Equal(t, "the build's own error output\n"+
-		`verify step failed: {"profile":"quick","step":"build","unnamed":true}`+"\n", stderr.String(),
+		`verify step failed: {"profile":"quick","step":"build","unnamed":true}`+"\n"+
+		stepLogLine(filepath.Join(repoRoot, defaultVerifyLogDirName, "quick-build.log")), stderr.String(),
 		"one record, after the step's output; the format and rule steps that passed print none")
 }
 
@@ -146,40 +147,6 @@ func TestVerifyProfilesNameEveryStepOnceFromTheClosedSet(t *testing.T) {
 	}
 	assert.ElementsMatch(t, verifyStepNames(), slices.Collect(maps.Keys(run)),
 		"every name of the set is a step some profile runs")
-}
-
-// Validates: R-6.10.23
-//
-// Each name of the closed set says whether its step runs go test, which
-// tells the nightly reader whether a failed test can name the step's
-// failure. The two groups name every declared constant, so a new step gets
-// a deliberate answer here as well as in the exhaustive switch. A name
-// outside the set runs no go test, so its marker would never be dropped.
-func TestVerifyStepNamesSayWhetherTheyRunGoTest(t *testing.T) {
-	t.Parallel()
-
-	goTestSteps := []verifyStepName{
-		unitTestsStepName, shortUnitTestsStepName, changedUnitTestsStepName, authPreflightStepName,
-		fastFixturePreflightStepName, fastE2EStepName, fullFixturePreflightStepName, fullE2EStepName,
-		integrationStepName,
-		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName,
-		seedsStepName, failedTestRerunStepName,
-	}
-	otherSteps := []verifyStepName{
-		formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,
-		specGovernsStepName,
-		requirementTraceabilityStepName, markdownLinksStepName, namedIdentifiersStepName, buildStepName,
-		taggedVetStepName, coverageStepName, fullE2ECompileStepName,
-	}
-	assert.ElementsMatch(t, declaredVerifyStepNames(t), append(slices.Clone(goTestSteps), otherSteps...),
-		"every declared step name is in exactly one group")
-	for _, name := range goTestSteps {
-		assert.True(t, name.runsGoTest(), "%s runs go test", name)
-	}
-	for _, name := range otherSteps {
-		assert.False(t, name.runsGoTest(), "%s runs no go test", name)
-	}
-	assert.False(t, verifyStepName("not-a-step").runsGoTest(), "a name outside the set is keyed whenever it appears")
 }
 
 func uniqueStepNames(names []verifyStepName) map[verifyStepName]bool {

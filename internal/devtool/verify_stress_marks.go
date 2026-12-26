@@ -10,6 +10,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // stressMark, a line of its doc comment, marks a test of stressMarkedTargets
@@ -110,4 +112,20 @@ func stressMarksIn(group *ast.CommentGroup) []*ast.Comment {
 	}
 
 	return marks
+}
+
+// testMainName is the test binary's entry point, which go test does not run as
+// a test.
+const testMainName = "TestMain"
+
+// isGoTestName reports whether go test runs a function of this name as a test:
+// Test, then nothing or a character that is not a lower-case letter.
+func isGoTestName(name string) bool {
+	rest, ok := strings.CutPrefix(name, "Test")
+	if !ok {
+		return false
+	}
+	first, _ := utf8.DecodeRuneInString(rest)
+
+	return rest == "" || !unicode.IsLower(first)
 }

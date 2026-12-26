@@ -20,7 +20,7 @@ import (
 
 // The store's test seams: what the tests of the engine, the decision and the
 // observers reach in a store they built. A ...ForTest function is used only by
-// tests and the sync test-helper packages (devtool's test-conventions check).
+// tests and the sync test-helper packages (a forbidigo rule).
 
 // Hooks are the store's test seams, passed in when the store is opened. The
 // zero value is production behavior, and production code passes a Hooks

@@ -23,9 +23,9 @@ const (
 
 // skipRepositoryRuleDir reports whether a repository-rule walk leaves out a
 // directory of this name, at any depth. It is the one skip set of the
-// output-boundary, test-convention, spec-ownership and
-// requirement-traceability walks. It also leaves out defaultVerifyLogDirName,
-// where verify keeps the output of failed go test steps: verify's own output,
+// output-boundary, spec-ownership, requirement-traceability, Markdown-link
+// and named-identifier walks. It also leaves out defaultVerifyLogDirName,
+// where verify keeps the output of failed steps: verify's own output,
 // which may quote any source, and, written by root, unreadable to the test
 // user `--as-user` runs the walks' tests as. The lint-pass check
 // (filesNoLintPassBuilds) follows the go command's own pattern rules instead,

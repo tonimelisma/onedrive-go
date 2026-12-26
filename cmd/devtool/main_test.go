@@ -280,7 +280,20 @@ func TestNewRootCmd(t *testing.T) {
 	for _, sub := range cmd.Commands() {
 		names = append(names, sub.Name())
 	}
-	assert.ElementsMatch(t, []string{"verify", "bench", "worktree", "nightly"}, names)
+	assert.ElementsMatch(t, []string{"verify", "bench", "worktree", "nightly", "governs"}, names)
+}
+
+// Validates: R-6.10.5
+func TestNewGovernsCmdAnswersFromTheRepository(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	cmd := newGovernsCmd(func() (string, error) { return filepath.Join("..", ".."), nil })
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"internal/graph/client.go"})
+
+	require.NoError(t, cmd.Execute())
+	assert.Equal(t, "internal/graph/client.go: docs/design/graph-client.md\n", out.String())
 }
 
 // Validates: R-6.10.1

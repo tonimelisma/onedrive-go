@@ -15,9 +15,9 @@ import (
 const slogImportPath = "log/slog"
 
 // runOutputBoundaries refuses an "error" log attribute flattened to text in
-// product code. The other output boundaries (package-level slog, os.Stdout
-// and os.Stderr, log.Print) are lint rules: forbidigo in .golangci.yml, with
-// an exclusion for the files outputBoundaryFileAllowed allows here too.
+// every file but a test. The other output boundaries (package-level slog,
+// os.Stdout and os.Stderr, log.Print) are lint rules: forbidigo in
+// .golangci.yml.
 func runOutputBoundaries(
 	_ context.Context,
 	_ commandRunner,
@@ -34,11 +34,7 @@ func findOutputBoundaryViolations(repoRoot string) ([]checkViolation, error) {
 	fset := token.NewFileSet()
 
 	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
-		if !strings.HasSuffix(path, ".go") {
-			return nil
-		}
-
-		if outputBoundaryFileAllowed(rel) {
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 
@@ -66,21 +62,6 @@ func findOutputBoundaryViolations(repoRoot string) ([]checkViolation, error) {
 	}
 
 	return violations, nil
-}
-
-func outputBoundaryFileAllowed(rel string) bool {
-	if strings.HasSuffix(rel, "_test.go") {
-		return true
-	}
-
-	if strings.HasPrefix(rel, "cmd/devtool/") ||
-		strings.HasPrefix(rel, "internal/devtool/") ||
-		strings.HasPrefix(rel, "e2e/") ||
-		strings.HasPrefix(rel, "testutil/") {
-		return true
-	}
-
-	return rel == "internal/cli/root.go" || rel == "internal/cli/format.go"
 }
 
 // importedPackageNames is the import path behind each package name file uses:
