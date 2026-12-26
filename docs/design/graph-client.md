@@ -409,7 +409,11 @@ body is being written and while a response body is read; the wait for
 headers belongs to the transports' `ResponseHeaderTimeout`, and
 `RetryTransport` disarms it before every retry or throttle wait
 (`retry.WithBackoffObserver`), so a long `Retry-After` is not a stall
-(`TestUploadChunk_RetryAfterLongerThanStallTimeoutIsNotAStall`). A body
+(`TestUploadChunk_RetryAfterLongerThanStallTimeoutIsNotAStall`). Content can
+also have its reader wait for something that is not its disk (`PacedContent`: sync
+sends an upload's last byte only when no look is made). That wait is over before
+the read begins, with the timer stopped
+(`TestUploadChunk_AWaitBeforeAReadIsNoStall`). A body
 reader belongs to one attempt. The transport reads a request body on its own
 goroutine, and can still be inside an abandoned attempt's body when the
 retry wait starts, while the next attempt runs and after the call has

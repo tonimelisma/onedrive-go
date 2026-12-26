@@ -63,6 +63,9 @@ type placementScan struct {
 	// decide decides about the drive's own items (placement.decided), nil when no
 	// scan was just made.
 	decide func(ctx context.Context) (*syncdecide.Work, error)
+	// transfers is whether transfers of the drive's own run: one can need a name at
+	// which nothing stands yet.
+	transfers bool
 }
 
 // place runs one placement and reports what it came to. Every step is
@@ -532,14 +535,18 @@ func (p *placement) inTheWay(ctx context.Context, i int, target string) (why str
 			p.records[j].Removed() || step == syncshortcut.PlaceStepMoveFolder, nil
 	}
 	occupied, why := p.occupied(target)
-	if !occupied {
+	if !occupied && !p.scan.transfers {
 		return "", false, nil
 	}
 	decided, err := p.decided(ctx)
 	if err != nil {
 		return "", false, err
 	}
-	own, leaves := waitsForOwn(decided.LeavingHere(target))
+	leaving := decided.LeavingHere(target)
+	if !occupied && leaving != syncdecide.InTransfer {
+		return "", false, nil
+	}
+	own, leaves := waitsForOwn(leaving)
 
 	return cmp.Or(own, why), leaves, nil
 }
@@ -594,6 +601,8 @@ func waitsForOwn(own syncdecide.Leaving) (why string, leaves bool) {
 	switch own {
 	case syncdecide.Leaves:
 		return syncshortcut.WaitsForOwnItem, true
+	case syncdecide.InTransfer: // nothing gets a temporary name for that long
+		return syncshortcut.WaitsForTransfer, false
 	case syncdecide.Unconfirmed:
 		return syncshortcut.WaitsForHeldDelete, false
 	case syncdecide.Unseen:
@@ -755,12 +764,17 @@ func (p *placement) inTheWayOnline(ctx context.Context, i int, place syncshortcu
 		return "", false, err
 	}
 	row, known, err := p.remoteAt(ctx, at)
-	if err != nil || !known {
+	if err != nil || !known && !p.scan.transfers {
 		return "", false, err
 	}
 	decided, err := p.decided(ctx)
 	if err != nil {
 		return "", false, err
+	}
+	if !known {
+		why, leaves = waitsForOwn(decided.LeavingPlaceOneDrive(place.ParentItemID, place.Name))
+
+		return why, leaves, nil
 	}
 	own, leaves := waitsForOwn(decided.LeavingOneDrive(row.ItemID))
 

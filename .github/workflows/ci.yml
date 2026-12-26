@@ -341,7 +341,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # The nightly search of new model seeds: the five seeded model families of
+  # The nightly search of new model seeds: the six seeded model families of
   # the sync tree without the race detector, from a start seed derived from
   # the UTC date, so every night runs seeds no earlier night ran and a rerun
   # on the same UTC day runs the same ones; a later rerun of a night passes

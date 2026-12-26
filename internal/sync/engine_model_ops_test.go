@@ -41,8 +41,10 @@ const (
 // applyBatchEdits makes one batch's edits. Most batches are a few random
 // operations per side, sometimes a mirrored move and a cross-side
 // operation; now and then a batch wipes one side instead, and the next sync
-// must hold those deletes until the model confirms them.
+// must hold those deletes until the model confirms them. What the edits made of
+// an allowed empty file is recorded (recordCopiedPlaceholders).
 func (r *modelRun) applyBatchEdits(label string) []syncfixture.ModelEdit {
+	defer r.harness.recordCopiedPlaceholders(r.t)
 	// The draw is made either way, so a run without wipes draws the same
 	// stream as one with them.
 	if wipe := r.rng.IntN(modelWipeOdds) == 0; wipe && !r.noWipe {

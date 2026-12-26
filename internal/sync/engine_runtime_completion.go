@@ -96,6 +96,14 @@ func (flow *engineFlow) applyCompletion(
 		if err != nil {
 			return nil, flow.failAfterControlStateError(r, err)
 		}
+		if r.TakenOver {
+			// It is a step on what an earlier look saw, and this plan may not
+			// know its folders. The next try, when its record says it is due,
+			// is the step that a new plan has for the item.
+			flow.sched.Release(r.Step.Task())
+			flow.endAction(r.StepWork, "failed step of an earlier plan")
+			flow.markReplanNeeded()
+		}
 	}
 	flow.rearmAfterTrial(r)
 

@@ -935,7 +935,13 @@ one-shot pass, a dry run's scratch store and every watch replan alike.
   (`TestOpenWork_LeavesTheDecisionAsItIs`). A pass recognizes and decides once. The plan counts the actions (`stepPlan.Count`)
   and lists only those of a dry run, and otherwise those with a retry in the
   store: a first sync has one for every file of the
-  drive. The actions that run come from the decision itself.
+  drive. The actions that run come from the decision itself. A transfer that runs on
+  from the plan before is played through first and is one of the plan's actions, as
+  itself and with its file where a folder above it has moved to, so what the plan
+  still needs has one answer. The retry records, the upload sessions and the partials
+  that stay all follow from it
+  (`TestRunWatch_ARunningUploadKeepsItsSessionWhenItsFolderIsRenamedThere`,
+  `TestRunWatch_CleaningLeavesARunningDownloadItsPartial`).
 - **Steps** (`stepWork`). `take` turns the steps that can run into scheduler
   actions, `mayRun` keeps back one whose item has a running step or whose path
   a running folder move or delete changes, and `done` gives the result back.
@@ -1116,8 +1122,39 @@ did land is deleted, or filled when its file is still here
 `TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere`,
 `TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile`).
 
-A steady-state replan runs only when no action is queued or running
-(`canPrepareNow`), so a look never sees a step half done by a worker.
+No look is made while a side is being changed, and no side is changed during a
+look. A running step counts as changing its side, except while it only moves the
+bytes of a file: a download until its file is ready to take its name, an upload
+while it hashes the file and from the created item until its last byte. The
+workers say so to the run's `syncexec.ChangeGate`, and the watch makes a plan once
+nothing is queued and every running step is out there, so a file saved during a
+long transfer syncs at once
+(`TestRunWatch_AChangeMadeDuringALongTransferSyncsAtOnce`). What such a look meets
+of a transfer is what a kill would have left: a step written down and, for a new
+file on OneDrive, its empty item. The decision has no rule of its own for it.
+
+The new plan takes the running transfers over (`resumeRunning`). One whose content
+is still what belongs on that side goes on (`syncdecide.Work.Resume`), also when
+the file has another name by now: the step after it moves what arrived. Any other
+is ended (`ChangeGate.Drop`): the file has other content now, or is gone, or the
+folder a new one goes into is, whichever try of the transfer runs
+(`TestRunWatch_ATransferTriedAgainIsEndedWhenItIsNoLongerWanted`). It may
+have an item on OneDrive or a partial here that it cleans up as it ends, so that
+plan is dropped before anything of it is saved, and the look is made again after
+the end (`errTransfersEnding`,
+`TestRunWatch_WhatIsBeingTransferredChangesMeanwhile`). The slow start of the new
+plan does not count the transfers it took over, or two of them would leave it no
+room (`TestScheduler_WhatRunsOnLeavesTheNewPlanItsSlowStart`). When one that was
+taken over fails, its step ends and the watch plans again: the step is one of an
+earlier look, and the next try is what a new plan has for the item, at the time that
+the record of the failure or its block scope gives
+(`TestEngineFlow_AFailedStepOfAnEarlierPlanAsksForANewOne`).
+
+A transfer still holds up what needs its folders or its name, and a worker: no
+transfer is ended to make room for another step. A one-shot sync, the first passes
+of a watch and the placing of the shared folders after a plan's steps wait for every
+running step (`canPrepareNow`). The placing in a look does not: it asks the decision
+which names the running transfers use ([sync-shortcut.md](sync-shortcut.md)).
 
 The start's passes and a one-shot sync's use that same outer owner. The only
 semantics of their own that remain are that the loop ends when the plan has
@@ -1125,10 +1162,10 @@ settled, the line that names what they wait for every 30 seconds, and the
 fact that a watch's observers do not start until its start has settled.
 
 Watch runtime replacement is linear: one current runtime graph at a time.
-Dirty observation while work is still queued or running sets a pending replan
+Dirty observation while work is still queued or a side is being changed sets a pending replan
 flag instead of appending a second graph into the current runtime, and an idle
 loop does the same: the plan is made at the head of the first step that finds
-nothing queued or running (`runPendingWatchReplan`), the one place that makes
+nothing queued and no side being changed (`runPendingWatchReplan`), the one place that makes
 it. Setting the flag retires not-yet-dispatched old outbox actions as superseded runtime work:
 the engine removes them from queued state, does not mark them successful,
 takes up no step that waited for them, and does not create ordinary retry rows for them. A
@@ -1146,7 +1183,7 @@ Already-running or already-submitted worker actions are not automatically
 invalidated by the old plan becoming replaceable; they continue through normal
 completion and executor-side precondition policy. Steps such a completion frees
 while a pending replan exists are retired too, instead of appended to the old
-outbox. Once running work settles, the
+outbox. Once the steps that change a side have ended, the
 loop rebuilds from current committed truth plus durable `retry_work` /
 `block_scopes`. If local observation fails before that replacement runtime is
 installed, the retired work stays retired and the same replan
@@ -1303,12 +1340,14 @@ changed since it was shown (a delete held or released after the user looked)
 is `ErrHeldDeletesChanged`, and a drive holding none is `ErrNoHeldDeletes`;
 neither keeps anything. A taken set is kept on the flow
 (`confirmedHeldDeletes`, owned by the loop goroutine) and a replan is asked
-for; the next plan takes it once (`approvedHeldDeletes`) as the approved set
+for; the next plan that stands takes it once (`approvedHeldDeletes`) as the approved set
 of the delete-safety hold, exactly as a one-shot `--confirm-deletes` approves
 the recorded set, so deletes held after the confirmation are judged by the
-hold again. A replan that fails before planning leaves the confirmation for
-the next one; a plan that fails after taking it has released nothing, and
-the deletes stay held until the user confirms again.
+hold again. A replan that is given up before that, because it failed or because it
+met a transfer that has to end first, leaves the confirmation for the next one
+(`TestRunWatch_AConfirmationOutlivesALookThatEndsATransfer`); a plan that fails
+after taking it has released nothing, and the deletes stay held until the user
+confirms again.
 
 | Behavior | Evidence |
 | --- | --- |

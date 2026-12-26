@@ -13,11 +13,14 @@ import (
 )
 
 // Whether something is the drive's own is asked of the items here and nowhere else. An
-// item is the drive's own from when both sides had it until no side has it any more. The
+// item is the drive's own from when both sides had it, or it began to go up, until no
+// side has it any more. Both can have it with nothing agreed: OneDrive renamed it while
+// it was being transferred for the first time. The
 // `synced` view tells less: it leaves out an item that OneDrive deleted and the drive
 // keeps here, which is the user's own as before.
 const (
-	sqlIsOwn = `agreed = 1 AND l_presence <> 0 AND (l_presence = 1 OR r_presence = 1)`
+	sqlIsOwn = `(agreed = 1 AND l_presence <> 0 AND (l_presence = 1 OR r_presence = 1)
+		OR l_presence = 1 AND (r_presence = 1 OR r_begun IS NOT NULL))`
 
 	// An item counts where the side that has it has it now: here when it is here, and else
 	// on OneDrive. One that has gone to another name says nothing of what stands at the one
