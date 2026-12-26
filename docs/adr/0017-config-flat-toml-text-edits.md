@@ -38,7 +38,7 @@ Every new key is added to the Field Reference, which a test checks against the s
 
 ## Confirmation
 
-Tests tagged `Validates: R-4.1.1`, `R-4.1.4`, `R-4.2.2` and `R-4.8.1`; `TestConfigDesignFieldReference_ExactKeySets`.
+Tests tagged `Validates: R-4.1.1`, `R-4.1.4`, `R-4.2.2` and `R-4.8.1`; `TestConfigDocs_NameExactlyTheKeysAndTheirDefaults`.
 
 ## Retirement proof
 

@@ -14,94 +14,48 @@ import (
 // suggestions when unknown config keys are detected.
 const maxLevenshteinDistance = 3
 
-// tomlFields is the keys a config struct reads and the type of value each
-// holds, a pointer's without the pointer: the fields' toml tags, those of
-// embedded structs included. The structs are the one list of config keys.
-func tomlFields(config reflect.Type) map[string]reflect.Type {
-	fields := make(map[string]reflect.Type)
-	for field := range config.Fields() {
-		if field.Anonymous {
-			maps.Copy(fields, tomlFields(field.Type))
-			continue
-		}
+// tomlFields is the keys a config struct reads, each with the field it sets:
+// the fields' toml tags, those of embedded structs included. The structs are
+// the one list of config keys.
+func tomlFields(config reflect.Type) map[string]reflect.StructField {
+	fields := make(map[string]reflect.StructField)
+	for _, field := range reflect.VisibleFields(config) {
 		key, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
-		if key == "-" {
-			continue
-		}
-
-		fields[key] = field.Type
-		if field.Type.Kind() == reflect.Pointer {
-			fields[key] = field.Type.Elem()
+		if !field.Anonymous && key != "-" {
+			fields[key] = field
 		}
 	}
 
 	return fields
 }
 
-// globalKeys is the flat top-level keys of the config file, sorted, so two
-// keys equally close to a typo suggest the same one every time.
-func globalKeys() []string {
-	return slices.Sorted(maps.Keys(tomlFields(reflect.TypeFor[Config]())))
-}
-
-// driveKeyTypes is every key a drive section may hold, with the type of its
-// value.
-func driveKeyTypes() map[string]reflect.Type {
-	return tomlFields(reflect.TypeFor[Drive]())
-}
-
-// collectUnknownGlobalKeyErrors inspects TOML metadata for undecoded keys
-// and returns individual errors for each unknown global key. Drive sections
-// (keys containing ":") are skipped because they are parsed separately.
-func collectUnknownGlobalKeyErrors(md *toml.MetaData) []error {
-	var errs []error
-
-	for _, key := range md.Undecoded() {
-		// Skip drive sections — they contain ":" and are handled separately.
-		topKey := key[0]
-		if strings.Contains(topKey, ":") {
+// decodeTable sets the fields of config, a pointer to a struct, from the table
+// of the file whose values are values. A name is a key only in the key's own
+// letter case, though the TOML decoder would take it in any: a file must not
+// hold one setting twice, and what edits the file looks for the key as it is.
+// unknown has an error for each other name, in the order of their names, and
+// nothing is read from those. kind and where are the words before and after
+// the name in it. A value of the wrong type is the error err.
+func decodeTable(
+	md *toml.MetaData, values map[string]toml.Primitive, config any, kind, where string,
+) (unknown []error, err error) {
+	into := reflect.ValueOf(config).Elem()
+	fields := tomlFields(into.Type())
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		if field, isKey := fields[name]; isKey {
+			if err := md.PrimitiveDecode(values[name], into.FieldByIndex(field.Index).Addr().Interface()); err != nil {
+				return unknown, err //nolint:wrapcheck // it names the line and the key, and the caller the table
+			}
 			continue
 		}
-
-		errs = append(errs, unknownGlobalKeyError(topKey))
-	}
-
-	return errs
-}
-
-// unknownGlobalKeyError describes an unknown top-level key, suggesting the
-// closest known one when there is one.
-func unknownGlobalKeyError(key string) error {
-	if suggestion := closestMatch(key, globalKeys()); suggestion != "" {
-		return fmt.Errorf("unknown config key %q — did you mean %q?", key, suggestion)
-	}
-
-	return fmt.Errorf("unknown config key %q", key)
-}
-
-// collectDriveUnknownKeyErrors returns individual errors for each unknown key
-// in a drive section, in the order of their names.
-func collectDriveUnknownKeyErrors(driveMap map[string]any, canonicalID string) []error {
-	var errs []error
-
-	known := driveKeyTypes()
-	knownList := slices.Sorted(maps.Keys(known))
-
-	for _, key := range slices.Sorted(maps.Keys(driveMap)) {
-		if _, isKnown := known[key]; isKnown {
-			continue
+		hint := ""
+		if suggestion := closestMatch(strings.ToLower(name), slices.Sorted(maps.Keys(fields))); suggestion != "" {
+			hint = fmt.Sprintf(" — did you mean %q?", suggestion)
 		}
-
-		suggestion := closestMatch(key, knownList)
-		if suggestion != "" {
-			errs = append(errs, fmt.Errorf(
-				"unknown key %q in drive [%q] — did you mean %q?", key, canonicalID, suggestion))
-		} else {
-			errs = append(errs, fmt.Errorf("unknown key %q in drive [%q]", key, canonicalID))
-		}
+		unknown = append(unknown, fmt.Errorf("unknown %s %q%s%s", kind, name, where, hint))
 	}
 
-	return errs
+	return unknown, nil
 }
 
 // closestMatch finds the closest known key by Levenshtein distance.

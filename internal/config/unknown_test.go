@@ -137,8 +137,39 @@ func TestLoadOrDefault_UnknownTable(t *testing.T) {
 	assert.Contains(t, err.Error(), `unknown config key "nonexistent_section"`)
 }
 
+// A key is a config key only as it is documented, wherever it stands: a drive
+// section and the top of the file refuse another spelling of it alike, so a
+// file never holds one setting twice.
+//
 // Validates: R-4.8.1
-func TestTOMLFields_ReadsEmbeddedStructsAndLooksThroughPointers(t *testing.T) {
+func TestLoad_AKeyInAnotherCaseIsUnknown(t *testing.T) {
+	path := writeTestConfig(t, `
+log_level = "info"
+LOG_LEVEL = "warn"
+
+["personal:4x4liijxfons"]
+Ignore_Dotfiles = true
+`)
+
+	_, warnings, err := LoadOrDefaultLenient(path, testLogger(t))
+	require.NoError(t, err)
+	assert.Equal(t, []ConfigWarning{
+		{Message: `unknown key "Ignore_Dotfiles" in drive ["personal:4x4liijxfons"] — did you mean "ignore_dotfiles"?`},
+		{Message: `unknown config key "LOG_LEVEL" — did you mean "log_level"?`},
+	}, warnings)
+}
+
+// Validates: R-4.8.1
+func TestLoad_AnUnknownTableIsNamedOnceWhateverItHolds(t *testing.T) {
+	path := writeTestConfig(t, "[transfers]\nworkers = 3\nmore = 4\n")
+
+	_, warnings, err := LoadOrDefaultLenient(path, testLogger(t))
+	require.NoError(t, err)
+	assert.Equal(t, []ConfigWarning{{Message: `unknown config key "transfers"`}}, warnings)
+}
+
+// Validates: R-4.8.1
+func TestTOMLFields_ReadsEmbeddedStructs(t *testing.T) {
 	type embedded struct {
 		Names []string `toml:"names,omitempty"`
 	}
@@ -149,8 +180,40 @@ func TestTOMLFields_ReadsEmbeddedStructsAndLooksThroughPointers(t *testing.T) {
 		Hidden map[string]string `toml:"-"`
 	}
 
-	assert.Equal(t, map[string]reflect.Type{
-		"names": reflect.TypeFor[[]string](),
-		"flag":  reflect.TypeFor[bool](),
-	}, tomlFields(reflect.TypeFor[section]()))
+	set := map[string]string{}
+	for key, field := range tomlFields(reflect.TypeFor[section]()) {
+		set[key] = field.Name
+	}
+	assert.Equal(t, map[string]string{"names": "Names", "flag": "Flag"}, set)
+}
+
+// Validates: R-4.8.1, R-4.8.4
+//
+// A name in another letter case is no key, so its value is not read either:
+// the lenient load warns of it and takes the setting from the key itself,
+// however often it is loaded.
+func TestLoadLenient_ANameInAnotherLetterCaseSetsNothing(t *testing.T) {
+	t.Parallel()
+
+	path := writeTestConfig(t, `LOG_LEVEL = "warn"
+log_level = "info"
+Transfer_Workers = 5
+
+["personal:4x4liijxfons"]
+Sync_Dir = "~/Other"
+sync_dir = "~/OneDrive"
+IGNORE_DOTFILES = true
+`)
+	for range 50 {
+		cfg, warnings, err := LoadOrDefaultLenient(path, testLogger(t))
+		require.NoError(t, err)
+		require.Len(t, warnings, 4)
+		require.Equal(t, "info", cfg.LogLevel)
+		require.Equal(t, DefaultConfig().TransferWorkers, cfg.TransferWorkers)
+		require.Len(t, cfg.Drives, 1)
+		for _, drive := range cfg.Drives {
+			require.Equal(t, "~/OneDrive", drive.SyncDir)
+			require.False(t, drive.IgnoreDotfiles)
+		}
+	}
 }

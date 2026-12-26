@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-
-	"github.com/BurntSushi/toml"
 )
 
 // ConfigWarning represents a non-fatal issue found during lenient config
@@ -93,13 +91,10 @@ func readConfig(path string, logger *slog.Logger, io configIO) (*Config, []error
 // TOML. path only names the file in errors.
 func parseConfig(path string, data []byte) (*Config, []error, error) {
 	cfg := DefaultConfig()
-	md, err := toml.Decode(string(data), cfg)
+	problems, err := decodeConfig(data, cfg)
 	if err != nil {
 		return nil, nil, markInvalidConfig(fmt.Errorf("parsing config file %s: %w", path, err))
 	}
-
-	problems := decodeDriveSections(data, cfg)
-	problems = append(problems, collectUnknownGlobalKeyErrors(&md)...)
 	problems = append(problems, collectValidationErrors(cfg)...)
 
 	return cfg, problems, nil
