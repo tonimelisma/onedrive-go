@@ -132,7 +132,6 @@ func TestGetItem_DriveIDNormalization(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, driveid.New("b!uppercase-drive-id"), item.DriveID)
-	assert.Equal(t, driveid.New("b!uppercase-drive-id"), item.ParentDriveID)
 }
 
 // Validates: R-6.7.8

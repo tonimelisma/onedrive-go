@@ -44,14 +44,13 @@ func (SocketIONotificationURL) LogValue() slog.Value {
 type Item struct {
 	ID       string
 	Name     string
-	DriveID  driveid.ID // normalized: lowercase, zero-padded (Graph API casing is inconsistent)
+	DriveID  driveid.ID // the drive the item and its parent are in; zero when Graph omits it
 	ParentID string
 	// ParentPath is the verbatim root-relative parent path from
 	// parentReference.path (not URL-encoded, L-32); empty for root/unknown.
 	ParentPath      string
-	ParentPathKnown bool       // true when parentReference.path was present and valid, including root
-	ParentDriveID   driveid.ID // drive containing parent (for cross-drive references)
-	ParentDriveType string     // parentReference.driveType: "personal", "business", "documentLibrary"; empty when Graph omits it
+	ParentPathKnown bool   // true when parentReference.path was present and valid, including root
+	ParentDriveType string // parentReference.driveType: "personal", "business", "documentLibrary"; empty when Graph omits it
 	Size            int64
 	ETag            string
 	IsFolder        bool
