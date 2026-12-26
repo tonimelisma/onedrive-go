@@ -269,6 +269,11 @@ written to a log: its host, never its path or query, which grant access.
   (`TestDriveAdd_RecordsTheDriveIDOfASharePointLibrary`,
   `TestDriveAdd_FindsALibraryWhoseSiteTheSearchDoesNotGive`,
   `TestDriveAdd_AddsNoSharePointLibraryItCannotTell`).
+- A drive whose record holds no drive ID cannot be opened
+  (`driveops.UnknownDriveError`). The error names the drive and the one command
+  that records the ID: `login` for an account's own drive, `drive add` with the
+  library's ID for a library
+  (`TestUnknownDriveError_NamesTheDriveAndTheCommandThatSetsItUp`).
 
 ### Rationale
 

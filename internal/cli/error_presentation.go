@@ -360,14 +360,24 @@ func unknownDriveText(err error) string {
 		return ""
 	}
 
-	return "onedrive-go doesn't know which OneDrive to use for " + unknown.AccountEmail +
-		". Run " + setUpDriveCommands(unknown) + "."
+	return "onedrive-go doesn't know the drive ID OneDrive gave " + unknown.Drive.String() +
+		". To set it up again, run: " + setUpDriveCommand(unknown)
 }
 
-// setUpDriveCommands names the commands that record which OneDrive a drive is.
-func setUpDriveCommands(unknown *driveops.UnknownDriveError) string {
-	return "'onedrive-go login --account " + unknown.AccountEmail + "' to set it up again" +
-		", or 'onedrive-go drive add' with the drive's ID if it is a SharePoint library"
+// setUpDriveCommand is the command that records the drive ID of unknown.Drive:
+// a sign-in for an account's own drive, `drive add` for any other. The address
+// is only a hint which account to sign in with, and is left out when the catalog
+// has none.
+func setUpDriveCommand(unknown *driveops.UnknownDriveError) string {
+	if unknown.Drive.IsPersonal() || unknown.Drive.IsBusiness() {
+		if unknown.AccountEmail == "" {
+			return "onedrive-go login"
+		}
+
+		return "onedrive-go login --account " + unknown.AccountEmail
+	}
+
+	return "onedrive-go drive add " + shellQuoteArg(unknown.Drive.String())
 }
 
 // commandErrorText is what main prints for a failed command: one plain line

@@ -171,6 +171,7 @@ func TestSessionRuntime_ZeroDriveID(t *testing.T) {
 	require.NoError(t, err)
 
 	mount := &MountSessionConfig{
+		Drive:               cid,
 		TokenOwnerCanonical: cid,
 		AccountEmail:        testAccountEmail,
 		// DriveID intentionally zero.
@@ -179,7 +180,14 @@ func TestSessionRuntime_ZeroDriveID(t *testing.T) {
 	_, err = p.InteractiveSession(mount)
 	var unknown *UnknownDriveError
 	require.ErrorAs(t, err, &unknown)
-	assert.Equal(t, testAccountEmail, unknown.AccountEmail)
+	assert.Equal(t, UnknownDriveError{Drive: cid, AccountEmail: testAccountEmail}, *unknown)
+	require.EqualError(t, err, "no OneDrive drive ID is recorded for personal:test-example-com")
+
+	// No command sets up a folder shared with a drive, so its error is no
+	// UnknownDriveError, whose readers name one.
+	mount.Drive = driveid.CanonicalID{}
+	_, err = p.InteractiveSession(mount)
+	require.ErrorIs(t, err, errSharedFolderDriveUnknown)
 }
 
 // --- Token caching ---

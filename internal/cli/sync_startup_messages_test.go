@@ -142,15 +142,32 @@ func TestFormatWatchStartupError_ExitStatusFollowsSharedCause(t *testing.T) {
 	assert.Equal(t, "Drive 0 could not start syncing: session: graph: not logged in",
 		startupErr(signIn).Error(), "the multisync summary text is unchanged")
 	assert.Equal(t, "session: graph: not logged in; run 'onedrive-go login' first", formatWatchStartupError(startupErr(signIn)).Error())
+}
 
-	unknown := fmt.Errorf("session: %w", &driveops.UnknownDriveError{AccountEmail: "user@example.com"})
-	assert.Equal(t, "session: no OneDrive drive ID is recorded for user@example.com; "+
-		"run 'onedrive-go login --account user@example.com' to set it up again, "+
-		"or 'onedrive-go drive add' with the drive's ID if it is a SharePoint library",
-		formatWatchStartupError(startupErr(unknown)).Error())
-	assert.Equal(t, "Error: onedrive-go doesn't know which OneDrive to use for user@example.com. "+
-		"Run 'onedrive-go login --account user@example.com' to set it up again, "+
-		"or 'onedrive-go drive add' with the drive's ID if it is a SharePoint library.", commandErrorText(unknown, false))
+// A drive without its ID on OneDrive is named, with the one command that asks
+// for the ID again: a sign-in for an account's own drive, drive add for a library.
+//
+// Validates: R-6.6.11, R-6.6.22
+func TestUnknownDriveError_NamesTheDriveAndTheCommandThatSetsItUp(t *testing.T) {
+	t.Parallel()
+
+	for drive, command := range map[string]string{
+		"personal:user-example-com":                    "onedrive-go login --account user@example.com",
+		"business:user-example-com":                    "onedrive-go login --account user@example.com",
+		"sharepoint:user-example-com:harbor:Documents": "onedrive-go drive add 'sharepoint:user-example-com:harbor:Documents'",
+	} {
+		err := fmt.Errorf("session: %w", &driveops.UnknownDriveError{
+			Drive: driveid.MustCanonicalID(drive), AccountEmail: "user@example.com",
+		})
+		startupErr := &multisync.WatchStartupError{Summary: multisync.StartupSelectionSummary{
+			Results: []multisync.MountStartupResult{{Status: multisync.MountStartupFatal, Err: err}},
+		}}
+
+		assert.Equal(t, "session: no OneDrive drive ID is recorded for "+drive+"; to set it up again, run: "+command,
+			formatWatchStartupError(startupErr).Error())
+		assert.Equal(t, "Error: onedrive-go doesn't know the drive ID OneDrive gave "+drive+
+			". To set it up again, run: "+command, commandErrorText(err, false))
+	}
 }
 
 // A panic the error carries survives the startup error's presentation: a
