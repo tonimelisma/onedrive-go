@@ -215,8 +215,8 @@ func (o *Orchestrator) applyWatchMountSetForParent(
 	runnerEvents chan<- watchRunnerEvent,
 	childWork *parentChildWorkSnapshots,
 ) (int, int, []MountStartupResult, error) {
-	childMounts := filterMountSpecsByKind(decisions.Mounts, MountKindChild)
-	runnable := runnableMountMap(childMounts)
+	children := childMounts(decisions.Mounts)
+	runnable := runnableMountMap(children)
 	stopped, err := o.stopInactiveChildWatchRunnersForParent(ctx, runners, parentID, runnable)
 	if err != nil {
 		o.setControlMountIDs(sortedRunnerMountIDs(runners))

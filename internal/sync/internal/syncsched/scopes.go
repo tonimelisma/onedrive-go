@@ -16,7 +16,7 @@ func (s *Scheduler) ReplaceScopes(blocks []syncdomain.ActiveScope) {
 	s.active = s.active[:0]
 	s.active = append(s.active, blocks...)
 	for i := range s.active {
-		s.logScope("active block scope", &s.active[i])
+		s.logScope(&s.active[i])
 	}
 }
 
@@ -27,7 +27,7 @@ func (s *Scheduler) PutScope(block *syncdomain.ActiveScope) {
 	previous, _ := LookupScope(s.active, blockKey(block))
 	s.active = UpsertScope(s.active, block)
 	if block != nil && !sameButBatchProgress(&previous, block) {
-		s.logScope("active block scope", block)
+		s.logScope(block)
 	}
 }
 
@@ -51,8 +51,8 @@ func sameButBatchProgress(a, b *syncdomain.ActiveScope) bool {
 }
 
 // logScope records an active block scope as it now stands.
-func (s *Scheduler) logScope(message string, scope *syncdomain.ActiveScope) {
-	s.logger.Debug(message,
+func (s *Scheduler) logScope(scope *syncdomain.ActiveScope) {
+	s.logger.Debug("active block scope",
 		slog.String("scope_key", scope.Key.String()),
 		slog.Duration("trial_interval", scope.TrialInterval),
 		slog.Time("next_trial", scope.NextTrialAt),

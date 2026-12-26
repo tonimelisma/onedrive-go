@@ -179,7 +179,7 @@ func withRecoveredPanic(report *MountReport, runner *MountRunner, r any) *MountR
 		report.Err = errors.Join(report.Err, err)
 		return report
 	case runner != nil:
-		return runner.report(nil, err)
+		return runner.report(err)
 	default:
 		return &MountReport{Err: err}
 	}

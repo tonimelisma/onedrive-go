@@ -48,21 +48,12 @@ func validateSafety(s *SafetyConfig) []error {
 }
 
 func validateSync(s *SyncConfig) []error {
-	var errs []error
-
-	errs = append(errs, validateDuration("poll_interval", s.PollInterval, syncdomain.MinPollInterval)...)
-
-	return errs
-}
-
-// validateDuration checks that a duration string is valid and meets a minimum.
-func validateDuration(field, value string, minimum time.Duration) []error {
-	d, err := time.ParseDuration(value)
+	d, err := time.ParseDuration(s.PollInterval)
 	if err != nil {
-		return []error{fmt.Errorf("%s: invalid duration %q: %w", field, value, err)}
+		return []error{fmt.Errorf("poll_interval: invalid duration %q: %w", s.PollInterval, err)}
 	}
-	if d < minimum {
-		return []error{fmt.Errorf("%s: must be >= %s, got %s", field, minimum, d)}
+	if d < syncdomain.MinPollInterval {
+		return []error{fmt.Errorf("poll_interval: must be >= %s, got %s", syncdomain.MinPollInterval, d)}
 	}
 
 	return nil

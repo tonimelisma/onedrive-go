@@ -35,7 +35,7 @@ const sessionFilePerms = 0o600
 // sessionDirPerms for the session directory itself.
 const sessionDirPerms = 0o700
 
-// StaleSessionAge is the default TTL for upload session files.
+// StaleSessionAge is how long an upload session file is kept.
 // Graph API sessions expire in ~48 hours; 7 days is generous.
 const StaleSessionAge = 7 * 24 * time.Hour
 
@@ -301,11 +301,11 @@ func (s *SessionStore) RecordsForLocalPaths(localPaths map[string]struct{}) ([]S
 	return records, err
 }
 
-// CleanStale removes session files older than maxAge. It returns the number
+// CleanStale removes session files older than StaleSessionAge. It returns the number
 // of files deleted and every file it could not check or delete, joined. Safe
 // to call concurrently.
-func (s *SessionStore) CleanStale(maxAge time.Duration) (int, error) {
-	cutoff := time.Now().Add(-maxAge)
+func (s *SessionStore) CleanStale() (int, error) {
+	cutoff := time.Now().Add(-StaleSessionAge)
 	deleted := 0
 	err := s.eachFile(func(root *fsroot.Root, entry os.DirEntry) error {
 		removed, err := s.removeIfStale(root, entry, cutoff)

@@ -111,7 +111,7 @@ type SyncStore struct {
 // schema, and returns a ready-to-use store. The database uses WAL mode with
 // synchronous=FULL for crash-safe durability.
 func NewSyncStore(ctx context.Context, dbPath string, logger *slog.Logger) (*SyncStore, error) {
-	return openSyncStore(ctx, dbPath, logger, true)
+	return openSyncStoreWithHooks(ctx, dbPath, logger, true, nil, Hooks{})
 }
 
 // SqliteDriverName is the database/sql driver the store opens its database
@@ -169,10 +169,6 @@ func SqliteFileURI(path string, query url.Values) string {
 	}
 
 	return uri.String()
-}
-
-func openSyncStore(ctx context.Context, dbPath string, logger *slog.Logger, ensureSchema bool) (*SyncStore, error) {
-	return openSyncStoreWithHooks(ctx, dbPath, logger, ensureSchema, nil, Hooks{})
 }
 
 // openSyncStoreWithHooks opens the store at dbPath. now is the clock that

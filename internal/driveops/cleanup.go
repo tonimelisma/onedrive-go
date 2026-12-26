@@ -47,7 +47,7 @@ func CleanTransferArtifacts(
 
 	result.PartialsRemoved, result.PartialsErr = CleanStalePartials(tree, logger, opts)
 	if sessionStore != nil {
-		result.SessionsRemoved, result.SessionsErr = sessionStore.CleanStale(StaleSessionAge)
+		result.SessionsRemoved, result.SessionsErr = sessionStore.CleanStale()
 	}
 
 	return result

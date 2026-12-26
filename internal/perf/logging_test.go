@@ -30,7 +30,7 @@ func TestSession_EmitsPeriodicUpdateAndSummary(t *testing.T) {
 	logBuf := &lockedBuffer{}
 	logger := newTestJSONLogger(logBuf)
 
-	session, _ := NewSession(context.Background(), logger, "command", "status", 5*time.Millisecond)
+	session, _ := NewSession(context.Background(), logger, "status", 5*time.Millisecond)
 	session.collector.AddCommandItems(3)
 	session.collector.RecordHTTPRequest(200, 12*time.Millisecond, nil)
 
@@ -47,7 +47,6 @@ func TestSession_EmitsPeriodicUpdateAndSummary(t *testing.T) {
 	summary := decodeLogLine(t, lines[len(lines)-1])
 
 	assert.Equal(t, "performance update", update["msg"])
-	assert.Equal(t, "command", update["perf_kind"])
 	assert.Equal(t, "status", update["perf_name"])
 	assert.NotContains(t, update, "started_at")
 	assert.NotContains(t, update, "updated_at")
@@ -73,7 +72,7 @@ func TestSession_UpdatePanicEndsTheCommandWithThePanic(t *testing.T) {
 
 	logBuf := &lockedBuffer{}
 	logger := slog.New(synctest.PanicOnMessage{Message: "performance update", Next: slog.NewJSONHandler(logBuf, nil)})
-	session, ctx := NewSession(context.Background(), logger, "command", "status", time.Millisecond)
+	session, ctx := NewSession(context.Background(), logger, "status", time.Millisecond)
 
 	select {
 	case <-ctx.Done():
@@ -132,7 +131,7 @@ func TestSession_UpdatePanicStopsTheRequestInFlight(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	session, ctx := NewSession(context.Background(), slog.New(panicOnUpdateAfter{gate: arrived}),
-		"command", "status", time.Millisecond)
+		"status", time.Millisecond)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, http.NoBody)
 	require.NoError(t, err)
 	client := &http.Client{Transport: RoundTripper{Inner: &http.Transport{}}}
@@ -158,7 +157,7 @@ func TestSession_UpdatePanicStopsTheRequestInFlight(t *testing.T) {
 func TestSession_CompleteReleasesTheCommandContext(t *testing.T) {
 	t.Parallel()
 
-	session, ctx := NewSession(t.Context(), slog.New(slog.DiscardHandler), "command", "status", 0)
+	session, ctx := NewSession(t.Context(), slog.New(slog.DiscardHandler), "status", 0)
 	require.NoError(t, ctx.Err(), "the command context lives until the command completes")
 
 	session.Complete(nil)
@@ -181,7 +180,7 @@ func TestSession_PeriodicUpdatesEndWithTheCommandContext(t *testing.T) {
 
 	logBuf := &lockedBuffer{}
 	parent, cancel := context.WithCancel(t.Context())
-	session, _ := NewSession(parent, newTestJSONLogger(logBuf), "command", "status", time.Hour)
+	session, _ := NewSession(parent, newTestJSONLogger(logBuf), "status", time.Hour)
 
 	cancel()
 

@@ -77,7 +77,7 @@ func logFileRecord(t *testing.T, contents, msg string) map[string]any {
 func logPerfSummary(t *testing.T, logger *slog.Logger) {
 	t.Helper()
 
-	session, ctx := perf.NewSession(t.Context(), logger, "command", "onedrive-go drive list", 0)
+	session, ctx := perf.NewSession(t.Context(), logger, "onedrive-go drive list", 0)
 	perf.FromContext(ctx).RecordHTTPRequest(200, 0, nil)
 	session.Complete(nil)
 }

@@ -102,18 +102,16 @@ type runtimeWorkSet struct {
 	CleanupScopeAllParents bool
 }
 
-func filterMountSpecsByKind(
-	mounts []*mountSpec,
-	kind MountKind,
-) []*mountSpec {
-	filtered := make([]*mountSpec, 0, len(mounts))
+// childMounts are the shared folders among mounts.
+func childMounts(mounts []*mountSpec) []*mountSpec {
+	children := make([]*mountSpec, 0, len(mounts))
 	for _, mount := range mounts {
-		if mount.kind() != kind {
-			continue
+		if mount.kind() == MountKindChild {
+			children = append(children, mount)
 		}
-		filtered = append(filtered, mount)
 	}
-	return filtered
+
+	return children
 }
 
 // buildStandaloneMountSpecs is the mounts of the drives configs, whose sync

@@ -534,7 +534,7 @@ func TestSessionStore_CleanStale(t *testing.T) {
 	}))
 
 	// Clean with 7-day TTL.
-	deleted, err := store.CleanStale(7 * 24 * time.Hour)
+	deleted, err := store.CleanStale()
 	require.NoError(t, err)
 	assert.Equal(t, 1, deleted)
 
@@ -572,7 +572,7 @@ func TestSessionStore_CleanStale_ReportsASessionItCannotRemove(t *testing.T) {
 
 	makeReadOnlyForTest(t, sessionDir)
 
-	deleted, err := store.CleanStale(7 * 24 * time.Hour)
+	deleted, err := store.CleanStale()
 	require.ErrorIs(t, err, os.ErrPermission)
 	assert.Contains(t, err.Error(), filepath.Base(stalePath))
 	assert.Zero(t, deleted)
@@ -642,7 +642,7 @@ func TestSessionStore_CleanStale_EmptyDir(t *testing.T) {
 	store := NewSessionStore(dir, testLogger(t))
 
 	// CleanStale on non-existent directory should not error.
-	deleted, err := store.CleanStale(7 * 24 * time.Hour)
+	deleted, err := store.CleanStale()
 	require.NoError(t, err)
 	assert.Equal(t, 0, deleted)
 }

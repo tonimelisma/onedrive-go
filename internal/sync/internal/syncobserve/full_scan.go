@@ -289,8 +289,9 @@ type readFolder struct {
 	modified time.Time
 }
 
-func (s *fullScan) noteFolder(tree *synctree.Root, rel string) error {
-	info, err := tree.Lstat(rel)
+// noteRoot notes the sync folder as the first folder the scan reads.
+func (s *fullScan) noteRoot(tree *synctree.Root) error {
+	info, err := tree.Lstat(".")
 	if err != nil {
 		return fmt.Errorf("%w: reading the sync folder: %w", syncdomain.ErrMountRootUnavailable, err)
 	}
