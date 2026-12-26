@@ -51,7 +51,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | A step records observed or proven local facts, keep a pending remote edit visible, and folder creates record local filesystem identity. | `TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile`, `TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity` |
 | Edit/edit and create/create conflicts keep both versions: the file here gets a conflict name, OneDrive's version comes down at the path, and the copy goes up. | `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`, `TestRunOnce_AConflictCopyAtThePassBoundIsUploaded` |
 | A file edited here and deleted on OneDrive goes up again, while a stale local delete ends as superseded, so that the next look decides instead of the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_SizeAndTimeProveNothing`, `TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent` |
-| Every step is written down before it changes its side, and the worker records what it left before it reports the end, also as the run is being stopped. | `TestWorkerPool_RecordsTheStepsItRan`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestStoreItems_ACrashLosesTheRecordNotTheNote` |
+| Every step of an item is written down before it changes its side, and the worker records what it left before it reports the end, also as the run is being stopped. | `TestWorkerPool_RecordsTheStepsItRan`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestStoreItems_ACrashLosesTheRecordNotTheNote` |
 | Local mutation is refused beneath a symlinked ancestor, at every mutating action, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
 | Uploads read through a followed alias: a file beneath a directory symlink whose target is outside the sync root uploads with the target content, its followed facts are still checked against the plan, the same path still refuses a download, and a path that lexically leaves the root is refused. | `TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot`, `TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds`, `TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget`, `TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused`, `TestExecutor_Upload_PathLeavingSyncRootIsRefused`, `TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition` |
 | Local deletes and download overwrites act only on the inode they verified, keep a file replaced or written mid-check and one whose synced content is unknown, and leave no copy behind. | `TestDeleteLocalFile_RemovesTheVerifiedFile`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`, `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded`, `TestRemoveVerifiedRegularFile_RemovesTheVerifiedFile`, `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`, `TestVerifiedOperations_InPlaceWriteAfterVerifyIsKept`, `TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`, `TestRunOnce_RemoteDeleteLeavesNoCopyBehind`, `TestRunOnce_DownloadOverwriteLeavesNoCopyBehind`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted` |
@@ -94,7 +94,7 @@ instead of racing an idle worker receive.
 
 Of each step (`StepWork`, `step.go`):
 
-- Every step is written down before it changes its side
+- Every step of an item is written down before it changes its side
   (`StepRecords.NoteStep`), a move once its checks have passed. The note is the step's
   own (`syncdecide.Begun` on `Step.Before`, `Executor.note`), and the executor
   reads what an earlier try left from it. The note of a create on
@@ -104,11 +104,25 @@ Of each step (`StepWork`, `step.go`):
   when the old one has a second hard link. That note comes before the last check
   of the target (`DownloadOpts.ReadyToPublish`), since a commit of the store takes
   time in which the user can save the file
-  (`TestExecuteDownload_ASaveWhileTheStepIsWrittenDownIsKept`).
+  (`TestExecuteDownload_ASaveWhileTheStepIsWrittenDownIsKept`). The folder of a
+  shared folder is no item: it is made or renamed first and its own record is
+  written after, and until then the next scan finds it by its identity
+  ([sync-shortcut.md](sync-shortcut.md)).
 - An operation finds folders on OneDrive by the IDs the step names
   (`StepWork.In` and `Into`), not by a synced state.
 - The worker records what a step left (`RecordStep`) before it reports the
   action as done, so an end the engine learns of is always in the store.
+- What a step changed here is on the disk before that record. The sync tree sees
+  to it: every operation of `synctree.Root` that changes a name flushes the folders
+  it changed before it returns, so whoever writes the change down, the worker or
+  the placement of shared folders, has nothing to remember. A power loss that undid
+  the change and kept its record would leave the old name as one the user gave, and
+  a folder just made as one the user deleted
+  (`TestRoot_WhatItChangesIsOnTheDiskWhenItReturns`,
+  `TestWorkerPool_AChangeHereIsOnTheDiskBeforeItIsRecorded`). An operation that
+  could not flush fails; a folder it made is taken away again, or the next try would
+  take it for somebody else's
+  (`TestRoot_MkdirExact_TakesAwayAFolderItCouldNotSave`).
 
 The step carries what the look saw, and nothing is compared with the store
 again before it runs: what changed since is found by the live checks right

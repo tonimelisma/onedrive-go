@@ -20,7 +20,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
-	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
@@ -301,7 +300,7 @@ func (tm *TransferManager) downloadToFile(
 		)
 	}
 
-	if err := tm.publishPartial(target, partialPath, targetPath, parentDir, opts); err != nil {
+	if err := tm.publishPartial(target, partialPath, targetPath, opts); err != nil {
 		return nil, err
 	}
 
@@ -327,7 +326,7 @@ func (tm *TransferManager) downloadToFile(
 // publishPartial makes the verified partial the target: final mode and
 // fsync, mtime, the caller's last precondition, the atomic rename and the
 // directory sync.
-func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPath, parentDir string, opts DownloadOpts) error {
+func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPath string, opts DownloadOpts) error {
 	// Set mtime on the partial file before its fsync, so the flush makes the
 	// time durable together with the bytes.
 	if !opts.RemoteMtime.IsZero() {
@@ -363,24 +362,6 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 		slog.String("partial", partialPath),
 		slog.String("target", targetPath),
 	)
-
-	// The rename is only durable once the directory entry is: without this
-	// a power cut could lose it after the synced state recorded the download.
-	// The bytes are already on disk, so a failure here is reported
-	// rather than undone.
-	if err := target.SyncDir(parentDir); err != nil {
-		if !localpath.IsDirSyncUnsupported(err) {
-			return fmt.Errorf("syncing the folder: %w", err)
-		}
-
-		// Some filesystems (FUSE, SMB, some network mounts) cannot fsync a
-		// directory. The file is already in place and its bytes on disk,
-		// so this is best effort there.
-		tm.logger.Debug("the folder could not be synced; the filesystem does not support it",
-			slog.String("path", targetPath),
-			slog.Any("error", err),
-		)
-	}
 
 	return nil
 }

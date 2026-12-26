@@ -549,11 +549,16 @@ the empty file on OneDrive may be the whole one
 (`TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed`).
 
 A note survives a power loss: the store commits in WAL mode with
-`synchronous(FULL)`. A loss that also takes committed WAL frames (a disk that
-never honored the fsyncs, a copy restored without the WAL) takes the note too,
-and then nothing tells the empty item from another client's empty file: both are
-kept, the local file renamed to a conflict copy and the empty item downloaded at
-the path, with nothing lost.
+`synchronous(FULL)`, which syncs the log before a commit returns, and with
+`fullfsync(ON)`, without which that sync ends in the disk's own cache on macOS
+(`TestNewSyncStore_ACommitReachesTheDiskItself`). A loss that also takes
+committed WAL frames (a disk that never honored the syncs, a copy restored
+without the WAL) takes the note too, and what the step left is then read as what
+the user did. No content is lost, but names are: nothing tells the empty item of a
+create from another client's empty file, so both are kept, the local file renamed
+to a conflict copy and the empty item downloaded at the path; a conflict copy just
+renamed here is a file the user renamed, so OneDrive's file gets that name; and a
+file a swap put aside on OneDrive keeps its temporary name.
 
 ### Remote twins
 
@@ -822,7 +827,7 @@ built with `net/url`: the path is percent-encoded, because SQLite reads a
 fragment. Interpolated unescaped, a data folder named `data?v=1#part` opened
 a database file `data` beside the folder, and the pragma after the `?` was
 lost. The URI carries the pragmas every pooled connection applies: WAL,
-`synchronous(FULL)`, foreign keys, a busy timeout of `storeBusyTimeout`
+`synchronous(FULL)`, `fullfsync(ON)`, foreign keys, a busy timeout of `storeBusyTimeout`
 (5 s) and a journal size limit of `storeJournalSizeLimitBytes` (64 MiB).
 A test's store, opened through the test helpers (`syncstoretest.TestStoreHooks`,
 the engine tests' `newTestEngineInputs`),

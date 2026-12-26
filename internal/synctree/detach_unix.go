@@ -116,6 +116,9 @@ func (r *Root) RemoveVerifiedRegularFile(rel string, verify VerifyFunc) error {
 		}
 		return err
 	}
+	if err := r.flush(v.parent); err != nil {
+		return fmt.Errorf("removing %s: %w", rel, err)
+	}
 
 	return nil
 }
