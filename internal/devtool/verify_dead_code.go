@@ -58,56 +58,80 @@ func testSupportPackages(repoRoot string) (map[string]bool, error) {
 // which stays beside the checked one for the tests of every package.
 var mustConstructorPattern = regexp.MustCompile(`^Must[A-Z]`)
 
-// isLeftover reports whether a function no program reaches has no reason to
-// be there: it is product or tool code, and neither a test seam, nor a Must
-// constructor, nor in a test-support package.
-func (f *deadCodeFunc) isLeftover(packagePath string, testSupport map[string]bool) bool {
+// isForTests reports whether a function is there for tests to call, so that no
+// program reaching it is no fault: a test seam, a Must constructor, a function
+// of a test-support package, or one of a package that is neither product nor
+// tool code, as the live tests' own.
+func (f *deadCodeFunc) isForTests(packagePath string, testSupport map[string]bool) bool {
 	inside := strings.TrimPrefix(packagePath, repoModulePath)
 	isProgramCode := inside == "" || strings.HasPrefix(inside, "/internal/") ||
 		strings.HasPrefix(inside, "/pkg/") || strings.HasPrefix(inside, "/cmd/")
 
-	return isProgramCode && !testSupport[packagePath] &&
-		!strings.HasSuffix(f.Position.File, "_test_seams.go") && !mustConstructorPattern.MatchString(f.Name)
+	return !isProgramCode || testSupport[packagePath] ||
+		strings.HasSuffix(f.Position.File, "_test_seams.go") || mustConstructorPattern.MatchString(f.Name)
 }
 
-// runDeadCode fails on a function no program of the module reaches: what a
-// change left behind when it deleted the last caller. Lint's own check sees
-// one package at a time and takes every exported name for used.
-//
-// Linux is asked first. A function it reports may serve another system, so
-// each other one that builds the function's file has to report it too; they
-// are asked only then.
+// runDeadCode fails on a function no program of the module reaches, and on one
+// that is there for tests and that no test reaches either: what a change left
+// behind when it deleted the last caller. Lint's own check sees one package at a
+// time and takes every exported name for used.
 func runDeadCode(ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, _ io.Writer) error {
 	return runViolationCheck(stdout, "dead code",
-		"dead code check failed; delete what no program reaches, or move what only one package's tests use to a test file",
+		"dead code check failed; delete what nothing calls, or move what only one package's tests use to a test file",
 		func() ([]checkViolation, error) {
-			passes := lintPasses()
-			packages, err := deadCodeOn(ctx, runner, repoRoot, env, passes[0])
-			if err != nil || len(packages) == 0 {
-				return nil, err
-			}
-			testSupport, err := testSupportPackages(repoRoot)
-			if err != nil {
-				return nil, err
-			}
-			leftovers := leftoversIn(packages, testSupport)
-			for _, pass := range passes[1:] {
-				if len(leftovers) == 0 {
-					break
-				}
-				leftovers, err = alsoDeadOn(ctx, runner, repoRoot, env, pass, leftovers)
+			var violations []checkViolation
+			for _, forTests := range []bool{false, true} {
+				leftovers, err := leftoversAmong(ctx, runner, repoRoot, env, forTests)
 				if err != nil {
 					return nil, err
 				}
-			}
-
-			violations := make([]checkViolation, 0, len(leftovers))
-			for i := range leftovers {
-				violations = append(violations, leftovers[i].violation())
+				for i := range leftovers {
+					violations = append(violations, leftovers[i].violation())
+				}
 			}
 
 			return violations, nil
 		})
+}
+
+// leftoversAmong returns the leftovers among the functions that are there for
+// tests, or among the others.
+//
+// Linux is asked first. A function it reports may serve another system, so
+// each other one that builds the function's file has to report it too; they
+// are asked only then.
+func leftoversAmong(
+	ctx context.Context, runner commandRunner, repoRoot string, env []string,
+	forTests bool,
+) ([]deadCodeFunc, error) {
+	passes := lintPasses()
+	packages, err := deadCodeOn(ctx, runner, repoRoot, env, passes[0], forTests)
+	if err != nil || len(packages) == 0 {
+		return nil, err
+	}
+	testSupport, err := testSupportPackages(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	var leftovers []deadCodeFunc
+	for i := range packages {
+		for _, fn := range packages[i].Funcs {
+			if fn.isForTests(packages[i].Path, testSupport) == forTests {
+				leftovers = append(leftovers, fn)
+			}
+		}
+	}
+	for _, pass := range passes[1:] {
+		if len(leftovers) == 0 {
+			break
+		}
+		leftovers, err = alsoDeadOn(ctx, runner, repoRoot, env, pass, forTests, leftovers)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return leftovers, nil
 }
 
 func (f *deadCodeFunc) violation() checkViolation {
@@ -118,9 +142,9 @@ func (f *deadCodeFunc) violation() checkViolation {
 // whose file it does not build.
 func alsoDeadOn(
 	ctx context.Context, runner commandRunner, repoRoot string, env []string,
-	pass lintPass, leftovers []deadCodeFunc,
+	pass lintPass, forTests bool, leftovers []deadCodeFunc,
 ) ([]deadCodeFunc, error) {
-	packages, err := deadCodeOn(ctx, runner, repoRoot, env, pass)
+	packages, err := deadCodeOn(ctx, runner, repoRoot, env, pass, forTests)
 	if err != nil {
 		return nil, err
 	}
@@ -146,18 +170,22 @@ func alsoDeadOn(
 	return dead, nil
 }
 
-// deadCodeOn returns what no program built for pass's system reaches.
+// deadCodeOn returns what no program built for pass's system reaches and, with
+// tests, no test either, the live ones included.
 func deadCodeOn(
 	ctx context.Context, runner commandRunner, repoRoot string, env []string,
-	pass lintPass,
+	pass lintPass, tests bool,
 ) ([]deadCodePackage, error) {
 	runCtx, cancel := context.WithTimeout(ctx, deadCodeTimeout)
 	defer cancel()
 
 	// The tool runs on this host and reads the tree as built for the pass's:
 	// -exec sets the platform for the tool alone, not for its own build.
-	output, err := runner.Output(runCtx, repoRoot, env, goCommandName, "run",
-		"-exec", "env GOOS="+pass.goos+" GOARCH="+lintPassArch, deadcodeModule, "-json", "./...")
+	args := []string{"run", "-exec", "env GOOS=" + pass.goos + " GOARCH=" + lintPassArch, deadcodeModule, "-json"}
+	if tests {
+		args = append(args, "-test", "-tags", strings.Join(pass.buildTags(), ","))
+	}
+	output, err := runner.Output(runCtx, repoRoot, env, goCommandName, append(args, "./...")...)
 	if err != nil {
 		return nil, fmt.Errorf("list dead code for %s: %w", pass.goos, err)
 	}
@@ -167,17 +195,4 @@ func deadCodeOn(
 	}
 
 	return packages, nil
-}
-
-func leftoversIn(packages []deadCodePackage, testSupport map[string]bool) []deadCodeFunc {
-	var leftovers []deadCodeFunc
-	for i := range packages {
-		for _, fn := range packages[i].Funcs {
-			if fn.isLeftover(packages[i].Path, testSupport) {
-				leftovers = append(leftovers, fn)
-			}
-		}
-	}
-
-	return leftovers
 }

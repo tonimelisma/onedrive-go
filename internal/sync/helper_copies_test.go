@@ -89,7 +89,7 @@ func newTestExecutorConfig(t *testing.T, items *syncfixture.ExecutorMockItemClie
 // with what the earlier tries of action noted. The note this one leaves is
 // action's afterwards.
 func tryNewFile(
-	ctx context.Context, e *syncexec.Executor, action *syncexec.ActionForTest, driveID driveid.ID, local string,
+	ctx context.Context, e *syncexec.Executor, action *syncexec.StepForTest, driveID driveid.ID, local string,
 ) (*driveops.UploadResult, error) {
 	work := action.Work()
 	result, err := e.UploadNewFileForTest(ctx, work, driveID, syncexec.GraphRootID, action.Path, local)

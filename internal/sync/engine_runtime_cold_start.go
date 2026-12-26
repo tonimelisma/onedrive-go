@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -31,18 +31,18 @@ func (flow *engineFlow) handOverColdStart(key syncdomain.ScopeKey) {
 
 // noteColdStartSuccess counts a worker-run action's success toward its
 // target's slow-start round and reports a raised allowance at Debug.
-func (flow *engineFlow) noteColdStartSuccess(ta *syncdomain.TrackedAction) {
-	allowance := flow.sched.NoteSuccess(ta)
+func (flow *engineFlow) noteColdStartSuccess(work *syncexec.StepWork) {
+	allowance := flow.sched.NoteSuccess(work)
 	if allowance == 0 {
 		return
 	}
 	flow.deps.emit(syncdomain.EngineDebugEvent{
 		Type:  engineDebugEventColdStartAllowanceRaised,
-		Note:  syncsched.ColdStartTarget(ta),
+		Note:  work.ThrottleTarget(),
 		Count: allowance,
 	})
 	flow.deps.logger.Debug("slow start: raising the in-flight allowance",
-		slog.String("target", syncsched.ColdStartTarget(ta)),
+		slog.String("target", work.ThrottleTarget()),
 		slog.Int("allowance", allowance),
 		slog.Int("ceiling", flow.sched.ColdStartCeiling()),
 	)
@@ -50,7 +50,7 @@ func (flow *engineFlow) noteColdStartSuccess(ta *syncdomain.TrackedAction) {
 
 // nextDispatchable picks the outbox entry to hand to a worker next: the
 // first, in outbox order, that is due (its admission instant has passed,
-// see TrackedAction.AdmitAt) and whose target has room under the slow-start
+// see StepWork.AdmitAt) and whose target has room under the slow-start
 // allowance. It returns -1 when none is, together with the earliest
 // admission instant still ahead, or the zero time when every held-back
 // entry is waiting on in-flight work rather than on the clock.
@@ -62,22 +62,19 @@ func (flow *engineFlow) noteColdStartSuccess(ta *syncdomain.TrackedAction) {
 // for: the completion that frees a worker asks again. Looking would read the
 // whole outbox and find nothing, because all of a one-drive plan has one
 // target and that target is full, and a first sync's outbox holds every file.
-func (flow *engineFlow) nextDispatchable(outbox []*syncdomain.TrackedAction, now time.Time) (int, time.Time) {
+func (flow *engineFlow) nextDispatchable(outbox []*syncexec.StepWork, now time.Time) (int, time.Time) {
 	if flow.sched.WorkersBusy() {
 		return -1, time.Time{}
 	}
 	var nextAdmitAt time.Time
-	for i, ta := range outbox {
-		if ta == nil {
-			continue
-		}
-		if ta.AdmitAt.After(now) {
-			if nextAdmitAt.IsZero() || ta.AdmitAt.Before(nextAdmitAt) {
-				nextAdmitAt = ta.AdmitAt
+	for i, work := range outbox {
+		if work.AdmitAt.After(now) {
+			if nextAdmitAt.IsZero() || work.AdmitAt.Before(nextAdmitAt) {
+				nextAdmitAt = work.AdmitAt
 			}
 			continue
 		}
-		if flow.sched.ColdStartAdmits(ta) && flow.steps.mayRun(ta) {
+		if flow.sched.ColdStartAdmits(work) && flow.steps.mayRun(work) {
 			return i, time.Time{}
 		}
 	}
@@ -89,17 +86,17 @@ func (flow *engineFlow) nextDispatchable(outbox []*syncdomain.TrackedAction, now
 // removes it from the outbox, which is returned, order kept. The entries
 // before i move, not the ones after it: i is almost always the head, and the
 // outbox can hold a whole first sync.
-func (flow *engineFlow) markDispatched(outbox []*syncdomain.TrackedAction, i int) []*syncdomain.TrackedAction {
-	ta := outbox[i]
-	flow.sched.Running(ta)
+func (flow *engineFlow) markDispatched(outbox []*syncexec.StepWork, i int) []*syncexec.StepWork {
+	work := outbox[i]
+	flow.sched.Running(work)
 	flow.deps.emit(syncdomain.EngineDebugEvent{
 		Type: engineDebugEventActionDispatched,
-		Path: ta.Action.Path,
-		Note: syncsched.ColdStartTarget(ta),
+		Path: work.Path,
+		Note: work.ThrottleTarget(),
 	})
 
-	flow.deps.logger.Debug("action dispatched", append(flow.actionLogFields(ta),
-		slog.String("target", syncsched.ColdStartTarget(ta)),
+	flow.deps.logger.Debug("action dispatched", append(flow.actionLogFields(work),
+		slog.String("target", work.ThrottleTarget()),
 		slog.Int("running", flow.sched.RunningCount()),
 		slog.Int("queued", len(outbox)-1),
 	)...)

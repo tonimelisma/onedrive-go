@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -16,9 +17,9 @@ import (
 // takeOutboxBlockedBy splits an outbox into the actions key blocks, which are
 // returned, and the rest, which is the new outbox. Order is kept on both
 // sides.
-func takeOutboxBlockedBy(outbox []*syncdomain.TrackedAction, key syncdomain.ScopeKey) (taken, kept []*syncdomain.TrackedAction) {
+func takeOutboxBlockedBy(outbox []*syncexec.StepWork, key syncdomain.ScopeKey) (taken, kept []*syncexec.StepWork) {
 	for _, ta := range outbox {
-		if ta != nil && syncsched.ScopeBlocksTrackedAction(key, ta, ta.Action.ThrottleTargetKey()) {
+		if ta.BlockedBy(key) {
 			taken = append(taken, ta)
 			continue
 		}
@@ -42,10 +43,9 @@ func (flow *engineFlow) retireAdmittedWorkBlockedBy(ctx context.Context, key syn
 	decisions := make([]syncsched.Admission, 0, len(taken))
 	for _, ta := range taken {
 		decisions = append(decisions, syncsched.Admission{
-			Action:    ta,
-			Kind:      syncsched.HoldForScope,
-			ScopeKey:  key,
-			RetryWork: syncdomain.RetryWorkForAction(&ta.Action),
+			Work:     ta,
+			Kind:     syncsched.HoldForScope,
+			ScopeKey: key,
 		})
 	}
 	if _, err := flow.applyAdmissionDecisions(ctx, decisions); err != nil {
@@ -94,7 +94,7 @@ func (flow *engineFlow) releaseScopeBatch(
 	ctx context.Context,
 	key syncdomain.ScopeKey,
 	generation uint64,
-) ([]*syncdomain.TrackedAction, error) {
+) ([]*syncexec.StepWork, error) {
 	scope, active := flow.sched.Scope(key)
 	if !active || scope.Generation != generation {
 		flow.deps.logger.Debug("trial succeeded for a scope that was re-blocked or released meanwhile; releasing nothing",
@@ -117,24 +117,18 @@ func (flow *engineFlow) releaseScopeBatch(
 
 	now := flow.deps.now()
 	allowance := syncsched.NextReleaseAllowance(flow.cfg.transferWorkers, scope.ReleaseAllowance, scope.SlowStartThreshold)
-	batchKeys := flow.sched.HeldBatch(key, allowance)
+	batch := flow.sched.HeldBatch(key, allowance)
 
-	_, removed, err := flow.retryWork.releaseScope(ctx, flow.deps.store, key, batchKeys, now)
+	_, removed, err := flow.retryWork.releaseScope(ctx, flow.deps.store, key, allRetryWorkOf(batch), now)
 	if err != nil {
-		return nil, fmt.Errorf("sync: releasing %d blocked actions under %s: %w", len(batchKeys), key.String(), err)
+		return nil, fmt.Errorf("sync: releasing %d blocked actions under %s: %w", len(batch), key.String(), err)
 	}
 
-	batch := make([]*syncdomain.TrackedAction, 0, len(batchKeys))
-	for _, work := range batchKeys {
-		ta := flow.sched.Release(work.Key())
-		if ta == nil {
-			continue
-		}
-		ta.IsTrial = true
-		ta.TrialScopeKey = key
-		ta.TrialScopeGeneration = scope.Generation
-		ta.AdmitAt = now.Add(flow.deps.clock.Jitter(syncsched.ReleaseBatchAdmissionWindow))
-		batch = append(batch, ta)
+	for _, work := range batch {
+		flow.sched.Release(work.Step.Task())
+		work.Trial = key
+		work.TrialGeneration = scope.Generation
+		work.AdmitAt = now.Add(flow.deps.clock.Jitter(syncsched.ReleaseBatchAdmissionWindow))
 	}
 
 	if removed {

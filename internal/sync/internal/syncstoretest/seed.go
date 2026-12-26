@@ -63,13 +63,6 @@ func SeedOneDrive(t *testing.T, store *syncstore.SyncStore, items ...syncdomain.
 	require.NoError(t, store.CommitObservation(t.Context(), items, "", driveID), "seeding what OneDrive holds")
 }
 
-// SeedHere records entries as all that was last seen on this computer.
-func SeedHere(t *testing.T, store *syncstore.SyncStore, entries ...syncdomain.LocalStateRow) {
-	t.Helper()
-
-	require.NoError(t, store.ReplaceLocalStateForTest(t.Context(), entries), "seeding what is here")
-}
-
 // ChangeRemembered changes what store remembers of the synced items as they
 // were here, and requires that it changed any: change says whether it changed
 // the facts it was given.

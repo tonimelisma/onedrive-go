@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -23,10 +25,11 @@ type Scheduler struct {
 	windows *ScopeState
 	now     func() time.Time
 
-	tracked      map[int64]*syncdomain.TrackedAction
-	nextActionID int64
-	queued       map[int64]struct{}
-	running      map[int64]struct{}
+	// The steps taken up, and those of them that are queued and running, by ID.
+	tracked map[int64]struct{}
+	queued  map[int64]struct{}
+	running map[int64]*syncexec.StepWork
+	lastID  int64
 
 	// The slow start of the current plan (R-6.8.25, cold_start.go): one
 	// ramp per throttle target, the worker pool size they double toward
@@ -38,8 +41,8 @@ type Scheduler struct {
 
 	// Held work (held.go): the actions held for a retry deadline or a
 	// blocked scope, by retry-work key and by scope, in held order.
-	held          map[syncdomain.RetryWorkKey]*Held
-	heldByScope   map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey
+	held          map[syncdecide.Task]*Held
+	heldByScope   map[syncdomain.ScopeKey][]syncdecide.Task
 	nextHeldOrder uint64
 	// trials is the last trial released for each scope (StartTrial).
 	trials map[syncdomain.ScopeKey]startedTrial
@@ -51,7 +54,7 @@ type Scheduler struct {
 	active []syncdomain.ActiveScope
 
 	// ownerCheck, when set, runs at the top of every scope accessor and
-	// every method on tracked actions; nil in production. Tests install a check that
+	// every method on steps taken up; nil in production. Tests install a check that
 	// fails when the scheduler is used from a goroutine other than the
 	// run's.
 	ownerCheck func()
@@ -72,11 +75,11 @@ func New(now func() time.Time, logger *slog.Logger, ownerCheck func()) *Schedule
 }
 
 func (s *Scheduler) resetPlanState() {
-	s.tracked = make(map[int64]*syncdomain.TrackedAction)
+	s.tracked = make(map[int64]struct{})
 	s.queued = make(map[int64]struct{})
-	s.running = make(map[int64]struct{})
-	s.held = make(map[syncdomain.RetryWorkKey]*Held)
-	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey)
+	s.running = make(map[int64]*syncexec.StepWork)
+	s.held = make(map[syncdecide.Task]*Held)
+	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdecide.Task)
 	s.nextHeldOrder = 0
 	s.trials = make(map[syncdomain.ScopeKey]startedTrial)
 	s.heldLogged = 0
@@ -86,7 +89,7 @@ func (s *Scheduler) resetPlanState() {
 // tracked, queued and running actions, the held work, the slow start with poolSize as
 // the ceiling its allowances double toward) and the active scopes become
 // scopes. The
-// scope-detection windows and the action ID counter outlive the plan.
+// scope-detection windows and the step numbers outlive the plan.
 func (s *Scheduler) Install(poolSize int, scopes []syncdomain.ActiveScope) {
 	s.resetPlanState()
 	s.ResetColdStart(poolSize)
@@ -111,53 +114,21 @@ func (s *Scheduler) checkOwner() {
 	}
 }
 
-// AllocateIDs reserves count consecutive action IDs for a plan.
-func (s *Scheduler) AllocateIDs(count int) []int64 {
-	ids := make([]int64, count)
-	base := s.nextActionID
-	s.nextActionID += int64(count)
-	for i := range count {
-		ids[i] = base + int64(i)
-	}
-
-	return ids
-}
-
-// Track takes up an action of the plan that can run now, until Complete.
-func (s *Scheduler) Track(action *syncdomain.Action, id int64) *syncdomain.TrackedAction {
+// Track takes up a step that can run now, until Complete, and numbers it.
+func (s *Scheduler) Track(work *syncexec.StepWork) *syncexec.StepWork {
 	s.checkOwner()
-	ta := &syncdomain.TrackedAction{Action: *action, ID: id}
-	s.tracked[id] = ta
+	s.lastID++
+	work.ID = s.lastID
+	s.tracked[work.ID] = struct{}{}
 
-	return ta
+	return work
 }
 
-// Tracked is the action with id, if it was taken up and has not ended.
-func (s *Scheduler) Tracked(id int64) (*syncdomain.TrackedAction, bool) {
+// Complete ends a step; it is false for one that was not taken up.
+func (s *Scheduler) Complete(work *syncexec.StepWork) bool {
 	s.checkOwner()
-	ta, ok := s.tracked[id]
-
-	return ta, ok
-}
-
-// TrackedForCompletion is the action a completion reports on.
-func (s *Scheduler) TrackedForCompletion(r *syncdomain.ActionCompletion) *syncdomain.TrackedAction {
-	if r == nil {
-		return nil
-	}
-	ta, ok := s.Tracked(r.ActionID)
-	if !ok {
-		return nil
-	}
-
-	return ta
-}
-
-// Complete ends action id; it is false for an id no action has.
-func (s *Scheduler) Complete(id int64) bool {
-	s.checkOwner()
-	_, ok := s.tracked[id]
-	delete(s.tracked, id)
+	_, ok := s.tracked[work.ID]
+	delete(s.tracked, work.ID)
 
 	return ok
 }
@@ -170,43 +141,37 @@ func (s *Scheduler) InFlight() int {
 	return len(s.tracked)
 }
 
-// Queued records that ta was admitted and waits for a worker.
-func (s *Scheduler) Queued(ta *syncdomain.TrackedAction) {
-	s.queued[ta.ID] = struct{}{}
+// Queued records that work was admitted and waits for a worker.
+func (s *Scheduler) Queued(work *syncexec.StepWork) {
+	s.queued[work.ID] = struct{}{}
 }
 
-// Running records that ta went to a worker.
-func (s *Scheduler) Running(ta *syncdomain.TrackedAction) {
-	if ta == nil {
+// Running records that work went to a worker.
+func (s *Scheduler) Running(work *syncexec.StepWork) {
+	delete(s.queued, work.ID)
+	work.AdmitAt = time.Time{}
+	if _, ok := s.running[work.ID]; ok {
 		return
 	}
-	delete(s.queued, ta.ID)
-	ta.AdmitAt = time.Time{}
-	if _, ok := s.running[ta.ID]; ok {
-		return
-	}
-	s.running[ta.ID] = struct{}{}
-	if target := ColdStartTarget(ta); target != "" && s.coldStartCeiling > 0 {
+	s.running[work.ID] = work
+	if target := work.ThrottleTarget(); target != "" && s.coldStartCeiling > 0 {
 		s.coldStartRampFor(target).inFlight++
 	}
 }
 
-// Finished takes ta out of the queued and running sets and reports whether a
+// Finished takes work out of the queued and running sets and reports whether a
 // worker had it: only a worker-run action counts toward the slow start (its
 // success is a request the drive accepted), and its in-flight slot is given
 // back here whatever became of it.
-func (s *Scheduler) Finished(ta *syncdomain.TrackedAction) bool {
-	if ta == nil {
-		return false
-	}
-	_, wasRunning := s.running[ta.ID]
+func (s *Scheduler) Finished(work *syncexec.StepWork) bool {
+	_, wasRunning := s.running[work.ID]
 	if wasRunning {
-		delete(s.running, ta.ID)
-		if ramp, ok := s.coldStart[ColdStartTarget(ta)]; ok && ramp.inFlight > 0 {
+		delete(s.running, work.ID)
+		if ramp, ok := s.coldStart[work.ThrottleTarget()]; ok && ramp.inFlight > 0 {
 			ramp.inFlight--
 		}
 	}
-	delete(s.queued, ta.ID)
+	delete(s.queued, work.ID)
 
 	return wasRunning
 }
@@ -216,10 +181,10 @@ func (s *Scheduler) RunningCount() int {
 	return len(s.running)
 }
 
-// AnyRunning reports whether a worker has an action whose ID matches.
-func (s *Scheduler) AnyRunning(match func(id int64) bool) bool {
-	for id := range s.running {
-		if match(id) {
+// AnyRunning reports whether a worker has a step that matches.
+func (s *Scheduler) AnyRunning(match func(*syncexec.StepWork) bool) bool {
+	for _, work := range s.running {
+		if match(work) {
 			return true
 		}
 	}

@@ -35,20 +35,6 @@ type ObservationIssueRow struct {
 	ScopeKey  ScopeKey
 }
 
-// RetryWorkFailure records one exact work item that still needs a retry. The
-// retry_work table owns attempt counting and backoff state for delayed exact
-// retry rows. Blocked scope rows use the exact RetryWork plus ScopeKey
-// directly; they are not modeled as the same failure shape.
-type RetryWorkFailure struct {
-	Work RetryWork
-	// ConditionType is set when a condition only the user can clear refused
-	// the work; the row then shows under that condition in status.
-	ConditionType IssueType
-	// Refusals is how many tries in a row the failure stands for when they were
-	// not recorded one by one, zero for the one that failed now.
-	Refusals int
-}
-
 // ObservedItem is what OneDrive reported of one item. Its folder is known by
 // its ID alone: whether anything is known of that folder is not asked here.
 type ObservedItem struct {
@@ -100,30 +86,6 @@ type LocalStateRow struct {
 	LocalHasIdentity bool
 }
 
-// RetryWorkRow represents a row from the retry_work table.
-type RetryWorkRow struct {
-	Item       int64
-	Path       string
-	OldPath    string
-	ActionType ActionType
-	// ScopeKey is the block scope the work waits for, zero for work that
-	// waits for its own retry time.
-	ScopeKey     ScopeKey
-	AttemptCount int
-	// NextRetryAt is when work under no scope is next due, as StoredTimeNano
-	// encodes it; zero, and only zero, means no time (a blocked row).
-	NextRetryAt int64
-	// ConditionType names the condition only the user can clear that refused
-	// this work (an invalid name on OneDrive, a path too long, a local write
-	// denied); empty for a transient failure. Status lists the row under it.
-	ConditionType IssueType
-}
-
-// Blocked reports whether the work waits for a block scope to end.
-func (r *RetryWorkRow) Blocked() bool {
-	return !r.ScopeKey.IsZero()
-}
-
 // FileIdentity is the row's filesystem identity, compared only through
 // synctree.SameIdentity so the birth-time rule applies everywhere (R-2.17.1).
 func (r *LocalStateRow) FileIdentity() (synctree.FileIdentity, bool) {
@@ -154,9 +116,4 @@ func localFileIdentity(device, inode uint64, birthTime int64, known bool) (synct
 	}
 
 	return synctree.FileIdentity{Device: device, Inode: inode, BirthTime: birthTime}, true
-}
-
-// Work is the work the row records.
-func (row RetryWorkRow) Work() RetryWork {
-	return RetryWork{Item: row.Item, Path: row.Path, OldPath: row.OldPath, ActionType: row.ActionType}
 }

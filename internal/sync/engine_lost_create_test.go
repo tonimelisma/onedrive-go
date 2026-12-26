@@ -177,9 +177,9 @@ func TestLoop_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t *testin
 	require.True(t, applied)
 	outbox := rt.currentOutbox()
 	require.Len(t, outbox, 1, "one action: the placeholder's delete")
-	assert.Equal(t, syncdomain.ActionRemoteDelete, outbox[0].Action.Type, "not a download of the empty file")
-	assert.Equal(t, "doc.txt", outbox[0].Action.Path)
-	assert.Equal(t, landed.ID, outbox[0].Action.ItemID)
+	assert.Equal(t, "delete on OneDrive", outbox[0].Step.String(), "not a download of the empty file")
+	assert.Equal(t, "doc.txt", outbox[0].Path)
+	assert.Equal(t, landed.ID, outbox[0].ItemID())
 
 	// The pass that runs it deletes the placeholder and downloads nothing.
 	report := runScenarioPass(t, eng)

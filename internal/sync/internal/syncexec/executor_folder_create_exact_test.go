@@ -35,12 +35,11 @@ func caseInsensitiveFolderCreateExecutor(t *testing.T) (*Executor, string) {
 	return e, syncRoot
 }
 
-func localFolderCreate(path string) *ActionForTest {
-	return &ActionForTest{
-		Type:       syncdomain.ActionFolderCreate,
-		Path:       path,
-		CreateSide: syncdomain.CreateLocal,
-		Remote:     &ThereForTest{ItemID: "folder-" + path, ItemType: syncdomain.ItemTypeFolder, Mtime: folderCreateRemoteMtime().UnixNano()},
+func localFolderCreate(path string) *StepForTest {
+	return &StepForTest{
+		Does:   LocalFolderForTest,
+		Path:   path,
+		Remote: &ThereForTest{ItemID: "folder-" + path, ItemType: syncdomain.ItemTypeFolder, Mtime: folderCreateRemoteMtime().UnixNano()},
 	}
 }
 
@@ -182,8 +181,8 @@ func TestExecutor_DownloadNewFile_ANormalizationTwinOnAByteExactVolumeIsRefused(
 	existing, download := norm.NFD.String("Café.txt"), norm.NFC.String("Café.txt")
 	syncfixture.WriteExecTestFile(t, syncRoot, existing, "keep")
 
-	o := e.ExecuteDownload(t.Context(), (&ActionForTest{
-		Type:    syncdomain.ActionDownload,
+	o := e.ExecuteDownload(t.Context(), (&StepForTest{
+		Does:    DownloadForTest,
 		Path:    download,
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),

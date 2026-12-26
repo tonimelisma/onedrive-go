@@ -47,8 +47,8 @@ func zeroByteCreatedItem() *graph.Item {
 
 // newFileUploadAction is the planned upload of a new file at path in the
 // drive's root.
-func newFileUploadAction(path string) *syncexec.ActionForTest {
-	return &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, DriveID: driveid.New(syncfixture.TestDriveID)}
+func newFileUploadAction(path string) *syncexec.StepForTest {
+	return &syncexec.StepForTest{Does: syncexec.UploadForTest, Item: syncfixture.ItemAt(path), Path: path, DriveID: driveid.New(syncfixture.TestDriveID)}
 }
 
 func requireNoPendingCreateAt(t *testing.T, store *syncstore.SyncStore, path, why string) {
@@ -100,11 +100,10 @@ func TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow(t *testing.T) {
 			require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
 			work := newFileUploadAction("empty.txt").Work()
 			work.Step.Item, work.Step.To, work.DriveID = item.Key, here.Place, driveid.New(syncfixture.EngineTestDriveID)
-			steps := syncexec.NewStepBook(&stepRecords{SyncStore: store, driveID: work.DriveID})
-			steps.Put(1, work)
-			pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: steps})
+			records := &stepRecords{SyncStore: store, driveID: work.DriveID}
+			pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: records})
 
-			pool.ExecuteActionForTest(actionCtx, &syncdomain.TrackedAction{ID: 1, Action: work.Action})
+			pool.ExecuteStepForTest(actionCtx, work)
 
 			require.NotNil(t, work.Result, "the step ended")
 			_, _, noted, err := store.CreateNotedForTest(t.Context(), "empty.txt")
@@ -475,7 +474,7 @@ func runFinishIntoPlaceholderCase(t *testing.T, tc *finishIntoPlaceholderCase) (
 	})
 	local := syncfixture.WriteExecTestFile(t, syncRoot, tc.path, "my words\n")
 
-	_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(tc.path), Path: tc.path}).Work(),
+	_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.StepForTest{Does: syncexec.UploadForTest, Item: syncfixture.ItemAt(tc.path), Path: tc.path}).Work(),
 		driveid.New(syncfixture.TestDriveID), tc.parentID, testPlaceholderID, tc.path, local)
 	if tc.wantErr != "" {
 		require.ErrorContains(t, err, tc.wantErr)
@@ -516,11 +515,11 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 			t.Parallel()
 
 			e, local := newExecutor(t, read.err)
-			_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
+			_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.StepForTest{Does: syncexec.UploadForTest, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
 				driveID, syncexec.GraphRootID, testPlaceholderID, "doc.txt", local)
 
 			assert.True(t, finished, "the failed read settles the attempt")
-			requireClassifiedAsTheRead(t, read, syncdomain.ActionUpload, driveID, syncexec.UploadTransferError(err))
+			requireClassifiedAsTheRead(t, read, syncexec.UploadForTest, driveID, syncexec.UploadTransferError(err))
 		})
 	}
 
@@ -528,7 +527,7 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 		t.Parallel()
 
 		e, local := newExecutor(t, graph.ErrNotFound)
-		_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
+		_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.StepForTest{Does: syncexec.UploadForTest, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
 			driveID, syncexec.GraphRootID, testPlaceholderID, "doc.txt", local)
 
 		require.NoError(t, err)
@@ -536,25 +535,27 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 	})
 }
 
-// dispatchTestCreate queues the create of the new file doc.txt as action id
-// and lets rt's loop dispatch it to a worker.
-func dispatchTestCreate(t *testing.T, rt *engineFlow, id int64) *syncdomain.TrackedAction {
+// dispatchTestCreate queues the create of the new file doc.txt and lets rt's loop dispatch it to a worker.
+func dispatchTestCreate(t *testing.T, rt *engineFlow) *syncexec.StepWork {
 	t.Helper()
 
 	const path = "doc.txt"
-	return dispatchTestAction(t, rt, id, &syncdomain.Action{
-		Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, DriveID: rt.cfg.driveID,
+	return dispatchTestAction(t, rt, &syncexec.StepWork{
+		Step:    syncexec.UploadForTest(syncfixture.ItemAt(path)),
+		Path:    path,
+		DriveID: rt.cfg.driveID,
 	})
 }
 
-// dispatchTestAction queues action as action id and lets rt's loop dispatch
+// dispatchTestAction queues action and lets rt's loop dispatch
 // it to a worker, which leaves it running.
-func dispatchTestAction(t *testing.T, rt *engineFlow, id int64, action *syncdomain.Action) *syncdomain.TrackedAction {
+func dispatchTestAction(t *testing.T, rt *engineFlow, action *syncexec.StepWork) *syncexec.StepWork {
 	t.Helper()
 
-	queued := rt.sched.Track(action, id)
+	rt.steps = nil // the step is of no decision
+	queued := rt.sched.Track(action)
 	rt.sched.Queued(queued)
-	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
+	rt.replaceOutbox([]*syncexec.StepWork{queued})
 	_, err := rt.runLiveStep(t.Context(), &runPipeline{}, nil)
 	require.NoError(t, err)
 	select {
@@ -569,15 +570,15 @@ func dispatchTestAction(t *testing.T, rt *engineFlow, id int64, action *syncdoma
 
 // failTestCreate completes the dispatched create as one whose answer was
 // lost, a second after clock's now, and returns when it ended.
-func failTestCreate(t *testing.T, rt *engineFlow, bl syncdomain.SyncedState, clock *syncfixture.ManualClock, create *syncdomain.TrackedAction) time.Time {
+func failTestCreate(t *testing.T, rt *engineFlow, bl syncdomain.SyncedState, clock *syncfixture.ManualClock, create *syncexec.StepWork) time.Time {
 	t.Helper()
 
 	clock.Advance(time.Second)
 	endedAt := clock.Now()
-	require.NoError(t, rt.handleActionCompletion(t.Context(), &runPipeline{bl: bl}, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		Item: syncfixture.ItemAt(create.Action.Path),
-		Path: create.Action.Path, DriveID: rt.cfg.driveID, ActionType: syncdomain.ActionUpload, ActionID: create.ID,
-		Err: scenarioCreateAnswerLost(filepath.Base(create.Action.Path)), ErrMsg: "create answer lost",
+	require.NoError(t, rt.handleCompletion(t.Context(), &runPipeline{bl: bl}, syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork: create,
+		Err:      scenarioCreateAnswerLost(filepath.Base(create.Path)),
+		ErrMsg:   "create answer lost",
 	})))
 
 	return endedAt
@@ -706,7 +707,7 @@ func TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll(t *testing.
 			require.NoError(t, recordCreate(t.Context(), w.eng.store, &syncdomain.PendingCreate{
 				Path: "elsewhere.txt",
 			}))
-			endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
+			endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
 
 			w.poll(t, endedAt.Add(time.Second), tc.withEvents)
 
@@ -732,7 +733,7 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 	require.NoError(t, w.eng.store.ApplyLocalStatePatch(t.Context(), []syncdomain.LocalStateRow{{
 		Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: "my-hash", Size: 9,
 	}}, nil))
-	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
+	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
 
 	w.poll(t, endedAt.Add(time.Second), false)
 	assert.True(t, w.intentKept(t), "the intent is kept: the file is still there")
@@ -768,7 +769,7 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 			t.Parallel()
 
 			w := newMountRootWatchTest(t, tc.withEvents)
-			endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
+			endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
 			w.clock.Advance(time.Second)
 			polledAt := w.clock.Now()
 
@@ -808,7 +809,7 @@ func TestWatch_AnEmptyFileAnotherDeviceMakesAfterALostCreateIsKept(t *testing.T)
 	t.Parallel()
 
 	w := newPollWatchTest(t)
-	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
+	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
 	w.poll(t, endedAt.Add(time.Second), false)
 	judgeCreates(t, w.rt, w.bl)
 	w.clock.Advance(time.Minute)
@@ -893,7 +894,7 @@ func TestWatch_PollThatMayHaveMissedTheCreateKeepsTheIntent(t *testing.T) {
 		t.Parallel()
 
 		w := newPollWatchTest(t)
-		endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
+		endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
 
 		assert.Zero(t, w.poll(t, endedAt.Add(-time.Second/2), false), "nothing to judge: no store access")
 		assert.Nil(t, w.rt.resources.dirtyBuf.FlushImmediate(), "and no replan")
@@ -907,8 +908,8 @@ func TestWatch_PollThatMayHaveMissedTheCreateKeepsTheIntent(t *testing.T) {
 		t.Parallel()
 
 		w := newPollWatchTest(t)
-		failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
-		retry := dispatchTestCreate(t, w.rt, 2)
+		failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
+		retry := dispatchTestCreate(t, w.rt)
 
 		assert.Zero(t, w.poll(t, w.clock.Now().Add(time.Second), false), "nothing to judge: no store access")
 		assert.True(t, w.intentKept(t))

@@ -51,7 +51,7 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 	planned := plannedActions(t, runtime)
 	require.Len(t, planned, 1)
 	assert.Zero(t, remoteCalls, "steady-state current-plan load must use committed truth instead of observing remote again")
-	assert.Equal(t, syncdomain.ActionDownload, planned[0].Type)
+	assert.Equal(t, "make here", planned[0].Step.String())
 	assert.Equal(t, "remote.txt", planned[0].Path)
 }
 
@@ -68,12 +68,11 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
-	rt.sched.Track(&syncdomain.Action{
-		Type:    syncdomain.ActionUpload,
+	rt.sched.Track(&syncexec.StepWork{
+		Step:    syncexec.UploadForTest(1),
 		Path:    "drain.txt",
-		Item:    1,
 		DriveID: eng.driveID,
-	}, 1)
+	})
 
 	p := &runPipeline{
 		bl:          bl,
@@ -86,13 +85,10 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	rt.beginDrain(ctx)
 	require.NoError(t, eng.store.Close(context.Background()))
 
-	done, err := rt.handleDrainingCompletion(ctx, p, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		ActionID:   1,
-		Path:       "drain.txt",
-		Item:       1,
-		ActionType: syncdomain.ActionUpload,
-		Err:        assert.AnError,
-		ErrMsg:     "retry later",
+	done, err := rt.handleDrainingCompletion(ctx, p, syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(1), Path: "drain.txt"},
+		Err:      assert.AnError,
+		ErrMsg:   "retry later",
 	}), true)
 	require.NoError(t, err)
 	assert.False(t, done)

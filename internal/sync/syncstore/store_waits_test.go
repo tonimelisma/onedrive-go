@@ -23,7 +23,7 @@ func TestTakeFutureTriesAsNow(t *testing.T) {
 	record := func(at time.Time, path string, key syncdomain.ScopeKey) {
 		setStoreTestNow(store, at)
 		_, err := store.RecordRetryWorkFailure(t.Context(),
-			&syncdomain.RetryWorkFailure{Work: syncfixture.TestRetryWork(path, "", syncdomain.ActionUpload)},
+			&RetryWorkFailure{Work: testRetryWork(path, "", "make on OneDrive")},
 			func(int) time.Duration { return time.Second })
 		require.NoError(t, err)
 		require.NoError(t, store.UpsertBlockScope(t.Context(), syncfixture.TestBlockScope(key, time.Minute, at.Add(time.Hour))))

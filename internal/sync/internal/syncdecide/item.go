@@ -28,6 +28,15 @@ const (
 
 const sides = 2
 
+// String names the side as a log says it.
+func (s Side) String() string {
+	if s == Here {
+		return "here"
+	}
+
+	return "on OneDrive"
+}
+
 // Other is the side s is not.
 func (s Side) Other() Side { return 1 - s }
 

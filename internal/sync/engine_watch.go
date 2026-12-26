@@ -9,6 +9,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -160,7 +161,7 @@ func isWatchShutdownError(ctx context.Context, err error) bool {
 type runPipeline struct {
 	bl           syncdomain.SyncedState
 	replanReady  <-chan syncobserve.DirtyBatch
-	completions  <-chan syncdomain.ActionCompletion
+	completions  <-chan syncexec.Completion
 	maintenanceC <-chan time.Time
 	mode         syncdomain.SyncMode
 	cleanup      func()

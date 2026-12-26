@@ -2,6 +2,7 @@ package sync
 
 import (
 	"log/slog"
+	"maps"
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
@@ -10,24 +11,19 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-func (flow *engineFlow) resultLogFields(decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion) []any {
+func (flow *engineFlow) resultLogFields(decision *syncdomain.ResultDecision, r *syncexec.Completion) []any {
 	if decision == nil || r == nil {
 		return nil
 	}
 
-	driveID := r.DriveID
-	if driveID.IsZero() {
-		driveID = flow.cfg.driveID
-	}
-
 	fields := []any{
 		slog.String("run_id", flow.runID),
-		slog.Int64("action_id", r.ActionID),
+		slog.Int64("action_id", r.ID),
 		slog.String("condition_key", string(decision.ConditionKey)),
 		slog.String("failure_class", decision.Class.String()),
 		slog.String("log_owner", "sync"),
-		slog.String("drive_id", driveID.String()),
-		slog.String("action_type", r.ActionType.String()),
+		slog.String("drive_id", flow.cfg.driveID.String()),
+		slog.String("step", r.Step.String()),
 		slog.String("path", r.Path),
 	}
 	if !decision.ScopeKey.IsZero() {
@@ -37,8 +33,8 @@ func (flow *engineFlow) resultLogFields(decision *syncdomain.ResultDecision, r *
 	if r.HTTPStatus != 0 {
 		fields = append(fields, slog.Int("http_status", r.HTTPStatus))
 	}
-	if r.IsTrial && !r.TrialScopeKey.IsZero() {
-		fields = append(fields, slog.String("trial_scope_key", r.TrialScopeKey.String()))
+	if !r.Trial.IsZero() {
+		fields = append(fields, slog.String("trial_scope_key", r.Trial.String()))
 	}
 
 	return fields
@@ -48,26 +44,26 @@ func (flow *engineFlow) resultLogFields(decision *syncdomain.ResultDecision, r *
 // record of its life: planned, admitted or held, dispatched, dropped. The
 // records of its result carry the same run_id and action_id
 // (resultLogFields).
-func (flow *engineFlow) actionLogFields(ta *syncdomain.TrackedAction) []any {
+func (flow *engineFlow) actionLogFields(work *syncexec.StepWork) []any {
 	fields := append([]any{
 		slog.String("run_id", flow.runID),
-		slog.Int64("action_id", ta.ID),
-	}, plannedActionLogFields(&ta.Action)...)
-	if ta.IsTrial && !ta.TrialScopeKey.IsZero() {
-		fields = append(fields, slog.String("trial_scope_key", ta.TrialScopeKey.String()))
+		slog.Int64("action_id", work.ID),
+	}, plannedActionLogFields(work)...)
+	if !work.Trial.IsZero() {
+		fields = append(fields, slog.String("trial_scope_key", work.Trial.String()))
 	}
 
 	return fields
 }
 
 // plannedActionLogFields are the attributes that name an action's work.
-func plannedActionLogFields(action *syncdomain.Action) []any {
+func plannedActionLogFields(work *syncexec.StepWork) []any {
 	fields := []any{
-		slog.String("action_type", action.Type.String()),
-		slog.String("path", action.Path),
+		slog.String("step", work.Step.String()),
+		slog.String("path", work.Path),
 	}
-	if action.OldPath != "" {
-		fields = append(fields, slog.String("old_path", action.OldPath))
+	if work.OldPath != "" {
+		fields = append(fields, slog.String("old_path", work.OldPath))
 	}
 
 	return fields
@@ -77,10 +73,7 @@ func plannedActionLogFields(action *syncdomain.Action) []any {
 // item is on OneDrive and here, and what took its place here. A side that is
 // left out does not hold the item.
 func plannedActionReasonFields(work *syncexec.StepWork) []any {
-	fields := []any{slog.String("item_id", work.ItemID)}
-	if work.Type == syncdomain.ActionFolderCreate {
-		fields = append(fields, slog.String("create_side", work.CreateSide.String()))
-	}
+	fields := []any{slog.String("item_id", work.ItemID())}
 	step := &work.Step
 	here, there := &step.Before, &step.Source
 	if step.Side == syncdecide.OneDrive {
@@ -110,16 +103,11 @@ func plannedActionReasonFields(work *syncexec.StepWork) []any {
 	return fields
 }
 
-// countsLogGroup is a plan's actions by type, a type it has none of left out.
-func countsLogGroup(counts map[syncdomain.ActionType]int) slog.Attr {
-	types := make([]syncdomain.ActionType, 0, len(counts))
-	for actionType := range counts {
-		types = append(types, actionType)
-	}
-	slices.Sort(types)
-	attrs := make([]slog.Attr, 0, len(types))
-	for _, actionType := range types {
-		attrs = append(attrs, slog.Int(actionType.String(), counts[actionType]))
+// countsLogGroup is a plan's steps by kind, a kind it has none of left out.
+func countsLogGroup(counts map[ActivityKind]int) slog.Attr {
+	attrs := make([]slog.Attr, 0, len(counts))
+	for _, kind := range slices.Sorted(maps.Keys(counts)) {
+		attrs = append(attrs, slog.Int(string(kind), counts[kind]))
 	}
 
 	return slog.Attr{Key: "by_type", Value: slog.GroupValue(attrs...)}

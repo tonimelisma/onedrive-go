@@ -4,20 +4,19 @@
 package syncsched
 
 import (
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // FindBlockingScope returns the highest-priority active scope that blocks the
-// action, or the zero-value key when no scope matches.
+// step, or the zero-value key when no scope matches.
 //
 // The caller owns the blocks slice and decides how to persist or mutate it.
 // This function is pure — no locking, no persistence, no callbacks.
-func FindBlockingScope(blocks []syncdomain.ActiveScope, ta *syncdomain.TrackedAction) syncdomain.ScopeKey {
+func FindBlockingScope(blocks []syncdomain.ActiveScope, work *syncexec.StepWork) syncdomain.ScopeKey {
 	if len(blocks) == 0 {
 		return syncdomain.ScopeKey{}
 	}
-
-	throttleTargetKey := ta.Action.ThrottleTargetKey()
 
 	bestRank := syncdomain.ScopePriorityMax
 	bestSpecificity := -1
@@ -25,7 +24,7 @@ func FindBlockingScope(blocks []syncdomain.ActiveScope, ta *syncdomain.TrackedAc
 
 	for i := range blocks {
 		key := blocks[i].Key
-		if !ScopeBlocksTrackedAction(key, ta, throttleTargetKey) {
+		if !work.BlockedBy(key) {
 			continue
 		}
 
@@ -39,25 +38,6 @@ func FindBlockingScope(blocks []syncdomain.ActiveScope, ta *syncdomain.TrackedAc
 	}
 
 	return best
-}
-
-func ScopeBlocksTrackedAction(key syncdomain.ScopeKey, ta *syncdomain.TrackedAction, throttleTargetKey string) bool {
-	if ta == nil {
-		return false
-	}
-
-	paths := []string{ta.Action.Path}
-	if ta.Action.OldPath != "" && ta.Action.OldPath != ta.Action.Path {
-		paths = append(paths, ta.Action.OldPath)
-	}
-
-	for _, candidate := range paths {
-		if key.BlocksAction(candidate, throttleTargetKey, ta.Action.Type) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // UpsertScope returns a copy of blocks with the provided scope inserted or

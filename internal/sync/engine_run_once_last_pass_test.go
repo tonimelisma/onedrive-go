@@ -41,12 +41,12 @@ func TestCarryOut_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	planned := len(runtime.Plan.Actions)
+	planned := len(runtime.Plan.Steps)
 	p := runner.startWorkers(ctx, syncdomain.SyncUploadOnly)
 	defer p.cleanup()
 	require.NoError(t, runner.carryOut(ctx, p, runtime))
 	runner.recordPassCounts(report, runtime.Gaps)
-	assert.Empty(t, runtime.Plan.Actions, "the steps carry the plan out, the plan no second copy")
+	assert.Empty(t, runtime.Plan.Steps, "the steps carry the plan out, the plan no second copy")
 	assert.Zero(t, report.Succeeded+report.Failed, "%+v", report)
 	assert.Equal(t, planned, report.LeftForNextSync, "neither completed nor failed: left")
 	assert.Equal(t, LeftWork{WillRetry: planned}, report.LeftWork())
@@ -371,7 +371,7 @@ func TestFailureKeptForRetry_TheFeedAndThePassCountAgree(t *testing.T) {
 	} {
 		flow.resetResultStats()
 		activities = nil
-		completion := syncexec.CompletionForTest(&syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Path: "a.txt", Err: errors.New("refused")})
+		completion := syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "a.txt"}, Err: errors.New("refused")})
 
 		decision := &syncdomain.ResultDecision{Class: class}
 		eng.emitActivity(completion, decision, true)

@@ -394,7 +394,7 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 
 	select {
 	case ta := <-ready:
-		require.Failf(t, "no-change remote refresh dispatched work", "unexpected path %s", ta.Action.Path)
+		require.Failf(t, "no-change remote refresh dispatched work", "unexpected path %s", ta.Path)
 	default:
 	}
 
@@ -683,7 +683,7 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 
 	select {
 	case ta := <-ready:
-		require.Failf(t, "periodic full remote refresh dispatched directly", "unexpected action %s", ta.Action.Path)
+		require.Failf(t, "periodic full remote refresh dispatched directly", "unexpected action %s", ta.Path)
 	default:
 	}
 

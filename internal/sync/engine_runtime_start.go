@@ -3,13 +3,13 @@ package sync
 import (
 	"context"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 )
 
 func (flow *engineFlow) startRuntimeStage(
 	ctx context.Context,
 	runtime *runtimePlan,
-) ([]*syncdomain.TrackedAction, bool, error) {
+) ([]*syncexec.StepWork, bool, error) {
 	if runtime.Plan == nil {
 		return nil, false, nil
 	}
@@ -24,7 +24,7 @@ func (flow *engineFlow) startRuntimeStage(
 	}
 
 	// The steps carry the plan out: its list, as long as the work, goes now.
-	plan.Actions = nil
+	plan.Steps = nil
 	outbox, err := flow.reduceReadyFrontierStage(ctx, nil)
 	if err != nil {
 		flow.completeOutboxAsShutdown(outbox)
@@ -40,8 +40,8 @@ func (flow *engineFlow) startRuntimeStage(
 // through the engine's dispatch order.
 func (flow *engineFlow) reduceReadyFrontierStage(
 	ctx context.Context,
-	ready []*syncdomain.TrackedAction,
-) ([]*syncdomain.TrackedAction, error) {
+	ready []*syncexec.StepWork,
+) ([]*syncexec.StepWork, error) {
 	frontier, err := flow.reduceReadyFrontier(ctx, ready)
 	if flow.hooks.dispatchOrder != nil && len(frontier) > 1 {
 		frontier = flow.hooks.dispatchOrder(frontier)
@@ -50,8 +50,8 @@ func (flow *engineFlow) reduceReadyFrontierStage(
 	// as shutdown instead of dispatching it, so nothing is recorded as
 	// dispatched.
 	if err == nil && !isStoppingRun(ctx) {
-		for _, ta := range frontier {
-			flow.hooks.recordDispatched(ta)
+		for _, work := range frontier {
+			flow.hooks.recordDispatched(work)
 		}
 	}
 
@@ -64,8 +64,8 @@ func (flow *engineFlow) reduceReadyFrontierStage(
 // held work stays held for the next sync.
 func (flow *engineFlow) reduceReadyFrontier(
 	ctx context.Context,
-	ready []*syncdomain.TrackedAction,
-) ([]*syncdomain.TrackedAction, error) {
+	ready []*syncexec.StepWork,
+) ([]*syncexec.StepWork, error) {
 	if isStoppingRun(ctx) {
 		return ready, nil
 	}

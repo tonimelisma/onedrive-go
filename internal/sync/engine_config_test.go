@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -106,7 +107,7 @@ func TestNewMountEngine_ReportsToTheListenersOfItsConfig(t *testing.T) {
 	})
 	eng.emitDebugEvent(syncdomain.EngineDebugEvent{Type: engineDebugEventWatchStopped})
 	eng.emitActivity(
-		&syncdomain.ActionCompletion{Path: "a.txt", ActionType: syncdomain.ActionUpload, Success: true},
+		&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "a.txt"}, Success: true},
 		&syncdomain.ResultDecision{Class: errclass.ClassSuccess}, false,
 	)
 	eng.emitProgress(Progress{Kind: ProgressTransferStarted, Path: "b.txt"})

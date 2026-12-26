@@ -79,7 +79,7 @@ entry points:
 - `internal/sync/internal/syncexec/completion.go` (`classifyServerAnswer`): the one table
   from (status, Graph code, message) to meaning — quota, refusal, outage,
   throttle, transient conflict, range error — recorded on each completion
-  when it is built (`ActionCompletion.ServerAnswer`) and read by scope
+  when it is built (`syncexec.Completion.ServerAnswer`) and read by scope
   detection, result classification and issue naming alike
 - `internal/sync/engine_result_classify.go`: classify each action completion
 - `internal/cli/failure_class.go`: map a command's final error to its exit

@@ -515,7 +515,7 @@ The console prints:
   removed, files and folders apart ("deleted 3 files and 1 folder locally",
   "Would delete 1 folder on OneDrive"): the engine marks an activity of a
   folder, planned or done (`Activity.Folder`, from
-  `syncdomain.Action.ItemType`, the item the delete removes). A folder
+  `syncdecide.Step.Type`, the item the delete removes). A folder
   with files is one activity per file and one for the folder, since a
   folder's delete waits for everything in it. A deleted folder's own line
   ends with `/`, and under `--json` its `activity` line carries
@@ -567,7 +567,7 @@ the console only with `--verbose`/`--debug`. What a person must see at default
 verbosity (activity, summaries, startup lines) is written by the command
 itself (`syncConsole`), not logged, so the split hides nothing they need. At
 default verbosity `consoleLogHandler` also drops the R-6.6.13 schema
-identifiers other than `path` (`run_id`, `action_id`, `action_type`,
+identifiers other than `path` (`run_id`, `action_id`, `step`,
 `condition_key`, `failure_class`, `log_owner`, `scope_key`,
 `trial_scope_key`, `drive_id`, `http_status`), plus the diagnostic
 `supersede_streak`, `consecutive_errors` and `error_detail` (a raw error chain

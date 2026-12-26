@@ -24,12 +24,12 @@ const syncedContent = "synced\n"
 
 // localDeleteActionFor is the local delete of path, a file whose the synced state
 // records syncedContent.
-func localDeleteActionFor(t *testing.T, path string) *ActionForTest {
+func localDeleteActionFor(t *testing.T, path string) *StepForTest {
 	t.Helper()
 
 	hash := syncfixture.HashContentQuickXor(t, syncedContent)
-	return &ActionForTest{
-		Type:    syncdomain.ActionLocalDelete,
+	return &StepForTest{
+		Does:    LocalDeleteForTest,
 		Path:    path,
 		ItemID:  "item-" + path,
 		DriveID: driveid.New(synctest.TestDriveID),
@@ -158,8 +158,8 @@ func TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded(t *testing.
 				// The scan reused the stale synced hash for the edited file.
 				planned.Hash = syncfixture.TestQuickXor(synced)
 			}
-			action := &ActionForTest{
-				Type:    syncdomain.ActionDownload,
+			action := &StepForTest{
+				Does:    DownloadForTest,
 				Path:    "doc.txt",
 				ItemID:  "item-doc",
 				DriveID: driveid.New(synctest.TestDriveID),

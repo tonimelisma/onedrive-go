@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Dispatch-order control for tests. The engine's ready frontier
@@ -27,24 +27,24 @@ import (
 
 // dispatchOrderForward sorts a frontier by action ID, which is plan order:
 // the canonical order the other two permute.
-func dispatchOrderForward(frontier []*syncdomain.TrackedAction) []*syncdomain.TrackedAction {
-	slices.SortStableFunc(frontier, func(a, b *syncdomain.TrackedAction) int {
+func dispatchOrderForward(frontier []*syncexec.StepWork) []*syncexec.StepWork {
+	slices.SortStableFunc(frontier, func(a, b *syncexec.StepWork) int {
 		return compareInt64(a.ID, b.ID)
 	})
 
 	return frontier
 }
 
-// dispatchOrderCanonical sorts a frontier by what its actions do (type,
+// dispatchOrderCanonical sorts a frontier by what its actions do (step,
 // path, old path), then by action ID. A seeded shuffle permutes this order,
 // not the order the steps were taken in, which is not part of a decision's
 // contract.
-func dispatchOrderCanonical(frontier []*syncdomain.TrackedAction) []*syncdomain.TrackedAction {
-	slices.SortStableFunc(frontier, func(a, b *syncdomain.TrackedAction) int {
+func dispatchOrderCanonical(frontier []*syncexec.StepWork) []*syncexec.StepWork {
+	slices.SortStableFunc(frontier, func(a, b *syncexec.StepWork) int {
 		return cmp.Or(
-			cmp.Compare(a.Action.Type.String(), b.Action.Type.String()),
-			cmp.Compare(a.Action.Path, b.Action.Path),
-			cmp.Compare(a.Action.OldPath, b.Action.OldPath),
+			cmp.Compare(a.Step.String(), b.Step.String()),
+			cmp.Compare(a.Path, b.Path),
+			cmp.Compare(a.OldPath, b.OldPath),
 			compareInt64(a.ID, b.ID),
 		)
 	})
@@ -52,7 +52,7 @@ func dispatchOrderCanonical(frontier []*syncdomain.TrackedAction) []*syncdomain.
 	return frontier
 }
 
-func dispatchOrderReverse(frontier []*syncdomain.TrackedAction) []*syncdomain.TrackedAction {
+func dispatchOrderReverse(frontier []*syncexec.StepWork) []*syncexec.StepWork {
 	dispatchOrderForward(frontier)
 	slices.Reverse(frontier)
 
@@ -61,11 +61,11 @@ func dispatchOrderReverse(frontier []*syncdomain.TrackedAction) []*syncdomain.Tr
 
 // dispatchOrderShuffle permutes each frontier with one seeded generator, so
 // the same seed reproduces the same order run after run.
-func dispatchOrderShuffle(seed uint64) func([]*syncdomain.TrackedAction) []*syncdomain.TrackedAction {
+func dispatchOrderShuffle(seed uint64) func([]*syncexec.StepWork) []*syncexec.StepWork {
 	var mu stdsync.Mutex
 	rng := rand.New(rand.NewPCG(seed, seed^0x5851f42d4c957f2d)) //nolint:gosec // deterministic test RNG
 
-	return func(frontier []*syncdomain.TrackedAction) []*syncdomain.TrackedAction {
+	return func(frontier []*syncexec.StepWork) []*syncexec.StepWork {
 		dispatchOrderCanonical(frontier)
 		mu.Lock()
 		defer mu.Unlock()
@@ -87,7 +87,7 @@ func compareInt64(a, b int64) int {
 }
 
 // parseDispatchOrder turns an order name into the engine hook.
-func parseDispatchOrder(t *testing.T, name string) func([]*syncdomain.TrackedAction) []*syncdomain.TrackedAction {
+func parseDispatchOrder(t *testing.T, name string) func([]*syncexec.StepWork) []*syncexec.StepWork {
 	t.Helper()
 
 	switch {

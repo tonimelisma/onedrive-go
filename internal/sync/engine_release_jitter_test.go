@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -160,13 +161,13 @@ func TestLoop_ParkedBatchMembersWaitForTheirAdmitInstant(t *testing.T) {
 	// test is about admission instants alone.
 	now := clock.Now()
 
-	actions := make([]*syncdomain.TrackedAction, 0, 4)
+	actions := make([]*syncexec.StepWork, 0, 4)
 	for i := range 4 {
-		ta := rt.sched.Track(&syncdomain.Action{
-			Type:    syncdomain.ActionUpload,
+		ta := rt.sched.Track(&syncexec.StepWork{
+			Step:    syncexec.UploadForTest(0),
 			Path:    "file-" + string(rune('a'+i)) + ".txt",
 			DriveID: eng.driveID,
-		}, int64(i+1))
+		})
 		actions = append(actions, ta)
 	}
 	actions[0].AdmitAt = now.Add(100 * time.Millisecond)

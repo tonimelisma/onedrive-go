@@ -94,9 +94,11 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 			shim := synctest.NewErrnoShim(synctest.ErrnoRule{Op: synctest.FSOpStat, Path: entry.dst, Errno: syscall.ENOENT})
 			e.syncTree = e.syncTree.Interpose(shim.Wrap)
 
-			o := e.ExecuteMove(t.Context(), (&ActionForTest{
-				Type: syncdomain.ActionLocalMove, Path: entry.dst, OldPath: entry.src,
-				Local: &HereForTest{ItemType: entry.itemType},
+			o := e.ExecuteMove(t.Context(), (&StepForTest{
+				Does:    LocalMoveForTest,
+				Path:    entry.dst,
+				OldPath: entry.src,
+				Local:   &HereForTest{ItemType: entry.itemType},
 			}).Work())
 
 			require.Error(t, o.Err)
@@ -136,8 +138,10 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")
 	moving := syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt"))
 
-	o := e.ExecuteMove(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt",
+	o := e.ExecuteMove(t.Context(), (&StepForTest{
+		Does:    LocalMoveForTest,
+		Path:    "b.txt",
+		OldPath: "a.txt",
 	}).Work())
 
 	require.NoError(t, o.Err)
@@ -183,17 +187,23 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	syncfixture.WriteExecTestFile(t, syncRoot, "taken.txt", "in the way\n")
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Folder"), 0o700))
 
-	moved := e.ExecuteMove(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt",
+	moved := e.ExecuteMove(t.Context(), (&StepForTest{
+		Does:    LocalMoveForTest,
+		Path:    "b.txt",
+		OldPath: "a.txt",
 	}).Work())
 	require.NoError(t, moved.Err)
-	refused := e.ExecuteMove(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionLocalMove, Path: "taken.txt", OldPath: "b.txt",
+	refused := e.ExecuteMove(t.Context(), (&StepForTest{
+		Does:    LocalMoveForTest,
+		Path:    "taken.txt",
+		OldPath: "b.txt",
 	}).Work())
 	require.Error(t, refused.Err, "the destination is taken")
-	folder := e.ExecuteMove(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionLocalMove, Path: "Moved", OldPath: "Folder",
-		Local: &HereForTest{ItemType: syncdomain.ItemTypeFolder},
+	folder := e.ExecuteMove(t.Context(), (&StepForTest{
+		Does:    LocalMoveForTest,
+		Path:    "Moved",
+		OldPath: "Folder",
+		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFolder},
 	}).Work())
 	require.NoError(t, folder.Err)
 
@@ -203,8 +213,10 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	syncfixture.WriteExecTestFile(t, syncRoot, "appeared.txt", "in the way\n")
 	shim := synctest.NewErrnoShim(synctest.ErrnoRule{Op: synctest.FSOpStat, Path: "appeared.txt", Errno: syscall.ENOENT})
 	e.syncTree = e.syncTree.Interpose(shim.Wrap)
-	late := e.ExecuteMove(t.Context(), (&ActionForTest{
-		Type: syncdomain.ActionLocalMove, Path: "appeared.txt", OldPath: "b.txt",
+	late := e.ExecuteMove(t.Context(), (&StepForTest{
+		Does:    LocalMoveForTest,
+		Path:    "appeared.txt",
+		OldPath: "b.txt",
 	}).Work())
 	require.ErrorIs(t, late.Err, synctree.ErrTargetExists)
 	assert.Equal(t, 3, notes.written)
@@ -231,7 +243,7 @@ func TestExecutor_Download_TargetHashStopsWhenTheContextEnds(t *testing.T) {
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	verify := e.existingTargetVerifier(ended, (&ActionForTest{Type: syncdomain.ActionDownload, Path: "b.txt", Local: planned}).Work())
+	verify := e.existingTargetVerifier(ended, (&StepForTest{Does: DownloadForTest, Path: "b.txt", Local: planned}).Work())
 
 	require.ErrorIs(t, verify(file, info), context.Canceled)
 }

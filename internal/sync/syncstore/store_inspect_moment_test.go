@@ -72,10 +72,8 @@ func commitIssueAndRetryRowTogether(ctx context.Context, store *SyncStore) (err 
 	); err != nil {
 		return fmt.Errorf("insert issue: %w", err)
 	}
-	if err = upsertRetryWorkTx(ctx, tx, &syncdomain.RetryWorkRow{
-		Item:         syncfixture.ItemAt("busy.txt"),
-		Path:         "busy.txt",
-		ActionType:   syncdomain.ActionUpload,
+	if err = upsertRetryWorkTx(ctx, tx, &RetryWorkRow{
+		RetryWork:    RetryWorkForTest(syncfixture.ItemAt("busy.txt"), "make on OneDrive", "busy.txt", ""),
 		AttemptCount: syncfixture.UnresolvedTestRetryingAttempts,
 		NextRetryAt:  1,
 	}, store.nowFunc()); err != nil {

@@ -137,10 +137,9 @@ func TestPermHandler_HandleLocalPermission_SyncRootInaccessible(t *testing.T) {
 	ph, syncRoot := newTestPermHandler(t, nil)
 
 	require.NoError(t, os.Chmod(syncRoot, 0o000))
-	r := &syncdomain.ActionCompletion{
-		Path:       "file.txt",
-		ActionType: syncdomain.ActionDownload,
-		ErrMsg:     "permission denied",
+	r := &syncexec.Completion{
+		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "file.txt"},
+		ErrMsg:   "permission denied",
 	}
 
 	decision := ph.handleLocalPermission(t.Context(), r)
@@ -167,16 +166,14 @@ func TestPermHandler_HandleLocalPermission_AnUnreadableFolderIsTheFilesOwnDenial
 	require.NoError(t, os.MkdirAll(subDir, 0o750))
 	require.NoError(t, os.Chmod(subDir, 0o000))
 
-	read := ph.handleLocalPermission(t.Context(), &syncdomain.ActionCompletion{
-		Path:       "blocked/file.txt",
-		ActionType: syncdomain.ActionUpload,
-		ErrMsg:     "permission denied",
+	read := ph.handleLocalPermission(t.Context(), &syncexec.Completion{
+		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "blocked/file.txt"},
+		ErrMsg:   "permission denied",
 	})
 	assert.Equal(t, localFilePermissionEvidence("blocked/file.txt", syncdomain.IssueLocalReadDenied), read)
 
-	write := ph.handleLocalPermission(t.Context(), &syncdomain.ActionCompletion{
-		Path:              "blocked/file.txt",
-		ActionType:        syncdomain.ActionDownload,
+	write := ph.handleLocalPermission(t.Context(), &syncexec.Completion{
+		StepWork:          &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "blocked/file.txt"},
 		ErrMsg:            "permission denied",
 		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
 	})
@@ -193,10 +190,9 @@ func TestPermHandler_HandleLocalPermission_FileLevel(t *testing.T) {
 	subDir := filepath.Join(syncRoot, "accessible")
 	require.NoError(t, os.MkdirAll(subDir, 0o750))
 
-	r := &syncdomain.ActionCompletion{
-		Path:       "accessible/file.txt",
-		ActionType: syncdomain.ActionDownload,
-		ErrMsg:     "permission denied",
+	r := &syncexec.Completion{
+		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "accessible/file.txt"},
+		ErrMsg:   "permission denied",
 	}
 
 	decision := ph.handleLocalPermission(t.Context(), r)
@@ -218,10 +214,9 @@ func TestPermHandler_HandleLocalPermission_ReadOnlyMountIsOneBoundary(t *testing
 		return absDir == mount || strings.HasPrefix(absDir, mount+string(filepath.Separator))
 	})
 
-	evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		Path:       "media/photos/2026/a.jpg",
-		ActionType: syncdomain.ActionDownload,
-		Err:        &os.PathError{Op: "open", Path: "a.jpg", Err: syscall.EROFS},
+	evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "media/photos/2026/a.jpg"},
+		Err:      &os.PathError{Op: "open", Path: "a.jpg", Err: syscall.EROFS},
 	}))
 
 	assert.Equal(t, permissionEvidenceBoundaryDenied, evidence.Kind)
@@ -238,18 +233,17 @@ func TestPermHandler_HandleLocalPermission_ReadOnlySyncRootBlocksWholeTree(t *te
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "docs"), 0o750))
 	ph := newTestPermHandlerIn(t, nil, syncRoot, func(string) bool { return true })
 
-	evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		Path:       "docs/a.txt",
-		ActionType: syncdomain.ActionDownload,
-		Err:        &os.PathError{Op: "open", Path: "a.txt", Err: syscall.EROFS},
+	evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "docs/a.txt"},
+		Err:      &os.PathError{Op: "open", Path: "a.txt", Err: syscall.EROFS},
 	}))
 
 	assert.Equal(t, permissionEvidenceBoundaryDenied, evidence.Kind)
 	assert.Empty(t, evidence.BoundaryPath, "the walk stops at the sync root")
 	scope := syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
-	assert.True(t, scope.BlocksAction("docs/a.txt", "", syncdomain.ActionDownload))
-	assert.True(t, scope.BlocksAction("other/b.txt", "", syncdomain.ActionLocalDelete))
-	assert.False(t, scope.BlocksAction("docs/a.txt", "", syncdomain.ActionUpload), "uploads only read and keep running")
+	assert.True(t, (&syncexec.StepWork{Step: syncexec.DownloadForTest(1), Path: "docs/a.txt"}).BlockedBy(scope))
+	assert.True(t, (&syncexec.StepWork{Step: syncexec.LocalDeleteForTest(1), Path: "other/b.txt"}).BlockedBy(scope))
+	assert.False(t, (&syncexec.StepWork{Step: syncexec.UploadForTest(1), Path: "docs/a.txt"}).BlockedBy(scope), "uploads only read and keep running")
 	assert.True(t, scope.PersistsInBlockScopes(), "a timed trial revalidates the mount")
 	assert.Equal(t, syncdomain.IssueLocalReadOnly, scope.ConditionType())
 }
@@ -301,10 +295,9 @@ func TestPermHandler_HandleLocalPermission_ReadOnlyWithWritableParentStaysPerFil
 
 	ph := newTestPermHandlerIn(t, nil, newTestPermSyncRoot(t), func(string) bool { return false })
 
-	evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncdomain.ActionCompletion{
-		Path:       "bound.txt",
-		ActionType: syncdomain.ActionDownload,
-		Err:        &os.PathError{Op: "open", Path: "bound.txt", Err: syscall.EROFS},
+	evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "bound.txt"},
+		Err:      &os.PathError{Op: "open", Path: "bound.txt", Err: syscall.EROFS},
 	}))
 
 	assert.Equal(t, permissionEvidenceFileDenied, evidence.Kind)

@@ -66,7 +66,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 		},
 	}
 
-	result, err := e.transferMgr.DownloadToFile(ctx, driveID, work.ItemID, target, opts)
+	result, err := e.transferMgr.DownloadToFile(ctx, driveID, work.ItemID(), target, opts)
 	if err != nil {
 		return e.failed(work, err, downloadTransferFailureCapability(err))
 	}
@@ -157,8 +157,8 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 	}
 
 	var result *driveops.UploadResult
-	if ShouldOverwriteKnownRemoteItem(&work.Action) {
-		eTag, eTagErr := heldTo(live, work.ItemID, "upload overwrite")
+	if work.Step.Kind == syncdecide.Write {
+		eTag, eTagErr := heldTo(live, work.ItemID(), "upload overwrite")
 		if eTagErr != nil {
 			return e.failed(work, eTagErr, syncdomain.PermissionCapabilityUnknown)
 		}
@@ -169,8 +169,8 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 		opts := e.uploadOpts(work, source)
 		opts.IfMatch = eTag
 		e.logger.Debug("upload overwrites the synced remote item",
-			slog.String("path", work.Path), slog.String("item_id", work.ItemID), slog.String("etag", eTag))
-		result, err = e.transferMgr.UploadFileToItem(ctx, driveID, work.ItemID, localPath, opts)
+			slog.String("path", work.Path), slog.String("item_id", work.ItemID()), slog.String("etag", eTag))
+		result, err = e.transferMgr.UploadFileToItem(ctx, driveID, work.ItemID(), localPath, opts)
 		err = UploadTransferError(err)
 		if err != nil {
 			return e.failed(work, err, uploadTransferFailureCapability(err))
@@ -310,10 +310,6 @@ func (e *Executor) uploadOpts(work *StepWork, source string) driveops.UploadOpts
 			return e.validateUploadSourcePrecondition(work, source)
 		},
 	}
-}
-
-func ShouldOverwriteKnownRemoteItem(action *syncdomain.Action) bool {
-	return action.ItemID != ""
 }
 
 // uploadNewFile creates the step's file on OneDrive and keeps the step's note

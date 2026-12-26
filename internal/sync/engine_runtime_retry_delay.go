@@ -11,7 +11,10 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // durableRecheckDelay is the first wait before an action refused by a
@@ -88,8 +91,8 @@ const supersedeParkThreshold = supersedeStreakWarnThreshold
 // isParked reports whether the action was tried in vain as often as a parked
 // one: one more supersede is the next step of its backoff, not the first of a new
 // streak, which would hide it from status and start the backoff over.
-func (flow *engineFlow) isParked(r *syncdomain.ActionCompletion) bool {
-	row, held := flow.retryWork.row(syncdomain.RetryWorkForCompletion(r).Key())
+func (flow *engineFlow) isParked(r *syncexec.Completion) bool {
+	row, held := flow.retryWork.row(r.Step.Task())
 
 	return held && !row.Blocked() && row.ConditionType == "" && row.AttemptCount >= supersedeParkThreshold
 }
@@ -104,13 +107,10 @@ func parkedRetryDelay(attempt int) time.Duration {
 // plans something else prunes it and a success resolves it. Each supersede of
 // the streak was an attempt, so status lists the action from the first park on.
 func (flow *engineFlow) parkWedgedAction(
-	ctx context.Context, r *syncdomain.ActionCompletion, current *syncdomain.TrackedAction, streak int,
+	ctx context.Context, r *syncexec.Completion, streak int,
 ) error {
-	work := syncdomain.RetryWorkForCompletion(r)
-	if current != nil {
-		work = syncdomain.RetryWorkForAction(&current.Action)
-	}
-	failure := &syncdomain.RetryWorkFailure{Work: work, Refusals: streak}
+	work := retryWorkOf(r.StepWork)
+	failure := &syncstore.RetryWorkFailure{Work: work, Refusals: streak}
 	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, failure, parkedRetryDelay)
 	if err != nil {
 		return fmt.Errorf("park wedged action %s: %w", r.Path, err)
@@ -118,9 +118,9 @@ func (flow *engineFlow) parkWedgedAction(
 	flow.deps.logger.Debug("parked an action that keeps going stale",
 		slog.String("run_id", flow.runID),
 		slog.String("path", work.Path),
-		slog.String("action_type", work.ActionType.String()),
+		slog.String("step", r.Step.String()),
 		slog.Int("attempt_count", row.AttemptCount),
-		slog.Time("next_retry_at", time.Unix(0, row.NextRetryAt)),
+		slog.Time("next_retry_at", row.Due()),
 	)
 	flow.armRetryTimer()
 
@@ -135,11 +135,8 @@ const supersedeStreakWarnThreshold = 3
 // recordSupersede logs every superseded completion at Debug and warns once
 // when the same action keeps being superseded, so a precondition that can
 // never hold is visible instead of a silent stall.
-func (flow *engineFlow) recordSupersede(r *syncdomain.ActionCompletion) int {
-	if r == nil || flow.supersedeStreaks == nil {
-		return 0
-	}
-	key := syncdomain.RetryWorkForCompletion(r).Key()
+func (flow *engineFlow) recordSupersede(r *syncexec.Completion) int {
+	key := r.Step.Task()
 	flow.supersedeStreaks[key]++
 	streak := flow.supersedeStreaks[key]
 
@@ -149,7 +146,7 @@ func (flow *engineFlow) recordSupersede(r *syncdomain.ActionCompletion) int {
 	}
 	logger := flow.deps.logger
 	logger.Debug("action superseded; replanning",
-		slog.String("action", r.ActionType.String()),
+		slog.String("step", r.Step.String()),
 		slog.String("path", r.Path),
 		slog.String("old_path", r.OldPath),
 		slog.Int("consecutive", streak),
@@ -167,7 +164,7 @@ func (flow *engineFlow) recordSupersede(r *syncdomain.ActionCompletion) int {
 		}
 		attrs = append(attrs,
 			slog.String("reason", "it no longer matches what sync planned"),
-			slog.String("action_type", r.ActionType.String()),
+			slog.String("step", r.Step.String()),
 			slog.Int("supersede_streak", streak),
 			slog.String("error_detail", reason),
 		)
@@ -180,14 +177,13 @@ func (flow *engineFlow) recordSupersede(r *syncdomain.ActionCompletion) int {
 // pruneSupersedeStreaks forgets the streaks of actions a new plan no longer
 // contains, an empty plan included: a plan that dropped the action means its
 // supersedes were not consecutive, so it cannot be wedged.
-func (flow *engineFlow) pruneSupersedeStreaks(plan *syncdomain.ActionPlan) {
+func (flow *engineFlow) pruneSupersedeStreaks(plan *stepPlan) {
 	if len(flow.supersedeStreaks) == 0 {
 		return
 	}
-	planned := map[syncdomain.RetryWorkKey]bool{}
-	for i := range plan.Actions {
-		action := &plan.Actions[i]
-		planned[syncdomain.RetryWorkForAction(action).Key()] = true
+	planned := map[syncdecide.Task]bool{}
+	for _, work := range plan.Steps {
+		planned[work.Step.Task()] = true
 	}
 	for key := range flow.supersedeStreaks {
 		if !planned[key] {
@@ -196,9 +192,6 @@ func (flow *engineFlow) pruneSupersedeStreaks(plan *syncdomain.ActionPlan) {
 	}
 }
 
-func (flow *engineFlow) clearSupersedeStreak(r *syncdomain.ActionCompletion) {
-	if r == nil || flow.supersedeStreaks == nil {
-		return
-	}
-	delete(flow.supersedeStreaks, syncdomain.RetryWorkForCompletion(r).Key())
+func (flow *engineFlow) clearSupersedeStreak(r *syncexec.Completion) {
+	delete(flow.supersedeStreaks, r.Step.Task())
 }
