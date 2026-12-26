@@ -187,19 +187,21 @@ func addDriveRecord(catalog *Catalog, key string) {
 	catalog.Drives[key] = CatalogDrive{CanonicalID: key}
 }
 
-// malformedCatalogCases is one case per kind of key the catalog check reads, and
-// one per spelling a SharePoint ID parses from but does not render as (an
-// empty site or library, a trailing colon): every lookup goes through
-// CanonicalID.String, so such a key would never be found.
-func malformedCatalogCases() []malformedCatalogCase {
-	return []malformedCatalogCase{
-		{
-			name: "an account key",
-			spoil: func(catalog *Catalog) {
-				catalog.Accounts["a@example.com"] = CatalogAccount{CanonicalID: "a@example.com", Email: "a@example.com"}
-			},
-			wantKey: "a@example.com",
+// malformedCatalogAccount is a catalog with an account key that is no drive ID.
+func malformedCatalogAccount() malformedCatalogCase {
+	return malformedCatalogCase{
+		name: "an account key",
+		spoil: func(catalog *Catalog) {
+			catalog.Accounts["a@example.com"] = CatalogAccount{CanonicalID: "a@example.com", Email: "a@example.com"}
 		},
+		wantKey: "a@example.com",
+	}
+}
+
+// malformedCatalogDrives is one case per kind of drive key that is no drive ID,
+// and one per way a SharePoint ID can lack a part.
+func malformedCatalogDrives() []malformedCatalogCase {
+	return []malformedCatalogCase{
 		{
 			name:    "a drive key",
 			spoil:   func(catalog *Catalog) { addDriveRecord(catalog, "drive-123") },
@@ -220,6 +222,11 @@ func malformedCatalogCases() []malformedCatalogCase {
 			spoil:   func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com:site:") },
 			wantKey: "sharepoint:a-example-com:site:",
 		},
+		{
+			name:    "a drive key without a library",
+			spoil:   func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com:site") },
+			wantKey: "sharepoint:a-example-com:site",
+		},
 	}
 }
 
@@ -233,27 +240,57 @@ func assertCatalogIDRefusal(t *testing.T, err error, path string, tc *malformedC
 	assert.Contains(t, err.Error(), "onedrive-go login", "the error says how to recover")
 }
 
+// writeSpoiledCatalog writes the well-formed catalog as tc spoils it, past the
+// checks of a product write, and returns its path.
+func writeSpoiledCatalog(t *testing.T, dataDir string, tc *malformedCatalogCase) string {
+	t.Helper()
+
+	catalog := wellFormedCatalogForTest()
+	tc.spoil(catalog)
+	data, err := json.Marshal(catalog)
+	require.NoError(t, err)
+	path := CatalogPathForDataDir(dataDir)
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+
+	return path
+}
+
 // Validates: R-4.1.4, R-4.1.5
-func TestDecodeCatalog_RefusesAMalformedCanonicalID(t *testing.T) {
-	for _, tc := range malformedCatalogCases() {
+func TestDecodeCatalog_RefusesAMalformedAccountID(t *testing.T) {
+	dataDir := t.TempDir()
+	tc := malformedCatalogAccount()
+	path := writeSpoiledCatalog(t, dataDir, &tc)
+
+	_, err := LoadCatalogForDataDir(dataDir)
+	assertCatalogIDRefusal(t, err, path, &tc)
+}
+
+// Validates: R-3.2.5, R-4.1.4
+func TestDecodeCatalog_PassesOverADriveRecordThatNamesNoDrive(t *testing.T) {
+	for _, tc := range malformedCatalogDrives() {
 		t.Run(tc.name, func(t *testing.T) {
 			dataDir := t.TempDir()
-			catalog := wellFormedCatalogForTest()
-			tc.spoil(catalog)
-			data, err := json.Marshal(catalog)
-			require.NoError(t, err)
-			path := CatalogPathForDataDir(dataDir)
-			require.NoError(t, os.WriteFile(path, data, 0o600))
+			path := writeSpoiledCatalog(t, dataDir, &tc)
+			want := wellFormedCatalogForTest()
+			want.normalize()
 
-			_, err = LoadCatalogForDataDir(dataDir)
-			assertCatalogIDRefusal(t, err, path, &tc)
+			loaded, err := LoadCatalogForDataDir(dataDir)
+			require.NoError(t, err)
+			assert.Equal(t, []string{tc.wantKey}, loaded.PassedOver)
+			assert.Equal(t, want.Accounts, loaded.Accounts)
+			assert.Equal(t, want.Drives, loaded.Drives)
+
+			require.NoError(t, UpdateCatalogForDataDir(t.Context(), dataDir, func(*Catalog) error { return nil }))
+			data, err := localpath.ReadFile(path)
+			require.NoError(t, err)
+			assert.NotContains(t, string(data), `"`+tc.wantKey+`"`, "the next write leaves it out")
 		})
 	}
 }
 
 // Validates: R-4.1.4, R-4.1.5
 func TestUpdateCatalog_RefusesToStoreAMalformedCanonicalID(t *testing.T) {
-	for _, tc := range malformedCatalogCases() {
+	for _, tc := range append(malformedCatalogDrives(), malformedCatalogAccount()) {
 		t.Run(tc.name, func(t *testing.T) {
 			dataDir := t.TempDir()
 			require.NoError(t, saveCatalogForDataDir(dataDir, wellFormedCatalogForTest()))

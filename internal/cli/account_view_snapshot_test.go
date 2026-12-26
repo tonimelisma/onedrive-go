@@ -192,7 +192,7 @@ func TestAccountViewSnapshot_Load_NamesTheCatalogWhenItIsRefused(t *testing.T) {
 	setTestDriveHome(t)
 
 	catalog := config.DefaultCatalog()
-	catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: "drive-123"})
+	catalog.UpsertAccount(&config.CatalogAccount{CanonicalID: "not-a-canonical-id"})
 	writeCatalogFileForTest(t, catalog)
 
 	_, err := loadAccountViewSnapshot(&CLIContext{

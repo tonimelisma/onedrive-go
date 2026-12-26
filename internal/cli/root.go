@@ -386,6 +386,7 @@ func initializeCLIContext(
 	}
 	bootstrapLog.replayInto(ctx, cc.Logger.Handler())
 	cc.logCommandStarted(cmd, args)
+	cc.warnOfDriveRecordsPassedOver()
 	// The command's one session runtime is built when it is first needed
 	// (cc.runtime, syncSessionRuntime, initializeResolvedCLIContext), never
 	// here: a data command would otherwise hold this one and the one its
@@ -419,6 +420,23 @@ func initializeCLIContext(
 	}
 
 	return nil
+}
+
+// warnOfDriveRecordsPassedOver logs which records the catalog's load left out
+// (config.Catalog.PassedOver). It is said here, once per command, because one
+// command loads the catalog many times. A catalog that does not load is the
+// command's to report, when it needs one.
+func (cc *CLIContext) warnOfDriveRecordsPassedOver() {
+	stored, err := config.LoadCatalog()
+	if err != nil {
+		cc.Logger.Debug("catalog not read for its drive records", slog.Any("error", err))
+
+		return
+	}
+	if len(stored.PassedOver) > 0 {
+		cc.Logger.Warn("drive records passed over: their names in the catalog are no drive IDs",
+			slog.Any("drives", stored.PassedOver))
+	}
 }
 
 func initializeResolvedCLIContext(cmd *cobra.Command, cc *CLIContext) error {

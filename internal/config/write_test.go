@@ -791,12 +791,6 @@ func TestDefaultSyncDir_SharePoint(t *testing.T) {
 	assert.Equal(t, "~/SharePoint - marketing - Documents", result)
 }
 
-func TestDefaultSyncDir_SharePoint_MinimalID(t *testing.T) {
-	// SharePoint canonical ID with only email (no site/library) falls back to ~/SharePoint.
-	result := chooseDefaultSyncDir(driveid.MustCanonicalID("sharepoint:alice-contoso-com"), "", "", nil)
-	assert.Equal(t, "~/SharePoint", result)
-}
-
 func TestDefaultSyncDir_SharePoint_Collision(t *testing.T) {
 	existing := []string{"~/SharePoint - marketing - Documents"}
 	result := chooseDefaultSyncDir(
@@ -844,11 +838,6 @@ func TestBaseSyncDir_Business_NoOrg(t *testing.T) {
 func TestBaseSyncDir_SharePoint(t *testing.T) {
 	result := baseSyncDir(driveid.MustCanonicalID("sharepoint:alice-contoso-com:marketing:Documents"), "", "")
 	assert.Equal(t, "~/SharePoint - marketing - Documents", result)
-}
-
-func TestBaseSyncDir_SharePoint_NoSiteOrLib(t *testing.T) {
-	result := baseSyncDir(driveid.MustCanonicalID("sharepoint:alice-contoso-com"), "", "")
-	assert.Equal(t, "~/SharePoint", result)
 }
 
 func TestBaseSyncDir_Shared_WithDisplayName(t *testing.T) {

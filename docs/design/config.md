@@ -89,7 +89,7 @@ TOML configuration with flat global settings and per-drive sections. Drive secti
 | Child mount state DB path derivation is stable, collision-resistant, and bounded by common basename limits. | `TestMountStatePath_UsesManagedMountPrefix`, `TestMountStatePath_EncodesManagedMountIDWithoutCollisions`, `TestMountStatePath_LongIDUsesBoundedFilename` |
 | State-database discovery treats a missing data directory as empty and an unreadable one as a Warn plus an error naming the directory, never as "nothing found". | `TestDiscoverAccountStateDBs_ReadDirError` |
 | Config writes are locked across processes, and an append refuses a section that is already there. | `TestAppendDriveSection_CrossProcessCreatesPreserveAllSections`, `TestAppendDriveSection_RefusesASectionThatIsThere` |
-| The catalog is refused whole when a record's key is not a canonical drive ID, with an error naming the file and the record and saying how to recover (R-4.1.4, R-4.1.5). | `TestDecodeCatalog_RefusesAMalformedCanonicalID`, `TestUpdateCatalog_RefusesToStoreAMalformedCanonicalID`, `TestDecodeCatalog_AcceptsWhatTheWritersWrite` |
+| The catalog is refused whole when an account's key is no drive ID, with an error naming the file and the record and saying how to recover; a drive's record under such a key is passed over, and the drives beside it stay usable without a sign-in (R-3.2.5, R-4.1.4, R-4.1.5). | `TestDecodeCatalog_RefusesAMalformedAccountID`, `TestDecodeCatalog_PassesOverADriveRecordThatNamesNoDrive`, `TestSync_AnIncompleteDriveIDOf278CostsNoOtherDrive`, `TestUpdateCatalog_RefusesToStoreAMalformedCanonicalID`, `TestDecodeCatalog_AcceptsWhatTheWritersWrite` |
 | The config structs' `toml` tags are the one list of config keys and value kinds (`tomlFields`): the reader, its suggestions for an unknown key and the section writer read it, and tests hold the first-login template, the user documentation and the field reference below to it, the defaults included. Drive-section values are written as the kind the `Drive` struct gives their key, a value the key cannot hold is refused with the file unchanged, and a section name keeps a quote or a backslash through append, find, set and delete (R-4.2.2). | `TestSetDriveKey_StringKeyGivenTrueLoadsBackAsAString`, `TestSetDriveKey_RefusesAValueItsKeyCannotHold`, `TestTOMLFields_ReadsEmbeddedStructs`, `TestConfigDocs_NameExactlyTheKeysAndTheirDefaults`, `TestDriveSection_NameWithQuoteAndBackslashRoundTrips`, `TestParseSectionHeader_ReadsEveryHeaderForm`, `TestTOMLString_EveryValueLoadsBackUnchanged` |
 | Enrolling a drive (`AddDrive`, for `drive add` and `login`) is one transaction under the config lock and then the catalog lock: a failure at any step, a held lock included, leaves config and catalog as they were; a failed catalog restore is reported and leaves what a rerun completes; a rerun completes each partial state and reports it; a complete enrollment writes nothing; a shared folder's section is one write; two processes adding one drive add one section; one directory for config and data is one lock; a config that would not load is never written (R-3.3.5, R-3.3.1, R-4.4.4). | `TestAddDrive_FailureAtEachStepLeavesConfigAndCatalogUnchanged`, `TestAddDrive_FailedCatalogRestoreLeavesWhatARerunCompletes`, `TestAddDrive_RerunCompletesEachPartialState`, `TestAddDrive_CompleteEnrollmentWritesNothing`, `TestAddDrive_SharedSectionIsOneWrite`, `TestAddDrive_CrossProcessSameDriveAddsOneSection`, `TestAddDrive_SameDirectoryForConfigAndDataDoesNotSelfDeadlock`, `TestAddDrive_RefusesAConfigThatWouldNotLoad` |
 | A config or catalog change waits at most `configLockTimeout` (10 s, polled every 50 ms) for another holder and then fails with `ErrConfigLocked` naming the locked directory, without running the change; a holder that lets go within the wait is waited for; catalog read-modify-writes run under the same lock, so concurrent updates from two processes both survive (R-4.4.4). A directory whose filesystem cannot flock (flock answers one of the errnos `filelock.IsUnsupported` names, ENOLCK, EOPNOTSUPP or ENOSYS among them: some NFS and FUSE mounts) takes the lock file `.onedrive-go.lock` instead (`mutation_lock_file.go`): created with `O_CREATE|O_EXCL`, which NFS version 3 and later and FUSE carry out atomically, so one process creates it; it records the holder's pid, host and start, is private to the user, and is removed when the change is done; nothing is written unlocked. A lock file another process holds is waited for the same `configLockTimeout` and never taken over, not even one whose holder has stopped, because two processes that both judged it stale could each remove the lock the other had just taken; the wait ends with `ErrConfigLocked` naming the holder and, for a process of this host that no longer runs (signal 0), the file to remove. The sync engine's own locks take another choice (warn and run, `engine_locks.go`) because they guard no file write. | `TestWithConfigMutationLock_AFilesystemWithoutFlockChangesUnderTheLockFile`, `TestWithConfigMutationLock_AHeldLockFileIsWaitedForAndNamesItsHolder`, `TestWithConfigMutationLock_ALockFileRecordsItsHolder`, `TestWithConfigMutationLock_HeldLockTimesOutWithTheDirectoryNamed`, `TestWithConfigMutationLock_AcquiresWhenTheHolderReleases`, `TestSetDriveKey_CrossProcessHolderIsNotWaitedForForever`, `TestUpdateCatalog_CrossProcessUpdatesAreNotLost` |
@@ -498,17 +498,22 @@ it is guessed:
   refusing it would stop every command
 - the decoder must reach EOF after the first top-level object, so trailing JSON
   or garbage is rejected
-- every account and drive key must be a canonical drive ID exactly as
-  `CanonicalID.String` renders it (a SharePoint ID with an empty site or
-  library, or a trailing colon, parses but renders differently, and every
-  lookup goes through the rendering) (`checkCanonicalIDs`). One that is not refuses the whole catalog, with an
-  error naming the file and the record and saying to correct or
-  remove that entry, or remove the file and run `onedrive-go login` for each
-  account. Writing runs the same check: a write that would store such a value
-  fails with that error and leaves the file as it was, so a catalog on disk
-  holds one only when it was edited by hand or written by another program.
-  Readers parse a record's ID in one place (`parseCatalogID`)
-  and never meet one they would have to skip
+- every account and drive key must be a drive ID as `driveid.NewCanonicalID`
+  accepts it, because every lookup goes by one. An account's key that is not
+  refuses the whole catalog, with an error naming the file and the record and
+  saying to correct or remove that entry, or remove the file and run
+  `onedrive-go login` for each account (`checkCanonicalIDs`): the record says
+  who is signed in. A drive's record is left out of the loaded catalog instead
+  (`passOverDrives`), and the file has it until its next write. It holds only
+  the drive's ID on OneDrive, which `drive add` or a sign-in asks for again, and
+  no lookup could find it. Version 0.1.278 wrote such records, for a SharePoint
+  ID without its site or library, and `drive remove` kept them
+  (`TestSync_AnIncompleteDriveIDOf278CostsNoOtherDrive`). `Catalog.PassedOver`
+  names them, and each command logs one warning of them
+  (`TestMainWithWriters_WarnsOnceOfDriveRecordsPassedOver`). A write that would
+  store either kind of key fails and leaves the file as it was. Readers parse a
+  record's ID in one place (`parseCatalogID`) and never meet one they would have
+  to skip
 - a record holds only what nothing else in the file says. Its key is its ID,
   and with it the type of the drive and the account it belongs to; an account's
   own drive is the drive record under the account's key, which alone holds the
@@ -580,7 +585,7 @@ Implements: R-4.8.4
 
 Two loading paths: strict (`LoadOrDefault`) for data commands, lenient (`LoadOrDefaultLenient`) for informational commands. Both return defaults when the file does not exist.
 
-**Strict path** (default): unknown keys and validation errors are fatal. Used by `sync`, file operations, `drive add`, `drive remove`.
+**Strict path** (default): unknown keys, validation errors and a section whose name is no drive ID are fatal for every drive, and the error names each and says what to do. Used by `sync`, file operations, `drive add`, `drive remove`, `pause` and `resume`.
 
 **Lenient path**: TOML syntax errors remain fatal (can't produce Config). Unknown keys, validation errors, and drive section issues (type mismatches, unknown drive keys) are collected as `ConfigWarning` values. Malformed drive sections are skipped — other drives remain usable. Used by `drive list`, `status`, `shared`.
 

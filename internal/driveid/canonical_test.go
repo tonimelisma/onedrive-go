@@ -26,9 +26,14 @@ func TestNewCanonicalID(t *testing.T) {
 			want: "sharepoint:alice-contoso-com:marketing:Docs",
 		},
 		{
-			name: "sharepoint with only site",
-			raw:  "sharepoint:alice-contoso-com:marketing",
-			want: "sharepoint:alice-contoso-com:marketing",
+			name:    "sharepoint with only site",
+			raw:     "sharepoint:alice-contoso-com:marketing",
+			wantErr: true,
+		},
+		{
+			name:    "sharepoint with only account",
+			raw:     "sharepoint:alice-contoso-com",
+			wantErr: true,
 		},
 		{
 			name:    "no colon separator",
@@ -60,8 +65,6 @@ func TestNewCanonicalID_RendersEveryAcceptedStringUnchanged(t *testing.T) {
 	accepted := []string{
 		"personal:user-example-com",
 		"business:alice-contoso-com",
-		"sharepoint:alice-contoso-com",
-		"sharepoint:alice-contoso-com:marketing",
 		"sharepoint:alice-contoso-com:marketing:Docs",
 		"sharepoint:alice-contoso-com:marketing:Docs:Archive",
 		"shared:alice-contoso-com:b!drive:item-1",
@@ -99,10 +102,12 @@ func TestNewCanonicalID_RendersEveryAcceptedStringUnchanged(t *testing.T) {
 }
 
 // Validates: R-3.2.5
-func TestNewCanonicalID_RefusesAnEmptySharePointPart(t *testing.T) {
+func TestNewCanonicalID_RefusesASharePointIDWithoutItsSiteOrLibrary(t *testing.T) {
 	t.Parallel()
 
 	for _, raw := range []string{
+		"sharepoint:a-example-com",
+		"sharepoint:a-example-com:site",
 		"sharepoint:a-example-com:",
 		"sharepoint:a-example-com::Docs",
 		"sharepoint:a-example-com:site:",
@@ -305,7 +310,6 @@ func TestCanonicalID_Site(t *testing.T) {
 		{"personal returns empty", MustCanonicalID("personal:user-example-com"), ""},
 		{"business returns empty", MustCanonicalID("business:alice-contoso-com"), ""},
 		{"sharepoint returns site", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "marketing"},
-		{"sharepoint without site returns empty", MustCanonicalID("sharepoint:alice-contoso-com"), ""},
 		{"zero value returns empty", CanonicalID{}, ""},
 	}
 
@@ -325,7 +329,6 @@ func TestCanonicalID_Library(t *testing.T) {
 		{"personal returns empty", MustCanonicalID("personal:user-example-com"), ""},
 		{"business returns empty", MustCanonicalID("business:alice-contoso-com"), ""},
 		{"sharepoint returns library", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "Docs"},
-		{"sharepoint without site returns empty", MustCanonicalID("sharepoint:alice-contoso-com"), ""},
 		{"sharepoint multi-word library", MustCanonicalID("sharepoint:alice-contoso-com:hr:Shared Documents"), "Shared Documents"},
 		{"zero value returns empty", CanonicalID{}, ""},
 	}
