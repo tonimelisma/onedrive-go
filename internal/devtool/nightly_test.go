@@ -1299,7 +1299,7 @@ func TestNightlyCheckLosesTheRaceForAKeyToTheRecordStoredFirst(t *testing.T) {
 
 	for name, seed := range map[string]func(remote *claimRemote){
 		"a key nobody holds":           func(*claimRemote) {},
-		"a key whose lease is over":    func(remote *claimRemote) { remote.seedClaim(nightlyTestKey, "fix/gone", NightlyClaimLease+time.Hour) },
+		"a key whose lease is over":    func(remote *claimRemote) { remote.seedClaim(nightlyTestKey, "fix/gone", nightlyClaimLease+time.Hour) },
 		"a key whose fix did not hold": func(remote *claimRemote) { remote.seedFix(nightlyTestKey, "fix/gone", 11*time.Hour) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1531,7 +1531,7 @@ func TestNightlyCheckTakesOverExpiredClaim(t *testing.T) {
 	t.Parallel()
 
 	remote := failingNightlyRemote(t)
-	remote.seedClaim(nightlyTestKey, nightlyTestOther, NightlyClaimLease)
+	remote.seedClaim(nightlyTestKey, nightlyTestOther, nightlyClaimLease)
 
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)

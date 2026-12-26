@@ -146,7 +146,7 @@ func (j githubJob) started() bool {
 	return err == nil && !startedAt.IsZero() && len(j.Steps) > 0
 }
 
-func RunVerifyDOD(ctx context.Context, runner commandRunner, opts *VerifyOptions) error {
+func runVerifyDOD(ctx context.Context, runner commandRunner, opts *VerifyOptions) error {
 	stdout, stderr := resolveVerifyWriters(opts)
 	stage := opts.DODStage
 	if stage == "" {

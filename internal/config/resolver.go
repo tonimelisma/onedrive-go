@@ -81,7 +81,7 @@ func resolveDrive(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) (*Res
 
 	resolved := buildResolvedDrive(cfg, catalog, canonicalID, &drive, logger)
 
-	if err := ValidateResolved(resolved); err != nil {
+	if err := validateResolved(resolved); err != nil {
 		return nil, fmt.Errorf("config validation: %w", err)
 	}
 

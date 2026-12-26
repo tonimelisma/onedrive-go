@@ -55,7 +55,7 @@ func TestPolicy_Delay_WithJitter(t *testing.T) {
 	}
 
 	// Run many iterations to verify jitter bounds.
-	jitter := NewJitter(1)
+	jitter := newJitter(1)
 	for attempt := range 6 {
 		baseDelay := math.Min(float64(p.Base)*math.Pow(p.Multiplier, float64(attempt)), float64(p.Max))
 		maxJitter := baseDelay * p.Jitter
@@ -200,7 +200,7 @@ func TestPolicy_Delay_DrawsItsJitterFromTheSourceTheCallerPasses(t *testing.T) {
 
 	const attempts = 50
 	policy := TransportPolicy()
-	first, second, other := NewJitter(7), NewJitter(7), NewJitter(8)
+	first, second, other := newJitter(7), newJitter(7), newJitter(8)
 	differs := false
 	for attempt := range attempts {
 		want := policy.Delay(attempt, first)

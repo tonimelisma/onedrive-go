@@ -494,7 +494,7 @@ which says what it left, before the tail of its error output
 For this first scenario, explanation metrics come from the performance summary
 the command writes to its log file, which the scenario's config places in its
 isolated runtime folder (`readPerformanceSummary`). The log names each counter
-as the counters' JSON document does (`perf.SnapshotAttrs` takes the names from
+as the counters' JSON document does (`perf.snapshotAttrs` takes the names from
 `Snapshot`'s JSON tags), and the runner's own copy of the type is held to those
 names by `TestBenchPerfSummary_NamesEachCounterAsTheClientDoes`: a counter
 under another name read as zero in every result.

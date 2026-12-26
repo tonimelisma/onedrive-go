@@ -21,7 +21,7 @@ every other clear (`AuthClearSourceLogout`).
 
 The requirement belongs to one account record, named by canonical ID.
 `MarkAccountAuthRequired`, `ClearAccountAuthRequirement`,
-`HasPersistedAccountAuthRequirement` and the sync engine's startup check find
+`hasPersistedAccountAuthRequirement` and the sync engine's startup check find
 it with `AccountByCanonicalID`, never by address: a personal and a work or school
 account can share an address, and a lookup by address lands on whichever record
 sorts first. Every caller passes the account whose sign-in it used. The sync
@@ -575,7 +575,7 @@ Implements: R-4.8.1, R-4.8.2, R-4.8.3, R-6.4.3
 
 Unknown config keys are fatal errors (`unknown.go`). The toml tags of `Config` and `Drive` are the one list of keys, and one function, `decodeTable`, reads both the top of the file and each drive section by it: it sets each field from the key in the key's own letter case and names every other key. The TOML decoder would also take `LOG_LEVEL`, so a file could hold one setting twice and the writers would not find it (`TestLoad_AKeyInAnotherCaseIsUnknown`); a key it names sets nothing, so the lenient load reads the same from such a file every time (`TestLoadLenient_ANameInAnotherLetterCaseSetsNothing`). An unknown table is named once, whatever it holds (`TestLoad_AnUnknownTableIsNamedOnceWhateverItHolds`). There are no delete-threshold keys: the delete-safety hold uses fixed policy (`TestLoadOrDefault_UnknownKey_DeleteSafetyThresholdsAreNotConfiguration`). Per-drive validation checks sync_dir, filter patterns, size parsing, and drive-specific constraints. Global validation checks log level, transfer workers, and safety thresholds. `checkSyncDirsApart()` refuses two drives whose sync directories are one folder or hold one another; `/` holds every other one (`TestValidateDrives_FilesystemRootOverlapsEveryOtherSyncDir`). `checkSyncDirMeetsNoManagedFolder()` refuses a sync directory and the data directory or the configuration directory, resolved the same way, that are the same folder or contain one another: inside a sync folder the client would upload its own sign-ins and sync state; inside the data folder a sync folder would lie among them. Both ask `nestingOf`, which decides by the resolved paths' text, component by component, and, for a folder that exists, also by what it is (`os.SameFile` against each existing folder above the other path, which need not exist yet), so another spelling of a folder on a volume that ignores letter case is still found (`TestValidateDrives_SyncDirSpelledInAnotherCaseStillMeetsTheDataFolder`, `TestValidateDrives_OneFolderInTwoSpellings`, `TestCheckSyncDirsApart_ComparesWhatTheFoldersAre`, `TestNestingOf_ComparesAnExistingFolderWithAPathNotMadeYet`). The message names both paths, says which holds which and what to change; no ignore rule stands in for it (`TestValidateDrives_SyncDirAndManagedFolderHoldingOneAnotherAreRefused`). Config load checks every configured `sync_dir`, and `ValidateResolvedForSync` checks the folder a resolved drive syncs into, so a drive without a `sync_dir` is checked on its default folder (`TestValidateResolvedForSync_DefaultSyncDirHoldingTheDataFolderIsRefused`). Validation runs at both config load and control-plane startup. `LoadValidatedState`, the lenient load of the commands that print config warnings (`status`, `drive list`, `drive search`, `shared`, `drive add` when it adds a shared folder by name, and `logout`), runs the same check on the default folder of each drive that sets no `sync_dir`, computing the default from the catalog it has just validated, and returns what it finds as warnings in the words of the refusal; a configured `sync_dir` is left to validation, so each drive is warned about once (`TestLoadValidatedState_WarnsOnceAboutASyncDirHoldingTheDataFolder`, `TestStatusCommand_WarnsOnceAboutASyncDirHoldingTheDataFolder`).
 
-`ValidateResolved` and `ValidateResolvedForSync` treat only `os.ErrNotExist` as an acceptable sync-dir stat result. If the local path is unreadable or the filesystem returns another error, validation fails instead of silently accepting a broken path.
+`validateResolved` and `ValidateResolvedForSync` treat only `os.ErrNotExist` as an acceptable sync-dir stat result. If the local path is unreadable or the filesystem returns another error, validation fails instead of silently accepting a broken path.
 
 ### Validation Tiers [verified]
 
@@ -591,7 +591,7 @@ Both are one read (`readConfig`, `parseConfig`): it returns the config it could 
 
 Every failure returned by the exported read, parse, validate and resolve
 entrypoints (`LoadOrDefault`, `LoadOrDefaultLenient`,
-`ValidateResolved`, `ValidateResolvedForSync`, `ResolveDrive`,
+`validateResolved`, `ValidateResolvedForSync`, `ResolveDrive`,
 `ResolveDrives`, `MatchDrive`, and the config-vs-catalog check in
 `LoadValidatedState`) matches `ErrInvalidConfig` (`failure_class.go`). The tag
 wraps the error without changing its text or hiding its chain, and is

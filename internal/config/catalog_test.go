@@ -40,7 +40,7 @@ func TestSaveCatalog_WritesSchemaVersion(t *testing.T) {
 	require.NoError(t, saveCatalogForDataDir(dataDir, &Catalog{}))
 	loaded, err := LoadCatalogForDataDir(dataDir)
 	require.NoError(t, err)
-	assert.Equal(t, CatalogSchema, loaded.SchemaVersion)
+	assert.Equal(t, catalogSchema, loaded.SchemaVersion)
 }
 
 // catalogWithCopies is a catalog as version 0.1.278 writes it: it says again,

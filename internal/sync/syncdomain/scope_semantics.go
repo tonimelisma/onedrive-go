@@ -31,7 +31,7 @@ const (
 	scopeSubjectKindPath  scopeSubjectKind = "path"
 )
 
-const ScopePriorityMax = 99
+const scopePriorityMax = 99
 
 const (
 	scopePriorityThrottleTarget = 0
@@ -149,7 +149,7 @@ func DescribeScopeKey(key ScopeKey) scopeDescriptor {
 	default:
 		return scopeDescriptor{
 			Key:      key,
-			Priority: ScopePriorityMax,
+			Priority: scopePriorityMax,
 		}
 	}
 }
@@ -166,7 +166,7 @@ func deleteSafetyScopeDescriptor(key ScopeKey) scopeDescriptor {
 		SubjectKind:          scopeSubjectKindNone,
 		SubjectValue:         key.Param,
 		DefaultConditionType: IssueDeletesHeld,
-		Priority:             ScopePriorityMax,
+		Priority:             scopePriorityMax,
 	}
 }
 

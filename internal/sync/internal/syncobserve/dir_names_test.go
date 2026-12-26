@@ -35,7 +35,7 @@ func TestDirNames_ProbeCorpus(t *testing.T) {
 		{disk: "\u212a.txt", name: "K.txt"}, // Kelvin sign: a distinct name on OneDrive
 		{disk: "\u00b5.txt", name: "\u039c.txt"},
 	} {
-		d := NewDirNames()
+		d := newDirNames()
 		d.Add(tc.disk)
 		others, sameForm := d.rivals(tc.name)
 		assert.Equal(t, tc.rival, len(others) > 0, "%q against %q on disk", tc.name, tc.disk)
@@ -44,7 +44,7 @@ func TestDirNames_ProbeCorpus(t *testing.T) {
 
 	// The two Unicode forms of one name on disk together are twins of the
 	// stored name, and adding a spelling twice records it once.
-	twins := NewDirNames()
+	twins := newDirNames()
 	twins.Add("café.txt")
 	twins.Add(norm.NFD.String("café.txt"))
 	twins.Add("café.txt")
