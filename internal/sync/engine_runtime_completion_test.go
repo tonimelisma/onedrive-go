@@ -758,7 +758,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackKeepsOriginalScopeWithRemaining
 	other := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.UploadForTest(syncfixture.ItemAt("other.txt")),
 		Path:    "other.txt",
-		DriveID: eng.driveID,
+		DriveID: driveid.New("other-drive"), // which the throttle does not block
 	})
 	rt.sched.Hold(other, syncsched.HeldScope, trialScopeKey, time.Time{})
 

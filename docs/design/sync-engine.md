@@ -285,12 +285,20 @@ Permission timing follows the engine-owned runtime decision, not the probe:
   path, for a trial too
 
 What an open scope blocks is worked out, not stored: `Scheduler.BlockingScope`
-answers it for a step from the open scopes. What waits for a scope is the
+answers it for a step from the open scopes. OneDrive can answer 429 and 503 at
+once, each with its own `Retry-After`, and a step that several scopes block waits
+for the one whose time is the last to come, whatever their ranks
+(`FindBlockingScope`). So a due trial, or a member of a ramp's batch, does not go
+out while another scope that blocks it has its time to come, and a one-shot sync
+sleeps until the last of them
+(`TestEngineFlow_NothingGoesOutBeforeTheLatestTimeOneDriveGave`,
+`TestFindBlockingScope_TheLastTimeToComeWins`). The time a ramp is tried again if
+it stalls is none OneDrive gave and holds back no other scope's trial. What waits for a scope is the
 steps held under it and its trial (`syncsched/waiting.go`), and work that waits
 did not fail: it has no attempt and no retry time for it. After every
 completion, plan and timer, before anything new goes to a worker,
-`saveScopes` ends the scopes whose time has passed and that nothing waits for,
-and writes the others with what changed of the work that waits for them, in one
+`saveScopes` ends the scopes that have no time to come (it has passed, or a trial
+of theirs succeeded) and that nothing waits for, and writes the others with what changed of the work that waits for them, in one
 transaction; a write that fails ends the run
 (`TestEngineFlow_WhateverHoldsAStepUnderAScope_TheStoreSaysItWaits`,
 `TestReduceReadyFrontier_FailsClosedWhenWhatWaitsCannotBeSaved`).
@@ -2071,6 +2079,8 @@ minutes against one announced activation. Two rules fix both halves:
   (`closeScope`) bumps the scope's `Generation` and
   then takes the admitted, not yet dispatched work the scope blocks out of the
   outbox (`retireAdmittedWorkBlockedBy`) and holds it under the scope.
+  What is held under a scope with an earlier time moves to this one
+  (`Scheduler.MoveHeldTo`).
   Work a worker already took finishes and is classified normally. A member's
   completion carries the generation it was released under
   (`TrialGeneration`): a success from before a re-block is an ordinary

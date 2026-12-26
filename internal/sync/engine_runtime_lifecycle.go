@@ -41,13 +41,14 @@ func (flow *engineFlow) normalizePersistedScopes(
 // saveScopes writes the active scopes and what waits for them when either
 // changed since they were last saved: after every completion, plan and timer,
 // before anything new goes to a worker. A run reads them back when it starts,
-// and status while it goes on. A scope whose trial time has passed and that
-// nothing waits for ends first. Until that time it stays, for work that is not
-// there yet: a Retry-After is about the drive.
+// and status while it goes on. A scope that has no time to come and that nothing
+// waits for ends first. Until its time it stays, for work that is not there yet: a
+// Retry-After is about the drive. One whose trial succeeded has none: the next run
+// would take the time its ramp is tried again for one that OneDrive gave.
 func (flow *engineFlow) saveScopes(ctx context.Context) error {
 	var blocks []syncdomain.BlockScope
 	for _, scope := range flow.sched.Scopes() {
-		if flow.sched.WaitingUnder(scope.Key) == 0 && !scope.NextTrialAt.After(flow.deps.now()) {
+		if flow.sched.WaitingUnder(scope.Key) == 0 && syncsched.TimeToCome(&scope, flow.deps.now()).IsZero() {
 			flow.sched.DropScope(scope.Key)
 			flow.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventScopeDiscarded, ScopeKey: scope.Key})
 			continue
@@ -138,7 +139,8 @@ func (flow *engineFlow) rearmAfterTrial(r *syncexec.Completion) {
 }
 
 // closeScope makes the scope a failure closes active, or active again: the
-// admitted work it blocks is taken back, and its trial is armed.
+// admitted work it blocks is taken back, its trial is armed, and what waited for a
+// scope with an earlier time waits for this one.
 func (flow *engineFlow) closeScope(sr *syncdomain.ScopeUpdateResult) {
 	key, wasActive := sr.ScopeKey, flow.sched.HasScope(sr.ScopeKey)
 	interval := syncsched.TrialInterval(sr.RetryAfter)
@@ -149,6 +151,7 @@ func (flow *engineFlow) closeScope(sr *syncdomain.ScopeUpdateResult) {
 	})
 	flow.handOverColdStart(key)
 	flow.retireAdmittedWorkBlockedBy(key)
+	flow.sched.MoveHeldTo(key)
 	flow.logBlockScopeActivated(key, sr.ConditionType, interval, wasActive)
 }
 
