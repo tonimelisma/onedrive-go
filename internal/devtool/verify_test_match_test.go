@@ -44,13 +44,13 @@ func TestAssertTestsMatched_RejectsEmptyRun(t *testing.T) {
 // Validates: R-6.10.1
 //
 // The marker also has to be caught inside `go test -json` output, which is how
-// the e2e buckets run.
+// the e2e suites run.
 func TestAssertTestsMatched_RejectsEmptyRunInJSONOutput(t *testing.T) {
 	t.Parallel()
 
 	err := assertTestsMatched(
 		`{"Action":"output","Output":"testing: warning: no tests to run\n"}`,
-		"full e2e bucket",
+		"full e2e suite",
 	)
 	require.Error(t, err)
 }

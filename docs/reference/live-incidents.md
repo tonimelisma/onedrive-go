@@ -1962,8 +1962,9 @@ Evidence:
 Fix: the `integration` and `e2e` jobs each declare a job-level concurrency
 group (`live-account-integration`, `live-account-e2e`) with
 `cancel-in-progress: false`, so runs of one job queue instead of overlapping.
-GitHub keeps one pending run per group, so a third arrival cancels the older
-pending run; that run is rerun rather than raced. The same change runs CI for
+`queue: max` keeps every waiting run; without it GitHub keeps one per group
+and cancels it when another arrives, which failed pull requests whose code was
+sound (run 51565290169, its `e2e` canceled without a step). The same change runs CI for
 PRs on any base, so stacked PRs no longer need a manual `workflow_dispatch` to
 get checks.
 

@@ -9,14 +9,8 @@ import (
 	"time"
 )
 
-// The events of the CI workflow that devtool asks about: a DoD wait follows
-// a pull request's run before merge and the push run of the merge commit
-// after it; the nightly check and report read the scheduled run.
+// The parts of a workflow file the tests read.
 const (
-	ciEventPullRequest = "pull_request"
-	ciEventPush        = "push"
-	ciEventSchedule    = "schedule"
-
 	ciJobsKey              = "jobs:"
 	ciJobIndent            = "  "
 	ciJobKeyIndent         = "    "
@@ -27,6 +21,7 @@ const (
 	ciBlockListPrefix      = "- "
 	ciConcurrencyGroupKey  = "group"
 	ciConcurrencyCancelKey = "cancel-in-progress"
+	ciConcurrencyQueue     = "queue: max"
 	ciExpressionPrefix     = "${{"
 	ciExpressionSuffix     = "}}"
 	ciAlwaysCondition      = "always()"
@@ -144,9 +139,9 @@ func stripYAMLComment(value string) string {
 // `tested` job's verdict, which counts as true: they gate the live jobs on
 // configured credentials and on a pull request from this repository rather
 // than a fork, and the slow jobs on a tree no earlier run passed
-// (script/ci-tested-tree), and assuming they hold only ever makes a bound
-// longer. Anything else, parentheses, negation or another
-// function, fails loudly, so a new condition cannot silently drop a job.
+// (script/ci-tested-tree), and a test asks which jobs an event can run.
+// Anything else, parentheses, negation or another function, fails loudly, so
+// a new condition cannot silently drop a job.
 func (j ciWorkflowJob) runsOn(event string) (bool, error) {
 	condition, set, err := j.key(ciJobIfKey)
 	if err != nil {
@@ -274,9 +269,9 @@ func (j ciWorkflowJob) longestTimeout() (time.Duration, error) {
 // concurrencyGroup returns the job's own concurrency group, and whether it
 // has one. The forms read are the ones the workflow uses: `concurrency:
 // <name>`, and a map of `group: <name>` with an optional `cancel-in-progress:
-// true|false`, the name plain. A group from an expression, a quoted name or
-// any other key fails loudly, because the nightly's bound could not tell which
-// jobs share the group.
+// true|false` and `queue: max`, the name plain. A group from an expression, a quoted name or
+// any other key fails loudly, because a test could not tell which jobs share
+// the group.
 func (j ciWorkflowJob) concurrencyGroup() (string, bool, error) {
 	value, set, err := j.key(ciJobConcurrencyKey)
 	if err != nil || !set {
@@ -284,7 +279,7 @@ func (j ciWorkflowJob) concurrencyGroup() (string, bool, error) {
 	}
 	unreadable := func(what string) error {
 		return fmt.Errorf("%s: job %s: concurrency: %s; write `concurrency: <name>` or a map of "+
-			"`group: <name>` and `cancel-in-progress: true|false`", ciWorkflowPath, j.name, what)
+			"`group: <name>`, `cancel-in-progress: true|false` and `queue: max`", ciWorkflowPath, j.name, what)
 	}
 
 	group := value
@@ -294,6 +289,7 @@ func (j ciWorkflowJob) concurrencyGroup() (string, bool, error) {
 			switch {
 			case ok && key == ciConcurrencyGroupKey:
 				group = strings.TrimSpace(entryValue)
+			case entry == ciConcurrencyQueue:
 			case ok && key == ciConcurrencyCancelKey && (entryValue == "true" || entryValue == "false"):
 			default:
 				return "", false, unreadable(fmt.Sprintf("entry %q is not read", entry))
@@ -310,8 +306,7 @@ func (j ciWorkflowJob) concurrencyGroup() (string, bool, error) {
 // needs returns the jobs this job waits for, nil when it waits for none. The
 // forms read are `needs: <job>`, the flow list `needs: [<job>, ...]` and a
 // block list of `- <job>` lines; any other value, an expression among them,
-// fails naming the job, because the nightly's bound and the report's order
-// could not tell what runs first.
+// fails naming the job, because a test could not tell what runs first.
 func (j ciWorkflowJob) needs() ([]string, error) {
 	value, set, err := j.key(ciJobNeedsKey)
 	if err != nil || !set {

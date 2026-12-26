@@ -19,10 +19,8 @@ const (
 	defaultCoveragePattern           = "onedrive-go-cover.*"
 	fullE2ECompileArtifactName       = "onedrive-go-e2e-full.test"
 	authPreflightTestName            = "TestE2E_AuthPreflight_Fast"
-	authE2EPreflightPattern          = "^" + authPreflightTestName + "$"
-	fastE2EPreflightPattern          = "^TestE2E_FixturePreflight_Fast$"
+	fastE2EFixturePreflight          = "TestE2E_FixturePreflight_Fast"
 	fullE2EFixturePreflight          = "TestE2E_FixturePreflight_Full"
-	fullE2EPreflightPattern          = "^" + fullE2EFixturePreflight + "$"
 	stressSlowTestLimit              = 5
 	e2eSkipSuiteScrubEnvVar          = "ONEDRIVE_E2E_SKIP_SUITE_SCRUB"
 	e2eRunAuthPreflightEnvVar        = "ONEDRIVE_E2E_RUN_AUTH_PREFLIGHT"
@@ -32,13 +30,13 @@ const (
 	e2eQuirkEventsFileName           = "quirk-events.jsonl"
 	e2eQuirkSummaryFileName          = "quirk-summary.json"
 
-	fullE2EParallelMiscParallel = 5
-	fullE2ESerialParallel       = 1
-	fastE2EParallel             = 5
+	// e2eParallel is how many live tests that call t.Parallel() share the
+	// account.
+	e2eParallel = 5
 
 	verifySummaryStatusPass = "pass"
 	verifySummaryStatusFail = "fail"
-	// verifySummaryStatusNotRun is a step or bucket the profile did not start
+	// verifySummaryStatusNotRun is a step the profile did not start
 	// because an earlier failure or a cancellation made it pointless.
 	verifySummaryStatusNotRun = "not-run"
 	// verifySummaryStatusSkipped is a step that ran and whose tests skipped,
@@ -75,12 +73,9 @@ const (
 	// budget is 90 seconds per endpoint per drive.
 	e2ePreflightTimeout   = "10m"
 	fastE2EPackageTimeout = "10m"
-	// The bucket deadlines sit well above the recorded nightly durations
-	// (about 2, 15 and 16 minutes in November 2026), so a slow night passes
-	// and a hang fails at its own deadline.
-	fullE2EParallelMiscTimeout      = "15m"
-	fullE2ESerialSyncTimeout        = "40m"
-	fullE2ESerialWatchSharedTimeout = "40m"
+	// The full suite took about 36 minutes in December 2026; its deadline sits
+	// well above, so a slow night passes and a hang fails at its own deadline.
+	fullE2EPackageTimeout = "105m"
 	// integrationTimeout bounds the integration tier, whose runs take about
 	// two minutes.
 	integrationTimeout = "5m"
@@ -154,7 +149,6 @@ type VerifySummary struct {
 	TotalDurationMS int64               `json:"total_duration_ms"`
 	Steps           []VerifyStepSummary `json:"steps"`
 	QuirkEventCount int                 `json:"quirk_event_count"`
-	E2EFullBuckets  []E2EBucketSummary  `json:"e2e_full_buckets,omitempty"`
 }
 
 type VerifyStepSummary struct {
@@ -166,21 +160,6 @@ type VerifyStepSummary struct {
 	// FailedTests names the top-level tests of a failed step.
 	FailedTests []string `json:"failed_tests,omitempty"`
 	// LogPath is the file that kept the full output of a failed go test step.
-	LogPath string `json:"log_path,omitempty"`
-}
-
-type E2EBucketSummary struct {
-	Name       string `json:"name"`
-	RunPattern string `json:"run_pattern"`
-	Parallel   int    `json:"parallel"`
-	Timeout    string `json:"timeout"`
-	Status     string `json:"status"`
-	DurationMS int64  `json:"duration_ms"`
-	// Error is the failure of a failed bucket, or why a bucket did not run.
-	Error string `json:"error,omitempty"`
-	// FailedTests names the top-level tests of a failed bucket.
-	FailedTests []string `json:"failed_tests,omitempty"`
-	// LogPath is the file that kept the full output of a failed bucket.
 	LogPath string `json:"log_path,omitempty"`
 }
 
@@ -204,13 +183,6 @@ type verifySummaryCollector struct {
 	stepLogs *stepLogs
 }
 
-type fullE2EBucketSpec struct {
-	Name      verifyStepName
-	TestNames []string
-	Parallel  int
-	Timeout   string
-}
-
 type verifyPlan struct {
 	runPublicChecks bool
 	runQuickChecks  bool
@@ -222,13 +194,15 @@ type verifyPlan struct {
 	// the packages changed against origin/main (changedTestPackages), and no
 	// build, vet or other package's tests: the pr profile's local check.
 	runChangedTests bool
-	runE2E          bool
-	runE2EFull      bool
-	runIntegration  bool
-	runStress       bool
-	runRace         bool
-	runSeeds        bool
-	runFailedTest   bool
+	// runE2E runs a live lane: the pull request's, or with runE2EFull the
+	// nightly's, which holds the pull request's tests too.
+	runE2E         bool
+	runE2EFull     bool
+	runIntegration bool
+	runStress      bool
+	runRace        bool
+	runSeeds       bool
+	runFailedTest  bool
 	// checkFormat makes the format step list instead of rewrite (--check-format).
 	checkFormat bool
 	// lintPasses are the golangci-lint passes of the lint step: every pass,
@@ -532,8 +506,10 @@ func runOptionalVerification(
 		}
 	}
 
-	if err := runLiveVerification(ctx, runner, opts, e2eEnv, collector, stdout, stderr, plan); err != nil {
-		return err
+	if plan.runE2E {
+		if err := runLiveVerification(ctx, runner, opts.RepoRoot, e2eEnv, plan.runE2EFull, collector, stdout, stderr); err != nil {
+			return err
+		}
 	}
 
 	if plan.runIntegration {
@@ -566,56 +542,11 @@ func runOptionalVerification(
 	return nil
 }
 
-// runLiveVerification runs the fast live suite and, under e2e-full, the full
-// buckets. Under e2e-full it first discovers the full tier, before any live
-// call, and every later step uses the buckets that one discovery built; a
-// test it cannot place stops the profile there. A fast-suite test failure
-// does not stop e2e-full: it says nothing about the buckets, and the night's
-// record has to show every failure. A preflight failure does, because the
-// account or the fixtures are unusable; the buckets are then recorded as not
-// run.
-func runLiveVerification(
-	ctx context.Context,
-	runner commandRunner,
-	opts *VerifyOptions,
-	e2eEnv []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-	plan verifyPlan,
-) error {
-	var buckets []fullE2EBucketSpec
-	if plan.runE2EFull {
-		var discoverErr error
-		if buckets, discoverErr = runFullE2EDiscovery(collector, opts.RepoRoot, stdout); discoverErr != nil {
-			return discoverErr
-		}
-	}
-
-	var fastErr error
-	if plan.runE2E {
-		fastErr = runE2E(ctx, runner, opts.RepoRoot, e2eEnv, collector, stdout, stderr)
-		if fastErr != nil && (!plan.runE2EFull || errors.Is(fastErr, errE2EPreflight)) {
-			if plan.runE2EFull {
-				collector.recordBucketsNotRun(buckets, "fast e2e preflight failed")
-			}
-
-			return fastErr
-		}
-	}
-	if !plan.runE2EFull {
-		return nil
-	}
-
-	fullErr := runE2EFull(ctx, runner, opts.RepoRoot, e2eEnv, buckets, collector, stdout, stderr)
-
-	return errors.Join(fastErr, fullErr)
-}
-
 func resolvedE2ELogDir(explicit string, plan verifyPlan) string {
 	if explicit != "" {
 		return explicit
 	}
-	if plan.runE2E || plan.runE2EFull {
+	if plan.runE2E {
 		return filepath.Join(os.TempDir(), "e2e-debug-logs")
 	}
 
@@ -915,8 +846,8 @@ func resolveShortUnitTestTimeout(explicit time.Duration, cores int) time.Duratio
 	return shortUnitTestTimeoutForCores(cores)
 }
 
-// verifyStepName is the stable name of a step a verify profile runs, a
-// bucket of the full live suite included: lower-case words joined by
+// verifyStepName is the stable name of a step a verify profile runs:
+// lower-case words joined by
 // hyphens, a constant declared beside its step, never built from a path, a
 // package list, a count or a command line. The summary records a step under
 // it, a failed step's record names it, and the nightly reader keys a
@@ -947,14 +878,11 @@ func verifyStepNames() []verifyStepName {
 		fullE2ECompileStepName,
 		shortUnitTestsStepName,
 		changedUnitTestsStepName,
-		fullE2EDiscoveryStepName,
 		authPreflightStepName,
 		fastFixturePreflightStepName,
 		fastE2EStepName,
 		fullFixturePreflightStepName,
-		fullE2EParallelMiscBucketName,
-		fullE2ESerialSyncBucketName,
-		fullE2ESerialWatchSharedBucketName,
+		fullE2EStepName,
 		integrationStepName,
 		stressSyncConcurrencyRaceStepName,
 		stressSyncRaceStepName,
@@ -967,20 +895,19 @@ func verifyStepNames() []verifyStepName {
 // runsGoTest reports whether the step runs go test, whose output is kept in a
 // log of its own and names the step's failed tests. A step that runs no go
 // test (the format, lint and rule checks, the builds, the tagged vet, the
-// coverage gate, the compile of the full live suite and the discovery of its
-// tests) fails in a way no test names. The switch names every step of the set, so a new step must say
-// which it is (TestVerifyStepNamesSayWhetherTheyRunGoTest); a name outside
-// the set runs none.
+// coverage gate, the compile of the full live suite) fails in a way no test
+// names. The switch names every step of the set, so a new step must say which
+// it is (TestVerifyStepNamesSayWhetherTheyRunGoTest); a name outside the set
+// runs none.
 func (name verifyStepName) runsGoTest() bool {
 	switch name {
 	case unitTestsStepName, shortUnitTestsStepName, changedUnitTestsStepName, authPreflightStepName, fastFixturePreflightStepName,
-		fastE2EStepName, fullFixturePreflightStepName, fullE2EParallelMiscBucketName, fullE2ESerialSyncBucketName,
-		fullE2ESerialWatchSharedBucketName, integrationStepName,
+		fastE2EStepName, fullFixturePreflightStepName, fullE2EStepName, integrationStepName,
 		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName, seedsStepName, failedTestRerunStepName:
 		return true
 	case formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,
 		specGovernsStepName, requirementTraceabilityStepName, markdownLinksStepName, namedIdentifiersStepName, buildStepName,
-		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName:
+		taggedVetStepName, coverageStepName, fullE2ECompileStepName:
 		return false
 	}
 

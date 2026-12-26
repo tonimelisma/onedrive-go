@@ -62,6 +62,7 @@ jobs:
     concurrency:
       group: live-account-e2e
       cancel-in-progress: false
+      queue: max
     # The `live` environment holds the Azure variables, and the Entra app
     # trusts only this repository's `live` environment (an immutable OIDC
     # subject), so only a job that names it can read the vault.

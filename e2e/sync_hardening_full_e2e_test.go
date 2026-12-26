@@ -25,8 +25,8 @@ import (
 // a naming corpus, two clients writing to one folder, a multi-chunk file
 // carried between clients, and type changes both ways. Every test syncs an
 // isolated shared root, a fresh folder removed afterwards, so live-drive
-// activity elsewhere cannot touch its assertions. They run only in the
-// e2e-full serial sync bucket; like the rest of the live suite they need the
+// activity elsewhere cannot touch its assertions. They run only
+// in the nightly's full suite, one at a time; like the rest of the live suite they need the
 // test account's credentials (TestMain refuses to start without them).
 
 const (

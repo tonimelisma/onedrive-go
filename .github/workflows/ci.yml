@@ -64,9 +64,9 @@ permissions:
 #
 # The full tier runs nightly and on manual dispatch: `verify public` on both
 # platforms (race detector, the coverage gate at the number R-6.10.4 states,
-# every exhaustive test), `stress` (fifty race runs of every test of
-# ./internal/multisync and of the marked tests of ./internal/sync/..., then
-# three race runs of the whole ./internal/sync/... tree), `model-seeds`
+# every exhaustive test), `stress` (fifty race runs of the marked
+# tests of ./internal/multisync and ./internal/sync/..., then three race runs
+# of the whole ./internal/sync/... tree), `model-seeds`
 # (the seeded model tests without the race detector, on a seed range that
 # advances every day), and the live `e2e-full` profile. A data race outside
 # the sync tree or a coverage drop can therefore reach main and be caught by
@@ -382,22 +382,23 @@ jobs:
   # once would race to refresh its sign-in, scrub and mutate the same drive and
   # fail each other. For the same reason runs of the job, across pull requests
   # and manual dispatches, queue instead of overlapping.
-  # GitHub keeps one pending run per group; a third arrival cancels the older
-  # pending one, which is rerun rather than raced.
+  # `queue: max` keeps every waiting run; GitHub's default keeps one and
+  # cancels it when another arrives.
   e2e:
     runs-on: ubuntu-latest
     # Per event, the sum of every go test deadline the job's profile can start,
     # plus setup (TestCIJobTimeoutsCoverEveryGoTestDeadline). A pull request
     # runs the integration tests, one 5-minute deadline, and the fast tier,
     # three of 10 minutes, so 45 minutes. The schedule and manual dispatch run
-    # the integration tests and e2e-full: every bucket runs even after one
-    # fails, so the deadlines add up, and with setup they fit inside 185. A healthy nightly takes about 40 minutes;
-    # only hangs come near it. A zero would turn the expression into its
-    # fallback.
+    # the integration tests and e2e-full: three preflights of 10 minutes and
+    # one suite of 105, which with setup fit inside 185. A healthy nightly
+    # takes about 40 minutes; only hangs come near it. A zero would turn the
+    # expression into its fallback.
     timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 185 }}
     concurrency:
       group: live-account-e2e
       cancel-in-progress: false
+      queue: max
     # The `live` environment holds the Azure variables, and the Entra app
     # trusts only this repository's `live` environment (an immutable OIDC
     # subject), so only a job that names it can read the vault.
@@ -642,6 +643,7 @@ jobs:
     concurrency:
       group: nightly-report
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       actions: read

@@ -21,6 +21,9 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: lint
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -190,6 +193,7 @@ func TestRunVerifyLintRunsThePinnedActionlintOverEveryWorkflow(t *testing.T) {
 	assert.Equal(t, "go", lint.name)
 	assert.Equal(t, []string{
 		"run", actionlintModule, "-shellcheck=", "-pyflakes=", "-oneline",
+		"-ignore", `unexpected key "queue" for "concurrency" section`,
 		ciWorkflowPath, ".github/workflows/release.yaml",
 	}, lint.args)
 	assert.Equal(t, repoRoot, lint.cwd)

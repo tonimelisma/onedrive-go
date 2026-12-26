@@ -1,6 +1,7 @@
 package devtool
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -28,8 +29,7 @@ const (
 //
 // The reader understands the shapes the workflow uses and nothing more. A
 // condition or a timeout it cannot evaluate fails loudly, naming the job,
-// instead of silently leaving a job out of the nightly's bound or the
-// deadline check.
+// instead of silently leaving a job out of what a test checks.
 func TestCIWorkflow_RejectsAnExpressionItDoesNotKnow(t *testing.T) {
 	t.Parallel()
 
@@ -80,7 +80,7 @@ func TestCIWorkflow_RejectsAnExpressionItDoesNotKnow(t *testing.T) {
 		},
 		{
 			name:    "a concurrency key the reader does not know",
-			job:     "    timeout-minutes: 15\n    concurrency:\n      group: live\n      queue: max\n",
+			job:     "    timeout-minutes: 15\n    concurrency:\n      group: live\n      max-waiting: 3\n",
 			wantErr: "concurrency",
 		},
 		{
@@ -93,8 +93,12 @@ func TestCIWorkflow_RejectsAnExpressionItDoesNotKnow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			root := writeWorkflowFixture(t, "jobs:\n  odd-job:\n"+tc.job)
-			_, err := readNightlyRunBound(root)
+			jobs := ciWorkflowJobs("jobs:\n  odd-job:\n" + tc.job)
+			require.Len(t, jobs, 1)
+			_, ifErr := jobs[0].runsOn(ciEventSchedule)
+			_, timeoutErr := jobs[0].timeouts()
+			_, _, groupErr := jobs[0].concurrencyGroup()
+			err := errors.Join(ifErr, timeoutErr, groupErr)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "odd-job")
 			assert.Contains(t, err.Error(), tc.wantErr)
