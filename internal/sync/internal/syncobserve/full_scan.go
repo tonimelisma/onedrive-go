@@ -51,6 +51,8 @@ type fullScan struct {
 	droppedHashJobs map[string]struct{}
 	droppedTrees    []string
 
+	// entries counts what the folders read so far hold (countWatchedEntries).
+	entries int
 	// folders are the folders read so far, for raced.
 	folders []readFolder
 	// dirDevices maps a scanned folder's relative path ("" for the root) to

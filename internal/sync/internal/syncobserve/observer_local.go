@@ -289,16 +289,24 @@ type watchedDir struct {
 	hasIdentity bool
 }
 
+// folder is what inotify keeps a watch by, whatever the folder's name.
+func (d watchedDir) folder() deviceInode {
+	return deviceInode{device: d.identity.Device, inode: d.identity.Inode}
+}
+
 // watchRegistry is the observer's record of its fsnotify registrations, keyed
 // by cleaned filesystem path, with a parent-to-children index so a directory's
 // registered subtree is found in time proportional to the subtree rather than
 // to every watch (a linear scan over all watches ran on every directory create
 // and delete). The index also links unregistered intermediate directories
 // (one whose own Add failed) so registered descendants below them stay
-// reachable. Watch-loop goroutine only; the zero value is ready to use.
+// reachable. names lists the paths each folder is registered at, so that a
+// folder watched at a new one is found at those it had. Watch-loop goroutine
+// only; the zero value is ready to use.
 type watchRegistry struct {
 	dirs     map[string]watchedDir
 	children map[string]map[string]struct{}
+	names    map[deviceInode][]string
 }
 
 func (r *watchRegistry) add(path string, info os.FileInfo) {
@@ -306,13 +314,16 @@ func (r *watchRegistry) add(path string, info os.FileInfo) {
 	if r.dirs == nil {
 		r.dirs = make(map[string]watchedDir)
 		r.children = make(map[string]map[string]struct{})
+		r.names = make(map[deviceInode][]string)
 	}
 
+	r.forgetName(path)
 	entry := watchedDir{}
-	if info != nil {
-		entry.identity, entry.hasIdentity = synctree.IdentityFromFileInfo(info)
-	}
+	entry.identity, entry.hasIdentity = synctree.IdentityFromFileInfo(info)
 	r.dirs[path] = entry
+	if entry.hasIdentity {
+		r.names[entry.folder()] = append(r.names[entry.folder()], path)
+	}
 
 	// Link the path to its ancestors until an existing link is found.
 	for child := path; ; {
@@ -345,8 +356,32 @@ func (r *watchRegistry) has(path string) bool {
 
 func (r *watchRegistry) remove(path string) {
 	path = filepath.Clean(path)
+	r.forgetName(path)
 	delete(r.dirs, path)
 	r.unlinkIfUnused(path)
+}
+
+// forgetName takes path from the names of the folder registered there.
+func (r *watchRegistry) forgetName(path string) {
+	folder := r.dirs[path].folder()
+	left := slices.DeleteFunc(r.names[folder], func(name string) bool { return name == path })
+	if len(left) == 0 {
+		delete(r.names, folder)
+		return
+	}
+	r.names[folder] = left
+}
+
+// otherNames returns the other paths where the folder that info describes is
+// registered.
+func (r *watchRegistry) otherNames(path string, info os.FileInfo) []string {
+	identity, known := synctree.IdentityFromFileInfo(info)
+	if !known {
+		return nil
+	}
+	names := slices.Clone(r.names[watchedDir{identity: identity}.folder()])
+
+	return slices.DeleteFunc(names, func(name string) bool { return name == filepath.Clean(path) })
 }
 
 // unlinkIfUnused drops path's link from its parent when nothing registered
@@ -520,9 +555,13 @@ type LocalObserver struct {
 	// hooks are the observer's test seams; the zero value is production.
 	hooks Hooks
 
-	// descriptorBudget caps the open descriptors watch setup may commit to
+	// descriptorBudget caps the open descriptors a watch may commit to
 	// watches (kqueue); 0 means the backend uses none per watch (inotify).
 	descriptorBudget int
+
+	// oneWatchPerFolder says that a folder has one watch, under the path it was
+	// first added at (inotify), and not one for each path (kqueue).
+	oneWatchPerFolder bool
 
 	// filesystemKind identifies the sync root's filesystem so a network or
 	// FUSE root, whose remote-side changes produce no local events, gets a
@@ -667,6 +706,7 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		expectedRoot:        in.RootIdentity,
 		hooks:               in.Hooks,
 		descriptorBudget:    watchDescriptorBudget(),
+		oneWatchPerFolder:   oneWatchPerFolder,
 		filesystemKind:      localFilesystemKind,
 		safetyScanInterval:  in.SafetyScanInterval,
 		clock:               clock,

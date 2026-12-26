@@ -296,6 +296,120 @@ func TestHandleCreate_DuplicateDirectoryCreateDoesNotRescanItsTree(t *testing.T)
 	assert.Contains(t, obs.watchedDirs.paths(), filepath.Join(photos, "nested"))
 }
 
+// Validates: R-2.8.22
+func TestFullScan_AsksForNoWatchOnceWatchingEnds(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, name := range []string{"a", "b"} {
+		require.NoError(t, os.Mkdir(filepath.Join(root, name), 0o700))
+	}
+	obs, _ := admissionObserver(t, &LocalObserverInputs{})
+	watcher := newAddErrWatcher(syscall.EMFILE, func(name string) bool { return filepath.Base(name) == "a" })
+	obs.activeWatcher = watcher
+
+	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, root))
+
+	require.ErrorIs(t, err, errLocalWatchUnavailable, "the scan ends: the runtime falls back to one without watches")
+	assert.Empty(t, result.Rows)
+	assert.Equal(t, []string{root}, obs.watchedDirs.paths())
+}
+
+// Validates: R-2.8.14
+//
+// A name that another folder has taken over is that folder's: watching the one
+// that had it before, at its new name, takes no watch there.
+func TestWatchFolder_GivesUpOnlyItsOwnOldNames(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	at := func(name string) string { return filepath.Join(root, name) }
+	watcher := syncfixture.NewRecordingFsWatcher()
+	obs := NewLocalObserver(&LocalObserverInputs{
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
+	})
+	obs.oneWatchPerFolder = true
+	watch := func(name string) {
+		require.NoError(t, obs.watchFolder(watcher, at(name)))
+	}
+	require.NoError(t, os.Mkdir(at("a"), 0o700))
+	watch("a")
+	require.NoError(t, os.Rename(at("a"), at("b")))
+	require.NoError(t, os.Mkdir(at("a"), 0o700))
+	watch("a")
+	require.Equal(t, []string{at("a")}, watcher.GetRemovedPaths(), "the watch at a was the old folder's")
+
+	watch("b")
+	assert.Equal(t, []string{at("a")}, watcher.GetRemovedPaths(), "a is the new folder's name")
+
+	require.NoError(t, os.Rename(at("b"), at("c")))
+	watch("c")
+	assert.Equal(t, []string{at("a"), at("b")}, watcher.GetRemovedPaths())
+	assert.Equal(t, []string{at("a"), at("c")}, obs.watchedDirs.paths())
+}
+
+// Validates: R-2.8.14
+//
+// kqueue watches a folder by an open descriptor for each path, and gives the
+// event of the folder that got an entry before that of the renamed one. The
+// old name's watch has to be there for its event, the only one that says the
+// old name is gone.
+func TestWatch_KqueueReportsBothHalvesOfARename(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	at := func(name string) string { return filepath.Join(root, name) }
+	require.NoError(t, os.MkdirAll(at("old/sub"), 0o700))
+	obs, batches := admissionObserver(t, &LocalObserverInputs{})
+	obs.oneWatchPerFolder = false
+	watcher, tree := syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, root)
+	require.NoError(t, obs.AddWatchesRecursive(t.Context(), watcher, tree))
+	require.NoError(t, os.Rename(at("old"), at("new")))
+
+	obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: at("new"), Op: fsnotify.Create}, watcher, tree)
+	require.Empty(t, watcher.GetRemovedPaths(), "a watch that is gone gives no event")
+	obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: at("old"), Op: fsnotify.Rename}, watcher, tree)
+
+	patches := drainLocalPatches(batches)
+	assert.Equal(t, []string{"new", "new/sub"}, patchRowPaths(patches))
+	assert.True(t, slices.ContainsFunc(patches, func(patch LocalObservation) bool { return patchRemoves(&patch, "old") }))
+	assert.Equal(t, []string{root, at("new"), at("new/sub")}, obs.watchedDirs.paths())
+}
+
+// Validates: R-2.8.14, R-2.8.15
+//
+// A folder renamed away and back is observed again, and its files, which kept
+// their size, times and identity, are not read again.
+func TestWatch_AFolderThatCameBackIsNotHashedAgain(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := filepath.Join(root, "notes", "a.txt")
+	require.NoError(t, os.Mkdir(filepath.Dir(file), 0o700))
+	require.NoError(t, writeSmallFile(file))
+	yesterday := time.Now().Add(-24 * time.Hour)
+	require.NoError(t, os.Chtimes(file, yesterday, yesterday))
+	synced := syncfixture.SyncedStateWith(syncedEntryFromFile(t, root, "notes/a.txt", "known"))
+	obs, batches := admissionObserver(t, &LocalObserverInputs{Synced: synced})
+	obs.clock = syncfixture.NewManualClock(time.Now().Add(time.Hour))
+	watcher, tree := syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, root)
+	require.NoError(t, obs.AddWatchesRecursive(t.Context(), watcher, tree))
+
+	for _, op := range []fsnotify.Op{fsnotify.Rename, fsnotify.Create} {
+		obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: filepath.Dir(file), Op: op}, watcher, tree)
+	}
+
+	var hashes []string
+	for _, patch := range drainLocalPatches(batches) {
+		assert.Empty(t, patch.DeletedPrefixes)
+		if row, ok := patchRow(&patch, "notes/a.txt"); ok {
+			hashes = append(hashes, row.Hash)
+		}
+	}
+	assert.Equal(t, []string{"known"}, hashes, "admissionObserver's reading hash is h")
+}
+
 func registerWatchedForTest(obs *LocalObserver, paths ...string) {
 	for _, path := range paths {
 		obs.watchedDirs.add(path, nil)
@@ -545,7 +659,7 @@ func TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan(t *testi
 }
 
 // Validates: R-2.8.13
-func TestRewatchUnwatchedDirectories_FailedAddIsRetriedAtNextScan(t *testing.T) {
+func TestFullScan_FailedWatchAddIsRetriedAtNextScan(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -565,11 +679,14 @@ func TestRewatchUnwatchedDirectories_FailedAddIsRetriedAtNextScan(t *testing.T) 
 	})
 	obs.activeWatcher = watcher
 	tree := syncfixture.MustOpenSyncTree(t, dir)
-	rows := []syncdomain.LocalStateRow{{Path: "flaky", ItemType: syncdomain.ItemTypeFolder}}
+	fullScan := func() {
+		_, err := obs.FullScan(t.Context(), tree)
+		require.NoError(t, err)
+	}
 
-	obs.rewatchUnwatchedDirectories(tree, rows)
+	fullScan()
 	require.NotContains(t, obs.watchedDirs.paths(), flaky, "the watch limit refused it this time")
 
-	obs.rewatchUnwatchedDirectories(tree, rows)
+	fullScan()
 	assert.Contains(t, obs.watchedDirs.paths(), flaky, "a failed Add is retried at the next full scan")
 }

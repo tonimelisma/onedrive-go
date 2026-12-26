@@ -178,6 +178,9 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullSca
 	if err := scan.noteRoot(tree); err != nil {
 		return nil, err
 	}
+	if err := o.watchScannedFolder(syncRoot, "."); err != nil {
+		return nil, err
+	}
 	if flags := o.mountBoundaryFlags.Load(); flags != nil {
 		scan.mountBoundaryFlags = *flags
 	}
@@ -254,6 +257,9 @@ func (o *LocalObserver) makeWalkFunc(
 		// Skip the sync root directory itself.
 		if relPath == "." {
 			return nil
+		}
+		if err := o.countWatchedEntries(scan, 1); err != nil {
+			return err
 		}
 
 		fsPath := filepath.Join(scan.root, relPath)
@@ -373,7 +379,7 @@ func (o *LocalObserver) processEntry(
 		return skipEntry(d)
 	}
 
-	return nil
+	return o.watchScannedFolder(fsPath, dbRelPath)
 }
 
 // admitSyncedEntry reports whether the walk classifies an entry as the entry

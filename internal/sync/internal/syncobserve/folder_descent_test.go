@@ -105,7 +105,8 @@ func TestFolderCycle_IsEnteredByNoTraversal(t *testing.T) {
 
 			rewatched, _ := observer()
 			rewatched.activeWatcher = newMockFsWatcher()
-			rewatched.rewatchUnwatchedDirectories(tree, result.Rows)
+			_, err = rewatched.FullScan(t.Context(), tree)
+			require.NoError(t, err)
 			assert.Equal(t, entered, watched(rewatched), "the watches a full scan adds")
 		})
 	}

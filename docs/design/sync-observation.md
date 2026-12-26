@@ -94,23 +94,26 @@ except that the type had once been public.
 | Normal drive content observation suppresses embedded shared-folder shortcut placeholders from content events, including Graph items whose local placeholder is not a folder but whose `remoteItem.folder` target is a folder. Parent drive engines convert those placeholders into parent-owned shortcut-root state before publishing child work commands to the control plane. | `TestChangeList_EmitsShortcutFactsAndSuppressesContent`, `TestFullDelta_WhereItemsAre`, `internal/sync/remote_state_mirror_test.go` |
 | Mount-root runtimes still support remote observation rooted at their configured remote root. Separately configured shared folders and managed shortcut child mounts use this path when their content root is below the backing drive root. | `internal/sync/engine_phase0_test.go` (`TestBootstrapSync_WithChanges`, `TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta`), `internal/sync/internal/syncobserve/observer_remote_test.go` |
 | A watcher that cannot be created or extended because of an operating-system limit (inotify watches or instances, open files, kernel memory) degrades to periodic full scans with one warning naming the limit and its fix; a descriptor-limit failure after startup stops watching so the watcher's descriptors are released (R-2.8.22). | `TestClassifyWatchAddError_ResourceLimitsAreWatchUnavailable`, `TestClassifyWatcherCreateError_ResourceLimits`, `TestAddWatchesRecursive_EMFILEReturnsWatchUnavailable`, `TestRunWatch_WatcherCreateEMFILEFallsBackToPeriodicScan`, `TestWatch_NewDirectoryEMFILEStopsWatchingForFallback`, `TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval`, `TestRunWatch_WatchFallbackRetriesTheWatcher` |
-| Known-missed local changes (kernel queue overflow, watcher errors, dropped batches or hash requests) arm one coalesced recovery rescan instead of waiting for the periodic safety scan. | `TestWatch_EventOverflowRunsRecoveryScan`, `TestWatch_RecoveryRequestsCoalesceIntoOneArmedScan`, `TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm`, `TestCancelRecoveryScan_StaleTimerFiringIsIgnored`, `TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan`, `TestRewatchUnwatchedDirectories_FailedAddIsRetriedAtNextScan`, `TestTrySendLocalObservationBatch_DropRequestsRecoveryScan` |
+| Known-missed local changes (kernel queue overflow, watcher errors, dropped batches or hash requests) arm one coalesced recovery rescan instead of waiting for the periodic safety scan. | `TestWatch_EventOverflowRunsRecoveryScan`, `TestWatch_RecoveryRequestsCoalesceIntoOneArmedScan`, `TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm`, `TestCancelRecoveryScan_StaleTimerFiringIsIgnored`, `TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan`, `TestFullScan_FailedWatchAddIsRetriedAtNextScan`, `TestTrySendLocalObservationBatch_DropRequestsRecoveryScan` |
 | A full scan schedules a replan only when it changes committed truth, and a due scan whose snapshot the runtime cannot take yet is deferred, with one recovery scan armed at the base pace until there is room. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange`, `TestBuildObservationReconcilePlan_ReportsChangeOnlyWhenTheIssueSetDiffers`, `TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations`, `TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations`, `TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch` |
 | fsnotify reporting an error never holds up the watch, and a watch it has lost is given up without ending the watching of the drive. | `TestFsnotifyWatcher_AnErrorNobodyReadsStopsNothing`, `TestWatch_FoldersMovedAwayAndDeletedWhileTheLoopIsBusy`, `TestFsnotifyWatcher_RemovesAPathWhoseWatchWentToAnother` |
+| A full scan has each folder watched before it reads it, listed as watched or not, until an add ends the watching. | `TestFullScan_WatchesAFolderBeforeItReadsIt`, `TestFullScan_WatchesTheFolderThatIsAtAPathNow`, `TestFullScan_WatchesAFolderWhoseLinkIsGone`, `TestFullScan_FailedWatchAddIsRetriedAtNextScan`, `TestFullScan_AsksForNoWatchOnceWatchingEnds` |
+| Whatever is done to folders, and whether events, a scan or the setup find it first, a change in any folder is an event afterwards. | `TestWatch_EveryFolderIsWatchedAfterEveryChange`, `TestWatch_EveryFolderIsWatchedAfterRandomChanges`, `TestWatch_KqueueReportsBothHalvesOfARename` |
+| A folder renamed, or renamed away and back, stays watched whatever finds it first at its new name, and a followed link takes no watch from the folder it leads to, nor ends the drive's watching when it leads elsewhere and goes. | `TestWatch_ARenamedFolderKeepsItsWatch`, `TestWatch_AFolderWithTwoNamesKeepsBoth`, `TestWatch_ALinkThatLeadsElsewhereCanGo`, `TestWatchFolder_GivesUpOnlyItsOwnOldNames` |
 | A deleted or renamed-away directory drops the watches of its whole subtree, deepest first, so the re-added tree reports its new paths. | `TestHandleDelete_DirectoryRemovesDescendantWatchesDeepestFirst`, `TestWatch_RenamedDirectoryDescendantEventsUseNewPath`, `TestHandleCreate_ReplacedDirectoryDropsStaleDescendantWatches`, `TestHandleCreate_DuplicateDirectoryCreateDoesNotRescanItsTree`, `TestWatchRegistry_SubtreeLookupFollowsTheIndexAndUnlinksEmptyBranches` |
-| The destination half of a rename is observed without waiting on a content read: an identity match reuses the synced hash when size and mtime are unchanged, otherwise the row goes out with an unknown hash and the hash follows; a created directory's row precedes its contents. | `TestHandleCreate_MovedChangedFileRowIsNotHeldBackByHashing`, `TestHandleCreate_RenamedUnchangedFileReusesSyncedHash`, `TestHandleCreate_RenameThatMovedCtimeDefersTheHash`, `TestHandleCreate_ReusedInodeWhileSyncedPathExistsIsHashed`, `TestHandleCreate_DirectoryRowPrecedesItsContents` |
+| The destination half of a rename is observed without waiting on a content read: an identity match reuses the synced hash when size and mtime are unchanged, otherwise the row goes out with an unknown hash and the hash follows; a created directory's row precedes its contents. | `TestHandleCreate_MovedChangedFileRowIsNotHeldBackByHashing`, `TestHandleCreate_RenamedUnchangedFileReusesSyncedHash`, `TestWatch_AFolderThatCameBackIsNotHashedAgain`, `TestHandleCreate_RenameThatMovedCtimeDefersTheHash`, `TestHandleCreate_ReusedInodeWhileSyncedPathExistsIsHashed`, `TestHandleCreate_DirectoryRowPrecedesItsContents` |
 | The hash fast path trusts the synced hash only when size, full-precision mtime, ctime and identity (device, inode, birth time) all match and the file is outside the racily-clean window; an in-place edit with a restored mtime and a different file renamed over the synced one are re-read, and transfers record ctime and identity so the fast path applies after them (R-2.2.4). | `TestFullScan_ContentChangedWithRestoredMtimeIsDetected`, `TestFullScan_IdentityChangeForcesRehash`, `TestFullScan_SubsecondMtimeDifferenceForcesRehash`, `TestFullScan_UnchangedFileWithMatchingIdentityAndCtimeSkipsHash`, `TestCanReuseSyncedHash_CtimeOrIdentityMismatchRequiresHash`, `TestCanReuseSyncedHash_SubsecondMtimeDifferenceRequiresHash`, `TestRunOnce_InPlaceEditWithRestoredMtimeUploads`, `TestRunOnce_InPlaceEditWithRestoredMtimeConflictsWithRemoteEdit`, `TestRunOnce_TransfersRecordLocalCtimeAndIdentity` |
 | What moves from a folder not yet read into one already read is in no row, and is not gone. A walk after which a folder has another modification time than before proves no item gone: when it lacks a synced one, the tree is walked once more (`LocalObserver.findEntries`). What both walks lack is gone, so a folder that changes all the time keeps no delete back; what only the second lacks keeps the row of the last sync until the next scan, unless it was found elsewhere. | `TestSteps_WhatMovedDuringTheScanIsNotDeleted`, `TestFullScan_ABusyFolderHidesNoDelete`, `TestFullScan_WhatMovesBehindItsBackIsNotGone`, `TestFullScan_AFolderFoundElsewhereIsNotKeptWhereItWas`, `TestFullScan_RandomRaces` |
 | A full scan records the hashes it computes for files the synced state does not know (`local_hash_cache`, written in batches of 256 from the hash phase, `hashCacheRecorder`), and the next scan trusts a recorded hash for a new file under the synced-hash fast path's own conditions (`cachedHashForNewFile`): the first scan of a large tree does not start over after a kill or a restart. A failed cache write is one Warn and the scan goes on; a dry run installs no cache; a committed local snapshot prunes rows the synced state owns and rows of files that are gone (R-2.2.8). | `TestFullScan_RecordedHashesSpareTheNextScanTheRead`, `TestFullScan_RecordedHashIsNotTrustedInsideTheRacilyCleanWindow`, `TestLocalHashCache_StoreRoundTripAndPrune` |
 | Write coalescing hashes a continuously written file within a bounded wait, and backs off exponentially for a file that never settles. | `TestScheduleWriteHash_ContinuousWritesHashWithinMaxWait`, `TestWatch_ContinuouslyWrittenFileBacksOff`, `TestHashAndEmit_StillChangingAtRetryCapStaysPendingWithoutEmptyHash`, `TestPruneWriteChurn_DropsSettledPaths` |
 | Observer and scan hashing run through the context-aware hasher, so a canceled run stops a whole-file read within one chunk (R-6.3.6). | `TestComputeQuickXorHashFromReaderContext_StopsAtCancel`, `TestComputeQuickXorHashContext_CanceledContextDoesNotHashTheFile` (driveops), with the observer's injected hasher exercised by `TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash` and `TestFullScan_HashEIOProducesNoUploadAndNoDelete` |
-| On kqueue platforms watch setup projects its descriptor use (watched directories plus their entries) and falls back to periodic scans above half the open-file limit. | `TestAddWatchesRecursive_OverDescriptorBudgetFallsBackBeforeExhaustingFiles`, `TestAddWatchesRecursive_WithinDescriptorBudgetWatches`, `TestAddWatchesRecursive_DescriptorProjectionCountsSubdirectoriesOnce` |
+| On kqueue platforms watch setup and each full scan of a watch project their descriptor use (watched directories plus their entries) and fall back to periodic scans above half the open-file limit. | `TestAddWatchesRecursive_OverDescriptorBudgetFallsBackBeforeExhaustingFiles`, `TestAddWatchesRecursive_WithinDescriptorBudgetWatches`, `TestAddWatchesRecursive_DescriptorProjectionCountsSubdirectoriesOnce`, `TestFullScan_ATreeGrownOverTheBudgetEndsTheWatching` |
 | A network or FUSE sync root is identified with statfs, warned about once, and rescanned every two minutes. | `TestWatch_NetworkRootShortensSafetyScanInterval`, `TestAdaptToRootFilesystem_LocalRootKeepsInterval`, `TestAdaptToRootFilesystem_NonDefaultIntervalIsNeverOverridden`, `TestMountFilesystemType_DistinguishesFuseblkFromNetworkFuse`, `TestLocalFilesystemKind_ReadsTheRealFilesystem` |
 | The replan debounce is bounded by a max wait that later observations do not push back. | `TestDirtyBuffer_FlushDebounced_ContinuousSignalsFlushAtMaxWait`, `TestDirtyMaxWait_ScalesWithLongDebounce` |
 | A delta cursor that loops, is refused twice with a non-transient 4xx, or fails with 5xx for hours in watch mode is recovered through the full refresh; a single refusal is retried, empty pages with a nextLink continue, and a transient failure keeps the token (R-2.15.2). | `TestFullDelta_RepeatedNextLinkIsCursorUnusable`, `TestFullDelta_RepeatedPageItemsIsCursorUnusable`, `TestFullDelta_EmptyPageWithNextLinkContinues`, `TestFullDelta_SavedTokenRejectedTwiceIsCursorUnusable`, `TestFullDelta_OneRejectionOfASavedTokenIsRetried`, `TestWatch_TransientErrorRetriesAndKeepsToken`, `TestWatch_SustainedServerErrorsOnTheCursorResetIt`, `TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated`, `TestWatch_VirtualTime_ADriveAndASharedFolderAreWatchedAlike` |
 | An item delta reports without a type facet keeps the kind it is stored with; a new one has no known place, so the next look reads it; bundles, packages and the vault are left alone with all that is in them; a negative size is unknown (R-2.4.16). | `TestFullDelta_WhatAReportLeavesOut`, `TestFullDelta_WhereItemsAre`, `TestToItem_BundleAndMissingTypeFacet` |
 | Items may come in any order, and one in a folder nobody reported neither stops the window nor holds the cursor: the next look reads the folder (R-2.15.4), and both of two folders reported in each other (`askForLoops`). | `TestRecognize_FoldersListedInEachOther`, `TestFullDelta_WhereItemsAre`, `TestRunOnce_AFileInAFolderNobodyReported`, `TestStoreItems_APartWithAnUnknownFolderDecidesAsTheWholeDoes` |
-| Watch re-checks address an NFD-named entry by its spelling on disk on byte-exact filesystems: a delete event for a file that still exists is not a delete, an identity match is not a move while the synced file is still there, a full scan re-adds the watch of an NFD-named folder on its own spelling (R-2.13.2). | `TestWatchRechecks_FindTheNFDNamedLocalFile`, `TestRewatchUnwatchedDirectories_WatchesTheNFDNamedFolder` |
+| Watch re-checks address an NFD-named entry by its spelling on disk on byte-exact filesystems: a delete event for a file that still exists is not a delete, an identity match is not a move while the synced file is still there, a full scan watches an NFD-named folder on its own spelling (R-2.13.2). | `TestWatchRechecks_FindTheNFDNamedLocalFile`, `TestFullScan_WatchesTheNFDNamedFolder` |
 | Local watch prefiltering keeps unknown-kind include-root and include-ancestor events observable until stat/type-aware observation can decide the exact item kind. | `TestContentFilter_ShouldObserveUnknownKindIncludesDirectoryCapablePaths` |
 | A watch observer that drops an input by decision reports the drop as one debug event through the sink the run hands it (`DebugEvents`, the engine's own hook): wake signals waiting when a poll begins, which that poll covers (`remote_wakes_coalesced`, R-2.8.5). A test waits for the report, then asserts that nothing was emitted, instead of waiting out a window (system.md, Verification Policy). Watch mode drops nothing for a case collision: the replan's scan judges it (R-2.12.2). | `TestWatch_WakeSignalsCoalesce`, `TestLocalCollisions_ScanJudgesTheNamesOnDisk` |
 | A failed websocket dial is reported without the URL that was dialed: `net/http` embeds it in `*url.Error` and it carries the notification URL's `snthgk` credential, so `connect` strips it to host, operation and cause before the retry log line and the lifecycle event see it (R-6.8.17). | `TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL` |
@@ -469,10 +472,50 @@ on every watched directory beneath it, deepest first. inotify watches follow the
 inode while fsnotify keys registrations by path, so leaving descendant watches
 in place made a renamed tree keep reporting its old paths after it was re-added,
 and a tree moved out of the sync root keep reporting changes as if it were
-still inside. A directory created where watched descendants are still
-registered replaced one that vanished while watched (its delete event is
-ignored when the path exists again), so those stale registrations are dropped
+still inside. The event ends those watches even when the path exists again:
+fsnotify drops a watch whose folder is renamed or removed. What is at such a path
+now is then observed as created, since its own create event can have come
+before, when two folders changed places. Files unchanged at their synced path by
+size, times and identity keep the synced hash, as in a full scan, so a synced
+folder that was renamed away and back is not read again. A directory
+created where watched descendants are still registered replaced one whose delete
+event was lost or has not arrived yet, so those stale registrations are dropped
 before the new tree is registered.
+
+A folder gets its watch in one place, `watchFolder`. The watch setup, the scan
+of a new folder and every full scan of a running watch ask it for each folder
+just before they read that folder, whether the watch set lists the folder or
+not. So what is written after the reading is an event, and a watch that the set
+lists and the kernel has no more lasts until the next full scan at most. For a
+folder that has its watch the add changes nothing.
+
+The watch belongs to the folder, not to a name. inotify has one watch for a
+folder, and fsnotify goes on naming it by the path it was first added at, so a
+renamed folder added at its new name would hold the watch of its old one: its
+events would carry the old name, and the late rename event would end it. The
+set therefore lists the names each folder is registered at, and `watchFolder`
+first gives up those that no longer lead to it. That add gets a watch of its
+own, and what is late for the old one finds none; that the old name is gone is
+an event of the folder it was in. `watchFolder` gives up another folder's
+registration at the path too: kqueue would keep the old folder's descriptor,
+and fsnotify panics on the removal of a path whose inotify watch went to a
+folder that is watched at a second path. While links are followed, one that leads
+to the same resolved path gives a folder a second name, which it keeps; inotify reports it under one of
+them, and when that name goes the next full scan gives the watch to the other.
+kqueue has a descriptor for each path (`oneWatchPerFolder` is false), so an old
+name's event ends only the old name's watch. There the old name's watch stays
+until that event: it is the only one that says the name is gone, and it comes
+after the create event of the new name.
+
+An add that fails for want of open files ends the watching, and a full scan with
+it: the scan could not open the folders it has yet to read, and would report
+them as unreadable. The runtime closes the watcher and scans without watches at
+once.
+
+The set is no record of what the kernel watches, and no scan leaves a folder
+out because of it. It answers what fsnotify cannot at a bearable cost: which
+watches are below a path that is gone, at which names a folder was watched, and
+whether a create event is for a folder that was watched and then read already.
 
 When the operating system cannot provide the watches -- inotify watch limit
 (ENOSPC), inotify instance or open-file limit at creation (EMFILE, ENFILE),
@@ -572,9 +615,9 @@ watched at another path: the wrapper recovers, logs it and returns an error.
 
 fsnotify has no FSEvents backend: on macOS and FreeBSD it uses kqueue, which
 holds an open descriptor for every watched directory and every file inside one.
-Watch setup therefore counts the entries of each directory it watches (a
-watched subdirectory reuses its entry's descriptor, so it is counted once) and
-stops with `watchCauseDescriptorBudget` once those entries plus the root exceed
+Watch setup, and each full scan of a watch, therefore count the entries of each
+directory they watch (a watched subdirectory reuses its entry's descriptor, so
+it is counted once) and stop with `watchCauseDescriptorBudget` once those entries plus the root exceed
 `watchDescriptorBudget()`, half of `RLIMIT_NOFILE` (zero, meaning no budget,
 on Linux, where inotify watches are not open files). The runtime then falls
 back to periodic full scans. An FSEvents watcher behind `FsWatcher` is the
@@ -614,12 +657,10 @@ the first scan after that covers everything the deferred ones would have.
 Running each deferred scan would drop its snapshot and re-arm the
 next at twice the delay: six full scans in ten minutes that deliver nothing
 (R-2.8.21).
-Every full scan in a running watch then re-adds watches for scanned
-directories missing from `watchedDirs`, parents first and at most
-`maxRewatchPerScan` per scan: event-driven registration misses directories
-created while events were lost and directories whose `Add` failed, which
-otherwise stayed unwatched for the session. A failed `Add` is not remembered,
-so the next full scan tries again; a resource limit ends the pass early. Local-state absence is
+Every full scan in a running watch asks for the watch of each folder it reads,
+so a folder created while events were lost, or whose `Add` failed, is watched
+from then on. A failed `Add` is not remembered, so the next full scan tries
+again; one that ends the watching (out of open files) ends the asking too. Local-state absence is
 therefore only trustworthy to later stale-work validation when local truth is
 marked complete.
 
