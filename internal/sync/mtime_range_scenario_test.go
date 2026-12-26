@@ -23,7 +23,7 @@ import (
 // and that the next pass plans nothing.
 
 // assertPassPlannedNothing asserts a pass planned no transfer, delete, move,
-// folder create, conflict copy or synced-state publication.
+// folder create or conflict copy.
 func assertPassPlannedNothing(t *testing.T, report *Report) {
 	t.Helper()
 
@@ -186,9 +186,9 @@ func TestRunOnce_ALocalFileDated2300UploadsAndConverges(t *testing.T) {
 	}
 }
 
-// A synced file re-dated to exactly the epoch, on either side, is published
-// once: the epoch's 0 is also "no time", and the publication records the
-// observed time, not the synced state's.
+// A synced file re-dated to exactly the epoch, on either side, is recorded
+// once: the epoch's 0 is also "no time", and the synced state takes the
+// observed time, not the one it had.
 //
 // Validates: R-2.2.3
 func TestRunOnce_AFileRedatedToTheEpochConverges(t *testing.T) {

@@ -27,7 +27,7 @@ import (
 func TestCommandExitCode(t *testing.T) {
 	t.Parallel()
 
-	signInPresented := newPresentedError("Drive could not start syncing", fmt.Errorf("session: %w", graph.ErrNotLoggedIn))
+	signInPresented := newPresentedError("Drive could not start syncing", fmt.Errorf("create drive session: %w", graph.ErrNotLoggedIn))
 	tests := []struct {
 		name          string
 		err           error
@@ -40,7 +40,7 @@ func TestCommandExitCode(t *testing.T) {
 		{name: "internal cancellation fails", err: context.Canceled, want: exitFailure},
 		{name: "timeout fails", err: fmt.Errorf("list: %w", context.DeadlineExceeded), want: exitFailure},
 		{name: "usage", err: &usageError{commandPath: "onedrive-go get", err: errors.New("bad args")}, want: exitUsage},
-		{name: "no saved login", err: fmt.Errorf("session: %w", graph.ErrNotLoggedIn), want: exitSignInRequired},
+		{name: "no saved login", err: fmt.Errorf("create drive session: %w", graph.ErrNotLoggedIn), want: exitSignInRequired},
 		{name: "login rejected", err: fmt.Errorf("list: %w", graph.ErrUnauthorized), want: exitSignInRequired},
 		{
 			name: "login expired",
@@ -103,7 +103,7 @@ func TestCommandExitCode(t *testing.T) {
 		},
 		{
 			name: "recovered panic beside a sign-in failure",
-			err:  errors.Join(fmt.Errorf("session: %w", graph.ErrNotLoggedIn), panicguard.ErrPanic),
+			err:  errors.Join(fmt.Errorf("create drive session: %w", graph.ErrNotLoggedIn), panicguard.ErrPanic),
 			want: exitFailure,
 		},
 		{
@@ -131,7 +131,7 @@ func TestCommandExitCode(t *testing.T) {
 		},
 		{
 			name: "sign-in failure beside a sign-in not saved",
-			err:  withTokenSaveFailure(testTokenSaveError(), fmt.Errorf("session: %w", graph.ErrNotLoggedIn)),
+			err:  withTokenSaveFailure(testTokenSaveError(), fmt.Errorf("create drive session: %w", graph.ErrNotLoggedIn)),
 			want: exitSignInRequired,
 		},
 	}

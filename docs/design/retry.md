@@ -339,22 +339,22 @@ only from runtime-owned held state. Released exact work re-enters the engine's
 ready frontier reduction before any worker dispatch; timer callbacks do not own
 or append directly to a worker queue. In code, the shared current-truth
 observe/load/build/reconcile pipeline lives in `engine_current_plan.go`,
-startup normalization lives in `engine_startup.go`, runtime admission and
-publication drain live in `engine_runtime_start.go`, and completion-time
+startup normalization lives in `engine_startup.go`, runtime admission lives
+in `engine_runtime_start.go`, and completion-time
 persistence, held release, and the end of a trial live in one
 `engine_runtime_*` family rather than being spread across controller-shaped
 helpers.
 
-## Deleted Mechanisms
+## What Holds The Work That Waits
 
-The target sync engine does not carry:
+The sync engine has none of these:
 
 - a mixed failure/reporting ledger
 - failure-role transitions such as `item`, `held`, or `boundary`
 - a retry queue inside the decision
 - transport-level retry for sync workers
 
-The durable model is:
+What it has instead:
 
 - `retry_work` for work that failed and is tried again
 - `waiting_work` for the work that waits for a scope

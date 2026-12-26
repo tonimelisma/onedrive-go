@@ -24,9 +24,9 @@ import (
 //
 // The CLI's clients (internal/graphtransport) wrap their transport in a
 // RetryTransport so the graph client never needs to know about retries. Sync
-// callers use a raw transport — failed requests return immediately for
-// engine-level classification and tracker re-queuing (R-6.8.7: workers never
-// block on retry backoff).
+// callers use a raw transport: a failed request returns at once, and the engine
+// classifies it and tries the work again later (R-6.8.7: workers never block
+// on retry backoff).
 type RetryTransport struct {
 	// Inner is the underlying transport.
 	Inner http.RoundTripper

@@ -3,9 +3,9 @@ package syncdomain
 import "time"
 
 // How remote observation is being performed, and how often a full refresh is
-// due. These are domain vocabulary rather than watch internals: the store
-// persists the cadence decision in observation_state and reads the mode back,
-// so keeping them in the watch loop made the store depend on the engine.
+// due. These are domain vocabulary rather than watch internals, since
+// the store, which must not depend on the engine, persists the cadence decision
+// in observation_state and reads the mode back.
 
 type RemoteObservationMode string
 
