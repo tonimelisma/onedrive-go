@@ -403,9 +403,39 @@ type FsWatcher interface {
 }
 
 // fsnotifyWrapper adapts *fsnotify.Watcher to the FsWatcher interface.
-// fsnotify exposes Events and Errors as public fields, not methods.
+// fsnotify exposes Events and Errors as public fields, not methods. The type
+// also works around two faults of fsnotify's inotify backend (v1.10.1): see
+// passErrors and Remove.
 type fsnotifyWrapper struct {
-	w *fsnotify.Watcher
+	w      *fsnotify.Watcher
+	errs   chan error
+	logger *slog.Logger
+}
+
+// newFsnotifyWrapper takes over w. The goroutine it starts ends when w is
+// closed.
+func newFsnotifyWrapper(w *fsnotify.Watcher, clock syncdomain.SyncClock, logger *slog.Logger) *fsnotifyWrapper {
+	fw := &fsnotifyWrapper{w: w, errs: make(chan error, 1), logger: logger}
+	clock.Go(fw.passErrors)
+
+	return fw
+}
+
+// passErrors takes every error from fsnotify at once. fsnotify can report one
+// while it holds the lock that Add, Remove and Close wait for (a watched folder
+// moved away and deleted), so the watch loop, which makes those calls, would
+// wait for itself if it had to read the error too. One error is kept for the
+// loop: whatever it is, it has the loop run a full scan, which covers those
+// that come before the loop takes it.
+func (fw *fsnotifyWrapper) passErrors() {
+	defer close(fw.errs)
+	for err := range fw.w.Errors {
+		select {
+		case fw.errs <- err:
+		default:
+			fw.logger.Debug("another filesystem watcher error before the last one was handled", slog.Any("error", err))
+		}
+	}
 }
 
 func (fw *fsnotifyWrapper) Add(name string) error {
@@ -416,7 +446,17 @@ func (fw *fsnotifyWrapper) Add(name string) error {
 	return nil
 }
 
-func (fw *fsnotifyWrapper) Remove(name string) error {
+// Remove ends the watch of name. fsnotify panics when the watch it had for name
+// went to a folder it watches under another name; it has forgotten name by
+// then, and its lock is free.
+func (fw *fsnotifyWrapper) Remove(name string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			fw.logger.Warn("the filesystem watcher failed to end a watch; going on without it",
+				slog.String("watch", name), slog.Any("panic", r))
+			err = fmt.Errorf("remove watch %q: panic: %v", name, r)
+		}
+	}()
 	if err := fw.w.Remove(name); err != nil {
 		return fmt.Errorf("remove watch %q: %w", name, err)
 	}
@@ -433,7 +473,7 @@ func (fw *fsnotifyWrapper) Close() error {
 }
 
 func (fw *fsnotifyWrapper) Events() <-chan fsnotify.Event { return fw.w.Events }
-func (fw *fsnotifyWrapper) Errors() <-chan error          { return fw.w.Errors }
+func (fw *fsnotifyWrapper) Errors() <-chan error          { return fw.errs }
 
 // LocalObserver observes the local filesystem: full scans that return every
 // row, and watch handlers that send patches to the batch channel. It compares
@@ -1076,5 +1116,5 @@ func (o *LocalObserver) newWatcher() (FsWatcher, error) {
 		return nil, fmt.Errorf("create fsnotify watcher: %w", err)
 	}
 
-	return &fsnotifyWrapper{w: w}, nil
+	return newFsnotifyWrapper(w, o.clock, o.logger), nil
 }
