@@ -6,12 +6,14 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
@@ -55,7 +57,7 @@ func TestSharedTarget_TwoAccountsAtOneAddress(t *testing.T) {
 			assert.Equal(t, address, target.Email)
 		}
 
-		linked, err := sharedLinkAccount(account.String())
+		linked, err := sharedLinkAccount(account.String(), testDriveLogger(t))
 		require.NoError(t, err)
 		assert.Equal(t, account, linked)
 	}
@@ -65,10 +67,10 @@ func TestSharedTarget_TwoAccountsAtOneAddress(t *testing.T) {
 	for _, flag := range []string{address, "Both@Example.com"} {
 		_, err = byID(personal.AccountID(), flag)
 		require.ErrorContains(t, err, "--account "+personal.String())
-		_, err = sharedLinkAccount(flag)
+		_, err = sharedLinkAccount(flag, testDriveLogger(t))
 		require.ErrorContains(t, err, "--account "+business.String())
 	}
-	_, err = sharedLinkAccount("")
+	_, err = sharedLinkAccount("", testDriveLogger(t))
 	require.ErrorContains(t, err, "use --account")
 }
 
@@ -243,6 +245,44 @@ func TestSharedTargetInput(t *testing.T) {
 			got, ok := sharedTargetInput(tc.cmd, tc.args)
 			assert.Equal(t, tc.ok, ok)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// A sharing link is opened with the one account that needs no sign-in: an
+// account whose login has ended still has its file, and status asks for a new
+// sign-in to it. When every account needs one, a single account is still the
+// one, and its request says why.
+//
+// Validates: R-1.6.2, R-6.6.23
+func TestSharedLinkAccount_AnAccountThatNeedsASignInIsNoChoice(t *testing.T) {
+	works := driveid.MustCanonicalID("personal:alice-example-com")
+	ended := driveid.MustCanonicalID("business:bob-example-com")
+
+	for name, end := range map[string]func(ctx context.Context) error{
+		"OneDrive refused it": func(ctx context.Context) error {
+			return config.MarkAccountAuthRequired(
+				ctx, config.DefaultDataDir(), ended, authstate.ReasonSavedLoginExpired)
+		},
+		"its file is damaged": func(context.Context) error {
+			return os.WriteFile(config.DriveTokenPath(ended), []byte("{}"), 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setTestDriveHome(t)
+			seedCatalogAccount(t, ended, nil)
+			writeAccessTokenFile(t, ended, "token")
+			require.NoError(t, end(t.Context()))
+
+			account, err := sharedLinkAccount("", testDriveLogger(t))
+			require.NoError(t, err)
+			assert.Equal(t, ended, account, "the only account")
+
+			seedCatalogAccount(t, works, nil)
+			writeAccessTokenFile(t, works, "token")
+			account, err = sharedLinkAccount("", testDriveLogger(t))
+			require.NoError(t, err)
+			assert.Equal(t, works, account)
 		})
 	}
 }

@@ -62,7 +62,6 @@ func TestBuildAccountViews_ConfiguredAccountWithUsableSavedLoginIsReady(t *testi
 	assert.Equal(t, driveid.DriveTypePersonal, entry.DriveType)
 	assert.Equal(t, accountViewTestReadyUser, entry.DisplayName)
 	assert.Empty(t, entry.SavedLoginReason)
-	assert.Empty(t, entry.AuthRequirementReason)
 	assert.Empty(t, entry.SignIn)
 }
 
@@ -142,12 +141,11 @@ func TestBuildAccountViews_PersistedAuthScopeWinsOnlyWhenSavedLoginIsOtherwiseUs
 
 	usable := requireAccountViewByEmail(t, views, "usable@example.com")
 	assert.Empty(t, usable.SavedLoginReason)
-	assert.Equal(t, authstate.ReasonSyncAuthRejected, usable.AuthRequirementReason)
 	assert.Equal(t, authstate.ReasonSyncAuthRejected, usable.SignIn)
 
 	missing := requireAccountViewByEmail(t, views, "missing@example.com")
 	assert.Equal(t, authstate.ReasonMissingLogin, missing.SavedLoginReason)
-	assert.Equal(t, authstate.ReasonSyncAuthRejected, missing.AuthRequirementReason)
+	require.Equal(t, authstate.ReasonSyncAuthRejected, stored.Accounts[missingCID.String()].AuthRequirementReason)
 	assert.Equal(t, authstate.ReasonMissingLogin, missing.SignIn)
 }
 
@@ -185,11 +183,9 @@ func TestBuildAccountViews_TwoAccountsAtOneAddressHaveAViewEach(t *testing.T) {
 				assert.Equal(t, account.DriveType(), entry.DriveType)
 				assert.Equal(t, account.DriveType()+" user", entry.DisplayName)
 				if account == marked {
-					assert.Equal(t, authstate.ReasonSyncAuthRejected, entry.AuthRequirementReason)
 					assert.Equal(t, authstate.ReasonSyncAuthRejected, entry.SignIn)
 				} else {
-					assert.Empty(t, entry.AuthRequirementReason, "the other account's requirement is not this one's")
-					assert.Empty(t, entry.SignIn)
+					assert.Empty(t, entry.SignIn, "the other account's requirement is not this one's")
 				}
 			}
 			assert.Zero(t, views[0].StateDBCount, "the personal store is not the work account's")

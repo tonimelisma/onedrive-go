@@ -139,7 +139,7 @@ func runSyncCommand(ctx context.Context, cc *CLIContext, opts syncCommandOptions
 	}
 
 	if len(drives) == 0 {
-		return errNoDrivesConfigured()
+		return config.ErrNoDrives
 	}
 
 	// Refuse before announcing: "Checking (dry run) ~/OneDrive..." followed
@@ -334,10 +334,4 @@ func checkSyncAccountIdentities(
 	}
 
 	return nil
-}
-
-// errNoDrivesConfigured is a configuration problem a restart cannot fix, so it
-// carries config.ErrInvalidConfig for the exit status (R-6.6.31).
-func errNoDrivesConfigured() error {
-	return newPresentedError("no drives configured — run 'onedrive-go drive add' to add a drive", config.ErrInvalidConfig)
 }

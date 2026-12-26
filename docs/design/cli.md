@@ -280,8 +280,8 @@ exported read/parse/validate/resolve entrypoints (`Load*`, `Validate*`,
 `ResolveDrive(s)`, `MatchDrive`, the config-vs-catalog check of
 `LoadValidatedState`) with `ErrInvalidConfig` through a wrapper whose
 `Error()` is the original text, so messages are unchanged; catalog and
-token-file I/O are not config errors. "No drives configured" is raised in the
-CLI and carries the same sentinel. Composed messages keep their cause through
+token-file I/O are not config errors. A config without a drive is
+`config.ErrNoDrives`, which carries the same sentinel. Composed messages keep their cause through
 `presentedError`. A watch whose drives all failed to start keeps the drives'
 causes only when every one is sign-in, every one is config or every one is a
 saved sync state that needs the user (`startupFailureError`): with a mix, restarting can still bring a drive up, so
@@ -1442,11 +1442,11 @@ unavailable; `drive list` (`annotateStateDB`) and
 `logout --purge` return the error. A saved login is not only looked for but
 read (`graph.CheckSavedLogin`), with the same rule: `inspectSavedLogin`
 reports one that cannot be read as `saved_login_unreadable`, and `drive add`
-returns the error. Token and state-database discovery in
+returns the error. State-database discovery in
 `config` follows the same rule for the directory listing itself: a data
 directory that does not exist yet has nothing in it, one that cannot be read is
 a Warn and an error naming the directory, so a command says "cannot read the
-data directory" instead of "No accounts configured". In practice the catalog
+data directory" instead of "Not synced yet". In practice the catalog
 load reports an unreadable data directory first, since every managed read
 opens the directory through `fsroot`; the discovery error is the backstop.
 

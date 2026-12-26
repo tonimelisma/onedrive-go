@@ -118,6 +118,18 @@ func inspectSavedLogin(account driveid.CanonicalID, logger *slog.Logger) authsta
 	return answer(reason, err)
 }
 
+// accountSignIn is why the account cid, whose catalog record is account, needs a
+// sign-in, "" when it needs none: something is wrong with its saved login, or a
+// request found that Microsoft no longer accepts it and the catalog holds that
+// until another proves it wrong. savedLogin is the first of the two alone.
+func accountSignIn(
+	account *config.CatalogAccount, cid driveid.CanonicalID, logger *slog.Logger,
+) (savedLogin, needed authstate.Reason) {
+	savedLogin = inspectSavedLogin(cid, logger)
+
+	return savedLogin, cmp.Or(savedLogin, account.AuthRequirementReason)
+}
+
 // clearAccountAuthRequirement ends the sign-in requirement of account, if
 // one stands. It reads the catalog first so a proof that
 // finds nothing to end writes nothing.

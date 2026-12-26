@@ -341,7 +341,7 @@ func TestRunSyncDaemon_NoDrivesIsAConfigFailure(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, exitConfigInvalid, commandExitCode(err, false))
 	assert.Equal(t,
-		"STATUS=Invalid config: no drives configured — run 'onedrive-go drive add' to add a drive",
+		"STATUS=Invalid config: "+config.ErrNoDrives.Error(),
 		socket.next())
 }
 

@@ -610,14 +610,12 @@ func TestLoadAndResolve_MissingFile_NoDrives_Error(t *testing.T) {
 
 	setTestDriveHome(t)
 
-	// No config file and no tokens: matchNoDrives returns "no accounts
-	// configured" because no tokens exist on disk.
 	cmd := newRootCmdWithWriters(nil, nil)
 	cmd.SetArgs([]string{"--drive", "personal:zeroconfig-example-com", "--config", cfgPath, "ls"})
 
 	err := cmd.Execute()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no accounts configured")
+	assert.ErrorIs(t, err, config.ErrNoDrives)
 }
 
 // --- mustCLIContext tests ---

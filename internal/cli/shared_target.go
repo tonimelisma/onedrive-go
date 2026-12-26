@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strconv"
 	"strings"
@@ -58,7 +59,7 @@ func resolveSharedTargetBootstrap(
 		return target, true, nil
 	}
 
-	account, err := sharedLinkAccount(cc.Flags.Account)
+	account, err := sharedLinkAccount(cc.Flags.Account, cc.Logger)
 	if err != nil {
 		return nil, false, err
 	}
@@ -147,15 +148,33 @@ func newSharedTarget(selector string, id driveid.CanonicalID) (*sharedTarget, er
 }
 
 // sharedLinkAccount is the account a sharing link is opened with: the one
-// selector (--account) names, or else the only one signed in.
-func sharedLinkAccount(selector string) (driveid.CanonicalID, error) {
+// selector (--account) names, or else the only one that needs no sign-in. When
+// every account needs one it is the only account, whose request then says why.
+func sharedLinkAccount(selector string, logger *slog.Logger) (driveid.CanonicalID, error) {
 	if selector != "" {
 		return signedInAccount(selector)
 	}
 
-	accounts, err := config.AuthenticatedAccounts(config.DefaultDataDir())
+	stored, err := config.LoadCatalog()
 	if err != nil {
 		return driveid.CanonicalID{}, fmt.Errorf("loading catalog: %w", err)
+	}
+
+	var all, signedIn []driveid.CanonicalID
+	for _, key := range stored.SortedAccountKeys() {
+		account := stored.Accounts[key]
+		cid, hasID := account.ID()
+		if !hasID {
+			continue
+		}
+		all = append(all, cid)
+		if _, needed := accountSignIn(&account, cid, logger); needed == "" {
+			signedIn = append(signedIn, cid)
+		}
+	}
+	accounts := signedIn
+	if len(accounts) == 0 {
+		accounts = all
 	}
 
 	switch len(accounts) {
@@ -164,7 +183,7 @@ func sharedLinkAccount(selector string) (driveid.CanonicalID, error) {
 	case 1:
 		return accounts[0], nil
 	default:
-		return driveid.CanonicalID{}, errors.New("multiple authenticated accounts found — use --account with the share URL")
+		return driveid.CanonicalID{}, errors.New("more than one account could open the sharing link — use --account to choose one")
 	}
 }
 

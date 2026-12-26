@@ -1818,7 +1818,7 @@ func TestStatusCommand_PermissionDeniedStateDatabaseIsReportedAsUnavailable(t *t
 // directory: status fails instead of printing "No accounts configured" or a
 // drive that is "Not synced yet". Every managed read opens the directory
 // through fsroot, so the catalog load is what reports it first; discovery's
-// own read error (TestDiscoverCIDFiles_ReadDirError) is the backstop behind
+// own read error (TestDiscoverAccountStateDBs_ReadDirError) is the backstop behind
 // it.
 func TestStatusCommand_UnreadableDataDirIsReported(t *testing.T) {
 	if os.Geteuid() == 0 {
@@ -1922,7 +1922,7 @@ func TestRequireSavedLogin_FailsAsSignInRequired(t *testing.T) {
 func TestSharedLinkAccount_WithoutASavedLoginIsSignInRequired(t *testing.T) {
 	setTestDriveHome(t)
 
-	_, err := sharedLinkAccount("")
+	_, err := sharedLinkAccount("", testDriveLogger(t))
 	assert.Equal(t, exitSignInRequired, commandExitCode(err, false))
 }
 

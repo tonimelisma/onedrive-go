@@ -173,7 +173,7 @@ func resumeSingleDriveWithNow(ctx context.Context, cc *CLIContext, now func() ti
 // failures are reported together.
 func resumeAllDrivesWithNow(ctx context.Context, cc *CLIContext, now func() time.Time, cfg *config.Config) error {
 	if len(cfg.Drives) == 0 {
-		return errors.New("no drives configured")
+		return config.ErrNoDrives
 	}
 
 	resumed := 0

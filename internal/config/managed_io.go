@@ -75,20 +75,6 @@ func removeManagedFile(path string) error {
 	return nil
 }
 
-func statManagedPath(path string) (os.FileInfo, error) {
-	root, name, err := fsroot.OpenPath(path)
-	if err != nil {
-		return nil, fmt.Errorf("opening managed root for %s: %w", path, err)
-	}
-
-	info, err := root.Stat(name)
-	if err != nil {
-		return nil, fmt.Errorf("stating managed file %s: %w", path, err)
-	}
-
-	return info, nil
-}
-
 func readManagedDir(path string) ([]os.DirEntry, error) {
 	root, err := fsroot.Open(path)
 	if err != nil {
