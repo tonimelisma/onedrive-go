@@ -176,9 +176,8 @@ func TestCLIContextSession_ConfiguredRootItemReachesInteractiveSession(t *testin
 // Validates: R-6.8.27
 //
 // A file command probes the account's identity and then opens the drive
-// session. Both used to load the sign-in file separately, so a refresh the
-// probe made was not the token the session used; now the runtime builds one
-// token source and both use it.
+// session. The runtime builds one token source for both, so the session uses
+// the token a refresh by the probe got.
 func TestCLIContextSession_ProbeAndSessionShareOneTokenSource(t *testing.T) {
 	setTestDriveHome(t)
 

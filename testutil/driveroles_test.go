@@ -318,7 +318,7 @@ func TestFixtureIdentities_ConfiguredDrivesWinAndFirstRoleHolds(t *testing.T) {
 
 // Validates: R-6.10.27
 //
-// A name shorter than minLearnedNameLength characters is not learned: as a
+// A name shorter than minLearnedLength characters is not learned: as a
 // whole word it would replace ordinary words of the tests' own output. Its
 // role is reported, never its value.
 func TestNewSuiteRoles_ShortNamesAreNotLearned(t *testing.T) {

@@ -2335,8 +2335,7 @@ func TestPollCopyStatus_NonSuccessStatusReturnsGraphError(t *testing.T) {
 //
 // The monitor URL carries a credential, so a retry of the poll names it in
 // the transport's log by its description only; and the poll carries the
-// User-Agent like every other request. It used to bypass doPreAuth and did
-// neither.
+// User-Agent like every other request.
 func TestPollCopyStatus_RetryLogNeverNamesTheMonitorURL(t *testing.T) {
 	const credential = "monitor-credential-token"
 
@@ -2953,8 +2952,8 @@ func TestToItem_PrefersFileSystemInfoModifiedTime(t *testing.T) {
 
 // Validates: R-6.7.32
 //
-// The permissions listing used to decode one page and stop. A write grant on
-// a later page then went unseen, and the caller read the item as read-only.
+// The permissions listing reads every page: a write grant on a later one that
+// went unseen would make the caller read the item as read-only.
 func TestListItemPermissions_FollowsNextLinkAcrossPages(t *testing.T) {
 	const secondPagePath = "/drives/drive-1/items/item-1/permissions-page-2"
 

@@ -84,9 +84,8 @@ func busyRuntimeStatusCommand(t *testing.T) (*CLIContext, *bytes.Buffer, *bytes.
 
 // Validates: R-2.3.3, R-2.9.3
 //
-// A sync owns the socket but did not answer: status used to drop the live
-// state without a word, so a drive the watch was syncing read as pending
-// with nothing to say why.
+// A sync owns the socket but did not answer: status says so, since a drive the
+// watch is syncing reads as pending without the live state.
 func TestRunStatusCommand_SaysWhenTheRunningSyncDidNotAnswer(t *testing.T) {
 	cc, out, status := busyRuntimeStatusCommand(t)
 	cc.Flags.JSON = true
@@ -103,8 +102,6 @@ func TestRunStatusCommand_SaysWhenTheRunningSyncDidNotAnswer(t *testing.T) {
 //
 // A status the user stopped says nothing about the running sync: its control
 // socket request ended with the command, which is no news about the sync.
-// It used to print "could not read the running sync's live state (... context
-// canceled)" after the local state.
 func TestRunStatusCommand_AStoppedStatusSaysNothingAboutTheRunningSync(t *testing.T) {
 	cc, out, status := busyRuntimeStatusCommand(t)
 

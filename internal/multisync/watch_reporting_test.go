@@ -394,7 +394,7 @@ func TestHandleWatchRunnerEvent_IgnoresEventFromAlreadyStoppedRunner(t *testing.
 
 // When the orchestrator cancels a final-drain child (reload, parent snapshot
 // change, shutdown), the drain's "context canceled" result is not a failure
-// and must not reach the event loop, where it used to become a warning.
+// and must not reach the event loop, which would warn of it.
 //
 // Validates: R-2.8.11, R-2.4.8
 //

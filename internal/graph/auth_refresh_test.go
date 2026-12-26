@@ -127,9 +127,9 @@ func sourceOn(t *testing.T, path string, endpoint *httptest.Server) *tokenBridge
 //
 // Two processes on one sign-in file, the access token expired in both. The
 // first refreshes and the sign-in service replaces the refresh token. The
-// second, still holding the replaced one in memory, used to redeem it, be
-// refused and report "sign-in required"; it now reads the file under the
-// lock and uses the first's sign-in, with no request of its own.
+// second still holds the replaced one in memory, which would be refused as
+// "sign-in required"; it reads the file under the lock and uses the first's
+// sign-in, with no request of its own.
 func TestRefresh_TwoSourcesOneFile_SecondAdoptsFirstsToken(t *testing.T) {
 	endpoint := newRotatingSignIn(t, savedRefreshToken)
 	path := writeExpiredSignIn(t)

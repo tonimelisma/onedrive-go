@@ -801,9 +801,9 @@ func (offlineHost) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // Validates: R-6.6.22
 //
-// Sync workers ask for a token on every request, so a refresh failure while
-// offline used to print a warning per request on top of the command's own
-// network error. The failure is returned once per call and logged at Debug.
+// Sync workers ask for a token on every request, and the command reports the
+// network error itself. So a refresh failure while offline is returned once per
+// call and logged at Debug, not as a warning per request.
 func TestTokenBridge_RefreshFailureIsReturnedNotWarned(t *testing.T) {
 	t.Parallel()
 

@@ -53,10 +53,9 @@ func TestProductCode_RemovesATreeOnlyByTheVerifiedLocalDelete(t *testing.T) {
 		"a tree leaves the sync folder by the verified local delete; only disposable junk is removed whole")
 }
 
-// treeRemovalCallsIn lists the calls in one product file of a tree-removing
-// method of the sync tree: RemoveTreeNoFollow anywhere, and RemoveAll on a
+// treeRemovalCallsIn lists the calls in one product file of RemoveAll on a
 // sync tree (a receiver named syncTree). The synctree package, which declares
-// them, does not call them on a sync folder.
+// it, does not call it on a sync folder.
 func treeRemovalCallsIn(path, rel string) ([]treeRemovalCall, error) {
 	if strings.HasPrefix(rel, "internal/synctree/") {
 		return nil, nil

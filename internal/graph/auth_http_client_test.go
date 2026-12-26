@@ -170,10 +170,9 @@ func TestTokenSourceFromPath_RefreshUsesTheInjectedClient(t *testing.T) {
 
 // Validates: R-6.8.27
 //
-// A token endpoint that accepts the connection and never answers used to hold
-// the refresh, and every request waiting behind the token source's lock, until
-// the process stopped. With a deadline on the auth client both callers get an
-// error instead.
+// A token endpoint that accepts the connection and never answers holds neither
+// the refresh nor a request waiting behind the token source's lock: with the
+// deadline on the auth client both callers get an error.
 func TestTokenSourceFromPath_StalledTokenEndpointTimesOut(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {

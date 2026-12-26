@@ -109,7 +109,7 @@ func TestAppendDriveSection_CreatesFileWhenMissing(t *testing.T) {
 	require.NoError(t, err)
 	content := string(data)
 
-	// Template header present (same as AppendDriveSectionForTest used to produce).
+	// The template header is present.
 	assert.Contains(t, content, "# onedrive-go configuration")
 	assert.Contains(t, content, "# log_level = \"debug\"")
 	assert.Contains(t, content, "# poll_interval = \"5m\"")
@@ -653,8 +653,8 @@ func TestDeleteDriveKeys_PausedUntilRoundTrip(t *testing.T) {
 	assert.Nil(t, d.PausedUntil)
 }
 
-// A quoted key is the same TOML key as the bare one. Taken for another, it
-// got a second line beside it, and the config no longer loaded.
+// A quoted key is the same TOML key as the bare one. A second line beside it
+// would be a config that does not load.
 //
 // Validates: R-4.2.2
 func TestSetDrivePause_AQuotedKeyIsReplacedNotRepeated(t *testing.T) {

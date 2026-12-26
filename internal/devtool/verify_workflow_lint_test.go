@@ -86,10 +86,9 @@ func (r workflowLintRunner) Run(
 
 // Validates: R-6.10.2
 //
-// A workflow GitHub cannot load passed every Go test and every verify profile:
-// nothing read the workflow files as YAML, so an invalid one surfaced only
-// when GitHub refused to run it. The lint profile lints them, and its error
-// names the file and the line.
+// No Go test reads the workflow files as YAML, so without the lint profile an
+// invalid one would surface only when GitHub refuses to run it. The profile
+// lints them, and its error names the file and the line.
 func TestVerifyLint_RefusesAnInvalidWorkflowFile(t *testing.T) {
 	t.Parallel()
 
