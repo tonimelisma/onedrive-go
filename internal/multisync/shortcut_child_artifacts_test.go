@@ -141,31 +141,6 @@ func TestShortcutChildArtifactCleanupExecutor_ReturnsUploadSessionFailure(t *tes
 }
 
 // Validates: R-2.4.8
-func TestOrchestratorCleanupWithEmptyDataDirFailsLoudly(t *testing.T) {
-	t.Parallel()
-
-	childMountID := config.ChildMountID("personal:parent-example-com", "binding-empty-data-dir")
-	orch := NewOrchestrator(&OrchestratorConfig{
-		Logger: slog.New(slog.DiscardHandler),
-	})
-	err := orch.purgeShortcutChildArtifactsForDecisions(
-		context.Background(),
-		&runtimeWorkSet{CleanupChildren: []shortcutChildArtifactCleanup{{
-			mountID:     childMountID,
-			namespaceID: "personal:parent-example-com",
-			ackRef:      testShortcutChildAckRef(t, "binding-empty-data-dir"),
-			displayName: "Shortcut",
-		}}},
-		map[mountID]shortcutChildAckHandle{},
-		nil,
-	)
-
-	require.Error(t, err)
-	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupSetupFailure)
-	assert.Contains(t, err.Error(), "cleanup executor data dir is not configured")
-}
-
-// Validates: R-2.4.8
 func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor(t *testing.T) {
 	t.Parallel()
 

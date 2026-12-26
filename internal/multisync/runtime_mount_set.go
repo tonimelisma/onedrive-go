@@ -12,7 +12,7 @@ func (o *Orchestrator) buildRuntimeWorkSet(
 	initialStartup []MountStartupResult,
 	childWork *parentChildWorkSnapshots,
 ) (*runtimeWorkSet, error) {
-	parents, err := buildStandaloneMountSpecs(standaloneMounts)
+	parents, err := buildStandaloneMountSpecs(standaloneMounts, o.cfg.DataDir)
 	if err != nil {
 		return nil, err
 	}

@@ -96,7 +96,7 @@ func TestHandleWatchRunnerEvent_EventFromReplacedRunnerIsIgnored(t *testing.T) {
 		return nil, errors.New("a stale event must not start runners")
 	}
 
-	mounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	mounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	id := mounts[0].id()
 	replacement := handMadeRunner(mounts[0], false)
@@ -170,11 +170,11 @@ func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.
 	draining := normal
 	draining.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 
-	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	oldDecisions, err := buildRuntimeWorkForParents(parentMounts, testParentSnapshots(&parent, normal), cfg.DataDir)
 	require.NoError(t, err)
-	nextParentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	nextParentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	nextDecisions, err := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, draining), cfg.DataDir)
 	require.NoError(t, err)

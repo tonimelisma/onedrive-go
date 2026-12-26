@@ -137,15 +137,11 @@ func (o *Orchestrator) emitStartWarning(results []MountStartupResult, scope star
 	o.cfg.StartWarning(StartupWarning{Summary: summarizeStartupResults(fresh)})
 }
 
-// startupResultKey identifies the mount a startup result is about. Config
-// failures can arrive before a mount ID exists, so it falls back to the
-// canonical ID and then to the selection slot.
+// startupResultKey identifies the mount a startup result is about, or the
+// selection slot of a failure that names none.
 func startupResultKey(result *MountStartupResult) string {
 	if result.Identity.MountID != "" {
 		return result.Identity.MountID
-	}
-	if !result.Identity.CanonicalID.IsZero() {
-		return result.Identity.CanonicalID.String()
 	}
 	return "selection:" + strconv.Itoa(result.SelectionIndex) + ":" + result.DisplayName
 }

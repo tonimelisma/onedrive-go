@@ -734,7 +734,7 @@ func (o *Orchestrator) controlStatus(mode synccontrol.OwnerMode) synccontrol.Sta
 	if mounts == nil {
 		// Still starting: every selected drive counts as held, so nothing
 		// changes the state of one this sync is about to run.
-		configured, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts)
+		configured, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts, o.cfg.DataDir)
 		if err == nil {
 			mounts = mountIDsForSpecs(configured)
 		}

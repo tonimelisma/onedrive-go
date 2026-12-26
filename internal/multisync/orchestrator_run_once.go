@@ -61,7 +61,7 @@ func (o *Orchestrator) RunOnce(
 	// may go.
 	defer o.closeControlSocket(ctx, control)
 
-	parentMounts, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts)
+	parentMounts, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts, o.cfg.DataDir)
 	if err != nil {
 		o.logger.Debug("the sync pass did not start", slog.Any("error", err))
 		return processFailureRunOnceResult(err)

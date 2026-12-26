@@ -26,7 +26,7 @@ import (
 const asSynced = "Blue-> Red-> docs/ docs/a.txt=own"
 
 func (s *sharedFolders) recordFile() string {
-	return config.SharedFoldersPath(s.cfg.StandaloneMounts[0].StatePath)
+	return config.SharedFoldersPath(s.driveStatePath())
 }
 
 // Validates: R-2.4.26, R-2.5.10

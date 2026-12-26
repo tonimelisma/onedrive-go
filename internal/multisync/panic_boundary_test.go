@@ -493,7 +493,7 @@ func TestControlServer_HandlerPanicIsLoggedThroughTheOwnersLogger(t *testing.T) 
 func oneDriveWork(t *testing.T, cfg *OrchestratorConfig, logger *slog.Logger) ([]*mountSpec, []indexedMountWork) {
 	t.Helper()
 
-	mounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	mounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	work := []indexedMountWork{{index: 0, work: mountWork{
 		runner: &MountRunner{identity: mounts[0].identity(), displayName: mounts[0].displayName(), logger: logger},

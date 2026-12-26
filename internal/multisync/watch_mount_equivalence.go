@@ -19,9 +19,7 @@ func mountSpecsEquivalentForWatchRestart(current *mountSpec, next *mountSpec) bo
 func mountSpecIdentityEquivalent(current *mountSpec, next *mountSpec) bool {
 	return current.id() == next.id() &&
 		current.childParentMountID() == next.childParentMountID() &&
-		current.kind() == next.kind() &&
-		current.parentDriveType() == next.parentDriveType() &&
-		current.rejectSharePointRootForms() == next.rejectSharePointRootForms()
+		current.kind() == next.kind()
 }
 
 func mountSpecRemoteEquivalent(current *mountSpec, next *mountSpec) bool {
