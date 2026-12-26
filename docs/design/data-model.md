@@ -175,7 +175,8 @@ with the work of the latest plan:
 - when it is tried again: `last_try_at`, when the last try was, and `wait`, how
   long after it the next one is due
 - `attempt_count`, the tries in vain since the last success, failed or refused as
-  stale, which sets the next wait and says when `status` lists it
+  stale, which sets the next wait and says when `status` lists it. A count belongs to
+  what holds the work up: another `condition_type`, or none, starts another count
 - `condition_type`, the condition only the user can clear that refused it
 
 An item has one row for a kind of step on a side, so a file whose folder is renamed

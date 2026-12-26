@@ -133,3 +133,50 @@ func TestReconcileRuntimeState_APlanWithoutTheStepForgetsItsStaleTries(t *testin
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 }
+
+// Validates: R-2.8.10, R-2.10.71
+//
+// A count belongs to what holds the step up. A step refused often for a reason only
+// the user can clear is tried again at once when it is stale after that: the reason
+// is gone, and its long wait went with it. So it is when the reason comes back.
+func TestRecordRetryWork_AnotherConditionStartsAnotherCount(t *testing.T) {
+	t.Parallel()
+
+	flow := testEngineFlow(t, newSingleOwnerEngine(t))
+	work := retryWorkOf(staleMoveForTest().StepWork)
+	for want := range 8 {
+		row, err := flow.recordPermissionRetryWork(t.Context(), work, syncdomain.IssueLocalWriteDenied, "the folder is read-only")
+		require.NoError(t, err)
+		assert.Equal(t, want+1, row.AttemptCount)
+	}
+
+	require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest()), "test"))
+	assert.False(t, flow.retryWork.due(work.Task).After(flow.deps.now()), "it is due at once")
+
+	row, err := flow.recordPermissionRetryWork(t.Context(), work, syncdomain.IssueLocalWriteDenied, "the folder is read-only")
+	require.NoError(t, err)
+	assert.Equal(t, 1, row.AttemptCount)
+}
+
+// Validates: R-2.8.10
+//
+// Failures count too, so a step may have to wait the first time it is stale.
+func TestApplySupersededCompletion_WarnsWhenFailuresCameBefore(t *testing.T) {
+	t.Parallel()
+
+	flow := testEngineFlow(t, newSingleOwnerEngine(t))
+	var logBuf bytes.Buffer
+	flow.deps.logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	work := retryWorkOf(staleMoveForTest().StepWork)
+	for range staleTriesAtOnce + 1 {
+		_, err := flow.retryWork.recordFailure(t.Context(), flow.deps.store,
+			&syncstore.RetryWorkFailure{Work: work}, reconcileRetryDelay(flow.deps.clock))
+		require.NoError(t, err)
+	}
+	assert.NotContains(t, logBuf.String(), "keeps going stale")
+
+	for range 2 {
+		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest()), "test"))
+	}
+	assert.Equal(t, 1, strings.Count(logBuf.String(), "keeps going stale"))
+}

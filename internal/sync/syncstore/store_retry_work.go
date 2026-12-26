@@ -112,7 +112,7 @@ func (s *SyncStore) RecordRetryWorkFailure(
 		AttemptCount:  1,
 		ConditionType: failure.ConditionType,
 	}
-	if found && existing != nil {
+	if found && existing.ConditionType == row.ConditionType { // a count belongs to what holds the work up
 		row.AttemptCount = existing.AttemptCount + 1
 	}
 	row.NextRetryAt = syncdomain.StoredTimeNano(s.nowFunc().Add(delayFn(row.AttemptCount - 1)))

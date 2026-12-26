@@ -78,7 +78,7 @@ func durableRecheckRetryDelay(attempt int) time.Duration {
 	return delay
 }
 
-// staleTriesAtOnce is how often a step may be tried in vain, whatever refused it,
+// staleTriesAtOnce is how often a step may be tried in vain, stale or failed,
 // and still be decided again at once when it turns out to be stale: truth moved on
 // between the look and the step, and the next look absorbs it. From then on it
 // waits: a precondition that can never hold costs one try per wait instead of a hot
@@ -97,7 +97,7 @@ func staleRetryDelay(attempt int) time.Duration {
 
 // recordStaleTry counts a try that was refused as stale in the step's retry work,
 // as any failure is, so a plan without the step forgets it and its success resolves
-// it. Each is logged at Debug, and the first that has the step wait is warned about.
+// it. Each is logged at Debug, and the first of a run that has the step wait is warned about.
 func (flow *engineFlow) recordStaleTry(ctx context.Context, r *syncexec.Completion) error {
 	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store,
 		&syncstore.RetryWorkFailure{Work: retryWorkOf(r.StepWork)}, staleRetryDelay)
@@ -117,7 +117,7 @@ func (flow *engineFlow) recordStaleTry(ctx context.Context, r *syncexec.Completi
 		slog.Time("next_retry_at", row.Due()),
 		slog.String("reason", reason),
 	)
-	if row.AttemptCount != staleTriesAtOnce+1 {
+	if !flow.retryWork.startsToWaitAsStale(row) {
 		return nil
 	}
 	// The console shows the path and a plain reason; the raw chain (with item IDs)
