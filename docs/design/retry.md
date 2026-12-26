@@ -212,7 +212,7 @@ fallback it uses when the field is absent.
   attempt count, but only if no other request has announced the same outage:
   `Notices` latches the announcement until some request gets an HTTP
   response, so concurrent workers print one line per outage
-- a retry wait of `LongWaitThreshold` (10 s) or more, from `Retry-After` or
+- a retry wait of `longWaitThreshold` (10 s) or more, from `Retry-After` or
   backoff, announces "OneDrive is limiting requests" (429) or "OneDrive is
   busy" (5xx) once per throttling episode; a 2xx response ends the episode
 - exhaustion is returned (the error, or the last retryable response) and is

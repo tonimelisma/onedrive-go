@@ -29,9 +29,9 @@ type Jitter struct {
 // jitterStreamSalt is the second word of a Jitter's PCG seed.
 const jitterStreamSalt = 0x9e3779b97f4a7c15
 
-// NewJitter is the jitter source of seed: two sources of one seed draw the
+// newJitter is the jitter source of seed: two sources of one seed draw the
 // same durations in the same order.
-func NewJitter(seed uint64) *Jitter {
+func newJitter(seed uint64) *Jitter {
 	return &Jitter{rng: mathrand.New(mathrand.NewPCG(seed, seed^jitterStreamSalt))} //nolint:gosec // jitter does not need crypto rand
 }
 
@@ -42,7 +42,7 @@ func NewEntropyJitter() *Jitter {
 	var seed [8]byte
 	_, _ = rand.Read(seed[:]) // crypto/rand.Read never returns an error
 
-	return NewJitter(binary.LittleEndian.Uint64(seed[:]))
+	return newJitter(binary.LittleEndian.Uint64(seed[:]))
 }
 
 // Jitter draws a duration in [0, maxDelay).

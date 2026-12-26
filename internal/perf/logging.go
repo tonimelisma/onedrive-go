@@ -120,7 +120,7 @@ func (s *Session) log(ctx context.Context, message string) {
 	logger := s.currentLogger()
 	attrs := append([]slog.Attr{
 		slog.String("perf_name", s.name),
-	}, SnapshotAttrs(&snapshot)...)
+	}, snapshotAttrs(&snapshot)...)
 	logger.LogAttrs(ctx, slog.LevelInfo, message, attrs...)
 }
 
@@ -146,11 +146,11 @@ func resultForError(err error) string {
 	}
 }
 
-// SnapshotAttrs are the log attributes of snapshot: its duration and result,
+// snapshotAttrs are the log attributes of snapshot: its duration and result,
 // and each counter above zero, under the names its JSON document gives them.
 // Whoever reads the log and the document (`devtool bench` reads both) needs
 // one set of names.
-func SnapshotAttrs(snapshot *Snapshot) []slog.Attr {
+func snapshotAttrs(snapshot *Snapshot) []slog.Attr {
 	fields := reflect.ValueOf(*snapshot)
 	attrs := make([]slog.Attr, 0, fields.NumField())
 	for i := range fields.NumField() {

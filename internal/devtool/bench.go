@@ -316,11 +316,11 @@ func RunBench(ctx context.Context, opts BenchOptions) error {
 	return runBench(ctx, ExecRunner{}, opts)
 }
 
-func BenchSubjectIDs() []string {
+func benchSubjectIDs() []string {
 	return []string{DefaultBenchSubjectID}
 }
 
-func BenchScenarioIDs() []string {
+func benchScenarioIDs() []string {
 	return append(benchScaleScenarioIDs(), startupEmptyConfigScenarioID, syncBidirectionalCatchup100MID)
 }
 
@@ -552,7 +552,7 @@ func lookupBenchSubjectDefinition(id string) (benchSubjectDefinition, error) {
 		return benchSubjectDefinition{}, fmt.Errorf(
 			"unknown bench subject %q (known: %s)",
 			id,
-			strings.Join(BenchSubjectIDs(), ", "),
+			strings.Join(benchSubjectIDs(), ", "),
 		)
 	}
 }
@@ -580,7 +580,7 @@ func lookupBenchScenarioDefinition(id string) (benchScenarioDefinition, error) {
 		return benchScenarioDefinition{}, fmt.Errorf(
 			"unknown bench scenario %q (known: %s)",
 			id,
-			strings.Join(BenchScenarioIDs(), ", "),
+			strings.Join(benchScenarioIDs(), ", "),
 		)
 	}
 }

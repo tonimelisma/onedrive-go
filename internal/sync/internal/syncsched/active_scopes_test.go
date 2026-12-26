@@ -30,7 +30,7 @@ func TestFindBlockingScope_TargetThrottlePriorityWins(t *testing.T) {
 		{Key: syncdomain.SKThrottleDrive(driveid.New("d"))},
 	}
 
-	got := FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "file.txt"), time.Time{})
+	got := findBlockingScope(blocks, stepAt(syncexec.UploadForTest, "file.txt"), time.Time{})
 	assert.Equal(t, syncdomain.SKThrottleDrive(driveid.New("d")), got)
 }
 
@@ -54,7 +54,7 @@ func TestFindBlockingScope_PermDirPrefixMatch(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := FindBlockingScope(blocks, stepAt(syncexec.DownloadForTest, tt.path), time.Time{})
+			got := findBlockingScope(blocks, stepAt(syncexec.DownloadForTest, tt.path), time.Time{})
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -98,7 +98,7 @@ func TestFindBlockingScope_PermRemote_IsRecursiveDownloadOnly(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, FindBlockingScope(blocks, tt.ta, time.Time{}))
+			assert.Equal(t, tt.want, findBlockingScope(blocks, tt.ta, time.Time{}))
 		})
 	}
 }
@@ -113,10 +113,10 @@ func TestFindBlockingScope_QuotaRouting(t *testing.T) {
 
 	assert.Equal(t,
 		syncdomain.SKQuotaOwn(),
-		FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "own.txt"), time.Time{}),
+		findBlockingScope(blocks, stepAt(syncexec.UploadForTest, "own.txt"), time.Time{}),
 	)
 	assert.True(t,
-		FindBlockingScope(blocks, stepAt(syncexec.DownloadForTest, "own.txt"), time.Time{}).IsZero(),
+		findBlockingScope(blocks, stepAt(syncexec.DownloadForTest, "own.txt"), time.Time{}).IsZero(),
 	)
 }
 
@@ -131,7 +131,7 @@ func TestFindBlockingScope_PrefersMoreSpecificPermissionBoundary(t *testing.T) {
 		{Key: child},
 	}
 
-	got := FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "Shared/TeamDocs/file.txt"), time.Time{})
+	got := findBlockingScope(blocks, stepAt(syncexec.UploadForTest, "Shared/TeamDocs/file.txt"), time.Time{})
 	assert.Equal(t, child, got, "nested permission scopes should pick the most specific matching boundary")
 }
 
@@ -143,7 +143,7 @@ func TestFindBlockingScope_MoveSourceInsideBlockedSubtreeBlocksMove(t *testing.T
 	action := stepAt(syncexec.RemoteMoveForTest, "Shared/Allowed/destination.txt")
 	action.OldPath = "Shared/Blocked/source.txt"
 
-	got := FindBlockingScope([]syncdomain.ActiveScope{{Key: scopeKey}}, action, time.Time{})
+	got := findBlockingScope([]syncdomain.ActiveScope{{Key: scopeKey}}, action, time.Time{})
 	assert.Equal(t, scopeKey, got)
 }
 
@@ -155,18 +155,18 @@ func TestUpsertScope_ReplaceAndRemove(t *testing.T) {
 		{Key: syncdomain.SKService()},
 	}
 
-	updated := UpsertScope(blocks, &syncdomain.ActiveScope{
+	updated := upsertScope(blocks, &syncdomain.ActiveScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: 30 * time.Second,
 	})
 
 	require.Len(t, updated, 1)
-	got, ok := LookupScope(updated, syncdomain.SKService())
+	got, ok := lookupScope(updated, syncdomain.SKService())
 	require.True(t, ok)
 	assert.Equal(t, 30*time.Second, got.TrialInterval)
 
-	removed := RemoveScope(updated, syncdomain.SKService())
-	assert.False(t, HasScope(removed, syncdomain.SKService()))
+	removed := removeScope(updated, syncdomain.SKService())
+	assert.False(t, hasScope(removed, syncdomain.SKService()))
 }
 
 // Validates: R-2.10.43
@@ -189,7 +189,7 @@ func TestFindBlockingScope_DiskLocal_DownloadsOnly(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(stepAt(tt.makes, "").Step.String(), func(t *testing.T) {
-			got := FindBlockingScope(blocks, stepAt(tt.makes, "file.txt"), time.Time{})
+			got := findBlockingScope(blocks, stepAt(tt.makes, "file.txt"), time.Time{})
 			if tt.wantBlocked {
 				assert.Equal(t, syncdomain.SKDiskLocal(), got)
 			} else {
@@ -229,8 +229,8 @@ func TestFindBlockingScope_TheLastTimeToComeWins(t *testing.T) {
 
 			work := stepAt(syncexec.UploadForTest, "file.txt")
 			work.Trial = tt.trial
-			assert.Equal(t, tt.want, FindBlockingScope([]syncdomain.ActiveScope{tt.throttle, tt.service}, work, now))
-			assert.Equal(t, tt.want, FindBlockingScope([]syncdomain.ActiveScope{tt.service, tt.throttle}, work, now))
+			assert.Equal(t, tt.want, findBlockingScope([]syncdomain.ActiveScope{tt.throttle, tt.service}, work, now))
+			assert.Equal(t, tt.want, findBlockingScope([]syncdomain.ActiveScope{tt.service, tt.throttle}, work, now))
 		})
 	}
 }

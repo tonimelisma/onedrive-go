@@ -214,10 +214,10 @@ const throttlePatience = 30 * time.Minute
 // retryLogPrecision rounds Debug-logged backoff delays to what a person can read.
 const retryLogPrecision = 100 * time.Millisecond
 
-// LongWaitThreshold is the shortest rate-limit or backoff wait announced at
+// longWaitThreshold is the shortest rate-limit or backoff wait announced at
 // Warn. Shorter waits stay at Debug: they pass before a person would wonder
 // why the command went quiet.
-const LongWaitThreshold = 10 * time.Second
+const longWaitThreshold = 10 * time.Second
 
 // retriesLeft reports whether a request whose attempts failed that many times
 // before the one just made may be sent again. Policy.MaxAttempts counts every
@@ -468,7 +468,7 @@ func retryableRequestMethod(method string) bool {
 // long enough for a person to notice the silence (R-6.6.8). Short waits stay
 // at Debug through the per-attempt record above.
 func (rt *RetryTransport) announceLongWait(status int, wait time.Duration) {
-	if wait < LongWaitThreshold || !rt.notices().claimLongWait() {
+	if wait < longWaitThreshold || !rt.notices().claimLongWait() {
 		return
 	}
 

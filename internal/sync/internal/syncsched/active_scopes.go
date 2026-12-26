@@ -11,7 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// FindBlockingScope is the scope the step waits for at now, among the active ones
+// findBlockingScope is the scope the step waits for at now, among the active ones
 // that block it, zero when none does: the one whose time is the last to come, so
 // that nothing goes out before the latest time OneDrive gave. Of scopes whose time
 // has come, it is the one the step is the trial of, and then the one that ranks
@@ -19,7 +19,7 @@ import (
 //
 // The caller owns the blocks slice and decides how to persist or mutate it.
 // This function is pure — no locking, no persistence, no callbacks.
-func FindBlockingScope(blocks []syncdomain.ActiveScope, work *syncexec.StepWork, now time.Time) syncdomain.ScopeKey {
+func findBlockingScope(blocks []syncdomain.ActiveScope, work *syncexec.StepWork, now time.Time) syncdomain.ScopeKey {
 	var last syncdomain.ActiveScope
 	for i := range blocks {
 		if !work.BlockedBy(blocks[i].Key) {
@@ -34,7 +34,7 @@ func FindBlockingScope(blocks []syncdomain.ActiveScope, work *syncexec.StepWork,
 }
 
 // compareBlocking orders two scopes that block a step, a trial of trial, by which
-// one it waits for (FindBlockingScope).
+// one it waits for (findBlockingScope).
 func compareBlocking(a, b *syncdomain.ActiveScope, trial syncdomain.ScopeKey, now time.Time) int {
 	isTrial := func(scope *syncdomain.ActiveScope) int {
 		if scope.Key == trial {
@@ -62,9 +62,9 @@ func TimeToCome(scope *syncdomain.ActiveScope, now time.Time) time.Time {
 	return scope.NextTrialAt
 }
 
-// UpsertScope returns a copy of blocks with the provided scope inserted or
+// upsertScope returns a copy of blocks with the provided scope inserted or
 // replaced by key.
-func UpsertScope(blocks []syncdomain.ActiveScope, block *syncdomain.ActiveScope) []syncdomain.ActiveScope {
+func upsertScope(blocks []syncdomain.ActiveScope, block *syncdomain.ActiveScope) []syncdomain.ActiveScope {
 	if block == nil {
 		return append([]syncdomain.ActiveScope(nil), blocks...)
 	}
@@ -82,8 +82,8 @@ func UpsertScope(blocks []syncdomain.ActiveScope, block *syncdomain.ActiveScope)
 	return next
 }
 
-// RemoveScope returns a copy of blocks with the given key removed.
-func RemoveScope(blocks []syncdomain.ActiveScope, key syncdomain.ScopeKey) []syncdomain.ActiveScope {
+// removeScope returns a copy of blocks with the given key removed.
+func removeScope(blocks []syncdomain.ActiveScope, key syncdomain.ScopeKey) []syncdomain.ActiveScope {
 	for i := range blocks {
 		if blocks[i].Key != key {
 			continue
@@ -97,14 +97,14 @@ func RemoveScope(blocks []syncdomain.ActiveScope, key syncdomain.ScopeKey) []syn
 	return append([]syncdomain.ActiveScope(nil), blocks...)
 }
 
-// HasScope reports whether the given scope key is active.
-func HasScope(blocks []syncdomain.ActiveScope, key syncdomain.ScopeKey) bool {
-	_, ok := LookupScope(blocks, key)
+// hasScope reports whether the given scope key is active.
+func hasScope(blocks []syncdomain.ActiveScope, key syncdomain.ScopeKey) bool {
+	_, ok := lookupScope(blocks, key)
 	return ok
 }
 
-// LookupScope returns a value copy of the active block scope for the key.
-func LookupScope(blocks []syncdomain.ActiveScope, key syncdomain.ScopeKey) (syncdomain.ActiveScope, bool) {
+// lookupScope returns a value copy of the active block scope for the key.
+func lookupScope(blocks []syncdomain.ActiveScope, key syncdomain.ScopeKey) (syncdomain.ActiveScope, bool) {
 	for i := range blocks {
 		if blocks[i].Key == key {
 			return blocks[i], true

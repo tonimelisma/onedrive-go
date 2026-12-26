@@ -93,7 +93,7 @@ func TestBenchWorkflowHoldsItsContract(t *testing.T) {
 	for _, option := range regexp.MustCompile(`(?m)^ {10}- (\S+)$`).FindAllStringSubmatch(scenario[1], -1) {
 		options = append(options, option[1])
 	}
-	assert.ElementsMatch(t, BenchScenarioIDs(), options)
+	assert.ElementsMatch(t, benchScenarioIDs(), options)
 	assert.Contains(t, scenario[1], "default: "+syncBidirectionalCatchup100MID)
 
 	steps := ciJobSteps(job)

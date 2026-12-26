@@ -460,7 +460,7 @@ display_name = "work"
 // --- Env Override Integration ---
 
 func TestResolveDrive_EnvDriveOverride(t *testing.T) {
-	t.Setenv(EnvDrive, "work")
+	t.Setenv(envDrive, "work")
 
 	path := writeTestConfig(t, `
 ["personal:user-outlook-com"]

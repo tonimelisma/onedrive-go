@@ -32,8 +32,8 @@ type DirNames struct {
 	byStored map[string][]string
 }
 
-// NewDirNames returns an empty set.
-func NewDirNames() *DirNames {
+// newDirNames returns an empty set.
+func newDirNames() *DirNames {
 	return &DirNames{}
 }
 
@@ -100,7 +100,7 @@ func (s ScanNames) Add(dbRelPath, diskName string) {
 	}
 	d := s[dir]
 	if d == nil {
-		d = NewDirNames()
+		d = newDirNames()
 		s[dir] = d
 	}
 	d.Add(diskName)

@@ -18,12 +18,12 @@ import (
 const (
 	catalogFileName = "catalog.json"
 
-	// CatalogSchema is the version of the catalog file this version reads and
+	// catalogSchema is the version of the catalog file this version reads and
 	// writes. A change that keeps an older file readable leaves it as it is:
 	// another version means that everybody signs in again. A new field that must
 	// survive a write by an older version needs one all the same, because that
 	// write leaves out what it does not know (decodeCatalog).
-	CatalogSchema = 2
+	catalogSchema = 2
 )
 
 // Catalog is the managed inventory authority for accounts and drives.
@@ -88,7 +88,7 @@ func parseCatalogID(value string) (driveid.CanonicalID, bool) {
 
 func DefaultCatalog() *Catalog {
 	return &Catalog{
-		SchemaVersion: CatalogSchema,
+		SchemaVersion: catalogSchema,
 		Accounts:      make(map[string]CatalogAccount),
 		Drives:        make(map[string]CatalogDrive),
 	}
@@ -128,9 +128,9 @@ func decodeCatalog(path string, data []byte) (*Catalog, error) {
 	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&schema); err != nil {
 		return nil, fmt.Errorf("decoding catalog: %w", err)
 	}
-	if schema.Version != CatalogSchema {
+	if schema.Version != catalogSchema {
 		return nil, fmt.Errorf("catalog %s has schema version %d, and this onedrive-go reads version %d; "+
-			"remove the file and run 'onedrive-go login' for each account", path, schema.Version, CatalogSchema)
+			"remove the file and run 'onedrive-go login' for each account", path, schema.Version, catalogSchema)
 	}
 
 	var catalog Catalog
@@ -244,7 +244,7 @@ func UpdateCatalogForDataDir(ctx context.Context, dataDir string, update func(*C
 
 func (c *Catalog) normalize() {
 	if c.SchemaVersion == 0 {
-		c.SchemaVersion = CatalogSchema
+		c.SchemaVersion = catalogSchema
 	}
 	if c.Accounts == nil {
 		c.Accounts = make(map[string]CatalogAccount)

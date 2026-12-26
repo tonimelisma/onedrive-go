@@ -282,7 +282,7 @@ func TestRuntimeCapture_FullDetailManifestIncludesDriveSnapshots(t *testing.T) {
 func TestSnapshotAttrs_UsesActionableActionField(t *testing.T) {
 	t.Parallel()
 
-	attrs := SnapshotAttrs(&Snapshot{
+	attrs := snapshotAttrs(&Snapshot{
 		CommandBytes:          512,
 		PlanRunCount:          1,
 		ActionableActionCount: 4,
@@ -304,7 +304,7 @@ func TestSnapshotAttrs_UsesActionableActionField(t *testing.T) {
 func TestSnapshotAttrs_IncludesStaleWorkAndObservationCounters(t *testing.T) {
 	t.Parallel()
 
-	attrs := SnapshotAttrs(&Snapshot{
+	attrs := snapshotAttrs(&Snapshot{
 		SupersededLiveLocalPreconditionCount:         4,
 		SupersededLiveRemotePreconditionCount:        5,
 		SupersededPendingReplanRetirementCount:       6,

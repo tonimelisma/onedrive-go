@@ -24,8 +24,8 @@ func (s *Scheduler) ReplaceScopes(blocks []syncdomain.ActiveScope) {
 func (s *Scheduler) PutScope(block *syncdomain.ActiveScope) {
 	s.checkOwner()
 
-	previous, _ := LookupScope(s.active, blockKey(block))
-	s.active = UpsertScope(s.active, block)
+	previous, _ := lookupScope(s.active, blockKey(block))
+	s.active = upsertScope(s.active, block)
 	if block != nil && !sameButBatchProgress(&previous, block) {
 		s.logScope(block)
 	}
@@ -65,25 +65,25 @@ func (s *Scheduler) logScope(scope *syncdomain.ActiveScope) {
 func (s *Scheduler) DropScope(key syncdomain.ScopeKey) {
 	s.checkOwner()
 
-	if HasScope(s.active, key) {
+	if hasScope(s.active, key) {
 		s.logger.Debug("block scope ended",
 			slog.String("scope_key", key.String()), slog.Int("held", len(s.heldByScope[key])))
 	}
-	s.active = RemoveScope(s.active, key)
+	s.active = removeScope(s.active, key)
 }
 
 // Scope is the active scope with key, if any.
 func (s *Scheduler) Scope(key syncdomain.ScopeKey) (syncdomain.ActiveScope, bool) {
 	s.checkOwner()
 
-	return LookupScope(s.active, key)
+	return lookupScope(s.active, key)
 }
 
-// HasScope reports whether a scope with key is active.
+// hasScope reports whether a scope with key is active.
 func (s *Scheduler) HasScope(key syncdomain.ScopeKey) bool {
 	s.checkOwner()
 
-	return HasScope(s.active, key)
+	return hasScope(s.active, key)
 }
 
 // Scopes is a copy of the active scopes.
@@ -97,11 +97,11 @@ func (s *Scheduler) Scopes() []syncdomain.ActiveScope {
 }
 
 // BlockingScope is the active scope work waits for now; zero when none blocks it
-// (FindBlockingScope).
+// (findBlockingScope).
 func (s *Scheduler) BlockingScope(work *syncexec.StepWork) syncdomain.ScopeKey {
 	s.checkOwner()
 
-	return FindBlockingScope(s.active, work, s.now())
+	return findBlockingScope(s.active, work, s.now())
 }
 
 // MoveHeldTo holds under key the work held under other scopes that waits for key
@@ -131,7 +131,7 @@ func (s *Scheduler) EarliestPauseTrialAt() (time.Time, bool) {
 	found := false
 	for i := range s.active {
 		scope := &s.active[i]
-		if !IsPauseScope(scope.Key) || scope.ReleaseAllowance > 0 || len(s.heldByScope[scope.Key]) == 0 {
+		if !isPauseScope(scope.Key) || scope.ReleaseAllowance > 0 || len(s.heldByScope[scope.Key]) == 0 {
 			continue
 		}
 		if !found || scope.NextTrialAt.Before(earliest) {
@@ -143,9 +143,9 @@ func (s *Scheduler) EarliestPauseTrialAt() (time.Time, bool) {
 	return earliest, found
 }
 
-// IsPauseScope reports whether a scope is one OneDrive asked for with a
+// isPauseScope reports whether a scope is one OneDrive asked for with a
 // Retry-After: the drive's throttle or the service outage scope.
-func IsPauseScope(key syncdomain.ScopeKey) bool {
+func isPauseScope(key syncdomain.ScopeKey) bool {
 	return key.IsThrottleTarget() || key.IsGlobal()
 }
 
