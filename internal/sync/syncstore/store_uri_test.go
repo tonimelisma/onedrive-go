@@ -45,7 +45,7 @@ func TestSyncStore_ReopensAStoreInAFolderNamedWithURIDelimiters(t *testing.T) {
 	require.NoError(t, store.db.QueryRowContext(ctx, "PRAGMA journal_size_limit").Scan(&journalSizeLimit))
 	assert.Equal(t, storeBusyTimeout.Milliseconds(), busyTimeout)
 	assert.Equal(t, int64(storeJournalSizeLimitBytes), journalSizeLimit)
-	require.NoError(t, store.UpsertBlockScope(ctx, block))
+	require.NoError(t, store.UpsertBlockScopeForTest(ctx, block))
 	require.NoError(t, store.Close(ctx))
 
 	entries, err := os.ReadDir(parent)

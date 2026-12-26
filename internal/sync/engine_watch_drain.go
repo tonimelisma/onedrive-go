@@ -27,8 +27,7 @@ func (rt *engineFlow) beginDrain(ctx context.Context) {
 }
 
 func (rt *engineFlow) stopDrainTimers() {
-	rt.stopRetryTimer()
-	rt.stopTrialTimer()
+	rt.resetHeldTimer(nil)
 	rt.stopAdmitTimer()
 	rt.stopLookTimer()
 }

@@ -255,15 +255,16 @@ func openSyncStoreWithHooks(
 // record and stops nothing; what the engine does with the store next meets the
 // same failure and reports it.
 func (s *SyncStore) rowCountsAttr(ctx context.Context) slog.Attr {
-	var synced, remote, local, retry, issues, items int64
+	var synced, remote, local, retry, waiting, issues, items int64
 	if err := s.db.QueryRowContext(ctx, `SELECT
 		(SELECT COUNT(*) FROM synced),
 		(SELECT COUNT(*) FROM remote_tree),
 		(SELECT COUNT(*) FROM local_state),
 		(SELECT COUNT(*) FROM retry_work),
+		(SELECT COUNT(*) FROM waiting_work),
 		(SELECT COUNT(*) FROM observation_issues),
 		(SELECT COUNT(*) FROM items)`,
-	).Scan(&synced, &remote, &local, &retry, &issues, &items); err != nil {
+	).Scan(&synced, &remote, &local, &retry, &waiting, &issues, &items); err != nil {
 		return slog.Any("row_counts_error", err)
 	}
 
@@ -272,6 +273,7 @@ func (s *SyncStore) rowCountsAttr(ctx context.Context) slog.Attr {
 		slog.Int64("remote_state", remote),
 		slog.Int64("local_state", local),
 		slog.Int64("retry_work", retry),
+		slog.Int64("waiting_work", waiting),
 		slog.Int64("observation_issues", issues),
 		slog.Int64("items", items),
 	)

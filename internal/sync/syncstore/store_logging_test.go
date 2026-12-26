@@ -98,18 +98,14 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 	at := time.Unix(1_700_000_000, 0).UTC()
 	scope := syncdomain.SKService()
 	work := RetryWorkForTest(syncfixture.ItemAt("docs/a.txt"), "make on OneDrive", "docs/a.txt", "")
-	block := &syncdomain.BlockScope{Key: scope, TrialInterval: time.Minute, NextTrialAt: at}
-	blocked := func(t *testing.T, store *SyncStore) {
+	block := syncdomain.BlockScope{Key: scope, TrialInterval: time.Minute, NextTrialAt: at}
+	waits := []WaitingWork{{RetryWork: work, ScopeKey: scope}}
+	waiting := func(t *testing.T, store *SyncStore) {
 		t.Helper()
-		_, err := store.RecordBlockedRetryWork(t.Context(), work, scope, block)
-		require.NoError(t, err)
+		require.NoError(t, store.SaveScopes(t.Context(), []syncdomain.BlockScope{block}, waits))
 	}
 	prune := func(ctx context.Context, store *SyncStore) error {
 		_, err := store.PruneRetryWorkToCurrentActions(ctx, nil)
-		return err
-	}
-	discard := func(ctx context.Context, store *SyncStore) error {
-		_, err := store.DiscardScope(ctx, scope)
 		return err
 	}
 
@@ -123,62 +119,41 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 				return err
 			},
 			want: []storeLogRecord{{message: "retry_work row saved", attrs: map[string]string{
-				"path": work.Path, "step": work.String(), "attempt_count": "1", "blocked": "false",
+				"path": work.Path, "step": work.String(), "attempt_count": "1",
 				"next_retry_at": slog.TimeValue(time.Unix(0, at.Add(time.Minute).UnixNano())).String(),
 			}}},
 		},
 		{
-			name: "work blocked under a new scope",
+			name: "a scope with work that waits for it",
 			act: func(ctx context.Context, store *SyncStore) error {
-				_, err := store.RecordBlockedRetryWork(ctx, work, scope, block)
-				return err
+				return store.SaveScopes(ctx, []syncdomain.BlockScope{block}, waits)
 			},
-			want: []storeLogRecord{
-				{message: "retry_work row saved", attrs: map[string]string{"blocked": "true", "scope_key": scope.String()}},
-				{message: "block scope saved", attrs: map[string]string{"scope_key": scope.String(), "trial_interval": "1m0s"}},
-			},
-		},
-		{
-			name: "a scope released", setup: blocked,
-			act: func(ctx context.Context, store *SyncStore) error {
-				_, _, err := store.ReleaseScopeWork(ctx, scope, []RetryWork{work}, at)
-				return err
-			},
-			want: []storeLogRecord{{message: "blocked work released", attrs: map[string]string{
-				"scope_key": scope.String(), "released": "1", "scope_removed": "true",
+			want: []storeLogRecord{{message: "block scopes saved", attrs: map[string]string{
+				"scopes_before": "0", "scopes": "1", "waiting_changed": "1",
 			}}},
 		},
 		{
-			name: "a scope discarded", setup: blocked, act: discard, quiet: discard,
-			want: []storeLogRecord{{
-				message: "block scope discarded with the work blocked under it",
-				attrs:   map[string]string{"scope_key": scope.String(), "deleted": "1"},
-			}},
-		},
-		{
-			name: "blocked work cleared, then its empty scope pruned", setup: blocked,
+			name: "work the plan no longer has, then the scope it waited for", setup: waiting,
 			act: func(ctx context.Context, store *SyncStore) error {
-				if _, err := store.ClearBlockedRetryWork(ctx, work, scope); err != nil {
+				if err := prune(ctx, store); err != nil {
 					return err
 				}
-				_, err := store.PruneBlockScopesWithoutBlockedWork(ctx)
+				_, err := store.PruneBlockScopesWithoutWork(ctx, at)
 				return err
 			},
 			want: []storeLogRecord{
-				{message: "blocked retry_work row deleted", attrs: map[string]string{"path": work.Path, "scope_key": scope.String()}},
-				{message: "block scope deleted: no work is blocked under it", attrs: map[string]string{"scope_key": scope.String()}},
+				{message: "saved work matched to the current plan", attrs: map[string]string{
+					"table": "waiting_work", "deleted": "1", "moved": "0", "first_path": work.Path,
+				}},
+				{message: "block scope deleted: nothing waits for it", attrs: map[string]string{"scope_key": scope.String()}},
 			},
 			quiet: func(ctx context.Context, store *SyncStore) error {
-				_, err := store.PruneBlockScopesWithoutBlockedWork(ctx)
+				if err := prune(ctx, store); err != nil {
+					return err
+				}
+				_, err := store.PruneBlockScopesWithoutWork(ctx, at)
 				return err
 			},
-		},
-		{
-			name: "work the plan no longer has", setup: blocked, act: prune, quiet: prune,
-			want: []storeLogRecord{{
-				message: "retry_work pruned: the current plan has no such work",
-				attrs:   map[string]string{"deleted": "1", "kept": "0", "first_path": work.Path},
-			}},
 		},
 	})
 }

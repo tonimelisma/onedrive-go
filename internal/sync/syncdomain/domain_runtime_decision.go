@@ -16,17 +16,6 @@ const (
 	PersistRetryWork
 )
 
-// trialHint says what a timed scope trial should do with its scope next.
-type trialHint int
-
-const (
-	TrialHintRelease trialHint = iota
-	TrialHintExtendOnMatchingScope
-	TrialHintReclassify
-	TrialHintShutdown
-	TrialHintFatal
-)
-
 // ResultDecision is the single classification output consumed by result
 // routing. The decision is behavior-complete so downstream code does not
 // re-derive policy from raw HTTP/local error facts.
@@ -37,7 +26,6 @@ type ResultDecision struct {
 	ScopeEvidence     ScopeKey
 	Persistence       resultPersistenceMode
 	RunScopeDetection bool
-	TrialHint         trialHint
 	ConditionType     IssueType
 }
 

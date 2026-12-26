@@ -273,7 +273,6 @@ func TestClassifyResult_EveryTimedOutRequestIsOutageEvidenceLikeA504(t *testing.
 			assert.Equal(t, syncdomain.IssueRequestTimeout, got.ConditionType, "the file's issue names the timeout")
 			assert.Equal(t, gatewayTimeout.ScopeEvidence, got.ScopeEvidence, "the scope a 504 is evidence of")
 			assert.Equal(t, gatewayTimeout.RunScopeDetection, got.RunScopeDetection)
-			assert.Equal(t, gatewayTimeout.TrialHint, got.TrialHint, "a trial that times out is the scope's evidence")
 			assert.Equal(t, syncsched.ServiceWindowThreshold, completionsToBlockTheService(t, err), "the window a 504 crosses")
 		})
 	}
@@ -324,15 +323,12 @@ func TestRunOnce_TimeoutsAgainstOneSilentServiceOpenOneOutageScope(t *testing.T)
 
 	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
-	require.Len(t, rows, syncsched.ServiceWindowThreshold)
-	blocked := 0
-	for i := range rows {
-		if rows[i].Blocked() {
-			blocked++
-			assert.Equal(t, syncdomain.SKService(), rows[i].ScopeKey, rows[i].Path)
-		}
+	assert.Len(t, rows, syncsched.ServiceWindowThreshold-1)
+	waiting := waitingForTest(t, eng)
+	assert.Len(t, waiting, 1, "the timeout that crossed the window waits for the scope")
+	for path, scope := range waiting {
+		assert.Equal(t, syncdomain.SKService(), scope, path)
 	}
-	assert.Equal(t, 1, blocked, "the timeout that crossed the window is the scope's blocked work")
 }
 
 // One request that times out is below the service window: it is timed retry
@@ -354,7 +350,7 @@ func TestRunOnce_OneTimedOutRequestOpensNoOutageScope(t *testing.T) {
 	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.False(t, rows[0].Blocked(), "there is no scope to block under")
+	assert.Empty(t, waitingForTest(t, eng), "there is no scope to block under")
 	assert.Positive(t, rows[0].NextRetryAt, "timed retry work has a due time")
 }
 
@@ -399,11 +395,7 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 	rt := testEngineFlow(t, eng)
 	flow := testEngineFlow(t, eng)
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService(), NextTrialAt: eng.nowFunc()})
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncstore.RetryWorkRow{
-		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("dir"), "make on OneDrive", "dir", ""),
-		ScopeKey:     syncdomain.SKService(),
-		AttemptCount: 1,
-	}))
+	seedWaitingForTest(t, eng, testRetryWork("dir", "", "make on OneDrive"), syncdomain.SKService())
 	current := rt.sched.Track(&syncexec.StepWork{Step: syncexec.RemoteFolderForTest(syncfixture.ItemAt("dir")), Path: "dir", DriveID: eng.driveID})
 
 	timedOut := stalledGraphRequestError(t, clientTimeoutKind())
@@ -413,16 +405,14 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 		ErrMsg:   timedOut.Error(),
 	})
 	decision := classifyResult(completion)
-	_, err := flow.applyTrialCompletionDecision(t.Context(), syncdomain.SKService(), &decision, completion, nil)
+	_, err := flow.applyCompletionForTest(t.Context(), &decision, completion, nil)
 	require.NoError(t, err)
 
 	scope, active := rt.sched.Scope(syncdomain.SKService())
 	require.True(t, active, "the outage goes on")
 	assert.Equal(t, eng.nowFunc().Add(time.Minute), scope.NextTrialAt, "the next trial is a trial interval away")
-	rows := listRetryWorkForTest(t, eng.store, t.Context())
-	require.Len(t, rows, 1)
-	assert.Equal(t, syncdomain.SKService(), rows[0].ScopeKey)
-	assert.True(t, rows[0].Blocked(), "the trial's work waits for the next trial")
+	assert.Equal(t, map[string]syncdomain.ScopeKey{"dir": syncdomain.SKService()}, waitingForTest(t, eng),
+		"the trial's work waits for the next trial")
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
 }
 
@@ -461,7 +451,7 @@ func TestEngineFlow_OnlyTheServicesSilenceIsOutageEvidence(t *testing.T) {
 		completion.Path = fmt.Sprintf("dir-%d", i)
 		completion.Step = syncexec.RemoteFolderForTest(syncfixture.ItemAt(completion.Path))
 		decision := classifyResult(completion)
-		err := flow.applyNormalCompletionDecision(t.Context(), &decision, endedForTest(flow, completion), nil)
+		_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, completion), nil)
 		require.NoError(t, err)
 	}
 
@@ -577,7 +567,7 @@ func TestWorkerPool_ACommitThatOutlastsItsBoundIsAStoreFailure(t *testing.T) {
 		work.Path = fmt.Sprintf("folder-%d", i)
 		completion.StepWork = &work
 		perFile := classifyResult(&completion)
-		err := flow.applyNormalCompletionDecision(t.Context(), &perFile, endedForTest(flow, &completion), nil)
+		_, err := flow.applyCompletionForTest(t.Context(), &perFile, endedForTest(flow, &completion), nil)
 		require.NoError(t, err)
 	}
 	assert.False(t, rt.sched.HasScope(syncdomain.SKService()), "a store that stopped answering is no outage of OneDrive")
@@ -644,7 +634,7 @@ func TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure(t *testing.T) 
 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
-	err := flow.applyNormalCompletionDecision(t.Context(), &decision, endedForTest(flow, &completion), nil)
+	_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, &completion), nil)
 	require.NoError(t, err)
 	assert.Zero(t, servicePathsInWindow(flow), "a store that stopped answering is no outage of OneDrive")
 }

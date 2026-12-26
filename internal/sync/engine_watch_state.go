@@ -77,15 +77,11 @@ type loopTimers struct {
 	// read from a goroutine other than the loop's (installOwnerCheck).
 	ownerCheck func()
 
-	// Trial and retry timers are armed by the watch loop. The channels stay
-	// persistent so timer callbacks only signal the loop; they never mutate
-	// loop-owned state directly.
-	trialTimer syncdomain.SyncTimer
-	trialCh    chan struct{}
-
-	// Retry timer — the watch loop releases due held retries on each tick.
-	retryTimer   syncdomain.SyncTimer
-	retryTimerCh chan struct{} // persistent, buffered(1)
+	// Held timer — wakes the loop when held work is due (armHeldTimer). The
+	// channels stay persistent, so a callback only signals the loop and never
+	// mutates its state.
+	heldTimer syncdomain.SyncTimer
+	heldCh    chan struct{} // persistent, buffered(1)
 
 	// Admit timer — wakes the loop when the earliest parked outbox entry
 	// (StepWork.AdmitAt, a jittered ramp batch member) becomes due.
@@ -392,23 +388,6 @@ func (rt *engineFlow) emitRuntimeDebugEvent(
 	rt.deps.emit(event)
 }
 
-func (rt *engineFlow) earliestTrialAt() (time.Time, bool) {
-	var earliest time.Time
-	found := false
-
-	scopes := rt.sched.Scopes()
-	for i := range scopes {
-		if rt.sched.HeldUnderScope(scopes[i].Key) == 0 {
-			continue
-		}
-		if dueAt := rt.sched.TrialDueAt(&scopes[i]); !found || dueAt.Before(earliest) {
-			earliest, found = dueAt, true
-		}
-	}
-
-	return earliest, found
-}
-
 // checkOwner runs the timers' owner check, if a test installed one.
 func (t *loopTimers) checkOwner() {
 	if t.ownerCheck != nil {
@@ -419,47 +398,26 @@ func (t *loopTimers) checkOwner() {
 // signalTimerChannel is what a timer callback does: a non-blocking send on
 // the buffered(1) channel it was handed. A signal already pending absorbs
 // this one; the loop handles everything due when it takes the signal.
-func signalTimerChannel(ch chan<- struct{}) bool {
+func signalTimerChannel(ch chan<- struct{}) {
 	select {
 	case ch <- struct{}{}:
-		return true
 	default:
-		return false
 	}
 }
 
-func (rt *engineFlow) resetTrialTimer(next syncdomain.SyncTimer) {
+func (rt *engineFlow) resetHeldTimer(next syncdomain.SyncTimer) {
 	rt.timers.checkOwner()
 
-	if rt.timers.trialTimer != nil {
-		rt.timers.trialTimer.Stop()
-		rt.timers.trialTimer = nil
+	if rt.timers.heldTimer != nil {
+		rt.timers.heldTimer.Stop()
 	}
-
-	rt.timers.trialTimer = next
+	rt.timers.heldTimer = next
 }
 
-func (rt *engineFlow) hasTrialTimer() bool {
+func (rt *engineFlow) hasHeldTimer() bool {
 	rt.timers.checkOwner()
 
-	return rt.timers.trialTimer != nil
-}
-
-func (rt *engineFlow) resetRetryTimer(next syncdomain.SyncTimer) {
-	rt.timers.checkOwner()
-
-	if rt.timers.retryTimer != nil {
-		rt.timers.retryTimer.Stop()
-		rt.timers.retryTimer = nil
-	}
-
-	rt.timers.retryTimer = next
-}
-
-func (rt *engineFlow) hasRetryTimer() bool {
-	rt.timers.checkOwner()
-
-	return rt.timers.retryTimer != nil
+	return rt.timers.heldTimer != nil
 }
 
 // armAdmitTimer wakes the loop at `at`, when the earliest parked outbox

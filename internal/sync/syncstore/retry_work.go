@@ -16,9 +16,8 @@ type RetryWork struct {
 }
 
 // RetryWorkFailure records one exact work item that still needs a retry. The
-// retry_work table owns attempt counting and backoff state for delayed exact
-// retry rows. Blocked scope rows use the exact RetryWork plus ScopeKey
-// directly; they are not modeled as the same failure shape.
+// retry_work table owns attempt counting and backoff state. Work that waits for a
+// block scope did not fail by itself and is not here (WaitingWork).
 type RetryWorkFailure struct {
 	Work RetryWork
 	// ConditionType is set when a condition only the user can clear refused
@@ -32,12 +31,8 @@ type RetryWorkFailure struct {
 // RetryWorkRow represents a row from the retry_work table.
 type RetryWorkRow struct {
 	RetryWork
-	// ScopeKey is the block scope the work waits for, zero for work that
-	// waits for its own retry time.
-	ScopeKey     syncdomain.ScopeKey
 	AttemptCount int
-	// NextRetryAt is when work under no scope is next due, as StoredTimeNano
-	// encodes it; zero, and only zero, means no time (a blocked row).
+	// NextRetryAt is when the work is next due, as StoredTimeNano encodes it.
 	NextRetryAt int64
 	// ConditionType names the condition only the user can clear that refused
 	// this work (an invalid name on OneDrive, a path too long, a local write
@@ -45,16 +40,16 @@ type RetryWorkRow struct {
 	ConditionType syncdomain.IssueType
 }
 
-// Blocked reports whether the work waits for a block scope to end.
-func (r *RetryWorkRow) Blocked() bool {
-	return !r.ScopeKey.IsZero()
+// Due is when the work is next due.
+func (r *RetryWorkRow) Due() time.Time {
+	return time.Unix(0, r.NextRetryAt)
 }
 
-// Due is when work under no scope is next due, zero for a blocked row.
-func (r *RetryWorkRow) Due() time.Time {
-	if !syncdomain.StoredTimeIsSet(r.NextRetryAt) {
-		return time.Time{}
-	}
-
-	return time.Unix(0, r.NextRetryAt)
+// WaitingWork is work that waits for a block scope to end, a row of the
+// waiting_work table: what status says a scope holds up. A run works out by
+// itself what its scopes block.
+type WaitingWork struct {
+	RetryWork
+	// ScopeKey is the scope it waits for.
+	ScopeKey syncdomain.ScopeKey
 }

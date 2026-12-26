@@ -60,18 +60,17 @@ func TestBuildWatchConditionSummary_AggregatesRawAuthorities(t *testing.T) {
 				NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 			},
 		},
-		BlockedRetryWork: []syncstore.RetryWorkRow{
+		WaitingWork: []syncstore.WaitingWork{
 			{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 			{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/b.txt"), "make on OneDrive", "Shared/Docs/b.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		},
 	})
 
-	assert.Equal(t, 5, summary.ConditionTotal)
+	assert.Equal(t, 4, summary.ConditionTotal, "the outage holds nothing up")
 	assert.ElementsMatch(t, []watchConditionCount{
 		{Key: syncdomain.ConditionInvalidFilename, Count: 1},
 		{Key: syncdomain.ConditionRemoteReadDenied, Count: 1},
 		{Key: syncdomain.ConditionRemoteWriteDenied, Count: 2},
-		{Key: syncdomain.ConditionServiceOutage, Count: 1},
 	}, summary.Counts)
 	assert.Equal(t, []watchRemoteBlockedGroup{
 		{

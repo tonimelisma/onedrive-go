@@ -30,7 +30,7 @@ func TestResetStateDB_RecreatesFreshCanonicalStore(t *testing.T) {
 		DriveID:   driveid.New(syncfixture.TestDriveID),
 		IssueType: syncdomain.IssueInvalidFilename,
 	})
-	require.NoError(t, store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, store.UpsertBlockScopeForTest(t.Context(), &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
 		NextTrialAt:   store.nowFunc().Add(time.Minute),

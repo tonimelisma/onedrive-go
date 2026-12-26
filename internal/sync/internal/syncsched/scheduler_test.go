@@ -76,104 +76,6 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	assert.EqualValues(t, 4, s.Track(upload(0, "next.txt")).ID, "step numbers keep counting")
 }
 
-// Admission joins the durable retry row and the active scopes: the row's
-// scope or retry time holds the action, then an active scope that blocks it
-// does, and a trial passes the scope it is the trial of.
-//
-// Validates: R-2.10.33, R-6.8.24
-func TestScheduler_Admit(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
-	service := syncdomain.SKService()
-	quota := syncdomain.SKQuotaOwn()
-	moon := time.Date(1969, 7, 20, 21, 17, 0, 0, time.UTC)
-	tests := []struct {
-		name     string
-		trial    syncdomain.ScopeKey
-		waits    syncdomain.ScopeKey // the scope of its row
-		due      time.Time           // when its row is due
-		active   []syncdomain.ActiveScope
-		kind     AdmissionKind
-		scope    syncdomain.ScopeKey
-		retryAt  time.Time
-		clearKey syncdomain.ScopeKey
-	}{
-		{name: "nothing holds it", kind: AdmitNow},
-		{
-			name: "a blocked row holds it under its scope", waits: quota,
-			kind: HoldForScope, scope: quota,
-		},
-		{
-			name: "a trial of the row's scope passes it", trial: quota,
-			waits: quota, kind: AdmitNow,
-		},
-		{
-			name: "a future retry time holds it", due: now.Add(time.Minute),
-			kind: HoldForRetry, retryAt: now.Add(time.Minute),
-		},
-		{
-			name: "a past retry time does not", due: now.Add(-time.Minute),
-			kind: AdmitNow,
-		},
-		{
-			name: "an active scope that blocks it holds it", active: []syncdomain.ActiveScope{{Key: service}},
-			kind: HoldForScope, scope: service,
-		},
-		{
-			name: "a trial of that scope passes it", trial: service, active: []syncdomain.ActiveScope{{Key: service}},
-			kind: AdmitNow,
-		},
-		{
-			name: "a trial of a scope that no longer blocks it clears its row", trial: syncdomain.SKPermRemoteWrite("elsewhere"),
-			waits: syncdomain.SKPermRemoteWrite("elsewhere"),
-			kind:  AdmitNow, clearKey: syncdomain.SKPermRemoteWrite("elsewhere"),
-		},
-		{
-			name: "a retry time before 1970 is still a time", due: moon,
-			kind: AdmitNow,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			s := newTestScheduler(t, now)
-			s.Install(8, tc.active)
-			ta := upload(1, "a.txt")
-			if !tc.trial.IsZero() {
-				ta.Trial = tc.trial
-			}
-			hold := func(syncdecide.Task) (syncdomain.ScopeKey, time.Time) { return tc.waits, tc.due }
-
-			got := s.Admit(now, ta, hold)
-
-			assert.Equal(t, tc.kind, got.Kind)
-			assert.Equal(t, tc.scope, got.ScopeKey)
-			assert.True(t, tc.retryAt.Equal(got.NextRetryAt), "retry at %v, want %v", got.NextRetryAt, tc.retryAt)
-			assert.Equal(t, tc.clearKey, got.ClearScopeKey)
-			assert.Same(t, ta, got.Work)
-		})
-	}
-}
-
-// A delayed row timed before 1970 is held until its time, not dispatched at
-// once: a negative stored time is a time.
-//
-// Validates: R-2.10.33
-func TestScheduler_ADelayedRowTimedBefore1970IsHeldUntilItsTime(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(1969, 7, 20, 20, 17, 0, 0, time.UTC)
-	due := now.Add(time.Hour)
-	s := newTestScheduler(t, now)
-	held := upload(1, "moon.txt")
-	decision := s.Admit(now, held, func(syncdecide.Task) (syncdomain.ScopeKey, time.Time) { return syncdomain.ScopeKey{}, due })
-
-	assert.Equal(t, HoldForRetry, decision.Kind, "held as delayed work, not dispatched at once")
-	assert.True(t, decision.NextRetryAt.Equal(due))
-}
-
 // Held work comes back in order: due retries soonest first, then held
 // order; a due trial takes the first action held under its scope; a ramp
 // batch is the scope's held work in held order.
@@ -199,15 +101,70 @@ func TestScheduler_HeldWorkReleasesInOrder(t *testing.T) {
 	assert.True(t, s.HasDueHeldWork(now))
 	assert.Equal(t, []syncdecide.Task{key(early), key(late), key(same)}, s.DueRetries(now))
 	assert.Equal(t, []syncdecide.Task{key(first)}, s.DueTrials(now))
-	assert.Equal(t, []*syncexec.StepWork{first, second}, s.HeldBatch(syncdomain.SKService(), 5))
-	earliest, ok := s.EarliestHeldRetryAt()
-	require.True(t, ok)
-	assert.True(t, earliest.Equal(now.Add(-time.Minute)))
+	assert.True(t, s.NextDue().Equal(now.Add(-time.Minute)))
 
 	assert.Same(t, first, s.Release(key(first)))
 	assert.Nil(t, s.Release(key(first)), "released once")
 	assert.Equal(t, 1, s.HeldUnderScope(syncdomain.SKService()))
 	assert.Equal(t, 5, s.HeldCount())
+	s.Hold(first, HeldScope, syncdomain.SKService(), time.Time{})
+	assert.Equal(t, []*syncexec.StepWork{second}, s.ReleaseBatch(syncdomain.SKService(), 1))
+	assert.Equal(t, []*syncexec.StepWork{first}, s.ReleaseBatch(syncdomain.SKService(), 5))
+}
+
+// A step waits for the scope it is held under, and still does as that scope's
+// trial, until it ends, is held for its own retry time or under another scope,
+// or goes in a batch. What the store said waits stays until the plan takes its
+// step up. Each change is given out once.
+//
+// Validates: R-2.10.33, R-6.8.24
+func TestScheduler_WhatWaitsForAScope(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	service, quota := syncdomain.SKService(), syncdomain.SKQuotaOwn()
+	s := newTestScheduler(t, now)
+	s.Install(8, []syncdomain.ActiveScope{{Key: service}, {Key: quota}})
+	waiting := func(work *syncexec.StepWork, scope syncdomain.ScopeKey) Waiting {
+		return Waiting{Task: work.Step.Task(), Path: work.Path, OldPath: work.OldPath, ScopeKey: scope}
+	}
+	saved, trial, batch := upload(1, "saved.txt"), upload(2, "trial.txt"), upload(3, "batch.txt")
+
+	s.RestoreWaiting([]Waiting{waiting(saved, service)})
+	assert.Equal(t, 1, s.WaitingUnder(service))
+	assert.Empty(t, s.TakeWaitingChanges(), "the store has it")
+	s.Hold(saved, HeldScope, service, time.Time{})
+	assert.Empty(t, s.TakeWaitingChanges(), "it waits as before")
+
+	s.Hold(trial, HeldScope, service, time.Time{})
+	s.Hold(batch, HeldScope, service, time.Time{})
+	assert.ElementsMatch(t, []Waiting{waiting(trial, service), waiting(batch, service)}, s.TakeWaitingChanges())
+	assert.Empty(t, s.TakeWaitingChanges())
+
+	s.Release(trial.Step.Task())
+	trial.Trial = service
+	s.Queued(trial)
+	s.Running(trial)
+	assert.Equal(t, 3, s.WaitingUnder(service), "a trial waits until it ends")
+	assert.Empty(t, s.TakeWaitingChanges())
+	s.Hold(trial, HeldScope, quota, time.Time{})
+	s.Release(saved.Step.Task())
+	s.Queued(saved)
+	assert.Equal(t, 1, s.WaitingUnder(service))
+	assert.Equal(t, 1, s.WaitingUnder(quota))
+	assert.ElementsMatch(t, []Waiting{waiting(trial, quota), waiting(saved, syncdomain.ScopeKey{})}, s.TakeWaitingChanges())
+
+	assert.Equal(t, []*syncexec.StepWork{batch}, s.ReleaseBatch(service, 4))
+	s.Hold(trial, HeldRetry, syncdomain.ScopeKey{}, now)
+	assert.Zero(t, s.WaitingUnder(service))
+	assert.Zero(t, s.WaitingUnder(quota))
+	s.Hold(trial, HeldScope, quota, time.Time{})
+	s.Complete(trial)
+	assert.Equal(t, 1, s.WaitingUnder(quota), "a step cut short has no answer")
+	s.EndWait(trial)
+	assert.Zero(t, s.WaitingUnder(quota))
+	assert.ElementsMatch(t,
+		[]Waiting{waiting(batch, syncdomain.ScopeKey{}), waiting(trial, syncdomain.ScopeKey{})}, s.TakeWaitingChanges())
 }
 
 // While a scope's trial runs, its next one is due an interval after it started,
@@ -234,6 +191,7 @@ func TestScheduler_ARunningTrialIsTheOnlyOneForAnInterval(t *testing.T) {
 		assert.Empty(t, s.DueTrials(now))
 		assert.False(t, s.HasDueHeldWork(now))
 		assert.Equal(t, now.Add(time.Minute), s.TrialDueAt(&scope))
+		assert.Equal(t, now.Add(time.Minute), s.NextDue())
 		assert.Len(t, s.DueTrials(now.Add(time.Minute)), 1, "a trial that runs longer holds nothing up")
 	}
 
@@ -279,4 +237,31 @@ func TestScheduler_OwnerCheckRunsOnScopesAndActions(t *testing.T) {
 func (s *Scheduler) isRunning(id int64) bool {
 	_, ok := s.running[id]
 	return ok
+}
+
+// Held work is due at the soonest of the retries' times and the trials of the
+// scopes that hold work; a scope that holds none is no reason to wake.
+//
+// Validates: R-2.10.5, R-2.10.33
+func TestScheduler_NextDueIsTheSoonestRetryOrTrial(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	s := newTestScheduler(t, now)
+	assert.True(t, s.NextDue().IsZero(), "nothing is held")
+
+	s.PutScope(&syncdomain.ActiveScope{Key: syncdomain.SKService(), TrialInterval: time.Minute, NextTrialAt: now.Add(time.Minute)})
+	assert.True(t, s.NextDue().IsZero(), "the scope holds nothing")
+
+	retry, blocked := upload(1, "retry.txt"), upload(2, "blocked.txt")
+	s.Hold(retry, HeldRetry, syncdomain.ScopeKey{}, now.Add(2*time.Minute))
+	assert.Equal(t, now.Add(2*time.Minute), s.NextDue())
+	assert.False(t, s.HasDueHeldWork(now.Add(time.Minute)))
+
+	s.Hold(blocked, HeldScope, syncdomain.SKService(), time.Time{})
+	assert.Equal(t, now.Add(time.Minute), s.NextDue())
+	assert.True(t, s.HasDueHeldWork(now.Add(time.Minute)))
+
+	s.Release(blocked.Step.Task())
+	assert.Equal(t, now.Add(2*time.Minute), s.NextDue())
 }

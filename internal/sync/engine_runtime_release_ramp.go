@@ -2,8 +2,8 @@ package sync
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
@@ -30,26 +30,16 @@ func takeOutboxBlockedBy(outbox []*syncexec.StepWork, key syncdomain.ScopeKey) (
 }
 
 // retireAdmittedWorkBlockedBy takes back the admitted work key blocks and
-// holds it under key, persisted blocked, through the ordinary scope-hold
-// admission path. Work a worker already took is not reachable here; it
+// holds it under key. Work a worker already took is not reachable here; it
 // finishes and its outcome is classified normally.
-func (flow *engineFlow) retireAdmittedWorkBlockedBy(ctx context.Context, key syncdomain.ScopeKey) error {
+func (flow *engineFlow) retireAdmittedWorkBlockedBy(key syncdomain.ScopeKey) {
 	taken, kept := takeOutboxBlockedBy(flow.outbox, key)
 	if len(taken) == 0 {
-		return nil
+		return
 	}
 	flow.outbox = kept
-
-	decisions := make([]syncsched.Admission, 0, len(taken))
 	for _, ta := range taken {
-		decisions = append(decisions, syncsched.Admission{
-			Work:     ta,
-			Kind:     syncsched.HoldForScope,
-			ScopeKey: key,
-		})
-	}
-	if _, err := flow.applyAdmissionDecisions(ctx, decisions); err != nil {
-		return fmt.Errorf("retire %d admitted actions under %s: %w", len(taken), key.String(), err)
+		flow.sched.Hold(ta, syncsched.HeldScope, key, time.Time{})
 	}
 
 	flow.deps.emit(syncdomain.EngineDebugEvent{
@@ -61,32 +51,16 @@ func (flow *engineFlow) retireAdmittedWorkBlockedBy(ctx context.Context, key syn
 		slog.String("scope_key", key.String()),
 		slog.Int("retired", len(taken)),
 	)
-
-	return nil
 }
 
-// noteProbationMemberFinished records that a member of the scope's current
-// batch finished other than with a success (held for an ordinary retry,
-// superseded). Nothing is released for it: a batch whose last member failed
-// waits for the next due trial, one interval out, which resets the count and
-// continues the ramp from its success.
-func (flow *engineFlow) noteProbationMemberFinished(key syncdomain.ScopeKey, generation uint64) {
-	scope, active := flow.sched.Scope(key)
-	if !active || scope.Generation != generation || scope.ReleaseAllowance == 0 {
-		return
-	}
-	scope.BatchOutstanding = max(scope.BatchOutstanding-1, 0)
-	flow.sched.PutScope(&scope)
-}
-
-// releaseScopeBatch is what a successful trial of key releases: the next ramp
-// batch of the scope's held work, dispatched as trials of the scope so that
+// releaseScopeBatch is what a successful trial of key, zero for a step that is
+// no trial, releases: the next ramp batch of the scope's held work, dispatched
+// as trials of the scope so that
 // admission passes them while the scope still blocks everything else and
 // their outcomes drive the ramp. A member's success only counts its batch
 // down; the batch's last member releases the next, doubled one (releasing on
-// every success cascaded 4+8+16+... admissions off five successes). The
-// store marks exactly those rows ready and deletes the scope row with the
-// last blocked ones; the ledger keeps the scope on probation with the batch
+// every success cascaded 4+8+16+... admissions off five successes). The scope
+// ends with the last work that waits for it, and is on probation with the batch
 // size as its allowance until then. A trial from before a re-block (its
 // generation is stale) or of a scope that is already gone releases nothing:
 // the drive just said it is still limited, or the backlog is already free.
@@ -94,14 +68,17 @@ func (flow *engineFlow) releaseScopeBatch(
 	ctx context.Context,
 	key syncdomain.ScopeKey,
 	generation uint64,
-) ([]*syncexec.StepWork, error) {
+) []*syncexec.StepWork {
+	if key.IsZero() {
+		return nil
+	}
 	scope, active := flow.sched.Scope(key)
 	if !active || scope.Generation != generation {
 		flow.deps.logger.Debug("trial succeeded for a scope that was re-blocked or released meanwhile; releasing nothing",
 			slog.String("scope_key", key.String()),
 			slog.Bool("active", active),
 		)
-		return nil, nil
+		return nil
 	}
 	if scope.ReleaseAllowance > 0 {
 		scope.BatchOutstanding = max(scope.BatchOutstanding-1, 0)
@@ -111,27 +88,20 @@ func (flow *engineFlow) releaseScopeBatch(
 				slog.Int("outstanding", scope.BatchOutstanding),
 			)
 			flow.sched.PutScope(&scope)
-			return nil, nil
+			return nil
 		}
 	}
 
 	now := flow.deps.now()
 	allowance := syncsched.NextReleaseAllowance(flow.cfg.transferWorkers, scope.ReleaseAllowance, scope.SlowStartThreshold)
-	batch := flow.sched.HeldBatch(key, allowance)
-
-	_, removed, err := flow.retryWork.releaseScope(ctx, flow.deps.store, key, allRetryWorkOf(batch), now)
-	if err != nil {
-		return nil, fmt.Errorf("sync: releasing %d blocked actions under %s: %w", len(batch), key.String(), err)
-	}
-
+	batch := flow.sched.ReleaseBatch(key, allowance)
 	for _, work := range batch {
-		flow.sched.Release(work.Step.Task())
 		work.Trial = key
 		work.TrialGeneration = scope.Generation
 		work.AdmitAt = now.Add(flow.deps.clock.Jitter(syncsched.ReleaseBatchAdmissionWindow))
 	}
 
-	if removed {
+	if flow.sched.WaitingUnder(key) == 0 {
 		flow.sched.DropScope(key)
 		flow.deps.emit(syncdomain.EngineDebugEvent{
 			Type:     engineDebugEventScopeReleased,
@@ -142,7 +112,6 @@ func (flow *engineFlow) releaseScopeBatch(
 			slog.String("scope_key", key.String()),
 			slog.Int("released", len(batch)),
 		)
-		flow.mustAssertReleasedScope(ctx, key, "release scope")
 	} else {
 		if len(batch) > 0 {
 			scope.ReleaseAllowance = allowance
@@ -151,9 +120,7 @@ func (flow *engineFlow) releaseScopeBatch(
 		// A probation that stalls (every member superseded, a replan rebuilt
 		// the runtime) recovers by an ordinary trial one interval out.
 		scope.NextTrialAt = now.Add(scope.TrialInterval)
-		if err := flow.persistActiveScope(ctx, &scope); err != nil {
-			return batch, fmt.Errorf("keep scope %s on probation: %w", key.String(), err)
-		}
+		flow.sched.PutScope(&scope)
 		flow.deps.emit(syncdomain.EngineDebugEvent{
 			Type:     engineDebugEventScopeBatchReleased,
 			ScopeKey: key,
@@ -167,12 +134,5 @@ func (flow *engineFlow) releaseScopeBatch(
 			slog.Int("still_held", flow.sched.HeldUnderScope(key)),
 		)
 	}
-	flow.armTrialTimer()
-	flow.mustAssertInvariants(ctx, "release scope batch")
-
-	if len(batch) == 0 {
-		return nil, nil
-	}
-
 	return flow.admitReady(ctx, batch)
 }

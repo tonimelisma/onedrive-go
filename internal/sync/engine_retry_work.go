@@ -6,13 +6,12 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // retryWork is the engine's one path to the retry_work table, which is the
 // one authority for retry work. rows is a cache of the table for this run's
-// decisions (admission and holds read it): it is written only here, and only
+// decisions (admission reads it): it is written only here, and only
 // from what a store call returned, so it never becomes a second authority.
 // Nothing else in the engine calls a retry_work mutator of the store, which a
 // test holds to the sources (TestRetryWork_IsTheOnlyEngineWriterOfRetryWork).
@@ -40,12 +39,14 @@ func (w *retryWork) row(key syncdecide.Task) (syncstore.RetryWorkRow, bool) {
 	return row, ok
 }
 
-// hold is what the cached row of task waits for: a block scope or a time, and
-// neither without a row.
-func (w *retryWork) hold(task syncdecide.Task) (syncdomain.ScopeKey, time.Time) {
-	row := w.rows[task]
+// due is when the work of task is due again, no time without a row.
+func (w *retryWork) due(task syncdecide.Task) time.Time {
+	row, ok := w.rows[task]
+	if !ok {
+		return time.Time{}
+	}
 
-	return row.ScopeKey, row.Due()
+	return row.Due()
 }
 
 // cache records row as the store returned it.
@@ -76,29 +77,6 @@ func (w *retryWork) recordFailure(
 	return row, nil
 }
 
-// recordBlocked records work blocked under scope and returns the row the
-// store holds afterwards. activates, when not nil, is the scope row this
-// failure activates: the store writes it in the same transaction as the
-// blocked row.
-func (w *retryWork) recordBlocked(
-	ctx context.Context,
-	store *syncstore.SyncStore,
-	work syncstore.RetryWork,
-	scope syncdomain.ScopeKey,
-	activates *syncdomain.BlockScope,
-) (*syncstore.RetryWorkRow, error) {
-	row, err := store.RecordBlockedRetryWork(ctx, work, scope, activates)
-	if err != nil {
-		return nil, fmt.Errorf("persist blocked retry_work for %s under %s: %w", work.Path, scope.String(), err)
-	}
-	if row == nil {
-		return nil, fmt.Errorf("persist blocked retry_work for %s under %s: missing persisted row", work.Path, scope.String())
-	}
-	w.cache(row)
-
-	return row, nil
-}
-
 // resolve deletes work's row after its action succeeded, and drops the
 // cached row whether or not the store had one.
 func (w *retryWork) resolve(
@@ -111,59 +89,6 @@ func (w *retryWork) resolve(
 	delete(w.rows, work.Task)
 
 	return row, found, nil
-}
-
-// clearBlocked deletes work's row when it is blocked under scope, and drops
-// the cached row when the store deleted one.
-func (w *retryWork) clearBlocked(
-	ctx context.Context, store *syncstore.SyncStore, work syncstore.RetryWork, scope syncdomain.ScopeKey,
-) error {
-	cleared, err := store.ClearBlockedRetryWork(ctx, work, scope)
-	if err != nil {
-		return fmt.Errorf("clear blocked retry_work for %s under %s: %w", work.Path, scope.String(), err)
-	}
-	if cleared {
-		delete(w.rows, work.Task)
-	}
-
-	return nil
-}
-
-// releaseScope releases one ramp batch of scope's blocked rows (R-6.8.24),
-// caches the rows the store released, and returns them with whether the
-// scope row went.
-func (w *retryWork) releaseScope(
-	ctx context.Context,
-	store *syncstore.SyncStore,
-	scope syncdomain.ScopeKey,
-	work []syncstore.RetryWork,
-	now time.Time,
-) ([]syncstore.RetryWorkRow, bool, error) {
-	released, scopeRemoved, err := store.ReleaseScopeWork(ctx, scope, work, now)
-	if err != nil {
-		return nil, false, fmt.Errorf("release scope %s: %w", scope.String(), err)
-	}
-	for i := range released {
-		w.cache(&released[i])
-	}
-
-	return released, scopeRemoved, nil
-}
-
-// discardScope deletes scope and the rows blocked under it, drops the cached
-// rows the store deleted, and returns their keys.
-func (w *retryWork) discardScope(
-	ctx context.Context, store *syncstore.SyncStore, scope syncdomain.ScopeKey,
-) ([]syncstore.RetryWork, error) {
-	deleted, err := store.DiscardScope(ctx, scope)
-	if err != nil {
-		return nil, fmt.Errorf("discard scope %s: %w", scope.String(), err)
-	}
-	for _, key := range deleted {
-		delete(w.rows, key.Task)
-	}
-
-	return deleted, nil
 }
 
 // prune deletes the rows of work no current action names, in the store and

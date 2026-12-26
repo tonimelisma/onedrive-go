@@ -61,7 +61,7 @@ func TestValidateBlockScope(t *testing.T) {
 }
 
 // Validates: R-2.10.8
-func TestSyncStore_UpsertBlockScope(t *testing.T) {
+func TestSyncStore_UpsertBlockScopeForTest(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -73,7 +73,7 @@ func TestSyncStore_UpsertBlockScope(t *testing.T) {
 		time.Date(2025, 6, 15, 10, 0, 5, 0, time.UTC),
 	)
 
-	require.NoError(t, store.UpsertBlockScope(ctx, block))
+	require.NoError(t, store.UpsertBlockScopeForTest(ctx, block))
 
 	blocks, err := store.ListBlockScopes(ctx)
 	require.NoError(t, err)
@@ -84,7 +84,7 @@ func TestSyncStore_UpsertBlockScope(t *testing.T) {
 
 	block.TrialInterval = 20 * time.Second
 	block.NextTrialAt = time.Date(2025, 6, 15, 10, 0, 20, 0, time.UTC)
-	require.NoError(t, store.UpsertBlockScope(ctx, block))
+	require.NoError(t, store.UpsertBlockScopeForTest(ctx, block))
 
 	blocks, err = store.ListBlockScopes(ctx)
 	require.NoError(t, err)
@@ -100,7 +100,7 @@ func TestSyncStore_UpsertBlockScope_RejectsReadBoundaryScopes(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2025, 6, 15, 10, 0, 0, 0, time.UTC)
 
-	err := store.UpsertBlockScope(ctx, syncfixture.TestBlockScope(
+	err := store.UpsertBlockScopeForTest(ctx, syncfixture.TestBlockScope(
 		syncdomain.SKPermRemoteRead("Shared/TeamDocs"),
 		time.Second,
 		now.Add(time.Second),
@@ -138,7 +138,7 @@ func TestBlockScopes_RefuseAnEmptyScopeKey(t *testing.T) {
 	)
 	require.ErrorContains(t, err, "CHECK constraint failed", "since generation 29 the database refuses an empty scope key")
 
-	require.NoError(t, store.UpsertBlockScope(ctx, syncfixture.TestBlockScope(syncdomain.SKService(), 5*time.Second, now.Add(5*time.Second))))
+	require.NoError(t, store.UpsertBlockScopeForTest(ctx, syncfixture.TestBlockScope(syncdomain.SKService(), 5*time.Second, now.Add(5*time.Second))))
 
 	blocks, err := store.ListBlockScopes(ctx)
 	require.NoError(t, err)
@@ -206,7 +206,7 @@ func TestSyncStore_BlockScope_Roundtrip(t *testing.T) {
 	)
 	original.SlowStartThreshold = 16
 
-	require.NoError(t, store.UpsertBlockScope(ctx, original))
+	require.NoError(t, store.UpsertBlockScopeForTest(ctx, original))
 
 	got, err := store.ListBlockScopes(ctx)
 	require.NoError(t, err)

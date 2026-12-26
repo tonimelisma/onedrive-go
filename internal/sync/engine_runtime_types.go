@@ -58,6 +58,8 @@ type engineFlow struct {
 
 	runID string
 
+	// savedScopes are the block scopes as the store has them (saveScopes).
+	savedScopes []syncdomain.BlockScope
 	// supersedeStreaks counts consecutive superseded completions per action
 	// key (type, old path, path) and resets when that action succeeds. A
 	// superseded action leaves no retry row and no user-facing output, so an
@@ -198,12 +200,11 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 			lastRemoteBlocked: make(map[syncdomain.ScopeKey]string),
 		},
 		timers: loopTimers{
-			ownerCheck:   in.ownerCheck,
-			trialCh:      make(chan struct{}, 1),
-			retryTimerCh: make(chan struct{}, 1),
-			lookFor:      map[syncdecide.Read]bool{},
-			lookBackoff:  retry.NewBackoff(retry.ReconcilePolicy(), nil),
-			admitCh:      make(chan struct{}, 1),
+			ownerCheck:  in.ownerCheck,
+			heldCh:      make(chan struct{}, 1),
+			lookFor:     map[syncdecide.Read]bool{},
+			lookBackoff: retry.NewBackoff(retry.ReconcilePolicy(), nil),
+			admitCh:     make(chan struct{}, 1),
 		},
 		resources: watchResources{
 			refreshCh:          make(chan time.Time, 1),

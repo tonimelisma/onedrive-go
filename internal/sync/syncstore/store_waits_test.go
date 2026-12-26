@@ -26,7 +26,7 @@ func TestTakeFutureTriesAsNow(t *testing.T) {
 			&RetryWorkFailure{Work: testRetryWork(path, "", "make on OneDrive")},
 			func(int) time.Duration { return time.Second })
 		require.NoError(t, err)
-		require.NoError(t, store.UpsertBlockScope(t.Context(), syncfixture.TestBlockScope(key, time.Minute, at.Add(time.Hour))))
+		require.NoError(t, store.UpsertBlockScopeForTest(t.Context(), syncfixture.TestBlockScope(key, time.Minute, at.Add(time.Hour))))
 	}
 	record(right.AddDate(0, 1, 0), "ahead.txt", syncdomain.SKService())
 	record(right.Add(-time.Minute), "before.txt", syncdomain.SKDiskLocal())
@@ -48,4 +48,33 @@ func TestTakeFutureTriesAsNow(t *testing.T) {
 		"ahead.txt": time.Second, "before.txt": time.Second - time.Minute,
 		syncdomain.SKService().String(): time.Hour, syncdomain.SKDiskLocal().String(): time.Hour - time.Minute,
 	}, due)
+}
+
+// Validates: R-2.10.5, R-6.8.10
+//
+// A run saves all its scopes whenever one of them or what waits for them changes.
+// One that did not change keeps the time it was recorded at: written anew by a clock
+// set back since, a wait of an hour would be one until a date a month from now.
+func TestSaveScopes_AScopeThatDidNotChangeKeepsItsWaitWhenTheClockIsSetBack(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	right := time.Date(2025, 6, 15, 10, 0, 0, 0, time.UTC)
+	ahead := right.AddDate(0, 1, 0)
+	service := *syncfixture.TestBlockScope(syncdomain.SKService(), time.Minute, ahead.Add(time.Hour))
+	setStoreTestNow(store, ahead)
+	require.NoError(t, store.SaveScopes(t.Context(), []syncdomain.BlockScope{service}, nil))
+
+	setStoreTestNow(store, right)
+	disk := *syncfixture.TestBlockScope(syncdomain.SKDiskLocal(), time.Minute, right.Add(time.Minute))
+	require.NoError(t, store.SaveScopes(t.Context(), []syncdomain.BlockScope{service, disk}, nil))
+	require.NoError(t, store.TakeFutureTriesAsNow(t.Context(), right))
+
+	blocks, err := store.ListBlockScopes(t.Context())
+	require.NoError(t, err)
+	due := map[syncdomain.ScopeKey]time.Duration{}
+	for _, block := range blocks {
+		due[block.Key] = block.NextTrialAt.Sub(right)
+	}
+	assert.Equal(t, map[syncdomain.ScopeKey]time.Duration{syncdomain.SKService(): time.Hour, syncdomain.SKDiskLocal(): time.Minute}, due)
 }

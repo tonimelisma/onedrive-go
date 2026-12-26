@@ -185,7 +185,6 @@ func TestClassifyResult_SuccessAndShutdown(t *testing.T) {
 				Class:        resultSuccess,
 				ConditionKey: "",
 				Persistence:  syncdomain.PersistNone,
-				TrialHint:    syncdomain.TrialHintRelease,
 			},
 		},
 		{
@@ -194,7 +193,6 @@ func TestClassifyResult_SuccessAndShutdown(t *testing.T) {
 			want: syncdomain.ResultDecision{
 				Class:        resultShutdown,
 				ConditionKey: "",
-				TrialHint:    syncdomain.TrialHintShutdown,
 			},
 		},
 		{
@@ -205,7 +203,6 @@ func TestClassifyResult_SuccessAndShutdown(t *testing.T) {
 				Class:        resultRequeue,
 				ConditionKey: syncdomain.ConditionUnexpectedCondition,
 				Persistence:  syncdomain.PersistRetryWork,
-				TrialHint:    syncdomain.TrialHintReclassify,
 			},
 		},
 		{
@@ -216,7 +213,6 @@ func TestClassifyResult_SuccessAndShutdown(t *testing.T) {
 				Class:        resultSkip,
 				ConditionKey: syncdomain.ConditionUnexpectedCondition,
 				Persistence:  syncdomain.PersistRetryWork,
-				TrialHint:    syncdomain.TrialHintReclassify,
 			},
 		},
 	})
@@ -240,7 +236,6 @@ func TestClassifyResult_HTTPPersistenceAndScopeRouting(t *testing.T) {
 				Class:         resultFatal,
 				ConditionKey:  syncdomain.ConditionAuthenticationRequired,
 				Persistence:   syncdomain.PersistNone,
-				TrialHint:     syncdomain.TrialHintFatal,
 				ConditionType: syncdomain.IssueUnauthorized,
 			},
 		},
@@ -254,7 +249,6 @@ func TestClassifyResult_HTTPPersistenceAndScopeRouting(t *testing.T) {
 				Class:         resultSkip,
 				ConditionKey:  syncdomain.ConditionRemoteReadDenied,
 				Persistence:   syncdomain.PersistRetryWork,
-				TrialHint:     syncdomain.TrialHintReclassify,
 				ConditionType: syncdomain.IssueRemoteReadDenied,
 			},
 		},
@@ -271,7 +265,6 @@ func TestClassifyResult_HTTPPersistenceAndScopeRouting(t *testing.T) {
 				ScopeEvidence:     syncdomain.SKThrottleDrive(driveID),
 				Persistence:       syncdomain.PersistRetryWork,
 				RunScopeDetection: true,
-				TrialHint:         syncdomain.TrialHintExtendOnMatchingScope,
 				ConditionType:     syncdomain.IssueRateLimited,
 			},
 		},
@@ -288,7 +281,6 @@ func TestClassifyResult_HTTPPersistenceAndScopeRouting(t *testing.T) {
 				ScopeEvidence:     syncdomain.SKQuotaOwn(),
 				Persistence:       syncdomain.PersistRetryWork,
 				RunScopeDetection: true,
-				TrialHint:         syncdomain.TrialHintExtendOnMatchingScope,
 				ConditionType:     syncdomain.IssueQuotaExceeded,
 			},
 		},
@@ -304,7 +296,6 @@ func TestClassifyResult_HTTPPersistenceAndScopeRouting(t *testing.T) {
 				ScopeEvidence:     syncdomain.SKService(),
 				Persistence:       syncdomain.PersistRetryWork,
 				RunScopeDetection: true,
-				TrialHint:         syncdomain.TrialHintExtendOnMatchingScope,
 				ConditionType:     syncdomain.IssueServiceOutage,
 			},
 		},
@@ -329,7 +320,6 @@ func TestClassifyResult_LocalPersistenceAndScopeRouting(t *testing.T) {
 				Class:        resultSuperseded,
 				ConditionKey: "",
 				Persistence:  syncdomain.PersistNone,
-				TrialHint:    syncdomain.TrialHintReclassify,
 			},
 		},
 		{
@@ -341,7 +331,6 @@ func TestClassifyResult_LocalPersistenceAndScopeRouting(t *testing.T) {
 				ScopeKey:      syncdomain.SKDiskLocal(),
 				ScopeEvidence: syncdomain.SKDiskLocal(),
 				Persistence:   syncdomain.PersistRetryWork,
-				TrialHint:     syncdomain.TrialHintExtendOnMatchingScope,
 				ConditionType: syncdomain.IssueDiskFull,
 			},
 		},
@@ -355,7 +344,6 @@ func TestClassifyResult_LocalPersistenceAndScopeRouting(t *testing.T) {
 				Class:         resultSkip,
 				ConditionKey:  syncdomain.ConditionLocalReadDenied,
 				Persistence:   syncdomain.PersistRetryWork,
-				TrialHint:     syncdomain.TrialHintReclassify,
 				ConditionType: syncdomain.IssueLocalReadDenied,
 			},
 		},
@@ -422,7 +410,6 @@ func TestClassifyResult_StalePreconditionIsSupersededWhateverStatusItCarries(t *
 			assert.Equal(t, syncdomain.ResultDecision{
 				Class:       resultSuperseded,
 				Persistence: syncdomain.PersistNone,
-				TrialHint:   syncdomain.TrialHintReclassify,
 			}, classifyResult(r))
 		})
 	}

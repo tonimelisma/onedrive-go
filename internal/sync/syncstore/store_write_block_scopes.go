@@ -16,7 +16,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -43,30 +42,11 @@ func validateBlockScope(block *syncdomain.BlockScope) error {
 	return nil
 }
 
-// UpsertBlockScope persists a block scope to the block_scopes table: an
-// upsert on the scope_key primary key that updates the row in place, never
-// INSERT OR REPLACE, whose delete of the old row the blocked retry_work rows
-// referencing it would refuse. All fields are serialized: ScopeKey.String() for
-// the key, storedWait for the trial time, nanoseconds for Duration.
-func (s *SyncStore) UpsertBlockScope(ctx context.Context, block *syncdomain.BlockScope) error {
-	if err := upsertBlockScopeWithRunner(ctx, s.db, block, s.nowFunc()); err != nil {
-		return err
-	}
-	s.logger.Debug("block scope saved", blockScopeAttrs(block)...)
-
-	return nil
-}
-
-// blockScopeAttrs are the log attributes of a stored block scope.
-func blockScopeAttrs(block *syncdomain.BlockScope) []any {
-	return []any{
-		slog.String("scope_key", block.Key.String()),
-		slog.Duration("trial_interval", block.TrialInterval),
-		slog.Time("next_trial_at", block.NextTrialAt),
-		slog.Int("slow_start_threshold", block.SlowStartThreshold),
-	}
-}
-
+// upsertBlockScopeWithRunner writes one block scope: an upsert on the scope_key
+// primary key that updates the row in place, never INSERT OR REPLACE, whose
+// delete of the old row the waiting_work rows that reference it would refuse.
+// All fields are serialized: ScopeKey.String() for the key, storedWait for the trial
+// time, nanoseconds for Duration.
 func upsertBlockScopeWithRunner(ctx context.Context, runner sqlTxRunner, block *syncdomain.BlockScope, now time.Time) error {
 	if err := validateBlockScope(block); err != nil {
 		return err
@@ -95,18 +75,12 @@ func upsertBlockScopeWithRunner(ctx context.Context, runner sqlTxRunner, block *
 	return nil
 }
 
-// deleteBlockScopeWithRunner deletes the scope's row and returns how many rows
-// that was: none when the scope had none.
-func deleteBlockScopeWithRunner(ctx context.Context, runner sqlTxRunner, key syncdomain.ScopeKey) (int64, error) {
-	result, err := runner.ExecContext(ctx,
-		`DELETE FROM block_scopes WHERE scope_key = ?`,
-		key.String(),
-	)
-	if err != nil {
-		return 0, fmt.Errorf("syncstore: deleting block scope %s: %w", key.String(), err)
+func deleteBlockScopeWithRunner(ctx context.Context, runner sqlTxRunner, key syncdomain.ScopeKey) error {
+	if _, err := runner.ExecContext(ctx, `DELETE FROM block_scopes WHERE scope_key = ?`, key.String()); err != nil {
+		return fmt.Errorf("syncstore: deleting block scope %s: %w", key.String(), err)
 	}
 
-	return changedRows(result), nil
+	return nil
 }
 
 // ListBlockScopes returns all persisted block scopes. Used at startup to
