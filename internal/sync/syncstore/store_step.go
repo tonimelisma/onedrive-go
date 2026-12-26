@@ -251,7 +251,7 @@ func keepFolderTx(ctx context.Context, tx sqlTxRunner, item *syncdecide.Item, mt
 
 func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error {
 	if c.Step.Kind == syncdecide.Delete {
-		if _, err := tx.ExecContext(ctx, sqlDeleteRemoteSubtree, c.Step.Before.Facts.ID); err != nil {
+		if err := deleteRemoteSubtreeTx(ctx, tx, c.Step.Before.Facts.ID); err != nil {
 			return fmt.Errorf("syncstore: recording a delete on OneDrive: %w", err)
 		}
 
@@ -389,7 +389,7 @@ func recordNotFoundTx(ctx context.Context, tx sqlTxRunner, itemID string) (lost 
 	if stays, aloneErr := inLeftAloneTx(ctx, tx, was.Parent); aloneErr != nil || stays {
 		return false, aloneErr
 	}
-	if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, itemID); err != nil {
+	if err = deleteRemoteSubtreeTx(ctx, tx, itemID); err != nil {
 		return false, fmt.Errorf("syncstore: recording a direct read: %w", err)
 	}
 

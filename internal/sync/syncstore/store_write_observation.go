@@ -227,7 +227,7 @@ func (s *SyncStore) ForgetRemoteItem(ctx context.Context, itemID string) (err er
 	case scanErr != nil:
 		return fmt.Errorf("syncstore: reading remote_state for %s: %w", itemID, scanErr)
 	}
-	if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, itemID); err != nil {
+	if err = deleteRemoteSubtreeTx(ctx, tx, itemID); err != nil {
 		return fmt.Errorf("syncstore: forgetting remote item %s: %w", itemID, err)
 	}
 	twins, err := remoteTwinsTx(ctx, tx)

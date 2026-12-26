@@ -882,6 +882,55 @@ func TestStoreItems_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	assert.Nil(t, d.item(7).Sides[syncdecide.Here].Begun)
 }
 
+// Validates: R-2.5.5
+//
+// What is at the top of the drive has "" for its folder. Whatever asks to take out
+// or to record an item without an ID is refused, and all of it stays.
+func TestStoreItems_AnItemWithoutAnIDChangesNothingInTheTree(t *testing.T) {
+	t.Parallel()
+
+	noID := &syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
+	noID.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 1}
+	for name, c := range map[string]struct {
+		does    func(d *itemDrive) error
+		refuses string
+	}{
+		"a report that it is gone": {func(d *itemDrive) error {
+			return d.CommitObservation(t.Context(), []syncdomain.ObservedItem{{IsDeleted: true}}, "", driveid.New(itemTestDrive))
+		}, ""},
+		"a report that it is there": {func(d *itemDrive) error {
+			return d.CommitObservation(t.Context(), []syncdomain.ObservedItem{fileThere("", "", "f")}, "", driveid.New(itemTestDrive))
+		}, "has no ID"},
+		"a delete": {func(d *itemDrive) error {
+			require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{noID}}))
+			return d.CommitStep(t.Context(), &StepCommit{
+				Step: &syncdecide.Step{
+					Kind: syncdecide.Delete, Item: 7, Type: noID.Type, Side: syncdecide.OneDrive, Before: noID.Sides[syncdecide.OneDrive],
+				},
+				Result: &syncdecide.Result{At: 5}, DriveID: driveid.New(syncfixture.TestDriveID),
+			})
+		}, "has no ID"},
+		"a direct read": {func(d *itemDrive) error {
+			_, err := d.SaveAnswers(t.Context(), driveid.New(syncfixture.TestDriveID), map[syncdecide.Read]*syncdecide.Entry{{}: nil})
+			return err
+		}, ""},
+		"a live read": {func(d *itemDrive) error { return d.ForgetRemoteItem(t.Context(), "") }, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newItemDrive(t, 1)
+			d.observe(fileThere("one", "", "one"), folderThere("two", "", "two"), fileThere("three", "two", "three"))
+
+			if err := c.does(d); c.refuses != "" {
+				require.ErrorContains(t, err, c.refuses)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, []string{"one", "two", "two/three"}, d.pathsThere())
+		})
+	}
+}
+
 // A file that a cut move left under two names loses both to the step that puts
 // it elsewhere, and what is recorded of this side loses them too.
 //
