@@ -126,16 +126,14 @@ func (e *Engine) emitActivity(r *syncexec.Completion, decision *syncdomain.Resul
 // which `status` lists under that condition (recordRetryWork, R-2.10.71): an
 // action refused per item for a named condition. A failure the permission
 // probes own is not, because the condition and scope they record are known
-// only after the probe ran and can differ from the decision's. Nor is a
-// transfer OneDrive answered with other bytes than its own facts describe
-// (an upload not stored as sent, a download that does not match): nothing the
-// user does clears it, and its retry may succeed. The activity feed's
+// only after the probe ran and can differ from the decision's. Nor is one
+// nothing the user does can clear (ConditionUserCannotClear). The activity feed's
 // condition and a pass's count of such failures (Report.LastPassAwaitingUser)
 // both read it, so the two cannot disagree.
 func failureAwaitsUser(decision *syncdomain.ResultDecision, r *syncexec.Completion) bool {
 	return decision.Class == errclass.ClassActionable && decision.Persistence == syncdomain.PersistRetryWork &&
 		decision.ConditionType != "" && decision.ConditionKey != "" &&
-		decision.ConditionKey != syncdomain.ConditionUploadVerification && decision.ConditionKey != syncdomain.ConditionDownloadIntegrity &&
+		!syncdomain.ConditionUserCannotClear(decision.ConditionKey) &&
 		!shouldHandleRemote403Permission(r) && !shouldHandleLocalPermission(r)
 }
 

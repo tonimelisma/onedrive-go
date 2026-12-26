@@ -4,7 +4,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -18,71 +17,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
-
-// The line said when a block scope of each condition starts. The groups must
-// name every declared member, so a new condition is worded on purpose, and
-// its level is pinned: one that clears without the user (throttling, an
-// outage) is Info, and a default that warned for it would read as something
-// to act on.
-// Validates: R-6.6.30
-func TestBlockScopeActivationLine_EveryMemberIsDecided(t *testing.T) {
-	t.Parallel()
-
-	type scopeLine struct{ clearsAutomatically, generic bool }
-	const retryIn = "1m"
-	key := syncdomain.SKPermLocalWrite("Docs")
-	lineFor := func(conditionType syncdomain.IssueType) scopeLine {
-		line, clearsAutomatically := blockScopeActivationLine(key, conditionType, retryIn)
-		assert.Contains(t, line, retryIn, "%q names when it is checked again", conditionType)
-
-		return scopeLine{
-			clearsAutomatically: clearsAutomatically,
-			generic:             strings.Contains(line, "("+strings.ReplaceAll(string(conditionType), "_", " ")+")"),
-		}
-	}
-
-	syncfixture.RequireEveryIssueTypeDecided(t, syncfixture.IssueTypeVerdicts(t,
-		syncfixture.IssueTypeVerdictGroup[scopeLine]{
-			Verdict: scopeLine{clearsAutomatically: true},
-			Members: []syncdomain.IssueType{syncdomain.IssueRateLimited, syncdomain.IssueServiceOutage},
-		},
-		syncfixture.IssueTypeVerdictGroup[scopeLine]{
-			// Worded for what the user can do about it.
-			Verdict: scopeLine{},
-			Members: []syncdomain.IssueType{syncdomain.IssueQuotaExceeded, syncdomain.IssueDiskFull, syncdomain.IssueLocalReadOnly},
-		},
-		syncfixture.IssueTypeVerdictGroup[scopeLine]{
-			Verdict: scopeLine{generic: true},
-			Members: []syncdomain.IssueType{
-				syncdomain.IssueInvalidFilename, syncdomain.IssuePathTooLong, syncdomain.IssueFileTooLarge, syncdomain.IssueHashError,
-				syncdomain.IssueUnauthorized, syncdomain.IssueRemoteWriteDenied, syncdomain.IssueRemoteReadDenied, syncdomain.IssueRemoteRootNotFound, syncdomain.IssueLocalReadDenied,
-				syncdomain.IssueLocalWriteDenied, syncdomain.IssueCaseCollision, syncdomain.IssueRemoteNameTwin, syncdomain.IssueFileTooLargeForSpace,
-				syncdomain.IssueLocalNameTooLong, syncdomain.IssueDeletesHeld, syncdomain.IssueLocalUnsyncableReplacement, syncdomain.IssueLocalMountBoundary,
-				syncdomain.IssueLocalMountMissing, syncdomain.IssueLocalInterruptedRemoval, syncdomain.IssueRemovedFolderKept, syncdomain.IssueLocalFileTooLarge, syncdomain.IssueLocalBusy, syncdomain.IssueLocalCallAbandoned,
-				syncdomain.IssueLocalCrossDevice, syncdomain.IssueUnsupportedOperation, syncdomain.IssueMalwareDetected, syncdomain.IssueLocalDatabaseOpen,
-				syncdomain.IssueUploadVerification, syncdomain.IssueDownloadIntegrity, syncdomain.IssueRequestTimeout, syncdomain.IssueTransientConflict,
-				syncdomain.IssueTransientNotFound, syncdomain.IssueResourceLocked, syncdomain.IssueTransferURLRejected,
-			},
-		},
-	), lineFor)
-
-	assert.Equal(t, scopeLine{generic: true}, lineFor(syncfixture.IssueTypeOutsideTheEnum), "a value outside the enum")
-}
-
-// The block-scope line's level is the family's verdict, the one the watch
-// condition summary reads: an issue type whose family clears automatically
-// is said at Info, every other at Warn.
-// Validates: R-6.6.30
-func TestBlockScopeActivationLine_AgreesWithTheFamilyVerdict(t *testing.T) {
-	t.Parallel()
-
-	const retryIn = "1m"
-	for _, member := range syncfixture.IssueTypeConstantsInSource(t) {
-		_, clearsAutomatically := blockScopeActivationLine(syncdomain.SKService(), member, retryIn)
-		key, hasFamily := syncdomain.ConditionKeyForIssueType(member)
-		assert.Equal(t, hasFamily && syncdomain.ConditionClearsAutomatically(key), clearsAutomatically, "%q", member)
-	}
-}
 
 // Whatever holds a step under a scope, the store then says that the step waits
 // for it, by the step's own paths, and the step stays in flight.

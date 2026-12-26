@@ -116,12 +116,12 @@ type rootReadFailureCase struct {
 	root     statusStoreRoot
 	snapshot *syncstore.DriveStatusSnapshot
 	wantType string
-	want     statusConditionDescriptor
+	want     syncdomain.StatusText
 }
 
 func rootReadFailureCases() []rootReadFailureCase {
 	// Where the shared-folder text does not apply, the condition keeps its
-	// own text, which TestDescribeStatusCondition_CoversFamiliesAndFallback pins.
+	// own text, which TestDescribeStoredStatusCondition_TextOfEveryKey pins.
 	readBlocked := describeStatusCondition(syncdomain.ConditionRemoteReadDenied)
 
 	return []rootReadFailureCase{
@@ -130,7 +130,7 @@ func rootReadFailureCases() []rootReadFailureCase {
 			root:     statusStoreRootSharedFolder,
 			snapshot: rootReadIssueSnapshot(issueTypeRemoteRootNotFound, "/", ""),
 			wantType: issueTypeRemoteRootNotFound,
-			want: statusConditionDescriptor{
+			want: syncdomain.StatusText{
 				Title:  "Shared folder gone",
 				Reason: "This shared folder was deleted by its owner, or it is no longer shared with this account.",
 				Action: "Remove its shortcut from your OneDrive; that ends this report.",
@@ -141,7 +141,7 @@ func rootReadFailureCases() []rootReadFailureCase {
 			root:     statusStoreRootSharedFolder,
 			snapshot: rootReadIssueSnapshot(issueTypeRemoteReadDenied, "/", ""),
 			wantType: issueTypeRemoteReadDenied,
-			want: statusConditionDescriptor{
+			want: syncdomain.StatusText{
 				Title:  "Shared folder cannot be read",
 				Reason: "This account no longer has permission to read this shared folder.",
 				Action: "Ask the owner for access, or remove its shortcut from your OneDrive.",
@@ -152,7 +152,7 @@ func rootReadFailureCases() []rootReadFailureCase {
 			root:     statusStoreRootDrive,
 			snapshot: rootReadIssueSnapshot(issueTypeRemoteRootNotFound, "/", ""),
 			wantType: issueTypeRemoteRootNotFound,
-			want: statusConditionDescriptor{
+			want: syncdomain.StatusText{
 				Title:  "Synced folder not found",
 				Reason: "OneDrive answered that the folder this drive syncs was not found.",
 				Action: "Check on the OneDrive website that the folder still exists. If it is gone, " +
