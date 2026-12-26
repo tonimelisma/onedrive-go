@@ -21,6 +21,10 @@ import (
 // ErrNotFound is returned by Load when the token file does not exist.
 var ErrNotFound = errors.New("token file not found")
 
+// ErrInvalid is returned by Load when the token file was read and holds no
+// login that can be used.
+var ErrInvalid = errors.New("no usable login in the token file")
+
 // FilePerms restricts token files to owner-only read/write.
 const FilePerms = 0o600
 
@@ -34,7 +38,8 @@ type File struct {
 }
 
 // Load reads a saved token file from disk. Returns the OAuth token.
-// Returns ErrNotFound if the file does not exist.
+// Returns ErrNotFound if the file does not exist, ErrInvalid if what it holds
+// is no login.
 // Old bare oauth2.Token files (without the "token" wrapper) will fail with
 // "missing token field" — re-login is required.
 func Load(path string) (*oauth2.Token, error) {
@@ -58,15 +63,15 @@ func Load(path string) (*oauth2.Token, error) {
 	dec.DisallowUnknownFields()
 
 	if err := dec.Decode(&tf); err != nil {
-		return nil, fmt.Errorf("tokenfile: decoding %s: %w", path, err)
+		return nil, fmt.Errorf("tokenfile: decoding %s: %w: %w", path, ErrInvalid, err)
 	}
 
 	if tf.Token == nil {
-		return nil, fmt.Errorf("tokenfile: %s missing token field (re-login required)", path)
+		return nil, fmt.Errorf("tokenfile: %s missing token field: %w", path, ErrInvalid)
 	}
 
 	if tf.Token.AccessToken == "" && tf.Token.RefreshToken == "" {
-		return nil, fmt.Errorf("tokenfile: %s has empty credentials (re-login required)", path)
+		return nil, fmt.Errorf("tokenfile: %s has empty credentials: %w", path, ErrInvalid)
 	}
 
 	return tf.Token, nil

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -157,14 +156,14 @@ func discoverSharedTargetsForAccount(
 	client, err := runtime.BootstrapClient(tokenPath)
 	if err != nil {
 		logger.Debug("shared discovery token load failed", "account", account.String(), "error", err)
-		return nil, accountFinding{SignIn: signInFailureReason(err)}
+		return nil, accountFinding{SignIn: savedLoginReason(err)}
 	}
 	attachAccountAuthProof(client, newAuthProofRecorder(logger), account, "shared-discovery")
 
 	targets, err := searchSharedTargets(ctx, client, entry, logger)
-	if errors.Is(err, graph.ErrUnauthorized) {
+	if reason := graph.SignInReason(err); reason != "" {
 		logger.Debug("shared discovery rejected the saved login", "account", account.String(), "error", err)
-		return nil, accountFinding{SignIn: signInFailureReason(err)}
+		return nil, accountFinding{SignIn: reason}
 	}
 	if ctx.Err() != nil {
 		return nil, unknown

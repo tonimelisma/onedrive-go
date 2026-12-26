@@ -107,7 +107,8 @@ Two OAuth2 flows:
 
 Token refresh is automatic for normal token sources. Tokens are stored as JSON
 files via `tokenfile` package (strict JSON — rejects unknown fields).
-`tokenfile.Load` returns `ErrNotFound` sentinel (never nil,nil). Dry-run sync
+`tokenfile.Load` returns the `ErrNotFound` sentinel (never nil,nil), and
+`ErrInvalid` for a file it read that holds no login. Dry-run sync
 uses the same token source as live sync; silent refresh and the token-file
 write after it remain part of normal authenticated Graph access.
 The device-code boundary intentionally stays narrow: production calls

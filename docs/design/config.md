@@ -189,7 +189,7 @@ An account is in one of these situations, read from the durable facts above
 | logged in, drives configured | usable saved login + at least one configured drive |
 | logged in, no drive configured | usable saved login + zero configured drives |
 | sign-in missing | known account metadata/state remains but no usable saved login exists |
-| sign-in unusable | token file exists but the saved login is invalid or unreadable, or the token file cannot be checked at all (auth reason `saved_login_unreadable`, whose action names the data directory rather than `login`) |
+| sign-in unusable | token file exists but what it holds is no login (`invalid_saved_login`), or the token file cannot be read (auth reason `saved_login_unreadable`, whose action names the data directory rather than `login`) |
 | sign-in rejected by a sync | usable saved login plus a persisted catalog auth requirement |
 | `absent` | no durable account facts remain |
 
@@ -217,7 +217,7 @@ account currently has a usable saved login.
 | `logout` | delete saved login and all configured drive sections for the selected account |
 | `logout --purge` | `logout` durable mutations plus delete retained state DBs (after a running watch is told, under the store lock) and purge the selected account/drives from the catalog, using best-effort recovery when validated state cannot load |
 | external token deletion | removes saved login only; catalog/state may still keep the account known |
-| invalid/unreadable token file | keeps the saved-login file path but makes the account's sign-in unusable; a token file that cannot be checked (unreadable data directory) is the same situation with reason `saved_login_unreadable` |
+| invalid/unreadable token file | keeps the saved-login file path but makes the account's sign-in unusable; a token file that cannot be read is the same situation with reason `saved_login_unreadable` |
 | persisted catalog auth requirement creation | keeps other durable facts intact but marks its sign-in rejected by a sync |
 | successful authenticated proof | clears the persisted catalog auth requirement and returns the derived account state to the matching logged-in state |
 

@@ -11,6 +11,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
 
 // Sentinel errors for HTTP status code classification.
@@ -539,5 +542,26 @@ func classifyStatus(code int) error {
 		}
 
 		return nil
+	}
+}
+
+// SignInReason names why err, a failed request, token refresh or load of the
+// saved login, needs a new sign-in: there is no saved login, Microsoft expired
+// or revoked it, OneDrive rejected a request made with it, or its file holds
+// no login. It is empty for every other error, a file that cannot be read
+// included, which signing in does not mend. Whoever asks whether an error is a
+// sign-in to make asks this.
+func SignInReason(err error) authstate.Reason {
+	switch {
+	case errors.Is(err, ErrNotLoggedIn):
+		return authstate.ReasonMissingLogin
+	case errors.Is(err, ErrLoginExpired): // always with ErrUnauthorized
+		return authstate.ReasonSavedLoginExpired
+	case errors.Is(err, ErrUnauthorized):
+		return authstate.ReasonSyncAuthRejected
+	case errors.Is(err, tokenfile.ErrInvalid):
+		return authstate.ReasonInvalidSavedLogin
+	default:
+		return ""
 	}
 }

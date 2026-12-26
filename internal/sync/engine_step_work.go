@@ -87,7 +87,7 @@ func (flow *engineFlow) readItemLook(
 				options.Answers[read], learned[read] = entry, entry
 				flow.deps.logger.Debug("leaving an item alone until OneDrive reports it whole",
 					slog.String("item_id", read.Ref), slog.Any("error", err))
-			case ctx.Err() != nil || errors.Is(err, graph.ErrUnauthorized):
+			case ctx.Err() != nil || graph.SignInReason(err) != "":
 				return nil, fmt.Errorf("sync: reading an item on OneDrive that its listing left open: %w", err)
 			default:
 				missed[read] = true

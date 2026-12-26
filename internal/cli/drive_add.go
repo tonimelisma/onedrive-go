@@ -155,15 +155,11 @@ func addOwnDrive(ctx context.Context, w io.Writer, cfgPath string, cid driveid.C
 	return reportDriveAdd(w, cid, &enrolled)
 }
 
-// requireSavedLogin fails unless the token file at tokenPath exists: drive
-// add only enrolls a drive of an account that is signed in.
+// requireSavedLogin fails unless the token file at tokenPath holds a login:
+// drive add only enrolls a drive of an account that is signed in.
 func requireSavedLogin(tokenPath, email string) error {
-	tokenExists, err := managedPathExists(tokenPath)
-	if err != nil {
-		return fmt.Errorf("checking for the token file of %s: %w", email, err)
-	}
-	if !tokenExists {
-		return fmt.Errorf("no token file for %s — run 'onedrive-go login' first", email)
+	if err := graph.CheckSavedLogin(tokenPath); err != nil {
+		return fmt.Errorf("check the saved login of %s: %w", email, err)
 	}
 
 	return nil

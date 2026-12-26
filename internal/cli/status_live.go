@@ -107,7 +107,7 @@ func loadStatusLiveOverlay(
 		client, err := runtime.BootstrapClient(tokenPath)
 		if err != nil {
 			logger.Debug("status: loading sign-in for live overlay", "account", entry.Email, "error", err)
-			results[i] = &statusAccountLiveOverlay{SignIn: signInFailureReason(err)}
+			results[i] = &statusAccountLiveOverlay{SignIn: savedLoginReason(err)}
 			continue
 		}
 		attachAccountAuthProof(client, recorder, entry.AccountCanonicalID, "status")
@@ -226,7 +226,7 @@ func statusConfiguredDriveOverlay(
 ) (statusAccountLiveOverlay, error) {
 	user, err := client.Me(ctx)
 	if err != nil {
-		if errors.Is(err, graph.ErrUnauthorized) {
+		if graph.SignInReason(err) != "" {
 			return statusAccountLiveOverlay{
 				SignIn: markStatusAccountSignInRequired(ctx, entry.AccountCanonicalID, err, logger),
 			}, nil
@@ -244,7 +244,7 @@ func statusConfiguredDriveOverlay(
 	for _, cid := range entry.ConfiguredDriveIDs {
 		drive, found, err := fetchConfiguredStatusDrive(ctx, client, snapshot.Stored, cid)
 		if err != nil {
-			if errors.Is(err, graph.ErrUnauthorized) {
+			if graph.SignInReason(err) != "" {
 				overlay.SignIn = markStatusAccountSignInRequired(ctx, entry.AccountCanonicalID, err, logger)
 				return overlay, nil
 			}
@@ -274,7 +274,7 @@ func statusConfiguredDriveOverlay(
 // login of account, the owner of the token status asked with, and returns the
 // reason status shows for it.
 func markStatusAccountSignInRequired(ctx context.Context, account driveid.CanonicalID, err error, logger *slog.Logger) authstate.Reason {
-	reason := signInFailureReason(err)
+	reason := graph.SignInReason(err)
 	if markErr := config.MarkAccountAuthRequired(ctx, config.DefaultDataDir(), account, reason); markErr != nil {
 		logger.Warn("status: persisting account auth requirement", "account", account.String(), "error", markErr)
 	} else {

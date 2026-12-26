@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
@@ -176,6 +177,68 @@ func TestRunOnce_TheSignInRequirementIsTheSyncedAccountsAloneOfTwoAtOneAddress(t
 			required, err := eng.hasPersistedAccountAuthRequirement()
 			require.NoError(t, err)
 			assert.False(t, required, "the other account's requirement is not this engine's to revalidate")
+		})
+	}
+}
+
+// A saved login that ends while a sync runs fails at the token refresh,
+// before OneDrive is asked: the error carries no HTTP status, and is as fatal
+// as a 401. The run ends, the account is marked with why its login ended, and
+// no file is blamed.
+//
+// Validates: R-2.10.45, R-6.6.23
+func TestRunOnce_ASavedLoginThatEndsAtTheTokenRefreshEndsTheRun(t *testing.T) {
+	t.Parallel()
+
+	for reason, cause := range map[authstate.Reason]error{
+		authstate.ReasonSavedLoginExpired: graph.ErrLoginExpired,
+		authstate.ReasonMissingLogin:      graph.ErrNotLoggedIn,
+	} {
+		t.Run(string(reason), func(t *testing.T) {
+			t.Parallel()
+
+			mock := newRunOnceBidirectionalMock(driveid.New(syncfixture.EngineTestDriveID))
+			mock.UploadFn = func(
+				context.Context, driveid.ID, string, string, io.ReaderAt, int64, time.Time, graph.ProgressFunc,
+			) (*graph.Item, error) {
+				return nil, fmt.Errorf("refreshing access token: %w: %w", cause, graph.ErrUnauthorized)
+			}
+			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(inputs *engineInputs) {
+				inputs.DriveVerifier = mock
+			})
+			syncfixture.WriteLocalFile(t, syncRoot, "local.txt", "local content\n")
+
+			_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.ErrorIs(t, err, graph.ErrUnauthorized)
+			assert.Equal(t, reason, signInRequirementOf(t, eng, testEngineAccountCanonicalID()))
+			assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+		})
+	}
+}
+
+// A requirement status recorded, whatever its reason, is revalidated and
+// ended by the next start as one a sync recorded is.
+//
+// Validates: R-2.10.46
+func TestRunOnce_TheStartupProofEndsARequirementOfAnyReason(t *testing.T) {
+	t.Parallel()
+
+	for _, reason := range []authstate.Reason{
+		authstate.ReasonSyncAuthRejected, authstate.ReasonSavedLoginExpired, authstate.ReasonMissingLogin,
+	} {
+		t.Run(string(reason), func(t *testing.T) {
+			t.Parallel()
+
+			mock := newRunOnceBidirectionalMock(driveid.New(syncfixture.EngineTestDriveID))
+			eng, _ := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(inputs *engineInputs) {
+				inputs.DriveVerifier = mock
+			})
+			account := testEngineAccountCanonicalID()
+			require.NoError(t, config.MarkAccountAuthRequired(t.Context(), eng.dataDir, account, reason))
+
+			_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+			assert.Empty(t, signInRequirementOf(t, eng, account))
 		})
 	}
 }

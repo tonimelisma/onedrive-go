@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -102,27 +103,19 @@ func inspectSavedLogin(account driveid.CanonicalID, logger *slog.Logger) authsta
 
 		return reason
 	}
-	exists, err := managedPathExists(tokenPath)
-	if err != nil {
-		// Not "missing login": a sign-in would write to the same unreadable
-		// place, so the user is told to look at the directory instead.
-		logger.Warn("cannot check whether this account has a saved login",
-			"account", account.String(), "path", tokenPath, "error", err)
-
-		return authstate.ReasonSavedLoginUnreadable
-	}
-	if !exists {
-		return answer(authstate.ReasonMissingLogin, nil)
-	}
-
 	// Only check the file: the command loads the token for real later, and
 	// that load is the one that logs "loaded saved token".
-	err = graph.CheckSavedLogin(tokenPath)
+	err := graph.CheckSavedLogin(tokenPath)
 	if err == nil {
 		return answer("", nil)
 	}
+	reason := savedLoginReason(err)
+	if reason == authstate.ReasonSavedLoginUnreadable {
+		logger.Warn("cannot read this account's saved login",
+			"account", account.String(), "path", tokenPath, "error", err)
+	}
 
-	return answer(signInFailureReason(err), err)
+	return answer(reason, err)
 }
 
 // clearAccountAuthRequirement ends the sign-in requirement of account, if
@@ -197,21 +190,11 @@ func printAccountAuthRequirementsText(w io.Writer, items []accountAuthRequiremen
 	return nil
 }
 
-// signInFailureReason names why a token load or a request failed on the
-// saved login: there is none, Microsoft expired or revoked it, OneDrive
-// rejected a request made with it, or, for every other error, the login could
-// not be used.
-func signInFailureReason(err error) authstate.Reason {
-	switch {
-	case errors.Is(err, graph.ErrNotLoggedIn):
-		return authstate.ReasonMissingLogin
-	case errors.Is(err, graph.ErrLoginExpired):
-		return authstate.ReasonSavedLoginExpired
-	case errors.Is(err, graph.ErrUnauthorized):
-		return authstate.ReasonSyncAuthRejected
-	default:
-		return authstate.ReasonInvalidSavedLogin
-	}
+// savedLoginReason names why loading a saved login failed with err: one that
+// a sign-in does not mend could not be read, and the user is told to look at
+// the data directory instead.
+func savedLoginReason(err error) authstate.Reason {
+	return cmp.Or(graph.SignInReason(err), authstate.ReasonSavedLoginUnreadable)
 }
 
 func authErrorMessage(err error) string {
@@ -229,8 +212,8 @@ func authErrorMessage(err error) string {
 	case errors.Is(err, graph.ErrLoginConsumerNotEnabled):
 		return "Error: this app registration accepts only work or school accounts, not personal Microsoft accounts. " +
 			"Sign in with a work or school account, or use an app registration that allows personal accounts."
-	case errors.Is(err, graph.ErrNotLoggedIn), errors.Is(err, graph.ErrUnauthorized):
-		presentation := authReasonTextFor(signInFailureReason(err))
+	case isSignInRequired(err):
+		presentation := authReasonTextFor(graph.SignInReason(err))
 
 		return presentation.Title + ": " + presentation.Reason + " " + presentation.Action
 	default:
