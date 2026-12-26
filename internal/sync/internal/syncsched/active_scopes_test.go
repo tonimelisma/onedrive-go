@@ -30,7 +30,7 @@ func TestFindBlockingScope_TargetThrottlePriorityWins(t *testing.T) {
 		{Key: syncdomain.SKThrottleDrive(driveid.New("d"))},
 	}
 
-	got := FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "file.txt"))
+	got := FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "file.txt"), time.Time{})
 	assert.Equal(t, syncdomain.SKThrottleDrive(driveid.New("d")), got)
 }
 
@@ -54,7 +54,7 @@ func TestFindBlockingScope_PermDirPrefixMatch(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := FindBlockingScope(blocks, stepAt(syncexec.DownloadForTest, tt.path))
+			got := FindBlockingScope(blocks, stepAt(syncexec.DownloadForTest, tt.path), time.Time{})
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -98,7 +98,7 @@ func TestFindBlockingScope_PermRemote_IsRecursiveDownloadOnly(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, FindBlockingScope(blocks, tt.ta))
+			assert.Equal(t, tt.want, FindBlockingScope(blocks, tt.ta, time.Time{}))
 		})
 	}
 }
@@ -113,10 +113,10 @@ func TestFindBlockingScope_QuotaRouting(t *testing.T) {
 
 	assert.Equal(t,
 		syncdomain.SKQuotaOwn(),
-		FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "own.txt")),
+		FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "own.txt"), time.Time{}),
 	)
 	assert.True(t,
-		FindBlockingScope(blocks, stepAt(syncexec.DownloadForTest, "own.txt")).IsZero(),
+		FindBlockingScope(blocks, stepAt(syncexec.DownloadForTest, "own.txt"), time.Time{}).IsZero(),
 	)
 }
 
@@ -131,7 +131,7 @@ func TestFindBlockingScope_PrefersMoreSpecificPermissionBoundary(t *testing.T) {
 		{Key: child},
 	}
 
-	got := FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "Shared/TeamDocs/file.txt"))
+	got := FindBlockingScope(blocks, stepAt(syncexec.UploadForTest, "Shared/TeamDocs/file.txt"), time.Time{})
 	assert.Equal(t, child, got, "nested permission scopes should pick the most specific matching boundary")
 }
 
@@ -143,7 +143,7 @@ func TestFindBlockingScope_MoveSourceInsideBlockedSubtreeBlocksMove(t *testing.T
 	action := stepAt(syncexec.RemoteMoveForTest, "Shared/Allowed/destination.txt")
 	action.OldPath = "Shared/Blocked/source.txt"
 
-	got := FindBlockingScope([]syncdomain.ActiveScope{{Key: scopeKey}}, action)
+	got := FindBlockingScope([]syncdomain.ActiveScope{{Key: scopeKey}}, action, time.Time{})
 	assert.Equal(t, scopeKey, got)
 }
 
@@ -189,12 +189,48 @@ func TestFindBlockingScope_DiskLocal_DownloadsOnly(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(stepAt(tt.makes, "").Step.String(), func(t *testing.T) {
-			got := FindBlockingScope(blocks, stepAt(tt.makes, "file.txt"))
+			got := FindBlockingScope(blocks, stepAt(tt.makes, "file.txt"), time.Time{})
 			if tt.wantBlocked {
 				assert.Equal(t, syncdomain.SKDiskLocal(), got)
 			} else {
 				assert.True(t, got.IsZero())
 			}
+		})
+	}
+}
+
+// A step that several scopes block waits for the one whose time is the last to
+// come, whatever their ranks, and is no trial of a scope while another one has its
+// time to come.
+//
+// Validates: R-2.10.5, R-2.10.7, R-2.10.8
+func TestFindBlockingScope_TheLastTimeToComeWins(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	throttle, service := syncdomain.SKThrottleDrive(driveid.New("d")), syncdomain.SKService()
+	at := func(key syncdomain.ScopeKey, in time.Duration, allowance int) syncdomain.ActiveScope {
+		return syncdomain.ActiveScope{Key: key, NextTrialAt: now.Add(in), ReleaseAllowance: allowance}
+	}
+	for name, tt := range map[string]struct {
+		throttle, service syncdomain.ActiveScope
+		trial, want       syncdomain.ScopeKey
+	}{
+		"the later time":                         {at(throttle, time.Second, 0), at(service, time.Minute, 0), throttle, service},
+		"the later time, the other way round":    {at(throttle, time.Minute, 0), at(service, time.Second, 0), service, throttle},
+		"a time to come before one that came":    {at(throttle, 0, 0), at(service, time.Second, 0), throttle, service},
+		"both came, a trial":                     {at(throttle, -time.Second, 0), at(service, 0, 0), service, service},
+		"both came, no trial":                    {at(throttle, -time.Second, 0), at(service, 0, 0), syncdomain.ScopeKey{}, throttle},
+		"a ramp's time is none OneDrive gave":    {at(throttle, time.Second, 0), at(service, time.Minute, 4), service, throttle},
+		"a member of a ramp beside another ramp": {at(throttle, time.Minute, 4), at(service, time.Second, 4), service, service},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			work := stepAt(syncexec.UploadForTest, "file.txt")
+			work.Trial = tt.trial
+			assert.Equal(t, tt.want, FindBlockingScope([]syncdomain.ActiveScope{tt.throttle, tt.service}, work, now))
+			assert.Equal(t, tt.want, FindBlockingScope([]syncdomain.ActiveScope{tt.service, tt.throttle}, work, now))
 		})
 	}
 }

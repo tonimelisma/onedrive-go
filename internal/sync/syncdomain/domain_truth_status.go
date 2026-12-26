@@ -4,8 +4,14 @@ package syncdomain
 // to answer current-truth availability questions for one observation snapshot.
 type truthAvailabilityIndex struct {
 	observationByPath    map[string]ObservationIssueRow
-	localReadBoundaries  []ObservationIssueRow
-	remoteReadBoundaries []ObservationIssueRow
+	localReadBoundaries  []readBoundary
+	remoteReadBoundaries []readBoundary
+}
+
+// readBoundary is an issue that makes one side of a whole subtree unknown.
+type readBoundary struct {
+	covers    string // the path of the subtree
+	issueType IssueType
 }
 
 func NewTruthAvailabilityIndex(observationIssues []ObservationIssueRow) truthAvailabilityIndex {
@@ -36,8 +42,8 @@ func truthBlockingObservationByPath(observationIssues []ObservationIssueRow) map
 func pathTruthStatusForPath(
 	path string,
 	observationByPath map[string]ObservationIssueRow,
-	localReadBoundaries []ObservationIssueRow,
-	remoteReadBoundaries []ObservationIssueRow,
+	localReadBoundaries []readBoundary,
+	remoteReadBoundaries []readBoundary,
 ) PathTruthStatus {
 	observationIssue, hasObservationIssue := observationByPath[path]
 	localBoundary, hasLocalBoundary := mostSpecificObservationReadBoundary(path, localReadBoundaries)
@@ -46,14 +52,14 @@ func pathTruthStatusForPath(
 	var status PathTruthStatus
 	switch {
 	case hasLocalBoundary:
-		status.Local = localBoundary.IssueType
+		status.Local = localBoundary.issueType
 	case hasObservationIssue && ObservationIssueBlocksLocalTruth(observationIssue.IssueType):
 		status.Local = observationIssue.IssueType
 	}
 
 	switch {
 	case hasRemoteBoundary:
-		status.Remote = remoteBoundary.IssueType
+		status.Remote = remoteBoundary.issueType
 	case hasObservationIssue && observationIssueBlocksRemoteTruth(observationIssue.IssueType):
 		status.Remote = observationIssue.IssueType
 	}
@@ -80,7 +86,7 @@ type observationIssueTruthVerdict struct {
 	boundsRemoteSubtree bool
 }
 
-// truthVerdictForIssueType is the truth verdict of an issue type (issueFactsOf).
+// truthVerdictForIssueType is the truth verdict of an issue type (issueTable).
 func truthVerdictForIssueType(issueType IssueType) observationIssueTruthVerdict {
 	facts, _ := issueFactsOf(issueType)
 
@@ -110,45 +116,31 @@ func observationIssueBlocksRemoteTruth(issueType IssueType) bool {
 	return truthVerdictForIssueType(issueType).blocksRemote
 }
 
-func truthReadBoundaryIssues(observationIssues []ObservationIssueRow, local bool) []ObservationIssueRow {
-	if len(observationIssues) == 0 {
-		return nil
-	}
-
-	var boundaries []ObservationIssueRow
+func truthReadBoundaryIssues(observationIssues []ObservationIssueRow, local bool) []readBoundary {
+	var boundaries []readBoundary
 	for i := range observationIssues {
-		issue := observationIssues[i]
+		issue := &observationIssues[i]
 		switch {
-		case local && issue.ScopeKey.IsPermLocalRead():
-			boundaries = append(boundaries, issue)
-		case !local && (issue.ScopeKey.IsPermRemoteRead() || truthVerdictForIssueType(issue.IssueType).boundsRemoteSubtree):
-			boundaries = append(boundaries, issue)
+		case !local && truthVerdictForIssueType(issue.IssueType).boundsRemoteSubtree:
+			// A type that bounds the subtree by itself has no scope key: it
+			// covers its own path and everything beneath it.
+			boundaries = append(boundaries, readBoundary{covers: issue.Path, issueType: issue.IssueType})
+		case local && issue.ScopeKey.IsPermLocalRead(), !local && issue.ScopeKey.IsPermRemoteRead():
+			boundaries = append(boundaries, readBoundary{covers: issue.ScopeKey.CoveredPath(), issueType: issue.IssueType})
 		}
 	}
 
 	return boundaries
 }
 
-func mostSpecificObservationReadBoundary(
-	path string,
-	boundaries []ObservationIssueRow,
-) (ObservationIssueRow, bool) {
-	best := ObservationIssueRow{}
+func mostSpecificObservationReadBoundary(path string, boundaries []readBoundary) (readBoundary, bool) {
+	best := readBoundary{}
 	bestLen := -1
 
-	for i := range boundaries {
-		scopePath := boundaries[i].ScopeKey.CoveredPath()
-		if truthVerdictForIssueType(boundaries[i].IssueType).boundsRemoteSubtree {
-			// A type that bounds the subtree by itself has no scope key: it
-			// covers its own path and everything beneath it.
-			scopePath = boundaries[i].Path
-		}
-		if !PathInScope(path, scopePath) {
-			continue
-		}
-		if len(scopePath) > bestLen {
-			best = boundaries[i]
-			bestLen = len(scopePath)
+	for _, boundary := range boundaries {
+		if PathInScope(path, boundary.covers) && len(boundary.covers) > bestLen {
+			best = boundary
+			bestLen = len(boundary.covers)
 		}
 	}
 

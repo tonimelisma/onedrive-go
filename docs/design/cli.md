@@ -1083,11 +1083,13 @@ condition keys remain private implementation details.
   has keeps its reason: only a proven sign-in ends it
   (`TestAccountViewAdd_ChangesItsOwnAccountsNotices`)
 - the CLI translates sync-owned stored condition groups into public `Issues:`
-  sections and JSON `issues`, with user-facing titles, reasons, actions,
-  scope labels, ordering, and path sampling
+  sections and JSON `issues`, with the titles, reasons and actions of sync's
+  issue table (`WordsOfCondition`, sync-domain.md) and its own scope labels,
+  ordering, and path sampling
 - `status_sync_state.go` only assembles the high-level sync-state payload;
-  `status_condition_descriptors.go` owns the public issue presentation while
-  still keying descriptors from sync-owned `ConditionKey` values
+  `status_condition_descriptors.go` owns the public issue presentation, but
+  not the words of a condition. What a login sync saw rejected is told as in
+  `authReasonTextFor`, by that condition's reason and action
 - the caller says what a store's root is (`statusStoreRoot`): a configured
   drive's own root, or a shared folder below a drive (a shortcut child,
   `buildChildStatusDrive`). OneDrive's refusal to read a shared folder's root

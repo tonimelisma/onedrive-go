@@ -11,7 +11,8 @@ import (
 
 // admitReady returns, queued, the ready steps that can go to a worker now, and
 // holds the rest: one that failed until its retry time, one an active scope
-// blocks under that scope, unless it is the scope's trial. A stopping run admits
+// blocks under that scope, unless it is the scope's trial and no other scope that
+// blocks it has its time still to come. A stopping run admits
 // nothing (isStoppingRun): the ready set comes back as it is, for the caller to
 // complete as shutdown.
 func (flow *engineFlow) admitReady(ctx context.Context, ready []*syncexec.StepWork) []*syncexec.StepWork {

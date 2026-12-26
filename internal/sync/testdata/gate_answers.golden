@@ -299,9 +299,9 @@
 1m45s c ok
 1m45s d ok
 1m45s e ok
- 2m0s f ok
- 2m0s g ok
- 2m0s h ok
+1m45s f ok
+1m45s g ok
+1m45s h ok
 == service without a time, then 429
    0s a 500
    0s b 500
@@ -406,7 +406,7 @@
 1m45s e ok
 1m45s f ok
 1m45s g ok
- 2m0s h ok
+1m45s h ok
 == service without a time, then ok 503+45
    0s a 500
    0s b 500
@@ -487,9 +487,8 @@
 1m45s d ok
 1m45s e ok
 1m45s f ok
-1m45s left 2, failed 0, quota_exceeded 2
- 2m5s g ok
- 2m5s h ok
+1m45s g ok
+1m45s h ok
 == quota, then 429
    0s a ok
    0s b 507
@@ -520,9 +519,8 @@
 1m45s d ok
 1m45s e ok
 1m45s f ok
-1m45s left 2, failed 0, quota_exceeded 2
- 2m5s g ok
- 2m5s h ok
+1m45s g ok
+1m45s h ok
 == quota, then 500
    0s a ok
    0s b 507
@@ -611,11 +609,10 @@
  1m0s c ok
  1m0s d 429+45
 1m45s d ok
-1m45s left 4, failed 0, quota_exceeded 4
- 2m5s e ok
- 2m5s f ok
- 2m5s g ok
- 2m5s h ok
+1m45s e ok
+1m45s f ok
+1m45s g ok
+1m45s h ok
 == quota, then ok 503+45
    0s a ok
    0s b 507
@@ -631,8 +628,7 @@
 1m45s e ok
 1m45s f ok
 1m45s g ok
-1m45s left 1, failed 0, quota_exceeded 1
- 2m5s h ok
+1m45s h ok
 == quota, then ok 500 400 stale
    0s a ok
    0s b 507

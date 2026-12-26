@@ -276,7 +276,7 @@ compact current-policy companion for recurring families.
 |---------|-------|
 | Runtime failure class | `internal/errclass` + `internal/sync/engine_result_classify.go` |
 | Sync-domain condition key and stored-condition grouping | `internal/sync/syncdomain/condition_keys.go` + `internal/sync/syncstore/condition_projection.go` |
-| Status title/reason/action rendering | `internal/cli/status_condition_descriptors.go` |
+| Words of a condition (label, status title/reason/action) | `internal/sync/syncdomain/issue_table.go`, rendered by `internal/cli/status_condition_descriptors.go` |
 | Durable sync status facts | `internal/sync` SQLite tables (`observation_issues`, `retry_work`, `waiting_work`, `block_scopes`) plus catalog-owned account auth state |
 | Account/auth presentation | `internal/authstate` names the reasons, `graph.SignInReason` reads an error's, `internal/cli/auth_reason_text.go` words them, `internal/cli/account_view.go` applies them to an account |
 | Read-only status snapshot | `internal/sync/syncstore/store_inspect.go` |

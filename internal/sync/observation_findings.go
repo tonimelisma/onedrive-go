@@ -87,6 +87,6 @@ func rootReadFailureIssueType(err error) (issueType syncdomain.IssueType, ok boo
 // found", or the reverse) and a read that succeeds clears either.
 func newRemoteObservationFindingsBatch() syncdomain.ObservationFindingsBatch {
 	return syncdomain.ObservationFindingsBatch{
-		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueRemoteReadDenied, syncdomain.IssueRemoteRootNotFound},
+		ManagedIssueTypes: syncdomain.RootObservationManagedIssueTypes(),
 	}
 }

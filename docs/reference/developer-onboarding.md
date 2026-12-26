@@ -484,7 +484,7 @@ A new developer should know where truth lives before changing any behavior.
 | Remote truth | Microsoft Graph / OneDrive | Observed through `internal/graph` |
 | Graph HTTP policy | `internal/graphtransport` | Shared runtime transport policy, not user config |
 | Graph session/runtime reuse | `internal/driveops.SessionRuntime` | Command-scoped bootstrap, interactive, and sync client reuse |
-| Status title/reason/action rendering | `internal/cli/status_condition_descriptors.go` | Final human-facing status copy belongs to the CLI |
+| Words of a condition (label, status title/reason/action) | `internal/sync/syncdomain/issue_table.go` | One row per kind of issue; the CLI renders it |
 | Read-only sync status snapshot | `internal/sync` store inspection helpers | Raw durable status facts stay in sync-owned read paths |
 | Per-drive sync state | `internal/sync` SQLite DB | One DB per drive |
 | Remote observation mirror | `remote_state` view of `remote_tree` | Latest observed remote truth |
