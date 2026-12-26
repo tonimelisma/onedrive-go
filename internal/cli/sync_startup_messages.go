@@ -40,12 +40,13 @@ func formatStartupResultMessage(result *multisync.MountStartupResult) string {
 }
 
 // startupSignInAdvice ends the message of a drive that could not start with
-// the command that signs its account in, "" when signing in would not help.
+// the command that signs its account in or records its drive ID, "" when neither
+// would help.
 func startupSignInAdvice(err error) string {
 	var unknown *driveops.UnknownDriveError
 	switch {
 	case errors.As(err, &unknown):
-		return "; run " + setUpDriveCommands(unknown)
+		return "; to set it up again, run: " + setUpDriveCommand(unknown)
 	case isSignInRequired(err):
 		return "; run 'onedrive-go login' first"
 	default:

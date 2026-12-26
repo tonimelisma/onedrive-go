@@ -62,6 +62,9 @@ type AccountClients struct {
 // MountSessionConfig is the mount-owned identity required to create an
 // authenticated interactive or sync session.
 type MountSessionConfig struct {
+	// Drive is the configured drive the session is for, zero for a folder shared
+	// with one, which has no ID of its own.
+	Drive               driveid.CanonicalID
 	TokenOwnerCanonical driveid.CanonicalID
 	DriveID             driveid.ID
 	RemoteRootItemID    string
@@ -197,20 +200,25 @@ func (r *SessionRuntime) InteractiveSession(mount *MountSessionConfig) (*MountSe
 	return NewMountSession(session, mount.RemoteRootItemID), nil
 }
 
-// UnknownDriveError is a session asked for a drive whose record holds no
-// OneDrive drive ID, which a missing or damaged saved login leaves behind.
-// Signing in again records it.
+// UnknownDriveError is a session asked for Drive, a drive of the account at
+// AccountEmail, whose record holds no OneDrive drive ID. A sign-in records the
+// ID of an account's own drive, and `drive add` that of a SharePoint library.
 type UnknownDriveError struct {
+	Drive        driveid.CanonicalID
 	AccountEmail string
 }
 
 func (e *UnknownDriveError) Error() string {
-	return "no OneDrive drive ID is recorded for " + e.AccountEmail
+	return "no OneDrive drive ID is recorded for " + e.Drive.String()
 }
 
 // errMountConfigRequired is a session constructor called without the mount it
 // is for.
 var errMountConfigRequired = errors.New("mount session config is required")
+
+// errSharedFolderDriveUnknown is a folder shared with a drive of which it is not
+// known what drive holds it.
+var errSharedFolderDriveUnknown = errors.New("no OneDrive drive ID is known for the shared folder")
 
 // errDriveAccountUnknown is a shared drive whose account the catalog does not
 // have, so no saved sign-in is known for it.
@@ -240,7 +248,11 @@ func (r *SessionRuntime) session(
 	}
 
 	if mount.DriveID.IsZero() {
-		return nil, &UnknownDriveError{AccountEmail: mount.AccountEmail}
+		if mount.Drive.IsZero() {
+			return nil, errSharedFolderDriveUnknown
+		}
+
+		return nil, &UnknownDriveError{Drive: mount.Drive, AccountEmail: mount.AccountEmail}
 	}
 
 	r.logger.Debug("session created",

@@ -376,6 +376,7 @@ func (m *mountSpec) label() string {
 
 func (m *mountSpec) syncSessionConfig() *driveops.MountSessionConfig {
 	return &driveops.MountSessionConfig{
+		Drive:               m.parentCanonicalID(),
 		TokenOwnerCanonical: m.tokenOwnerCanonical(),
 		DriveID:             m.remoteDriveID(),
 		RemoteRootItemID:    m.remoteRootItemID(),
