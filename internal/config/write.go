@@ -167,15 +167,19 @@ type driveKey struct {
 }
 
 // newDriveKey renders value for a drive-section key by the kind of value the
-// Drive struct (driveKeyTypes) says the key holds. A bool key takes "true" or
+// Drive struct (tomlFields) says the key holds. A bool key takes "true" or
 // "false", written bare; a string key is always written as a TOML string, so
 // a display name "true" stays a name. A list key cannot be given one value,
 // and a key the schema does not have is refused: the strict load would refuse
 // the file it produced.
 func newDriveKey(name, value string) (driveKey, error) {
-	valueType, known := driveKeyTypes()[name]
+	field, known := tomlFields(reflect.TypeFor[Drive]())[name]
 	if !known {
 		return driveKey{}, fmt.Errorf("drive key %q is not a drive setting", name)
+	}
+	valueType := field.Type
+	if valueType.Kind() == reflect.Pointer {
+		valueType = valueType.Elem()
 	}
 
 	switch valueType {

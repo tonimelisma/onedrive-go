@@ -17,7 +17,7 @@ import (
 // validateDrives checks all drive-level constraints on the configured values:
 // per-drive setting validity, sync_dir uniqueness and overlap, and a sync_dir
 // that meets a folder the client keeps for itself. Canonical ID format is
-// already validated at parse time (decodeDriveSections).
+// already validated at parse time (decodeConfig).
 func validateDrives(cfg *Config) []error {
 	if len(cfg.Drives) == 0 {
 		return nil // no drives is valid (user hasn't logged in yet)
