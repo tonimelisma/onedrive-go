@@ -208,6 +208,18 @@ func TestMainWithWriters_ConfigErrorExits78(t *testing.T) {
 }
 
 // Validates: R-6.6.31
+func TestResume_WithoutADriveIsAConfigError(t *testing.T) {
+	setTestDriveHome(t)
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+
+	var stdout, stderr bytes.Buffer
+	exitCode := mainWithWriters([]string{"--config", cfgPath, "resume"}, &stdout, &stderr)
+
+	assert.Equal(t, exitConfigInvalid, exitCode)
+	assert.Contains(t, stderr.String(), config.ErrNoDrives.Error())
+}
+
+// Validates: R-6.6.31
 func TestMainWithWriters_SignInRequiredExits77(t *testing.T) {
 	setTestDriveHome(t)
 

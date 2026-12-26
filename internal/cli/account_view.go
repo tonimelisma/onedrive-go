@@ -16,18 +16,17 @@ import (
 type accountView struct {
 	// AccountCanonicalID names the account, and with it the one saved login
 	// the account has.
-	AccountCanonicalID    driveid.CanonicalID
-	Email                 string
-	DriveType             string
-	DisplayName           string
-	OrgName               string
-	Configured            bool
-	ConfiguredDriveIDs    []driveid.CanonicalID
-	StateDBCount          int
-	SavedLoginReason      authstate.Reason
-	AuthRequirementReason authstate.Reason
-	// SignIn is why the account needs a sign-in, empty when it needs none.
-	SignIn authstate.Reason
+	AccountCanonicalID driveid.CanonicalID
+	Email              string
+	DriveType          string
+	DisplayName        string
+	OrgName            string
+	Configured         bool
+	ConfiguredDriveIDs []driveid.CanonicalID
+	StateDBCount       int
+	// SavedLoginReason and SignIn are what accountSignIn says of the account.
+	SavedLoginReason authstate.Reason
+	SignIn           authstate.Reason
 	// Degraded are the live sources that did not answer for the account.
 	Degraded []string
 }
@@ -85,8 +84,8 @@ func buildAccountViews(
 			return nil, fmt.Errorf("discover state databases for %s: %w", view.Email, err)
 		}
 		view.StateDBCount = len(statePaths)
-		view.SavedLoginReason = inspectSavedLogin(view.AccountCanonicalID, logger)
-		view.SignIn = cmp.Or(view.SavedLoginReason, view.AuthRequirementReason)
+		account := stored.Accounts[view.AccountCanonicalID.String()]
+		view.SavedLoginReason, view.SignIn = accountSignIn(&account, view.AccountCanonicalID, logger)
 
 		result = append(result, *view)
 	}
@@ -95,8 +94,7 @@ func buildAccountViews(
 }
 
 // populateStoredAccounts makes one view per catalog account, keyed by
-// its canonical ID, with the account's names, drive type, sign-in requirement
-// and its own saved login.
+// its canonical ID, with the account's names and drive type.
 func populateStoredAccounts(stored *config.Catalog) map[string]*accountView {
 	byKey := make(map[string]*accountView, len(stored.Accounts))
 	for _, key := range stored.SortedAccountKeys() {
@@ -109,12 +107,11 @@ func populateStoredAccounts(stored *config.Catalog) map[string]*accountView {
 		}
 
 		byKey[accountCID.String()] = &accountView{
-			AccountCanonicalID:    accountCID,
-			Email:                 stored.AccountLabel(accountCID),
-			DriveType:             cmp.Or(account.DriveType, accountCID.DriveType()),
-			DisplayName:           account.DisplayName,
-			OrgName:               account.OrgName,
-			AuthRequirementReason: account.AuthRequirementReason,
+			AccountCanonicalID: accountCID,
+			Email:              stored.AccountLabel(accountCID),
+			DriveType:          cmp.Or(account.DriveType, accountCID.DriveType()),
+			DisplayName:        account.DisplayName,
+			OrgName:            account.OrgName,
 		}
 	}
 

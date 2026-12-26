@@ -47,7 +47,7 @@ func TestAccountView_SelectableForLogout(t *testing.T) {
 		},
 		{
 			name:       "login rejected by a sync",
-			entry:      accountView{Email: "rejected@example.com", AuthRequirementReason: authstate.ReasonSyncAuthRejected},
+			entry:      accountView{Email: "rejected@example.com", SignIn: authstate.ReasonSyncAuthRejected},
 			selectable: true,
 		},
 	}

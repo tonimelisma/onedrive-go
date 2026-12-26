@@ -2,9 +2,7 @@ package config
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -230,31 +228,6 @@ func LoadHasPersistedAccountAuthRequirement(dataDir string, account driveid.Cano
 	return HasPersistedAccountAuthRequirement(catalog, account), nil
 }
 
-// AuthenticatedAccounts returns the catalog's accounts that still have a
-// token file, sorted.
-func AuthenticatedAccounts(dataDir string) ([]driveid.CanonicalID, error) {
-	catalog, err := LoadCatalogForDataDir(dataDir)
-	if err != nil {
-		return nil, err
-	}
-
-	var accounts []driveid.CanonicalID
-	for _, key := range catalog.SortedAccountKeys() {
-		account := catalog.Accounts[key]
-		accountCID, hasID := account.ID()
-		if !hasID {
-			return nil, fmt.Errorf("catalog account %q holds no canonical ID", key)
-		}
-
-		if !catalogTokenPathExists(DriveTokenPath(accountCID)) {
-			continue
-		}
-		accounts = append(accounts, accountCID)
-	}
-
-	return accounts, nil
-}
-
 func accountOwnsPrimaryDrive(catalog *Catalog, accountCID, driveCID driveid.CanonicalID) bool {
 	if accountCID.IsZero() || driveCID.IsZero() {
 		return false
@@ -266,13 +239,4 @@ func accountOwnsPrimaryDrive(catalog *Catalog, accountCID, driveCID driveid.Cano
 	}
 
 	return account.PrimaryDriveCanonical == driveCID.String()
-}
-
-// catalogTokenPathExists reports whether a token file may be on disk: only a
-// file that is certainly missing counts as absent, so an unreadable data
-// directory never hides an account. It stats the file; the token is never
-// read here.
-func catalogTokenPathExists(path string) bool {
-	_, err := statManagedPath(path)
-	return err == nil || !errors.Is(err, os.ErrNotExist)
 }

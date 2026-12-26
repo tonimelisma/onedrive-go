@@ -987,7 +987,6 @@ lock only saves a request
 `TestRefresh_LockWaitEndsWithTheCallersDeadline`,
 `TestAcquireLock_ExcludesAnotherHandleUntilReleased`,
 `TestAcquireLock_ExcludesAnotherProcess`,
-`TestDiscoverCIDFiles_SkipsTheSignInLockFile`,
 `TestInstall_WaitsForTheLock`, `TestLogout_NotifiesDaemon`). A failed
 enrollment's undo puts back the sign-in the install replaced, read under the
 install's lock, and waits for the lock even when the login was canceled

@@ -13,44 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
-
-func TestDiscoverCIDFiles_EmptyDir(t *testing.T) {
-	dir := t.TempDir()
-	ids, err := discoverCIDFiles(dir, slog.Default())
-	require.NoError(t, err)
-	assert.Nil(t, ids)
-}
-
-func TestDiscoverCIDFiles_SortedOutput(t *testing.T) {
-	dir := t.TempDir()
-
-	// Write files in reverse alphabetical order — output should be sorted.
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "token_personal_z-example-com.json"), []byte(`{}`), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "token_personal_a-example-com.json"), []byte(`{}`), 0o600))
-
-	ids, err := discoverCIDFiles(dir, slog.Default())
-	require.NoError(t, err)
-	require.Len(t, ids, 2)
-	assert.Equal(t, "personal:a-example-com", ids[0].String())
-	assert.Equal(t, "personal:z-example-com", ids[1].String())
-}
-
-// Validates: R-6.8.30
-//
-// The lock file beside a sign-in file is never read as a sign-in.
-func TestDiscoverCIDFiles_SkipsTheSignInLockFile(t *testing.T) {
-	dir := t.TempDir()
-	signIn := filepath.Join(dir, "token_personal_locked-example-com.json")
-	require.NoError(t, os.WriteFile(signIn, []byte(`{}`), 0o600))
-	require.NoError(t, os.WriteFile(signIn+tokenfile.LockSuffix, nil, 0o600))
-
-	ids, err := discoverCIDFiles(dir, slog.Default())
-	require.NoError(t, err)
-	require.Len(t, ids, 1)
-	assert.Equal(t, "personal:locked-example-com", ids[0].String())
-}
 
 func TestDiscoverAccountStateDBs_NoAccountHasNone(t *testing.T) {
 	dir := t.TempDir()
@@ -61,52 +24,33 @@ func TestDiscoverAccountStateDBs_NoAccountHasNone(t *testing.T) {
 	assert.Nil(t, paths)
 }
 
-// Validates: R-6.6.28
+// A data directory that cannot be listed is not one without state databases. It
+// is a Warn and an error naming the directory; only a directory that does not
+// exist yet has none.
 //
-// A data directory that cannot be listed is not "no accounts", which would send
-// the user to sign in again. It is a Warn and an error naming the directory;
-// only a directory that does not exist yet is an empty result.
-func TestDiscoverCIDFiles_ReadDirError(t *testing.T) {
+// Validates: R-6.6.28
+func TestDiscoverAccountStateDBs_ReadDirError(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	discover := func(dir string, readErr error) ([]string, error) {
+		return discoverAccountStateDBs(dir, driveid.MustCanonicalID("personal:abc"), logger, configIO{
+			readManagedDir: func(path string) ([]os.DirEntry, error) {
+				return nil, fmt.Errorf("reading managed directory %s: %w", path, readErr)
+			},
+		})
+	}
 
-	ids, err := discoverCIDFilesWithIO("/data", logger, configIO{
-		readManagedDir: func(path string) ([]os.DirEntry, error) {
-			return nil, fmt.Errorf("reading managed directory %s: %w", path, fs.ErrPermission)
-		},
-	})
+	paths, err := discover("/missing", fs.ErrNotExist)
+	require.NoError(t, err)
+	assert.Nil(t, paths)
+	assert.NotContains(t, logBuf.String(), "level=WARN")
 
+	paths, err = discover("/data", fs.ErrPermission)
 	require.ErrorIs(t, err, fs.ErrPermission)
-	assert.Contains(t, err.Error(), "cannot read the data directory /data")
-	assert.Nil(t, ids)
-	assert.Contains(t, logBuf.String(), "level=WARN")
-	assert.Contains(t, logBuf.String(), "cannot read the data directory")
-
-	logBuf.Reset()
-	paths, err := discoverAccountStateDBs("/data", driveid.MustCanonicalID("personal:abc"), logger, configIO{
-		readManagedDir: func(path string) ([]os.DirEntry, error) {
-			return nil, fmt.Errorf("reading managed directory %s: %w", path, fs.ErrPermission)
-		},
-	})
-	require.ErrorIs(t, err, fs.ErrPermission)
+	require.ErrorContains(t, err, "cannot read the data directory /data")
 	assert.Nil(t, paths)
 	assert.Contains(t, logBuf.String(), "level=WARN")
-}
-
-// Validates: R-6.6.28
-func TestDiscoverCIDFiles_MissingDataDirIsNotAnError(t *testing.T) {
-	var logBuf bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-
-	ids, err := discoverCIDFilesWithIO("/missing", logger, configIO{
-		readManagedDir: func(path string) ([]os.DirEntry, error) {
-			return nil, fmt.Errorf("opening managed directory %s: %w", path, fs.ErrNotExist)
-		},
-	})
-
-	require.NoError(t, err)
-	assert.Nil(t, ids)
-	assert.NotContains(t, logBuf.String(), "level=WARN")
+	assert.Contains(t, logBuf.String(), "cannot read the data directory")
 }
 
 // An account's state DB is found by the account ID its name holds, which is

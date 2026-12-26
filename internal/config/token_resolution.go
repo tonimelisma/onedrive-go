@@ -7,6 +7,12 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
+// A token file is named token_{type}_{account ID}.json for the account it signs in.
+const (
+	tokenFilePrefix = "token_"
+	tokenFileSuffix = ".json"
+)
+
 // DriveTokenPath returns the token file path for a canonical drive ID.
 // Personal and business drives have their own token. SharePoint drives
 // share the business account's token (same OAuth session). Shared drives

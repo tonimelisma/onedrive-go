@@ -181,7 +181,7 @@ func runSyncDaemon(ctx context.Context, run *syncDaemonRun) (err error) {
 	}
 
 	if len(drives) == 0 {
-		return errNoDrivesConfigured()
+		return config.ErrNoDrives
 	}
 	standaloneSelection := standaloneMountSelectionFromResolvedDrives(drives)
 	logStandaloneSelection(&standaloneSelection, logger)
