@@ -67,9 +67,9 @@ func requireNoTrigger(t *testing.T, triggers <-chan string, ticks chan<- time.Ti
 	}
 }
 
-// Regression: a running watch reloaded the config only on control-socket
-// requests, so hand edits (ignored_dirs, websocket = true) were silently
-// ignored until restart. The test drives the polls itself, so a check that
+// A running watch reloads the config after a hand edit (ignored_dirs,
+// websocket = true) and on SIGHUP, not only on control-socket requests. The
+// test drives the polls itself, so a check that
 // an unchanged file does not reload reads the triggers of polls that ended.
 //
 // Validates: R-4.4.3, R-6.10.10
@@ -136,9 +136,9 @@ func TestWatchConfigReloadTriggers_PollsOnItsIntervalWithoutInjectedTicks(t *tes
 	assert.Equal(t, "config file changed", synctest.ReceiveWithin(t, triggers, "a reload trigger for the changed config file"))
 }
 
-// Regression: a poll landing between an in-place write's truncate and its
-// write reloaded the empty file, warned that it did not parse, and reloaded
-// again once the write finished (stress-run flake of the test above).
+// A poll that lands between an in-place write's truncate and its write does not
+// reload the empty file, which would warn that it does not parse and reload
+// again once the write is done.
 //
 // Validates: R-4.4.3
 func TestConfigFilePoll_ReloadsOnlySettledVersions(t *testing.T) {

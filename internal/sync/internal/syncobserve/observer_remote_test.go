@@ -1574,10 +1574,9 @@ func TestWatch_EveryPollHandsOverTheTimeItBegan(t *testing.T) {
 	assert.Equal(t, "token-1", watch.position, "the poll that returned nothing keeps the token")
 }
 
-// Regression: a delta window whose only items are deletes of never-synced
-// items converts to zero events. Treating that like an empty window kept the
-// old token, so every poll replayed the same deletes forever (and warned about
-// them each time). The window did carry items, so the token must advance.
+// A delta window whose only items are deletes of never-synced items converts to
+// zero events, but it did carry items, so the token must advance: kept like an
+// empty window's, it would replay the same deletes at every poll.
 //
 // Validates: R-2.1.2
 //

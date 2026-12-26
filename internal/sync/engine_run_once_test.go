@@ -1143,8 +1143,8 @@ func TestRunOnce_DeltaExpired_AutoRetry(t *testing.T) {
 
 // TestRunOnce_EmptyPlan_NoPanic verifies that when changes exist but all
 // reconcile to no-op actions (producing an empty plan), the engine does not
-// deadlock. Regression test for: empty plan left the runtime without any
-// dispatchable work but the execution loop failed to recognize quiescence.
+// deadlock: the execution loop recognizes a runtime without any dispatchable
+// work as done.
 func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 	t.Parallel()
 
@@ -1502,10 +1502,9 @@ func TestRunOnce_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T) {
 	assert.False(t, found)
 }
 
-// Regression: a remote_state row for an item that was never synced (here one
-// whose name the local filesystem cannot store) outlived the item on
-// OneDrive, because a full rescan only looked at what was synced.
-// status showed "Syncing" with a phantom remote change indefinitely.
+// A full rescan drops the remote_state row of an item that is gone from
+// OneDrive also when it was never synced (here one whose name the local
+// filesystem cannot store): status would show it as a remote change forever.
 //
 // Validates: R-2.17.2
 func TestRunOnce_FullRescanDropsUnsyncedRemoteStateThatIsGone(t *testing.T) {

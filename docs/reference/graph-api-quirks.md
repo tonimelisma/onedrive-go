@@ -648,8 +648,7 @@ Runtime policy:
 
 ### Transient 504 `ProfileException` on `/me` During Strict Auth Preflight
 
-Strict auth preflight used to treat `GET /me` as a one-shot proof while only
-polling `/me/drives`. Local verifier evidence on April 9, 2026 broadened the
+Local verifier evidence on April 9, 2026 broadened the
 auth-preflight quirk family: `GET /me` returned HTTP 504 `GatewayTimeout` with
 message `ProfileException` for
 `TestE2E_AuthPreflight_Fast/drive-2`, request ID

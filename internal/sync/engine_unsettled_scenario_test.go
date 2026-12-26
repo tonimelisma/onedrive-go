@@ -18,10 +18,10 @@ import (
 // Validates: R-2.17.6
 //
 // The user moved a file away and made a folder at its name, while OneDrive
-// respelled the name in case only. The file's move to the new spelling
-// waited for the folder to leave and the folder for the file, on every sync
-// (model test seeds 810114, 700933 and 810515). OneDrive's respelling is of
-// the name the file leaves, so the user's move is kept.
+// respelled the name in case only. OneDrive's respelling is of the name the file
+// leaves, so the user's move is kept: a move to the new spelling would wait for
+// the folder to leave and the folder for the file, on every sync (model test
+// seeds 810114, 700933 and 810515).
 func TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive(t *testing.T) {
 	t.Parallel()
 
@@ -77,11 +77,11 @@ func TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive(t *testing.T) {
 // Validates: R-2.17.6
 //
 // One side deleted a folder and moved the folder above it, while the other
-// side moved a synced file into it or edited one that left it. The delete ran
-// ahead of the move, the check of what it removes refused it, and all that
-// waited for it waited too, on every sync (model test seeds 700169, 810567,
-// 810695, 811277 and 701033). The folder above moves first now, and the next
-// pass decides the folder at its new path.
+// side moved a synced file into it or edited one that left it. The folder above
+// moves first, and the next pass decides the folder at its new path: a delete
+// ahead of the move would be refused by the check of what it removes, and hold
+// all that waits for it, on every sync (model test seeds 700169, 810567, 810695,
+// 811277 and 701033).
 func TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt(t *testing.T) {
 	t.Parallel()
 
@@ -173,9 +173,9 @@ func TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt(t *
 //
 // OneDrive reports a deleted folder alone, so a file swapped into the folder
 // before the delete keeps its row at its old path. When the folder of that
-// old path moved in the same window, the row it carried along met the file
-// that took its name, and the failed write stopped every pass (model test
-// seeds 700981 and 812218: "UNIQUE constraint failed: remote_state.path").
+// old path moved in the same window, the row it carries along meets the file that
+// took its name, which must not fail the write and with it every pass (model
+// test seeds 700981 and 812218).
 func TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive(t *testing.T) {
 	t.Parallel()
 
@@ -207,7 +207,7 @@ func TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive(t *testing.T)
 // A synced file has a second synced name here, a hard link, and both names
 // go while a new one appears: the file was renamed once, so one item moves
 // to the new name and the other is deleted. Paired with both items, the new
-// name was planned as the end of two moves, on every pass (model test seed
+// name would be planned as the end of two moves, on every pass (model test seed
 // 812192).
 func TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem(t *testing.T) {
 	t.Parallel()
@@ -240,8 +240,8 @@ func TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem(t *testing.T) {
 // another changed only in case. The changed name is the item it respells, not
 // the deleted one's: OneDrive compares names without case, so no other item
 // can take the name while the respelled one holds it, and that one's delete
-// waited for the name's own content to arrive, on every pass (model test seed
-// 3050127).
+// would wait for the name's own content to arrive, on every pass (model test
+// seed 3050127).
 func TestRunOnce_ARespelledHardLinkKeepsItsItemWhenAnotherNameOfItGoes(t *testing.T) {
 	t.Parallel()
 
@@ -290,8 +290,8 @@ func TestRunOnce_ARespelledHardLinkKeepsItsItemWhenAnotherNameOfItGoes(t *testin
 //
 // OneDrive edited a file and moved it into a folder both sides renamed
 // differently. The file's download follows its own move here, to where the
-// folder ends up; sent to where the folder still was, it found nothing to
-// replace there, and the folder's move and the file's waited for it on every
+// folder ends up; sent to where the folder still was, it would find nothing to
+// replace there, and the folder's move and the file's would wait for it on every
 // sync (model test seed 361014).
 func TestRunOnce_AFileEditedAndMovedIntoAFolderRenamedOnBothSidesLands(t *testing.T) {
 	t.Parallel()
@@ -320,7 +320,7 @@ func TestRunOnce_AFileEditedAndMovedIntoAFolderRenamedOnBothSidesLands(t *testin
 // while OneDrive moved q into x. The empty folder gives way to x coming back:
 // it holds nothing, so its delete waits for no delete below its path. Waiting
 // for OneDrive's delete of the synced x/a.txt, which waits for x to be back,
-// it closed a cycle that every sync dropped whole (model test seed 700905).
+// it would close a cycle that every sync drops whole (model test seed 700905).
 func TestRunOnce_AnEmptyFolderGivesWayToAFolderWhoseFileWasReplacedHere(t *testing.T) {
 	t.Parallel()
 
@@ -351,10 +351,10 @@ func TestRunOnce_AnEmptyFolderGivesWayToAFolderWhoseFileWasReplacedHere(t *testi
 //
 // Two names of one file here, hard links synced as two items: one name was
 // moved into a new folder that took the other's path, whose item goes. The
-// delete of the other item on OneDrive waited for an upload of its content,
-// which sits here at the moved name, while the move brings the first item,
-// with that content, there; the folder waited for the delete and the move for
-// the folder, on every pass (model test seed 4140203).
+// delete of the other item on OneDrive waits for no upload of its content, which
+// sits here at the moved name: the move brings the first item, with that
+// content, there. The folder waits for the delete and the move for the folder,
+// so that wait would close a cycle (model test seed 4140203).
 func TestRunOnce_AHardLinkMovedIntoTheFolderReplacingItsTwinLetsTheTwinGo(t *testing.T) {
 	t.Parallel()
 

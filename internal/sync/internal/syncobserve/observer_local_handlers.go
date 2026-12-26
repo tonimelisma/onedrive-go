@@ -115,8 +115,8 @@ const maxRewatchPerScan = 256
 // rewatchUnwatchedDirectories adds watches for directories a full scan found
 // that have none. Event-driven registration misses directories created while
 // events were lost (a queue overflow) and directories whose Add failed
-// (ENOSPC, ENOMEM, EACCES); before this they stayed unwatched for the rest of
-// the session, every change in them waiting for the next safety scan. A
+// (ENOSPC, ENOMEM, EACCES); without this they would stay unwatched for the rest
+// of the session, every change in them waiting for the next safety scan. A
 // failed Add is not remembered: the next full scan tries again. A resource
 // limit ends the pass early.
 func (o *LocalObserver) rewatchUnwatchedDirectories(tree *synctree.Root, rows []syncdomain.LocalStateRow) {

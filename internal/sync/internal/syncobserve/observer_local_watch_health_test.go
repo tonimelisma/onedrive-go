@@ -248,7 +248,7 @@ func TestHandleCreate_ReplacedDirectoryDropsStaleDescendantWatches(t *testing.T)
 		Synced: syncfixture.EmptySyncedState(),
 		Logger: synctest.TestLogger(t),
 	})
-	// Registrations left by the directory that used to live at "a" and was
+	// Registrations left by the directory that lived at "a" and was
 	// moved away while watched; its delete event was ignored because "a"
 	// exists again.
 	stale := filepath.Join(replaced, "old", "deep")

@@ -2801,10 +2801,9 @@ func TestRestoreItem_Conflict(t *testing.T) {
 	}, ErrConflict)
 }
 
-// Regression: Graph rejects a path-addressed URL over its maxUrlLength (a
-// 346-character path on a Personal drive), far below OneDrive's 400-character
-// path limit, so a deep folder could be created and then never resolved: its
-// children failed to sync with "graph: bad request" forever.
+// Graph rejects a path-addressed URL over its maxUrlLength (a 346-character
+// path on a Personal drive), far below OneDrive's 400-character path limit, so
+// a deep folder that can be created is resolved in chunks of its path.
 //
 // Validates: R-2.11.7
 func TestGetItemByPath_LongPathResolvesInChunks(t *testing.T) {
@@ -2886,7 +2885,7 @@ func TestPathAddressChunks(t *testing.T) {
 // Validates: R-2.10.64
 func TestUpdateFileSystemInfo_Pre1900NotFoundIsRangeError(t *testing.T) {
 	// relabelTimestampRangeError stays as a defense for a pre-1900 time that
-	// reaches the wire; the client itself never sends one any more.
+	// reaches the wire; the client itself never sends one.
 	err := relabelTimestampRangeError(&GraphError{StatusCode: http.StatusNotFound, RequestID: "req-fsi-1899", Err: ErrNotFound},
 		time.Date(1899, 12, 31, 23, 59, 59, 0, time.UTC))
 	require.ErrorIs(t, err, ErrTimestampOutOfRange)

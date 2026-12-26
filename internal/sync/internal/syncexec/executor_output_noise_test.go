@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The console prints this reason after the folder path; it used to dump the
-// whole blocker list as a Go slice with internal "non-disposable" wording.
+// The console prints this reason after the folder path; it names a few
+// of the files in the way and what to do, not the whole list of them.
 //
 // Validates: R-6.6.11
 func TestFolderNotEmptyError_NamesAFewBlockersAndTheAction(t *testing.T) {

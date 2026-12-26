@@ -4104,9 +4104,9 @@ func TestRunOnce_AFileMovedAndEditedHereThatOneDriveMovedAlikeStaysOneItem(t *te
 // The user made the folder d again here with its files, its folder x now
 // spelled X, so X is a new folder on disk. OneDrive takes X for x's name: X is
 // x renamed, so OneDrive's folder is renamed and what is in it on OneDrive
-// comes along. Read as x deleted and X made, the plan asked OneDrive to delete
-// x, which is refused once OneDrive moved a synced file into it (the swap),
-// and X, which cannot be made beside x, waited for that delete for good
+// comes along. Read as x deleted and X made, the plan would ask OneDrive to
+// delete x, which is refused once OneDrive moved a synced file into it (the
+// swap), and X, which cannot be made beside x, would wait for that delete for good
 // (model test seed 360174).
 func TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive(t *testing.T) {
 	t.Parallel()
@@ -4551,9 +4551,9 @@ func TestRunOnce_AFileWhosePathTakesTheFolderItMovedIntoMovesAsideFirst(t *testi
 // Here x, which holds a folder photos, moved into a new x/photos, and
 // docs/a.txt beside it. On OneDrive x and its photos still hold the paths
 // of the two new folders x lands in, and x carries its photos along, so x
-// moves aside first. Only the photos below x was seen to hold the path, which
-// follows x, so x waited for it and everything below x waited for x, on every
-// pass (model test seed 3540037).
+// moves aside first. The photos below x, which holds the path too, follows x:
+// waiting for it alone, x would wait for what waits for x, on every pass (model
+// test seed 3540037).
 func TestRunOnce_AFolderMovedBelowNewFoldersAtItsOwnAndItsChildsPathMovesOnOneDrive(t *testing.T) {
 	t.Parallel()
 

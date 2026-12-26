@@ -24,8 +24,7 @@ func TestStartControlSocketServer_RacingOwnersYieldExactlyOne(t *testing.T) {
 		dir := synctest.ShortSocketDir(t)
 		socketPath := filepath.Join(dir, "control.sock")
 		// A leftover socket file from a sync that crashed: both contenders
-		// fail to dial it, which is when the old code let each remove the
-		// other's fresh socket.
+		// fail to dial it, and neither may remove the other's fresh socket.
 		require.NoError(t, os.WriteFile(socketPath, []byte("stale"), 0o600))
 
 		const contenders = 2

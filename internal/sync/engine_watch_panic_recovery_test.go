@@ -105,11 +105,11 @@ func TestRunWatch_LocalObserverPanicFailsMountInsteadOfCrashing(t *testing.T) {
 
 // Validates: R-6.3.8
 //
-// The full remote refresh runs in its own goroutine. A panic there used to
-// unwind the process; now it reaches the loop as a refresh result whose
-// fatalErr the loop returns, so the mount fails and multisync restarts it,
-// and the refresh is marked finished so a restart is not told one is still
-// running. Before the recover was wired in, this test crashed the binary.
+// The full remote refresh runs in its own goroutine. A panic there
+// reaches the loop as a refresh result whose fatalErr the loop returns, so the
+// mount fails and multisync restarts it, and the refresh is marked finished so
+// a restart is not told one is still running. Without the recover this test
+// crashes the binary.
 func TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing(t *testing.T) {
 	t.Parallel()
 

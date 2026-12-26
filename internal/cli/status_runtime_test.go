@@ -164,8 +164,8 @@ func TestPrintDriveStatus_ShowsRuntimeState(t *testing.T) {
 }
 
 // status --perf asks the running sync's control socket for its status once
-// and gives the answer to both overlays: a watch too busy to answer used to
-// cost two probe timeouts.
+// and gives the answer to both overlays: a watch too busy to answer
+// costs one probe timeout.
 //
 // Validates: R-2.3.3, R-2.9.3
 func TestRunStatusCommand_PerfProbesTheSocketOnce(t *testing.T) {

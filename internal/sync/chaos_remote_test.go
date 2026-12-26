@@ -91,7 +91,7 @@ import (
 //   - which requests the client sends in which step is the client's own: it
 //     releases retry work by elapsed time, which a one-shot run measures on
 //     its bubble's virtual clock (engine_model_virtual_time_test.go), so the
-//     host's speed no longer moves it.
+//     host's speed does not move it.
 //
 // None of these is a random draw: every jitter of the run comes from a
 // seeded source (the model clock, retry.JitterSource), and a one-shot run

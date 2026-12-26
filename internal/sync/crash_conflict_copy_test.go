@@ -132,8 +132,8 @@ func pathsHolding(tree map[string]string, content string) []string {
 // after OneDrive made the new item left the record of the create without its
 // item, and the restart's full check then reported the old file's delete at
 // the same path before the new item. Taken for the new item's, the delete
-// ended the record, so the user's file became a conflict copy beside an empty
-// file (model test seeds 700711 and 810049).
+// would end the record, and the user's file would become a conflict copy beside
+// an empty file (model test seeds 700711 and 810049).
 func TestCrash_ReuploadOfADeletedFileKeepsItsNameWhenTheDeleteIsReportedAfterTheCrash(t *testing.T) {
 	t.Parallel()
 
@@ -167,11 +167,10 @@ func TestCrash_ReuploadOfADeletedFileKeepsItsNameWhenTheDeleteIsReportedAfterThe
 // Validates: R-2.3.5, R-2.17.1
 //
 // A file edited on both sides is renamed here to a conflict copy, and the
-// download of OneDrive's edit fails. The copy is the same file on disk, and the
-// next pass took it for the user's rename of the synced file: OneDrive's file
-// was renamed to the conflict name, met the edit there again, and each failed
-// download added a conflict name to the last one (model test seed 354001). The
-// copy is new content, and OneDrive's file keeps its name.
+// download of OneDrive's edit fails. The copy is the same file on disk, but it is
+// new content, and OneDrive's file keeps its name: taken for the user's rename of
+// the synced file, the copy would give OneDrive's file the conflict name, and
+// each failed download would add another one to it (model test seed 354001).
 func TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails(t *testing.T) {
 	t.Parallel()
 

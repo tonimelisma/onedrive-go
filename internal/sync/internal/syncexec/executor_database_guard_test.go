@@ -20,10 +20,10 @@ import (
 
 // Validates: R-2.4.15
 //
-// A sidecar that cannot be checked (here fs.ErrPermission on its directory)
-// used to count as "no sidecar", so a download could replace a database it
-// could not prove closed. It refuses the replacement, naming the sidecar, and
-// is not ErrDatabaseInUse: nothing proved the database open either.
+// A sidecar that cannot be checked (here fs.ErrPermission on its directory) is
+// not "no sidecar": the database is not proven closed, so the replacement is
+// refused, naming the sidecar. It is not ErrDatabaseInUse: nothing proved the
+// database open either.
 func TestExecutor_Download_UncheckableSidecarRefusesReplacement(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root checks files regardless of directory mode")

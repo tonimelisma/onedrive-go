@@ -17,10 +17,10 @@ import (
 // Validates: R-2.1.7
 //
 // A 429 pauses the drive and ends the pass with the remaining work taken
-// back. The pause is usually seconds, so a one-shot sync that reported that
-// work as "left for the next sync" (443 of 6,000 deletes after a 44 s pause,
-// soak of 2026-11-02) made the user run it again by hand. The run now waits
-// for the scope's trial and passes again, within the pass bound.
+// back. The pause is usually seconds, so a one-shot sync does not report
+// that work as "left for the next sync", which the user would have to run by
+// hand (44 s of pause left 443 of 6,000 deletes, soak of 2026-11-02): the run
+// waits for the scope's trial and passes again, within the pass bound.
 func TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass(t *testing.T) {
 	t.Parallel()
 

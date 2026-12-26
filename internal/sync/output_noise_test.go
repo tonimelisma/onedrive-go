@@ -96,9 +96,8 @@ func TestPollOutageLog_WarnsOncePerOutage(t *testing.T) {
 	assert.Equal(t, 1, syncfixture.CountLevel(output, "INFO+2"), "recovery is reported once, at NOTICE, only after an outage")
 }
 
-// Regression: every watch safety scan re-reports every persistent skipped
-// file, and each report used to WARN again, so one badly named file warned
-// every 5 minutes forever. Only a newly skipped file warns.
+// Every watch safety scan re-reports every persistent skipped file, but only a
+// newly skipped file warns: one badly named file does not warn at every scan.
 //
 // Validates: R-6.6.30, R-6.6.7
 func TestEngineFlow_SkippedFindings_WarnOnlyWhenNew(t *testing.T) {
@@ -125,9 +124,8 @@ func TestEngineFlow_SkippedFindings_WarnOnlyWhenNew(t *testing.T) {
 	assert.NotContains(t, output, "action=", "each line is complete; the watch summary names status once")
 }
 
-// Regression: eleven invalid names with eleven different problems printed as
-// "Not syncing 11 files: the name starts with a space (examples=...)", the
-// first file's detail standing in for all of them.
+// The warning about a group of invalid names says what holds for all of them:
+// the first file's detail does not stand in for eleven different problems.
 //
 // Validates: R-6.6.30, R-6.6.7
 func TestEngineFlow_SkippedFindings_GroupedWarningNamesTheWholeGroup(t *testing.T) {
@@ -155,10 +153,8 @@ func TestEngineFlow_SkippedFindings_GroupedWarningNamesTheWholeGroup(t *testing.
 	assert.NotContains(t, output, "examples=")
 }
 
-// Regression: the watch condition summary printed its breakdown twice and a
-// raw action attribute on the console: "Some files are not syncing: 2 files
-// ... (total=2, breakdown=\"2 files ...\", action=\"run onedrive-go status
-// for details\")". The message now carries the breakdown and the next step.
+// The message of the watch condition summary carries the breakdown and the next
+// step, each once: neither is repeated as an attribute on the console.
 //
 // Validates: R-6.6.30
 func TestWatchConditionSummary_StatesBreakdownAndHintOnce(t *testing.T) {
@@ -288,7 +284,7 @@ func TestWatchConditionSummary_AFailedReadIsLoggedOnce(t *testing.T) {
 }
 
 // Socket.io is a best-effort wake source; watch keeps polling. A long outage
-// used to print one WARN per backoff step (about once a minute forever).
+// does not print one WARN per backoff step, about once a minute.
 //
 // Validates: R-6.6.30
 func TestSocketIOWakeSource_RetriesNeverWarn(t *testing.T) {
@@ -322,8 +318,8 @@ func TestSocketIOWakeSource_RetriesNeverWarn(t *testing.T) {
 }
 
 // Every in-flight transfer that hits the same 429 or full drive re-applies the
-// same block scope; each used to print "block scope active" at WARN. The
-// scope is now reported once when it starts, throttling at Info.
+// same block scope. The scope is reported once, when it starts, throttling at
+// Info.
 //
 // Validates: R-6.6.30
 func TestEngineFlow_BlockScope_ReportedOnceWhenItStarts(t *testing.T) {
@@ -391,9 +387,9 @@ func TestLoop_ObserverExit_ReturnedOnceWithCause(t *testing.T) {
 	assert.Zero(t, syncfixture.CountLevel(logs.String(), "ERROR"), "the returned error is the only report")
 }
 
-// The watch condition summary used to fingerprint counts, so it re-warned on
-// every count change at the 10 s maintenance tick, including for throttling
-// the engine handles itself.
+// The watch condition summary warns of a kind of condition that is new and
+// needs the user: not again when only its count changes at a maintenance tick,
+// and not for throttling, which the engine handles itself.
 //
 // Validates: R-6.6.30
 func TestWatchConditionSummary_WarnsOnlyForNewActionableKinds(t *testing.T) {

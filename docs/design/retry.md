@@ -147,7 +147,7 @@ Features:
 - a 429 that names its wait uses up no attempt until the request has waited
   30 minutes that way (`throttlePatience`). It refuses the client's pace, not
   the request: the workers of a folder upload all wake when the wait ends, and
-  one that lost six such races used to give up on its file
+  one that loses six such races must not give up on its file
   (`TestRetryTransport_WaitingAsA429SaysUsesUpNoAttempt`)
 - no wait past the request's deadline (R-6.8.8): every wait the transport
   would start, a `Retry-After`, the backoff ladder or the throttle deadline,

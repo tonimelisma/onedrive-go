@@ -9,9 +9,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Every drive filter setting reaches the engine. cross_filesystems was once
-// left out here, so one-shot sync and status ignored it while watch mode
-// honored it (found live, 2026-11-04).
+// Every drive filter setting reaches the engine: one left out here would be
+// ignored by one-shot sync and status and honored by watch mode.
 //
 // Validates: R-6.2.15, R-2.10.48
 func TestContentFilterConfigFor_CarriesEveryFilterSetting(t *testing.T) {

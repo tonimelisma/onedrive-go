@@ -181,10 +181,10 @@ func TestCommitObservation_PersistsJunkRowsAsRawRemoteTruth(t *testing.T) {
 	assert.Equal(t, "delta-token-junk", syncfixture.ReadObservationCursor(t, syncstoretest.RawDB(t, mgr), syncfixture.TestDriveID))
 }
 
-// Regression: delta reports a renamed folder as one item. Its children kept
-// their old remote_state paths, so after the rename was applied locally they
-// looked moved back on OneDrive, and sync moved them back into a re-created
-// old folder (live: "Moved locally links-renamed/x -> links/x").
+// Delta reports a renamed folder as one item, and its children take their new
+// paths in remote_state with it: left at the old ones, they would look moved
+// back on OneDrive once the rename is applied locally, and sync would move
+// them back into a re-created old folder.
 //
 // Validates: R-2.17.3
 func TestCommitObservation_FolderRenameRepathsDescendants(t *testing.T) {
@@ -221,10 +221,10 @@ func TestCommitObservation_FolderRenameRepathsDescendants(t *testing.T) {
 	}
 }
 
-// Regression: delta reports a deleted folder as one item. A child that was
-// never downloaded (its name was too long for the local filesystem) stayed in
-// remote_state, and status showed "Remote changes: 1 item" and "Syncing"
-// forever for a folder that no longer existed.
+// Delta reports a deleted folder as one item, and everything below it leaves
+// remote_state with it, a child that was never downloaded (a name too long for
+// the local filesystem) included: left there, status would show a remote
+// change forever for a folder that is gone.
 //
 // Validates: R-2.17.2
 func TestCommitObservation_FolderDeleteRemovesDescendants(t *testing.T) {

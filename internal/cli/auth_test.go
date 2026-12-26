@@ -427,8 +427,8 @@ func TestPurgeOrphanedFiles(t *testing.T) {
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	// Create an orphaned state DB for alice. Catalog-backed metadata is not a
-	// filesystem artifact anymore, so purge cleanup only removes retained state.
+	// Create an orphaned state DB for alice. Account metadata is in the
+	// catalog, so the purge cleanup removes only retained state.
 	aliceState := "state_personal_alice-outlook-com.db"
 	require.NoError(t, os.WriteFile(filepath.Join(dataDir, aliceState), []byte(`{}`), 0o600))
 

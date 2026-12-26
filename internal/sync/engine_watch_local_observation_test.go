@@ -223,9 +223,10 @@ func TestLoop_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t *testin
 }
 
 // Validates: R-6.6.30
-// Regression: a dropped-event rescan that keeps failing for the same reason
-// warned on every maintenance tick. It now warns once, repeats at Debug, and
-// warns again only after the failure changed or a rescan was scheduled.
+//
+// A dropped-event rescan that keeps failing for the same reason warns once,
+// repeats at Debug at each maintenance tick, and warns again only after the
+// failure changed or a rescan was scheduled.
 //
 //stress:repeat
 func TestLoop_DroppedObservationRescanFailureWarnsOnce(t *testing.T) {

@@ -1917,10 +1917,9 @@ func TestQueryUploadSession_RetriesOn429(t *testing.T) {
 	assert.Equal(t, int32(2), calls.Load())
 }
 
-// Regression: Graph's session status response has no uploadUrl (verified
-// live: only expirationDateTime and nextExpectedRanges), and validating the
-// absent field failed every resume with "upload URL must use https", so a
-// crashed 300 MB upload with 280 MB already on OneDrive restarted from zero.
+// Graph's session status response has no uploadUrl (verified live: only
+// expirationDateTime and nextExpectedRanges), so its absence is no failure of
+// the resume, which goes on at the session's own URL.
 //
 // Validates: R-5.6.11
 func TestResumeUpload_StatusWithoutUploadURLResumesOnSessionURL(t *testing.T) {

@@ -719,8 +719,8 @@ func TestExecutor_Download_MissingParentIsStaleAndNotCreated(t *testing.T) {
 
 	o := e.ExecuteDownload(t.Context(), action.Work())
 
-	// It used to re-create an empty A/ holding the download, splitting the
-	// user's renamed folder in two.
+	// Re-creating an empty A/ to hold the download would split the user's
+	// renamed folder in two.
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 	assert.Zero(t, downloads)

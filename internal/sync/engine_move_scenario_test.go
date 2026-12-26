@@ -373,8 +373,8 @@ func TestRunOnce_RemoteFolderDeleteRemovesLocalTreeAndLeavesNoDrift(t *testing.T
 // An item moved into a folder that is then deleted online, both between two
 // observations, is in no delta window: delta reports the deleted folder
 // alone, and the item's move is part of a subtree delta never repeats. Its
-// remote_state row stayed at the old path as a ghost, so the synced local
-// copy was never deleted (model test seed 28). The folder's tombstone makes
+// remote_state row stays at the old path as a ghost, which alone would keep the
+// synced local copy forever (model test seed 28). The folder's tombstone makes
 // a full refresh due shortly after, and what that lacks is read by ID.
 func TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally(t *testing.T) {
 	t.Parallel()
@@ -414,7 +414,7 @@ func TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally(t *testing.T
 // The same with a folder never synced here, made and deleted between two
 // observations, whose tombstone tells nothing. A new file then takes the path
 // of the item that went with the folder: read as a second item of that name,
-// it waited for the daily full refresh with a warning to rename one of the two
+// it would wait for the daily full refresh with a warning to rename one of the two
 // (model test seed 4700027).
 func TestRunOnce_NewItemAtThePathOfAnItemDeletedInAnUnsyncedFolderIsDownloaded(t *testing.T) {
 	t.Parallel()
@@ -556,8 +556,8 @@ func TestRunOnce_LocalFolderReplacedByFileWithRemoteChildEditKeepsBoth(t *testin
 //
 // Here folder e was replaced with a file and a file was saved in d, while
 // OneDrive deleted e and moved d, emptied, to its path. OneDrive's folder at e
-// holds nothing new, so it read as the old e and was deleted for the file:
-// d went, and the new file in it was never uploaded (model test seed 6504771).
+// holds nothing new, but it is d: read as the old e and deleted for the file, it
+// would take d and the new file in it along (model test seed 6504771).
 func TestRunOnce_AFolderOneDriveMovedToAPathReplacedHereIsNotDeleted(t *testing.T) {
 	t.Parallel()
 
@@ -675,11 +675,11 @@ func modelContents(tree map[string]string) []string {
 
 // Validates: R-2.17.4
 //
-// A populated folder replaced locally by a file converges (found by the
+// A populated folder replaced locally by a file converges (the
 // model test's type-change operation): the deletes of the folder's children
-// ran a local-absence check that failed on "parent folder is not a folder",
-// so the folder delete waiting for them never ran. Below a local file nothing
-// can exist, so the children are absent.
+// check that they are absent here. Below a local file nothing can exist, so
+// "parent folder is not a folder" is absence, and the folder delete waiting for
+// them runs.
 func TestRunOnce_LocalFolderWithChildrenReplacedByFileConverges(t *testing.T) {
 	t.Parallel()
 
@@ -744,11 +744,9 @@ func TestRunOnce_AFolderReplacedByAnotherWithFilesOfTheSameNamesConverges(t *tes
 // Validates: R-2.17.1
 //
 // Online, b.txt moved into c/ and another file then took the path b.txt
-// gave up. The local move of b.txt checked only that nothing was at b.txt on
-// OneDrive any more, read the newcomer as the source moving back, and was
-// superseded on every pass: the chain never converged (model test seed 28,
-// batch 5). The source is stale only when the item at its old path is the
-// moved item itself.
+// gave up. The source of the local move of b.txt is stale only when the item at
+// its old path is the moved item itself: the newcomer read as the source moving
+// back would supersede the move on every pass (model test seed 28, batch 5).
 func TestRunOnce_RemoteMoveChainIntoVacatedPathConverges(t *testing.T) {
 	t.Parallel()
 
@@ -789,9 +787,8 @@ func requireScenarioLocalFile(t *testing.T, syncRoot, rel, want string) {
 // Validates: R-2.17.1, R-2.1.7
 //
 // Two synced files swapped names on one side (through a temporary name, as a
-// user does). Online, each local move waited for the other to vacate its
-// destination, so neither was ever planned and the swap never reached the
-// local side (model test, remote swap operation). One item now parks at a
+// user does). Online, each local move waits for the other to vacate its
+// destination (model test, remote swap operation), so one item parks at a
 // temporary name beside its source, the other moves into the freed path, and
 // the parked one follows on the next pass, which the same sync runs. A local
 // swap is not paired as moves (a destination that is a synced path never
@@ -837,10 +834,10 @@ func TestRunOnce_SwapOfTwoNamesConverges(t *testing.T) {
 //
 // The user deleted f/x.txt while OneDrive renamed f to g. x.txt only followed
 // its folder online, so its local delete must reach OneDrive once the folder
-// rename is applied locally. Its remote path no longer matched the synced
-// path, so it was read as a new file at g/x.txt and downloaded again: the
-// delete was undone (model test, case-only folder rename on OneDrive with a
-// local delete below it).
+// rename is applied locally. Its remote path does not match the synced path by
+// then, but it is no new file at g/x.txt: a download would undo the delete
+// (model test, case-only folder rename on OneDrive with a local delete below
+// it).
 func TestRunOnce_LocalDeleteInsideFolderRenamedOnlineIsNotUndone(t *testing.T) {
 	t.Parallel()
 
@@ -945,10 +942,10 @@ func TestRunOnce_ADeleteBelowAFolderMovedOnBothSidesIsNotUndone(t *testing.T) {
 // Validates: R-2.17.1
 //
 // The user rebuilt a folder (same names and content, new inodes) while
-// OneDrive renamed a file in it. The file's new inode is not a change,
-// yet the local move applying the rename checked the source by
-// inode alone, read it as a different item, and was superseded on every
-// pass (model test, folder recreate with a remote swap).
+// OneDrive renamed a file in it. The file's new inode is not a change, so the
+// local move applying the rename does not check the source by inode alone: read
+// as a different item, it would supersede the move on every pass (model test,
+// folder recreate with a remote swap).
 func TestRunOnce_RemoteRenameInsideLocallyRecreatedFolderConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1032,12 +1029,11 @@ func TestRunOnce_FileReplacedByFoldersOnBothSidesMergesThem(t *testing.T) {
 // Validates: R-2.8.10, R-2.17.10
 //
 // OneDrive replaced a synced folder with a file while the user re-created the
-// folder locally (same name, new inode, nothing in it). The plan read the
-// local folder as unchanged and deleted it to make way for the file, but the
-// local delete checked the synced state's inode and refused it on every pass
-// (model test: local recreate folder, remote replace). Nothing below the
-// folder changed, so OneDrive's file takes the path; the delete now
-// checks the folder the plan saw (R-2.8.10).
+// folder locally (same name, new inode, nothing in it; model test: local
+// recreate folder, remote replace). Nothing below the folder changed, so
+// OneDrive's file takes the path. The local delete that makes way for it checks
+// the folder the plan saw (R-2.8.10), not the synced state's inode, which would
+// refuse it on every pass.
 func TestRunOnce_RemoteReplaceOfALocallyRecreatedFolderConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1101,13 +1097,10 @@ func TestRunOnce_RemoteMoveOfAFileTheUserReplacedLocallyKeepsBoth(t *testing.T) 
 // Validates: R-2.17.1, R-2.17.6
 //
 // The user renamed p.txt to r.txt while OneDrive swapped p.txt and q.txt.
-// OneDrive's name wins a divergent rename, so r.txt should become q.txt, but
-// q.txt was the synced path of the other swapped file, and composition
-// accepted an item's remote position only at a path no synced item held. The
-// renamed file had no remote position, nothing moved it, and the trees never
-// converged (model test seed 27, with a case-only local rename). The item ID
-// proves where OneDrive holds the item; a path another synced item is moving
-// away from is a valid position.
+// OneDrive's name wins a divergent rename, so r.txt becomes q.txt, though q.txt
+// is the synced path of the other swapped file (model test seed 27, with a
+// case-only local rename). The item ID proves where OneDrive holds the item; a
+// path another synced item is moving away from is a valid position.
 func TestRunOnce_LocalRenameWhileOneDriveSwapsItConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1237,9 +1230,9 @@ func TestRunOnce_ASwapAlreadyWrittenHereIsRecorded(t *testing.T) {
 //
 // The user renamed folder d to e while OneDrive deleted d/x.txt. x.txt only
 // followed its folder locally, so OneDrive's delete must reach e/x.txt once
-// the folder rename reaches OneDrive. Its synced path held nothing on
-// either side, so the synced row was dropped as gone from both, and the
-// local copy then read as a new file and was uploaded: the delete was undone
+// the folder rename reaches OneDrive. Its synced path holds nothing on either
+// side, but the item is not gone from both: with its synced row dropped, the
+// local copy would read as a new file and its upload would undo the delete
 // (model test seed 31, where OneDrive replaced the file with a folder).
 func TestRunOnce_RemoteDeleteInsideFolderRenamedLocallyIsNotUndone(t *testing.T) {
 	t.Parallel()
@@ -1266,11 +1259,11 @@ func TestRunOnce_RemoteDeleteInsideFolderRenamedLocallyIsNotUndone(t *testing.T)
 // Validates: R-2.17.1, R-2.17.4
 //
 // As above, but OneDrive also renamed d to f (its name wins) and replaced
-// x.txt with a folder holding a file. The new folder's download was rebased into the local folder before it moved,
-// onto the old x.txt still in the way, failed, and held the folder move
-// that would have resolved it, on every pass (model test seed 31). It now
-// waits for the folder move too, and the next pass replaces the unchanged
-// local file with OneDrive's folder.
+// x.txt with a folder holding a file. The new folder's download waits for the
+// folder move, and the next pass replaces the unchanged local file with
+// OneDrive's folder: run before the move, the download would meet the old x.txt
+// still in the way, fail, and hold the move that resolves it (model test seed
+// 31).
 func TestRunOnce_RemoteReplaceInsideFolderRenamedLocallyConverges(t *testing.T) {
 	t.Parallel()
 
@@ -1296,11 +1289,9 @@ func TestRunOnce_RemoteReplaceInsideFolderRenamedLocallyConverges(t *testing.T) 
 // Validates: R-2.8.10, R-2.17.2
 //
 // OneDrive deleted folder q/x while the user re-created it locally (new
-// inode, nothing in it). The plan read the local folder as unchanged and
-// deleted it, but the local folder delete checked the synced state's inode and
-// refused it on every pass (model test seed 99). Nothing below it changed,
-// so OneDrive's delete is accepted; the delete now checks the folder
-// the plan saw (R-2.8.10).
+// inode, nothing in it; model test seed 99). Nothing below it changed, so
+// OneDrive's delete is accepted. The local delete checks the folder the plan saw
+// (R-2.8.10), not the synced state's inode, which would refuse it on every pass.
 func TestRunOnce_RemoteDeleteOfALocallyRecreatedEmptyFolderIsApplied(t *testing.T) {
 	t.Parallel()
 

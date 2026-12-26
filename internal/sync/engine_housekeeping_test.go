@@ -353,10 +353,9 @@ func countLogLines(logs, needle string) int {
 //
 // The transfer-artifact cleanup removes the partials nothing resumes, whatever
 // their age, outside the protected roots. When the protected-root list cannot be
-// refreshed it used to walk with the stale list at Debug, so a parent could
-// delete a child mount's in-flight partials. The cleanup is now skipped for
-// that pass, warned once per failure streak, and resumes when the store reads
-// again.
+// refreshed the cleanup is skipped for that pass, since with a stale list a
+// parent could delete a child mount's in-flight partials. It warns once per
+// failure streak and resumes when the store reads again.
 func TestPostSyncHousekeeping_SkipsTransferCleanupWhenProtectedRootsCannotBeRead(t *testing.T) {
 	t.Parallel()
 

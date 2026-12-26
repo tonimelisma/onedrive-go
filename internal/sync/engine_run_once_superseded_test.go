@@ -24,9 +24,8 @@ import (
 // Validates: R-2.1.7
 //
 // A move OneDrive refuses with a 412 (the folder changed under the plan) is
-// superseded and replanned. A one-shot run used to end there, answering
-// "2 will be retried on the next sync" for work a second pass finishes at
-// once (fault round of 2026-11-03); the run now makes that pass itself.
+// superseded and replanned. A one-shot run makes the second pass that
+// finishes the work itself, instead of leaving it for the next sync.
 func TestRunOnce_ReplansASupersededMoveInTheSameRun(t *testing.T) {
 	t.Parallel()
 

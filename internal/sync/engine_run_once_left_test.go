@@ -22,11 +22,10 @@ import (
 
 // Validates: R-6.6.19, R-6.8.24
 //
-// Live, 2026-11-02: a one-shot confirm of 6,000 deletes met a 429 after
-// 5,557; the scope took the remaining 442 back for a trial after the pass
-// had ended, and the summary said "1 will be retried", counting only the
-// failed one. The report now counts the planned work the pass neither
-// completed nor failed, and a converged pass counts none.
+// A 429 in the middle of a pass takes the rest of its work back for a trial
+// after the pass has ended (live, 2026-11-02: 442 of 6,000 deletes). The report
+// counts the planned work the pass neither completed nor failed, not only the
+// failed action, and a converged pass counts none.
 func TestRunOnce_ReportCountsTheWorkAThrottleLeftForTheNextSync(t *testing.T) {
 	t.Parallel()
 

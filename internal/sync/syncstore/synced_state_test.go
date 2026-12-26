@@ -110,8 +110,8 @@ func TestCheckpoint_PreservesObservationIssuesAndRetryWork(t *testing.T) {
 	now := time.Now()
 	oldTime := now.Add(-48 * time.Hour).UnixNano()
 
-	// Observation issues are durable truth-status inputs and are no longer
-	// checkpoint-pruned by generic database housekeeping.
+	// Observation issues are durable truth-status inputs: a checkpoint prunes
+	// none of them.
 	_, err := mgr.db.ExecContext(ctx,
 		`INSERT INTO observation_issues (path, issue_type, scope_key)
 		 VALUES (?, ?, ?)`,
@@ -126,8 +126,7 @@ func TestCheckpoint_PreservesObservationIssuesAndRetryWork(t *testing.T) {
 		"/new-issue.txt", string(syncdomain.IssueInvalidFilename), "")
 	require.NoError(t, err)
 
-	// retry_work is no longer timestamp-diagnostic storage and is likewise not
-	// checkpoint-pruned.
+	// Nor does a checkpoint prune retry_work, however old its last attempt.
 	_, err = mgr.db.ExecContext(ctx,
 		`INSERT INTO retry_work (item, path, old_path, side, kind, attempt_count, last_try_at)
 		 VALUES (1, ?, ?, 1, 'make', ?, ?)`,

@@ -179,8 +179,7 @@ func TestCleanStalePartials_PermissionError(t *testing.T) {
 //
 // A partial the cleanup cannot remove is returned, named, and does not stop
 // the walk: the partials it can remove still go, and the count says how many.
-// The cleanup used to log one Warn per such file on every run and return
-// nothing, so its caller could not tell a clean run from a refused one.
+// The caller can so tell a clean run from a refused one and warn once.
 func TestCleanStalePartials_ReturnsEveryPartialItCannotRemove(t *testing.T) {
 	t.Parallel()
 
