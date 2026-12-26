@@ -70,7 +70,6 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 		}
 		flow.sched.Hold(r.StepWork, syncsched.HeldScope, scope, time.Time{})
 	}
-	flow.armHeldTimer()
 	flow.recordError(decision, r)
 
 	return true, nil

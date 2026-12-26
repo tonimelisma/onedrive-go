@@ -46,7 +46,7 @@ func TestStoredTimes_EveryDecodeIsDeclared(t *testing.T) {
 		"internal/sync/syncstore/block_scope_rows.go":            {decodesOrderedTime: 1},
 		"internal/sync/syncstore/store_sql_encoding.go":          {decodesOrderedTime: 1},
 		"internal/sync/syncstore/retry_work.go":                  {decodesOrderedTime: 1},
-		"internal/sync/engine_watch_maintenance.go":              {decodesOrderedTime: 3},
+		"internal/sync/engine_watch_maintenance.go":              {decodesOrderedTime: 2},
 		"internal/sync/syncdomain/domain_pending_create.go":      {decodesOrderedTime: 1},
 		"internal/sync/internal/syncobserve/local_hash_reuse.go": {inMemoryValue: 1},
 	}

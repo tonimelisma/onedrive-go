@@ -338,8 +338,8 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 // Validates: R-2.8.5, R-6.8.24
 //
 // A scope with nothing blocked under it is removed by its first release, and
-// its timer with it.
-func TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedWithItsTimer(t *testing.T) {
+// nothing waits for it.
+func TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedAndNotWaitedFor(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -351,12 +351,11 @@ func TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedWithItsTimer(t *testi
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	})
-	flow.resetHeldTimer(flow.deps.clock.AfterFunc(time.Minute, func() {}))
 
 	assert.Empty(t, flow.releaseScopeBatch(t.Context(), key, 0))
 	require.NoError(t, flow.saveScopes(t.Context()))
 
-	assert.False(t, flow.hasHeldTimer(), "nothing is left to try")
+	assert.Zero(t, flow.nextWait(time.Time{}).at, "nothing is left to try")
 	assert.False(t, flow.sched.HasScope(key))
 	assert.False(t, isTestBlockScopeed(eng, key))
 }

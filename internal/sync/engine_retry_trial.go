@@ -26,7 +26,6 @@ func (rt *engineFlow) releaseDueHeldWork(ctx context.Context) ([]*syncexec.StepW
 	if err != nil {
 		return dispatch, err
 	}
-	rt.armHeldTimer()
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventHeldReleaseCompleted, Count: len(dispatch)})
 
 	return dispatch, nil

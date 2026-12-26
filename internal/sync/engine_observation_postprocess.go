@@ -59,16 +59,15 @@ func (rt *engineFlow) applyRemoteObservationBatch(
 		progress.CursorToken = ""
 	}
 
-	// Watch mode must rearm the live refresh timer in the same control path that
-	// shortens the persisted deadline, otherwise mount-root enumerate fallback
-	// can leave the process sleeping on an outdated timer.
-	armFullRefreshTimer := batch.ArmFullRefreshTimer
+	// The run's own time of the next full check follows the saved one, which
+	// what is committed here can move.
+	reschedule := batch.ArmFullRefreshTimer
 	if deferredProgress := progress.DeferredProgress(); deferredProgress != nil {
 		deadlineChanged, err := rt.commitPendingRemoteObservation(ctx, deferredProgress)
 		if err != nil {
 			return err
 		}
-		armFullRefreshTimer = armFullRefreshTimer || deadlineChanged
+		reschedule = reschedule || deadlineChanged
 	}
 
 	findings := batch.Findings
@@ -85,9 +84,9 @@ func (rt *engineFlow) applyRemoteObservationBatch(
 		return err
 	}
 
-	if armFullRefreshTimer {
-		if err := rt.armFullRefreshTimer(ctx); err != nil {
-			return fmt.Errorf("arm full remote refresh timer: %w", err)
+	if reschedule {
+		if err := rt.scheduleFullRefresh(ctx); err != nil {
+			return err
 		}
 	}
 

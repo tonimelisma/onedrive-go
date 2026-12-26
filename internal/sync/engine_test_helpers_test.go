@@ -445,7 +445,7 @@ func installManualClockForTestEngine(eng *testEngine, clock *syncfixture.ManualC
 
 func runFullRemoteRefreshAsyncForTest(t *testing.T, eng *testEngine, ctx context.Context) {
 	t.Helper()
-	testEngineFlow(t, eng).runFullRemoteRefreshAsync(ctx)
+	require.NoError(t, testEngineFlow(t, eng).runFullRemoteRefreshAsync(ctx))
 }
 
 func isTestBlockScopeed(eng *testEngine, key syncdomain.ScopeKey) bool {
@@ -658,4 +658,18 @@ func requireNextDueIsTheTrialForTest(t *testing.T, flow *engineFlow, key syncdom
 	require.True(t, active)
 	require.Empty(t, flow.sched.DueRetries(flow.deps.now().AddDate(1, 0, 0)))
 	require.Equal(t, flow.sched.TrialDueAt(&scope), flow.sched.NextDue())
+}
+
+// drainCompletionForTest has a draining run take one completion of p's workers.
+func drainCompletionForTest(
+	t *testing.T, rt *engineFlow, ctx context.Context, p *runPipeline, completion *syncexec.Completion,
+) {
+	t.Helper()
+
+	completions := make(chan syncexec.Completion, 1)
+	completions <- *completion
+	p.completions = completions
+	done, err := rt.takeDrainStep(ctx, p)
+	require.NoError(t, err)
+	assert.False(t, done)
 }
