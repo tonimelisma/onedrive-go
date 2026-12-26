@@ -156,6 +156,35 @@ func TestRunOnce_ARefusalOnlyTheUserCanClearIsLeftAsItsCondition(t *testing.T) {
 
 // Validates: R-2.10.71, R-6.6.30
 //
+// A condition starts with the first refusal for it, though that is not the first
+// time the step was tried in vain: OneDrive failed to answer before.
+func TestRunOnce_ARefusalAfterAFailureStartsTheCondition(t *testing.T) {
+	t.Parallel()
+
+	client := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)).client(t)
+	answer := &graph.GraphError{StatusCode: http.StatusInternalServerError, Err: graph.ErrServerError}
+	client.CreateFolderFn = func(context.Context, driveid.ID, string, string) (*graph.Item, error) { return nil, answer }
+	logger, logs := syncfixture.NewCapturedLogger()
+	eng, syncRoot := newTestEngineWithLogger(t, client, logger)
+	clock := syncfixture.NewManualClock(time.Date(2026, 11, 2, 22, 23, 0, 0, time.UTC))
+	installManualClockForTestEngine(eng, clock)
+	var starts []bool
+	eng.listeners.Activity = func(a Activity) { starts = append(starts, a.ConditionStarts) }
+	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "deep"), 0o750))
+
+	for range 3 {
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
+		require.NoError(t, err)
+		clock.Advance(retryBackoffCeilingForTest)
+		answer = &graph.GraphError{StatusCode: http.StatusBadRequest, Message: scenarioPathLimitRefusal, Err: graph.ErrBadRequest}
+	}
+
+	assert.Equal(t, []bool{false, true, false}, starts, "a failure, the condition, and its retry")
+	assert.Equal(t, 1, strings.Count(logs.String(), `level=INFO msg="Not syncing deep:`), logs.String())
+}
+
+// Validates: R-2.10.71, R-6.6.30
+//
 // A condition starts again when the plan dropped the path's retry work and
 // the condition then refuses the path again, with no activity of the path in
 // between: the refused folder was deleted, so the plan had nothing to do for

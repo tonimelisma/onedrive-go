@@ -170,7 +170,10 @@ out.
    the time the listing shows, or whose change time is not known, is only taken
    for that item when a direct read finds it (`reading.meet`,
    `TestRecognize_ANewFileMeetsWhatAnOldListingShows`,
-   `TestSteps_AnOldListingMakesNoNewFileOneThatIsGone`). This is all a new store
+   `TestSteps_AnOldListingMakesNoNewFileOneThatIsGone`). An item whose ID is not
+   known, because the answer to its upload was lost and OneDrive did not say what is
+   at its name, cannot be asked about (`TestRecognize_ANewFileMeetsWhatCouldNotBeRead`).
+   This is all a new store
    needs as well (R-2.5.9): a file older than the listing was here when OneDrive
    had it, and a delete that a later listing shows is the user's
    (`TestSteps_AnOnlineDeleteAfterTheFirstRunComesHere`,

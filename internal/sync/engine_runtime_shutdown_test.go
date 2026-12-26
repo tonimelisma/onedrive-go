@@ -101,13 +101,13 @@ func retryWorkPaths(t *testing.T, store *syncstore.SyncStore) []string {
 }
 
 // requireStoppingRunRecorded holds that each result stoppingRunCompletions
-// returns is in the store: both failures as retry work, the item proven gone
-// forgotten.
+// returns is in the store: each try in vain as retry work, the item proven
+// gone forgotten.
 func requireStoppingRunRecorded(t *testing.T, eng *testEngine) {
 	t.Helper()
 
-	assert.ElementsMatch(t, []string{"report.txt", "Projects"}, retryWorkPaths(t, eng.store),
-		"each failure is recorded as retry work")
+	assert.ElementsMatch(t, []string{"report.txt", "Projects", "gone.txt"}, retryWorkPaths(t, eng.store),
+		"each try in vain is counted as retry work")
 
 	_, found, err := eng.store.GetRemoteStateByID(t.Context(), eng.driveID, goneItemID)
 	require.NoError(t, err)

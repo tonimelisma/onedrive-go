@@ -70,7 +70,7 @@ func TestConsoleLogHandler_HumanStyleHidesSupersedeDiagnostics(t *testing.T) {
 		slog.String("path", "playground/movedst/inner"),
 		slog.String("reason", "it no longer matches what sync planned"),
 		slog.String("step", "move on OneDrive"),
-		slog.Int("supersede_streak", 3),
+		slog.Int("attempt_count", 3),
 		slog.String("error_detail", "remote move remote item C763212F!s1eaa moved to playground/movedst/inner"),
 	)
 

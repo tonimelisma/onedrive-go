@@ -570,7 +570,7 @@ default verbosity `consoleLogHandler` also drops the R-6.6.13 schema
 identifiers other than `path` (`run_id`, `action_id`, `step`,
 `condition_key`, `failure_class`, `log_owner`, `scope_key`,
 `trial_scope_key`, `drive_id`, `http_status`), plus the diagnostic
-`supersede_streak`, `consecutive_errors` and `error_detail` (a raw error chain
+`attempt_count`, `consecutive_errors` and `error_detail` (a raw error chain
 with item IDs, kept for the log file while the line itself carries a plain
 `reason`); the log file and
 `--verbose`/`--debug` keep them, and so does the journal under

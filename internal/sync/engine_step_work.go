@@ -821,8 +821,8 @@ func (flow *engineFlow) forecastPlan(
 }
 
 // rememberedSteps tells the steps a plan lists: all of a dry run, and
-// otherwise those of the items with unfinished work in the store or a streak of
-// supersedes, which end with the plan that no longer has their step.
+// otherwise those of the items with unfinished work in the store, which ends with
+// the plan that no longer has their step.
 func (flow *engineFlow) rememberedSteps(ctx context.Context, opts RunOptions) (func(*syncexec.StepWork) bool, error) {
 	if opts.DryRun {
 		return func(*syncexec.StepWork) bool { return true }, nil
@@ -834,9 +834,6 @@ func (flow *engineFlow) rememberedSteps(ctx context.Context, opts RunOptions) (f
 	remembered := map[syncdecide.Key]bool{}
 	for i := range saved {
 		remembered[saved[i].Item] = true
-	}
-	for task := range flow.supersedeStreaks {
-		remembered[task.Item] = true
 	}
 
 	return func(work *syncexec.StepWork) bool { return remembered[work.Step.Item] }, nil
