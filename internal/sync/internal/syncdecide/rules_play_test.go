@@ -448,6 +448,46 @@ func TestRecognize_ANewFileMeetsWhatAnOldListingShows(t *testing.T) {
 
 // Validates: R-2.4.12
 //
+// OneDrive finds no item, but the item's folder is one that sync leaves alone, where
+// that says nothing. The item stands, and the answer does too: it is not asked for
+// again, and the new file here of that name waits, neither uploaded nor deleted.
+func TestRecognize_ANewFileMeetsWhatIsNotFoundInAFolderLeftAlone(t *testing.T) {
+	t.Parallel()
+
+	in := func(name string) Place { return Place{Parent: 2, Name: name} }
+	folder := Held{Presence: Has, Place: Place{Name: "d"}, Facts: Facts{ID: "d"}}
+	file := Item{Key: 3, Type: syncdomain.ItemTypeFile}
+	file.Sides[OneDrive] = Held{Presence: Has, Place: in("a"), Version: 1, Facts: Facts{ID: "a", Hash: "h"}}
+	known := Known{NextKey: 4, Items: []Item{
+		{Key: 2, Type: syncdomain.ItemTypeFolder, Agreed: &Agreement{Place: folder.Place}, Sides: [2]Held{Here: folder, OneDrive: folder}},
+		file,
+	}}
+	look := &Look{
+		Here: {Began: 2, Entries: []Entry{
+			{Ref: "d", Name: "d", Type: syncdomain.ItemTypeFolder},
+			{Ref: "d/a", Parent: "d", Name: "a", Type: syncdomain.ItemTypeFile, Facts: Facts{Hash: "mine", Size: 4}},
+		}},
+		OneDrive: {Began: 2, Answers: map[Read]*Entry{}, Entries: []Entry{
+			{Ref: "d", Name: "d", Type: syncdomain.ItemTypeFolder, Facts: Facts{ID: "d"}, LeftAlone: true},
+			{Ref: "a", Parent: "d", Name: "a", Type: syncdomain.ItemTypeFile, Facts: Facts{ID: "a", Hash: "h"}, LeftAlone: true},
+		}},
+	}
+	_, reads, err := Recognize(known, look)
+	require.NoError(t, err)
+	require.Equal(t, []Read{{Ref: "a"}}, reads)
+
+	look[OneDrive].Answers[reads[0]] = nil
+	look[OneDrive].Entries = look[OneDrive].Now()
+	seen, reads, err := Recognize(known, look)
+	require.NoError(t, err)
+	require.Empty(t, reads, "it is answered")
+	decision, err := Decide(seen, &Policy{})
+	require.NoError(t, err)
+	require.Empty(t, OpenWork(decision, syncdomain.SyncBidirectional).Ready())
+}
+
+// Validates: R-2.4.12
+//
 // The answer to an upload was lost, so sync has no ID for the file, and OneDrive did
 // not tell what is at its name either. Meanwhile the file moved here and another took
 // the name: there is no item to ask about, and nothing goes to that name.

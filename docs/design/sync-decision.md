@@ -173,6 +173,9 @@ out.
    `TestSteps_AnOldListingMakesNoNewFileOneThatIsGone`). An item whose ID is not
    known, because the answer to its upload was lost and OneDrive did not say what is
    at its name, cannot be asked about (`TestRecognize_ANewFileMeetsWhatCouldNotBeRead`).
+   One that was not found and stands all the same, because its folder is left alone,
+   is not asked about again: the file here waits
+   (`TestRecognize_ANewFileMeetsWhatIsNotFoundInAFolderLeftAlone`).
    This is all a new store
    needs as well (R-2.5.9): a file older than the listing was here when OneDrive
    had it, and a delete that a later listing shows is the user's
