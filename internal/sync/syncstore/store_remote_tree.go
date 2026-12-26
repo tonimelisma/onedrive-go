@@ -405,7 +405,7 @@ func upsertRemoteTreeTx(ctx context.Context, tx sqlTxRunner, driveID string, e *
 // in it and is nowhere else in the tree, so what is here goes up again (R-2.15.3).
 func forgetOnOneDriveTx(ctx context.Context, tx sqlTxRunner, itemID string) error {
 	keys, err := collectRows(ctx, tx, `WITH RECURSIVE below(key) AS (
-			SELECT key FROM items WHERE r_id = ?
+			SELECT key FROM items WHERE r_id = ? AND r_id <> ''
 			UNION
 			SELECT i.key FROM below JOIN items i ON i.r_parent = below.key AND i.r_presence <> 0
 			WHERE i.r_id NOT IN (SELECT item_id FROM remote_tree)

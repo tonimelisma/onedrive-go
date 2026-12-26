@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 48
+	currentSyncStoreGeneration = 49
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -158,6 +158,7 @@ CREATE TABLE items (
 );
 CREATE INDEX idx_items_agreed_parent ON items(agreed_parent) WHERE agreed = 1;
 CREATE UNIQUE INDEX idx_items_r_id ON items(r_id) WHERE r_id <> '';
+CREATE INDEX idx_items_r_parent ON items(r_parent) WHERE r_presence <> 0;
 
 CREATE TABLE remote_tree (
     item_id   TEXT NOT NULL PRIMARY KEY,
