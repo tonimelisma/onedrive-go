@@ -115,108 +115,20 @@ func watchConditionSummaryAddsActionable(summary watchConditionSummary, previous
 	return false
 }
 
-// conditionLabelText names a condition kind in user words for console text;
-// conditionLabel prepends the noun ("file"/"files", or "folder"/"folders" for
-// the conditions of a mount point, which is one folder). The switch names every
-// ConditionKey (the exhaustive linter holds it to that), so a new key is
-// labeled on purpose; ok is false only for a key outside the set, which
-// conditionLabel words by its own name.
-//
-//nolint:gocyclo,funlen // one case per member: the label table of the enum
-func conditionLabelText(key syncdomain.ConditionKey) (label string, ok bool) {
-	switch key {
-	case syncdomain.ConditionInvalidFilename:
-		return "with names OneDrive does not allow", true
-	case syncdomain.ConditionPathTooLong:
-		return "with paths too long for OneDrive", true
-	case syncdomain.ConditionFileTooLarge:
-		return "too large for OneDrive", true
-	case syncdomain.ConditionCaseCollision:
-		return "whose names OneDrive treats as the same name", true
-	case syncdomain.ConditionRemoteNameTwin:
-		return "that OneDrive keeps as two items under one name here", true
-	case syncdomain.ConditionLocalReadDenied:
-		return "that cannot be read locally", true
-	case syncdomain.ConditionLocalWriteDenied:
-		return "that cannot be written locally", true
-	case syncdomain.ConditionRemoteWriteDenied:
-		return "in read-only shared folders", true
-	case syncdomain.ConditionRemoteReadDenied:
-		return "in OneDrive folders you cannot read", true
-	case syncdomain.ConditionRemoteRootNotFound:
-		return "in OneDrive folders that were not found", true
-	case syncdomain.ConditionQuotaExceeded:
-		return "waiting for OneDrive storage space", true
-	case syncdomain.ConditionDiskFull, syncdomain.ConditionFileTooLargeForSpace:
-		return "waiting for local disk space", true
-	case syncdomain.ConditionLocalNameTooLong:
-		return "with names too long for this computer", true
-	case syncdomain.ConditionLocalReadOnly:
-		return "on a read-only local filesystem", true
-	case syncdomain.ConditionDeletesHeld:
-		return "whose deletion is held until you confirm it", true
-	case syncdomain.ConditionLocalUnsyncable:
-		return "renamed or replaced into something sync cannot use", true
-	case syncdomain.ConditionLocalMountBoundary:
-		return "on another filesystem inside the sync folder", true
-	case syncdomain.ConditionLocalMountMissing:
-		return "whose disk is not mounted", true
-	case syncdomain.ConditionLocalInterrupted:
-		return "left set aside by an interrupted removal", true
-	case syncdomain.ConditionRemovedFolderKept:
-		return "kept in the local folder of a removed shared folder", true
-	case syncdomain.ConditionLocalFileTooLarge:
-		return "too large for the local filesystem", true
-	case syncdomain.ConditionLocalBusy:
-		return "busy on this computer", true
-	case syncdomain.ConditionLocalCallAbandoned:
-		return "whose local disk stopped responding", true
-	case syncdomain.ConditionLocalCrossDevice:
-		return "that would move across a mount point", true
-	case syncdomain.ConditionUnsupportedOperation:
-		return "that OneDrive refuses to handle", true
-	case syncdomain.ConditionMalwareDetected:
-		return "that OneDrive flagged as malware", true
-	case syncdomain.ConditionLocalDatabaseOpen:
-		return "that are databases open in an application", true
-	case syncdomain.ConditionUploadVerification:
-		return "that OneDrive stored differently than uploaded", true
-	case syncdomain.ConditionDownloadIntegrity:
-		return "that OneDrive served differently than it describes", true
-	case syncdomain.ConditionRateLimited:
-		return "waiting while OneDrive limits requests", true
-	case syncdomain.ConditionServiceOutage:
-		return "waiting for OneDrive to become available", true
-	case syncdomain.ConditionAuthenticationRequired:
-		return "waiting for sign-in", true
-	case syncdomain.ConditionHashError:
-		return "that could not be checked", true
-	case syncdomain.ConditionUnexpectedCondition:
-		return "with unexpected errors", true
-	default:
-		return "", false
+// conditionNoun is what count items of a condition are called.
+func conditionNoun(words *syncdomain.ConditionWords, count int) string {
+	if words.Folders {
+		return humanunit.Noun(count, "folder")
 	}
-}
 
-// The nouns conditionLabel counts a condition kind in. They are console
-// words, not the item types of the same spelling.
-const (
-	conditionNounFile   = "file"
-	conditionNounFolder = "folder"
-)
+	return humanunit.Noun(count, "file")
+}
 
 // conditionLabel names a condition kind in user words for console text.
 func conditionLabel(key syncdomain.ConditionKey, count int) string {
-	noun := conditionNounFile
-	if key == syncdomain.ConditionLocalMountBoundary || key == syncdomain.ConditionLocalMountMissing {
-		noun = conditionNounFolder
-	}
-	noun = humanunit.Noun(count, noun)
-	if label, ok := conditionLabelText(key); ok {
-		return noun + " " + label
-	}
+	words := syncdomain.WordsOfCondition(key)
 
-	return noun + " with " + strings.ReplaceAll(string(key), "_", " ")
+	return conditionNoun(&words, count) + " " + words.Label
 }
 
 func formatWatchConditionBreakdown(summary watchConditionSummary) string {
