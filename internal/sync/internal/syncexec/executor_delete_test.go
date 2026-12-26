@@ -161,59 +161,6 @@ func TestDeleteLocalFolder_DSStoreOnly_Succeeds(t *testing.T) {
 	assert.True(t, os.IsNotExist(err))
 }
 
-func TestExecuteRemoteDelete_DoesNotUsePathConvergenceDelete(t *testing.T) {
-	t.Parallel()
-
-	syncRoot := t.TempDir()
-	driveID := driveid.New(synctest.TestDriveID)
-	logger := synctest.TestLogger(t)
-	syncTree, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
-
-	items := &syncfixture.ExecutorMockItemClient{
-		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
-			assert.Equal(t, "remote-item-id", itemID)
-			return &graph.Item{
-				ID:       "remote-item-id",
-				ETag:     "etag-1",
-				DriveID:  driveID,
-				ParentID: "parent-id",
-				Name:     "report.txt",
-				Size:     1,
-			}, nil
-		},
-		DeleteItemFn: func(_ context.Context, _ driveid.ID, itemID string) error {
-			assert.Equal(t, "remote-item-id", itemID)
-			return nil
-		},
-	}
-	pathConvergence := &executorPathConvergenceStub{}
-
-	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
-		Items: items, Transfers: driveops.NewTransferManager(&syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, nil, logger),
-		SyncTree: syncTree, DriveID: driveID, Logger: logger, PathConvergence: pathConvergence,
-	})
-	e := NewExecution(cfg)
-
-	action := &ActionForTest{
-		Type:   syncdomain.ActionRemoteDelete,
-		Path:   "docs/report.txt",
-		ItemID: "remote-item-id",
-		Remote: &ThereForTest{
-			DriveID:  driveID,
-			ItemID:   "remote-item-id",
-			ItemType: syncdomain.ItemTypeFile,
-			ETag:     "etag-1",
-			Size:     1,
-		},
-	}
-
-	outcome := e.ExecuteRemoteDelete(t.Context(), action.Work())
-	require.NoError(t, outcome.Err)
-	assert.Empty(t, pathConvergence.deleteResolvedCalls)
-	assert.Empty(t, pathConvergence.permanentDeletePathCalls)
-}
-
 // Validates: R-2.8.10
 func TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNotDelete(t *testing.T) {
 	t.Parallel()

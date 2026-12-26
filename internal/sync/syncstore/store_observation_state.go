@@ -168,13 +168,13 @@ func (s *SyncStore) MarkFullRemoteRefresh(
 	return nil
 }
 
-// RecordFullRefreshOrphans records whether a full refresh left an orphan it
-// could not confirm, after MarkFullRemoteRefresh. An undecided orphan makes
-// the next full refresh due after undecidedRefreshDelay of the streak of such
-// refreshes, so a lookup that keeps failing does not re-enumerate the drive
-// every minute forever; a refresh that decides every orphan ends the
-// streak. It reports whether the deadline moved.
-func (s *SyncStore) RecordFullRefreshOrphans(
+// RecordUndecidedRefresh records whether a full refresh lacked a shortcut it
+// could not ask about, after MarkFullRemoteRefresh. One that did makes the next
+// full refresh due after undecidedRefreshDelay of the streak of such refreshes, so
+// a question that keeps failing does not have the drive listed every minute
+// forever; a refresh that decides every shortcut ends the streak. It reports
+// whether the deadline moved.
+func (s *SyncStore) RecordUndecidedRefresh(
 	ctx context.Context,
 	driveID driveid.ID,
 	at time.Time,
@@ -183,7 +183,7 @@ func (s *SyncStore) RecordFullRefreshOrphans(
 	changed := false
 	var streakBefore, streak int
 	var nextRefresh int64
-	err := s.updateDriveObservationState(ctx, driveID, "undecided-orphan refresh",
+	err := s.updateDriveObservationState(ctx, driveID, "undecided refresh",
 		func(state *syncdomain.ObservationState) {
 			streakBefore = state.UndecidedRefreshStreak
 			if !undecided {
@@ -205,23 +205,23 @@ func (s *SyncStore) RecordFullRefreshOrphans(
 	}
 	switch {
 	case undecided:
-		s.logger.Debug("full remote refresh left an orphan undecided",
+		s.logger.Debug("full remote refresh left a shortcut undecided",
 			slog.Int("streak", streak),
 			slog.Bool("deadline_moved", changed),
 			storedTimeAttr("next_refresh_at", nextRefresh),
 		)
 	case streakBefore > 0:
-		s.logger.Debug("full remote refresh decided every orphan", slog.Int("ended_streak", streakBefore))
+		s.logger.Debug("full remote refresh decided every shortcut", slog.Int("ended_streak", streakBefore))
 	}
 
 	return changed, nil
 }
 
 // undecidedRefreshDelay is how soon a full refresh follows the streak-th
-// consecutive one that left an orphan undecided: UndecidedOrphanRefreshDelay,
+// consecutive one that left a shortcut undecided: UndecidedRefreshDelay,
 // doubling per refresh, up to the normal cadence.
 func undecidedRefreshDelay(streak int) time.Duration {
-	delay := syncdomain.UndecidedOrphanRefreshDelay
+	delay := syncdomain.UndecidedRefreshDelay
 	for range streak - 1 {
 		delay *= 2
 		if delay >= syncdomain.FullRemoteRefreshInterval {

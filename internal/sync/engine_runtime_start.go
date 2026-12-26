@@ -25,8 +25,6 @@ func (flow *engineFlow) startRuntimeStage(
 
 	// The steps carry the plan out: its list, as long as the work, goes now.
 	plan.Actions = nil
-	// A new plan reads every parent live again before its first create into it.
-	flow.exec.ResetRemoteParentChecks()
 	outbox, err := flow.reduceReadyFrontierStage(ctx, nil)
 	if err != nil {
 		flow.completeOutboxAsShutdown(outbox)

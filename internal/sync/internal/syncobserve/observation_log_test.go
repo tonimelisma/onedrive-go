@@ -228,7 +228,7 @@ func TestWatchHandlers_LogWhatBecameOfEachEvent(t *testing.T) {
 }
 
 // Validates: R-6.6.42
-func TestFullDelta_LogsChangesAndCountsUnchangedItems(t *testing.T) {
+func TestFullDelta_LogsWhatTheChangeListHolds(t *testing.T) {
 	t.Parallel()
 
 	drive := driveid.New(synctest.TestDriveID)
@@ -242,14 +242,11 @@ func TestFullDelta_LogsChangesAndCountsUnchangedItems(t *testing.T) {
 				{ID: "moved", Name: "after.txt", ParentID: "root", DriveID: drive, QuickXorHash: "h2"},
 				{ID: "gone", DriveID: drive, IsDeleted: true},
 				{ID: "new", Name: "new.txt", ParentID: "root", DriveID: drive, QuickXorHash: "h3", Size: 7},
+				{ID: "book", Name: "Notes", ParentID: "root", DriveID: drive, IsPackage: true},
+				{ID: "sparse", ParentID: "root", DriveID: drive},
 			},
 			DeltaLink: link,
 		}}}},
-		Synced: syncfixture.SyncedStateWith(
-			&syncdomain.SyncedEntry{Path: "same.txt", DriveID: drive, ItemID: "same", ItemType: syncdomain.ItemTypeFile, RemoteHash: "h1"},
-			&syncdomain.SyncedEntry{Path: "before.txt", DriveID: drive, ItemID: "moved", ItemType: syncdomain.ItemTypeFile, RemoteHash: "h2"},
-			&syncdomain.SyncedEntry{Path: "gone.txt", DriveID: drive, ItemID: "gone", ItemType: syncdomain.ItemTypeFile},
-		),
 		DriveID: drive,
 		Logger:  logger,
 	})
@@ -257,22 +254,11 @@ func TestFullDelta_LogsChangesAndCountsUnchangedItems(t *testing.T) {
 	_, _, err := obs.FullDelta(t.Context(), link)
 	require.NoError(t, err)
 
-	const change = "observed a remote change"
-	for path, attrs := range map[string]map[string]string{
-		"after.txt": {"old_path": "before.txt", "item_id": "moved", "deleted": "false"},
-		"gone.txt":  {"item_id": "gone", "deleted": "true"},
-		"new.txt":   {"item_id": "new", "synced_before": "false", "size": "7", "hash": "h3"},
-	} {
-		found := capture.About(change, path)
-		if assert.Len(t, found, 1, path) {
-			assertRecord(t, found[0], attrs)
-		}
-	}
-	assert.Empty(t, capture.About(change, "same.txt"), "an unchanged item is only counted")
-
 	sorted := capture.With("sorted the items of the change list")
 	require.Len(t, sorted, 1)
-	assertRecord(t, sorted[0], map[string]string{"items": "4", "changed": "2", "deleted": "1", "unchanged": "1", "skipped": "0"})
+	assertRecord(t, sorted[0], map[string]string{"items": "6", "live": "3", "deleted": "1", "left_alone": "1", "incomplete": "1"})
+	assert.Len(t, capture.With("leaving a OneDrive item alone"), 1)
+	assert.Len(t, capture.With("OneDrive reported an item without all of its facts"), 1)
 	done := capture.With("remote observer completed delta enumeration")
 	require.Len(t, done, 1)
 	assert.Equal(t, slog.LevelInfo, done[0].Level)

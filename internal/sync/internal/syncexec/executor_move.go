@@ -305,10 +305,6 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) Outcom
 	if err != nil {
 		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
 	}
-	parentPreconditionErr := e.validateRemoteParentPrecondition(ctx, driveID, newParentID, work, "remote move")
-	if parentPreconditionErr != nil {
-		return e.failed(work, parentPreconditionErr, syncdomain.PermissionCapabilityRemoteRead)
-	}
 
 	newName := filepath.Base(work.Path)
 	// No If-Match for a folder move: its eTag also changes when a child
@@ -330,6 +326,10 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) Outcom
 		IfMatch:      sourceETag,
 		KeepModified: live.ModifiedAt,
 	})
+	// The item was there a moment ago.
+	if gone := remoteParentGone(err, "remote move", newParentID); gone != nil {
+		return e.failed(work, gone, syncdomain.PermissionCapabilityRemoteRead)
+	}
 	if err != nil {
 		if errors.Is(err, graph.ErrPreconditionFailed) {
 			e.forgetNote(ctx, work)
@@ -355,8 +355,6 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) Outcom
 		slog.String("to", work.Path),
 		slog.String("item_id", item.ID),
 	)
-
-	e.confirmRemotePathVisible(ctx, work)
 
 	moved := Outcome{Facts: work.Step.Before.Facts}
 	// A file's move ran on the very version the check above read, so the

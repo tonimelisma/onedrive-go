@@ -104,10 +104,10 @@ func ownSyncedFolder(t *testing.T, eng *testEngine, name, synced, online string)
 		LocalHasIdentity: true,
 	}}, "")
 	item := syncdomain.ObservedItem{
-		DriveID: eng.driveID, ItemID: ownFolderItemID, ParentID: "root", Path: online, ItemType: syncdomain.ItemTypeFolder,
+		DriveID: eng.driveID, ItemID: ownFolderItemID, Name: online, ItemType: syncdomain.ItemTypeFolder,
 	}
 	if online == "" {
-		item.Path, item.IsDeleted = synced, true
+		item.Name, item.IsDeleted = synced, true
 	}
 	require.NoError(t, eng.store.CommitObservation(t.Context(), []syncdomain.ObservedItem{item}, "", eng.driveID))
 }

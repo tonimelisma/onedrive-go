@@ -351,10 +351,14 @@ func (r *randomRun) whyTwice(content string) string {
 	return ""
 }
 
+const storeReadsOneIn = 16
+
 // Validates: R-2.3.1, R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.4, R-2.17.6, R-6.10.25
 //
 // Random histories: whatever happens, nothing the user made is lost, no
 // temporary name stays, and the sides end alike.
+// The store costs twenty times the rest, so it reads for one decision of
+// storeReadsOneIn, for another one with each seed.
 // ONEDRIVE_GO_DECIDE_MIX plays one mix alone.
 func TestModel_RandomHistories(t *testing.T) {
 	t.Parallel()
@@ -369,13 +373,29 @@ func TestModel_RandomHistories(t *testing.T) {
 				if only != "" && only != m.name {
 					continue
 				}
-				end := newRandomRun(&m, int64(seed)).playSafely()
+				r := newRandomRun(&m, int64(seed))
+				r.sync.oneIn, r.sync.decided = storeReadsOneIn, int(seed%storeReadsOneIn)
+				end := r.playSafely()
 				assert.Empty(t, end.bad, m.name)
 				assert.Empty(t, end.returned, "%s: removed, and there for no listed cause", m.name)
 				assert.Empty(t, end.twice, "%s: there twice for no listed cause", m.name)
 			}
 		})
 	}
+}
+
+// Validates: R-6.10.25
+//
+// The user deletes one of two equal files on OneDrive and swaps the two here.
+// Sync, which goes by content, deletes the other and keeps the first in its
+// place: one file is what the user wants, and nothing is lost.
+func TestModel_OneOfTwoEqualFilesStandsForTheOther(t *testing.T) {
+	t.Parallel()
+
+	const seed = 74017823
+	all := mixes()
+	m := &all[slices.IndexFunc(all, func(m mix) bool { return m.name == "clock set back" })]
+	assert.Empty(t, newRandomRun(m, seed).playSafely().bad)
 }
 
 // playSafely turns a panic into a bad ending, with the seed that made it.

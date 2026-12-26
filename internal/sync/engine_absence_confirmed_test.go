@@ -15,10 +15,12 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -79,8 +81,42 @@ func TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete(t *testing.T)
 	assert.Equal(t, "my notes", string(data))
 }
 
+// Validates: R-2.4.3, R-2.4.27
+//
+// A shortcut read directly is not stored among the drive's items:
+// the record of its shared folder says where it is. Its deletion then hides no
+// other, as that of a folder does.
+func TestDirectReader_AShortcutItMeetsIsNotStored(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(syncfixture.EngineTestDriveID)
+	client := &syncfixture.EngineMockClient{
+		GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
+			return &graph.Item{
+				ID: "link", Name: "Team", ParentID: "root", ParentPathKnown: true, DriveID: driveID,
+				RemoteDriveID: "theirs", RemoteItemID: "team", RemoteIsFolder: true, IsFolder: true,
+			}, nil
+		},
+	}
+	eng, _ := newTestEngine(t, client)
+	flow := testEngineFlow(t, eng)
+	reader := directReader{source: eng.remoteSource(&eng.hooks), rootID: "root"}
+	read := syncdecide.Read{Ref: "link"}
+	entry, err := reader.answer(t.Context(), read)
+	require.NoError(t, err)
+	require.True(t, entry.Shared)
+
+	_, err = flow.saveLearned(t.Context(), eng.store, map[syncdecide.Read]*syncdecide.Entry{read: entry}, nil)
+	require.NoError(t, err)
+	did, err := eng.store.CommitObservationWindow(t.Context(), &syncstore.ObservationWindow{
+		Items: []syncdomain.ObservedItem{{ItemID: "link", IsDeleted: true}}, DriveID: driveID,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, syncstore.ObservedWindow{}, did)
+}
+
 // Validates: R-6.2.2
-func TestConfirmMountRootOrphans_ListingThatSkippedALiveItemDeletesNothing(t *testing.T) {
+func TestDirectReader_OnlyProofOfAbsenceSaysThatASharedItemIsGone(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -115,25 +151,20 @@ func TestConfirmMountRootOrphans_ListingThatSkippedALiveItemDeletesNothing(t *te
 			},
 		},
 	}
-	listed := []graph.Item{{ID: "sub", Name: "sub", ParentID: "mount-root", IsFolder: true}}
-	orphans := []syncdomain.RemoteItem{
-		{ObservedItem: syncdomain.ObservedItem{ItemID: "skipped", Path: "sub/a.txt", IsDeleted: true}},
-		{ObservedItem: syncdomain.ObservedItem{ItemID: "moved-out", Path: "b.txt", IsDeleted: true}},
-		{ObservedItem: syncdomain.ObservedItem{ItemID: "trashed", Path: "c.txt", IsDeleted: true}},
-		{ObservedItem: syncdomain.ObservedItem{ItemID: "gone", Path: "d.txt", IsDeleted: true}},
-		{ObservedItem: syncdomain.ObservedItem{ItemID: "unknown", Path: "e.txt", IsDeleted: true}},
-		{ObservedItem: syncdomain.ObservedItem{ItemID: "no-parent", Path: "f.txt", IsDeleted: true}},
-		{ObservedItem: syncdomain.ObservedItem{ItemID: "unresolvable", Path: "g.txt", IsDeleted: true}},
+	reader := directReader{source: eng.remoteSource(&eng.hooks), rootID: "mount-root"}
+	gone, unknown := []string{}, []string{}
+	for _, id := range []string{"skipped", "moved-out", "trashed", "gone", "unknown", "no-parent", "unresolvable"} {
+		entry, err := reader.answer(t.Context(), syncdecide.Read{Ref: id})
+		switch {
+		case err != nil:
+			unknown = append(unknown, id)
+		case entry == nil:
+			gone = append(gone, id)
+		}
 	}
-
-	confirmed, _ := eng.remoteSource(&eng.hooks).confirmMountRootOrphans(t.Context(), listed, orphans)
-
-	var ids []string
-	for i := range confirmed {
-		ids = append(ids, confirmed[i].ItemID)
-	}
-	assert.ElementsMatch(t, []string{"moved-out", "trashed", "gone"}, ids,
+	assert.Equal(t, []string{"moved-out", "trashed", "gone"}, gone,
 		"only a 404, a deleted facet, or a provable move out of the mount is proof of absence")
+	assert.Equal(t, []string{"unknown", "no-parent"}, unknown)
 }
 
 // Validates: R-6.2.2, R-2.4.16
@@ -298,6 +329,47 @@ func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *te
 	}
 }
 
+// Validates: R-2.4.8, R-2.8.4
+//
+// The saved position never tells again of a shortcut that a full check lacked and
+// could not ask about, so the next full check comes soon, later each time that
+// OneDrive does not answer, and at its usual time once it does.
+func TestFullRefresh_AShortcutNobodyCouldAskAboutBringsTheNextOneForward(t *testing.T) {
+	t.Parallel()
+
+	answers := false
+	eng, _ := newSharedFolderEngine(t, &syncfixture.EngineMockClient{
+		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+			if itemID == syncexec.GraphRootID {
+				return &graph.Item{ID: "root", IsRoot: true}, nil
+			}
+			if !answers {
+				return nil, graph.ErrServerError
+			}
+
+			return nil, graph.ErrNotFound
+		},
+		ListChildrenFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) { return nil, nil },
+	})
+	clock := newModelClock(1)
+	eng.hooks.clock = clock
+	recordSharedFolders(t, eng, sharedFolderAt("binding-1", "Docs", nil))
+	dueIn := func() time.Duration {
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{FullReconcile: true})
+		require.NoError(t, err)
+		state, err := eng.store.ReadObservationState(t.Context())
+		require.NoError(t, err)
+
+		return time.Unix(0, state.NextFullRemoteRefreshAt).Sub(clock.Now()).Round(time.Minute)
+	}
+
+	for _, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+		require.Equal(t, want, dueIn())
+	}
+	answers = true
+	require.Equal(t, syncdomain.FullRemoteRefreshInterval, dueIn())
+}
+
 // Validates: R-6.2.2
 func TestFullRefresh_OrphanStillLiveOnOneDriveIsNotDeleted(t *testing.T) {
 	t.Parallel()
@@ -335,20 +407,17 @@ func TestFullRefresh_OrphanStillLiveOnOneDriveIsNotDeleted(t *testing.T) {
 
 // Validates: R-2.15.3, R-6.2.2
 //
-// A full rescan whose lookup of a missing item failed keeps the item, as it
-// must: absence is not proof. But the rescan also saves a fresh delta
-// position, which never reports that item again, so only the next full rescan
-// can judge it, and that was a day away: until then a file OneDrive replaced
-// by a folder stayed in the remote mirror, the folder was shown as a name
-// twin, and its contents were not synced (chaos Graph layer, seed 4).
-// An undecided orphan makes the next full rescan due a minute later: the
-// lookup usually failed for a moment only.
-func TestFullRefresh_UndecidedOrphanPullsTheNextRescanForward(t *testing.T) {
+// A full rescan lacks an item, and the lookup that would say whether it is gone
+// fails. The item stays, as absence is not proof, and the saved position never
+// reports it again. The next pass asks about it once more, and needs no second
+// rescan for that.
+func TestFullRefresh_AnItemNobodyCouldAskAboutIsAskedAboutInTheNextPass(t *testing.T) {
 	t.Parallel()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	const fileID = "item-a"
 	remote.addFile(t, fileID, "root", "a.txt", "file\n")
+	remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n") // an emptied side would be held
 	client := remote.client(t)
 	getItem := client.GetItemFn
 	failLookup := false
@@ -359,95 +428,19 @@ func TestFullRefresh_UndecidedOrphanPullsTheNextRescanForward(t *testing.T) {
 		return getItem(ctx, driveID, itemID)
 	}
 	h := newSyncHarnessWithClient(t, remote, client)
-	clock := newModelClock(1)
-	h.eng.hooks.clock = clock
 	runScenarioPass(t, h.eng)
 
 	h.beginRound(t)
 	remote.deleteAt(t, "a.txt")
-	remote.mkdirAt(t, "a.txt")
-	remote.putFileAt(t, "a.txt/inside.txt", "inside\n")
 	failLookup = true
 	_, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{FullReconcile: true})
 	require.NoError(t, err)
+	requireScenarioLocalFile(t, h.syncRoot, "a.txt", "file\n")
+	rescans := remote.fullDeltaCount()
+
 	failLookup = false
-
-	clock.advance(syncdomain.UndecidedOrphanRefreshDelay)
-	for range 2 {
-		runScenarioPass(t, h.eng)
-	}
-
-	requireScenarioLocalFile(t, h.syncRoot, "a.txt/inside.txt", "inside\n")
-	assertSyncInvariants(t, h)
-}
-
-// Validates: R-2.15.3, R-6.2.2
-//
-// An orphan whose lookup never succeeds must not cost a whole-drive
-// enumeration every minute forever: the pulled-forward refresh backs off
-// while the orphan stays undecided (doubling from a minute towards the daily
-// cadence), and once a refresh decides it the normal cadence returns.
-func TestFullRefresh_PermanentlyUndecidedOrphanBacksOff(t *testing.T) {
-	syncfixture.SkipInShort(t)
-	t.Parallel()
-
-	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
-	const fileID = "item-a"
-	remote.addFile(t, fileID, "root", "a.txt", "file\n")
-	// Other content, so the one delete is not an emptied side the
-	// delete-safety hold would keep for confirmation.
-	remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
-	client := remote.client(t)
-	getItem := client.GetItemFn
-	failLookup := false
-	client.GetItemFn = func(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
-		if failLookup && itemID == fileID {
-			return nil, &graph.GraphError{StatusCode: http.StatusServiceUnavailable, Err: graph.ErrServerError}
-		}
-		return getItem(ctx, driveID, itemID)
-	}
-	h := newSyncHarnessWithClient(t, remote, client)
-	clock := newModelClock(1)
-	h.eng.hooks.clock = clock
 	runScenarioPass(t, h.eng)
-
-	remote.deleteAt(t, "a.txt")
-	failLookup = true
-	_, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{FullReconcile: true})
-	require.NoError(t, err)
-
-	// Passes every 16 minutes: refreshes are due 1, 2, 4, 8, 16, 32, 64, 128
-	// and 256 minutes apart, so six and a half hours (24 passes) run eight and
-	// an hour and a half (6, the -race run, where a pass costs seconds) five;
-	// without the backoff, one every pass.
-	before := remote.fullDeltaCount()
-	passes, minRefreshes, maxRefreshes := 24, 6, 9
-	if syncfixture.RaceDetectorEnabled {
-		passes, minRefreshes, maxRefreshes = 6, 3, 5
-	}
-	for range passes {
-		clock.advance(syncdomain.FullRefreshAfterFolderDeleteDelay + time.Minute)
-		_, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-		require.NoError(t, err)
-	}
-	backedOff := remote.fullDeltaCount() - before
-	assert.GreaterOrEqual(t, backedOff, minRefreshes, "the undecided orphan is still re-checked")
-	assert.LessOrEqual(t, backedOff, maxRefreshes, "the re-checks back off")
-
-	// The lookup recovers: the next due refresh (at most twice the last
-	// delay on) decides the orphan, and the daily cadence returns.
-	failLookup = false
-	for range 2 * passes {
-		clock.advance(syncdomain.FullRefreshAfterFolderDeleteDelay + time.Minute)
-		_, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-		require.NoError(t, err)
-	}
-	assert.NoFileExists(t, filepath.Join(h.syncRoot, "a.txt"), "the decided orphan is applied")
-	settled := remote.fullDeltaCount()
-	for range passes {
-		clock.advance(syncdomain.FullRefreshAfterFolderDeleteDelay + time.Minute)
-		_, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-		require.NoError(t, err)
-	}
-	assert.Equal(t, settled, remote.fullDeltaCount(), "no early refresh once nothing is undecided")
+	assert.NoFileExists(t, filepath.Join(h.syncRoot, "a.txt"))
+	assert.Equal(t, rescans, remote.fullDeltaCount(), "asking needs no rescan")
+	assertSyncInvariants(t, h)
 }

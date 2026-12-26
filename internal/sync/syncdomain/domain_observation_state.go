@@ -21,8 +21,8 @@ type ObservationState struct {
 	// may bind whatever folder is at the sync path even though the synced state
 	// is not empty. Cleared by the bind.
 	SyncRootRebind bool
-	// UndecidedRefreshStreak counts consecutive full refreshes that kept an
-	// orphan they could not confirm; it sets how soon the next one runs.
+	// UndecidedRefreshStreak counts consecutive full refreshes that lacked a
+	// shortcut and could not ask about it; it sets how soon the next one runs.
 	UndecidedRefreshStreak int
 	// Releasing says that the local tree of a removed shared folder is being let
 	// go of.

@@ -117,13 +117,13 @@ func redactListingShapeCases() []redactShapeCase {
 				plantedFirstGraphDrive + `/items/00A1B2C3D4E5F607!987/children status=404 ` +
 				"request_id=11111111-2222-3333-4444-555555555555\n" +
 				"level=DEBUG msg=resolved drive_id=0f1e2d3c4b5a6978 item_id=0F1E2D3C4B5A6978!123 " +
-				"remote_drive=b!OutsideDrive99 path=/e2e-folder/file.txt\n" +
+				"remote_drive_id=b!OutsideDrive99 path=/e2e-folder/file.txt\n" +
 				"level=DEBUG url=https://graph.microsoft.com/v1.0/shares/" + shareToken + "/driveItem\n" +
 				"level=DEBUG url=https://graph.microsoft.com/v1.0/users/planted.one%40example.test/drive\n",
 			keeps: []string{
 				"/drives/drive-1-id/items/masked/children", "request_id=11111111-2222-3333-4444-555555555555",
 				"drive_id=read-only-shared-folder-drive", "item_id=read-only-shared-folder-item",
-				"remote_drive=masked", "path=/e2e-folder/file.txt", "/shares/shared-folder-link/driveItem",
+				"remote_drive_id=masked", "path=/e2e-folder/file.txt", "/shares/shared-folder-link/driveItem",
 				"/users/drive-1-account/drive",
 			},
 		},

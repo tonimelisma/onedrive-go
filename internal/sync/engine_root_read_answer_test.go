@@ -84,9 +84,7 @@ func observeRootIssues(t *testing.T, eng *testEngine, path rootReadPath) []syncd
 	t.Helper()
 
 	ctx := t.Context()
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-	_, err = testEngineFlow(t, eng).observeAndCommitRemoteCurrentState(ctx, bl, path.fullReconcile)
+	_, err := testEngineFlow(t, eng).observeAndCommitRemoteCurrentState(ctx, path.fullReconcile)
 	require.NoError(t, err)
 
 	issues, err := eng.store.ListObservationIssues(ctx)
@@ -236,9 +234,7 @@ func TestRootReadFullRefresh_ALaterPageAnsweredNotFoundIsNotTheRoot(t *testing.T
 	eng, _ := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(*engineInputs) {})
 
 	ctx := t.Context()
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-	_, err = testEngineFlow(t, eng).observeAndCommitRemoteCurrentState(ctx, bl, true)
+	_, err := testEngineFlow(t, eng).observeAndCommitRemoteCurrentState(ctx, true)
 	require.ErrorIs(t, err, syncdomain.ErrDeltaExpired)
 	assert.Equal(t, int32(2), laterPageReads.Load(), "the later page is asked for twice")
 

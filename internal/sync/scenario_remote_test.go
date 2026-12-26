@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	stdsync "sync"
@@ -599,11 +600,14 @@ func (r *moveScenarioRemote) delta(token string) *graph.DeltaPage {
 		}
 		return changes[i].item.ID < changes[j].item.ID
 	})
-	items := make([]graph.Item, 0, len(changes))
+	items := make([]graph.Item, 0, len(changes)+1)
 	for i := range changes {
 		items = append(items, changes[i].item)
 	}
 	r.shuffleLocked(items)
+	if len(items) > 0 { // every change of a drive changes its root folder
+		items = slices.Insert(items, 0, *r.items[scenarioRootID])
+	}
 
 	return syncfixture.DeltaPageWithItems(items, next)
 }
@@ -704,12 +708,16 @@ func (r *moveScenarioRemote) hiddenLocked(remotePath string) bool {
 	return true
 }
 
-// refusal is refuseCreate's answer to a create of name under parentID, or
-// nil. The caller does not hold the lock.
+// refusal is the answer to a create of name under parentID that OneDrive
+// refuses, or nil: its folder is gone, or refuseCreate says so. The caller does
+// not hold the lock.
 func (r *moveScenarioRemote) refusal(parentID, name string) error {
 	r.mu.Lock()
-	refuse := r.refuseCreate
+	refuse, isThere := r.refuseCreate, r.items[parentID] != nil
 	r.mu.Unlock()
+	if !isThere {
+		return graph.ErrNotFound
+	}
 	if refuse == nil {
 		return nil
 	}
@@ -727,10 +735,11 @@ func (r *moveScenarioRemote) getItem(itemID string) (*graph.Item, error) {
 	return r.answered(item), nil
 }
 
-// answered is item as a read of it answers, with the path of its folder.
+// answered is item as a read of it answers, with the path of its folder when
+// OneDrive has that.
 func (r *moveScenarioRemote) answered(item *graph.Item) *graph.Item {
 	answer := *item
-	if answer.ParentID != "" {
+	if r.items[answer.ParentID] != nil {
 		answer.ParentPath, answer.ParentPathKnown = r.pathOf(answer.ParentID), true
 	}
 
@@ -810,6 +819,9 @@ func (r *moveScenarioRemote) moveItem(itemID, newParentID, newName string, opts 
 	}
 	if newParentID == "" {
 		newParentID = item.ParentID
+	}
+	if r.items[newParentID] == nil {
+		return nil, graph.ErrNotFound
 	}
 	if r.isSelfOrDescendant(newParentID, itemID) {
 		return nil, &graph.GraphError{StatusCode: 400, Code: "invalidRequest", Message: "Cannot move an item into itself", Err: graph.ErrBadRequest}

@@ -44,7 +44,7 @@ func TestDecide_EqualContentIsProven(t *testing.T) {
 			known := Known{NextKey: 1}
 			d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
 			require.NoError(t, err)
-			require.Equal(t, !c.equal, len(openWork(d, syncdomain.SyncBidirectional).Ready()) > 0)
+			require.Equal(t, !c.equal, len(OpenWork(d, syncdomain.SyncBidirectional).Ready()) > 0)
 			living := 0
 			for key := known.NextKey; key < d.nextKey(); key++ {
 				if want, _ := d.Want(key); want.Lives {
@@ -64,7 +64,7 @@ func TestDecide_EqualContentIsProven(t *testing.T) {
 			}
 			d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
 			require.NoError(t, err)
-			require.Equal(t, !c.equal, len(openWork(d, syncdomain.SyncBidirectional).Ready()) > 0)
+			require.Equal(t, !c.equal, len(OpenWork(d, syncdomain.SyncBidirectional).Ready()) > 0)
 			require.Equal(t, c.equal, d.nextKey() == known.NextKey)
 		})
 	}
@@ -91,7 +91,7 @@ func TestDecide_AConfirmationCoversWhatWasHeld(t *testing.T) {
 	d, err := decideOn(t, known, look, policy)
 	require.NoError(t, err)
 	require.Len(t, d.Held, since)
-	steps := openWork(d, syncdomain.SyncBidirectional).Ready()
+	steps := OpenWork(d, syncdomain.SyncBidirectional).Ready()
 	require.Len(t, steps, confirmed)
 	for _, step := range steps {
 		require.True(t, policy.Approved[ItemDelete{ID: step.Before.Facts.ID, From: step.Side}])
@@ -188,7 +188,7 @@ func TestDecide_AMountPointIsMissingWithItsFolderAlone(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, d.Held, c.held)
 			deletes := 0
-			for _, step := range openWork(d, syncdomain.SyncBidirectional).Ready() {
+			for _, step := range OpenWork(d, syncdomain.SyncBidirectional).Ready() {
 				if step.Kind == Delete {
 					deletes++
 				}
@@ -222,7 +222,7 @@ func TestRecognize_AnUnknownSizeIsNoEmptyFile(t *testing.T) {
 		d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
 		require.NoError(t, err)
 		written := false
-		for _, step := range openWork(d, syncdomain.SyncBidirectional).Ready() {
+		for _, step := range OpenWork(d, syncdomain.SyncBidirectional).Ready() {
 			written = written || step.Side == OneDrive && step.Kind == Write
 		}
 		require.Equal(t, !unknown, written)
@@ -327,7 +327,7 @@ func TestDecide_AFolderThatGaveWayHereIsNoDeleteToHold(t *testing.T) {
 			known, look := benchDrive(400)
 			goes := c.make(&known, look)
 			goesNow := func(d *Decision) bool {
-				return slices.ContainsFunc(openWork(d, syncdomain.SyncBidirectional).Ready(), func(step Step) bool {
+				return slices.ContainsFunc(OpenWork(d, syncdomain.SyncBidirectional).Ready(), func(step Step) bool {
 					return step.Kind == Delete && step.Side == Here && step.Before.Place.Name == goes
 				})
 			}

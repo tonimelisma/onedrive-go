@@ -22,13 +22,9 @@ import (
 // itemLook is what a decision is made from: what is remembered, and
 // what both sides hold.
 type itemLook struct {
-	// missed are the reads that OneDrive did not answer.
-	missed map[syncdecide.Read]bool
-	// covered says that OneDrive has an item of this drive's own where a
-	// folder of another engine is here.
-	covered bool
-	known   syncdecide.Known
-	look    *syncdecide.Look
+	gaps  lookGaps
+	known syncdecide.Known
+	seen  *syncdecide.Seen
 }
 
 // readItemLook reads the look at both sides from store, and from OneDrive
@@ -56,20 +52,26 @@ func (flow *engineFlow) readItemLook(
 		}
 		if len(reads) == 0 {
 			late := seen.Late()
-			maps.DeleteFunc(learned, func(read syncdecide.Read, found *syncdecide.Entry) bool { return found == nil && late[read.Ref] })
-			forgot := false
-			if len(learned) > 0 {
-				forgot, err = store.SaveAnswers(ctx, flow.cfg.driveID, learned)
+			forgot, err := flow.saveLearned(ctx, store, learned, late)
+			if err != nil {
+				return nil, err
 			}
 			if forgot { // what OneDrive lost is new to it
-				clear(learned)
+				learned = map[syncdecide.Read]*syncdecide.Entry{}
 
 				continue
 			}
 
-			return &itemLook{known: known, look: look, missed: missed, covered: covers(protected, look)}, err
+			for itemID := range late {
+				missed[syncdecide.Read{Ref: itemID}] = true
+			}
+
+			return &itemLook{known: known, seen: seen, gaps: lookGaps{missed: missed, covered: covers(protected, look)}}, nil
 		}
 		for _, read := range reads {
+			if _, answered := options.Answers[read]; answered { // by a read of the item by its name
+				continue
+			}
 			if len(missed) > 0 { // OneDrive has just failed to answer
 				missed[read] = true
 				options.Answers[read] = notRead(read, known, look)
@@ -79,7 +81,12 @@ func (flow *engineFlow) readItemLook(
 			entry, err := reader.answer(ctx, read)
 			switch {
 			case err == nil:
+				flow.noteAnswer(read, entry, options.Answers, learned)
+			case errors.Is(err, errUnplaced): // reading it again would say no more
+				entry = notRead(read, known, look)
 				options.Answers[read], learned[read] = entry, entry
+				flow.deps.logger.Debug("leaving an item alone until OneDrive reports it whole",
+					slog.String("item_id", read.Ref), slog.Any("error", err))
 			case ctx.Err() != nil || errors.Is(err, graph.ErrUnauthorized):
 				return nil, fmt.Errorf("sync: reading an item on OneDrive that its listing left open: %w", err)
 			default:
@@ -91,6 +98,40 @@ func (flow *engineFlow) readItemLook(
 		}
 		flow.deps.logger.Debug("read items the listing left open directly", slog.Int("reads", len(reads)))
 	}
+}
+
+// noteAnswer keeps what a direct read found, nil for nothing. One answer stands
+// for an item, however it was found: the last.
+func (flow *engineFlow) noteAnswer(read syncdecide.Read, found *syncdecide.Entry, into ...map[syncdecide.Read]*syncdecide.Entry) {
+	byID := read
+	if found != nil {
+		byID = syncdecide.Read{Ref: found.Ref}
+	}
+	for _, answers := range into {
+		answers[read], answers[byID] = found, found
+	}
+	flow.deps.logger.Debug("read an item on OneDrive directly", slog.String("item_id", read.Ref),
+		slog.String("parent_id", read.Parent), slog.String("name", read.Name), slog.Bool("found", found != nil),
+		slog.String("found_id", byID.Ref))
+}
+
+// saveLearned saves what direct reads found. That OneDrive did not find an item
+// which may only be late is no answer, and where a shortcut is, the record of its
+// shared folder says.
+func (flow *engineFlow) saveLearned(
+	ctx context.Context, store *syncstore.SyncStore, learned map[syncdecide.Read]*syncdecide.Entry, late map[string]bool,
+) (forgot bool, err error) {
+	maps.DeleteFunc(learned, func(read syncdecide.Read, found *syncdecide.Entry) bool {
+		return found == nil && late[read.Ref] || found != nil && found.Shared
+	})
+	if len(learned) == 0 {
+		return false, nil
+	}
+	if forgot, err = store.SaveAnswers(ctx, flow.cfg.driveID, learned); err != nil {
+		return false, fmt.Errorf("sync: saving what OneDrive answered: %w", err)
+	}
+
+	return forgot, nil
 }
 
 // covers reports whether OneDrive's listing has an item of the drive's own at one
@@ -127,7 +168,8 @@ func notRead(read syncdecide.Read, known syncdecide.Known, look *syncdecide.Look
 	}
 	listed := look[syncdecide.OneDrive].Entries
 	for i := range listed {
-		if listed[i].Ref == read.Ref {
+		if listed[i].Ref == read.Ref && (listed[i].Parent == "" ||
+			slices.ContainsFunc(listed, func(e syncdecide.Entry) bool { return e.Ref == listed[i].Parent })) {
 			entry := listed[i]
 			entry.LeftAlone = true
 
@@ -162,18 +204,17 @@ type directReader struct {
 // answer reads one item, nil when the synced folder does not hold it.
 func (r *directReader) answer(ctx context.Context, read syncdecide.Read) (*syncdecide.Entry, error) {
 	item, err := r.get(ctx, read)
+	if err == nil {
+		err = readWhole(read, item)
+	}
 	switch {
 	case errors.Is(err, graph.ErrNotFound):
 		return nil, nil //nolint:nilnil // an item that is not there is an answer
 	case err != nil:
 		return nil, err
-	case item != nil && !item.IsDeleted && !item.IsRoot && (item.ID == "" || item.Name == ""):
-		return nil, fmt.Errorf("OneDrive answered with an item %q named %q", item.ID, item.Name)
-	case item == nil || item.IsDeleted || item.IsRoot:
-		return nil, nil //nolint:nilnil // as above
 	}
 	if r.source.remoteRootItemID != "" {
-		if r.source.liveItemLeftMount(ctx, item, map[string]struct{}{r.source.remoteRootItemID: {}}) {
+		if r.source.liveItemLeftMount(ctx, item) {
 			return nil, nil //nolint:nilnil // as above
 		}
 	} else if r.rootID == "" {
@@ -183,9 +224,28 @@ func (r *directReader) answer(ctx context.Context, read syncdecide.Read) (*syncd
 	}
 
 	entry := syncexec.RemoteEntry(item, r.rootID)
-	entry.LeftAlone = item.SpecialKind() != "" // as the change list has it
+	entry.Shared = r.source.remoteRootItemID == "" && item.IsShortcut()
 
 	return entry, nil
+}
+
+// errUnplaced says that OneDrive answered about an item without saying in
+// which folder it is or what it is (R-2.4.16, R-2.4.20).
+var errUnplaced = errors.New("OneDrive does not say where the item is or whether it is a file or a folder")
+
+// readWhole says why the answer to read is none: there is no such item, or
+// OneDrive does not say all that a look needs of it.
+func readWhole(read syncdecide.Read, item *graph.Item) error {
+	switch {
+	case item == nil || item.IsDeleted || item.IsRoot:
+		return graph.ErrNotFound
+	case item.ID == "" || item.Name == "":
+		return fmt.Errorf("OneDrive answered with an item %q named %q", item.ID, item.Name)
+	case read.Ref != "" && (item.ParentID == "" && !item.ParentPathKnown || item.TypeFacetMissing):
+		return fmt.Errorf("item %s: %w", item.ID, errUnplaced)
+	default:
+		return nil
+	}
 }
 
 func (r *directReader) get(ctx context.Context, read syncdecide.Read) (*graph.Item, error) {
@@ -231,24 +291,6 @@ func (r *directReader) meetRoot(ctx context.Context, item *graph.Item) error {
 	return nil
 }
 
-// decide decides from a look, for as many times as it is asked: each
-// decision is carried out on its own copy of the items.
-func (look *itemLook) decide(policy *syncdecide.Policy) (*syncdecide.Decision, error) {
-	seen, reads, err := syncdecide.Recognize(look.known, look.look)
-	if err != nil {
-		return nil, fmt.Errorf("sync: recognizing the items: %w", err)
-	}
-	if len(reads) > 0 {
-		return nil, fmt.Errorf("sync: %d items on OneDrive were left open", len(reads))
-	}
-	decision, err := syncdecide.Decide(seen, policy)
-	if err != nil {
-		return nil, fmt.Errorf("sync: deciding: %w", err)
-	}
-
-	return decision, nil
-}
-
 // buildPlan decides what the look shows. The plan it returns
 // lists the steps as they would run if all went well, for the report, the dry
 // run and the retry records; the steps that run come from its Steps.
@@ -260,17 +302,16 @@ func (flow *engineFlow) buildPlan(
 	if err != nil {
 		return nil, err
 	}
-	// One decision at a time is in memory: each is as big as what changed.
-	forecast, err := flow.forecastPlan(ctx, observation, policy, mode, opts)
+	decision, err := syncdecide.Decide(observation.items.seen, policy)
+	if err != nil {
+		return nil, fmt.Errorf("sync: deciding: %w", err)
+	}
+	forecast, err := flow.forecastPlan(ctx, observation, decision, mode, opts)
 	if err != nil {
 		return nil, err
 	}
 	plan := forecast.plan
-	if plan.DeferredByMode, err = flow.forecastDeferred(observation.items, policy, mode); err != nil {
-		return nil, err
-	}
-	decision, err := observation.items.decide(policy)
-	if err != nil {
+	if plan.DeferredByMode, err = flow.forecastDeferred(decision, mode); err != nil {
 		return nil, err
 	}
 	if !opts.DryRun {
@@ -288,9 +329,7 @@ func (flow *engineFlow) buildPlan(
 			}
 		}
 	}
-	gaps := lookGaps{missed: lateWrites(observation.items.known.Items, decision.Items), covered: observation.items.covered}
-	flow.missedOwnWrite = len(gaps.missed) > 0
-	maps.Copy(gaps.missed, observation.items.missed)
+	gaps := observation.items.gaps
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
 	observation.shortcuts.judge(observation.deletedShortcuts, plan.HeldDeletes)
 	duration := flow.deps.since(start)
@@ -308,7 +347,7 @@ func (flow *engineFlow) buildPlan(
 	report := buildReportFromCounts(forecast.counts, plan.DeferredByMode, mode, opts)
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
-	observation.items, decision.Items = nil, nil // the steps have what they need of them
+	observation.items = nil // the steps have what they need of it
 	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, forecast.leftOut)
 	if steps.clashes, err = steps.takenNames(); err != nil {
 		return nil, err
@@ -318,25 +357,6 @@ func (flow *engineFlow) buildPlan(
 		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
 		Steps: steps, Progress: forecast.progress, Gaps: gaps, Shortcuts: observation.shortcuts,
 	}, nil
-}
-
-// lateWrites are the items on OneDrive that the look missed and that sync wrote
-// so late that they need not be shown yet.
-func lateWrites(known []syncdecide.Item, decided []*syncdecide.Item) map[syncdecide.Read]bool {
-	late := map[syncdecide.Read]bool{}
-	note := func(x *syncdecide.Item) {
-		if there := &x.Sides[syncdecide.OneDrive]; there.Missed != 0 {
-			late[syncdecide.Read{Ref: there.Facts.ID}] = true
-		}
-	}
-	for i := range known {
-		note(&known[i])
-	}
-	for _, x := range decided {
-		note(x)
-	}
-
-	return late
 }
 
 // itemPolicy is what a decision needs besides the look.
@@ -642,7 +662,7 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 	step.Before, step.Source = x.Sides[step.Side], x.Sides[step.Side.Other()]
 	step.Before.Begun = begun
 	work.Action = stepAction(s, paths, step, s.flow)
-	work.SecondName, work.RemotePath, work.In, work.Into, work.IntoIsNew, work.StandsHere = "", "", "", "", false, nil
+	work.SecondName, work.In, work.Into, work.IntoIsNew, work.StandsHere = "", "", "", false, nil
 	if there := &x.Sides[syncdecide.OneDrive]; there.Presence == syncdecide.Has {
 		work.In = s.folderID(there.On().Parent)
 	}
@@ -651,7 +671,6 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 			work.StandsHere = &syncexec.Standing{Path: at, Type: known.Type, Facts: known.Sides[syncdecide.Here].Facts}
 		}
 	} else if step.Side == syncdecide.OneDrive {
-		work.RemotePath = paths.at(syncdecide.OneDrive, step.To)
 		if folder := s.folderID(step.To.Parent); !s.goneThere[folder] {
 			work.Into, work.IntoIsNew = folder, s.isNewThere(step.To.Parent)
 		}
@@ -785,14 +804,10 @@ func (f *planForecast) add(work *syncexec.StepWork, listed bool) {
 }
 
 func (flow *engineFlow) forecastPlan(
-	ctx context.Context, observation *currentObservation, policy *syncdecide.Policy, mode syncdomain.SyncMode, opts RunOptions,
+	ctx context.Context, observation *currentObservation, decision *syncdecide.Decision, mode syncdomain.SyncMode, opts RunOptions,
 ) (*planForecast, error) {
-	look := observation.items
+	known := &observation.items.known
 	isListed, err := flow.rememberedActions(ctx, opts)
-	if err != nil {
-		return nil, err
-	}
-	decision, err := look.decide(policy)
 	if err != nil {
 		return nil, err
 	}
@@ -800,10 +815,9 @@ func (flow *engineFlow) forecastPlan(
 		plan: &syncdomain.ActionPlan{}, counts: map[syncdomain.ActionType]int{}, progress: Progress{Kind: ProgressPlanned},
 	}
 	if opts.ReleaseLocalTree {
-		f.leftOut = newToTree(&look.known, decision)
+		f.leftOut = newToTree(known, decision)
 		flow.deps.logger.Debug("plan of a tree being released leaves out items new to it", slog.Int("left_out", len(f.leftOut)))
 	}
-	decision.Items = nil // the work has them
 	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, f.leftOut)
 	clashes, err := s.takenNames()
 	if err != nil {
@@ -812,7 +826,7 @@ func (flow *engineFlow) forecastPlan(
 	for _, clash := range clashes {
 		f.add(clash, isListed(&clash.Action))
 	}
-	s.logRules(&look.known, decision.Notes)
+	s.logRules(known, decision.Notes)
 	for _, held := range decision.Held {
 		if held.Item == syncdecide.Root {
 			f.plan.HeldDeletes = append(f.plan.HeldDeletes, observation.heldShortcut(&held))
@@ -1012,7 +1026,7 @@ func (s *stepWork) shown(side syncdecide.Side, place syncdecide.Place) string {
 // forecastDeferred counts what a one-way run leaves: the steps a run in both
 // directions takes on the side this one does not change.
 func (flow *engineFlow) forecastDeferred(
-	look *itemLook, policy *syncdecide.Policy, mode syncdomain.SyncMode,
+	decision *syncdecide.Decision, mode syncdomain.SyncMode,
 ) (deferred syncdomain.DeferredCounts, err error) {
 	left := syncdecide.Here
 	switch mode {
@@ -1021,10 +1035,6 @@ func (flow *engineFlow) forecastDeferred(
 	case syncdomain.SyncDownloadOnly:
 		left = syncdecide.OneDrive
 	case syncdomain.SyncUploadOnly:
-	}
-	decision, err := look.decide(policy)
-	if err != nil {
-		return deferred, err
 	}
 	s := newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
 	counts := map[syncdomain.ActionType]int{}

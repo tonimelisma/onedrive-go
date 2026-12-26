@@ -414,8 +414,7 @@ The flow holds no pointer to the whole `Engine`
 executor configuration, the permission handler and the housekeeper, which
 only the loop uses, and on the `observation` the off-loop goroutines hold, the
 engine's `protectedRootSet`, a `remoteSource` (the Graph clients one by one,
-the mount root, the remote_state path lookup and the orphan confirmation of
-complete enumerations), a `localSource` (the sync tree, the folder identity,
+the mount root and the conversion of what a shared folder lists), a `localSource` (the sync tree, the folder identity,
 the local observer builder and the one commit of a full local scan) and
 `shortcutRoots`, the owner of the shortcut roots' rows, their folders and
 child-work publication. The activity feed and the engine's real clock (whose
@@ -788,23 +787,25 @@ Info with the count
 
 ### Absence Must Be Confirmed
 
-A full remote refresh deletes what a complete enumeration did not return, so
-"did not return" has to mean exactly that:
+A listing of everything, the drive's or a shared folder's, replaces the stored
+tree (`treeWindow.replace`). What it lacks is a question, and one place asks it:
+the next look finds a remembered item OneDrive does not list, `Recognize` names
+it, and `directReader` reads it by its ID.
 
-- the drive-root refresh builds its seen set from the raw ID of every live
-  item the enumeration returned (`FullEnumerationWithShortcutTopology`), not
-  from converted events; an item the converter skipped (a package facet, an
-  orphan whose parent it could not fetch) was still enumerated; every
-  orphan it still synthesizes is then confirmed by `GetItem`, and only a 404
-  or a deleted facet becomes a delete; an unconfirmed orphan keeps its local
-  copy and is judged again by the next full refresh;
-- a mount-root enumeration (`/children` walk or folder delta) is rejected as
-  incomplete when an item hangs off a folder the same listing did not return,
-  and every synthesized orphan is confirmed by `GetItem`: only a 404, a
-  deleted facet, or ancestors that provably lead outside the mount (the parent
-  walk reaches a drive root without passing the mount) is absence; a live item
-  still inside, one with an empty or unresolvable parent, or a lookup that
-  failed is left for the next listing;
+- Only a 404, a deleted facet or, for a shared folder, ancestors that provably
+  lead outside it (`liveItemLeftMount`: the walk reaches a drive root without
+  passing the shared folder) is absence. An item OneDrive still has goes back
+  into the tree. One in a folder that cannot be read is taken as still shared.
+- Of a missing folder only the folder is read. What was in it went with it,
+  unless the listing has it elsewhere.
+- A read that fails decides nothing: the item stays on both sides, and every
+  look asks again until there is an answer. That needs no other listing. A
+  watch looks again on a backoff of its own (`lookAgain`), a one-shot
+  sync on its next run.
+- An item the listing lacks that nothing remembers is forgotten. There is
+  nothing here to delete, and a later report brings it back.
+- A shared-folder listing is rejected as incomplete when an item hangs off a
+  folder the same listing did not return (`validateMountRootListingParents`).
 - a complete observation that omits an active shortcut placeholder never
   drains it on that evidence alone: `confirmUnreportedShortcuts` looks
   the binding up, first in the listing of the folder it was in and then by its
@@ -816,13 +817,12 @@ A full remote refresh deletes what a complete enumeration did not return, so
 ### An Expired Token Is A Full Refresh
 
 A 410 means a stretch of changes will never be reported, deletes included. So
-every recovery is the full refresh above, not a bare token-less enumeration
-(which re-listed the drive but synthesized no orphans, so a delete made while
-the token aged out was missed until the next scheduled refresh, up to a day
-later): one-shot drive-root observation falls through to
+every recovery is the full refresh above, not a token-less enumeration
+that adds to the stored tree: what was deleted while the token aged out is only
+missing from a listing. One-shot drive-root observation falls through to
 `executeDriveRootFullObservation`, watch mode's remote observer calls the same
 function through `RemoteObserverInputs.DeltaExpiredRecovery` and continues from its token, and
-mount-root delta re-lists with orphan detection. The recovery is marked as a
+mount-root delta lists the whole folder again. The recovery is marked as a
 full refresh, so the cadence restarts from it (R-2.15.3). In watch mode a recovery
 that fails backs off like any failed poll and keeps the expired token, and
 recoveries are at least `expiredDeltaRecoveryMinInterval` (15 min) apart, so
@@ -830,30 +830,31 @@ one that fails the same way every time cannot re-enumerate the drive in a hot
 loop (`TestWatch_RepeatedlyFailingRecoveryBacksOff`). One-shot runs never
 reset a token on sustained 5xx; only watch mode measures that.
 
-The 410's inner code (`syncobserve.ResyncKindOfGone`, carried by `NewDeltaExpiredError`) decides what a confirmed orphan
-means:
+The 410's inner code (`syncobserve.ResyncKindOfGone`, carried by `NewDeltaExpiredError`) decides what an item that is gone
+means (`ResyncKind.Extent`):
 
-- `resyncChangesApplyDifferences`: OneDrive's view is current, an orphan was
+- `resyncChangesApplyDifferences`: OneDrive's view is current, the item was
   deleted, and the local delete goes through the delete-safety hold
   like any other;
 - `resyncChangesUploadDifferences`, or no recognized code: OneDrive asks for
-  the items it did not return to be uploaded again. The orphan's remote row
-  goes and so do its synced rows (`ReuploadLocal`), with those of what was in it and
-  is nowhere else on OneDrive
-  (`TestRunOnce_WhatWasMovedOutOfALostFolderIsNotLost`), so a surviving local copy
-  plans as an upload. It is never a local delete. An item about which OneDrive did
-  not answer (`Unanswered`) is noted in `lost_items`, in the transaction of the
-  listing's window. Whenever OneDrive then says that it is gone, in a later listing,
-  a window of changes or a direct read, the same happens to it, whatever listings of
-  another kind came between (`TestRunOnce_WhatOneDriveLostStaysLostUntilItAnswers`,
+  the items it did not return to be uploaded again. The store notes the
+  remembered items the listing lacks (`lost_items`, `ExtentWholeAfterLoss`), in
+  the listing's transaction. When a direct read then says that one is gone,
+  `SaveAnswers` makes OneDrive a side that never had it, with all that was in it
+  and that OneDrive does not show elsewhere
+  (`TestRunOnce_WhatWasMovedOutOfALostFolderIsNotLost`), so what is here goes up.
+  It is never a local delete. An item that the listing has and that is deleted
+  later is not among them. An item stays noted until its own read answers or
+  OneDrive shows it again, whatever other listings lack it
+  (`TestRunOnce_WhatOneDriveLostStaysLostUntilItAnswers`,
   `TestRunOnce_WhatOneDriveLostStaysBesideAnotherOfItsName`).
 
 A full refresh this client starts on its own schedule is apply-differences.
 
 | Behavior | Evidence |
 | --- | --- |
-| An expired delta token (410) recovers through the full refresh with orphan detection in one-shot and watch runs, and the resync flavor decides what an orphan means: apply-differences deletes it, upload-differences or an unknown flavor forgets its synced agreement so the local copy is uploaded again (R-2.15.3). | `TestRunOnce_DeltaExpiredRecoverySynthesizesMissedDeletes`, `TestRunOnce_DeltaExpiredUploadDifferencesKeepsAndReuploadsLocal`, `TestWatch_DeltaExpiredRecoversThroughTheFullRefresh`, `TestMountRootEvents_ResyncFlavorDecidesWhatAnOrphanMeans`, `TestNewDeltaExpiredError_ParsesTheResyncFlavor` |
-| A full refresh never treats an enumerated item as gone, shared-folder orphans need a live 404/deleted/moved-out answer, a listing with an unlisted parent is incomplete, and an omitted shortcut drains only on a confirmed removal. | `TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete`, `TestConfirmMountRootOrphans_ListingThatSkippedALiveItemDeletesNothing`, `TestValidateMountRootListingParents_ChildUnderUnlistedFolderAbortsListing`, `TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive`, `TestFullRefresh_OrphanStillLiveOnOneDriveIsNotDeleted` |
+| An expired delta token (410) recovers through the full refresh in one-shot and watch runs, and the resync flavor decides what an item that is gone means: apply-differences deletes it here, upload-differences or an unknown flavor uploads it again (R-2.15.3). | `TestRunOnce_DeltaExpiredRecoverySynthesizesMissedDeletes`, `TestRunOnce_DeltaExpiredUploadDifferencesKeepsAndReuploadsLocal`, `TestWatch_DeltaExpiredRecoversThroughTheFullRefresh`, `TestSaveAnswers_WhatOneDriveLostGoesUpAgain`, `TestNewDeltaExpiredError_ParsesTheResyncFlavor` |
+| A full refresh never treats an enumerated item as gone, only a live 404, deleted or moved-out answer is absence, a lookup that failed is made again by the next look, a listing with an unlisted parent is incomplete, and an omitted shortcut drains only on a confirmed removal. | `TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete`, `TestDirectReader_OnlyProofOfAbsenceSaysThatASharedItemIsGone`, `TestFullRefresh_AnItemNobodyCouldAskAboutIsAskedAboutInTheNextPass`, `TestValidateMountRootListingParents_ChildUnderUnlistedFolderAbortsListing`, `TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive`, `TestFullRefresh_OrphanStillLiveOnOneDriveIsNotDeleted` |
 
 If watch mode shortens `observation_state.next_full_remote_refresh_at` after
 startup, it must rearm the in-memory timer in that same control path.
@@ -879,13 +880,18 @@ one-shot pass, a dry run's scratch store and every watch replan alike.
 - **A look** (`readItemLook`). Observation runs as always. The store gives the
   part of the drive that changed, `Recognize` names the items it needs OneDrive
   to answer about directly, and those are read one by one until nothing is
-  open. `remoteBegan` is when the last listing in the store began, a watch's
+  open. What a read by name finds is the answer about that item's ID too, so an
+  item has one answer in a look and is not asked for twice
+  (`TestSteps_WhatWasFoundByNameIsNotAskedForByID`). `remoteBegan` is when the
+  last listing in the store began, a watch's
   polls included. When OneDrive does not answer, those items and what else was asked are
-  left alone for this pass, and the next full rescan comes early as for an
-  undecided orphan.
+  left alone for this pass, and the next look asks again.
 - **The plan** (`forecastPlan`). The report, the dry run and the retry records
-  need to know what will run, so a second, identical decision is played through
-  as if every step succeeded. The plan counts the actions (`ActionPlan.Count`)
+  need to know what will run, so the decision is played through as if every step
+  succeeded, and then carried out. `OpenWork` keeps its own copy of what a step
+  changes, so a decision can be opened as often as there is a use for it: for the
+  forecast, for what a one-way run leaves, and for the run
+  (`TestOpenWork_LeavesTheDecisionAsItIs`). A pass recognizes and decides once. The plan counts the actions (`ActionPlan.Count`)
   and lists only those of a dry run, and otherwise those with a retry in the
   store or a streak of supersedes: a first sync has one for every file of the
   drive. The actions that run come from the decision itself.
@@ -900,8 +906,9 @@ one-shot pass, a dry run's scratch store and every watch replan alike.
   step that ends without its result frees nothing: what waited for it stays for
   the next look.
 - **Another look** (`lookAgain`). When OneDrive did not answer about every
-  item, or does not show yet one that sync has just written (`lateWrites`), a watch looks again by itself after a growing delay, since no event need
-  come, and a one-shot run reports work left for the next sync.
+  item, or does not show yet one that sync has just written (`Seen.Late`), a
+  watch looks again by itself after a growing delay, since no event need come,
+  and a one-shot run reports work left for the next sync.
 - **Release** (`releaseRun`). A shared folder's last sync gets no item new to
   its tree (`newToTree`), and takes and puts back an item's whole record
   (`TakeItem`, `PutItem`).

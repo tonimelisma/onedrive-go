@@ -59,7 +59,8 @@ const (
 		CREATE INDEX temp.idx_settled_parent ON settled(parent);
 		CREATE TEMP TABLE answered (rid TEXT PRIMARY KEY);
 		CREATE TEMP TABLE named (path TEXT PRIMARY KEY);
-		CREATE TEMP TABLE around (key INTEGER PRIMARY KEY);`
+		CREATE TEMP TABLE around (key INTEGER PRIMARY KEY);
+		CREATE TEMP TABLE apart (rid TEXT PRIMARY KEY);`
 	sqlFindSettled = `INSERT INTO settled
 		WITH RECURSIVE s(key, parent, path, rid, item_type) AS (
 			SELECT 0, -1, '', '', 'folder'
@@ -99,6 +100,26 @@ const (
 			SELECT s.parent FROM up JOIN settled s ON s.key = up.key WHERE s.parent > 0
 		)
 		SELECT key FROM up`
+	// sqlSetApart finds what a look needs nothing of: what is in the things
+	// sync leaves alone, such as every page of a notebook, and each of these
+	// things itself while its folder is settled. An item that is known stays,
+	// with the folders above it.
+	sqlSetApart = `INSERT INTO apart
+		WITH RECURSIVE inside(rid) AS (
+			SELECT r.item_id FROM remote_tree a JOIN remote_tree r ON r.parent_id = a.item_id WHERE a.left_alone = 1
+			UNION
+			SELECT r.item_id FROM inside JOIN remote_tree r ON r.parent_id = inside.rid
+		), needed(rid) AS (
+			SELECT i.r_id FROM remote_tree a JOIN items i ON i.r_id = a.item_id WHERE a.left_alone = 1
+			UNION
+			SELECT i.r_id FROM inside JOIN items i ON i.r_id = inside.rid
+			UNION
+			SELECT r.parent_id FROM needed JOIN remote_tree r ON r.item_id = needed.rid
+		)
+		SELECT rid FROM inside WHERE rid NOT IN (SELECT rid FROM needed)
+		UNION
+		SELECT item_id FROM remote_tree WHERE left_alone = 1 AND parent_id IN (SELECT rid FROM settled)
+			AND item_id NOT IN (SELECT rid FROM needed)`
 	sqlRemoteTreeColumns = `r.item_id, r.parent_id, r.name, r.item_type, r.hash, r.size, r.mtime, r.etag, r.left_alone`
 	sqlLocalColumns      = `path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity`
 )
@@ -155,7 +176,11 @@ func (l *lookReader) read(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	err = l.readEntries(ctx, `NOT IN (SELECT path FROM settled)`, `NOT IN (SELECT rid FROM settled)`)
+	if _, err = l.tx.ExecContext(ctx, sqlSetApart); err != nil {
+		return fmt.Errorf("syncstore: setting apart what sync leaves alone: %w", err)
+	}
+	err = l.readEntries(ctx, `NOT IN (SELECT path FROM settled)`,
+		`NOT IN (SELECT rid FROM settled) AND r.item_id NOT IN (SELECT rid FROM apart)`)
 	if err != nil {
 		return err
 	}
@@ -168,7 +193,9 @@ func (l *lookReader) read(ctx context.Context) error {
 		return err
 	}
 	err = l.readEntries(ctx, `IN (SELECT path FROM settled JOIN around USING (key) WHERE key <> 0)`,
-		`IN (SELECT rid FROM settled JOIN around USING (key) WHERE key <> 0)`)
+		`IN (SELECT rid FROM settled JOIN around USING (key) WHERE key <> 0
+			UNION SELECT item_id FROM remote_tree WHERE left_alone = 1 AND item_id IN (SELECT rid FROM apart)
+				AND parent_id IN (SELECT '' UNION SELECT rid FROM settled JOIN around USING (key)))`)
 	if err != nil {
 		return err
 	}
@@ -287,13 +314,17 @@ func (l *lookReader) readEntries(ctx context.Context, paths, ids string) error {
 	return nil
 }
 
-func scanRemoteEntry(rows *sql.Rows) (syncdecide.Entry, error) {
+func scanRemoteEntry(rows *sql.Rows) (syncdecide.Entry, error) { return scanRemoteEntryAnd(rows) }
+
+// scanRemoteEntryAnd is scanRemoteEntry for a query with more columns.
+func scanRemoteEntryAnd(rows *sql.Rows, more ...any) (syncdecide.Entry, error) {
 	var (
 		e           syncdecide.Entry
 		hash, etag  sql.NullString
 		size, mtime sql.NullInt64
 	)
-	if err := rows.Scan(&e.Ref, &e.Parent, &e.Name, &e.Type, &hash, &size, &mtime, &etag, &e.LeftAlone); err != nil {
+	columns := []any{&e.Ref, &e.Parent, &e.Name, &e.Type, &hash, &size, &mtime, &etag, &e.LeftAlone}
+	if err := rows.Scan(append(columns, more...)...); err != nil {
 		return e, fmt.Errorf("syncstore: reading a remote item: %w", err)
 	}
 	e.Facts = syncdecide.Facts{
@@ -340,7 +371,7 @@ func (l *lookReader) surround(ctx context.Context, unsettled []syncdecide.Item) 
 	for _, query := range []string{
 		`INSERT OR IGNORE INTO around SELECT key FROM settled WHERE path IN (SELECT path FROM named)`,
 		`INSERT OR IGNORE INTO around SELECT key FROM settled WHERE rid IN (
-			SELECT parent_id FROM remote_tree WHERE item_id NOT IN (SELECT rid FROM settled))`,
+			SELECT parent_id FROM remote_tree WHERE item_id NOT IN (SELECT rid FROM settled) AND item_id NOT IN (SELECT rid FROM apart))`,
 		sqlTakeSiblings,
 		sqlTakeParents,
 		`DELETE FROM around WHERE key = 0`,

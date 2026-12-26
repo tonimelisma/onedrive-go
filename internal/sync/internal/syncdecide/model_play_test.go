@@ -3,6 +3,7 @@ package syncdecide
 import (
 	"fmt"
 	"maps"
+	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -47,11 +48,13 @@ func newPlayOn(tb testing.TB, w *fakeWorld, start string) *play {
 	p := &play{t: tb, w: w, ids: map[string]string{}, inodes: map[string]uint64{}}
 	p.sync = newModelSync(p.w)
 	p.sync.wide = true
+	p.sync.oneIn = math.MaxInt // the store reads for what the test is about
 	tree := readTree(start)
 	for _, entry := range slices.Sorted(maps.Keys(tree)) {
 		p.put(OneDrive, entry, tree[entry], tree[entry] == "/")
 	}
 	p.settle()
+	p.sync.oneIn = 0
 	p.sync.confirm = true // a written tree is small: nothing in it is a mass delete
 	p.rememberItems()
 	require.Equal(tb, tree, p.w.sides[Here].tree())

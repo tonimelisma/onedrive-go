@@ -280,9 +280,11 @@ func (r *reading) order() error {
 // countsAsThere reports whether an entry shows that its side is there: all that is
 // at the root does but what stands under a name sync gave it, and lost+found, the
 // folder fsck keeps at the root of a filesystem. A disk that holds nothing else
-// is empty.
+// is empty. So is an OneDrive that lists only what sync leaves alone, such as the
+// vault.
 func (r *reading) countsAsThere(n *node) bool {
-	return n.up == nil && !n.Reserved && n.Name != "lost+found" && (n.row == nil || n.row.Sides[r.side].Aside == "")
+	return n.up == nil && !n.Reserved && n.Name != "lost+found" && (n.row == nil || n.row.Sides[r.side].Aside == "") &&
+		(r.side == Here || n.Shared || !n.LeftAlone)
 }
 
 // match finds the item of every entry; an entry no item is known for becomes
