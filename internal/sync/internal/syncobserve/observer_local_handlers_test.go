@@ -97,7 +97,7 @@ func (s *sleepRecorder) getCalls() []time.Duration {
 // Validates: R-2.1.2
 //
 //stress:repeat
-func TestWatch_StartupSafetyScanCatchesChangeDuringWatchSetup(t *testing.T) {
+func TestWatch_FirstScanSeesAFileMadeWhileItAddsWatches(t *testing.T) {
 	dir := t.TempDir()
 	mockWatcher := newMockFsWatcher()
 	mockWatcher.AddHook = func() {
@@ -105,14 +105,13 @@ func TestWatch_StartupSafetyScanCatchesChangeDuringWatchSetup(t *testing.T) {
 	}
 
 	obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{})
-	obs.startupSafetyScan = true
 	batches := localBatches(obs, 10)
-	cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+	cancel, done := startMockWatch(t, obs, dir)
 
-	snapshot := waitForLocalSnapshot(t, batches, "the startup safety scan's snapshot")
+	snapshot := waitForLocalSnapshot(t, batches, "the first scan's snapshot")
 	synctest.StopWatch(t, cancel, done)
 	row := findRow(snapshot.Rows, "during-setup.txt")
-	require.NotNil(t, row, "the startup safety scan observes the file created during setup")
+	require.NotNil(t, row, "the first scan observes the file created while it added a watch")
 	assert.Equal(t, hashContent(t, "created during setup"), row.Hash)
 }
 
@@ -213,7 +212,7 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 	}
 
 	batches := localBatches(obs, 50)
-	cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+	cancel, done := startMockWatch(t, obs, dir)
 
 	// Step 1: Inject a watcher error → watchLoop sleeps with initial backoff (1s).
 	mockWatcher.Errs <- errors.New("test watcher error 1")
@@ -273,7 +272,7 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 		}},
 	}
 
-	cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+	cancel, done := startMockWatch(t, obs, dir)
 
 	// Inject two consecutive errors.
 	mockWatcher.Errs <- errors.New("error 1")
@@ -311,7 +310,7 @@ func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 	obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{})
 
 	batches := localBatches(obs, 10)
-	cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+	cancel, done := startMockWatch(t, obs, dir)
 
 	// Inject a combined Chmod|Create event — a backend-dependent edge case.
 	mockWatcher.EventsCh <- fsnotify.Event{
@@ -344,7 +343,7 @@ func TestWatchLoop_TransientFileCreateDelete(t *testing.T) {
 	obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{})
 
 	batches := localBatches(obs, 10)
-	cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+	cancel, done := startMockWatch(t, obs, dir)
 
 	// Inject a Remove event for a path that was never created (from the
 	// watcher's perspective). This simulates macOS kqueue coalescing a
@@ -404,7 +403,7 @@ func TestWatchLoop_MoveOutOfOrderRenameCreate(t *testing.T) {
 	}
 
 	batches := localBatches(obs, 10)
-	cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+	cancel, done := startMockWatch(t, obs, dir)
 
 	// Inject events in REVERSED order: Create at new path before Rename
 	// (delete) at old path. This can happen when fsnotify delivers events

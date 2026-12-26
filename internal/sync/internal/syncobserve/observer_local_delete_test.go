@@ -143,7 +143,7 @@ func TestSkipSymlinkDelete_RemainsIgnoredThroughSafetyScan(t *testing.T) {
 
 	watcher := syncfixture.NewRecordingFsWatcher()
 	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
-	require.NoError(t, obs.AddWatchesRecursive(t.Context(), watcher, tree))
+	require.NoError(t, watchTree(t, obs, watcher, tree))
 
 	require.NoError(t, os.Remove(linkPath))
 
@@ -164,7 +164,7 @@ func TestSkipSymlinkDelete_RemainsIgnoredThroughSafetyScan(t *testing.T) {
 }
 
 // Validates: R-2.4.6
-func TestAddWatchesRecursive_SkipsSymlinksByDefault(t *testing.T) {
+func TestWatchTree_SkipsSymlinksByDefault(t *testing.T) {
 	root := t.TempDir()
 
 	// Create a real directory and a symlink to it.
@@ -186,7 +186,7 @@ func TestAddWatchesRecursive_SkipsSymlinksByDefault(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 
-	err := obs.AddWatchesRecursive(t.Context(), tracker, syncfixture.MustOpenSyncTree(t, root))
+	err := watchTree(t, obs, tracker, syncfixture.MustOpenSyncTree(t, root))
 	require.NoError(t, err)
 
 	assert.True(t, tracker.addedPaths[root], "expected root to be watched")
@@ -195,7 +195,7 @@ func TestAddWatchesRecursive_SkipsSymlinksByDefault(t *testing.T) {
 }
 
 // Validates: R-2.4.2, R-2.4.5
-func TestAddWatchesRecursive_RespectsIncludeAndIgnoreDirs(t *testing.T) {
+func TestWatchTree_RespectsIncludeAndIgnoreDirs(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -222,7 +222,7 @@ func TestAddWatchesRecursive_RespectsIncludeAndIgnoreDirs(t *testing.T) {
 		},
 	})
 
-	err := obs.AddWatchesRecursive(t.Context(), tracker, syncfixture.MustOpenSyncTree(t, root))
+	err := watchTree(t, obs, tracker, syncfixture.MustOpenSyncTree(t, root))
 	require.NoError(t, err)
 
 	assert.True(t, tracker.addedPaths[root], "expected root to be watched")
