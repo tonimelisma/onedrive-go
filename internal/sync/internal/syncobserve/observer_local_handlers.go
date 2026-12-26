@@ -647,14 +647,14 @@ func isASCIIName(name string) bool {
 // forgetWatchedSubtree removes the watch on a deleted or renamed-away
 // directory and on every watched directory beneath it, deepest first.
 //
-// Removing only the directory's own watch was wrong after a rename:
+// Removing only the directory's own watch is not enough after a rename:
 // inotify watches follow the inode, and fsnotify keys its registrations by
-// path, so a descendant watch kept its old path. When the renamed tree was
-// re-added under its new name, fsnotify's register found the existing
-// descriptor and returned the old registration, and every later event under
-// the moved tree carried the old path (and a tree moved out of the sync root
-// kept reporting changes as if it were still inside). Dropping the whole
-// subtree makes the re-add register fresh paths.
+// path, so a descendant watch keeps its old path. When the renamed tree is
+// added again under its new name, fsnotify's register finds the existing
+// descriptor and returns the old registration, and every later event under
+// the moved tree carries the old path (and a tree moved out of the sync root
+// goes on reporting changes as if it were still inside). Dropping the whole
+// subtree makes the new registration take fresh paths.
 func (o *LocalObserver) forgetWatchedSubtree(watcher FsWatcher, fsPath, dbRelPath string) {
 	o.forgetWatchedDescendants(watcher, fsPath, dbRelPath)
 

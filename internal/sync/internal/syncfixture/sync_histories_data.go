@@ -2752,7 +2752,7 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:  "random history 9132: a baseline row follows its item ID",
+			Name:  "random history 9132: a synced file follows its item ID",
 			Needs: []string{"no-birth-times"},
 			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
@@ -2765,7 +2765,7 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:  "random history 26899: a baseline row follows its item ID",
+			Name:  "random history 26899: a synced file follows its item ID",
 			Needs: []string{"birth-times"},
 			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{

@@ -37,7 +37,7 @@ type stoppingRunKey struct{}
 
 // isStoppingRun reports the context of a stopping run's completion. Such a
 // completion records what happened and starts nothing: admission, the
-// frontier's reduction (publication and the release of due held work), the
+// frontier's reduction (new steps and the release of due held work), the
 // permission probes, a scope trial's included, and the persisted invariant
 // checks leave its frontier to complete as shutdown and its due held work
 // held. A scope trial that succeeded still releases its scope's next batch,

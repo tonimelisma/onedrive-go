@@ -1907,7 +1907,7 @@ func TestDamagedSavedLogin_IsSignInRequiredForEveryCommand(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			require.NoError(t, os.WriteFile(tokenPath, []byte(content), 0o600))
 
-			err := fmt.Errorf("session: %w", graph.CheckSavedLogin(tokenPath))
+			err := fmt.Errorf("create drive session: %w", graph.CheckSavedLogin(tokenPath))
 			assert.Equal(t, exitSignInRequired, commandExitCode(err, false))
 			said := authReasonTextFor(inspectSavedLogin(cid, slog.New(slog.DiscardHandler)))
 			assert.Equal(t, said.Title+": "+said.Reason+" "+said.Action, commandErrorText(err, false))

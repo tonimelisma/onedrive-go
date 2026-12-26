@@ -4,8 +4,8 @@ import "strings"
 
 // ObservedKind and the path helpers below are domain vocabulary rather than
 // observation internals: the content filter decides visibility from a kind and
-// a path, and it sits in the domain because every family applies it. Leaving
-// them in the scanner made the domain appear to depend on observation.
+// a path, and it sits in the domain because every family applies it. The
+// domain must not depend on observation.
 
 type ObservedKind uint8
 

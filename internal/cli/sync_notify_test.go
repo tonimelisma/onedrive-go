@@ -175,7 +175,7 @@ func TestRunSyncDaemon_SignInFailureSetsStatusAndExitCode(t *testing.T) {
 		Summary: multisync.StartupSelectionSummary{Results: []multisync.MountStartupResult{{
 			Identity: testStandaloneMountIdentity(cid),
 			Status:   multisync.MountStartupFatal,
-			Err:      fmt.Errorf("session: %w", graph.ErrNotLoggedIn),
+			Err:      fmt.Errorf("create drive session: %w", graph.ErrNotLoggedIn),
 		}}},
 	}}
 
