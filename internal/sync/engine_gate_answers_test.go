@@ -94,8 +94,18 @@ func (r *answeringRemote) wrap(inner *syncfixture.EngineMockClient) *syncfixture
 // eight files, one worker, a one-shot sync every twenty seconds until nothing
 // is left. The golden file holds every request with its time and its answer,
 // and what `status` says after each sync that left something.
-func TestRunOnce_WhatFollowsEachAnswerToATrial(t *testing.T) {
+//
+// The file records an order, so the test pins the one it was recorded in, and
+// its name keeps it out of the runs that repeat each TestRunOnce_ scenario
+// with another.
+func TestGateAnswers_WhatFollowsEachAnswerToATrial(t *testing.T) {
 	t.Parallel()
+
+	runUnderDispatchOrder(t, "forward", gateAnswersAreAsRecorded)
+}
+
+func gateAnswersAreAsRecorded(t *testing.T) {
+	t.Helper()
 
 	var got strings.Builder
 	for _, gate := range []struct{ name, opens string }{
