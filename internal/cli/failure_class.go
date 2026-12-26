@@ -33,11 +33,11 @@ const (
 )
 
 // isSignInRequired reports an error that only a new sign-in fixes: no saved
-// login, or one Microsoft no longer accepts (ErrLoginExpired always travels
-// with ErrUnauthorized). A sign-in the user canceled or let expire during
+// login, one whose file is damaged, or one Microsoft no longer accepts
+// (graph.SignInReason). A sign-in the user canceled or let expire during
 // `login` is not here: rerunning `login` is the fix, so it exits 1.
 func isSignInRequired(err error) bool {
-	return errors.Is(err, graph.ErrNotLoggedIn) || errors.Is(err, graph.ErrUnauthorized)
+	return graph.SignInReason(err) != ""
 }
 
 // commandExitCode is the process exit status for a command's final error. It

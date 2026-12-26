@@ -66,7 +66,7 @@ func TestLoad_BareTokenRejected(t *testing.T) {
 
 	tok, err := Load(path)
 	assert.Nil(t, tok)
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrInvalid)
 	assert.Contains(t, err.Error(), "decoding")
 }
 
@@ -79,7 +79,7 @@ func TestLoad_InvalidJSON(t *testing.T) {
 
 	tok, err := Load(path)
 	assert.Nil(t, tok)
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrInvalid)
 	assert.Contains(t, err.Error(), "decoding")
 }
 
@@ -93,7 +93,7 @@ func TestLoad_EmptyCredentials(t *testing.T) {
 
 	tok, err := Load(path)
 	assert.Nil(t, tok)
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrInvalid)
 	assert.Contains(t, err.Error(), "empty credentials")
 }
 
@@ -118,7 +118,7 @@ func TestLoad_RejectsUnknownKeys(t *testing.T) {
 
 	tok, err := Load(path)
 	assert.Nil(t, tok)
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrInvalid)
 	assert.Contains(t, err.Error(), "decoding")
 }
 

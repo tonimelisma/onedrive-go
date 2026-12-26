@@ -229,7 +229,7 @@ func TestAuthErrorMessage_AADOutcomesArePlain(t *testing.T) {
 	// still-valid login".
 	for _, outcome := range []error{graph.ErrLoginInteractionRequired, graph.ErrLoginAppNotAllowed, graph.ErrLoginConsumerNotEnabled} {
 		refreshErr := fmt.Errorf("refreshing access token: %w: %w: %w", outcome, graph.ErrLoginExpired, graph.ErrUnauthorized)
-		assert.Equal(t, authstate.ReasonSavedLoginExpired, signInFailureReason(refreshErr), outcome.Error())
+		assert.Equal(t, authstate.ReasonSavedLoginExpired, graph.SignInReason(refreshErr), outcome.Error())
 	}
 }
 

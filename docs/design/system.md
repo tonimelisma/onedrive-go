@@ -278,7 +278,7 @@ compact current-policy companion for recurring families.
 | Sync-domain condition key and stored-condition grouping | `internal/sync/syncdomain/condition_keys.go` + `internal/sync/syncstore/condition_projection.go` |
 | Status title/reason/action rendering | `internal/cli/status_condition_descriptors.go` |
 | Durable sync status facts | `internal/sync` SQLite tables (`observation_issues`, `retry_work`, `waiting_work`, `block_scopes`) plus catalog-owned account auth state |
-| Account/auth presentation | `internal/authstate` names the reasons, `internal/cli/auth_reason_text.go` words them, `internal/cli/account_view.go` applies them to an account |
+| Account/auth presentation | `internal/authstate` names the reasons, `graph.SignInReason` reads an error's, `internal/cli/auth_reason_text.go` words them, `internal/cli/account_view.go` applies them to an account |
 | Read-only status snapshot | `internal/sync/syncstore/store_inspect.go` |
 | Production perf counters, live snapshots, and capture bundles | `internal/perf` with session/control-plane ownership split across `internal/cli` and `internal/multisync` |
 | Durable mutation rules | `internal/sync` writable store APIs (`CommitStep`, scope/failure helpers) plus engine-owned scope/result flow |
