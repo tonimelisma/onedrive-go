@@ -127,29 +127,18 @@ func (a *CatalogAccount) takeIdentity(accountCID driveid.CanonicalID, answer *Ac
 // sign-in it records works, so a requirement that stood ends in this same
 // write.
 func (c *Catalog) recordLogin(accountCID driveid.CanonicalID, login *AccountLogin, now time.Time) {
-	cachedAt := now.UTC().Format(time.RFC3339)
 	account := CatalogAccount{
-		CanonicalID:           accountCID.String(),
-		Email:                 login.Email,
-		DriveType:             accountCID.DriveType(),
-		UserID:                login.UserID,
-		DisplayName:           login.DisplayName,
-		OrgName:               login.OrgName,
-		PrimaryDriveID:        login.PrimaryDriveID.String(),
-		PrimaryDriveCanonical: accountCID.String(),
+		CanonicalID: accountCID.String(),
+		Email:       login.Email,
+		UserID:      login.UserID,
+		DisplayName: login.DisplayName,
+		OrgName:     login.OrgName,
 	}
 	// The sign-in read the user, which is the identity check's answer.
 	account.recordIdentityCheck(now, true)
 
-	drive, _ := c.DriveByCanonicalID(accountCID)
-	drive.CanonicalID = accountCID.String()
-	drive.DriveType = accountCID.DriveType()
-	drive.PrimaryForAccount = true
-	drive.RemoteDriveID = login.PrimaryDriveID.String()
-	drive.CachedAt = cachedAt
-
 	c.UpsertAccount(&account)
-	c.UpsertDrive(&drive)
+	c.UpsertDrive(&CatalogDrive{CanonicalID: accountCID.String(), RemoteDriveID: login.PrimaryDriveID.String()})
 }
 
 // registerDrive upserts the record of a drive that is not an account's
@@ -157,7 +146,6 @@ func (c *Catalog) recordLogin(accountCID driveid.CanonicalID, login *AccountLogi
 func (c *Catalog) registerDrive(cid driveid.CanonicalID) {
 	drive, _ := c.DriveByCanonicalID(cid)
 	drive.CanonicalID = cid.String()
-	drive.DriveType = cid.DriveType()
 
 	c.UpsertDrive(&drive)
 }
@@ -184,24 +172,15 @@ func ApplyPurgeLogout(ctx context.Context, dataDir string, accountCID driveid.Ca
 	})
 }
 
-// PruneDriveAfterPurge removes non-primary retained drive records once local
-// purge cleanup has completed, while preserving primary drives as durable
-// inventory anchors.
+// PruneDriveAfterPurge removes the record of a SharePoint library or shared
+// folder once local purge cleanup has completed. An account's own drive stays:
+// only a sign-in learns its ID on OneDrive.
 func PruneDriveAfterPurge(ctx context.Context, dataDir string, cid driveid.CanonicalID) error {
-	if cid.IsZero() {
+	if cid.IsZero() || cid.IsPersonal() || cid.IsBusiness() {
 		return nil
 	}
 
 	return UpdateCatalogForDataDir(ctx, dataDir, func(catalog *Catalog) error {
-		drive, found := catalog.DriveByCanonicalID(cid)
-		if !found {
-			return nil
-		}
-
-		if drive.PrimaryForAccount || accountOwnsPrimaryDrive(catalog, catalog.OwnerOf(cid), cid) {
-			return nil
-		}
-
 		catalog.DeleteDrive(cid)
 		return nil
 	})
@@ -226,17 +205,4 @@ func LoadHasPersistedAccountAuthRequirement(dataDir string, account driveid.Cano
 	}
 
 	return HasPersistedAccountAuthRequirement(catalog, account), nil
-}
-
-func accountOwnsPrimaryDrive(catalog *Catalog, accountCID, driveCID driveid.CanonicalID) bool {
-	if accountCID.IsZero() || driveCID.IsZero() {
-		return false
-	}
-
-	account, found := catalog.AccountByCanonicalID(accountCID)
-	if !found {
-		return false
-	}
-
-	return account.PrimaryDriveCanonical == driveCID.String()
 }

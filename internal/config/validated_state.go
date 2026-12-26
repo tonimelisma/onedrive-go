@@ -58,9 +58,6 @@ func LoadValidatedState(cfgPath string, logger *slog.Logger) (ValidatedState, []
 	if err := validateCatalogDriveOwners(stored); err != nil {
 		return ValidatedState{}, warnings, err
 	}
-	if err := validatePrimaryDriveOwnership(stored); err != nil {
-		return ValidatedState{}, warnings, err
-	}
 
 	warnings = appendWarnings(warnings, checkDefaultSyncDirsMeetNoManagedFolder(cfg, stored))
 
@@ -90,25 +87,6 @@ func validateCatalogDriveOwners(stored *Catalog) error {
 		cid, hasID := parseCatalogID(key)
 		if _, found := stored.AccountByCanonicalID(stored.OwnerOf(cid)); !hasID || !found {
 			return fmt.Errorf("catalog invariant: the account of drive %s is missing from the catalog", key)
-		}
-	}
-
-	return nil
-}
-
-func validatePrimaryDriveOwnership(stored *Catalog) error {
-	for _, key := range stored.SortedAccountKeys() {
-		account := stored.Accounts[key]
-		primaryCID, hasPrimary := account.PrimaryDrive()
-		if !hasPrimary {
-			continue
-		}
-		if _, found := stored.DriveByCanonicalID(primaryCID); !found {
-			return fmt.Errorf("catalog invariant: account %s primary drive %s is missing from the catalog", account.CanonicalID, primaryCID)
-		}
-		if stored.OwnerOf(primaryCID).String() != account.CanonicalID {
-			return fmt.Errorf("catalog invariant: account %s primary drive %s is another account's",
-				account.CanonicalID, primaryCID)
 		}
 	}
 

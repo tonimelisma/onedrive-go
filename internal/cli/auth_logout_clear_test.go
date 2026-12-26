@@ -110,9 +110,7 @@ func sharedAddressLogoutFixture(t *testing.T, personal, business driveid.Canonic
 		require.NoError(t, os.MkdirAll(syncDir, 0o700))
 		require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, account, syncDir))
 		seedCatalogAccount(t, account, nil)
-		seedCatalogDrive(t, account, func(drive *config.CatalogDrive) {
-			drive.PrimaryForAccount = true
-		})
+		seedCatalogDrive(t, account, nil)
 		writeTestTokenFile(t, config.DefaultDataDir(), "token_"+account.DriveType()+"_"+account.AccountID()+".json")
 	}
 
@@ -211,9 +209,7 @@ func TestLogout_AnUnknownAccountIDLeavesTheOtherAccountAtItsAddress(t *testing.T
 			cfgPath := filepath.Join(t.TempDir(), "config.toml")
 			require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, other, t.TempDir()))
 			seedCatalogAccount(t, other, nil)
-			seedCatalogDrive(t, other, func(drive *config.CatalogDrive) {
-				drive.PrimaryForAccount = true
-			})
+			seedCatalogDrive(t, other, nil)
 			writeTestTokenFile(t, config.DefaultDataDir(), "token_"+other.DriveType()+"_"+other.AccountID()+".json")
 			statePath := config.DriveStatePath(other)
 			require.NoError(t, os.WriteFile(statePath, []byte("sync state"), 0o600))

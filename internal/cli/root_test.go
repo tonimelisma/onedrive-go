@@ -187,8 +187,6 @@ func TestCLIContextSession_ProbeAndSessionShareOneTokenSource(t *testing.T) {
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), configPath, cid, "~/Business"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
-		account.PrimaryDriveID = rootTestDrive123
-		account.PrimaryDriveCanonical = cid.String()
 	})
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -245,8 +243,6 @@ func TestCLIContextSession_ANewAddressLeavesTheDriveAndItsSignInAsTheyAre(t *tes
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
 		account.DisplayName = "Business User"
-		account.PrimaryDriveID = rootTestDrive123
-		account.PrimaryDriveCanonical = cid.String()
 	})
 	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = rootTestDrive123

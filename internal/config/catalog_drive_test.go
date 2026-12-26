@@ -10,23 +10,17 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-const (
-	catalogDriveTestCachedAt = "2026-03-06T10:00:00Z"
-)
-
 func TestCatalogDriveFields_RoundTripPersonal(t *testing.T) {
 	setTestDataDir(t)
 	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
 		drive.RemoteDriveID = "abc123"
-		drive.CachedAt = catalogDriveTestCachedAt
 	})
 
 	loaded, found := loadCatalogDrive(t, cid)
 	require.True(t, found)
 	assert.Equal(t, "abc123", loaded.RemoteDriveID)
-	assert.Equal(t, catalogDriveTestCachedAt, loaded.CachedAt)
 }
 
 func TestCatalogDriveFields_RoundTripSharePoint(t *testing.T) {
@@ -47,12 +41,12 @@ func TestCatalogDriveFields_RoundTripShared(t *testing.T) {
 	cid := driveid.MustCanonicalID("shared:alice-outlook-com:b!abc123:01DEFGH")
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
-		drive.CachedAt = catalogDriveTestCachedAt
+		drive.RemoteDriveID = "b!abc123"
 	})
 
 	loaded, found := loadCatalogDrive(t, cid)
 	require.True(t, found)
-	assert.Equal(t, catalogDriveTestCachedAt, loaded.CachedAt)
+	assert.Equal(t, "b!abc123", loaded.RemoteDriveID)
 }
 
 func TestCatalogDrive_NotFound(t *testing.T) {

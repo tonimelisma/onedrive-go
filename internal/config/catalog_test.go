@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
@@ -16,7 +18,6 @@ func TestLoadCatalog_RejectsAFileItDoesNotKnow(t *testing.T) {
 	tests := []struct{ name, content, want string }{
 		{"no version", `{"accounts":{},"drives":{}}`, "has schema version 0"},
 		{"another version", `{"schema_version":1,"accounts":{"other shape":{}},"former":[]}`, "has schema version 1, and this onedrive-go reads version 2; remove the file and run 'onedrive-go login'"},
-		{"an unknown field", `{"schema_version":2,"accounts":{},"drives":{},"unexpected":true}`, "unknown field"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -39,7 +40,104 @@ func TestSaveCatalog_WritesSchemaVersion(t *testing.T) {
 	require.NoError(t, saveCatalogForDataDir(dataDir, &Catalog{}))
 	loaded, err := LoadCatalogForDataDir(dataDir)
 	require.NoError(t, err)
-	assert.Equal(t, catalogSchema, loaded.SchemaVersion)
+	assert.Equal(t, CatalogSchema, loaded.SchemaVersion)
+}
+
+// catalogWithCopies is a catalog as version 0.1.278 writes it: it says again,
+// in fields of their own, what the record's key or the drive's record says.
+const catalogWithCopies = `{
+  "schema_version": 2,
+  "accounts": {
+    "business:b-example-com": {
+      "canonical_id": "business:b-example-com",
+      "email": "b@example.com",
+      "drive_type": "business",
+      "user_id": "user-b",
+      "display_name": "B Example",
+      "org_name": "Example Org",
+      "primary_drive_id": "b!drive-b",
+      "primary_drive_canonical_id": "business:b-example-com",
+      "auth_requirement_reason": "sync_auth_rejected"
+    },
+    "personal:a-example-com": {
+      "canonical_id": "personal:a-example-com",
+      "email": "a@example.com",
+      "drive_type": "personal",
+      "user_id": "user-a",
+      "display_name": "A Example",
+      "primary_drive_id": "00a1b2c3d4e5f607",
+      "primary_drive_canonical_id": "personal:a-example-com",
+      "identity_check_due_at": "2026-12-27T01:00:00Z"
+    }
+  },
+  "drives": {
+    "business:b-example-com": {
+      "canonical_id": "business:b-example-com",
+      "drive_type": "business",
+      "cached_at": "2026-12-26T01:00:00Z",
+      "primary_for_account": true,
+      "remote_drive_id": "b!drive-b"
+    },
+    "personal:a-example-com": {
+      "canonical_id": "personal:a-example-com",
+      "drive_type": "personal",
+      "cached_at": "2026-12-26T01:00:00Z",
+      "primary_for_account": true,
+      "remote_drive_id": "00a1b2c3d4e5f607"
+    }
+  }
+}`
+
+// Validates: R-4.1.4
+//
+// A catalog with fields this version does not know keeps every login and
+// every drive's ID, so nobody signs in again; the next write leaves the
+// unknown fields out.
+func TestLoadCatalog_KeepsEveryLoginOfAFileWithFieldsItDoesNotKnow(t *testing.T) {
+	setConfigTestHome(t)
+
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	personal := driveid.MustCanonicalID("personal:a-example-com")
+	business := driveid.MustCanonicalID("business:b-example-com")
+	require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, personal, "~/A"))
+	require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, business, "~/B"))
+	path := CatalogPathForDataDir(DefaultDataDir())
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(catalogWithCopies), 0o600))
+
+	wantAccounts := map[string]CatalogAccount{
+		personal.String(): {
+			CanonicalID: personal.String(), Email: "a@example.com", UserID: "user-a", DisplayName: "A Example",
+			IdentityCheckDueAt: "2026-12-27T01:00:00Z",
+		},
+		business.String(): {
+			CanonicalID: business.String(), Email: "b@example.com", UserID: "user-b", DisplayName: "B Example",
+			OrgName: "Example Org", AuthRequirementReason: authstate.ReasonSyncAuthRejected,
+		},
+	}
+	assertSameDrives := func(message string) {
+		state, _, err := LoadValidatedState(cfgPath, testConfigLogger())
+		require.NoError(t, err, message)
+		assert.Equal(t, wantAccounts, state.Catalog.Accounts, message)
+		for cid, want := range map[driveid.CanonicalID]string{personal: "00a1b2c3d4e5f607", business: "b!drive-b"} {
+			resolved, err := ResolveDrive(EnvOverrides{},
+				CLIOverrides{ConfigPath: cfgPath, Drive: cid.String()}, testConfigLogger())
+			require.NoError(t, err, message)
+			assert.Equal(t, driveid.New(want), resolved.DriveID, message)
+		}
+	}
+
+	assertSameDrives("as it was written")
+
+	require.NoError(t, UpdateCatalog(t.Context(), func(*Catalog) error { return nil }))
+	assertSameDrives("after a write")
+	written, err := localpath.ReadFile(path)
+	require.NoError(t, err)
+	for _, field := range []string{
+		"canonical_id", "drive_type", "primary_drive_id", "primary_drive_canonical_id", "cached_at", "primary_for_account",
+	} {
+		assert.NotContains(t, string(written), `"`+field+`"`)
+	}
 }
 
 func TestLoadCatalog_RejectsTrailingJSON(t *testing.T) {
@@ -64,29 +162,24 @@ const (
 func wellFormedCatalogForTest() *Catalog {
 	catalog := DefaultCatalog()
 	catalog.UpsertAccount(&CatalogAccount{
-		CanonicalID:           catalogTestAccount,
-		Email:                 "a@example.com",
-		DriveType:             driveTypePersonal,
-		PrimaryDriveCanonical: catalogTestAccount,
+		CanonicalID: catalogTestAccount,
+		Email:       "a@example.com",
 	})
 	catalog.UpsertDrive(&CatalogDrive{
 		CanonicalID: catalogTestAccount,
-		DriveType:   driveTypePersonal,
 	})
 	catalog.UpsertDrive(&CatalogDrive{
 		CanonicalID: catalogTestLibrary,
-		DriveType:   driveTypeSharePoint,
 	})
 
 	return catalog
 }
 
-// malformedCatalogCase spoils one ID field of a well-formed catalog.
+// malformedCatalogCase spoils one key of a well-formed catalog.
 type malformedCatalogCase struct {
-	name      string
-	spoil     func(catalog *Catalog)
-	wantKey   string
-	wantField string
+	name    string
+	spoil   func(catalog *Catalog)
+	wantKey string
 }
 
 // addDriveRecord adds a drive record under key.
@@ -94,13 +187,7 @@ func addDriveRecord(catalog *Catalog, key string) {
 	catalog.Drives[key] = CatalogDrive{CanonicalID: key}
 }
 
-func setAccountPrimary(catalog *Catalog, primary string) {
-	account := catalog.Accounts[catalogTestAccount]
-	account.PrimaryDriveCanonical = primary
-	catalog.Accounts[catalogTestAccount] = account
-}
-
-// malformedCatalogCases is one case per ID field the catalog check reads, and
+// malformedCatalogCases is one case per kind of key the catalog check reads, and
 // one per spelling a SharePoint ID parses from but does not render as (an
 // empty site or library, a trailing colon): every lookup goes through
 // CanonicalID.String, so such a key would never be found.
@@ -111,64 +198,27 @@ func malformedCatalogCases() []malformedCatalogCase {
 			spoil: func(catalog *Catalog) {
 				catalog.Accounts["a@example.com"] = CatalogAccount{CanonicalID: "a@example.com", Email: "a@example.com"}
 			},
-			wantKey:   "a@example.com",
-			wantField: "key",
+			wantKey: "a@example.com",
 		},
 		{
-			name: "an account's canonical_id",
-			spoil: func(catalog *Catalog) {
-				account := catalog.Accounts[catalogTestAccount]
-				account.CanonicalID = "personal"
-				catalog.Accounts[catalogTestAccount] = account
-			},
-			wantKey:   catalogTestAccount,
-			wantField: "canonical_id",
+			name:    "a drive key",
+			spoil:   func(catalog *Catalog) { addDriveRecord(catalog, "drive-123") },
+			wantKey: "drive-123",
 		},
 		{
-			name:      "an account's primary drive",
-			spoil:     func(catalog *Catalog) { setAccountPrimary(catalog, "drive-123") },
-			wantKey:   catalogTestAccount,
-			wantField: "primary_drive_canonical_id",
+			name:    "a drive key with a trailing colon",
+			spoil:   func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com:") },
+			wantKey: "sharepoint:a-example-com:",
 		},
 		{
-			name:      "a drive key",
-			spoil:     func(catalog *Catalog) { addDriveRecord(catalog, "drive-123") },
-			wantKey:   "drive-123",
-			wantField: "key",
+			name:    "a drive key with an empty site",
+			spoil:   func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com::Docs") },
+			wantKey: "sharepoint:a-example-com::Docs",
 		},
 		{
-			name: "a drive's canonical_id",
-			spoil: func(catalog *Catalog) {
-				drive := catalog.Drives[catalogTestLibrary]
-				drive.CanonicalID = "shared:a-example-com:only-three"
-				catalog.Drives[catalogTestLibrary] = drive
-			},
-			wantKey:   catalogTestLibrary,
-			wantField: "canonical_id",
-		},
-		{
-			name:      "a drive key with a trailing colon",
-			spoil:     func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com:") },
-			wantKey:   "sharepoint:a-example-com:",
-			wantField: "key",
-		},
-		{
-			name:      "a drive key with an empty site",
-			spoil:     func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com::Docs") },
-			wantKey:   "sharepoint:a-example-com::Docs",
-			wantField: "key",
-		},
-		{
-			name:      "a drive key with an empty library",
-			spoil:     func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com:site:") },
-			wantKey:   "sharepoint:a-example-com:site:",
-			wantField: "key",
-		},
-		{
-			name:      "a primary drive with an empty site",
-			spoil:     func(catalog *Catalog) { setAccountPrimary(catalog, "sharepoint:a-example-com::Docs") },
-			wantKey:   catalogTestAccount,
-			wantField: "primary_drive_canonical_id",
+			name:    "a drive key with an empty library",
+			spoil:   func(catalog *Catalog) { addDriveRecord(catalog, "sharepoint:a-example-com:site:") },
+			wantKey: "sharepoint:a-example-com:site:",
 		},
 	}
 }
@@ -179,7 +229,7 @@ func assertCatalogIDRefusal(t *testing.T, err error, path string, tc *malformedC
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), path, "the error names the file")
 	assert.Contains(t, err.Error(), `"`+tc.wantKey+`"`, "the error names the record")
-	assert.Contains(t, err.Error(), tc.wantField, "the error names the field")
+	assert.Contains(t, err.Error(), "key is not a drive ID")
 	assert.Contains(t, err.Error(), "onedrive-go login", "the error says how to recover")
 }
 

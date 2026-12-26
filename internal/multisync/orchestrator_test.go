@@ -57,7 +57,6 @@ func setupXDGIsolation(t *testing.T, cids ...driveid.CanonicalID) {
 		require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 			catalog.UpsertDrive(&config.CatalogDrive{
 				CanonicalID:   cid.String(),
-				DriveType:     cid.DriveType(),
 				RemoteDriveID: "test-drive-id",
 			})
 			return nil

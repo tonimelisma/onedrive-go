@@ -61,7 +61,6 @@ func ensureCatalogDriveRecordForDrive(
 		}
 
 		recoveredDrive.CanonicalID = cid.String()
-		recoveredDrive.DriveType = cid.DriveType()
 		if saveErr := config.UpdateCatalog(ctx, func(catalog *config.Catalog) error {
 			catalog.UpsertDrive(recoveredDrive)
 			return nil

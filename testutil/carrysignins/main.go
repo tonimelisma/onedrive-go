@@ -19,6 +19,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -75,21 +76,16 @@ type addressCatalog struct {
 
 type addressAccount struct {
 	Email                 string           `json:"email"`
-	DriveType             string           `json:"drive_type"`
 	UserID                string           `json:"user_id"`
 	DisplayName           string           `json:"display_name"`
 	OrgName               string           `json:"org_name"`
 	PrimaryDriveID        string           `json:"primary_drive_id"`
-	PrimaryDriveCanonical string           `json:"primary_drive_canonical_id"`
 	AuthRequirementReason authstate.Reason `json:"auth_requirement_reason"`
 }
 
 type addressDrive struct {
-	Owner             string `json:"owner_account_canonical_id"`
-	DriveType         string `json:"drive_type"`
-	CachedAt          string `json:"cached_at"`
-	PrimaryForAccount bool   `json:"primary_for_account"`
-	RemoteDriveID     string `json:"remote_drive_id"`
+	Owner         string `json:"owner_account_canonical_id"`
+	RemoteDriveID string `json:"remote_drive_id"`
 }
 
 // accountIDs is the ID of each account of the bundle, by its type:address name.
@@ -289,19 +285,20 @@ func (c *addressCatalog) write(ctx context.Context, dir string, ids accountIDs) 
 		for name := range ids {
 			account := c.Accounts[name]
 			id, _ := c.carried(ids, name)
-			primary, _ := c.carried(ids, account.PrimaryDriveCanonical)
 			catalog.UpsertAccount(&config.CatalogAccount{
-				CanonicalID: id, Email: account.Email, DriveType: account.DriveType, UserID: account.UserID,
-				DisplayName: account.DisplayName, OrgName: account.OrgName, PrimaryDriveID: account.PrimaryDriveID,
-				PrimaryDriveCanonical: primary, AuthRequirementReason: account.AuthRequirementReason,
+				CanonicalID: id, Email: account.Email, UserID: account.UserID,
+				DisplayName: account.DisplayName, OrgName: account.OrgName,
+				AuthRequirementReason: account.AuthRequirementReason,
 			})
+			// The log filter hides what the catalog holds, so an ID that only the
+			// account's record has is kept as its drive's.
+			catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: id, RemoteDriveID: account.PrimaryDriveID})
 		}
 		for name := range c.Drives {
 			drive := c.Drives[name]
 			if id, ok := c.carried(ids, name); ok {
 				catalog.UpsertDrive(&config.CatalogDrive{
-					CanonicalID: id, DriveType: drive.DriveType, CachedAt: drive.CachedAt,
-					PrimaryForAccount: drive.PrimaryForAccount, RemoteDriveID: drive.RemoteDriveID,
+					CanonicalID: id, RemoteDriveID: cmp.Or(drive.RemoteDriveID, catalog.Drives[id].RemoteDriveID),
 				})
 			}
 		}

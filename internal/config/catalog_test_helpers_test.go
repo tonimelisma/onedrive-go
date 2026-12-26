@@ -31,7 +31,7 @@ func catalogForTest(cfg *Config) *Catalog {
 			account = accountNamed(driveid.DriveTypePersonal, cid.AccountID())
 		}
 		catalog.UpsertAccount(&CatalogAccount{
-			CanonicalID: account.String(), Email: emailForTest(cid), DriveType: account.DriveType(),
+			CanonicalID: account.String(), Email: emailForTest(cid),
 		})
 	}
 
@@ -58,7 +58,6 @@ func seedCatalogAccount(
 		account := CatalogAccount{
 			CanonicalID: cid.String(),
 			Email:       emailForTest(cid),
-			DriveType:   cid.DriveType(),
 		}
 		if existing, found := catalog.AccountByCanonicalID(cid); found {
 			account = existing
@@ -81,7 +80,6 @@ func seedCatalogDrive(
 	require.NoError(t, UpdateCatalog(t.Context(), func(catalog *Catalog) error {
 		drive := CatalogDrive{
 			CanonicalID: cid.String(),
-			DriveType:   cid.DriveType(),
 		}
 		if existing, found := catalog.DriveByCanonicalID(cid); found {
 			drive = existing

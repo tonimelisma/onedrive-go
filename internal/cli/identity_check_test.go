@@ -132,8 +132,6 @@ func newIdentityTestRun(t *testing.T, graphURL string, dueAt string) *identityTe
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.Email = identityTestEmail
 		account.UserID = identityTestUserID
-		account.PrimaryDriveID = identityTestDriveID
-		account.PrimaryDriveCanonical = cid.String()
 		account.IdentityCheckDueAt = dueAt
 	})
 	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {

@@ -109,7 +109,7 @@ func populateStoredAccounts(stored *config.Catalog) map[string]*accountView {
 		byKey[accountCID.String()] = &accountView{
 			AccountCanonicalID: accountCID,
 			Email:              stored.AccountLabel(accountCID),
-			DriveType:          cmp.Or(account.DriveType, accountCID.DriveType()),
+			DriveType:          accountCID.DriveType(),
 			DisplayName:        account.DisplayName,
 			OrgName:            account.OrgName,
 		}
