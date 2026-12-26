@@ -25,35 +25,6 @@ type failureSummaryEntry struct {
 // member has it and no store holds it.
 const noConditionSummaryGroup = "transient_failure"
 
-// armHeldTimer sets the timer that wakes the run when held work is due next: a
-// retry, or the trial of a scope that holds work (R-2.10.5). It is called
-// whenever what is held or a scope's time changed. What is due already signals
-// the loop at once; a signal that is pending absorbs another, and the loop
-// releases everything due when it takes it. A draining runtime arms nothing:
-// what a stopping run's drain records is for the next sync to try.
-func (rt *engineFlow) armHeldTimer() {
-	if rt.isDraining() {
-		return
-	}
-	rt.resetHeldTimer(nil)
-	due := rt.sched.NextDue()
-	if due.IsZero() {
-		return
-	}
-	heldCh, emit := rt.timers.heldCh, rt.deps.emit
-	delay := due.Sub(rt.deps.now())
-	if delay <= 0 {
-		signalTimerChannel(heldCh)
-		return
-	}
-
-	emit(syncdomain.EngineDebugEvent{Type: engineDebugEventHeldTimerArmed, Delay: delay})
-	rt.resetHeldTimer(rt.deps.clock.AfterFunc(delay, func() {
-		emit(syncdomain.EngineDebugEvent{Type: engineDebugEventHeldTimerFired})
-		signalTimerChannel(heldCh)
-	}))
-}
-
 // recordError counts a failed try and keeps it as the action's open failure
 // until a later try goes through (leftSteps), preserves the raw error for the
 // final Report, and records a failure kept as retry work for the end-of-pass

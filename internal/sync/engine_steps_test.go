@@ -51,7 +51,14 @@ func TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 		rt.noteInstalledPlan(gaps)
 		rt.lookAgain()
 	}
-	asked := func() bool { return rt.resources.dirtyBuf.FlushImmediate() != nil }
+	asked := func() bool {
+		for { // as the loop does between two events
+			if did, err := rt.doOrWait(t.Context(), time.Time{}); !did {
+				require.NoError(t, err)
+				return rt.resources.dirtyBuf.FlushImmediate() != nil
+			}
+		}
+	}
 	// A wait of a second is at most a quarter longer or shorter, by its jitter.
 	install("a")
 	for range 12 {

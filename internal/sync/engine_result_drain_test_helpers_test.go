@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,12 +14,12 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// startDrainLoop creates a real engine with watch-mode scope state,
-// dispatchCh, dirty scheduler, and the held work's timer. The returned stop
-// cancels the loop and waits for it to return; only the loop's goroutine
-// owns the scope ledger, so a test reads the ledger after stop. Calling stop
-// again does nothing.
-func startDrainLoop(t *testing.T) (chan syncexec.Completion, func(), *testEngine) {
+// newDrainLoop creates a real engine with watch-mode scope state,
+// dispatchCh, dirty scheduler, and the held work's timer. The returned start
+// runs its loop and returns the stop, which cancels the loop and waits for it to
+// return. Only the loop's goroutine owns the scheduler while it runs, so a test
+// sets it up before start and reads it after stop. Calling stop again does nothing.
+func newDrainLoop(t *testing.T) (chan syncexec.Completion, func() (stop func()), *testEngine) {
 	t.Helper()
 
 	eng := newSingleOwnerEngine(t)
@@ -30,23 +31,20 @@ func startDrainLoop(t *testing.T) (chan syncexec.Completion, func(), *testEngine
 
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
-	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
-		defer rt.resetHeldTimer(nil)
-		runResultDrainLoopForTest(ctx, rt, bl, results)
-		return nil
-	})
+	start := func() func() {
+		cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+			defer rt.wake.stop()
+			runResultDrainLoopForTest(ctx, rt, bl, results)
+			return nil
+		})
 
-	stopped := false
-	stop := func() {
-		if stopped {
-			return
-		}
-		stopped = true
-		cancel()
-		<-done
+		return sync.OnceFunc(func() {
+			cancel()
+			<-done
+		})
 	}
 
-	return results, stop, eng
+	return results, start, eng
 }
 
 func runResultDrainLoopForTest(
@@ -58,6 +56,13 @@ func runResultDrainLoopForTest(
 	var outbox []*syncexec.StepWork
 
 	for {
+		if rt.sched.HasDueHeldWork(rt.deps.now()) {
+			released, err := rt.releaseDueHeldWork(ctx)
+			mustNoDrainLoopError(err)
+			outbox = append(outbox, released...)
+			continue
+		}
+		rt.setWake(rt.sched.NextDue())
 		if len(outbox) == 0 {
 			nextOutbox, done := runResultDrainLoopIdleForTest(ctx, rt, bl, results)
 			outbox = nextOutbox
@@ -87,10 +92,9 @@ func runResultDrainLoopIdleForTest(
 			return nil, true
 		}
 		return appendDrainOutcome(rt, ctx, bl, nil, &workerResult)
-	case <-rt.timers.heldCh:
-		released, err := rt.releaseDueHeldWork(ctx)
-		mustNoDrainLoopError(err)
-		return released, false
+	case <-rt.wake.ch:
+		rt.wake.stop()
+		return nil, false
 	case <-ctx.Done():
 		return nil, true
 	}
@@ -111,10 +115,9 @@ func runResultDrainLoopWithOutboxForTest(
 			return outbox, true
 		}
 		return appendDrainOutcome(rt, ctx, bl, outbox, &workerResult)
-	case <-rt.timers.heldCh:
-		released, err := rt.releaseDueHeldWork(ctx)
-		mustNoDrainLoopError(err)
-		return append(outbox, released...), false
+	case <-rt.wake.ch:
+		rt.wake.stop()
+		return outbox, false
 	case <-ctx.Done():
 		return outbox, true
 	}

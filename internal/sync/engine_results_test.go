@@ -7,14 +7,12 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -88,69 +86,4 @@ func TestEngineFlow_LogFailureSummary_GroupsFailuresWithNoConditionApart(t *test
 	assert.Equal(t, 2, strings.Count(output, "condition_type="+noConditionSummaryGroup+" "))
 	assert.Equal(t, 1, strings.Count(output, "condition_type=service_outage "))
 	assert.NotContains(t, output, "condition_type= ", "no failure is logged without a group")
-}
-
-// Validates: R-2.10.33
-//
-//stress:repeat
-func TestLoop_ArmHeldTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	rt := testEngineFlow(t, eng)
-	now := eng.nowFunc()
-	rt.sched.Hold(&syncexec.StepWork{
-		ID:   1,
-		Step: syncexec.UploadForTest(1),
-		Path: "due.txt",
-	}, syncsched.HeldRetry, syncdomain.ScopeKey{}, now.Add(-time.Second))
-
-	rt.armHeldTimer()
-
-	select {
-	case <-rt.timers.heldCh:
-	default:
-		require.FailNow(t, "the timer should kick immediately for due retry_work")
-	}
-}
-
-// Validates: R-2.10.33
-//
-//stress:repeat
-func TestLoop_ArmHeldTimer_FiresAfterDelay(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	clock := syncfixture.NewManualClock(eng.nowFunc())
-	installManualClockForTestEngine(eng, clock)
-	rt := testEngineFlow(t, eng)
-	now := clock.Now()
-
-	rt.sched.Hold(&syncexec.StepWork{
-		ID:   1,
-		Step: syncexec.UploadForTest(1),
-		Path: "later.txt",
-	}, syncsched.HeldRetry, syncdomain.ScopeKey{}, now.Add(30*time.Second))
-
-	rt.armHeldTimer()
-
-	select {
-	case <-rt.timers.heldCh:
-		require.FailNow(t, "the timer should not fire before the scheduled delay")
-	default:
-	}
-
-	clock.Advance(29 * time.Second)
-	select {
-	case <-rt.timers.heldCh:
-		require.FailNow(t, "the timer should still be waiting before the deadline")
-	default:
-	}
-
-	clock.Advance(1 * time.Second)
-	select {
-	case <-rt.timers.heldCh:
-	default:
-		require.FailNow(t, "the timer should fire once the delay elapses")
-	}
 }

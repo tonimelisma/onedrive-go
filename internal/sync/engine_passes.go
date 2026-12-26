@@ -76,8 +76,7 @@ func (rt *engineFlow) startWorkers(ctx context.Context, mode syncdomain.SyncMode
 		mode:        mode,
 		cleanup: func() {
 			rt.resources.goroutines.stop(rt.deps.clock, rt.deps.logger)
-			rt.resetRefreshTimer(nil)
-			rt.stopDrainTimers()
+			rt.wake.stop()
 			pool.Stop() // closes the completions channel once the workers have left
 			rt.resources.observerErrs = nil
 			rt.resources.localBatches = nil
