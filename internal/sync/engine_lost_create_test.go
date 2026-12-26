@@ -161,8 +161,7 @@ func TestLoop_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t *testin
 	remote.addFile(t, "orphan", "root", "doc.txt", "")
 	landed := *remote.items["orphan"]
 	remote.mu.Unlock()
-	require.NoError(t, rt.handleRemoteObservationBatch(ctx, &syncobserve.RemoteObservationBatch{
-		Source: syncobserve.RemoteObservationBatchPrimaryWatch,
+	require.NoError(t, rt.applyPoll(ctx, &syncobserve.RemoteObservationBatch{
 		Observed: []syncdomain.ObservedItem{{
 			DriveID: driveID, ItemID: landed.ID, ParentID: "", Name: "doc.txt", ItemType: syncdomain.ItemTypeFile,
 			Hash: landed.QuickXorHash, Size: 0, Mtime: landed.ModifiedAt.UnixNano(), ETag: landed.ETag,

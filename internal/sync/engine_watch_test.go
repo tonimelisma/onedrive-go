@@ -385,14 +385,15 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	require.NoError(t, err, "Load")
 
 	setupWatchEngine(t, eng)
-	require.NoError(t, testEngineFlow(t, eng).commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
+	_, _, err = testEngineFlow(t, eng).saveObservation(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "item-as",
 		Name:     "already-synced.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     contentHash,
 		Size:     5,
-	}}}, ""))
+	}}})
+	require.NoError(t, err)
 
 	rt := testEngineFlow(t, eng)
 	applied, err := rt.runSteadyStateReplan(ctx, &runPipeline{
@@ -664,12 +665,7 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 	}
 	refreshTimerCreated := installAfterFuncCreatedSignal(eng, 15*time.Minute)
 	syncstoretest.SaveObservationCursorForTest(t, eng.store, t.Context(), syncfixture.EngineTestDriveID, "seed-token")
-	require.NoError(t, eng.store.MarkFullRemoteRefresh(
-		t.Context(),
-		driveid.New(syncfixture.EngineTestDriveID),
-		clock.Now().Add(-syncdomain.FullRemoteRefreshInterval+15*time.Minute),
-		syncdomain.RemoteObservationModeDelta,
-	))
+	syncstoretest.SaveNextFullCheckForTest(t, eng.store, clock.Now().Add(15*time.Minute))
 
 	watchCtx, cancel := context.WithCancel(t.Context())
 	recorder := attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {

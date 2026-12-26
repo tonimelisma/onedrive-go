@@ -35,7 +35,7 @@ func TestWatch_VirtualTime_APollAndAnotherListingNeverOverlap(t *testing.T) {
 		}}}}
 		turn := NewListingTurn(nil, synctest.TestLogger(t))
 		obs := NewRemoteObserver(&RemoteObserverInputs{
-			Fetcher: fetcher, DriveID: driveID, Logger: synctest.TestLogger(t), Turn: turn,
+			Fetcher: fetcher, DriveID: driveID, Logger: synctest.TestLogger(t),
 		})
 		ctx, cancel := context.WithCancel(t.Context())
 		// Take tries once with a context that has ended.
@@ -45,8 +45,10 @@ func TestWatch_VirtualTime_APollAndAnotherListingNeverOverlap(t *testing.T) {
 		require.NoError(t, turn.Take(ctx))
 		batches := make(chan RemoteObservationBatch)
 		done := make(chan error, 1)
+		watch := rootWatchForTest(obs, "saved", batches, time.Hour, nil)
+		watch.in.Turn = turn
 		go func() {
-			done <- obs.Watch(ctx, "saved", batches, time.Hour, nil, testPrimaryWatchBatchHandler(driveID))
+			done <- watch.Run(ctx)
 		}()
 		syncfixture.VirtualWait(10 * time.Minute)
 		assert.Zero(t, fetcher.calls, "the poll waits while another listing is not saved")

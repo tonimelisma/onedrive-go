@@ -354,8 +354,8 @@ func (flow *engineFlow) buildPlan(
 	}
 
 	return &runtimePlan{
-		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
-		Steps: steps, Progress: forecast.progress, Gaps: gaps, Shortcuts: observation.shortcuts,
+		Plan: plan, Report: report, Steps: steps, Progress: forecast.progress, Gaps: gaps,
+		Shortcuts: observation.shortcuts,
 	}, nil
 }
 

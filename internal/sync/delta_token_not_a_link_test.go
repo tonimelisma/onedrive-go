@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -49,7 +50,7 @@ func TestRunOnce_ASavedPositionThatIsNotALinkIsRecoveredByAFullEnumeration(t *te
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 	seedSyncedState(t, eng.store, ctx, []seededItem{{}}, "corrupt-token")
-	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
+	syncstoretest.SaveNextFullCheckForTest(t, eng.store, time.Now().Add(syncdomain.FullRemoteRefreshInterval))
 
 	_, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)

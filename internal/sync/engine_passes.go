@@ -152,11 +152,6 @@ func (rt *engineFlow) runPass(ctx context.Context, p *runPipeline, opts RunOptio
 		return publishErr
 	}
 
-	// The decision is made: the deferred observation progress is committed.
-	if _, err = rt.commitPendingRemoteObservation(ctx, runtime.PendingRemoteObservation); err != nil {
-		return err
-	}
-
 	report := runtime.Report
 	planned := runtime.Plan.Count() // carrying it out takes the actions out of the plan
 	executeStart := rt.deps.now()

@@ -84,8 +84,9 @@ func TestRemoteObserverWatch_BacksOffAfterATimedOutPollInsteadOfStopping(t *test
 		return sleepCtx.Err()
 	}}
 
+	watch := rootWatchForTest(obs, savedPosition, make(chan RemoteObservationBatch), syncdomain.MinPollInterval, nil)
 	err := synctest.RunWithin(t, ctx, "the remote watch to return", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, savedPosition, make(chan RemoteObservationBatch), syncdomain.MinPollInterval, nil, testPrimaryWatchBatchHandler(obs.driveID))
+		return watch.Run(watchCtx)
 	})
 
 	require.NoError(t, err)

@@ -7,83 +7,50 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
+// startPrimaryRootWatch starts the watch of the synced root, a drive or a shared
+// folder. Its goroutine holds the observation and its send-only outputs only: it
+// cannot reach loop state.
 func (rt *engineFlow) startPrimaryRootWatch(
 	ctx context.Context,
 	batches chan<- syncobserve.RemoteObservationBatch,
 	errs chan<- error,
 	pollInterval time.Duration,
 ) {
-	// The observer goroutines hold the observation and their send-only
-	// outputs only: they cannot reach loop state.
 	obs := &rt.observation
-	if rt.hasRemoteMountRoot() {
-		rt.warnMountRootWebsocketFallback()
-		rt.resources.goroutines.start(ctx, rt.deps.clock, watchGoroutineRemoteObserver, func(ctx context.Context) {
-			defer close(batches)
-			defer recoverObserverPanic(obs.deps.logger, observerNameRemote, errs)
-
-			errs <- observerExitError(observerNameRemote, obs.watchMountRootRemote(ctx, batches, pollInterval))
-		})
-		return
-	}
-
-	remoteObs := rt.remote.observer(&syncobserve.RemoteObserverInputs{
-		Logger:              rt.deps.logger,
-		ShortcutNamespaceID: rt.cfg.shortcutNamespaceID,
-		ProtectedRoots:      rt.roots.current,
-		Now:                 rt.deps.now,
-		DeltaExpiredRecovery: func(ctx context.Context, kind syncdomain.ResyncKind) (syncobserve.RemoteObservationBatch, error) {
-			batch, err := obs.executeDriveRootFullObservation(ctx, syncdomain.NewDeltaExpiredError(kind, nil))
-			if err != nil {
-				return syncobserve.RemoteObservationBatch{}, err
-			}
-			batch.Source = syncobserve.RemoteObservationBatchPrimaryWatch
-			batch.ArmFullRefreshTimer = true
-			batch.ApplyAck = make(chan error, 1)
-
-			return batch, nil
-		},
-		DebugEvents: rt.deps.emit,
+	in := &syncobserve.RootWatchInputs{
+		Observe:     obs.observeRoot,
+		Batches:     batches,
+		Interval:    pollInterval,
+		Subject:     "OneDrive",
+		Logger:      rt.deps.logger,
+		Clock:       rt.deps.clock,
 		Turn:        rt.listing,
-	})
-	wakeCh := rt.startSocketIOWakeSource(ctx)
+		DebugEvents: rt.deps.emit,
+	}
+	if rt.hasRemoteMountRoot() {
+		in.Subject = "the shared folder"
+		rt.warnMountRootWebsocketFallback()
+	} else {
+		in.Wake = rt.startSocketIOWakeSource(ctx)
+	}
 
-	state, tokenErr := rt.deps.store.ReadObservationState(ctx)
-	if tokenErr != nil {
+	state, err := rt.deps.store.ReadObservationState(ctx)
+	if err != nil {
 		rt.deps.logger.Info("Could not read the saved OneDrive sync position; rescanning OneDrive",
-			slog.Any("error", tokenErr),
+			slog.Any("error", err),
 		)
-	}
-	savedToken := ""
-	if state != nil {
-		savedToken = state.Cursor
+	} else {
+		in.Position = state.Cursor
 	}
 
+	watch, logger := syncobserve.NewRootWatch(in), rt.deps.logger
 	rt.resources.goroutines.start(ctx, rt.deps.clock, watchGoroutineRemoteObserver, func(ctx context.Context) {
 		defer close(batches)
-		defer recoverObserverPanic(obs.deps.logger, observerNameRemote, errs)
+		defer recoverObserverPanic(logger, observerNameRemote, errs)
 
-		watchErr := remoteObs.Watch(
-			ctx,
-			savedToken,
-			batches,
-			pollInterval,
-			wakeCh,
-			func(
-				_ context.Context, polledEvents []syncdomain.ObservedItem, newToken string, topology syncshortcut.ShortcutTopologyBatch,
-			) (syncobserve.RemoteObservationBatch, error) {
-				batch := buildPrimaryWatchBatch(polledEvents, newToken)
-				batch.ShortcutTopology = topology
-				if topology.ShouldApply() && batch.CursorToken == "" {
-					batch.CursorToken = newToken
-				}
-				return batch, nil
-			},
-		)
-		errs <- observerExitError(observerNameRemote, watchErr)
+		errs <- observerExitError(observerNameRemote, watch.Run(ctx))
 	})
 }
 
