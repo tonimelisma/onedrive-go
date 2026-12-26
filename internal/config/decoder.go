@@ -36,7 +36,7 @@ func decodeConfig(data []byte, cfg *Config) (problems []error, err error) {
 
 		canonicalID, idErr := driveid.NewCanonicalID(name)
 		if idErr != nil {
-			problems = append(problems, fmt.Errorf("drive section [%q]: %w; "+
+			problems = append(problems, fmt.Errorf("drive section [%q]: %w; correct or complete the ID, or remove the section: "+
 				"a section is named by its drive's ID, which 'onedrive-go drive list' shows", name, idErr))
 			continue
 		}

@@ -22,13 +22,13 @@ Implements: R-3.2, R-3.5, R-3.7, R-3.3.12, R-3.3.13, R-6.7.2, R-3.6.4, R-3.6.5, 
 | Behavior | Evidence |
 | --- | --- |
 | Canonical drive IDs remain the single typed identity format for personal, business, SharePoint, and shared drives. | `internal/driveid/canonical_test.go`, `internal/driveid/id_test.go` |
-| Parse then render is the identity for every accepted drive ID; a SharePoint ID with an empty site or library is refused at parse (R-3.2.5). | `TestNewCanonicalID_RendersEveryAcceptedStringUnchanged`, `TestNewCanonicalID_RefusesAnEmptySharePointPart` |
+| Parse then render is the identity for every accepted drive ID; a SharePoint ID without a site or a library is refused at parse (R-3.2.5). | `TestNewCanonicalID_RendersEveryAcceptedStringUnchanged`, `TestNewCanonicalID_RefusesASharePointIDWithoutItsSiteOrLibrary` |
 | An account's ID is the same for every sign-in to it, tells accounts apart, fits a file name and gives nothing away (R-3.2.6). | `TestAccountID_IsTheSameForEverySignInToOneAccount`, `TestAccountID_TellsAccountsApart`, `TestAccountID_FitsNamesAndGivesNothingAway`, `TestAccountID_RefusesWhatNamesNoAccount` |
 | CLI drive rendering and matching continue to derive display/match behavior from canonical identity rather than ad hoc strings. | `TestBuildConfiguredDriveEntries_OneDrive_WithSyncDir`, `TestPrintDriveListText_SharedDrive`, `TestDriveListEntry_SharedFieldsJSON` |
 
 ## Canonical Drive ID
 
-Format: `type:accountID[:site[:library]]` or `shared:accountID:sourceDriveID:sourceItemID`. The account is named by its permanent ID (below). A SharePoint site or library, when present, is never empty: `NewCanonicalID` refuses an empty one, because `String` leaves an empty part out and would render a different ID (`sharepoint:7qk2m5vxj3wd::Docs` would come back with site `Docs`). Every string the parse accepts therefore renders back unchanged, and the catalog's check of a record key is the parse alone (R-3.2.5).
+Format: `personal:accountID`, `business:accountID`, `sharepoint:accountID:site:library` or `shared:accountID:sourceDriveID:sourceItemID`. The account is named by its permanent ID (below). `NewCanonicalID` refuses an ID that lacks a part of its type or has an empty one, so there is no SharePoint drive without a site and a library. Every string the parse accepts renders back unchanged, and the catalog's check of a record key is the parse alone: [config.md](config.md), Catalog JSON Policy, says what happens to a record that fails it (R-3.2.5).
 
 Four drive types:
 - `personal:accountID` — one per personal Microsoft account

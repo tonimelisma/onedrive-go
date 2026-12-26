@@ -23,11 +23,6 @@ func TestDefaultDisplayName_SharePoint(t *testing.T) {
 	assert.Equal(t, "marketing / Docs", DefaultDisplayName(cid, emailForTest(cid)))
 }
 
-func TestDefaultDisplayName_SharePointNoSiteLibrary(t *testing.T) {
-	cid := driveid.MustCanonicalID("sharepoint:alice-contoso-com")
-	assert.Equal(t, "alice@contoso.com", DefaultDisplayName(cid, emailForTest(cid)))
-}
-
 func TestDefaultDisplayName_Shared(t *testing.T) {
 	cid := driveid.MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF")
 	name := DefaultDisplayName(cid, emailForTest(cid))

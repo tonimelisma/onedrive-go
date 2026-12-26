@@ -33,6 +33,9 @@ type Catalog struct {
 	SchemaVersion int                       `json:"schema_version"`
 	Accounts      map[string]CatalogAccount `json:"accounts"`
 	Drives        map[string]CatalogDrive   `json:"drives"`
+	// PassedOver are the keys of the drive records the file has and this catalog
+	// does not, because they are no drive IDs, in order (passOverDrives).
+	PassedOver []string `json:"-"`
 }
 
 // CatalogAccount is one account. Its key holds its permanent ID and never
@@ -66,8 +69,8 @@ func (a *CatalogAccount) ID() (driveid.CanonicalID, bool) {
 }
 
 // parseCatalogID is the one place a catalog record's ID is parsed. A catalog
-// that was read or written holds only rendered canonical IDs
-// (checkCanonicalIDs), so a value that is set parses; one that does not, which
+// that was read or written holds only canonical IDs (decodeCatalog,
+// encodeCatalog), so a value that is set parses; one that does not, which
 // only a catalog built in memory past those checks could hold, reads as not
 // set, and the parse error is dropped on purpose.
 func parseCatalogID(value string) (driveid.CanonicalID, bool) {
@@ -143,11 +146,27 @@ func decodeCatalog(path string, data []byte) (*Catalog, error) {
 	}
 
 	catalog.normalize()
+	catalog.passOverDrives()
 	if err := catalog.checkCanonicalIDs(path); err != nil {
 		return nil, err
 	}
 
 	return &catalog, nil
+}
+
+// passOverDrives takes each drive record whose key is no drive ID out of a
+// catalog that was read, and keeps its key in PassedOver. No lookup could find
+// such a record, and all it can hold is the drive's ID on OneDrive, which
+// 'drive add' or a sign-in asks for again, so it is not worth stopping for. The
+// file has it until the next write. Version 0.1.278 wrote one for a SharePoint ID
+// without its site or library.
+func (c *Catalog) passOverDrives() {
+	for _, key := range c.SortedDriveKeys() {
+		if _, err := driveid.NewCanonicalID(key); err != nil {
+			c.PassedOver = append(c.PassedOver, key)
+			delete(c.Drives, key)
+		}
+	}
 }
 
 // catalogRepairHint is what a refused catalog tells the user to do. Every
@@ -157,21 +176,20 @@ func decodeCatalog(path string, data []byte) (*Catalog, error) {
 // config.toml still names).
 const catalogRepairHint = "correct or remove that entry, or remove the file and run 'onedrive-go login' for each account"
 
-// checkCanonicalIDs refuses the whole catalog when a record's key is not a
-// canonical drive ID as CanonicalID.String renders it. Every lookup goes
-// through String, so a spelling that parses but renders differently (an empty
-// SharePoint site or library, a trailing colon) would never be found.
-// Both reading and writing the catalog run it: a write that would store such
-// a key fails, so a catalog on disk never holds one and no reader needs to
-// guess around it.
+// checkCanonicalIDs refuses the whole catalog when a record's key is no drive
+// ID (driveid.NewCanonicalID), because no lookup would find the record. On a
+// read only an account's can be, whose record says who is signed in. A write
+// that would store either fails, so no writer adds a record that the next read
+// refuses or passes over.
 func (c *Catalog) checkCanonicalIDs(path string) error {
 	for _, table := range []struct {
 		name string
 		keys []string
 	}{{name: "accounts", keys: c.SortedAccountKeys()}, {name: "drives", keys: c.SortedDriveKeys()}} {
 		for _, key := range table.keys {
-			if err := checkRenderedCanonicalID(key); err != nil {
-				return fmt.Errorf("catalog %s: %s[%q] key %w; %s", path, table.name, key, err, catalogRepairHint)
+			if _, err := driveid.NewCanonicalID(key); err != nil {
+				return fmt.Errorf("catalog %s: %s[%q] key is not a drive ID (%w); %s",
+					path, table.name, key, err, catalogRepairHint)
 			}
 		}
 	}
@@ -179,21 +197,9 @@ func (c *Catalog) checkCanonicalIDs(path string) error {
 	return nil
 }
 
-// checkRenderedCanonicalID accepts s only if it parses as a canonical drive
-// ID. Every string the parse accepts renders back unchanged
-// (driveid.NewCanonicalID), so a parsed key is also the ID's rendering.
-func checkRenderedCanonicalID(s string) error {
-	if _, err := driveid.NewCanonicalID(s); err != nil {
-		return fmt.Errorf("is not a drive ID (%w)", err)
-	}
-
-	return nil
-}
-
 // saveCatalogForDataDir writes the whole catalog without taking its lock: the
 // caller holds it (updateCatalog) or plays another process that does (tests).
-// Every other writer goes through UpdateCatalogForDataDir or AddDrive. A
-// catalog the decoder would refuse is not written.
+// Every other writer goes through UpdateCatalogForDataDir or AddDrive.
 func saveCatalogForDataDir(dataDir string, catalog *Catalog) error {
 	path := CatalogPathForDataDir(dataDir)
 	data, err := encodeCatalog(path, catalog)
@@ -208,9 +214,8 @@ func saveCatalogForDataDir(dataDir string, catalog *Catalog) error {
 	return nil
 }
 
-// encodeCatalog renders the catalog file, refusing what decodeCatalog would
-// refuse (checkCanonicalIDs) so that no writer can store a catalog every
-// later command fails on; path only names the file in errors.
+// encodeCatalog renders the catalog file, refusing a record whose key is no
+// drive ID (checkCanonicalIDs); path only names the file in errors.
 func encodeCatalog(path string, catalog *Catalog) ([]byte, error) {
 	catalog.normalize()
 	if err := catalog.checkCanonicalIDs(path); err != nil {

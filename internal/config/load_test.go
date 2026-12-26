@@ -881,7 +881,7 @@ sync_dir = "~/D"
 		`unknown key "ownr" in drive ["personal:a-example-com"]`,
 		`unknown key "sync_dirr" in drive ["personal:a-example-com"]`,
 		`drive section ["personal:b-example-com"]: decoding drive data`,
-		`"c@example.com" is not an account ID; a section is named by its drive's ID, which 'onedrive-go drive list' shows`,
+		`"c@example.com" is not an account ID; correct or complete the ID, or remove the section: a section is named by its drive's ID, which 'onedrive-go drive list' shows`,
 		`unknown config key "transfer_workerz"`,
 		`check_workers`,
 	}
