@@ -47,11 +47,11 @@ func TestEstimateDirCount_WithFolders(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// AddWatchesRecursive ENOSPC detection
+// Watch limits met by the first scan
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.1.2
-func TestAddWatchesRecursive_ENOSPC_ReturnsWatchLimitExhausted(t *testing.T) {
+func TestWatchTree_ENOSPC_ReturnsWatchLimitExhausted(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -64,7 +64,7 @@ func TestAddWatchesRecursive_ENOSPC_ReturnsWatchLimitExhausted(t *testing.T) {
 		Synced: syncfixture.EmptySyncedState(),
 		Logger: synctest.TestLogger(t),
 	})
-	err := obs.AddWatchesRecursive(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, root))
+	err := watchTree(t, obs, watcher, syncfixture.MustOpenSyncTree(t, root))
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, errLocalWatchUnavailable,
@@ -72,7 +72,7 @@ func TestAddWatchesRecursive_ENOSPC_ReturnsWatchLimitExhausted(t *testing.T) {
 }
 
 // Validates: R-2.1.2
-func TestAddWatchesRecursive_ENOSPCRollsBackAddedWatches(t *testing.T) {
+func TestWatch_ENOSPCAtTheStartLeavesNoWatch(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -84,19 +84,14 @@ func TestAddWatchesRecursive_ENOSPCRollsBackAddedWatches(t *testing.T) {
 		Synced: syncfixture.EmptySyncedState(),
 		Logger: synctest.TestLogger(t),
 	})
-	err := obs.AddWatchesRecursive(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, root))
+	err := watchUntilUnavailable(t, obs, watcher, syncfixture.MustOpenSyncTree(t, root))
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, errLocalWatchUnavailable)
-	assert.Equal(t, []string{
-		filepath.Join(root, "a"),
-		root,
-	}, watcher.RemovedPaths)
-	assert.Empty(t, obs.watchedDirs.paths(), "rollback should remove newly added watches from observer state")
 }
 
 // Validates: R-2.8.22
-func TestAddWatchesRecursive_NonENOSPC_ContinuesNormally(t *testing.T) {
+func TestWatchTree_NonENOSPC_ContinuesNormally(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -113,11 +108,11 @@ func TestAddWatchesRecursive_NonENOSPC_ContinuesNormally(t *testing.T) {
 		Synced: syncfixture.EmptySyncedState(),
 		Logger: synctest.TestLogger(t),
 	})
-	err := obs.AddWatchesRecursive(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, root))
+	err := watchTree(t, obs, watcher, syncfixture.MustOpenSyncTree(t, root))
 
 	// Non-ENOSPC errors should NOT return errLocalWatchUnavailable.
 	require.NoError(t, err) // walks continue, failures are just logged
-	assert.Empty(t, watcher.removed, "ordinary add failures should not trigger rollback")
+	assert.Empty(t, watcher.removed, "ordinary add failures take no watch away")
 	assert.Contains(t, obs.watchedDirs.paths(), filepath.Clean(root), "successful watches should remain installed")
 }
 

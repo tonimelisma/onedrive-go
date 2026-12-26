@@ -682,7 +682,7 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 	recorder.WaitUntilSeen(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal
 	}, "local observer started")
-	synctest.ReceiveWithin(t, watcher.Added(), "local watch setup to add a watcher")
+	synctest.ReceiveWithin(t, watcher.Added(), "the first local scan to add a watch")
 	synctest.ReceiveWithin(t, refreshTimerCreated, "the refresh timer to be created")
 
 	clock.Advance(15 * time.Minute)

@@ -324,7 +324,6 @@ func (rt *engineFlow) buildWatchLocalObserver(
 		MountBoundaryFlags: mountFlags,
 		Batches:            localBatches,
 		SafetyScanInterval: syncobserve.LocalWatchHealthySafetyScanInterval,
-		StartupSafetyScan:  true,
 	}), nil
 }
 

@@ -24,7 +24,7 @@ const oneWatchPerFolder = false
 // open-file limit.
 const watchCreateEMFILECause = watchCauseFileLimit
 
-// watchDescriptorFraction is the share of the open-file limit watch setup may
+// watchDescriptorFraction is the share of the open-file limit watching may
 // commit to kqueue watches. The rest stays for hashing, transfers, SQLite and
 // the network.
 const watchDescriptorFraction = 2

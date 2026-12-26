@@ -111,7 +111,7 @@ func newInotifyWatch(t *testing.T, root string) *inotifyWatch {
 
 func (w *inotifyWatch) setUp(t *testing.T) {
 	t.Helper()
-	require.NoError(t, w.AddWatchesRecursive(t.Context(), w.watcher, w.tree))
+	require.NoError(t, watchTree(t, w.LocalObserver, w.watcher, w.tree))
 }
 
 func (w *inotifyWatch) fullScan(t *testing.T) {
@@ -174,7 +174,7 @@ func TestWatch_ARenamedFolderKeepsItsWatch(t *testing.T) {
 		look    func(*testing.T, *inotifyWatch)
 	}{
 		{name: "a full scan finds the new name first", renames: []string{"moved"}, look: fullScan},
-		{name: "the watch setup finds the new name first", renames: []string{"moved"}, look: setUp},
+		{name: "the first scan of a watch finds the new name first", renames: []string{"moved"}, look: setUp},
 		{name: "the events come first", renames: []string{"moved"}, look: noLook},
 		{name: "it is back at its name, seen by a full scan", renames: []string{"moved", "notes"}, look: fullScan},
 		{name: "it is back at its name", renames: []string{"moved", "notes"}, look: noLook},
@@ -342,7 +342,7 @@ func TestWatch_AFolderWithTwoNamesKeepsBoth(t *testing.T) {
 	obs.filterConfig.FollowSymlinks = true
 	watcher := syncfixture.NewRecordingFsWatcher()
 
-	require.NoError(t, obs.AddWatchesRecursive(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, root)))
+	require.NoError(t, watchTree(t, obs, watcher, syncfixture.MustOpenSyncTree(t, root)))
 
 	assert.Empty(t, watcher.GetRemovedPaths())
 	assert.Equal(t, []string{root, folder, link}, obs.watchedDirs.paths())

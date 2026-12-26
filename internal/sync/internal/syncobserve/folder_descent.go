@@ -20,8 +20,7 @@ type folderChain map[string]struct{}
 // enterFolder returns the chain of a traversal that goes from the folders in
 // above into the one at fsPath, and false when it must not: it is in that
 // folder already, and going on would find the same files again at a longer
-// path. Every traversal asks it: a full scan, the watch setup, and the scan of
-// a new folder.
+// path. Both traversals ask it: a full scan and the scan of a new folder.
 func (o *LocalObserver) enterFolder(above folderChain, fsPath, dbRelPath string) (folderChain, bool, error) {
 	if !o.followsSymlinks() {
 		return above, true, nil
