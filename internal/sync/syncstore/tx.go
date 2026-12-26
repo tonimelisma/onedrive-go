@@ -37,6 +37,8 @@ type perfTx struct {
 	collector *perf.Collector
 	startedAt time.Time
 	recorded  bool
+	// ended is the error of the context it began with, nil while that goes on.
+	ended func() error
 }
 
 func beginPerfTx(ctx context.Context, db *sql.DB) (*perfTx, error) {
@@ -49,9 +51,13 @@ func beginPerfTx(ctx context.Context, db *sql.DB) (*perfTx, error) {
 		Tx:        tx,
 		collector: perf.FromContext(ctx),
 		startedAt: syncdomain.WallNow(),
+		ended:     ctx.Err,
 	}, nil
 }
 
+// Commit fails with the context's error when that has ended. database/sql says
+// only that the transaction is done once its watcher has rolled it back, which
+// would read as a failure of the store where the run was stopped.
 func (tx *perfTx) Commit() error {
 	if tx == nil || tx.Tx == nil {
 		return nil
@@ -59,6 +65,9 @@ func (tx *perfTx) Commit() error {
 
 	err := tx.Tx.Commit()
 	tx.record()
+	if ended := tx.ended(); ended != nil && errors.Is(err, sql.ErrTxDone) {
+		err = ended
+	}
 	if err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}

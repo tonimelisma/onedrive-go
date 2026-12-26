@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 type stubRollbacker struct {
@@ -126,6 +127,27 @@ func TestPerfTx_RecordsTheTimeFromBeginToCommitOnce(t *testing.T) {
 		"the time from begin to commit")
 	assert.LessOrEqual(t, snapshot.DBTransactionTimeMS, upperBound.Milliseconds(),
 		"that time, recorded once")
+}
+
+// A stop that comes before a commit reads as the stop, also when the context's
+// watcher has rolled the transaction back by then.
+//
+// Validates: R-2.8.3
+func TestPerfTx_ACommitAfterTheEndOfItsContextSaysSo(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	tx, err := beginPerfTx(ctx, store.db)
+	require.NoError(t, err)
+	cancel()
+	require.Eventually(t, func() bool {
+		_, execErr := tx.ExecContext(t.Context(), `SELECT 1`)
+
+		return errors.Is(execErr, sql.ErrTxDone)
+	}, synctest.EventWait, time.Millisecond, "the watcher rolls it back")
+
+	require.ErrorIs(t, tx.Commit(), context.Canceled)
 }
 
 // A commit refused because the transaction's context ended leaves the
