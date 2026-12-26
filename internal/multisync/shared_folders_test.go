@@ -1200,7 +1200,7 @@ func TestRunOnce_ACopiedFolderThatDiffersWaitsAlone(t *testing.T) {
 				s.sync()
 				s.write("Red/red.txt", "red-edited")
 			},
-			here: "Red/ Red/red.txt=red-edited Red/two.txt=2", told: []string{"Red/red.txt", "copy your changes"},
+			here: "Red/ Red/red.txt=red-edited Red/two.txt=2", told: []string{"Red/red.txt", "Move Red out of the sync folder"},
 		},
 		"the user edited every file": {
 			change: func(s *sharedFolders) { s.write("Red/red.txt", "red-edited") },

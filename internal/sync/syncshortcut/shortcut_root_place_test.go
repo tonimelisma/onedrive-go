@@ -235,8 +235,9 @@ func TestFolderUnsure_Sentences(t *testing.T) {
 			"move that out of the sync folder, or remove the shortcut in OneDrive.",
 		FolderOutOfReach: "Its folder here is now at a/b, where this drive's sync does not look; " +
 			"move it back, or remove the shortcut in OneDrive.",
-		FolderMaybeAt: "a/b may be its folder here, but this disk keeps no creation times to tell; " +
-			"give it its earlier name back, or remove the shortcut in OneDrive.",
+		FolderMaybeAt: "a/b may be its folder here or one of your own, and this disk keeps no creation times to tell; " +
+			"if it is the shared folder, give it its earlier name back, and everyone it is shared with sees what is in it; " +
+			"if it is your own, move it out of the sync folder and put it back after the next sync, or remove the shortcut in OneDrive.",
 		FolderPathUnread: "Its folder here was not found, and a/b could not be looked into; " +
 			"make that readable, or remove the shortcut in OneDrive.",
 		FolderNameUnusable: "Its folder here is now at a/b, and OneDrive takes no name that is not valid UTF-8; " +

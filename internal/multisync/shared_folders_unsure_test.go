@@ -373,7 +373,7 @@ func TestRunOnce_TheAdviceForACopiedFolderThatWaitsEndsTheWait(t *testing.T) {
 			assert.NotContains(t, s.cloud.tree(ownRoot), "new.txt", "the drive waits")
 			told := s.told("Green")
 			assert.NotContains(t, told, "Its folder was at")
-			assert.Contains(t, told, "A folder that may be its folder was at Green")
+			assert.Contains(t, told, "A folder that may be its folder, or one of your own, was at Green")
 			assert.Contains(t, told, "Move that one out of the sync folder, whatever its name is now, and put an empty folder at Green")
 
 			s.move(renamed, "../aside")

@@ -233,7 +233,10 @@ given, because files it created would be owned by root.
   folder that is missing files. A sync folder you moved keeps its shared
   folders wherever they are in it. In a copy or a restored one, a shared folder is
   taken up where its shortcut is when everything in it is on OneDrive too; otherwise
-  it waits, and `status` names the first file that is not and says what to do. If
+  it waits, and `status` names the first file that is not and says what to do. The
+  folder that waits may also be your own: then do not copy it into the shared folder,
+  where everyone it is shared with sees it. Move it out of the sync folder, sync, and
+  put it back under another name. If
   one is not where it was, nothing of the drive syncs until you put it there, or an
   empty folder to have it downloaded again. The rebind keeps every recorded mount point
   inside the folder, so a disk that is not mounted now still reads as
