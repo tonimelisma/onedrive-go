@@ -20,6 +20,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
@@ -34,7 +35,6 @@ const maxHashRetries = 2
 // final mode.
 const (
 	downloadTempFilePerms = 0o600
-	downloadPartialPrefix = synctree.TransferArtifactPrefix
 	downloadPartialSuffix = synctree.TransferArtifactSuffix
 )
 
@@ -101,6 +101,9 @@ type DownloadOpts struct {
 	// RemoteETag identifies the remote version for a hashless item, so an
 	// interrupted download resumes only against the same version.
 	RemoteETag string
+	// ForCommand says that a command asked for the file, not a sync: its partial
+	// is the user's to resume, and has a name no sync takes for its own.
+	ForCommand bool
 	// ReadyToPublish is asked whether partial, the finished download, may take
 	// the target's name: it is the last thing before that rename, and an error
 	// keeps the partial. What the caller has to do beforehand and its check of the
@@ -125,8 +128,8 @@ func (opts DownloadOpts) target() TargetFS {
 	return opts.Target
 }
 
-// DownloadOptsForItem is the verification and version binding a download of
-// item needs: its QuickXorHash, its size (unknown when Graph reports a
+// DownloadOptsForItem is the verification and version binding a command's
+// download of item needs: its QuickXorHash, its size (unknown when Graph reports a
 // negative one) and its eTag.
 func DownloadOptsForItem(item *graph.Item) DownloadOpts {
 	return DownloadOpts{
@@ -134,6 +137,7 @@ func DownloadOptsForItem(item *graph.Item) DownloadOpts {
 		RemoteSize:      max(item.Size, 0),
 		RemoteSizeKnown: item.Size >= 0,
 		RemoteETag:      item.ETag,
+		ForCommand:      true,
 	}
 }
 
@@ -271,8 +275,6 @@ func (tm *TransferManager) downloadToFile(
 		slog.String("partial", partialPath),
 		slog.Bool("resumable", resumable),
 	)
-
-	tm.dropSupersededPartial(target, partialPath)
 
 	parentDir := filepath.Dir(targetPath)
 
@@ -535,7 +537,7 @@ func (tm *TransferManager) removePartial(target TargetFS, partialPath string) {
 // version (its QuickXorHash, or its eTag for a hashless item), so a partial
 // is only ever resumed against the version it was started from.
 func DownloadPartialPath(targetPath string, opts DownloadOpts) string {
-	return filepath.Join(filepath.Dir(targetPath), downloadPartialName(filepath.Base(targetPath), partialVersionTag(opts)))
+	return filepath.Join(filepath.Dir(targetPath), downloadPartialName(targetPath, partialVersionTag(opts), opts))
 }
 
 // singleUsePartialTag starts the tag of a single-use partial's name
@@ -561,7 +563,7 @@ func (tm *TransferManager) partialPathFor(targetPath string, opts DownloadOpts) 
 	for {
 		tm.singleUsePartials++
 		tag := partialVersionTag(opts) + singleUsePartialTag + strconv.FormatUint(tm.singleUsePartials, 10)
-		path = filepath.Join(filepath.Dir(targetPath), downloadPartialName(filepath.Base(targetPath), tag))
+		path = filepath.Join(filepath.Dir(targetPath), downloadPartialName(targetPath, tag, opts))
 		if _, held := tm.heldPartials[path]; !held {
 			return path, false
 		}
@@ -731,27 +733,33 @@ func partialVersionTag(opts DownloadOpts) string {
 const maxLocalNameBytes = 255
 
 // downloadPartialName namespaces a target's partial file and tags it with
-// the remote version. The prefix and suffix add 21 bytes, so a name the
+// the remote version. The prefix and suffix add more than 20 bytes, so a name the
 // filesystem accepts (up to 255 bytes) could have no partial at all: every
 // download of a 235-255 byte name failed with "file name too long". Such
 // names keep a readable head plus a hash of the full name, which stays
 // deterministic so an interrupted download still resumes from the same
-// partial.
-func downloadPartialName(base, versionTag string) string {
-	name := downloadPartialPrefix + base + versionTag + downloadPartialSuffix
+// partial. It is made of the stored form of the target's name, so that it does
+// not depend on how a disk spells that.
+func downloadPartialName(targetPath, versionTag string, opts DownloadOpts) string {
+	base := namekey.Stored(filepath.Base(targetPath))
+	prefix := synctree.TransferArtifactPrefix
+	if opts.ForCommand {
+		prefix = synctree.CommandTransferArtifactPrefix
+	}
+	name := prefix + base + versionTag + downloadPartialSuffix
 	if len(name) <= maxLocalNameBytes {
 		return name
 	}
 
 	sum := sha256.Sum256([]byte(base))
 	tag := "~" + hex.EncodeToString(sum[:8])
-	room := maxLocalNameBytes - len(downloadPartialPrefix) - len(tag) - len(versionTag) - len(downloadPartialSuffix)
+	room := maxLocalNameBytes - len(prefix) - len(tag) - len(versionTag) - len(downloadPartialSuffix)
 	head := base[:room]
 	for !utf8.ValidString(head) {
 		head = head[:len(head)-1]
 	}
 
-	return downloadPartialPrefix + head + tag + versionTag + downloadPartialSuffix
+	return prefix + head + tag + versionTag + downloadPartialSuffix
 }
 
 // downloadToPartial streams a remote file to a .partial file while computing
@@ -815,7 +823,7 @@ func (tm *TransferManager) downloadToPartial(
 // canceled, when the next run resumes from it.
 func (tm *TransferManager) removePartialIfNotCanceled(ctx context.Context, target TargetFS, path string) {
 	if ctx.Err() != nil {
-		tm.keepPartial(path, context.Cause(ctx))
+		tm.logKeptPartial(path, context.Cause(ctx))
 		return
 	}
 
@@ -834,8 +842,12 @@ func (tm *TransferManager) settleFailedPartial(sink *partialSink, resumable bool
 	case !resumable || !sink.holdsBytes || sink.writeFailed:
 		tm.removePartial(sink.target, sink.path)
 	default:
-		tm.keepPartial(sink.path, err)
+		tm.logKeptPartial(sink.path, err)
 	}
+}
+
+func (tm *TransferManager) logKeptPartial(path string, cause error) {
+	tm.logger.Debug("kept the partial download to resume it later", slog.String("path", path), slog.Any("error", cause))
 }
 
 // freshDownload performs a full download to a new .partial file. resumable

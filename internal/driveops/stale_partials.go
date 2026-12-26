@@ -7,40 +7,58 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// CleanStalePartials deletes onedrive-go-owned partial files found under the
-// sync tree, leaving the subtrees opts excludes untouched. A partial stays
-// while the download it belongs to is still due (opts.Resumes), so one a stall
-// or a dropped connection ended goes on where it stopped in the next run
-// (R-5.2.4). Every other partial is garbage by the time this runs: no download
-// is running, a finished one renames its partial away, and nothing wants one
-// whose file changed, moved or went on OneDrive.
+// PartialOf names what a partial file, a rooted slash path, is a partial of: two
+// have one name when both hold the same version of the same file. That is the
+// path in stored form, without the tag of a single-use partial (partialPathFor).
+func PartialOf(partialPath string) string {
+	stem := strings.TrimSuffix(partialPath, downloadPartialSuffix)
+	if tag := strings.LastIndex(stem, singleUsePartialTag); tag >= 0 {
+		if _, err := strconv.ParseUint(stem[tag+len(singleUsePartialTag):], 10, 64); err == nil {
+			stem = stem[:tag]
+		}
+	}
+
+	return namekey.StoredPath(stem)
+}
+
+// PartialCleanupOptions says where CleanStalePartials looks. SkipDirs are
+// rooted slash paths it leaves untouched. IncludedDirs narrows it to these
+// folders and what is in them, as sync's include filter does.
+type PartialCleanupOptions struct {
+	SkipDirs     []string
+	IncludedDirs []string
+}
+
+// CleanStalePartials deletes every partial file of the client under the sync
+// tree, before the tree goes: while it is synced, each look at it finds what
+// nothing wants any more. A *.partial file another program writes is not its to
+// delete, even when ignore_junk_files keeps it out of sync.
 //
 // Like SessionStore.CleanStale it goes on past a partial it cannot remove and
 // returns every such failure, joined with a failed walk, beside the count it
-// did remove. Reporting them is the caller's, in one line for the lot, not one
-// for every stuck file after every run.
+// did remove. Reporting them is the caller's.
 func CleanStalePartials(
 	tree *synctree.Root,
 	logger *slog.Logger,
-	opts TransferArtifactCleanupOptions,
+	opts PartialCleanupOptions,
 ) (int, error) {
 	started := time.Now()
-	deleted, kept := 0, 0
+	deleted := 0
 	var failures []error
 	skipDirs := normalizePartialCleanupSkipDirs(opts.SkipDirs)
 	includedDirs := normalizePartialCleanupDirList(opts.IncludedDirs)
 
 	err := tree.WalkDir(func(relPath string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			// Debug only: the local scanner owns reporting unreadable paths,
-			// and this housekeeping walk runs at the end of a sync run, so a
-			// Warn here repeated the same condition on every run.
+			// Debug only: the local scanner owns reporting unreadable paths.
 			logger.Debug("couldn't check path for leftover download files",
 				slog.String("path", relPath),
 				slog.Any("error", walkErr),
@@ -62,13 +80,6 @@ func CleanStalePartials(
 		}
 
 		if !partialCleanupPathInIncludedScope(relPath, false, includedDirs) {
-			return nil
-		}
-
-		if opts.Resumes != nil && opts.Resumes(relPath) {
-			logger.Debug("keeping a partial download the next attempt resumes", slog.String("path", relPath))
-			kept++
-
 			return nil
 		}
 
@@ -94,7 +105,6 @@ func CleanStalePartials(
 
 	logger.Debug("looked for leftover download files",
 		slog.Int("deleted", deleted),
-		slog.Int("kept", kept),
 		slog.Int("failed", len(failures)),
 		slog.Int("skip_dirs", len(skipDirs)),
 		slog.Int("included_dirs", len(includedDirs)),

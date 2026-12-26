@@ -583,7 +583,7 @@ func (rt *observation) runFallbackScan(
 	}
 	*scanFailing = false
 
-	obs.TrySendFullLocalSnapshot(ctx, result)
+	obs.TrySendFullLocalSnapshot(ctx, &result)
 	rt.deps.emit(syncdomain.EngineDebugEvent{
 		Type: engineDebugEventObserverFallbackScanned, Observer: engineDebugObserverLocal,
 	})

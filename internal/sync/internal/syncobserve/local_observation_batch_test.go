@@ -115,14 +115,14 @@ func TestLocalObserver_AFullScanSendsItsFindingsWithItsRows(t *testing.T) {
 		CrossedMounts: []string{"disk"},
 	}
 
-	obs.TrySendFullLocalSnapshot(t.Context(), scan)
+	obs.TrySendFullLocalSnapshot(t.Context(), &scan)
 	snapshot := forwardedSnapshot(t, batches)
 	assert.Equal(t, scan.Rows, snapshot.Rows)
 	assert.Equal(t, scan.Skipped, snapshot.Findings)
 	assert.Equal(t, scan.CrossedMounts, snapshot.CrossedMounts)
 
 	batches <- LocalObservation{}
-	obs.TrySendFullLocalSnapshot(t.Context(), scan)
+	obs.TrySendFullLocalSnapshot(t.Context(), &scan)
 	assert.Len(t, obs.recoveryScanRequests, 1, "a snapshot the full channel dropped asks for a recovery scan")
 	assert.Equal(t, int64(1), obs.ResetDroppedEvents())
 }

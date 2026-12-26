@@ -786,7 +786,7 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 	o.safetyScanFailing = false
 
 	o.rewatchUnwatchedDirectories(tree, result.Rows)
-	o.TrySendFullLocalSnapshot(ctx, result)
+	o.TrySendFullLocalSnapshot(ctx, &result)
 
 	o.pruneWriteChurn(o.clock.Now())
 	if o.hooks.AfterSafetyScan != nil {
