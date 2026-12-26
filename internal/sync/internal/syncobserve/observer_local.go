@@ -28,6 +28,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
+	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -429,6 +430,14 @@ func newFsnotifyWrapper(w *fsnotify.Watcher, clock syncdomain.SyncClock, logger 
 // that come before the loop takes it.
 func (fw *fsnotifyWrapper) passErrors() {
 	defer close(fw.errs)
+	// A panic ends the errors as the end of the watcher does, and the watch
+	// loop with them.
+	defer func() {
+		if r := recover(); r != nil {
+			//nolint:errcheck // The closed channel is how the watch loop learns of it; the error is only logged.
+			panicguard.Recovered(fw.logger, "while passing on filesystem watcher errors", r)
+		}
+	}()
 	for err := range fw.w.Errors {
 		select {
 		case fw.errs <- err:
@@ -452,9 +461,7 @@ func (fw *fsnotifyWrapper) Add(name string) error {
 func (fw *fsnotifyWrapper) Remove(name string) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			fw.logger.Warn("the filesystem watcher failed to end a watch; going on without it",
-				slog.String("watch", name), slog.Any("panic", r))
-			err = fmt.Errorf("remove watch %q: panic: %v", name, r)
+			err = panicguard.Recovered(fw.logger, "while ending a filesystem watch", r, slog.String("watch", name))
 		}
 	}()
 	if err := fw.w.Remove(name); err != nil {
