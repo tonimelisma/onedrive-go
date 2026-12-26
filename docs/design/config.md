@@ -228,7 +228,8 @@ Enrolling a drive is one transaction owned by `config` (`AddDrive`,
 `drive_enroll.go`); both `drive add` paths (an account's own drive and a shared
 folder) and `login` call it, and `internal/cli` rolls nothing back. The CLI
 keeps what is not durable inventory: selector resolution, the token
-precondition, the shared folder's display-name lookup (a Graph request, made
+precondition, the lookups of a shared folder's display name and of a SharePoint
+library's drive ID (Graph requests, made
 before the transaction; the transaction never replaces a configured name), the
 token install and output. Under the config lock and then the catalog lock (one
 lock when both files live in one directory, compared with `os.SameFile` after

@@ -259,7 +259,16 @@ written to a log: its host, never its path or query, which grant access.
   shared drives recover the source drive ID from the canonical shared selector,
   while personal/business/SharePoint drives use catalog-backed drive identity
   managed by the config layer rather than token-file side metadata.
-- SharePoint document libraries have their OWN drive_id, different from the business account's primary drive. Catalog drive records store the correct per-drive ID.
+- SharePoint document libraries have their OWN drive_id, different from the business account's primary drive. Its canonical ID
+  names it by its site's URL name and its own name only, so `drive add` looks the
+  drive ID up (`findSharePointLibrary`: the sites at `/sites/{name}` and
+  `/teams/{name}`, which are read by path, and what the site search adds, for a
+  site below another one; then the libraries of the sites of exactly that name, told apart by their
+  drive IDs, `TestDriveAdd_ASiteInTwoSpellingsHasOneLibrary`) and `AddDrive` records it with the drive. A record that has
+  it is not asked for again
+  (`TestDriveAdd_RecordsTheDriveIDOfASharePointLibrary`,
+  `TestDriveAdd_FindsALibraryWhoseSiteTheSearchDoesNotGive`,
+  `TestDriveAdd_AddsNoSharePointLibraryItCannotTell`).
 
 ### Rationale
 

@@ -25,6 +25,11 @@ type AddDriveRequest struct {
 	// yet. The caller resolves it (a network lookup) before the transaction;
 	// "" means the default name. Other drives ignore it.
 	DisplayName string
+	// RemoteDriveID is the drive's ID on OneDrive when the caller looked it up,
+	// as `drive add` does for a SharePoint library. Zero keeps the one the
+	// catalog has; login brings its own (AccountLogin.PrimaryDriveID) and a
+	// shared folder's ID holds it.
+	RemoteDriveID driveid.ID
 	// Login is what a sign-in learned about the account. Only login sets it,
 	// and then Drive is the account's primary drive.
 	Login *AccountLogin
@@ -287,9 +292,11 @@ func enrolledDisplayName(req *AddDriveRequest, section *Drive, catalog *Catalog)
 }
 
 // catalogLacksRecords reports whether the catalog is missing a record this
-// enrollment writes: the drive's, and for login the account's.
+// enrollment writes: the drive's, with the ID on OneDrive the request brings,
+// and for login the account's.
 func catalogLacksRecords(catalog *Catalog, req *AddDriveRequest) bool {
-	if _, found := catalog.DriveByCanonicalID(req.Drive); !found {
+	drive, found := catalog.DriveByCanonicalID(req.Drive)
+	if !found || (drive.RemoteDriveID == "" && !req.RemoteDriveID.IsZero()) {
 		return true
 	}
 	if req.Login != nil {
@@ -307,7 +314,7 @@ func applyEnrollmentToCatalog(catalog *Catalog, req *AddDriveRequest, now time.T
 		return
 	}
 
-	catalog.registerDrive(req.Drive)
+	catalog.registerDrive(req.Drive, req.RemoteDriveID)
 }
 
 // plannedConfigText is the config text after this enrollment, or nil when the

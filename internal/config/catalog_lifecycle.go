@@ -142,10 +142,14 @@ func (c *Catalog) recordLogin(accountCID driveid.CanonicalID, login *AccountLogi
 }
 
 // registerDrive upserts the record of a drive that is not an account's
-// primary one through a sign-in, keeping what an earlier record knew.
-func (c *Catalog) registerDrive(cid driveid.CanonicalID) {
+// primary one through a sign-in. A zero remoteID keeps the one an earlier
+// record knew.
+func (c *Catalog) registerDrive(cid driveid.CanonicalID, remoteID driveid.ID) {
 	drive, _ := c.DriveByCanonicalID(cid)
 	drive.CanonicalID = cid.String()
+	if !remoteID.IsZero() {
+		drive.RemoteDriveID = remoteID.String()
+	}
 
 	c.UpsertDrive(&drive)
 }

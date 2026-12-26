@@ -647,6 +647,15 @@ sent as a page size, not a result cap, so the walk follows `@odata.nextLink`
 until that many sites are in hand or the pages run out, and never returns
 more than the limit (`TestSearchSites_StopsFollowingAtTheLimit`).
 
+`SitesAtName` reads a site by its URL name with the call that is documented to
+answer by path, on the host the root site's address gives, at the two paths
+SharePoint creates sites at. A site that is missing or closed to the account is left
+out, any other failure is an error
+(`TestSitesAtName_ReadsBothPathsOnTheRootSitesHost`,
+`TestSitesAtName_WithoutAnAnswer`). `SearchSites` cannot stand in for it: which
+properties the search reads is not documented
+([graph-api-quirks.md](../reference/graph-api-quirks.md), Finding A SharePoint Site By Its URL Name).
+
 A folder's children are read through `ListChildrenPages` (by item ID) or
 `ListChildrenByPathPages`. One loop, `visitChildPages`, hands each page to a
 `ChildrenPageFunc` as it arrives, in the order OneDrive returns it, and asks
