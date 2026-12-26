@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -172,9 +171,6 @@ func shortcutChildArtifactCleanups(
 	cleanups := make([]shortcutChildArtifactCleanup, 0)
 	for parentID, snapshot := range snapshots {
 		namespaceID := parentID.String()
-		if snapshot.NamespaceID != "" {
-			namespaceID = snapshot.NamespaceID
-		}
 		for i := range snapshot.CleanupCommands {
 			request := snapshot.CleanupCommands[i]
 			if request.AckRef.IsZero() {
@@ -377,10 +373,7 @@ func (e shortcutChildArtifactCleanupExecutor) purge(
 	ctx context.Context,
 	scope shortcutChildArtifactScope,
 ) (err error) {
-	childMountID := strings.TrimSpace(scope.mountID)
-	if childMountID == "" {
-		return nil
-	}
+	childMountID := scope.mountID
 	if ctx.Err() != nil {
 		return classifiedShortcutChildCleanupError(
 			shortcutChildArtifactCleanupSetupFailure,
@@ -390,9 +383,6 @@ func (e shortcutChildArtifactCleanupExecutor) purge(
 	}
 	if !config.IsChildMountID(childMountID) {
 		return nil
-	}
-	if dirErr := e.requireDataDir(); dirErr != nil {
-		return dirErr
 	}
 
 	statePath := config.MountStatePathForDataDir(e.dataDir, childMountID)
@@ -446,16 +436,5 @@ func (e shortcutChildArtifactCleanupExecutor) purge(
 	e.logger.Info("purged shortcut child state artifacts",
 		slog.String("mount_id", childMountID),
 	)
-	return nil
-}
-
-func (e shortcutChildArtifactCleanupExecutor) requireDataDir() error {
-	if strings.TrimSpace(e.dataDir) == "" {
-		return classifiedShortcutChildCleanupError(
-			shortcutChildArtifactCleanupSetupFailure,
-			"configure cleanup executor",
-			errors.New("cleanup executor data dir is not configured"),
-		)
-	}
 	return nil
 }

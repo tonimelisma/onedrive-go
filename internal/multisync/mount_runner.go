@@ -37,7 +37,7 @@ func (dr *MountRunner) run(ctx context.Context, fn func(context.Context) (*synce
 		}
 
 		result.Report = nil
-		result.Err = recoveredSyncPanic(dr.logger, dr.name(), dr.identity.Label(), r)
+		result.Err = recoveredSyncPanic(dr.logger, dr.name(), dr.identity.MountID, r)
 	}()
 
 	startedAt := time.Now()
@@ -56,7 +56,7 @@ func (dr *MountRunner) run(ctx context.Context, fn func(context.Context) (*synce
 
 // debug records a step of this mount's run under its mount ID.
 func (dr *MountRunner) debug(message string, attrs ...any) {
-	dr.logger.Debug(message, append([]any{slog.String("mount_id", dr.identity.Label())}, attrs...)...)
+	dr.logger.Debug(message, append([]any{slog.String("mount_id", dr.identity.MountID)}, attrs...)...)
 }
 
 // name is how the mount is called in messages: its display name, or its
@@ -66,7 +66,7 @@ func (dr *MountRunner) name() string {
 		return dr.displayName
 	}
 
-	return dr.identity.Label()
+	return dr.identity.MountID
 }
 
 // report is this mount's report of one outcome.

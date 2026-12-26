@@ -15,7 +15,7 @@ func TestMountActivityHook_TagsActivityWithItsMount(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	cfg := testStandaloneMount(t, "personal:owner-example-com", "Personal")
-	mount, err := buildStandaloneMountSpec(&cfg)
+	mount, err := buildStandaloneMountSpec(&cfg, t.TempDir())
 	require.NoError(t, err)
 
 	var got []MountActivity
@@ -33,7 +33,7 @@ func TestMountProgressHook_TagsProgressWithItsMount(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	cfg := testStandaloneMount(t, "personal:owner-example-com", "Personal")
-	mount, err := buildStandaloneMountSpec(&cfg)
+	mount, err := buildStandaloneMountSpec(&cfg, t.TempDir())
 	require.NoError(t, err)
 
 	var got []MountProgress
@@ -55,7 +55,7 @@ func TestMountListeners_AreTheOrchestratorsCallbacks(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	cfg := testStandaloneMount(t, "personal:owner-example-com", "Personal")
-	mount, err := buildStandaloneMountSpec(&cfg)
+	mount, err := buildStandaloneMountSpec(&cfg, t.TempDir())
 	require.NoError(t, err)
 
 	assert.Equal(t, syncengine.Listeners{}, mountListeners(mount, &OrchestratorConfig{}))

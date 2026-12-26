@@ -28,9 +28,6 @@ var errChildStateOwnerUnknown = errors.New("no drive records which account it wa
 // and leaves the run alone. Nothing but state databases of this client in its
 // own data directory is ever removed.
 func (o *Orchestrator) removeUnreferencedChildState(ctx context.Context) {
-	if o.cfg.DataDir == "" {
-		return
-	}
 	if err := o.artifactCleanup.purgeUnreferenced(ctx, o.configuredDriveStatePaths()); err != nil {
 		o.logger.Debug("the sync state of shared folders no drive has any more was not all removed; the next start tries again",
 			slog.Any("error", err))

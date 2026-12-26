@@ -135,7 +135,7 @@ func (o *Orchestrator) reconcileWatchRunnersForParent(
 	runnerEvents chan<- watchRunnerEvent,
 	childWork *parentChildWorkSnapshots,
 ) error {
-	parents, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts)
+	parents, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts, o.cfg.DataDir)
 	if err != nil {
 		o.warnParentReconcileFailure(parentID, err)
 		return nil

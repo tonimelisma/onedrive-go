@@ -19,14 +19,14 @@ func engineMountConfigForMount(mount *mountSpec, dataDir string) (*syncengine.En
 		SyncRoot:               mount.syncRoot(),
 		DataDir:                dataDir,
 		DriveID:                mount.remoteDriveID(),
-		DriveType:              mount.parentDriveType(),
+		DriveType:              mount.parentCanonicalID().DriveType(),
 		AccountEmail:           mount.accountEmail(),
 		AccountCanonicalID:     mount.tokenOwnerCanonical(),
 		RemoteRootItemID:       mount.remoteRootItemID(),
 		RemoteRootDeltaCapable: mount.remoteRootDeltaCapable(),
 		EnableWebsocket:        mount.enableWebsocket(),
 		LocalRules: syncdomain.LocalObservationRules{
-			RejectSharePointRootForms: mount.rejectSharePointRootForms(),
+			RejectSharePointRootForms: mount.parentCanonicalID().IsSharePoint(),
 			// Whose sign-in the mount uses decides: a personal account's
 			// shared folders are on personal drives too.
 			PersonalNameRules: mount.tokenOwnerCanonical().IsPersonal(),

@@ -9,6 +9,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -69,7 +70,8 @@ func TestBuildStandaloneMountSpecs_PreservesOrderAndReportingFields(t *testing.T
 	}
 	second.SelectionIndex = 9
 
-	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{first, second})
+	dataDir := t.TempDir()
+	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{first, second}, dataDir)
 	require.NoError(t, err)
 	require.Len(t, mounts, 2)
 
@@ -77,11 +79,9 @@ func TestBuildStandaloneMountSpecs_PreservesOrderAndReportingFields(t *testing.T
 	assert.Equal(t, 4, mounts[0].selectionIndex())
 	assert.Equal(t, MountKindStandalone, mounts[0].kind())
 	assert.Equal(t, first.CanonicalID, mounts[0].parentCanonicalID())
-	assert.Equal(t, first.CanonicalID.DriveType(), mounts[0].parentDriveType())
-	assert.False(t, mounts[0].rejectSharePointRootForms())
 	assert.Equal(t, first.DisplayName, mounts[0].displayName())
 	assert.Equal(t, first.SyncRoot, mounts[0].syncRoot())
-	assert.Equal(t, first.StatePath, mounts[0].statePath())
+	assert.Equal(t, config.DriveStatePathForDataDir(dataDir, first.CanonicalID), mounts[0].statePath())
 	assert.Equal(t, first.RemoteDriveID, mounts[0].remoteDriveID())
 	assert.Equal(t, first.TokenOwnerCanonical, mounts[0].tokenOwnerCanonical())
 	assert.Equal(t, first.AccountEmail, mounts[0].accountEmail())
@@ -99,14 +99,14 @@ func TestBuildStandaloneMountSpecs_PreservesOrderAndReportingFields(t *testing.T
 func TestMountSpecsEquivalentForWatchRestart_AChangedSettingIsNotEquivalent(t *testing.T) {
 	t.Parallel()
 
-	syncRoot := t.TempDir()
+	syncRoot, dataDir := t.TempDir(), t.TempDir()
 	spec := func(change func(*StandaloneMountConfig)) *mountSpec {
 		cfg := testStandaloneMount(t, "personal:filter-reload-example-com", "Filtered")
 		cfg.SyncRoot = syncRoot
 		if change != nil {
 			change(&cfg)
 		}
-		mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{cfg})
+		mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{cfg}, dataDir)
 		require.NoError(t, err)
 
 		return mounts[0]
@@ -132,7 +132,7 @@ func TestBuildStandaloneMountSpecs_PreservesRootedMountFields(t *testing.T) {
 	shared.RemoteDriveID = driveid.New("remote-drive-id")
 	shared.SelectionIndex = 1
 
-	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{shared})
+	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{shared}, t.TempDir())
 	require.NoError(t, err)
 	require.Len(t, mounts, 1)
 
@@ -148,7 +148,7 @@ func TestBuildStandaloneMountSpec_CarriesNoChildState(t *testing.T) {
 
 	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 
-	mount, err := buildStandaloneMountSpec(&parent)
+	mount, err := buildStandaloneMountSpec(&parent, t.TempDir())
 	require.NoError(t, err)
 
 	assert.Equal(t, MountKindStandalone, mount.kind())
@@ -161,9 +161,24 @@ func TestBuildStandaloneMountSpec_CarriesNoChildState(t *testing.T) {
 func TestBuildStandaloneMountSpecs_ZeroCanonicalIDFails(t *testing.T) {
 	t.Parallel()
 
-	_, err := buildStandaloneMountSpecs([]StandaloneMountConfig{{}})
+	_, err := buildStandaloneMountSpecs([]StandaloneMountConfig{{}}, t.TempDir())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "standalone mount canonical ID is required")
+}
+
+// Without a data directory nothing runs, so no sync state is looked for,
+// made or cleaned up beside the program.
+//
+// Validates: R-2.8.1, R-2.4.8
+func TestRunOnce_WithoutADataDirectoryStartsNoDrive(t *testing.T) {
+	cfg := testOrchestratorConfig(t, testStandaloneMount(t, "personal:owner-example-com", "Own"))
+	cfg.DataDir = ""
+
+	result := NewOrchestrator(cfg).RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{})
+
+	require.Empty(t, result.Reports)
+	require.Len(t, result.Startup.SkippedResults(), 1)
+	assert.ErrorContains(t, result.Startup.SkippedResults()[0].Err, "no data directory is configured")
 }
 
 // Validates: R-2.8.1
@@ -180,7 +195,7 @@ func TestEngineMountConfigForMount_UsesMountOwnedFields(t *testing.T) {
 	shared.MinFreeSpaceBytes = 3 * 1024 * 1024
 	shared.SelectionIndex = 2
 
-	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{shared})
+	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{shared}, t.TempDir())
 	require.NoError(t, err)
 	require.Len(t, mounts, 1)
 
@@ -192,7 +207,7 @@ func TestEngineMountConfigForMount_UsesMountOwnedFields(t *testing.T) {
 	assert.Equal(t, mounts[0].syncRoot(), cfg.SyncRoot)
 	assert.Equal(t, dataDir, cfg.DataDir)
 	assert.Equal(t, mounts[0].remoteDriveID(), cfg.DriveID)
-	assert.Equal(t, mounts[0].parentDriveType(), cfg.DriveType)
+	assert.Equal(t, shared.CanonicalID.DriveType(), cfg.DriveType)
 	assert.Equal(t, mounts[0].accountEmail(), cfg.AccountEmail)
 	assert.Equal(t, driveid.MustCanonicalID("business:owner-example-com"), cfg.AccountCanonicalID,
 		"the engine marks and clears the sign-in requirement of the token's owner")
@@ -259,8 +274,7 @@ func TestBuildRuntimeWork_AddsASharedFolderAfterItsParent(t *testing.T) {
 	assert.Equal(t, mountID(config.ChildMountID(parent.CanonicalID.String(), "binding-child-docs")), childMount.id())
 	assert.Equal(t, parentMount.id(), childMount.childParentMountID())
 	assert.True(t, childMount.parentCanonicalID().IsZero())
-	assert.Empty(t, childMount.parentDriveType())
-	assert.False(t, childMount.rejectSharePointRootForms())
+	assert.True(t, childMount.parentCanonicalID().IsZero())
 	assert.Equal(t, filepath.Join(parent.SyncRoot, "Shortcuts", "Docs"), childMount.syncRoot())
 	assert.Equal(t, config.MountStatePathForDataDir(dataDir, config.ChildMountID(parent.CanonicalID.String(), "binding-child-docs")), childMount.statePath())
 	assert.Equal(t, driveid.MustCanonicalID("personal:owner-example-com"), childMount.tokenOwnerCanonical())
@@ -288,7 +302,7 @@ func TestBuildChildMountFromCommand_CarriesTheChildsState(t *testing.T) {
 	parentCfg.EnableWebsocket = true
 	parentCfg.TransferWorkers = 3
 	parentCfg.CheckWorkers = 4
-	parentMount, err := buildStandaloneMountSpec(&parentCfg)
+	parentMount, err := buildStandaloneMountSpec(&parentCfg, t.TempDir())
 	require.NoError(t, err)
 
 	child := testPublishedShortcutChild(t)
@@ -420,7 +434,7 @@ func buildRuntimeWork(
 	snapshots map[mountID]syncshortcut.ShortcutChildWorkSnapshot,
 	dataDir string,
 ) (*runtimeWorkSet, error) {
-	parents, err := buildStandaloneMountSpecs(standaloneMounts)
+	parents, err := buildStandaloneMountSpecs(standaloneMounts, dataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -448,7 +462,7 @@ func TestBuildRuntimeWorkForParentSnapshot_ASharedFolderHasItsDrivesPosition(t *
 	second := testStandaloneMount(t, "personal:second-example-com", "Second")
 	second.SelectionIndex = 1
 	orch := NewOrchestrator(testOrchestratorConfig(t, first, second))
-	parents, err := buildStandaloneMountSpecs([]StandaloneMountConfig{first, second})
+	parents, err := buildStandaloneMountSpecs([]StandaloneMountConfig{first, second}, t.TempDir())
 	require.NoError(t, err)
 	child := testChildRecord(t, parents[1].id(), "binding-docs", "Shortcuts/Docs")
 
