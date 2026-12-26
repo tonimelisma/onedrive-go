@@ -926,7 +926,7 @@ func TestAddOwnDrive_NoToken(t *testing.T) {
 
 	cid := driveid.MustCanonicalID("personal:nobody-example-com")
 
-	_, err := addOwnDrive(t.Context(), io.Discard, cfgPath, cid, testDriveLogger(t))
+	_, err := addOwnDrive(t.Context(), newCommandContext(&bytes.Buffer{}, cfgPath), cid)
 	require.ErrorIs(t, err, graph.ErrNotLoggedIn)
 }
 
@@ -943,7 +943,7 @@ func TestAddOwnDrive_WithToken(t *testing.T) {
 
 	cid := driveid.MustCanonicalID("personal:user-example-com")
 
-	_, err := addOwnDrive(t.Context(), io.Discard, cfgPath, cid, testDriveLogger(t))
+	_, err := addOwnDrive(t.Context(), newCommandContext(&bytes.Buffer{}, cfgPath), cid)
 	require.NoError(t, err)
 
 	// Verify config was updated with canonical ID and sync_dir.
@@ -973,7 +973,7 @@ func TestAddOwnDrive_SyncDirCreateFailureLeavesConfigAndCatalogUnchanged(t *test
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("personal:user-example-com")
-	_, err := addOwnDrive(t.Context(), io.Discard, cfgPath, cid, testDriveLogger(t))
+	_, err := addOwnDrive(t.Context(), newCommandContext(&bytes.Buffer{}, cfgPath), cid)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "creating sync directory")
 
@@ -998,7 +998,7 @@ func TestAddOwnDrive_SyncDirCreateFailureLeavesASectionWithoutSyncDirAsItWas(t *
 	require.NoError(t, os.WriteFile(cfgPath, []byte(`["personal:user-example-com"]
 `), 0o600))
 
-	_, err := addOwnDrive(t.Context(), io.Discard, cfgPath, cid, testDriveLogger(t))
+	_, err := addOwnDrive(t.Context(), newCommandContext(&bytes.Buffer{}, cfgPath), cid)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "creating sync directory")
 

@@ -606,6 +606,82 @@ func TestSearchSites_Error(t *testing.T) {
 	assert.ErrorIs(t, err, ErrUnauthorized)
 }
 
+// sitesAtNameServer answers a site read by its route with the given body, and
+// any other with status.
+func sitesAtNameServer(t *testing.T, status int, bodies map[string]string) (*Client, *[]string) {
+	t.Helper()
+
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "$select=id,displayName,name,webUrl", r.URL.RawQuery)
+		asked = append(asked, r.URL.EscapedPath())
+		body, found := bodies[r.URL.EscapedPath()]
+		if !found {
+			w.WriteHeader(status)
+			return
+		}
+		writeTestResponse(t, w, body)
+	}))
+	t.Cleanup(srv.Close)
+
+	return newTestClient(t, srv.URL), &asked
+}
+
+const rootSiteForTest = `{"id":"root-id","webUrl":"https://contoso.sharepoint.com"}`
+
+// Validates: R-3.2.3
+//
+// The organization's host comes from its root site, and a site that is not
+// there or closed to the account is no error.
+func TestSitesAtName_ReadsBothPathsOnTheRootSitesHost(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusForbidden} {
+		client, asked := sitesAtNameServer(t, status, map[string]string{
+			"/sites/root": rootSiteForTest,
+			"/sites/contoso.sharepoint.com:/teams/R&D%20%23": `{"id":"site-1","displayName":"R and D","name":"R&D #",` +
+				`"webUrl":"https://contoso.sharepoint.com/teams/rd"}`,
+		})
+
+		sites, err := client.SitesAtName(t.Context(), "R&D #")
+
+		require.NoError(t, err)
+		assert.Equal(t, []Site{{
+			ID: "site-1", DisplayName: "R and D", Name: "R&D #", WebURL: "https://contoso.sharepoint.com/teams/rd",
+		}}, sites)
+		assert.Equal(t, []string{
+			"/sites/root", "/sites/contoso.sharepoint.com:/sites/R&D%20%23", "/sites/contoso.sharepoint.com:/teams/R&D%20%23",
+		}, *asked)
+	}
+}
+
+// Validates: R-3.2.3
+//
+// Without a root site the account can open there is no host to ask, and any
+// other failure is one: it does not say that a site is not there.
+func TestSitesAtName_WithoutAnAnswer(t *testing.T) {
+	client, asked := sitesAtNameServer(t, http.StatusForbidden, nil)
+	sites, err := client.SitesAtName(t.Context(), "marketing")
+	require.NoError(t, err)
+	assert.Empty(t, sites)
+	assert.Len(t, *asked, 1)
+
+	client, _ = sitesAtNameServer(t, http.StatusUnauthorized, map[string]string{"/sites/root": rootSiteForTest})
+	_, err = client.SitesAtName(t.Context(), "marketing")
+	require.ErrorIs(t, err, ErrUnauthorized)
+
+	client, _ = sitesAtNameServer(t, http.StatusNotFound, map[string]string{"/sites/root": `{"id":"root-id"}`})
+	_, err = client.SitesAtName(t.Context(), "marketing")
+	require.ErrorContains(t, err, "names no host")
+
+	client, _ = sitesAtNameServer(t, http.StatusNotFound, map[string]string{"/sites/root": `{`})
+	_, err = client.SitesAtName(t.Context(), "marketing")
+	require.ErrorContains(t, err, "decoding site response")
+
+	client, asked = sitesAtNameServer(t, http.StatusNotFound, nil)
+	_, err = client.SitesAtName(t.Context(), "a:b")
+	require.ErrorIs(t, err, ErrNameNotPathAddressable)
+	assert.Empty(t, *asked)
+}
+
 // --- SiteDrives tests ---
 
 func TestSiteDrives_Success(t *testing.T) {

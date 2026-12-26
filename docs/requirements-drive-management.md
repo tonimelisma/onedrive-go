@@ -19,7 +19,7 @@ The system shall support all four drive types:
 
 - R-3.2.1: OneDrive Personal (consumer Microsoft accounts). [verified]
 - R-3.2.2: OneDrive Business (Microsoft 365 / Azure AD work accounts). [verified]
-- R-3.2.3: SharePoint Document Libraries (via `drive add`). [verified]
+- R-3.2.3: SharePoint Document Libraries (via `drive add`, which asks OneDrive for the library's drive ID and records it: the site is read by its path under `/sites/` or `/teams/`, and one elsewhere is found as far as the site search gives it; a library it cannot find, whose site it cannot list, or that shares its site's and its own name with another is not added, with an error that says so). [verified]
 - R-3.2.4: Shared Folders (folders shared by other users, synced as separate drives). [verified]
 - R-3.2.5: A drive ID is accepted only as onedrive-go writes it: every accepted spelling renders back unchanged, and a SharePoint ID with an empty site or library (`sharepoint:7qk2m5vxj3wd::Docs`, `sharepoint:7qk2m5vxj3wd:site:`, a trailing colon) is refused with an error that names it, wherever it is read (command line, `config.toml` section, catalog). [verified]
 - R-3.2.6: An account has a permanent ID, twelve lower-case letters and digits derived from the user ID Microsoft Graph gives the account and the type of its primary drive: every sign-in to the account gives the same ID, on every computer and after a purge, no two accounts share one, and it reveals neither the user ID nor the address. [verified]

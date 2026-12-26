@@ -1151,6 +1151,34 @@ On OneDrive for Business and SharePoint, the delta action is only available on t
 
 Shared folder items in delta responses reference parent IDs on a different drive (the sharer's drive). The driveId in these references is subject to the truncation and casing bugs. An old report says URL-encoded spaces appear in `parentReference.path` here ([onedrive-api-docs#1765](https://github.com/OneDrive/onedrive-api-docs/issues/1765)); L-32 found no encoding on Personal (see "parentReference.path Is Not URL-Encoded").
 
+## SharePoint Sites
+
+### Finding A SharePoint Site By Its URL Name
+
+Documented (Microsoft Graph v1.0 reference, read on 2026-12-26 from the pages' source in the
+`microsoftgraph/microsoft-graph-docs-contrib` repository: `site-search`, `site-get`,
+`site-getbypath` and `sharepoint`):
+
+- `GET /sites?search={query}` is "a free text search that uses multiple properties". Which
+  properties is not said, so nothing promises that a site is found by its URL name, or that
+  every site of a name is.
+- `GET /sites/{hostname}:/{server-relative-path}` gives the site at a path, such as
+  `/sites/contoso.sharepoint.com:/teams/hr`. It needs the host and the whole path, and a site can be
+  below another one (`/teams/hr/benefits`).
+- `GET /sites/root` gives the organization's root site, and `webUrl` is its address in a browser.
+  A site's `name` in the examples is the last part of its path (`1drvteam` for `/teams/1drvteam`).
+
+Not documented there: that every site an account can open is on the root site's host. `site-get`
+speaks of sites in another geographic location and does not say how to learn their host.
+
+`drive add` has only a site's URL name. It reads the root site for the host, the site at
+`/sites/{name}` and at `/teams/{name}` by path, and takes from the search what those two
+paths cannot give: a site below another one, or on another host. When more than one library
+answers to the name it adds none; it learns of the second one below another site only when the
+search gives it.
+
+No live test covers any of this.
+
 ## Upload Session Quirks
 
 ### Upload Resume Returns 416

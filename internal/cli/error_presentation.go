@@ -341,7 +341,8 @@ func unknownDriveText(err error) string {
 	}
 
 	return "onedrive-go doesn't know which OneDrive to use for " + unknown.AccountEmail +
-		". Run 'onedrive-go login --account " + unknown.AccountEmail + "' to set it up again."
+		". Run 'onedrive-go login --account " + unknown.AccountEmail + "' to set it up again" +
+		", or 'onedrive-go drive add' with the drive's ID if it is a SharePoint library."
 }
 
 // commandErrorText is what main prints for a failed command: one plain line

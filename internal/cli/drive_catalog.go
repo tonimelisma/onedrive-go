@@ -452,9 +452,10 @@ func discoverSharePointDrives(
 // siteLibrary is one document library of a SharePoint site, under the drive
 // ID it would have here.
 type siteLibrary struct {
-	cid  driveid.CanonicalID
-	site graph.Site
-	name string
+	cid     driveid.CanonicalID
+	driveID driveid.ID
+	site    graph.Site
+	name    string
 }
 
 // listSiteLibraries lists the document libraries of sites for account. A
@@ -488,7 +489,7 @@ func listSiteLibraries(
 
 				continue
 			}
-			libraries = append(libraries, siteLibrary{cid: cid, site: site, name: d.Name})
+			libraries = append(libraries, siteLibrary{cid: cid, driveID: d.ID, site: site, name: d.Name})
 		}
 	}
 
