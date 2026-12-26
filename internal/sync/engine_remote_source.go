@@ -9,7 +9,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // remoteSource is the remote side of the drive as a run observes it: the
@@ -31,7 +30,6 @@ type remoteSource struct {
 		syncobserve.SocketIOWakeSourceOptions,
 	) socketIOWakeSourceRunner
 
-	store            *syncstore.SyncStore
 	driveID          driveid.ID
 	remoteRootItemID string
 	rootDeltaCapable bool
@@ -56,7 +54,6 @@ func (e *Engine) remoteSource(hooks *engineHooks) *remoteSource {
 		recursiveLister:       e.recursiveLister,
 		socketIO:              e.socketIOFetcher,
 		wakeSourceFactory:     hooks.socketIOWakeSourceFactory,
-		store:                 e.store,
 		driveID:               e.driveID,
 		remoteRootItemID:      e.remoteRootItemID,
 		rootDeltaCapable:      e.remoteRootDeltaCapable,

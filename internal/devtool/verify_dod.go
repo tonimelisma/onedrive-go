@@ -114,14 +114,12 @@ type githubPullRequest struct {
 // camelCase keys case-insensitively.
 type githubRun struct {
 	DatabaseID int64
-	Name       string
 	Event      string
 	HeadBranch string
 	Status     string
 	Conclusion string
 	HeadSHA    string
 	CreatedAt  string
-	UpdatedAt  string
 	URL        string
 	// Jobs are the jobs of the run's latest attempt (`gh run view` only).
 	Jobs []githubJob

@@ -54,7 +54,7 @@ func TestBuildAccountViews_AccountLifecycleMatrix(t *testing.T) {
 
 			assert.Equal(t, tc.wantSavedReason, view.SavedLoginReason)
 			assert.Equal(t, tc.wantAuthReason, view.SignIn)
-			assert.Equal(t, tc.wantConfigured, view.Configured)
+			assert.Equal(t, tc.wantConfigured, len(view.ConfiguredDriveIDs) != 0)
 			assert.Equal(t, tc.wantSelectable, view.selectableForLogout())
 		})
 	}

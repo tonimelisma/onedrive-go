@@ -21,10 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-const (
-	maxDeltaPaginationGuard = 10000
-	maxPathDepth            = 256
-)
+const maxDeltaPaginationGuard = 10000
 
 // DeltaFetcher is the Graph delta read the remote observer pages through.
 type DeltaFetcher interface {

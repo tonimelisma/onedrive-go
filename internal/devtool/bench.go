@@ -49,11 +49,6 @@ type BenchOptions struct {
 	Stderr         io.Writer
 }
 
-type BenchSubjectSpec struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
-}
-
 type BenchScenarioSpec struct {
 	ID            string           `json:"id"`
 	Class         string           `json:"class"`
@@ -200,7 +195,6 @@ type benchScenarioPrepareRequest struct {
 }
 
 type benchSubjectDefinition struct {
-	Spec    BenchSubjectSpec
 	Prepare func(context.Context, commandRunner, string) (preparedBenchSubject, error)
 }
 
@@ -552,10 +546,6 @@ func lookupBenchSubjectDefinition(id string) (benchSubjectDefinition, error) {
 	switch id {
 	case DefaultBenchSubjectID:
 		return benchSubjectDefinition{
-			Spec: BenchSubjectSpec{
-				ID:   DefaultBenchSubjectID,
-				Kind: benchSubjectKindRepoCLI,
-			},
 			Prepare: prepareOnedriveGoBenchSubject,
 		}, nil
 	default:

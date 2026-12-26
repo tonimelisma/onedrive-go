@@ -58,7 +58,7 @@ func TestBuildAccountViews_ConfiguredAccountWithUsableSavedLoginIsReady(t *testi
 	require.NoError(t, err)
 	entry := requireAccountViewByEmail(t, views, "ready@example.com")
 
-	assert.True(t, entry.Configured)
+	assert.NotEmpty(t, entry.ConfiguredDriveIDs)
 	assert.Equal(t, driveid.DriveTypePersonal, entry.DriveType)
 	assert.Equal(t, accountViewTestReadyUser, entry.DisplayName)
 	assert.Empty(t, entry.SavedLoginReason)
@@ -81,7 +81,7 @@ func TestBuildAccountViews_OrphanedProfileWithoutTokenRequiresAuthentication(t *
 	require.NoError(t, err)
 	entry := requireAccountViewByEmail(t, views, "orphan@example.com")
 
-	assert.False(t, entry.Configured)
+	assert.Empty(t, entry.ConfiguredDriveIDs)
 	assert.Equal(t, accountViewTestOrphanUser, entry.DisplayName)
 	assert.Equal(t, authstate.ReasonMissingLogin, entry.SavedLoginReason)
 	assert.Equal(t, 1, entry.StateDBCount)
@@ -100,7 +100,7 @@ func TestBuildAccountViews_TokenBackedCatalogAccountIsIncluded(t *testing.T) {
 	require.NoError(t, err)
 	entry := requireAccountViewByEmail(t, views, "discovered@contoso.com")
 
-	assert.False(t, entry.Configured)
+	assert.Empty(t, entry.ConfiguredDriveIDs)
 	assert.Equal(t, driveid.DriveTypeBusiness, entry.DriveType)
 	assert.Empty(t, entry.SavedLoginReason)
 	assert.Empty(t, entry.SignIn)

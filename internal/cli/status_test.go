@@ -41,7 +41,6 @@ func statusAccountView(displayName string, cid driveid.CanonicalID) accountView 
 		Email:              emailForTest(cid),
 		DriveType:          cid.DriveType(),
 		DisplayName:        displayName,
-		Configured:         true,
 		ConfiguredDriveIDs: []driveid.CanonicalID{cid},
 	}
 }

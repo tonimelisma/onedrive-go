@@ -21,7 +21,6 @@ type accountView struct {
 	DriveType          string
 	DisplayName        string
 	OrgName            string
-	Configured         bool
 	ConfiguredDriveIDs []driveid.CanonicalID
 	StateDBCount       int
 	// SavedLoginReason and SignIn are what accountSignIn says of the account.
@@ -128,7 +127,6 @@ func populateConfiguredAccountViews(byKey map[string]*accountView, cfg *config.C
 	for _, view := range byKey {
 		for cid := range cfg.Drives {
 			if cid.AccountID() == view.AccountCanonicalID.AccountID() {
-				view.Configured = true
 				view.ConfiguredDriveIDs = append(view.ConfiguredDriveIDs, cid)
 			}
 		}

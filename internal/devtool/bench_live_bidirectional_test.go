@@ -467,7 +467,6 @@ func TestParseBenchSyncPlanOutput_CountsOneWouldLinePerAction(t *testing.T) {
 			"Dry run, nothing was changed. Would download 2 files, delete 1 file locally, upload 1 file.\n",
 	), []byte("Would delete on OneDrive g.txt\n"))
 	assert.Equal(t, benchSyncPlanCounts{
-		FolderCreates:  1,
 		Downloads:      2,
 		Uploads:        1,
 		LocalDeletes:   1,

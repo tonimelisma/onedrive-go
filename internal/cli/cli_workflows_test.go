@@ -366,7 +366,7 @@ func TestDriveRemove_PurgePreservesCatalogAccount(t *testing.T) {
 			views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
 			require.NoError(t, err)
 			entry := requireAccountViewByEmail(t, views, "alice@contoso.com")
-			assert.False(t, entry.Configured)
+			assert.Empty(t, entry.ConfiguredDriveIDs)
 			assert.Equal(t, "Alice Smith", entry.DisplayName)
 			assert.Empty(t, entry.SignIn)
 			assert.Contains(t, out.String(), "Sync directory untouched")

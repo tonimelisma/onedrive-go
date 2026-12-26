@@ -128,8 +128,6 @@ type goTestLog struct {
 	// seedByPackage is the -shuffle seed each package printed, by normalized
 	// package.
 	seedByPackage map[string]string
-	// deadline records that a test binary panicked at its -timeout.
-	deadline bool
 }
 
 // parseGoTestLog reads a go test log, raw or -json, with or without the
@@ -318,7 +316,6 @@ func (s *goTestLogScan) observeText(scope string, text string) {
 
 	switch {
 	case strings.HasPrefix(trimmed, goTestTimeoutPanicPrefix):
-		s.log.deadline = true
 		s.listing[scope] = timeoutPanicked
 	case strings.HasPrefix(trimmed, rawGoTestFailurePrefix):
 		if fields := strings.Fields(strings.TrimPrefix(trimmed, rawGoTestFailurePrefix)); len(fields) > 0 {

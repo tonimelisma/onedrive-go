@@ -49,9 +49,7 @@ func TestBenchRegistriesAreSortedAndIncludeBuiltins(t *testing.T) {
 
 	subjectDef, err := lookupBenchSubjectDefinition(DefaultBenchSubjectID)
 	require.NoError(t, err)
-	subject := subjectDef.Spec
-	assert.Equal(t, DefaultBenchSubjectID, subject.ID)
-	assert.Equal(t, benchSubjectKindRepoCLI, subject.Kind)
+	assert.NotNil(t, subjectDef.Prepare)
 
 	scenarioDef, err := lookupBenchScenarioDefinition(startupEmptyConfigScenarioID)
 	require.NoError(t, err)
