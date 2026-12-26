@@ -99,7 +99,7 @@ func loadAccountViewSnapshotWithBestEffortIdentityRefresh(
 }
 
 func statusAccounts(ctx context.Context, cc *CLIContext, snapshot accountViewSnapshot) []statusAccount {
-	return buildStatusAccountsFromViews(ctx, snapshot.Config,
+	return buildStatusAccountsFromViews(ctx, snapshot.Config, snapshot.Stored,
 		loadShortcutRootStatusSnapshots(snapshot.Config, cc.Logger), snapshot.Accounts, &liveSyncStateQuerier{
 			logger:  cc.Logger,
 			verbose: cc.Flags.Verbose,

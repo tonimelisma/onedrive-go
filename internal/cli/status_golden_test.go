@@ -31,7 +31,7 @@ func goldenStatusAccounts() []statusAccount {
 					InternalID: "personal:alice-example-com",
 					MountRef:   config.MountRef("personal:alice-example-com"),
 					Kind:       statusDriveKindPersonalOneDrive,
-					Name:       "Alice Example's personal OneDrive",
+					Name:       "alice@example.com",
 					Folder:     "/Users/alice/OneDrive",
 					State:      driveStateReady,
 					SyncState: &syncStateInfo{
@@ -89,7 +89,7 @@ func goldenStatusAccounts() []statusAccount {
 					InternalID: "business:bob-example-com",
 					MountRef:   config.MountRef("business:bob-example-com"),
 					Kind:       statusDriveKindBusinessOneDrive,
-					Name:       "OneDrive - Example Corp",
+					Name:       "bob@example.com",
 					Folder:     "/Users/bob/WorkDrive",
 					State:      driveStatePaused,
 				},
