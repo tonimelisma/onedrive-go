@@ -2,6 +2,7 @@ package syncsched
 
 import (
 	"log/slog"
+	"slices"
 	"sort"
 	"time"
 
@@ -36,6 +37,7 @@ func (s *Scheduler) Hold(work *syncexec.StepWork, reason HeldReason, scope syncd
 	s.Finished(work)
 	work.AdmitAt = time.Time{}
 	key := work.Step.Task()
+	s.Release(key)
 	s.nextHeldOrder++
 	s.held[key] = &Held{
 		Work:      work,
@@ -47,6 +49,7 @@ func (s *Scheduler) Hold(work *syncexec.StepWork, reason HeldReason, scope syncd
 	if !scope.IsZero() {
 		s.heldByScope[scope] = append(s.heldByScope[scope], key)
 	}
+	s.waits(work, scope)
 	s.logHeld("holding action", work, s.held[key])
 }
 
@@ -253,17 +256,17 @@ func (s *Scheduler) DueTrials(now time.Time) []syncdecide.Task {
 	return keys
 }
 
-// HeldBatch is the first limit actions held under scope, in held order: a
-// release ramp's next batch.
-func (s *Scheduler) HeldBatch(scope syncdomain.ScopeKey, limit int) []*syncexec.StepWork {
-	batch := make([]*syncexec.StepWork, 0, limit)
-	for _, key := range s.heldByScope[scope] {
-		if len(batch) == limit {
-			break
-		}
-		if held := s.held[key]; held != nil && held.Reason == HeldScope {
-			batch = append(batch, held.Work)
-		}
+// ReleaseBatch takes the first limit actions held under scope, in held order,
+// out of the held work: a release ramp's next batch. They wait for the scope no
+// more.
+func (s *Scheduler) ReleaseBatch(scope syncdomain.ScopeKey, limit int) []*syncexec.StepWork {
+	keys := s.heldByScope[scope]
+	keys = slices.Clone(keys[:min(limit, len(keys))])
+	batch := make([]*syncexec.StepWork, 0, len(keys))
+	for _, key := range keys {
+		work := s.Release(key)
+		s.waits(work, syncdomain.ScopeKey{})
+		batch = append(batch, work)
 	}
 
 	return batch

@@ -10,18 +10,17 @@ import (
 )
 
 // Validates: R-2.10.47
-func TestGroupBlockedRetryWork_GroupsAndNormalizesPaths(t *testing.T) {
+func TestGroupWaitingWork_GroupsAndNormalizesPaths(t *testing.T) {
 	t.Parallel()
 
-	grouped := GroupBlockedRetryWork([]RetryWorkRow{
+	grouped := GroupWaitingWork([]WaitingWork{
 		{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/b.txt"), "make on OneDrive", "Shared/Docs/b.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		{ScopeKey: syncdomain.SKService()},
-		{RetryWork: RetryWorkForTest(syncfixture.ItemAt("ignored.txt"), "make on OneDrive", "ignored.txt", ""), ScopeKey: syncdomain.ScopeKey{}},
 	})
 
-	assert.Equal(t, map[syncdomain.ScopeKey]blockedRetryGroup{
+	assert.Equal(t, map[syncdomain.ScopeKey]waitingGroup{
 		syncdomain.SKPermRemoteWrite("Shared/Docs"): {
 			Count: 3,
 			Paths: []string{"Shared/Docs/a.txt", "Shared/Docs/b.txt"},

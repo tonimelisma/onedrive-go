@@ -98,8 +98,8 @@ The durable ledger of exact delayed work the engine still owes later.
 
 ### Block Scopes
 
-The durable ledger of shared blocker timing and lifecycle. Concrete blocked
-work still lives in `retry_work`.
+The durable ledger of shared blocker timing and lifecycle. The work
+that waits for a scope is in `waiting_work`.
 
 ### Sync Status
 

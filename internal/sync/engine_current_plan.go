@@ -151,6 +151,7 @@ type runtimePlan struct {
 	// run has none.
 	RetryRows   []syncstore.RetryWorkRow
 	BlockScopes []*syncdomain.BlockScope
+	WaitingWork []syncstore.WaitingWork
 }
 
 func (flow *engineFlow) observeAndCommitCurrentState(
@@ -544,13 +545,14 @@ func (flow *engineFlow) buildRuntimePlan(
 			return nil, placeErr
 		}
 	}
-	if runtime.RetryRows, runtime.BlockScopes, err = flow.loadRuntimeState(ctx); err != nil {
-		return nil, err
+	if loadErr := flow.loadRuntimeState(ctx, runtime); loadErr != nil {
+		return nil, loadErr
 	}
 	flow.deps.logger.Debug("saved retry state matched to the plan",
 		slog.String("run_id", flow.runID),
 		slog.Int("retry_rows", len(runtime.RetryRows)),
 		slog.Int("block_scopes", len(runtime.BlockScopes)),
+		slog.Int("waiting", len(runtime.WaitingWork)),
 		slog.Int("held_deletes", len(runtime.Plan.HeldDeletes)),
 	)
 	// Said here, not where the plan starts: one with no actions never does.
@@ -572,8 +574,8 @@ func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *stepPla
 	}
 	flow.dropGivenUpUploadSessions(ctx, plan, prunedUploads)
 
-	if _, err := flow.deps.store.PruneBlockScopesWithoutBlockedWork(ctx, flow.deps.now()); err != nil {
-		return fmt.Errorf("sync: pruning block scopes without blocked work: %w", err)
+	if _, err := flow.deps.store.PruneBlockScopesWithoutWork(ctx, flow.deps.now()); err != nil {
+		return fmt.Errorf("sync: pruning block scopes nothing waits for: %w", err)
 	}
 
 	return nil
@@ -608,18 +610,19 @@ func (flow *engineFlow) dropGivenUpUploadSessions(ctx context.Context, plan *ste
 	}
 }
 
-func (flow *engineFlow) loadRuntimeState(ctx context.Context) ([]syncstore.RetryWorkRow, []*syncdomain.BlockScope, error) {
-	retryRows, err := flow.deps.store.ListRetryWork(ctx)
-	if err != nil {
-		return nil, nil, fmt.Errorf("sync: listing retry_work for runtime-state handoff: %w", err)
+// loadRuntimeState reads what the saved retry state holds for runtime's plan.
+func (flow *engineFlow) loadRuntimeState(ctx context.Context, runtime *runtimePlan) (err error) {
+	if runtime.RetryRows, err = flow.deps.store.ListRetryWork(ctx); err != nil {
+		return fmt.Errorf("sync: listing retry_work for runtime-state handoff: %w", err)
+	}
+	if runtime.BlockScopes, err = flow.deps.store.ListBlockScopes(ctx); err != nil {
+		return fmt.Errorf("sync: listing block_scopes for runtime-state handoff: %w", err)
+	}
+	if runtime.WaitingWork, err = flow.deps.store.ListWaitingWork(ctx); err != nil {
+		return fmt.Errorf("sync: listing waiting_work for runtime-state handoff: %w", err)
 	}
 
-	blockScopes, err := flow.deps.store.ListBlockScopes(ctx)
-	if err != nil {
-		return nil, nil, fmt.Errorf("sync: listing block_scopes for runtime-state handoff: %w", err)
-	}
-
-	return retryRows, blockScopes, nil
+	return nil
 }
 
 // retryWorkOf is a step as the retry records know it.

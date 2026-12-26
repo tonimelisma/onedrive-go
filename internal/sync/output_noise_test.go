@@ -40,7 +40,7 @@ func TestEngineFlow_FatalAuth_ReturnedOnceNotLogged(t *testing.T) {
 		ConditionKey: syncdomain.ConditionAuthenticationRequired,
 	}
 	for _, path := range []string{"first.txt", "second.txt", "third.txt"} {
-		_, err := flow.applyCompletion(t.Context(), decision, endedForTest(flow, &syncexec.Completion{
+		_, err := flow.applyCompletionForTest(t.Context(), decision, endedForTest(flow, &syncexec.Completion{
 			StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: path},
 		}), nil)
 

@@ -129,6 +129,17 @@ func (s *SyncStore) UpsertRetryWorkForTest(ctx context.Context, row *RetryWorkRo
 	return upsertRetryWorkTx(ctx, s.db, row, s.nowFunc())
 }
 
+// UpsertBlockScopeForTest writes one block scope beside those the store has.
+func (s *SyncStore) UpsertBlockScopeForTest(ctx context.Context, block *syncdomain.BlockScope) error {
+	return upsertBlockScopeWithRunner(ctx, s.db, block, s.nowFunc())
+}
+
+// SaveWaitingWorkForTest records that work waits for scope, beside what waits
+// already.
+func (s *SyncStore) SaveWaitingWorkForTest(ctx context.Context, work RetryWork, scope syncdomain.ScopeKey) error {
+	return saveWaitingWorkTx(ctx, s.db, &WaitingWork{RetryWork: work, ScopeKey: scope})
+}
+
 // ReplaceShortcutRootsForTest makes records the recorded shortcut roots.
 func (s *SyncStore) ReplaceShortcutRootsForTest(ctx context.Context, records []syncshortcut.ShortcutRootRecord) error {
 	_, err := s.changeShortcutRoots(ctx, func([]syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {

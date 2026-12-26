@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -34,7 +36,9 @@ func shouldHandleLocalPermission(r *syncexec.Completion) bool {
 
 // maybeHandlePermissionFailure hands a failure to the permission probes when
 // its error is a permission answer, and reports whether their evidence decided
-// it.
+// it: the file is denied by itself, with the error it failed with, or a folder
+// whose denial covers it is, which closes that folder's scope. A folder that is
+// known to be denied already holds the step like any other it blocks.
 func (flow *engineFlow) maybeHandlePermissionFailure(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
@@ -42,40 +46,34 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 	bl syncdomain.SyncedState,
 ) (bool, error) {
 	evidence, err := flow.permissionEvidenceForCompletion(ctx, r, bl)
-	if err != nil || evidence.Kind == permissionEvidenceNone {
+	if err != nil {
 		return false, err
 	}
-
-	if err := flow.applyPermissionFailureEvidence(ctx, r, evidence); err != nil {
-		return true, err
+	scope := flow.sched.BlockingScope(r.StepWork)
+	switch evidence.Kind {
+	case permissionEvidenceNone:
+		return false, nil
+	case permissionEvidenceFileDenied:
+		row, err := flow.recordPermissionRetryWork(ctx, retryWorkOf(r.StepWork), evidence.IssueType, r.ErrMsg)
+		if err != nil {
+			return true, fmt.Errorf("record permission retry_work for %s: %w", r.Path, err)
+		}
+		flow.sched.Hold(r.StepWork, syncsched.HeldRetry, syncdomain.ScopeKey{}, row.Due())
+	case permissionEvidenceBoundaryDenied:
+		scope = syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
+		flow.sched.Hold(r.StepWork, syncsched.HeldScope, scope, time.Time{})
+		flow.closeScope(&syncdomain.ScopeUpdateResult{Block: true, ScopeKey: scope, ConditionType: scope.ConditionType()})
+		flow.logPermissionBoundary(ctx, scope, evidence)
+	case permissionEvidenceKnownActiveBoundary:
+		if scope.IsZero() {
+			return false, nil
+		}
+		flow.sched.Hold(r.StepWork, syncsched.HeldScope, scope, time.Time{})
 	}
 	flow.armHeldTimers()
 	flow.recordError(decision, r)
 
 	return true, nil
-}
-
-func (flow *engineFlow) applyPermissionFailureEvidence(
-	ctx context.Context,
-	r *syncexec.Completion,
-	evidence permissionEvidence,
-) error {
-	work := retryWorkOf(r.StepWork)
-
-	if evidence.Kind == permissionEvidenceKnownActiveBoundary {
-		if blocking := flow.sched.BlockingScope(r.StepWork); !blocking.IsZero() {
-			return flow.holdActionUnderScope(ctx, r, blocking)
-		}
-		return nil
-	}
-	row, err := flow.recordPermissionDenied(ctx, work, evidence, r.ErrMsg)
-	if err != nil {
-		return err
-	}
-
-	flow.holdActionFromPersistedRetryState(r.StepWork, row)
-
-	return nil
 }
 
 // permissionEvidenceForCompletion asks the permission probes about a failure
@@ -108,37 +106,6 @@ func (flow *engineFlow) permissionEvidenceForCompletion(
 		return evidence, nil
 	default:
 		return permissionEvidence{}, nil
-	}
-}
-
-// recordPermissionDenied records work a permission probe found denied: the
-// file by itself, with the error it failed with, or blocked under the folder
-// whose denial covers it.
-func (flow *engineFlow) recordPermissionDenied(
-	ctx context.Context,
-	work syncstore.RetryWork,
-	evidence permissionEvidence,
-	errMsg string,
-) (*syncstore.RetryWorkRow, error) {
-	switch evidence.Kind {
-	case permissionEvidenceFileDenied:
-		row, err := flow.recordPermissionRetryWork(ctx, work, evidence.IssueType, errMsg)
-		if err != nil {
-			return nil, fmt.Errorf("record permission retry_work for %s: %w", work.Path, err)
-		}
-		return row, nil
-	case permissionEvidenceBoundaryDenied:
-		scopeKey := syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
-		row, err := flow.recordPermissionBoundaryDenied(ctx, work, scopeKey)
-		if err != nil {
-			return nil, err
-		}
-		flow.logPermissionBoundary(ctx, scopeKey, evidence)
-		return row, nil
-	case permissionEvidenceNone, permissionEvidenceKnownActiveBoundary:
-		return nil, fmt.Errorf("record permission failure for %s: the probe found no new denial", work.Path)
-	default:
-		panic(fmt.Sprintf("unknown permission evidence kind %d", evidence.Kind))
 	}
 }
 
@@ -191,55 +158,6 @@ func (flow *engineFlow) recordPermissionRetryWork(
 		syncdomain.ScopeKey{},
 	),
 		slog.String("condition_type", string(conditionType)),
-	)
-	flow.deps.logger.Debug("retry_work permission failure recorded", fields...)
-	return row, nil
-}
-
-// recordPermissionBoundaryDenied records work blocked under the boundary a
-// permission probe found: its scope row is written with the blocked row, in
-// one transaction, and the scope is then activated.
-func (flow *engineFlow) recordPermissionBoundaryDenied(
-	ctx context.Context,
-	work syncstore.RetryWork,
-	scopeKey syncdomain.ScopeKey,
-) (*syncstore.RetryWorkRow, error) {
-	activation, err := flow.prepareBlockActivation(syncdomain.ScopeUpdateResult{
-		Block:         true,
-		ScopeKey:      scopeKey,
-		ConditionType: scopeKey.ConditionType(),
-	})
-	if err != nil {
-		return nil, err
-	}
-	row, err := flow.recordPermissionBlockedRetry(ctx, work, scopeKey, activation)
-	if err != nil {
-		return nil, fmt.Errorf("record permission retry_work for %s: %w", work.Path, err)
-	}
-	if err := flow.applyBlockActivation(ctx, activation); err != nil {
-		return nil, err
-	}
-
-	return row, nil
-}
-
-func (flow *engineFlow) recordPermissionBlockedRetry(
-	ctx context.Context,
-	work syncstore.RetryWork,
-	scopeKey syncdomain.ScopeKey,
-	activation *blockActivation,
-) (*syncstore.RetryWorkRow, error) {
-	row, err := flow.retryWork.recordBlocked(ctx, flow.deps.store, work, scopeKey, activation.storeRow())
-	if err != nil {
-		return nil, err
-	}
-	fields := append(flow.summaryLogFields(
-		errclass.ClassScopeBlockingTransient,
-		syncdomain.ConditionKeyForStoredCondition(scopeKey.ConditionType(), scopeKey),
-		work.Path,
-		scopeKey,
-	),
-		slog.String("condition_type", string(scopeKey.ConditionType())),
 	)
 	flow.deps.logger.Debug("retry_work permission failure recorded", fields...)
 	return row, nil

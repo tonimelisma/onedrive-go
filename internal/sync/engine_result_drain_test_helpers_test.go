@@ -163,8 +163,3 @@ func readReadyAction(t *testing.T, ready <-chan *syncexec.StepWork) *syncexec.St
 
 	return nil
 }
-
-func readReady(t *testing.T, ready <-chan *syncexec.StepWork) {
-	t.Helper()
-	_ = readReadyAction(t, ready)
-}

@@ -489,7 +489,7 @@ A new developer should know where truth lives before changing any behavior.
 | Per-drive sync state | `internal/sync` SQLite DB | One DB per drive |
 | Remote observation mirror | `remote_state` view of `remote_tree` | Latest observed remote truth |
 | Confirmed synced state | `synced` view | Shared local/remote agreement |
-| Durable sync status facts | `observation_issues`, `retry_work`, `block_scopes`, catalog account-auth state | Sync retry, restart, and user-visible status state |
+| Durable sync status facts | `observation_issues`, `retry_work`, `waiting_work`, `block_scopes`, catalog account-auth state | Sync retry, restart, and user-visible status state |
 | Log files | `internal/logfile` | Durable operational history, not authoritative state |
 | Perf live snapshots/captures | `internal/perf` | Live or explicit capture surfaces, not a second persistent DB |
 

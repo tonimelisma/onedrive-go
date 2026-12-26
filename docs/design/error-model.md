@@ -23,7 +23,7 @@ state:
 - `sync.ConditionKey`: the shared sync-domain grouping key used for structured
   logs and status rendering
 - durable sync authorities: `observation_issues`, `retry_work`, and
-  `block_scopes`
+  `block_scopes` with its `waiting_work`
 
 These projections intentionally answer different questions:
 
@@ -41,7 +41,7 @@ These projections intentionally answer different questions:
 | `shutdown` | Work stopped because the caller canceled or the process is shutting down. | Stop cleanly; do not invent durable retry or actionable rows just because the process is exiting. |
 | `superseded` | The exact runtime action was valid when planned but is obsolete under current execution preconditions or newer truth. | Retire that exact action and its old dependents without success semantics, clear any exact stale retry row, and replan in watch mode. |
 | `retryable transient` | A specific item failed for a condition expected to clear without human action. | Persist `retry_work` with the next retry time. |
-| `scope-blocking transient` | A wider transient condition makes a whole scope unsafe to keep dispatching. | Persist `block_scopes` plus blocked `retry_work`. |
+| `scope-blocking transient` | A wider transient condition makes a whole scope unsafe to keep dispatching. | Persist `block_scopes` plus `waiting_work`. |
 | `actionable` | Automatic retry is not appropriate; the user must fix content, permissions, or configuration. | Persist the appropriate durable authority for the owning boundary: observation may write `observation_issues`; execution persists `retry_work`, `block_scopes`, or account-auth state and waits for observation to prove durable current-truth issues. |
 | `fatal` | The current command or drive runtime cannot continue safely. | Abort the current flow and return an error immediately. |
 
@@ -90,7 +90,7 @@ entry points:
 The target durable projection is intentionally small:
 
 - `retryable transient` -> `retry_work`
-- `scope-blocking transient` -> `block_scopes` plus blocked `retry_work`
+- `scope-blocking transient` -> `block_scopes` plus `waiting_work`
 - `actionable` -> `observation_issues` only when observation or probe proves a
   durable current-truth/content problem; execution-owned actionable results do
   not upsert observation rows directly
@@ -110,7 +110,7 @@ For permission-derived conditions, the durable mapping is access-specific:
 
 - observation-owned read denial -> `observation_issues` tagged with the
   unreadable boundary `ScopeKey`
-- execution-owned write denial -> `block_scopes` plus blocked `retry_work`
+- execution-owned write denial -> `block_scopes` plus `waiting_work`
 - raw `403` / `os.ErrPermission` without probe evidence -> no permission block scope;
   fall back to ordinary retry or fatal handling
 
@@ -158,7 +158,7 @@ Permission recovery follows the same ownership split:
 | --- | --- |
 | Shared failure classes | `internal/errclass/errclass_test.go` (`TestClassString`), `internal/cli/failure_class_test.go` (`TestCommandExitCode`) |
 | Shared condition-key normalization, ordering, shared stored-condition projection, and CLI rendering tables | `internal/sync/syncdomain/condition_keys_test.go` (`TestConditionKeyForStoredCondition_RepresentativeMappings`, `TestConditionKeyLess_UsesCanonicalDisplayOrder`, `TestConditionKeyForIssueType_RepresentativeMappings`, `TestConditionKeyForIssueType_EveryMemberIsDecided`, `TestConditionKeyForStoredCondition_ValueOutsideTheEnumIsUnexpectedUnderAnyScope`, `TestConditionKeyRank_EveryDeclaredKeyHasItsOwnRank`), `internal/sync/syncstore/condition_projection_test.go` (`TestProjectStoredConditionGroups_MergesDurableAuthorities`), `internal/cli/status_test.go` (`TestQuerySyncState_PreservesConditionScopeContext`, `TestPrintSyncStateText_KeepsSameSummaryGroupsSeparatedByScope`, `TestQuerySyncState_CountsAuthAndRemoteBlockedScopesAsConditions`, `TestPrintSyncStateText_WithConditions`), `internal/cli/status_golden_test.go` (`TestStatusOutputGoldenText`, `TestStatusOutputGoldenJSON`) |
-| Sync result classification foundations | `internal/sync/engine_result_classify_test.go` (`TestClassifyResult_SuccessAndShutdown`, `TestClassifyResult_HTTPPersistenceAndScopeRouting`, `TestClassifyResult_LocalPersistenceAndScopeRouting`), `internal/sync/engine_runtime_completion_test.go` (`TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry`, `TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEmptyScope`), `internal/sync/engine_run_once_results_test.go` (`TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry`), `internal/sync/engine_retry_trial_test.go` (`TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly`, `TestReleaseDueHeldRetriesNow_DoesNotConsultDurableRetryRowsWithoutHeldRuntimeEntry`, `TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial`, `TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldCandidates`, `TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHeldRuntimeEntry`, `TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow`, `TestClearRetryWorkOnSuccess_StoreFailureIsReturned`), `internal/sync/engine_runtime_lifecycle_test.go` (`TestEngineFlow_ATrialThatMeetsAFullDisk_RehomesDiskScopeRetryWork`), `internal/sync/syncstore/store_scope_admin_test.go` (`TestPruneBlockScopesWithoutBlockedWork`) |
+| Sync result classification foundations | `internal/sync/engine_result_classify_test.go` (`TestClassifyResult_SuccessAndShutdown`, `TestClassifyResult_HTTPPersistenceAndScopeRouting`, `TestClassifyResult_LocalPersistenceAndScopeRouting`), `internal/sync/engine_runtime_completion_test.go` (`TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry`, `TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEmptyScope`), `internal/sync/engine_run_once_results_test.go` (`TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry`), `internal/sync/engine_retry_trial_test.go` (`TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly`, `TestReleaseDueHeldRetriesNow_DoesNotConsultDurableRetryRowsWithoutHeldRuntimeEntry`, `TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial`, `TestReleaseDueHeldTrialsNow_AScopeNothingWaitsForEndsWithItsTime`, `TestReleaseDueHeldTrialsNow_TriesNothingForASavedRowAlone`, `TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow`, `TestClearRetryWorkOnSuccess_StoreFailureIsReturned`), `internal/sync/engine_runtime_lifecycle_test.go` (`TestEngineFlow_ATrialThatMeetsAFullDisk_RehomesDiskScopeRetryWork`), `internal/sync/syncstore/store_scope_admin_test.go` (`TestPruneBlockScopesWithoutWork`) |
 | Local errno table and disk-full folding | `internal/driveops/local_errors_test.go` (`TestClassifyLocalError_Table`, `TestDownloadToFile_WriteOutOfSpaceReturnsErrDiskFull`), `internal/sync/engine_result_classify_test.go` (`TestClassifyResult_LocalErrnoTable`), `internal/sync/syncstore/store_disk_full_test.go` (`TestIsLocalDiskFull_RecognizesRealSQLiteFull`), `internal/cli/error_presentation_test.go` (`TestCommandErrorText_LocalFilesystemConditionsArePlain`) |
 | A stale precondition is classified before any server answer; a failed follow-up read is never joined to the answer it followed | `internal/sync/engine_result_classify_test.go` (`TestClassifyResult_StalePreconditionIsSupersededWhateverStatusItCarries`), `internal/sync/internal/syncexec/executor_create_test.go` (`TestExecutor_Upload_ListingFailureAfterACreateConflictIsClassifiedByItsOwnAnswer`, `TestExecutor_CreateRemoteFolder_ListingFailureAfterAConflictIsClassifiedByItsOwnAnswer`, `TestUploadTransferError_AFailedOutcomeLookupIsNotAStalePrecondition`), `internal/driveops/transfer_outcome_unknown_test.go` (`TestUploadFile_FailedLookupAfterAnUncertainFinalFragmentIsAnUnknownOutcome`, `TestSessionUpload_FailedLookupAfterAnUncertainFinalFragmentIsAnUnknownOutcome`, `TestSessionUpload_FailedLookupAfterAnUncertainResumeIsAnUnknownOutcome`) |
 | Server-answer table | `internal/sync/engine_result_classify_test.go` (`TestClassifyResult_ServerAnswerTable`), `internal/sync/internal/syncsched/scope_test.go` (`TestScope_FiveRefusalsSetNoServiceScope`, `TestScope_QuotaRecognizedOutsideStatus507`), `internal/sync/internal/syncexec/completion_test.go` (`TestScopeKeyForResult`), `internal/graph/errors_classification_test.go` (`TestIsQuotaExhaustedAndIsNotSupported`), malware (`TestClassifyResult_MalwareIsPerFileNotReadDenied`) |

@@ -60,7 +60,7 @@ func TestBuildWatchConditionSummary_AggregatesRawAuthorities(t *testing.T) {
 				NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 			},
 		},
-		BlockedRetryWork: []syncstore.RetryWorkRow{
+		WaitingWork: []syncstore.WaitingWork{
 			{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 			{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/b.txt"), "make on OneDrive", "Shared/Docs/b.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		},

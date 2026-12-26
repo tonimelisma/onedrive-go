@@ -84,7 +84,6 @@ func (flow *engineFlow) resolveRetryWorkAndLogResolution(
 	flow.deps.logger.Debug("retry_work resolved",
 		slog.String("path", row.Path),
 		slog.String("condition_type", string(row.ConditionType)),
-		slog.String("scope_key", row.ScopeKey.String()),
 		slog.String("step", row.String()),
 		slog.Int("attempt_count", row.AttemptCount),
 		slog.String("resolution_source", resolutionSource),

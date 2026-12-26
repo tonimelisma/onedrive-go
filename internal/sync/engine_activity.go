@@ -156,7 +156,7 @@ func (e *Engine) activitySaysConditionStarts(
 // activity feed and the log line of the failure read one answer.
 func (flow *engineFlow) conditionStartsWith(decision *syncdomain.ResultDecision, r *syncexec.Completion) bool {
 	row, held := flow.retryWork.row(r.Step.Task())
-	return !held || row.Blocked() || row.ConditionType != decision.ConditionType
+	return !held || row.ConditionType != decision.ConditionType
 }
 
 // failureKeptForRetry reports whether the engine keeps a failure of class as

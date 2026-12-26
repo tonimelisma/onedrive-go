@@ -559,7 +559,7 @@ func TestRunWatch_ShutdownStopsRetryAndTrialTimers(t *testing.T) {
 		TrialInterval: 5 * time.Second,
 		NextTrialAt:   eng.nowFunc().Add(5 * time.Second),
 	})
-	_, err := eng.store.RecordBlockedRetryWork(ctx, testRetryWork("held.txt", "", "make on OneDrive"), syncdomain.SKService(), nil)
+	err := eng.store.SaveWaitingWorkForTest(ctx, testRetryWork("held.txt", "", "make on OneDrive"), syncdomain.SKService())
 	require.NoError(t, err)
 
 	_, err = eng.store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{Work: testRetryWork("retry.txt", "", "make here")}, func(_ int) time.Duration {

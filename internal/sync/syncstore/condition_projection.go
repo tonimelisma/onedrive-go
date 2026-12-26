@@ -27,10 +27,10 @@ type storedConditionGroupKey struct {
 }
 
 // ProjectStoredConditionGroups collapses durable observation issues,
-// block scopes, blocked retry rows, and held deletes into one raw grouped
+// block scopes, the work that waits for them, and held deletes into one raw grouped
 // view.
 func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredConditionGroup {
-	blockedByScope := GroupBlockedRetryWork(conditions.BlockedRetryWork)
+	waitingByScope := GroupWaitingWork(conditions.WaitingWork)
 	groupIndex := make(map[storedConditionGroupKey]int)
 	groups := make([]StoredConditionGroup, 0, len(conditions.ObservationIssues)+len(conditions.BlockScopes)+1)
 
@@ -62,7 +62,7 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 		}
 
 		// A scope that holds nothing up is no condition of the drive.
-		projection := blockedByScope[block.Key]
+		projection := waitingByScope[block.Key]
 		if projection.Count == 0 {
 			continue
 		}

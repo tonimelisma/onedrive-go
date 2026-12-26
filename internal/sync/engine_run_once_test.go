@@ -344,21 +344,17 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 		AttemptCount: 1,
 		NextRetryAt:  time.Unix(100, 0).UnixNano(),
 	}))
-	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(160, 0),
 	}))
-	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKThrottleDrive(driveid.New("drive1")),
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(260, 0),
 	}))
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &syncstore.RetryWorkRow{
-		RetryWork:    syncstore.RetryWorkForTest(syncfixture.ItemAt("blocked.txt"), "delete on OneDrive", "blocked.txt", ""),
-		ScopeKey:     syncdomain.SKService(),
-		AttemptCount: 1,
-	}))
+	require.NoError(t, eng.store.SaveWaitingWorkForTest(ctx, testRetryWork("blocked.txt", "", "delete on OneDrive"), syncdomain.SKService()))
 
 	err := flow.reconcileRuntimeState(ctx, &stepPlan{
 		Steps: []*syncexec.StepWork{{
@@ -372,6 +368,7 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, retries, 1)
 	assert.Equal(t, "keep.txt", retries[0].Path)
+	assert.Empty(t, waitingForTest(t, eng))
 
 	blocks, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
@@ -533,7 +530,7 @@ func TestLoadDryRunCurrentObservation_ObservationFindingsStayScratchOnly(t *test
 		IssueType: syncdomain.IssueRemoteReadDenied,
 		ScopeKey:  syncdomain.SKPermRemoteRead(""),
 	})
-	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKPermRemoteWrite(""),
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(160, 0),

@@ -94,7 +94,7 @@ const supersedeParkThreshold = supersedeStreakWarnThreshold
 func (flow *engineFlow) isParked(r *syncexec.Completion) bool {
 	row, held := flow.retryWork.row(r.Step.Task())
 
-	return held && !row.Blocked() && row.ConditionType == "" && row.AttemptCount >= supersedeParkThreshold
+	return held && row.ConditionType == "" && row.AttemptCount >= supersedeParkThreshold
 }
 
 // parkedRetryDelay is the durable curve from the attempt an action is parked at.

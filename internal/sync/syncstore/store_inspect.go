@@ -151,7 +151,7 @@ type DriveConditions struct {
 	ActionableRetryWork []RetryWorkRow
 	ObservationIssues   []syncdomain.ObservationIssueRow
 	BlockScopes         []*syncdomain.BlockScope
-	BlockedRetryWork    []RetryWorkRow
+	WaitingWork         []WaitingWork
 	// HeldDeletes are the deletes the delete-safety hold keeps until the
 	// user runs `sync --confirm-deletes`.
 	HeldDeletes []HeldDeleteRow
@@ -482,9 +482,9 @@ func (i *storeInspector) readDriveConditionsTx(ctx context.Context, runner sqlTx
 	if err != nil {
 		return DriveConditions{}, fmt.Errorf("read drive status block scopes: %w", err)
 	}
-	conditions.BlockedRetryWork, err = queryBlockedRetryWorkRowsWithRunner(ctx, runner)
+	conditions.WaitingWork, err = queryWaitingWork(ctx, runner)
 	if err != nil {
-		return DriveConditions{}, fmt.Errorf("read drive status blocked retry_work: %w", err)
+		return DriveConditions{}, fmt.Errorf("read drive status waiting_work: %w", err)
 	}
 	conditions.HeldDeletes, err = QueryHeldDeleteRowsWithRunner(ctx, runner)
 	if err != nil {

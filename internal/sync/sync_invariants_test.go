@@ -226,6 +226,7 @@ func assertStoreIntegrity(t *testing.T, eng *testEngine) bool {
 
 	queries := []struct{ what, sql string }{
 		{"retry_work rows after convergence", `SELECT COUNT(*) FROM retry_work`},
+		{"waiting_work rows after convergence", `SELECT COUNT(*) FROM waiting_work`},
 		{"held deletes after convergence", `SELECT COUNT(*) FROM held_deletes`},
 		{"synced rows whose item is elsewhere, of another type or absent in remote_state", `SELECT COUNT(*) FROM synced b
 			WHERE NOT EXISTS (SELECT 1 FROM remote_state r

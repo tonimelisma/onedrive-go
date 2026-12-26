@@ -21,6 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -296,24 +297,72 @@ func newTestWatchState(t *testing.T, eng *testEngine) {
 func seedBlockScopeRowForTest(t *testing.T, eng *testEngine, key syncdomain.ScopeKey) {
 	t.Helper()
 
-	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(t.Context(), &syncdomain.BlockScope{
 		Key:           key,
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	}))
 }
 
-// activateScopeForTest does what a failure that activates sr's scope does:
-// it records work blocked under the scope together with the scope row, in one
-// transaction, and then activates the scope.
+// activateScopeForTest does what a failure that activates sr's scope does: it
+// holds work's step under the scope, closes the scope and saves both.
 func activateScopeForTest(t *testing.T, flow *engineFlow, work syncstore.RetryWork, sr syncdomain.ScopeUpdateResult) {
 	t.Helper()
 
-	activation, err := flow.prepareBlockActivation(sr)
+	step := &syncexec.StepWork{
+		Step: syncdecide.Step{Item: work.Item, Side: work.Side, Kind: work.Kind}, Path: work.Path, OldPath: work.OldPath,
+	}
+	flow.sched.Hold(step, syncsched.HeldScope, sr.ScopeKey, time.Time{})
+	flow.closeScope(&sr)
+	require.NoError(t, flow.saveScopes(t.Context()))
+}
+
+// installSavedStateForTest gives flow what the store has of the retry state, as
+// the start of a plan does.
+func installSavedStateForTest(t *testing.T, flow *engineFlow) {
+	t.Helper()
+
+	var runtime runtimePlan
+	require.NoError(t, flow.loadRuntimeState(t.Context(), &runtime))
+	flow.initializeRuntimeState(&runtime)
+}
+
+// applyCompletionForTest applies a completion and saves the scopes as the
+// completion stage does, without letting anything that waits go on.
+func (flow *engineFlow) applyCompletionForTest(
+	ctx context.Context, decision *syncdomain.ResultDecision, r *syncexec.Completion, bl syncdomain.SyncedState,
+) ([]*syncexec.StepWork, error) {
+	released, err := flow.applyCompletion(ctx, decision, r, bl)
+	if err != nil {
+		return released, err
+	}
+
+	return released, flow.saveScopes(ctx)
+}
+
+// seedWaitingForTest records in the store and in flow that work waits for scope,
+// whose block scope exists already.
+func seedWaitingForTest(t *testing.T, eng *testEngine, work syncstore.RetryWork, scope syncdomain.ScopeKey) {
+	t.Helper()
+
+	require.NoError(t, eng.store.SaveWaitingWorkForTest(t.Context(), work, scope))
+	testEngineFlow(t, eng).sched.RestoreWaiting([]syncsched.Waiting{
+		{Task: work.Task, Path: work.Path, OldPath: work.OldPath, ScopeKey: scope},
+	})
+}
+
+// waitingForTest is what the store says waits for each scope, by path.
+func waitingForTest(t *testing.T, eng *testEngine) map[string]syncdomain.ScopeKey {
+	t.Helper()
+
+	waiting, err := eng.store.ListWaitingWork(context.WithoutCancel(t.Context()))
 	require.NoError(t, err)
-	_, err = flow.retryWork.recordBlocked(t.Context(), flow.deps.store, work, sr.ScopeKey, activation.row)
-	require.NoError(t, err)
-	require.NoError(t, flow.applyBlockActivation(t.Context(), activation))
+	byPath := make(map[string]syncdomain.ScopeKey, len(waiting))
+	for _, work := range waiting {
+		byPath[work.Path] = work.ScopeKey
+	}
+
+	return byPath
 }
 
 func setTestBlockScope(t *testing.T, eng *testEngine, block *syncdomain.BlockScope) {
@@ -327,10 +376,11 @@ func setTestBlockScope(t *testing.T, eng *testEngine, block *syncdomain.BlockSco
 	if block.NextTrialAt.IsZero() {
 		block.NextTrialAt = eng.nowFunc().Add(block.TrialInterval)
 	}
-	require.NoError(t, eng.store.UpsertBlockScope(context.Background(), block))
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(context.Background(), block))
 	if eng.runtime != nil {
 		active := syncdomain.ActiveScopeFromBlockScopeRow(block)
 		eng.runtime.sched.PutScope(&active)
+		eng.runtime.savedScopes = append(eng.runtime.savedScopes, *block)
 	}
 }
 
@@ -420,11 +470,7 @@ func isTestBlockScopeed(eng *testEngine, key syncdomain.ScopeKey) bool {
 func getTestBlockScope(eng *testEngine, key syncdomain.ScopeKey) (syncdomain.BlockScope, bool) {
 	if eng.runtime != nil {
 		if block, ok := eng.runtime.sched.Scope(key); ok {
-			row, err := blockScopeRowFromActiveScope(block)
-			if err != nil {
-				panic(fmt.Sprintf("blockScopeRowFromActiveScope: %v", err))
-			}
-			return *row, true
+			return blockScopeRowFromActiveScope(&block), true
 		}
 	}
 

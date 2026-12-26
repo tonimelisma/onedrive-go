@@ -459,9 +459,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
-	blocked := &syncstore.RetryWorkRow{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt(trialPath), "make on OneDrive", trialPath, ""), ScopeKey: scopeKey, AttemptCount: 1}
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), blocked))
-	flow.retryWork.rows[blocked.Task] = *blocked
+	seedWaitingForTest(t, eng, testRetryWork(trialPath, "", "make on OneDrive"), scopeKey)
 	flow.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt(trialPath)), Path: trialPath})
 	refused := *syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork:   &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt(trialPath)), Trial: scopeKey, Path: trialPath},
@@ -477,7 +475,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial(t *testing.T) {
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
 	assert.Equal(t, trialPath, rows[0].Path)
-	assert.False(t, rows[0].Blocked(), "the refusal is recorded as retry work, not as a probed boundary")
+	assert.Empty(t, waitingForTest(t, eng), "the refusal is recorded as retry work, not as a probed boundary")
 }
 
 // unwritableStopFolder is the folder a stopping run's download was refused
@@ -525,8 +523,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolder(t *testing.T) {
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
 	assert.Equal(t, refusedPath, rows[0].Path)
-	assert.False(t, rows[0].Blocked(), "the refusal is recorded as retry work, not as a probed boundary")
-	assert.True(t, rows[0].ScopeKey.IsZero(), "no folder scope holds the refusal")
+	assert.Empty(t, waitingForTest(t, eng), "the refusal is recorded as retry work, not as a probed boundary")
 	assert.False(t, isTestBlockScopeed(eng, syncdomain.SKPermLocalWrite(unwritableStopFolder)), "the folder was not probed")
 }
 
@@ -545,9 +542,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
-	blocked := &syncstore.RetryWorkRow{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt(trialPath), "make here", trialPath, ""), ScopeKey: scopeKey, AttemptCount: 1}
-	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), blocked))
-	flow.retryWork.rows[blocked.Task] = *blocked
+	seedWaitingForTest(t, eng, testRetryWork(trialPath, "", "make here"), scopeKey)
 	flow.sched.Track(&syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt(trialPath)), Path: trialPath})
 	refused := *syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork:          &syncexec.StepWork{ID: 1, Step: syncexec.DownloadForTest(syncfixture.ItemAt(trialPath)), Trial: scopeKey, Path: trialPath},
@@ -563,7 +558,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
 	assert.Equal(t, trialPath, rows[0].Path)
-	assert.False(t, rows[0].Blocked(), "the refusal is recorded as retry work, not as a probed boundary")
+	assert.Empty(t, waitingForTest(t, eng), "the refusal is recorded as retry work, not as a probed boundary")
 	assert.False(t, isTestBlockScopeed(eng, syncdomain.SKPermLocalWrite(unwritableStopFolder)), "the folder was not probed")
 }
 

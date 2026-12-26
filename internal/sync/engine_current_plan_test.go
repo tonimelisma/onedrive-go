@@ -30,7 +30,7 @@ func seedStaleRetryAndBlockScopeForCurrentPlanTest(t *testing.T, ctx context.Con
 
 	_, err := eng.store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{Work: testRetryWork("stale.txt", "", "make on OneDrive")}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
-	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc(),
@@ -160,12 +160,12 @@ func TestRunStartupStage_OneShotAndWatchShareStartupNormalization(t *testing.T) 
 	watchEng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	ctx := t.Context()
 
-	require.NoError(t, oneShotEng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, oneShotEng.store.UpsertBlockScopeForTest(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
 		NextTrialAt:   oneShotEng.nowFunc(),
 	}))
-	require.NoError(t, watchEng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, watchEng.store.UpsertBlockScopeForTest(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
 		NextTrialAt:   watchEng.nowFunc(),

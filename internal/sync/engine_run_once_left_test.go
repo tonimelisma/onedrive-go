@@ -131,18 +131,18 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 	ctx := t.Context()
 	future := time.Now().Add(time.Hour).UnixNano()
 	scope := syncdomain.SKQuotaOwn()
-	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(ctx, &syncdomain.BlockScope{
 		Key:           scope,
 		TrialInterval: time.Hour,
 		NextTrialAt:   time.Now(),
 	}))
 	for _, row := range []*syncstore.RetryWorkRow{
 		{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("gone/retrying.txt"), "make on OneDrive", "gone/retrying.txt", ""), AttemptCount: syncfixture.UnresolvedTestRetryingAttempts, NextRetryAt: future},
-		{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("gone/blocked.txt"), "make on OneDrive", "gone/blocked.txt", ""), ScopeKey: scope, AttemptCount: 1},
 		{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("gone/deep"), "make on OneDrive", "gone/deep", ""), ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1, NextRetryAt: future},
 	} {
 		require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, row))
 	}
+	require.NoError(t, eng.store.SaveWaitingWorkForTest(ctx, testRetryWork("gone/blocked.txt", "", "make on OneDrive"), scope))
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
@@ -151,6 +151,7 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 	rows, err := eng.store.ListRetryWork(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, rows, "no plan action, no retry row")
+	assert.Empty(t, waitingForTest(t, eng), "and nothing that waits")
 	scopes, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, scopes, "a scope without blocked work ends with its time")

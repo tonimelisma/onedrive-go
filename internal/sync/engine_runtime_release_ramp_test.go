@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -48,10 +47,10 @@ func holdBlockedUploadsForTest(t *testing.T, eng *testEngine, rt *engineFlow, ke
 			Path:    fmt.Sprintf("blocked-%02d.txt", id),
 			DriveID: eng.driveID,
 		})
-		require.NoError(t, rt.persistBlockedRetryWork(t.Context(), retryWorkOf(ta), key))
 		rt.sched.Hold(ta, syncsched.HeldScope, key, time.Time{})
 		held = append(held, ta)
 	}
+	require.NoError(t, rt.saveScopes(t.Context()))
 
 	return held
 }
@@ -60,8 +59,8 @@ func blockedRetryRowsForTest(t *testing.T, eng *testEngine, key syncdomain.Scope
 	t.Helper()
 
 	blocked := 0
-	for _, row := range listRetryWorkForTest(t, eng.store, t.Context()) {
-		if row.Blocked() && row.ScopeKey == key {
+	for _, scope := range waitingForTest(t, eng) {
+		if scope == key {
 			blocked++
 		}
 	}
@@ -230,8 +229,7 @@ func requireNextTrialRampsFromTheFirstBatch(
 
 	scope, _ := rt.sched.Scope(key)
 	clock.Advance(scope.NextTrialAt.Sub(clock.Now()))
-	trials, err := rt.drainDueHeldWorkNow(t.Context())
-	require.NoError(t, err)
+	trials := rt.drainDueHeldWorkNow(t.Context())
 	require.Len(t, trials, 1)
 	assert.Equal(t, generation, trials[0].TrialGeneration)
 	rt.sched.Running(trials[0])
@@ -354,10 +352,10 @@ func TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedWithItsTimer(t *testi
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	})
 	flow.resetTrialTimer(flow.deps.clock.AfterFunc(time.Minute, func() {}))
-	released, err := flow.releaseScopeBatch(context.WithoutCancel(t.Context()), key, 0)
-	require.NoError(t, err)
 
-	assert.Empty(t, released)
+	assert.Empty(t, flow.releaseScopeBatch(t.Context(), key, 0))
+	require.NoError(t, flow.saveScopes(t.Context()))
+
 	assert.False(t, flow.hasTrialTimer(), "nothing is left to try")
 	assert.False(t, flow.sched.HasScope(key))
 	assert.False(t, isTestBlockScopeed(eng, key))

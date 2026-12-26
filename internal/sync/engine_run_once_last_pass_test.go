@@ -109,7 +109,7 @@ func throttledUploadTestEngine(
 // A pause the run waits out, whose trial OneDrive refuses again: the run
 // ends with the refused trial kept for retry and the other file never
 // dispatched, and it leaves those two files once each, though the first pass
-// refused both too. Every retry row the store holds is one of them.
+// refused both too. Every step the store has as unfinished is one of them.
 func TestRunOnce_APauseThatRefusesItsTrialAgainLeavesEachFileOnce(t *testing.T) {
 	t.Parallel()
 
@@ -126,10 +126,10 @@ func TestRunOnce_APauseThatRefusesItsTrialAgainLeavesEachFileOnce(t *testing.T) 
 	assert.Equal(t, LeftWork{WillRetry: 2}, report.LeftWork(), "%+v", report)
 	assert.Zero(t, remote.uploads)
 
-	rows, err := eng.store.ListRetryWork(t.Context())
+	saved, err := eng.store.ListSavedWork(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, rows, report.LastPassFailed+report.LeftForNextSync,
-		"each retry row is an action the last pass counted: %+v", rows)
+	assert.Len(t, saved, report.LastPassFailed+report.LeftForNextSync,
+		"each step the store has as unfinished is one the last pass counted: %+v", saved)
 }
 
 // Validates: R-2.1.7, R-6.6.28

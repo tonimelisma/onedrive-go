@@ -13,19 +13,19 @@ import (
 )
 
 // Validates: R-2.10.33
-func TestEngineFlow_AssertPersistedInvariants_AllowsBlockedRetryWorkBackedBlockScope(t *testing.T) {
+func TestEngineFlow_AssertPersistedInvariants_AllowsAScopeWorkWaitsFor(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
-	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScopeForTest(t.Context(), &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	}))
-	_, err := eng.store.RecordBlockedRetryWork(t.Context(), testRetryWork("Shared/Docs/file.txt", "", "make on OneDrive"), scopeKey, nil)
+	err := eng.store.SaveWaitingWorkForTest(t.Context(), testRetryWork("Shared/Docs/file.txt", "", "make on OneDrive"), scopeKey)
 	require.NoError(t, err)
 
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))

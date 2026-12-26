@@ -21,7 +21,7 @@ func TestStartRuntimeStage_ReleasesDueHeldTrialImmediately(t *testing.T) {
 
 	scopeKey := syncdomain.SKService()
 	runtime := plannedUploads(t, flow, "held.txt")
-	runtime.RetryRows = []syncstore.RetryWorkRow{{RetryWork: syncstore.RetryWorkForTest(1, "make on OneDrive", "held.txt", ""), ScopeKey: scopeKey, AttemptCount: 1}}
+	runtime.WaitingWork = []syncstore.WaitingWork{{RetryWork: syncstore.RetryWorkForTest(1, "make on OneDrive", "held.txt", ""), ScopeKey: scopeKey}}
 	runtime.BlockScopes = []*syncdomain.BlockScope{{
 		Key:           scopeKey,
 		TrialInterval: 10 * time.Second,

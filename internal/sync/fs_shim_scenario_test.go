@@ -75,14 +75,13 @@ func TestErrnoShim_DownloadFailuresAreClassifiedThenHeal(t *testing.T) {
 			require.Positive(t, shim.Hits(), "the downloads met the filesystem")
 
 			rows := listRetryWorkForTest(t, eng.store, t.Context())
-			require.Len(t, rows, fsShimFileCount, "every download is retry work, failed or held")
+			waiting := waitingForTest(t, eng)
 			scopes := blockScopesByKeyForTest(t, eng)
 			if tc.scope.IsZero() {
 				assert.Equal(t, fsShimFileCount, report.Failed, "every download runs and fails on its own; errors: %v", report.Errors)
 				assert.Empty(t, scopes, "a per-item condition blocks nothing else")
-				for _, row := range rows {
-					assert.False(t, row.Blocked(), "%s", row.Path)
-				}
+				assert.Len(t, rows, fsShimFileCount, "every download is retry work")
+				assert.Empty(t, waiting)
 			} else {
 				// A fresh plan slow-starts with syncsched.ColdStartInitialAllowance
 				// downloads in flight (R-6.8.25); those meet the full disk,
@@ -93,9 +92,10 @@ func TestErrnoShim_DownloadFailuresAreClassifiedThenHeal(t *testing.T) {
 					"only the downloads in flight when the disk was found full fail; errors: %v", report.Errors)
 				assert.Contains(t, scopes, tc.scope)
 				assert.Len(t, scopes, 1, "one scope, not one per file")
-				for _, row := range rows {
-					assert.True(t, row.Blocked(), "%s waits for the scope", row.Path)
-					assert.Equal(t, tc.scope, row.ScopeKey, "%s", row.Path)
+				assert.Empty(t, rows, "no download failed by itself")
+				assert.Len(t, waiting, fsShimFileCount, "every download waits for the scope")
+				for path, scope := range waiting {
+					assert.Equal(t, tc.scope, scope, "%s", path)
 				}
 			}
 

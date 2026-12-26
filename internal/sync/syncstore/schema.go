@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 46
+	currentSyncStoreGeneration = 47
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -104,18 +104,14 @@ CREATE TABLE retry_work (
     kind              TEXT    NOT NULL CHECK(kind IN ('make', 'move', 'set aside', 'write', 'delete')),
     path              TEXT    NOT NULL CHECK(path <> ''),
     old_path          TEXT    NOT NULL DEFAULT '',
-    -- the block scope the work waits for, NULL for work with a retry time
-    scope_key         TEXT    REFERENCES block_scopes(scope_key),
     attempt_count     INTEGER NOT NULL CHECK(attempt_count > 0),
     -- the last try, and how long after it the next one is due
-    last_try_at       INTEGER NOT NULL DEFAULT 0,
+    last_try_at       INTEGER NOT NULL CHECK(last_try_at <> 0),
     wait              INTEGER NOT NULL DEFAULT 0 CHECK(wait >= 0),
     condition_type    TEXT    NOT NULL DEFAULT '',
-    CHECK((scope_key IS NULL) = (last_try_at <> 0)),
     PRIMARY KEY (item, side, kind)
 );
-CREATE INDEX idx_retry_work_scope_key ON retry_work(scope_key);
-CREATE INDEX idx_retry_work_retrying ON retry_work(attempt_count) WHERE scope_key IS NULL AND attempt_count >= 3;
+CREATE INDEX idx_retry_work_retrying ON retry_work(attempt_count) WHERE attempt_count >= 3;
 
 CREATE TABLE observation_issues (
     path           TEXT    NOT NULL PRIMARY KEY,
@@ -133,6 +129,19 @@ CREATE TABLE block_scopes (
     wait                 INTEGER NOT NULL CHECK(wait >= 0),
     slow_start_threshold INTEGER NOT NULL DEFAULT 0
 );
+
+-- What waits for a block scope to end, for status: a run works out itself what
+-- its scopes block. What failed by itself is in retry_work.
+CREATE TABLE waiting_work (
+    item              INTEGER NOT NULL CHECK(item > 0),
+    side              INTEGER NOT NULL CHECK(side IN (0, 1)),
+    kind              TEXT    NOT NULL CHECK(kind IN ('make', 'move', 'set aside', 'write', 'delete')),
+    path              TEXT    NOT NULL CHECK(path <> ''),
+    old_path          TEXT    NOT NULL DEFAULT '',
+    scope_key         TEXT    NOT NULL REFERENCES block_scopes(scope_key),
+    PRIMARY KEY (item, side, kind)
+);
+CREATE INDEX idx_waiting_work_scope_key ON waiting_work(scope_key);
 
 -- What could not be read here at the last look, each with the number of the
 -- look at which it went out of sight (outOfSightTx).

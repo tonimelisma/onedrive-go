@@ -105,7 +105,7 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 }
 
 // Validates: R-2.10.5
-func TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldCandidates(t *testing.T) {
+func TestReleaseDueHeldTrialsNow_AScopeNothingWaitsForEndsWithItsTime(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -121,11 +121,14 @@ func TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldCandidates(t *testing.T) 
 	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
-	assert.True(t, isTestBlockScopeed(eng, scopeKey))
+	assert.False(t, isTestBlockScopeed(eng, scopeKey))
 }
 
+// A saved row is not work the runtime holds: nothing is tried for it, and it
+// stays until its plan takes the step up.
+//
 // Validates: R-2.10.5
-func TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHeldRuntimeEntry(t *testing.T) {
+func TestReleaseDueHeldTrialsNow_TriesNothingForASavedRowAlone(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -137,17 +140,13 @@ func TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHel
 		NextTrialAt:   eng.nowFunc().Add(-time.Second),
 		TrialInterval: 10 * time.Second,
 	})
-	_, err := eng.store.RecordBlockedRetryWork(t.Context(), testRetryWork("blocked.txt", "", "make on OneDrive"), scopeKey, nil)
-	require.NoError(t, err)
+	seedWaitingForTest(t, eng, testRetryWork("blocked.txt", "", "make on OneDrive"), scopeKey)
 
 	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
 	assert.True(t, isTestBlockScopeed(eng, scopeKey))
-
-	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
-	require.Len(t, retryRows, 1)
-	assert.True(t, retryRows[0].Blocked())
+	assert.Equal(t, map[string]syncdomain.ScopeKey{"blocked.txt": scopeKey}, waitingForTest(t, eng))
 }
 
 // Validates: R-2.10.33, R-2.10.41

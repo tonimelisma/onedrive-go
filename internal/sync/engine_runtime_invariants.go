@@ -7,6 +7,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // invariantChecksEnabled gates expensive invariant assertions used by tests
@@ -20,28 +21,6 @@ func (flow *engineFlow) mustAssertInvariants(ctx context.Context, stage string) 
 		return
 	}
 	if err := flow.assertCurrentInvariants(ctx); err != nil {
-		panic(fmt.Sprintf("%s: %v", stage, err))
-	}
-}
-
-func (flow *engineFlow) mustAssertReleasedScope(ctx context.Context, key syncdomain.ScopeKey, stage string) {
-	if !flow.invariantChecksEnabled() {
-		return
-	}
-	checkCtx, cancel := detachedInvariantCheckContext(ctx)
-	defer cancel()
-	if err := flow.assertScopeGone(checkCtx, key, "released"); err != nil {
-		panic(fmt.Sprintf("%s: %v", stage, err))
-	}
-}
-
-func (flow *engineFlow) mustAssertDiscardedScope(ctx context.Context, key syncdomain.ScopeKey, stage string) {
-	if !flow.invariantChecksEnabled() {
-		return
-	}
-	checkCtx, cancel := detachedInvariantCheckContext(ctx)
-	defer cancel()
-	if err := flow.assertScopeGone(checkCtx, key, "discarded"); err != nil {
 		panic(fmt.Sprintf("%s: %v", stage, err))
 	}
 }
@@ -190,45 +169,45 @@ func (flow *engineFlow) assertObserverExitPhase(
 	return errors.New("draining runtime must not treat observer exit as fatal outside shutdown")
 }
 
-// assertPersistedInvariants checks what the database does not hold itself.
-// The schema refuses an empty path, an attempt count below one, retry timing
-// on a blocked row or none on a ready one, a blocked row without a scope,
-// a blocked row under a block_scopes scope whose row is missing, and a
-// duplicate or empty scope key (schema.go, generation 29); what is left is a
-// known action type and the retry cache agreeing with the store.
+// assertPersistedInvariants checks what the database does not hold itself:
+// that the retry cache agrees with the store. It holds between two completions,
+// plans or timers.
 func (flow *engineFlow) assertPersistedInvariants(ctx context.Context) error {
 	retryWork, err := flow.deps.store.ListRetryWork(ctx)
 	if err != nil {
 		return fmt.Errorf("listing retry_work rows: %w", err)
 	}
-
-	return flow.retryWork.matchesStore(retryWork)
-}
-
-// assertScopeGone fails when anything of a scope is left once it was released
-// or discarded, which how says.
-func (flow *engineFlow) assertScopeGone(ctx context.Context, key syncdomain.ScopeKey, how string) error {
-	if flow.sched.HasScope(key) {
-		return fmt.Errorf("%s scope %s still active in runtime state", how, key.String())
+	if err := flow.retryWork.matchesStore(retryWork); err != nil {
+		return err
+	}
+	if !flow.retryWork.installed {
+		return nil
 	}
 
+	return flow.assertScopesSaved(ctx)
+}
+
+// assertScopesSaved checks that the store has the active scopes, and as much
+// waiting for each as the run does.
+func (flow *engineFlow) assertScopesSaved(ctx context.Context) error {
 	blocks, err := flow.deps.store.ListBlockScopes(ctx)
 	if err != nil {
 		return fmt.Errorf("listing block scopes: %w", err)
 	}
-	for i := range blocks {
-		if blocks[i] != nil && blocks[i].Key == key {
-			return fmt.Errorf("%s scope %s still persisted", how, key.String())
-		}
-	}
-
-	retryWork, err := flow.deps.store.ListRetryWork(ctx)
+	waiting, err := flow.deps.store.ListWaitingWork(ctx)
 	if err != nil {
-		return fmt.Errorf("listing retry_work rows: %w", err)
+		return fmt.Errorf("listing waiting_work rows: %w", err)
 	}
-	for i := range retryWork {
-		if retryWork[i].ScopeKey == key {
-			return fmt.Errorf("%s scope %s still has blocked retry_work %s", how, key.String(), retryWork[i].Path)
+	if active := flow.sched.Scopes(); len(active) != len(blocks) {
+		return fmt.Errorf("%d scopes are active, the store has %d", len(active), len(blocks))
+	}
+	saved := syncstore.GroupWaitingWork(waiting)
+	for _, block := range blocks {
+		if !flow.sched.HasScope(block.Key) {
+			return fmt.Errorf("saved scope %s is not active", block.Key.String())
+		}
+		if under := flow.sched.WaitingUnder(block.Key); under != saved[block.Key].Count {
+			return fmt.Errorf("%d steps wait for scope %s, the store has %d", under, block.Key.String(), saved[block.Key].Count)
 		}
 	}
 

@@ -167,6 +167,6 @@ func TestRunOnce_OneRefusedConnectionOpensNoOutageScope(t *testing.T) {
 	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.False(t, rows[0].Blocked(), "there is no scope to block under")
+	assert.Empty(t, waitingForTest(t, eng), "there is no scope to block under")
 	assert.Positive(t, rows[0].NextRetryAt, "timed retry work has a due time")
 }
