@@ -283,6 +283,9 @@ func (r *modelRun) watchBatch(label string, storm time.Duration) []syncfixture.M
 
 	r.awaitDispatch()
 	edits = append(edits, r.inFlightEdits(label)...)
+	if r.slow {
+		edits = r.longFileEdits(label, edits)
+	}
 	edits = append(edits, r.awaitWatchConverged(label, weather, done)...)
 
 	// The watch's own bounds run on real time while it stops.

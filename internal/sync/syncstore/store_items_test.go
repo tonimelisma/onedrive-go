@@ -931,6 +931,103 @@ func TestStoreItems_AnItemWithoutAnIDChangesNothingInTheTree(t *testing.T) {
 	}
 }
 
+// Validates: R-2.8.6, R-5.6.15
+//
+// A look made while a file goes up takes the empty file that the upload began
+// with for the item. When the upload fails and takes that away again, the item
+// is as it was before the step: nothing waits for OneDrive to show its absence, and
+// an answer that OneDrive gave before does not bring it back.
+func TestStoreItems_AMakeTakenBackAfterALookLeavesTheItemAsItWas(t *testing.T) {
+	t.Parallel()
+	for name, before := range map[string]syncdecide.Held{
+		"never there": {},
+		"deleted there": {
+			Presence: syncdecide.Gone, Place: syncdecide.Place{Name: "f"}, Version: 1, Facts: syncdecide.Facts{ID: "first", Hash: "old"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newItemDrive(t, 1)
+			item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
+			item.Sides[syncdecide.Here] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 2, Facts: syncdecide.Facts{Hash: "h"}}
+			step := &syncdecide.Step{Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: "f"}, Version: 2, Before: before}
+			step.Before.Begun = noteOf(step, &syncdecide.Facts{}, 5)
+			seen := item
+			seen.Agreed = &syncdecide.Agreement{Place: step.To}
+			seen.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: step.To, Facts: syncdecide.Facts{ID: "made"}, Wrote: 6}
+			require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&seen}}))
+			require.NoError(t, d.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{ID: "made"}, 7)))
+
+			step.Before.Begun = noteOf(step, &syncdecide.Facts{ID: "made"}, 7)
+			d.observe(fileThere("made", "", "f"), fileThere("other", "", "other"))
+			require.NoError(t, d.NoteStep(t.Context(), step, nil))
+			taken := d.item(7)
+			assert.Equal(t, before, taken.Sides[syncdecide.OneDrive])
+			assert.Equal(t, item.Sides[syncdecide.Here], taken.Sides[syncdecide.Here])
+			assert.Equal(t, before.Presence == syncdecide.None, taken.Agreed == nil)
+			listed := func() (ids string) {
+				require.NoError(t, d.db.QueryRowContext(t.Context(),
+					`SELECT group_concat(item_id) FROM (SELECT item_id FROM remote_tree ORDER BY item_id)`).Scan(&ids))
+				return ids
+			}
+			assert.Equal(t, "other", listed())
+			d.observe(fileThere("made", "", "f"))
+			assert.Equal(t, "other", listed(), "OneDrive gave this answer before the file was removed")
+			d.observe(syncdomain.ObservedItem{ItemID: "made", IsDeleted: true})
+			d.observe(fileThere("made", "", "f"))
+			assert.Equal(t, "made,other", listed(), "it was restored")
+		})
+	}
+}
+
+// Validates: R-2.8.6
+//
+// An upload that OneDrive refused before it made anything has nothing to take out
+// of what was last seen there.
+func TestStoreItems_AMakeThatMadeNothingTakesNothingOutOfTheTree(t *testing.T) {
+	t.Parallel()
+
+	d := newItemDrive(t, 1)
+	item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
+	item.Sides[syncdecide.Here] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 2, Facts: syncdecide.Facts{Hash: "h"}}
+	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	d.observe(fileThere("one", "", "one"), fileThere("two", "", "two"))
+	step := &syncdecide.Step{Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: "f"}, Version: 2}
+	step.Before.Begun = noteOf(step, &syncdecide.Facts{}, 5)
+	require.NoError(t, d.NoteStep(t.Context(), step, step.Before.Begun))
+
+	require.NoError(t, d.NoteStep(t.Context(), step, nil))
+
+	var known int
+	require.NoError(t, d.db.QueryRowContext(t.Context(), `SELECT count(*) FROM remote_tree`).Scan(&known))
+	assert.Equal(t, 2, known)
+}
+
+// Validates: R-2.8.6
+//
+// A look made while a file goes up can end with the folder it goes into forgotten.
+// A note of that step would name a folder that no item is, and every look would
+// fail on it: the step is stale instead.
+func TestStoreItems_ANoteOfAStepIntoAForgottenFolderIsRefused(t *testing.T) {
+	t.Parallel()
+
+	d := newItemDrive(t, 1)
+	folder := syncdecide.Item{Key: 6, Type: syncdomain.ItemTypeFolder}
+	folder.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "d"}, Facts: syncdecide.Facts{ID: "d"}}
+	item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
+	item.Sides[syncdecide.Here] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 2, Facts: syncdecide.Facts{Hash: "h"}}
+	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&folder, &item}}))
+	step := &syncdecide.Step{
+		Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Parent: 6, Name: "f"}, Version: 2,
+	}
+	require.NoError(t, d.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{}, 5)))
+	require.NotNil(t, d.item(7).Sides[syncdecide.OneDrive].Begun)
+
+	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}, Removed: []syncdecide.Key{6}}))
+	require.ErrorIs(t, d.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{ID: "made"}, 6)), syncdomain.ErrActionPreconditionChanged)
+	assert.Nil(t, d.item(7).Sides[syncdecide.OneDrive].Begun)
+}
+
 // A file that a cut move left under two names loses both to the step that puts
 // it elsewhere, and what is recorded of this side loses them too.
 //
