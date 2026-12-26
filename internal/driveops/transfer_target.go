@@ -14,8 +14,7 @@ import (
 )
 
 // TargetFS is the filesystem capability a download writes through: its
-// partial file, the rename over the target and the sync of the parent
-// directory. Names are whatever the implementation resolves (absolute paths
+// partial file and the rename over the target. Names are whatever the implementation resolves (absolute paths
 // for the CLI, sync-root-relative paths for sync).
 //
 // Sync implements it over its rooted sync tree and never creates parents
@@ -28,22 +27,27 @@ type TargetFS interface {
 	Open(name string) (*os.File, error)
 	Stat(name string) (os.FileInfo, error)
 	Remove(name string) error
+	// Rename returns once the new name is on the disk, where the filesystem can
+	// tell: a power loss could otherwise take it back after the synced state
+	// recorded the download.
 	Rename(oldName, newName string) error
 	Chtimes(name string, atime, mtime time.Time) error
-	// SyncDir flushes dir's entries, making a rename into it durable.
-	SyncDir(dir string) error
 	// Abs is the absolute path of name, for free-space checks and messages.
 	Abs(name string) (string, error)
 }
 
 // localTarget is the CLI's TargetFS: arbitrary local paths through
 // localpath, creating missing parents.
-type localTarget struct{}
+type localTarget struct {
+	// syncDir flushes a folder to the disk; a field because nothing else tells
+	// that it was done.
+	syncDir func(dir string) error
+}
 
 // LocalTarget returns the TargetFS for arbitrary local paths (CLI get). It
 // creates a missing parent directory as a folder in the user's tree:
 // localpath.UserTreeDirPerm, 0777 minus the umask (R-5.10.2).
-func LocalTarget() TargetFS { return localTarget{} }
+func LocalTarget() TargetFS { return localTarget{syncDir: localpath.SyncDir} }
 
 func (localTarget) PrepareParent(dir string) error {
 	return localpath.MkdirAll(dir, localpath.UserTreeDirPerm) //nolint:wrapcheck // localpath already names the path
@@ -65,16 +69,19 @@ func (localTarget) Remove(name string) error {
 	return localpath.Remove(name) //nolint:wrapcheck // localpath already names the path
 }
 
-func (localTarget) Rename(oldName, newName string) error {
-	return localpath.Rename(oldName, newName) //nolint:wrapcheck // localpath already names the paths
+func (t localTarget) Rename(oldName, newName string) error {
+	if err := localpath.Rename(oldName, newName); err != nil {
+		return err //nolint:wrapcheck // localpath already names the paths
+	}
+	if err := t.syncDir(filepath.Dir(newName)); err != nil && !localpath.IsDirSyncUnsupported(err) {
+		return err
+	}
+
+	return nil
 }
 
 func (localTarget) Chtimes(name string, atime, mtime time.Time) error {
 	return localpath.Chtimes(name, atime, mtime) //nolint:wrapcheck // localpath already names the path
-}
-
-func (localTarget) SyncDir(dir string) error {
-	return localpath.SyncDir(dir) //nolint:wrapcheck // localpath already names the path
 }
 
 func (localTarget) Abs(name string) (string, error) {

@@ -83,3 +83,12 @@ func (r *Root) WithImmutableFileForTest(name string) *Root {
 func refuseNoReplaceFlag(*os.File, string, *os.File, string) (bool, error) {
 	return true, unix.EINVAL
 }
+
+// WithDirSyncForTest returns a Root over the same folder that calls sync, with the
+// folder's absolute path, in the place of every flush of a folder.
+func (r *Root) WithDirSyncForTest(sync func(dir string) error) *Root {
+	ops := r.ops
+	ops.syncDir = func(dir *os.File) error { return sync(dir.Name()) }
+
+	return &Root{dir: r.dir, ops: ops}
+}
