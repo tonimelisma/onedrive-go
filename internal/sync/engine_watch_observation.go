@@ -149,20 +149,21 @@ func skippedItemReasonText(item *syncdomain.SkippedItem) string {
 	return strings.ReplaceAll(string(item.Reason), "_", " ")
 }
 
-// applyObservationFindingsBatch persists one findings batch.
-func (flow *engineFlow) applyObservationFindingsBatch(
-	ctx context.Context,
-	batch *syncdomain.ObservationFindingsBatch,
-	failureMessage string,
-	reconcileNote string,
-) error {
+// saveRootFindings saves whether OneDrive lets the synced root be read. A poll
+// that says so again costs no store access.
+func (flow *engineFlow) saveRootFindings(ctx context.Context, findings *syncdomain.ObservationFindingsBatch) error {
+	readable := len(findings.Issues) == 0
+	if readable && flow.rootReadable {
+		return nil
+	}
 	flow.deps.emit(syncdomain.EngineDebugEvent{
 		Type: engineDebugEventObservationFindingsReconcileStarted,
-		Note: reconcileNote,
+		Note: engineDebugNoteRemoteCurrent,
 	})
-	if err := flow.deps.store.ReconcileObservationFindings(ctx, batch); err != nil {
-		return fmt.Errorf("%s: %w", failureMessage, err)
+	if err := flow.deps.store.ReconcileObservationFindings(ctx, findings); err != nil {
+		return fmt.Errorf("record skipped OneDrive items: %w", err)
 	}
+	flow.rootReadable = readable
 
 	return nil
 }

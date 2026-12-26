@@ -110,8 +110,8 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	syncstoretest.SeedOneDrive(t, eng.store,
 		syncdomain.ObservedItem{ItemID: "item-hidden", Name: "hidden", ItemType: syncdomain.ItemTypeFolder},
 		syncdomain.ObservedItem{ItemID: "item-hidden-remote", ParentID: "item-hidden", Name: "remote.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-hidden-remote", Size: 20})
-	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "cursor-current"))
-	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, clock.Now(), syncdomain.RemoteObservationModeDelta))
+	require.NoError(t, eng.store.CommitObservation(ctx, nil, "cursor-current", driveID))
+	syncstoretest.SaveNextFullCheckForTest(t, eng.store, clock.Now().Add(syncdomain.FullRemoteRefreshInterval))
 
 	eng.contentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"hidden"}}
 	refreshTestFlowInputs(eng)
@@ -121,9 +121,9 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	require.NoError(t, err)
 	require.False(t, fullReconcile, "filter config changes must not force full remote refresh")
 
-	pending, _, err := eng.flow.observeAndCommitCurrentState(ctx, bl, fullReconcile)
+	_, err = eng.flow.observeAndCommitCurrentState(ctx, bl, fullReconcile)
 	require.NoError(t, err)
-	observation, err := eng.flow.loadCommittedCurrentObservation(ctx, pending, nil)
+	observation, err := eng.flow.readCurrentObservation(ctx, eng.store, nil)
 	require.NoError(t, err)
 
 	planned := plannedByObservation(t, eng.flow, observation)
@@ -141,9 +141,9 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 
 	eng.contentFilter = syncdomain.ContentFilterConfig{}
 	refreshTestFlowInputs(eng)
-	pending, _, err = eng.flow.observeAndCommitCurrentState(ctx, bl, false)
+	_, err = eng.flow.observeAndCommitCurrentState(ctx, bl, false)
 	require.NoError(t, err)
-	observation, err = eng.flow.loadCommittedCurrentObservation(ctx, pending, nil)
+	observation, err = eng.flow.readCurrentObservation(ctx, eng.store, nil)
 	require.NoError(t, err)
 
 	planned = plannedByObservation(t, eng.flow, observation)
@@ -362,7 +362,7 @@ func TestBuildRuntimePlan_PrunesAndLoadsDurableRuntimeState(t *testing.T) {
 
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	observed, err := rt.loadCommittedCurrentObservation(ctx, nil, nil)
+	observed, err := rt.readCurrentObservation(ctx, eng.store, nil)
 	require.NoError(t, err)
 
 	runtime, err := rt.buildRuntimePlan(ctx, syncdomain.SyncBidirectional, RunOptions{}, observed)

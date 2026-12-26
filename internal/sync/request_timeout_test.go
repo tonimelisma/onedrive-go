@@ -10,12 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -100,40 +98,42 @@ func TestRemoteObserverWatch_AFailedBatchEndsTheWatchUnlessItsRunEnded(t *testin
 		failApply bool
 		endRun    bool
 	}{
-		{name: "handler fails while the run goes on"},
-		{name: "handler fails once the run ended", endRun: true},
+		{name: "poll fails once the run ended", endRun: true},
 		{name: "apply fails while the run goes on", failApply: true},
 		{name: "apply fails once the run ended", failApply: true, endRun: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			fetcher := &syncfixture.ScriptedDeltaFetcher{Answer: func(int, string) (*graph.DeltaPage, error) {
-				return &graph.DeltaPage{Items: []graph.Item{syncfixture.CursorTestItem("a")}, DeltaLink: "token-after"}, nil
-			}}
-			obs := syncobserve.NewRemoteObserver(&syncobserve.RemoteObserverInputs{
-				Fetcher: fetcher,
-				DriveID: driveid.New(syncfixture.EngineTestDriveID),
-				Logger:  syncfixture.TestLogger(t),
-			})
 			runCtx, endRun := context.WithCancel(t.Context())
 			defer endRun()
-			handle := func(context.Context, []syncdomain.ObservedItem, string, syncshortcut.ShortcutTopologyBatch) (syncobserve.RemoteObservationBatch, error) {
-				if tc.endRun {
+			batches := make(chan syncobserve.RemoteObservationBatch)
+			watch := syncobserve.NewRootWatch(&syncobserve.RootWatchInputs{
+				Observe: func(context.Context, string, bool, error) (syncobserve.RemoteObservationBatch, error) {
+					if tc.failApply {
+						return syncobserve.RemoteObservationBatch{}, nil
+					}
 					endRun()
-				}
-				if !tc.failApply {
+
 					return syncobserve.RemoteObservationBatch{}, failure
-				}
-				applied := make(chan error, 1)
-				applied <- failure
-
-				return syncobserve.RemoteObservationBatch{ApplyAck: applied}, nil
-			}
-
-			err := synctest.RunWithin(t, runCtx, "the remote watch to return", func(ctx context.Context) error {
-				return obs.Watch(ctx, "saved-token", make(chan syncobserve.RemoteObservationBatch, 1), syncdomain.MinPollInterval, nil, handle)
+				},
+				Position: "saved-token", Batches: batches, Interval: syncdomain.MinPollInterval,
+				Subject: "OneDrive", Logger: syncfixture.TestLogger(t),
 			})
+			synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+				select {
+				case batch := <-batches:
+					if tc.endRun {
+						endRun()
+					}
+					batch.FinishApplied(failure)
+				case <-ctx.Done():
+				}
+
+				return nil
+			})
+
+			err := synctest.RunWithin(t, runCtx, "the remote watch to return", watch.Run)
 
 			if tc.endRun {
 				require.NoError(t, err, "a failure once the run has ended is the stop")

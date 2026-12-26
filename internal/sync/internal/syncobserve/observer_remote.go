@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	stdsync "sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -23,37 +21,10 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-// Constants for the remote observer (satisfy mnd linter).
 const (
 	maxDeltaPaginationGuard = 10000
-	// cursorServerErrorResetAfter is how long one delta token may keep
-	// failing with 5xx in watch mode before it is treated as unusable and
-	// the drive is re-enumerated (R-2.15.2). Graph outages are shorter; a
-	// token stuck on a server fault never recovers on its own.
-	cursorServerErrorResetAfter = 6 * time.Hour
-	// expiredDeltaRecoveryMinInterval spaces whole-drive recoveries in watch
-	// mode. A recovery that fails the same way each time (its own
-	// enumeration loops, every fresh token is refused) would otherwise
-	// re-enumerate the drive back to back.
-	expiredDeltaRecoveryMinInterval = 15 * time.Minute
-	maxPathDepth                    = 256
+	maxPathDepth            = 256
 )
-
-type watchStepResult struct {
-	stop bool
-	err  error
-	woke bool
-}
-
-// remoteWatchBatchHandler lets the engine translate a raw remote poll into one
-// loop-owned remote observation batch. The observer does not commit durable
-// state itself; it blocks until the watch loop applies the batch.
-type remoteWatchBatchHandler func(
-	ctx context.Context,
-	events []syncdomain.ObservedItem,
-	newToken string,
-	topology syncshortcut.ShortcutTopologyBatch,
-) (RemoteObservationBatch, error)
 
 // DeltaFetcher is the Graph delta read the remote observer pages through.
 type DeltaFetcher interface {
@@ -61,8 +32,8 @@ type DeltaFetcher interface {
 }
 
 // RemoteObserver reads OneDrive's change list and hands on what it says of
-// each item, as the store records it (itemConverter). It handles pagination,
-// expired positions and the watch's polling.
+// each item, as the store records it (itemConverter). It handles pagination and
+// says when a position cannot be continued.
 type RemoteObserver struct {
 	fetcher             DeltaFetcher
 	logger              *slog.Logger
@@ -70,38 +41,6 @@ type RemoteObserver struct {
 	shortcutNamespaceID string
 	protectedRoots      func() []syncshortcut.ProtectedRoot
 	clock               syncdomain.SyncClock
-	now                 func() time.Time // RemoteObserverInputs.Now, nil for clock
-
-	// mu protects deltaToken for concurrent reads via CurrentDeltaToken().
-	// The watch loop is the only writer; helper calls may read concurrently.
-	mu         stdsync.Mutex
-	deltaToken string
-
-	// stats tracks observer-level metrics.
-	stats observerCounters
-
-	// recoverExpiredDelta is the engine's full refresh, which Watch runs
-	// after a 410: only it also finds the deletes the expired window lost
-	// (R-2.15.3). It returns the batch to emit; the batch's cursor token becomes the watch token.
-	recoverExpiredDelta DeltaExpiredRecovery
-
-	// debugEvents is the engine's debug event sink; nil reports nothing.
-	debugEvents func(syncdomain.EngineDebugEvent)
-
-	// turn is held by Watch while it lists OneDrive and until the listing is
-	// saved; nil when nothing else lists the drive. turnHeld is Watch's own.
-	turn     *ListingTurn
-	turnHeld bool
-}
-
-// DeltaExpiredRecovery is the full refresh the engine hands the observer to
-// run for an expired delta token.
-type DeltaExpiredRecovery func(ctx context.Context, kind syncdomain.ResyncKind) (RemoteObservationBatch, error)
-
-// observerCounters holds atomic counters for observer metrics.
-type observerCounters struct {
-	pollsCompleted atomic.Int64
-	errors         atomic.Int64
 }
 
 // RemoteObserverInputs is everything a RemoteObserver works with, given once
@@ -114,22 +53,10 @@ type RemoteObserverInputs struct {
 	Logger  *slog.Logger
 	// Clock is the observer's time capability; nil is the real clock.
 	Clock syncdomain.SyncClock
-	// Now dates the watch's polls (RemoteObservationBatch.PollStartedAt), which
-	// the run compares with what it did itself: it is the clock the run dates
-	// that by. Nil is Clock.
-	Now func() time.Time
 	// ShortcutNamespaceID and ProtectedRoots are the shortcut topology the
 	// observer reports bindings against.
 	ShortcutNamespaceID string
 	ProtectedRoots      func() []syncshortcut.ProtectedRoot
-	// DeltaExpiredRecovery is the engine's full refresh, which Watch needs for
-	// a 410 (see recoverExpiredDelta).
-	DeltaExpiredRecovery DeltaExpiredRecovery
-	// DebugEvents is the engine's debug event sink; nil reports nothing.
-	DebugEvents func(syncdomain.EngineDebugEvent)
-	// Turn is the watch's listing turn, shared with its periodic full check;
-	// nil when nothing else lists the drive.
-	Turn *ListingTurn
 }
 
 // NewRemoteObserver creates a RemoteObserver from everything it works with.
@@ -146,41 +73,26 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 		shortcutNamespaceID: in.ShortcutNamespaceID,
 		protectedRoots:      protectedRootsOrNone(in.ProtectedRoots),
 		clock:               clock,
-		now:                 in.Now,
-		recoverExpiredDelta: in.DeltaExpiredRecovery,
-		debugEvents:         in.DebugEvents,
-		turn:                in.Turn,
 	}
 }
 
-// pollDate is the time now by the clock that dates the polls.
-func (o *RemoteObserver) pollDate() time.Time {
-	if o.now != nil {
-		return o.now()
-	}
-
-	return o.clock.Now()
+// ChangeWindow is a change list read to its end.
+type ChangeWindow struct {
+	Items []syncdomain.ObservedItem
+	// Position is where the change list goes on.
+	Position string
+	Topology syncshortcut.ShortcutTopologyBatch
+	// Reported is how many items OneDrive reported besides the root. That, and
+	// not how many Items there are, says whether the window was empty: a delete
+	// of an item never synced here is no item, but the change list moved on.
+	Reported int
 }
 
-func (o *RemoteObserver) FullDeltaWithShortcutTopology(
-	ctx context.Context,
-	savedToken string,
-) ([]syncdomain.ObservedItem, string, syncshortcut.ShortcutTopologyBatch, error) {
-	events, token, topology, _, err := o.fullDelta(ctx, savedToken)
-	return events, token, topology, err
-}
-
-// fullDelta enumerates delta pages and also reports how many non-root items
-// the window carried. That count, not the converted event count, says whether
-// the window was empty: deletes of never-synced items convert to no events but
-// still mean the change log has moved on.
-func (o *RemoteObserver) fullDelta(
-	ctx context.Context,
-	savedToken string,
-) ([]syncdomain.ObservedItem, string, syncshortcut.ShortcutTopologyBatch, int, error) {
+// ChangeList reads what changed since position, or with none everything.
+func (o *RemoteObserver) ChangeList(ctx context.Context, position string) (ChangeWindow, error) {
 	o.logger.Debug("remote observer starting delta enumeration",
 		slog.String("drive_id", o.driveID.String()),
-		slog.Bool("has_token", savedToken != ""),
+		slog.Bool("has_token", position != ""),
 	)
 
 	converter := itemConverter{
@@ -191,25 +103,18 @@ func (o *RemoteObserver) fullDelta(
 		NamespaceID: o.shortcutNamespaceID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
 	}
-	if savedToken == "" {
+	if position == "" {
 		topology.Kind = syncshortcut.ShortcutTopologyObservationComplete
 	}
-	token := savedToken
+	token := position
 	start := o.clock.Now()
 	lastProgressLog := start
 
 	loop := newDeltaLoopGuard()
 	for page := range maxDeltaPaginationGuard {
-		fetched, err := o.fetchPageRetryingRejection(ctx, token, page)
+		fetched, err := AskTwice(o.logger, token, func() (windowPage, error) { return o.fetchPage(ctx, token, page) })
 		if err != nil {
-			o.stats.errors.Add(1)
-			var unusable *syncdomain.DeltaExpiredError
-			if errors.As(err, &unusable) && unusable.Reason() != "" {
-				o.logger.Warn("The saved OneDrive change-list position cannot be continued; rescanning the whole drive",
-					slog.String("reason", unusable.Reason()), slog.Any("error", unusable.Unwrap()))
-			}
-
-			return nil, "", syncshortcut.ShortcutTopologyBatch{}, 0, err
+			return ChangeWindow{}, err
 		}
 		pageRaw, pageItems, newToken, done := fetched.raw, fetched.items, fetched.next, fetched.done
 		if page == 0 {
@@ -241,27 +146,22 @@ func (o *RemoteObserver) fullDelta(
 			converter.logWindow("sorted the items of the change list", windowItems)
 			o.finishWindow(ctx, page+1, len(events), windowItems, start)
 
-			return events, newToken, topology, windowItems, nil
+			return ChangeWindow{Items: events, Position: newToken, Topology: topology, Reported: windowItems}, nil
 		}
 
 		if loopErr := loop.next(fetched.nextKey(), pageRaw); loopErr != nil {
-			o.stats.errors.Add(1)
-			o.logger.Warn("OneDrive's change list loops; rescanning the whole drive",
-				slog.String("reason", loopErr.Reason()), slog.Int("pages_fetched", page+1))
+			o.logger.Debug("OneDrive's change list loops", slog.Int("pages_fetched", page+1))
 
-			return nil, "", syncshortcut.ShortcutTopologyBatch{}, 0, loopErr
+			return ChangeWindow{}, loopErr
 		}
 		token = newToken
 	}
 
-	return nil, "", syncshortcut.ShortcutTopologyBatch{}, 0,
-		fmt.Errorf("read OneDrive changes: more than %d pages in one change list", maxDeltaPaginationGuard)
+	return ChangeWindow{}, fmt.Errorf("read OneDrive changes: more than %d pages in one change list", maxDeltaPaginationGuard)
 }
 
-// finishWindow counts and logs a change-list window read to its end.
+// finishWindow logs a change-list window read to its end.
 func (o *RemoteObserver) finishWindow(ctx context.Context, pages, events, windowItems int, start time.Time) {
-	o.stats.pollsCompleted.Add(1)
-
 	// Info only when the poll found changes: an empty watch poll
 	// every few minutes is not progress worth showing at --verbose.
 	completedLevel := slog.LevelDebug
@@ -276,459 +176,22 @@ func (o *RemoteObserver) finishWindow(ctx context.Context, pages, events, window
 	)
 }
 
-// Watch continuously polls for remote delta changes and sends events to the
-// provided channel. It blocks until the context is canceled, returning nil.
-// The optional batch handler lets the engine own watch-mode commit/scope policy
-// without mutating RemoteObserver after construction. On transient errors, it
-// applies exponential backoff (starting at 5s, capped at the poll interval).
-// On ErrDeltaExpired (410), it runs the engine's full refresh through the
-// recovery of RemoteObserverInputs.DeltaExpiredRecovery and
-// continues from its token; without one it resets the token and re-enumerates.
-// The delta token is tracked internally — use CurrentDeltaToken() to read the
-// latest value.
-func (o *RemoteObserver) Watch(
-	ctx context.Context,
-	savedToken string,
-	batches chan<- RemoteObservationBatch,
-	interval time.Duration,
-	wakeCh <-chan struct{},
-	handleBatch remoteWatchBatchHandler,
-) error {
-	if interval < syncdomain.MinPollInterval {
-		o.logger.Warn("poll_interval "+interval.String()+" is below the minimum "+syncdomain.MinPollInterval.String()+
-			"; using "+syncdomain.MinPollInterval.String(),
-			slog.Duration("requested", interval),
-			slog.Duration("minimum", syncdomain.MinPollInterval),
-		)
-
-		interval = syncdomain.MinPollInterval
+// AskTwice asks for a page of a change list, and once more when OneDrive refuses
+// the position with a non-transient 4xx. A position refused twice is unusable
+// (R-2.15.2): asking again at every poll never succeeds.
+func AskTwice[T any](logger *slog.Logger, position string, ask func() (T, error)) (T, error) {
+	answer, err := ask()
+	if err == nil || position == "" || !isCursorRejection(err) {
+		return answer, err
 	}
 
-	o.setDeltaToken(savedToken)
-
-	o.logger.Info("remote observer starting watch loop",
-		slog.String("drive_id", o.driveID.String()),
-		slog.Duration("interval", interval),
-		slog.Bool("has_token", savedToken != ""),
-	)
-
-	defer func() {
-		o.logger.Info("remote observer stopped watching",
-			slog.String("drive_id", o.driveID.String()),
-			slog.Int64("polls_completed", o.stats.pollsCompleted.Load()),
-			slog.Int64("errors", o.stats.errors.Load()),
-			slog.Bool("canceled", ctx.Err() != nil))
-	}()
-
-	bo := retry.NewBackoff(retry.WatchRemotePolicy(), o.clock)
-	bo.SetMaxOverride(interval)
-	var outage PollOutageLog
-	var stuck cursorServerErrorTracker
-	var lastRecovery time.Time
-	defer o.giveTurn()
-
-	for {
-		// Before the wake signals are dropped and the poll's start is taken:
-		// what happened during the wait is in what this poll sees.
-		if turnErr := o.takeTurn(ctx); turnErr != nil {
-			return nil // only the end of the run ends the wait
-		}
-		o.drainWakeSignals(wakeCh)
-
-		token := o.CurrentDeltaToken()
-
-		// Taken before the first page is asked for: a create that ended before
-		// this time can be in what the poll sees, and the watch loop judges
-		// create intents by it (RemoteObservationBatch.PollStartedAt).
-		pollStartedAt := o.pollDate()
-		polledItems, newToken, topology, windowItems, err := o.fullDelta(ctx, token)
-		if stuck.observe(o.clock.Now(), token, err) {
-			o.logger.Warn("OneDrive has failed every check of the saved change-list position for hours; rescanning the whole drive",
-				slog.Duration("failing_for", cursorServerErrorResetAfter),
-				slog.Any("error", err))
-			err = syncdomain.NewCursorUnusableError("OneDrive kept failing the saved position", err)
-		}
-		if err != nil && errors.Is(err, syncdomain.ErrDeltaExpired) {
-			result := o.recoverExpiredDeltaInWatch(ctx, batches, syncdomain.ResyncKindOf(err), interval, bo, &outage, &lastRecovery, wakeCh)
-			if result.err != nil {
-				return result.err
-			}
-			if result.stop {
-				return nil
-			}
-
-			continue
-		}
-		if err != nil {
-			result := o.handleWatchPollError(ctx, bo, &outage, err, wakeCh)
-			if result.err != nil {
-				return result.err
-			}
-			if result.stop {
-				return nil
-			}
-
-			continue
-		}
-		outage.Recovered(ctx, o.logger, "Checking OneDrive for changes works again")
-
-		result := o.handleWatchBatch(
-			ctx, batches, pollStartedAt, polledItems, windowItems, newToken, &topology, interval, bo, wakeCh, handleBatch,
-		)
-		if result.err != nil {
-			return result.err
-		}
-		if result.stop {
-			return nil
-		}
-	}
-}
-
-func (o *RemoteObserver) handleWatchBatch(
-	ctx context.Context,
-	batches chan<- RemoteObservationBatch,
-	pollStartedAt time.Time,
-	polledItems []syncdomain.ObservedItem,
-	windowItems int,
-	newToken string,
-	topology *syncshortcut.ShortcutTopologyBatch,
-	interval time.Duration,
-	bo *retry.Backoff,
-	wakeCh <-chan struct{},
-	handleBatch remoteWatchBatchHandler,
-) watchStepResult {
-	// Only a window that carried no items is empty. A window of items that all
-	// converted to nothing (deletes of never-synced items) must still advance
-	// the token, or every poll replays it forever.
-	if windowItems == 0 && len(polledItems) == 0 && !topology.ShouldApply() {
-		return o.handleZeroEventPoll(ctx, batches, pollStartedAt, interval, bo, wakeCh)
+	logger.Debug("OneDrive refused the change-list position; asking once more", slog.Any("error", err))
+	answer, err = ask()
+	if err == nil || !isCursorRejection(err) {
+		return answer, err
 	}
 
-	batch, handleErr := handleBatch(ctx, polledItems, newToken, *topology)
-	if handleErr != nil {
-		if syncdomain.RunEnded(ctx, handleErr) {
-			return watchStepResult{stop: true}
-		}
-		return watchStepResult{err: handleErr}
-	}
-	batch.PollStartedAt = pollStartedAt
-
-	emitErr := o.emitWatchBatch(ctx, batches, &batch)
-	if errors.Is(emitErr, errToldAgain) {
-		o.logger.Debug("remote changes applied, the change-list position stays: something could not be looked up")
-
-		return o.sleepWatch(ctx, interval, "interval", wakeCh)
-	}
-	if emitErr != nil {
-		if syncdomain.RunEnded(ctx, emitErr) {
-			return watchStepResult{stop: true}
-		}
-		return watchStepResult{err: emitErr}
-	}
-
-	o.setDeltaToken(newToken)
-	o.logger.Debug("remote changes applied, the change-list position moved on",
-		slog.Int("items", windowItems), slog.Int("events", len(polledItems)),
-		slog.Duration("elapsed", o.pollDate().Sub(pollStartedAt)))
-	bo.Reset()
-
-	return o.sleepWatch(ctx, interval, "interval", wakeCh)
-}
-
-// cursorServerErrorTracker measures how long one saved delta token has been
-// failing with 5xx without a success in between.
-type cursorServerErrorTracker struct {
-	since time.Time
-}
-
-// observe records one poll result and reports whether the token has now
-// failed with 5xx for cursorServerErrorResetAfter. Any other result, or a
-// poll without a saved token, restarts the measurement.
-func (t *cursorServerErrorTracker) observe(now time.Time, token string, err error) bool {
-	if token == "" || err == nil || !errors.Is(err, graph.ErrServerError) {
-		t.since = time.Time{}
-		return false
-	}
-	if t.since.IsZero() {
-		t.since = now
-		return false
-	}
-	if now.Sub(t.since) < cursorServerErrorResetAfter {
-		return false
-	}
-
-	t.since = time.Time{}
-	return true
-}
-
-// recoverExpiredDeltaInWatch runs the engine's full refresh for an expired
-// token, emits its batch, and continues from the token it produced. A failed
-// refresh keeps the expired token, so the next poll answers 410 again and the
-// recovery is retried after the usual backoff.
-func (o *RemoteObserver) recoverExpiredDeltaInWatch(
-	ctx context.Context,
-	batches chan<- RemoteObservationBatch,
-	kind syncdomain.ResyncKind,
-	interval time.Duration,
-	bo *retry.Backoff,
-	outage *PollOutageLog,
-	lastRecovery *time.Time,
-	wakeCh <-chan struct{},
-) watchStepResult {
-	// Recoveries are spaced: one that fails the same way every time must not
-	// re-enumerate the whole drive back to back. Wake signals do not shorten
-	// this wait.
-	if !lastRecovery.IsZero() {
-		if wait := expiredDeltaRecoveryMinInterval - o.clock.Now().Sub(*lastRecovery); wait > 0 {
-			o.logger.Debug("waiting before rescanning the whole drive again", slog.Duration("wait", wait))
-			if result := o.sleepForWatch(ctx, wait, "recovery spacing"); result.stop || result.err != nil {
-				return result
-			}
-			if turnErr := o.takeTurn(ctx); turnErr != nil {
-				return watchStepResult{stop: true}
-			}
-		}
-	}
-	*lastRecovery = o.clock.Now()
-	startedAt := o.pollDate()
-
-	// Info: self-healing, the full refresh re-enumerates the drive.
-	o.logger.Info("OneDrive change history expired; rescanning the whole drive (this may take a while)",
-		slog.String("resync_kind", kind.String()))
-
-	batch, err := o.recoverExpiredDelta(ctx, kind)
-	if err != nil {
-		return o.backOffAfterFailedRecovery(ctx, bo, outage, err, wakeCh)
-	}
-	// The full refresh stands in for this poll: it observed OneDrive from the
-	// time it began.
-	batch.PollStartedAt = startedAt
-	if emitErr := o.emitWatchBatch(ctx, batches, &batch); emitErr != nil {
-		if syncdomain.RunEnded(ctx, emitErr) {
-			return watchStepResult{stop: true}
-		}
-		return watchStepResult{err: emitErr}
-	}
-
-	o.setDeltaToken(batch.CursorToken)
-	o.logger.Debug("rescan of the whole drive applied, continuing from its change-list position",
-		slog.Duration("elapsed", o.clock.Now().Sub(*lastRecovery)))
-	bo.Reset()
-
-	return o.sleepWatch(ctx, interval, "interval", wakeCh)
-}
-
-// backOffAfterFailedRecovery waits out the backoff after a recovery failed.
-// The expired token is kept, so the next poll answers 410 again and the
-// recovery is retried; the failure is never treated as a fresh expiry, which
-// reset the token and the backoff and spun the loop with no wait at all.
-func (o *RemoteObserver) backOffAfterFailedRecovery(
-	ctx context.Context,
-	bo *retry.Backoff,
-	outage *PollOutageLog,
-	err error,
-	wakeCh <-chan struct{},
-) watchStepResult {
-	if syncdomain.RunEnded(ctx, err) {
-		return watchStepResult{stop: true}
-	}
-
-	delay := bo.Next()
-	outage.Failed(o.logger, "Can't rescan OneDrive after its change history expired; retrying",
-		fmt.Errorf("recover expired OneDrive change history: %w", err), delay,
-		slog.Int("consecutive_errors", bo.Consecutive()),
-	)
-
-	result := o.sleepWatch(ctx, delay, "recovery backoff", wakeCh)
-	if result.stop || result.err != nil {
-		return result
-	}
-
-	return watchStepResult{}
-}
-
-func (o *RemoteObserver) handleWatchPollError(
-	ctx context.Context,
-	bo *retry.Backoff,
-	outage *PollOutageLog,
-	err error,
-	wakeCh <-chan struct{},
-) watchStepResult {
-	if syncdomain.RunEnded(ctx, err) {
-		return watchStepResult{stop: true}
-	}
-
-	delay := bo.Next()
-	outage.Failed(o.logger, "Can't check OneDrive for changes; retrying", err, delay,
-		slog.Int("consecutive_errors", bo.Consecutive()),
-	)
-
-	result := o.sleepWatch(ctx, delay, "backoff", wakeCh)
-	if result.stop || result.err != nil {
-		return result
-	}
-	if result.woke {
-		bo.Reset()
-	}
-
-	return watchStepResult{}
-}
-
-// handleZeroEventPoll skips token advancement and observation commit when
-// the window carried no items. The old token replays the same empty window at
-// zero cost, but avoids advancing past deletions still propagating through
-// the Graph change log (graph-api-quirks.md). The poll still hands over when it
-// began, in a batch that carries nothing else: no items and no token, so it
-// commits nothing and replans nothing, while a create intent whose file is
-// gone can be dropped once a poll that began after its attempt ended has
-// been seen (watchCreateAttempts).
-func (o *RemoteObserver) handleZeroEventPoll(
-	ctx context.Context,
-	batches chan<- RemoteObservationBatch,
-	pollStartedAt time.Time,
-	interval time.Duration,
-	bo *retry.Backoff,
-	wakeCh <-chan struct{},
-) watchStepResult {
-	o.logger.Debug("watch: delta returned 0 events, skipping token advancement")
-	if emitErr := o.emitWatchBatch(ctx, batches, &RemoteObservationBatch{
-		Source: RemoteObservationBatchPrimaryWatch, PollStartedAt: pollStartedAt, PollOnly: true,
-	}); emitErr != nil {
-		if syncdomain.RunEnded(ctx, emitErr) {
-			return watchStepResult{stop: true}
-		}
-		return watchStepResult{err: emitErr}
-	}
-	bo.Reset()
-
-	return o.sleepWatch(ctx, interval, "zero-event", wakeCh)
-}
-
-func (o *RemoteObserver) emitWatchBatch(
-	ctx context.Context,
-	batches chan<- RemoteObservationBatch,
-	batch *RemoteObservationBatch,
-) error {
-	select {
-	case batches <- *batch:
-	case <-ctx.Done():
-		return fmt.Errorf("emit remote watch batch: %w", ctx.Err())
-	}
-
-	return batch.WaitApplied(ctx)
-}
-
-// takeTurn takes the watch's listing turn, unless Watch holds it already.
-func (o *RemoteObserver) takeTurn(ctx context.Context) error {
-	if o.turn == nil || o.turnHeld {
-		return nil
-	}
-	if err := o.turn.Take(ctx); err != nil {
-		return err
-	}
-	o.turnHeld = true
-
-	return nil
-}
-
-// giveTurn hands the listing turn back, when Watch holds it.
-func (o *RemoteObserver) giveTurn() {
-	if o.turnHeld {
-		o.turnHeld = false
-		o.turn.Give()
-	}
-}
-
-// sleepWatch waits between two polls. It hands the listing turn back first:
-// whatever the last poll listed is saved, or was dropped.
-func (o *RemoteObserver) sleepWatch(
-	ctx context.Context,
-	delay time.Duration,
-	phase string,
-	wakeCh <-chan struct{},
-) watchStepResult {
-	o.giveTurn()
-	if wakeCh == nil {
-		return o.sleepForWatch(ctx, delay, phase)
-	}
-
-	// The wait is armed on the run's clock, like the wait without a wake
-	// channel: a backoff measured on wall time would not move with the clock
-	// that paces everything else the run does.
-	due := make(chan struct{})
-	timer := o.clock.AfterFunc(delay, func() { close(due) })
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return watchStepResult{stop: true}
-	case <-due:
-		return watchStepResult{}
-	case <-wakeCh:
-		o.logger.Debug("remote watch awakened",
-			slog.String("phase", phase),
-			slog.String("drive_id", o.driveID.String()),
-		)
-		return watchStepResult{woke: true}
-	}
-}
-
-func (o *RemoteObserver) sleepForWatch(ctx context.Context, delay time.Duration, phase string) watchStepResult {
-	o.giveTurn()
-	if sleepErr := o.clock.Sleep(ctx, delay); sleepErr != nil {
-		if syncdomain.RunEnded(ctx, sleepErr) {
-			return watchStepResult{stop: true}
-		}
-
-		return watchStepResult{err: fmt.Errorf("remote watch %s sleep: %w", phase, sleepErr)}
-	}
-
-	return watchStepResult{}
-}
-
-// drainWakeSignals drops the wake signals waiting when a poll begins, which
-// that poll covers, and reports how many it dropped to the debug event sink.
-func (o *RemoteObserver) drainWakeSignals(wakeCh <-chan struct{}) {
-	if wakeCh == nil {
-		return
-	}
-
-	drained := 0
-	for {
-		select {
-		case <-wakeCh:
-			drained++
-		default:
-			if drained > 0 {
-				o.logger.Debug("dropped wake signals the starting check covers", slog.Int("count", drained))
-			}
-			if drained > 0 && o.debugEvents != nil {
-				o.debugEvents(syncdomain.EngineDebugEvent{
-					Type:     syncdomain.EngineDebugEventRemoteWakesCoalesced,
-					Observer: syncdomain.EngineDebugObserverRemote,
-					Count:    drained,
-				})
-			}
-			return
-		}
-	}
-}
-
-// CurrentDeltaToken returns the latest delta token observed by Watch().
-// Thread-safe — can be called from any goroutine while Watch() is running.
-func (o *RemoteObserver) CurrentDeltaToken() string {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	return o.deltaToken
-}
-
-// setDeltaToken updates the internal delta token under the mutex.
-func (o *RemoteObserver) setDeltaToken(token string) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	o.deltaToken = token
+	return answer, syncdomain.NewCursorUnusableError("OneDrive refused the saved position twice", err)
 }
 
 // AskPosition asks OneDrive whether the change list goes on from a saved
@@ -739,34 +202,12 @@ func (o *RemoteObserver) setDeltaToken(token string) {
 // on. The first page tells, since it is the one asked for by the position.
 // What is on it is not used.
 func (o *RemoteObserver) AskPosition(ctx context.Context, position string) error {
-	_, err := o.fetchPageRetryingRejection(ctx, position, 0)
+	_, err := AskTwice(o.logger, position, func() (windowPage, error) { return o.fetchPage(ctx, position, 0) })
 	if errors.Is(err, graph.ErrServerError) {
 		return syncdomain.NewCursorUnusableError("OneDrive fails on the saved position", err)
 	}
 
 	return err
-}
-
-// fetchPageRetryingRejection fetches one page and retries it once when
-// OneDrive refuses the token with a non-transient 4xx. A token refused twice
-// is unusable (R-2.15.2): retrying it every poll never succeeds, so it takes
-// the expired-token recovery instead.
-func (o *RemoteObserver) fetchPageRetryingRejection(
-	ctx context.Context, token string, page int,
-) (windowPage, error) {
-	fetched, err := o.fetchPage(ctx, token, page)
-	if err == nil || token == "" || !isCursorRejection(err) {
-		return fetched, err
-	}
-
-	o.logger.Debug("OneDrive refused the change-list token; retrying it once",
-		slog.Int("page", page), slog.Any("error", err))
-	fetched, err = o.fetchPage(ctx, token, page)
-	if err == nil || !isCursorRejection(err) {
-		return fetched, err
-	}
-
-	return windowPage{}, syncdomain.NewCursorUnusableError("OneDrive refused the saved position twice", err)
 }
 
 // windowPage is one page of a delta window as fetchPage hands it on: its

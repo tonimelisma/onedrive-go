@@ -73,7 +73,9 @@ func seedScratchPlanningSource(t *testing.T, store *SyncStore, driveID driveid.I
 		},
 	}, "cursor-seeded", driveID))
 	refreshAt := time.Unix(1700000000, 0).UTC()
-	require.NoError(t, store.MarkFullRemoteRefresh(ctx, driveID, refreshAt, syncdomain.RemoteObservationModeDelta))
+	require.NoError(t, store.UpdateObservationStateForTest(ctx, func(state *syncdomain.ObservationState) {
+		state.NextFullRemoteRefreshAt = refreshAt.UnixNano()
+	}))
 }
 
 // seedScratchPlanningSyncedState seeds the synced items the scratch store must
@@ -123,7 +125,7 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 	require.NoError(t, err)
 	assert.Equal(t, driveID, state.ContentDriveID)
 	assert.Equal(t, "cursor-seeded", state.Cursor)
-	assert.Equal(t, refreshAt.Add(syncdomain.FullRemoteRefreshInterval).UnixNano(), state.NextFullRemoteRefreshAt)
+	assert.Equal(t, refreshAt.UnixNano(), state.NextFullRemoteRefreshAt)
 
 	remoteRows, err := queryRemoteStateRowsWithRunner(ctx, scratch.db, sqlListRemoteState+" ORDER BY path", driveid.ID{})
 	require.NoError(t, err)

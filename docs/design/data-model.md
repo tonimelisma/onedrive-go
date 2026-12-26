@@ -240,8 +240,8 @@ identity and cadence:
 - `releasing`: the local tree of a removed shared folder is being let go of, so
   what is missing here was let go (sync-engine.md)
 
-The cursor is committed atomically with the corresponding remote observation
-writes. The stored next-refresh deadline makes periodic remote full-refresh
+The cursor and the next-refresh deadline are committed atomically with the
+remote observation writes they belong to. The stored next-refresh deadline makes periodic remote full-refresh
 cadence restart-safe in one-shot and watch mode without persisting a fake
 durable observation mode. Runtime decides the interval from the current remote
 observation capability:

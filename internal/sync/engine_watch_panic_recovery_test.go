@@ -130,7 +130,7 @@ func TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing(t *testing.T
 
 	select {
 	case result := <-rt.resources.refreshResults:
-		applyErr := rt.applyRemoteRefreshResult(ctx, &result)
+		applyErr := rt.applyFullRefresh(ctx, &result)
 		require.Error(t, applyErr, "a panicking refresh must fail the mount")
 		assert.Contains(t, applyErr.Error(), "delta exploded")
 		assert.Contains(t, applyErr.Error(), "full remote refresh")

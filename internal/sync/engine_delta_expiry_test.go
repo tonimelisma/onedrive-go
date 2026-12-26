@@ -178,6 +178,53 @@ func TestRunOnce_ASharedFoldersExpiryDecidesWhatIsMissing(t *testing.T) {
 	}
 }
 
+// A shared folder whose change list OneDrive stops offering is listed whole at
+// every look, and not only when a full check is due: what one lacks was deleted.
+//
+// Validates: R-2.15.6
+func TestRunOnce_ASharedFolderListedForWantOfAChangeListShowsItsDeletes(t *testing.T) {
+	t.Parallel()
+
+	const folder = "mount"
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder(folder, "root", "m")
+	remote.addFile(t, "item-gone", folder, "gone.txt", "deleted online")
+	remote.addFile(t, "item-keep", folder, "keep.txt", "kept")
+	client := remote.client(t)
+	drive := client.DeltaFn
+	list := func(ctx context.Context, driveID driveid.ID, _ string) ([]graph.Item, error) {
+		page, err := drive(ctx, driveID, "")
+		if err != nil {
+			return nil, err
+		}
+
+		return slices.DeleteFunc(page.Items, func(item graph.Item) bool { return item.ParentID != folder }), nil
+	}
+	offered := true
+	client.ListChildrenRecursiveFn = list
+	client.FolderDeltaFn = func(ctx context.Context, driveID driveid.ID, folderID, _ string) ([]graph.Item, string, error) {
+		if !offered {
+			return nil, "", graph.ErrMethodNotAllowed
+		}
+		items, err := list(ctx, driveID, folderID)
+
+		return items, "https://graph.example/delta?token=1", err
+	}
+	eng, root := newTestEngine(t, client)
+	eng.remoteRootItemID, eng.remoteRootDeltaCapable = folder, true
+	eng.permHandler.remoteRootItemID = folder
+	require.Equal(t, 2, runScenarioPass(t, eng).Downloads)
+	due, err := testEngineFlow(t, eng).shouldRunFullRemoteRefresh(t.Context(), false)
+	require.NoError(t, err)
+	require.False(t, due, "the next look is no full check")
+
+	remote.deleteRemotely("item-gone")
+	offered = false
+	runScenarioPass(t, eng)
+
+	assert.Equal(t, map[string]string{"keep.txt": "kept"}, harnessLocalTree(t, root))
+}
+
 // Validates: R-2.15.3
 func TestNewDeltaExpiredError_ParsesTheResyncFlavor(t *testing.T) {
 	t.Parallel()

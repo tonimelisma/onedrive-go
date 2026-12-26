@@ -515,7 +515,7 @@ func TestClassifyItemType(t *testing.T) {
 }
 
 // Validates: R-2.4.3, R-2.4.8
-func TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent(t *testing.T) {
+func TestChangeList_EmitsShortcutFactsAndSuppressesContent(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(synctest.TestDriveID)
@@ -547,7 +547,8 @@ func TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent(t 
 		ShortcutNamespaceID: "personal:owner-example-com",
 		ProtectedRoots:      nil,
 	})
-	events, token, topology, err := obs.FullDeltaWithShortcutTopology(t.Context(), "")
+	window, err := obs.ChangeList(t.Context(), "")
+	events, token, topology := window.Items, window.Position, window.Topology
 	require.NoError(t, err)
 	assert.Equal(t, "delta-link", token)
 	require.Len(t, events, 1, "the shared folder's record says where its shortcut is, not the tree")
@@ -565,7 +566,7 @@ func TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent(t 
 }
 
 // Validates: R-2.4.3, R-2.4.8
-func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testing.T) {
+func TestChangeList_EnrichesSparseKnownShortcutMove(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(synctest.TestDriveID)
@@ -601,7 +602,8 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 			}}
 		},
 	})
-	events, token, topology, err := obs.FullDeltaWithShortcutTopology(t.Context(), "saved-token")
+	window, err := obs.ChangeList(t.Context(), "saved-token")
+	events, token, topology := window.Items, window.Position, window.Topology
 	require.NoError(t, err)
 	assert.Equal(t, "delta-link", token)
 	require.Len(t, events, 1)
@@ -622,7 +624,7 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 // the folder it pointed at, so only the engine's record tells it is one.
 //
 // Validates: R-2.4.27
-func TestFullDeltaWithShortcutTopology_ReportsTheDeletionOfAShortcutAddedSinceTheStart(t *testing.T) {
+func TestChangeList_ReportsTheDeletionOfAShortcutAddedSinceTheStart(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(synctest.TestDriveID)
@@ -642,7 +644,8 @@ func TestFullDeltaWithShortcutTopology_ReportsTheDeletionOfAShortcutAddedSinceTh
 	})
 	roots = []syncshortcut.ProtectedRoot{{Online: syncshortcut.Place{Name: "Docs"}, BindingID: "binding-1", RemoteIsFolder: true}}
 
-	_, _, topology, err := obs.FullDeltaWithShortcutTopology(t.Context(), "saved-token")
+	window, err := obs.ChangeList(t.Context(), "saved-token")
+	topology := window.Topology
 
 	require.NoError(t, err)
 	assert.Equal(t, []syncshortcut.ShortcutBindingDelete{{BindingItemID: "binding-1"}}, topology.Deletes)
@@ -698,11 +701,12 @@ func TestWatch_TopologyApplyFailureDoesNotAdvanceCursor(t *testing.T) {
 		return nil
 	})
 
+	watch := rootWatchForTest(obs, "", batches, time.Millisecond, nil)
 	err := synctest.RunWithin(t, ctx, "Watch to return the topology apply failure", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(driveID))
+		return watch.Run(watchCtx)
 	})
 	require.ErrorIs(t, err, applyErr)
-	assert.Empty(t, obs.CurrentDeltaToken())
+	assert.Empty(t, watch.position)
 }
 
 // Something the changes tell of could not be decided: they are applied, and OneDrive is
@@ -731,15 +735,17 @@ func TestWatch_ChangesThatAreToBeToldAgainKeepThePosition(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	batches := make(chan RemoteObservationBatch, 1)
+	var watch *RootWatch
 	var after []string // the position after each poll
 	obs.clock = &observerTestClock{SyncClock: syncdomain.RealClock{}, sleep: func(ctx context.Context, _ time.Duration) error {
-		if after = append(after, obs.CurrentDeltaToken()); len(after) == 2 {
+		if after = append(after, watch.position); len(after) == 2 {
 			cancel()
 		}
 
 		return ctx.Err()
 	}}
-	batches := make(chan RemoteObservationBatch, 1)
+	watch = rootWatchForTest(obs, "token-0", batches, time.Millisecond, nil)
 	synctest.RunInBackground(t, ctx, func(consumerCtx context.Context) error {
 		for undecided := true; ; undecided = false {
 			select {
@@ -757,7 +763,7 @@ func TestWatch_ChangesThatAreToBeToldAgainKeepThePosition(t *testing.T) {
 	})
 
 	err := synctest.RunWithin(t, ctx, "two polls", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "token-0", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(driveID))
+		return watch.Run(watchCtx)
 	})
 
 	require.NoError(t, err)
@@ -767,7 +773,7 @@ func TestWatch_ChangesThatAreToBeToldAgainKeepThePosition(t *testing.T) {
 // Validates: R-2.1.2, R-2.4.8
 func TestRemoteObservationBatch_AFullRefreshThatLeftSomethingUndecidedIsDueAgainSoon(t *testing.T) {
 	t.Parallel()
-	batch := RemoteObservationBatch{CursorToken: "token-1", MarkFullRemoteRefresh: true}
+	batch := RemoteObservationBatch{CursorToken: "token-1", Covers: syncdomain.ExtentWhole}
 
 	batch.AskAgain()
 
@@ -815,11 +821,12 @@ func TestWatch_EmptyCompleteTopologyApplyFailureDoesNotAdvanceCursor(t *testing.
 		return nil
 	})
 
+	watch := rootWatchForTest(obs, "", batches, time.Millisecond, nil)
 	err := synctest.RunWithin(t, ctx, "Watch to return the topology apply failure", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(driveID))
+		return watch.Run(watchCtx)
 	})
 	require.ErrorIs(t, err, applyErr)
-	assert.Empty(t, obs.CurrentDeltaToken())
+	assert.Empty(t, watch.position)
 }
 
 // ---------------------------------------------------------------------------
@@ -874,24 +881,6 @@ func startTestRemoteBatchDrain(
 	})
 
 	return events
-}
-
-func testPrimaryWatchBatchHandler(driveID driveid.ID) remoteWatchBatchHandler {
-	return func(
-		_ context.Context,
-		events []syncdomain.ObservedItem,
-		newToken string,
-		topology syncshortcut.ShortcutTopologyBatch,
-	) (RemoteObservationBatch, error) {
-		return RemoteObservationBatch{
-			Source:           RemoteObservationBatchPrimaryWatch,
-			ObservationMode:  syncdomain.RemoteObservationModeDelta,
-			Observed:         events,
-			CursorToken:      newToken,
-			ShortcutTopology: topology,
-			ApplyAck:         make(chan error, 1),
-		}, nil
-	}
 }
 
 // sequentialFetcher returns a different DeltaPage for each call, allowing
@@ -984,8 +973,9 @@ func TestWatch_PollsAtInterval(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	batches := make(chan RemoteObservationBatch, 10)
 	events := startTestRemoteBatchDrain(t, ctx, batches, nil)
+	watch := rootWatchForTest(obs, "", batches, time.Millisecond, nil)
 	_, done := synctest.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(obs.driveID))
+		return watch.Run(watchCtx)
 	})
 
 	synctest.ReceiveWithin(t, events, "the first poll's event")
@@ -993,7 +983,8 @@ func TestWatch_PollsAtInterval(t *testing.T) {
 	synctest.StopWatch(t, cancel, done)
 
 	assert.GreaterOrEqual(t, fetcher.calls, 2)
-	assert.NotEmpty(t, obs.CurrentDeltaToken(), "delta token should be non-empty after successful polls")
+	assert.GreaterOrEqual(t, watch.polls, 2, "the count the watch logs when it stops")
+	assert.NotEmpty(t, watch.position, "delta token should be non-empty after successful polls")
 }
 
 // Validates: R-2.8.5
@@ -1030,8 +1021,9 @@ func TestWatch_WakeSignalTriggersImmediatePoll(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	batches := make(chan RemoteObservationBatch, 10)
 	events := startTestRemoteBatchDrain(t, ctx, batches, nil)
+	watch := rootWatchForTest(obs, "", batches, time.Hour, wakeCh)
 	_, done := synctest.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Hour, wakeCh, testPrimaryWatchBatchHandler(obs.driveID))
+		return watch.Run(watchCtx)
 	})
 
 	synctest.ReceiveWithin(t, events, "the first poll's event")
@@ -1078,7 +1070,6 @@ func TestWatch_WakeSignalsCoalesce(t *testing.T) {
 		Logger:  synctest.TestLogger(t),
 	})
 	recorder := syncfixture.NewDebugEventRecorder()
-	obs.debugEvents = recorder.Record
 	const burst = 2
 	wakeCh := make(chan struct{}, burst)
 
@@ -1094,8 +1085,10 @@ func TestWatch_WakeSignalsCoalesce(t *testing.T) {
 		}
 		return nil
 	})
+	watch := rootWatchForTest(obs, "", batches, time.Hour, wakeCh)
+	watch.in.DebugEvents = recorder.Record
 	_, done := synctest.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Hour, wakeCh, testPrimaryWatchBatchHandler(driveID))
+		return watch.Run(watchCtx)
 	})
 
 	synctest.ReceiveWithin(t, events, "the first poll's event")
@@ -1157,8 +1150,9 @@ func TestWatch_BackoffWithAWakeChannelWaitsOnTheRunClock(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 10)
 	events := startTestRemoteBatchDrain(t, ctx, batches, nil)
 	wakeCh := make(chan struct{}, 1)
+	watch := rootWatchForTest(obs, "", batches, time.Minute, wakeCh)
 	_, done := synctest.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Minute, wakeCh, testPrimaryWatchBatchHandler(obs.driveID))
+		return watch.Run(watchCtx)
 	})
 
 	synctest.ReceiveWithin(t, events, "the event of the poll that succeeded")
@@ -1192,8 +1186,9 @@ func TestWatch_BackoffOnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	batches := make(chan RemoteObservationBatch, 10)
 	events := startTestRemoteBatchDrain(t, ctx, batches, nil)
+	watch := rootWatchForTest(obs, "", batches, time.Minute, nil)
 	_, done := synctest.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Minute, nil, testPrimaryWatchBatchHandler(obs.driveID))
+		return watch.Run(watchCtx)
 	})
 
 	synctest.ReceiveWithin(t, events, "the event of the poll that succeeded")
@@ -1235,8 +1230,9 @@ func TestWatch_ZeroEvents_NoTokenAdvanceAfterWake(t *testing.T) {
 	defer cancel()
 
 	batches := make(chan RemoteObservationBatch, 1)
+	watch := rootWatchForTest(obs, "old-token", batches, time.Hour, wakeCh)
 	_, done := synctest.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "old-token", batches, time.Hour, wakeCh, testPrimaryWatchBatchHandler(driveID))
+		return watch.Run(watchCtx)
 	})
 	_ = startTestRemoteBatchDrain(t, ctx, batches, func(batch RemoteObservationBatch) error {
 		return store.CommitObservation(context.WithoutCancel(ctx), batch.Observed, batch.CursorToken, driveID)
@@ -1252,13 +1248,13 @@ func TestWatch_ZeroEvents_NoTokenAdvanceAfterWake(t *testing.T) {
 	synctest.StopWatch(t, cancel, done)
 
 	assert.Empty(t, syncfixture.ReadObservationCursor(t, syncstoretest.RawDB(t, store), driveID.String()), "zero-event wake polls must not commit observations")
-	assert.Equal(t, "old-token", obs.CurrentDeltaToken(), "zero-event wake polls must not advance the token")
+	assert.Equal(t, "old-token", watch.position, "zero-event wake polls must not advance the token")
 }
 
 // Validates: R-2.1.2
 //
 //stress:repeat
-func TestWatch_CurrentDeltaToken(t *testing.T) {
+func TestWatch_ThePositionFollowsThePolls(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(synctest.TestDriveID)
@@ -1291,9 +1287,6 @@ func TestWatch_CurrentDeltaToken(t *testing.T) {
 	})
 	obs.clock = &observerTestClock{SyncClock: syncdomain.RealClock{}, sleep: noopSleep}
 
-	// Before Watch starts, token is empty.
-	assert.Empty(t, obs.CurrentDeltaToken(), "initial token")
-
 	ctx, cancel := context.WithCancel(t.Context())
 	batches := make(chan RemoteObservationBatch, 10)
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
@@ -1309,13 +1302,14 @@ func TestWatch_CurrentDeltaToken(t *testing.T) {
 		return origSleep(ctx, d)
 	}}
 
+	watch := rootWatchForTest(obs, "initial-token", batches, time.Millisecond, nil)
 	err := synctest.RunWithin(t, ctx, "the second poll's sleep to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "initial-token", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(obs.driveID))
+		return watch.Run(watchCtx)
 	})
 	require.NoError(t, err, "Watch returned error")
 
 	// Token should have been updated by successful polls.
-	token := obs.CurrentDeltaToken()
+	token := watch.position
 	assert.True(t, token == "token-after-poll-1" || token == "token-after-poll-2",
 		"token = %q, want one of the poll tokens", token)
 }
@@ -1349,43 +1343,14 @@ func TestWatch_IntervalClamping(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 10)
 	startTestRemoteBatchDrain(t, t.Context(), batches, nil)
 	// Pass zero interval — should be clamped to MinPollInterval (30s).
+	watch := rootWatchForTest(obs, "", batches, 0, nil)
 	err := synctest.RunWithin(t, t.Context(), "the first sleep's error to end the watch", func(ctx context.Context) error {
-		return obs.Watch(ctx, "", batches, 0, nil, testPrimaryWatchBatchHandler(obs.driveID))
+		return watch.Run(ctx)
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stop after first sleep")
 
 	assert.Equal(t, syncdomain.MinPollInterval, actualSleepDuration, "clamped from 0")
-}
-
-// A change list read to its end counts as one completed poll, the count the
-// observer logs when it stops.
-func TestRemoteObserver_CountsACompletedPoll(t *testing.T) {
-	t.Parallel()
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					{ID: "f1", Name: "doc.txt", ParentID: "root", DriveID: driveid.New(synctest.TestDriveID), Size: 10},
-					{ID: "f2", Name: "img.png", ParentID: "root", DriveID: driveid.New(synctest.TestDriveID), Size: 20},
-				},
-				DeltaLink: "delta-link",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher: fetcher,
-		DriveID: driveid.New(synctest.TestDriveID),
-		Logger:  synctest.TestLogger(t),
-	})
-
-	_, _, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err, "FullDelta")
-
-	assert.Equal(t, int64(1), obs.stats.pollsCompleted.Load())
 }
 
 // Validates: R-2.1.2, R-2.4.2
@@ -1428,8 +1393,9 @@ func TestWatch_CommitsObservations(t *testing.T) {
 		return err
 	})
 
+	watch := rootWatchForTest(obs, "", batches, time.Millisecond, nil)
 	_, done := synctest.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(driveID))
+		return watch.Run(watchCtx)
 	})
 
 	synctest.ReceiveWithin(t, committed, "the watch's first batch to be committed")
@@ -1442,18 +1408,14 @@ func TestWatch_CommitsObservations(t *testing.T) {
 	assert.Equal(t, "a.txt", row.Path)
 }
 
-// TestWatch_BatchHandlerError_ReturnsError verifies that watch-owned batch
-// policy errors stop the watch loop instead of being retried inside the
-// observer.
+// A batch that cannot be saved ends the watch: it is not tried again there.
 //
 //stress:repeat
-func TestWatch_BatchHandlerError_ReturnsError(t *testing.T) {
+func TestWatch_ABatchThatCannotBeSavedEndsTheWatch(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(synctest.TestDriveID)
 
-	// Pages must include a non-root item so events > 0 (the zero-event
-	// guard skips the batch handler entirely when events are empty).
 	fetcher := &mockDeltaFetcher{
 		pages: []mockDeltaPage{
 			{page: &graph.DeltaPage{
@@ -1482,20 +1444,14 @@ func TestWatch_BatchHandlerError_ReturnsError(t *testing.T) {
 	defer cancel()
 
 	batches := make(chan RemoteObservationBatch, 10)
-	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
-	err := synctest.RunWithin(t, ctx, "the batch policy failure to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Millisecond, nil, func(
-			context.Context,
-			[]syncdomain.ObservedItem,
-			string,
-			syncshortcut.ShortcutTopologyBatch,
-		) (RemoteObservationBatch, error) {
-			return RemoteObservationBatch{}, filepath.ErrBadPattern
-		})
+	_ = startTestRemoteBatchDrain(t, ctx, batches, func(RemoteObservationBatch) error { return filepath.ErrBadPattern })
+	watch := rootWatchForTest(obs, "", batches, time.Millisecond, nil)
+	err := synctest.RunWithin(t, ctx, "the batch's failure to end the watch", func(watchCtx context.Context) error {
+		return watch.Run(watchCtx)
 	})
 	require.Error(t, err)
 	require.ErrorIs(t, err, filepath.ErrBadPattern)
-	assert.Equal(t, 1, fetcher.calls, "watch should stop on batch policy failure")
+	assert.Equal(t, 1, fetcher.calls, "nothing is listed after it")
 }
 
 // Validates: R-2.1.2
@@ -1534,21 +1490,24 @@ func TestWatch_ZeroEvents_NoTokenAdvance(t *testing.T) {
 		return nil
 	}}
 
-	// Nothing drains the channel: a batch the watch handed over would still
-	// be in it after the watch returns.
 	batches := make(chan RemoteObservationBatch, 10)
+	applied := make(chan RemoteObservationBatch, 10)
+	_ = startTestRemoteBatchDrain(t, ctx, batches, func(batch RemoteObservationBatch) error {
+		applied <- batch
+		return nil
+	})
+	watch := rootWatchForTest(obs, "old-token", batches, time.Millisecond, nil)
 	err := synctest.RunWithin(t, ctx, "the first poll's sleep to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "old-token", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(driveID))
+		return watch.Run(watchCtx)
 	})
 	require.NoError(t, err)
 
-	require.Len(t, batches, 1, "a poll that returned no events hands over only the time it began")
-	handed := <-batches
-	assert.True(t, handed.PollOnly)
+	require.Len(t, applied, 1, "a poll that returned no events hands over the time it began")
+	handed := <-applied
 	assert.Equal(t, polledAt, handed.PollStartedAt)
 	assert.Empty(t, handed.Observed, "nothing to commit, and nothing to replan")
 	assert.Empty(t, handed.CursorToken, "no token to save")
-	assert.Equal(t, "old-token", obs.CurrentDeltaToken(), "token should not advance when 0 events returned")
+	assert.Equal(t, "old-token", watch.position, "token should not advance when 0 events returned")
 }
 
 // Validates: R-5.6.15, R-2.1.2
@@ -1598,8 +1557,9 @@ func TestWatch_EveryPollHandsOverTheTimeItBegan(t *testing.T) {
 		handed <- batch
 		return nil
 	})
+	watch := rootWatchForTest(obs, "old-token", batches, time.Millisecond, nil)
 	_, done := synctest.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "old-token", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(driveID))
+		return watch.Run(watchCtx)
 	})
 
 	withItems := synctest.ReceiveWithin(t, handed, "the first poll's batch")
@@ -1607,11 +1567,11 @@ func TestWatch_EveryPollHandsOverTheTimeItBegan(t *testing.T) {
 	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, firstPoll, withItems.PollStartedAt)
-	assert.False(t, withItems.PollOnly)
+	assert.Equal(t, "token-1", withItems.CursorToken)
 	assert.NotEmpty(t, withItems.Observed)
 	assert.Equal(t, firstPoll.Add(time.Minute), zeroEvent.PollStartedAt)
-	assert.True(t, zeroEvent.PollOnly)
-	assert.Equal(t, "token-1", obs.CurrentDeltaToken(), "the poll that returned nothing keeps the token")
+	assert.Empty(t, zeroEvent.CursorToken)
+	assert.Equal(t, "token-1", watch.position, "the poll that returned nothing keeps the token")
 }
 
 // Regression: a delta window whose only items are deletes of never-synced
@@ -1662,12 +1622,13 @@ func TestWatch_OnlyUnrecoverableDeletes_AdvancesToken(t *testing.T) {
 	_ = startTestRemoteBatchDrain(t, ctx, batches, func(batch RemoteObservationBatch) error {
 		return store.CommitObservation(context.WithoutCancel(ctx), batch.Observed, batch.CursorToken, driveID)
 	})
+	watch := rootWatchForTest(obs, "old-token", batches, time.Millisecond, nil)
 	err := synctest.RunWithin(t, ctx, "the first poll's sleep to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "old-token", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(driveID))
+		return watch.Run(watchCtx)
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, "token-after-deletes", obs.CurrentDeltaToken(),
+	assert.Equal(t, "token-after-deletes", watch.position,
 		"a window that returned items must advance the token even when none converted to events")
 	assert.Equal(t, "token-after-deletes", syncfixture.ReadObservationCursor(t, syncstoretest.RawDB(t, store), driveID.String()),
 		"the advanced token must be committed so a restart does not replay the window")
@@ -1676,6 +1637,6 @@ func TestWatch_OnlyUnrecoverableDeletes_AdvancesToken(t *testing.T) {
 // FullDelta fetches all delta pages and returns the accumulated reported items
 // plus the new delta token (DeltaLink URL) for the next sync pass, without the shortcut topology.
 func (o *RemoteObserver) FullDelta(ctx context.Context, savedToken string) ([]syncdomain.ObservedItem, string, error) {
-	events, token, _, err := o.FullDeltaWithShortcutTopology(ctx, savedToken)
-	return events, token, err
+	window, err := o.ChangeList(ctx, savedToken)
+	return window.Items, window.Position, err
 }
