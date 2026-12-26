@@ -202,6 +202,13 @@ the user's own, never synced, at the place of a new shared folder waits the same
 copy whose record was lost: out of the sync folder and back under another name, it is theirs
 (`TestRunOnce_TheUsersOwnFolderAtANewShortcutsPlaceComesBackAsTheirs`).
 
+So wherever sync cannot tell whose a folder is, `status` says that it may be the shared folder's or
+the user's own, and what to do with their own: move it out of the sync folder, and put it back after
+the next sync, under another name where the shared folder has this one. Another name alone changes
+nothing, since the folder is known by its identity. `status` never says to copy anything into the shared folder, and says that others see what
+is put there (`TestRunOnce_TheAdviceForAFolderOfTheUsersOwnKeepsItTheirs`,
+`TestRunOnce_AnOwnFolderWithTheNumberOfASharedOneComesBackAsTheirs`).
+
 In a sync folder that the store does not know, the drive goes on beside such a folder only when that
 folder is known to be the one asked for: otherwise that one may be anywhere here under
 another name. What was synced there decides (`placement.wasSyncedAt`), as the shared folder's own store has it:
