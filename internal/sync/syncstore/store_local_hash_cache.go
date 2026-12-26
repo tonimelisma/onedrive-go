@@ -90,14 +90,16 @@ func (c *storeLocalHashCache) Record(ctx context.Context, entries []syncdomain.L
 	return nil
 }
 
+const sqlPruneLocalHashCache = `DELETE FROM local_hash_cache
+	WHERE path IN (SELECT path FROM synced)
+	   OR path NOT IN (SELECT path FROM local_state)`
+
 // pruneLocalHashCacheTx drops cached hashes the synced state now owns and those
 // of files the committed local snapshot no longer has. It runs inside the
 // snapshot's own transaction, and returns how many it dropped.
 func pruneLocalHashCacheTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
 	result, err := tx.ExecContext(ctx,
-		`DELETE FROM local_hash_cache
-		 WHERE path IN (SELECT path FROM synced)
-		    OR path NOT IN (SELECT path FROM local_state)`)
+		sqlPruneLocalHashCache)
 	if err != nil {
 		return 0, fmt.Errorf("syncstore: pruning the local hash cache: %w", err)
 	}

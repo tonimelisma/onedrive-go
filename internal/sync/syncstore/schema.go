@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 47
+	currentSyncStoreGeneration = 48
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -179,9 +179,9 @@ CREATE VIEW synced AS
         SELECT 0, ''
         UNION ALL
         SELECT i.key, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || i.agreed_name
-        FROM placed p JOIN items i ON i.agreed_parent = p.key AND i.agreed = 1
+        FROM placed p JOIN items i INDEXED BY idx_items_agreed_parent ON i.agreed_parent = p.key AND i.agreed = 1
     )
-    SELECT i.r_id AS item_id, p.path AS path, COALESCE(up.r_id, '') AS parent_id, i.item_type AS item_type,
+    SELECT i.r_id AS item_id, CAST(p.path AS TEXT) AS path, COALESCE(up.r_id, '') AS parent_id, i.item_type AS item_type,
         CASE WHEN i.l_version = i.agreed_version THEN NULLIF(i.l_hash, '') END AS local_hash,
         CASE WHEN i.r_version = i.agreed_version THEN NULLIF(i.r_hash, '') END AS remote_hash,
         CASE WHEN i.l_size_unknown = 0 AND i.item_type = 'file' THEN i.l_size END AS local_size,
@@ -198,9 +198,9 @@ CREATE VIEW remote_state AS
         SELECT '', ''
         UNION ALL
         SELECT r.item_id, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || r.name
-        FROM placed p JOIN remote_tree r ON r.parent_id = p.item_id AND r.left_alone = 0
+        FROM placed p JOIN remote_tree r INDEXED BY idx_remote_tree_place ON r.parent_id = p.item_id AND r.left_alone = 0
     )
-    SELECT r.drive_id AS drive_id, r.item_id AS item_id, p.path AS path, r.item_type AS item_type,
+    SELECT r.drive_id AS drive_id, r.item_id AS item_id, CAST(p.path AS TEXT) AS path, r.item_type AS item_type,
         r.hash AS hash, r.size AS size, r.mtime AS mtime, r.etag AS etag
     FROM placed p JOIN remote_tree r ON r.item_id = p.item_id;
 `
