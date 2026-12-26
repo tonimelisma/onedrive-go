@@ -61,7 +61,7 @@ internal/
   graphtransport/             Graph-facing HTTP transport profile construction
   localpath/                  Explicit arbitrary-local-path boundary helpers
   logfile/                    Log file creation, rotation and retention
-  loglevel/                   The log levels added to log/slog (leaf)
+  loglevel/                   The log levels added to log/slog, and the names a user gives a level by (leaf)
   filelock/                   Advisory file locks: try, release, wait under a context, "cannot lock here" (leaf, stdlib-only)
   humanunit/                  Durations, sizes and counts in human units, the one formatter of them for people (leaf, stdlib-only)
   multisync/                  Multi-mount sync control plane and watch reload
@@ -95,6 +95,7 @@ root pkg → internal/cli/ → internal/graphtransport/ → internal/retry/
                          → internal/multisync/ → internal/perf/
                                               → internal/sync/ → internal/driveops/
                          → internal/config/  → internal/driveid/
+                                             → internal/sync/syncdomain/
 ```
 
 - No cycles. `driveops` does NOT import `sync`. `graph` does NOT import `config`.

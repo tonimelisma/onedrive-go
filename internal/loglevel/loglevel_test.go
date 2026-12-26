@@ -30,3 +30,20 @@ func TestReplaceLevelName_PrintsNoticeInStructuredOutput(t *testing.T) {
 	assert.Contains(t, buf.String(), `"level":"WARN"`)
 	assert.NotContains(t, buf.String(), "INFO+2")
 }
+
+// Validates: R-6.6.3
+func TestParse_ReadsTheNamesAndNothingElse(t *testing.T) {
+	t.Parallel()
+
+	want := []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError}
+	for i, name := range Names() {
+		level, known := Parse(name)
+		assert.True(t, known, name)
+		assert.Equal(t, want[i], level, name)
+	}
+
+	for _, name := range []string{"", "INFO", "warn+1", "notice", "trace"} {
+		_, known := Parse(name)
+		assert.False(t, known, name)
+	}
+}
