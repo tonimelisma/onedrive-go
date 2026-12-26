@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -118,4 +119,43 @@ func ModuleRoot(t *testing.T) string {
 		require.NotEqual(t, dir, parent, "no go.mod above the test's directory")
 		dir = parent
 	}
+}
+
+// StringConstantsOfType maps the name of every constant of the string type
+// typeName that file declares to its value, read from the source, so a test
+// that must cover every one is checked against the declarations and not
+// against a second hand-kept list. file is a path from the module root.
+func StringConstantsOfType(t *testing.T, file, typeName string) map[string]string {
+	t.Helper()
+
+	parsed, err := parser.ParseFile(token.NewFileSet(), filepath.Join(ModuleRoot(t), file), nil, parser.SkipObjectResolution)
+	require.NoError(t, err)
+
+	constants := make(map[string]string)
+	for _, decl := range parsed.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			value, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			declaredType, ok := value.Type.(*ast.Ident)
+			if !ok || declaredType.Name != typeName {
+				continue
+			}
+			for i := range value.Values {
+				lit, ok := value.Values[i].(*ast.BasicLit)
+				require.True(t, ok, "%s constant %s is not a string literal", typeName, value.Names[i].Name)
+				unquoted, unquoteErr := strconv.Unquote(lit.Value)
+				require.NoError(t, unquoteErr)
+				constants[value.Names[i].Name] = unquoted
+			}
+		}
+	}
+	require.NotEmpty(t, constants, "%s declares no %s constant", file, typeName)
+
+	return constants
 }

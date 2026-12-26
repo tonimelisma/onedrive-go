@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Every IssueType constant and every ConditionKey constant has exactly one row,
@@ -30,14 +32,14 @@ func TestIssueTable_OneRowPerKind(t *testing.T) {
 	}
 
 	wantTypes := map[IssueType]int{"": 1}
-	for name, value := range stringConstantsOfType(t, "issue_types.go", "IssueType") {
+	for name, value := range synctest.StringConstantsOfType(t, "internal/sync/syncdomain/issue_types.go", "IssueType") {
 		wantTypes[IssueType(value)] = 1
 		assert.Equal(t, 1, rowsOfType[IssueType(value)], "rows of %s", name)
 	}
 	assert.Equal(t, wantTypes, rowsOfType)
 
 	wantKeys := make(map[ConditionKey]int)
-	for name, value := range stringConstantsOfType(t, "condition_keys.go", "ConditionKey") {
+	for name, value := range synctest.StringConstantsOfType(t, "internal/sync/syncdomain/condition_keys.go", "ConditionKey") {
 		wantKeys[ConditionKey(value)] = 1
 		assert.Equal(t, 1, rowsOfKey[ConditionKey(value)], "rows of %s", name)
 	}

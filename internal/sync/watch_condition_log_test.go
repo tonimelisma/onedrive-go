@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,35 +25,6 @@ func TestFormatWatchConditionBreakdown_UsesUserWords(t *testing.T) {
 		"1 file waiting for sign-in, 2 files in read-only shared folders",
 		formatWatchConditionBreakdown(summary),
 	)
-}
-
-// Every declared condition key is named in user words on purpose. A key
-// the table lacks is worded by its own name, which only a key no constant
-// declares may be.
-// Validates: R-6.6.30
-func TestConditionLabel_EveryDeclaredKeyHasALabel(t *testing.T) {
-	t.Parallel()
-
-	for name, value := range syncfixture.StringConstantsOfType(t, "condition_keys.go", "ConditionKey") {
-		label := syncdomain.WordsOfCondition(syncdomain.ConditionKey(value)).Label
-		assert.NotEmpty(t, label, "%s has an empty label", name)
-		assert.NotEqual(t, "with "+strings.ReplaceAll(value, "_", " "), label, "%s has no label", name)
-		assert.NotContains(t, label, "_", "%s is labeled in words, not by its key", name)
-	}
-
-	assert.Equal(t, "files with not a condition key", conditionLabel(syncfixture.ConditionKeyOutsideTheSet, 2))
-	assert.Equal(t, "file waiting for sign-in", conditionLabel(syncdomain.ConditionAuthenticationRequired, 1))
-}
-
-// A condition of a mount point is a condition of one folder, the mount point,
-// so the label counts folders, not files.
-//
-// Validates: R-6.6.30
-func TestConditionLabel_AMountPointIsCountedAsAFolder(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "folder whose disk is not mounted", conditionLabel(syncdomain.ConditionLocalMountMissing, 1))
-	assert.Equal(t, "folders on another filesystem inside the sync folder", conditionLabel(syncdomain.ConditionLocalMountBoundary, 2))
 }
 
 // Validates: R-6.6.30
@@ -82,4 +52,14 @@ func TestAggregateSkippedText_AMountPointIsCountedAsAFolder(t *testing.T) {
 	skipped := []syncdomain.SkippedItem{{Detail: "this folder is a mount point"}, {Detail: "this folder is a mount point"}}
 	assert.Equal(t, "2 folders: this folder is a mount point", aggregateSkippedText(syncdomain.IssueLocalMountBoundary, skipped))
 	assert.Equal(t, "2 files: this folder is a mount point", aggregateSkippedText(syncdomain.IssueInvalidFilename, skipped))
+}
+
+// A key no constant declares is labeled by its own name; what every declared
+// key is called is in testdata/issue_kinds.golden.
+//
+// Validates: R-6.6.30
+func TestConditionLabel_AKeyOutsideTheSetIsLabeledByItsName(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "files with not a condition key", conditionLabel(syncfixture.ConditionKeyOutsideTheSet, 2))
 }

@@ -2,11 +2,13 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // What `status` says of every condition key, at a drive's own root and at a
@@ -17,44 +19,17 @@ import (
 func TestDescribeStoredStatusCondition_TextOfEveryKey(t *testing.T) {
 	t.Parallel()
 
-	keys := []syncdomain.ConditionKey{
-		syncdomain.ConditionDeletesHeld,
-		syncdomain.ConditionAuthenticationRequired,
-		syncdomain.ConditionQuotaExceeded,
-		syncdomain.ConditionServiceOutage,
-		syncdomain.ConditionRateLimited,
-		syncdomain.ConditionRemoteWriteDenied,
-		syncdomain.ConditionRemoteReadDenied,
-		syncdomain.ConditionRemoteRootNotFound,
-		syncdomain.ConditionLocalReadDenied,
-		syncdomain.ConditionLocalWriteDenied,
-		syncdomain.ConditionInvalidFilename,
-		syncdomain.ConditionPathTooLong,
-		syncdomain.ConditionFileTooLarge,
-		syncdomain.ConditionCaseCollision,
-		syncdomain.ConditionRemoteNameTwin,
-		syncdomain.ConditionDiskFull,
-		syncdomain.ConditionHashError,
-		syncdomain.ConditionFileTooLargeForSpace,
-		syncdomain.ConditionLocalNameTooLong,
-		syncdomain.ConditionLocalReadOnly,
-		syncdomain.ConditionLocalUnsyncable,
-		syncdomain.ConditionLocalMountBoundary,
-		syncdomain.ConditionLocalMountMissing,
-		syncdomain.ConditionLocalInterrupted,
-		syncdomain.ConditionRemovedFolderKept,
-		syncdomain.ConditionLocalFileTooLarge,
-		syncdomain.ConditionLocalBusy,
-		syncdomain.ConditionLocalCallAbandoned,
-		syncdomain.ConditionLocalCrossDevice,
-		syncdomain.ConditionUnsupportedOperation,
-		syncdomain.ConditionMalwareDetected,
-		syncdomain.ConditionLocalDatabaseOpen,
-		syncdomain.ConditionUploadVerification,
-		syncdomain.ConditionDownloadIntegrity,
-		syncdomain.ConditionUnexpectedCondition,
-		"not_a_condition_key", "",
+	var keys []syncdomain.ConditionKey
+	for _, value := range synctest.StringConstantsOfType(t, "internal/sync/syncdomain/condition_keys.go", "ConditionKey") {
+		keys = append(keys, syncdomain.ConditionKey(value))
 	}
+	slices.SortFunc(keys, func(a, b syncdomain.ConditionKey) int {
+		if syncdomain.ConditionKeyLess(a, b) {
+			return -1
+		}
+		return 1
+	})
+	keys = append(keys, "not_a_condition_key", "")
 
 	var got strings.Builder
 	for _, key := range keys {

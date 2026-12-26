@@ -101,14 +101,12 @@ entry the local delete could not delete, both already
 synced, or a change that can no longer be sent to the shared folder, each
 of which holds the folder's local copy through the release's own report.
 The change that could not be sent still fails the run, counted from that
-report and not from its row (`LeftWork.NotUploaded`, sync-engine.md);
-`TestIssueTypes_EveryTypeIsClassifiedForOneShotExit`), and whether an issue
+report and not from its row (`LeftWork.NotUploaded`, sync-engine.md)), and whether an issue
 at the root read scope is the read failure of a whole tree
 (`IssueTypeIsRootReadFailure`, only `remote_read_denied` and
-`remote_root_not_found`;
-`TestIssueTypeIsRootReadFailure_EveryMemberIsDecided`). A field left out of a
-row says no, so each decision has a test that reads the members from
-`issue_types.go` and states every member's verdict. A value outside the enum,
+`remote_root_not_found`). A field left out of a
+row says no; the golden file below states every kind's answer to each, so a
+new kind is one row and two golden files written again with `-update`. A value outside the enum,
 which only a programming error can make, has a row too: unavailable truth on
 both sides of its path, `ConditionUnexpectedCondition` (under any scope,
 rather than the scope's own condition), the durable curve, no boundary scope,
@@ -180,7 +178,7 @@ section in [system.md](system.md).
 | --- | --- |
 | Scope keys own their own blocking, path-coverage, and rendering policy rather than exporting raw fields for callers to interpret. | `TestScopeKey_Blocks`, `TestScopeKey_CoveredPath`, `TestScopeKey_Humanize`, `TestScopeKey_IsGlobal`, `TestDescribeScopeKey_Service` |
 | Every declared `IssueType` constant is a member and parses back to itself, with no two sharing a value; any other stored string, the empty one included, does not parse. | `TestIssueType_EveryDeclaredConstantIsAMemberAndParses`, `TestParseIssueType_RefusesAValueNoMemberHas` |
-| Every issue type, read from source, has a stated condition family or none (the transient runtime members, whose retried results then carry no `condition_key` rather than the unexpected one); a value outside the enum is the unexpected condition under any scope, never "no family"; every declared condition key has a display rank of its own. The engine's per-issue-type decisions are held the same way (sync-engine.md). | `TestConditionKeyForIssueType_EveryMemberIsDecided`, `TestConditionKeyForStoredCondition_ValueOutsideTheEnumIsUnexpectedUnderAnyScope`, `TestRuntimeConditionKey_TransientConditionsHaveNoFamily`, `TestConditionKeyRank_EveryDeclaredKeyHasItsOwnRank`, `TestConditionClearsAutomatically_EveryKeyIsDecided` |
+| Every issue type, read from source, has a stated condition family or none (the transient runtime members, whose retried results then carry no `condition_key` rather than the unexpected one); a value outside the enum is the unexpected condition under any scope, never "no family"; every declared condition key has a display rank of its own. The engine's per-issue-type decisions are held the same way (sync-engine.md). | `TestIssueKinds_WhatSyncDoesAndSaysForEachKind`, `TestIssueTable_OneRowPerKind`, `TestConditionKeyForStoredCondition_ValueOutsideTheEnumIsUnexpectedUnderAnyScope`, `TestRuntimeConditionKey_TransientConditionsHaveNoFamily` |
 | Code outside the store holds the synced state as `SyncedState`, whose lookups return entries by value, so no holder can change what another reads; the store alone writes its cache (`syncedCache`: unexported maps and mutators). The cache copies entries under its read lock, so an observer can read them while workers commit outcomes (R-6.3.4). The synced state holds no name index: case collisions are judged against the names on disk (`syncobserve.DirNames`). | `TestSyncedCache_GetByPathCopyIsSafeAgainstAConcurrentReload` |
 | The bundled junk list (`IsBundledJunkName`, on by default through config, R-2.4.14) covers OS metadata, editor/IDE temporaries, Office `~$` owner files and SQLite `-wal`/`-shm`/`-journal` sidecars of databases whose name has an extension, so ordinary names such as `travel-journal` keep syncing. The `4913`, `~*` and `*~` rules match only a file leaf (`IsBundledJunkFileName`), never a folder or a path component. | `TestContentFilter_ExtendedJunkList`, `TestContentFilter_FileOnlyJunkRulesKeepFolders` |
 | The runtime waits on the engine clock, so a test clock controls retry, trial, and refresh timing coherently. | `TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionWaitsForItsRetry`, `TestHandleRemoteObservationBatch_MountRootEnumerateClampBringsTheNextFullCheckForwardAtOnce`, `TestCancelPendingTimers` |

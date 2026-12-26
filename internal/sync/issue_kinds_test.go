@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // What sync does with every kind of issue, and what its console says of it.
@@ -22,7 +23,7 @@ import (
 // value no constant names and one for no condition; what `status` says is
 // condition_texts.golden in internal/cli.
 //
-// Validates: R-6.8.16, R-6.6.30, R-6.6.28
+// Validates: R-6.8.16, R-6.6.30, R-6.6.28, R-2.4.8, R-2.8.10, R-2.10.4, R-2.10.13, R-2.10.71, R-2.12.6, R-2.14.1, R-6.2.14, R-6.2.15
 func TestIssueKinds_WhatSyncDoesAndSaysForEachKind(t *testing.T) {
 	t.Parallel()
 
@@ -92,7 +93,7 @@ func conditionKeysInDisplayOrder(t *testing.T) []string {
 	t.Helper()
 
 	keys := []syncdomain.ConditionKey{"", syncfixture.ConditionKeyOutsideTheSet}
-	for _, value := range syncfixture.StringConstantsOfType(t, "condition_keys.go", "ConditionKey") {
+	for _, value := range synctest.StringConstantsOfType(t, "internal/sync/syncdomain/condition_keys.go", "ConditionKey") {
 		keys = append(keys, syncdomain.ConditionKey(value))
 	}
 	slices.SortFunc(keys, func(a, b syncdomain.ConditionKey) int {

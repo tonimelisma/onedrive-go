@@ -121,7 +121,7 @@ type rootReadFailureCase struct {
 
 func rootReadFailureCases() []rootReadFailureCase {
 	// Where the shared-folder text does not apply, the condition keeps its
-	// own text, which TestDescribeStatusCondition_CoversFamiliesAndFallback pins.
+	// own text, which TestDescribeStoredStatusCondition_TextOfEveryKey pins.
 	readBlocked := describeStatusCondition(syncdomain.ConditionRemoteReadDenied)
 
 	return []rootReadFailureCase{
