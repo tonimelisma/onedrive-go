@@ -34,7 +34,7 @@ func TestApplySupersededCompletion_WarnsOnceWhenTheSameActionKeepsGoingStale(t *
 	flow.deps.logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	for range staleTriesAtOnce + 3 {
-		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest()), "test"))
+		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest())))
 	}
 	logs := logBuf.String()
 	assert.Equal(t, staleTriesAtOnce+3, strings.Count(logs, "action superseded; replanning"), "every one is visible at Debug")
@@ -43,7 +43,7 @@ func TestApplySupersededCompletion_WarnsOnceWhenTheSameActionKeepsGoingStale(t *
 	require.NoError(t, flow.clearRetryWorkOnSuccess(t.Context(), retryWorkOf(staleMoveForTest().StepWork)))
 	logBuf.Reset()
 	for range staleTriesAtOnce {
-		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest()), "test"))
+		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest())))
 	}
 	assert.NotContains(t, logBuf.String(), "level=WARN", "a success starts the count over")
 }
@@ -72,7 +72,7 @@ func TestApplySupersededCompletion_TheThirdTimeTheActionWaits(t *testing.T) {
 	eng := newSingleOwnerEngine(t)
 	for range staleTriesAtOnce {
 		flow := testEngineFlow(t, eng)
-		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest()), "test"))
+		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest())))
 		assert.False(t, flow.retryWork.due(staleMoveForTest().Step.Task()).After(flow.deps.now()), "it is due at once")
 	}
 	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
@@ -80,7 +80,7 @@ func TestApplySupersededCompletion_TheThirdTimeTheActionWaits(t *testing.T) {
 	assert.Empty(t, snapshot.RetryingWork)
 
 	flow := testEngineFlow(t, eng)
-	require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest()), "test"))
+	require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest())))
 	assert.True(t, flow.retryWork.due(staleMoveForTest().Step.Task()).After(flow.deps.now()), "it waits")
 	snapshot, err = eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
@@ -98,7 +98,7 @@ func TestRecordRetryWork_AConditionAfterAStaleTryIsSaid(t *testing.T) {
 	var logBuf bytes.Buffer
 	flow.deps.logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	work := retryWorkOf(staleMoveForTest().StepWork)
-	require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest()), "test"))
+	require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest())))
 
 	for range 2 {
 		_, err := flow.recordPermissionRetryWork(t.Context(), work, syncdomain.IssueLocalWriteDenied, "the folder is read-only")
@@ -119,7 +119,7 @@ func TestReconcileRuntimeState_APlanWithoutTheStepForgetsItsStaleTries(t *testin
 	kept := staleMoveForTest()
 	dropped := &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("busy.txt")), Path: "busy.txt"}}
 	for _, stale := range []*syncexec.Completion{kept, dropped} {
-		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, stale), "test"))
+		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, stale)))
 	}
 
 	require.NoError(t, flow.reconcileRuntimeState(t.Context(), &stepPlan{Steps: []*syncexec.StepWork{kept.StepWork}}))
@@ -150,7 +150,7 @@ func TestRecordRetryWork_AnotherConditionStartsAnotherCount(t *testing.T) {
 		assert.Equal(t, want+1, row.AttemptCount)
 	}
 
-	require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest()), "test"))
+	require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest())))
 	assert.False(t, flow.retryWork.due(work.Task).After(flow.deps.now()), "it is due at once")
 
 	row, err := flow.recordPermissionRetryWork(t.Context(), work, syncdomain.IssueLocalWriteDenied, "the folder is read-only")
@@ -176,7 +176,7 @@ func TestApplySupersededCompletion_WarnsWhenFailuresCameBefore(t *testing.T) {
 	assert.NotContains(t, logBuf.String(), "keeps going stale")
 
 	for range 2 {
-		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest()), "test"))
+		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest())))
 	}
 	assert.Equal(t, 1, strings.Count(logBuf.String(), "keeps going stale"))
 }

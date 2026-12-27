@@ -85,7 +85,7 @@ func (flow *engineFlow) applyCompletion(
 		flow.sched.Finished(r.StepWork)
 		return nil, errors.New("classify action completion: invalid failure class")
 	case errclass.ClassSuperseded:
-		if err := flow.applySupersededCompletion(ctx, r, "superseded action completion"); err != nil {
+		if err := flow.applySupersededCompletion(ctx, r); err != nil {
 			return nil, flow.failAfterControlStateError(r, err)
 		}
 	case errclass.ClassRetryableTransient, errclass.ClassScopeBlockingTransient, errclass.ClassActionable:
@@ -110,11 +110,7 @@ func (flow *engineFlow) applyCompletion(
 	return nil, nil
 }
 
-func (flow *engineFlow) applySupersededCompletion(
-	ctx context.Context,
-	r *syncexec.Completion,
-	reason string,
-) error {
+func (flow *engineFlow) applySupersededCompletion(ctx context.Context, r *syncexec.Completion) error {
 	if err := flow.forgetRemoteItemProvenGone(ctx, r); err != nil {
 		return err
 	}
@@ -127,7 +123,7 @@ func (flow *engineFlow) applySupersededCompletion(
 		return err
 	}
 
-	flow.endAction(r.StepWork, reason)
+	flow.endAction(r.StepWork, "superseded action completion")
 	flow.markReplanNeeded()
 
 	return nil

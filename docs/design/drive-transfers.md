@@ -50,7 +50,7 @@ Implements: R-6.2.3
    zero value sets none, and driveops decodes no stored integer
    (`TestDownloadToFile_SetsTheGivenModificationTimeAndLeavesAZeroOneAlone`)
 
-Every step goes through a `TargetFS` (`transfer_target.go`): `LocalTarget`
+Every step goes through a `TargetFS` (`transfer_target.go`): `localTarget`
 for CLI `get` (absolute paths; a missing parent is a folder in the user's
 tree, created with `localpath.UserTreeDirPerm`, 0777 minus the umask) or
 sync's rooted target, which never creates a parent. The final mode

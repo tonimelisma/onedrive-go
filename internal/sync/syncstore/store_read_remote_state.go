@@ -103,9 +103,7 @@ func (s *SyncStore) GetRemoteStateByID(
 
 // GetRemoteStateByPath looks up the item OneDrive has at path, spelled as names are
 // stored here. Of several whose names this computer stores as one it is one of them.
-func (s *SyncStore) GetRemoteStateByPath(
-	ctx context.Context, path string, driveID driveid.ID,
-) (*syncdomain.RemoteStateRow, bool, error) {
+func (s *SyncStore) GetRemoteStateByPath(ctx context.Context, path string) (*syncdomain.RemoteStateRow, bool, error) {
 	found := []string{""} // the synced folder, which has no ID here
 	for name := range strings.SplitSeq(path, "/") {
 		var inside []string
@@ -132,7 +130,7 @@ func (s *SyncStore) GetRemoteStateByPath(
 		return nil, false, nil
 	}
 
-	return s.GetRemoteStateByID(ctx, driveID, found[0])
+	return s.GetRemoteStateByID(ctx, driveid.ID{}, found[0])
 }
 
 func scanRemoteStateRowWithQuerier(

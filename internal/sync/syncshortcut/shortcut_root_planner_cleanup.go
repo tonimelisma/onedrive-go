@@ -16,7 +16,7 @@ func (r *ShortcutRootRecord) Gone() *ShortcutRootRecord {
 // exclude, which is never touched. Which folder it is stays known until it is gone,
 // so that no sync takes it for the user's own.
 func (r *ShortcutRootRecord) LeftHere() *ShortcutRootRecord {
-	return r.inState(ShortcutRootStateRemovedReleasePending, WaitsForLeftFolder)
+	return r.inState(ShortcutRootStateRemovedReleasePending, waitsForLeftFolder)
 }
 
 // removedOnline is a shared folder whose shortcut is gone from OneDrive. Its
@@ -37,7 +37,7 @@ func (r *ShortcutRootRecord) removedOnline() *ShortcutRootRecord {
 // both uploads and removes, so only a two-way sync has it.
 func (r *ShortcutRootRecord) Draining(mode syncdomain.SyncMode) *ShortcutRootRecord {
 	if mode != syncdomain.SyncBidirectional {
-		return r.inState(ShortcutRootStateRemovedFinalDrain, WaitsForTwoWaySync)
+		return r.inState(ShortcutRootStateRemovedFinalDrain, waitsForTwoWaySync)
 	}
 
 	return r.inState(ShortcutRootStateRemovedFinalDrain, "")

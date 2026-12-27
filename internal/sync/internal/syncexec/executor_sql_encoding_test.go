@@ -36,7 +36,7 @@ func TestStoredTimeNano_RemoteModificationTimeWritersAgree(t *testing.T) {
 		observed := syncobserve.ConvertSharedFolder(synctest.TestLogger(t), driveID, "root", []graph.Item{item})
 		require.Len(t, observed, 1)
 
-		left := uploaded(&driveops.UploadResult{Item: &item, Mtime: modified})
+		left := uploaded(&driveops.UploadResult{Item: &item})
 		live := liveFacts(&item)
 
 		want := syncdomain.StoredTimeNano(modified)
