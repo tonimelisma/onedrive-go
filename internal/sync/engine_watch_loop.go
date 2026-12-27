@@ -276,8 +276,7 @@ func (rt *engineFlow) runLiveStep(
 	case <-rt.gate.Left():
 		return false, nil // the next step makes a plan that waited for it
 	case <-rt.wake.ch:
-		// The next step does what is due, or waits for it again.
-		rt.wake.stop()
+		rt.woken()
 		return false, nil
 	case request := <-recvIf(runInputOn(phase, runInputHeldDeleteConfirm), rt.resources.heldDeleteConfirms):
 		rt.handleHeldDeleteConfirm(ctx, request)

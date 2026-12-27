@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // holdForRetryForTest holds a new upload until due.
@@ -165,6 +166,55 @@ func TestLoop_AWakeThatCameTooEarlyIsWaitedForAgain(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, did)
 	assert.True(t, clock.HasPendingTimerAt(due), "it is still to come")
+}
+
+// firedAtStopClock is a clock whose timers of an hour and more fire only when the test
+// says so, and then as if they had just begun to when they were stopped: Stop does not
+// wait for a callback that has begun.
+type firedAtStopClock struct {
+	syncdomain.SyncClock
+	callbacks chan func()
+}
+
+type begunTimer struct{}
+
+func (begunTimer) Stop() bool { return false }
+
+func (c *firedAtStopClock) AfterFunc(delay time.Duration, fn func()) syncdomain.SyncTimer {
+	if delay < time.Hour {
+		return c.SyncClock.AfterFunc(delay, fn)
+	}
+	c.callbacks <- fn
+
+	return begunTimer{}
+}
+
+// The loop's timer can fire while the watch stops, and its callback then runs on after
+// the watch has ended. It must touch nothing of the engine: whoever ran the watch has
+// it back.
+//
+// Validates: R-2.10.33, R-6.10.10
+func TestRunWatch_ATimerThatFiresAsTheWatchStopsTouchesNoEngine(t *testing.T) {
+	t.Parallel()
+
+	eng, _ := newTestEngine(t, newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)).client(t))
+	clock := &firedAtStopClock{SyncClock: eng.runClock(), callbacks: make(chan func(), 16)}
+	eng.hooks.clock = clock
+	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncBidirectional, quietWatchOptions())
+	fired := synctest.ReceiveWithin(t, clock.callbacks, "the watch to wait for its next full check of OneDrive")
+	synctest.StopWatch(t, cancel, done)
+
+	begin, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		<-begin
+		fired()
+	}()
+	close(begin)
+	late := make(chan syncdomain.EngineDebugEventType, 1)
+	eng.listeners.DebugEvent = func(event syncdomain.EngineDebugEvent) { late <- event.Type }
+	synctest.ReceiveWithin(t, ended, "the callback to end")
+	assert.Empty(t, late)
 }
 
 // steppedLoopForTest runs a watching loop in virtual time for a while, with

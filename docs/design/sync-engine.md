@@ -985,7 +985,10 @@ batch, held work (a retry or a scope's trial), another look, and the next full
 check of OneDrive. Each owner keeps only when that is. Before a step blocks, the
 loop asks `nextWait` for the soonest: when its time has come the step does it, and
 otherwise sets the one timer to it (`doOrWait`, `setWake`). So no code that
-changes such a time has to think of a timer, and the drain stops one.
+changes such a time has to think of a timer, and the drain stops one. Stopping a timer
+does not wait for a callback that has begun, so the callback only signals the loop, and
+the loop, which owns the debug events, says that it woke (`woken`,
+`TestRunWatch_ATimerThatFiresAsTheWatchStopsTouchesNoEngine`).
 
 What is due but cannot be done yet is not counted, or the loop would come back
 to it at once and without end: held work while a new plan is coming, which
