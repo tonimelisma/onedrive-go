@@ -28,10 +28,10 @@ type sqlTxRunner interface {
 // the context it began with, once, when it ends: on Commit, whether or not the
 // commit succeeded (database/sql marks the transaction done before it asks the
 // driver to commit, and a commit refused for an ended context leaves the
-// rollback to the context's watcher), or on a Rollback that ended it. The
-// Rollback every store function defers after its Commit returns
-// sql.ErrTxDone and records nothing. A perfTx belongs to the goroutine that
-// began it, like the function that defers its rollback.
+// rollback to the context's watcher), or on the Rollback without one. After
+// a Commit, the Rollback every store function defers returns sql.ErrTxDone and
+// records nothing. A perfTx belongs to the goroutine that began it, like the
+// function that defers its rollback.
 type perfTx struct {
 	*sql.Tx
 	collector *perf.Collector
@@ -75,14 +75,18 @@ func (tx *perfTx) Commit() error {
 	return nil
 }
 
+// Rollback fails with the context's error when that has ended the transaction
+// first, for the same reason as Commit: a query on it said only that it is done.
 func (tx *perfTx) Rollback() error {
 	if tx == nil || tx.Tx == nil {
 		return nil
 	}
 
+	committed := tx.recorded
 	err := tx.Tx.Rollback()
-	if !errors.Is(err, sql.ErrTxDone) {
-		tx.record()
+	tx.record()
+	if ended := tx.ended(); ended != nil && !committed && errors.Is(err, sql.ErrTxDone) {
+		err = ended
 	}
 	if err != nil {
 		return fmt.Errorf("rollback transaction: %w", err)
