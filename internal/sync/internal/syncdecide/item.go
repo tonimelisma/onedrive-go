@@ -88,6 +88,10 @@ type Begun struct {
 	Version Version
 	Facts   Facts
 	At      int64
+	// ParentID is the folder on OneDrive that a make put its item into, known with
+	// the item's ID. To names that folder too, but only the folder's own item says
+	// its ID, and the synced folder has none.
+	ParentID string
 	// Claimed says that the ID is that of an empty file found at the name, not
 	// of one OneDrive has said it made: it may be anyone's.
 	Claimed bool

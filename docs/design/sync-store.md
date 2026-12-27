@@ -555,7 +555,13 @@ A removed shared folder's store is deleted with makes still begun in it.
 they stand for first. It leaves out those that are only claimed, which stay with
 the people who share the folder, and those whose file here is empty too, since
 the empty file on OneDrive may be the whole one
-(`TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed`).
+(`TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed`). The note says itself in
+which folder on OneDrive the file was made (`Begun.ParentID`, written with the
+item's ID and carried to the next try): the store has no ID for the synced folder,
+so for a file made directly in it nothing else would tell that somebody has moved
+it out since and made it theirs
+(`TestShortcutCleanupRemovesTheEmptyFileOfAnUnfinishedUpload`). A note without that
+folder names no file to remove.
 
 A note survives a power loss: the store commits in WAL mode with
 `synchronous(FULL)`, which syncs the log before a commit returns, and with

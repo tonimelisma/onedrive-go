@@ -310,7 +310,7 @@ func (s *SyncStore) SeedCreateForTest(ctx context.Context, pending *syncdomain.P
 	here := &item.Sides[syncdecide.Here]
 	here.Presence, here.Place, here.Version = syncdecide.Has, place, 1
 	item.Sides[syncdecide.OneDrive].Begun = &syncdecide.Begun{
-		Kind: syncdecide.Make, To: place, Version: 1, Facts: syncdecide.Facts{ID: pending.ItemID},
+		Kind: syncdecide.Make, To: place, Version: 1, Facts: syncdecide.Facts{ID: pending.ItemID}, ParentID: pending.ParentID,
 		At: syncdomain.StoredTimeNano(s.nowFunc()),
 	}
 

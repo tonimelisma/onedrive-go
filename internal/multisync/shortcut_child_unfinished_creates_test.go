@@ -24,10 +24,24 @@ import (
 // removed here, no later sync finishes that upload, so the cleanup removes
 // the empty file, through the account of the drive it was synced in, before
 // it deletes the records that say whose it is. While OneDrive cannot be
-// reached it keeps them and tries again.
+// reached it keeps them and tries again. A file that somebody has moved out of
+// the shared folder since is theirs, though still empty and of the same name.
 //
 // Validates: R-2.4.24
 func TestShortcutCleanupRemovesTheEmptyFileOfAnUnfinishedUpload(t *testing.T) {
+	for _, tc := range []struct {
+		name, isIn string
+		removed    bool
+	}{
+		{name: "where it was made", isIn: "shared-folder", removed: true},
+		{name: "moved out of the shared folder", isIn: "another-folder"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { cleanUpAfterAnUnfinishedUpload(t, tc.isIn, tc.removed) })
+	}
+}
+
+func cleanUpAfterAnUnfinishedUpload(t *testing.T, isIn string, removed bool) {
+	t.Helper()
 	const parent = "personal:user-example-com"
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	down := true
@@ -42,7 +56,7 @@ func TestShortcutCleanupRemovesTheEmptyFileOfAnUnfinishedUpload(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.Header().Set("Content-Type", "application/json")
-			_, err := w.Write([]byte(`{"id":"left-empty","name":"new.txt","size":0,"eTag":"e1","file":{},"parentReference":{"id":"root","driveId":"00000000000000ff"}}`))
+			_, err := w.Write([]byte(`{"id":"left-empty","name":"new.txt","size":0,"eTag":"e1","file":{},"parentReference":{"id":"` + isIn + `","driveId":"00000000000000ff"}}`))
 			assert.NoError(t, err)
 		}
 	}))
@@ -77,10 +91,13 @@ func TestShortcutCleanupRemovesTheEmptyFileOfAnUnfinishedUpload(t *testing.T) {
 
 	down, requests = false, nil
 	require.NoError(t, purge())
-	assert.Equal(t, []string{
-		"GET /drives/00000000000000ff/items/left-empty", "DELETE /drives/00000000000000ff/items/left-empty",
-	}, requests)
-	assert.Equal(t, []string{"e1"}, deleted, "removed only as the empty file that was read")
+	wantRequests, wantDeleted := []string{"GET /drives/00000000000000ff/items/left-empty"}, []string(nil)
+	if removed {
+		wantRequests = append(wantRequests, "DELETE /drives/00000000000000ff/items/left-empty")
+		wantDeleted = []string{"e1"}
+	}
+	assert.Equal(t, wantRequests, requests)
+	assert.Equal(t, wantDeleted, deleted, "removed only as the empty file that was read")
 	assert.NoFileExists(t, statePath)
 }
 
@@ -93,7 +110,7 @@ func writeKilledUploadStore(t *testing.T, statePath string) {
 	livePath := filepath.Join(t.TempDir(), "state.db")
 	store, err := syncstore.NewSyncStore(t.Context(), livePath, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
-	left := &syncdomain.PendingCreate{Path: "new.txt", ItemID: "left-empty"}
+	left := &syncdomain.PendingCreate{Path: "new.txt", ItemID: "left-empty", ParentID: "shared-folder"}
 
 	require.NoError(t, store.SeedCreateForTest(t.Context(), left))
 
