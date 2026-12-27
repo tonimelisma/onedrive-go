@@ -532,7 +532,9 @@ retried. A create never replaces: 409 `nameAlreadyExists` is `ErrConflict`
 eTag gets no content, because the request could not be conditional
 (`canFillConditionally`, `TestUpload_ACreatedFileWithoutAnETagGetsNoContent`). When the content step fails
 before its final fragment the created empty item is removed again by
-`RemoveEmptyItem`: it is read back and deleted while still empty, with
+`RemoveEmptyItem`: it is read back and deleted while it is still the create's
+(`Item.IsUnfilledCreate`: an empty file at the name and in the folder it was made
+with, since whoever renamed or moved it has made it theirs), with
 `If-Match` on the eTag just read, because an upload session opened on the
 empty item moves its eTag although no content landed
 (`TestUpload_FailedContentStepRemovesItsEmptyItemConditionally`,
@@ -550,14 +552,15 @@ minute, and a delete conditional on the eTag read last succeeded every time
 Moves An Empty Item's eTag"). The session itself is canceled first, bounded
 by `SessionCancelTimeout` (10 s), the one bound for that request, which the
 transfer manager uses too; the cancel is best effort and the bound is not
-sized for a provider that refuses slowly. An item that reads back with content or
-without an eTag is never deleted; a 404 on either request counts as removed;
+sized for a provider that refuses slowly. An item that reads back with content,
+elsewhere or without an eTag is never deleted; a 404 on either request counts as removed;
 any other failure ends the removal. Whatever remains is left in place for the
 next pass (R-5.6.14, `TestUpload_FailedContentStepReadsAgainWhenItsDeleteIsRefused`,
 `TestUpload_FailedContentStepLeavesAnItemThatGainedContentBetweenAttempts`,
 `TestUpload_FailedContentStepStopsAfterThreeRefusedDeletes`,
 `TestUpload_FailedContentStepStopsWhenItsEmptyItemIsAlreadyGone`,
-`TestRemoveEmptyItem`; live, in the integration tier,
+`TestRemoveEmptyItem`,
+`TestRemoveEmptyItem_LeavesWhatSomebodyRenamedOrMoved`; live, in the integration tier,
 `TestIntegration_RemoveEmptyItem_AfterAbandonedUploadSession`). The failure's
 `CreatedItemError.Removed` says whether the removal worked, so sync ends its
 record of an item that can no longer receive the content (R-5.6.15,

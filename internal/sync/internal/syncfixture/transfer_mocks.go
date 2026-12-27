@@ -56,7 +56,7 @@ func (noUploadSessions) CancelUploadSession(context.Context, *graph.UploadSessio
 	return errors.New("CancelUploadSession not mocked")
 }
 
-func (noUploadSessions) RemoveEmptyItem(context.Context, driveid.ID, string) (bool, error) {
+func (noUploadSessions) RemoveEmptyItem(context.Context, driveid.ID, string, graph.Place) (bool, error) {
 	return false, errors.New("RemoveEmptyItem not mocked")
 }
 
