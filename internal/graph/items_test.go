@@ -1189,12 +1189,17 @@ func TestToItem_BundleAndMissingTypeFacet(t *testing.T) {
 	assert.True(t, sparse.TypeFacetMissing, "no facet says what the item is")
 	assert.False(t, sparse.IsFolder)
 
+	deleted := ptrRawMsg(json.RawMessage(`{}`))
+	silent := (&driveItemResponse{ID: "x", Deleted: deleted}).toItem(testNoopLogger())
+	assert.True(t, silent.TypeFacetMissing, "a deletion that does not say what was deleted")
+
 	for name, resp := range map[string]*driveItemResponse{
-		"file":     {ID: "f", File: &fileFacet{}},
-		"folder":   {ID: "d", Folder: &folderFacet{}},
-		"package":  {ID: "k", Package: ptrRawMsg(json.RawMessage(`{"type":"oneNote"}`))},
-		"deleted":  {ID: "x", Deleted: ptrRawMsg(json.RawMessage(`{}`))},
-		"shortcut": {ID: "s", RemoteItem: &remoteItemFacet{ID: "r"}},
+		"file":           {ID: "f", File: &fileFacet{}},
+		"folder":         {ID: "d", Folder: &folderFacet{}},
+		"package":        {ID: "k", Package: ptrRawMsg(json.RawMessage(`{"type":"oneNote"}`))},
+		"deleted file":   {ID: "x", Deleted: deleted, File: &fileFacet{}},
+		"deleted folder": {ID: "y", Deleted: deleted, Folder: &folderFacet{}},
+		"shortcut":       {ID: "s", RemoteItem: &remoteItemFacet{ID: "r"}},
 	} {
 		assert.False(t, resp.toItem(testNoopLogger()).TypeFacetMissing, name)
 	}

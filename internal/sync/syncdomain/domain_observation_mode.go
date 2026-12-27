@@ -21,7 +21,7 @@ const (
 const FullRemoteRefreshInterval = 24 * time.Hour
 
 // FullRefreshAfterFolderDeleteDelay is how soon after an incremental delta
-// deletes a synced folder the full remote refresh becomes due. Delta never
+// deletes a folder, or what may be one, the full remote refresh becomes due. Delta never
 // reports an item moved into the folder in the same window, so only a full
 // enumeration finds it gone (R-2.17.2). The same delay holds when an item
 // takes the path of another one the window says nothing about. Deferring by

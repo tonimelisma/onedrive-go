@@ -249,10 +249,11 @@ the sync store, which sees all of it ([sync-store.md](sync-store.md), One window
   provider-visible package items. Sync-only package suppression is owned by
   `internal/sync/internal/syncobserve/item_converter.go`, not by the Graph client.
 - An item's kind is reported, never defaulted: `Item.IsBundle` decodes the
-  `bundle` facet (albums), and `Item.TypeFacetMissing` marks a non-deleted
-  item with none of the file, folder, root, package, bundle or remoteItem
-  facets, which sparse delta updates can be. Callers decide what an unknown
-  kind means (`internal/sync` keeps the synced kind, R-2.4.16);
+  `bundle` facet (albums), and `Item.TypeFacetMissing` marks an item, deleted or
+  not, with none of the file, folder, root, package, bundle or remoteItem
+  facets, which sparse delta updates and deletions can be. Callers decide what an unknown
+  kind means (`internal/sync` keeps the synced kind, R-2.4.16, and takes a deletion of
+  something never seen for one that may be a folder's, R-2.17.2);
   `TestToItem_BundleAndMissingTypeFacet`.
 - Missing field recovery (name, size for deleted items)
 - Timestamp validation that preserves unknown timestamps as zero time instead of fabricating a replacement, including `null`, missing, invalid, and out-of-range wire values

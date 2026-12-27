@@ -99,6 +99,46 @@ func TestStoreItems_AFolderDeletedOnOneDriveHidesDeletes(t *testing.T) {
 	assert.False(t, did.MissingDelete, "sync deleted it")
 }
 
+// Validates: R-2.17.2, R-2.4.16
+//
+// A deletion that does not say what was deleted asks for a full listing, as a
+// folder's does, unless the item was seen here as a file or sync deleted it.
+func TestStoreItems_ADeletionThatDoesNotSayWhatWasDeletedMayHideDeletes(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		id     string
+		before []syncdomain.ObservedItem
+		want   bool
+	}{
+		"never seen": {id: "new", want: true},
+		"a folder":   {id: "dir", want: true},
+		"a file":     {id: "f"},
+		"seen, but never with its kind": {
+			id: "sparse", before: []syncdomain.ObservedItem{{ItemID: "sparse", Name: "sparse", TypeUnknown: true}}, want: true,
+		},
+	} {
+		d := folderBothSidesHave(t)
+		if c.before != nil {
+			d.observe(c.before...)
+		}
+		did, err := d.CommitObservationWindow(t.Context(), &ObservationWindow{
+			Items:   []syncdomain.ObservedItem{{ItemID: c.id, IsDeleted: true, TypeUnknown: true}},
+			DriveID: driveid.New(itemTestDrive),
+		})
+		require.NoError(t, err, name)
+		assert.Equal(t, c.want, did.MissingDelete, name)
+	}
+
+	d := folderBothSidesHave(t)
+	changeLocalStateForTest(t, d.SyncStore, nil, []string{"dir/f"})
+	require.Equal(t, 1, d.syncOnce(&LookOptions{Began: d.tick()}))
+	did, err := d.CommitObservationWindow(t.Context(), &ObservationWindow{
+		Items: []syncdomain.ObservedItem{{ItemID: "f", IsDeleted: true, TypeUnknown: true}}, DriveID: driveid.New(itemTestDrive),
+	})
+	require.NoError(t, err)
+	assert.False(t, did.MissingDelete, "sync deleted it")
+}
+
 // Validates: R-2.17.13
 //
 // A create whose name is taken is answered with the folder that is there. When

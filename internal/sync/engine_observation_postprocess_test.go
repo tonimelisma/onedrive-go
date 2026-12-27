@@ -496,8 +496,21 @@ func TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshFor
 // A friend moves a file into a folder of a shared folder and deletes that
 // folder; the change list reports only the folder. The next full check comes
 // within FullRefreshAfterFolderDeleteDelay there too, and deletes the file here.
+// It does so too when the friend made the folder since the last pass, and the
+// change list does not say that what was deleted is a folder.
 func TestRunOnce_AFileMovedIntoADeletedFolderOfASharedFolderIsDeletedHere(t *testing.T) {
 	t.Parallel()
+
+	for name, seen := range map[string]bool{"a folder seen here": true, "one never seen here": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testFileMovedIntoADeletedFolder(t, seen)
+		})
+	}
+}
+
+func testFileMovedIntoADeletedFolder(t *testing.T, seen bool) {
+	t.Helper()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	const share, content = "mount-root-root", "data"
@@ -510,6 +523,9 @@ func TestRunOnce_AFileMovedIntoADeletedFolderOfASharedFolderIsDeletedHere(t *tes
 	}
 	keep := inShare("keep", "keep.txt", false)
 	whole := []graph.Item{inShare("bin", "bin", true), inShare("moved", "moved.txt", false), keep}
+	if !seen {
+		whole = whole[1:]
+	}
 	window := []graph.Item{}
 	mock := &syncfixture.EngineMockClient{
 		FolderDeltaFn: func(_ context.Context, _ driveid.ID, _, token string) ([]graph.Item, string, error) {
@@ -548,7 +564,7 @@ func TestRunOnce_AFileMovedIntoADeletedFolderOfASharedFolderIsDeletedHere(t *tes
 	require.FileExists(t, moved)
 
 	whole = []graph.Item{keep}
-	window = []graph.Item{{ID: "bin", DriveID: driveID, IsDeleted: true}}
+	window = []graph.Item{{ID: "bin", DriveID: driveID, IsDeleted: true, TypeFacetMissing: !seen}}
 	runPass()
 	window = nil
 	clock.Advance(syncdomain.FullRefreshAfterFolderDeleteDelay)
