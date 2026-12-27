@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +11,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
 )
 
 func syncStateResetCommand(canonicalID driveid.CanonicalID) string {
@@ -27,71 +30,139 @@ func formatStartupResultMessage(result *multisync.MountStartupResult) string {
 		return ""
 	case multisync.MountStartupPaused:
 		return "mount is paused"
-	case multisync.MountStartupIncompatibleStore:
-		return formatStateStoreIncompatibleMessage(&result.Identity, result.Err)
-	case multisync.MountStartupFatal:
-		if result.Err == nil {
-			return ""
-		}
-		return result.Err.Error() + startupSignInAdvice(result.Err)
+	case multisync.MountStartupIncompatibleStore, multisync.MountStartupFatal:
+		return formatStartFailure(&result.Identity, result.Err)
 	}
 
 	return ""
 }
 
-// startupSignInAdvice ends the message of a drive that could not start with
-// the command that signs its account in or records its drive ID, "" when neither
-// would help.
-func startupSignInAdvice(err error) string {
-	var unknown *driveops.UnknownDriveError
-	switch {
-	case errors.As(err, &unknown):
-		return "; to set it up again, run: " + setUpDriveCommand(unknown)
-	case isSignInRequired(err):
-		return "; run 'onedrive-go login' first"
-	default:
+// formatStartFailure is why a drive did not start and, where a command ends that, which.
+func formatStartFailure(identity *multisync.MountIdentity, err error) string {
+	if err == nil {
 		return ""
 	}
-}
-
-func formatStateStoreIncompatibleMessage(identity *multisync.MountIdentity, err error) string {
-	var incompatibleErr *syncstore.StateStoreIncompatibleError
-	if !errors.As(err, &incompatibleErr) {
-		if err == nil {
-			return ""
-		}
-		return err.Error()
+	cause := err.Error()
+	var incompatible *syncstore.StateStoreIncompatibleError
+	if errors.As(err, &incompatible) {
+		cause = incompatible.Error() + sharedFolderStore(identity)
+	}
+	if advice := judgeStartFailure(identity, err).Action; advice != "" {
+		return cause + ". " + advice
 	}
 
-	if identity.IsStandalone() && incompatibleErr.Reason == syncstore.StateStoreIncompatibleReasonNewerVersion {
+	return cause
+}
+
+// sharedFolderStore names the sync state of a shared folder, which no command takes; ""
+// for a drive.
+func sharedFolderStore(identity *multisync.MountIdentity) string {
+	if identity.IsStandalone() {
+		return ""
+	}
+
+	return fmt.Sprintf(" (mount %s, %s)", identity.MountID, config.MountStatePath(identity.MountID))
+}
+
+const (
+	// watchReadsSettingsAgain is the advice for a drive whose settings were refused: the
+	// watch looks at them again only when it reads the config file again.
+	watchReadsSettingsAgain = "Correct what 'onedrive-go status --verbose' names, then save config.toml again: " +
+		"the running sync then reads it and starts the drive."
+	// watchKeepsTrying is said of every other failure without advice of its own.
+	watchKeepsTrying = "The running sync keeps trying. If this does not pass, correct what " +
+		"'onedrive-go status --verbose' names."
+)
+
+// watchStartFailure is what a running watch tells status about a drive that did not start.
+func watchStartFailure(result *multisync.MountStartupResult) synccontrol.StartFailure {
+	failure := judgeStartFailure(&result.Identity, result.Err)
+	var settings *driveSettingsError
+	switch {
+	case failure.Action != "":
+	case errors.As(result.Err, &settings):
+		failure.Action = watchReadsSettingsAgain
+	default:
+		failure.Action = watchKeepsTrying
+	}
+
+	return failure
+}
+
+// driveSettingsError is a drive that cannot start with its settings, before anything of
+// it was opened.
+type driveSettingsError struct{ err error }
+
+func (e *driveSettingsError) Error() string { return e.err.Error() }
+
+func (e *driveSettingsError) Unwrap() error { return e.err }
+
+// judgeStartFailure is why a drive did not start, in plain words, the command that ends
+// it, "" when none does, and the error itself.
+func judgeStartFailure(identity *multisync.MountIdentity, err error) synccontrol.StartFailure {
+	if err == nil {
+		return synccontrol.StartFailure{Cause: "it gave no reason"}
+	}
+	failure := synccontrol.StartFailure{Detail: err.Error()}
+	var incompatible *syncstore.StateStoreIncompatibleError
+	var unknown *driveops.UnknownDriveError
+	var settings *driveSettingsError
+	switch {
+	case errors.As(err, &incompatible):
+		failure.Cause = incompatible.Error()
+		failure.Detail += sharedFolderStore(identity)
+		failure.Action = stateStoreAdvice(identity, incompatible)
+	case errors.As(err, &unknown):
+		failure.Cause = "it is not set up completely"
+		failure.Action = "To set it up again, run: " + setUpDriveCommand(unknown)
+	case isSignInRequired(err):
+		failure.Cause = "its account needs a new sign-in"
+		failure.Action = "Run 'onedrive-go login' first."
+	case syncstore.IsLocalDiskFull(err):
+		failure.Cause = "the local disk is full"
+	case errors.As(err, &settings):
+		failure.Cause = "its settings or its sync folder can't be used"
+	case errors.Is(err, syncdomain.ErrMountRootUnavailable):
+		failure.Cause = "its sync folder is missing, is another folder or can't be read"
+	default:
+		failure.Cause = cmp.Or(networkErrorReason(err), "an error stopped it")
+	}
+
+	return failure
+}
+
+func stateStoreAdvice(identity *multisync.MountIdentity, incompatible *syncstore.StateStoreIncompatibleError) string {
+	if identity.IsStandalone() && incompatible.Reason == syncstore.StateStoreIncompatibleReasonNewerVersion {
 		// A reset does not fix a store a newer version wrote; it throws that
 		// version's state away. The newer binary comes first (R-2.5.9).
 		return fmt.Sprintf(
-			"%s. To continue, run the newer onedrive-go that wrote it; to keep syncing other drives "+
+			"To continue, run the newer onedrive-go that wrote it; to keep syncing other drives "+
 				"meanwhile, pause this one ('%s'); or, to start this drive's sync state over with this version, "+
 				"run '%s'.",
-			incompatibleErr.Error(),
 			syncPauseDriveCommand(identity.CanonicalID),
 			syncStateResetCommand(identity.CanonicalID),
 		)
 	}
 	if identity.IsStandalone() {
 		return fmt.Sprintf(
-			"%s. To continue, pause this drive ('%s'), rerun sync with --drive naming only the other drives, "+
+			"To continue, pause this drive ('%s'), rerun sync with --drive naming only the other drives, "+
 				"or start this drive's sync state over with '%s'.",
-			incompatibleErr.Error(),
 			syncPauseDriveCommand(identity.CanonicalID),
 			syncStateResetCommand(identity.CanonicalID),
 		)
 	}
 
-	return fmt.Sprintf(
-		"%s. Managed shortcut mount %s is controlled by its parent drive and OneDrive shortcut. "+
-			"Inspect its state DB at %s, or remove/recreate the shortcut if this persists.",
-		incompatibleErr.Error(),
-		identity.MountID,
-		config.MountStatePath(identity.MountID),
-	)
+	return "This shared folder is managed through its parent drive: remove its shortcut on OneDrive and add it again."
+}
+
+// formatStateStoreIncompatibleMessage is formatStartFailure for the end of a run, whose
+// other failures are said without advice.
+func formatStateStoreIncompatibleMessage(identity *multisync.MountIdentity, err error) string {
+	if err != nil && !syncstore.IsStateStoreIncompatible(err) {
+		return err.Error()
+	}
+
+	return formatStartFailure(identity, err)
 }
 
 func formatStateStoreIncompatibleError(identity *multisync.MountIdentity, err error) error {

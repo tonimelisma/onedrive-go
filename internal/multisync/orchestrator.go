@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
 )
 
 // engineRunner is the interface the Orchestrator uses to run sync passes.
@@ -100,7 +101,10 @@ type OrchestratorConfig struct {
 	Logger                 *slog.Logger
 	ControlSocketPath      string
 	StartWarning           func(StartupWarning)
-	DebugEventHook         func(syncdomain.EngineDebugEvent)
+	// DescribeStartFailure words why a mount did not start and what to do about it,
+	// for the status answer. Nil gives the error alone, as the detail.
+	DescribeStartFailure func(*MountStartupResult) synccontrol.StartFailure
+	DebugEventHook       func(syncdomain.EngineDebugEvent)
 	// ActivityHook receives each finished user-visible file action, tagged
 	// with the mount it happened in. It must not block.
 	ActivityHook func(MountActivity)
@@ -133,11 +137,14 @@ type Orchestrator struct {
 	engineFactory engineFactoryFunc // injectable for tests
 	logger        *slog.Logger
 	perfRuntime   *perf.Runtime
-	// statusMu guards controlMounts, which the control socket reads while a run
-	// changes it.
-	statusMu       gosync.RWMutex
-	controlMounts  []string
-	reconcileTicks func(time.Duration) (<-chan time.Time, func())
+	// statusMu guards controlMounts and controlStartFailures, which the control
+	// socket reads while a run changes them.
+	statusMu      gosync.RWMutex
+	controlMounts []string
+	// controlStartFailures is why each mount that does not run did not start, by
+	// mount ID. The map is replaced, never changed.
+	controlStartFailures map[string]synccontrol.StartFailure
+	reconcileTicks       func(time.Duration) (<-chan time.Time, func())
 	// heartbeat is the loop's progress for the watchdog (LoopAlive);
 	// heartbeatTicks wakes an idle loop to beat. Injectable so tests
 	// control time.

@@ -1950,7 +1950,7 @@ func TestFormatStartupResultMessage_SaysToSignInForEveryReason(t *testing.T) {
 	} {
 		assert.Contains(t, formatStartupResultMessage(&multisync.MountStartupResult{
 			Status: multisync.MountStartupFatal, Err: err,
-		}), "; run 'onedrive-go login' first", err.Error())
+		}), ". Run 'onedrive-go login' first.", err.Error())
 	}
 }
 

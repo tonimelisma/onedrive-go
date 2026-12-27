@@ -1265,6 +1265,14 @@ owners expose the remaining daemon controls above.
 The control-socket protocol is now mount-shaped:
 
 - `GET /v1/status` returns `mounts`, not `drives`
+- `GET /v1/status` includes `start_failures`: for each mount that should sync and did
+  not start, by mount ID, the cause in plain words, what to do about it, and the error
+  itself. The running sync judges them (`watchStartFailure`, with the advice its start
+  warning gives, `TestWatchStartFailure_TheAdviceIsForTheCause`), because `status` can read
+  a state database that the sync refuses. `status` shows such a drive as unavailable, with
+  the cause and the advice in place of its own, and the error only under `--verbose`
+  (`TestStatusRuntimeOverlay_ADriveThatDidNotStartSaysWhy`); `--json` leaves the advice
+  out, since a command can hold a drive's ID (R-3.1.6)
 - `GET /v1/perf` returns per-mount live snapshots keyed by mount ID
 - the CLI status/perf overlay matches those mount IDs against the runtime mount
   rows it renders

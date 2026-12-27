@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"strings"
@@ -269,8 +270,9 @@ func printDriveLifecycleStatus(w io.Writer, layout statusDriveTextLayout, drive 
 			return err
 		}
 	}
-	if drive.RecoveryAction != "" && drive.RecoveryAction != drive.StateDetail {
-		if err := writef(w, "%sAction: %s\n", layout.detailIndent, drive.RecoveryAction); err != nil {
+	action := cmp.Or(drive.StartAction, drive.RecoveryAction)
+	if action != "" && action != drive.StateDetail {
+		if err := writef(w, "%sAction: %s\n", layout.detailIndent, action); err != nil {
 			return err
 		}
 	}

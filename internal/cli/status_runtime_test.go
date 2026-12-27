@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -142,6 +143,50 @@ func TestStatusRuntimeOverlayApplyAndSummary(t *testing.T) {
 	summary := newStatusOutput(accounts).Summary
 	assert.Equal(t, "watch", summary.RuntimeOwner)
 	assert.Equal(t, 2, summary.RuntimeActiveDrives)
+}
+
+// A drive that the running watch could not start says why, not only what its last sync
+// recorded. The cause and what to do about it are the running sync's words, also where
+// the state database, as status reads it, would say something else.
+//
+// Validates: R-2.3.3
+func TestStatusRuntimeOverlay_ADriveThatDidNotStartSaysWhy(t *testing.T) {
+	t.Parallel()
+
+	accounts := []statusAccount{{Drives: []statusDrive{
+		{InternalID: "stopped", State: driveStateReady, SyncState: &syncStateInfo{ConditionCount: 1}},
+		{InternalID: "unusable", State: driveStateReady, SyncState: &syncStateInfo{StoreVersion: storeVersionOlder}},
+		{InternalID: "runs", State: driveStateReady, SyncState: &syncStateInfo{}},
+	}}}
+	applyStatusRuntimeOverlay(accounts, statusRuntimeOverlay{
+		ownerMode:    synccontrol.OwnerModeWatch,
+		activeMounts: map[string]struct{}{"runs": {}},
+		startFailures: map[string]synccontrol.StartFailure{
+			"stopped":  {Cause: "the local disk is full", Action: "It keeps trying.", Detail: "open personal:id: no space"},
+			"unusable": {Cause: "its database is damaged", Action: "Reset it."},
+		},
+	})
+	drives := accounts[0].Drives
+
+	var out bytes.Buffer
+	require.NoError(t, printDriveStatus(&out, &drives[0], 0))
+	assert.Contains(t, out.String(), "Status: Unavailable\n")
+	assert.Contains(t, out.String(), "Reason: The running sync could not start it: the local disk is full. ")
+	assert.Contains(t, out.String(), "Action: It keeps trying.\n")
+	assert.Contains(t, out.String(), "Detail: open personal:id: no space\n")
+	out.Reset()
+	require.NoError(t, printDriveStatus(&out, &drives[1], 0))
+	assert.Contains(t, out.String(), "could not start it: its database is damaged. ")
+	assert.Contains(t, out.String(), "Action: Reset it.\n")
+	assert.Equal(t, 1, strings.Count(out.String(), "Action:"), out.String())
+	assert.Equal(t, driveStateReady, drives[2].State)
+
+	dropStatusDebugDetail(accounts)
+	out.Reset()
+	require.NoError(t, printStatusJSON(&out, accounts))
+	assert.Contains(t, out.String(), `"state_reason": "start_failed"`)
+	assert.NotContains(t, out.String(), "personal:id", "the error is for --verbose: it can hold the ID of a drive")
+	assert.NotContains(t, out.String(), "Reset it.", "and so can a command")
 }
 
 // Validates: R-2.3.3
