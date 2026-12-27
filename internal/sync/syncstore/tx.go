@@ -28,10 +28,10 @@ type sqlTxRunner interface {
 // the context it began with, once, when it ends: on Commit, whether or not the
 // commit succeeded (database/sql marks the transaction done before it asks the
 // driver to commit, and a commit refused for an ended context leaves the
-// rollback to the context's watcher), or on a Rollback that ended it. The
-// Rollback every store function defers after its Commit returns
-// sql.ErrTxDone and records nothing. A perfTx belongs to the goroutine that
-// began it, like the function that defers its rollback.
+// rollback to the context's watcher), or on the Rollback without one. After
+// a Commit, the Rollback every store function defers returns sql.ErrTxDone and
+// records nothing. A perfTx belongs to the goroutine that began it, like the
+// function that defers its rollback.
 type perfTx struct {
 	*sql.Tx
 	collector *perf.Collector
@@ -75,14 +75,22 @@ func (tx *perfTx) Commit() error {
 	return nil
 }
 
+// errTxStopped is a transaction that the end of its context ended first.
+var errTxStopped = errors.New("transaction stopped")
+
+// Rollback fails with errTxStopped and the context's error when that has ended
+// the transaction first, for the same reason as Commit: a query on it said only
+// that it is done.
 func (tx *perfTx) Rollback() error {
 	if tx == nil || tx.Tx == nil {
 		return nil
 	}
 
+	committed := tx.recorded
 	err := tx.Tx.Rollback()
-	if !errors.Is(err, sql.ErrTxDone) {
-		tx.record()
+	tx.record()
+	if ended := tx.ended(); ended != nil && !committed && errors.Is(err, sql.ErrTxDone) {
+		err = fmt.Errorf("%w: %w", errTxStopped, ended)
 	}
 	if err != nil {
 		return fmt.Errorf("rollback transaction: %w", err)
@@ -92,7 +100,9 @@ func (tx *perfTx) Rollback() error {
 }
 
 // finalizeTxRollback reports rollback failures on the function's returned
-// error while still allowing successful commits to suppress sql.ErrTxDone.
+// error while still allowing successful commits to suppress sql.ErrTxDone. That
+// a stop ended the transaction is added only where nothing else is known: err
+// that has a reason of its own is no stop.
 func finalizeTxRollback(err error, tx txRollbacker, action string) error {
 	if tx == nil {
 		return err
@@ -100,6 +110,10 @@ func finalizeTxRollback(err error, tx txRollbacker, action string) error {
 
 	rollbackErr := tx.Rollback()
 	if rollbackErr == nil || errors.Is(rollbackErr, sql.ErrTxDone) {
+		return err
+	}
+
+	if errors.Is(rollbackErr, errTxStopped) && err != nil && !errors.Is(err, sql.ErrTxDone) {
 		return err
 	}
 

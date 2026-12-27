@@ -150,6 +150,56 @@ func TestPerfTx_ACommitAfterTheEndOfItsContextSaysSo(t *testing.T) {
 	require.ErrorIs(t, tx.Commit(), context.Canceled)
 }
 
+// So does a query: it finds the transaction done, and the deferred rollback says
+// why. The transaction is recorded like every other.
+//
+// Validates: R-2.8.3, R-6.6.15
+func TestPerfTx_AQueryAfterTheEndOfItsContextSaysSo(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	collector := perf.NewCollector(nil)
+	ctx, cancel := context.WithCancel(perf.WithCollector(t.Context(), collector))
+	tx, err := beginPerfTx(ctx, store.db)
+	require.NoError(t, err)
+	cancel()
+	var queryErr error
+	require.Eventually(t, func() bool {
+		_, queryErr = tx.ExecContext(t.Context(), `SELECT 1`)
+
+		return errors.Is(queryErr, sql.ErrTxDone)
+	}, synctest.EventWait, time.Millisecond, "the watcher rolls it back")
+
+	require.ErrorIs(t, finalizeTxRollback(queryErr, tx, "rollback test tx"), context.Canceled)
+	assert.Equal(t, 1, collector.Snapshot().DBTransactionCount)
+}
+
+// A query that failed for a reason of its own keeps it, also when a stop ended
+// the transaction before its rollback: read as the stop, a failure of the store
+// would never be told.
+//
+// Validates: R-2.8.3
+func TestPerfTx_AFailedQueryIsNotReadAsTheStopThatFollows(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	tx, err := beginPerfTx(ctx, store.db)
+	require.NoError(t, err)
+	_, queryErr := tx.ExecContext(ctx, `SELECT abs(-9223372036854775807 - 1)`)
+	require.ErrorContains(t, queryErr, "integer overflow")
+	cancel()
+	require.Eventually(t, func() bool {
+		_, execErr := tx.ExecContext(t.Context(), `SELECT 1`)
+
+		return errors.Is(execErr, sql.ErrTxDone)
+	}, synctest.EventWait, time.Millisecond, "the watcher rolls it back")
+
+	err = finalizeTxRollback(queryErr, tx, "rollback test tx")
+	require.ErrorIs(t, err, queryErr)
+	require.NotErrorIs(t, err, context.Canceled)
+}
+
 // A commit refused because the transaction's context ended leaves the
 // rollback to database/sql's context watcher, so the deferred rollback either
 // returns sql.ErrTxDone or rolls back itself. Either way the transaction is
