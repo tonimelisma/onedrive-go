@@ -535,12 +535,12 @@ func dirEntryKind(d fs.DirEntry) syncdomain.ObservedKind {
 
 // CheckSyncRoot returns nil when syncRoot is a folder, and an error wrapping
 // ErrMountRootUnavailable otherwise. Only a look that found no folder there says that it
-// is missing; a look that failed says why.
+// is missing (ErrSyncRootGone); a look that failed says why.
 func CheckSyncRoot(syncRoot string) error {
 	err := localpath.CheckDir(syncRoot)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
-		return fmt.Errorf("%w: %s is missing or is not a folder", syncdomain.ErrMountRootUnavailable, syncRoot)
+		return fmt.Errorf("%w: %s is missing or is not a folder", syncdomain.ErrSyncRootGone, syncRoot)
 	case err != nil:
 		return fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
 	}

@@ -410,41 +410,33 @@ func (o *LocalObserver) removeWatch(fsPath, dbRelPath string) {
 
 // reportWatchAddFailure reports a directory the watcher could not add. Once
 // a resource limit is reached every new directory fails the same way, so each
-// cause is warned once with its fix. Any other failure is said once for each
+// limit is warned once with its fix. Any other failure is said once for each
 // folder while it lasts (the safety scan still covers those folders). A descriptor limit, and
 // any limit met before every folder was asked for, ends the watching instead:
 // it is recorded in watchUnavailable, and the runtime warns.
 func (o *LocalObserver) reportWatchAddFailure(msg, dbRelPath string, addErr error) {
-	cause, ok := classifyWatchAddError(addErr)
-	if !ok {
+	limit, fix := WatchLimit(addErr)
+	switch _, reported := o.reportedWatchLimits[limit]; {
+	case limit == "":
 		if o.scanLog.skips.note(dbRelPath, addErr.Error()) {
 			o.logger.Info("cannot watch a folder; changes in it will be noticed only by the periodic rescan",
 				slog.String("path", dbRelPath), slog.Any("error", addErr))
 		}
-		return
-	}
-
-	if watchCauseStopsWatching(cause) || !o.watchesTree {
+	case isOutOfFiles(addErr) || !o.watchesTree:
 		if o.watchUnavailable == nil {
 			o.logger.Debug(msg, slog.String("path", dbRelPath), slog.Any("error", addErr))
-			o.watchUnavailable = &localWatchUnavailableError{cause: cause, err: addErr}
+			o.watchUnavailable = addErr
 		}
-
-		return
+	case !reported:
+		if o.reportedWatchLimits == nil {
+			o.reportedWatchLimits = make(map[string]struct{})
+		}
+		o.reportedWatchLimits[limit] = struct{}{}
+		o.logger.Warn("Cannot watch new folders for changes ("+limit+"); "+
+			"changes in new folders will be noticed only by the periodic rescan. To fix: "+fix,
+			slog.String("path", dbRelPath),
+		)
 	}
-
-	if _, reported := o.reportedWatchCauses[cause]; reported {
-		return
-	}
-	if o.reportedWatchCauses == nil {
-		o.reportedWatchCauses = make(map[WatchUnavailableCause]struct{})
-	}
-	o.reportedWatchCauses[cause] = struct{}{}
-	o.logger.Warn("Cannot watch new folders for changes ("+WatchUnavailableReason(cause)+"); "+
-		"changes in new folders will be noticed only by the periodic rescan. "+
-		"To fix: "+WatchUnavailableFix(cause),
-		slog.String("path", dbRelPath),
-	)
 }
 
 // runSafetyScan performs a full filesystem scan as a safety net for events

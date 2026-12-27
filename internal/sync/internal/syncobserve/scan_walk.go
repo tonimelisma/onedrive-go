@@ -168,11 +168,8 @@ func (o *LocalObserver) countWatchedEntries(scan *fullScan, entries int) error {
 	if o.activeWatcher == nil || o.descriptorBudget <= 0 || projected <= o.descriptorBudget {
 		return nil
 	}
-	o.watchUnavailable = &localWatchUnavailableError{
-		cause: watchCauseDescriptorBudget,
-		err: fmt.Errorf("watching needs more than %d open files; the budget is %d (half the open-file limit)",
-			projected, o.descriptorBudget),
-	}
+	o.watchUnavailable = fmt.Errorf("%w: at least %d, of a budget of %d (half the open-file limit)",
+		errDescriptorBudget, projected, o.descriptorBudget)
 
 	return o.watchUnavailable
 }

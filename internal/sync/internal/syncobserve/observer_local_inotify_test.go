@@ -67,8 +67,7 @@ func TestWatchTree_ENOSPC_ReturnsWatchLimitExhausted(t *testing.T) {
 	err := watchTree(t, obs, watcher, syncfixture.MustOpenSyncTree(t, root))
 
 	require.Error(t, err)
-	assert.ErrorIs(t, err, errLocalWatchUnavailable,
-		"expected errLocalWatchUnavailable, got: %v", err)
+	assert.ErrorIs(t, err, syscall.ENOSPC)
 }
 
 // Validates: R-2.1.2
@@ -87,7 +86,7 @@ func TestWatch_ENOSPCAtTheStartLeavesNoWatch(t *testing.T) {
 	err := watchUntilUnavailable(t, obs, watcher, syncfixture.MustOpenSyncTree(t, root))
 
 	require.Error(t, err)
-	require.ErrorIs(t, err, errLocalWatchUnavailable)
+	require.ErrorIs(t, err, syscall.ENOSPC)
 }
 
 // Validates: R-2.8.22
@@ -110,7 +109,7 @@ func TestWatchTree_NonENOSPC_ContinuesNormally(t *testing.T) {
 	})
 	err := watchTree(t, obs, watcher, syncfixture.MustOpenSyncTree(t, root))
 
-	// Non-ENOSPC errors should NOT return errLocalWatchUnavailable.
+	// One folder that cannot be watched does not end the watching.
 	require.NoError(t, err) // walks continue, failures are just logged
 	assert.Empty(t, watcher.removed, "ordinary add failures take no watch away")
 	assert.Contains(t, obs.watchedDirs.paths(), filepath.Clean(root), "successful watches should remain installed")
@@ -150,7 +149,7 @@ func (w *permErrWatcher) Close() error {
 }
 
 // ---------------------------------------------------------------------------
-// Watch returns errLocalWatchUnavailable
+// Watch returns why it cannot watch
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.22
@@ -177,8 +176,7 @@ func TestWatch_ENOSPC_ReturnsWatchLimitExhausted(t *testing.T) {
 	})
 
 	require.Error(t, err)
-	assert.ErrorIs(t, err, errLocalWatchUnavailable,
-		"Watch should return errLocalWatchUnavailable, got: %v", err)
+	assert.ErrorIs(t, err, syscall.ENOSPC)
 }
 
 // ---------------------------------------------------------------------------

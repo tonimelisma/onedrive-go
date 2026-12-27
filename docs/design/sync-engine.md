@@ -1677,7 +1677,7 @@ run (`handleWatchObserverError`), whatever the reason: a panic, a sync folder th
 is gone, a login that has ended, no error at all
 (`TestLoop_AnObserverThatEndsEndsTheRun`). An observer waits for what can pass by
 itself and does not end with it: the remote watch retries, and the local one
-falls back to periodic full scans while the system has no watches left. What it
+falls back to periodic full scans while there can be no watcher. What it
 does end with leaves the mount seeing one side only, half-blind while its
 status still read healthy. Failing the mount is recoverable, and multisync's
 `MountRunner` already isolates a mount failure. Silently observing nothing is
