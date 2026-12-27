@@ -1185,8 +1185,10 @@ func TestTransferManager_DownloadIntoAReadOnlyFolderNamesThePartialOnce(t *testi
 func TestTransferManager_Upload_Success(t *testing.T) {
 	t.Parallel()
 
+	var sentMtime time.Time
 	ul := &tmMockUploader{
-		uploadFn: func(_ context.Context, _ driveid.ID, _, _ string, content io.ReaderAt, size int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
+		uploadFn: func(_ context.Context, _ driveid.ID, _, _ string, content io.ReaderAt, size int64, mtime time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
+			sentMtime = mtime
 			return tmUploadedItem(t, "item-1", content, size), nil
 		},
 	}
@@ -1203,11 +1205,11 @@ func TestTransferManager_Upload_Success(t *testing.T) {
 	require.NoError(t, err, "UploadFile")
 
 	assert.Equal(t, "item-1", result.Item.ID)
-	assert.NotEmpty(t, result.LocalHash, "LocalHash should not be empty")
-
-	// Verify Size and Mtime are populated (fix #4).
+	assert.Equal(t, tmHashBytes([]byte("upload data")), result.Item.QuickXorHash)
 	assert.Equal(t, int64(11), result.Size)
-	assert.False(t, result.Mtime.IsZero(), "Mtime should not be zero")
+	info, err := os.Stat(localPath)
+	require.NoError(t, err)
+	assert.True(t, info.ModTime().Equal(sentMtime), "the file's own modification time")
 }
 
 // Validates: R-5.5.2
@@ -1786,7 +1788,7 @@ func TestRemovePartialIfNotCanceled(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "test.partial")
 		require.NoError(t, os.WriteFile(path, []byte("data"), 0o600))
 
-		tm.removePartialIfNotCanceled(t.Context(), LocalTarget(), path)
+		tm.removePartialIfNotCanceled(t.Context(), newLocalTarget(), path)
 
 		_, err := os.Stat(path)
 		assert.True(t, os.IsNotExist(err), "expected file to be removed")
@@ -1801,7 +1803,7 @@ func TestRemovePartialIfNotCanceled(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		tm.removePartialIfNotCanceled(ctx, LocalTarget(), path)
+		tm.removePartialIfNotCanceled(ctx, newLocalTarget(), path)
 
 		_, err := os.Stat(path)
 		assert.NoError(t, err, "expected file to be preserved")
@@ -1811,7 +1813,7 @@ func TestRemovePartialIfNotCanceled(t *testing.T) {
 		t.Parallel()
 
 		// Should not panic when file doesn't exist.
-		tm.removePartialIfNotCanceled(t.Context(), LocalTarget(), "/nonexistent/path.partial")
+		tm.removePartialIfNotCanceled(t.Context(), newLocalTarget(), "/nonexistent/path.partial")
 	})
 }
 
@@ -2376,7 +2378,7 @@ func TestDownloadToFile_SetsTheGivenModificationTimeAndLeavesAZeroOneAlone(t *te
 
 			dir := filepath.Join(t.TempDir(), "folder")
 			require.NoError(t, os.Mkdir(dir, 0o700))
-			target := &recordingTarget{TargetFS: LocalTarget()}
+			target := &recordingTarget{TargetFS: newLocalTarget()}
 			tm := newTestTM(tmDownloadWriting(content), &tmMockUploader{}, nil)
 			targetPath := filepath.Join(dir, "f.txt")
 
@@ -2405,7 +2407,7 @@ func TestDownloadToFile_FsyncFailureKeepsTheTargetAbsent(t *testing.T) {
 	tm.syncFile = func(*os.File) error { return syscall.EIO }
 
 	_, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath,
-		DownloadOpts{RemoteHash: tmHashBytes(content), Target: LocalTarget()})
+		DownloadOpts{RemoteHash: tmHashBytes(content), Target: newLocalTarget()})
 
 	// A download whose bytes may not be on disk is never published: the
 	// next pass would trust the synced state for a file a power cut can empty.
@@ -2434,7 +2436,7 @@ func TestDownloadToFile_ParentRefusalStopsBeforeAnyWrite(t *testing.T) {
 	targetPath := filepath.Join(t.TempDir(), "moved-away", "f.txt")
 
 	_, err := newTestTM(dl, &tmMockUploader{}, nil).DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath,
-		DownloadOpts{Target: refusingParentTarget{TargetFS: LocalTarget()}})
+		DownloadOpts{Target: refusingParentTarget{TargetFS: newLocalTarget()}})
 	require.ErrorIs(t, err, errParentGone)
 	assert.Zero(t, downloads)
 	assert.NoDirExists(t, filepath.Dir(targetPath), "a parent the plan did not observe is never created")
@@ -2776,12 +2778,14 @@ type tmItemSessionUploader struct {
 	tmMockUploader
 	createForItem func()
 	ifMatches     []string
+	mtimes        []time.Time
 }
 
 func (m *tmItemSessionUploader) CreateUploadSessionForItem(
-	_ context.Context, _ driveid.ID, _, ifMatch string, _ int64, _ time.Time,
+	_ context.Context, _ driveid.ID, _, ifMatch string, _ int64, mtime time.Time,
 ) (*graph.UploadSession, error) {
 	m.ifMatches = append(m.ifMatches, ifMatch)
+	m.mtimes = append(m.mtimes, mtime)
 	if m.createForItem != nil {
 		m.createForItem()
 	}
@@ -3215,11 +3219,12 @@ func TestUploadFileToItem_CountsInThePerfRecordAndKeepsTheFilesMtime(t *testing.
 	}}
 	collector := perf.NewCollector(nil)
 
-	result, err := newTestTM(&tmMockDownloader{}, ul, NewSessionStore(dir, slog.Default())).
+	_, err = newTestTM(&tmMockDownloader{}, ul, NewSessionStore(dir, slog.Default())).
 		UploadFileToItem(perf.WithCollector(t.Context(), collector), driveid.New("d1"), "item-1", localPath, UploadOpts{})
 
 	require.NoError(t, err)
-	assert.True(t, info.ModTime().Equal(result.Mtime), "the file's own modification time")
+	require.Len(t, ul.mtimes, 1)
+	assert.True(t, info.ModTime().Equal(ul.mtimes[0]), "the file's own modification time")
 	snapshot := collector.Snapshot()
 	assert.Equal(t, 1, snapshot.UploadCount)
 	assert.Equal(t, int64(len(data)), snapshot.UploadBytes)
