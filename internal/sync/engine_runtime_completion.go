@@ -55,7 +55,7 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 // applyCompletion applies what became of a step, a scope's trial or not, and
 // returns the steps that a trial's success released. A failure is recorded and
 // closes scopes the same way whoever met it; what a trial adds is what its end
-// does to its scope: a success opens it (releaseScopeBatch), a failure that is
+// does to its scope: a success opens it (openScope), a failure that is
 // evidence of it closes it again, and anything else says nothing about it
 // (rearmAfterTrial).
 func (flow *engineFlow) applyCompletion(
@@ -69,7 +69,7 @@ func (flow *engineFlow) applyCompletion(
 		if err := flow.applyCompletionSuccess(ctx, r); err != nil {
 			return nil, flow.failAfterControlStateError(r, err)
 		}
-		return flow.releaseScopeBatch(ctx, r.Trial, r.TrialGeneration), nil
+		return flow.openScope(ctx, r.Trial, r.TrialGeneration), nil
 	case errclass.ClassShutdown:
 		flow.endAction(r.StepWork, "shutdown action completion")
 		return nil, nil
@@ -167,9 +167,8 @@ func (flow *engineFlow) applyCompletionSuccess(
 	ctx context.Context,
 	r *syncexec.Completion,
 ) error {
-	if flow.sched.Finished(r.StepWork) {
-		flow.noteColdStartSuccess(r.StepWork)
-	}
+	flow.countAnswer(r.StepWork)
+	flow.sched.Finished(r.StepWork)
 	flow.results.succeeded++
 	delete(flow.results.open, r.ID)
 	flow.sched.EndWait(r.StepWork)

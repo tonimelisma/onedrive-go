@@ -83,12 +83,12 @@ func TestErrnoShim_DownloadFailuresAreClassifiedThenHeal(t *testing.T) {
 				assert.Len(t, rows, fsShimFileCount, "every download is retry work")
 				assert.Empty(t, waiting)
 			} else {
-				// A fresh plan slow-starts with syncsched.ColdStartInitialAllowance
+				// A fresh plan begins with syncsched.PaceAtStart
 				// downloads in flight (R-6.8.25); those meet the full disk,
 				// the scope activates and takes the rest back before a
 				// worker reaches it, so fewer than fsShimFileCount fail.
 				assert.Positive(t, report.Failed, "errors: %v", report.Errors)
-				assert.LessOrEqual(t, report.Failed, syncsched.ColdStartInitialAllowance,
+				assert.LessOrEqual(t, report.Failed, syncsched.PaceAtStart,
 					"only the downloads in flight when the disk was found full fail; errors: %v", report.Errors)
 				assert.Contains(t, scopes, tc.scope)
 				assert.Len(t, scopes, 1, "one scope, not one per file")

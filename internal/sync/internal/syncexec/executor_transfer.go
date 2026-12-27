@@ -45,7 +45,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 	var placed os.FileInfo
 	opts := work.download()
 	opts.Target = syncDownloadTarget{Root: e.syncTree}
-	opts.Progress = e.transferBytes(work)
+	opts.Progress = e.downloadBytes(work)
 	opts.ReadyToPublish = func(partial string) error {
 		file, err := e.syncTree.Lstat(partial)
 		if err != nil {
@@ -318,6 +318,8 @@ func (e *Executor) uploadOpts(ctx context.Context, work *StepWork, source string
 	return driveops.UploadOpts{
 		Changes: func(changes bool) error {
 			if !changes {
+				// Content is asked for once the item and its session are there.
+				e.answered()
 				e.goOut()
 				return nil
 			}

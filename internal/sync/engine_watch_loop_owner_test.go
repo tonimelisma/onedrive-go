@@ -630,7 +630,7 @@ func TestWatchRuntime_AShortcutGoesWithItsFolderDeletedHere(t *testing.T) {
 
 // Validates: R-2.8.3, R-6.8.25
 //
-// Work is queued, the slow start lets none of it begin, and no worker has an
+// Work is queued, the drive's pace lets none of it begin, and no worker has an
 // action whose end would make room. A watch would wait on that until somebody
 // stopped it; it ends with an error instead.
 func TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun(t *testing.T) {
@@ -653,10 +653,10 @@ func TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun(t *testing.T) {
 				})
 			}
 
-			// The slow start counts as many as it allows, and none runs.
-			rt.sched.ResetColdStart(8)
-			for id := range int64(syncsched.ColdStartInitialAllowance) {
-				rt.sched.LoseColdStartRoomForTest(upload(id + 1))
+			// The drive's pace counts as many as it allows, and none runs.
+			rt.sched.Install(8, nil)
+			for id := range int64(syncsched.PaceAtStart) {
+				rt.sched.LoseRoomForTest(upload(id + 1))
 			}
 			rt.replaceOutbox([]*syncexec.StepWork{upload(3)})
 

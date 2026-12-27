@@ -21,8 +21,8 @@ import (
 // A one-shot model run runs in virtual time: inside a testing/synctest
 // bubble, where the clock moves only when every goroutine of the run is
 // durably blocked, and then straight to the next instant one of them waits
-// for. A storm's 30-second Retry-After, a retry backoff and a ramp's
-// admission instant cost no wall time, and which goroutine runs next no
+// for. A storm's 30-second Retry-After, a retry backoff and a
+// scope's trial cost no wall time, and which goroutine runs next no
 // longer depends on how long the host took to get there. Every goroutine the
 // run starts is in the bubble: the engine's, the store's (modernc SQLite is
 // Go code over file syscalls, and a goroutine in a syscall only holds the
