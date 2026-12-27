@@ -3,7 +3,6 @@ package syncstore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -133,11 +132,7 @@ func (s *SyncStore) ReadLook(ctx context.Context, o *LookOptions) (_ syncdecide.
 		return known, nil, fmt.Errorf("syncstore: beginning a look: %w", err)
 	}
 	// The temporary tables go with the transaction, which changes nothing else.
-	defer func() {
-		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) && err == nil {
-			err = fmt.Errorf("syncstore: ending a look: %w", rollbackErr)
-		}
-	}()
+	defer func() { err = finalizeTxRollback(err, tx, "syncstore: ending a look") }()
 	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
 	if err != nil {
 		return known, nil, err
