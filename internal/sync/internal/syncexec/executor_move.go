@@ -66,7 +66,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 	if err := e.note(ctx, work, note); err != nil {
 		return e.failed(work, fmt.Errorf("recording the move of %s: %w", work.OldPath, err), syncdomain.PermissionCapabilityUnknown)
 	}
-	err := e.renameLocal(ctx, work, source, dest, isLocalSpellingOnlyMove(work.OldPath, work.Path))
+	renamed, err := e.renameLocal(ctx, work, source, dest, isLocalSpellingOnlyMove(work.OldPath, work.Path))
 	if err != nil {
 		if errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
 			// The rename found the destination taken: an entry took it after
@@ -93,37 +93,31 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 
 	e.logger.Debug("local move complete", slog.String("from", work.OldPath), slog.String("to", work.Path))
 
-	return e.movedHere(work, dest)
+	return movedHere(work, renamed)
 }
 
-// movedHere is what a rename left at dest: what was known of the entry, and
-// the change time the rename gave a file. rename(2) keeps the inode, birth time, content
-// and mtime, but updates the inode change time on Linux filesystems; recorded
-// as it was before, the next scan would see metadata drift.
+// movedHere is what a rename left: what was known of the entry, and the change
+// time the rename gave a file. rename(2) keeps the inode, birth time, content and
+// mtime, but updates the inode change time on Linux filesystems; recorded as it
+// was before, the next scan would see metadata drift.
 //
-// The time is taken only from the entry that has the moved file's identity. An
-// entry swapped in at dest after the rename leaves the recorded facts as they
-// were, which the next scan re-reads instead of trusting. dest is the
-// destination's rooted spelling on disk.
-func (e *Executor) movedHere(work *StepWork, dest string) Outcome {
+// The time is of renamed, the entry as the rename left it
+// (synctree.Root.RenameNoReplace), so an edit made since then has a later one,
+// also when it set the file's time back. It is taken only from the entry that
+// has the moved file's identity. Otherwise, as after a second rename that
+// respelled the name, the recorded facts stay as they were, which the next scan
+// re-reads instead of trusting.
+func movedHere(work *StepWork, renamed os.FileInfo) Outcome {
 	moved := Outcome{Facts: work.Step.Before.Facts}
 	recorded := &moved.Facts
-	if work.Step.Type != syncdomain.ItemTypeFile || !recorded.HasIdentity {
+	if work.Step.Type != syncdomain.ItemTypeFile || !recorded.HasIdentity || renamed == nil {
 		return moved
 	}
-	info, err := e.syncTree.Lstat(dest)
-	if err != nil {
-		e.logger.Debug("moved file change time unavailable",
-			slog.String("path", work.Path),
-			slog.Any("error", err),
-		)
-		return moved
-	}
-	identity, ok := synctree.IdentityFromFileInfo(info)
+	identity, ok := synctree.IdentityFromFileInfo(renamed)
 	if !ok || !synctree.SameIdentity(recorded.Identity, identity) {
 		return moved
 	}
-	recorded.ChangeTime = cmp.Or(syncdomain.FileChangeTime(info), recorded.ChangeTime)
+	recorded.ChangeTime = cmp.Or(syncdomain.FileChangeTime(renamed), recorded.ChangeTime)
 
 	return moved
 }
@@ -150,13 +144,16 @@ func (e *Executor) movedHere(work *StepWork, dest string) Outcome {
 // A move that happened but left its old name (the system refused the
 // no-replace flag, and the entry linked or copied to newPath could not be
 // unlinked from oldPath) says so in work.nameLeft, so that name is the move's
-// known leftover and never uploaded as a new file (R-2.12.9).
-func (e *Executor) renameLocal(ctx context.Context, work *StepWork, oldPath, newPath string, spellingOnly bool) error {
-	err := e.syncTree.RenameNoReplace(oldPath, newPath)
+// known leftover and never uploaded as a new file (R-2.12.9). It returns the
+// entry as the rename left it, nil when that is not known.
+func (e *Executor) renameLocal(
+	ctx context.Context, work *StepWork, oldPath, newPath string, spellingOnly bool,
+) (os.FileInfo, error) {
+	renamed, err := e.syncTree.RenameNoReplace(oldPath, newPath)
 	if spellingOnly && errors.Is(err, synctree.ErrTargetExists) && e.namesOneLocalEntry(oldPath, newPath) {
 		e.logger.Debug("both spellings name one local entry, renaming it in place",
 			slog.String("from", oldPath), slog.String("to", newPath))
-		err = e.syncTree.Rename(oldPath, newPath)
+		renamed, err = e.syncTree.Rename(oldPath, newPath)
 	}
 
 	switch {
@@ -166,17 +163,17 @@ func (e *Executor) renameLocal(ctx context.Context, work *StepWork, oldPath, new
 			slog.String("path", newPath), slog.String("old_path", oldPath), slog.Any("error", err))
 		left := work.Step.Before.On()
 		work.nameLeft = &left
-		return nil
+		return renamed, nil
 	case errors.Is(err, synctree.ErrTargetExists):
-		return fmt.Errorf("%w: local move destination %s was taken before the move: %w",
+		return nil, fmt.Errorf("%w: local move destination %s was taken before the move: %w",
 			syncdomain.ErrActionPreconditionChanged, newPath, err)
 	case err != nil:
-		return err //nolint:wrapcheck // synctree names both paths
+		return nil, err //nolint:wrapcheck // synctree names both paths
 	case !spellingOnly:
-		return nil
+		return renamed, nil
 	}
 
-	return e.respellLocal(ctx, work, newPath)
+	return renamed, e.respellLocal(ctx, work, newPath)
 }
 
 // namesOneLocalEntry reports whether oldPath and newPath name one entry, as

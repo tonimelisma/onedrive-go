@@ -39,9 +39,9 @@ func TestRoot_WhatItChangesIsOnTheDiskWhenItReturns(t *testing.T) {
 		{"remove an empty folder", func(r *synctree.Root) error { return r.RemoveEmptyDirNoFollow("from/d") }, []string{"from"}},
 		{"remove a tree", func(r *synctree.Root) error { return r.RemoveAll("from") }, []string{"."}},
 		{"remove a checked file", func(r *synctree.Root) error { return r.RemoveVerifiedRegularFile("from/a.txt", keep) }, []string{"from"}},
-		{"rename", func(r *synctree.Root) error { return r.Rename("from/a.txt", "to/a.txt") }, []string{"from", "to"}},
-		{"rename in a folder", func(r *synctree.Root) error { return r.Rename("from/a.txt", "from/b.txt") }, []string{"from"}},
-		{"rename to a free name", func(r *synctree.Root) error { return r.RenameNoReplace("from/d", "d") }, []string{"from", "."}},
+		{"rename", func(r *synctree.Root) error { return failureOf(r.Rename("from/a.txt", "to/a.txt")) }, []string{"from", "to"}},
+		{"rename in a folder", func(r *synctree.Root) error { return failureOf(r.Rename("from/a.txt", "from/b.txt")) }, []string{"from"}},
+		{"rename to a free name", func(r *synctree.Root) error { return failureOf(r.RenameNoReplace("from/d", "d")) }, []string{"from", "."}},
 		{"rename by way of another name", func(r *synctree.Root) error {
 			return r.RenameWithTemporarySibling("from/a.txt", "from/A.txt", ".tmp", 1)
 		}, []string{"from"}},
@@ -60,6 +60,36 @@ func TestRoot_WhatItChangesIsOnTheDiskWhenItReturns(t *testing.T) {
 				return relErr //nolint:wrapcheck // the test's own
 			})))
 			assert.ElementsMatch(t, c.folders, flushed)
+		})
+	}
+}
+
+// Validates: R-2.2.4
+//
+// A rename answers with the file as it left it: what a user writes to the file
+// while the folders are flushed is not in the answer.
+func TestRoot_ARenameAnswersWithTheFileAsItLeftIt(t *testing.T) {
+	t.Parallel()
+
+	for name, rename := range map[string]func(r *synctree.Root, from, to string) (os.FileInfo, error){
+		"over what is there": (*synctree.Root).Rename,
+		"to a free name":     (*synctree.Root).RenameNoReplace,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := treeWithAFileAndAFolder(t)
+			before, err := os.Stat(filepath.Join(dir, "from", "a.txt"))
+			require.NoError(t, err)
+			root, err := synctree.Open(dir)
+			require.NoError(t, err)
+			left, err := rename(root.WithDirSyncForTest(func(string) error {
+				return os.WriteFile(filepath.Join(dir, "to", "a.txt"), []byte("what the user wrote since"), 0o600)
+			}), "from/a.txt", "to/a.txt")
+			require.NoError(t, err)
+
+			assert.Equal(t, before.Size(), left.Size())
+			assert.True(t, synctree.SameFile(before, left))
 		})
 	}
 }
@@ -105,3 +135,6 @@ func treeWithAFileAndAFolder(t *testing.T) string {
 
 	return dir
 }
+
+// failureOf drops what a rename says beside its failure.
+func failureOf(_ os.FileInfo, err error) error { return err }

@@ -69,7 +69,7 @@ func TestRoot_Rename_ThroughSymlinkedAncestorFailsAndPreservesTarget(t *testing.
 	f.writeOutside(t, "src.txt", "SOURCE")
 	f.writeOutside(t, "victim.txt", "PRECIOUS")
 
-	err := f.root.Rename("alias/src.txt", "alias/victim.txt")
+	_, err := f.root.Rename("alias/src.txt", "alias/victim.txt")
 	require.Error(t, err, "rename through a symlinked ancestor must fail closed")
 
 	f.requireOutsideContent(t, "victim.txt", "PRECIOUS")
@@ -88,11 +88,13 @@ func TestRoot_RenameNoReplace_ThroughSymlinkedAncestorFailsAndPreservesTarget(t 
 	f.writeOutside(t, "src.txt", "SOURCE")
 	require.NoError(t, os.WriteFile(filepath.Join(f.rootDir, "inside.txt"), []byte("INSIDE"), 0o600))
 
-	require.ErrorIs(t, f.root.RenameNoReplace("alias/src.txt", "moved.txt"), ErrUnsafePath)
+	_, moveErr := f.root.RenameNoReplace("alias/src.txt", "moved.txt")
+	require.ErrorIs(t, moveErr, ErrUnsafePath)
 	f.requireOutsideContent(t, "src.txt", "SOURCE")
 	assert.NoFileExists(t, filepath.Join(f.rootDir, "moved.txt"))
 
-	require.ErrorIs(t, f.root.RenameNoReplace("inside.txt", "alias/inside.txt"), ErrUnsafePath)
+	_, moveErr = f.root.RenameNoReplace("inside.txt", "alias/inside.txt")
+	require.ErrorIs(t, moveErr, ErrUnsafePath)
 	assert.NoFileExists(t, filepath.Join(f.outside, "inside.txt"))
 	assert.FileExists(t, filepath.Join(f.rootDir, "inside.txt"))
 }
@@ -220,7 +222,8 @@ func TestRoot_MutationsWithinRootStillSucceed(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "a", "b", "f.txt"), []byte("data"), 0o600))
 
-	require.NoError(t, root.Rename("a/b/f.txt", "a/b/g.txt"))
+	_, err = root.Rename("a/b/f.txt", "a/b/g.txt")
+	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(dir, "a", "b", "g.txt"))
 	assert.NoFileExists(t, filepath.Join(dir, "a", "b", "f.txt"))
 
@@ -250,7 +253,8 @@ func TestRoot_MutationsThroughInRootSymlinkSucceed(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "real", "f.txt"), []byte("data"), 0o600))
-	require.NoError(t, root.Rename("inner/f.txt", "inner/g.txt"))
+	_, err = root.Rename("inner/f.txt", "inner/g.txt")
+	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(dir, "real", "g.txt"))
 }
 

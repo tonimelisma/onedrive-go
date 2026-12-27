@@ -51,8 +51,19 @@ var ErrSourceNotRemoved = errors.New("the file is in place but the original coul
 // gives the entry a new identity and loses what a program writes to it while
 // it is copied. The rename's own failure takes the rule of every rooted
 // operation (normalizeNotExist) on srcRel.
-func (r *Root) RenameNoReplace(srcRel, dstRel string) error {
-	return r.moveNoReplaceThen(srcRel, dstRel, r.flush)
+//
+// It returns the entry as Rename does: as the move left it, before the flush.
+func (r *Root) RenameNoReplace(srcRel, dstRel string) (os.FileInfo, error) {
+	var left os.FileInfo
+	err := r.moveNoReplaceThen(srcRel, dstRel, func(parents ...*os.File) error {
+		if info, err := r.Lstat(dstRel); err == nil {
+			left = info
+		}
+
+		return r.flush(parents...)
+	})
+
+	return left, err
 }
 
 // moveNoReplace is RenameNoReplace without the flush, for one step of a rename

@@ -177,13 +177,14 @@ func TestRoot_RenameNoReplace_NeverReplacesAnExistingEntry(t *testing.T) {
 					src.create(t, filepath.Join(dir, "src"))
 					dest.create(t, filepath.Join(dir, "dst"))
 
-					err := root.RenameNoReplace("src", "dst")
+					_, err := root.RenameNoReplace("src", "dst")
 					require.ErrorIs(t, err, ErrTargetExists)
 					src.check(t, filepath.Join(dir, "src"))
 					dest.check(t, filepath.Join(dir, "dst"))
 
 					require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub"), 0o700))
-					require.NoError(t, root.RenameNoReplace("src", filepath.Join("sub", "free")))
+					_, moveErr := root.RenameNoReplace("src", filepath.Join("sub", "free"))
+					require.NoError(t, moveErr)
 					assert.NoFileExists(t, filepath.Join(dir, "src"))
 					assert.NoDirExists(t, filepath.Join(dir, "src"))
 					src.check(t, filepath.Join(dir, "sub", "free"))
@@ -214,7 +215,8 @@ func TestRoot_RenameNoReplace_MovesTheEntryItselfOnEverySystem(t *testing.T) {
 				before, err := os.Lstat(filepath.Join(dir, "src"))
 				require.NoError(t, err)
 
-				require.NoError(t, root.RenameNoReplace("src", "dst"))
+				_, moveErr := root.RenameNoReplace("src", "dst")
+				require.NoError(t, moveErr)
 				after, err := os.Lstat(filepath.Join(dir, "dst"))
 				require.NoError(t, err)
 				assert.True(t, os.SameFile(before, after), "the entry is renamed, not copied")
@@ -244,7 +246,7 @@ func TestRoot_RenameNoReplace_DestinationTakenAfterTheCheckIsReportedAsExisting(
 			root.ops.renameAt = func(*os.File, string, *os.File, string) error { return errno }
 			require.NoError(t, os.Mkdir(filepath.Join(dir, "photos"), 0o700))
 
-			err := root.RenameNoReplace("photos", "photos.copy")
+			_, err := root.RenameNoReplace("photos", "photos.copy")
 			require.ErrorIs(t, err, ErrTargetExists)
 			assert.DirExists(t, filepath.Join(dir, "photos"))
 		})
@@ -264,7 +266,7 @@ func TestRoot_RenameNoReplace_SourceThatCannotBeRemovedIsReportedAfterSuccess(t 
 	root.ops.unlink = func(*os.File, string) error { return syscall.EBUSY }
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "src.txt"), []byte("x"), 0o600))
 
-	err := root.RenameNoReplace("src.txt", "dst.txt")
+	_, err := root.RenameNoReplace("src.txt", "dst.txt")
 	require.ErrorIs(t, err, ErrSourceNotRemoved)
 	require.ErrorIs(t, err, syscall.EBUSY)
 	requireFileContent(t, filepath.Join(dir, "dst.txt"), "x")
@@ -335,7 +337,8 @@ func TestRoot_NoReplace_ASourceNameChangedAfterTheLinkIsNotUnlinked(t *testing.T
 				return err
 			}
 
-			require.NoError(t, root.RenameNoReplace("src.txt", "dst.txt"))
+			_, moveErr := root.RenameNoReplace("src.txt", "dst.txt")
+			require.NoError(t, moveErr)
 			requireFileContent(t, filepath.Join(dir, "dst.txt"), "original")
 			change.check(t, srcPath)
 		})
@@ -375,7 +378,7 @@ func TestRoot_NoReplace_ASourceThatCannotBeCheckedIsNotUnlinked(t *testing.T) {
 			srcPath := filepath.Join(dir, "src.txt")
 			require.NoError(t, os.WriteFile(srcPath, []byte("moving"), 0o600))
 
-			err := root.RenameNoReplace("src.txt", "dst.txt")
+			_, err := root.RenameNoReplace("src.txt", "dst.txt")
 			require.ErrorIs(t, err, ErrSourceNotRemoved)
 			require.ErrorIs(t, err, syscall.EIO)
 			requireFileContent(t, srcPath, "moving")
@@ -405,7 +408,8 @@ func TestRoot_NoReplace_ADestinationThatIsASymlinkIsNeverFollowed(t *testing.T) 
 			require.NoError(t, os.Symlink(outsideFile, dst))
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "src.txt"), []byte("moving"), 0o600))
 
-			require.ErrorIs(t, root.RenameNoReplace("src.txt", "dst"), ErrTargetExists)
+			_, moveErr := root.RenameNoReplace("src.txt", "dst")
+			require.ErrorIs(t, moveErr, ErrTargetExists)
 
 			requireFileContent(t, outsideFile, "OUTSIDE")
 			requireFileContent(t, filepath.Join(dir, "src.txt"), "moving")
@@ -429,8 +433,10 @@ func TestRoot_NoReplace_AFIFOInPlaceOfAParentFolderFailsWithoutBlocking(t *testi
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "src.txt"), []byte("moving"), 0o600))
 	beneath := filepath.Join("fifo", "x")
 
-	require.ErrorIs(t, root.RenameNoReplace(beneath, "moved.txt"), ErrUnsafePath)
-	require.ErrorIs(t, root.RenameNoReplace("src.txt", beneath), ErrUnsafePath)
+	_, moveErr := root.RenameNoReplace(beneath, "moved.txt")
+	require.ErrorIs(t, moveErr, ErrUnsafePath)
+	_, moveErr = root.RenameNoReplace("src.txt", beneath)
+	require.ErrorIs(t, moveErr, ErrUnsafePath)
 	requireFileContent(t, filepath.Join(dir, "src.txt"), "moving")
 }
 
@@ -447,10 +453,10 @@ func TestRoot_RenameNoReplace_FailureReadsAsAbsenceOnlyWhenTheRootedLstatAgrees(
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "present.txt"), []byte("x"), 0o600))
 
-	err := root.RenameNoReplace("missing.txt", "dst.txt")
+	_, err := root.RenameNoReplace("missing.txt", "dst.txt")
 	require.ErrorIs(t, err, os.ErrNotExist, "a source the rooted lstat finds missing is absent")
 
-	err = root.RenameNoReplace("present.txt", "dst.txt")
+	_, err = root.RenameNoReplace("present.txt", "dst.txt")
 	require.ErrorIs(t, err, syscall.ENOTDIR)
 	require.NotErrorIs(t, err, os.ErrNotExist, "a source the rooted lstat finds is not absent")
 }
