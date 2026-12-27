@@ -70,6 +70,7 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	assert.Zero(t, s.HeldCount())
 	assert.Zero(t, s.HeldUnderScope(syncdomain.SKService()))
 	assert.Equal(t, 4, s.ColdStartCeiling())
+	throttle.Generation = 1
 	assert.Equal(t, []syncdomain.ActiveScope{throttle}, s.Scopes())
 	assert.True(t, s.HasWindowForTest(syncdomain.SKService()), "the windows outlive the plan")
 	assert.EqualValues(t, 4, s.Track(upload(0, "next.txt")).ID, "step numbers keep counting")

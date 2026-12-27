@@ -20,6 +20,16 @@ func (s *Scheduler) ReplaceScopes(blocks []syncdomain.ActiveScope) {
 	}
 }
 
+// NewGeneration is the number of a scope that begins, or blocks again, now. None is
+// given twice, so a step that is still out from a scope that has ended is never taken
+// for one of the scope that blocks for the same reason later.
+func (s *Scheduler) NewGeneration() uint64 {
+	s.checkOwner()
+	s.lastGeneration++
+
+	return s.lastGeneration
+}
+
 // PutScope adds block, or replaces the active scope with its key.
 func (s *Scheduler) PutScope(block *syncdomain.ActiveScope) {
 	s.checkOwner()

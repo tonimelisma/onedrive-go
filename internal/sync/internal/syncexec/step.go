@@ -30,8 +30,8 @@ type StepWork struct {
 
 	// Trial is the block scope the step is let through to test (R-2.10.5),
 	// zero for a step that is no trial, and TrialGeneration that scope's
-	// Generation then. A success from an earlier generation (the scope
-	// blocked again while it ran) is an ordinary success and releases nothing.
+	// Generation then. A success from another generation (the scope
+	// blocked again while it ran, or ended and began anew) is an ordinary success and releases nothing.
 	Trial           syncdomain.ScopeKey
 	TrialGeneration uint64
 	// AdmitAt is the engine-clock instant before which the dispatch loops
