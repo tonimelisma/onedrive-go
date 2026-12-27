@@ -24,9 +24,9 @@ const (
 	WaitsForRemoveFolder = "Its folder here could not be removed; move or delete what is in the way."
 	WaitsForUploads      = "Its folder here was deleted, and a download-only sync removes no shortcut on OneDrive."
 	WaitsForDownloads    = "It has no folder here yet, and an upload-only sync makes none."
-	WaitsForTwoWaySync   = "Its folder here stays as it is until a two-way sync uploads its last changes and removes it."
+	waitsForTwoWaySync   = "Its folder here stays as it is until a two-way sync uploads its last changes and removes it."
 	WaitsForFolderHere   = "The folder its shortcut is in is not at its place here yet."
-	WaitsForLeftFolder   = "Its folder here is where this drive's settings keep sync out, so it stays; delete it if you do not need it."
+	waitsForLeftFolder   = "Its folder here is where this drive's settings keep sync out, so it stays; delete it if you do not need it."
 	WaitsForFolderOnline = "The folder it is in here is not on OneDrive yet."
 	// nothingSyncsUntilThen ends what the user is asked while the whole drive stops.
 	nothingSyncsUntilThen = " Nothing of this drive syncs until then."

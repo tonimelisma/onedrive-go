@@ -56,10 +56,8 @@ func (opts *UploadOpts) changes(changes bool) error {
 
 // UploadResult reports the outcome of a successful upload.
 type UploadResult struct {
-	Item      *graph.Item
-	LocalHash string
-	Size      int64
-	Mtime     time.Time
+	Item *graph.Item
+	Size int64
 }
 
 // persistedSessionMinSize is the size above which an upload's session is
@@ -345,7 +343,7 @@ func (tm *TransferManager) upload(
 
 	tm.recordUpload(ctx, localPath, sent, item, startedAt)
 
-	return &UploadResult{Item: item, LocalHash: sent.quickXorHash, Size: sent.size, Mtime: sent.mtime}, nil
+	return &UploadResult{Item: item, Size: sent.size}, nil
 }
 
 // deleteSession removes an upload session file, logging on failure. Callers
