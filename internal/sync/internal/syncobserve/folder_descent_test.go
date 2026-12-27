@@ -19,8 +19,8 @@ import (
 // Validates: R-2.4.6
 //
 // A folder that leads back to one it is in is entered nowhere: a full scan,
-// the scan of a new folder, the watch setup and the watches a later full scan
-// adds go into the same folders. What happens in such a folder is seen
+// the scan of a new folder and the watches the first and a later full scan
+// add go into the same folders. What happens in such a folder is seen
 // where it leads to.
 func TestFolderCycle_IsEnteredByNoTraversal(t *testing.T) {
 	t.Parallel()
@@ -100,8 +100,8 @@ func TestFolderCycle_IsEnteredByNoTraversal(t *testing.T) {
 			assert.ElementsMatch(t, tc.link, patchedPaths(batches), "the link's own create event")
 
 			setUp, _ := observer()
-			require.NoError(t, setUp.AddWatchesRecursive(t.Context(), newMockFsWatcher(), tree))
-			assert.Equal(t, entered, watched(setUp), "the watch setup")
+			require.NoError(t, watchTree(t, setUp, newMockFsWatcher(), tree))
+			assert.Equal(t, entered, watched(setUp), "the watches of the first scan")
 
 			rewatched, _ := observer()
 			rewatched.activeWatcher = newMockFsWatcher()
@@ -199,8 +199,8 @@ func TestMountPoint_IsEnteredByNoTraversal(t *testing.T) {
 			}
 
 			setUp, _ := observer()
-			require.NoError(t, setUp.AddWatchesRecursive(t.Context(), newMockFsWatcher(), tree))
-			assert.Len(t, setUp.watchedDirs.dirs, 2, "the watch setup watches the sync folder and new")
+			require.NoError(t, watchTree(t, setUp, newMockFsWatcher(), tree))
+			assert.Len(t, setUp.watchedDirs.dirs, 2, "the first scan watches the sync folder and new")
 		})
 	}
 }

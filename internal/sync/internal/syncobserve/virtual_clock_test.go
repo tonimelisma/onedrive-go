@@ -116,7 +116,9 @@ func TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash(t *testing.T) {
 			WriteCoalesceCooldown: cooldown,
 		})
 		batches := localBatches(obs, 10)
-		cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+		cancel, done := startMockWatch(t, obs, dir)
+		first := <-batches
+		require.Equal(t, LocalSnapshot, first.Kind)
 
 		require.NoError(t, os.WriteFile(filePath, []byte("v2"), 0o600))
 		start := time.Now()
@@ -152,7 +154,9 @@ func TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval(t *testing.T)
 		obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{})
 		obs.clock = newObserverTestClock() // real ticker and sleeps, on the bubble's clock
 		batches := localBatches(obs, 10)
-		cancel, done := startMockWatch(t, obs, mockWatcher, dir)
+		cancel, done := startMockWatch(t, obs, dir)
+		first := <-batches
+		require.Equal(t, LocalSnapshot, first.Kind)
 
 		start := time.Now()
 		syncfixture.WriteTestFile(t, dir, "missed.txt", "no event for this one")

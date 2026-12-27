@@ -4,7 +4,7 @@
 // Contents:
 //   - LocalObserver struct + NewLocalObserver constructor
 //   - FsWatcher interface + fsnotifyWrapper adapter
-//   - Watch() entry point + AddWatchesRecursive
+//   - Watch() entry point
 //   - Observation sending (sendRow, sendRemoved, TrySendLocalObservationBatch, droppedEvents)
 //
 // Related files:
@@ -586,11 +586,16 @@ type LocalObserver struct {
 	// observer when Watch is re-entered after a fallback period.
 	rootFilesystemChecked bool
 
-	// watchUnavailable is set by an event handler when a mid-session watch
-	// failure means watching must stop (kqueue ran out of descriptors). The
-	// watch loop returns it so the runtime falls back to periodic scans and
-	// the watcher's descriptors are released for transfers and SQLite.
-	// Watch-loop goroutine only.
+	// watchesTree reports that a full scan of this watch came to its end, so
+	// every folder has been asked for. Until then a watch limit ends the
+	// watching; after it, a limit met for a new folder leaves the watches there
+	// are. Watch-loop goroutine only.
+	watchesTree bool
+
+	// watchUnavailable is set when a watch failure means watching must stop
+	// (a limit met before watchesTree, too many open files). Watch returns it
+	// so the runtime falls back to periodic scans and the watcher's descriptors
+	// are released for transfers and SQLite. Watch-loop goroutine only.
 	watchUnavailable error
 
 	safetyScanInterval time.Duration // 0 → LocalWatchHealthySafetyScanInterval
@@ -599,8 +604,6 @@ type LocalObserver struct {
 	// sleeps, and write-coalesce timers all read the same clock, so a test
 	// cannot advance one without the others.
 	clock syncdomain.SyncClock
-
-	startupSafetyScan bool // engine watch mode closes the bootstrap-to-fsnotify startup gap
 
 	// localBatchCh forwards engine-applied local observation batches. The
 	// observer never writes SQLite directly; the watch runtime owns durable
@@ -664,9 +667,6 @@ type LocalObserverInputs struct {
 	Batches chan<- LocalObservation
 	// SafetyScanInterval is the healthy safety-scan interval (0 → LocalWatchHealthySafetyScanInterval).
 	SafetyScanInterval time.Duration
-	// StartupSafetyScan runs one safety scan when Watch starts, closing the
-	// gap between the bootstrap scan and the first watch event.
-	StartupSafetyScan bool
 }
 
 // protectedRootsOrNone is the reader an observer was given, or one that
@@ -710,7 +710,6 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		filesystemKind:      localFilesystemKind,
 		safetyScanInterval:  in.SafetyScanInterval,
 		clock:               clock,
-		startupSafetyScan:   in.StartupSafetyScan,
 		localBatchCh:        in.Batches,
 		localWatchState:     newLocalWatchState(),
 	}
@@ -965,6 +964,7 @@ func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 	// stop reason belong to the previous watcher.
 	o.watchedDirs = watchRegistry{}
 	o.watchUnavailable = nil
+	o.watchesTree = false
 
 	watcher, err := o.newWatcher()
 	if err != nil {
@@ -998,21 +998,11 @@ func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 		o.adaptToRootFilesystem(syncRoot)
 	}
 
-	// Walk the sync root to add watches on all existing directories.
-	if walkErr := o.AddWatchesRecursive(ctx, watcher, tree); walkErr != nil {
-		// A resource-limit failure keeps its typed cause so the watch runtime
-		// can name the limit in its one-time warning.
-		return fmt.Errorf("add initial watches: %w", walkErr)
-	}
-	if o.startupSafetyScan {
-		// Close the startup gap between the bootstrap local scan and the point at
-		// which fsnotify watches are fully installed. Any local change that lands in
-		// that window is observed here; subsequent changes are covered by the
-		// installed watcher or the periodic safety scan.
-		o.runSafetyScan(ctx, tree)
-		if o.watchUnavailable != nil {
-			return o.watchUnavailable
-		}
+	// The first scan has every folder watched before it reads it, and covers
+	// what changed since the bootstrap's scan.
+	o.runSafetyScan(ctx, tree)
+	if o.watchUnavailable != nil {
+		return o.watchUnavailable
 	}
 	if o.hooks.BeforeWatchLoop != nil {
 		o.hooks.BeforeWatchLoop()
@@ -1085,65 +1075,6 @@ func (o *LocalObserver) cancelPendingTimers() {
 		timer.Stop()
 		delete(o.PendingTimers, path)
 	}
-}
-
-// isFatalWatchSetupError reports a watch setup that cannot go on: watching is
-// unavailable, or the watch's run is ending.
-func isFatalWatchSetupError(ctx context.Context, err error) bool {
-	return errors.Is(err, errLocalWatchUnavailable) || syncdomain.RunEnded(ctx, err)
-}
-
-func (o *LocalObserver) rollbackAddedWatches(watcher FsWatcher, session *watchAddSession) {
-	if len(session.added) == 0 {
-		return
-	}
-
-	o.logger.Debug("watch setup stopped, removing the watches it added", slog.Int("watches", len(session.added)))
-	for i := len(session.added) - 1; i >= 0; i-- {
-		path := session.added[i]
-		if err := watcher.Remove(path); err != nil {
-			// Debug: rollback also runs on shutdown, and the watcher is
-			// being discarded either way.
-			o.logger.Debug("watch setup rollback: failed to remove watch",
-				slog.String("path", path),
-				slog.Any("error", err))
-		}
-
-		o.watchedDirs.remove(path)
-	}
-}
-
-// AddWatchesRecursive walks the sync root and adds a watch on every directory.
-func (o *LocalObserver) AddWatchesRecursive(ctx context.Context, watcher FsWatcher, tree *synctree.Root) error {
-	syncRoot := tree.Path()
-	counts := &watchSetupCounts{}
-	session := newWatchAddSession()
-	start := o.clock.Now()
-	err := o.addObservedDirWatches(ctx, watcher, syncRoot, ".", counts, nil, session)
-	if isFatalWatchSetupError(ctx, err) {
-		o.rollbackAddedWatches(watcher, session)
-	}
-
-	// Use Info when failures occurred (operator needs to know), Debug otherwise.
-	logLevel := slog.LevelDebug
-	if counts.failed > 0 {
-		logLevel = slog.LevelInfo
-	}
-
-	o.logger.Log(ctx, logLevel, "watch setup complete",
-		slog.Int("watches_added", counts.watched),
-		slog.Int("watches_failed", counts.failed),
-		slog.Int("excluded", counts.excluded),
-		slog.Int("entries", counts.entries),
-		slog.Int("descriptor_budget", o.descriptorBudget),
-		slog.Duration("elapsed", o.clock.Now().Sub(start)),
-	)
-
-	if err != nil {
-		return fmt.Errorf("walk watch setup: %w", err)
-	}
-
-	return nil
 }
 
 // errLocalWatchUnavailable is matched (through localWatchUnavailableError)

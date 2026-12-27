@@ -673,17 +673,21 @@ func (o *LocalObserver) removeWatch(watcher FsWatcher, fsPath, dbRelPath string)
 
 // reportWatchAddFailure reports a directory the watcher could not add. Once
 // a resource limit is reached every new directory fails the same way, so each
-// cause is warned once with its fix; other failures are per-directory Debug
-// lines (the safety scan still covers those folders). A descriptor-limit
-// failure also records watchUnavailable so the watch loop stops watching.
+// cause is warned once with its fix. Any other failure is said once for each
+// folder while it lasts (the safety scan still covers those folders). A descriptor limit, and
+// any limit met before every folder was asked for, ends the watching instead:
+// it is recorded in watchUnavailable, and the runtime warns.
 func (o *LocalObserver) reportWatchAddFailure(msg, dbRelPath string, addErr error) {
 	cause, ok := classifyWatchAddError(addErr)
 	if !ok {
-		o.logger.Debug(msg, slog.String("path", dbRelPath), slog.Any("error", addErr))
+		if o.scanLog.skips.note(dbRelPath, addErr.Error()) {
+			o.logger.Info("cannot watch a folder; changes in it will be noticed only by the periodic rescan",
+				slog.String("path", dbRelPath), slog.Any("error", addErr))
+		}
 		return
 	}
 
-	if watchCauseStopsWatching(cause) {
+	if watchCauseStopsWatching(cause) || !o.watchesTree {
 		if o.watchUnavailable == nil {
 			o.logger.Debug(msg, slog.String("path", dbRelPath), slog.Any("error", addErr))
 			o.watchUnavailable = &localWatchUnavailableError{cause: cause, err: addErr}
@@ -753,9 +757,14 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 			o.logger.Warn("Could not rescan the sync folder; will retry", slog.Any("error", err))
 		}
 		o.TrySendLocalTruthSuspect(ctx, syncdomain.LocalTruthRecoveryFullScanFailed)
+		if !o.watchesTree {
+			// The folders it did not come to have no watch.
+			o.requestRecoveryScan()
+		}
 		return true
 	}
 	o.safetyScanFailing = false
+	o.watchesTree = true
 
 	o.TrySendFullLocalSnapshot(ctx, &result)
 
