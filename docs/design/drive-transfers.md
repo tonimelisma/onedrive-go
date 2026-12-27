@@ -461,6 +461,22 @@ shape, so sync engine construction receives mount-root scope from
 `persistedSessionUpload` (`transfer_session.go`) owns one resumable upload
 for create and overwrite alike.
 
+`judgeSession` alone says what became of a session whose attempt failed, and
+`settleSession` acts on it, the same whether the attempt opened the session or
+resumed it (`TestSessionUpload_WhatBecomesOfASessionIsJudgedAlikeFreshAndResumed`,
+every error for both):
+
+| Verdict | When | Record and session | The upload |
+|---|---|---|---|
+| landed | it stored the file: the item is provably this upload's, or the session completed without naming it (`settleUploadedItem` then looks it up) | record deleted | succeeds |
+| kept | a dropped connection, a source that could not be read, a stall, throttling, a server error or a shutdown; a last fragment sent without a refusal, since OneDrive may still be storing it; a lookup that failed | record kept | fails; the next attempt resumes |
+| invalidated | a fragment answered 404, or the session is gone before its expiry | record deleted | fails with `ErrUploadSessionInvalidated` |
+| refused | any other refusal of the session (`graph.UploadSessionRefused`), of the last fragment too | record deleted, session canceled | fails with that answer; the next attempt opens a fresh session |
+| start over | gone after its expiry, or its status asks for no more bytes, and the item is not this upload's | record deleted, session canceled | a resumed upload goes on in a fresh session at once |
+
+The empty item that a create made for its session lives exactly as long as the
+record ([below](#new-files-and-their-placeholder)).
+
 An interrupted upload keeps its record so that its next attempt resumes.
 When sync gives the upload up instead (a conflict takes the path, the file
 moves or is deleted), the record has nothing left to resume, so sync ends it
@@ -485,8 +501,8 @@ still in the plan keeps its row and its record
 plan that deferred uploads by its mode (download-only) drops nothing, since
 the next run in both directions still wants them. A replan runs only while no
 action runs, so no record of an upload in flight is dropped. A record for other content is canceled on
-the server before it is dropped, and so is one whose session refuses to be
-resumed (`graph.UploadSessionRefused`; R-5.6.13). A resume that a dropped
+the server before it is dropped, and so is one whose session refuses to go
+on (`graph.UploadSessionRefused`; R-5.6.13). A resume that a dropped
 connection, a stall, throttling, a server error or a shutdown ended keeps the
 record, and the next attempt goes on in the same session
 (`TestSessionUpload_AFailedResumeKeepsASessionThatDidNotRefuse`). Records
@@ -607,28 +623,57 @@ the other place, nor ends it, since that upload may still be running
 name leaves the record of the overwrite that follows it
 (`TestUploadFile_ARefusedCreateLeavesAnOverwritesRecord`). When the file
 changed after its create was interrupted, the session is canceled and the
-empty item stays; the create meets it as a taken name, and the overwrite that
-follows fills it
-(`TestUploadFile_ChangedContentLeavesTheInterruptedCreatesEmptyItem`). The soak of
+create goes on in the empty item with a new one
+(`TestUploadFile_ChangedContentGoesOnInTheInterruptedCreatesEmptyItem`). The soak of
 2026-11-02 found this: a 2 GiB create killed at 1.2 GiB was sent again from
 byte 0 after the restart, with the create's record left beside the new one.
 The transfer manager never deletes a placeholder itself. It hands the item's
-ID to `Uploader.RemoveEmptyItem`, the Graph client's bounded
+ID and the place it was made to `Uploader.RemoveEmptyItem`, the Graph client's bounded
 read-back and conditional delete ([graph-client.md](graph-client.md),
 R-5.6.14), on a context detached from the upload's and bounded by
 `placeholderRemovalTimeout` (10 s); a dropped session is canceled under
 `graph.SessionCancelTimeout`, the one bound for that request. A failure, or an item left in place, is logged at
 Debug and the upload's own error is what the caller sees.
-There are two such places. When a final fragment's lookup shows the content
-did not land and the created item still empty, the item is removed at once;
+The empty item of a create with a session lives exactly as long as the record
+of that session, since only with the record can an attempt go on in it
+(`TestSessionUpload_TheEmptyItemLivesAsLongAsTheRecordOfItsSession`). A kept
+record keeps it, whichever fragment failed. When the create fails without one,
+because the session was refused or invalidated, no new one could be had, the
+session could not be recorded
+(`TestSessionUpload_AnItemWithoutARecordGoesWithItsUpload`), or `OnCreated` could
+not record the item, `persistedSessionUpload` removes the item,
+in this one place (`TestSessionUpload_FailedCreatedHookRemovesTheEmptyItem`). The
+record goes last (`endUpload`): when OneDrive cannot say what became of the item, it
+stays, marked as one whose session is over, and the next attempt goes on in the
+item with a new one (`TestSessionUpload_TheRecordStaysUntilTheItemIsSettled`). A create
+that starts over in the same attempt goes on in the item: `goOnInCreatedItem`
+reads it once the old session is canceled, and the new one is conditional on
+the eTag just read, since opening and canceling a session moves it. An item
+that is gone, or that somebody wrote into, renamed or moved, is not the create's any
+more (`graph.Item.IsUnfilledCreate`), and the file is created by its name, which a
+taken name refuses. Neither is such an item removed: a person who renames a file
+that is still empty keeps it under the new name
+(`TestSessionUpload_AnItemSomebodyRenamedOrMovedIsTheirs`,
+`TestRunOnce_AFileRenamedThereWhileItIsUploadedKeepsItsNewName`).
+
+Two holders of a record do not remove the item. When sync gives an upload up
+(`DropUploadSessions`), the item is in sync's own record, and the plan that
+gives the upload up says what becomes of it (R-5.6.15). The cleanup of records
+older than `StaleSessionAge` (`CleanStale`, after a sync pass and when an engine
+closes) has no Graph client, and an account and a drive that need not be the
+engine's. That leaves a known limit: an interrupted `put` that nobody repeats
+leaves its empty file on OneDrive, and a sync of that folder brings it to
+every computer. By the time its record is old enough to say that nobody will, the
+file is synced, and a removal behind sync's back would be a delete that no plan
+decided. A `put` repeated at any time finishes the file: with its record it goes
+on in the item, without one it overwrites the item by ID.
+
+A small file has no record. When the lookup after its final fragment shows
+that the content did not land and the created item is still empty, the item is removed at once;
 the creation eTag no longer matches by then, because opening and canceling
 the session moved it, which is why the removal reads the eTag it deletes by
 (`TestUploadFile_UncertainFinalFragmentThatDidNotLandRemovesThePlaceholder`,
 `TestUploadFile_UncertainFinalFragmentRemovesThePlaceholderByItsCurrentETag`).
-When recording the item a persisted session created fails (`OnCreated`
-returns an error), the session is canceled and the item removed the same way,
-before any content is sent
-(`TestSessionUpload_FailedCreatedHookRemovesTheEmptyItem`).
 In both places the failure is the one `graph.CreatedItemError` naming the
 item, never one wrapped inside another, and its `Removed` says whether the
 removal worked, as Graph's own removal does, so sync ends its record of an

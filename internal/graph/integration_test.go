@@ -428,7 +428,7 @@ func TestIntegration_RemoveEmptyItem_AfterAbandonedUploadSession(t *testing.T) {
 
 		refusedBefore := counter.refused.Load()
 
-		removed, err := client.RemoveEmptyItem(ctx, driveID, created.ID)
+		removed, err := client.RemoveEmptyItem(ctx, driveID, created.ID, Place{ParentID: created.ParentID, Name: created.Name})
 		require.NoError(t, err)
 		assert.True(t, removed, "the empty item should be removed")
 

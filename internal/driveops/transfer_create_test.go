@@ -55,7 +55,7 @@ func (m *tmCreatingUploader) UploadCreating(
 // RemoveEmptyItem records the request and answers it from removeResults: the
 // read and the conditional delete behind it belong to the Graph client and
 // are tested there.
-func (m *tmCreatingUploader) RemoveEmptyItem(_ context.Context, _ driveid.ID, itemID string) (bool, error) {
+func (m *tmCreatingUploader) RemoveEmptyItem(_ context.Context, _ driveid.ID, itemID string, _ graph.Place) (bool, error) {
 	m.removedEmpty = append(m.removedEmpty, itemID)
 	if n := len(m.removedEmpty); n <= len(m.removeResults) && m.removeResults[n-1] != nil {
 		return false, m.removeResults[n-1]

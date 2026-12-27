@@ -77,6 +77,25 @@ type scenarioSessionClient struct {
 
 var _ driveops.Uploader = (*scenarioSessionClient)(nil)
 
+func (c *scenarioSessionClient) RemoveEmptyItem(
+	_ context.Context, _ driveid.ID, itemID string, at graph.Place,
+) (bool, error) {
+	item, err := c.remote.getItem(itemID)
+	switch {
+	case errors.Is(err, graph.ErrNotFound):
+		return true, nil
+	case err != nil:
+		return false, err
+	case !item.IsUnfilledCreate(at):
+		return false, nil
+	}
+	if err := c.remote.deleteItem(itemID, item.ETag); err != nil {
+		return false, err
+	}
+
+	return true, nil
+}
+
 func (r *moveScenarioRemote) sessionClient(t *testing.T) *scenarioSessionClient {
 	t.Helper()
 
