@@ -231,87 +231,40 @@ func (o *Orchestrator) startWatchRuntime(
 	}
 	*control = server
 
-	drives, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts, o.cfg.DataDir)
+	work, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
 	if err != nil {
 		return nil, err
 	}
-	o.setControlMountIDs(mountIDsForSpecs(drives))
 
 	o.logger.Info("Watching drives for changes",
-		slog.Int("drives", len(drives)),
+		slog.Int("drives", len(work.Mounts)),
 		slog.String("mode", mode.String()),
 	)
 
 	o.removeUnreferencedChildState(ctx)
 
-	startResults := o.startInitialWatchRunners(
-		ctx,
-		mode,
-		drives,
-		o.cfg.InitialStartupResults,
-		opts,
-		runnerEvents,
-		childWork,
-		runners,
-	)
+	// The first start is a pass over the drive set that finds no runner. No
+	// drive has published yet, so it holds no shared folder.
+	_, _, startResults, err := o.applyWatchMountSet(ctx, runners, work, mode, opts, runnerEvents, childWork)
+	if err != nil {
+		return nil, err
+	}
 	startSummary := summarizeStartupResults(startResults)
 	if err := validateInitialWatchStart(runners, startSummary); err != nil {
 		return nil, err
 	}
+	paused := startSummary.PausedResults()
+	for i := range paused {
+		o.logger.Info("Skipping paused drive", slog.String("drive", paused[i].DisplayName))
+	}
 	if len(runners) == 0 {
 		o.logger.Info("All selected drives are paused; waiting until one is resumed",
-			slog.Int("paused", startSummary.PausedCount()),
+			slog.Int("paused", len(paused)),
 		)
 	}
 	o.emitStartWarning(startResults)
 
 	return startResults, nil
-}
-
-// startInitialWatchRunners starts a runner for every mount that is not paused
-// and adds it to runners, and returns every mount's start result.
-func (o *Orchestrator) startInitialWatchRunners(
-	ctx context.Context,
-	mode syncdomain.SyncMode,
-	mounts []*mountSpec,
-	initialStartup []MountStartupResult,
-	opts syncengine.WatchOptions,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
-	runners map[mountID]*watchRunner,
-) []MountStartupResult {
-	startResults := append([]MountStartupResult(nil), initialStartup...)
-
-	for i := range mounts {
-		mount := mounts[i]
-		if mount.paused() {
-			o.logger.Info("Skipping paused drive",
-				slog.String("drive", mount.label()),
-			)
-			startResults = append(startResults, pausedMountStartupResult(mount))
-
-			continue
-		}
-
-		wr, err := o.startNextWatchRunner(ctx, mount, mode, opts, runnerEvents, childWork)
-		if err != nil {
-			// The startup result is the user-facing report of this failure
-			// (a StartWarning, or the returned WatchStartupError).
-			o.logger.Debug("watch runner did not start",
-				slog.String("mount_id", mount.id().String()),
-				slog.Any("error", err),
-			)
-			startResults = append(startResults, mountStartupResultForMount(mount, err))
-
-			continue
-		}
-
-		startResults = append(startResults, mountStartupResultForMount(mount, nil))
-		runners[mount.id()] = wr
-	}
-	o.setControlMountIDs(sortedRunnerMountIDs(runners))
-
-	return startResults
 }
 
 // validateInitialWatchStart decides whether a watch with no running drive
