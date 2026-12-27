@@ -352,9 +352,7 @@ func TestWatchRuntime_ARenamedSharedFolderIsNotMadeAsTheDrivesOwn(t *testing.T) 
 			in := filepath.Join(syncRoot, parent)
 			require.NoError(t, os.Rename(filepath.Join(in, "Team"), filepath.Join(in, "Crew")))
 
-			bl, err := eng.store.Load(t.Context())
-			require.NoError(t, err)
-			applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+			applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 
 			require.NoError(t, err)
 			assert.True(t, applied)
@@ -378,11 +376,9 @@ func TestWatchRuntime_TheObserversKnowASharedFolderAddedWhileTheyRun(t *testing.
 	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 	changes := make(chan time.Time, 1)
 	rt.resources.localChanges = changes
-	obs, err := rt.buildWatchLocalObserver(t.Context(), bl, nil, changes)
+	obs, err := rt.buildWatchLocalObserver(t.Context(), nil, changes)
 	require.NoError(t, err)
 
 	shareSharedFolder(t, eng, syncRoot)

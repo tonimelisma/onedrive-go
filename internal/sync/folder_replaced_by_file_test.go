@@ -125,7 +125,7 @@ func assertPublishesTheReplacingFileInOnePass(t *testing.T, eng *testEngine, rem
 
 	item, ok := remote.itemAt(replacedFolderPath)
 	require.True(t, ok, "OneDrive holds the replacing file")
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath(replacedFolderPath)
 	require.True(t, ok, "the replacing file has a synced row")

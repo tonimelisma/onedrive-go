@@ -63,10 +63,6 @@ func (s *protectedRootSet) refresh(ctx context.Context) error {
 		s.set(roots)
 		return nil
 	}
-	bl, err := s.store.Load(ctx)
-	if err != nil {
-		return err
-	}
 	for i := range records {
 		record := &records[i]
 		if record.State == syncshortcut.ShortcutRootStateRemovedChildCleanupPending ||
@@ -79,7 +75,7 @@ func (s *protectedRootSet) refresh(ctx context.Context) error {
 			Identity: record.LocalRootIdentity, LocalPath: record.LocalPath,
 		}
 		if root.StaysOnline {
-			online, _, pathErr := s.onlinePath(ctx, bl, record.Online)
+			online, _, pathErr := s.onlinePath(ctx, record.Online)
 			if pathErr != nil {
 				return pathErr
 			}
@@ -103,12 +99,16 @@ func (s *protectedRootSet) refresh(ctx context.Context) error {
 // nothing is known of the folder it is in. synced is whether the drive's own
 // sync has made that folder; before, the path is the one it will have.
 func (s *protectedRootSet) onlinePath(
-	ctx context.Context, bl syncdomain.SyncedState, place syncshortcut.Place,
+	ctx context.Context, place syncshortcut.Place,
 ) (localPath string, synced bool, err error) {
 	if place.ParentItemID == "" {
 		return place.Name, true, nil
 	}
-	if entry, ok := bl.GetByID(place.ParentItemID); ok {
+	entry, err := s.store.SyncedByID(ctx, place.ParentItemID)
+	if err != nil {
+		return "", false, fmt.Errorf("sync: read the synced folder a shortcut is in: %w", err)
+	}
+	if entry != nil {
 		return path.Join(entry.Path, place.Name), true, nil
 	}
 	row, ok, err := s.store.GetRemoteStateByID(ctx, place.ParentItemID)

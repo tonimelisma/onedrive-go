@@ -477,9 +477,6 @@ func TestWatchLoop_AppliesTheFullCheckThatIsDue(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-
 	ready := setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	// A full check is made only once observers run.
@@ -489,7 +486,6 @@ func TestWatchLoop_AppliesTheFullCheckThatIsDue(t *testing.T) {
 	rt.resources.remoteBatches, _ = startFullCheckForTest(t, eng, ctx)
 	_, done := synctest.RunInBackground(t, ctx, func(loopCtx context.Context) error {
 		return rt.runLoop(loopCtx, &runPipeline{
-			bl:   bl,
 			mode: syncdomain.SyncBidirectional,
 		})
 	})

@@ -105,7 +105,7 @@ func TestPathViews_FindAFoldersItemsByIndex(t *testing.T) {
 
 	store := newTestStore(t)
 	prune := queryPlan(t, store, sqlPruneLocalHashCache)
-	assert.Contains(t, prune, "SEARCH i USING INDEX idx_items_agreed_parent (agreed_parent=?)")
+	assert.Contains(t, prune, "SEARCH i USING COVERING INDEX idx_items_agreed_place (agreed_parent=?)")
 
 	prune = queryPlan(t, store, strings.ReplaceAll(sqlPruneLocalHashCache, "synced", "remote_state"))
 	assert.Contains(t, prune, "SEARCH r USING INDEX idx_remote_tree_place (parent_id=?)")

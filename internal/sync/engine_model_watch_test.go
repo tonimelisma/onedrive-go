@@ -29,7 +29,7 @@ import (
 // flight). The batch ends when the watch alone has converged: the two trees
 // equal and unchanged over modelWatchStableTicks. The watch then stops and
 // the batch takes every check the one-shot model takes, the invariant library
-// (assertSyncInvariants) with its cache-consistency check included.
+// (assertSyncInvariants) included.
 //
 // Every run goes through the chaos Graph layer under one seeded fault plan
 // (watchFaultPlan): some batches begin in a storm that lasts a few poll

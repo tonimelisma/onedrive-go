@@ -602,7 +602,7 @@ func (r *modelRun) deleteRemotely(p string) {
 	item, ok := r.remote.itemAt(p)
 	r.remote.mu.Unlock()
 	if ok && item.IsFolder {
-		bl, err := r.eng.store.Load(r.t.Context())
+		bl, err := syncfixture.SyncedOf(r.t.Context(), r.eng.store)
 		require.NoError(r.t, err)
 		if _, synced := bl.GetByID(item.ID); !synced {
 			r.unsyncedFolderDeleted = true

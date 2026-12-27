@@ -1,132 +1,199 @@
-// Synced reads of the sync store.
-//
-// Contents:
-//   - Load:                  read the `synced` view into memory
-//   - scanSyncedRow:       scan one row of it with nullable handling
-
 package syncstore
 
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
-	"log/slog"
+	slashpath "path"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Load returns the store's synced state cache, reading the `synced` view on the
-// first call and when an item has changed since: the table counts its changes
-// itself (items_changed). Every call returns the same cache, which is
-// safe because SyncStore exclusively owns the database (sole-writer
-// pattern with SetMaxOpenConns(1)). Callers get the read-only view; only the
-// store writes the cache.
-func (s *SyncStore) Load(ctx context.Context) (syncdomain.SyncedState, error) {
-	s.syncedMu.Lock()
-	defer s.syncedMu.Unlock()
+// The synced state is what the items say when it is asked: nothing outside the store
+// keeps a copy that a later write could make untrue. Every question below is one query
+// that is read to its end before it returns, so the store's one connection is free again
+// before its caller acts on the answer.
+const (
+	sqlSyncedColumns = `item_id, item_type, local_hash, remote_hash, local_size, local_mtime,
+		local_ctime, local_device, local_inode, local_birth_time, local_has_identity`
 
-	changes, err := s.itemsChanged(ctx) // before the view: a change after it is read again
+	sqlSyncedItems = `SELECT path, ` + sqlSyncedColumns + ` FROM synced`
+
+	// sqlFolder goes down to the folder that both sides last had at a path, given as
+	// folderNames, and sqlInFolder is what is in it. The CROSS JOINs keep the order of the
+	// tables: the name first, or SQLite reads all that is in each folder on the way.
+	sqlFolder = `WITH RECURSIVE way(name, depth) AS (SELECT value, key FROM json_each(?)),
+		folder(key, depth) AS (
+			SELECT 0, 0
+			UNION ALL
+			SELECT i.key, f.depth + 1 FROM folder f CROSS JOIN way w ON w.depth = f.depth
+			CROSS JOIN items i ON i.agreed_parent = f.key AND i.agreed_name = w.name AND i.agreed = 1
+		) `
+	sqlInFolder = `agreed_parent IN (SELECT key FROM folder WHERE depth = (SELECT COUNT(*) FROM way))`
+
+	sqlSyncedIn = sqlFolder + `SELECT agreed_name, ` + sqlSyncedColumns + ` FROM synced_items
+		WHERE ` + sqlInFolder + ` ORDER BY agreed_name`
+	sqlSyncedAt = sqlFolder + `SELECT agreed_name, ` + sqlSyncedColumns + ` FROM synced_items
+		WHERE ` + sqlInFolder + ` AND agreed_name = ?`
+
+	// sqlPathUp is the path of the item s, made from the item up: for a question that the
+	// items answer without a folder. It is NULL in a folder that nothing places.
+	sqlPathUp = `(
+			WITH RECURSIVE up(key, path, depth) AS (
+				SELECT s.agreed_parent, s.agreed_name, 0
+				UNION ALL
+				SELECT i.agreed_parent, i.agreed_name || '/' || up.path, up.depth + 1
+				FROM up JOIN items i ON i.key = up.key AND i.agreed = 1 WHERE up.depth < 4096
+			)
+			SELECT path FROM up WHERE key = 0
+		) AS path`
+	sqlWithPath        = `SELECT ` + sqlPathUp + `, ` + sqlSyncedColumns + ` FROM synced_items s WHERE path IS NOT NULL`
+	sqlSyncedByID      = sqlWithPath + ` AND item_id = ?`
+	sqlSyncedWithInode = sqlWithPath + ` AND local_has_identity = 1 AND local_inode = ?`
+
+	sqlUnsyncedFolders = `SELECT ` + sqlPathUp + ` FROM items s
+		WHERE s.agreed = 1 AND s.item_type = 'folder' AND s.key NOT IN (SELECT key FROM synced_items) AND path IS NOT NULL`
+)
+
+// Synced returns every synced item, each after the folder it is in.
+func (s *SyncStore) Synced(ctx context.Context) ([]syncdomain.SyncedEntry, error) {
+	return s.readSynced(ctx, sqlSyncedItems)
+}
+
+// SyncedIn returns the synced items in the folder at path, "" for the sync folder, in the
+// order of their paths. Where a folder took the place of one that is not synced any more,
+// these are the items in either.
+func (s *SyncStore) SyncedIn(ctx context.Context, path string) ([]syncdomain.SyncedEntry, error) {
+	return s.readInFolder(ctx, path, sqlSyncedIn)
+}
+
+// SyncedAt returns the synced item at path, nil when there is none.
+func (s *SyncStore) SyncedAt(ctx context.Context, path string) (*syncdomain.SyncedEntry, error) {
+	folder, name := splitPath(path)
+
+	return firstSynced(s.readInFolder(ctx, folder, sqlSyncedAt, name))
+}
+
+// SyncedByID returns the synced item that OneDrive calls itemID, nil when there is none.
+func (s *SyncStore) SyncedByID(ctx context.Context, itemID string) (*syncdomain.SyncedEntry, error) {
+	return firstSynced(s.readSynced(ctx, sqlSyncedByID, itemID))
+}
+
+// SyncedWithInode returns the synced items that had this number here. Whether one of them
+// is the entry that has it now is the caller's to judge: every disk has numbers of its
+// own, and gives that of a deleted entry to a new one.
+func (s *SyncStore) SyncedWithInode(ctx context.Context, inode uint64) ([]syncdomain.SyncedEntry, error) {
+	return s.readSynced(ctx, sqlSyncedWithInode, int64(inode))
+}
+
+// UnsyncedFolders returns the paths of the folders that both sides had and that are not
+// synced any more, as when OneDrive deleted one. What was moved out of it before is synced
+// in it still, and no SyncedIn of the folder above says that there is such a folder.
+func (s *SyncStore) UnsyncedFolders(ctx context.Context) (paths []string, err error) {
+	paths, err = collectRows(ctx, s.db, sqlUnsyncedFolders, nil, func(rows *sql.Rows) (path string, err error) {
+		if err = rows.Scan(&path); err != nil {
+			return "", fmt.Errorf("scanning a path: %w", err)
+		}
+
+		return path, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: reading the folders that are not synced any more: %w", err)
+	}
+
+	return paths, nil
+}
+
+// CountSynced returns how many items are synced, and how many of them are folders. It does
+// not ask where they are, so it counts one in a folder that nothing places too.
+func (s *SyncStore) CountSynced(ctx context.Context) (items, folders int, err error) {
+	if err = s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*), COUNT(*) FILTER (WHERE item_type = 'folder') FROM synced_items`).Scan(&items, &folders); err != nil {
+		return 0, 0, fmt.Errorf("syncstore: counting the synced items: %w", err)
+	}
+
+	return items, folders, nil
+}
+
+func firstSynced(entries []syncdomain.SyncedEntry, err error) (*syncdomain.SyncedEntry, error) {
+	if err != nil || len(entries) == 0 {
+		return nil, err
+	}
+
+	return &entries[0], nil
+}
+
+// readInFolder is readSynced of a question about the folder at path, whose rows tell
+// names instead of paths.
+func (s *SyncStore) readInFolder(ctx context.Context, path, query string, args ...any) ([]syncdomain.SyncedEntry, error) {
+	way, err := folderNames(path)
 	if err != nil {
 		return nil, err
 	}
-	if s.synced != nil && s.syncedAt == changes {
-		return s.synced, nil
+	entries, err := s.readSynced(ctx, query, append([]any{way}, args...)...)
+	for i := range entries {
+		entries[i].Path = slashpath.Join(path, entries[i].Path)
 	}
 
+	return entries, err
+}
+
+// splitPath splits a stored path into its folder, "" for the sync folder, and its name.
+func splitPath(path string) (folder, name string) {
+	folder, name = slashpath.Split(path)
+
+	return strings.TrimSuffix(folder, "/"), name
+}
+
+// folderNames is the names from the sync folder down to the folder at path, as sqlFolder
+// takes them: a JSON array.
+func folderNames(path string) (string, error) {
+	names := []string{}
+	if path != "" {
+		names = strings.Split(path, "/")
+	}
+	encoded, err := json.Marshal(names)
+	if err != nil {
+		return "", fmt.Errorf("syncstore: encoding the way to a folder: %w", err)
+	}
+
+	return string(encoded), nil
+}
+
+func (s *SyncStore) readSynced(ctx context.Context, query string, args ...any) ([]syncdomain.SyncedEntry, error) {
 	contentDriveID, err := s.contentDriveIDForRead(ctx, driveid.ID{})
 	if err != nil {
-		return nil, fmt.Errorf("syncstore: loading content drive for the synced state: %w", err)
+		return nil, fmt.Errorf("syncstore: reading the content drive of the synced state: %w", err)
 	}
 
-	entries, err := loadSyncedEntries(ctx, s.db, contentDriveID)
-	if err != nil {
-		return nil, err
-	}
-
-	if s.synced == nil {
-		s.synced = newSyncedCache(indexSyncedEntries(entries))
-	} else {
-		s.synced.swap(indexSyncedEntries(entries))
-	}
-	s.syncedAt = changes
-	s.logger.Debug("the synced state loaded", slog.Int("entries", len(entries)))
-
-	return s.synced, nil
+	return readSyncedRows(ctx, s.db, contentDriveID, query, args...)
 }
 
-// itemsChanged is how often an item was made, changed or removed.
-func (s *SyncStore) itemsChanged(ctx context.Context) (times int64, err error) {
-	if err = s.db.QueryRowContext(ctx, `SELECT times FROM items_changed`).Scan(&times); err != nil {
-		return 0, fmt.Errorf("syncstore: reading how often the items changed: %w", err)
-	}
-
-	return times, nil
-}
-
-const sqlLoadSyncedState = `SELECT item_id, path, item_type, local_hash, remote_hash, local_size, local_mtime,
-		local_ctime, local_device, local_inode, local_birth_time, local_has_identity
-		FROM synced`
-
-// loadSyncedEntries reads every synced row runner sees.
-func loadSyncedEntries(ctx context.Context, runner sqlTxRunner, contentDriveID driveid.ID) ([]*syncdomain.SyncedEntry, error) {
-	rows, err := runner.QueryContext(ctx, sqlLoadSyncedState)
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: loading the synced state: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	var entries []*syncdomain.SyncedEntry
-	for rows.Next() {
-		entry, err := scanSyncedRow(rows, contentDriveID)
-		if err != nil {
-			return nil, err
+// readSyncedRows reads the rows of a query for a path or name and sqlSyncedColumns.
+func readSyncedRows(
+	ctx context.Context, runner sqlTxRunner, contentDriveID driveid.ID, query string, args ...any,
+) ([]syncdomain.SyncedEntry, error) {
+	entries, err := collectRows(ctx, runner, query, args, func(rows *sql.Rows) (syncdomain.SyncedEntry, error) {
+		e := syncdomain.SyncedEntry{DriveID: contentDriveID}
+		var localHash, remoteHash sql.NullString
+		var localSize, localMtime sql.NullInt64
+		var device, inode int64
+		if err := rows.Scan(&e.Path, &e.ItemID, &e.ItemType, &localHash, &remoteHash, &localSize, &localMtime,
+			&e.LocalCtime, &device, &inode, &e.LocalBirthTime, &e.LocalHasIdentity); err != nil {
+			return e, fmt.Errorf("scanning a synced item: %w", err)
 		}
-		entries = append(entries, entry)
-	}
+		e.LocalHash, e.RemoteHash = localHash.String, remoteHash.String
+		e.LocalSize, e.LocalSizeKnown, e.LocalMtime = localSize.Int64, localSize.Valid, localMtime.Int64
+		e.LocalDevice, e.LocalInode = uint64(device), uint64(inode)
 
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: iterating synced rows: %w", err)
+		return e, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: reading the synced state: %w", err)
 	}
 
 	return entries, nil
-}
-
-// scanSyncedRow scans a single row of the `synced` view, handling
-// nullable columns with sql.Null* types.
-func scanSyncedRow(rows *sql.Rows, contentDriveID driveid.ID) (*syncdomain.SyncedEntry, error) {
-	var (
-		e                syncdomain.SyncedEntry
-		localHash        sql.NullString
-		remoteHash       sql.NullString
-		localSize        sql.NullInt64
-		localMtime       sql.NullInt64
-		localDevice      int64
-		localInode       int64
-		localHasIdentity int
-	)
-
-	err := rows.Scan(
-		&e.ItemID, &e.Path, &e.ItemType, &localHash, &remoteHash, &localSize, &localMtime,
-		&e.LocalCtime, &localDevice, &localInode, &e.LocalBirthTime, &localHasIdentity,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: scanning synced row: %w", err)
-	}
-
-	e.DriveID = contentDriveID
-	e.LocalHash = localHash.String
-	e.RemoteHash = remoteHash.String
-
-	if localSize.Valid {
-		e.LocalSize = localSize.Int64
-		e.LocalSizeKnown = true
-	}
-
-	e.LocalMtime = localMtime.Int64
-	e.LocalDevice = uint64(localDevice)
-	e.LocalInode = uint64(localInode)
-	e.LocalHasIdentity = localHasIdentity != 0
-
-	return &e, nil
 }

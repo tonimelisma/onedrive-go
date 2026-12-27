@@ -180,43 +180,44 @@ func compareWithSyncedState(t *testing.T, cfgPath string, env map[string]string)
 		require.NoError(t, store.Close(t.Context()))
 	}()
 
-	synced, err := store.Load(t.Context())
+	synced, err := store.Synced(t.Context())
 	require.NoError(t, err)
 
 	tree, err := synctree.Open(driveCfg.SyncDir)
 	require.NoError(t, err)
 
 	same, differing := 0, map[string]string{}
-	synced.ForEachPath(func(path string, entry syncdomain.SyncedEntry) {
+	for i := range synced {
+		entry, path := &synced[i], synced[i].Path
 		if entry.ItemType != syncdomain.ItemTypeFile {
-			return
+			continue
 		}
 
 		// The database holds NFC names, the disk may hold another form.
-		local, err := tree.Abs(tree.Spelling(path))
-		require.NoError(t, err)
-		info, err := os.Stat(local)
-		if errors.Is(err, fs.ErrNotExist) {
+		local, absErr := tree.Abs(tree.Spelling(path))
+		require.NoError(t, absErr)
+		info, statErr := os.Stat(local)
+		if errors.Is(statErr, fs.ErrNotExist) {
 			differing[path] = "missing"
-			return
+			continue
 		}
-		require.NoError(t, err)
+		require.NoError(t, statErr)
 		if entry.LocalSizeKnown && info.Size() != entry.LocalSize {
 			differing[path] = "other size"
-			return
+			continue
 		}
 		if entry.LocalHash == "" {
-			return
+			continue
 		}
 
-		hash, err := driveops.ComputeQuickXorHashContext(t.Context(), local)
-		require.NoError(t, err)
+		hash, hashErr := driveops.ComputeQuickXorHashContext(t.Context(), local)
+		require.NoError(t, hashErr)
 		if hash != entry.LocalHash {
 			differing[path] = "other content"
-			return
+			continue
 		}
 		same++
-	})
+	}
 
 	return same, differing
 }

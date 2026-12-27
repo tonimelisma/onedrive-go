@@ -194,7 +194,6 @@ func TestRunWatch_TimedOutRequestIsRetriedAndItsDependentRuns(t *testing.T) {
 // pass of an empty folder, whose next folder poll fails.
 type mountRootPollTest struct {
 	rt    *engineFlow
-	bl    syncdomain.SyncedState
 	clock *syncfixture.ManualClock
 	polls atomic.Int32
 	fail  atomic.Bool
@@ -226,9 +225,6 @@ func newMountRootPollTest(t *testing.T, failure error) *mountRootPollTest {
 	runScenarioPass(t, eng)
 	setupWatchEngine(t, eng)
 	w.rt = testEngineFlow(t, eng)
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
-	w.bl = bl
 	w.fail.Store(true)
 
 	return w

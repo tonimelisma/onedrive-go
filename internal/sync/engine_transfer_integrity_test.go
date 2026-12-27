@@ -123,7 +123,7 @@ func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
 	first := runScenarioPass(t, eng)
 	require.Equal(t, 1, first.Downloads)
 	ctx := t.Context()
-	accepted, err := eng.store.Load(ctx)
+	accepted, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err)
 	acceptedEntry, ok := accepted.GetByPath(fileName)
 	require.True(t, ok)
@@ -153,7 +153,7 @@ func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
 		&observed.hash, &observed.size, &observed.mtime, &observed.ctime, &observed.birth, &observed.device, &observed.inode))
 	require.Equal(t, syncfixture.HashContentQuickXor(t, reported), observed.hash)
 
-	updated, err := eng.store.Load(ctx)
+	updated, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err)
 	after, ok := updated.GetByPath(fileName)
 	require.True(t, ok)
@@ -169,7 +169,7 @@ func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
 
 	requireScenarioQuietPlan(t, eng)
 	runScenarioPass(t, eng)
-	settled, err := eng.store.Load(ctx)
+	settled, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err)
 	unchanged, ok := settled.GetByPath(fileName)
 	require.True(t, ok)

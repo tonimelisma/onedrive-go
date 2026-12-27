@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,23 +9,18 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // resolveRemoteItemID looks up the remote item ID for a local path from the
-// synced state. Pure data lookup — no store access needed.
-func resolveRemoteItemID(bl syncdomain.SyncedState, localPath string, driveID driveid.ID) string {
-	entry, ok := bl.GetByPath(localPath)
-	if !ok {
-		return ""
+// synced state, "" when it has none on the drive.
+func (ph *permissionHandler) resolveRemoteItemID(ctx context.Context, localPath string, driveID driveid.ID) (string, error) {
+	entry, err := ph.store.SyncedAt(ctx, localPath)
+	if err != nil || entry == nil || entry.DriveID != driveID {
+		return "", err
 	}
 
-	if entry.DriveID != driveID {
-		return ""
-	}
-
-	return entry.ItemID
+	return entry.ItemID, nil
 }
 
 // isDirAccessible returns true if the directory can be opened for reading.

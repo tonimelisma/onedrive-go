@@ -223,8 +223,8 @@ func TestLoop_RunNonDrainingWatchStep_AsksForADuePlan(t *testing.T) {
 	}
 	require.NoError(t, synctest.RunWithin(t, t.Context(), "a step to take the wish for a plan", step))
 	assert.True(t, rt.hasPendingReplan())
-	err := synctest.RunWithin(t, t.Context(), "the next step to make the plan", step)
-	require.ErrorContains(t, err, "steady-state replan requires loaded synced state")
+	require.NoError(t, synctest.RunWithin(t, t.Context(), "the next step to make the plan", step))
+	assert.False(t, rt.hasPendingReplan())
 }
 
 // Validates: R-2.8.6
@@ -272,8 +272,6 @@ func TestLoop_PendingReplanLocalObservationFailureAsksForALaterPlan(t *testing.T
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	noteChangesForTest(rt)
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 
 	queued := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("old.txt"), "old-item"),
@@ -289,7 +287,6 @@ func TestLoop_PendingReplanLocalObservationFailureAsksForALaterPlan(t *testing.T
 	t.Cleanup(func() { assert.NoError(t, os.Chmod(syncRoot, 0o700)) }) //nolint:gosec // the test's own folder
 
 	replanned, err := rt.runPendingWatchReplan(t.Context(), &runPipeline{
-		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
 	})
 
@@ -313,14 +310,11 @@ func TestLoop_IdleReplanLocalObservationFailureAsksForALaterPlan(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	noteChangesForTest(rt)
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 	require.NoError(t, os.Chmod(syncRoot, 0))
 	t.Cleanup(func() { assert.NoError(t, os.Chmod(syncRoot, 0o700)) }) //nolint:gosec // the test's own folder
 
 	rt.planChanges()
-	_, err = rt.runPendingWatchReplan(t.Context(), &runPipeline{
-		bl:   bl,
+	_, err := rt.runPendingWatchReplan(t.Context(), &runPipeline{
 		mode: syncdomain.SyncBidirectional,
 	})
 
@@ -398,8 +392,6 @@ func TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *testing.T) {
 	recorder := attachDebugEventRecorder(eng)
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 
 	root := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("running.txt"), "running-item"),
@@ -416,7 +408,7 @@ func TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *testing.T) {
 	rt.queuePendingReplan()
 	advance(10 * time.Millisecond)
 
-	err = rt.handleCompletion(t.Context(), &runPipeline{bl: bl}, &syncexec.Completion{
+	err := rt.handleCompletion(t.Context(), &syncexec.Completion{
 		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.DownloadForTest(syncfixture.ItemAt("running.txt")), Path: "running.txt", DriveID: eng.driveID},
 		Success:  true,
 	})
@@ -503,9 +495,7 @@ func TestWatchRuntime_AShortcutFollowsItsFolderRenamedHere(t *testing.T) {
 	handleWatchEvent(t, rt, "Docs", fsnotify.Rename)
 
 	require.True(t, planAskedForTest(rt), "a change of a shared folder's folder asks for a new plan")
-	synced, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
-	planned, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{bl: synced, mode: syncdomain.SyncBidirectional})
+	planned, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 	assert.True(t, planned)
 	assert.Equal(t, "binding-1", moved.itemID)
@@ -543,10 +533,8 @@ func TestWatchRuntime_AFolderThatIsBackKeepsItsShortcut(t *testing.T) {
 	away := filepath.Join(t.TempDir(), "Docs")
 	rt := testEngineFlow(t, eng)
 	noteChangesForTest(rt)
-	synced, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 	replan := func() {
-		_, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{bl: synced, mode: syncdomain.SyncBidirectional})
+		_, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 		require.NoError(t, err)
 	}
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "Docs"), away))
@@ -587,9 +575,7 @@ func TestWatchRuntime_AShortcutGoesWithItsFolderDeletedHere(t *testing.T) {
 	handleWatchEvent(t, rt, "Docs", fsnotify.Remove)
 
 	require.True(t, planAskedForTest(rt), "the deletion asks for a new plan")
-	synced, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
-	_, err = rt.runSteadyStateReplan(t.Context(), &runPipeline{bl: synced, mode: syncdomain.SyncBidirectional})
+	_, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"binding-1"}, removed)
 }
@@ -639,11 +625,9 @@ func TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun(t *testing.T) {
 func handleWatchEvent(t *testing.T, rt *engineFlow, path string, op fsnotify.Op) {
 	t.Helper()
 
-	bl, err := rt.deps.store.Load(t.Context())
-	require.NoError(t, err)
 	changes := make(chan time.Time, 1)
 	rt.resources.localChanges = changes
-	obs, err := rt.buildWatchLocalObserver(t.Context(), bl, nil, changes)
+	obs, err := rt.buildWatchLocalObserver(t.Context(), nil, changes)
 	require.NoError(t, err)
 	obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: filepath.Join(rt.local.syncTree.Path(), path), Op: op}, rt.local.syncTree)
 }

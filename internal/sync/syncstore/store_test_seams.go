@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	slashpath "path"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -154,75 +152,6 @@ func (s *SyncStore) ReplaceShortcutRootsForTest(ctx context.Context, records []s
 	return err
 }
 
-// cachedSyncedState is the cache of the synced state as it stands, nil before
-// the first Load.
-func (s *SyncStore) cachedSyncedState() *syncedCache {
-	s.syncedMu.Lock()
-	defer s.syncedMu.Unlock()
-
-	return s.synced
-}
-
-// errSyncedCacheDiverged reports a synced-state cache that differs from the
-// `synced` view.
-var errSyncedCacheDiverged = errors.New("syncstore: the synced-state cache differs from the database")
-
-// maxReportedCacheDivergences bounds how many paths a divergence error names.
-const maxReportedCacheDivergences = 5
-
-// CheckCacheConsistencyForTest compares the synced-state cache with the `synced` view,
-// every field of every entry, and returns errSyncedCacheDiverged naming
-// the paths that differ. Without a cache there is nothing to compare. The
-// sync invariant suite runs it after every scenario, model round and crash
-// recovery (R-6.5.2).
-func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
-	cache := s.cachedSyncedState()
-	s.syncedMu.Lock()
-	readAt := s.syncedAt
-	s.syncedMu.Unlock()
-	changes, err := s.itemsChanged(ctx)
-	if err != nil {
-		return err
-	}
-	if cache == nil || readAt != changes { // nothing is cached, or the next Load reads it anew
-		return nil
-	}
-
-	contentDriveID, err := s.contentDriveIDForRead(ctx, driveid.ID{})
-	if err != nil {
-		return fmt.Errorf("syncstore: loading content drive for consistency check: %w", err)
-	}
-	entries, err := loadSyncedEntries(ctx, s.db, contentDriveID)
-	if err != nil {
-		return fmt.Errorf("syncstore: reading the synced state for consistency check: %w", err)
-	}
-	stored := make(map[string]*syncdomain.SyncedEntry, len(entries))
-	for _, entry := range entries {
-		stored[entry.Path] = entry
-	}
-
-	var diverged []string
-	// The callback reads only the local map: ForEachPath holds the cache's
-	// read lock for its duration.
-	cache.ForEachPath(func(path string, cached syncdomain.SyncedEntry) {
-		if row, ok := stored[path]; !ok || *row != cached {
-			diverged = append(diverged, path)
-		}
-	})
-	for path := range stored {
-		if _, ok := cache.GetByPath(path); !ok {
-			diverged = append(diverged, path)
-		}
-	}
-	if len(diverged) == 0 {
-		return nil
-	}
-	slices.Sort(diverged)
-	shown := diverged[:min(len(diverged), maxReportedCacheDivergences)]
-
-	return fmt.Errorf("%w: %d paths, first %s", errSyncedCacheDiverged, len(diverged), strings.Join(shown, ", "))
-}
-
 // SeedItemForTest makes both sides hold an item at path as they last agreed,
 // with the facts each tells of it; the folders above it must be seeded before.
 func (s *SyncStore) SeedItemForTest(
@@ -272,14 +201,12 @@ func (s *SyncStore) seedPlace(ctx context.Context, path string) (key syncdecide.
 func (s *SyncStore) ChangeLocalFactsForTest(
 	ctx context.Context, change func(path string, itemType syncdomain.ItemType, f *syncdecide.Facts) bool,
 ) (changed int, err error) {
-	bl, err := s.Load(ctx)
+	entries, err := s.Synced(ctx)
 	if err != nil {
 		return 0, err
 	}
 	const update = `UPDATE items SET l_hash = ?, l_size = ?, l_mtime = ?, l_ctime = ?, l_device = ?,
 		l_inode = ?, l_birth = ?, l_has_identity = ? WHERE r_id = ? AND agreed = 1`
-	var entries []syncdomain.SyncedEntry
-	bl.ForEachPath(func(_ string, e syncdomain.SyncedEntry) { entries = append(entries, e) })
 	for i := range entries {
 		e := &entries[i]
 		f := syncdecide.Facts{

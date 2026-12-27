@@ -20,12 +20,11 @@ import (
 // runCurrentPlan observes both sides and plans on what they hold.
 func (rt *engineFlow) runCurrentPlan(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 ) (*runtimePlan, error) {
 	observeStart := rt.deps.now()
-	seen, err := rt.observeAndCommitCurrentState(ctx, bl, opts.FullReconcile)
+	seen, err := rt.observeAndCommitCurrentState(ctx, opts.FullReconcile)
 	if err != nil {
 		return nil, err
 	}
@@ -40,12 +39,11 @@ func (rt *engineFlow) runCurrentPlan(
 
 func (rt *engineFlow) runDryRunCurrentPlan(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 ) (*runtimePlan, error) {
 	observeStart := rt.deps.now()
-	observation, err := rt.loadDryRunCurrentObservation(ctx, bl, opts.FullReconcile)
+	observation, err := rt.loadDryRunCurrentObservation(ctx, opts.FullReconcile)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +170,6 @@ type runtimePlan struct {
 
 func (flow *engineFlow) observeAndCommitCurrentState(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (localLook, error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
@@ -181,7 +178,7 @@ func (flow *engineFlow) observeAndCommitCurrentState(
 	}
 
 	flow.deps.progress(Progress{Kind: ProgressCheckingLocal})
-	result, gone, err := flow.refreshAndCommitLocalCurrentState(ctx, bl)
+	result, gone, err := flow.refreshAndCommitLocalCurrentState(ctx)
 	if err != nil {
 		return localLook{}, err
 	}
@@ -364,10 +361,9 @@ func (flow *engineFlow) isOwn(ctx context.Context) func(synctree.FileIdentity, b
 
 func (flow *engineFlow) observeLocalCurrentState(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	recordHashes bool,
 ) (syncobserve.ScanResult, error) {
-	localResult, err := flow.observeLocal(ctx, bl, recordHashes)
+	localResult, err := flow.observeLocal(ctx, recordHashes)
 	if err != nil {
 		return syncobserve.ScanResult{}, localCurrentRefreshFailure(localCurrentRefreshStepObservation, err)
 	}
@@ -382,9 +378,8 @@ func (flow *engineFlow) observeLocalCurrentState(
 // nowhere, by record ID.
 func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 ) (result syncobserve.ScanResult, gone map[string]bool, err error) {
-	localResult, seen, err := flow.scanAndCommitLocal(ctx, bl)
+	localResult, seen, err := flow.scanAndCommitLocal(ctx)
 	if err != nil {
 		return syncobserve.ScanResult{}, nil, err
 	}
@@ -395,7 +390,7 @@ func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 		return syncobserve.ScanResult{}, nil, err
 	}
 	if shared.changed {
-		if localResult, seen, err = flow.scanAndCommitLocal(ctx, bl); err != nil {
+		if localResult, seen, err = flow.scanAndCommitLocal(ctx); err != nil {
 			return syncobserve.ScanResult{}, nil, err
 		}
 	}
@@ -405,10 +400,9 @@ func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 
 func (flow *engineFlow) scanAndCommitLocal(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 ) (syncobserve.ScanResult, syncshortcut.SightingOutcome, error) {
 	start := flow.deps.now()
-	localResult, err := flow.observeLocalCurrentState(ctx, bl, true)
+	localResult, err := flow.observeLocalCurrentState(ctx, true)
 	if err != nil {
 		return syncobserve.ScanResult{}, syncshortcut.SightingOutcome{}, err
 	}
@@ -442,7 +436,6 @@ func (flow *engineFlow) scanAndCommitLocal(
 // false, since it must leave the store as it found it.
 func (flow *engineFlow) observeLocal(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	recordHashes bool,
 ) (syncobserve.ScanResult, error) {
 	if err := flow.roots.refresh(ctx); err != nil {
@@ -462,7 +455,7 @@ func (flow *engineFlow) observeLocal(
 		return syncobserve.ScanResult{}, err
 	}
 	obs := flow.local.observer(&syncobserve.LocalObserverInputs{
-		Synced: bl,
+		Synced: flow.deps.store,
 		Logger: flow.deps.logger,
 		// This scan runs no timers. Its racily-clean window is measured on
 		// the run's clock, the one every other time decision of the run
@@ -491,7 +484,6 @@ const errReadingPlanningState = "sync: reading sync state: %w"
 
 func (flow *engineFlow) loadDryRunCurrentObservation(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (result *currentObservation, err error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
@@ -502,7 +494,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 	}
 
 	flow.deps.progress(Progress{Kind: ProgressCheckingLocal})
-	localResult, err := flow.observeLocalCurrentState(ctx, bl, false)
+	localResult, err := flow.observeLocalCurrentState(ctx, false)
 	if err != nil {
 		return nil, err
 	}

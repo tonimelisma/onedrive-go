@@ -134,7 +134,7 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 	assert.Equal(t, "remote-2", remoteRows[1].ItemID)
 	assert.Equal(t, "remote-1", remoteRows[2].ItemID)
 
-	loadedSyncedState, err := scratch.Load(ctx)
+	loadedSyncedState, err := syncfixture.SyncedOf(ctx, scratch)
 	require.NoError(t, err)
 	require.Equal(t, 2, loadedSyncedState.Len())
 
@@ -147,43 +147,6 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 	require.NoError(t, cleanup(ctx))
 	_, statErr := os.Stat(scratchDir)
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
-}
-
-// Validates: R-2.1.5, R-6.5.2
-//
-// A dry run plans from what is committed: the scratch store copies the
-// `synced` view, not the cache, so a cache that lags or leads the
-// database cannot reach the plan.
-func TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache(t *testing.T) {
-	t.Parallel()
-
-	store := newTestStore(t)
-	ctx := t.Context()
-	driveID := driveid.New(syncfixture.TestDriveID)
-	seedScratchPlanningSource(t, store, driveID)
-	_, err := store.Load(ctx)
-	require.NoError(t, err)
-
-	// One row reaches the database behind the cache, one the cache alone.
-
-	_, err = store.db.ExecContext(ctx, `INSERT INTO items (item_type, agreed, agreed_name, l_presence, r_presence, r_id)
-			VALUES ('file', 1, 'committed.txt', 1, 1, 'item-committed')`)
-
-	require.NoError(t, err)
-	store.cachedSyncedState().swap(indexSyncedEntries([]*syncdomain.SyncedEntry{{
-		Path: "cache-only.txt", DriveID: driveID, ItemID: "item-cache-only", ItemType: syncdomain.ItemTypeFile,
-	}}))
-
-	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
-	require.NoError(t, err)
-	defer func() { require.NoError(t, cleanup(ctx)) }()
-
-	planned, err := scratch.Load(ctx)
-	require.NoError(t, err)
-	_, ok := planned.GetByPath("committed.txt")
-	assert.True(t, ok, "the committed row is planned from")
-	_, ok = planned.GetByPath("cache-only.txt")
-	assert.False(t, ok, "a row only the cache holds is not")
 }
 
 // Validates: R-2.1.5, R-2.4.16, R-2.12.9

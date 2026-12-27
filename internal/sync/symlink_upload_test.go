@@ -114,7 +114,7 @@ func TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot(t *te
 	assert.Equal(t, map[string]string{"alias-folder-id/photo.txt": "PRECIOUS"}, uploaded)
 	mu.Unlock()
 
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("alias/photo.txt")
 	require.True(t, ok, "the uploaded file must be in the synced state at its alias path")

@@ -71,12 +71,8 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 	if err = e.store.StartRelease(ctx); err != nil {
 		return fmt.Errorf("sync: recording the release of the local tree: %w", err)
 	}
-	bl, err := e.store.Load(ctx)
-	if err != nil {
-		return fmt.Errorf("sync: loading the synced state before releasing the local tree: %w", err)
-	}
 	if !unreachable {
-		survey, surveyErr := e.surveyReleaseTree(bl)
+		survey, surveyErr := e.surveyReleaseTree(ctx)
 		if surveyErr != nil {
 			return surveyErr
 		}
@@ -85,17 +81,14 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 		}
 	}
 
-	released, refused, err := e.releaseSyncedRows(ctx, bl, !unreachable)
+	released, refused, err := e.releaseSyncedRows(ctx, !unreachable)
 	if err != nil {
 		return err
 	}
 	e.logger.Debug("released the local copy of a removed shared folder",
 		slog.Int("released", released), slog.Bool("shared_folder_unreadable", unreachable))
 
-	if bl, err = e.store.Load(ctx); err != nil {
-		return fmt.Errorf("sync: loading the synced state after releasing the local tree: %w", err)
-	}
-	survey, err := e.surveyReleaseTree(bl)
+	survey, err := e.surveyReleaseTree(ctx)
 	if err != nil {
 		return err
 	}
@@ -268,14 +261,13 @@ func (s *releaseSurvey) addUnmatched(filter syncdomain.ContentFilter, storedPath
 // the sync folder and each synced folder, that cannot be written to. A synced
 // file counts as removable while its stat facts match the synced state
 // (releaseFileLooksUnchanged); its content is verified by the delete itself.
-func (e *Engine) surveyReleaseTree(bl syncdomain.SyncedState) (releaseSurvey, error) {
+func (e *Engine) surveyReleaseTree(ctx context.Context) (releaseSurvey, error) {
 	walk := releaseSurveyWalk{
 		engine: e,
 		exec:   syncexec.NewExecution(e.execCfg),
 		filter: syncdomain.NewContentFilter(e.contentFilter),
-		synced: bl,
 	}
-	if err := walk.dir("", ""); err != nil {
+	if err := walk.dir(ctx, "", ""); err != nil {
 		return releaseSurvey{}, err
 	}
 
@@ -286,14 +278,13 @@ type releaseSurveyWalk struct {
 	engine *Engine
 	exec   *syncexec.Executor
 	filter syncdomain.ContentFilter
-	synced syncdomain.SyncedState
 	survey releaseSurvey
 }
 
 // dir files the entries of the folder stored at stored, spelled onDisk. A
 // folder that cannot be written to is filed itself, and nothing below it:
 // none of its entries could leave, so the folder stays whatever they are.
-func (w *releaseSurveyWalk) dir(stored, onDisk string) error {
+func (w *releaseSurveyWalk) dir(ctx context.Context, stored, onDisk string) error {
 	entries, err := w.engine.syncTree.ReadDir(onDisk)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -305,9 +296,18 @@ func (w *releaseSurveyWalk) dir(stored, onDisk string) error {
 		w.survey.notWritable = append(w.survey.notWritable, stored)
 		return nil
 	}
+	inFolder, err := w.engine.store.SyncedIn(ctx, stored)
+	if err != nil {
+		return fmt.Errorf("sync: reading what is synced in %s before releasing the local tree: %w", displayReleasePath(stored), err)
+	}
+	synced := make(map[string]*syncdomain.SyncedEntry, len(inFolder))
+	for i := range inFolder {
+		synced[inFolder[i].Path] = &inFolder[i]
+	}
 	slices.SortFunc(entries, func(a, b os.DirEntry) int { return cmp.Compare(a.Name(), b.Name()) })
 	for _, entry := range entries {
-		if err := w.entry(stored, onDisk, entry.Name()); err != nil {
+		storedPath := slashpath.Join(stored, namekey.Stored(entry.Name()))
+		if err := w.entry(ctx, storedPath, filepath.Join(onDisk, entry.Name()), synced[storedPath]); err != nil {
 			return err
 		}
 	}
@@ -315,9 +315,9 @@ func (w *releaseSurveyWalk) dir(stored, onDisk string) error {
 	return nil
 }
 
-func (w *releaseSurveyWalk) entry(stored, onDisk, name string) error {
-	storedPath := slashpath.Join(stored, namekey.Stored(name))
-	diskPath := filepath.Join(onDisk, name)
+// entry files the entry at diskPath, whose stored path has the synced item row, nil when
+// it has none.
+func (w *releaseSurveyWalk) entry(ctx context.Context, storedPath, diskPath string, row *syncdomain.SyncedEntry) error {
 	info, err := w.engine.syncTree.Lstat(diskPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -325,23 +325,22 @@ func (w *releaseSurveyWalk) entry(stored, onDisk, name string) error {
 		}
 		return fmt.Errorf("sync: reading %s before releasing the local tree: %w", storedPath, err)
 	}
-	row, synced := w.synced.GetByPath(storedPath)
 	switch {
 	case info.Mode()&os.ModeSymlink != 0:
 		// Never removed, followed or not: the release would remove only the
 		// link, and a link to a folder holds rows it could not verify.
 		w.survey.notOnOneDrive = append(w.survey.notOnOneDrive, storedPath)
 	case info.IsDir():
-		if synced && row.ItemType == syncdomain.ItemTypeFolder {
-			return w.dir(storedPath, diskPath)
+		if row != nil && row.ItemType == syncdomain.ItemTypeFolder {
+			return w.dir(ctx, storedPath, diskPath)
 		}
 		if w.exec.IsDisposable(diskPath, true) && w.exec.FindNonDisposable(diskPath) == "" {
 			return nil
 		}
 		w.survey.addUnmatched(w.filter, storedPath, syncdomain.ItemTypeFolder)
 	case info.Mode().IsRegular():
-		if synced && row.ItemType == syncdomain.ItemTypeFile {
-			if !releaseFileLooksUnchanged(&row, info) {
+		if row != nil && row.ItemType == syncdomain.ItemTypeFile {
+			if !releaseFileLooksUnchanged(row, info) {
 				w.survey.unsynced = append(w.survey.unsynced, storedPath)
 			}
 			return nil
@@ -423,10 +422,13 @@ func displayReleasePath(stored string) string {
 // stays gone: the next drain creates nothing new locally.
 func (e *Engine) releaseSyncedRows(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	stopAtFirstRefusal bool,
 ) (int, []releaseRefusal, error) {
-	rows := releaseRowsDeepestFirst(bl)
+	rows, err := e.store.Synced(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("sync: reading the synced state before releasing the local tree: %w", err)
+	}
+	sortDeepestFirst(rows)
 	if len(rows) == 0 {
 		return 0, nil, nil
 	}
@@ -482,24 +484,14 @@ type releaseRefusal struct {
 	contentChanged bool
 }
 
-// releaseRowsDeepestFirst copies the synced state's rows below the sync folder,
-// children before their folder.
-func releaseRowsDeepestFirst(bl syncdomain.SyncedState) []syncdomain.SyncedEntry {
-	var rows []syncdomain.SyncedEntry
-	bl.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) {
-		if entry.Path == "" || entry.ItemType == syncdomain.ItemTypeRoot {
-			return
-		}
-		rows = append(rows, entry)
-	})
+// sortDeepestFirst puts what is in a folder before the folder.
+func sortDeepestFirst(rows []syncdomain.SyncedEntry) {
 	slices.SortFunc(rows, func(a, b syncdomain.SyncedEntry) int {
 		if depth := cmp.Compare(strings.Count(b.Path, "/"), strings.Count(a.Path, "/")); depth != 0 {
 			return depth
 		}
 		return cmp.Compare(a.Path, b.Path)
 	})
-
-	return rows
 }
 
 // batch forgets a batch of rows, checkpoints the store, then removes their

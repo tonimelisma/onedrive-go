@@ -19,9 +19,7 @@ func rowsAfterTheEvents(t *testing.T, rt *engineFlow) []syncdomain.LocalStateRow
 	t.Helper()
 
 	require.True(t, planAskedForTest(rt), "the events ask for a plan")
-	bl, err := rt.deps.store.Load(t.Context())
-	require.NoError(t, err)
-	_, _, err = rt.scanAndCommitLocal(t.Context(), bl)
+	_, _, err := rt.scanAndCommitLocal(t.Context())
 	require.NoError(t, err)
 	stored, err := rt.deps.store.ListLocalState(t.Context())
 	require.NoError(t, err)

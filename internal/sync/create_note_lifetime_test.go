@@ -573,12 +573,12 @@ func dispatchTestAction(t *testing.T, rt *engineFlow, action *syncexec.StepWork)
 
 // failTestCreate completes the dispatched create as one whose answer was
 // lost, a second after clock's now, and returns when it ended.
-func failTestCreate(t *testing.T, rt *engineFlow, bl syncdomain.SyncedState, clock *syncfixture.ManualClock, create *syncexec.StepWork) time.Time {
+func failTestCreate(t *testing.T, rt *engineFlow, clock *syncfixture.ManualClock, create *syncexec.StepWork) time.Time {
 	t.Helper()
 
 	clock.Advance(time.Second)
 	endedAt := clock.Now()
-	require.NoError(t, rt.handleCompletion(t.Context(), &runPipeline{bl: bl}, syncexec.CompletionForTest(&syncexec.Completion{
+	require.NoError(t, rt.handleCompletion(t.Context(), syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork: create,
 		Err:      scenarioCreateAnswerLost(filepath.Base(create.Path)),
 		ErrMsg:   "create answer lost",
@@ -593,7 +593,6 @@ type pollWatchTest struct {
 	remote *moveScenarioRemote
 	eng    *testEngine
 	rt     *engineFlow
-	bl     syncdomain.SyncedState
 	clock  *syncfixture.ManualClock
 	root   string
 }
@@ -618,16 +617,14 @@ func newPollWatchTestWith(t *testing.T, placeholder string) *pollWatchTest {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	noteChangesForTest(rt)
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
 		Path: "doc.txt", ItemID: placeholder,
 	}))
 
-	judgeCreates(t, rt, bl) // sees that the file is gone here
-	rt.rootReadable = true  // as the look a watch begins with left it
+	judgeCreates(t, rt)    // sees that the file is gone here
+	rt.rootReadable = true // as the look a watch begins with left it
 
-	return &pollWatchTest{remote: remote, eng: eng, rt: rt, bl: bl, clock: clock, root: root}
+	return &pollWatchTest{remote: remote, eng: eng, rt: rt, clock: clock, root: root}
 }
 
 // poll applies a batch whose poll began at startedAt, the kind a poll that
@@ -659,7 +656,7 @@ func (w *pollWatchTest) poll(t *testing.T, startedAt time.Time, withEvents bool)
 func (w *pollWatchTest) intentKept(t *testing.T) bool {
 	t.Helper()
 
-	judgeCreates(t, w.rt, w.bl)
+	judgeCreates(t, w.rt)
 
 	pending, found, err := pendingCreateAt(t.Context(), w.eng.store, "doc.txt")
 	require.NoError(t, err)
@@ -671,11 +668,11 @@ func (w *pollWatchTest) intentKept(t *testing.T) bool {
 // judgeCreates has a watch judge the creates it is not sure of,
 // which it does with the replan after a poll: the poll alone, which the
 // plan has judge them, says only what it saw.
-func judgeCreates(t *testing.T, rt *engineFlow, bl syncdomain.SyncedState) {
+func judgeCreates(t *testing.T, rt *engineFlow) {
 	t.Helper()
 
 	rt.queuePendingReplan()
-	_, err := rt.runPendingWatchReplan(t.Context(), &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+	_, err := rt.runPendingWatchReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 }
 
@@ -711,7 +708,7 @@ func TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll(t *testing.
 			require.NoError(t, recordCreate(t.Context(), w.eng.store, &syncdomain.PendingCreate{
 				Path: "elsewhere.txt",
 			}))
-			endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
+			endedAt := failTestCreate(t, w.rt, w.clock, dispatchTestCreate(t, w.rt))
 
 			w.poll(t, endedAt.Add(time.Second), tc.withEvents)
 
@@ -733,17 +730,17 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 
 	w := newPollWatchTest(t)
 	syncfixture.WriteLocalFile(t, w.root, "doc.txt", "my words\n")
-	judgeCreates(t, w.rt, w.bl)
+	judgeCreates(t, w.rt)
 	require.NoError(t, w.eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{{
 		Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: "my-hash", Size: 9,
 	}}))
-	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
+	endedAt := failTestCreate(t, w.rt, w.clock, dispatchTestCreate(t, w.rt))
 
 	w.poll(t, endedAt.Add(time.Second), false)
 	assert.True(t, w.intentKept(t), "the intent is kept: the file is still there")
 
 	require.NoError(t, os.Remove(filepath.Join(w.root, "doc.txt")))
-	judgeCreates(t, w.rt, w.bl)
+	judgeCreates(t, w.rt)
 	require.NoError(t, w.eng.store.ReplaceLocalStateForTest(t.Context(), nil))
 	w.poll(t, endedAt.Add(2*time.Second), false)
 	assert.False(t, w.intentKept(t), "a later poll drops it once the file is gone")
@@ -773,7 +770,7 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 			t.Parallel()
 
 			w := newMountRootWatchTest(t, tc.withEvents)
-			endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
+			endedAt := failTestCreate(t, w.rt, w.clock, dispatchTestCreate(t, w.rt))
 			w.clock.Advance(time.Second)
 			polledAt := w.clock.Now()
 
@@ -790,7 +787,7 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 			require.NoError(t, w.rt.applyPoll(t.Context(), &batch))
 			synctest.StopWatch(t, cancel, errs)
 
-			judgeCreates(t, w.rt, w.bl)
+			judgeCreates(t, w.rt)
 			_, found, err := pendingCreateAt(t.Context(), w.eng.store, "doc.txt")
 			require.NoError(t, err)
 			assert.False(t, found, "dropped once the poll that began after the attempt was applied")
@@ -810,9 +807,9 @@ func TestWatch_AnEmptyFileAnotherDeviceMakesAfterALostCreateIsKept(t *testing.T)
 	t.Parallel()
 
 	w := newPollWatchTest(t)
-	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
+	endedAt := failTestCreate(t, w.rt, w.clock, dispatchTestCreate(t, w.rt))
 	w.poll(t, endedAt.Add(time.Second), false)
-	judgeCreates(t, w.rt, w.bl)
+	judgeCreates(t, w.rt)
 	w.clock.Advance(time.Minute)
 	w.remote.putFileAt(t, "doc.txt", "")
 
@@ -832,7 +829,6 @@ func TestWatch_AnEmptyFileAnotherDeviceMakesAfterALostCreateIsKept(t *testing.T)
 type mountRootWatchTest struct {
 	eng   *testEngine
 	rt    *engineFlow
-	bl    syncdomain.SyncedState
 	clock *syncfixture.ManualClock
 }
 
@@ -868,15 +864,13 @@ func newMountRootWatchTest(t *testing.T, withEvents bool) *mountRootWatchTest {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	noteChangesForTest(rt)
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
 		Path: "doc.txt",
 	}))
 
-	judgeCreates(t, rt, bl) // sees that the file is gone here
+	judgeCreates(t, rt) // sees that the file is gone here
 
-	return &mountRootWatchTest{eng: eng, rt: rt, bl: bl, clock: clock}
+	return &mountRootWatchTest{eng: eng, rt: rt, clock: clock}
 }
 
 // Validates: R-5.6.15
@@ -895,7 +889,7 @@ func TestWatch_PollThatMayHaveMissedTheCreateKeepsTheIntent(t *testing.T) {
 		t.Parallel()
 
 		w := newPollWatchTest(t)
-		endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
+		endedAt := failTestCreate(t, w.rt, w.clock, dispatchTestCreate(t, w.rt))
 
 		assert.Zero(t, w.poll(t, endedAt.Add(-time.Second/2), false), "nothing to judge: no store access")
 		assert.False(t, planAskedForTest(w.rt), "and no replan")
@@ -909,13 +903,13 @@ func TestWatch_PollThatMayHaveMissedTheCreateKeepsTheIntent(t *testing.T) {
 		t.Parallel()
 
 		w := newPollWatchTest(t)
-		failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
+		failTestCreate(t, w.rt, w.clock, dispatchTestCreate(t, w.rt))
 		retry := dispatchTestCreate(t, w.rt)
 
 		assert.Zero(t, w.poll(t, w.clock.Now().Add(time.Second), false), "nothing to judge: no store access")
 		assert.True(t, w.intentKept(t))
 
-		endedAt := failTestCreate(t, w.rt, w.bl, w.clock, retry)
+		endedAt := failTestCreate(t, w.rt, w.clock, retry)
 		w.poll(t, endedAt.Add(time.Second), false)
 		assert.False(t, w.intentKept(t), "dropped once the retry ended and a later poll was applied")
 	})

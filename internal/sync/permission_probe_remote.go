@@ -57,7 +57,6 @@ func (ph *permissionHandler) ActiveRemoteBlockedBoundaries(ctx context.Context) 
 // failures are evidence (none), not errors.
 func (ph *permissionHandler) handle403(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	failedPath string,
 ) (permissionEvidence, error) {
 	if ph.permChecker == nil {
@@ -90,7 +89,10 @@ func (ph *permissionHandler) handle403(
 
 	remoteDriveID := ph.driveID
 	parentFolder := remoteParentPath(failedPath)
-	parentItemID := resolveBoundaryRemoteItemID(bl, parentFolder, remoteDriveID, ph.remoteRootItemID)
+	parentItemID, err := ph.resolveBoundaryRemoteItemID(ctx, parentFolder, remoteDriveID, ph.remoteRootItemID)
+	if err != nil {
+		return permissionEvidence{}, err
+	}
 	if parentItemID == "" {
 		parentFolder = ""
 		parentItemID = ph.remoteRootItemID
@@ -125,7 +127,9 @@ func (ph *permissionHandler) handle403(
 	case graph.PermissionWriteAccessReadOnly:
 	}
 
-	boundary = ph.walkPermissionBoundary(ctx, bl, parentFolder, ph.remoteRootItemID, remoteDriveID)
+	if boundary, err = ph.walkPermissionBoundary(ctx, parentFolder, ph.remoteRootItemID, remoteDriveID); err != nil {
+		return permissionEvidence{}, err
+	}
 
 	return ph.remoteBoundaryEvidence(boundary, failedPath), nil
 }
@@ -183,11 +187,10 @@ func (ph *permissionHandler) remoteBoundaryEvidence(
 
 func (ph *permissionHandler) walkPermissionBoundary(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	startFolder string,
 	remoteRootItemID string,
 	remoteDriveID driveid.ID,
-) string {
+) (string, error) {
 	boundary := startFolder
 
 	for {
@@ -196,7 +199,10 @@ func (ph *permissionHandler) walkPermissionBoundary(
 			break
 		}
 
-		parentID := resolveBoundaryRemoteItemID(bl, parent, remoteDriveID, remoteRootItemID)
+		parentID, err := ph.resolveBoundaryRemoteItemID(ctx, parent, remoteDriveID, remoteRootItemID)
+		if err != nil {
+			return "", err
+		}
 		if parentID == "" {
 			break
 		}
@@ -216,20 +222,20 @@ func (ph *permissionHandler) walkPermissionBoundary(
 		boundary = parent
 	}
 
-	return boundary
+	return boundary, nil
 }
 
-func resolveBoundaryRemoteItemID(
-	bl syncdomain.SyncedState,
+func (ph *permissionHandler) resolveBoundaryRemoteItemID(
+	ctx context.Context,
 	boundaryPath string,
 	driveID driveid.ID,
 	remoteRootItemID string,
-) string {
+) (string, error) {
 	if remoteRootItemID != "" && boundaryPath == "" {
-		return remoteRootItemID
+		return remoteRootItemID, nil
 	}
 
-	return resolveRemoteItemID(bl, boundaryPath, driveID)
+	return ph.resolveRemoteItemID(ctx, boundaryPath, driveID)
 }
 
 func remoteParentPath(path string) string {

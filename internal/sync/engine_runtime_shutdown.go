@@ -94,12 +94,11 @@ func (flow *engineFlow) stopDrainBound() time.Duration {
 func (flow *engineFlow) applyLiveCompletion(
 	ctx context.Context,
 	completion *syncexec.Completion,
-	bl syncdomain.SyncedState,
 ) ([]*syncexec.StepWork, error) {
 	completionCtx, release := syncexec.DetachedAtStopContext(ctx)
 	defer release()
 
-	ready, err := flow.applyRuntimeCompletionStage(completionCtx, completion, bl)
+	ready, err := flow.applyRuntimeCompletionStage(completionCtx, completion)
 	if err == nil || !syncexec.RunHasEnded(completionCtx) {
 		return ready, err
 	}
@@ -224,7 +223,6 @@ func unrecordedResultsMessage(count int) string {
 func (flow *engineFlow) processShutdownCompletion(
 	ctx context.Context,
 	completion *syncexec.Completion,
-	bl syncdomain.SyncedState,
 ) error {
 	flow.beginStopDrain()
 	drain := flow.stop
@@ -232,7 +230,7 @@ func (flow *engineFlow) processShutdownCompletion(
 	defer cancel()
 	drainCtx := context.WithValue(detached, stoppingRunKey{}, true)
 
-	ready, err := flow.applyRuntimeCompletionStage(drainCtx, completion, bl)
+	ready, err := flow.applyRuntimeCompletionStage(drainCtx, completion)
 	flow.completeOutboxAsShutdown(ready)
 
 	var fatalErr *fatalCompletionError

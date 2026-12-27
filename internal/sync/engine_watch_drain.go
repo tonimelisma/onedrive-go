@@ -90,7 +90,7 @@ func (rt *engineFlow) takeDrainStep(
 			p.completions = nil
 			return false
 		}
-		if err := rt.processShutdownCompletion(ctx, &completion, p.bl); err != nil {
+		if err := rt.processShutdownCompletion(ctx, &completion); err != nil {
 			rt.logSuppressedShutdownCompletionError(&completion, err)
 		}
 		rt.mustAssertInvariants(ctx, "handle draining completion")

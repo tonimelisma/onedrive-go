@@ -258,6 +258,13 @@ func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root,
 	if err != nil {
 		return fmt.Errorf("lstat new folder: %w", err)
 	}
+	was, err := o.synced.SyncedAt(ctx, dbRelPath) // all that is beside it can be the whole drive
+	if err != nil {
+		return fmt.Errorf("read what is synced at new folder: %w", err)
+	}
+	if was != nil {
+		in.synced = []syncdomain.SyncedEntry{*was}
+	}
 	scan := newFullScan(tree.Path(), 0, 0)
 	if identity, known := synctree.IdentityFromFileInfo(parent); known {
 		scan.dirDevices[parentRelPath(dbRelPath)] = identity.Device
@@ -265,7 +272,6 @@ func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root,
 	if flags := o.mountBoundaryFlags.Load(); flags != nil {
 		scan.mountBoundaryFlags = *flags
 	}
-	scan.synced.rows = map[deviceInode][]*syncdomain.SyncedEntry{} // which synced item a skipped entry was is not asked
 
 	return o.walkEntry(ctx, scan, &in, fs.FileInfoToDirEntry(entry))
 }
@@ -479,7 +485,7 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 		slog.Duration("elapsed", elapsed),
 		slog.Int("rows", len(result.Rows)),
 		slog.Int("skipped", len(result.Skipped)),
-		slog.Int("synced_entries", o.synced.Len()),
+		slog.Int("synced_entries", o.scanLog.synced),
 		slog.Int("events_seen", seen),
 		slog.Int("events_ignored", ignored),
 		slog.Int("watches", len(o.watchedDirs.dirs)),

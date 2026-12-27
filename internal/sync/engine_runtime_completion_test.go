@@ -38,7 +38,7 @@ func TestEngineFlow_ProcessNormalDecision_InvalidTerminatesAndRecordsRetryWork(t
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("invalid.txt")), Path: "invalid.txt"},
 		ErrMsg:   "invalid filename",
-	}), nil)
+	}))
 
 	require.ErrorContains(t, err, "invalid failure class")
 	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
@@ -61,7 +61,7 @@ func TestEngineFlow_ProcessNormalDecision_ShutdownReturnsWithoutPersistence(t *t
 		Class: errclass.ClassShutdown,
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("shutdown.txt")), Path: "shutdown.txt"},
-	}), nil)
+	}))
 
 	require.NoError(t, err)
 	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
@@ -80,7 +80,7 @@ func TestEngineFlow_ProcessNormalDecision_FatalTerminatesWithFatalResultError(t 
 		ConditionKey: syncdomain.ConditionAuthenticationRequired,
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("auth.txt")), Path: "auth.txt"},
-	}), nil)
+	}))
 
 	require.EqualError(t, err, "sync: unauthorized action completion for auth.txt")
 	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
@@ -108,7 +108,7 @@ func TestEngineFlow_ProcessNormalDecision_RetryableTransientScopeEvidenceStaysUn
 		StepWork:   &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("retry.txt")), Path: "retry.txt"},
 		HTTPStatus: http.StatusBadGateway,
 		ErrMsg:     "temporary outage",
-	})), nil)
+	})))
 
 	require.NoError(t, err)
 	assert.False(t, rt.sched.HasScope(syncdomain.SKService()))
@@ -142,7 +142,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceRetryAfterBlocksTheTriggeringWo
 	decision := classifyResult(completion)
 	require.Equal(t, errclass.ClassRetryableTransient, decision.Class)
 
-	_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, completion), nil)
+	_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, completion))
 
 	require.NoError(t, err)
 	assert.True(t, rt.sched.HasScope(syncdomain.SKService()))
@@ -171,7 +171,7 @@ func TestEngineFlow_ProcessNormalDecision_AFailureUnderAnActiveScopeIsNoTryOfIts
 	})
 	decision := classifyResult(completion)
 
-	_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, completion), nil)
+	_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, completion))
 
 	require.NoError(t, err)
 	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()), "it did not fail by itself")
@@ -201,7 +201,7 @@ func TestEngineFlow_ProcessNormalDecision_BlockedRowFollowsTheActivatedScope(t *
 		ScopeEvidence: syncdomain.SKService(),
 		Persistence:   syncdomain.PersistRetryWork,
 		ConditionType: syncdomain.IssueDiskFull,
-	}, endedForTest(flow, &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("full.bin")), Path: "full.bin"}, ErrMsg: "no space"}), nil)
+	}, endedForTest(flow, &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("full.bin")), Path: "full.bin"}, ErrMsg: "no space"}))
 	require.NoError(t, err)
 
 	assert.True(t, rt.sched.HasScope(syncdomain.SKDiskLocal()))
@@ -227,7 +227,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceWindowBlocksTheCrossingWork(t *
 			ErrMsg:     "bad gateway",
 		})
 		decision := classifyResult(completion)
-		_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, completion), nil)
+		_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, completion))
 		require.NoError(t, err)
 	}
 
@@ -302,7 +302,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoFailure(t *t
 		StepWork: current,
 		Err:      syncdomain.ErrActionPreconditionChanged,
 		ErrMsg:   "source changed",
-	}), nil)
+	}))
 
 	require.NoError(t, err)
 	assert.Equal(t, 0, rt.sched.RunningCount())
@@ -337,7 +337,7 @@ func TestEngineFlow_AFailedStepOfAnEarlierPlanAsksForANewOne(t *testing.T) {
 		rt.sched.Running(work)
 		failed := syncexec.CompletionForTest(&syncexec.Completion{StepWork: work, Err: assert.AnError, ErrMsg: assert.AnError.Error()})
 		decision := classifyResult(failed)
-		_, err := rt.applyCompletionForTest(t.Context(), &decision, failed, nil)
+		_, err := rt.applyCompletionForTest(t.Context(), &decision, failed)
 		require.NoError(t, err)
 
 		assert.Equal(t, !takenOver, rt.sched.HeldCount() == 1)
@@ -400,7 +400,7 @@ func TestEngineFlow_ProcessNormalDecision_StaleCompletionIsNeverProbedForPermiss
 			decision := classifyResult(&r)
 			require.Equal(t, resultSuperseded, decision.Class)
 
-			_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, &r), syncfixture.EmptySyncedState())
+			_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, &r))
 
 			require.NoError(t, err)
 			assert.Equal(t, 1, flow.results.superseded)
@@ -451,7 +451,7 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionPersistsDelaye
 			})
 			decision := classifyResult(r)
 
-			_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, r), nil)
+			_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, r))
 
 			require.NoError(t, err)
 			assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
@@ -484,7 +484,7 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionWaitsForItsRet
 	})
 	decision := classifyResult(r)
 
-	_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, r), nil)
+	_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, r))
 
 	require.NoError(t, err)
 
@@ -523,7 +523,7 @@ func TestEngineFlow_ProcessNormalDecision_RemoteBoundaryPermissionWaitsForTheSco
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
-	}, endedForTest(flow, r), syncfixture.EmptySyncedState())
+	}, endedForTest(flow, r))
 
 	require.NoError(t, err)
 	requireNextDueIsTheTrialForTest(t, flow, syncdomain.SKPermRemoteWrite(""))
@@ -564,7 +564,7 @@ func TestEngineFlow_ProcessNormalDecision_WorkUnderAKnownRemoteBoundaryWaitsForI
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
-	}, endedForTest(flow, r), syncfixture.EmptySyncedState())
+	}, endedForTest(flow, r))
 
 	require.NoError(t, err)
 	requireNextDueIsTheTrialForTest(t, flow, scopeKey)
@@ -594,7 +594,7 @@ func TestEngineFlow_ProcessTrialDecision_RearmOrDiscardRecordsFailureWithoutTerm
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("trial.txt")), Trial: scopeKey, Path: "trial.txt"},
 		ErrMsg:   "still invalid",
-	}), nil)
+	}))
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
@@ -640,9 +640,6 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 	})
 
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
-
 	ready, err := flow.applyCompletionForTest(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
@@ -652,7 +649,7 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 		StepWork:   trialForTest(current, scopeKey),
 		HTTPStatus: http.StatusForbidden,
 		ErrMsg:     "permission evidence inconclusive",
-	}), bl)
+	}))
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
@@ -687,7 +684,7 @@ func applyThrottledTrialForTest(
 		HTTPStatus: http.StatusTooManyRequests,
 		RetryAfter: time.Minute,
 		ErrMsg:     "throttled",
-	}), nil)
+	}))
 }
 
 // Validates: R-2.10.5
@@ -753,7 +750,7 @@ func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork
 		ErrMsg:     "service unavailable",
 	})
 	decision := classifyResult(completion)
-	ready, err := flow.applyCompletionForTest(t.Context(), &decision, completion, nil)
+	ready, err := flow.applyCompletionForTest(t.Context(), &decision, completion)
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
@@ -846,7 +843,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededDiscardsTheEmptyScope(t *test
 		StepWork: trialForTest(current, trialScopeKey),
 		Err:      syncdomain.ErrActionPreconditionChanged,
 		ErrMsg:   "source changed",
-	}), nil)
+	}))
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
@@ -896,7 +893,7 @@ func TestEngineFlow_ProcessCompletion_TrialSuccessWithNothingHeldEndsTheScope(t 
 	ready, err := rt.applyRuntimeCompletionStage(t.Context(), &syncexec.Completion{
 		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("trial.txt")), Trial: scopeKey, Path: "trial.txt", DriveID: eng.driveID},
 		Success:  true,
-	}, syncfixture.EmptySyncedState())
+	})
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
@@ -919,7 +916,7 @@ func TestEngineFlow_ProcessTrialDecision_ShutdownCompletesWithoutTerminating(t *
 		Class: errclass.ClassShutdown,
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Trial: syncdomain.SKService(), Step: syncexec.UploadForTest(syncfixture.ItemAt("trial-shutdown.txt")), Path: "trial-shutdown.txt"},
-	}), nil)
+	}))
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
@@ -940,7 +937,7 @@ func TestEngineFlow_ProcessTrialDecision_FatalTerminatesWithFatalResultError(t *
 		ConditionKey: syncdomain.ConditionAuthenticationRequired,
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Trial: syncdomain.SKService(), Step: syncexec.UploadForTest(syncfixture.ItemAt("trial-auth.txt")), Path: "trial-auth.txt"},
-	}), nil)
+	}))
 
 	require.EqualError(t, err, "sync: unauthorized action completion for trial-auth.txt")
 	assert.Empty(t, ready)
@@ -965,7 +962,7 @@ func TestEngineFlow_ProcessCompletion_RetryPersistenceFailureTerminatesAndMarksF
 		StepWork:   &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("retry.txt")), Path: "retry.txt"},
 		HTTPStatus: http.StatusBadGateway,
 		ErrMsg:     "temporary outage",
-	}), nil)
+	}))
 
 	require.ErrorContains(t, err, "record retry_work")
 	assert.Empty(t, ready)
@@ -994,7 +991,7 @@ func TestEngineFlow_ProcessCompletion_BoundaryReadFailureFailsTheCompletion(t *t
 		StepWork:   &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/file.txt")), Path: "Shared/file.txt"},
 		HTTPStatus: http.StatusForbidden,
 		ErrMsg:     "folder is read-only",
-	}), syncfixture.EmptySyncedState())
+	}))
 
 	require.ErrorContains(t, err, "list remote block scopes")
 	assert.NotContains(t, err.Error(), "record retry_work", "the failure is the boundary read, not a later write")
@@ -1024,7 +1021,7 @@ func TestEngineFlow_ProcessTrialDecision_BoundaryReadFailureFailsTheCompletion(t
 		StepWork:   &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/file.txt")), Trial: scopeKey, Path: "Shared/file.txt"},
 		HTTPStatus: http.StatusForbidden,
 		ErrMsg:     "folder is read-only",
-	}), syncfixture.EmptySyncedState())
+	}))
 
 	require.ErrorContains(t, err, "list remote block scopes")
 	assert.NotContains(t, err.Error(), "record retry_work", "the failure is the boundary read, not a later write")
@@ -1059,7 +1056,7 @@ func TestEngineFlow_Quota403OnSharedMountIsQuotaNotPermission(t *testing.T) {
 			},
 		})
 		decision := classifyResult(r)
-		_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, r), syncfixture.EmptySyncedState())
+		_, err := flow.applyCompletionForTest(t.Context(), &decision, endedForTest(flow, r))
 		require.NoError(t, err)
 	}
 

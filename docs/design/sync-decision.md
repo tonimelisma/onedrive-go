@@ -495,11 +495,25 @@ sixteen of a random history, because the store costs twenty times the rest. The
 one difference allowed is a folder whose time or tag alone changed: the store
 leaves it out.
 
-This does not meet R-6.1.1 (100 MB). Peak resident memory at 100,000 files, in
-MB of 10^6 bytes, each phase of `TestScale_EnginePhase` in a process of its own
-on Linux, 2026-12-24: a quiet sync 169, 174 and 178, a first sync 235, an idle
-watch of 30 seconds 169, a sync after one local delete 171. `devtool bench`
-measures the first three; no test fails when they grow.
+The synced state is not held either: a scan asks the store for one folder at a time
+([sync-store.md](sync-store.md), Reading The Synced State). R-6.1.1 (100 MB) is met
+for a synced drive of ordinary folders, not for a first sync or one huge folder. Peak
+resident memory at 100,000 files, in MB of 10^6 bytes, each phase of
+`TestScale_EnginePhase` in a process of its own on a shared 4-core Linux host,
+2026-12-27, three runs of the quiet sync and the watch and one of the others:
+
+| Phase | 100 files a folder | all in one folder |
+|-------|--------------------|-------------------|
+| first sync | 307 | 303 |
+| quiet sync | 85 to 88 | 181 to 185 |
+| idle watch of 10 seconds | 88 to 91 | 193 to 200 |
+| a sync after one local delete | 84 | 471 |
+
+A folder is the unit of what is read, so one that holds the whole drive is in memory
+whole. The price is that each scan reads the synced rows again: for 100,000 files
+about 0.8 s of processor time in a watch whose scan finds nothing, and 0.01 s at
+1,000. `devtool bench` measures the first three phases; no test fails
+when they grow.
 
 ## Deleted Content That Comes Back
 

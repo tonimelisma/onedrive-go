@@ -56,7 +56,7 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 
 	rt.logPassStarting(1, mode, opts)
 
-	bl, err := e.runStartup(ctx, rt)
+	err := e.runStartup(ctx, rt)
 	if err != nil {
 		return nil, err
 	}
@@ -69,11 +69,11 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 		return nil, err
 	}
 	if opts.DryRun {
-		return e.runOnceDryRun(ctx, rt, bl, mode, opts, start)
+		return e.runOnceDryRun(ctx, rt, mode, opts, start)
 	}
 
 	done := &passes{}
-	err = rt.syncOnce(ctx, bl, mode, opts, done)
+	err = rt.syncOnce(ctx, mode, opts, done)
 	if done.report != nil {
 		done.report.Duration = e.since(start)
 	}
@@ -88,13 +88,12 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 // waiting out a pause OneDrive asked for that ends soon: a one-shot sync has
 // no later in which the loop could release what the pause holds.
 func (rt *engineFlow) syncOnce(
-	ctx context.Context, bl syncdomain.SyncedState, mode syncdomain.SyncMode, opts RunOptions, done *passes,
+	ctx context.Context, mode syncdomain.SyncMode, opts RunOptions, done *passes,
 ) error {
 	ctx, end := rt.begin(ctx)
 	defer end()
 	p := rt.startWorkers(ctx, mode)
 	defer p.cleanup()
-	p.bl = bl
 
 	for {
 		if err := rt.runPasses(ctx, p, opts, done); err != nil {
@@ -227,12 +226,11 @@ func (rt *engineFlow) waitFor(ctx context.Context, d time.Duration) error {
 func (e *Engine) runOnceDryRun(
 	ctx context.Context,
 	rt *engineFlow,
-	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 	start time.Time,
 ) (*Report, error) {
-	runtime, err := rt.runDryRunCurrentPlan(ctx, bl, mode, opts)
+	runtime, err := rt.runDryRunCurrentPlan(ctx, mode, opts)
 	if err != nil {
 		return nil, err
 	}

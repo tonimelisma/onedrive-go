@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -84,10 +85,10 @@ func denyRemoteWriteForTest(t *testing.T, flow *engineFlow, work *syncexec.StepW
 	flow.perms.permChecker = &mockPermChecker{perms: map[string][]graph.Permission{
 		flow.perms.driveID.String() + ":denied": {{Roles: []string{"read"}}},
 	}}
+	syncstoretest.SeedOneDrive(t, flow.deps.store) // so the store knows the drive
+	syncstoretest.SeedSynced(t, flow.deps.store, syncstoretest.SyncedFolder("Shared", "above"), syncstoretest.SyncedFolder(folder, "denied"))
 	handled, err := flow.maybeHandlePermissionFailure(t.Context(), &syncdomain.ResultDecision{}, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork: work, HTTPStatus: http.StatusForbidden, Err: graph.ErrForbidden, ErrMsg: "forbidden",
-	}), syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
-		{Path: folder, DriveID: flow.perms.driveID, ItemID: "denied", ItemType: syncdomain.ItemTypeFolder},
 	}))
 	require.NoError(t, err)
 	require.True(t, handled)
@@ -140,7 +141,7 @@ func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 		StepWork: current,
 		Err:      os.ErrPermission,
 		ErrMsg:   "permission denied",
-	}), syncfixture.EmptySyncedState())
+	}))
 	require.NoError(t, err)
 	require.True(t, handled)
 
@@ -212,7 +213,7 @@ func TestPermissionFailure_TheTrialSaysTheSameAsAnOrdinaryFailure(t *testing.T) 
 		if trial {
 			completion.Trial = syncdomain.SKService()
 		}
-		_, err := flow.applyCompletionForTest(t.Context(), &syncdomain.ResultDecision{Class: errclass.ClassActionable}, endedForTest(flow, completion), nil)
+		_, err := flow.applyCompletionForTest(t.Context(), &syncdomain.ResultDecision{Class: errclass.ClassActionable}, endedForTest(flow, completion))
 		require.NoError(t, err)
 
 		assert.Contains(t, logs.String(), "Not syncing a.txt: open a.txt: permission denied", "trial: %t", trial)

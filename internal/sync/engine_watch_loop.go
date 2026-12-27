@@ -299,7 +299,7 @@ func (rt *engineFlow) handleCompletionSignal(
 		return false, rt.handleCompletionsClosed(ctx, p)
 	}
 
-	return false, rt.handleCompletion(ctx, p, completion)
+	return false, rt.handleCompletion(ctx, completion)
 }
 
 func (rt *engineFlow) handleLocalScanSignal(
@@ -405,12 +405,11 @@ func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncexec.StepWork, int
 
 func (rt *engineFlow) handleCompletion(
 	ctx context.Context,
-	p *runPipeline,
 	completion *syncexec.Completion,
 ) error {
 	rt.loop.createAttempts.completed(completion, rt.deps.now())
 	hadPendingReplan := rt.hasPendingReplan()
-	ready, err := rt.applyLiveCompletion(ctx, completion, p.bl)
+	ready, err := rt.applyLiveCompletion(ctx, completion)
 	if hadPendingReplan {
 		rt.advancePendingReplanDrainIdleTracking()
 	}

@@ -406,7 +406,7 @@ Static verification is a first-class architectural constraint, not a best-effort
   it runs (a new local file for the watcher, a write to a OneDrive file while
   actions are in flight); the batch ends when the two trees are equal and
   unchanged over several poll intervals, and then takes the model's checks and
-  the invariant library, the cache-consistency check included. Every run goes
+  the invariant library. Every run goes
   through the chaos layer under one seeded fault plan: some batches begin in a
   storm a few poll intervals long, and the watch must converge once it
   passes. A watch run follows real time, so it is not replayed exactly; its

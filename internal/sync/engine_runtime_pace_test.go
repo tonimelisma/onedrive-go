@@ -95,7 +95,7 @@ func TestEngineFlow_TrialSuccess_LetsTheBacklogOutAtTheDrivesPace(t *testing.T) 
 	rt.sched.Running(running[0])
 	var released []int
 	for left := 9; left > 0; {
-		more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(running[0]), syncfixture.EmptySyncedState())
+		more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(running[0]))
 		require.NoError(t, err)
 		running = append(running[1:], more...)
 		assert.LessOrEqual(t, len(running), 4, "never more than the workers")
@@ -115,7 +115,7 @@ func TestEngineFlow_TrialSuccess_LetsTheBacklogOutAtTheDrivesPace(t *testing.T) 
 	assert.Equal(t, []int{1, 2, 1, 3, 1, 1}, released, "a round of answers doubles what may wait for one")
 
 	for _, late := range running {
-		more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(late), syncfixture.EmptySyncedState())
+		more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(late))
 		require.NoError(t, err)
 		assert.Empty(t, more)
 	}
@@ -149,7 +149,7 @@ func TestEngineFlow_A429InAnOpenedScopeClosesItAgainAndSlowsTheDrive(t *testing.
 	rt.replaceOutbox(batch[3:])
 	waited := blockedRetryRowsForTest(t, eng, key)
 
-	ready, err := rt.applyRuntimeCompletionStage(ctx, throttledForTest(batch[0], 30*time.Second), syncfixture.EmptySyncedState())
+	ready, err := rt.applyRuntimeCompletionStage(ctx, throttledForTest(batch[0], 30*time.Second))
 	require.NoError(t, err)
 	assert.Empty(t, ready)
 
@@ -175,7 +175,7 @@ func TestEngineFlow_A429InAnOpenedScopeClosesItAgainAndSlowsTheDrive(t *testing.
 	// The other two were out when the scope closed. What becomes of them says
 	// nothing about it, and nothing more about the drive's limit.
 	for _, late := range []*syncexec.Completion{trialSuccessForTest(batch[1]), throttledForTest(batch[2], time.Second)} {
-		ready, err = rt.applyRuntimeCompletionStage(ctx, late, syncfixture.EmptySyncedState())
+		ready, err = rt.applyRuntimeCompletionStage(ctx, late)
 		require.NoError(t, err)
 		assert.Empty(t, ready)
 		scope, _ = rt.sched.Scope(key)
@@ -188,7 +188,7 @@ func TestEngineFlow_A429InAnOpenedScopeClosesItAgainAndSlowsTheDrive(t *testing.
 	require.Len(t, trials, 1)
 	assert.Equal(t, scope.Generation, trials[0].TrialGeneration)
 	rt.sched.Running(trials[0])
-	ready, err = rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trials[0]), syncfixture.EmptySyncedState())
+	ready, err = rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trials[0]))
 	require.NoError(t, err)
 	assert.Len(t, ready, 1, "the drive begins again with one step")
 }
@@ -269,7 +269,7 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 	runner.sched.Queued(other)
 	runner.outbox = []*syncexec.StepWork{pending, other}
 
-	err := runner.handleCompletion(ctx, &runPipeline{}, syncexec.CompletionForTest(&syncexec.Completion{
+	err := runner.handleCompletion(ctx, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork:   &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("failing.txt")), Path: "failing.txt", DriveID: eng.driveID},
 		HTTPStatus: http.StatusTooManyRequests,
 		RetryAfter: 10 * time.Second,
@@ -380,7 +380,7 @@ func openedScopeForTest(t *testing.T, eng *testEngine, rt *engineFlow, key syncd
 	require.Len(t, running, 1)
 	rt.sched.Running(running[0])
 	for range 8 {
-		more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(running[0]), syncfixture.EmptySyncedState())
+		more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(running[0]))
 		require.NoError(t, err)
 		running = append(running[1:], more...)
 		for _, work := range more {
@@ -409,7 +409,7 @@ func TestEngineFlow_AMemberFromBeforeTheScopeClosedAgainMovesNoDeadline(t *testi
 		throttledForTest(batch[1], time.Second),
 		syncexec.CompletionForTest(&syncexec.Completion{StepWork: batch[2], Err: syncdomain.ErrActionPreconditionChanged}),
 	} {
-		ready, err := rt.applyRuntimeCompletionStage(t.Context(), completion, syncfixture.EmptySyncedState())
+		ready, err := rt.applyRuntimeCompletionStage(t.Context(), completion)
 		require.NoError(t, err)
 		assert.Empty(t, ready)
 		scope, active := rt.sched.Scope(key)
@@ -467,10 +467,10 @@ func TestEngineFlow_NothingGoesOutBeforeTheLatestTimeOneDriveGave(t *testing.T) 
 			closed(last, time.Hour)
 			ends := clock.Now().Add(time.Hour)
 
-			ready, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(trial), syncfixture.EmptySyncedState())
+			ready, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(trial))
 			require.NoError(t, err)
 			for _, work := range running {
-				more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(work), syncfixture.EmptySyncedState())
+				more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(work))
 				require.NoError(t, err)
 				ready = append(ready, more...)
 			}
