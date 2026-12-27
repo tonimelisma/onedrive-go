@@ -2,7 +2,6 @@ package syncsched
 
 import (
 	"log/slog"
-	"slices"
 	"sort"
 	"time"
 
@@ -242,18 +241,26 @@ func (s *Scheduler) DueTrials(now time.Time) []syncdecide.Task {
 	return keys
 }
 
-// ReleaseBatch takes the first limit actions held under scope, in held order,
-// out of the held work: a release ramp's next batch. They wait for the scope no
-// more.
-func (s *Scheduler) ReleaseBatch(scope syncdomain.ScopeKey, limit int) []*syncexec.StepWork {
-	keys := s.heldByScope[scope]
-	keys = slices.Clone(keys[:min(limit, len(keys))])
-	batch := make([]*syncexec.StepWork, 0, len(keys))
-	for _, key := range keys {
-		work := s.Release(key)
+// ReleaseOpened takes out of the held work, in held order, the steps held under
+// scope that the pace of their drive has room for, up to the first it has none
+// for. They wait for the scope no more.
+func (s *Scheduler) ReleaseOpened(scope syncdomain.ScopeKey) []*syncexec.StepWork {
+	var released []*syncexec.StepWork
+	taken := make(map[string]int)
+	for _, task := range s.heldByScope[scope] {
+		work := s.held[task].Work
+		if target := work.ThrottleTarget(); s.paced(work) {
+			if s.roomFor(target) <= taken[target] {
+				break
+			}
+			taken[target]++
+		}
+		released = append(released, work)
+	}
+	for _, work := range released {
+		s.Release(work.Step.Task())
 		s.waits(work, syncdomain.ScopeKey{})
-		batch = append(batch, work)
 	}
 
-	return batch
+	return released
 }

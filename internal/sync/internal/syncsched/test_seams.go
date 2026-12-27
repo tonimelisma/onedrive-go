@@ -56,8 +56,8 @@ func (s *Scheduler) SetOwnerCheckForTest(check func()) {
 	s.ownerCheck = check
 }
 
-// LoseColdStartRoomForTest counts work in its target's slow start as a step in
-// flight that never finishes, which no sequence of Running and Finished does.
-func (s *Scheduler) LoseColdStartRoomForTest(work *syncexec.StepWork) {
-	s.coldStartRampFor(work.ThrottleTarget()).inFlight++
+// LoseRoomForTest counts work against its drive's pace as a step that never
+// finishes, which no sequence of Running and Finished does.
+func (s *Scheduler) LoseRoomForTest(work *syncexec.StepWork) {
+	s.paceOf(work.ThrottleTarget()).unanswered++
 }

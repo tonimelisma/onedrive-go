@@ -28,6 +28,8 @@ type ChangeGate struct {
 type try struct {
 	cancel context.CancelCauseFunc
 	out    bool
+	// answered says that OneDrive answered: the file's bytes move.
+	answered bool
 	// looked says that a look was made since it went out.
 	looked bool
 	// ended is why it may change nothing more, neither side nor its record.
@@ -39,7 +41,7 @@ const errNoLongerWanted syncdomain.CancelCauseError = "sync: the transfer is no 
 // NewChangeGate is a gate with nobody out.
 func NewChangeGate() *ChangeGate { return &ChangeGate{left: make(chan struct{}, 1)} }
 
-// Left has a value after a step has gone out.
+// Left has a value after a step has gone out or been answered.
 func (g *ChangeGate) Left() <-chan struct{} { return g.left }
 
 // begin starts a try of the step, which is in. The worker ends it with end, however the
@@ -101,9 +103,30 @@ func (g *ChangeGate) goOut(t *try) {
 		return
 	}
 	t.out, t.looked = true, false
+	g.signal()
+}
+
+func (g *ChangeGate) signal() {
 	select {
 	case g.left <- struct{}{}:
 	default:
+	}
+}
+
+// Answered reports whether OneDrive has answered the step's try.
+func (g *ChangeGate) Answered(work *StepWork) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return work.try != nil && work.try.answered
+}
+
+func (g *ChangeGate) answer(t *try) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !t.answered {
+		t.answered = true
+		g.signal()
 	}
 }
 
@@ -136,6 +159,13 @@ func (g *ChangeGate) comeIn(ctx context.Context, t *try) (looked bool, err error
 func (e *Executor) goOut() {
 	if e.try != nil {
 		e.gate.goOut(e.try)
+	}
+}
+
+// answered says that OneDrive answered the step: its file's bytes move.
+func (e *Executor) answered() {
+	if e.try != nil {
+		e.gate.answer(e.try)
 	}
 }
 

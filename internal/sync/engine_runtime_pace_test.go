@@ -18,9 +18,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// rampTestEngine is a watch-shaped engine whose logs are captured, with a
-// manual clock and a throttle scope that is due for a trial.
-func rampTestEngine(t *testing.T, workers int) (*testEngine, *engineFlow, *syncfixture.SyncLockedBuffer, *syncfixture.ManualClock) {
+// pacedTestEngine is a watch-shaped engine whose logs are captured, with a
+// manual clock and a plan for that many workers.
+func pacedTestEngine(t *testing.T, workers int) (*testEngine, *engineFlow, *syncfixture.SyncLockedBuffer, *syncfixture.ManualClock) {
 	t.Helper()
 
 	logger, logs := syncfixture.NewCapturedLogger()
@@ -30,6 +30,7 @@ func rampTestEngine(t *testing.T, workers int) (*testEngine, *engineFlow, *syncf
 	installManualClockForTestEngine(eng, clock)
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
+	rt.sched.Install(eng.hooks.workerPoolSize(workers), nil)
 
 	return eng, rt, logs, clock
 }
@@ -77,167 +78,119 @@ func trialSuccessForTest(ta *syncexec.StepWork) *syncexec.Completion {
 
 // Validates: R-6.8.24, R-6.6.30
 //
-// A successful trial releases one bounded batch in held order and keeps the
-// scope on probation; the scope is removed, and "Resumed syncing" said, by
-// the batch that releases the last blocked row, and a member that finishes
-// after that is an ordinary success.
-func TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation(t *testing.T) {
+// A successful trial opens the scope: what waits for it goes out in held order as
+// the pace of the drive has room, one step first and then more with every success.
+// The scope is removed, and "Resumed syncing" said, with the last blocked row, and
+// a step that finishes after that is an ordinary success.
+func TestEngineFlow_TrialSuccess_LetsTheBacklogOutAtTheDrivesPace(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, logs, _ := rampTestEngine(t, 2)
-	ctx := t.Context()
+	eng, rt, logs, _ := pacedTestEngine(t, 4)
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc().Add(-time.Second)})
 	held := holdBlockedUploadsForTest(t, eng, rt, key, 1, 10)
 
-	trial := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("trial.txt")), Path: "trial.txt", DriveID: eng.driveID})
-	trial.Trial = key
-	rt.sched.Running(trial)
-
-	batch, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trial), syncfixture.EmptySyncedState())
-	require.NoError(t, err)
-	require.Len(t, batch, 4, "two workers ramp from the minimum batch of four")
-	for i, ta := range batch {
-		assert.Same(t, held[i], ta, "the batch is released in held order")
-		assert.False(t, ta.Trial.IsZero(), "a batch member is a trial of the scope")
-		assert.Equal(t, key, ta.Trial)
+	running := rt.drainDueHeldWorkNow(t.Context())
+	require.Equal(t, held[:1], running, "the trial")
+	rt.sched.Running(running[0])
+	var released []int
+	for left := 9; left > 0; {
+		more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(running[0]), syncfixture.EmptySyncedState())
+		require.NoError(t, err)
+		running = append(running[1:], more...)
+		assert.LessOrEqual(t, len(running), 4, "never more than the workers")
+		for i, work := range more {
+			assert.Same(t, held[10-left+i], work, "in held order")
+			assert.Equal(t, key, work.Trial, "as a trial of the scope")
+			rt.sched.Running(work)
+		}
+		released, left = append(released, len(more)), left-len(more)
+		scope, active := rt.sched.Scope(key)
+		assert.Equal(t, left > 0, active, "the scope ends with the last blocked row")
+		assert.Equal(t, left > 0, scope.Opened)
+		assert.Equal(t, left > 0, isTestBlockScopeed(eng, key))
+		assert.Equal(t, left, blockedRetryRowsForTest(t, eng, key))
+		assert.Equal(t, left == 0, strings.Contains(logs.String(), "Resumed syncing"))
 	}
-	scope, active := rt.sched.Scope(key)
-	require.True(t, active, "the scope stays on probation")
-	assert.Equal(t, 4, scope.ReleaseAllowance)
-	assert.True(t, isTestBlockScopeed(eng, key), "the scope row stays while blocked rows remain")
-	assert.Equal(t, 6, blockedRetryRowsForTest(t, eng, key))
-	assert.Equal(t, 6, rt.sched.HeldUnderScope(key))
-	assert.Zero(t, strings.Count(logs.String(), "Resumed syncing"), "a batch is not a release")
+	assert.Equal(t, []int{1, 2, 1, 3, 1, 1}, released, "a round of answers doubles what may wait for one")
 
-	// The batch's first three successes only count it down: releasing on
-	// every success would cascade the whole backlog off a few successes.
-	for _, member := range batch[:3] {
-		ready, memberErr := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(member), syncfixture.EmptySyncedState())
-		require.NoError(t, memberErr)
-		assert.Empty(t, ready, "%s finishing does not release the next batch yet", member.Path)
+	for _, late := range running {
+		more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(late), syncfixture.EmptySyncedState())
+		require.NoError(t, err)
+		assert.Empty(t, more)
 	}
-	scope, _ = rt.sched.Scope(key)
-	assert.Equal(t, 1, scope.BatchOutstanding)
-	assert.Equal(t, 6, blockedRetryRowsForTest(t, eng, key))
-
-	// The batch's last success doubles the allowance; eight covers the six
-	// left, and the last blocked row released removes the scope.
-	rest, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(batch[3]), syncfixture.EmptySyncedState())
-	require.NoError(t, err)
-	require.Len(t, rest, 6)
-	assert.False(t, rt.sched.HasScope(key), "the last blocked row released removes the scope")
-	assert.False(t, isTestBlockScopeed(eng, key))
-	assert.Zero(t, blockedRetryRowsForTest(t, eng, key))
 	assert.Equal(t, 1, strings.Count(logs.String(), "Resumed syncing"))
+	assert.Equal(t, 10, rt.results.succeeded)
+}
 
-	// A member that finishes after the scope is gone is an ordinary success.
-	late, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(rest[0]), syncfixture.EmptySyncedState())
-	require.NoError(t, err)
-	assert.Empty(t, late)
-	assert.Equal(t, 1, strings.Count(logs.String(), "Resumed syncing"))
-	assert.Equal(t, 6, rt.results.succeeded)
+// throttledForTest is work's completion with a 429 that asks for retryAfter.
+func throttledForTest(work *syncexec.StepWork, retryAfter time.Duration) *syncexec.Completion {
+	return syncexec.CompletionForTest(&syncexec.Completion{
+		StepWork: work, HTTPStatus: http.StatusTooManyRequests, RetryAfter: retryAfter, Err: graph.ErrThrottled, ErrMsg: "rate limited",
+	})
 }
 
 // Validates: R-6.8.24, R-6.6.30
 //
-// A 429 by a probation member re-blocks the scope with the new Retry-After,
-// takes the rest of the batch back out of the outbox, resets the ramp, and
-// stays quiet (the scope was already announced). A success from before the
-// re-block releases nothing; the next due trial ramps from the first batch.
-func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndResetsTheRamp(t *testing.T) {
+// A 429 to a step of an opened scope closes it again with the new Retry-After,
+// takes what no worker has yet back out of the outbox, has the drive begin again
+// with one step, and stays quiet (the scope was already announced). A success from
+// before that releases nothing.
+func TestEngineFlow_A429InAnOpenedScopeClosesItAgainAndSlowsTheDrive(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, logs, clock := rampTestEngine(t, 4)
+	eng, rt, logs, clock := pacedTestEngine(t, 4)
 	ctx := t.Context()
 	key := syncdomain.SKThrottleDrive(eng.driveID)
-	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc().Add(-time.Second)})
-	holdBlockedUploadsForTest(t, eng, rt, key, 1, 10)
-
-	trial := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("trial.txt")), Path: "trial.txt", DriveID: eng.driveID})
-	trial.Trial = key
-	rt.sched.Running(trial)
-	batch, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trial), syncfixture.EmptySyncedState())
-	require.NoError(t, err)
-	require.Len(t, batch, 4)
+	batch := openedScopeForTest(t, eng, rt, key, 13)
+	require.Len(t, batch, 4, "the pace has reached the worker count")
 	generation := batch[0].TrialGeneration
+	rt.sched.Queued(batch[3])
+	rt.replaceOutbox(batch[3:])
+	waited := blockedRetryRowsForTest(t, eng, key)
 
-	// The loop appends the batch to its outbox and a worker takes the head.
-	rt.appendReadyFrontier(batch)
-	rt.handleDispatch(0)
-	require.Len(t, rt.currentOutbox(), 3)
-
-	throttled := trialSuccessForTest(batch[0])
-	throttled.Success = false
-	throttled.HTTPStatus = http.StatusTooManyRequests
-	throttled.RetryAfter = 30 * time.Second
-	throttled.Err = graph.ErrThrottled
-	throttled.ErrMsg = "rate limited"
-	syncexec.CompletionForTest(throttled)
-	ready, err := rt.applyRuntimeCompletionStage(ctx, throttled, syncfixture.EmptySyncedState())
+	ready, err := rt.applyRuntimeCompletionStage(ctx, throttledForTest(batch[0], 30*time.Second), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
 	assert.Empty(t, ready)
 
 	scope, active := rt.sched.Scope(key)
 	require.True(t, active)
-	assert.Zero(t, scope.ReleaseAllowance, "a 429 inside the ramp resets it")
-	assert.Equal(t, 4, scope.SlowStartThreshold, "the ramp remembers half the batch that drew the 429, at least the first batch")
+	assert.False(t, scope.Opened)
+	assert.Equal(t, 2, scope.SlowStartThreshold, "half the pace that drew the 429")
 	assert.Equal(t, generation+1, scope.Generation)
 	assert.Equal(t, 30*time.Second, scope.TrialInterval, "the new Retry-After is the trial interval")
 	assert.Equal(t, clock.Now().Add(30*time.Second), scope.NextTrialAt)
-	assert.Empty(t, rt.currentOutbox(), "admitted members the scope blocks are taken back")
-	for _, ta := range batch[1:] {
-		heldEntry, _ := rt.sched.HeldWork(ta.Step.Task())
-		require.NotNil(t, heldEntry, "%s is held again", ta.Path)
-		assert.Equal(t, syncsched.HeldScope, heldEntry.Reason)
+	assert.Empty(t, rt.currentOutbox(), "admitted work the scope blocks is taken back")
+	assert.Zero(t, rt.sched.QueuedCountForTest())
+	for _, work := range []*syncexec.StepWork{batch[0], batch[3]} {
+		heldEntry, _ := rt.sched.HeldWork(work.Step.Task())
+		require.NotNil(t, heldEntry, "%s is held again", work.Path)
 		assert.Equal(t, key, heldEntry.ScopeKey)
 	}
-	assert.Equal(t, 10, blockedRetryRowsForTest(t, eng, key), "every member is blocked again")
-	assert.Zero(t, rt.sched.QueuedCountForTest())
+	assert.Equal(t, waited+2, blockedRetryRowsForTest(t, eng, key))
 	output := logs.String()
 	assert.Zero(t, strings.Count(output, "OneDrive is limiting requests"), "a re-block of an announced scope is not announced again")
 	assert.Zero(t, strings.Count(output, "Resumed syncing"))
 
-	requireStaleSuccessReleasesNothing(t, eng, rt, key, generation)
-	requireNextTrialRampsFromTheFirstBatch(t, eng, rt, clock, key, generation+1)
-}
+	// The other two were out when the scope closed. What becomes of them says
+	// nothing about it, and nothing more about the drive's limit.
+	for _, late := range []*syncexec.Completion{trialSuccessForTest(batch[1]), throttledForTest(batch[2], time.Second)} {
+		ready, err = rt.applyRuntimeCompletionStage(ctx, late, syncfixture.EmptySyncedState())
+		require.NoError(t, err)
+		assert.Empty(t, ready)
+		scope, _ = rt.sched.Scope(key)
+		assert.False(t, scope.Opened)
+		assert.Equal(t, 2, scope.SlowStartThreshold)
+	}
 
-// requireStaleSuccessReleasesNothing completes a member released under
-// generation after the scope moved on: the success is ordinary and opens
-// nothing.
-func requireStaleSuccessReleasesNothing(t *testing.T, eng *testEngine, rt *engineFlow, key syncdomain.ScopeKey, generation uint64) {
-	t.Helper()
-
-	stale := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("stale.txt")), Path: "stale.txt", DriveID: eng.driveID})
-	stale.Trial, stale.TrialGeneration = key, generation
-	rt.sched.Running(stale)
-	ready, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(stale), syncfixture.EmptySyncedState())
-	require.NoError(t, err)
-	assert.Empty(t, ready)
-	scope, _ := rt.sched.Scope(key)
-	assert.Zero(t, scope.ReleaseAllowance)
-	assert.Equal(t, 10, blockedRetryRowsForTest(t, eng, key))
-}
-
-// requireNextTrialRampsFromTheFirstBatch advances to the scope's trial and
-// checks that its success starts the ramp over at the first batch, under the
-// expected generation.
-func requireNextTrialRampsFromTheFirstBatch(
-	t *testing.T, eng *testEngine, rt *engineFlow, clock *syncfixture.ManualClock, key syncdomain.ScopeKey, generation uint64,
-) {
-	t.Helper()
-
-	scope, _ := rt.sched.Scope(key)
 	clock.Advance(scope.NextTrialAt.Sub(clock.Now()))
-	trials := rt.drainDueHeldWorkNow(t.Context())
+	trials := rt.drainDueHeldWorkNow(ctx)
 	require.Len(t, trials, 1)
-	assert.Equal(t, generation, trials[0].TrialGeneration)
+	assert.Equal(t, scope.Generation, trials[0].TrialGeneration)
 	rt.sched.Running(trials[0])
-	batch, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(trials[0]), syncfixture.EmptySyncedState())
+	ready, err = rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trials[0]), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
-	assert.Len(t, batch, syncsched.NextReleaseAllowance(eng.transferWorkers, 0, 0))
-	scope, _ = rt.sched.Scope(key)
-	assert.Equal(t, syncsched.NextReleaseAllowance(eng.transferWorkers, 0, 0), scope.ReleaseAllowance)
+	assert.Len(t, ready, 1, "the drive begins again with one step")
 }
 
 // Validates: R-6.8.24
@@ -337,9 +290,9 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 
 // Validates: R-2.8.5, R-6.8.24
 //
-// A scope with nothing blocked under it is removed by its first release, and
+// A scope with nothing blocked under it is removed when it opens, and
 // nothing waits for it.
-func TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedAndNotWaitedFor(t *testing.T) {
+func TestEngineFlow_OpenScope_AnEmptyScopeIsRemovedAndNotWaitedFor(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -352,7 +305,7 @@ func TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedAndNotWaitedFor(t *te
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	})
 
-	assert.Empty(t, flow.releaseScopeBatch(t.Context(), key, 0))
+	assert.Empty(t, flow.openScope(t.Context(), key, 0))
 	require.NoError(t, flow.saveScopes(t.Context()))
 
 	assert.Zero(t, flow.nextWait(time.Time{}).at, "nothing is left to try")
@@ -370,7 +323,7 @@ func TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedAndNotWaitedFor(t *te
 func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _, clock := rampTestEngine(t, 4)
+	eng, rt, _, clock := pacedTestEngine(t, 4)
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	now := clock.Now()
 
@@ -402,39 +355,43 @@ func TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier(t *testing.T
 	require.True(t, ok)
 	assert.Equal(t, scope.NextTrialAt, persisted.NextTrialAt, "the store holds the same deadline")
 
-	// A scope on probation holds the stall-recovery re-arm, not a server
-	// deadline: the 429 that ends the probation sets the deadline outright.
-	scope.ReleaseAllowance = 4
+	// The time of an opened scope is no server deadline: the 429 that closes
+	// it again sets the deadline outright.
+	scope.Opened = true
 	scope.NextTrialAt = now.Add(5 * time.Minute)
 	rt.sched.PutScope(&scope)
 	activateScopeForTest(t, rt, testRetryWork("fifth-429.txt", "", "make on OneDrive"), syncdomain.ScopeUpdateResult{
 		Block: true, ScopeKey: key, ConditionType: syncdomain.IssueRateLimited, RetryAfter: 30 * time.Second,
 	})
 	scope, _ = rt.sched.Scope(key)
-	assert.Equal(t, now.Add(30*time.Second), scope.NextTrialAt, "a 429 during probation is the deadline")
-	assert.Zero(t, scope.ReleaseAllowance)
+	assert.Equal(t, now.Add(30*time.Second), scope.NextTrialAt, "a 429 in an opened scope is the deadline")
+	assert.False(t, scope.Opened)
 }
 
-// rampBatchForTest is the first batch of a throttle scope that held count uploads,
-// with workers that take all of it: its trial succeeded.
-func rampBatchForTest(t *testing.T, eng *testEngine, rt *engineFlow, key syncdomain.ScopeKey, count int) []*syncexec.StepWork {
+// openedScopeForTest has a throttle scope hold count uploads, opens it with its
+// trial, and has seven of them succeed. The drive's pace is then four, and the four
+// uploads that are with workers are returned.
+func openedScopeForTest(t *testing.T, eng *testEngine, rt *engineFlow, key syncdomain.ScopeKey, count int) []*syncexec.StepWork {
 	t.Helper()
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc()})
 	holdBlockedUploadsForTest(t, eng, rt, key, 1, count)
-	trials := rt.drainDueHeldWorkNow(t.Context())
-	require.Len(t, trials, 1)
-	rt.sched.Running(trials[0])
-	batch, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(trials[0]), syncfixture.EmptySyncedState())
-	require.NoError(t, err)
-	for _, work := range batch {
-		rt.sched.Running(work)
+	running := rt.drainDueHeldWorkNow(t.Context())
+	require.Len(t, running, 1)
+	rt.sched.Running(running[0])
+	for range 8 {
+		more, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(running[0]), syncfixture.EmptySyncedState())
+		require.NoError(t, err)
+		running = append(running[1:], more...)
+		for _, work := range more {
+			rt.sched.Running(work)
+		}
 	}
 
-	return batch
+	return running
 }
 
-// Members of a batch end after another one closed the scope again. One that says
+// Steps of an opened scope end after another one closed it again. One that says
 // nothing about the scope does not re-arm it: the scope has the time OneDrive
 // gave, and a trial an interval from now would go out before it.
 //
@@ -442,19 +399,14 @@ func rampBatchForTest(t *testing.T, eng *testEngine, rt *engineFlow, key syncdom
 func TestEngineFlow_AMemberFromBeforeTheScopeClosedAgainMovesNoDeadline(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _, clock := rampTestEngine(t, 4)
+	eng, rt, _, clock := pacedTestEngine(t, 4)
 	key := syncdomain.SKThrottleDrive(eng.driveID)
-	batch := rampBatchForTest(t, eng, rt, key, 10)
-	throttled := func(work *syncexec.StepWork, retryAfter time.Duration) *syncexec.Completion {
-		return syncexec.CompletionForTest(&syncexec.Completion{
-			StepWork: work, HTTPStatus: http.StatusTooManyRequests, RetryAfter: retryAfter, Err: graph.ErrThrottled, ErrMsg: "rate limited",
-		})
-	}
+	batch := openedScopeForTest(t, eng, rt, key, 20)
 	ends := clock.Now().Add(time.Hour)
 
 	for _, completion := range []*syncexec.Completion{
-		throttled(batch[0], time.Hour),
-		throttled(batch[1], time.Second),
+		throttledForTest(batch[0], time.Hour),
+		throttledForTest(batch[1], time.Second),
 		syncexec.CompletionForTest(&syncexec.Completion{StepWork: batch[2], Err: syncdomain.ErrActionPreconditionChanged}),
 	} {
 		ready, err := rt.applyRuntimeCompletionStage(t.Context(), completion, syncfixture.EmptySyncedState())
@@ -466,36 +418,30 @@ func TestEngineFlow_AMemberFromBeforeTheScopeClosedAgainMovesNoDeadline(t *testi
 	}
 }
 
-// Two members of a batch run longer than the interval, so the ramp stalled and
-// the scope is tried again. That trial's success goes on with the ramp: it does
-// not wait for the two.
+// What an opened scope let out can take long. A step that waits for its answer leaves
+// no room; one whose bytes move does, and the scope goes on when its time is due.
 //
 // Validates: R-6.8.24
-func TestEngineFlow_ATrialAfterAStalledBatchReleasesTheNextOne(t *testing.T) {
+func TestEngineFlow_AnOpenedScopeGoesOnBesideLongTransfers(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _, clock := rampTestEngine(t, 2)
+	eng, rt, _, clock := pacedTestEngine(t, 4)
 	key := syncdomain.SKThrottleDrive(eng.driveID)
-	batch := rampBatchForTest(t, eng, rt, key, 20)
-	require.Len(t, batch, 4)
-	for _, member := range batch[:2] {
-		_, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(member), syncfixture.EmptySyncedState())
-		require.NoError(t, err)
-	}
+	require.Len(t, openedScopeForTest(t, eng, rt, key, 20), 4)
 	clock.Advance(time.Minute)
+	assert.Empty(t, rt.drainDueHeldWorkNow(t.Context()), "none of the four has its answer")
 
-	trials := rt.drainDueHeldWorkNow(t.Context())
-	require.Len(t, trials, 1)
-	rt.sched.Running(trials[0])
-	next, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(trials[0]), syncfixture.EmptySyncedState())
-
-	require.NoError(t, err)
-	assert.Len(t, next, 8)
+	for _, work := range rt.sched.Unanswered()[:3] {
+		rt.sched.Answered(work)
+	}
+	assert.Empty(t, rt.drainDueHeldWorkNow(t.Context()), "tried again an interval later")
+	clock.Advance(time.Minute)
+	assert.Len(t, rt.drainDueHeldWorkNow(t.Context()), 3)
 }
 
 // OneDrive answered both 429 and 503, with a time each. What both scopes block
 // goes out at neither time but at the later one: not as the trial of the scope
-// whose time came first, and not in the batch such a trial released before the
+// whose time came first, and not among what such a trial let out before the
 // other scope closed.
 //
 // Validates: R-2.10.5, R-2.10.7, R-2.10.8, R-6.8.24
@@ -511,12 +457,12 @@ func TestEngineFlow_NothingGoesOutBeforeTheLatestTimeOneDriveGave(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			eng, rt, _, clock := rampTestEngine(t, 4)
+			eng, rt, _, clock := pacedTestEngine(t, 4)
 			first, last := scopes[0](eng), scopes[1](eng)
 			closed := func(key syncdomain.ScopeKey, wait time.Duration) {
 				rt.closeScope(&syncdomain.ScopeUpdateResult{Block: true, ScopeKey: key, ConditionType: key.ConditionType(), RetryAfter: wait})
 			}
-			batch := rampBatchForTest(t, eng, rt, first, 40)
+			batch := openedScopeForTest(t, eng, rt, first, 40)
 			trial, running := batch[0], batch[1:]
 			closed(last, time.Hour)
 			ends := clock.Now().Add(time.Hour)
@@ -528,7 +474,7 @@ func TestEngineFlow_NothingGoesOutBeforeTheLatestTimeOneDriveGave(t *testing.T) 
 				require.NoError(t, err)
 				ready = append(ready, more...)
 			}
-			assert.Empty(t, ready, "the batch's success releases nothing the other scope blocks")
+			assert.Empty(t, ready, "their success releases nothing the other scope blocks")
 
 			require.NoError(t, rt.saveScopes(t.Context()))
 			assert.False(t, rt.sched.HasScope(first), "its trial succeeded and its work waits for the other one")

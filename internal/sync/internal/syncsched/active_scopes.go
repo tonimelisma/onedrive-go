@@ -53,9 +53,9 @@ func compareBlocking(a, b *syncdomain.ActiveScope, trial syncdomain.ScopeKey, no
 
 // TimeToCome is the time before which nothing scope blocks goes out, zero when
 // there is none any more: it has passed, or a trial succeeded, whose scope has
-// only the time its ramp is tried again if it stalls.
+// only the time it is tried again if its work stalls.
 func TimeToCome(scope *syncdomain.ActiveScope, now time.Time) time.Time {
-	if scope.ReleaseAllowance > 0 || !scope.NextTrialAt.After(now) {
+	if scope.Opened || !scope.NextTrialAt.After(now) {
 		return time.Time{}
 	}
 

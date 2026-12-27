@@ -2,6 +2,7 @@ package syncexec
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -70,6 +71,24 @@ func (e *Executor) transferBytes(work *StepWork) graph.ProgressFunc {
 
 	return func(done, total int64) {
 		e.progress(TransferProgress{Stage: TransferMoved, Side: work.Step.Side, Path: work.Path, Done: done, Total: total})
+	}
+}
+
+// downloadBytes is transferBytes for a download, whose first byte is OneDrive's
+// answer. What it is told first is what an earlier try left.
+func (e *Executor) downloadBytes(work *StepWork) graph.ProgressFunc {
+	tell := e.transferBytes(work)
+	var before atomic.Int64 // a read that was given up can still tell beside the next one
+	before.Store(-1)
+
+	return func(done, total int64) {
+		before.CompareAndSwap(-1, done)
+		if done > before.Load() {
+			e.answered()
+		}
+		if tell != nil {
+			tell(done, total)
+		}
 	}
 }
 

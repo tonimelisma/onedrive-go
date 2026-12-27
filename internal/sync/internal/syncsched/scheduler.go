@@ -13,7 +13,7 @@ import (
 
 // Scheduler is one run's scheduling state, behind one API: the
 // actions of the installed plan that were taken up, which are queued and running,
-// the plan's slow start, the work held for a retry or a block scope, the
+// the pace of each drive, the work held for a retry or a block scope, the
 // active block scopes and the windows that detect new ones.
 //
 // It has no lock: only the goroutine that runs the engine's RunOnce or
@@ -33,15 +33,11 @@ type Scheduler struct {
 	running map[int64]*syncexec.StepWork
 	lastID  int64
 
-	// The slow start of the current plan (R-6.8.25, cold_start.go): one
-	// ramp per throttle target, the worker pool size they double toward
-	// (zero until a plan is installed, which disables gating), and whether a
-	// service-wide scope took every target over.
-	coldStart map[string]*coldStartRamp
-	// countedIn is the ramp that counts each running step of the current plan.
-	countedIn                  map[int64]*coldStartRamp
-	coldStartCeiling           int
-	coldStartServiceHandedOver bool
+	// The pace of each drive (pace.go), the running steps that count against
+	// one, and the size of the worker pool, zero until a plan is installed.
+	paces      map[string]*pace
+	unanswered map[int64]struct{}
+	workers    int
 
 	// Held work (held.go): the actions held for a retry deadline or a
 	// blocked scope, by retry-work key and by scope, in held order.
@@ -72,13 +68,15 @@ type Scheduler struct {
 }
 
 // New is a scheduler with no plan installed: nothing taken up, queued, running or
-// held, no active scope and no slow start. now is the run's clock,
+// held, no active scope and no pace. now is the run's clock,
 // which scope detection's windows read.
 func New(now func() time.Time, logger *slog.Logger, ownerCheck func()) *Scheduler {
 	s := &Scheduler{
 		logger:     logger,
 		now:        now,
 		ownerCheck: ownerCheck,
+		paces:      make(map[string]*pace),
+		unanswered: make(map[int64]struct{}),
 	}
 	s.resetPlanState()
 
@@ -89,7 +87,6 @@ func (s *Scheduler) resetPlanState() {
 	s.tracked = make(map[int64]struct{})
 	s.queued = make(map[int64]struct{})
 	s.running = make(map[int64]*syncexec.StepWork)
-	s.countedIn = make(map[int64]*coldStartRamp)
 	s.held = make(map[syncdecide.Task]*Held)
 	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdecide.Task)
 	s.nextHeldOrder = 0
@@ -100,20 +97,17 @@ func (s *Scheduler) resetPlanState() {
 	s.heldLogged = 0
 }
 
-// Install starts a new plan: every per-plan structure starts over (the
-// tracked, queued and running actions, the held work, the slow start with poolSize as
-// the ceiling its allowances double toward) and the active scopes become
-// scopes. The
-// scope-detection windows, the step numbers and the running steps, with the
-// trials among them, outlive the plan. The slow start counts none of those: two
-// long transfers would leave the new plan no room to begin.
+// Install starts a new plan for poolSize workers: every per-plan structure starts
+// over (the tracked and queued actions, the held work), and the active scopes become
+// scopes. What is known of the drives outlives the plan: the pace of each, that a
+// trial has opened a scope, and the scope-detection windows. So do the step numbers
+// and the running steps, with the trials among them.
 //
 // A scope that is active already goes on as the same one, with its Generation: a
 // trial of it may be running. Any other is new to this run.
 func (s *Scheduler) Install(poolSize int, scopes []syncdomain.ActiveScope) {
 	running, trials := s.running, s.trials
 	s.resetPlanState()
-	s.ResetColdStart(poolSize)
 	for id, work := range running {
 		s.tracked[id], s.running[id] = struct{}{}, work
 		if trial, is := trials[work.Trial]; is && trial.id == id {
@@ -123,11 +117,15 @@ func (s *Scheduler) Install(poolSize int, scopes []syncdomain.ActiveScope) {
 	for i := range scopes {
 		if was, active := s.Scope(scopes[i].Key); active {
 			scopes[i].Generation = was.Generation
+			if was.Opened {
+				scopes[i].Opened, scopes[i].NextTrialAt = true, s.now() // it goes on at once
+			}
 		} else {
 			scopes[i].Generation = s.NewGeneration()
 		}
 	}
 	s.ReplaceScopes(scopes)
+	s.workers = poolSize
 	if s.windows == nil {
 		s.windows = NewScopeState(s.now, s.logger)
 	}
@@ -192,26 +190,16 @@ func (s *Scheduler) Running(work *syncexec.StepWork) {
 		return
 	}
 	s.running[work.ID] = work
-	if target := work.ThrottleTarget(); target != "" && s.coldStartCeiling > 0 {
-		ramp := s.coldStartRampFor(target)
-		ramp.inFlight++
-		s.countedIn[work.ID] = ramp
-	}
+	s.count(work)
 }
 
 // Finished takes work out of the queued and running sets and reports whether a
-// worker had it: only a worker-run action counts toward the slow start (its
-// success is a request the drive accepted), and its in-flight slot is given
-// back here whatever became of it.
+// worker had it. It leaves room for another step whatever became of it; one that
+// succeeded was an answer first (Answered).
 func (s *Scheduler) Finished(work *syncexec.StepWork) bool {
 	_, wasRunning := s.running[work.ID]
-	if wasRunning {
-		delete(s.running, work.ID)
-		if ramp := s.countedIn[work.ID]; ramp != nil {
-			ramp.inFlight--
-			delete(s.countedIn, work.ID)
-		}
-	}
+	s.stopCounting(work)
+	delete(s.running, work.ID)
 	delete(s.queued, work.ID)
 
 	return wasRunning
@@ -241,5 +229,5 @@ func (s *Scheduler) AnyRunning(match func(*syncexec.StepWork) bool) bool {
 // WorkersBusy reports whether every worker has an action. It is false until a
 // plan is installed, which is when the pool's size is known.
 func (s *Scheduler) WorkersBusy() bool {
-	return s.coldStartCeiling > 0 && len(s.running) >= s.coldStartCeiling
+	return s.workers > 0 && len(s.running) >= s.workers
 }
