@@ -9,9 +9,9 @@ import (
 )
 
 // loopWake is the loop's one timer. It has no lock: only the loop's goroutine
-// sets, stops and reads it. The timer's callback runs on a goroutine of its own
-// and touches nothing but the channel (and the debug event sink, which has its
-// own lock).
+// sets, stops and reads it. The timer's callback runs on a goroutine of its own,
+// which stopping the timer does not wait for, so it can run on after the run has
+// ended: it touches nothing but the channel, and the loop does the rest (woken).
 type loopWake struct {
 	// ownerCheck, when set, runs at the top of every accessor; nil in
 	// production. Tests install a check that fails when the timer is set or
@@ -86,7 +86,7 @@ func (rt *engineFlow) setWake(at time.Time) {
 		return
 	}
 
-	ch, emit := wake.ch, rt.deps.emit
+	ch := wake.ch
 	signal := func() {
 		select {
 		case ch <- struct{}{}:
@@ -98,12 +98,16 @@ func (rt *engineFlow) setWake(at time.Time) {
 		signal()
 		return
 	}
-	emit(syncdomain.EngineDebugEvent{Type: engineDebugEventWakeSet, Delay: delay})
+	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventWakeSet, Delay: delay})
 	wake.at = at
-	wake.timer = rt.deps.clock.AfterFunc(delay, func() {
-		emit(syncdomain.EngineDebugEvent{Type: engineDebugEventWakeFired})
-		signal()
-	})
+	wake.timer = rt.deps.clock.AfterFunc(delay, signal)
+}
+
+// woken takes a signal of the timer: the next step does what is due, or waits for it
+// again.
+func (rt *engineFlow) woken() {
+	rt.wake.stop()
+	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventWakeFired})
 }
 
 // doOrWait does what is due next and reports true, or has the loop woken once

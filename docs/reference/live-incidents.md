@@ -65,6 +65,19 @@ agreed on, today the `synced` view of the store.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261227-02: The watch's timer told the test it had fired after the watch had ended
+
+- Status: fixed; product code, harmless outside tests; first and last seen 2026-12-27
+- Seen: `TestModel_WatchWithSlowTransfersConverges/seed=1` in job `stress`, under the race
+  detector.
+- Evidence: the detector paired the test's write of the engine's debug listener, for its
+  next batch, with a read of it by the callback of the loop's timer (`setWake`).
+- Cause: the callback sent a debug event before it signaled the loop. Stopping a timer does
+  not wait for a callback that has begun, so the event could come after `RunWatch` had
+  returned. In production nothing listens to these events.
+- Fix: the callback only signals, and the loop says that it woke.
+- Promoted docs: `docs/design/sync-engine.md`, What The Loop Waits For
+
 ## LI-20261227-01: A folder just made refused a new file in it with `409 resourceModified`
 
 - Status: fixed; graph quirk; first and last seen 2026-12-27
