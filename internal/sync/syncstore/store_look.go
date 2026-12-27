@@ -128,7 +128,7 @@ const (
 // out the settled items that nothing to decide is near.
 func (s *SyncStore) ReadLook(ctx context.Context, o *LookOptions) (_ syncdecide.Known, _ *syncdecide.Look, err error) {
 	var known syncdecide.Known
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfReadTx(ctx, s.db)
 	if err != nil {
 		return known, nil, fmt.Errorf("syncstore: beginning a look: %w", err)
 	}

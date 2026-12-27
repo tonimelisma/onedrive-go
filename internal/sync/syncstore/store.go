@@ -130,6 +130,11 @@ const (
 	// SqlitePragmaParam is the URI parameter whose values the SQLite driver
 	// runs as PRAGMA statements on every connection it opens.
 	SqlitePragmaParam = "_pragma"
+	// sqliteTxLockParam is the URI parameter that says which lock a transaction
+	// begins with, unless it is read-only. One that begins with a read and then
+	// writes does not wait for another connection's writer: SQLite fails it at once,
+	// whatever the busy timeout, because the two could wait for each other.
+	sqliteTxLockParam = "_txlock"
 	// storeBusyTimeout is how long a statement waits for a lock another
 	// connection holds before it fails with SQLITE_BUSY.
 	storeBusyTimeout = 5 * time.Second
@@ -202,7 +207,7 @@ func openSyncStoreWithHooks(
 	}
 
 	// DSN parameters ensure pragmas apply to every connection from the pool.
-	db, err := sql.Open(hooks.driverName(), SqliteFileURI(dbPath, url.Values{SqlitePragmaParam: {
+	db, err := sql.Open(hooks.driverName(), SqliteFileURI(dbPath, url.Values{sqliteTxLockParam: {"immediate"}, SqlitePragmaParam: {
 		"journal_mode(WAL)",
 		hooks.synchronousPragma(),
 		// On macOS fsync leaves what it writes in the disk's own cache, from which
