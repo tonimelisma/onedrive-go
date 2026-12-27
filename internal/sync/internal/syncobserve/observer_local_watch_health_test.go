@@ -413,17 +413,15 @@ func TestWatch_EventOverflowRunsRecoveryScan(t *testing.T) {
 			return noopSyncTimer{}
 		},
 	})
-	batches := make(chan LocalObservation, 8)
-	obs.localBatchCh = batches
+	scans, marks := localScans(obs, 8), marksOf(obs)
 
 	cancel, done := startMockWatch(t, obs, dir)
-	require.Equal(t, LocalSnapshot, synctest.ReceiveWithin(t, batches, "first snapshot").Kind)
+	synctest.ReceiveWithin(t, scans, "first snapshot")
 
 	syncfixture.WriteTestFile(t, dir, "missed.txt", "the kernel dropped this create")
 	watcher.Errs <- fsnotify.ErrEventOverflow
 
-	suspect := synctest.ReceiveWithin(t, batches, "suspect marker")
-	assert.Equal(t, LocalTruthSuspect, suspect.Kind)
+	synctest.ReceiveWithin(t, marks.next, "a mark for what was missed")
 
 	// Before the fix nothing rescanned until the five-minute safety scan.
 	var timer capturedTimer
@@ -436,8 +434,7 @@ func TestWatch_EventOverflowRunsRecoveryScan(t *testing.T) {
 
 	timer.fn()
 
-	snapshot := synctest.ReceiveWithin(t, batches, "recovery full snapshot")
-	require.Equal(t, LocalSnapshot, snapshot.Kind, "the recovery scan replaces local truth with a full snapshot")
+	snapshot := synctest.ReceiveWithin(t, scans, "recovery full snapshot")
 	assert.True(t, containsLocalRow(snapshot.Rows, "missed.txt"), "the change the kernel dropped is observed")
 	synctest.StopWatch(t, cancel, done)
 }
@@ -594,18 +591,17 @@ func TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan(t *testi
 		},
 	})
 	obs.hooks.WatcherFactory = func() (FsWatcher, error) { return watcher, nil }
-	batches := make(chan LocalObservation, 8)
-	obs.localBatchCh = batches
+	scans, marks := localScans(obs, 8), marksOf(obs)
 
 	cancel, done := startMockWatch(t, obs, dir)
-	require.Equal(t, LocalSnapshot, synctest.ReceiveWithin(t, batches, "first snapshot").Kind)
+	synctest.ReceiveWithin(t, scans, "first snapshot")
 
 	// The kernel dropped the Create for this directory.
 	missed := filepath.Join(dir, "created-during-overflow")
 	require.NoError(t, os.MkdirAll(filepath.Join(missed, "inner"), 0o700))
 	watcher.Errs <- fsnotify.ErrEventOverflow
 
-	assert.Equal(t, LocalTruthSuspect, synctest.ReceiveWithin(t, batches, "suspect marker").Kind)
+	synctest.ReceiveWithin(t, marks.next, "a mark for what was missed")
 	var timer capturedTimer
 	select {
 	case timer = <-timers:
@@ -613,7 +609,7 @@ func TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan(t *testi
 		require.Fail(t, "an overflow must arm a recovery rescan")
 	}
 	timer.fn()
-	require.Equal(t, LocalSnapshot, synctest.ReceiveWithin(t, batches, "recovery snapshot").Kind)
+	synctest.ReceiveWithin(t, scans, "recovery snapshot")
 
 	// Before the fix the directory stayed unwatched for the whole session.
 	assert.Contains(t, watcher.addedPaths(), missed, "the recovery scan watches the directory it found")
@@ -660,15 +656,15 @@ func TestWatch_ALimitInADeferredFirstScanEndsTheWatching(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "a"), 0o700))
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
-	batches := make(chan LocalObservation, 1)
-	obs.localBatchCh = batches
-	batches <- LocalObservation{}
+	scans := make(chan *ScanResult, 1)
+	obs.scans = scans
+	scans <- &ScanResult{}
 	watcher := syncfixture.NewEnospcWatcher(1)
 	tree := syncfixture.MustOpenSyncTree(t, dir)
 
 	require.NoError(t, watchTree(t, obs, watcher, tree))
 	require.Empty(t, obs.watchedDirs.paths(), "the scan waits for room")
-	<-batches
+	<-scans
 
 	assert.ErrorIs(t, watchTree(t, obs, watcher, tree), errLocalWatchUnavailable)
 }
@@ -751,10 +747,10 @@ func TestWatch_AFirstScanThatFailsRunsAgainSoon(t *testing.T) {
 	other, err := syncfixture.MustOpenSyncTree(t, t.TempDir()).RootIdentity()
 	require.NoError(t, err)
 	obs.expectedRoot = syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &other, BindPending: true}, "")
-	batches := localBatches(obs, 8)
+	scans, marks := localScans(obs, 8), marksOf(obs)
 	cancel, done := startMockWatch(t, obs, dir)
 	require.Empty(t, watcher.addedPaths())
-	require.Equal(t, LocalTruthSuspect, synctest.ReceiveWithin(t, batches, "suspect marker").Kind)
+	synctest.ReceiveWithin(t, marks.next, "a mark for the scan that failed")
 
 	own, err := syncfixture.MustOpenSyncTree(t, dir).RootIdentity()
 	require.NoError(t, err)
@@ -766,7 +762,7 @@ func TestWatch_AFirstScanThatFailsRunsAgainSoon(t *testing.T) {
 	assert.Equal(t, recoveryScanDelay, timer.delay)
 	timer.fn()
 
-	waitForLocalSnapshot(t, batches, "the next scan's snapshot")
+	synctest.ReceiveWithin(t, scans, "the next scan's snapshot")
 	assert.Equal(t, []string{dir, filepath.Join(dir, "a")}, watcher.addedPaths())
 	synctest.StopWatch(t, cancel, done)
 }

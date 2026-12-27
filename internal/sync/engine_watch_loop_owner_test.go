@@ -33,7 +33,7 @@ func TestLoop_BeginWatchDrain_ObserverChannelsStayRuntimeOwned(t *testing.T) {
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.localBatches = make(chan syncobserve.LocalObservation)
+	rt.resources.localScans = make(chan *syncobserve.ScanResult)
 	rt.resources.remoteBatches = make(chan syncobserve.RemoteObservationBatch)
 	rt.resources.observerErrs = make(chan error)
 	rt.resources.activeObservers = 1

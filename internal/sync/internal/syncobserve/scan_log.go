@@ -101,7 +101,7 @@ type scanLog struct {
 // scanLevel is Info for a scan of its own (a one-shot pass) and Debug for one
 // inside a watch session, which repeats every few minutes for days.
 func (o *LocalObserver) scanLevel() slog.Level {
-	if o.localBatchCh != nil {
+	if o.scans != nil {
 		return slog.LevelDebug
 	}
 

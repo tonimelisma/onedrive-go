@@ -362,3 +362,21 @@ func (s *fullScan) keepWhatMayHaveMoved(before *fullScan, synced syncdomain.Sync
 
 	return kept
 }
+
+// observedRow is the local row of an entry as info describes it, without a
+// hash. A folder's change time is left out: it changes with every entry the
+// folder gains or loses and says nothing of the folder itself.
+func observedRow(dbRelPath string, itemType syncdomain.ItemType, info fs.FileInfo) syncdomain.LocalStateRow {
+	row := syncdomain.LocalStateRow{
+		Path:     dbRelPath,
+		ItemType: itemType,
+		Size:     info.Size(),
+		Mtime:    info.ModTime().UnixNano(),
+	}
+	row.RecordIdentity(info)
+	if itemType == syncdomain.ItemTypeFile {
+		row.Ctime = syncdomain.FileChangeTime(info)
+	}
+
+	return row
+}

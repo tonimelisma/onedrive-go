@@ -27,7 +27,6 @@ func TestCollector_RollsUpChildMetricsIntoParent(t *testing.T) {
 	child.RecordSuperseded(SupersededSourceLiveRemotePrecondition, 6)
 	child.RecordSuperseded(SupersededSourcePendingReplanRetirement, 7)
 	child.RecordLocalObservationFullSnapshotReplacement()
-	child.RecordLocalObservationSuspect(LocalTruthRecoveryDroppedEvents)
 	child.RecordReplanWorkerIdle(ReplanIdlePhasePlanning, 2, 9*time.Millisecond)
 	child.SetResult("success")
 
@@ -43,7 +42,6 @@ func TestCollector_RollsUpChildMetricsIntoParent(t *testing.T) {
 	assert.Equal(t, 6, parentSnapshot.SupersededLiveRemotePreconditionCount)
 	assert.Equal(t, 7, parentSnapshot.SupersededPendingReplanRetirementCount)
 	assert.Equal(t, 1, parentSnapshot.LocalObservationFullSnapshotReplacementCount)
-	assert.Equal(t, 1, parentSnapshot.LocalObservationSuspectDroppedEventsCount)
 	assert.Equal(t, int64(18), parentSnapshot.ReplanIdlePlanningMS)
 	assert.Equal(t, "success", childSnapshot.Result)
 }
@@ -89,7 +87,6 @@ func TestCollector_NilAndTransferBranches(t *testing.T) {
 	nilCollector.RecordWatchBatch(3)
 	nilCollector.RecordSuperseded(SupersededSourceLiveLocalPrecondition, 1)
 	nilCollector.RecordLocalObservationFullSnapshotReplacement()
-	nilCollector.RecordLocalObservationSuspect(LocalTruthRecoveryWatcherError)
 	nilCollector.RecordReplanWorkerIdle(ReplanIdlePhaseRuntimeInstall, 1, time.Millisecond)
 
 	collector := NewCollector(nil)

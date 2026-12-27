@@ -121,7 +121,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | Housekeeping's transfer-artifact cleanup reads the protected roots through the lock, so a parent's final-drain acknowledgement, which rederives them on the multisync orchestrator's goroutine, cannot race it (R-6.3.4). | `TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock` (run under `-race`) |
 | Parent engines persist shortcut-root state, merge that state into protected-root observation filters on startup, route protected-root lifecycle signals through the parent engine, and suppress/report protected roots without turning them into parent content. | `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots`, `TestNewMountEngine_DoesNotProtectCleanupPendingShortcutRoot`, `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestShortcutTopology_PersistsParentStateBeforeHandler`, `TestFullScan_SeesWhereASharedFoldersFolderIs`, `TestFullScan_ExpectedSyncRootIdentityMismatchReturnsMountRootUnavailable`, `TestEngine_AFolderDeletedHereDuringItsFinalSyncIsCleanedUp` |
 | State changes of a shared folder are checked against a table, and only child work snapshots reach multisync. An acknowledgement goes to the live parent engine. | `TestShortcutRootStates_EachHasItsChangesItsWordsAndItsRunMode`, `TestValidateShortcutRootChange_RefusesWhatTheTableDoesNotHave`, `TestWatchRuntime_AShortcutFollowsItsFolderRenamedHere` |
-| Console reporting states each fact once: sign-in and observer-exit failures are returned, not logged; persistent conditions (skipped files, block scopes, poll outages, socket.io retries, condition summaries, blocked shortcut cleanup) are reported when they start; shutdown bookkeeping stays below WARN. | `TestEngineFlow_FatalAuth_ReturnedOnceNotLogged`, `TestEngineFlow_SuppressedShutdownCompletionError_QuietForCancellationAndRepeatFatal`, `TestPollOutageLog_WarnsOncePerOutage`, `TestEngineFlow_SkippedFindings_WarnOnlyWhenNew`, `TestEngineFlow_BlockScope_ReportedOnceWhenItStarts`, `TestSocketIOWakeSource_RetriesNeverWarn`, `TestLoop_AnObserverThatEndsEndsTheRun`, `TestWatchConditionSummary_WarnsOnlyForNewActionableKinds`, `TestEngineFlow_LogFailureSummary_AggregatesRetryWorkBelowWarn`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestLoop_DroppedObservationRescanFailureWarnsOnce`, `TestLoop_BootstrapWaitLogsOnlyWhenCountsChange`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestFullScan_UnreadableFileIsSkippedItemNotWarning` |
+| Console reporting states each fact once: sign-in and observer-exit failures are returned, not logged; persistent conditions (skipped files, block scopes, poll outages, socket.io retries, condition summaries, blocked shortcut cleanup) are reported when they start; shutdown bookkeeping stays below WARN. | `TestEngineFlow_FatalAuth_ReturnedOnceNotLogged`, `TestEngineFlow_SuppressedShutdownCompletionError_QuietForCancellationAndRepeatFatal`, `TestPollOutageLog_WarnsOncePerOutage`, `TestEngineFlow_SkippedFindings_WarnOnlyWhenNew`, `TestEngineFlow_BlockScope_ReportedOnceWhenItStarts`, `TestSocketIOWakeSource_RetriesNeverWarn`, `TestLoop_AnObserverThatEndsEndsTheRun`, `TestWatchConditionSummary_WarnsOnlyForNewActionableKinds`, `TestEngineFlow_LogFailureSummary_AggregatesRetryWorkBelowWarn`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestLoop_BootstrapWaitLogsOnlyWhenCountsChange`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestFullScan_UnreadableFileIsSkippedItemNotWarning` |
 | The local findings batch manages every issue type a local scan reports, held to the scanner's source by a test, so a full scan clears a finding it no longer reports (an interrupted removal's leftover the user deleted) and keeps one it reports again; while watching is unavailable the periodic fallback scan (`runFallbackScan`) hands its finding set over like a safety scan, the empty set included (R-6.4.9, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLoop_FallbackScanRecordsAndClearsFindings` |
 | A rescan that changes no committed truth schedules no replan and leaves the admitted plan dispatchable. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange` |
 | Pending watch replans retire old-runtime work that has not started yet, held work that comes due as a running action ends included, and leave replacement work to a fresh plan from current truth. | `TestLoop_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch`, `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds`, `TestLoop_PendingReplanLocalObservationFailureReschedulesDirtySignal` |
@@ -1095,9 +1095,8 @@ mid-shutdown, so asynchronous senders never race the single-owner runtime over
 which signal channel is authoritative.
 
 The full scan a replan runs is local truth. An event of the local watch only
-marks the dirty scheduler; a safety scan sends its snapshot as a
-`LocalObservation`, which the watch loop applies to
-`local_state`/`observation_state` before it marks the scheduler. Remote
+marks the dirty scheduler; a safety scan is sent to the watch loop, which
+applies it to `local_state` before it marks the scheduler. Remote
 delta batches and full remote refresh results similarly arrive as loop-applied
 durable observation batches. Websocket wakes remain scheduler hints only. After
 debounce or wake, watch mode refreshes local truth as a recovery/full-snapshot
@@ -1911,7 +1910,7 @@ is the stop's bound and so ends no later
 | taking back the note of a step that changed nothing | `executor_transfer.go` `forgetNote` | `OutcomeCommitTimeout`, or the outer deadline inside a detached caller |
 | restoring the synced rows a failed release forgot | `engine_shortcut_release.go` `restoreForgottenRows` | one `OutcomeCommitTimeout` for every row, or the outer deadline inside a detached caller |
 | clearing a succeeded action's retry work | `engine_retry_trial.go` `clearRetryWorkOnSuccess` | `OutcomeCommitTimeout` |
-| a local snapshot observed before a shutdown | `engine_watch_local_observation.go` `applyLocalSnapshot` | the stop's one deadline (`runStoppedStoreAccess`, `stopDeadline`) |
+| a local snapshot observed before a shutdown | `engine_watch_local_observation.go` `applyLocalScan` | the stop's one deadline (`runStoppedStoreAccess`, `stopDeadline`) |
 | persisted-invariant checks (tests and debug only) | `engine_runtime_invariants.go` | `OutcomeCommitTimeout` |
 | the records of the completions a stopping run drains | `engine_runtime_shutdown.go` `processShutdownCompletion` | one `OutcomeCommitTimeout` for the whole drain, measured from the cancel (`stopDrain`) |
 | the WAL checkpoint in `SyncStore.Close` | `store.go` | `StoreCloseCheckpointTimeout` (10 s) |
@@ -2253,8 +2252,8 @@ reports each fact once (R-6.6.21, R-6.6.22, R-6.6.30):
   `TestRunOnce_ANewFolderAtADeletedSharedFoldersPlaceIsSaidToBeInItsWay`). A
   blocked shared-folder cleanup is persisted and warned once when it first
   blocks (or its reason changes), retried quietly after that, and never
-  returned as a pass error. A failing rescan after dropped watch events warns
-  once per distinct error, and the initial pass's periodic "waiting for the
+  returned as a pass error. A rescan of the sync folder that keeps failing warns
+  once, and the initial pass's periodic "waiting for the
   remaining changes" line repeats only when its counts move.
 - A worker commits a finished action's outcome on a context detached from
   shutdown (bounded by `OutcomeCommitTimeout`), so Ctrl-C between the

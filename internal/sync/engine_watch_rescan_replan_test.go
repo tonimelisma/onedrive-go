@@ -76,25 +76,24 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	require.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "installing the plan leaves no dirty signal behind")
 
 	// The observer's safety scan of the unchanged tree, exactly as watch
-	// mode produces it: a full scan against the synced state, handed over as a
-	// full snapshot batch.
-	batches := make(chan syncobserve.LocalObservation, 1)
+	// mode produces it: a full scan against the synced state, handed over
+	// whole.
+	scans := make(chan *syncobserve.ScanResult, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
 		Synced:           bl,
 		Logger:           eng.logger,
 		ContentFilter:    eng.contentFilter,
 		ObservationRules: eng.localRules,
 		RootIdentity:     eng.syncRootIdentity,
-		Batches:          batches,
+		Scans:            scans,
 	})
 	result, err := obs.FullScan(ctx, eng.syncTree)
 	require.NoError(t, err)
 	require.NotEmpty(t, result.Changed, "against the synced state the edit is still an event")
 
-	obs.TrySendFullLocalSnapshot(ctx, &result)
-	snapshot := synctest.ReceiveWithin(t, batches, "safety scan snapshot")
-	require.Equal(t, syncobserve.LocalSnapshot, snapshot.Kind)
-	require.NoError(t, rt.handleWatchLocalObservationBatch(ctx, &snapshot))
+	obs.SendScan(ctx, &result)
+	snapshot := synctest.ReceiveWithin(t, scans, "safety scan snapshot")
+	require.NoError(t, rt.handleLocalScan(ctx, snapshot))
 
 	// Before the fix the snapshot carried a dirty hint, the debounce flushed
 	// it, and the ready replan retired the admitted upload for a plan that
@@ -112,12 +111,11 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	assert.Equal(t, 0, eng.collector().Snapshot().SupersededPendingReplanRetirementCount)
 }
 
-// applySnapshot hands a snapshot to the runtime as the watch loop does.
-func applySnapshot(t *testing.T, rt *engineFlow, snapshot *syncobserve.LocalObservation) {
+// applyScan hands a scan to the runtime as the watch loop does.
+func applyScan(t *testing.T, rt *engineFlow, scan *syncobserve.ScanResult) {
 	t.Helper()
 
-	snapshot.Kind = syncobserve.LocalSnapshot
-	require.NoError(t, rt.handleWatchLocalObservationBatch(t.Context(), snapshot))
+	require.NoError(t, rt.handleLocalScan(t.Context(), scan))
 }
 
 // A full scan's skipped findings are input of a decision, so a finding that appears
@@ -134,18 +132,18 @@ func TestLoop_SkippedFindingsReplanOnlyWhenTheyChange(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-	applySnapshot(t, rt, &syncobserve.LocalObservation{})
+	applyScan(t, rt, &syncobserve.ScanResult{})
 	rt.resources.dirtyBuf.FlushImmediate()
 
 	bad := syncdomain.SkippedItem{Path: "docs/bad:name.txt", Reason: syncdomain.IssueInvalidFilename, Detail: "name contains ':'"}
 
-	applySnapshot(t, rt, &syncobserve.LocalObservation{Findings: []syncdomain.SkippedItem{bad}})
+	applyScan(t, rt, &syncobserve.ScanResult{Skipped: []syncdomain.SkippedItem{bad}})
 	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a new finding replans")
 
-	applySnapshot(t, rt, &syncobserve.LocalObservation{Findings: []syncdomain.SkippedItem{bad}})
+	applyScan(t, rt, &syncobserve.ScanResult{Skipped: []syncdomain.SkippedItem{bad}})
 	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "the same finding re-reported by the next scan does not")
 
-	applySnapshot(t, rt, &syncobserve.LocalObservation{})
+	applyScan(t, rt, &syncobserve.ScanResult{})
 	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a finding that cleared replans")
 }
 
@@ -163,25 +161,25 @@ func TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-	batches := make(chan syncobserve.LocalObservation, 1)
+	scans := make(chan *syncobserve.ScanResult, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
 		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       eng.logger,
 		CheckWorkers: 1,
-		Batches:      batches,
+		Scans:        scans,
 	})
 	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
 	leftover := filepath.Join(syncRoot, leftoverName)
 	require.NoError(t, os.WriteFile(leftover, []byte("half-removed\n"), 0o600))
 
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), tree))
-	applySnapshot(t, rt, forwardedSnapshot(t, batches))
+	applyScan(t, rt, sentScan(t, scans))
 	require.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.store))
 	rt.resources.dirtyBuf.FlushImmediate()
 
 	require.NoError(t, os.Remove(leftover))
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), tree))
-	applySnapshot(t, rt, forwardedSnapshot(t, batches))
+	applyScan(t, rt, sentScan(t, scans))
 
 	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.store))
 	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "the cleared finding replans")
@@ -202,12 +200,12 @@ func TestLoop_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
-	batches := make(chan syncobserve.LocalObservation, 1)
+	scans := make(chan *syncobserve.ScanResult, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
 		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       eng.logger,
 		CheckWorkers: 1,
-		Batches:      batches,
+		Scans:        scans,
 	})
 	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
 	leftover := filepath.Join(syncRoot, leftoverName)
@@ -215,13 +213,41 @@ func TestLoop_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 	scanFailing := false
 
 	require.True(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
-	applySnapshot(t, rt, forwardedSnapshot(t, batches))
+	applyScan(t, rt, sentScan(t, scans))
 	assert.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.store))
 
 	require.NoError(t, os.Remove(leftover))
 	require.True(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
-	applySnapshot(t, rt, forwardedSnapshot(t, batches))
+	applyScan(t, rt, sentScan(t, scans))
 	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.store), "the scan that no longer finds it clears it")
+}
+
+// Validates: R-2.8.8, R-2.8.22
+//
+// What a fallback scan that fails did not see is for the next plan to find.
+//
+//stress:repeat
+func TestLoop_AFallbackScanThatFailsMarksAChange(t *testing.T) {
+	t.Parallel()
+
+	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
+	rt := testEngineFlow(t, eng)
+	marks := 0
+	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
+		Synced:  syncfixture.EmptySyncedState(),
+		Logger:  eng.logger,
+		Changed: func() { marks++ },
+	})
+	root := filepath.Join(t.TempDir(), "sync")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	tree := syncfixture.MustOpenSyncTree(t, root)
+	require.NoError(t, os.Remove(root))
+	scanFailing := false
+
+	require.True(t, rt.runFallbackScan(t.Context(), obs, tree, &scanFailing))
+
+	assert.True(t, scanFailing)
+	assert.Equal(t, 1, marks)
 }
 
 // Validates: R-2.8.8, R-2.8.22
@@ -234,21 +260,20 @@ func TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
-	snapshot := syncobserve.LocalObservation{
+	snapshot := syncobserve.ScanResult{
 		Rows:          []syncdomain.LocalStateRow{{Path: "disk", ItemType: syncdomain.ItemTypeFolder}},
-		Findings:      []syncdomain.SkippedItem{{Path: "bad:name.txt", Reason: syncdomain.IssueInvalidFilename}},
+		Skipped:       []syncdomain.SkippedItem{{Path: "bad:name.txt", Reason: syncdomain.IssueInvalidFilename}},
 		CrossedMounts: []string{"disk"},
 	}
 
 	// A finding the local findings batch does not manage fails the commit
 	// part way: none of the three is stored.
 	failing := snapshot
-	failing.Kind = syncobserve.LocalSnapshot
-	failing.Findings = append([]syncdomain.SkippedItem{{Path: "quota", Reason: syncdomain.IssueQuotaExceeded}}, snapshot.Findings...)
-	require.Error(t, rt.handleWatchLocalObservationBatch(ctx, &failing))
+	failing.Skipped = append([]syncdomain.SkippedItem{{Path: "quota", Reason: syncdomain.IssueQuotaExceeded}}, snapshot.Skipped...)
+	require.Error(t, rt.handleLocalScan(ctx, &failing))
 	assertLocalSnapshotStored(t, eng, nil, nil, nil)
 
-	applySnapshot(t, rt, &snapshot)
+	applyScan(t, rt, &snapshot)
 	assertLocalSnapshotStored(t, eng, []string{"disk"}, []string{"bad:name.txt"}, []string{"disk"})
 }
 
@@ -293,7 +318,7 @@ func TestLoop_ASnapshotRefreshesTheObserversMountFlags(t *testing.T) {
 	})
 	rt.resources.localObs = obs
 
-	applySnapshot(t, rt, &syncobserve.LocalObservation{
+	applyScan(t, rt, &syncobserve.ScanResult{
 		Rows:          []syncdomain.LocalStateRow{{Path: "disk", ItemType: syncdomain.ItemTypeFolder}},
 		CrossedMounts: []string{"disk"},
 	})

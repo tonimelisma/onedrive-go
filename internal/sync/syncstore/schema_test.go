@@ -59,7 +59,6 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 	assert.ElementsMatch(t, []string{
 		"content_drive_id",
 		"cursor",
-		"local_truth_complete",
 		"next_full_remote_refresh_at",
 		"sync_root_bound",
 		"sync_root_device",
@@ -232,6 +231,7 @@ func schemaFingerprintByGeneration() map[int]string {
 		49: "bc4d66488198c798df8dc58deccf62cafafbdc5f86f841e3a496abfbd9ca7163",
 		50: "cdfc892c28202d7c9ba480165c2465dfb3a4728d7ec21e726c8d028fdb1d1763",
 		51: "1cb83d502dce0304cfa34512d1baf8e476c06f0deb8852506357c6199e813405",
+		52: "34e9ee43f99616507cbc9569fbf7b1858bd9a70444ed1cef6600128466b551a2",
 	}
 }
 

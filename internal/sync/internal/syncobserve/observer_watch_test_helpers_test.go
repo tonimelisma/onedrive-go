@@ -66,33 +66,14 @@ func newWatchTestObserver(t *testing.T, watcher FsWatcher, opts watchObserverTes
 	return obs
 }
 
-// localBatches gives obs a buffered local observation channel, the one
-// output the watch runtime gives it at construction, and returns it. A test
-// of this package may install it after construction, before Watch starts.
-func localBatches(obs *LocalObserver, size int) chan LocalObservation {
-	batches := make(chan LocalObservation, size)
-	obs.localBatchCh = batches
+// localScans gives obs the channel of its scans, which the watch runtime gives
+// it at construction, with room for size of them, and returns it. A test of this
+// package may install it after construction, before Watch starts.
+func localScans(obs *LocalObserver, size int) chan *ScanResult {
+	scans := make(chan *ScanResult, size)
+	obs.scans = scans
 
-	return batches
-}
-
-// waitForLocalSnapshot returns the next full scan snapshot on batches,
-// skipping every other observation.
-func waitForLocalSnapshot(t *testing.T, batches <-chan LocalObservation, what string) LocalObservation {
-	t.Helper()
-
-	timeout := time.After(synctest.EventWait)
-	for {
-		select {
-		case batch := <-batches:
-			if batch.Kind == LocalSnapshot {
-				return batch
-			}
-		case <-timeout:
-			require.FailNow(t, "timeout waiting for "+what)
-			return LocalObservation{}
-		}
-	}
+	return scans
 }
 
 // changeMarks are the marks an observer made for its runtime.

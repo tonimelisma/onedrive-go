@@ -22,9 +22,8 @@ func TestLoop_ASnapshotTakenBeforeShutdownIsStillCommitted(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := rt.handleWatchLocalObservationBatch(ctx, &syncobserve.LocalObservation{
-		Kind: syncobserve.LocalSnapshot,
-		Findings: []syncdomain.SkippedItem{{
+	err := rt.handleLocalScan(ctx, &syncobserve.ScanResult{
+		Skipped: []syncdomain.SkippedItem{{
 			Path:   "bad?.txt",
 			Reason: syncdomain.IssueInvalidFilename,
 			Detail: "invalid filename",

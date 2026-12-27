@@ -21,8 +21,8 @@ import (
 )
 
 // admissionObserver is an observer that skips *.tmp and does not follow
-// links, with its batches.
-func admissionObserver(t *testing.T, in *LocalObserverInputs) (*LocalObserver, <-chan LocalObservation) {
+// links, with its scans.
+func admissionObserver(t *testing.T, in *LocalObserverInputs) (*LocalObserver, <-chan *ScanResult) {
 	t.Helper()
 
 	if in.Synced == nil {
@@ -33,7 +33,7 @@ func admissionObserver(t *testing.T, in *LocalObserverInputs) (*LocalObserver, <
 	in.Hooks.HashFile = func(context.Context, string) (string, error) { return "h", nil }
 	obs := NewLocalObserver(in)
 
-	return obs, localBatches(obs, 64)
+	return obs, localScans(obs, 64)
 }
 
 // Validates: R-2.4.2, R-2.11.6
