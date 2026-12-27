@@ -65,7 +65,7 @@ func TestEngineFlow_ASuccessFromAnEndedScopeOpensNoLaterOne(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			eng, rt, _, clock := rampTestEngine(t, 4)
+			eng, rt, _, clock := pacedTestEngine(t, 4)
 			key := syncdomain.SKThrottleDrive(eng.driveID)
 			throttleForTest(t, rt, key, time.Minute)
 			holdBlockedUploadsForTest(t, eng, rt, key, 100, 7)
@@ -112,7 +112,7 @@ func TestEngineFlow_ASuccessFromAnEndedScopeOpensNoLaterOne(t *testing.T) {
 func TestEngineFlow_ATrialOpensItsScopeAfterANewPlan(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _, clock := rampTestEngine(t, 4)
+	eng, rt, _, clock := pacedTestEngine(t, 4)
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	throttleForTest(t, rt, key, time.Minute)
 	holdBlockedUploadsForTest(t, eng, rt, key, 100, 7)
@@ -121,5 +121,8 @@ func TestEngineFlow_ATrialOpensItsScopeAfterANewPlan(t *testing.T) {
 
 	installSavedStateForTest(t, rt)
 	holdBlockedUploadsForTest(t, eng, rt, key, 200, 7)
-	assert.Greater(t, len(succeedForTest(t, rt, trial)), 1, "more than the next trial")
+	succeedForTest(t, rt, trial)
+	scope, active := rt.sched.Scope(key)
+	require.True(t, active)
+	assert.True(t, scope.Opened)
 }

@@ -95,9 +95,8 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | The local permission probe makes a folder that can be listed but not written (mode 0555, an ACL) the boundary of a write denial into it (`isDirWritable`), so the directory gets one scope with a timed write trial instead of each file its own retry; a per-file denial is recorded with its condition, on the durable curve, and said once (R-2.10.13, R-2.10.71). | `TestPermHandler_HandleLocalPermission_UnwritableParentIsAWriteBoundary` |
 | Three things the engine does follow the issue type alone and come from its row (`issueTable`, sync-domain.md): the retry curve (`retryDelayForCondition`: a name collision waits on the durable curve whatever its class, every other member keeps the reconcile curve or is made durable by `ClassActionable`, and a value outside the enum waits on the durable curve), the boundary scope permission evidence names (`PermissionBoundaryScope`: the two local permission denials, a read-only filesystem and a remote write denial; every other member and a non-member name none, which the store refuses for blocked work), and the wording a block scope starts with (`BlockScopeLine`: throttling, an outage, a full drive, a full disk and a read-only filesystem in their own words, every other condition in words after the scope). Whether a condition clears without the user is decided by its key (`ConditionClearsAutomatically`: throttling and an outage), which sets the block-scope line's level (Info, else Warn; `blockScopeActivationLine` derives it from the issue type's family) and keeps the watch condition summary below a warning (`watchConditionSummaryAddsActionable`); every condition key is labeled in user words by its row (`conditionLabel`), and only a key outside the set is worded by its name. A failure kept as retry work with no condition is summarized under `transient_failure` (`noConditionSummaryGroup`), a log value and not an issue type (R-2.10.71, R-2.10.13, R-6.6.30, R-6.6.12). | `TestIssueKinds_WhatSyncDoesAndSaysForEachKind`, `TestConditionLabel_AKeyOutsideTheSetIsLabeledByItsName`, `TestEngineFlow_LogFailureSummary_GroupsFailuresWithNoConditionApart` |
 | One-shot and watch share the same admission/runtime contract, while watch alone keeps the runtime alive until held work is due. | `TestLoop_VirtualTime_EverythingIsDoneAtItsTime`, `TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly`, `TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial`, `TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjectableWithoutExternalObservation` |
-| After a throttle, re-admission ramps from a bounded batch released in held order, a further 429 re-blocks and restarts the ramp, admitted work a scope activation blocks is taken back from the outbox, and a one-shot pass that ends with such work still held reports it as left for the next sync (`Report.LeftForNextSync`, the planned work neither completed nor failed; the summary counts it as "will be retried"), the scope row is deleted once nothing waits for it, and the 429s an episode costs stay bounded by the transfers in flight (R-6.8.24). | `TestRunOnce_ThrottledBacklogRampsInsteadOfFlooding`, `TestNextReleaseAllowance_RampsFromTheWorkerCountAndDoubles`, `TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation`, `TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndResetsTheRamp`, `TestLoop_ScopeActivationRetiresAdmittedWorkItBlocks`, `TestOneShotRunner_ScopeActivationRetiresPendingOutbox`, `TestSyncStore_SaveScopes`, `TestSlowStartThresholdAfterThrottle_RemembersHalfTheBatchThatDrewThe429`, `TestSyncStore_BlockScope_Roundtrip`, `TestEngineFlow_ReleaseScopeBatch_AnEmptyScopeIsRemovedAndNotWaitedFor` |
-| A released ramp batch's members are admitted at distinct instants spread over a one-second window on the engine clock, the trial at the Retry-After deadline is not jittered, the loop wakes for a parked member at its instant, so a one-shot pass waits for its parked members and still completes (R-6.8.24). | `TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow`, `TestReleaseJitter_OneShotBatchUnderReverseDispatch`, `TestLoop_ParkedBatchMembersWaitForTheirAdmitInstant` |
-| A fresh plan opens into its backlog with two of a drive's actions in flight, doubling per round of successful completions up to the worker pool size; a 429 during the slow start hands the drive to the throttle scope, a plan that starts under a persisted scope is the scope's from the start, and the next fresh plan starts over (R-6.8.25). | `TestColdStart_OneShotRampsInFlightFromTwo`, `TestColdStart_OneShotHandsOverToTheThrottleScopeAndResetsPerPlan`, `TestLoop_DispatchIsGatedByTheColdStartAllowance`, `TestColdStart_AllowanceDoublesPerRoundToThePoolSize`, `TestColdStart_HandOverOpensTheTargetToTheScope` |
+| After a throttle, what waits goes out in held order at the pace of its drive, one step first; a further 429 closes the scope again and slows the drive down, admitted work a scope activation blocks is taken back from the outbox, and a one-shot pass that ends with such work still held reports it as left for the next sync (`Report.LeftForNextSync`, the planned work neither completed nor failed; the summary counts it as "will be retried"), the scope row is deleted once nothing waits for it, and the 429s an episode costs stay bounded by the transfers in flight (R-6.8.24). | `TestRunOnce_AThrottledBacklogGoesOutAtThePaceOfTheDrive`, `TestEngineFlow_TrialSuccess_LetsTheBacklogOutAtTheDrivesPace`, `TestEngineFlow_A429InAnOpenedScopeClosesItAgainAndSlowsTheDrive`, `TestEngineFlow_AnOpenedScopeGoesOnBesideLongTransfers`, `TestPace_APauseSlowsItsDriveDown`, `TestLoop_ScopeActivationRetiresAdmittedWorkItBlocks`, `TestOneShotRunner_ScopeActivationRetiresPendingOutbox`, `TestSyncStore_SaveScopes`, `TestSyncStore_BlockScope_Roundtrip`, `TestEngineFlow_OpenScope_AnEmptyScopeIsRemovedAndNotWaitedFor` |
+| A drive begins with two steps waiting for an answer, and a round of answers doubles that up to the worker pool size; a transfer whose bytes move has its answer and holds back nothing; a 429 slows the drive down for the next pass too, and a later one-shot pass begins as the first did; replans leave the pace as it is, and what is older than five minutes is forgotten (R-6.8.25). | `TestPace_ADriveBeginsWithTwoInFlight`, `TestPace_VirtualTime_TheFirstBytesOfALongTransferWakeTheLoop`, `TestPace_RisesAlikeInEveryOrderOfThePlan`, `TestWatch_VirtualTime_PlansThatFollowEachOtherDoNotHoldThePaceDown`, `TestPace_KnowsNothingOfPlans`, `TestPace_WhatIsOldIsForgotten`, `TestInstall_AnOpenedScopeStaysOpen`, `TestPace_LongFirstTransfersDoNotHoldUpTheRest`, `TestPace_A429SlowsTheNextPassAndAFreshPlanBeginsLow`, `TestLoop_DispatchWaitsForThePaceOfTheDrive`, `TestPace_ARoundOfAnswersRaisesTheAllowance`, `TestPace_EachDriveHasItsOwn` |
 | Superseded action completions end the action without success, ordinary retry or blocker mutation, and what waited for its step stays for the next look. | `TestClassifyResult_LocalPersistenceAndScopeRouting`, `TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoFailure`, `TestEngineFlow_ProcessTrialDecision_SupersededDiscardsTheEmptyScope`, `TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoFailure` |
 | A stopping run's completion, a scope trial's included, makes no permission probe and takes up nothing (`isStoppingRun`): the steps that could run next stay for the next sync, and its due held work stays held. | `TestHandleCompletion_AfterCancelReleasesNothing`, `TestEngineFlow_AStoppingRunAsksOneDriveNothing`, `TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial`, `TestEngineFlow_AStoppingRunReleasesNoHeldWork` |
 | Post-sync housekeeping skips the transfer-artifact cleanup for a pass whose protected-root refresh failed, warns once per failure streak and resumes when the store reads again (R-6.6.30). | `TestPostSyncHousekeeping_SkipsTransferCleanupWhenProtectedRootsCannotBeRead`, `TestPostSyncHousekeeping_SkipsProtectedShortcutRoots`, `TestPostSyncHousekeeping_SkipsConfiguredChildRoots`, `TestPostSyncHousekeeping_RespectsIncludedDirs` |
@@ -131,7 +130,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | A planning-state load error reads the same in a one-shot pass, the watch bootstrap and a watch replan, and names the failed query once (R-6.2.16). | `TestPlanningLoadError_SameTextInOneShotAndWatch` |
 | A watch starts no observer before its fallible set-up has succeeded, returns only after the goroutines it started beside its loop have exited, and names, after one bound on the engine clock, a goroutine that ignores its context (R-6.3.4, R-6.3.9). | `TestStartObservers_LocalSetupFailureStartsNoObserver`, `TestRunWatch_ReturnsOnlyAfterObserversHaveExited`, `TestRunWatch_ObserverThatIgnoresItsContextIsNamedAfterTheBound`, `TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree` |
 | The scheduler's scopes and actions and the loop's timer are owned by the run's goroutine without a lock; each accessor runs a test-installed owner check, and the timer's callback touches only its channel (R-6.3.4). | `TestScheduler_OwnerCheckRunsOnScopesAndActions`, `TestOwnerCheck_SchedulerScopesCatchASecondGoroutine`, `TestOwnerCheck_TheLoopsTimerCatchesASecondGoroutine`, `TestLoop_TheTimersCallbackTouchesOnlyItsChannel`, `TestRunOnce_UsesRunStateOnlyFromItsGoroutine`, `TestRunWatch_UsesRunStateOnlyFromItsGoroutine` |
-| The run's retry cache is written only from store results, in `engine_retry_work.go`: it equals the store after every completion, a scope's end or a release batch changes no row, and a resolve clears the cached row and the hold whether or not the store had a row (R-2.10.33). | `TestEngineFlow_RetryCacheMatchesStoreAfterEveryCompletion`, `TestEngineFlow_ReleaseScopeBatch_KeepsWhatFailedBefore`, `TestEngineFlow_ResolveWithoutStoreRow_ClearsTheCachedRow`, `TestRetryWork_IsTheOnlyEngineWriterOfRetryWork` |
+| The run's retry cache is written only from store results, in `engine_retry_work.go`: it equals the store after every completion, a scope's end or a part of its work let out changes no row, and a resolve clears the cached row and the hold whether or not the store had a row (R-2.10.33). | `TestEngineFlow_RetryCacheMatchesStoreAfterEveryCompletion`, `TestEngineFlow_OpenScope_KeepsWhatFailedBefore`, `TestEngineFlow_ResolveWithoutStoreRow_ClearsTheCachedRow`, `TestRetryWork_IsTheOnlyEngineWriterOfRetryWork` |
 
 ## The Engine Clock Is One Capability
 
@@ -288,11 +287,11 @@ What an open scope blocks is worked out, not stored: `Scheduler.BlockingScope`
 answers it for a step from the open scopes. OneDrive can answer 429 and 503 at
 once, each with its own `Retry-After`, and a step that several scopes block waits
 for the one whose time is the last to come, whatever their ranks
-(`findBlockingScope`). So a due trial, or a member of a ramp's batch, does not go
+(`findBlockingScope`). So a due trial, or a step that an open scope lets out, does not go
 out while another scope that blocks it has its time to come, and a one-shot sync
 sleeps until the last of them
 (`TestEngineFlow_NothingGoesOutBeforeTheLatestTimeOneDriveGave`,
-`TestFindBlockingScope_TheLastTimeToComeWins`). The time a ramp is tried again if
+`TestFindBlockingScope_TheLastTimeToComeWins`). The time an open scope goes on at if
 it stalls is none OneDrive gave and holds back no other scope's trial. What waits for a scope is the
 steps held under it and its trial (`syncsched/waiting.go`), and work that waits
 did not fail: it has no attempt and no retry time for it. After every
@@ -334,15 +333,15 @@ question about a run:
 
 - `syncsched.Scheduler` -- the run's scheduling state behind one API: the
   actions it was handed, which are queued and
-  running, the plan's slow start, the work held for a retry or a block scope
+  running, the pace of each drive, the work held for a retry or a block scope
   and the order it releases in, what waits for a scope, the active shared blockers and the windows
   that detect new ones. It is pure decisions and bookkeeping: no store, no timers, no
   channels, no goroutines, no locks; of the executor it takes only the step and
   its completion (ADR 0015). The
   loop applies the effects: every store write, every timer, the dispatch
   channel. `Install` starts every per-plan structure over
-  (`TestScheduler_InstallReplacesEveryPerPlanStructure`); the windows and the
-  action ID counter outlive a plan, and a watch's start resets the graph and
+  (`TestScheduler_InstallReplacesEveryPerPlanStructure`); the windows, the
+  pace of each drive and the action ID counter outlive a plan, and a watch's start resets the graph and
   the windows.
   Its one effect is Debug records: a hold and its release with the reason, a
   block scope's start and end, and the failures counted toward one. Holds are
@@ -1145,9 +1144,9 @@ folder a new one goes into is, whichever try of the transfer runs
 have an item on OneDrive or a partial here that it cleans up as it ends, so that
 plan is dropped before anything of it is saved, and the look is made again after
 the end (`errTransfersEnding`,
-`TestRunWatch_WhatIsBeingTransferredChangesMeanwhile`). The slow start of the new
-plan does not count the transfers it took over, or two of them would leave it no
-room (`TestScheduler_WhatRunsOnLeavesTheNewPlanItsSlowStart`). When one that was
+`TestRunWatch_WhatIsBeingTransferredChangesMeanwhile`). The transfers a new
+plan took over leave it its room, since OneDrive has answered them
+(`TestScheduler_WhatRunsOnLeavesTheNewPlanItsRoom`). When one that was
 taken over fails, its step ends and the watch plans again: the step is one of an
 earlier look, and the next try is what a new plan has for the item, at the time that
 the record of the failure or its block scope gives
@@ -1778,9 +1777,7 @@ admission after that:
 
 - take the steps that can run now
 - gate that ready work against active scopes
-- pace the dispatch of admitted work: the slow start of a fresh plan and
-  the admission instants of a released ramp batch (see "Cold start and
-  batch jitter" below)
+- dispatch admitted work at the pace of its drive (see "The pace of a drive" below)
 - dispatch allowed work
 - keep exact failed roots represented durably in `retry_work`, and blocked ones
   in `waiting_work`
@@ -2065,7 +2062,53 @@ scope waits for that one from then on, and while other work waits for the scope
 it left, that one is tried again after its interval, so it does not stay due
 right after the trial.
 
-### Release ramps and activation retires admitted work
+### The pace of a drive
+
+One rule says how fast a drive is asked, at first and after OneDrive limited it
+(R-6.8.24, R-6.8.25; `syncsched/pace.go`). So many of the drive's steps
+may wait for OneDrive's answer at once; each answer makes room for the next step,
+and answers raise the number. It is TCP's congestion window (RFC 5681 §3.1),
+counted in steps. The drive (`StepWork.ThrottleTarget`) is what Microsoft meters
+and what a throttle scope blocks. The limit is the drive's, so the pace knows
+nothing of plans: answers, pauses and time change it, and a replan does not.
+
+- **A drive begins with two** (`PaceAtStart`), and a round of that many answers
+  doubles it, up to the worker pool size. A sync that begins into a used-up limit,
+  an outage or a full disk costs two failures, not one for each worker.
+- **An answer** is the success of a step, or the first of a transfer's bytes: a
+  download's first byte, or an upload's content being asked for, once its item and
+  its session are there (`ChangeGate.Answered`). A file read in one piece has its
+  answer when it is done, so for small files the pace is the number of requests in
+  flight. A long transfer makes a request a fragment and leaves its room to others:
+  while it counted until its end, two long ones at the start of a plan held up all the
+  rest of it (`TestPace_LongFirstTransfersDoNotHoldUpTheRest`). The answer wakes the
+  loop by the gate's channel.
+- **A 429 slows the drive down** (`Scheduler.SlowDown`): it begins again with one step.
+  Half the allowance that drew the 429 is the threshold, up to which the pace doubles;
+  from there it grows by one every sixteen rounds (`steadyRounds`). OneDrive counts
+  over minutes, so a pace that is too high draws its 429 long after it was reached,
+  and each one costs a whole `Retry-After` and more for every request made in it. A
+  429 before any answer says nothing about the limit, nor do the ones to steps that
+  were out when the pause began. An outage (a service scope) slows every drive down
+  and sets no threshold.
+- **What is known holds five minutes** (`paceMemory`), the time over which OneDrive
+  counts requests. The threshold is forgotten that long after the end of the pause, not
+  after the 429, since a `Retry-After` can take as long itself. A drive that was asked
+  for nothing for so long begins with two again, as TCP does after an idle time.
+- **A replan changes nothing.** A watch replans at every save, often before a round of
+  answers is full. When each plan began the pace anew, one 429 left a watch at one step
+  at a time for as long as it ran
+  (`TestWatch_VirtualTime_PlansThatFollowEachOtherDoNotHoldThePaceDown`). That a trial has opened a
+  scope outlives the plan too: the store knows only that the scope is there, and the
+  pause would begin again (`TestInstall_AnOpenedScopeStaysOpen`).
+- **The threshold is saved** in `block_scopes.slow_start_threshold` while the scope is
+  there, since a one-shot pass and a restart build a new scheduler from the store.
+
+What the pace replaced, one ramp for a plan's start and one for the end of a pause,
+and how they compare in a simulated drive, is in
+[one pace per drive](../research/2026-12-27-one-pace-per-drive.md).
+
+### A scope closes and opens
 
 Measured on a live account on 2026-11-01 (R-6.8.24): with 10,000 small
 uploads planned against a rate-limited drive, a successful trial released the
@@ -2074,62 +2117,44 @@ each failure re-held its action and re-activated the scope, and the next trial
 repeated the flood. The client made 22-28 requests a second, of which 3,167
 and then 5,416 per five-minute window were 429s, while about ten files were
 uploaded, and `throttle:target:drive:<id>` was "released" 191 times in 15
-minutes against one announced activation. Two rules fix both halves:
+minutes against one announced activation. Two rules prevent it:
 
-- **Release ramps.** A successful trial puts the scope on probation instead of
-  removing it: `releaseScopeBatch` releases the first `NextReleaseAllowance`
-  held entries of the scope in held order (the transfer worker count, at
-  least `releaseRampMinimumBatch`), those wait for it no more, and the scope stays in the ledger with that allowance
-  (`ActiveScope.ReleaseAllowance`) and a trial re-armed one interval out, so
-  a probation that stalls (every member superseded, a replan rebuilt the
-  runtime) recovers by an ordinary trial. The batch's members are dispatched
-  as trials of the scope, which is what lets admission pass them while the
-  scope still blocks everything else, and what routes their outcomes back:
-  the batch's last member to finish (`BatchOutstanding` reaches zero)
-  doubles the allowance and releases the next batch. The ramp advances per
-  batch, not per success: releasing a doubled batch on every member success
-  cascaded 4+8+16+32+64 admissions off five successes, so the whole backlog
-  was "released" (and the scope removed) long before it had run, and the
-  next 429 began a new announced episode on every pass. A batch whose last
-  member failed releases nothing; the trial that is due one interval later
-  resets the count and its success continues the ramp. The scope is
-  removed, the `scope_released` event emitted and "Resumed syncing" said
-  once, by the batch after which nothing waits for it. A 429 by a member re-blocks: the activation
-  (`newBlockActivation`) takes the new `Retry-After`, resets the allowance, and
-  the next trial starts from the first batch again. The 429 also leaves the
-  ramp a memory, `SlowStartThreshold` (`SlowStartThresholdAfterThrottle`).
-  Whatever re-blocks a blocking scope keeps the later of its current
-  deadline and the new one (`latestTrialDeadline`; a scope on probation
-  holds only its stall-recovery re-arm, so the 429 that ends a probation
-  sets the deadline outright): the transfers in flight when a
+- **What waits goes out at the drive's pace.** A successful trial opens the scope
+  (`openScope`, `ActiveScope.Opened`) and does not remove it: `releaseOpened` lets out
+  as many of its held steps, in held order, as the pace has room for, as trials of the
+  scope. That is what lets admission pass them while the scope still blocks everything
+  else, and what has each success let out more. The scope is removed, the
+  `scope_released` event emitted and "Resumed syncing" said once, when nothing waits
+  for it. A step that ends in another
+  way than success or a 429 says nothing about the scope and leaves its room to the
+  next. An opened scope is due again one interval out, so one that stalls (long ones
+  that wait, a replan that rebuilt the runtime) goes on
+  (`TestEngineFlow_AnOpenedScopeGoesOnBesideLongTransfers`). It counts the answers
+  that running transfers have had itself, since the loop does so only while it has a
+  step to dispatch, and here everything waits
+  (`TestPace_VirtualTime_LongTransfersDoNotHoldUpAnOpenedScope`). A 429 closes it again:
+  the activation (`newBlockActivation`) takes the new `Retry-After` and slows the
+  drive down.
+  Whatever closes a scope that is closed keeps the later of its current
+  deadline and the new one (`latestTrialDeadline`; an opened scope holds none, so the
+  429 that closes it sets the deadline outright): the transfers in flight when a
   throttle hits each answer with their own `Retry-After`, later ones longer
   because Microsoft extends the penalty for every request made inside it,
   and their completions reach the loop in scheduler order; a shorter one
   applied last would put the trial inside the penalty, where it costs a
   429 and another extension
-  (`TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier`). The
-  threshold is
-  half the batch that drew it, at least the first batch. The next ramp
-  doubles only up to that threshold and then grows by one per batch
-  (`NextReleaseAllowance`; TCP's slow start to ssthresh, then additive
-  increase, RFC 5681 §3.1), because pure doubling overshoots the limit by up
-  to 2x on every cycle and each overshoot costs a full `Retry-After` plus
-  Microsoft's penalty for requests made while throttled. The threshold is
-  persisted in `block_scopes.slow_start_threshold`: a one-shot pass builds a
-  fresh runtime from the store, and a watch restart does too, so a memory
-  kept only in the ledger would be lost exactly when it is needed. The
-  allowance and the outstanding count stay runtime-only; a restart starts a
-  fresh trial, and since persisted scopes are loaded before any admission, a
-  run started inside the `Retry-After` holds everything the scope blocks and
-  sends nothing to the drive before the scope's next trial.
+  (`TestEngineFlow_LaterShorterRetryAfterNeverPullsTheTrialEarlier`). Persisted scopes
+  are loaded before any admission, so a run started inside the `Retry-After` holds
+  everything the scope blocks and sends nothing to the drive before the scope's next
+  trial.
 - **Activation retires admitted work.** Each block activation
   (`closeScope`) gives the scope a new `Generation` and
   then takes the admitted, not yet dispatched work the scope blocks out of the
   outbox (`retireAdmittedWorkBlockedBy`) and holds it under the scope.
   What is held under a scope with an earlier time moves to this one
   (`Scheduler.MoveHeldTo`).
-  Work a worker already took finishes and is classified normally. A member's
-  completion carries the generation it was released under
+  Work a worker already took finishes and is classified normally. A step the scope let
+  out carries the generation it was released under
   (`TrialGeneration`): a success from before a re-block is an ordinary
   success and releases nothing. The run gives each number once
   (`Scheduler.NewGeneration`), so that holds too when the scope ended with the last
@@ -2137,7 +2162,7 @@ minutes against one announced activation. Two rules fix both halves:
   (`TestEngineFlow_ASuccessFromAnEndedScopeOpensNoLaterOne`). The number is not in
   the store: no step outlives its run, and a plan that reads the scopes again in a
   watch leaves an active one its number (`Scheduler.Install`,
-  `TestEngineFlow_ATrialOpensItsScopeAfterANewPlan`). And a member whose scope was removed while
+  `TestEngineFlow_ATrialOpensItsScopeAfterANewPlan`). And one whose scope was removed while
   it ran is handled as an ordinary completion (its 429 starts a new episode).
   The dispatch channel is unbuffered, so admitted work
   stays engine-owned until a worker takes it. The completions channel holds
@@ -2148,64 +2173,30 @@ minutes against one announced activation. Two rules fix both halves:
   out the next action, so a 429 is seen before more work reaches the workers
   and an episode costs at most the transfers already in flight.
 
-The announcement rules (R-6.6.30) are unchanged: one Info per throttling
-episode, repeats and batch releases at Debug, "Resumed syncing" once when the
-scope is actually removed.
+The announcement rules (R-6.6.30): one Info per throttling episode, repeats and what
+an opened scope lets out at Debug, "Resumed syncing" once when the scope is removed.
 
-### Cold start and batch jitter
-
-Two follow-ups measured on the same live account after the ramp landed.
-
-- **A fresh plan slow-starts** (R-6.8.25, `syncsched/cold_start.go`).
-  The ramp above paces re-admission once a scope exists; a plan with no
-  scope opened at full `transfer_workers` concurrency, and eight workers of
-  small uploads on a personal drive made 19 requests a second and drew the
-  first 429 within a minute. The scheduler, the single owner of dispatch
-  state, keeps one `coldStartRamp` per throttle target
-  (`Action.ThrottleTargetKey`, the drive Microsoft meters and a throttle
-  scope blocks): an in-flight allowance that starts at
-  `ColdStartInitialAllowance` (2) and doubles after each round of that many
-  successful worker-run completions, up to the worker pool size
-  (`workerPoolSize`, the pool's floor included). Handing an action to a worker and its
-  completion keep the per-target in-flight count, so an action whose
-  dependents are waiting counts as one in flight and nothing more, and
-  dependency order is never starved: the dispatch picker takes the first
-  admissible outbox entry, not necessarily the head. A block activation
-  (`closeScope`) hands the target over
-  (`handOverColdStart`): a throttle scope takes its drive, a service scope
-  every target, and from then on the scope's ramp paces admission and the
-  allowance no longer gates. A plan that starts under a persisted throttle
-  scope (a run inside the `Retry-After`, a restart on probation) is handed
-  over in `initializeRuntimeState`, so the two ramps never stack. The
-  allowance is runtime state of one plan: `initializeRuntimeState` resets it
-  on every one-shot pass, the watch bootstrap and each replan, which is also
-  when a changed worker count takes effect. Both loops and the reverse-dispatch test
-  order go through the same picker. While every worker is busy the picker
-  looks for nothing (`Scheduler.WorkersBusy`): the completion that frees a
-  worker asks again. Looking read the whole outbox and found nothing, since
-  all of a one-drive plan has one target and that target is full, so a first
-  sync's dispatch cost grew with the square of its files; taking the head
-  moves nothing behind it (`markDispatched`). At 100k files the first sync
-  took 18% less time and half the user CPU
-  ([dispatch without scanning](../research/2026-12-21-dispatch-without-scanning.md),
-  `TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy`,
-  `TestMarkDispatched_KeepsTheOrderOfTheRest`).
-- **A released batch is spread over a window** (R-6.8.24). `releaseScopeBatch`
-  gives each member an admission instant, `StepWork.AdmitAt`, uniformly
-  within `ReleaseBatchAdmissionWindow` (1 s) of the release through the
-  engine clock's `Jitter`, so a batch of 32 does not reach the drive as one
-  spike and tests stay deterministic on the manual clock. The trial itself,
-  released by `drainDueHeldWorkNow` at the server-given `Retry-After`, has no
-  jitter: it is the one request that deadline allows. The loop, a
-  one-shot pass's and a watch's alike, wakes at the instant of the earliest
-  parked member. A
-  queued action held back with nothing in flight to make room is a broken
-  invariant and ends the pass with an error rather than a hang.
+### Picking what goes to a worker
 
 The shared picker is `nextDispatchable`: the first outbox entry, in order,
-that is due and whose target has room; -1 and the earliest admission instant
-when none is. `markDispatched` is the one place an action leaves the outbox
-for a worker, and it emits `action_dispatched` for diagnostics.
+that is due (`StepWork.AdmitAt`) and whose drive has room, not necessarily the head;
+-1 and the earliest admission instant when none is. A step whose dependents wait counts
+as one and nothing more, so dependency order is never starved. `markDispatched` is the
+one place an action leaves the outbox for a worker, and it emits `action_dispatched` for
+diagnostics. A queued action held back with nothing in flight to make room is a broken
+invariant and ends the pass with an error rather than a hang. Both loops and the
+reverse-dispatch test order go through the picker.
+
+While every worker is busy the picker
+looks for nothing (`Scheduler.WorkersBusy`): the completion that frees a
+worker asks again. Looking read the whole outbox and found nothing, since
+all of a one-drive plan has one target and that target is full, so a first
+sync's dispatch cost grew with the square of its files; taking the head
+moves nothing behind it (`markDispatched`). At 100k files the first sync
+took 18% less time and half the user CPU
+([dispatch without scanning](../research/2026-12-21-dispatch-without-scanning.md),
+`TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy`,
+`TestMarkDispatched_KeepsTheOrderOfTheRest`).
 
 A successful completion clears the action's `retry_work` row
 (`clearRetryWorkOnSuccess`). A store failure there is returned like any other

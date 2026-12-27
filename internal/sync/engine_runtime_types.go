@@ -48,7 +48,7 @@ type engineFlow struct {
 
 	// One goroutine owns all the run state below (engine_runtime_owners.go).
 	// sched is the run's scheduling state (syncsched): the actions taken up,
-	// the queued and running sets, the slow start, the held work and the
+	// the queued and running sets, the paces, the held work and the
 	// active block scopes. dispatchCh is the loop's channel to the workers.
 	sched      *syncsched.Scheduler
 	dispatchCh chan *syncexec.StepWork

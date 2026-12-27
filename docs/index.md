@@ -65,7 +65,7 @@ Dated records of analyses and measurements: what was found then, not current beh
 - [Mutation checks](research/2026-10-31-mutation-checks.md) (2026-10-31): whether each data-safety
   invariant's tests can see it.
 - [Graph throttling](research/2026-11-01-graph-throttling.md) (2026-11-01): limits, prior art and
-  theory behind the release ramp.
+  theory behind the pace of a drive.
 - [Planner and store at drive scale](research/2026-11-01-planner-and-store-at-drive-scale.md)
   (2026-11-01): plan, scan, commit and publication costs at 140k–154k items.
 - [Splitting internal/sync](research/2026-11-10-sync-split.md) (2026-11-10): why and how the
@@ -80,6 +80,8 @@ Dated records of analyses and measurements: what was found then, not current beh
   path prefixes became index ranges and batched commits and prepared statements were not taken.
 - [The Linux speed baseline](research/2026-12-24-linux-baseline.md) (2026-12-24): every benchmark
   scenario on GitHub's Linux runners, against the targets of R-6.1.
+- [One pace per drive](research/2026-12-27-one-pace-per-drive.md) (2026-12-27): two slow starts
+  against one, simulated against a throttled drive.
 
 ## User documentation
 

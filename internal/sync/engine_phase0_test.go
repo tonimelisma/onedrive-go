@@ -41,7 +41,7 @@ func newBootstrapWatchPipelineForTest(
 	bl, err := eng.runStartup(ctx, rt)
 	require.NoError(t, err)
 
-	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Records: &stepRecords{SyncStore: eng.store}})
+	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Gate: rt.gate, Records: &stepRecords{SyncStore: eng.store}})
 	pool.Start(ctx, workers)
 	t.Cleanup(pool.Stop)
 
