@@ -368,7 +368,7 @@ func (s *SyncStore) updateObservationState(
 	ctx context.Context,
 	update func(*syncdomain.ObservationState),
 ) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return fmt.Errorf("syncstore: begin observation state update: %w", err)
 	}

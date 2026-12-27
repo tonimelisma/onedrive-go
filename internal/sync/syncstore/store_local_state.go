@@ -62,7 +62,7 @@ func (s *SyncStore) CommitLocalSnapshot(
 	ctx context.Context,
 	commit *LocalSnapshotCommit,
 ) (result LocalSnapshotCommitResult, err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return result, fmt.Errorf("syncstore: beginning local_state transaction: %w", err)
 	}

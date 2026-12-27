@@ -154,10 +154,15 @@ func TestDetachedContexts_AlwaysCarryADeadline(t *testing.T) {
 // stopArmedDetaches names, by file and function, the detaches whose deadline
 // is armed when the run's context ends rather than in the same expression:
 // the context a live completion is applied on, which the run's cancel does
-// not cut and which ends at the stop's one deadline from that cancel on.
+// not cut and which ends at the stop's one deadline from that cancel on. The
+// context a store transaction begins on has no deadline either: the caller's
+// context ends it until the transaction has begun. After that each statement
+// runs on the caller's context, and a commit waits for a lock no longer than
+// SQLite's busy_timeout.
 func stopArmedDetaches() map[string]bool {
 	return map[string]bool{
 		filepath.Join("internal", "syncexec", "worker.go") + ":DetachedAtStopContext": true,
+		filepath.Join("syncstore", "tx.go") + ":beginTx":                              true,
 	}
 }
 
@@ -214,14 +219,17 @@ func f(ctx context.Context) {
 // tree's product code that may detach from cancellation by hand: the one
 // helper every store wait after a run's context ended goes through
 // (syncexec.DetachedStoreContext, under RunDetachedStoreAccess and
-// RunDetachedStoreAccessUntil), and the store's own close, which runs after
-// every run is over and checkpoints under its own bound. Every other detach
+// RunDetachedStoreAccessUntil), the store's own close, which runs after
+// every run is over and checkpoints under its own bound, and the begin of a
+// store transaction, which only the store ends: the caller's context ends the
+// wait to begin and each statement, but not the transaction. Every other detach
 // takes the helper, so a stopping run's waits share the stop's one deadline.
 func detachSiteAllowed() map[string]bool {
 	return map[string]bool{
 		filepath.Join("internal", "syncexec", "worker.go") + ":DetachedStoreContext":  true,
 		filepath.Join("internal", "syncexec", "worker.go") + ":DetachedAtStopContext": true,
 		filepath.Join("syncstore", "store.go") + ":Close":                             true,
+		filepath.Join("syncstore", "tx.go") + ":beginTx":                              true,
 	}
 }
 
@@ -246,9 +254,25 @@ func handMadeDetaches(file *ast.File) []string {
 	return sites
 }
 
+// contextsFromNothing returns the context.Background and context.TODO calls in
+// file: each is detached from every caller, and no list allows one.
+func contextsFromNothing(file *ast.File) []token.Pos {
+	var made []token.Pos
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if ok && (isContextCall(call, "Background") || isContextCall(call, "TODO")) {
+			made = append(made, call.Pos())
+		}
+		return true
+	})
+
+	return made
+}
+
 // Every store wait the sync tree detaches from cancellation goes through the
 // one helper, so once a run's context ended its waits share the stop's one
-// deadline instead of each taking a bound of its own.
+// deadline instead of each taking a bound of its own. A context made from
+// nothing is a detach that names no caller, so there is none.
 //
 // Validates: R-6.3.9
 func TestDetachedContexts_TheSyncTreeDetachesOnlyThroughTheOneHelper(t *testing.T) {
@@ -257,6 +281,10 @@ func TestDetachedContexts_TheSyncTreeDetachesOnlyThroughTheOneHelper(t *testing.
 	allowed := detachSiteAllowed()
 	seen := make(map[string]bool, len(allowed))
 	for _, source := range synctest.ProductSources(t, syncTreePackageDirs()...) {
+		for _, pos := range contextsFromNothing(source.File) {
+			assert.Failf(t, "context made from nothing",
+				"%s: take the caller's context, or detach from it with context.WithoutCancel", source.Fset.Position(pos))
+		}
 		for _, function := range handMadeDetaches(source.File) {
 			site := source.Path + ":" + function
 			seen[site] = true
@@ -297,4 +325,33 @@ func clean(ctx context.Context) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"helper"}, handMadeDetaches(file))
+}
+
+// The scan finds a context made from nothing wherever it stands.
+//
+// Validates: R-6.3.9
+func TestContextsFromNothing_FindsBothForms(t *testing.T) {
+	t.Parallel()
+
+	const source = `package p
+
+import "context"
+
+var root = context.Background()
+
+func f(ctx context.Context) {
+	_, cancel := context.WithCancel(context.TODO())
+	defer cancel()
+	_ = context.WithoutCancel(ctx)
+}
+`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "p.go", source, parser.SkipObjectResolution)
+	require.NoError(t, err)
+
+	var lines []int
+	for _, pos := range contextsFromNothing(file) {
+		lines = append(lines, fset.Position(pos).Line)
+	}
+	assert.Equal(t, []int{5, 8}, lines)
 }

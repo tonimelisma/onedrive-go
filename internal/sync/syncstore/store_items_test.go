@@ -71,7 +71,7 @@ func (d *itemDrive) tick() int64 { d.now++; return d.now }
 
 func (d *itemDrive) inTx(do func(tx sqlTxRunner) error) {
 	d.t.Helper()
-	tx, err := beginPerfTx(d.t.Context(), d.db)
+	tx, err := beginPerfTx(d.t.Context(), d.db, d.logger)
 	require.NoError(d.t, err)
 	require.NoError(d.t, do(tx))
 	require.NoError(d.t, tx.Commit())
@@ -83,7 +83,7 @@ func (d *itemDrive) look(o *LookOptions) (part, whole syncdecide.Known, partLook
 	ctx := d.t.Context()
 	part, partLook, err := d.ReadLook(ctx, o)
 	require.NoError(d.t, err)
-	tx, err := beginPerfTx(ctx, d.db)
+	tx, err := beginPerfTx(ctx, d.db, d.logger)
 	require.NoError(d.t, err)
 	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
 	require.NoError(d.t, err)
