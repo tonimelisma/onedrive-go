@@ -154,6 +154,7 @@ of its own about it.
 | A folder re-created online (new item ID, same path) stays the item it was, and uploads land in the live folder; a full rescan where every item has a new ID plans no transfers (R-2.10.49). | `TestRunOnce_FolderRecreatedOnlineRebindsAndUploadsIntoTheNewItem`, `TestRunOnce_FullRescanWithEveryFolderReboundPlansNoTransfers` |
 | One observation window converges to the same remote_state whatever its order: swaps, renames onto a freed name, create-before-move-away, delete and re-create across pages, a folder moved out of a deleted folder, and a full rescan that lists only the replacement raise no remote name twin (R-2.12.7). | `TestCommitObservation_PathSwapInOneWindow`, `TestCommitObservation_CreateAtPathBeforeOccupantRenamedAway`, `TestCommitObservation_DeleteAndRecreateSamePathAcrossPages`, `TestCommitObservation_FolderMovedOutOfADeletedFolderKeepsItsSubtree`, `TestCommitObservation_RepeatedItemInOneWindowUsesItsLastObservation`, `TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart`, `TestCommitObservation_WindowResultIsOrderIndependent`, `TestStoreItems_AWindowAppliesInAnyOrder`, `TestRunOnce_FullRescanWithItemReplacedAtSamePath` |
 | Engine startup refuses a state DB that fails `PRAGMA quick_check` with the `corrupt` reason and reset guidance, instead of planning from a damaged `remote_state`; a check that fails for any other reason is an ordinary failure (R-2.5.8). | `TestNewEngine_RequiresResetForCorruptStateDB`, `TestIntegrityCheckFailure_OnlyDamageIsCorrupt`, `TestCheckStoreIntegrity_CanceledCheckIsNotDamage` |
+| A sound store that cannot be opened now is an ordinary startup failure without reset guidance, stays as it is, and is opened by the next start (R-2.5.5). | `TestOpenEngineSyncStore_ASoundStoreThatCannotBeOpenedNowNeedsNoReset` |
 | Engine startup rebuilds a store an older version wrote (its generation marker is below the current one) under the store lock, deleting nothing on either side afterwards; refuses one a newer version wrote, unmodified, with the `newer_version` reason; keeps refusing one with no readable marker or another shape at the current generation; and reports a rebuild whose delete fails as an ordinary failure that keeps the older store (R-2.5.9). | `TestRunOnce_StoreFromAnOlderGenerationIsRebuiltAndDeletesNothing`, `TestNewEngine_StoreFromANewerGenerationIsRefusedUntouched`, `TestNewEngine_RequiresResetForUnsupportedStoreGeneration`, `TestApplySchema_NewerGenerationIsNamedNewer`, `TestApplySchema_CurrentGenerationWithAnotherShapeIsNotAGenerationMismatch`, `TestApplySchema_AnOlderGenerationIsNamedOlderWhateverItsShape`, `TestOpenEngineSyncStore_RebuildThatCannotDeleteKeepsTheOlderStore`, `TestFormatStartupResultMessage_StandaloneNewerStoreSaysToRunTheNewerVersion`, `TestReadDriveStatusSnapshot_NamesAStoreAnotherVersionWrote`, `TestReadDriveStatusSnapshot_CurrentGenerationReads`, `TestCanonicalSchema_EverySchemaChangeRaisesTheGeneration` |
 | A successful upload, download, folder create or move without a remote item ID is refused, because the next observation knows the item by nothing else (R-2.5.7). | `TestSyncStore_RefusesAnOutcomeWithoutAnItemID` |
 | A content change a verified local delete proved clears that synced row's stored change time and nothing else, in the database and in the cache, so the next scan reads the file instead of trusting the row (`ForgetSyncedLocalCtime`, R-2.2.4, R-6.2.4). | `TestSyncStore_ForgetSyncedLocalCtime_ClearsOnlyTheChangeTime` |
@@ -783,17 +784,20 @@ Two store-owned helpers isolate DB lifecycle policy:
   `currentSyncStoreGeneration` fails its test: a changed schema under an old
   generation is the one store neither side can name.
   After a successful open it runs `PRAGMA quick_check`; a finding other than
-  `ok`, or `SQLITE_CORRUPT` while the schema is read, is the `corrupt` reason
+  `ok`, or `SQLITE_CORRUPT`, `SQLITE_NOTADB` or an unknown schema format while the schema is read, is the `corrupt` reason
   with the same reset guidance (R-2.5.8). A damaged `remote_state` b-tree can
   hide rows, and a hidden row reads as a remote delete, so startup refuses the
   DB instead of planning from it. `quick_check` skips `integrity_check`'s
   index cross-check, which keeps it linear and cheap enough for every open.
   Only damage is `corrupt`: a check that fails for another reason (a
   canceled context, `SQLITE_BUSY`, an I/O or scan error) is an ordinary
-  startup failure, never a reason to reset (`integrityCheckFailure`). Only an
-  existing store is incompatible, and a family file that cannot be checked
-  (permission denied, an I/O error) is an error, never absent
-  (`StateDBFamilyExists`)
+  startup failure, never a reason to reset (`integrityCheckFailure`). An open
+  that fails is judged by the same rule: only another version, another shape,
+  no readable marker or damage makes a store incompatible, and every other
+  failure (a full disk, no free file handle, a denied right, a lock, a stopped
+  start) is returned as it is (R-2.5.5). `sync --watch` then exits 1, which a
+  service manager restarts, and not 65, which it does not (R-6.6.31). A family
+  file that cannot be checked is an error, never absent (`StateDBFamilyExists`)
 - `store_reset.go` deletes one drive's DB file family and recreates a fresh
   canonical DB in place. The family is `config.StateDBFamily` (config owns it
   with the state DB paths, so its own discovery uses the same list): the
