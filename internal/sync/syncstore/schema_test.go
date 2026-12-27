@@ -26,6 +26,7 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 	require.NoError(t, err)
 	want := []string{
 		"items",
+		"items_changed",
 		"block_scopes",
 		"delete_ledger",
 		"held_deletes",
@@ -229,6 +230,7 @@ func schemaFingerprintByGeneration() map[int]string {
 		47: "56283bfc872900aa57ec187e7bd5d2572fa4f8b9c119f92b90c215f45e3c9f28",
 		48: "6277ca9aed7e413e4959f980f4e7c2969e7ddc33f5c529782d97e502c8026ab3",
 		49: "bc4d66488198c798df8dc58deccf62cafafbdc5f86f841e3a496abfbd9ca7163",
+		50: "cdfc892c28202d7c9ba480165c2465dfb3a4728d7ec21e726c8d028fdb1d1763",
 	}
 }
 

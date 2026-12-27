@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 49
+	currentSyncStoreGeneration = 50
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -160,6 +160,14 @@ CREATE INDEX idx_items_agreed_parent ON items(agreed_parent) WHERE agreed = 1;
 CREATE UNIQUE INDEX idx_items_r_id ON items(r_id) WHERE r_id <> '';
 CREATE INDEX idx_items_r_parent ON items(r_parent) WHERE r_presence <> 0;
 
+-- How often an item changed: whoever holds a copy of what the items say knows
+-- by it when to read them again (SyncStore.Load).
+CREATE TABLE items_changed (times INTEGER NOT NULL);
+INSERT INTO items_changed VALUES (0);
+CREATE TRIGGER item_came AFTER INSERT ON items BEGIN UPDATE items_changed SET times = times + 1; END;
+CREATE TRIGGER item_changed AFTER UPDATE ON items BEGIN UPDATE items_changed SET times = times + 1; END;
+CREATE TRIGGER item_went AFTER DELETE ON items BEGIN UPDATE items_changed SET times = times + 1; END;
+
 CREATE TABLE remote_tree (
     item_id   TEXT NOT NULL PRIMARY KEY,
     drive_id  TEXT NOT NULL DEFAULT '',
@@ -268,7 +276,7 @@ func createSchema(ctx context.Context, db *sql.DB) (err error) {
 
 // acceptSchema refuses a store that is not one of this version. The
 // marker decides first: a store of another version has another shape by design.
-// Then every table, column, index and view must be as this version makes them.
+// Then every table, column, index, trigger and view must be as this version makes them.
 func acceptSchema(ctx context.Context, db *sql.DB) error {
 	marked, err := readableStoreGeneration(ctx, db)
 	if err != nil {
@@ -335,8 +343,8 @@ func freshSchema(ctx context.Context) (objects map[string]string, err error) {
 	return schemaObjects(ctx, db)
 }
 
-// schemaObjects are the statements that make the tables, indexes and views of
-// a database, by what they make, however they are laid out.
+// schemaObjects are the statements that make the tables, indexes, triggers and
+// views of a database, by what they make, however they are laid out.
 func schemaObjects(ctx context.Context, db *sql.DB) (objects map[string]string, err error) {
 	rows, err := db.QueryContext(ctx, `SELECT type || ' ' || name, COALESCE(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`)
 	if err != nil {

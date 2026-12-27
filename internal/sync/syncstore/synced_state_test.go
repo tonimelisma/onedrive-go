@@ -718,6 +718,8 @@ func TestCheckCacheConsistency_ReportsAMismatchInAnyColumn(t *testing.T) {
 
 			_, err = mgr.db.ExecContext(ctx, tc.sql)
 			require.NoError(t, err)
+			_, err = mgr.db.ExecContext(ctx, `UPDATE items_changed SET times = ?`, mgr.syncedAt)
+			require.NoError(t, err)
 
 			err = mgr.CheckCacheConsistencyForTest(ctx)
 			require.ErrorIs(t, err, errSyncedCacheDiverged)
@@ -945,4 +947,73 @@ func cacheOf(entries ...*syncdomain.SyncedEntry) *syncedCache {
 	}
 
 	return newSyncedCache(indexSyncedEntries(owned))
+}
+
+// Validates: R-6.5.2
+//
+// Whoever holds the synced state sees every change of an item from the next Load
+// on, whatever wrote it: the items themselves say that they changed.
+func TestLoad_FollowsEveryWriteToTheItems(t *testing.T) {
+	t.Parallel()
+	exec := func(statement string) func(*testing.T, *SyncStore) {
+		return func(t *testing.T, s *SyncStore) {
+			t.Helper()
+			_, err := s.db.ExecContext(t.Context(), statement)
+			require.NoError(t, err)
+		}
+	}
+	for name, write := range map[string]func(*testing.T, *SyncStore){
+		"OneDrive says that a lost item is gone": func(t *testing.T, s *SyncStore) {
+			t.Helper()
+			drive := driveid.New(syncfixture.TestDriveID)
+			_, err := s.CommitObservationWindow(t.Context(), &ObservationWindow{Covers: syncdomain.ExtentWholeAfterLoss, DriveID: drive})
+			require.NoError(t, err)
+			_, err = s.Load(t.Context())
+			require.NoError(t, err)
+			forgot, err := s.SaveAnswers(t.Context(), drive, map[syncdecide.Read]*syncdecide.Entry{{Ref: "item-a"}: nil})
+			require.NoError(t, err)
+			assert.True(t, forgot)
+		},
+		"an item changed": exec(`UPDATE items SET l_hash = 'other' WHERE key = 1`),
+		"an item went":    exec(`DELETE FROM items WHERE key = 1`),
+		"an item came": exec(`INSERT INTO items (item_type, agreed, agreed_name, l_presence, r_presence, r_id)
+			VALUES ('file', 1, 'b.txt', 1, 1, 'item-b')`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestStore(t)
+			seedOneDrive(t, s, syncdomain.ObservedItem{ItemID: "item-a", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
+			seedSynced(t, s, syncedItem{Path: "a.txt", ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, LocalHash: "h", RemoteHash: "h"})
+			held, err := s.Load(t.Context())
+			require.NoError(t, err)
+
+			write(t, s)
+
+			_, err = s.Load(t.Context())
+			require.NoError(t, err)
+			require.NoError(t, s.CheckCacheConsistencyForTest(t.Context()))
+			entry, found := held.GetByPath("a.txt")
+			assert.False(t, found && entry.LocalHash == "h" && held.Len() == 1, "the view still says what it said before")
+		})
+	}
+}
+
+// Validates: R-6.5.2, R-6.3.4
+//
+// A poll or a scan that changed no item leaves the synced state as it was read:
+// reading a large drive's again takes most of a second.
+func TestLoad_ReadsNothingAgainWhileNoItemChanged(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	seedSynced(t, s, syncedItem{Path: "a.txt", ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, LocalHash: "h", RemoteHash: "h"})
+	held, err := s.Load(t.Context())
+	require.NoError(t, err)
+	s.synced.swap(indexSyncedEntries(nil)) // reading it again would bring the item back
+
+	require.NoError(t, s.CommitObservation(t.Context(), nil, "next", driveid.New(syncfixture.TestDriveID)))
+	require.NoError(t, s.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{{Path: "b.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h"}}))
+
+	_, err = s.Load(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, held.Len())
 }
