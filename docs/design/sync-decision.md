@@ -265,7 +265,11 @@ write or delete. It waits for one other item and side:
 
 A name on this computer is used by one running step at a time (`Step.nameHere`):
 a delete on OneDrive looks whether its item is back here, so nothing else may
-come to that name beside it.
+come to that name beside it. The step has the name it started with until it ends,
+and that name is then free, wherever a move here has put the item meanwhile
+(`TestWork_AStepFreesTheNameItStartedWith`): a name kept for good would leave
+the item that waits for it undone, and a running watch looks again only when
+something changes (`TestRunOnce_ANameLeftHereIsTakenInTheSameSync`).
 
 `Ready` hands out a bounded number of steps at a time, folders before what goes
 into them, so that a first sync does not hold an action for every file.
