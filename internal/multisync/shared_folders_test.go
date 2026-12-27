@@ -21,6 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // The tests in this file run the orchestrator with the real engines and stores
@@ -73,6 +74,13 @@ func newSharedFolders(t *testing.T) *sharedFolders {
 	cfg := testOrchestratorConfig(t, mount)
 	cfg.DataDir = dataDir
 	cfg.Logger = slog.New(slog.DiscardHandler)
+	logger := synctest.TestLogger(t)
+	cfg.StartWarning = func(warning StartupWarning) {
+		skipped := warning.Summary.SkippedResults()
+		for i := range skipped {
+			logger.Warn("the watch did not start a drive", slog.Any("error", skipped[i].Err))
+		}
+	}
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Runtime.GraphBaseURL = server.URL
 	cfg.Runtime.Visibility = retry.Policy{MaxAttempts: 2, Base: time.Millisecond, Max: time.Millisecond}
@@ -128,15 +136,22 @@ func (s *sharedFolders) allHereIsOnline() {
 	}
 }
 
+// syncOnce syncs once and says whether that left work. Why a drive did not start or
+// ended is in the test's log: a test that fails after that shows only what is missing.
 func (s *sharedFolders) syncOnce(mode syncdomain.SyncMode, opts syncengine.RunOptions) (leftWork bool) {
 	s.t.Helper()
 	result := NewOrchestrator(s.cfg).RunOnce(s.t.Context(), mode, opts)
 	require.NoError(s.t, result.Stuck)
 	for _, drive := range result.Reports {
+		if drive.Err != nil {
+			s.t.Logf("a drive's sync ended with: %v", drive.Err)
+		}
 		leftWork = leftWork || drive.Err != nil || drive.Report.LeftWork().Any()
 	}
-	for i := range result.Startup.Results {
-		leftWork = leftWork || result.Startup.Results[i].Err != nil
+	skipped := result.Startup.SkippedResults()
+	for i := range skipped {
+		s.t.Logf("a drive did not start: %v", skipped[i].Err)
+		leftWork = true
 	}
 
 	return leftWork
