@@ -386,7 +386,6 @@ func (o *Orchestrator) finalizeSuccessfulFinalDrainMounts(
 	}
 	if err := o.purgeAndAcknowledgeShortcutChildArtifacts(
 		ctx,
-		shortcutChildArtifactCleanupSourceFinalDrain,
 		cleanups,
 		parentAckers,
 		childWork,

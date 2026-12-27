@@ -68,13 +68,11 @@ func TestShortcutCleanupRemovesTheEmptyFileOfAnUnfinishedUpload(t *testing.T) {
 		},
 	}}
 	purge := func() error {
-		return orch.purgeShortcutChildArtifactsForDecisions(t.Context(),
-			&runtimeWorkSet{CleanupChildren: cleanups}, ackers, newParentChildWorkSnapshots())
+		return orch.purgeAndAcknowledgeShortcutChildArtifacts(t.Context(), cleanups, ackers, newParentChildWorkSnapshots())
 	}
 
 	err = purge()
 	require.ErrorContains(t, err, "clean up its unfinished uploads")
-	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupRemoteFileFailure)
 	assert.FileExists(t, statePath, "the records stay until the empty file is gone")
 
 	down, requests = false, nil

@@ -227,9 +227,9 @@ func (c *oneShotChildRuns) runChildrenForParent(
 	}
 
 	parentAckers := c.parentAckersFor(parentID)
-	if purgeErr := c.orchestrator.purgeShortcutChildArtifactsForDecisions(
+	if purgeErr := c.orchestrator.purgeAndAcknowledgeShortcutChildArtifacts(
 		ctx,
-		decisions,
+		decisions.CleanupChildren,
 		parentAckers,
 		c.cache,
 	); purgeErr != nil {
