@@ -54,7 +54,7 @@ type stepOutcome struct {
 // prints the step's failure record on stderr, after everything the step
 // printed (verifyStepFailure), and on the next line the log it kept, from which
 // it reads the failed tests. A step that passes or skips prints none.
-// runStepWithOutcome records what it returns in the summary.
+// runStep records what it returns in the summary.
 func (c *verifySummaryCollector) run(name verifyStepName, fn func() (stepOutcome, error)) (stepOutcome, int64, error) {
 	startedAt := time.Now()
 	outcome, logPath, err := c.runLogged(name, fn)
@@ -107,15 +107,9 @@ func (c *verifySummaryCollector) runLogged(
 	return outcome, logPath, err
 }
 
-func (c *verifySummaryCollector) runStep(name verifyStepName, fn func() error) error {
-	return c.runStepWithOutcome(name, func() (stepOutcome, error) {
-		return stepOutcome{}, fn()
-	})
-}
-
-// runStepWithOutcome runs one step through run and records it in the
+// runStep runs one step through run and records it in the
 // summary's steps.
-func (c *verifySummaryCollector) runStepWithOutcome(name verifyStepName, fn func() (stepOutcome, error)) error {
+func (c *verifySummaryCollector) runStep(name verifyStepName, fn func() (stepOutcome, error)) error {
 	outcome, elapsedMS, err := c.run(name, fn)
 
 	step := VerifyStepSummary{

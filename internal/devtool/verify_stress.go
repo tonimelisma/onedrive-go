@@ -155,47 +155,34 @@ type stressTestTiming struct {
 	maxElapsedMS   int64
 }
 
-func runStress(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	cores int,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-) error {
-	// Repetition goes where the concurrency is. One race run of the whole
-	// sync tree, with the job's setup, took 12.2 and 15.8 minutes in CI's
-	// verify-race job on 2026-11-15; three took 31.3 minutes in this lane on
-	// 2026-11-14 and had not finished at a fixed 40-minute deadline on
-	// 2026-11-15. So fifty no longer fit any budget, and the few runs of the
-	// tree take the race profile's deadline once per run. The tests marked in
-	// the tree and in the multisync package, those of the watch, worker-pool,
-	// fan-out, control socket, cancellation and shutdown code (where the
-	// 1-in-50 flakes have come from), run fifty times, within a budget. Every
-	// step shuffles test order, so each repetition also varies what runs beside
-	// what.
-	marked, err := readStressMarks(repoRoot)
-	if err != nil {
-		return wrapStressError(err)
-	}
-	stressCommands := []stressCommandSpec{stressRepeatedCommand(cores, marked), stressSyncRaceCommand(cores)}
+// stressSteps are the stress lane's. Repetition goes where the concurrency is.
+// One race run of the whole sync tree, with the job's setup, took 12.2 and
+// 15.8 minutes in CI's verify-race job on 2026-11-15; three took 31.3 minutes
+// in this lane on 2026-11-14 and had not finished at a fixed 40-minute
+// deadline on 2026-11-15. So fifty no longer fit any budget, and the few runs
+// of the tree take the race profile's deadline once per run. The tests marked
+// in the tree and in the multisync package, those of the watch, worker-pool,
+// fan-out, control socket, cancellation and shutdown code (where the 1-in-50
+// flakes have come from), run fifty times, within a budget. Every step
+// shuffles test order, so each repetition also varies what runs beside what.
+func stressSteps(cores int) []verifyStep {
+	return []verifyStep{
+		{name: stressSyncConcurrencyRaceStepName, run: func(
+			ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+		) (stepOutcome, error) {
+			marked, err := readStressMarks(repoRoot)
+			if err != nil {
+				return stepOutcome{}, wrapStressError(err)
+			}
 
-	// Every step runs whatever an earlier one returned: a flake in fifty
-	// runs says nothing about the rest of the tree, and the nightly is the
-	// only run of this lane, so stopping would hide the other step's state for
-	// a day.
-	var stepErrs []error
-	for _, command := range stressCommands {
-		err := collector.runStepWithOutcome(command.stepName, func() (stepOutcome, error) {
-			return runStressCommand(ctx, runner, repoRoot, env, stdout, stderr, command)
-		})
-		if err != nil {
-			stepErrs = append(stepErrs, err)
-		}
+			return runStressCommand(ctx, runner, repoRoot, env, stdout, stderr, stressRepeatedCommand(cores, marked))
+		}},
+		{name: stressSyncRaceStepName, run: func(
+			ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+		) (stepOutcome, error) {
+			return runStressCommand(ctx, runner, repoRoot, env, stdout, stderr, stressSyncRaceCommand(cores))
+		}},
 	}
-
-	return errors.Join(stepErrs...)
 }
 
 // runStressCommand runs one stress step through the empty-run guard. Its log
