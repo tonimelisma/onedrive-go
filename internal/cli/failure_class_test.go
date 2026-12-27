@@ -22,6 +22,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-6.6.31, R-6.6.27
@@ -240,6 +241,41 @@ func TestResume_WithoutADriveIsAConfigError(t *testing.T) {
 
 	assert.Equal(t, exitConfigInvalid, exitCode)
 	assert.Contains(t, stderr.String(), config.ErrNoDrives.Error())
+}
+
+// A saved sign-in is judged as the config file is: what somebody has to change
+// exits 78, and names the file rather than asking for a sign-in.
+//
+// Validates: R-6.6.31
+func TestMainWithWriters_ASignInFileThatCannotBeReadAsItStandsExits78(t *testing.T) {
+	for name, block := range map[string]func(path string) error{
+		"its right is denied":   func(path string) error { return os.WriteFile(path, []byte("{}"), 0o000) },
+		"a folder in its place": func(path string) error { return os.Mkdir(path, 0o700) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			setTestDriveHome(t)
+			dir := t.TempDir()
+			cid := driveid.MustCanonicalID("personal:user-example-com")
+			seedCatalogAccount(t, cid, nil)
+			seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) { drive.RemoteDriveID = synctest.TestDriveID })
+			cfgPath, syncDir := filepath.Join(dir, "config.toml"), filepath.Join(dir, "OneDrive")
+			require.NoError(t, os.Mkdir(syncDir, 0o700))
+			require.NoError(t, os.WriteFile(cfgPath,
+				fmt.Appendf(nil, "[%q]\nsync_dir = %q\n", cid.String(), syncDir), 0o600))
+			tokenPath := config.DriveTokenPath(cid)
+			require.NoError(t, os.RemoveAll(tokenPath))
+			require.NoError(t, block(tokenPath))
+
+			require.ErrorIs(t, requireSavedLogin(tokenPath, "user@example.com"), config.ErrInvalidConfig, "as drive add asks")
+			for _, command := range [][]string{{"ls", "/"}, {"sync"}, {"sync", "--watch"}} {
+				var stdout, stderr bytes.Buffer
+				exitCode := mainWithWriters(append([]string{"--config", cfgPath}, command...), &stdout, &stderr)
+
+				assert.Equal(t, exitConfigInvalid, exitCode, "%v: %s", command, stderr.String())
+				assert.Contains(t, stderr.String(), filepath.Base(tokenPath), "%v", command)
+			}
+		})
+	}
 }
 
 // Validates: R-6.6.31

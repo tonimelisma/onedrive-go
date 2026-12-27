@@ -26,7 +26,7 @@ func validateResolved(rd *ResolvedDrive) error {
 		return nil
 	}
 
-	return markFailedRead(fmt.Errorf("drive %q sync_dir: %w", rd.CanonicalID.String(), err))
+	return MarkFailedRead(fmt.Errorf("drive %q sync_dir: %w", rd.CanonicalID.String(), err))
 }
 
 // ValidateResolvedForSync is validateResolved for a drive that is about to
