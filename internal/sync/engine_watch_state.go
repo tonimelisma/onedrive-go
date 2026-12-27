@@ -88,21 +88,10 @@ type watchResources struct {
 	// localObs is the running local observer, nil once the pipeline stops.
 	localObs *syncobserve.LocalObserver
 
-	// goroutines owns the observers, the full remote refresh and the
-	// socket.io wake source: the pipeline's cleanup cancels them and waits
-	// for them before the watch returns.
+	// goroutines owns the observers and the socket.io wake source: the
+	// pipeline's cleanup cancels them and waits for them before the watch
+	// returns.
 	goroutines watchGoroutines
-
-	// A full check of OneDrive is started by the watch loop and hands one
-	// loop-applied batch back over refreshResults. The channel stays the same
-	// for the runtime's lifetime, because the check's goroutine sends on it
-	// whatever the loop's phase is.
-	refreshActive bool
-	// refreshAt is when the next one is due.
-	refreshAt time.Time
-	// refreshBackoff spaces the tries of a full refresh that keeps failing.
-	refreshBackoff *retry.Backoff
-	refreshResults chan syncobserve.RemoteObservationBatch
 
 	// heldDeleteConfirms is the engine's confirmation channel
 	// (Engine.ConfirmHeldDeletes), read while running.
@@ -120,7 +109,7 @@ func (rt *engineFlow) reportGoroutineExited(kind watchGoroutineKind) {
 		observer = engineDebugObserverLocal
 	case watchGoroutineRemoteObserver:
 		observer = syncdomain.EngineDebugObserverRemote
-	case watchGoroutineFullRefresh, watchGoroutineWakeSource:
+	case watchGoroutineWakeSource:
 		return
 	}
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventObserverExited, Observer: observer})
@@ -332,10 +321,6 @@ func (rt *engineFlow) emitRuntimeDebugEvent(
 		event.Delay = rt.deps.since(start)
 	}
 	rt.deps.emit(event)
-}
-
-func (rt *engineFlow) hasActiveRefresh() bool {
-	return rt.resources.refreshActive
 }
 
 // noteInstalledPlan starts the counts of a newly installed plan and records

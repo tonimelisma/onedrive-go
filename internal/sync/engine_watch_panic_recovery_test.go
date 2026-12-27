@@ -3,7 +3,6 @@ package sync
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -105,40 +104,22 @@ func TestRunWatch_LocalObserverPanicFailsMountInsteadOfCrashing(t *testing.T) {
 
 // Validates: R-6.3.8
 //
-// The full remote refresh runs in its own goroutine. A panic there
-// reaches the loop as a refresh result whose fatalErr the loop returns, so the
-// mount fails and multisync restarts it, and the refresh is marked finished so
-// a restart is not told one is still running. Without the recover this test
-// crashes the binary.
-func TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing(t *testing.T) {
+// A panic in the full check of OneDrive ends the watch of OneDrive with an error
+// that fails the mount, and multisync restarts it.
+func TestFullCheck_APanicFailsTheMountInsteadOfCrashing(t *testing.T) {
 	t.Parallel()
 
-	mock := &syncfixture.EngineMockClient{
+	e, _ := newTestEngine(t, &syncfixture.EngineMockClient{
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
 			panic("delta exploded")
 		},
-	}
-
-	e, _ := newTestEngine(t, mock)
-	ctx := t.Context()
-
+	})
 	setupWatchEngine(t, e)
-	rt := testEngineFlow(t, e)
-	noteChangesForTest(rt)
 
-	runFullRemoteRefreshAsyncForTest(t, e, ctx)
+	_, errs := startFullCheckForTest(t, e, t.Context())
+	err := synctest.ReceiveWithin(t, errs, "the watch of OneDrive to end")
 
-	select {
-	case result := <-rt.resources.refreshResults:
-		applyErr := rt.applyFullRefresh(ctx, &result)
-		require.Error(t, applyErr, "a panicking refresh must fail the mount")
-		assert.Contains(t, applyErr.Error(), "delta exploded")
-		assert.Contains(t, applyErr.Error(), "full remote refresh")
-	case <-time.After(synctest.EventWait):
-		require.Fail(t, "the refresh panic was not delivered to the loop")
-	}
-
-	assert.False(t, rt.resources.refreshActive, "a panicked refresh is finished, not still running")
+	require.ErrorContains(t, err, "delta exploded")
 }
 
 // Validates: R-6.3.8

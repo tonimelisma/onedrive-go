@@ -170,14 +170,13 @@ func TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree(t *testing.T) {
 	t.Cleanup(func() { rt.resources.goroutines.stop(rt.deps.clock, rt.deps.logger) })
 
 	record := sharedFolderRecord(t, eng, "binding-1")
-	runFullRemoteRefreshAsyncForTest(t, eng, t.Context())
+	batches, _ := startFullCheckForTest(t, eng, t.Context())
 	ackErr := eng.AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
 		Ref: syncshortcut.NewShortcutChildAckRefForTest(&record),
 	})
 	require.NoError(t, ackErr)
 
-	result := synctest.ReceiveWithin(t, rt.resources.refreshResults, "the full remote refresh's result")
-	require.NoError(t, result.FatalErr)
+	synctest.ReceiveWithin(t, batches, "the full remote refresh's result")
 }
 
 // A goroutine reports its exit after stop can count it stopped, and stop

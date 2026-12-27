@@ -632,19 +632,14 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 
 	refreshStarted := make(chan struct{})
 	refreshReleased := make(chan struct{})
-	var refreshStartedOnce atomic.Bool
-	var deltaCalls atomic.Int32
 	mock := &syncfixture.EngineMockClient{
-		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
-			call := deltaCalls.Add(1)
-			if call == 1 {
+		DeltaFn: func(_ context.Context, _ driveid.ID, position string) (*graph.DeltaPage, error) {
+			if position != "" {
 				return syncfixture.DeltaPageWithItems([]graph.Item{
 					{ID: "root", IsRoot: true, DriveID: driveid.New(syncfixture.EngineTestDriveID)},
 				}, "bootstrap-token"), nil
 			}
-			if refreshStartedOnce.CompareAndSwap(false, true) {
-				close(refreshStarted)
-			}
+			close(refreshStarted) // one full check alone
 			<-refreshReleased
 			return syncfixture.DeltaPageWithItems([]graph.Item{
 				{ID: "root", IsRoot: true, DriveID: driveid.New(syncfixture.EngineTestDriveID)},
@@ -659,13 +654,18 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 	eng.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) {
 		return watcher, nil
 	}
-	refreshTimerCreated := installAfterFuncCreatedSignal(eng, 15*time.Minute)
+	waitsForFullCheck := make(chan struct{}, 1)
+	observeEngineClock(eng.Engine).OnSleep = func(delay time.Duration) {
+		if delay == 15*time.Minute {
+			waitsForFullCheck <- struct{}{}
+		}
+	}
 	syncstoretest.SaveObservationCursorForTest(t, eng.store, t.Context(), syncfixture.EngineTestDriveID, "seed-token")
 	syncstoretest.SaveNextFullCheckForTest(t, eng.store, clock.Now().Add(15*time.Minute))
 
 	watchCtx, cancel := context.WithCancel(t.Context())
 	recorder := attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
-		if event.Type == engineDebugEventRemoteRefreshCommitted {
+		if event.Type == engineDebugEventRemoteRefreshApplied {
 			cancel()
 		}
 	})
@@ -679,12 +679,9 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 		return event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal
 	}, "local observer started")
 	synctest.ReceiveWithin(t, watcher.Added(), "the first local scan to add a watch")
-	synctest.ReceiveWithin(t, refreshTimerCreated, "the refresh timer to be created")
+	synctest.ReceiveWithin(t, waitsForFullCheck, "the watch of OneDrive to wait for the full check")
 
 	clock.Advance(15 * time.Minute)
-	recorder.WaitUntilSeen(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventRemoteRefreshStarted
-	}, "full remote refresh started")
 	synctest.ReceiveWithin(t, refreshStarted, "the full remote refresh's delta fetch to start")
 
 	close(refreshReleased)
@@ -697,9 +694,6 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 
 	recorder.RequireOrderedSubsequence(t, []func(syncdomain.EngineDebugEvent) bool{
 		func(event syncdomain.EngineDebugEvent) bool {
-			return event.Type == engineDebugEventRemoteRefreshStarted
-		},
-		func(event syncdomain.EngineDebugEvent) bool {
 			return event.Type == engineDebugEventRemoteRefreshApplied
 		},
 		func(event syncdomain.EngineDebugEvent) bool {
@@ -709,9 +703,6 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 			return event.Type == engineDebugEventWatchStopped
 		},
 	}, "loop-owned refresh application should complete before shutdown drains the watch loop")
-	recorder.RequireEventCount(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventRemoteRefreshDroppedOnShutdown
-	}, 0, "applied full remote refresh batches should not later be dropped as pending shutdown work")
 }
 
 // Validates: R-2.8.3, R-6.10.10

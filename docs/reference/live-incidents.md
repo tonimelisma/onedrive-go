@@ -883,8 +883,7 @@ agreed on, today the `synced` view of the store.
   the listings in the order they ended. The poll went on from a change-list
   position past the move, so OneDrive never reported it again.
 - Fix: one listing at a time, saved before the next begins
-  (`TestWatch_VirtualTime_APollAndAnotherListingNeverOverlap`,
-  `TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved`).
+  (`TestRootWatch_VirtualTime_AListingWaitsUntilTheOneBeforeIsSaved`).
 
 ## LI-20261221-09: A running watch never repeated a full check of OneDrive that had failed
 
@@ -903,8 +902,7 @@ agreed on, today the `synced` view of the store.
   until a restart or a change that asks for one.
 - Fix: a failed check is armed again on a backoff from 1 minute to 1 hour, and
   the mark nothing read is gone
-  (`TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff`,
-  `TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain`).
+  (`TestWatch_VirtualTime_AFullCheckThatFailsRunsAgainOnABackoffAndHoldsUpNoPoll`).
 
 ## LI-20261221-06: A folder made again here never took a change of case made on OneDrive on a disk that ignores case
 

@@ -49,15 +49,6 @@ func (flow *engineFlow) mustAssertHeldReleaseAllowed(
 	}
 }
 
-func (flow *engineFlow) mustAssertRefreshBookkeepingCleared(stage string) {
-	if !flow.invariantChecksEnabled() {
-		return
-	}
-	if err := flow.assertRefreshBookkeepingCleared(); err != nil {
-		panic(fmt.Sprintf("%s: %v", stage, err))
-	}
-}
-
 func (flow *engineFlow) assertCurrentInvariants(ctx context.Context) error {
 	if err := flow.assertWatchRuntimeInvariants(); err != nil {
 		return err
@@ -129,14 +120,6 @@ func (flow *engineFlow) assertHeldReleaseAllowed(release string) error {
 	}
 
 	return fmt.Errorf("%s must not start after drain begins", release)
-}
-
-func (flow *engineFlow) assertRefreshBookkeepingCleared() error {
-	if !flow.hasActiveRefresh() {
-		return nil
-	}
-
-	return errors.New("draining refresh bookkeeping must be cleared before continuing")
 }
 
 // assertPersistedInvariants checks what the database does not hold itself:

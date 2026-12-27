@@ -70,14 +70,13 @@ func (rt *engineFlow) takeDrainStep(
 	p *runPipeline,
 ) (over bool) {
 	// Draining phase: no new work admission remains live. Only action
-	// completions, refresh result cleanup, and terminal observer exit/error
-	// handling may run.
-	if p.completions == nil && !rt.resources.refreshActive && rt.resources.activeObservers == 0 {
+	// completions and terminal observer exit/error handling may run.
+	if p.completions == nil && rt.resources.activeObservers == 0 {
 		return true
 	}
 
 	// Once every completion is in, the drain waits only for the observers'
-	// exits and a refresh's result. That wait is bounded like the stop's:
+	// exits. That wait is bounded like the stop's:
 	// when the bound passes, the drain ends and the stop names what is still
 	// running (watchGoroutines.stop).
 	var goroutinesDue <-chan struct{}
@@ -95,12 +94,6 @@ func (rt *engineFlow) takeDrainStep(
 			rt.logSuppressedShutdownCompletionError(&completion, err)
 		}
 		rt.mustAssertInvariants(ctx, "handle draining completion")
-
-		return false
-	case <-rt.resources.refreshResults:
-		rt.dropRemoteRefreshResultOnShutdown()
-		rt.mustAssertRefreshBookkeepingCleared("handle draining refresh result")
-		rt.mustAssertInvariants(ctx, "handle draining refresh result")
 
 		return false
 	case obsErr := <-rt.resources.observerErrs:

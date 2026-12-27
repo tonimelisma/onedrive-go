@@ -179,7 +179,7 @@ func WatchRemotePolicy() Policy {
 }
 
 // FullRefreshPolicy is the watch's backoff between tries of a full check of
-// OneDrive that failed (engine_watch_maintenance.go). Infinite attempts, 1m
+// OneDrive that failed (syncobserve.RootWatch). Infinite attempts, 1m
 // base, 1h max, 2x multiplier, no jitter: the check lists the whole drive, so
 // its retries are far apart, and it is due only once a day.
 func FullRefreshPolicy() Policy {

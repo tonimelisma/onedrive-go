@@ -787,9 +787,6 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 			assert.Equal(t, polledAt, batch.PollStartedAt, "stamped when the poll began")
 			assert.True(t, batch.PollStartedAt.After(endedAt))
 			assert.NotNil(t, batch.ApplyAck, "a whole batch, whose apply the poll waits for")
-			ended, end := context.WithCancel(t.Context())
-			end()
-			require.ErrorIs(t, w.rt.listing.Take(ended), context.Canceled, "no full check lists the folder before the batch is saved")
 			require.NoError(t, w.rt.applyPoll(t.Context(), &batch))
 			synctest.StopWatch(t, cancel, errs)
 

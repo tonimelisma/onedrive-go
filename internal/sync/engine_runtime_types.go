@@ -9,7 +9,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -180,7 +179,6 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 			remote:    in.remote,
 			local:     in.local,
 			shortcuts: in.shortcuts,
-			listing:   syncobserve.NewListingTurn(in.deps.clock, in.deps.logger),
 		},
 		hooks:     in.hooks,
 		exec:      in.exec,
@@ -202,8 +200,6 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		},
 		wake: loopWake{ownerCheck: in.ownerCheck, ch: make(chan struct{}, 1)},
 		resources: watchResources{
-			refreshBackoff:     retry.NewBackoff(retry.FullRefreshPolicy(), nil),
-			refreshResults:     make(chan syncobserve.RemoteObservationBatch, 1),
 			heldDeleteConfirms: in.heldDeleteConfirms,
 		},
 	}
