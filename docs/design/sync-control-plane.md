@@ -87,7 +87,7 @@ runtime package that implements it.
 | A timed pause ends on its own (R-2.8.12): the `RunWatch` loop arms `watchPauseExpiryWake` for the earliest `paused_until` among the configured drives (`nextPauseExpiryDelay`, from `config.Drive.PauseExpiry`, one second of slack for the second-precision timestamp), again before every wait of the loop for as long as the pause is in force, so a `status` command or a tick between the pause's end and the wake does not drop it, and, when it fires, runs the ordinary reload, which clears the expired pause and starts the drive. Without the wake, only a `resume` or an unrelated reload would notice the expiry; a one-minute pause was still holding three minutes later on 2026-11-02. A reload that could not read the config leaves the pause, and the wake asks again a minute later (`pauseExpiryRetry`). The reload's expiry clock is the orchestrator's `now`, so the test drives it. | `TestRunWatch_TimedPauseExpiresWithoutAReload`, `TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt`, `TestWatchPauseExpiryWake_AReloadThatKeptThePauseIsRetried`, `TestNextPauseExpiryDelay_OnlyATimedPauseArmsTheWake`, `TestDrivePauseExpiry_OnlyATimedPauseHasAnEnd` |
 | Parent engines own shortcut-root state, the shortcuts' and folders' places, protected-root derivation, and durable cleanup retry state before multisync sees child work. | `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestSyncStore_OnlyADeleteRemovesAShortcutFromTheRecord`, `TestSyncStore_markShortcutChildFinalDrainReleasePendingIsDurable`, `TestSyncedBy`, `TestEngine_AFinishedFinalSyncRemovesTheEmptiedFolder`, `TestEngine_AReleaseIsFinishedNextTimeAndFreesTheName`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestRunOnce_AShortcutFollowsItsFolderRenamedHere`, `TestEngine_ASharedFolderDeletedHereLosesItsShortcutOnly` |
 | Multisync owns runtime-only shortcut child admission from exact parent snapshots: one-shot stores the exact publication and starts that parent's children only after that parent's safe point, while watch initial startup starts parent runners only and admits children from what its live parents last published. A publication only stores and wakes, so the loop, which publishes when it acknowledges, never waits for itself. | `TestReceiveParentChildWorkSnapshot_StoresSnapshotInMemory`, `TestReceiveParentChildWorkSnapshot_EmptySnapshotClearsCachedChildren`, `TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren`, `TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint`, `TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents`, `TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip`, `TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren`, `TestRunWatch_ReconcilesChildRunnersFromLiveParentSnapshot`, `TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild`, `TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot`, `TestParentChildWorkSnapshotCache_ChangesWakeOnceAndNeverWait`, `TestRunWatch_CleansUpManyRemovedSharedFoldersInOnePass` |
-| Multisync executes parent-declared final-drain and artifact-cleanup work without becoming the parent lifecycle owner; cleanup paths use explicit orchestrator `DataDir`, parent-scoped cleanup diagnostics remain transient, and runtime work compilation keeps shortcut child commands scoped to the declaring parent. Final-drain one-shot option rewriting may force bidirectional full reconcile, but it must preserve caller options such as dry-run. | `TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSuccess`, `TestBuildEngineWork_FinalDrainChildPreservesDryRunOption`, `TestRunOnce_AFailedLastSyncKeepsTheSharedFoldersPath`, `TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile`, `TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs`, `TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts`, `TestRunOnce_WithoutADataDirectoryStartsNoDrive`, `TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsWhenNoCleanupWorkRemains`, `TestBuildRuntimeWorkFromParentChildWorkSnapshot_DoesNotClassifyDuplicateAutomaticChildren`, `TestBuildRuntimeWorkFromParentChildWorkSnapshot_StandaloneContentRootRunsBesideChild`, `TestBuildRuntimeWork_ParentBlockedSnapshotHasNoChildWork`, `TestClassifyShortcutChildDrainResultsOnlyCleanIsAckable`, `TestBuildChildStatusDrive_RendersLifecycleState` |
+| Multisync executes parent-declared final-drain and artifact-cleanup work without becoming the parent lifecycle owner; cleanup paths use explicit orchestrator `DataDir`, and runtime work compilation keeps shortcut child commands scoped to the declaring parent. Final-drain one-shot option rewriting may force bidirectional full reconcile, but it must preserve caller options such as dry-run. | `TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSuccess`, `TestBuildEngineWork_FinalDrainChildPreservesDryRunOption`, `TestRunOnce_AFailedLastSyncKeepsTheSharedFoldersPath`, `TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile`, `TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs`, `TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts`, `TestRunOnce_WithoutADataDirectoryStartsNoDrive`, `TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsEveryFailure`, `TestBuildRuntimeWorkFromParentChildWorkSnapshot_DoesNotClassifyDuplicateAutomaticChildren`, `TestBuildRuntimeWorkFromParentChildWorkSnapshot_StandaloneContentRootRunsBesideChild`, `TestBuildRuntimeWork_ParentBlockedSnapshotHasNoChildWork`, `TestClassifyShortcutChildDrainResultsOnlyCleanIsAckable`, `TestBuildChildStatusDrive_RendersLifecycleState` |
 
 ## Runtime Mount Specs
 
@@ -316,19 +316,17 @@ unfinished uploads left with the people who share the folder
 (`syncengine.RemoveUnfinishedCreates`, R-2.4.24), signed in as the parent
 drive's account to the drive that holds the shared folder: only the child's
 store says whose those files are (a create it wrote down and never finished), and no later pass of the child
-finishes them. A failure there (`remote_file`) keeps the state and is tried
+finishes them. A failure there keeps the state and is tried
 again; a file this account can no longer reach is no failure. An empty file
 whose create was never answered is left, since only its name would say that it
 is this client's. It then purges the child-owned DB, SQLite sidecars and
 upload sessions, then acknowledges artifact cleanup to the same
 live parent engine. The parent deletes the cleanup-pending row only after that
-acknowledgement, so cleanup retry is durable and parent-owned. Cleanup
-diagnostics on the control socket are transient executor status: a failure
-records the source and domain class, and a later successful retry clears that
-source's old diagnostic. An empty cleanup work set only clears old published
-cleanup diagnostics when it covers every configured parent: that of one drive
-in a one-shot run, or a watch's without what a broken snapshot asks for, must
-not clear another parent's active cleanup failure.
+acknowledgement, so cleanup retry is durable and parent-owned. A cleanup
+that fails is a warning in the log of a watch, once per distinct text, and an
+error of the drive in a one-shot run; its text names the shared folder, the step
+and the cause. Until it succeeds `status` shows the shared folder as "Removed,
+cleaning up", from the parent's record.
 
 State whose record is gone has no parent to ask for its cleanup: the drive's
 own store was purged or reset, or the record of a removed shared folder went
@@ -513,8 +511,7 @@ drive started or was paused in between. A pass forgets announced
 failures that no longer appear, except for drives waiting out a restart
 backoff, which make no attempt and so produce no result. The same memory keeps
 a persistently failing shortcut refresh or removed-shortcut cleanup at one
-WARN per distinct error; the cleanup failure also stays visible in `status`
-through the shortcut cleanup diagnostics. The reconcile tick also asks the
+WARN per distinct error. The reconcile tick also asks the
 session runtime for refreshed sign-ins its token sources could not save
 (`reportUnsavedSignIns`, R-6.8.26): each distinct failure is one ERROR,
 "Couldn't save a refreshed sign-in; still syncing, and trying again at the

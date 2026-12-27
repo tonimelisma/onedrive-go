@@ -269,14 +269,12 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 				remove:               func(string) error { return tc.removeErr },
 				deleteUploadSessions: func(string) error { return nil },
 			}
-			err := orch.purgeShortcutChildArtifactsForDecisions(t.Context(), &runtimeWorkSet{
-				CleanupChildren: []shortcutChildArtifactCleanup{{
-					mountID:     child,
-					namespaceID: parent,
-					ackRef:      testShortcutChildAckRef(t, "binding-"+tc.name),
-					displayName: "Shortcut",
-				}},
-			}, map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{ackCleanupFn: acknowledge}}, newParentChildWorkSnapshots())
+			err := orch.purgeAndAcknowledgeShortcutChildArtifacts(t.Context(), []shortcutChildArtifactCleanup{{
+				mountID:     child,
+				namespaceID: parent,
+				ackRef:      testShortcutChildAckRef(t, "binding-"+tc.name),
+				displayName: "Shortcut",
+			}}, map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{ackCleanupFn: acknowledge}}, newParentChildWorkSnapshots())
 			require.ErrorIs(t, err, tc.removeErr)
 
 			tc.want.level = slog.LevelDebug
@@ -284,7 +282,6 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 			assertLogged(t, capture, []logWant{
 				{level: slog.LevelDebug, message: "cleaning up a removed shortcut", attrs: map[string]string{
 					"mount_id": child, "parent_mount_id": parent,
-					"source": string(shortcutChildArtifactCleanupSourcePublished),
 				}},
 				tc.want,
 			})

@@ -445,7 +445,6 @@ func buildRuntimeWork(
 	if len(decisions.Broken) > 0 {
 		return nil, errors.Join(slices.Collect(maps.Values(decisions.Broken))...)
 	}
-	decisions.CleanupScopeAllParents = true
 	return decisions, nil
 }
 

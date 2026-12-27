@@ -122,10 +122,8 @@ protected until its last sync is acknowledged or the user deletes the folder
 here, which changes nothing in the shared folder; multisync then deletes the
 child's state database and other artifacts.
 If child artifacts are purged but the live-parent acknowledgement fails, the
-parent's cleanup-pending record remains durable retry work. The multisync runtime may
-surface a transient cleanup diagnostic for the current owner, but the next
-source of truth is still the parent's record and any remaining child
-artifacts, not a multisync cache.
+parent's cleanup-pending record remains durable retry work: multisync keeps nothing
+of its own about it.
 
 ## Ownership Contract
 

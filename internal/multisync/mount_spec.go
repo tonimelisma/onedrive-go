@@ -98,11 +98,6 @@ type runtimeWorkSet struct {
 	// Broken are the drives whose snapshot does not say which mounts to run, and
 	// why: the set lacks their shared folders and clean-ups.
 	Broken map[mountID]error
-	// CleanupScopeAllParents means an empty CleanupChildren set proves no
-	// parent currently requests published child artifact cleanup. A set of one
-	// drive, or without what a broken one asks for, leaves it false so that it
-	// cannot clear another parent's active cleanup diagnostics.
-	CleanupScopeAllParents bool
 }
 
 // childMounts are the shared folders among mounts.

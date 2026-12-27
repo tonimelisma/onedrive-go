@@ -14,7 +14,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
 )
 
 // engineRunner is the interface the Orchestrator uses to run sync passes.
@@ -134,14 +133,11 @@ type Orchestrator struct {
 	engineFactory engineFactoryFunc // injectable for tests
 	logger        *slog.Logger
 	perfRuntime   *perf.Runtime
-	// statusMu guards controlMounts and shortcutCleanupDiagnostics, which the
-	// control socket reads while a run mutates them.
-	statusMu      gosync.RWMutex
-	controlMounts []string
-	// shortcutCleanupDiagnostics is transient executor status for control
-	// clients. Durable recovery remains in the parent's record of its shared folders.
-	shortcutCleanupDiagnostics []synccontrol.ShortcutCleanupDiagnostic
-	reconcileTicks             func(time.Duration) (<-chan time.Time, func())
+	// statusMu guards controlMounts, which the control socket reads while a run
+	// changes it.
+	statusMu       gosync.RWMutex
+	controlMounts  []string
+	reconcileTicks func(time.Duration) (<-chan time.Time, func())
 	// heartbeat is the loop's progress for the watchdog (LoopAlive);
 	// heartbeatTicks wakes an idle loop to beat. Injectable so tests
 	// control time.

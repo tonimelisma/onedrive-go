@@ -2,6 +2,7 @@ package multisync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -140,4 +141,53 @@ func TestRunWatch_CleansUpManyRemovedSharedFoldersInOnePass(t *testing.T) {
 	cancel, done := runWatchInBackground(t, orch)
 	synctest.ReceiveWithin(t, allAcknowledged, "every cleanup to be acknowledged")
 	synctest.StopWatch(t, cancel, done)
+}
+
+// Validates: R-2.4.8, R-2.8.11
+//
+// A clean-up that keeps failing is one warning for each thing that is wrong, and
+// one that failed again after it had succeeded is a new one.
+//
+//stress:repeat
+func TestReconcileWatchRunners_AFailedCleanupWarnsOncePerCause(t *testing.T) {
+	parent := testStandaloneMount(t, "personal:watch-cleanup-fails-example-com", "Drive")
+	setupXDGIsolation(t, parent.CanonicalID)
+	parentID := mountID(parent.CanonicalID.String())
+	capture, logger := synctest.NewLogCapture()
+	cfg := testOrchestratorConfig(t, parent)
+	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
+	cfg.Logger = logger
+	orch := NewOrchestrator(cfg)
+	orch.engineFactory = func(context.Context, engineFactoryRequest) (engineRunner, error) {
+		engine := blockingWatchEngine()
+		engine.ackCleanupFn = func(
+			context.Context, syncshortcut.ShortcutChildArtifactCleanupAck,
+		) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+			return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+		}
+		return engine, nil
+	}
+	var wrong error
+	orch.artifactCleanup.deleteUploadSessions = func(string) error { return wrong }
+	runners := make(map[mountID]*watchRunner)
+	t.Cleanup(func() { stopTestRunners(t, runners) })
+	childWork := newParentChildWorkSnapshots()
+	asked := cleanupRequestSnapshot(parentID.String(), syncshortcut.ShortcutChildCleanupCommand{
+		ChildMountID: config.ChildMountID(parentID.String(), "binding"), DisplayName: "Team", AckRef: testShortcutChildAckRef(t, "binding"),
+	})
+	pass := func(cause error) int {
+		wrong = cause
+		require.NoError(t, orch.reconcileWatchRunners(t.Context(), syncdomain.SyncBidirectional, syncengine.WatchOptions{},
+			runners, make(chan watchRunnerEvent, 4), childWork))
+		return len(warningsContaining(capture, "Couldn't clean up local state for removed shortcuts; will retry"))
+	}
+
+	require.Zero(t, pass(nil), "the drive starts")
+	childWork.receive(parentID, asked)
+	assert.Equal(t, 1, pass(errors.New("the disk is full")))
+	assert.Equal(t, 1, pass(errors.New("the disk is full")))
+	assert.Equal(t, 2, pass(errors.New("access denied")))
+	assert.Equal(t, 2, pass(nil))
+	childWork.receive(parentID, asked)
+	assert.Equal(t, 3, pass(errors.New("access denied")))
 }
