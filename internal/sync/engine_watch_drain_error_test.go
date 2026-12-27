@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 )
 
 // Validates: R-2.11, R-6.10.10
@@ -75,13 +74,11 @@ func TestRunLoopSteps_ReturnsTheFailureThatEndedTheRun(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	setWatchPhase(rt, runPhaseWatching)
-	replanReady := make(chan syncobserve.DirtyBatch)
-	close(replanReady)
 	completions := make(chan syncexec.Completion)
 	close(completions)
 
-	err := rt.runLoopSteps(t.Context(), &runPipeline{replanReady: replanReady, completions: completions}, nil, false)
+	err := rt.runLoopSteps(t.Context(), &runPipeline{completions: completions}, nil, false)
 
-	require.ErrorContains(t, err, "dirty scheduler stopped unexpectedly")
+	require.ErrorContains(t, err, "action completions channel closed unexpectedly")
 	assert.Equal(t, runPhaseStopped, rt.phase())
 }

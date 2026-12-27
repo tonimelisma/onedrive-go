@@ -34,7 +34,7 @@ Comparing the latest local and remote snapshots with the baseline (move pairing,
 
 ## Consequences
 
-Durable truth and executable planning stay separate. Dirty buffering only schedules replans and never defines truth.
+Durable truth and executable planning stay separate. That something changed only schedules a replan and never defines truth.
 
 ## Confirmation
 

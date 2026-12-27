@@ -1,6 +1,6 @@
 # Sync Observation
 
-GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_write.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/scan_walk.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
+GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_write.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/scan_walk.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
 
 Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.4.20, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
 
@@ -36,7 +36,6 @@ The observation stack has four main pieces:
 - `RemoteObserver`: Graph delta/enumeration and wake-driven watch polling
 - `LocalObserver`: fsnotify-driven watch observation
 - `Scanner`: full local walk for one-shot bootstrap and rebuild cases
-- `DirtyBuffer`: debounce/coalescing before snapshot refresh and replanning
 - `ListingTurn`: one listing of OneDrive at a time in a watch, held until it is
   saved (sync-engine.md)
 
@@ -74,11 +73,11 @@ except that the type had once been public.
 
 ## Ownership Contract
 
-- Owns: local and remote change capture, path normalization, sparse-item recovery, skipped-item reporting, and dirty buffering
+- Owns: local and remote change capture, path normalization, sparse-item recovery, and skipped-item reporting
 - Does Not Own: planning, retry policy, scope persistence, or user-facing issue interpretation
 - Source of Truth: live filesystem state, Graph responses, and read-only synced-state context supplied by the engine
 - Allowed Side Effects: rooted filesystem reads, hashing, Graph observation calls, watch registration, and event emission. Hashing takes the observer's context (a test replaces the hash function through `Hooks.HashFile`): the full scan's hash workers start through the observer's clock (`SyncClock.Go`), at most `checkWorkers` at once, so a test that owns the clock owns them, and a cancel stops the phase starting more (`runHashWorkers`, `TestFullScan_HashWorkersStartThroughTheObserverClock`, `TestFullScan_CancelStopsTheHashWorkers`); a safety scan runs on the watch loop's goroutine, so a shutdown must stop a read in progress rather than wait it out (R-6.3.6; `driveops.ComputeQuickXorHashContext`).
-- Mutable Runtime Owner: `RemoteObserver`, `LocalObserver`, `Scanner`, and `DirtyBuffer` each own only their own invocation- or run-scoped mutable state, watches, and goroutines. The engine owns lifecycle and composition across those pieces.
+- Mutable Runtime Owner: `RemoteObserver`, `LocalObserver` and `Scanner` each own only their own invocation- or run-scoped mutable state, watches, and goroutines. The engine owns lifecycle and composition across those pieces.
 - Graph Access: the observers declare the calls they make: `DeltaFetcher` (`observer_remote.go`) and `SocketIOEndpointFetcher` (`socketio.go`). The engine hands its own wider seams over (sync-engine.md, `engine_graph_seams.go`); the fixture clients are pinned to these interfaces in this package's tests.
 - Error Boundary: observation surfaces filesystem, watch, and Graph observation failures as observation results and control signals; its own sentinel (`errLocalWatchUnavailable`) is unexported, since no other family branches on it; once the engine starts durably applying an observation batch, observation-finding reconciliation is fail-closed and execution paths do not invent observation-owned durable rows.
 
@@ -112,7 +111,6 @@ except that the type had once been public.
 | Observer and scan hashing run through the context-aware hasher, so a canceled run stops a whole-file read within one chunk (R-6.3.6). | `TestComputeQuickXorHashFromReaderContext_StopsAtCancel`, `TestComputeQuickXorHashContext_CanceledContextDoesNotHashTheFile` (driveops), with the observer's injected hasher exercised by `TestFullScan_HashEIOProducesNoUploadAndNoDelete` |
 | On kqueue platforms every full scan of a watch projects its descriptor use (watched directories plus their entries) and falls back to periodic scans above half the open-file limit. | `TestWatch_OverDescriptorBudgetFallsBackBeforeExhaustingFiles`, `TestWatchTree_WithinDescriptorBudgetWatches`, `TestWatchTree_DescriptorProjectionCountsSubdirectoriesOnce`, `TestFullScan_ATreeGrownOverTheBudgetEndsTheWatching` |
 | A network or FUSE sync root is identified with statfs, warned about once, and rescanned every two minutes. | `TestWatch_NetworkRootShortensSafetyScanInterval`, `TestAdaptToRootFilesystem_LocalRootKeepsInterval`, `TestAdaptToRootFilesystem_NonDefaultIntervalIsNeverOverridden`, `TestMountFilesystemType_DistinguishesFuseblkFromNetworkFuse`, `TestLocalFilesystemKind_ReadsTheRealFilesystem` |
-| The replan debounce is bounded by a max wait that later observations do not push back. | `TestDirtyBuffer_FlushDebounced_ContinuousSignalsFlushAtMaxWait`, `TestDirtyMaxWait_ScalesWithLongDebounce` |
 | A delta cursor that loops, is refused twice with a non-transient 4xx, or fails with 5xx for hours in watch mode is recovered through the full refresh; a single refusal is retried, empty pages with a nextLink continue, and a transient failure keeps the token (R-2.15.2). | `TestFullDelta_RepeatedNextLinkIsCursorUnusable`, `TestFullDelta_RepeatedPageItemsIsCursorUnusable`, `TestFullDelta_EmptyPageWithNextLinkContinues`, `TestFullDelta_SavedTokenRejectedTwiceIsCursorUnusable`, `TestFullDelta_OneRejectionOfASavedTokenIsRetried`, `TestWatch_TransientErrorRetriesAndKeepsToken`, `TestWatch_SustainedServerErrorsOnTheCursorResetIt`, `TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated`, `TestWatch_VirtualTime_ADriveAndASharedFolderAreWatchedAlike` |
 | An item delta reports without a type facet keeps the kind it is stored with; a new one has no known place, so the next look reads it; bundles, packages and the vault are left alone with all that is in them; a negative size is unknown (R-2.4.16). | `TestFullDelta_WhatAReportLeavesOut`, `TestFullDelta_WhereItemsAre`, `TestToItem_BundleAndMissingTypeFacet` |
 | Items may come in any order, and one in a folder nobody reported neither stops the window nor holds the cursor: the next look reads the folder (R-2.15.4), and both of two folders reported in each other (`askForLoops`). | `TestRecognize_FoldersListedInEachOther`, `TestFullDelta_WhereItemsAre`, `TestRunOnce_AFileInAFolderNobodyReported`, `TestStoreItems_APartWithAnUnknownFolderDecidesAsTheWholeDoes` |
@@ -134,7 +132,7 @@ handed to the loop. A drive's polls can also be woken:
 
 Important properties:
 
-- observation emits wake/dirty signals plus normalized remote facts
+- observation says that something changed, and emits normalized remote facts
 - delta windows that carried no items (apart from the root) do **not**
   advance the saved cursor; the old token replays the empty window at no cost
   while a recent delete may still be propagating
@@ -951,22 +949,10 @@ file per scan would fill the log with a large tree's silence.
   (`TestSocketIOWakeSource_LogsPacketsWithoutTheirContent`). Pings and pongs
   are counted in the connection's closing record.
 
-## Dirty Buffer
+## Watch Prefiltering
 
-`DirtyBuffer` owns short-lived replan scheduling only:
-
-- debounce bursts of local or remote dirty signals
-- wait 5 seconds from the last local or remote observation before triggering replanning by default
-- but never longer than `dirtyMaxWait` (30 seconds, or six debounce periods
-  when the debounce is configured longer) from the first unflushed signal: a
-  trailing debounce alone let sustained local churn postpone every replan, and
-  with it every remote change, indefinitely
-- keep one pending coarse dirty signal
-- flush deterministically on shutdown/final drain
-
-It is not a durable queue, not a semantic event journal, not a second planning
-input, and not a second source of truth. Local watch prefiltering still has to
-be directory-capable before stat/type resolution: when an fsnotify event arrives
+Local watch prefiltering has to be
+directory-capable before stat/type resolution: when an fsnotify event arrives
 with unknown kind, content filtering treats the path as visible if either a file
 or a directory at that path could be sync-visible. That preserves timely watch
 behavior for exact included directory roots and include ancestors while the later

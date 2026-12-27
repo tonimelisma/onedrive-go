@@ -128,8 +128,8 @@ func (flow *engineFlow) approveRecorded(ctx context.Context, opts RunOptions) er
 // it was taken, asks for the replan that releases the confirmed set.
 func (rt *engineFlow) handleHeldDeleteConfirm(ctx context.Context, request heldDeleteConfirmRequest) {
 	err := rt.acceptHeldDeleteConfirmation(ctx, request.confirmation)
-	if err == nil && rt.resources.dirtyBuf != nil {
-		rt.resources.dirtyBuf.MarkDirty()
+	if err == nil {
+		rt.markReplanNeeded()
 	}
 	request.answer <- err
 }

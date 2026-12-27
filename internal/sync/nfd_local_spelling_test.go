@@ -17,7 +17,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
@@ -383,7 +382,7 @@ func TestWatch_RemovingAUnicodeFormTwinKeepsTheSyncedFilesRow(t *testing.T) {
 	h := syncedFileWithRemovedTwin(t)
 	setupWatchEngine(t, h.eng)
 	rt := testEngineFlow(t, h.eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(h.eng.logger)
+	noteChangesForTest(rt)
 
 	handleWatchEvent(t, rt, syncfixture.TwinSecondName, fsnotify.Remove)
 

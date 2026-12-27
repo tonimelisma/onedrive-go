@@ -63,6 +63,10 @@ func (rt *engineFlow) nextWait(admitAt time.Time) timedWait {
 	}
 	sooner("queued work", admitAt, func(context.Context) error { return nil }) // the next step dispatches it
 	sooner("another look", rt.loop.look.at, rt.askForLook)
+	sooner("a plan for what changed", rt.changesDue(), func(context.Context) error {
+		rt.planChanges()
+		return nil
+	})
 	if !rt.hasPendingReplan() { // the plan to come decides held work again
 		sooner("held work", rt.sched.NextDue(), rt.releaseHeldFrontier)
 	}
@@ -71,6 +75,11 @@ func (rt *engineFlow) nextWait(admitAt time.Time) timedWait {
 	}
 
 	return next
+}
+
+// isDue reports whether the instant at has come; the zero time never does.
+func (rt *engineFlow) isDue(at time.Time) bool {
+	return !at.IsZero() && !at.After(rt.deps.now())
 }
 
 // setWake wakes the loop at the instant at, instead of at the one set before;
@@ -114,7 +123,7 @@ func (rt *engineFlow) woken() {
 // it is.
 func (rt *engineFlow) doOrWait(ctx context.Context, admitAt time.Time) (bool, error) {
 	next := rt.nextWait(admitAt)
-	if next.at.IsZero() || next.at.After(rt.deps.now()) {
+	if !rt.isDue(next.at) {
 		rt.setWake(next.at)
 		return false, nil
 	}

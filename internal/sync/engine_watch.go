@@ -109,7 +109,7 @@ func (e *Engine) watch(ctx context.Context, rt *engineFlow, mode syncdomain.Sync
 		// no observer starts.
 		return nil
 	}
-	rt.startReplans(ctx, pipe, opts)
+	rt.startReplans(opts)
 
 	// The observers start after bootstrap, so they see the synced state it left.
 	if err := rt.roots.refresh(ctx); err != nil {
@@ -154,11 +154,10 @@ func isWatchShutdownError(ctx context.Context, err error) bool {
 }
 
 // runPipeline holds the loop's inputs that are not already runtime-owned.
-// startWorkers creates it; cleanup ends what the run started. replanReady and
-// maintenanceC are a watch's, nil in a one-shot sync.
+// startWorkers creates it; cleanup ends what the run started. maintenanceC is a
+// watch's, nil in a one-shot sync.
 type runPipeline struct {
 	bl           syncdomain.SyncedState
-	replanReady  <-chan syncobserve.DirtyBatch
 	completions  <-chan syncexec.Completion
 	maintenanceC <-chan time.Time
 	mode         syncdomain.SyncMode
@@ -222,13 +221,10 @@ func (rt *engineFlow) finishBootstrap(ctx context.Context, done *passes, start t
 	return nil
 }
 
-// startReplans gives the loop the dirty signals a running watch replans on.
-// Observation marks coarse dirty signals only; the snapshot refresh and the
-// plan come after the debounce. What the start's passes could not finish is
-// the first of them.
-func (rt *engineFlow) startReplans(ctx context.Context, pipe *runPipeline, opts WatchOptions) {
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferOn(rt.deps.logger, rt.deps.clock)
-	pipe.replanReady = rt.resources.dirtyBuf.FlushDebounced(ctx, resolveDebounce(opts))
+// startReplans has the loop take note of what changes from now on, for its next
+// plan. What the start's passes could not finish is the first of it.
+func (rt *engineFlow) startReplans(opts WatchOptions) {
+	rt.loop.changes.quiet = resolveDebounce(opts)
 	if rt.results.superseded > 0 {
 		rt.markReplanNeeded()
 	}
@@ -237,7 +233,7 @@ func (rt *engineFlow) startReplans(ctx context.Context, pipe *runPipeline, opts 
 
 // startObservers launches remote and local observer goroutines and stores
 // their channels on the run. The watch loop owns local and remote
-// batch application and dirty marking; observers do not commit SQLite directly.
+// batch application and the note of what changed; observers do not commit SQLite directly.
 func (rt *engineFlow) startObservers(
 	ctx context.Context, bl syncdomain.SyncedState, opts WatchOptions,
 ) error {
@@ -248,11 +244,12 @@ func (rt *engineFlow) startObservers(
 	}
 
 	localScans := make(chan *syncobserve.ScanResult, 1)
+	localChanges := make(chan time.Time, 1)
 	remoteBatches := make(chan syncobserve.RemoteObservationBatch, watchObservationBuf)
 	errs := make(chan error, 2)
 	// Every step that can fail runs before the first goroutine starts, so a
 	// start that fails leaves nothing running.
-	localObs, err := rt.buildWatchLocalObserver(ctx, bl, localScans)
+	localObs, err := rt.buildWatchLocalObserver(ctx, bl, localScans, localChanges)
 	if err != nil {
 		return err
 	}
@@ -267,6 +264,7 @@ func (rt *engineFlow) startObservers(
 	rt.resources.observerErrs = errs
 	rt.resources.activeObservers = watchObserverCount
 	rt.resources.localScans = localScans
+	rt.resources.localChanges = localChanges
 	rt.resources.remoteBatches = remoteBatches
 	rt.deps.logger.Debug("watch observers started",
 		slog.String("run_id", rt.runID),
@@ -287,6 +285,7 @@ func (rt *engineFlow) buildWatchLocalObserver(
 	ctx context.Context,
 	bl syncdomain.SyncedState,
 	localScans chan<- *syncobserve.ScanResult,
+	localChanges chan<- time.Time,
 ) (*syncobserve.LocalObserver, error) {
 	hashCache, err := rt.deps.store.NewLocalHashCache(ctx)
 	if err != nil {
@@ -297,7 +296,15 @@ func (rt *engineFlow) buildWatchLocalObserver(
 		return nil, err
 	}
 
-	changed := rt.resources.dirtyBuf.MarkDirty
+	// The observer's goroutine and its timers call it. One that the loop has not
+	// taken yet stands for those after it too, and says since when they wait.
+	now := rt.deps.now
+	changed := func() {
+		select {
+		case localChanges <- now():
+		default:
+		}
+	}
 
 	return rt.local.observer(&syncobserve.LocalObserverInputs{
 		Synced:             bl,

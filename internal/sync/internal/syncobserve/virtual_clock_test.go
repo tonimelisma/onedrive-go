@@ -1,9 +1,7 @@
 package syncobserve
 
 import (
-	"context"
 	"testing"
-	gosynctest "testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -24,66 +22,6 @@ import (
 // A goroutine blocked in a syscall is not durably blocked, so the bubble
 // cannot hold a real inotify watcher; the tests below drive the observer
 // through MockFsWatcher, whose channels belong to the bubble.
-
-// Validates: R-2.1.2
-func TestDirtyBuffer_VirtualTime_FlushesOneQuietPeriodAfterTheLastSignal(t *testing.T) {
-	t.Parallel()
-
-	syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-
-		buf := NewDirtyBufferForTest(synctest.TestLogger(t))
-		out := buf.FlushDebounced(ctx, 5*time.Second)
-		start := time.Now()
-
-		buf.MarkDirty()
-		syncfixture.VirtualWait(3 * time.Second)
-		buf.MarkDirty()
-
-		<-out
-		assert.Equal(t, 8*time.Second, time.Since(start), "one quiet period after the last signal")
-
-		gosynctest.Wait()
-		select {
-		case extra := <-out:
-			assert.Failf(t, "coalesced signals flushed twice", "%+v", extra)
-		default:
-		}
-	})
-}
-
-// Validates: R-2.8.20
-func TestDirtyBuffer_VirtualTime_ContinuousSignalsFlushAtExactlyTheMaxWait(t *testing.T) {
-	t.Parallel()
-
-	syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-
-		const debounce = 5 * time.Second
-		buf := NewDirtyBufferForTest(synctest.TestLogger(t))
-		out := buf.FlushDebounced(ctx, debounce)
-		start := time.Now()
-
-		// A signal every 4 s never leaves the 5 s quiet period.
-		stop := make(chan struct{})
-		go func() {
-			for {
-				buf.MarkDirty()
-				select {
-				case <-stop:
-					return
-				case <-time.After(4 * time.Second):
-				}
-			}
-		}()
-
-		<-out
-		close(stop)
-		assert.Equal(t, dirtyMaxWait(debounce), time.Since(start), "sustained churn flushes at the max wait")
-	})
-}
 
 // Validates: R-2.1.2
 //

@@ -139,7 +139,7 @@ func TestHandleRemoteObservationBatch_FilteredPrimaryWatchDoesNotMarkDirty(t *te
 	})
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 	ctx := t.Context()
 
 	folder := testRemoteCreateItem("hidden", "item-folder")
@@ -155,7 +155,7 @@ func TestHandleRemoteObservationBatch_FilteredPrimaryWatchDoesNotMarkDirty(t *te
 	require.True(t, found)
 	assert.Equal(t, "hidden/remote.txt", remoteRow.Path)
 	assert.Equal(t, "cursor-hidden", syncstoretest.ReadObservationCursorForTest(t, eng.store, ctx, eng.driveID.String()))
-	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate())
+	assert.False(t, planAskedForTest(rt))
 }
 
 // Validates: R-2.1.2
@@ -347,7 +347,7 @@ func TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain(t
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 
 	ctx := t.Context()
 	require.NoError(t, eng.store.Close(ctx))
@@ -360,7 +360,7 @@ func TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain(t
 	installManualClockForTestEngine(eng, clock)
 	require.NoError(t, rt.applyFullRefresh(ctx, &batch))
 
-	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
+	assert.True(t, planAskedForTest(rt))
 	assert.Equal(t, clock.Now().Add(time.Minute), rt.resources.refreshAt)
 }
 

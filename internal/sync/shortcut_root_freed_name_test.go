@@ -249,7 +249,7 @@ func TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan(t *testing.T
 				Upserts: []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "docs")},
 			}
 			require.NoError(t, rt.applyPoll(t.Context(), &batch))
-			assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a plan is asked for")
+			assert.True(t, planAskedForTest(rt), "a plan is asked for")
 		},
 		"a scan": func(t *testing.T, eng *testEngine, rt *engineFlow, at func(string) string) {
 			t.Helper()
@@ -280,7 +280,7 @@ func TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan(t *testing.T
 			ownSyncedFolder(t, eng, "docs", "docs", "docs")
 			setupWatchEngine(t, eng)
 			rt := testEngineFlow(t, eng)
-			rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+			noteChangesForTest(rt)
 
 			see(t, eng, rt, at)
 
@@ -303,7 +303,7 @@ func TestLoop_AListingWithAShortcutAsItWasAsksForNoPlan(t *testing.T) {
 	bindTwoSharedFolders(t, eng, syncRoot)
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 	batch := buildPrimaryWatchBatch(nil, "cursor")
 	batch.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: eng.shortcutNamespaceID, Kind: syncshortcut.ShortcutTopologyObservationIncremental,
@@ -312,7 +312,7 @@ func TestLoop_AListingWithAShortcutAsItWasAsksForNoPlan(t *testing.T) {
 
 	require.NoError(t, rt.applyPoll(t.Context(), &batch))
 
-	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "nothing is new, so nothing is planned")
+	assert.False(t, planAskedForTest(rt), "nothing is new, so nothing is planned")
 }
 
 // sharedFolderWaitingForTheUsersOwn is a drive with the shared folders of

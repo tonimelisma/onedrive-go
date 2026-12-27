@@ -617,7 +617,7 @@ func newPollWatchTestWith(t *testing.T, placeholder string) *pollWatchTest {
 	runScenarioPass(t, eng)
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
@@ -870,7 +870,7 @@ func newMountRootWatchTest(t *testing.T, withEvents bool) *mountRootWatchTest {
 	require.Positive(t, polls.Load(), "the pass read the folder")
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
@@ -901,7 +901,7 @@ func TestWatch_PollThatMayHaveMissedTheCreateKeepsTheIntent(t *testing.T) {
 		endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
 
 		assert.Zero(t, w.poll(t, endedAt.Add(-time.Second/2), false), "nothing to judge: no store access")
-		assert.Nil(t, w.rt.resources.dirtyBuf.FlushImmediate(), "and no replan")
+		assert.False(t, planAskedForTest(w.rt), "and no replan")
 		assert.True(t, w.intentKept(t))
 
 		w.poll(t, endedAt.Add(time.Second), false)

@@ -18,7 +18,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -280,7 +279,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoFailure(t *t
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 	flow := testEngineFlow(t, eng)
 
 	row := syncstore.RetryWorkRow{
@@ -316,8 +315,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoFailure(t *t
 	assert.Equal(t, 0, failed)
 	assert.Empty(t, errs)
 
-	batch := rt.resources.dirtyBuf.FlushImmediate()
-	require.NotNil(t, batch)
+	require.True(t, planAskedForTest(rt))
 }
 
 // Validates: R-2.8.6
@@ -332,7 +330,7 @@ func TestEngineFlow_AFailedStepOfAnEarlierPlanAsksForANewOne(t *testing.T) {
 		eng := newSingleOwnerEngine(t)
 		setupWatchEngine(t, eng)
 		rt := testEngineFlow(t, eng)
-		rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+		noteChangesForTest(rt)
 		work := rt.sched.Track(&syncexec.StepWork{
 			Step: syncexec.UploadForTest(syncfixture.ItemAt("long.bin")), Path: "long.bin", DriveID: eng.driveID, TakenOver: takenOver,
 		})
@@ -345,7 +343,7 @@ func TestEngineFlow_AFailedStepOfAnEarlierPlanAsksForANewOne(t *testing.T) {
 		assert.Equal(t, !takenOver, rt.sched.HeldCount() == 1)
 		assert.Equal(t, !takenOver, rt.sched.InFlight() == 1)
 		assert.Len(t, listRetryWorkForTest(t, eng.store, t.Context()), 1, "the new plan waits for its time too")
-		assert.Equal(t, takenOver, rt.resources.dirtyBuf.FlushImmediate() != nil)
+		assert.Equal(t, takenOver, planAskedForTest(rt))
 	}
 }
 
@@ -824,7 +822,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededDiscardsTheEmptyScope(t *test
 
 	eng := newSingleOwnerEngine(t)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 	flow := testEngineFlow(t, eng)
 	trialScopeKey := syncdomain.SKService()
 
@@ -858,8 +856,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededDiscardsTheEmptyScope(t *test
 	assert.Empty(t, waitingForTest(t, eng))
 	assert.False(t, isTestBlockScopeed(eng, trialScopeKey), "empty trial scope should be discarded, not extended")
 
-	batch := rt.resources.dirtyBuf.FlushImmediate()
-	require.NotNil(t, batch)
+	require.True(t, planAskedForTest(rt))
 }
 
 func blockScopesByKeyForTest(t *testing.T, eng *testEngine) map[syncdomain.ScopeKey]syncdomain.BlockScope {

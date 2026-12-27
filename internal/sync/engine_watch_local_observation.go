@@ -13,12 +13,12 @@ import (
 // handleLocalScan commits a full scan of the watch and marks the sync folder as
 // changed when that asks for a plan.
 func (rt *engineFlow) handleLocalScan(ctx context.Context, scan *syncobserve.ScanResult) error {
-	dirty, err := rt.applyLocalScan(ctx, scan)
+	changed, err := rt.applyLocalScan(ctx, scan)
 	if err != nil {
 		return err
 	}
-	if dirty && rt.resources.dirtyBuf != nil {
-		rt.resources.dirtyBuf.MarkDirty()
+	if changed {
+		rt.markReplanNeeded()
 	}
 
 	return nil

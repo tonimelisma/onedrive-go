@@ -12,7 +12,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -64,6 +63,19 @@ func TestLoop_NextWaitIsTheSoonestThingThatCanBeDone(t *testing.T) {
 			name: "held work that a coming plan decides again",
 			prepare: func(rt *engineFlow) {
 				holdForRetryForTest(rt, in(-time.Minute))
+				rt.loop.hasPendingReplan = true
+			},
+		},
+		{
+			name: "what changed", want: in(-time.Minute), what: "a plan for what changed",
+			prepare: func(rt *engineFlow) {
+				rt.loop.changes = unplannedChanges{quiet: time.Minute, first: in(-2 * time.Minute), last: in(-2 * time.Minute)}
+			},
+		},
+		{
+			name: "what changed that a coming plan sees",
+			prepare: func(rt *engineFlow) {
+				rt.loop.changes = unplannedChanges{quiet: time.Minute, first: in(-2 * time.Minute), last: in(-2 * time.Minute)}
 				rt.loop.hasPendingReplan = true
 			},
 		},
@@ -250,26 +262,28 @@ func TestLoop_VirtualTime_EverythingIsDoneAtItsTime(t *testing.T) {
 			},
 		})
 		attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
-			if event.Type == engineDebugEventHeldReleaseStarted || event.Type == engineDebugEventRemoteRefreshStarted {
+			if event.Type == engineDebugEventHeldReleaseStarted || event.Type == engineDebugEventRemoteRefreshStarted ||
+				event.Type == engineDebugEventPendingReplanSet {
 				done[string(event.Type)] = append(done[string(event.Type)], time.Since(start))
 			}
 		})
 		setupWatchEngine(t, eng)
 		rt := testEngineFlow(t, eng)
 		setWatchPhase(rt, runPhaseWatching)
-		rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+		noteChangesForTest(rt)
 
 		rt.resources.refreshAt = start.Add(3 * time.Hour)
 		holdForRetryForTest(rt, start.Add(2*time.Hour))
 		rt.loop.look.at = start.Add(time.Hour)
 
 		steps := steppedLoopForTest(t, rt, 90*time.Minute)
-		assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "the look was asked for")
-		assert.Empty(t, done)
+		assert.True(t, rt.hasPendingReplan(), "the look was asked for")
+		rt.takePendingReplan()
 		setWatchPhase(rt, runPhaseWatching)
 		steps += steppedLoopForTest(t, rt, 2*time.Hour)
 
 		assert.Equal(t, map[string][]time.Duration{
+			string(engineDebugEventPendingReplanSet):     {time.Hour + DefaultDebounce},
 			string(engineDebugEventHeldReleaseStarted):   {2 * time.Hour},
 			string(engineDebugEventRemoteRefreshStarted): {3 * time.Hour},
 		}, done)

@@ -2,9 +2,11 @@ package sync
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +28,16 @@ type writtenFolder struct {
 	eng    *testEngine
 	root   string
 	events chan fsnotify.Event
+	// changed has a signal when OneDrive tells the watch that something changed.
+	changed chan struct{}
+}
+
+// tell has OneDrive tell the watch that something changed.
+func (w *writtenFolder) tell() {
+	select {
+	case w.changed <- struct{}{}:
+	default: // the watch has yet to hear of the change before
+	}
 }
 
 func newWrittenFolder(t *testing.T) *writtenFolder {
@@ -34,7 +46,29 @@ func newWrittenFolder(t *testing.T) *writtenFolder {
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	remote.addFile(t, "item-state", "root", "state.json", "v")
 	h := newSyncHarnessWithClient(t, remote, remote.client(t))
-	w := &writtenFolder{remote: remote, eng: h.eng, root: h.syncRoot, events: make(chan fsnotify.Event, 1000)}
+	w := &writtenFolder{
+		remote: remote, eng: h.eng, root: h.syncRoot,
+		events: make(chan fsnotify.Event, 1000), changed: make(chan struct{}, 1),
+	}
+	h.eng.enableWebsocket = true
+	h.eng.hooks.socketIOWakeSourceFactory = func(
+		SocketIOEndpointFetcher, driveid.ID, syncobserve.SocketIOWakeSourceOptions,
+	) socketIOWakeSourceRunner {
+		return &stubSocketIOWakeSource{runFn: func(ctx context.Context, wakes chan<- struct{}) error {
+			for {
+				select {
+				case <-w.changed:
+				case <-ctx.Done():
+					return nil
+				}
+				select {
+				case wakes <- struct{}{}:
+				case <-ctx.Done():
+					return nil
+				}
+			}
+		}}
+	}
 	h.eng.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) {
 		return &syncfixture.MockFsWatcher{EventsCh: w.events, Errs: make(chan error)}, nil
 	}
@@ -55,6 +89,19 @@ func (w *writtenFolder) watch(t *testing.T, fn func()) {
 	fn()
 	cancel()
 	require.NoError(t, <-done)
+}
+
+// scansTake has every plan's scan take that long, and counts them.
+func (w *writtenFolder) scansTake(d time.Duration) (scans func() int) {
+	var count atomic.Int64
+	w.eng.listeners.DebugEvent = func(event syncdomain.EngineDebugEvent) {
+		if event.Type == engineDebugEventLocalTruthRefreshStarted {
+			count.Add(1)
+			syncfixture.VirtualWait(d)
+		}
+	}
+
+	return func() int { return int(count.Load()) }
 }
 
 // write writes the synced file in place, never leaving it empty for a scan to read:
@@ -121,4 +168,64 @@ func TestWatch_VirtualTime_OnlyAFileThatKeepsChangingWaitsLonger(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Validates: R-2.8.23
+//
+// Where a scan takes long, changes that keep coming do not have one follow the other,
+// whether they are here or on OneDrive and whether or not there is anything to sync. A
+// change among them is still synced soon: once the scan that runs has ended, as much
+// time has passed again, and the next one has seen it.
+func TestWatch_VirtualTime_SlowScansDoNotFollowEachOther(t *testing.T) {
+	t.Parallel()
+
+	const (
+		scan = time.Minute
+		soon = 3*scan + 2*DefaultDebounce
+	)
+	for name, change := range map[string]func(t *testing.T, w *writtenFolder, i int){
+		"the same bytes saved here": func(t *testing.T, w *writtenFolder, _ int) {
+			t.Helper()
+			w.write(t, "v")
+		},
+		"a file put on OneDrive": func(t *testing.T, w *writtenFolder, i int) {
+			t.Helper()
+			w.remote.putFileAt(t, fmt.Sprintf("theirs-%d", i%10), fmt.Sprint(i))
+			w.tell()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
+				w := newWrittenFolder(t)
+				scans := w.scansTake(scan)
+				w.watch(t, func() {
+					before := scans()
+					for i := range 3600 {
+						change(t, w, i)
+						syncfixture.VirtualWait(time.Second)
+					}
+					assert.LessOrEqual(t, scans()-before, 1+int(time.Hour/(2*scan)), "half of the time")
+
+					w.write(t, "something else")
+					assert.LessOrEqual(t, w.uploadedWithin("something else", time.Hour), soon)
+				})
+			})
+		})
+	}
+}
+
+// Validates: R-2.8.20, R-2.8.23
+func TestWatch_VirtualTime_ASingleSaveIsUploadedOnceItIsQuiet(t *testing.T) {
+	t.Parallel()
+
+	syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
+		w := newWrittenFolder(t)
+		w.scansTake(time.Second)
+		w.watch(t, func() {
+			w.write(t, "saved")
+			assert.LessOrEqual(t, w.uploadedWithin("saved", time.Hour), DefaultDebounce+2*time.Second)
+		})
+	})
 }
