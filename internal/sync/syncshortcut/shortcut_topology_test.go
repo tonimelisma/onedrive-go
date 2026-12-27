@@ -214,13 +214,13 @@ func TestShortcutChildAckHandleZeroReturnsExplicitErrors(t *testing.T) {
 
 	handle := ShortcutChildAckHandle{}
 
-	_, err := handle.AcknowledgeChildFinalDrain(t.Context(), ShortcutChildDrainAck{
+	err := handle.AcknowledgeChildFinalDrain(t.Context(), ShortcutChildDrainAck{
 		Ref: newShortcutChildAckRef("binding-1>drive>item"),
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "shortcut child final-drain ack requires live parent")
 
-	_, err = handle.AcknowledgeChildArtifactsPurged(t.Context(), ShortcutChildArtifactCleanupAck{
+	err = handle.AcknowledgeChildArtifactsPurged(t.Context(), ShortcutChildArtifactCleanupAck{
 		Ref: newShortcutChildAckRef("binding-1>drive>item"),
 	})
 	require.Error(t, err)

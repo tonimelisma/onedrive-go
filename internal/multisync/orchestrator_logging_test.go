@@ -244,8 +244,8 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 	const parent = "personal:parent-example-com"
 	acknowledge := func(
 		context.Context, syncshortcut.ShortcutChildArtifactCleanupAck,
-	) (syncshortcut.ShortcutChildWorkSnapshot, error) {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+	) error {
+		return nil
 	}
 	for _, tc := range []struct {
 		name      string
@@ -274,7 +274,7 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 				namespaceID: parent,
 				ackRef:      testShortcutChildAckRef(t, "binding-"+tc.name),
 				displayName: "Shortcut",
-			}}, map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{ackCleanupFn: acknowledge}}, newParentChildWorkSnapshots())
+			}}, map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{ackCleanupFn: acknowledge}})
 			require.ErrorIs(t, err, tc.removeErr)
 
 			tc.want.level = slog.LevelDebug

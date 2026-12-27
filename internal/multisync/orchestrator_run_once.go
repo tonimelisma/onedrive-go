@@ -359,16 +359,16 @@ func (o *Orchestrator) closeRunOnceEngines(
 	return errors.Join(stuck...)
 }
 
-// finalizeSuccessfulFinalDrainMounts finishes the removals among mounts whose
-// final drain ended clean and reports the local copies the others keep, and
-// says whether it finished any. A final drain among mounts without a report
-// has failed, so mounts are those the reports are about.
+// finalizeSuccessfulFinalDrainMounts tells the drives which removals among mounts
+// ended their final drain clean, reports the local copies the others keep, and
+// says whether any ended clean. The drive publishes the cleanup that is left. A
+// final drain among mounts without a report has failed, so mounts are those the
+// reports are about.
 func (o *Orchestrator) finalizeSuccessfulFinalDrainMounts(
 	ctx context.Context,
 	mounts []*mountSpec,
 	reports []*MountReport,
 	parentAckers map[mountID]shortcutChildAckHandle,
-	childWork *parentChildWorkSnapshots,
 ) (bool, error) {
 	results := classifyShortcutChildDrainResults(mounts, reports)
 	if len(results) == 0 {
@@ -380,16 +380,7 @@ func (o *Orchestrator) finalizeSuccessfulFinalDrainMounts(
 		return false, nil
 	}
 
-	cleanups, err := acknowledgeSuccessfulFinalDrains(ctx, successful, mounts, parentAckers)
-	if err != nil {
-		return false, err
-	}
-	if err := o.purgeAndAcknowledgeShortcutChildArtifacts(
-		ctx,
-		cleanups,
-		parentAckers,
-		childWork,
-	); err != nil {
+	if err := acknowledgeSuccessfulFinalDrains(ctx, successful, mounts, parentAckers); err != nil {
 		return false, err
 	}
 	for _, result := range successful {
@@ -474,33 +465,26 @@ func acknowledgeSuccessfulFinalDrains(
 	successful []shortcutChildDrainResult,
 	mounts []*mountSpec,
 	parentAckers map[mountID]shortcutChildAckHandle,
-) ([]shortcutChildArtifactCleanup, error) {
+) error {
 	mountByID := make(map[string]*mountSpec, len(mounts))
 	for _, mount := range mounts {
 		mountByID[mount.id().String()] = mount
 	}
-	cleanups := make([]shortcutChildArtifactCleanup, 0, len(successful))
 	for _, result := range successful {
 		mount := mountByID[result.MountID]
 		if mount == nil || result.AckRef.IsZero() {
-			return nil, fmt.Errorf("removed shortcut %s has no reference to its drive's removal record", result.MountID)
+			return fmt.Errorf("removed shortcut %s has no reference to its drive's removal record", result.MountID)
 		}
 		parentID := mount.childParentMountID()
 		acker := parentAckers[parentID]
 		if shortcutChildAckHandleIsZero(acker) {
-			return nil, fmt.Errorf("drive %s is not running, so removed shortcut %s can't be released yet", parentID, mount.label())
+			return fmt.Errorf("drive %s is not running, so removed shortcut %s can't be released yet", parentID, mount.label())
 		}
-		snapshot, err := acker.AcknowledgeChildFinalDrain(ctx, syncshortcut.ShortcutChildDrainAck{
+		if err := acker.AcknowledgeChildFinalDrain(ctx, syncshortcut.ShortcutChildDrainAck{
 			Ref: result.AckRef,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("release removed shortcut %s: %w", mount.label(), err)
+		}); err != nil {
+			return fmt.Errorf("release removed shortcut %s: %w", mount.label(), err)
 		}
-		publishedCleanups, cleanupErr := shortcutChildArtifactCleanups(parentID, snapshot.CleanupCommands)
-		if cleanupErr != nil {
-			return nil, cleanupErr
-		}
-		cleanups = append(cleanups, publishedCleanups...)
 	}
-	return cleanups, nil
+	return nil
 }

@@ -84,7 +84,7 @@ func TestClassifyShortcutChildDrainResultsOnlyCleanIsAckable(t *testing.T) {
 func TestAcknowledgeSuccessfulFinalDrainsRequiresLiveParentAck(t *testing.T) {
 	t.Parallel()
 
-	_, err := acknowledgeSuccessfulFinalDrains(
+	err := acknowledgeSuccessfulFinalDrains(
 		t.Context(),
 		[]shortcutChildDrainResult{{
 			MountID: "child",

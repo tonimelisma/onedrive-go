@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
@@ -157,15 +159,15 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsUsesInjectedExecut
 	}}
 	ackers := map[mountID]shortcutChildAckHandle{
 		"personal:parent-example-com": mockShortcutChildAckHandle{
-			ackCleanupFn: func(_ context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+			ackCleanupFn: func(_ context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
 				assert.False(t, ack.Ref.IsZero())
 				acked = append(acked, "ack")
-				return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+				return nil
 			},
 		},
 	}
 
-	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, ackers, newParentChildWorkSnapshots())
+	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, ackers)
 
 	require.NoError(t, err)
 	assert.Len(t, removed, 4)
@@ -201,13 +203,13 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsAckFailureA
 	}}
 	ackers := map[mountID]shortcutChildAckHandle{
 		"personal:parent-example-com": mockShortcutChildAckHandle{
-			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
-				return syncshortcut.ShortcutChildWorkSnapshot{}, errors.New("parent store temporarily unavailable")
+			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) error {
+				return errors.New("parent store temporarily unavailable")
 			},
 		},
 	}
 
-	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, ackers, newParentChildWorkSnapshots())
+	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, ackers)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parent store temporarily unavailable")
@@ -238,7 +240,7 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsRequiresLiveParent
 		ackRef:      testShortcutChildAckRef(t, "binding-no-ack"),
 	}}
 
-	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, nil, newParentChildWorkSnapshots())
+	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, nil)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parent mount personal:parent-example-com is unavailable for child artifact cleanup acknowledgement")
@@ -282,15 +284,76 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsEveryFailur
 	}
 	ackers := map[mountID]shortcutChildAckHandle{
 		"personal:parent-example-com": mockShortcutChildAckHandle{
-			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
-				return syncshortcut.ShortcutChildWorkSnapshot{}, errors.New("parent store temporarily unavailable")
+			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) error {
+				return errors.New("parent store temporarily unavailable")
 			},
 		},
 	}
 
-	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, ackers, newParentChildWorkSnapshots())
+	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, ackers)
 
 	require.Error(t, err)
 	assert.EqualError(t, err, "removed shortcut ArtifactFail: discard its unfinished uploads: session store unavailable\n"+
 		"acknowledge child artifact cleanup for mount "+ackFailMountID+": parent store temporarily unavailable")
+}
+
+// Two removed shared folders finish their last sync in one pass, and the drive asks
+// for the cleanup of the first again with that of the second. Each is cleaned up
+// once, after both are released.
+//
+// Validates: R-2.4.8
+//
+//stress:repeat
+func TestRunOnce_CleansUpEachRemovedSharedFolderOnce(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	parent := testStandaloneMount(t, "personal:cleanup-once-example-com", "Parent")
+	namespaceID := parent.CanonicalID.String()
+	var children []syncshortcut.ShortcutChildRunCommand
+	var asked []syncshortcut.ShortcutChildCleanupCommand
+	for _, name := range []string{"One", "Two"} {
+		child := testChildRecord(t, mountID(namespaceID), "binding-"+name, "Shortcuts/"+name)
+		child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
+		children = append(children, child)
+		asked = append(asked, syncshortcut.ShortcutChildCleanupCommand{
+			ChildMountID: child.ChildMountID, DisplayName: name, AckRef: testShortcutChildAckRef(t, "binding-"+name),
+		})
+	}
+
+	cfg := testOrchestratorConfig(t, parent)
+	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
+	orch := NewOrchestrator(cfg)
+	var steps []string
+	orch.artifactCleanup.deleteUploadSessions = func(childMountID string) error {
+		i := slices.IndexFunc(asked, func(c syncshortcut.ShortcutChildCleanupCommand) bool { return c.ChildMountID == childMountID })
+		steps = append(steps, "clean up "+asked[i].DisplayName)
+		return nil
+	}
+	released, cleaned := 0, 0
+	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
+		if req.Mount.kind() != MountKindStandalone {
+			return &mockEngine{report: &syncengine.Report{}}, nil
+		}
+		publish := req.Mount.shortcutChildWorkSink()
+		return &mockEngine{
+			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
+				return &syncengine.Report{}, publish(ctx, processSnapshot(namespaceID, children...))
+			},
+			ackDrainFn: func(ctx context.Context, _ syncshortcut.ShortcutChildDrainAck) error {
+				released++
+				steps = append(steps, "release")
+				return publish(ctx, cleanupRequestSnapshot(namespaceID, asked[:released]...))
+			},
+			ackCleanupFn: func(
+				ctx context.Context, _ syncshortcut.ShortcutChildArtifactCleanupAck,
+			) error {
+				cleaned++
+				return publish(ctx, cleanupRequestSnapshot(namespaceID, asked[cleaned:]...))
+			},
+		}, nil
+	}
+
+	result := orch.RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{})
+
+	require.Len(t, result.Reports, 3)
+	assert.Equal(t, []string{"release", "release", "clean up One", "clean up Two"}, steps)
 }

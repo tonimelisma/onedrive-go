@@ -127,13 +127,13 @@ func TestRunWatch_CleansUpManyRemovedSharedFoldersInOnePass(t *testing.T) {
 			},
 			ackCleanupFn: func(
 				ctx context.Context, _ syncshortcut.ShortcutChildArtifactCleanupAck,
-			) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+			) error {
 				acknowledged++
 				left := cleanupRequestSnapshot(namespaceID, commands[acknowledged:]...)
 				if acknowledged == removed {
 					close(allAcknowledged)
 				}
-				return left, publish(ctx, left)
+				return publish(ctx, left)
 			},
 		}, nil
 	}
@@ -162,8 +162,8 @@ func TestReconcileWatchRunners_AFailedCleanupWarnsOncePerCause(t *testing.T) {
 		engine := blockingWatchEngine()
 		engine.ackCleanupFn = func(
 			context.Context, syncshortcut.ShortcutChildArtifactCleanupAck,
-		) (syncshortcut.ShortcutChildWorkSnapshot, error) {
-			return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+		) error {
+			return nil
 		}
 		return engine, nil
 	}
@@ -190,4 +190,53 @@ func TestReconcileWatchRunners_AFailedCleanupWarnsOncePerCause(t *testing.T) {
 	assert.Equal(t, 2, pass(nil))
 	childWork.receive(parentID, asked)
 	assert.Equal(t, 3, pass(errors.New("access denied")))
+}
+
+// Validates: R-2.4.8
+//
+// A drive finds a new shared folder while it answers that another is cleaned up, and
+// publishes that too: what it published last is what is synced.
+//
+//stress:repeat
+func TestRunWatch_SyncsASharedFolderPublishedDuringACleanup(t *testing.T) {
+	parent := testStandaloneMount(t, "personal:watch-published-last-example-com", "Drive")
+	setupXDGIsolation(t, parent.CanonicalID)
+	namespaceID := parent.CanonicalID.String()
+	added := testChildRecord(t, mountID(namespaceID), "binding-new", "Shortcuts/New")
+	asked := cleanupRequestSnapshot(namespaceID, syncshortcut.ShortcutChildCleanupCommand{
+		ChildMountID: config.ChildMountID(namespaceID, "binding-old"), DisplayName: "Old", AckRef: testShortcutChildAckRef(t, "binding-old"),
+	})
+	cfg := testOrchestratorConfig(t, parent)
+	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
+	orch := NewOrchestrator(cfg)
+	syncing := make(chan struct{})
+	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
+		if req.Mount.kind() != MountKindStandalone {
+			return &mockEngine{runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
+				close(syncing)
+				<-ctx.Done()
+				return ctx.Err()
+			}}, nil
+		}
+		publish := req.Mount.shortcutChildWorkSink()
+		return &mockEngine{
+			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
+				if err := publish(ctx, asked); err != nil {
+					return err
+				}
+				<-ctx.Done()
+				return ctx.Err()
+			},
+			ackCleanupFn: func(ctx context.Context, _ syncshortcut.ShortcutChildArtifactCleanupAck) error {
+				if err := publish(ctx, cleanupRequestSnapshot(namespaceID)); err != nil {
+					return err
+				}
+				return publish(ctx, processSnapshot(namespaceID, added))
+			},
+		}, nil
+	}
+
+	cancel, done := runWatchInBackground(t, orch)
+	synctest.ReceiveWithin(t, syncing, "the new shared folder to sync")
+	synctest.StopWatch(t, cancel, done)
 }
