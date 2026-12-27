@@ -133,12 +133,8 @@ func (o *LocalObserver) runDueRecoveryScan(
 // a deleted root means the watcher is watching nothing. It reports whether a
 // scan ran.
 func (o *LocalObserver) rescanUnlessRootGone(ctx context.Context, tree *synctree.Root) (bool, error) {
-	if !SyncRootExists(tree.Path()) {
-		// Debug: the returned error is reported once by the watch runtime.
-		o.logger.Debug("sync root deleted, stopping watch",
-			slog.String("sync_root", tree.Path()))
-
-		return false, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, errSyncRootDeleted)
+	if err := CheckSyncRoot(tree.Path()); err != nil {
+		return false, err // reported once by the watch runtime
 	}
 
 	scanned := o.runSafetyScan(ctx, tree)
@@ -184,11 +180,8 @@ func (o *LocalObserver) handleWatcherError(
 	}
 
 	// After a watcher error, check that the sync root still exists.
-	if !SyncRootExists(syncRoot) {
-		o.logger.Debug("sync root deleted, stopping watch",
-			slog.String("sync_root", syncRoot))
-
-		return true, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, errSyncRootDeleted)
+	if err := CheckSyncRoot(syncRoot); err != nil {
+		return true, err
 	}
 
 	return false, nil
@@ -798,7 +791,3 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 
 	return true
 }
-
-// errSyncRootDeleted is returned when the sync root directory has been deleted
-// or become inaccessible while a watch was running.
-var errSyncRootDeleted = errors.New("it was deleted or can't be read")

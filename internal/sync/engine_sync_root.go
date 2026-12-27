@@ -25,8 +25,13 @@ func resolveExpectedSyncRoot(
 	tree *synctree.Root,
 	parentIssued *synctree.RootIdentity,
 ) (syncdomain.ResolvedSyncRoot, error) {
+	found, err := tree.RootIdentity()
+	if err != nil {
+		return syncdomain.ResolvedSyncRoot{}, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
+	}
 	if parentIssued != nil {
-		if err := syncdomain.ValidateExpectedSyncRootIdentity(tree, parentIssued, ""); err != nil {
+		err = syncdomain.RefuseOtherSyncRoot(*parentIssued, found, "")
+		if err != nil {
 			return syncdomain.ResolvedSyncRoot{}, err
 		}
 	}
@@ -37,7 +42,7 @@ func resolveExpectedSyncRoot(
 	}
 	if state.SyncRootIdentity != nil {
 		recorded := *state.SyncRootIdentity
-		err = syncdomain.ValidateExpectedSyncRootIdentity(tree, &recorded, errSyncRootRebindHint)
+		err = syncdomain.RefuseOtherSyncRoot(recorded, found, errSyncRootRebindHint)
 		switch {
 		case err == nil && (parentIssued == nil || isMarkedFolder(recorded, *parentIssued)):
 			return syncdomain.ResolvedSyncRoot{Expected: &recorded}, nil
@@ -67,16 +72,12 @@ func resolveExpectedSyncRoot(
 		}
 	}
 
-	current, err := tree.RootIdentity()
-	if err != nil {
-		return syncdomain.ResolvedSyncRoot{}, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
-	}
 	// A marker already on the folder belongs to a binding this state no
 	// longer has (a reset-sync-state or rebind-root): the bind writes a new
 	// one, so the stale token must not become the in-memory expectation.
-	current.Token = ""
+	found.Token = ""
 
-	return syncdomain.ResolvedSyncRoot{Expected: &current, BindPending: true}, nil
+	return syncdomain.ResolvedSyncRoot{Expected: &found, BindPending: true}, nil
 }
 
 // errSyncRootRebindHint is appended to a primary-root mismatch so the user

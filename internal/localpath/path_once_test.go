@@ -56,6 +56,10 @@ func pathOnceCases() []pathOnceCase {
 		},
 		{name: "ReadFile", call: onMissing(func(p string) error { return errOf(ReadFile(p)) }), paths: missingPath, reason: noSuchFile},
 		{name: "Stat", call: onMissing(func(p string) error { return errOf(Stat(p)) }), paths: missingPath, reason: noSuchFile},
+		{
+			name: "CheckDir of a file", paths: filePath, reason: "not a directory",
+			call: func(_ *testing.T, dir string) error { return CheckDir(filepath.Join(dir, "file")) },
+		},
 		{name: "Lstat", call: onMissing(func(p string) error { return errOf(Lstat(p)) }), paths: missingPath, reason: noSuchFile},
 		{
 			name:   "MkdirAll onto a file",
