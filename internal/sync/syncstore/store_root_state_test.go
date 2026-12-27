@@ -217,7 +217,7 @@ func TestSyncStore_markShortcutChildFinalDrainReleasePendingIsDurable(t *testing
 }
 
 // Validates: R-2.4.3, R-2.4.8
-func TestSyncStore_acknowledgeShortcutChildArtifactsPurgedRemovesCleanupPendingRoot(t *testing.T) {
+func TestSyncStore_acknowledgeShortcutChildArtifactCleanupRemovesCleanupPendingRoot(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -233,7 +233,7 @@ func TestSyncStore_acknowledgeShortcutChildArtifactsPurgedRemovesCleanupPendingR
 	}}))
 
 	record := onlyRecord(t, store)
-	changed, err := store.AcknowledgeShortcutChildArtifactsPurged(t.Context(), syncshortcut.ShortcutChildArtifactCleanupAck{
+	changed, err := store.AcknowledgeShortcutChildArtifactCleanup(t.Context(), syncshortcut.ShortcutChildArtifactCleanupAck{
 		Ref: syncshortcut.NewShortcutChildAckRefForTest(&record),
 	})
 	require.NoError(t, err)

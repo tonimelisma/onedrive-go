@@ -1761,6 +1761,28 @@ func runStatusJSONForDrive(t *testing.T, cfgPath string, cid driveid.CanonicalID
 	return drive, syncState, logBuf.String()
 }
 
+// The cause of a failed cleanup of a removed shared folder can hold the ID of the drive
+// that holds it. status --json has the sentence for it, and no cause.
+//
+// Validates: R-2.4.8, R-3.1.6
+func TestStatusCommand_JSONLeavesOutWhyACleanupFails(t *testing.T) {
+	cid, cfgPath := seedDamagedStatusDrive(t)
+	store, err := syncstore.NewSyncStore(t.Context(), config.DriveStatePath(cid), testDriveLogger(t))
+	require.NoError(t, err)
+	record := testShortcutStatusRecord(cid, syncshortcut.ShortcutRootStateRemovedChildCleanupPending)
+	record.StateDetail = "clean up its unfinished uploads: drive " + record.RemoteDriveID.String() + " did not answer"
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{record}))
+	require.NoError(t, store.Close(t.Context()))
+
+	drive, _, _ := runStatusJSONForDrive(t, cfgPath, cid)
+
+	require.Len(t, drive.SharedFolders, 1)
+	assert.Contains(t, drive.SharedFolders[0].StateDetail, "could not be cleaned up yet")
+	encoded, err := json.Marshal(drive)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), record.RemoteDriveID.String())
+}
+
 func assertStatusDriveSyncStateUnreadable(t *testing.T, drive *statusDrive, syncState *syncStateInfo, logs string) {
 	t.Helper()
 

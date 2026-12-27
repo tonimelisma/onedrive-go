@@ -160,8 +160,12 @@ type ShortcutChildDrainAck struct {
 	Ref ShortcutChildAckRef
 }
 
+// ShortcutChildArtifactCleanupAck says how the cleanup of a removed shared folder's sync
+// data ended.
 type ShortcutChildArtifactCleanupAck struct {
 	Ref ShortcutChildAckRef
+	// Failure is why the data is still there, empty when it is gone.
+	Failure string
 }
 
 func NormalizeShortcutChildWorkSnapshot(

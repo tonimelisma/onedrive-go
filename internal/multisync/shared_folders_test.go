@@ -207,18 +207,25 @@ func (s *sharedFolders) driveStatePath() string {
 // told is what status says of the shared folder whose shortcut has that name.
 func (s *sharedFolders) told(name string) string {
 	s.t.Helper()
+
+	return s.view(name).Reason
+}
+
+// view is what status has of the shared folder name.
+func (s *sharedFolders) view(name string) syncshortcut.ShortcutRootStatusView {
+	s.t.Helper()
 	mount := s.cfg.StandaloneMounts[0]
 	views, err := syncstore.ReadShortcutRootStatusSnapshot(
 		s.driveStatePath(), mount.CanonicalID.String(), mount.SyncRoot)
 	require.NoError(s.t, err)
 	for i := range views {
 		if views[i].DisplayName == name {
-			return views[i].Reason
+			return views[i]
 		}
 	}
 	require.Failf(s.t, "no shared folder", "%s", name)
 
-	return ""
+	return syncshortcut.ShortcutRootStatusView{}
 }
 
 // loseStores has every engine start with a new store. What is recorded of the shared

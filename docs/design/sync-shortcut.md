@@ -320,7 +320,7 @@ is asked, so nothing has to be undone when the first one goes
 | `target_unavailable` | the shared folder cannot be read |
 | `removed_final_drain` | the shortcut is gone; the last changes sync |
 | `removed_release_pending` | they have synced; the emptied folder here is removed, and every pass tries. A reason says for the user why it is still here: it cannot be removed, it is where sync does not look, or it is not known where it is |
-| `removed_child_cleanup_pending` | the folder is gone; its sync data is deleted |
+| `removed_child_cleanup_pending` | the folder is gone; its sync data is deleted. When that fails, the acknowledgement brings the cause, which stays in the record's detail until the next try (`TestRunOnce_StatusHasWhyARemovedSharedFolderIsNotCleanedUp`) |
 
 A reason is one the user asked for (`Asked`: a one-way sync, the drive's
 settings, a delete to confirm, a second shortcut to one shared folder) or not.

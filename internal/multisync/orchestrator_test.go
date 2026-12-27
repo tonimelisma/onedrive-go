@@ -2658,7 +2658,7 @@ func (h mockShortcutChildAckHandle) AcknowledgeChildFinalDrain(
 	return h.ackDrainFn(ctx, ack)
 }
 
-func (h mockShortcutChildAckHandle) AcknowledgeChildArtifactsPurged(
+func (h mockShortcutChildAckHandle) AcknowledgeChildArtifactCleanup(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildArtifactCleanupAck,
 ) error {

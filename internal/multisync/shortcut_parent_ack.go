@@ -10,7 +10,7 @@ import (
 // The live parent engine is it; a mount that has no shared folders of its own has none.
 type shortcutChildAckHandle interface {
 	AcknowledgeChildFinalDrain(context.Context, syncshortcut.ShortcutChildDrainAck) error
-	AcknowledgeChildArtifactsPurged(
+	AcknowledgeChildArtifactCleanup(
 		context.Context,
 		syncshortcut.ShortcutChildArtifactCleanupAck,
 	) error

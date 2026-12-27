@@ -228,7 +228,7 @@ func (s *SyncStore) MarkShortcutChildFinalDrainReleasePending(
 	})
 }
 
-func (s *SyncStore) AcknowledgeShortcutChildArtifactsPurged(
+func (s *SyncStore) AcknowledgeShortcutChildArtifactCleanup(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildArtifactCleanupAck,
 ) (bool, error) {
