@@ -41,18 +41,17 @@ const StaleSessionAge = 7 * 24 * time.Hour
 
 // currentSessionVersion is the record version Save writes and the only one
 // Load reads.
-const currentSessionVersion = 4
+const currentSessionVersion = 5
 
 // SessionRecord is the on-disk JSON format for a persisted upload session.
 type SessionRecord struct {
 	Version int    `json:"version"`
 	DriveID string `json:"drive_id"`
 	// LocalPath is the absolute path of the uploaded file.
-	LocalPath  string    `json:"local_path"`
-	MountID    string    `json:"mount_id,omitempty"`
-	SessionURL string    `json:"session_url"`
-	FileHash   string    `json:"file_hash"`
-	CreatedAt  time.Time `json:"created_at"`
+	LocalPath  string `json:"local_path"`
+	MountID    string `json:"mount_id,omitempty"`
+	SessionURL string `json:"session_url"`
+	FileHash   string `json:"file_hash"`
 	// ExpiresAt is the session's expirationDateTime. A session that is gone
 	// before it expired was invalidated, not expired (L-02). Zero when
 	// Graph's answer carried no expiration.
@@ -125,10 +124,6 @@ func (s *SessionStore) Save(driveID, key string, rec *SessionRecord) error {
 
 	rec.Version = currentSessionVersion
 	rec.DriveID = driveID
-
-	if rec.CreatedAt.IsZero() {
-		rec.CreatedAt = time.Now().UTC()
-	}
 
 	data, err := json.Marshal(rec)
 	if err != nil {
