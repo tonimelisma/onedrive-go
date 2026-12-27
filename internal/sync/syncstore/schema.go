@@ -16,7 +16,7 @@ const (
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
 	currentSyncStoreGeneration = 51
-	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
+	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
 		WHERE NOT EXISTS (SELECT 1 FROM store_metadata)`

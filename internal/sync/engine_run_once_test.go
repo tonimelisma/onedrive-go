@@ -981,7 +981,7 @@ func TestNewEngine_RequiresResetForNonSQLiteStateDB(t *testing.T) {
 	require.NoError(t, os.WriteFile(dbPath, []byte("not a sqlite database"), 0o600))
 
 	resetErr := requireIncompatibleStoreEngineError(t, dbPath)
-	assert.Equal(t, syncstore.StateStoreIncompatibleReasonOpenFailed, resetErr.Reason)
+	assert.Equal(t, syncstore.StateStoreIncompatibleReasonCorrupt, resetErr.Reason)
 }
 
 // Validates: R-2.5.5, R-2.5.6
@@ -1010,11 +1010,20 @@ func TestNewEngine_RequiresResetForIncompatibleSchemaStateDB(t *testing.T) {
 func TestNewEngine_RequiresResetForUnsupportedStoreGeneration(t *testing.T) {
 	t.Parallel()
 
-	dbPath := filepath.Join(t.TempDir(), "state.db")
-	createUnsupportedGenerationStateDB(t, dbPath)
+	for name, marker := range map[string]string{
+		"no marker":              `DROP TABLE store_metadata`,
+		"a marker of no version": `INSERT INTO store_metadata (schema_generation) VALUES ('?')`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	resetErr := requireIncompatibleStoreEngineError(t, dbPath)
-	assert.Equal(t, syncstore.StateStoreIncompatibleReasonIncompatibleSchema, resetErr.Reason)
+			dbPath := filepath.Join(t.TempDir(), "state.db")
+			createUnsupportedGenerationStateDB(t, dbPath, marker)
+
+			resetErr := requireIncompatibleStoreEngineError(t, dbPath)
+			assert.Equal(t, syncstore.StateStoreIncompatibleReasonIncompatibleSchema, resetErr.Reason)
+		})
+	}
 }
 
 // Validates: R-2.5.5, R-2.5.8
@@ -1062,7 +1071,7 @@ func createCorruptRemoteStateDB(t *testing.T, dbPath string) {
 	require.NoError(t, file.Close())
 }
 
-func createUnsupportedGenerationStateDB(t *testing.T, dbPath string) {
+func createUnsupportedGenerationStateDB(t *testing.T, dbPath, marker string) {
 	t.Helper()
 
 	db, err := sql.Open("sqlite", syncstore.SqliteFileURI(dbPath, nil))
@@ -1070,7 +1079,7 @@ func createUnsupportedGenerationStateDB(t *testing.T, dbPath string) {
 
 	_, err = db.ExecContext(t.Context(), syncstore.CanonicalSchemaSQLForTest())
 	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), `DROP TABLE store_metadata`)
+	_, err = db.ExecContext(t.Context(), marker)
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 }
