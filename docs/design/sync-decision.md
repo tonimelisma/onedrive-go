@@ -84,6 +84,13 @@ out.
    step touches the item or what is in it, and it still has its name. The other
    side is recorded as seen. An item left alone on both sides is forgotten and
    nothing is deleted.
+   Of an item whose name or place the user changed to one sync leaves alone, the
+   scan knows that it is not at its place (`Entry.Elsewhere`). While OneDrive has it,
+   that changes nothing: the delete there waits for the user. Known not to
+   be here and not on OneDrive, nothing of it is left to remember: it is forgotten with
+   all that was in it (`TestRunOnce_AnItemMovedOutOfReachEndsOnceItIsDeletedOnOneDrive`).
+   What OneDrive still has stays known, as a file deleted here whose delete there is
+   still to be done (`TestRunOnce_ADeleteStillToBeDoneOutlivesItsFolderBeingOutOfReach`).
    An item that a look lacks is gone, unless it may be there all the same
    (`reading.hides`). Everything needed to tell has a date:
    - Here, a part can be out of sight: a folder without permission or with an

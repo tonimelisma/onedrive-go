@@ -637,3 +637,180 @@ func TestRunOnce_MountMissingClearsWhenTheScanNoLongerFindsIt(t *testing.T) {
 	assert.Equal(t, 1, report.RemoteDeletes, "a delete in a folder that is a plain folder again is an ordinary delete")
 	requireNoIssueOfType(t, eng, "Dir", missing.Reason)
 }
+
+// The user gives a synced item a name or a place that sync leaves alone, and then
+// deletes it on OneDrive, as status says for one that is to go. The scan saw that it is
+// not at its place, so neither side has it: sync forgets it, says no more of it, and
+// leaves what the user has where it is. Back at its place it is new, and goes up.
+//
+// Validates: R-6.2.14
+func TestRunOnce_AnItemMovedOutOfReachEndsOnceItIsDeletedOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ synced, movedTo, holds string }{
+		"a folder into an ignored name":           {synced: "Dir", movedTo: "private", holds: "one.txt"},
+		"a folder to a name OneDrive refuses":     {synced: "Dir", movedTo: "Dir.", holds: "one.txt"},
+		"a file to a name OneDrive refuses":       {synced: "a.txt", movedTo: "a:b.txt"},
+		"a file to an ignored name":               {synced: "a.txt", movedTo: ".a.txt"},
+		"a folder with a link to it in its place": {synced: "Dir", movedTo: "../outside", holds: "one.txt"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := seedUnavailableRemote(t)
+			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+				in.ContentFilter = syncdomain.ContentFilterConfig{IgnoreDotfiles: true, IgnoredDirs: []string{"private"}}
+			})
+			runScenarioPass(t, eng)
+			at, moved := filepath.Join(syncRoot, tc.synced), filepath.Join(syncRoot, tc.movedTo)
+			require.NoError(t, os.Rename(at, moved))
+			isLinked := tc.movedTo == "../outside"
+			if isLinked {
+				require.NoError(t, os.Symlink(moved, at))
+			}
+			runScenarioPass(t, eng)
+			requireUnavailableIssue(t, eng, tc.synced)
+			require.Empty(t, remote.deletes, "the copy on OneDrive is kept until the user deletes it")
+			was, err := os.ReadFile(filepath.Join(moved, tc.holds)) //nolint:gosec // the test's own file
+			require.NoError(t, err)
+
+			remote.deleteAt(t, tc.synced)
+			runScenarioPass(t, eng)
+			runScenarioPass(t, eng)
+
+			requireNoIssueOfType(t, eng, tc.synced, syncdomain.IssueLocalUnsyncableReplacement)
+			_, online := remote.itemAt(tc.synced)
+			assert.False(t, online, "nothing is put back on OneDrive")
+			is, err := os.ReadFile(filepath.Join(moved, tc.holds)) //nolint:gosec // the test's own file
+			require.NoError(t, err)
+			assert.Equal(t, string(was), string(is), "what the user has is left as it is")
+
+			if isLinked {
+				require.NoError(t, os.Remove(at))
+			}
+			require.NoError(t, os.Rename(moved, at))
+			runScenarioPass(t, eng)
+			item, online := remote.itemAt(strings.TrimSuffix(tc.synced+"/"+tc.holds, "/"))
+			require.True(t, online, "back at its place it goes up as new")
+			assert.Equal(t, string(was), remote.contents[item.ID])
+		})
+	}
+}
+
+// Another file that OneDrive has at the name of one moved out of reach and deleted there
+// waits for nothing: it comes down, beside what the user has.
+//
+// Validates: R-6.2.14
+func TestRunOnce_ANewFileTakesTheNameOfOneMovedOutOfReach(t *testing.T) {
+	t.Parallel()
+
+	remote := seedUnavailableRemote(t)
+	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+		in.ContentFilter = syncdomain.ContentFilterConfig{IgnoreDotfiles: true}
+	})
+	runScenarioPass(t, eng)
+	at, moved := filepath.Join(syncRoot, "a.txt"), filepath.Join(syncRoot, ".a.txt")
+	require.NoError(t, os.Rename(at, moved))
+	runScenarioPass(t, eng)
+	remote.deleteAt(t, "a.txt")
+	remote.addFile(t, "item-new", "root", "a.txt", "another\n")
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+
+	for file, want := range map[string]string{at: "another\n", moved: "alpha\n"} {
+		content, err := os.ReadFile(file) //nolint:gosec // the test's own file
+		require.NoError(t, err)
+		assert.Equal(t, want, string(content))
+	}
+}
+
+// A file deleted here is remembered as long as OneDrive has it, also while the folder it
+// was in is away from its place. Back at its place the folder brings no deleted file
+// again, and the delete is carried out once it can be.
+//
+// Validates: R-6.2.14
+func TestRunOnce_ADeleteStillToBeDoneOutlivesItsFolderBeingOutOfReach(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		mode    syncdomain.SyncMode
+		deleted int
+	}{
+		"the run does not change OneDrive":   {mode: syncdomain.SyncDownloadOnly, deleted: 1},
+		"the deletes wait for the user's go": {mode: syncdomain.SyncBidirectional, deleted: 60},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := seedUnavailableRemote(t)
+			var deleted []string
+			for i := range tc.deleted {
+				file := fmt.Sprintf("f%02d.txt", i)
+				remote.addFile(t, "item-"+file, "item-dir", file, file)
+				deleted = append(deleted, file)
+			}
+			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+				in.ContentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"private"}}
+			})
+			pass := func(mode syncdomain.SyncMode, opts RunOptions) {
+				report, err := eng.RunOnce(t.Context(), mode, opts)
+				require.NoError(t, err)
+				require.Zero(t, report.Failed, "errors: %v", report.Errors)
+			}
+			runScenarioPass(t, eng)
+			dir, away := filepath.Join(syncRoot, "Dir"), filepath.Join(syncRoot, "private")
+			for _, file := range deleted {
+				require.NoError(t, os.Remove(filepath.Join(dir, file)))
+			}
+			pass(tc.mode, RunOptions{})
+			require.NoError(t, os.Rename(dir, away))
+			pass(tc.mode, RunOptions{})
+			requireUnavailableIssue(t, eng, "Dir")
+			require.NoError(t, os.Rename(away, dir))
+			pass(tc.mode, RunOptions{})
+
+			require.Empty(t, remote.deletes, "the deletes are still to be done")
+			for _, file := range deleted {
+				require.NoFileExists(t, filepath.Join(dir, file), "what the user deleted does not come back")
+			}
+
+			pass(syncdomain.SyncBidirectional, RunOptions{ConfirmDeletes: true})
+			assert.Len(t, remote.deletes, tc.deleted, "the deletes are carried out")
+			assert.FileExists(t, filepath.Join(dir, "two.txt"))
+			_, online := remote.itemAt("Dir/two.txt")
+			assert.True(t, online)
+		})
+	}
+}
+
+// What is in a folder that cannot be read may still be there. Deleted on OneDrive
+// meanwhile, it stays here until the folder can be read, and only then goes.
+//
+// Validates: R-6.2.14
+func TestRunOnce_FilesInAnUnreadableFolderAreJudgedOnceItCanBeRead(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+
+	remote := seedUnavailableRemote(t)
+	eng, syncRoot := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	dir := filepath.Join(syncRoot, "Dir")
+	require.NoError(t, os.Chmod(dir, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(dir, 0o700)) }) //nolint:gosec // a folder has to be entered
+	remote.deleteAt(t, "Dir/one.txt")
+	for range 3 {
+		runScenarioPass(t, eng)
+	}
+
+	require.NoError(t, os.Chmod(dir, 0o700))                   //nolint:gosec // as above
+	content, err := os.ReadFile(filepath.Join(dir, "one.txt")) //nolint:gosec // the test's own file
+	require.NoError(t, err, "it is kept while nobody could look")
+	assert.Equal(t, "one\n", string(content))
+	runScenarioPass(t, eng)
+	assert.NoFileExists(t, filepath.Join(dir, "one.txt"), "the delete on OneDrive is carried out")
+	assert.FileExists(t, filepath.Join(dir, "two.txt"))
+	_, online := remote.itemAt("Dir/one.txt")
+	assert.False(t, online)
+}

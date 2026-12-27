@@ -23,6 +23,10 @@ type Entry struct {
 	// it is filtered, unreadable, or its name is one a side cannot hold
 	// beside another. It still occupies its name.
 	LeftAlone bool
+	// Elsewhere says of an entry here that is left alone that it only stands for an
+	// item known not to be at its place any more: the user took it where sync does
+	// not go, or put something in its place that sync cannot use.
+	Elsewhere bool
 	// Shared says that the entry, which is left alone too, belongs to a shared
 	// folder, which another engine syncs: it is none of the drive's own items.
 	Shared bool
@@ -105,6 +109,10 @@ type row struct {
 	anew bool
 	// leftAlone says on which side the item's entry is one sync leaves alone.
 	leftAlone [sides]bool
+	// elsewhere says that the item, or a folder it is in, is not at its place here
+	// (Entry.Elsewhere). Its delete on OneDrive waits for the user, and with nothing
+	// there either it is forgotten.
+	elsewhere bool
 }
 
 // Seen is what the sides hold, by item.
@@ -432,7 +440,7 @@ func (r *reading) takeIn() {
 		}
 		place, known := n.place()
 		if n.LeftAlone {
-			n.row.frozen, n.row.leftAlone[r.side] = true, true
+			n.row.frozen, n.row.leftAlone[r.side], n.row.elsewhere = true, true, n.Elsewhere
 			r.taken[r.side][slotOf(place)] = known
 
 			continue // the side keeps its old facts, its old place among them
@@ -522,12 +530,12 @@ func (r *reading) letsGo() bool { return r.side == Here && r.known.Releasing }
 // takeInAbsence records that the side did not show x.
 func (r *reading) takeInAbsence(x *row) {
 	held, begun := &x.Sides[r.side], x.Sides[r.side].Begun
-	hidden, leftAlone := r.hides(held)
+	hidden, in := r.hides(held)
 	switch {
 	case r.letsGo():
 		x.Agreed, *held = nil, Held{}
-	case leftAlone, r.raced[held.Facts.ID]:
-		x.frozen, x.leftAlone[r.side] = true, leftAlone
+	case in.leftAlone[r.side], r.raced[held.Facts.ID]:
+		x.frozen, x.leftAlone[r.side], x.elsewhere = true, in.leftAlone[r.side], in.elsewhere
 	case held.Presence == None:
 		if r.side == Here { // on OneDrive the request may still arrive (dropMakes)
 			held.Begun = nil
@@ -554,12 +562,13 @@ func (r *reading) dropMakes() {
 	}
 }
 
-// hides reports whether an item this look lacks may be there all the same, or is
-// in something sync leaves alone. It, or a folder it is in, may be in a part
-// that went out of sight no earlier than it did. Or it, or the topmost folder
-// that is missing with it, was written by sync so late that OneDrive need not
-// show it yet, not even to a direct read. Anything else that a look lacks is gone.
-func (r *reading) hides(held *Held) (hidden, leftAlone bool) {
+// hides reports whether an item this look lacks may be there all the same, and the
+// lowest folder on its way up that the look has, an empty row for the synced folder.
+// It, or a folder it is in, may be in a part that went out of sight no earlier than it
+// did. Or it, or the topmost folder that is missing with it, was written by sync so
+// late that OneDrive need not show it yet, not even to a direct read. Anything else
+// that a look lacks is gone, unless that folder is one sync leaves alone.
+func (r *reading) hides(held *Held) (hidden bool, in *row) {
 	late := false
 	for range r.rows {
 		has := held.Presence == Has
@@ -568,12 +577,12 @@ func (r *reading) hides(held *Held) (hidden, leftAlone bool) {
 		place, _ := held.Stood()
 		up := r.by[place.Parent]
 		if up == nil || r.of[up.Key] != nil {
-			return hidden || late, up != nil && up.leftAlone[r.side]
+			return hidden || late, cmp.Or(up, &row{})
 		}
 		held = &up.Sides[r.side]
 	}
 
-	return hidden || late, false
+	return hidden || late, &row{}
 }
 
 // mayLack reports whether sync changed the item, or began to, so late that
