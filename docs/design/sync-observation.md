@@ -153,15 +153,25 @@ Important properties:
   would replay the same deletes on every poll
   (`TestWatch_OnlyUnrecoverableDeletes_AdvancesToken`). Only items without an ID,
   and the root folder itself, are no items
-- an incremental window that deletes a folder the store holds makes the
+- an incremental window that deletes a folder, or what may be one, makes the
   full refresh due within 15 minutes (`CommitObservationWindow`,
   `FullRefreshAfterFolderDeleteDelay`; deferred so a burst of folder deletions
   shares one enumeration and refreshes stay that far apart). Delta reports a
   deleted folder alone (R-2.17.2), and that also hides an item moved into the
   folder in the same window: its row stayed at the old path as a ghost and its
-  synced local copy was never deleted. OneDrive is asked about what
-  the full refresh lacks before anything is deleted. The echo of a folder this client deleted
-  is already gone from the store and costs nothing. A window that puts an item at
+  synced local copy was never deleted. The folder can have been made in that window
+  too, so that nothing was ever seen of it, and its report need not say that it is a
+  folder (`TypeUnknown`): whether OneDrive's does is unknown (graph-api-quirks.md, "A
+  Deletion May Not Say What Was Deleted"). So the question is what is known to be a file:
+  an item is what it was seen as here, else what its report calls it, and any answer but
+  "a file" brings the refresh forward (`sqlHidesDeletes`,
+  `TestStoreItems_AFolderDeletedOnOneDriveHidesDeletes`,
+  `TestStoreItems_ADeletionThatDoesNotSayWhatWasDeletedMayHideDeletes`,
+  `TestRunOnce_AFileMovedIntoADeletedFolderOfASharedFolderIsDeletedHere`). If OneDrive
+  names no kind, a file made and deleted between two polls costs one refresh as well, at
+  most one in 15 minutes. OneDrive is asked about what
+  the full refresh lacks before anything is deleted. The echo of an item this client deleted
+  is known as sync's own and costs nothing, whatever it says. A window that puts an item at
   the path another one is recorded at, and says nothing of that one, makes the
   full refresh due as soon. The store decides it, from the window it just applied
   (`CommitObservationWindow`, `windowMissesADelete`): it owns the rule that
@@ -321,7 +331,7 @@ It owns:
 - what the report leaves out: a missing name, parent or type facet is recorded
   as missing (`ParentUnknown`, `TypeUnknown`), never guessed (R-2.4.16). Read as a file, a sparse
   update of a synced folder would delete the local folder. A negative size is
-  unknown (`SizeUnknown`)
+  unknown (`SizeUnknown`). A deletion that names no kind says so by the same flag
 - that sync touches neither an item nor anything in it (`ObservedItem.LeftAlone`):
   what is no ordinary file or folder (`graph.Item.SpecialKind`: the Personal
   Vault, R-2.4.7, a package such as a OneNote notebook, a bundle such as an

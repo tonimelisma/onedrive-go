@@ -60,7 +60,7 @@ type Item struct {
 	IsDeleted       bool
 	IsPackage       bool // OneNote packages — sync should skip these
 	IsBundle        bool // bundle facet (photo albums and other collections) — sync skips these too
-	// TypeFacetMissing marks a non-deleted item that carries none of the
+	// TypeFacetMissing marks an item, deleted or not, that carries none of the
 	// facets that say what it is (file, folder, root, package, bundle,
 	// remoteItem). Its kind is unknown, never "file" by default.
 	TypeFacetMissing bool
