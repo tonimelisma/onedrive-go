@@ -57,12 +57,10 @@ func TestShortcutCleanupRemovesTheEmptyFileOfAnUnfinishedUpload(t *testing.T) {
 	childMountID := config.ChildMountID(parent, "binding-unfinished")
 	statePath := config.MountStatePathForDataDir(cfg.DataDir, childMountID)
 	writeKilledUploadStore(t, statePath)
-	cleanups, err := shortcutChildArtifactCleanups(map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
-		parent: {CleanupCommands: []syncshortcut.ShortcutChildCleanupCommand{{
-			ChildMountID: childMountID, DisplayName: "Team", RemoteDriveID: "00000000000000ff",
-			AckRef: testShortcutChildAckRef(t, "binding-unfinished"),
-		}}},
-	})
+	cleanups, err := shortcutChildArtifactCleanups(parent, []syncshortcut.ShortcutChildCleanupCommand{{
+		ChildMountID: childMountID, DisplayName: "Team", RemoteDriveID: "00000000000000ff",
+		AckRef: testShortcutChildAckRef(t, "binding-unfinished"),
+	}})
 	require.NoError(t, err)
 	ackers := map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{
 		ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {

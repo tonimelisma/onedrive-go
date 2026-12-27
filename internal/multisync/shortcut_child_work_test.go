@@ -233,12 +233,12 @@ func TestReceiveParentChildWorkSnapshot_UsesParentCleanupRequests(t *testing.T) 
 	require.Len(t, publication.CleanupCommands, 1)
 	assert.Equal(t, config.ChildMountID(parent.id().String(), "binding-old"), publication.CleanupCommands[0].ChildMountID)
 
-	decisions, err := buildRuntimeWorkForParents(
+	decisions := buildRuntimeWorkForParents(
 		[]*mountSpec{parent},
 		cache.forParents([]*mountSpec{parent}),
 		t.TempDir(),
 	)
-	require.NoError(t, err)
+	require.Empty(t, decisions.Broken)
 	require.Len(t, decisions.Mounts, 1)
 	require.Len(t, decisions.CleanupChildren, 1)
 	assert.Equal(t, config.ChildMountID(parent.id().String(), "binding-old"), decisions.CleanupChildren[0].mountID)
@@ -263,7 +263,7 @@ func TestParentCleanupRequestUsesExplicitArtifactScope(t *testing.T) {
 
 	parent := testParentMountSpec()
 	requestedMountID := config.ChildMountID(parent.id().String(), "binding-cleanup")
-	decisions, err := buildRuntimeWorkForParents(
+	decisions := buildRuntimeWorkForParents(
 		[]*mountSpec{parent},
 		map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
 			parent.id(): cleanupRequestSnapshot(
@@ -278,7 +278,7 @@ func TestParentCleanupRequestUsesExplicitArtifactScope(t *testing.T) {
 		t.TempDir(),
 	)
 
-	require.NoError(t, err)
+	require.Empty(t, decisions.Broken)
 	require.Len(t, decisions.CleanupChildren, 1)
 	assert.Equal(t, requestedMountID, decisions.CleanupChildren[0].mountID)
 	assert.Equal(t, "Published", decisions.CleanupChildren[0].displayName)
@@ -311,7 +311,7 @@ func TestParentCleanupRequestRequiresExplicitArtifactScope(t *testing.T) {
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := buildRuntimeWorkForParents(
+			work := buildRuntimeWorkForParents(
 				[]*mountSpec{parent},
 				map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
 					parent.id(): cleanupRequestSnapshot(parent.id().String(), tt.request),
@@ -319,8 +319,7 @@ func TestParentCleanupRequestRequiresExplicitArtifactScope(t *testing.T) {
 				t.TempDir(),
 			)
 
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), tt.want)
+			require.ErrorContains(t, work.Broken[parent.id()], tt.want)
 		})
 	}
 }
@@ -353,12 +352,12 @@ func TestBuildRuntimeWorkFromParentChildWorkSnapshot_DoesNotClassifyDuplicateAut
 	second := testChildRecord(t, parent.id(), "binding-b", "Shortcuts/B")
 	cache.receive(parent.id(), processSnapshot(parent.id().String(), first, second))
 
-	decisions, err := buildRuntimeWorkForParents(
+	decisions := buildRuntimeWorkForParents(
 		[]*mountSpec{parent},
 		cache.forParents([]*mountSpec{parent}),
 		t.TempDir(),
 	)
-	require.NoError(t, err)
+	require.Empty(t, decisions.Broken)
 	assert.Len(t, decisions.Mounts, 3)
 	assert.Empty(t, decisions.Skipped)
 }
@@ -382,12 +381,12 @@ func TestBuildRuntimeWorkFromParentChildWorkSnapshot_StandaloneContentRootRunsBe
 	child := testChildRecord(t, parent.id(), "binding-a", "Shortcuts/A")
 	cache.receive(parent.id(), processSnapshot(parent.id().String(), child))
 
-	decisions, err := buildRuntimeWorkForParents(
+	decisions := buildRuntimeWorkForParents(
 		[]*mountSpec{parent, standalone},
 		cache.forParents([]*mountSpec{parent, standalone}),
 		t.TempDir(),
 	)
-	require.NoError(t, err)
+	require.Empty(t, decisions.Broken)
 	assert.Len(t, decisions.Mounts, 3)
 	assert.Empty(t, decisions.Skipped)
 }

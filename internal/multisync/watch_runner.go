@@ -272,7 +272,7 @@ func (o *Orchestrator) handleWatchRunnerEvent(
 			)
 			return nil
 		}
-		return o.reconcileWatchRunnersForParent(ctx, event.mountID, event.parentSnapshot, mode, opts, runners, runnerEvents, childWork)
+		return o.reconcileWatchRunners(ctx, mode, opts, runners, runnerEvents, childWork)
 	}
 
 	wr := runners[event.mountID]
@@ -294,10 +294,7 @@ func (o *Orchestrator) handleWatchRunnerEvent(
 		return err
 	}
 	if wr.mount != nil && wr.mount.kind() == MountKindStandalone {
-		childWork.forget(event.mountID)
-		if _, err := o.stopChildWatchRunnersForParent(ctx, runners, event.mountID); err != nil {
-			return err
-		}
+		childWork.forget(event.mountID) // the pass below stops its shared folders
 	}
 
 	var drainErr error

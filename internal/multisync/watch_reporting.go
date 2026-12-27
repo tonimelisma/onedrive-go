@@ -78,22 +78,11 @@ func (o *Orchestrator) clockNow() time.Time {
 	return o.now()
 }
 
-// startAnnounceScope says whether a pass looked at every selected mount, so
-// that a mount missing from its results has stopped failing.
-type startAnnounceScope int
-
-const (
-	// startAnnouncePartial passes cover one parent's children only.
-	startAnnouncePartial startAnnounceScope = iota
-	// startAnnounceFull passes cover the whole selected mount set.
-	startAnnounceFull
-)
-
 // emitStartWarning tells the CLI about mounts that failed to start, but only
 // about failures it has not announced yet or whose reason changed. A mount
-// that starts, is paused, or (after a full pass) no longer appears among the
+// that starts, is paused, or no longer appears among the
 // failures is forgotten, so a later failure is announced again.
-func (o *Orchestrator) emitStartWarning(results []MountStartupResult, scope startAnnounceScope) {
+func (o *Orchestrator) emitStartWarning(results []MountStartupResult) {
 	reports := o.watchReports()
 	seen := make(map[string]struct{}, len(results))
 	fresh := make([]MountStartupResult, 0, len(results))
@@ -117,18 +106,16 @@ func (o *Orchestrator) emitStartWarning(results []MountStartupResult, scope star
 		fresh = append(fresh, *result)
 	}
 
-	if scope == startAnnounceFull {
-		for key := range reports.announcedStartFailures {
-			if _, ok := seen[key]; ok {
-				continue
-			}
-			// A runner waiting out its restart backoff makes no start
-			// attempt and so produces no result; it has not recovered.
-			if o.runnerRestartPending(mountID(key)) {
-				continue
-			}
-			delete(reports.announcedStartFailures, key)
+	for key := range reports.announcedStartFailures {
+		if _, ok := seen[key]; ok {
+			continue
 		}
+		// A runner waiting out its restart backoff makes no start
+		// attempt and so produces no result; it has not recovered.
+		if o.runnerRestartPending(mountID(key)) {
+			continue
+		}
+		delete(reports.announcedStartFailures, key)
 	}
 
 	if len(fresh) == 0 || o.cfg.StartWarning == nil {

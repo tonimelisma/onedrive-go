@@ -16,11 +16,8 @@ func (o *Orchestrator) buildRuntimeWorkSet(
 	if err != nil {
 		return nil, err
 	}
-	decisions, err := buildRuntimeWorkForParents(parents, childWork.forParents(parents), o.cfg.DataDir)
-	if err != nil {
-		return nil, err
-	}
-	decisions.CleanupScopeAllParents = true
+	decisions := buildRuntimeWorkForParents(parents, childWork.forParents(parents), o.cfg.DataDir)
+	decisions.CleanupScopeAllParents = len(decisions.Broken) == 0
 	decisions.Skipped = initialStartup
 
 	return decisions, nil
@@ -32,7 +29,9 @@ func (o *Orchestrator) buildRuntimeWorkForParentSnapshot(
 	parent *mountSpec,
 	snapshot syncshortcut.ShortcutChildWorkSnapshot,
 ) (*runtimeWorkSet, error) {
-	return buildRuntimeWorkForParents([]*mountSpec{parent}, map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
+	work := buildRuntimeWorkForParents([]*mountSpec{parent}, map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
 		parent.id(): syncshortcut.NormalizeShortcutChildWorkSnapshot(parent.id().String(), snapshot),
 	}, o.cfg.DataDir)
+
+	return work, work.Broken[parent.id()]
 }

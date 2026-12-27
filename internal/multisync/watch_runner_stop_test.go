@@ -157,7 +157,7 @@ func TestHandleWatchRunnerEvent_EventFromReplacedFinalDrainChildIsIgnored(t *tes
 // Validates: R-6.3.9, R-2.4.8
 //
 //stress:repeat
-func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.T) {
+func TestApplyWatchMountSet_NormalToFinalDrainRestartsChild(t *testing.T) {
 	parent := testStandaloneMount(t, "personal:normal-to-drain-example-com", "NormalToDrain")
 	setupXDGIsolation(t, parent.CanonicalID)
 
@@ -172,12 +172,12 @@ func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.
 
 	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
-	oldDecisions, err := buildRuntimeWorkForParents(parentMounts, testParentSnapshots(&parent, normal), cfg.DataDir)
-	require.NoError(t, err)
+	oldDecisions := buildRuntimeWorkForParents(parentMounts, testParentSnapshots(&parent, normal), cfg.DataDir)
+	require.Empty(t, oldDecisions.Broken)
 	nextParentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
-	nextDecisions, err := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, draining), cfg.DataDir)
-	require.NoError(t, err)
+	nextDecisions := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, draining), cfg.DataDir)
+	require.Empty(t, nextDecisions.Broken)
 
 	var normalMount *mountSpec
 	for i := range oldDecisions.Mounts {
@@ -191,6 +191,7 @@ func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.
 	normalDone := make(chan struct{})
 	stops := 0
 	runners := map[mountID]*watchRunner{
+		parentID: handMadeRunner(parentMounts[0], true),
 		normalMount.id(): {
 			mount:  normalMount,
 			engine: &mockEngine{},
@@ -214,10 +215,9 @@ func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.
 		}, nil
 	}
 
-	stopped, started, _, err := orch.applyWatchMountSetForParent(
+	stopped, started, _, err := orch.applyWatchMountSet(
 		t.Context(),
 		runners,
-		parentID,
 		nextDecisions,
 		syncdomain.SyncBidirectional,
 		syncengine.WatchOptions{},
@@ -404,10 +404,9 @@ func (f *stuckStopFixture) applyConfiguredSet(ctx context.Context, runners map[m
 // applyEmptyParentSnapshot applies a snapshot of the fixture drive that
 // lists no shortcut, as its runner publishes once the shortcut is gone.
 func (f *stuckStopFixture) applyEmptyParentSnapshot(ctx context.Context, runners map[mountID]*watchRunner) error {
-	stopped, _, _, err := f.orch.applyWatchMountSetForParent(ctx, runners, f.parent.id(), &runtimeWorkSet{},
-		syncdomain.SyncBidirectional, syncengine.WatchOptions{}, make(chan watchRunnerEvent, 4), f.childWork)
-	f.stopped += stopped
-	return err
+	f.childWork.receive(f.parent.id(), processSnapshot(f.parent.id().String()))
+
+	return f.applyConfiguredSet(ctx, runners)
 }
 
 func (f *stuckStopFixture) handle(ctx context.Context, runners map[mountID]*watchRunner, event watchRunnerEvent) error {

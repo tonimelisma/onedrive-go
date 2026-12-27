@@ -1275,8 +1275,8 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 
 	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
-	decisions, err := buildRuntimeWorkForParents(parentMounts, childWork.forParents(parentMounts), cfg.DataDir)
-	require.NoError(t, err)
+	decisions := buildRuntimeWorkForParents(parentMounts, childWork.forParents(parentMounts), cfg.DataDir)
+	require.Empty(t, decisions.Broken)
 	var parentMount, childMount *mountSpec
 	for i := range decisions.Mounts {
 		if decisions.Mounts[i].id().String() == parent.CanonicalID.String() {
@@ -1346,8 +1346,8 @@ func TestHandleFinalDrainWatchRunnerEvent_SaysNothingOfADrainStillRunning(t *tes
 
 	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
-	decisions, err := buildRuntimeWorkForParents(parentMounts, childWork.forParents(parentMounts), cfg.DataDir)
-	require.NoError(t, err)
+	decisions := buildRuntimeWorkForParents(parentMounts, childWork.forParents(parentMounts), cfg.DataDir)
+	require.Empty(t, decisions.Broken)
 	at := slices.IndexFunc(decisions.Mounts, func(mount *mountSpec) bool { return mount.id().String() == ended.ChildMountID })
 	require.NotEqual(t, -1, at)
 
@@ -2073,7 +2073,7 @@ func shortcutSnapshot(
 // Validates: R-2.4
 //
 //stress:repeat
-func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
+func TestHandleWatchRunnerEvent_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 	firstParent := testStandaloneMount(t, "personal:watch-scope-a-example-com", "ScopeA")
 	secondParent := testStandaloneMount(t, "personal:watch-scope-b-example-com", "ScopeB")
 	setupXDGIsolation(t, firstParent.CanonicalID, secondParent.CanonicalID)
@@ -2091,12 +2091,12 @@ func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
 
 	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
-	initialDecisions, err := buildRuntimeWorkForParents(
+	initialDecisions := buildRuntimeWorkForParents(
 		parentMounts,
 		childWork.forParents(parentMounts),
-		t.TempDir(),
+		cfg.DataDir,
 	)
-	require.NoError(t, err)
+	require.Empty(t, initialDecisions.Broken)
 
 	var firstOldMount, secondChildMount *mountSpec
 	for i := range initialDecisions.Mounts {
@@ -2117,7 +2117,10 @@ func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
 	events := make([]string, 0)
 	firstDone := make(chan struct{})
 	secondDone := make(chan struct{})
+	firstParentID := parentMounts[0].id()
 	runners := map[mountID]*watchRunner{
+		firstParentID:        handMadeRunner(parentMounts[0], false),
+		parentMounts[1].id(): handMadeRunner(parentMounts[1], false),
 		firstOldMount.id(): {
 			mount:  firstOldMount,
 			engine: &mockEngine{},
@@ -2149,10 +2152,9 @@ func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
 		return &mockEngine{}, nil
 	}
 
-	require.NoError(t, orch.reconcileWatchRunnersForParent(
+	require.NoError(t, orch.handleWatchRunnerEvent(
 		t.Context(),
-		mountID(firstParent.CanonicalID.String()),
-		nextSnapshot,
+		watchRunnerEvent{mountID: firstParentID, generation: 1, parentSnapshot: nextSnapshot, parentSnapshotChanged: true},
 		syncdomain.SyncBidirectional,
 		syncengine.WatchOptions{},
 		runners,
@@ -2277,15 +2279,15 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 	require.NoError(t, err)
 	child := testPublishedShortcutChild(t)
 	child.Engine.LocalRootIdentity = &synctree.RootIdentity{Device: 1, Inode: 2}
-	oldDecisions, err := buildRuntimeWorkForParents(parentMounts, testParentSnapshots(&parent, child), t.TempDir())
-	require.NoError(t, err)
+	oldDecisions := buildRuntimeWorkForParents(parentMounts, testParentSnapshots(&parent, child), t.TempDir())
+	require.Empty(t, oldDecisions.Broken)
 
 	nextChild := child
 	nextChild.Engine.LocalRootIdentity = &synctree.RootIdentity{Device: 3, Inode: 4}
 	nextParentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
-	newDecisions, err := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, nextChild), t.TempDir())
-	require.NoError(t, err)
+	newDecisions := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, nextChild), t.TempDir())
+	require.Empty(t, newDecisions.Broken)
 
 	var oldChildMount *mountSpec
 	for i := range oldDecisions.Mounts {
@@ -2299,6 +2301,7 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 	events := make([]string, 0)
 	oldDone := make(chan struct{})
 	runners := map[mountID]*watchRunner{
+		parentMounts[0].id(): handMadeRunner(parentMounts[0], true), // no shared folder syncs without its drive
 		oldChildMount.id(): {
 			mount:  oldChildMount,
 			engine: &mockEngine{},
@@ -2334,7 +2337,7 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 
 	assert.Empty(t, summarizeStartupResults(startResults).SkippedResults())
 	assert.Equal(t, 1, stopped)
-	assert.Equal(t, 2, started)
+	assert.Equal(t, 1, started)
 	assert.Equal(t, []string{"stop-child", "start-child"}, events)
 
 	cancel()

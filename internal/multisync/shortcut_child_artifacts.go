@@ -162,36 +162,29 @@ func newShortcutChildArtifactCleanupExecutor(
 }
 
 func shortcutChildArtifactCleanups(
-	snapshots map[mountID]syncshortcut.ShortcutChildWorkSnapshot,
+	parentID mountID, commands []syncshortcut.ShortcutChildCleanupCommand,
 ) ([]shortcutChildArtifactCleanup, error) {
-	if len(snapshots) == 0 {
-		return nil, nil
-	}
-
-	cleanups := make([]shortcutChildArtifactCleanup, 0)
-	for parentID, snapshot := range snapshots {
-		namespaceID := parentID.String()
-		for i := range snapshot.CleanupCommands {
-			request := snapshot.CleanupCommands[i]
-			if request.AckRef.IsZero() {
-				return nil, fmt.Errorf("parent cleanup request from %s is missing acknowledgement reference", namespaceID)
-			}
-			childMountID := request.ChildMountID
-			if childMountID == "" {
-				return nil, errors.New("parent cleanup request is missing child mount ID")
-			}
-			cleanups = append(cleanups, shortcutChildArtifactCleanup{
-				mountID:       childMountID,
-				namespaceID:   namespaceID,
-				ackRef:        request.AckRef,
-				displayName:   request.DisplayName,
-				remoteDriveID: driveid.New(request.RemoteDriveID),
-			})
+	cleanups := make([]shortcutChildArtifactCleanup, 0, len(commands))
+	for i := range commands {
+		request := &commands[i]
+		if request.AckRef.IsZero() {
+			return nil, fmt.Errorf("parent cleanup request from %s is missing acknowledgement reference", parentID)
 		}
+		if request.ChildMountID == "" {
+			return nil, errors.New("parent cleanup request is missing child mount ID")
+		}
+		cleanups = append(cleanups, shortcutChildArtifactCleanup{
+			mountID:       request.ChildMountID,
+			namespaceID:   parentID.String(),
+			ackRef:        request.AckRef,
+			displayName:   request.DisplayName,
+			remoteDriveID: driveid.New(request.RemoteDriveID),
+		})
 	}
 	sort.Slice(cleanups, func(i, j int) bool {
 		return cleanups[i].mountID < cleanups[j].mountID
 	})
+
 	return cleanups, nil
 }
 

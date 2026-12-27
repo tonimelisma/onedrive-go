@@ -264,7 +264,7 @@ func (o *Orchestrator) startWatchRuntime(
 			slog.Int("paused", startSummary.PausedCount()),
 		)
 	}
-	o.emitStartWarning(startResults, startAnnounceFull)
+	o.emitStartWarning(startResults)
 
 	return startResults, nil
 }
