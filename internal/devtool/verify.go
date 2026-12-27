@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -183,44 +183,6 @@ type verifySummaryCollector struct {
 	stepLogs *stepLogs
 }
 
-type verifyPlan struct {
-	runPublicChecks bool
-	runQuickChecks  bool
-	runLint         bool
-	// lintChangedOnly lints only the packages changed against origin/main and
-	// their direct importers (lintChangedPackages): the pr profile's local check.
-	lintChangedOnly bool
-	// runChangedTests runs format, the repository rules and the short tests of
-	// the packages changed against origin/main (changedTestPackages), and no
-	// build, vet or other package's tests: the pr profile's local check.
-	runChangedTests bool
-	// runE2E runs a live lane: the pull request's, or with runE2EFull the
-	// nightly's, which holds the pull request's tests too.
-	runE2E         bool
-	runE2EFull     bool
-	runIntegration bool
-	runStress      bool
-	runRace        bool
-	runSeeds       bool
-	runFailedTest  bool
-	// checkFormat makes the format step list instead of rewrite (--check-format).
-	checkFormat bool
-	// lintPasses are the golangci-lint passes of the lint step: every pass,
-	// or the one --lint-pass names.
-	lintPasses []lintPass
-}
-
-// setCheckFormat applies --check-format, which only a plan with a format step
-// takes.
-func (p *verifyPlan) setCheckFormat(checkFormat bool) error {
-	if checkFormat && !p.runPublicChecks && !p.runQuickChecks && !p.runChangedTests {
-		return errors.New("--check-format applies to the profiles with a format step: public, pr and quick")
-	}
-	p.checkFormat = checkFormat
-
-	return nil
-}
-
 func RunVerify(ctx context.Context, runner commandRunner, opts *VerifyOptions) (runErr error) {
 	host := defaultTestUserHost()
 	if opts.testUserHost != nil {
@@ -258,22 +220,34 @@ func runVerifyProfileWithEnv(
 		profile = VerifyPR
 	}
 
-	plan, err := resolveVerifyPlan(profile)
+	shard, err := parseVerifyShard(opts.Shard)
 	if err != nil {
 		return err
 	}
-	shard, err := applyVerifyFlags(&plan, opts)
+	lintPasses, err := resolveLintPasses(opts.LintPass)
 	if err != nil {
 		return err
+	}
+	coverage := &coverageGate{}
+	plan, err := resolveVerifyPlan(profile, &verifyStepInputs{
+		opts: opts, shard: shard, lintPasses: lintPasses, coverage: coverage,
+	})
+	if err != nil {
+		return err
+	}
+	if flagErr := plan.checkFlags(opts); flagErr != nil {
+		return flagErr
 	}
 	toolchain, err := pinnedGoToolchain(opts.RepoRoot)
 	if err != nil {
 		return err
 	}
-	env := withPinnedToolchain(baseEnv, toolchain)
 
 	stdout, stderr := resolveVerifyWriters(opts)
-	effectiveE2ELogDir := resolvedE2ELogDir(opts.E2ELogDir, plan)
+	effectiveE2ELogDir := opts.E2ELogDir
+	if plan.has(authPreflightStepName) {
+		effectiveE2ELogDir = liveLogDir(opts)
+	}
 	collector := newVerifySummaryCollector(profile, stdout, stderr, opts.SummaryJSONPath, effectiveE2ELogDir)
 	stdout, stderr = collector.keepStepLogs(
 		newStepLogs(resolveVerifyLogDir(opts.VerifyLogDir, opts.RepoRoot), profile, shard), stdout, stderr,
@@ -281,127 +255,174 @@ func runVerifyProfileWithEnv(
 	defer func() {
 		runErr = errors.Join(runErr, collector.finalize(runErr))
 	}()
-	coverageThreshold, err := resolveCoverageThreshold(plan, opts.RepoRoot, opts.CoverageThreshold)
-	if err != nil {
+	if plan.has(coverageStepName) {
+		cleanup, err := coverage.prepare(opts)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			runErr = errors.Join(runErr, cleanup())
+		}()
+	}
+	if err := resetE2EArtifacts(effectiveE2ELogDir); err != nil {
 		return err
 	}
 
-	coverageFile, cleanup, err := prepareCoverageFile(plan, opts.CoverageFile)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		runErr = errors.Join(runErr, cleanup())
-	}()
-
-	if err := runPublicVerification(
-		ctx,
-		runner,
-		opts.RepoRoot,
-		env,
-		collector,
-		stdout,
-		stderr,
-		coverageFile,
-		coverageThreshold,
-		resolveUnitTestTimeout(opts.UnitTimeout, verifyCores(opts)),
-		plan,
-	); err != nil {
-		return err
-	}
-	if err := runPRLaneVerification(
-		ctx,
-		runner,
-		opts.RepoRoot,
-		env,
-		collector,
-		stdout,
-		stderr,
-		plan,
-		shard,
-		resolveShortUnitTestTimeout(opts.ShortUnitTimeout, verifyCores(opts)),
-	); err != nil {
-		return err
-	}
-
-	runErr = runOptionalVerification(ctx, runner, opts, env, collector, stdout, stderr, plan)
-
-	return runErr
+	return plan.run(ctx, runner, opts.RepoRoot, withPinnedToolchain(baseEnv, toolchain), collector, stdout, stderr)
 }
 
-// applyVerifyFlags checks the flags that only some profiles take against the
-// plan and applies them: --shard, --seed-start, --lint-pass and
-// --check-format.
-func applyVerifyFlags(plan *verifyPlan, opts *VerifyOptions) (verifyShard, error) {
-	shard, err := resolveVerifyShard(*plan, opts.Shard)
-	if err != nil {
-		return verifyShard{}, err
-	}
-	if opts.LintPass != "" && !plan.runLint && !plan.runPublicChecks {
-		return verifyShard{}, errors.New("--lint-pass applies to the profiles that lint: public, pr and lint")
-	}
-	if plan.lintPasses, err = resolveLintPasses(opts.LintPass); err != nil {
-		return verifyShard{}, err
-	}
-	if opts.SeedStart != 0 && !plan.runSeeds {
-		return verifyShard{}, errors.New("--seed-start applies to the seeds profile only")
-	}
-
-	return shard, plan.setCheckFormat(opts.CheckFormat)
+// verifyPlan is what a profile runs: its steps, in order.
+type verifyPlan struct {
+	steps []verifyStep
+	// runsEveryStep runs each step whatever an earlier one returned, so that
+	// one failure hides no other. Else the first failure ends the profile.
+	runsEveryStep bool
 }
 
-func resolveVerifyPlan(profile VerifyProfile) (verifyPlan, error) {
+// verifyStepInputs are what the steps of a profile are made from, beside the
+// repository: the flags, parsed, and the coverage gate's file and number,
+// which are there once the steps run.
+type verifyStepInputs struct {
+	opts       *VerifyOptions
+	shard      verifyShard
+	lintPasses []lintPass
+	coverage   *coverageGate
+}
+
+// resolveVerifyPlan is the one table of the profiles.
+//
+//   - public: the full tier, on both platforms every night. It runs every
+//     step: a lint or rule failure says nothing about the tests, and on the
+//     nightly, the one run of this tier, stopping there would hide the tests'
+//     state for a day.
+//   - pr: the local check before a push, and what the DoD pre-pr stage runs
+//     by default: golangci-lint over the packages changed against origin/main
+//     and their direct importers (lintChangedPackages), format, the repository
+//     rules, then the short tests of the changed packages alone
+//     (changedTestPackages). No build, vet or other package's tests: the full
+//     suite runs once, in CI, never as a local pre-push gate.
+//   - quick: CI's test shards: format, the repository rules, the host and
+//     cross-platform builds, the tagged vets, then the short unit tier. No
+//     lint (its own CI job), no race detector, no coverage, no live test.
+//   - lint: the lint steps alone, so CI runs them beside the test shards
+//     instead of in front of them.
+//   - e2e, e2e-full: a live lane, the pull request's or the nightly's, which
+//     holds the pull request's tests too.
+//   - stress: every step, since a flake in fifty runs says nothing about the
+//     rest of the tree, and the nightly is the only run of this lane.
+//   - race: the sync tree alone, which CI runs on every push to main.
+//   - integration, seeds, failed-test: one step each.
+func resolveVerifyPlan(profile VerifyProfile, in *verifyStepInputs) (verifyPlan, error) {
+	cores := verifyCores(in.opts)
+	format := formatStep(in.opts.CheckFormat)
+	build := plainStep(buildStepName, runBuild)
+
 	switch profile {
 	case VerifyPublic:
-		return verifyPlan{
-			runPublicChecks: true,
-		}, nil
+		return verifyPlan{runsEveryStep: true, steps: slices.Concat(
+			[]verifyStep{format}, lintSteps(in.lintPasses, lintWholeModule), repoRuleSteps(),
+			[]verifyStep{
+				build,
+				unitTestsStep(in.coverage, resolveUnitTestTimeout(in.opts.UnitTimeout, cores)),
+				coverageStep(in.coverage),
+				plainStep(fullE2ECompileStepName, runE2EFullCompileCheck),
+			},
+		)}, nil
 	case VerifyPR:
-		return verifyPlan{
-			runLint:         true,
-			lintChangedOnly: true,
-			runChangedTests: true,
-		}, nil
+		return verifyPlan{steps: slices.Concat(
+			lintSteps(in.lintPasses, lintChangedPackages), []verifyStep{format}, repoRuleSteps(),
+			[]verifyStep{changedUnitTestsStep(resolveShortUnitTestTimeout(in.opts.ShortUnitTimeout, cores))},
+		)}, nil
 	case VerifyQuick:
-		return verifyPlan{
-			runQuickChecks: true,
-		}, nil
+		return verifyPlan{steps: slices.Concat(
+			[]verifyStep{format}, repoRuleSteps(),
+			[]verifyStep{
+				build,
+				plainStep(taggedVetStepName, runTaggedVet),
+				shortUnitTestsStep(in.shard, resolveShortUnitTestTimeout(in.opts.ShortUnitTimeout, cores)),
+			},
+		)}, nil
 	case VerifyLint:
-		return verifyPlan{
-			runLint: true,
-		}, nil
-	case VerifyE2E:
-		return verifyPlan{
-			runE2E: true,
-		}, nil
-	case VerifyE2EFull:
-		return verifyPlan{
-			runE2E:     true,
-			runE2EFull: true,
-		}, nil
+		return verifyPlan{steps: lintSteps(in.lintPasses, lintWholeModule)}, nil
+	case VerifyE2E, VerifyE2EFull:
+		return verifyPlan{steps: liveSteps(profile == VerifyE2EFull, liveLogDir(in.opts))}, nil
 	case VerifyIntegration:
-		return verifyPlan{
-			runIntegration: true,
-		}, nil
+		return verifyPlan{steps: []verifyStep{plainStep(integrationStepName, runIntegration)}}, nil
 	case VerifyStress:
-		return verifyPlan{
-			runStress: true,
-		}, nil
+		return verifyPlan{runsEveryStep: true, steps: stressSteps(cores)}, nil
 	case VerifyRace:
-		return verifyPlan{
-			runRace: true,
-		}, nil
+		return verifyPlan{steps: []verifyStep{raceStep(resolveRaceSyncTimeout(in.opts.RaceTimeout, cores))}}, nil
 	case VerifySeeds:
-		return verifyPlan{
-			runSeeds: true,
-		}, nil
+		return verifyPlan{steps: []verifyStep{seedsStep(in.opts)}}, nil
 	case VerifyFailedTest:
-		return verifyPlan{
-			runFailedTest: true,
-		}, nil
+		return verifyPlan{steps: []verifyStep{failedTestStep(in.opts.FailedTestLog)}}, nil
 	default:
 		return verifyPlan{}, fmt.Errorf("usage: devtool verify [%s]", VerifyProfileUsage)
 	}
+}
+
+// isVerifyProfile reports whether name is a profile of the table.
+func isVerifyProfile(name string) bool {
+	return slices.Contains(strings.Split(VerifyProfileUsage, "|"), name)
+}
+
+func (p verifyPlan) has(name verifyStepName) bool {
+	return slices.ContainsFunc(p.steps, func(step verifyStep) bool { return step.name == name })
+}
+
+// checkFlags refuses a flag that no step of the plan reads.
+func (p verifyPlan) checkFlags(opts *VerifyOptions) error {
+	for _, flag := range []struct {
+		given   bool
+		step    verifyStepName
+		message string
+	}{
+		{opts.Shard != "", shortUnitTestsStepName, "--shard applies to the quick profile only"},
+		{opts.LintPass != "", lintStepName, "--lint-pass applies to the profiles that lint: public, pr and lint"},
+		{opts.SeedStart != 0, seedsStepName, "--seed-start applies to the seeds profile only"},
+		{opts.CheckFormat, formatStepName, "--check-format applies to the profiles with a format step: public, pr and quick"},
+	} {
+		if flag.given && !p.has(flag.step) {
+			return errors.New(flag.message)
+		}
+	}
+
+	return nil
+}
+
+// run runs the plan's steps in order and joins their failures. A step it
+// does not start, after a failure or a cancellation, is recorded as not run,
+// with the reason.
+func (p verifyPlan) run(
+	ctx context.Context, runner commandRunner, repoRoot string, env []string,
+	collector *verifySummaryCollector, stdout, stderr io.Writer,
+) error {
+	var stepErrs []error
+	var failed []verifyStepName
+	for _, step := range p.steps {
+		switch {
+		case ctx.Err() != nil:
+			collector.recordStepNotRun(step.name, "run canceled")
+			continue
+		case len(failed) > 0 && !p.runsEveryStep:
+			collector.recordStepNotRun(step.name, string(failed[0])+" failed")
+			continue
+		case slices.Contains(failed, step.needs):
+			collector.recordStepNotRun(step.name, string(step.needs)+" failed")
+			continue
+		}
+		if err := collector.runStep(step.name, func() (stepOutcome, error) {
+			return step.run(ctx, runner, repoRoot, env, stdout, stderr)
+		}); err != nil {
+			failed = append(failed, step.name)
+			stepErrs = append(stepErrs, err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		stepErrs = append(stepErrs, fmt.Errorf("verify steps: %w", err))
+	}
+
+	return errors.Join(stepErrs...)
 }
 
 func resolveVerifyWriters(opts *VerifyOptions) (io.Writer, io.Writer) {
@@ -416,141 +437,6 @@ func resolveVerifyWriters(opts *VerifyOptions) (io.Writer, io.Writer) {
 	}
 
 	return stdout, stderr
-}
-
-func prepareCoverageFile(plan verifyPlan, coverageFile string) (string, func() error, error) {
-	if !plan.runPublicChecks || coverageFile != "" {
-		return coverageFile, func() error { return nil }, nil
-	}
-
-	f, err := createTemp(os.TempDir(), defaultCoveragePattern)
-	if err != nil {
-		return "", nil, fmt.Errorf("create coverage file: %w", err)
-	}
-
-	coverageFile = f.Name()
-	if err := f.Close(); err != nil {
-		return "", nil, fmt.Errorf("close coverage file: %w", err)
-	}
-
-	return coverageFile, func() error {
-		if err := remove(coverageFile); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove coverage file %s: %w", coverageFile, err)
-		}
-
-		return nil
-	}, nil
-}
-
-func runPublicVerification(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-	coverageFile string,
-	coverageThreshold float64,
-	unitTimeout time.Duration,
-	plan verifyPlan,
-) error {
-	if !plan.runPublicChecks {
-		return nil
-	}
-
-	// The full tier runs every step and reports every failure. A lint or rule
-	// failure says nothing about the tests, and on the nightly, the one run of
-	// this tier, stopping there would hide the tests' state for a day.
-	publicSteps := []verifyStep{{name: formatStepName, run: formatStep(plan.checkFormat)}}
-	publicSteps = append(publicSteps, lintSteps(plan.lintPasses)...)
-	publicSteps = append(publicSteps, repoRuleSteps()...)
-	publicSteps = append(publicSteps, verifyStep{name: buildStepName, run: runBuild})
-	stepsErr := runEveryVerifyStep(ctx, runner, repoRoot, env, collector, stdout, stderr, publicSteps)
-
-	unitErr := collector.runStep(unitTestsStepName, func() error {
-		return runUnitTests(ctx, runner, repoRoot, env, coverageFile, unitTimeout, stdout, stderr)
-	})
-	var coverageErr error
-	if unitErr == nil {
-		coverageErr = collector.runStep(coverageStepName, func() error {
-			return runCoverageGate(ctx, runner, repoRoot, env, coverageFile, coverageThreshold, stdout)
-		})
-	} else {
-		// A failed run leaves a partial coverage profile, and gating it would
-		// add a second failure that is only the first one's shadow.
-		collector.recordStepNotRun(coverageStepName, "unit tests failed")
-	}
-	compileErr := collector.runStep(fullE2ECompileStepName, func() error {
-		return runE2EFullCompileCheck(ctx, runner, repoRoot, env, stdout, stderr)
-	})
-
-	return errors.Join(stepsErr, unitErr, coverageErr, compileErr)
-}
-
-func runOptionalVerification(
-	ctx context.Context,
-	runner commandRunner,
-	opts *VerifyOptions,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-	plan verifyPlan,
-) error {
-	e2eEnv := env
-	effectiveE2ELogDir := resolvedE2ELogDir(opts.E2ELogDir, plan)
-	if effectiveE2ELogDir != "" {
-		e2eEnv = append([]string{}, env...)
-		e2eEnv = append(e2eEnv, "E2E_LOG_DIR="+effectiveE2ELogDir)
-		if err := resetE2EArtifacts(effectiveE2ELogDir); err != nil {
-			return err
-		}
-	}
-
-	if plan.runE2E {
-		if err := runLiveVerification(ctx, runner, opts.RepoRoot, e2eEnv, plan.runE2EFull, collector, stdout, stderr); err != nil {
-			return err
-		}
-	}
-
-	if plan.runIntegration {
-		if err := runIntegration(ctx, runner, opts.RepoRoot, env, collector, stdout, stderr); err != nil {
-			return err
-		}
-	}
-	if plan.runStress {
-		if err := runStress(ctx, runner, opts.RepoRoot, env, verifyCores(opts), collector, stdout, stderr); err != nil {
-			return err
-		}
-	}
-	if plan.runRace {
-		raceTimeout := resolveRaceSyncTimeout(opts.RaceTimeout, verifyCores(opts))
-		if err := runRaceVerification(ctx, runner, opts.RepoRoot, env, raceTimeout, collector, stdout, stderr); err != nil {
-			return err
-		}
-	}
-	if plan.runSeeds {
-		if err := runSeedsVerification(ctx, runner, opts.RepoRoot, env, opts, collector, stdout, stderr); err != nil {
-			return err
-		}
-	}
-	if plan.runFailedTest {
-		if err := runFailedTestVerification(ctx, runner, opts.RepoRoot, env, collector, stdout, stderr, opts.FailedTestLog); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func resolvedE2ELogDir(explicit string, plan verifyPlan) string {
-	if explicit != "" {
-		return explicit
-	}
-	if plan.runE2E {
-		return filepath.Join(os.TempDir(), "e2e-debug-logs")
-	}
-
-	return ""
 }
 
 // formatterCommand is one formatter the format step runs over the tree.
@@ -574,14 +460,14 @@ func (f formatterCommand) argsWithMode(mode string) []string {
 // formatStepName names the format step.
 const formatStepName verifyStepName = "format"
 
-// formatStep is the format step of a profile: rewrite the tree, or, with
-// --check-format, only check it.
-func formatStep(checkOnly bool) func(context.Context, commandRunner, string, []string, io.Writer, io.Writer) error {
+// formatStep is the format step: rewrite the tree, or, with --check-format,
+// only check it.
+func formatStep(checkOnly bool) verifyStep {
 	if checkOnly {
-		return checkFormat
+		return plainStep(formatStepName, checkFormat)
 	}
 
-	return runFormat
+	return plainStep(formatStepName, runFormat)
 }
 
 func runFormat(ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer) error {
@@ -688,40 +574,38 @@ func runCrossPlatformBuild(
 // unitTestsStepName names the full unit tier's step.
 const unitTestsStepName verifyStepName = "unit-tests"
 
-func runUnitTests(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	coverageFile string,
-	timeout time.Duration,
-	stdout, stderr io.Writer,
-) error {
-	if err := writeStatus(stdout, "==> go test -race -coverpkg=./... -coverprofile\n"); err != nil {
-		return fmt.Errorf("write status: %w", err)
-	}
+// unitTestsStep runs every test under the race detector and writes the
+// coverage profile that coverageStep gates.
+func unitTestsStep(coverage *coverageGate, timeout time.Duration) verifyStep {
+	return plainStep(unitTestsStepName, func(
+		ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+	) error {
+		if err := writeStatus(stdout, "==> go test -race -coverpkg=./... -coverprofile\n"); err != nil {
+			return fmt.Errorf("write status: %w", err)
+		}
 
-	// Through the empty-run guard like every go test step: a tier in which no
-	// package ran a test fails, instead of handing the coverage gate a profile
-	// of nothing. The coverage gate reads the profile file, not this output.
-	_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "unit tests",
-		"test",
-		"-race",
-		// Explicit, not go test's 10-minute default: internal/sync under
-		// -race on a CI macOS runner came within seconds of the default and
-		// then past it. A deadline with headroom fails a real hang, not a
-		// slow runner.
-		"-timeout="+timeout.String(),
-		// Every package's tests count toward every package's statements.
-		// Without it a statement counts only when a test of its own package
-		// runs it, so code another package's tests exercise reads as
-		// uncovered and the total understates what the suite proves.
-		"-coverpkg=./...",
-		"-coverprofile="+coverageFile,
-		"./...",
-	)
+		// Through the empty-run guard like every go test step: a tier in which no
+		// package ran a test fails, instead of handing the coverage gate a profile
+		// of nothing. The coverage gate reads the profile file, not this output.
+		_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "unit tests",
+			"test",
+			"-race",
+			// Explicit, not go test's 10-minute default: internal/sync under
+			// -race on a CI macOS runner came within seconds of the default and
+			// then past it. A deadline with headroom fails a real hang, not a
+			// slow runner.
+			"-timeout="+timeout.String(),
+			// Every package's tests count toward every package's statements.
+			// Without it a statement counts only when a test of its own package
+			// runs it, so code another package's tests exercise reads as
+			// uncovered and the total understates what the suite proves.
+			"-coverpkg=./...",
+			"-coverprofile="+coverage.file,
+			"./...",
+		)
 
-	return err
+		return err
+	})
 }
 
 const (
@@ -891,11 +775,31 @@ func verifyStepNames() []verifyStepName {
 	}
 }
 
+// stepFunc does the work of one step: it runs its commands in the repository
+// with env, prints to stdout and stderr, and returns why the step failed.
+type stepFunc = func(
+	ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+) error
+
 // verifyStep is one named step of a verify profile, recorded in the summary
-// under its name.
+// under its name with the outcome that run reports.
 type verifyStep struct {
 	name verifyStepName
-	run  func(context.Context, commandRunner, string, []string, io.Writer, io.Writer) error
+	run  func(
+		ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+	) (stepOutcome, error)
+	// needs is the step whose failure makes this one pointless, in a plan
+	// that runs every step; empty is none.
+	needs verifyStepName
+}
+
+// plainStep is a step that has nothing to report beside its error.
+func plainStep(name verifyStepName, run stepFunc) verifyStep {
+	return verifyStep{name: name, run: func(
+		ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+	) (stepOutcome, error) {
+		return stepOutcome{}, run(ctx, runner, repoRoot, env, stdout, stderr)
+	}}
 }
 
 // The lint profile's steps.
@@ -905,29 +809,17 @@ const (
 	deadCodeStepName     verifyStepName = "dead-code"
 )
 
-// lintSteps are the lint profile's steps, which every profile that lints runs:
-// golangci-lint over the Go code in each of passes, then what
-// everyLintSteps adds.
-func lintSteps(passes []lintPass) []verifyStep {
-	return everyLintSteps(passes, lintWholeModule)
-}
-
-// changedLintSteps are lintSteps with golangci-lint over the changed packages
-// only (lintChangedPackages), the pr profile's.
-func changedLintSteps(passes []lintPass) []verifyStep {
-	return everyLintSteps(passes, lintChangedPackages)
-}
-
-// everyLintSteps runs golangci-lint over scope, actionlint over the workflow
-// files and the dead code check. That check asks for every system itself, so
-// of CI's lint jobs, one per pass, only the first pass's runs it.
-func everyLintSteps(passes []lintPass, scope lintScope) []verifyStep {
+// lintSteps are the steps of every profile that lints: golangci-lint over
+// scope in each of passes, actionlint over the workflow files and the dead
+// code check. That check asks for every system itself, so of CI's lint jobs,
+// one per pass, only the first pass's runs it.
+func lintSteps(passes []lintPass, scope lintScope) []verifyStep {
 	steps := []verifyStep{
-		{name: lintStepName, run: lintStepRun(passes, scope)},
-		{name: workflowLintStepName, run: runWorkflowLint},
+		plainStep(lintStepName, lintStepRun(passes, scope)),
+		plainStep(workflowLintStepName, runWorkflowLint),
 	}
 	if len(passes) > 0 && passes[0].name == lintPasses()[0].name {
-		steps = append(steps, verifyStep{name: deadCodeStepName, run: runDeadCode})
+		steps = append(steps, plainStep(deadCodeStepName, runDeadCode))
 	}
 
 	return steps
@@ -948,63 +840,12 @@ const (
 // the tree runs them.
 func repoRuleSteps() []verifyStep {
 	return []verifyStep{
-		{name: outputBoundariesStepName, run: runOutputBoundaries},
-		{name: specGovernsStepName, run: runSpecGoverns},
-		{name: requirementTraceabilityStepName, run: runRequirementTraceability},
-		{name: markdownLinksStepName, run: runMarkdownLinks},
-		{name: namedIdentifiersStepName, run: runNamedIdentifiers},
+		plainStep(outputBoundariesStepName, runOutputBoundaries),
+		plainStep(specGovernsStepName, runSpecGoverns),
+		plainStep(requirementTraceabilityStepName, runRequirementTraceability),
+		plainStep(markdownLinksStepName, runMarkdownLinks),
+		plainStep(namedIdentifiersStepName, runNamedIdentifiers),
 	}
-}
-
-func runVerifySteps(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-	steps []verifyStep,
-) error {
-	for _, step := range steps {
-		if err := collector.runStep(step.name, func() error {
-			return step.run(ctx, runner, repoRoot, env, stdout, stderr)
-		}); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// runEveryVerifyStep runs every step whatever an earlier one returned, and
-// joins their failures. After a cancellation the remaining steps are recorded
-// as not run instead of being started against a dead context.
-func runEveryVerifyStep(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-	steps []verifyStep,
-) error {
-	var stepErrs []error
-	for _, step := range steps {
-		if ctx.Err() != nil {
-			collector.recordStepNotRun(step.name, "run canceled")
-			continue
-		}
-		if err := collector.runStep(step.name, func() error {
-			return step.run(ctx, runner, repoRoot, env, stdout, stderr)
-		}); err != nil {
-			stepErrs = append(stepErrs, err)
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		stepErrs = append(stepErrs, fmt.Errorf("verify steps: %w", err))
-	}
-
-	return errors.Join(stepErrs...)
 }
 
 // The integration tier's build tag and the name prefix of its tests. The tier
@@ -1021,33 +862,26 @@ const (
 const integrationStepName verifyStepName = "integration"
 
 func runIntegration(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
+	ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
 ) error {
-	return collector.runStep(integrationStepName, func() error {
-		if err := writeStatus(stdout, "==> go test -tags=integration\n"); err != nil {
-			return fmt.Errorf("write status: %w", err)
-		}
+	if err := writeStatus(stdout, "==> go test -tags=integration\n"); err != nil {
+		return fmt.Errorf("write status: %w", err)
+	}
 
-		// The integration tests only: graph's untagged unit tests belong to
-		// the unit tiers, and running them here would pass the tier when no
-		// integration test ran.
-		_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "integration tests",
-			"test",
-			"-tags="+integrationBuildTag,
-			"-race",
-			"-v",
-			"-run=^"+integrationTestPrefix,
-			"-timeout="+integrationTimeout,
-			"./"+integrationTestDir+"/...",
-		)
+	// The integration tests only: graph's untagged unit tests belong to the
+	// unit tiers, and running them here would pass the tier when no
+	// integration test ran.
+	_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "integration tests",
+		"test",
+		"-tags="+integrationBuildTag,
+		"-race",
+		"-v",
+		"-run=^"+integrationTestPrefix,
+		"-timeout="+integrationTimeout,
+		"./"+integrationTestDir+"/...",
+	)
 
-		return err
-	})
+	return err
 }
 
 func writeStatus(w io.Writer, text string) error {

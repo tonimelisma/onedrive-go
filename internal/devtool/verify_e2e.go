@@ -1,6 +1,7 @@
 package devtool
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -261,69 +262,63 @@ func fullE2EArgs() []string {
 	}
 }
 
-// runLiveVerification runs a live lane: its preflights, then its suite. A
-// preflight that fails stops the lane, because the account or the fixtures
-// are unusable; the suite is then recorded as not run.
-func runLiveVerification(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	full bool,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-) error {
-	stepName, args := fastE2EStepName, fastE2EArgs()
-	if full {
-		stepName, args = fullE2EStepName, fullE2EArgs()
-	}
-	for _, preflight := range e2ePreflights(full) {
-		if err := runE2EPreflight(ctx, runner, repoRoot, env, collector, stdout, stderr, preflight); err != nil {
-			collector.recordStepNotRun(stepName, string(preflight.stepName)+" failed")
-			return err
-		}
-	}
-
-	return collector.runStep(stepName, func() error {
-		if err := writeStatus(stdout, "==> "+string(stepName)+"\n"); err != nil {
-			return fmt.Errorf("write status: %w", err)
-		}
-		suiteEnv := slices.Concat(env, []string{e2eSkipSuiteScrubEnvVar + "=1"})
-		_, err := runGoTestMatching(ctx, runner, repoRoot, suiteEnv, stdout, stderr, string(stepName), args...)
-
-		return err
-	})
+// liveLogDir is where the live suite writes its own logs and events
+// (--e2e-log-dir).
+func liveLogDir(opts *VerifyOptions) string {
+	return cmp.Or(opts.E2ELogDir, filepath.Join(os.TempDir(), "e2e-debug-logs"))
 }
 
-// runE2EPreflight runs one preflight; its failure wraps errE2EPreflight.
-func runE2EPreflight(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-	preflight e2ePreflight,
-) error {
-	return collector.runStepWithOutcome(preflight.stepName, func() (stepOutcome, error) {
-		if err := writeStatus(stdout, "==> "+string(preflight.stepName)+"\n"); err != nil {
+// liveSteps are a live lane: its preflights, then its suite, all writing
+// their logs to logDir. A preflight that fails stops the lane, because the
+// account or the fixtures are unusable.
+func liveSteps(full bool, logDir string) []verifyStep {
+	logEnv := "E2E_LOG_DIR=" + logDir
+	suiteName, suiteArgs := fastE2EStepName, fastE2EArgs()
+	if full {
+		suiteName, suiteArgs = fullE2EStepName, fullE2EArgs()
+	}
+
+	var steps []verifyStep
+	for _, preflight := range e2ePreflights(full) {
+		steps = append(steps, preflight.step(logEnv))
+	}
+
+	return append(steps, plainStep(suiteName, func(
+		ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+	) error {
+		if err := writeStatus(stdout, "==> "+string(suiteName)+"\n"); err != nil {
+			return fmt.Errorf("write status: %w", err)
+		}
+		suiteEnv := slices.Concat(env, []string{logEnv, e2eSkipSuiteScrubEnvVar + "=1"})
+		_, err := runGoTestMatching(ctx, runner, repoRoot, suiteEnv, stdout, stderr, string(suiteName), suiteArgs...)
+
+		return err
+	}))
+}
+
+// step runs the preflight; its failure wraps errE2EPreflight.
+func (p e2ePreflight) step(logEnv string) verifyStep {
+	return verifyStep{name: p.stepName, run: func(
+		ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+	) (stepOutcome, error) {
+		if err := writeStatus(stdout, "==> "+string(p.stepName)+"\n"); err != nil {
 			return stepOutcome{}, fmt.Errorf("write status: %w", err)
 		}
 
-		output, err := runGoTestMatching(ctx, runner, repoRoot, slices.Concat(env, preflight.env), stdout, stderr,
-			string(preflight.stepName), preflight.args...)
+		output, err := runGoTestMatching(ctx, runner, repoRoot, slices.Concat(env, []string{logEnv}, p.env), stdout, stderr,
+			string(p.stepName), p.args...)
 		if err != nil {
 			return stepOutcome{}, fmt.Errorf("%w: %w", errE2EPreflight, err)
 		}
 		if !preflightSkipped(output) {
 			return stepOutcome{}, nil
 		}
-		if err := writeStatus(stdout, preflight.skippedNotice+"\n"); err != nil {
+		if err := writeStatus(stdout, p.skippedNotice+"\n"); err != nil {
 			return stepOutcome{}, fmt.Errorf("write status: %w", err)
 		}
 
 		return stepOutcome{skipped: true}, nil
-	})
+	}}
 }
 
 // preflightSkipped reports whether go test output of a preflight, which runs

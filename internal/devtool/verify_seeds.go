@@ -177,22 +177,14 @@ func seedsEnv(env []string, start uint64) []string {
 	return seeded
 }
 
-// runSeedsVerification runs the seeds profile: the five families' tests
+// seedsStep is the seeds profile: the five families' tests
 // over the sync tree, without -short (four of them are exhaustive tests),
 // without the race detector and never from go test's cache, through the empty-run guard. It
 // prints its start seed and counts before go test starts, so a later rerun
 // of the night can pass that start, and the seeds that failed at the end,
 // each as the command that replays it, a seed whose test was ended before
 // it printed its replay line included.
-func runSeedsVerification(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	opts *VerifyOptions,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-) error {
+func seedsStep(opts *VerifyOptions) verifyStep {
 	start := opts.SeedStart
 	if start == 0 {
 		now := time.Now
@@ -202,7 +194,9 @@ func runSeedsVerification(
 		start = nightlySeedStart(now())
 	}
 
-	return collector.runStep(seedsStepName, func() error {
+	return plainStep(seedsStepName, func(
+		ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+	) error {
 		status := fmt.Sprintf("==> model seeds start=%d watch=%d engine and crash=%d decide=%d chaos=%d\n"+
 			"==> go test -count=1 -timeout=%s -run %s %s\n",
 			start, seedsWatchCount, seedsEngineCount, seedsDecideCount, seedsChaosCount, seedsTimeout, seedsRunPattern(), syncTestTree)

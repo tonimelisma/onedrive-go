@@ -547,7 +547,7 @@ func TestVerifyProfileUsageNamesExactlyTheProfiles(t *testing.T) {
 
 	usage := strings.Split(VerifyProfileUsage, "|")
 	for _, name := range usage {
-		_, err := resolveVerifyPlan(VerifyProfile(name))
+		_, err := resolveVerifyPlan(VerifyProfile(name), &verifyStepInputs{opts: &VerifyOptions{}, coverage: &coverageGate{}})
 		require.NoError(t, err, "the usage line names %s, which resolves to no plan", name)
 	}
 
@@ -1313,7 +1313,7 @@ func TestRunVerifyFailedTestRequiresLogPath(t *testing.T) {
 func TestResolveVerifyPlanRejectsUnknownProfile(t *testing.T) {
 	t.Parallel()
 
-	_, err := resolveVerifyPlan("weird")
+	_, err := resolveVerifyPlan("weird", &verifyStepInputs{opts: &VerifyOptions{}})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "usage")
 }

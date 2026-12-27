@@ -35,20 +35,15 @@ type failedGoTestTarget struct {
 // failedTestRerunStepName names the failed-test profile's one step.
 const failedTestRerunStepName verifyStepName = "failed-test-rerun"
 
-func runFailedTestVerification(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-	failedLogPath string,
-) error {
-	if failedLogPath == "" {
-		return errors.New("verify failed-test: --failed-log is required")
-	}
+// failedTestStep reruns the last failed test of the log at failedLogPath.
+func failedTestStep(failedLogPath string) verifyStep {
+	return plainStep(failedTestRerunStepName, func(
+		ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+	) error {
+		if failedLogPath == "" {
+			return errors.New("verify failed-test: --failed-log is required")
+		}
 
-	return collector.runStep(failedTestRerunStepName, func() error {
 		data, err := readFile(failedLogPath)
 		if err != nil {
 			return fmt.Errorf("read failed test log %s: %w", failedLogPath, err)
