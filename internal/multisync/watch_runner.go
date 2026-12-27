@@ -304,6 +304,8 @@ func (o *Orchestrator) handleWatchRunnerEvent(
 // restart itself happens from the RunWatch loop once the backoff has passed.
 func (o *Orchestrator) reportWatchRunnerExit(wr *watchRunner, err error) {
 	delay, isNew := o.recordRunnerFailure(wr.mount.id(), wr.startedAt, err)
+	stopped := mountStartupResultForMount(wr.mount, err)
+	o.watchReports().restarts[wr.mount.id()].stopped = &stopped
 	name := wr.mount.label()
 
 	switch {

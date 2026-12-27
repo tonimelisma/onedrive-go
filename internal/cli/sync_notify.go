@@ -71,11 +71,14 @@ func newSyncNotifier(notifier *sdnotify.Notifier, logger *slog.Logger, console *
 }
 
 // lifecycle is the multisync.OrchestratorConfig.WatchLifecycle hook.
-func (s *syncNotifier) lifecycle(event multisync.WatchLifecycleEvent) {
+func (s *syncNotifier) lifecycle(event *multisync.WatchLifecycleEvent) {
 	switch event.Phase {
 	case multisync.WatchReady:
 		s.readyStatus = s.watchingStatus(event)
 		s.send("ready", s.withUnsavedSignIns(s.readyStatus), s.notifier.Ready)
+	case multisync.WatchDrivesChanged:
+		s.readyStatus = s.watchingStatus(event)
+		s.send("status", s.withUnsavedSignIns(s.readyStatus), s.notifier.Status)
 	case multisync.WatchReloading:
 		s.send("reloading", "Reloading the config", s.notifier.Reloading)
 	case multisync.WatchReloaded:
@@ -106,7 +109,7 @@ func (s *syncNotifier) withUnsavedSignIns(status string) string {
 // reloaded answers a finished reload. systemd waits for READY=1 after
 // RELOADING=1 whatever the outcome, so every outcome sends one; the status
 // follows the outcome the watch states, never a guess from Err.
-func (s *syncNotifier) reloaded(event multisync.WatchLifecycleEvent) {
+func (s *syncNotifier) reloaded(event *multisync.WatchLifecycleEvent) {
 	switch event.Reload {
 	case multisync.ReloadApplied:
 		s.readyStatus = s.watchingStatus(event)
@@ -209,10 +212,10 @@ func (s *syncNotifier) send(state, status string, notify func(string) error) {
 // watchingStatus is the one STATUS= line of a ready watch. A watch whose
 // drives are all paused is ready and idle (R-3.4.2); the line says what
 // brings it back.
-func (s *syncNotifier) watchingStatus(event multisync.WatchLifecycleEvent) string {
+func (s *syncNotifier) watchingStatus(event *multisync.WatchLifecycleEvent) string {
 	var status string
 	switch roots := event.SyncRoots; {
-	case len(roots) == 0 && len(event.Paused) > 0 && len(event.Skipped) == 0:
+	case len(roots) == 0 && len(event.Paused) > 0 && len(event.Skipped)+len(event.Stopped) == 0:
 		return "All drives are paused; run 'onedrive-go resume' to continue"
 	case len(roots) == 0:
 		status = "Watching no drives"
@@ -226,21 +229,27 @@ func (s *syncNotifier) watchingStatus(event multisync.WatchLifecycleEvent) strin
 		status = "Watching " + strings.Join(shown, ", ")
 	}
 
-	signIn := make([]string, 0, len(event.Skipped))
-	otherSkipped := 0
-	for i := range event.Skipped {
-		result := &event.Skipped[i]
-		if result.Err != nil && isSignInRequired(result.Err) {
-			signIn = append(signIn, startupResultLabel(result))
-			continue
+	signIn := make([]string, 0, len(event.Skipped)+len(event.Stopped))
+	countOthers := func(results []multisync.MountStartupResult) (others int) {
+		for i := range results {
+			if isSignInRequired(results[i].Err) {
+				signIn = append(signIn, startupResultLabel(&results[i]))
+				continue
+			}
+			others++
 		}
-		otherSkipped++
+
+		return others
 	}
+	skipped, stopped := countOthers(event.Skipped), countOthers(event.Stopped)
 	if len(signIn) > 0 {
 		status += "; " + signInRequiredReason + " for " + strings.Join(signIn, ", ")
 	}
-	if otherSkipped > 0 {
-		status += "; " + humanunit.Count(otherSkipped, "drive") + " could not start"
+	if skipped > 0 {
+		status += "; " + humanunit.Count(skipped, "drive") + " could not start"
+	}
+	if stopped > 0 {
+		status += "; " + humanunit.Count(stopped, "drive") + " stopped, will try again"
 	}
 	if paused := len(event.Paused); paused > 0 {
 		status += "; " + humanunit.Count(paused, "drive") + " paused"

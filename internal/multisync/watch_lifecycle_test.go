@@ -37,7 +37,7 @@ func TestRunWatch_ReportsLifecycleTransitions(t *testing.T) {
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	events := make(chan WatchLifecycleEvent, 16)
-	cfg.WatchLifecycle = func(event WatchLifecycleEvent) { events <- event }
+	cfg.WatchLifecycle = func(event *WatchLifecycleEvent) { events <- *event }
 
 	orch := NewOrchestrator(cfg)
 	orch.engineFactory = func(_ context.Context, _ engineFactoryRequest) (engineRunner, error) {
@@ -101,7 +101,7 @@ func TestRunWatch_StartupFailureIsNotReady(t *testing.T) {
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	var phases []WatchLifecyclePhase
-	cfg.WatchLifecycle = func(event WatchLifecycleEvent) { phases = append(phases, event.Phase) }
+	cfg.WatchLifecycle = func(event *WatchLifecycleEvent) { phases = append(phases, event.Phase) }
 
 	orch := NewOrchestrator(cfg)
 	orch.engineFactory = func(_ context.Context, _ engineFactoryRequest) (engineRunner, error) {

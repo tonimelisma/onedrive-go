@@ -25,6 +25,8 @@ func (o *Orchestrator) reconcileWatchRunners(
 	decisions, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
 	if err != nil {
 		o.warnOnChange(driveSetWarningKey, "Couldn't update the drives and shortcuts being synced; those already syncing keep syncing", err)
+		o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchDrivesChanged}, runners)
+
 		return nil
 	}
 	o.clearWarnOnChange(driveSetWarningKey)
@@ -34,6 +36,7 @@ func (o *Orchestrator) reconcileWatchRunners(
 		return err
 	}
 	o.emitStartWarning(startResults)
+	o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchDrivesChanged}, runners)
 	o.logReconcileOutcome(started, stopped, len(runners), startResults)
 
 	return nil
