@@ -67,15 +67,14 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 	defer func() { o.closeControlSocket(ctx, control) }()
 	defer func() { err = errors.Join(err, o.drainWatch(ctx, runners, watching)) }()
 
-	startResults, err := o.startWatchRuntime(ctx, mode, opts, commands, fatal, runnerEvents, childWork, runners, &control)
-	if err != nil {
+	if err := o.startWatchRuntime(ctx, mode, opts, commands, fatal, runnerEvents, childWork, runners, &control); err != nil {
 		return err
 	}
 	watching = true
 	// Registered after the drain above so it runs first: the service manager
 	// hears "stopping" before the runners take time to settle.
-	defer o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchStopping}, nil, nil)
-	o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchReady}, runners, startResults)
+	defer o.emitWatchLifecycle(&WatchLifecycleEvent{Phase: WatchStopping})
+	o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchReady}, runners)
 
 	reconcileTickCh, stopReconcileTicks := o.reconcileTicks(max(opts.PollInterval, syncdomain.MinPollInterval))
 	defer stopReconcileTicks()
@@ -201,8 +200,7 @@ func (o *Orchestrator) reloadForReason(
 	return nil
 }
 
-// startWatchRuntime binds the control socket and starts the initial runners,
-// and returns the start results the ready event reports. It sets *control
+// startWatchRuntime binds the control socket and starts the initial runners. It sets *control
 // once the socket is bound and adds each runner to runners as it starts, so
 // the caller, which closes the one and drains the other on every exit, stops
 // exactly what started, also when the start fails or panics part way.
@@ -216,25 +214,25 @@ func (o *Orchestrator) startWatchRuntime(
 	childWork *parentChildWorkSnapshots,
 	runners map[mountID]*watchRunner,
 	control **controlSocketServer,
-) ([]MountStartupResult, error) {
+) error {
 	if len(o.cfg.StandaloneMounts) == 0 {
 		if len(o.cfg.InitialStartupResults) > 0 {
-			return nil, &WatchStartupError{
+			return &WatchStartupError{
 				Summary: summarizeStartupResults(o.cfg.InitialStartupResults),
 			}
 		}
-		return nil, errors.New("no drives selected for sync")
+		return errors.New("no drives selected for sync")
 	}
 
 	server, err := o.startControlServer(ctx, synccontrol.OwnerModeWatch, commands, fatal)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	*control = server
 
 	work, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	o.logger.Info("Watching drives for changes",
@@ -248,11 +246,11 @@ func (o *Orchestrator) startWatchRuntime(
 	// drive has published yet, so it holds no shared folder.
 	_, _, startResults, err := o.applyWatchMountSet(ctx, runners, work, mode, opts, runnerEvents, childWork)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	startSummary := summarizeStartupResults(startResults)
 	if err := validateInitialWatchStart(runners, startSummary); err != nil {
-		return nil, err
+		return err
 	}
 	paused := startSummary.PausedResults()
 	for i := range paused {
@@ -265,7 +263,7 @@ func (o *Orchestrator) startWatchRuntime(
 	}
 	o.emitStartWarning(startResults)
 
-	return startResults, nil
+	return nil
 }
 
 // validateInitialWatchStart decides whether a watch with no running drive

@@ -1,11 +1,12 @@
 package multisync
 
-import "sort"
+import (
+	"cmp"
+	"slices"
+)
 
 // WatchLifecyclePhase is one transition of a running watch, reported so the
-// CLI can tell a service manager (sd_notify READY/RELOADING/STOPPING). It and
-// ReloadOutcome are bytes so WatchLifecycleEvent, passed by value to the hook,
-// stays small.
+// CLI can tell a service manager (sd_notify READY/RELOADING/STOPPING).
 type WatchLifecyclePhase uint8
 
 const (
@@ -24,6 +25,10 @@ const (
 	// sign-in could not be saved changed; UnsavedSignIns is the new set,
 	// empty once every save succeeded.
 	WatchSignInSaveChanged
+	// WatchDrivesChanged: a drive of the running watch stopped, started or
+	// could not start, without a reload; the event carries the drives as they
+	// are now.
+	WatchDrivesChanged
 )
 
 // ReloadOutcome is what a finished reload did with the config. A consumer
@@ -46,15 +51,15 @@ type WatchLifecycleEvent struct {
 	Phase WatchLifecyclePhase
 	// Reload is set on WatchReloaded only.
 	Reload ReloadOutcome
-	// SyncRoots are the local roots of the standalone drives running after
-	// Ready or an applied Reloaded, sorted.
+	// SyncRoots, Skipped, Stopped and Paused are the drives as they are now, on
+	// Ready, DrivesChanged and an applied Reloaded. SyncRoots are the local roots
+	// of the standalone drives that run, sorted.
 	SyncRoots []string
-	// Skipped are the selected drives that could not start, after Ready or
-	// an applied Reloaded.
-	Skipped []MountStartupResult
-	// Paused are the selected drives that are paused, after Ready or an
-	// applied Reloaded. A watch whose drives are all paused is Ready with no
-	// SyncRoots and every drive here.
+	// Skipped are the selected drives that could not start, Stopped those that
+	// ran, stopped with the error named and wait to be started again.
+	Skipped, Stopped []MountStartupResult
+	// Paused are the selected drives that are paused. A watch whose drives are
+	// all paused is Ready with no SyncRoots and every drive here.
 	Paused []MountStartupResult
 	// Err is the reason of a Reloaded that kept the previous settings.
 	Err error
@@ -63,36 +68,70 @@ type WatchLifecycleEvent struct {
 	UnsavedSignIns []string
 }
 
-// describesDrives reports whether the event carries the drive set: Ready,
-// and a Reloaded that applied the config.
-func (e *WatchLifecycleEvent) describesDrives() bool {
-	return e.Phase == WatchReady || (e.Phase == WatchReloaded && e.Reload == ReloadApplied)
+// emitWatchLifecycle reports a transition that does not say how the drives are.
+// Like emitWatchDrives it runs on the RunWatch goroutine.
+func (o *Orchestrator) emitWatchLifecycle(event *WatchLifecycleEvent) {
+	if o.cfg.WatchLifecycle != nil {
+		o.cfg.WatchLifecycle(event)
+	}
 }
 
-// emitWatchLifecycle reports a transition: event carries its phase, and for
-// a Reloaded its outcome and error; the drive set is filled in here. It runs
-// on the RunWatch goroutine, which owns runners, so the hook sees a
-// consistent mount set.
-func (o *Orchestrator) emitWatchLifecycle(
-	event WatchLifecycleEvent,
-	runners map[mountID]*watchRunner,
-	startResults []MountStartupResult,
-) {
+// emitWatchDrives reports a transition with the drives as they are now: runners
+// are those that run, and the watch's report memory has the others, as it
+// announced them. A DrivesChanged that says what the last event said is not sent.
+func (o *Orchestrator) emitWatchDrives(event *WatchLifecycleEvent, runners map[mountID]*watchRunner) {
 	if o.cfg.WatchLifecycle == nil {
 		return
 	}
 
-	if event.describesDrives() {
-		for _, wr := range runners {
-			if wr.mount.kind() == MountKindStandalone {
-				event.SyncRoots = append(event.SyncRoots, wr.mount.syncRoot())
-			}
+	reports := o.watchReports()
+	for _, wr := range runners {
+		if wr.mount.kind() == MountKindStandalone {
+			event.SyncRoots = append(event.SyncRoots, wr.mount.syncRoot())
 		}
-		sort.Strings(event.SyncRoots)
-		summary := summarizeStartupResults(startResults)
-		event.Skipped = summary.SkippedResults()
-		event.Paused = summary.PausedResults()
+	}
+	slices.Sort(event.SyncRoots)
+	for key := range reports.announcedStartFailures {
+		event.Skipped = append(event.Skipped, reports.announcedStartFailures[key].result)
+	}
+	for id, state := range reports.restarts {
+		_, failedToStart := reports.announcedStartFailures[id.String()]
+		if state.stopped != nil && runners[id] == nil && !failedToStart {
+			event.Stopped = append(event.Stopped, *state.stopped)
+		}
+	}
+	for _, results := range [][]MountStartupResult{event.Skipped, event.Stopped} {
+		slices.SortFunc(results, func(a, b MountStartupResult) int {
+			return cmp.Or(cmp.Compare(a.SelectionIndex, b.SelectionIndex), cmp.Compare(startupResultKey(&a), startupResultKey(&b)))
+		})
+	}
+	event.Paused = reports.paused
+
+	if event.Phase == WatchDrivesChanged && saysTheSameOfDrives(event, &reports.drivesSaid) {
+		return
+	}
+	reports.drivesSaid = *event
+	o.cfg.WatchLifecycle(event)
+}
+
+// saysTheSameOfDrives reports whether both events describe the same drives, each
+// stopped or not started for the same reason in words.
+func saysTheSameOfDrives(a, b *WatchLifecycleEvent) bool {
+	same := func(a, b []MountStartupResult) bool {
+		return slices.EqualFunc(a, b, func(a, b MountStartupResult) bool {
+			return startupResultKey(&a) == startupResultKey(&b) && a.Status == b.Status && errorText(a.Err) == errorText(b.Err)
+		})
 	}
 
-	o.cfg.WatchLifecycle(event)
+	return slices.Equal(a.SyncRoots, b.SyncRoots) &&
+		same(a.Skipped, b.Skipped) && same(a.Stopped, b.Stopped) && same(a.Paused, b.Paused)
+}
+
+// errorText is err in words, empty for none.
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	return err.Error()
 }

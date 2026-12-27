@@ -119,7 +119,7 @@ func TestSyncStart_RemovesTheStateOfASharedFolderNoDriveHas(t *testing.T) {
 			t.Helper()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			f.cfg.WatchLifecycle = func(event WatchLifecycleEvent) {
+			f.cfg.WatchLifecycle = func(event *WatchLifecycleEvent) {
 				if event.Phase == WatchReady {
 					cancel()
 				}

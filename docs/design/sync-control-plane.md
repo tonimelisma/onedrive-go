@@ -966,15 +966,21 @@ process. The second signal still forces exit at once.
 `OrchestratorConfig.WatchLifecycle` reports `RunWatch`'s transitions to the
 CLI (`watch_lifecycle.go`, R-6.6.32): `WatchReady` once startup finished with
 at least one runner, `WatchReloading` and `WatchReloaded` around every
-control-socket reload, and `WatchStopping` before the runners drain. A
+control-socket reload, `WatchDrivesChanged` when a drive stopped, started or
+could not start without a reload, and `WatchStopping` before the runners drain. A
 `WatchReloaded` states its outcome in `Reload`: `ReloadApplied` (the drive
 set is filled in) or `ReloadKeptPreviousSettings` (with the reason in
 `Err`). The CLI switches on the outcome and never infers it from `Err`, so a
 new kind of reload error cannot be reported as one that kept the previous
 settings. A reload that ends the watch because a drive did not stop reports
 no `WatchReloaded`; `WatchStopping` follows it. The hook runs on the watch-loop
-goroutine that owns the runner set, so its `SyncRoots` and `Skipped` are a
-consistent snapshot; it must not block. A watch that fails to start reports
+goroutine that owns the runner set, so what an event says of the drives is a
+consistent snapshot; it must not block. `emitWatchDrives` makes that snapshot for
+every event that has one: `SyncRoots` from the runners, and `Skipped`, `Stopped`
+and `Paused` from the report memory behind the watch's own lines (the start
+failures it announced, the exits it reported and waits to restart). A pass over
+the drive set that changes none of it sends nothing
+(`TestWatchLifecycle_SaysWhichDrivesRunNow`). A watch that fails to start reports
 nothing. The CLI turns these into systemd notifications; multisync knows
 nothing about systemd.
 

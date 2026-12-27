@@ -141,13 +141,13 @@ func (l *activityLog) Hook(next func(multisync.MountActivity)) func(multisync.Mo
 }
 
 // Lifecycle returns next preceded by the recording of each watch transition.
-func (l *activityLog) Lifecycle(next func(multisync.WatchLifecycleEvent)) func(multisync.WatchLifecycleEvent) {
+func (l *activityLog) Lifecycle(next func(*multisync.WatchLifecycleEvent)) func(*multisync.WatchLifecycleEvent) {
 	if l == nil {
 		return next
 	}
 
-	return func(event multisync.WatchLifecycleEvent) {
-		l.recordLifecycle(&event)
+	return func(event *multisync.WatchLifecycleEvent) {
+		l.recordLifecycle(event)
 		next(event)
 	}
 }
@@ -167,8 +167,8 @@ func (l *activityLog) recordLifecycle(event *multisync.WatchLifecycleEvent) {
 		}
 	case multisync.WatchStopping:
 		record.Event = "stopping"
-	case multisync.WatchSignInSaveChanged:
-		return // about the saved sign-in, not files; the log file has it
+	case multisync.WatchSignInSaveChanged, multisync.WatchDrivesChanged:
+		return // about no file and no reload; the log file has it
 	}
 	l.write(record)
 

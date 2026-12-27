@@ -238,6 +238,59 @@ func TestHandleWatchRunnerEvent_BacksOffAndWarnsOncePerDistinctRunnerFailure(t *
 	assert.Empty(t, warningsContaining(h.capture, "watch runner"), "no jargon-only duplicate of the exit")
 }
 
+// The service status follows what the watch says of its drives: a drive that
+// stopped waits for its restart, one that then cannot start says so, and both
+// end when it runs. A pass that changes nothing says nothing.
+//
+// Validates: R-6.6.32
+func TestWatchLifecycle_SaysWhichDrivesRunNow(t *testing.T) {
+	h := newBackoffHarness(t)
+	var events []WatchLifecycleEvent
+	h.orch.cfg.WatchLifecycle = func(event *WatchLifecycleEvent) { events = append(events, *event) }
+	root := h.orch.cfg.StandaloneMounts[0].SyncRoot
+	last := func(count int) *WatchLifecycleEvent {
+		t.Helper()
+		require.Len(t, events, count)
+		event := &events[count-1]
+		assert.Equal(t, WatchDrivesChanged, event.Phase)
+
+		return event
+	}
+
+	h.reconcile()
+	h.reconcile()
+	assert.Equal(t, []string{root}, last(1).SyncRoots)
+
+	signInEnded := fmt.Errorf("refresh: %w", graph.ErrNotLoggedIn)
+	h.exit(signInEnded)
+	h.reconcile()
+	stopped := last(2)
+	assert.Empty(t, stopped.SyncRoots)
+	assert.Empty(t, stopped.Skipped)
+	require.Len(t, stopped.Stopped, 1)
+	assert.Equal(t, "Backoff", stopped.Stopped[0].DisplayName)
+	require.ErrorIs(t, stopped.Stopped[0].Err, graph.ErrNotLoggedIn)
+
+	startEngine := h.orch.engineFactory
+	h.orch.engineFactory = func(context.Context, engineFactoryRequest) (engineRunner, error) {
+		return nil, errors.New("disk full")
+	}
+	h.clock.advance(runnerRestartBaseDelay)
+	h.reconcile()
+	h.reconcile()
+	failed := last(3)
+	assert.Empty(t, failed.Stopped)
+	require.Len(t, failed.Skipped, 1)
+	require.ErrorContains(t, failed.Skipped[0].Err, "disk full")
+
+	h.orch.engineFactory = startEngine
+	h.reconcile()
+	running := last(4)
+	assert.Equal(t, []string{root}, running.SyncRoots)
+	assert.Empty(t, running.Skipped)
+	assert.Empty(t, running.Stopped)
+}
+
 // After a runner stays up long enough, its next failure is a new incident:
 // the wait starts over and the error is reported again.
 //
@@ -707,7 +760,7 @@ func TestRunWatch_UnsavedSignInIsLoggedOncePerDistinctFailure(t *testing.T) {
 	require.NoError(t, err)
 
 	events := make(chan WatchLifecycleEvent, 16)
-	cfg.WatchLifecycle = func(event WatchLifecycleEvent) { events <- event }
+	cfg.WatchLifecycle = func(event *WatchLifecycleEvent) { events <- *event }
 	orch := NewOrchestrator(cfg)
 	ticks := make(chan time.Time)
 	orch.reconcileTicks = func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} }
