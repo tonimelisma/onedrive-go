@@ -61,6 +61,8 @@ type Scheduler struct {
 
 	// active is the run's active block scopes (scopes.go).
 	active []syncdomain.ActiveScope
+	// lastGeneration is the number of the run's newest scope (NewGeneration).
+	lastGeneration uint64
 
 	// ownerCheck, when set, runs at the top of every scope accessor and
 	// every method on steps taken up; nil in production. Tests install a check that
@@ -105,6 +107,9 @@ func (s *Scheduler) resetPlanState() {
 // scope-detection windows, the step numbers and the running steps, with the
 // trials among them, outlive the plan. The slow start counts none of those: two
 // long transfers would leave the new plan no room to begin.
+//
+// A scope that is active already goes on as the same one, with its Generation: a
+// trial of it may be running. Any other is new to this run.
 func (s *Scheduler) Install(poolSize int, scopes []syncdomain.ActiveScope) {
 	running, trials := s.running, s.trials
 	s.resetPlanState()
@@ -113,6 +118,13 @@ func (s *Scheduler) Install(poolSize int, scopes []syncdomain.ActiveScope) {
 		s.tracked[id], s.running[id] = struct{}{}, work
 		if trial, is := trials[work.Trial]; is && trial.id == id {
 			s.trials[work.Trial] = trial
+		}
+	}
+	for i := range scopes {
+		if was, active := s.Scope(scopes[i].Key); active {
+			scopes[i].Generation = was.Generation
+		} else {
+			scopes[i].Generation = s.NewGeneration()
 		}
 	}
 	s.ReplaceScopes(scopes)
