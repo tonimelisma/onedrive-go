@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -69,7 +70,7 @@ func seedRemoteStateBench(b *testing.B, store *SyncStore, rows int) {
 }
 
 func benchDriveID() driveid.ID {
-	return obsFile("x", "x").DriveID
+	return driveid.New(syncfixture.TestDriveID)
 }
 
 // Validates: R-6.1.3
@@ -84,7 +85,7 @@ func TestObservationCommit_ScansNoTablePerWindow(t *testing.T) {
 
 	// i are the items: one scan of them for each item OneDrive holds makes
 	// reading what it holds cost the square of the drive.
-	assert.NotContains(t, strings.Split(queryPlan(t, store, sqlListRemoteState), "\n"), "SCAN i")
+	assert.NotContains(t, strings.Split(queryPlan(t, store, `SELECT path FROM remote_state`), "\n"), "SCAN i")
 	for _, query := range []string{sqlUpsertRemoteTree, sqlDeleteRemoteSubtree, sqlHasRemoteTwin} {
 		for _, table := range []string{"SCAN remote_tree", "SCAN items", "SCAN r", "SCAN a", "SCAN b"} {
 			assert.NotContains(t, strings.Split(queryPlan(t, store, query, make([]any, strings.Count(query, "?"))...), "\n"), table, query)

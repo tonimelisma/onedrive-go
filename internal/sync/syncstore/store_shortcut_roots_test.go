@@ -149,7 +149,7 @@ func commitFolderMoveHere(t *testing.T, store *SyncStore, from, to string) {
 		Step: &syncdecide.Step{
 			Kind: syncdecide.Move, Item: item.Key, Type: item.Type, Side: syncdecide.Here, Before: was, Source: there, To: there.Place,
 		},
-		Result: &syncdecide.Result{Facts: was.Facts, At: 1}, DriveID: driveid.New(syncfixture.TestDriveID),
+		Result: &syncdecide.Result{Facts: was.Facts, At: 1},
 	}))
 }
 

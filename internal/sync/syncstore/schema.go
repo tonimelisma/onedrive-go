@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 50
+	currentSyncStoreGeneration = 51
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -170,7 +170,6 @@ CREATE TRIGGER item_went AFTER DELETE ON items BEGIN UPDATE items_changed SET ti
 
 CREATE TABLE remote_tree (
     item_id   TEXT NOT NULL PRIMARY KEY,
-    drive_id  TEXT NOT NULL DEFAULT '',
     parent_id TEXT NOT NULL DEFAULT '',
     name      TEXT NOT NULL,
     item_type TEXT NOT NULL CHECK(item_type IN ('file', 'folder')),
@@ -190,16 +189,16 @@ CREATE VIEW synced AS
         SELECT i.key, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || i.agreed_name
         FROM placed p JOIN items i INDEXED BY idx_items_agreed_parent ON i.agreed_parent = p.key AND i.agreed = 1
     )
-    SELECT i.r_id AS item_id, CAST(p.path AS TEXT) AS path, COALESCE(up.r_id, '') AS parent_id, i.item_type AS item_type,
+    SELECT i.r_id AS item_id, CAST(p.path AS TEXT) AS path, i.item_type AS item_type,
+        i.l_version <> i.agreed_version AS local_changed, i.r_version <> i.agreed_version AS remote_changed,
         CASE WHEN i.l_version = i.agreed_version THEN NULLIF(i.l_hash, '') END AS local_hash,
         CASE WHEN i.r_version = i.agreed_version THEN NULLIF(i.r_hash, '') END AS remote_hash,
         CASE WHEN i.l_size_unknown = 0 AND i.item_type = 'file' THEN i.l_size END AS local_size,
-        CASE WHEN i.r_size_unknown = 0 AND i.item_type = 'file' THEN i.r_size END AS remote_size,
-        NULLIF(i.l_mtime, 0) AS local_mtime, NULLIF(i.r_mtime, 0) AS remote_mtime,
+        NULLIF(i.l_mtime, 0) AS local_mtime,
         CASE WHEN i.l_version = i.agreed_version THEN i.l_ctime ELSE 0 END AS local_ctime,
         i.l_device AS local_device, i.l_inode AS local_inode, i.l_birth AS local_birth_time,
-        i.l_has_identity AS local_has_identity, NULLIF(i.r_etag, '') AS etag
-    FROM placed p JOIN items i ON i.key = p.key LEFT JOIN items up ON up.key = i.agreed_parent
+        i.l_has_identity AS local_has_identity
+    FROM placed p JOIN items i ON i.key = p.key
     WHERE i.r_id <> '' AND i.l_presence <> 0 AND i.r_presence <> 0 AND (i.l_presence = 1 OR i.r_presence = 1);
 
 CREATE VIEW remote_state AS
@@ -209,7 +208,7 @@ CREATE VIEW remote_state AS
         SELECT r.item_id, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || r.name
         FROM placed p JOIN remote_tree r INDEXED BY idx_remote_tree_place ON r.parent_id = p.item_id AND r.left_alone = 0
     )
-    SELECT r.drive_id AS drive_id, r.item_id AS item_id, CAST(p.path AS TEXT) AS path, r.item_type AS item_type,
+    SELECT r.item_id AS item_id, CAST(p.path AS TEXT) AS path, r.item_type AS item_type,
         r.hash AS hash, r.size AS size, r.mtime AS mtime, r.etag AS etag
     FROM placed p JOIN remote_tree r ON r.item_id = p.item_id;
 `

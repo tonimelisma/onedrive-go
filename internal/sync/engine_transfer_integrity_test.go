@@ -130,6 +130,12 @@ func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
 	before := acceptedEntry
 	require.Equal(t, syncfixture.HashContentQuickXor(t, served), before.LocalHash, "the setup: the transform is accepted")
 	require.Equal(t, syncfixture.HashContentQuickXor(t, reported), before.RemoteHash)
+	remoteFacts := func() (facts string) {
+		require.NoError(t, syncstoretest.RawDB(t, eng.store).QueryRowContext(ctx,
+			`SELECT r_id || ' ' || r_hash || ' ' || r_size || ' ' || r_mtime || ' ' || r_etag FROM items WHERE r_id = 'item-1'`).Scan(&facts))
+		return facts
+	}
+	remoteBefore := remoteFacts()
 
 	syncfixture.WriteLocalFile(t, syncRoot, fileName, reported)
 	second := runScenarioPass(t, eng)
@@ -159,11 +165,7 @@ func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
 	assert.Equal(t, observed.device, after.LocalDevice)
 	assert.Equal(t, observed.inode, after.LocalInode)
 	assert.True(t, after.LocalHasIdentity)
-	assert.Equal(t, before.ItemID, after.ItemID, "the remote side is unchanged")
-	assert.Equal(t, before.RemoteHash, after.RemoteHash)
-	assert.Equal(t, before.RemoteSize, after.RemoteSize)
-	assert.Equal(t, before.RemoteMtime, after.RemoteMtime)
-	assert.Equal(t, before.ETag, after.ETag)
+	assert.Equal(t, remoteBefore, remoteFacts(), "the remote side is unchanged")
 
 	requireScenarioQuietPlan(t, eng)
 	runScenarioPass(t, eng)

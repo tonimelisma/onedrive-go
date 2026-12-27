@@ -491,7 +491,7 @@ func TestBuildDryRunCurrentActionPlan_UsesScratchCommittedSnapshots(t *testing.T
 	require.Len(t, liveLocalRows, 1)
 	assert.Equal(t, "stale-local.txt", liveLocalRows[0].Path)
 
-	liveRemoteRows, err := eng.store.ListRemoteState(ctx)
+	liveRemoteRows, err := eng.store.ListRemoteStateForTest(ctx)
 	require.NoError(t, err)
 	require.Len(t, liveRemoteRows, 1)
 	assert.Equal(t, "stale-remote.txt", liveRemoteRows[0].Path)
@@ -1043,7 +1043,7 @@ func createCorruptRemoteStateDB(t *testing.T, dbPath string) {
 	db := syncstoretest.RawDB(t, store)
 	for i := range 200 {
 		_, err = db.ExecContext(t.Context(),
-			`INSERT INTO remote_tree (item_id, drive_id, parent_id, name, item_type) VALUES (?, 'd', '', ?, 'file')`,
+			`INSERT INTO remote_tree (item_id, parent_id, name, item_type) VALUES (?, '', ?, 'file')`,
 			fmt.Sprintf("item-%04d", i), fmt.Sprintf("file-%04d.txt", i))
 		require.NoError(t, err)
 	}
@@ -1449,7 +1449,7 @@ func TestRunOnce_DownloadOnly_DoesNotOverrideLocalDeleteWhenRemoteAlsoChanged(t 
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("retry-download.txt")
 	require.True(t, ok)
-	assert.Equal(t, "etag-dl", entry.ETag)
+	assert.Equal(t, "item-dl", entry.ItemID)
 }
 
 // Validates: R-2.5.1
@@ -1531,7 +1531,7 @@ func TestRunOnce_FullRescanDropsUnsyncedRemoteStateThatIsGone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, report.Downloads+report.LocalDeletes+report.RemoteDeletes)
 
-	held, err := eng.store.ListRemoteState(ctx)
+	held, err := eng.store.ListRemoteStateForTest(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, held, "a full rescan that no longer lists an item forgets that OneDrive had it")
 }

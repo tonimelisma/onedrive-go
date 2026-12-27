@@ -227,7 +227,7 @@ func (s *shortcutRoots) deletesFolder(ctx context.Context, observed []syncdomain
 		if !observed[i].IsDeleted {
 			continue
 		}
-		row, known, err := s.store.GetRemoteStateByID(ctx, driveid.ID{}, observed[i].ItemID)
+		row, known, err := s.store.GetRemoteStateByID(ctx, observed[i].ItemID)
 		if err != nil {
 			return false, fmt.Errorf("sync: read an item OneDrive deleted: %w", err)
 		}

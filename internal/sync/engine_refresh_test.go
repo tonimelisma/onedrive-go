@@ -112,7 +112,7 @@ func TestObserveAndCommitRemote_WithEvents_SavesThePositionWithThem(t *testing.T
 
 	// observeAndCommitRemoteCurrentState with one change (root is skipped).
 	require.NoError(t, testEngineFlow(t, e).observeAndCommitRemoteCurrentState(ctx, false))
-	remoteRows, err := e.store.ListRemoteState(ctx)
+	remoteRows, err := e.store.ListRemoteStateForTest(ctx)
 	require.NoError(t, err)
 	assert.Len(t, remoteRows, 1, "the one changed item is committed (root is skipped)")
 
@@ -216,14 +216,14 @@ func TestObserveAndCommitRemoteFull(t *testing.T) {
 	// Seed the synced state with file1 + file2 (OneDrive lists file2 no more).
 
 	require.NoError(t, e.store.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "f1", Name: "file1.txt", ItemType: syncdomain.ItemTypeFile},
-		{DriveID: driveID, ItemID: "f2", Name: "file2.txt", ItemType: syncdomain.ItemTypeFile},
+		{ItemID: "f1", Name: "file1.txt", ItemType: syncdomain.ItemTypeFile},
+		{ItemID: "f2", Name: "file2.txt", ItemType: syncdomain.ItemTypeFile},
 	}, "", driveID))
 
 	require.NoError(t, testEngineFlow(t, e).observeAndCommitRemoteCurrentState(ctx, true))
 
 	// file1 is still there; file2 is not listed and went.
-	remoteRows, err := e.store.ListRemoteState(ctx)
+	remoteRows, err := e.store.ListRemoteStateForTest(ctx)
 	require.NoError(t, err)
 	remotePaths := make([]string, 0, len(remoteRows))
 	for i := range remoteRows {

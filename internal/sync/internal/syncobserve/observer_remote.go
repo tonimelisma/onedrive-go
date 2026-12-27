@@ -93,7 +93,7 @@ func (o *RemoteObserver) ChangeList(ctx context.Context, position string) (Chang
 	)
 
 	converter := itemConverter{
-		driveID: o.driveID, logger: o.logger, wholeDrive: true, bindings: syncshortcut.ProtectedRootByBinding(o.protectedRoots()),
+		logger: o.logger, wholeDrive: true, bindings: syncshortcut.ProtectedRootByBinding(o.protectedRoots()),
 	}
 	windowItems := 0
 	topology := syncshortcut.ShortcutTopologyBatch{

@@ -22,7 +22,7 @@ func TestCommitObservation_RemoteTwinsInOneBatchDoNotFailTheCommit(t *testing.T)
 		mgr := newTestStore(t)
 		items := make([]syncdomain.ObservedItem, 0, len(order))
 		for _, id := range order {
-			items = append(items, syncdomain.ObservedItem{DriveID: driveID, ItemID: id, Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "h-" + id, Size: 1})
+			items = append(items, syncdomain.ObservedItem{ItemID: id, Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "h-" + id, Size: 1})
 		}
 
 		// Before: "UNIQUE constraint failed: remote_state.path" failed the
@@ -46,11 +46,11 @@ func TestCommitObservation_RemoteTwinAcrossBatchesKeepsTheSyncedHolder(t *testin
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "synced", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "h1", Size: 1},
+		{ItemID: "synced", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "h1", Size: 1},
 	}, "t1", driveID))
 
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "newcomer", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
+		{ItemID: "newcomer", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
 	}, "t2", driveID))
 
 	assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "synced").Path, "the one that was there stays")
@@ -66,10 +66,10 @@ func TestCommitObservation_RemoteTwinFolderKeepsItsSubtreeApart(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 	folder := namekey.Stored("ά")
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "oxia", Name: folder, ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "tonos", Name: folder, ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "kid-a", ParentID: "oxia", Name: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "a", Size: 1},
-		{DriveID: driveID, ItemID: "kid-b", ParentID: "tonos", Name: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "b", Size: 1},
+		{ItemID: "oxia", Name: folder, ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "tonos", Name: folder, ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "kid-a", ParentID: "oxia", Name: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "a", Size: 1},
+		{ItemID: "kid-b", ParentID: "tonos", Name: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "b", Size: 1},
 	}, "t1", driveID))
 
 	assert.Equal(t, folder+"/same.txt", readRemoteStateRow(t, mgr.db, "kid-a").Path)
@@ -78,7 +78,7 @@ func TestCommitObservation_RemoteTwinFolderKeepsItsSubtreeApart(t *testing.T) {
 
 	// Deleting one folder leaves the other with what is in it.
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "oxia", Name: folder, ItemType: syncdomain.ItemTypeFolder, IsDeleted: true},
+		{ItemID: "oxia", Name: folder, ItemType: syncdomain.ItemTypeFolder, IsDeleted: true},
 	}, "t2", driveID))
 
 	assert.Nil(t, readRemoteStateRow(t, mgr.db, "kid-a"))
@@ -96,8 +96,8 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 		t.Helper()
 		mgr := newTestStore(t)
 		require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-			{DriveID: driveID, ItemID: "a", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "ha", Size: 1},
-			{DriveID: driveID, ItemID: "b", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "hb", Size: 1},
+			{ItemID: "a", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "ha", Size: 1},
+			{ItemID: "b", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "hb", Size: 1},
 		}, "t1", driveID))
 		return mgr
 	}
@@ -106,7 +106,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 		t.Parallel()
 		mgr := twins(t)
 		require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-			{DriveID: driveID, ItemID: "a", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
+			{ItemID: "a", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
 		}, "t2", driveID))
 		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "b").Path)
 		assert.Empty(t, twinIssuePaths(t, mgr))
@@ -132,7 +132,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 		t.Parallel()
 		mgr := twins(t)
 		require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-			{DriveID: driveID, ItemID: "b", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
+			{ItemID: "b", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
 		}, "t2", driveID))
 		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "a").Path)
 		assert.Empty(t, twinIssuePaths(t, mgr))
@@ -146,7 +146,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 			t.Parallel()
 			mgr := twins(t)
 			require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
-				{DriveID: driveID, ItemID: renamed.moved, Name: "renamed.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h" + renamed.moved, Size: 1},
+				{ItemID: renamed.moved, Name: "renamed.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h" + renamed.moved, Size: 1},
 			}, "t2", driveID))
 			assert.Equal(t, "renamed.txt", readRemoteStateRow(t, mgr.db, renamed.moved).Path)
 			assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, renamed.stays).Path)
@@ -164,10 +164,10 @@ func TestCommitObservationWindow_MissesADeleteWhenAnItemIsAtAnUnreportedOnesPath
 
 	driveID := driveid.New(syncfixture.TestDriveID)
 	file := func(id, parent, at string) syncdomain.ObservedItem {
-		return syncdomain.ObservedItem{DriveID: driveID, ItemID: id, ParentID: parent, Name: at, ItemType: syncdomain.ItemTypeFile, Hash: "h-" + id, Size: 1}
+		return syncdomain.ObservedItem{ItemID: id, ParentID: parent, Name: at, ItemType: syncdomain.ItemTypeFile, Hash: "h-" + id, Size: 1}
 	}
 	folder := func(id, at string) syncdomain.ObservedItem {
-		return syncdomain.ObservedItem{DriveID: driveID, ItemID: id, ParentID: "", Name: at, ItemType: syncdomain.ItemTypeFolder}
+		return syncdomain.ObservedItem{ItemID: id, ParentID: "", Name: at, ItemType: syncdomain.ItemTypeFolder}
 	}
 	deleted := func(item syncdomain.ObservedItem) syncdomain.ObservedItem {
 		item.IsDeleted = true

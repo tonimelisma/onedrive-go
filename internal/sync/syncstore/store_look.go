@@ -312,17 +312,13 @@ func (l *lookReader) readEntries(ctx context.Context, paths, ids string) error {
 	return nil
 }
 
-func scanRemoteEntry(rows *sql.Rows) (syncdecide.Entry, error) { return scanRemoteEntryAnd(rows) }
-
-// scanRemoteEntryAnd is scanRemoteEntry for a query with more columns.
-func scanRemoteEntryAnd(rows *sql.Rows, more ...any) (syncdecide.Entry, error) {
+func scanRemoteEntry(rows *sql.Rows) (syncdecide.Entry, error) {
 	var (
 		e           syncdecide.Entry
 		hash, etag  sql.NullString
 		size, mtime sql.NullInt64
 	)
-	columns := []any{&e.Ref, &e.Parent, &e.Name, &e.Type, &hash, &size, &mtime, &etag, &e.LeftAlone}
-	if err := rows.Scan(append(columns, more...)...); err != nil {
+	if err := rows.Scan(&e.Ref, &e.Parent, &e.Name, &e.Type, &hash, &size, &mtime, &etag, &e.LeftAlone); err != nil {
 		return e, fmt.Errorf("syncstore: reading a remote item: %w", err)
 	}
 	e.Facts = syncdecide.Facts{

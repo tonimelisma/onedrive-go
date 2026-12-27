@@ -10,7 +10,6 @@ import (
 	slashpath "path"
 	"slices"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
@@ -128,7 +127,7 @@ func (flow *engineFlow) saveLearned(
 	if len(learned) == 0 {
 		return false, nil
 	}
-	if forgot, err = store.SaveAnswers(ctx, flow.cfg.driveID, learned); err != nil {
+	if forgot, err = store.SaveAnswers(ctx, learned); err != nil {
 		return false, fmt.Errorf("sync: saving what OneDrive answered: %w", err)
 	}
 
@@ -723,17 +722,10 @@ func (p *stepPaths) of(step *syncdecide.Step, here, there *syncdecide.Held) (pat
 // stepRecords keeps the steps in the store.
 type stepRecords struct {
 	*syncstore.SyncStore
-
-	driveID driveid.ID
 }
 
 func (r *stepRecords) RecordStep(ctx context.Context, work *syncexec.StepWork) error {
-	commit := &syncstore.StepCommit{
-		Step: &work.Step, Result: work.Result, DriveID: r.driveID,
-		Kept: work.Kept,
-	}
-
-	return r.CommitStep(ctx, commit)
+	return r.CommitStep(ctx, &syncstore.StepCommit{Step: &work.Step, Result: work.Result, Kept: work.Kept})
 }
 
 // stepPlan lists what a decision does if every step goes well, for the report,

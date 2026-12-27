@@ -20,9 +20,8 @@ func TestSyncStore_GetRemoteStateByID(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "docs", Name: "docs", ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "docs", Name: "docs", ItemType: syncdomain.ItemTypeFolder},
 		{
-			DriveID:  driveID,
 			ItemID:   "item-1",
 			ParentID: "docs",
 			Name:     "report.txt",
@@ -34,19 +33,59 @@ func TestSyncStore_GetRemoteStateByID(t *testing.T) {
 		},
 	}, "delta-token", driveID))
 
-	row, found, err := store.GetRemoteStateByID(ctx, driveID, "item-1")
+	row, found, err := store.GetRemoteStateByID(ctx, "item-1")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NotNil(t, row)
-	assert.Equal(t, driveID, row.DriveID)
 	assert.Equal(t, "docs/report.txt", row.Path)
 	assert.Equal(t, "hash-1", row.Hash)
 	assert.Equal(t, int64(42), row.Size)
 	assert.Equal(t, int64(1234), row.Mtime)
 	assert.Equal(t, "etag-1", row.ETag)
 
-	missing, found, err := store.GetRemoteStateByID(ctx, driveID, "missing")
+	missing, found, err := store.GetRemoteStateByID(ctx, "missing")
 	require.NoError(t, err)
 	assert.False(t, found)
 	assert.Nil(t, missing)
+}
+
+// Validates: R-2.2
+func TestSyncStore_RemoteStateHasEachItemByPath(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	ctx := t.Context()
+	driveID := driveid.New(syncfixture.TestDriveID)
+
+	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
+		{ItemID: "docs", Name: "docs", ItemType: syncdomain.ItemTypeFolder},
+		{
+			ItemID:   "item-b",
+			ParentID: "docs",
+			Name:     "b.txt",
+			ItemType: syncdomain.ItemTypeFile,
+			Hash:     "hash-b",
+		},
+		{
+			ItemID:   "item-a",
+			ParentID: "docs",
+			Name:     "a.txt",
+			ItemType: syncdomain.ItemTypeFile,
+			Hash:     "hash-a",
+		},
+	}, "delta-token", driveID))
+
+	rows, err := store.ListRemoteStateForTest(ctx)
+	require.NoError(t, err)
+	paths := make([]string, len(rows))
+	for i := range rows {
+		paths[i] = rows[i].Path
+	}
+	assert.ElementsMatch(t, []string{"docs", "docs/a.txt", "docs/b.txt"}, paths)
+
+	row, found, err := store.GetRemoteStateByID(ctx, "item-a")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.NotNil(t, row)
+	assert.Equal(t, "docs/a.txt", row.Path)
 }

@@ -276,7 +276,6 @@ func TestFullDelta_DriveIDNormalization(t *testing.T) {
 	require.Len(t, events, 1)
 
 	want := driveid.New("0abc123dgh456789") // lowercased + zero-padded to 16
-	assert.Equal(t, want, events[0].DriveID, "DriveID = %q, want %q", events[0].DriveID, want)
 
 	// Verify the fetcher was called with the normalized driveID, not the raw one.
 	require.Len(t, fetcher.driveIDs, 1, "fetcher call count")
@@ -1404,7 +1403,6 @@ func TestWatch_CommitsObservations(t *testing.T) {
 	assert.Equal(t, "token-1", syncfixture.ReadObservationCursor(t, syncstoretest.RawDB(t, store), driveID.String()))
 	row := syncstoretest.ReadRemoteStateRow(t, store, "f1")
 	require.NotNil(t, row, "remote observation should persist mirrored state")
-	assert.Equal(t, driveID, row.DriveID)
 	assert.Equal(t, "a.txt", row.Path)
 }
 

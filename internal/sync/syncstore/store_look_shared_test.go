@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 )
 
@@ -68,7 +67,7 @@ func TestGetRemoteStateByPath_FindsTheItemByItsStoredName(t *testing.T) {
 	d.observe(folderThere("dir", "", "e\u0301"), fileThere("f", "dir", "a\u0308"), fileThere("g", "", "a\u0308"))
 
 	for path, want := range map[string]string{"\u00e9": "dir", "\u00e9/\u00e4": "f", "\u00e4": "g", "\u00e9/none": "", "none/\u00e4": "", "\u00c9": ""} {
-		row, found, err := d.GetRemoteStateByPath(t.Context(), path, driveid.ID{})
+		row, found, err := d.GetRemoteStateByPath(t.Context(), path)
 		require.NoError(t, err)
 		require.Equal(t, want != "", found, path)
 		if found {

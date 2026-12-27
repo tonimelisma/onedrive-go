@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 )
 
 // Modification times at and beyond the ends of what Unix nanoseconds hold,
@@ -171,11 +172,10 @@ func TestRunOnce_ALocalFileDated2300UploadsAndConverges(t *testing.T) {
 			report := runScenarioPass(t, eng)
 			require.Equal(t, 1, report.Uploads)
 
-			bl, err := eng.store.Load(t.Context())
-			require.NoError(t, err)
-			entry, ok := bl.GetByPath("far.txt")
-			require.True(t, ok)
-			assert.Equal(t, int64(math.MaxInt64), entry.RemoteMtime, "the upload records the remote time saturated")
+			var modified int64
+			require.NoError(t, syncstoretest.RawDB(t, eng.store).QueryRowContext(t.Context(),
+				`SELECT r_mtime FROM items WHERE r_id <> ''`).Scan(&modified))
+			assert.Equal(t, int64(math.MaxInt64), modified, "the upload records the remote time saturated")
 
 			// The next observation of the item stores the same value.
 			item, ok := remote.itemAt("far.txt")
@@ -218,9 +218,10 @@ func TestRunOnce_AFileRedatedToTheEpochConverges(t *testing.T) {
 
 			tc.redate(t, remote, syncRoot)
 			report := runScenarioPass(t, eng)
-			synced := releaseSyncedRow(t, eng, "a.txt")
-			known := map[string]int64{"local": synced.LocalMtime, "remote": synced.RemoteMtime}[tc.side]
-			assert.InDelta(t, 0, known, float64(time.Second), "sync knows the new time")
+			var here, there int64
+			require.NoError(t, syncstoretest.RawDB(t, eng.store).QueryRowContext(t.Context(),
+				`SELECT l_mtime, r_mtime FROM items WHERE r_id = 'item-a'`).Scan(&here, &there))
+			assert.InDelta(t, 0, map[string]int64{"local": here, "remote": there}[tc.side], float64(time.Second), "sync knows the new time")
 			assert.Zero(t, report.Uploads+report.Downloads)
 
 			assertPassPlannedNothing(t, runScenarioPass(t, eng))

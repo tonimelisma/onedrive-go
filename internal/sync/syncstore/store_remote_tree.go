@@ -16,11 +16,11 @@ import (
 
 const (
 	sqlUpsertRemoteTree = `INSERT INTO remote_tree
-		(item_id, drive_id, parent_id, name, item_type, hash, size, mtime, etag, left_alone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(item_id) DO UPDATE SET drive_id = excluded.drive_id, parent_id = excluded.parent_id,
+		(item_id, parent_id, name, item_type, hash, size, mtime, etag, left_alone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(item_id) DO UPDATE SET parent_id = excluded.parent_id,
 			name = excluded.name, item_type = excluded.item_type, hash = excluded.hash, size = excluded.size,
 			mtime = excluded.mtime, etag = excluded.etag, left_alone = excluded.left_alone`
-	sqlRemoteTreeRow = `SELECT ` + sqlRemoteTreeColumns + `, r.drive_id FROM remote_tree r WHERE r.item_id = ?`
+	sqlRemoteTreeRow = `SELECT ` + sqlRemoteTreeColumns + ` FROM remote_tree r WHERE r.item_id = ?`
 	// sqlRemotePath is where one item is, whether it or a folder above it is
 	// left alone, and nothing for one in a folder that is not known.
 	sqlRemotePath = `WITH RECURSIVE up(id, path, alone, depth) AS (
@@ -214,7 +214,7 @@ func (w *treeWindow) put(ctx context.Context, item *syncdomain.ObservedItem) err
 	if _, old := w.takenBack.Load(item.ItemID); old {
 		return nil
 	}
-	was, wasIn, known, err := remoteEntryTx(ctx, w.tx, item.ItemID)
+	was, known, err := remoteEntryTx(ctx, w.tx, item.ItemID)
 	if err != nil {
 		return err
 	}
@@ -224,7 +224,7 @@ func (w *treeWindow) put(ctx context.Context, item *syncdomain.ObservedItem) err
 	} else {
 		is = reported(item, nil)
 	}
-	if known && is == was && wasIn == item.DriveID.String() {
+	if known && is == was {
 		return nil
 	}
 	if !known || !sameButFolderFacts(&is, &was) {
@@ -236,7 +236,7 @@ func (w *treeWindow) put(ctx context.Context, item *syncdomain.ObservedItem) err
 		w.changed = append(w.changed, item)
 	}
 
-	return upsertRemoteTreeTx(ctx, w.tx, item.DriveID.String(), &is)
+	return upsertRemoteTreeTx(ctx, w.tx, &is)
 }
 
 // reported is an item as its report has it. was is what earlier ones said, nil
@@ -294,7 +294,7 @@ func (w *treeWindow) remove(ctx context.Context, item *syncdomain.ObservedItem) 
 	if _, err := w.tx.ExecContext(ctx, sqlOutdateWrites, item.ItemID); err != nil {
 		return fmt.Errorf("syncstore: noting that OneDrive reported %s as gone: %w", item.ItemID, err)
 	}
-	was, _, known, err := remoteEntryTx(ctx, w.tx, item.ItemID)
+	was, known, err := remoteEntryTx(ctx, w.tx, item.ItemID)
 	if err != nil || !known {
 		return err
 	}
@@ -358,18 +358,18 @@ func (w *treeWindow) report(ctx context.Context) error {
 	return nil
 }
 
-func remoteEntryTx(ctx context.Context, tx sqlTxRunner, itemID string) (e syncdecide.Entry, driveID string, known bool, err error) {
+func remoteEntryTx(ctx context.Context, tx sqlTxRunner, itemID string) (e syncdecide.Entry, known bool, err error) {
 	err = forEachRow(ctx, tx, sqlRemoteTreeRow, []any{itemID}, func(rows *sql.Rows) (scanErr error) {
 		known = true
-		e, scanErr = scanRemoteEntryAnd(rows, &driveID)
+		e, scanErr = scanRemoteEntry(rows)
 
 		return scanErr
 	})
 	if err != nil {
-		return e, "", false, fmt.Errorf("syncstore: reading remote item %s: %w", itemID, err)
+		return e, false, fmt.Errorf("syncstore: reading remote item %s: %w", itemID, err)
 	}
 
-	return e, driveID, known, nil
+	return e, known, nil
 }
 
 // remotePathTx is where the tree has an item, "" when that is not known, and
@@ -395,12 +395,12 @@ func inLeftAloneTx(ctx context.Context, tx sqlTxRunner, folderID string) (bool, 
 
 // upsertRemoteTreeTx records an item, by the spelling of its name
 // paths are stored by: two items this computer stores as one are twins.
-func upsertRemoteTreeTx(ctx context.Context, tx sqlTxRunner, driveID string, e *syncdecide.Entry) error {
+func upsertRemoteTreeTx(ctx context.Context, tx sqlTxRunner, e *syncdecide.Entry) error {
 	if e.Ref == "" {
 		return errors.New("syncstore: recording a remote item that has no ID")
 	}
 	f := &e.Facts
-	if _, err := tx.ExecContext(ctx, sqlUpsertRemoteTree, e.Ref, driveID, e.Parent, namekey.Stored(e.Name), e.Type,
+	if _, err := tx.ExecContext(ctx, sqlUpsertRemoteTree, e.Ref, e.Parent, namekey.Stored(e.Name), e.Type,
 		nullString(f.Hash), nullKnownInt64(f.Size, !f.SizeUnknown), nullOptionalInt64(f.ModTime), nullString(f.ETag), e.LeftAlone); err != nil {
 		return fmt.Errorf("syncstore: recording remote item %s: %w", e.Ref, err)
 	}

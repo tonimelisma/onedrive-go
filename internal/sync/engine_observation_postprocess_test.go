@@ -25,12 +25,11 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-func testRemoteCreateItem(remotePath string, itemID string, driveID string) syncdomain.ObservedItem {
+func testRemoteCreateItem(remotePath string, itemID string) syncdomain.ObservedItem {
 	return syncdomain.ObservedItem{
 		Name:     path.Base(remotePath),
 		ItemID:   itemID,
 		ParentID: "",
-		DriveID:  mustParseDriveID(driveID),
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     fmt.Sprintf("hash-%s", itemID),
 		Size:     12,
@@ -51,14 +50,6 @@ func testMountRootWatchBatch(
 	batch.ApplyAck = make(chan error, 1)
 
 	return batch
-}
-
-func mustParseDriveID(raw string) driveid.ID {
-	id := driveid.New(raw)
-	if id.IsZero() {
-		panic("test drive ID must be non-zero")
-	}
-	return id
 }
 
 // What a change list says of shortcuts is recorded before its cursor, so a
@@ -125,12 +116,12 @@ func TestHandleRemoteObservationBatch_PrimaryWatchCommitsObservedRowsAndCursor(t
 	ctx := t.Context()
 
 	batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{
-		testRemoteCreateItem("primary-watch.txt", "item-primary", eng.driveID.String()),
+		testRemoteCreateItem("primary-watch.txt", "item-primary"),
 	}, "cursor-primary")
 	err := rt.applyPoll(ctx, &batch)
 	require.NoError(t, err)
 
-	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, eng.driveID, "item-primary")
+	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, "item-primary")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "primary-watch.txt", remoteRow.Path)
@@ -149,15 +140,15 @@ func TestHandleRemoteObservationBatch_FilteredPrimaryWatchDoesNotMarkDirty(t *te
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	ctx := t.Context()
 
-	folder := testRemoteCreateItem("hidden", "item-folder", eng.driveID.String())
+	folder := testRemoteCreateItem("hidden", "item-folder")
 	folder.ItemType, folder.Hash = syncdomain.ItemTypeFolder, ""
-	file := testRemoteCreateItem("hidden/remote.txt", "item-hidden", eng.driveID.String())
+	file := testRemoteCreateItem("hidden/remote.txt", "item-hidden")
 	file.ParentID = folder.ItemID
 	batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{folder, file}, "cursor-hidden")
 	err := rt.applyPoll(ctx, &batch)
 	require.NoError(t, err)
 
-	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, eng.driveID, "item-hidden")
+	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, "item-hidden")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "hidden/remote.txt", remoteRow.Path)
@@ -178,7 +169,7 @@ func TestHandleRemoteObservationBatch_MountRootWatchCommitsObservedRowsAndPendin
 	batch := testMountRootWatchBatch(
 		syncdomain.RemoteObservationModeDelta,
 		[]syncdomain.ObservedItem{
-			testRemoteCreateItem("shared-watch.txt", "item-shared", eng.driveID.String()),
+			testRemoteCreateItem("shared-watch.txt", "item-shared"),
 		},
 		pendingCursor,
 		newRemoteObservationFindingsBatch(),
@@ -186,7 +177,7 @@ func TestHandleRemoteObservationBatch_MountRootWatchCommitsObservedRowsAndPendin
 	err := rt.applyPoll(ctx, &batch)
 	require.NoError(t, err)
 
-	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, eng.driveID, "item-shared")
+	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, "item-shared")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "shared-watch.txt", remoteRow.Path)
@@ -272,7 +263,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchClearsRemoteReadDeniedFindings
 	require.NoError(t, eng.store.ReconcileObservationFindings(ctx, &findings))
 
 	batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{
-		testRemoteCreateItem("primary-watch.txt", "item-primary", eng.driveID.String()),
+		testRemoteCreateItem("primary-watch.txt", "item-primary"),
 	}, "cursor-primary")
 	err := rt.applyPoll(ctx, &batch)
 	require.NoError(t, err)
@@ -300,7 +291,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchCanceledContextReturnsCommitEr
 	cancel()
 
 	batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{
-		testRemoteCreateItem("primary-canceled.txt", "item-canceled", eng.driveID.String()),
+		testRemoteCreateItem("primary-canceled.txt", "item-canceled"),
 	}, "cursor-canceled")
 	err := rt.applyPoll(ctx, &batch)
 	require.Error(t, err)
@@ -432,13 +423,12 @@ func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForwa
 
 			if tc.inStore {
 				require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{
-					{Name: "bin", DriveID: eng.driveID, ItemID: "item-bin", ItemType: syncdomain.ItemTypeFolder},
+					{Name: "bin", ItemID: "item-bin", ItemType: syncdomain.ItemTypeFolder},
 				}, "", eng.driveID))
 			}
 			batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{{
 				Name:      "bin",
 				ItemID:    "item-bin",
-				DriveID:   eng.driveID,
 				ItemType:  syncdomain.ItemTypeFile,
 				IsDeleted: true,
 			}}, "cursor-after-delete")
@@ -484,7 +474,7 @@ func TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshFor
 			ctx := t.Context()
 			syncstoretest.SaveNextFullCheckForTest(t, eng.store, clock.Now().Add(syncdomain.FullRemoteRefreshInterval))
 			item := func(id string) syncdomain.ObservedItem {
-				return syncdomain.ObservedItem{DriveID: eng.driveID, ItemID: id, ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: id, Size: 1}
+				return syncdomain.ObservedItem{ItemID: id, ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: id, Size: 1}
 			}
 			require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{item("never-downloaded")}, "", eng.driveID))
 

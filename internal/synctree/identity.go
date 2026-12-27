@@ -75,9 +75,7 @@ func statFieldToUint64[T ~int16 | ~uint16 | ~int32 | ~uint32 | ~int64 | ~uint64]
 // SameIdentity is the one definition of "the same filesystem entry": the
 // same device and inode, and the same birth time whenever both sides know
 // one. A side without a birth time (a filesystem that records none) falls
-// back to (device, inode), which cannot tell inode reuse from a rename. The
-// status query applies the same rule (sqlSameLocalEntryL in
-// internal/sync/syncstore).
+// back to (device, inode), which cannot tell inode reuse from a rename.
 func SameIdentity(a FileIdentity, b FileIdentity) bool {
 	return a.Device == b.Device && a.Inode == b.Inode &&
 		(a.BirthTime == 0 || b.BirthTime == 0 || a.BirthTime == b.BirthTime)

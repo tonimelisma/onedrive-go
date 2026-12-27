@@ -96,7 +96,7 @@ func (s *remoteSource) preferredMountRootObservationMode() syncdomain.RemoteObse
 
 // sharedFolderItems are the items of a shared folder's change list or listing.
 func (s *remoteSource) sharedFolderItems(items []graph.Item) []syncdomain.ObservedItem {
-	return syncobserve.ConvertSharedFolder(s.logger, s.driveID, s.remoteRootItemID, items)
+	return syncobserve.ConvertSharedFolder(s.logger, s.remoteRootItemID, items)
 }
 
 // mountAncestorLookupLimit bounds the parent walk that proves an item left
