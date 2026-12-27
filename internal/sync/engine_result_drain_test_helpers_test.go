@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -28,12 +27,10 @@ func newDrainLoop(t *testing.T) (chan syncexec.Completion, func() (stop func()),
 
 	results := make(chan syncexec.Completion, 16)
 
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 	start := func() func() {
 		cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 			defer rt.wake.stop()
-			runResultDrainLoopForTest(ctx, rt, bl, results)
+			runResultDrainLoopForTest(ctx, rt, results)
 			return nil
 		})
 
@@ -49,7 +46,6 @@ func newDrainLoop(t *testing.T) (chan syncexec.Completion, func() (stop func()),
 func runResultDrainLoopForTest(
 	ctx context.Context,
 	rt *engineFlow,
-	bl syncdomain.SyncedState,
 	results <-chan syncexec.Completion,
 ) {
 	var outbox []*syncexec.StepWork
@@ -63,7 +59,7 @@ func runResultDrainLoopForTest(
 		}
 		rt.setWake(rt.sched.NextDue())
 		if len(outbox) == 0 {
-			nextOutbox, done := runResultDrainLoopIdleForTest(ctx, rt, bl, results)
+			nextOutbox, done := runResultDrainLoopIdleForTest(ctx, rt, results)
 			outbox = nextOutbox
 			if done {
 				return
@@ -71,7 +67,7 @@ func runResultDrainLoopForTest(
 			continue
 		}
 
-		nextOutbox, done := runResultDrainLoopWithOutboxForTest(ctx, rt, bl, results, outbox)
+		nextOutbox, done := runResultDrainLoopWithOutboxForTest(ctx, rt, results, outbox)
 		outbox = nextOutbox
 		if done {
 			return
@@ -82,7 +78,6 @@ func runResultDrainLoopForTest(
 func runResultDrainLoopIdleForTest(
 	ctx context.Context,
 	rt *engineFlow,
-	bl syncdomain.SyncedState,
 	results <-chan syncexec.Completion,
 ) ([]*syncexec.StepWork, bool) {
 	select {
@@ -90,7 +85,7 @@ func runResultDrainLoopIdleForTest(
 		if !ok {
 			return nil, true
 		}
-		return appendDrainOutcome(rt, ctx, bl, nil, &workerResult)
+		return appendDrainOutcome(rt, ctx, nil, &workerResult)
 	case <-rt.wake.ch:
 		rt.wake.stop()
 		return nil, false
@@ -102,7 +97,6 @@ func runResultDrainLoopIdleForTest(
 func runResultDrainLoopWithOutboxForTest(
 	ctx context.Context,
 	rt *engineFlow,
-	bl syncdomain.SyncedState,
 	results <-chan syncexec.Completion,
 	outbox []*syncexec.StepWork,
 ) ([]*syncexec.StepWork, bool) {
@@ -113,7 +107,7 @@ func runResultDrainLoopWithOutboxForTest(
 		if !ok {
 			return outbox, true
 		}
-		return appendDrainOutcome(rt, ctx, bl, outbox, &workerResult)
+		return appendDrainOutcome(rt, ctx, outbox, &workerResult)
 	case <-rt.wake.ch:
 		rt.wake.stop()
 		return outbox, false
@@ -125,11 +119,10 @@ func runResultDrainLoopWithOutboxForTest(
 func appendDrainOutcome(
 	rt *engineFlow,
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	outbox []*syncexec.StepWork,
 	workerResult *syncexec.Completion,
 ) ([]*syncexec.StepWork, bool) {
-	ready, completionErr := rt.applyRuntimeCompletionStage(ctx, workerResult, bl)
+	ready, completionErr := rt.applyRuntimeCompletionStage(ctx, workerResult)
 	if completionErr != nil {
 		return outbox, true
 	}

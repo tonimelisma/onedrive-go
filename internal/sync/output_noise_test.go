@@ -42,7 +42,7 @@ func TestEngineFlow_FatalAuth_ReturnedOnceNotLogged(t *testing.T) {
 	for _, path := range []string{"first.txt", "second.txt", "third.txt"} {
 		_, err := flow.applyCompletionForTest(t.Context(), decision, endedForTest(flow, &syncexec.Completion{
 			StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: path},
-		}), nil)
+		}))
 
 		var fatalErr *fatalCompletionError
 		require.ErrorAs(t, err, &fatalErr, "the sign-in failure is returned for the CLI to print")

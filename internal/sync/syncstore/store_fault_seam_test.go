@@ -19,7 +19,7 @@ import (
 // transaction commit, fails with the armed error. Every
 // `fmt.Errorf("syncstore: …: %w")` branch of the store that only a failing
 // database takes can be reached so, and a test can prove that a failed write
-// leaves the database and the in-memory cache of the synced state agreeing.
+// leaves the database as it was before.
 
 // newFaultStore opens a fresh store through the fault driver and returns the
 // fault that governs its connections.

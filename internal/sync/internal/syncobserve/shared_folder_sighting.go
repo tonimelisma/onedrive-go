@@ -25,8 +25,9 @@ import (
 // sawSharedFolder notes where the walk met a shared folder's own folder and
 // sets it aside. The path it was last seen at wins over one a followed link
 // makes.
-func (o *LocalObserver) sawSharedFolder(scan *fullScan, dbRelPath, fsPath string, seen *admission) {
-	o.observeSetAside(scan, dbRelPath, fsPath)
+func (o *LocalObserver) sawSharedFolder(scan *fullScan, at *walkedFolder, seen *admission) {
+	dbRelPath := at.dbRelPath
+	o.observeSetAside(scan, at)
 	o.reportLeftOut(dbRelPath, seen, nil)
 	root := &seen.shared.Root
 	if root.BindingID == "" || !seen.shared.Proven {

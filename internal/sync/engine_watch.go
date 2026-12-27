@@ -85,13 +85,11 @@ func (e *Engine) runWatch(ctx context.Context, rt *engineFlow, mode syncdomain.S
 // watch starts up, syncs once, starts the observers and runs the loop on what
 // they see.
 func (e *Engine) watch(ctx context.Context, rt *engineFlow, mode syncdomain.SyncMode, opts WatchOptions) error {
-	bl, err := e.runStartup(ctx, rt)
-	if err != nil {
+	if err := e.runStartup(ctx, rt); err != nil {
 		return err
 	}
 
 	pipe := rt.startWorkers(ctx, mode)
-	pipe.bl = bl
 	defer func() {
 		pipe.cleanup()
 		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventWatchStopped})
@@ -115,7 +113,7 @@ func (e *Engine) watch(ctx context.Context, rt *engineFlow, mode syncdomain.Sync
 	if err := rt.roots.refresh(ctx); err != nil {
 		return fmt.Errorf("sync: refresh shortcut protected roots before watch observers: %w", err)
 	}
-	if err := rt.startObservers(ctx, pipe.bl, opts); err != nil {
+	if err := rt.startObservers(ctx, opts); err != nil {
 		return err
 	}
 
@@ -157,7 +155,6 @@ func isWatchShutdownError(ctx context.Context, err error) bool {
 // startWorkers creates it; cleanup ends what the run started. maintenanceC is a
 // watch's, nil in a one-shot sync.
 type runPipeline struct {
-	bl           syncdomain.SyncedState
 	completions  <-chan syncexec.Completion
 	maintenanceC <-chan time.Time
 	mode         syncdomain.SyncMode
@@ -175,10 +172,6 @@ type socketIOWakeSourceRunner interface {
 func (rt *engineFlow) bootstrapSync(ctx context.Context, pipe *runPipeline) error {
 	start := rt.deps.now()
 	rt.deps.logger.Info("bootstrap sync starting", slog.String("run_id", rt.runID), slog.String("mode", pipe.mode.String()))
-	if pipe.bl == nil {
-		return errors.New("sync: bootstrap requires startup synced state")
-	}
-
 	fullRefresh, err := rt.shouldRunFullRemoteRefresh(ctx, false)
 	if err != nil {
 		return fmt.Errorf("sync: deciding whether to rescan OneDrive: %w", err)
@@ -232,7 +225,7 @@ func (rt *engineFlow) startReplans(opts WatchOptions) {
 // their channels on the run. The watch loop owns local and remote
 // batch application and the note of what changed; observers do not commit SQLite directly.
 func (rt *engineFlow) startObservers(
-	ctx context.Context, bl syncdomain.SyncedState, opts WatchOptions,
+	ctx context.Context, opts WatchOptions,
 ) error {
 	// Bootstrap uses loop termination to mean "quiesced"; the observer-backed
 	// loop must always start from steady-state running ownership.
@@ -246,7 +239,7 @@ func (rt *engineFlow) startObservers(
 	errs := make(chan error, 2)
 	// Every step that can fail runs before the first goroutine starts, so a
 	// start that fails leaves nothing running.
-	localObs, err := rt.buildWatchLocalObserver(ctx, bl, localScans, localChanges)
+	localObs, err := rt.buildWatchLocalObserver(ctx, localScans, localChanges)
 	if err != nil {
 		return err
 	}
@@ -280,7 +273,6 @@ const watchObserverCount = 2
 // nothing.
 func (rt *engineFlow) buildWatchLocalObserver(
 	ctx context.Context,
-	bl syncdomain.SyncedState,
 	localScans chan<- *syncobserve.ScanResult,
 	localChanges chan<- time.Time,
 ) (*syncobserve.LocalObserver, error) {
@@ -304,7 +296,7 @@ func (rt *engineFlow) buildWatchLocalObserver(
 	}
 
 	return rt.local.observer(&syncobserve.LocalObserverInputs{
-		Synced:             bl,
+		Synced:             rt.deps.store,
 		Logger:             rt.deps.logger,
 		HashCache:          hashCache,
 		ContentFilter:      rt.cfg.contentFilter,

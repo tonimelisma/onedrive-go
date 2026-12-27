@@ -25,7 +25,7 @@ import (
 // event's entry, and every synced entry the scan observed (all of them when
 // observed is nil). A second event at one stored path is that name's other
 // Unicode form, spelled decomposed on disk.
-func namesOnDisk(events []syncdomain.LocalStateRow, synced syncdomain.SyncedState, observed map[string]bool) ScanNames {
+func namesOnDisk(events []syncdomain.LocalStateRow, synced *syncfixture.SyncedSnapshot, observed map[string]bool) ScanNames {
 	names := make(ScanNames)
 	seen := make(map[string]bool, len(events))
 	for i := range events {

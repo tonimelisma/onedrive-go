@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"testing"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -105,12 +107,13 @@ func TestSyncStore_WhatIsTheDrivesOwn(t *testing.T) {
 			require.NoError(t, err)
 			assert.False(t, own, "the same name in another folder")
 
-			synced, err := store.Load(t.Context())
+			synced, err := syncfixture.SyncedOf(t.Context(), store)
 			require.NoError(t, err)
 			_, known := synced.GetByPath("above/docs")
 			assert.Equal(t, tc.synced, known, "in the synced state")
 		})
 	}
 
-	assert.Contains(t, queryPlan(t, newTestStore(t), sqlOwnAt, 0, "docs"), "USING INDEX idx_items_agreed_parent (agreed_parent=?)")
+	assert.Contains(t, queryPlan(t, newTestStore(t), sqlOwnAt, `["above"]`, "docs"),
+		"USING INDEX idx_items_agreed_place (agreed_parent=? AND agreed_name=?)")
 }

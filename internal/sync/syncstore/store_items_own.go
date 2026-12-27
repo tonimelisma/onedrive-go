@@ -5,9 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strings"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -28,8 +26,8 @@ const (
 	sqlStandsThere = `(l_presence = 1 AND l_missed = 0 AND l_parent = agreed_parent AND l_name = agreed_name
 		OR l_presence <> 1 AND r_parent = agreed_parent AND r_name = agreed_name)`
 
-	sqlOwnAt = `SELECT key, ` + sqlIsOwn + ` AND ` + sqlStandsThere + `
-		FROM items WHERE agreed = 1 AND agreed_parent = ? AND agreed_name = ?`
+	sqlOwnAt = sqlFolder + `SELECT EXISTS (SELECT 1 FROM items WHERE agreed = 1 AND ` + sqlInFolder + ` AND agreed_name = ?
+		AND ` + sqlIsOwn + ` AND ` + sqlStandsThere + `)`
 
 	sqlOwnIdentities = `SELECT l_device, l_inode, l_birth FROM items
 		WHERE item_type = ? AND l_has_identity = 1 AND l_inode = ? AND ` + sqlIsOwn
@@ -38,27 +36,14 @@ const (
 // HasOwnAt reports whether an item of the drive's own is at path: it stands there, or it
 // was deleted here and OneDrive has it there still. path is made of the names both sides
 // have the folders above it by.
-func (s *SyncStore) HasOwnAt(ctx context.Context, path string) (bool, error) {
-	type ownAt struct {
-		key syncdecide.Key
-		own bool
+func (s *SyncStore) HasOwnAt(ctx context.Context, path string) (own bool, err error) {
+	folder, name := splitPath(path)
+	way, err := folderNames(folder)
+	if err != nil {
+		return false, err
 	}
-	above, own := []syncdecide.Key{0}, false
-	for _, name := range strings.Split(path, "/") {
-		var in []syncdecide.Key
-		own = false
-		for _, folder := range above {
-			found, err := collectRows(ctx, s.db, sqlOwnAt, []any{folder, name}, func(rows *sql.Rows) (at ownAt, err error) {
-				return at, rows.Scan(&at.key, &at.own)
-			})
-			if err != nil {
-				return false, fmt.Errorf("syncstore: reading whether %s is the drive's own: %w", path, err)
-			}
-			for _, at := range found {
-				in, own = append(in, at.key), own || at.own
-			}
-		}
-		above = in
+	if err := s.db.QueryRowContext(ctx, sqlOwnAt, way, name).Scan(&own); err != nil {
+		return false, fmt.Errorf("syncstore: reading whether %s is the drive's own: %w", path, err)
 	}
 
 	return own, nil

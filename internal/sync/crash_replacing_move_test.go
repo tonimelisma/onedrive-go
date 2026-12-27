@@ -14,7 +14,7 @@ import (
 
 // requireSyncedItemAt asserts that the synced state holds itemID at path with
 // the local hash want.
-func requireSyncedItemAt(t *testing.T, bl syncdomain.SyncedState, path, itemID, localHash string) {
+func requireSyncedItemAt(t *testing.T, bl *syncfixture.SyncedSnapshot, path, itemID, localHash string) {
 	t.Helper()
 
 	entry, ok := bl.GetByPath(path)
@@ -39,7 +39,7 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
 	h := newSyncHarness(t, remote)
 	runScenarioPass(t, h.eng)
-	before, err := h.eng.store.Load(t.Context())
+	before, err := syncfixture.SyncedOf(t.Context(), h.eng.store)
 	require.NoError(t, err)
 	aRow, ok := before.GetByPath("a.txt")
 	require.True(t, ok)
@@ -58,7 +58,7 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	recovered := capture.reopen(t)
 
 	assert.Equal(t, map[string]string{"a.txt": "alpha\n", "keep.txt": "keep\n"}, harnessLocalTree(t, recovered.syncRoot))
-	crashed, err := recovered.eng.store.Load(t.Context())
+	crashed, err := syncfixture.SyncedOf(t.Context(), recovered.eng.store)
 	require.NoError(t, err)
 	requireSyncedItemAt(t, crashed, "a.txt", aRow.ItemID, aRow.LocalHash)
 	requireSyncedItemAt(t, crashed, "b.txt", bRow.ItemID, bRow.LocalHash)
@@ -75,7 +75,7 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	assert.NotContains(t, recovered.remote.deletes, "item-a")
 	assert.Equal(t, map[string]string{"b.txt": "alpha\n", "keep.txt": "keep\n"}, recovered.remote.tree())
 	assert.Equal(t, map[string]string{"b.txt": "alpha\n", "keep.txt": "keep\n"}, harnessLocalTree(t, recovered.syncRoot))
-	after, err := recovered.eng.store.Load(t.Context())
+	after, err := syncfixture.SyncedOf(t.Context(), recovered.eng.store)
 	require.NoError(t, err)
 	requireSyncedItemAt(t, after, "b.txt", aRow.ItemID, aRow.LocalHash)
 	requireScenarioQuietPlan(t, recovered.eng)

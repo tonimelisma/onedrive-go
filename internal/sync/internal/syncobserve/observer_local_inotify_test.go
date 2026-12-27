@@ -18,35 +18,6 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// EstimateDirCount tests
-// ---------------------------------------------------------------------------
-
-func TestEstimateDirCount_Empty(t *testing.T) {
-	t.Parallel()
-
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced: syncfixture.EmptySyncedState(),
-		Logger: synctest.TestLogger(t),
-	})
-	// +1 for root even with empty synced state.
-	assert.Equal(t, 1, obs.EstimateDirCount())
-}
-
-func TestEstimateDirCount_WithFolders(t *testing.T) {
-	t.Parallel()
-
-	bl := syncfixture.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
-		{Path: "docs", ItemType: syncdomain.ItemTypeFolder},
-		{Path: "docs/sub", ItemType: syncdomain.ItemTypeFolder},
-		{Path: "file.txt", ItemType: syncdomain.ItemTypeFile},
-	})
-
-	obs := NewLocalObserver(&LocalObserverInputs{Synced: bl, Logger: synctest.TestLogger(t)})
-	// 2 folders + 1 for root = 3.
-	assert.Equal(t, 3, obs.EstimateDirCount())
-}
-
-// ---------------------------------------------------------------------------
 // Watch limits met by the first scan
 // ---------------------------------------------------------------------------
 

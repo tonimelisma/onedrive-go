@@ -331,9 +331,9 @@ func installSavedStateForTest(t *testing.T, flow *engineFlow) {
 // applyCompletionForTest applies a completion and saves the scopes as the
 // completion stage does, without letting anything that waits go on.
 func (flow *engineFlow) applyCompletionForTest(
-	ctx context.Context, decision *syncdomain.ResultDecision, r *syncexec.Completion, bl syncdomain.SyncedState,
+	ctx context.Context, decision *syncdomain.ResultDecision, r *syncexec.Completion,
 ) ([]*syncexec.StepWork, error) {
-	released, err := flow.applyCompletion(ctx, decision, r, bl)
+	released, err := flow.applyCompletion(ctx, decision, r)
 	if err != nil {
 		return released, err
 	}

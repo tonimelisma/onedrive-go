@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -47,7 +49,7 @@ func TestRunOnce_StoreFromAnOlderGenerationIsRebuiltAndDeletesNothing(t *testing
 
 	eng, err = openRootSafetyEngine(t, paths, remote.client(t))
 	require.NoError(t, err, "an older store is rebuilt, not refused")
-	synced, err := eng.store.Load(t.Context())
+	synced, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	assert.Zero(t, synced.Len(), "the rebuilt store starts with no synced state")
 

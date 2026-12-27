@@ -28,7 +28,7 @@ func TestRunOnce_FolderRecreatedOnlineRebindsAndUploadsIntoTheNewItem(t *testing
 	remote.addFolder("photos-2", "root", "Photos")
 	runScenarioPass(t, eng)
 
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	entry, found := bl.GetByPath("Photos")
 	require.True(t, found, "the folder is still synced")
@@ -66,7 +66,7 @@ func TestRunOnce_FullRescanWithEveryFolderReboundPlansNoTransfers(t *testing.T) 
 	assert.Zero(t, report.Uploads+report.Downloads+report.LocalDeletes+report.RemoteDeletes+report.FolderCreates,
 		"same content at the same paths moves nothing: %+v", report)
 
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	for p, want := range map[string]string{"Docs": "docs-2", "Docs/Deep": "deep-2", "Docs/Deep/a.txt": "file-2"} {
 		entry, found := bl.GetByPath(p)

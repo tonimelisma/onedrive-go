@@ -146,9 +146,9 @@ func ReadDriveStatusSnapshot(
 // drive driveID has recorded as synced.
 func ReadSyncedItems(
 	ctx context.Context, dbPath string, driveID driveid.ID, logger *slog.Logger,
-) ([]*syncdomain.SyncedEntry, error) {
-	return readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) ([]*syncdomain.SyncedEntry, error) {
-		return loadSyncedEntries(ctx, inspector.db, driveID)
+) ([]syncdomain.SyncedEntry, error) {
+	return readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) ([]syncdomain.SyncedEntry, error) {
+		return readSyncedRows(ctx, inspector.db, driveID, sqlSyncedItems)
 	})
 }
 

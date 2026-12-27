@@ -261,7 +261,6 @@ func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoFailure(t *testin
 
 	err := runner.handleCompletion(
 		t.Context(),
-		&runPipeline{},
 		syncexec.CompletionForTest(&syncexec.Completion{
 			StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
 			Err:      syncdomain.ErrActionPreconditionChanged,

@@ -18,7 +18,7 @@ import (
 // macOS alike.
 const otherFilesystem = "/dev"
 
-func scanFollowingLinks(t *testing.T, dir string, synced syncdomain.SyncedState) ScanResult {
+func scanFollowingLinks(t *testing.T, dir string, synced *syncfixture.SyncedSnapshot) ScanResult {
 	t.Helper()
 
 	obs := NewLocalObserver(&LocalObserverInputs{

@@ -468,7 +468,7 @@ func TestLoop_DispatchWaitsForThePaceOfTheDrive(t *testing.T) {
 	}
 	complete := func(ta *syncexec.StepWork) {
 		t.Helper()
-		ready, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(ta), syncfixture.EmptySyncedState())
+		ready, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(ta))
 		require.NoError(t, err)
 		assert.Empty(t, ready)
 	}
@@ -512,7 +512,7 @@ func TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy(t *testing.T) {
 	outbox = rt.markDispatched(outbox, next)
 	assert.Equal(t, -1, rt.nextDispatchable(outbox), "no pace holds it back, but no worker is free")
 
-	_, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(busy), syncfixture.EmptySyncedState())
+	_, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(busy))
 	require.NoError(t, err)
 	assert.Zero(t, rt.nextDispatchable(outbox), "the completion freed one")
 }

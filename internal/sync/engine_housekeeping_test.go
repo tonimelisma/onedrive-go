@@ -685,11 +685,9 @@ func TestRunSteadyStateReplan_RemovesAPartialNothingGoesOnFrom(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)).client(t))
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 	syncfixture.WriteLocalFile(t, syncRoot, filepath.Join("papers", testOwnedPartialName("film.mp4~v0123456789ab")), "half")
 
-	applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+	applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 
 	require.NoError(t, err)
 	require.True(t, applied)

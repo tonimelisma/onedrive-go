@@ -381,11 +381,8 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	seedSyncedState(t, eng.store, ctx, seedOutcomes, "")
 	syncfixture.WriteLocalFile(t, syncRoot, "already-synced.txt", content)
 
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err, "Load")
-
 	setupWatchEngine(t, eng)
-	_, _, err = testEngineFlow(t, eng).saveObservation(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
+	_, _, err := testEngineFlow(t, eng).saveObservation(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
 		ItemID:   "item-as",
 		Name:     "already-synced.txt",
 		ItemType: syncdomain.ItemTypeFile,
@@ -396,7 +393,6 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 
 	rt := testEngineFlow(t, eng)
 	applied, err := rt.runSteadyStateReplan(ctx, &runPipeline{
-		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
 	})
 	require.NoError(t, err)
@@ -427,15 +423,12 @@ func TestRunWatch_BusyRuntimeQueuesPendingReplanInsteadOfOverlappingPrepare(t *t
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err, "Load")
-
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	rt.sched.Running(&syncexec.StepWork{ID: 1 << 40, Step: syncexec.UploadForTest(0), Path: "running.txt"})
 
 	rt.planChanges()
-	replanned, err := rt.runPendingWatchReplan(ctx, &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+	replanned, err := rt.runPendingWatchReplan(ctx, &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 	assert.False(t, replanned)
 	assert.Empty(t, rt.currentOutbox())
@@ -484,7 +477,7 @@ func TestRunWatch_DownloadOnly_StartsLocalObserver(t *testing.T) {
 
 	synctest.StopWatch(t, cancel, done)
 
-	bl, err := eng.store.Load(context.Background())
+	bl, err := syncfixture.SyncedOf(context.Background(), eng.store)
 	require.NoError(t, err)
 	_, found := bl.GetByPath("local-only.txt")
 	assert.False(t, found, "download-only watch mode must ignore local-only files created after bootstrap")

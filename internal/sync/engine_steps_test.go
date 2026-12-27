@@ -287,26 +287,6 @@ func TestSteps_AFileSavedAnewWhileOneDriveMovedItIsOneFile(t *testing.T) {
 	requireScenarioQuietPlan(t, eng)
 }
 
-// Validates: R-2.17.2
-//
-// A decision is made from the store as it is when it looks, not from the
-// copy of the synced items a run loaded before.
-func TestSteps_ADecisionReadsTheStoreNotTheRunsCache(t *testing.T) {
-	t.Parallel()
-
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{GetItemFn: itemsAreGone})
-	flow := testEngineFlow(t, eng)
-	_, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
-	syncstoretest.SeedSynced(t, eng.store, syncstoretest.SyncedFolder("fm2", "item-fm2"))
-
-	look, err := flow.readItemLook(t.Context(), eng.store, &localLook{})
-	require.NoError(t, err)
-
-	require.Len(t, look.known.Items, 1)
-	assert.Equal(t, "fm2", look.known.Items[0].Agreed.Place.Name)
-}
-
 // Validates: R-6.2.16, R-2.8.11
 //
 // What sync remembers of a file names a folder it knows nothing of, so no
@@ -331,10 +311,8 @@ func TestSteps_ADecisionThatCannotBeMadeEndsTheRun(t *testing.T) {
 	require.ErrorIs(t, err, syncdecide.ErrPart)
 
 	setupWatchEngine(t, h.eng)
-	bl, err := h.eng.store.Load(t.Context())
-	require.NoError(t, err)
 	rt := testEngineFlow(t, h.eng)
-	applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+	applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.ErrorIs(t, err, syncdecide.ErrPart)
 	assert.False(t, applied)
 	assert.Empty(t, rt.currentOutbox())

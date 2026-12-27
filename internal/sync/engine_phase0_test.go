@@ -38,15 +38,13 @@ func newBootstrapWatchPipelineForTest(
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	rt.sched.ResetWindows()
-	bl, err := eng.runStartup(ctx, rt)
-	require.NoError(t, err)
+	require.NoError(t, eng.runStartup(ctx, rt))
 
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Gate: rt.gate, Records: &stepRecords{SyncStore: eng.store}})
 	pool.Start(ctx, workers)
 	t.Cleanup(pool.Stop)
 
 	return &runPipeline{
-		bl:          bl,
 		completions: pool.Completions(),
 		mode:        mode,
 	}
@@ -449,7 +447,7 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 	_, statErr := os.Stat(filepath.Join(syncRoot, "gone.txt"))
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
-	bl, err := eng.store.Load(ctx)
+	bl, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err)
 	_, found := bl.GetByPath("gone.txt")
 	assert.False(t, found, "bootstrap should settle remote delete drift from the synced state + mirror truth")
@@ -581,10 +579,7 @@ func TestPhase0_ObserveLocalChanges_ClearsResolvedFilePermissionIssueWithoutDele
 	retryRow.NextRetryAt = eng.nowFunc().Add(time.Minute).UnixNano()
 	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &retryRow))
 
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-
-	_, _, err = testEngineFlow(t, eng).refreshAndCommitLocalCurrentState(ctx, bl)
+	_, _, err := testEngineFlow(t, eng).refreshAndCommitLocalCurrentState(ctx)
 	require.NoError(t, err)
 
 	observationIssues, err := eng.store.ListObservationIssues(ctx)
@@ -620,7 +615,7 @@ func TestPhase0_ABlockScopeFailureKeepsItsActionAlone(t *testing.T) {
 		RetryAfter: 25 * time.Millisecond,
 		Err:        graph.ErrThrottled,
 		ErrMsg:     "rate limited",
-	}), nil)
+	}))
 	require.NoError(t, err)
 
 	assert.Empty(t, ready)

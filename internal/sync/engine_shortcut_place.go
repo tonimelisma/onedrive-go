@@ -30,7 +30,6 @@ import (
 // through the drive's own items too, comes apart.
 type placement struct {
 	*shortcutRoots
-	bl      syncdomain.SyncedState
 	records []syncshortcut.ShortcutRootRecord
 	scan    placementScan
 	// tried is the shared folders for which something failed: not again in this
@@ -126,12 +125,8 @@ func (s *shortcutRoots) newPlacement(ctx context.Context, scan placementScan) (*
 	if err != nil {
 		return nil, fmt.Errorf("sync: read shared folders to place: %w", err)
 	}
-	bl, err := s.store.Load(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("sync: read synced items to place shared folders: %w", err)
-	}
 
-	return &placement{shortcutRoots: s, bl: bl, records: records, scan: scan, tried: make([]bool, len(records))}, nil
+	return &placement{shortcutRoots: s, records: records, scan: scan, tried: make([]bool, len(records))}, nil
 }
 
 // scanned is a placement after the scan that saw seen.
@@ -171,7 +166,7 @@ func (s *shortcutRoots) deletedHere(
 		if p.folderHere(i) != syncshortcut.FolderGone || p.excluded(record.LocalPath) {
 			continue
 		}
-		if step, _ := p.nextStep(i, syncshortcut.FolderGone); step == syncshortcut.PlaceStepRemoveShortcut && step.AllowedIn(p.mode) {
+		if step, _ := record.NextPlaceStep(syncshortcut.FolderGone, nil); step == syncshortcut.PlaceStepRemoveShortcut && step.AllowedIn(p.mode) {
 			deleted = append(deleted, syncdomain.HeldDelete{
 				Path: record.LocalPath, Side: syncdomain.DeleteSafetySideRemote,
 				ItemType: syncdomain.ItemTypeFolder, ItemID: record.BindingItemID,
@@ -234,7 +229,7 @@ func (p *placement) settle(ctx context.Context, i int) error {
 	if folder == syncshortcut.FolderUnknown || folder == syncshortcut.FolderNotMade && !p.mayGetFolder(i) {
 		return nil
 	}
-	online, _, err := p.roots.onlinePath(ctx, p.bl, record.Online)
+	online, _, err := p.roots.onlinePath(ctx, record.Online)
 	if err != nil {
 		return err
 	}
@@ -310,18 +305,26 @@ func (p *placement) excluded(localPath string) bool {
 }
 
 // nextStep is what the i-th shared folder does next.
-func (p *placement) nextStep(i int, folder syncshortcut.FolderHere) (syncshortcut.PlaceStep, syncshortcut.Place) {
+func (p *placement) nextStep(
+	ctx context.Context, i int, folder syncshortcut.FolderHere,
+) (step syncshortcut.PlaceStep, target syncshortcut.Place, err error) {
 	var at *syncshortcut.Place
 	if folder == syncshortcut.FolderThere {
-		at = p.placeHere(p.records[i].LocalPath)
+		if at, err = p.placeHere(ctx, p.records[i].LocalPath); err != nil {
+			return syncshortcut.PlaceStepNone, target, err
+		}
 	}
+	step, target = p.records[i].NextPlaceStep(folder, at)
 
-	return p.records[i].NextPlaceStep(folder, at)
+	return step, target, nil
 }
 
 func (p *placement) takeStep(ctx context.Context, i int, folder syncshortcut.FolderHere) error {
 	record := &p.records[i]
-	step, target := p.nextStep(i, folder)
+	step, target, err := p.nextStep(ctx, i, folder)
+	if err != nil {
+		return err
+	}
 	switch step {
 	case syncshortcut.PlaceStepAgree:
 		return p.become(ctx, i, record.Placed(record.LocalPath, *record.LocalRootIdentity, target))
@@ -382,37 +385,50 @@ func isSyncedFolder(entry *syncdomain.SyncedEntry, found synctree.RootIdentity) 
 // syncedFolderAt is the drive's own synced folder that is at the stored path
 // dir now, nil when that is none. It is known by its identity: the drive's own
 // sync may not have recorded its new path yet.
-func (p *placement) syncedFolderAt(dir string) *syncdomain.SyncedEntry {
+func (p *placement) syncedFolderAt(ctx context.Context, dir string) (*syncdomain.SyncedEntry, error) {
 	found, ok := p.syncTree.FolderAt(dir)
 	if !ok {
-		return nil
+		return nil, nil //nolint:nilnil // no folder is an answer
 	}
-	if entry, synced := p.bl.GetByPath(dir); synced {
-		if _, known := entry.FileIdentity(); !known || isSyncedFolder(&entry, found) {
-			return &entry
+	entry, err := p.store.SyncedAt(ctx, dir)
+	if err != nil {
+		return nil, fmt.Errorf("sync: read the synced folder at %s: %w", dir, err)
+	}
+	if entry != nil {
+		if _, known := entry.FileIdentity(); !known || isSyncedFolder(entry, found) {
+			return entry, nil
+		}
+	}
+	entries, err := p.store.SyncedWithInode(ctx, found.Inode)
+	if err != nil {
+		return nil, fmt.Errorf("sync: find the synced folder that is at %s now: %w", dir, err)
+	}
+	for i := range entries {
+		if isSyncedFolder(&entries[i], found) {
+			return &entries[i], nil
 		}
 	}
 
-	return syncedAs(p.bl, found)
+	return nil, nil //nolint:nilnil // as above
 }
 
 // placeHere is the place of the folder at localPath, nil while OneDrive does
 // not have the folder that holds it, or that is in another shared folder's: no
 // shortcut goes there.
-func (p *placement) placeHere(localPath string) *syncshortcut.Place {
+func (p *placement) placeHere(ctx context.Context, localPath string) (*syncshortcut.Place, error) {
 	if p.isInAnother(localPath) {
-		return nil
+		return nil, nil //nolint:nilnil // no place is an answer
 	}
 	place := &syncshortcut.Place{Name: path.Base(localPath)}
 	if dir := path.Dir(localPath); dir != "." {
-		entry := p.syncedFolderAt(dir)
-		if entry == nil {
-			return nil
+		entry, err := p.syncedFolderAt(ctx, dir)
+		if err != nil || entry == nil {
+			return nil, err
 		}
 		place.ParentItemID = entry.ItemID
 	}
 
-	return place
+	return place, nil
 }
 
 // isInAnother reports whether localPath is in the folder of a shared folder.
@@ -442,13 +458,13 @@ func (p *placement) sharedFolderIn(localPath string) string {
 // folder that holds it is there: it is not while the drive's own sync has yet
 // to make it or to follow it.
 func (p *placement) folderPathFor(ctx context.Context, place syncshortcut.Place) (string, bool, error) {
-	localPath, synced, err := p.roots.onlinePath(ctx, p.bl, place)
+	localPath, synced, err := p.roots.onlinePath(ctx, place)
 	if err != nil || !synced || place.ParentItemID == "" {
 		return localPath, synced, err
 	}
-	above := p.syncedFolderAt(path.Dir(localPath))
+	above, err := p.syncedFolderAt(ctx, path.Dir(localPath))
 
-	return localPath, above != nil && above.ItemID == place.ParentItemID, nil
+	return localPath, above != nil && above.ItemID == place.ParentItemID, err
 }
 
 // otherFolderAt is another shared folder whose folder is at localPath, or -1.
@@ -513,7 +529,7 @@ func (p *placement) folderPathIsWanted(ctx context.Context, i int) (bool, error)
 		if j == i || p.records[j].Removed() {
 			continue
 		}
-		online, _, err := p.roots.onlinePath(ctx, p.bl, p.records[j].Online)
+		online, _, err := p.roots.onlinePath(ctx, p.records[j].Online)
 		if err != nil || online == at {
 			return err == nil, err
 		}
@@ -562,10 +578,10 @@ func (p *placement) makeFolder(ctx context.Context, i int, place syncshortcut.Pl
 // empty when nothing does, and whether that is on its way out.
 func (p *placement) inTheWay(ctx context.Context, i int, target string) (why string, leaves bool, err error) {
 	if j := p.otherFolderAt(i, target); j >= 0 {
-		step, _ := p.nextStep(j, p.folderHere(j))
+		step, _, stepErr := p.nextStep(ctx, j, p.folderHere(j))
 
 		return syncshortcut.WaitsForOtherSharedFolder,
-			p.records[j].Removed() || step == syncshortcut.PlaceStepMoveFolder, nil
+			p.records[j].Removed() || step == syncshortcut.PlaceStepMoveFolder, stepErr
 	}
 	occupied, why := p.occupied(target)
 	if !occupied && !p.scan.transfers {
@@ -644,18 +660,6 @@ func waitsForOwn(keeps syncdecide.Reason) (why string, leaves bool) {
 	}
 
 	return "", false
-}
-
-// syncedAs is the drive's own synced folder with this identity, nil when none.
-func syncedAs(synced syncdomain.SyncedState, found synctree.RootIdentity) *syncdomain.SyncedEntry {
-	var as *syncdomain.SyncedEntry
-	synced.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) {
-		if isSyncedFolder(&entry, found) {
-			as = &entry
-		}
-	})
-
-	return as
 }
 
 func (p *placement) moveFolder(ctx context.Context, i int, place syncshortcut.Place) error {
@@ -780,7 +784,10 @@ func (p *placement) moveShortcut(ctx context.Context, i int, here syncshortcut.P
 func (p *placement) inTheWayOnline(ctx context.Context, i int, place syncshortcut.Place) (why string, leaves bool, err error) {
 	if j := p.otherShortcutAt(i, place); j >= 0 {
 		folder := p.folderHere(j)
-		step, _ := p.nextStep(j, folder)
+		step, _, stepErr := p.nextStep(ctx, j, folder)
+		if stepErr != nil {
+			return "", false, stepErr
+		}
 		switch step {
 		case syncshortcut.PlaceStepMoveShortcut, syncshortcut.PlaceStepRemoveShortcut:
 			return syncshortcut.WaitsForOtherSharedFolder, true, nil
@@ -792,7 +799,7 @@ func (p *placement) inTheWayOnline(ctx context.Context, i int, place syncshortcu
 
 		return syncshortcut.WaitsForNameOnOneDrive, false, nil
 	}
-	at, _, err := p.roots.onlinePath(ctx, p.bl, place)
+	at, _, err := p.roots.onlinePath(ctx, place)
 	if err != nil {
 		return "", false, err
 	}

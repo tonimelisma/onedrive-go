@@ -1,6 +1,6 @@
 # Sync Store
 
-GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_items_own.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/waiting_work_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_waits.go, internal/sync/syncstore/retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/synced_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
+GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_items_own.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/waiting_work_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_waits.go, internal/sync/syncstore/retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
 
 Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.8.8, R-2.8.17, R-2.12.7, R-2.10.33, R-2.10.48, R-2.10.50, R-2.10.49, R-2.15.1, R-6.5.1, R-6.5.2
 
@@ -29,7 +29,6 @@ what each side was last seen to hold of it, so that a decision
 |---|---|
 | `items` | one row per file or folder under its own number: the agreement, and per side (`l_`, `r_`) presence, place, version, temporary name, facts and begun step |
 | `remote_tree` | what OneDrive was last seen to hold, by OneDrive's ID and parent ID; `left_alone` marks what sync touches neither itself nor in it |
-| `items_changed` | how often a row of `items` was made, changed or removed, counted by triggers |
 | `local_state` | what the last scan and the watcher saw here, by path |
 | `out_of_sight` | the paths here whose truth the last scan could not record, with the look at which each went out of sight |
 | `synced`, `remote_state` | views over `items` and `remote_tree`, by path, for what reads the synced state by path; both name the index they find a folder's entries by, as SQLite takes a far slower one below an `OR` (`TestPathViews_FindAFoldersItemsByIndex`), and give the path a type, without which SQLite looks no path up in them (`TestPathViews_AreJoinedByPathThroughAnIndex`) |
@@ -133,8 +132,7 @@ of its own about it.
 - Source of Truth: the canonical SQLite schema plus the rows it defines.
 - Allowed Side Effects: SQLite reads, writes, schema bootstrap/validation,
   checkpoints, and explicit reset/recreate.
-- Mutable Runtime Owner: `SyncStore` owns its DB handle and rebuildable
-  in-memory cache of the synced state. It has no background goroutines.
+- Mutable Runtime Owner: `SyncStore` owns its DB handle. It has no background goroutines.
 - Error Boundary: store methods add SQLite/store context, but they do not
   invent new sync policy.
 
@@ -145,11 +143,12 @@ of its own about it.
 | The store's clock, which dates delete-ledger rows, retry and trial timing, is given when the store opens (`OpenEngineSyncStore`'s `now`; nil is the wall clock) and never replaced: the engine declares itself before it opens its store and passes its run clock as a method value, so the store reads the engine's clock from its first read (sync-tree binding, protected roots) and follows a test that replaces the run clock after construction. | `TestEngine_StoreAndExecutorTellTheEngineClocksTime` |
 | The store's test seams are one `Hooks` value (`store_test_seams.go`), passed to `OpenEngineSyncStore` and carried by every inspector the store opens over its connection; its zero value opens through the SQLite driver with `synchronous(FULL)`, makes every crash point a no-op and reads a status snapshot without pausing between its halves (`BetweenSnapshotReads`), and only `SkipFsync`, which tests set, turns synchronous off (R-6.10.29). | `TestHooks_ZeroValueIsProduction`, `TestHooks_SkipFsyncTurnsSynchronousOff` |
 | The store remains the sole durable owner of schema validation/open semantics and explicit reset flows. | `TestNewSyncStore_CreatesDB`, `TestNewSyncStore_CreatesCanonicalSchema`, `TestNewSyncStore_RejectsNonCanonicalSchema`, `TestRunDriveResetSyncStateWithInput_ResetsAndRecreatesStateDB` |
-| A store write that fails part-way (a statement inside the transaction, or the commit itself) leaves the database and the in-memory cache of the synced state agreeing, with the failed step in neither, and the same write succeeds once the fault is gone; a failed read is returned, never answered as an empty result. Proven through `Hooks.Driver`, the seam the tests use to open the store through a fault-injecting wrapper of the SQLite driver that fails the next statement matching a SQL fragment or the next commit. | `TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing`, `TestSteps_AStoreThatCannotWriteOnceLosesNothing`, `TestFault_ReadFailureIsReturnedNotEmpty` |
+| A store write that fails part-way (a statement inside the transaction, or the commit itself) leaves the database as it was before, and the same write succeeds once the fault is gone; a failed read is returned, never answered as an empty result. Proven through `Hooks.Driver`, the seam the tests use to open the store through a fault-injecting wrapper of the SQLite driver that fails the next statement matching a SQL fragment or the next commit. | `TestStoreItems_AFailedCommitChangesNothing`, `TestSteps_AStoreThatCannotWriteOnceLosesNothing`, `TestFault_ReadFailureIsReturnedNotEmpty` |
 | Synced state, local observation truth, remote mirror truth, observation cursor/confidence, observation issues, retry work, and block scopes survive close/reopen as one restart authority. | `TestSyncStore_ReopenPreservesDurableRecoveryTruth` |
-| Dry-run current-plan scratch stores are temporary SQLite stores seeded from committed truth, read from the database in one transaction and never from the synced-state cache, and removed after preview planning. They carry every fact the plan is read from, unknown sizes and the old names of interrupted local moves included. | `TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp`, `TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache`, `TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom` |
+| Dry-run current-plan scratch stores are temporary SQLite stores seeded from committed truth, read from the database in one transaction, and removed after preview planning. They carry every fact the plan is read from, unknown sizes and the old names of interrupted local moves included. | `TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp`, `TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom` |
 | Read-only status and derived-truth queries continue to depend on store-owned raw-authority helpers rather than ad hoc writable opens; shortcut status leaves the store through sync-owned status views instead of raw shortcut-root rows. | `TestReadDriveStatusSnapshot`, `TestReadPathTruthStatus_DerivesUnavailableTruthFromDurableAuthorities`, `TestQuerySyncState_UsesReadOnlyStatusSnapshotHelper`, `TestStatusCommand_UnreadableStateStoreIsReportedAsUnavailable`, `TestBuildChildStatusDrive_RendersLifecycleState` |
-| The synced-state cache stays the one object callers hold across reloads, is read again exactly when an item has changed, and a decision is made from the store, not from the cache. | `TestLoad_FollowsEveryWriteToTheItems`, `TestLoad_ReadsNothingAgainWhileNoItemChanged`, `TestStoreItems_AHeldViewFollowsAFolderThatMoves`, `TestSteps_ADecisionReadsTheStoreNotTheRunsCache` |
+| The synced state is what the items say when it is asked: a write shows in the next answer, whoever wrote and however it is asked. | `TestSynced_SaysAtOnceWhatTheItemsSay`, `TestSynced_EveryQuestionHasTheSameAnswer`, `TestStoreItems_WhatIsInAFolderFollowsItsMove` |
+| A folder's items and those with a file number are found by an index, however many items there are. | `TestSynced_AFolderAndANumberAreFoundByIndex` |
 | A look returns what is not settled, with its surroundings, in one transaction that takes no write lock; the engine holds no SQL or table name of it. | `TestStoreItems_APartOfTheDriveDecidesAsTheWholeDoes`, `TestStoreItems_ARowThatCannotBeReadEndsTheLook`, `TestReadLook_ReadsWhileAnotherConnectionHoldsTheWriteLock` |
 | A folder re-created online (new item ID, same path) stays the item it was, and uploads land in the live folder; a full rescan where every item has a new ID plans no transfers (R-2.10.49). | `TestRunOnce_FolderRecreatedOnlineRebindsAndUploadsIntoTheNewItem`, `TestRunOnce_FullRescanWithEveryFolderReboundPlansNoTransfers` |
 | One observation window converges to the same remote_state whatever its order: swaps, renames onto a freed name, create-before-move-away, delete and re-create across pages, a folder moved out of a deleted folder, and a full rescan that lists only the replacement raise no remote name twin (R-2.12.7). | `TestCommitObservation_PathSwapInOneWindow`, `TestCommitObservation_CreateAtPathBeforeOccupantRenamedAway`, `TestCommitObservation_DeleteAndRecreateSamePathAcrossPages`, `TestCommitObservation_FolderMovedOutOfADeletedFolderKeepsItsSubtree`, `TestCommitObservation_RepeatedItemInOneWindowUsesItsLastObservation`, `TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart`, `TestCommitObservation_WindowResultIsOrderIndependent`, `TestStoreItems_AWindowAppliesInAnyOrder`, `TestRunOnce_FullRescanWithItemReplacedAtSamePath` |
@@ -157,8 +156,8 @@ of its own about it.
 | A sound store that cannot be opened now is an ordinary startup failure without reset guidance, stays as it is, and is opened by the next start (R-2.5.5). | `TestOpenEngineSyncStore_ASoundStoreThatCannotBeOpenedNowNeedsNoReset` |
 | Engine startup rebuilds a store an older version wrote (its generation marker is below the current one) under the store lock, deleting nothing on either side afterwards; refuses one a newer version wrote, unmodified, with the `newer_version` reason; keeps refusing one with no readable marker or another shape at the current generation; and reports a rebuild whose delete fails as an ordinary failure that keeps the older store (R-2.5.9). | `TestRunOnce_StoreFromAnOlderGenerationIsRebuiltAndDeletesNothing`, `TestNewEngine_StoreFromANewerGenerationIsRefusedUntouched`, `TestNewEngine_RequiresResetForUnsupportedStoreGeneration`, `TestApplySchema_NewerGenerationIsNamedNewer`, `TestApplySchema_CurrentGenerationWithAnotherShapeIsNotAGenerationMismatch`, `TestApplySchema_AnOlderGenerationIsNamedOlderWhateverItsShape`, `TestOpenEngineSyncStore_RebuildThatCannotDeleteKeepsTheOlderStore`, `TestFormatStartupResultMessage_StandaloneNewerStoreSaysToRunTheNewerVersion`, `TestReadDriveStatusSnapshot_NamesAStoreAnotherVersionWrote`, `TestReadDriveStatusSnapshot_CurrentGenerationReads`, `TestCanonicalSchema_EverySchemaChangeRaisesTheGeneration` |
 | A successful upload, download, folder create or move without a remote item ID is refused, because the next observation knows the item by nothing else (R-2.5.7). | `TestSyncStore_RefusesAnOutcomeWithoutAnItemID` |
-| A content change that a check before a step proved clears that synced row's stored change time and nothing else, in the database and in the cache, so the next scan reads the file instead of trusting the row (`ForgetSyncedLocalCtime`, R-2.2.4, R-6.2.4). | `TestSyncStore_ForgetSyncedLocalCtime_ClearsOnlyTheChangeTime` |
-| A folder move is one row, and what is in the folder follows it, in the store and in the view a run holds. | `TestStoreItems_AHeldViewFollowsAFolderThatMoves`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
+| A content change that a check before a step proved clears that synced row's stored change time and nothing else, so the next scan reads the file instead of trusting the row (`ForgetSyncedLocalCtime`, R-2.2.4, R-6.2.4). | `TestSyncStore_ForgetSyncedLocalCtime_ClearsOnlyTheChangeTime` |
+| A folder move is one row, and what is in the folder follows it. | `TestStoreItems_WhatIsInAFolderFollowsItsMove`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
 | Local filesystem identity is persisted for files and directories in `local_state` and on the item, allowing local move detection without shortcut-specific sibling scans; an item recorded without one gains it at the next scan. | `TestReplaceLocalState_PersistsFilesystemIdentity`, `TestRunOnce_AFolderWithoutAnIdentityGainsItAndMovesAsOne`, `TestLoad_CarriesTheFilesystemIdentity` |
 | A full local snapshot is applied as a diff: only changed, added and removed `local_state` rows are written, the call reports whether anything changed, the rows and the table are compared in one pass in path order, holding only what differs, so an idle watch safety scan writes no rows. | `TestReplaceLocalState_UnchangedSnapshotWritesNoRows`, `TestReplaceLocalState_WritesOnlyTheDifference`, `TestReplaceLocalState_RandomSnapshotsLeaveTheSnapshot` |
 | A full snapshot commits a scan's findings, rows and crossed mounts in one transaction; a subtree delete is a primary-key range that treats SQL wildcards as literal path bytes while preserving path case. | `TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath`, `TestDeleteLocalStatePrefix_DeletesDirectoryAndDescendantsOnly`, `TestDeleteLocalStatePrefix_EscapesSQLWildcards`, `TestDeleteLocalStatePrefix_SeeksThePrimaryKey`, `TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether` |
@@ -815,32 +814,35 @@ Engine startup may use the diagnosis helper, but it must not call the
 destructive reset helper automatically. The explicit CLI reset command owns the
 delete-and-recreate action.
 
-## Cache Of The Synced State
+## Reading The Synced State
 
-`SyncStore` maintains an in-memory cache of the synced state as a rebuildable
-optimization. If the store detects impossible cache state, it drops and reloads
-from SQLite instead of creating a second authority.
+The synced state is what the items say when it is asked. Nothing outside the store
+keeps it: a scan holds what is in the folders it is in, one from the sync folder down
+to the one it reads, and drops each when it has done with it. So there is no copy that
+a later write makes untrue, none to bring up to date and none to compare with the
+store.
 
-The cache (`syncedCache`, `synced_cache.go`) is a copy of the `synced`
-view, and only the store writes it. `Load` hands every run the same cache as a
-`syncdomain.SyncedState`, whose lookups return entries by value, so no holder
-can change an entry another holder reads. A transaction that changed an item
-does not have to say so: triggers on `items` count its changes in
-`items_changed`, in the same transaction, and `Load` compares that number with
-the one the cache was read at. When it differs, `Load` reads the view again and
-swaps the indexes in place, because watch holds its startup view for the whole
-run (`TestLoad_FollowsEveryWriteToTheItems`,
-`TestStoreItems_AHeldViewFollowsAFolderThatMoves`). A poll or a scan that
-changed no item reads nothing again
-(`TestLoad_ReadsNothingAgainWhileNoItemChanged`). The cache is worth its copy: at
-100,000 files on a 4-core cloud host reading the view takes 0.8 s and finding
-one path in the table 0.04 ms, and a scan asks about every file at least twice.
-No decision is made from the cache: a look reads the store
-(`TestSteps_ADecisionReadsTheStoreNotTheRunsCache`).
-`CheckCacheConsistencyForTest` compares every field of every entry with the table and
-returns `errSyncedCacheDiverged` naming the paths; the sync invariant suite
-runs it after every scenario, model round and crash recovery
-(`TestCheckCacheConsistency_ReportsAMismatchInAnyColumn`).
+The questions are in `store_read_synced.go`: all of it (`Synced`), what is in a folder
+(`SyncedIn`), what is at a path (`SyncedAt`), has an ID (`SyncedByID`) or had a file
+number (`SyncedWithInode`), the folders that are not synced any more
+(`UnsyncedFolders`) and how many items there are (`CountSynced`). Each is one query,
+read to its end before it returns, because the store has one connection: a second
+question while rows are open would wait for itself.
+
+Two views say what is synced. `synced_items` says which items are and with which
+facts, `synced` adds their paths by going down from the sync folder. A question about
+a folder goes down to that folder only, name by name, and one about an item goes up
+from it. A synced item can be in a folder that is not synced any more, as when
+OneDrive deleted the folder after something was moved out of it. No answer about
+the folder above leads there, so who goes through the state folder by folder
+starts at the sync folder and at each of `UnsyncedFolders`
+(`TestSynced_EveryQuestionHasTheSameAnswer`). A scan that did not would take a file
+that moves behind its back for a deleted one
+(`TestFullScan_WhatIsInAFolderThatIsNotSyncedAnyMoreIsNotGone`). The sync invariant suite reads the
+state both ways after every scenario, model round and crash recovery.
+
+What this costs in time and saves in memory is in
+[sync-decision.md](sync-decision.md), A Part of the Drive.
 
 ## Schema And Open Semantics
 

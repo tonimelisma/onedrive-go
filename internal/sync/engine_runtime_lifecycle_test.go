@@ -86,7 +86,7 @@ func TestEngineFlow_ATrialThatMeetsAFullDisk_RehomesDiskScopeRetryWork(t *testin
 	}, endedForTest(flow, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("disk.txt")), Trial: syncdomain.SKService(), Path: "disk.txt"},
 		ErrMsg:   "disk full",
-	}), nil)
+	}))
 	require.NoError(t, err)
 
 	assert.True(t, isTestBlockScopeed(eng, syncdomain.SKDiskLocal()))
@@ -113,7 +113,7 @@ func TestEngineFlow_ATrialThatIsDeniedAFile_RecordsTheFileAlone(t *testing.T) {
 		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("accessible/file.txt")), Trial: scopeKey, Path: "accessible/file.txt"},
 		Err:      os.ErrPermission,
 		ErrMsg:   "permission denied",
-	})), nil)
+	})))
 	require.NoError(t, err)
 
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())

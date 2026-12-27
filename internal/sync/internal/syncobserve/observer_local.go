@@ -366,11 +366,11 @@ func (fw *fsnotifyWrapper) Errors() <-chan error          { return fw.errs }
 
 // LocalObserver observes the local filesystem: full scans that return every
 // row, and a watch that says when there is something new to scan for. It compares
-// entries against the in-memory synced state only to skip re-reading unchanged
+// entries against the synced state only to skip re-reading unchanged
 // content. Stateless — syncRoot is a parameter of FullScan, allowing reuse
 // across passes.
 type LocalObserver struct {
-	synced syncdomain.SyncedState
+	synced SyncedState
 	logger *slog.Logger
 	// hashCache, when set, is the durable record of hashes a full scan
 	// computed for files the synced state did not know (R-2.2.8): consulted
@@ -462,14 +462,29 @@ type LocalObserver struct {
 	localWatchState
 }
 
+// SyncedState is asked what both sides last agreed on, a folder at a time: a scan
+// holds that of the folders it is in and no more, however large the drive is.
+type SyncedState interface {
+	// SyncedIn returns the synced items in the folder at the stored path, "" for the
+	// sync folder, in the order of their paths.
+	SyncedIn(ctx context.Context, path string) ([]syncdomain.SyncedEntry, error)
+	// SyncedAt returns the synced item at the stored path, nil when there is none.
+	SyncedAt(ctx context.Context, path string) (*syncdomain.SyncedEntry, error)
+	// UnsyncedFolders returns the folders that are not synced any more and can still
+	// have synced items in them.
+	UnsyncedFolders(ctx context.Context) ([]string, error)
+	// SyncedWithInode returns the synced items that had this number here.
+	SyncedWithInode(ctx context.Context, inode uint64) ([]syncdomain.SyncedEntry, error)
+	// CountSynced returns how many items are synced, and how many of them are folders.
+	CountSynced(ctx context.Context) (items, folders int, err error)
+}
+
 // LocalObserverInputs is everything a LocalObserver works with, given once
 // at construction: nothing is installed afterwards, so an observer is whole
 // before any goroutine reads it. The only collaborator replaced while the
 // observer runs is the mount-boundary set (ReplaceMountBoundaryFlags).
 type LocalObserverInputs struct {
-	// Synced state must be loaded (from SyncStore.Load); it is read-only during
-	// observation.
-	Synced syncdomain.SyncedState
+	Synced SyncedState
 	Logger *slog.Logger
 	// CheckWorkers is the number of parallel hash goroutines of FullScan
 	// (0 → default 4).
@@ -695,21 +710,6 @@ func (o *LocalObserver) cancelRecoveryScan() {
 	}
 }
 
-// EstimateDirCount returns the estimated number of directories that will need
-// inotify watches. Counts ItemTypeFolder entries in the synced state plus one for the
-// sync root itself.
-func (o *LocalObserver) EstimateDirCount() int {
-	count := 1 // sync root always needs a watch
-
-	o.synced.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) {
-		if entry.ItemType == syncdomain.ItemTypeFolder {
-			count++
-		}
-	})
-
-	return count
-}
-
 // Watch monitors the local filesystem for changes using fsnotify and tells
 // LocalObserverInputs.Changed of them. It blocks until the context is canceled,
 // returning nil, or until it cannot watch, returning why: ErrSyncRootGone when a
@@ -751,7 +751,14 @@ func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 	defer func() { o.activeWatcher = nil }()
 
 	// Pre-flight capacity check (Linux only; no-op on other platforms).
-	checkInotifyCapacity(o.EstimateDirCount(), o.logger)
+	_, folders, err := o.synced.CountSynced(ctx)
+	if ctx.Err() != nil {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("syncobserve: counting the folders to watch: %w", err)
+	}
+	checkInotifyCapacity(folders+1, o.logger) // the sync folder needs a watch too
 	if !o.rootFilesystemChecked {
 		o.rootFilesystemChecked = true
 		o.adaptToRootFilesystem(syncRoot)

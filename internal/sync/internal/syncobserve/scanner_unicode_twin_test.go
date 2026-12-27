@@ -20,7 +20,7 @@ import (
 
 // syncedTwinScanRoot writes the synced file, scans it once and returns the
 // sync root, the synced state that records the scanned row as synced, and the row.
-func syncedTwinScanRoot(t *testing.T) (string, syncdomain.SyncedState, syncdomain.LocalStateRow) {
+func syncedTwinScanRoot(t *testing.T) (string, *syncfixture.SyncedSnapshot, syncdomain.LocalStateRow) {
 	t.Helper()
 	syncfixture.SkipUnlessBothUnicodeFormsCoexist(t)
 
@@ -176,7 +176,7 @@ func TestFullScan_UnicodeFormFileTwinOfSyncedFolderIsACollision(t *testing.T) {
 // beside it, a folder whose name differs only in Unicode form holding its own
 // kept.txt and new.txt. It returns the sync root and a synced state that records
 // the synced folder, with the inode the first scan saw when withIdentity.
-func syncedFolderTwinScanRoot(t *testing.T, withIdentity bool) (string, syncdomain.SyncedState) {
+func syncedFolderTwinScanRoot(t *testing.T, withIdentity bool) (string, *syncfixture.SyncedSnapshot) {
 	t.Helper()
 	syncfixture.SkipUnlessBothUnicodeFormsCoexist(t)
 
