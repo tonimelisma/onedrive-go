@@ -1654,10 +1654,11 @@ including mounts that share nothing with the failing one.
 
 Each observer goroutine recovers at its boundary and delivers the panic as
 an observer error. That is deliberately classified as a *fatal* observer error
-rather than an ordinary exit. The runtime tolerates a single observer stopping
-because the conditions it was built for -- watch-limit exhaustion, transient
-remote failure -- leave the mount degraded but coherent, and the local observer
-has a documented periodic-full-scan fallback. A panic leaves undefined state
+rather than an ordinary exit. The runtime tolerates the local observer stopping
+because the condition it was built for, watch-limit exhaustion, leaves the mount
+degraded but coherent, and the local observer has a documented
+periodic-full-scan fallback. The remote watch retries what can pass by itself, so
+any error it does end with is fatal too: nothing else looks at OneDrive. A panic leaves undefined state
 instead, with no fallback: continuing would run the mount half-blind while its
 status still read healthy. Failing the mount is recoverable, and multisync's
 `MountRunner` already isolates a mount failure. Silently observing nothing is
@@ -2213,6 +2214,10 @@ It is the requirement of the engine's own account, its token owner
 account at the same address is neither marked by this engine's 401 nor
 revalidated or cleared by its startup proof
 (`TestRunOnce_TheSignInRequirementIsTheSyncedAccountsAloneOfTwoAtOneAddress`).
+A run that ends with such a failure of another request, a listing or a poll of the
+watch, marks the account as it ends (`beginRun`, `markSignInRequired`,
+`TestRunOnce_ALoginThatEndedBeforeTheListingMarksTheAccount`,
+`TestRunWatch_ALoginThatEndsWhileNothingChangesEndsTheWatch`).
 The account is marked once per run, and the failure is returned, not logged:
 the CLI prints it once as a sign-in message, and the same 401 on other
 in-flight transfers adds nothing (`fatalCompletionError`).
