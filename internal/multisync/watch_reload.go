@@ -28,14 +28,14 @@ func (o *Orchestrator) reload(
 	childWork *parentChildWorkSnapshots,
 ) error {
 	startedAt := o.clockNow()
-	o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchReloading}, nil, nil)
+	o.emitWatchLifecycle(&WatchLifecycleEvent{Phase: WatchReloading})
 
 	newCfg, newSelection, newMounts, err := o.prepareReload(ctx, childWork)
 	if err != nil {
 		o.logger.Warn("Couldn't reload the config; keeping the previous settings",
 			slog.Any("error", err),
 		)
-		o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchReloaded, Reload: ReloadKeptPreviousSettings, Err: err}, nil, nil)
+		o.emitWatchLifecycle(&WatchLifecycleEvent{Phase: WatchReloaded, Reload: ReloadKeptPreviousSettings, Err: err})
 
 		return err
 	}
@@ -64,7 +64,7 @@ func (o *Orchestrator) reload(
 		return err
 	}
 	o.emitStartWarning(startResults)
-	o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchReloaded, Reload: ReloadApplied}, runners, startResults)
+	o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchReloaded, Reload: ReloadApplied}, runners)
 
 	o.logger.Info("Reloaded the config",
 		slog.Int("started", started),

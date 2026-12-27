@@ -51,7 +51,7 @@ func TestRunWatch_LogsWhyItStopped(t *testing.T) {
 			capture, logger := synctest.NewLogCapture()
 			cfg.Logger = logger
 			ready := make(chan struct{}, 1)
-			cfg.WatchLifecycle = func(event WatchLifecycleEvent) {
+			cfg.WatchLifecycle = func(event *WatchLifecycleEvent) {
 				if event.Phase == WatchReady {
 					ready <- struct{}{}
 				}

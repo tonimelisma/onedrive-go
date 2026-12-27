@@ -38,7 +38,12 @@ const (
 type watchReportState struct {
 	// announcedStartFailures maps a startup-result key to the failure last
 	// passed to StartWarning.
-	announcedStartFailures map[string]synccontrol.StartFailure
+	announcedStartFailures map[string]announcedStartFailure
+	// paused are the paused drives of the last pass over the drive set.
+	paused []MountStartupResult
+	// drivesSaid is what the last WatchLifecycle event that described the
+	// drives said of them.
+	drivesSaid WatchLifecycleEvent
 	// changeWarnings maps a warning key to the error text last logged at
 	// WARN or ERROR (logOnChange).
 	changeWarnings map[string]string
@@ -49,16 +54,26 @@ type watchReportState struct {
 	restarts map[mountID]*runnerRestartState
 }
 
+// announcedStartFailure is the start result StartWarning last had for a mount, and
+// what was made of it for status.
+type announcedStartFailure struct {
+	result  MountStartupResult
+	failure synccontrol.StartFailure
+}
+
 // runnerRestartState tracks one runner's consecutive failures.
 type runnerRestartState struct {
 	consecutiveFailures int
 	notBefore           time.Time
 	lastErr             string
+	// stopped is the exit the watch reported as the drive having stopped; nil for
+	// a final drain that ran and is not finished.
+	stopped *MountStartupResult
 }
 
 func newWatchReportState() *watchReportState {
 	return &watchReportState{
-		announcedStartFailures: make(map[string]synccontrol.StartFailure),
+		announcedStartFailures: make(map[string]announcedStartFailure),
 		changeWarnings:         make(map[string]string),
 		restarts:               make(map[mountID]*runnerRestartState),
 	}
@@ -98,14 +113,14 @@ func (o *Orchestrator) emitStartWarning(results []MountStartupResult) {
 			continue
 		}
 		failure := o.describeStartFailure(result)
-		if announced, ok := reports.announcedStartFailures[key]; ok && announced == failure {
+		if announced, ok := reports.announcedStartFailures[key]; ok && announced.failure == failure {
 			o.logger.Debug("drive still cannot start; already reported",
 				slog.String("mount_id", key),
 				slog.String("status", string(result.Status)),
 			)
 			continue
 		}
-		reports.announcedStartFailures[key] = failure
+		reports.announcedStartFailures[key] = announcedStartFailure{result: *result, failure: failure}
 		fresh = append(fresh, *result)
 	}
 
@@ -120,7 +135,12 @@ func (o *Orchestrator) emitStartWarning(results []MountStartupResult) {
 		}
 		delete(reports.announcedStartFailures, key)
 	}
-	o.setControlStartFailures(reports.announcedStartFailures)
+	reports.paused = summarizeStartupResults(results).PausedResults()
+	failures := make(map[string]synccontrol.StartFailure, len(reports.announcedStartFailures))
+	for key := range reports.announcedStartFailures {
+		failures[key] = reports.announcedStartFailures[key].failure
+	}
+	o.setControlStartFailures(failures)
 
 	if len(fresh) == 0 || o.cfg.StartWarning == nil {
 		return
@@ -212,7 +232,7 @@ func (o *Orchestrator) reportUnsavedSignIns() {
 		return
 	}
 	reports.unsavedSignIns = paths
-	o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchSignInSaveChanged, UnsavedSignIns: paths}, nil, nil)
+	o.emitWatchLifecycle(&WatchLifecycleEvent{Phase: WatchSignInSaveChanged, UnsavedSignIns: paths})
 }
 
 // recordRunnerFailure updates a runner's backoff after it exited with err and

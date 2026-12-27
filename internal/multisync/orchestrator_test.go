@@ -2867,7 +2867,7 @@ func TestOrchestrator_RunWatch_IdlesWhenAllMountsPausedUntilOneIsResumed(t *test
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	lifecycle := make(chan WatchLifecycleEvent, 16)
-	cfg.WatchLifecycle = func(event WatchLifecycleEvent) { lifecycle <- event }
+	cfg.WatchLifecycle = func(event *WatchLifecycleEvent) { lifecycle <- *event }
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, rd.CanonicalID, "paused", "true"))
 
 	orch := NewOrchestrator(cfg)
@@ -3344,9 +3344,9 @@ func TestOrchestrator_Reload_PausedMount(t *testing.T) {
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	reloaded := make(chan WatchLifecycleEvent, 1)
-	cfg.WatchLifecycle = func(event WatchLifecycleEvent) {
+	cfg.WatchLifecycle = func(event *WatchLifecycleEvent) {
 		if event.Phase == WatchReloaded {
-			reloaded <- event
+			reloaded <- *event
 		}
 	}
 

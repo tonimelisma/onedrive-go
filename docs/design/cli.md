@@ -398,6 +398,10 @@ its own goroutine:
 - `WatchReady` (all startable drives are running watchers) sends `READY=1` with
   `STATUS=Watching <roots>` plus "sign-in required for <drive>" or "N drives
   could not start" for the drives that did not start.
+- `WatchDrivesChanged` (a drive of the running watch stopped, started or could
+  not start) sends `STATUS=` with that same line for the drives as they are now;
+  "N drives stopped, will try again" counts those that wait for their restart
+  (`TestSyncNotifier_StatusFollowsTheDrivesOfARunningWatch`).
 - `WatchReloading` sends `RELOADING=1` and `MONOTONIC_USEC=`; `WatchReloaded`
   always sends `READY=1` again. Its status follows the outcome the event
   states (`Reload`): the new drive set for `ReloadApplied`, the previous

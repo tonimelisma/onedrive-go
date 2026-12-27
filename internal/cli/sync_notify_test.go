@@ -88,8 +88,8 @@ type lifecycleOrchestrator struct {
 }
 
 func (o *lifecycleOrchestrator) RunWatch(context.Context, syncdomain.SyncMode, syncengine.WatchOptions) error {
-	for _, event := range o.events {
-		o.cfg.WatchLifecycle(event)
+	for i := range o.events {
+		o.cfg.WatchLifecycle(&o.events[i])
 	}
 	if o.release != nil {
 		<-o.release
@@ -392,6 +392,22 @@ func TestSyncNotifierWatchingStatus(t *testing.T) {
 			want:  "Watching no drives; 2 drives could not start",
 		},
 		{
+			name: "drives that stopped",
+			event: multisync.WatchLifecycleEvent{
+				SyncRoots: []string{"/home/user/OneDrive"},
+				Stopped:   []multisync.MountStartupResult{signIn, other},
+			},
+			want: "Watching ~/OneDrive; sign-in required for Work; 1 drive stopped, will try again",
+		},
+		{
+			name: "one drive stopped, the others paused",
+			event: multisync.WatchLifecycleEvent{
+				Stopped: []multisync.MountStartupResult{other},
+				Paused:  []multisync.MountStartupResult{paused},
+			},
+			want: "Watching no drives; 1 drive stopped, will try again; 1 drive paused",
+		},
+		{
 			name:  "every drive paused idles rather than fails",
 			event: multisync.WatchLifecycleEvent{Paused: []multisync.MountStartupResult{paused, paused}},
 			want:  "All drives are paused; run 'onedrive-go resume' to continue",
@@ -415,7 +431,7 @@ func TestSyncNotifierWatchingStatus(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, s.watchingStatus(tt.event), tt.name)
+		assert.Equal(t, tt.want, s.watchingStatus(&tt.event), tt.name)
 	}
 }
 
@@ -430,7 +446,7 @@ func TestSyncNotifier_ReloadStatusFollowsTheStatedOutcome(t *testing.T) {
 	s := newSyncNotifier(socket.notifier(map[string]string{}), slog.New(slog.DiscardHandler), &syncConsole{})
 	s.readyStatus = "Watching /old"
 
-	s.lifecycle(multisync.WatchLifecycleEvent{
+	s.lifecycle(&multisync.WatchLifecycleEvent{
 		Phase:     multisync.WatchReloaded,
 		Reload:    multisync.ReloadApplied,
 		SyncRoots: []string{"/new"},
@@ -438,12 +454,30 @@ func TestSyncNotifier_ReloadStatusFollowsTheStatedOutcome(t *testing.T) {
 	})
 	assert.Equal(t, "READY=1\nSTATUS=Watching /new", socket.next())
 
-	s.lifecycle(multisync.WatchLifecycleEvent{
+	s.lifecycle(&multisync.WatchLifecycleEvent{
 		Phase:  multisync.WatchReloaded,
 		Reload: multisync.ReloadKeptPreviousSettings,
 		Err:    errors.New("bad toml"),
 	})
 	assert.Equal(t, "READY=1\nSTATUS=Watching /new; couldn't reload the config, kept the previous settings", socket.next())
+}
+
+// Validates: R-6.6.32
+func TestSyncNotifier_StatusFollowsTheDrivesOfARunningWatch(t *testing.T) {
+	socket := newFakeNotifySocket(t)
+	s := newSyncNotifier(socket.notifier(map[string]string{}), slog.New(slog.DiscardHandler), &syncConsole{})
+
+	s.lifecycle(&multisync.WatchLifecycleEvent{Phase: multisync.WatchReady, SyncRoots: []string{"/sync"}})
+	assert.Equal(t, "READY=1\nSTATUS=Watching /sync", socket.next())
+
+	s.lifecycle(&multisync.WatchLifecycleEvent{
+		Phase:   multisync.WatchDrivesChanged,
+		Stopped: []multisync.MountStartupResult{{DisplayName: "Work", Err: graph.ErrNotLoggedIn}},
+	})
+	assert.Equal(t, "STATUS=Watching no drives; sign-in required for Work", socket.next())
+
+	s.lifecycle(&multisync.WatchLifecycleEvent{Phase: multisync.WatchDrivesChanged, SyncRoots: []string{"/sync"}})
+	assert.Equal(t, "STATUS=Watching /sync", socket.next())
 }
 
 // Validates: R-6.8.26, R-6.6.32
@@ -455,23 +489,23 @@ func TestSyncNotifier_StatusNamesAnUnsavedSignInWhileItIsSet(t *testing.T) {
 	socket := newFakeNotifySocket(t)
 	s := newSyncNotifier(socket.notifier(map[string]string{}), slog.New(slog.DiscardHandler), &syncConsole{})
 
-	s.lifecycle(multisync.WatchLifecycleEvent{Phase: multisync.WatchReady, SyncRoots: []string{"/sync"}})
+	s.lifecycle(&multisync.WatchLifecycleEvent{Phase: multisync.WatchReady, SyncRoots: []string{"/sync"}})
 	assert.Equal(t, "READY=1\nSTATUS=Watching /sync", socket.next())
 
-	s.lifecycle(multisync.WatchLifecycleEvent{
+	s.lifecycle(&multisync.WatchLifecycleEvent{
 		Phase:          multisync.WatchSignInSaveChanged,
 		UnsavedSignIns: []string{"/tokens/sign-in.json"},
 	})
 	assert.Equal(t, "STATUS=Watching /sync; couldn't save the refreshed sign-in to /tokens/sign-in.json", socket.next())
 
-	s.lifecycle(multisync.WatchLifecycleEvent{
+	s.lifecycle(&multisync.WatchLifecycleEvent{
 		Phase: multisync.WatchReloaded, Reload: multisync.ReloadApplied, SyncRoots: []string{"/sync", "/other"},
 	})
 	assert.Equal(t,
 		"READY=1\nSTATUS=Watching /sync, /other; couldn't save the refreshed sign-in to /tokens/sign-in.json",
 		socket.next(), "a reload's status keeps naming it")
 
-	s.lifecycle(multisync.WatchLifecycleEvent{Phase: multisync.WatchSignInSaveChanged})
+	s.lifecycle(&multisync.WatchLifecycleEvent{Phase: multisync.WatchSignInSaveChanged})
 	assert.Equal(t, "STATUS=Watching /sync, /other", socket.next())
 }
 

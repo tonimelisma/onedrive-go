@@ -72,7 +72,7 @@ func TestRunWatch_LoopPanicIsLoggedWithStackAndReturnsAnError(t *testing.T) {
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Logger = logger
-	cfg.WatchLifecycle = func(event WatchLifecycleEvent) {
+	cfg.WatchLifecycle = func(event *WatchLifecycleEvent) {
 		if event.Phase == WatchReady {
 			panic("lifecycle hook exploded")
 		}

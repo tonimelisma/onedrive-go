@@ -106,13 +106,13 @@ func TestActivityLog_RecordsWatchTransitionsAndTheStop(t *testing.T) {
 	activity, _ := openActivityLogForTest(t)
 
 	var heard int
-	lifecycle := activity.Lifecycle(func(multisync.WatchLifecycleEvent) { heard++ })
-	lifecycle(multisync.WatchLifecycleEvent{
+	lifecycle := activity.Lifecycle(func(*multisync.WatchLifecycleEvent) { heard++ })
+	lifecycle(&multisync.WatchLifecycleEvent{
 		Phase: multisync.WatchReady, SyncRoots: []string{"/sync"},
 		Skipped: []multisync.MountStartupResult{{DisplayName: "Work", Err: errors.New("folder is gone")}},
 		Paused:  []multisync.MountStartupResult{{DisplayName: "Shared"}},
 	})
-	lifecycle(multisync.WatchLifecycleEvent{
+	lifecycle(&multisync.WatchLifecycleEvent{
 		Phase: multisync.WatchReloaded, Reload: multisync.ReloadKeptPreviousSettings, Err: errors.New("bad config"),
 	})
 	ctx, cancel := context.WithCancel(t.Context())
@@ -144,7 +144,7 @@ func TestActivityLog_AFailedOpenWarnsAndTheSyncGoesOn(t *testing.T) {
 	var shown int
 	activity.Start(nil, syncdomain.SyncBidirectional, true, false)
 	activity.Hook(func(multisync.MountActivity) { shown++ })(mountActivity(&syncengine.Activity{}))
-	activity.Lifecycle(func(multisync.WatchLifecycleEvent) { shown++ })(multisync.WatchLifecycleEvent{})
+	activity.Lifecycle(func(*multisync.WatchLifecycleEvent) { shown++ })(&multisync.WatchLifecycleEvent{})
 	activity.Summary(nil)
 	activity.End(t.Context(), nil)
 	assert.Equal(t, 2, shown)

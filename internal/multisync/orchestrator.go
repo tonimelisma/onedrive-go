@@ -115,7 +115,7 @@ type OrchestratorConfig struct {
 	ProgressHook func(*MountProgress)
 	// WatchLifecycle receives RunWatch's ready, reload and stop transitions
 	// (see WatchLifecycleEvent). It runs on the watch loop and must not block.
-	WatchLifecycle func(WatchLifecycleEvent)
+	WatchLifecycle func(*WatchLifecycleEvent)
 	PerfParent     *perf.Collector
 	// ApplyLogLevel receives the config's log_level after every reload, so a
 	// changed level reaches the log file without a restart (R-2.8.1). Nil

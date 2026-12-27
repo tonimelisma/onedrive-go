@@ -256,14 +256,14 @@ func TestSyncNotifier_LogsWhatItTellsSystemd(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	s := newSyncNotifier(socket.notifier(map[string]string{}), logger, &syncConsole{})
 
-	s.lifecycle(multisync.WatchLifecycleEvent{Phase: multisync.WatchStopping})
+	s.lifecycle(&multisync.WatchLifecycleEvent{Phase: multisync.WatchStopping})
 	socket.next()
 	assertCommandRecords(t, capture, []commandRecord{
 		{"systemd notified", map[string]string{"state": "stopping", "status": "Stopping"}},
 	})
 
 	silent, logger := synctest.NewLogCapture()
-	newSyncNotifier(nil, logger, &syncConsole{}).lifecycle(multisync.WatchLifecycleEvent{Phase: multisync.WatchStopping})
+	newSyncNotifier(nil, logger, &syncConsole{}).lifecycle(&multisync.WatchLifecycleEvent{Phase: multisync.WatchStopping})
 	assert.Empty(t, silent.Records(), "nothing is told, so nothing is claimed")
 }
 
