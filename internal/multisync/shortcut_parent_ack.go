@@ -7,17 +7,11 @@ import (
 )
 
 // shortcutChildAckHandle is the only parent-ack capability multisync keeps.
-// Production values come from a live parent engine through engineRunnerAdapter;
-// multisync tests may inject fakes without constructing sync's concrete handle.
+// The live parent engine is it; a mount that has no shared folders of its own has none.
 type shortcutChildAckHandle interface {
-	IsZero() bool
 	AcknowledgeChildFinalDrain(context.Context, syncshortcut.ShortcutChildDrainAck) error
 	AcknowledgeChildArtifactsPurged(
 		context.Context,
 		syncshortcut.ShortcutChildArtifactCleanupAck,
 	) error
-}
-
-func shortcutChildAckHandleIsZero(handle shortcutChildAckHandle) bool {
-	return handle == nil || handle.IsZero()
 }

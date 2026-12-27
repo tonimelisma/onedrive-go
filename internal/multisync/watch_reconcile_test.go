@@ -119,9 +119,7 @@ func TestRunWatch_CleansUpManyRemovedSharedFoldersInOnePass(t *testing.T) {
 		publish := req.Mount.shortcutChildWorkSink()
 		return &mockEngine{
 			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
-				if err := publish(ctx, cleanupRequestSnapshot(namespaceID, commands...)); err != nil {
-					return err
-				}
+				publish(cleanupRequestSnapshot(namespaceID, commands...))
 				<-ctx.Done()
 				return ctx.Err()
 			},
@@ -133,7 +131,8 @@ func TestRunWatch_CleansUpManyRemovedSharedFoldersInOnePass(t *testing.T) {
 				if acknowledged == removed {
 					close(allAcknowledged)
 				}
-				return publish(ctx, left)
+				publish(left)
+				return nil
 			},
 		}, nil
 	}
@@ -221,17 +220,14 @@ func TestRunWatch_SyncsASharedFolderPublishedDuringACleanup(t *testing.T) {
 		publish := req.Mount.shortcutChildWorkSink()
 		return &mockEngine{
 			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
-				if err := publish(ctx, asked); err != nil {
-					return err
-				}
+				publish(asked)
 				<-ctx.Done()
 				return ctx.Err()
 			},
 			ackCleanupFn: func(ctx context.Context, _ syncshortcut.ShortcutChildArtifactCleanupAck) error {
-				if err := publish(ctx, cleanupRequestSnapshot(namespaceID)); err != nil {
-					return err
-				}
-				return publish(ctx, processSnapshot(namespaceID, added))
+				publish(cleanupRequestSnapshot(namespaceID))
+				publish(processSnapshot(namespaceID, added))
+				return nil
 			},
 		}, nil
 	}

@@ -2,7 +2,6 @@ package sync
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -52,18 +51,22 @@ func testMountRootWatchBatch(
 	return batch
 }
 
-// What a change list says of shortcuts is recorded before its cursor, so a
-// watch that stops before it hands the shared folders' work over hands it over
-// from the store the next time.
+// What a change list says of shortcuts is recorded before the shared folders' work is
+// handed over, so a watch that stops in between hands it over from the record the next
+// time.
 //
 // Validates: R-2.4.3, R-2.4.8
-func TestHandleRemoteObservationBatch_AShortcutIsStoredWhenHandingItOverFails(t *testing.T) {
+func TestHandleRemoteObservationBatch_AShortcutIsStoredBeforeItsWorkIsHandedOver(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	// The watch runtime takes the sink when it is built.
-	refused := errors.New("the orchestrator is gone")
-	eng.shortcutChildWorkSink = func(context.Context, syncshortcut.ShortcutChildWorkSnapshot) error { return refused }
+	var stored []syncshortcut.ShortcutChildWorkSnapshot
+	eng.shortcutChildWorkSink = func(syncshortcut.ShortcutChildWorkSnapshot) {
+		work, err := eng.shortcutRoots().readChildWork(t.Context())
+		require.NoError(t, err)
+		stored = append(stored, work)
+	}
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	batch := buildPrimaryWatchBatch(nil, "cursor-1")
@@ -74,11 +77,10 @@ func TestHandleRemoteObservationBatch_AShortcutIsStoredWhenHandingItOverFails(t 
 		Upserts:     []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "Alpha")},
 	}
 
-	require.ErrorIs(t, rt.applyPoll(t.Context(), &batch), refused)
+	require.NoError(t, rt.applyPoll(t.Context(), &batch))
 
-	work, err := eng.shortcutRoots().readChildWork(t.Context())
-	require.NoError(t, err)
-	assert.Len(t, work.RunCommands, 1)
+	require.NotEmpty(t, stored)
+	assert.Len(t, stored[0].RunCommands, 1)
 }
 
 // What a change list says of shortcuts and cannot be stored is read again: the

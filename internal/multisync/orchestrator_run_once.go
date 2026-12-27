@@ -477,7 +477,7 @@ func acknowledgeSuccessfulFinalDrains(
 		}
 		parentID := mount.childParentMountID()
 		acker := parentAckers[parentID]
-		if shortcutChildAckHandleIsZero(acker) {
+		if acker == nil {
 			return fmt.Errorf("drive %s is not running, so removed shortcut %s can't be released yet", parentID, mount.label())
 		}
 		if err := acker.AcknowledgeChildFinalDrain(ctx, syncshortcut.ShortcutChildDrainAck{
