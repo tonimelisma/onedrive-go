@@ -17,9 +17,11 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// failingInfoDirEntry is a directory entry whose stat fails the way a dying
-// disk or a stale network handle does.
-type failingInfoDirEntry struct{ name string }
+// failingInfoDirEntry is a directory entry whose stat fails with err.
+type failingInfoDirEntry struct {
+	name string
+	err  error
+}
 
 func (d failingInfoDirEntry) Name() string { return d.name }
 
@@ -27,25 +29,30 @@ func (d failingInfoDirEntry) IsDir() bool { return false }
 
 func (d failingInfoDirEntry) Type() fs.FileMode { return 0 }
 
-func (d failingInfoDirEntry) Info() (fs.FileInfo, error) { return nil, syscall.EIO }
+func (d failingInfoDirEntry) Info() (fs.FileInfo, error) { return nil, d.err }
 
-// Validates: R-6.2.13
-func TestFullScan_EntryLstatEIOIsReadBoundaryNotDelete(t *testing.T) {
+// A dying disk, a stale network handle or a closed folder says nothing of what is
+// there.
+//
+// Validates: R-2.4.12, R-6.2.13
+func TestFullScan_EntryLstatFailureIsReadBoundaryNotDelete(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
 		Synced: syncfixture.EmptySyncedState(),
 		Logger: synctest.TestLogger(t),
 	})
-	scan := newFullScan("/sync", 10, 0)
+	for _, failure := range []error{syscall.EIO, syscall.ESTALE, syscall.EACCES} {
+		scan := newFullScan("/sync", 10, 0)
+		in := &walkedFolder{fsPath: "/sync", dbRelPath: "."}
 
-	err := obs.processEntry("/sync/a.txt", "a.txt", failingInfoDirEntry{name: "a.txt"}, scan)
+		require.NoError(t, obs.walkEntry(t.Context(), scan, in, failingInfoDirEntry{name: "a.txt", err: failure}))
 
-	require.NoError(t, err)
-	require.Len(t, scan.skipped, 1)
-	assert.Equal(t, "a.txt", scan.skipped[0].Path)
-	assert.Equal(t, syncdomain.IssueLocalReadDenied, scan.skipped[0].Reason)
-	assert.True(t, scan.skipped[0].BlocksReadBoundary, "an unreadable entry is unknown, not absent")
+		require.Len(t, scan.skipped, 1, failure)
+		assert.Equal(t, "a.txt", scan.skipped[0].Path)
+		assert.Equal(t, syncdomain.IssueLocalReadDenied, scan.skipped[0].Reason)
+		assert.True(t, scan.skipped[0].BlocksReadBoundary, "an unreadable entry is unknown, not absent: %s", failure)
+	}
 }
 
 // Validates: R-6.2.13

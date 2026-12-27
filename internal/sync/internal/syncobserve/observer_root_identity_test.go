@@ -1,8 +1,6 @@
 package syncobserve
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,7 +15,7 @@ import (
 )
 
 // Validates: R-6.2.13
-func TestFullScan_RootReadDirEIOReturnsError(t *testing.T) {
+func TestFullScan_ASyncFolderThatCannotBeReadStopsTheScan(t *testing.T) {
 	t.Parallel()
 
 	syncRoot := t.TempDir()
@@ -27,9 +25,11 @@ func TestFullScan_RootReadDirEIOReturnsError(t *testing.T) {
 	})
 
 	scan := newFullScan(syncRoot, 10, 0)
-	walkFn := obs.makeWalkFunc(t.Context(), scan)
+	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
+	require.NoError(t, os.Remove(syncRoot))
+	require.NoError(t, os.WriteFile(syncRoot, nil, 0o600))
 
-	err := walkFn(".", nil, &fs.PathError{Op: "readdirent", Path: syncRoot, Err: errors.New("input/output error")})
+	err := obs.walkFolder(t.Context(), scan, &walkedFolder{fsPath: syncRoot, dbRelPath: ".", tree: tree})
 	require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable, "an unreadable sync folder stops the scan")
 	assert.Empty(t, scan.skipped, "no read boundary at \".\" that would match no path")
 }

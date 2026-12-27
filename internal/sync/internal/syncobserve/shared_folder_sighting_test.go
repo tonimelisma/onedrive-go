@@ -359,6 +359,8 @@ func TestFolderLook_AFolderMovedBehindTheLookIsNotGone(t *testing.T) {
 		o: obs, scan: newFullScan(root, 0, 0),
 		roots: []syncshortcut.ProtectedRoot{folder}, missing: map[string]*syncshortcut.FolderSighting{},
 	}
+	look.scan.chain, err = chainOf(root, root)
+	require.NoError(t, err)
 	require.NoError(t, look.everywhere(t.Context()))
 	require.Equal(t, syncshortcut.FolderGone, look.answer(&folder).Folder)
 
