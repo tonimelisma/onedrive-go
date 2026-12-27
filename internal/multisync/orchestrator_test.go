@@ -3315,7 +3315,7 @@ func TestOrchestrator_Reload_RemoveMount(t *testing.T) {
 	synctest.StopWatch(t, cancel, done)
 }
 
-// Validates: R-2.4
+// Validates: R-2.4, R-3.4.2
 //
 //stress:repeat
 func TestOrchestrator_Reload_PausedMount(t *testing.T) {
@@ -3324,6 +3324,12 @@ func TestOrchestrator_Reload_PausedMount(t *testing.T) {
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
+	reloaded := make(chan WatchLifecycleEvent, 1)
+	cfg.WatchLifecycle = func(event WatchLifecycleEvent) {
+		if event.Phase == WatchReloaded {
+			reloaded <- event
+		}
+	}
 
 	orch := NewOrchestrator(cfg)
 
@@ -3356,6 +3362,10 @@ func TestOrchestrator_Reload_PausedMount(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return stopped.Load() >= 1
 	}, synctest.EventWait, 10*time.Millisecond, "the paused drive's runner stops")
+	event := synctest.ReceiveWithin(t, reloaded, "the reload to be reported")
+	assert.Empty(t, event.SyncRoots)
+	require.Len(t, event.Paused, 1, "what the service status says the watch waits for")
+	assert.Equal(t, rd.CanonicalID.String(), event.Paused[0].Identity.MountID)
 
 	synctest.StopWatch(t, cancel, done)
 }
