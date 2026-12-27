@@ -14,11 +14,15 @@ type parentChildWorkSnapshots struct {
 	// mounts read.
 	mu        gosync.Mutex
 	snapshots map[mountID]syncshortcut.ShortcutChildWorkSnapshot
+	// changed wakes the watch loop, which then reads snapshots. One slot is
+	// enough for any number of changes since it last read, so receive never waits.
+	changed chan struct{}
 }
 
 func newParentChildWorkSnapshots() *parentChildWorkSnapshots {
 	return &parentChildWorkSnapshots{
 		snapshots: make(map[mountID]syncshortcut.ShortcutChildWorkSnapshot),
+		changed:   make(chan struct{}, 1),
 	}
 }
 
@@ -34,6 +38,10 @@ func (c *parentChildWorkSnapshots) receive(
 		return snapshot, false
 	}
 	c.snapshots[parentID] = snapshot
+	select {
+	case c.changed <- struct{}{}:
+	default:
+	}
 	return snapshot, true
 }
 

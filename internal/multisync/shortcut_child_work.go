@@ -7,41 +7,14 @@ import (
 )
 
 // attachParentChildWorkSink points a parent mount's child-work publications at
-// the run's snapshot cache. In watch mode each changed snapshot also becomes a
-// runner event stamped with generation, the generation of the runner about to
-// start for mount; one-shot passes no event channel and generation 0.
-func (o *Orchestrator) attachParentChildWorkSink(
-	mount *mountSpec,
-	generation uint64,
-	cache *parentChildWorkSnapshots,
-	watchEvents chan<- watchRunnerEvent,
-) {
+// the run's snapshot cache. A publication never waits: the watch loop publishes
+// too, when it acknowledges a shared folder's last sync or cleanup.
+func (o *Orchestrator) attachParentChildWorkSink(mount *mountSpec, cache *parentChildWorkSnapshots) {
 	if mount.parent == nil {
 		return
 	}
-	mount.parent.childWorkSink = o.parentChildWorkSinkForMount(mount, generation, cache, watchEvents)
-}
-
-func (o *Orchestrator) parentChildWorkSinkForMount(
-	mount *mountSpec,
-	generation uint64,
-	cache *parentChildWorkSnapshots,
-	watchEvents chan<- watchRunnerEvent,
-) syncshortcut.ShortcutChildWorkSink {
-	return func(ctx context.Context, snapshot syncshortcut.ShortcutChildWorkSnapshot) error {
-		normalized, changed := o.receiveParentChildWorkSnapshotFromParent(cache, mount, snapshot)
-		if changed && watchEvents != nil {
-			select {
-			case watchEvents <- watchRunnerEvent{
-				mountID:               mount.id(),
-				generation:            generation,
-				parentSnapshot:        normalized,
-				parentSnapshotChanged: true,
-			}:
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
+	mount.parent.childWorkSink = func(_ context.Context, snapshot syncshortcut.ShortcutChildWorkSnapshot) error {
+		o.receiveParentChildWorkSnapshotFromParent(cache, mount, snapshot)
 		return nil
 	}
 }
