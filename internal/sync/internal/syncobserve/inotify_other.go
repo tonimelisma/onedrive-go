@@ -20,9 +20,10 @@ func checkInotifyCapacity(_ int, _ *slog.Logger) {}
 // for each path.
 const oneWatchPerFolder = false
 
-// watchCreateEMFILECause: without inotify, EMFILE from watcher creation is the
-// open-file limit.
-const watchCreateEMFILECause = watchCauseFileLimit
+const (
+	outOfFilesLimit = "the open-file limit is reached"
+	outOfFilesFix   = openFilesFix
+)
 
 // watchDescriptorFraction is the share of the open-file limit watching may
 // commit to kqueue watches. The rest stays for hashing, transfers, SQLite and

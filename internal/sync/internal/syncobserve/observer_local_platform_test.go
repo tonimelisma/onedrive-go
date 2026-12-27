@@ -38,10 +38,7 @@ func TestWatch_OverDescriptorBudgetFallsBackBeforeExhaustingFiles(t *testing.T) 
 
 	err := watchUntilUnavailable(t, obs, watcher, syncfixture.MustOpenSyncTree(t, root))
 
-	require.ErrorIs(t, err, errLocalWatchUnavailable)
-	cause, ok := WatchUnavailableCauseOf(err)
-	require.True(t, ok)
-	assert.Equal(t, watchCauseDescriptorBudget, cause)
+	require.ErrorIs(t, err, errDescriptorBudget)
 }
 
 // Validates: R-2.8.18
@@ -196,9 +193,7 @@ func TestFullScan_ATreeGrownOverTheBudgetEndsTheWatching(t *testing.T) {
 
 	obs.runSafetyScan(t.Context(), tree)
 
-	cause, ok := WatchUnavailableCauseOf(obs.watchUnavailable)
-	require.True(t, ok)
-	assert.Equal(t, watchCauseDescriptorBudget, cause)
+	require.ErrorIs(t, obs.watchUnavailable, errDescriptorBudget)
 	assert.Empty(t, batches)
 
 	obs.activeWatcher = nil // as Watch leaves it

@@ -27,7 +27,7 @@ func ValidateExpectedSyncRootIdentity(root *synctree.Root, expected *synctree.Ro
 }
 
 // RefuseOtherSyncRoot refuses actual, the folder that was read at the sync path, when it
-// is not the one expected. hint, when not empty, is appended to the refusal (the rebind
+// is not the one expected (ErrSyncRootGone). hint, when not empty, is appended to the refusal (the rebind
 // hint for primary roots).
 func RefuseOtherSyncRoot(expected, actual synctree.RootIdentity, hint string) error {
 	if synctree.SameRoot(expected, actual) {
@@ -51,7 +51,7 @@ func RefuseOtherSyncRoot(expected, actual synctree.RootIdentity, hint string) er
 		reason += "; " + hint
 	}
 
-	return fmt.Errorf("%w: %s", ErrMountRootUnavailable, reason)
+	return fmt.Errorf("%w: %s", ErrSyncRootGone, reason)
 }
 
 // SyncRootIdentity is the one owner of the identity an engine's sync folder

@@ -56,12 +56,12 @@ func TestCheckInotifyCapacity_SilentBelowThreshold(t *testing.T) {
 }
 
 // Validates: R-2.8.22
-func TestClassifyWatcherCreateError_EMFILEIsInotifyInstanceLimit(t *testing.T) {
+func TestWatchLimit_NamesTheInotifyInstances(t *testing.T) {
 	t.Parallel()
 
-	cause, ok := classifyWatcherCreateError(fmt.Errorf("couldn't initialize inotify: %w", syscall.EMFILE))
-	require.True(t, ok)
-	assert.Equal(t, watchCauseInstanceLimit, cause)
+	limit, fix := WatchLimit(fmt.Errorf("couldn't initialize inotify: %w", syscall.EMFILE))
+	assert.Contains(t, limit, "instance limit")
+	assert.Contains(t, fix, "max_user_instances")
 }
 
 // Validates: R-2.8.19

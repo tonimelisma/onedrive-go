@@ -79,7 +79,7 @@ except that the type had once been public.
 - Allowed Side Effects: rooted filesystem reads, hashing, Graph observation calls, watch registration, and event emission. Hashing takes the observer's context (a test replaces the hash function through `Hooks.HashFile`): the full scan's hash workers start through the observer's clock (`SyncClock.Go`), at most `checkWorkers` at once, so a test that owns the clock owns them, and a cancel stops the phase starting more (`runHashWorkers`, `TestFullScan_HashWorkersStartThroughTheObserverClock`, `TestFullScan_CancelStopsTheHashWorkers`); a safety scan runs on the watch loop's goroutine, so a shutdown must stop a read in progress rather than wait it out (R-6.3.6; `driveops.ComputeQuickXorHashContext`).
 - Mutable Runtime Owner: `RemoteObserver`, `LocalObserver` and `Scanner` each own only their own invocation- or run-scoped mutable state, watches, and goroutines. The engine owns lifecycle and composition across those pieces.
 - Graph Access: the observers declare the calls they make: `DeltaFetcher` (`observer_remote.go`) and `SocketIOEndpointFetcher` (`socketio.go`). The engine hands its own wider seams over (sync-engine.md, `engine_graph_seams.go`); the fixture clients are pinned to these interfaces in this package's tests.
-- Error Boundary: observation surfaces filesystem, watch, and Graph observation failures as observation results and control signals; its own sentinel (`errLocalWatchUnavailable`) is unexported, since no other family branches on it; once the engine starts durably applying an observation batch, observation-finding reconciliation is fail-closed and execution paths do not invent observation-owned durable rows.
+- Error Boundary: observation surfaces filesystem, watch, and Graph observation failures as observation results and control signals; its own sentinel (`errDescriptorBudget`) is unexported, since no other family branches on it; once the engine starts durably applying an observation batch, observation-finding reconciliation is fail-closed and execution paths do not invent observation-owned durable rows.
 
 ## Verified By
 
@@ -92,10 +92,10 @@ except that the type had once been public.
 | A full local scan clears every finding it no longer reports and keeps every one it reports again, an interrupted removal's leftover included; every watch-mode full scan (safety, recovery, and the fallback scan while watching is unavailable) sends its finding set in its snapshot even when it is empty; every issue type a scan reports is a managed type of the local findings batch, checked against the scanner's source; only a regular file under a set-aside name is reported as an interrupted removal (R-6.4.9, R-2.8.21, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLocalObserver_RunSafetyScanForwardsAnEmptyFindingSet`, `TestLoop_FallbackScanRecordsAndClearsFindings`, `TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty`, `TestFullScan_OnlyARegularFileIsReportedAsAnInterruptedRemoval` |
 | An event is a fact about one path and no statement of what is there: it marks the sync folder as changed and brings the watches of folders up to date, and the full scan that every plan starts with says what changed. So a lone MOVED_FROM, an atomic save, the event of a Unicode-form twin or a misattributed event never deletes a file that is still there. | `TestHandleFsEvent_BothHalvesOfAMoveMarkAChange`, `TestHandleFsEvent_AnExcludedFileMarksNoChange`, `TestWatch_ADeletesRowsGoWithThePlansScan`, `TestWatch_RemovingAUnicodeFormTwinKeepsTheSyncedFilesRow` |
 | Whole-drive observation emits normalized observation facts and direct local snapshot rows for `local_state` without writing the sync DB directly, including filesystem identity for files and directories when available. | `TestFullScan_NonexistentSyncRoot_ReturnsError`, `TestFullScan_StoresFilesystemIdentityForFilesAndDirectories`, `TestFullScan_NosyncMarkerIsAnOrdinaryItem`, `TestResolveDebounce_DefaultIsFiveSeconds` |
-| Watch-mode local observation sends its full scans, which the run applies to `local_state`; none is lost, and what a watcher error or a failed scan missed is a mark, so the next plan finds it. | `TestLocalObserver_RunSafetyScanSendsTheScan`, `TestLoop_AScanReplacesLocalTruth`, `TestSendScan_WaitsUntilTheRuntimeHasTakenTheOneBefore`, `TestWatch_AFirstScanThatFailsRunsAgainSoon`, `TestLoop_AFallbackScanThatFailsMarksAChange` |
+| Watch-mode local observation sends its full scans, which the run applies to `local_state`; none is lost, and what a watcher error or a failed scan missed is a mark, so the next plan finds it. | `TestLocalObserver_RunSafetyScanSendsTheScan`, `TestLoop_AScanReplacesLocalTruth`, `TestSendScan_WaitsUntilTheRuntimeHasTakenTheOneBefore`, `TestWatch_AFirstScanThatFailsRunsAgainSoon`, `TestLoop_AFallbackScanThatCouldNotLookIsTriedAgain` |
 | Normal drive content observation suppresses embedded shared-folder shortcut placeholders from content events, including Graph items whose local placeholder is not a folder but whose `remoteItem.folder` target is a folder. Parent drive engines convert those placeholders into parent-owned shortcut-root state before publishing child work commands to the control plane. | `TestChangeList_EmitsShortcutFactsAndSuppressesContent`, `TestFullDelta_WhereItemsAre`, `internal/sync/remote_state_mirror_test.go` |
 | Mount-root runtimes still support remote observation rooted at their configured remote root. Separately configured shared folders and managed shortcut child mounts use this path when their content root is below the backing drive root. | `internal/sync/engine_phase0_test.go` (`TestBootstrapSync_WithChanges`, `TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta`), `internal/sync/internal/syncobserve/observer_remote_test.go` |
-| A watcher that cannot be created or extended because of an operating-system limit (inotify watches or instances, open files, kernel memory) degrades to periodic full scans with one warning naming the limit and its fix; a descriptor-limit failure after startup stops watching so the watcher's descriptors are released (R-2.8.22). | `TestClassifyWatchAddError_ResourceLimitsAreWatchUnavailable`, `TestClassifyWatcherCreateError_ResourceLimits`, `TestWatch_EMFILEAtTheStartReturnsWatchUnavailable`, `TestWatch_ENOSPCAtTheStartLeavesNoWatch`, `TestWatch_ALimitInADeferredFirstScanEndsTheWatching`, `TestWatch_ALimitInTheFirstScanOfALaterWatchEndsTheWatching`, `TestRunWatch_WatcherCreateEMFILEFallsBackToPeriodicScan`, `TestWatch_NewDirectoryEMFILEStopsWatchingForFallback`, `TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval`, `TestRunWatch_WatchFallbackRetriesTheWatcher` |
+| A watcher that cannot be created, for whatever reason, or not extended because of an operating-system limit (inotify watches or instances, open files, kernel memory) degrades to periodic full scans with one warning, naming the limit and its fix where it is one; a descriptor-limit failure after startup stops watching so the watcher's descriptors are released (R-2.8.22). | `TestWatchLimit_SaysWhatLiftsIt`, `TestWatchLimit_NamesTheInotifyInstances`, `TestWatch_EMFILEAtTheStartReturnsWatchUnavailable`, `TestWatch_ENOSPCAtTheStartLeavesNoWatch`, `TestWatch_ALimitInADeferredFirstScanEndsTheWatching`, `TestWatch_ALimitInTheFirstScanOfALaterWatchEndsTheWatching`, `TestRunWatch_AWatcherThatCannotBeMadeMeansScans`, `TestRunWatch_ASyncFolderGoneWhileScansRunEndsTheRun`, `TestLoop_AFallbackScanThatCouldNotLookIsTriedAgain`, `TestWatch_NewDirectoryEMFILEStopsWatchingForFallback`, `TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval`, `TestRunWatch_WatchFallbackRetriesTheWatcher` |
 | Known-missed local changes (kernel queue overflow, watcher errors) mark the folder as changed and arm one coalesced recovery rescan instead of waiting for the periodic safety scan. | `TestWatch_EventOverflowRunsRecoveryScan`, `TestWatch_RecoveryRequestsCoalesceIntoOneArmedScan`, `TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm`, `TestCancelRecoveryScan_StaleTimerFiringIsIgnored`, `TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan`, `TestFullScan_FailedWatchAddIsRetriedAtNextScan` |
 | A full scan schedules a replan only when it changes committed truth, and a due scan is deferred while the runtime has not taken the last one, with one recovery scan armed at the base pace until it has. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange`, `TestBuildObservationReconcilePlan_ReportsChangeOnlyWhenTheIssueSetDiffers`, `TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations`, `TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations` |
 | fsnotify reporting an error never holds up the watch, and a watch it has lost is given up without ending the watching of the drive. | `TestFsnotifyWatcher_AnErrorNobodyReadsStopsNothing`, `TestWatch_FoldersMovedAwayAndDeletedWhileTheLoopIsBusy`, `TestFsnotifyWatcher_RemovesAPathWhoseWatchWentToAnother` |
@@ -505,22 +505,24 @@ out because of it. It answers what fsnotify cannot at a bearable cost: which
 watches are below a path that is gone, at which names a folder was watched, and
 whether a create event is for a folder that was watched and then read already.
 
-When the operating system cannot provide the watches -- inotify watch limit
-(ENOSPC), inotify instance or open-file limit at creation (EMFILE, ENFILE),
-kernel memory (ENOMEM) -- the observer returns a `localWatchUnavailableError`
-carrying the cause, and the run falls back to full scans with one
-warning per cause that names the limit and its fix. The fallback scans at once
+When there can be no watcher, for whatever reason, or a limit ends it --
+inotify watches (ENOSPC), open files (EMFILE, ENFILE), kernel memory (ENOMEM) --
+the observer returns the error as it is, and the run falls back to full scans
+with one warning, which names a limit and its fix (`WatchLimit`, for the words
+alone). Only a look that saw no sync folder, or
+another one, ends the run (`ErrSyncRootGone`). A scan that could not look, as
+when the folder cannot be read or no file can be opened, is tried again. The fallback scans at once
 (the stopped watcher's pending marks and recovery scan are gone with it), then
 at the safety-scan interval, and retries the watcher after
 `LocalWatchRetryInitialDelay` (10 minutes), doubling to
-`LocalWatchRetryMaxDelay` (an hour) while the limit persists; a watcher that
+`LocalWatchRetryMaxDelay` (an hour) while that lasts; a watcher that
 then ran for an hour or more before failing again starts a fresh episode.
 `Watch` resets its registrations and stop reason on every call, so it can be
 re-entered after a fallback period. The same applies to a
 descriptor-limit failure on a new folder after startup, because on kqueue every
 watched directory holds a descriptor and keeping them starves hashing,
 transfers and SQLite. A watch or memory limit hit for a new folder after
-startup leaves existing watches healthy: it warns once per cause and the
+startup leaves existing watches healthy: it warns once per limit and the
 safety scan covers that folder. A folder that cannot be watched for any other
 reason, such as its permissions, is named at Info once while that lasts
 (`TestFullScan_SaysOnceThatAFolderIsNotWatched`).
@@ -592,7 +594,7 @@ fsnotify has no FSEvents backend: on macOS and FreeBSD it uses kqueue, which
 holds an open descriptor for every watched directory and every file inside one.
 A full scan of a watch therefore counts the entries of each directory it watches
 (a watched subdirectory reuses its entry's descriptor, so it is counted once) and
-stops with `watchCauseDescriptorBudget` once those entries plus the root exceed
+stops with `errDescriptorBudget` once those entries plus the root exceed
 `watchDescriptorBudget()`, half of `RLIMIT_NOFILE` (zero, meaning no budget,
 on Linux, where inotify watches are not open files). The runtime then falls
 back to periodic full scans. An FSEvents watcher behind `FsWatcher` is the

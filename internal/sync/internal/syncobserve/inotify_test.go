@@ -7,58 +7,28 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // Cross-platform smoke tests: verify inotify functions compile and don't panic.
 
 // Validates: R-2.8.22
-func TestClassifyWatchAddError_ResourceLimitsAreWatchUnavailable(t *testing.T) {
+//
+// Every limit says what the user can do about it, however the error is wrapped.
+func TestWatchLimit_SaysWhatLiftsIt(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name      string
-		err       error
-		wantCause WatchUnavailableCause
-		wantOK    bool
-	}{
-		{name: "ENOSPC is the watch limit", err: syscall.ENOSPC, wantCause: watchCauseWatchLimit, wantOK: true},
-		{name: "wrapped ENOSPC", err: fmt.Errorf("add watch %q: %w", "/x", syscall.ENOSPC), wantCause: watchCauseWatchLimit, wantOK: true},
-		{name: "EMFILE is the open-file limit", err: syscall.EMFILE, wantCause: watchCauseFileLimit, wantOK: true},
-		{name: "ENFILE is the open-file limit", err: syscall.ENFILE, wantCause: watchCauseFileLimit, wantOK: true},
-		{name: "ENOMEM is kernel memory", err: syscall.ENOMEM, wantCause: watchCauseKernelMemory, wantOK: true},
-		{name: "EPERM is a per-directory failure", err: syscall.EPERM},
-		{name: "nil", err: nil},
-		{name: "plain error", err: errors.New("permission denied")},
+	for err, fix := range map[error]string{
+		syscall.ENOSPC:             "max_user_watches",
+		syscall.EMFILE:             "ulimit -n",
+		syscall.ENFILE:             "ulimit -n",
+		syscall.ENOMEM:             "free memory",
+		errDescriptorBudget:        "ulimit -n",
+		syscall.EPERM:              "",
+		errors.New("not possible"): "",
+	} {
+		limit, said := WatchLimit(fmt.Errorf("watch %q: %w", "/x", err))
+		assert.Equal(t, fix == "", limit == "", err)
+		assert.Equal(t, fix == "", said == "", err)
+		assert.Contains(t, said, fix, err)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			cause, ok := classifyWatchAddError(tt.err)
-			assert.Equal(t, tt.wantOK, ok)
-			assert.Equal(t, tt.wantCause, cause)
-		})
-	}
-}
-
-// Validates: R-2.8.22
-func TestClassifyWatcherCreateError_ResourceLimits(t *testing.T) {
-	t.Parallel()
-
-	cause, ok := classifyWatcherCreateError(fmt.Errorf("create: %w", syscall.ENFILE))
-	require.True(t, ok)
-	assert.Equal(t, watchCauseFileLimit, cause)
-
-	cause, ok = classifyWatcherCreateError(syscall.ENOMEM)
-	require.True(t, ok)
-	assert.Equal(t, watchCauseKernelMemory, cause)
-
-	cause, ok = classifyWatcherCreateError(syscall.EMFILE)
-	require.True(t, ok)
-	assert.Equal(t, watchCreateEMFILECause, cause)
-
-	_, ok = classifyWatcherCreateError(errors.New("unsupported platform"))
-	assert.False(t, ok)
 }
