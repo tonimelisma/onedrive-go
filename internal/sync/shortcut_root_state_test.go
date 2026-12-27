@@ -340,8 +340,7 @@ func TestEngine_ShortcutTheFiltersExcludeLeavesNoFolderAndNoWork(t *testing.T) {
 			recordSharedFolders(t, eng, sharedFolderAt("binding-1", excludedShortcutName, nil))
 
 			placeSharedFolders(t, eng)
-			returned, err := eng.shortcutRoots().acknowledgeChildArtifactsPurged(t.Context(), syncshortcut.ShortcutChildArtifactCleanupAck{})
-			require.NoError(t, err)
+			require.NoError(t, eng.shortcutRoots().acknowledgeChildArtifactsPurged(t.Context(), syncshortcut.ShortcutChildArtifactCleanupAck{}))
 
 			require.NotEmpty(t, published)
 			roots, err := eng.store.ListShortcutRoots(t.Context())
@@ -350,7 +349,6 @@ func TestEngine_ShortcutTheFiltersExcludeLeavesNoFolderAndNoWork(t *testing.T) {
 			if tc.excluded {
 				assert.NoDirExists(t, filepath.Join(syncRoot, "Docs"), "no folder is made under an excluded path")
 				assert.Empty(t, published[len(published)-1].RunCommands, "an excluded shortcut has no child run")
-				assert.Empty(t, returned.RunCommands)
 				assert.Nil(t, roots[0].LocalRootIdentity, "the record is left as it was")
 				return
 			}
@@ -484,7 +482,7 @@ func assertSharedFolderAwaitsCleanup(t *testing.T, eng *testEngine) {
 	assert.Empty(t, work.RunCommands)
 	require.Len(t, work.CleanupCommands, 1)
 
-	_, err = eng.ShortcutChildAckHandle().AcknowledgeChildArtifactsPurged(t.Context(),
+	err = eng.ShortcutChildAckHandle().AcknowledgeChildArtifactsPurged(t.Context(),
 		syncshortcut.ShortcutChildArtifactCleanupAck{Ref: work.CleanupCommands[0].AckRef})
 	require.NoError(t, err)
 	left, err := eng.store.ListShortcutRoots(t.Context())

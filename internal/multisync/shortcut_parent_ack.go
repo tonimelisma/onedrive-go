@@ -11,11 +11,11 @@ import (
 // multisync tests may inject fakes without constructing sync's concrete handle.
 type shortcutChildAckHandle interface {
 	IsZero() bool
-	AcknowledgeChildFinalDrain(context.Context, syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error)
+	AcknowledgeChildFinalDrain(context.Context, syncshortcut.ShortcutChildDrainAck) error
 	AcknowledgeChildArtifactsPurged(
 		context.Context,
 		syncshortcut.ShortcutChildArtifactCleanupAck,
-	) (syncshortcut.ShortcutChildWorkSnapshot, error)
+	) error
 }
 
 func shortcutChildAckHandleIsZero(handle shortcutChildAckHandle) bool {

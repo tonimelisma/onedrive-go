@@ -137,15 +137,16 @@ type ShortcutChildCleanupCommand struct {
 // ShortcutChildAckHandle is the live-parent acknowledgement capability that
 // multisync receives from a running parent engine. It is intentionally a value
 // handle instead of an interface so control-plane code can invoke acknowledgements
-// without owning or re-opening parent shortcut lifecycle state.
+// without owning or re-opening parent shortcut lifecycle state. What is to be done
+// after an acknowledgement is published by the parent, as everything it asks for is.
 type ShortcutChildAckHandle struct {
-	ackFinalDrain      func(context.Context, ShortcutChildDrainAck) (ShortcutChildWorkSnapshot, error)
-	ackArtifactsPurged func(context.Context, ShortcutChildArtifactCleanupAck) (ShortcutChildWorkSnapshot, error)
+	ackFinalDrain      func(context.Context, ShortcutChildDrainAck) error
+	ackArtifactsPurged func(context.Context, ShortcutChildArtifactCleanupAck) error
 }
 
 func NewShortcutChildAckHandle(
-	ackFinalDrain func(context.Context, ShortcutChildDrainAck) (ShortcutChildWorkSnapshot, error),
-	ackArtifactsPurged func(context.Context, ShortcutChildArtifactCleanupAck) (ShortcutChildWorkSnapshot, error),
+	ackFinalDrain func(context.Context, ShortcutChildDrainAck) error,
+	ackArtifactsPurged func(context.Context, ShortcutChildArtifactCleanupAck) error,
 ) ShortcutChildAckHandle {
 	return ShortcutChildAckHandle{
 		ackFinalDrain:      ackFinalDrain,
@@ -160,9 +161,9 @@ func (h ShortcutChildAckHandle) IsZero() bool {
 func (h ShortcutChildAckHandle) AcknowledgeChildFinalDrain(
 	ctx context.Context,
 	ack ShortcutChildDrainAck,
-) (ShortcutChildWorkSnapshot, error) {
+) error {
 	if h.ackFinalDrain == nil {
-		return ShortcutChildWorkSnapshot{}, errors.New("syncshortcut: shortcut child final-drain ack requires live parent")
+		return errors.New("syncshortcut: shortcut child final-drain ack requires live parent")
 	}
 	return h.ackFinalDrain(ctx, ack)
 }
@@ -170,9 +171,9 @@ func (h ShortcutChildAckHandle) AcknowledgeChildFinalDrain(
 func (h ShortcutChildAckHandle) AcknowledgeChildArtifactsPurged(
 	ctx context.Context,
 	ack ShortcutChildArtifactCleanupAck,
-) (ShortcutChildWorkSnapshot, error) {
+) error {
 	if h.ackArtifactsPurged == nil {
-		return ShortcutChildWorkSnapshot{}, errors.New("syncshortcut: shortcut child artifact cleanup ack requires live parent")
+		return errors.New("syncshortcut: shortcut child artifact cleanup ack requires live parent")
 	}
 	return h.ackArtifactsPurged(ctx, ack)
 }

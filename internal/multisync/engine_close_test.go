@@ -110,9 +110,9 @@ func TestRunOnce_AShortcutEngineThatDoesNotCloseIsNotAcknowledged(t *testing.T) 
 				}
 				return &syncengine.Report{}, nil
 			},
-			ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+			ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) error {
 				acks.Add(1)
-				return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+				return nil
 			},
 		}, nil
 	}

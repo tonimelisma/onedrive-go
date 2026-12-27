@@ -322,7 +322,12 @@ whose create was never answered is left, since only its name would say that it
 is this client's. It then purges the child-owned DB, SQLite sidecars and
 upload sessions, then acknowledges artifact cleanup to the same
 live parent engine. The parent deletes the cleanup-pending row only after that
-acknowledgement, so cleanup retry is durable and parent-owned. A cleanup
+acknowledgement, so cleanup retry is durable and parent-owned. An
+acknowledgement answers only whether it was recorded: what is to be done next is
+what the parent publishes, which may already be newer than the acknowledgement
+(`TestRunWatch_SyncsASharedFolderPublishedDuringACleanup`). A pass first
+acknowledges every clean final drain, then does each cleanup the parent asks for
+by then once (`TestRunOnce_CleansUpEachRemovedSharedFolderOnce`). A cleanup
 that fails is a warning in the log of a watch, once per distinct text, and an
 error of the drive in a one-shot run; its text names the shared folder, the step
 and the cause. Until it succeeds `status` shows the shared folder as "Removed,

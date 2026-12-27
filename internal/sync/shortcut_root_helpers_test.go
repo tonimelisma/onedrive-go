@@ -126,19 +126,19 @@ func sharedFolderRecord(t *testing.T, eng *testEngine, binding string) syncshort
 }
 
 // acknowledgeFinalSync says, as the orchestrator does, that a removed shared
-// folder's last changes have synced.
+// folder's last changes have synced, and returns what is then to be done.
 func acknowledgeFinalSync(t *testing.T, eng *testEngine, binding string) (syncshortcut.ShortcutChildWorkSnapshot, error) {
 	t.Helper()
 
 	record := sharedFolderRecord(t, eng, binding)
-	snapshot, err := eng.ShortcutChildAckHandle().AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
+	err := eng.ShortcutChildAckHandle().AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
 		Ref: syncshortcut.NewShortcutChildAckRefForTest(&record),
 	})
 	if err != nil {
-		return snapshot, fmt.Errorf("acknowledge final sync: %w", err)
+		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("acknowledge final sync: %w", err)
 	}
 
-	return snapshot, nil
+	return eng.shortcutRoots().readChildWork(t.Context())
 }
 
 // sharedFolderClient records what the engine asks OneDrive to do with
