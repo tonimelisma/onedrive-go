@@ -214,7 +214,6 @@ func (flow *engineFlow) drainDueHeldWorkNow(ctx context.Context) []*syncexec.Ste
 		}
 		ta.Trial = syncdomain.ScopeKey{}
 		ta.TrialGeneration = 0
-		ta.AdmitAt = time.Time{}
 		ready = append(ready, ta)
 	}
 
@@ -235,9 +234,6 @@ func (flow *engineFlow) drainDueHeldWorkNow(ctx context.Context) []*syncexec.Ste
 		}
 		ta.Trial, ta.TrialGeneration = held.ScopeKey, scope.Generation
 		flow.sched.StartTrial(ta, held.ScopeKey)
-		// The trial is the one request the server-given Retry-After allows
-		// when it is up; it is not jittered.
-		ta.AdmitAt = time.Time{}
 		ready = append(ready, ta)
 	}
 

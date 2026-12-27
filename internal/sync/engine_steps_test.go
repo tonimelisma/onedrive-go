@@ -52,7 +52,7 @@ func TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	}
 	asked := func() bool {
 		for { // as the loop does between two events
-			if did, err := rt.doOrWait(t.Context(), time.Time{}); !did {
+			if did, err := rt.doOrWait(t.Context()); !did {
 				require.NoError(t, err)
 				return planAskedForTest(rt)
 			}
