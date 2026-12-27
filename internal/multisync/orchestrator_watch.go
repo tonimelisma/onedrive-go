@@ -328,6 +328,24 @@ func (o *Orchestrator) setControlMountIDs(ids []string) {
 	o.statusMu.Unlock()
 }
 
+// setControlStartFailures records why the mounts that do not run did not start.
+func (o *Orchestrator) setControlStartFailures(failures map[string]startFailure) {
+	texts := make(map[string]string, len(failures))
+	for id, failure := range failures {
+		texts[id] = failure.text
+	}
+	o.statusMu.Lock()
+	o.controlStartFailures = texts
+	o.statusMu.Unlock()
+}
+
+func (o *Orchestrator) controlStartFailureTexts() map[string]string {
+	o.statusMu.RLock()
+	defer o.statusMu.RUnlock()
+
+	return o.controlStartFailures
+}
+
 // controlMountIDs is what setControlMountIDs last recorded: nil before the
 // sync has decided which drives it runs, empty when it runs none.
 func (o *Orchestrator) controlMountIDs() []string {

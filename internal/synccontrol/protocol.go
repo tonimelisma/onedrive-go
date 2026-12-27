@@ -106,6 +106,8 @@ type ConfirmDeletesRequest struct {
 type StatusResponse struct {
 	OwnerMode OwnerMode `json:"owner_mode"`
 	Mounts    []string  `json:"mounts"`
+	// StartFailures says why each mount that should sync did not start, by mount ID.
+	StartFailures map[string]string `json:"start_failures,omitempty"`
 }
 
 type MutationResponse struct {

@@ -34,9 +34,9 @@ const (
 // carries no lock. The state is derived and disposable: losing it only means
 // one condition gets reported once more.
 type watchReportState struct {
-	// announcedStartFailures maps a startup-result key to the fingerprint
-	// (status plus error text) last passed to StartWarning.
-	announcedStartFailures map[string]string
+	// announcedStartFailures maps a startup-result key to the failure last
+	// passed to StartWarning.
+	announcedStartFailures map[string]startFailure
 	// changeWarnings maps a warning key to the error text last logged at
 	// WARN or ERROR (logOnChange).
 	changeWarnings map[string]string
@@ -45,6 +45,12 @@ type watchReportState struct {
 	unsavedSignIns []string
 	// restarts holds backoff state for runners that exited with an error.
 	restarts map[mountID]*runnerRestartState
+}
+
+// startFailure is why a mount did not start, as the user is told it.
+type startFailure struct {
+	status MountStartupStatus
+	text   string
 }
 
 // runnerRestartState tracks one runner's consecutive failures.
@@ -56,7 +62,7 @@ type runnerRestartState struct {
 
 func newWatchReportState() *watchReportState {
 	return &watchReportState{
-		announcedStartFailures: make(map[string]string),
+		announcedStartFailures: make(map[string]startFailure),
 		changeWarnings:         make(map[string]string),
 		restarts:               make(map[mountID]*runnerRestartState),
 	}
@@ -81,7 +87,8 @@ func (o *Orchestrator) clockNow() time.Time {
 // emitStartWarning tells the CLI about mounts that failed to start, but only
 // about failures it has not announced yet or whose reason changed. A mount
 // that starts, is paused, or no longer appears among the
-// failures is forgotten, so a later failure is announced again.
+// failures is forgotten, so a later failure is announced again. What is left
+// are the mounts that do not run now, which the status answer names.
 func (o *Orchestrator) emitStartWarning(results []MountStartupResult) {
 	reports := o.watchReports()
 	seen := make(map[string]struct{}, len(results))
@@ -94,15 +101,18 @@ func (o *Orchestrator) emitStartWarning(results []MountStartupResult) {
 			delete(reports.announcedStartFailures, key)
 			continue
 		}
-		fingerprint := startupResultFingerprint(result)
-		if reports.announcedStartFailures[key] == fingerprint {
+		failure := startFailure{status: result.Status}
+		if result.Err != nil {
+			failure.text = result.Err.Error()
+		}
+		if reports.announcedStartFailures[key] == failure {
 			o.logger.Debug("drive still cannot start; already reported",
 				slog.String("mount_id", key),
 				slog.String("status", string(result.Status)),
 			)
 			continue
 		}
-		reports.announcedStartFailures[key] = fingerprint
+		reports.announcedStartFailures[key] = failure
 		fresh = append(fresh, *result)
 	}
 
@@ -117,6 +127,7 @@ func (o *Orchestrator) emitStartWarning(results []MountStartupResult) {
 		}
 		delete(reports.announcedStartFailures, key)
 	}
+	o.setControlStartFailures(reports.announcedStartFailures)
 
 	if len(fresh) == 0 || o.cfg.StartWarning == nil {
 		return
@@ -131,13 +142,6 @@ func startupResultKey(result *MountStartupResult) string {
 		return result.Identity.MountID
 	}
 	return "selection:" + strconv.Itoa(result.SelectionIndex) + ":" + result.DisplayName
-}
-
-func startupResultFingerprint(result *MountStartupResult) string {
-	if result.Err == nil {
-		return string(result.Status)
-	}
-	return string(result.Status) + "\x00" + result.Err.Error()
 }
 
 // warnOnChange logs message at WARN the first time key fails and again only

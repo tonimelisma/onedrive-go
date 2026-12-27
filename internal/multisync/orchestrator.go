@@ -133,11 +133,14 @@ type Orchestrator struct {
 	engineFactory engineFactoryFunc // injectable for tests
 	logger        *slog.Logger
 	perfRuntime   *perf.Runtime
-	// statusMu guards controlMounts, which the control socket reads while a run
-	// changes it.
-	statusMu       gosync.RWMutex
-	controlMounts  []string
-	reconcileTicks func(time.Duration) (<-chan time.Time, func())
+	// statusMu guards controlMounts and controlStartFailures, which the control
+	// socket reads while a run changes them.
+	statusMu      gosync.RWMutex
+	controlMounts []string
+	// controlStartFailures is why each mount that does not run did not start, by
+	// mount ID. The map is replaced, never changed.
+	controlStartFailures map[string]string
+	reconcileTicks       func(time.Duration) (<-chan time.Time, func())
 	// heartbeat is the loop's progress for the watchdog (LoopAlive);
 	// heartbeatTicks wakes an idle loop to beat. Injectable so tests
 	// control time.

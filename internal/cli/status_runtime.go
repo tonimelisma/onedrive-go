@@ -11,12 +11,18 @@ const (
 	statusRuntimeStateActive   = "active"
 	statusRuntimeStateInactive = "inactive"
 
+	statusStartFailedReason = "start_failed"
+	statusStartFailedDetail = "The running sync could not start it."
+	statusStartFailedAction = "The running sync tries again by itself. What is shown below is from the last sync that ran."
+
 	statusRuntimeUnansweredNote = "Note: the running sync did not answer in time, so its live state is not shown.\n"
 )
 
 type statusRuntimeOverlay struct {
 	ownerMode    synccontrol.OwnerMode
 	activeMounts map[string]struct{}
+	// startFailures is why each mount that should sync did not start, by mount ID.
+	startFailures map[string]string
 	// unavailableNote says why a sync that holds the control socket
 	// contributed no live state; empty when there is nothing to say, or when
 	// the user stopped status. Without it a drive the watch is syncing reads
@@ -30,8 +36,9 @@ func loadStatusRuntimeOverlay(ctx context.Context, probe controlOwnerProbe, prob
 	switch probe.state {
 	case controlOwnerStateWatchOwner, controlOwnerStateOneShotOwner:
 		return statusRuntimeOverlay{
-			ownerMode:    probe.client.ownerMode(),
-			activeMounts: probe.client.mounts(),
+			ownerMode:     probe.client.ownerMode(),
+			activeMounts:  probe.client.mounts(),
+			startFailures: probe.client.status.StartFailures,
 		}
 	case controlOwnerStateUnresponsive, controlOwnerStateProbeFailed:
 		if ctx.Err() != nil {
@@ -74,6 +81,17 @@ func applyStatusRuntimeOverlayToDrive(drive *statusDrive, overlay statusRuntimeO
 		drive.RuntimeState = statusRuntimeStateInactive
 	}
 	finalizeStatusDriveState(drive)
+	// What the state database says is from the last sync that ran, so why this one did
+	// not start comes first; advice on what to do about the database stays.
+	if failure, failed := overlay.startFailures[drive.InternalID]; failed {
+		drive.State = driveStateUnavailable
+		drive.StateReason = statusStartFailedReason
+		drive.StateDetail = statusStartFailedDetail
+		drive.StartFailure = failure
+		if drive.RecoveryAction == "" {
+			drive.RecoveryAction = statusStartFailedAction
+		}
+	}
 
 	for i := range drive.SharedFolders {
 		applyStatusRuntimeOverlayToDrive(&drive.SharedFolders[i], overlay)

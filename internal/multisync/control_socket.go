@@ -740,7 +740,7 @@ func (o *Orchestrator) controlStatus(mode synccontrol.OwnerMode) synccontrol.Sta
 		}
 	}
 
-	return synccontrol.StatusResponse{OwnerMode: mode, Mounts: mounts}
+	return synccontrol.StatusResponse{OwnerMode: mode, Mounts: mounts, StartFailures: o.controlStartFailureTexts()}
 }
 
 // handleControlCommand answers one command on the watch loop. stopRequested

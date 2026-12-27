@@ -144,6 +144,40 @@ func TestStatusRuntimeOverlayApplyAndSummary(t *testing.T) {
 	assert.Equal(t, 2, summary.RuntimeActiveDrives)
 }
 
+// A drive that the running watch could not start says why, not only what its last sync
+// recorded. What to do about a state database that cannot be used is still said.
+//
+// Validates: R-2.3.3
+func TestStatusRuntimeOverlay_ADriveThatDidNotStartSaysWhy(t *testing.T) {
+	t.Parallel()
+
+	accounts := []statusAccount{{Drives: []statusDrive{
+		{InternalID: "stopped", State: driveStateReady, SyncState: &syncStateInfo{ConditionCount: 1}},
+		{InternalID: "unusable", State: driveStateReady, SyncState: &syncStateInfo{StoreVersion: storeVersionNewer}},
+		{InternalID: "runs", State: driveStateReady, SyncState: &syncStateInfo{}},
+	}}}
+	applyStatusRuntimeOverlay(accounts, statusRuntimeOverlay{
+		ownerMode:     synccontrol.OwnerModeWatch,
+		activeMounts:  map[string]struct{}{"runs": {}},
+		startFailures: map[string]string{"stopped": "the local disk is full", "unusable": "a newer version wrote it"},
+	})
+	drives := accounts[0].Drives
+
+	var out bytes.Buffer
+	require.NoError(t, printDriveStatus(&out, &drives[0], 0))
+	assert.Contains(t, out.String(), "Status: Unavailable\n")
+	assert.Contains(t, out.String(), "Reason: The running sync could not start it.\n")
+	assert.Contains(t, out.String(), "Cause: the local disk is full\n")
+	assert.Equal(t, "a newer version wrote it", drives[1].StartFailure)
+	assert.Equal(t, syncStateFromNewerVersionAction, drives[1].RecoveryAction)
+	assert.Equal(t, driveStateReady, drives[2].State)
+
+	out.Reset()
+	require.NoError(t, printStatusJSON(&out, accounts))
+	assert.Contains(t, out.String(), `"state_reason": "start_failed"`)
+	assert.NotContains(t, out.String(), "the local disk is full", "a cause can hold the ID of a drive")
+}
+
 // Validates: R-2.3.3
 func TestPrintDriveStatus_ShowsRuntimeState(t *testing.T) {
 	t.Parallel()

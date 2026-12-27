@@ -150,6 +150,9 @@ type statusDrive struct {
 	// StateLabel is the plain status label for a State that is a lifecycle
 	// token (a shared folder's state) rather than one of the drive states.
 	StateLabel string `json:"-"`
+	// StartFailure is why the running sync could not start the drive, as that sync says
+	// it. JSON must not show it (R-3.1.6): an error can name a drive by its ID.
+	StartFailure string `json:"-"`
 }
 
 // syncStateInfo holds the per-drive sync status payload rendered by `status`.

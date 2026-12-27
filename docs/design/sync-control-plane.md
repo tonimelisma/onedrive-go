@@ -514,7 +514,10 @@ the RunWatch goroutine alone): a start failure reaches `StartWarning` the
 first time and again only when its status or error text changes, or after the
 drive started or was paused in between. A pass forgets announced
 failures that no longer appear, except for drives waiting out a restart
-backoff, which make no attempt and so produce no result. The same memory keeps
+backoff, which make no attempt and so produce no result. The status answer of the control socket names the
+announced failures with their causes (`start_failures`,
+`TestOrchestrator_ControlStatus_NamesADriveThatDidNotStartUntilItDoes`): the
+drive's state database holds only what the last sync that ran recorded. The same memory keeps
 a persistently failing shortcut refresh or removed-shortcut cleanup at one
 WARN per distinct error. The reconcile tick also asks the
 session runtime for refreshed sign-ins its token sources could not save
