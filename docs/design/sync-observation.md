@@ -652,7 +652,10 @@ batch, and the watch loop applies that batch to SQLite. If the observer drops a
 local observation batch, drops a delayed hash request, sees a watcher error, or
 cannot complete a safety scan, the run marks
 `observation_state.local_truth_complete=false` with a recovery reason and
-schedules a normal dirty replan/full local refresh. The observer itself
+schedules a normal dirty replan/full local refresh. An event of the sync folder
+itself (moved, removed, other rights) asks for a rescan too, whose look at the
+folder ends the watch or says why it cannot be read
+(`TestWatch_AChangeOfTheSyncFolderItselfIsLookedAtSoon`). The observer itself
 arms one recovery rescan after the first such signal; further signals coalesce
 into it and any full scan that starts disarms it (a generation number makes a
 timer that fires after Stop harmless). The delay is at least
