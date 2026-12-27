@@ -48,6 +48,9 @@ timeout carries `context.DeadlineExceeded` while the run goes on. A delta page
 whose request timed out is retried by `fetchDeltaPageWithRetry` like any other
 transport failure, and a watch poll, a mount-root poll or a Socket.IO
 connection that timed out backs off on the run's clock and tries again. A
+poll that needs a sign-in is not tried again: it ends the watch and the run with it
+(`graph.SignInReason`, R-2.10.45,
+`TestRunWatch_ALoginThatEndsWhileNothingChangesEndsTheWatch`). A
 failure to hand a poll's batch over ends the remote watch with that failure
 while the run goes on, whatever its shape, and is the stop once the run has
 ended (R-6.8.29; `TestFullDelta_RetriesATimedOutPageUpToItsPolicy`,
