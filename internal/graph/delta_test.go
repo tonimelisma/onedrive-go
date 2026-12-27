@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -338,6 +339,53 @@ func TestDelta_EmptyPage(t *testing.T) {
 
 	assert.Empty(t, page.Items)
 	assert.NotEmpty(t, page.DeltaLink)
+}
+
+// Validates: R-6.7.8
+//
+// A page is what OneDrive reported, in its order: an item named twice, a deletion after
+// what took its name, and names that look URL-encoded. OneDrive has files with such names.
+func TestDelta_APageIsWhatOneDriveReported(t *testing.T) {
+	t.Parallel()
+
+	type reported struct{ ID, Name string }
+	want := []reported{
+		{"f", "a%20b.txt"},
+		{"g", "100%25.txt"},
+		{"h", "x%2Fy"},
+		{"i", "%%"},
+		{"j", "%E6%97%A5%E6%9C%AC%E8%AA%9E.txt"},
+		{"k", "plus+sign.txt"},
+		{"l", "bad%zzname.txt"},
+		{"old", "a%20b.txt"},
+		{"f", "test%46.txt"},
+	}
+	value := make([]map[string]any, 0, len(want))
+	for _, item := range want {
+		entry := map[string]any{"id": item.ID, "name": item.Name, "parentReference": map[string]any{"id": "root", "driveId": "d"}}
+		if item.ID == "old" {
+			entry["deleted"] = map[string]any{}
+		} else {
+			entry["file"] = map[string]any{}
+		}
+		value = append(value, entry)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			"value": value, "@odata.deltaLink": "http://" + r.Host + "/drives/d/root/delta?token=abc",
+		}))
+	}))
+	defer srv.Close()
+
+	page, err := newTestClient(t, srv.URL).Delta(t.Context(), driveid.New("d"), "")
+	require.NoError(t, err)
+
+	got := make([]reported, 0, len(page.Items))
+	for i := range page.Items {
+		got = append(got, reported{page.Items[i].ID, page.Items[i].Name})
+	}
+	assert.Equal(t, want, got)
+	assert.True(t, page.Items[7].IsDeleted)
 }
 
 // Validates: R-6.7.9

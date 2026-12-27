@@ -1,6 +1,6 @@
 # Graph Client
 
-GOVERNS: internal/graph/auth.go, internal/graph/auth_browser.go, internal/graph/auth_device.go, internal/graph/auth_persist.go, internal/graph/auth_refresh.go, internal/graph/auth_token.go, internal/graph/client.go, internal/graph/client_auth.go, internal/graph/client_construction.go, internal/graph/client_preauth.go, internal/graph/delta.go, internal/graph/download.go, internal/graph/drives.go, internal/graph/drives_identity.go, internal/graph/drives_shared.go, internal/graph/drives_sites.go, internal/graph/errors.go, internal/graph/errors_test_seams.go, internal/graph/item_paths.go, internal/graph/item_create.go, internal/graph/items.go, internal/graph/items_copy.go, internal/graph/items_fetch.go, internal/graph/items_mutation.go, internal/graph/items_permissions.go, internal/graph/normalize.go, internal/graph/quirks.go, internal/graph/redaction.go, internal/graph/response_body.go, internal/graph/shares.go, internal/graph/socketio.go, internal/graph/transfer_local_io.go, internal/graph/transfer_watchdog.go, internal/graph/types.go, internal/graph/upload.go, internal/graph/upload_progress.go, internal/graph/upload_session.go, internal/graph/upload_transfer.go, internal/graph/url_validation.go, internal/graphtransport/doc.go, internal/graphtransport/profiles.go, internal/tokenfile/lock.go, internal/tokenfile/tokenfile.go
+GOVERNS: internal/graph/auth.go, internal/graph/auth_browser.go, internal/graph/auth_device.go, internal/graph/auth_persist.go, internal/graph/auth_refresh.go, internal/graph/auth_token.go, internal/graph/client.go, internal/graph/client_auth.go, internal/graph/client_construction.go, internal/graph/client_preauth.go, internal/graph/delta.go, internal/graph/download.go, internal/graph/drives.go, internal/graph/drives_identity.go, internal/graph/drives_shared.go, internal/graph/drives_sites.go, internal/graph/errors.go, internal/graph/errors_test_seams.go, internal/graph/item_paths.go, internal/graph/item_create.go, internal/graph/items.go, internal/graph/items_copy.go, internal/graph/items_fetch.go, internal/graph/items_mutation.go, internal/graph/items_permissions.go, internal/graph/quirks.go, internal/graph/redaction.go, internal/graph/response_body.go, internal/graph/shares.go, internal/graph/socketio.go, internal/graph/transfer_local_io.go, internal/graph/transfer_watchdog.go, internal/graph/types.go, internal/graph/upload.go, internal/graph/upload_progress.go, internal/graph/upload_session.go, internal/graph/upload_transfer.go, internal/graph/url_validation.go, internal/graphtransport/doc.go, internal/graphtransport/profiles.go, internal/tokenfile/lock.go, internal/tokenfile/tokenfile.go
 
 Implements: R-3.1, R-6.7, R-6.8, R-1.1, R-1.4, R-1.5, R-1.6, R-1.6.2, R-1.7, R-1.8, R-1.2.5, R-1.3.5, R-3.6.4, R-6.7.8, R-6.7.9, R-6.7.10, R-6.7.11, R-6.7.12, R-6.7.13, R-6.7.16, R-6.7.17, R-6.7.18, R-6.7.22, R-6.7.23, R-6.7.26, R-6.8.4, R-6.8.6, R-6.8.8, R-6.8.14, R-6.3.4, R-6.8.16, R-6.10.6, R-6.8.17, R-6.8.27, R-6.7.30, R-6.7.35, R-6.7.36, R-6.7.37, R-6.7.38, R-6.8.20
 
@@ -84,7 +84,7 @@ This keeps domain-specific logic close to its tests without reopening the public
 | --- | --- |
 | A transfer stall says on which side it fell, and a stall of the local side is retried as a busy file and is no outage evidence (R-6.8.20). | `TestUploadChunk_AStallInTheLocalReadSaysTheLocalSideStalled`, `TestDownload_AStallInTheLocalWriteSaysTheLocalSideStalled`, `TestUploadChunk_AStallOnTheNetworkSideIsNotALocalStall`, `TestDownload_AStallOnTheNetworkSideIsNotALocalStall`, `TestClassifyResult_AStallOfTheLocalSideIsRetriedAsBusyAndIsNoServiceEvidence` |
 | Auth flows, token persistence, and browser/device login remain Graph-boundary responsibilities. | `internal/graph/auth_test.go` (`TestDoLogin_Success`, `TestDoLogin_DeviceAuthError`, `TestSave_RoundTrip`), `internal/graph/auth_browser_callback_test.go` (`TestHandleOAuthCallback_RepeatedCallbackDoesNotBlock`), `internal/graph/client_auth_refresh_test.go` (`TestDeviceLoginError_AADOutcomesArePlain`) |
-| Graph request normalization and error translation stay inside the Graph boundary. | `internal/graph/client_test.go` (`TestDo_ErrorClassification`, `TestDo_ParsesStructuredGraphErrors`), `internal/graph/errors_classification_test.go` (`TestIsQuotaExhaustedAndIsNotSupported`), `internal/graph/normalize_test.go` |
+| Graph request normalization and error translation stay inside the Graph boundary. | `internal/graph/client_test.go` (`TestDo_ErrorClassification`, `TestDo_ParsesStructuredGraphErrors`), `internal/graph/errors_classification_test.go` (`TestIsQuotaExhaustedAndIsNotSupported`) |
 | Drive, shared-item, and upload-session quirks are handled at the Graph edge rather than in CLI or sync. | `internal/graph/drives_test.go`, `internal/graph/shares_test.go` (`TestResolveShareURL_PreservesRemoteItemIdentity`), `internal/graph/items_test.go` (`TestToItem_SharedOwner_FallbackChain`), `internal/graph/quirks_test.go` (`TestQueryUploadSession_Success`), `internal/graph/upload_test.go` |
 | No log record or error names the sharing link a shares API request carries in its path: `redactShareLink` replaces it in the client's records, the retrying transport's (its log target), a transport error's URL and the error's path (R-4.7.9). | `TestResolveShareURL_NoLogOrErrorCarriesTheSharingLink` |
 | `@microsoft.graph.downloadUrl` is validated against the content host allow-list before either download route sends a request, the refusal never echoes the URL, and only a loopback base URL (a test fixture) admits loopback pre-auth URLs (R-6.8.22). | `TestDownload_RejectsUntrustedDownloadURL`, `TestValidateDownloadURL`, `TestParseAndValidatePreAuthURL`, `TestNewClient_LoopbackBaseURLAcceptsLoopbackPreAuthURLs` |
@@ -226,9 +226,11 @@ or refused sign-in) is classified as before
 (`TestSignInRequestError_MarksEveryRequestToTheSignInService`,
 `TestSignInRequestError_NotOnAGraphRequest`).
 
-## Quirk Normalization (`normalize.go`)
+## Quirk Normalization
 
-All API quirks handled at the graph boundary — downstream code never sees them:
+Quirks of single answers are handled at the graph boundary; downstream code never sees them. What a
+whole change list means, an item named twice or a deletion after what replaced it, is for
+the sync store, which sees all of it ([sync-store.md](sync-store.md), One window, one set of facts):
 - DriveId casing normalization (lowercase)
 - DriveId truncation fix (zero-pad Personal IDs to 16 chars)
 - Item IDs in one spelling: the drive ID at the front of a Personal item ID in
@@ -252,7 +254,6 @@ All API quirks handled at the graph boundary — downstream code never sees them
   facets, which sparse delta updates can be. Callers decide what an unknown
   kind means (`internal/sync` keeps the synced kind, R-2.4.16);
   `TestToItem_BundleAndMissingTypeFacet`.
-- Delta deletion reordering (deletions before creations within each page)
 - Missing field recovery (name, size for deleted items)
 - Timestamp validation that preserves unknown timestamps as zero time instead of fabricating a replacement, including `null`, missing, invalid, and out-of-range wire values
 - `parentReference.path` is usually unavailable in delta and sync primarily
@@ -283,7 +284,7 @@ hashes are absent.
 
 ## Delta Queries (`delta.go`)
 
-Paginated delta with normalization pipeline. Returns `[]Item` (clean, normalized). HTTP 410 → `ErrGone` sentinel, caller triggers full re-enumeration. Supports mount-root delta for separately configured shared folders when Graph exposes folder delta for that root.
+Paginated delta. Returns `[]Item` as OneDrive reported them, in its order, so one can be there twice (`TestDelta_APageIsWhatOneDriveReported`). HTTP 410 → `ErrGone` sentinel, caller triggers full re-enumeration. Supports mount-root delta for separately configured shared folders when Graph exposes folder delta for that root.
 
 The client owns its safety guards and Graph-specific request metadata:
 
