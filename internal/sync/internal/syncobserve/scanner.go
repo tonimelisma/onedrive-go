@@ -35,11 +35,9 @@ import (
 )
 
 // ScanResult is the return type of FullScan. Rows are the whole current local
-// snapshot that local_state persists: a path with no row is absent. Events
-// list the entries that are new or changed against the synced state, by path and
-// kind, with case collisions removed; no decision reads them. Skipped are
-// user-actionable rejections (invalid names, path too long, file too large)
-// that the engine should record.
+// snapshot that local_state persists: a path with no row is absent. No
+// decision reads Changed. Skipped are user-actionable rejections (invalid names,
+// path too long, file too large) that the engine should record.
 type ScanResult struct {
 	// Changed are the rows that are new or differ from the synced state, those of
 	// colliding names left out.
@@ -298,7 +296,7 @@ func (o *LocalObserver) makeWalkFunc(
 			o.sawSharedFolder(scan, dbRelPath, fsPath, &named)
 
 			return skipEntry(d)
-		case entryAdmitted, entryIsSpecialFile, entryIsOversized, entryIsUnreadable:
+		case entryAdmitted, entryIsSpecialFile, entryIsOversized:
 		}
 
 		return o.processEntry(fsPath, dbRelPath, d, scan)
@@ -577,7 +575,7 @@ func (o *LocalObserver) recordLeftOut(
 			Reason: syncdomain.IssueFileTooLarge,
 			Detail: fmt.Sprintf("file is %d GB; OneDrive allows at most 250 GB", info.Size()/bytesPerGB),
 		})
-	case entryAdmitted, entryIsSymlink, entryIsFiltered, entryIsProtectedRoot, entryIsUnreadable:
+	case entryAdmitted, entryIsSymlink, entryIsFiltered, entryIsProtectedRoot:
 	}
 	o.reportLeftOut(dbRelPath, left, info)
 }

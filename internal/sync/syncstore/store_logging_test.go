@@ -201,16 +201,6 @@ func TestSyncStore_LogsObservationChanges(t *testing.T) {
 			}}},
 		},
 		{
-			name: "a watch's local changes",
-			act: func(ctx context.Context, store *SyncStore) error {
-				return store.ApplyLocalStatePatch(ctx,
-					[]syncdomain.LocalStateRow{{Path: "a.txt", ItemType: syncdomain.ItemTypeFile}}, []string{"old"})
-			},
-			want: []storeLogRecord{{
-				message: "local changes committed", attrs: map[string]string{"rows": "1", "deleted_prefixes": "1"},
-			}},
-		},
-		{
 			name: "findings", act: findings("bad.txt"), quiet: findings("bad.txt"),
 			want: []storeLogRecord{{message: "observation issues reconciled", attrs: map[string]string{"reported": "1", "cleared": "0"}}},
 		},

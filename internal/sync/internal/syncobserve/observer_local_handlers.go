@@ -2,15 +2,13 @@
 //
 // Contents:
 //   - watchLoop:     main select loop (fsnotify events, errors, safety scan, ctx)
-//   - HandleFsEvent: fsnotify event → handler routing
-//   - handleCreate:  new file/dir → hash + row patch + recursive watch add
-//   - HandleDelete:  file/dir removal → subtree removal patch + remove watches
+//   - HandleFsEvent: fsnotify event → watches of the folders there, mark as changed
+//   - watchFolder:   the one way a folder gets a watch
 //
 // Related files:
 //   - admission.go:                 which entries observation takes
 //   - observer_local.go:            LocalObserver struct, constructor, Watch() entry point
-//   - observer_local_new_dir.go:    a created directory's registration and contents scan
-//   - observer_local_write_hash.go: handleWrite's debounced hash and HashAndEmit
+//   - observer_local_write.go:      handleWrite, which waits until a file is quiet
 //   - scanner.go:                   FullScan, walk/filter logic (hashing in scanner_hash.go)
 
 package syncobserve
@@ -21,18 +19,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
-	"slices"
-	"time"
-	"unicode/utf8"
 
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/tonimelisma/onedrive-go/internal/namekey"
+	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -67,17 +60,13 @@ func (o *LocalObserver) watchLoop(
 				return nil
 			}
 
-			o.HandleFsEvent(ctx, fsEvent, watcher, tree)
+			o.HandleFsEvent(ctx, fsEvent, tree)
 			if o.watchUnavailable != nil {
 				return o.watchUnavailable
 			}
 
 			// Successful event resets error backoff.
 			errBackoff.Reset()
-
-		case req := <-o.HashRequests:
-			// Deferred hash from write coalesce timer.
-			o.HashAndEmit(ctx, tree, req)
 
 		case <-o.recoveryScanRequests:
 			o.armRecoveryScan()
@@ -187,12 +176,12 @@ func (o *LocalObserver) handleWatcherError(
 	return false, nil
 }
 
-// HandleFsEvent processes a single fsnotify event and hands it to the handler
-// for its operation, which sends what it observes as a patch (sendRow, sendRemoved).
-func (o *LocalObserver) HandleFsEvent(
-	ctx context.Context, fsEvent fsnotify.Event, watcher FsWatcher,
-	tree *synctree.Root,
-) {
+// HandleFsEvent takes one fsnotify event for what it is: a sign that the sync
+// folder changed at one path. It gives a folder that is there now its watch and
+// marks the tree as changed; what changed is for the full scan to say that the
+// next plan is made from. A late, doubled or misattributed event can so cost a
+// scan, and never says anything untrue.
+func (o *LocalObserver) HandleFsEvent(ctx context.Context, fsEvent fsnotify.Event, tree *synctree.Root) {
 	o.eventsSeen++
 	relPath, err := tree.Rel(fsEvent.Name)
 	if err != nil {
@@ -218,39 +207,35 @@ func (o *LocalObserver) HandleFsEvent(
 	}
 
 	dbRelPath := syncdomain.StoredPathOf(relPath)
-	name := namekey.Stored(filepath.Base(fsEvent.Name))
-
-	if reservation, reserved, ok := o.keptFor(dbRelPath); ok {
-		o.logIgnoredEvent("watch: change at a shortcut's folder, which its own sync handles", fsEvent, dbRelPath, "")
-		if reserved == dbRelPath {
-			o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
-				Path:      dbRelPath,
-				BindingID: reservation.BindingID,
-			})
+	if reserved, kept := o.keptFor(dbRelPath); kept {
+		if reserved != dbRelPath {
+			o.logIgnoredEvent("watch: change in a shared folder's folder, which its own sync handles", fsEvent, dbRelPath, "")
+			return
 		}
+		// The engine looks where the folder is now.
+		o.logger.Debug("watch: a shared folder's folder changed", slog.String("path", dbRelPath))
+		o.changed()
 		return
 	}
 
-	// Only the rules for a name apply yet: a delete has nothing left to stat.
+	// Only the rules for a name apply: a delete has nothing left to stat. An item
+	// renamed to a name sync skips has an event at the name it had, too.
 	if skip := o.filterPath(dbRelPath, syncdomain.ObservedKindUnknown); skip != nil {
 		o.logIgnoredEvent("watch: skipping file", fsEvent, dbRelPath, string(skip.Reason))
 		return
 	}
 
-	switch {
-	case fsEvent.Has(fsnotify.Create):
-		o.handleCreate(ctx, tree, fsEvent.Name, dbRelPath, watcher)
-
-	case fsEvent.Has(fsnotify.Write):
-		o.handleWrite(fsEvent.Name, dbRelPath)
-
-	case fsEvent.Has(fsnotify.Remove) || fsEvent.Has(fsnotify.Rename):
-		// Pass the original filesystem path (fsEvent.Name) rather than
-		// reconstructing from syncRoot + dbRelPath. The NFC-normalized
-		// dbRelPath may differ from the filesystem's encoding (NFD on
-		// macOS HFS+), causing watcher.Remove() to silently fail.
-		o.HandleDelete(ctx, watcher, tree, fsEvent.Name, dbRelPath, name)
+	if fsEvent.Has(fsnotify.Write) && !fsEvent.Has(fsnotify.Create) {
+		o.handleWrite(ctx, dbRelPath)
+		return
 	}
+	o.logger.Debug("watch: the sync folder changed",
+		slog.String("path", dbRelPath), slog.String("event", fsEvent.Op.String()))
+	// fsEvent.Name, not the stored path: on macOS HFS+ the watch was added under
+	// the NFD name that fsnotify delivers.
+	o.followFolder(ctx, tree, fsEvent, dbRelPath)
+	// After the watches: a change during that scan is an event of its own then.
+	o.changed()
 }
 
 // logIgnoredEvent records an event for a path sync skips; reason is empty for
@@ -267,296 +252,55 @@ func (o *LocalObserver) logIgnoredEvent(msg string, fsEvent fsnotify.Event, dbRe
 		slog.String("reason", reason))
 }
 
-// handleCreate observes a created entry and, for a folder, what it holds.
-//
-// A skipped entry can be a synced item in disguise: it occupies a synced path
-// (a symlink or special file replacing it), or it is a synced item renamed to
-// a name sync skips (recognized by filesystem identity). The rename's delete
-// half has already reached the runtime, so one safety scan runs now: it
-// records the synced path as unavailable (scanner_unavailable.go) within the
-// same debounce window, and the replan sees an unavailable path instead of a
-// deleted one (R-6.2.14). A mount point sync does not go into is unavailable
-// for the same reason, synced or not.
-func (o *LocalObserver) handleCreate(
-	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, watcher FsWatcher,
-) {
-	var above folderChain
-	if tree != nil {
-		var err error
-		if above, err = o.chainAbove(tree.Path(), fsPath); err != nil {
-			// The folder it was in is gone, or the entry could not be read either.
-			o.logger.Debug("the folders above a new entry cannot be resolved",
-				slog.String("path", dbRelPath), slog.Any("error", err))
-
-			return
-		}
-	}
-	if !o.observeCreated(ctx, tree, fsPath, dbRelPath, watcher, above) || tree == nil {
+// followFolder makes the watches at and below the path of an event those of the
+// folder that is there now. fsnotify drops the watch of a folder that is renamed
+// or removed, whatever is at its path by then: two folders can change places, and
+// the event of the one that came can be before that of the one that went. The
+// Create event of a folder that is watched already says nothing new: every folder
+// is watched before it is read.
+func (o *LocalObserver) followFolder(ctx context.Context, tree *synctree.Root, fsEvent fsnotify.Event, dbRelPath string) {
+	info, isSymlink, err := statObservedPath(fsEvent.Name)
+	isFolder := err == nil && info.IsDir() && (!isSymlink || o.followsSymlinks())
+	if isFolder && fsEvent.Has(fsnotify.Create) && o.isRegisteredSameDirectory(fsEvent.Name, info) {
 		return
 	}
-
-	o.logger.Debug("a new entry is one only a full scan records; rescanning",
-		slog.String("path", dbRelPath))
-	o.runSafetyScan(ctx, tree)
-}
-
-// observeCreated sends the row of the entry at fsPath, and of everything
-// below a folder, whose watch it adds. It reports whether it skipped an entry
-// that a full scan must record: one that hides a synced item, or a mount
-// point. above holds the folders the entry is in.
-func (o *LocalObserver) observeCreated(
-	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, watcher FsWatcher, above folderChain,
-) bool {
-	info, admitted := o.admitWatched(fsPath, dbRelPath)
-	o.reportLeftOut(dbRelPath, &admitted, info)
-
-	switch admitted.verdict {
-	case entryAdmitted:
-	case entryIsSymlink, entryIsFiltered, entryIsSpecialFile:
-		return o.hidesSyncedItem(dbRelPath, info)
-	case entryIsProtectedRoot:
-		// The engine looks where the folder is now.
-		o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
-			Path: dbRelPath, BindingID: admitted.shared.Root.BindingID,
-		})
-
-		return false
-	case entryIsOversized, entryIsUnreadable:
-		return false
-	}
-
-	if info.IsDir() {
-		if !o.judgeWatchedMount(fsPath, dbRelPath, info).isEntered() {
-			return true
-		}
-
-		return o.observeCreatedDirectory(ctx, tree, fsPath, dbRelPath, info, watcher, above)
-	}
-
-	row := observedRow(dbRelPath, syncdomain.ItemTypeFile, info)
-	row.Hash = o.watchCreateHash(ctx, tree, fsPath, dbRelPath, info)
-	o.sendRow(ctx, &row)
-
-	return false
-}
-
-// watchCreateHash returns the content hash for a file a watch create (or a
-// new-directory scan) observed, without letting a long read hold back the
-// row of a moved file.
-//
-// A rename is observed as the delete of the old path, sent at once, and a
-// create of the new path. Hashing the new path synchronously meant a large
-// file's row reached the runtime only after the read finished; once that
-// took longer than the replan debounce, the replan saw only the delete half
-// and planned a remote delete instead of a move, losing the item's identity,
-// versions and sharing. So when the file's filesystem identity
-// matches a synced item at another path:
-//   - unchanged size and mtime mean the same content: the synced hash is
-//     reused and no read happens at all (a renamed tree is not re-read);
-//   - otherwise the row goes out now with an unknown hash, which the move
-//     pairing accepts on equal mtime, and the hash follows as a deferred
-//     hash request.
-//
-// Every other create is hashed synchronously, as before: an unknown hash
-// there could only make a replan plan an upload or a conflict copy early.
-func (o *LocalObserver) watchCreateHash(
-	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, info os.FileInfo,
-) string {
-	now := o.clock.Now().UnixNano()
-	// A file unchanged at its synced path came back with its folder.
-	if entry, ok := o.synced.GetByPath(dbRelPath); ok && CanReuseSyncedHash(info, &entry, now) {
-		return entry.LocalHash
-	}
-
-	// An identity match is only a move when the synced path is gone. If it
-	// still exists the inode was freed and reused (the synced file was replaced
-	// and the index is stale): the new file is unrelated content and is hashed
-	// like any create.
-	for _, entry := range o.watchIdentityIndex().syncedAs(o.synced, info) {
-		if entry.Path == dbRelPath || !syncedPathGone(tree, entry.Path) {
-			continue
-		}
-		if CanReuseSyncedHash(info, entry, now) {
-			o.logger.Debug("watch: a synced file was moved here unchanged, keeping its hash",
-				slog.String("path", dbRelPath), slog.String("from", entry.Path))
-			return entry.LocalHash
-		}
-		o.logger.Debug("watch: a synced file was moved here with new metadata, hashing it later",
-			slog.String("path", dbRelPath), slog.String("from", entry.Path))
-
-		o.writeChurnFor(dbRelPath, o.clock.Now()).firstPendingAt = o.clock.Now()
-		o.scheduleDeferredHash(fsPath, dbRelPath, 0, o.writeCooldown())
-		return ""
-	}
-
-	return o.stableHashOrEmpty(ctx, fsPath, dbRelPath)
-}
-
-// syncedPathGone reports whether the synced path is confirmed absent now,
-// under any spelling on disk of the stored path (R-2.13.2). Any other answer
-// (present, or unreadable) is not proof of a move.
-func syncedPathGone(tree *synctree.Root, dbRelPath string) bool {
-	if tree == nil {
-		return false
-	}
-	_, err := tree.Lstat(tree.Spelling(dbRelPath))
-
-	return errors.Is(err, fs.ErrNotExist)
-}
-
-// stableHashOrEmpty computes a stable hash for a file, returning an empty
-// string on any failure: a created entry has no guaranteed follow-up event,
-// so its row goes out without a hash.
-func (o *LocalObserver) stableHashOrEmpty(ctx context.Context, fsPath, dbRelPath string) string {
-	hash, err := computeStableHashWith(ctx, fsPath, o.hooks.HashFile)
-	if err != nil {
-		if errors.Is(err, errFileChangedDuringHash) {
-			o.logger.Debug("file metadata still settling, emitting with empty hash",
-				slog.String("path", dbRelPath))
-		} else {
-			// Debug: an unreadable file fails its upload, which the
-			// console reports; this would repeat on every write.
-			o.logger.Debug("hash failed, emitting event with empty hash",
-				slog.String("path", dbRelPath), slog.Any("error", err))
-		}
-
-		return ""
-	}
-
-	return hash
-}
-
-// HandleDelete processes a Remove/Rename event. For directories, also removes
-// the fsnotify watch to prevent resource leaks (macOS/kqueue doesn't auto-clean).
-//
-// fsPath is the original filesystem path from fsEvent.Name — NOT reconstructed
-// from syncRoot + dbRelPath. On macOS HFS+, fsnotify delivers NFD-encoded
-// paths while dbRelPath is NFC-normalized. Using the original fsPath for
-// watcher.Remove() ensures the removal matches the path registered by fsnotify.
-func (o *LocalObserver) HandleDelete(
-	ctx context.Context, watcher FsWatcher, tree *synctree.Root, fsPath, dbRelPath, name string,
-) {
-	// The event ends the watches at and below the path, whatever is there now:
-	// fsnotify drops a watch whose folder is renamed or removed.
-	// The watch set says what was a directory. Every watch below the path goes,
-	// even when the directory's own Add failed, and then the directory's own.
-	// Uses fsPath directly instead of reconstructing from syncRoot +
-	// dbRelPath to avoid NFC/NFD mismatch on macOS HFS+.
-	watched := o.watchedDirs.has(fsPath)
-	if watched {
-		o.forgetWatchedSubtree(watcher, fsPath, dbRelPath)
-	} else {
-		o.forgetWatchedDescendants(watcher, fsPath, dbRelPath)
-	}
-
-	// A Remove or Rename event names a path, not an inode, and arrives late.
-	// A lone MOVED_FROM, an atomic save (rename over the path) or an event
-	// attributed to the wrong name would otherwise become a delete of a file
-	// that is still there, and then a delete on OneDrive. The path
-	// is only deleted when it is actually gone. What replaced a file arrives as
-	// its own create or write event. That of a folder can have come before, when
-	// two folders change places, so what is at a path that lost its watch is
-	// observed as created.
-	if localPathStillPresent(tree, dbRelPath, fsPath) {
-		if watched {
-			o.handleCreate(ctx, tree, fsPath, dbRelPath, watcher)
-			return
-		}
-		o.logger.Debug("ignoring delete event for a path that still exists",
-			slog.String("path", dbRelPath))
+	o.forgetWatchedSubtree(fsEvent.Name, dbRelPath)
+	if !isFolder {
 		return
 	}
-
-	// Clean up write coalesce timer for deleted path.
-	o.cancelPendingTimer(dbRelPath)
-
-	if o.hasExcludedSymlinkAncestor(dbRelPath) {
-		o.logger.Debug("ignoring delete event at or under a skipped symlink", slog.String("path", dbRelPath))
-		if _, ok := o.synced.GetByPath(dbRelPath); !ok {
-			o.forgetExcludedSymlink(dbRelPath)
-		}
-
-		return
+	if err := o.watchNewFolder(ctx, tree, fsEvent.Name, dbRelPath); err != nil {
+		o.logger.Debug("not every folder in a new one could be watched; the next full scan tries again",
+			slog.String("path", dbRelPath), slog.Any("error", err))
 	}
-
-	o.sendRemoved(ctx, dbRelPath)
 }
 
-// hidesSyncedItem reports whether the skipped entry at dbRelPath stands at a
-// synced path or is itself a synced item from another one.
-func (o *LocalObserver) hidesSyncedItem(dbRelPath string, info os.FileInfo) bool {
-	if _, synced := o.synced.GetByPath(dbRelPath); synced {
-		return true
-	}
-
-	return slices.ContainsFunc(o.watchIdentityIndex().syncedAs(o.synced, info),
-		func(entry *syncdomain.SyncedEntry) bool { return entry.Path != dbRelPath })
-}
-
-// watchIdentityIndexMaxAge bounds how stale the watch handler's
-// identity-to-synced-item index may be. Skipped creates are frequent (editor
-// swap files, .DS_Store), so the index is rebuilt at most this often rather
-// than per event; an item synced within the window and then renamed out of
-// reach is caught by the next safety scan instead.
-const watchIdentityIndexMaxAge = time.Minute
-
-func (o *LocalObserver) watchIdentityIndex() *identityIndex {
-	now := o.clock.Now()
-	if o.watchIdentityLookup == nil || now.Sub(o.watchIdentityBuiltAt) > watchIdentityIndexMaxAge {
-		o.watchIdentityLookup = &identityIndex{}
-		o.watchIdentityBuiltAt = now
-	}
-	return o.watchIdentityLookup
-}
-
-// localPathStillPresent reports whether the stored path of the entry at
-// fsPath still names an entry: the exact name, or another spelling of it in
-// Unicode form. On a case-insensitive volume Lstat also finds a
-// differently-cased sibling, which is the other half of a case-only rename,
-// so the parent listing decides.
-//
-// The event's own path is the one looked up, not the stored NFC dbRelPath:
-// on a byte-exact filesystem an NFD-named file is absent under its NFC
-// spelling, and an atomic save of it read as a delete (R-2.13.2). A removed
-// Unicode-form twin leaves the other spelling, which still holds the stored
-// path's row, so its delete is no delete of that path.
-func localPathStillPresent(tree *synctree.Root, dbRelPath, fsPath string) bool {
-	if tree == nil {
-		return false
-	}
-	rel, err := tree.Rel(fsPath)
+// watchNewFolder watches the folder at fsPath, or that a link there leads to, and
+// those in it. It goes where a full scan goes, by a scan's own walk, and drops
+// what that finds: the scan that comes next finds it again.
+func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string) error {
+	above, err := o.chainAbove(tree.Path(), fsPath)
 	if err != nil {
-		rel = tree.Spelling(dbRelPath)
+		return err
 	}
-	if _, statErr := tree.Lstat(rel); statErr != nil && isASCIIName(filepath.Base(fsPath)) {
-		// An ASCII name has no other Unicode form a twin could carry, apart
-		// from canonical singletons such as KELVIN SIGN for K, which this
-		// accepts missing: a missing ASCII name is gone, and a bulk delete
-		// lists no folder per removed file.
-		return false
-	}
-	entries, err := tree.ReadDir(filepath.Dir(rel))
+	parent, _, err := statObservedPath(filepath.Dir(fsPath))
 	if err != nil {
-		return false
+		return err
 	}
-	// Present means an entry of that stored form is there: one, or a
-	// collision of two.
-	match := namekey.FindStored(entries, namekey.Stored(filepath.Base(fsPath)), func(entry *os.DirEntry) string {
-		return (*entry).Name()
-	})
-
-	return match.Found() || match.Ambiguous
-}
-
-// isASCIIName reports whether name holds only ASCII characters.
-func isASCIIName(name string) bool {
-	for i := 0; i < len(name); i++ {
-		if name[i] >= utf8.RuneSelf {
-			return false
-		}
+	entry, err := localpath.Lstat(fsPath)
+	if err != nil {
+		return fmt.Errorf("lstat new folder: %w", err)
 	}
+	scan := newFullScan(tree.Path(), 0, 0)
+	if identity, known := synctree.IdentityFromFileInfo(parent); known {
+		scan.dirDevices[parentRelPath(dbRelPath)] = identity.Device
+	}
+	if flags := o.mountBoundaryFlags.Load(); flags != nil {
+		scan.mountBoundaryFlags = *flags
+	}
+	scan.synced.rows = map[deviceInode][]*syncdomain.SyncedEntry{} // which synced item a skipped entry was is not asked
 
-	return true
+	return o.walkObservedEntry(ctx, filepath.Dir(fsPath), parentRelPath(dbRelPath),
+		fs.FileInfoToDirEntry(entry), scan, above, "in a new folder")
 }
 
 // forgetWatchedSubtree removes the watch on a deleted or renamed-away
@@ -570,32 +314,24 @@ func isASCIIName(name string) bool {
 // the moved tree carries the old path (and a tree moved out of the sync root
 // goes on reporting changes as if it were still inside). Dropping the whole
 // subtree makes the new registration take fresh paths.
-func (o *LocalObserver) forgetWatchedSubtree(watcher FsWatcher, fsPath, dbRelPath string) {
-	o.forgetWatchedDescendants(watcher, fsPath, dbRelPath)
-
-	// The directory itself is removed by its original event path, not the
-	// cleaned map key: on macOS HFS+ the NFD spelling must match what
-	// fsnotify registered. Linux inotify auto-cleans a deleted
-	// directory, but macOS kqueue may not.
-	o.removeWatch(watcher, fsPath, dbRelPath)
-}
-
-// forgetWatchedDescendants removes every watch strictly beneath fsPath,
-// deepest first.
-func (o *LocalObserver) forgetWatchedDescendants(watcher FsWatcher, fsPath, dbRelPath string) {
+func (o *LocalObserver) forgetWatchedSubtree(fsPath, dbRelPath string) {
 	watches := o.watchedDirs.descendants(fsPath)
+	if o.watchedDirs.has(fsPath) {
+		// Linux inotify cleans up after a deleted directory, macOS kqueue may not.
+		watches = append(watches, fsPath)
+	}
 	if len(watches) > 0 {
-		o.logger.Debug("watch: dropping the watches below a folder that is gone or replaced",
+		o.logger.Debug("watch: dropping the watches of a folder that is gone or replaced",
 			slog.String("path", dbRelPath), slog.Int("watches", len(watches)))
 	}
 	for _, watched := range watches {
-		o.removeWatch(watcher, watched, dbRelPath)
+		o.removeWatch(watched, dbRelPath)
 	}
 }
 
 // isRegisteredSameDirectory reports whether fsPath is already watched as the
 // same directory (same device and inode) that info describes.
-func (o *LocalObserver) isRegisteredSameDirectory(fsPath string, info os.FileInfo) bool {
+func (o *LocalObserver) isRegisteredSameDirectory(fsPath string, info fs.FileInfo) bool {
 	registered, ok := o.watchedDirs.get(fsPath)
 	if !ok || !registered.hasIdentity {
 		return false
@@ -613,13 +349,13 @@ func (o *LocalObserver) isRegisteredSameDirectory(fsPath string, info os.FileInf
 // folder has under a name it no longer has, where a folder has one watch: the
 // late event of the rename would end it. That event comes from the folder the
 // name was in, whose watch stays. A followed link gives a folder a second name.
-func (o *LocalObserver) watchFolder(watcher FsWatcher, fsPath string) error {
+func (o *LocalObserver) watchFolder(fsPath string) error {
 	info, _, err := statObservedPath(fsPath)
 	if err != nil {
 		return err
 	}
 	if here, _ := o.watchedDirs.get(fsPath); here.hasIdentity && !o.isRegisteredSameDirectory(fsPath, info) {
-		o.removeWatch(watcher, fsPath, fsPath)
+		o.removeWatch(fsPath, fsPath)
 	}
 	if o.oneWatchPerFolder {
 		for _, name := range o.watchedDirs.otherNames(fsPath, info) {
@@ -628,10 +364,10 @@ func (o *LocalObserver) watchFolder(watcher FsWatcher, fsPath string) error {
 			}
 			o.logger.Debug("watch: a folder has a new name, dropping the watch under the old one",
 				slog.String("watch", name), slog.String("path", fsPath))
-			o.removeWatch(watcher, name, fsPath)
+			o.removeWatch(name, fsPath)
 		}
 	}
-	if err := watcher.Add(fsPath); err != nil {
+	if err := o.activeWatcher.Add(fsPath); err != nil {
 		return fmt.Errorf("watch folder: %w", err)
 	}
 	o.watchedDirs.add(fsPath, info)
@@ -648,15 +384,15 @@ func (o *LocalObserver) watchScannedFolder(fsPath, dbRelPath string) error {
 	if o.activeWatcher == nil {
 		return nil
 	}
-	if err := o.watchFolder(o.activeWatcher, fsPath); err != nil {
+	if err := o.watchFolder(fsPath); err != nil {
 		o.reportWatchAddFailure("failed to watch a folder that a full scan reads", dbRelPath, err)
 	}
 
 	return o.watchUnavailable
 }
 
-func (o *LocalObserver) removeWatch(watcher FsWatcher, fsPath, dbRelPath string) {
-	if rmErr := watcher.Remove(fsPath); rmErr != nil {
+func (o *LocalObserver) removeWatch(fsPath, dbRelPath string) {
+	if rmErr := o.activeWatcher.Remove(fsPath); rmErr != nil {
 		// Debug: the kernel often removed the watch already (benign).
 		o.logger.Debug("watch removal for deleted directory",
 			slog.String("path", dbRelPath),
@@ -765,7 +501,7 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 
 	o.TrySendFullLocalSnapshot(ctx, &result)
 
-	o.pruneWriteChurn(o.clock.Now())
+	o.forgetSettledWrites()
 	if o.hooks.AfterSafetyScan != nil {
 		o.hooks.AfterSafetyScan()
 	}

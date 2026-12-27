@@ -1,6 +1,5 @@
 // Admission: which entries of the sync folder observation takes, one set of
-// rules for every way it comes across an entry (a full scan, a create event,
-// the scan of a new folder and a deferred hash).
+// rules for every way it comes across an entry.
 
 package syncobserve
 
@@ -8,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -37,9 +35,6 @@ const (
 	entryIsSpecialFile
 	// entryIsOversized is a file larger than OneDrive takes.
 	entryIsOversized
-	// entryIsUnreadable is an entry the watch could not stat: it vanished, or
-	// nothing is known about it.
-	entryIsUnreadable
 )
 
 // admission is a verdict with what it rests on.
@@ -50,23 +45,18 @@ type admission struct {
 	filtered *syncdomain.SkippedItem
 	// shared is the shared folder whose folder an entryIsProtectedRoot is.
 	shared syncshortcut.FoundRoot
-	// err is why an entryIsUnreadable could not be read.
-	err error
 }
 
-// admitName applies the rules that come before those on what an entry holds,
-// and remembers a link the drive does not follow, whose later delete event is
-// no delete of an item. A shared folder's own folder comes before the rules
-// for names, which would hide where it went; stat is asked only for a folder
-// while the drive has shared folders, and says what a followed link leads to.
+// admitName applies the rules that come before those on what an entry holds. A
+// shared folder's own folder comes before the rules for names, which would hide
+// where it went; stat is asked only for a folder while the drive has shared
+// folders, and says what a followed link leads to.
 func (o *LocalObserver) admitName(
 	fsPath, dbRelPath string, isSymlink bool, kind syncdomain.ObservedKind, stat func() (fs.FileInfo, error),
 ) admission {
 	if isSymlink && !o.followsSymlinks() {
-		o.rememberExcludedSymlink(dbRelPath)
 		return admission{verdict: entryIsSymlink}
 	}
-	o.forgetExcludedSymlink(dbRelPath)
 
 	if roots := o.protectedRoots(); kind == syncdomain.ObservedKindDir && len(roots) > 0 {
 		if info, err := stat(); err == nil {
@@ -89,7 +79,7 @@ func (o *LocalObserver) admitName(
 // that is left out there is left out with all that is in it, like any other.
 func (o *LocalObserver) entersFolder(dbRelPath string, named *admission) bool {
 	if named.verdict == entryIsFiltered {
-		_, _, kept := o.keptFor(dbRelPath)
+		_, kept := o.keptFor(dbRelPath)
 
 		return kept
 	}
@@ -112,28 +102,6 @@ func admitInfo(info fs.FileInfo) admission {
 	}
 }
 
-// admitWatched stats the entry the watch met at fsPath and applies every
-// rule. A link's info is its target's; the info is nil for an unreadable entry
-// and for a link that is not followed and leads nowhere. The watch records no
-// finding: the safety scan does.
-func (o *LocalObserver) admitWatched(fsPath, dbRelPath string) (os.FileInfo, admission) {
-	info, isSymlink, err := statObservedPath(fsPath)
-	if isSymlink && !o.followsSymlinks() {
-		// It is left out whether or not its target can be read.
-		return info, o.admitName(fsPath, dbRelPath, isSymlink, syncdomain.ObservedKindUnknown, knownInfo(info))
-	}
-	if err != nil {
-		return nil, admission{verdict: entryIsUnreadable, err: err}
-	}
-
-	admitted := o.admitName(fsPath, dbRelPath, isSymlink, observedKindFromInfo(info), knownInfo(info))
-	if admitted.verdict == entryAdmitted {
-		admitted = admitInfo(info)
-	}
-
-	return info, admitted
-}
-
 // knownInfo is the stat of an entry that has been read already.
 func knownInfo(info fs.FileInfo) func() (fs.FileInfo, error) {
 	return func() (fs.FileInfo, error) { return info, nil }
@@ -144,10 +112,6 @@ func knownInfo(info fs.FileInfo) func() (fs.FileInfo, error) {
 func (o *LocalObserver) reportLeftOut(dbRelPath string, left *admission, info fs.FileInfo) {
 	switch left.verdict {
 	case entryAdmitted:
-	case entryIsUnreadable:
-		// Often removed right after it was made or written.
-		o.logger.Debug("stat failed for a changed path",
-			slog.String("path", dbRelPath), slog.Any("error", left.err))
 	case entryIsSymlink:
 		o.logSkip("skipping symlink", dbRelPath)
 	case entryIsFiltered:
@@ -191,7 +155,7 @@ func LeavesOut(
 // stored path.
 func (o *LocalObserver) filterPath(dbRelPath string, kind syncdomain.ObservedKind) *syncdomain.SkippedItem {
 	roots := o.protectedRoots()
-	if _, _, kept := o.keptFor(dbRelPath); !kept {
+	if _, kept := o.keptFor(dbRelPath); !kept {
 		roots = nil
 	}
 
@@ -199,22 +163,22 @@ func (o *LocalObserver) filterPath(dbRelPath string, kind syncdomain.ObservedKin
 		path.Base(dbRelPath), dbRelPath, kind, o.filterConfig, roots, o.observationRules)
 }
 
-// keptFor is a shared folder that keeps the path at or above dbRelPath, and that path.
+// keptFor is the path at or above dbRelPath that is kept for a shared folder, if one is.
 // A path where an item of the drive's own stands is kept for nobody: the item, and what
 // is in it, is seen like any other, but for what is at another kept path in it. It has
 // to be proven by its identity. What is not may be the shared folder's all the same,
 // such as a copy of its folder.
-func (o *LocalObserver) keptFor(dbRelPath string) (root syncshortcut.ProtectedRoot, reserved string, kept bool) {
+func (o *LocalObserver) keptFor(dbRelPath string) (reserved string, kept bool) {
 	roots := o.protectedRoots()
 	for i := range roots {
 		for _, at := range roots[i].Paths() {
 			if syncdomain.PathAtOrBelow(dbRelPath, at) && !o.ownStandsAt(at) {
-				return roots[i], at, true
+				return at, true
 			}
 		}
 	}
 
-	return syncshortcut.ProtectedRoot{}, "", false
+	return "", false
 }
 
 // standing is what was found at a path kept for a shared folder.

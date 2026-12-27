@@ -239,7 +239,7 @@ func TestWatch_EveryFolderIsWatchedAfterRandomChanges(t *testing.T) {
 				case 2:
 					select { // one event, whatever it is
 					case event := <-watch.watcher.Events():
-						watch.HandleFsEvent(t.Context(), event, watch.watcher, watch.tree)
+						watch.HandleFsEvent(t.Context(), event, watch.tree)
 					default:
 					}
 				}

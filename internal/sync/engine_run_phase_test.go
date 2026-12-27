@@ -11,7 +11,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -101,7 +100,6 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 			logC <- time.Time{}
 			rt.resources.localBatches = local
 			rt.resources.remoteBatches = remote
-			rt.resources.protectedRootEvents = make(chan syncshortcut.ProtectedRootEvent)
 			rt.resources.observerErrs = errs
 			rt.resources.activeObservers = 2
 

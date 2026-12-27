@@ -368,7 +368,7 @@ func (d *itemDrive) changeHere() {
 			if act == 0 {
 				row.ItemType, row.Hash, row.Size, row.Mtime = syncdomain.ItemTypeFile, fmt.Sprintf("h%d", d.made), 1, d.now
 			}
-			require.NoError(d.t, d.ApplyLocalStatePatch(ctx, []syncdomain.LocalStateRow{row}, nil))
+			changeLocalStateForTest(d.t, d.SyncStore, []syncdomain.LocalStateRow{row}, nil)
 		}
 
 		return
@@ -376,11 +376,11 @@ func (d *itemDrive) changeHere() {
 	row := pick(d.rng, rows)
 	switch {
 	case act == 2:
-		require.NoError(d.t, d.ApplyLocalStatePatch(ctx, nil, []string{row.Path}))
+		changeLocalStateForTest(d.t, d.SyncStore, nil, []string{row.Path})
 	case act == 3 && row.ItemType == syncdomain.ItemTypeFile:
 		d.made++
 		row.Hash, row.Mtime, row.Ctime = fmt.Sprintf("h%d", d.made), d.tick(), d.now
-		require.NoError(d.t, d.ApplyLocalStatePatch(ctx, []syncdomain.LocalStateRow{row}, nil))
+		changeLocalStateForTest(d.t, d.SyncStore, []syncdomain.LocalStateRow{row}, nil)
 	case !taken[to] && !syncdomain.PathInScope(to, row.Path):
 		d.inTx(func(tx sqlTxRunner) error {
 			if err := deleteLocalStatePathTx(ctx, tx, row.Path); err != nil {
@@ -700,7 +700,7 @@ func TestStoreItems_WhatSyncLeavesAloneKeepsItsName(t *testing.T) {
 	d.requireSame()
 
 	d.observe(fileThere("t1", "", "twin"), fileThere("t2", "", "twin"))
-	require.NoError(t, d.ApplyLocalStatePatch(ctx, nil, []string{"dir/f", "dir/g"}))
+	changeLocalStateForTest(t, d.SyncStore, nil, []string{"dir/f", "dir/g"})
 	require.NoError(t, d.ReconcileObservationFindings(ctx, &syncdomain.ObservationFindingsBatch{
 		Issues:            []syncdomain.ObservationIssue{{Path: "dir/g", IssueType: syncdomain.IssueHashError}},
 		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueHashError},

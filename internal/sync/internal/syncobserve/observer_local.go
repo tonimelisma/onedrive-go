@@ -5,7 +5,7 @@
 //   - LocalObserver struct + NewLocalObserver constructor
 //   - FsWatcher interface + fsnotifyWrapper adapter
 //   - Watch() entry point
-//   - Observation sending (sendRow, sendRemoved, TrySendLocalObservationBatch, droppedEvents)
+//   - Observation sending (TrySendLocalObservationBatch, droppedEvents)
 //
 // Related files:
 //   - observer_local_handlers.go:  watch event loop + fsnotify event handlers
@@ -36,70 +36,21 @@ import (
 
 // Constants for the local observer (watch mode).
 const (
-	// defaultWriteCoalesceCooldown is the per-path quiescence window for
-	// write coalescing. Multiple Write events within this window are
-	// coalesced into a single hash + emit.
-	defaultWriteCoalesceCooldown = 500 * time.Millisecond
-
 	// recoveryScanDelay is how long after the first missed-change signal the
 	// recovery rescan runs. Long enough for an event storm that overflowed
 	// the kernel queue to pass, short enough that missed changes are picked
 	// up long before the five-minute safety scan.
 	recoveryScanDelay = 10 * time.Second
-
-	// HashRequestBufSize is the buffer for the timer → watchLoop channel.
-	// Timer callbacks must not block; 256 handles bursts like `git checkout`.
-	HashRequestBufSize = 256
 )
-
-// Write coalescing limits (see scheduleWriteHash).
-const (
-	// maxWriteCoalesceWait bounds how long writes that keep arriving can
-	// postpone the hash of a path.
-	maxWriteCoalesceWait = 30 * time.Second
-
-	// A path that emits unstableWriteEmits content changes within
-	// unstableWriteWindow is unstable: its next hash waits
-	// unstableWriteInitialBackoff, doubling per further burst up to
-	// unstableWriteMaxBackoff.
-	unstableWriteEmits          = 3
-	unstableWriteWindow         = 2 * time.Minute
-	unstableWriteInitialBackoff = time.Minute
-	unstableWriteMaxBackoff     = 30 * time.Minute
-)
-
-// maxCoalesceRetries caps the number of re-schedule attempts in HashAndEmit
-// when errFileChangedDuringHash is returned. Prevents infinite retry if a file
-// is being written to continuously.
-const maxCoalesceRetries = 3
-
-// HashRequest is sent from timer callbacks to the watchLoop goroutine when a
-// write coalesce timer fires and the file should be hashed.
-type HashRequest struct {
-	FsPath    string
-	DbRelPath string
-	Retries   int // number of re-schedules already attempted
-}
 
 // localWatchState is the single mutable owner for one LocalObserver watch
 // session. The surrounding LocalObserver keeps immutable dependencies and
-// long-lived configuration; the timers and the
-// watch registrations stay grouped here.
+// long-lived configuration; the timers and the watch registrations stay grouped
+// here.
 type localWatchState struct {
-	// Write coalescing fields. Single watch-loop owner.
-	PendingTimers map[string]syncdomain.SyncTimer // per-path timers; watchLoop-only (no mutex needed)
-	HashRequests  chan HashRequest                // timer callback → watchLoop
-
-	// writeChurn holds per-path write history for coalescing deadlines and
-	// unstable-file backoff. Watch-loop only; pruned at safety scans.
-	writeChurn map[string]*pathWriteChurn
-
-	// excludedSymlinkPaths tracks alias paths that local observation excluded
-	// under the built-in symlink safety rules. Delete detection consults this set so a
-	// silently excluded symlink does not later reappear as a synthetic delete.
-	// Paths stay recorded until the same alias is observed as a real file/dir
-	// again or the observer is recreated. Single-goroutine access only.
-	excludedSymlinkPaths map[string]struct{}
+	// writes holds, by path, the files written lately (observer_local_write.go).
+	// Watch-loop only; pruned at safety scans.
+	writes map[string]*fileWrites
 
 	// watchedDirs tracks fsnotify registrations owned by this observer. The
 	// watch loop is the single writer, so no mutex is needed.
@@ -112,8 +63,8 @@ type localWatchState struct {
 	eventsIgnored int
 
 	// Recovery scan (R-2.8.13). When observation is known to have missed
-	// changes -- a kernel queue overflow, a watcher error, a dropped batch or
-	// hash request -- marking local truth suspect alone left the missed
+	// changes -- a kernel queue overflow, a watcher error, a dropped batch --
+	// marking local truth suspect alone left the missed
 	// changes unobserved until the next periodic safety scan, up to five
 	// minutes later. A recovery request arms one timer; when it fires the
 	// watch loop runs a full rescan. Requests while armed coalesce, so a
@@ -142,9 +93,6 @@ type localWatchState struct {
 
 func newLocalWatchState() localWatchState {
 	return localWatchState{
-		PendingTimers:        make(map[string]syncdomain.SyncTimer),
-		HashRequests:         make(chan HashRequest, HashRequestBufSize),
-		excludedSymlinkPaths: make(map[string]struct{}),
 		recoveryScanRequests: make(chan struct{}, 1),
 		recoveryScanDue:      make(chan uint64, 1),
 	}
@@ -518,7 +466,7 @@ func (fw *fsnotifyWrapper) Events() <-chan fsnotify.Event { return fw.w.Events }
 func (fw *fsnotifyWrapper) Errors() <-chan error          { return fw.errs }
 
 // LocalObserver observes the local filesystem: full scans that return every
-// row, and watch handlers that send patches to the batch channel. It compares
+// row, and a watch that says when there is something new to scan for. It compares
 // entries against the in-memory synced state only to skip re-reading unchanged
 // content. Stateless — syncRoot is a parameter of FullScan, allowing reuse
 // across passes.
@@ -542,10 +490,7 @@ type LocalObserver struct {
 	// set by the engine before a scan, and by the watch runtime after each
 	// snapshot it commits (ReplaceMountBoundaryFlags). A scan reads the set once,
 	// at its start; the set is replaced whole, never changed in place.
-	mountBoundaryFlags   atomic.Pointer[map[string]struct{}]
-	watchIdentityLookup  *identityIndex
-	watchIdentityBuiltAt time.Time
-	protectedRootEvents  syncshortcut.ProtectedRootEventSink
+	mountBoundaryFlags atomic.Pointer[map[string]struct{}]
 	// isOwn is LocalObserverInputs.IsOwn. atKept is what it said of what stands at the
 	// paths kept for shared folders, since the last full scan began. syncRootPath is the
 	// sync folder of the scan or watch that runs.
@@ -568,8 +513,7 @@ type LocalObserver struct {
 	// warning and a shorter safety-scan interval. Injectable for tests.
 	filesystemKind func(path string) (filesystemInfo, error)
 
-	droppedEvents  atomic.Int64 // observations dropped on a full batch channel
-	droppedRetries atomic.Int64 // hash requests dropped due to full channel
+	droppedEvents atomic.Int64 // observations dropped on a full batch channel
 
 	// reportedWatchCauses and safetyScanFailing let the watch loop report a
 	// persistent condition once instead of per directory or per scan.
@@ -604,6 +548,12 @@ type LocalObserver struct {
 	// sleeps, and write-coalesce timers all read the same clock, so a test
 	// cannot advance one without the others.
 	clock syncdomain.SyncClock
+
+	// scannedHash is LocalObserverInputs.ScannedHash, never nil.
+	scannedHash func(ctx context.Context, path string) (string, error)
+
+	// changed is LocalObserverInputs.Changed, never nil.
+	changed func()
 
 	// localBatchCh forwards engine-applied local observation batches. The
 	// observer never writes SQLite directly; the watch runtime owns durable
@@ -647,10 +597,13 @@ type LocalObserverInputs struct {
 	// IsOwn reports whether an identity is proven to be that of an item of the drive's
 	// own. Nil knows of none.
 	IsOwn func(identity synctree.FileIdentity, isFolder bool) bool
-	// ProtectedRootEvents receives protected-root lifecycle facts for the
-	// parent watch runtime. The observer never mutates those roots; it only
-	// reports that the parent engine should reconcile. Nil reports nothing.
-	ProtectedRootEvents syncshortcut.ProtectedRootEventSink
+	// ScannedHash is the content hash that the last full scan, of a plan or of the
+	// watch, had for the file at path, "" for none. Nil knows of none.
+	ScannedHash func(ctx context.Context, path string) (string, error)
+	// Changed is told that the sync folder changed, from any goroutine: the
+	// watch runtime looks at all of it again before it makes the next plan. Nil
+	// tells nobody.
+	Changed func()
 	// ObservationRules are the platform-derived local validation rules, kept
 	// apart from user filter knobs so drive semantics are not conflated with
 	// local exclusions.
@@ -685,6 +638,14 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 	if clock == nil {
 		clock = syncdomain.RealClock{}
 	}
+	changed := in.Changed
+	if changed == nil {
+		changed = func() {}
+	}
+	scannedHash := in.ScannedHash
+	if scannedHash == nil {
+		scannedHash = func(context.Context, string) (string, error) { return "", nil }
+	}
 	o := &LocalObserver{
 		synced:       in.Synced,
 		logger:       in.Logger,
@@ -699,19 +660,20 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 			FollowSymlinks:   in.ContentFilter.FollowSymlinks,
 			CrossFilesystems: in.ContentFilter.CrossFilesystems,
 		},
-		protectedRoots:      protectedRootsOrNone(in.ProtectedRoots),
-		protectedRootEvents: in.ProtectedRootEvents,
-		isOwn:               in.IsOwn,
-		observationRules:    in.ObservationRules,
-		expectedRoot:        in.RootIdentity,
-		hooks:               in.Hooks,
-		descriptorBudget:    watchDescriptorBudget(),
-		oneWatchPerFolder:   oneWatchPerFolder,
-		filesystemKind:      localFilesystemKind,
-		safetyScanInterval:  in.SafetyScanInterval,
-		clock:               clock,
-		localBatchCh:        in.Batches,
-		localWatchState:     newLocalWatchState(),
+		protectedRoots:     protectedRootsOrNone(in.ProtectedRoots),
+		scannedHash:        scannedHash,
+		changed:            changed,
+		isOwn:              in.IsOwn,
+		observationRules:   in.ObservationRules,
+		expectedRoot:       in.RootIdentity,
+		hooks:              in.Hooks,
+		descriptorBudget:   watchDescriptorBudget(),
+		oneWatchPerFolder:  oneWatchPerFolder,
+		filesystemKind:     localFilesystemKind,
+		safetyScanInterval: in.SafetyScanInterval,
+		clock:              clock,
+		localBatchCh:       in.Batches,
+		localWatchState:    newLocalWatchState(),
 	}
 	o.ReplaceMountBoundaryFlags(in.MountBoundaryFlags)
 
@@ -728,52 +690,6 @@ func (o *LocalObserver) ReplaceMountBoundaryFlags(paths []string) {
 		flags[flagged] = struct{}{}
 	}
 	o.mountBoundaryFlags.Store(&flags)
-}
-
-func (o *LocalObserver) reportProtectedRootEvent(event syncshortcut.ProtectedRootEvent) {
-	if o == nil || o.protectedRootEvents == nil {
-		return
-	}
-	o.protectedRootEvents(event)
-}
-
-func (o *LocalObserver) recordPendingTimer(path string, timer syncdomain.SyncTimer) {
-	if o.PendingTimers == nil {
-		o.PendingTimers = make(map[string]syncdomain.SyncTimer)
-	}
-
-	o.PendingTimers[path] = timer
-}
-
-func (o *LocalObserver) cancelPendingTimer(path string) {
-	if timer, ok := o.PendingTimers[path]; ok {
-		timer.Stop()
-		delete(o.PendingTimers, path)
-	}
-	if churn, ok := o.writeChurn[path]; ok {
-		churn.firstPendingAt = time.Time{}
-	}
-}
-
-// sendRow hands the row a watch handler observed to the runtime as a patch,
-// without blocking (TrySendLocalObservationBatch).
-func (o *LocalObserver) sendRow(ctx context.Context, row *syncdomain.LocalStateRow) {
-	o.logger.Debug("watch: observed a local change",
-		slog.String("path", row.Path),
-		slog.String("item_type", row.ItemType.String()),
-		slog.Int64("size", row.Size),
-		slog.String("hash", row.Hash),
-	)
-	o.TrySendLocalObservationBatch(ctx, &LocalObservation{Dirty: true, Rows: []syncdomain.LocalStateRow{*row}})
-}
-
-// sendRemoved hands a removed path to the runtime as a patch, without
-// blocking (TrySendLocalObservationBatch). The path takes its subtree whatever
-// it was: a folder neither the synced state nor the watch set knows can still have
-// rows below it.
-func (o *LocalObserver) sendRemoved(ctx context.Context, p string) {
-	o.logger.Debug("watch: observed a local removal", slog.String("path", p))
-	o.TrySendLocalObservationBatch(ctx, &LocalObservation{Dirty: true, DeletedPrefixes: []string{p}})
 }
 
 // TrySendLocalObservationBatch sends batch to the runtime without blocking.
@@ -794,7 +710,6 @@ func (o *LocalObserver) TrySendLocalObservationBatch(ctx context.Context, batch 
 		o.logger.Debug("local observation batch channel full, marking local truth suspect on maintenance",
 			slog.String("kind", batch.Kind.String()),
 			slog.Int("rows", len(batch.Rows)),
-			slog.Int("deleted_prefixes", len(batch.DeletedPrefixes)),
 		)
 	}
 }
@@ -918,16 +833,10 @@ func (o *LocalObserver) ResetDroppedEvents() int64 {
 	return o.droppedEvents.Swap(0)
 }
 
-// RestoreDropped adds counts taken with ResetDroppedEvents and
-// ResetDroppedRetries back, so a recovery that failed is retried on the next
-// maintenance tick.
-func (o *LocalObserver) RestoreDropped(events, retries int64) {
+// RestoreDropped adds a count taken with ResetDroppedEvents back, so a recovery
+// that failed is retried on the next maintenance tick.
+func (o *LocalObserver) RestoreDropped(events int64) {
 	o.droppedEvents.Add(events)
-	o.droppedRetries.Add(retries)
-}
-
-func (o *LocalObserver) ResetDroppedRetries() int64 {
-	return o.droppedRetries.Swap(0)
 }
 
 // EstimateDirCount returns the estimated number of directories that will need
@@ -945,14 +854,14 @@ func (o *LocalObserver) EstimateDirCount() int {
 	return count
 }
 
-// Watch monitors the local filesystem for changes using fsnotify and sends
-// what it observes to the batch channel (LocalObserverInputs.Batches). It
-// blocks until the context is canceled, returning nil. A periodic safety scan
-// (every 5 minutes) catches any events that fsnotify may miss (e.g., during
-// brief watcher gaps or platform edge cases).
+// Watch monitors the local filesystem for changes using fsnotify and tells
+// LocalObserverInputs.Changed of them. It blocks until the context is canceled,
+// returning nil. A periodic safety scan (every 5 minutes), whose snapshot goes
+// to the batch channel (LocalObserverInputs.Batches), catches any events that
+// fsnotify may miss (e.g., during brief watcher gaps or platform edge cases).
 //
-// An observation sent to a full batch channel is dropped and counted, and a
-// recovery scan is requested, which replaces local truth with a full snapshot.
+// A snapshot sent to a full batch channel is dropped and counted, and a
+// recovery scan is requested, which sends another.
 func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 	syncRoot := tree.Path()
 	o.syncRootPath = syncRoot
@@ -976,13 +885,13 @@ func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 	}
 	defer watcher.Close() //nolint:errcheck // watcher shutdown releases OS resources and reports nothing a caller can act on
 
-	defer o.cancelPendingTimers()
+	defer o.forgetWrites()
 	defer o.cancelRecoveryScan()
 	// Runs before the cancels above, so it still sees what they drop.
 	defer func() {
 		o.logger.Info("local observer stopped watching",
 			slog.Int("watches", len(o.watchedDirs.dirs)),
-			slog.Int("pending_hashes", len(o.PendingTimers)),
+			slog.Int("written_files", len(o.writes)),
 			slog.Bool("recovery_scan_pending", o.recoveryScanTimer != nil),
 			slog.Bool("canceled", ctx.Err() != nil),
 		)
@@ -1065,16 +974,6 @@ func (o *LocalObserver) EffectiveSafetyScanInterval() time.Duration {
 	}
 
 	return o.safetyScanInterval
-}
-
-// cancelPendingTimers stops and clears all pending write coalesce timers.
-// Called on watchLoop exit, after which nothing reads the hash requests a
-// timer would send.
-func (o *LocalObserver) cancelPendingTimers() {
-	for path, timer := range o.PendingTimers {
-		timer.Stop()
-		delete(o.PendingTimers, path)
-	}
 }
 
 // errLocalWatchUnavailable is matched (through localWatchUnavailableError)

@@ -149,7 +149,7 @@ func (o *LocalObserver) logScanDone(ctx context.Context, result *ScanResult, obs
 
 // logSkip records an entry local observation leaves out or keeps as it was,
 // and why. During a full scan it is written once per entry and condition
-// (scanNotices); a watch handler's is written each time.
+// (scanNotices); one the watch meets is written each time.
 func (o *LocalObserver) logSkip(msg, path string, attrs ...slog.Attr) {
 	condition := msg
 	for _, attr := range attrs {

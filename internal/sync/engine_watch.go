@@ -12,7 +12,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -249,12 +248,11 @@ func (rt *engineFlow) startObservers(
 	}
 
 	localBatches := make(chan syncobserve.LocalObservation, watchObservationBuf)
-	protectedRootEvents := make(chan syncshortcut.ProtectedRootEvent, watchObservationBuf)
 	remoteBatches := make(chan syncobserve.RemoteObservationBatch, watchObservationBuf)
 	errs := make(chan error, 2)
 	// Every step that can fail runs before the first goroutine starts, so a
 	// start that fails leaves nothing running.
-	localObs, err := rt.buildWatchLocalObserver(ctx, bl, localBatches, protectedRootEvents)
+	localObs, err := rt.buildWatchLocalObserver(ctx, bl, localBatches)
 	if err != nil {
 		return err
 	}
@@ -264,12 +262,11 @@ func (rt *engineFlow) startObservers(
 
 	rt.resources.localObs = localObs
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventObserverStarted, Observer: engineDebugObserverLocal})
-	rt.startLocalObserver(ctx, localObs, localBatches, protectedRootEvents, errs)
+	rt.startLocalObserver(ctx, localObs, localBatches, errs)
 
 	rt.resources.observerErrs = errs
 	rt.resources.activeObservers = watchObserverCount
 	rt.resources.localBatches = localBatches
-	rt.resources.protectedRootEvents = protectedRootEvents
 	rt.resources.remoteBatches = remoteBatches
 	rt.deps.logger.Debug("watch observers started",
 		slog.String("run_id", rt.runID),
@@ -290,7 +287,6 @@ func (rt *engineFlow) buildWatchLocalObserver(
 	ctx context.Context,
 	bl syncdomain.SyncedState,
 	localBatches chan<- syncobserve.LocalObservation,
-	protectedRootEvents chan<- syncshortcut.ProtectedRootEvent,
 ) (*syncobserve.LocalObserver, error) {
 	hashCache, err := rt.deps.store.NewLocalHashCache(ctx)
 	if err != nil {
@@ -300,27 +296,19 @@ func (rt *engineFlow) buildWatchLocalObserver(
 	if err != nil {
 		return nil, err
 	}
-	logger := rt.deps.logger
+
+	changed := rt.resources.dirtyBuf.MarkDirty
 
 	return rt.local.observer(&syncobserve.LocalObserverInputs{
-		Synced:           bl,
-		Logger:           logger,
-		HashCache:        hashCache,
-		ContentFilter:    rt.cfg.contentFilter,
-		ProtectedRoots:   rt.roots.current,
-		IsOwn:            rt.isOwn(ctx),
-		ObservationRules: rt.cfg.localRules,
-		ProtectedRootEvents: func(event syncshortcut.ProtectedRootEvent) {
-			select {
-			case protectedRootEvents <- event:
-			default:
-				// Debug: self-healing back-pressure; reconciliation retries.
-				logger.Debug("managed shortcut root event channel full; parent engine reconciliation will retry",
-					slog.String("path", event.Path),
-					slog.String("binding_id", event.BindingID),
-				)
-			}
-		},
+		Synced:             bl,
+		Logger:             rt.deps.logger,
+		HashCache:          hashCache,
+		ContentFilter:      rt.cfg.contentFilter,
+		ProtectedRoots:     rt.roots.current,
+		IsOwn:              rt.isOwn(ctx),
+		ObservationRules:   rt.cfg.localRules,
+		ScannedHash:        rt.deps.store.ScannedLocalHash,
+		Changed:            changed,
 		MountBoundaryFlags: mountFlags,
 		Batches:            localBatches,
 		SafetyScanInterval: syncobserve.LocalWatchHealthySafetyScanInterval,
@@ -333,14 +321,12 @@ func (rt *engineFlow) startLocalObserver(
 	ctx context.Context,
 	localObs *syncobserve.LocalObserver,
 	localBatches chan<- syncobserve.LocalObservation,
-	protectedRootEvents chan<- syncshortcut.ProtectedRootEvent,
 	errs chan<- error,
 ) {
 	// The goroutine holds the observation and its send-only outputs only.
 	obs := &rt.observation
 	rt.resources.goroutines.start(ctx, rt.deps.clock, watchGoroutineLocalObserver, func(ctx context.Context) {
 		defer close(localBatches)
-		defer close(protectedRootEvents)
 		defer recoverObserverPanic(obs.deps.logger, observerNameLocal, errs)
 
 		errs <- obs.watchLocalWithFallback(ctx, localObs)
@@ -352,12 +338,11 @@ func (rt *engineFlow) startLocalObserver(
 // scans and retries the watcher with backoff. It returns the observer's exit
 // error, or nil on shutdown.
 //
-// The fallback scans at once, which covers the write-coalescing hashes and the
-// recovery scan the stopped watcher had pending, then at the normal
-// safety-scan interval. It tries to watch again after 10 minutes, doubling to
-// an hour while the limit persists, so a transient limit (another program
-// briefly holding inotify instances or descriptors) does not degrade the rest
-// of the session.
+// The fallback scans at once, which covers the writes and the recovery scan the
+// stopped watcher had pending, then at the normal safety-scan interval. It
+// tries to watch again after 10 minutes, doubling to an hour while the limit
+// persists, so a transient limit (another program briefly holding inotify
+// instances or descriptors) does not degrade the rest of the session.
 func (rt *observation) watchLocalWithFallback(ctx context.Context, localObs *syncobserve.LocalObserver) error {
 	tree := rt.cfg.syncTree
 	retryDelay := syncobserve.LocalWatchRetryInitialDelay

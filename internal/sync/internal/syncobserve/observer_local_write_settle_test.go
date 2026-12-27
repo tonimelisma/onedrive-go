@@ -4,12 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -19,23 +17,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
-
-// newSettleTestObserver returns an observer driven entirely by a manual clock
-// and a counting hash function, for handler-level tests that call the watch
-// handlers directly instead of running the watch loop.
-func newSettleTestObserver(t *testing.T, synced syncdomain.SyncedState, clock *syncfixture.ManualClock, hashCalls *atomic.Int64) *LocalObserver {
-	t.Helper()
-
-	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
-	obs.clock = clock
-	// Each read returns a new hash: every write in these tests changes the
-	// content.
-	obs.hooks.HashFile = func(context.Context, string) (string, error) {
-		return fmt.Sprintf("hash-from-read-%d", hashCalls.Add(1)), nil
-	}
-
-	return obs
-}
 
 func syncedFileAt(t *testing.T, path string, info os.FileInfo, size int64, hash string) *syncdomain.SyncedEntry {
 	t.Helper()
@@ -53,307 +34,175 @@ func syncedFileAt(t *testing.T, path string, info os.FileInfo, size int64, hash 
 	}
 }
 
-// ---------------------------------------------------------------------------
-// The destination half of a rename is not held back by hashing
-// ---------------------------------------------------------------------------
+// writeTest gives an observer on a clock of its own events of writes.
+type writeTest struct {
+	*changeMarks
 
-// Validates: R-2.8.15
-func TestHandleCreate_MovedChangedFileRowIsNotHeldBackByHashing(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	fsPath := syncfixture.WriteTestFile(t, dir, "new.txt", "edited after the last sync")
-	info, err := os.Stat(fsPath)
-	require.NoError(t, err)
-
-	// The synced item is the same inode under its old name, but its size
-	// differs, so its synced hash cannot be reused.
-	synced := syncfixture.SyncedStateWith(syncedFileAt(t, "old.txt", info, info.Size()-1, "synced-hash"))
-	clock := syncfixture.NewManualClock(time.Now().Add(time.Hour))
-	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, synced, clock, &hashCalls)
-	tree := syncfixture.MustOpenSyncTree(t, dir)
-	batches := localBatches(obs, 10)
-
-	obs.handleCreate(t.Context(), tree, fsPath, "new.txt", newMockFsWatcher())
-
-	rows := drainPatchRows(batches)
-	require.Len(t, rows, 1)
-	ev := rows[0]
-	assert.Equal(t, "new.txt", ev.Path)
-	assert.Empty(t, ev.Hash, "the moved file's row goes out before its content is read")
-	assert.True(t, ev.LocalHasIdentity, "identity lets the decision pair the move")
-	assert.Equal(t, info.ModTime().UnixNano(), ev.Mtime)
-	assert.Zero(t, hashCalls.Load(), "no synchronous read on the create path")
-	require.Contains(t, obs.writeChurn, "new.txt")
-	assert.False(t, obs.writeChurn["new.txt"].firstPendingAt.IsZero(),
-		"the deferred hash opens a coalescing window, so later writes cannot postpone it past the max wait")
-
-	// The hash follows as a deferred request.
-	clock.Advance(defaultWriteCoalesceCooldown)
-	require.Len(t, obs.HashRequests, 1)
-	obs.HashAndEmit(t.Context(), tree, <-obs.HashRequests)
-
-	rows = drainPatchRows(batches)
-	require.Len(t, rows, 1)
-	followUp := rows[0]
-	assert.Equal(t, "new.txt", followUp.Path)
-	assert.Equal(t, "hash-from-read-1", followUp.Hash)
+	obs   *LocalObserver
+	clock *syncfixture.ManualClock
+	tree  *synctree.Root
+	// content is what the last full scan had for every file.
+	content string
 }
 
-// Validates: R-2.8.15
-func TestHandleCreate_RenamedUnchangedFileReusesSyncedHash(t *testing.T) {
-	t.Parallel()
+func newWriteTest(t *testing.T) *writeTest {
+	t.Helper()
 
-	dir := t.TempDir()
-	fsPath := syncfixture.WriteTestFile(t, dir, "renamed.bin", "large content that must not be re-read")
-	info, err := os.Stat(fsPath)
-	require.NoError(t, err)
-
-	synced := syncfixture.SyncedStateWith(syncedFileAt(t, "original.bin", info, info.Size(), "synced-hash"))
-	// Well past the racily-clean window of the file's mtime.
-	clock := syncfixture.NewManualClock(info.ModTime().Add(time.Hour))
-	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, synced, clock, &hashCalls)
-	batches := localBatches(obs, 10)
-
-	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "renamed.bin", newMockFsWatcher())
-
-	rows := drainPatchRows(batches)
-	require.Len(t, rows, 1)
-	ev := rows[0]
-	assert.Equal(t, "synced-hash", ev.Hash, "same inode, size and mtime: the synced hash is reused")
-	assert.Zero(t, hashCalls.Load(), "a renamed file is not re-read")
-	assert.Empty(t, obs.PendingTimers, "nothing left to hash")
-}
-
-// Validates: R-2.8.15, R-2.2.4
-func TestHandleCreate_RenameThatMovedCtimeDefersTheHash(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	oldPath := syncfixture.WriteTestFile(t, dir, "original.bin", "content the synced state hashed")
-	before, err := os.Stat(oldPath)
-	require.NoError(t, err)
-	row := syncedFileAt(t, "original.bin", before, before.Size(), "hash-before-rename")
-	synced := syncfixture.SyncedStateWith(row)
-
-	// The kernel moves ctime on rename, and ctime cannot tell a rename from
-	// an in-place edit that restored the mtime, so the synced hash is not
-	// trusted. The row still goes out at once for move pairing; only the
-	// read is deferred.
-	fsPath := filepath.Join(dir, "renamed.bin")
-	require.NoError(t, os.Rename(oldPath, fsPath))
-	after, err := os.Stat(fsPath)
-	require.NoError(t, err)
-	ctimeAfter, ok := synctree.ChangeTimeFromFileInfo(after)
-	require.True(t, ok)
-	require.NotEqual(t, row.LocalCtime, ctimeAfter, "Linux and macOS move ctime on rename")
-
-	clock := syncfixture.NewManualClock(after.ModTime().Add(time.Hour))
-	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, synced, clock, &hashCalls)
-	batches := localBatches(obs, 10)
-
-	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "renamed.bin", newMockFsWatcher())
-
-	rows := drainPatchRows(batches)
-	require.Len(t, rows, 1)
-	ev := rows[0]
-	assert.Empty(t, ev.Hash, "the synced hash is not reused across a ctime change")
-	assert.True(t, ev.LocalHasIdentity, "identity still pairs the move")
-	assert.Zero(t, hashCalls.Load(), "no synchronous read on the create path")
-	assert.Contains(t, obs.PendingTimers, "renamed.bin", "the read follows as a deferred hash")
-}
-
-// Validates: R-2.8.15
-func TestHandleCreate_ReusedInodeWhileSyncedPathExistsIsHashed(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	fsPath := syncfixture.WriteTestFile(t, dir, "new.txt", "unrelated content")
-	syncfixture.WriteTestFile(t, dir, "old.txt", "the synced file, rewritten in place")
-	info, err := os.Stat(fsPath)
-	require.NoError(t, err)
-
-	// The synced file's recorded inode was freed (the file was replaced) and
-	// reused by an unrelated file of the same size with a preserved mtime.
-	// The synced path still exists, so this is not a move.
-	synced := syncfixture.SyncedStateWith(syncedFileAt(t, "old.txt", info, info.Size(), "synced-hash"))
-	clock := syncfixture.NewManualClock(info.ModTime().Add(time.Hour))
-	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, synced, clock, &hashCalls)
-	batches := localBatches(obs, 10)
-
-	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "new.txt", newMockFsWatcher())
-
-	rows := drainPatchRows(batches)
-	require.Len(t, rows, 1)
-	ev := rows[0]
-	assert.Equal(t, "hash-from-read-1", ev.Hash, "the synced hash is not attached to unrelated content")
-	assert.Equal(t, int64(1), hashCalls.Load())
-	assert.Empty(t, obs.PendingTimers)
-}
-
-// Validates: R-2.8.15
-func TestHandleCreate_DirectoryRowPrecedesItsContents(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	syncfixture.WriteTestFile(t, dir, "moved/inner.txt", "content")
-
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced: syncfixture.EmptySyncedState(),
-		Logger: synctest.TestLogger(t),
+	clock := syncfixture.NewManualClock(time.Date(2026, time.April, 13, 12, 0, 0, 0, time.UTC))
+	w := &writeTest{clock: clock, tree: syncfixture.MustOpenSyncTree(t, t.TempDir()), content: "first"}
+	w.obs = NewLocalObserver(&LocalObserverInputs{
+		Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t), Clock: clock,
+		ScannedHash: func(context.Context, string) (string, error) { return w.content, nil },
 	})
-	batches := localBatches(obs, 10)
+	w.changeMarks = marksOf(w.obs)
 
-	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), filepath.Join(dir, "moved"), "moved", newMockFsWatcher())
-
-	rows := drainPatchRows(batches)
-	require.Len(t, rows, 2)
-	first := rows[0]
-	assert.Equal(t, "moved", first.Path, "the folder's row, which pairs a folder move, is not held back by its contents")
-	assert.Equal(t, syncdomain.ItemTypeFolder, first.ItemType)
-	assert.Equal(t, "moved/inner.txt", rows[1].Path)
+	return w
 }
 
-// ---------------------------------------------------------------------------
-// Write coalescing: no starvation, and backoff for files that never settle
-// ---------------------------------------------------------------------------
+func (w *writeTest) write(t *testing.T, name string) {
+	t.Helper()
+	handleEvent(t, w.obs, newMockFsWatcher(), w.tree, w.tree.Path()+"/"+name, fsnotify.Write)
+}
 
 // Validates: R-2.8.16
-func TestScheduleWriteHash_ContinuousWritesHashWithinMaxWait(t *testing.T) {
+func TestHandleWrite_MarksOnceTheFileIsQuiet(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	fsPath := syncfixture.WriteTestFile(t, dir, "busy.log", "line")
-	clock := syncfixture.NewManualClock(time.Now())
-	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, syncfixture.EmptySyncedState(), clock, &hashCalls)
+	w := newWriteTest(t)
+	w.write(t, "a.txt")
+	w.write(t, "b.txt")
+	w.clock.Advance(writeQuiet / 2)
+	w.write(t, "a.txt")
+	require.Zero(t, w.made.Load())
 
-	// A write every 400 ms, faster than the 500 ms quiet period. Before the
-	// fix every write restarted the timer and the file was never hashed.
-	const writeInterval = 400 * time.Millisecond
+	w.clock.Advance(writeQuiet / 2)
+	require.Equal(t, int64(1), w.made.Load(), "b is quiet: each file waits for itself")
+	w.clock.Advance(writeQuiet / 2)
+	require.Equal(t, int64(2), w.made.Load(), "the writes to a stand for one mark")
+
+	w.clock.Advance(time.Hour)
+	assert.Equal(t, int64(2), w.made.Load(), "nothing was written since")
+}
+
+// Validates: R-2.8.16
+func TestHandleWrite_WritesThatGoOnMarkWithinTheMaxWait(t *testing.T) {
+	t.Parallel()
+
+	w := newWriteTest(t)
+	const interval = writeQuiet * 4 / 5
 	var elapsed time.Duration
-	for elapsed <= 2*maxWriteCoalesceWait && len(obs.HashRequests) == 0 {
-		obs.handleWrite(fsPath, "busy.log")
-		clock.Advance(writeInterval)
-		elapsed += writeInterval
+	for elapsed <= 2*maxWriteWait && w.made.Load() == 0 {
+		w.write(t, "busy.log")
+		w.clock.Advance(interval)
+		elapsed += interval
 	}
 
-	require.Len(t, obs.HashRequests, 1, "continuous writes must not postpone the hash forever")
-	assert.LessOrEqual(t, elapsed, maxWriteCoalesceWait+defaultWriteCoalesceCooldown+writeInterval)
+	assert.Equal(t, int64(1), w.made.Load())
+	assert.LessOrEqual(t, elapsed, maxWriteWait+writeQuiet+interval)
 }
 
 // Validates: R-2.8.16
 //
-//stress:repeat
-func TestWatch_ContinuouslyWrittenFileBacksOff(t *testing.T) {
+// A file that every scan finds changed marks ever less often, until it has been
+// left alone.
+func TestHandleWrite_AFileThatKeepsBeingWrittenBacksOff(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	fsPath := syncfixture.WriteTestFile(t, dir, "app.db", "v0")
-	clock := syncfixture.NewManualClock(time.Now())
-	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, syncfixture.EmptySyncedState(), clock, &hashCalls)
-	tree := syncfixture.MustOpenSyncTree(t, dir)
-	batches := localBatches(obs, 16)
-
-	// writeAndHashAfter writes once and expects the hash exactly delay later,
-	// not one quiet period earlier.
-	writeAndHashAfter := func(delay time.Duration) {
+	w := newWriteTest(t)
+	// writeAndMarkAfter writes and expects the mark exactly delay later, and
+	// writes during the wait not to put it off.
+	writeAndMarkAfter := func(delay time.Duration) {
 		t.Helper()
-		obs.handleWrite(fsPath, "app.db")
-		if delay > defaultWriteCoalesceCooldown {
-			clock.Advance(delay - defaultWriteCoalesceCooldown)
-			require.Empty(t, obs.HashRequests, "hashed before the %s backoff passed", delay)
-			obs.handleWrite(fsPath, "app.db") // writes during backoff do not restart it
-			clock.Advance(defaultWriteCoalesceCooldown)
-		} else {
-			clock.Advance(delay)
+		before := w.made.Load()
+		w.write(t, "app.db")
+		w.clock.Advance(delay - time.Millisecond)
+		require.Equal(t, before, w.made.Load(), "marked before %s passed", delay)
+		if delay > writeQuiet {
+			w.write(t, "app.db")
 		}
-		require.Len(t, obs.HashRequests, 1, "the change is picked up once the %s backoff passes", delay)
-		obs.HashAndEmit(t.Context(), tree, <-obs.HashRequests)
-		require.Len(t, drainPatchRows(batches), 1)
+		w.clock.Advance(time.Millisecond)
+		require.Equal(t, before+1, w.made.Load(), "marked once %s passed", delay)
+		w.content = fmt.Sprintf("after mark %d", before+1)
 	}
 
-	for range unstableWriteEmits {
-		writeAndHashAfter(defaultWriteCoalesceCooldown)
-		clock.Advance(10 * time.Second)
+	for range 1 + unstableChanges { // the second burst learns what the first one is compared with
+		writeAndMarkAfter(writeQuiet)
+		w.clock.Advance(10 * time.Second)
 	}
-
-	// Unstable now. Every further change doubles the backoff up to the cap.
-	// Before the fix the backoff stayed pinned at the initial minute, because
-	// three emits never fit in the two-minute window once each waited a
-	// minute.
 	for _, want := range []time.Duration{
-		unstableWriteInitialBackoff,
-		2 * time.Minute,
-		4 * time.Minute,
-		8 * time.Minute,
-		16 * time.Minute,
-		unstableWriteMaxBackoff,
-		unstableWriteMaxBackoff,
+		time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 30 * time.Minute, 30 * time.Minute,
 	} {
-		writeAndHashAfter(want)
+		writeAndMarkAfter(want)
 	}
 
-	// Quiet for twice the backoff: the path is stable again.
-	clock.Advance(2 * unstableWriteMaxBackoff)
-	writeAndHashAfter(defaultWriteCoalesceCooldown)
+	w.clock.Advance(2 * unstableWriteMaxBackoff)
+	writeAndMarkAfter(writeQuiet)
 }
 
 // Validates: R-2.8.16
-func TestHashAndEmit_StillChangingAtRetryCapStaysPendingWithoutEmptyHash(t *testing.T) {
+//
+// What is held back is the upload of one change after the other. A program that
+// saves the same bytes makes none, and the first real change is seen at once.
+func TestHandleWrite_TheSameBytesWrittenAgainAreNotHeldBack(t *testing.T) {
+	t.Parallel()
+
+	w := newWriteTest(t)
+	for i := range int64(20) {
+		w.write(t, "state.json")
+		w.clock.Advance(writeQuiet)
+		require.Equal(t, i+1, w.made.Load())
+		w.clock.Advance(time.Second)
+	}
+}
+
+// Validates: R-2.8.16
+func TestHandleWrite_AFileSavedNowAndThenIsNotHeldBack(t *testing.T) {
+	t.Parallel()
+
+	w := newWriteTest(t)
+	for i := range int64(20) {
+		w.write(t, "essay.txt")
+		w.clock.Advance(writeQuiet)
+		require.Equal(t, i+1, w.made.Load())
+		w.content = fmt.Sprintf("version %d", i)
+		w.clock.Advance(time.Minute)
+	}
+}
+
+// Validates: R-2.8.16
+func TestForgetSettledWrites_KeepsWhatIsStillToBeMarked(t *testing.T) {
+	t.Parallel()
+
+	w := newWriteTest(t)
+	w.write(t, "settled.txt")
+	w.clock.Advance(writeQuiet + unstableWriteWindow)
+	w.write(t, "written.txt")
+
+	w.obs.forgetSettledWrites()
+
+	assert.NotContains(t, w.obs.writes, "settled.txt")
+	assert.Contains(t, w.obs.writes, "written.txt")
+}
+
+// Validates: R-2.8.3
+//
+//stress:repeat
+func TestWatch_AStopEndsTheWaitsForQuietFiles(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	fsPath := syncfixture.WriteTestFile(t, dir, "growing.log", "x")
+	watcher := newMockFsWatcher()
 	clock := syncfixture.NewManualClock(time.Now())
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced: syncfixture.EmptySyncedState(),
-		Logger: synctest.TestLogger(t),
-	})
-	obs.clock = clock
-	// The file grows during every read, as a log being appended to does.
-	grow := 0
-	obs.hooks.HashFile = func(_ context.Context, path string) (string, error) {
-		grow++
-		require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("x", grow+1)), 0o600))
-		return "partial", nil
+	obs := newWatchTestObserver(t, watcher, watchObserverTestOptions{AfterFunc: clock.AfterFunc})
+	marks := marksOf(obs)
+	cancel, done := startMockWatch(t, obs, dir)
+	for _, name := range []string{"/a.txt", "/b.txt"} {
+		watcher.EventsCh <- fsnotify.Event{Name: dir + name, Op: fsnotify.Write}
 	}
-	tree := syncfixture.MustOpenSyncTree(t, dir)
-	batches := localBatches(obs, 8)
+	require.Eventually(t, func() bool { return clock.ActiveTimerCount() == 2 }, synctest.EventWait, time.Millisecond)
 
-	obs.handleWrite(fsPath, "growing.log")
-	for range maxCoalesceRetries + 1 {
-		clock.Advance(defaultWriteCoalesceCooldown)
-		require.Len(t, obs.HashRequests, 1)
-		obs.HashAndEmit(t.Context(), tree, <-obs.HashRequests)
-	}
+	synctest.StopWatch(t, cancel, done)
 
-	assert.Empty(t, drainPatchRows(batches), "a file still being written is not emitted with an empty hash")
-	require.Contains(t, obs.PendingTimers, "growing.log", "the path stays pending")
-	assert.Equal(t, unstableWriteInitialBackoff, obs.writeChurn["growing.log"].backoff)
-
-	clock.Advance(unstableWriteInitialBackoff)
-	assert.Len(t, obs.HashRequests, 1, "it is checked again after the backoff")
-}
-
-// Validates: R-2.8.16
-func TestPruneWriteChurn_DropsSettledPaths(t *testing.T) {
-	t.Parallel()
-
-	clock := syncfixture.NewManualClock(time.Now())
-	var hashCalls atomic.Int64
-	obs := newSettleTestObserver(t, syncfixture.EmptySyncedState(), clock, &hashCalls)
-	obs.recordWriteEmit("settled.txt", "h1")
-	obs.writeChurnFor("pending.txt", clock.Now()).firstPendingAt = clock.Now()
-
-	clock.Advance(2 * unstableWriteWindow)
-	obs.pruneWriteChurn(clock.Now())
-
-	assert.NotContains(t, obs.writeChurn, "settled.txt")
-	assert.Contains(t, obs.writeChurn, "pending.txt", "a path with a pending hash is kept")
+	assert.Zero(t, clock.ActiveTimerCount())
+	assert.Zero(t, marks.made.Load())
 }

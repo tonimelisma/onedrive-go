@@ -195,9 +195,6 @@ func TestStatusPerf_PrintStatusPerfText_IncludesNonzeroStaleWorkCounters(t *test
 		Perf: &perf.Snapshot{
 			SupersededLiveLocalPreconditionCount:     2,
 			SupersededLiveRemotePreconditionCount:    3,
-			LocalObservationScopedCommitCount:        4,
-			LocalObservationScopedUpsertCount:        5,
-			LocalObservationPrefixDeleteCount:        7,
 			LocalObservationSuspectWatcherErrorCount: 8,
 			ReplanIdleWaitingDrainMS:                 9,
 			ReplanIdlePlanningMS:                     10,
@@ -209,7 +206,7 @@ func TestStatusPerf_PrintStatusPerfText_IncludesNonzeroStaleWorkCounters(t *test
 	assert.Contains(t, rendered, "Stale:")
 	assert.Contains(t, rendered, "live local 2, live remote 3")
 	assert.Contains(t, rendered, "Local obs:")
-	assert.Contains(t, rendered, "commits 4, upserts 5, deletes 7, suspect 8")
+	assert.Contains(t, rendered, "suspect 8")
 	assert.Contains(t, rendered, "Replan idle:")
 	assert.Contains(t, rendered, "drain 0.0 s, plan 0.0 s")
 }

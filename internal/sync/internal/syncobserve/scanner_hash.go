@@ -1,5 +1,4 @@
-// The full scan's hash phase and the stable (double-stat) hash it shares
-// with the watch-mode handlers.
+// The full scan's hash phase.
 
 package syncobserve
 
@@ -13,7 +12,6 @@ import (
 	"sync/atomic"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
-	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -220,78 +218,3 @@ func (o *LocalObserver) hashJobResult(
 
 	results.keep(&row, true)
 }
-
-// ---------------------------------------------------------------------------
-// File hashing
-// ---------------------------------------------------------------------------
-
-// computeStableHashWith hashes a file and verifies it was not modified during the
-// hash operation by comparing pre/post stat results. Returns errFileChangedDuringHash
-// if the file changed. Caller-specific handling: handleWrite skips
-// (Write events guarantee a follow-up), handleCreate and scanNewDirectory emit
-// with empty hash (Create events and directory scans have no guaranteed follow-up).
-//
-// The double os.Stat is intentional: pre-stat captures synced-state metadata,
-// post-stat detects changes that occurred during hashing. The caller's earlier
-// stat cannot substitute because time may pass between the caller's stat and
-// the hash operation.
-func computeStableHashWith(
-	ctx context.Context,
-	fsPath string,
-	hashFunc func(ctx context.Context, path string) (string, error),
-) (string, error) {
-	pre, err := trustedStat(fsPath)
-	if err != nil {
-		return "", fmt.Errorf("stat before hashing: %w", err)
-	}
-
-	if hashFunc == nil {
-		hashFunc = driveops.ComputeQuickXorHashContext
-	}
-
-	hash, err := hashFunc(ctx, fsPath)
-	if err != nil {
-		return "", fmt.Errorf("compute quickxor hash: %w", err)
-	}
-
-	post, err := trustedStat(fsPath)
-	if err != nil {
-		return "", fmt.Errorf("stat after hashing: %w", err)
-	}
-
-	// ctime too: an in-place rewrite that restores the old mtime during the
-	// read leaves size and mtime equal, and the hash would describe neither
-	// version (R-2.2.4).
-	if pre.Size() != post.Size() || pre.ModTime() != post.ModTime() || syncdomain.FileChangeTime(pre) != syncdomain.FileChangeTime(post) {
-		return "", errFileChangedDuringHash
-	}
-
-	return hash, nil
-}
-
-func trustedStat(path string) (os.FileInfo, error) {
-	file, err := localpath.OpenRegular(path)
-	if err != nil {
-		// No path here: the *os.PathError already names it.
-		return nil, fmt.Errorf("open trusted path: %w", err)
-	}
-
-	info, statErr := file.Stat()
-	closeErr := file.Close()
-	if statErr != nil {
-		if closeErr != nil {
-			return nil, errors.Join(statErr, closeErr)
-		}
-
-		return nil, fmt.Errorf("stat trusted path: %w", statErr)
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("closing %s: %w", path, closeErr)
-	}
-
-	return info, nil
-}
-
-// errFileChangedDuringHash is returned when a file's metadata changes between
-// pre-hash stat and post-hash stat, indicating active writing.
-var errFileChangedDuringHash = errors.New("file changed while it was being hashed")

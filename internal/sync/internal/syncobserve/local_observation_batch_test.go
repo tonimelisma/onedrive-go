@@ -42,9 +42,6 @@ func TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch(t *testing.T) {
 	require.Len(t, batch.Rows, 1)
 	assert.Equal(t, "fresh.txt", batch.Rows[0].Path)
 	assert.Equal(t, syncdomain.ItemTypeFile, batch.Rows[0].ItemType)
-	// The runtime replans when the snapshot changes committed truth, not on
-	// the scan's synced state-relative event count (R-2.8.21).
-	assert.False(t, batch.Dirty)
 }
 
 // forwardedSnapshot takes the snapshot a full scan sent, failing when it

@@ -3,6 +3,7 @@ package sync
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
@@ -256,7 +258,10 @@ func TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan(t *testing.T
 			_, _, err = rt.scanAndCommitLocal(t.Context(), bl) // the rows are not what changes
 			require.NoError(t, err)
 			require.NoError(t, os.RemoveAll(at("docs")))
-			require.NoError(t, eng.store.ApplyLocalStatePatch(t.Context(), nil, []string{"docs"}))
+			rows, err := eng.store.ListLocalState(t.Context())
+			require.NoError(t, err)
+			require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(),
+				slices.DeleteFunc(rows, func(row syncdomain.LocalStateRow) bool { return row.Path == "docs" })))
 			require.NoError(t, os.Rename(at("Alpha"), at("docs")))
 			seen, err := rt.observeLocalCurrentState(t.Context(), bl, true)
 			require.NoError(t, err)
