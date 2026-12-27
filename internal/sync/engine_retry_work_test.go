@@ -40,7 +40,7 @@ func assertRetryCacheEqualsStore(t *testing.T, eng *testEngine, rt *engineFlow) 
 func TestEngineFlow_RetryCacheMatchesStoreAfterEveryCompletion(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _, _ := rampTestEngine(t, 2)
+	eng, rt, _, _ := pacedTestEngine(t, 2)
 	ctx := t.Context()
 	installRetryCacheFromStore(t, eng, rt)
 
@@ -59,10 +59,10 @@ func TestEngineFlow_RetryCacheMatchesStoreAfterEveryCompletion(t *testing.T) {
 // before keeps its attempts and its time while the work waits and once it goes.
 //
 // Validates: R-6.8.24, R-2.10.33
-func TestEngineFlow_ReleaseScopeBatch_KeepsWhatFailedBefore(t *testing.T) {
+func TestEngineFlow_OpenScope_KeepsWhatFailedBefore(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _, _ := rampTestEngine(t, 2)
+	eng, rt, _, _ := pacedTestEngine(t, 2)
 	ctx := t.Context()
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc().Add(-time.Second)})
@@ -73,7 +73,14 @@ func TestEngineFlow_ReleaseScopeBatch_KeepsWhatFailedBefore(t *testing.T) {
 	scope, active := rt.sched.Scope(key)
 	require.True(t, active)
 
-	require.Len(t, rt.releaseScopeBatch(ctx, key, scope.Generation), 3)
+	for _, room := range []int{2, 1} {
+		released := rt.openScope(ctx, key, scope.Generation)
+		require.Len(t, released, room)
+		for _, work := range released {
+			rt.sched.Running(work)
+			rt.sched.Finished(work)
+		}
+	}
 	require.NoError(t, rt.saveScopes(ctx))
 
 	assertRetryCacheEqualsStore(t, eng, rt)
@@ -91,7 +98,7 @@ func TestEngineFlow_ReleaseScopeBatch_KeepsWhatFailedBefore(t *testing.T) {
 func TestEngineFlow_ResolveWithoutStoreRow_ClearsTheCachedRow(t *testing.T) {
 	t.Parallel()
 
-	eng, rt, _, _ := rampTestEngine(t, 2)
+	eng, rt, _, _ := pacedTestEngine(t, 2)
 	ctx := t.Context()
 	ta := rt.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("gone.txt")), Path: "gone.txt", DriveID: eng.driveID})
 	work := retryWorkOf(ta)

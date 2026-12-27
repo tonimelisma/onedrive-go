@@ -44,7 +44,7 @@ func (flow *engineFlow) normalizePersistedScopes(
 // and status while it goes on. A scope that has no time to come and that nothing
 // waits for ends first. Until its time it stays, for work that is not there yet: a
 // Retry-After is about the drive. One whose trial succeeded has none: the next run
-// would take the time its ramp is tried again for one that OneDrive gave.
+// would take the time it is tried again for one that OneDrive gave.
 func (flow *engineFlow) saveScopes(ctx context.Context) error {
 	var blocks []syncdomain.BlockScope
 	for _, scope := range flow.sched.Scopes() {
@@ -76,8 +76,8 @@ func (flow *engineFlow) saveScopes(ctx context.Context) error {
 }
 
 // newBlockActivation is the ledger shape of a (re)activation of key: a
-// generation of its own, and of the active scope, if any, the ramp's memory of
-// where the activating 429 stopped it. The
+// generation of its own, and what the drive's pace keeps of a 429
+// (Scheduler.SlowDown). The
 // trial never moves earlier than a deadline the scope already holds
 // (latestTrialDeadline).
 func (flow *engineFlow) newBlockActivation(key syncdomain.ScopeKey, interval time.Duration, now time.Time) *syncdomain.ActiveScope {
@@ -89,9 +89,8 @@ func (flow *engineFlow) newBlockActivation(key syncdomain.ScopeKey, interval tim
 	}
 	if current, ok := flow.sched.Scope(key); ok {
 		block.NextTrialAt = latestTrialDeadline(&current, block.NextTrialAt)
-		block.SlowStartThreshold = syncsched.SlowStartThresholdAfterThrottle(
-			flow.cfg.transferWorkers, current.ReleaseAllowance, current.SlowStartThreshold)
 	}
+	block.SlowStartThreshold = flow.sched.SlowDown(key, block.NextTrialAt)
 
 	return block
 }
@@ -104,11 +103,11 @@ func (flow *engineFlow) newBlockActivation(key syncdomain.ScopeKey, interval tim
 // deadlines; but their completions reach the loop in scheduler order, and a
 // shorter Retry-After applied after a longer one would pull the trial inside
 // the penalty the drive still holds, where it costs a 429 and another
-// extension (R-6.8.24). A scope on probation holds no server deadline: its
-// trial is the stall-recovery re-arm one interval out, and the 429 that
-// ends the probation sets the deadline outright.
+// extension (R-6.8.24). An opened scope holds no server deadline: its time is
+// when stalled work goes on, and the 429 that closes it again sets the deadline
+// outright.
 func latestTrialDeadline(current *syncdomain.ActiveScope, requested time.Time) time.Time {
-	if current.ReleaseAllowance == 0 && current.NextTrialAt.After(requested) {
+	if !current.Opened && current.NextTrialAt.After(requested) {
 		return current.NextTrialAt
 	}
 
@@ -117,17 +116,19 @@ func latestTrialDeadline(current *syncdomain.ActiveScope, requested time.Time) t
 
 // rearmAfterTrial ends a trial that said nothing about its scope: the scope is
 // tried again an interval from now while something waits for it, and otherwise
-// ends with its time (saveScopes). A scope that was closed again
-// meanwhile, by this failure or another one, has its deadline. Nothing is
-// released for a member of a batch that ends so: a batch whose last member did
-// not succeed waits for the next due trial, which continues the ramp.
+// ends with its time (saveScopes). One that is open goes on at once with what
+// the step has left room for. A scope that was closed again
+// meanwhile, by this failure or another one, has its deadline.
 func (flow *engineFlow) rearmAfterTrial(r *syncexec.Completion) {
 	scope, active := flow.sched.Scope(r.Trial)
 	if !active || scope.Generation != r.TrialGeneration {
 		return
 	}
-	scope.BatchOutstanding = max(scope.BatchOutstanding-1, 0)
-	if flow.sched.WaitingUnder(scope.Key) > 0 {
+	switch {
+	case flow.sched.WaitingUnder(scope.Key) == 0:
+	case scope.Opened:
+		scope.NextTrialAt = flow.deps.now()
+	default:
 		scope.NextTrialAt = flow.deps.now().Add(scope.TrialInterval)
 		flow.deps.logger.Debug("the trial said nothing about its scope; trying again after the interval",
 			slog.String("scope_key", scope.Key.String()),
@@ -148,7 +149,6 @@ func (flow *engineFlow) closeScope(sr *syncdomain.ScopeUpdateResult) {
 		Type:     engineDebugEventScopeActivated,
 		ScopeKey: key,
 	})
-	flow.handOverColdStart(key)
 	flow.retireAdmittedWorkBlockedBy(key)
 	flow.sched.MoveHeldTo(key)
 	flow.logBlockScopeActivated(key, sr.ConditionType, interval, wasActive)
@@ -200,8 +200,9 @@ func blockScopeActivationLine(
 	return syncdomain.BlockScopeLine(key, conditionType, retryIn), hasFamily && syncdomain.ConditionClearsAutomatically(family)
 }
 
-// drainDueHeldWorkNow admits the held retries that are due, and the first step
-// held under each scope whose trial is, as that trial.
+// drainDueHeldWorkNow admits the held retries that are due, and of what is held
+// under each scope that is due the first step, as its trial, or what an opened
+// one has room for.
 func (flow *engineFlow) drainDueHeldWorkNow(ctx context.Context) []*syncexec.StepWork {
 	now := flow.deps.now()
 	var ready []*syncexec.StepWork
@@ -222,22 +223,17 @@ func (flow *engineFlow) drainDueHeldWorkNow(ctx context.Context) []*syncexec.Ste
 		if !ok {
 			continue
 		}
+		scope, active := flow.sched.Scope(held.ScopeKey)
+		if active && scope.Opened {
+			ready = append(ready, flow.releaseOpened(&scope)...)
+			continue
+		}
 
 		ta := flow.sched.Release(key)
 		if ta == nil {
 			continue
 		}
-		// A due trial means the ramp stalled (or never started): whatever
-		// batch was outstanding is not coming back, so the trial's success
-		// releases the next batch outright.
-		if scope, ok := flow.sched.Scope(held.ScopeKey); ok {
-			if scope.BatchOutstanding != 0 {
-				scope.BatchOutstanding = 0
-				flow.sched.PutScope(&scope)
-			}
-			ta.TrialGeneration = scope.Generation
-		}
-		ta.Trial = held.ScopeKey
+		ta.Trial, ta.TrialGeneration = held.ScopeKey, scope.Generation
 		flow.sched.StartTrial(ta, held.ScopeKey)
 		// The trial is the one request the server-given Retry-After allows
 		// when it is up; it is not jittered.

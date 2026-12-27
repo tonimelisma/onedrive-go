@@ -32,10 +32,4 @@ func (flow *engineFlow) initializeRuntimeState(runtime *runtimePlan) {
 		waiting = append(waiting, syncsched.Waiting{Task: w.Task, Path: w.Path, OldPath: w.OldPath, ScopeKey: w.ScopeKey})
 	}
 	flow.sched.RestoreWaiting(waiting)
-	// A target already under a throttle (or service) scope when the plan
-	// starts is the scope's to ramp (R-6.8.24); the slow start is for a
-	// target nothing is known about (R-6.8.25).
-	for i := range activeScopes {
-		flow.handOverColdStart(activeScopes[i].Key)
-	}
 }

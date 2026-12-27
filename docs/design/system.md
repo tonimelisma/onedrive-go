@@ -423,7 +423,7 @@ Static verification is a first-class architectural constraint, not a best-effort
   (`runModelSeedInVirtualTime`, `engine_model_virtual_time_test.go`): the
   clock moves only when every goroutine of the run is durably blocked, and
   then straight to the next instant one waits for, so a storm's 30-second
-  Retry-After, a retry backoff and a ramp's admission instant cost no wall
+  Retry-After, a retry backoff and a scope's trial cost no wall
   time and the host's speed does not decide which goroutine runs next.
   Every goroutine of the run is in the bubble: the engine's, the store's
   (modernc SQLite is Go over file syscalls), the in-process fake OneDrive's

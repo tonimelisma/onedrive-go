@@ -108,6 +108,10 @@ Of each step (`StepWork`, `step.go`):
   shared folder is no item: it is made or renamed first and its own record is
   written after, and until then the next scan finds it by its identity
   ([sync-shortcut.md](sync-shortcut.md)).
+- A transfer also tells the `ChangeGate` when OneDrive has answered it (`answered`):
+  a download at the first byte beyond what was there, an upload when its content is
+  asked for, its item and its session being there. That leaves its room in the
+  drive's pace to others (sync-engine.md "The pace of a drive").
 - A transfer tells the `ChangeGate` when it only moves bytes (`goOut`) and comes
   in again before it changes a side: a download when its file is ready to take its
   name, an upload before the request with its last byte

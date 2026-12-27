@@ -122,7 +122,7 @@ func (ss *ScopeState) UpdateScope(r *syncexec.Completion) syncdomain.ScopeUpdate
 //
 // It deliberately takes no action argument. Per-drive and per-path scopes
 // (throttle, local/remote permission) are not cleared here — clearing those is
-// owned by the engine's releaseScopeBatch, which knows which specific blocked
+// owned by the engine's openScope, which knows which specific blocked
 // scope a trial was admitted against. Doing
 // it in both places would give two owners for one transition.
 func (ss *ScopeState) RecordSuccess() {

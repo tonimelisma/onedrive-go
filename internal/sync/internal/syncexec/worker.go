@@ -23,7 +23,7 @@ const minWorkers = 4
 
 // PoolWorkerCount is how many workers a pool runs for a requested count: the
 // floor applies unless the pool is serialized to one worker. The
-// engine's slow start doubles toward this same number (R-6.8.25).
+// engine's pace of a drive ends at this same number (R-6.8.25).
 func PoolWorkerCount(requested int, serialize bool) int {
 	if serialize {
 		return 1
