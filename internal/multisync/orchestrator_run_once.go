@@ -226,7 +226,7 @@ func (o *Orchestrator) prepareRunOnceWork(
 			continue
 		}
 
-		o.attachParentChildWorkSink(mount, 0, childWork, nil)
+		o.attachParentChildWorkSink(mount, childWork)
 
 		session, err := o.cfg.Runtime.SyncSession(mount.syncSessionConfig())
 		if err != nil {

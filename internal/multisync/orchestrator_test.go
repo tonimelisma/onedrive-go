@@ -2073,7 +2073,7 @@ func shortcutSnapshot(
 // Validates: R-2.4
 //
 //stress:repeat
-func TestHandleWatchRunnerEvent_ASnapshotTouchesNoOtherDrive(t *testing.T) {
+func TestReconcileWatchRunners_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 	firstParent := testStandaloneMount(t, "personal:watch-scope-a-example-com", "ScopeA")
 	secondParent := testStandaloneMount(t, "personal:watch-scope-b-example-com", "ScopeB")
 	setupXDGIsolation(t, firstParent.CanonicalID, secondParent.CanonicalID)
@@ -2140,7 +2140,7 @@ func TestHandleWatchRunnerEvent_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 			done: secondDone,
 		},
 	}
-	nextSnapshot, _ := childWork.receive(
+	childWork.receive(
 		mountID(firstParent.CanonicalID.String()),
 		processSnapshot(firstParent.CanonicalID.String(), firstNew),
 	)
@@ -2152,9 +2152,8 @@ func TestHandleWatchRunnerEvent_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 		return &mockEngine{}, nil
 	}
 
-	require.NoError(t, orch.handleWatchRunnerEvent(
+	require.NoError(t, orch.reconcileWatchRunners(
 		t.Context(),
-		watchRunnerEvent{mountID: firstParentID, generation: 1, parentSnapshot: nextSnapshot, parentSnapshotChanged: true},
 		syncdomain.SyncBidirectional,
 		syncengine.WatchOptions{},
 		runners,
@@ -2166,102 +2165,6 @@ func TestHandleWatchRunnerEvent_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 	assert.Contains(t, runners, secondChildMount.id())
 	assert.NotContains(t, runners, firstOldMount.id())
 	assert.Contains(t, runners, mountID(firstNew.ChildMountID))
-}
-
-// Validates: R-2.4
-//
-//stress:repeat
-func TestHandleWatchRunnerEvent_IgnoresStaleParentSnapshotEvents(t *testing.T) {
-	parent := testStandaloneMount(t, "personal:watch-stale-event-example-com", "WatchStaleEvent")
-	setupXDGIsolation(t, parent.CanonicalID)
-
-	cfg := testOrchestratorConfig(t, parent)
-	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
-	parentID := mountID(parent.CanonicalID.String())
-	staleSnapshot := shortcutSnapshot(t, parentID.String(), "binding-stale", "Stale")
-	currentSnapshot := shortcutSnapshot(t, parentID.String(), "binding-current", "Current")
-
-	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
-	require.NoError(t, err)
-	require.Len(t, parentMounts, 1)
-	parentMount := parentMounts[0]
-
-	tests := []struct {
-		name            string
-		cache           func(*parentChildWorkSnapshots)
-		runners         map[mountID]*watchRunner
-		eventGeneration uint64
-	}{
-		{
-			name: "parent runner already gone",
-			cache: func(childWork *parentChildWorkSnapshots) {
-				childWork.receive(parentID, staleSnapshot)
-				childWork.forget(parentID)
-			},
-			runners: map[mountID]*watchRunner{},
-		},
-		{
-			name: "cache has newer publication",
-			cache: func(childWork *parentChildWorkSnapshots) {
-				childWork.receive(parentID, currentSnapshot)
-			},
-			runners: map[mountID]*watchRunner{
-				parentID: {
-					mount:  parentMount,
-					engine: &mockEngine{},
-					cancel: func() {},
-					done:   make(chan struct{}),
-				},
-			},
-		},
-		{
-			// Validates: R-6.3.9
-			// The snapshot equals the cached one, but it was published by
-			// the parent runner this one replaced.
-			name: "replacement parent runner, equal snapshot, older generation",
-			cache: func(childWork *parentChildWorkSnapshots) {
-				childWork.receive(parentID, staleSnapshot)
-			},
-			runners: map[mountID]*watchRunner{
-				parentID: {
-					mount:      parentMount,
-					engine:     &mockEngine{},
-					cancel:     func() {},
-					done:       make(chan struct{}),
-					generation: 2,
-				},
-			},
-			eventGeneration: 1,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			orch := NewOrchestrator(cfg)
-			orch.engineFactory = func(context.Context, engineFactoryRequest) (engineRunner, error) {
-				require.FailNow(t, "stale parent snapshot event started child work")
-				return nil, assert.AnError
-			}
-			childWork := newParentChildWorkSnapshots()
-			tt.cache(childWork)
-
-			require.NoError(t, orch.handleWatchRunnerEvent(
-				t.Context(),
-				watchRunnerEvent{
-					mountID:               parentID,
-					generation:            tt.eventGeneration,
-					parentSnapshot:        staleSnapshot,
-					parentSnapshotChanged: true,
-				},
-				syncdomain.SyncBidirectional,
-				syncengine.WatchOptions{},
-				tt.runners,
-				nil,
-				childWork,
-			))
-
-			assert.NotContains(t, tt.runners, mountID(config.ChildMountID(parentID.String(), "binding-stale")))
-		})
-	}
 }
 
 // Validates: R-2.4
