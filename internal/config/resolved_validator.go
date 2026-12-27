@@ -26,7 +26,7 @@ func validateResolved(rd *ResolvedDrive) error {
 	case errors.Is(err, os.ErrNotExist):
 		return nil
 	case err != nil:
-		return markInvalidConfig(fmt.Errorf("drive %q sync_dir: %w", rd.CanonicalID.String(), err))
+		return markFailedRead(fmt.Errorf("drive %q sync_dir: %w", rd.CanonicalID.String(), err))
 	case !info.IsDir():
 		return invalidDrive(rd, fmt.Sprintf("sync_dir %q exists but is not a directory", rd.SyncDir))
 	default:

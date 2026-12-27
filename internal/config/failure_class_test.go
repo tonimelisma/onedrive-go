@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -42,6 +44,97 @@ func TestConfigFailuresAreTaggedInvalidConfig(t *testing.T) {
 		require.Error(t, err, name)
 		require.ErrorIs(t, err, ErrInvalidConfig, name)
 		assert.NotContains(t, err.Error(), ErrInvalidConfig.Error(), "%s: the tag must not change the text", name)
+	}
+}
+
+// failingReads are the reads of a config file, a catalog and a sync folder,
+// each through the entrypoints a command uses. breakPath makes the look at the
+// one file or folder fail.
+func failingReads(t *testing.T, breakPath func(path string)) map[string]error {
+	t.Helper()
+
+	home := setConfigTestHome(t)
+	logger := testConfigLogger()
+	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cfg := &Config{Drives: map[driveid.CanonicalID]Drive{cid: {}}}
+
+	configPath := filepath.Join(home, "config.toml")
+	breakPath(configPath)
+	_, strictErr := LoadOrDefault(configPath, logger)
+	_, _, lenientErr := LoadOrDefaultLenient(configPath, logger)
+	_, _, stateErr := LoadValidatedState(configPath, logger)
+	_, resolveErr := ResolveDrive(EnvOverrides{ConfigPath: configPath}, CLIOverrides{}, logger)
+
+	syncDir := filepath.Join(home, "parent", "OneDrive")
+	require.NoError(t, os.Mkdir(filepath.Dir(syncDir), 0o700))
+	breakPath(filepath.Dir(syncDir))
+	folderErr := ValidateResolvedForSync(&ResolvedDrive{CanonicalID: cid, SyncDir: syncDir})
+
+	require.NoError(t, os.MkdirAll(DefaultDataDir(), 0o700))
+	breakPath(CatalogPathForDataDir(DefaultDataDir()))
+	_, catalogErr := LoadCatalog()
+	_, catalogDrivesErr := ResolveDrives(cfg, nil, true, logger)
+
+	return map[string]error{
+		"config, strict":       strictErr,
+		"config, lenient":      lenientErr,
+		"config, status":       stateErr,
+		"config, one drive":    resolveErr,
+		"sync folder":          folderErr,
+		"catalog":              catalogErr,
+		"catalog, sync drives": catalogDrivesErr,
+	}
+}
+
+// Validates: R-6.6.31
+func TestAFailedReadSaysNothingAboutTheConfig(t *testing.T) {
+	errs := failingReads(t, func(path string) {
+		require.NoError(t, os.RemoveAll(path))
+		require.NoError(t, os.Symlink(filepath.Base(path), path))
+	})
+
+	for name, err := range errs {
+		require.ErrorIs(t, err, syscall.ELOOP, name)
+		assert.NotErrorIs(t, err, ErrInvalidConfig, name)
+	}
+}
+
+// Validates: R-6.6.31
+func TestADeniedReadLastsUntilSomebodyChangesIt(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads what the mode denies")
+	}
+
+	errs := failingReads(t, func(path string) {
+		if _, err := os.Stat(path); err != nil {
+			require.NoError(t, os.WriteFile(path, nil, 0o600))
+		}
+		require.NoError(t, os.Chmod(path, 0))
+		t.Cleanup(func() { assert.NoError(t, os.Chmod(path, 0o700)) }) //nolint:gosec // the test's own folder, for its removal
+	})
+
+	for name, err := range errs {
+		require.ErrorIs(t, err, os.ErrPermission, name)
+		assert.ErrorIs(t, err, ErrInvalidConfig, name)
+	}
+}
+
+// Validates: R-6.6.31
+func TestACatalogThatWasReadAndRefusedIsInvalid(t *testing.T) {
+	setConfigTestHome(t)
+	require.NoError(t, os.MkdirAll(DefaultDataDir(), 0o700))
+	path := CatalogPathForDataDir(DefaultDataDir())
+	cfg := &Config{Drives: map[driveid.CanonicalID]Drive{driveid.MustCanonicalID("personal:user-example-com"): {}}}
+
+	for name, content := range map[string]string{
+		"not JSON":       "{",
+		"another schema": `{"schema_version": 99}`,
+	} {
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		_, loadErr := LoadCatalog()
+		require.ErrorIs(t, loadErr, ErrInvalidConfig, name)
+		_, drivesErr := ResolveDrives(cfg, nil, true, testConfigLogger())
+		require.ErrorIs(t, drivesErr, ErrInvalidConfig, name)
 	}
 }
 

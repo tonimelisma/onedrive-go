@@ -151,11 +151,11 @@ onedrive-go sync --json | jq -c 'select(.event == "activity" and (.status == "fa
 | Code | Meaning | Retry unchanged? |
 | --- | --- | --- |
 | 0 | Success, or `sync --watch` stopped normally, unless stderr refused a write | |
-| 1 | Any other failure, including network, throttling and server errors, a one-shot `sync` that left a file unsynced, a `sync` whose output could not be written in full (stdout on a full disk, an I/O error), a command that worked but could not write to stderr, or one that could not save a refreshed sign-in to its file | May work |
+| 1 | Any other failure, including network, throttling and server errors, a config file the disk could not read, a one-shot `sync` that left a file unsynced, a `sync` whose output could not be written in full (stdout on a full disk, an I/O error), a command that worked but could not write to stderr, or one that could not save a refreshed sign-in to its file | May work |
 | 2 | Command-line mistake: unknown command or flag, wrong arguments, conflicting flags | No |
 | 65 | A drive's saved sync state needs you: a newer onedrive-go wrote it, it is damaged, or nothing says which version wrote it (sysexits `EX_DATAERR`). State an older version wrote is rebuilt automatically and never exits 65 | No: run the newer onedrive-go, or `onedrive-go drive reset-sync-state --drive <drive>` |
 | 77 | Sign-in required: no saved login, or Microsoft rejected or revoked it (sysexits `EX_NOPERM`) | No: run `onedrive-go login` |
-| 78 | Invalid configuration: unreadable or invalid file, a `--drive` that matches nothing, no drives configured (sysexits `EX_CONFIG`) | No: fix the config |
+| 78 | Invalid configuration: a config file or catalog that is not valid, no permission to read one of them or a sync folder, a `--drive` that matches nothing, no drives configured (sysexits `EX_CONFIG`) | No: fix the config |
 | 130 | A command other than `sync --watch` stopped with Ctrl-C or SIGTERM | |
 
 The code is chosen from the kind of error, never from its message text, so it

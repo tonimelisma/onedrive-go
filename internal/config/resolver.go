@@ -12,23 +12,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sharelink"
 )
 
-// ResolveDrive loads configuration and applies the four-layer override chain:
-// defaults -> config file -> environment variables -> CLI flags.
-func ResolveDrive(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) (*ResolvedDrive, error) {
-	resolved, err := resolveDrive(env, cli, logger)
-	return resolved, markInvalidConfig(err)
-}
-
-// ResolveDrives resolves multiple drives from the config, applying global
-// defaults and per-drive overrides. When selectors is non-empty, only drives
-// matching those selectors (via MatchDrive) are included. When includePaused
-// is false, paused drives are excluded. Results are sorted by canonical ID
-// for deterministic ordering.
-func ResolveDrives(cfg *Config, selectors []string, includePaused bool, logger *slog.Logger) ([]*ResolvedDrive, error) {
-	resolved, err := resolveDrives(cfg, selectors, includePaused, logger)
-	return resolved, markInvalidConfig(err)
-}
-
 // ResolveConfigPath determines the config file path using the three-layer
 // priority: CLI flag > environment variable > platform default.
 func ResolveConfigPath(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) string {
@@ -50,7 +33,9 @@ func ResolveConfigPath(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) 
 	return cfgPath
 }
 
-func resolveDrive(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) (*ResolvedDrive, error) {
+// ResolveDrive loads configuration and applies the four-layer override chain:
+// defaults -> config file -> environment variables -> CLI flags.
+func ResolveDrive(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) (*ResolvedDrive, error) {
 	cfgPath := ResolveConfigPath(env, cli, logger)
 
 	cfg, err := LoadOrDefault(cfgPath, logger)
@@ -88,7 +73,12 @@ func resolveDrive(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) (*Res
 	return resolved, nil
 }
 
-func resolveDrives(cfg *Config, selectors []string, includePaused bool, logger *slog.Logger) ([]*ResolvedDrive, error) {
+// ResolveDrives resolves multiple drives from the config, applying global
+// defaults and per-drive overrides. When selectors is non-empty, only drives
+// matching those selectors (via MatchDrive) are included. When includePaused
+// is false, paused drives are excluded. Results are sorted by canonical ID
+// for deterministic ordering.
+func ResolveDrives(cfg *Config, selectors []string, includePaused bool, logger *slog.Logger) ([]*ResolvedDrive, error) {
 	if len(cfg.Drives) == 0 {
 		return nil, nil
 	}

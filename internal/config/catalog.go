@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"sort"
 
@@ -107,21 +106,29 @@ func LoadCatalogForDataDir(dataDir string) (*Catalog, error) {
 }
 
 func loadCatalogFromPath(path string) (*Catalog, error) {
-	data, err := readManagedFile(path)
+	data, exists, err := readManagedFileIfExists(defaultConfigIO(), path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return DefaultCatalog(), nil
-		}
 		return nil, fmt.Errorf("reading catalog: %w", err)
+	}
+	if !exists {
+		return DefaultCatalog(), nil
 	}
 
 	return decodeCatalog(path, data)
 }
 
 // decodeCatalog decodes one catalog file's bytes (see "Catalog JSON Policy" in
-// config.md); path only names the file in errors. A field it does not know is
-// left unread, and the next write leaves it out.
+// config.md); path only names the file in errors. Bytes that are no catalog are
+// ErrInvalidConfig: they stay so until somebody changes the file.
 func decodeCatalog(path string, data []byte) (*Catalog, error) {
+	catalog, err := parseCatalog(path, data)
+
+	return catalog, markInvalidConfig(err)
+}
+
+// parseCatalog leaves a field it does not know unread, and the next write
+// leaves it out.
+func parseCatalog(path string, data []byte) (*Catalog, error) {
 	var schema struct {
 		Version int `json:"schema_version"`
 	}

@@ -85,11 +85,15 @@ make the folder writable by you); if a later run asks you to sign in, run
 ## Invalid configuration (exit 78)
 
 Status 78 means the configuration cannot be used as it is: the file cannot be
-read or parsed, a value is out of range, a key is unknown or misspelled, two
-drives' sync folders overlap, `--drive` matches no configured drive, or no
-drives are configured. The error names the file, the line where possible, and
+parsed, you have no permission to read it, a value is out of range, a key is
+unknown or misspelled, two drives' sync folders overlap, `--drive` matches no
+configured drive, or no drives are configured. The error names the file, the line where possible, and
 the key. Fix it and run the command again; see
 [configuration](configuration.md) for every key.
+
+A config file that could not be read for another reason, such as a disk error,
+exits 1 and names the reason: the next try may read it, so a service keeps
+trying.
 
 `status`, `drive list` and `shared` still run with a broken configuration and
 show the problem as a warning.

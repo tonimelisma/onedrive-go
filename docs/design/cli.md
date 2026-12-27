@@ -231,7 +231,7 @@ scripts and service managers:
 | 2 | command-line mistake | `*usageError` |
 | 65 (EX_DATAERR) | a drive's saved sync state needs the user: a newer version wrote it, it is damaged, or nothing says which version wrote it (an older one is rebuilt and never gets here, R-2.5.9) | `syncstore.IsStateStoreIncompatible` |
 | 77 (EX_NOPERM) | sign-in required | `graph.SignInReason` names a reason: no saved login, one whose file is damaged, one Microsoft expired, or a request OneDrive rejected |
-| 78 (EX_CONFIG) | invalid configuration | `config.ErrInvalidConfig` |
+| 78 (EX_CONFIG) | invalid configuration: what was read is refused, or the right to read is denied; any other failed read exits 1 (`TestMainWithWriters_AFailedReadOfTheConfigExits1`) | `config.ErrInvalidConfig` |
 | 130 | stopped by the user | shutdown context done and the error is a cancellation |
 
 65, 77 and 78 mean "running again unchanged fails the same way", so a unit can
@@ -276,12 +276,11 @@ exit status is not 0 already. A broken pipe on stderr never reaches the
 record: the CLI does not ask for SIGPIPE, so Go ends a program that writes to
 one on descriptor 2 with that signal.
 
-Classification is by sentinel only. `internal/config` tags every failure at its
-exported read/parse/validate/resolve entrypoints (`Load*`, `Validate*`,
-`ResolveDrive(s)`, `MatchDrive`, the config-vs-catalog check of
-`LoadValidatedState`) with `ErrInvalidConfig` through a wrapper whose
-`Error()` is the original text, so messages are unchanged; catalog and
-token-file I/O are not config errors. A config without a drive is
+Classification is by sentinel only. `internal/config` tags a failure with
+`ErrInvalidConfig` where it judges what it read, or meets a denied right
+([config.md](config.md), Validation Tiers), through a wrapper whose
+`Error()` is the original text, so messages are unchanged. A token file that
+cannot be read is no config error and exits 1. A config without a drive is
 `config.ErrNoDrives`, which carries the same sentinel. Composed messages keep their cause through
 `presentedError`. A watch whose drives all failed to start keeps the drives'
 causes only when every one is sign-in, every one is config or every one is a
