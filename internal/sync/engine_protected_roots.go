@@ -156,9 +156,10 @@ func (s *protectedRootSet) letGoOnline(deleted []syncdomain.HeldDelete) {
 }
 
 // asLookedAt is what a look at the drive has of the shared folders: the names kept
-// for them here, and the shortcuts on OneDrive. gone is those whose folder the scan
-// found nowhere, by record ID.
-func (s *protectedRootSet) asLookedAt(gone map[string]bool) (map[string]syncstore.ProtectedPath, []syncstore.LookShortcut) {
+// for them here, and the shortcuts on OneDrive. Where a folder of theirs is, the records
+// say, and the scan for those of which this drive has no record, such as the folder of a
+// shared folder beside this one that the user put into it.
+func (s *protectedRootSet) asLookedAt(seen *localLook) (map[string]syncstore.ProtectedPath, []syncstore.LookShortcut) {
 	here := map[string]syncstore.ProtectedPath{}
 	var online []syncstore.LookShortcut
 	roots := s.current()
@@ -173,7 +174,12 @@ func (s *protectedRootSet) asLookedAt(gone map[string]bool) (map[string]syncstor
 			}
 		}
 		if root.LocalPath != "" {
-			here[root.LocalPath] = syncstore.ProtectedPath{There: root.Identity != nil && !gone[root.ID()], Stays: root.StaysHere}
+			here[root.LocalPath] = syncstore.ProtectedPath{There: root.Identity != nil && !seen.goneFolders[root.ID()], Stays: root.StaysHere}
+		}
+	}
+	for _, at := range seen.sharedFoldersAt {
+		if _, kept := here[at]; !kept {
+			here[at] = syncstore.ProtectedPath{There: true, Fixed: true}
 		}
 	}
 
@@ -195,7 +201,7 @@ func (s *protectedRootSet) folderOnline(bindingID string) string {
 
 // holdsDirectory reports whether info, found at relPath, is the local folder
 // of a shared folder: the executor's question before each local write
-// (R-2.4.21).
+// (R-2.4.21), and the housekeeper's before it goes into a folder (R-2.4.19).
 func (s *protectedRootSet) holdsDirectory(relPath string, info fs.FileInfo) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -301,7 +301,7 @@ func TestSteps_ADecisionReadsTheStoreNotTheRunsCache(t *testing.T) {
 	require.NoError(t, err)
 	syncstoretest.SeedSynced(t, eng.store, syncstoretest.SyncedFolder("fm2", "item-fm2"))
 
-	look, err := flow.readItemLook(t.Context(), eng.store, nil)
+	look, err := flow.readItemLook(t.Context(), eng.store, &localLook{})
 	require.NoError(t, err)
 
 	require.Len(t, look.known.Items, 1)

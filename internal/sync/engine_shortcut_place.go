@@ -239,11 +239,14 @@ func (p *placement) settle(ctx context.Context, i int) error {
 		return err
 	}
 	// A place the user's filters exclude is not touched: no folder is made or
-	// moved there, and no shortcut changes for what is or is not there.
-	for _, at := range []string{record.LocalPath, online} {
-		if p.excluded(at) && !record.SetAside() {
-			return p.become(ctx, i, p.heldBack(i, syncshortcut.WaitsForExcluded(at)).AsAsked())
-		}
+	// moved there, and no shortcut changes for what is or is not there. A shared folder
+	// whose folder is there does not sync; one that has only its shortcut there does.
+	switch {
+	case record.SetAside():
+	case p.excluded(record.LocalPath):
+		return p.become(ctx, i, record.Waiting(syncshortcut.WaitsForExcluded(record.LocalPath)).AsAsked())
+	case p.excluded(online):
+		return p.become(ctx, i, p.heldBack(i, syncshortcut.WaitsForExcluded(online)).AsAsked())
 	}
 
 	return p.takeStep(ctx, i, folder)
@@ -275,7 +278,7 @@ func (p *placement) settleRemoved(ctx context.Context, i int, folder syncshortcu
 	case record.State == syncshortcut.ShortcutRootStateRemovedReleasePending && p.mode != syncdomain.SyncUploadOnly:
 		return p.release(ctx, i)
 	case record.State == syncshortcut.ShortcutRootStateRemovedFinalDrain:
-		return p.become(ctx, i, record.Draining(p.mode))
+		return p.become(ctx, i, record.Draining(p.mode, p.sharedFolderIn(record.LocalPath)))
 	}
 
 	return nil
@@ -333,6 +336,10 @@ func (p *placement) takeStep(ctx context.Context, i int, folder syncshortcut.Fol
 	case syncshortcut.PlaceStepNone:
 	}
 	if folder == syncshortcut.FolderThere {
+		if p.isInAnother(record.LocalPath) {
+			return p.held(ctx, i, syncshortcut.WaitsInAnother(record.LocalPath))
+		}
+
 		return p.held(ctx, i, syncshortcut.WaitsForFolderOnline)
 	}
 
@@ -390,8 +397,12 @@ func (p *placement) syncedFolderAt(dir string) *syncdomain.SyncedEntry {
 }
 
 // placeHere is the place of the folder at localPath, nil while OneDrive does
-// not have the folder that holds it.
+// not have the folder that holds it, or that is in another shared folder's: no
+// shortcut goes there.
 func (p *placement) placeHere(localPath string) *syncshortcut.Place {
+	if p.isInAnother(localPath) {
+		return nil
+	}
 	place := &syncshortcut.Place{Name: path.Base(localPath)}
 	if dir := path.Dir(localPath); dir != "." {
 		entry := p.syncedFolderAt(dir)
@@ -402,6 +413,29 @@ func (p *placement) placeHere(localPath string) *syncshortcut.Place {
 	}
 
 	return place
+}
+
+// isInAnother reports whether localPath is in the folder of a shared folder.
+func (p *placement) isInAnother(localPath string) bool {
+	for j := range p.records {
+		if syncdomain.IsAncestorPath(p.records[j].LocalPath, localPath) && p.folderHere(j) == syncshortcut.FolderThere {
+			return true
+		}
+	}
+
+	return false
+}
+
+// sharedFolderIn is where a shared folder's folder is in the folder at localPath, empty
+// when none is.
+func (p *placement) sharedFolderIn(localPath string) string {
+	for j := range p.records {
+		if syncdomain.IsAncestorPath(localPath, p.records[j].LocalPath) && p.folderHere(j) == syncshortcut.FolderThere {
+			return p.records[j].LocalPath
+		}
+	}
+
+	return ""
 }
 
 // folderPathFor is the path here of the shortcut's place, and whether the
@@ -897,7 +931,7 @@ func (p *placement) release(ctx context.Context, i int) error {
 		p.logger.Debug("removed shared folder's local folder is not empty; its final sync runs again",
 			slog.String("path", localPath))
 	}
-	if err := p.become(ctx, i, record.Released(result)); err != nil {
+	if err := p.become(ctx, i, record.Released(result, p.mode, p.sharedFolderIn(localPath))); err != nil {
 		return err
 	}
 	if result.Err != nil && !wasSaid {

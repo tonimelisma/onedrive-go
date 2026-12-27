@@ -34,13 +34,18 @@ func (r *ShortcutRootRecord) removedOnline() *ShortcutRootRecord {
 }
 
 // Draining is a removed shared folder whose folder is there for its last sync, which
-// both uploads and removes, so only a two-way sync has it.
-func (r *ShortcutRootRecord) Draining(mode syncdomain.SyncMode) *ShortcutRootRecord {
-	if mode != syncdomain.SyncBidirectional {
-		return r.inState(ShortcutRootStateRemovedFinalDrain, waitsForTwoWaySync)
+// both uploads and removes, so only a two-way sync has it. inIt is where another shared
+// folder's folder is in it, if one is: it stays around that one.
+func (r *ShortcutRootRecord) Draining(mode syncdomain.SyncMode, inIt string) *ShortcutRootRecord {
+	why := ""
+	switch {
+	case mode != syncdomain.SyncBidirectional:
+		why = waitsForTwoWaySync
+	case inIt != "":
+		why = waitsForFolderInIt(inIt)
 	}
 
-	return r.inState(ShortcutRootStateRemovedFinalDrain, "")
+	return r.inState(ShortcutRootStateRemovedFinalDrain, why)
 }
 
 // ShortcutRootReleaseResult is what removing a released shared folder's folder found:
@@ -53,13 +58,13 @@ type ShortcutRootReleaseResult struct {
 
 // Released is a removed shared folder after its folder here was to be removed.
 // Of a folder that is not empty the child, which owns the content, runs again
-// and releases or reports what is there.
-func (r *ShortcutRootRecord) Released(result ShortcutRootReleaseResult) *ShortcutRootRecord {
+// and releases or reports what is there (Draining).
+func (r *ShortcutRootRecord) Released(result ShortcutRootReleaseResult, mode syncdomain.SyncMode, inIt string) *ShortcutRootRecord {
 	switch {
 	case result.Err != nil:
 		return r.inState(ShortcutRootStateRemovedReleasePending, WaitsForRemoveFolder)
 	case result.NotEmpty:
-		return r.inState(ShortcutRootStateRemovedFinalDrain, "")
+		return r.Draining(mode, inIt)
 	default:
 		return r.Gone()
 	}

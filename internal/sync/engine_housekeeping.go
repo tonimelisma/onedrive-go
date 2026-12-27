@@ -10,7 +10,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -40,15 +39,16 @@ type housekeeper struct {
 // RunOnce returns.
 //
 // With releasing, before a removed shared folder's tree is released, it removes
-// every partial of the client but those in the protected roots, and only when
-// their list was refreshed for this pass: a stale one could let the parent
-// delete a child mount's in-flight partials.
+// every partial of the client but those in the folder of another shared folder, and
+// only when the protected roots were refreshed for this pass: stale ones could let it
+// delete the partials of downloads that run there.
 func (h *housekeeper) afterSync(ctx context.Context, releasing bool) {
 	start := h.now()
 	h.logger.Debug("housekeeping starting")
 	if releasing && h.refreshRoots(ctx) {
 		h.reportPartials(driveops.CleanStalePartials(h.syncTree, h.logger, driveops.PartialCleanupOptions{
-			SkipDirs:     partialCleanupSkipDirs(h.contentFilter, h.roots.current()),
+			SkipDirs:     h.contentFilter.IgnoredDirs,
+			IsAnothers:   h.roots.holdsDirectory,
 			IncludedDirs: h.contentFilter.IncludedDirs,
 		}))
 	}
@@ -190,8 +190,4 @@ func (h *housekeeper) cleanSessions() {
 	if removed > 0 {
 		h.logger.Info("cleaned stale upload sessions", slog.Int("count", removed))
 	}
-}
-
-func partialCleanupSkipDirs(filter syncdomain.ContentFilterConfig, protectedRoots []syncshortcut.ProtectedRoot) []string {
-	return append(syncshortcut.ProtectedRootPaths(protectedRoots), filter.IgnoredDirs...)
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -115,17 +116,21 @@ func TestShortcutRootRecord_Released(t *testing.T) {
 
 	record := recordForTest("a", "Docs", ShortcutRootStateRemovedReleasePending)
 
-	blocked := record.Released(ShortcutRootReleaseResult{Err: errors.New("permission denied")})
+	blocked := record.Released(ShortcutRootReleaseResult{Err: errors.New("permission denied")}, syncdomain.SyncBidirectional, "")
 	assert.Equal(t, ShortcutRootStateRemovedReleasePending, blocked.State)
 	assert.Equal(t, WaitsForRemoveFolder, blocked.StateDetail, "the error itself is in the log")
 	assert.Equal(t, "Docs", blocked.LocalPath)
 
-	again := record.Released(ShortcutRootReleaseResult{NotEmpty: true})
+	again := record.Released(ShortcutRootReleaseResult{NotEmpty: true}, syncdomain.SyncBidirectional, "")
 	assert.Equal(t, ShortcutRootStateRemovedFinalDrain, again.State, "the child owns what arrived")
 	assert.Empty(t, again.StateDetail)
 	assert.Equal(t, "Docs", again.LocalPath, "the folder is still its own")
 
-	gone := record.Released(ShortcutRootReleaseResult{})
+	around := record.Released(ShortcutRootReleaseResult{NotEmpty: true}, syncdomain.SyncBidirectional, "Docs/Team")
+	assert.Equal(t, ShortcutRootStateRemovedFinalDrain, around.State)
+	assert.Equal(t, waitsForFolderInIt("Docs/Team"), around.StateDetail)
+
+	gone := record.Released(ShortcutRootReleaseResult{}, syncdomain.SyncBidirectional, "")
 	assert.Equal(t, ShortcutRootStateRemovedChildCleanupPending, gone.State)
 	assert.Empty(t, gone.LocalPath, "its name is free")
 	assert.Nil(t, gone.LocalRootIdentity)

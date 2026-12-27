@@ -21,16 +21,6 @@ func (r *ProtectedRoot) Paths() []string {
 	return paths
 }
 
-// ProtectedRootPaths is every path kept for one of the shared folders.
-func ProtectedRootPaths(protectedRoots []ProtectedRoot) []string {
-	var paths []string
-	for i := range protectedRoots {
-		paths = append(paths, protectedRoots[i].Paths()...)
-	}
-
-	return paths
-}
-
 // ProtectedRootPathReservation is the shared folder that keeps the path at or
 // above observedPath, and that path.
 func ProtectedRootPathReservation(observedPath string, protectedRoots []ProtectedRoot) (root ProtectedRoot, reserved string, ok bool) {

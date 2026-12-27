@@ -518,7 +518,8 @@ the user. Another pass runs in four cases:
 - an action was superseded: truth changed between the look and the step
   (`TestRunOnce_ReplansASupersededMoveInTheSameRun`);
 - a shared folder's place is taken by an ordinary folder that this pass moves
-  away (`lookGaps.covered`);
+  away (`lookGaps.covered`), and after a while when it cannot, since the folder is
+  another engine's (`lookGaps.blocked`);
 - a throttle or service pause holds work and ends within ten minutes
   (`oneShotScopeWaitLimit`): a one-shot run waits it out first (`waitOutPause`,
   `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`); a watch's loop
@@ -770,10 +771,12 @@ separate Info with the count, failure or not:
   cleanup's to delete
   (`TestPostSyncHousekeeping_KeepsOtherProgramsPartialsWithJunkFilterOn`)
 - a look does not enter the folders of the shared folders, so a plan removes no
-  partial of theirs. The walk before a release skips them by the protected-root
-  list, and runs only when that was refreshed for this pass: a stale one could
-  let it delete a child mount's in-flight partials
-  (`housekeeper.rootRefreshFailing`)
+  partial of theirs. The walk before a release asks the owner of the protected
+  roots about each folder, by identity (`protectedRootSet.holdsDirectory`), as the
+  executor does before a write: what a removed shared folder holds of another one may
+  be downloading (R-2.4.19). It runs only when the roots were refreshed for this pass
+  (`housekeeper.rootRefreshFailing`;
+  `TestRunOnce_AFinalDrainLeavesTheDownloadsOfASharedFolderInIt`)
 - each cleanup goes on past what it cannot remove and reports every failure in
   one line, beside the count it did remove
   (`housekeeper.partialCleanupFailing`, `housekeeper.sessionCleanupFailing`). A
@@ -952,7 +955,8 @@ one-shot pass, a dry run's scratch store and every watch replan alike.
   step that ends without its result frees nothing: what waited for it stays for
   the next look.
 - **Another look** (`lookAgain`). When OneDrive did not answer about every
-  item, or does not show yet one that sync has just written (`Seen.Late`), a
+  item, or does not show yet one that sync has just written (`Seen.Late`), or when
+  another engine's folder stands at an item's name here (`lookGaps.blocked`), a
   watch looks again by itself after a growing delay, since no event need come,
   and a one-shot run reports work left for the next sync.
 - **Release** (`releaseRun`). A shared folder's last sync gets no item new to
