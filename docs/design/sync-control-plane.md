@@ -440,7 +440,11 @@ watch is ready, `WatchLifecycleEvent.Paused` carries the paused drives for
 the service status, and the ordinary reload and reconcile passes start a
 drive once it is resumed or its timed pause expires (R-3.4.2). Exiting
 instead made a `Restart=on-failure` unit restart the service every interval
-until the resume. It listens for:
+until the resume. The first start is such a pass (`applyWatchMountSet`) that
+finds no runner, so what starts a drive, and what is reported of one that is
+paused or could not start, is the same at the start and after a reload: a
+reload that pauses the last drive tells the service status so
+(`TestOrchestrator_Reload_PausedMount`). It listens for:
 
 - `ctx.Done()` for shutdown
 - JSON-over-HTTP requests on the Unix control socket
