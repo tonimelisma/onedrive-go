@@ -297,9 +297,10 @@ func (d *decider) takeBack(x *row) {
 	}
 }
 
-// prune drops the items nobody has, keeping a folder as long as anything that
-// stays names it. What sync deleted stays known until a listing that began
-// later has not shown it.
+// prune drops the items of which nothing is left to remember: not on OneDrive, and not
+// here or known not to be at their place here. It keeps a folder as long as anything that
+// stays names it. What sync deleted stays known until a listing that began later has not
+// shown it.
 func (d *decider) prune() {
 	keep := make(map[Key]bool, len(d.rows))
 	var stay func(x *row)
@@ -313,7 +314,8 @@ func (d *decider) prune() {
 		}
 	}
 	for _, x := range d.rows {
-		if !x.hidden() && (x.anyHas() || x.lives || d.isOpen(x)) {
+		isHere := x.Sides[Here].Presence == Has && !x.elsewhere
+		if !x.hidden() && (isHere || x.Sides[OneDrive].Presence == Has || x.lives || d.isOpen(x)) {
 			stay(x)
 		}
 	}

@@ -503,6 +503,7 @@ func (l *lookReader) addUnseen(side syncdecide.Side, byRef map[string]int, refs 
 			e.Ref = "unseen:" + path
 		}
 		e.Parent, e.Name, e.LeftAlone = parent, slashpath.Base(path), true
+		e.Elsewhere = l.truth(path).Local == syncdomain.IssueLocalUnsyncableReplacement
 		refs[path], alone[e.Ref] = e.Ref, true
 		l.look[side].Entries = append(l.look[side].Entries, e)
 	}
