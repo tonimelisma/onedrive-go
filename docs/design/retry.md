@@ -94,8 +94,7 @@ caller passes, never from the global `math/rand` source, which nothing can
 seed; a nil source draws none and the delay is the curve itself
 (`TestPolicy_Delay_DrawsItsJitterFromTheSourceTheCallerPasses`). The sync
 engine's clock is the engine's one source (`syncdomain.SyncClock.Jitter`):
-the reconcile curve of retry work, the observers' backoffs and the release
-ramp draw from it, and `syncdomain.NewRealClock` seeds its own `Jitter` once
+the reconcile curve of retry work and the observers' backoffs draw from it, and `syncdomain.NewRealClock` seeds its own `Jitter` once
 when the engine builds it (`TestNewRealClock_DrawsJitterFromItsOwnSource`).
 A process that has no engine clock seeds one `Jitter` at start
 (`NewEntropyJitter`, eight bytes of `crypto/rand`): `driveops.SessionRuntime`
@@ -289,16 +288,11 @@ attempt and no retry time for it. Recovery happens through trial actions:
   after that one started (`Scheduler.TrialDueAt`): one action asks whether the
   target is back, and a trial that takes longer does not hold the scope up
   (`TestScheduler_ARunningTrialIsTheOnlyOneForAnInterval`)
-- success releases a bounded batch of the scope's held work, not the whole
-  backlog: the first batch is the transfer worker count (at least 4), each
-  batch that completes without a further 429 doubles the next up to the
-  scope's slow-start threshold (half the batch that last drew a 429) and
-  grows by one from there, and the batch's members run as trials of the
-  scope so their outcomes drive the ramp; each member is admitted at its own
-  instant within a one-second window of the release, while the trial at the
-  server-given `Retry-After` is not jittered (R-6.8.24, sync-engine.md
-  "Release ramps" and "Cold start and batch jitter")
-- matching-scope persistence evidence extends the scope, resets the ramp,
+- success opens the scope: its held work goes out at the pace of its drive, not
+  the whole backlog at once, and runs as trials of the scope, so that each success
+  lets out more (R-6.8.24, sync-engine.md "The pace of a drive" and "A scope closes
+  and opens")
+- matching-scope persistence evidence extends the scope, slows the drive down,
   and takes back the admitted work the scope blocks before a worker reaches it
 - inconclusive outcomes re-arm the current interval without inventing a new
   blocker row, but only while something still waits for the scope

@@ -33,7 +33,7 @@ func upload(id int64, p string) *syncexec.StepWork {
 }
 
 // Installing a plan starts every per-plan structure over: nothing queued or
-// held, the slow start reset to the new pool size, and the
+// held, the pool size the new one, and the
 // active scopes the plan brings. The scope-detection windows, the
 // step numbers and the running steps outlive the plan.
 //
@@ -69,23 +69,23 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	assert.Equal(t, 1, s.InFlight())
 	assert.Zero(t, s.HeldCount())
 	assert.Zero(t, s.HeldUnderScope(syncdomain.SKService()))
-	assert.Equal(t, 4, s.ColdStartCeiling())
+	assert.Equal(t, 4, s.workers)
 	assert.Equal(t, []syncdomain.ActiveScope{throttle}, s.Scopes())
 	assert.True(t, s.HasWindowForTest(syncdomain.SKService()), "the windows outlive the plan")
 	assert.EqualValues(t, 4, s.Track(upload(0, "next.txt")).ID, "step numbers keep counting")
 }
 
-// The steps that run on from an earlier plan take nothing of the new plan's slow
-// start, neither while they run nor when they end, and a trial among them is
-// still the scope's only one.
+// The steps that run on from an earlier plan and that OneDrive has answered take
+// nothing of the room the new plan begins with, neither while they run nor when they
+// end, and a trial among them is still the scope's only one.
 //
 // Validates: R-6.8.25, R-2.10.5, R-2.8.6
-func TestScheduler_WhatRunsOnLeavesTheNewPlanItsSlowStart(t *testing.T) {
+func TestScheduler_WhatRunsOnLeavesTheNewPlanItsRoom(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	s := newTestScheduler(t, now)
-	scope := syncdomain.ActiveScope{Key: syncdomain.SKService(), NextTrialAt: now, TrialInterval: time.Minute}
+	scope := syncdomain.ActiveScope{Key: syncdomain.SKDiskLocal(), NextTrialAt: now, TrialInterval: time.Minute}
 	s.Install(8, []syncdomain.ActiveScope{scope})
 	long, trial := upload(1, "long.bin"), upload(2, "trial.bin")
 	trial.Trial = scope.Key
@@ -94,25 +94,28 @@ func TestScheduler_WhatRunsOnLeavesTheNewPlanItsSlowStart(t *testing.T) {
 	s.Running(long)
 	s.Running(trial)
 	next := s.Track(upload(0, "next.txt"))
-	require.False(t, s.ColdStartAdmits(next), "two are the slow start's first round")
+	require.False(t, s.HasRoom(next), "a plan begins with two")
+	s.Answered(long)
+	s.Answered(trial)
 
 	s.Install(8, []syncdomain.ActiveScope{scope})
 	assert.Equal(t, now.Add(time.Minute), s.TrialDueAt(&scope))
 	for _, name := range []string{"a.txt", "b.txt"} {
 		work := s.Track(upload(0, name))
-		require.True(t, s.ColdStartAdmits(work), name)
+		require.True(t, s.HasRoom(work), name)
 		s.Running(work)
 	}
-	require.False(t, s.ColdStartAdmits(next))
+	require.False(t, s.HasRoom(next))
 	s.Finished(long)
-	assert.False(t, s.ColdStartAdmits(next), "it was never counted")
+	assert.False(t, s.HasRoom(next), "its answer made the room")
 	s.Finished(trial)
 	assert.Equal(t, now, s.TrialDueAt(&scope))
 }
 
 // Held work comes back in order: due retries soonest first, then held
-// order; a due trial takes the first action held under its scope; a ramp
-// batch is the scope's held work in held order.
+// order; a due trial takes the first action held under its scope; an opened
+// scope gives out its held work in held order, as much as the drive's pace has room
+// for.
 //
 // Validates: R-2.10.33, R-6.8.24
 func TestScheduler_HeldWorkReleasesInOrder(t *testing.T) {
@@ -142,13 +145,13 @@ func TestScheduler_HeldWorkReleasesInOrder(t *testing.T) {
 	assert.Equal(t, 1, s.HeldUnderScope(syncdomain.SKService()))
 	assert.Equal(t, 5, s.HeldCount())
 	s.Hold(first, HeldScope, syncdomain.SKService(), time.Time{})
-	assert.Equal(t, []*syncexec.StepWork{second}, s.ReleaseBatch(syncdomain.SKService(), 1))
-	assert.Equal(t, []*syncexec.StepWork{first}, s.ReleaseBatch(syncdomain.SKService(), 5))
+	assert.Equal(t, []*syncexec.StepWork{second}, s.ReleaseOpened(syncdomain.SKService()), "one step tries the drive that is paused")
+	assert.Equal(t, []*syncexec.StepWork{first}, s.ReleaseOpened(syncdomain.SKService()))
 }
 
 // A step waits for the scope it is held under, and still does as that scope's
 // trial, until it ends, is held for its own retry time or under another scope,
-// or goes in a batch. What the store said waits stays until the plan takes its
+// or an opened scope lets it out. What the store said waits stays until the plan takes its
 // step up. Each change is given out once.
 //
 // Validates: R-2.10.33, R-6.8.24
@@ -188,7 +191,7 @@ func TestScheduler_WhatWaitsForAScope(t *testing.T) {
 	assert.Equal(t, 1, s.WaitingUnder(quota))
 	assert.ElementsMatch(t, []Waiting{waiting(trial, quota), waiting(saved, syncdomain.ScopeKey{})}, s.TakeWaitingChanges())
 
-	assert.Equal(t, []*syncexec.StepWork{batch}, s.ReleaseBatch(service, 4))
+	assert.Equal(t, []*syncexec.StepWork{batch}, s.ReleaseOpened(service))
 	s.Hold(trial, HeldRetry, syncdomain.ScopeKey{}, now)
 	assert.Zero(t, s.WaitingUnder(service))
 	assert.Zero(t, s.WaitingUnder(quota))

@@ -1,10 +1,12 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	stdsync "sync"
 	"testing"
 	"time"
@@ -152,91 +154,63 @@ func (c *gatedUploadClient) arrivalsSnapshot() []int {
 	return append([]int(nil), c.arrivals...)
 }
 
-// coldStartTrace records the slow-start debug events of a run, per pass.
-type coldStartTrace struct {
-	mu         stdsync.Mutex // guards the fields below
-	pass       int
-	events     [][]string
-	raised     chan int
-	handedOver chan struct{}
+// paceTrace records how the drive's pace changes, per pass.
+type paceTrace struct {
+	mu     stdsync.Mutex // guards passes
+	passes [][]int
+	raised chan int
+	paused chan struct{}
 }
 
-func newColdStartTrace() *coldStartTrace {
-	return &coldStartTrace{raised: make(chan int, 64), handedOver: make(chan struct{}, 64)}
+func newPaceTrace() *paceTrace {
+	return &paceTrace{raised: make(chan int, 64), paused: make(chan struct{}, 64)}
 }
 
 //nolint:gocritic // Value semantics match Listeners.DebugEvent, so the hook cannot mutate engine-owned events.
-func (tr *coldStartTrace) record(event syncdomain.EngineDebugEvent) {
-	var line string
-	if event.Type == engineDebugEventColdStartAllowanceRaised {
-		line = fmt.Sprintf("raised(%d)", event.Count)
-		select {
-		case tr.raised <- event.Count:
-		default:
-		}
+func (tr *paceTrace) record(event syncdomain.EngineDebugEvent) {
+	if event.Type == engineDebugEventScopeActivated {
+		tr.paused <- struct{}{}
 	}
-	if event.Type == engineDebugEventColdStartHandedOver {
-		line = "handed-over"
-		select {
-		case tr.handedOver <- struct{}{}:
-		default:
-		}
-	}
-	if line == "" {
+	if event.Type != engineDebugEventPaceRaised {
 		return
 	}
+	tr.raised <- event.Count
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
-	for len(tr.events) < tr.pass {
-		tr.events = append(tr.events, nil)
-	}
-	tr.events[tr.pass-1] = append(tr.events[tr.pass-1], line)
+	tr.passes[len(tr.passes)-1] = append(tr.passes[len(tr.passes)-1], event.Count)
 }
 
-func (tr *coldStartTrace) beginPass() {
+func (tr *paceTrace) beginPass() {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
-	tr.pass++
-	tr.events = append(tr.events, nil)
+	tr.passes = append(tr.passes, nil)
 }
 
-func (tr *coldStartTrace) passEvents() [][]string {
+// raisedByPass is what the pace was raised to in each pass.
+func (tr *paceTrace) raisedByPass() [][]int {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 
-	return append([][]string(nil), tr.events...)
+	return slices.Clone(tr.passes)
 }
 
-func (tr *coldStartTrace) waitHandedOver(t *testing.T) {
+func (tr *paceTrace) waitPaused(t *testing.T) {
 	t.Helper()
 
-	select {
-	case <-tr.handedOver:
-	case <-time.After(synctest.EventWait):
-		require.Fail(t, "the slow start was not handed over to a scope")
-	}
+	synctest.ReceiveWithin(t, tr.paused, "the 429 to pause the drive")
 }
 
-func (tr *coldStartTrace) waitRaised(t *testing.T, want int) {
+func (tr *paceTrace) waitRaised(t *testing.T, want int) {
 	t.Helper()
 
-	select {
-	case got := <-tr.raised:
-		require.Equal(t, want, got, "slow-start allowance")
-	case <-time.After(synctest.EventWait):
-		require.Failf(t, "allowance not raised", "waited for the allowance to reach %d", want)
-	}
+	require.Equal(t, want, synctest.ReceiveWithin(t, tr.raised, "the pace to be raised"))
 }
 
 // Validates: R-6.8.25
 //
-// A fresh plan with no active scope opened at full worker concurrency into
-// its backlog; on a personal OneDrive eight workers of small uploads made 19
-// requests a second and drew the first 429 within a minute. A fresh plan
-// must open with two in flight per drive and double per round of successful
-// completions up to the worker pool size, and the whole backlog must still
-// complete.
-func TestColdStart_OneShotRampsInFlightFromTwo(t *testing.T) {
+// A plan begins with two steps in flight per drive and doubles per round of
+// successes up to the worker pool size, and the whole backlog completes.
+func TestPace_APlanBeginsWithTwoInFlight(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -249,7 +223,7 @@ func TestColdStart_OneShotRampsInFlightFromTwo(t *testing.T) {
 	gate := newGatedUploadClient()
 	eng, syncRoot := newTestEngine(t, gate.wrap(remote.client(t)))
 	eng.transferWorkers = workers
-	trace := newColdStartTrace()
+	trace := newPaceTrace()
 	eng.listeners.DebugEvent = trace.record
 	for i := range files {
 		syncfixture.WriteLocalFile(t, syncRoot, fmt.Sprintf("file-%02d.txt", i), fmt.Sprintf("content %d\n", i))
@@ -297,49 +271,48 @@ func TestColdStart_OneShotRampsInFlightFromTwo(t *testing.T) {
 		}
 	}
 	assert.Equal(t, files, remote.uploads)
-	assert.Equal(t, [][]string{{"raised(4)", "raised(8)"}}, trace.passEvents())
+	assert.Equal(t, [][]int{{4, 8}}, trace.raisedByPass())
 }
 
-// coldStartHandOverRun is the engine, fakes and trace of
-// TestColdStart_OneShotHandsOverToTheThrottleScopeAndResetsPerPlan, shared
-// by its three passes.
-type coldStartHandOverRun struct {
+// pausedPlanRun is the engine, fakes and trace of
+// TestPace_A429SlowsTheNextPassAndAFreshPlanBeginsLow, shared by its three passes.
+type pausedPlanRun struct {
 	h        *syncHarness
 	limiter  *throttleWindowClient
 	gate     *gatedUploadClient
 	clock    *syncfixture.ManualClock
-	trace    *coldStartTrace
+	trace    *paceTrace
 	scopeKey syncdomain.ScopeKey
 }
 
 const (
-	coldStartHandOverFiles     = 40
-	coldStartHandOverMoreFiles = 12
-	coldStartHandOverWorkers   = 8
-	coldStartHandOverBudget    = 3
-	coldStartHandOverWindow    = time.Second
+	pausedPlanFiles     = 40
+	pausedPlanMoreFiles = 12
+	pausedPlanWorkers   = 8
+	pausedPlanBudget    = 3
+	pausedPlanWindow    = time.Second
 )
 
-func newColdStartHandOverRun(t *testing.T) *coldStartHandOverRun {
+func newPausedPlanRun(t *testing.T) *pausedPlanRun {
 	t.Helper()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	remote := newMoveScenarioRemote(driveID)
 	clock := syncfixture.NewManualClock(time.Date(2026, 11, 1, 9, 7, 0, 0, time.UTC))
-	limiter := newThrottleWindowClient(clock.Now, coldStartHandOverBudget, coldStartHandOverWindow)
+	limiter := newThrottleWindowClient(clock.Now, pausedPlanBudget, pausedPlanWindow)
 	gate := newGatedUploadClient()
 	eng, syncRoot := newTestEngine(t, gate.wrap(limiter.wrap(remote.client(t))))
-	eng.transferWorkers = coldStartHandOverWorkers
+	eng.transferWorkers = pausedPlanWorkers
 	installManualClockForTestEngine(eng, clock)
-	trace := newColdStartTrace()
+	trace := newPaceTrace()
 	eng.listeners.DebugEvent = trace.record
 	h := &syncHarness{eng: eng, remote: remote, syncRoot: syncRoot}
-	for i := range coldStartHandOverFiles {
+	for i := range pausedPlanFiles {
 		syncfixture.WriteLocalFile(t, syncRoot, fmt.Sprintf("file-%02d.txt", i), fmt.Sprintf("content %d\n", i))
 	}
 	h.beginRound(t)
 
-	return &coldStartHandOverRun{
+	return &pausedPlanRun{
 		h: h, limiter: limiter, gate: gate, clock: clock, trace: trace, scopeKey: syncdomain.SKThrottleDrive(driveID),
 	}
 }
@@ -351,7 +324,7 @@ func newColdStartHandOverRun(t *testing.T) *coldStartHandOverRun {
 // workers (four in flight, the 429 among them): they are the bounded cost
 // of the episode, and nothing follows them. It returns the scope as
 // persisted after the pass.
-func (run *coldStartHandOverRun) runThrottledFirstPass(t *testing.T) syncdomain.BlockScope {
+func (run *pausedPlanRun) runThrottledFirstPass(t *testing.T) syncdomain.BlockScope {
 	t.Helper()
 
 	gate, trace := run.gate, run.trace
@@ -370,7 +343,7 @@ func (run *coldStartHandOverRun) runThrottledFirstPass(t *testing.T) syncdomain.
 	gate.release(2)
 	gate.waitArrivals(t, 7)
 	gate.release(3)
-	trace.waitHandedOver(t)
+	trace.waitPaused(t)
 	sentWhenThrottled := gate.arrivalCount()
 	assert.Equal(t, 7, sentWhenThrottled,
 		"two to start, one more after the first success, three more when the allowance doubled, one after the third success")
@@ -399,10 +372,10 @@ func (run *coldStartHandOverRun) runThrottledFirstPass(t *testing.T) syncdomain.
 	return block
 }
 
-// runProbationPass is pass 2, started at the trial deadline under the
-// persisted scope: the scope's ramp paces it, the slow start does not, and
-// the backlog completes.
-func (run *coldStartHandOverRun) runProbationPass(t *testing.T, block syncdomain.BlockScope) {
+// runPausedPass is pass 2, started at the trial deadline under the persisted scope:
+// the drive begins with one step, up to half the pace that drew the 429 at once,
+// and the backlog completes.
+func (run *pausedPlanRun) runPausedPass(t *testing.T, block syncdomain.BlockScope) {
 	t.Helper()
 
 	run.limiter.setBudget(1000)
@@ -410,33 +383,30 @@ func (run *coldStartHandOverRun) runProbationPass(t *testing.T, block syncdomain
 	run.trace.beginPass()
 	_, err := run.h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, coldStartHandOverFiles, run.h.remote.uploads)
+	assert.Equal(t, pausedPlanFiles, run.h.remote.uploads)
 	_, ok := getTestBlockScope(run.h.eng, run.scopeKey)
-	assert.False(t, ok, "the scope is released with its last batch")
+	assert.False(t, ok, "the scope ends with the last upload")
 }
 
-// runFreshPass is pass 3, a fresh plan with no scope: the slow start begins
-// again.
-func (run *coldStartHandOverRun) runFreshPass(t *testing.T) {
+// runFreshPass is pass 3, a fresh plan with no scope.
+func (run *pausedPlanRun) runFreshPass(t *testing.T) {
 	t.Helper()
 
-	for i := range coldStartHandOverMoreFiles {
+	for i := range pausedPlanMoreFiles {
 		syncfixture.WriteLocalFile(t, run.h.syncRoot, fmt.Sprintf("more-%02d.txt", i), fmt.Sprintf("more %d\n", i))
 	}
 	run.h.beginRound(t)
-	run.clock.Advance(coldStartHandOverWindow)
+	run.clock.Advance(pausedPlanWindow)
 	run.trace.beginPass()
 	_, err := run.h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, coldStartHandOverFiles+coldStartHandOverMoreFiles, run.h.remote.uploads)
+	assert.Equal(t, pausedPlanFiles+pausedPlanMoreFiles, run.h.remote.uploads)
 }
 
 // Validates: R-6.8.25, R-6.8.24
 //
-// A 429 during the slow start hands the drive to the throttle scope, which
-// owns re-admission from there (its ramp, not the slow start, paces the next
-// pass, which starts under the persisted scope), and a later fresh plan
-// with no scope starts the slow start over.
+// A 429 slows the drive down, for the next pass too, which starts under the
+// persisted scope, and a later fresh plan with no scope begins as the first did.
 //
 // The first pass is driven request by request through a gate, because the
 // order in which a batch's completions reach the loop is the scheduler's: a
@@ -445,34 +415,30 @@ func (run *coldStartHandOverRun) runFreshPass(t *testing.T) {
 // is the same on every host, and the property under test is exact: once
 // the 429 is applied, nothing more is sent. Every instant is the engine's
 // manual clock, advanced explicitly between passes.
-func TestColdStart_OneShotHandsOverToTheThrottleScopeAndResetsPerPlan(t *testing.T) {
+func TestPace_A429SlowsTheNextPassAndAFreshPlanBeginsLow(t *testing.T) {
 	t.Parallel()
 
-	run := newColdStartHandOverRun(t)
+	run := newPausedPlanRun(t)
 	block := run.runThrottledFirstPass(t)
-	run.runProbationPass(t, block)
+	run.runPausedPass(t, block)
 	run.runFreshPass(t)
 
-	assert.Equal(t, [][]string{
-		{"raised(4)", "handed-over"},
-		{"handed-over"},
-		{"raised(4)", "raised(8)"},
-	}, run.trace.passEvents())
+	assert.Equal(t, [][]int{{4}, {2, 3}, {4, 8}}, run.trace.raisedByPass())
 
-	run.clock.Advance(coldStartHandOverWindow)
+	run.clock.Advance(pausedPlanWindow)
 	assertSyncInvariants(t, run.h)
 }
 
 // Validates: R-6.8.25
 //
 //stress:repeat
-func TestLoop_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
+func TestLoop_DispatchWaitsForThePaceOfTheDrive(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	eng.transferWorkers = 8
 	rt := testEngineFlow(t, eng)
-	rt.sched.ResetColdStart(eng.hooks.workerPoolSize(eng.transferWorkers))
+	rt.sched.Install(eng.hooks.workerPoolSize(eng.transferWorkers), nil)
 	ctx := t.Context()
 
 	uploads := make([]*syncexec.StepWork, 0, 7)
@@ -531,7 +497,7 @@ func TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy(t *testing.T) {
 	t.Parallel()
 
 	rt := testEngineFlow(t, newSingleOwnerEngine(t))
-	rt.sched.ResetColdStart(1)
+	rt.sched.Install(1, nil)
 	now := rt.deps.now()
 	outbox := localFolderCreatesForDispatch(t, rt, 2)
 	outbox[1].AdmitAt = now.Add(time.Minute)
@@ -581,4 +547,111 @@ func localFolderCreatesForDispatch(t *testing.T, rt *engineFlow, n int) []*synce
 	}
 
 	return outbox
+}
+
+// Validates: R-6.8.25
+//
+// The first two transfers of a plan are long ones whose bytes OneDrive is
+// taking or giving: it has answered, so they hold back nothing, and the rest of
+// the plan is done before either ends.
+func TestPace_LongFirstTransfersDoNotHoldUpTheRest(t *testing.T) {
+	t.Parallel()
+
+	const small = 10
+	long := strings.Repeat("long", 1<<16)
+
+	for _, up := range []bool{true, false} {
+		t.Run(fmt.Sprintf("upload=%t", up), func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			client := *remote.client(t)
+			begun, finish, done := make(chan struct{}, 2), make(chan struct{}), make(chan struct{}, small)
+			// transfer is the life of one: a long one stays in the middle of its
+			// bytes until the test lets it end.
+			transfer := func(ctx context.Context, size int64, begin, rest func() error) error {
+				if size < int64(len(long)) {
+					defer func() { done <- struct{}{} }()
+					return rest()
+				}
+				if err := begin(); err != nil {
+					return err
+				}
+				begun <- struct{}{}
+				select {
+				case <-finish:
+					return rest()
+				case <-ctx.Done():
+					return wrapLongTransfer(ctx.Err())
+				}
+			}
+			create := client.UploadCreatingFn
+			client.UploadCreatingFn = func(
+				ctx context.Context, parentID, name string, content io.ReaderAt, size int64, onCreated graph.CreatedFunc,
+			) (item *graph.Item, err error) {
+				err = transfer(ctx, size, func() error {
+					_, readErr := content.ReadAt(make([]byte, 1), 0)
+					return wrapLongTransfer(readErr)
+				}, func() error {
+					item, err = create(ctx, parentID, name, content, size, onCreated)
+					return err
+				})
+				return item, err
+			}
+			client.DownloadFn = func(ctx context.Context, _ driveid.ID, itemID string, w io.Writer) (n int64, err error) {
+				content := remote.contentOf(itemID)
+				sent := 0
+				err = transfer(ctx, int64(len(content)), func() error {
+					sent, err = io.WriteString(w, content[:1])
+					return wrapLongTransfer(err)
+				}, func() error {
+					_, err = io.WriteString(w, content[sent:])
+					return wrapLongTransfer(err)
+				})
+				return int64(len(content)), err
+			}
+			eng, syncRoot := newTestEngine(t, &client)
+			eng.transferWorkers = 8
+			eng.hooks.dispatchOrder = func(ready []*syncexec.StepWork) []*syncexec.StepWork {
+				slices.SortStableFunc(ready, func(a, b *syncexec.StepWork) int {
+					return cmp.Compare(syncexec.PlannedTransferSize(b), syncexec.PlannedTransferSize(a))
+				})
+				return ready
+			}
+			for i := range small + 2 {
+				name, content := fmt.Sprintf("file-%02d.txt", i), fmt.Sprintf("content %d\n", i)
+				if i < 2 {
+					content = fmt.Sprintf("%d%s", i, long)
+				}
+				if up {
+					syncfixture.WriteLocalFile(t, syncRoot, name, content)
+				} else {
+					remote.putFileAt(t, name, content)
+				}
+			}
+
+			_, ended := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+				_, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
+				return err
+			})
+			for range 2 {
+				synctest.ReceiveWithin(t, begun, "a long transfer to begin")
+			}
+			for i := range small {
+				synctest.ReceiveWithin(t, done, fmt.Sprintf("small transfer %d while the long ones run", i+1))
+			}
+			close(finish)
+			require.NoError(t, synctest.ReceiveWithin(t, ended, "the pass to end"))
+			assert.Len(t, harnessLocalTree(t, syncRoot), small+2)
+			assert.Len(t, remote.tree(), small+2)
+		})
+	}
+}
+
+func wrapLongTransfer(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("long transfer: %w", err)
 }

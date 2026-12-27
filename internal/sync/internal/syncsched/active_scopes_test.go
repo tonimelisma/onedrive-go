@@ -209,20 +209,20 @@ func TestFindBlockingScope_TheLastTimeToComeWins(t *testing.T) {
 
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	throttle, service := syncdomain.SKThrottleDrive(driveid.New("d")), syncdomain.SKService()
-	at := func(key syncdomain.ScopeKey, in time.Duration, allowance int) syncdomain.ActiveScope {
-		return syncdomain.ActiveScope{Key: key, NextTrialAt: now.Add(in), ReleaseAllowance: allowance}
+	at := func(key syncdomain.ScopeKey, in time.Duration, opened bool) syncdomain.ActiveScope {
+		return syncdomain.ActiveScope{Key: key, NextTrialAt: now.Add(in), Opened: opened}
 	}
 	for name, tt := range map[string]struct {
 		throttle, service syncdomain.ActiveScope
 		trial, want       syncdomain.ScopeKey
 	}{
-		"the later time":                         {at(throttle, time.Second, 0), at(service, time.Minute, 0), throttle, service},
-		"the later time, the other way round":    {at(throttle, time.Minute, 0), at(service, time.Second, 0), service, throttle},
-		"a time to come before one that came":    {at(throttle, 0, 0), at(service, time.Second, 0), throttle, service},
-		"both came, a trial":                     {at(throttle, -time.Second, 0), at(service, 0, 0), service, service},
-		"both came, no trial":                    {at(throttle, -time.Second, 0), at(service, 0, 0), syncdomain.ScopeKey{}, throttle},
-		"a ramp's time is none OneDrive gave":    {at(throttle, time.Second, 0), at(service, time.Minute, 4), service, throttle},
-		"a member of a ramp beside another ramp": {at(throttle, time.Minute, 4), at(service, time.Second, 4), service, service},
+		"the later time":                        {at(throttle, time.Second, false), at(service, time.Minute, false), throttle, service},
+		"the later time, the other way round":   {at(throttle, time.Minute, false), at(service, time.Second, false), service, throttle},
+		"a time to come before one that came":   {at(throttle, 0, false), at(service, time.Second, false), throttle, service},
+		"both came, a trial":                    {at(throttle, -time.Second, false), at(service, 0, false), service, service},
+		"both came, no trial":                   {at(throttle, -time.Second, false), at(service, 0, false), syncdomain.ScopeKey{}, throttle},
+		"an opened scope has no time to come":   {at(throttle, time.Second, false), at(service, time.Minute, true), service, throttle},
+		"a member of one opened beside another": {at(throttle, time.Minute, true), at(service, time.Second, true), service, service},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

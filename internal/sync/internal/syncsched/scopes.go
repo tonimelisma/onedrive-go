@@ -26,7 +26,7 @@ func (s *Scheduler) PutScope(block *syncdomain.ActiveScope) {
 
 	previous, _ := lookupScope(s.active, blockKey(block))
 	s.active = upsertScope(s.active, block)
-	if block != nil && !sameButBatchProgress(&previous, block) {
+	if block != nil && previous != *block {
 		s.logScope(block)
 	}
 }
@@ -40,23 +40,13 @@ func blockKey(block *syncdomain.ActiveScope) syncdomain.ScopeKey {
 	return block.Key
 }
 
-// sameButBatchProgress reports whether two states of a scope differ at most in
-// how much of the released batch is outstanding, which changes with every
-// finished member and is not worth a record.
-func sameButBatchProgress(a, b *syncdomain.ActiveScope) bool {
-	x, y := *a, *b
-	x.BatchOutstanding, y.BatchOutstanding = 0, 0
-
-	return x == y
-}
-
 // logScope records an active block scope as it now stands.
 func (s *Scheduler) logScope(scope *syncdomain.ActiveScope) {
 	s.logger.Debug("active block scope",
 		slog.String("scope_key", scope.Key.String()),
 		slog.Duration("trial_interval", scope.TrialInterval),
 		slog.Time("next_trial", scope.NextTrialAt),
-		slog.Int("release_allowance", scope.ReleaseAllowance),
+		slog.Bool("opened", scope.Opened),
 		slog.Int("held", len(s.heldByScope[scope.Key])),
 	)
 }
@@ -122,7 +112,7 @@ func (s *Scheduler) MoveHeldTo(key syncdomain.ScopeKey) {
 
 // EarliestPauseTrialAt is the soonest next trial among the active scopes
 // that are a server pause work is held under: a target throttle (429) or
-// the service scope (503), with no release allowance yet. Permission and
+// the service scope (503), that no trial has opened. Permission and
 // quota scopes are not pauses: waiting does not clear them.
 func (s *Scheduler) EarliestPauseTrialAt() (time.Time, bool) {
 	s.checkOwner()
@@ -131,7 +121,7 @@ func (s *Scheduler) EarliestPauseTrialAt() (time.Time, bool) {
 	found := false
 	for i := range s.active {
 		scope := &s.active[i]
-		if !isPauseScope(scope.Key) || scope.ReleaseAllowance > 0 || len(s.heldByScope[scope.Key]) == 0 {
+		if !isPauseScope(scope.Key) || scope.Opened || len(s.heldByScope[scope.Key]) == 0 {
 			continue
 		}
 		if !found || scope.NextTrialAt.Before(earliest) {

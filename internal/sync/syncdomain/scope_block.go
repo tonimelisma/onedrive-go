@@ -10,9 +10,9 @@ type BlockScope struct {
 	Key           ScopeKey
 	TrialInterval time.Duration // current interval between trial actions
 	NextTrialAt   time.Time     // when to dispatch the next trial
-	// SlowStartThreshold is the release ramp's memory of the last 429
-	// (ActiveScope.SlowStartThreshold), persisted because one-shot passes
-	// and restarts rebuild the runtime from this row (R-6.8.24).
+	// SlowStartThreshold is what the scheduler's pace of the drive keeps of the
+	// last 429 (ActiveScope.SlowStartThreshold), persisted because one-shot
+	// passes and restarts rebuild the runtime from this row (R-6.8.24).
 	SlowStartThreshold int
 }
 
@@ -24,24 +24,15 @@ type ActiveScope struct {
 	TrialInterval time.Duration
 	NextTrialAt   time.Time
 
-	// ReleaseAllowance is the ramp position of a scope on probation: zero
-	// while the scope blocks, the size of the batch last released after a
-	// successful trial once it does not (R-6.8.24). Runtime-only; a restart
-	// starts a fresh trial.
-	ReleaseAllowance int
-	// BatchOutstanding is how many members of the last released batch have
-	// not finished yet. The batch's last member to finish releases the next,
-	// doubled batch; a due trial resets it, since a trial only fires when
-	// the ramp stalled.
-	BatchOutstanding int
-	// SlowStartThreshold is the ramp's memory of the last 429: half the
-	// batch size that drew it (at least the first batch). The next ramp
-	// doubles only up to it and grows by one batch member per batch from
-	// there (TCP slow start to ssthresh, then additive increase). Zero until
-	// a 429 has interrupted a ramp.
+	// Opened says that a trial succeeded: what waits for the scope goes out at
+	// the pace of its drive, and the scope ends with the last of it (R-6.8.24).
+	// Runtime-only; a restart starts a fresh trial.
+	Opened bool
+	// SlowStartThreshold is half the pace that drew the last 429, zero while
+	// none told: the drive's pace doubles up to it and grows slowly from there.
 	SlowStartThreshold int
 	// Generation counts the block activations of this scope in this run. A
-	// trial or probation member carries the generation it was released
+	// step released under the scope carries the generation it was released
 	// under, so an outcome from before a re-block is recognized as stale.
 	Generation uint64
 }

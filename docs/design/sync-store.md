@@ -410,9 +410,9 @@ The store persists three durable control authorities:
 - `observation_issues` for durable current-truth/content problems
 - `retry_work` for exact work that failed, and when it is tried again
 - `block_scopes` for shared blockers and trial timing, plus
-  `slow_start_threshold`, the release ramp's memory of where the last 429
-  stopped it (sync-engine.md "Release ramps", R-6.8.24): a one-shot pass and
-  a restart rebuild the runtime from this row, so the memory lives here
+  `slow_start_threshold`, half the pace that drew the last 429 (sync-engine.md "The
+  pace of a drive", R-6.8.24): a one-shot pass and a restart rebuild the runtime
+  from this row, so what is known of the limit lives here
 
 Supporting outcome mutations should stay separate by owner:
 

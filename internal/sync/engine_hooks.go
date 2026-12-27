@@ -139,7 +139,7 @@ func (h *engineHooks) runClock(wall syncdomain.RealClock) syncdomain.SyncClock {
 
 // workerPoolSize is how many workers a run's pools run with these hooks: the
 // configured transfer workers with the pool's floor, or one when serialized.
-// It is the ceiling a fresh plan's slow start doubles toward
+// It is the ceiling of a drive's pace
 // (R-6.8.25).
 func (h *engineHooks) workerPoolSize(transferWorkers int) int {
 	return syncexec.PoolWorkerCount(transferWorkers, h.serializeWorkers)

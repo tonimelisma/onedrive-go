@@ -35,9 +35,7 @@ type StepWork struct {
 	Trial           syncdomain.ScopeKey
 	TrialGeneration uint64
 	// AdmitAt is the engine-clock instant before which the dispatch loops
-	// keep the admitted step in the outbox: a member of a released ramp
-	// batch is spread over ReleaseBatchAdmissionWindow rather than sent in
-	// the instant of the release (R-6.8.24). Zero means now. Cleared when
+	// keep the admitted step in the outbox. Zero means now. Cleared when
 	// the step is dispatched or held.
 	AdmitAt time.Time
 

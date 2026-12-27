@@ -152,9 +152,8 @@ func (c *throttleWindowClient) wrap(inner *syncfixture.EngineMockClient) *syncfi
 }
 
 // throttleScopeTrace is the story of one scope across the passes of a run,
-// recorded from the engine's debug events: per pass, the sizes of the batches
-// released (a release of the whole scope counts as its last batch), and the
-// number of releases. The hook must never block (the recorder's channel
+// recorded from the engine's debug events: per pass, what the pace of its drive
+// was raised to, and the number of times the scope ended. The hook must never block (the recorder's channel
 // would, with nobody reading it), so it only appends under a mutex.
 type throttleScopeTrace struct {
 	key syncdomain.ScopeKey
@@ -163,26 +162,24 @@ type throttleScopeTrace struct {
 	pass     int
 	releases int
 	lines    []string
-	batches  [][]int
+	raised   [][]int
 }
 
 //nolint:gocritic // Value semantics match Listeners.DebugEvent, so the hook cannot mutate engine-owned events.
 func (tr *throttleScopeTrace) record(event syncdomain.EngineDebugEvent) {
-	if event.ScopeKey != tr.key {
+	if event.ScopeKey != tr.key && event.Type != engineDebugEventPaceRaised {
 		return
 	}
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
-	for len(tr.batches) < tr.pass {
-		tr.batches = append(tr.batches, nil)
-	}
-	line, isBatch := "", false
+	line := ""
 	if event.Type == engineDebugEventScopeReleased {
 		tr.releases++
-		line, isBatch = fmt.Sprintf("released(%d)", event.Count), true
+		line = fmt.Sprintf("released(%d)", event.Count)
 	}
-	if event.Type == engineDebugEventScopeBatchReleased {
-		line, isBatch = fmt.Sprintf("batch(%d)", event.Count), true
+	if event.Type == engineDebugEventPaceRaised {
+		line = fmt.Sprintf("raised(%d)", event.Count)
+		tr.raised[tr.pass-1] = append(tr.raised[tr.pass-1], event.Count)
 	}
 	if event.Type == engineDebugEventScopeActivated {
 		line = "activated"
@@ -194,15 +191,13 @@ func (tr *throttleScopeTrace) record(event syncdomain.EngineDebugEvent) {
 		return
 	}
 	tr.lines = append(tr.lines, line)
-	if isBatch {
-		tr.batches[tr.pass-1] = append(tr.batches[tr.pass-1], event.Count)
-	}
 }
 
 func (tr *throttleScopeTrace) beginPass() {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	tr.pass++
+	tr.raised = append(tr.raised, nil)
 	tr.lines = append(tr.lines, fmt.Sprintf("| pass %d:", tr.pass))
 }
 
@@ -276,14 +271,14 @@ func (run *throttledPassRun) requireSilentBeforeDeadline(t *testing.T, deadline 
 // backlog at once, the workers drained it through 429 after 429, and the
 // next trial repeated the flood: 22-28 requests a second, of which thousands
 // per five minutes were 429s, while about ten files were uploaded and the
-// scope was "released" 191 times in 15 minutes. Re-admission must ramp from
-// a bounded batch, doubling only up to half the batch that last drew a 429
-// and by one from there, a 429 inside the ramp must re-block, nothing may be
+// scope was "released" 191 times in 15 minutes. Re-admission must begin with
+// one step at a time, doubling only up to half the pace that last drew a 429
+// and slowly from there, a 429 on the way must re-block, nothing may be
 // sent to the drive before the Retry-After deadline (a run started before it
 // sends nothing), and the admitted work a (re)activation blocks must be
 // taken back before the workers reach it, so the 429s a throttling episode
 // costs stay bounded by the workers in flight when it hits.
-func TestRunOnce_ThrottledBacklogRampsInsteadOfFlooding(t *testing.T) {
+func TestRunOnce_AThrottledBacklogGoesOutAtThePaceOfTheDrive(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -342,20 +337,17 @@ func TestRunOnce_ThrottledBacklogRampsInsteadOfFlooding(t *testing.T) {
 
 	trace.mu.Lock()
 	defer trace.mu.Unlock()
-	releases, batches := trace.releases, trace.batches
+	releases, raised := trace.releases, trace.raised
 	t.Logf("scope trace: %s", strings.Join(trace.lines, " "))
 	output := logs.String()
 
-	// The ramp: the first throttled pass retires the flood and ramps
-	// nothing; the next pass ramps 4, 8, 16, 32 (one trial plus 29 fit the
-	// window of 50, the 429 lands in the batch of 32); the pass after
-	// remembers half of 32 and doubles only up to 16, then grows by one.
-	require.GreaterOrEqual(t, len(batches), 3, "trace: %v", batches)
-	assert.Empty(t, batches[0], "the first 429 interrupts no ramp")
-	assert.Equal(t, []int{4, 8, 16, 32}, batches[1], "the first ramp doubles from the first batch")
-	assert.Equal(t, []int{4, 8, 16, 17, 18}, batches[2], "the ramp after a 429 at 32 doubles up to 16 and then grows by one")
+	// Four workers are the first pass's pace when the window of 50 is used up.
+	// The next pass is at half of it after two uploads and at three after 32
+	// more, which draws the 429; the one after knows one as the threshold.
+	require.GreaterOrEqual(t, len(raised), 3)
+	assert.Equal(t, [][]int{{4}, {2, 3}, {2, 3}}, raised[:3])
 	assert.Equal(t, releases, strings.Count(output, "Resumed syncing"),
-		"\"Resumed syncing\" is said once per actual release, not per batch")
+		"\"Resumed syncing\" is said once per actual release, not per step")
 	assert.LessOrEqual(t, releases, 2, "the scope is removed when its last blocked row is released, not per trial")
 	assert.LessOrEqual(t, strings.Count(output, "OneDrive is limiting requests"), releases+1,
 		"one announcement per throttling episode (R-6.6.30)")
