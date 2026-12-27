@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -63,7 +64,6 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 
 	assert.Len(t, remote.deletes, 70, "only the confirmed set is deleted on OneDrive")
 	assert.Equal(t, 70, pass.report.HeldRemoteDeletes, "the deletes made after the user looked are held again")
-	assert.Nil(t, runner.confirmedHeldDeletes, "a confirmation is released by one plan only")
 	heldNow := heldDeletesOf(t, eng)
 	require.Len(t, heldNow, 70)
 	assert.Equal(t, "Docs/f071.txt", heldNow[0].Path)
@@ -74,7 +74,7 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 	err = stale.acceptHeldDeleteConfirmation(t.Context(), shown)
 	require.ErrorIs(t, err, ErrHeldDeletesChanged)
 	assert.Contains(t, err.Error(), "70 were shown, 70 are held now")
-	assert.Nil(t, stale.confirmedHeldDeletes, "a refused confirmation keeps nothing to release")
+	assert.Empty(t, stale.approved, "a refused confirmation approves nothing")
 	assert.Len(t, remote.deletes, 70)
 }
 
@@ -113,22 +113,75 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 
 	require.ErrorIs(t, confirm(shownBefore), ErrHeldDeletesChanged, "a delete was held after the user looked")
 	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate())
-	assert.Nil(t, rt.confirmedHeldDeletes)
+	assert.Empty(t, rt.approved)
 
 	require.NoError(t, confirm(syncdomain.ConfirmationOf(held)))
 	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a taken confirmation asks for the replan that applies it")
 
-	approved, err := rt.approvedHeldDeletes(ctx, RunOptions{})
-	require.NoError(t, err)
-	assert.ElementsMatch(t, held, approved, "the next plan releases exactly the confirmed set")
+	assert.Equal(t, map[syncdecide.ItemDelete]bool{
+		{ID: "item-a", From: syncdecide.OneDrive}: true, {ID: "item-b", From: syncdecide.OneDrive}: true,
+	}, rt.approved, "exactly the confirmed set")
 	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	planned, err := rt.runSteadyStateReplan(ctx, &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 	require.True(t, planned)
-	approved, err = rt.approvedHeldDeletes(ctx, RunOptions{})
-	require.NoError(t, err)
-	assert.Nil(t, approved, "the plan after it releases nothing")
+	assert.Empty(t, rt.approved, "these deletes are not wanted any more, as no such item is known")
+}
+
+// A confirmation belongs to each delete it named. A plan that never ran its steps
+// leaves the deletes confirmed for the next one; one whose file was put back is not
+// confirmed any more, so it is held again when the file goes once more; and what went
+// after the user looked is held in every plan. The store records the same.
+//
+// Validates: R-6.2.17, R-6.4.2
+func TestHeldDeleteConfirmation_StaysWithEachDeleteUntilItIsDoneOrNoLongerWanted(t *testing.T) {
+	t.Parallel()
+
+	remote := seedDeleteSafetyRemote(t, 200)
+	eng, syncRoot := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	remove := func(from, to int) {
+		for i := from; i < to; i++ {
+			require.NoError(t, os.Remove(deleteSafetyFilePath(syncRoot, i)))
+		}
+	}
+	remove(0, 70)
+	require.Equal(t, 70, runScenarioPass(t, eng).HeldRemoteDeletes)
+
+	ctx, end := eng.beginRun(t.Context(), syncdomain.SyncBidirectional)
+	defer func() { require.NoError(t, end(nil)) }()
+	flow := newEngineFlow(eng.flowInputs())
+	require.NoError(t, flow.acceptHeldDeleteConfirmation(ctx, syncdomain.ConfirmationOf(heldDeletesOf(t, eng))))
+	plan := func() (deletes, held int) {
+		t.Helper()
+		bl, err := eng.store.Load(ctx)
+		require.NoError(t, err)
+		runtime, err := flow.runCurrentPlan(ctx, bl, syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+
+		return runtime.Report.RemoteDeletes, runtime.Report.HeldRemoteDeletes
+	}
+	for _, step := range []struct {
+		name          string
+		change        func()
+		deletes, held int
+	}{
+		{"the first plan, whose steps never run", func() {}, 70, 0},
+		{"the plan that replaces it", func() {}, 70, 0},
+		{"many more go", func() { remove(70, 140) }, 70, 70},
+		{"one that was confirmed is back", func() {
+			require.NoError(t, os.WriteFile(deleteSafetyFilePath(syncRoot, 0), []byte("back"), 0o600))
+		}, 69, 70},
+		{"and goes again", func() { remove(0, 1) }, 69, 71},
+	} {
+		step.change()
+		deletes, held := plan()
+		assert.Equal(t, step.deletes, deletes, step.name)
+		assert.Equal(t, step.held, held, step.name)
+		assert.Len(t, heldDeletesOf(t, eng), step.held, step.name)
+	}
+	assert.Empty(t, remote.deletes)
 }
 
 // A confirmation that no running watch takes is refused, never kept for a

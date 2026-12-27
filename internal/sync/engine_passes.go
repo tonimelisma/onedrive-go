@@ -124,9 +124,7 @@ func hasEnded(ctx context.Context) bool {
 }
 
 // prepareAnotherPass makes the next pass an ordinary one over freshly observed
-// truth. It decides the full refresh again (the first pass's request is done)
-// and never releases held deletes: those were confirmed by the first pass, and
-// any held since are judged by the hold again.
+// truth. It decides the full refresh again: the first pass's request is done.
 func (rt *engineFlow) prepareAnotherPass(ctx context.Context, p *runPipeline, opts *RunOptions) error {
 	rt.loop.look.queued = true
 	var err error
@@ -136,7 +134,6 @@ func (rt *engineFlow) prepareAnotherPass(ctx context.Context, p *runPipeline, op
 	if opts.FullReconcile, err = rt.shouldRunFullRemoteRefresh(ctx, false); err != nil {
 		return err
 	}
-	opts.ConfirmDeletes = false
 	rt.logPassStarting(rt.loop.look.streak+2, p.mode, *opts)
 
 	return nil

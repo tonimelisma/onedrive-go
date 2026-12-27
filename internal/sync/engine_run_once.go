@@ -64,6 +64,10 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 		return nil, err
 	}
 
+	err = rt.approveRecorded(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
 	if opts.DryRun {
 		return e.runOnceDryRun(ctx, rt, bl, mode, opts, start)
 	}

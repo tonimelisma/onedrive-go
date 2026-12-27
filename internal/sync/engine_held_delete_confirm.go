@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -53,10 +54,9 @@ func (e *Engine) ConfirmHeldDeletes(ctx context.Context, confirmation syncdomain
 }
 
 // acceptHeldDeleteConfirmation checks confirmation against the held set the
-// store records now and, when it names exactly that set, keeps the set for the
-// run's next plan to release (approvedHeldDeletes). Any other set is refused,
-// so a delete held after the user looked is judged by the hold again rather
-// than confirmed unseen.
+// store records now and, when it names exactly that set, approves its deletes
+// (approve). Any other set is refused, so a delete held after the user looked is
+// judged by the hold again rather than confirmed unseen.
 func (flow *engineFlow) acceptHeldDeleteConfirmation(
 	ctx context.Context,
 	confirmation syncdomain.HeldDeleteConfirmation,
@@ -75,7 +75,9 @@ func (flow *engineFlow) acceptHeldDeleteConfirmation(
 	if !confirmation.Matches(held) {
 		return fmt.Errorf("%w: %d were shown, %d are held now", ErrHeldDeletesChanged, confirmation.Count, len(held))
 	}
-	flow.confirmedHeldDeletes = held
+	if err := flow.approve(ctx, held); err != nil {
+		return err
+	}
 	flow.deps.logger.Info("held deletes confirmed; the next pass applies them",
 		slog.Int("count", len(held)),
 		slog.String("held_set", confirmation.String()),
@@ -84,23 +86,42 @@ func (flow *engineFlow) acceptHeldDeleteConfirmation(
 	return nil
 }
 
-// approvedHeldDeletes is the held set this plan releases: the set a running
-// watch's user confirmed (acceptHeldDeleteConfirmation), until a plan stands, or the
-// recorded set a `sync --confirm-deletes` run confirms; nil releases nothing.
-func (flow *engineFlow) approvedHeldDeletes(ctx context.Context, opts RunOptions) ([]syncdomain.HeldDelete, error) {
-	if flow.confirmedHeldDeletes != nil {
-		return flow.confirmedHeldDeletes, nil
+// approve lets the deletes go that the user confirmed. Each stays confirmed until it is
+// done or no longer wanted (Decision.Approved), or the run ends. What went before them
+// on their sides has been looked at with them, so it no longer counts for the hold.
+func (flow *engineFlow) approve(ctx context.Context, held []syncdomain.HeldDelete) error {
+	if err := flow.deps.store.ClearDeleteLedger(ctx, heldDeleteSides(held)); err != nil {
+		return fmt.Errorf("sync: clearing the confirmed sides of the delete ledger: %w", err)
 	}
-	if !opts.ConfirmDeletes {
-		return nil, nil
-	}
-	approved, err := flow.deps.store.ListHeldDeletes(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("sync: reading the held deletes to confirm: %w", err)
-	}
-	flow.deps.logger.Debug("--confirm-deletes approves the held deletes", slog.Int("count", len(approved)))
+	flow.markApproved(held)
 
-	return approved, nil
+	return nil
+}
+
+func (flow *engineFlow) markApproved(held []syncdomain.HeldDelete) {
+	for i := range held {
+		flow.approved[syncdecide.ItemDelete{ID: held[i].ItemID, From: decideSide(held[i].Side)}] = true
+	}
+}
+
+// approveRecorded is a one-shot sync's --confirm-deletes: it confirms the recorded held
+// set. A dry run changes nothing in the store.
+func (flow *engineFlow) approveRecorded(ctx context.Context, opts RunOptions) error {
+	if !opts.ConfirmDeletes {
+		return nil
+	}
+	held, err := flow.deps.store.ListHeldDeletes(ctx)
+	if err != nil {
+		return fmt.Errorf("sync: reading the held deletes to confirm: %w", err)
+	}
+	flow.deps.logger.Debug("--confirm-deletes approves the held deletes", slog.Int("count", len(held)))
+	if opts.DryRun {
+		flow.markApproved(held)
+
+		return nil
+	}
+
+	return flow.approve(ctx, held)
 }
 
 // handleHeldDeleteConfirm answers one confirmation on the watch loop and, when

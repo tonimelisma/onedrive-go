@@ -48,7 +48,10 @@ type Decision struct {
 	Items   []*Item
 	Removed []Key
 	Held    []HeldDelete
-	Notes   []Note
+	// Approved are those of Policy.Approved that are still to be done: the item
+	// is gone from the one side and there on the other.
+	Approved map[ItemDelete]bool
+	Notes    []Note
 
 	seen *Seen
 }
@@ -56,7 +59,7 @@ type Decision struct {
 // Decide works out where every item belongs. When the result does not hold
 // together it returns an error and nothing may be saved or run.
 func Decide(seen *Seen, policy *Policy) (*Decision, error) {
-	d := &decider{Seen: seen, Decision: Decision{seen: seen}, policy: policy}
+	d := &decider{Seen: seen, Decision: Decision{seen: seen, Approved: map[ItemDelete]bool{}}, policy: policy}
 	for _, x := range slices.Clone(d.rows) {
 		d.agree(x)
 		d.merge(x)
@@ -74,7 +77,7 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 	if err := d.check(); err != nil {
 		return nil, err
 	}
-	d.Notes, d.approved = d.notes, policy.Approved
+	d.Notes, d.approved = d.notes, d.Approved
 	for _, x := range d.rows {
 		d.agree(x)
 		if x.was == nil || !reflect.DeepEqual(*x.was, x.Item) {
