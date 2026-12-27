@@ -76,10 +76,10 @@ const syncStoreDirPerm = 0o700
 type SyncStore struct {
 	db       *sql.DB
 	synced   *syncedCache
-	syncedMu stdsync.Mutex // guards the synced state and syncedStale (Load is called from multiple workers)
-	// syncedStale says that the store changed since the synced state was read.
-	syncedStale bool
-	logger      *slog.Logger
+	syncedMu stdsync.Mutex // guards synced and syncedAt (Load is called from multiple workers)
+	// syncedAt is how often the items had changed when synced was read.
+	syncedAt int64
+	logger   *slog.Logger
 	// nowFunc is the store's clock, given when the store is opened: the
 	// engine's run clock for the engine's store, the wall clock otherwise.
 	nowFunc func() time.Time

@@ -17,8 +17,8 @@ import (
 )
 
 // Load returns the store's synced state cache, reading the `synced` view on the
-// first call and after a commit that changed it (forgetCachedSyncedState). Every
-// call returns the same cache, which is
+// first call and when an item has changed since: the table counts its changes
+// itself (items_changed). Every call returns the same cache, which is
 // safe because SyncStore exclusively owns the database (sole-writer
 // pattern with SetMaxOpenConns(1)). Callers get the read-only view; only the
 // store writes the cache.
@@ -26,7 +26,11 @@ func (s *SyncStore) Load(ctx context.Context) (syncdomain.SyncedState, error) {
 	s.syncedMu.Lock()
 	defer s.syncedMu.Unlock()
 
-	if s.synced != nil && !s.syncedStale {
+	changes, err := s.itemsChanged(ctx) // before the view: a change after it is read again
+	if err != nil {
+		return nil, err
+	}
+	if s.synced != nil && s.syncedAt == changes {
 		return s.synced, nil
 	}
 
@@ -45,10 +49,19 @@ func (s *SyncStore) Load(ctx context.Context) (syncdomain.SyncedState, error) {
 	} else {
 		s.synced.swap(indexSyncedEntries(entries))
 	}
-	s.syncedStale = false
+	s.syncedAt = changes
 	s.logger.Debug("the synced state loaded", slog.Int("entries", len(entries)))
 
 	return s.synced, nil
+}
+
+// itemsChanged is how often an item was made, changed or removed.
+func (s *SyncStore) itemsChanged(ctx context.Context) (times int64, err error) {
+	if err = s.db.QueryRowContext(ctx, `SELECT times FROM items_changed`).Scan(&times); err != nil {
+		return 0, fmt.Errorf("syncstore: reading how often the items changed: %w", err)
+	}
+
+	return times, nil
 }
 
 const sqlLoadSyncedState = `SELECT item_id, path, parent_id, item_type,

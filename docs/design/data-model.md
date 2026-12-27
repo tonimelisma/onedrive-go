@@ -67,6 +67,7 @@ rebuildable runtime facts:
 | `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item`, `mtime` |
 | `lost_items` | Remembered items a full listing lacked after OneDrive lost changes, until OneDrive answers about them (R-2.15.3) | `item_id` |
 | `out_of_sight` | Paths here whose truth the last scan could not record, and since which look | `path` |
+| `items_changed` | How often a row of `items` was made, changed or removed | one row |
 
 What is remembered about an item (`retry_work`, `waiting_work`,
 `kept_local_folders`) is keyed by the item, so it goes where the item goes: a folder that gets another name
@@ -378,13 +379,20 @@ later than that may be in there; what goes missing afterwards is gone
 ([sync-decision.md](sync-decision.md), Recognize 3). A path leaves the table when
 a scan can record it again.
 
+## `items_changed`
+
+`items_changed` has one row with one number, `times`. Triggers on `items` raise it
+with every row that is made, changed or removed, in the transaction that does it.
+The store's cache of the synced state is read again when the number is another
+one than it was read at (`sync-store.md`).
+
 ## Schema Discipline
 
 `internal/sync/syncstore/schema.go` owns the canonical schema directly. Fresh DBs
 bootstrap that schema in one transaction, seed the zero-or-one-row
 `observation_state` table when absent, and reopen against the same shape.
 
-Existing DBs are trusted only when every table, index and view is exactly as
+Existing DBs are trusted only when every table, index, trigger and view is exactly as
 this version makes it. The store never migrates: a store whose generation
 marker names an older generation is rebuilt from scratch at engine startup
 (R-2.5.9, `sync-store.md`), one that names a newer generation is refused

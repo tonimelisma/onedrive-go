@@ -7,8 +7,7 @@ import (
 )
 
 // ForgetSyncedLocalCtime clears the stored inode change time of the
-// synced row at path, and nothing else, in the store and in the cached
-// synced state. A local delete's content check proved the file no longer holds
+// synced row at path, and nothing else. A local delete's content check proved the file no longer holds
 // what the row records while its stat facts may all still match, and a row
 // without a change time is one the next scan reads instead of trusting
 // (CanReuseSyncedHash). A path with no row is left alone.
@@ -21,7 +20,6 @@ func (s *SyncStore) ForgetSyncedLocalCtime(ctx context.Context, path string) err
 	if changedRows(result) > 0 {
 		s.logger.Debug("synced row's change time forgotten; the next scan reads the file", slog.String("path", path))
 	}
-	s.forgetCachedSyncedState()
 
 	return nil
 }

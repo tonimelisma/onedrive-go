@@ -29,6 +29,7 @@ what each side was last seen to hold of it, so that a decision
 |---|---|
 | `items` | one row per file or folder under its own number: the agreement, and per side (`l_`, `r_`) presence, place, version, temporary name, facts and begun step |
 | `remote_tree` | what OneDrive was last seen to hold, by OneDrive's ID and parent ID; `left_alone` marks what sync touches neither itself nor in it |
+| `items_changed` | how often a row of `items` was made, changed or removed, counted by triggers |
 | `local_state` | what the last scan and the watcher saw here, by path |
 | `out_of_sight` | the paths here whose truth the last scan could not record, with the look at which each went out of sight |
 | `synced`, `remote_state` | views over `items` and `remote_tree`, by path, for what reads the synced state by path; both name the index they find a folder's entries by, as SQLite takes a far slower one below an `OR` (`TestPathViews_FindAFoldersItemsByIndex`), and give the path a type, without which SQLite looks no path up in them (`TestPathViews_AreJoinedByPathThroughAnIndex`) |
@@ -150,7 +151,7 @@ artifacts, not a multisync cache.
 | Synced state, local observation truth, remote mirror truth, observation cursor/confidence, observation issues, retry work, and block scopes survive close/reopen as one restart authority. | `TestSyncStore_ReopenPreservesDurableRecoveryTruth` |
 | Dry-run current-plan scratch stores are temporary SQLite stores seeded from committed truth, read from the database in one transaction and never from the synced-state cache, and removed after preview planning. They carry every fact the plan is read from, unknown sizes and the old names of interrupted local moves included. | `TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp`, `TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache`, `TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom` |
 | Read-only status and derived-truth queries continue to depend on store-owned raw-authority helpers rather than ad hoc writable opens; shortcut status leaves the store through sync-owned status views instead of raw shortcut-root rows. | `TestReadDriveStatusSnapshot`, `TestReadPathTruthStatus_DerivesUnavailableTruthFromDurableAuthorities`, `TestQuerySyncState_UsesReadOnlyStatusSnapshotHelper`, `TestStatusCommand_UnreadableStateStoreIsReportedAsUnavailable`, `TestBuildChildStatusDrive_RendersLifecycleState` |
-| The synced-state cache stays the one object callers hold across reloads, and a decision is made from the store, not from the cache. | `TestStoreItems_AHeldViewFollowsAFolderThatMoves`, `TestSteps_ADecisionReadsTheStoreNotTheRunsCache` |
+| The synced-state cache stays the one object callers hold across reloads, is read again exactly when an item has changed, and a decision is made from the store, not from the cache. | `TestLoad_FollowsEveryWriteToTheItems`, `TestLoad_ReadsNothingAgainWhileNoItemChanged`, `TestStoreItems_AHeldViewFollowsAFolderThatMoves`, `TestSteps_ADecisionReadsTheStoreNotTheRunsCache` |
 | A look returns what is not settled, with its surroundings, in one transaction that takes no write lock; the engine holds no SQL or table name of it. | `TestStoreItems_APartOfTheDriveDecidesAsTheWholeDoes`, `TestStoreItems_ARowThatCannotBeReadEndsTheLook`, `TestReadLook_ReadsWhileAnotherConnectionHoldsTheWriteLock` |
 | A folder re-created online (new item ID, same path) stays the item it was, and uploads land in the live folder; a full rescan where every item has a new ID plans no transfers (R-2.10.49). | `TestRunOnce_FolderRecreatedOnlineRebindsAndUploadsIntoTheNewItem`, `TestRunOnce_FullRescanWithEveryFolderReboundPlansNoTransfers` |
 | One observation window converges to the same remote_state whatever its order: swaps, renames onto a freed name, create-before-move-away, delete and re-create across pages, a folder moved out of a deleted folder, and a full rescan that lists only the replacement raise no remote name twin (R-2.12.7). | `TestCommitObservation_PathSwapInOneWindow`, `TestCommitObservation_CreateAtPathBeforeOccupantRenamedAway`, `TestCommitObservation_DeleteAndRecreateSamePathAcrossPages`, `TestCommitObservation_FolderMovedOutOfADeletedFolderKeepsItsSubtree`, `TestCommitObservation_RepeatedItemInOneWindowUsesItsLastObservation`, `TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart`, `TestCommitObservation_WindowResultIsOrderIndependent`, `TestStoreItems_AWindowAppliesInAnyOrder`, `TestRunOnce_FullRescanWithItemReplacedAtSamePath` |
@@ -824,11 +825,16 @@ The cache (`syncedCache`, `synced_cache.go`) is a copy of the `synced`
 view, and only the store writes it. `Load` hands every run the same cache as a
 `syncdomain.SyncedState`, whose lookups return entries by value, so no holder
 can change an entry another holder reads. A transaction that changed an item
-marks the cache stale after its commit (`forgetCachedSyncedState`), and the next
-`Load` reads the view again and swaps the indexes in place, because watch holds
-its startup view for the whole run
-(`TestStoreItems_AHeldViewFollowsAFolderThatMoves`). Nothing that can fail
-follows `COMMIT`, so an error from a write always means nothing was committed.
+does not have to say so: triggers on `items` count its changes in
+`items_changed`, in the same transaction, and `Load` compares that number with
+the one the cache was read at. When it differs, `Load` reads the view again and
+swaps the indexes in place, because watch holds its startup view for the whole
+run (`TestLoad_FollowsEveryWriteToTheItems`,
+`TestStoreItems_AHeldViewFollowsAFolderThatMoves`). A poll or a scan that
+changed no item reads nothing again
+(`TestLoad_ReadsNothingAgainWhileNoItemChanged`). The cache is worth its copy: at
+100,000 files on a 4-core cloud host reading the view takes 0.8 s and finding
+one path in the table 0.04 ms, and a scan asks about every file at least twice.
 No decision is made from the cache: a look reads the store
 (`TestSteps_ADecisionReadsTheStoreNotTheRunsCache`).
 `CheckCacheConsistencyForTest` compares every field of every entry with the table and

@@ -82,7 +82,6 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: committing a decision: %w", err)
 	}
-	s.forgetCachedSyncedState()
 	s.logger.Debug("decision saved", slog.Int("items", len(d.Items)), slog.Int("removed", len(d.Removed)),
 		slog.Int("out_of_sight", len(hidden)))
 
@@ -341,14 +340,6 @@ func scanOne[T any](rows *sql.Rows) (one T, err error) {
 	}
 
 	return one, err
-}
-
-// forgetCachedSyncedState makes the next Load read the synced state again, for
-// everyone who holds it.
-func (s *SyncStore) forgetCachedSyncedState() {
-	s.syncedMu.Lock()
-	defer s.syncedMu.Unlock()
-	s.syncedStale = true
 }
 
 // localFacts are what a local row tells of an entry here.

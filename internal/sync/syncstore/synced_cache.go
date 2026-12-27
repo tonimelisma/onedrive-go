@@ -31,7 +31,7 @@ func indexSyncedEntries(entries []*syncdomain.SyncedEntry) syncedIndexes {
 
 // syncedCache is the store's in-memory copy of the `synced` view, and the
 // syncdomain.SyncedState every run holds. Only the store writes it, by a
-// Load after a commit (forgetCachedSyncedState). Holders keep the same *syncedCache for a whole
+// Load after an item changed. Holders keep the same *syncedCache for a whole
 // run (watch keeps its startup one), which is why a reload swaps the indexes
 // in place instead of replacing the object.
 type syncedCache struct {

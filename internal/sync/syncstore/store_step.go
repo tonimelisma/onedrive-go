@@ -65,7 +65,6 @@ func (s *SyncStore) NoteStep(ctx context.Context, step *syncdecide.Step, note *s
 // what it had made so far.
 func (s *SyncStore) takeBack(ctx context.Context, step *syncdecide.Step) error {
 	s.logStep("note of a step taken back", step, step.Before.Facts.ID)
-	defer s.forgetCachedSyncedState()
 	made := "" // stays so when the step made nothing
 	if note := step.Before.Begun; step.Kind == syncdecide.Make && step.Side == syncdecide.OneDrive && note != nil {
 		made = note.Facts.ID
@@ -129,7 +128,6 @@ func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecid
 	if err = tx.Commit(); err != nil {
 		return item, fmt.Errorf("syncstore: committing an item taken out: %w", err)
 	}
-	s.forgetCachedSyncedState()
 	s.logger.Debug("item taken out", slog.Int64("item", int64(item.Key)), slog.String("item_id", itemID))
 
 	return item, nil
@@ -137,7 +135,6 @@ func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecid
 
 // PutItem puts back an item as it was before TakeItem.
 func (s *SyncStore) PutItem(ctx context.Context, item *syncdecide.Item) error {
-	defer s.forgetCachedSyncedState()
 	s.logger.Debug("item put back", slog.Int64("item", int64(item.Key)), slog.String("item_id", item.Sides[syncdecide.OneDrive].Facts.ID))
 
 	return saveItemTx(ctx, s.db, item)
@@ -185,7 +182,6 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 	if err != nil {
 		return err
 	}
-	s.forgetCachedSyncedState()
 	if anothers {
 		s.logStep("step refused: the item it left is another one's", c.Step, c.Result.Facts.ID)
 
