@@ -376,7 +376,6 @@ func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 		drained,
 		[]*MountReport{mountReport(wr.mount, event.report, event.err)},
 		watchParentAckers(runners),
-		childWork,
 	)
 	if err != nil {
 		return err

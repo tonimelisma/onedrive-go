@@ -106,7 +106,7 @@ func (o *Orchestrator) applyWatchMountSet(
 		return stopped, 0, nil, err
 	}
 	o.reportShortcutCleanup(o.purgeAndAcknowledgeShortcutChildArtifacts(
-		ctx, decisions.CleanupChildren, watchParentAckers(runners), childWork))
+		ctx, decisions.CleanupChildren, watchParentAckers(runners)))
 	started, startResults := o.startMissingWatchRunners(ctx, runners, runnable, decisions.Mounts, mode, opts, runnerEvents, childWork)
 	o.setControlMountIDs(sortedRunnerMountIDs(runners))
 

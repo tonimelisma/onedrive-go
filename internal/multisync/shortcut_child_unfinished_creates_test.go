@@ -63,12 +63,12 @@ func TestShortcutCleanupRemovesTheEmptyFileOfAnUnfinishedUpload(t *testing.T) {
 	}})
 	require.NoError(t, err)
 	ackers := map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{
-		ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
-			return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+		ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) error {
+			return nil
 		},
 	}}
 	purge := func() error {
-		return orch.purgeAndAcknowledgeShortcutChildArtifacts(t.Context(), cleanups, ackers, newParentChildWorkSnapshots())
+		return orch.purgeAndAcknowledgeShortcutChildArtifacts(t.Context(), cleanups, ackers)
 	}
 
 	err = purge()

@@ -227,24 +227,19 @@ func (c *oneShotChildRuns) runChildrenForParent(
 	}
 
 	parentAckers := c.parentAckersFor(parentID)
-	if purgeErr := c.orchestrator.purgeAndAcknowledgeShortcutChildArtifacts(
-		ctx,
-		decisions.CleanupChildren,
-		parentAckers,
-		c.cache,
-	); purgeErr != nil {
+	finalized, finalizeErr := c.orchestrator.finalizeSuccessfulFinalDrainMounts(ctx, decisions.Mounts, childReports, parentAckers)
+	if finalizeErr != nil {
+		c.appendReports(mountReport(parent, nil, fmt.Errorf("finish removing shortcuts: %w", finalizeErr)))
+	}
+	// What the drive asks for by now has the cleanup of the shortcuts it just released.
+	cleanups, purgeErr := shortcutChildArtifactCleanups(parentID, c.cache.latestFor(parentID).CleanupCommands)
+	if purgeErr == nil {
+		purgeErr = c.orchestrator.purgeAndAcknowledgeShortcutChildArtifacts(ctx, cleanups, parentAckers)
+	}
+	if purgeErr != nil {
 		// The report is the user-facing channel for this failure; logging it
 		// at WARN as well would print it twice.
 		c.appendReports(mountReport(parent, nil, fmt.Errorf("clean up removed shortcuts: %w", purgeErr)))
-	}
-	if finalized, finalizeErr := c.orchestrator.finalizeSuccessfulFinalDrainMounts(
-		ctx,
-		decisions.Mounts,
-		childReports,
-		parentAckers,
-		c.cache,
-	); finalizeErr != nil {
-		c.appendReports(mountReport(parent, nil, fmt.Errorf("finish removing shortcuts: %w", finalizeErr)))
 	} else if finalized {
 		c.orchestrator.logger.Info("Finished removing shortcuts",
 			slog.String("drive", parent.label()),

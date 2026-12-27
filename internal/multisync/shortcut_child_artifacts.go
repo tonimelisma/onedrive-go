@@ -99,7 +99,6 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 	ctx context.Context,
 	cleanups []shortcutChildArtifactCleanup,
 	parentAckers map[mountID]shortcutChildAckHandle,
-	childWork *parentChildWorkSnapshots,
 ) error {
 	var errs []error
 	purged := make([]shortcutChildArtifactCleanup, 0, len(cleanups))
@@ -116,7 +115,7 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 		}
 		purged = append(purged, cleanup)
 	}
-	errs = append(errs, o.acknowledgeShortcutChildArtifactCleanups(ctx, purged, parentAckers, childWork))
+	errs = append(errs, o.acknowledgeShortcutChildArtifactCleanups(ctx, purged, parentAckers))
 
 	return errors.Join(errs...)
 }
@@ -133,7 +132,6 @@ func (o *Orchestrator) acknowledgeShortcutChildArtifactCleanups(
 	ctx context.Context,
 	cleanups []shortcutChildArtifactCleanup,
 	parentAckers map[mountID]shortcutChildAckHandle,
-	childWork *parentChildWorkSnapshots,
 ) error {
 	var errs []error
 	for _, cleanup := range cleanups {
@@ -144,16 +142,14 @@ func (o *Orchestrator) acknowledgeShortcutChildArtifactCleanups(
 				"acknowledge parent cleanup: parent mount %s is unavailable for child artifact cleanup acknowledgement", parentID))
 			continue
 		}
-		snapshot, err := acker.AcknowledgeChildArtifactsPurged(ctx, syncshortcut.ShortcutChildArtifactCleanupAck{
+		if err := acker.AcknowledgeChildArtifactsPurged(ctx, syncshortcut.ShortcutChildArtifactCleanupAck{
 			Ref: cleanup.ackRef,
-		})
-		if err != nil {
+		}); err != nil {
 			o.debugArtifactCleanup("the drive did not record that its removed shortcut is cleaned up", cleanup,
 				slog.Any("error", err))
 			errs = append(errs, fmt.Errorf("acknowledge child artifact cleanup for mount %s: %w", cleanup.mountID, err))
 			continue
 		}
-		childWork.receive(parentID, snapshot)
 		o.debugArtifactCleanup("the drive recorded that its removed shortcut is cleaned up", cleanup)
 	}
 	return errors.Join(errs...)
