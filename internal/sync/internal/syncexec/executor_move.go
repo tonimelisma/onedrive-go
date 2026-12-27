@@ -66,6 +66,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 	if err := e.note(ctx, work, note); err != nil {
 		return e.failed(work, fmt.Errorf("recording the move of %s: %w", work.OldPath, err), syncdomain.PermissionCapabilityUnknown)
 	}
+	asKnown := e.isAsKnown(work, source)
 	renamed, err := e.renameLocal(ctx, work, source, dest, isLocalSpellingOnlyMove(work.OldPath, work.Path))
 	if err != nil {
 		if errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
@@ -93,7 +94,21 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 
 	e.logger.Debug("local move complete", slog.String("from", work.OldPath), slog.String("to", work.Path))
 
+	if !asKnown {
+		renamed = nil
+	}
+
 	return movedHere(work, renamed)
+}
+
+// isAsKnown reports whether the file at source still has the change time the
+// step was decided from. One that was edited since carries the edit along, also
+// where its size and time say nothing, so its move must not vouch for it. An edit
+// in the moment between this look and the rename is the one it cannot see.
+func (e *Executor) isAsKnown(work *StepWork, source string) bool {
+	info, err := e.syncTree.Lstat(source)
+
+	return err == nil && syncdomain.FileChangeTime(info) == work.Step.Before.Facts.ChangeTime
 }
 
 // movedHere is what a rename left: what was known of the entry, and the change
@@ -105,7 +120,8 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 // (synctree.Root.RenameNoReplace), so an edit made since then has a later one,
 // also when it set the file's time back. It is taken only from the entry that
 // has the moved file's identity. Otherwise, as after a second rename that
-// respelled the name, the recorded facts stay as they were, which the next scan
+// respelled the name or of a file that is not as known (renamed is nil), the
+// recorded facts stay as they were, which the next scan
 // re-reads instead of trusting.
 func movedHere(work *StepWork, renamed os.FileInfo) Outcome {
 	moved := Outcome{Facts: work.Step.Before.Facts}

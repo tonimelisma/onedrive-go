@@ -365,6 +365,33 @@ func TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending(
 	assert.Equal(t, "hash-before-the-local-edit", work.result(o.Facts, 1).Facts.Hash, "the step must not claim the edit is synced")
 }
 
+// Another file at the old name that holds other content than was known is no
+// move's source, and the answer names what was found and where, so that the next
+// look reads the file whatever its size and times say.
+//
+// Validates: R-2.2.4
+func TestExecutor_LocalMove_AnotherFileWithOtherContentIsReadAgain(t *testing.T) {
+	t.Parallel()
+
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	syncfixture.WriteExecTestFile(t, syncRoot, "old-name.txt", "mine")
+	identity, err := syncfixture.MustOpenSyncTree(t, syncRoot).IdentityNoFollow("old-name.txt")
+	require.NoError(t, err)
+
+	o := NewExecution(cfg).ExecuteMove(t.Context(), (&StepForTest{
+		Does: LocalMoveForTest, Path: "new-name.txt", OldPath: "old-name.txt",
+		Local: &HereForTest{
+			ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.HashContentQuickXor(t, "old1"),
+			LocalDevice: identity.Device, LocalInode: identity.Inode ^ 1, LocalHasIdentity: true,
+		},
+	}).Work())
+	var changed *LocalContentChangedError
+	require.ErrorAs(t, o.Err, &changed)
+	assert.Equal(t, "old-name.txt", changed.Path)
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.FileExists(t, filepath.Join(syncRoot, "old-name.txt"))
+}
+
 // Validates: R-2.8.10
 //
 // A local move never fabricates its destination's parent: planning
@@ -1306,6 +1333,8 @@ func TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition
 	o := e.ExecuteUpload(t.Context(), action.Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	var changed *LocalContentChangedError
+	require.ErrorAs(t, o.Err, &changed, "the next look reads the file")
 	assert.Equal(t, syncdomain.PermissionCapabilityLocalRead, o.Capability)
 }
 
