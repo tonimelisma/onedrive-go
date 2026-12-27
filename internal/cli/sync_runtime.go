@@ -103,7 +103,7 @@ func standaloneMountStartupFailure(
 	result := multisync.MountStartupResult{
 		SelectionIndex: selectionIndex,
 		Status:         multisync.MountStartupFatal,
-		Err:            err,
+		Err:            &driveSettingsError{err: err},
 	}
 	if rd != nil {
 		result.Identity = multisync.MountIdentity{
@@ -217,6 +217,7 @@ func runSyncDaemon(ctx context.Context, run *syncDaemonRun) (err error) {
 		Logger:                 logger,
 		ControlSocketPath:      run.controlSocketPath,
 		StartWarning:           watchStartWarning(cc),
+		DescribeStartFailure:   watchStartFailure,
 		DebugEventHook:         debugEventHook,
 		ActivityHook:           activity.Hook(console.Activity),
 		ProgressHook:           console.ProgressHook(),

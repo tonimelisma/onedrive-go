@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
@@ -141,7 +143,7 @@ func TestFormatWatchStartupError_ExitStatusFollowsSharedCause(t *testing.T) {
 
 	assert.Equal(t, "Drive 0 could not start syncing: create drive session: graph: not logged in",
 		startupErr(signIn).Error(), "the multisync summary names the drive and the cause")
-	assert.Equal(t, "create drive session: graph: not logged in; run 'onedrive-go login' first", formatWatchStartupError(startupErr(signIn)).Error())
+	assert.Equal(t, "create drive session: graph: not logged in. Run 'onedrive-go login' first.", formatWatchStartupError(startupErr(signIn)).Error())
 }
 
 // A drive without its ID on OneDrive is named, with the one command that asks
@@ -163,7 +165,7 @@ func TestUnknownDriveError_NamesTheDriveAndTheCommandThatSetsItUp(t *testing.T) 
 			Results: []multisync.MountStartupResult{{Status: multisync.MountStartupFatal, Err: err}},
 		}}
 
-		assert.Equal(t, "create drive session: no OneDrive drive ID is recorded for "+drive+"; to set it up again, run: "+command,
+		assert.Equal(t, "create drive session: no OneDrive drive ID is recorded for "+drive+". To set it up again, run: "+command,
 			formatWatchStartupError(startupErr).Error())
 		assert.Equal(t, "Error: onedrive-go doesn't know the drive ID OneDrive gave "+drive+
 			". To set it up again, run: "+command, commandErrorText(err, false))
@@ -200,4 +202,51 @@ func TestFormatWatchStartupError_KeepsAPanicTheErrorCarries(t *testing.T) {
 	assert.Contains(t, formatted.Error(), "boom", "the panic's message is kept")
 	assert.Contains(t, formatted.Error(), "not logged in", "the presented startup message stays")
 	assert.Equal(t, exitFailure, commandExitCode(formatted, false))
+}
+
+// What a running watch tells status to do about a drive that did not start is for its
+// cause: a failure that lasts until the user acts names the act, and only one that can
+// pass is left to the watch, which does not read the settings again by itself.
+//
+// Validates: R-2.3.3, R-2.5.5, R-6.6.22
+func TestWatchStartFailure_TheAdviceIsForTheCause(t *testing.T) {
+	t.Parallel()
+
+	drive := driveid.MustCanonicalID("personal:user-example-com")
+	settings := standaloneMountStartupFailure(0, &config.ResolvedDrive{CanonicalID: drive}, errors.New("sync_dir is a file"))
+	for name, tt := range map[string]struct {
+		err    error
+		cause  string
+		advice string
+	}{
+		"damaged store": {
+			&syncstore.StateStoreIncompatibleError{Reason: syncstore.StateStoreIncompatibleReasonCorrupt},
+			"its database file is damaged",
+			"onedrive-go drive reset-sync-state --drive 'personal:user-example-com'",
+		},
+		"signed out": {graph.ErrNotLoggedIn, "its account needs a new sign-in", "Run 'onedrive-go login' first."},
+		"not set up": {
+			&driveops.UnknownDriveError{Drive: drive},
+			"it is not set up completely", "To set it up again, run: onedrive-go login",
+		},
+		"bad settings": {settings.Err, "its settings or its sync folder can't be used", watchReadsSettingsAgain},
+		"full disk":    {syscall.ENOSPC, "the local disk is full", watchKeepsTrying},
+		"no sync folder": {
+			syncdomain.ErrMountRootUnavailable,
+			"its sync folder is missing, is another folder or can't be read", watchKeepsTrying,
+		},
+		"another error": {errors.New("personal:user-example-com is odd"), "an error stopped it", watchKeepsTrying},
+	} {
+		result := settings
+		result.Err = fmt.Errorf("create sync engine: %w", tt.err)
+
+		failure := watchStartFailure(&result)
+		assert.Contains(t, failure.Action, tt.advice, name)
+		assert.Contains(t, failure.Cause, tt.cause, name)
+		assert.NotContains(t, failure.Cause, drive.String(), "%s: the ID of a drive is for --verbose", name)
+		assert.Equal(t, result.Err.Error(), failure.Detail, name)
+		if tt.advice != watchKeepsTrying {
+			assert.NotContains(t, failure.Action, watchKeepsTrying, name)
+		}
+	}
 }

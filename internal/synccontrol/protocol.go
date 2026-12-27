@@ -106,6 +106,17 @@ type ConfirmDeletesRequest struct {
 type StatusResponse struct {
 	OwnerMode OwnerMode `json:"owner_mode"`
 	Mounts    []string  `json:"mounts"`
+	// StartFailures names each mount that should sync and did not start, by mount ID.
+	StartFailures map[string]StartFailure `json:"start_failures,omitempty"`
+}
+
+// StartFailure is why a mount did not start and what to do about it, in the words of
+// the sync that judged the failure. Detail is the error itself, which can name a drive by
+// its ID.
+type StartFailure struct {
+	Cause  string `json:"cause"`
+	Action string `json:"action,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
 type MutationResponse struct {

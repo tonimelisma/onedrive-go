@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 
@@ -326,6 +327,20 @@ func (o *Orchestrator) setControlMountIDs(ids []string) {
 	// Never nil: a sync that holds no drive (every one paused) says so.
 	o.controlMounts = append([]string{}, ids...)
 	o.statusMu.Unlock()
+}
+
+// setControlStartFailures records why the mounts that do not run did not start.
+func (o *Orchestrator) setControlStartFailures(failures map[string]synccontrol.StartFailure) {
+	o.statusMu.Lock()
+	o.controlStartFailures = maps.Clone(failures)
+	o.statusMu.Unlock()
+}
+
+func (o *Orchestrator) controlStartFailuresNow() map[string]synccontrol.StartFailure {
+	o.statusMu.RLock()
+	defer o.statusMu.RUnlock()
+
+	return o.controlStartFailures
 }
 
 // controlMountIDs is what setControlMountIDs last recorded: nil before the
