@@ -7,7 +7,7 @@ import (
 )
 
 // ForgetSyncedLocalCtime clears the stored inode change time of the
-// synced row at path, and nothing else. A local delete's content check proved the file no longer holds
+// synced row at path, and nothing else. A step's content check proved the file no longer holds
 // what the row records while its stat facts may all still match, and a row
 // without a change time is one the next scan reads instead of trusting
 // (CanReuseSyncedHash). A path with no row is left alone.

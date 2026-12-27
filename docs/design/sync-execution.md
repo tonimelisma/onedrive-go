@@ -167,7 +167,10 @@ precondition proved the source, and a rename preserves content, size, mtime and
 identity. The one fact a rename changes is a file's inode change time (Linux
 filesystems update it), so the executor records the one the rename gave it, which
 `Root.Rename` and `Root.RenameNoReplace` read before they flush the folders, when
-that entry still has the moved file's identity (`movedHere`,
+that entry still has the moved file's identity and, just before the rename, still
+had the change time known of it (`isAsKnown`). The move takes a file along that was
+edited since the look, and does not vouch for it, so the next scan reads it
+(`TestRunOnce_AnEditOfAFileAboutToBeMovedIsUploaded`; `movedHere`,
 `TestRunOnce_AppliedMoveLeavesTheSyncedStateCurrent`,
 `TestRunOnce_AnEditOfAFileJustMovedIsUploaded`). A move on OneDrive says
 nothing about content, so an edit waiting on either side still waits after it.
@@ -741,16 +744,23 @@ Local delete keeps the ordinary per-item safety rule:
   return a stale-precondition/superseded outcome so the engine replans from
   current truth without retrying that exact old delete
 - a content hash that no longer matches the synced state is a proven change
-  (`LocalContentChangedError`), which its stat facts may not show (a damaged
-  block keeps size, times and identity): beside superseding the delete, the
-  engine clears that synced row's stored change time
-  (`SyncStore.ForgetSyncedLocalCtime`, in `forgetLocalCtimeProvenChanged`
-  next to the remote-item-gone record), so the next scan reads the file
-  instead of trusting the row (R-2.2.4) and plans the local edit it is, a
+  (below), so the next look plans the local edit it is, a
   re-upload beside a remote delete, rather than the same delete until it is
   parked (`TestRunOnce_ALocalDeleteRefusedForAnUnseenChangePlansTheLocalEditNext`).
   A refusal for a row with no hash of either side proves
   nothing about content and records nothing
+
+Every check before a step that reads a local file's content, of a download's
+target, a delete's or an upload's file and another file found at a move's old name,
+has one answer when it finds other content than was known: `LocalContentChangedError`
+(`StepWork.holdsOtherContent`). The file's stat facts may not show the change (a
+damaged block keeps size, times and identity), so beside superseding the step
+the engine clears that synced row's stored change time
+(`SyncStore.ForgetSyncedLocalCtime`, in `forgetLocalCtimeProvenChanged`
+next to the remote-item-gone record), and the next scan reads the file instead
+of trusting the row (R-2.2.4, R-2.2.5). Refused without that, the step would come back at
+every pass and each side would keep its own version
+(`TestRunOnce_AMissedEditThatACheckFindsIsReadByTheNextLook`).
 
 Verification and removal are bound to one inode. `DeleteLocalFile`
 hands `synctree.RemoveVerifiedRegularFile` a verify function that hashes through the
