@@ -126,7 +126,8 @@ func (w *RootWatch) Run(ctx context.Context) error {
 }
 
 // poll lists the root once, hands over what it saw and returns how long to wait
-// for the next. Its error ends the watch: a listing that failed is tried again.
+// for the next. Its error ends the watch: a listing that failed is tried again,
+// unless it needs a sign-in, which the user has to make.
 func (w *RootWatch) poll(ctx context.Context, interval time.Duration) (time.Duration, error) {
 	// Before the wake signals are dropped and the poll's start is taken: what
 	// happened during the wait is in what this poll sees.
@@ -137,7 +138,7 @@ func (w *RootWatch) poll(ctx context.Context, interval time.Duration) (time.Dura
 
 	batch, err := w.observe(ctx)
 	if err != nil {
-		if syncdomain.RunEnded(ctx, err) {
+		if syncdomain.RunEnded(ctx, err) || graph.SignInReason(err) != "" {
 			return 0, err
 		}
 		w.failures++

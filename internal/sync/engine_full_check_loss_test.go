@@ -102,6 +102,7 @@ func newLossyDrive(t *testing.T, shared bool, total int) *lossyDrive {
 		return items, page.DeltaLink, nil
 	}
 	d.eng, d.root = newTestEngineInDirWith(t, t.Context(), client, t.TempDir(), func(in *engineInputs) {
+		in.DriveVerifier = client
 		if shared {
 			in.RemoteRootItemID, in.RemoteRootDeltaCapable = lossyFolder, true
 		}

@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
@@ -286,11 +288,8 @@ func fatalResultError(r *syncexec.Completion) error {
 	return &fatalCompletionError{path: r.Path, err: r.Err}
 }
 
-// applyFatalAuthEffects marks the account as needing a sign-in for the first
-// fatal 401 of a run. The mark is a catalog update under the config lock,
-// whose wait the config package bounds. It records what already happened, so
-// it runs on a context detached from the run's cancel: a shutdown that
-// arrives with the 401 must not lose the mark.
+// applyFatalAuthEffects marks the account as needing a sign-in
+// (markSignInRequired) for the first fatal 401 of a run.
 func (flow *engineFlow) applyFatalAuthEffects(
 	ctx context.Context,
 	r *syncexec.Completion,
@@ -310,30 +309,31 @@ func (flow *engineFlow) applyFatalAuthEffects(
 		syncdomain.ScopeKey{},
 	)
 
-	// The mark goes on the engine's own account, by canonical ID: another
-	// account at the same address keeps its own sign-in state.
-	if account := flow.cfg.accountCanonicalID; !account.IsZero() {
-		// Recorded even when the run is stopping, so a shutdown does not
-		// lose it, under the one detached-wait helper and a bound past the
-		// catalog lock's own wait.
-		if err := syncexec.RunDetachedStoreAccess(ctx, authRequirementMarkTimeout, func(markCtx context.Context) error {
-			return config.MarkAccountAuthRequired(markCtx, flow.cfg.dataDir, account, graph.SignInReason(r.Err))
-		}); err != nil {
-			fields := append([]any{}, logFields...)
-			fields = append(fields,
-				slog.String("account", account.String()),
-				slog.Any("error", err),
-			)
-			flow.deps.logger.Warn("Could not record that sign-in is required; status may not show it until the next sync",
-				fields...)
-		}
-	}
+	markSignInRequired(ctx, flow.deps.logger, flow.cfg.dataDir, flow.cfg.accountCanonicalID, graph.SignInReason(r.Err))
 
 	// Debug only: the returned fatalCompletionError is the user-facing
 	// report, printed once by the CLI as a sign-in message.
 	flow.deps.logger.Debug("authentication required: sync stopping",
 		logFields...,
 	)
+}
+
+// markSignInRequired records in the catalog that the engine's own account, found
+// by its canonical ID, must sign in again: another account at the same address
+// keeps its own sign-in state. It records what already happened, so it runs on a
+// context detached from the run's cancel, and a stop that arrives with the
+// failure does not lose the mark.
+func markSignInRequired(
+	ctx context.Context, logger *slog.Logger, dataDir string, account driveid.CanonicalID, reason authstate.Reason,
+) {
+	if err := syncexec.RunDetachedStoreAccess(ctx, authRequirementMarkTimeout, func(markCtx context.Context) error {
+		return config.MarkAccountAuthRequired(markCtx, dataDir, account, reason)
+	}); err != nil {
+		logger.Warn("Could not record that sign-in is required; status may not show it until the next sync",
+			slog.String("account", account.String()),
+			slog.Any("error", err),
+		)
+	}
 }
 
 // recordRetryWork records a failure's retry_work and returns the row the
