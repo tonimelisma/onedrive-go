@@ -32,6 +32,9 @@ type uploadTarget struct {
 	name     string
 }
 
+// place is where a create puts its item.
+func (t *uploadTarget) place() graph.Place { return graph.Place{ParentID: t.parentID, Name: t.name} }
+
 // uploadedContent is what the upload sent.
 type uploadedContent struct {
 	size         int64
@@ -167,7 +170,7 @@ func (tm *TransferManager) settleUncertainFinalFragment(
 		return landed, nil
 	}
 	if created != nil && created.Item != nil && landed != nil && landed.ID == created.Item.ID && landed.Size == 0 {
-		removed := tm.removePlaceholder(ctx, target.driveID, landed.ID)
+		removed, _ := tm.removePlaceholder(ctx, target)
 		return nil, &graph.CreatedItemError{Item: created.Item, Err: created.Err, Removed: removed}
 	}
 
@@ -201,7 +204,7 @@ func (tm *TransferManager) settleUploadedItem(
 	if errors.As(uploadErr, &created) && created.Item != nil && created.Item.ID != "" {
 		// The create made this item: look the outcome up by its ID, never
 		// by a name that a variant spelling could also match (M2).
-		target = uploadTarget{driveID: target.driveID, itemID: created.Item.ID}
+		target.itemID = created.Item.ID
 	}
 
 	if uploadErr != nil {

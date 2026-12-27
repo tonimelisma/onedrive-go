@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 )
 
@@ -253,7 +254,7 @@ func (c *Client) UploadCreating(
 
 	if onCreated != nil {
 		if hookErr := onCreated(created); hookErr != nil {
-			removed := c.removeCreatedPlaceholder(ctx, driveID, created, hookErr)
+			removed := c.removeCreatedPlaceholder(ctx, driveID, created, Place{ParentID: parentID, Name: name}, hookErr)
 			return nil, &CreatedItemError{Item: created, Err: hookErr, Removed: removed}
 		}
 	}
@@ -263,7 +264,7 @@ func (c *Client) UploadCreating(
 		item, err = c.chunkedUploadToExistingItem(ctx, driveID, created.ID, created.ETag, content, size, mtime, progress)
 	}
 	if err != nil {
-		removed := c.removeCreatedPlaceholder(ctx, driveID, created, err)
+		removed := c.removeCreatedPlaceholder(ctx, driveID, created, Place{ParentID: parentID, Name: name}, err)
 		return nil, &CreatedItemError{Item: created, Err: err, Removed: removed}
 	}
 
@@ -288,7 +289,7 @@ func (c *Client) CreateUploadSession(
 		session, err = c.CreateUploadSessionForItem(ctx, driveID, created.ID, created.ETag, size, mtime)
 	}
 	if err != nil {
-		removed := c.removeCreatedPlaceholder(ctx, driveID, created, err)
+		removed := c.removeCreatedPlaceholder(ctx, driveID, created, Place{ParentID: parentID, Name: name}, err)
 		return nil, &CreatedItemError{Item: created, Err: err, Removed: removed}
 	}
 	session.CreatedETag = created.ETag
@@ -328,7 +329,7 @@ const placeholderCleanupAttempts = 3
 // canceled) and bounded by placeholderCleanupTimeout. Best-effort: a leftover
 // placeholder is an ordinary remote file the next pass sees, and a removal
 // that failed reports the item as not removed.
-func (c *Client) removeCreatedPlaceholder(ctx context.Context, driveID driveid.ID, created *Item, cause error) bool {
+func (c *Client) removeCreatedPlaceholder(ctx context.Context, driveID driveid.ID, created *Item, at Place, cause error) bool {
 	if created.ID == "" {
 		return false
 	}
@@ -344,7 +345,7 @@ func (c *Client) removeCreatedPlaceholder(ctx context.Context, driveID driveid.I
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), placeholderCleanupTimeout)
 	defer cancel()
 
-	removed, err := c.RemoveEmptyItem(cleanupCtx, driveID, created.ID)
+	removed, err := c.RemoveEmptyItem(cleanupCtx, driveID, created.ID, at)
 	if err != nil {
 		c.logger.Debug("failed to remove the empty file a failed upload created",
 			slog.String("item_id", created.ID),
@@ -353,7 +354,7 @@ func (c *Client) removeCreatedPlaceholder(ctx context.Context, driveID driveid.I
 		return false
 	}
 	if !removed {
-		c.logger.Debug("left the file a failed upload created in place: it holds content, or has no eTag to delete it by",
+		c.logger.Debug("left the file a failed upload created in place: it holds content, sits elsewhere, or has no eTag to delete it by",
 			slog.String("item_id", created.ID),
 		)
 
@@ -366,12 +367,49 @@ func (c *Client) removeCreatedPlaceholder(ctx context.Context, driveID driveid.I
 	return true
 }
 
-// RemoveEmptyItem deletes itemID while it is still an empty file. Each attempt
+// Place is where a create puts its item: the name in the folder ParentID, the
+// folder's item ID or the drive root's alias.
+type Place struct {
+	ParentID string
+	Name     string
+}
+
+// SitsAt reports whether the item has the place at. Names compare in NFC, so an
+// NFD spelling (L-04) is no other name. No answer carries the drive root's
+// alias, so there the parent's path decides. What the answer or at leaves out
+// differs from nothing.
+func (i *Item) SitsAt(at Place) bool {
+	if i.Name != "" && at.Name != "" && namekey.Stored(i.Name) != namekey.Stored(at.Name) {
+		return false
+	}
+	if at.ParentID == driveRootAlias {
+		return !i.ParentPathKnown || i.ParentPath == ""
+	}
+
+	return i.ParentID == "" || at.ParentID == "" || i.ParentID == at.ParentID
+}
+
+// IsEmptyFile reports whether the item is a plain file holding no bytes, which
+// is all a create leaves before its content is there. The negative size Graph
+// sometimes reports (R-2.4.16) is unknown, not empty.
+func (i *Item) IsEmptyFile() bool {
+	return i.ID != "" && !i.IsDeleted && !i.IsFolder && !i.IsRoot &&
+		!i.IsPackage && !i.IsBundle && !i.TypeFacetMissing && i.Size == 0
+}
+
+// IsUnfilledCreate reports whether the item, read by the ID a create at the
+// place at was given, is still that create's alone: empty, and where it was
+// made. Whoever renamed or moved it has made it theirs, as whoever wrote into
+// it has. The create then neither fills nor removes it.
+func (i *Item) IsUnfilledCreate(at Place) bool { return i.IsEmptyFile() && i.SitsAt(at) }
+
+// RemoveEmptyItem deletes itemID while it is still the empty file a create made
+// at the place at (IsUnfilledCreate). Each attempt
 // reads the item and deletes it conditional on the eTag just read; a 412 is
 // answered by reading again, at most placeholderCleanupAttempts times.
 // removed is true when the item is gone (deleted here, or already 404). An
-// item that holds content, or that reads back without an eTag, is never
-// deleted: removed is false and err is nil.
+// item that holds content or sits elsewhere, or that reads back without an
+// eTag, is never deleted: removed is false and err is nil.
 //
 // One read and one delete are not enough. An upload session opened on the
 // empty item moves its eTag although no content landed (live, e2e
@@ -380,7 +418,9 @@ func (c *Client) removeCreatedPlaceholder(ctx context.Context, driveID driveid.I
 // with 412 and which left the empty file behind (live, e2e
 // TestE2E_SyncWatch_PauseResume). The caller bounds the whole call through
 // ctx.
-func (c *Client) RemoveEmptyItem(ctx context.Context, driveID driveid.ID, itemID string) (removed bool, err error) {
+func (c *Client) RemoveEmptyItem(
+	ctx context.Context, driveID driveid.ID, itemID string, at Place,
+) (removed bool, err error) {
 	var refused error
 
 	for attempt := range placeholderCleanupAttempts {
@@ -391,7 +431,7 @@ func (c *Client) RemoveEmptyItem(ctx context.Context, driveID driveid.ID, itemID
 		if readErr != nil {
 			return false, fmt.Errorf("graph: reading empty item %s: %w", itemID, readErr)
 		}
-		if current.Size != 0 || current.ETag == "" {
+		if !current.IsUnfilledCreate(at) || current.ETag == "" {
 			return false, nil
 		}
 

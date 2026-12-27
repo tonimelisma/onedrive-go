@@ -2,6 +2,7 @@ package graph
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	stdsync "sync"
 	"sync/atomic"
@@ -748,6 +750,8 @@ type sessionUploadRecorder struct {
 	createStatus int
 	// createAnswersNoETag leaves the created item's eTag out of the answer.
 	createAnswersNoETag bool
+	// madeAt is where the created item was asked for, which a read-back says.
+	madeAt Place
 	// sessionLandsThenDrops makes the session request land without an
 	// answer: OneDrive opens the session, which moves the empty item's eTag
 	// to sessionLandedETag, and the connection drops before the response
@@ -763,11 +767,14 @@ type sessionUploadRecorder struct {
 const sessionLandedETag = `"session-landed"`
 
 // createdItemReadBack is one scripted answer to a read-back of the created
-// item: the item with exactly this eTag and size, or an error status.
+// item: the item with exactly this eTag and size, or an error status. It is
+// where it was made unless name or parentID says otherwise.
 type createdItemReadBack struct {
 	status int // 0 answers 200 with the item
 	etag   string
 	size   int
+
+	name, parentID string
 }
 
 // serveDelete records a delete of the created item and answers it from
@@ -807,7 +814,8 @@ func (rec *sessionUploadRecorder) serveReadBack(t *testing.T, w http.ResponseWri
 		return
 	}
 	w.WriteHeader(http.StatusOK)
-	writeTestResponsef(t, w, `{"id":"small-item","name":"small.txt","eTag":%q,"size":%d,"file":{}}`, read.etag, read.size)
+	writeTestResponsef(t, w, `{"id":"small-item","name":%q,"eTag":%q,"size":%d,"file":{},"parentReference":{"id":%q}}`,
+		cmp.Or(read.name, rec.madeAt.Name, "small.txt"), read.etag, read.size, cmp.Or(read.parentID, rec.madeAt.ParentID, "folder"))
 }
 
 // serveCreate records a create of the new file and answers it with the
@@ -817,6 +825,11 @@ func (rec *sessionUploadRecorder) serveCreate(t *testing.T, w http.ResponseWrite
 
 	rec.createBodies = append(rec.createBodies, string(body))
 	rec.createURLs = append(rec.createURLs, r.URL.RawPath+"|"+r.URL.Path)
+	var asked struct {
+		Name string `json:"name"`
+	}
+	assert.NoError(t, json.Unmarshal(body, &asked)) //nolint:testifylint // require must not run in a handler
+	rec.madeAt = Place{ParentID: path.Base(path.Dir(r.URL.Path)), Name: asked.Name}
 	if rec.createStatus != 0 {
 		w.WriteHeader(rec.createStatus)
 		writeTestResponse(t, w, `{"error":{"code":"invalidRequest","message":"scripted create refusal"}}`)

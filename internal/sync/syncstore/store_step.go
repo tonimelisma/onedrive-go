@@ -466,6 +466,20 @@ func ReadUnfinishedCreates(
 	})
 }
 
+// folderIDTx is the item ID OneDrive gave the folder, empty for the synced
+// folder itself, whose ID the store does not have.
+func folderIDTx(ctx context.Context, tx sqlTxRunner, key syncdecide.Key) (string, error) {
+	if key == syncdecide.Root {
+		return "", nil
+	}
+	folder, err := itemTx(ctx, tx, key)
+	if err != nil {
+		return "", err
+	}
+
+	return folder.Sides[syncdecide.OneDrive].Facts.ID, nil
+}
+
 // listUnfinishedMakes are the empty files sync made on OneDrive and has not
 // filled, by the ID OneDrive gave them (ReadUnfinishedCreates).
 func listUnfinishedMakes(ctx context.Context, db sqlTxRunner) ([]syncdomain.PendingCreate, error) {
@@ -482,11 +496,15 @@ func listUnfinishedMakes(ctx context.Context, db sqlTxRunner) ([]syncdomain.Pend
 			here.Presence == syncdecide.Has && !here.Facts.SizeUnknown && here.Facts.Size == 0 { // the empty file may be the whole one
 			continue
 		}
-		path, err := sidePathTx(ctx, db, syncdecide.Here, here.On())
+		path, err := sidePathTx(ctx, db, syncdecide.OneDrive, there.Begun.To)
 		if err != nil {
 			return nil, err
 		}
-		creates = append(creates, syncdomain.PendingCreate{Path: path, ItemID: there.Begun.Facts.ID})
+		parentID, err := folderIDTx(ctx, db, there.Begun.To.Parent)
+		if err != nil {
+			return nil, err
+		}
+		creates = append(creates, syncdomain.PendingCreate{Path: path, ItemID: there.Begun.Facts.ID, ParentID: parentID})
 	}
 
 	return creates, nil

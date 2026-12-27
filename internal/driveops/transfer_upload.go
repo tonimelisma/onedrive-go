@@ -330,10 +330,14 @@ func (tm *TransferManager) upload(
 			return nil, changeErr
 		}
 	}
-	item, err := tm.send(ctx, &upload{
+	up := &upload{
 		target: target, localPath: localPath, opts: opts, sent: sent,
 		content: validatingReaderAt{ReaderAt: file, opts: &opts, size: sent.size},
-	})
+	}
+	item, err := tm.send(ctx, up)
+	if err != nil && up.verdict != "" && up.verdict != sessionLanded {
+		return nil, err // judgeSession looked the item up already
+	}
 	item, err = tm.settleUploadedItem(ctx, target, sent, localPath, item, err)
 	if err != nil {
 		return nil, err
