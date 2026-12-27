@@ -138,7 +138,7 @@ resolution, the transfer manager it builds, and put's overwrite rule.
   the folder OneDrive holds under a name it treats as the same
   (`namekey.Equal`), as `putFile` does for a file, and says so when a file
   holds the name. Both find that item through `FindExistingChild`
-  (`session.go`): one read of the name under its parent
+  (`session.go`), which asks `graph.SeekChild`: one read of the name under its parent
   (`graph.GetChildByName`, `items/{parent}:/{name}:`), whose answer counts
   only when it sits in that parent under an equal name. It lists the
   parent only when the read cannot settle the name: a name the path

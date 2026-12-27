@@ -689,9 +689,7 @@ missing path does (`TestCommandErrorText_ANameAPathCannotCarryIsOneSentence`).
 `graph.ErrNameNotPathAddressable` never reaches a command: every path
 read that could refuse a name is preceded by `graph.NameIsPathAddressable`
 (`driveops` walks such a path by name instead), and every read of one name
-under its parent lists the parent on that refusal (`FindExistingChild`, the
-executor's `childrenHoldingName`, the listing fallback of
-`ListChildrenPages`), so the command error text has no sentence for it.
+under its parent lists the parent on that refusal (`graph.SeekChild`), so the command error text has no sentence for it.
 Command-line
 mistakes become `usageError` through cobra's flag-error hook, a wrapper on
 every command's `Args` validator, and a flag-group check that runs before

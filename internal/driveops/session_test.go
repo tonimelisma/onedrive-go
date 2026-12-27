@@ -1524,10 +1524,10 @@ func TestEnsureFolder_AFolderWithoutAnIDIsAnError(t *testing.T) {
 		want         string
 		wantListings int32
 	}{
-		{label: "read", want: `resolving existing folder "docs": the read of "docs" in its folder answered without an item ID`},
+		{label: "read", want: `resolving existing folder "docs": OneDrive answered "docs" in the folder without an item ID`},
 		{
 			label: "listed", readMisses: true, wantListings: 1,
-			want: `resolving existing folder "docs": the listing of the folder holds "docs" without an item ID`,
+			want: `resolving existing folder "docs": OneDrive answered "docs" in the folder without an item ID`,
 		},
 	} {
 		t.Run(tc.label, func(t *testing.T) {

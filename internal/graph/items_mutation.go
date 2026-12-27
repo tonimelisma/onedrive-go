@@ -113,29 +113,11 @@ func (c *Client) readBackCreatedFolder(
 }
 
 // createdFolderNamed is one attempt to find the folder a create of name made
-// in parentID: one read of the name (GetChildByName), and the parent's
-// listing, a page at a time up to the page that holds the name as spelled
-// (NameSeek), only when that read cannot settle it (ReadCannotSettleName).
-// A file the read answers settles it: OneDrive holds one item per name, so
-// the folder is not there yet. Not there is ErrNotFound.
+// in parentID (SeekChild). A file that holds the name settles it: OneDrive holds
+// one item per name, so the folder is not there yet. Not there is ErrNotFound.
 func (c *Client) createdFolderNamed(ctx context.Context, driveID driveid.ID, parentID, name string) (*Item, error) {
-	item, err := c.GetChildByName(ctx, driveID, parentID, name)
-	switch {
-	case err == nil && item.IsFolder:
-		return item, nil
-	case err == nil:
-		return nil, ErrNotFound
-	case !ReadCannotSettleName(err):
-		return nil, err
-	}
-
-	c.logger.Debug("reading the name did not settle it, listing its folder",
-		slog.String("parent_id", parentID),
-		slog.String("name", name),
-		slog.Any("error", err),
-	)
-	seek := NewNameSeek(name)
-	if err := c.ListChildrenPages(ctx, driveID, parentID, seek.Visit); err != nil {
+	seek, err := SeekChild(ctx, c, driveID, parentID, name)
+	if err != nil {
 		return nil, err
 	}
 	folder, ok := findCreatedFolder(seek.Candidates(), name)

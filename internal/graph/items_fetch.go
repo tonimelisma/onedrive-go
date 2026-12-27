@@ -590,7 +590,7 @@ func WithoutRepeats(items []Item) []Item {
 	return kept
 }
 
-// NameSeek finds one name in a folder's listing read a page at a time: its
+// NameSeek finds one name in a folder's listing read a page at a time (SeekChild): its
 // Visit is the listing's ChildrenPageFunc. It keeps the children of names
 // OneDrive treats as the same (namekey.Equal), each item once however often
 // the pages repeat it, and stops the listing at the page that holds the name
@@ -646,6 +646,39 @@ func (s *NameSeek) Match() (*Item, namekey.Match) {
 	}
 
 	return &s.candidates[match.Index], match
+}
+
+// ChildLookup reads one name in a folder and lists a folder a page at a time;
+// *Client satisfies it.
+type ChildLookup interface {
+	GetChildByName(ctx context.Context, driveID driveid.ID, parentID, name string) (*Item, error)
+	ListChildrenPages(ctx context.Context, driveID driveid.ID, parentID string, visit ChildrenPageFunc) error
+}
+
+// SeekChild looks up what the folder parentID holds under name: one read of the
+// name, as OneDrive holds one item per name, so a folder of any size costs one
+// request. It lists the folder, up to the page that holds the name as spelled,
+// only when that read leaves the name open: it found nothing (the path route can
+// lag behind the listing), the route cannot carry the name, or Graph answered 400
+// (measured for a child named $value, which the listing holds). Any other failed
+// read is the error. The caller picks from the answer by its own rule: Match or
+// Candidates, neither of which holds anything when the folder does not.
+func SeekChild(ctx context.Context, lookup ChildLookup, driveID driveid.ID, parentID, name string) (*NameSeek, error) {
+	seek := NewNameSeek(name)
+	item, err := lookup.GetChildByName(ctx, driveID, parentID, name)
+	switch {
+	case err == nil:
+		seek.Visit([]Item{*item})
+
+		return seek, nil
+	case !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrNameNotPathAddressable) && !errors.Is(err, ErrBadRequest):
+		return nil, fmt.Errorf("reading the name in its folder: %w", err)
+	}
+	if err := lookup.ListChildrenPages(ctx, driveID, parentID, seek.Visit); err != nil {
+		return nil, fmt.Errorf("listing the folder: %w", err)
+	}
+
+	return seek, nil
 }
 
 // ListChildrenByPathPages is ListChildrenPages for a folder identified by
