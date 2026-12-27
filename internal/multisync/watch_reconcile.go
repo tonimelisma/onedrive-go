@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sort"
+	"slices"
 
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -80,7 +80,9 @@ func (o *Orchestrator) logReconcileOutcome(
 
 // applyWatchMountSet stops the runners decisions no longer runs as they are,
 // cleans up removed shortcuts, and starts what is missing. The shortcuts of a
-// drive whose snapshot is broken stay as they are. A runner that
+// drive whose snapshot is broken stay as they are. It returns how many runners it
+// stopped and started, and a start result for every drive the settings could not
+// start or pause, and for every mount it tried to start. A runner that
 // misses its stop bound ends the pass before anything starts, with an error
 // wrapping ErrSyncStuck.
 func (o *Orchestrator) applyWatchMountSet(
@@ -105,19 +107,10 @@ func (o *Orchestrator) applyWatchMountSet(
 	}
 	parentArtifactAckers := watchParentAckers(runners)
 	o.reportShortcutCleanup(o.purgeShortcutChildArtifactsForDecisions(ctx, decisions, parentArtifactAckers, childWork))
-	started, startResults := o.startReloadWatchRunners(
-		ctx,
-		runners,
-		runnable,
-		decisions.Skipped,
-		mode,
-		opts,
-		runnerEvents,
-		childWork,
-	)
+	started, startResults := o.startMissingWatchRunners(ctx, runners, runnable, decisions.Mounts, mode, opts, runnerEvents, childWork)
 	o.setControlMountIDs(sortedRunnerMountIDs(runners))
 
-	return stopped, started, startResults, nil
+	return stopped, started, slices.Concat(decisions.Skipped, startResults), nil
 }
 
 // reportShortcutCleanup warns about a failed removed-shortcut cleanup once
@@ -143,22 +136,26 @@ func runnableMountMap(mounts []*mountSpec) map[mountID]*mountSpec {
 	return active
 }
 
-func (o *Orchestrator) startReloadWatchRunners(
+// startMissingWatchRunners starts a runner for every mount of runnable that has
+// none and adds it to runners at once, drive by drive in the selected order, each
+// before its shared folders. It returns how many started, and the start result of
+// every drive that is paused and of every mount it tried to start.
+func (o *Orchestrator) startMissingWatchRunners(
 	ctx context.Context,
 	runners map[mountID]*watchRunner,
 	runnable map[mountID]*mountSpec,
-	initialStartup []MountStartupResult,
+	mounts []*mountSpec,
 	mode syncdomain.SyncMode,
 	opts syncengine.WatchOptions,
 	runnerEvents chan<- watchRunnerEvent,
 	childWork *parentChildWorkSnapshots,
-) (int, []MountStartupResult) {
-	started := 0
-	startResults := append([]MountStartupResult(nil), initialStartup...)
-
-	for _, id := range sortedRunnableMountIDs(runnable) {
-		mount := runnable[id]
-		if _, ok := runners[id]; ok {
+) (started int, startResults []MountStartupResult) {
+	for _, mount := range mounts {
+		id := mount.id()
+		if mount.paused() && mount.kind() == MountKindStandalone {
+			startResults = append(startResults, pausedMountStartupResult(mount))
+		}
+		if runnable[id] == nil || runners[id] != nil {
 			continue
 		}
 		if o.runnerRestartPending(id) {
@@ -170,39 +167,19 @@ func (o *Orchestrator) startReloadWatchRunners(
 		}
 
 		wr, err := o.startNextWatchRunner(ctx, mount, mode, opts, runnerEvents, childWork)
+		startResults = append(startResults, mountStartupResultForMount(mount, err))
 		if err != nil {
-			// Reported through the startup result, once per distinct
-			// failure, by emitStartWarning.
+			// Reported through the startup result: by emitStartWarning, once
+			// per distinct failure, or as the watch's own startup error.
 			o.logger.Debug("watch runner did not start",
 				slog.String("mount_id", id.String()),
 				slog.Any("error", err),
 			)
-			startResults = append(startResults, mountStartupResultForMount(mount, err))
 			continue
 		}
-
-		startResults = append(startResults, mountStartupResultForMount(mount, nil))
 		runners[id] = wr
 		started++
 	}
 
 	return started, startResults
-}
-
-func sortedRunnableMountIDs(runnable map[mountID]*mountSpec) []mountID {
-	ids := make([]mountID, 0, len(runnable))
-	for id := range runnable {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool {
-		left := runnable[ids[i]]
-		right := runnable[ids[j]]
-		leftChild := left != nil && left.kind() == MountKindChild
-		rightChild := right != nil && right.kind() == MountKindChild
-		if leftChild != rightChild {
-			return !leftChild
-		}
-		return ids[i].String() < ids[j].String()
-	})
-	return ids
 }
