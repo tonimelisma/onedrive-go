@@ -40,9 +40,11 @@ type ActiveScope struct {
 	// there (TCP slow start to ssthresh, then additive increase). Zero until
 	// a 429 has interrupted a ramp.
 	SlowStartThreshold int
-	// Generation counts the block activations of this scope in this run. A
-	// trial or probation member carries the generation it was released
-	// under, so an outcome from before a re-block is recognized as stale.
+	// Generation is the number of this activation, which no other of the run has,
+	// of this scope or another (Scheduler.NewGeneration). A trial or probation
+	// member carries the generation it was released under, so an outcome from
+	// before a re-block, or from a scope that has ended since, is recognized as
+	// stale. Runtime-only: no step outlives its run.
 	Generation uint64
 }
 

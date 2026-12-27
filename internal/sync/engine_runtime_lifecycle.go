@@ -75,9 +75,9 @@ func (flow *engineFlow) saveScopes(ctx context.Context) error {
 	return nil
 }
 
-// newBlockActivation is the ledger shape of a (re)activation of key: one
-// generation past the active scope's, with the ramp's memory of where the
-// activating 429 stopped it, or the first generation of a new scope. The
+// newBlockActivation is the ledger shape of a (re)activation of key: a
+// generation of its own, and of the active scope, if any, the ramp's memory of
+// where the activating 429 stopped it. The
 // trial never moves earlier than a deadline the scope already holds
 // (latestTrialDeadline).
 func (flow *engineFlow) newBlockActivation(key syncdomain.ScopeKey, interval time.Duration, now time.Time) *syncdomain.ActiveScope {
@@ -85,10 +85,9 @@ func (flow *engineFlow) newBlockActivation(key syncdomain.ScopeKey, interval tim
 		Key:           key,
 		TrialInterval: interval,
 		NextTrialAt:   now.Add(interval),
-		Generation:    1,
+		Generation:    flow.sched.NewGeneration(),
 	}
 	if current, ok := flow.sched.Scope(key); ok {
-		block.Generation = current.Generation + 1
 		block.NextTrialAt = latestTrialDeadline(&current, block.NextTrialAt)
 		block.SlowStartThreshold = syncsched.SlowStartThresholdAfterThrottle(
 			flow.cfg.transferWorkers, current.ReleaseAllowance, current.SlowStartThreshold)

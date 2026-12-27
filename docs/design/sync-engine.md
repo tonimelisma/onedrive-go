@@ -2120,7 +2120,7 @@ minutes against one announced activation. Two rules fix both halves:
   run started inside the `Retry-After` holds everything the scope blocks and
   sends nothing to the drive before the scope's next trial.
 - **Activation retires admitted work.** Each block activation
-  (`closeScope`) bumps the scope's `Generation` and
+  (`closeScope`) gives the scope a new `Generation` and
   then takes the admitted, not yet dispatched work the scope blocks out of the
   outbox (`retireAdmittedWorkBlockedBy`) and holds it under the scope.
   What is held under a scope with an earlier time moves to this one
@@ -2128,7 +2128,13 @@ minutes against one announced activation. Two rules fix both halves:
   Work a worker already took finishes and is classified normally. A member's
   completion carries the generation it was released under
   (`TrialGeneration`): a success from before a re-block is an ordinary
-  success and releases nothing, and a member whose scope was removed while
+  success and releases nothing. The run gives each number once
+  (`Scheduler.NewGeneration`), so that holds too when the scope ended with the last
+  work that waited for it and a 429 to a step still out began it anew
+  (`TestEngineFlow_ASuccessFromAnEndedScopeOpensNoLaterOne`). The number is not in
+  the store: no step outlives its run, and a plan that reads the scopes again in a
+  watch leaves an active one its number (`Scheduler.Install`,
+  `TestEngineFlow_ATrialOpensItsScopeAfterANewPlan`). And a member whose scope was removed while
   it ran is handled as an ordinary completion (its 429 starts a new episode).
   The dispatch channel is unbuffered, so admitted work
   stays engine-owned until a worker takes it. The completions channel holds
