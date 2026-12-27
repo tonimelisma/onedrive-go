@@ -111,7 +111,7 @@ type DownloadOpts struct {
 	// rename. nil publishes.
 	ReadyToPublish func(partial string) error
 	// Target is the filesystem the download writes through, resolving the
-	// target path. nil means LocalTarget: absolute local paths, missing
+	// target path. nil means localTarget: absolute local paths, missing
 	// parents created.
 	Target TargetFS
 	// Progress, when set, is told the file's bytes on disk as they arrive: a
@@ -122,7 +122,7 @@ type DownloadOpts struct {
 
 func (opts DownloadOpts) target() TargetFS {
 	if opts.Target == nil {
-		return LocalTarget()
+		return newLocalTarget()
 	}
 
 	return opts.Target
