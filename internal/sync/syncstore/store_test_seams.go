@@ -165,9 +165,13 @@ const maxReportedCacheDivergences = 5
 func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 	cache := s.cachedSyncedState()
 	s.syncedMu.Lock()
-	stale := s.syncedStale
+	readAt := s.syncedAt
 	s.syncedMu.Unlock()
-	if cache == nil || stale { // nothing is cached, or the next Load reads it anew
+	changes, err := s.itemsChanged(ctx)
+	if err != nil {
+		return err
+	}
+	if cache == nil || readAt != changes { // nothing is cached, or the next Load reads it anew
 		return nil
 	}
 
@@ -223,7 +227,6 @@ func (s *SyncStore) SeedItemForTest(
 	for side, facts := range map[syncdecide.Side]*syncdecide.Facts{syncdecide.Here: here, syncdecide.OneDrive: onOneDrive} {
 		item.Sides[side] = syncdecide.Held{Presence: syncdecide.Has, Place: place, Version: version, Facts: *facts}
 	}
-	defer s.forgetCachedSyncedState()
 
 	return saveItemTx(ctx, s.db, &item)
 }
@@ -279,7 +282,6 @@ func (s *SyncStore) ChangeLocalFactsForTest(
 		}
 		changed++
 	}
-	s.forgetCachedSyncedState()
 
 	return changed, nil
 }

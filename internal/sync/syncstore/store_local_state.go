@@ -77,9 +77,6 @@ func (s *SyncStore) CommitLocalSnapshot(
 	if err = tx.Commit(); err != nil {
 		return result, fmt.Errorf("syncstore: committing local_state transaction: %w", err)
 	}
-	if change.itemsRenumbered > 0 {
-		s.forgetCachedSyncedState()
-	}
 	// An idle safety scan commits a snapshot that changes nothing, every few
 	// minutes: no record.
 	if change != (localSnapshotChange{}) {
