@@ -355,38 +355,6 @@ func TestEngineFlow_BlockScope_ReportedOnceWhenItStarts(t *testing.T) {
 	assert.Contains(t, output, "OneDrive storage is full; uploads are paused")
 }
 
-// "all observers have exited" is not logged at ERROR and returned too, which
-// the multisync runner would log again. It is returned once, carrying the
-// cause; cancellation is never reported.
-//
-// Validates: R-6.6.21, R-6.6.22
-//
-//stress:repeat
-func TestLoop_ObserverExit_ReturnedOnceWithCause(t *testing.T) {
-	t.Parallel()
-
-	logger, logs := syncfixture.NewCapturedLogger()
-	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
-	rt := newEngineFlow(eng.flowInputs())
-	rt.resources.activeObservers = 2
-
-	stopped, stop := context.WithCancel(t.Context())
-	stop()
-	rt.logObserverError(stopped, observerExitError(observerNameRemote, fmt.Errorf("poll: %w", context.Canceled)))
-	assert.Zero(t, syncfixture.CountLevel(logs.String(), "WARN"), "cancellation is shutdown, not news")
-
-	cause := errors.New("inotify: too many open files")
-	rt.logObserverError(t.Context(), observerExitError(observerNameLocal, cause))
-	require.NoError(t, rt.handleObserverExit(false))
-	output := logs.String()
-	assert.Equal(t, 1, syncfixture.CountLevel(output, "WARN"))
-	assert.Contains(t, output, "Stopped watching local files for changes")
-
-	err := rt.handleObserverExit(false)
-	require.ErrorIs(t, err, cause, "the returned error names why watching stopped")
-	assert.Zero(t, syncfixture.CountLevel(logs.String(), "ERROR"), "the returned error is the only report")
-}
-
 // The watch condition summary warns of a kind of condition that is new and
 // needs the user: not again when only its count changes at a maintenance tick,
 // and not for throttling, which the engine handles itself.

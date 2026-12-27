@@ -194,12 +194,6 @@ func (o *LocalObserver) HandleFsEvent(
 	tree *synctree.Root,
 ) {
 	o.eventsSeen++
-	// Ignore chmod events — mode changes are not synced.
-	if fsEvent.Has(fsnotify.Chmod) && !fsEvent.Has(fsnotify.Create) && !fsEvent.Has(fsnotify.Write) {
-		o.eventsIgnored++
-		return
-	}
-
 	relPath, err := tree.Rel(fsEvent.Name)
 	if err != nil {
 		o.logger.Debug("failed to compute relative path",
@@ -208,8 +202,18 @@ func (o *LocalObserver) HandleFsEvent(
 		return
 	}
 	if relPath == "." {
-		o.logger.Debug("watch: ignoring sync root lifecycle event",
-			slog.String("path", fsEvent.Name))
+		// It was moved, removed, or its rights were changed: whether it is still the
+		// folder to sync, and can be read, a scan says.
+		o.logger.Debug("watch: the sync folder itself changed; rescanning",
+			slog.String("event", fsEvent.Op.String()))
+		o.armRecoveryScan()
+
+		return
+	}
+
+	// Ignore chmod events — mode changes are not synced.
+	if fsEvent.Has(fsnotify.Chmod) && !fsEvent.Has(fsnotify.Create) && !fsEvent.Has(fsnotify.Write) {
+		o.eventsIgnored++
 		return
 	}
 

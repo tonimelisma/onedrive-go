@@ -50,8 +50,7 @@ func (rt *engineFlow) startPrimaryRootWatch(
 		defer close(batches)
 		defer recoverObserverPanic(logger, observerNameRemote, errs)
 
-		// Without it nothing more is seen of OneDrive, so its error ends the run.
-		errs <- newFatalObserverError(observerExitError(observerNameRemote, watch.Run(ctx)))
+		errs <- observerExitError(observerNameRemote, watch.Run(ctx))
 	})
 }
 

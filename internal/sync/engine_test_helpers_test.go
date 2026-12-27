@@ -669,9 +669,7 @@ func drainCompletionForTest(
 	completions := make(chan syncexec.Completion, 1)
 	completions <- *completion
 	p.completions = completions
-	done, err := rt.takeDrainStep(ctx, p)
-	require.NoError(t, err)
-	assert.False(t, done)
+	assert.False(t, rt.takeDrainStep(ctx, p))
 }
 
 // buildPrimaryWatchBatch is what a poll of the synced root hands the loop.

@@ -402,48 +402,8 @@ func (rt *engineFlow) releaseHeldFrontier(ctx context.Context) error {
 	return nil
 }
 
-func (rt *engineFlow) handleObserverExit(shuttingDown bool) error {
-	rt.mustAssertObserverExitPhase(shuttingDown, "handle observer exit")
-
-	rt.resources.activeObservers--
-	if rt.resources.activeObservers > 0 {
-		return nil
-	}
-
-	if shuttingDown {
-		rt.deps.logger.Info("all observers exited during shutdown")
-		return nil
-	}
-
-	// Returned, not logged: the caller reports the watch error once.
-	if rt.resources.lastObserverErr != nil {
-		return fmt.Errorf("sync: stopped watching for changes: %w", rt.resources.lastObserverErr)
-	}
-	return errors.New("sync: stopped watching for changes")
-}
-
-// logObserverError reports one observer's exit while the other keeps
-// running. Watch then no longer sees changes on that side until it is
-// restarted, so this is a Warn naming the side (observer errors are wrapped
-// by observerExitError). An exit once the run has ended is shutdown, not news
-// (a drain begins only then); an observer whose request timed out while the
-// run goes on has stopped watching like after any other failure.
-func (rt *engineFlow) logObserverError(ctx context.Context, obsErr error) {
-	if obsErr == nil {
-		return
-	}
-	if syncdomain.RunEnded(ctx, obsErr) {
-		rt.deps.logger.Debug("observer error during shutdown", slog.Any("error", obsErr))
-		return
-	}
-
-	rt.resources.lastObserverErr = obsErr
-	rt.deps.logger.Warn("Stopped " + obsErr.Error() + "; those changes will not sync until onedrive-go is restarted")
-}
-
 // observerExitError names which side an observer watched, so the one-line
-// report says what stopped. Nil stays nil; fatal observer errors stay
-// recognizable through the wrap.
+// report says what stopped. Nil stays nil.
 func observerExitError(observerName string, err error) error {
 	if err == nil {
 		return nil
@@ -518,18 +478,24 @@ func (rt *engineFlow) handleCompletionsClosed(
 	return errors.New("sync: action completions channel closed unexpectedly")
 }
 
+// handleWatchObserverError ends the run when an observer ended while it goes on,
+// whatever the reason, none included: a drive that sees one side only looks
+// healthy and misses every change on the other. Its caller starts it again with
+// both. What can pass by itself an observer waits for and does not end with.
 func (rt *engineFlow) handleWatchObserverError(ctx context.Context, observerErr error) error {
-	if isFatalObserverError(observerErr) {
-		rt.resources.activeObservers-- // the drain waits for the others alone
-
-		return observerErr
+	rt.observerExited(observerErr)
+	if observerErr == nil && ctx.Err() == nil {
+		return errors.New("sync: stopped watching for changes")
 	}
 
-	rt.logObserverError(ctx, observerErr)
-	// Whether the drain began is read by the loop steps; here only the drain matters.
-	_ = rt.beginDrainIfContextCanceled(ctx)
+	return observerErr // endAfter tells a failure from the stop coming back
+}
 
-	return rt.handleObserverExit(ctx.Err() != nil)
+// observerExited counts an observer that ended, for the drain that waits for them.
+func (rt *engineFlow) observerExited(observerErr error) {
+	rt.resources.activeObservers--
+	rt.deps.logger.Debug("a watch observer ended",
+		slog.Int("still_running", rt.resources.activeObservers), slog.Any("error", observerErr))
 }
 
 // logPassWait is the periodic progress line while a pass

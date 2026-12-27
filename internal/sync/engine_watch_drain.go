@@ -35,27 +35,20 @@ func (rt *engineFlow) completeDrainOutbox() {
 }
 
 // runDrainStep runs one step of the drain; a drain that is over moves the
-// phase to Stopped. When the drain is over, because
-// its sources ran dry or a step failed, the stop's bound ends: what the bound
-// cut short is said once, and its store failure is the watch's error unless a
-// step failed first (endStopDrain).
+// phase to Stopped. When the drain is over, its sources being dry or its time
+// up, the stop's bound ends: what the bound cut short is said once, and its
+// store failure is the watch's error (endStopDrain).
 func (rt *engineFlow) runDrainStep(
 	ctx context.Context,
 	p *runPipeline,
 ) (bool, error) {
-	done, err := rt.takeDrainStep(ctx, p)
-	if !done && err == nil {
+	if !rt.takeDrainStep(ctx, p) {
 		return false, nil
 	}
 
-	if done {
-		// Draining is the only phase the drain step runs in, and drained is
-		// the one event it leaves on.
-		if transitionErr := rt.transition(runEventDrained); transitionErr != nil && err == nil {
-			err = transitionErr
-		}
-	}
-
+	// Draining is the only phase the drain step runs in, and drained is
+	// the one event it leaves on.
+	err := rt.transition(runEventDrained)
 	drainErr := rt.endStopDrain()
 	rt.deps.logger.Debug("shutdown drain ended",
 		slog.String("run_id", rt.runID),
@@ -64,21 +57,23 @@ func (rt *engineFlow) runDrainStep(
 		slog.Bool("clean", err == nil && drainErr == nil),
 	)
 	if err != nil {
-		return done, err
+		return true, err
 	}
 
-	return done, drainErr
+	return true, drainErr
 }
 
+// takeDrainStep takes the next of what the drain waits for, reporting whether
+// nothing is left of it.
 func (rt *engineFlow) takeDrainStep(
 	ctx context.Context,
 	p *runPipeline,
-) (bool, error) {
+) (over bool) {
 	// Draining phase: no new work admission remains live. Only action
 	// completions, refresh result cleanup, and terminal observer exit/error
 	// handling may run.
 	if p.completions == nil && !rt.resources.refreshActive && rt.resources.activeObservers == 0 {
-		return true, nil
+		return true
 	}
 
 	// Once every completion is in, the drain waits only for the observers'
@@ -94,25 +89,25 @@ func (rt *engineFlow) takeDrainStep(
 	case completion, ok := <-p.completions:
 		if !ok {
 			p.completions = nil
-			return false, nil
+			return false
 		}
 		if err := rt.processShutdownCompletion(ctx, &completion, p.bl); err != nil {
 			rt.logSuppressedShutdownCompletionError(&completion, err)
 		}
 		rt.mustAssertInvariants(ctx, "handle draining completion")
 
-		return false, nil
+		return false
 	case <-rt.resources.refreshResults:
 		rt.dropRemoteRefreshResultOnShutdown()
 		rt.mustAssertRefreshBookkeepingCleared("handle draining refresh result")
 		rt.mustAssertInvariants(ctx, "handle draining refresh result")
 
-		return false, nil
+		return false
 	case obsErr := <-rt.resources.observerErrs:
-		rt.logObserverError(ctx, obsErr)
+		rt.observerExited(obsErr)
 
-		return false, rt.handleObserverExit(true)
+		return false
 	case <-goroutinesDue:
-		return true, nil
+		return true
 	}
 }
