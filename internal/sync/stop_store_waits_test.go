@@ -31,13 +31,12 @@ func TestLoop_AScanCommitTheStopsDeadlineCutsIsSaidNotAnError(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	rt.hooks.stopBound = workerTestCommitBound
 	stopped := stoppedContext(t)
-	scan := &syncobserve.LocalObservation{
-		Kind: syncobserve.LocalSnapshot,
+	scan := &syncobserve.ScanResult{
 		Rows: []syncdomain.LocalStateRow{{Path: "notes.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h"}},
 	}
 
 	release := holdStoreConnection(t, eng.store)
-	dirty, err := rt.applyLocalSnapshot(stopped, scan)
+	dirty, err := rt.applyLocalScan(stopped, scan)
 	release()
 
 	require.NoError(t, err, "the stop ends the watch, not the lost scan")
@@ -61,12 +60,11 @@ func TestLoop_AScanAfterTheStopIsStillCommitted(t *testing.T) {
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, slog.New(slog.DiscardHandler))
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	scan := &syncobserve.LocalObservation{
-		Kind: syncobserve.LocalSnapshot,
+	scan := &syncobserve.ScanResult{
 		Rows: []syncdomain.LocalStateRow{{Path: "notes.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h"}},
 	}
 
-	_, err := rt.applyLocalSnapshot(stoppedContext(t), scan)
+	_, err := rt.applyLocalScan(stoppedContext(t), scan)
 	require.NoError(t, err)
 
 	rows, err := eng.store.ListLocalState(t.Context())

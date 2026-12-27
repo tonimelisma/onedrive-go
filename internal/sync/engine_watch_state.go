@@ -36,10 +36,6 @@ type loopState struct {
 	// noted once.
 	summaryReadFailing bool
 
-	// lastDroppedRescanErr is the error text last warned for a failed
-	// dropped-event rescan; a repeat of the same failure goes to Debug
-	// (R-6.6.30). Cleared when a rescan is scheduled.
-	lastDroppedRescanErr string
 	// lastPassWait is the in-flight/running/held counts last logged
 	// while a pass waited; an unchanged tick goes to Debug.
 	lastPassWait string
@@ -86,7 +82,7 @@ type watchResources struct {
 	// directly; the watch loop nils channels as sources close and tracks how many
 	// observer goroutines still own the shared error stream.
 	observerErrs    <-chan error
-	localBatches    <-chan syncobserve.LocalObservation
+	localScans      <-chan *syncobserve.ScanResult
 	remoteBatches   <-chan syncobserve.RemoteObservationBatch
 	activeObservers int
 

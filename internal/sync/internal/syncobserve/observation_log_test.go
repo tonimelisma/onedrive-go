@@ -130,7 +130,7 @@ func TestSafetyScan_ReportsAtInfoOnlyWhenItFindsSomethingNew(t *testing.T) {
 	dir, synced := newLogScanTree(t)
 	capture, logger := synctest.NewLogCapture()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced: synced, Logger: logger, Batches: make(chan LocalObservation, 8),
+		Synced: synced, Logger: logger, Scans: make(chan *ScanResult, 8),
 		Clock: aheadClock{SyncClock: syncdomain.RealClock{}},
 		Hooks: Hooks{HashFile: func(context.Context, string) (string, error) { return "scan-hash", nil }},
 	})

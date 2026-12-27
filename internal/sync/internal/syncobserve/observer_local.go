@@ -5,7 +5,7 @@
 //   - LocalObserver struct + NewLocalObserver constructor
 //   - FsWatcher interface + fsnotifyWrapper adapter
 //   - Watch() entry point
-//   - Observation sending (TrySendLocalObservationBatch, droppedEvents)
+//   - Handing scans to the runtime (SendScan)
 //
 // Related files:
 //   - observer_local_handlers.go:  watch event loop + fsnotify event handlers
@@ -63,10 +63,9 @@ type localWatchState struct {
 	eventsIgnored int
 
 	// Recovery scan (R-2.8.13). When observation is known to have missed
-	// changes -- a kernel queue overflow, a watcher error, a dropped batch --
-	// marking local truth suspect alone left the missed
-	// changes unobserved until the next periodic safety scan, up to five
-	// minutes later. A recovery request arms one timer; when it fires the
+	// changes -- a kernel queue overflow, a watcher error -- the next plan's
+	// scan finds the changes, and a scan of the watch is needed for the watches
+	// of the folders it missed. A recovery request arms one timer; when it fires the
 	// watch loop runs a full rescan. Requests while armed coalesce, so a
 	// sustained storm costs one rescan per delay, not one per drop.
 	//
@@ -513,8 +512,6 @@ type LocalObserver struct {
 	// warning and a shorter safety-scan interval. Injectable for tests.
 	filesystemKind func(path string) (filesystemInfo, error)
 
-	droppedEvents atomic.Int64 // observations dropped on a full batch channel
-
 	// reportedWatchCauses and safetyScanFailing let the watch loop report a
 	// persistent condition once instead of per directory or per scan.
 	// Both are touched only by the goroutine running Watch.
@@ -555,10 +552,8 @@ type LocalObserver struct {
 	// changed is LocalObserverInputs.Changed, never nil.
 	changed func()
 
-	// localBatchCh forwards engine-applied local observation batches. The
-	// observer never writes SQLite directly; the watch runtime owns durable
-	// application of these batches.
-	localBatchCh chan<- LocalObservation
+	// scans is LocalObserverInputs.Scans.
+	scans chan<- *ScanResult
 
 	// localWatchState owns all watch-loop mutable state. It is embedded so
 	// same-package tests can still reach the existing fields directly while the
@@ -615,9 +610,9 @@ type LocalObserverInputs struct {
 	// MountBoundaryFlags are the folders previously recorded as crossed
 	// mount points.
 	MountBoundaryFlags []string
-	// Batches carries local observation batches to the watch runtime (see
-	// localBatchCh). Nil drops every batch: a scan-only observer.
-	Batches chan<- LocalObservation
+	// Scans takes the full scans of a watch to the runtime, which alone writes
+	// them to the store. Nil is an observer that only scans when asked to.
+	Scans chan<- *ScanResult
 	// SafetyScanInterval is the healthy safety-scan interval (0 → LocalWatchHealthySafetyScanInterval).
 	SafetyScanInterval time.Duration
 }
@@ -672,7 +667,7 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		filesystemKind:     localFilesystemKind,
 		safetyScanInterval: in.SafetyScanInterval,
 		clock:              clock,
-		localBatchCh:       in.Batches,
+		scans:              in.Scans,
 		localWatchState:    newLocalWatchState(),
 	}
 	o.ReplaceMountBoundaryFlags(in.MountBoundaryFlags)
@@ -692,62 +687,35 @@ func (o *LocalObserver) ReplaceMountBoundaryFlags(paths []string) {
 	o.mountBoundaryFlags.Store(&flags)
 }
 
-// TrySendLocalObservationBatch sends batch to the runtime without blocking.
-// On a full channel the batch is dropped, counted and logged at Debug (a bulk
-// copy can drop thousands), and a recovery scan is requested, which replaces
-// local truth with a full snapshot.
-func (o *LocalObserver) TrySendLocalObservationBatch(ctx context.Context, batch *LocalObservation) {
-	if o.localBatchCh == nil {
+// SendScan hands a full scan to the runtime, which commits all it says together:
+// the rows, the whole finding set (the empty set too, because a scan that
+// skipped nothing has proven every earlier finding gone) and the mount points
+// it crossed. It waits until the runtime has taken the scan before it, or ctx
+// ends.
+//
+// A scan does not mark the sync folder as changed: the runtime replans when the
+// commit changes local truth (R-2.8.17) or the persisted finding set. What the
+// scan calls changed is relative to the synced state, so it counts every change
+// already committed and planned; a plan for that would retire the admitted one
+// at every safety scan during a backlog (R-2.8.21).
+func (o *LocalObserver) SendScan(ctx context.Context, result *ScanResult) {
+	if o.scans == nil {
 		return
 	}
 
 	select {
-	case o.localBatchCh <- *batch:
+	case o.scans <- result:
 	case <-ctx.Done():
-	default:
-		o.droppedEvents.Add(1)
-		o.requestRecoveryScan()
-		o.logger.Debug("local observation batch channel full, marking local truth suspect on maintenance",
-			slog.String("kind", batch.Kind.String()),
-			slog.Int("rows", len(batch.Rows)),
-		)
 	}
 }
 
-func (o *LocalObserver) TrySendLocalTruthSuspect(ctx context.Context, reason string) {
-	o.TrySendLocalObservationBatch(ctx, &LocalObservation{
-		Kind:           LocalTruthSuspect,
-		RecoveryReason: reason,
-	})
-}
+// MarkChanged marks the sync folder as changed after a scan that failed: what
+// changed is unknown, and the next plan looks again.
+func (o *LocalObserver) MarkChanged() { o.changed() }
 
-// TrySendFullLocalSnapshot hands a full scan to the runtime as one snapshot:
-// its rows, its whole finding set (the empty set too, because a scan that
-// skipped nothing has proven every earlier finding gone) and the mount points
-// it crossed, which the runtime commits together. A snapshot dropped on a
-// full channel asks for a recovery scan, as every dropped observation does.
-//
-// The snapshot carries no dirty hint of its own: the runtime replans when the
-// commit changes local truth (R-2.8.17) or the persisted finding set. The
-// scan's events are relative to the synced state, not to local_state, so they
-// count every change already committed and planned. Treating them as a dirty
-// hint retired the admitted plan at every safety scan during a backlog
-// (R-2.8.21) and, with a replan slower than the safety interval, starved
-// dispatch entirely.
-func (o *LocalObserver) TrySendFullLocalSnapshot(ctx context.Context, result *ScanResult) {
-	o.TrySendLocalObservationBatch(ctx, &LocalObservation{
-		Kind:          LocalSnapshot,
-		Rows:          result.Rows,
-		Findings:      result.Skipped,
-		CrossedMounts: result.CrossedMounts,
-		SharedFolders: result.SharedFolders,
-	})
-}
-
-// localBatchChannelFull reports whether the runtime has not taken the
-// observations already sent: a full snapshot sent now would be dropped.
-func (o *LocalObserver) localBatchChannelFull() bool {
-	return o.localBatchCh != nil && len(o.localBatchCh) == cap(o.localBatchCh)
+// scanUntaken reports whether the runtime has not taken the last scan yet.
+func (o *LocalObserver) scanUntaken() bool {
+	return o.scans != nil && len(o.scans) == cap(o.scans)
 }
 
 // requestRecoveryScan asks the watch loop for an early full rescan. Safe from
@@ -826,19 +794,6 @@ func (o *LocalObserver) cancelRecoveryScan() {
 	}
 }
 
-// ResetDroppedEvents atomically reads and resets the drop counter to zero.
-// Returns the number of events dropped since the last reset. Used by the
-// engine to log per-pass drops without double-counting across passes.
-func (o *LocalObserver) ResetDroppedEvents() int64 {
-	return o.droppedEvents.Swap(0)
-}
-
-// RestoreDropped adds a count taken with ResetDroppedEvents back, so a recovery
-// that failed is retried on the next maintenance tick.
-func (o *LocalObserver) RestoreDropped(events int64) {
-	o.droppedEvents.Add(events)
-}
-
 // EstimateDirCount returns the estimated number of directories that will need
 // inotify watches. Counts ItemTypeFolder entries in the synced state plus one for the
 // sync root itself.
@@ -856,12 +811,9 @@ func (o *LocalObserver) EstimateDirCount() int {
 
 // Watch monitors the local filesystem for changes using fsnotify and tells
 // LocalObserverInputs.Changed of them. It blocks until the context is canceled,
-// returning nil. A periodic safety scan (every 5 minutes), whose snapshot goes
-// to the batch channel (LocalObserverInputs.Batches), catches any events that
-// fsnotify may miss (e.g., during brief watcher gaps or platform edge cases).
-//
-// A snapshot sent to a full batch channel is dropped and counted, and a
-// recovery scan is requested, which sends another.
+// returning nil. A periodic safety scan (every 5 minutes), which goes to
+// LocalObserverInputs.Scans, catches any events that fsnotify may miss (e.g.,
+// during brief watcher gaps or platform edge cases).
 func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 	syncRoot := tree.Path()
 	o.syncRootPath = syncRoot

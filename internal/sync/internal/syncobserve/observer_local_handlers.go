@@ -134,13 +134,13 @@ func (o *LocalObserver) rescanUnlessRootGone(ctx context.Context, tree *synctree
 	return scanned, nil
 }
 
-// handleWatcherError marks local truth suspect, arms a recovery rescan and
-// backs off. It reports stop=true when the watch loop must return err (nil
+// handleWatcherError marks the sync folder as changed, arms a recovery rescan
+// and backs off. It reports stop=true when the watch loop must return err (nil
 // on shutdown).
 func (o *LocalObserver) handleWatcherError(
 	ctx context.Context, watchErr error, errBackoff *retry.Backoff, syncRoot string,
 ) (bool, error) {
-	// Self-healing: local truth is marked for a rescan. The first error of a
+	// Self-healing: the sync folder is scanned again. The first error of a
 	// streak is Info; repeats under sustained kernel queue overflow are Debug.
 	delay := errBackoff.Next()
 	watcherErrLevel := slog.LevelDebug
@@ -157,7 +157,7 @@ func (o *LocalObserver) handleWatcherError(
 		slog.Any("error", watchErr),
 		slog.Duration("backoff", delay),
 	)
-	o.TrySendLocalTruthSuspect(ctx, syncdomain.LocalTruthRecoveryWatcherError)
+	o.changed()
 	o.armRecoveryScan()
 
 	// Exponential backoff prevents a tight loop under sustained errors
@@ -444,21 +444,17 @@ func (o *LocalObserver) reportWatchAddFailure(msg, dbRelPath string, addErr erro
 }
 
 // runSafetyScan performs a full filesystem scan as a safety net for events
-// fsnotify may have missed, and sends it to the runtime as one snapshot
-// (TrySendFullLocalSnapshot): its rows, and its finding set, from which the
-// engine records new findings and clears the ones this scan no longer
-// reports. It reports whether the scan ran.
+// fsnotify may have missed, and sends it to the runtime (SendScan). It reports
+// whether the scan ran.
 //
-// While the runtime has not taken the observations already sent (its loop
-// is inside a long replan), the scan's snapshot would only be dropped, and
-// the drop would ask for yet another recovery scan: a runtime blocked for
-// ten minutes cost six full scans of 11,000 entries that delivered nothing
-// (R-2.8.21). So the scan is deferred instead: one recovery request keeps a
-// paced timer armed until the channel has room, and the first scan after
-// that covers everything the deferred ones would have.
+// While the runtime has not taken the last scan (its loop is inside a long
+// replan), another would only wait and hold up the events meanwhile. So it is
+// deferred (R-2.8.21): one recovery request keeps a paced timer armed until the
+// runtime has taken the last one, and the first scan after that covers
+// everything the deferred ones would have.
 func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) bool {
-	if o.localBatchChannelFull() {
-		o.logger.Debug("deferring full scan: the sync runtime has not taken the previous observations yet")
+	if o.scanUntaken() {
+		o.logger.Debug("deferring full scan: the sync runtime has not taken the previous one yet")
 		o.requestRecoveryScan()
 		return false
 	}
@@ -466,8 +462,7 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 	o.logger.Debug("running safety scan")
 
 	// This scan reads the whole tree, so it covers anything a pending
-	// recovery scan was armed for. Requests made after this point (a batch
-	// this scan fails to deliver) re-arm it.
+	// recovery scan was armed for. A request made after this point re-arms it.
 	o.cancelRecoveryScan()
 
 	start := o.clock.Now()
@@ -489,7 +484,7 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 			o.safetyScanFailing = true
 			o.logger.Warn("Could not rescan the sync folder; will retry", slog.Any("error", err))
 		}
-		o.TrySendLocalTruthSuspect(ctx, syncdomain.LocalTruthRecoveryFullScanFailed)
+		o.changed()
 		if !o.watchesTree {
 			// The folders it did not come to have no watch.
 			o.requestRecoveryScan()
@@ -499,7 +494,7 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 	o.safetyScanFailing = false
 	o.watchesTree = true
 
-	o.TrySendFullLocalSnapshot(ctx, &result)
+	o.SendScan(ctx, &result)
 
 	o.forgetSettledWrites()
 	if o.hooks.AfterSafetyScan != nil {

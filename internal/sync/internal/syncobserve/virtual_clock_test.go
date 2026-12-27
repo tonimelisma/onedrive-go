@@ -99,17 +99,15 @@ func TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval(t *testing.T)
 		mockWatcher := newMockFsWatcher()
 		obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{})
 		obs.clock = newObserverTestClock() // real ticker and sleeps, on the bubble's clock
-		batches := localBatches(obs, 10)
+		scans := localScans(obs, 10)
 		cancel, done := startMockWatch(t, obs, dir)
-		first := <-batches
-		require.Equal(t, LocalSnapshot, first.Kind)
+		<-scans // the first
 
 		start := time.Now()
 		syncfixture.WriteTestFile(t, dir, "missed.txt", "no event for this one")
 
-		snapshot := <-batches
+		snapshot := <-scans
 		assert.Equal(t, LocalWatchHealthySafetyScanInterval, time.Since(start), "found by the first safety scan")
-		require.Equal(t, LocalSnapshot, snapshot.Kind)
 		require.NotNil(t, findRow(snapshot.Rows, "missed.txt"), "the snapshot holds the missed file: %+v", snapshot.Rows)
 
 		synctest.StopWatch(t, cancel, done)

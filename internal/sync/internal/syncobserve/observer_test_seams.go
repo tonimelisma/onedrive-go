@@ -48,12 +48,6 @@ func (o *LocalObserver) MountBoundaryFlagsForTest() map[string]struct{} {
 	return *flags
 }
 
-// DroppedEventsForTest is how many observations were dropped on a full batch
-// channel since the last ResetDroppedEvents.
-func (o *LocalObserver) DroppedEventsForTest() int64 {
-	return o.droppedEvents.Load()
-}
-
 // NewDirtyBufferForTest is NewDirtyBufferOn with the real clock.
 func NewDirtyBufferForTest(logger *slog.Logger) *DirtyBuffer {
 	return NewDirtyBufferOn(logger, syncdomain.RealClock{})

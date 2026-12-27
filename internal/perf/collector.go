@@ -30,12 +30,6 @@ const (
 	ReplanIdlePhaseRuntimeInstall ReplanIdlePhase = "runtime_install"
 )
 
-const (
-	LocalTruthRecoveryDroppedEvents  = "dropped_local_events"
-	LocalTruthRecoveryWatcherError   = "watcher_error"
-	LocalTruthRecoveryFullScanFailed = "full_local_scan_failed"
-)
-
 type Snapshot struct {
 	StartedAt time.Time `json:"started_at,omitempty"`
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
@@ -83,10 +77,6 @@ type Snapshot struct {
 	SupersededPendingReplanRetirementCount int `json:"superseded_pending_replan_retirement_count,omitempty"`
 
 	LocalObservationFullSnapshotReplacementCount int `json:"local_observation_full_snapshot_replacement_count,omitempty"`
-	LocalObservationSuspectDroppedEventsCount    int `json:"local_observation_suspect_dropped_events_count,omitempty"`
-	LocalObservationSuspectWatcherErrorCount     int `json:"local_observation_suspect_watcher_error_count,omitempty"`
-	LocalObservationSuspectFullScanFailedCount   int `json:"local_observation_suspect_full_scan_failed_count,omitempty"`
-	LocalObservationSuspectOtherCount            int `json:"local_observation_suspect_other_count,omitempty"`
 
 	ReplanIdleWaitingDrainMS   int64 `json:"replan_idle_waiting_drain_ms,omitempty"`
 	ReplanIdleLocalRefreshMS   int64 `json:"replan_idle_local_refresh_ms,omitempty"`
@@ -264,21 +254,6 @@ func (c *Collector) RecordSuperseded(source SupersededSource, count int) {
 func (c *Collector) RecordLocalObservationFullSnapshotReplacement() {
 	c.apply(func(snapshot *Snapshot) {
 		snapshot.LocalObservationFullSnapshotReplacementCount++
-	})
-}
-
-func (c *Collector) RecordLocalObservationSuspect(reason string) {
-	c.apply(func(snapshot *Snapshot) {
-		switch reason {
-		case LocalTruthRecoveryDroppedEvents:
-			snapshot.LocalObservationSuspectDroppedEventsCount++
-		case LocalTruthRecoveryWatcherError:
-			snapshot.LocalObservationSuspectWatcherErrorCount++
-		case LocalTruthRecoveryFullScanFailed:
-			snapshot.LocalObservationSuspectFullScanFailedCount++
-		default:
-			snapshot.LocalObservationSuspectOtherCount++
-		}
 	})
 }
 

@@ -274,7 +274,6 @@ func assertDurableRecoveryTruth(t *testing.T, ctx context.Context, store *SyncSt
 	state, err := store.ReadObservationState(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, "delta-token-after-report", state.Cursor)
-	assert.True(t, state.LocalTruthComplete)
 
 	issues, err := store.ListObservationIssues(ctx)
 	require.NoError(t, err)

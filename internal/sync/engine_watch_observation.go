@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -18,19 +19,18 @@ import (
 // newly skipped file is reported first. It reports what the commit changed.
 func (flow *engineFlow) commitLocalScan(
 	ctx context.Context,
-	skipped []syncdomain.SkippedItem,
-	commit syncstore.LocalSnapshotCommit,
+	scan *syncobserve.ScanResult,
 ) (syncstore.LocalSnapshotCommitResult, error) {
-	flow.logSkippedObservationFindings(skipped, flow.knownObservationIssues(ctx))
-	findings := localObservationFindingsBatchFromSkippedItems(flow.cfg.driveID, skipped)
+	flow.logSkippedObservationFindings(scan.Skipped, flow.knownObservationIssues(ctx))
+	findings := localObservationFindingsBatchFromSkippedItems(flow.cfg.driveID, scan.Skipped)
 	flow.deps.emit(syncdomain.EngineDebugEvent{
 		Type: engineDebugEventObservationFindingsReconcileStarted,
 		Note: engineDebugNoteLocalSkipped,
 	})
 
-	commit.Findings = &findings
-
-	return flow.local.commitSnapshot(ctx, commit)
+	return flow.local.commitSnapshot(ctx, syncstore.LocalSnapshotCommit{
+		Rows: scan.Rows, Findings: &findings, CrossedMounts: scan.CrossedMounts, SharedFolders: scan.SharedFolders,
+	})
 }
 
 // observationIssueKey identifies one persisted skipped-file finding.

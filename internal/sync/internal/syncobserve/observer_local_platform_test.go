@@ -191,7 +191,7 @@ func TestFullScan_ATreeGrownOverTheBudgetEndsTheWatching(t *testing.T) {
 	tree := syncfixture.MustOpenSyncTree(t, root)
 	obs.runSafetyScan(t.Context(), tree)
 	require.NoError(t, obs.watchUnavailable)
-	waitForLocalSnapshot(t, batches, "the snapshot within the budget")
+	synctest.ReceiveWithin(t, batches, "the snapshot within the budget")
 	syncfixture.WriteTestFile(t, root, "b.txt", "x")
 
 	obs.runSafetyScan(t.Context(), tree)

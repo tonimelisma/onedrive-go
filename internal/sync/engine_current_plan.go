@@ -412,9 +412,7 @@ func (flow *engineFlow) scanAndCommitLocal(
 	if err != nil {
 		return syncobserve.ScanResult{}, syncshortcut.SightingOutcome{}, err
 	}
-	committed, err := flow.commitLocalScan(ctx, localResult.Skipped, syncstore.LocalSnapshotCommit{
-		Rows: localResult.Rows, CrossedMounts: localResult.CrossedMounts, SharedFolders: localResult.SharedFolders,
-	})
+	committed, err := flow.commitLocalScan(ctx, &localResult)
 	if err != nil {
 		return syncobserve.ScanResult{}, syncshortcut.SightingOutcome{},
 			localCurrentRefreshFailure(localCurrentRefreshStepSnapshotCommit, err)

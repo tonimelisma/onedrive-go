@@ -1,6 +1,6 @@
 # Sync Observation
 
-GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_write.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
+GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_write.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
 
 Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.4.20, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
 
@@ -10,7 +10,7 @@ Observation turns local filesystem changes and Graph delta/enumeration results
 into live observation facts. The low-level observers do not write the sync DB
 directly. The engine-owned observation orchestration persists the resulting
 observation batch as one coherent durable set. `observation_state` owns the
-remote cursor, remote full-refresh cadence, and local-truth confidence; local
+remote cursor and the remote full-refresh cadence; local
 watch safety-scan cadence is rebuildable run state. Observation
 produces wake signals, dirty path/scope hints, observation findings, direct
 local-snapshot rows for `local_state`. What OneDrive itself does to a delta,
@@ -18,8 +18,8 @@ a name or a rename is in
 [onedrive-sync-behavior.md](../reference/onedrive-sync-behavior.md).
 
 In watch mode, that ownership is explicit: local observers mark the sync folder
-as changed (`LocalObserverInputs.Changed`) and emit engine-applied
-`LocalObservation` values (a snapshot, or a suspect-truth statement), while remote observers and full-refresh workers
+as changed (`LocalObserverInputs.Changed`) and send the watch loop their full
+scans (`LocalObserverInputs.Scans`), while remote observers and full-refresh workers
 emit one `RemoteObservationBatch` value that the watch loop applies durably. No
 observer goroutine commits state rows or observation cursors directly. Once the
 engine starts applying that batch as durable current truth, failures in local
@@ -93,12 +93,12 @@ except that the type had once been public.
 | A full local scan clears every finding it no longer reports and keeps every one it reports again, an interrupted removal's leftover included; every watch-mode full scan (safety, recovery, and the fallback scan while watching is unavailable) sends its finding set in its snapshot even when it is empty; every issue type a scan reports is a managed type of the local findings batch, checked against the scanner's source; only a regular file under a set-aside name is reported as an interrupted removal (R-6.4.9, R-2.8.21, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLocalObserver_RunSafetyScanForwardsAnEmptyFindingSet`, `TestLoop_FallbackScanRecordsAndClearsFindings`, `TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty`, `TestFullScan_OnlyARegularFileIsReportedAsAnInterruptedRemoval` |
 | An event is a fact about one path and no statement of what is there: it marks the sync folder as changed and brings the watches of folders up to date, and the full scan that every plan starts with says what changed. So a lone MOVED_FROM, an atomic save, the event of a Unicode-form twin or a misattributed event never deletes a file that is still there. | `TestHandleFsEvent_BothHalvesOfAMoveMarkAChange`, `TestHandleFsEvent_AnExcludedFileMarksNoChange`, `TestWatch_ADeletesRowsGoWithThePlansScan`, `TestWatch_RemovingAUnicodeFormTwinKeepsTheSyncedFilesRow` |
 | Whole-drive observation emits normalized observation facts and direct local snapshot rows for `local_state` without writing the sync DB directly, including filesystem identity for files and directories when available. | `TestFullScan_NonexistentSyncRoot_ReturnsError`, `TestFullScan_StoresFilesystemIdentityForFilesAndDirectories`, `TestFullScan_NosyncMarkerIsAnOrdinaryItem`, `TestResolveDebounce_DefaultIsFiveSeconds` |
-| Watch-mode local observation sends full safety-scan snapshots and suspect-local-truth recovery signals, which the run applies to `local_state` and `observation_state`. | `TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch`, `TestLoop_LocalObservationBatchFullSnapshotReplacesLocalTruth`, `TestLoop_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation` |
+| Watch-mode local observation sends its full scans, which the run applies to `local_state`; none is lost, and what a watcher error or a failed scan missed is a mark, so the next plan finds it. | `TestLocalObserver_RunSafetyScanSendsTheScan`, `TestLoop_AScanReplacesLocalTruth`, `TestSendScan_WaitsUntilTheRuntimeHasTakenTheOneBefore`, `TestWatch_AFirstScanThatFailsRunsAgainSoon`, `TestLoop_AFallbackScanThatFailsMarksAChange` |
 | Normal drive content observation suppresses embedded shared-folder shortcut placeholders from content events, including Graph items whose local placeholder is not a folder but whose `remoteItem.folder` target is a folder. Parent drive engines convert those placeholders into parent-owned shortcut-root state before publishing child work commands to the control plane. | `TestChangeList_EmitsShortcutFactsAndSuppressesContent`, `TestFullDelta_WhereItemsAre`, `internal/sync/remote_state_mirror_test.go` |
 | Mount-root runtimes still support remote observation rooted at their configured remote root. Separately configured shared folders and managed shortcut child mounts use this path when their content root is below the backing drive root. | `internal/sync/engine_phase0_test.go` (`TestBootstrapSync_WithChanges`, `TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta`), `internal/sync/internal/syncobserve/observer_remote_test.go` |
 | A watcher that cannot be created or extended because of an operating-system limit (inotify watches or instances, open files, kernel memory) degrades to periodic full scans with one warning naming the limit and its fix; a descriptor-limit failure after startup stops watching so the watcher's descriptors are released (R-2.8.22). | `TestClassifyWatchAddError_ResourceLimitsAreWatchUnavailable`, `TestClassifyWatcherCreateError_ResourceLimits`, `TestWatch_EMFILEAtTheStartReturnsWatchUnavailable`, `TestWatch_ENOSPCAtTheStartLeavesNoWatch`, `TestWatch_ALimitInADeferredFirstScanEndsTheWatching`, `TestWatch_ALimitInTheFirstScanOfALaterWatchEndsTheWatching`, `TestRunWatch_WatcherCreateEMFILEFallsBackToPeriodicScan`, `TestWatch_NewDirectoryEMFILEStopsWatchingForFallback`, `TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval`, `TestRunWatch_WatchFallbackRetriesTheWatcher` |
-| Known-missed local changes (kernel queue overflow, watcher errors, dropped snapshots) arm one coalesced recovery rescan instead of waiting for the periodic safety scan. | `TestWatch_EventOverflowRunsRecoveryScan`, `TestWatch_RecoveryRequestsCoalesceIntoOneArmedScan`, `TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm`, `TestCancelRecoveryScan_StaleTimerFiringIsIgnored`, `TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan`, `TestFullScan_FailedWatchAddIsRetriedAtNextScan`, `TestTrySendLocalObservationBatch_DropsWhatTheRuntimeHasNoRoomFor` |
-| A full scan schedules a replan only when it changes committed truth, and a due scan whose snapshot the runtime cannot take yet is deferred, with one recovery scan armed at the base pace until there is room. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange`, `TestBuildObservationReconcilePlan_ReportsChangeOnlyWhenTheIssueSetDiffers`, `TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations`, `TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations`, `TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch` |
+| Known-missed local changes (kernel queue overflow, watcher errors) mark the folder as changed and arm one coalesced recovery rescan instead of waiting for the periodic safety scan. | `TestWatch_EventOverflowRunsRecoveryScan`, `TestWatch_RecoveryRequestsCoalesceIntoOneArmedScan`, `TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm`, `TestCancelRecoveryScan_StaleTimerFiringIsIgnored`, `TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan`, `TestFullScan_FailedWatchAddIsRetriedAtNextScan` |
+| A full scan schedules a replan only when it changes committed truth, and a due scan is deferred while the runtime has not taken the last one, with one recovery scan armed at the base pace until it has. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange`, `TestBuildObservationReconcilePlan_ReportsChangeOnlyWhenTheIssueSetDiffers`, `TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations`, `TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations` |
 | fsnotify reporting an error never holds up the watch, and a watch it has lost is given up without ending the watching of the drive. | `TestFsnotifyWatcher_AnErrorNobodyReadsStopsNothing`, `TestWatch_FoldersMovedAwayAndDeletedWhileTheLoopIsBusy`, `TestFsnotifyWatcher_RemovesAPathWhoseWatchWentToAnother` |
 | A full scan has each folder watched before it reads it, listed as watched or not, until an add ends the watching. | `TestFullScan_WatchesAFolderBeforeItReadsIt`, `TestFullScan_WatchesTheFolderThatIsAtAPathNow`, `TestFullScan_WatchesAFolderWhoseLinkIsGone`, `TestFullScan_FailedWatchAddIsRetriedAtNextScan`, `TestFullScan_AsksForNoWatchOnceWatchingEnds` |
 | Whatever is done to folders, and whether events or a scan find it first, a change in any folder is an event afterwards. | `TestWatch_EveryFolderIsWatchedAfterEveryChange`, `TestWatch_EveryFolderIsWatchedAfterRandomChanges`, `TestWatch_KqueueReportsBothHalvesOfARename` |
@@ -430,23 +430,18 @@ the drive until its rows are committed, so it holds each fact once: one row and
 one small record of what the walk knows, found by one index (`fullScan`), and
 each folder's names as a list that is indexed only when a new or changed entry
 there asks for its rivals (`DirNames`, R-6.1.1). Local observation reaches the
-runtime as one `LocalObservation` of one of two kinds on one channel: a
-snapshot (every row of one full scan with that scan's whole finding set and the
-mount points it crossed), or a statement that local truth is suspect; the runtime's apply
-switches over every kind. A snapshot commits through the one function the
+runtime as full scans on one channel that holds one: every row with the scan's
+whole finding set and the mount points it crossed. A scan commits through the one function the
 replan's own scan uses (`commitLocalScan`): findings, rows and crossed mounts
 in one store transaction (`CommitLocalSnapshot`), binding the sync folder
 while a bind is pending, so a scan's rows never land without its findings or
-its mounts. It clears any suspect-local-truth marker, and afterwards the
-observer's mount flags are set from the mounts the store holds, so a disk
+its mounts. Afterwards the observer's mount flags are set from the mounts the store holds, so a disk
 mounted during the watch is recognized as missing when it is unmounted
-(`TestLocalObserver_AFullScanSendsItsFindingsWithItsRows`,
-`TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether`,
-`TestLoop_ASnapshotRefreshesTheObserversMountFlags`). A snapshot
-dropped on a full channel asks for a recovery scan, as every dropped
-observation does. The snapshot carries no dirty hint of its own: the runtime
-replans when the commit changes committed truth (a row, or the
-truth-complete marker, R-2.8.17) or the persisted issue set
+(`TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether`,
+`TestLoop_ASnapshotRefreshesTheObserversMountFlags`). A scan is itself no mark:
+the runtime
+replans when the commit changes committed truth (a row, R-2.8.17) or the
+persisted issue set
 (`TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty`). A scan's
 change list (the new and changed entries, which the case-collision check
 reads) is counted against the synced state, so during a backlog every safety scan
@@ -615,43 +610,36 @@ mount table (`/proc/self/mountinfo`) tells a block-backed `fuseblk` driver
 for a local disk (ntfs-3g, exfat-fuse), which is treated as local, from a
 network FUSE server such as `fuse.sshfs`.
 
-Raw fsnotify events are not a durable journal. If the observer drops a
-snapshot, sees a watcher error, or
-cannot complete a safety scan, the run marks
-`observation_state.local_truth_complete=false` with a recovery reason and
-schedules a normal dirty replan/full local refresh. An event of the sync folder
-itself (moved, removed, other rights) asks for a rescan too, whose look at the
-folder ends the drive's run or says why it cannot be read
-(`TestWatch_AChangeOfTheSyncFolderItselfIsLookedAtSoon`). multisync starts the
-drive again once the folder is back
-(`TestRunWatch_ASyncFolderThatWasAwayIsSyncedAgain`). The observer itself
-arms one recovery rescan after the first such signal; further signals coalesce
-into it and any full scan that starts disarms it (a generation number makes a
+Raw fsnotify events are not a durable journal. A watcher error, and a full scan
+that fails, mark the sync folder as changed, so the next plan scans what was
+missed. That scan adds no watches, so after a watcher error the observer also
+arms one recovery rescan of its own. So it does at an event of the sync folder
+itself (moved, removed, other rights): the scan's look at the folder ends the
+drive's run or says why it cannot be read
+(`TestWatch_AChangeOfTheSyncFolderItselfIsLookedAtSoon`), and multisync starts
+the drive again once the folder is back
+(`TestRunWatch_ASyncFolderThatWasAwayIsSyncedAgain`). Further requests coalesce into it and any full scan that starts disarms it (a generation number makes a
 timer that fires after Stop harmless). The delay is at least
 `recoveryScanDelay` (10 s) and twice the last full scan's duration, doubles
 while requests keep arriving before the previous delay has passed since the
 last recovery scan ended, and is capped at the safety-scan interval, so a
 sustained event storm on a large tree cannot keep the observer rescanning back
 to back, and missed changes are still observed well before the safety scan.
-A due scan, safety or recovery, whose snapshot could not be handed over because
-the runtime has not taken the observations already sent (the batch channel is
-full: its loop is inside a long replan) is deferred, not run: it requests a
+A due scan, safety or recovery, that could not be handed over because
+the runtime has not taken the last one (its loop is inside a long replan) is
+deferred, not run: it requests a
 recovery scan, which stays armed at the base delay (a deferral is not a scan
-that ended, so it does not double the pace) until the channel has room, and
+that ended, so it does not double the pace) until the last one is taken, and
 the first scan after that covers everything the deferred ones would have.
-Running each deferred scan would drop its snapshot and re-arm the
-next at twice the delay: six full scans in ten minutes that deliver nothing
+Running it would hold up the watch's events until the runtime takes it
 (R-2.8.21).
 Every full scan in a running watch asks for the watch of each folder it reads,
 so a folder created while events were lost, or whose `Add` failed, is watched
 from then on. A failed `Add` is not remembered, so the next full scan tries
-again; one that ends the watching (out of open files) ends the asking too. Local-state absence is
-therefore only trustworthy to later stale-work validation when local truth is
-marked complete.
+again; one that ends the watching (out of open files) ends the asking too.
 
-The same engine-owned apply path records production perf counters for full
-snapshot replacements and suspect-local-truth recovery reasons. Those counters
-are aggregate-only; they never expose paths, inode facts, item IDs, or drive IDs.
+The same engine-owned apply path counts the full snapshot replacements for
+`status --perf`.
 
 Managed shortcut child subtrees are not configured as ordinary skip dirs.
 Parent engines derive protected roots from the record of the shared folders and update their
@@ -911,8 +899,8 @@ filter excludes it like every entry with that name (it is neither synced nor
 walked), and nothing is reported. Until 2026-11-11 such a folder was reported
 as a set-aside file.
 
-In watch mode every full scan hands its finding set to the engine inside its
-snapshot (`TrySendFullLocalSnapshot`), the empty set included, because the
+In watch mode every full scan goes to the engine with its finding set
+(`SendScan`), the empty set included, because the
 empty set is what clears the last finding: the safety and recovery scans
 (`runSafetyScan`) and the periodic full scan that replaces watching while the
 watcher is unavailable (`runFallbackScan`, `sync-engine.md`).

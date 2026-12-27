@@ -247,12 +247,12 @@ func (rt *engineFlow) startObservers(
 		return err
 	}
 
-	localBatches := make(chan syncobserve.LocalObservation, watchObservationBuf)
+	localScans := make(chan *syncobserve.ScanResult, 1)
 	remoteBatches := make(chan syncobserve.RemoteObservationBatch, watchObservationBuf)
 	errs := make(chan error, 2)
 	// Every step that can fail runs before the first goroutine starts, so a
 	// start that fails leaves nothing running.
-	localObs, err := rt.buildWatchLocalObserver(ctx, bl, localBatches)
+	localObs, err := rt.buildWatchLocalObserver(ctx, bl, localScans)
 	if err != nil {
 		return err
 	}
@@ -262,11 +262,11 @@ func (rt *engineFlow) startObservers(
 
 	rt.resources.localObs = localObs
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventObserverStarted, Observer: engineDebugObserverLocal})
-	rt.startLocalObserver(ctx, localObs, localBatches, errs)
+	rt.startLocalObserver(ctx, localObs, localScans, errs)
 
 	rt.resources.observerErrs = errs
 	rt.resources.activeObservers = watchObserverCount
-	rt.resources.localBatches = localBatches
+	rt.resources.localScans = localScans
 	rt.resources.remoteBatches = remoteBatches
 	rt.deps.logger.Debug("watch observers started",
 		slog.String("run_id", rt.runID),
@@ -286,7 +286,7 @@ const watchObserverCount = 2
 func (rt *engineFlow) buildWatchLocalObserver(
 	ctx context.Context,
 	bl syncdomain.SyncedState,
-	localBatches chan<- syncobserve.LocalObservation,
+	localScans chan<- *syncobserve.ScanResult,
 ) (*syncobserve.LocalObserver, error) {
 	hashCache, err := rt.deps.store.NewLocalHashCache(ctx)
 	if err != nil {
@@ -310,7 +310,7 @@ func (rt *engineFlow) buildWatchLocalObserver(
 		ScannedHash:        rt.deps.store.ScannedLocalHash,
 		Changed:            changed,
 		MountBoundaryFlags: mountFlags,
-		Batches:            localBatches,
+		Scans:              localScans,
 		SafetyScanInterval: syncobserve.LocalWatchHealthySafetyScanInterval,
 	}), nil
 }
@@ -320,13 +320,13 @@ func (rt *engineFlow) buildWatchLocalObserver(
 func (rt *engineFlow) startLocalObserver(
 	ctx context.Context,
 	localObs *syncobserve.LocalObserver,
-	localBatches chan<- syncobserve.LocalObservation,
+	localScans chan<- *syncobserve.ScanResult,
 	errs chan<- error,
 ) {
 	// The goroutine holds the observation and its send-only outputs only.
 	obs := &rt.observation
 	rt.resources.goroutines.start(ctx, rt.deps.clock, watchGoroutineLocalObserver, func(ctx context.Context) {
-		defer close(localBatches)
+		defer close(localScans)
 		defer recoverObserverPanic(obs.deps.logger, observerNameLocal, errs)
 
 		errs <- obs.watchLocalWithFallback(ctx, localObs)
@@ -540,10 +540,9 @@ func (rt *observation) runPeriodicFullScan(
 	}
 }
 
-// runFallbackScan runs one full scan and hands its snapshot, rows and finding
-// set together, to the runtime. The scan stands in for both the watcher and
-// the safety scan, so its findings go exactly as a safety scan's do, the
-// empty set included. It returns false when the context ended.
+// runFallbackScan runs one full scan and hands it to the runtime. It stands in
+// for both the watcher and the safety scan, so it goes exactly as a safety scan
+// does. It returns false when the context ended.
 func (rt *observation) runFallbackScan(
 	ctx context.Context, obs *syncobserve.LocalObserver, tree *synctree.Root, scanFailing *bool,
 ) bool {
@@ -561,13 +560,13 @@ func (rt *observation) runFallbackScan(
 		rt.deps.logger.Log(ctx, level, "Could not rescan the sync folder; will retry",
 			slog.Any("error", err),
 		)
-		obs.TrySendLocalTruthSuspect(ctx, syncdomain.LocalTruthRecoveryFullScanFailed)
+		obs.MarkChanged()
 
 		return true
 	}
 	*scanFailing = false
 
-	obs.TrySendFullLocalSnapshot(ctx, &result)
+	obs.SendScan(ctx, &result)
 	rt.deps.emit(syncdomain.EngineDebugEvent{
 		Type: engineDebugEventObserverFallbackScanned, Observer: engineDebugObserverLocal,
 	})

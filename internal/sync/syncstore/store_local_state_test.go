@@ -284,26 +284,6 @@ func TestDeleteLocalStatePrefix_UsesCharacterLengthForUnicodePrefix(t *testing.T
 }
 
 // Validates: R-2.8.8
-func TestReplaceLocalState_MarksLocalTruthComplete(t *testing.T) {
-	t.Parallel()
-
-	store := newTestStore(t)
-	ctx := t.Context()
-
-	require.NoError(t, store.MarkLocalTruthSuspect(ctx, syncdomain.LocalTruthRecoveryDroppedEvents))
-	state := readObservationStateForTest(t, store, ctx)
-	assert.False(t, state.LocalTruthComplete)
-
-	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
-		Path:     "fresh.txt",
-		ItemType: syncdomain.ItemTypeFile,
-	}}))
-
-	state = readObservationStateForTest(t, store, ctx)
-	assert.True(t, state.LocalTruthComplete)
-}
-
-// Validates: R-2.8.8
 func TestDeleteLocalStatePrefix_SeeksThePrimaryKey(t *testing.T) {
 	t.Parallel()
 

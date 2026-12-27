@@ -265,7 +265,7 @@ func TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan(t *testing.T
 			require.NoError(t, os.Rename(at("Alpha"), at("docs")))
 			seen, err := rt.observeLocalCurrentState(t.Context(), bl, true)
 			require.NoError(t, err)
-			ask, err := rt.applyLocalSnapshot(t.Context(), &syncobserve.LocalObservation{Rows: seen.Rows, SharedFolders: seen.SharedFolders})
+			ask, err := rt.applyLocalScan(t.Context(), &syncobserve.ScanResult{Rows: seen.Rows, SharedFolders: seen.SharedFolders})
 			require.NoError(t, err)
 			assert.True(t, ask, "a plan is asked for")
 		},

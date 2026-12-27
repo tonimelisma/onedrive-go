@@ -257,22 +257,13 @@ func formatDetailedPerfStaleWork(snapshot *perf.Snapshot) string {
 }
 
 func hasDetailedPerfLocalObservation(snapshot *perf.Snapshot) bool {
-	return snapshot.LocalObservationFullSnapshotReplacementCount > 0 ||
-		localObservationSuspectCount(snapshot) > 0
+	return snapshot.LocalObservationFullSnapshotReplacementCount > 0
 }
 
 func formatDetailedPerfLocalObservation(snapshot *perf.Snapshot) string {
 	return formatPerfCounterList([]perfCounterText{
 		{label: "full snapshots", count: snapshot.LocalObservationFullSnapshotReplacementCount},
-		{label: "suspect", count: localObservationSuspectCount(snapshot)},
 	})
-}
-
-func localObservationSuspectCount(snapshot *perf.Snapshot) int {
-	return snapshot.LocalObservationSuspectDroppedEventsCount +
-		snapshot.LocalObservationSuspectWatcherErrorCount +
-		snapshot.LocalObservationSuspectFullScanFailedCount +
-		snapshot.LocalObservationSuspectOtherCount
 }
 
 func hasDetailedPerfReplanIdle(snapshot *perf.Snapshot) bool {
