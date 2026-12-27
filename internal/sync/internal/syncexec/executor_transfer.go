@@ -368,7 +368,7 @@ func (e *Executor) uploadNewFile(
 	priorIntent := work.lostCreate(e.nowFunc())
 	opts := e.uploadOpts(ctx, work, source)
 	created := false
-	opts.OnCreated = e.recordPendingCreate(ctx, work, &created)
+	opts.OnCreated = e.recordPendingCreate(ctx, work, parentID, &created)
 	e.goOut()
 	result, err := e.transferMgr.UploadFile(ctx, driveID, parentID, filepath.Base(work.Path), localPath, opts)
 	inErr := e.comeIn(ctx, work)
@@ -414,11 +414,11 @@ func (e *Executor) uploadNewFile(
 	return result, err
 }
 
-// noteCreated notes the item on OneDrive this step makes or, claimed, one it
-// met at the path and takes for its own.
-func (e *Executor) noteCreated(ctx context.Context, work *StepWork, itemID string, claimed bool) error {
+// noteCreated notes the item on OneDrive this step makes in the folder parentID
+// or, claimed, one it met there under the name and takes for its own.
+func (e *Executor) noteCreated(ctx context.Context, work *StepWork, parentID, itemID string, claimed bool) error {
 	note := work.expected()
-	note.Facts.ID, note.Claimed = itemID, claimed
+	note.Facts.ID, note.ParentID, note.Claimed = itemID, parentID, claimed
 
 	return e.note(ctx, work, note)
 }
@@ -436,7 +436,7 @@ func (e *Executor) noteCreated(ctx context.Context, work *StepWork, itemID strin
 // right after the create would fail the write and leave only the intent (e2e
 // TestE2E_SyncWatch_PauseResume).
 func (e *Executor) recordPendingCreate(
-	ctx context.Context, work *StepWork, created *bool,
+	ctx context.Context, work *StepWork, parentID string, created *bool,
 ) func(itemID string) error {
 	return func(itemID string) error {
 		*created = true
@@ -444,7 +444,7 @@ func (e *Executor) recordPendingCreate(
 			return crashErr
 		}
 		return RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(recordCtx context.Context) error {
-			return e.noteCreated(recordCtx, work, itemID, false)
+			return e.noteCreated(recordCtx, work, parentID, itemID, false)
 		})
 	}
 }
@@ -668,7 +668,7 @@ func (e *Executor) claimLostCreate(
 	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
 	child *graph.Item, conflictErr error,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
-	if recordErr := e.noteCreated(ctx, work, child.ID, true); recordErr != nil {
+	if recordErr := e.noteCreated(ctx, work, parentID, child.ID, true); recordErr != nil {
 		return nil, true, fmt.Errorf("claiming the empty file of the lost create of %s: %w", work.Path, recordErr)
 	}
 	e.logger.Debug("claimed the empty file of a create whose answer was lost",

@@ -37,16 +37,16 @@ func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
 	for side := range folder.Sides {
 		folder.Sides[side] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "docs"}}
 	}
-	folder.Sides[syncdecide.OneDrive].Facts.ID = "folder-docs"
 	require.NoError(t, store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&folder}}))
 	for key, create := range []struct {
 		syncdomain.PendingCreate
 
 		claimed bool
 	}{
-		{PendingCreate: syncdomain.PendingCreate{Path: "named.txt", ItemID: "named"}},
+		{PendingCreate: syncdomain.PendingCreate{Path: "named.txt", ItemID: "named", ParentID: "folder-docs"}},
+		{PendingCreate: syncdomain.PendingCreate{Path: "nowhere-said.txt", ItemID: "its-folder-unknown"}},
 		{PendingCreate: syncdomain.PendingCreate{Path: "lost.txt"}},
-		{PendingCreate: syncdomain.PendingCreate{Path: "found.txt", ItemID: "found"}, claimed: true},
+		{PendingCreate: syncdomain.PendingCreate{Path: "found.txt", ItemID: "found", ParentID: "folder-docs"}, claimed: true},
 	} {
 		item := syncdecide.Item{Key: syncdecide.Key(key + 1), Type: syncdomain.ItemTypeFile}
 		item.Sides[syncdecide.Here] = syncdecide.Held{
@@ -57,7 +57,7 @@ func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
 			Kind: syncdecide.Make, Item: item.Key, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Parent: folder.Key, Name: create.Path}, Version: 1,
 		}
 		note := noteOf(step, &syncdecide.Facts{ID: create.ItemID, Hash: "h", Size: 5}, 1)
-		note.Claimed = create.claimed
+		note.ParentID, note.Claimed = create.ParentID, create.claimed
 		require.NoError(t, store.NoteStep(ctx, step, note))
 	}
 

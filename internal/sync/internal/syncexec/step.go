@@ -210,7 +210,7 @@ func (w *StepWork) lostCreate(now time.Time) bool {
 func (w *StepWork) expected() *syncdecide.Begun {
 	note := &syncdecide.Begun{Kind: w.Step.Kind, Facts: syncdecide.Facts{ID: w.Step.Before.Facts.ID}}
 	if b := w.begunMake(); b != nil {
-		note.Facts.ID, note.Claimed = b.Facts.ID, b.Claimed
+		note.Facts.ID, note.ParentID, note.Claimed = b.Facts.ID, b.ParentID, b.Claimed
 	}
 	if w.Step.Kind != syncdecide.Delete {
 		note.Facts.Hash, note.Facts.Size = w.Step.Source.Facts.Hash, w.Step.Source.Facts.Size
