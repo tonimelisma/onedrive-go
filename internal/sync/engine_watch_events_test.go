@@ -229,3 +229,30 @@ func TestWatch_VirtualTime_ASingleSaveIsUploadedOnceItIsQuiet(t *testing.T) {
 		})
 	})
 }
+
+// A change on OneDrive that came while the sync folder could not be read is synced once
+// it can be read again, however long that took: the first scan that sees the folder
+// makes the plan due, though it finds nothing new here.
+//
+// Validates: R-2.8.21, R-6.2.13
+func TestWatch_VirtualTime_AChangeOnOneDriveGoesOnOnceTheSyncFolderCanBeRead(t *testing.T) {
+	t.Parallel()
+
+	syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
+		w := newWrittenFolder(t)
+		w.watch(t, func() {
+			require.NoError(t, os.Chmod(w.root, 0))
+			t.Cleanup(func() { assert.NoError(t, os.Chmod(w.root, 0o700)) }) //nolint:gosec // the test's own folder
+			w.remote.putFileAt(t, "theirs", "theirs")
+			w.tell()
+			syncfixture.VirtualWait(68 * time.Minute)
+
+			require.NoError(t, os.Chmod(w.root, 0o700)) //nolint:gosec // the test's own folder
+			require.NoFileExists(t, filepath.Join(w.root, "theirs"))
+			w.events <- fsnotify.Event{Name: w.root, Op: fsnotify.Chmod}
+			syncfixture.VirtualWait(30 * time.Second)
+
+			assert.FileExists(t, filepath.Join(w.root, "theirs"))
+		})
+	})
+}

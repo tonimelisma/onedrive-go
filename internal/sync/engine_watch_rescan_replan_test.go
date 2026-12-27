@@ -2,10 +2,12 @@ package sync
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -351,4 +353,94 @@ func TestLoop_ASnapshotRefreshesTheObserversMountFlags(t *testing.T) {
 	flags := obs.MountBoundaryFlagsForTest()
 	require.NotNil(t, flags)
 	assert.Contains(t, flags, "disk", "a disk mounted during the watch is flagged for the next scan")
+}
+
+// A sync folder that cannot be looked at is looked at again after a wait that grows,
+// and said once. The upload that was queued is planned again right after a scan of the
+// watch sees the folder, which finds nothing new.
+//
+// Validates: R-2.8.8, R-2.8.21, R-6.2.13
+func TestLoop_VirtualTime_APlanThatCannotLookIsMadeLater(t *testing.T) {
+	t.Parallel()
+
+	syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
+		records, logger := synctest.NewLogCapture()
+		eng, syncRoot := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
+		syncfixture.WriteLocalFile(t, syncRoot, "new.txt", "new")
+		setupWatchEngine(t, eng)
+		rt := testEngineFlow(t, eng)
+		setWatchPhase(rt, runPhaseWatching)
+		noteChangesForTest(rt)
+		bl, err := eng.store.Load(t.Context())
+		require.NoError(t, err)
+		pipe := &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
+		// planned makes the next plan once it is due, and returns how long that took.
+		planned := func() time.Duration {
+			wait := time.Until(rt.nextWait().at)
+			syncfixture.VirtualWait(wait)
+			require.NoError(t, rt.nextWait().do(t.Context()))
+			for !rt.hasPendingReplan() { // the look that was waited for asks for the plan
+				syncfixture.VirtualWait(time.Until(rt.changesDue()))
+				rt.planChanges()
+			}
+			require.Empty(t, rt.currentOutbox())
+			_, planErr := rt.runPendingWatchReplan(t.Context(), pipe)
+			require.NoError(t, planErr)
+
+			return wait
+		}
+		rt.markReplanNeeded()
+		planned()
+		require.Len(t, rt.currentOutbox(), 1, "the upload is queued")
+		watching := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
+			Synced: bl, Logger: eng.logger, RootIdentity: eng.syncRootIdentity,
+		})
+		seen, err := watching.FullScan(t.Context(), eng.syncTree)
+		require.NoError(t, err)
+
+		require.NoError(t, os.Chmod(syncRoot, 0))
+		t.Cleanup(func() { assert.NoError(t, os.Chmod(syncRoot, 0o700)) }) //nolint:gosec // the test's own folder
+		rt.markReplanNeeded()
+		planned()
+		var waited time.Duration
+		for range 5 {
+			wait := planned()
+			assert.Greater(t, wait, waited)
+			waited = wait
+		}
+		assert.Empty(t, rt.currentOutbox())
+		assert.Len(t, records.AtLeast(slog.LevelWarn), 1)
+
+		require.NoError(t, os.Chmod(syncRoot, 0o700)) //nolint:gosec // the test's own folder
+		applyScan(t, rt, &seen)
+		assert.LessOrEqual(t, planned(), DefaultDebounce)
+		assert.Len(t, rt.currentOutbox(), 1, "the upload is queued again")
+		assert.Zero(t, rt.nextWait(), "nothing waits for another look")
+	})
+}
+
+// A plan is not made from another folder at the sync path, nor from none: the run ends.
+//
+// Validates: R-6.2.12, R-6.2.13
+func TestLoop_APlanForASyncFolderThatIsGoneEndsTheRun(t *testing.T) {
+	t.Parallel()
+
+	for name, replaced := range map[string]bool{"gone": false, "replaced": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+			setupWatchEngine(t, eng)
+			rt := testEngineFlow(t, eng)
+			bl, err := eng.store.Load(t.Context())
+			require.NoError(t, err)
+			require.NoError(t, os.Rename(syncRoot, syncRoot+".old"))
+			if replaced {
+				require.NoError(t, os.Mkdir(syncRoot, 0o700))
+			}
+
+			_, err = rt.runSteadyStateReplan(t.Context(), &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+			require.ErrorIs(t, err, syncdomain.ErrSyncRootGone)
+		})
+	}
 }

@@ -41,7 +41,6 @@ import (
 func (o *LocalObserver) watchLoop(
 	ctx context.Context, watcher FsWatcher, tree *synctree.Root,
 ) error {
-	syncRoot := tree.Path()
 	interval := o.EffectiveSafetyScanInterval()
 
 	ticker := o.clock.NewTicker(interval)
@@ -50,7 +49,7 @@ func (o *LocalObserver) watchLoop(
 
 	errBackoff := retry.NewBackoff(retry.WatchLocalPolicy(), o.clock)
 
-	for {
+	for o.watchUnavailable == nil {
 		select {
 		case <-ctx.Done():
 			return nil
@@ -62,9 +61,6 @@ func (o *LocalObserver) watchLoop(
 			}
 
 			o.HandleFsEvent(ctx, fsEvent, tree)
-			if o.watchUnavailable != nil {
-				return o.watchUnavailable
-			}
 
 			// Successful event resets error backoff.
 			errBackoff.Reset()
@@ -73,9 +69,7 @@ func (o *LocalObserver) watchLoop(
 			o.armRecoveryScan()
 
 		case gen := <-o.recoveryScanDue:
-			if err := o.runDueRecoveryScan(ctx, tree, gen); err != nil {
-				return err
-			}
+			o.runDueRecoveryScan(ctx, tree, gen)
 
 		case watchErr, ok := <-watcher.Errors():
 			if !ok {
@@ -83,64 +77,41 @@ func (o *LocalObserver) watchLoop(
 				return nil
 			}
 
-			if stop, err := o.handleWatcherError(ctx, watchErr, errBackoff, syncRoot); stop {
-				return err
+			if stopped := o.handleWatcherError(ctx, watchErr, errBackoff); stopped {
+				return nil
 			}
 
 		case <-tickCh:
-			if _, err := o.rescanUnlessRootGone(ctx, tree); err != nil {
-				return err
-			}
+			o.runSafetyScan(ctx, tree)
 			errBackoff.Reset()
 		}
 	}
+
+	return o.watchUnavailable
 }
 
 // runDueRecoveryScan runs the recovery scan a fired timer asked for, unless
 // the timer's generation is stale.
 func (o *LocalObserver) runDueRecoveryScan(
 	ctx context.Context, tree *synctree.Root, gen uint64,
-) error {
+) {
 	if !o.takeRecoveryScanDue(gen) {
-		return nil
+		return
 	}
 
 	o.logger.Debug("running recovery scan after missed local changes")
-	scanned, err := o.rescanUnlessRootGone(ctx, tree)
-	if err != nil {
-		return err
-	}
-	if scanned {
+	if o.runSafetyScan(ctx, tree) {
 		// A deferred scan is not a recovery scan that ended: it must not
 		// feed the storm pacing, which doubles the next delay.
 		o.finishRecoveryScan()
 	}
-
-	return nil
-}
-
-// rescanUnlessRootGone runs a full rescan, or reports the sync root gone:
-// a deleted root means the watcher is watching nothing. It reports whether a
-// scan ran.
-func (o *LocalObserver) rescanUnlessRootGone(ctx context.Context, tree *synctree.Root) (bool, error) {
-	if err := CheckSyncRoot(tree.Path()); err != nil {
-		return false, err // reported once by the watch runtime
-	}
-
-	scanned := o.runSafetyScan(ctx, tree)
-	if o.watchUnavailable != nil {
-		return scanned, o.watchUnavailable
-	}
-
-	return scanned, nil
 }
 
 // handleWatcherError marks the sync folder as changed, arms a recovery rescan
-// and backs off. It reports stop=true when the watch loop must return err (nil
-// on shutdown).
+// and backs off. It reports whether the run was stopped meanwhile.
 func (o *LocalObserver) handleWatcherError(
-	ctx context.Context, watchErr error, errBackoff *retry.Backoff, syncRoot string,
-) (bool, error) {
+	ctx context.Context, watchErr error, errBackoff *retry.Backoff,
+) bool {
 	// Self-healing: the sync folder is scanned again. The first error of a
 	// streak is Info; repeats under sustained kernel queue overflow are Debug.
 	delay := errBackoff.Next()
@@ -163,18 +134,9 @@ func (o *LocalObserver) handleWatcherError(
 
 	// Exponential backoff prevents a tight loop under sustained errors
 	// (e.g., kernel buffer overflow).
-	if sleepErr := o.clock.Sleep(ctx, delay); sleepErr != nil {
-		// The sleep ends early only on cancellation, which is shutdown, a
-		// clean stop rather than a watch failure.
-		return true, nil //nolint:nilerr // cancellation is a clean stop
-	}
-
-	// After a watcher error, check that the sync root still exists.
-	if err := CheckSyncRoot(syncRoot); err != nil {
-		return true, err
-	}
-
-	return false, nil
+	// The sleep ends early only on cancellation, which is shutdown, a clean stop
+	// rather than a watch failure.
+	return o.clock.Sleep(ctx, delay) != nil
 }
 
 // HandleFsEvent takes one fsnotify event for what it is: a sign that the sync
@@ -192,8 +154,9 @@ func (o *LocalObserver) HandleFsEvent(ctx context.Context, fsEvent fsnotify.Even
 		return
 	}
 	if relPath == "." {
-		// It was moved, removed, or its rights were changed: whether it is still the
-		// folder to sync, and can be read, a scan says.
+		// It was moved, removed, or its rights were changed. A plan's scan would say
+		// whether it is still the folder to sync, but not watch it again, as this one
+		// does when it was only away for a moment: a move ends its watch.
 		o.logger.Debug("watch: the sync folder itself changed; rescanning",
 			slog.String("event", fsEvent.Op.String()))
 		o.armRecoveryScan()
@@ -466,6 +429,9 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 
 	result, err := o.FullScan(ctx, tree)
 	o.lastFullScanDuration = o.clock.Now().Sub(start)
+	if errors.Is(err, syncdomain.ErrSyncRootGone) {
+		o.watchUnavailable = err // nothing is left to watch
+	}
 	if o.watchUnavailable != nil {
 		return true
 	}

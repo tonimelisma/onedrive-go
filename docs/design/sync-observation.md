@@ -448,6 +448,13 @@ admitted plan at every safety scan, and with a replan slower than the safety
 interval starved dispatch entirely (R-2.8.21, the 2026-11-01 livelock on
 11,000 entries).
 
+An event of the sync folder itself arms the recovery scan (R-2.8.13) and is no
+mark. A move ends that folder's watch, and only a scan of the watching observer
+makes it again when the folder was away just for a moment; the scan a plan starts
+with has no watcher. When the folder is gone, or another one is there, either
+scan ends the run, and this one need not wait until a plan is due
+(`TestWatch_AChangeOfTheSyncFolderItselfIsLookedAtSoon`).
+
 Watch registration is bookkept per directory in `watchedDirs`, a
 `watchRegistry` that records each directory's identity (device and inode) at
 registration and indexes registrations by parent, so a directory's registered
@@ -510,7 +517,8 @@ inotify watches (ENOSPC), open files (EMFILE, ENFILE), kernel memory (ENOMEM) --
 the observer returns the error as it is, and the run falls back to full scans
 with one warning, which names a limit and its fix (`WatchLimit`, for the words
 alone). Only a look that saw no sync folder, or
-another one, ends the run (`ErrSyncRootGone`). A scan that could not look, as
+another one, ends the run (`ErrSyncRootGone`), and every full scan is such a
+look, with a watcher or without. A scan that could not look, as
 when the folder cannot be read or no file can be opened, is tried again. The fallback scans at once
 (the stopped watcher's pending marks and recovery scan are gone with it), then
 at the safety-scan interval, and retries the watcher after

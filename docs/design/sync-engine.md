@@ -123,7 +123,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | Console reporting states each fact once: sign-in and observer-exit failures are returned, not logged; persistent conditions (skipped files, block scopes, poll outages, socket.io retries, condition summaries, blocked shortcut cleanup) are reported when they start; shutdown bookkeeping stays below WARN. | `TestEngineFlow_FatalAuth_ReturnedOnceNotLogged`, `TestEngineFlow_SuppressedShutdownCompletionError_QuietForCancellationAndRepeatFatal`, `TestPollOutageLog_WarnsOncePerOutage`, `TestEngineFlow_SkippedFindings_WarnOnlyWhenNew`, `TestEngineFlow_BlockScope_ReportedOnceWhenItStarts`, `TestSocketIOWakeSource_RetriesNeverWarn`, `TestLoop_AnObserverThatEndsEndsTheRun`, `TestWatchConditionSummary_WarnsOnlyForNewActionableKinds`, `TestEngineFlow_LogFailureSummary_AggregatesRetryWorkBelowWarn`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestLoop_BootstrapWaitLogsOnlyWhenCountsChange`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestFullScan_UnreadableFileIsSkippedItemNotWarning` |
 | The local findings batch manages every issue type a local scan reports, held to the scanner's source by a test, so a full scan clears a finding it no longer reports (an interrupted removal's leftover the user deleted) and keeps one it reports again; while watching is unavailable the periodic fallback scan (`runFallbackScan`) hands its finding set over like a safety scan, the empty set included (R-6.4.9, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLoop_FallbackScanRecordsAndClearsFindings` |
 | A rescan that changes no committed truth schedules no replan and leaves the admitted plan dispatchable. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange` |
-| Pending watch replans retire old-runtime work that has not started yet, held work that comes due as a running action ends included, and leave replacement work to a fresh plan from current truth. | `TestLoop_RunNonDrainingWatchStepPrioritizesADuePlanOverDispatch`, `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds`, `TestLoop_PendingReplanLocalObservationFailureAsksForThePlanAgain` |
+| Pending watch replans retire old-runtime work that has not started yet, held work that comes due as a running action ends included, and leave replacement work to a fresh plan from current truth. | `TestLoop_RunNonDrainingWatchStepPrioritizesADuePlanOverDispatch`, `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds`, `TestLoop_PendingReplanLocalObservationFailureAsksForALaterPlan` |
 | `RunOnce`, `RunWatch` and `Close` put the engine's own perf collector on their context (`withOwnCollector`), so what the transports, the store and the transfers record counts on the mount's collector without its owner wrapping the context; a context that already carries it is left as it is (R-6.6.15). | `TestRunOnce_CountsOnTheEngineCollectorWithoutAnOwnerWrap`, `TestRunWatch_CountsOnTheEngineCollectorWithoutAnOwnerWrap`, `TestEngine_WithOwnCollectorWrapsOnceAndReplacesAnother` |
 | A startup proof that cannot clear a stored sign-in requirement because another process holds the catalog (by flock, or by the lock file a filesystem without flock uses), logs one Warn, keeps the requirement and starts; nothing is written without the lock, since the clear is a best-effort mark; the next start that can lock clears it (R-2.10.46). | `TestEngineStartup_LockedCatalogWarnsAndStarts` |
 | A planning-state load error reads the same in a one-shot pass, the watch bootstrap and a watch replan, and names the failed query once (R-6.2.16). | `TestPlanningLoadError_SameTextInOneShotAndWatch` |
@@ -1200,7 +1200,8 @@ handing more old work to idle workers, and actions that keep finishing do not pu
 off (`TestLoop_ADuePlanComesBeforeFinishedActions`). That pressure exists only when committed
 truth changed: a safety or recovery scan whose snapshot changes no
 `local_state` row and whose findings change nothing persisted is no
-change, so the admitted plan keeps dispatching (R-2.8.21). During a backlog a scan
+change, so the admitted plan keeps dispatching (R-2.8.21). Only a plan that is
+owed, because its own scan could not look, is made after such a scan. During a backlog a scan
 finds again every change the plan already covers; treating that as a change would
 retire every plan at every
 safety scan, and where a replan takes longer than the safety interval nothing
@@ -1276,9 +1277,19 @@ about truth.
 
 Watch replan failure policy is also explicit. Pre-authority local observation
 failure is recoverable and reports that no replacement runtime was applied; the
-loop asks for the same replan again
-rather than restoring retired work or dropping the
-trigger. Once the engine starts depending on authoritative current-truth writes
+loop asks for the same replan again rather than restoring retired work or
+dropping the trigger. It is put off for one quiet time and then twice as long
+each time, up to five minutes, the interval of the safety scans
+(`couldNotLook`), and is warned about when that starts. The watch's next scan
+that sees the folder makes it due, though it finds nothing new (`couldLook`):
+the retired steps, and what a poll of OneDrive saved meanwhile, have no other
+plan (`TestWatch_VirtualTime_AChangeOnOneDriveGoesOnOnceTheSyncFolderCanBeRead`).
+The steps are not kept until the scan has succeeded: a change that asked for the
+plan would wait all the same, and they would run against a folder that cannot be
+read. A sync folder that is gone, or is another one (`ErrSyncRootGone`),
+ends the run (`TestLoop_VirtualTime_APlanThatCannotLookIsMadeLater`,
+`TestLoop_APlanForASyncFolderThatIsGoneEndsTheRun`). Once the engine starts
+depending on authoritative current-truth writes
 or runtime state, failure is fatal to the current watch session: remote
 observation apply, observation findings reconciliation, local snapshot commit,
 current-plan build from committed truth, and runtime startup/admission all fail
@@ -1417,7 +1428,7 @@ Managed shortcut child work snapshots also carry the parent-observed local root
 identity once the shared folder has a folder here. Child engines
 verify that identity at construction and before full local scans. If the local
 root disappeared, moved away, or was deleted and recreated at the same path, the
-engine reports `ErrMountRootUnavailable` instead of producing an empty local
+engine reports `ErrSyncRootGone` instead of producing an empty local
 snapshot that could plan remote deletes.
 
 A child engine's store is of one folder (`resolveExpectedSyncRoot`), known by its
@@ -1643,7 +1654,7 @@ Multisync receives the release through a parent cleanup request publication and
 purges child-owned state.
 
 If a mounted sync root disappears, the engine treats that as mount lifecycle
-(`ErrMountRootUnavailable`) rather than as content deletion below the root.
+(`ErrSyncRootGone`) rather than as content deletion below the root.
 Startup and watch root-loss checks stop or fail the mount before a decision
 can be made about a missing root.
 
