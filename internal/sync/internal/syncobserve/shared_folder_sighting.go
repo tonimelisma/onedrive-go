@@ -101,7 +101,7 @@ type lookedFolder struct {
 }
 
 func (l *folderLook) everywhere(ctx context.Context) error {
-	if err := l.into(ctx, l.scan.root, ".", l.scan.dirDevices[""], false, folderChain{}); err != nil {
+	if err := l.into(ctx, l.scan.root, ".", l.scan.dirDevices[""], false, l.scan.chain); err != nil {
 		return err
 	}
 	// A recorded mount point that is not there hides what the disk holds too.
@@ -116,14 +116,9 @@ func (l *folderLook) everywhere(ctx context.Context) error {
 
 // into looks through the folder at fsPath. device is that of the folder it is
 // in, and leftOut whether every sync leaves out what is in it.
-func (l *folderLook) into(ctx context.Context, fsPath, dbRelPath string, device uint64, leftOut bool, above folderChain) error {
+func (l *folderLook) into(ctx context.Context, fsPath, dbRelPath string, device uint64, leftOut bool, chain *folderChain) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("syncobserve: look for a shared folder's folder: %w", ctx.Err())
-	}
-	chain, enter, err := l.o.enterFolder(above, fsPath, dbRelPath)
-	if err != nil || !enter {
-		l.couldNotRead(dbRelPath, err)
-		return nil
 	}
 	before, err := localpath.Stat(fsPath)
 	if err != nil {
@@ -165,7 +160,7 @@ func (l *folderLook) into(ctx context.Context, fsPath, dbRelPath string, device 
 
 // folder looks at the folder the look met at fsPath, and then into it.
 func (l *folderLook) folder(
-	ctx context.Context, fsPath, dbRelPath string, info fs.FileInfo, isLink bool, device uint64, leftOut bool, chain folderChain,
+	ctx context.Context, fsPath, dbRelPath string, info fs.FileInfo, isLink bool, device uint64, leftOut bool, above *folderChain,
 ) error {
 	named := l.o.admitName(fsPath, dbRelPath, isLink, syncdomain.ObservedKindDir, knownInfo(info))
 	if found, ok := syncshortcut.ProtectedRootOfDirectory(dbRelPath, fsPath, info, l.roots); ok && !isLink {
@@ -181,6 +176,12 @@ func (l *folderLook) folder(
 
 	// What is in another shared folder's folder is where that one is, which is known.
 	leftOut = leftOut || named.verdict != entryIsProtectedRoot && !l.o.entersFolder(dbRelPath, &named)
+
+	chain, enters, err := l.o.enterFolder(above, fsPath, dbRelPath, isLink)
+	if err != nil || !enters {
+		l.couldNotRead(dbRelPath, err)
+		return nil
+	}
 
 	return l.into(ctx, fsPath, dbRelPath, device, leftOut, chain)
 }

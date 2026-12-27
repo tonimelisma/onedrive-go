@@ -730,16 +730,17 @@ func TestFullScan_FollowedSymlinkMissingTargetRecordsReadBoundary(t *testing.T) 
 }
 
 // Validates: R-2.4.12
-func TestRecordUnreadableObservedBoundary_VanishedEntryIsARealDelete(t *testing.T) {
+func TestRecordUnreadable_VanishedEntryIsARealDelete(t *testing.T) {
 	t.Parallel()
 
-	var skipped []syncdomain.SkippedItem
-	recordUnreadableObservedBoundary(&skipped, "gone", fs.ErrNotExist, unreadableDirectoryDetail)
-	assert.Empty(t, skipped, "an entry deleted mid-walk is a deletion, not a read boundary")
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
+	scan := newFullScan("/sync", 10, 0)
+	obs.recordUnreadable(scan, "gone", fs.ErrNotExist, unreadableDirectoryDetail)
+	assert.Empty(t, scan.skipped, "an entry deleted mid-walk is a deletion, not a read boundary")
 
-	recordUnreadableObservedBoundary(&skipped, "eio", syscall.EIO, unreadableDirectoryDetail)
-	require.Len(t, skipped, 1, "an I/O error must not make content look deleted")
-	assert.True(t, skipped[0].BlocksReadBoundary)
+	obs.recordUnreadable(scan, "eio", syscall.EIO, unreadableDirectoryDetail)
+	require.Len(t, scan.skipped, 1, "an I/O error must not make content look deleted")
+	assert.True(t, scan.skipped[0].BlocksReadBoundary)
 }
 
 func findSkipped(items []syncdomain.SkippedItem, path string) *syncdomain.SkippedItem {
@@ -1104,47 +1105,6 @@ func TestValidateOneDriveName(t *testing.T) {
 			assert.NotEmpty(t, detail)
 		})
 	}
-}
-
-func TestSkipEntry_Dir(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	require.NoError(t, os.Mkdir(filepath.Join(dir, "subdir"), 0o700), "Mkdir")
-
-	entries, err := os.ReadDir(dir)
-	require.NoError(t, err, "ReadDir")
-
-	for _, e := range entries {
-		if e.IsDir() {
-			got := skipEntry(e)
-			assert.ErrorIs(t, got, filepath.SkipDir)
-		}
-	}
-}
-
-func TestSkipEntry_File(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	syncfixture.WriteTestFile(t, dir, "file.txt", "x")
-
-	entries, err := os.ReadDir(dir)
-	require.NoError(t, err, "ReadDir")
-
-	for _, e := range entries {
-		if !e.IsDir() {
-			got := skipEntry(e)
-			assert.NoError(t, got)
-		}
-	}
-}
-
-func TestSkipEntry_Nil(t *testing.T) {
-	t.Parallel()
-
-	got := skipEntry(nil)
-	assert.NoError(t, got)
 }
 
 // Validates: R-2.4

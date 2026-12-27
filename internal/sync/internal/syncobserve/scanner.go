@@ -3,10 +3,10 @@
 //
 // Contents:
 //   - FullScan:                orchestrates walk + hash phases → ScanResult
-//   - makeWalkFunc:            builds the filepath.WalkDir callback
 //   - classifyObservedInfo:    classifies one observed entry against the synced state
 //
 // Related files:
+//   - scan_walk.go:               the walk through the folders
 //   - admission.go:               which entries observation takes
 //   - scanner_hash.go:            the hash phase and stable hashing
 //   - scanner_collisions.go:      case and Unicode-form collision detection
@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path"
 	"path/filepath"
 	"syscall"
@@ -184,17 +183,18 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullSca
 	}
 	scan := newFullScan(syncRoot, rootDevice, o.synced.Len())
 	scan.startNano = o.clock.Now().UnixNano()
-	if err := scan.noteRoot(tree); err != nil {
-		return nil, err
+	if scan.chain, err = chainOf(syncRoot, syncRoot); err != nil {
+		return nil, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
 	}
-	if err := o.watchScannedFolder(syncRoot, "."); err != nil {
+	if err := scan.noteRoot(tree); err != nil {
 		return nil, err
 	}
 	if flags := o.mountBoundaryFlags.Load(); flags != nil {
 		scan.mountBoundaryFlags = *flags
 	}
 	scan.sharedFolders = o.protectedRoots()
-	if err := tree.WalkDir(o.makeWalkFunc(ctx, scan)); err != nil {
+	root := &walkedFolder{fsPath: syncRoot, dbRelPath: ".", tree: tree, chain: scan.chain}
+	if err := o.walkFolder(ctx, scan, root); err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("syncobserve: local scan canceled: %w", ctx.Err())
 		}
@@ -202,21 +202,12 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullSca
 		return nil, fmt.Errorf("syncobserve: walking %s: %w", syncRoot, err)
 	}
 
-	// Debug: unreadable entries are recorded as skipped items, which the
-	// engine reports once when first found and `status` lists.
-	if scan.unreadable > 0 {
-		o.logger.Debug("full scan: skipped entries due to walk errors",
-			slog.Int("count", scan.unreadable),
-			slog.String("sync_root", syncRoot))
-	}
-
 	return scan, nil
 }
 
 func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot string) error {
-	// Guard: abort if the sync root directory does not exist. Without this,
-	// WalkDir silently succeeds with no rows (walkFn's skipEntry returns
-	// filepath.SkipDir for the root error, so WalkDir returns nil).
+	// Said before anything is read, so that a missing sync folder has an error of
+	// its own.
 	if err := CheckSyncRoot(syncRoot); err != nil {
 		return err // reported once by the caller
 	}
@@ -227,96 +218,6 @@ func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot strin
 		return err
 	}
 	return nil
-}
-
-// makeWalkFunc returns a WalkDirFunc that classifies filesystem entries
-// against the synced state. New folders are appended to changed directly.
-// Files that need hashing are appended to jobs for phase 2. User-actionable
-// rejections are appended to skipped for engine recording.
-func (o *LocalObserver) makeWalkFunc(
-	ctx context.Context, scan *fullScan,
-) fs.WalkDirFunc {
-	return func(relPath string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil && relPath == "." {
-			// The sync folder itself could not be read (EIO on a dying disk,
-			// a stale network mount). A read boundary would be recorded at
-			// ".", which no path lies under, so every synced file would look
-			// deleted. Nothing about the tree is known: stop the scan.
-			return fmt.Errorf("%w: reading the sync folder: %w", syncdomain.ErrMountRootUnavailable, walkErr)
-		}
-		if walkErr != nil {
-			// Debug: a persistent unreadable folder would warn on every
-			// scan; the skipped item below is the single user-facing report.
-			o.logSkip("walk error", relPath, slog.Any("error", walkErr))
-			// Any unreadable entry other than one that vanished mid-walk is a
-			// read boundary: an I/O error must not make content look deleted
-			// any more than a permission error does.
-			recordUnreadableObservedBoundary(&scan.skipped, syncdomain.StoredPathOf(relPath), walkErr, unreadableDirectoryDetail)
-			scan.unreadable++
-			return skipEntry(d)
-		}
-
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
-		// Skip the sync root directory itself.
-		if relPath == "." {
-			return nil
-		}
-		if err := o.countWatchedEntries(scan, 1); err != nil {
-			return err
-		}
-
-		fsPath := filepath.Join(scan.root, relPath)
-		// Normalize: forward slashes for cross-platform consistency + NFC Unicode.
-		dbRelPath := syncdomain.StoredPathOf(relPath)
-
-		isSymlink := d.Type()&fs.ModeSymlink != 0
-		if isSymlink && o.followsSymlinks() {
-			return o.walkFollowedLink(ctx, fsPath, dbRelPath, scan)
-		}
-
-		// The rules on what it is and is called come first.
-		switch named := o.admitName(fsPath, dbRelPath, isSymlink, dirEntryKind(d), d.Info); named.verdict {
-		case entryIsSymlink:
-			o.recordSyncedPathReplaced(scan, dbRelPath, "a symbolic link")
-			o.observeSetAside(scan, dbRelPath, fsPath)
-			o.reportLeftOut(dbRelPath, &named, nil)
-
-			return skipEntry(d)
-		case entryIsFiltered:
-			o.setAsideFilteredEntry(scan, dbRelPath, &named, d.Type().IsRegular(), d.Info)
-			if d.IsDir() && o.entersFolder(dbRelPath, &named) {
-				return nil
-			}
-
-			return skipEntry(d)
-		case entryIsProtectedRoot:
-			o.sawSharedFolder(scan, dbRelPath, fsPath, &named)
-
-			return skipEntry(d)
-		case entryAdmitted, entryIsSpecialFile, entryIsOversized:
-		}
-
-		return o.processEntry(fsPath, dbRelPath, d, scan)
-	}
-}
-
-// walkFollowedLink records a link the main walk met, and what the folder it
-// leads to holds.
-func (o *LocalObserver) walkFollowedLink(ctx context.Context, fsPath, dbRelPath string, scan *fullScan) error {
-	descend, err := o.processSymlinkPath(fsPath, dbRelPath, scan)
-	if err != nil || !descend {
-		return err
-	}
-	above, err := o.chainAbove(scan.root, fsPath)
-	if err != nil {
-		o.recordUnresolvedLink(scan, dbRelPath, err)
-		return nil
-	}
-
-	return o.walkFollowedDirectory(ctx, fsPath, dbRelPath, scan, above)
 }
 
 // setAsideFilteredEntry records an entry the observation filter leaves out,
@@ -353,42 +254,6 @@ func (o *LocalObserver) setAsideFilteredEntry(
 		o.logSkip("found a file an interrupted removal set aside, leaving it", dbRelPath)
 	}
 	o.recordSyncedItemMovedOutOfReach(scan, dbRelPath, info)
-}
-
-// processEntry reads file info, marks the path as observed, and classifies
-// the local change against the synced state. New folders are appended to
-// changed directly; files that need hashing are appended to jobs for phase 2.
-func (o *LocalObserver) processEntry(
-	fsPath, dbRelPath string, d fs.DirEntry, scan *fullScan,
-) error {
-	info, err := d.Info()
-	if err != nil {
-		if errors.Is(err, os.ErrPermission) {
-			scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
-				Path:   dbRelPath,
-				Reason: syncdomain.IssueLocalReadDenied,
-				Detail: "file not accessible (check filesystem permissions)",
-			})
-		} else {
-			// Anything but "it vanished" (an I/O error, a stale network
-			// handle) is unknown, not absent.
-			recordUnreadableEntry(&scan.skipped, dbRelPath, err)
-		}
-		// File disappeared between readdir and stat (an expected race), or
-		// is unreadable (recorded above) -- skip and continue.
-		o.logSkip("stat failed (file may have disappeared)", dbRelPath, slog.Any("error", err))
-		return nil
-	}
-
-	descend, err := o.processObservedInfo(fsPath, dbRelPath, info, dirEntryKind(d), scan)
-	if err != nil {
-		return err
-	}
-	if !descend {
-		return skipEntry(d)
-	}
-
-	return o.watchScannedFolder(fsPath, dbRelPath)
 }
 
 // admitSyncedEntry reports whether the walk classifies an entry as the entry
@@ -515,10 +380,7 @@ func syncedLocalStateRow(base *syncdomain.SyncedEntry) syncdomain.LocalStateRow 
 }
 
 // processObservedInfo records one entry the walk met, a followed symlink as
-// what it points to, and reports whether the walk goes into it. The answer is
-// a value and not filepath.SkipDir, which for a symlink, not a folder to
-// fs.WalkDir, would leave out the rest of the folder that holds it, and
-// everything left out reads as deleted.
+// what it points to, and reports whether the walk goes into it.
 func (o *LocalObserver) processObservedInfo(
 	fsPath, dbRelPath string,
 	info fs.FileInfo,
@@ -681,16 +543,6 @@ func CheckSyncRoot(syncRoot string) error {
 		return fmt.Errorf("%w: %s is missing or is not a folder", syncdomain.ErrMountRootUnavailable, syncRoot)
 	case err != nil:
 		return fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
-	}
-
-	return nil
-}
-
-// skipEntry returns filepath.SkipDir for directories (to skip the subtree)
-// or nil for files (to continue the walk with the next entry).
-func skipEntry(d fs.DirEntry) error {
-	if d != nil && d.IsDir() {
-		return filepath.SkipDir
 	}
 
 	return nil
