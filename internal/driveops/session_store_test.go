@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -46,12 +48,10 @@ func TestSessionStore_SaveLoadDelete(t *testing.T) {
 	require.Nil(t, rec)
 
 	// Save a record.
-	now := time.Now().UTC().Truncate(time.Second)
 	err = store.Save(driveID, localPath, &SessionRecord{
 		LocalPath:  localPath,
 		SessionURL: "https://example.com/upload/abc",
 		FileHash:   "hash123",
-		CreatedAt:  now,
 	})
 	require.NoError(t, err)
 
@@ -65,7 +65,6 @@ func TestSessionStore_SaveLoadDelete(t *testing.T) {
 	assert.Equal(t, localPath, rec.LocalPath)
 	assert.Equal(t, "https://example.com/upload/abc", rec.SessionURL)
 	assert.Equal(t, "hash123", rec.FileHash)
-	assert.True(t, rec.CreatedAt.Equal(now), "CreatedAt = %v, want %v", rec.CreatedAt, now)
 
 	// Delete it.
 	require.NoError(t, store.Delete(driveID, localPath))
@@ -84,13 +83,11 @@ func TestSessionStore_ReopenPreservesUploadSession(t *testing.T) {
 	dir := t.TempDir()
 	driveID := testSessionDriveID
 	localPath := "/docs/restart.bin"
-	now := time.Now().UTC().Truncate(time.Second)
 
 	store := NewSessionStore(dir, testLogger(t))
 	require.NoError(t, store.Save(driveID, localPath, &SessionRecord{
 		SessionURL: "https://example.com/upload/restart",
 		FileHash:   "restart-hash",
-		CreatedAt:  now,
 		MountID:    "personal:user-example-com",
 	}))
 
@@ -102,7 +99,6 @@ func TestSessionStore_ReopenPreservesUploadSession(t *testing.T) {
 	assert.Equal(t, "https://example.com/upload/restart", rec.SessionURL)
 	assert.Equal(t, "restart-hash", rec.FileHash)
 	assert.Equal(t, "personal:user-example-com", rec.MountID)
-	assert.True(t, rec.CreatedAt.Equal(now))
 }
 
 // Validates: R-5.2
@@ -146,15 +142,12 @@ func TestSessionStore_SaveAndLoadRoundTripTheCurrentRecord(t *testing.T) {
 	store := NewSessionStore(dir, testLogger(t))
 
 	const localPath = "/docs/round-trip.bin"
-	createdAt := time.Date(2026, 11, 13, 9, 30, 0, 0, time.UTC)
-	expiresAt := createdAt.Add(48 * time.Hour)
 	saved := SessionRecord{
 		LocalPath:   localPath,
 		MountID:     "mount-a",
 		SessionURL:  "https://example.com/upload/round-trip",
 		FileHash:    "round-trip-hash",
-		CreatedAt:   createdAt,
-		ExpiresAt:   expiresAt,
+		ExpiresAt:   time.Date(2026, 11, 15, 9, 30, 0, 0, time.UTC),
 		ItemID:      "item-1",
 		CreatedETag: `"etag,1"`,
 	}
@@ -166,6 +159,9 @@ func TestSessionStore_SaveAndLoadRoundTripTheCurrentRecord(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &onDisk))
 	assert.InDelta(t, currentSessionVersion, onDisk["version"], 0)
 	assert.Equal(t, localPath, onDisk["local_path"])
+	assert.ElementsMatch(t, []string{
+		"version", "drive_id", "local_path", "mount_id", "session_url", "file_hash", "expires_at", "item_id", "created_etag",
+	}, slices.Collect(maps.Keys(onDisk)), "only what an upload is resumed or dropped by")
 
 	rec, found, err := store.Load(testSessionDriveID, localPath)
 	require.NoError(t, err)
@@ -190,7 +186,7 @@ func TestSessionStore_Load_RemovesARecordInAnyOtherFormat(t *testing.T) {
 		sessionURL = "https://example.com/upload/pre-authenticated-secret"
 	)
 	// current is a record in today's format without its closing brace.
-	current := fmt.Sprintf(`{"version":%d,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h","created_at":"2026-01-01T00:00:00Z"`,
+	current := fmt.Sprintf(`{"version":%d,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h"`,
 		currentSessionVersion, testSessionDriveID, localPath, sessionURL)
 
 	cases := []struct {
@@ -215,19 +211,19 @@ func TestSessionStore_Load_RemovesARecordInAnyOtherFormat(t *testing.T) {
 		},
 		{
 			name: "an unversioned record keyed by remote_path",
-			record: fmt.Sprintf(`{"drive_id":%q,"remote_path":%q,"session_url":%q,"file_hash":"h","file_size":100,"created_at":"2024-01-01T00:00:00Z"}`,
+			record: fmt.Sprintf(`{"drive_id":%q,"remote_path":%q,"session_url":%q,"file_hash":"h","file_size":100}`,
 				testSessionDriveID, localPath, sessionURL),
 			wantReason: `unknown field "remote_path"`,
 		},
 		{
 			name: "a version 1 record keyed by remote_path",
-			record: fmt.Sprintf(`{"version":1,"drive_id":%q,"remote_path":%q,"session_url":%q,"file_hash":"h","file_size":100,"created_at":"2025-06-01T00:00:00Z"}`,
+			record: fmt.Sprintf(`{"version":1,"drive_id":%q,"remote_path":%q,"session_url":%q,"file_hash":"h","file_size":100}`,
 				testSessionDriveID, localPath, sessionURL),
 			wantReason: `unknown field "remote_path"`,
 		},
 		{
 			name: "a version 1 record in today's shape",
-			record: fmt.Sprintf(`{"version":1,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h","created_at":"2025-06-01T00:00:00Z"}`,
+			record: fmt.Sprintf(`{"version":1,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h"}`,
 				testSessionDriveID, localPath, sessionURL),
 			wantReason: "version 1",
 		},
@@ -238,7 +234,7 @@ func TestSessionStore_Load_RemovesARecordInAnyOtherFormat(t *testing.T) {
 		},
 		{
 			name: "a version this binary does not know",
-			record: fmt.Sprintf(`{"version":99,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h","created_at":"2026-01-01T00:00:00Z"}`,
+			record: fmt.Sprintf(`{"version":99,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h"}`,
 				testSessionDriveID, localPath, sessionURL),
 			wantReason: "version 99",
 		},
@@ -665,30 +661,6 @@ func TestSessionStore_FilePermissions(t *testing.T) {
 	info, err := os.Stat(filePath)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(sessionFilePerms), info.Mode().Perm())
-}
-
-func TestSessionStore_SaveSetsCreatedAt(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	store := NewSessionStore(dir, testLogger(t))
-
-	before := time.Now().UTC()
-
-	require.NoError(t, store.Save(testSessionDriveID, "/auto-time.txt", &SessionRecord{
-		SessionURL: "https://example.com/auto",
-		FileHash:   "hash",
-		// CreatedAt intentionally zero — Save should populate it.
-	}))
-
-	after := time.Now().UTC()
-
-	rec, found, err := store.Load(testSessionDriveID, "/auto-time.txt")
-	require.NoError(t, err)
-	require.True(t, found)
-
-	assert.False(t, rec.CreatedAt.Before(before), "CreatedAt %v is before %v", rec.CreatedAt, before)
-	assert.False(t, rec.CreatedAt.After(after), "CreatedAt %v is after %v", rec.CreatedAt, after)
 }
 
 func TestSessionKey_Deterministic(t *testing.T) {
