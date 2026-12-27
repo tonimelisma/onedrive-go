@@ -150,6 +150,10 @@ func OpenEngineSyncStore(
 	default:
 		// A full disk, no free file handle, a denied right, a lock, a stopped start:
 		// that says nothing about the store, and a reset would only lose it.
+		if IsLocalDiskFull(err) {
+			return nil, fmt.Errorf("the local disk is full: %w", err)
+		}
+
 		return nil, err
 	}
 
