@@ -257,8 +257,6 @@ func (rt *engineFlow) runLiveStep(
 		return rt.handleLocalScanSignal(ctx, scan, ok)
 	case batch, ok := <-recvIf(observe, rt.resources.remoteBatches):
 		return rt.handleWatchRemoteBatchSignal(ctx, &batch, ok)
-	case result := <-rt.resources.refreshResults:
-		return false, rt.applyFullRefresh(ctx, &result)
 	case <-p.maintenanceC:
 		rt.handleMaintenanceTick(ctx)
 		return false, nil

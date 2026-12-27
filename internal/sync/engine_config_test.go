@@ -293,8 +293,7 @@ func TestEngine_StoreAndExecutorTellTheEngineClocksTime(t *testing.T) {
 
 // Validates: R-6.3.4
 //
-// The full-refresh goroutine and the remote observer's expired-delta recovery
-// rederive the protected roots while the loop goroutine reads them to build
+// The watch of OneDrive rederives the protected roots on its goroutine while the loop goroutine reads them to build
 // observers. Run under -race: without the lock of protectedRootSet the
 // write in its refresh races every reader.
 //

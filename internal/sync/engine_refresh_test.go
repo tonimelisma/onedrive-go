@@ -280,30 +280,8 @@ func TestObserveAndCommitRemoteTruth_RemoteReadDeniedPersistsObservationFindings
 	assert.Empty(t, scopes, "remote read-denied observation is tracked as an issue row, not a block scope")
 }
 
-// ---------------------------------------------------------------------------
-// runFullRemoteRefreshAsync tests
-// ---------------------------------------------------------------------------
-
-// waitForRefreshDone applies the next refresh result the same way the
-// watch loop would and waits for refreshActive to clear.
-func waitForRefreshDone(t *testing.T, ctx context.Context, eng *testEngine) {
-	t.Helper()
-
-	rt := testEngineFlow(t, eng)
-	require.NotNil(t, rt.resources.refreshResults)
-
-	select {
-	case result := <-rt.resources.refreshResults:
-		require.NoError(t, rt.applyFullRefresh(ctx, &result))
-	case <-time.After(synctest.EventWait):
-		require.Fail(t, "refresh result was not delivered")
-	}
-
-	assert.False(t, rt.resources.refreshActive, "refreshActive should be false after applying refresh result")
-}
-
 // Validates: R-2.1.6
-func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
+func TestFullCheck_DispatchesNothingItself(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.TestDriveID)
@@ -348,8 +326,7 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 	// Full reconciliation always hands observed changes back through the watch
 	// loop, even when the later pass reduces them to a no-op. The
 	// important boundary here is "no direct dispatch from the goroutine."
-	runFullRemoteRefreshAsyncForTest(t, e, ctx)
-	waitForRefreshDone(t, t.Context(), e)
+	runFullCheckForTest(t, e, ctx)
 
 	select {
 	case ta := <-ready:
@@ -360,14 +337,14 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 	require.True(t, planAskedForTest(testEngineFlow(t, e)), "remote refresh should mark dirty work for the watch loop")
 }
 
-// Validates: R-2.8.4
+// Validates: R-2.8.4, R-2.15.6
 //
-// A full check that fails runs again after a minute, twice as long after each
-// further failure, and changes no item. So does one that OneDrive refuses: it
-// ran again at once, for as long as the refusal lasted. The first one that
-// succeeds brings the daily cadence back, and the next failure starts at a
-// minute again.
-func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T) {
+// A full check comes at its saved deadline, between two polls. One that fails runs
+// again after a minute, twice as long after each further failure, and so does one
+// that OneDrive refuses. The change list is read all the same, no less often than
+// without one. The first one that succeeds brings the daily cadence back, and the next
+// failure starts at a minute again.
+func TestWatch_VirtualTime_AFullCheckThatFailsRunsAgainOnABackoffAndHoldsUpNoPoll(t *testing.T) {
 	t.Parallel()
 
 	for name, failure := range map[string]error{
@@ -376,137 +353,59 @@ func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fail := true
-			eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{
-				DeltaFn: func(_ context.Context, driveID driveid.ID, _ string) (*graph.DeltaPage, error) {
-					if fail {
-						return nil, failure
-					}
-					return &graph.DeltaPage{
-						Items: []graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}, DeltaLink: "token",
-					}, nil
-				},
+			syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
+				start := time.Now()
+				fail := true
+				var full, polls []time.Duration
+				eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{
+					DeltaFn: func(_ context.Context, driveID driveid.ID, position string) (*graph.DeltaPage, error) {
+						if position != "" {
+							polls = append(polls, time.Since(start))
+						} else if full = append(full, time.Since(start)); fail {
+							return nil, failure
+						}
+
+						return syncfixture.DeltaPageWithItems([]graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}, "saved"), nil
+					},
+				})
+				syncstoretest.SaveObservationCursorForTest(t, eng.store, t.Context(), syncfixture.EngineTestDriveID, "saved")
+				syncstoretest.SaveNextFullCheckForTest(t, eng.store, start.Add(25*time.Minute))
+				setupWatchEngine(t, eng)
+				rt := testEngineFlow(t, eng)
+				batches, errs := make(chan syncobserve.RemoteObservationBatch), make(chan error, 1)
+				rt.resources.remoteBatches = batches
+				ctx, cancel := context.WithCancel(t.Context())
+				rt.startPrimaryRootWatch(ctx, batches, errs, 10*time.Minute)
+
+				watchFor := func(wait time.Duration) {
+					setWatchPhase(rt, runPhaseWatching)
+					steppedLoopForTest(t, rt, wait)
+				}
+
+				watchFor(41 * time.Minute)
+				assert.Equal(t, []time.Duration{25 * time.Minute, 26 * time.Minute, 28 * time.Minute, 32 * time.Minute, 40 * time.Minute}, full)
+				assert.Equal(t, []time.Duration{
+					0, 10 * time.Minute, 20 * time.Minute, 25 * time.Minute, 26 * time.Minute, 28 * time.Minute, 32 * time.Minute, 40 * time.Minute,
+				}, polls)
+
+				fail, full = false, nil
+				watchFor(30 * time.Minute)
+				fail = true
+				watchFor(12 * time.Hour)
+				watchFor(12*time.Hour - 4*time.Minute)
+				assert.Equal(t, []time.Duration{
+					56 * time.Minute, 24*time.Hour + 56*time.Minute, 24*time.Hour + 57*time.Minute, 24*time.Hour + 59*time.Minute, 25*time.Hour + 3*time.Minute,
+				}, full)
+
+				cancel()
+				require.NoError(t, <-errs)
 			})
-			ctx := t.Context()
-			setupWatchEngine(t, eng)
-			clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
-			installManualClockForTestEngine(eng, clock)
-			rt := testEngineFlow(t, eng)
-			noteChangesForTest(rt)
-			refresh := func() {
-				runFullRemoteRefreshAsyncForTest(t, eng, ctx)
-				waitForRefreshDone(t, ctx, eng)
-			}
-
-			for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
-				refresh()
-				require.Equal(t, clock.Now().Add(wait), rt.resources.refreshAt, "the failed check is due again in %s", wait)
-				assert.False(t, planAskedForTest(rt), "a failed check asks for no plan")
-				clock.Advance(wait)
-			}
-
-			fail = false
-			refresh()
-			assert.Equal(t, clock.Now().Add(syncdomain.FullRemoteRefreshInterval), rt.resources.refreshAt, "the daily cadence is back")
-
-			fail = true
-			refresh()
-			assert.Equal(t, clock.Now().Add(time.Minute), rt.resources.refreshAt, "a new run of failures starts over")
 		})
 	}
 }
 
 // Validates: R-2.8.4
-//
-// A full check holds the turn to list OneDrive until the loop has saved its
-// result: a poll that listed OneDrive meanwhile could be saved first, and the
-// check's older listing would then undo it.
-func TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved(t *testing.T) {
-	t.Parallel()
-
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{
-		DeltaFn: func(_ context.Context, driveID driveid.ID, _ string) (*graph.DeltaPage, error) {
-			return &graph.DeltaPage{
-				Items: []graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}, DeltaLink: "token",
-			}, nil
-		},
-	})
-	ctx := t.Context()
-	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
-	noteChangesForTest(rt)
-	// Take tries once with a context that has ended.
-	ended, end := context.WithCancel(ctx)
-	end()
-
-	runFullRemoteRefreshAsyncForTest(t, eng, ctx)
-	result := synctest.ReceiveWithin(t, rt.resources.refreshResults, "the full check's result")
-	require.ErrorIs(t, rt.listing.Take(ended), context.Canceled, "no poll lists OneDrive before the result is saved")
-
-	require.NoError(t, rt.applyFullRefresh(ctx, &result))
-	free, cancel := context.WithTimeout(ctx, synctest.EventWait)
-	defer cancel()
-	require.NoError(t, rt.listing.Take(free), "the turn is handed back once the result is saved")
-}
-
-// Validates: R-2.8.4
-func TestRunFullReconciliationAsync_NonBlocking(t *testing.T) {
-	t.Parallel()
-
-	// deltaFn blocks on a channel — lets us verify the call returns
-	// before delta completes.
-	unblock := make(chan struct{})
-
-	mock := &syncfixture.EngineMockClient{
-		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
-			<-unblock
-			return &graph.DeltaPage{DeltaLink: "tok"}, nil
-		},
-	}
-
-	e, _ := newTestEngine(t, mock)
-	ctx := t.Context()
-
-	setupWatchEngine(t, e)
-	noteChangesForTest(testEngineFlow(t, e))
-
-	// Call should return immediately — goroutine is blocked in deltaFn.
-	runFullRemoteRefreshAsyncForTest(t, e, ctx)
-
-	// refreshActive should be true while delta is blocked.
-	assert.True(t, testEngineFlow(t, e).resources.refreshActive, "refreshActive should be true while goroutine runs")
-
-	// Unblock delta and wait for completion.
-	close(unblock)
-	waitForRefreshDone(t, t.Context(), e)
-}
-
-// Validates: R-2.8.3
-//
-//stress:repeat
-func TestWatchPipelineCleanup_KeepsRefreshResultChannelUsable(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	rt := testEngineFlow(t, eng)
-
-	rt.startWorkers(t.Context(), syncdomain.SyncDownloadOnly).cleanup()
-
-	done := make(chan struct{})
-	go func() {
-		finishFullRemoteRefresh(context.Background(), rt.resources.refreshResults, &syncobserve.RemoteObservationBatch{})
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(synctest.EventWait):
-		require.FailNow(t, "watch cleanup left refresh result senders blocked")
-	}
-}
-
-// Validates: R-2.8.4
-func TestRunFullRemoteRefreshAsync_FeedsBuffer(t *testing.T) {
+func TestFullCheck_AsksForAPlan(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.TestDriveID)
@@ -548,8 +447,7 @@ func TestRunFullRemoteRefreshAsync_FeedsBuffer(t *testing.T) {
 
 	// Synced state is empty — delta returns a new file and the watch loop gets
 	// the wish for a plan back from the remote refresh.
-	runFullRemoteRefreshAsyncForTest(t, e, ctx)
-	waitForRefreshDone(t, t.Context(), e)
+	runFullCheckForTest(t, e, ctx)
 
 	require.True(t, planAskedForTest(testEngineFlow(t, e)), "the full check asks for a plan")
 }
@@ -557,7 +455,7 @@ func TestRunFullRemoteRefreshAsync_FeedsBuffer(t *testing.T) {
 // Validates: R-2.8.4
 //
 //stress:repeat
-func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff(t *testing.T) {
+func TestWatchLoop_AppliesTheFullCheckThatIsDue(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.TestDriveID)
@@ -588,7 +486,7 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 	setWatchPhase(rt, runPhaseWatching)
 	noteChangesForTest(rt)
 
-	rt.resources.refreshAt = eng.nowFunc()
+	rt.resources.remoteBatches, _ = startFullCheckForTest(t, eng, ctx)
 	_, done := synctest.RunInBackground(t, ctx, func(loopCtx context.Context) error {
 		return rt.runLoop(loopCtx, &runPipeline{
 			bl:   bl,
@@ -616,7 +514,7 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 // Validates: R-2.8.3
 //
 //stress:repeat
-func TestRunFullRemoteRefreshAsync_ShutdownAfterCommit(t *testing.T) {
+func TestFullCheck_ShutdownAfterItWasSaved(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.TestDriveID)
@@ -652,11 +550,11 @@ func TestRunFullRemoteRefreshAsync_ShutdownAfterCommit(t *testing.T) {
 	defer e.Close(t.Context())
 
 	// Context with manual cancel — cancel is triggered by the
-	// remote_refresh_committed event at the exact point between durable
+	// remote_refresh_applied event at the exact point between durable
 	// refresh apply and the ctx.Err() check.
 	ctx, cancel := context.WithCancel(t.Context())
 	attachDebugEventRecorderWithHook(e, func(event syncdomain.EngineDebugEvent) {
-		if event.Type == engineDebugEventRemoteRefreshCommitted {
+		if event.Type == engineDebugEventRemoteRefreshApplied {
 			cancel()
 		}
 	})
@@ -664,8 +562,7 @@ func TestRunFullRemoteRefreshAsync_ShutdownAfterCommit(t *testing.T) {
 	setupWatchEngine(t, e)
 	noteChangesForTest(testEngineFlow(t, e))
 
-	runFullRemoteRefreshAsyncForTest(t, e, ctx)
-	waitForRefreshDone(t, ctx, e)
+	runFullCheckForTest(t, e, ctx)
 
 	// Verify observations WERE committed to SQLite — proving we took
 	// the post-commit shutdown path, not the commit-failed path.
@@ -678,7 +575,7 @@ func TestRunFullRemoteRefreshAsync_ShutdownAfterCommit(t *testing.T) {
 }
 
 // Validates: R-6.6.14
-func TestRunFullRemoteRefreshAsync_DurationInCompletionLog(t *testing.T) {
+func TestFullCheck_LogsItsDuration(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.TestDriveID)
@@ -722,18 +619,17 @@ func TestRunFullRemoteRefreshAsync_DurationInCompletionLog(t *testing.T) {
 
 	setupWatchEngine(t, e)
 
-	runFullRemoteRefreshAsyncForTest(t, e, ctx)
-	waitForRefreshDone(t, t.Context(), e)
+	runFullCheckForTest(t, e, ctx)
 
 	logOutput := logBuf.String()
-	assert.Contains(t, logOutput, "periodic full remote refresh complete",
+	assert.Contains(t, logOutput, "Full OneDrive rescan complete: 1 items",
 		"should have completion message")
 	assert.Contains(t, logOutput, "duration=",
 		"completion log must include duration field")
 }
 
 // Validates: R-6.6.14
-func TestRunFullRemoteRefreshAsync_LogsTheDurationOfACheckThatReportsNothing(t *testing.T) {
+func TestFullCheck_LogsTheDurationOfOneThatReportsNothing(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.TestDriveID)
@@ -778,12 +674,10 @@ func TestRunFullRemoteRefreshAsync_LogsTheDurationOfACheckThatReportsNothing(t *
 
 	setupWatchEngine(t, e)
 
-	runFullRemoteRefreshAsyncForTest(t, e, ctx)
-	waitForRefreshDone(t, t.Context(), e)
+	runFullCheckForTest(t, e, ctx)
 
 	logOutput := logBuf.String()
-	assert.Contains(t, logOutput, "periodic full remote refresh complete")
-	assert.Contains(t, logOutput, "items=0")
+	assert.Contains(t, logOutput, "Full OneDrive rescan complete: 0 items")
 	assert.Contains(t, logOutput, "duration=",
 		"the completion record holds the duration")
 }

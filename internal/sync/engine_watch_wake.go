@@ -70,9 +70,6 @@ func (rt *engineFlow) nextWait(admitAt time.Time) timedWait {
 	if !rt.hasPendingReplan() { // the plan to come decides held work again
 		sooner("held work", rt.sched.NextDue(), rt.releaseHeldFrontier)
 	}
-	if rt.phase() == runPhaseWatching && !rt.resources.refreshActive {
-		sooner("a full check of OneDrive", rt.resources.refreshAt, rt.runFullRemoteRefreshAsync)
-	}
 
 	return next
 }

@@ -27,7 +27,6 @@ type watchGoroutineKind string
 const (
 	watchGoroutineRemoteObserver watchGoroutineKind = "remote observer"
 	watchGoroutineLocalObserver  watchGoroutineKind = "local observer"
-	watchGoroutineFullRefresh    watchGoroutineKind = "full remote refresh"
 	watchGoroutineWakeSource     watchGoroutineKind = "socket.io wake source"
 )
 
@@ -42,8 +41,8 @@ type watchGoroutine struct {
 }
 
 // watchGoroutines owns the goroutines a watch starts beside its loop that
-// can write the store or the engine's state: the remote and local observers,
-// the full remote refresh, and the socket.io wake source. Each runs under a
+// can write the store or the engine's state: the remote and local observers
+// and the socket.io wake source. Each runs under a
 // context of its own that stop cancels, and stop waits for each to return,
 // within watchGoroutineStopTimeout. The loop's goroutine alone starts them and
 // stops them, so the list needs no lock. The zero value is ready to use, and
@@ -60,7 +59,7 @@ type watchGoroutines struct {
 	exited func(watchGoroutineKind)
 	// expired closes once watchGoroutineStopTimeout has passed since the
 	// first wait for the goroutines began: the stop's drain, waiting for the
-	// observers' exits and a refresh's result, and stop itself share the one
+	// observers' exits, and stop itself share the one
 	// bound. timer is its timer; both are nil until a wait begins.
 	expired chan struct{}
 	timer   syncdomain.SyncTimer

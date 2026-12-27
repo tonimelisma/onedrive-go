@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
@@ -48,7 +47,6 @@ func TestLoop_NextWaitIsTheSoonestThingThatCanBeDone(t *testing.T) {
 			prepare: func(rt *engineFlow) {
 				rt.loop.look.at = in(time.Minute)
 				holdForRetryForTest(rt, in(2*time.Minute))
-				rt.resources.refreshAt = in(3 * time.Minute)
 			},
 		},
 		{
@@ -77,24 +75,6 @@ func TestLoop_NextWaitIsTheSoonestThingThatCanBeDone(t *testing.T) {
 			prepare: func(rt *engineFlow) {
 				rt.loop.changes = unplannedChanges{quiet: time.Minute, first: in(-2 * time.Minute), last: in(-2 * time.Minute)}
 				rt.loop.hasPendingReplan = true
-			},
-		},
-		{
-			name: "a full check", want: in(-time.Minute), what: "a full check of OneDrive",
-			prepare: func(rt *engineFlow) { rt.resources.refreshAt = in(-time.Minute) },
-		},
-		{
-			name: "a full check while one runs",
-			prepare: func(rt *engineFlow) {
-				rt.resources.refreshAt = in(-time.Minute)
-				rt.resources.refreshActive = true
-			},
-		},
-		{
-			name: "a full check before the observers run",
-			prepare: func(rt *engineFlow) {
-				rt.resources.refreshAt = in(-time.Minute)
-				setWatchPhase(rt, runPhaseSyncing)
 			},
 		},
 	} {
@@ -209,11 +189,20 @@ func (c *firedAtStopClock) AfterFunc(delay time.Duration, fn func()) syncdomain.
 func TestRunWatch_ATimerThatFiresAsTheWatchStopsTouchesNoEngine(t *testing.T) {
 	t.Parallel()
 
-	eng, _ := newTestEngine(t, newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)).client(t))
+	eng, syncRoot := newTestEngine(t, newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)).client(t))
 	clock := &firedAtStopClock{SyncClock: eng.runClock(), callbacks: make(chan func(), 16)}
 	eng.hooks.clock = clock
-	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncBidirectional, quietWatchOptions())
-	fired := synctest.ReceiveWithin(t, clock.callbacks, "the watch to wait for its next full check of OneDrive")
+	watching := make(chan struct{}, 1)
+	eng.listeners.DebugEvent = func(event syncdomain.EngineDebugEvent) {
+		if event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal {
+			watching <- struct{}{}
+		}
+	}
+	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncBidirectional,
+		WatchOptions{PollInterval: time.Hour, Debounce: 2 * time.Hour})
+	synctest.ReceiveWithin(t, watching, "the watch to see changes here")
+	syncfixture.WriteLocalFile(t, syncRoot, "saved.txt", "saved\n")
+	fired := synctest.ReceiveWithin(t, clock.callbacks, "the watch to wait until the change is two hours old")
 	synctest.StopWatch(t, cancel, done)
 
 	begin, ended := make(chan struct{}), make(chan struct{})
@@ -246,7 +235,7 @@ func steppedLoopForTest(t *testing.T, rt *engineFlow, wait time.Duration) int {
 	return steps
 }
 
-// Validates: R-2.10.33, R-2.8.4, R-2.1.7, R-6.10.10
+// Validates: R-2.10.33, R-2.1.7, R-6.10.10
 //
 // Everything that waits for a time is done at that time, once, whatever the
 // order in which the times were set.
@@ -256,14 +245,9 @@ func TestLoop_VirtualTime_EverythingIsDoneAtItsTime(t *testing.T) {
 	syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
 		start := time.Now()
 		done := map[string][]time.Duration{}
-		eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{
-			DeltaFn: func(_ context.Context, driveID driveid.ID, _ string) (*graph.DeltaPage, error) {
-				return syncfixture.DeltaPageWithItems([]graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}, "token"), nil
-			},
-		})
+		eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 		attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
-			if event.Type == engineDebugEventHeldReleaseStarted || event.Type == engineDebugEventRemoteRefreshStarted ||
-				event.Type == engineDebugEventPendingReplanSet {
+			if event.Type == engineDebugEventHeldReleaseStarted || event.Type == engineDebugEventPendingReplanSet {
 				done[string(event.Type)] = append(done[string(event.Type)], time.Since(start))
 			}
 		})
@@ -272,7 +256,6 @@ func TestLoop_VirtualTime_EverythingIsDoneAtItsTime(t *testing.T) {
 		setWatchPhase(rt, runPhaseWatching)
 		noteChangesForTest(rt)
 
-		rt.resources.refreshAt = start.Add(3 * time.Hour)
 		holdForRetryForTest(rt, start.Add(2*time.Hour))
 		rt.loop.look.at = start.Add(time.Hour)
 
@@ -283,9 +266,8 @@ func TestLoop_VirtualTime_EverythingIsDoneAtItsTime(t *testing.T) {
 		steps += steppedLoopForTest(t, rt, 2*time.Hour)
 
 		assert.Equal(t, map[string][]time.Duration{
-			string(engineDebugEventPendingReplanSet):     {time.Hour + DefaultDebounce},
-			string(engineDebugEventHeldReleaseStarted):   {2 * time.Hour},
-			string(engineDebugEventRemoteRefreshStarted): {3 * time.Hour},
+			string(engineDebugEventPendingReplanSet):   {time.Hour + DefaultDebounce},
+			string(engineDebugEventHeldReleaseStarted): {2 * time.Hour},
 		}, done)
 		assert.Less(t, steps, 20)
 	})

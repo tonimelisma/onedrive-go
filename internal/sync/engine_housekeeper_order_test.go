@@ -25,10 +25,12 @@ func TestRunWatch_HousekeepingRunsBeforeTheFirstFullCheck(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	sessions := saveStaleEngineSession(t, filepath.Join(filepath.Dir(syncRoot), "data"))
 
-	require.NoError(t, rt.finishBootstrap(t.Context(), &passes{executed: true, report: &Report{}}, rt.deps.now()))
+	rt.finishBootstrap(t.Context(), &passes{executed: true, report: &Report{}}, rt.deps.now())
 
 	left, err := os.ReadDir(sessions)
 	require.NoError(t, err)
 	assert.Empty(t, left, "removed by the start, before the loop can begin the check that is due")
-	assert.NotZero(t, rt.resources.refreshAt)
+	until, err := rt.untilFullCheck(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, until, "the check is still to come")
 }

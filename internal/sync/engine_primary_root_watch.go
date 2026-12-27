@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -20,14 +21,14 @@ func (rt *engineFlow) startPrimaryRootWatch(
 ) {
 	obs := &rt.observation
 	in := &syncobserve.RootWatchInputs{
-		Observe:     obs.observeRoot,
-		Batches:     batches,
-		Interval:    pollInterval,
-		Subject:     "OneDrive",
-		Logger:      rt.deps.logger,
-		Clock:       rt.deps.clock,
-		Turn:        rt.listing,
-		DebugEvents: rt.deps.emit,
+		Observe:        obs.observeWatchedRoot,
+		Batches:        batches,
+		Interval:       pollInterval,
+		Subject:        "OneDrive",
+		Logger:         rt.deps.logger,
+		Clock:          rt.deps.clock,
+		UntilFullCheck: obs.untilFullCheck,
+		DebugEvents:    rt.deps.emit,
 	}
 	if rt.hasRemoteMountRoot() {
 		in.Subject = "the shared folder"
@@ -52,6 +53,31 @@ func (rt *engineFlow) startPrimaryRootWatch(
 
 		errs <- observerExitError(observerNameRemote, watch.Run(ctx))
 	})
+}
+
+// observeWatchedRoot is observeRoot for a watch, which counts its listings of
+// everything.
+func (flow *observation) observeWatchedRoot(
+	ctx context.Context, position string, whole bool, refused error,
+) (syncobserve.RemoteObservationBatch, error) {
+	start := flow.deps.now()
+	batch, err := flow.observeRoot(ctx, position, whole, refused)
+	if whole {
+		flow.deps.perf.RecordRefresh(len(batch.Observed), flow.deps.since(start))
+	}
+
+	return batch, err
+}
+
+// untilFullCheck is how long the saved deadline of the next full check is away. A
+// store that cannot say it fails the watch like one that cannot save a listing.
+func (flow *observation) untilFullCheck(ctx context.Context) (time.Duration, error) {
+	state, err := flow.deps.store.ReadObservationState(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("read when the next full check of OneDrive is due: %w", err)
+	}
+
+	return untilFullRefresh(state, flow.deps.now()), nil
 }
 
 func (rt *engineFlow) warnMountRootWebsocketFallback() {

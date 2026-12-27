@@ -26,17 +26,10 @@ type RemoteObservationBatch struct {
 	ShortcutsUndecided bool
 	Findings           syncdomain.ObservationFindingsBatch
 	ShortcutTopology   syncshortcut.ShortcutTopologyBatch
-	// RefreshFailed marks a full refresh that listed nothing: the loop only
-	// arms its next try.
-	RefreshFailed bool
-	ApplyAck      chan error
-	// FatalErr carries a panic recovered in the full-refresh goroutine. The
-	// loop returns it instead of applying the batch, so the mount fails the
-	// way an observer panic fails it (recoverObserverPanic).
-	FatalErr error
+	ApplyAck           chan error
 	// PollStartedAt is when the watch poll that produced the batch began, on the
-	// run's clock, before its first page was asked for; zero for a batch no such
-	// poll produced (a full refresh). Once the batch is applied, the watch loop
+	// run's clock, before its first page was asked for; zero for a listing of a run's
+	// pass. Once the batch is applied, the watch loop
 	// takes this time as OneDrive's last listing, unless a create was under way
 	// or failed since (watchCreateAttempts).
 	PollStartedAt time.Time
