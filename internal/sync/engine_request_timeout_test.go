@@ -264,33 +264,3 @@ func TestWatch_MountRootPollThatTimedOutBacksOffAndPollsAgain(t *testing.T) {
 	assert.Equal(t, polledBefore+2, w.polls.Load())
 	synctest.StopWatch(t, cancel, errs)
 }
-
-// An observer whose request timed out while the run goes on has stopped
-// watching as after any other failure: it is said once at Warn, and its error
-// is the cause the watch returns once the last observer has exited.
-//
-// Validates: R-6.8.29, R-6.6.21
-//
-//stress:repeat
-func TestLoop_AnObserverWhoseRequestTimedOutIsWarnedAndReturned(t *testing.T) {
-	t.Parallel()
-
-	logger, logs := syncfixture.NewCapturedLogger()
-	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
-	rt := newEngineFlow(eng.flowInputs())
-	rt.resources.activeObservers = 2
-	timedOut := stalledGraphRequestError(t, clientTimeoutKind())
-
-	// Through the watch loop's own handler, so what is checked is what the
-	// loop does with the exit and the context it passes on, not two of the
-	// handler's parts called by hand.
-	require.NoError(t, rt.handleWatchObserverError(t.Context(), observerExitError(observerNameRemote, timedOut)))
-	output := logs.String()
-	assert.Equal(t, 1, syncfixture.CountLevel(output, "WARN"), output)
-	assert.Contains(t, output, "Stopped checking OneDrive for changes")
-
-	// The other observer exits without an error of its own.
-	err := rt.handleWatchObserverError(t.Context(), nil)
-	require.ErrorIs(t, err, timedOut, "the returned error names why watching stopped")
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-}

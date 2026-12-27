@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	gosync "sync"
@@ -806,4 +807,45 @@ func TestHandleWatchRunnerEvent_AFinalDrainThatLeavesSomethingWaitsBeforeItRunsA
 	h.reconcile()
 	assert.Equal(t, int32(3), drains.Load())
 	assert.Empty(t, h.stopWarnings(), "the folder's own notice says what holds it")
+}
+
+// The sync folder is moved away for longer than the watch takes to look at it,
+// and comes back: the drive starts again with it, and what changes here then is
+// synced.
+//
+// Validates: R-2.8.13, R-6.3.8
+func TestRunWatch_ASyncFolderThatWasAwayIsSyncedAgain(t *testing.T) {
+	s := newSyncedSharedFolders(t)
+	capture, logger := synctest.NewLogCapture()
+	s.cfg.Logger = logger
+	orch := NewOrchestrator(s.cfg)
+	ticks := make(chan time.Time)
+	orch.reconcileTicks = func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} }
+	cancel, done := runWatchInBackground(t, orch)
+	online := func(content, why string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			select {
+			case ticks <- time.Now():
+			default:
+			}
+
+			return strings.Contains(s.cloud.tree(ownRoot), content)
+		}, synctest.EventWait, 20*time.Millisecond, why)
+	}
+	s.write("docs/first.txt", "first-1")
+	online("first-1", "the watch runs")
+
+	root, away := s.at(""), s.at("")+".away"
+	require.NoError(t, os.Rename(root, away))
+	require.Eventually(t, func() bool {
+		return capture.Contains("its sync folder is unavailable")
+	}, synctest.EventWait, 20*time.Millisecond, "the drive's run ends")
+	require.NoError(t, os.Rename(away, root))
+
+	s.write("docs/new.txt", "new-1")
+	online("new-1", "a new file once the folder is back")
+	s.write("docs/first.txt", "first-2")
+	online("first-2", "an edit once the folder is back")
+	synctest.StopWatch(t, cancel, done)
 }
