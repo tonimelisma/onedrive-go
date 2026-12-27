@@ -92,17 +92,31 @@ func TestMarkRoot_WritesTokenThatRootIdentityReads(t *testing.T) {
 func TestMarkRoot_FilesystemWithoutXattrsFallsBack(t *testing.T) {
 	t.Parallel()
 
+	for _, refusal := range []unix.Errno{unix.ENOTSUP, unix.EPERM} {
+		root, err := Open(t.TempDir())
+		require.NoError(t, err)
+		root.ops.setRootMark = func(*os.File, string) error { return refusal }
+		root.ops.getRootMark = func(*os.File) (string, error) { return "", refusal }
+
+		_, err = root.MarkRoot()
+		require.ErrorIs(t, err, ErrRootMarkUnsupported, refusal.Error())
+		identity, err := root.RootIdentity()
+		require.NoError(t, err, refusal.Error())
+		assert.Empty(t, identity.Token, "no token: inode and fsid decide")
+		assert.NotZero(t, identity.Inode)
+	}
+}
+
+// Validates: R-6.2.12
+func TestRootIdentity_AMarkerThatCannotBeReadIsNotAMissingOne(t *testing.T) {
+	t.Parallel()
+
 	root, err := Open(t.TempDir())
 	require.NoError(t, err)
-	root.ops.setRootMark = func(*os.File, string) error { return unix.ENOTSUP }
-	root.ops.getRootMark = func(*os.File) (string, error) { return "", unix.ENOTSUP }
 
-	_, err = root.MarkRoot()
-	require.ErrorIs(t, err, ErrRootMarkUnsupported)
-	identity, err := root.RootIdentity()
-	require.NoError(t, err)
-	assert.Empty(t, identity.Token, "no token: inode and fsid decide")
-	assert.NotZero(t, identity.Inode)
+	_, err = root.WithUnreadableRootMarkForTest(unix.EIO).RootIdentity()
+
+	require.ErrorIs(t, err, unix.EIO)
 }
 
 // Validates: R-6.2.12

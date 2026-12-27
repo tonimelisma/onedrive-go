@@ -157,6 +157,21 @@ func Stat(path string) (os.FileInfo, error) {
 	return info, nil
 }
 
+// CheckDir returns nil when path names a folder, following a symlink. It fails with
+// ENOTDIR for anything else that is there, on the way to path as well as at it, with
+// os.ErrNotExist for nothing, and otherwise with why the look failed.
+func CheckDir(path string) error {
+	info, err := Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return failure("stating", path, syscall.ENOTDIR, path)
+	}
+
+	return nil
+}
+
 // Lstat describes path itself: a symlink is described, not followed.
 func Lstat(path string) (os.FileInfo, error) {
 	abs, err := absolutePath(path)
