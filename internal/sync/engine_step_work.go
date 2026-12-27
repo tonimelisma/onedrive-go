@@ -573,17 +573,14 @@ func (s *stepWork) take() []*syncexec.StepWork {
 	return works
 }
 
-// mayRun reports whether no step of the same item runs, which a move changes
-// the tag of on OneDrive, and the step shares no path with a
-// running step that moves or deletes a folder, nor the other way round.
+// mayRun reports whether the step can run beside those that run (Work.Collide).
 // The paths of one that may are brought up to date.
 func (s *stepWork) mayRun(work *syncexec.StepWork) bool {
 	if s == nil {
 		return true
 	}
 	if s.flow.sched.AnyRunning(func(running *syncexec.StepWork) bool {
-		return running.Step.Item == work.Step.Item ||
-			s.disturbs(&running.Step, &work.Step) || s.disturbs(&work.Step, &running.Step)
+		return s.Collide(&running.Step, &work.Step)
 	}) {
 		return false
 	}
@@ -592,31 +589,6 @@ func (s *stepWork) mayRun(work *syncexec.StepWork) bool {
 	}
 
 	return true
-}
-
-// disturbs reports whether folder, a step that moves or deletes a folder,
-// changes a path the other step uses.
-func (s *stepWork) disturbs(folder, other *syncdecide.Step) bool {
-	if folder.Type != syncdomain.ItemTypeFolder || folder.Kind == syncdecide.Make || folder.Item == other.Item {
-		return false
-	}
-
-	return s.isIn(other.Item, folder) || other.Side == folder.Side && s.isIn(other.To.Parent, folder)
-}
-
-func (s *stepWork) isIn(key syncdecide.Key, folder *syncdecide.Step) bool {
-	for n := 0; key != syncdecide.Root && n < maxPathFolders; n++ {
-		if key == folder.Item {
-			return true
-		}
-		x := s.Item(key)
-		if x == nil {
-			return false
-		}
-		key = x.Sides[folder.Side].On().Parent
-	}
-
-	return false
 }
 
 // done tells the decision how a step ended.
@@ -852,7 +824,7 @@ func (flow *engineFlow) forecastPlan(
 			work.Path = path
 		}
 		f.add(work, isListed(work))
-		s.Done(&work.Step, forecastResult(&work.Step))
+		s.Done(&work.Step, work.Step.WentWell())
 	}
 	if err := s.forecast(func(work *syncexec.StepWork) {
 		f.add(work, isListed(work))
@@ -900,7 +872,7 @@ func (s *stepWork) forecast(show func(*syncexec.StepWork)) error {
 				return err
 			}
 			show(work)
-			s.Done(&work.Step, forecastResult(&work.Step))
+			s.Done(&work.Step, work.Step.WentWell())
 		}
 	}
 
@@ -1028,22 +1000,4 @@ func (flow *engineFlow) forecastDeferred(
 	}
 
 	return deferred, nil
-}
-
-func forecastResult(step *syncdecide.Step) *syncdecide.Result {
-	result := &syncdecide.Result{Facts: step.Before.Facts, Version: step.Version}
-	switch step.Kind {
-	case syncdecide.Delete:
-		result.Facts = syncdecide.Facts{}
-	case syncdecide.Make, syncdecide.Write:
-		result.Facts = step.Source.Facts
-		result.Facts.ID = step.Before.Facts.ID
-	case syncdecide.Move, syncdecide.SetAside:
-		result.Version = step.Before.Version
-	}
-	if step.Side == syncdecide.OneDrive && result.Facts.ID == "" {
-		result.Facts.ID = fmt.Sprintf("new:%d", step.Item)
-	}
-
-	return result
 }

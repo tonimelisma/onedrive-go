@@ -37,7 +37,7 @@ runs.
 | `hold.go` | deletes that wait for the user |
 | `check.go` | the last check, and the check that enough was passed |
 | `work.go` | steps, what each waits for, rings, temporary names |
-| `leaving.go` | whether an item gives up the name it has on a side |
+| `leaving.go` | the decision carried out in thought, to say whether a name becomes free |
 
 ## What Is Remembered
 
@@ -329,28 +329,33 @@ and the moved item gets a conflict name.
 ### Whether a name becomes free
 
 A shared folder is no item, and an item can have the name it is to get. Whether that
-item leaves its name is this decision's to say, and nobody else works it out:
-`Work.LeavingHere` and `Work.LeavingOneDrive` answer for the item at a path here or
-with an ID on OneDrive, before anything is carried out.
+item leaves its name is this decision's to say, and nobody else works it out. `Foresee`
+carries the decision out in thought, as if every step went well (`Work.playOut`), with
+two differences from the forecast of a plan: a name that a shared folder has counts as
+free, since that one makes room, and the transfers of an earlier decision, which it is
+told of, do not end. So a step that cannot run beside one of them
+(`Work.Collide`, the rule by which the engine dispatches too) does not end either.
+`Foresight.KeepsHere` and `Foresight.KeepsOneDrive` then say what keeps a name in use,
+in the words of `Work.Left`:
 
 | Answer | When |
 |---|---|
-| `Leaves` | it is to move or to be deleted, and nothing keeps it from that |
-| `InTransfer` | it leaves too, but a transfer of it, of what it waits for or of something in it still runs, or a running transfer is to put a file there |
-| `Unconfirmed` | its delete, or one it waits for, is held |
-| `Stays` | it is where it belongs, something sync leaves alone is in it, or such a thing has the name it is to get |
-| `Unseen` | it, a folder around it or what it waits for could not be read |
+| none | the item is gone from the name at the end, and needed nobody for that |
+| `Running` | a transfer that runs is what it waits for, or uses the name: it can be bringing a new file, where nothing stands yet. So also for items that swap names beside any transfer: a ring comes apart only once nothing runs |
+| `HeldBack`, `Vanished` | a delete, or everything on a side, waits for the user |
+| `NotSeen` | it, a folder around it or what it waits for could not be read |
+| `Stays`, or any other | the item is where it belongs, or cannot leave; nothing has the name, or OneDrive has no such folder |
 
-The answer follows what the item waits for, and in a folder that goes all that is in
-it. A name that a shared folder has counts as free, since that one makes room, and a
-ring comes apart. Which transfers of an earlier decision run is told with `Work.Resume`:
-one that is bringing a new file uses a name at which nothing stands yet, here
-(`LeavingHere`) or, before a listing tells of the file, on OneDrive
-(`LeavingPlaceOneDrive`; `TestWork_ARunningTransferKeepsItsNames`)
-(`TestWork_WhetherAnItemLeavesItsName`,
+What an item waits for can wait itself: `Work.Causes` follows each wait to its end, whose
+reason is the answer. A new kind of wait needs no case here. The same ends say which
+items a pass left undone (`stepWork.undone`). The mode of the run has no say: it keeps
+steps from being carried out, not from being wanted
+(`TestWork_WhetherAnItemLeavesItsName`, `TestWork_ARunningTransferKeepsItsNames`,
+`TestWork_ATemporaryNameIsGivenUp`, `TestWork_AFolderThatIsGoneIsNotTheDrivesOwn`,
 `TestWork_WhatLeavesIsGoneFromItsNameOnceSynced`, which holds the answers to what the
-sync then does in every history of `TestDecide_Rules`). The mode of the run has no
-say: it keeps steps from being carried out, not from being wanted.
+sync then does in every history of `TestDecide_Rules`). For 10,000 items the thought
+takes about 40 ms when a folder is renamed and 80 ms when all are new
+(`BenchmarkForesee`).
 
 ## Deletes That Wait for the User
 

@@ -949,7 +949,7 @@ one-shot pass, a dry run's scratch store and every watch replan alike.
   `TestRunWatch_CleaningLeavesARunningDownloadItsPartial`).
 - **Steps** (`stepWork`). `take` turns the steps that can run into scheduler
   actions, `mayRun` keeps back one whose item has a running step or whose path
-  a running folder move or delete changes, and `done` gives the result back.
+  a running folder move or delete changes (`syncdecide.Work.Collide`), and `done` gives the result back.
   Each step's paths are worked out as it is dispatched, since a folder above it
   may have moved. Whether it still applies is the operation's own check, right
   before its side effect (sync-execution.md, Executor Live Preconditions). At most
