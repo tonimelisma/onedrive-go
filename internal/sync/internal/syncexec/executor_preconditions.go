@@ -39,6 +39,36 @@ func (e *RemoteItemGoneError) Error() string {
 
 func (e *RemoteItemGoneError) Unwrap() error { return syncdomain.ErrActionPreconditionChanged }
 
+// LocalContentChangedError reports that a check before a step read a local file
+// and found other content than the step was decided from: a proven fact about
+// the file, which its stat facts may not show. It wraps
+// ErrActionPreconditionChanged, so the step is superseded, and the engine also
+// clears the row's stored change time, so the next scan reads the file instead
+// of trusting the row (forgetLocalCtimeProvenChanged). Every check that reads
+// content answers with it: a plain refusal would come back at each pass, and
+// each side would keep its own version for ever.
+type LocalContentChangedError struct {
+	Path   string
+	detail string
+}
+
+func (e *LocalContentChangedError) Error() string {
+	return fmt.Sprintf("%s: %s", syncdomain.ErrActionPreconditionChanged, e.detail)
+}
+
+func (e *LocalContentChangedError) Unwrap() error { return syncdomain.ErrActionPreconditionChanged }
+
+// holdsOtherContent is the answer of a check that read the step's file here, named
+// by role, and found the hash current where the step was decided from known.
+func (w *StepWork) holdsOtherContent(role, known, current string) error {
+	path := localMoveSourcePath(w)
+
+	return &LocalContentChangedError{
+		Path:   path,
+		detail: fmt.Sprintf("%s %s holds other content (known=%s current=%s)", role, path, known, current),
+	}
+}
+
 func stalePreconditionError(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", syncdomain.ErrActionPreconditionChanged, fmt.Sprintf(format, args...))
 }
@@ -391,7 +421,7 @@ func (e *Executor) existingTargetVerifier(
 			return fmt.Errorf("hashing download target %s: %w", work.Path, hashErr)
 		}
 		if currentHash != known {
-			return stalePreconditionError("download target %s changed hash", work.Path)
+			return work.holdsOtherContent("download target", known, currentHash)
 		}
 		return nil
 	}
@@ -505,33 +535,39 @@ func (e *Executor) validateLocalMoveSource(
 	if other == "" {
 		return nil
 	}
-	if info.IsDir() || !e.localFileHoldsPlannedContent(ctx, source, info, &work.here().Facts) {
-		return stalePreconditionError("local move source %s changed %s", source, other)
+	known := &work.here().Facts
+	current := ""
+	if !info.IsDir() && known.Hash != "" && (known.Size == 0 || info.Size() == known.Size) {
+		current = e.localFileHash(ctx, source)
 	}
+	switch current {
+	case "":
+		return stalePreconditionError("local move source %s changed %s", source, other)
+	case known.Hash:
+		// A file with a new inode that still holds the synced content is the
+		// synced item: a folder rebuilt with the same files gives each
+		// one a new inode, and refusing them wedged every move of them.
+		e.logger.Debug("local move source has a new identity but its synced content, moving it",
+			slog.String("path", source))
 
-	// A file with a new inode that still holds the synced content is the
-	// synced item: a folder rebuilt with the same files gives each
-	// one a new inode, and refusing them wedged every move of them.
-	e.logger.Debug("local move source has a new identity but its synced content, moving it",
-		slog.String("path", source))
-	return nil
+		return nil
+	default:
+		return work.holdsOtherContent("local move source", known.Hash, current)
+	}
 }
 
-// localFileHoldsPlannedContent reports whether the file at source provably
-// holds the content the look saw there.
-func (e *Executor) localFileHoldsPlannedContent(
-	ctx context.Context, source string, info os.FileInfo, planned *syncdecide.Facts,
-) bool {
-	if planned.Hash == "" || (planned.Size != 0 && info.Size() != planned.Size) {
-		return false
-	}
+// localFileHash is the hash of the file at source, empty when it cannot be read.
+func (e *Executor) localFileHash(ctx context.Context, source string) string {
 	absPath, err := e.syncTree.Abs(source)
 	if err != nil {
-		return false
+		return ""
 	}
-	currentHash, err := driveops.ComputeQuickXorHashContext(ctx, absPath)
+	hash, err := driveops.ComputeQuickXorHashContext(ctx, absPath)
+	if err != nil {
+		return ""
+	}
 
-	return err == nil && currentHash == planned.Hash
+	return hash
 }
 
 // SymlinkBoundaryForPath reports the first component of relPath, the final

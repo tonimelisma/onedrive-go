@@ -335,12 +335,7 @@ func (e *Executor) uploadOpts(ctx context.Context, work *StepWork, source string
 		PlannedRemoteETag: work.there().Facts.ETag,
 		Progress:          e.transferBytes(work),
 		HashMismatchError: func(_ string, expectedHash, actualHash string) error {
-			return stalePreconditionError(
-				"upload source %s changed hash (expected=%s current=%s)",
-				work.Path,
-				expectedHash,
-				actualHash,
-			)
+			return work.holdsOtherContent("upload source", expectedHash, actualHash)
 		},
 		ValidateSourceBeforeRead: func() error {
 			return e.validateUploadSourcePrecondition(work, source)

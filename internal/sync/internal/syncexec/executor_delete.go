@@ -254,31 +254,11 @@ func (e *Executor) verifyLocalDeleteContent(ctx context.Context, work *StepWork,
 		return fmt.Errorf("hashing %s before delete: %w", work.Path, err)
 	}
 	if currentHash != expected {
-		return &LocalContentChangedError{
-			Path:   work.Path,
-			detail: fmt.Sprintf("synced=%s current=%s mtime=%d", expected, currentHash, info.ModTime().UnixNano()),
-		}
+		return work.holdsOtherContent("local delete source", expected, currentHash)
 	}
 
 	return nil
 }
-
-// LocalContentChangedError reports that a local delete's content check read
-// the file and found it no longer holds the synced content:
-// a proven fact about the file, which its stat facts may not show. It wraps
-// ErrActionPreconditionChanged, so the delete is superseded as before, and
-// the engine also clears the row's stored change time, so the next scan reads
-// the file instead of trusting the row (forgetLocalCtimeProvenChanged).
-type LocalContentChangedError struct {
-	Path   string
-	detail string
-}
-
-func (e *LocalContentChangedError) Error() string {
-	return fmt.Sprintf("%s: local delete hash mismatch for %s (%s)", syncdomain.ErrActionPreconditionChanged, e.Path, e.detail)
-}
-
-func (e *LocalContentChangedError) Unwrap() error { return syncdomain.ErrActionPreconditionChanged }
 
 // removeVerifiedLocalFile deletes the file at rel, only the inode verify
 // approved. A local delete and a local move that replaces its destination both

@@ -415,19 +415,27 @@ func TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile(t *testing.T) {
 	syncfixture.WriteExecTestFile(t, syncRoot, "report.txt", "hi")
 	identity, err := e.syncTree.IdentityNoFollow("report.txt")
 	require.NoError(t, err)
-	known := syncdecide.Facts{Hash: syncfixture.HashContentQuickXor(t, "hi"), Size: 2, ModTime: 5, ChangeTime: 6, Identity: identity, HasIdentity: true}
+	known := syncdecide.Facts{Hash: syncfixture.HashContentQuickXor(t, "hi"), Size: 2, ModTime: 5, Identity: identity, HasIdentity: true}
 	for _, tt := range []struct {
 		name        string
 		another     bool
+		edited      bool
 		oldP, newP  string
 		wantChanged bool
 	}{
 		{name: "the file", oldP: "report.txt", newP: "moved.txt", wantChanged: true},
 		{name: "another took its name", another: true, oldP: "moved.txt", newP: "again.txt"},
+		{name: "it was edited since the look", edited: true, oldP: "again.txt", newP: "last.txt"},
 	} {
 		facts := known
+		looked, lookErr := os.Stat(filepath.Join(syncRoot, tt.oldP))
+		require.NoError(t, lookErr)
+		facts.ChangeTime = syncdomain.FileChangeTime(looked)
 		if tt.another {
 			facts.Identity.Inode++
+		}
+		if tt.edited {
+			facts.ChangeTime--
 		}
 		work := (&StepForTest{Does: LocalMoveForTest, Path: tt.newP, OldPath: tt.oldP}).Work()
 		work.Step.Before = syncdecide.Held{Facts: facts, Version: 3}

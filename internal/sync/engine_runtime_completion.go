@@ -147,7 +147,7 @@ func (flow *engineFlow) forgetRemoteItemProvenGone(ctx context.Context, r *synce
 	return nil
 }
 
-// forgetLocalCtimeProvenChanged applies a local delete's content check to
+// forgetLocalCtimeProvenChanged applies a step's content check to
 // local truth: the file no longer holds what its synced row records, so the
 // row loses its stored change time and the next scan reads the file instead
 // of trusting the row, and plans the change as the local edit it is.
@@ -159,7 +159,7 @@ func (flow *engineFlow) forgetLocalCtimeProvenChanged(ctx context.Context, r *sy
 	if err := flow.deps.store.ForgetSyncedLocalCtime(ctx, changed.Path); err != nil {
 		return fmt.Errorf("sync: recording the changed content of %s: %w", changed.Path, err)
 	}
-	flow.deps.logger.Debug("a file kept from a delete has changed; the next scan reads it",
+	flow.deps.logger.Debug("a file holds other content than was known; the next scan reads it",
 		slog.Int64("action_id", r.ID), slog.String("path", changed.Path))
 
 	return nil
