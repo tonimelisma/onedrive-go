@@ -466,22 +466,9 @@ func ReadUnfinishedCreates(
 	})
 }
 
-// folderIDTx is the item ID OneDrive gave the folder, empty for the synced
-// folder itself, whose ID the store does not have.
-func folderIDTx(ctx context.Context, tx sqlTxRunner, key syncdecide.Key) (string, error) {
-	if key == syncdecide.Root {
-		return "", nil
-	}
-	folder, err := itemTx(ctx, tx, key)
-	if err != nil {
-		return "", err
-	}
-
-	return folder.Sides[syncdecide.OneDrive].Facts.ID, nil
-}
-
 // listUnfinishedMakes are the empty files sync made on OneDrive and has not
-// filled, by the ID OneDrive gave them (ReadUnfinishedCreates).
+// filled, by the ID OneDrive gave them (ReadUnfinishedCreates). A note names the
+// folder it was made in with that ID, and one without it proves nothing.
 func listUnfinishedMakes(ctx context.Context, db sqlTxRunner) ([]syncdomain.PendingCreate, error) {
 	items, err := queryItemsTx(ctx, db, `r_begun IS NOT NULL AND item_type = ? AND NOT EXISTS (
 		SELECT 1 FROM remote_tree t WHERE t.item_id = r_id AND r_id <> '' AND t.size IS NOT 0) ORDER BY key`,
@@ -492,7 +479,7 @@ func listUnfinishedMakes(ctx context.Context, db sqlTxRunner) ([]syncdomain.Pend
 	var creates []syncdomain.PendingCreate
 	for i := range items {
 		here, there := &items[i].Sides[syncdecide.Here], &items[i].Sides[syncdecide.OneDrive]
-		if there.Begun.Kind != syncdecide.Make || there.Begun.Facts.ID == "" || there.Begun.Claimed ||
+		if there.Begun.Kind != syncdecide.Make || there.Begun.ParentID == "" || there.Begun.Claimed ||
 			here.Presence == syncdecide.Has && !here.Facts.SizeUnknown && here.Facts.Size == 0 { // the empty file may be the whole one
 			continue
 		}
@@ -500,11 +487,7 @@ func listUnfinishedMakes(ctx context.Context, db sqlTxRunner) ([]syncdomain.Pend
 		if err != nil {
 			return nil, err
 		}
-		parentID, err := folderIDTx(ctx, db, there.Begun.To.Parent)
-		if err != nil {
-			return nil, err
-		}
-		creates = append(creates, syncdomain.PendingCreate{Path: path, ItemID: there.Begun.Facts.ID, ParentID: parentID})
+		creates = append(creates, syncdomain.PendingCreate{Path: path, ItemID: there.Begun.Facts.ID, ParentID: there.Begun.ParentID})
 	}
 
 	return creates, nil

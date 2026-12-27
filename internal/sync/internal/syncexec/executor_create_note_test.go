@@ -62,11 +62,15 @@ func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T
 
 	work := (&StepForTest{Does: UploadForTest, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
 	_, uploadErr := e.UploadNewFileForTest(actionCtx, work,
-		driveid.New(syncfixture.TestDriveID), GraphRootID, "doc.txt", local)
+		driveid.New(syncfixture.TestDriveID), "folder", "doc.txt", local)
 	require.ErrorIs(t, uploadErr, context.Canceled)
 
 	require.NotNil(t, work.Step.Before.Begun)
 	assert.Equal(t, "new-item", work.Step.Before.Begun.Facts.ID, "the item is recorded, not only the intent")
+	assert.Equal(t, "folder", work.Step.Before.Begun.ParentID, "with the folder it was made in")
+	again := work.expected()
+	assert.Equal(t, "new-item", again.Facts.ID)
+	assert.Equal(t, "folder", again.ParentID, "the next try writes the same of it")
 }
 
 // Validates: R-5.6.15, R-6.6.21
