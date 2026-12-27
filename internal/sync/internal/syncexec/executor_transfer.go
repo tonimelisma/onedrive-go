@@ -515,11 +515,11 @@ func (e *Executor) resolveCreateConflict(
 	}
 
 	name := filepath.Base(work.Path)
-	children, listErr := childrenHoldingName(ctx, e.items, driveID, parentID, name)
-	if listErr != nil {
-		return nil, priorIntent, fmt.Errorf("resolving the refused create of %s: %w", work.Path, listErr)
+	seek, seekErr := graph.SeekChild(ctx, e.items, driveID, parentID, name)
+	if seekErr != nil {
+		return nil, priorIntent, fmt.Errorf("resolving the refused create of %s: %w", work.Path, seekErr)
 	}
-	child, found := classifyCreateConflict(children, name)
+	child, found := classifyCreateConflict(seek.Candidates(), name)
 	e.logRefusedCreate(work, parentID, child, found, priorIntent)
 	switch found {
 	case createConflictRival:
@@ -550,35 +550,6 @@ func (e *Executor) logRefusedCreate(
 		attrs = append(attrs, slog.String("name", child.Name), slog.String("item_id", child.ID), slog.Int64("size", child.Size))
 	}
 	e.logger.Debug("create refused, OneDrive already holds the name", attrs...)
-}
-
-// childrenHoldingName are the children of the folder parentID that hold name
-// or a name OneDrive treats as the same, for classifyCreateConflict after a
-// create of name was refused (409). One read of the name answers it, as
-// OneDrive holds one item per name; the folder is listed, a page at a time up
-// to the page that holds the name as spelled (graph.NameSeek), only when that
-// read cannot settle the name (graph.ReadCannotSettleName: not found, as the
-// path route can lag behind the listing, not addressable, or 400). A sibling
-// that only shares the stored form (namekey.Twin) is in neither answer, and
-// was never the wanted item. A large folder thus costs one request per
-// refused create instead of every page. Any other failed read is the error.
-func childrenHoldingName(
-	ctx context.Context, items childReader, driveID driveid.ID, parentID, name string,
-) ([]graph.Item, error) {
-	item, err := items.GetChildByName(ctx, driveID, parentID, name)
-	switch {
-	case err == nil:
-		return []graph.Item{*item}, nil
-	case !graph.ReadCannotSettleName(err):
-		return nil, fmt.Errorf("reading its name in its folder: %w", err)
-	}
-
-	seek := graph.NewNameSeek(name)
-	if err := items.ListChildrenPages(ctx, driveID, parentID, seek.Visit); err != nil {
-		return nil, fmt.Errorf("listing its folder: %w", err)
-	}
-
-	return seek.Candidates(), nil
 }
 
 // createConflictFound is what a refused create's folder holds under the

@@ -1125,49 +1125,23 @@ func (s *Session) EnsureFolder(ctx context.Context, parentID, name string) (*gra
 	return existing, nil
 }
 
-// ChildLookup reads one name in a folder and lists a folder a page at a time;
-// *graph.Client satisfies it.
-type ChildLookup interface {
-	GetChildByName(ctx context.Context, driveID driveid.ID, parentID, name string) (*graph.Item, error)
-	ListChildrenPages(ctx context.Context, driveID driveid.ID, parentID string, visit graph.ChildrenPageFunc) error
-}
-
-// FindExistingChild finds the item that holds name in the folder parentID:
-// the item of that name, or of a name OneDrive treats as the same
-// (namekey.Equal). A create answered 409, an upload whose answer did not carry
-// its item and each name of a path below a mounted folder are looked up this
-// way. It reads the one name, so a folder of n children costs one request
-// instead of a listing of n. It lists the folder only when the read cannot
-// settle the name: a name the path route cannot carry
-// (graph.ErrNameNotPathAddressable), a read answered 400 (graph.ErrBadRequest;
-// measured for a child named $value, which the listing holds), or a read that
-// finds nothing equal, which the listing can still hold while the path route
-// lags behind it. The listing is read a page at a time and stops at the page
-// that holds the name as spelled (graph.NameSeek); failing that spelling, a
-// child is taken only when it is the one child of that name, and two are
-// Ambiguous. Any other failed read is the error. The Item is nil when
-// neither finds it. An item of the name that carries no ID is an error: no
+// FindExistingChild finds the item that holds name in the folder parentID
+// (graph.SeekChild): the item of that name, else the only one of a name OneDrive
+// treats as the same (namekey.Equal); two such items are Ambiguous. A create
+// answered 409, an upload whose answer did not carry its item and each name of a
+// path below a mounted folder are looked up this way. The Item is nil when the
+// folder holds none. An item of the name that carries no ID is an error: no
 // later request could name it.
 func FindExistingChild(
-	ctx context.Context, lookup ChildLookup, driveID driveid.ID, parentID, name string,
+	ctx context.Context, lookup graph.ChildLookup, driveID driveid.ID, parentID, name string,
 ) (ChildByName, error) {
-	item, err := lookup.GetChildByName(ctx, driveID, parentID, name)
-	switch {
-	case err == nil && item.ID == "":
-		return ChildByName{}, fmt.Errorf("the read of %q in its folder answered without an item ID", item.Name)
-	case err == nil:
-		return ChildByName{Item: item}, nil
-	case !graph.ReadCannotSettleName(err):
-		return ChildByName{}, fmt.Errorf("reading the name in its folder: %w", err)
-	}
-
-	seek := graph.NewNameSeek(name)
-	if err := lookup.ListChildrenPages(ctx, driveID, parentID, seek.Visit); err != nil {
-		return ChildByName{}, fmt.Errorf("listing the folder: %w", err)
+	seek, err := graph.SeekChild(ctx, lookup, driveID, parentID, name)
+	if err != nil {
+		return ChildByName{}, err //nolint:wrapcheck // the callers name the folder and the item
 	}
 	child := childOf(seek)
 	if child.Item != nil && child.Item.ID == "" {
-		return ChildByName{}, fmt.Errorf("the listing of the folder holds %q without an item ID", child.Item.Name)
+		return ChildByName{}, fmt.Errorf("OneDrive answered %q in the folder without an item ID", child.Item.Name)
 	}
 
 	return child, nil

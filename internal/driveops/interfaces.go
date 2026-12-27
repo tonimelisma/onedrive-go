@@ -83,5 +83,5 @@ type uploadSessions interface {
 // a folder.
 type itemReader interface {
 	GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error)
-	ChildLookup
+	graph.ChildLookup
 }
