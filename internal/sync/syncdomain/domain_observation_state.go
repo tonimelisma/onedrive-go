@@ -2,7 +2,6 @@ package syncdomain
 
 import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -12,7 +11,6 @@ type ObservationState struct {
 	// NextFullRemoteRefreshAt is when the next full remote refresh is due,
 	// as StoredTimeNano encodes it; zero means one is due now.
 	NextFullRemoteRefreshAt int64
-	LocalTruthComplete      bool
 	// SyncRootIdentity is the fingerprint of the local folder this state was
 	// built against, recorded with the first committed local snapshot. Nil
 	// until then, and again after an explicit rebind.
@@ -28,9 +26,3 @@ type ObservationState struct {
 	// go of.
 	Releasing bool
 }
-
-const (
-	LocalTruthRecoveryDroppedEvents  = perf.LocalTruthRecoveryDroppedEvents
-	LocalTruthRecoveryWatcherError   = perf.LocalTruthRecoveryWatcherError
-	LocalTruthRecoveryFullScanFailed = perf.LocalTruthRecoveryFullScanFailed
-)

@@ -127,19 +127,17 @@ func newTestExecutorConfigWith(
 	return mustNewTestExecutorConfig(t, &in), syncRoot
 }
 
-// forwardedSnapshot takes the snapshot a full scan sent, failing when it
-// sent none. The scan sends before it returns, so the snapshot is already
-// buffered.
-func forwardedSnapshot(t *testing.T, batches <-chan syncobserve.LocalObservation) *syncobserve.LocalObservation {
+// sentScan takes the scan an observer sent, failing when it sent none. The scan
+// is sent before the observer returns, so it is already buffered.
+func sentScan(t *testing.T, scans <-chan *syncobserve.ScanResult) *syncobserve.ScanResult {
 	t.Helper()
 
 	select {
-	case batch := <-batches:
-		require.Equal(t, syncobserve.LocalSnapshot, batch.Kind)
-		return &batch
+	case scan := <-scans:
+		return scan
 	default:
-		require.Fail(t, "the full scan sent no snapshot")
-		return &syncobserve.LocalObservation{}
+		require.Fail(t, "the full scan was not sent")
+		return &syncobserve.ScanResult{}
 	}
 }
 

@@ -13,45 +13,8 @@ import (
 
 // handleMaintenanceTick processes a periodic watch summary/maintenance tick.
 func (rt *engineFlow) handleMaintenanceTick(ctx context.Context) {
-	rt.recoverDroppedLocalObservation(ctx)
 	rt.logWatchSummary(ctx)
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventMaintenanceTickHandled})
-}
-
-func (rt *engineFlow) recoverDroppedLocalObservation(ctx context.Context) {
-	if rt.resources.localObs == nil {
-		return
-	}
-
-	droppedEvents := rt.resources.localObs.ResetDroppedEvents()
-	if droppedEvents == 0 {
-		return
-	}
-
-	if err := rt.handleWatchLocalObservationBatch(ctx, &syncobserve.LocalObservation{
-		Kind:           syncobserve.LocalTruthSuspect,
-		RecoveryReason: syncdomain.LocalTruthRecoveryDroppedEvents,
-	}); err != nil {
-		rt.resources.localObs.RestoreDropped(droppedEvents)
-		level := slog.LevelWarn
-		if errText := err.Error(); errText == rt.loop.lastDroppedRescanErr {
-			// Already reported; the next maintenance tick retries it.
-			level = slog.LevelDebug
-		} else {
-			rt.loop.lastDroppedRescanErr = errText
-		}
-		rt.deps.logger.Log(ctx, level, "Could not schedule a rescan of the sync folder after missed changes; will retry",
-			slog.Int64("dropped_events", droppedEvents),
-			slog.Any("error", err),
-		)
-		return
-	}
-	rt.loop.lastDroppedRescanErr = ""
-
-	// Info: self-healing, the engine rescans by itself.
-	rt.deps.logger.Info("Many local changes arrived at once; rescanning the sync folder to catch up",
-		slog.Int64("dropped_events", droppedEvents),
-	)
 }
 
 // untilFullRefresh is how long from now the saved deadline of the next full

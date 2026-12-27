@@ -2,7 +2,6 @@ package sync
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"strings"
 	"testing"
@@ -14,14 +13,13 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Validates: R-2.8.8, R-6.6.17
 //
 //stress:repeat
-func TestLoop_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *testing.T) {
+func TestLoop_AScanReplacesLocalTruth(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
@@ -31,14 +29,11 @@ func TestLoop_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *testing.T) 
 	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	require.NoError(t, eng.store.MarkLocalTruthSuspect(t.Context(), syncdomain.LocalTruthRecoveryDroppedEvents))
 	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "stale.txt", ItemType: syncdomain.ItemTypeFile},
 	}))
-	require.NoError(t, eng.store.MarkLocalTruthSuspect(t.Context(), syncdomain.LocalTruthRecoveryDroppedEvents))
 
-	err := rt.handleWatchLocalObservationBatch(t.Context(), &syncobserve.LocalObservation{
-		Kind: syncobserve.LocalSnapshot,
+	err := rt.handleLocalScan(t.Context(), &syncobserve.ScanResult{
 		Rows: []syncdomain.LocalStateRow{
 			{Path: "fresh.txt", ItemType: syncdomain.ItemTypeFile, Hash: "fresh"},
 		},
@@ -49,127 +44,8 @@ func TestLoop_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, []syncdomain.LocalStateRow{{Path: "fresh.txt", ItemType: syncdomain.ItemTypeFile, Hash: "fresh"}}, rows)
 
-	state := syncstoretest.ReadObservationStateForTest(t, eng.store, t.Context())
-	assert.True(t, state.LocalTruthComplete)
 	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
 	assert.Equal(t, 1, eng.collector().Snapshot().LocalObservationFullSnapshotReplacementCount)
-}
-
-// Validates: R-2.8.8, R-6.6.17
-//
-//stress:repeat
-func TestLoop_LocalObservationBatchMarksLocalTruthSuspect(t *testing.T) {
-	t.Parallel()
-
-	eng, _ := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
-		inputs.PerfCollector = perf.NewCollector(nil)
-	})
-	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-
-	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
-		{Path: "known.txt", ItemType: syncdomain.ItemTypeFile},
-	}))
-
-	err := rt.handleWatchLocalObservationBatch(t.Context(), &syncobserve.LocalObservation{
-		Kind:           syncobserve.LocalTruthSuspect,
-		RecoveryReason: syncdomain.LocalTruthRecoveryDroppedEvents,
-	})
-	require.NoError(t, err)
-
-	state := syncstoretest.ReadObservationStateForTest(t, eng.store, t.Context())
-	assert.False(t, state.LocalTruthComplete)
-	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
-	assert.Equal(t, 1, eng.collector().Snapshot().LocalObservationSuspectDroppedEventsCount)
-}
-
-// Validates: R-2.8.8
-//
-//stress:repeat
-func TestLoop_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t *testing.T) {
-	t.Parallel()
-
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
-	rt.resources.localObs = syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Synced:       bl,
-		Logger:       eng.logger,
-		CheckWorkers: eng.checkWorkers,
-	})
-	rt.resources.localObs.RestoreDropped(1)
-
-	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
-		{Path: "known.txt", ItemType: syncdomain.ItemTypeFile},
-	}))
-
-	rt.handleMaintenanceTick(t.Context())
-
-	state := syncstoretest.ReadObservationStateForTest(t, eng.store, t.Context())
-	assert.False(t, state.LocalTruthComplete)
-	assert.Zero(t, rt.resources.localObs.DroppedEventsForTest())
-	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
-}
-
-// Validates: R-6.6.30
-//
-// A dropped-event rescan that keeps failing for the same reason warns once,
-// repeats at Debug at each maintenance tick, and warns again only after the
-// failure changed or a rescan was scheduled.
-//
-//stress:repeat
-func TestLoop_DroppedObservationRescanFailureWarnsOnce(t *testing.T) {
-	t.Parallel()
-
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-	var logBuf bytes.Buffer
-	rt.deps.logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
-	rt.resources.localObs = syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Synced:       bl,
-		Logger:       eng.logger,
-		CheckWorkers: eng.checkWorkers,
-	})
-	rt.resources.localObs.RestoreDropped(1)
-
-	// A canceled context makes marking local truth suspect fail the same way
-	// on every tick.
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	for range 3 {
-		rt.recoverDroppedLocalObservation(canceled)
-	}
-
-	const message = "Could not schedule a rescan of the sync folder after missed changes"
-	warnLines := func() int {
-		count := 0
-		for _, line := range strings.Split(logBuf.String(), "\n") {
-			if strings.Contains(line, "level=WARN") && strings.Contains(line, message) {
-				count++
-			}
-		}
-		return count
-	}
-	assert.Equal(t, 1, warnLines(), "an unchanged failure warns once")
-	assert.Equal(t, 3, strings.Count(logBuf.String(), message), "repeats stay visible at Debug")
-	assert.Equal(t, int64(1), rt.resources.localObs.DroppedEventsForTest(), "the dropped count is kept for the retry")
-
-	rt.recoverDroppedLocalObservation(t.Context())
-	assert.Zero(t, rt.resources.localObs.DroppedEventsForTest(), "the retry schedules the rescan")
-
-	rt.resources.localObs.RestoreDropped(1)
-	rt.recoverDroppedLocalObservation(canceled)
-	assert.Equal(t, 2, warnLines(), "a failure after a successful rescan is news again")
 }
 
 // Validates: R-6.6.30

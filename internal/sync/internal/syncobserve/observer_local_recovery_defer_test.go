@@ -15,11 +15,9 @@ import (
 )
 
 // Live incident, 2026-11-01: the watch runtime's loop sat inside a ten-minute
-// replan, its batch channel filled, and every dropped batch asked for a
-// recovery scan. Each recovery scan's snapshot was dropped too and asked for
-// the next one: six full scans of 11,000 entries, at doubling delays, that
-// delivered nothing. A scan whose result cannot be handed over is deferred,
-// not run.
+// replan and took no scan meanwhile, and six full scans of 11,000 entries ran
+// that delivered nothing. A scan whose result cannot be handed over is
+// deferred, not run.
 //
 // Validates: R-2.8.21
 //
@@ -30,7 +28,7 @@ func TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations(t *testing.
 	dir := t.TempDir()
 	syncfixture.WriteTestFile(t, dir, "missed.txt", "the runtime has not seen this yet")
 
-	var scans atomic.Int32
+	var ended atomic.Int32
 	timers := make(chan capturedTimer, 8)
 	watcher := newMockFsWatcher()
 	obs := newWatchTestObserver(t, watcher, watchObserverTestOptions{
@@ -38,15 +36,15 @@ func TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations(t *testing.
 			timers <- capturedTimer{delay: delay, fn: fn}
 			return noopSyncTimer{}
 		},
-		AfterSafetyScan: func() { scans.Add(1) },
+		AfterSafetyScan: func() { ended.Add(1) },
 	})
-	// One undelivered batch is all it takes: the runtime has not drained
+	// One scan not taken is all it takes: the runtime has not drained
 	// what it was already sent.
-	batches := localBatches(obs, 1)
+	scans := localScans(obs, 1)
 	cancel, done := startMockWatch(t, obs, dir)
-	waitForLocalSnapshot(t, batches, "the first scan's snapshot")
-	require.Equal(t, int32(1), scans.Load())
-	batches <- LocalObservation{}
+	synctest.ReceiveWithin(t, scans, "the first scan's snapshot")
+	require.Equal(t, int32(1), ended.Load())
+	scans <- &ScanResult{}
 
 	watcher.Errs <- fsnotify.ErrEventOverflow
 
@@ -54,22 +52,19 @@ func TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations(t *testing.
 	assert.Equal(t, recoveryScanDelay, first.delay)
 	first.fn()
 
-	// Before the fix the scan ran here, its snapshot was dropped, and the
-	// drop re-armed the next scan at twice the delay.
 	second := synctest.ReceiveWithin(t, timers, "a deferred recovery scan to re-arm itself")
-	assert.Equal(t, int32(1), scans.Load(), "no scan runs while its result would be dropped")
+	assert.Equal(t, int32(1), ended.Load(), "no scan runs while its result could not be handed over")
 	assert.Equal(t, recoveryScanDelay, second.delay, "a deferral is not a storm: the pace does not double")
 
 	// The runtime drains its channel; the next due scan runs and lands.
-	synctest.ReceiveWithin(t, batches, "the batch the runtime had not taken")
+	synctest.ReceiveWithin(t, scans, "the scan the runtime had not taken")
 	second.fn()
 
-	snapshot := synctest.ReceiveWithin(t, batches, "recovery full snapshot once the runtime has room")
-	require.Equal(t, LocalSnapshot, snapshot.Kind)
+	snapshot := synctest.ReceiveWithin(t, scans, "recovery full snapshot once the runtime has room")
 	assert.True(t, containsLocalRow(snapshot.Rows, "missed.txt"))
 	// The after-scan hook runs once the snapshot is handed over, on the
 	// observer's goroutine; the receive above does not wait for it.
-	assert.Eventually(t, func() bool { return scans.Load() == 2 }, synctest.EventWait, 10*time.Millisecond)
+	assert.Eventually(t, func() bool { return ended.Load() == 2 }, synctest.EventWait, 10*time.Millisecond)
 	synctest.StopWatch(t, cancel, done)
 }
 
@@ -86,7 +81,7 @@ func TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations(t *testing.T)
 	dir := t.TempDir()
 	syncfixture.WriteTestFile(t, dir, "missed.txt", "the runtime has not seen this yet")
 
-	var scans atomic.Int32
+	var ended atomic.Int32
 	timers := make(chan capturedTimer, 8)
 	tick := make(chan time.Time)
 	watcher := newMockFsWatcher()
@@ -95,28 +90,27 @@ func TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations(t *testing.T)
 			timers <- capturedTimer{delay: delay, fn: fn}
 			return noopSyncTimer{}
 		},
-		AfterSafetyScan: func() { scans.Add(1) },
+		AfterSafetyScan: func() { ended.Add(1) },
 		TickCh:          tick,
 	})
-	batches := localBatches(obs, 1)
+	scans := localScans(obs, 1)
 	cancel, done := startMockWatch(t, obs, dir)
-	waitForLocalSnapshot(t, batches, "the first scan's snapshot")
-	require.Equal(t, int32(1), scans.Load())
-	batches <- LocalObservation{}
+	synctest.ReceiveWithin(t, scans, "the first scan's snapshot")
+	require.Equal(t, int32(1), ended.Load())
+	scans <- &ScanResult{}
 
 	tick <- time.Now()
 
 	recovery := synctest.ReceiveWithin(t, timers, "a deferred safety scan to arm a recovery scan")
-	assert.Equal(t, int32(1), scans.Load(), "the safety scan does not run while its result would be dropped")
+	assert.Equal(t, int32(1), ended.Load(), "the safety scan does not run while its result could not be handed over")
 	assert.Equal(t, recoveryScanDelay, recovery.delay)
 
-	synctest.ReceiveWithin(t, batches, "the batch the runtime had not taken")
+	synctest.ReceiveWithin(t, scans, "the scan the runtime had not taken")
 	recovery.fn()
 
-	snapshot := synctest.ReceiveWithin(t, batches, "full snapshot once the runtime has room")
-	require.Equal(t, LocalSnapshot, snapshot.Kind)
+	snapshot := synctest.ReceiveWithin(t, scans, "full snapshot once the runtime has room")
 	assert.True(t, containsLocalRow(snapshot.Rows, "missed.txt"))
-	assert.Eventually(t, func() bool { return scans.Load() == 2 }, synctest.EventWait, 10*time.Millisecond,
+	assert.Eventually(t, func() bool { return ended.Load() == 2 }, synctest.EventWait, 10*time.Millisecond,
 		"the after-scan hook runs once the snapshot is handed over")
 	synctest.StopWatch(t, cancel, done)
 }

@@ -87,7 +87,6 @@ func (s *SyncStore) CommitLocalSnapshot(
 			slog.Int("deleted", change.deleted),
 			slog.Bool("findings_changed", change.findingsChanged),
 			slog.Int64("items_renumbered", change.itemsRenumbered),
-			slog.Bool("local_truth_restored", change.truthRestored),
 			slog.Bool("sync_root_bound", change.syncRootBound),
 			slog.Int64("kept_folders_forgotten", change.keptFoldersForgotten),
 			slog.Int64("cached_hashes_dropped", change.cachedHashesDropped),
@@ -107,7 +106,6 @@ type localSnapshotChange struct {
 	upserted             int
 	deleted              int
 	findingsChanged      bool
-	truthRestored        bool
 	syncRootBound        bool
 	itemsRenumbered      int64
 	keptFoldersForgotten int64
@@ -137,9 +135,7 @@ func (s *SyncStore) commitLocalSnapshotTx(
 	if err := replaceLocalTruthTx(ctx, tx, commit.Rows, &change); err != nil {
 		return change, err
 	}
-	// Restoring complete local truth is a change even when no row moved:
-	// work held or superseded while truth was suspect needs a replan.
-	result.RowsChanged = change.upserted > 0 || change.deleted > 0 || change.truthRestored
+	result.RowsChanged = change.upserted > 0 || change.deleted > 0
 	before, err := readObservationStateFromTx(ctx, tx)
 	if err != nil {
 		return change, err
@@ -169,8 +165,7 @@ func (s *SyncStore) commitLocalSnapshotTx(
 }
 
 // replaceLocalTruthTx writes the snapshot's rows and what follows from them:
-// the prunes, the device number of the items and the complete-truth mark. It adds what
-// it changed to change.
+// the prunes and the device number of the items. It adds what it changed to change.
 func replaceLocalTruthTx(
 	ctx context.Context,
 	tx sqlTxRunner,
@@ -191,9 +186,8 @@ func replaceLocalTruthTx(
 			return err
 		}
 	}
-	change.truthRestored, err = markLocalTruthCompleteTx(ctx, tx)
 
-	return err
+	return nil
 }
 
 // ListLocalState returns the durable local snapshot rows in path order.
@@ -322,23 +316,6 @@ func deleteLocalStatePrefixTx(ctx context.Context, tx sqlTxRunner, prefix string
 	}
 
 	return nil
-}
-
-// markLocalTruthCompleteTx marks local truth complete and reports whether it
-// was not complete before.
-func markLocalTruthCompleteTx(ctx context.Context, tx sqlTxRunner) (bool, error) {
-	state, err := readObservationStateFromTx(ctx, tx)
-	if err != nil {
-		return false, err
-	}
-	if state.LocalTruthComplete {
-		// Already complete: rewriting the row would be one more write per
-		// safety scan with nothing to record.
-		return false, nil
-	}
-	state.LocalTruthComplete = true
-
-	return true, writeObservationStateToTx(ctx, tx, state)
 }
 
 func listLocalStateRows(ctx context.Context, runner sqlTxRunner) ([]syncdomain.LocalStateRow, error) {

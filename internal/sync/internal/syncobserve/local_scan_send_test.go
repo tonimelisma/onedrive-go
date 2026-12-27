@@ -1,6 +1,7 @@
 package syncobserve
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,53 +11,51 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.8.8
-func TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch(t *testing.T) {
+func TestLocalObserver_RunSafetyScanSendsTheScan(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "fresh.txt"), []byte("fresh"), 0o600))
 
 	synced := syncfixture.EmptySyncedState()
-	batches := make(chan LocalObservation, 1)
+	scans := make(chan *ScanResult, 1)
 	obs := NewLocalObserver(&LocalObserverInputs{
 		Synced:       synced,
 		Logger:       syncfixture.TestLogger(t),
 		CheckWorkers: 1,
-		Batches:      batches,
+		Scans:        scans,
 	})
 
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), syncfixture.MustOpenSyncTree(t, root)))
 
 	// The scan sends before it returns: a missing batch fails here instead of
 	// hanging the test.
-	var batch LocalObservation
+	var batch *ScanResult
 	select {
-	case batch = <-batches:
+	case batch = <-scans:
 	default:
-		require.Fail(t, "the safety scan sent no local snapshot batch")
+		require.Fail(t, "the safety scan sent nothing")
 	}
-	assert.Equal(t, LocalSnapshot, batch.Kind)
 	require.Len(t, batch.Rows, 1)
 	assert.Equal(t, "fresh.txt", batch.Rows[0].Path)
 	assert.Equal(t, syncdomain.ItemTypeFile, batch.Rows[0].ItemType)
 }
 
-// forwardedSnapshot takes the snapshot a full scan sent, failing when it
-// sent none. The scan sends before it returns, so the snapshot is already
-// buffered.
-func forwardedSnapshot(t *testing.T, batches <-chan LocalObservation) *LocalObservation {
+// sentScan takes the scan an observer sent, failing when it sent none. The scan
+// is sent before the observer returns, so it is already buffered.
+func sentScan(t *testing.T, scans <-chan *ScanResult) *ScanResult {
 	t.Helper()
 
 	select {
-	case batch := <-batches:
-		require.Equal(t, LocalSnapshot, batch.Kind)
-		return &batch
+	case scan := <-scans:
+		return scan
 	default:
-		require.Fail(t, "the full scan sent no snapshot")
-		return &LocalObservation{}
+		require.Fail(t, "the full scan was not sent")
+		return &ScanResult{}
 	}
 }
 
@@ -75,51 +74,61 @@ func TestLocalObserver_RunSafetyScanForwardsAnEmptyFindingSet(t *testing.T) {
 	leftover := filepath.Join(root, leftoverName)
 	require.NoError(t, os.WriteFile(leftover, []byte("half-removed\n"), 0o600))
 
-	batches := make(chan LocalObservation, 1)
+	scans := make(chan *ScanResult, 1)
 	obs := NewLocalObserver(&LocalObserverInputs{
 		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       syncfixture.TestLogger(t),
 		CheckWorkers: 1,
-		Batches:      batches,
+		Scans:        scans,
 	})
 	tree := syncfixture.MustOpenSyncTree(t, root)
 
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), tree))
-	skipped := forwardedSnapshot(t, batches).Findings
+	skipped := sentScan(t, scans).Skipped
 	require.Len(t, skipped, 1)
 	assert.Equal(t, leftoverName, skipped[0].Path)
 	assert.Equal(t, syncdomain.IssueLocalInterruptedRemoval, skipped[0].Reason)
 
 	require.NoError(t, os.Remove(leftover))
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), tree))
-	assert.Empty(t, forwardedSnapshot(t, batches).Findings, "the scan found nothing to skip, and says so")
+	assert.Empty(t, sentScan(t, scans).Skipped, "the scan found nothing to skip, and says so")
 }
 
-// Validates: R-2.8.8, R-2.8.22
-func TestLocalObserver_AFullScanSendsItsFindingsWithItsRows(t *testing.T) {
+// Validates: R-2.8.8, R-2.8.13
+//
+// A scan waits until the runtime has taken the one before it; none is lost.
+//
+//stress:repeat
+func TestSendScan_WaitsUntilTheRuntimeHasTakenTheOneBefore(t *testing.T) {
 	t.Parallel()
 
-	batches := make(chan LocalObservation, 1)
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced:       syncfixture.EmptySyncedState(),
-		Logger:       syncfixture.TestLogger(t),
-		CheckWorkers: 1,
-		Batches:      batches,
-	})
-	scan := ScanResult{
-		Rows:          []syncdomain.LocalStateRow{{Path: "disk", ItemType: syncdomain.ItemTypeFolder}},
-		Skipped:       []syncdomain.SkippedItem{{Path: "bad:name.txt", Reason: syncdomain.IssueInvalidFilename}},
-		CrossedMounts: []string{"disk"},
-	}
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: syncfixture.TestLogger(t)})
+	scans := localScans(obs, 1)
+	first, second := &ScanResult{}, &ScanResult{}
+	obs.SendScan(t.Context(), first)
+	sent := make(chan struct{})
 
-	obs.TrySendFullLocalSnapshot(t.Context(), &scan)
-	snapshot := forwardedSnapshot(t, batches)
-	assert.Equal(t, scan.Rows, snapshot.Rows)
-	assert.Equal(t, scan.Skipped, snapshot.Findings)
-	assert.Equal(t, scan.CrossedMounts, snapshot.CrossedMounts)
+	go func() {
+		defer close(sent)
+		obs.SendScan(t.Context(), second)
+	}()
 
-	batches <- LocalObservation{}
-	obs.TrySendFullLocalSnapshot(t.Context(), &scan)
-	assert.Len(t, obs.recoveryScanRequests, 1, "a snapshot the full channel dropped asks for a recovery scan")
-	assert.Equal(t, int64(1), obs.ResetDroppedEvents())
+	assert.Same(t, first, synctest.ReceiveWithin(t, scans, "the first scan"))
+	assert.Same(t, second, synctest.ReceiveWithin(t, scans, "the second scan"))
+	synctest.ReceiveWithin(t, sent, "the end of the second send")
+}
+
+// Validates: R-2.8.3
+func TestSendScan_AStopEndsTheWait(t *testing.T) {
+	t.Parallel()
+
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: syncfixture.TestLogger(t)})
+	scans := localScans(obs, 1)
+	scans <- &ScanResult{}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	obs.SendScan(ctx, &ScanResult{})
+
+	assert.Len(t, scans, 1)
 }

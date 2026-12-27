@@ -193,11 +193,11 @@ func TestStatusPerf_PrintStatusPerfText_IncludesNonzeroStaleWorkCounters(t *test
 	var out bytes.Buffer
 	state := &syncStateInfo{
 		Perf: &perf.Snapshot{
-			SupersededLiveLocalPreconditionCount:     2,
-			SupersededLiveRemotePreconditionCount:    3,
-			LocalObservationSuspectWatcherErrorCount: 8,
-			ReplanIdleWaitingDrainMS:                 9,
-			ReplanIdlePlanningMS:                     10,
+			SupersededLiveLocalPreconditionCount:         2,
+			SupersededLiveRemotePreconditionCount:        3,
+			LocalObservationFullSnapshotReplacementCount: 8,
+			ReplanIdleWaitingDrainMS:                     9,
+			ReplanIdlePlanningMS:                         10,
 		},
 	}
 
@@ -206,7 +206,7 @@ func TestStatusPerf_PrintStatusPerfText_IncludesNonzeroStaleWorkCounters(t *test
 	assert.Contains(t, rendered, "Stale:")
 	assert.Contains(t, rendered, "live local 2, live remote 3")
 	assert.Contains(t, rendered, "Local obs:")
-	assert.Contains(t, rendered, "suspect 8")
+	assert.Contains(t, rendered, "full snapshots 8")
 	assert.Contains(t, rendered, "Replan idle:")
 	assert.Contains(t, rendered, "drain 0.0 s, plan 0.0 s")
 }

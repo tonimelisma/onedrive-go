@@ -258,8 +258,8 @@ func (rt *engineFlow) runLiveStep(
 		return rt.handleWatchReplanSignal(ctx, ok)
 	case completion, ok := <-p.completions:
 		return rt.handleCompletionSignal(ctx, p, &completion, ok)
-	case batch, ok := <-recvIf(observe, rt.resources.localBatches):
-		return rt.handleWatchLocalObservationBatchSignal(ctx, &batch, ok)
+	case scan, ok := <-recvIf(observe, rt.resources.localScans):
+		return rt.handleLocalScanSignal(ctx, scan, ok)
 	case batch, ok := <-recvIf(observe, rt.resources.remoteBatches):
 		return rt.handleWatchRemoteBatchSignal(ctx, &batch, ok)
 	case result := <-rt.resources.refreshResults:
@@ -325,17 +325,17 @@ func (rt *engineFlow) handleCompletionSignal(
 	return false, rt.handleCompletion(ctx, p, completion)
 }
 
-func (rt *engineFlow) handleWatchLocalObservationBatchSignal(
+func (rt *engineFlow) handleLocalScanSignal(
 	ctx context.Context,
-	batch *syncobserve.LocalObservation,
+	scan *syncobserve.ScanResult,
 	ok bool,
 ) (bool, error) {
 	if !ok {
-		rt.resources.localBatches = nil
+		rt.resources.localScans = nil
 		return false, nil
 	}
 
-	return false, rt.handleWatchLocalObservationBatch(ctx, batch)
+	return false, rt.handleLocalScan(ctx, scan)
 }
 
 // finishSettledPlan does what waited for the installed plan's actions, once

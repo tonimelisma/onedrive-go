@@ -90,15 +90,15 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 			rt := testEngineFlow(t, eng)
 			setWatchPhase(rt, tc.phase)
 
-			local := make(chan syncobserve.LocalObservation, 1)
-			local <- syncobserve.LocalObservation{}
+			local := make(chan *syncobserve.ScanResult, 1)
+			local <- &syncobserve.ScanResult{}
 			remote := make(chan syncobserve.RemoteObservationBatch, 1)
 			remote <- syncobserve.RemoteObservationBatch{}
 			errs := make(chan error, 1)
 			errs <- assert.AnError
 			logC := make(chan time.Time, 1)
 			logC <- time.Time{}
-			rt.resources.localBatches = local
+			rt.resources.localScans = local
 			rt.resources.remoteBatches = remote
 			rt.resources.observerErrs = errs
 			rt.resources.activeObservers = 2

@@ -329,11 +329,11 @@ func TestCommitLocalScan_ReturnsErrorOnFailure(t *testing.T) {
 	ctx := t.Context()
 	require.NoError(t, eng.store.Close(ctx))
 
-	_, err := rt.commitLocalScan(ctx, []syncdomain.SkippedItem{{
+	_, err := rt.commitLocalScan(ctx, &syncobserve.ScanResult{Skipped: []syncdomain.SkippedItem{{
 		Path:   "blocked.txt",
 		Reason: syncdomain.IssueInvalidFilename,
 		Detail: "invalid",
-	}}, syncstore.LocalSnapshotCommit{})
+	}}})
 	require.Error(t, err)
 }
 

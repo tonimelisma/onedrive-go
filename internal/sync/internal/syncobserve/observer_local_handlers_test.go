@@ -106,10 +106,10 @@ func TestWatch_FirstScanSeesAFileMadeWhileItAddsWatches(t *testing.T) {
 	}
 
 	obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{})
-	batches := localBatches(obs, 10)
+	scans := localScans(obs, 10)
 	cancel, done := startMockWatch(t, obs, dir)
 
-	snapshot := waitForLocalSnapshot(t, batches, "the first scan's snapshot")
+	snapshot := synctest.ReceiveWithin(t, scans, "the first scan's snapshot")
 	synctest.StopWatch(t, cancel, done)
 	row := findRow(snapshot.Rows, "during-setup.txt")
 	require.NotNil(t, row, "the first scan observes the file created while it added a watch")
@@ -205,9 +205,9 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 		}},
 	}
 
-	batches := localBatches(obs, 50)
+	scans := localScans(obs, 50)
 	cancel, done := startMockWatch(t, obs, dir)
-	waitForLocalSnapshot(t, batches, "the first scan's snapshot")
+	synctest.ReceiveWithin(t, scans, "the first scan's snapshot")
 
 	// Step 1: Inject a watcher error → watchLoop sleeps with initial backoff (1s).
 	mockWatcher.Errs <- errors.New("test watcher error 1")
@@ -221,7 +221,7 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 	// The safety scan resets errBackoff to retry.WatchLocalPolicy().Base.
 	tickCh <- time.Now()
 
-	snapshot := waitForLocalSnapshot(t, batches, "the safety scan's snapshot")
+	snapshot := synctest.ReceiveWithin(t, scans, "the safety scan's snapshot")
 	require.NotNil(t, findRow(snapshot.Rows, "safety-scan.txt"))
 
 	// Step 3: Inject another watcher error → should use initial backoff (1s),

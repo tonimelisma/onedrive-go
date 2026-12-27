@@ -85,9 +85,9 @@ func TestWatch_AChangeOfTheSyncFolderItselfIsLookedAtSoon(t *testing.T) {
 				},
 			})
 			obs.hooks.WatcherFactory = nil // the system's own watcher says what it sees
-			batches := localBatches(obs, 8)
+			scans := localScans(obs, 8)
 			cancel, done := startMockWatch(t, obs, dir)
-			waitForLocalSnapshot(t, batches, "the first scan's snapshot")
+			synctest.ReceiveWithin(t, scans, "the first scan")
 
 			require.NoError(t, change(dir))
 
@@ -101,7 +101,7 @@ func TestWatch_AChangeOfTheSyncFolderItselfIsLookedAtSoon(t *testing.T) {
 
 				return
 			}
-			waitForLocalSnapshot(t, batches, "the look's snapshot")
+			synctest.ReceiveWithin(t, scans, "the scan that looks")
 			synctest.StopWatch(t, cancel, done)
 		})
 	}

@@ -94,28 +94,6 @@ func TestReplaceLocalState_WritesOnlyTheDifference(t *testing.T) {
 }
 
 // Validates: R-2.8.17
-func TestReplaceLocalState_RestoringCompleteTruthReportsChange(t *testing.T) {
-	t.Parallel()
-
-	store := newTestStore(t)
-	ctx := t.Context()
-	require.NoError(t, store.ReplaceLocalStateForTest(ctx, localSnapshotRows()))
-	require.NoError(t, store.MarkLocalTruthSuspect(ctx, syncdomain.LocalTruthRecoveryWatcherError))
-
-	result, err := store.CommitLocalSnapshot(ctx, &LocalSnapshotCommit{Rows: localSnapshotRows()})
-	require.NoError(t, err)
-	assert.True(t, result.RowsChanged, "work held while local truth was suspect must replan once truth is complete again")
-
-	state, err := store.ReadObservationState(ctx)
-	require.NoError(t, err)
-	assert.True(t, state.LocalTruthComplete)
-
-	result, err = store.CommitLocalSnapshot(ctx, &LocalSnapshotCommit{Rows: localSnapshotRows()})
-	require.NoError(t, err)
-	assert.False(t, result.RowsChanged, "an unchanged snapshot over complete truth is still no change")
-}
-
-// Validates: R-2.8.17
 // Over random snapshots, in any order, local_state becomes the snapshot and
 // only the rows that differ are written: the store compares the two in one
 // pass in path order, whose edges are rows added or gone at either end.

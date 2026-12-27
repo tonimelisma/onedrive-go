@@ -197,7 +197,7 @@ func TestSyncStore_LogsObservationChanges(t *testing.T) {
 		{
 			name: "a local snapshot", act: snapshot, quiet: snapshot,
 			want: []storeLogRecord{{message: "local snapshot committed", attrs: map[string]string{
-				"rows": "2", "upserted": "2", "deleted": "0", "local_truth_restored": "true", "mounts_recorded": "1",
+				"rows": "2", "upserted": "2", "deleted": "0", "mounts_recorded": "1",
 			}}},
 		},
 		{
@@ -219,15 +219,6 @@ func TestSyncStore_LogsObservationChanges(t *testing.T) {
 			want: []storeLogRecord{
 				{message: "observations committed", attrs: map[string]string{"mode": "delta", "full_check": "true"}},
 			},
-		},
-		{
-			name: "local truth in doubt",
-			act: func(ctx context.Context, store *SyncStore) error {
-				return store.MarkLocalTruthSuspect(ctx, "watcher_error")
-			},
-			want: []storeLogRecord{{
-				message: "local truth marked suspect; a full local scan restores it", attrs: map[string]string{"reason": "watcher_error"},
-			}},
 		},
 		{
 			name: "computed hashes",

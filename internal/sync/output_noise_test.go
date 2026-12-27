@@ -389,6 +389,6 @@ func TestWatchConditionSummary_WarnsOnlyForNewActionableKinds(t *testing.T) {
 func requireReconcileSkipped(t *testing.T, flow *engineFlow, skipped []syncdomain.SkippedItem) {
 	t.Helper()
 
-	_, err := flow.commitLocalScan(t.Context(), skipped, syncstore.LocalSnapshotCommit{})
+	_, err := flow.commitLocalScan(t.Context(), &syncobserve.ScanResult{Skipped: skipped})
 	require.NoError(t, err)
 }

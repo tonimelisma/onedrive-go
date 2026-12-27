@@ -80,7 +80,7 @@ func (rt *engineFlow) startWorkers(ctx context.Context, mode syncdomain.SyncMode
 			rt.wake.stop()
 			pool.Stop() // closes the completions channel once the workers have left
 			rt.resources.observerErrs = nil
-			rt.resources.localBatches = nil
+			rt.resources.localScans = nil
 			rt.resources.remoteBatches = nil
 			rt.resources.activeObservers = 0
 			rt.resources.localObs = nil
