@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -12,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
-	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 type stubRollbacker struct {
@@ -75,7 +75,7 @@ var errTestTxRolledBack = errors.New("test transaction rolled back")
 // finalizeTxRollback rolls back. The transaction's start is moved startedAgo
 // into the past, so its recorded duration is at least that long.
 func runTestPerfTx(ctx context.Context, db *sql.DB, commit bool, startedAgo time.Duration) (err error) {
-	tx, err := beginPerfTx(ctx, db)
+	tx, err := beginPerfTx(ctx, db, slog.New(slog.DiscardHandler))
 	if err != nil {
 		return err
 	}
@@ -129,8 +129,7 @@ func TestPerfTx_RecordsTheTimeFromBeginToCommitOnce(t *testing.T) {
 		"that time, recorded once")
 }
 
-// A stop that comes before a commit reads as the stop, also when the context's
-// watcher has rolled the transaction back by then.
+// A stop that comes before a commit reads as the stop.
 //
 // Validates: R-2.8.3
 func TestPerfTx_ACommitAfterTheEndOfItsContextSaysSo(t *testing.T) {
@@ -138,20 +137,15 @@ func TestPerfTx_ACommitAfterTheEndOfItsContextSaysSo(t *testing.T) {
 
 	store := newTestStore(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	tx, err := beginPerfTx(ctx, store.db)
+	tx, err := beginPerfTx(ctx, store.db, store.logger)
 	require.NoError(t, err)
 	cancel()
-	require.Eventually(t, func() bool {
-		_, execErr := tx.ExecContext(t.Context(), `SELECT 1`)
-
-		return errors.Is(execErr, sql.ErrTxDone)
-	}, synctest.EventWait, time.Millisecond, "the watcher rolls it back")
 
 	require.ErrorIs(t, tx.Commit(), context.Canceled)
+	require.NoError(t, tx.Rollback())
 }
 
-// So does a query: it finds the transaction done, and the deferred rollback says
-// why. The transaction is recorded like every other.
+// So does a query. The transaction is recorded like every other.
 //
 // Validates: R-2.8.3, R-6.6.15
 func TestPerfTx_AQueryAfterTheEndOfItsContextSaysSo(t *testing.T) {
@@ -160,15 +154,10 @@ func TestPerfTx_AQueryAfterTheEndOfItsContextSaysSo(t *testing.T) {
 	store := newTestStore(t)
 	collector := perf.NewCollector(nil)
 	ctx, cancel := context.WithCancel(perf.WithCollector(t.Context(), collector))
-	tx, err := beginPerfTx(ctx, store.db)
+	tx, err := beginPerfTx(ctx, store.db, store.logger)
 	require.NoError(t, err)
 	cancel()
-	var queryErr error
-	require.Eventually(t, func() bool {
-		_, queryErr = tx.ExecContext(t.Context(), `SELECT 1`)
-
-		return errors.Is(queryErr, sql.ErrTxDone)
-	}, synctest.EventWait, time.Millisecond, "the watcher rolls it back")
+	_, queryErr := tx.ExecContext(ctx, `SELECT 1`)
 
 	require.ErrorIs(t, finalizeTxRollback(queryErr, tx, "rollback test tx"), context.Canceled)
 	assert.Equal(t, 1, collector.Snapshot().DBTransactionCount)
@@ -184,26 +173,19 @@ func TestPerfTx_AFailedQueryIsNotReadAsTheStopThatFollows(t *testing.T) {
 
 	store := newTestStore(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	tx, err := beginPerfTx(ctx, store.db)
+	tx, err := beginPerfTx(ctx, store.db, store.logger)
 	require.NoError(t, err)
 	_, queryErr := tx.ExecContext(ctx, `SELECT abs(-9223372036854775807 - 1)`)
 	require.ErrorContains(t, queryErr, "integer overflow")
 	cancel()
-	require.Eventually(t, func() bool {
-		_, execErr := tx.ExecContext(t.Context(), `SELECT 1`)
-
-		return errors.Is(execErr, sql.ErrTxDone)
-	}, synctest.EventWait, time.Millisecond, "the watcher rolls it back")
 
 	err = finalizeTxRollback(queryErr, tx, "rollback test tx")
 	require.ErrorIs(t, err, queryErr)
 	require.NotErrorIs(t, err, context.Canceled)
 }
 
-// A commit refused because the transaction's context ended leaves the
-// rollback to database/sql's context watcher, so the deferred rollback either
-// returns sql.ErrTxDone or rolls back itself. Either way the transaction is
-// recorded once.
+// A commit refused because the transaction's context ended leaves the end of the
+// transaction to the deferred rollback. It is recorded once.
 //
 // Validates: R-6.6.15
 func TestPerfTx_RecordsAFailedCommitOnce(t *testing.T) {
@@ -213,13 +195,13 @@ func TestPerfTx_RecordsAFailedCommitOnce(t *testing.T) {
 	collector := perf.NewCollector(nil)
 	ctx, cancel := context.WithCancel(perf.WithCollector(t.Context(), collector))
 
-	tx, err := beginPerfTx(ctx, store.db)
+	tx, err := beginPerfTx(ctx, store.db, store.logger)
 	require.NoError(t, err)
 	cancel()
 	commitErr := tx.Commit()
 	require.Error(t, commitErr, "a commit after the context ended")
 	require.NoError(t, finalizeTxRollback(nil, tx, "rollback test tx"),
-		"the deferred rollback ends nothing more or rolls back")
+		"the deferred rollback ends it")
 
 	assert.Equal(t, 1, collector.Snapshot().DBTransactionCount)
 }

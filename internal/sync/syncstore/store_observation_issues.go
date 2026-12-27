@@ -20,7 +20,7 @@ func (s *SyncStore) ReconcileObservationFindings(
 	ctx context.Context,
 	batch *syncdomain.ObservationFindingsBatch,
 ) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return fmt.Errorf("syncstore: begin observation findings reconcile: %w", err)
 	}

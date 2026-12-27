@@ -65,7 +65,7 @@ type ObservedWindow struct {
 // the window did. The items, the position after them and the time of the next
 // full check are saved together: a position is never past what is not saved.
 func (s *SyncStore) CommitObservationWindow(ctx context.Context, window *ObservationWindow) (did ObservedWindow, err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return did, fmt.Errorf("syncstore: beginning observation transaction: %w", err)
 	}
@@ -194,7 +194,7 @@ func (s *SyncStore) commitObservationTx(
 // remote_state after a live read proved it gone. A twin of
 // it then has the name to itself, as after a delete OneDrive reported.
 func (s *SyncStore) ForgetRemoteItem(ctx context.Context, itemID string) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return fmt.Errorf("syncstore: beginning forget-remote-item transaction: %w", err)
 	}

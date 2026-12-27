@@ -104,7 +104,7 @@ func (s *SyncStore) logStep(message string, step *syncdecide.Step, id string) {
 // stays, because others may name it as their folder: a sync that meets it
 // before this side has let the item go takes the two for one again.
 func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecide.Item, err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return item, fmt.Errorf("syncstore: beginning to take an item out: %w", err)
 	}
@@ -371,7 +371,7 @@ func sidePathTx(ctx context.Context, tx sqlTxRunner, side syncdecide.Side, place
 func (s *SyncStore) SaveAnswers(
 	ctx context.Context, answers map[syncdecide.Read]*syncdecide.Entry,
 ) (forgot bool, err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return false, fmt.Errorf("syncstore: beginning to record direct reads: %w", err)
 	}

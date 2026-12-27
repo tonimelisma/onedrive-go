@@ -372,7 +372,7 @@ func (i *storeInspector) readDriveConditions(ctx context.Context) (conditions Dr
 
 // readAtOneMoment runs read in one read transaction.
 func (i *storeInspector) readAtOneMoment(ctx context.Context, read func(sqlTxRunner) error) (err error) {
-	tx, err := i.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, i.db, nil)
 	if err != nil {
 		return fmt.Errorf("read drive status: begin read transaction: %w", err)
 	}
