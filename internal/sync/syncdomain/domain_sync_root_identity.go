@@ -12,17 +12,25 @@ import (
 )
 
 // ValidateExpectedSyncRootIdentity refuses a sync folder that is not the one
-// expected. hint, when not empty, is appended to the refusal (the rebind hint
-// for primary roots).
+// expected, as RefuseOtherSyncRoot does, or that cannot be read. A failed read says
+// nothing about which folder it is, so its error names no way to accept another.
 func ValidateExpectedSyncRootIdentity(root *synctree.Root, expected *synctree.RootIdentity, hint string) error {
 	if root == nil || expected == nil {
 		return nil
 	}
 	actual, err := root.RootIdentity()
 	if err != nil {
-		return withRefusalHint(fmt.Errorf("%w: %w", ErrMountRootUnavailable, err), hint)
+		return fmt.Errorf("%w: %w", ErrMountRootUnavailable, err)
 	}
-	if synctree.SameRoot(*expected, actual) {
+
+	return RefuseOtherSyncRoot(*expected, actual, hint)
+}
+
+// RefuseOtherSyncRoot refuses actual, the folder that was read at the sync path, when it
+// is not the one expected. hint, when not empty, is appended to the refusal (the rebind
+// hint for primary roots).
+func RefuseOtherSyncRoot(expected, actual synctree.RootIdentity, hint string) error {
+	if synctree.SameRoot(expected, actual) {
 		return nil
 	}
 
@@ -39,14 +47,11 @@ func ValidateExpectedSyncRootIdentity(root *synctree.Root, expected *synctree.Ro
 	default:
 		reason = "it was replaced by a different folder, or the disk it lives on is not mounted"
 	}
-	return withRefusalHint(fmt.Errorf("%w: %s", ErrMountRootUnavailable, reason), hint)
-}
-
-func withRefusalHint(err error, hint string) error {
-	if hint == "" {
-		return err
+	if hint != "" {
+		reason += "; " + hint
 	}
-	return fmt.Errorf("%w; %s", err, hint)
+
+	return fmt.Errorf("%w: %s", ErrMountRootUnavailable, reason)
 }
 
 // SyncRootIdentity is the one owner of the identity an engine's sync folder

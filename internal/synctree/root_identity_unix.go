@@ -192,8 +192,13 @@ func (r *Root) RootIdentity() (RootIdentity, error) {
 	}
 
 	var fsStat unix.Statfs_t
-	if err := unix.Fstatfs(int(dir.Fd()), &fsStat); err != nil {
+	if err = unix.Fstatfs(int(dir.Fd()), &fsStat); err != nil {
 		return RootIdentity{}, fmt.Errorf("reading filesystem of sync folder %s: %w", r.dir, err)
+	}
+
+	token, err := r.readRootMark(dir)
+	if err != nil {
+		return RootIdentity{}, err
 	}
 
 	return RootIdentity{
@@ -201,21 +206,28 @@ func (r *Root) RootIdentity() (RootIdentity, error) {
 		Inode:        identity.Inode,
 		FileSystemID: fileSystemIDFromStatfs(&fsStat),
 		BirthTime:    identity.BirthTime,
-		Token:        r.readRootMark(dir),
+		Token:        token,
 	}, nil
 }
 
 const rootMarkRandomBytes = 16
 
 // readRootMark returns the folder's bind token, or "" when it has none or the
-// filesystem cannot store one. A read failure reads as "no token", which only
-// ever makes a recorded token mismatch: safe.
-func (r *Root) readRootMark(dir *os.File) string {
+// filesystem cannot store one. Any other failure to read it is an error: it does not
+// say that the folder has none, which would make it another folder.
+func (r *Root) readRootMark(dir *os.File) (string, error) {
 	token, err := r.ops.getRootMark(dir)
-	if err != nil {
-		return ""
+	if err != nil && !isRootMarkUnsupported(err) {
+		return "", fmt.Errorf("reading the marker of sync folder %s: %w", r.dir, err)
 	}
-	return token
+
+	return token, nil
+}
+
+// isRootMarkUnsupported reports the answers of a filesystem that keeps no extended
+// attributes for the user.
+func isRootMarkUnsupported(err error) bool {
+	return errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EPERM)
 }
 
 // MarkRoot writes a fresh random bind token on the sync folder and returns it.
@@ -245,13 +257,17 @@ func (r *Root) SetRootMark(token string) error {
 	}
 	defer dir.Close() //nolint:errcheck // read-only descriptor; nothing to flush
 
-	if err := r.ops.setRootMark(dir, token); err != nil {
-		if errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EPERM) {
+	if err = r.ops.setRootMark(dir, token); err != nil {
+		if isRootMarkUnsupported(err) {
 			return fmt.Errorf("%w: %w", ErrRootMarkUnsupported, err)
 		}
 		return fmt.Errorf("marking sync folder %s: %w", r.dir, err)
 	}
-	if readBack := r.readRootMark(dir); readBack != token {
+	readBack, err := r.readRootMark(dir)
+	if err != nil {
+		return err
+	}
+	if readBack != token {
 		return fmt.Errorf("%w: the attribute did not read back", ErrRootMarkUnsupported)
 	}
 

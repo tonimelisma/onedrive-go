@@ -2700,7 +2700,7 @@ Evidence:
   any shared-folder write or watch assertion, which isolated the bug to sync
   startup rather than the shared fixture logic.
 - [`internal/sync/internal/syncobserve/scanner.go`](../../internal/sync/internal/syncobserve/scanner.go) intentionally
-  treats a missing root directory as `errSyncRootMissing`, so once startup
+  refuses a missing root directory, so once startup
   reached the scanner without creating the directory first the failure was
   deterministic.
 - [`docs/design/config.md`](../design/config.md) documented the historical
