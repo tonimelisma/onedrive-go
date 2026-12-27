@@ -2,6 +2,8 @@ package syncobserve
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -38,21 +40,29 @@ func without(item graph.Item, change func(*graph.Item)) graph.Item { //nolint:go
 	return item
 }
 
-// observeWindows reads each window of changes in turn, a page an item, and
-// saves it, as a sync does. It returns what OneDrive then has for sync.
+// observeWindows reads each window of changes in turn and saves it, as a sync
+// does. It returns what OneDrive then has for sync, which is the same whether
+// a window comes on one page or on pages of two items.
 func observeWindows(t *testing.T, windows ...[]graph.Item) []syncdomain.RemoteStateRow {
+	t.Helper()
+	rows := observeWindowsInPagesOf(t, 2, windows...)
+	require.Equal(t, rows, observeWindowsInPagesOf(t, math.MaxInt, windows...))
+
+	return rows
+}
+
+func observeWindowsInPagesOf(t *testing.T, pageSize int, windows ...[]graph.Item) []syncdomain.RemoteStateRow {
 	t.Helper()
 	driveID := driveid.New(synctest.TestDriveID)
 	store := syncstoretest.NewTestStore(t)
 	for _, items := range windows {
 		fetcher := &mockDeltaFetcher{}
-		for i := range items {
-			page := &graph.DeltaPage{Items: items[i : i+1], NextLink: fmt.Sprintf("page %d", i)}
-			if i == len(items)-1 {
-				page.NextLink, page.DeltaLink = "", "done"
-			}
+		for pageItems := range slices.Chunk(items, pageSize) {
+			page := &graph.DeltaPage{Items: pageItems, NextLink: fmt.Sprintf("page %d", len(fetcher.pages))}
 			fetcher.pages = append(fetcher.pages, mockDeltaPage{page: page})
 		}
+		last := fetcher.pages[len(fetcher.pages)-1].page
+		last.NextLink, last.DeltaLink = "", "done"
 		obs := NewRemoteObserver(&RemoteObserverInputs{Fetcher: fetcher, DriveID: driveID, Logger: synctest.TestLogger(t)})
 		events, token, err := obs.FullDelta(t.Context(), "saved")
 		require.NoError(t, err)
@@ -117,6 +127,33 @@ func TestFullDelta_WhereItemsAre(t *testing.T) {
 			// Validates: R-2.4.17
 			"deleted, by a report of the ID alone",
 			[][]graph.Item{docs, {rootItem(), deletedItem("f", "", ""), deletedItem("never-seen", "", ""), deletedItem("unknown", "nowhere", "x")}},
+			map[string]string{"docs": "Docs", "other": "Other"},
+		},
+		{
+			// Validates: R-6.7.1
+			"replaced under its name, the deletion reported last",
+			[][]graph.Item{docs, {rootItem(), fileItem("g", "docs", "a.txt"), fileItem("h", "other", "b.txt"), deletedItem("f", "docs", "a.txt")}},
+			map[string]string{"docs": "Docs", "other": "Other", "g": "Docs/a.txt", "h": "Other/b.txt"},
+		},
+		{
+			// Validates: R-6.7.1
+			"in a deleted folder, moved out of it by a later report",
+			[][]graph.Item{docs, {rootItem(), deletedItem("docs", "root", "Docs"), fileItem("f", "other", "a.txt")}},
+			map[string]string{"other": "Other", "f": "Other/a.txt"},
+		},
+		{
+			// Validates: R-6.7.10
+			"named twice: moved again, deleted and back, added and deleted",
+			[][]graph.Item{docs, {
+				rootItem(), fileItem("f", "other", "b.txt"), deletedItem("other", "root", "Other"), fileItem("g", "docs", "c.txt"),
+				fileItem("f", "docs", "d.txt"), folderItem("other", "root", "Others"), deletedItem("g", "docs", "c.txt"),
+			}},
+			map[string]string{"docs": "Docs", "other": "Others", "f": "Docs/d.txt"},
+		},
+		{
+			// Validates: R-6.7.7
+			"deleted, by a report with a hash",
+			[][]graph.Item{docs, {rootItem(), without(deletedItem("f", "docs", "a.txt"), func(i *graph.Item) { i.QuickXorHash = "bogus" })}},
 			map[string]string{"docs": "Docs", "other": "Other"},
 		},
 		{

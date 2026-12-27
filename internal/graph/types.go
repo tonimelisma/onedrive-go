@@ -42,7 +42,9 @@ func (SocketIONotificationURL) LogValue() slog.Value {
 // Item represents a OneDrive drive item (file, folder, or package).
 // Fields are normalized from the Graph API response — callers never see raw API data.
 type Item struct {
-	ID       string
+	ID string
+	// Name is as OneDrive has it, never URL-decoded: a file can be called
+	// `a%20b.txt`, and `x%2Fy.txt` is no folder with a file.
 	Name     string
 	DriveID  driveid.ID // the drive the item and its parent are in; zero when Graph omits it
 	ParentID string

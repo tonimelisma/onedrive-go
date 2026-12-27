@@ -26,14 +26,15 @@ The drive ID at the front of an item ID is uppercased where an answer is read (`
 
 ### Bogus Hashes on Deleted Items
 
-Delta responses include QuickXorHash, SHA1, or SHA256 hashes on items marked as deleted. These hashes are stale (from the item's last live state) or entirely bogus. The normalization pipeline clears the hash of a deleted item.
+Delta responses include QuickXorHash, SHA1, or SHA256 hashes on items marked as deleted. These hashes are stale (from the item's last live state) or entirely bogus. Nobody reads the hash of a deleted item: the sync store takes only its ID from such a report (`treeWindow.remove`, R-6.7.7).
 
 ### Deletion Ordering Within A Delta Batch
 
 A delta batch can contain a deletion and a creation at the same parent, from a
-rename-then-recreate. The deletion has to be processed first or the creation
-fails with "item already exists", so normalization moves same-parent deletions
-ahead of their siblings.
+rename-then-recreate, in either order. Items are kept by ID, so a creation
+never meets the item it replaces; the sync store applies a whole window's live
+items first and its deletions last, so that what moved out of a deleted folder
+stays (R-6.7.1, [sync-store.md](../design/sync-store.md)).
 
 This is a per-parent partition, not a sort. A sort needs a comparator that
 calls items with different parents equal, and that is not a valid ordering: a
@@ -172,11 +173,11 @@ Runtime policy:
 
 ### Deletion/Creation Ordering
 
-When a file is renamed and a new file is created with the old name, the delta response may list the creation before the deletion. Processing in order causes 409 Conflict errors. The normalization pipeline reorders deletions before creations within each parent ID group.
+When a file is renamed and a new file is created with the old name, the delta response may list the creation before the deletion. See Deletion Ordering Within A Delta Batch.
 
 ### Duplicate Items in Single Batch
 
-The same item can appear multiple times in a single delta response page or across pages. The normalization pipeline deduplicates by keeping only the last occurrence of each item ID.
+The same item can appear multiple times in a single delta response page or across pages. The last occurrence of an item ID holds. The Graph client hands every report on; `treeWindow.apply` and `itemConverter.isShortcut` go by the last word over the whole window (R-6.7.10).
 
 ### Item Names Are Not URL-Encoded
 
@@ -1332,14 +1333,6 @@ folder)". Live probe, Personal, 2026-10-25: created by JSON body, a
 `PUT items/{parent}:/{name}:/content` fail earlier, with `maxUrlLength`, once
 the name reaches roughly 292 characters: that limit belongs to the URL, not to
 OneDrive's namespace. See also R-2.11.7 for the observed full-path limit.
-
-## Normalization Pipeline
-
-All delta responses pass through a normalization pipeline (`internal/graph/normalize.go`) before the sync engine processes them. Names are left verbatim, and package items are preserved for provider-truth callers (sync filters them later):
-
-1. Clear deleted item hashes
-2. Deduplicate (keep last occurrence per item ID)
-3. Reorder deletions before creations (within each parent)
 
 ## Recycle Bin API — Personal vs Business
 

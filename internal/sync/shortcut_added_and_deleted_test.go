@@ -15,7 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-// Validates: R-2.4.3
+// Validates: R-2.4.3, R-6.7.1, R-6.7.10
 //
 // A change list names a shortcut twice when it was changed while the list was read, on
 // one page or on two. A deletion names nothing but the ID, so only the earlier report
