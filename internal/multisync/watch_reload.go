@@ -63,7 +63,7 @@ func (o *Orchestrator) reload(
 	if err != nil {
 		return err
 	}
-	o.emitStartWarning(startResults, startAnnounceFull)
+	o.emitStartWarning(startResults)
 	o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchReloaded, Reload: ReloadApplied}, runners, startResults)
 
 	o.logger.Info("Reloaded the config",

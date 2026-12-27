@@ -71,10 +71,10 @@ runtime package that implements it.
 | Socket files are permissioned private, ownership is a `flock` on `<socket>.lock` held for the owner's lifetime, stale sockets are replaced only under that lock, and empty hash-runtime socket directories are cleaned up on close. | `TestControlSocketServer_PermissionsStaleCleanupAndRuntimeDirRemoval` |
 | Every control-socket wait has a deadline (R-2.9.7): headers, the whole request (a client that never finishes its body is cut off), idle connections and the header block are bounded server-wide; a command the watch loop does not take in time is answered `busy` (503) and changed nothing; a reload it took but had not finished when its answer was due is answered `reload_in_progress` (202); a handler that waits moves its own write deadline, so it still answers after the server-wide timeouts; a perf capture is at most 5 minutes. | `TestControlSocketServer_SetsReadIdleAndHeaderLimits`, `TestControlSocket_SlowBodyIsCutOff`, `TestHandleControlRequest_LoopNotAcceptingAnswersBusy`, `TestHandleControlRequest_SlowReloadAnswersInProgress`, `TestHandleControlRequest_LongWaitOutlivesTheServerTimeouts`, `TestPerfCaptureOptions_RejectsTooLongDuration` |
 | A control server that stops on its own reports on `RunWatch`'s fatal channel, and the watch ends with that error (exit 1) instead of syncing on with no way to pause, reload or query it (R-2.9.7). | `TestStartControlSocketServer_UnexpectedServeEndIsFatal`, `TestRunWatch_ControlServerExitEndsTheWatch` |
-| Watch mode announces each drive start failure once and again only when its reason changes or the drive has started in between, including the carried-over CLI config failures; repeats of the same shortcut-refresh or cleanup failure stay at DEBUG. | `TestReconcileWatchRunners_AnnouncesEachStartFailureOnceUntilItChanges`, `TestWarnOnChange_RepeatsOfTheSameFailureStayBelowWarn` |
+| Watch mode announces each drive start failure once and again only when its reason changes or the drive has started in between, including the carried-over CLI config failures; repeats of the same shortcut-refresh or cleanup failure stay at DEBUG. A drive whose child work snapshot is broken holds up no other. | `TestReconcileWatchRunners_AnnouncesEachStartFailureOnceUntilItChanges`, `TestReconcileWatchRunners_ADriveWithABrokenSnapshotHoldsUpNoOther`, `TestWarnOnChange_RepeatsOfTheSameFailureStayBelowWarn` |
 | A removed shared folder whose final sync did not finish cleanly keeps its local copy, and multisync says so in one plain Info line naming the folder (not its mount ID), repeated only when the reason changes; unchanged repeats from watch passes go to Debug. The memory is mutex-guarded because one-shot parents finalize their children concurrently. | `TestReportKeptFinalDrains_NoticesOnceUntilReasonChanges` |
 | A watch runner that exits with an error is restarted after exponential backoff from the RunWatch loop's own wake-up timer, warned about once per distinct error with the retry delay, and starts over after a healthy run or when the drive is removed and added again; stale events from runners the orchestrator already stopped, and canceled final drains, produce no warning. | `TestHandleWatchRunnerEvent_BacksOffAndWarnsOncePerDistinctRunnerFailure`, `TestHandleWatchRunnerEvent_HealthyRunResetsBackoff`, `TestHandleWatchRunnerEvent_ADriveRemovedWhileItWaitsStartsClean`, `TestRunWatch_RestartsFailedRunnerWhenBackoffTimerFires`, `TestRunnerRestartDelay_DoublesUpToTheCap`, `TestHandleWatchRunnerEvent_IgnoresEventFromAlreadyStoppedRunner`, `TestStartWatchRunner_CanceledFinalDrainSendsNoEvent`, `TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot` |
-| Every runner event carries its runner's generation, and an event from a runner that was stopped or replaced under the same mount ID changes nothing: a replaced drive's queued failure, a normal shortcut child's failure after a final drain took its place, a replaced parent's snapshot. A canceled runner never blocks on the event channel. A shortcut republished with only its run mode changed to a final drain restarts as a final drain (R-6.3.9). | `TestHandleWatchRunnerEvent_EventFromReplacedRunnerIsIgnored`, `TestHandleWatchRunnerEvent_EventFromReplacedFinalDrainChildIsIgnored`, `TestHandleWatchRunnerEvent_IgnoresStaleParentSnapshotEvents`, `TestStartWatchRunner_CancelledRunnerDoesNotBlockOnAFullEventChannel`, `TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild`, `TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren` |
+| Every runner event carries its runner's generation, and an event from a runner that was stopped or replaced under the same mount ID changes nothing: a replaced drive's queued failure, a normal shortcut child's failure after a final drain took its place, a replaced parent's snapshot. A canceled runner never blocks on the event channel. A shortcut republished with only its run mode changed to a final drain restarts as a final drain (R-6.3.9). | `TestHandleWatchRunnerEvent_EventFromReplacedRunnerIsIgnored`, `TestHandleWatchRunnerEvent_EventFromReplacedFinalDrainChildIsIgnored`, `TestHandleWatchRunnerEvent_IgnoresStaleParentSnapshotEvents`, `TestStartWatchRunner_CancelledRunnerDoesNotBlockOnAFullEventChannel`, `TestApplyWatchMountSet_NormalToFinalDrainRestartsChild`, `TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren` |
 | Every stop of a watch runner goes through `retireWatchRunner`, whose waits are bounded: 45 s for the runner to return and 15 s for its engine to close. A runner that misses either fails closed (it stays in the runner set, its engine stays open, nothing starts under its ID, one Error line with every goroutine's stack) and the watch ends with `ErrSyncStuck`, on a reload, a removed or paused drive, a retired shortcut, a drive's exit and shutdown alike; drives stopped together share one bound. The owner lock is held until every runner has stopped (R-6.3.9, R-2.9.4). | `TestRetireWatchRunner_TimeoutFailsClosed`, `TestRetireWatchRunner_EngineCloseTimeoutFailsClosed`, `TestWatchRunnerStopPaths_ARunnerThatDoesNotStopFailsClosed`, `TestRetireAllWatchRunners_StuckDrivesShareOneStopBound`, `TestRunWatch_StuckRunnerOnReloadEndsTheWatchWithAnError`, `TestRunWatch_StuckRunnerOnShutdownEndsTheWatchWithAnError`, `TestRunWatch_OwnerLockHeldUntilRunnersDrain`, `internal/cli/failure_class_test.go` (`TestCommandExitCode`) |
 | A one-shot run closes its engines with the watch's bounded close on a detached context; an engine whose close runs over fails the run with `ErrSyncStuck` (exit 1) while the pass's reports stand, and a shortcut whose engine did not close is neither acknowledged nor cleaned up in that run (R-6.3.9). | `TestRunOnce_AnEngineThatDoesNotCloseFailsTheRun`, `TestRunOnce_AShortcutEngineThatDoesNotCloseIsNotAcknowledged`, `internal/cli/sync_console_test.go` (`TestRunOnceResultError_AnEngineThatDidNotCloseFailsAPassThatSynced`) |
 | Every context the engine or the control plane detaches from cancellation carries a deadline, so the stop and close bounds rest on bounded waits (R-6.3.9). | `internal/sync/detached_context_test.go` (`TestDetachedContexts_AlwaysCarryADeadline`, `TestUnboundedDetachedContexts_FlagsOnlyTheUnboundedForm`) |
@@ -109,8 +109,20 @@ plane:
    attached before the engine begins its normal one-shot or watch bootstrap
 3. caches each exact parent-declared child work snapshot in runtime memory when
    the live parent publishes from its normal current-plan path
-4. reconciles child runners for that parent directly from normal and
-   final-drain child work commands plus explicit cleanup commands
+4. reconciles the whole runner set with the selected drives and the cached
+   snapshots of all of them: normal and final-drain child work commands plus
+   explicit cleanup commands
+
+A tick, a restart, a reload and an event all make this one pass
+(`applyWatchMountSet`). It costs no request: the snapshots are cached, and a
+runner that is as it should be is left alone
+(`TestHandleWatchRunnerEvent_ASnapshotTouchesNoOtherDrive`). A drive whose
+snapshot cannot be read as mounts (`runtimeWorkSet.Broken`) is warned about by
+name, once per distinct error, and its shared folders that sync go on as they
+are; every other drive is reconciled
+(`TestReconcileWatchRunners_ADriveWithABrokenSnapshotHoldsUpNoOther`). A shared
+folder whose drive has no runner, or is about to stop, stops with it
+(`TestHandleWatchRunnerEvent_ADriveThatExitsStopsItsSharedFoldersAndSaysWhy`).
 
 There is no separate shortcut-only startup path and no control-plane startup
 publisher. The parent engine derives local protection and child publications
@@ -121,7 +133,7 @@ starts, or when a parent exits or fails before publishing; multisync stops any
 existing children for that parent, forgets that runtime's snapshot for the
 parent, and waits for a fresh live parent snapshot before admitting
 replacements. Watch snapshot events are buffered process messages, so the watch
-loop admits a parent-scoped event only when a live standalone parent runner
+loop acts on a snapshot event only when a live standalone parent runner
 still exists and the event snapshot exactly matches the run-owned cache; stale
 queued events from an exited/restarted parent are ignored. In one-shot,
 multisync records the latest exact snapshot
@@ -241,7 +253,8 @@ commands to `internal/multisync`:
   ordering; children still execute ordinary engine `RunOnce` passes
 - successful child work mutation in watch mode publishes a new
   parent-owned child snapshot through the live parent runner; multisync
-  reconciles only that parent's child runners without stopping the parent
+  reconciles the runner set, which stops neither the parent nor what has not
+  changed
 
 If the parent sync store cannot durably accept a topology batch, the parent
 engine does not commit its remote observation cursor. The same Graph facts
@@ -313,8 +326,9 @@ acknowledgement, so cleanup retry is durable and parent-owned. Cleanup
 diagnostics on the control socket are transient executor status: a failure
 records the source and domain class, and a later successful retry clears that
 source's old diagnostic. An empty cleanup work set only clears old published
-cleanup diagnostics when it covers every configured parent; parent-scoped watch
-reconciliation must not clear another parent's active cleanup failure.
+cleanup diagnostics when it covers every configured parent: that of one drive
+in a one-shot run, or a watch's without what a broken snapshot asks for, must
+not clear another parent's active cleanup failure.
 
 State whose record is gone has no parent to ask for its cleanup: the drive's
 own store was purged or reset, or the record of a removed shared folder went
@@ -491,7 +505,7 @@ the carried-over CLI conversion failures ride along on each pass. The watch
 loop therefore remembers what it has announced (`watchReportState`, owned by
 the RunWatch goroutine alone): a start failure reaches `StartWarning` the
 first time and again only when its status or error text changes, or after the
-drive started or was paused in between. A full pass forgets announced
+drive started or was paused in between. A pass forgets announced
 failures that no longer appear, except for drives waiting out a restart
 backoff, which make no attempt and so produce no result. The same memory keeps
 a persistently failing shortcut refresh or removed-shortcut cleanup at one

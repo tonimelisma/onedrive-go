@@ -1,7 +1,10 @@
 package multisync
 
 import (
+	"errors"
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -438,9 +441,9 @@ func buildRuntimeWork(
 	if err != nil {
 		return nil, err
 	}
-	decisions, err := buildRuntimeWorkForParents(parents, snapshots, dataDir)
-	if err != nil {
-		return nil, err
+	decisions := buildRuntimeWorkForParents(parents, snapshots, dataDir)
+	if len(decisions.Broken) > 0 {
+		return nil, errors.Join(slices.Collect(maps.Values(decisions.Broken))...)
 	}
 	decisions.CleanupScopeAllParents = true
 	return decisions, nil
