@@ -28,7 +28,7 @@ func TestRoot_ErrorsNamePathsRelativeToTheSyncFolder(t *testing.T) {
 	_, lstatErr := root.Lstat(missing)
 	_, readDirErr := root.ReadDir(missing)
 	removeErr := root.Remove(missing)
-	renameErr := root.Rename(missing, filepath.Join("docs", "other.txt"))
+	_, renameErr := root.Rename(missing, filepath.Join("docs", "other.txt"))
 
 	for name, err := range map[string]error{
 		"Open": openErr, "Stat": statErr, "Lstat": lstatErr,
