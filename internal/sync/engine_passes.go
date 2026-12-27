@@ -68,7 +68,7 @@ func (rt *engineFlow) startWorkers(ctx context.Context, mode syncdomain.SyncMode
 		Serialize:        rt.hooks.serializeWorkers,
 		Clock:            rt.deps.clock,
 		Gate:             rt.gate,
-		Records:          &stepRecords{SyncStore: rt.deps.store, driveID: rt.cfg.driveID},
+		Records:          &stepRecords{SyncStore: rt.deps.store},
 	})
 	pool.Start(ctx, rt.cfg.transferWorkers)
 

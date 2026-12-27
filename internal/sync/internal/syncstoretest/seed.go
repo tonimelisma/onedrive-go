@@ -56,11 +56,7 @@ func SeedSynced(t *testing.T, store *syncstore.SyncStore, items ...Synced) {
 func SeedOneDrive(t *testing.T, store *syncstore.SyncStore, items ...syncdomain.ObservedItem) {
 	t.Helper()
 
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	for i := range items {
-		items[i].DriveID = driveID
-	}
-	require.NoError(t, store.CommitObservation(t.Context(), items, "", driveID), "seeding what OneDrive holds")
+	require.NoError(t, store.CommitObservation(t.Context(), items, "", driveid.New(syncfixture.EngineTestDriveID)), "seeding what OneDrive holds")
 }
 
 // ChangeRemembered changes what store remembers of the synced items as they

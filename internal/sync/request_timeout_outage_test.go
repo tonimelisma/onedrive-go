@@ -499,7 +499,7 @@ func wedgedCommitCompletion(t *testing.T) syncexec.Completion {
 	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{
-		Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: &stepRecords{SyncStore: store, driveID: driveID},
+		Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: &stepRecords{SyncStore: store},
 	})
 	pool.ExecuteStepForTest(t.Context(), &syncexec.StepWork{
 		Step: syncdecide.Step{

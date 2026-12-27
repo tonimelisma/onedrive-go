@@ -56,7 +56,6 @@ func stoppingRunCompletions(t *testing.T, eng *testEngine, actions *syncsched.Sc
 	t.Helper()
 
 	require.NoError(t, eng.store.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
-		DriveID:  eng.driveID,
 		ItemID:   goneItemID,
 		Name:     "gone.txt",
 		ItemType: syncdomain.ItemTypeFile,
@@ -109,7 +108,7 @@ func requireStoppingRunRecorded(t *testing.T, eng *testEngine) {
 	assert.ElementsMatch(t, []string{"report.txt", "Projects", "gone.txt"}, retryWorkPaths(t, eng.store),
 		"each try in vain is counted as retry work")
 
-	_, found, err := eng.store.GetRemoteStateByID(t.Context(), eng.driveID, goneItemID)
+	_, found, err := eng.store.GetRemoteStateByID(t.Context(), goneItemID)
 	require.NoError(t, err)
 	assert.False(t, found, "the item proven gone is forgotten")
 }

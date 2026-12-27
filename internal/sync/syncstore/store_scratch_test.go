@@ -49,9 +49,8 @@ func seedScratchPlanningSource(t *testing.T, store *SyncStore, driveID driveid.I
 	ctx := t.Context()
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "folder", Name: "folder", ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "folder", Name: "folder", ItemType: syncdomain.ItemTypeFolder},
 		{
-			DriveID:  driveID,
 			ItemID:   "remote-1",
 			Name:     "remote-one.txt",
 			ItemType: syncdomain.ItemTypeFile,
@@ -61,7 +60,6 @@ func seedScratchPlanningSource(t *testing.T, store *SyncStore, driveID driveid.I
 			ETag:     "etag-1",
 		},
 		{
-			DriveID:  driveID,
 			ItemID:   "remote-2",
 			ParentID: "folder",
 			Name:     "remote-two.txt",
@@ -127,7 +125,7 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 	assert.Equal(t, "cursor-seeded", state.Cursor)
 	assert.Equal(t, refreshAt.UnixNano(), state.NextFullRemoteRefreshAt)
 
-	remoteRows, err := queryRemoteStateRowsWithRunner(ctx, scratch.db, sqlListRemoteState+" ORDER BY path", driveid.ID{})
+	remoteRows, err := scratch.ListRemoteStateForTest(ctx)
 	require.NoError(t, err)
 	require.Len(t, remoteRows, 3)
 	assert.Equal(t, "folder", remoteRows[0].Path)
@@ -143,11 +141,8 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 	entry, ok := loadedSyncedState.GetByPath("synced.txt")
 	require.True(t, ok)
 	assert.Equal(t, "synced-1", entry.ItemID)
-	assert.Equal(t, "etag-synced", entry.ETag)
 	assert.Equal(t, int64(33), entry.LocalSize)
 	assert.True(t, entry.LocalSizeKnown)
-	assert.Equal(t, int64(44), entry.RemoteSize)
-	assert.True(t, entry.RemoteSizeKnown)
 
 	require.NoError(t, cleanup(ctx))
 	_, statErr := os.Stat(scratchDir)
@@ -176,7 +171,7 @@ func TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache(t *testing.T
 
 	require.NoError(t, err)
 	store.cachedSyncedState().swap(indexSyncedEntries([]*syncdomain.SyncedEntry{{
-		Path: "cache-only.txt", DriveID: driveID, ItemID: "item-cache-only", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
+		Path: "cache-only.txt", DriveID: driveID, ItemID: "item-cache-only", ItemType: syncdomain.ItemTypeFile,
 	}}))
 
 	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
@@ -203,7 +198,7 @@ func TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom(t *testing.
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID: driveID, ItemID: "remote-1", Name: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", SizeUnknown: true,
+		ItemID: "remote-1", Name: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", SizeUnknown: true,
 	}}, "", driveID))
 
 	seedBegunMoveHere(t, store)

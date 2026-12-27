@@ -20,8 +20,8 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 	drive := driveid.New(syncfixture.TestDriveID)
 	observe := func(ctx context.Context, store *SyncStore) error {
 		return store.CommitObservation(ctx, []syncdomain.ObservedItem{
-			{DriveID: drive, ItemID: "item-1", ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
-			{DriveID: drive, ItemID: "item-2", IsDeleted: true},
+			{ItemID: "item-1", ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
+			{ItemID: "item-2", IsDeleted: true},
 		}, "delta-link", drive)
 	}
 	uploaded := storeLogRecord{message: "step recorded", attrs: map[string]string{"name": "a.txt", "step": "make", "item_id": "item-1"}}
@@ -53,7 +53,7 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 		{
 			name: "an outcome, then its change time",
 			act: func(ctx context.Context, store *SyncStore) error {
-				if err := commitUploadForLogTest(ctx, store, drive); err != nil {
+				if err := commitUploadForLogTest(ctx, store); err != nil {
 					return err
 				}
 				return store.ForgetSyncedLocalCtime(ctx, "a.txt")
@@ -101,13 +101,13 @@ func newStepForLogTest(ctx context.Context, store *SyncStore) (*syncdecide.Step,
 }
 
 // commitUploadForLogTest records that a.txt, new here, is on OneDrive now.
-func commitUploadForLogTest(ctx context.Context, store *SyncStore, drive driveid.ID) error {
+func commitUploadForLogTest(ctx context.Context, store *SyncStore) error {
 	step, err := newStepForLogTest(ctx, store)
 	if err != nil {
 		return err
 	}
 
 	return store.CommitStep(ctx, &StepCommit{
-		Step: step, Result: &syncdecide.Result{Version: 1, Facts: syncdecide.Facts{ID: "item-1"}, At: 1}, DriveID: drive,
+		Step: step, Result: &syncdecide.Result{Version: 1, Facts: syncdecide.Facts{ID: "item-1"}, At: 1},
 	})
 }

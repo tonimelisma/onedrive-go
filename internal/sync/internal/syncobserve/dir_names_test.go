@@ -135,7 +135,7 @@ func syncedScanRoot(t *testing.T, files map[string]string) (string, syncdomain.S
 		entries = append(entries, &syncdomain.SyncedEntry{
 			Path: row.Path, DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: "id-" + row.Path, ItemType: row.ItemType,
 			LocalHash: row.Hash, RemoteHash: row.Hash, LocalSize: row.Size, LocalSizeKnown: true,
-			RemoteSize: row.Size, RemoteSizeKnown: true, LocalMtime: row.Mtime, LocalCtime: row.Ctime,
+			LocalMtime: row.Mtime, LocalCtime: row.Ctime,
 			LocalDevice: row.LocalDevice, LocalInode: row.LocalInode, LocalBirthTime: row.LocalBirthTime,
 			LocalHasIdentity: row.LocalHasIdentity,
 		})

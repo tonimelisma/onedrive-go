@@ -7,16 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // StepCommit is a step that ended, with what it left.
 type StepCommit struct {
-	Step    *syncdecide.Step
-	Result  *syncdecide.Result
-	DriveID driveid.ID
+	Step   *syncdecide.Step
+	Result *syncdecide.Result
 	// Kept says that a folder deleted here stayed, for what sync ignores in
 	// it: this side keeps it, and it is not uploaded again (R-2.17.2).
 	Kept bool
@@ -305,7 +303,7 @@ func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error 
 		parentID = folder.Sides[syncdecide.OneDrive].Facts.ID
 	}
 
-	return upsertRemoteTreeTx(ctx, tx, c.DriveID.String(), &syncdecide.Entry{
+	return upsertRemoteTreeTx(ctx, tx, &syncdecide.Entry{
 		Ref: c.Result.Facts.ID, Parent: parentID, Name: place.Name, Type: c.Step.Type, Facts: c.Result.Facts,
 	})
 }
@@ -371,7 +369,7 @@ func sidePathTx(ctx context.Context, tx sqlTxRunner, side syncdecide.Side, place
 // had from now on, so that what is here goes up again (R-2.15.3): the look is
 // another then.
 func (s *SyncStore) SaveAnswers(
-	ctx context.Context, driveID driveid.ID, answers map[syncdecide.Read]*syncdecide.Entry,
+	ctx context.Context, answers map[syncdecide.Read]*syncdecide.Entry,
 ) (forgot bool, err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
@@ -385,7 +383,7 @@ func (s *SyncStore) SaveAnswers(
 			continue
 		}
 		placed = append(placed, e.Ref)
-		err = upsertRemoteTreeTx(ctx, tx, driveID.String(), e)
+		err = upsertRemoteTreeTx(ctx, tx, e)
 		if err != nil {
 			return false, err
 		}
@@ -417,7 +415,7 @@ func (s *SyncStore) SaveAnswers(
 // recordNotFoundTx records that a direct read did not find an item, unless it was
 // last seen in what sync leaves alone (inLeftAloneTx).
 func recordNotFoundTx(ctx context.Context, tx sqlTxRunner, itemID string) (lost bool, err error) {
-	was, _, _, err := remoteEntryTx(ctx, tx, itemID)
+	was, _, err := remoteEntryTx(ctx, tx, itemID)
 	if err != nil {
 		return false, err
 	}

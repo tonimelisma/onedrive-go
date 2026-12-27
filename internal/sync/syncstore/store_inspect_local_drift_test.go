@@ -56,14 +56,17 @@ func TestReadDriveStatusSnapshot_LocalDriftUsesTheDecisionsContentTest(t *testin
 		{Path: "edited.txt", ItemType: syncdomain.ItemTypeFile, Hash: "def", Size: 4, Mtime: 1700000999},
 		{Path: "new.txt", ItemType: syncdomain.ItemTypeFile, Hash: "ghi", Size: 5, Mtime: 1700000999},
 	}))
+	// What the decision made of it.
+	_, err := store.db.ExecContext(t.Context(), `UPDATE items SET l_version = l_version + 1 WHERE r_id = 'item-edited'`)
+	require.NoError(t, err)
 
 	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
-	// edited.txt, gone.txt and new.txt: the folder's mtime and same.txt's
-	// mtime are not changes when the decision would not act on them.
-	assert.Equal(t, 3, snapshot.LocalDriftItems)
+	assert.Equal(t, 3, snapshot.LocalDriftItems, "edited.txt, gone.txt and new.txt; the decision found the others unchanged")
 
 	// Once everything is uploaded and local_state matches, nothing drifts.
+	_, err = store.db.ExecContext(t.Context(), `UPDATE items SET agreed_version = l_version, r_version = l_version`)
+	require.NoError(t, err)
 	require.NoError(t, store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "Docs", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "abc", Size: 3, Mtime: 1700000000},

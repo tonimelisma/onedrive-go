@@ -386,7 +386,6 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 
 	setupWatchEngine(t, eng)
 	_, _, err = testEngineFlow(t, eng).saveObservation(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
-		DriveID:  driveID,
 		ItemID:   "item-as",
 		Name:     "already-synced.txt",
 		ItemType: syncdomain.ItemTypeFile,

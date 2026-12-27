@@ -7,6 +7,7 @@ package syncstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -101,40 +102,13 @@ func observationIssuePathsForTest(t *testing.T, store *SyncStore) []string {
 func readRemoteStateRow(t *testing.T, db *sql.DB, itemID string) *syncdomain.RemoteStateRow {
 	t.Helper()
 
-	var (
-		rawDriveID string
-		row        syncdomain.RemoteStateRow
-		hash       sql.NullString
-		size       sql.NullInt64
-		mtime      sql.NullInt64
-		etag       sql.NullString
-	)
-
-	err := db.QueryRowContext(t.Context(),
-		`SELECT `+sqlSelectRemoteStateCols+`
-		FROM remote_state WHERE item_id = ?`,
-		itemID,
-	).Scan(
-		&rawDriveID, &row.ItemID, &row.Path, &row.ItemType,
-		&hash, &size, &mtime, &etag,
-	)
-	if err == sql.ErrNoRows {
+	row, err := scanRemoteStateRow(db.QueryRowContext(t.Context(), sqlGetRemoteStateByID, itemID).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-
 	require.NoError(t, err)
 
-	row.DriveID = remoteStateDriveID(rawDriveID, driveid.ID{})
-	row.Hash = hash.String
-	row.ETag = etag.String
-	if size.Valid {
-		row.Size = size.Int64
-	}
-	if mtime.Valid {
-		row.Mtime = mtime.Int64
-	}
-
-	return &row
+	return row
 }
 
 func twinIssuePaths(t *testing.T, mgr *SyncStore) []string {
@@ -264,11 +238,7 @@ func syncedFolder(path, itemID string) syncedItem {
 func seedOneDrive(t *testing.T, store *SyncStore, items ...syncdomain.ObservedItem) {
 	t.Helper()
 
-	driveID := driveid.New(syncfixture.TestDriveID)
-	for i := range items {
-		items[i].DriveID = driveID
-	}
-	require.NoError(t, store.CommitObservation(t.Context(), items, "", driveID), "seeding what OneDrive holds")
+	require.NoError(t, store.CommitObservation(t.Context(), items, "", driveid.New(syncfixture.TestDriveID)), "seeding what OneDrive holds")
 }
 
 func newTestStore(tb testing.TB) *SyncStore {

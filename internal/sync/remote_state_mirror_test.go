@@ -22,7 +22,6 @@ func TestCommitObservation_NewItemCreatesMirrorRowAndToken(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	err := mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:  driveID,
 		ItemID:   "item1",
 		Name:     "hello.txt",
 		ItemType: syncdomain.ItemTypeFile,
@@ -51,7 +50,6 @@ func TestCommitObservation_DeleteRemovesMirrorRow(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:  driveID,
 		ItemID:   "item1",
 		Name:     "hello.txt",
 		ItemType: syncdomain.ItemTypeFile,
@@ -59,7 +57,6 @@ func TestCommitObservation_DeleteRemovesMirrorRow(t *testing.T) {
 	}}, "delta-token-1", driveID))
 
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:   driveID,
 		ItemID:    "item1",
 		Name:      "hello.txt",
 		ItemType:  syncdomain.ItemTypeFile,
@@ -71,41 +68,6 @@ func TestCommitObservation_DeleteRemovesMirrorRow(t *testing.T) {
 }
 
 // Validates: R-2.2
-func TestCommitObservation_PreservesObservedDriveIDPerRemoteStateRow(t *testing.T) {
-	t.Parallel()
-
-	mgr := syncstoretest.NewTestStore(t)
-	ctx := context.Background()
-	contentDriveID := driveid.New(syncfixture.TestDriveID)
-	sharedDriveID := driveid.New("shared-drive-id")
-
-	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:  sharedDriveID,
-		ItemID:   "shared-item",
-		Name:     "inside.txt",
-		ItemType: syncdomain.ItemTypeFile,
-		Hash:     "shared-hash",
-		Size:     64,
-		Mtime:    1234,
-		ETag:     "shared-etag",
-	}}, "delta-token-shared", contentDriveID))
-
-	state, err := mgr.ReadObservationState(ctx)
-	require.NoError(t, err)
-	assert.Equal(t, contentDriveID, state.ContentDriveID)
-
-	row := syncstoretest.ReadRemoteStateRow(t, mgr, "shared-item")
-	require.NotNil(t, row)
-	assert.Equal(t, sharedDriveID, row.DriveID)
-	assert.Equal(t, "inside.txt", row.Path)
-
-	rows, err := mgr.ListRemoteState(ctx)
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	assert.Equal(t, sharedDriveID, rows[0].DriveID)
-}
-
-// Validates: R-2.2
 func TestCommitObservation_UnchangedItemDoesNotRewriteStateOrCursor(t *testing.T) {
 	t.Parallel()
 
@@ -114,7 +76,6 @@ func TestCommitObservation_UnchangedItemDoesNotRewriteStateOrCursor(t *testing.T
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:  driveID,
 		ItemID:   "item1",
 		Name:     "same.txt",
 		ItemType: syncdomain.ItemTypeFile,
@@ -125,7 +86,6 @@ func TestCommitObservation_UnchangedItemDoesNotRewriteStateOrCursor(t *testing.T
 	}}, "delta-token-1", driveID))
 
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:  driveID,
 		ItemID:   "item1",
 		Name:     "same.txt",
 		ItemType: syncdomain.ItemTypeFile,
@@ -150,7 +110,6 @@ func TestCommitObservation_DeleteMissingItemOnlyAdvancesCursor(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:   driveID,
 		ItemID:    "missing-item",
 		Name:      "gone.txt",
 		ItemType:  syncdomain.ItemTypeFile,
@@ -170,7 +129,6 @@ func TestCommitObservation_PersistsJunkRowsAsRawRemoteTruth(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:  driveID,
 		ItemID:   "item-junk",
 		Name:     ".DS_Store",
 		ItemType: syncdomain.ItemTypeFile,
@@ -195,17 +153,17 @@ func TestCommitObservation_FolderRenameRepathsDescendants(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "dir", Name: "links", ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "sub", ParentID: "dir", Name: "sub", ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "a", ParentID: "dir", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "ha", Size: 1},
-		{DriveID: driveID, ItemID: "b", ParentID: "sub", Name: "b.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hb", Size: 1},
-		{DriveID: driveID, ItemID: "other", Name: "links-other", ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "sib", ParentID: "other", Name: "c.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hc", Size: 1},
+		{ItemID: "dir", Name: "links", ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "sub", ParentID: "dir", Name: "sub", ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "a", ParentID: "dir", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "ha", Size: 1},
+		{ItemID: "b", ParentID: "sub", Name: "b.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hb", Size: 1},
+		{ItemID: "other", Name: "links-other", ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "sib", ParentID: "other", Name: "c.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hc", Size: 1},
 	}, "t1", driveID))
 
 	// The next delta carries only the folder.
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "dir", Name: "links-renamed", ItemType: syncdomain.ItemTypeFolder, ETag: "e2"},
+		{ItemID: "dir", Name: "links-renamed", ItemType: syncdomain.ItemTypeFolder, ETag: "e2"},
 	}, "t2", driveID))
 
 	for id, want := range map[string]string{
@@ -235,15 +193,15 @@ func TestCommitObservation_FolderDeleteRemovesDescendants(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "dir", Name: "probe", ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "sub", ParentID: "dir", Name: "len", ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "kid", ParentID: "sub", Name: "long.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1},
-		{DriveID: driveID, ItemID: "other", Name: "probe-other", ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "sib", ParentID: "other", Name: "keep.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
+		{ItemID: "dir", Name: "probe", ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "sub", ParentID: "dir", Name: "len", ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "kid", ParentID: "sub", Name: "long.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1},
+		{ItemID: "other", Name: "probe-other", ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "sib", ParentID: "other", Name: "keep.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
 	}, "t1", driveID))
 
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "dir", Name: "probe", ItemType: syncdomain.ItemTypeFolder, IsDeleted: true},
+		{ItemID: "dir", Name: "probe", ItemType: syncdomain.ItemTypeFolder, IsDeleted: true},
 	}, "t2", driveID))
 
 	for _, id := range []string{"dir", "sub", "kid"} {
@@ -263,9 +221,9 @@ func TestForgetRemoteItem_RemovesTheSubtree(t *testing.T) {
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "dir", Name: "docs", ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "kid", ParentID: "dir", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1},
-		{DriveID: driveID, ItemID: "beside", Name: "docs.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
+		{ItemID: "dir", Name: "docs", ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "kid", ParentID: "dir", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1},
+		{ItemID: "beside", Name: "docs.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
 	}, "t1", driveID))
 
 	require.NoError(t, mgr.ForgetRemoteItem(ctx, "dir"))

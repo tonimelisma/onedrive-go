@@ -27,7 +27,7 @@ func BenchmarkSyncedLookups(b *testing.B) {
 		paths = append(paths, path)
 		entries = append(entries, &syncdomain.SyncedEntry{
 			Path: path, ItemID: fmt.Sprintf("id-%d", i), ItemType: syncdomain.ItemTypeFile,
-			LocalSize: int64(i), LocalHash: "h", RemoteHash: "h", ETag: "e",
+			LocalSize: int64(i), LocalHash: "h", RemoteHash: "h",
 		})
 	}
 	view := newSyncedCache(indexSyncedEntries(entries))

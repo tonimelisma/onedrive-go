@@ -21,7 +21,6 @@ import (
 func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing.T) {
 	t.Parallel()
 
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	remoteCalls := 0
 	mock := &syncfixture.EngineMockClient{
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
@@ -36,7 +35,6 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	_, _, err := rt.saveObservation(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
-		DriveID:  driveID,
 		ItemID:   "item-1",
 		Name:     "remote.txt",
 		ItemType: syncdomain.ItemTypeFile,

@@ -121,7 +121,7 @@ func TestCommitObservationWindow_SavesWhenTheNextFullCheckIsDue(t *testing.T) {
 			ctx := t.Context()
 			driveID := driveid.New(syncfixture.TestDriveID)
 			item := func(id string) syncdomain.ObservedItem {
-				return syncdomain.ObservedItem{DriveID: driveID, ItemID: id, Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: id, Size: 1}
+				return syncdomain.ObservedItem{ItemID: id, Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: id, Size: 1}
 			}
 			require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{item("old")}, "before", driveID))
 			var due int64

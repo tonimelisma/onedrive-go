@@ -37,7 +37,6 @@ type ObservationIssueRow struct {
 // ObservedItem is what OneDrive reported of one item. Its folder is known by
 // its ID alone: whether anything is known of that folder is not asked here.
 type ObservedItem struct {
-	DriveID  driveid.ID
 	ItemID   string
 	ParentID string // the folder it is in, empty for the synced folder
 	Name     string // empty when the report left it out
@@ -58,7 +57,6 @@ type ObservedItem struct {
 
 // RemoteStateRow represents a row of the remote_state view.
 type RemoteStateRow struct {
-	DriveID  driveid.ID
 	ItemID   string
 	Path     string
 	ItemType ItemType

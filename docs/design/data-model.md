@@ -102,8 +102,8 @@ reads the synced state by path (the scanner, `status`, verification).
 ## `remote_tree`
 
 What remote observation last saw of each manageable item: `item_id`,
-`drive_id`, `parent_id`, `name`, `item_type`, `hash`, `size`, `mtime`, `etag`
-and `left_alone`.
+`parent_id`, `name`, `item_type`, `hash`, `size`, `mtime`, `etag` and
+`left_alone`.
 
 `parent_id` is as OneDrive reported it, `''` for the synced folder. Its folder
 may have no row, and `?` stands for one that was never told. The next look asks
@@ -111,9 +111,6 @@ about such an item ([sync-decision.md](sync-decision.md)). `left_alone` marks
 what sync touches neither itself nor inside: the Personal Vault, a package, a
 bundle, a shortcut inside a shared folder or an unusable name. A shortcut in the
 drive itself has no row: the record of its shared folder says where it is.
-
-The row's `drive_id` is the drive that owns the item. In a shared folder it can
-differ from the drive the mount is on.
 
 An item OneDrive deleted has no row. The next look compares `items` with this
 table, so a delete is found again after a restart.
@@ -263,8 +260,7 @@ Local watch safety-scan cadence is runtime-owned rather than persisted in
 SQLite.
 
 `content_drive_id` identifies the remote drive for the mounted content root that
-owns the DB and cursor. It does not replace a row's
-`remote_tree.drive_id`.
+owns the DB and cursor. Every item in the DB is asked for in that drive.
 
 The sync-folder fingerprint is recorded in the same transaction as the first
 committed local snapshot (never by a dry run) and is never overwritten by a

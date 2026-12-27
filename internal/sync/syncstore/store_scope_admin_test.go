@@ -125,12 +125,13 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesTheDecisionsContentTest(t *testi
 		syncdomain.ObservedItem{ItemID: "item-changed", Name: "changed.txt", ItemType: syncdomain.ItemTypeFile, Hash: "def", Size: 3, Mtime: 1700000000},
 	)
 
+	// What the decision made of it.
+	_, err := store.db.ExecContext(t.Context(), `UPDATE items SET r_version = r_version + 1 WHERE r_id = 'item-changed'`)
+	require.NoError(t, err)
+
 	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
-	// Only changed.txt differs: the folder's mtime, same.txt's mtime and the
-	// hash OneDrive no longer gives for lost-hash.txt are not changes when the
-	// decision would not act on them.
-	assert.Equal(t, 1, snapshot.RemoteDriftItems)
+	assert.Equal(t, 1, snapshot.RemoteDriftItems, "the items the decision found unchanged do not count, whatever the listing says of them")
 }
 
 // Validates: R-2.1.3, R-2.10.4

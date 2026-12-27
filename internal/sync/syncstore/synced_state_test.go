@@ -219,9 +219,8 @@ func seedDurableRecoveryTruth(
 		LocalHasIdentity: true,
 	}}))
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID: driveID, ItemID: "remote-parent", Name: "docs", ItemType: syncdomain.ItemTypeFolder,
+		ItemID: "remote-parent", Name: "docs", ItemType: syncdomain.ItemTypeFolder,
 	}, {
-		DriveID:  driveID,
 		ItemID:   "remote-report",
 		ParentID: "remote-parent",
 		Name:     "report.txt",
@@ -260,7 +259,6 @@ func assertDurableRecoveryTruth(t *testing.T, ctx context.Context, store *SyncSt
 	entry, found := synced.GetByPath("docs/report.txt")
 	require.True(t, found)
 	assert.Equal(t, "remote-report", entry.ItemID)
-	assert.Equal(t, "etag-report", entry.ETag)
 
 	localRows, err := store.ListLocalState(ctx)
 	require.NoError(t, err)
@@ -268,7 +266,7 @@ func assertDurableRecoveryTruth(t *testing.T, ctx context.Context, store *SyncSt
 	assert.Equal(t, "docs/report.txt", localRows[0].Path)
 	assert.True(t, localRows[0].LocalHasIdentity)
 
-	remoteRows, err := store.ListRemoteState(ctx)
+	remoteRows, err := store.ListRemoteStateForTest(ctx)
 	require.NoError(t, err)
 	require.Len(t, remoteRows, 2)
 	assert.ElementsMatch(t, []string{"remote-parent", "remote-report"}, []string{remoteRows[0].ItemID, remoteRows[1].ItemID})
@@ -505,7 +503,7 @@ func requireStepWithoutIDRefused(t *testing.T, store *SyncStore, kind syncdecide
 	}
 	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
 	require.Error(t, store.CommitStep(t.Context(), &StepCommit{
-		Step: step, DriveID: driveid.New("d"), Result: &syncdecide.Result{Version: 1, At: 1},
+		Step: step, Result: &syncdecide.Result{Version: 1, At: 1},
 	}))
 }
 
@@ -679,7 +677,7 @@ func TestCheckCacheConsistency_ReportsAMismatchInAnyColumn(t *testing.T) {
 			column: "local_hash", sql: `UPDATE items SET l_hash = 'tampered' WHERE key = 1`,
 		},
 		{
-			column: "parent_id",
+			column: "path",
 			sql:    `UPDATE items SET agreed_parent = 2 WHERE key = 1`,
 		},
 		{
@@ -687,8 +685,8 @@ func TestCheckCacheConsistency_ReportsAMismatchInAnyColumn(t *testing.T) {
 			sql:    `UPDATE items SET item_type = 'folder' WHERE key = 1`,
 		},
 		{
-			column: "etag",
-			sql:    `UPDATE items SET r_etag = 'other-etag' WHERE key = 1`,
+			column: "local_mtime",
+			sql:    `UPDATE items SET l_mtime = 5 WHERE key = 1`,
 		},
 		{
 			column: "row only in the database",
@@ -970,7 +968,7 @@ func TestLoad_FollowsEveryWriteToTheItems(t *testing.T) {
 			require.NoError(t, err)
 			_, err = s.Load(t.Context())
 			require.NoError(t, err)
-			forgot, err := s.SaveAnswers(t.Context(), drive, map[syncdecide.Read]*syncdecide.Entry{{Ref: "item-a"}: nil})
+			forgot, err := s.SaveAnswers(t.Context(), map[syncdecide.Read]*syncdecide.Entry{{Ref: "item-a"}: nil})
 			require.NoError(t, err)
 			assert.True(t, forgot)
 		},

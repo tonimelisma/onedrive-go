@@ -135,7 +135,7 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	assert.True(t, localRowsContainPath(rawLocalRows, "visible/local.txt"))
 	assert.False(t, localRowsContainPath(rawLocalRows, "hidden/stale.txt"))
 	assert.False(t, localRowsContainPath(rawLocalRows, "hidden/local.txt"))
-	rawRemoteRows, err := eng.store.ListRemoteState(ctx)
+	rawRemoteRows, err := eng.store.ListRemoteStateForTest(ctx)
 	require.NoError(t, err)
 	assert.True(t, remoteRowsContainPath(rawRemoteRows, "hidden/remote.txt"))
 

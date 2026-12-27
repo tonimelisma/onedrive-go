@@ -9,7 +9,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -60,7 +59,7 @@ func observeWindows(t *testing.T, windows ...[]graph.Item) []syncdomain.RemoteSt
 		require.Equal(t, "done", token, "no window holds the cursor")
 		require.NoError(t, store.CommitObservation(t.Context(), events, token, driveID))
 	}
-	rows, err := store.ListRemoteState(t.Context())
+	rows, err := store.ListRemoteStateForTest(t.Context())
 	require.NoError(t, err)
 
 	return rows
@@ -235,13 +234,12 @@ func TestFullDelta_WhatAReportLeavesOut(t *testing.T) {
 // folder itself is no item.
 func TestConvertSharedFolder_TheFolderItselfIsNoItem(t *testing.T) {
 	t.Parallel()
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	got := ConvertSharedFolder(synctest.TestLogger(t), driveID, "shared", []graph.Item{
+	got := ConvertSharedFolder(synctest.TestLogger(t), "shared", []graph.Item{
 		folderItem("shared", "elsewhere", "Team"), folderItem("in", "shared", "In"), fileItem("f", "in", "a.txt"), rootItem(),
 	})
 	assert.Equal(t, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "in", Name: "In", ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "f", ParentID: "in", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h-f", Size: 1},
+		{ItemID: "in", Name: "In", ItemType: syncdomain.ItemTypeFolder},
+		{ItemID: "f", ParentID: "in", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h-f", Size: 1},
 	}, got)
 }
 
@@ -311,7 +309,7 @@ func TestFullDelta_AShortcutIsToldToItsRecordAndNotToTheTree(t *testing.T) {
 // keeps it as something left alone.
 func TestConvertSharedFolder_AShortcutInItIsLeftAlone(t *testing.T) {
 	t.Parallel()
-	got := ConvertSharedFolder(synctest.TestLogger(t), driveid.New(syncfixture.EngineTestDriveID), "shared", []graph.Item{
+	got := ConvertSharedFolder(synctest.TestLogger(t), "shared", []graph.Item{
 		shortcutItem("inner", "shared", "Theirs"),
 	})
 	require.Len(t, got, 1)
