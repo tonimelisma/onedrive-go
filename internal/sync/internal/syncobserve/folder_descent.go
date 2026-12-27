@@ -63,6 +63,18 @@ func (o *LocalObserver) chainAbove(root, fsPath string) (folderChain, error) {
 	}
 }
 
+// leadToOneFolder reports whether two paths of a folder with links resolved are
+// one, so that a followed link makes both its names.
+func leadToOneFolder(one, other string) bool {
+	first, err := resolvedFolder(one)
+	if err != nil {
+		return false
+	}
+	second, err := resolvedFolder(other)
+
+	return err == nil && first == second
+}
+
 func resolvedFolder(fsPath string) (string, error) {
 	resolved, err := localpath.EvalSymlinks(fsPath)
 	if err != nil {

@@ -176,3 +176,34 @@ func TestAddWatchesRecursive_DescriptorProjectionCountsSubdirectoriesOnce(t *tes
 	require.NoError(t, obs.AddWatchesRecursive(t.Context(), syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, root)),
 		"a tree that fits the budget exactly is watched")
 }
+
+// Validates: R-2.8.18
+//
+// A tree that grew over the budget while it was watched ends the watching at
+// the next full scan, which sends nothing.
+func TestFullScan_ATreeGrownOverTheBudgetEndsTheWatching(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	syncfixture.WriteTestFile(t, root, "a.txt", "x")
+	obs, batches := admissionObserver(t, &LocalObserverInputs{})
+	obs.descriptorBudget = 2
+	obs.activeWatcher = syncfixture.NewRecordingFsWatcher()
+	tree := syncfixture.MustOpenSyncTree(t, root)
+	obs.runSafetyScan(t.Context(), tree)
+	require.NoError(t, obs.watchUnavailable)
+	waitForLocalSnapshot(t, batches, "the snapshot within the budget")
+	syncfixture.WriteTestFile(t, root, "b.txt", "x")
+
+	obs.runSafetyScan(t.Context(), tree)
+
+	cause, ok := WatchUnavailableCauseOf(obs.watchUnavailable)
+	require.True(t, ok)
+	assert.Equal(t, watchCauseDescriptorBudget, cause)
+	assert.Empty(t, batches)
+
+	obs.activeWatcher = nil // as Watch leaves it
+	result, err := obs.FullScan(t.Context(), tree)
+	require.NoError(t, err, "a scan of the fallback needs no watches")
+	assert.Len(t, result.Rows, 2)
+}

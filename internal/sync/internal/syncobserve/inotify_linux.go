@@ -24,6 +24,9 @@ const inotifyCapacityThreshold = 0.8
 // percentMultiplier converts a fraction (0.0–1.0) to a percentage (0–100).
 const percentMultiplier = 100.0
 
+// oneWatchPerFolder: inotify has one watch for a folder, whatever its names.
+const oneWatchPerFolder = true
+
 // readInotifyLimit reads the current inotify max_user_watches from procfs.
 // Returns 0 if procfs is unavailable (e.g., container without /proc mounted).
 func readInotifyLimit() (int, error) {
