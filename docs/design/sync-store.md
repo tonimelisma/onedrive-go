@@ -795,7 +795,8 @@ Two store-owned helpers isolate DB lifecycle policy:
   that fails is judged by the same rule: only another version, another shape,
   no readable marker or damage makes a store incompatible, and every other
   failure (a full disk, no free file handle, a denied right, a lock, a stopped
-  start) is returned as it is (R-2.5.5). `sync --watch` then exits 1, which a
+  start) is returned as it is (R-2.5.5), a full disk by that name, since SQLite
+  calls it an I/O error (`IsLocalDiskFull`). `sync --watch` then exits 1, which a
   service manager restarts, and not 65, which it does not (R-6.6.31). A family
   file that cannot be checked is an error, never absent (`StateDBFamilyExists`)
 - `store_reset.go` deletes one drive's DB file family and recreates a fresh
