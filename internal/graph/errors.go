@@ -250,8 +250,8 @@ func quirkSymptom(quirk string) string {
 		return "did not yet accept the new sign-in"
 	case QuirkCopyDestinationTransient404:
 		return "kept reporting the copy's destination folder as missing"
-	case QuirkChildCreateTransient404:
-		return "kept reporting the new item's folder as missing"
+	case QuirkCreateInNewFolder:
+		return "kept reporting the new item's folder as missing or just changed"
 	case QuirkSimpleUploadMtimeTransient404:
 		return "kept reporting the just-uploaded file as missing while setting its modified time"
 	case QuirkDownloadMetadataTransient404:

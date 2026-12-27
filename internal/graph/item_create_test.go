@@ -701,14 +701,23 @@ func answerWithEmptyListing(t *testing.T, w http.ResponseWriter, _ *http.Request
 
 // Validates: R-1.5, R-5.3.1
 //
-// The children route of a folder just made can answer that there is no such
-// folder for a while. A create in it, a folder's as a file's, is sent again.
+// The children route of a folder just made can answer for a while that there is
+// no such folder, or that it has changed (LI-20261227-01). A create in it, a
+// folder's as a file's, is sent again.
 func TestCreate_InAFolderJustMadeIsSentAgain(t *testing.T) {
 	t.Parallel()
 
-	for name, create := range map[string]func(c *Client) (*Item, error){
-		"a file":   func(c *Client) (*Item, error) { return c.CreateFile(t.Context(), driveid.New("d"), "fresh", "new") },
-		"a folder": func(c *Client) (*Item, error) { return c.CreateFolder(t.Context(), driveid.New("d"), "fresh", "new") },
+	file := func(c *Client) (*Item, error) { return c.CreateFile(t.Context(), driveid.New("d"), "fresh", "new") }
+	folder := func(c *Client) (*Item, error) { return c.CreateFolder(t.Context(), driveid.New("d"), "fresh", "new") }
+	for name, tc := range map[string]struct {
+		create func(c *Client) (*Item, error)
+		status int
+		code   string
+	}{
+		"a file, not there":   {create: file, status: http.StatusNotFound, code: "itemNotFound"},
+		"a folder, not there": {create: folder, status: http.StatusNotFound, code: "itemNotFound"},
+		"a file, changed":     {create: file, status: http.StatusConflict, code: "resourceModified"},
+		"a folder, changed":   {create: folder, status: http.StatusConflict, code: "resourceModified"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -717,8 +726,8 @@ func TestCreate_InAFolderJustMadeIsSentAgain(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, "/drives/000000000000000d/items/fresh/children", r.URL.Path)
 				if calls.Add(1) < 3 {
-					w.WriteHeader(http.StatusNotFound)
-					writeTestResponse(t, w, `{"error":{"code":"itemNotFound","message":"not found"}}`)
+					w.WriteHeader(tc.status)
+					writeTestResponsef(t, w, `{"error":{"code":%q,"message":"refused"}}`, tc.code)
 
 					return
 				}
@@ -727,7 +736,7 @@ func TestCreate_InAFolderJustMadeIsSentAgain(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			item, err := create(newTestClient(t, srv.URL))
+			item, err := tc.create(newTestClient(t, srv.URL))
 			require.NoError(t, err)
 			assert.Equal(t, "made", item.ID)
 			assert.Equal(t, int32(3), calls.Load())
@@ -812,6 +821,7 @@ func TestCreateFile_MarksOnlyAFailureThatMayHaveCreatedTheFile(t *testing.T) {
 			listing: answerWithEmptyListing, unknown: true,
 		},
 		{name: "409", create: answerWithStatus(http.StatusConflict, "nameAlreadyExists"), also: ErrConflict},
+		{name: "409 of a new folder", create: answerWithStatus(http.StatusConflict, "resourceModified"), also: ErrConflict},
 		{name: "429", create: answerWithStatus(http.StatusTooManyRequests, "activityLimitReached"), also: ErrThrottled},
 		{name: "400", create: answerWithStatus(http.StatusBadRequest, "invalidRequest"), also: ErrBadRequest},
 		{name: "403", create: answerWithStatus(http.StatusForbidden, "accessDenied"), also: ErrForbidden},
@@ -944,7 +954,7 @@ func (c cancelAfterAnswer) RoundTrip(req *http.Request) (*http.Response, error) 
 //
 // A create OneDrive refused, and whose retry was then never sent, created
 // nothing: the token refresh after a 401 failed, or the context ended during
-// the backoff after a fresh parent's 404. Neither may read as a create that
+// the backoff after a new folder's 404. Neither may read as a create that
 // may have landed.
 func TestCreateFile_UnsentRetryIsNotOutcomeUnknown(t *testing.T) {
 	tests := []struct {
@@ -964,7 +974,7 @@ func TestCreateFile_UnsentRetryIsNotOutcomeUnknown(t *testing.T) {
 			},
 		},
 		{
-			name:   "backoff after a fresh parent's 404 is canceled",
+			name:   "backoff after a new folder's 404 is canceled",
 			status: http.StatusNotFound, code: "itemNotFound",
 			client: func(t *testing.T, url string, cancel context.CancelFunc) *Client {
 				t.Helper()
