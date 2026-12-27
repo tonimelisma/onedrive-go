@@ -27,6 +27,9 @@ type unplannedChanges struct {
 	first, last time.Time
 	// rested is when as much time has passed since the last plan's scan as it took.
 	rested time.Time
+	// blind is how long the next plan was put off because the last look could not see
+	// the sync folder, zero when it could.
+	blind time.Duration
 }
 
 // note takes note at now of a change that came at the instant at.
@@ -56,6 +59,23 @@ func (c *unplannedChanges) longest() time.Duration {
 // Then the wait ends when a safety scan would look at everything anyway.
 func (c *unplannedChanges) scanned(took time.Duration, now time.Time) {
 	c.rested = now.Add(min(took, syncobserve.LocalWatchHealthySafetyScanInterval))
+}
+
+// couldNotLook puts off a plan whose scan could not see the sync folder, for longer each
+// time: what it was asked for has no plan yet. It waits no longer than until a safety
+// scan would look anyway.
+func (c *unplannedChanges) couldNotLook(now time.Time) {
+	c.blind = min(max(2*c.blind, c.quiet), syncobserve.LocalWatchHealthySafetyScanInterval)
+	c.note(now, now)
+	c.rested = now.Add(max(c.blind, c.rested.Sub(now)))
+}
+
+// couldLook says that a scan of the watch saw the sync folder: a plan that was put off
+// because its own could not is put off no longer.
+func (c *unplannedChanges) couldLook() {
+	if c.blind > 0 {
+		c.blind, c.rested = 0, time.Time{}
+	}
 }
 
 // due is when the plan for what changed is to be made, zero for never.

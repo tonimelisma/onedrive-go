@@ -65,21 +65,37 @@ func TestCheckSyncRoot(t *testing.T) {
 // What happens to the sync folder itself is looked at soon, and not at the next periodic
 // scan, minutes later: until then the watch says nothing of a folder it no longer sees.
 //
-// Validates: R-2.8.13, R-6.2.12
+// Validates: R-2.8.13, R-6.2.12, R-6.2.13
 //
 //stress:repeat
 func TestWatch_AChangeOfTheSyncFolderItselfIsLookedAtSoon(t *testing.T) {
 	t.Parallel()
 
-	for name, change := range map[string]func(dir string) error{
-		"moved away": func(dir string) error { return os.Rename(dir, dir+".old") },
-		"its rights": func(dir string) error { return os.Chmod(dir, 0o500) }, //nolint:gosec // the test's own folder
+	for name, c := range map[string]struct {
+		change func(dir string) error
+		ends   bool
+		blind  bool
+	}{
+		"moved away": {ends: true, change: func(dir string) error { return os.Rename(dir, dir+".old") }},
+		"replaced": {ends: true, change: func(dir string) error {
+			return errors.Join(os.Rename(dir, dir+".old"), os.Mkdir(dir, 0o700))
+		}},
+		"moved away and back": {change: func(dir string) error {
+			return errors.Join(os.Rename(dir, dir+".old"), os.Rename(dir+".old", dir))
+		}},
+		"its rights": {change: func(dir string) error { return os.Chmod(dir, 0o500) }}, //nolint:gosec // the test's own folder
+		"out of reach": {blind: true, change: func(dir string) error {
+			return errors.Join(os.Chmod(dir, 0o500), os.Chmod(filepath.Dir(dir), 0)) //nolint:gosec // the test's own folder
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			dir := filepath.Join(t.TempDir(), "sync")
-			require.NoError(t, os.Mkdir(dir, 0o700))
+			dir := filepath.Join(t.TempDir(), "above", "sync")
+			require.NoError(t, os.MkdirAll(dir, 0o700))
+			t.Cleanup(func() { assert.NoError(t, os.Chmod(filepath.Dir(dir), 0o700)) }) //nolint:gosec // the test's own folder
+			identity, err := syncfixture.MustOpenSyncTree(t, dir).RootIdentity()
+			require.NoError(t, err)
 			timers := make(chan capturedTimer, 4)
 			obs := newWatchTestObserver(t, nil, watchObserverTestOptions{
 				AfterFunc: func(delay time.Duration, fn func()) syncdomain.SyncTimer {
@@ -87,24 +103,35 @@ func TestWatch_AChangeOfTheSyncFolderItselfIsLookedAtSoon(t *testing.T) {
 					return noopSyncTimer{}
 				},
 			})
+			obs.expectedRoot = syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &identity}, "")
 			obs.hooks.WatcherFactory = nil // the system's own watcher says what it sees
-			scans := localScans(obs, 8)
+			scans, marks := localScans(obs, 8), marksOf(obs)
 			cancel, done := startMockWatch(t, obs, dir)
 			synctest.ReceiveWithin(t, scans, "the first scan")
 
-			require.NoError(t, change(dir))
+			require.NoError(t, c.change(dir))
 
 			timer := synctest.ReceiveWithin(t, timers, "a look at the sync folder")
 			assert.Equal(t, recoveryScanDelay, timer.delay)
 			timer.fn()
-			if name == "moved away" {
+			if c.ends {
 				err := synctest.ReceiveWithin(t, done, "the watch to end")
-				require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable)
+				require.ErrorIs(t, err, syncdomain.ErrSyncRootGone)
 				cancel()
 
 				return
 			}
+			if c.blind {
+				synctest.ReceiveWithin(t, marks.next, "a mark for the scan that failed")
+				synctest.StopWatch(t, cancel, done)
+
+				return
+			}
 			synctest.ReceiveWithin(t, scans, "the scan that looks")
+			require.Zero(t, marks.made.Load())
+			require.NoError(t, os.Chmod(dir, 0o700)) //nolint:gosec // the test's own folder
+			require.NoError(t, os.Mkdir(filepath.Join(dir, "new"), 0o700))
+			synctest.ReceiveWithin(t, marks.next, "a change in the folder, which is still watched")
 			synctest.StopWatch(t, cancel, done)
 		})
 	}

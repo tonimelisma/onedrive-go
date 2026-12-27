@@ -434,9 +434,10 @@ type LocalObserver struct {
 	watchesTree bool
 
 	// watchUnavailable is set when a watch failure means watching must stop
-	// (a limit met before watchesTree, too many open files). Watch returns it
-	// so the runtime falls back to periodic scans and the watcher's descriptors
-	// are released for transfers and SQLite. Watch-loop goroutine only.
+	// (a limit met before watchesTree, too many open files, no sync folder any
+	// more). Watch returns it, so the runtime falls back to periodic scans, or
+	// ends, and the watcher's descriptors are released for transfers and SQLite.
+	// Watch-loop goroutine only.
 	watchUnavailable error
 
 	safetyScanInterval time.Duration // 0 → LocalWatchHealthySafetyScanInterval
@@ -711,9 +712,9 @@ func (o *LocalObserver) EstimateDirCount() int {
 
 // Watch monitors the local filesystem for changes using fsnotify and tells
 // LocalObserverInputs.Changed of them. It blocks until the context is canceled,
-// returning nil, or until it cannot watch, returning why: ErrMountRootUnavailable
-// when the sync folder is not there. A periodic safety scan (every 5 minutes), which goes to
-// LocalObserverInputs.Scans, catches any events that fsnotify may miss (e.g.,
+// returning nil, or until it cannot watch, returning why: ErrSyncRootGone when a
+// scan saw no sync folder, or another one. A periodic safety scan (every 5
+// minutes), which goes to LocalObserverInputs.Scans, catches any events that fsnotify may miss (e.g.,
 // during brief watcher gaps or platform edge cases).
 func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 	syncRoot := tree.Path()

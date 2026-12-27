@@ -198,7 +198,7 @@ func (rt *engineFlow) runPendingWatchReplan(
 	}
 	if !applied {
 		rt.deps.logger.Debug("the new plan was not made; trying again")
-		rt.markReplanNeeded()
+		rt.loop.changes.couldNotLook(rt.deps.now())
 	}
 
 	return true, nil
