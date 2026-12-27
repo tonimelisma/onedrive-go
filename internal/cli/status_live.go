@@ -333,18 +333,10 @@ func applyStatusLiveOverlay(accounts []statusAccount, overlays map[string]status
 			accounts[i].DisplayName = overlay.DisplayName
 		}
 		accounts[i].SignInRequired = signInRequired(overlay.SignIn)
-		if len(overlay.Storage) > 0 {
-			applyStatusStorageOverlay(accounts[i].Drives, overlay.Storage)
+		for j := range accounts[i].Drives {
+			if storage, found := overlay.Storage[accounts[i].Drives[j].InternalID]; found {
+				accounts[i].Drives[j].Storage = &storage
+			}
 		}
-	}
-}
-
-func applyStatusStorageOverlay(drives []statusDrive, storage map[string]statusStorage) {
-	for i := range drives {
-		if value, ok := storage[drives[i].InternalID]; ok {
-			valueCopy := value
-			drives[i].Storage = &valueCopy
-		}
-		applyStatusStorageOverlay(drives[i].SharedFolders, storage)
 	}
 }

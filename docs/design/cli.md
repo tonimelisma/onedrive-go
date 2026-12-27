@@ -1113,7 +1113,8 @@ condition keys remain private implementation details.
 - live account overlay fetches `/me` only for account display/sign-in proof, and
   fetches storage only for configured drives (`/me/drive` for the configured
   primary personal/business drive, or a narrow drive-by-ID lookup for a
-  configured non-primary drive that already has a known remote drive ID)
+  configured non-primary drive that already has a known remote drive ID). The
+  row of a shared folder shows none: that storage is its owner's
 - the live overlay only decorates local state, so it has a budget
   (`statusLiveBudget`, 10 s, R-6.8.28): `loadStatusLiveOverlay` asks at
   most five accounts at once (`runBounded`) on one context that ends with the budget (cause
