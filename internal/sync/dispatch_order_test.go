@@ -164,14 +164,23 @@ func TestMain(m *testing.M) {
 
 // testsOf are the tests go test generated m with. The testing package has no
 // accessor for them, so this reads m's own field; should it ever change,
-// nothing is read, and TestRunOnceScenarios_AreThePackagesOwnTests fails.
+// nothing is read, and TestRunOnceScenarios_AreThePackagesOwnTests fails. It is
+// a copy: go test -shuffle reorders the field in place.
 func testsOf(m *testing.M) []testing.InternalTest {
+	if tests := testsField(m); tests != nil {
+		return slices.Clone(*tests)
+	}
+
+	return nil
+}
+
+func testsField(m *testing.M) *[]testing.InternalTest {
 	field := reflect.ValueOf(m).Elem().FieldByName("tests")
 	if !field.IsValid() || field.Type() != reflect.TypeFor[[]testing.InternalTest]() {
 		return nil
 	}
 
-	return *(*[]testing.InternalTest)(field.Addr().UnsafePointer())
+	return (*[]testing.InternalTest)(field.Addr().UnsafePointer())
 }
 
 // runOnceScenarios is every TestRunOnce_ scenario except the model test,
@@ -204,6 +213,30 @@ func TestRunOnceScenarios_AreThePackagesOwnTests(t *testing.T) {
 	assert.True(t, names[testFuncName(TestRunOnce_UsesRunStateOnlyFromItsGoroutine)], "%d scenarios", len(names))
 	assert.False(t, names[testFuncName(TestRunOnce_RandomizedBidirectionalEditsConverge)], "the model test")
 	assert.False(t, names[t.Name()], "a test of another name")
+}
+
+// Validates: R-6.10.31
+//
+// A run outside the full tier takes every eighth scenario. go test -shuffle
+// reorders m's own list in place as the run starts, and a test that runs
+// itself again in a child process does so without -shuffle: the child has to
+// find the same scenarios as its parent.
+func TestTestsOf_KeepsItsOrderWhenTheRunIsShuffled(t *testing.T) {
+	t.Parallel()
+
+	m := new(testing.M)
+	own := testsField(m)
+	require.NotNil(t, own)
+	*own = []testing.InternalTest{{Name: "a"}, {Name: "b"}, {Name: "c"}}
+
+	tests := testsOf(m)
+	slices.Reverse(*own)
+
+	var names []string
+	for _, test := range tests {
+		names = append(names, test.Name)
+	}
+	assert.Equal(t, []string{"a", "b", "c"}, names)
 }
 
 // reverseDispatchSampleStride is the share of the scenarios a run outside
