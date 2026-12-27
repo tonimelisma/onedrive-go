@@ -5,7 +5,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -16,7 +15,7 @@ import (
 func ReadRemoteStateRow(t *testing.T, store *syncstore.SyncStore, itemID string) *syncdomain.RemoteStateRow {
 	t.Helper()
 
-	row, found, err := store.GetRemoteStateByID(t.Context(), driveid.ID{}, itemID)
+	row, found, err := store.GetRemoteStateByID(t.Context(), itemID)
 	require.NoError(t, err)
 	if !found {
 		return nil

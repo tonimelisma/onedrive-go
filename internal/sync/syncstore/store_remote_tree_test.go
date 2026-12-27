@@ -77,14 +77,13 @@ func TestCommitObservationWindow_SaysWhetherAnItemSyncLooksAtChanged(t *testing.
 // and not placed is kept where the next look asks for it.
 func TestCommitObservation_ASparseReportKeepsWhatItLeavesOut(t *testing.T) {
 	t.Parallel()
-	driveID := driveid.New(syncfixture.TestDriveID)
 	mgr := newTestStore(t)
 	book := obsFolder("book", "docs/notes")
 	book.LeftAlone = true
 	commitWindow(t, mgr, syncdomain.ContentFilterConfig{}, obsFolder("docs", "docs"), obsFolder("sub", "docs/sub"), obsFile("a", "docs/a.txt"), book)
 
 	sparse := func(id string) syncdomain.ObservedItem {
-		return syncdomain.ObservedItem{DriveID: driveID, ItemID: id, ItemType: syncdomain.ItemTypeFile, ParentUnknown: true, TypeUnknown: true, SizeUnknown: true, ETag: "2"}
+		return syncdomain.ObservedItem{ItemID: id, ItemType: syncdomain.ItemTypeFile, ParentUnknown: true, TypeUnknown: true, SizeUnknown: true, ETag: "2"}
 	}
 	commitWindow(t, mgr, syncdomain.ContentFilterConfig{}, sparse("sub"), sparse("a"), sparse("book"), sparse("new"))
 	assert.Equal(t, map[string]string{"docs": "docs", "sub": "docs/sub", "a": "docs/a.txt"}, remoteStatePathsByID(t, mgr))
@@ -94,7 +93,7 @@ func TestCommitObservation_ASparseReportKeepsWhatItLeavesOut(t *testing.T) {
 	assert.Equal(t, int64(1), a.Size)
 	assert.Equal(t, "2", a.ETag)
 
-	entry, _, known, err := remoteEntryTx(t.Context(), mgr.db, "new")
+	entry, known, err := remoteEntryTx(t.Context(), mgr.db, "new")
 	require.NoError(t, err)
 	assert.Equal(t, []any{unplaced, "new", true}, []any{entry.Parent, entry.Name, known})
 
@@ -103,7 +102,7 @@ func TestCommitObservation_ASparseReportKeepsWhatItLeavesOut(t *testing.T) {
 	named := sparse("new")
 	named.Name, named.ParentUnknown = "new.txt", false
 	commitWindow(t, mgr, syncdomain.ContentFilterConfig{}, named, named)
-	entry, _, _, err = remoteEntryTx(t.Context(), mgr.db, "new")
+	entry, _, err = remoteEntryTx(t.Context(), mgr.db, "new")
 	require.NoError(t, err)
 	assert.Equal(t, []any{unplaced, "new.txt"}, []any{entry.Parent, entry.Name})
 
@@ -169,9 +168,9 @@ func TestSaveAnswers_NotFoundWhereItIsLeftAloneIsNoDelete(t *testing.T) {
 		missing string
 		stays   bool
 	}{{"deep", true}, {"in", true}, {"vault", false}} {
-		_, err := mgr.SaveAnswers(t.Context(), driveid.New(syncfixture.TestDriveID), map[syncdecide.Read]*syncdecide.Entry{{Ref: step.missing}: nil})
+		_, err := mgr.SaveAnswers(t.Context(), map[syncdecide.Read]*syncdecide.Entry{{Ref: step.missing}: nil})
 		require.NoError(t, err)
-		_, _, known, err := remoteEntryTx(t.Context(), mgr.db, "deep")
+		_, known, err := remoteEntryTx(t.Context(), mgr.db, "deep")
 		require.NoError(t, err)
 		assert.Equal(t, step.stays, known, "%s is not found", step.missing)
 	}
@@ -184,7 +183,7 @@ func TestSaveAnswers_TheNewestAnswerAboutAnItemStands(t *testing.T) {
 	older := &syncdecide.Entry{Ref: "x", Name: "older", Type: syncdomain.ItemTypeFile}
 	newer := &syncdecide.Entry{Ref: "x", Name: "newer", Type: syncdomain.ItemTypeFile}
 	for range 20 { // a map has no order
-		_, err := mgr.SaveAnswers(t.Context(), driveid.New(syncfixture.TestDriveID), map[syncdecide.Read]*syncdecide.Entry{
+		_, err := mgr.SaveAnswers(t.Context(), map[syncdecide.Read]*syncdecide.Entry{
 			{Name: "older"}: older, {Name: "newer"}: newer, {Ref: "x"}: newer,
 		})
 		require.NoError(t, err)

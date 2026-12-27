@@ -11,7 +11,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -912,7 +911,7 @@ func (p *placement) release(ctx context.Context, i int) error {
 
 // remoteAt is the drive's own item that OneDrive has at the path at, if any.
 func (p *placement) remoteAt(ctx context.Context, at string) (*syncdomain.RemoteStateRow, bool, error) {
-	row, known, err := p.store.GetRemoteStateByPath(ctx, at, driveid.ID{})
+	row, known, err := p.store.GetRemoteStateByPath(ctx, at)
 	if err != nil {
 		return nil, false, fmt.Errorf("sync: read what is at a shared folder's place on OneDrive: %w", err)
 	}

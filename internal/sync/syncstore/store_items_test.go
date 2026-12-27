@@ -202,7 +202,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 		d.parts++
 	}
 	if d.unlisted != nil {
-		_, err := d.SaveAnswers(ctx, driveid.New(itemTestDrive), o.Answers)
+		_, err := d.SaveAnswers(ctx, o.Answers)
 		require.NoError(d.t, err)
 	}
 	require.NoError(d.t, d.SaveDecision(ctx, decision))
@@ -214,7 +214,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 			require.NoError(d.t, d.NoteStep(ctx, step, noteOf(step, &step.Source.Facts, d.tick())))
 			result := d.carryOut(step)
 			kept := d.keeps && step.Kind == syncdecide.Delete && step.Type == syncdomain.ItemTypeFolder
-			require.NoError(d.t, d.CommitStep(ctx, &StepCommit{Step: step, Result: result, DriveID: driveid.New(itemTestDrive), Kept: kept}))
+			require.NoError(d.t, d.CommitStep(ctx, &StepCommit{Step: step, Result: result, Kept: kept}))
 			ran++
 			if kept {
 				work.Done(step, nil)
@@ -398,7 +398,7 @@ func (d *itemDrive) changeHere() {
 
 func (d *itemDrive) rowsThere() []syncdomain.RemoteStateRow {
 	d.t.Helper()
-	rows, err := d.ListRemoteState(d.t.Context())
+	rows, err := d.ListRemoteStateForTest(d.t.Context())
 	require.NoError(d.t, err)
 
 	return rows
@@ -460,7 +460,7 @@ func (d *itemDrive) observe(events ...syncdomain.ObservedItem) {
 func (d *itemDrive) list(covers syncdomain.Extent, items ...syncdomain.ObservedItem) ObservedWindow {
 	d.t.Helper()
 	did, err := d.CommitObservationWindow(d.t.Context(), &ObservationWindow{
-		Items: items, Covers: covers, Cursor: "listed", DriveID: driveid.New(itemTestDrive),
+		Items: items, Covers: covers, Cursor: "listed",
 	})
 	require.NoError(d.t, err)
 
@@ -760,7 +760,7 @@ func TestCommitObservationWindow_AListingOfEverythingReplacesTheTree(t *testing.
 	did := d.list(syncdomain.ExtentWhole, fileThere("in", "dir", "in"), fileThere("stays", "", "stays"))
 	assert.Equal(t, ObservedWindow{Changed: true, FullCheckMoved: true}, did)
 	assert.Equal(t, []string{"stays"}, d.pathsThere())
-	_, _, known, err := remoteEntryTx(t.Context(), d.db, "in")
+	_, known, err := remoteEntryTx(t.Context(), d.db, "in")
 	require.NoError(t, err)
 	assert.True(t, known)
 	state, err := d.ReadObservationState(t.Context())
@@ -799,7 +799,6 @@ func TestStoreItems_AFolderKeptHereDoesNotGoUpAgain(t *testing.T) {
 // it is gone later is a delete.
 func TestSaveAnswers_WhatOneDriveLostGoesUpAgain(t *testing.T) {
 	t.Parallel()
-	drive := driveid.New(itemTestDrive)
 	dir, in := folderThere("dir", "", "dir"), fileThere("f", "dir", "f")
 	gone := dir
 	gone.IsDeleted = true
@@ -808,7 +807,7 @@ func TestSaveAnswers_WhatOneDriveLostGoesUpAgain(t *testing.T) {
 	}
 	read := func(answer *syncdecide.Entry, forgets bool) func(*itemDrive) {
 		return func(d *itemDrive) {
-			forgot, err := d.SaveAnswers(d.t.Context(), drive, map[syncdecide.Read]*syncdecide.Entry{{Ref: "dir"}: answer})
+			forgot, err := d.SaveAnswers(d.t.Context(), map[syncdecide.Read]*syncdecide.Entry{{Ref: "dir"}: answer})
 			require.NoError(d.t, err)
 			assert.Equal(d.t, forgets, forgot)
 		}
@@ -907,11 +906,11 @@ func TestStoreItems_AnItemWithoutAnIDChangesNothingInTheTree(t *testing.T) {
 				Step: &syncdecide.Step{
 					Kind: syncdecide.Delete, Item: 7, Type: noID.Type, Side: syncdecide.OneDrive, Before: noID.Sides[syncdecide.OneDrive],
 				},
-				Result: &syncdecide.Result{At: 5}, DriveID: driveid.New(syncfixture.TestDriveID),
+				Result: &syncdecide.Result{At: 5},
 			})
 		}, "has no ID"},
 		"a direct read": {func(d *itemDrive) error {
-			_, err := d.SaveAnswers(t.Context(), driveid.New(syncfixture.TestDriveID), map[syncdecide.Read]*syncdecide.Entry{{}: nil})
+			_, err := d.SaveAnswers(t.Context(), map[syncdecide.Read]*syncdecide.Entry{{}: nil})
 			return err
 		}, ""},
 		"a live read": {func(d *itemDrive) error { return d.ForgetRemoteItem(t.Context(), "") }, ""},
@@ -1176,15 +1175,12 @@ func TestStoreItems_AnItemReadsBackAsItWasSaved(t *testing.T) {
 	file, found := synced.GetByPath("d/agreed")
 	require.True(t, found, "it is synced where both sides agreed")
 	assert.Equal(t, "id", file.ItemID)
-	assert.Equal(t, "folder", file.ParentID)
 	assert.Equal(t, "hash here", file.LocalHash)
 	assert.Empty(t, file.RemoteHash, "OneDrive gave no hash")
-	assert.False(t, file.RemoteSizeKnown, "nor a size")
 	assert.Equal(t, int64(11), file.LocalBirthTime)
 	none, found := synced.GetByPath("empty")
 	require.True(t, found)
 	assert.True(t, none.LocalSizeKnown, "zero bytes is a known size")
-	assert.True(t, none.RemoteSizeKnown)
 	assert.Zero(t, none.LocalSize)
 }
 
@@ -1229,7 +1225,7 @@ func TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testing
 		{"the note of a step", func() error { return store.NoteStep(ctx, step, noteOf(step, &held.Facts, 2)) }, []string{"b"}},
 		{"a step", func() error {
 			return store.CommitStep(ctx, &StepCommit{
-				Step: step, Result: &syncdecide.Result{Facts: held.Facts, Version: 1, At: 3}, DriveID: driveid.New(itemTestDrive),
+				Step: step, Result: &syncdecide.Result{Facts: held.Facts, Version: 1, At: 3},
 			})
 		}, []string{"b"}},
 	} {
@@ -1291,16 +1287,16 @@ func TestStoreItems_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 	store := openStoreAt(t, filepath.Join(t.TempDir(), "state.db"))
 	ctx, drive := t.Context(), driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: drive, ItemID: "a", ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
+		{ItemID: "a", ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
 	}, "link", drive))
 
-	_, err := store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{{Name: "b.txt"}: nil})
+	_, err := store.SaveAnswers(ctx, map[syncdecide.Read]*syncdecide.Entry{{Name: "b.txt"}: nil})
 	require.NoError(t, err)
-	rows, err := store.ListRemoteState(ctx)
+	rows, err := store.ListRemoteStateForTest(ctx)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 
-	_, err = store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{
+	_, err = store.SaveAnswers(ctx, map[syncdecide.Read]*syncdecide.Entry{
 		{Ref: "twin"}: {Ref: "twin", Name: "a.txt", Type: syncdomain.ItemTypeFile, Facts: syncdecide.Facts{ID: "twin", Size: 2}},
 	})
 	require.NoError(t, err)

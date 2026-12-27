@@ -309,13 +309,9 @@ rows. Sync visibility is applied by local observation for `local_state`, by a
 look for `remote_tree`, and by remote watch wake optimization after raw
 observation progress has been committed.
 
-Each `remote_tree` row persists the true owning remote `drive_id` seen during
-observation. `observation_state.content_drive_id` identifies the remote drive
-for the mounted content root that owns the DB and cursor; it is not the
-durable owner of every remote row. If a later observation corrects a row's
-owning `drive_id` without changing path/hash/mtime metadata,
-`CommitObservation()` still updates the stored row owner, so execution reads
-the repaired one.
+`observation_state.content_drive_id` identifies the remote drive for the mounted
+content root that owns the DB and cursor. A row of `remote_tree` names no drive:
+every request for an item goes to that one.
 
 Local observation writes belong to `local_state`. Full scans replace the entire
 `local_state` snapshot in one transaction, including filesystem identity for
@@ -626,10 +622,6 @@ Read-only store helpers are intentionally narrow:
 - derived read helpers that compose only those durable authorities into
   query-scoped debug views such as per-path truth availability
 
-`remote_state` reads return the durable per-row `drive_id` of
-`remote_tree`. Fallback content drive IDs exist only for empty stores or absent per-row
-durable state and must not overwrite a stored row owner on read.
-
 `status` composes directly from those authorities plus counts derived from
 `synced` and `remote_state`. The store must not own grouping or rendering
 policy for `status` or watch summaries, and it keeps no last-sync history table.
@@ -689,26 +681,28 @@ The inspector opens the store `mode=ro` and `query_only` and takes no lock: a
 reader runs beside a live engine. Every writer outside an engine holds the
 store lock first (sync-engine.md, Sync root and store ownership).
 
-`DriveStatusSnapshot.RemoteDriftItems` (status "Remote changes") uses the
-content test `sqlRemoteContentChanged` (`store_inspect.go`): folders differ only by path
-or type, and a file by its hash when both sides have one, else by a size both
-know, its mtime when neither has a hash, and its eTag. Synced state stores no folder mtime, so comparing folder times counted every
-remote folder as drift on a converged drive (R-2.10.48). The rows are read,
+`DriveStatusSnapshot.RemoteDriftItems` (status "Remote changes") counts the
+items of `remote_state` that are new, at another path or of another type, those
+gone from it, and the files whose content changed. What a content change is, the
+decision alone says (`contentChanged` in `syncdecide`): it gives the side of the
+item another version, and the `synced` view's `remote_changed` and
+`local_changed` compare that with the version both sides agreed on. A comparison
+of hashes here would be a second rule: the view shows the agreed hash of a side
+only while that side still has it, so an edit that a one-way sync may not carry
+over would stop counting with the plan that found it
+(`TestDriveStatusSnapshot_AnEditTheModeHoldsBackKeepsCounting`). A folder's times
+are never compared (R-2.10.48). The rows are read,
 not counted, and `ReadDriveStatusSnapshot` keeps those the drive's
 `ContentFilterConfig` makes `Visible`: a drive limited by `included_dirs` observes the
 whole account's change list, and counting it all reported thousands of pending
 remote changes forever (`TestReadDriveStatusSnapshot_RemoteDriftCountsOnlyTheSyncScope`).
 
 `DriveStatusSnapshot.LocalDriftItems` (status "Local changes") is the local
-half, by `sqlLocalContentChanged`: a `local_state` row without a
-synced row, a synced row without a `local_state` row, a type change, or a
-file whose hash differs (size and mtime decide only when neither side has a
-hash); folders differ by presence or type alone and the root row is not an
-item. In watch mode `local_state` is live truth, so an edit counts from the
-moment the observer commits it until its upload lands, and the drive is
-`syncing` or `pending` rather than `up_to_date` while the engine still owes a
-plan or a transfer for it (R-2.10.50). Without it, 300 committed edits whose
-plan a livelocked watch loop never dispatched would read as "Up to date" for an hour
+half, by the same rule: a `local_state` row without a synced row, a synced row
+without a `local_state` row, a type change, or a file whose content changed; the
+root row is not an item. An edit counts from the decision after the scan that
+finds it until its upload lands, and the drive is `syncing` or `pending` rather
+than `up_to_date` while the engine still owes a transfer for it (R-2.10.50)
 (`TestReadDriveStatusSnapshot_LocalDriftUsesTheDecisionsContentTest`).
 
 `ReadDriveStatusSnapshot` reads the whole snapshot in one read

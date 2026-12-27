@@ -40,7 +40,7 @@ func syncedTwinScanRoot(t *testing.T) (string, syncdomain.SyncedState, syncdomai
 	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: row.Path, DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: "synced-file", ItemType: syncdomain.ItemTypeFile,
 		LocalHash: row.Hash, RemoteHash: row.Hash, LocalSize: row.Size, LocalSizeKnown: true,
-		RemoteSize: row.Size, RemoteSizeKnown: true, LocalMtime: row.Mtime, LocalCtime: row.Ctime,
+		LocalMtime: row.Mtime, LocalCtime: row.Ctime,
 		LocalDevice: row.LocalDevice, LocalInode: row.LocalInode, LocalBirthTime: row.LocalBirthTime,
 		LocalHasIdentity: row.LocalHasIdentity,
 	})
@@ -194,7 +194,7 @@ func syncedFolderTwinScanRoot(t *testing.T, withIdentity bool) (string, syncdoma
 		entry := &syncdomain.SyncedEntry{
 			Path: row.Path, DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: "id-" + row.Path, ItemType: row.ItemType,
 			LocalHash: row.Hash, RemoteHash: row.Hash, LocalSize: row.Size, LocalSizeKnown: true,
-			RemoteSize: row.Size, RemoteSizeKnown: true, LocalMtime: row.Mtime, LocalCtime: row.Ctime,
+			LocalMtime: row.Mtime, LocalCtime: row.Ctime,
 		}
 		if withIdentity || row.ItemType == syncdomain.ItemTypeFile {
 			entry.LocalDevice, entry.LocalInode, entry.LocalBirthTime = row.LocalDevice, row.LocalInode, row.LocalBirthTime

@@ -394,7 +394,7 @@ func TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive(t *te
 		t.Helper()
 		require.NoError(t, eng.store.CommitObservation(t.Context(), items, "", eng.driveID))
 	}
-	commit(syncdomain.ObservedItem{DriveID: eng.driveID, ItemID: "sub", Name: "new", ItemType: syncdomain.ItemTypeFolder})
+	commit(syncdomain.ObservedItem{ItemID: "sub", Name: "new", ItemType: syncdomain.ItemTypeFolder})
 
 	events := eng.remoteSource(&eng.hooks).sharedFolderItems([]graph.Item{
 		{ID: "b", Name: "b.txt", ParentID: "sub", DriveID: eng.driveID},
@@ -402,7 +402,7 @@ func TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive(t *te
 
 	require.Len(t, events, 1)
 	require.NoError(t, eng.store.CommitObservation(t.Context(), events, "", eng.driveID))
-	row, _, err := eng.store.GetRemoteStateByID(t.Context(), eng.driveID, "b")
+	row, _, err := eng.store.GetRemoteStateByID(t.Context(), "b")
 	require.NoError(t, err)
 	assert.Equal(t, "new/b.txt", row.Path)
 }

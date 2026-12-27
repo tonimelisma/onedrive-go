@@ -105,7 +105,7 @@ func ownSyncedFolder(t *testing.T, eng *testEngine, name, synced, online string)
 		LocalHasIdentity: true,
 	}}, "")
 	item := syncdomain.ObservedItem{
-		DriveID: eng.driveID, ItemID: ownFolderItemID, Name: online, ItemType: syncdomain.ItemTypeFolder,
+		ItemID: ownFolderItemID, Name: online, ItemType: syncdomain.ItemTypeFolder,
 	}
 	if online == "" {
 		item.Name, item.IsDeleted = synced, true

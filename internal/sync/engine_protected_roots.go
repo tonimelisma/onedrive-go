@@ -9,7 +9,6 @@ import (
 	"slices"
 	stdsync "sync"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -113,7 +112,7 @@ func (s *protectedRootSet) onlinePath(
 	if entry, ok := bl.GetByID(place.ParentItemID); ok {
 		return path.Join(entry.Path, place.Name), true, nil
 	}
-	row, ok, err := s.store.GetRemoteStateByID(ctx, driveid.ID{}, place.ParentItemID)
+	row, ok, err := s.store.GetRemoteStateByID(ctx, place.ParentItemID)
 	if err != nil {
 		return "", false, fmt.Errorf("sync: read the folder a shortcut is in: %w", err)
 	}

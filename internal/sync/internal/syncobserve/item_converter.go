@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"log/slog"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -17,8 +16,7 @@ import (
 // reported, and what the report leaves out is said to be left out
 // (syncdomain.ObservedItem). One converter reads one window.
 type itemConverter struct {
-	driveID driveid.ID
-	logger  *slog.Logger
+	logger *slog.Logger
 	// rootID is the ID of the synced folder: given for a shared folder, and
 	// for a whole drive learned from the window (wholeDrive).
 	rootID     string
@@ -36,8 +34,8 @@ type itemConverter struct {
 
 // ConvertSharedFolder converts a listing, or a window of changes, of the
 // shared folder rootID.
-func ConvertSharedFolder(logger *slog.Logger, driveID driveid.ID, rootID string, items []graph.Item) []syncdomain.ObservedItem {
-	c := itemConverter{driveID: driveID, logger: logger, rootID: rootID}
+func ConvertSharedFolder(logger *slog.Logger, rootID string, items []graph.Item) []syncdomain.ObservedItem {
+	c := itemConverter{logger: logger, rootID: rootID}
 	c.add(items)
 	c.logWindow("sorted the items of a shared folder", len(items))
 
@@ -87,13 +85,10 @@ func (c *itemConverter) finish() []syncdomain.ObservedItem {
 
 func (c *itemConverter) convert(item *graph.Item) syncdomain.ObservedItem {
 	observed := syncdomain.ObservedItem{
-		DriveID: item.DriveID, ItemID: item.ID, ParentID: item.ParentID, Name: namekey.Stored(item.Name),
+		ItemID: item.ID, ParentID: item.ParentID, Name: namekey.Stored(item.Name),
 		ItemType: classifyItemType(item), Hash: item.QuickXorHash, Size: item.Size, SizeUnknown: item.Size < 0,
 		Mtime: syncdomain.StoredTimeNano(item.ModifiedAt), ETag: item.ETag, IsDeleted: item.IsDeleted,
 		ParentUnknown: item.ParentID == "", TypeUnknown: item.TypeFacetMissing,
-	}
-	if observed.DriveID.IsZero() {
-		observed.DriveID = c.driveID
 	}
 	if item.IsDeleted {
 		return observed

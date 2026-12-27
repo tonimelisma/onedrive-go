@@ -24,50 +24,13 @@ type storeInspector struct {
 	hooks Hooks
 }
 
-// Whether one side's file has other content than both sides last agreed on.
-const (
-	// sqlLocalContentChanged compares l (local_state) with b (the synced state).
-	sqlLocalContentChanged = `CASE
-		WHEN COALESCE(b.local_has_identity, 0) = 1 AND COALESCE(l.local_has_identity, 0) = 1
-			AND NOT ` + sqlSameLocalEntryL + ` THEN
-			CASE
-				WHEN COALESCE(b.local_hash, '') <> '' AND COALESCE(l.hash, '') <> ''
-					AND b.local_hash = l.hash
-					AND COALESCE(b.local_size, 0) = COALESCE(l.size, 0) THEN 0
-				ELSE 1
-			END
-		WHEN COALESCE(b.local_hash, '') <> '' OR COALESCE(l.hash, '') <> '' THEN
-			CASE WHEN COALESCE(b.local_hash, '') <> COALESCE(l.hash, '') THEN 1 ELSE 0 END
-		WHEN COALESCE(b.local_size, 0) <> COALESCE(l.size, 0) THEN 1
-		WHEN COALESCE(b.local_mtime, 0) <> COALESCE(l.mtime, 0) THEN 1
-		ELSE 0
-	END`
-	// sqlRemoteSizeChanged and sqlRemoteContentChanged compare r
-	// (remote_state) with b (the synced state). A size OneDrive did not report is
-	// unknown, not zero, and no evidence of an edit (R-2.4.16). Neither is a
-	// hash known on one side only: OneDrive omits it for some items
-	// (zero-byte files on Business, some Office-for-web saves). Size and
-	// eTag decide then, so a lost hash is unknown rather than changed.
-	sqlRemoteSizeChanged    = `(b.remote_size IS NOT NULL AND r.size IS NOT NULL AND b.remote_size <> r.size)`
-	sqlRemoteContentChanged = `CASE
-		WHEN COALESCE(b.remote_hash, '') <> '' AND COALESCE(r.hash, '') <> '' THEN
-			CASE WHEN b.remote_hash <> r.hash THEN 1 ELSE 0 END
-		WHEN ` + sqlRemoteSizeChanged + ` THEN 1
-		WHEN COALESCE(b.remote_hash, '') = '' AND COALESCE(r.hash, '') = ''
-			AND COALESCE(b.remote_mtime, 0) <> COALESCE(r.mtime, 0) THEN 1
-		WHEN COALESCE(b.etag, '') <> COALESCE(r.etag, '') THEN 1
-		ELSE 0
-	END`
-)
-
 // sqlListRemoteDriftItems lists already-observed remote-side differences
 // that are not yet reflected in the synced state, for countVisibleRemoteDrift to
 // count the ones the content filter shows. This is the durable remote half of
 // "not fully converged yet"; exact local-only drift still requires a live scan.
-// The content test is sqlRemoteContentChanged; folders
-// change only by path or type. Folder mtimes are not compared: the synced state never
-// records them, so every remote folder would count as drift on a fully synced
-// drive. A synced item that remote_state lacks and remote_tree has is in
+// Content is changed when the last decision found it so (contentChanged in
+// syncdecide), never by a comparison of its own; folders change only by path or
+// type. A synced item that remote_state lacks and remote_tree has is in
 // something sync leaves alone, and waits for nothing.
 const sqlListRemoteDriftItems = `
 SELECT path, item_type FROM (
@@ -79,7 +42,7 @@ SELECT path, item_type FROM (
 		b.item_id IS NULL OR
 		b.path <> r.path OR
 		b.item_type <> r.item_type OR
-		(r.item_type <> 'folder' AND ` + sqlRemoteContentChanged + ` = 1)
+		(r.item_type <> 'folder' AND b.remote_changed)
 	  )
 	UNION
 	SELECT b.item_id, b.path, b.item_type
@@ -90,12 +53,12 @@ SELECT path, item_type FROM (
 ) remote_drift`
 
 // sqlCountLocalDriftItems counts observed local-side differences that are not
-// yet reflected in the synced state: the local half of "not fully converged yet". In
-// watch mode local_state is live truth, so an edit counts from the moment the
-// observer commits it until its upload lands, and `status` cannot say
-// "Up to date" while the engine still owes a plan or a transfer for it
-// (R-2.10.50). The content test is sqlLocalContentChanged;
-// folders differ only by presence or type. The root row is not an item.
+// yet reflected in the synced state: the local half of "not fully converged yet". An
+// edit counts from the decision that finds it until its upload lands, so
+// `status` cannot say "Up to date" while the engine still owes a transfer for
+// it (R-2.10.50). Content is changed by the same rule as in
+// sqlListRemoteDriftItems; folders differ only by presence or type. The root
+// row is not an item.
 const sqlCountLocalDriftItems = `
 SELECT COUNT(*) FROM (
 	SELECT l.path
@@ -105,7 +68,7 @@ SELECT COUNT(*) FROM (
 	WHERE l.path <> '' AND l.item_type <> 'root' AND (
 		b.path IS NULL OR
 		b.item_type <> l.item_type OR
-		(l.item_type <> 'folder' AND ` + sqlLocalContentChanged + ` = 1)
+		(l.item_type <> 'folder' AND b.local_changed)
 	  )
 	UNION
 	SELECT b.path

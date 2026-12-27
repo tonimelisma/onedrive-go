@@ -41,7 +41,7 @@ func newBootstrapWatchPipelineForTest(
 	bl, err := eng.runStartup(ctx, rt)
 	require.NoError(t, err)
 
-	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Records: &stepRecords{SyncStore: eng.store, driveID: eng.driveID}})
+	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Records: &stepRecords{SyncStore: eng.store}})
 	pool.Start(ctx, workers)
 	t.Cleanup(pool.Stop)
 
@@ -514,7 +514,6 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 
 	require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:  driveID,
 		ItemID:   "blocked-item",
 		Name:     "blocked.txt",
 		ItemType: syncdomain.ItemTypeFile,

@@ -19,19 +19,15 @@ type SkippedItem struct {
 
 // SyncedEntry is what both sides last agreed on for one item, by its path.
 type SyncedEntry struct {
-	Path            string
-	DriveID         driveid.ID
-	ItemID          string
-	ParentID        string
-	ItemType        ItemType
-	LocalHash       string // per-side: handles SharePoint enrichment natively
-	RemoteHash      string // for normal files, LocalHash == RemoteHash
-	LocalSize       int64
-	LocalSizeKnown  bool
-	RemoteSize      int64
-	RemoteSizeKnown bool
-	LocalMtime      int64 // local mtime at sync time (Unix nanoseconds)
-	RemoteMtime     int64 // remote mtime at sync time; zero means unknown
+	Path           string
+	DriveID        driveid.ID
+	ItemID         string
+	ItemType       ItemType
+	LocalHash      string // per-side: handles SharePoint enrichment natively
+	RemoteHash     string // for normal files, LocalHash == RemoteHash
+	LocalSize      int64
+	LocalSizeKnown bool
+	LocalMtime     int64 // local mtime at sync time (Unix nanoseconds)
 	// LocalCtime is the local inode change time at sync time (Unix
 	// nanoseconds); zero means unknown. The hash fast path requires it
 	// unchanged, because an in-place edit can restore the old mtime but
@@ -41,7 +37,6 @@ type SyncedEntry struct {
 	LocalInode       uint64
 	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
 	LocalHasIdentity bool
-	ETag             string
 }
 
 // StoredPathOf turns a path relative to the sync tree, as spelled on disk

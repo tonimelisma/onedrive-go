@@ -488,10 +488,3 @@ func pruneKeptFolderItemsTx(ctx context.Context, tx sqlTxRunner) (int64, error) 
 
 	return changedRows(result), nil
 }
-
-// sqlSameLocalEntryL says that local_state row l and row b are the same entry:
-// the same device and inode, and the same birth time unless either row lacks
-// one (zero): synctree.SameIdentity in SQL. A reused inode number keeps device
-// and inode but not the birth time (R-2.17.1).
-const sqlSameLocalEntryL = `(l.local_device = b.local_device AND l.local_inode = b.local_inode` +
-	` AND (l.local_birth_time = 0 OR b.local_birth_time = 0 OR l.local_birth_time = b.local_birth_time))`

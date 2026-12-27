@@ -100,7 +100,7 @@ func TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow(t *testing.T) {
 			require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
 			work := newFileUploadAction("empty.txt").Work()
 			work.Step.Item, work.Step.To, work.DriveID = item.Key, here.Place, driveid.New(syncfixture.EngineTestDriveID)
-			records := &stepRecords{SyncStore: store, driveID: work.DriveID}
+			records := &stepRecords{SyncStore: store}
 			pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: records})
 
 			pool.ExecuteStepForTest(actionCtx, work)
@@ -162,9 +162,12 @@ func TestRunOnce_ClaimedZeroByteFileThenRemoteMtimeChangeIsARemoteChange(t *test
 	// recorded; absorbed by a record, the pass had nothing to do.
 	report := runScenarioPass(t, h.eng)
 	assert.Equal(t, 0, report.Downloads, "the remote change is planned and applied: %+v", report)
-	synced := releaseSyncedRow(t, h.eng, "empty.txt")
-	assert.Equal(t, touched.ModifiedAt.UnixNano(), synced.RemoteMtime, "sync knows the time OneDrive has now")
-	assert.Equal(t, touched.ETag, synced.ETag)
+	var modified int64
+	var tag string
+	require.NoError(t, syncstoretest.RawDB(t, h.eng.store).QueryRowContext(t.Context(),
+		`SELECT r_mtime, r_etag FROM items WHERE r_id = ?`, created.ID).Scan(&modified, &tag))
+	assert.Equal(t, touched.ModifiedAt.UnixNano(), modified, "sync knows the time OneDrive has now")
+	assert.Equal(t, touched.ETag, tag)
 	h.beginRound(t)
 	h.emptyFilesAllowed = map[string]bool{"empty.txt": true}
 	assertSyncInvariants(t, h)
@@ -640,7 +643,7 @@ func (w *pollWatchTest) poll(t *testing.T, startedAt time.Time, withEvents bool)
 		batch = syncobserve.RemoteObservationBatch{
 			PollStartedAt: startedAt,
 			Observed: []syncdomain.ObservedItem{{
-				DriveID: w.remote.driveID, ItemID: keep.ID, ParentID: "", Name: "keep.txt",
+				ItemID: keep.ID, ParentID: "", Name: "keep.txt",
 				ItemType: syncdomain.ItemTypeFile, Hash: keep.QuickXorHash, Size: keep.Size,
 				Mtime: keep.ModifiedAt.UnixNano(), ETag: `"keep-touched"`,
 			}},

@@ -34,7 +34,7 @@ func orderTestStore(t *testing.T) (*SyncStore, *syncfixture.SyncLockedBuffer) {
 func remoteStatePathsByID(t *testing.T, mgr *SyncStore) map[string]string {
 	t.Helper()
 
-	rows, err := mgr.ListRemoteState(t.Context())
+	rows, err := mgr.ListRemoteStateForTest(t.Context())
 	require.NoError(t, err)
 	paths := make(map[string]string, len(rows))
 	for i := range rows {
@@ -48,7 +48,7 @@ func remoteStatePathsByID(t *testing.T, mgr *SyncStore) map[string]string {
 func obsFile(id, at string) syncdomain.ObservedItem {
 	parentID, name := path.Split(at)
 	return syncdomain.ObservedItem{
-		DriveID: driveid.New(syncfixture.TestDriveID), ItemID: id, ParentID: strings.TrimSuffix(parentID, "/"), Name: name,
+		ItemID: id, ParentID: strings.TrimSuffix(parentID, "/"), Name: name,
 		ItemType: syncdomain.ItemTypeFile, Hash: "h-" + id, Size: 1,
 	}
 }
@@ -60,7 +60,7 @@ func obsFolder(id, at string) syncdomain.ObservedItem {
 }
 
 func obsDeleted(id string) syncdomain.ObservedItem {
-	return syncdomain.ObservedItem{DriveID: driveid.New(syncfixture.TestDriveID), ItemID: id, IsDeleted: true}
+	return syncdomain.ObservedItem{ItemID: id, IsDeleted: true}
 }
 
 func requireNoTransientTwins(t *testing.T, mgr *SyncStore, logs *syncfixture.SyncLockedBuffer) {
@@ -130,7 +130,7 @@ func TestCommitObservation_DeleteAndRecreateSamePathAcrossPages(t *testing.T) {
 	// tombstone, which only comes on a later page.
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
 		obsFolder("photos-2", "Photos"),
-		{DriveID: driveID, ItemID: "p2", ParentID: "photos-2", Name: "a.jpg", ItemType: syncdomain.ItemTypeFile, Hash: "h-p2", Size: 1},
+		{ItemID: "p2", ParentID: "photos-2", Name: "a.jpg", ItemType: syncdomain.ItemTypeFile, Hash: "h-p2", Size: 1},
 		obsDeleted("p1"),
 		obsDeleted("photos-1"),
 	}, "t2", driveID))

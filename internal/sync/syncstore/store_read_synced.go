@@ -64,9 +64,8 @@ func (s *SyncStore) itemsChanged(ctx context.Context) (times int64, err error) {
 	return times, nil
 }
 
-const sqlLoadSyncedState = `SELECT item_id, path, parent_id, item_type,
-		local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime,
-		local_ctime, local_device, local_inode, local_birth_time, local_has_identity, etag
+const sqlLoadSyncedState = `SELECT item_id, path, item_type, local_hash, remote_hash, local_size, local_mtime,
+		local_ctime, local_device, local_inode, local_birth_time, local_has_identity
 		FROM synced`
 
 // loadSyncedEntries reads every synced row runner sees.
@@ -98,51 +97,33 @@ func loadSyncedEntries(ctx context.Context, runner sqlTxRunner, contentDriveID d
 func scanSyncedRow(rows *sql.Rows, contentDriveID driveid.ID) (*syncdomain.SyncedEntry, error) {
 	var (
 		e                syncdomain.SyncedEntry
-		parentID         sql.NullString
 		localHash        sql.NullString
 		remoteHash       sql.NullString
 		localSize        sql.NullInt64
-		remoteSize       sql.NullInt64
 		localMtime       sql.NullInt64
-		remoteMtime      sql.NullInt64
 		localDevice      int64
 		localInode       int64
 		localHasIdentity int
-		etag             sql.NullString
 	)
 
 	err := rows.Scan(
-		&e.ItemID, &e.Path, &parentID, &e.ItemType,
-		&localHash, &remoteHash, &localSize, &remoteSize, &localMtime, &remoteMtime,
-		&e.LocalCtime, &localDevice, &localInode, &e.LocalBirthTime, &localHasIdentity, &etag,
+		&e.ItemID, &e.Path, &e.ItemType, &localHash, &remoteHash, &localSize, &localMtime,
+		&e.LocalCtime, &localDevice, &localInode, &e.LocalBirthTime, &localHasIdentity,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: scanning synced row: %w", err)
 	}
 
 	e.DriveID = contentDriveID
-	e.ParentID = parentID.String
 	e.LocalHash = localHash.String
 	e.RemoteHash = remoteHash.String
-	e.ETag = etag.String
 
 	if localSize.Valid {
 		e.LocalSize = localSize.Int64
 		e.LocalSizeKnown = true
 	}
 
-	if remoteSize.Valid {
-		e.RemoteSize = remoteSize.Int64
-		e.RemoteSizeKnown = true
-	}
-
-	if localMtime.Valid {
-		e.LocalMtime = localMtime.Int64
-	}
-
-	if remoteMtime.Valid {
-		e.RemoteMtime = remoteMtime.Int64
-	}
+	e.LocalMtime = localMtime.Int64
 	e.LocalDevice = uint64(localDevice)
 	e.LocalInode = uint64(localInode)
 	e.LocalHasIdentity = localHasIdentity != 0

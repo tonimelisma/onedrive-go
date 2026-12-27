@@ -116,6 +116,19 @@ func (s *SyncStore) ReplaceLocalStateForTest(
 	return err
 }
 
+// ListRemoteStateForTest returns every item sync sees on OneDrive.
+func (s *SyncStore) ListRemoteStateForTest(ctx context.Context) ([]syncdomain.RemoteStateRow, error) {
+	return collectRows(ctx, s.db, `SELECT `+sqlSelectRemoteStateCols+` FROM remote_state ORDER BY path`, nil,
+		func(rows *sql.Rows) (syncdomain.RemoteStateRow, error) {
+			row, err := scanRemoteStateRow(rows.Scan)
+			if err != nil {
+				return syncdomain.RemoteStateRow{}, fmt.Errorf("syncstore: reading a remote_state row: %w", err)
+			}
+
+			return *row, nil
+		})
+}
+
 // UpsertRetryWorkForTest writes one retry_work row as given (upsertRetryWorkTx).
 func (s *SyncStore) UpsertRetryWorkForTest(ctx context.Context, row *RetryWorkRow) error {
 	return upsertRetryWorkTx(ctx, s.db, row, s.nowFunc())

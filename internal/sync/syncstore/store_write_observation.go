@@ -178,24 +178,15 @@ func (s *SyncStore) commitObservationTx(
 	w *treeWindow,
 	window *ObservationWindow,
 ) (*syncdomain.ObservationState, error) {
-	tx, driveID, events := w.tx, window.DriveID, window.Items
+	tx := w.tx
 	state, err := readObservationStateFromTx(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	if ensureErr := s.ensureContentDriveIDTx(ctx, tx, driveID, state); ensureErr != nil {
+	if ensureErr := s.ensureContentDriveIDTx(ctx, tx, window.DriveID, state); ensureErr != nil {
 		return nil, ensureErr
 	}
-	if driveID.IsZero() {
-		driveID = state.ContentDriveID
-	}
-
-	for i := range events {
-		if events[i].DriveID.IsZero() && !driveID.IsZero() {
-			events[i].DriveID = driveID
-		}
-	}
-	if err := w.apply(ctx, events, window.Covers); err != nil {
+	if err := w.apply(ctx, window.Items, window.Covers); err != nil {
 		return nil, err
 	}
 
