@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -55,5 +56,53 @@ func TestCheckSyncRoot(t *testing.T) {
 		err := CheckSyncRoot(path)
 		require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable)
 		assert.ErrorContains(t, err, says)
+	}
+}
+
+// What happens to the sync folder itself is looked at soon, and not at the next periodic
+// scan, minutes later: until then the watch says nothing of a folder it no longer sees.
+//
+// Validates: R-2.8.13, R-6.2.12
+//
+//stress:repeat
+func TestWatch_AChangeOfTheSyncFolderItselfIsLookedAtSoon(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(dir string) error{
+		"moved away": func(dir string) error { return os.Rename(dir, dir+".old") },
+		"its rights": func(dir string) error { return os.Chmod(dir, 0o500) }, //nolint:gosec // the test's own folder
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := filepath.Join(t.TempDir(), "sync")
+			require.NoError(t, os.Mkdir(dir, 0o700))
+			timers := make(chan capturedTimer, 4)
+			obs := newWatchTestObserver(t, nil, watchObserverTestOptions{
+				AfterFunc: func(delay time.Duration, fn func()) syncdomain.SyncTimer {
+					timers <- capturedTimer{delay: delay, fn: fn}
+					return noopSyncTimer{}
+				},
+			})
+			obs.hooks.WatcherFactory = nil // the system's own watcher says what it sees
+			batches := localBatches(obs, 8)
+			cancel, done := startMockWatch(t, obs, dir)
+			waitForLocalSnapshot(t, batches, "the first scan's snapshot")
+
+			require.NoError(t, change(dir))
+
+			timer := synctest.ReceiveWithin(t, timers, "a look at the sync folder")
+			assert.Equal(t, recoveryScanDelay, timer.delay)
+			timer.fn()
+			if name == "moved away" {
+				err := synctest.ReceiveWithin(t, done, "the watch to end")
+				require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable)
+				cancel()
+
+				return
+			}
+			waitForLocalSnapshot(t, batches, "the look's snapshot")
+			synctest.StopWatch(t, cancel, done)
+		})
 	}
 }

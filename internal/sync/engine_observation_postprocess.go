@@ -2,38 +2,12 @@ package sync
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
-
-type fatalObserverError struct {
-	err error
-}
-
-func (e fatalObserverError) Error() string {
-	return e.err.Error()
-}
-
-func (e fatalObserverError) Unwrap() error {
-	return e.err
-}
-
-func newFatalObserverError(err error) error {
-	if err == nil {
-		return nil
-	}
-
-	return fatalObserverError{err: err}
-}
-
-func isFatalObserverError(err error) bool {
-	var fatal fatalObserverError
-	return errors.As(err, &fatal)
-}
 
 // applyObservation saves a listing of the watch, and has its changes planned.
 func (rt *engineFlow) applyObservation(ctx context.Context, batch *syncobserve.RemoteObservationBatch) error {
@@ -71,7 +45,7 @@ func (rt *engineFlow) applyPoll(ctx context.Context, batch *syncobserve.RemoteOb
 	case ctx.Err() != nil:
 		return err
 	default:
-		return newFatalObserverError(fmt.Errorf("save what a check of OneDrive saw: %w", err))
+		return fmt.Errorf("save what a check of OneDrive saw: %w", err)
 	}
 }
 

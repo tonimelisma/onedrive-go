@@ -313,8 +313,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchReconcileFailureIsFatal(t *tes
 	batch.Findings = rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied)
 
 	err := rt.applyPoll(ctx, &batch)
-	require.Error(t, err)
-	assert.True(t, isFatalObserverError(err))
+	require.ErrorContains(t, err, "save what a check of OneDrive saw")
 }
 
 // Validates: R-2.1.2, R-2.10.4

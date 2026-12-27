@@ -58,18 +58,6 @@ func (flow *engineFlow) mustAssertRefreshBookkeepingCleared(stage string) {
 	}
 }
 
-func (flow *engineFlow) mustAssertObserverExitPhase(
-	shuttingDown bool,
-	stage string,
-) {
-	if !flow.invariantChecksEnabled() {
-		return
-	}
-	if err := flow.assertObserverExitPhase(shuttingDown); err != nil {
-		panic(fmt.Sprintf("%s: %v", stage, err))
-	}
-}
-
 func (flow *engineFlow) assertCurrentInvariants(ctx context.Context) error {
 	if err := flow.assertWatchRuntimeInvariants(); err != nil {
 		return err
@@ -149,16 +137,6 @@ func (flow *engineFlow) assertRefreshBookkeepingCleared() error {
 	}
 
 	return errors.New("draining refresh bookkeeping must be cleared before continuing")
-}
-
-func (flow *engineFlow) assertObserverExitPhase(
-	shuttingDown bool,
-) error {
-	if shuttingDown || !flow.isDraining() {
-		return nil
-	}
-
-	return errors.New("draining runtime must not treat observer exit as fatal outside shutdown")
 }
 
 // assertPersistedInvariants checks what the database does not hold itself:
