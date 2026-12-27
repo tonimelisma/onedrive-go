@@ -69,6 +69,8 @@ type state struct {
 	on     ItemSide
 	// forName says that it waits for the name the other item stands at.
 	forName bool
+	// uses is the name here that a running step has in Work.busy.
+	uses slot
 }
 
 // OpenWork starts carrying out a decision, which it does not change. mode names
@@ -196,13 +198,19 @@ func (w *Work) take() (steps []Step) {
 					continue
 				}
 			}
-			w.busy[step.nameHere()] = at
+			w.run(&step)
 			steps = append(steps, step)
-			w.open[at] = state{kind: s.kind, reason: Running}
 		}
 	}
 
 	return steps
+}
+
+// run marks a step as running, with the name here that it uses.
+func (w *Work) run(step *Step) {
+	at, name := ItemSide{Item: step.Item, Side: step.Side}, step.nameHere()
+	w.open[at] = state{kind: step.Kind, reason: Running, uses: name}
+	w.busy[name] = at
 }
 
 // nameHere is the name on this computer that the step uses. A step on OneDrive
@@ -218,11 +226,13 @@ func (s *Step) nameHere() slot {
 
 // Done records how a step ended. Only what waited for the step is looked at
 // again; Ready has what it freed. A nil result is a step that was refused: a
-// note of it stays, and the next look settles what it may have done.
+// note of it stays, and the next look settles what it may have done. The name
+// that is free again is the one the step started with: a step on OneDrive can
+// have a newer one by now, from a move of its item here that ended meanwhile.
 func (w *Work) Done(step *Step, result *Result) {
 	at := ItemSide{Item: step.Item, Side: step.Side}
 	x := w.by[step.Item]
-	delete(w.busy, step.nameHere())
+	delete(w.busy, w.open[at].uses)
 	if result == nil || result.NameLeft != nil {
 		w.refused[at] = step.Kind
 	}

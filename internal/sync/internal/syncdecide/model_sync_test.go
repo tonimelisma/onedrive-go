@@ -395,6 +395,11 @@ func (m *modelSync) carryOut() (tried int, err error) {
 		}
 		ready = append(ready, m.work.Ready()...)
 	}
+	for _, left := range m.work.Left() {
+		if left.Reason == Running {
+			m.breachf("item %d %v is left as being done, and nothing runs", left.Item, left.Side)
+		}
+	}
 
 	return tried, nil
 }
@@ -508,6 +513,9 @@ func (m *modelSync) idOf(key Key, side Side) (string, bool) {
 //
 //nolint:gocyclo // what is known before each kind of step
 func (m *modelSync) begin(step *runningStep) {
+	// As the engine: an earlier step of the item can have changed what it has.
+	x := m.work.Item(step.Item)
+	step.Before, step.Source = x.Sides[step.Side], x.Sides[step.Side.Other()]
 	for side, s := range m.w.sides {
 		if id, known := m.idOf(step.Item, Side(side)); known && s.things[id] != nil {
 			step.origin = s.things[id].origin

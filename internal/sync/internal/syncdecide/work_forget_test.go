@@ -59,3 +59,34 @@ func TestOpenWork_LeavesTheDecisionAsItIs(t *testing.T) {
 	assert.Len(t, runs[0], 3)
 	assert.Equal(t, runs[0], runs[1])
 }
+
+// Validates: R-2.17.6
+//
+// b was moved here to c, the name OneDrive gave a. b gets a conflict name on
+// both sides, and its move here ends first, so the step on OneDrive knows b by
+// the new name when it ends. The name c is free all the same, and a gets it.
+func TestWork_AStepFreesTheNameItStartedWith(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "a b")
+	p.step("onedrive: mv a c")
+	p.step("here: mv b c")
+	d, err := p.sync.workOut()
+	require.NoError(t, err)
+	w := OpenWork(d, syncdomain.SyncBidirectional)
+	var done []Step
+	for steps := w.Ready(); len(steps) > 0; steps = w.Ready() {
+		for i := range steps {
+			step := &steps[i]
+			x := w.Item(step.Item)
+			step.Before, step.Source = x.Sides[step.Side], x.Sides[step.Side.Other()]
+			w.Done(step, &Result{Version: step.Version, Facts: step.Before.Facts})
+			done = append(done, *step)
+		}
+	}
+	assert.Empty(t, w.Left())
+	require.Len(t, done, 3)
+	assert.Equal(t, []Side{Here, OneDrive, Here}, []Side{done[0].Side, done[1].Side, done[2].Side})
+	assert.Equal(t, "a", done[2].Before.Place.Name)
+	assert.Equal(t, "c", done[2].To.Name)
+}

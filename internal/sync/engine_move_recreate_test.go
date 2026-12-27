@@ -4875,3 +4875,63 @@ func TestRunOnce_AFileInANewFolderAtAMovedFoldersPathWaitsForTheMove(t *testing.
 		})
 	}
 }
+
+// Validates: R-2.17.6
+//
+// A name here that one item leaves goes to the other in the same sync, also
+// when the item that leaves it has a step on OneDrive as well: b, renamed here
+// to the name OneDrive gave a, gets a conflict name on both sides, and an a
+// edited here and renamed on OneDrive is moved here and uploaded. No sync after
+// this one is needed, which a running watch would not make.
+func TestRunOnce_ANameLeftHereIsTakenInTheSameSync(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, local func(string) string, remote *moveScenarioRemote)
+		want   map[string]string
+		items  map[string]string
+	}{
+		{
+			name: "by a file that gets a conflict name",
+			change: func(t *testing.T, local func(string) string, remote *moveScenarioRemote) {
+				t.Helper()
+				remote.moveAt(t, "a", "c")
+				require.NoError(t, os.Rename(local("b"), local("c")))
+			},
+			want:  map[string]string{"c": "a\n", "c.conflict": "b\n"},
+			items: map[string]string{"item-a": "c"},
+		},
+		{
+			name: "by a file edited here and renamed on OneDrive",
+			change: func(t *testing.T, local func(string) string, remote *moveScenarioRemote) {
+				t.Helper()
+				remote.moveAt(t, "a", "c")
+				remote.moveAt(t, "b", "a")
+				require.NoError(t, os.WriteFile(local("a"), []byte("a edited\n"), 0o600))
+			},
+			want:  map[string]string{"a": "b\n", "c": "a edited\n"},
+			items: map[string]string{"item-a": "c", "item-b": "a"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFile(t, "item-a", "root", "a", "a\n")
+			remote.addFile(t, "item-b", "root", "b", "b\n")
+			eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+			tc.change(t, scenarioLocalPath(syncRoot), remote)
+
+			report := runScenarioPass(t, eng)
+			assert.Zero(t, report.LeftForNextSync)
+			assert.Equal(t, tc.want, undated(remote.tree()), "OneDrive")
+			assert.Equal(t, tc.want, undated(harnessLocalTree(t, syncRoot)), "this computer")
+			for item, at := range tc.items {
+				assert.Equal(t, at, remote.pathOf(item), "%s is still the item it was", item)
+			}
+			assert.Empty(t, logs.String(), "no sync logs an error")
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
+}
