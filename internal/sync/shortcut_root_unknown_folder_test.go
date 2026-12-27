@@ -94,35 +94,51 @@ func assertNothingSharedChanged(t *testing.T, remote *moveScenarioRemote) {
 	}
 }
 
-// Validates: R-2.4.22
+// Validates: R-2.4.10, R-2.4.22
 //
-// The user moves a shared folder's folder where the drive's sync does not look.
-// It waits, saying where the folder is, and goes on once it is back.
-func TestRunOnce_ASharedFolderMovedWhereSyncDoesNotLookIsNotDeleted(t *testing.T) {
+// The user moves a shared folder's folder where its shortcut cannot follow: where the
+// drive's sync does not look it waits, and in another shared folder it syncs. It says where
+// the folder is, and nothing is deleted.
+func TestRunOnce_ASharedFolderMovedWhereItsShortcutCannotFollow(t *testing.T) {
 	t.Parallel()
 
-	for name, into := range map[string]string{"an ignored folder": "private", "another shared folder": otherSharedFolder} {
+	for name, moved := range map[string]struct {
+		into  string
+		state syncshortcut.ShortcutRootState
+		says  string
+	}{
+		"an ignored folder": {
+			into: "private", state: syncshortcut.ShortcutRootStateWaiting,
+			says: syncshortcut.FolderOutOfReach.Sentence("private/Team", false),
+		},
+		"another shared folder": {
+			into: otherSharedFolder, state: syncshortcut.ShortcutRootStateActive,
+			says: syncshortcut.WaitsInAnother(otherSharedFolder + "/Team"),
+		},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			remote, eng, syncRoot := syncedSharedFolder(t, "root", nil)
-			if into == otherSharedFolder {
+			if moved.into == otherSharedFolder {
 				shareAnotherOnline(remote)
 				runScenarioPass(t, eng)
 			} else {
-				require.NoError(t, os.Mkdir(filepath.Join(syncRoot, into), 0o700))
+				require.NoError(t, os.Mkdir(filepath.Join(syncRoot, moved.into), 0o700))
 			}
-			require.NoError(t, os.Rename(filepath.Join(syncRoot, "Team"), filepath.Join(syncRoot, into, "Team")))
+			require.NoError(t, os.Rename(filepath.Join(syncRoot, "Team"), filepath.Join(syncRoot, moved.into, "Team")))
 			runScenarioPassTwice(t, eng)
 
 			record := sharedFolderRecord(t, eng, "binding-1")
-			assert.Equal(t, syncshortcut.ShortcutRootStateWaiting, record.State)
-			assert.Equal(t, syncshortcut.FolderOutOfReach.Sentence(into+"/Team", false), record.StateDetail)
+			assert.Equal(t, moved.state, record.State)
+			assert.Equal(t, moved.says, record.StateDetail)
 			assertNothingSharedChanged(t, remote)
 
-			require.NoError(t, os.Rename(filepath.Join(syncRoot, into, "Team"), filepath.Join(syncRoot, "Team")))
+			require.NoError(t, os.Rename(filepath.Join(syncRoot, moved.into, "Team"), filepath.Join(syncRoot, "Team")))
 			runScenarioPass(t, eng)
-			assert.Equal(t, syncshortcut.ShortcutRootStateActive, sharedFolderRecord(t, eng, "binding-1").State)
+			record = sharedFolderRecord(t, eng, "binding-1")
+			assert.Equal(t, syncshortcut.ShortcutRootStateActive, record.State)
+			assert.Empty(t, record.StateDetail)
 		})
 	}
 }

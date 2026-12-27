@@ -35,8 +35,9 @@ type LookOptions struct {
 // ProtectedPath is what a name here is kept for.
 type ProtectedPath struct {
 	// There says that a shared folder's folder is there, and Stays that the
-	// folder it is in is not deleted for it.
-	There, Stays bool
+	// folder it is in is not deleted for it. Fixed says that this drive's sync does
+	// not move it from there.
+	There, Stays, Fixed bool
 }
 
 // LookShortcut is a shared folder's shortcut: its ID, and its name in the folder

@@ -32,6 +32,7 @@ func TestWhatNext(t *testing.T) {
 	t.Parallel()
 
 	missed, covered := lookGaps{missed: map[syncdecide.Read]bool{{Ref: "item"}: true}}, lookGaps{covered: true}
+	blocked := lookGaps{blocked: true}
 	pause := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 	for _, tt := range []struct {
 		name  string
@@ -47,6 +48,7 @@ func TestWhatNext(t *testing.T) {
 		{"a shared folder's place taken", passState{gaps: covered}, nextLookNow},
 		{"a shared folder's place taken, and a failure", passState{gaps: covered, left: leftSteps{failed: 1}}, nextLookNow},
 		{"a shared folder's place taken, steps running", passState{gaps: covered, running: true}, nextLookLater},
+		{"a name taken by a folder no pass moves", passState{gaps: blocked, succeeded: 1}, nextLookLater},
 		{"superseded without progress", passState{superseded: 1, left: leftSteps{undone: 1}}, nextLookNow},
 		{"superseded beside a failure", passState{superseded: 1, left: leftSteps{undone: 1, kept: 1}}, nextLookNow},
 		{"last allowed pass", passState{gaps: missed, succeeded: 1, pass: oneShotMaxPasses - 1}, nextLookNow},

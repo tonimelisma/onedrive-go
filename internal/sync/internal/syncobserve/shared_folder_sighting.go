@@ -29,6 +29,9 @@ func (o *LocalObserver) sawSharedFolder(scan *fullScan, dbRelPath, fsPath string
 	o.observeSetAside(scan, dbRelPath, fsPath)
 	o.reportLeftOut(dbRelPath, seen, nil)
 	root := &seen.shared.Root
+	if root.BindingID == "" || !seen.shared.Proven {
+		scan.sharedFoldersAt = append(scan.sharedFoldersAt, dbRelPath)
+	}
 	if _, known := scan.sharedFoldersSeen[root.ID()]; !seen.shared.Proven || known && dbRelPath != root.LocalPath {
 		return
 	}
@@ -112,7 +115,7 @@ func (l *folderLook) everywhere(ctx context.Context) error {
 }
 
 // into looks through the folder at fsPath. device is that of the folder it is
-// in, and leftOut whether sync leaves out what is in it.
+// in, and leftOut whether every sync leaves out what is in it.
 func (l *folderLook) into(ctx context.Context, fsPath, dbRelPath string, device uint64, leftOut bool, above folderChain) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("syncobserve: look for a shared folder's folder: %w", ctx.Err())
@@ -176,7 +179,8 @@ func (l *folderLook) folder(
 		device = identity.Device
 	}
 
-	leftOut = leftOut || !l.o.entersFolder(dbRelPath, &named)
+	// What is in another shared folder's folder is where that one is, which is known.
+	leftOut = leftOut || named.verdict != entryIsProtectedRoot && !l.o.entersFolder(dbRelPath, &named)
 
 	return l.into(ctx, fsPath, dbRelPath, device, leftOut, chain)
 }

@@ -51,6 +51,10 @@ type ScanResult struct {
 	CrossedMounts []string
 	// SharedFolders is what the scan says of the shared folders' folders.
 	SharedFolders []syncshortcut.FolderSighting
+	// SharedFoldersAt are the stored paths where the walk left out a folder that no record
+	// of the drive's own has there: that of a shared folder beside this one, or one that
+	// may be a shared folder's. Nothing of the drive's can come there.
+	SharedFoldersAt []string
 	// Partials are the partial files of the client's downloads the scan met, by
 	// their stored paths.
 	Partials []string
@@ -129,12 +133,13 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		return ScanResult{}, err
 	}
 	result := ScanResult{
-		Changed:       scan.changed,
-		Rows:          scan.takeRows(),
-		Skipped:       scan.skipped,
-		CrossedMounts: scan.crossedMounts,
-		SharedFolders: sharedFolders,
-		Partials:      scan.partials,
+		Changed:         scan.changed,
+		Rows:            scan.takeRows(),
+		Skipped:         scan.skipped,
+		CrossedMounts:   scan.crossedMounts,
+		SharedFolders:   sharedFolders,
+		SharedFoldersAt: scan.sharedFoldersAt,
+		Partials:        scan.partials,
 	}
 	o.logScanDone(ctx, &result, scan.present, len(scan.jobs))
 

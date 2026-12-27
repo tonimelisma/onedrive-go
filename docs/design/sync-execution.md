@@ -567,6 +567,10 @@ did not see may be the item back again: it supersedes the delete
 (`TestRunOnce_AFolderReplacedByAnotherWithFilesOfTheSameNamesConverges`,
 `TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence`).
 
+Junk in a folder goes with it (`Executor.IsDisposable`), by its name. The folder of a
+shared folder is no junk, whatever its name: another engine syncs it (R-2.4.19;
+`TestExecuteLocalDelete_ASharedFolderNamedLikeJunkIsNotJunk`).
+
 A local folder delete whose only remaining children are hidden by the content
 filter (an ignored directory, a dotfile under `ignore_dotfiles`, junk under
 `ignore_junk_files`) succeeds without

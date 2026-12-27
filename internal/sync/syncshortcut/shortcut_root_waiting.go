@@ -50,6 +50,20 @@ func WaitsForOccupant(localPath string) string {
 	return fmt.Sprintf("Another file or folder is at %s, and neither syncs there; move or rename that one.", localPath)
 }
 
+// WaitsInAnother says that the user put the folder into another shared folder's, where
+// it syncs and its shortcut cannot follow.
+func WaitsInAnother(localPath string) string {
+	return fmt.Sprintf("Its folder here is now at %s, in another shared folder, where its shortcut cannot follow it. "+
+		"What the other one has under that name on OneDrive cannot come here; move it back.", localPath)
+}
+
+// waitsForFolderInIt says that the folder of a removed shared folder has another one's in
+// it, at localPath, and stays around that.
+func waitsForFolderInIt(localPath string) string {
+	return fmt.Sprintf("Its last local changes sync, and its folder here goes once %s, the folder of another shared folder, is out of it.",
+		localPath)
+}
+
 // WaitsForExcluded says where the user's settings keep sync from looking.
 func WaitsForExcluded(localPath string) string {
 	return fmt.Sprintf("Its place is %s, which this drive's settings leave out of the sync.", localPath)

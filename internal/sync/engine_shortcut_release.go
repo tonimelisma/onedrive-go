@@ -335,7 +335,7 @@ func (w *releaseSurveyWalk) entry(stored, onDisk, name string) error {
 		if synced && row.ItemType == syncdomain.ItemTypeFolder {
 			return w.dir(storedPath, diskPath)
 		}
-		if w.exec.IsDisposable(name, true) && w.exec.FindNonDisposable(diskPath) == "" {
+		if w.exec.IsDisposable(diskPath, true) && w.exec.FindNonDisposable(diskPath) == "" {
 			return nil
 		}
 		w.survey.addUnmatched(w.filter, storedPath, syncdomain.ItemTypeFolder)
@@ -346,7 +346,7 @@ func (w *releaseSurveyWalk) entry(stored, onDisk, name string) error {
 			}
 			return nil
 		}
-		if w.exec.IsDisposable(name, false) {
+		if w.exec.IsDisposable(diskPath, false) {
 			return nil
 		}
 		w.survey.addUnmatched(w.filter, storedPath, syncdomain.ItemTypeFile)
