@@ -63,11 +63,10 @@ type engineFlow struct {
 	// savedScopes are the block scopes as the store has them (saveScopes).
 	savedScopes []syncdomain.BlockScope
 
-	// confirmedHeldDeletes is the held set a running watch's user confirmed
-	// (acceptHeldDeleteConfirmation), which the run's next plan releases and
-	// takes (approvedHeldDeletes); nil while no confirmation waits. Owned by
-	// the goroutine that runs the flow.
-	confirmedHeldDeletes []syncdomain.HeldDelete
+	// approved are the deletes the user confirmed in this run (approve) that are
+	// still to be done, as the last decision found them. Owned by the goroutine
+	// that runs the flow.
+	approved map[syncdecide.ItemDelete]bool
 
 	// steps carries out the current plan, nil before the first one starts.
 	// remoteBegan is when the last committed listing of OneDrive began.
@@ -190,6 +189,7 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		cancelRun: func(error) {},
 		runID:     in.runID,
 		gate:      syncexec.NewChangeGate(),
+		approved:  map[syncdecide.ItemDelete]bool{},
 		sched:     syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
 		retryWork: retryWork{rows: make(map[syncdecide.Task]syncstore.RetryWorkRow)},
 

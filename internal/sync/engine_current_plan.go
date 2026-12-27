@@ -306,8 +306,7 @@ func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementSc
 
 // decideAsLookedAt makes the decision that the plan will be made of, to be asked: only
 // what OneDrive answered for it is saved, and none of it is carried out. seen is what the
-// scan before it found. A delete that the user has just confirmed counts as held until
-// the plan has taken the confirmation.
+// scan before it found.
 func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (*syncdecide.Work, error) {
 	return func(ctx context.Context) (*syncdecide.Work, error) {
 		start := flow.deps.now()
@@ -318,7 +317,7 @@ func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (
 		if err != nil {
 			return nil, err
 		}
-		policy, err := flow.itemPolicy(ctx, nil, observation)
+		policy, err := flow.itemPolicy(ctx, observation)
 		if err != nil {
 			return nil, err
 		}
