@@ -139,7 +139,7 @@ func TestSyncStore_ApplyObservationReconcilePlan_DeletesByPreviousIssueType(t *t
 		IssueType: syncdomain.IssueInvalidFilename,
 	})
 
-	tx, err := beginPerfTx(ctx, store.db)
+	tx, err := beginPerfTx(ctx, store.db, store.logger)
 	require.NoError(t, err)
 
 	plan := observationReconcilePlan{

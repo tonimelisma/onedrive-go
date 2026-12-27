@@ -18,7 +18,7 @@ import (
 // a scope that is not among blocks. A scope that is as it was saved keeps its row:
 // writing it anew would date its wait by a clock set back since.
 func (s *SyncStore) SaveScopes(ctx context.Context, blocks []syncdomain.BlockScope, changes []WaitingWork) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return fmt.Errorf("syncstore: beginning to save the block scopes: %w", err)
 	}

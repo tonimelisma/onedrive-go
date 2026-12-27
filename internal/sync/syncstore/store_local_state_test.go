@@ -126,7 +126,7 @@ func TestReplaceLocalState_PersistsFilesystemIdentity(t *testing.T) {
 func changeLocalStateForTest(t *testing.T, store *SyncStore, rows []syncdomain.LocalStateRow, gone []string) {
 	t.Helper()
 
-	tx, err := beginPerfTx(t.Context(), store.db)
+	tx, err := beginPerfTx(t.Context(), store.db, store.logger)
 	require.NoError(t, err)
 	for _, path := range gone {
 		require.NoError(t, deleteLocalStatePrefixTx(t.Context(), tx, path))

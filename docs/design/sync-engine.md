@@ -1906,10 +1906,13 @@ cancellation, because a shutdown must not drop the record of work that
 already happened or skip a cleanup. Every one of them goes through the one
 helper, `syncexec.RunDetachedStoreAccess` (a bound from now) or
 `RunDetachedStoreAccessUntil` (a deadline the caller holds), both on
-`DetachedStoreContext`; only that helper, `DetachedAtStopContext` (below) and
-`SyncStore.Close` detach by hand
+`DetachedStoreContext`; only that helper, `DetachedAtStopContext` (below),
+`SyncStore.Close` and the begin of a store transaction (`beginTx`, `sync-store.md`)
+detach by hand, and no product code of the sync tree makes a context with
+`context.Background` or `context.TODO`
 (`TestDetachedContexts_TheSyncTreeDetachesOnlyThroughTheOneHelper`,
-`TestHandMadeDetaches_NamesTheFunctionOfEachDetach`). Once the run's context
+`TestHandMadeDetaches_NamesTheFunctionOfEachDetach`,
+`TestContextsFromNothing_FindsBothForms`). Once the run's context
 ended, every one of them ends at the stop's one deadline when that comes
 before its own bound: the run marks its context (`withRunStop`,
 `syncexec.WithRunStop`, on the watch's context and on a one-shot pass's, which
@@ -1950,7 +1953,8 @@ plane's stop and close bounds are derived from them
 `context.WithoutCancel` in `internal/sync` or `internal/multisync` production
 code that is not the first argument of `context.WithTimeout`,
 `context.WithDeadline` or their `Cause` forms, except `DetachedAtStopContext`,
-whose deadline is armed at the run's end (R-6.3.9).
+whose deadline is armed at the run's end, and `beginTx`, whose waits the caller's
+context and SQLite's busy timeout bound (R-6.3.9).
 
 The commit of an outcome and the record of a created item fail the action
 they belong to, so both run through `RunDetachedStoreAccess`: its bound
@@ -1988,7 +1992,7 @@ counted in the stop's one warning (`endStopDrain`), not returned as the run's
 failure. A probe of OneDrive already under way at the cancel runs to its end
 or to the stop's deadline, whichever comes first. Its deadline is armed when
 the run's context ends, not in the same expression, so
-`TestDetachedContexts_AlwaysCarryADeadline` names it as its one exception
+`TestDetachedContexts_AlwaysCarryADeadline` names it as an exception
 (`TestLoop_ACompletionAppliedAtTheCancelIsRecorded`,
 `TestLoop_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRunsOut`,
 `TestEngineFlow_ALiveCompletionAppliedAtTheCancelIsRecorded`,

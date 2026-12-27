@@ -250,7 +250,7 @@ func applySchema(ctx context.Context, db *sql.DB) error {
 }
 
 func createSchema(ctx context.Context, db *sql.DB) (err error) {
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, db, nil)
 	if err != nil {
 		return fmt.Errorf("syncstore: begin schema transaction: %w", err)
 	}

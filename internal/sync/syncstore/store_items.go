@@ -39,7 +39,7 @@ const itemColumnCount = 6 + 2*19
 // SaveDecision records what a look showed and a decision makes of it, all of
 // it or none.
 func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return fmt.Errorf("syncstore: beginning to save a decision: %w", err)
 	}

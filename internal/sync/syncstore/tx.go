@@ -5,7 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -27,59 +32,95 @@ type sqlTxRunner interface {
 // perfTx is a store transaction that records itself on the perf collector of
 // the context it began with, once, when it ends: on Commit, whether or not the
 // commit succeeded (database/sql marks the transaction done before it asks the
-// driver to commit, and a commit refused for an ended context leaves the
-// rollback to the context's watcher), or on the Rollback without one. After
+// driver to commit), or on the Rollback without one. After
 // a Commit, the Rollback every store function defers returns sql.ErrTxDone and
 // records nothing. A perfTx belongs to the goroutine that began it, like the
 // function that defers its rollback.
 type perfTx struct {
 	*sql.Tx
+	logger    *slog.Logger
 	collector *perf.Collector
 	startedAt time.Time
 	recorded  bool
-	// ended is the error of the context it began with, nil while that goes on.
-	ended func() error
+	// stopped is the error of the context it began with, nil while that goes on.
+	stopped func() error
 }
 
 // beginPerfTx begins a transaction that writes. It has the store's write lock from
 // here on (sqliteTxLockParam), after a wait for whoever has it that the end of ctx
 // ends too.
-func beginPerfTx(ctx context.Context, db *sql.DB) (*perfTx, error) {
-	return beginPerfTxAs(ctx, db, nil)
+func beginPerfTx(ctx context.Context, db *sql.DB, logger *slog.Logger) (*perfTx, error) {
+	return beginPerfTxAs(ctx, db, logger, nil)
 }
 
 // beginPerfReadTx begins a transaction that writes to temporary tables at most. It
 // waits for no writer.
-func beginPerfReadTx(ctx context.Context, db *sql.DB) (*perfTx, error) {
-	return beginPerfTxAs(ctx, db, &sql.TxOptions{ReadOnly: true})
+func beginPerfReadTx(ctx context.Context, db *sql.DB, logger *slog.Logger) (*perfTx, error) {
+	return beginPerfTxAs(ctx, db, logger, &sql.TxOptions{ReadOnly: true})
 }
 
-func beginPerfTxAs(ctx context.Context, db *sql.DB, opts *sql.TxOptions) (*perfTx, error) {
-	tx, err := db.BeginTx(ctx, opts)
+func beginPerfTxAs(ctx context.Context, db *sql.DB, logger *slog.Logger, opts *sql.TxOptions) (*perfTx, error) {
+	tx, err := beginTx(ctx, db, opts)
 	if err != nil {
-		return nil, fmt.Errorf("begin transaction: %w", err)
+		return nil, err
 	}
 
 	return &perfTx{
 		Tx:        tx,
+		logger:    logger,
 		collector: perf.FromContext(ctx),
 		startedAt: syncdomain.WallNow(),
-		ended:     ctx.Err,
+		stopped:   ctx.Err,
 	}, nil
 }
 
-// Commit fails with the context's error when that has ended. database/sql says
-// only that the transaction is done once its watcher has rolled it back, which
-// would read as a failure of the store where the run was stopped.
+// beginTx begins a transaction that nobody but its caller ends. The end of ctx ends
+// the wait for the connection and for the write lock, and every query run with ctx,
+// which says so. It does not end the transaction: database/sql would roll that back
+// beside the caller, between any two statements, and whatever ran next would say
+// that the transaction is done, or its statement closed, as if the store had failed.
+// No wait is unbounded for that: a commit waits for a lock as long as busy_timeout.
+//
+// A stop that comes after the transaction has begun and before begun() still has
+// database/sql roll it back. That is harmless: ctx has ended by then, so each statement
+// and the commit refuse for that, and the rollback finds the transaction done.
+func beginTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions) (*sql.Tx, error) {
+	begin, stop := context.WithCancel(context.WithoutCancel(ctx))
+	begun := context.AfterFunc(ctx, stop)
+	tx, err := db.BeginTx(beginContext{Context: begin, stopped: ctx.Err}, opts) //nolint:contextcheck // ctx ends it, until begun
+	begun()
+	if err != nil {
+		return nil, fmt.Errorf("begin transaction: %w", err)
+	}
+
+	return tx, nil
+}
+
+// beginContext ends for the reason of the context that ended it, a deadline too.
+type beginContext struct {
+	context.Context //nolint:containedctx // it is that context, with another's error
+	stopped         func() error
+}
+
+func (c beginContext) Err() error {
+	if c.Context.Err() == nil {
+		return nil
+	}
+
+	return c.stopped()
+}
+
+// Commit refuses to begin once the context has ended. A commit that has begun is
+// finished, or fails for a reason of its own.
 func (tx *perfTx) Commit() error {
 	if tx == nil || tx.Tx == nil {
 		return nil
 	}
 
-	err := tx.Tx.Commit()
-	tx.record()
-	if ended := tx.ended(); ended != nil && errors.Is(err, sql.ErrTxDone) {
-		err = ended
+	err := tx.stopped()
+	if err == nil {
+		err = tx.Tx.Commit()
+		tx.record()
 	}
 	if err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
@@ -88,34 +129,28 @@ func (tx *perfTx) Commit() error {
 	return nil
 }
 
-// errTxStopped is a transaction that the end of its context ended first.
-var errTxStopped = errors.New("transaction stopped")
-
-// Rollback fails with errTxStopped and the context's error when that has ended
-// the transaction first, for the same reason as Commit: a query on it said only
-// that it is done.
+// Rollback ends a transaction that was not committed. After a stop, a failure of it is
+// noted and not returned: the stop is all the caller has to know. SQLite rolls back by
+// itself when it interrupts a write, and then has nothing left to roll back.
 func (tx *perfTx) Rollback() error {
 	if tx == nil || tx.Tx == nil {
 		return nil
 	}
 
-	committed := tx.recorded
 	err := tx.Tx.Rollback()
 	tx.record()
-	if ended := tx.ended(); ended != nil && !committed && errors.Is(err, sql.ErrTxDone) {
-		err = fmt.Errorf("%w: %w", errTxStopped, ended)
-	}
-	if err != nil {
+	if err != nil && tx.stopped() == nil {
 		return fmt.Errorf("rollback transaction: %w", err)
+	}
+	if err != nil && !errors.Is(err, sql.ErrTxDone) && !rolledBackAlready(err) {
+		tx.logger.Debug("could not roll back a stopped transaction", slog.Any("error", err))
 	}
 
 	return nil
 }
 
 // finalizeTxRollback reports rollback failures on the function's returned
-// error while still allowing successful commits to suppress sql.ErrTxDone. That
-// a stop ended the transaction is added only where nothing else is known: err
-// that has a reason of its own is no stop.
+// error while still allowing successful commits to suppress sql.ErrTxDone.
 func finalizeTxRollback(err error, tx txRollbacker, action string) error {
 	if tx == nil {
 		return err
@@ -123,10 +158,6 @@ func finalizeTxRollback(err error, tx txRollbacker, action string) error {
 
 	rollbackErr := tx.Rollback()
 	if rollbackErr == nil || errors.Is(rollbackErr, sql.ErrTxDone) {
-		return err
-	}
-
-	if errors.Is(rollbackErr, errTxStopped) && err != nil && !errors.Is(err, sql.ErrTxDone) {
 		return err
 	}
 
@@ -162,3 +193,14 @@ func (tx *perfTx) record() {
 
 	tx.collector.RecordDBTransaction(syncdomain.WallSince(tx.startedAt))
 }
+
+// rolledBackAlready reports whether a rollback failed only because SQLite had made it by
+// itself. It has the general code for that, which says nothing without the sentence.
+func rolledBackAlready(err error) bool {
+	var sqliteErr *sqlite.Error
+
+	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_ERROR &&
+		strings.Contains(sqliteErr.Error(), sqliteNoTransaction)
+}
+
+const sqliteNoTransaction = "no transaction is active"
