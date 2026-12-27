@@ -60,8 +60,7 @@ func storeVersionOf(err error) string {
 		return storeVersionOlder
 	case syncstore.StateStoreIncompatibleReasonNewerVersion:
 		return storeVersionNewer
-	case syncstore.StateStoreIncompatibleReasonOpenFailed,
-		syncstore.StateStoreIncompatibleReasonIncompatibleSchema,
+	case syncstore.StateStoreIncompatibleReasonIncompatibleSchema,
 		syncstore.StateStoreIncompatibleReasonCorrupt:
 		return ""
 	default:

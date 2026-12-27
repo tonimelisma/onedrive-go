@@ -27,7 +27,6 @@ const quickCheckMaxFindings = 5
 type stateStoreIncompatibleReason string
 
 const (
-	StateStoreIncompatibleReasonOpenFailed         stateStoreIncompatibleReason = "open_failed"
 	StateStoreIncompatibleReasonIncompatibleSchema stateStoreIncompatibleReason = "incompatible_schema"
 	StateStoreIncompatibleReasonNewerVersion       stateStoreIncompatibleReason = "newer_version"
 	// StateStoreIncompatibleReasonOlderVersion is reported only by the
@@ -72,8 +71,6 @@ func IsStateStoreIncompatible(err error) bool {
 
 func (r stateStoreIncompatibleReason) Description() string {
 	switch r {
-	case StateStoreIncompatibleReasonOpenFailed:
-		return "its database could not be opened"
 	case StateStoreIncompatibleReasonIncompatibleSchema:
 		return "it was written by an incompatible version of onedrive-go"
 	case StateStoreIncompatibleReasonNewerVersion:
@@ -97,7 +94,8 @@ func (r stateStoreIncompatibleReason) Description() string {
 // store-incompatible error: one a newer version wrote (rebuilding it would
 // throw that version's state away each time an older binary started), one
 // without a readable marker or with another shape at the current generation
-// (nothing says which version wrote it), and a damaged or unreadable one.
+// (nothing says which version wrote it), and a damaged one. A store that cannot be
+// opened for another reason is an ordinary failure: the next start may open it.
 //
 // The caller holds the engine's store lock (acquireEngineLocks in package
 // sync), so no other engine or offline change has the store open while it is
@@ -140,24 +138,19 @@ func OpenEngineSyncStore(
 
 		return nil, failure
 	}
-	// Only an existing store is incompatible. One that cannot be checked is
-	// reported as the failure it is, never steered towards a reset.
-	exists, existsErr := StateDBFamilyExists(dbPath)
-	if existsErr != nil {
-		return nil, errors.Join(err, existsErr)
-	}
-	if !exists {
-		return nil, err
-	}
 
-	reason := StateStoreIncompatibleReasonOpenFailed
+	var reason stateStoreIncompatibleReason
 	switch {
 	case errors.As(err, &generationErr) && !generationErr.IsOlder():
 		reason = StateStoreIncompatibleReasonNewerVersion
 	case errors.Is(err, errIncompatibleSchema):
 		reason = StateStoreIncompatibleReasonIncompatibleSchema
-	case isSQLiteCorruption(err):
+	case isDamagedDatabase(err):
 		reason = StateStoreIncompatibleReasonCorrupt
+	default:
+		// A full disk, no free file handle, a denied right, a lock, a stopped start:
+		// that says nothing about the store, and a reset would only lose it.
+		return nil, err
 	}
 
 	// The error the caller reports is one plain sentence without its cause.
@@ -260,16 +253,21 @@ func (e *quickCheckFindingsError) Error() string {
 // never steers the user to delete their sync state.
 func integrityCheckFailure(err error) error {
 	var findings *quickCheckFindingsError
-	if errors.As(err, &findings) || isSQLiteCorruption(err) {
+	if errors.As(err, &findings) || isDamagedDatabase(err) {
 		return &StateStoreIncompatibleError{Reason: StateStoreIncompatibleReasonCorrupt, Cause: err}
 	}
 
 	return fmt.Errorf("check the sync state DB: %w", err)
 }
 
-// isSQLiteCorruption reports whether err carries SQLITE_CORRUPT, which SQLite
-// can raise while the schema is read at open, before quick_check runs.
-func isSQLiteCorruption(err error) bool {
+// isDamagedDatabase reports whether SQLite says that the file is damaged or no
+// database at all, which it can while the schema is read at open, before quick_check runs.
+func isDamagedDatabase(err error) bool {
 	var sqliteErr *sqlite.Error
-	return errors.As(err, &sqliteErr) && sqliteErr.Code()&sqlitePrimaryResultMask == sqlite3.SQLITE_CORRUPT
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+	code := sqliteErr.Code() & sqlitePrimaryResultMask
+
+	return code == sqlite3.SQLITE_CORRUPT || code == sqlite3.SQLITE_NOTADB
 }
