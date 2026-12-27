@@ -21,17 +21,12 @@ func validateResolved(rd *ResolvedDrive) error {
 		return invalidDrive(rd, fmt.Sprintf("sync_dir must be absolute after expansion, got %q", rd.SyncDir))
 	}
 
-	info, err := localpath.Stat(rd.SyncDir)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return nil
-	case err != nil:
-		return markInvalidConfig(fmt.Errorf("drive %q sync_dir: %w", rd.CanonicalID.String(), err))
-	case !info.IsDir():
-		return invalidDrive(rd, fmt.Sprintf("sync_dir %q exists but is not a directory", rd.SyncDir))
-	default:
+	err := localpath.CheckDir(rd.SyncDir)
+	if err == nil || errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+
+	return markFailedRead(fmt.Errorf("drive %q sync_dir: %w", rd.CanonicalID.String(), err))
 }
 
 // ValidateResolvedForSync is validateResolved for a drive that is about to

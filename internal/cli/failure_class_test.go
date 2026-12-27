@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -206,6 +207,27 @@ func TestMainWithWriters_ConfigErrorExits78(t *testing.T) {
 	assert.Equal(t, exitConfigInvalid, exitCode)
 	assert.Empty(t, stdout.String())
 	assert.Contains(t, stderr.String(), "unknown config key")
+}
+
+// Validates: R-6.6.31, R-6.6.32
+//
+// A disk that did not answer once must not end the service for good, so a
+// watch whose config file could not be read exits 1 and names that reason.
+func TestMainWithWriters_AFailedReadOfTheConfigExits1(t *testing.T) {
+	setTestDriveHome(t)
+	const cfgPath = "/proc/self/mem" // nothing is mapped at its start, so its first read is an I/O error
+	if _, err := os.Stat(cfgPath); err != nil {
+		t.Skip("only Linux has a file whose read fails like that")
+	}
+
+	for _, command := range [][]string{{"sync", "--watch"}, {"sync"}, {"ls", "/"}} {
+		var stdout, stderr bytes.Buffer
+		exitCode := mainWithWriters(append([]string{"--config", cfgPath}, command...), &stdout, &stderr)
+
+		assert.Equal(t, exitFailure, exitCode, "%v", command)
+		assert.Contains(t, stderr.String(), "reading config file "+cfgPath, "%v", command)
+		assert.Contains(t, stderr.String(), syscall.EIO.Error(), "%v", command)
+	}
 }
 
 // Validates: R-6.6.31

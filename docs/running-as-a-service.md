@@ -60,10 +60,10 @@ WatchdogSec=2min
 - **`RestartPreventExitStatus=65 77 78`**: exit 65 means a drive's saved sync
   state needs you (a newer onedrive-go wrote it, or it is damaged; state an
   older version wrote is rebuilt automatically), 77 means sign-in is required
-  and 78 means the configuration is invalid. Restarting cannot fix any of
-  them, so systemd stops trying. Fix the cause (run the newer onedrive-go or
-  `onedrive-go drive reset-sync-state`, `onedrive-go login`, or edit
-  `config.toml`), then `systemctl --user restart onedrive-go`.
+  and 78 means the configuration is invalid, or you have no permission to read
+  it. Restarting cannot fix any of them, so systemd stops trying. Fix
+  the cause (run the newer onedrive-go or `onedrive-go drive reset-sync-state`,
+  `onedrive-go login`, or edit `config.toml`), then `systemctl --user restart onedrive-go`.
 - **`WatchdogSec=2min`**: onedrive-go sends keepalives at half this interval;
   if it hangs, systemd restarts it.
 
