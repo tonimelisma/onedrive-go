@@ -26,8 +26,8 @@ func (rt *engineFlow) applyObservation(ctx context.Context, batch *syncobserve.R
 			return fmt.Errorf("place shared folders: %w", err)
 		}
 	}
-	if (did.Changed || shared.asksForPlan()) && rt.resources.dirtyBuf != nil {
-		rt.resources.dirtyBuf.MarkDirty()
+	if did.Changed || shared.asksForPlan() {
+		rt.markReplanNeeded()
 	}
 
 	return nil
@@ -83,9 +83,7 @@ func (rt *engineFlow) applyFullRefresh(ctx context.Context, batch *syncobserve.R
 // fullRefreshNotSaved has what was saved of a full check planned, and says that
 // the rest was not. The end of the run is no failure.
 func (rt *engineFlow) fullRefreshNotSaved(ctx context.Context, err error) {
-	if rt.resources.dirtyBuf != nil {
-		rt.resources.dirtyBuf.MarkDirty()
-	}
+	rt.markReplanNeeded()
 	if ctx.Err() == nil {
 		rt.deps.logger.Warn("Could not save the result of the full OneDrive check; will retry", slog.Any("error", err))
 	}

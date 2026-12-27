@@ -10,7 +10,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -91,7 +90,7 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(syncfixture.TestLogger(t))
+	noteChangesForTest(rt)
 	ctx := t.Context()
 
 	confirm := func(confirmation syncdomain.HeldDeleteConfirmation) error {
@@ -101,7 +100,7 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 	}
 
 	require.ErrorIs(t, confirm(syncdomain.HeldDeleteConfirmation{Count: 1, Token: "0123456789abcdef"}), ErrNoHeldDeletes)
-	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a refused confirmation asks for no replan")
+	assert.False(t, planAskedForTest(rt), "a refused confirmation asks for no replan")
 
 	held := []syncdomain.HeldDelete{
 		{Path: "Docs/a.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, ItemID: "item-a"},
@@ -112,11 +111,11 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 	require.NoError(t, eng.store.ReplaceHeldDeletes(ctx, held))
 
 	require.ErrorIs(t, confirm(shownBefore), ErrHeldDeletesChanged, "a delete was held after the user looked")
-	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate())
+	assert.False(t, planAskedForTest(rt))
 	assert.Empty(t, rt.approved)
 
 	require.NoError(t, confirm(syncdomain.ConfirmationOf(held)))
-	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a taken confirmation asks for the replan that applies it")
+	assert.True(t, planAskedForTest(rt), "a taken confirmation asks for the replan that applies it")
 
 	assert.Equal(t, map[syncdecide.ItemDelete]bool{
 		{ID: "item-a", From: syncdecide.OneDrive}: true, {ID: "item-b", From: syncdecide.OneDrive}: true,

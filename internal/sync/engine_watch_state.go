@@ -43,6 +43,9 @@ type loopState struct {
 	// failed is the step's failure that ended the run (endAfter), nil for none.
 	failed error
 
+	// changes is what the next plan waits for.
+	changes unplannedChanges
+
 	// look is what the installed plan's look did not settle. Watch replans on
 	// observed changes, and nothing is observed when what is left follows from
 	// the engine's own commits or is something OneDrive did not answer, so the
@@ -73,16 +76,12 @@ type lookState struct {
 }
 
 type watchResources struct {
-	// Dirty debounce buffer. The local observer and the loop mark coarse replan
-	// requests here; the watch loop refreshes snapshots and replans
-	// from SQLite current truth after the debounce window closes.
-	dirtyBuf *syncobserve.DirtyBuffer
-
 	// Observer lifecycle is runtime-owned. startObservers populates these fields
 	// directly; the watch loop nils channels as sources close and tracks how many
 	// observer goroutines still own the shared error stream.
 	observerErrs    <-chan error
 	localScans      <-chan *syncobserve.ScanResult
+	localChanges    <-chan time.Time // when the first change of the sync folder came that the loop has not noted
 	remoteBatches   <-chan syncobserve.RemoteObservationBatch
 	activeObservers int
 
@@ -207,6 +206,7 @@ func (rt *engineFlow) hasPendingReplan() bool {
 
 func (rt *engineFlow) takePendingReplan() {
 	rt.loop.hasPendingReplan = false
+	rt.loop.changes.planned()
 	rt.loop.pendingReplanAt = time.Time{}
 	rt.loop.pendingReplanDrainIdleAt = time.Time{}
 	rt.loop.pendingReplanDrainIdleWorkers = 0
@@ -334,18 +334,6 @@ func (rt *engineFlow) emitRuntimeDebugEvent(
 	rt.deps.emit(event)
 }
 
-// markReplanNeeded says that committed truth changed under the current plan,
-// so the debounce buffer should schedule a replan. A one-shot sync, and a
-// watch until it has started, has no buffer: whatNext reads what its plan came
-// to instead.
-func (rt *engineFlow) markReplanNeeded() {
-	if rt.resources.dirtyBuf == nil {
-		return
-	}
-
-	rt.resources.dirtyBuf.MarkDirty()
-}
-
 func (rt *engineFlow) hasActiveRefresh() bool {
 	return rt.resources.refreshActive
 }
@@ -398,7 +386,7 @@ func (rt *engineFlow) passState() passState {
 // transfers do not keep an unanswered item waiting.
 func (rt *engineFlow) lookAgain() {
 	look := &rt.loop.look
-	if !look.gaps.any() || rt.resources.dirtyBuf == nil || rt.isDraining() {
+	if !look.gaps.any() || rt.loop.changes.quiet == 0 || rt.isDraining() {
 		return
 	}
 	if !rt.canPrepareNow() && !look.at.IsZero() {

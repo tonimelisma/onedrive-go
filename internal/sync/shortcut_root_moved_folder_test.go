@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -379,7 +380,9 @@ func TestWatchRuntime_TheObserversKnowASharedFolderAddedWhileTheyRun(t *testing.
 	rt := testEngineFlow(t, eng)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
-	obs, err := rt.buildWatchLocalObserver(t.Context(), bl, nil)
+	changes := make(chan time.Time, 1)
+	rt.resources.localChanges = changes
+	obs, err := rt.buildWatchLocalObserver(t.Context(), bl, nil, changes)
 	require.NoError(t, err)
 
 	shareSharedFolder(t, eng, syncRoot)

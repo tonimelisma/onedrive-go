@@ -27,7 +27,7 @@ func TestLoop_AScanReplacesLocalTruth(t *testing.T) {
 	})
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 
 	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "stale.txt", ItemType: syncdomain.ItemTypeFile},
@@ -44,7 +44,7 @@ func TestLoop_AScanReplacesLocalTruth(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []syncdomain.LocalStateRow{{Path: "fresh.txt", ItemType: syncdomain.ItemTypeFile, Hash: "fresh"}}, rows)
 
-	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
+	require.True(t, planAskedForTest(rt))
 	assert.Equal(t, 1, eng.collector().Snapshot().LocalObservationFullSnapshotReplacementCount)
 }
 

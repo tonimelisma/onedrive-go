@@ -124,7 +124,7 @@ func TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing(t *testing.T
 
 	setupWatchEngine(t, e)
 	rt := testEngineFlow(t, e)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
+	noteChangesForTest(rt)
 
 	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 

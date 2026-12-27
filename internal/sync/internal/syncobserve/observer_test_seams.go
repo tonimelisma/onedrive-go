@@ -2,10 +2,8 @@ package syncobserve
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -46,9 +44,4 @@ func (o *LocalObserver) MountBoundaryFlagsForTest() map[string]struct{} {
 	}
 
 	return *flags
-}
-
-// NewDirtyBufferForTest is NewDirtyBufferOn with the real clock.
-func NewDirtyBufferForTest(logger *slog.Logger) *DirtyBuffer {
-	return NewDirtyBufferOn(logger, syncdomain.RealClock{})
 }

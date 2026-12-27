@@ -177,7 +177,7 @@ root pkg → internal/cli/ → internal/graphtransport/ → internal/retry/
 
 The sync engine is now snapshot-first:
 
-- observation produces dirty signals and current observation facts
+- observation says that something changed and produces current observation facts
 - SQLite persists current local/remote snapshots, the synced state, observation
   problems, retry work, block scopes, and refresh cadence
 - the store hands out a look: what both sides hold that is not as remembered
@@ -185,8 +185,8 @@ The sync engine is now snapshot-first:
 
 ```
 Remote Observer ──┐
-                  ├──→ Dirty Buffer ──→ refresh snapshots
-Local Observer  ──┘    (debounce/wake)          │
+                  ├──→ Watch Loop ────→ refresh snapshots
+Local Observer  ──┘    (waits for quiet)        │
                                                 ↓
         both sides' trees and what is remembered of each item (SQLite)
                                                 │ look
@@ -209,8 +209,8 @@ Decision records: [ADR 0006](../adr/0006-state-db-is-a-cache.md), [ADR 0010](../
    `observation_state` are the durable authority surfaces. Observation and
    execution rebuild working state from those tables rather than inventing a
    second durable coordinator.
-2. **Dirty buffering is runtime scheduling only.** The runtime uses a buffer to
-   coalesce dirty signals and wake replans, not to define sync truth.
+2. **A change is noted, not described.** The watch loop keeps when the first and
+   the last change came, to choose when to plan, and nothing of what changed.
 3. **One decision per item.** The store remembers what each item was when it was
    last synced, and hands out the part of both sides that is not as remembered.
    `syncdecide` names the items in it, decides where each belongs and orders the

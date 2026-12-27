@@ -65,7 +65,7 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 	pipe := &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
 
 	applied, err := rt.runSteadyStateReplan(ctx, pipe)
@@ -73,7 +73,7 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	require.True(t, applied)
 	require.Len(t, rt.currentOutbox(), 1, "the edit is planned as one upload")
 	require.Equal(t, "make on OneDrive", rt.currentOutbox()[0].Step.String())
-	require.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "installing the plan leaves no dirty signal behind")
+	require.False(t, planAskedForTest(rt), "installing the plan asks for no other")
 
 	// The observer's safety scan of the unchanged tree, exactly as watch
 	// mode produces it: a full scan against the synced state, handed over
@@ -98,9 +98,8 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	// Before the fix the snapshot carried a dirty hint, the debounce flushed
 	// it, and the ready replan retired the admitted upload for a plan that
 	// could only come out identical.
-	if flushed := rt.resources.dirtyBuf.FlushImmediate(); flushed != nil {
-		_, err := rt.handleWatchReplanSignal(ctx, true)
-		require.NoError(t, err)
+	if planAskedForTest(rt) {
+		rt.planChanges()
 	}
 
 	assert.False(t, rt.hasPendingReplan(), "a rescan that changed no committed truth schedules no replan")
@@ -131,20 +130,20 @@ func TestLoop_SkippedFindingsReplanOnlyWhenTheyChange(t *testing.T) {
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 	applyScan(t, rt, &syncobserve.ScanResult{})
-	rt.resources.dirtyBuf.FlushImmediate()
+	planAskedForTest(rt)
 
 	bad := syncdomain.SkippedItem{Path: "docs/bad:name.txt", Reason: syncdomain.IssueInvalidFilename, Detail: "name contains ':'"}
 
 	applyScan(t, rt, &syncobserve.ScanResult{Skipped: []syncdomain.SkippedItem{bad}})
-	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a new finding replans")
+	assert.True(t, planAskedForTest(rt), "a new finding replans")
 
 	applyScan(t, rt, &syncobserve.ScanResult{Skipped: []syncdomain.SkippedItem{bad}})
-	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "the same finding re-reported by the next scan does not")
+	assert.False(t, planAskedForTest(rt), "the same finding re-reported by the next scan does not")
 
 	applyScan(t, rt, &syncobserve.ScanResult{})
-	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a finding that cleared replans")
+	assert.True(t, planAskedForTest(rt), "a finding that cleared replans")
 }
 
 // From the safety scan through the runtime to the dirty mark: the scan that
@@ -160,7 +159,7 @@ func TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 	scans := make(chan *syncobserve.ScanResult, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
 		Synced:       syncfixture.EmptySyncedState(),
@@ -175,14 +174,14 @@ func TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), tree))
 	applyScan(t, rt, sentScan(t, scans))
 	require.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.store))
-	rt.resources.dirtyBuf.FlushImmediate()
+	planAskedForTest(rt)
 
 	require.NoError(t, os.Remove(leftover))
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), tree))
 	applyScan(t, rt, sentScan(t, scans))
 
 	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.store))
-	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "the cleared finding replans")
+	assert.True(t, planAskedForTest(rt), "the cleared finding replans")
 }
 
 // While watching is unavailable, the periodic full scan stands in for both

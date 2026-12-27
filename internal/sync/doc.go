@@ -20,6 +20,6 @@
 //   - observation commit helpers own remote/local snapshot writes
 //   - reduceReadyFrontierStage takes the steps that can run and releases due held work
 //   - applyRuntimeCompletionStage owns exact-action completion mutation
-//   - runLoop owns watch scheduling, coarse dirty-signal intake, and
+//   - runLoop owns watch scheduling, when to plan for what changed, and
 //     shutdown: it cancels in-flight actions, then drains their completions
 package sync

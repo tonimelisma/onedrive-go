@@ -74,8 +74,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	})
 
 	p := &runPipeline{
-		bl:          bl,
-		replanReady: make(chan syncobserve.DirtyBatch),
+		bl: bl,
 	}
 	rt.resources.localScans = make(chan *syncobserve.ScanResult)
 	rt.resources.remoteBatches = make(chan syncobserve.RemoteObservationBatch)

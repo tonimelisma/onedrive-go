@@ -343,10 +343,10 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 	// Seed the synced state matching delta exactly, so nothing is missing.
 
 	ready := setupWatchEngine(t, e)
-	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
+	noteChangesForTest(testEngineFlow(t, e))
 
 	// Full reconciliation always hands observed changes back through the watch
-	// dirty scheduler, even when the later pass reduces them to a no-op. The
+	// loop, even when the later pass reduces them to a no-op. The
 	// important boundary here is "no direct dispatch from the goroutine."
 	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 	waitForRefreshDone(t, t.Context(), e)
@@ -357,8 +357,7 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 	default:
 	}
 
-	batch := testEngineFlow(t, e).resources.dirtyBuf.FlushImmediate()
-	require.NotNil(t, batch, "remote refresh should mark dirty work for the watch loop")
+	require.True(t, planAskedForTest(testEngineFlow(t, e)), "remote refresh should mark dirty work for the watch loop")
 }
 
 // Validates: R-2.8.4
@@ -393,7 +392,7 @@ func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T)
 			clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
 			installManualClockForTestEngine(eng, clock)
 			rt := testEngineFlow(t, eng)
-			rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+			noteChangesForTest(rt)
 			refresh := func() {
 				runFullRemoteRefreshAsyncForTest(t, eng, ctx)
 				waitForRefreshDone(t, ctx, eng)
@@ -402,7 +401,7 @@ func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T)
 			for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
 				refresh()
 				require.Equal(t, clock.Now().Add(wait), rt.resources.refreshAt, "the failed check is due again in %s", wait)
-				assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a failed check asks for no plan")
+				assert.False(t, planAskedForTest(rt), "a failed check asks for no plan")
 				clock.Advance(wait)
 			}
 
@@ -435,7 +434,7 @@ func TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved(t *t
 	ctx := t.Context()
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 	// Take tries once with a context that has ended.
 	ended, end := context.WithCancel(ctx)
 	end()
@@ -469,7 +468,7 @@ func TestRunFullReconciliationAsync_NonBlocking(t *testing.T) {
 	ctx := t.Context()
 
 	setupWatchEngine(t, e)
-	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
+	noteChangesForTest(testEngineFlow(t, e))
 
 	// Call should return immediately — goroutine is blocked in deltaFn.
 	runFullRemoteRefreshAsyncForTest(t, e, ctx)
@@ -545,15 +544,14 @@ func TestRunFullRemoteRefreshAsync_FeedsBuffer(t *testing.T) {
 	ctx := t.Context()
 
 	setupWatchEngine(t, e)
-	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
+	noteChangesForTest(testEngineFlow(t, e))
 
 	// Synced state is empty — delta returns a new file and the watch loop gets
-	// a coarse dirty signal back from the remote refresh.
+	// the wish for a plan back from the remote refresh.
 	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 	waitForRefreshDone(t, t.Context(), e)
 
-	batch := testEngineFlow(t, e).resources.dirtyBuf.FlushImmediate()
-	require.NotNil(t, batch, "dirty scheduler should contain a coarse dirty signal from reconciliation")
+	require.True(t, planAskedForTest(testEngineFlow(t, e)), "the full check asks for a plan")
 }
 
 // Validates: R-2.8.4
@@ -588,7 +586,7 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 	rt := testEngineFlow(t, eng)
 	// A full check is made only once observers run.
 	setWatchPhase(rt, runPhaseWatching)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 
 	rt.resources.refreshAt = eng.nowFunc()
 	_, done := synctest.RunInBackground(t, ctx, func(loopCtx context.Context) error {
@@ -602,9 +600,6 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 		return event.Type == engineDebugEventRemoteRefreshApplied
 	}, "watch loop applied periodic full remote refresh result")
 
-	batch := rt.resources.dirtyBuf.FlushImmediate()
-	require.NotNil(t, batch)
-
 	select {
 	case ta := <-ready:
 		require.Failf(t, "periodic full remote refresh dispatched directly", "unexpected action %s", ta.Path)
@@ -615,6 +610,7 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 	assert.Equal(t, "watch-refresh-token", savedToken)
 
 	synctest.StopWatch(t, cancel, done)
+	assert.True(t, planAskedForTest(rt), "read once the loop no longer runs")
 }
 
 // Validates: R-2.8.3
@@ -666,7 +662,7 @@ func TestRunFullRemoteRefreshAsync_ShutdownAfterCommit(t *testing.T) {
 	})
 
 	setupWatchEngine(t, e)
-	testEngineFlow(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
+	noteChangesForTest(testEngineFlow(t, e))
 
 	runFullRemoteRefreshAsyncForTest(t, e, ctx)
 	waitForRefreshDone(t, ctx, e)
@@ -678,8 +674,7 @@ func TestRunFullRemoteRefreshAsync_ShutdownAfterCommit(t *testing.T) {
 	assert.Equal(t, "shutdown-tok", savedToken,
 		"delta token should be saved — CommitObservation must have succeeded")
 
-	batch := testEngineFlow(t, e).resources.dirtyBuf.FlushImmediate()
-	require.NotNil(t, batch, "shutdown-aware early exit should request a fresh replan")
+	require.True(t, planAskedForTest(testEngineFlow(t, e)), "shutdown-aware early exit should request a fresh replan")
 }
 
 // Validates: R-6.6.14

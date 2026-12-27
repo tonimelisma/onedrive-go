@@ -11,10 +11,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// runSteadyStateReplan is the single steady-state watch replan entry. Dirty
-// batches are scheduler hints only; the actionable set always comes from
-// committed current truth plus durable held-work state, never from the batch
-// payload itself.
+// runSteadyStateReplan is the single steady-state watch replan entry. The
+// actionable set always comes from committed current truth plus durable held-work
+// state; what changed says only when to plan.
 //
 // Failure policy is explicit:
 //   - local observation failure is recoverable and reports applied=false
@@ -40,6 +39,7 @@ func (rt *engineFlow) runSteadyStateReplan(
 	observeStart := rt.deps.now()
 	rt.emitRuntimeDebugEvent(engineDebugEventLocalTruthRefreshStarted, "", 0, replanStart)
 	localResult, gone, err := rt.refreshAndCommitLocalCurrentState(ctx, p.bl)
+	rt.loop.changes.scanned(rt.deps.since(observeStart), rt.deps.now())
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhaseLocalRefresh, observeStart, rt.totalWorkers())
 	if err != nil {
 		return rt.handleSteadyStateLocalRefreshError(ctx, err)
