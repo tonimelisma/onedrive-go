@@ -105,7 +105,7 @@ func DownloadMetadataPolicy() Policy {
 }
 
 // FreshParentPolicy is the retry of a write into a folder OneDrive answers is not
-// there: the create of a new file or folder and the start of a server-side copy.
+// there, or has just changed: the create of a new file or folder and the start of a server-side copy.
 // The folder may have been made a moment ago, or it may really be gone, and the
 // client does not know which, so the budget is the longest a new folder has taken
 // in the live tests, about 32 s, and not VisibilityPolicy's. A permission denial

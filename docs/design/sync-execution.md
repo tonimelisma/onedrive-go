@@ -493,10 +493,12 @@ says that the folder is gone (`remoteParentGone`), which supersedes the step and
 has the next look ask about the folder
 (`TestExecutor_IntoAFolderThatIsGone`). OneDrive's children route can also
 answer 404 for a folder just made, even when the folder can be read by path or
-by ID, so the graph client sends a create again on exactly that answer
+by ID, or 409 `resourceModified`, so the graph client sends a create again on exactly
+those answers
 (`FreshParentPolicy`, about 32 s in all) when sync changed the folder within
 `syncstore.ListingLag`, as making it does (`StepWork.IntoIsNew`); into any other folder the first
-404 is the answer (`graph.WithParentNotNew`). Once a step has heard that a folder
+answer counts (`graph.WithParentNotNew`): a 404 says the folder is gone, and a 409
+`resourceModified` is a transient conflict that the engine tries again. Once a step has heard that a folder
 is gone, the plan's other steps into it end superseded without asking
 (`stepWork.goneThere`, `TestRunOnce_CreatesIntoAFolderThatIsGoneEndAtOnce`,
 `TestRunOnce_CreatesIntoAFolderJustMadeWaitForIt`). After a

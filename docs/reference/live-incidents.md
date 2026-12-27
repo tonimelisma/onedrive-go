@@ -65,6 +65,23 @@ agreed on, today the `synced` view of the store.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261227-01: A folder just made refused a new file in it with `409 resourceModified`
+
+- Status: fixed; graph quirk; first and last seen 2026-12-27
+- Seen: `TestIntegration_RemoveEmptyItem_AfterAbandonedUploadSession` in job
+  161051216912, on pull request #1441.
+- Evidence: the test's folder was made at 09:04:31.085 UTC (201). The create of the first
+  file in it, `POST /items/{folder}/children`, went out a millisecond later and was
+  answered 409 `resourceModified` at 09:04:31.630, request ID
+  `ef669f80-9ce9-4370-910d-06d3decac672`. The folder had a name of its own and nothing
+  else in it.
+- Cause: the children route of a folder just made is not settled yet. It was known to
+  answer 404 `itemNotFound` then (LI-20260405-09); this is another answer to the same request, and only the 404 was sent again.
+- Effect: `put` into a folder just made failed, since a 409 reads as a taken name and no
+  item has it. `mkdir` of a folder in it failed alike. Sync tries again by itself.
+- Fix: the create is sent again on both answers, as quirk `create-in-new-folder`.
+- Promoted docs: [graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes](graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes)
+
 ## LI-20261225-04: Two shortcut tests waited for a clean sync of a drive with another shortcut that leads nowhere
 
 - Status: fixed; test bug; first and last seen 2026-12-25
@@ -3587,7 +3604,7 @@ Current policy (historical note): new files are no longer created through
 `createUploadSession` or a simple upload. `graph.Client.CreateFile` creates
 each one by body (`POST /items/{parent}/children`), and it is that request
 whose fresh-parent `404 itemNotFound` is retried, as quirk
-`child-create-transient-404` (`graph.QuirkChildCreateTransient404`) with
+`create-in-new-folder` (`graph.QuirkCreateInNewFolder`) with
 `retry.FreshParentPolicy()`.
 Promoted docs: [graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes](graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes), [system.md](../design/system.md), [graph-client.md](../design/graph-client.md), [drive-transfers.md](../design/drive-transfers.md), [sync-execution.md](../design/sync-execution.md)
 

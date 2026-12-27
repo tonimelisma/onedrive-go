@@ -954,11 +954,17 @@ and derive its item ID, but the immediate `ls /` against that new mount root
 still returned `404 itemNotFound` on the root item's `/children` route until
 Graph caught up.
 
+The create by body can also be refused with HTTP 409 `resourceModified`: on December 27,
+2026 `POST /items/{folder}/children` answered so half a second after the folder had been
+made, with nothing else at work in it (`request-id:
+ef669f80-9ce9-4370-910d-06d3decac672`, LI-20261227-01). It is a refusal like the 404:
+nothing was created, and no name is taken.
+
 Runtime policy:
 - new files and folders are created by body (`CreateFile`, `CreateFolder`,
   `POST /items/{parent}/children`),
-  and that create retries the exact fresh-parent `404 itemNotFound` case as
-  quirk `child-create-transient-404` with `retry.FreshParentPolicy()` (`9` total
+  and that create retries exactly `404 itemNotFound` and `409 resourceModified` as
+  quirk `create-in-new-folder` with `retry.FreshParentPolicy()` (`9` total
   attempts, `250ms` base, `8s` max, no jitter, about 32 s scheduled). It covers
   the window the old two-stage budget did (a shorter session budget, then a
   simple-upload replay of `7` attempts at up to `8s`) now that every create

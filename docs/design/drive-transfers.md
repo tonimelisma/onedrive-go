@@ -350,10 +350,12 @@ parses the authoritative `nextExpectedRanges` start offset, and resumes from
 that offset. Empty, malformed, or non-forward session replies are treated as
 hard errors instead of guessing.
 
-A read-only shared folder answers a create's `createUploadSession` with the
-correct `403`, and a freshly created parent can briefly answer it with `404
-itemNotFound`; the graph boundary retries only that exact `404` with a bounded
-budget sized for the live convergence window.
+A read-only shared folder answers the create of a file in it with the correct
+`403`. A folder just made can briefly answer it with `404 itemNotFound` or `409
+resourceModified`; the graph boundary retries exactly those two with a bounded
+budget sized for the live convergence window. Neither says that the name is taken,
+so a `put` that meets one replaces nothing
+(`TestPutFile_AFolderJustMadeThatSaysItChangedIsAskedAgain`).
 
 When a zero-byte simple upload succeeds and mtime preservation is required,
 the immediate follow-on `UpdateFileSystemInfo` PATCH can also briefly return

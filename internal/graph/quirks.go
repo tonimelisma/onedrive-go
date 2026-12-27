@@ -19,7 +19,7 @@ import (
 const (
 	QuirkDrivesTokenPropagation        = "drives-token-propagation"
 	QuirkCopyDestinationTransient404   = "copy-destination-transient-404"
-	QuirkChildCreateTransient404       = "child-create-transient-404"
+	QuirkCreateInNewFolder             = "create-in-new-folder"
 	QuirkSimpleUploadMtimeTransient404 = "simple-upload-mtime-transient-404"
 	QuirkDownloadMetadataTransient404  = "download-metadata-transient-404"
 	QuirkRootChildrenTransient404      = "root-children-transient-404"
@@ -148,18 +148,27 @@ func isExactRootChildrenCollectionPath(path string) bool {
 		segments[4] == "children"
 }
 
-func isTransientSimpleUploadMtimeError(err error) (*GraphError, bool) {
+// isUnsettledItemError reports whether OneDrive answered that an item is not there
+// (404 itemNotFound) or that it has changed (409 resourceModified). It answers so for
+// a while about an item just made or written, which it is still working on: a new
+// folder that a child goes into, a file whose time is set after its content (MS-160).
+// Both refuse the request, and neither is about anything the client did.
+func isUnsettledItemError(err error) (*GraphError, bool) {
 	if graphErr, ok := isTransientItemNotFoundError(err); ok {
 		return graphErr, true
 	}
 
-	// The PATCH right after the content write can race the server's own
-	// post-upload processing and answer 409 resourceModified (MS-160); the
-	// item is not in conflict with anything the client did.
-	var conflictErr *GraphError
-	if errors.As(err, &conflictErr) && conflictErr.StatusCode == http.StatusConflict &&
-		conflictErr.HasCode("resourceModified") {
-		return conflictErr, true
+	var graphErr *GraphError
+	if !errors.As(err, &graphErr) || graphErr.StatusCode != http.StatusConflict || !graphErr.HasCode("resourceModified") {
+		return nil, false
+	}
+
+	return graphErr, true
+}
+
+func isTransientSimpleUploadMtimeError(err error) (*GraphError, bool) {
+	if graphErr, ok := isUnsettledItemError(err); ok {
+		return graphErr, true
 	}
 
 	if !errors.Is(err, ErrServerError) {
