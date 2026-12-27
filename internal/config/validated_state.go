@@ -56,7 +56,7 @@ func LoadValidatedState(cfgPath string, logger *slog.Logger) (ValidatedState, []
 		return ValidatedState{}, warnings, markInvalidConfig(err)
 	}
 	if err := validateCatalogDriveOwners(stored); err != nil {
-		return ValidatedState{}, warnings, err
+		return ValidatedState{}, warnings, markInvalidConfig(err)
 	}
 
 	warnings = appendWarnings(warnings, checkDefaultSyncDirsMeetNoManagedFolder(cfg, stored))

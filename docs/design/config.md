@@ -280,7 +280,7 @@ against those facts instead of hard-failing before any purge happens.
 
 - `load.go`: the two config loads over one read, which returns the config and its problems
 - `decoder.go`: the drive sections, read once for strict and lenient loads
-- `failure_class.go`: `ErrInvalidConfig`, the mark of a failure only the configuration can fix
+- `failure_class.go`: `ErrInvalidConfig`, the mark of a failure that lasts until somebody changes the configuration, and the judgment of a failed read
 - `resolver.go`: config-path selection plus single-selection and multi-selection resolution
 - `validator.go`: whole-config validation orchestration
 - `resolved_validator.go`: post-override resolved-drive validation against the local filesystem
@@ -575,7 +575,7 @@ Implements: R-4.8.1, R-4.8.2, R-4.8.3, R-6.4.3
 
 Unknown config keys are fatal errors (`unknown.go`). The toml tags of `Config` and `Drive` are the one list of keys, and one function, `decodeTable`, reads both the top of the file and each drive section by it: it sets each field from the key in the key's own letter case and names every other key. The TOML decoder would also take `LOG_LEVEL`, so a file could hold one setting twice and the writers would not find it (`TestLoad_AKeyInAnotherCaseIsUnknown`); a key it names sets nothing, so the lenient load reads the same from such a file every time (`TestLoadLenient_ANameInAnotherLetterCaseSetsNothing`). An unknown table is named once, whatever it holds (`TestLoad_AnUnknownTableIsNamedOnceWhateverItHolds`). There are no delete-threshold keys: the delete-safety hold uses fixed policy (`TestLoadOrDefault_UnknownKey_DeleteSafetyThresholdsAreNotConfiguration`). Per-drive validation checks sync_dir, filter patterns, size parsing, and drive-specific constraints. Global validation checks log level, transfer workers, and safety thresholds. `checkSyncDirsApart()` refuses two drives whose sync directories are one folder or hold one another; `/` holds every other one (`TestValidateDrives_FilesystemRootOverlapsEveryOtherSyncDir`). `checkSyncDirMeetsNoManagedFolder()` refuses a sync directory and the data directory or the configuration directory, resolved the same way, that are the same folder or contain one another: inside a sync folder the client would upload its own sign-ins and sync state; inside the data folder a sync folder would lie among them. Both ask `nestingOf`, which decides by the resolved paths' text, component by component, and, for a folder that exists, also by what it is (`os.SameFile` against each existing folder above the other path, which need not exist yet), so another spelling of a folder on a volume that ignores letter case is still found (`TestValidateDrives_SyncDirSpelledInAnotherCaseStillMeetsTheDataFolder`, `TestValidateDrives_OneFolderInTwoSpellings`, `TestCheckSyncDirsApart_ComparesWhatTheFoldersAre`, `TestNestingOf_ComparesAnExistingFolderWithAPathNotMadeYet`). The message names both paths, says which holds which and what to change; no ignore rule stands in for it (`TestValidateDrives_SyncDirAndManagedFolderHoldingOneAnotherAreRefused`). Config load checks every configured `sync_dir`, and `ValidateResolvedForSync` checks the folder a resolved drive syncs into, so a drive without a `sync_dir` is checked on its default folder (`TestValidateResolvedForSync_DefaultSyncDirHoldingTheDataFolderIsRefused`). Validation runs at both config load and control-plane startup. `LoadValidatedState`, the lenient load of the commands that print config warnings (`status`, `drive list`, `drive search`, `shared`, `drive add` when it adds a shared folder by name, and `logout`), runs the same check on the default folder of each drive that sets no `sync_dir`, computing the default from the catalog it has just validated, and returns what it finds as warnings in the words of the refusal; a configured `sync_dir` is left to validation, so each drive is warned about once (`TestLoadValidatedState_WarnsOnceAboutASyncDirHoldingTheDataFolder`, `TestStatusCommand_WarnsOnceAboutASyncDirHoldingTheDataFolder`).
 
-`validateResolved` and `ValidateResolvedForSync` treat only `os.ErrNotExist` as an acceptable sync-dir stat result. If the local path is unreadable or the filesystem returns another error, validation fails instead of silently accepting a broken path.
+`validateResolved` and `ValidateResolvedForSync` treat only `os.ErrNotExist` as an acceptable sync-dir stat result. If the local path is unreadable or the filesystem returns another error, validation fails instead of silently accepting a broken path; that failure is `ErrInvalidConfig` when it is about the path itself (`markFailedRead`, `TestASyncDirThatCanBeNoFolderIsInvalid`). `localpath.CheckDir` tells a folder from anything else for them and for the start of the drive.
 
 ### Validation Tiers [verified]
 
@@ -589,15 +589,27 @@ Two loading paths: strict (`LoadOrDefault`) for data commands, lenient (`LoadOrD
 
 Both are one read (`readConfig`, `parseConfig`): it returns the config it could make and the list of everything wrong with the file, drive sections first, in the order of their names. The strict load fails with that list, the lenient one shows it as warnings and keeps the drives it can read, so both name the same problems in the same order on every run (`TestLoad_NamesEveryProblemInOrder`). Each drive table is decoded from the document's `toml.Primitive` (`PrimitiveDecode`), so a type error reports the line in `config.toml` where the bad value is (R-4.1.5). Lenient-load warnings go through `LogWarnings(path, …)`, which puts the config path and the problem in the message itself.
 
-Every failure returned by the exported read, parse, validate and resolve
-entrypoints (`LoadOrDefault`, `LoadOrDefaultLenient`,
-`validateResolved`, `ValidateResolvedForSync`, `ResolveDrive`,
-`ResolveDrives`, `MatchDrive`, and the config-vs-catalog check in
-`LoadValidatedState`) matches `ErrInvalidConfig` (`failure_class.go`). The tag
-wraps the error without changing its text or hiding its chain, and is
-idempotent across entrypoints that call each other. Catalog and token-file
-failures are not tagged. The CLI exits 78 (EX_CONFIG) on it so a service
-manager stops restarting a run that would fail the same way (R-6.6.31).
+A failure matches `ErrInvalidConfig` (`failure_class.go`) when it lasts until
+somebody changes something, and is tagged where that is decided: the parse and
+the validation of the config, the decoding of the catalog
+(`TestACatalogThatWasReadAndRefusedIsInvalid`), the checks of the two against
+each other, the drive match and the check of a resolved drive. The tag wraps
+the error without changing its text or hiding its chain, and is idempotent. The
+CLI exits 78 (EX_CONFIG) on it so a service manager stops restarting a run that
+would fail the same way (R-6.6.31).
+
+A failed read says nothing about the content, so it is not tagged and the
+service tries again (`TestAFailedReadSaysNothingAboutTheConfig`). Only an answer
+about the path itself is, since it lasts until somebody changes it: a denied right
+(`TestADeniedReadLastsUntilSomebodyChangesIt`), something else in the place of the
+file or folder or on the way to it
+(`TestAFolderWhereAFileBelongsLastsUntilSomebodyChangesIt`), a link to itself
+(`TestALinkToItselfLastsUntilSomebodyChangesIt`), and a name that no file can have.
+`markFailedRead` alone judges
+this, for the config file and the catalog through `readManagedFileIfExists`, and
+for a sync folder. `internal/tokenfile` tells the same three cases apart for a
+token file with its own sentinels: absent, read and no login, and a failed read,
+which carries none.
 
 **Sync-specific validation** (`ValidateResolvedForSync`): enforces that the resolved `sync_dir` is set and absolute, and that an existing path is a directory. That validation happens after `buildResolvedDrive` has already applied either the explicit per-drive `sync_dir` or the deterministic runtime default for drives that omit it. Non-existent paths are accepted by validation because engine startup owns root availability and reports a missing root as a per-mount `ErrMountRootUnavailable`. Login and `drive add` own creating sync roots when they enroll or repair drives; one-shot sync, watch startup, dry-run, and reload never create them. The CLI compiles resolved drives into `multisync.StandaloneMountConfig`; malformed per-drive sync settings become mount startup failures instead of aborting the whole selection. File operations do not require an explicit `sync_dir` in config.
 

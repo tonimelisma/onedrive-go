@@ -69,7 +69,7 @@ func LoadOrDefaultLenient(path string, logger *slog.Logger) (*Config, []ConfigWa
 func readConfig(path string, logger *slog.Logger, io configIO) (*Config, []error, error) {
 	data, exists, err := readManagedFileIfExists(io, path)
 	if err != nil {
-		return nil, nil, markInvalidConfig(fmt.Errorf("reading config file %s: %w", path, err))
+		return nil, nil, fmt.Errorf("reading config file %s: %w", path, err)
 	}
 	if !exists {
 		logger.Debug("config file not found, using defaults", "path", path)

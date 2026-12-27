@@ -47,14 +47,15 @@ func readManagedFile(path string) ([]byte, error) {
 }
 
 // readManagedFileIfExists reads a managed file's bytes; a missing file is
-// reported as absent, not as an error.
+// reported as absent, not as an error, and any other failed read is judged by
+// markFailedRead.
 func readManagedFileIfExists(io configIO, path string) ([]byte, bool, error) {
 	data, err := io.readManagedFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, false, markFailedRead(err)
 	}
 
 	return data, true, nil
