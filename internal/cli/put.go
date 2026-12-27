@@ -235,7 +235,7 @@ func newUploadManager(cc *CLIContext, client *graph.Client) (*driveops.TransferM
 // error. An interrupted put left an empty placeholder under the name; the
 // retry overwrites it the same way (or resumes its recorded session).
 func putFile(
-	ctx context.Context, lookup driveops.ChildLookup, tm *driveops.TransferManager,
+	ctx context.Context, lookup graph.ChildLookup, tm *driveops.TransferManager,
 	driveID driveid.ID, parentID, name, localPath string, opts driveops.UploadOpts,
 	logger *slog.Logger,
 ) (*driveops.UploadResult, error) {

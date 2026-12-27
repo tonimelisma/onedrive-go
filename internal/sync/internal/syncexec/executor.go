@@ -21,19 +21,11 @@ import (
 // Distinct from StrRoot in types.go which serializes the ItemTypeRoot enum.
 const GraphRootID = "root"
 
-// childReader looks one name up in a folder: the one read first, the listing
-// a page at a time only when the read cannot settle it, so a lookup does not
-// cost every page of a large folder.
-type childReader interface {
-	GetChildByName(ctx context.Context, driveID driveid.ID, parentID, name string) (*graph.Item, error)
-	ListChildrenPages(ctx context.Context, driveID driveid.ID, parentID string, visit graph.ChildrenPageFunc) error
-}
-
 // ItemClient is the Graph item calls the executor makes: the reads that
 // resolve a parent's child and the conditional writes an action performs.
 type ItemClient interface {
 	GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error)
-	childReader
+	graph.ChildLookup
 	CreateFolder(ctx context.Context, driveID driveid.ID, parentID, name string) (*graph.Item, error)
 	MoveItemIfMatch(
 		ctx context.Context, driveID driveid.ID, itemID, newParentID, newName string, opts graph.MoveOptions,
@@ -275,7 +267,7 @@ func (e *Executor) createLocalFolder(work *StepWork) Outcome {
 }
 
 // adoptExistingRemoteFolder handles a 409 on a folder create, by what the
-// parent holds under the name (childrenHoldingName, classifyCreateConflict).
+// parent holds under the name (graph.SeekChild, classifyCreateConflict).
 // A folder of the
 // wanted name is the outcome the create wanted (a lost response to our own
 // earlier create, or another device creating the same folder): adopt it, as
@@ -292,12 +284,12 @@ func (e *Executor) createLocalFolder(work *StepWork) Outcome {
 func (e *Executor) adoptExistingRemoteFolder(
 	ctx context.Context, driveID driveid.ID, parentID, name string, conflictErr error,
 ) (*graph.Item, error) {
-	children, err := childrenHoldingName(ctx, e.items, driveID, parentID, name)
+	seek, err := graph.SeekChild(ctx, e.items, driveID, parentID, name)
 	if err != nil {
 		return nil, fmt.Errorf("resolving the refused create of folder %s: %w", name, err)
 	}
 
-	child, found := classifyCreateConflict(children, name)
+	child, found := classifyCreateConflict(seek.Candidates(), name)
 	switch found {
 	case createConflictWanted:
 		if child.IsFolder {
