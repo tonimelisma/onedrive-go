@@ -527,7 +527,7 @@ func TestVerifyShardRejectsBadSpecsAndOtherProfiles(t *testing.T) {
 		Stderr:   &bytes.Buffer{},
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "--shard applies to the quick and platform profiles only")
+	assert.Contains(t, err.Error(), "--shard applies to the quick profile only")
 }
 
 // Validates: R-6.10.22

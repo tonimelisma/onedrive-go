@@ -124,7 +124,7 @@ func readVerifyStepFailure(line string) (verifyStepFailure, bool) {
 	if err := json.Unmarshal([]byte(record), &failure); err != nil {
 		return verifyStepFailure{}, false
 	}
-	if _, err := resolveVerifyPlan(VerifyProfile(failure.Profile)); err != nil || !slices.Contains(verifyStepNames(), failure.Step) {
+	if !isVerifyProfile(failure.Profile) || !slices.Contains(verifyStepNames(), failure.Step) {
 		return verifyStepFailure{}, false
 	}
 	for _, key := range slices.Concat(failure.Tests, failure.Hung, failure.OverBudget) {

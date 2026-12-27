@@ -45,23 +45,17 @@ func resolveRaceSyncTimeout(explicit time.Duration, cores int) time.Duration {
 	return raceSyncTimeoutForCores(cores)
 }
 
-// runRaceVerification runs the race profile: the whole sync tree under the
+// raceStep is the race profile: the whole sync tree under the
 // race detector, unshortened, so the exhaustive tests run too, the model
 // tests with their race-detector seeds among them, and never from go test's
 // cache, which would report a cached result as a run. It is what CI runs on
 // every push to main, so a data race in the sync packages fails the push that
 // brought it. The step goes through the empty-run guard like every go test
 // step.
-func runRaceVerification(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	timeout time.Duration,
-	collector *verifySummaryCollector,
-	stdout, stderr io.Writer,
-) error {
-	return collector.runStep(raceStepName, func() error {
+func raceStep(timeout time.Duration) verifyStep {
+	return plainStep(raceStepName, func(
+		ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
+	) error {
 		deadline := "-timeout=" + timeout.String()
 		if err := writeStatus(stdout, fmt.Sprintf("==> go test -race -count=1 %s %s\n", deadline, syncTestTree)); err != nil {
 			return fmt.Errorf("write status: %w", err)

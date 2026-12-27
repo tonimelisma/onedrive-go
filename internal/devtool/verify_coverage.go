@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -64,61 +65,93 @@ func requiredCoverage(repoRoot string) (float64, error) {
 	return 0, fmt.Errorf("%s does not state %s", relPath, coverageRequirementID)
 }
 
-// resolveCoverageThreshold returns the threshold the coverage gate enforces.
-// Zero, the flag's default, means the number R-6.10.4 states; a positive value
-// overrides it; a negative one reports coverage without gating. Only a profile
-// that runs the gate reads the requirement, and it reads it before any test
-// runs, so an unreadable requirement fails in seconds, not after the race tier.
-func resolveCoverageThreshold(plan verifyPlan, repoRoot string, explicit float64) (float64, error) {
-	if !plan.runPublicChecks || explicit != 0 {
-		return explicit, nil
+// coverageGate is the coverage profile that the unit tests write and the
+// coverage step gates, and the threshold of that gate.
+type coverageGate struct {
+	file      string
+	threshold float64
+}
+
+// prepare settles the gate before any step runs, so that an unreadable
+// requirement fails in seconds, not after the race tier. The threshold is
+// --coverage-threshold: zero, the flag's default, means the number R-6.10.4
+// states, a positive value overrides it and a negative one reports coverage
+// without gating. The profile is written to --coverage-file, else to a
+// temporary file that the returned cleanup removes.
+func (g *coverageGate) prepare(opts *VerifyOptions) (cleanup func() error, err error) {
+	g.threshold = opts.CoverageThreshold
+	if g.threshold == 0 {
+		if g.threshold, err = requiredCoverage(opts.RepoRoot); err != nil {
+			return nil, err
+		}
+	}
+	if opts.CoverageFile != "" {
+		g.file = opts.CoverageFile
+		return func() error { return nil }, nil
 	}
 
-	return requiredCoverage(repoRoot)
+	f, err := createTemp(os.TempDir(), defaultCoveragePattern)
+	if err != nil {
+		return nil, fmt.Errorf("create coverage file: %w", err)
+	}
+	g.file = f.Name()
+	if err := f.Close(); err != nil {
+		return nil, fmt.Errorf("close coverage file: %w", err)
+	}
+
+	return func() error {
+		if err := remove(g.file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove coverage file %s: %w", g.file, err)
+		}
+
+		return nil
+	}, nil
 }
 
 // coverageStepName names the coverage gate's step.
 const coverageStepName verifyStepName = "coverage"
 
-func runCoverageGate(
-	ctx context.Context,
-	runner commandRunner,
-	repoRoot string,
-	env []string,
-	coverageFile string,
-	coverageThreshold float64,
-	stdout io.Writer,
-) error {
-	if err := writeStatus(stdout, "==> coverage\n"); err != nil {
-		return fmt.Errorf("write status: %w", err)
-	}
-	report, err := runner.Output(ctx, repoRoot, env, "go", "tool", "cover", "-func="+coverageFile)
-	if err != nil {
-		return fmt.Errorf("coverage report: %w", err)
-	}
+// coverageStep gates the profile the unit tests wrote. A failed run leaves a
+// partial one, and gating it would add a second failure that is only the first
+// one's shadow.
+func coverageStep(gate *coverageGate) verifyStep {
+	step := plainStep(coverageStepName, func(
+		ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, _ io.Writer,
+	) error {
+		if err := writeStatus(stdout, "==> coverage\n"); err != nil {
+			return fmt.Errorf("write status: %w", err)
+		}
+		report, err := runner.Output(ctx, repoRoot, env, "go", "tool", "cover", "-func="+gate.file)
+		if err != nil {
+			return fmt.Errorf("coverage report: %w", err)
+		}
 
-	if writeErr := writeStatus(stdout, string(report)); writeErr != nil {
-		return fmt.Errorf("write coverage report: %w", writeErr)
-	}
+		if writeErr := writeStatus(stdout, string(report)); writeErr != nil {
+			return fmt.Errorf("write coverage report: %w", writeErr)
+		}
 
-	coverageTotal, err := parseCoverageTotal(string(report))
-	if err != nil {
-		return err
-	}
+		coverageTotal, err := parseCoverageTotal(string(report))
+		if err != nil {
+			return err
+		}
 
-	// A negative threshold reports coverage without gating on it. The gate is
-	// a single authoritative number owned by one platform; secondary
-	// platforms compile a different file set (build-tagged sources) and would
-	// legitimately land on a different percentage.
-	if coverageThreshold < 0 {
-		return writeStatus(stdout, fmt.Sprintf("coverage gate disabled (total %.1f%%)\n", coverageTotal))
-	}
+		// A negative threshold reports coverage without gating on it. The gate is
+		// a single authoritative number owned by one platform; secondary
+		// platforms compile a different file set (build-tagged sources) and would
+		// legitimately land on a different percentage.
+		if gate.threshold < 0 {
+			return writeStatus(stdout, fmt.Sprintf("coverage gate disabled (total %.1f%%)\n", coverageTotal))
+		}
 
-	if coverageTotal < coverageThreshold {
-		return fmt.Errorf("coverage gate failed: %.1f%% < %.1f%%", coverageTotal, coverageThreshold)
-	}
+		if coverageTotal < gate.threshold {
+			return fmt.Errorf("coverage gate failed: %.1f%% < %.1f%%", coverageTotal, gate.threshold)
+		}
 
-	return nil
+		return nil
+	})
+	step.needs = unitTestsStepName
+
+	return step
 }
 
 func parseCoverageTotal(report string) (float64, error) {
