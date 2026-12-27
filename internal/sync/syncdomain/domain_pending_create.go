@@ -11,8 +11,7 @@ const PendingCreateIntentTTL = 72 * time.Hour
 type PendingCreate struct {
 	ItemID string
 	Path   string
-	// ParentID is the item ID of the folder it was made in, empty when that is
-	// the synced folder itself or not known.
+	// ParentID is the item ID of the folder it was made in, known when ItemID is.
 	ParentID string
 }
 
