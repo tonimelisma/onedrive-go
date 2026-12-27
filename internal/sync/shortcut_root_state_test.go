@@ -337,7 +337,7 @@ func TestEngine_ShortcutTheFiltersExcludeLeavesNoFolderAndNoWork(t *testing.T) {
 			recordSharedFolders(t, eng, sharedFolderAt("binding-1", excludedShortcutName, nil))
 
 			placeSharedFolders(t, eng)
-			require.NoError(t, eng.shortcutRoots().acknowledgeChildArtifactsPurged(t.Context(), syncshortcut.ShortcutChildArtifactCleanupAck{}))
+			require.NoError(t, eng.shortcutRoots().acknowledgeChildArtifactCleanup(t.Context(), syncshortcut.ShortcutChildArtifactCleanupAck{}))
 
 			require.NotEmpty(t, published)
 			roots, err := eng.store.ListShortcutRoots(t.Context())
@@ -479,7 +479,7 @@ func assertSharedFolderAwaitsCleanup(t *testing.T, eng *testEngine) {
 	assert.Empty(t, work.RunCommands)
 	require.Len(t, work.CleanupCommands, 1)
 
-	err = eng.AcknowledgeChildArtifactsPurged(t.Context(),
+	err = eng.AcknowledgeChildArtifactCleanup(t.Context(),
 		syncshortcut.ShortcutChildArtifactCleanupAck{Ref: work.CleanupCommands[0].AckRef})
 	require.NoError(t, err)
 	left, err := eng.store.ListShortcutRoots(t.Context())

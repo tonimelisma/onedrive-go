@@ -38,7 +38,7 @@ func PlanShortcutRootReplacement(
 }
 
 // PlanShortcutRootArtifactCleanupAck is current without the shared folder whose
-// sync data the acknowledgement says is gone.
+// sync data the acknowledgement says is gone, or with why it is not gone yet.
 func PlanShortcutRootArtifactCleanupAck(
 	current []ShortcutRootRecord, ack ShortcutChildArtifactCleanupAck,
 ) ([]ShortcutRootRecord, bool) {
@@ -49,5 +49,11 @@ func PlanShortcutRootArtifactCleanupAck(
 		return current, false
 	}
 
-	return slices.Delete(slices.Clone(current), i, i+1), true
+	next := slices.Clone(current)
+	if ack.Failure == "" {
+		return slices.Delete(next, i, i+1), true
+	}
+	next[i] = *current[i].inState(ShortcutRootStateRemovedChildCleanupPending, ack.Failure)
+
+	return next, next[i].StateDetail != current[i].StateDetail
 }

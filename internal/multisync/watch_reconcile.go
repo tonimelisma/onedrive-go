@@ -117,8 +117,8 @@ func (o *Orchestrator) applyWatchMountSet(
 }
 
 // reportShortcutCleanup warns about a failed removed-shortcut cleanup once
-// per distinct failure: every pass tries again. `status` shows the shared folder
-// as removed and being cleaned up until it succeeds.
+// per distinct failure: every pass tries again. The drive has the
+// cause for `status`.
 func (o *Orchestrator) reportShortcutCleanup(err error) {
 	const key = "shortcut-cleanup"
 	if err == nil {

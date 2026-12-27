@@ -34,6 +34,8 @@ type shortcutRootStatusMetadata struct {
 	// the shared folder up.
 	detailIsForUser bool
 	usually         string
+	// failing follows Issue when the record has a detail that is not for the user.
+	failing string
 }
 
 // shownWith is m for a record with detail: nothing for one that has nothing to say.
@@ -94,6 +96,12 @@ func ShortcutRootStatusViewsFromRecords(
 		if metadata.detailIsForUser {
 			view.Metadata = metadata.shownWith(record.StateDetail)
 			view.Reason, view.Detail = view.Metadata.Issue, ""
+		} else if failing := metadata.failing; failing != "" {
+			if record.StateDetail == "" {
+				failing = ""
+			}
+			view.Metadata = metadata.shownWith(failing)
+			view.Reason = view.Metadata.Issue
 		} else if record.Doubt == FolderUnfound {
 			view.Metadata.Issue += " " + record.WhyUnfound()
 			view.Reason = view.Metadata.Issue
@@ -165,12 +173,12 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 		}},
 		ShortcutRootStateRemovedChildCleanupPending: {
 			status: shortcutRootStatusMetadata{
-				DisplayState:    string(ShortcutRootStateRemovedChildCleanupPending),
-				StatusLabel:     "Removed, cleaning up",
-				Issue:           "This shared folder was removed.",
-				usually:         "Its local sync data is being cleaned up.",
-				detailIsForUser: true,
-				RecoveryClass:   shortcutRootRecoveryWaitForRetry,
+				DisplayState:  string(ShortcutRootStateRemovedChildCleanupPending),
+				StatusLabel:   "Removed, cleaning up",
+				Issue:         "This shared folder was removed.",
+				usually:       "Its local sync data is being cleaned up.",
+				failing:       "Its local sync data could not be cleaned up yet; the next sync tries again.",
+				RecoveryClass: shortcutRootRecoveryWaitForRetry,
 			},
 		},
 	}

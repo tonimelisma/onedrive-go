@@ -111,6 +111,14 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 			o.debugArtifactCleanup("a removed shortcut was not cleaned up; the next pass tries again", cleanup,
 				slog.Any("error", err))
 			errs = append(errs, fmt.Errorf("removed shortcut %s: %w", cleanup.displayName, err))
+			// The drive's record has the reason for status. A stop is none.
+			if acker := parentAckers[mountID(cleanup.namespaceID)]; acker != nil && ctx.Err() == nil {
+				if ackErr := acker.AcknowledgeChildArtifactCleanup(ctx, syncshortcut.ShortcutChildArtifactCleanupAck{
+					Ref: cleanup.ackRef, Failure: err.Error(),
+				}); ackErr != nil {
+					errs = append(errs, fmt.Errorf("record why removed shortcut %s is not cleaned up: %w", cleanup.displayName, ackErr))
+				}
+			}
 			continue
 		}
 		purged = append(purged, cleanup)
@@ -142,7 +150,7 @@ func (o *Orchestrator) acknowledgeShortcutChildArtifactCleanups(
 				"acknowledge parent cleanup: parent mount %s is unavailable for child artifact cleanup acknowledgement", parentID))
 			continue
 		}
-		if err := acker.AcknowledgeChildArtifactsPurged(ctx, syncshortcut.ShortcutChildArtifactCleanupAck{
+		if err := acker.AcknowledgeChildArtifactCleanup(ctx, syncshortcut.ShortcutChildArtifactCleanupAck{
 			Ref: cleanup.ackRef,
 		}); err != nil {
 			o.debugArtifactCleanup("the drive did not record that its removed shortcut is cleaned up", cleanup,

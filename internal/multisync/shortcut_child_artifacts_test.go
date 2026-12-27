@@ -16,6 +16,7 @@ import (
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-2.4.8
@@ -294,6 +295,7 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsEveryFailur
 
 	require.Error(t, err)
 	assert.EqualError(t, err, "removed shortcut ArtifactFail: discard its unfinished uploads: session store unavailable\n"+
+		"record why removed shortcut ArtifactFail is not cleaned up: parent store temporarily unavailable\n"+
 		"acknowledge child artifact cleanup for mount "+ackFailMountID+": parent store temporarily unavailable")
 }
 
@@ -359,4 +361,31 @@ func TestRunOnce_CleansUpEachRemovedSharedFolderOnce(t *testing.T) {
 
 	require.Len(t, result.Reports, 3)
 	assert.Equal(t, []string{"release", "release", "clean up One", "clean up Two"}, steps)
+}
+
+// Validates: R-2.4.8
+//
+// While the sync data of a removed shared folder cannot be deleted, status says so and has
+// the cause, of the last try. Once it is deleted there is nothing left to tell.
+func TestRunOnce_StatusHasWhyARemovedSharedFolderIsNotCleanedUp(t *testing.T) {
+	s := newSyncedSharedFolders(t)
+	s.cloud.edit(func() { s.cloud.remove(redLink) })
+	for _, cause := range []string{"the disk is full", "access denied"} {
+		orch := NewOrchestrator(s.cfg)
+		orch.artifactCleanup.deleteUploadSessions = func(string) error { return errors.New(cause) }
+		orch.RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{})
+
+		red := s.view("Red")
+		assert.Equal(t, "This shared folder was removed. "+
+			"Its local sync data could not be cleaned up yet; the next sync tries again.", red.Reason)
+		assert.Equal(t, "discard its unfinished uploads: "+cause, red.Detail)
+	}
+
+	s.sync()
+
+	views, err := syncstore.ReadShortcutRootStatusSnapshot(
+		s.driveStatePath(), s.cfg.StandaloneMounts[0].CanonicalID.String(), s.cfg.StandaloneMounts[0].SyncRoot)
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	assert.Equal(t, "Blue", views[0].DisplayName)
 }
