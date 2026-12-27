@@ -209,10 +209,8 @@ func TestRunOnce_AShortcutFollowsItsFolderRenamedHere(t *testing.T) {
 	eng, syncRoot := newSharedFolderEngine(t, client)
 	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateActive)
 	var published syncshortcut.ShortcutChildWorkSnapshot
-	eng.shortcutChildWorkSink = func(_ context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
+	eng.shortcutChildWorkSink = func(publication syncshortcut.ShortcutChildWorkSnapshot) {
 		published = publication
-
-		return nil
 	}
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "Docs"), filepath.Join(syncRoot, "Renamed")))
 
@@ -333,9 +331,8 @@ func TestEngine_ShortcutTheFiltersExcludeLeavesNoFolderAndNoWork(t *testing.T) {
 			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 			eng.contentFilter = tc.filter
 			var published []syncshortcut.ShortcutChildWorkSnapshot
-			eng.shortcutChildWorkSink = func(_ context.Context, snapshot syncshortcut.ShortcutChildWorkSnapshot) error {
+			eng.shortcutChildWorkSink = func(snapshot syncshortcut.ShortcutChildWorkSnapshot) {
 				published = append(published, snapshot)
-				return nil
 			}
 			recordSharedFolders(t, eng, sharedFolderAt("binding-1", excludedShortcutName, nil))
 
@@ -482,7 +479,7 @@ func assertSharedFolderAwaitsCleanup(t *testing.T, eng *testEngine) {
 	assert.Empty(t, work.RunCommands)
 	require.Len(t, work.CleanupCommands, 1)
 
-	err = eng.ShortcutChildAckHandle().AcknowledgeChildArtifactsPurged(t.Context(),
+	err = eng.AcknowledgeChildArtifactsPurged(t.Context(),
 		syncshortcut.ShortcutChildArtifactCleanupAck{Ref: work.CleanupCommands[0].AckRef})
 	require.NoError(t, err)
 	left, err := eng.store.ListShortcutRoots(t.Context())

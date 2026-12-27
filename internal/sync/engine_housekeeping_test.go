@@ -123,7 +123,6 @@ func TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock(t *testing.T) {
 		in.Logger = logger
 		in.ShortcutNamespaceID = syncfixture.ShortcutNamespaceTestID
 	})
-	ack := eng.ShortcutChildAckHandle()
 	seedRemovedSharedFolders(t, eng.Engine, syncRoot)
 	record := sharedFolderRecord(t, eng, "binding-1")
 
@@ -139,7 +138,7 @@ func TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock(t *testing.T) {
 			case <-stop:
 				return
 			case <-refreshed:
-				err := ack.AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
+				err := eng.AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
 					Ref: syncshortcut.NewShortcutChildAckRefForTest(&record),
 				})
 				acked <- err

@@ -207,22 +207,3 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 	assert.True(t, ShortcutChildWorkSnapshotsEqual(first, second))
 	assert.Equal(t, uint64(1), first.RunCommands[1].Engine.LocalRootIdentity.Device)
 }
-
-// Validates: R-2.4.8
-func TestShortcutChildAckHandleZeroReturnsExplicitErrors(t *testing.T) {
-	t.Parallel()
-
-	handle := ShortcutChildAckHandle{}
-
-	err := handle.AcknowledgeChildFinalDrain(t.Context(), ShortcutChildDrainAck{
-		Ref: newShortcutChildAckRef("binding-1>drive>item"),
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "shortcut child final-drain ack requires live parent")
-
-	err = handle.AcknowledgeChildArtifactsPurged(t.Context(), ShortcutChildArtifactCleanupAck{
-		Ref: newShortcutChildAckRef("binding-1>drive>item"),
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "shortcut child artifact cleanup ack requires live parent")
-}

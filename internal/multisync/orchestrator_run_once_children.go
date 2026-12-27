@@ -78,7 +78,7 @@ func (c *oneShotChildRuns) registerParents(work []indexedMountWork) {
 			continue
 		}
 		parentID := item.work.mount.id()
-		if !shortcutChildAckHandleIsZero(item.work.parentAck) {
+		if item.work.parentAck != nil {
 			c.parentAckers[parentID] = item.work.parentAck
 		}
 	}
@@ -252,7 +252,7 @@ func (c *oneShotChildRuns) parentAckersFor(parentID mountID) map[mountID]shortcu
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	acker := c.parentAckers[parentID]
-	if shortcutChildAckHandleIsZero(acker) {
+	if acker == nil {
 		return nil
 	}
 	return map[mountID]shortcutChildAckHandle{parentID: acker}

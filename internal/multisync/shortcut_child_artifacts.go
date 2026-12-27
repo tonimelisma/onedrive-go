@@ -137,7 +137,7 @@ func (o *Orchestrator) acknowledgeShortcutChildArtifactCleanups(
 	for _, cleanup := range cleanups {
 		parentID := mountID(cleanup.namespaceID)
 		acker := parentAckers[parentID]
-		if shortcutChildAckHandleIsZero(acker) {
+		if acker == nil {
 			errs = append(errs, fmt.Errorf(
 				"acknowledge parent cleanup: parent mount %s is unavailable for child artifact cleanup acknowledgement", parentID))
 			continue

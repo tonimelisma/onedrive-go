@@ -2,7 +2,6 @@ package syncshortcut
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -49,7 +48,9 @@ type ShortcutBindingUnavailable struct {
 	Reason string
 }
 
-type ShortcutChildWorkSink func(context.Context, ShortcutChildWorkSnapshot) error
+// ShortcutChildWorkSink takes over what is to be done for the shared folders now. It
+// only notes it: it never waits, and there is nothing in it to fail.
+type ShortcutChildWorkSink func(ShortcutChildWorkSnapshot)
 
 type ShortcutChildRunMode string
 
@@ -132,50 +133,6 @@ type ShortcutChildCleanupCommand struct {
 	// RemoteDriveID is the drive that holds the shared folder.
 	RemoteDriveID string
 	AckRef        ShortcutChildAckRef
-}
-
-// ShortcutChildAckHandle is the live-parent acknowledgement capability that
-// multisync receives from a running parent engine. It is intentionally a value
-// handle instead of an interface so control-plane code can invoke acknowledgements
-// without owning or re-opening parent shortcut lifecycle state. What is to be done
-// after an acknowledgement is published by the parent, as everything it asks for is.
-type ShortcutChildAckHandle struct {
-	ackFinalDrain      func(context.Context, ShortcutChildDrainAck) error
-	ackArtifactsPurged func(context.Context, ShortcutChildArtifactCleanupAck) error
-}
-
-func NewShortcutChildAckHandle(
-	ackFinalDrain func(context.Context, ShortcutChildDrainAck) error,
-	ackArtifactsPurged func(context.Context, ShortcutChildArtifactCleanupAck) error,
-) ShortcutChildAckHandle {
-	return ShortcutChildAckHandle{
-		ackFinalDrain:      ackFinalDrain,
-		ackArtifactsPurged: ackArtifactsPurged,
-	}
-}
-
-func (h ShortcutChildAckHandle) IsZero() bool {
-	return h.ackFinalDrain == nil && h.ackArtifactsPurged == nil
-}
-
-func (h ShortcutChildAckHandle) AcknowledgeChildFinalDrain(
-	ctx context.Context,
-	ack ShortcutChildDrainAck,
-) error {
-	if h.ackFinalDrain == nil {
-		return errors.New("syncshortcut: shortcut child final-drain ack requires live parent")
-	}
-	return h.ackFinalDrain(ctx, ack)
-}
-
-func (h ShortcutChildAckHandle) AcknowledgeChildArtifactsPurged(
-	ctx context.Context,
-	ack ShortcutChildArtifactCleanupAck,
-) error {
-	if h.ackArtifactsPurged == nil {
-		return errors.New("syncshortcut: shortcut child artifact cleanup ack requires live parent")
-	}
-	return h.ackArtifactsPurged(ctx, ack)
 }
 
 // ShortcutChildAckRef is the parent-issued opaque token for child completion

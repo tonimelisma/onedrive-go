@@ -99,18 +99,16 @@ func TestEngine_TheLastPublishedChildWorkIsTheStoredOne(t *testing.T) {
 		runs = append(runs, names)
 	}
 	raced := false
-	eng.shortcutChildWorkSink = func(ctx context.Context, snapshot syncshortcut.ShortcutChildWorkSnapshot) error {
+	eng.shortcutChildWorkSink = func(snapshot syncshortcut.ShortcutChildWorkSnapshot) {
 		if !raced {
 			raced = true
-			require.NoError(t, commitNewShortcutForTest(ctx, eng, "new", "New"))
-			_, err := eng.shortcutRoots().place(ctx, placementScan{})
+			require.NoError(t, commitNewShortcutForTest(t.Context(), eng, "new", "New"))
+			_, err := eng.shortcutRoots().place(t.Context(), placementScan{})
 			require.NoError(t, err)
-			_, err = eng.shortcutRoots().publishChildWork(ctx)
+			_, err = eng.shortcutRoots().publishChildWork(t.Context())
 			require.NoError(t, err)
 		}
 		receive(snapshot)
-
-		return nil
 	}
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Old"), 0o700))
 	identity, err := eng.syncTree.FolderIdentity("Old")

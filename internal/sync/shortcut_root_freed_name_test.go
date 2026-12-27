@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -319,9 +318,8 @@ func sharedFolderWaitingForTheUsersOwn(t *testing.T) (*testEngine, string, *sync
 
 	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	published := &syncshortcut.ShortcutChildWorkSnapshot{}
-	eng.shortcutChildWorkSink = func(_ context.Context, snapshot syncshortcut.ShortcutChildWorkSnapshot) error {
+	eng.shortcutChildWorkSink = func(snapshot syncshortcut.ShortcutChildWorkSnapshot) {
 		*published = snapshot
-		return nil
 	}
 	bindTwoSharedFolders(t, eng, syncRoot)
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "docs"), 0o700))
