@@ -64,11 +64,7 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 	var control *controlSocketServer
 	watching := false
 	defer func() { o.closeControlSocket(ctx, control) }()
-	defer func() {
-		if drainErr := o.drainWatch(ctx, runners, watching); drainErr != nil {
-			err = errors.Join(err, drainErr)
-		}
-	}()
+	defer func() { err = errors.Join(err, o.drainWatch(ctx, runners, watching)) }()
 
 	startResults, err := o.startWatchRuntime(ctx, mode, opts, commands, fatal, runnerEvents, childWork, runners, &control)
 	if err != nil {
@@ -136,6 +132,9 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 		case <-reconcileTickCh:
 			o.heartbeat.beatFor("updating the drive set", watchLoopStepLimit)
 			o.reportUnsavedSignIns()
+			stuckErr = o.reconcileWatchRunners(ctx, mode, opts, runners, runnerEvents, childWork)
+		case <-childWork.changed:
+			o.heartbeat.beatFor("updating the drive set", watchLoopStepLimit)
 			stuckErr = o.reconcileWatchRunners(ctx, mode, opts, runners, runnerEvents, childWork)
 		case <-restarts.ch:
 			o.heartbeat.beatFor("updating the drive set", watchLoopStepLimit)

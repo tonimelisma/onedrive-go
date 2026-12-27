@@ -163,6 +163,26 @@ func TestReceiveParentChildWorkSnapshot_EquivalentSnapshotIsStable(t *testing.T)
 	assert.False(t, changed)
 }
 
+// Validates: R-2.4.8
+//
+// Any number of changes nobody has read yet are one wake, and a publication
+// that changes nothing is none.
+func TestParentChildWorkSnapshotCache_ChangesWakeOnceAndNeverWait(t *testing.T) {
+	t.Parallel()
+
+	parent := testParentMountSpec()
+	cache := newParentChildWorkSnapshots()
+	first := processSnapshot(parent.id().String(), testChildRecord(t, parent.id(), "binding-1", "Shared/Docs"))
+	second := processSnapshot(parent.id().String(), testChildRecord(t, parent.id(), "binding-2", "Shared/More"))
+	cache.receive(parent.id(), first)
+	cache.receive(parent.id(), second)
+
+	require.Len(t, cache.changed, 1)
+	<-cache.changed
+	cache.receive(parent.id(), second)
+	assert.Empty(t, cache.changed)
+}
+
 // Validates: R-2.4.8, R-2.8.1, R-4.1.4
 func TestReceiveParentChildWorkSnapshot_EmptySnapshotClearsCachedChildren(t *testing.T) {
 	t.Parallel()

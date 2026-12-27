@@ -12,7 +12,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // watchRunner holds per-mount state for a running watch-mode engine. All
@@ -44,16 +43,13 @@ type watchRunnerEvent struct {
 	// generation is the sending runner's. An event whose generation is not
 	// that of the runner now under mountID came from a runner the
 	// orchestrator already stopped, and changes nothing.
-	generation            uint64
-	report                *syncengine.Report
-	err                   error
-	parentSnapshot        syncshortcut.ShortcutChildWorkSnapshot
-	parentSnapshotChanged bool
+	generation uint64
+	report     *syncengine.Report
+	err        error
 }
 
 // startNextWatchRunner starts the runner for mount under the next generation,
-// and points the mount's parent child-work sink at that generation first, so
-// the snapshots the new runner publishes carry it.
+// with the mount's child-work publications going to childWork.
 func (o *Orchestrator) startNextWatchRunner(
 	ctx context.Context,
 	mount *mountSpec,
@@ -63,7 +59,7 @@ func (o *Orchestrator) startNextWatchRunner(
 	childWork *parentChildWorkSnapshots,
 ) (*watchRunner, error) {
 	generation := o.nextWatchRunnerGeneration()
-	o.attachParentChildWorkSink(mount, generation, childWork, runnerEvents)
+	o.attachParentChildWorkSink(mount, childWork)
 	o.logger.Debug("starting watch runner",
 		slog.String("mount_id", mount.id().String()),
 		slog.Uint64("generation", generation),
@@ -265,16 +261,6 @@ func (o *Orchestrator) handleWatchRunnerEvent(
 	runnerEvents chan<- watchRunnerEvent,
 	childWork *parentChildWorkSnapshots,
 ) error {
-	if event.parentSnapshotChanged {
-		if !parentSnapshotEventIsCurrent(event, runners, childWork) {
-			o.logger.Debug("ignoring stale parent child work snapshot event",
-				slog.String("parent_mount_id", event.mountID.String()),
-			)
-			return nil
-		}
-		return o.reconcileWatchRunners(ctx, mode, opts, runners, runnerEvents, childWork)
-	}
-
 	wr := runners[event.mountID]
 	if wr == nil || wr.generation != event.generation {
 		// The orchestrator already stopped the sender (reload, parent
@@ -361,26 +347,6 @@ func (o *Orchestrator) reportUnfinishedFinalDrain(ctx context.Context, wr *watch
 			wr.mount.label(), humanunit.Duration(delay, humanunit.Wait)),
 		slog.Any("error", err),
 	)
-}
-
-// parentSnapshotEventIsCurrent accepts a parent snapshot event only from the
-// parent runner now running under its mount ID, and only while the snapshot
-// is still the one cached for that parent. Equal content is not enough: a
-// replaced parent's snapshot can equal its successor's cached one.
-func parentSnapshotEventIsCurrent(
-	event watchRunnerEvent,
-	runners map[mountID]*watchRunner,
-	childWork *parentChildWorkSnapshots,
-) bool {
-	wr := runners[event.mountID]
-	if wr == nil || wr.mount.kind() != MountKindStandalone {
-		return false
-	}
-	if wr.generation != event.generation {
-		return false
-	}
-	eventSnapshot := syncshortcut.NormalizeShortcutChildWorkSnapshot(event.mountID.String(), event.parentSnapshot)
-	return syncshortcut.ShortcutChildWorkSnapshotsEqual(childWork.latestFor(event.mountID), eventSnapshot)
 }
 
 // errFinalDrainKept is a final drain that ran and left the removed shared
